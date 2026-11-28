@@ -662,7 +662,7 @@ def select(paths: list[str], model: dict, index: dict, follow_headers: bool) -> 
         elif rel.endswith("CMakeLists.txt") or rel.startswith("cmake" + os.sep):
             libs.add("*")
             reasons["*"].append(rel)
-        elif "schema.usda" in rel:
+        elif "schema.usda" in rel or rel.endswith("generatedOps.usda"):
             libs.add("rigExec")
             reasons["rigExec"].append(rel + " (schema; consumers are the USD evaluator)")
 

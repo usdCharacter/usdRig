@@ -10,6 +10,8 @@ Inputs:
   --out PATH     also write the output here
   --diff         compare the ops' authoring metadata with the schema
   --self-test    check the comparison against synthetic ops and exit
+  --drift PATH   check that PATH (generatedOps.usda) is what --tool writes
+                 with --usda and that --schema folds it in
 Report output: per op the schema class it declares or most plausibly
 corresponds to, the properties each side lacks and the type disagreements,
 then a summary table and the classes and ops without a counterpart. The exit
@@ -327,6 +329,25 @@ PROP_HEAD = re.compile(
     r"\s*((?:(?:custom|uniform)\s+)*)(" + USD_TYPE + r")\s+"
     r"([A-Za-z_][\w:.]*)\s*")
 CLASS_HEAD = re.compile(r'^class\s+(?:\w+\s+)?"([^"]+)"[ \t]*', re.M)
+LOCAL_SUBLAYER = re.compile(r"@(?:\./)?([\w.-]+\.usda)@")
+
+
+def read_schema(path):
+    """The text of path after the text of its local sublayers (the
+    generated layer), so a class read later wins. usd*/schema.usda bases
+    are not read."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    body = text[text.find("\n") + 1:]
+    start = len(body) - len(body.lstrip())
+    head = body[start:_closing(body, start)] if body[start:start + 1] == "(" \
+        else ""
+    parts = []
+    m = re.search(r"subLayers\s*=\s*\[([^\]]*)\]", head)
+    for sub in LOCAL_SUBLAYER.finditer(m.group(1) if m else ""):
+        parts.append(read_schema(os.path.join(os.path.dirname(path),
+                                              sub.group(1))))
+    return "\n".join(parts + [text])
 
 
 def parse_schema_full(text):
@@ -601,6 +622,35 @@ class "Thing" (
     return 1 if failed else 0
 
 
+def drift(tool, generated, schema):
+    """0 when generatedOps.usda is what the registry writes and schema.usda
+    folds it in cleanly (tools/compose_schema.py)."""
+    proc = subprocess.run([os.path.abspath(tool), "--usda"],
+                          capture_output=True, text=True)
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stderr)
+        return 1
+    with open(generated, encoding="utf-8") as f:
+        checked_in = f.read()
+    if proc.stdout.replace("\r\n", "\n") != checked_in.replace("\r\n", "\n"):
+        sys.stdout.writelines(difflib.unified_diff(
+            checked_in.splitlines(True), proc.stdout.splitlines(True),
+            "checked in", "registry"))
+        sys.stdout.write("%s differs from the op registry: run cmake --build "
+                         "<build> --target rigExecRegenerateOpsSchema, then "
+                         "bin/gen_schema.sh, and review the diff\n" % generated)
+        return 1
+    from compose_schema import compose
+    with open(schema, encoding="utf-8") as f:
+        try:
+            compose(f.read(), checked_in)
+        except ValueError as error:
+            sys.stdout.write("%s: %s\n" % (schema, error))
+            return 1
+    sys.stdout.write("generated op schema matches the registry\n")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--tool")
@@ -609,11 +659,16 @@ def main():
     parser.add_argument("--out")
     parser.add_argument("--diff", action="store_true")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--drift", metavar="GENERATED_OPS_USDA")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
     if not args.schema:
         parser.error("--schema is required")
+    if args.drift:
+        if not args.tool:
+            parser.error("--drift needs --tool")
+        return drift(args.tool, args.drift, args.schema)
     if args.diff:
         if not args.tool:
             parser.error("--diff needs --tool")
@@ -622,8 +677,7 @@ def main():
         if proc.returncode != 0:
             sys.stderr.write(proc.stderr)
             return 1
-        with open(args.schema, encoding="utf-8") as f:
-            classes = parse_schema_full(f.read())
+        classes = parse_schema_full(read_schema(args.schema))
         text, count = diff(json.loads(proc.stdout)["ops"], classes)
         sys.stdout.write(text)
         if args.out:
@@ -641,8 +695,7 @@ def main():
         ops_text = open(args.ops, encoding="utf-8").read()
     else:
         parser.error("give --tool or --ops")
-    with open(args.schema, encoding="utf-8") as f:
-        classes = parse_schema(f.read())
+    classes = parse_schema(read_schema(args.schema))
     ops = parse_ops(ops_text)
     if not ops or not classes:
         sys.stderr.write("no ops (%d) or no schema classes (%d) parsed\n"

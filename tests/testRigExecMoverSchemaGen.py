@@ -198,11 +198,14 @@ EXPECTED_PLUGINFO = '''{
 
 
 def run_generator(schema_text, schema_type=TYPE, with_resources=True,
-                  text_only=True, usd_dir=None):
-    """Run the generator on schema_text; return (exit, stdout, files dict)."""
+                  text_only=True, usd_dir=None, sublayers=None):
+    """Run the generator on schema_text, with sublayers ({file name: text})
+    written beside it; return (exit, stdout, files dict)."""
     work = Path(tempfile.mkdtemp(prefix="mover-schema-gen"))
     schema = work / "schema.usda"
     schema.write_text(schema_text, encoding="utf-8", newline="\n")
+    for name, text in (sublayers or {}).items():
+        (work / name).write_text(text, encoding="utf-8", newline="\n")
     header = work / "test.h"
     command = [sys.executable, "-S", str(SCRIPT), "--usd",
                usd_dir or str(work / "empty-usd"),
@@ -277,6 +280,24 @@ def check_fallback_errors():
           FIXTURE.replace("subLayers = [@usd/schema.usda@]",
                           "subLayers = [@./local.usda@]"),
           "does not compose sublayers")
+
+    with_local = FIXTURE.replace(
+        "subLayers = [@usd/schema.usda@]",
+        "subLayers = [@./local.usda@, @usd/schema.usda@]")
+    local_over = '#usda 1.0\nover "%s" (\n    doc = "x"\n)\n{\n}\n' % TYPE
+    status, stderr, _ = run_generator(with_local, with_resources=False,
+                                      sublayers={"local.usda": local_over})
+    assert status != 0 and "does not compose sublayers" in stderr, \
+        f"class in two layers:\n{stderr}"
+    print("error ok: class in two layers")
+
+    local_other = '#usda 1.0\nclass "Elsewhere" (\n)\n{\n}\n'
+    status, stderr, files = run_generator(
+        with_local, with_resources=False,
+        sublayers={"local.usda": local_other})
+    assert status == 0 and files.get("header") == EXPECTED_HEADER, \
+        f"unrelated local sublayer:\n{stderr}"
+    print("header ok: unrelated local sublayer")
 
     non_typed = FIXTURE.replace("inherits = </Typed>", "inherits = </Other>")
     header_ok("non-Typed inherits", non_typed)

@@ -27,9 +27,8 @@ to a whole target; dense lists every element; sparse lists painted
 indices over a default. Bound through a mover's `rigExec:weightObject`,
 it scales that mover's effect per point.
 
-Time-invariant constant, dense, or sparse authored weight field;
-every target element resolves to an explicit value or
-rigExec:defaultWeight.
+Time-invariant constant, dense, or sparse authored weight field; every
+target element resolves to an explicit value or rigExec:defaultWeight.
 
 ## How it works
 
@@ -89,17 +88,17 @@ Valid values: `strict`, `clamp`.
 
 ### Node parameters
 
-#### `rigExec:values`
+#### `rigExec:defaultWeight`
 
-*Type:* `uniform float[]`. *Default:* `[]`.
+*Type:* `uniform float`. *Default:* `0`.
 
 #### `rigExec:indices`
 
 *Type:* `uniform int[]`. *Default:* `[]`.
 
-#### `rigExec:defaultWeight`
+#### `rigExec:values`
 
-*Type:* `uniform float`. *Default:* `0`.
+*Type:* `uniform float[]`. *Default:* `[]`.
 
 ## Example
 

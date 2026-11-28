@@ -26,12 +26,11 @@ through the common envelope. It settles lattice falloff, melts sculpt
 pops, and rounds low-poly cages — anywhere high-frequency shape needs
 taking down without leaving the mover stack.
 
-Moves exactly one exact native UsdGeomPointBased points
-property through one iteration of uniform-weight Laplacian smoothing
-with fixed edge adjacency taken from the destination's standard
-topology. The common MoverAPI envelope blends the full Laplacian step
-over the incoming points; an authored inputs:strength is a compile
-error.
+Moves exactly one exact native UsdGeomPointBased points property through
+one iteration of uniform-weight Laplacian smoothing with fixed edge
+adjacency taken from the destination's standard topology. The common
+MoverAPI envelope blends the full Laplacian step over the incoming
+points; an authored inputs:strength is a compile error.
 
 ## How it works
 

@@ -32,20 +32,19 @@ default; `rigExec:planeBounds = "bounded"` clips the field to the
 `inputs:extentU` x `inputs:extentV` rectangle, which is the difference
 between a half-space and a patch.
 
-Gradient across a plane: d is the SIGNED local coordinate
-along rigExec:planeAxis.
+Gradient across a plane: d is the SIGNED local coordinate along
+rigExec:planeAxis.
 
-Signed rather than absolute so a falloffMin/falloffMax pair
-straddling zero authors a gradient ACROSS the plane -- the useful
-planar-falloff behaviour -- rather than a band mirrored on both sides
-of it. An author who wants the mirrored band places the plane at the
-band's centre with falloffMin = 0, or composes two planes with
-`min`.
+Signed rather than absolute so a falloffMin/falloffMax pair straddling
+zero authors a gradient ACROSS the plane -- the useful planar-falloff
+behaviour -- rather than a band mirrored on both sides of it. An author
+who wants the mirrored band places the plane at the band's centre with
+falloffMin = 0, or composes two planes with `min`.
 
-The plane is infinite by default. rigExec:planeBounds = `bounded`
-clips it to the rectangle inputs:extentU x inputs:extentV, which is
-the difference between "everything above this height" and "this
-patch of the surface".
+The plane is infinite by default. rigExec:planeBounds = `bounded` clips
+it to the rectangle inputs:extentU x inputs:extentV, which is the
+difference between "everything above this height" and "this patch of the
+surface".
 
 ## How it works
 
@@ -465,16 +464,49 @@ The avar pose is avars * posed:defaultSpace * inverse(parent:defaultSpace)
 
 ### Node parameters
 
+#### `inputs:extentU`
+
+*Type:* `float`. *Default:* `1`.
+
+Half-extent of the bounded rectangle along the first IN-PLANE axis, U =
+(planeAxis + 1) % 3.
+
+Separate from the falloff band on purpose, and the separation is the
+whole point: falloffMin/falloffMax are distances ALONG the axis and say
+where the gradient starts and stops, while the extents are the size
+ACROSS it and say how far the sheet reaches. They are different
+directions and different quantities. Deriving one from the other --
+sizing the drawn square from the band -- makes scrubbing the falloff
+appear to resize the plane, and leaves no way at all to say "this
+influence ends at the edge of this patch".
+
+The extents size the drawn guide whether or not the field is bounded, so
+an unbounded plane still gets a square an artist can aim; only
+rigExec:planeBounds decides whether that square is a boundary or a
+label. A non-positive or non-finite extent is rejected when bounded
+(there is no such rectangle), exactly as inputs:scaleX/Y/Z is on the
+other shapes.
+
+#### `inputs:extentV`
+
+*Type:* `float`. *Default:* `1`.
+
+Half-extent along the second in-plane axis, V = (planeAxis + 2) % 3. See
+inputs:extentU.
+
+The (axis+1, axis+2) convention is shared with the guide drawing code,
+so U and V mean the same pair of directions everywhere: for the default
+planeAxis = y they are Z and X.
+
 #### `rigExec:planeAxis`
 
 *Type:* `uniform token`. *Default:* `"y"`.
 
 Valid values: `x`, `y`, `z`.
 
-Local axis the signed distance is measured along. Y by
-default, matching the planar-shape convention the control guides
-already use (circle and box are drawn in the local XZ plane with
-normal +Y).
+Local axis the signed distance is measured along. Y by default, matching
+the planar-shape convention the control guides already use (circle and
+box are drawn in the local XZ plane with normal +Y).
 
 #### `rigExec:planeBounds`
 
@@ -482,56 +514,18 @@ normal +Y).
 
 Valid values: `unbounded`, `bounded`.
 
-Whether the field extends forever across the plane, or
-stops at the inputs:extentU x inputs:extentV rectangle.
+Whether the field extends forever across the plane, or stops at the
+inputs:extentU x inputs:extentV rectangle.
 
-`unbounded` is the default because it is the behaviour a
-half-space falloff wants. `bounded` zeroes the field outside the
-rectangle -- HARD, with no edge ramp, so the region is exactly the
-drawn one.
-Softening the border is composition's job: multiply the bounded
-plane by a sphere or a second plane and the edge gets whatever
-falloff that volume has.
+`unbounded` is the default because it is the behaviour a half-space
+falloff wants. `bounded` zeroes the field outside the rectangle -- HARD,
+with no edge ramp, so the region is exactly the drawn one. Softening the
+border is composition's job: multiply the bounded plane by a sphere or a
+second plane and the edge gets whatever falloff that volume has.
 
-Structural rather than animatable: it selects which field
-function runs, so it is hashed into the compiled rig digest
-alongside rigExec:planeAxis. The extents themselves are ordinary
-per-frame floats.
-
-#### `inputs:extentU`
-
-*Type:* `float`. *Default:* `1`.
-
-Half-extent of the bounded rectangle along the first
-IN-PLANE axis, U = (planeAxis + 1) % 3.
-
-Separate from the falloff band on purpose, and the separation is
-the whole point: falloffMin/falloffMax are distances ALONG the
-axis and say where the gradient starts and stops, while the
-extents are the size ACROSS it and say how far the sheet reaches.
-They are different directions and different quantities. Deriving
-one from the other -- sizing the drawn square from the band --
-makes scrubbing the falloff appear to resize the plane, and leaves
-no way at all to say "this
-influence ends at the edge of this patch".
-
-The extents size the drawn guide whether or not the field is
-bounded, so an unbounded plane still gets a square an artist can
-aim; only rigExec:planeBounds decides whether that square is a
-boundary or a label. A non-positive or non-finite extent is
-rejected when bounded (there is no such rectangle), exactly as
-inputs:scaleX/Y/Z is on the other shapes.
-
-#### `inputs:extentV`
-
-*Type:* `float`. *Default:* `1`.
-
-Half-extent along the second in-plane axis,
-V = (planeAxis + 2) % 3. See inputs:extentU.
-
-The (axis+1, axis+2) convention is shared with the guide drawing
-code, so U and V mean the same pair of directions everywhere:
-for the default planeAxis = y they are Z and X.
+Structural rather than animatable: it selects which field function runs,
+so it is hashed into the compiled rig digest alongside
+rigExec:planeAxis. The extents themselves are ordinary per-frame floats.
 
 ## Example
 

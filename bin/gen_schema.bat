@@ -1,9 +1,11 @@
 @echo off
-rem Generates the codeless RigExec schema plugin from schema.usda.
-rem The Windows twin of gen_schema.sh.
+rem Generates the codeless RigExec schema plugin from schema.usda and the
+rem generatedOps.usda it sublayers. The Windows twin of gen_schema.sh.
 rem
 rem Writes into plugin\rigExecSchema\resources, which is CHECKED IN: run it
-rem only after editing libs\rigExecSchema\schema.usda, and review the diff.
+rem only after editing libs\rigExecSchema\schema.usda or regenerating
+rem generatedOps.usda (cmake --build build --target
+rem rigExecRegenerateOpsSchema), and review the diff.
 setlocal
 call "%~dp0_env.bat"
 call "%~dp0_require_python.bat"
@@ -14,8 +16,14 @@ if not exist "%USD%\bin\usdGenSchema" (
     exit /b 1
 )
 cd /d "%RIG%\libs\rigExecSchema"
-"%PY%" "%USD%\bin\usdGenSchema" schema.usda ..\..\plugin\rigExecSchema\resources
-if errorlevel 1 exit /b 1
+rem usdGenSchema generates only the classes of the layer it reads.
+set "COMPOSED=%TEMP%\rigExecSchema-%RANDOM%%RANDOM%"
+mkdir "%COMPOSED%"
+"%PY%" ..\..\tools\compose_schema.py schema.usda "%COMPOSED%\schema.usda"
+if errorlevel 1 (rmdir /s /q "%COMPOSED%" & exit /b 1)
+"%PY%" "%USD%\bin\usdGenSchema" "%COMPOSED%\schema.usda" ..\..\plugin\rigExecSchema\resources
+if errorlevel 1 (rmdir /s /q "%COMPOSED%" & exit /b 1)
+rmdir /s /q "%COMPOSED%"
 rem Substitute the build-system placeholders for a codeless resource plugin.
 rem The generated plugInfo names a LibraryPath that a codeless schema has no
 rem library for, and Plug refuses to load the plugin while it is present.

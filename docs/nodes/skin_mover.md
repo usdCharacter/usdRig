@@ -46,10 +46,10 @@ re-place the spheres and regenerate the rows after moving a rest or
 changing a bone's strength; an optional `point_indices` list regenerates
 only those rows.
 
-Multi-influence skinning of an exact native point3f[] points
-property in ONE pass: every influence's matrix is gathered per point and
-blended by that point's authored weights, then the result is mixed with
-the common MoverAPI envelope.
+Multi-influence skinning of an exact native point3f[] points property in
+ONE pass: every influence's matrix is gathered per point and blended by
+that point's authored weights, then the result is mixed with the common
+MoverAPI envelope.
 
 RigExecMatrixMover applies one influence per mover, sequentially, each
 from the PRECEDING revision. That is exact for a point with a single
@@ -59,14 +59,14 @@ layout UsdSkel uses, with the influence list in rigExec:influences
 standing in for UsdSkel's joint order.
 
 classicLinear: p' = p + sum_i w_i (T_i p - p) = (1 - sum_i w_i) p +
-sum_i w_i T_i p. With weights that sum to one this is exactly linear blend
-skinning; a shortfall keeps the rest point in proportion, so a partially
-weighted point stays put rather than collapsing toward the origin.
-dualQuaternion blends the influences' rigid motions as dual quaternions
-(shortest arc, one normalisation, so a twisted joint keeps its volume
-instead of candy-wrapping) and their scale and shear linearly in each
-joint's pre-rotation frame, so squash-and-stretch survives; the same
-weight shortfall enters that blend as an identity influence, so a
+sum_i w_i T_i p. With weights that sum to one this is exactly linear
+blend skinning; a shortfall keeps the rest point in proportion, so a
+partially weighted point stays put rather than collapsing toward the
+origin. dualQuaternion blends the influences' rigid motions as dual
+quaternions (shortest arc, one normalisation, so a twisted joint keeps
+its volume instead of candy-wrapping) and their scale and shear linearly
+in each joint's pre-rotation frame, so squash-and-stretch survives; the
+same weight shortfall enters that blend as an identity influence, so a
 partially weighted point is likewise held toward rest.
 
 ## How it works
@@ -140,35 +140,34 @@ every application of the atomic mover.
 
 ### Node parameters
 
-#### `rigExec:influences`
-
-*Relationship.*
-
-Ordered GfMatrix4d providers (computeMatrix), one per
-influence. rigExec:jointIndices index this list. Named influences,
-not joints: rigExec:joints is a solver's output claim, and this mover
-only reads.
-
-#### `rigExec:jointIndices`
-
-*Type:* `int[]`. *Default:* `[]`.
-
-Per-point influence indices into rigExec:influences,
-rigExec:elementSize entries per point in point order (UsdSkel's
-primvars:skel:jointIndices layout).
-
-#### `rigExec:jointWeights`
-
-*Type:* `float[]`. *Default:* `[]`.
-
-Per-point influence weights parallel to rigExec:jointIndices.
-Finite and non-negative; not renormalized.
-
 #### `rigExec:elementSize`
 
 *Type:* `uniform int`. *Default:* `1`.
 
 Influences per point.
+
+#### `rigExec:influences`
+
+*Relationship.*
+
+Ordered GfMatrix4d providers (computeMatrix), one per influence.
+rigExec:jointIndices index this list. Named influences, not joints:
+rigExec:joints is a solver's output claim, and this mover only reads.
+
+#### `rigExec:jointIndices`
+
+*Type:* `int[]`. *Default:* `[]`.
+
+Per-point influence indices into rigExec:influences, rigExec:elementSize
+entries per point in point order (UsdSkel's primvars:skel:jointIndices
+layout).
+
+#### `rigExec:jointWeights`
+
+*Type:* `float[]`. *Default:* `[]`.
+
+Per-point influence weights parallel to rigExec:jointIndices. Finite and
+non-negative; not renormalized.
 
 #### `rigExec:skinningMethod`
 

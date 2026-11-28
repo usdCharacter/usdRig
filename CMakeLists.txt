@@ -1571,6 +1571,19 @@ set_tests_properties(testRigExecSchemaDiff PROPERTIES LABELS "fast")
 rigexec_add_test(NAME testRigExecSchemaDiffSelfTest COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/schema_report.py" --self-test)
 set_tests_properties(testRigExecSchemaDiffSelfTest PROPERTIES LABELS "fast")
+rigexec_add_test(NAME testRigExecSchemaDrift COMMAND ${Python3_EXECUTABLE}
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/schema_report.py"
+    --tool $<TARGET_FILE:rigExecGenSchema>
+    --drift "${CMAKE_CURRENT_SOURCE_DIR}/libs/rigExecSchema/generatedOps.usda"
+    --schema "${CMAKE_CURRENT_SOURCE_DIR}/libs/rigExecSchema/schema.usda")
+set_tests_properties(testRigExecSchemaDrift PROPERTIES LABELS "fast")
+# Rewrites the checked-in generatedOps.usda from the op registry; run
+# bin/gen_schema.sh after it and review both diffs.
+add_custom_target(rigExecRegenerateOpsSchema
+    COMMAND rigExecGenSchema --usda
+        "${CMAKE_CURRENT_SOURCE_DIR}/libs/rigExecSchema/generatedOps.usda"
+    COMMENT "Writing libs/rigExecSchema/generatedOps.usda"
+    VERBATIM)
 if (RIGEXEC_WITH_USD)
 add_executable(testRigExecOpsPoints tests/testRigExecOpsPoints.cpp)
 target_link_libraries(testRigExecOpsPoints PRIVATE rigExecOpCore)

@@ -25,14 +25,15 @@ revision and never searches again for a nearest point. Offsets rotate in a
 local tangent, bitangent, normal frame.
 
 Persistent generalized barycentric attachments. Each affected vertex
-blends one or more bindings. Offsets are vectors in the current surface's
-tangent, bitangent, normal frame. Polygon bindings and optional limit
-position/derivative stencils are immutable authored attributes; evaluation
-rebinds nothing and reads the driver points at the rigExec:surface read
-phase. Of the inherited RigExecSurfaceMover settings it reads
-rigExec:surface, rigExec:mask and rigExec:frames; rigExec:mode,
-rigExec:snapMode, rigExec:offset, rigExec:triangles, rigExec:pointSpace,
-rigExec:surfaceMatrix and rigExec:targetMatrix are not read.
+blends one or more bindings. Offsets are vectors in the current
+surface's tangent, bitangent, normal frame. Polygon bindings and
+optional limit position/derivative stencils are immutable authored
+attributes; evaluation rebinds nothing and reads the driver points at
+the rigExec:surface read phase. Of the inherited RigExecSurfaceMover
+settings it reads rigExec:surface, rigExec:mask and rigExec:frames;
+rigExec:mode, rigExec:snapMode, rigExec:offset, rigExec:triangles,
+rigExec:pointSpace, rigExec:surfaceMatrix and rigExec:targetMatrix are
+not read.
 
 ## How it works
 
@@ -76,29 +77,9 @@ the mover's external playback kernel.
 
 ### Node parameters
 
-#### `rigExec:vertices`
-
-*Type:* `int[]`. *Default:* `[]`.
-
-#### `rigExec:vertexOffsets`
-
-*Type:* `int[]`. *Default:* `[0]`.
-
-#### `rigExec:polygonOffsets`
-
-*Type:* `int[]`. *Default:* `[0]`.
-
-#### `rigExec:pointIndices`
-
-*Type:* `int[]`. *Default:* `[]`.
-
 #### `rigExec:barycentricWeights`
 
 *Type:* `float[]`. *Default:* `[]`.
-
-#### `rigExec:offsets`
-
-*Type:* `vector3f[]`. *Default:* `[]`.
 
 #### `rigExec:bindingWeights`
 
@@ -108,17 +89,65 @@ the mover's external playback kernel.
 
 *Type:* `float`. *Default:* `1`.
 
-Finite signed scale applied only to transported binding offsets; zero attaches to the surface and one preserves the offsets.
+Finite signed scale applied only to transported binding offsets; zero
+attaches to the surface and one preserves the offsets.
 
 #### `rigExec:deltaMultipliers`
 
 *Type:* `float[]`. *Default:* `[]`.
 
-Optional finite signed offset multipliers indexed by target vertex; empty supplies one at every vertex.
+Optional finite signed offset multipliers indexed by target vertex;
+empty supplies one at every vertex.
+
+#### `rigExec:frames`
+
+*Relationship.*
+
+Optional surface and target rest-to-pose providers: none, or exactly
+these two in that order, composed after rigExec:surfaceRestMatrix and
+rigExec:targetRestMatrix.
+
+#### `rigExec:limitDuWeights`
+
+*Type:* `float[]`. *Default:* `[]`.
+
+#### `rigExec:limitDvWeights`
+
+*Type:* `float[]`. *Default:* `[]`.
+
+#### `rigExec:limitIndices`
+
+*Type:* `int[]`. *Default:* `[]`.
+
+#### `rigExec:limitOffsets`
+
+*Type:* `int[]`. *Default:* `[0]`.
+
+#### `rigExec:limitWeights`
+
+*Type:* `float[]`. *Default:* `[]`.
 
 #### `rigExec:mask`
 
 *Type:* `float[]`. *Default:* `[]`.
+
+#### `rigExec:normalMode`
+
+*Type:* `uniform token`. *Default:* `"geometric"`.
+
+Valid values: `geometric`, `smooth`.
+
+#### `rigExec:offsets`
+
+*Type:* `vector3f[]`. *Default:* `[]`.
+
+#### `rigExec:pointIndices`
+
+*Type:* `int[]`. *Default:* `[]`.
+
+#### `rigExec:polygonOffsets`
+
+*Type:* `int[]`. *Default:* `[0]`.
 
 #### `rigExec:strength`
 
@@ -130,49 +159,25 @@ Optional finite signed offset multipliers indexed by target vertex; empty suppli
 
 Valid values: `polygon`, `limit`.
 
-#### `rigExec:normalMode`
-
-*Type:* `uniform token`. *Default:* `"geometric"`.
-
-Valid values: `geometric`, `smooth`.
-
-#### `rigExec:limitOffsets`
-
-*Type:* `int[]`. *Default:* `[0]`.
-
-#### `rigExec:limitIndices`
-
-*Type:* `int[]`. *Default:* `[]`.
-
-#### `rigExec:limitWeights`
-
-*Type:* `float[]`. *Default:* `[]`.
-
-#### `rigExec:limitDuWeights`
-
-*Type:* `float[]`. *Default:* `[]`.
-
-#### `rigExec:limitDvWeights`
-
-*Type:* `float[]`. *Default:* `[]`.
-
-#### `rigExec:frames`
-
-*Relationship.*
-
-Optional surface and target rest-to-pose providers: none, or exactly these two in that order, composed after rigExec:surfaceRestMatrix and rigExec:targetRestMatrix.
-
 #### `rigExec:surfaceRestMatrix`
 
-*Type:* `matrix4d`. *Default:* `((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))`.
-
-#### `rigExec:targetRestMatrix`
-
-*Type:* `matrix4d`. *Default:* `((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))`.
+*Type:* `matrix4d`. *Default:* `( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )`.
 
 #### `rigExec:surfaceToBinding`
 
-*Type:* `matrix4d`. *Default:* `((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))`.
+*Type:* `matrix4d`. *Default:* `( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )`.
+
+#### `rigExec:targetRestMatrix`
+
+*Type:* `matrix4d`. *Default:* `( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )`.
+
+#### `rigExec:vertexOffsets`
+
+*Type:* `int[]`. *Default:* `[0]`.
+
+#### `rigExec:vertices`
+
+*Type:* `int[]`. *Default:* `[]`.
 
 ## Example
 

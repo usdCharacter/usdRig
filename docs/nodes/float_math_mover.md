@@ -130,30 +130,20 @@ every application of the atomic mover.
 
 ### Node parameters
 
-#### `rigExec:operation`
-
-*Type:* `uniform token`. *Default:* `"clamp"`.
-
-Valid values: `add`, `multiply`, `clamp`, `remap`, `blend`, `curve`, `quantize`, `path`.
-
-#### `inputs:value`
-
-*Type:* `float`. *Default:* `0`.
-
-#### `inputs:min`
-
-*Type:* `float`. *Default:* `0`.
-
-#### `inputs:max`
-
-*Type:* `float`. *Default:* `1`.
-
 #### `inputs:keys`
 
 *Type:* `float2[]`. *Default:* `[]`.
 
 (input, output) keys for the curve operation, strictly
 increasing in input. One key is a constant output.
+
+#### `inputs:max`
+
+*Type:* `float`. *Default:* `1`.
+
+#### `inputs:min`
+
+*Type:* `float`. *Default:* `0`.
 
 #### `inputs:tangents`
 
@@ -163,6 +153,16 @@ Optional (in slope, out slope) per key for the curve
 operation. Empty is piecewise linear, extrapolated along the end
 segments; authored, the curve is a cubic Hermite through the keys,
 extrapolated along the first in slope and the last out slope.
+
+#### `inputs:value`
+
+*Type:* `float`. *Default:* `0`.
+
+#### `rigExec:operation`
+
+*Type:* `uniform token`. *Default:* `"clamp"`.
+
+Valid values: `add`, `multiply`, `clamp`, `remap`, `blend`, `curve`, `quantize`, `path`.
 
 #### `rigExec:path`
 
@@ -185,14 +185,6 @@ planar tangent's yaw about +Y in degrees (the rotation taking local
 +Z to the tangent) plus rigExec:pathHeadingOffset, wrapped to
 (-180, 180]. end is inputs:value plus the curve's whole length.
 
-#### `rigExec:pathOffset`
-
-*Type:* `uniform float2`. *Default:* `(0, 0)`.
-
-A local (x, z) offset from the sampled point, rotated by the
-heading, for x and z: where a frame that travels along the path
-carries a point (a foot's landing spot, say).
-
 #### `rigExec:pathHeadingOffset`
 
 *Type:* `uniform float`. *Default:* `0`.
@@ -210,6 +202,14 @@ How the path operation measures distance along the curve:
 its arc length, or (planar) the arc length of its projection on the
 XZ plane -- ground distance, with the points' y carried as a height,
 so a walk's stride does not change over terrain.
+
+#### `rigExec:pathOffset`
+
+*Type:* `uniform float2`. *Default:* `(0, 0)`.
+
+A local (x, z) offset from the sampled point, rotated by the
+heading, for x and z: where a frame that travels along the path
+carries a point (a foot's landing spot, say).
 
 ## Example
 

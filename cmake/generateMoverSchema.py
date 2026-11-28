@@ -617,13 +617,15 @@ def _read_text_schema(schema_path, type_name):
 
 
 def _check_text_sublayers(schema_path):
-    """Refuse local composition the text reader cannot see. The built-in
-    usd*/schema.usda layers define base schema classes only."""
+    """The local sublayers beside the schema (generatedOps.usda), and a
+    refusal of any other composition the text reader cannot see. The
+    built-in usd*/schema.usda layers define base schema classes only."""
     text = Path(schema_path).read_text(encoding="utf-8")
     reader = _UsdaText(text, str(schema_path))
     reader.skip_space()
+    local = []
     if reader.peek() != "(":
-        return
+        return local
     for key, value in reader.read_metadata().items():
         if key != "subLayers":
             continue
@@ -631,10 +633,33 @@ def _check_text_sublayers(schema_path):
         for layer in layers:
             if layer is None:
                 continue
-            if not (isinstance(layer, tuple) and layer[0] == "asset" and
+            if (isinstance(layer, tuple) and layer[0] == "asset" and
                     re.fullmatch(r"usd[A-Za-z]*/schema\.usda", layer[1])):
-                reader.fail("the text reader does not compose sublayers; "
-                            "a Python-enabled OpenUSD is required")
+                continue
+            if (isinstance(layer, tuple) and layer[0] == "asset" and
+                    re.fullmatch(r"(\./)?[\w.-]+\.usda", layer[1]) and
+                    (Path(schema_path).parent / layer[1]).is_file()):
+                local.append(Path(schema_path).parent / layer[1])
+                continue
+            reader.fail("the text reader does not compose sublayers; "
+                        "a Python-enabled OpenUSD is required")
+    return local
+
+
+def _read_text_class(schema_path, type_name):
+    """_read_text_schema for the one layer, the schema or a local sublayer
+    beside it (generatedOps.usda), that holds a spec of the class. A class
+    with specs in two layers needs composition the text reader lacks."""
+    layers = [Path(schema_path)] + _check_text_sublayers(schema_path)
+    holding = [layer for layer in layers
+               if type_name in _text_spec_names(layer)]
+    if len(holding) > 1:
+        raise ValueError(f"{schema_path}: {type_name} has specs in "
+                         f"{len(holding)} layers; the text reader does not "
+                         "compose sublayers; a Python-enabled OpenUSD is "
+                         "required")
+    return _read_text_schema(holding[0] if holding else schema_path,
+                             type_name)
 
 
 _FLOAT_VECTOR_ARITY = {
@@ -924,13 +949,13 @@ def _text_records(members):
 def _generate_from_text(args, namespace):
     _check_text_sublayers(args.schema)
     class_ident, members, inherits, class_data, global_data = \
-        _read_text_schema(args.schema, args.type)
+        _read_text_class(args.schema, args.type)
     converted = [(member, _convert_record(record) if member == "attr" else record)
                  for member, record in members]
     records = _text_records(converted)
     reads = []
     for read_type in args.read_type:
-        read_members = _read_text_schema(args.schema, read_type)[1]
+        read_members = _read_text_class(args.schema, read_type)[1]
         reads.append((read_type, _text_records(
             (member, _convert_record(record))
             for member, record in read_members if member == "attr")))
@@ -955,6 +980,31 @@ def _generate_from_text(args, namespace):
                          emit_generated_schema(args.type, class_ident, converted))
         write_if_changed(resources / "plugInfo.json",
                          emit_plug_info(args.type, global_data, inherits, class_data))
+
+
+def _text_spec_names(schema_path):
+    """The names of the top-level specs of a layer."""
+    text = Path(schema_path).read_text(encoding="utf-8")
+    reader = _UsdaText(text, str(schema_path))
+    reader.skip_space()
+    if reader.peek() == "(":
+        reader.skip_balanced("(", ")")
+    names = set()
+    while not reader.at_end():
+        reader.read_bare_identifier()
+        if reader.peek() in "\"'":
+            names.add(reader.read_string())
+        else:
+            reader.read_bare_identifier()
+            if reader.peek() in "\"'":
+                names.add(reader.read_string())
+        if reader.peek() == "(":
+            reader.skip_balanced("(", ")")
+        if reader.peek() == "{":
+            reader.skip_balanced("{", "}")
+        elif reader.peek() == ";":
+            reader.pos += 1
+    return names
 
 
 def _count_text_classes(schema_path):

@@ -1,7 +1,7 @@
 // Describes the schema each registered op implies, from its ports, payload
 // fields and authoring metadata.
 //
-// Usage: rigExecGenSchema [--json] [output-file]
+// Usage: rigExecGenSchema [--json | --usda] [output-file]
 //   Reads the op registry of the libraries this binary links
 //   (rigexec_link_registrations) and takes no other input. Writes to
 //   output-file, or to standard output without one.
@@ -26,6 +26,12 @@
 // --json writes every op's schema info and authored properties (type,
 // uniform, fallback, allowed tokens, doc, binding) as one JSON document;
 // tools/schema_report.py --diff compares it with schema.usda.
+//
+// --usda writes libs/rigExecSchema/generatedOps.usda: one class per schema
+// class whose ops are Generated, sorted by name, with its properties sorted
+// by name. schema.usda sublayers it and keeps, in an over of the same name,
+// the customData usdGenSchema needs. Ops that declare one class must
+// describe it alike; a disagreement fails with the class named.
 #include "rigExec/api/registry.h"
 
 #include <algorithm>
@@ -632,16 +638,117 @@ JsonOp(const RigExecRegisteredOp &op, const std::vector<Property> &authored)
     return out;
 }
 
+/// \p text with every line after the first indented by \p indent.
+std::string
+Indented(const char *text, const char *indent)
+{
+    std::string out;
+    for (const char *c = text; *c; ++c) {
+        out += *c;
+        if (*c == '\n' && c[1] && c[1] != '\n')
+            out += indent;
+    }
+    return out;
+}
+
+std::string
+UsdaProperty(const Property &p)
+{
+    std::string out = "    " + std::string(p.uniform ? "uniform " : "") +
+                      p.type + " " + p.name;
+    if (p.hasFallback)
+        out += " = " + p.fallback;
+    std::string meta;
+    if (!p.tokens.empty()) {
+        meta += "        allowedTokens = [";
+        for (size_t t = 0; t < p.tokens.size(); ++t)
+            meta += (t ? ", \"" : "\"") + p.tokens[t] + "\"";
+        meta += "]\n";
+    }
+    if (p.doc)
+        meta +=
+            "        doc = \"\"\"" + Indented(p.doc, "        ") + "\"\"\"\n";
+    if (!meta.empty())
+        out += " (\n" + meta + "    )";
+    return out + "\n";
+}
+
+std::string
+UsdaClass(const RigExecSchemaInfo &schema, std::vector<Property> properties)
+{
+    std::sort(
+        properties.begin(), properties.end(),
+        [](const Property &a, const Property &b) { return a.name < b.name; });
+    const std::string name = schema.className;
+    std::string out = "class " + name + " \"" + name + "\" (\n";
+    if (schema.base)
+        out += "    inherits = </" + std::string(schema.base) + ">\n";
+    if (schema.doc)
+        out += "    doc = \"\"\"" + Indented(schema.doc, "    ") + "\"\"\"\n";
+    out += ")\n{\n";
+    for (size_t i = 0; i < properties.size(); ++i)
+        out += (i ? "\n" : "") + UsdaProperty(properties[i]);
+    return out + "}\n";
+}
+
+/// generatedOps.usda, or false with \p errors naming the classes whose ops
+/// disagree or whose properties cannot be written.
+bool
+UsdaLayer(const RigExecRegistry &registry, std::string *out,
+          std::vector<std::string> *errors)
+{
+    std::vector<std::pair<std::string, std::string>> classes;
+    std::vector<std::string> owners;
+    for (uint32_t i = 0; i < registry.OpCount(); ++i) {
+        const RigExecRegisteredOp &op = registry.OpAt(i);
+        const RigExecSchemaInfo *schema = op.desc->schema;
+        if (!schema || schema->mode != RigExecSchemaMode::Generated)
+            continue;
+        const std::string opName =
+            std::string(op.desc->nameSpace) + ":" + op.desc->name;
+        const std::vector<Property> properties =
+            AuthoredProperties(registry, op);
+        for (const Property &p : properties)
+            for (const std::string &e : p.errors)
+                errors->push_back(opName + ": " + e);
+        const std::string text = UsdaClass(*schema, properties);
+        auto same =
+            std::find_if(classes.begin(), classes.end(), [&](const auto &c) {
+                return c.first == schema->className;
+            });
+        if (same == classes.end()) {
+            classes.emplace_back(schema->className, text);
+            owners.push_back(opName);
+        } else if (same->second != text) {
+            errors->push_back("class " + same->first + ": ops " +
+                              owners[size_t(same - classes.begin())] + " and " +
+                              opName + " describe it differently");
+        }
+    }
+    std::sort(classes.begin(), classes.end());
+    *out = "#usda 1.0\n(\n    \"\"\"\n    Schema classes generated from the "
+           "registered ops whose schema mode\n    is Generated "
+           "(tools/rigExecGenSchema --usda); do not edit.\n"
+           "    libs/rigExecSchema/schema.usda sublayers this layer.\n"
+           "    \"\"\"\n)\n";
+    for (const auto &c : classes)
+        *out += "\n" + c.second;
+    return errors->empty();
+}
+
 } // namespace
 
 int
 main(int argc, char **argv)
 {
     bool json = false;
+    bool usda = false;
     const char *path = nullptr;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--json") == 0)
             json = true;
+        else if (std::strcmp(argv[i], "--usda") == 0)
+            usda = true;
         else
             path = argv[i];
     }
@@ -653,8 +760,14 @@ main(int argc, char **argv)
     }
     const RigExecRegistry &registry = RigExecRegistry::Get();
 
+    std::string text;
+    if (usda && !UsdaLayer(registry, &text, &errors)) {
+        for (const std::string &error : errors)
+            std::fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    }
     std::vector<std::pair<std::string, std::string>> blocks;
-    for (uint32_t i = 0; i < registry.OpCount(); ++i) {
+    for (uint32_t i = 0; !usda && i < registry.OpCount(); ++i) {
         const RigExecRegisteredOp &op = registry.OpAt(i);
         const std::vector<Property> authored = AuthoredProperties(registry, op);
         blocks.emplace_back(
@@ -663,13 +776,12 @@ main(int argc, char **argv)
     }
     std::sort(blocks.begin(), blocks.end());
 
-    std::string text;
     if (json) {
         text = "{\"rigExecGenSchema\": 2, \"ops\": [\n";
         for (size_t i = 0; i < blocks.size(); ++i)
             text += blocks[i].second + (i + 1 < blocks.size() ? ",\n" : "\n");
         text += "]}\n";
-    } else {
+    } else if (!usda) {
         text =
             "#rigExecGenSchema 2: " + std::to_string(blocks.size()) + " ops\n";
         for (const auto &block : blocks)

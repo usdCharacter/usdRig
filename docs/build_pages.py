@@ -153,6 +153,14 @@ def check_examples():
             sys.stderr.write("warning: %s: docs/gifs/%s.gif is missing\n"
                              % (key, key))
 
+def _local_sublayers(text):
+    """The layer's sublayers that sit beside it, such as
+    @./generatedOps.usda@; the usd*/schema.usda bases are not read."""
+    match = re.search(r"subLayers\s*=\s*\[([^\]]*)\]", text[:4000])
+    return re.findall(r"@(?:\./)?([\w.-]+\.usda)@", match.group(1)) \
+        if match else []
+
+
 _CLASS_RE = re.compile(r'^class\s+(?:"([^"]+)"|(\S+))\s*(?:"[^"]*")?\s*\($')
 _INHERITS_RE = re.compile(r"inherits\s*=\s*</([^>]+)>")
 # Attribute declaration: an optional "custom" and/or "uniform" prefix, a type
@@ -256,10 +264,13 @@ def _unquote(text):
 
 
 def parse_schema(path):
-    """Parse schema.usda classes into {name: {doc, inherits, attrs}}."""
+    """Parse schema.usda classes into {name: {doc, inherits, attrs}}, after
+    the classes of its local sublayers (generatedOps.usda)."""
     with open(path) as stream:
         lines = stream.readlines()
     classes = {}
+    for sub in _local_sublayers("".join(lines)):
+        classes.update(parse_schema(os.path.join(os.path.dirname(path), sub)))
     i, total = 0, len(lines)
     while i < total:
         match = _CLASS_RE.match(lines[i].strip())

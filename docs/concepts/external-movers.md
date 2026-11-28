@@ -436,6 +436,20 @@ exits non-zero on any; `testRigExecSchemaDiff` runs it, and
 `testRigExecSchemaDiffSelfTest` runs `--self-test`, the comparison over
 synthetic ops.
 
+`rigExecGenSchema --usda` writes the `Generated` classes, one per class
+and sorted by name, to
+[generatedOps.usda](../../libs/rigExecSchema/generatedOps.usda), which is
+checked in and which schema.usda sublayers. schema.usda keeps an `over` of
+each generated class holding the customData usdGenSchema needs (`className`,
+`extraPlugInfo`); `tools/compose_schema.py` folds the generated classes into
+those overs, because usdGenSchema generates only the classes of the layer it
+reads, and `bin/gen_schema.sh` / `bin\gen_schema.bat` run it before
+usdGenSchema. After an op's authoring metadata changes, build
+`rigExecRegenerateOpsSchema`, run the schema generation and review both
+diffs. `testRigExecSchemaDrift` (`schema_report.py --drift`) fails when
+generatedOps.usda is not what the registry writes, or when schema.usda also
+defines a generated class.
+
 ## Discovery and supported evaluation
 
 For an independent build, add `mover-build/usd/rigExecOpPlugins` to

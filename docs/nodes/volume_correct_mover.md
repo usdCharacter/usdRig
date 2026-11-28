@@ -26,11 +26,11 @@ deforms the points, this mover pulls them back toward the rest bound
 volume so bellies don't gain girth they shouldn't. It reacts to whatever
 ran before it in the chain — it has no driver of its own.
 
-Moves exactly one exact native UsdGeomPointBased points
-property by uniform centroid scaling toward the axis-aligned bound
-volume of the target's authored base points. The common MoverAPI
-envelope blends full bound-volume restoration over the incoming
-points; an authored inputs:strength is a compile error.
+Moves exactly one exact native UsdGeomPointBased points property by
+uniform centroid scaling toward the axis-aligned bound volume of the
+target's authored base points. The common MoverAPI envelope blends full
+bound-volume restoration over the incoming points; an authored
+inputs:strength is a compile error.
 
 ## How it works
 

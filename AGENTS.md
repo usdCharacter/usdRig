@@ -105,7 +105,10 @@ starting its workflow, and keep this list current when adding or changing skills
   publicly. The engine does not link it: frozen evaluation polls a
   `RigExecCancellationToken` (`rigExec/api/cancellation.h`) that the
   scheduler hands out.
-- `libs/rigExecSchema/schema.usda`: source schema. Resources under
+- `libs/rigExecSchema/schema.usda`: source schema. It sublayers
+  `generatedOps.usda`, the classes of ops whose schema mode is Generated,
+  written from the op registry by the `rigExecRegenerateOpsSchema` target
+  (`testRigExecSchemaDrift` checks it). Resources under
   `plugin/rigExecSchema/resources` are generated and checked in; regenerate
   with `bin/gen_schema.sh` or `bin/gen_schema.bat` after schema edits and
   review the diff.

@@ -27,9 +27,9 @@ give the same result.
 See [Wrinkle deformation](../concepts/wrinkle-deformation.md) for the supported
 method and [algorithm references](../references.md) for its sources.
 
-Adds automatic quasistatic wrinkles to one native mesh points
-property. Reference lengths and a deterministic fold guide define target
-edge vectors. Iterative projection adjusts the incoming shape in three
+Adds automatic quasistatic wrinkles to one native mesh points property.
+Reference lengths and a deterministic fold guide define target edge
+vectors. Iterative projection adjusts the incoming shape in three
 dimensions, subject to attachment bounds, pins, and optional local
 tangent-plane collisions. The guide follows smooth compression without
 previous-frame state, so playback and seeking agree. The common mover
@@ -100,13 +100,18 @@ every application of the atomic mover.
 
 ### Node parameters
 
-#### `inputs:restPoints`
+#### `inputs:bendStiffness`
 
-*Type:* `uniform point3f[]`. *Default:* `[]`.
+*Type:* `float`. *Default:* `0.1`.
 
-Static, unconnected reference points in target mesh local space,
-with the same ordering and count as the target. Empty uses the target's
-authored base points at the evaluation time, before its mover chain.
+Bend-link and surface-strut correction strength, finite and in [0,1].
+
+#### `inputs:compressionStiffness`
+
+*Type:* `float`. *Default:* `1`.
+
+Correction strength for structural links compressed in the incoming
+pose, finite and in [0,1].
 
 #### `inputs:iterations`
 
@@ -114,54 +119,19 @@ authored base points at the evaluation time, before its mover chain.
 
 Constraint solver iteration count in [0,1000]. Zero passes through.
 
-#### `inputs:topology`
+#### `inputs:maxDisplacement`
 
-*Type:* `uniform token`. *Default:* `"cloth"`.
+*Type:* `float`. *Default:* `0.2`.
 
-Valid values: `cloth`, `surfaceStruts`.
-
-Static, unconnected constraint topology. Both modes use
-triangulated surface edges. Cloth adds weak across-triangle bend
-links; surfaceStruts replaces these with weak links at exactly
-neighborDistance hops through triangulated edge adjacency.
+Finite nonnegative attachment radius around each incoming point in mesh
+local units. The final displacement remains inside this radius,
+including after wrinkleScale and displacement smoothing.
 
 #### `inputs:neighborDistance`
 
 *Type:* `int`. *Default:* `2`.
 
 Exact triangulated-edge graph distance for surfaceStruts, in [1,8].
-
-#### `inputs:restLengthScale`
-
-*Type:* `float`. *Default:* `1`.
-
-Finite positive scale on reference constraint lengths.
-
-#### `inputs:stretchStiffness`
-
-*Type:* `float`. *Default:* `1`.
-
-Correction strength for structural links stretched in the incoming pose, finite and in [0,1].
-
-#### `inputs:compressionStiffness`
-
-*Type:* `float`. *Default:* `1`.
-
-Correction strength for structural links compressed in the incoming pose, finite and in [0,1].
-
-#### `inputs:bendStiffness`
-
-*Type:* `float`. *Default:* `0.1`.
-
-Bend-link and surface-strut correction strength, finite and in [0,1].
-
-#### `inputs:maxDisplacement`
-
-*Type:* `float`. *Default:* `0.2`.
-
-Finite nonnegative attachment radius around each incoming point
-in mesh local units. The final displacement remains inside this radius,
-including after wrinkleScale and displacement smoothing.
 
 #### `inputs:pinBorders`
 
@@ -173,15 +143,44 @@ Keep vertices incident to a boundary edge at their incoming position.
 
 *Type:* `uniform int[]`. *Default:* `[]`.
 
-Static, unconnected, unique nonnegative indices of additional pinned vertices.
+Static, unconnected, unique nonnegative indices of additional pinned
+vertices.
+
+#### `inputs:restLengthScale`
+
+*Type:* `float`. *Default:* `1`.
+
+Finite positive scale on reference constraint lengths.
+
+#### `inputs:restPoints`
+
+*Type:* `uniform point3f[]`. *Default:* `[]`.
+
+Static, unconnected reference points in target mesh local space, with
+the same ordering and count as the target. Empty uses the target's
+authored base points at the evaluation time, before its mover chain.
+
+#### `inputs:smoothingIterations`
+
+*Type:* `int`. *Default:* `0`.
+
+Displacement-field averaging passes in [0,100]; not rest-detail
+transport.
+
+#### `inputs:stretchStiffness`
+
+*Type:* `float`. *Default:* `1`.
+
+Correction strength for structural links stretched in the incoming pose,
+finite and in [0,1].
 
 #### `inputs:tangentPlaneCollisions`
 
 *Type:* `bool`. *Default:* `true`.
 
-Prevent inward movement through each incoming vertex's local
-tangent plane, offset inward by tangentPlaneInset. This is a local
-surface approximation; there is no external or self-collision solve.
+Prevent inward movement through each incoming vertex's local tangent
+plane, offset inward by tangentPlaneInset. This is a local surface
+approximation; there is no external or self-collision solve.
 
 #### `inputs:tangentPlaneInset`
 
@@ -189,17 +188,23 @@ surface approximation; there is no external or self-collision solve.
 
 Finite nonnegative inward tangent-plane offset in mesh local units.
 
+#### `inputs:topology`
+
+*Type:* `uniform token`. *Default:* `"cloth"`.
+
+Valid values: `cloth`, `surfaceStruts`.
+
+Static, unconnected constraint topology. Both modes use triangulated
+surface edges. Cloth adds weak across-triangle bend links; surfaceStruts
+replaces these with weak links at exactly neighborDistance hops through
+triangulated edge adjacency.
+
 #### `inputs:wrinkleScale`
 
 *Type:* `float`. *Default:* `1`.
 
-Finite nonnegative scale on solved displacement, still bounded by maxDisplacement.
-
-#### `inputs:smoothingIterations`
-
-*Type:* `int`. *Default:* `0`.
-
-Displacement-field averaging passes in [0,100]; not rest-detail transport.
+Finite nonnegative scale on solved displacement, still bounded by
+maxDisplacement.
 
 ## Example
 

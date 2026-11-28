@@ -2439,9 +2439,8 @@ class "RigExecWeightObject" (
 
 class RigExecStaticWeight "RigExecStaticWeight" (
     customData = {
-        string userDocBrief = """Time-invariant constant, dense, or sparse authored weight field;
-    every target element resolves to an explicit value or
-    rigExec:defaultWeight."""
+        string userDocBrief = """Time-invariant constant, dense, or sparse authored weight field; every
+    target element resolves to an explicit value or rigExec:defaultWeight."""
     }
 )
 {
@@ -2976,8 +2975,8 @@ class RigExecSphereWeight "RigExecSphereWeight" (
 
 class RigExecPlaneWeight "RigExecPlaneWeight" (
     customData = {
-        string userDocBrief = """Gradient across a plane: d is the SIGNED local coordinate
-    along rigExec:planeAxis."""
+        string userDocBrief = """Gradient across a plane: d is the SIGNED local coordinate along
+    rigExec:planeAxis."""
     }
 )
 {
@@ -3055,14 +3054,13 @@ class RigExecPlaneWeight "RigExecPlaneWeight" (
     )
     float inputs:extentU = 1 (
         customData = {
-            string userDocBrief = """Half-extent of the bounded rectangle along the first
-        IN-PLANE axis, U = (planeAxis + 1) % 3."""
+            string userDocBrief = """Half-extent of the bounded rectangle along the first IN-PLANE axis, U =
+        (planeAxis + 1) % 3."""
         }
     )
     float inputs:extentV = 1 (
         customData = {
-            string userDocBrief = """Half-extent along the second in-plane axis,
-        V = (planeAxis + 2) % 3."""
+            string userDocBrief = "Half-extent along the second in-plane axis, V = (planeAxis + 2) % 3."
         }
     )
     float inputs:falloffMax = 1 (
@@ -3162,8 +3160,8 @@ class RigExecPlaneWeight "RigExecPlaneWeight" (
     uniform token rigExec:planeBounds = "unbounded" (
         allowedTokens = ["unbounded", "bounded"]
         customData = {
-            string userDocBrief = """Whether the field extends forever across the plane, or
-        stops at the inputs:extentU x inputs:extentV rectangle."""
+            string userDocBrief = """Whether the field extends forever across the plane, or stops at the
+        inputs:extentU x inputs:extentV rectangle."""
         }
     )
     uniform token rigExec:rangePolicy = "clamp" (
@@ -3543,10 +3541,10 @@ class RigExecMatrixMover "RigExecMatrixMover" (
 
 class RigExecSkinMover "RigExecSkinMover" (
     customData = {
-        string userDocBrief = """Multi-influence skinning of an exact native point3f[] points
-    property in ONE pass: every influence's matrix is gathered per point and
-    blended by that point's authored weights, then the result is mixed with
-    the common MoverAPI envelope."""
+        string userDocBrief = """Multi-influence skinning of an exact native point3f[] points property in
+    ONE pass: every influence's matrix is gathered per point and blended by
+    that point's authored weights, then the result is mixed with the common
+    MoverAPI envelope."""
     }
 )
 {
@@ -3557,15 +3555,14 @@ class RigExecSkinMover "RigExecSkinMover" (
     )
     rel rigExec:influences (
         customData = {
-            string userDocBrief = """Ordered GfMatrix4d providers (computeMatrix), one per
-        influence."""
+            string userDocBrief = "Ordered GfMatrix4d providers (computeMatrix), one per influence."
         }
     )
     int[] rigExec:jointIndices = [] (
         customData = {
-            string userDocBrief = """Per-point influence indices into rigExec:influences,
-        rigExec:elementSize entries per point in point order (UsdSkel's
-        primvars:skel:jointIndices layout)."""
+            string userDocBrief = """Per-point influence indices into rigExec:influences, rigExec:elementSize
+        entries per point in point order (UsdSkel's primvars:skel:jointIndices
+        layout)."""
         }
     )
     float[] rigExec:jointWeights = [] (
@@ -4230,17 +4227,21 @@ class RigExecSurfaceBindingMover "RigExecSurfaceBindingMover" (
     float[] rigExec:bindingWeights = []
     float rigExec:deltaMultiplier = 1 (
         customData = {
-            string userDocBrief = "Finite signed scale applied only to transported binding offsets; zero attaches to the surface and one preserves the offsets."
+            string userDocBrief = """Finite signed scale applied only to transported binding offsets; zero
+        attaches to the surface and one preserves the offsets."""
         }
     )
     float[] rigExec:deltaMultipliers = [] (
         customData = {
-            string userDocBrief = "Optional finite signed offset multipliers indexed by target vertex; empty supplies one at every vertex."
+            string userDocBrief = """Optional finite signed offset multipliers indexed by target vertex;
+        empty supplies one at every vertex."""
         }
     )
     rel rigExec:frames (
         customData = {
-            string userDocBrief = "Optional surface and target rest-to-pose providers: none, or exactly these two in that order, composed after rigExec:surfaceRestMatrix and rigExec:targetRestMatrix."
+            string userDocBrief = """Optional surface and target rest-to-pose providers: none, or exactly
+        these two in that order, composed after rigExec:surfaceRestMatrix and
+        rigExec:targetRestMatrix."""
         }
     )
     float[] rigExec:limitDuWeights = []
@@ -4304,8 +4305,8 @@ class RigExecSurfaceBindingMover "RigExecSurfaceBindingMover" (
 
 class RigExecPatchMover "RigExecPatchMover" (
     customData = {
-        string userDocBrief = """Evaluates a UsdGeomNurbsPatch at normalized UV parameters read from
-    a point-based UV input prim and writes an exact native UsdGeomPointBased
+        string userDocBrief = """Evaluates a UsdGeomNurbsPatch at normalized UV parameters read from a
+    point-based UV input prim and writes an exact native UsdGeomPointBased
     points property."""
     }
 )
@@ -4328,21 +4329,21 @@ class RigExecPatchMover "RigExecPatchMover" (
     )
     uniform int[] rigExec:uvContactUpper = [] (
         customData = {
-            string userDocBrief = """The partner of each rigExec:uvContactLower index: the UV
-        point that point never rises above."""
+            string userDocBrief = """The partner of each rigExec:uvContactLower index: the UV point that
+        point never rises above."""
         }
     )
     rel rigExec:uvPoints (
         customData = {
-            string userDocBrief = """Native UsdGeomPointBased prim or points property whose XY
-        coordinates supply normalized (u, v) parameters on the patch: the
-        neutral the UV shapes are measured from."""
+            string userDocBrief = """Native UsdGeomPointBased prim or points property whose XY coordinates
+        supply normalized (u, v) parameters on the patch: the neutral the UV
+        shapes are measured from."""
         }
     )
     rel rigExec:uvShapes (
         customData = {
-            string userDocBrief = """Ordered UV shapes: native UsdGeomPointBased prims or points
-        properties, each with as many points as rigExec:uvPoints."""
+            string userDocBrief = """Ordered UV shapes: native UsdGeomPointBased prims or points properties,
+        each with as many points as rigExec:uvPoints."""
         }
     )
 }
@@ -4473,8 +4474,7 @@ class RigExecDeltaMushMover "RigExecDeltaMushMover" (
 
 class RigExecWrinkleMover "RigExecWrinkleMover" (
     customData = {
-        string userDocBrief = """Adds automatic quasistatic wrinkles to one native mesh points
-    property."""
+        string userDocBrief = "Adds automatic quasistatic wrinkles to one native mesh points property."
     }
 )
 {
@@ -4485,7 +4485,8 @@ class RigExecWrinkleMover "RigExecWrinkleMover" (
     )
     float inputs:compressionStiffness = 1 (
         customData = {
-            string userDocBrief = "Correction strength for structural links compressed in the incoming pose, finite and in [0,1]."
+            string userDocBrief = """Correction strength for structural links compressed in the incoming
+        pose, finite and in [0,1]."""
         }
     )
     int inputs:iterations = 80 (
@@ -4495,8 +4496,8 @@ class RigExecWrinkleMover "RigExecWrinkleMover" (
     )
     float inputs:maxDisplacement = 0.2 (
         customData = {
-            string userDocBrief = """Finite nonnegative attachment radius around each incoming point
-        in mesh local units."""
+            string userDocBrief = """Finite nonnegative attachment radius around each incoming point in mesh
+        local units."""
         }
     )
     int inputs:neighborDistance = 2 (
@@ -4511,7 +4512,8 @@ class RigExecWrinkleMover "RigExecWrinkleMover" (
     )
     uniform int[] inputs:pinPoints = [] (
         customData = {
-            string userDocBrief = "Static, unconnected, unique nonnegative indices of additional pinned vertices."
+            string userDocBrief = """Static, unconnected, unique nonnegative indices of additional pinned
+        vertices."""
         }
     )
     float inputs:restLengthScale = 1 (
@@ -4521,24 +4523,26 @@ class RigExecWrinkleMover "RigExecWrinkleMover" (
     )
     uniform point3f[] inputs:restPoints = [] (
         customData = {
-            string userDocBrief = """Static, unconnected reference points in target mesh local space,
-        with the same ordering and count as the target."""
+            string userDocBrief = """Static, unconnected reference points in target mesh local space, with
+        the same ordering and count as the target."""
         }
     )
     int inputs:smoothingIterations = 0 (
         customData = {
-            string userDocBrief = "Displacement-field averaging passes in [0,100]; not rest-detail transport."
+            string userDocBrief = """Displacement-field averaging passes in [0,100]; not rest-detail
+        transport."""
         }
     )
     float inputs:stretchStiffness = 1 (
         customData = {
-            string userDocBrief = "Correction strength for structural links stretched in the incoming pose, finite and in [0,1]."
+            string userDocBrief = """Correction strength for structural links stretched in the incoming pose,
+        finite and in [0,1]."""
         }
     )
     bool inputs:tangentPlaneCollisions = 1 (
         customData = {
-            string userDocBrief = """Prevent inward movement through each incoming vertex's local
-        tangent plane, offset inward by tangentPlaneInset."""
+            string userDocBrief = """Prevent inward movement through each incoming vertex's local tangent
+        plane, offset inward by tangentPlaneInset."""
         }
     )
     float inputs:tangentPlaneInset = 0 (
@@ -4554,7 +4558,8 @@ class RigExecWrinkleMover "RigExecWrinkleMover" (
     )
     float inputs:wrinkleScale = 1 (
         customData = {
-            string userDocBrief = "Finite nonnegative scale on solved displacement, still bounded by maxDisplacement."
+            string userDocBrief = """Finite nonnegative scale on solved displacement, still bounded by
+        maxDisplacement."""
         }
     )
 }
@@ -4835,10 +4840,9 @@ class RigExecClothMover "RigExecClothMover" (
 
 class RigExecSmoothMover "RigExecSmoothMover" (
     customData = {
-        string userDocBrief = """Moves exactly one exact native UsdGeomPointBased points
-    property through one iteration of uniform-weight Laplacian smoothing
-    with fixed edge adjacency taken from the destination's standard
-    topology."""
+        string userDocBrief = """Moves exactly one exact native UsdGeomPointBased points property through
+    one iteration of uniform-weight Laplacian smoothing with fixed edge
+    adjacency taken from the destination's standard topology."""
     }
 )
 {
@@ -4846,9 +4850,9 @@ class RigExecSmoothMover "RigExecSmoothMover" (
 
 class RigExecVolumeCorrectMover "RigExecVolumeCorrectMover" (
     customData = {
-        string userDocBrief = """Moves exactly one exact native UsdGeomPointBased points
-    property by uniform centroid scaling toward the axis-aligned bound
-    volume of the target's authored base points."""
+        string userDocBrief = """Moves exactly one exact native UsdGeomPointBased points property by
+    uniform centroid scaling toward the axis-aligned bound volume of the
+    target's authored base points."""
     }
 )
 {
