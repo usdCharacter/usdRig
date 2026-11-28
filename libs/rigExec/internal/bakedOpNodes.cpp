@@ -1750,9 +1750,12 @@ EmitOpSteps(RigExecBakedProgramImpl *B, const RigExecBakedOpProgram &op)
                     const auto &[pc, pr] = B->revisionIndex[size_t(id)];
                     const RigExecBakedProgramImpl::GeomRevision &member =
                         B->chains[size_t(pc)].revisions[size_t(pr)];
+                    // Each phased read can add its "resolved to nothing" line.
                     for (const RigExecBakedPointsBinding &binding :
-                         member.pointBindings)
+                         member.pointBindings) {
                         RigExecBakedDeclarePointInput(*B, binding, &head.reads);
+                        head.maxDiagnostics += binding.diagnoseMiss ? 1 : 0;
+                    }
                     for (const auto &channel : member.blendChannels)
                         for (const auto &sample : channel.samples)
                             if (sample.pointBinding.id >= 0)

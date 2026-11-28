@@ -15,6 +15,7 @@
 #include "rigExec/internal/scalarReferenceAdapter.h"
 
 #include "pxr/base/plug/registry.h"
+#include "pxr/base/tf/errorMark.h"
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/sdf/primSpec.h"
@@ -1081,8 +1082,11 @@ TestAChainWithoutABaseFallsThrough(const std::string &examples)
         if (blocked) {
             for (RigExecRigEvaluator *evaluator :
                  {baked.get(), reference.get()}) {
+                // The miss line and the failure both fit the head's count.
+                TfErrorMark mark;
                 const RigExecRigPose pose =
                     evaluator->Evaluate(UsdTimeCode(frame));
+                CHECK_AT(where, mark.IsClean());
                 CHECK_AT(where, !pose.valid);
                 CHECK_AT(where, Mentions(pose.diagnostics, line));
                 CHECK_AT(where, std::any_of(pose.diagnostics.begin(),
