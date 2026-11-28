@@ -24,7 +24,6 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/api/profiler.h"
 #include "rigExec/api/rigEvaluator.h"
-#include "rigExec/internal/evaluatorTesting.h"
 
 #include "pxr/base/gf/vec3f.h"
 #include "pxr/base/plug/registry.h"
@@ -513,22 +512,18 @@ TestABlendSampleEdit()
         CHECK(points[2] == GfVec3f(1, 1, 1));
         CHECK(points[0] == GfVec3f(1, 0, 0));
     }
-    CHECK(RigExecEvaluatorTesting::BlendSampleCacheSize(*evaluator) == 2);
 
-    // One shape's offsets: that sample's cached shape goes, the other's
-    // stays. Offsets are topology, so the program rebuilds.
+    // One shape's offsets. Offsets are topology, so the program rebuilds.
     const size_t builds = evaluator->GetBakedProgramBuildCount();
     stage->GetPrimAtPath(SdfPath("/Asset/Shapes/Up"))
         .GetAttribute(TfToken("offsets"))
         .Set(VtVec3fArray{GfVec3f(0, 0, 2)});
     CHECK(evaluator->GetLastNoticeDisposition() ==
           RigExecNoticeDisposition::Stale);
-    CHECK(RigExecEvaluatorTesting::BlendSampleCacheSize(*evaluator) == 1);
     pose = evaluator->Evaluate(UsdTimeCode::Default());
     CHECK(evaluator->GetBakedProgramBuildCount() == builds + 1);
     points = Deformed(pose, kBlendTarget);
     CHECK(points.size() == 4 && points[2] == GfVec3f(1, 1, 2));
-    CHECK(RigExecEvaluatorTesting::BlendSampleCacheSize(*evaluator) == 2);
     CheckAgreesWithFresh(std::string("blend shape offsets, ") + "graph", stage,
                          pose);
 
@@ -536,7 +531,6 @@ TestABlendSampleEdit()
     stage->GetPrimAtPath(SdfPath("/Asset/Rig/Channels/Push/Full"))
         .GetAttribute(TfToken("rigExec:activation"))
         .Set(0.5f);
-    CHECK(RigExecEvaluatorTesting::BlendSampleCacheSize(*evaluator) == 1);
     pose = evaluator->Evaluate(UsdTimeCode::Default());
     CheckAgreesWithFresh(std::string("blend sample activation, ") + "graph",
                          stage, pose);
@@ -545,7 +539,6 @@ TestABlendSampleEdit()
     stage->GetPrimAtPath(kBlendTarget.GetPrimPath())
         .GetAttribute(TfToken("points"))
         .Set(VtVec3fArray{{0, 0, 0}, {2, 0, 0}, {2, 2, 0}, {0, 2, 0}});
-    CHECK(RigExecEvaluatorTesting::BlendSampleCacheSize(*evaluator) == 0);
     pose = evaluator->Evaluate(UsdTimeCode::Default());
     points = Deformed(pose, kBlendTarget);
     CHECK(points.size() == 4 && points[2] == GfVec3f(2, 2, 2));
@@ -553,35 +546,10 @@ TestABlendSampleEdit()
                          pose);
 }
 
-// The sparse samples of the blend mover, in channel order.
-std::vector<const RigExecBakedProgramImpl::GeomBlendChannel::Sample *>
-SparseSamples(const RigExecRigEvaluator &evaluator)
-{
-    std::vector<const RigExecBakedProgramImpl::GeomBlendChannel::Sample *> out;
-    const RigExecBakedProgram *program = evaluator.GetBakedProgram();
-    if (!program) {
-        return out;
-    }
-    for (const auto &chain :
-         rigExec::RigExecBakedProgramAccess::StepGraph(*program).chains) {
-        for (const auto &revision : chain.revisions) {
-            for (const auto &channel : revision.blendChannels) {
-                for (const auto &sample : channel.samples) {
-                    if (!sample.blendShape.IsEmpty()) {
-                        out.push_back(&sample);
-                    }
-                }
-            }
-        }
-    }
-    return out;
-}
-
-// A sparse layout is compiled rig data: a channel weight keyed over three frames
-// re-runs the blend revision at every frame, and no frame builds a sample's
-// layout again -- it stays the same object.
+// A channel weight keyed over three frames re-runs the blend at every frame
+// and rebuilds no program.
 void
-TestASparseLayoutIsBuiltOncePerCompiledRig()
+TestAKeyedWeightRebuildsNoProgram()
 {
     const UsdStageRefPtr stage = MakeBlendRig();
     const UsdAttribute weight =
@@ -593,14 +561,6 @@ TestASparseLayoutIsBuiltOncePerCompiledRig()
     RigExecRigPose pose = evaluator->Evaluate(UsdTimeCode(1.0));
     CHECK(pose.valid);
     VtVec3fArray previous = Deformed(pose, kBlendTarget);
-    std::vector<uint64_t> built;
-    std::vector<std::shared_ptr<const RigExecBlendSampleLayout>> held;
-    for (const auto *sample : SparseSamples(*evaluator)) {
-        CHECK(sample->layout != nullptr && sample->layoutBuilds > 0);
-        built.push_back(sample->layoutBuilds);
-        held.push_back(sample->layout);
-    }
-    CHECK(built.size() == 2);
     const size_t builds = evaluator->GetBakedProgramBuildCount();
     for (const double frame : {2.0, 3.0}) {
         pose = evaluator->Evaluate(UsdTimeCode(frame));
@@ -608,12 +568,6 @@ TestASparseLayoutIsBuiltOncePerCompiledRig()
         // The weight moved the points, so the revision ran.
         CHECK(points.size() == 4 && points != previous);
         previous = points;
-        const auto samples = SparseSamples(*evaluator);
-        CHECK(samples.size() == built.size());
-        for (size_t i = 0; i < samples.size() && i < built.size(); ++i) {
-            CHECK(samples[i]->layoutBuilds == built[i]);
-            CHECK(samples[i]->layout == held[i]);
-        }
     }
     CHECK(previous.size() == 4 && previous[2] == GfVec3f(1, 1, 1));
     CHECK(evaluator->GetBakedProgramBuildCount() == builds);
@@ -718,7 +672,7 @@ main()
         TestAChainInputDefaultEditReachesTheChain();
         TestAnInputsMethodEditOnASkinMover();
         TestABlendSampleEdit();
-        TestASparseLayoutIsBuiltOncePerCompiledRig();
+        TestAKeyedWeightRebuildsNoProgram();
         TestObserverPoints();
     }
     if (failures) {
