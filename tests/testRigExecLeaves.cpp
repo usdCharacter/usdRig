@@ -311,6 +311,12 @@ RunChecked(RigExecRigEvaluator *evaluator,
     const size_t generations = evaluator->GetBakedGenerationCount();
     const RigExecRigPose pose = evaluator->Evaluate(time);
     CHECK(pose.valid);
+    if (!pose.valid || pose.comparisonMismatches != 0) {
+        for (size_t i = 0; i < pose.diagnostics.size() && i < 8; ++i) {
+            std::printf("    %s: %s\n", what.c_str(),
+                        pose.diagnostics[i].c_str());
+        }
+    }
     CHECK(pose.comparisonMismatches == 0);
     CHECK(evaluator->GetBakedGenerationCount() == generations + 1);
     const size_t mismatches = LeafMismatches(*evaluator, overrides, time, what);
@@ -1920,6 +1926,12 @@ TestADragUpstreamOfAMoverInputReachesItsLeaf(const std::string &examples)
         }
         CHECK(stage->GetAttributeAtPath(input).SetConnections({avar}));
         const UsdTimeCode t(stage->GetStartTimeCode() + 3.0);
+        // A default weight outside [0, 1] stops the frame: keep the avar,
+        // and both drags of it, inside that range.
+        const UsdAttribute driver = stage->GetAttributeAtPath(avar);
+        CHECK(driver.GetTypeName().GetType() == TfType::Find<float>()
+                  ? driver.Set(0.25f, t)
+                  : driver.Set(0.25, t));
         auto evaluator = MakeEvaluator(stage, rig);
         RunChecked(evaluator.get(), {}, t, "upstream, before");
         CHECK(!Program(*evaluator)->hasPropertyChains);
