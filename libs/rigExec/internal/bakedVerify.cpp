@@ -18,6 +18,7 @@
 #include <cstring>
 #include <cstdio>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -821,6 +822,22 @@ RigExecBakedRunShadow::Capture(const RigExecBakedProgramImpl &program)
         opValueVersions = program.opState->versions;
         opGroupVersions = program.opState->groupVersions;
     }
+    opLookedUp.clear();
+    if (program.opState) {
+        const auto &from = program.opState->lookedUp;
+        opLookedUp.resize(from.size());
+        for (size_t i = 0; i < from.size(); ++i) {
+            if (!from[i])
+                continue;
+            const RigExecTypeDesc &type = from[i]->Type();
+            opLookedUp[i] = std::make_shared<eval::OpPortValue>(type);
+            if (type.triviallyCopyable)
+                std::memcpy(opLookedUp[i]->Value(), from[i]->Value(),
+                            type.size);
+            else if (type.copy)
+                type.copy(opLookedUp[i]->Value(), from[i]->Value());
+        }
+    }
     chainContentKeys = program.chainContentKeys;
     packetContentKeys = program.packetContentKeys;
     opExecution = program.opExecution;
@@ -969,6 +986,16 @@ RigExecBakedRunShadow::Restore(RigExecBakedProgramImpl *program) const
     if (B.opState) {
         B.opState->versions = opValueVersions;
         B.opState->groupVersions = opGroupVersions;
+        auto &to = B.opState->lookedUp;
+        for (size_t i = 0; i < to.size() && i < opLookedUp.size(); ++i) {
+            if (!to[i] || !opLookedUp[i])
+                continue;
+            const RigExecTypeDesc &type = to[i]->Type();
+            if (type.triviallyCopyable)
+                std::memcpy(to[i]->Value(), opLookedUp[i]->Value(), type.size);
+            else if (type.copy)
+                type.copy(to[i]->Value(), opLookedUp[i]->Value());
+        }
     }
     B.chainContentKeys = chainContentKeys;
     B.packetContentKeys = packetContentKeys;

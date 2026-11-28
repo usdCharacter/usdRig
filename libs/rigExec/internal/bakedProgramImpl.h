@@ -4632,7 +4632,7 @@ struct RigExecBakedLadderTables {
 ///    memo/publication stamps.
 ///  * per-step `measured*` calibration accumulators.
 ///  * op-node run values in `opState`: the forced pass rewrites every one;
-///    their versions are restored.
+///    their versions and the heads' looked-up values are restored.
 /// Invariant: every mutable field of RigExecBakedProgramImpl,
 /// RigExecBakedStep, GeomChain, GeomRevision and GeomChunk is compared or
 /// listed here.
@@ -4779,6 +4779,10 @@ struct RigExecBakedRunShadow {
     /// Travels with opAdapter as well: its OpValue and OpGroupValue keys
     /// spell these op-node value versions.
     std::vector<uint64_t> opValueVersions, opGroupVersions;
+    /// The op heads' looked-up values: an array is a borrow of a buffer the
+    /// shadow restores, so the forced pass must not leave one pointing at
+    /// the buffer it published and the restore released.
+    std::vector<std::shared_ptr<eval::OpPortValue>> opLookedUp;
     std::vector<std::string> chainContentKeys, packetContentKeys;
     RigExecOpExecution opExecution;
     std::vector<double> avars;
