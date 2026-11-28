@@ -20,6 +20,27 @@ endif()  # RIGEXEC_WITH_USD
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Local rebuilds only: compile through ccache with one cache that sibling
+# worktrees share. MSVC's /Yu stops ccache from rewriting worktree paths,
+# so precompiled headers are off here. Code generation is unchanged.
+option(RIGEXEC_FAST_BUILD "Compile through a ccache shared by worktrees" OFF)
+if (RIGEXEC_FAST_BUILD)
+    find_program(RIGEXEC_CCACHE_PROGRAM ccache REQUIRED)
+    get_filename_component(_rigexec_worktrees
+        "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+    set(RIGEXEC_CCACHE_DIR "${_rigexec_worktrees}/.ccache"
+        CACHE PATH "ccache directory shared by the worktrees")
+    set(RIGEXEC_CCACHE_BASEDIR "${_rigexec_worktrees}"
+        CACHE PATH "Directory holding every worktree that shares the cache")
+    set(_rigexec_ccache "${RIGEXEC_CCACHE_PROGRAM}"
+        "cache_dir=${RIGEXEC_CCACHE_DIR}"
+        "base_dir=${RIGEXEC_CCACHE_BASEDIR}"
+        hash_dir=false depend_mode=true max_size=40G)
+    set(CMAKE_C_COMPILER_LAUNCHER ${_rigexec_ccache})
+    set(CMAKE_CXX_COMPILER_LAUNCHER ${_rigexec_ccache})
+    set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
+endif()
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
 if (MSVC)

@@ -475,6 +475,9 @@ scripts; their defaults look for a sibling dependency install.
    refused, not upgraded: re-bake the fixtures when the format changes.
    `bin/build_rigexec.sh` writes `build/compile_commands.json` and uses
    ccache when it is on `PATH`. `.clangd` reads that database.
+   For local rebuilds, `RIGEXEC_FAST_BUILD=1` before the build script (or
+   `-DRIGEXEC_FAST_BUILD=ON`) compiles through one ccache that sibling
+   worktrees share, without precompiled headers; CI keeps the default.
    `bin/check_runtime_usd_free.sh` compiles the runtime with no `pxr`
    include path; it calls `gcc` and `g++`, so it does not run under MSVC.
    `-DRIGEXEC_WITH_USD=OFF` (default `ON`) configures with no OpenUSD or

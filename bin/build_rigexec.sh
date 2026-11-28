@@ -22,9 +22,18 @@ rigexec_require_python
 # /bin/bash); see bin/usdview.sh.
 # compile_commands.json lands in build/ for clangd. ccache is used when
 # it is on PATH; a machine without it still configures.
+# RIGEXEC_FAST_BUILD=1 compiles through a ccache shared by sibling
+# worktrees (needs ccache on PATH); 0 switches a build directory back.
 CMAKE_LAUNCHER=(-DCMAKE_EXPORT_COMPILE_COMMANDS=ON)
-if command -v ccache >/dev/null 2>&1; then
-    CMAKE_LAUNCHER+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+if [ "${RIGEXEC_FAST_BUILD:-}" = "1" ]; then
+    CMAKE_LAUNCHER+=(-DRIGEXEC_FAST_BUILD=ON)
+else
+    if [ "${RIGEXEC_FAST_BUILD:-}" = "0" ]; then
+        CMAKE_LAUNCHER+=(-DRIGEXEC_FAST_BUILD=OFF)
+    fi
+    if command -v ccache >/dev/null 2>&1; then
+        CMAKE_LAUNCHER+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+    fi
 fi
 if [ -n "${RIGEXEC_MOVER_PLUGIN_DIRS:-}" ]; then
     cmake -S "$RIG" -B "$_RIGEXEC_BUILD" -G Ninja \
