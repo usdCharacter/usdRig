@@ -7427,7 +7427,11 @@ TestGroupChainsMatchTheWholeChain()
                                     "/Asset/Rig/Movers/Middle: ",
                                     "MatrixDeform: a default weight is not "
                                     "finite or outside [0, 1]"));
-                    CHECK(wholePose.diagnostics == rangedPose.diagnostics);
+                    // Op node numbers differ between the two builds.
+                    CHECK(StoppedAt(wholePose.diagnostics,
+                                    "/Asset/Rig/Movers/Middle: ",
+                                    "MatrixDeform: a default weight is not "
+                                    "finite or outside [0, 1]"));
                     continue;
                 }
                 CHECK(wholeRan);
