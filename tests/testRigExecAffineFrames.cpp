@@ -1,5 +1,4 @@
 #include "rigExec/api/rigEvaluator.h"
-#include "rigExec/api/moverRegistry.h"
 #include "rigExecMath/affineFrameKernels.h"
 #include "rigExecMath/affineMath.h"
 #include "pxr/base/plug/registry.h"
@@ -63,11 +62,6 @@ Runtime(const UsdStageRefPtr &stage)
     RigExecTestPlayer player;
     if (!player.Open(bytes, stage, &error))
         throw std::runtime_error("open: " + error);
-    const auto *handler =
-        RigExecFindMoverHandler(TfToken("RigExecLayeredSkinMover"));
-    CHECK(handler && handler->runtimeKernel.IsSet());
-    CHECK(player->SetExternalKernel("RigExecLayeredSkinMover",
-                                    handler->runtimeKernel, &error));
     CHECK(player->GetMissingExternalKernels().empty());
     const auto compare = [&](const RigExecRigPose &pose, const char *what) {
         std::vector<std::string> diffs;
