@@ -138,6 +138,8 @@ RigExecBakedStepKindName(RigExecBakedStepKind kind)
         return "OpNode";
     case RigExecBakedStepKind::OpChainHead:
         return "OpChainHead";
+    case RigExecBakedStepKind::OpChainTail:
+        return "OpChainTail";
     case RigExecBakedStepKind::OpChainRange:
         return "OpChainRange";
     }
@@ -217,8 +219,7 @@ struct StepCostConstants {
     double perUnitUs = 0;
 };
 
-constexpr size_t kStepKindCount =
-    size_t(RigExecBakedStepKind::OpChainRange) + 1;
+constexpr size_t kStepKindCount = size_t(RigExecBakedStepKind::OpChainTail) + 1;
 
 // Indexed by RigExecBakedStepKind, in the enum's order. Deduced extent +
 // static_assert: a missing row fails to compile.
@@ -256,6 +257,7 @@ constexpr StepCostConstants kStepCosts[] = {
     {0.04, 0.0},         // OpNode
     {0.04, 0.0},         // OpChainHead
     {11.3239, 0.000714}, // OpChainRange: RevisionChunk's row
+    {0.0000, 0.000336},  // OpChainTail: ChainStatus's row
 };
 static_assert(sizeof(kStepCosts) / sizeof(kStepCosts[0]) == kStepKindCount,
               "rigExec: every baked step kind needs a cost row");
@@ -493,6 +495,7 @@ StepSize(const RigExecBakedProgramImpl &B, LazyGeometrySizes &geometry,
         return geometry.Get().revisionUnits[object];
     }
     case RigExecBakedStepKind::ChainStatus:
+    case RigExecBakedStepKind::OpChainTail:
         // The chain's points, not its revisions: the body copies the
         // published array whole (bakedGeometry.cpp), and the MoverFailed
         // sweep over the revisions costs a branch each.
@@ -1449,9 +1452,14 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
     const int count = int(B.steps.size());
     for (size_t r = 0; r < revisions; ++r) {
         const int fuse = B.revisionFuseStep[r];
-        if (fuse < 0 || fuse >= count ||
-            B.steps[size_t(fuse)].kind != RigExecBakedStepKind::RevisionFuse ||
-            B.steps[size_t(fuse)].object != int(r)) {
+        const bool tail =
+            fuse >= 0 && fuse < count &&
+            B.steps[size_t(fuse)].kind == RigExecBakedStepKind::OpChainTail &&
+            B.steps[size_t(fuse)].object == B.revisionIndex[r].first;
+        if (!tail &&
+            (fuse < 0 || fuse >= count ||
+             B.steps[size_t(fuse)].kind != RigExecBakedStepKind::RevisionFuse ||
+             B.steps[size_t(fuse)].object != int(r))) {
             out->Add("revision " + std::to_string(r) +
                      "'s fuse is recorded "
                      "as " +
@@ -1844,6 +1852,28 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
                      " without declaring it");
         }
     }
+    // An op chain's tail joins every revision of its chain: it reads each
+    // group a revision writes.
+    for (int index = 0; index < count; ++index) {
+        const RigExecBakedStep &step = B.steps[size_t(index)];
+        if (step.kind != RigExecBakedStepKind::OpChainTail || step.object < 0 ||
+            size_t(step.object) >= B.chains.size())
+            continue;
+        const int first = B.chainRevisionBegin[size_t(step.object)];
+        const auto &revisions = B.chains[size_t(step.object)].revisions;
+        for (size_t r = 0; r < revisions.size(); ++r) {
+            const int id = first + int(r);
+            const int base = B.revisionChunkBase[size_t(id)];
+            for (size_t g = 0; g < revisions[r].groupWritten.size(); ++g)
+                if (revisions[r].groupWritten[g] &&
+                    !covers(step.reads, RigExecBakedSlotDomain::RevisionOut,
+                            base + int(g)))
+                    out->Add(NameStep(B, index) + " joins revision " +
+                             std::to_string(id) +
+                             " without declaring RevisionOut[" +
+                             std::to_string(base + int(g)) + "]");
+        }
+    }
     // One writer per RevisionOut slot, and a reader only of a written one.
     const size_t outSlots = B.chunkRevision.size();
     std::vector<int> outWriter(outSlots, -1);
@@ -2125,6 +2155,12 @@ RigExecBakedBuildCones(RigExecBakedProgramImpl *program)
         default:
             break;
         }
+        if (step.kind == RigExecBakedStepKind::OpChainTail)
+            for (int id = B.chainRevisionBegin[size_t(step.object)];
+                 id < B.chainRevisionEnd[size_t(step.object)]; ++id) {
+                cones.revisionClusters[size_t(id)].push_back(step.cluster);
+                cones.revisionSteps[size_t(id)].push_back(index);
+            }
         RigExecBakedOpStepRevisions(B, step, &opRevisions);
         for (const int id : opRevisions) {
             if (size_t(id) == revision)
@@ -2907,6 +2943,7 @@ StepLabel(const RigExecBakedProgramImpl &B, const RigExecBakedStep &bakedStep,
     case RigExecBakedStepKind::RevisionFuse:
         return text(revisionOf(step.object).moverPath);
     case RigExecBakedStepKind::ChainStatus:
+    case RigExecBakedStepKind::OpChainTail:
         return text(B.chains[size_t(step.object)].target);
     case RigExecBakedStepKind::Derived: {
         const auto &[chain, derived] = B.derivedIndex[size_t(step.object)];

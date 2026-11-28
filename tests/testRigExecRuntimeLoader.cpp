@@ -900,7 +900,8 @@ _TestRetiredRefusals(const std::string &name, const std::vector<uint8_t> &bytes)
     // A chain's status step: no other rule reads its kind.
     int64_t status = -1;
     for (size_t s = 0; s < file->steps.size() && status < 0; ++s) {
-        if (file->steps[s].kind == fb::StepKind::ChainStatus) {
+        if (file->steps[s].kind == fb::StepKind::ChainStatus ||
+            file->steps[s].kind == fb::StepKind::OpChainTail) {
             status = int64_t(s);
         }
     }

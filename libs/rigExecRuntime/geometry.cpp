@@ -4476,6 +4476,10 @@ struct RrChainInputs {
                *revision < scratch->chains[*chain].revisions.size() &&
                *revision < geo.chains[*chain].revisions.size();
     }
+    int32_t revisionObject(size_t chain, size_t revision) const
+    {
+        return program->geometry->chainRevisionBegin[chain] + int32_t(revision);
+    }
     bool chainHasBase(size_t chain) const
     {
         return chain < program->store.chainHaveBase.size() &&
@@ -5060,7 +5064,7 @@ struct RrChainState {
     }
     void noteFuseExecuted(size_t, size_t)
     {
-        program->store.stepOutputs[step].counters.revisionsExecuted = 1;
+        ++program->store.stepOutputs[step].counters.revisionsExecuted;
     }
     void setFuseResultFromStatus(size_t chain, size_t revision)
     {
@@ -5427,7 +5431,8 @@ RrRunGeometryStep(RrProgram *program, size_t step, std::string *error)
         kind != RigExecWireStepKind::RevisionChunk &&
         kind != RigExecWireStepKind::RevisionFuse &&
         kind != RigExecWireStepKind::ChainStatus &&
-        kind != RigExecWireStepKind::ChainInputs) {
+        kind != RigExecWireStepKind::ChainInputs &&
+        kind != RigExecWireStepKind::OpChainTail) {
         if (error) {
             *error = RrGeoStepLabel(program, step) + " is not a geometry step";
         }
@@ -5459,7 +5464,8 @@ RrRunGeometryStep(RrProgram *program, size_t step, std::string *error)
         }
         return result.outcome != eval::Outcome::Invalid;
     }
-    if (kind == RigExecWireStepKind::ChainStatus) {
+    if (kind == RigExecWireStepKind::ChainStatus ||
+        kind == RigExecWireStepKind::OpChainTail) {
         const int object = wireStep.object;
         if (object < 0 || size_t(object) >= scratch->chains.size() ||
             size_t(object) >= geo.chains.size()) {

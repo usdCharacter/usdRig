@@ -512,7 +512,7 @@ _Has(const Table &table, int64_t index)
 
 // The step rules, the step labels and the step graph's domain names cover
 // every kind and domain up to these; an appended one needs its own.
-static_assert(fb::StepKind::MAX == fb::StepKind::OpChainRange &&
+static_assert(fb::StepKind::MAX == fb::StepKind::OpChainTail &&
                   fb::SlotDomain::MAX == fb::SlotDomain::OpGroupValue,
               "a step kind or slot domain was appended: give it its rules");
 // The array tags and sources are frozen; the runtime mirrors the numbers.
@@ -5834,6 +5834,32 @@ private:
                     read(D::RevisionDone, uint32_t(revision));
                 continue;
             }
+            // An op chain's tail: every revision's join, which reads its
+            // packet, its transforms when it folds them, its weight packet
+            // and the groups it writes, then the status sweep.
+            if (step.kind == K::OpChainTail && _Has(g.chains, step.object) &&
+                _Has(_groupWritten, step.object)) {
+                const size_t c = size_t(step.object);
+                const auto &chain = g.chains[c];
+                read(D::ChainBase, uint32_t(c));
+                for (size_t r = 0; r < chain.revisions.size(); ++r) {
+                    const auto &revision = chain.revisions[r];
+                    const uint32_t id =
+                        uint32_t(g.chainRevisionBegin[c]) + uint32_t(r);
+                    read(D::RevisionPacket, id);
+                    if (revision.op == uint8_t(fb::RevisionOp::Matrix))
+                        read(D::RevisionTransforms, id);
+                    if (revision.weightObject >= 0)
+                        read(D::WeightPacket, uint32_t(revision.weightObject));
+                    if (r < _groupWritten[c].size())
+                        for (size_t k = 0; k < _groupWritten[c][r].size(); ++k)
+                            if (_groupWritten[c][r][k])
+                                read(D::RevisionOut,
+                                     uint32_t(revision.chunkBase) +
+                                         uint32_t(k));
+                }
+                continue;
+            }
             const bool regular = step.kind == K::InfluenceFold ||
                                  step.kind == K::RevisionStatic ||
                                  step.kind == K::RevisionChunk ||
@@ -8305,6 +8331,41 @@ private:
                     return _Bad(name + " does not write RevisionOut[" +
                                 _N(published) + "], group " + _N(k) +
                                 " of the version it publishes");
+                }
+            }
+        }
+        // An op chain's tail joins every revision of its chain: it declares
+        // each group a revision writes or passes on.
+        for (size_t i = 0; i < _f.steps.size(); ++i) {
+            const fb::RigExecWireStep &step = _f.steps[i];
+            if (step.kind != fb::StepKind::OpChainTail ||
+                !_Has(g.chains, step.object) ||
+                !_Has(_groupWritten, step.object))
+                continue;
+            const size_t c = size_t(step.object);
+            const std::vector<std::vector<char>> &written = _groupWritten[c];
+            for (size_t r = 0;
+                 r < written.size() && r < g.chains[c].revisions.size(); ++r) {
+                const uint64_t base =
+                    uint64_t(int64_t(g.chains[c].revisions[r].chunkBase));
+                for (size_t k = 0; k < written[r].size(); ++k) {
+                    // A written group, or the entering group it passes on.
+                    uint64_t slot = base + k;
+                    if (!written[r][k]) {
+                        const int w = _groupEntering[c][r][k];
+                        if (w < 0)
+                            continue;
+                        const fb::RigExecWireRevision &writer =
+                            g.chains[c].revisions[size_t(w)];
+                        slot = uint64_t(int64_t(writer.chunkBase)) + k +
+                               (RigExecFormatIsRangeRevision(writer)
+                                    ? 0
+                                    : writer.chunks.size());
+                    }
+                    if (!_Declares(i, D::RevisionOut, slot))
+                        return _Bad(_StepName(i) +
+                                    " does not declare RevisionOut[" +
+                                    _N(slot) + "]");
                 }
             }
         }
@@ -11078,6 +11139,8 @@ _StepKindName(fb::StepKind kind)
         return "OpChainHead";
     case fb::StepKind::OpChainRange:
         return "OpChainRange";
+    case fb::StepKind::OpChainTail:
+        return "OpChainTail";
     }
     return "unknown";
 }
@@ -11375,6 +11438,7 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
         return true;
     }
     case fb::StepKind::ChainStatus:
+    case fb::StepKind::OpChainTail:
         if (!geometry || !_Has(geometry->chains, object)) {
             return false;
         }

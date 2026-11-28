@@ -1,6 +1,7 @@
 // The revision-chain step bodies the baked program and .rigexec playback
 // share: ChainInputs, InfluenceFold, RevisionStatic, RevisionChunk,
-// RevisionFuse and ChainStatus, plus the paired skip switch and
+// RevisionFuse, ChainStatus and OpChainTail (an all-op chain's joins and
+// status in one step), plus the paired skip switch and
 // the chain helpers both front ends used to carry twice -- base-group
 // publication, group resolution, point-version resolution, partition
 // adoption, point-bit equality and the moved-points copy
@@ -891,6 +892,32 @@ RunChainStatusStep(Host &host, const StepRef &step)
     return {Outcome::Applied, kNoStepDetail};
 }
 
+/// OpChainTail: the epilogue of a chain whose every revision runs as op
+/// chain members: each revision's join, in chain order, then the status
+/// sweep. It is the one writer of the chain's RevisionDone, ChainDirty and
+/// ChainPoints slots, as the joins and ChainStatus were.
+template <class Host>
+StepResult
+RunOpChainTailStep(Host &host, const StepRef &step)
+{
+    static_assert(IsBoundHost<Host>::value, "chain Host is not bound");
+    size_t chain = 0;
+    if (!host.inputs().chainIndexForObject(step.object, &chain)) {
+        return {Outcome::Invalid, kChainDetailNoChain};
+    }
+    const size_t count = host.state().chainRevisionCount(chain);
+    for (size_t r = 0; r < count; ++r) {
+        const StepResult joined = RunRevisionFuseStep<Host>(
+            host, StepRef{uint32_t(StepKind::RevisionFuse),
+                          host.inputs().revisionObject(chain, r), kNoStepPart,
+                          step.slot});
+        if (joined.outcome == Outcome::Invalid) {
+            return joined;
+        }
+    }
+    return RunChainStatusStep<Host>(host, step);
+}
+
 /// The paired skip switch: the same per-kind flag clears on both front
 /// ends, publishing nothing fabricated.
 template <class Host>
@@ -908,6 +935,16 @@ RunSkipGeometryStep(Host &host, const StepRef &step)
     }
     case StepKind::ChainStatus:
         return;
+    case StepKind::OpChainTail: {
+        size_t chain = 0;
+        if (host.inputs().chainIndexForObject(step.object, &chain)) {
+            const size_t count = host.state().chainRevisionCount(chain);
+            for (size_t r = 0; r < count; ++r) {
+                host.state().skipRevisionFuse(chain, r);
+            }
+        }
+        return;
+    }
     default:
         break;
     }
@@ -935,7 +972,7 @@ RunSkipGeometryStep(Host &host, const StepRef &step)
 
 /// The one geometry-step dispatch for the revision chain: ChainInputs,
 /// InfluenceFold, RevisionStatic, RevisionChunk, RevisionFuse,
-/// and ChainStatus. Every other kind answers Invalid here.
+/// ChainStatus and OpChainTail. Every other kind answers Invalid here.
 template <class Host>
 StepResult
 RunGeometryStep(Host &host, const StepRef &step)
@@ -954,6 +991,8 @@ RunGeometryStep(Host &host, const StepRef &step)
         return RunRevisionFuseStep<Host>(host, step);
     case StepKind::ChainStatus:
         return RunChainStatusStep<Host>(host, step);
+    case StepKind::OpChainTail:
+        return RunOpChainTailStep<Host>(host, step);
     default:
         return {Outcome::Invalid, kNoStepDetail};
     }

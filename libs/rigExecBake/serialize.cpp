@@ -81,6 +81,7 @@ _RIGEXEC_BAKE_PIN_STEP(ReservedOpGraph);
 _RIGEXEC_BAKE_PIN_STEP(OpNode);
 _RIGEXEC_BAKE_PIN_STEP(OpChainHead);
 _RIGEXEC_BAKE_PIN_STEP(OpChainRange);
+_RIGEXEC_BAKE_PIN_STEP(OpChainTail);
 #undef _RIGEXEC_BAKE_PIN_STEP
 
 #define _RIGEXEC_BAKE_PIN_DOMAIN(name)                                         \
@@ -122,7 +123,7 @@ _RIGEXEC_BAKE_PIN_DOMAIN(OpGroupValue);
 #undef _RIGEXEC_BAKE_PIN_DOMAIN
 // The program's last enumerators are the wire's: a program kind or domain
 // appended without its wire value fails the build here.
-static_assert(uint8_t(RigExecBakedStepKind::OpChainRange) ==
+static_assert(uint8_t(RigExecBakedStepKind::OpChainTail) ==
                   uint8_t(RigExecWireStepKind::MAX),
               "the wire step kinds end before the program's");
 static_assert(RigExecBakedSlotDomainCount ==

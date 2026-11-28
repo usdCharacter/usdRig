@@ -523,7 +523,8 @@ CheckSlabAssembleEdges(const std::string &where,
             std::find(members.begin(), members.end(), slabRevision) !=
                 members.end()) {
             assemble = int(s);
-        } else if (step.kind == RigExecBakedStepKind::ChainStatus &&
+        } else if ((step.kind == RigExecBakedStepKind::ChainStatus ||
+                    step.kind == RigExecBakedStepKind::OpChainTail) &&
                    step.object == cageChain) {
             status = int(s);
         }

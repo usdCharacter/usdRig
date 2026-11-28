@@ -705,7 +705,8 @@ _FrozenPublishGeometry(RigExecBakedProgramImpl &B, RigExecRigPose *pose)
                     field.weights = revision.publishedWeightValues;
                 }
             }
-        } else if (step.kind == RigExecBakedStepKind::ChainStatus) {
+        } else if (step.kind == RigExecBakedStepKind::ChainStatus ||
+                   step.kind == RigExecBakedStepKind::OpChainTail) {
             RigExecBakedProgramImpl::GeomChain &chain =
                 B.chains[size_t(step.object)];
             if (chain.haveBase) {

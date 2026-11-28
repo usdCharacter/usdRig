@@ -921,6 +921,7 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
         }
         case K::ChainInputs:
         case K::ChainStatus:
+        case K::OpChainTail:
             owner = B.chains[size_t(step.object)].target;
             break;
         case K::PoseInterpolator:

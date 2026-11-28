@@ -159,7 +159,10 @@ enum StepKind : ubyte {
   /// Format 36: File.op_graph's nodes as steps: one node that does not run
   /// in ranges, a range chain's head, and one (segment, vertex group) of
   /// a range chain (part = segment * groups + group).
-  OpNode, OpChainHead, OpChainRange }
+  OpNode, OpChainHead, OpChainRange,
+  /// The epilogue of a point chain whose every revision runs as op chain
+  /// members (object: the chain): its revisions' joins and its points.
+  OpChainTail }
 
 /// RigExecBakedSlotKind.
 enum SlotKind : ubyte { FirstFramePose = 0, XformDerived = 1 }

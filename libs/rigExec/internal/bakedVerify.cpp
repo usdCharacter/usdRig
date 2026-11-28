@@ -1105,6 +1105,12 @@ RigExecBakedRunShadow::Compare(const RigExecBakedProgramImpl &program,
     }
     for (size_t s = 0; s < program.steps.size(); ++s) {
         const auto &step = program.steps[s];
+        if (step.kind == RigExecBakedStepKind::OpChainTail &&
+            step.object >= 0 && size_t(step.object) < fuseSelected.size()) {
+            std::fill(fuseSelected[size_t(step.object)].begin(),
+                      fuseSelected[size_t(step.object)].end(), selected[s]);
+            continue;
+        }
         if (step.kind != RigExecBakedStepKind::RevisionStatic &&
             step.kind != RigExecBakedStepKind::RevisionFuse)
             continue;

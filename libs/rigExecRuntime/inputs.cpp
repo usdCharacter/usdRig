@@ -1343,6 +1343,7 @@ RrEffectiveInputMemo(const RrProgram *program, uint32_t stepIndex,
     case RigExecWireStepKind::RevisionChunk:
     case RigExecWireStepKind::RevisionFuse:
     case RigExecWireStepKind::ChainStatus:
+    case RigExecWireStepKind::OpChainTail:
     case RigExecWireStepKind::ChainInputs:
     case RigExecWireStepKind::OpNode:
     case RigExecWireStepKind::OpChainHead:

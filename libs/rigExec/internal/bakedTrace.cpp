@@ -48,6 +48,7 @@ RigExecBakedStepDomainName(RigExecBakedStepKind kind)
     case RigExecBakedStepKind::ChainStatus:
     case RigExecBakedStepKind::Derived:
     case RigExecBakedStepKind::ChainInputs:
+    case RigExecBakedStepKind::OpChainTail:
         return SchemaValueText::geometry;
     case RigExecBakedStepKind::ReservedPropertyRevision:
     case RigExecBakedStepKind::ReservedOpGraph:
@@ -316,7 +317,8 @@ RigExecBakedProgram::_GetCycleSkips(
         for (const auto &key : B.opGraph.cycleMembers[component]) {
             const auto found = members.find(key);
             if (found != members.end() && found->second.step &&
-                found->second.step->kind == K::ChainStatus)
+                (found->second.step->kind == K::ChainStatus ||
+                 found->second.step->kind == K::OpChainTail))
                 finalChains.insert(found->second.step->object);
         }
         std::map<SdfPath, std::set<std::string>> authoredReads;

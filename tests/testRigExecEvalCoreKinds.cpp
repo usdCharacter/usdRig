@@ -24,7 +24,7 @@ int failures = 0;
 void
 CheckOrdinals()
 {
-    CHECK(eval::StepKindCount == 33);
+    CHECK(eval::StepKindCount == 34);
     for (size_t i = 0; i < eval::StepKindCount; ++i) {
         eval::StepKind kind = static_cast<eval::StepKind>(i);
         RigExecBakedStepKind baked = static_cast<RigExecBakedStepKind>(i);

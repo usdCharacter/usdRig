@@ -2423,6 +2423,31 @@ DeclareWrittenGroupReads(const RigExecBakedProgramImpl::GeomRevision &revision,
     }
 }
 
+/// Whether every revision of chain \p c runs as op chain members and none
+/// reads a point version of its own chain, through a binding or a weight
+/// field: an OpChainTail then joins its revisions and publishes its points,
+/// in place of the fuses and ChainStatus.
+bool
+ChainRunsAsOps(const RigExecBakedProgramImpl &B, size_t c)
+{
+    using Form = RigExecBakedProgramImpl::WeightField::Form;
+    const RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
+    for (size_t r = 0; r < chain.revisions.size(); ++r) {
+        const RigExecBakedProgramImpl::GeomRevision &revision =
+            chain.revisions[r];
+        if (!revision.OpNodes() ||
+            (r > 0 && revision.weightField >= 0 &&
+             B.weightFields[size_t(revision.weightField)].form ==
+                 Form::Revision))
+            return false;
+        for (const RigExecBakedPointsBinding &binding : revision.pointBindings)
+            for (const RigExecBakedPointVersion &version : binding.candidates)
+                if (size_t(version.chain) == c)
+                    return false;
+    }
+    return !chain.revisions.empty();
+}
+
 } // namespace
 
 void
@@ -2444,6 +2469,7 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
         AssignChainRoles(&B, roleReads, &chain, BuildPointCount(B, chain));
         const size_t groups =
             chain.groupBounds.empty() ? 0 : chain.groupBounds.size() - 1;
+        const bool opTail = ChainRunsAsOps(B, c);
         RigExecBakedStep &input =
             AddGeometryStep(&B, RigExecBakedStepKind::ChainInputs, int(c));
         input.maxDiagnostics = 0;
@@ -2657,7 +2683,7 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
                     RigExecBakedOne(RigExecBakedSlotDomain::RevisionOut,
                                     revision.chunkBase + int(k)));
             }
-            {
+            if (!opTail) {
                 RigExecBakedStep &fuse =
                     AddGeometryStep(&B, RigExecBakedStepKind::RevisionFuse, id);
                 // The one the defaultWeight check can emit.
@@ -2720,7 +2746,42 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
             }
         }
         B.chainChunkEnd[c] = nextChunk;
-        {
+        if (opTail) {
+            RigExecBakedStep &tail =
+                AddGeometryStep(&B, RigExecBakedStepKind::OpChainTail, int(c));
+            // A join line and a MoverFailed line per revision at most.
+            tail.maxDiagnostics = 2 * chain.revisions.size();
+            tail.reads.push_back(
+                RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
+            for (size_t r = 0; r < chain.revisions.size(); ++r) {
+                const RigExecBakedProgramImpl::GeomRevision &revision =
+                    chain.revisions[r];
+                const int id = first + int(r);
+                tail.reads.push_back(RigExecBakedOne(
+                    RigExecBakedSlotDomain::RevisionPacket, id));
+                if (revision.opMatrix)
+                    tail.reads.push_back(RigExecBakedOne(
+                        RigExecBakedSlotDomain::RevisionTransforms, id));
+                if (revision.weightObject >= 0)
+                    tail.reads.push_back(
+                        RigExecBakedOne(RigExecBakedSlotDomain::WeightPacket,
+                                        revision.weightObject));
+                DeclareWrittenGroupReads(revision, &tail.reads);
+                for (size_t g = 0; g < groups; ++g)
+                    if (!revision.groupWritten[g])
+                        RigExecBakedDeclareGroupRead(B, int(c), r, g,
+                                                     &tail.reads);
+                B.revisionFuseStep[size_t(id)] = int(B.steps.size()) - 1;
+            }
+            if (last > first) {
+                tail.writes.push_back(RigExecBakedRange(
+                    RigExecBakedSlotDomain::RevisionDone, first, last));
+                tail.writes.push_back(RigExecBakedRange(
+                    RigExecBakedSlotDomain::ChainDirty, first, last));
+            }
+            tail.writes.push_back(
+                RigExecBakedOne(RigExecBakedSlotDomain::ChainPoints, int(c)));
+        } else {
             RigExecBakedStep &status =
                 AddGeometryStep(&B, RigExecBakedStepKind::ChainStatus, int(c));
             // One MoverFailed line per revision of the chain, which is the
@@ -4359,6 +4420,10 @@ struct BakedChainInputs {
         return *chain < B->chains.size() &&
                *revision < B->chains[*chain].revisions.size();
     }
+    int32_t revisionObject(size_t chain, size_t revision) const
+    {
+        return B->chainRevisionBegin[chain] + int32_t(revision);
+    }
     bool chainHasBase(size_t chain) const
     {
         return B->chains[chain].haveBase;
@@ -4855,7 +4920,7 @@ struct BakedChainState {
     }
     void noteFuseExecuted(size_t, size_t)
     {
-        step->counters.revisionsExecuted = 1;
+        ++step->counters.revisionsExecuted;
     }
     void setFuseResultFromStatus(size_t chain, size_t revision)
     {
@@ -4897,9 +4962,10 @@ struct BakedChainState {
     {
         return revisionAt(chain, revision).stagingOutput.size() == count;
     }
-    int64_t fuseGroupSlot(size_t, size_t, size_t g)
+    int64_t fuseGroupSlot(size_t chain, size_t revision, size_t g)
     {
-        return int64_t(RigExecBakedGroupSlot(*B, step->object, g));
+        return int64_t(RigExecBakedGroupSlot(
+            *B, B->chainRevisionBegin[chain] + int(revision), g));
     }
     RigExecGroupSource fuseVersionSource(size_t chain, size_t version, size_t g)
     {
@@ -5534,6 +5600,7 @@ GpuStepChain(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step)
     switch (step.kind) {
     case RigExecBakedStepKind::ChainInputs:
     case RigExecBakedStepKind::ChainStatus:
+    case RigExecBakedStepKind::OpChainTail:
         return step.object;
     case RigExecBakedStepKind::InfluenceFold:
     case RigExecBakedStepKind::RevisionStatic:
@@ -6310,7 +6377,8 @@ RigExecBakedPublishGeometry(RigExecBakedProgramImpl *program,
                     field.weights = revision.publishedWeightValues;
                 }
             }
-        } else if (step.kind == RigExecBakedStepKind::ChainStatus) {
+        } else if (step.kind == RigExecBakedStepKind::ChainStatus ||
+                   step.kind == RigExecBakedStepKind::OpChainTail) {
             RigExecBakedProgramImpl::GeomChain &chain =
                 B.chains[size_t(step.object)];
             if (chain.haveBase) {

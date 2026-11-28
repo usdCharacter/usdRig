@@ -2647,8 +2647,11 @@ TestRangeChainBake()
     refuse(
         "a join missing one of its groups",
         [&](fb::RigExecWireFile &f) {
-            fb::RigExecWireStep *join =
-                stepOf(f, fb::StepKind::RevisionFuse, firstRange, -1);
+            fb::RigExecWireStep *join = nullptr;
+            for (fb::RigExecWireStep &step : f.steps)
+                if (step.kind == fb::StepKind::OpChainTail &&
+                    step.object == int32_t(c))
+                    join = &step;
             const uint32_t own = firstBase + uint32_t(ranges) - 1;
             if (!join ||
                 !_DeclaresRead(*join, fb::SlotDomain::RevisionOut, own)) {
@@ -3572,8 +3575,11 @@ TestGroupRolesBake()
             const uint32_t slot =
                 uint32_t(chain.revisions[size_t(entering[r][k])].chunkBase + k);
             for (auto &step : f.steps) {
-                if (step.kind == fb::StepKind::RevisionFuse &&
-                    step.object == id) {
+                // The revision's join, or its chain's tail.
+                if ((step.kind == fb::StepKind::RevisionFuse &&
+                     step.object == id) ||
+                    (step.kind == fb::StepKind::OpChainTail &&
+                     step.object == int32_t(c))) {
                     CHECK(
                         _DeclaresRead(step, fb::SlotDomain::RevisionOut, slot));
                     _DropRead(&step, fb::SlotDomain::RevisionOut, slot);

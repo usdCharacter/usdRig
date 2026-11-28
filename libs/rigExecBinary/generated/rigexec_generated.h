@@ -1219,11 +1219,14 @@ enum class StepKind : uint8_t {
   OpNode = 30,
   OpChainHead = 31,
   OpChainRange = 32,
+  /// The epilogue of a point chain whose every revision runs as op chain
+  /// members (object: the chain): its revisions' joins and its points.
+  OpChainTail = 33,
   MIN = ReservedSolve,
-  MAX = OpChainRange
+  MAX = OpChainTail
 };
 
-inline const StepKind (&EnumValuesStepKind())[31] {
+inline const StepKind (&EnumValuesStepKind())[32] {
   static const StepKind values[] = {
     StepKind::ReservedSolve,
     StepKind::ReservedSolverCommit,
@@ -1255,13 +1258,14 @@ inline const StepKind (&EnumValuesStepKind())[31] {
     StepKind::ReservedOpGraph,
     StepKind::OpNode,
     StepKind::OpChainHead,
-    StepKind::OpChainRange
+    StepKind::OpChainRange,
+    StepKind::OpChainTail
   };
   return values;
 }
 
 inline const char * const *EnumNamesStepKind() {
-  static const char * const names[33] = {
+  static const char * const names[34] = {
     "ReservedSolve",
     "ReservedSolverCommit",
     "ReservedConstraint",
@@ -1294,13 +1298,14 @@ inline const char * const *EnumNamesStepKind() {
     "OpNode",
     "OpChainHead",
     "OpChainRange",
+    "OpChainTail",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameStepKind(StepKind e) {
-  if (::flatbuffers::IsOutRange(e, StepKind::ReservedSolve, StepKind::OpChainRange)) return "";
+  if (::flatbuffers::IsOutRange(e, StepKind::ReservedSolve, StepKind::OpChainTail)) return "";
   const size_t index = static_cast<size_t>(e) - static_cast<size_t>(StepKind::ReservedSolve);
   return EnumNamesStepKind()[index];
 }
@@ -29627,7 +29632,7 @@ inline const ::flatbuffers::TypeTable *StepKindTypeTable() {
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::StepKindTypeTable
   };
-  static const int64_t values[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32 };
+  static const int64_t values[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33 };
   static const ::flatbuffers::TypeTable tt = {
     ::flatbuffers::ST_ENUM, 32, type_codes, type_refs, nullptr, values, nullptr
   };

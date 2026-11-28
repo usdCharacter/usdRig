@@ -40,6 +40,7 @@ _RrPublishedGeometryKind(RigExecWireStepKind kind)
     case RigExecWireStepKind::RevisionChunk:
     case RigExecWireStepKind::RevisionFuse:
     case RigExecWireStepKind::ChainStatus:
+    case RigExecWireStepKind::OpChainTail:
         return true;
     default:
         return false;
@@ -66,6 +67,7 @@ _RrEpilogueLists(const RrProgram &program, std::vector<char> *aliveSolver,
             (*aliveSolver)[size_t(solver)] = 1;
         if (kind == RigExecWireStepKind::RevisionStatic ||
             kind == RigExecWireStepKind::ChainStatus ||
+            kind == RigExecWireStepKind::OpChainTail ||
             RrDerivedOf(&program, steps[i]) >= 0 ||
             (kind == RigExecWireStepKind::OpChainHead &&
              std::find(program.revisionStaticStep.begin(),
@@ -465,7 +467,8 @@ RrPublishGeometry(RrProgram *program, std::vector<std::string> *poseDiagnostics)
                  ++object)
                 if (program->revisionStaticStep[object] == int32_t(index))
                     publishField(object);
-        } else if (step.kind == RigExecWireStepKind::ChainStatus) {
+        } else if (step.kind == RigExecWireStepKind::ChainStatus ||
+                   step.kind == RigExecWireStepKind::OpChainTail) {
             const size_t chain = size_t(step.object);
             if (!store.chainPublish[chain].haveBase) {
                 continue;

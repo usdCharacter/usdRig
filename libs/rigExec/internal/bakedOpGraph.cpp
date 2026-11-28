@@ -1249,11 +1249,17 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     for (uint32_t i = 0; i < B->steps.size(); ++i)
         B->opGraph.canonicalIndex[i] = int32_t(i);
     std::fill(B->revisionFuseStep.begin(), B->revisionFuseStep.end(), -1);
-    for (uint32_t i = 0; i < B->steps.size(); ++i)
-        if (B->steps[i].kind == RigExecBakedStepKind::RevisionFuse &&
-            B->steps[i].object >= 0 &&
-            size_t(B->steps[i].object) < B->revisionFuseStep.size())
-            B->revisionFuseStep[size_t(B->steps[i].object)] = int(i);
+    for (uint32_t i = 0; i < B->steps.size(); ++i) {
+        const RigExecBakedStep &step = B->steps[i];
+        if (step.kind == RigExecBakedStepKind::RevisionFuse &&
+            step.object >= 0 &&
+            size_t(step.object) < B->revisionFuseStep.size())
+            B->revisionFuseStep[size_t(step.object)] = int(i);
+        if (step.kind == RigExecBakedStepKind::OpChainTail)
+            for (int id = B->chainRevisionBegin[size_t(step.object)];
+                 id < B->chainRevisionEnd[size_t(step.object)]; ++id)
+                B->revisionFuseStep[size_t(id)] = int(i);
+    }
     B->opAdapter.parallel = RigExecParallelEvaluationEnabled() &&
                             RigExecBakedScheduleModeFromEnvironment() ==
                                 RigExecBakedScheduleMode::Parallel &&
@@ -1898,7 +1904,8 @@ EpilogueLists(const RigExecBakedProgramImpl &B, std::vector<char> *aliveSolver,
             id.kind == K::Solve)
             (*aliveSolver)[size_t(id.object)] = 1;
         if (RigExecBakedIdentityOf(B, step).kind == K::RevisionStatic ||
-            step.kind == K::ChainStatus || RigExecBakedDerivedOf(B, step) >= 0)
+            step.kind == K::ChainStatus || step.kind == K::OpChainTail ||
+            RigExecBakedDerivedOf(B, step) >= 0)
             geometrySteps->push_back(i);
     }
 }

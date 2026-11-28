@@ -1002,6 +1002,9 @@ enum class RigExecBakedStepKind {
     OpChainHead = 31,
     /// One (segment, vertex group) of a range chain of op nodes.
     OpChainRange = 32,
+    /// The epilogue of a chain whose every revision runs as op chain
+    /// members: its revisions' joins and its published points.
+    OpChainTail = 33,
 };
 
 /// The name of \p kind, for the schedule report.
@@ -1022,6 +1025,7 @@ RigExecBakedIsGeometryStep(RigExecBakedStepKind kind)
     case RigExecBakedStepKind::RevisionChunk:
     case RigExecBakedStepKind::RevisionFuse:
     case RigExecBakedStepKind::ChainStatus:
+    case RigExecBakedStepKind::OpChainTail:
         return true;
     default:
         return false;
@@ -1073,7 +1077,7 @@ struct RigExecBakedStep {
     ///   PoseInterpolator                            index into poseInterpolators
     ///   InfluenceFold/RevisionStatic/
     ///     RevisionChunk/RevisionFuse                index into revisionIndex
-    ///   ChainStatus                                 index into chains
+    ///   ChainStatus/OpChainTail                     index into chains
     ///   Derived                                     index into derivedIndex
     ///   FrameMatrix                                 index into frameRecords
     int object = -1;

@@ -512,6 +512,13 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
         case RigExecWireStepKind::RevisionFuse:
             program.revisionSteps[size_t(step.object)].push_back(int32_t(i));
             break;
+        case RigExecWireStepKind::OpChainTail:
+            for (int32_t id =
+                     file.geometry->chainRevisionBegin[size_t(step.object)];
+                 id < file.geometry->chainRevisionEnd[size_t(step.object)];
+                 ++id)
+                program.revisionSteps[size_t(id)].push_back(int32_t(i));
+            break;
         default:
             break;
         }

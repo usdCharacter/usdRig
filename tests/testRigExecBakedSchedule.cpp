@@ -4573,10 +4573,13 @@ TestEachChainReaderBindsOneVersion(const BuiltProgram &built, const char *name)
     }
     for (size_t id = 0; id < revisions; ++id) {
         const int fuse = B.revisionFuseStep[id];
-        CHECK(fuse >= 0 && size_t(fuse) < B.steps.size() &&
-              B.steps[size_t(fuse)].kind ==
+        CHECK(
+            fuse >= 0 && size_t(fuse) < B.steps.size() &&
+            ((B.steps[size_t(fuse)].kind ==
                   RigExecBakedStepKind::RevisionFuse &&
-              B.steps[size_t(fuse)].object == int(id));
+              B.steps[size_t(fuse)].object == int(id)) ||
+             (B.steps[size_t(fuse)].kind == RigExecBakedStepKind::OpChainTail &&
+              B.steps[size_t(fuse)].object == B.revisionIndex[id].first)));
     }
     // Typed read identities: distinct consumer routes may name the same slot.
     const auto slots = [](const std::vector<RigExecBakedSlotRange> &ranges,
@@ -6439,6 +6442,21 @@ TestARangeChainIsCutIntoRanges(const BuiltProgram &built, const char *name)
             const RigExecBakedStep &step = B.steps[index];
             const RigExecBakedStepIdentity identity =
                 RigExecBakedIdentityOf(B, step);
+            if (step.kind == K::OpChainTail) {
+                // The chain's tail joins every revision of it.
+                if (int(index) != B.revisionFuseStep[size_t(id)])
+                    continue;
+                ++joins;
+                for (int g = 0; g < int(groups); ++g) {
+                    CHECK(DeclaresSlot(step.reads, D::RevisionOut, base + g));
+                }
+                CHECK(DeclaredSlots(step.reads, D::RevisionDone) == 0 &&
+                      DeclaredSlots(step.reads, D::ChainDirty) == 0);
+                CHECK(DeclaresSlot(step.writes, D::RevisionDone, id) &&
+                      DeclaresSlot(step.writes, D::ChainDirty, id));
+                CHECK(DeclaredSlots(step.writes, D::RevisionOut) == 0);
+                continue;
+            }
             if (identity.object != id) {
                 continue;
             }
@@ -6630,7 +6648,7 @@ TestTheValidatorRejectsABrokenRangeChain()
         const std::vector<RigExecBakedSlotRange> reads = reader.reads;
         const int base = B.revisionChunkBase[size_t(id)];
         for (RigExecBakedSlotRange &read : reader.reads) {
-            if (read.domain == D::RevisionOut) {
+            if (read.domain == D::RevisionOut && read.begin == uint32_t(base)) {
                 read.end = uint32_t(base + 9);
             }
         }
@@ -6967,8 +6985,8 @@ TestARangeChainCutsOffUnmovedRanges()
             CHECK(republished == (g == 0));
             CHECK((after[r][g] != versions[r][g]) == (g == 0));
         }
-        CHECK(RanLast(B, K::RevisionFuse, id));
     }
+    CHECK(RanLast(B, K::OpChainTail, 0));
     CHECK(B.chainVersionMismatches == 0);
     CHECK(B.gateViolations.load() == 0);
 }
@@ -8405,7 +8423,8 @@ TestTheChainStatusKeepsAnUnmovedResult()
     CHECK(W.chains[0].groupBounds.size() == 2);
     RigExecBakedStep *status = nullptr;
     for (RigExecBakedStep &step : B.steps) {
-        if (step.kind == RigExecBakedStepKind::ChainStatus &&
+        if ((step.kind == RigExecBakedStepKind::ChainStatus ||
+             step.kind == RigExecBakedStepKind::OpChainTail) &&
             step.object == 0) {
             status = &step;
         }
@@ -8435,7 +8454,7 @@ TestTheChainStatusKeepsAnUnmovedResult()
     CHECK(built.program->Run(UsdTimeCode(2.0), &pose));
     CHECK(whole.program->Run(UsdTimeCode(2.0), &wholePose));
     CHECK(pose.comparisonMismatches == 0);
-    CHECK(RanLast(B, RigExecBakedStepKind::ChainStatus, 0));
+    CHECK(RanLast(B, status->kind, 0));
     CHECK(chain.resultVersion == version + 1);
     CHECK(!chain.result.IsIdentical(held));
     CHECK(SameBits(held, before));
@@ -9112,7 +9131,9 @@ TestARangeChainGetsItsRolesAndGates()
     {
         const RigExecBakedStep &join =
             B.steps[size_t(B.revisionFuseStep[size_t(first + g0)])];
-        CHECK(DeclaredSlots(join.reads, D::RevisionOut) == 10 &&
+        // A chain's tail joins every revision: it reads more than these.
+        CHECK((join.kind == RigExecBakedStepKind::OpChainTail ||
+               DeclaredSlots(join.reads, D::RevisionOut) == 10) &&
               DeclaresSlot(join.reads, D::RevisionOut,
                            B.revisionChunkBase[size_t(first + g0)]));
     }
