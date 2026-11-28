@@ -601,6 +601,7 @@ public:
         _interpolatorNode.assign(nodes, -1);
         _solveNode.assign(nodes, -1);
         _solverOf.assign(nodes, -1);
+        _derivedNode.assign(nodes, -1);
         _restNode.assign(nodes, -1);
         _ladderNode.assign(nodes, -1);
         _composeNode.assign(nodes, -1);
@@ -669,6 +670,10 @@ public:
                         size_t(input->node) < nodes &&
                         _solverOf[size_t(input->node)] < 0)
                         _solverOf[size_t(input->node)] = _solveNode[n];
+        for (const auto &output : file.opGraph->hostOutputs)
+            if (output && output->node < nodes && output->target == 90 &&
+                _derivedNode[output->node] < 0)
+                _derivedNode[output->node] = int64_t(output->object);
         for (const auto &output : file.opGraph->hostOutputs)
             if (output && output->node < nodes && output->target == 43 &&
                 _restNode[output->node] < 0)
@@ -789,7 +794,7 @@ private:
             enabledStored;
         std::set<std::pair<uint64_t, uint8_t>> providerStored, answerStored;
         std::set<uint64_t> avarsStored, checkpointsStored, weightsStored,
-            solversStored, planarStored;
+            solversStored, planarStored, derivedStored;
         std::set<std::pair<uint64_t, uint32_t>> restsStored;
         std::set<uint64_t> statusStored;
         std::set<std::pair<uint8_t, uint64_t>> composeStored;
@@ -808,7 +813,7 @@ private:
                  output->target != 45 && output->target != 50 &&
                  (output->target < 46 || output->target > 49) &&
                  output->target != 51 && output->target != 60 &&
-                 output->target != 61 &&
+                 output->target != 61 && output->target != 90 &&
                  (output->target < 52 || output->target > 54)))
                 return _Bad("op_graph.host_outputs: unknown target " +
                             _N(output->target));
@@ -1012,6 +1017,16 @@ private:
                                 " stores whether solver " + _N(output->object) +
                                 " solved in its plane, which is no 2D "
                                 "skeleton it solves or another node stores");
+                continue;
+            }
+            if (output->target == 90) {
+                if (!_f.geometry ||
+                    !_Has(_f.geometry->derivedIndex, int64_t(output->object)) ||
+                    _derivedNode[node] != int64_t(output->object) ||
+                    !derivedStored.insert(output->object).second)
+                    return _Bad("op_graph.host_outputs: node " + _N(node) +
+                                " stores derived target " + _N(output->object) +
+                                ", which is none or another node stores");
                 continue;
             }
             if (commit) {
@@ -1289,6 +1304,14 @@ private:
                          _f.pose->composeGroups[lookup->object].begin)] < 0))
                     return _Bad("op_graph.lookups: a ladder inputs lookup "
                                 "reads no ladder input of a compose group");
+                continue;
+            }
+            if (lookup && lookup->source == 90) {
+                if (!_f.geometry ||
+                    lookup->object >= _f.geometry->derivedIndex.size() ||
+                    lookup->part != -1 || lookup->read > 3)
+                    return _Bad("op_graph.lookups: a derived input lookup "
+                                "reads no input of a derived target");
                 continue;
             }
             if (lookup && lookup->source == 43) {
@@ -2006,6 +2029,9 @@ private:
                 } else if (lookup.source == 42 &&
                            _interpolatorNode[n] != object) {
                     return bad(" reads the inputs of a pose interpolator its "
+                               "node does not store");
+                } else if (lookup.source == 90 && _derivedNode[n] != object) {
+                    return bad(" reads the inputs of a derived target its "
                                "node does not store");
                 } else if (lookup.source == 43 && _restNode[n] != object) {
                     return bad(" reads the rest inputs of a compose group its "
@@ -10665,7 +10691,7 @@ private:
 
     /// Per op node: the solver whose frames it stores, or -1; and the
     /// solver it runs for: that one, or the one of the node it feeds.
-    std::vector<int64_t> _solveNode, _solverOf;
+    std::vector<int64_t> _solveNode, _solverOf, _derivedNode;
 
     /// The solver a solver's op node runs, or -1.
     int64_t _SolverOf(const fb::RigExecWireStep &step) const

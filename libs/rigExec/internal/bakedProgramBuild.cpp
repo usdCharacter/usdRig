@@ -406,9 +406,10 @@ RigExecBakedProgram::_BuildWithSceneCapture(
                 owner = revisionOwner(step.object);
                 break;
             case K::Derived:
-                if (step.object >= 0 &&
-                    size_t(step.object) < B.derivedIndex.size()) {
-                    const auto &derived = B.derivedIndex[size_t(step.object)];
+            case K::OpNode:
+                if (const int d = RigExecBakedDerivedOf(B, step);
+                    d >= 0 && size_t(d) < B.derivedIndex.size()) {
+                    const auto &derived = B.derivedIndex[size_t(d)];
                     owner = B.chains[size_t(derived.first)]
                                 .derived[size_t(derived.second)]
                                 .revision.moverPath;

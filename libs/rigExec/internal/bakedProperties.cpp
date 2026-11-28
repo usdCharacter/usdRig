@@ -1594,8 +1594,9 @@ RigExecBakedDeclareHeadReads(RigExecBakedProgramImpl *program)
                 if (revision.leaves.walks[k] >= 0 &&
                     RigExecBakedGeometryReadsLeaf(revision, step, k))
                     step.readerWalks.push_back(revision.leaves.walks[k]);
-        } else if (step.kind == RigExecBakedStepKind::Derived) {
-            const auto &[c, d] = B.derivedIndex[size_t(step.object)];
+        } else if (const int derived = RigExecBakedDerivedOf(B, step);
+                   derived >= 0) {
+            const auto &[c, d] = B.derivedIndex[size_t(derived)];
             pathWalks(B.chains[size_t(c)].derived[size_t(d)].revision.leaves,
                       &step.readerWalks);
         } else if (step.kind == RigExecBakedStepKind::OpChainHead) {

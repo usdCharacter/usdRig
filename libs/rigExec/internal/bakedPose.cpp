@@ -3715,8 +3715,9 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
                                  .leaves,
                              &step);
             }
-        } else if (step.kind == RigExecBakedStepKind::Derived) {
-            const auto &at = B.derivedIndex[size_t(step.object)];
+        } else if (const int derived = RigExecBakedDerivedOf(B, step);
+                   derived >= 0) {
+            const auto &at = B.derivedIndex[size_t(derived)];
             declareExact(B.chains[size_t(at.first)]
                              .derived[size_t(at.second)]
                              .revision.leaves,

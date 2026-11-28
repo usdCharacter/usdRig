@@ -71,10 +71,11 @@ _RrIndexSkipEffects(RrProgram *p)
 {
     auto &skipEffects = p->store.opAdapter.skipEffects;
     skipEffects.clear();
-    for (uint32_t c = 0; c < p->opGraph.ops.size(); ++c)
-        if (_RrIsGeometryKind(
-                (*p->steps)[p->opGraph.ops[c].originalIndex].kind))
+    for (uint32_t c = 0; c < p->opGraph.ops.size(); ++c) {
+        const auto &step = (*p->steps)[p->opGraph.ops[c].originalIndex];
+        if (_RrIsGeometryKind(step.kind) || RrDerivedOf(p, step) >= 0)
             skipEffects.push_back(c);
+    }
 }
 
 // The leaves RrOpValue keys from input slots alone, by the slots it reads

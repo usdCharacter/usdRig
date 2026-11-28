@@ -1260,6 +1260,9 @@ enum class RigExecBakedOpFamily : uint8_t {
     /// space match, 2 its auto clavicle and 3 + k its clavicle's k-th
     /// recompose.
     Compose,
+    /// The normals or extent of derived target `object` (a derivedIndex
+    /// id) through RecomputeNormals or RecomputeExtent.
+    Derived,
 };
 
 /// Where an op node's step comes from: its family, that family's object and
@@ -3184,6 +3187,29 @@ bool RigExecBakedStoreSolver(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
 /// The failure \p error of an op node of solver \p solver.
 std::string RigExecBakedSolverFailure(const RigExecBakedProgramImpl &B,
                                       int solver, const std::string &error);
+/// The derived target (derivedIndex id) a Derived step or a derived op
+/// node computes, or -1.
+int RigExecBakedDerivedOf(const RigExecBakedProgramImpl &B,
+                          const RigExecBakedStep &step);
+/// The op nodes of the Derived origins, each numbered its origin: its
+/// chain's final points, widths and topology looked up per frame (the
+/// topology's element counts are fixed per compiled rig), its value stored
+/// in its target.
+bool RigExecBakedAddDerivedOps(const RigExecBakedProgramImpl &B,
+                               RigExecRigDescBuilder *builder,
+                               eval::OpStepLayout *layout, std::string *error);
+/// Resolves a DerivedInput lookup; the points are lent in place.
+bool RigExecBakedLookUpDerived(RigExecBakedProgramImpl &B, uint32_t index,
+                               const eval::OpLookup &lookup,
+                               const RigExecTypeDesc &type, void *value,
+                               std::string *error);
+/// Stores a derived node's value as its target's result. A target with no
+/// authored value this frame keeps its last; one whose authored value
+/// holds another count fails the evaluation.
+bool RigExecBakedStoreDerived(RigExecBakedProgramImpl &B,
+                              RigExecBakedStep *step,
+                              const eval::OpHostOutput &output,
+                              const void *value, std::string *error);
 /// The cross-domain read diagnostics of revision \p part of \p chain.
 void RigExecBakedPropertyInputLines(const RigExecBakedProgramImpl &B,
                                     size_t chain, size_t part,

@@ -63,7 +63,6 @@ bool RrOpenOpNodes(RrProgram *program, std::string *error);
 
 /// The body of op step \p step.
 bool RrRunOpStep(RrProgram *program, size_t step, std::string *error);
-
 /// Op value \p slot's version in \p domain (OpValue or OpGroupValue); 0
 /// when there is none.
 uint64_t RrOpValueVersion(const RrProgram *program, uint32_t domain,

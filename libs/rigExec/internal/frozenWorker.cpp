@@ -712,9 +712,8 @@ _FrozenPublishGeometry(RigExecBakedProgramImpl &B, RigExecRigPose *pose)
                 pose->movedProperties[chain.target] =
                     RigExecBakedChainPublication(chain);
             }
-        } else if (step.kind == RigExecBakedStepKind::Derived) {
-            const auto &[chainIndex, derivedIndex] =
-                B.derivedIndex[size_t(step.object)];
+        } else if (const int d = RigExecBakedDerivedOf(B, step); d >= 0) {
+            const auto &[chainIndex, derivedIndex] = B.derivedIndex[size_t(d)];
             const RigExecBakedProgramImpl::GeomChain &chain =
                 B.chains[size_t(chainIndex)];
             const RigExecBakedProgramImpl::GeomChain::Derived &derived =

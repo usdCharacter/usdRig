@@ -23,6 +23,7 @@
 #include "rigExecRuntime/labels.h"
 #include "rigExecRuntime/store.h"
 #include "rigExecRigTypes/rigTypes.h"
+#include "rigExecStdTypes/stdTypes.h"
 #include "rigExecMath/deltaMushKernel.h"
 #include "rigExecMath/deltaMushSettings.h"
 #include "rigExecMath/latticeKernel.h"
@@ -1912,6 +1913,9 @@ struct RrGeometryScratch {
         bool baseDirty = false;
         uint32_t createdCount = 0;
         uint32_t scheduleCount = 0;
+        // A derived node's widths or topology, read this run.
+        std::vector<float> widths;
+        std::vector<int> counts, indices;
     };
 
     // The program's path-read table (RrProgram::pathReads), whose read rows
@@ -5072,8 +5076,6 @@ struct RrChainState {
     size_t step = 0;
     std::string *error = nullptr;
     RrRetainedArray<RrVec3f> derivedResetFrom;
-    RrGeoMoverParameters derivedParameters;
-    RrGeoMoverStatus derivedStatus;
     using Chain = RrGeometryScratch::Chain;
     using Revision = RrGeometryScratch::Revision;
     Chain &chainAt(size_t chain)
@@ -5919,148 +5921,12 @@ struct RrChainState {
             program, scratch, chain, derivedWire(chain, derived), d.revision,
             global, &program->store.stepOutputs[step]);
     }
-    bool foldDerivedInfluences(size_t chain, size_t derived)
-    {
-        bool dropped = false;
-        auto &d = derivedAt(chain, derived);
-        const bool ok =
-            RrGeoFoldInfluences(program, scratch, derivedWire(chain, derived),
-                                &d.revision, &dropped, error);
-        if (!ok && error) {
-            *error = RrGeoStepLabel(program, step) + ": " + *error;
-        }
-        return ok;
-    }
-    void assembleDerived(size_t chain, size_t derived)
-    {
-        Chain &c = chainAt(chain);
-        auto &d = derivedAt(chain, derived);
-        RrGeoAssembleInputs in;
-        in.program = program;
-        in.scratch = scratch;
-        in.wire = &derivedWire(chain, derived);
-        in.rev = &d.revision;
-        in.basePoints = c.result.empty() ? nullptr : c.result.data();
-        in.basePointCount = c.result.size();
-        in.chain = chain;
-        in.revision = derived;
-        in.derived = true;
-        in.diagnostics = &program->store.stepOutputs[step].diagnostics;
-        derivedParameters = RrGeoAssembleRevision(in);
-        derivedStatus = RrGeoStatusForParameters(
-            derivedParameters,
-            program->TextOrEmpty(derivedWire(chain, derived).moverPath));
-    }
-    void noteDerivedBuilt(size_t, size_t)
-    {
-        program->store.stepOutputs[step].counters.revisionsBuilt = 1;
-    }
-    void noteDerivedExecuted(size_t, size_t)
-    {
-        program->store.stepOutputs[step].counters.revisionsExecuted = 1;
-    }
-    bool derivedStatusAllows(size_t, size_t)
-    {
-        return derivedStatus.AllowsApply();
-    }
-    bool runDerivedKernel(size_t chain, size_t derived,
-                          std::vector<RrVec3f> *values)
-    {
-        auto &d = derivedAt(chain, derived);
-        Revision &rev = d.revision;
-        const auto &wire = derivedWire(chain, derived);
-        const bool unseeded =
-            (wire.op == RrGeoOpRecomputeNormals ||
-             wire.op == RrGeoOpRecomputeExtent) &&
-            RrGeoEnvelopeIsFullStrength(derivedParameters.weights);
-        if (!unseeded) {
-            values->assign(d.lastBase.begin(), d.lastBase.end());
-        } else {
-            values->clear();
-        }
-        if (unseeded) {
-            return derivedParameters.valid &&
-                   derivedParameters.kind == RrGeoKindToken(int(wire.op)) &&
-                   RrGeoApplyDerivedKernel(int(wire.op), derivedParameters,
-                                           values, d.lastBase.size());
-        }
-        return RrGeoRunRevisionKernel(int(wire.op), derivedParameters, values,
-                                      program->geoSettings.useSimd,
-                                      &rev.surfaceCache, nullptr, nullptr, 0,
-                                      RrGeoSkinMaySplit(program));
-    }
-    void derivedLastBasePoints(size_t chain, size_t derived,
-                               std::vector<RrVec3f> *values)
-    {
-        const auto &base = derivedAt(chain, derived).lastBase;
-        values->assign(base.begin(), base.end());
-    }
-    void setDerivedResultFromStatus(size_t chain, size_t derived)
-    {
-        derivedAt(chain, derived).revision.resultStatus = derivedStatus.state;
-    }
-    void setDerivedResultFailed(size_t chain, size_t derived)
-    {
-        derivedAt(chain, derived).revision.resultStatus = "moverFailed";
-    }
-    void saveDerivedRevision(size_t chain, size_t derived,
-                             std::vector<RrVec3f> &&values)
-    {
-        auto &d = derivedAt(chain, derived);
-        Revision &rev = d.revision;
-        rev.output = std::move(values);
-        derivedParameters.auxPoints.clear();
-        rev.lastParameters = std::move(derivedParameters);
-        rev.lastStatus = derivedStatus;
-        rev.ran = true;
-    }
-    bool derivedResultIsFailed(size_t chain, size_t derived)
-    {
-        return derivedAt(chain, derived).revision.resultStatus == "moverFailed";
-    }
-    void emitDerivedDiagnostic(size_t chain, size_t derived)
-    {
-        const auto &geo = *program->geometry;
-        program->store.stepOutputs[step].diagnostics.push_back(
-            "MoverFailed " +
-            program->TextOrEmpty(geo.chains[chain].derived[derived].target) +
-            ": derived geometry input/cardinality validation failed");
-    }
     void noteDerivedEarlyVersion(size_t chain, size_t derived)
     {
         auto &d = derivedAt(chain, derived);
         if (!derivedResetFrom.empty()) {
             ++d.resultVersion;
         }
-    }
-    void publishDerivedResult(size_t chain, size_t derived)
-    {
-        auto &d = derivedAt(chain, derived);
-        Revision &rev = d.revision;
-        auto &store = program->store;
-        const size_t global = derivedGlobal(chain, derived);
-        RrRetainedPrepare(&d.spare, rev.output.size());
-        std::copy(rev.output.begin(), rev.output.end(), d.spare.data());
-        const std::vector<RrVec3f> &published = derivedResetFrom.empty()
-                                                    ? d.result.Read()
-                                                    : derivedResetFrom.Read();
-        if (!eval::PointsBitsEqualBody(d.spare.data(), d.spare.size(),
-                                       published.data(), published.size())) {
-            ++d.resultVersion;
-        }
-        if (global < store.derivedPublish.size()) {
-            store.derivedPublish[global].result.clear();
-        }
-        d.result.swap(d.spare);
-        d.haveResult = true;
-        if (global < store.derivedPublish.size()) {
-            store.derivedPublish[global].haveBase = true;
-            store.derivedPublish[global].result = d.result;
-        }
-        auto &output = store.stepOutputs[step];
-        output.counters.chainsBuilt = 1;
-        output.counters.revisionsCreated += d.createdCount;
-        output.counters.schedulesBuilt += d.scheduleCount;
     }
     void skipChainInputs(size_t chain)
     {
@@ -7971,6 +7837,134 @@ RrGeoStoreRevisionEnabled(RrProgram *program, uint32_t revision, bool enabled,
     }
     RrGeoPublishRevisionWeights(program, size_t(chain), size_t(r),
                                 int(revision), size_t(c.groupBounds.back()));
+    return true;
+}
+
+bool
+RrGeoPrepareDerived(RrProgram *program, size_t id)
+{
+    RrGeometryScratch *scratch = RrGeoScratch(program);
+    const RigExecWireDomainGeometry &geo = *program->geometry;
+    RrGeometryScratch::Derived &d = scratch->derived[id];
+    RrStore &store = program->store;
+    d.haveBase = d.sampleHaveBase;
+    store.derivedHaveBase[id] = d.haveBase ? 1 : 0;
+    store.derivedPublish[id].haveBase = false;
+    bool reset = false;
+    if (d.haveBase) {
+        if (d.haveResult && d.sampledBase.size() != d.lastBase.size()) {
+            reset = !d.result.empty();
+            d.haveResult = false;
+            d.result.clear();
+            RrGeoResetRevision(&d.revision);
+        }
+        if (d.revision.created) {
+            ++d.createdCount;
+            ++d.scheduleCount;
+            d.revision.created = false;
+        }
+        d.baseDirty =
+            !d.haveResult || !eval::PointsBitsEqualBody(
+                                 d.sampledBase.data(), d.sampledBase.size(),
+                                 d.lastBase.data(), d.lastBase.size());
+        if (d.baseDirty)
+            d.lastBase = d.sampledBase;
+    }
+    const size_t chain = size_t(geo.derivedIndex[id].first);
+    if (d.haveBase && chain < store.chainHaveBase.size() &&
+        store.chainHaveBase[chain])
+        return true;
+    if (reset)
+        ++d.resultVersion;
+    return false;
+}
+
+bool
+RrGeoLookUpDerived(RrProgram *program, const eval::OpLookup &lookup,
+                   const RigExecTypeDesc &type, void *value, std::string *error)
+{
+    RrGeometryScratch *scratch = RrGeoScratch(program);
+    if (!scratch || lookup.object >= scratch->derived.size() || !type.borrow) {
+        if (error)
+            *error = "op nodes: derived target " +
+                     std::to_string(lookup.object) + " has no input " +
+                     std::to_string(lookup.read);
+        return false;
+    }
+    const auto &entry = program->geometry->derivedIndex[lookup.object];
+    if (lookup.read == uint8_t(eval::OpDerivedRead::Points)) {
+        const std::vector<RrVec3f> &points =
+            scratch->chains[size_t(entry.first)].result.Read();
+        type.borrow(value, points.data(), points.size());
+        return true;
+    }
+    RrGeometryScratch::Derived &d = scratch->derived[lookup.object];
+    if (lookup.read == uint8_t(eval::OpDerivedRead::Widths)) {
+        RrGeoReadFloatArray(program, scratch,
+                            RrGeoBindingRead(d.revision, RrGeoBindWidths),
+                            &d.widths);
+        type.borrow(value, d.widths.data(), d.widths.size());
+        return true;
+    }
+    const bool counts = lookup.read == uint8_t(eval::OpDerivedRead::Counts);
+    std::vector<int> &ints = counts ? d.counts : d.indices;
+    RrGeoReadIntArray(
+        program, scratch,
+        RrGeoBindingRead(d.revision, counts ? RrGeoBindTopologyCounts
+                                            : RrGeoBindTopologyIndices),
+        &ints);
+    type.borrow(value, ints.data(), ints.size());
+    return true;
+}
+
+bool
+RrGeoStoreDerived(RrProgram *program, size_t step,
+                  const eval::OpHostOutput &output, const void *value,
+                  std::string *error)
+{
+    RrGeometryScratch *scratch = RrGeoScratch(program);
+    RrStore &store = program->store;
+    const size_t id = output.object;
+    if (!scratch || id >= scratch->derived.size()) {
+        if (error)
+            *error = "op nodes: no derived target " + std::to_string(id);
+        return false;
+    }
+    RrGeometryScratch::Derived &d = scratch->derived[id];
+    const auto &in =
+        *static_cast<const rigExecStd::RigExecArray<rigExecStd::Vec3f> *>(
+            value);
+    static_assert(sizeof(rigExecStd::Vec3f) == sizeof(RrVec3f),
+                  "derived values copy as points");
+    const auto *points = reinterpret_cast<const RrVec3f *>(in.Data());
+    if (in.Size() != d.lastBase.size()) {
+        if (error)
+            *error = "op nodes: " + std::to_string(in.Size()) +
+                     " values recomputed for an authored value of " +
+                     std::to_string(d.lastBase.size());
+        return false;
+    }
+    if (step < store.stepOutputs.size()) {
+        RrStepCounters &counters = store.stepOutputs[step].counters;
+        counters.revisionsBuilt = 1;
+        counters.revisionsExecuted = 1;
+        counters.chainsBuilt = 1;
+        counters.revisionsCreated += d.createdCount;
+        counters.schedulesBuilt += d.scheduleCount;
+    }
+    d.haveResult = true;
+    RrDerivedPublish &publish = store.derivedPublish[id];
+    publish.haveBase = true;
+    const std::vector<RrVec3f> &held = d.result.Read();
+    if (!eval::PointsBitsEqualBody(points, in.Size(), held.data(),
+                                   held.size())) {
+        publish.result.clear();
+        RrRetainedPrepare(&d.spare, in.Size());
+        std::copy(points, points + in.Size(), d.spare.data());
+        d.result.swap(d.spare);
+        ++d.resultVersion;
+    }
+    publish.result = d.result;
     return true;
 }
 

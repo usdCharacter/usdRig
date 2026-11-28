@@ -615,9 +615,10 @@ RigExecRuntimeReader::_Reach(size_t index,
         if (step.kind == RigExecWireStepKind::ChainStatus && p.geometry &&
             object < p.geometry->chains.size()) {
             points.insert(p.TextOrEmpty(p.geometry->chains[object].target));
-        } else if (step.kind == RigExecWireStepKind::Derived && p.geometry &&
-                   object < p.geometry->derivedIndex.size()) {
-            const auto &entry = p.geometry->derivedIndex[object];
+        } else if (const int64_t d = RrDerivedOf(&p, step);
+                   d >= 0 && p.geometry &&
+                   size_t(d) < p.geometry->derivedIndex.size()) {
+            const auto &entry = p.geometry->derivedIndex[size_t(d)];
             const std::string target =
                 p.TextOrEmpty(p.geometry->chains[size_t(entry.first)]
                                   .derived[size_t(entry.second)]

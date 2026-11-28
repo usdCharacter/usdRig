@@ -1934,26 +1934,51 @@ ProbeDerived(const B &b)
                 Unprobed("Derived", kind, "no op for this target");
                 continue;
             }
-            if (!revision.ran || !derived.haveBase) {
-                Unprobed("Derived", kind, "the derived body did not run");
+            if (!derived.haveResult || !derived.haveBase) {
+                Unprobed("Derived", kind, "the derived op node did not run");
                 continue;
             }
-            auto p = revision.lastParameters;
-            p.auxPoints.assign(revision.lastAuxPoints.cbegin(),
-                               revision.lastAuxPoints.cend());
-            const std::vector<GfVec3f> base(derived.lastBase.cbegin(),
-                                            derived.lastBase.cend());
-            std::vector<GfVec3f> points = base;
-            RigExecGeometryOpRunner runner;
-            std::string error;
-            const bool applied =
-                revision.lastStatus.AllowsApply() &&
-                RigExecRunGeometryOp(revision.op, p, nullptr, base, runner,
-                                     points, &error);
-            if (!applied)
-                points = base;
-            Compare("Derived", kind, derived.targetText,
-                    Points(revision.output), Points(points), !applied);
+            // The op node's stored value against the mover graph's kernel
+            // over the chain's final points.
+            RigExecMoverParameters p;
+            p.auxPoints.assign(chain.result.cbegin(), chain.result.cend());
+            const auto ints = [&](RigExecRevisionLeafRole role,
+                                  std::vector<int> *out) {
+                const int k = revision.leaves.decl.Role(role);
+                const VtValue held = k >= 0 ? RigExecBakedResolvePathLeaf(
+                                                  b, revision.leaves, size_t(k))
+                                            : VtValue();
+                if (held.IsHolding<VtIntArray>())
+                    out->assign(held.UncheckedGet<VtIntArray>().cbegin(),
+                                held.UncheckedGet<VtIntArray>().cend());
+            };
+            ints(RigExecRevisionLeafRole::TopologyCounts, &p.topologyCounts);
+            ints(RigExecRevisionLeafRole::TopologyIndices, &p.topologyIndices);
+            p.normalsPerCorner = revision.binding.normalsPerCorner;
+            p.normalsLeftHanded = revision.binding.normalsLeftHanded;
+            RigExecStaticWeightInputs full;
+            full.representation = TfToken("constant");
+            full.rangePolicy = TfToken("strict");
+            full.defaultWeight = 1.0f;
+            p.weights = RigExecBuildStaticWeightPacket(full);
+            const int widths =
+                revision.leaves.decl.Role(RigExecRevisionLeafRole::Widths);
+            if (widths >= 0) {
+                const VtValue held = RigExecBakedResolvePathLeaf(
+                    b, revision.leaves, size_t(widths));
+                if (held.IsHolding<VtFloatArray>())
+                    p.widths.assign(held.UncheckedGet<VtFloatArray>().cbegin(),
+                                    held.UncheckedGet<VtFloatArray>().cend());
+            }
+            const std::vector<GfVec3f> authored(derived.lastBase.cbegin(),
+                                                derived.lastBase.cend());
+            std::vector<GfVec3f> expected;
+            const bool ran = RigExecApplyDerivedKernel(
+                revision.op, p, authored.data(), authored.size(), &expected);
+            const std::vector<GfVec3f> stored(derived.result.cbegin(),
+                                              derived.result.cend());
+            Compare("Derived", kind, derived.targetText, Points(stored),
+                    Points(expected), !ran);
         }
     }
 }

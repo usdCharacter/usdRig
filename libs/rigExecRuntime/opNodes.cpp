@@ -381,6 +381,17 @@ struct RrOpHost {
     {
         return RrStoreSolver(&p, step, output, value, error);
     }
+    bool LookUpDerived(uint32_t, const eval::OpLookup &lookup,
+                       const RigExecTypeDesc &type, void *value,
+                       std::string *error) const
+    {
+        return RrGeoLookUpDerived(&p, lookup, type, value, error);
+    }
+    bool StoreDerived(const eval::OpHostOutput &output, const void *value,
+                      std::string *error) const
+    {
+        return RrGeoStoreDerived(&p, step, output, value, error);
+    }
 };
 
 } // namespace
@@ -573,6 +584,11 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
             nodes->constraint[output->node] = output->object;
         if (output->target == uint8_t(eval::OpOutputTarget::SolverFrames))
             nodes->solver[output->node] = output->object;
+        if (output->target == uint8_t(eval::OpOutputTarget::DerivedOut) &&
+            (!p->geometry ||
+             output->object >= p->geometry->derivedIndex.size()))
+            return Fail(error, "node " + std::to_string(output->node) +
+                                   " stores into no derived target");
         size_t chain = 0, part = 0;
         if (output->target == uint8_t(eval::OpOutputTarget::PropertyVersion) &&
             RrPropertyPartOfVersion(p, output->object, &chain, &part) &&
@@ -632,11 +648,18 @@ RrRunOpStep(RrProgram *p, size_t i, std::string *error)
     if (!nodes)
         return Fail(error, "an op step without op nodes");
     const fb::RigExecWireStep &step = (*p->steps)[i];
+    if (const int64_t d = RrDerivedOf(p, step);
+        d >= 0 && !RrGeoPrepareDerived(p, size_t(d)))
+        return true;
     const RrOpHost host{*p, i};
     RigExecNodeId failed = kRigExecInvalidIndex;
-    if (eval::RunOpStep(nodes->layout, host, nodes->state.get(),
-                        eval::OpStepKind(uint8_t(step.kind)), step.object,
-                        step.part, error, &failed))
+    const bool ran = eval::RunOpStep(nodes->layout, host, nodes->state.get(),
+                                     eval::OpStepKind(uint8_t(step.kind)),
+                                     step.object, step.part, error, &failed);
+    if (RrDerivedOf(p, step) >= 0)
+        eval::ReleaseOpLookups(nodes->layout, nodes->state.get(),
+                               size_t(step.object));
+    if (ran)
         return true;
     // A failing chain member speaks as the revision whose groups it stores.
     int64_t failedRevision = -1;
@@ -656,10 +679,16 @@ RrRunOpStep(RrProgram *p, size_t i, std::string *error)
              step.object >= 0 && size_t(step.object) < nodes->solver.size() &&
              nodes->solver[size_t(step.object)] != kRigExecInvalidIndex)
         *error = RrSolverFailure(p, nodes->solver[size_t(step.object)], *error);
-    else if (error && step.kind == RigExecWireStepKind::OpNode &&
-             step.object >= 0 &&
-             size_t(step.object) < nodes->constraint.size() &&
-             nodes->constraint[size_t(step.object)] != kRigExecInvalidIndex)
+    else if (const int64_t d = RrDerivedOf(p, step); error && d >= 0) {
+        const auto &at = p->geometry->derivedIndex[size_t(d)];
+        *error = p->TextOrEmpty(p->geometry->chains[size_t(at.first)]
+                                    .derived[size_t(at.second)]
+                                    .target) +
+                 ": " + *error;
+    } else if (error && step.kind == RigExecWireStepKind::OpNode &&
+               step.object >= 0 &&
+               size_t(step.object) < nodes->constraint.size() &&
+               nodes->constraint[size_t(step.object)] != kRigExecInvalidIndex)
         *error = RrConstraintFailure(p, nodes->constraint[size_t(step.object)],
                                      *error);
     else if (error && step.kind == RigExecWireStepKind::OpNode &&
@@ -812,6 +841,21 @@ RigExecRuntimeReader::FindOpOutput(const std::string &name, size_t *index) const
             return true;
         }
     return false;
+}
+
+int64_t
+RrDerivedOf(const RrProgram *program, const RigExecWireStep &step)
+{
+    if (step.kind == RigExecWireStepKind::Derived)
+        return step.object;
+    (void)program;
+    if (step.kind != RigExecWireStepKind::OpNode)
+        return -1;
+    // A derived op node's step is the one writer of its target's DerivedOut.
+    for (const auto &write : step.writes)
+        if (write.domain() == RigExecWireSlotDomain::DerivedOut)
+            return int64_t(write.begin());
+    return -1;
 }
 
 } // namespace rigExec

@@ -892,15 +892,13 @@ RunChainStatusStep(Host &host, const StepRef &step)
     return {Outcome::Applied, kNoStepDetail};
 }
 
-/// Derived: recompute a derived target from the graph-bound base and
-/// the chain's published points, including matrix outputs. The GPU
-/// deferral stays with the baked adapter around this body.
+/// Derived: a surface projector's matrix target, measured from the chain's
+/// published points. Normals and extent run as op nodes.
 template <class Host>
 StepResult
 RunDerivedStep(Host &host, const StepRef &step)
 {
     static_assert(IsBoundHost<Host>::value, "chain Host is not bound");
-    using Point = typename Host::Math::Vec3f;
     size_t chain = 0, derived = 0;
     if (!host.inputs().derivedIndexForObject(step.object, &chain, &derived)) {
         return {Outcome::Invalid, kChainDetailNoDerived};
@@ -913,33 +911,10 @@ RunDerivedStep(Host &host, const StepRef &step)
         return {Outcome::Held, kNoStepDetail};
     }
     host.state().adoptDerivedLayout(chain, derived);
-    if (host.state().derivedIsMatrix(chain, derived)) {
-        if (!host.state().runDerivedMatrix(chain, derived)) {
-            return {Outcome::Invalid, kChainDetailNoDerived};
-        }
-        return {Outcome::Applied, kNoStepDetail};
+    if (!host.state().derivedIsMatrix(chain, derived) ||
+        !host.state().runDerivedMatrix(chain, derived)) {
+        return {Outcome::Invalid, kChainDetailNoDerived};
     }
-    if (!host.state().foldDerivedInfluences(chain, derived)) {
-        return {Outcome::Invalid, kChainDetailFold};
-    }
-    host.state().assembleDerived(chain, derived);
-    host.state().noteDerivedBuilt(chain, derived);
-    host.state().noteDerivedExecuted(chain, derived);
-    std::vector<Point> values;
-    const bool applied = host.state().derivedStatusAllows(chain, derived) &&
-                         host.state().runDerivedKernel(chain, derived, &values);
-    host.state().setDerivedResultFromStatus(chain, derived);
-    if (!applied) {
-        host.state().derivedLastBasePoints(chain, derived, &values);
-        if (host.state().derivedStatusAllows(chain, derived)) {
-            host.state().setDerivedResultFailed(chain, derived);
-        }
-    }
-    host.state().saveDerivedRevision(chain, derived, std::move(values));
-    if (host.state().derivedResultIsFailed(chain, derived)) {
-        host.state().emitDerivedDiagnostic(chain, derived);
-    }
-    host.state().publishDerivedResult(chain, derived);
     return {Outcome::Applied, kNoStepDetail};
 }
 

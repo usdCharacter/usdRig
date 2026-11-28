@@ -1333,6 +1333,7 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     for (uint32_t i = 0; i < B->steps.size(); ++i) {
         const auto kind = B->steps[i].kind;
         if (RigExecBakedIsGeometryStep(kind) ||
+            RigExecBakedDerivedOf(*B, B->steps[i]) >= 0 ||
             RigExecBakedPropertyPartOf(*B, B->steps[i], nullptr, nullptr))
             B->opAdapter.skipEffects.push_back(i);
         if (kind == RigExecBakedStepKind::SkinTopology)
@@ -1897,7 +1898,7 @@ EpilogueLists(const RigExecBakedProgramImpl &B, std::vector<char> *aliveSolver,
             id.kind == K::Solve)
             (*aliveSolver)[size_t(id.object)] = 1;
         if (RigExecBakedIdentityOf(B, step).kind == K::RevisionStatic ||
-            step.kind == K::ChainStatus || step.kind == K::Derived)
+            step.kind == K::ChainStatus || RigExecBakedDerivedOf(B, step) >= 0)
             geometrySteps->push_back(i);
     }
 }

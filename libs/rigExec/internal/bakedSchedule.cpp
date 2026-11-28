@@ -1532,10 +1532,9 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
             step.object >= 0 && size_t(step.object) < revisions) {
             const auto &[chain, r] = B.revisionIndex[size_t(step.object)];
             bounds.push_back(&B.chains[size_t(chain)].revisions[size_t(r)]);
-        } else if (step.kind == RigExecBakedStepKind::Derived &&
-                   step.object >= 0 &&
-                   size_t(step.object) < B.derivedIndex.size()) {
-            const auto &[chain, d] = B.derivedIndex[size_t(step.object)];
+        } else if (const int derived = RigExecBakedDerivedOf(B, step);
+                   derived >= 0 && size_t(derived) < B.derivedIndex.size()) {
+            const auto &[chain, d] = B.derivedIndex[size_t(derived)];
             bounds.push_back(
                 &B.chains[size_t(chain)].derived[size_t(d)].revision);
         } else if (step.kind == RigExecBakedStepKind::OpChainHead) {

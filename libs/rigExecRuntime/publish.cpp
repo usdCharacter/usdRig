@@ -67,7 +67,7 @@ _RrEpilogueLists(const RrProgram &program, std::vector<char> *aliveSolver,
             (*aliveSolver)[size_t(solver)] = 1;
         if (kind == RigExecWireStepKind::RevisionStatic ||
             kind == RigExecWireStepKind::ChainStatus ||
-            kind == RigExecWireStepKind::Derived ||
+            RrDerivedOf(&program, steps[i]) >= 0 ||
             (kind == RigExecWireStepKind::OpChainHead &&
              std::find(program.revisionStaticStep.begin(),
                        program.revisionStaticStep.end(),
@@ -473,11 +473,10 @@ RrPublishGeometry(RrProgram *program, std::vector<std::string> *poseDiagnostics)
             }
             store.movedProperties[store.chainPublish[chain].target] =
                 store.chainPublish[chain].result;
-        } else if (step.kind == RigExecWireStepKind::Derived) {
-            const auto &entry = geo.derivedIndex[size_t(step.object)];
+        } else if (const int64_t d = RrDerivedOf(program, step); d >= 0) {
+            const auto &entry = geo.derivedIndex[size_t(d)];
             const size_t chain = size_t(entry.first);
-            const RrDerivedPublish &derived =
-                store.derivedPublish[size_t(step.object)];
+            const RrDerivedPublish &derived = store.derivedPublish[size_t(d)];
             if (store.chainPublish[chain].haveBase && derived.haveBase) {
                 if (!derived.matrixTarget) {
                     store.movedProperties[derived.target] = derived.result;

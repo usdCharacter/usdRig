@@ -20,6 +20,7 @@ add_library(rigExecEval OBJECT
     libs/rigExec/internal/bakedConstraintOps.cpp
     libs/rigExec/internal/bakedComposeOps.cpp
     libs/rigExec/internal/bakedSolverOps.cpp
+    libs/rigExec/internal/bakedDerivedOps.cpp
     libs/rigExec/internal/bakedTrace.cpp
     libs/rigExec/internal/moverGraph.cpp
     libs/rigExec/internal/solverKernels.cpp

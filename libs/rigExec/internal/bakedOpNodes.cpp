@@ -249,6 +249,17 @@ struct BakedOpHost {
     {
         return RigExecBakedStoreSolver(B, step, output, value, error);
     }
+    bool LookUpDerived(uint32_t index, const eval::OpLookup &lookup,
+                       const RigExecTypeDesc &type, void *value,
+                       std::string *error) const
+    {
+        return RigExecBakedLookUpDerived(B, index, lookup, type, value, error);
+    }
+    bool StoreDerived(const eval::OpHostOutput &output, const void *value,
+                      std::string *error) const
+    {
+        return RigExecBakedStoreDerived(B, step, output, value, error);
+    }
 };
 
 template <class T>
@@ -1650,7 +1661,8 @@ EmitOpSteps(RigExecBakedProgramImpl *B, const RigExecBakedOpProgram &op)
             (origin->family != RigExecBakedOpFamily::WeightField &&
              origin->family != RigExecBakedOpFamily::WeightPacket &&
              origin->family != RigExecBakedOpFamily::Solver &&
-             origin->family != RigExecBakedOpFamily::Compose && !constraint))
+             origin->family != RigExecBakedOpFamily::Compose &&
+             origin->family != RigExecBakedOpFamily::Derived && !constraint))
             continue;
         const uint32_t n = uint32_t(step.object);
         if (origin->family == RigExecBakedOpFamily::WeightField ||
@@ -1969,6 +1981,7 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
                                             error) ||
             !RigExecBakedAddWeightFieldOps(B, builder.get(), &layout, true,
                                            &fields, error) ||
+            !RigExecBakedAddDerivedOps(B, builder.get(), &layout, error) ||
             !RigExecBakedAddProviderOps(B, builder.get(), &layout, error) ||
             !RigExecBakedAddComposeOps(B, builder.get(), &layout, error) ||
             !AddPointChainOps(B, builder.get(), &layout, packets, fields, apart,
@@ -2207,6 +2220,24 @@ RigExecBakedRunOpStep(RigExecBakedProgramImpl *program, RigExecBakedStep *step)
         step->diagnostics.push_back("op nodes: the program holds none");
         return;
     }
+    if (const int d = RigExecBakedDerivedOf(B, *step); d >= 0) {
+        const auto &[c, k] = B.derivedIndex[size_t(d)];
+        RigExecBakedProgramImpl::GeomChain &chain = B.chains[size_t(c)];
+        RigExecBakedProgramImpl::GeomChain::Derived &derived =
+            chain.derived[size_t(k)];
+        // A GPU chain's points arrive at the publication boundary, which
+        // runs this step then (RigExecBakedResolveGpuChains).
+        if (chain.gpu && !B.gpuBoundary)
+            return;
+        const VtVec3fArray published = derived.result;
+        RigExecBakedPrepareDerivedBase(&derived, step);
+        if (!chain.haveBase || !derived.haveBase) {
+            if (published.cdata() != derived.result.cdata() ||
+                published.size() != derived.result.size())
+                ++derived.resultVersion;
+            return;
+        }
+    }
     const BakedOpHost host{B, step};
     eval::OpStepState &state = *B.opState;
     std::string error;
@@ -2218,8 +2249,12 @@ RigExecBakedRunOpStep(RigExecBakedProgramImpl *program, RigExecBakedStep *step)
     }
     const eval::OpStepKind kind = eval::OpStepKind(uint8_t(step->kind));
     RigExecNodeId failed = kRigExecInvalidIndex;
-    if (eval::RunOpStep(B.opProgram->layout, host, &state, kind, step->object,
-                        step->part, &error, &failed))
+    const bool ran = eval::RunOpStep(B.opProgram->layout, host, &state, kind,
+                                     step->object, step->part, &error, &failed);
+    if (RigExecBakedDerivedOf(B, *step) >= 0)
+        eval::ReleaseOpLookups(B.opProgram->layout, &state,
+                               size_t(step->object));
+    if (ran)
         return;
     step->failed = true;
     const RigExecBakedOpOrigin *origin = RigExecBakedOriginOf(B, *step);
@@ -2250,10 +2285,14 @@ RigExecBakedRunOpStep(RigExecBakedProgramImpl *program, RigExecBakedStep *step)
     else if (origin && origin->family == RigExecBakedOpFamily::Solver)
         step->diagnostics.push_back(
             RigExecBakedSolverFailure(B, origin->object, error));
-    else if (const RigExecBakedStepIdentity id =
-                 RigExecBakedIdentityOf(B, *step);
-             !origin && id.kind != step->kind &&
-             size_t(id.object) < B.revisionIndex.size())
+    else if (origin && origin->family == RigExecBakedOpFamily::Derived) {
+        const auto &[c, k] = B.derivedIndex[size_t(origin->object)];
+        step->diagnostics.push_back(
+            B.chains[size_t(c)].derived[size_t(k)].targetText + ": " + error);
+    } else if (const RigExecBakedStepIdentity id =
+                   RigExecBakedIdentityOf(B, *step);
+               !origin && id.kind != step->kind &&
+               size_t(id.object) < B.revisionIndex.size())
         step->diagnostics.push_back(
             B.chains[size_t(B.revisionIndex[size_t(id.object)].first)]
                 .revisions[size_t(B.revisionIndex[size_t(id.object)].second)]

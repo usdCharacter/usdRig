@@ -1272,8 +1272,8 @@ RrEffectiveInputMemo(const RrProgram *program, uint32_t stepIndex,
         const auto &id = program->geometry->revisionIndex[size_t(step.object)];
         owner = &program->geometry->chains[size_t(id.first)]
                      .revisions[size_t(id.second)];
-    } else if (step.kind == RigExecWireStepKind::Derived && step.object >= 0) {
-        const auto &id = program->geometry->derivedIndex[size_t(step.object)];
+    } else if (const int64_t d = RrDerivedOf(program, step); d >= 0) {
+        const auto &id = program->geometry->derivedIndex[size_t(d)];
         owner = program->geometry->chains[size_t(id.first)]
                     .derived[size_t(id.second)]
                     .revision.get();

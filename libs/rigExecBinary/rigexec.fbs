@@ -2041,6 +2041,10 @@ table OpLookup {
   /// and default round trips.
   /// 60 (format 55): input `part` (OpSolverRead, rigExecEvalCore/opSteps.h)
   /// of solver `object` (pose.solvers index), read by one of its op nodes.
+  /// 90 (format 68): input `read` (OpDerivedRead) of derived target
+  /// `object` (geometry.derived_index): 0 its chain's published points, 1
+  /// the widths an extent pads by, 2 and 3 its mesh's face counts and
+  /// indices.
   source: ubyte;
   object: uint;
   part: int = -1;
@@ -2090,6 +2094,8 @@ table OpHostOutput {
   /// 60 (format 55): solver `object`'s frames, from its last op node, as
   /// its aggregate and its commit's outputs; 61 (format 55): whether 2D
   /// skeleton solver `object` solved in its plane.
+  /// 90 (format 68): derived target `object`'s recomputed normals or
+  /// extent, from its RecomputeNormals or RecomputeExtent node.
   /// 4 (format 42): a range chain member's output, group by group, into
   /// the vertex groups of revision `object` (geometry.revision_index), the
   /// groups its OpChain.writes names. 6 (format 44): the looked-up

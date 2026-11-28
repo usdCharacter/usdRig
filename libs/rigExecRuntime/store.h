@@ -1133,6 +1133,9 @@ std::string RrConstraintFailure(const RrProgram *program, uint32_t commit,
 /// The solver a solver op node stores the frames of, or -1 for any other
 /// step.
 int64_t RrSolveOf(const RrProgram *program, const RigExecWireStep &step);
+/// The derived target a Derived step or a derived op node step computes,
+/// or -1.
+int64_t RrDerivedOf(const RrProgram *program, const RigExecWireStep &step);
 /// Resolves a SolverInput lookup.
 bool RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
                     const RigExecTypeDesc &type, void *value,
@@ -1237,6 +1240,19 @@ void RrGeoPublishRevisionWeights(RrProgram *program, size_t chain,
 // its status, and its weight display from the packet its op reads.
 bool RrGeoStoreRevisionEnabled(RrProgram *program, uint32_t revision,
                                bool enabled, std::string *error);
+// Derived target \p id's authored value this run, before its op node: false,
+// leaving its result as it was, when it or its chain has none.
+bool RrGeoPrepareDerived(RrProgram *program, size_t id);
+// A DerivedInput lookup (eval::OpDerivedRead): the chain's published points
+// or the target's widths or topology, lent in place.
+bool RrGeoLookUpDerived(RrProgram *program, const eval::OpLookup &lookup,
+                        const RigExecTypeDesc &type, void *value,
+                        std::string *error);
+// Stores derived target output.object's recomputed value and its publish
+// row; an authored value of another count fails the evaluation.
+bool RrGeoStoreDerived(RrProgram *program, size_t step,
+                       const eval::OpHostOutput &output, const void *value,
+                       std::string *error);
 /// Resolves ChainVersion lookup \p lookup: the points entering revision
 /// \p lookup.part of point chain \p lookup.object, lent in place or from
 /// \p gather, the lookup's own buffer.

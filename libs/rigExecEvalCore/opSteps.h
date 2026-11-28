@@ -162,6 +162,19 @@ enum class OpLookupSource : uint8_t {
     /// An array of the arrays lookups `object` .. `object` + `part` - 1
     /// answer, joined end to end.
     Joined = 81,
+    /// Derived target `object`'s input `read` (OpDerivedRead).
+    DerivedInput = 90,
+};
+
+/// OpLookup::read of a DerivedInput lookup: the chain's published final
+/// points (Vec3fArray), the widths an extent pads by (FloatArray, empty
+/// when none is authored), or the mesh's face counts and indices (IntArray),
+/// each lent. The numbers are part of the file format.
+enum class OpDerivedRead : uint8_t {
+    Points = 0,
+    Widths = 1,
+    Counts = 2,
+    Indices = 3
 };
 
 /// OpLookup::read of a RestInputs lookup: the RestCompose input it answers.
@@ -800,6 +813,9 @@ enum class OpOutputTarget : uint8_t {
     /// Bool: whether 2D skeleton solver `object` found every rest and
     /// parent space in its plane; 0 gives its node's step one line.
     SolverPlanar = 61,
+    /// Vec3fArray: derived target `object`'s recomputed normals or extent,
+    /// into the slot its readers and publication read.
+    DerivedOut = 90,
     /// UInt: what constraint commit `object`'s node made of its frames, as
     /// its kind's op reports it (Harmonics or SingleChainIk Status,
     /// IkFkMatch ShownMask).
@@ -931,6 +947,7 @@ OpLookupSourceRuns(uint8_t source)
            source == uint8_t(OpLookupSource::CommitVersions) ||
            OpConstraintLookupSource(source) ||
            source == uint8_t(OpLookupSource::SolverInput) ||
+           source == uint8_t(OpLookupSource::DerivedInput) ||
            OpLookupSourceSelectable(source) || OpSpaceLookupSource(source) ||
            OpComposeLookupSource(source);
 }
@@ -955,7 +972,8 @@ OpOutputTargetRuns(uint8_t target, bool chainMember)
                           uint8_t(OpOutputTarget::ConstraintDeltaMeasured)) ||
                      OpConstraintOutputTarget(target) ||
                      target == uint8_t(OpOutputTarget::SolverFrames) ||
-                     target == uint8_t(OpOutputTarget::SolverPlanar);
+                     target == uint8_t(OpOutputTarget::SolverPlanar) ||
+                     target == uint8_t(OpOutputTarget::DerivedOut);
 }
 
 /// A per-frame read of the rig the host resolves for a Lookup input; what
@@ -1674,6 +1692,18 @@ CopyOpLookups(const OpStepState &from, OpStepState *to)
     to->valueBytes = from.valueBytes;
 }
 
+/// Points node \p node's looked-up arrays at nothing, so a state copied
+/// after its run holds no borrow of a buffer its host has since released.
+inline void
+ReleaseOpLookups(const OpStepLayout &layout, OpStepState *state, size_t node)
+{
+    for (const uint32_t i : layout.lookupsOf[node]) {
+        OpPortValue &value = *state->lookedUp[i];
+        if (value.Type().borrow)
+            value.Type().borrow(value.Value(), nullptr, 0);
+    }
+}
+
 /// Group \p g of the points host input \p input reads group by group: of
 /// its chain's final points, or of the chain version its lookup names.
 template <class Host>
@@ -1766,8 +1796,8 @@ BindOpStepState(const OpStepLayout &layout, Host &host, OpStepState *state,
 /// Resolves lookup \p index through the \p host method of its source's
 /// family: LookUpProperty, LookUpPoseVersion, LookUpWeight,
 /// LookUpChainVersion, LookUpWeightField, LookUpCommit, LookUpConstraint,
-/// LookUpCompose or LookUpSolver(index, lookup, type, value, error), or,
-/// for a RevisionLeaf read past Radial or an ExternalInput,
+/// LookUpCompose, LookUpSolver or LookUpDerived(index, lookup, type, value,
+/// error), or, for a RevisionLeaf read past Radial or an ExternalInput,
 /// LookUpRevision(index, lookup, type, value, error), a Matrix lookup through Matrix(source, slot), and a FrameRecord
 /// or ConstraintDelta lookup through PresentMatrix(lookup), null when
 /// absent. A List or Selected lookup resolves through OpLookUpAt.
@@ -1833,6 +1863,8 @@ OpLookUp(Host &host, uint32_t index, const OpLookup &lookup,
         return host.LookUpConstraint(index, lookup, type, value, error);
     case OpLookupSource::SolverInput:
         return host.LookUpSolver(index, lookup, type, value, error);
+    case OpLookupSource::DerivedInput:
+        return host.LookUpDerived(index, lookup, type, value, error);
     case OpLookupSource::Matrix: {
         const void *matrix = host.Matrix(
             lookup.part ? OpHostSource::BaseMatrix : OpHostSource::FinalMatrix,
@@ -1895,7 +1927,7 @@ OpLookUp(Host &host, uint32_t index, const OpLookup &lookup,
 /// Stores \p value through the \p host method of \p output's target
 /// family: StorePropertyVersion, StoreVolumePlacement, StoreWeightPacket,
 /// StoreWeightField, StoreCommit, StoreRevisionEnabled, StoreConstraint or
-/// StoreCompose or StoreSolver(output, value, error).
+/// StoreCompose, StoreSolver or StoreDerived(output, value, error).
 template <class Host>
 bool
 OpStoreOutput(Host &host, const OpHostOutput &output, const void *value,
@@ -1920,6 +1952,8 @@ OpStoreOutput(Host &host, const OpHostOutput &output, const void *value,
     case OpOutputTarget::SolverFrames:
     case OpOutputTarget::SolverPlanar:
         return host.StoreSolver(output, value, error);
+    case OpOutputTarget::DerivedOut:
+        return host.StoreDerived(output, value, error);
     case OpOutputTarget::RevisionEnabled:
         return host.StoreRevisionEnabled(output, value, error);
     case OpOutputTarget::ConstraintCandidate:

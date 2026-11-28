@@ -22286,9 +22286,9 @@ struct OpLookup FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   /// external_inputs, routed_inputs, then pose.provider_frame_inputs).
   /// 30 (format 43): the frames of pose commit `object` at version list
   /// `part`: 0 entering, 1 carry, 2 base carry, 3 current descendants, 4
-  /// closest, 5 descendant carry, 6 descendant base carry. 31 (format 43):
-  /// commit `object`'s candidates: `part` 0 their frames, 1 which are
-  /// present.
+  /// closest, 5 descendant carry, 6 descendant base carry. 31 (formats
+  /// 43 to 63), a commit's candidates, is retired: they arrive from op
+  /// nodes (format 64).
   /// 32 to 37 and 39 (format 47) read constraint commit `object`
   /// (OpConstraintRead, rigExecEvalCore/opSteps.h, in `read`): 32 its
   /// sources, `part` -1 all of them, else source `part`'s frame (`read`
@@ -22325,6 +22325,10 @@ struct OpLookup FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   /// and default round trips.
   /// 60 (format 55): input `part` (OpSolverRead, rigExecEvalCore/opSteps.h)
   /// of solver `object` (pose.solvers index), read by one of its op nodes.
+  /// 90 (format 68): input `read` (OpDerivedRead) of derived target
+  /// `object` (geometry.derived_index): 0 its chain's published points, 1
+  /// the widths an extent pads by, 2 and 3 its mesh's face counts and
+  /// indices.
   uint8_t source() const {
     return GetField<uint8_t>(VT_SOURCE, 0);
   }
@@ -22467,6 +22471,8 @@ struct OpHostOutput FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   /// 60 (format 55): solver `object`'s frames, from its last op node, as
   /// its aggregate and its commit's outputs; 61 (format 55): whether 2D
   /// skeleton solver `object` solved in its plane.
+  /// 90 (format 68): derived target `object`'s recomputed normals or
+  /// extent, from its RecomputeNormals or RecomputeExtent node.
   /// 4 (format 42): a range chain member's output, group by group, into
   /// the vertex groups of revision `object` (geometry.revision_index), the
   /// groups its OpChain.writes names. 6 (format 44): the looked-up
