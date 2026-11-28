@@ -53,10 +53,10 @@ starting its workflow, and keep this list current when adding or changing skills
 - `libs/rigExecEvalCore`: the shared step executor both front ends run.
   The `rigExecEvalCore` target links only `rigExecGraph`; its contract
   headers are `step.h` and `kinds.h` (step identity and wire ordinals),
-  `host.h` (the compile-time `Math`/`Inputs`/`State` binding), and the
-  family headers `envelope.h`, `skin.h`, `chain.h`, `gate.h`, `closure.h`,
-  `pose.h`, `weights.h` and `spaces.h`, which define
-  `RunGeometryStep` and `RunValueStep` as header-only templates, and
+  `host.h` (the compile-time `Math`/`Inputs`/`State` binding), the
+  geometry headers `envelope.h`, `skin.h`, `chain.h` (`RunGeometryStep`),
+  `gate.h` and `closure.h`, the header-only pose, weight and space
+  arithmetic the op kernels call (`pose.h`, `weights.h`, `spaces.h`), and
   `opSteps.h` with `propertyLookups.h`, which run op nodes as steps:
   property revisions are op nodes whose inputs the host looks up per frame. The baked
   program and `rigExecRuntime` each bind inputs and publish outputs through

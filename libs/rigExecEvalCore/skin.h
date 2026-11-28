@@ -2,8 +2,8 @@
 // method, layout and transform selection, the usability halves, the
 // per-range kernel, the validating whole-array kernel, the acceptance
 // tri-state, and the seed-skin-blend range composition, plus the fold,
-// chunk gather, layout build and group bodies both front ends run
-// (docs/specs/eval-core-parity.md, skin-dispatch-lift). Adapter binding
+// chunk gather, layout build and group bodies both front ends run. Adapter
+// binding
 // stays with each front end: the core classifies its method token and
 // reads role facts from its leaves, playback classifies the decoded wire
 // rows; neither front end keeps a second decision.

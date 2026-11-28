@@ -32,8 +32,8 @@ struct StepResult {
     int32_t detail;
 };
 
-// RunGeometryStep and RunValueStep come from the family and chain headers
-// that instantiate them against a host's storage and math binding.
+// RunGeometryStep (chain.h) instantiates against a host's storage and math
+// binding; op nodes run through opSteps.h.
 
 } // namespace eval
 } // namespace rigExec

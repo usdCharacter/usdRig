@@ -2,8 +2,7 @@
 // the eligibility predicates, the exact blend over a point range, the
 // envelope resolve, and the matrix kernel's dense range, sparse walk and
 // whole-array dispatch. One definition per rule, so a second front end
-// cannot drift into a different answer (docs/specs/eval-core-parity.md,
-// envelope-sparse-lift). WHERE a predicate is consulted stays with each
+// cannot drift into a different answer. WHERE a predicate is consulted stays with each
 // front end: the core gate and the playback gate keep their own call sites
 // until the operator decides the sparse-envelope row.
 //

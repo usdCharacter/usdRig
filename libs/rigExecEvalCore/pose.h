@@ -1302,7 +1302,7 @@ ComposeUnswitchedMatrix(const PoseSlotComposeT<Math> &slot,
         slot.parentSpaceAuthored ? *slot.parentSpaceM : parentPosed);
 }
 
-// ---- Commit fold (CommitDelta / PropagateChunk / CommitApply) ----
+// ---- Commit fold (the PoseCommit op) ----
 //
 // One commit's static index lists, borrowed. All version lists share
 // the uint32_t type on both sides; slots, positions and propagate

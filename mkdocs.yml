@@ -161,5 +161,4 @@ nav:
       - Default spaces: specs/xformable-default-spaces.md
       - The biped rig: specs/biped-rig.md
       - Hydra notes: specs/hydra-integration-notes.md
-      - Evaluation core parity: specs/eval-core-parity.md
   - References: references.md

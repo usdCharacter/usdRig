@@ -14,30 +14,27 @@ same facts.
 | `host.h` | the compile-time host binding (`Math`, `Inputs`, `State`) and the adapter mapping each front end keeps |
 | `envelope.h` | blend-envelope, matrix-kernel and sparse-walk orchestration over the shared memo |
 | `skin.h` | skin acceptance, dispatch, blend composition and layout build |
-| `chain.h` | `RunGeometryStep` and the revision chain (`ChainInputs` through `Derived`, plus the paired skip switch) |
+| `chain.h` | `RunGeometryStep` and the revision chain steps, plus the paired skip switch |
 | `gate.h` | the one group-gate predicate over explicit enabled, proof and packet facts |
 | `closure.h` | the step run framing and admission policy both dispatchers run around their routing switch |
-| `pose.h` | the pose family's `RunValueStep` bodies (ladder, compose, solvers, constraints, interpolation, harmonics, IK/FK) |
-| `weights.h` | weight packet, placement and field-resolution bodies behind `RunValueStep` |
-| `spaces.h` | space-expression and provider-refresh bodies behind `RunValueStep` |
-| `properties.h` | property-revision bodies behind `RunValueStep` |
+| `opSteps.h` | op node steps: their layout, lookups and stored outputs |
+| `propertyLookups.h`, `constraintLookups.h` | the per-frame lookups property revisions and constraint commits read |
+| `pose.h` | pose arithmetic (ladder, compose, constraint and IK helpers) the pose op kernels call |
+| `weights.h` | weight-field arithmetic the weight op kernels call |
+| `spaces.h` | space-expression arithmetic the space op kernels call |
 
-`RunGeometryStep` (in `chain.h`) and `RunValueStep` (in `pose.h`,
-`weights.h`, `spaces.h` and `properties.h`) are templates instantiated
-against a host that binds storage and math at compile time — nested `Math`,
-`Inputs` and `State`, with `inputs()`, `state()` and `ranges()`. They are
-not a vtable. Both front ends now execute them: the baked program hands CPU
-work to `RunGeometryStep` from `RigExecBakedRunGeometryStep` and to
-`RunValueStep` from its pose, weight, space and property adapters, and
-RigExecRuntime does the same from `RrRunGeometryStep` and its value-step
-adapters. Neither wrapper keeps a second CPU step switch after translating
-its record into a `StepRef`, and no engine-identity flag or serialized
-record selects between paths.
+`RunGeometryStep` (in `chain.h`) is a template instantiated against a host
+that binds storage and math at compile time — nested `Math`, `Inputs` and
+`State`, with `inputs()`, `state()` and `ranges()`. It is not a vtable.
+Both front ends execute it: the baked program and RigExecRuntime
+(`RrRunGeometryStep`) each translate their record into a `StepRef` and keep
+no second CPU step switch; no engine-identity flag or serialized record
+selects between paths. Every other step is an op node (`opSteps.h`).
 
 Kind ordinals come from `rigExecBinary/rigexec.fbs`, which declares its
 `StepKind` as `RigExecBakedStepKind` in the same order; an ordinal the
-schema does not name is not a step kind. `StepKindName` reads the name from the generated schema, so a
-kind is spelled once.
+schema does not name is not a step kind. `StepKindName` reads the name from
+the generated schema, so a kind is spelled once.
 
 EvalCore links only `rigExecGraph`. It uses the USD-free `rigExecMath` headers
 without linking the `rigExecMath` archive, which publicly carries `arch tf gf

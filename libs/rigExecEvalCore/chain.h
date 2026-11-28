@@ -4,8 +4,8 @@
 // status in one step), plus the paired skip switch and
 // the chain helpers both front ends used to carry twice -- base-group
 // publication, group resolution, point-version resolution, partition
-// adoption, point-bit equality and the moved-points copy
-// (docs/specs/eval-core-parity.md). One definition per body, so a
+// adoption, point-bit equality and the moved-points copy. One definition
+// per body, so a
 // second front end cannot drift into a different answer. Adapter binding
 // stays with each front end: the core classifies roles and reads Build
 // facts from its leaves, playback binds the partition and roles the file

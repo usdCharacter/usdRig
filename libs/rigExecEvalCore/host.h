@@ -102,11 +102,6 @@ struct IsBoundHost<
 // What the two adapters keep, so a lift changes the body and not the front
 // end:
 //
-//   RigExecBakedRunGeometryStep(RigExecBakedProgramImpl *, RigExecBakedStep *,
-//   UsdTimeCode) keeps its void API, samples time on the owning thread before
-//   handing CPU work to RunGeometryStep, and keeps its prologue, its skip
-//   counters and its GPU selection (RigExecBakedResolveGpuChains).
-//
 //   RrRunGeometryStep(RrProgram *, size_t, std::string *) keeps its null,
 //   index and table checks, its labeled errors (RrGeoStepLabel) and its bool
 //   result. Playback binds the partition the file recorded; it never
