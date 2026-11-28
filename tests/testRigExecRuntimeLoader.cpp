@@ -2260,8 +2260,9 @@ _TestInputApi(const RigExecExampleFixture &fixture, const UsdStageRefPtr &stage,
                              .GetTypeName()
                              .GetString()
                        : std::string();
+        const bool blendWeight = weightDrag && typeName == "RigExecPatchMover";
         const bool surfaceWeight =
-            weightDrag && typeName == "RigExecSurfaceMover";
+            blendWeight || (weightDrag && typeName == "RigExecSurfaceMover");
         const bool outsideWeight =
             surfaceWeight ||
             (weightDrag &&
@@ -2271,8 +2272,8 @@ _TestInputApi(const RigExecExampleFixture &fixture, const UsdStageRefPtr &stage,
         const std::string mover =
             dragName.substr(0, dragName.size() - weightSuffix.size());
         const std::string surfaceWhy =
-            "SurfaceProject: a default weight is not finite or outside "
-            "[0, 1]";
+            std::string(blendWeight ? "MoverBlend" : "SurfaceProject") +
+            ": a default weight is not finite or outside [0, 1]";
         if (surfaceWeight) {
             CHECK(!executed);
             CHECK(error.compare(0, mover.size(), mover) == 0 &&

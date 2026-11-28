@@ -56,6 +56,16 @@ RigExecStageArraySlots(const fb::RigExecWireFile &file)
     const auto revision = [&](const auto &rev) {
         field(rev.jointIndicesSlot);
         field(rev.jointWeightsSlot);
+        // An op's declared array inputs read at the frame's time.
+        for (const auto &site : rev.leafSites) {
+            if (!site.read || site.time != fb::ExternalInputTime::AtTime ||
+                site.flavour == fb::ExternalInputFlavour::Present)
+                continue;
+            if (site.flavour != fb::ExternalInputFlavour::Raw)
+                read(site.read.get());
+            else if (!site.read->walk.empty())
+                field(int32_t(site.read->walk.front()));
+        }
         for (const auto &channel : rev.blendChannels) {
             for (const auto &sample : channel.samples)
                 read(sample.pointsRead.get());

@@ -75,16 +75,13 @@ set(RIGEXEC_EXAMPLE_FIXTURES
     "09_PropertyMathMovers.usda|1001,1012,1024,1036,1048|/PropMathAsset/Rig/Controls/RootCtl|avars:ry|/PropMathAsset/Rig/Movers/ClampGain|inputs:max|YES|-|inputs"
     "10_AimXformTurret.usda|1001,1012,1024,1036,1048|/TurretAsset/Rig/Controls/TrackTarget|avars:tx|/TurretAsset/Rig/Movers/AimBarrel|inputs:defaultWeight|YES|-|inputs"
     "11_VolumeWeights.usda|1001,1012,1024,1036,1048|/VolumeAsset/Rig/Controls/Root|avars:rz|/VolumeAsset/Rig/Joints/Shoulder/ShoulderVolume|inputs:falloffMax|YES|-|inputs"
-    # 12, 17 and 18 build and bake, but their .rigexec playback of the patch
-    # op differs from native evaluation on sampled frames; until that is
-    # fixed no verify-binary or runtime-suite harness compares them.
-    "12_PatchCurve.usda|1001,1012,1024,1036,1048|-|-|/PatchAsset/Rig/Movers/Geometry/StickCurve|inputs:defaultWeight|NO|patch-playback|inputs"
+    "12_PatchCurve.usda|1001,1012,1024,1036,1048|-|-|/PatchAsset/Rig/Movers/Geometry/StickCurve|inputs:defaultWeight|YES|-|inputs"
     "13_ReadPhases.usda|1001,1012,1024,1036,1048|/ReadPhaseAsset/Rig/Controls/LiftCtl|avars:ty|/ReadPhaseAsset/Rig/Weights/CageW|rigExec:defaultWeight|YES|-|inputs"
     "15_TransformMatrixMover.usda|1001,1012,1024,1036,1048|/TransformMoverAsset/Rig/Controls/DriverSpace/Driver|avars:ry|/TransformMoverAsset/Rig/Movers/PropFollow|inputs:defaultWeight|YES|-|inputs"
     "14_VolumeConstrainedSweep.usda|1001,1012,1024,1036,1048|/SweepAsset/Rig/Controls/Band|avars:ty|/SweepAsset/Rig/Controls/Band/Volume|inputs:falloffMax|YES|-|static"
     "16_ConnectionReadPhases.usda|1001,1012,1024,1036,1048|/PhaseConnectAsset/Rig/Controls/LiftCtl|avars:ty|/PhaseConnectAsset/Rig/Movers/Dial/Gain|inputs:value|YES|-|inputs"
-    "17_PatchCurveShapes.usda|1001,1005,1010,1014,1019,1023,1028,1032,1037,1042,1048|/PatchAsset/Rig/Controls/Shapes|avars:east|/PatchAsset/Rig/Movers/Geometry/StickCurve|inputs:defaultWeight|NO|patch-playback|inputs"
-    "18_PatchMouth.usda|1001,1004,1007,1010,1013,1019,1025,1031,1037,1043,1049,1055,1061,1067,1073,1079,1085,1091,1097,1100,1103,1109,1115,1121,1127,1133,1139,1145,1151,1157,1163,1166,1169,1174,1179,1184,1189,1199,1209,1214,1219,1229,1239,1249,1259,1264,1269|/MouthAsset/Rig/Controls/Mouth|avars:jawOpen|/MouthAsset/Rig/Movers/Geometry/Lips|inputs:defaultWeight|NO|patch-playback|inputs"
+    "17_PatchCurveShapes.usda|1001,1005,1010,1014,1019,1023,1028,1032,1037,1042,1048|/PatchAsset/Rig/Controls/Shapes|avars:east|/PatchAsset/Rig/Movers/Geometry/StickCurve|inputs:defaultWeight|YES|-|inputs"
+    "18_PatchMouth.usda|1001,1004,1007,1010,1013,1019,1025,1031,1037,1043,1049,1055,1061,1067,1073,1079,1085,1091,1097,1100,1103,1109,1115,1121,1127,1133,1139,1145,1151,1157,1163,1166,1169,1174,1179,1184,1189,1199,1209,1214,1219,1229,1239,1249,1259,1264,1269|/MouthAsset/Rig/Controls/Mouth|avars:jawOpen|/MouthAsset/Rig/Movers/Geometry/Lips|inputs:defaultWeight|YES|-|inputs"
     # Windowed: each frame reads the frames before it, so the frames sit
     # inside the rings after each stop as well as on the keys.
     "19_HarmonicsChain.usda|1001,1006,1009,1012,1015,1020,1030,1033,1036,1040,1054,1057,1060,1064,1072|/AntennaAsset/Rig/Controls/Base|avars:tx|/AntennaAsset/Rig/Movers/Pose/Jiggle/Jiggle4|inputs:amplitude|YES|-|inputs"

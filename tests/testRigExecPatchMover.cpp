@@ -130,6 +130,43 @@ def Xform "Asset" {
 }
 )USD";
 
+// UVs animated on the stage and read by no mover but the patch: the
+// runtime samples them per frame through the op's declared input.
+const char *kAnimatedUvFixture = R"USD(#usda 1.0
+def Xform "Asset" {
+ def RigExecRoot "Rig" {
+  def RigExecPatchMover "Stick" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+   rel rigExec:moves = </Asset/Target.points>
+   rel rigExec:patch = </Asset/Patch>
+   rel rigExec:uvPoints = </Asset/UVs>
+  }
+ }
+ def NurbsPatch "Patch" {
+  int uVertexCount = 3
+  int vVertexCount = 2
+  int uOrder = 3
+  int vOrder = 2
+  double[] uKnots = [0, 0, 0, 1, 1, 1]
+  double[] vKnots = [0, 0, 1, 1]
+  uniform token uForm = "open"
+  uniform token vForm = "open"
+  point3f[] points = [
+   (0, 0, 0), (1, 0, 2), (2, 0, 0),
+   (0, 4, 0), (1, 4, 2), (2, 4, 0)
+  ]
+ }
+ def Points "UVs" {
+  point3f[] points.timeSamples = {
+   1: [(0.25, 0.25, 0), (0.0, 1.0, 0)],
+   3: [(0.75, 0.5, 0), (0.5, 0.0, 0)],
+  }
+ }
+ def Points "Target" {
+  point3f[] points = [(10, 20, 30), (-5, -6, -7)]
+ }
+}
+)USD";
+
 UsdStageRefPtr
 MakeShapesStage()
 {
@@ -249,12 +286,62 @@ ExpectedArch(double u, double v)
     return GfVec3f(float(2.0 * u), float(4.0 * v), float(4.0 * (1.0 - u) * u));
 }
 
+void
+CheckAnimatedUvPlayback()
+{
+    auto stage = UsdStage::CreateInMemory();
+    CHECK(stage->GetRootLayer()->ImportFromString(kAnimatedUvFixture));
+    RigExecRigEvaluator rig(stage, SdfPath("/Asset/Rig"));
+    std::vector<std::string> errors;
+    CHECK(rig.Compile(&errors));
+    std::vector<uint8_t> bytes;
+    std::string error;
+    const bool baked = RigExecTestBakeAt(rig, 1, &bytes, &error);
+    CHECK(baked);
+    RigExecTestPlayer player;
+    const bool opened = baked && player.Open(bytes, stage, &error);
+    CHECK(opened);
+    if (!opened) {
+        std::printf("animated uvs: %s\n", error.c_str());
+        return;
+    }
+    const SdfPath target("/Asset/Target.points");
+    VtVec3fArray first;
+    for (double t : {1.0, 2.0, 3.0}) {
+        const RigExecRigPose pose = rig.Evaluate(UsdTimeCode(t));
+        CHECK(pose.valid);
+        const bool played = player.Play(t, &error);
+        CHECK(played);
+        if (!played) {
+            std::printf("animated uvs play %g: %s\n", t, error.c_str());
+            return;
+        }
+        std::vector<std::string> diffs;
+        const bool same =
+            RigExecCompareRuntimeOutputs(pose, player.Reader(), &diffs);
+        for (const auto &line : diffs) {
+            std::printf("animated uvs t=%g: %s\n", t, line.c_str());
+        }
+        CHECK(same);
+        const auto it = pose.movedProperties.find(target);
+        CHECK(it != pose.movedProperties.end());
+        if (it == pose.movedProperties.end())
+            return;
+        if (t == 1.0)
+            first = it->second.Get<VtVec3fArray>();
+        else
+            CHECK(it->second.Get<VtVec3fArray>() != first);
+    }
+}
+
 } // namespace
 
 int
 main()
 {
     PlugRegistry::GetInstance().RegisterPlugins(RIGEXEC_SCHEMA_RESOURCE_DIR);
+
+    CheckAnimatedUvPlayback();
 
     // 1. Runtime playback with both controller-driven UVs and controller-driven patch.
     CheckRuntime(MakeStage(), "uv_driver",
