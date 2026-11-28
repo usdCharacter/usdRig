@@ -1466,7 +1466,7 @@ private:
                     (lookup->read > 13 && lookup->read < 16 && !lattice) ||
                     (lookup->read == 16 && !blend) ||
                     ((lookup->read == 17 || lookup->read == 18) && !mush &&
-                     !smooth && !wrinkle && !surface) ||
+                     !smooth && !wrinkle) ||
                     ((lookup->read == 19 || lookup->read == 20) && !mush) ||
                     (lookup->read > 20 && lookup->read <= 30 && !lattice) ||
                     (lookup->read > 30 && lookup->read <= 34 && !sample) ||

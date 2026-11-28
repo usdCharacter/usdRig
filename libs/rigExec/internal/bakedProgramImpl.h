@@ -914,6 +914,10 @@ struct RigExecBakedGeomRevision {
     bool opWire = false;
     /// A surface projection: a whole SurfaceProject chain member.
     bool opSurface = false;
+    /// Its driver surface's faces and authored triangles, read at Build;
+    /// false when one of them can move, which the op chain refuses.
+    bool opSurfaceTopologyFixed = false;
+    VtIntArray opSurfaceCounts, opSurfaceIndices, opSurfaceTriangles;
     /// A ribbon: a whole Ribbon chain member.
     bool opRibbon = false;
     /// An op revision (RevisionRunsAsOps) the classification made Whole:

@@ -2109,10 +2109,9 @@ struct RrGeometryScratch {
         std::vector<double> lookedUpKnots;
         std::vector<RrVec2f> lookedUpBinds;
         std::array<std::vector<float>, 2> lookedUpWireWeights;
-        // A surface projection's surface, mask and triangles.
+        // A surface projection's surface and mask.
         std::vector<RrVec3f> lookedUpSurface;
         std::vector<float> lookedUpMask;
-        std::vector<int> lookedUpTriangles;
         // A ribbon's bind coordinates.
         std::vector<RrVec2f> lookedUpBind;
         // Per chain group (pointBlocks.h): its publication and, for a Whole
@@ -8358,10 +8357,6 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
         RrGeoReadFloatArray(program, scratch, attr(RrGeoAttrMask),
                             &rev.lookedUpMask);
         return lend(rev.lookedUpMask.data(), rev.lookedUpMask.size());
-    case Read::SnapTriangles:
-        RrGeoReadIntArray(program, scratch, attr(RrGeoAttrTriangles),
-                          &rev.lookedUpTriangles);
-        return lend(rev.lookedUpTriangles.data(), rev.lookedUpTriangles.size());
     case Read::SurfaceMatrix:
     case Read::SurfaceTargetMatrix: {
         const RrMat4d m = RrGeoReadMatrix(

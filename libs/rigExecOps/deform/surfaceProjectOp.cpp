@@ -72,11 +72,10 @@ SettingsAt(const rigExec::RigExecOpBatch &batch, size_t k)
     return s;
 }
 
-/// A surface's snap triangulation, from its faces or authored triangles,
-/// and what it was built from.
+/// A surface's snap triangulation, from its compiled faces or authored
+/// triangles, and the surface point count it was checked against.
 struct SnapTriangles {
     size_t surfacePoints = 0;
-    std::vector<int> counts, indices, authored;
     bool valid = false;
     std::vector<int> triangles;
 };
@@ -97,38 +96,26 @@ struct SurfaceProjectState {
     std::vector<Vec3f> points;
 };
 
-/// The triangulation of \p surfacePoints points by these faces or
-/// triangles, rebuilt only when one of them moves. Null when the faces do
-/// not triangulate.
+/// The triangulation of the surface's compiled topology, built on the
+/// node's first run: topology is fixed per compiled rig. Null when the
+/// faces do not triangulate or the surface's point count is not the one
+/// they were built over.
 const std::vector<int> *
 TrianglesOf(SurfaceProjectState &state, size_t surfacePoints,
             const Ints &counts, const Ints &indices,
             const rigExec::RigExecSurfaceSnapSettingsView &settings)
 {
-    const auto same = [](const std::vector<int> &held, const int *data,
-                         size_t size) {
-        return held.size() == size &&
-               std::equal(data, data + size, held.begin());
-    };
-    const SnapTriangles *snap = state.snap.get();
-    if (!snap || snap->surfacePoints != surfacePoints ||
-        !same(snap->counts, counts.Data(), counts.Size()) ||
-        !same(snap->indices, indices.Data(), indices.Size()) ||
-        !same(snap->authored, settings.triangles.data(),
-              settings.triangles.size())) {
+    if (!state.snap) {
         auto built = std::make_shared<SnapTriangles>();
         built->surfacePoints = surfacePoints;
-        built->counts = ToVector(counts);
-        built->indices = ToVector(indices);
-        built->authored.assign(settings.triangles.begin(),
-                               settings.triangles.end());
         built->valid = rigExec::RigExecBuildSurfaceSnapTriangles(
-            surfacePoints, built->counts, built->indices, built->authored,
-            &built->triangles);
+            surfacePoints, ToVector(counts), ToVector(indices),
+            settings.triangles, &built->triangles);
         state.snap = std::move(built);
-        snap = state.snap.get();
     }
-    return snap->valid ? &snap->triangles : nullptr;
+    const SnapTriangles &snap = *state.snap;
+    return snap.valid && snap.surfacePoints == surfacePoints ? &snap.triangles
+                                                             : nullptr;
 }
 
 /// This frame's settings and maps: the payload's, each overridden by the
@@ -229,7 +216,8 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
     if (!state.legacy &&
         !TrianglesOf(state, surface.Size(), counts,
                      *In<Ints>(io, SurfaceProjectIndices()), s))
-        return Fail(error, "SurfaceProject", "the faces do not triangulate");
+        return Fail(error, "SurfaceProject",
+                    "the faces do not triangulate the surface's points");
     const float *weight = In<float>(io, SurfaceProjectDefaultWeight());
     const weightPacket::PointWeights *packet =
         In<weightPacket::PointWeights>(io, SurfaceProjectPacket());

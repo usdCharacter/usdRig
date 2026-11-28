@@ -2086,6 +2086,10 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         revision.opLattice = false;
         revision.opWire = false;
         revision.opSurface = false;
+        revision.opSurfaceTopologyFixed = false;
+        revision.opSurfaceCounts = VtIntArray();
+        revision.opSurfaceIndices = VtIntArray();
+        revision.opSurfaceTriangles = VtIntArray();
         revision.opRibbon = false;
         revision.opWhole = false;
         revision.opExternal = false;
@@ -2118,6 +2122,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         // rebuilds.
         const bool smooth = revision.op == RigExecRevisionOp::Smooth;
         const bool mush = revision.op == RigExecRevisionOp::DeltaMush;
+        const bool surface = revision.op == RigExecRevisionOp::SurfaceProject;
         const auto rebuildOn = [&B](const SdfPath &path) {
             if (path.IsPropertyPath()) {
                 B.rebuild.insert(path);
@@ -2131,12 +2136,14 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
               RigExecRevisionLeafRole::LatticeEvaluation,
               RigExecRevisionLeafRole::TopologyCounts,
               RigExecRevisionLeafRole::TopologyIndices,
-              RigExecRevisionLeafRole::MushEdges}) {
+              RigExecRevisionLeafRole::MushEdges,
+              RigExecRevisionLeafRole::SnapTriangles}) {
             const bool topology =
                 role == RigExecRevisionLeafRole::TopologyCounts ||
                 role == RigExecRevisionLeafRole::TopologyIndices;
-            if ((topology && !smooth && !mush) ||
-                (role == RigExecRevisionLeafRole::MushEdges && !mush)) {
+            if ((topology && !smooth && !mush && !surface) ||
+                (role == RigExecRevisionLeafRole::MushEdges && !mush) ||
+                (role == RigExecRevisionLeafRole::SnapTriangles && !surface)) {
                 continue;
             }
             const int k = revision.leaves.decl.Role(role);
@@ -2259,6 +2266,25 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
             }
             revision.opSurface =
                 revision.op == RigExecRevisionOp::SurfaceProject;
+            if (revision.opSurface) {
+                using Role = RigExecRevisionLeafRole;
+                const RigExecBakedPathLeaves &leaves = revision.leaves;
+                const int keys[3] = {leaves.decl.Role(Role::TopologyCounts),
+                                     leaves.decl.Role(Role::TopologyIndices),
+                                     leaves.decl.Role(Role::SnapTriangles)};
+                revision.opSurfaceTopologyFixed = true;
+                for (const int k : keys) {
+                    if (k < 0)
+                        continue;
+                    if (!reads.Pinnable(leaves, k))
+                        revision.opSurfaceTopologyFixed = false;
+                    else
+                        pinned[r].push_back(leaves.decl.keys[size_t(k)].path);
+                }
+                revision.opSurfaceCounts = reads.Ints(leaves, keys[0]);
+                revision.opSurfaceIndices = reads.Ints(leaves, keys[1]);
+                revision.opSurfaceTriangles = reads.Ints(leaves, keys[2]);
+            }
             revision.opRibbon = revision.op == RigExecRevisionOp::Ribbon;
             revision.opLattice = revision.op == RigExecRevisionOp::Lattice;
             if (revision.opLattice && !revision.opWhole) {
@@ -7213,20 +7239,12 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
         const VtValue v = leaf(leaves.decl.Role(Role::SnapOffset));
         return put(v.IsHolding<float>() ? v.UncheckedGet<float>() : 0.0f);
     }
-    case Read::SnapMask:
-    case Read::SnapTriangles: {
-        const bool mask = Read(lookup.read) == Read::SnapMask;
+    case Read::SnapMask: {
         VtValue &held = B.revisionLeafHold[index];
-        held = leaf(leaves.decl.Role(mask ? Role::Mask : Role::SnapTriangles));
-        if (mask) {
-            if (!held.IsHolding<VtFloatArray>())
-                held = VtValue(VtFloatArray());
-            const VtFloatArray &a = held.UncheckedGet<VtFloatArray>();
-            return lend(a.cdata(), a.size());
-        }
-        if (!held.IsHolding<VtIntArray>())
-            held = VtValue(VtIntArray());
-        const VtIntArray &a = held.UncheckedGet<VtIntArray>();
+        held = leaf(leaves.decl.Role(Role::Mask));
+        if (!held.IsHolding<VtFloatArray>())
+            held = VtValue(VtFloatArray());
+        const VtFloatArray &a = held.UncheckedGet<VtFloatArray>();
         return lend(a.cdata(), a.size());
     }
     case Read::SurfaceMatrix:

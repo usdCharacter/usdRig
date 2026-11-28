@@ -571,14 +571,13 @@ enum class OpRevisionRead : uint8_t {
     WirePosedDelta = 44,
     /// A surface projection's driver surface points (Vec3fArray), its snap
     /// mode (Int: a RigExecSurfaceSnapMode, -1 for a token that names
-    /// none), offset (Float), mask (FloatArray), explicit triangles
-    /// (IntArray), surface and target matrices (Mat4d) and point space
-    /// (Int: 0 local, 1 common, -1 neither).
+    /// none), offset (Float), mask (FloatArray), surface and target
+    /// matrices (Mat4d) and point space (Int: 0 local, 1 common, -1
+    /// neither). Its faces and triangles are constants of the op graph.
     SurfacePoints = 50,
     SnapMode = 51,
     SnapOffset = 52,
     SnapMask = 53,
-    SnapTriangles = 54,
     SurfaceMatrix = 55,
     SurfaceTargetMatrix = 56,
     SurfacePointSpace = 57,

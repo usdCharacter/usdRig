@@ -1011,6 +1011,12 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                                            ": a surface projection is framed "
                                            "by two providers, its surface's "
                                            "and its target's");
+                if (!revision.opSurfaceTopologyFixed)
+                    return Fail(error,
+                                revision.moverPathText +
+                                    ": a surface projection's faces and "
+                                    "triangles are its compiled topology; "
+                                    "they cannot move or be computed");
                 rigExecOps::SurfaceProjectPayload payload;
                 const RigExecNodeId surface =
                     builder->AddOp(rigExecOps::SurfaceProject(), &payload);
@@ -1019,18 +1025,12 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                 for (const auto &[port, read] :
                      {std::make_pair(&rigExecOps::SurfaceProjectSurface(),
                                      Read::SurfacePoints),
-                      std::make_pair(&rigExecOps::SurfaceProjectCounts(),
-                                     Read::TopologyCounts),
-                      std::make_pair(&rigExecOps::SurfaceProjectIndices(),
-                                     Read::TopologyIndices),
                       std::make_pair(&rigExecOps::SurfaceProjectMode(),
                                      Read::SnapMode),
                       std::make_pair(&rigExecOps::SurfaceProjectOffset(),
                                      Read::SnapOffset),
                       std::make_pair(&rigExecOps::SurfaceProjectMask(),
                                      Read::SnapMask),
-                      std::make_pair(&rigExecOps::SurfaceProjectTriangles(),
-                                     Read::SnapTriangles),
                       std::make_pair(&rigExecOps::SurfaceProjectSurfaceMatrix(),
                                      Read::SurfaceMatrix),
                       std::make_pair(&rigExecOps::SurfaceProjectTargetMatrix(),
@@ -1038,6 +1038,16 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                       std::make_pair(&rigExecOps::SurfaceProjectPointSpace(),
                                      Read::SurfacePointSpace)})
                     leafRead(surface, *port, read);
+                constant(surface, rigExecOps::SurfaceProjectCounts(),
+                         revision.opSurfaceCounts.cdata(),
+                         revision.opSurfaceCounts.size());
+                constant(surface, rigExecOps::SurfaceProjectIndices(),
+                         revision.opSurfaceIndices.cdata(),
+                         revision.opSurfaceIndices.size());
+                if (!revision.opSurfaceTriangles.empty())
+                    constant(surface, rigExecOps::SurfaceProjectTriangles(),
+                             revision.opSurfaceTriangles.cdata(),
+                             revision.opSurfaceTriangles.size());
                 if (frames.size() == 2) {
                     bind(surface, rigExecOps::SurfaceProjectSurfaceFrame(),
                          phased(records(0), table(frames[0])));
