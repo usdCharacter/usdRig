@@ -441,30 +441,31 @@ RrPublishGeometry(RrProgram *program, std::vector<std::string> *poseDiagnostics)
         const RigExecWireStep &step = steps[index];
         if (step.kind == RigExecWireStepKind::RevisionStatic ||
             step.kind == RigExecWireStepKind::OpChainHead) {
-            const int32_t object =
-                step.kind == RigExecWireStepKind::RevisionStatic
-                    ? step.object
-                    : int32_t(std::find(program->revisionStaticStep.begin(),
-                                        program->revisionStaticStep.end(),
-                                        int32_t(index)) -
-                              program->revisionStaticStep.begin());
-            const auto &entry = geo.revisionIndex[size_t(object)];
-            const size_t chain = size_t(entry.first);
-            if (!store.chainPublish[chain].haveBase) {
+            // An op chain's head stands in for every member's static step.
+            const auto publishField = [&](size_t object) {
+                const auto &entry = geo.revisionIndex[object];
+                const size_t chain = size_t(entry.first);
+                const RrRevisionPublish &publish =
+                    store.revisionPublish[object];
+                if (!store.chainPublish[chain].haveBase ||
+                    !publish.weightFieldPublished)
+                    return;
+                const RigExecWireRevision &wire =
+                    geo.chains[chain].revisions[size_t(entry.second)];
+                RrWeightFieldPublish field;
+                field.target = publish.weightFieldTarget;
+                field.weights = publish.weightField;
+                store.weightFields[geo.weightObjects[size_t(wire.weightObject)]
+                                       .path] = std::move(field);
+            };
+            if (step.kind == RigExecWireStepKind::RevisionStatic) {
+                publishField(size_t(step.object));
                 continue;
             }
-            const RrRevisionPublish &publish =
-                store.revisionPublish[size_t(object)];
-            if (!publish.weightFieldPublished) {
-                continue;
-            }
-            const RigExecWireRevision &wire =
-                geo.chains[chain].revisions[size_t(entry.second)];
-            RrWeightFieldPublish field;
-            field.target = publish.weightFieldTarget;
-            field.weights = publish.weightField;
-            store.weightFields[geo.weightObjects[size_t(wire.weightObject)]
-                                   .path] = std::move(field);
+            for (size_t object = 0; object < program->revisionStaticStep.size();
+                 ++object)
+                if (program->revisionStaticStep[object] == int32_t(index))
+                    publishField(object);
         } else if (step.kind == RigExecWireStepKind::ChainStatus) {
             const size_t chain = size_t(step.object);
             if (!store.chainPublish[chain].haveBase) {
