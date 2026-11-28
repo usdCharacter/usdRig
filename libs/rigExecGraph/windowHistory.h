@@ -100,6 +100,14 @@ struct RigExecWindowRun {
     /// the device first when `device` is set.
     const std::vector<RigExecWindowPacketPtr> *solveTicks = nullptr;
     bool device = false;
+    /// With `device`: the host's device solve of `solveTicks` over the
+    /// body's prepared \p subject into \p xyz; false leaves the CPU kernel
+    /// to solve. Runs on the owning thread at the publication boundary.
+    bool (*deviceSolve)(const void *context, const void *subject,
+                        const RigExecWindowPacket *const *ticks,
+                        size_t tickCount, float *xyz,
+                        size_t pointCount) = nullptr;
+    const void *deviceContext = nullptr;
 };
 
 /// What the compiled graph says about a program's windowed operations, the

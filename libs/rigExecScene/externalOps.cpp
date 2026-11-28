@@ -28,23 +28,6 @@ namespace rigExec {
 
 namespace {
 
-/// The cloth mover's op, written from one frame's values until its binder
-/// builds from compile facts.
-struct LegacyBinder {
-    const char *schemaType = "";
-    const RigExecOpHandle &(*op)() = nullptr;
-    bool (*add)(const RigExecRevisionBinding &, const RigExecExternalOpValues &,
-                RigExecRigDescBuilder &, RigExecExternalOpNode &,
-                std::string *) = nullptr;
-    bool (*write)(const RigExecRevisionBinding &,
-                  const RigExecExternalOpValues &,
-                  const RigExecExternalOpNode &, RigExecEvaluator &,
-                  std::string *) = nullptr;
-    bool (*stale)(const RigExecRevisionBinding &,
-                  const RigExecExternalOpValues &,
-                  const RigExecExternalOpNode &) = nullptr;
-};
-
 using rigExecStd::Mat4d;
 using rigExecStd::RigExecArray;
 using rigExecStd::Vec3f;
@@ -372,97 +355,27 @@ BuildLayeredSkin(const RigExecExternalOpContext &context,
     return true;
 }
 
-const RigExecExternalOpBinder kBuiltinBinders[] = {
-    {sizeof(RigExecExternalOpBinder), SchemaTypeName::RigExecPatchMover,
-     &rigExecOps::Patch, &BuildPatch},
-    {sizeof(RigExecExternalOpBinder),
-     SchemaTypeName::RigExecSurfaceBindingMover, &rigExecOps::SurfaceBinding,
-     &BuildSurfaceBinding},
-    {sizeof(RigExecExternalOpBinder), SchemaTypeName::RigExecLayeredSkinMover,
-     &rigExecOps::LayeredSkin, &BuildLayeredSkin},
-};
-
 // --- Cloth -----------------------------------------------------------------
 
 /// Whether \p input is one of the per-tick inputs, which reach the op as
 /// ports rather than its compiled rig: the parameters, and a collider's
 /// points, whose count alone the compiled rig reads.
 bool
-PerTick(size_t input, size_t colliders, bool *countOnly)
+PerTick(size_t input, size_t colliders)
 {
-    *countOnly = false;
     if (input >= RigExecClothStretchCompliance && input <= RigExecClothFriction)
         return true;
-    if (input >= RigExecClothFirstCollider &&
-        input < RigExecClothFirstCollider +
-                    colliders * RigExecClothInputsPerCollider &&
-        (input - RigExecClothFirstCollider) % RigExecClothInputsPerCollider ==
-            0) {
-        *countOnly = true;
-        return true;
-    }
-    return false;
-}
-
-/// Whether \p in builds the compiled rig \p kept built: every input equal
-/// but the per-tick ones, of which a collider's point count must hold.
-bool
-SameClothRig(const std::vector<VtValue> &in, const std::vector<VtValue> &kept,
-             size_t colliders)
-{
-    if (in.size() != kept.size())
-        return false;
-    for (size_t k = 0; k < in.size(); ++k) {
-        bool countOnly = false;
-        if (!PerTick(k, colliders, &countOnly)) {
-            if (in[k] != kept[k])
-                return false;
-        } else if (countOnly) {
-            if (!in[k].IsHolding<VtVec3fArray>() ||
-                !kept[k].IsHolding<VtVec3fArray>() ||
-                in[k].UncheckedGet<VtVec3fArray>().size() !=
-                    kept[k].UncheckedGet<VtVec3fArray>().size())
-                return false;
-        }
-    }
-    return true;
-}
-
-/// One tick's values: the parameters and each collider's points.
-struct ClothTick {
-    RigExecArray<float> parameters;
-    std::vector<RigExecArray<Vec3f>> colliders;
-};
-
-bool
-ReadClothTick(const RigExecRevisionBinding &binding,
-              const std::vector<VtValue> &in, ClothTick *out)
-{
-    if (in.size() < RigExecClothFirstCollider)
-        return false;
-    const size_t colliders = RigExecClothColliderCount(
-        RigExecClothLayout(binding.externalCompileData), in.size());
-    if (colliders >
-        (in.size() - RigExecClothFirstCollider) / RigExecClothInputsPerCollider)
-        return false;
-    const auto parameters = RigExecClothParameterValues(in);
-    out->parameters = RigExecArray<float>(parameters.data(), parameters.size());
-    out->colliders.resize(colliders);
-    for (size_t k = 0; k < colliders; ++k) {
-        VtVec3fArray points;
-        if (!As(in[RigExecClothFirstCollider +
-                   k * RigExecClothInputsPerCollider],
-                &points))
-            return false;
-        out->colliders[k] = ToStd(points);
-    }
-    return true;
+    return input >= RigExecClothFirstCollider &&
+           input < RigExecClothFirstCollider +
+                       colliders * RigExecClothInputsPerCollider &&
+           (input - RigExecClothFirstCollider) %
+                   RigExecClothInputsPerCollider ==
+               0;
 }
 
 /// The cloth's compiled rig, as the mover's compile-time assembly builds and
-/// saves it for playback. False where the declared inputs do not assemble;
-/// an assembled rig that does not compile leaves the default, which records
-/// ticks and solves none.
+/// saves it. False where the declared inputs do not assemble; an assembled
+/// rig that does not compile leaves the default, which the op refuses.
 bool
 ClothRig(const RigExecRevisionBinding &binding, const std::vector<VtValue> &in,
          rigExecOps::ClothPayload *payload)
@@ -486,86 +399,80 @@ ClothRig(const RigExecRevisionBinding &binding, const std::vector<VtValue> &in,
 }
 
 bool
-AddCloth(const RigExecRevisionBinding &binding,
-         const RigExecExternalOpValues &values, RigExecRigDescBuilder &builder,
-         RigExecExternalOpNode &node, std::string *error)
-{
-    const std::vector<VtValue> &in = *values.inputs;
-    rigExecOps::ClothPayload payload;
-    ClothTick tick;
-    if (!ReadClothTick(binding, in, &tick) || !ClothRig(binding, in, &payload))
-        return Fail(error, "cloth mover inputs do not translate");
-    node.node = builder.AddOp(rigExecOps::Cloth(), &payload);
-    node.inputs.push_back(
-        builder.BindInput(node.node, rigExecOps::ClothParameters()));
-    for (size_t k = 0; k < tick.colliders.size(); ++k)
-        node.inputs.push_back(
-            builder.BindInput(node.node, rigExecOps::ClothColliders()));
-    node.points = builder.BindInput(node.node, rigExecOps::ClothPoints());
-    node.envelope = builder.BindInput(node.node, rigExecOps::ClothEnvelope());
-    node.out = builder.BindOutput(node.node, rigExecOps::ClothOut());
-    node.windowed = true;
-    node.source = in;
-    return true;
-}
-
-bool
-ClothMoved(const RigExecRevisionBinding &binding,
-           const RigExecExternalOpValues &values,
-           const RigExecExternalOpNode &node, ClothTick *tick)
-{
-    return !ReadClothTick(binding, *values.inputs, tick) ||
-           node.inputs.size() != 1 + tick->colliders.size() ||
-           !SameClothRig(*values.inputs, node.source, tick->colliders.size());
-}
-
-bool
-WriteCloth(const RigExecRevisionBinding &binding,
-           const RigExecExternalOpValues &values,
-           const RigExecExternalOpNode &node, RigExecEvaluator &evaluator,
+BuildCloth(const RigExecExternalOpContext &context,
+           RigExecRigDescBuilder &builder, RigExecExternalOpPlan &plan,
            std::string *error)
 {
-    ClothTick tick;
-    if (ClothMoved(binding, values, node, &tick))
-        return Fail(error, "cloth settings changed");
-    if (!evaluator.SetInput(node.inputs[0], &tick.parameters, error))
-        return false;
-    for (size_t k = 0; k < tick.colliders.size(); ++k)
-        if (!evaluator.SetInput(node.inputs[1 + k], &tick.colliders[k], error))
+    namespace op = rigExecOps;
+    const RigExecRevisionBinding &binding = context.binding;
+    const size_t inputs = binding.externalInputs.size();
+    const std::vector<VtValue> &sampled =
+        context.sampled ? *context.sampled : context.pinnable;
+    const size_t colliders =
+        inputs < RigExecClothFirstCollider
+            ? SIZE_MAX
+            : RigExecClothColliderCount(
+                  RigExecClothLayout(binding.externalCompileData), inputs);
+    if (sampled.size() != inputs || colliders == SIZE_MAX ||
+        colliders > (inputs - RigExecClothFirstCollider) /
+                        RigExecClothInputsPerCollider)
+        return Fail(error, binding.moverPath.GetString() +
+                               ": the cloth mover declares other inputs");
+    // The compiled rig reads every input but the per-tick ones, of which it
+    // takes a collider's point count alone.
+    std::vector<VtValue> in(inputs);
+    for (size_t k = 0; k < inputs; ++k) {
+        if (PerTick(k, colliders)) {
+            in[k] = sampled[k];
+            continue;
+        }
+        const VtValue *value =
+            RigExecExternalOpPin(context, uint32_t(k), plan, error);
+        if (!value)
             return false;
+        in[k] = *value;
+    }
+    op::ClothPayload p;
+    if (!ClothRig(binding, in, &p))
+        return Fail(error, binding.moverPath.GetString() +
+                               ": its declared inputs do not assemble a "
+                               "cloth");
+    plan.node = builder.AddOp(op::Cloth(), &p);
+    plan.out = &op::ClothOut();
+    plan.feeds = {
+        {&op::ClothPoints(), Source::Points},
+        {&op::ClothStretchCompliance(), Source::Input,
+         RigExecClothStretchCompliance},
+        {&op::ClothBendCompliance(), Source::Input, RigExecClothBendCompliance},
+        {&op::ClothGravity(), Source::Input, RigExecClothGravity},
+        {&op::ClothDamping(), Source::Input, RigExecClothDamping},
+        {&op::ClothAttract(), Source::Input, RigExecClothAttract},
+        {&op::ClothThickness(), Source::Input, RigExecClothThickness},
+        {&op::ClothCollisionDepth(), Source::Input, RigExecClothCollisionDepth},
+        {&op::ClothFriction(), Source::Input, RigExecClothFriction}};
+    if (colliders)
+        plan.feeds.push_back({&op::ClothColliders(), Source::Input,
+                              RigExecClothFirstCollider, uint32_t(colliders),
+                              uint32_t(RigExecClothInputsPerCollider)});
     return true;
 }
 
-bool
-ClothStale(const RigExecRevisionBinding &binding,
-           const RigExecExternalOpValues &values,
-           const RigExecExternalOpNode &node)
-{
-    ClothTick tick;
-    return ReadClothTick(binding, *values.inputs, &tick) &&
-           ClothMoved(binding, values, node, &tick);
-}
-
-// --- Table ----------------------------------------------------------------
-
-const LegacyBinder kLegacyBinders[] = {
-    {SchemaTypeName::RigExecClothMover, &rigExecOps::Cloth, &AddCloth,
-     &WriteCloth, &ClothStale},
+const RigExecExternalOpBinder kBuiltinBinders[] = {
+    {sizeof(RigExecExternalOpBinder), SchemaTypeName::RigExecPatchMover,
+     &rigExecOps::Patch, &BuildPatch},
+    {sizeof(RigExecExternalOpBinder),
+     SchemaTypeName::RigExecSurfaceBindingMover, &rigExecOps::SurfaceBinding,
+     &BuildSurfaceBinding},
+    {sizeof(RigExecExternalOpBinder), SchemaTypeName::RigExecLayeredSkinMover,
+     &rigExecOps::LayeredSkin, &BuildLayeredSkin},
+    {sizeof(RigExecExternalOpBinder), SchemaTypeName::RigExecClothMover,
+     &rigExecOps::Cloth, &BuildCloth},
 };
 
 // Written once by RigExecAddExternalOpBinders before `added` is set; read
 // only after it is.
 std::vector<const RigExecExternalOpBinder *> gAddedBinders;
 std::atomic<bool> gAdded{false};
-
-const LegacyBinder *
-FindLegacy(const char *schemaType)
-{
-    for (const LegacyBinder &binder : kLegacyBinders)
-        if (std::strcmp(binder.schemaType, schemaType) == 0)
-            return &binder;
-    return nullptr;
-}
 
 const RigExecExternalOpBinder *
 FindAdded(const char *schemaType)
@@ -575,14 +482,6 @@ FindAdded(const char *schemaType)
             if (std::strcmp(binder->schemaType, schemaType) == 0)
                 return binder;
     return nullptr;
-}
-
-const LegacyBinder *
-Legacy(const RigExecRevisionBinding &binding)
-{
-    return binding.externalSchema.IsEmpty()
-               ? nullptr
-               : FindLegacy(binding.externalSchema.GetText());
 }
 
 const RigExecExternalOpBinder *
@@ -650,21 +549,22 @@ SetValue(RigExecEvaluator &evaluator, const RigExecInputId &id,
 bool
 SetValues(RigExecEvaluator &evaluator, const RigExecInputId &id,
           const RigExecTypeHandle *type, const std::vector<VtValue> &inputs,
-          size_t index, size_t count, std::string *error)
+          size_t index, size_t count, size_t stride, std::string *error)
 {
-    if (index + count > inputs.size())
+    stride = stride ? stride : 1;
+    if (count && index + (count - 1) * stride >= inputs.size())
         return Fail(error, "a declared input the mover lacks");
     if (type == &rigExecStd::DoubleArray()) {
         RigExecArray<double> out(count);
         for (size_t k = 0; k < count; ++k)
-            if (!Scalar(inputs[index + k], &out[k]))
+            if (!Scalar(inputs[index + k * stride], &out[k]))
                 return Fail(error, "a declared input is not a number");
         return evaluator.SetInput(id, &out, error);
     }
     if (type == &rigExecStd::Vec3fArray()) {
         std::vector<Vec3f> joined;
         for (size_t k = 0; k < count; ++k) {
-            const VtValue &value = inputs[index + k];
+            const VtValue &value = inputs[index + k * stride];
             if (!value.IsHolding<VtVec3fArray>())
                 return Fail(error, "a declared input is not a point array");
             for (const GfVec3f &p : value.UncheckedGet<VtVec3fArray>())
@@ -704,13 +604,13 @@ WritePlanned(const RigExecExternalOpValues &values,
         case RigExecExternalOpSource::Input:
             if (!values.inputs || feed.index >= values.inputs->size())
                 return Fail(error, "a declared input the mover lacks");
-            ok = feed.count
-                     ? SetValues(evaluator, id,
-                                 desc.ports[feed.port->Index()].type,
-                                 *values.inputs, feed.index, feed.count, error)
-                     : SetValue(evaluator, id,
-                                desc.ports[feed.port->Index()].type,
-                                (*values.inputs)[feed.index], error);
+            ok = feed.count ? SetValues(evaluator, id,
+                                        desc.ports[feed.port->Index()].type,
+                                        *values.inputs, feed.index, feed.count,
+                                        feed.stride, error)
+                            : SetValue(evaluator, id,
+                                       desc.ports[feed.port->Index()].type,
+                                       (*values.inputs)[feed.index], error);
             break;
         case RigExecExternalOpSource::Transform:
             if (!values.transform)
@@ -756,8 +656,7 @@ RigExecAddExternalOpBinders(
         if (!binder || binder->structSize != sizeof(RigExecExternalOpBinder) ||
             !binder->schemaType || !binder->op || !binder->build)
             return Fail(error, "an incomplete op binder");
-        bool taken = FindLegacy(binder->schemaType) != nullptr ||
-                     FindBuiltin(binder->schemaType) != nullptr;
+        bool taken = FindBuiltin(binder->schemaType) != nullptr;
         for (size_t j = 0; j < i && !taken; ++j)
             taken =
                 std::strcmp(binders[j]->schemaType, binder->schemaType) == 0;
@@ -804,8 +703,6 @@ RigExecBuildExternalOp(const RigExecExternalOpContext &context,
 const RigExecOpHandle *
 RigExecExternalOpHandle(const RigExecRevisionBinding &binding)
 {
-    if (const LegacyBinder *legacy = Legacy(binding))
-        return &legacy->op();
     const RigExecExternalOpBinder *planned = Planned(binding);
     return planned ? &planned->op() : nullptr;
 }
@@ -819,13 +716,6 @@ RigExecAddExternalOp(const RigExecRevisionBinding &binding,
     if (!builder || !node || !values.inputs)
         return Fail(error, "null external op destination or inputs");
     RigExecExternalOpNode result;
-    if (const LegacyBinder *op = Legacy(binding)) {
-        result.op = &op->op();
-        if (!op->add(binding, values, *builder, result, error))
-            return false;
-        *node = std::move(result);
-        return true;
-    }
     const RigExecExternalOpBinder *planned = Planned(binding);
     if (!planned)
         return Fail(error, "mover has no op");
@@ -836,6 +726,8 @@ RigExecAddExternalOp(const RigExecRevisionBinding &binding,
                                 &result.plan, error))
         return false;
     result.node = result.plan.node;
+    result.windowed = RigExecRegistry::Get().Op(*result.op).desc->threading ==
+                      RigExecOpThreading::Windowed;
     for (const RigExecExternalOpFeed &feed : result.plan.feeds)
         result.inputs.push_back(builder->BindInput(result.node, *feed.port));
     result.out = builder->BindOutput(result.node, *result.plan.out);
@@ -853,23 +745,11 @@ RigExecWriteExternalOpInputs(const RigExecRevisionBinding &binding,
 {
     if (!evaluator || !values.inputs)
         return Fail(error, "null evaluator or inputs");
-    if (node.planned)
-        return !RigExecExternalOpNodeStale(binding, values, node)
-                   ? WritePlanned(values, points, node, *evaluator, error)
-                   : Fail(error, "the mover's op settings changed");
-    const LegacyBinder *op = Legacy(binding);
-    if (!op || node.op != &op->op())
+    if (!node.planned)
         return Fail(error, "node is not this mover's op");
-    if (!op->write(binding, values, node, *evaluator, error))
-        return false;
-    std::vector<float> resolved;
-    if (!weights.ResolveAll(points.size(), &resolved))
-        return Fail(error, "envelope does not resolve over the points");
-    const RigExecArray<float> envelope(resolved.data(), resolved.size());
-    const RigExecArray<Vec3f> in = ToStd(points.data(), points.size());
-    return (!Valid(node.envelope) ||
-            evaluator->SetInput(node.envelope, &envelope, error)) &&
-           evaluator->SetInput(node.points, &in, error);
+    return !RigExecExternalOpNodeStale(binding, values, node)
+               ? WritePlanned(values, points, node, *evaluator, error)
+               : Fail(error, "the mover's op settings changed");
 }
 
 bool
@@ -893,16 +773,14 @@ RigExecExternalOpNodeStale(const RigExecRevisionBinding &binding,
         const auto same = [](const RigExecExternalOpFeed &a,
                              const RigExecExternalOpFeed &b) {
             return a.port == b.port && a.source == b.source &&
-                   a.index == b.index && a.count == b.count;
+                   a.index == b.index && a.count == b.count &&
+                   a.stride == b.stride;
         };
         return !std::equal(plan.feeds.begin(), plan.feeds.end(),
                            node.plan.feeds.begin(), node.plan.feeds.end(),
                            same);
     }
-    const LegacyBinder *op = Legacy(binding);
-    if (!op || node.op != &op->op())
-        return true;
-    return values.inputs && op->stale(binding, values, node);
+    return true;
 }
 
 } // namespace rigExec

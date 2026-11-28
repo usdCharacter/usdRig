@@ -219,6 +219,13 @@ struct BakedOpHost {
     bool LendWindow(RigExecRunState &run, uint32_t node,
                     std::string *error) const
     {
+        const int revision =
+            B.opProgram && node < B.opProgram->nodeRevision.size()
+                ? B.opProgram->nodeRevision[node]
+                : -1;
+        if (revision >= 0)
+            return RigExecBakedLendRevisionWindow(B, run, node, revision,
+                                                  error);
         return RigExecBakedLendConstraintWindow(B, run, node, error);
     }
     bool StoreConstraint(const eval::OpHostOutput &output, const void *value,
@@ -1301,7 +1308,8 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
             if (revision.opExternal) {
                 RigExecExternalOpPlan plan;
                 if (!RigExecDispatchBuildExternalOp(
-                        {revision.binding, revision.opExternalPinnable},
+                        {revision.binding, revision.opExternalPinnable,
+                         &revision.opExternalSampled},
                         *builder, &plan, error))
                     return false;
                 const RigExecOpDesc &desc =
@@ -1339,14 +1347,17 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                         // Listed scalars of the port's element type, or
                         // arrays of its type joined.
                         const uint32_t count = feed.count ? feed.count : 1;
-                        bool fits = leaves.decl.externalBegin >= 0 &&
-                                    size_t(feed.index) + count <=
-                                        revision.binding.externalInputs.size();
+                        const uint32_t stride =
+                            feed.count && feed.stride ? feed.stride : 1;
+                        bool fits =
+                            leaves.decl.externalBegin >= 0 &&
+                            size_t(feed.index) + size_t(count - 1) * stride <
+                                revision.binding.externalInputs.size();
                         bool joined = !feed.count;
                         std::vector<std::vector<eval::OpLookup>> elements;
                         for (uint32_t e = 0; fits && e < count; ++e) {
-                            const int k =
-                                leaves.decl.externalBegin + int(feed.index + e);
+                            const int k = leaves.decl.externalBegin +
+                                          int(feed.index + e * stride);
                             const RigExecRevisionLeafType type =
                                 leaves.decl.keys[size_t(k)].type;
                             if (e == 0 && feed.count)

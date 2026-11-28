@@ -241,8 +241,7 @@ struct RigExecRun {
     bool PointInputHaloGroups(uint32_t input, const RigExecOpGroups *groups,
                               std::string *error);
     bool RunNode(uint32_t node, std::string *error);
-    bool LendWindow(uint32_t node, const RigExecWindowRing &ring,
-                    RigExecWindowPacketPtr &capture, bool captureOnly,
+    bool LendWindow(uint32_t node, const RigExecWindowRun &lent,
                     std::string *error);
     bool RunChainHead(uint32_t chain, const int *bounds, uint32_t groups,
                       std::string *error, RigExecNodeId *failed = nullptr);

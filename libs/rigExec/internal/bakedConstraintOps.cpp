@@ -460,9 +460,11 @@ RigExecBakedLendConstraintWindow(RigExecBakedProgramImpl &B,
         return Fail(error, "op nodes: node " + std::to_string(node) +
                                " keeps no history window");
     const size_t w = size_t(c->window);
-    return run.LendWindow(
-        RigExecNodeId(node), B.windowRings[w], B.windowCaptures[w],
-        B.historyTick && !B.windowedOps[w].feedsWindow, error);
+    RigExecWindowRun lent;
+    lent.ring = &B.windowRings[w];
+    lent.capture = &B.windowCaptures[w];
+    lent.captureOnly = B.historyTick && !B.windowedOps[w].feedsWindow;
+    return run.LendWindow(RigExecNodeId(node), lent, error);
 }
 
 std::string

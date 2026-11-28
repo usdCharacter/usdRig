@@ -881,6 +881,10 @@ struct RigExecBakedGeomRevision {
     bool windowDevice = false;
     bool devicePending = false;
     std::vector<RigExecWindowPacketPtr> deviceTicks;
+    /// While the boundary reruns the chain's op steps over `deviceTicks`;
+    /// `deviceOnDevice` sends that solve to the device first.
+    bool deviceSolving = false;
+    bool deviceOnDevice = false;
     /// The chain's resultVersion the boundary last published.
     uint64_t deviceResultVersion = ~uint64_t(0);
     /// Range-pipelined (Build state): `chunks` are the chain's partition
@@ -935,6 +939,8 @@ struct RigExecBakedGeomRevision {
     bool opSkin = false;
     bool opSkinDualQuat = false;
     std::vector<std::vector<uint32_t>> skinInfluenceGroups;
+    /// Every usable declared input's Build-time value, moving or not.
+    std::vector<VtValue> opExternalSampled;
     bool OpNodes() const
     {
         return opMatrix || opSmooth || opMush || opLattice || opWire ||
@@ -1079,6 +1085,9 @@ struct RigExecBakedGeomChain {
     /// For a chain whose last revision solves on a device: its Derived
     /// steps, which the boundary runs again on the solved points.
     std::vector<int> windowDeviceDerivedSteps;
+    /// A device chain's op range steps from its windowed member on, then
+    /// its last revision's fuse and its status: what the boundary reruns.
+    std::vector<int> windowDeviceSteps;
     /// The ops whose values the boundary writes outside the graph (the
     /// chain's ChainStatus and its Derived steps), re-keyed there.
     std::vector<uint32_t> gpuKeyOps;
@@ -3117,6 +3126,16 @@ bool RigExecBakedStoreConstraint(RigExecBakedProgramImpl &B,
                                  const void *value, std::string *error);
 /// Lends windowed constraint node \p node its constraint's history window
 /// for the run of its step.
+/// Lends windowed op node \p node, a member of revision \p revision's op
+/// chain, the revision's window: deferred on a device chain, or the
+/// boundary's solve of its deferred ticks.
+bool RigExecBakedLendRevisionWindow(RigExecBakedProgramImpl &B,
+                                    RigExecRunState &run, uint32_t node,
+                                    int revision, std::string *error);
+/// The revision whose windowed op member \p step runs (the OpChainRange
+/// step of that member's segment), else -1.
+int RigExecBakedWindowedRangeRevision(const RigExecBakedProgramImpl &B,
+                                      const RigExecBakedStep &step);
 bool RigExecBakedLendConstraintWindow(RigExecBakedProgramImpl &B,
                                       RigExecRunState &run, uint32_t node,
                                       std::string *error);

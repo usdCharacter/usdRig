@@ -4,6 +4,7 @@
 #include "rigExecOps/opIo.h"
 #include "rigExecOps/payloadIo.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iterator>
 #include <memory>
@@ -15,9 +16,15 @@ namespace rigExecOps {
 RIGEXEC_DEFINE_OP_HANDLE(Cloth)
 
 RIGEXEC_DEFINE_PORT_HANDLE(ClothPoints)
-RIGEXEC_DEFINE_PORT_HANDLE(ClothParameters)
+RIGEXEC_DEFINE_PORT_HANDLE(ClothStretchCompliance)
+RIGEXEC_DEFINE_PORT_HANDLE(ClothBendCompliance)
+RIGEXEC_DEFINE_PORT_HANDLE(ClothGravity)
+RIGEXEC_DEFINE_PORT_HANDLE(ClothDamping)
+RIGEXEC_DEFINE_PORT_HANDLE(ClothAttract)
+RIGEXEC_DEFINE_PORT_HANDLE(ClothThickness)
+RIGEXEC_DEFINE_PORT_HANDLE(ClothCollisionDepth)
+RIGEXEC_DEFINE_PORT_HANDLE(ClothFriction)
 RIGEXEC_DEFINE_PORT_HANDLE(ClothColliders)
-RIGEXEC_DEFINE_PORT_HANDLE(ClothEnvelope)
 RIGEXEC_DEFINE_PORT_HANDLE(ClothOut)
 
 namespace {
@@ -25,12 +32,12 @@ namespace {
 using namespace opIo;
 using rigExec::RigExecClothPrepared;
 using rigExec::RigExecWindowPacket;
-using rigExecStd::RigExecArray;
+using rigExec::RigExecWindowPacketPtr;
 using rigExecStd::Vec3f;
 
-constexpr char kParameterCount[] =
-    "needs RigExecClothParameterCount parameters in packet order";
 constexpr char kPointCount[] = "its points differ from its compiled rig's";
+constexpr char kColliderCount[] =
+    "its collider points differ from its compiled rig's";
 constexpr char kUnusable[] = "its compiled rig is unusable";
 
 /// A node's prepared compiled rig, built on its first solve from the
@@ -54,56 +61,136 @@ PreparedOf(const ClothPayload &p, ClothState &state)
     return state.prepared.get();
 }
 
-bool
-Run(const void *payload, void *state, const rigExec::RigExecOpIo &io,
-    std::string *error)
+size_t
+ColliderPoints(const ClothPayload &p)
 {
-    const ClothPayload &p = *static_cast<const ClothPayload *>(payload);
-    const Points &in = *In<Points>(io, ClothPoints());
-    if (!io.window)
-        return Fail(error, "Cloth", "runs only with a window");
-    rigExec::RigExecWindowPacketPtr &capture = *io.window->capture;
-    capture.reset();
+    size_t total = 0;
+    for (const auto &collider : p.compiledRig.colliders)
+        total += collider.pointCount;
+    return total;
+}
 
-    const Envelope &parameters = *In<Envelope>(io, ClothParameters());
-    if (parameters.Size() != rigExec::RigExecClothParameterCount)
-        return Fail(error, "Cloth", kParameterCount);
-    const InList<Points> colliders(io, ClothColliders());
-    std::vector<const float *> colliderPoints(colliders.Size());
-    std::vector<size_t> colliderCounts(colliders.Size());
-    for (size_t k = 0; k < colliders.Size(); ++k) {
+float
+FloatIn(const rigExec::RigExecOpIo &io, const rigExec::RigExecPortHandle &port)
+{
+    return *In<float>(io, port);
+}
+
+/// This tick's packet: the entering points, the collider points and the
+/// parameters in packet order. Null where the colliders do not match.
+RigExecWindowPacketPtr
+Capture(const rigExec::RigExecOpIo &io, const ClothPayload &p,
+        const std::vector<Vec3f> &points)
+{
+    const Vec3f gravity = *In<Vec3f>(io, ClothGravity());
+    const float parameters[rigExec::RigExecClothParameterCount] = {
+        FloatIn(io, ClothStretchCompliance()),
+        FloatIn(io, ClothBendCompliance()),
+        gravity[0],
+        gravity[1],
+        gravity[2],
+        FloatIn(io, ClothDamping()),
+        FloatIn(io, ClothAttract()),
+        FloatIn(io, ClothThickness()),
+        FloatIn(io, ClothCollisionDepth()),
+        FloatIn(io, ClothFriction())};
+    const Points *joined = In<Points>(io, ClothColliders());
+    const size_t colliders = p.compiledRig.colliders.size();
+    if ((joined ? joined->Size() : 0) != ColliderPoints(p))
+        return nullptr;
+    std::vector<const float *> colliderPoints(colliders);
+    std::vector<size_t> colliderCounts(colliders);
+    size_t at = 0;
+    for (size_t k = 0; k < colliders; ++k) {
         colliderPoints[k] =
-            reinterpret_cast<const float *>(colliders[k].Data());
-        colliderCounts[k] = colliders[k].Size();
+            reinterpret_cast<const float *>(joined->Data() + at);
+        colliderCounts[k] = p.compiledRig.colliders[k].pointCount;
+        at += colliderCounts[k];
     }
     auto packet = std::make_shared<RigExecWindowPacket>();
     rigExec::RigExecClothCapturePacket(
-        reinterpret_cast<const float *>(in.Data()), in.Size(),
-        colliderPoints.data(), colliderCounts.data(), colliderPoints.size(),
-        parameters.Data(), packet.get());
-    capture = std::move(packet);
-    if (io.window->captureOnly) {
-        Out<Points>(io, ClothOut()) = in;
-        return true;
-    }
+        reinterpret_cast<const float *>(points.data()), points.size(),
+        colliderPoints.data(), colliderCounts.data(), colliders, parameters,
+        packet.get());
+    return packet;
+}
 
-    const RigExecClothPrepared *prepared =
-        PreparedOf(p, *static_cast<ClothState *>(state));
+bool
+RunRange(const rigExec::RigExecOpBatch &batch, size_t k,
+         const rigExec::RigExecOpRange &range, std::string *error)
+{
+    const rigExec::RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
+    const ClothPayload &p = *static_cast<const ClothPayload *>(
+        rigExec::RigExecBatchPayload(batch, k));
+    if (!io.window)
+        return Fail(error, "Cloth", "runs only with a window");
+    const rigExec::RigExecWindowRun &window = *io.window;
+    std::vector<Vec3f> points;
+    GatherWhole(io, range, ClothPoints(), &points);
+    const auto passThrough = [&] {
+        std::copy(points.begin() + std::ptrdiff_t(range.begin),
+                  points.begin() + std::ptrdiff_t(range.end),
+                  RangeOut<Vec3f>(io, range, ClothOut()));
+        return true;
+    };
+    std::vector<const RigExecWindowPacket *> ticks;
+    // Owns this tick's packet through the solve: the capture slot keeps the
+    // packet it holds when the two are equal.
+    RigExecWindowPacketPtr captured;
+    if (window.solveTicks) {
+        for (const RigExecWindowPacketPtr &tick : *window.solveTicks)
+            ticks.push_back(tick.get());
+        if (ticks.empty() || !ticks.back())
+            return Fail(error, "Cloth", "the deferred solve holds no tick");
+    } else {
+        captured = Capture(io, p, points);
+        if (window.capture &&
+            !rigExec::RigExecWindowPacketsEqual(*window.capture, captured))
+            *window.capture = captured;
+        if (window.captureOnly)
+            return passThrough();
+        if (!captured)
+            return Fail(error, "Cloth", kColliderCount);
+        const rigExec::RigExecWindowRing none;
+        const rigExec::RigExecWindowRing &ring =
+            window.ring ? *window.ring : none;
+        if (window.deferred) {
+            // The solve waits for the publication boundary; the points pass
+            // through until then.
+            size_t begin = ring.size();
+            while (begin > 0 && ring[begin - 1])
+                --begin;
+            window.deferred->assign(ring.begin() + std::ptrdiff_t(begin),
+                                    ring.end());
+            window.deferred->push_back(captured);
+            return passThrough();
+        }
+        rigExec::RigExecWindowUsableTail(ring, captured.get(), &ticks);
+    }
+    const RigExecClothPrepared *prepared = PreparedOf(
+        p, *static_cast<ClothState *>(rigExec::RigExecBatchState(batch, k)));
     if (!prepared)
         return Fail(error, "Cloth", kUnusable);
-    if (in.Size() != prepared->compiledRig.pointCount)
+    if (points.size() != prepared->compiledRig.pointCount)
         return Fail(error, "Cloth", kPointCount);
-    std::vector<const RigExecWindowPacket *> ticks;
-    rigExec::RigExecWindowUsableTail(*io.window->ring, capture.get(), &ticks);
-    std::vector<Vec3f> points = ToVector(in);
-    if (!rigExec::RigExecClothSolvePackets(
+    const bool solved =
+        (window.device && window.deviceSolve &&
+         window.deviceSolve(
+             window.deviceContext, prepared, ticks.data(), ticks.size(),
+             reinterpret_cast<float *>(points.data()), points.size())) ||
+        rigExec::RigExecClothSolvePackets(
             *prepared, ticks.data(), ticks.size(),
-            reinterpret_cast<float *>(points.data()), nullptr) ||
-        !AllFinite(points))
+            reinterpret_cast<float *>(points.data()), nullptr);
+    if (!solved || !AllFinite(points))
         return Fail(error, "Cloth",
                     "the solve failed or gave a point that is not finite");
-    return WritePoints(io, ClothOut(), in, points,
-                       In<Envelope>(io, ClothEnvelope()), "Cloth", error);
+    return passThrough();
+}
+
+rigExec::RigExecRangePlan
+Plan(const rigExec::RigExecOpBatch &, size_t)
+{
+    return rigExec::RigExecRangePlan::Whole;
 }
 
 bool
@@ -111,16 +198,16 @@ Check(const rigExec::RigExecOpCheck &check, std::string *error)
 {
     const auto &p = *static_cast<const ClothPayload *>(
         rigExec::RigExecBatchPayload(check.batch, check.k));
-    if (!SameCount(CheckElements(check, ClothParameters()),
-                   rigExec::RigExecClothParameterCount))
-        return Fail(error, "Cloth", kParameterCount);
     if (!SameCount(CheckElements(check, ClothPoints()),
                    p.compiledRig.pointCount))
         return Fail(error, "Cloth", kPointCount);
+    if (Fed(check, ClothColliders()) &&
+        !SameCount(CheckElements(check, ClothColliders()), ColliderPoints(p)))
+        return Fail(error, "Cloth", kColliderCount);
     if (ClothState *state = CheckState<ClothState>(check);
         state && !PreparedOf(p, *state))
         return Fail(error, "Cloth", kUnusable);
-    return EnvelopeFits(check, ClothPoints(), ClothEnvelope(), "Cloth", error);
+    return true;
 }
 
 uint32_t
@@ -136,20 +223,29 @@ WindowFrames(const void *payload)
 
 namespace {
 
-using rigExec::kRigExecPortArray;
 using rigExec::kRigExecPortInput;
 using rigExec::kRigExecPortOptional;
 using rigExec::kRigExecPortOutput;
 
 const rigExec::RigExecPortDesc kPorts[] = {
-    {&ClothPoints(), &rigExecStd::Vec3fArray(), kRigExecPortInput, "points"},
-    {&ClothParameters(), &rigExecStd::FloatArray(), kRigExecPortInput,
-     "parameters"},
+    {&ClothPoints(), &rigExecStd::Vec3fArray(),
+     kRigExecPortInput | rigExec::kRigExecPortNeighbourhood, "points"},
+    {&ClothStretchCompliance(), &rigExecStd::FloatType(), kRigExecPortInput,
+     "stretchCompliance"},
+    {&ClothBendCompliance(), &rigExecStd::FloatType(), kRigExecPortInput,
+     "bendCompliance"},
+    {&ClothGravity(), &rigExecStd::Vec3fType(), kRigExecPortInput, "gravity"},
+    {&ClothDamping(), &rigExecStd::FloatType(), kRigExecPortInput, "damping"},
+    {&ClothAttract(), &rigExecStd::FloatType(), kRigExecPortInput, "attract"},
+    {&ClothThickness(), &rigExecStd::FloatType(), kRigExecPortInput,
+     "thickness"},
+    {&ClothCollisionDepth(), &rigExecStd::FloatType(), kRigExecPortInput,
+     "collisionDepth"},
+    {&ClothFriction(), &rigExecStd::FloatType(), kRigExecPortInput, "friction"},
     {&ClothColliders(), &rigExecStd::Vec3fArray(),
-     kRigExecPortInput | kRigExecPortArray | kRigExecPortOptional, "colliders"},
-    {&ClothEnvelope(), &rigExecStd::FloatArray(),
-     kRigExecPortInput | kRigExecPortOptional, "envelope"},
-    {&ClothOut(), &rigExecStd::Vec3fArray(), kRigExecPortOutput, "out",
+     kRigExecPortInput | kRigExecPortOptional, "colliders"},
+    {&ClothOut(), &rigExecStd::Vec3fArray(),
+     kRigExecPortOutput | rigExec::kRigExecPortPointwise, "out",
      rigExec::RigExecOutputBound::Input, &ClothPoints()},
 };
 
@@ -186,12 +282,14 @@ const rigExec::RigExecOpDesc kDesc = [] {
     d.name = "Cloth";
     d.ports = kPorts;
     d.portCount = std::size(kPorts);
-    d.run = &Run;
+    d.range.plan = &Plan;
+    d.range.run = &RunRange;
     d.validate = &Check;
     d.threading = rigExec::RigExecOpThreading::Windowed;
-    d.capabilities =
-        rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable |
-        rigExec::kRigExecOpSeparateBlend | rigExec::kRigExecOpFromLeaves;
+    d.capabilities = rigExec::kRigExecOpBakeable |
+                     rigExec::kRigExecOpFreezable |
+                     rigExec::kRigExecOpSeparateBlend |
+                     rigExec::kRigExecOpFromLeaves | rigExec::kRigExecOpRanged;
     d.payload =
         rigExec::RigExecPayloadHandlingFor<ClothPayload, &Save, &Load>();
     d.state.size = sizeof(ClothState);

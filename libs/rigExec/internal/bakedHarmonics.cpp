@@ -53,6 +53,18 @@ RigExecBakedSettleWindowedOps(RigExecBakedProgramImpl *program,
             size_t(revision.window) < B.windowedOps.size())
             B.windowedOps[size_t(revision.window)].step = int(i);
     }
+    // Each windowed op chain member's range step.
+    for (size_t i = 0; i < B.steps.size(); ++i) {
+        const int id = RigExecBakedWindowedRangeRevision(B, B.steps[i]);
+        if (id < 0)
+            continue;
+        const auto &[chainIndex, revisionIndex] = B.revisionIndex[size_t(id)];
+        const auto &revision =
+            B.chains[size_t(chainIndex)].revisions[size_t(revisionIndex)];
+        if (revision.window >= 0 &&
+            size_t(revision.window) < B.windowedOps.size())
+            B.windowedOps[size_t(revision.window)].step = int(i);
+    }
     const size_t opCount = B.opGraph.ops.size();
     std::vector<uint32_t> opOfStep(B.steps.size(), UINT32_MAX);
     for (uint32_t c = 0; c < opCount; ++c) {

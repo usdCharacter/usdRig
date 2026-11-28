@@ -3,13 +3,13 @@
 // against the cloth kernel fed the same window by hand, random access and
 // sequential evaluation agreeing bit for bit, the drag reading the authored
 // history, a background job publishing what live evaluation does, and the
-// .rigexec reader, with the cloth kernel the runtime installs itself,
-// matching the native points.
+// .rigexec reader running the same cloth op, matching the native points.
 #include "rigExecClothStage.h"
 #include "rigExecRuntimeDrive.h"
 #include "rigExec/api/frameCache.h"
 #include "rigExec/api/frozenContext.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/evaluatorTesting.h"
 #include "rigExecBinary/clothPlayback.h"
 
@@ -649,6 +649,7 @@ int
 main()
 {
     PlugRegistry::GetInstance().RegisterPlugins(RIGEXEC_SCHEMA_RESOURCE_DIR);
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
     TestMatchesKernel();
     TestRandomAccessAgrees();
     TestDragReadsAuthoredHistory();

@@ -2276,6 +2276,12 @@ RunOpStep(const OpStepLayout &layout, Host &host, OpStepState *state,
             for (const uint32_t h : state->haloReads[i][g])
                 table[h] = OpGroupPoints(layout, host, input, h);
     }
+    for (uint32_t m = segment;
+         m < desc.members.size() && desc.segments[m] == segment; ++m)
+        if (layout.nodes[desc.members[m]].op->threading ==
+                RigExecOpThreading::Windowed &&
+            !host.LendWindow(run, desc.members[m], error))
+            return false;
     if (!run.RunChainRange(index, segment, g, error, failedNode))
         return false;
     for (uint32_t m = segment;

@@ -10,6 +10,7 @@
 #ifndef RIGEXEC_GPU_CLOTH_H
 #define RIGEXEC_GPU_CLOTH_H
 
+#include "rigExecGraph/windowHistory.h"
 #include "rigExecMath/clothKernel.h"
 
 #include <cstddef>
@@ -56,6 +57,15 @@ bool RigExecGpuClothEnabled();
 /// RIGEXEC_GPU_CLOTH_MIN_POINTS, 2048 by default. A smaller cloth solves on
 /// the CPU kernel at the same boundary. Read when a program is built.
 size_t RigExecGpuClothMinPoints();
+
+/// A cloth op's deferred window on the registered runner
+/// (RigExecWindowRun::deviceSolve): \p context is the revision's
+/// RigExecGpuDeviceKey, \p subject the op's RigExecClothPrepared. False
+/// when no device solved it, and the op solves on the CPU.
+bool RigExecGpuClothSolveWindow(const void *context, const void *subject,
+                                const RigExecWindowPacket *const *ticks,
+                                size_t tickCount, float *xyz,
+                                size_t pointCount);
 
 } // namespace rigExec
 

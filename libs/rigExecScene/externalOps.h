@@ -49,6 +49,9 @@ struct RigExecExternalOpFeed {
     /// n from `index` as one array of the port's type, scalars of its
     /// element type listed in order, arrays of its type joined end to end.
     uint32_t count = 0;
+    /// With `count`: element e is declared input index + e * stride;
+    /// 0 reads as 1.
+    uint32_t stride = 0;
 };
 
 /// The node a binder added: its full-strength output and its feeds.
@@ -69,6 +72,10 @@ struct RigExecExternalOpPlan {
 struct RigExecExternalOpContext {
     const RigExecRevisionBinding &binding;
     const std::vector<VtValue> &pinnable;
+    /// Per declared input its Build-time value wherever one reads, moving
+    /// or not, or null: a binder may size its op from one (topology is
+    /// fixed per compiled rig) but must pin what shapes its payload.
+    const std::vector<VtValue> *sampled = nullptr;
 };
 
 /// Declared input \p input's Build-time value, recorded in \p plan's pins;

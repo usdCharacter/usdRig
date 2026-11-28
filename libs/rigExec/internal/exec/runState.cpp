@@ -134,11 +134,10 @@ RigExecRunState::RunNode(RigExecNodeId node, std::string *error)
 }
 
 bool
-RigExecRunState::LendWindow(RigExecNodeId node, const RigExecWindowRing &ring,
-                            RigExecWindowPacketPtr &capture, bool captureOnly,
+RigExecRunState::LendWindow(RigExecNodeId node, const RigExecWindowRun &lent,
                             std::string *error)
 {
-    return _data->run.LendWindow(node, ring, capture, captureOnly, error);
+    return _data->run.LendWindow(node, lent, error);
 }
 
 bool

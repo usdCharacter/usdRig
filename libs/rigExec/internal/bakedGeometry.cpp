@@ -2108,6 +2108,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         revision.opWhole = false;
         revision.opExternal = false;
         revision.opExternalPinnable.clear();
+        revision.opExternalSampled.clear();
         revision.blendChunked = false;
         revision.opSkin = false;
         revision.skinInfluenceGroups.clear();
@@ -2267,9 +2268,12 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                 const RigExecBakedPathLeaves &leaves = revision.leaves;
                 const size_t declared = revision.binding.externalInputs.size();
                 revision.opExternalPinnable.assign(declared, VtValue());
+                revision.opExternalSampled.assign(declared, VtValue());
                 for (size_t i = 0;
                      i < declared && leaves.decl.externalBegin >= 0; ++i) {
                     const int k = leaves.decl.externalBegin + int(i);
+                    if (reads.Usable(leaves, k))
+                        revision.opExternalSampled[i] = reads.Value(leaves, k);
                     if (reads.Usable(leaves, k) &&
                         size_t(k) < leaves.hops.size() &&
                         !reads.Reaches(leaves.hops[size_t(k)]))
@@ -5576,6 +5580,17 @@ GpuStepChain(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step)
         return size_t(step.object) < B.revisionIndex.size()
                    ? B.revisionIndex[size_t(step.object)].first
                    : -1;
+    case RigExecBakedStepKind::OpChainHead:
+    case RigExecBakedStepKind::OpChainRange: {
+        const int id =
+            B.opProgram && step.object >= 0 &&
+                    size_t(step.object) < B.opProgram->chainRevision.size()
+                ? B.opProgram->chainRevision[size_t(step.object)]
+                : -1;
+        return id >= 0 && size_t(id) < B.revisionIndex.size()
+                   ? B.revisionIndex[size_t(id)].first
+                   : -1;
+    }
     default: {
         const int d = RigExecBakedDerivedOf(B, step);
         return d >= 0 && size_t(d) < B.derivedIndex.size()
@@ -5676,8 +5691,10 @@ RigExecBakedSelectWindowDevices(RigExecBakedProgramImpl *program)
     RigExecBakedProgramImpl &B = *program;
     for (auto &chain : B.chains) {
         chain.windowDeviceDerivedSteps.clear();
+        chain.windowDeviceSteps.clear();
         for (auto &revision : chain.revisions) {
             revision.windowDevice = false;
+            revision.deviceSolving = false;
             revision.devicePending = false;
             revision.deviceTicks.clear();
         }
@@ -5703,24 +5720,118 @@ RigExecBakedSelectWindowDevices(RigExecBakedProgramImpl *program)
         if (blocked[c] || chain.revisions.empty() || chain.gpu)
             continue;
         RigExecBakedProgramImpl::GeomRevision &last = chain.revisions.back();
-        if (last.op != RigExecRevisionOp::External || last.window < 0 ||
+        if (!last.opExternal || last.window < 0 ||
             size_t(last.window) >= B.windowedOps.size() ||
-            B.windowedOps[size_t(last.window)].feedsWindow || !last.moverPrim) {
+            B.windowedOps[size_t(last.window)].feedsWindow) {
             continue;
         }
-        const RigExecMoverHandler *handler =
-            RigExecFindMoverHandler(last.moverPrim.GetTypeName());
-        if (!handler || !handler->applyWindowDevice)
-            continue;
-        last.windowDevice = true;
+        const int id =
+            B.chainRevisionBegin[c] + int(chain.revisions.size()) - 1;
+        std::vector<int> ranges, fuses, status;
         for (size_t i = 0; i < B.steps.size(); ++i) {
             const RigExecBakedStep &step = B.steps[i];
-            if (RigExecBakedDerivedOf(B, step) >= 0 &&
-                GpuStepChain(B, step) == int(c)) {
+            if (GpuStepChain(B, step) != int(c))
+                continue;
+            if (RigExecBakedDerivedOf(B, step) >= 0) {
                 chain.windowDeviceDerivedSteps.push_back(int(i));
+                continue;
+            }
+            std::vector<int> ids;
+            switch (step.kind) {
+            case RigExecBakedStepKind::OpChainRange:
+                RigExecBakedOpStepRevisions(B, step, &ids);
+                if (std::find(ids.begin(), ids.end(), id) != ids.end())
+                    ranges.push_back(int(i));
+                break;
+            case RigExecBakedStepKind::RevisionFuse:
+                if (step.object == id)
+                    fuses.push_back(int(i));
+                break;
+            case RigExecBakedStepKind::ChainStatus:
+                status.push_back(int(i));
+                break;
+            default:
+                break;
             }
         }
+        if (ranges.empty())
+            continue;
+        std::sort(ranges.begin(), ranges.end(), [&B](int a, int b) {
+            return B.steps[size_t(a)].part < B.steps[size_t(b)].part;
+        });
+        last.windowDevice = true;
+        if (!last.windowCache)
+            last.windowCache = std::make_shared<const RigExecGpuDeviceKey>();
+        chain.windowDeviceSteps = std::move(ranges);
+        chain.windowDeviceSteps.insert(chain.windowDeviceSteps.end(),
+                                       fuses.begin(), fuses.end());
+        chain.windowDeviceSteps.insert(chain.windowDeviceSteps.end(),
+                                       status.begin(), status.end());
     }
+}
+
+bool
+RigExecBakedLendRevisionWindow(RigExecBakedProgramImpl &B, RigExecRunState &run,
+                               uint32_t node, int revision, std::string *error)
+{
+    const auto fail = [&] {
+        if (error)
+            *error = "op nodes: node " + std::to_string(node) +
+                     " keeps no history window";
+        return false;
+    };
+    if (revision < 0 || size_t(revision) >= B.revisionIndex.size())
+        return fail();
+    const auto &[c, r] = B.revisionIndex[size_t(revision)];
+    RigExecBakedProgramImpl::GeomRevision &rev =
+        B.chains[size_t(c)].revisions[size_t(r)];
+    const int w = rev.window;
+    if (w < 0 || size_t(w) >= B.windowedOps.size() ||
+        size_t(w) >= B.windowRings.size() ||
+        size_t(w) >= B.windowCaptures.size())
+        return fail();
+    RigExecWindowRun lent;
+    lent.ring = &B.windowRings[size_t(w)];
+    lent.capture = &B.windowCaptures[size_t(w)];
+    if (rev.deviceSolving) {
+        lent.solveTicks = &rev.deviceTicks;
+        lent.device = rev.deviceOnDevice;
+        lent.deviceSolve = &RigExecGpuClothSolveWindow;
+        lent.deviceContext = rev.windowCache.get();
+    } else {
+        lent.captureOnly =
+            B.historyTick && !B.windowedOps[size_t(w)].feedsWindow;
+        if (rev.windowDevice && !B.historyTick) {
+            rev.deviceTicks.clear();
+            rev.devicePending = true;
+            lent.deferred = &rev.deviceTicks;
+        }
+    }
+    return run.LendWindow(RigExecNodeId(node), lent, error);
+}
+
+int
+RigExecBakedWindowedRangeRevision(const RigExecBakedProgramImpl &B,
+                                  const RigExecBakedStep &step)
+{
+    const RigExecBakedOpProgram *op = B.opProgram.get();
+    if (!op || step.kind != RigExecBakedStepKind::OpChainRange ||
+        step.object < 0 ||
+        size_t(step.object) >= op->layout.chainDescs.size() || step.part < 0)
+        return -1;
+    const uint32_t groups = op->layout.chains[size_t(step.object)].Groups();
+    if (!groups || uint32_t(step.part) % groups)
+        return -1;
+    const RigExecChainDesc &desc = op->layout.chainDescs[size_t(step.object)];
+    const uint32_t segment = uint32_t(step.part) / groups;
+    if (segment >= desc.members.size())
+        return -1;
+    const RigExecNodeId node = desc.members[segment];
+    if (node >= op->layout.nodes.size() ||
+        op->layout.nodes[node].op->threading != RigExecOpThreading::Windowed ||
+        node >= op->nodeRevision.size())
+        return -1;
+    return op->nodeRevision[node];
 }
 
 namespace {
@@ -5733,7 +5844,6 @@ void
 ResolveWindowDevices(RigExecBakedProgramImpl &B, UsdTimeCode time)
 {
     std::vector<int> derived;
-    std::vector<GfVec3f> solved;
     for (size_t c = 0; c < B.chains.size(); ++c) {
         RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
         if (chain.revisions.empty() || !chain.revisions.back().windowDevice ||
@@ -5757,32 +5867,25 @@ ResolveWindowDevices(RigExecBakedProgramImpl &B, UsdTimeCode time)
         size_t count = 0;
         RigExecBakedVersionPoints(chain, r, &revision.wholeEntering, &points,
                                   &count);
-        RigExecWindowRun run;
-        run.cache = &revision.windowCache;
-        run.solveTicks = &revision.deviceTicks;
-        run.device = count >= B.windowDeviceMinPoints;
-        revision.external.window = &run;
-        solved.clear();
-        const bool ok = geometryDetail::RunDiscardableGeometry(
-            revision.op, revision.parameters, points, count, &solved, B.useSimd,
-            &revision.wireBasis, &revision.surfaceCache,
-            !revision.fullStrength && revision.envelopeOk ? &revision.envelope
-                                                          : nullptr,
-            &revision.external);
-        revision.external.window = nullptr;
-        // A failed solve keeps the points entering it, as the fuse does.
-        if (!ok || solved.size() != count)
-            solved.assign(points, points + count);
-        chain.spare.clear();
-        chain.spare.resize(
-            solved.size(), [&solved](GfVec3f *out, GfVec3f *end) {
-                std::uninitialized_copy(solved.begin(),
-                                        solved.begin() + (end - out), out);
-            });
-        if (!SamePoints(chain.spare, chain.result))
-            ++chain.resultVersion;
-        chain.result.swap(chain.spare);
-        chain.haveResult = true;
+        // The chain's op steps again from its windowed member, which now
+        // solves the deferred ticks; a failed solve keeps the points that
+        // entered it, as the graph published them.
+        revision.deviceSolving = true;
+        revision.deviceOnDevice = count >= B.windowDeviceMinPoints;
+        for (const int i : chain.windowDeviceSteps) {
+            RigExecBakedStep &step = B.steps[size_t(i)];
+            step.diagnostics.clear();
+            if (RigExecBakedIsOpStep(step.kind))
+                RigExecBakedRunOpStep(&B, &step);
+            else
+                RigExecBakedRunGeometryStep(&B, &step, time);
+            if (step.failed) {
+                step.failed = false;
+                step.diagnostics.clear();
+                break;
+            }
+        }
+        revision.deviceSolving = false;
         revision.deviceResultVersion = chain.resultVersion;
         derived.insert(derived.end(), chain.windowDeviceDerivedSteps.begin(),
                        chain.windowDeviceDerivedSteps.end());

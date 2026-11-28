@@ -530,8 +530,9 @@ RigExecRegistryBuilder::_CheckRanges(const std::string &op,
     }
     if (d.run || d.runBatch)
         _Error(where + ": a Ranged op runs through its range handling only");
-    if (d.threading != RigExecOpThreading::Pure)
-        _Error(where + ": a Ranged op must be Pure");
+    if (d.threading != RigExecOpThreading::Pure &&
+        d.threading != RigExecOpThreading::Windowed)
+        _Error(where + ": a Ranged op must be Pure or Windowed");
     if (d.range.scratch.size &&
         (!d.range.scratch.create || !d.range.scratch.destroy))
         _Error(where + ": range scratch needs create and destroy");

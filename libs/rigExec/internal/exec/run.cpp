@@ -1414,8 +1414,7 @@ RigExecRun::RunNode(uint32_t node, std::string *error)
 }
 
 bool
-RigExecRun::LendWindow(uint32_t node, const RigExecWindowRing &ring,
-                       RigExecWindowPacketPtr &capture, bool captureOnly,
+RigExecRun::LendWindow(uint32_t node, const RigExecWindowRun &lent,
                        std::string *error)
 {
     const uint32_t w = node < program->windowOfNode.size()
@@ -1426,9 +1425,12 @@ RigExecRun::LendWindow(uint32_t node, const RigExecWindowRing &ring,
             *error = "node " + std::to_string(node) + " keeps no window";
         return false;
     }
-    windows[w].ring = &ring;
-    windows[w].capture = &capture;
-    windows[w].captureOnly = captureOnly;
+    if (!lent.ring || !lent.capture) {
+        if (error)
+            *error = "node " + std::to_string(node) + " was lent no window";
+        return false;
+    }
+    windows[w] = lent;
     return true;
 }
 

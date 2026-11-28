@@ -4715,7 +4715,6 @@ main(int argc, char **argv)
           "Solve/RigExecSkeleton2d",
           "RevisionChunk/Skin",
           "RevisionChunk/BlendShape",
-          "RevisionChunk/External RigExecClothMover",
           "Derived/RecomputeNormals",
           "Derived/RecomputeExtent",
           "Derived/SurfaceProjector",

@@ -347,11 +347,12 @@ struct RrOpHost {
             size_t(w) >= p.store.windowCaptures.size())
             return Fail(error, "node " + std::to_string(node) +
                                    " keeps no history window");
-        return run.LendWindow(
-            RigExecNodeId(node), p.store.windowRings[size_t(w)],
-            p.store.windowCaptures[size_t(w)],
-            p.store.historyTick && !p.windowedOps[size_t(w)].feedsWindow,
-            error);
+        RigExecWindowRun lent;
+        lent.ring = &p.store.windowRings[size_t(w)];
+        lent.capture = &p.store.windowCaptures[size_t(w)];
+        lent.captureOnly =
+            p.store.historyTick && !p.windowedOps[size_t(w)].feedsWindow;
+        return run.LendWindow(RigExecNodeId(node), lent, error);
     }
     bool StoreConstraint(const eval::OpHostOutput &output, const void *value,
                          std::string *error) const
