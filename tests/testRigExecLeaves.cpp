@@ -369,15 +369,30 @@ CheckInvalidWeightDrag(const RigExecRigPose &pose,
     if (drag.front().attribute == TfToken("inputs:defaultWeight") &&
         !(weight >= 0.0 && weight <= 1.0) && !pose.valid) {
         ++invalidWeightDragsSeen[dragged.GetString()];
+        // A mover run as an op node stops at that node with its op's error.
+        const std::string mover = dragged.GetPrimPath().GetString();
+        const std::string opSuffix =
+            ": a default weight is not finite or outside [0, 1]";
+        const std::string &first =
+            pose.diagnostics.empty() ? mover : pose.diagnostics[0];
+        const bool atOpNode =
+            first.compare(0, mover.size() + 7, mover + ": node ") == 0 &&
+            first.find(") failed: ") != std::string::npos &&
+            first.size() > opSuffix.size() &&
+            first.compare(first.size() - opSuffix.size(), opSuffix.size(),
+                          opSuffix) == 0;
         const bool failed =
             pose.diagnostics.size() == 2 &&
-            pose.diagnostics[0] ==
-                dragged.GetPrimPath().GetString() +
-                    ": inputs:defaultWeight is outside finite [0, 1]" &&
+            (first ==
+                 mover + ": inputs:defaultWeight is outside finite [0, 1]" ||
+             atOpNode) &&
             pose.diagnostics[1] == "native program did not complete generation";
-        if (!failed)
+        if (!failed) {
             std::printf("FAIL %s: the drag did not stop at its constraint\n",
                         dragged.GetText());
+            for (const std::string &line : pose.diagnostics)
+                std::printf("    %s\n", line.c_str());
+        }
         CHECK(failed);
         return true;
     }
