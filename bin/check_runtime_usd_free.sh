@@ -161,9 +161,9 @@ objs=()
 units=()
 declare -A object_of=()  # object key -> the source that claimed it
 # Each manifest entry is a translation unit: C for .c, C++ for the other final
-# suffixes cmake/exportManifests.cmake accepts. The list is case-sensitive here,
-# in the exporter, and in the Godot example's SConstruct. Anything else is a
-# producer bug and stops the check rather than being skipped.
+# suffixes cmake/exportManifests.cmake accepts. The list is case-sensitive here
+# and in the exporter, and hosts that compile the USD-free sources without
+# CMake follow it. Anything else is a producer bug and stops the check rather than being skipped.
 plan_one() {
     local src="$1" key obj
     # The object key carries the whole manifest spelling with '/' folded, so

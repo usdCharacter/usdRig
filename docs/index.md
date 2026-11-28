@@ -18,13 +18,13 @@ Storm viewport with the rig guides on.
 | ![Compression-driven wrinkles](../icons/concept.png) | [Compression-driven wrinkles](concepts/wrinkle-deformation.md) | How compression and a stable fold guide produce quasistatic wrinkles, with pins, attachment bounds, and local collision planes. |
 | ![Secondary motion and cloth](../icons/concept.png) | [Secondary motion and cloth](concepts/secondary-motion.md) | How the harmonics constraint and the cloth mover read the frames before the current one, inside the one evaluation loop, live, in background caches and in .rigexec playback. |
 | ![RigLogic behaviours](../icons/concept.png) | [RigLogic behaviours](concepts/riglogic.md) | RigLogic's radial-basis solvers, ML morph deformer and animated maps in RigExec, where each one comes from, and the examples that show them. |
-| ![Tutorial: Godot and baked rigs](../icons/concept.png) | [Tutorial: Godot and baked rigs](concepts/tutorial-godot-baked-rig.md) | Build the ball in usdview, bake one self-contained rig asset, and drive its exposed controllers in Godot, with GIF checkpoints. |
-| ![External mover plugins](../icons/concept.png) | [External mover plugins](concepts/external-movers.md) | Build and register point movers from a separate repository for native, frozen and .rigexec playback. |
+| ![External mover plugins](../icons/concept.png) | [External mover plugins](concepts/external-movers.md) | Build and register point movers from a separate repository as op plugins for native, frozen and .rigexec evaluation. |
 | ![Live evaluator inspection](../icons/concept.png) | [Live evaluator inspection](concepts/live-evaluator-inspection.md) | Attach the optional rigExec_viz tool to usdview and read a session's operation graph and per-operation thread timings. |
 | ![Paths and walking](../icons/concept.png) | [Paths and walking](concepts/paths.md) | Drive a rig along a BasisCurves path by arc length, author and edit the path, and steer a baked program with a moving window. |
 | ![2D skeletons, binding and smart-bone step tables](../icons/concept.png) | [2D skeletons, binding and smart-bone step tables](concepts/skeletons-2d.md) | Flat cut-out rigs: bones, the skeleton solve, binding artwork to bones, and dials whose step tables drive whole action frames. |
 | ![Weight display in usdview](../icons/concept.png) | [Weight display in usdview](concepts/weight-display.md) | Choose volume guides and surface color mappings for resolved weight fields. |
 | ![Licensing and provenance](../icons/concept.png) | [Licensing and provenance](concepts/licensing.md) | What the project MIT license covers, which files keep upstream terms, and how the legal texts travel to installs and archives. |
+| ![usdNoodles graph editor architecture](../icons/concept.png) | [usdNoodles graph editor architecture](concepts/graph-editor-architecture.md) |  |
 
 ## Rig
 

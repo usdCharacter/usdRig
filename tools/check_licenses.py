@@ -16,7 +16,6 @@ Modes:
   --install P    audit an install prefix (also accepts DESTDIR staging and a
                  relocated legal root)
   --archive A    audit one archive against its mapping
-  --addon-root R resolve add-on-bound legal sources against R
   --self-test    run the synthetic fixtures offline, no checkout required
 """
 from __future__ import annotations
@@ -273,13 +272,11 @@ def _check_member_forms(section: str, entry: dict, errors: list[str]) -> None:
             errors.append(f"{section}: {exc}")
     source = entry.get("source")
     if isinstance(source, str):
-        parts = source.split("/")
-        add_on_bound = parts[0] == ".."
         if "\\" in source:
             errors.append(f"{section}: backslash in source {source!r}")
-        elif any(part in ("", ".", "..") for part in (parts[1:] if add_on_bound else parts)):
+        elif any(part in ("", ".", "..") for part in source.split("/")):
             errors.append(f"{section}: source {source!r} is not a clean path "
-                          "inside this checkout or an add-on root")
+                          "inside this checkout")
 
 
 def check_family_patterns(manifest: dict, files: list[str]) -> list[str]:
@@ -443,8 +440,8 @@ def check_source_headers(manifest: dict, root: Path, files: list[str]) -> list[s
     return errors
 
 
-def check_sources_exist(manifest: dict, root: Path, addon_root: Path | None):
-    """Return (errors, notes). Add-on-bound sources are unverifiable here."""
+def check_sources_exist(manifest: dict, root: Path):
+    """Return (errors, notes)."""
     errors = []
     notes = []
     for family in manifest["families"]:
@@ -463,15 +460,9 @@ def check_sources_exist(manifest: dict, root: Path, addon_root: Path | None):
                 errors.append(f"{section}: install source {entry['source']} is missing")
     for section, entry in distribution_legal_members(manifest):
         try:
-            source = resolve_legal_source(entry["member"], entry["source"], addon_root,
-                                         root)
-        except ValueError:
-            if addon_root is None:
-                notes.append(f"{section}: {entry['member']} is add-on bound "
-                            f"({entry['source']}); no add-on root was supplied")
-            else:
-                errors.append(f"{section}: {entry['member']}: {entry['source']} "
-                             "is not inside the add-on root")
+            source = resolve_legal_source(entry["member"], entry["source"], root)
+        except ValueError as exc:
+            errors.append(f"{section}: {exc}")
             continue
         if not source.is_file():
             errors.append(f"{section}: legal member {entry['member']} has no "
@@ -564,16 +555,15 @@ def check_links(manifest: dict, root: Path) -> list[str]:
 
 def compare_legal_members(manifest: dict, archive_name: str, entries: list[dict],
                           members: list[str], path: Path,
-                          addon_root: Path | None, root: Path = ROOT) -> list[str]:
+                          root: Path = ROOT) -> list[str]:
     """Every present mapped member with a source that resolves here is compared
     byte for byte; a line-ending difference alone is not stale text.
 
     Two boundaries are recorded, not guessed: the manifest copy shipped inside
     an archive is a provenance snapshot checked for presence and shape only,
     and a member whose manifest entry records a stale exception is checked to
-    still differ from its source. A source that does not resolve here - an
-    add-on text with no root supplied, or prose provenance - cannot vouch for
-    the archived bytes and is reported by check_sources_exist."""
+    still differ from its source. A source that does not resolve here, such as
+    prose provenance, cannot vouch for the archived bytes."""
     errors = []
     with zipfile.ZipFile(path) as handle:
         available = set(handle.namelist())
@@ -605,12 +595,8 @@ def compare_legal_members(manifest: dict, archive_name: str, entries: list[dict]
                              f"{len(manifest.get('families', []))}")
             continue
         try:
-            source = resolve_legal_source(member, entry["source"], addon_root, root)
+            source = resolve_legal_source(member, entry["source"], root)
         except ValueError as exc:
-            if (addon_root is None
-                    and str(entry.get("source", "")).strip().startswith("../")):
-                # Add-on bound without a root: reported unverifiable elsewhere.
-                continue
             errors.append(f"{archive_name}: legal member {member}: {exc}")
             continue
         if not source.is_file():
@@ -633,7 +619,7 @@ def compare_legal_members(manifest: dict, archive_name: str, entries: list[dict]
     return errors
 
 
-def check_archives(manifest: dict, root: Path, addon_root: Path | None):
+def check_archives(manifest: dict, root: Path):
     """Return (errors, notes) for every inventoried archive."""
     errors = []
     notes = []
@@ -669,8 +655,7 @@ def check_archives(manifest: dict, root: Path, addon_root: Path | None):
         if record.get("members") != len(members):
             errors.append(f"{record['archive']}: {len(members)} members, "
                           f"the manifest records {record.get('members')}")
-        archive_errors, stats, archive_notes = check_archive(manifest, path, root,
-                                                            addon_root)
+        archive_errors, stats, archive_notes = check_archive(manifest, path, root)
         errors += archive_errors
         notes += archive_notes
         if stats.get("mapped_legal") is None:
@@ -786,22 +771,7 @@ def check_install_prefix(manifest: dict, prefix: Path, root: Path = ROOT):
     return errors, notes, stats
 
 
-def mirror_of(member: str, legal_members: set[str]) -> str | None:
-    """The mapped member this one duplicates, if it is a path mirror of it.
-
-    The Godot archive ships the add-on twice so the demo opens standalone;
-    the mirrored license text is the same file, so it is covered by the
-    mapping of the original copy."""
-    parts = member.split("/")
-    for index in range(len(parts) - 1):
-        candidate = "/".join(parts[:index] + parts[index + 1:])
-        if candidate in legal_members:
-            return candidate
-    return None
-
-
-def check_archive(manifest: dict, archive: Path, root: Path = ROOT,
-                  addon_root: Path | None = None):
+def check_archive(manifest: dict, archive: Path, root: Path = ROOT):
     """Audit one archive against the mapping that names it."""
     if not archive.is_file():
         return [f"archive {archive} does not exist"], {}, []
@@ -817,7 +787,7 @@ def check_archive(manifest: dict, archive: Path, root: Path = ROOT,
     with zipfile.ZipFile(archive) as handle:
         members = handle.namelist()
     errors = compare_legal_members(manifest, archive.name, entries, members, archive,
-                                   addon_root, root)
+                                   root)
     legal = {entry["member"] for entry in entries if entry["member"] in members}
     notes: list[str] = []
     with zipfile.ZipFile(archive) as handle:
@@ -831,18 +801,13 @@ def check_archive(manifest: dict, archive: Path, root: Path = ROOT,
                                              for word in ("license", "copyright",
                                                          "notice", "eula")):
             continue
-        original = mirror_of(name, legal)
-        if original and normalize_line_endings(texts[original]) == normalize_line_endings(data):
-            notes.append(f"{archive.name}: member {name} is a byte-identical mirror "
-                         f"of the mapped legal text {original}")
-        else:
-            errors.append(f"{archive.name}: member {name} carries a license text the "
-                         "manifest does not map")
+        errors.append(f"{archive.name}: member {name} carries a license text the "
+                      "manifest does not map")
     for notice in sorted(name for name in members
                          if PurePosixPath(name).name == NOTICE_PATH.name):
         # Every copy of the canonical notice is checked against the members of
-        # the directory it sits in, which for the Godot archive is nested under
-        # godot_rigExec/. The historical aliases are not notices a consumer reads.
+        # the directory it sits in. The historical aliases are not notices a
+        # consumer reads.
         text = texts[notice].decode("utf-8", "replace")
         folder = PurePosixPath(notice).parent
         base = "" if str(folder) == "." else f"{folder}/"
@@ -861,7 +826,6 @@ def check_archive(manifest: dict, archive: Path, root: Path = ROOT,
                               f"{link}, which is not a member of the archive")
     stats = {"members": len(members), "mapped_legal": len(entries),
              "legal_present": len(legal),
-             "mirrored_legal": sum(1 for note in notes if "mirror" in note),
              "payload_members": len(members) - len(legal)}
     return errors, stats, notes
 
@@ -873,16 +837,15 @@ def prose_note(manifest: dict, target: str) -> str:
     return "source-only reference"
 
 
-def validate(manifest: dict, root: Path = ROOT, addon_root: Path | None = None,
-             partition: bool = True) -> tuple[list[str], list[str]]:
+def validate(manifest: dict, root: Path = ROOT, partition: bool = True) -> tuple[list[str], list[str]]:
     errors = check_path_forms(manifest)
     errors += check_family_terms(manifest)
-    source_errors, notes = check_sources_exist(manifest, root, addon_root)
+    source_errors, notes = check_sources_exist(manifest, root)
     errors += source_errors
     errors += check_canonical_names(manifest)
     errors += check_install_map(manifest, root)
     errors += check_links(manifest, root)
-    archive_errors, archive_notes = check_archives(manifest, root, addon_root)
+    archive_errors, archive_notes = check_archives(manifest, root)
     errors += archive_errors
     notes += archive_notes
     files = tracked_files(root)
@@ -1005,7 +968,7 @@ def _cases() -> list[tuple[str, bool | None, str]]:
     root = _tree(ORIGINAL_TREE)
     manifest = _manifest([ORIGINAL])
     errors = (check_family_terms(manifest)
-              + check_sources_exist(manifest, root, None)[0]
+              + check_sources_exist(manifest, root)[0]
               + check_source_headers(manifest, root, list(ORIGINAL_TREE)))
     add("original MIT covered by LICENSE, headerless file accepted",
         not errors, errors or "no errors")
@@ -1040,7 +1003,7 @@ def _cases() -> list[tuple[str, bool | None, str]]:
                      spdx="Apache-2.0", provenance=["upstream commit pinned"],
                      required_texts=[{"url": "https://example.com/license"}])
     manifest = _manifest([family])
-    errors = check_sources_exist(manifest, _tree({"vendor/core.cpp": "// port\n"}), None)[0]
+    errors = check_sources_exist(manifest, _tree({"vendor/core.cpp": "// port\n"}))[0]
     add("a url required text is informational, not a file check",
         not errors, errors or "no errors")
 
@@ -1050,7 +1013,7 @@ def _cases() -> list[tuple[str, bool | None, str]]:
     manifest = _manifest([family])
     manifest["inventory_scope_excludes"] = []
     root = _tree({"thirdparty/lib/README.md": "no license text here\n"})
-    errors = check_sources_exist(manifest, root, None)[0]
+    errors = check_sources_exist(manifest, root)[0]
     add("a required text that does not exist is caught",
         any("required text" in error for error in errors), errors[0] if errors else "none")
 
@@ -1103,14 +1066,14 @@ def _cases() -> list[tuple[str, bool | None, str]]:
                 "status": "byte-identical to source after CRLF normalization"}]
     fixture_manifest = _manifest([ORIGINAL])
     errors = compare_legal_members(fixture_manifest, stale_archive.name, entries,
-                                   ["LICENSE"], stale_archive, None, sources)
+                                   ["LICENSE"], stale_archive, sources)
     add("a stale archive legal member is caught", bool(errors),
         errors[0] if errors else "none")
 
     crlf_archive = _zip(Path(tempfile.mktemp(suffix="tutorial.zip")),
                         {"LICENSE": MIT_TEXT.replace("\n", "\r\n")})
     errors = compare_legal_members(fixture_manifest, crlf_archive.name, entries,
-                                   ["LICENSE"], crlf_archive, None, sources)
+                                   ["LICENSE"], crlf_archive, sources)
     add("a CRLF-only difference is tolerated", not errors, errors or "no errors")
 
     # Unsafe member or destination forms: caught.
@@ -1215,16 +1178,6 @@ def _cases() -> list[tuple[str, bool | None, str]]:
     add("an unmapped license member in an archive is caught",
         any("does not map" in error for error in errors), f"{stats} / {errors}")
 
-    # A mirrored copy of a mapped text is a note.
-    clean_notice = "see [the licence](LICENSE)\n"
-    _zip(archive_path, {"LICENSE": MIT_TEXT, "demo/LICENSE": MIT_TEXT,
-                        "THIRD_PARTY_NOTICES.md": clean_notice})
-    clean_sources = _tree(ORIGINAL_TREE | {"THIRD_PARTY_NOTICES.md": clean_notice})
-    errors, stats, notes = check_archive(manifest, archive_path, clean_sources)
-    add("a mirrored copy of a mapped text is reported as a note",
-        not errors and stats["mirrored_legal"] == 1
-        and any("mirror" in note for note in notes), f"{stats} / {errors or notes}")
-
     # The manifest copy shipped inside an archive is a snapshot: its bytes may
     # differ, its shape may not.
     mapping_manifest = _manifest([ORIGINAL])
@@ -1256,28 +1209,9 @@ def _cases() -> list[tuple[str, bool | None, str]]:
     alias_entries = [{"member": "LICENSE-OpenUSD", "source": "LICENSE",
                       "status": "historical alias of LICENSE, archived with CRLF endings"}]
     errors = compare_legal_members(fixture_manifest, alias_archive.name, alias_entries,
-                                   ["LICENSE-OpenUSD"], alias_archive, None, sources)
+                                   ["LICENSE-OpenUSD"], alias_archive, sources)
     add("an alias-status member is compared against its source",
         any("differs from its source" in error for error in errors), errors or "none")
-
-    # An add-on copy is compared once its root is supplied.
-    terms_addon = Path(tempfile.mkdtemp(prefix="license-check-terms-")) / "addon"
-    terms_addon.mkdir(parents=True)
-    (terms_addon / "LICENSE").write_text(MIT_TEXT, encoding="utf-8")
-    terms_archive = _zip(Path(tempfile.mktemp(suffix="terms.zip")), {"LICENSE": MIT_TEXT})
-    terms_manifest = _manifest([ORIGINAL], {"addon": {
-        "archive": str(terms_archive),
-        "legal_members": [{"member": "LICENSE", "source": "../addon/LICENSE",
-                           "status": "add-on copy of the same MIT terms"}]}})
-    terms_entries = terms_manifest["distribution"]["addon"]["legal_members"]
-    clean = compare_legal_members(terms_manifest, terms_archive.name, terms_entries,
-                                  ["LICENSE"], terms_archive, terms_addon, sources)
-    (terms_addon / "LICENSE").write_text("MIT but edited\n", encoding="utf-8")
-    edited = compare_legal_members(terms_manifest, terms_archive.name, terms_entries,
-                                   ["LICENSE"], terms_archive, terms_addon, sources)
-    add("an add-on copy is compared against the supplied root",
-        not clean and any("differs from its source" in error for error in edited),
-        f"{clean} / {edited}")
 
     # A recorded stale exception is checked the other way: the difference is
     # the record, and the status spelling must not decide that.
@@ -1287,12 +1221,12 @@ def _cases() -> list[tuple[str, bool | None, str]]:
                         {"NOTICE": "an older notice\n"})
     stale_errors = compare_legal_members(fixture_manifest, older_notice.name,
                                          stale_entries, ["NOTICE"], older_notice,
-                                         None, sources)
+                                         sources)
     current_archive = _zip(Path(tempfile.mktemp(suffix="refreshed.zip")),
                            {"NOTICE": NOTICE_TEXT})
     refreshed = compare_legal_members(fixture_manifest, current_archive.name,
                                       stale_entries, ["NOTICE"], current_archive,
-                                      None, sources)
+                                      sources)
     add("a recorded stale exception stays a recorded boundary",
         not stale_errors and any("recorded stale but now matches" in error
                                  for error in refreshed),
@@ -1309,7 +1243,7 @@ def _cases() -> list[tuple[str, bool | None, str]]:
                                          "status": "current"}]}},
         [{"archive": str(counts_archive), "members": 2, "legal_members": 999,
           "legal_members_mapped": 999}])
-    counts_errors, _ = check_archives(counts_manifest, sources, None)
+    counts_errors, _ = check_archives(counts_manifest, sources)
     add("the recorded legal counts of an archive are enforced",
         any("members are mapped, the manifest records 999" in error
             for error in counts_errors)
@@ -1321,33 +1255,6 @@ def _cases() -> list[tuple[str, bool | None, str]]:
     notes = validate(_manifest([ORIGINAL]), _tree(ORIGINAL_TREE), partition=True)[1]
     add("without git the partition is reported unverifiable",
         any("unverifiable" in note for note in notes), notes[0] if notes else "none")
-
-    # Add-on bound sources are verified against the add-on tree when a root is
-    # supplied, and reported as unverifiable when it is not.
-    addon = Path(tempfile.mkdtemp()) / "addon"
-    addon.mkdir()
-    addon_license = addon / "LICENSE"
-    addon_license.write_text(MIT_TEXT, encoding="utf-8")
-    _zip(archive_path, {"LICENSE": MIT_TEXT})
-    addon_manifest = _manifest([ORIGINAL], {"addon": {
-        "archive": str(archive_path),
-        "legal_members": [{"member": "LICENSE",
-                           "source": "../addon/LICENSE",
-                           "status": "byte-identical after CRLF normalization"}]}})
-    errors, stats, notes = check_archive(addon_manifest, archive_path, sources, addon)
-    add("an add-on bound source is verified against the add-on root",
-        not errors, f"{stats} / {errors}")
-    addon_license.write_text("MIT but edited\n", encoding="utf-8")
-    errors = compare_legal_members(addon_manifest, archive_path.name,
-                                   addon_manifest["distribution"]["addon"]["legal_members"],
-                                   ["LICENSE"], archive_path, addon, sources)
-    add("a stale add-on bound source is caught", bool(errors), errors or "no errors")
-    errors, stats, notes = check_archive(addon_manifest, archive_path, sources)
-    source_errors, source_notes = check_sources_exist(addon_manifest, sources, None)
-    add("without an add-on root the bound source is unverifiable, not a failure",
-        not errors and not source_errors
-        and any("add-on bound" in note for note in source_notes),
-        f"{errors or source_errors} / {source_notes}")
 
     # The inventory boundary: the audit covers what git tracks. A dependency
     # tree, a build archive staged in the checkout root, and an uncommitted
@@ -1377,7 +1284,7 @@ def _cases() -> list[tuple[str, bool | None, str]]:
     # which is how a Windows temp tree can be spelled, must still be compared.
     linked = _linked_tree(ORIGINAL_TREE)
     stale_errors = compare_legal_members(fixture_manifest, stale_archive.name,
-                                         entries, ["LICENSE"], stale_archive, None,
+                                         entries, ["LICENSE"], stale_archive,
                                          linked)
     add("a stale member is caught when the source tree is reached by a link",
         any("differs from its source" in error for error in stale_errors),
@@ -1396,14 +1303,14 @@ def _cases() -> list[tuple[str, bool | None, str]]:
         escaping = compare_legal_members(
             fixture_manifest, guard_archive.name,
             [{"member": "LICENSE", "source": "ESCAPE", "status": "current"}],
-            ["LICENSE"], guard_archive, None, guarded)
+            ["LICENSE"], guard_archive, guarded)
         add("a link may not carry a source out of its authorized root",
             any("escapes this checkout" in error for error in escaping),
             escaping or "none")
         linked_target = compare_legal_members(
             fixture_manifest, guard_archive.name,
             [{"member": "LICENSE", "source": "licenses/INNER", "status": "current"}],
-            ["LICENSE"], guard_archive, None, guarded)
+            ["LICENSE"], guard_archive, guarded)
         add("a link that stays inside the root is read as its target",
             any("differs from its source" in error for error in linked_target),
             linked_target or "none")
@@ -1412,22 +1319,22 @@ def _cases() -> list[tuple[str, bool | None, str]]:
     prose_archive = _zip(Path(tempfile.mktemp(suffix="prose.zip")),
                          {"LICENSE": "MIT but edited\n"})
     errors = compare_legal_members(fixture_manifest, prose_archive.name,
-                                   [{"member": "LICENSE", "source": "addon copy",
+                                   [{"member": "LICENSE", "source": "checkout copy",
                                      "status": "current"}],
-                                   ["LICENSE"], prose_archive, None, sources)
+                                   ["LICENSE"], prose_archive, sources)
     add("a legal member whose source will not resolve is reported",
         any("LICENSE" in error for error in errors), errors or "none")
 
     # A notice that travels under an archive root has its links checked there.
     nested_path = Path(tempfile.mktemp(suffix="nested.zip"))
     nested_notice = "see [the licence](LICENSE) and [methods](docs/references.md)\n"
-    _zip(nested_path, {"godot_rigExec/THIRD_PARTY_NOTICES.md": nested_notice,
-                       "godot_rigExec/LICENSE": MIT_TEXT})
-    nested_entries = [{"member": "godot_rigExec/LICENSE", "source": "LICENSE",
+    _zip(nested_path, {"bundle/THIRD_PARTY_NOTICES.md": nested_notice,
+                       "bundle/LICENSE": MIT_TEXT})
+    nested_entries = [{"member": "bundle/LICENSE", "source": "LICENSE",
                        "status": "current"},
-                      {"member": "godot_rigExec/THIRD_PARTY_NOTICES.md",
+                      {"member": "bundle/THIRD_PARTY_NOTICES.md",
                        "source": "THIRD_PARTY_NOTICES.md", "status": "current"}]
-    nested_manifest = _manifest([ORIGINAL], {"addon": {
+    nested_manifest = _manifest([ORIGINAL], {"bundle": {
         "archive": str(nested_path), "legal_members": nested_entries}})
     nested_manifest["prose_references"] = [{"path": "docs/references.md",
                                             "kind": "source-only prose reference"}]
@@ -1438,8 +1345,8 @@ def _cases() -> list[tuple[str, bool | None, str]]:
         f"{stats} / {errors or notes}")
     broken_notice = "see [the licence](LICENSE) and [upstream](thirdparty/x/LICENSE)\n"
     broken_sources = _tree(ORIGINAL_TREE | {"THIRD_PARTY_NOTICES.md": broken_notice})
-    _zip(nested_path, {"godot_rigExec/THIRD_PARTY_NOTICES.md": broken_notice,
-                       "godot_rigExec/LICENSE": MIT_TEXT})
+    _zip(nested_path, {"bundle/THIRD_PARTY_NOTICES.md": broken_notice,
+                       "bundle/LICENSE": MIT_TEXT})
     errors, stats, notes = check_archive(nested_manifest, nested_path, broken_sources)
     add("a broken link inside a nested archive notice is caught",
         any("thirdparty/x/LICENSE" in error for error in errors),
@@ -1472,9 +1379,6 @@ def main(argv: list[str] | None = None) -> int:
                         help="audit an install prefix instead of the checkout")
     parser.add_argument("--archive", type=Path, metavar="ARCHIVE",
                         help="audit one archive against its mapping")
-    parser.add_argument("--addon-root", type=Path,
-                        help="root of the add-on repository that owns add-on-bound "
-                        "legal sources")
     parser.add_argument("--self-test", action="store_true",
                         help="run the synthetic fixtures against temp trees")
     parser.add_argument("--quiet", action="store_true")
@@ -1492,16 +1396,14 @@ def main(argv: list[str] | None = None) -> int:
                   f"files present, {stats.get('stale', 0)} stale, "
                   f"{stats.get('links_resolved', 0)} notice links resolved")
     elif args.archive:
-        errors, stats, notes = check_archive(manifest, args.archive, ROOT,
-                                            args.addon_root)
+        errors, stats, notes = check_archive(manifest, args.archive, ROOT)
         if not args.quiet and stats:
             print(f"archive {args.archive}: {stats['members']} members, "
                   f"{stats['mapped_legal']} legal members mapped, "
                   f"{stats['legal_present']} present, "
-                  f"{stats['mirrored_legal']} mirrored copies, "
                   f"{stats['payload_members']} payload members")
     else:
-        errors, notes = validate(manifest, ROOT, args.addon_root)
+        errors, notes = validate(manifest, ROOT)
         if not args.quiet:
             files, extras = inventory(ROOT)
             if files is None:

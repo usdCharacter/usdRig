@@ -8,7 +8,7 @@ function(rigexec_relocate_manifest_text source_root build_dir entries_var
                                        is_directory out_text_var out_entries_var)
     set(_generated_root "${build_dir}/runtime-generated")
     # One translation-unit policy for every consumer (the standalone compile
-    # check and the Godot SConstruct): the FINAL suffix names the language,
+    # check and hosts that compile the sources without CMake): the FINAL suffix names the language,
     # case-sensitively, so mesh.scalar.cxx is a C++ unit.
     set(_unit_extensions ".c" ".cc" ".cxx" ".cpp" ".c++")
     set(_relocated "")

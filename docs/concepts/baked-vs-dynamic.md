@@ -194,6 +194,3 @@ is not a substitute for evaluating nonlinear rig motion at more times.
 See [architecture](../specs/spec.md), [frame warming](frame-cache-warming.md),
 [bake APIs](../specs/python-bake-inverse.md), and
 `tests/testRigExecBakedSchedule.cpp`.
-
-[Godot and baked rigs](tutorial-godot-baked-rig.md) describes a self-contained
-`.rigexec` asset with embedded visuals and exposed controllers.

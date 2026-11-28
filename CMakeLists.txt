@@ -3728,8 +3728,7 @@ install(FILES
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/generateMoverSchema.py"
     DESTINATION "${RIGEXEC_INSTALL_CMAKEDIR}")
 
-# What a host that compiles the USD-free sources without CMake (the Godot and
-# Unreal extensions) needs: the relocated manifests, the generated runtime
+# What a host that compiles the USD-free sources without CMake needs: the relocated manifests, the generated runtime
 # translation units they name, and the exact-FP flags this tree was built with.
 # rigexec_install_sdk_manifests stages all three under one destination so
 # DESTDIR keeps them together.

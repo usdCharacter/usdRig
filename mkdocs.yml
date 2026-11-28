@@ -34,9 +34,6 @@ exclude_docs: |
   /site/
   requirements.txt
   copy-move-review.md
-  # Their GIFs and images are not in the repository; left out until they
-  # are, so the strict build keeps passing.
-  concepts/tutorial-godot-baked-rig.md
 
 hooks:
   - docs/_mkdocs/hooks.py

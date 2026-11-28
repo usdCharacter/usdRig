@@ -243,7 +243,7 @@ RigExec's evaluation and playback layers are consumed outside this repository.
 
 | Integration | What it does | Availability |
 |---|---|---|
-| [usdRig_godot](https://github.com/usdCharacter/usdRig_godot) | Godot 4.7+ plugin that plays a baked `.rigexec` character with no USD installation; see the [Godot tutorial](docs/concepts/tutorial-godot-baked-rig.md) | public |
+| [usdRig_godot](https://github.com/usdCharacter/usdRig_godot) | Godot 4.7+ plugin that plays a baked `.rigexec` character with no USD installation | public |
 | [usdRig_unreal](https://github.com/usdCharacter/usdRig_unreal) | Unreal Engine plugin that re-poses a baked rig in the editor through Control Rig and Sequencer | public |
 | [usdRig_maya](https://github.com/usdCharacter/usdRig_maya) | Maya plug-in animating a rig baked outside Maya, plus a read-only OpenUSD file format for Maya ASCII | public |
 | [usdRig_blender](https://github.com/usdCharacter/usdRig_blender) | Read-only OpenUSD file format that opens Blender `.blend` files as RigExec rigs | public |
@@ -252,8 +252,7 @@ RigExec's evaluation and playback layers are consumed outside this repository.
 
 Godot, Unreal and the Maya plug-in play baked rigs with the USD-free runtime in
 `libs/rigExecRuntime`, the same operation graph the viewport runs; see
-[evaluation and checks](docs/concepts/baked-vs-dynamic.md) and
-[the Godot tutorial](docs/concepts/tutorial-godot-baked-rig.md). The Blender and
+[evaluation and checks](docs/concepts/baked-vs-dynamic.md). The Blender and
 Maya ASCII file formats work on the other side of that bake: they translate
 source files into native USD rigs that RigExec compiles in this repository.
 The mobile rows carry the Hydra path in `libs/rigExecImaging` and the

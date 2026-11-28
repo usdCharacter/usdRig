@@ -1,9 +1,9 @@
 """Legal archive members for the tutorial packages, read from the manifest.
 
 tools/license_manifest.json names every legal text that ships in the install
-prefix and in each tutorial archive, together with the member name the
-consumer reads. Both packers take their legal members from that mapping
-instead of a list of their own.
+prefix and in the tutorial archive, together with the member name the
+consumer reads. The packer takes its legal members from that mapping
+instead of a list of its own.
 """
 from pathlib import Path
 import json
@@ -34,21 +34,17 @@ def archive_member_name(name: str) -> str:
     return name
 
 
-def resolve_legal_source(member: str, source, addon_root: Path | None = None,
-                         root: Path | None = None) -> Path:
+def resolve_legal_source(member: str, source, root: Path | None = None) -> Path:
     """Resolve one manifest source to a file, or refuse to guess it.
 
     ``root`` is the checkout the source is read from; it defaults to this
     repository. The license checker passes the tree it is auditing.
 
-    A source is either a path inside this checkout, or a path inside the
-    add-on checkout supplied explicitly as addon_root, written as
-    '../<add-on-name>/...'. Anything else is prose: the manifest then names
-    no file, and no bytes may be invented for it. No segment may be '.' or
-    '..', and an add-on source may never leave the root that was passed in.
-    The authorized root and the joined source are both resolved before
-    containment is checked: a root reached through a link is authorized, and a
-    link that leaves that root is refused.
+    A source is a path inside this checkout. Anything else is prose: the
+    manifest then names no file, and no bytes may be invented for it. No
+    segment may be '.' or '..'. The root and the joined source are both
+    resolved before containment is checked: a root reached through a link is
+    authorized, and a link that leaves that root is refused.
     """
     if not isinstance(source, str) or not source.strip():
         raise ValueError(f"{member}: the manifest names no source file; "
@@ -59,23 +55,6 @@ def resolve_legal_source(member: str, source, addon_root: Path | None = None,
     if "\\" in source or ":" in source or " " in source:
         raise ValueError(f"{member}: source {source!r} is prose provenance, not a path")
     parts = source.split("/")
-    if parts[0] == "..":
-        if addon_root is None:
-            raise ValueError(f"{member}: source {source!r} needs an explicit add-on root")
-        requested = Path(addon_root)
-        root = requested.resolve()
-        if len(parts) < 2 or parts[1] not in (requested.name, root.name):
-            raise ValueError(f"{member}: source {source!r} is not inside the "
-                            f"authorized add-on root {root}")
-        if len(parts) < 3:
-            raise ValueError(f"{member}: source {source!r} names the add-on root, "
-                            "not a legal text")
-        if any(part in ("", ".", "..") for part in parts[2:]):
-            raise ValueError(f"{member}: unsafe add-on source path {source!r}")
-        path = root.joinpath(*parts[2:]).resolve()
-        if not path.is_relative_to(root):
-            raise ValueError(f"{member}: source {source!r} escapes the add-on root {root}")
-        return path
     if any(part in ("", ".", "..") for part in parts):
         raise ValueError(f"{member}: unsafe source path {source!r}")
     base = (ROOT if root is None else Path(root)).resolve()
@@ -85,14 +64,14 @@ def resolve_legal_source(member: str, source, addon_root: Path | None = None,
     return path
 
 
-def legal_members(section: str, manifest: dict | None = None,
-                  addon_root: Path | None = None) -> list[tuple[str, Path, dict]]:
+def legal_members(section: str,
+                  manifest: dict | None = None) -> list[tuple[str, Path, dict]]:
     """Return [(member name, file to pack, manifest entry)] for one channel."""
     if manifest is None:
         manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     entries = manifest["distribution"][section]["legal_members"]
     return [(archive_member_name(entry.get("member")),
-            resolve_legal_source(entry.get("member", ""), entry.get("source"), addon_root),
+            resolve_legal_source(entry.get("member", ""), entry.get("source")),
             entry)
             for entry in entries]
 
