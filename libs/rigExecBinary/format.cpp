@@ -1309,7 +1309,10 @@ private:
             if (lookup && lookup->source == 90) {
                 if (!_f.geometry ||
                     lookup->object >= _f.geometry->derivedIndex.size() ||
-                    lookup->part != -1 || lookup->read > 3)
+                    lookup->read > 14 ||
+                    (lookup->read >= 6 && lookup->read <= 7
+                         ? lookup->part < 0 || lookup->part > 2
+                         : lookup->part != -1))
                     return _Bad("op_graph.lookups: a derived input lookup "
                                 "reads no input of a derived target");
                 continue;
@@ -4253,10 +4256,8 @@ private:
                         if (isLayout
                                 ? (body.kind == fb::StepKind::SkinTopology &&
                                    body.object == layout)
-                                : (body.kind ==
-                                       (derived
-                                            ? fb::StepKind::Derived
-                                            : fb::StepKind::RevisionStatic) &&
+                                : (!derived &&
+                                   body.kind == fb::StepKind::RevisionStatic &&
                                    body.object == ordinary))
                             owners.push_back(step);
                     }
@@ -4377,9 +4378,8 @@ private:
                 if (haveSparse)
                     for (size_t step = 0; step < _f.steps.size(); ++step) {
                         const auto &body = _f.steps[step];
-                        if (body.kind == (derived
-                                              ? fb::StepKind::Derived
-                                              : fb::StepKind::RevisionStatic) &&
+                        if (!derived &&
+                            body.kind == fb::StepKind::RevisionStatic &&
                             body.object == ordinary &&
                             !_Declares(step, fb::SlotDomain::ChainBase,
                                        uint32_t(c)))
@@ -5841,49 +5841,33 @@ private:
                     read(D::RevisionDone, uint32_t(revision));
                 continue;
             }
-            const bool derived = step.kind == K::Derived;
             const bool regular = step.kind == K::InfluenceFold ||
                                  step.kind == K::RevisionStatic ||
                                  step.kind == K::RevisionChunk ||
                                  step.kind == K::RevisionFuse;
-            if (!derived && !regular)
+            if (!regular)
                 continue;
-            const auto &indices = derived ? g.derivedIndex : g.revisionIndex;
+            const auto &indices = g.revisionIndex;
             if (!_Has(indices, step.object))
                 continue;
             const auto &index = indices[size_t(step.object)];
             const auto &chain = g.chains[size_t(index.first)];
-            const auto &revision =
-                derived ? *chain.derived[size_t(index.second)].revision
-                        : chain.revisions[size_t(index.second)];
+            const auto &revision = chain.revisions[size_t(index.second)];
             const uint32_t id = uint32_t(step.object),
                            c = uint32_t(index.first);
             const bool skin = revision.op == uint8_t(fb::RevisionOp::Skin);
             read(D::ChainBase, c);
-            if (derived || step.kind == K::InfluenceFold) {
+            if (step.kind == K::InfluenceFold) {
                 const D own =
                     revision.finalPhase ? D::FinalMatrix : D::BaseMatrix;
-                const bool both =
-                    revision.op == uint8_t(fb::RevisionOp::SurfaceProjector) ||
-                    revision.op == uint8_t(fb::RevisionOp::ShaderDials);
                 for (int32_t slot :
                      {revision.transformSlot, revision.transformSpaceSlot,
                       revision.carrySpaceSlot})
-                    if (slot >= 0) {
-                        if (both) {
-                            read(D::BaseMatrix, uint32_t(slot));
-                            read(D::FinalMatrix, uint32_t(slot));
-                        } else
-                            read(own, uint32_t(slot));
-                    }
+                    if (slot >= 0)
+                        read(own, uint32_t(slot));
                 for (int32_t slot : revision.influenceSlots)
                     if (slot >= 0)
                         read(own, uint32_t(slot));
-            }
-            if (derived) {
-                read(D::ChainPoints, c);
-                read(D::DerivedBase, id);
-                continue;
             }
             if (step.kind == K::InfluenceFold) {
                 if (revision.constraintDelta >= 0)
@@ -6727,23 +6711,6 @@ private:
                 bodyRevision = &_f.geometry->chains[size_t(index.first)]
                                     .revisions[size_t(index.second)];
                 layoutId = size_t(step.object);
-            } else if (step.kind == fb::StepKind::Derived &&
-                       _Has(_f.geometry->derivedIndex, step.object)) {
-                const auto &index =
-                    _f.geometry->derivedIndex[size_t(step.object)];
-                bodyRevision = _f.geometry->chains[size_t(index.first)]
-                                   .derived[size_t(index.second)]
-                                   .revision.get();
-                layoutId =
-                    _f.geometry->revisionIndex.size() + size_t(step.object);
-                if (bodyRevision &&
-                    (!require(fb::SlotDomain::Rest,
-                              bodyRevision->transformSlot) ||
-                     !require(fb::SlotDomain::Rest,
-                              bodyRevision->transformSpaceSlot) ||
-                     !require(fb::SlotDomain::Rest,
-                              bodyRevision->carrySpaceSlot)))
-                    return false;
             }
             if (bodyRevision && RigExecFormatIsKeyedRevision(*bodyRevision) &&
                 step.kind == fb::StepKind::RevisionChunk) {
@@ -9746,7 +9713,6 @@ private:
         _commitLast.assign(p.commits.size(), -1);
         _foldStep.assign(_revisions, -1);
         _staticStep.assign(_revisions, -1);
-        _derivedStep.assign(_derived, -1);
         for (const size_t i : _played) {
             const fb::RigExecWireStep &step = _f.steps[i];
             if (const int64_t record = _FrameRecordOf(step); record >= 0) {
@@ -9796,9 +9762,6 @@ private:
                 break;
             case fb::StepKind::RevisionStatic:
                 first(&_staticStep, step.object);
-                break;
-            case fb::StepKind::Derived:
-                first(&_derivedStep, step.object);
                 break;
             default:
                 break;
@@ -10006,8 +9969,7 @@ private:
     /// The phase tables of every revision, main ones then derived ones,
     /// chain-major as their ids; then that every step reading them
     /// declares what it reads: an InfluenceFold its revision's frame
-    /// records, a RevisionStatic its revision's point versions, and a
-    /// Derived step both.
+    /// records and a RevisionStatic its revision's point versions.
     bool _RevisionPhases()
     {
         const fb::RigExecWireDomainGeometry &g = *_f.geometry;
@@ -10026,8 +9988,7 @@ private:
         for (size_t c = 0; c < _chains; ++c) {
             const fb::RigExecWireChain &chain = g.chains[c];
             for (size_t d = 0; d < chain.derived.size(); ++d, ++id) {
-                if (!_RevisionTables(*chain.derived[d].revision,
-                                     _derivedStep[id], _derivedStep[id],
+                if (!_RevisionTables(*chain.derived[d].revision, -1, -1,
                                      "Derived", "Derived", {c, d, true})) {
                     return false;
                 }
@@ -10037,27 +9998,20 @@ private:
             const fb::RigExecWireStep &step = _f.steps[i];
             const bool fold = step.kind == fb::StepKind::InfluenceFold;
             const bool reads = step.kind == fb::StepKind::RevisionStatic;
-            const bool derived = step.kind == fb::StepKind::Derived;
             const fb::RigExecWireRevision *revision = nullptr;
             if ((fold || reads) && _Has(g.revisionIndex, step.object)) {
                 const RigExecWireIntPair &at =
                     g.revisionIndex[size_t(step.object)];
                 revision =
                     &g.chains[size_t(at.first)].revisions[size_t(at.second)];
-            } else if (derived && _Has(g.derivedIndex, step.object)) {
-                const RigExecWireIntPair &at =
-                    g.derivedIndex[size_t(step.object)];
-                revision = g.chains[size_t(at.first)]
-                               .derived[size_t(at.second)]
-                               .revision.get();
             }
             if (!revision) {
                 continue;
             }
-            if ((fold || derived) && !_DeclaresRecords(i, *revision)) {
+            if (fold && !_DeclaresRecords(i, *revision)) {
                 return false;
             }
-            if ((reads || derived) && !_DeclaresVersions(i, *revision)) {
+            if (reads && !_DeclaresVersions(i, *revision)) {
                 return false;
             }
         }
@@ -10127,7 +10081,7 @@ private:
                 }
             }
         }
-        if (records && fold < 0 && !RigExecFormatRunsAsOps(r)) {
+        if (records && fold < 0 && !row.derived && !RigExecFormatRunsAsOps(r)) {
             return _Bad(_RowText(row) + ": frame records with no " +
                         std::string(foldKind) + " step to read them");
         }
@@ -10206,7 +10160,7 @@ private:
                 bound = true;
             }
         }
-        if (bound && reader < 0) {
+        if (bound && reader < 0 && !row.derived) {
             return _Bad(_RowText(row) + ": point bindings with no " +
                         std::string(readerKind) + " step to read them");
         }
@@ -10762,7 +10716,6 @@ private:
     std::vector<int64_t> _commitLast;
     std::vector<int64_t> _foldStep;
     std::vector<int64_t> _staticStep;
-    std::vector<int64_t> _derivedStep;
 };
 
 } // namespace
@@ -11184,8 +11137,6 @@ _StepKindName(fb::StepKind kind)
         return "RevisionFuse";
     case fb::StepKind::ChainStatus:
         return "ChainStatus";
-    case fb::StepKind::Derived:
-        return "Derived";
     case fb::StepKind::ReservedFrameMatrix:
         return "ReservedFrameMatrix";
     case fb::StepKind::ReservedPropertyRevision:
@@ -11518,22 +11469,6 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
         }
         *out = text(geometry->chains[size_t(object)].target);
         return true;
-    case fb::StepKind::Derived: {
-        if (!geometry || !_Has(geometry->derivedIndex, object)) {
-            return false;
-        }
-        const RigExecWireIntPair &entry =
-            geometry->derivedIndex[size_t(object)];
-        if (!_Has(geometry->chains, entry.first) ||
-            !_Has(geometry->chains[size_t(entry.first)].derived,
-                  entry.second)) {
-            return false;
-        }
-        *out = text(geometry->chains[size_t(entry.first)]
-                        .derived[size_t(entry.second)]
-                        .target);
-        return true;
-    }
     }
     out->clear();
     return true;

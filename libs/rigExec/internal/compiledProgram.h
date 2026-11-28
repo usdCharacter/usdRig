@@ -974,7 +974,9 @@ enum class RigExecBakedStepKind {
     RevisionChunk,  ///< one vertex range of one revision
     RevisionFuse,   ///< one revision's applied decision and chain dirty bit
     ChainStatus,    ///< one chain's status sweep and published points
-    Derived,        ///< one derived target maintained from a chain
+    /// Never a step's kind: a derived target's op node keeps it as its
+    /// identity, its object a derivedIndex id.
+    Derived,
     /// Never a step's kind: a FrameMatrix op node keeps it as its identity,
     /// its object an index into frameRecords.
     FrameMatrix,
@@ -1020,7 +1022,6 @@ RigExecBakedIsGeometryStep(RigExecBakedStepKind kind)
     case RigExecBakedStepKind::RevisionChunk:
     case RigExecBakedStepKind::RevisionFuse:
     case RigExecBakedStepKind::ChainStatus:
-    case RigExecBakedStepKind::Derived:
         return true;
     default:
         return false;

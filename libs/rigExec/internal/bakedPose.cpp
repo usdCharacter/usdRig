@@ -4580,13 +4580,11 @@ RigExecBakedRequiredRestReads(const RigExecBakedProgramImpl &B,
             }
             break;
         }
-        case RigExecBakedStepKind::Derived: {
-            if (step.object < 0 || size_t(step.object) >= B.derivedIndex.size())
+        default: {
+            const int derived = RigExecBakedDerivedOf(B, step);
+            if (derived < 0 || size_t(derived) >= B.derivedIndex.size())
                 break;
-            const auto &[c, d] = B.derivedIndex[size_t(step.object)];
-            if (c < 0 || size_t(c) >= B.chains.size() || d < 0 ||
-                size_t(d) >= B.chains[size_t(c)].derived.size())
-                break;
+            const auto &[c, d] = B.derivedIndex[size_t(derived)];
             const RigExecBakedProgramImpl::GeomRevision &revision =
                 B.chains[size_t(c)].derived[size_t(d)].revision;
             rest(revision.transformSlot);
@@ -4594,8 +4592,6 @@ RigExecBakedRequiredRestReads(const RigExecBakedProgramImpl &B,
             rest(revision.carrySpaceSlot);
             break;
         }
-        default:
-            break;
         }
         for (const auto &[domain, slots] :
              {std::make_pair(RigExecBakedSlotDomain::Rest, &rests),

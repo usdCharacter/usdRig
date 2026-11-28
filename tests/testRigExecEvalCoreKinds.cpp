@@ -37,6 +37,13 @@ CheckOrdinals()
                               "ComposeSubtree") == 0);
             continue;
         }
+        // Ordinal 17 is a gap on the wire; derived target op nodes keep the
+        // baked name as their identity.
+        if (baked == RigExecBakedStepKind::Derived) {
+            CHECK(eval::StepKindName(kind)[0] == '\0');
+            CHECK(std::strcmp(RigExecBakedStepKindName(baked), "Derived") == 0);
+            continue;
+        }
         // Ordinal 10 is retired on the wire; VolumePlacement op nodes keep
         // the baked name as their identity.
         if (kind == eval::StepKind::ReservedVolumePlacements) {

@@ -112,12 +112,18 @@ Bindings(const RigExecBakedProgramImpl &B)
                     return int(s);
                 continue;
             }
+            if (kind == RigExecBakedStepKind::Derived) {
+                const int d = RigExecBakedDerivedOf(B, step);
+                if (d >= 0 &&
+                    size_t(B.derivedIndex[size_t(d)].first) == chain &&
+                    size_t(B.derivedIndex[size_t(d)].second) == index)
+                    return int(s);
+                continue;
+            }
             if (step.kind != kind || step.object < 0) {
                 continue;
             }
-            const auto [c, i] = kind == RigExecBakedStepKind::Derived
-                                    ? B.derivedIndex[size_t(step.object)]
-                                    : B.revisionIndex[size_t(step.object)];
+            const auto [c, i] = B.revisionIndex[size_t(step.object)];
             if (size_t(c) == chain && size_t(i) == index) {
                 return int(s);
             }

@@ -3597,9 +3597,6 @@ RigExecBakedValidateHeadReads(const RigExecBakedProgramImpl &B,
         case RigExecBakedStepKind::RevisionFuse:
             layout = size_t(step.object);
             break;
-        case RigExecBakedStepKind::Derived:
-            layout = B.revisionIndex.size() + size_t(step.object);
-            break;
         default:
             layoutReader = false;
             break;

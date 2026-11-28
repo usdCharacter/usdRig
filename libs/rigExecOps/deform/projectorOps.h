@@ -44,8 +44,11 @@ const rigExec::RigExecOpHandle &ShaderDials();
 // SurfaceProjector: BasePoints and Points (Vec3fArray), Counts and Indices
 // (IntArray); optional SourceBase and SourceFinal (Mat4d, together),
 // SourceSpaceBase and SourceSpaceFinal (together), SpaceFinal and
-// WorldToMesh (identity when unfed); Out (Mat4d). A ray that measures no
-// frame on the surface outputs the payload's shaderOffset; a surface or
+// WorldToMesh (identity when unfed); Out (Mat4d). RayOrigin, RayDirection,
+// RayUp (Vec3d), ShaderOffset (Mat4d) and Reproject (Bool), fed, replace the
+// payload's; Resolved (UInt), fed, says which of the source, source space
+// and rig space frames (bits 0, 1, 2) were measured this run. A ray that
+// measures no frame on the surface outputs the shader offset; a surface or
 // ray it cannot cast with fails the evaluation with the kernel's notes.
 const rigExec::RigExecPortHandle &SurfaceProjectorBasePoints();
 const rigExec::RigExecPortHandle &SurfaceProjectorPoints();
@@ -58,6 +61,12 @@ const rigExec::RigExecPortHandle &SurfaceProjectorSourceSpaceFinal();
 const rigExec::RigExecPortHandle &SurfaceProjectorSpaceFinal();
 const rigExec::RigExecPortHandle &SurfaceProjectorWorldToMesh();
 const rigExec::RigExecPortHandle &SurfaceProjectorOut();
+const rigExec::RigExecPortHandle &SurfaceProjectorRayOrigin();
+const rigExec::RigExecPortHandle &SurfaceProjectorRayDirection();
+const rigExec::RigExecPortHandle &SurfaceProjectorRayUp();
+const rigExec::RigExecPortHandle &SurfaceProjectorShaderOffset();
+const rigExec::RigExecPortHandle &SurfaceProjectorReproject();
+const rigExec::RigExecPortHandle &SurfaceProjectorResolved();
 
 // ShaderDials: Dials (DoubleArray), Out (Mat4d).
 const rigExec::RigExecPortHandle &ShaderDialsDials();

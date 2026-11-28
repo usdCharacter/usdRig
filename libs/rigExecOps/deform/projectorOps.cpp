@@ -27,6 +27,12 @@ RIGEXEC_DEFINE_PORT_HANDLE(SurfaceProjectorSourceSpaceFinal)
 RIGEXEC_DEFINE_PORT_HANDLE(SurfaceProjectorSpaceFinal)
 RIGEXEC_DEFINE_PORT_HANDLE(SurfaceProjectorWorldToMesh)
 RIGEXEC_DEFINE_PORT_HANDLE(SurfaceProjectorOut)
+RIGEXEC_DEFINE_PORT_HANDLE(SurfaceProjectorRayOrigin)
+RIGEXEC_DEFINE_PORT_HANDLE(SurfaceProjectorRayDirection)
+RIGEXEC_DEFINE_PORT_HANDLE(SurfaceProjectorRayUp)
+RIGEXEC_DEFINE_PORT_HANDLE(SurfaceProjectorShaderOffset)
+RIGEXEC_DEFINE_PORT_HANDLE(SurfaceProjectorReproject)
+RIGEXEC_DEFINE_PORT_HANDLE(SurfaceProjectorResolved)
 
 RIGEXEC_DEFINE_PORT_HANDLE(ShaderDialsDials)
 RIGEXEC_DEFINE_PORT_HANDLE(ShaderDialsOut)
@@ -103,24 +109,26 @@ ProjectorOne(const RigExecOpIo &io, const SurfaceProjectorPayload &p,
     const Mat4d *spaceBase = In<Mat4d>(io, SurfaceProjectorSourceSpaceBase());
     const Mat4d *spaceFinal = In<Mat4d>(io, SurfaceProjectorSourceSpaceFinal());
     rigExec::RigExecSurfaceProjectorInputs<Mat4d, Vec3d> in;
-    in.rayOrigin = p.rayOrigin;
-    in.rayDirection = p.rayDirection;
-    in.rayUp = p.rayUp;
-    in.shaderOffset = p.shaderOffset;
-    in.reproject = p.reproject;
+    in.rayOrigin = InOr(io, SurfaceProjectorRayOrigin(), p.rayOrigin);
+    in.rayDirection = InOr(io, SurfaceProjectorRayDirection(), p.rayDirection);
+    in.rayUp = InOr(io, SurfaceProjectorRayUp(), p.rayUp);
+    in.shaderOffset = InOr(io, SurfaceProjectorShaderOffset(), p.shaderOffset);
+    const uint8_t *reproject = In<uint8_t>(io, SurfaceProjectorReproject());
+    in.reproject = reproject ? *reproject != 0 : p.reproject;
+    const uint32_t resolved = InOr(io, SurfaceProjectorResolved(), uint32_t(7));
     in.sourceBase.SetIdentity();
     in.sourceFinal.SetIdentity();
     in.sourceSpaceBase.SetIdentity();
     in.sourceSpaceFinal.SetIdentity();
-    in.hasSource =
-        Pair(sourceBase, sourceFinal, &in.sourceBase, &in.sourceFinal);
+    in.hasSource = (resolved & 1) != 0 && Pair(sourceBase, sourceFinal,
+                                               &in.sourceBase, &in.sourceFinal);
     in.sourceSpaceNamed = p.sourceSpaceNamed;
     in.hasSourceSpace =
-        p.sourceSpaceNamed &&
+        p.sourceSpaceNamed && (resolved & 2) != 0 &&
         Pair(spaceBase, spaceFinal, &in.sourceSpaceBase, &in.sourceSpaceFinal);
     in.spaceNamed = p.spaceNamed;
     const Mat4d *space = In<Mat4d>(io, SurfaceProjectorSpaceFinal());
-    in.hasSpace = p.spaceNamed && space;
+    in.hasSpace = p.spaceNamed && (resolved & 4) != 0 && space;
     in.spaceFinal = space ? *space : Mat4d(1.0);
     in.worldToMesh = InOr(io, SurfaceProjectorWorldToMesh(), Mat4d(1.0));
 
@@ -267,6 +275,17 @@ const rigExec::RigExecPortDesc kProjectorPorts[] = {
      "worldToMesh"},
     {&SurfaceProjectorOut(), &rigExecStd::Mat4dType(), kRigExecPortOutput,
      "out"},
+    {&SurfaceProjectorRayOrigin(), &rigExecStd::Vec3dType(), kOptional,
+     "rayOrigin"},
+    {&SurfaceProjectorRayDirection(), &rigExecStd::Vec3dType(), kOptional,
+     "rayDirection"},
+    {&SurfaceProjectorRayUp(), &rigExecStd::Vec3dType(), kOptional, "rayUp"},
+    {&SurfaceProjectorShaderOffset(), &rigExecStd::Mat4dType(), kOptional,
+     "shaderOffset"},
+    {&SurfaceProjectorReproject(), &rigExecStd::BoolType(), kOptional,
+     "reproject"},
+    {&SurfaceProjectorResolved(), &rigExecStd::UIntType(), kOptional,
+     "resolved"},
 };
 
 const rigExec::RigExecPortDesc kDialPorts[] = {

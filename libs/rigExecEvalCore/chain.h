@@ -1,6 +1,6 @@
 // The revision-chain step bodies the baked program and .rigexec playback
 // share: ChainInputs, InfluenceFold, RevisionStatic, RevisionChunk,
-// RevisionFuse, ChainStatus and Derived, plus the paired skip switch and
+// RevisionFuse and ChainStatus, plus the paired skip switch and
 // the chain helpers both front ends used to carry twice -- base-group
 // publication, group resolution, point-version resolution, partition
 // adoption, point-bit equality and the moved-points copy
@@ -12,9 +12,9 @@
 // GateDefault and GateRevision stay core-adapter Build functions and are
 // never ported here; the gate predicate itself is gate.h's, not this
 // header's. The weight-field overlay publication and the revisionsBuilt
-// counting stay adapter-local, as host.h records. A GPU chain's Derived
-// deferral to the publication boundary and its GPU fuse stay with the
-// baked adapter around the shared bodies; discardable probes stay native.
+// counting stay adapter-local, as host.h records. A GPU chain's fuse stays
+// with the baked adapter around the shared bodies; discardable probes stay
+// native.
 //
 // Each host borrows compiled partitions and packet views for one scheduled
 // step; state publishes only through the graph-owned output slots.
@@ -52,7 +52,6 @@ enum ChainStepDetail : int32_t {
     kChainDetailNoChunk = 3,
     kChainDetailFold = 4,
     kChainDetailChunk = 5,
-    kChainDetailNoDerived = 6,
     kChainDetailPointCount = 7
 };
 
@@ -892,32 +891,6 @@ RunChainStatusStep(Host &host, const StepRef &step)
     return {Outcome::Applied, kNoStepDetail};
 }
 
-/// Derived: a surface projector's matrix target, measured from the chain's
-/// published points. Normals and extent run as op nodes.
-template <class Host>
-StepResult
-RunDerivedStep(Host &host, const StepRef &step)
-{
-    static_assert(IsBoundHost<Host>::value, "chain Host is not bound");
-    size_t chain = 0, derived = 0;
-    if (!host.inputs().derivedIndexForObject(step.object, &chain, &derived)) {
-        return {Outcome::Invalid, kChainDetailNoDerived};
-    }
-    host.state().captureDerivedPublished(chain, derived);
-    host.state().prepareDerivedBase(chain, derived);
-    if (!host.inputs().chainHasBase(chain) ||
-        !host.state().derivedHasBase(chain, derived)) {
-        host.state().noteDerivedEarlyVersion(chain, derived);
-        return {Outcome::Held, kNoStepDetail};
-    }
-    host.state().adoptDerivedLayout(chain, derived);
-    if (!host.state().derivedIsMatrix(chain, derived) ||
-        !host.state().runDerivedMatrix(chain, derived)) {
-        return {Outcome::Invalid, kChainDetailNoDerived};
-    }
-    return {Outcome::Applied, kNoStepDetail};
-}
-
 /// The paired skip switch: the same per-kind flag clears on both front
 /// ends, publishing nothing fabricated.
 template <class Host>
@@ -930,14 +903,6 @@ RunSkipGeometryStep(Host &host, const StepRef &step)
         size_t chain = 0;
         if (host.inputs().chainIndexForObject(step.object, &chain)) {
             host.state().skipChainInputs(chain);
-        }
-        return;
-    }
-    case StepKind::Derived: {
-        size_t chain = 0, derived = 0;
-        if (host.inputs().derivedIndexForObject(step.object, &chain,
-                                                &derived)) {
-            host.state().skipDerived(chain, derived);
         }
         return;
     }
@@ -970,7 +935,7 @@ RunSkipGeometryStep(Host &host, const StepRef &step)
 
 /// The one geometry-step dispatch for the revision chain: ChainInputs,
 /// InfluenceFold, RevisionStatic, RevisionChunk, RevisionFuse,
-/// ChainStatus and Derived. Every other kind answers Invalid here.
+/// and ChainStatus. Every other kind answers Invalid here.
 template <class Host>
 StepResult
 RunGeometryStep(Host &host, const StepRef &step)
@@ -989,8 +954,6 @@ RunGeometryStep(Host &host, const StepRef &step)
         return RunRevisionFuseStep<Host>(host, step);
     case StepKind::ChainStatus:
         return RunChainStatusStep<Host>(host, step);
-    case StepKind::Derived:
-        return RunDerivedStep<Host>(host, step);
     default:
         return {Outcome::Invalid, kNoStepDetail};
     }

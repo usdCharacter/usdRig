@@ -40,7 +40,6 @@ _RrPublishedGeometryKind(RigExecWireStepKind kind)
     case RigExecWireStepKind::RevisionChunk:
     case RigExecWireStepKind::RevisionFuse:
     case RigExecWireStepKind::ChainStatus:
-    case RigExecWireStepKind::Derived:
         return true;
     default:
         return false;

@@ -30,7 +30,6 @@ _RrIsGeometryKind(RigExecWireStepKind kind)
     case RigExecWireStepKind::RevisionChunk:
     case RigExecWireStepKind::RevisionFuse:
     case RigExecWireStepKind::ChainStatus:
-    case RigExecWireStepKind::Derived:
     case RigExecWireStepKind::ChainInputs:
         return true;
     default:

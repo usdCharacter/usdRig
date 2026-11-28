@@ -2736,22 +2736,15 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
             B.derivedIndex.emplace_back(int(c), int(d));
             derived.revision.influences.assign(
                 derived.revision.influenceSlots.size(), GfMatrix4d(1.0));
-            // Normals and extent run as op nodes keeping the Derived
-            // identity, numbered after every revision's weight field.
-            const bool op = !derived.matrixTarget;
-            if (op)
-                derivedOps.push_back(int(B.steps.size()));
+            // An op node keeping the Derived identity, numbered after every
+            // revision's weight field.
+            derivedOps.push_back(int(B.steps.size()));
             RigExecBakedStep &step =
-                AddGeometryStep(&B,
-                                op ? RigExecBakedStepKind::OpNode
-                                   : RigExecBakedStepKind::Derived,
-                                id);
-            step.maxDiagnostics =
-                op ? 1 : derived.revision.binding.phases.size() + 1;
-            // Final chain points: recomputeNormals and recomputeExtent
-            // describe the geometry as published. The
-            // target's own authored base is prologue state, read beside the
-            // chain's.
+                AddGeometryStep(&B, RigExecBakedStepKind::OpNode, id);
+            step.maxDiagnostics = 1;
+            // Final chain points: a derived target describes the geometry
+            // as published. The target's own authored base is prologue
+            // state, read beside the chain's.
             step.reads.push_back(
                 RigExecBakedOne(RigExecBakedSlotDomain::ChainPoints, int(c)));
             step.reads.push_back(
@@ -4371,18 +4364,6 @@ struct BakedChainInputs {
         return *chain < B->chains.size() &&
                *revision < B->chains[*chain].revisions.size();
     }
-    bool derivedIndexForObject(int32_t object, size_t *chain,
-                               size_t *derived) const
-    {
-        if (object < 0 || size_t(object) >= B->derivedIndex.size()) {
-            return false;
-        }
-        const auto &index = B->derivedIndex[size_t(object)];
-        *chain = size_t(index.first);
-        *derived = size_t(index.second);
-        return *chain < B->chains.size() &&
-               *derived < B->chains[*chain].derived.size();
-    }
     bool chainHasBase(size_t chain) const
     {
         return B->chains[chain].haveBase;
@@ -4401,7 +4382,6 @@ struct BakedChainState {
     RigExecBakedProgramImpl *B = nullptr;
     RigExecBakedStep *step = nullptr;
     UsdTimeCode time;
-    VtVec3fArray derivedPublished;
     std::vector<GfVec3f> versionScratch;
     using Chain = RigExecBakedProgramImpl::GeomChain;
     using Revision = RigExecBakedProgramImpl::GeomRevision;
@@ -5069,52 +5049,9 @@ struct BakedChainState {
         c.result.swap(c.spare);
         c.haveResult = true;
     }
-    void captureDerivedPublished(size_t chain, size_t derived)
-    {
-        derivedPublished = chainAt(chain).derived[derived].result;
-    }
-    void prepareDerivedBase(size_t chain, size_t derived)
-    {
-        RigExecBakedPrepareDerivedBase(&chainAt(chain).derived[derived], step);
-    }
-    bool derivedHasBase(size_t chain, size_t derived)
-    {
-        return chainAt(chain).derived[derived].haveBase;
-    }
-    void adoptDerivedLayout(size_t chain, size_t derived)
-    {
-        RigExecBakedAdoptRevisionLayout(
-            &chainAt(chain).derived[derived].revision);
-    }
-    bool derivedIsMatrix(size_t chain, size_t derived)
-    {
-        return chainAt(chain).derived[derived].matrixTarget;
-    }
-    bool runDerivedMatrix(size_t chain, size_t derived)
-    {
-        Chain &c = chainAt(chain);
-        auto &d = c.derived[derived];
-        step->counters.revisionsBuilt = 1;
-        d.haveMatrix = RigExecBakedRunProjectorTarget(
-            *B, c, d.revision, &d.matrix, &step->diagnostics);
-        d.haveResult = true;
-        step->counters.chainsBuilt = 1;
-        return true;
-    }
-    void noteDerivedEarlyVersion(size_t chain, size_t derived)
-    {
-        auto &d = chainAt(chain).derived[derived];
-        if (!SamePoints(derivedPublished, d.result)) {
-            ++d.resultVersion;
-        }
-    }
     void skipChainInputs(size_t chain)
     {
         chainAt(chain).baseDirty = false;
-    }
-    void skipDerived(size_t chain, size_t derived)
-    {
-        chainAt(chain).derived[derived].revision.influencesChanged = false;
     }
     void skipInfluenceFold(size_t chain, size_t revision)
     {
@@ -5788,17 +5725,6 @@ RigExecBakedSelectWindowDevices(RigExecBakedProgramImpl *program)
 
 namespace {
 
-// A derived target's step: its op node, or a projector's Derived step.
-void
-RunDerivedTarget(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
-                 UsdTimeCode time)
-{
-    if (step->kind == RigExecBakedStepKind::OpNode)
-        RigExecBakedRunOpStep(&B, step);
-    else
-        RigExecBakedRunGeometryStep(&B, step, time);
-}
-
 // The boundary half of a device revision (RigExecBakedSelectWindowDevices):
 // the window its chunk body captured, solved on the device -- the CPU kernel
 // when none solves it -- through the chunk's own kernel runner, published as
@@ -5864,7 +5790,7 @@ ResolveWindowDevices(RigExecBakedProgramImpl &B, UsdTimeCode time)
     for (const int i : derived) {
         RigExecBakedStep &step = B.steps[size_t(i)];
         step.diagnostics.clear();
-        RunDerivedTarget(B, &step, time);
+        RigExecBakedRunOpStep(&B, &step);
     }
 }
 
@@ -6014,11 +5940,11 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time)
                        B.chains[c].gpuDerivedSteps.end());
     }
     B.gpuBoundary = true;
-    const auto runDerived = [&B, &derived, time](size_t begin, size_t end) {
+    const auto runDerived = [&B, &derived](size_t begin, size_t end) {
         for (size_t k = begin; k < end; ++k) {
             RigExecBakedStep &step = B.steps[size_t(derived[k])];
             step.diagnostics.clear();
-            RunDerivedTarget(B, &step, time);
+            RigExecBakedRunOpStep(&B, &step);
         }
     };
     if (derived.size() > 1 && RigExecParallelEvaluationEnabled() &&
@@ -6065,18 +5991,6 @@ RigExecBakedRunGeometryStep(RigExecBakedProgramImpl *program,
                             RigExecBakedStep *step, UsdTimeCode time)
 {
     RigExecBakedProgramImpl &B = *program;
-    // A GPU chain's Derived points arrive at the publication boundary,
-    // which runs this step then (RigExecBakedResolveGpuChains); the
-    // deferral stays with this adapter around the shared body.
-    if (step->kind == RigExecBakedStepKind::Derived && step->object >= 0 &&
-        size_t(step->object) < B.derivedIndex.size()) {
-        const auto &[chainIndex, derivedIndex] =
-            B.derivedIndex[size_t(step->object)];
-        if (size_t(chainIndex) < B.chains.size() &&
-            B.chains[size_t(chainIndex)].gpu && !B.gpuBoundary) {
-            return;
-        }
-    }
     // A GPU-owned fuse makes its status decision without points here;
     // the boundary translates the chain from it.
     if (step->kind == RigExecBakedStepKind::RevisionFuse && step->object >= 0 &&
@@ -6393,29 +6307,6 @@ RigExecBakedProjectorFrames(
         frames.resolved[k] = true;
     }
     return frames;
-}
-
-bool
-RigExecBakedRunProjectorTarget(const RigExecBakedProgramImpl &B,
-                               const RigExecBakedProgramImpl::GeomChain &chain,
-                               RigExecBakedProgramImpl::GeomRevision &revision,
-                               GfMatrix4d *matrix,
-                               std::vector<std::string> *diagnostics)
-{
-    RigExecRevisionLeafView view;
-    view.decl = &revision.leaves.decl;
-    view.values = &RigExecBakedResolvePathLeaves(B, revision.leaves);
-    RigExecProjectorReads reads;
-    RigExecReadProjectorTargetFromLeaves(revision.op, revision.binding, view,
-                                         &reads);
-    return RigExecRunGeometryMatrix(
-        revision.op, revision.binding, RigExecBakedProjectorFrames(B, revision),
-        reads,
-        revision.surfaceCache.PointSamples(false, chain.lastBase.cdata(),
-                                           chain.lastBase.size()),
-        revision.surfaceCache.PointSamples(true, chain.result.cdata(),
-                                           chain.result.size()),
-        revision.moverPathText, matrix, diagnostics, &revision.surfaceCache);
 }
 
 void
@@ -7633,9 +7524,6 @@ RigExecBakedDeclareLayoutReads(RigExecBakedProgramImpl *program)
         case RigExecBakedStepKind::RevisionChunk:
         case RigExecBakedStepKind::RevisionFuse:
             r = size_t(step.object);
-            break;
-        case RigExecBakedStepKind::Derived:
-            r = B.revisionIndex.size() + size_t(step.object);
             break;
         case RigExecBakedStepKind::OpChainHead: {
             // A Range skin member's weights come from its layout operation.

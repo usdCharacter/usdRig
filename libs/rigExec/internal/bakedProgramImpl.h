@@ -3191,14 +3191,14 @@ std::string RigExecBakedSolverFailure(const RigExecBakedProgramImpl &B,
 /// node computes, or -1.
 int RigExecBakedDerivedOf(const RigExecBakedProgramImpl &B,
                           const RigExecBakedStep &step);
-/// The op nodes of the Derived origins, each numbered its origin: its
-/// chain's final points, widths and topology looked up per frame (the
-/// topology's element counts are fixed per compiled rig), its value stored
-/// in its target.
+/// The op nodes of the Derived origins, each numbered its origin: normals,
+/// extent, a surface projector or shader dials, their inputs looked up per
+/// frame (topology element counts are fixed per compiled rig), the value
+/// stored in the target.
 bool RigExecBakedAddDerivedOps(const RigExecBakedProgramImpl &B,
                                RigExecRigDescBuilder *builder,
                                eval::OpStepLayout *layout, std::string *error);
-/// Resolves a DerivedInput lookup; the points are lent in place.
+/// Resolves a DerivedInput lookup; arrays are lent in place.
 bool RigExecBakedLookUpDerived(RigExecBakedProgramImpl &B, uint32_t index,
                                const eval::OpLookup &lookup,
                                const RigExecTypeDesc &type, void *value,
@@ -4857,17 +4857,6 @@ bool RigExecBakedVerifyConesRequested();
 RigExecSurfaceProjectorFrames RigExecBakedProjectorFrames(
     const RigExecBakedProgramImpl &B,
     const RigExecBakedProgramImpl::GeomRevision &revision);
-
-/// One projector target of \p chain, run against its authored base and
-/// final points over the reads its path leaves hold
-/// (RigExecReadProjectorTargetFromLeaves): what the live and frozen Derived
-/// steps do for a matrix target. Reads no stage.
-bool
-RigExecBakedRunProjectorTarget(const RigExecBakedProgramImpl &B,
-                               const RigExecBakedProgramImpl::GeomChain &chain,
-                               RigExecBakedProgramImpl::GeomRevision &revision,
-                               GfMatrix4d *matrix,
-                               std::vector<std::string> *diagnostics);
 
 /// The step graph, for this library's own compile, schedule and replay code.
 /// The program keeps the graph private; only this route reaches it, and this

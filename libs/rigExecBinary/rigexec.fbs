@@ -135,9 +135,9 @@ enum StepKind : ubyte {
   ReservedVolumePlacements,
   /// Reserved. Open refuses it.
   ReservedWeightPacket, InfluenceFold,
-  RevisionStatic, RevisionChunk, RevisionFuse, ChainStatus, Derived,
+  RevisionStatic, RevisionChunk, RevisionFuse, ChainStatus,
   /// Reserved. Open refuses it.
-  ReservedFrameMatrix,
+  ReservedFrameMatrix = 18,
   /// Reserved. Open refuses it.
   ReservedPropertyRevision,
   /// Reserved. Open refuses it.
@@ -2044,7 +2044,11 @@ table OpLookup {
   /// 90 (format 68): input `read` (OpDerivedRead) of derived target
   /// `object` (geometry.derived_index): 0 its chain's published points, 1
   /// the widths an extent pads by, 2 and 3 its mesh's face counts and
-  /// indices.
+  /// indices, 4 its chain's authored points, 5 a projector's world-to-mesh
+  /// matrix, 6 and 7 the base and final world frames of its provider
+  /// `part` (0 source, 1 source space, 2 rig space), 8 the mask of those
+  /// resolved, 9 to 13 its ray origin, direction and up, shader offset and
+  /// reproject flag, 14 a shader's dials.
   source: ubyte;
   object: uint;
   part: int = -1;
@@ -2095,7 +2099,7 @@ table OpHostOutput {
   /// its aggregate and its commit's outputs; 61 (format 55): whether 2D
   /// skeleton solver `object` solved in its plane.
   /// 90 (format 68): derived target `object`'s recomputed normals or
-  /// extent, from its RecomputeNormals or RecomputeExtent node.
+  /// extent, or its projector or shader dials matrix, from its node.
   /// 4 (format 42): a range chain member's output, group by group, into
   /// the vertex groups of revision `object` (geometry.revision_index), the
   /// groups its OpChain.writes names. 6 (format 44): the looked-up

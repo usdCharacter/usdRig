@@ -3617,9 +3617,6 @@ TestStepLabels()
     label("ChainStatus /Rig/Mesh.points", [](RigExecWireFile &f) {
         _RegionStep(f, 0).kind = StepKind::ChainStatus;
     });
-    label("Derived /Rig/Mesh.points", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::Derived;
-    });
     label("InfluenceFold 3", [](RigExecWireFile &f) {
         _RegionStep(f, 0).kind = StepKind::InfluenceFold;
         _RegionStep(f, 0).object = 3;
@@ -3930,34 +3927,6 @@ TestPhaseTables()
         version(file);
         accepted("version read", file);
     }
-    // A derived target reading its chain's published points.
-    const auto derivedReader = [](F &f) {
-        fb::RigExecWireRevision &d = *f.geometry->chains[0].derived[0].revision;
-        RigExecWireReadPhase final;
-        final.kind = uint8_t(fb::ReadPhaseKind::Final);
-        d.binding->phaseInputs = {_pMeshPoints};
-        d.binding->phases = {final};
-        RigExecWirePointsBinding published;
-        published.inputPath = _pMeshPoints;
-        published.phase = final;
-        published.candidates = {fb::PointVersion(0, 1)};
-        published.finalRead = true;
-        published.diagnoseMiss = true;
-        d.pointBindings = {published};
-        fb::RigExecWireStep step;
-        step.kind = fb::StepKind::Derived;
-        step.object = 0;
-        step.reads = {fb::SlotRange(fb::SlotDomain::ChainPoints, 0, 1)};
-        step.writes = {fb::SlotRange(fb::SlotDomain::DerivedOut, 0, 1)};
-        _AppendStep(f, std::move(step));
-        _DeclareFixtureStageFrames(f);
-    };
-    {
-        F file = _PhaseFile();
-        derivedReader(file);
-        accepted("derived reader", file);
-    }
-
     int cases = 0;
     const auto expect = [&](const char *name, const std::string &text,
                             const std::function<F()> &make) {
@@ -4274,13 +4243,6 @@ TestPhaseTables()
                                                      fb::SlotDomain::ChainDirty;
                                           }),
                            reads.end());
-           }));
-    expect("derived reader without its ChainPoints read",
-           "step 6 (Derived /Rig/Mesh.points) does not declare ChainPoints[0] "
-           "for /Rig/Mesh.points",
-           phased([&](F &f) {
-               derivedReader(f);
-               _RegionStep(f, 6).reads.clear();
            }));
     expect("bindings with no reader",
            "geometry.chains[0].revisions[0]: point bindings with no "

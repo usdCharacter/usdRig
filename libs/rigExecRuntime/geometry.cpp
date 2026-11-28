@@ -27,9 +27,7 @@
 #include "rigExecMath/deltaMushKernel.h"
 #include "rigExecMath/deltaMushSettings.h"
 #include "rigExecMath/latticeKernel.h"
-#include "rigExecMath/meshBoundsKernel.h"
 #include "rigExecMath/moverTransformKernel.h"
-#include "rigExecMath/normalsLayoutKernel.h"
 #include "rigExecMath/pointBlocks.h"
 #include "rigExecMath/skinAcceptance.h"
 #include "rigExecMath/pointRanges.h"
@@ -176,16 +174,8 @@ RrGeoKindToken(int op)
         return SchemaValueText::wire;
     case RrGeoOpEmitGuidePoints:
         return "emitGuidePoints";
-    case RrGeoOpRecomputeNormals:
-        return "recomputeNormals";
-    case RrGeoOpRecomputeExtent:
-        return "recomputeExtent";
     case RrGeoOpExternal:
         return "external";
-    case RrGeoOpSurfaceProjector:
-        return "surfaceProjector";
-    case RrGeoOpShaderDials:
-        return "shaderDials";
     default:
         return nullptr;
     }
@@ -941,23 +931,6 @@ RrGeoTransportSurfaceOffsets(const std::vector<RrVec3f> &rest,
         rest, posed, faceCounts, faceIndices, deltas, out);
 }
 
-std::vector<RrVec3f>
-RrGeoComputeVertexNormals(const std::vector<RrVec3f> &points,
-                          const std::vector<int> &faceVertexCounts,
-                          const std::vector<int> &faceVertexIndices)
-{
-    return RigExecComputeMeshVertexNormalsKernel(points, faceVertexCounts,
-                                                 faceVertexIndices);
-}
-
-std::vector<RrVec3f>
-RrGeoComputeExtent(const std::vector<RrVec3f> &points,
-                   const std::vector<float> &widths)
-{
-    return RigExecComputeExtentKernel(points.data(), points.size(),
-                                      widths.data(), widths.size());
-}
-
 /// EvalCore's skin bodies (rigExecEvalCore/skin.h) over the runtime's
 /// numbers: the SIMD blend and narrowed rows are the SSE2 kernels above,
 /// the split is the dual-quaternion kernel palette.
@@ -1318,47 +1291,6 @@ RrGeoApplyBlendShapeKernel(
 }
 
 bool
-RrGeoApplyDerivedKernel(int op, const RrGeoMoverParameters &p,
-                        std::vector<RrVec3f> *pts,
-                        size_t expectedCount = SIZE_MAX)
-{
-    const bool extent = op == RrGeoOpRecomputeExtent;
-    std::vector<RrVec3f> values =
-        extent ? RrGeoComputeExtent(p.auxPoints, p.widths)
-               : RrGeoComputeVertexNormals(p.auxPoints, p.topologyCounts,
-                                           p.topologyIndices);
-    if (values.empty() || (extent && values.size() != 2)) {
-        return false;
-    }
-    if (!extent &&
-        !RigExecLayoutNormals(&values, p.topologyIndices.data(),
-                              p.topologyIndices.size(), p.normalsPerCorner,
-                              p.normalsLeftHanded)) {
-        return false;
-    }
-
-    if ((expectedCount == SIZE_MAX ? pts->size() : expectedCount) !=
-        values.size()) {
-        return false;
-    }
-    if (RrGeoEnvelopeIsFullStrength(p.weights)) {
-        *pts = std::move(values);
-        return true;
-    }
-    std::vector<float> envelope;
-    if (!p.weights.ResolveAll(values.size(), &envelope)) {
-        return false;
-    }
-
-    for (size_t i = 0; i < values.size(); ++i) {
-        (*pts)[i] = RigExecBlendEnvelope((*pts)[i], values[i], envelope[i]);
-    }
-    return true;
-}
-
-// The ops RrGeoRunRevisionKernel blends back over the entering points
-// afterwards: the shared predicate (rigExecEvalCore/envelope.h).
-bool
 RrGeoRevisionTakesSeparateBlend(int op, const RrGeoWeightPacket &w)
 {
     return eval::RevisionTakesSeparateBlend(op, RrGeoEnvelopeView(w));
@@ -1565,9 +1497,6 @@ RrGeoApplyRevisionKernel(
     }
     case RrGeoOpBlendShape:
         return RrGeoApplyBlendShapeKernel(p, pts, surfaceCache);
-    case RrGeoOpRecomputeNormals:
-    case RrGeoOpRecomputeExtent:
-        return RrGeoApplyDerivedKernel(op, p, pts);
     }
     return false;
 }
@@ -1913,9 +1842,10 @@ struct RrGeometryScratch {
         bool baseDirty = false;
         uint32_t createdCount = 0;
         uint32_t scheduleCount = 0;
-        // A derived node's widths or topology, read this run.
+        // A derived node's widths, topology or dials, read this run.
         std::vector<float> widths;
         std::vector<int> counts, indices;
+        std::vector<double> dials;
     };
 
     // The program's path-read table (RrProgram::pathReads), whose read rows
@@ -3680,11 +3610,8 @@ RrGeoAssembleDefaultWeight(const RrGeoAssembleInputs &in)
 }
 
 RrGeoWeightPacket
-RrGeoAssembleEnvelope(const RrGeoAssembleInputs &in, bool synthesizedDerived)
+RrGeoAssembleEnvelope(const RrGeoAssembleInputs &in)
 {
-    if (synthesizedDerived) {
-        return RrGeoWeightPacket::Constant(1.0f);
-    }
     if (in.wire->weightObject >= 0 &&
         size_t(in.wire->weightObject) <
             in.program->store.weightPackets.size()) {
@@ -3967,7 +3894,7 @@ RrGeoAssembleSkin(const RrGeoAssembleInputs &in, RrGeoMoverParameters *params)
     if (in.wire->moverPrim == 0 || table.empty()) {
         return;
     }
-    params->weights = RrGeoAssembleEnvelope(in, false);
+    params->weights = RrGeoAssembleEnvelope(in);
     if (!params->weights.valid) {
         return;
     }
@@ -4002,29 +3929,6 @@ RrGeoAssembleBlendShape(const RrGeoAssembleInputs &in,
     // runtime cannot replay it.
     params->blendSurfaceFrame = false;
     params->valid = !params->blendDeltas.empty();
-}
-
-void
-RrGeoAssembleDerived(const RrGeoAssembleInputs &in, std::vector<RrVec3f> &&base,
-                     bool recomputeExtent, RrGeoMoverParameters *params)
-{
-    params->auxPoints = std::move(base);
-    RrGeoReadIntArray(in.program, in.scratch,
-                      RrGeoBindingRead(in, RrGeoBindTopologyCounts),
-                      &params->topologyCounts);
-    RrGeoReadIntArray(in.program, in.scratch,
-                      RrGeoBindingRead(in, RrGeoBindTopologyIndices),
-                      &params->topologyIndices);
-    if (recomputeExtent) {
-        RrGeoReadFloatArray(in.program, in.scratch,
-                            RrGeoBindingRead(in, RrGeoBindWidths),
-                            &params->widths);
-    } else {
-        params->normalsPerCorner = in.wire->binding->normalsPerCorner;
-        params->normalsLeftHanded = in.wire->binding->normalsLeftHanded;
-    }
-    params->valid = !params->auxPoints.empty() &&
-                    (recomputeExtent || !params->topologyCounts.empty());
 }
 
 // A plugin mover's packet: its playback state, the frame bytes of the
@@ -4196,15 +4100,13 @@ RrGeoAssembleRevision(const RrGeoAssembleInputs &in)
         RrGeoAssembleSkin(in, &params);
         return params;
     }
-    const bool synthesizedDerived =
-        op == RrGeoOpRecomputeNormals || op == RrGeoOpRecomputeExtent;
     params.kind = RrGeoKindToken(op);
-    params.enabled = synthesizedDerived ? true : RrGeoAssembleEnabled(in);
+    params.enabled = RrGeoAssembleEnabled(in);
     if (!params.enabled) {
         params.valid = true;
         return params;
     }
-    params.weights = RrGeoAssembleEnvelope(in, synthesizedDerived);
+    params.weights = RrGeoAssembleEnvelope(in);
     if (!params.weights.valid) {
         return params;
     }
@@ -4216,12 +4118,6 @@ RrGeoAssembleRevision(const RrGeoAssembleInputs &in)
     switch (op) {
     case RrGeoOpBlendShape:
         RrGeoAssembleBlendShape(in, base, &params);
-        break;
-    case RrGeoOpRecomputeNormals:
-        RrGeoAssembleDerived(in, std::move(base), false, &params);
-        break;
-    case RrGeoOpRecomputeExtent:
-        RrGeoAssembleDerived(in, std::move(base), true, &params);
         break;
     case RrGeoOpExternal:
         RrGeoAssembleExternal(in, &params);
@@ -4769,125 +4665,6 @@ RrPrologueGeometry(RrProgram *program,
 
 namespace {
 
-// A surface projector target, as RigExecRunProjectorTarget runs it on the
-// USD side: the providers' world frames out of the rest frames and the
-// base and final matrix tables, the recorded settings and dials, and the
-// shared kernel on the chain's authored and final points.
-bool
-RrGeoRunProjectorTarget(RrProgram *program, RrGeometryScratch *scratch,
-                        size_t chainIndex, const RigExecWireRevision &wire,
-                        const RrGeometryScratch::Revision &rev, size_t object,
-                        RrStepOutput *output)
-{
-    RrStore &store = program->store;
-    if (object >= store.derivedPublish.size()) {
-        return false;
-    }
-    RrDerivedPublish &publish = store.derivedPublish[object];
-    publish.matrixTarget = true;
-    publish.haveMatrix = false;
-    publish.haveBase = true;
-    output->counters.revisionsBuilt = 1;
-    output->counters.chainsBuilt = 1;
-    if (wire.op == RrGeoOpShaderDials) {
-        std::vector<double> dials;
-        dials.reserve(wire.shaderDials.size());
-        for (size_t k = 0; k < wire.shaderDials.size(); ++k) {
-            RrGeoRead dial;
-            dial.owner = &rev;
-            dial.path = wire.shaderDials[k];
-            dial.row = k < rev.dialRead.size() ? rev.dialRead[k] : -1;
-            dials.push_back(RrGeoReadDouble(program, scratch, dial, 0.0));
-        }
-        publish.matrix = RigExecPackShaderDialsT<RrMat4d>(dials);
-        publish.haveMatrix = true;
-        return true;
-    }
-    const auto vec = [&](RrGeoAttr attr, const RrVec3d &fallback) {
-        const auto read = RrGeoPathRead(scratch, RrGeoAttrRead(rev, attr));
-        if (read && read->tag == RrPathValue::Tag::Vec3d) {
-            return RrVec3d(read->vec[0], read->vec[1], read->vec[2]);
-        }
-        return fallback;
-    };
-    RigExecSurfaceProjectorInputs<RrMat4d, RrVec3d> in;
-    in.rayOrigin = vec(RrGeoAttrRayOrigin, RrVec3d(0.0, 0.0, 0.0));
-    in.rayDirection = vec(RrGeoAttrRayDirection, RrVec3d(0.0, 0.0, 1.0));
-    in.rayUp = vec(RrGeoAttrRayUp, RrVec3d(0.0, 1.0, 0.0));
-    in.shaderOffset.SetIdentity();
-    if (const auto read =
-            RrGeoPathRead(scratch, RrGeoAttrRead(rev, RrGeoAttrShaderOffset))) {
-        if (read->tag == RrPathValue::Tag::Matrix4d) {
-            for (int i = 0; i < 4; ++i) {
-                for (int j = 0; j < 4; ++j) {
-                    in.shaderOffset[i][j] = read->matrix[size_t(i * 4 + j)];
-                }
-            }
-        }
-    }
-    in.reproject = RrGeoReadToken(program, scratch,
-                                  RrGeoAttrRead(rev, RrGeoAttrProjectionMode),
-                                  "material") == "reproject";
-    for (int i = 0; i < 4; ++i) {
-        for (int j = 0; j < 4; ++j) {
-            in.worldToMesh[i][j] = wire.meshWorldInverse[size_t(i * 4 + j)];
-        }
-    }
-    // Providers: transform, transformSpace and carry slots, each a world
-    // frame as rest * computeMatrix at base and at final.
-    const RrPoseScratch *pose = runtimePoseDetail::_RrScratch(program);
-    const int32_t slots[3] = {wire.transformSlot, wire.transformSpaceSlot,
-                              wire.carrySpaceSlot};
-    // Named means slotted: the bake refuses a named provider it cannot
-    // give a slot, so the two are the same set here.
-    const bool named[3] = {slots[0] >= 0, slots[1] >= 0, slots[2] >= 0};
-    bool resolved[3] = {false, false, false};
-    RrMat4d base[3], fin[3];
-    for (int k = 0; k < 3; ++k) {
-        base[k].SetIdentity();
-        fin[k].SetIdentity();
-        const int32_t slot = slots[k];
-        if (!named[k] || !pose || size_t(slot) >= pose->restFrames.size() ||
-            size_t(slot) >= store.baseMatrix.size() ||
-            size_t(slot) >= store.finalMatrix.size() ||
-            !pose->restFrames[size_t(slot)].IsValid()) {
-            continue;
-        }
-        RrMat4d rest;
-        rest.SetIdentity();
-        RrPointsToMatrix(RrIdentityLandmarks(),
-                         pose->restFrames[size_t(slot)].points, &rest);
-        base[k] = rest * store.baseMatrix[size_t(slot)];
-        fin[k] = rest * store.finalMatrix[size_t(slot)];
-        resolved[k] = true;
-    }
-    in.hasSource = named[0] && resolved[0];
-    in.sourceBase = base[0];
-    in.sourceFinal = fin[0];
-    in.sourceSpaceNamed = named[1];
-    in.hasSourceSpace = named[1] && resolved[1];
-    in.sourceSpaceBase = base[1];
-    in.sourceSpaceFinal = fin[1];
-    in.spaceNamed = named[2];
-    in.hasSpace = named[2] && resolved[2];
-    in.spaceFinal = fin[2];
-    std::vector<int> counts, indices;
-    RrGeoReadIntArray(program, scratch,
-                      RrGeoBindingRead(rev, RrGeoBindTopologyCounts), &counts);
-    RrGeoReadIntArray(program, scratch,
-                      RrGeoBindingRead(rev, RrGeoBindTopologyIndices),
-                      &indices);
-    const std::vector<RrVec3f> &basePoints =
-        RrGeoChainBase(program, scratch->chains[chainIndex]);
-    const std::vector<RrVec3f> &finalPoints =
-        scratch->chains[chainIndex].result.Read();
-    publish.haveMatrix = RigExecSolveSurfaceProjectorT(
-        in, basePoints, finalPoints, counts, indices,
-        program->TextOrEmpty(wire.moverPath), &publish.matrix,
-        &output->diagnostics, &rev.surfaceCache);
-    return true;
-}
-
 void
 RrGeoResolveEnvelope(RrGeometryScratch::Revision *rev, size_t count)
 {
@@ -5042,19 +4819,6 @@ struct RrChainInputs {
                *revision < scratch->chains[*chain].revisions.size() &&
                *revision < geo.chains[*chain].revisions.size();
     }
-    bool derivedIndexForObject(int32_t object, size_t *chain,
-                               size_t *derived) const
-    {
-        const auto &geo = *program->geometry;
-        if (object < 0 || size_t(object) >= geo.derivedIndex.size()) {
-            return false;
-        }
-        const auto &index = geo.derivedIndex[size_t(object)];
-        *chain = size_t(index.first);
-        *derived = size_t(index.second);
-        return *chain < scratch->chains.size() && *chain < geo.chains.size() &&
-               *derived < geo.chains[*chain].derived.size();
-    }
     bool chainHasBase(size_t chain) const
     {
         return chain < program->store.chainHaveBase.size() &&
@@ -5075,7 +4839,6 @@ struct RrChainState {
     RrGeometryScratch *scratch = nullptr;
     size_t step = 0;
     std::string *error = nullptr;
-    RrRetainedArray<RrVec3f> derivedResetFrom;
     using Chain = RrGeometryScratch::Chain;
     using Revision = RrGeometryScratch::Revision;
     Chain &chainAt(size_t chain)
@@ -5853,90 +5616,11 @@ struct RrChainState {
             store.chainPublish[chain].result = c.result;
         }
     }
-    void captureDerivedPublished(size_t, size_t)
-    {
-        derivedResetFrom.clear();
-    }
-    void prepareDerivedBase(size_t chain, size_t derived)
-    {
-        auto &d = derivedAt(chain, derived);
-        Revision &rev = d.revision;
-        auto &store = program->store;
-        const size_t global = derivedGlobal(chain, derived);
-        d.haveBase = d.sampleHaveBase;
-        store.derivedHaveBase[global] = d.haveBase ? 1 : 0;
-        if (global < store.derivedPublish.size()) {
-            store.derivedPublish[global].haveBase = false;
-        }
-        if (!d.haveBase) {
-            return;
-        }
-        const std::vector<RrVec3f> &base = d.sampledBase;
-        if (d.haveResult && base.size() != d.lastBase.size()) {
-            derivedResetFrom = d.result;
-            d.haveResult = false;
-            d.result.clear();
-            RrGeoResetRevision(&rev);
-        }
-        if (rev.created) {
-            ++d.createdCount;
-            ++d.scheduleCount;
-            rev.created = false;
-        }
-        d.baseDirty =
-            !d.haveResult ||
-            !eval::PointsBitsEqualBody(base.data(), base.size(),
-                                       d.lastBase.data(), d.lastBase.size());
-        if (d.baseDirty) {
-            d.lastBase = base;
-        }
-    }
-    bool derivedHasBase(size_t chain, size_t derived)
-    {
-        return derivedAt(chain, derived).haveBase;
-    }
-    void adoptDerivedLayout(size_t chain, size_t derived)
-    {
-        auto &d = derivedAt(chain, derived);
-        Revision &rev = d.revision;
-        if (derivedWire(chain, derived).op == uint8_t(RrGeoOpSkin)) {
-            rev.topology = rev.layoutHandle;
-            rev.topologyResolved = true;
-        }
-    }
-    bool derivedIsMatrix(size_t chain, size_t derived)
-    {
-        const uint8_t op = derivedWire(chain, derived).op;
-        return op == RrGeoOpSurfaceProjector || op == RrGeoOpShaderDials;
-    }
-    bool runDerivedMatrix(size_t chain, size_t derived)
-    {
-        auto &d = derivedAt(chain, derived);
-        if (!derivedResetFrom.empty()) {
-            ++d.resultVersion;
-        }
-        d.haveResult = true;
-        const size_t global = derivedGlobal(chain, derived);
-        return RrGeoRunProjectorTarget(
-            program, scratch, chain, derivedWire(chain, derived), d.revision,
-            global, &program->store.stepOutputs[step]);
-    }
-    void noteDerivedEarlyVersion(size_t chain, size_t derived)
-    {
-        auto &d = derivedAt(chain, derived);
-        if (!derivedResetFrom.empty()) {
-            ++d.resultVersion;
-        }
-    }
     void skipChainInputs(size_t chain)
     {
         if (chain < program->store.chainBaseDirty.size()) {
             program->store.chainBaseDirty[chain] = 0;
         }
-    }
-    void skipDerived(size_t chain, size_t derived)
-    {
-        derivedAt(chain, derived).revision.influencesChanged = false;
     }
     void skipInfluenceFold(size_t chain, size_t revision)
     {
@@ -6100,7 +5784,6 @@ RrRunGeometryStep(RrProgram *program, size_t step, std::string *error)
         kind != RigExecWireStepKind::RevisionChunk &&
         kind != RigExecWireStepKind::RevisionFuse &&
         kind != RigExecWireStepKind::ChainStatus &&
-        kind != RigExecWireStepKind::Derived &&
         kind != RigExecWireStepKind::ChainInputs) {
         if (error) {
             *error = RrGeoStepLabel(program, step) + " is not a geometry step";
@@ -6132,49 +5815,6 @@ RrRunGeometryStep(RrProgram *program, size_t step, std::string *error)
                                                size_t(c.groupBounds.back()));
         }
         return result.outcome != eval::Outcome::Invalid;
-    }
-    if (kind == RigExecWireStepKind::Derived) {
-        const int object = wireStep.object;
-        if (object < 0 || size_t(object) >= geo.derivedIndex.size() ||
-            size_t(object) >= scratch->derived.size()) {
-            if (error) {
-                *error = RrGeoStepLabel(program, step) + " names no target";
-            }
-            return false;
-        }
-        const size_t chainIndex =
-            size_t(geo.derivedIndex[size_t(object)].first);
-        const size_t derivedIndex =
-            size_t(geo.derivedIndex[size_t(object)].second);
-        if (chainIndex >= scratch->chains.size() ||
-            derivedIndex >= geo.chains[chainIndex].derived.size()) {
-            if (error) {
-                *error = RrGeoStepLabel(program, step) + " names no target";
-            }
-            return false;
-        }
-        const RigExecWireRevision &wire =
-            *geo.chains[chainIndex].derived[derivedIndex].revision;
-        if (!RrGeoOpName(wire.op)) {
-            if (error) {
-                *error = RrGeoStepLabel(program, step) +
-                         " references unknown revision op " +
-                         std::to_string(wire.op);
-            }
-            return false;
-        }
-        RrChainHost host(RrChainInputs{program, scratch},
-                         RrChainState{program, scratch, step, error});
-        const eval::StepResult result = eval::RunGeometryStep(
-            host, eval::StepRef{uint32_t(kind), wireStep.object, wireStep.part,
-                                step});
-        if (result.outcome == eval::Outcome::Invalid) {
-            if (error && error->empty()) {
-                *error = RrGeoStepLabel(program, step) + " names no target";
-            }
-            return false;
-        }
-        return true;
     }
     if (kind == RigExecWireStepKind::ChainStatus) {
         const int object = wireStep.object;
@@ -7884,37 +7524,153 @@ RrGeoLookUpDerived(RrProgram *program, const eval::OpLookup &lookup,
                    const RigExecTypeDesc &type, void *value, std::string *error)
 {
     RrGeometryScratch *scratch = RrGeoScratch(program);
-    if (!scratch || lookup.object >= scratch->derived.size() || !type.borrow) {
+    const auto fail = [&]() {
         if (error)
             *error = "op nodes: derived target " +
                      std::to_string(lookup.object) + " has no input " +
-                     std::to_string(lookup.read);
+                     std::to_string(lookup.read) + " of the looked-up type";
         return false;
-    }
+    };
+    if (!scratch || lookup.object >= scratch->derived.size())
+        return fail();
+    const auto put = [&](const auto &v) {
+        if (!type.triviallyCopyable || type.size != sizeof(v))
+            return fail();
+        std::memcpy(value, &v, sizeof(v));
+        return true;
+    };
+    const auto lend = [&](const void *data, size_t count) {
+        if (!type.borrow)
+            return fail();
+        type.borrow(value, data, count);
+        return true;
+    };
+    using Read = eval::OpDerivedRead;
     const auto &entry = program->geometry->derivedIndex[lookup.object];
-    if (lookup.read == uint8_t(eval::OpDerivedRead::Points)) {
-        const std::vector<RrVec3f> &points =
-            scratch->chains[size_t(entry.first)].result.Read();
-        type.borrow(value, points.data(), points.size());
-        return true;
-    }
+    const size_t chain = size_t(entry.first);
+    const RigExecWireRevision &wire = *program->geometry->chains[chain]
+                                           .derived[size_t(entry.second)]
+                                           .revision;
     RrGeometryScratch::Derived &d = scratch->derived[lookup.object];
-    if (lookup.read == uint8_t(eval::OpDerivedRead::Widths)) {
-        RrGeoReadFloatArray(program, scratch,
-                            RrGeoBindingRead(d.revision, RrGeoBindWidths),
-                            &d.widths);
-        type.borrow(value, d.widths.data(), d.widths.size());
-        return true;
+    const RrGeometryScratch::Revision &rev = d.revision;
+    const auto vec = [&](RrGeoAttr attr, const RrVec3d &fallback) {
+        const auto read = RrGeoPathRead(scratch, RrGeoAttrRead(rev, attr));
+        if (read && read->tag == RrPathValue::Tag::Vec3d)
+            return RrVec3d(read->vec[0], read->vec[1], read->vec[2]);
+        return fallback;
+    };
+    const Read read = Read(lookup.read);
+    switch (read) {
+    case Read::Points: {
+        const std::vector<RrVec3f> &points =
+            scratch->chains[chain].result.Read();
+        return lend(points.data(), points.size());
     }
-    const bool counts = lookup.read == uint8_t(eval::OpDerivedRead::Counts);
-    std::vector<int> &ints = counts ? d.counts : d.indices;
-    RrGeoReadIntArray(
-        program, scratch,
-        RrGeoBindingRead(d.revision, counts ? RrGeoBindTopologyCounts
-                                            : RrGeoBindTopologyIndices),
-        &ints);
-    type.borrow(value, ints.data(), ints.size());
-    return true;
+    case Read::BasePoints: {
+        const std::vector<RrVec3f> &base =
+            RrGeoChainBase(program, scratch->chains[chain]);
+        return lend(base.data(), base.size());
+    }
+    case Read::Widths:
+        RrGeoReadFloatArray(program, scratch,
+                            RrGeoBindingRead(rev, RrGeoBindWidths), &d.widths);
+        return lend(d.widths.data(), d.widths.size());
+    case Read::Counts:
+    case Read::Indices: {
+        const bool counts = read == Read::Counts;
+        std::vector<int> &ints = counts ? d.counts : d.indices;
+        RrGeoReadIntArray(program, scratch,
+                          RrGeoBindingRead(rev, counts
+                                                    ? RrGeoBindTopologyCounts
+                                                    : RrGeoBindTopologyIndices),
+                          &ints);
+        return lend(ints.data(), ints.size());
+    }
+    case Read::Dials: {
+        d.dials.clear();
+        for (size_t k = 0; k < wire.shaderDials.size(); ++k) {
+            RrGeoRead dial;
+            dial.owner = &rev;
+            dial.path = wire.shaderDials[k];
+            dial.row = k < rev.dialRead.size() ? rev.dialRead[k] : -1;
+            d.dials.push_back(RrGeoReadDouble(program, scratch, dial, 0.0));
+        }
+        return lend(d.dials.data(), d.dials.size());
+    }
+    case Read::WorldToMesh: {
+        RrMat4d m;
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j)
+                m[i][j] = wire.meshWorldInverse[size_t(i * 4 + j)];
+        return put(m);
+    }
+    case Read::FrameBase:
+    case Read::FrameFinal:
+    case Read::FrameMask: {
+        // Each a world frame as rest * computeMatrix at base or at final.
+        const RrPoseScratch *pose = runtimePoseDetail::_RrScratch(program);
+        const RrStore &store = program->store;
+        const int32_t slots[3] = {wire.transformSlot, wire.transformSpaceSlot,
+                                  wire.carrySpaceSlot};
+        const auto resolved = [&](size_t k) {
+            const int32_t slot = slots[k];
+            return slot >= 0 && pose &&
+                   size_t(slot) < pose->restFrames.size() &&
+                   size_t(slot) < store.baseMatrix.size() &&
+                   size_t(slot) < store.finalMatrix.size() &&
+                   pose->restFrames[size_t(slot)].IsValid();
+        };
+        if (read == Read::FrameMask) {
+            uint32_t mask = 0;
+            for (size_t k = 0; k < 3; ++k)
+                mask |= resolved(k) ? uint32_t(1) << k : 0u;
+            return put(mask);
+        }
+        if (lookup.part < 0 || lookup.part > 2)
+            return fail();
+        const size_t k = size_t(lookup.part);
+        RrMat4d frame;
+        frame.SetIdentity();
+        if (resolved(k)) {
+            const size_t slot = size_t(slots[k]);
+            RrMat4d rest;
+            rest.SetIdentity();
+            RrPointsToMatrix(RrIdentityLandmarks(),
+                             pose->restFrames[slot].points, &rest);
+            frame = rest * (read == Read::FrameBase ? store.baseMatrix[slot]
+                                                    : store.finalMatrix[slot]);
+        }
+        return put(frame);
+    }
+    case Read::RayOrigin:
+        return put(vec(RrGeoAttrRayOrigin, RrVec3d(0.0, 0.0, 0.0)));
+    case Read::RayDirection:
+        return put(vec(RrGeoAttrRayDirection, RrVec3d(0.0, 0.0, 1.0)));
+    case Read::RayUp:
+        return put(vec(RrGeoAttrRayUp, RrVec3d(0.0, 1.0, 0.0)));
+    case Read::ShaderOffset: {
+        RrMat4d offset;
+        offset.SetIdentity();
+        if (const auto held = RrGeoPathRead(
+                scratch, RrGeoAttrRead(rev, RrGeoAttrShaderOffset))) {
+            if (held->tag == RrPathValue::Tag::Matrix4d)
+                for (int i = 0; i < 4; ++i)
+                    for (int j = 0; j < 4; ++j)
+                        offset[i][j] = held->matrix[size_t(i * 4 + j)];
+        }
+        return put(offset);
+    }
+    case Read::Reproject: {
+        const uint8_t reproject =
+            RrGeoReadToken(program, scratch,
+                           RrGeoAttrRead(rev, RrGeoAttrProjectionMode),
+                           "material") == "reproject"
+                ? 1
+                : 0;
+        return put(reproject);
+    }
+    }
+    return fail();
 }
 
 bool
@@ -7931,6 +7687,26 @@ RrGeoStoreDerived(RrProgram *program, size_t step,
         return false;
     }
     RrGeometryScratch::Derived &d = scratch->derived[id];
+    const auto &entry = program->geometry->derivedIndex[id];
+    const uint8_t op = program->geometry->chains[size_t(entry.first)]
+                           .derived[size_t(entry.second)]
+                           .revision->op;
+    if (op == RrGeoOpSurfaceProjector || op == RrGeoOpShaderDials) {
+        RrDerivedPublish &publish = store.derivedPublish[id];
+        static_assert(sizeof(rigExecStd::Mat4d) == sizeof(publish.matrix),
+                      "a derived matrix copies as one");
+        std::memcpy(&publish.matrix, value, sizeof(publish.matrix));
+        publish.matrixTarget = true;
+        publish.haveMatrix = true;
+        publish.haveBase = true;
+        d.haveResult = true;
+        if (step < store.stepOutputs.size()) {
+            RrStepCounters &counters = store.stepOutputs[step].counters;
+            counters.revisionsBuilt = 1;
+            counters.chainsBuilt = 1;
+        }
+        return true;
+    }
     const auto &in =
         *static_cast<const rigExecStd::RigExecArray<rigExecStd::Vec3f> *>(
             value);

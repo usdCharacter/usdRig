@@ -167,14 +167,29 @@ enum class OpLookupSource : uint8_t {
 };
 
 /// OpLookup::read of a DerivedInput lookup: the chain's published final
-/// points (Vec3fArray), the widths an extent pads by (FloatArray, empty
-/// when none is authored), or the mesh's face counts and indices (IntArray),
-/// each lent. The numbers are part of the file format.
+/// points and its authored base (Vec3fArray), the widths an extent pads by
+/// (FloatArray, empty when none is authored), the mesh's face counts and
+/// indices (IntArray) and a shader's dials (DoubleArray), each lent; a
+/// projector's settings (Vec3d, Mat4d, Bool), and the base or final world
+/// frame of its provider `part` (0 source, 1 source space, 2 rig space;
+/// identity when unresolved) with the mask of the resolved ones (UInt).
+/// The numbers are part of the file format.
 enum class OpDerivedRead : uint8_t {
     Points = 0,
     Widths = 1,
     Counts = 2,
-    Indices = 3
+    Indices = 3,
+    BasePoints = 4,
+    WorldToMesh = 5,
+    FrameBase = 6,
+    FrameFinal = 7,
+    FrameMask = 8,
+    RayOrigin = 9,
+    RayDirection = 10,
+    RayUp = 11,
+    ShaderOffset = 12,
+    Reproject = 13,
+    Dials = 14
 };
 
 /// OpLookup::read of a RestInputs lookup: the RestCompose input it answers.

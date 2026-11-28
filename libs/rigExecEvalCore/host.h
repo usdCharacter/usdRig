@@ -107,8 +107,7 @@ struct IsBoundHost<
 //   RigExecBakedRunGeometryStep(RigExecBakedProgramImpl *, RigExecBakedStep *,
 //   UsdTimeCode) keeps its void API, samples time on the owning thread before
 //   handing CPU work to RunGeometryStep, and keeps its prologue, its skip
-//   counters, its GPU selection and the deferred Derived step at the
-//   publication boundary (RigExecBakedResolveGpuChains).
+//   counters and its GPU selection (RigExecBakedResolveGpuChains).
 //
 //   RrRunGeometryStep(RrProgram *, size_t, std::string *) keeps its null,
 //   index and table checks, its labeled errors (RrGeoStepLabel) and its bool

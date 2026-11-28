@@ -60,7 +60,6 @@ _RIGEXEC_BAKE_PIN_STEP(RevisionStatic);
 _RIGEXEC_BAKE_PIN_STEP(RevisionChunk);
 _RIGEXEC_BAKE_PIN_STEP(RevisionFuse);
 _RIGEXEC_BAKE_PIN_STEP(ChainStatus);
-_RIGEXEC_BAKE_PIN_STEP(Derived);
 static_assert(uint8_t(RigExecBakedStepKind::FrameMatrix) ==
                   uint8_t(RigExecWireStepKind::ReservedFrameMatrix),
               "wire step order drifted");

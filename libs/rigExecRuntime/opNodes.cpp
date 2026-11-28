@@ -846,8 +846,6 @@ RigExecRuntimeReader::FindOpOutput(const std::string &name, size_t *index) const
 int64_t
 RrDerivedOf(const RrProgram *program, const RigExecWireStep &step)
 {
-    if (step.kind == RigExecWireStepKind::Derived)
-        return step.object;
     (void)program;
     if (step.kind != RigExecWireStepKind::OpNode)
         return -1;

@@ -1197,7 +1197,6 @@ enum class StepKind : uint8_t {
   RevisionChunk = 14,
   RevisionFuse = 15,
   ChainStatus = 16,
-  Derived = 17,
   /// Reserved. Open refuses it.
   ReservedFrameMatrix = 18,
   /// Reserved. Open refuses it.
@@ -1230,7 +1229,7 @@ enum class StepKind : uint8_t {
   MAX = OpChainRange
 };
 
-inline const StepKind (&EnumValuesStepKind())[32] {
+inline const StepKind (&EnumValuesStepKind())[31] {
   static const StepKind values[] = {
     StepKind::ReservedSolve,
     StepKind::ReservedSolverCommit,
@@ -1248,7 +1247,6 @@ inline const StepKind (&EnumValuesStepKind())[32] {
     StepKind::RevisionChunk,
     StepKind::RevisionFuse,
     StepKind::ChainStatus,
-    StepKind::Derived,
     StepKind::ReservedFrameMatrix,
     StepKind::ReservedPropertyRevision,
     StepKind::ReservedRestCompose,
@@ -1286,7 +1284,7 @@ inline const char * const *EnumNamesStepKind() {
     "RevisionChunk",
     "RevisionFuse",
     "ChainStatus",
-    "Derived",
+    "",
     "ReservedFrameMatrix",
     "ReservedPropertyRevision",
     "ReservedRestCompose",
@@ -22328,7 +22326,11 @@ struct OpLookup FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   /// 90 (format 68): input `read` (OpDerivedRead) of derived target
   /// `object` (geometry.derived_index): 0 its chain's published points, 1
   /// the widths an extent pads by, 2 and 3 its mesh's face counts and
-  /// indices.
+  /// indices, 4 its chain's authored points, 5 a projector's world-to-mesh
+  /// matrix, 6 and 7 the base and final world frames of its provider
+  /// `part` (0 source, 1 source space, 2 rig space), 8 the mask of those
+  /// resolved, 9 to 13 its ray origin, direction and up, shader offset and
+  /// reproject flag, 14 a shader's dials.
   uint8_t source() const {
     return GetField<uint8_t>(VT_SOURCE, 0);
   }
@@ -22472,7 +22474,7 @@ struct OpHostOutput FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   /// its aggregate and its commit's outputs; 61 (format 55): whether 2D
   /// skeleton solver `object` solved in its plane.
   /// 90 (format 68): derived target `object`'s recomputed normals or
-  /// extent, from its RecomputeNormals or RecomputeExtent node.
+  /// extent, or its projector or shader dials matrix, from its node.
   /// 4 (format 42): a range chain member's output, group by group, into
   /// the vertex groups of revision `object` (geometry.revision_index), the
   /// groups its OpChain.writes names. 6 (format 44): the looked-up
