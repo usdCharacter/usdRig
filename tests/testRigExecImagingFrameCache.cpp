@@ -5317,18 +5317,18 @@ TestTimeSampledSkinWeightsKeyFramesApart()
         CHECK(RigExecControlStateDigestWithBurstCache(burstInputs, none,
                                                       &burst) == digest);
         digests.push_back(digest);
-        // The one skin's row is listed and is key material.
-        CHECK(plain.varyingLayoutRows == std::vector<uint32_t>{0});
-        CHECK(plain.varyingRevisionLeaves.empty());
-        CHECK(burstInputs.varyingLayoutRows == plain.varyingLayoutRows);
+        // The one skin's weights leaf is listed and is key material.
+        CHECK(plain.varyingLayoutRows.empty());
+        CHECK(!plain.varyingRevisionLeaves.empty());
+        CHECK(burstInputs.varyingRevisionLeaves == plain.varyingRevisionLeaves);
     }
     CHECK(digests.size() == 3 && digests[0] != digests[1] &&
           digests[0] != digests[2] && digests[1] != digests[2]);
 
-    // A fixed layout lists nothing and keys exactly as before: its row is
-    // not key material (it reads one value at every time).
+    // A fixed layout lists nothing and keys exactly as before: its leaves
+    // are not key material (they read one value at every time).
     const auto perturbedLayoutDigest = [&](RigExecFrameInputs inputs) {
-        for (std::vector<VtValue> &row : inputs.layoutLeaves) {
+        for (std::vector<VtValue> &row : inputs.revisionLeaves) {
             for (VtValue &value : row) {
                 if (value.IsHolding<VtFloatArray>()) {
                     VtFloatArray weights = value.UncheckedGet<VtFloatArray>();
@@ -5353,8 +5353,6 @@ TestTimeSampledSkinWeightsKeyFramesApart()
     RigExecFrameInputs fixedInputs;
     CHECK(RigExecSampleFrameInputs(fixed, UsdTimeCode(2.0), none, &fixedInputs,
                                    &error));
-    CHECK(fixedInputs.layoutLeaves.size() == 1 &&
-          !fixedInputs.layoutLeaves[0].empty());
     CHECK(fixedInputs.varyingLayoutRows.empty());
     CHECK(fixedInputs.varyingRevisionLeaves.empty());
     CHECK(perturbedLayoutDigest(fixedInputs) ==
@@ -5362,7 +5360,7 @@ TestTimeSampledSkinWeightsKeyFramesApart()
 
     // A notice the program cannot route (prim metadata on the skin) moves
     // the program stamp; fixedness, asked again before the next run, still
-    // holds, so the row stays unlisted and the key stands.
+    // holds, so the leaves stay unlisted and the key stands.
     fixedStage->GetPrimAtPath(SdfPath("/Asset/Rig/Movers/Skin_0"))
         .SetDocumentation("weights painted once");
     CHECK(fixed.GetLastNoticeDisposition() ==
@@ -5370,20 +5368,16 @@ TestTimeSampledSkinWeightsKeyFramesApart()
     RigExecFrameInputs bumpedInputs;
     CHECK(RigExecSampleFrameInputs(fixed, UsdTimeCode(2.0), none, &bumpedInputs,
                                    &error));
-    CHECK(bumpedInputs.varyingLayoutRows.empty());
+    CHECK(bumpedInputs.varyingRevisionLeaves.empty());
     CHECK(RigExecControlStateDigest(bumpedInputs, none) ==
           RigExecControlStateDigest(fixedInputs, none));
 }
 
 // D1 across an in-session edit that makes a fixed layout time-varying.
-// Under static controls frames 1-3 share one key, and the program asks
-// layout fixedness again only on its next run: every lookup or warm job
-// sampled before that run must already key the layout as varying, or the
-// notice path's playhead re-evaluation hits the pre-edit entry and so does
-// every later visit. Routed (the samples alone: Edited, which marks the
-// layout's reads) and stamp-bumped (the same samples and prim metadata in
-// one change block: StampBumped, which marks nothing), every capture after
-// the edit equals the cache-off session's.
+// Under static controls frames 1-3 share one key; the layout was pinned at
+// Build, so the samples (alone, or with prim metadata in one change block)
+// rebuild the program, and every capture after the edit equals the
+// cache-off session's.
 void
 TestInSessionWeightSamplesKeyFramesApart()
 {
@@ -5415,9 +5409,9 @@ TestInSessionWeightSamplesKeyFramesApart()
             RigExecImagingBridge *bridge = registry->GetBridge(rig);
             CHECK(bridge != nullptr);
             if (bridge) {
+                // The layout was pinned at Build: samples on it rebuild.
                 CHECK(bridge->GetEvaluator().GetLastNoticeDisposition() ==
-                      (bumped ? RigExecNoticeDisposition::StampBumped
-                              : RigExecNoticeDisposition::Edited));
+                      RigExecNoticeDisposition::Stale);
             }
             // The playhead the notice path re-evaluated, then each visit.
             out->push_back(_CaptureGeometry(registry->GetStore()->Get()));

@@ -1662,6 +1662,17 @@ _SampleRevisionLeaves(const RigExecBakedProgramImpl &B,
                 }
             }
         }
+        if (revision.op == RigExecRevisionOp::Skin && revision.OpNodes()) {
+            // A skin op member looks up its layout each frame, and no
+            // sample in `values` reads it either.
+            for (const Role role : {Role::SkinningMethod, Role::ElementSize,
+                                    Role::JointIndices, Role::JointWeights}) {
+                const int k = leaves.decl.Role(role);
+                if (k >= 0 && RigExecBakedLeafVaryingNow(B, leaves, size_t(k)))
+                    sampled->varyingRevisionLeaves.emplace_back(uint32_t(r),
+                                                                uint32_t(k));
+            }
+        }
         std::vector<VtValue> &values = sampled->revisionLeaves[r];
         values.reserve(leaves.decl.keys.size());
         for (size_t k = 0; k < leaves.decl.keys.size(); ++k) {
@@ -1710,7 +1721,8 @@ _SampleLayoutLeaves(const RigExecBakedProgramImpl &B,
     for (size_t r = 0; r < count; ++r) {
         const RigExecBakedProgramImpl::GeomRevision *revision =
             RigExecBakedLayoutRevision(B, r);
-        if (revision->op != RigExecRevisionOp::Skin) {
+        // A skin op member reads its layout as revision leaves.
+        if (revision->op != RigExecRevisionOp::Skin || revision->OpNodes()) {
             continue;
         }
         const RigExecBakedPathLeaves &leaves = revision->layoutLeaves;
