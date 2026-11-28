@@ -4545,16 +4545,6 @@ RigExecBakedRequiredRestReads(const RigExecBakedProgramImpl &B,
             ladder(c.spaceSlot);
             break;
         }
-        case RigExecBakedStepKind::PropagateChunk: {
-            if (step.object < 0 || size_t(step.object) >= B.commits.size())
-                break;
-            const auto &commit = B.commits[size_t(step.object)];
-            for (const auto &pair : commit.propagate)
-                for (int slot = pair.first; slot >= 0 && slot != pair.second;
-                     slot = B.propParent[size_t(slot)])
-                    ladder(slot);
-            break;
-        }
         case RigExecBakedStepKind::ProviderMatrix:
             rest(step.object);
             break;

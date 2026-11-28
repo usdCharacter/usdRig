@@ -5523,8 +5523,7 @@ struct Step FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   int32_t object() const {
     return GetField<int32_t>(VT_OBJECT, -1);
   }
-  /// The part of it: a RevisionChunk's vertex chunk, a PropagateChunk's
-  /// pair chunk; -1 where unused.
+  /// The part of it: a RevisionChunk's vertex chunk; -1 where unused.
   int32_t part() const {
     return GetField<int32_t>(VT_PART, -1);
   }

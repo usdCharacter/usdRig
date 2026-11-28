@@ -24,11 +24,8 @@ RigExecBakedStepDomainName(RigExecBakedStepKind kind)
     case RigExecBakedStepKind::Solve:
     case RigExecBakedStepKind::SolverCommit:
     case RigExecBakedStepKind::Constraint:
-    case RigExecBakedStepKind::CommitDelta:
-    case RigExecBakedStepKind::PropagateChunk:
     case RigExecBakedStepKind::CommitApply:
     case RigExecBakedStepKind::ProviderMatrix:
-    case RigExecBakedStepKind::SnapshotFinals:
     case RigExecBakedStepKind::PoseInterpolator:
     case RigExecBakedStepKind::FrameMatrix:
     case RigExecBakedStepKind::AvarInputs:
@@ -37,7 +34,6 @@ RigExecBakedStepDomainName(RigExecBakedStepKind kind)
     case RigExecBakedStepKind::ProviderRefresh:
         return "pose";
     case RigExecBakedStepKind::VolumePlacements:
-    case RigExecBakedStepKind::WeightField:
     case RigExecBakedStepKind::WeightPacket:
         return "weight";
     case RigExecBakedStepKind::InfluenceFold:
@@ -50,8 +46,6 @@ RigExecBakedStepDomainName(RigExecBakedStepKind kind)
     case RigExecBakedStepKind::ChainInputs:
     case RigExecBakedStepKind::OpChainTail:
         return SchemaValueText::geometry;
-    case RigExecBakedStepKind::ReservedPropertyRevision:
-    case RigExecBakedStepKind::ReservedOpGraph:
     case RigExecBakedStepKind::OpNode:
     case RigExecBakedStepKind::OpChainHead:
     case RigExecBakedStepKind::OpChainRange:
@@ -208,8 +202,6 @@ RigExecBakedProgram::_GetCycleSkips(
             break;
         case K::SolverCommit:
         case K::Constraint:
-        case K::CommitDelta:
-        case K::PropagateChunk:
         case K::CommitApply: {
             if (object >= B.commits.size() || object >= B.walkSteps.size())
                 break;

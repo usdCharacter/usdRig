@@ -1,5 +1,4 @@
-// The pose commit fold shared by the baked CommitDelta, PropagateChunk and
-// CommitApply steps and the PoseCommit op: a revised joint's hierarchy delta
+// The pose commit fold the PoseCommit op runs: a revised joint's hierarchy delta
 // carried onto the descendants it moves. Header-only; no locks, statics or
 // diagnostics. Math supplies PointsToMatrix, Usable and Carry
 // (RigExecPropagatePoseArithmetic).

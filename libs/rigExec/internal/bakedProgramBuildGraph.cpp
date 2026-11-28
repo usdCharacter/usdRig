@@ -857,8 +857,6 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
             break;
         case K::SolverCommit:
         case K::Constraint:
-        case K::CommitDelta:
-        case K::PropagateChunk:
         case K::CommitApply: {
             const auto &commit = B.commits[size_t(step.object)];
             owner = commit.moverPath;
@@ -960,9 +958,6 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
             expression = B.GetProviderProgram().valueKeys[size_t(value)];
             break;
         }
-        case K::SnapshotFinals:
-            expression = "retired";
-            break;
         case K::OpNode: {
             size_t chain = 0, part = 0;
             if (RigExecBakedPropertyPartOf(B, bakedStep, &chain, &part)) {
@@ -1006,8 +1001,6 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
             }
             break;
         }
-        case K::ReservedPropertyRevision:
-        case K::ReservedOpGraph:
         case K::OpChainHead:
         case K::OpChainRange:
             expression = "op/" + std::to_string(step.object);

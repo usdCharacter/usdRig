@@ -948,20 +948,17 @@ RigExecBakedIsVersionedDomain(RigExecBakedSlotDomain domain)
 
 /// What one step of the program does.
 enum class RigExecBakedStepKind {
-    ComposeSubtree, ///< one subtree of the provider forest
-    Solve,          ///< one solver's aggregate and candidate frames
-    SolverCommit,   ///< one solver batch's merged candidate table
-    Constraint,     ///< one constraint's candidate frame
-    CommitDelta,    ///< a split commit's per-candidate hierarchy deltas
-    PropagateChunk, ///< a split commit's staged descendant frames
-    CommitApply,    ///< a split commit's decision and write-back
+    ComposeSubtree,  ///< one subtree of the provider forest
+    Solve,           ///< one solver's aggregate and candidate frames
+    SolverCommit,    ///< one solver batch's merged candidate table
+    Constraint,      ///< one constraint's candidate frame
+    CommitApply = 6, ///< a split commit's decision and write-back
     /// Never a step's kind: a ProviderMatrix op node keeps it as its
     /// identity, its object a provider slot, part 1 the rest -> final and 0
     /// the rest -> base matrix.
     ProviderMatrix,
-    /// Reserved; never emitted.
-    SnapshotFinals,
-    PoseInterpolator, ///< one pose interpolator's weights, from the final pose
+    /// One pose interpolator's weights, from the final pose.
+    PoseInterpolator = 9,
     /// Never a step's kind: a VolumePlacement op node keeps it as its
     /// identity, its object a volume's provider slot, part 1 the final
     /// placement and 2 the base one.
@@ -980,12 +977,9 @@ enum class RigExecBakedStepKind {
     /// Never a step's kind: a FrameMatrix op node keeps it as its identity,
     /// its object an index into frameRecords.
     FrameMatrix,
-    /// Reserved; never emitted. Property revisions run as OpNode steps.
-    ReservedPropertyRevision = 19,
     RestCompose = 20,
     LadderCompose = 21,
     SkinTopology = 22,
-    WeightField = 23,
     /// Never a step's kind: a ProviderArithmetic, AffineFrame or
     /// ProviderSelect op node keeps it as its identity, its object a row of
     /// the provider table of its part (eval::spaces::ProviderProducer).
@@ -994,8 +988,6 @@ enum class RigExecBakedStepKind {
     SpaceCheckpoint = 27,
     ProviderRefresh = 28,
     ChainInputs = 25,
-    /// Reserved; never emitted. The step-graph validator refuses it.
-    ReservedOpGraph = 29,
     /// One op node that does not run in ranges (eval::OpStepKind).
     OpNode = 30,
     /// One range chain of op nodes' head: its members' checks and plans.
@@ -1071,8 +1063,7 @@ struct RigExecBakedStep {
     /// What this step is about, by kind:
     ///   ComposeSubtree                              index into composeGroups
     ///   Solve                                       index into solvers
-    ///   SolverCommit/Constraint/CommitDelta/
-    ///     PropagateChunk/CommitApply                index into commits
+    ///   SolverCommit/Constraint/CommitApply         index into commits
     ///   ProviderMatrix                              provider slot
     ///   PoseInterpolator                            index into poseInterpolators
     ///   InfluenceFold/RevisionStatic/
@@ -1081,9 +1072,9 @@ struct RigExecBakedStep {
     ///   Derived                                     index into derivedIndex
     ///   FrameMatrix                                 index into frameRecords
     int object = -1;
-    /// The part of it, by kind: the vertex chunk of a RevisionChunk, the
-    /// propagation-pair chunk of a PropagateChunk, 1 for a final-phase
-    /// ProviderMatrix against 0 for a base-phase one. -1 where unused.
+    /// The part of it, by kind: the vertex chunk of a RevisionChunk, 1 for a
+    /// final-phase ProviderMatrix against 0 for a base-phase one. -1 where
+    /// unused.
     int part = -1;
 
     /// Sorted, deduplicated. Writes are an upper bound (see above).

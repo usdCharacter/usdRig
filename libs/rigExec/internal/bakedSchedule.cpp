@@ -82,16 +82,10 @@ RigExecBakedStepKindName(RigExecBakedStepKind kind)
         return "SolverCommit";
     case RigExecBakedStepKind::Constraint:
         return "Constraint";
-    case RigExecBakedStepKind::CommitDelta:
-        return "CommitDelta";
-    case RigExecBakedStepKind::PropagateChunk:
-        return "PropagateChunk";
     case RigExecBakedStepKind::CommitApply:
         return "CommitApply";
     case RigExecBakedStepKind::ProviderMatrix:
         return "ProviderMatrix";
-    case RigExecBakedStepKind::SnapshotFinals:
-        return "SnapshotFinals";
     case RigExecBakedStepKind::PoseInterpolator:
         return "PoseInterpolator";
     case RigExecBakedStepKind::VolumePlacements:
@@ -112,16 +106,12 @@ RigExecBakedStepKindName(RigExecBakedStepKind kind)
         return "Derived";
     case RigExecBakedStepKind::FrameMatrix:
         return "FrameMatrix";
-    case RigExecBakedStepKind::ReservedPropertyRevision:
-        return "ReservedPropertyRevision";
     case RigExecBakedStepKind::RestCompose:
         return "RestCompose";
     case RigExecBakedStepKind::LadderCompose:
         return "LadderCompose";
     case RigExecBakedStepKind::SkinTopology:
         return "SkinTopology";
-    case RigExecBakedStepKind::WeightField:
-        return "WeightField";
     case RigExecBakedStepKind::SpaceExpression:
         return "SpaceExpression";
     case RigExecBakedStepKind::ChainInputs:
@@ -132,8 +122,6 @@ RigExecBakedStepKindName(RigExecBakedStepKind kind)
         return "SpaceCheckpoint";
     case RigExecBakedStepKind::ProviderRefresh:
         return "ProviderRefresh";
-    case RigExecBakedStepKind::ReservedOpGraph:
-        return "ReservedOpGraph";
     case RigExecBakedStepKind::OpNode:
         return "OpNode";
     case RigExecBakedStepKind::OpChainHead:
@@ -180,13 +168,9 @@ RigExecBakedScheduleReportRequested()
 //   SolverCommit     candidate slots + propagation pairs -- BOTH halves of
 //   Constraint       the commit walk the two of them, and a batch with forty
 //                    candidates and no descendants is not free
-//   CommitDelta      candidate slots
-//   PropagateChunk   the staging slots this chunk writes, which IS its share
-//                    of the propagation
 //   CommitApply      candidate slots + propagation pairs
 //   ProviderMatrix   one matrix; the whole step is its fixed term
 //   FrameMatrix      one matrix, like ProviderMatrix
-//   SnapshotFinals   provider slots (reserved)
 //   InfluenceFold    influences -- NOT vertices; the fold is O(joints)
 //   RevisionStatic   the target's vertices (ResolveAll of the envelope)
 //   RevisionChunk    vertices x elementSize, NOT x influences: elementSize IS
@@ -228,11 +212,11 @@ constexpr StepCostConstants kStepCosts[] = {
     {0.0000, 0.385597},  // Solve            14
     {0.0862, 0.024661},  // SolverCommit     14
     {1.2290, 0.014504},  // Constraint       65
-    {0.0000, 0.066000},  // CommitDelta       2
-    {0.0324, 0.016869},  // PropagateChunk    4
+    {0.0, 0.0},          // 4: no kind
+    {0.0, 0.0},          // 5: no kind
     {0.0000, 0.004088},  // CommitApply       2
     {0.0000, 0.051952},  // ProviderMatrix  252
-    {0.0000, 0.077140},  // SnapshotFinals    1 -- 13_ReadPhases
+    {0.0, 0.0},          // 8: no kind
     {0.2000, 0.020000},  // PoseInterpolator  unfitted -- see below
     {0.0000, 0.143880},  // VolumePlacements  1 -- 11_VolumeWeights
     {0.0000, 0.066481},  // WeightPacket      5 -- 11_VolumeWeights
@@ -243,17 +227,17 @@ constexpr StepCostConstants kStepCosts[] = {
     {0.0000, 0.000336},  // ChainStatus       1 -- see below
     {0.0000, 0.003744},  // Derived           1
     {0.0000, 0.051952},  // FrameMatrix       unfitted -- ProviderMatrix's row
-    {0.0, 0.0},          // ReservedPropertyRevision
+    {0.0, 0.0},          // 19: no kind
     {0.0, 0.0},          // RestCompose: serial prologue
     {0.0, 0.0},          // LadderCompose: serial prologue
     {0.0, 0.0},          // SkinTopology: serial prologue
-    {0.25, 0.04},        // WeightField
+    {0.0, 0.0},          // 23: no kind
     {0.04, 0.0},         // SpaceExpression
     {0.04, 0.0},         // ChainInputs
     {0.04, 0.0},         // AvarInputs
     {0.04, 0.087594},    // SpaceCheckpoint: ordinary compose per carried slot
     {0.04, 0.016869},    // ProviderRefresh: one provider and namespace carries
-    {0.04, 0.0},         // ReservedOpGraph
+    {0.0, 0.0},          // 29: no kind
     {0.04, 0.0},         // OpNode
     {0.04, 0.0},         // OpChainHead
     {11.3239, 0.000714}, // OpChainRange: RevisionChunk's row
@@ -379,19 +363,6 @@ private:
     std::optional<GeometrySizes> _sizes;
 };
 
-/// How many slots of \p domain \p step declares it writes.
-double
-WrittenSlots(const RigExecBakedStep &step, RigExecBakedSlotDomain domain)
-{
-    double count = 0;
-    for (const RigExecBakedSlotRange &range : step.writes) {
-        if (range.domain == domain) {
-            count += double(range.end) - double(range.begin);
-        }
-    }
-    return count;
-}
-
 double
 StepSize(const RigExecBakedProgramImpl &B, LazyGeometrySizes &geometry,
          const RigExecBakedStep &step, const RigExecBakedStepIdentity &id)
@@ -418,17 +389,12 @@ StepSize(const RigExecBakedProgramImpl &B, LazyGeometrySizes &geometry,
         const RigExecBakedCommit &commit = B.commits[object];
         return double(commit.slots.size() + commit.propagate.size());
     }
-    case RigExecBakedStepKind::CommitDelta:
-        return double(B.commits[object].slots.size());
-    case RigExecBakedStepKind::PropagateChunk:
-        return WrittenSlots(step, RigExecBakedSlotDomain::CommitStaging);
     case RigExecBakedStepKind::ProviderMatrix:
     case RigExecBakedStepKind::FrameMatrix:
     case RigExecBakedStepKind::RevisionFuse:
     case RigExecBakedStepKind::SpaceExpression:
     case RigExecBakedStepKind::ChainInputs:
     case RigExecBakedStepKind::AvarInputs:
-    case RigExecBakedStepKind::ReservedOpGraph:
     case RigExecBakedStepKind::OpNode:
     case RigExecBakedStepKind::OpChainHead:
     case RigExecBakedStepKind::OpChainRange:
@@ -437,8 +403,6 @@ StepSize(const RigExecBakedProgramImpl &B, LazyGeometrySizes &geometry,
         return double(B.switchFrameContexts[object].recompose.size());
     case RigExecBakedStepKind::ProviderRefresh:
         return double(1 + B.providerRefreshes[object].carries.size());
-    case RigExecBakedStepKind::SnapshotFinals:
-        return double(B.paths.size());
     case RigExecBakedStepKind::PoseInterpolator:
         // One kernel row per pose in the solve.
         return double(
@@ -2491,7 +2455,7 @@ RigExecBakedExpectedStageFramesAdmissionReads(
             (ancestry[i] &&
              (RigExecBakedIdentityOf(*B, step).kind == K::SpaceExpression ||
               RigExecBakedWeightFieldOf(*B, step) >= 0));
-        required[i] = !preparation && step.kind != K::SnapshotFinals;
+        required[i] = !preparation;
     }
     return required;
 }
@@ -2897,8 +2861,6 @@ StepLabel(const RigExecBakedProgramImpl &B, const RigExecBakedStep &bakedStep,
         return text(B.solvers[size_t(step.object)].path);
     case RigExecBakedStepKind::SolverCommit:
     case RigExecBakedStepKind::Constraint:
-    case RigExecBakedStepKind::CommitDelta:
-    case RigExecBakedStepKind::PropagateChunk:
     case RigExecBakedStepKind::CommitApply: {
         const RigExecBakedCommit &commit = B.commits[size_t(step.object)];
         return commit.moverPath.IsEmpty()
@@ -2908,8 +2870,6 @@ StepLabel(const RigExecBakedProgramImpl &B, const RigExecBakedStep &bakedStep,
     case RigExecBakedStepKind::ProviderMatrix:
         return text(B.paths[size_t(step.object)]) +
                (step.part ? " final" : " base");
-    case RigExecBakedStepKind::SnapshotFinals:
-        return "every provider";
     case RigExecBakedStepKind::FrameMatrix: {
         // Range-checked: the validator names a step whose record is out of
         // the table.
