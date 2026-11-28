@@ -633,7 +633,11 @@ RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
     {
         RIGEXEC_PROFILE_SCOPE_CAT(*B.profiler, "BakedPublishGeometry", "baked");
         RigExecBakedPublishVolumePlacements(B, &pose->weightFrames);
-        RigExecBakedResolveGpuChains(&B, time);
+        if (!RigExecBakedResolveGpuChains(&B, time, &pose->diagnostics)) {
+            _lastBail = RigExecBakedBail::Step;
+            pose->valid = false;
+            return false;
+        }
         RigExecBakedPublishGeometry(&B, pose);
         RigExecBakedPublishOpOutputs(B, pose);
         RigExecBakedAppendCycleDiagnostics(B, pose);

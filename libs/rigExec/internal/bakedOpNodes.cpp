@@ -2265,6 +2265,8 @@ RigExecBakedRunOpStep(RigExecBakedProgramImpl *program, RigExecBakedStep *step)
             return;
         }
     }
+    if (RigExecBakedDeferToGpu(&B, *step))
+        return;
     const BakedOpHost host{B, step};
     eval::OpStepState &state = *B.opState;
     std::string error;
@@ -2335,6 +2337,47 @@ RigExecBakedRunOpStep(RigExecBakedProgramImpl *program, RigExecBakedStep *step)
             ": " + error);
     else
         step->diagnostics.push_back(error);
+}
+
+bool
+RigExecBakedReadSkinMember(const RigExecBakedProgramImpl &B, uint32_t node,
+                           RigExecBakedSkinMember *member,
+                           std::vector<GfMatrix4d> *transforms)
+{
+    if (!B.opProgram || !B.opState)
+        return false;
+    const eval::OpStepLayout &layout = B.opProgram->layout;
+    if (node >= layout.lookupsOf.size())
+        return false;
+    *member = RigExecBakedSkinMember();
+    bool found = false;
+    for (const uint32_t i : layout.lookupsOf[node]) {
+        const eval::OpPortValue *value = B.opState->lookedUp[i].get();
+        if (!value)
+            continue;
+        const uint32_t port = layout.hostInputs[i].port;
+        const void *data = value->Value();
+        if (port == rigExecOps::SkinWeights().Index()) {
+            const auto &weights =
+                *static_cast<const rigExecStd::RigExecArray<float> *>(data);
+            member->weights = weights.Data();
+            member->weightCount = weights.Size();
+        } else if (port == rigExecOps::SkinTransforms().Index()) {
+            const auto &matrices = *static_cast<
+                const rigExecStd::RigExecArray<rigExecStd::Mat4d> *>(data);
+            transforms->resize(matrices.Size());
+            for (size_t k = 0; k < matrices.Size(); ++k)
+                for (int r = 0; r < 4; ++r)
+                    for (int c = 0; c < 4; ++c)
+                        (*transforms)[k][r][c] = matrices[k][r][c];
+            found = true;
+        } else if (port == rigExecOps::SkinEnabled().Index()) {
+            member->enabled = *static_cast<const uint8_t *>(data) != 0;
+        } else if (port == rigExecOps::SkinDefaultWeight().Index()) {
+            member->defaultWeight = *static_cast<const float *>(data);
+        }
+    }
+    return found && member->weights;
 }
 
 bool

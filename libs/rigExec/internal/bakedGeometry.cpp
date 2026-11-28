@@ -1443,11 +1443,12 @@ PartitionSkinGroups(RigExecBakedProgramImpl::GeomRevision *revision,
 /// with the pins it rests on. A role a usable method or space leaf
 /// chose by value is pinned, whichever it chose; a Range skin also pins that
 /// no override or upstream value reaches its layout topology. Export adds
-/// the Range skin's reads to \p pinned.
+/// the Range skin's reads to \p pinned. \p deviceWhole: a GPU device may run
+/// the chain only as Whole skins.
 GeomRole
 ClassifyRevision(const RoleReads &reads,
                  RigExecBakedProgramImpl::GeomRevision *revision,
-                 std::vector<SdfPath> *pinned)
+                 std::vector<SdfPath> *pinned, bool deviceWhole)
 {
     using Role = RigExecRevisionLeafRole;
     const RigExecBakedPathLeaves &leaves = revision->leaves;
@@ -1518,12 +1519,10 @@ ClassifyRevision(const RoleReads &reads,
     }
     case RigExecRevisionOp::Skin: {
         // The keys of a Range skin rest on a compiled rig layout; without
-        // one the method decides nothing and nothing is pinned. A GPU device
-        // runs skins whole until it runs op chains.
+        // one the method decides nothing and nothing is pinned.
         VtIntArray indices;
         int elementSize = 1;
-        if (reads.B.gpuDeformMode != RigExecGpuDeformMode::Off ||
-            !revision->skinTopologyFixed ||
+        if (deviceWhole || !revision->skinTopologyFixed ||
             !RigExecSkinLayoutTopologyIsFixed(revision->moverPrim) ||
             !ReadSkinLayoutAtBuild(*revision, &indices, &elementSize)) {
             return GeomRole::Whole;
@@ -2082,6 +2081,16 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                                  return RevisionRunsAsOps(revision);
                              });
     const size_t groups = split ? cut : 1;
+    // A GPU device runs a chain of skins as op members when every skin
+    // takes the Range role, else as Whole skins; it runs any other chain's
+    // skins whole.
+    const bool device = B.gpuDeformMode != RigExecGpuDeformMode::Off;
+    const bool deviceSkins =
+        device && std::all_of(chain->revisions.begin(), chain->revisions.end(),
+                              [](const auto &revision) {
+                                  return revision.op == RigExecRevisionOp::Skin;
+                              });
+    const bool deviceWhole = device && !deviceSkins;
     chain->groupBounds.clear();
     chain->groupPointCount = 0;
     chain->baseOwner.reset();
@@ -2177,7 +2186,8 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                           .keys[size_t(revision.leaves.decl.scalarBegin)]
                           .path);
         }
-        candidate[r] = ClassifyRevision(reads, &revision, &pinned[r]);
+        candidate[r] =
+            ClassifyRevision(reads, &revision, &pinned[r], deviceWhole);
         if (candidate[r] == GeomRole::Whole && RevisionRunsAsOps(revision)) {
             // Its op member runs whole, reading per frame what the
             // classification could not pin.
@@ -2187,6 +2197,14 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
             candidate[r] = GeomRole::Range;
         }
         anyRange = anyRange || candidate[r] == GeomRole::Range;
+    }
+    if (deviceSkins && std::find(candidate.begin(), candidate.end(),
+                                 GeomRole::Whole) != candidate.end()) {
+        for (size_t r = 0; r < chain->revisions.size(); ++r) {
+            chain->revisions[r].pins.clear();
+            pinned[r].clear();
+        }
+        anyRange = false;
     }
     if (!anyRange) {
         // Legacy. A skin or blend that a usable leaf made Whole keeps its
@@ -5058,7 +5076,7 @@ struct BakedChainState {
     }
     bool chainIsGpu(size_t chain)
     {
-        return chainAt(chain).gpu;
+        return chainAt(chain).gpu && !B->gpuBoundary;
     }
     void noteChainGpuPending(size_t chain)
     {
@@ -5349,6 +5367,104 @@ RigExecBakedSkipGeometryStep(RigExecBakedProgramImpl *program,
 
 namespace {
 
+// An op skin member as the translation reads it: the layout Build pinned,
+// the weights and influence matrices its chain head resolved and the
+// packet its weighting names. False where the CPU op would fail its frame:
+// the boundary then runs the op bodies, which report it.
+bool
+OpSkinPacket(const RigExecBakedProgramImpl &B,
+             const RigExecBakedProgramImpl::GeomRevision &revision,
+             uint32_t node, size_t pointCount, RigExecMoverParameters *p,
+             bool *applies)
+{
+    RigExecBakedSkinMember member;
+    if (!RigExecBakedReadSkinMember(B, node, &member, &p->skinTransforms))
+        return false;
+    p->skinningMethod = revision.opSkinDualQuat ? _tokens->dualQuaternion
+                                                : _tokens->classicLinear;
+    p->skinTopology.reset();
+    p->skinElementSize = revision.partitionElementSize;
+    if (p->skinIndices.size() != revision.partitionIndices.size())
+        p->skinIndices.assign(revision.partitionIndices.cbegin(),
+                              revision.partitionIndices.cend());
+    if (p->skinWeights.size() != member.weightCount ||
+        !std::equal(p->skinWeights.begin(), p->skinWeights.end(),
+                    member.weights))
+        p->skinWeights.assign(member.weights,
+                              member.weights + member.weightCount);
+    p->weights = revision.weightObject >= 0
+                     ? B.weightPackets[size_t(revision.weightObject)]
+                     : RigExecWeightPacket::Constant(member.defaultWeight);
+    *applies = member.enabled;
+    for (const float w : p->skinWeights)
+        if (!std::isfinite(w) || w < 0.0f)
+            return false;
+    return p->weights.valid &&
+           RigExecSkinTransformsAreUsable(p->skinTransforms.data(),
+                                          p->skinTransforms.size()) &&
+           RigExecSkinLayoutIsUsable(*p, pointCount);
+}
+
+// A GPU op chain's members as the translation reads them.
+void
+TranslateGpuOpChain(const RigExecBakedProgramImpl &B,
+                    RigExecBakedProgramImpl::GeomChain *chain)
+{
+    const size_t count = chain->revisions.size();
+    chain->gpuOpPackets.resize(count);
+    std::vector<RigExecGpuRevisionInput> inputs(count);
+    bool ok = chain->gpuOpNodes.size() == count;
+    for (size_t r = 0; ok && r < count; ++r) {
+        const RigExecBakedProgramImpl::GeomRevision &revision =
+            chain->revisions[r];
+        RigExecGpuRevisionInput &in = inputs[r];
+        in.op = revision.op;
+        in.parameters = &chain->gpuOpPackets[r];
+        ok = OpSkinPacket(B, revision, chain->gpuOpNodes[r],
+                          chain->lastBase.size(), &chain->gpuOpPackets[r],
+                          &in.applies);
+        if (revision.weightObject >= 0 && revision.weightPacketValue >= 0 &&
+            size_t(revision.weightPacketValue) < B.opAdapter.values.size()) {
+            in.weightsObject = revision.weightObject;
+            in.weightsRevision =
+                B.opAdapter.values[size_t(revision.weightPacketValue)].revision;
+        }
+    }
+    chain->gpuTranslated =
+        ok && chain->gpuTranslation.Translate(inputs, chain->lastBase.size(),
+                                              &chain->gpuFrame);
+    chain->gpuPending = true;
+}
+
+// A GPU op chain on the CPU at the boundary: its range steps, fuses and
+// status, which publish its points as in the graph. False when a member
+// failed, its lines kept on its step.
+bool
+RunGpuOpChainSteps(RigExecBakedProgramImpl &B,
+                   const RigExecBakedProgramImpl::GeomChain &chain,
+                   UsdTimeCode time, std::vector<std::string> *diagnostics)
+{
+    const bool boundary = B.gpuBoundary;
+    B.gpuBoundary = true;
+    bool ok = true;
+    for (const int i : chain.gpuOpSteps) {
+        RigExecBakedStep &step = B.steps[size_t(i)];
+        step.diagnostics.clear();
+        if (RigExecBakedIsOpStep(step.kind))
+            RigExecBakedRunOpStep(&B, &step);
+        else
+            RigExecBakedRunGeometryStep(&B, &step, time);
+        if (step.failed) {
+            diagnostics->insert(diagnostics->end(), step.diagnostics.begin(),
+                                step.diagnostics.end());
+            ok = false;
+            break;
+        }
+    }
+    B.gpuBoundary = boundary;
+    return ok;
+}
+
 // A GPU chain's revisions as the translation reads them: the packets this
 // generation assembled, the folded skin tables, the unsummed channels and
 // each fuse's decision.
@@ -5356,6 +5472,10 @@ void
 TranslateGpuChain(const RigExecBakedProgramImpl &B,
                   RigExecBakedProgramImpl::GeomChain *chain)
 {
+    if (chain->gpuOps) {
+        TranslateGpuOpChain(B, chain);
+        return;
+    }
     std::vector<RigExecGpuRevisionInput> inputs;
     inputs.reserve(chain->revisions.size());
     for (RigExecBakedProgramImpl::GeomRevision &revision : chain->revisions) {
@@ -5423,9 +5543,11 @@ RunGpuChainOnCpu(RigExecBakedProgramImpl &B,
 // place of its points, and its derived extents are measured from the
 // extent sample. A chain that did not translate runs its CPU kernels and
 // publishes points as always.
-void
-ResolveShaderChains(RigExecBakedProgramImpl &B)
+bool
+ResolveShaderChains(RigExecBakedProgramImpl &B, UsdTimeCode time,
+                    std::vector<std::string> *diagnostics)
 {
+    bool ok = true;
     std::vector<GfVec3f> points;
     std::vector<RigExecBakedProgramImpl::GeomChain *> measure;
     for (RigExecBakedProgramImpl::GeomChain &chain : B.chains) {
@@ -5434,6 +5556,12 @@ ResolveShaderChains(RigExecBakedProgramImpl &B)
         chain.gpuPending = false;
         if (!chain.haveBase)
             continue;
+        if ((!chain.gpuTranslated || !chain.gpuFrame.layout) && chain.gpuOps) {
+            ok = RunGpuOpChainSteps(B, chain, time, diagnostics) && ok;
+            chain.gpuPublication.reset();
+            chain.gpuLastSerial = 0;
+            continue;
+        }
         if (!chain.gpuTranslated || !chain.gpuFrame.layout) {
             RunGpuChainOnCpu(B, &chain, &points);
             chain.spare.clear();
@@ -5474,6 +5602,8 @@ ResolveShaderChains(RigExecBakedProgramImpl &B)
         chain.gpuLastBaseVersion = chain.baseVersion;
         ++chain.resultVersion;
         chain.haveResult = true;
+        std::fill(chain.resultIds.begin(), chain.resultIds.end(),
+                  RigExecGroupSource());
         if (chain.derived.empty())
             continue;
         if (chain.gpuExtentSerial != layout.serial ||
@@ -5560,6 +5690,7 @@ ResolveShaderChains(RigExecBakedProgramImpl &B)
             derived.haveResult = true;
         }
     }
+    return ok;
 }
 
 // The graph's keys for what the boundary wrote -- a chain's points or
@@ -5665,6 +5796,8 @@ RigExecBakedSelectGpuChains(RigExecBakedProgramImpl *program)
     }
     for (auto &chain : B.chains) {
         chain.gpu = false;
+        chain.gpuOps = false;
+        chain.gpuGroupsDeferred.clear();
         chain.gpuDerivedSteps.clear();
         for (auto &revision : chain.revisions)
             revision.gpuOwned = false;
@@ -5689,6 +5822,14 @@ RigExecBakedSelectGpuChains(RigExecBakedProgramImpl *program)
     for (size_t c = 0; c < B.chains.size(); ++c) {
         RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
         bool eligible = !blocked[c] && !chain.revisions.empty();
+        // Op members run on the device when every revision is an op skin;
+        // a chain mixing op members and revisions does not run there.
+        const bool ops =
+            !chain.revisions.empty() &&
+            std::all_of(chain.revisions.begin(), chain.revisions.end(),
+                        [](const auto &revision) {
+                            return revision.opSkin && !revision.opWhole;
+                        });
         for (const auto &revision : chain.revisions) {
             if (!eligible)
                 break;
@@ -5712,8 +5853,7 @@ RigExecBakedSelectGpuChains(RigExecBakedProgramImpl *program)
             // entering a revision.
             if (revision.snapshotAfter || revision.weightCurrentPhase)
                 eligible = false;
-            // Op nodes run on the CPU until a device runs them.
-            if (revision.OpNodes())
+            if (revision.OpNodes() != ops)
                 eligible = false;
         }
         // A shader chain's points never come back: a derived step that
@@ -5728,8 +5868,13 @@ RigExecBakedSelectGpuChains(RigExecBakedProgramImpl *program)
         if (!eligible)
             continue;
         chain.gpu = true;
+        chain.gpuOps = ops;
+        chain.gpuGroupsDeferred.assign(ops && chain.groupBounds.size() >= 2
+                                           ? chain.groupBounds.size() - 1
+                                           : 0,
+                                       0);
         for (auto &revision : chain.revisions)
-            revision.gpuOwned = true;
+            revision.gpuOwned = !ops;
     }
     // The derived steps are indexed at the first boundary: compiling the
     // graph reorders the steps after this.
@@ -5950,8 +6095,32 @@ ResolveWindowDevices(RigExecBakedProgramImpl &B, UsdTimeCode time)
 
 } // namespace
 
-void
-RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time)
+bool
+RigExecBakedDeferToGpu(RigExecBakedProgramImpl *program,
+                       const RigExecBakedStep &step)
+{
+    RigExecBakedProgramImpl &B = *program;
+    if (B.gpuBoundary || (step.kind != RigExecBakedStepKind::OpChainHead &&
+                          step.kind != RigExecBakedStepKind::OpChainRange))
+        return false;
+    const int c = GpuStepChain(B, step);
+    if (c < 0 || !B.chains[size_t(c)].gpuOps)
+        return false;
+    RigExecBakedProgramImpl::GeomChain &chain = B.chains[size_t(c)];
+    if (step.kind == RigExecBakedStepKind::OpChainHead) {
+        chain.gpuPending = true;
+        return false;
+    }
+    // Range steps of one chain run side by side: each marks its own group.
+    const size_t groups = chain.gpuGroupsDeferred.size();
+    if (groups && step.part >= 0)
+        chain.gpuGroupsDeferred[size_t(step.part) % groups] = 1;
+    return true;
+}
+
+bool
+RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time,
+                             std::vector<std::string> *diagnostics)
 {
     RigExecBakedProgramImpl &B = *program;
     ResolveWindowDevices(B, time);
@@ -5959,19 +6128,56 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time)
         for (auto &chain : B.chains) {
             chain.gpuDerivedSteps.clear();
             chain.gpuKeyOps.clear();
+            chain.gpuOpSteps.clear();
+            chain.gpuOpNodes.clear();
         }
         for (size_t i = 0; i < B.steps.size(); ++i) {
             const RigExecBakedStep &step = B.steps[i];
-            if (RigExecBakedDerivedOf(B, step) < 0)
-                continue;
             const int chain = GpuStepChain(B, step);
-            if (chain >= 0 && B.chains[size_t(chain)].gpu)
+            if (chain < 0 || !B.chains[size_t(chain)].gpu)
+                continue;
+            if (RigExecBakedDerivedOf(B, step) >= 0) {
                 B.chains[size_t(chain)].gpuDerivedSteps.push_back(int(i));
+                continue;
+            }
+            switch (step.kind) {
+            case RigExecBakedStepKind::OpChainRange:
+            case RigExecBakedStepKind::RevisionFuse:
+            case RigExecBakedStepKind::ChainStatus:
+            case RigExecBakedStepKind::OpChainTail:
+                if (B.chains[size_t(chain)].gpuOps)
+                    B.chains[size_t(chain)].gpuOpSteps.push_back(int(i));
+                break;
+            default:
+                break;
+            }
+        }
+        if (B.opProgram) {
+            const RigExecBakedOpProgram &op = *B.opProgram;
+            for (size_t c = 0; c < B.chains.size(); ++c) {
+                RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
+                if (!chain.gpuOps)
+                    continue;
+                chain.gpuOpNodes.assign(chain.revisions.size(),
+                                        kRigExecInvalidIndex);
+                for (size_t n = 0; n < op.nodeRevision.size(); ++n) {
+                    const int id = op.nodeRevision[n];
+                    const int r = id - B.chainRevisionBegin[c];
+                    if (id >= 0 && r >= 0 &&
+                        size_t(r) < chain.revisions.size() &&
+                        op.layout.chainOf[n] != kRigExecInvalidIndex)
+                        chain.gpuOpNodes[size_t(r)] = uint32_t(n);
+                }
+                if (std::find(chain.gpuOpNodes.begin(), chain.gpuOpNodes.end(),
+                              kRigExecInvalidIndex) != chain.gpuOpNodes.end())
+                    chain.gpuOpNodes.clear();
+            }
         }
         for (uint32_t c = 0; c < B.opGraph.ops.size(); ++c) {
             const RigExecBakedStep &step =
                 B.steps[B.opGraph.ops[c].originalIndex];
             if (step.kind != RigExecBakedStepKind::ChainStatus &&
+                step.kind != RigExecBakedStepKind::OpChainTail &&
                 RigExecBakedDerivedOf(B, step) < 0)
                 continue;
             const int chain = GpuStepChain(B, step);
@@ -5992,6 +6198,10 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time)
             chain.gpuPending = chain.gpuPending || revision.gpuTouched;
             revision.gpuTouched = false;
         }
+        for (char &deferred : chain.gpuGroupsDeferred) {
+            chain.gpuPending = chain.gpuPending || deferred;
+            deferred = 0;
+        }
         if (chain.gpuPending && chain.haveBase) {
             translate.push_back(&chain);
         }
@@ -6007,12 +6217,12 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time)
         translateRange(0, translate.size());
     }
     if (B.gpuDeformMode == RigExecGpuDeformMode::Shader) {
-        ResolveShaderChains(B);
+        const bool ok = ResolveShaderChains(B, time, diagnostics);
         RekeyGpuChains(B, translate);
-        return;
+        return ok;
     }
     if (B.gpuDeformMode != RigExecGpuDeformMode::Readback) {
-        return;
+        return true;
     }
     std::vector<size_t> device, cpu, moved;
     std::vector<RigExecGpuDeformJob> jobs;
@@ -6063,6 +6273,9 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time)
             ++chain.resultVersion;
         chain.result.swap(chain.spare);
         chain.haveResult = true;
+        // Not the groups' join: the next join publishes again.
+        std::fill(chain.resultIds.begin(), chain.resultIds.end(),
+                  RigExecGroupSource());
         if (chain.gpuFrame.layout) {
             chain.gpuLastFrame = chain.gpuFrame.frame;
             chain.gpuLastSerial = chain.gpuFrame.layout->serial;
@@ -6078,9 +6291,15 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time)
         }
     }
     std::vector<GfVec3f> points;
+    bool ok = true;
     for (const size_t c : cpu) {
-        RunGpuChainOnCpu(B, &B.chains[c], &points);
-        publish(c, points);
+        if (B.chains[c].gpuOps) {
+            ok = RunGpuOpChainSteps(B, B.chains[c], time, diagnostics) && ok;
+            moved.push_back(c);
+        } else {
+            RunGpuChainOnCpu(B, &B.chains[c], &points);
+            publish(c, points);
+        }
         // Not this frame's program: the next one deforms again.
         B.chains[c].gpuLastSerial = 0;
     }
@@ -6138,6 +6357,7 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time)
                              pathText(B.chains[device[j]].target).c_str(),
                              int(ran));
     }
+    return ok;
 }
 
 void

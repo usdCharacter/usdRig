@@ -981,7 +981,9 @@ target_link_libraries(testRigExecSingleChainIk PRIVATE rigExecMathGf)
 rigexec_add_test(NAME testRigExecSingleChainIk COMMAND testRigExecSingleChainIk)
 
 add_executable(testRigExecGpuDeform tests/testRigExecGpuDeform.cpp)
-target_link_libraries(testRigExecGpuDeform PRIVATE rigExec rigExecGpu)
+target_link_libraries(testRigExecGpuDeform PRIVATE rigExec rigExecScene rigExecGpu)
+target_compile_definitions(testRigExecGpuDeform PRIVATE
+    ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecGpuDeform COMMAND testRigExecGpuDeform)
 # The same program with the executor's start forced to throw: every
 # concurrent Get() must still settle on the terminal failed state.
