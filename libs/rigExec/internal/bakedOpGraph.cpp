@@ -1332,13 +1332,21 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     }
     BuildSpaceLeafIndex(B);
     // The skip callback below changes state only through MarkSkipped, whose
-    // counters only geometry bodies set, SkipGeometryStep on geometry kinds
-    // and FinishHeadOp on property revisions; every other skip is a no-op.
+    // counters only geometry bodies and op chain prologues set,
+    // SkipGeometryStep on geometry kinds, the prologue's skip on op chain
+    // heads and FinishHeadOp on property revisions; every other skip is a
+    // no-op.
     B->opAdapter.skipEffects.clear();
     B->skinTopologyLayouts.clear();
     for (uint32_t i = 0; i < B->steps.size(); ++i) {
         const auto kind = B->steps[i].kind;
-        if (RigExecBakedIsGeometryStep(kind) ||
+        const auto &writes = B->steps[i].writes;
+        const bool prologue =
+            kind == RigExecBakedStepKind::OpChainHead &&
+            std::any_of(writes.begin(), writes.end(), [](const auto &write) {
+                return write.domain == RigExecBakedSlotDomain::ChainBase;
+            });
+        if (RigExecBakedIsGeometryStep(kind) || prologue ||
             RigExecBakedDerivedOf(*B, B->steps[i]) >= 0 ||
             RigExecBakedPropertyPartOf(*B, B->steps[i], nullptr, nullptr))
             B->opAdapter.skipEffects.push_back(i);
@@ -1675,6 +1683,8 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         step.MarkSkipped();
         if (RigExecBakedIsGeometryStep(step.kind))
             RigExecBakedSkipGeometryStep(&B, &step);
+        if (step.kind == RigExecBakedStepKind::OpChainHead)
+            RigExecBakedRunOpChainPrologue(&B, &step, true);
         RigExecBakedFinishHeadOp(&B, step);
     };
     callbacks.skipEffects = &state.skipEffects;

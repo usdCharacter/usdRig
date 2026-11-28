@@ -2470,13 +2470,26 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
         const size_t groups =
             chain.groupBounds.empty() ? 0 : chain.groupBounds.size() - 1;
         const bool opTail = ChainRunsAsOps(B, c);
-        RigExecBakedStep &input =
-            AddGeometryStep(&B, RigExecBakedStepKind::ChainInputs, int(c));
-        input.maxDiagnostics = 0;
-        input.reads.push_back(
-            RigExecBakedOne(RigExecBakedSlotDomain::ChainInput, int(c)));
-        input.writes.push_back(
-            RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
+        chain.opHeadInputs =
+            opTail &&
+            std::none_of(
+                chain.revisions.begin(), chain.revisions.end(),
+                [&B](const RigExecBakedProgramImpl::GeomRevision &revision) {
+                    return revision.weightField >= 0 &&
+                           B.weightFields[size_t(revision.weightField)].form ==
+                               RigExecBakedProgramImpl::WeightField::Form::
+                                   Revision;
+                });
+        // An all-op chain's base is sampled by its first op chain's head.
+        if (!chain.opHeadInputs) {
+            RigExecBakedStep &input =
+                AddGeometryStep(&B, RigExecBakedStepKind::ChainInputs, int(c));
+            input.maxDiagnostics = 0;
+            input.reads.push_back(
+                RigExecBakedOne(RigExecBakedSlotDomain::ChainInput, int(c)));
+            input.writes.push_back(
+                RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
+        }
         // Revision ids are handed out chain by chain, so one chain's
         // revisions are a contiguous RANGE: point version v of the chain is
         // revision first + v - 1's, and the status sweep reads the whole
@@ -5216,17 +5229,26 @@ BakedChainState::runSingleChunk(size_t chain, size_t revision, int32_t part)
 }
 
 void
-RigExecBakedRunChainInputs(RigExecBakedProgramImpl *program,
-                           RigExecBakedStep *step)
+RigExecBakedRunOpChainPrologue(RigExecBakedProgramImpl *program,
+                               RigExecBakedStep *step, bool skip)
 {
-    // EvalCore's one ChainInputs body (rigExecEvalCore/chain.h) over
-    // this adapter's host.
+    // EvalCore's one ChainInputs body and skip (rigExecEvalCore/chain.h)
+    // over this adapter's host, for each base the head writes.
     RigExecBakedProgramImpl &B = *program;
     BakedChainHost host(BakedChainInputs{&B},
                         BakedChainState{&B, step, UsdTimeCode::Default()});
-    eval::RunChainInputsStep(host,
-                             eval::StepRef{uint32_t(step->kind), step->object,
-                                           step->part, size_t(step->object)});
+    for (const RigExecBakedSlotRange &write : step->writes) {
+        if (write.domain != RigExecBakedSlotDomain::ChainBase)
+            continue;
+        for (uint32_t c = write.begin; c < write.end; ++c) {
+            const eval::StepRef ref{uint32_t(RigExecBakedStepKind::ChainInputs),
+                                    int32_t(c), -1, size_t(c)};
+            if (skip)
+                eval::RunSkipGeometryStep(host, ref);
+            else
+                eval::RunChainInputsStep(host, ref);
+        }
+    }
 }
 void
 RigExecBakedPrepareDerivedBase(

@@ -5547,6 +5547,45 @@ RrRunGeometryStep(RrProgram *program, size_t step, std::string *error)
     return true;
 }
 
+bool
+RrRunOpChainPrologue(RrProgram *program, size_t step, bool skip,
+                     std::string *error)
+{
+    if (!program || !program->steps || !program->geometry || !program->geo ||
+        step >= program->steps->size())
+        return true;
+    RrGeometryScratch *scratch = RrGeoScratch(program);
+    const RigExecWireStep &wireStep = (*program->steps)[step];
+    const RigExecWireDomainGeometry &geo = *program->geometry;
+    for (const auto &write : wireStep.writes) {
+        if (write.domain() != RigExecWireSlotDomain::ChainBase)
+            continue;
+        for (uint32_t c = write.begin();
+             c < write.end() && c < scratch->chains.size(); ++c) {
+            // EvalCore's one ChainInputs body and skip (rigExecEvalCore/
+            // chain.h) over this adapter's host.
+            RrChainHost host(RrChainInputs{program, scratch},
+                             RrChainState{program, scratch, step, error});
+            const eval::StepRef ref{uint32_t(RigExecWireStepKind::ChainInputs),
+                                    int32_t(c), -1, step};
+            if (skip) {
+                eval::RunSkipGeometryStep(host, ref);
+                continue;
+            }
+            const eval::StepResult result = eval::RunChainInputsStep(host, ref);
+            if (result.outcome != eval::Outcome::Invalid)
+                continue;
+            if (error && result.detail == eval::kChainDetailPointCount)
+                *error = program->TextOrEmpty(geo.chains[c].target) + ": " +
+                         eval::ChainPointCountText(
+                             scratch->chains[c].sampledBase.size(),
+                             size_t(scratch->chains[c].groupBounds.back()));
+            return false;
+        }
+    }
+    return true;
+}
+
 void
 RrSkipGeometryStep(RrProgram *program, size_t step)
 {

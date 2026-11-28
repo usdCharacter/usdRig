@@ -1045,6 +1045,10 @@ struct RigExecBakedGeomChain {
         bool haveMatrix = false;
     };
     std::vector<Derived> derived;
+    /// Every revision runs as op chain members and no revision weight field
+    /// reads its base (Build state): the head of the op chain holding its
+    /// first revision samples that base.
+    bool opHeadInputs = false;
     /// A GPU chain (RigExecBakedSelectGpuChains): ChainStatus translates its
     /// packets into `gpuFrame` and RigExecBakedResolveGpuChains deforms
     /// it at the publication boundary, then runs its derived steps.
@@ -4401,7 +4405,10 @@ RigExecBakedPartitionRevision(const RigExecBakedProgramImpl &program,
 /// Nothing for an unchunked revision or a null handle. Called where the
 /// handle is adopted: the live geometry prologue and the frozen worker.
 void RigExecBakedAdoptRevisionLayout(RigExecBakedProgramImpl::GeomRevision *);
-void RigExecBakedRunChainInputs(RigExecBakedProgramImpl *, RigExecBakedStep *);
+/// The prologue of op chain head \p step: the ChainInputs body of each
+/// chain whose ChainBase it writes, run (\p skip false) or skipped.
+void RigExecBakedRunOpChainPrologue(RigExecBakedProgramImpl *,
+                                    RigExecBakedStep *, bool skip);
 void
 RigExecBakedPrepareDerivedBase(RigExecBakedProgramImpl::GeomChain::Derived *,
                                RigExecBakedStep *);

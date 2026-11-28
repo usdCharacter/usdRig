@@ -652,6 +652,9 @@ RrRunOpStep(RrProgram *p, size_t i, std::string *error)
     if (const int64_t d = RrDerivedOf(p, step);
         d >= 0 && !RrGeoPrepareDerived(p, size_t(d)))
         return true;
+    if (step.kind == RigExecWireStepKind::OpChainHead &&
+        !RrRunOpChainPrologue(p, i, false, error))
+        return false;
     const RrOpHost host{*p, i};
     RigExecNodeId failed = kRigExecInvalidIndex;
     const bool ran = eval::RunOpStep(nodes->layout, host, nodes->state.get(),

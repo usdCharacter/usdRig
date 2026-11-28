@@ -1707,6 +1707,22 @@ EmitOpSteps(RigExecBakedProgramImpl *B, const RigExecBakedOpProgram &op)
             reader.head = true;
             for (const uint32_t n : desc.members)
                 DeclareNodeReads(*B, op, inputs, n, reader, &head.reads);
+            // The head of the op chain holding an all-op chain's first
+            // revision samples that chain's base (ChainInputs' body).
+            const uint32_t pc = layout.chains[c].pointChain;
+            if (pc < B->chains.size() && B->chains[pc].opHeadInputs &&
+                std::any_of(
+                    desc.members.begin(), desc.members.end(), [&](uint32_t n) {
+                        return n < op.nodeRevision.size() &&
+                               op.nodeRevision[n] == B->chainRevisionBegin[pc];
+                    })) {
+                head.reads.erase(
+                    std::remove(head.reads.begin(), head.reads.end(),
+                                RigExecBakedOne(D::ChainBase, int(pc))),
+                    head.reads.end());
+                head.reads.push_back(RigExecBakedOne(D::ChainInput, int(pc)));
+                head.writes.push_back(RigExecBakedOne(D::ChainBase, int(pc)));
+            }
             head.writes.push_back(
                 RigExecBakedOne(D::OpValue, int(layout.PlanSlot(c))));
             if (layout.chainKeyed[c])
@@ -2258,6 +2274,8 @@ RigExecBakedRunOpStep(RigExecBakedProgramImpl *program, RigExecBakedStep *step)
         step->lines.clear();
         RigExecBakedPropertyInputLines(B, chain, part, &step->lines);
     }
+    if (step->kind == K::OpChainHead)
+        RigExecBakedRunOpChainPrologue(&B, step, false);
     const eval::OpStepKind kind = eval::OpStepKind(uint8_t(step->kind));
     RigExecNodeId failed = kRigExecInvalidIndex;
     const bool ran = eval::RunOpStep(B.opProgram->layout, host, &state, kind,

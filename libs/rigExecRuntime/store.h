@@ -1249,6 +1249,10 @@ bool RrLookUpWeightField(const RrProgram *program, const eval::OpLookup &lookup,
 bool RrStoreWeightField(RrProgram *program, const eval::OpHostOutput &output,
                         const void *value, std::string *error);
 void RrSkipGeometryStep(RrProgram *program, size_t step);
+/// The prologue of op chain head \p step: the ChainInputs body of each chain
+/// whose ChainBase it writes, run (\p skip false) or skipped.
+bool RrRunOpChainPrologue(RrProgram *program, size_t step, bool skip,
+                          std::string *error);
 
 // Executor and epilogue (framework). The closure dirties what the inputs
 // set since the last run reach; RrStore::animatedTouched stands for a

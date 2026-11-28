@@ -64,7 +64,8 @@ _RrGetenvBool(const char *name, bool fallback)
 }
 
 // The skip callback changes state only through MarkSkipped, whose counters
-// only geometry bodies set, and RrSkipGeometryStep; other skips are no-ops.
+// only geometry bodies and op chain prologues set, RrSkipGeometryStep and
+// the prologue's skip; other skips are no-ops.
 void
 _RrIndexSkipEffects(RrProgram *p)
 {
@@ -72,7 +73,14 @@ _RrIndexSkipEffects(RrProgram *p)
     skipEffects.clear();
     for (uint32_t c = 0; c < p->opGraph.ops.size(); ++c) {
         const auto &step = (*p->steps)[p->opGraph.ops[c].originalIndex];
-        if (_RrIsGeometryKind(step.kind) || RrDerivedOf(p, step) >= 0)
+        const bool prologue =
+            step.kind == RigExecWireStepKind::OpChainHead &&
+            std::any_of(
+                step.writes.begin(), step.writes.end(), [](const auto &write) {
+                    return write.domain() == RigExecWireSlotDomain::ChainBase;
+                });
+        if (_RrIsGeometryKind(step.kind) || prologue ||
+            RrDerivedOf(p, step) >= 0)
             skipEffects.push_back(c);
     }
 }
@@ -1728,6 +1736,8 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
         eval::SkipScheduledStep(s.stepOutputs[i], [&] {
             if (_RrIsGeometryKind((*p->steps)[i].kind))
                 RrSkipGeometryStep(p, i);
+            if ((*p->steps)[i].kind == RigExecWireStepKind::OpChainHead)
+                RrRunOpChainPrologue(p, i, true, nullptr);
         });
     };
     callbacks.skipEffects = &state.skipEffects;
