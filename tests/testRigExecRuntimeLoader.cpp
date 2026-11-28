@@ -2259,17 +2259,29 @@ _TestInputApi(const RigExecExampleFixture &fixture, const UsdStageRefPtr &stage,
                              .GetTypeName()
                              .GetString()
                        : std::string();
+        const bool surfaceWeight =
+            weightDrag && typeName == "RigExecSurfaceMover";
         const bool outsideWeight =
-            weightDrag &&
-            (typeName == "RigExecMatrixMover" ||
-             (typeName.size() > 10 &&
-              typeName.compare(typeName.size() - 10, 10, "Constraint") == 0));
-        if (outsideWeight) {
+            surfaceWeight ||
+            (weightDrag &&
+             (typeName == "RigExecMatrixMover" ||
+              (typeName.size() > 10 &&
+               typeName.compare(typeName.size() - 10, 10, "Constraint") == 0)));
+        const std::string mover =
+            dragName.substr(0, dragName.size() - weightSuffix.size());
+        const std::string surfaceWhy =
+            "SurfaceProject: a default weight is not finite or outside "
+            "[0, 1]";
+        if (surfaceWeight) {
             CHECK(!executed);
-            CHECK(error ==
-                  dragName.substr(0, dragName.size() - weightSuffix.size()) +
-                      ": inputs:defaultWeight is outside finite "
-                      "[0, 1]");
+            CHECK(error.compare(0, mover.size(), mover) == 0 &&
+                  error.size() > surfaceWhy.size() &&
+                  error.compare(error.size() - surfaceWhy.size(),
+                                surfaceWhy.size(), surfaceWhy) == 0);
+        } else if (outsideWeight) {
+            CHECK(!executed);
+            CHECK(error == mover + ": inputs:defaultWeight is outside finite "
+                                   "[0, 1]");
         } else {
             CHECK(executed);
             if (!executed)

@@ -28,6 +28,13 @@ const rigExec::RigExecOpHandle &SurfaceProject();
 // projection only); TargetToSurface, SurfaceToTarget and SurfaceToMetric
 // (optional Mat4d, identity when unfed); Envelope (optional FloatArray);
 // Out. A snap the kernel refuses is an error.
+//
+// A point chain member also takes Enabled, DefaultWeight and Packet as
+// the other point ops do, and its settings per frame: Mode
+// (Int, a RigExecSurfaceSnapMode), Offset, Mask and Triangles override
+// the payload's; SurfaceMatrix, TargetMatrix and PointSpace (Int: 0 local,
+// 1 common), each frame carried by SurfaceFrame and TargetFrame when both
+// are fed, give the three maps.
 const rigExec::RigExecPortHandle &SurfaceProjectPoints();
 const rigExec::RigExecPortHandle &SurfaceProjectSurface();
 const rigExec::RigExecPortHandle &SurfaceProjectCounts();
@@ -38,6 +45,18 @@ const rigExec::RigExecPortHandle &SurfaceProjectSurfaceToTarget();
 const rigExec::RigExecPortHandle &SurfaceProjectSurfaceToMetric();
 const rigExec::RigExecPortHandle &SurfaceProjectEnvelope();
 const rigExec::RigExecPortHandle &SurfaceProjectOut();
+const rigExec::RigExecPortHandle &SurfaceProjectEnabled();
+const rigExec::RigExecPortHandle &SurfaceProjectDefaultWeight();
+const rigExec::RigExecPortHandle &SurfaceProjectPacket();
+const rigExec::RigExecPortHandle &SurfaceProjectMode();
+const rigExec::RigExecPortHandle &SurfaceProjectOffset();
+const rigExec::RigExecPortHandle &SurfaceProjectMask();
+const rigExec::RigExecPortHandle &SurfaceProjectTriangles();
+const rigExec::RigExecPortHandle &SurfaceProjectSurfaceMatrix();
+const rigExec::RigExecPortHandle &SurfaceProjectTargetMatrix();
+const rigExec::RigExecPortHandle &SurfaceProjectPointSpace();
+const rigExec::RigExecPortHandle &SurfaceProjectSurfaceFrame();
+const rigExec::RigExecPortHandle &SurfaceProjectTargetFrame();
 
 } // namespace rigExecOps
 

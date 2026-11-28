@@ -912,6 +912,8 @@ struct RigExecBakedGeomRevision {
     /// A wire (Build state): a Wire range chain member, its curves, layout,
     /// binds and drivers looked up per frame.
     bool opWire = false;
+    /// A surface projection: a whole SurfaceProject chain member.
+    bool opSurface = false;
     /// An op revision (RevisionRunsAsOps) the classification made Whole:
     /// its member runs once over every group, every setting looked up per
     /// frame.
@@ -926,7 +928,7 @@ struct RigExecBakedGeomRevision {
     bool OpNodes() const
     {
         return opMatrix || opSmooth || opMush || opLattice || opWire ||
-               blendChunked || opExternal || opWhole;
+               opSurface || blendChunked || opExternal || opWhole;
     }
     bool opMatrixRadial = false;
     bool opMatrixRadialLeaf = false;

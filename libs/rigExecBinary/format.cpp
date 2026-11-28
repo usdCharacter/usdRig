@@ -1456,6 +1456,8 @@ private:
                                        lookup->part);
                 const bool sample = chunkBlend && lookup->part >= 0 &&
                                     size_t(lookup->part) < samples;
+                const bool surface =
+                    op == uint8_t(fb::RevisionOp::SurfaceProject);
                 if ((lookup->read > 2 && lookup->read < 13 && !mush &&
                      !(lookup->read == 3 && wrinkle)) ||
                     (lookup->read == 13 && !mush && !lattice && !external &&
@@ -1463,12 +1465,14 @@ private:
                     (lookup->read > 13 && lookup->read < 16 && !lattice) ||
                     (lookup->read == 16 && !blend) ||
                     ((lookup->read == 17 || lookup->read == 18) && !mush &&
-                     !smooth && !wrinkle) ||
+                     !smooth && !wrinkle && !surface) ||
                     ((lookup->read == 19 || lookup->read == 20) && !mush) ||
                     (lookup->read > 20 && lookup->read <= 30 && !lattice) ||
                     (lookup->read > 30 && lookup->read <= 34 && !sample) ||
                     (lookup->read > 34 && lookup->read <= 44 && !wire) ||
-                    (lookup->read > 44 && lookup->read < 60) ||
+                    (lookup->read > 44 && lookup->read < 50) ||
+                    (lookup->read >= 50 && lookup->read <= 57 && !surface) ||
+                    (lookup->read > 57 && lookup->read < 60) ||
                     (lookup->read >= 60 && lookup->read <= 62 && !wrinkle) ||
                     (lookup->read == 63 && !guides) || lookup->read > 63)
                     return _Bad("op_graph.lookups: a revision input lookup "
@@ -8243,6 +8247,7 @@ private:
                    revision.op != uint8_t(fb::RevisionOp::Lattice) &&
                    revision.op != uint8_t(fb::RevisionOp::Wire) &&
                    revision.op != uint8_t(fb::RevisionOp::External) &&
+                   revision.op != uint8_t(fb::RevisionOp::SurfaceProject) &&
                    !RigExecFormatIsChunkBlend(revision) &&
                    !revision.wholeRole)) &&
                  !need(D::RevisionTransforms, id)) ||

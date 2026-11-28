@@ -976,19 +976,6 @@ RrGeoComputeExtent(const std::vector<RrVec3f> &points,
                                       widths.data(), widths.size());
 }
 
-void
-RrGeoApplySurfaceProject(std::vector<RrVec3f> *points,
-                         const std::vector<RrVec3f> &surfacePoints,
-                         const std::vector<int> &faceVertexCounts,
-                         const std::vector<int> &faceVertexIndices,
-                         double weight)
-{
-    RigExecApplySurfaceProjectKernel(
-        points, surfacePoints.data(), surfacePoints.size(),
-        faceVertexCounts.data(), faceVertexCounts.size(),
-        faceVertexIndices.data(), faceVertexIndices.size(), weight);
-}
-
 struct RrGeoNurbsCurve {
     const std::vector<RrVec3f> *points = nullptr;
     int order = 0;
@@ -1901,28 +1888,6 @@ RrGeoApplyRevisionKernel(
     }
     case RrGeoOpBlendShape:
         return RrGeoApplyBlendShapeKernel(p, pts, surfaceCache);
-    case RrGeoOpSurfaceProject: {
-        // Default settings and identity maps are the legacy projection.
-        if (RigExecSurfaceSnapIsLegacy(p.surfaceSettings, p.targetToSurface,
-                                       p.surfaceToTarget, p.surfaceToMetric)) {
-            RrGeoApplySurfaceProject(pts, p.auxPoints, p.topologyCounts,
-                                     p.topologyIndices, p.strength);
-            return true;
-        }
-        const auto *triangles =
-            surfaceCache ? surfaceCache->SnapTriangles(
-                               p.auxPoints.size(), p.topologyCounts,
-                               p.topologyIndices, p.surfaceSettings.triangles)
-                         : nullptr;
-        if (surfaceCache && !triangles)
-            return false;
-        const RigExecRangeRunner ranges = RrGeoRangeRunner(parallelSkin);
-        return RigExecApplySurfaceSnapKernel<RrVec3f, RrVec3d>(
-            pts, p.auxPoints, p.topologyCounts, p.topologyIndices,
-            p.surfaceSettings, p.targetToSurface, p.surfaceToTarget,
-            p.surfaceToMetric, triangles, &ranges,
-            surfaceCache ? &surfaceCache->SnapScratch() : nullptr);
-    }
     case RrGeoOpRibbon: {
         if (p.bindCoords.size() != pts->size()) {
             return false;
@@ -2170,6 +2135,10 @@ struct RrGeometryScratch {
         std::vector<double> lookedUpKnots;
         std::vector<RrVec2f> lookedUpBinds;
         std::array<std::vector<float>, 2> lookedUpWireWeights;
+        // A surface projection's surface, mask and triangles.
+        std::vector<RrVec3f> lookedUpSurface;
+        std::vector<float> lookedUpMask;
+        std::vector<int> lookedUpTriangles;
         // Per chain group (pointBlocks.h): its publication and, for a Whole
         // keyed skin, chunk g's speculative result. Only written groups are
         // ever published; each owns two buffers sized at Open.
@@ -4807,87 +4776,6 @@ RrGeoAssembleRevision(const RrGeoAssembleInputs &in)
     case RrGeoOpBlendShape:
         RrGeoAssembleBlendShape(in, base, &params);
         break;
-    case RrGeoOpSurfaceProject: {
-        params.strength = 1.0f;
-        RrGeoReadBindingVec3fArray(in,
-                                   RrGeoBindingRead(in, RrGeoBindSurfacePoints),
-                                   &params.auxPoints);
-        RrGeoReadIntArray(in.program, in.scratch,
-                          RrGeoBindingRead(in, RrGeoBindTopologyCounts),
-                          &params.topologyCounts);
-        RrGeoReadIntArray(in.program, in.scratch,
-                          RrGeoBindingRead(in, RrGeoBindTopologyIndices),
-                          &params.topologyIndices);
-        // The snap settings (format 21). A format-20 file holds none, which
-        // reads the legacy projection.
-        RigExecSurfaceSnapSettings &settings = params.surfaceSettings;
-        const std::string snap =
-            RrGeoReadToken(in.program, in.scratch,
-                           RrGeoAttrRead(in, RrGeoAttrSnapMode), "onSurface");
-        if (snap == "onSurface") {
-            settings.mode = RigExecSurfaceSnapMode::OnSurface;
-        } else if (snap == "inside") {
-            settings.mode = RigExecSurfaceSnapMode::Inside;
-        } else if (snap == "outside") {
-            settings.mode = RigExecSurfaceSnapMode::Outside;
-        } else if (snap == "outsideSurface") {
-            settings.mode = RigExecSurfaceSnapMode::OutsideSurface;
-        } else {
-            break;
-        }
-        settings.offset = RrGeoReadFloat(
-            in.program, in.scratch, RrGeoAttrRead(in, RrGeoAttrOffset), 0.0f);
-        RrGeoReadFloatArray(in.program, in.scratch,
-                            RrGeoAttrRead(in, RrGeoAttrMask), &settings.mask);
-        RrGeoReadIntArray(in.program, in.scratch,
-                          RrGeoAttrRead(in, RrGeoAttrTriangles),
-                          &settings.triangles);
-        RrMat4d surface = RrGeoReadMatrix(
-            in.scratch, RrGeoAttrRead(in, RrGeoAttrSurfaceMatrix));
-        RrMat4d target = RrGeoReadMatrix(
-            in.scratch, RrGeoAttrRead(in, RrGeoAttrTargetMatrix));
-        if (!RigExecSurfaceSnapValidMatrix(surface) ||
-            !RigExecSurfaceSnapValidMatrix(target)) {
-            break;
-        }
-        // rigExec:frames: the surface's, then the target's provider.
-        if (!in.wire->binding->influences.empty()) {
-            if (in.rev->influences.size() != 2) {
-                break;
-            }
-            surface *= in.rev->influences[0];
-            target *= in.rev->influences[1];
-            if (!RigExecSurfaceSnapCanonicalComputedMatrix(&surface) ||
-                !RigExecSurfaceSnapCanonicalComputedMatrix(&target)) {
-                break;
-            }
-        }
-        if (!RigExecSurfaceSnapValidMatrix(surface) ||
-            !RigExecSurfaceSnapValidMatrix(target)) {
-            break;
-        }
-        const std::string space =
-            RrGeoReadToken(in.program, in.scratch,
-                           RrGeoAttrRead(in, RrGeoAttrPointSpace), "local");
-        if (space == "local") {
-            params.targetToSurface =
-                target * RigExecSurfaceSnapAffineInverse(surface);
-            params.surfaceToTarget =
-                surface * RigExecSurfaceSnapAffineInverse(target);
-        } else if (space == "common") {
-            params.targetToSurface = RigExecSurfaceSnapAffineInverse(surface);
-            params.surfaceToMetric = RigExecSurfaceSnapAffineInverse(surface);
-            params.surfaceToTarget = surface;
-        } else {
-            break;
-        }
-        params.valid =
-            !params.auxPoints.empty() &&
-            (!params.topologyCounts.empty() || !settings.triangles.empty()) &&
-            std::isfinite(settings.offset) &&
-            (settings.mask.empty() || settings.mask.size() == base.size());
-        break;
-    }
     case RrGeoOpRibbon:
         RrGeoAssembleRibbon(in, &params);
         break;
@@ -8479,6 +8367,64 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
             return fail();
         std::memcpy(value, &m, sizeof(m));
         return true;
+    }
+    case Read::SurfacePoints: {
+        const RrGeoRead at = RrGeoBindingRead(rev, RrGeoBindSurfacePoints);
+        const RigExecWireRevision &wire =
+            program->geometry->chains[size_t(chain)].revisions[size_t(r)];
+        for (const RigExecWirePointsBinding &binding : wire.pointBindings) {
+            if (binding.inputPath != at.path)
+                continue;
+            if (const std::vector<RrVec3f> *answer =
+                    RrGeoResolvePoints(*scratch, binding))
+                return lend(answer->data(), answer->size());
+            if (binding.diagnoseMiss && lines)
+                lines->push_back(
+                    "diag " + program->TextOrEmpty(wire.moverPath) +
+                    ": read phase '" + RrGeoPhaseName(program, binding.phase) +
+                    "' for " + program->TextOrEmpty(binding.inputPath) +
+                    " resolved to nothing; read the authored base");
+            break;
+        }
+        RrGeoReadVec3fArray(program, scratch, at, nullptr,
+                            &rev.lookedUpSurface);
+        return lend(rev.lookedUpSurface.data(), rev.lookedUpSurface.size());
+    }
+    case Read::SnapMode: {
+        const std::string mode = RrGeoReadToken(
+            program, scratch, attr(RrGeoAttrSnapMode), "onSurface");
+        return put(int32_t(mode == "onSurface"        ? 0
+                           : mode == "inside"         ? 1
+                           : mode == "outside"        ? 2
+                           : mode == "outsideSurface" ? 3
+                                                      : -1));
+    }
+    case Read::SnapOffset:
+        return put(
+            RrGeoReadFloat(program, scratch, attr(RrGeoAttrOffset), 0.0f));
+    case Read::SnapMask:
+        RrGeoReadFloatArray(program, scratch, attr(RrGeoAttrMask),
+                            &rev.lookedUpMask);
+        return lend(rev.lookedUpMask.data(), rev.lookedUpMask.size());
+    case Read::SnapTriangles:
+        RrGeoReadIntArray(program, scratch, attr(RrGeoAttrTriangles),
+                          &rev.lookedUpTriangles);
+        return lend(rev.lookedUpTriangles.data(), rev.lookedUpTriangles.size());
+    case Read::SurfaceMatrix:
+    case Read::SurfaceTargetMatrix: {
+        const RrMat4d m = RrGeoReadMatrix(
+            scratch, attr(Read(lookup.read) == Read::SurfaceMatrix
+                              ? RrGeoAttrSurfaceMatrix
+                              : RrGeoAttrTargetMatrix));
+        if (!type.triviallyCopyable || type.size != sizeof(m))
+            return fail();
+        std::memcpy(value, &m, sizeof(m));
+        return true;
+    }
+    case Read::SurfacePointSpace: {
+        const std::string space = RrGeoReadToken(
+            program, scratch, attr(RrGeoAttrPointSpace), "local");
+        return put(int32_t(space == "local" ? 0 : space == "common" ? 1 : -1));
     }
     default:
         return fail();

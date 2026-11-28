@@ -111,6 +111,9 @@ const InvalidDrag kInvalidOperatorDrags[] = {
      "StaticWeights: a weight is not finite or outside [0, 1]"},
     {"13_ReadPhases.usda",
      "StaticWeights: a weight is not finite or outside [0, 1]"},
+    // The surface projection's own default weight: 1.25 is out of range.
+    {"07_SurfaceDrape.usda",
+     "SurfaceProject: a default weight is not finite or outside [0, 1]"},
     // The patches' default weights: 1.25 is out of range.
     {"12_PatchCurve.usda",
      "MoverBlend: a default weight is not finite or outside [0, 1]"},

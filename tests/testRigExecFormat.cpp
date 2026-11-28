@@ -5539,7 +5539,8 @@ TestRangeChunkTables()
         for (unsigned op = 0; op <= unsigned(fb::RevisionOp::MAX); ++op) {
             rangeOps += RigExecFormatIsRangeOp(uint8_t(op)) ? 1 : 0;
         }
-        CHECK(rangeOps == 7 &&
+        CHECK(rangeOps == 8 &&
+              RigExecFormatIsRangeOp(uint8_t(fb::RevisionOp::SurfaceProject)) &&
               RigExecFormatIsRangeOp(uint8_t(fb::RevisionOp::Smooth)) &&
               RigExecFormatIsRangeOp(uint8_t(fb::RevisionOp::DeltaMush)) &&
               RigExecFormatIsRangeOp(uint8_t(fb::RevisionOp::Matrix)) &&

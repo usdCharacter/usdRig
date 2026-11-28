@@ -17,6 +17,7 @@
 #include "rigExecOps/deform/matrixDeformOp.h"
 #include "rigExecOps/deform/pointOps.h"
 #include "rigExecOps/deform/ribbonOp.h"
+#include "rigExecOps/deform/surfaceProjectOp.h"
 #include "rigExecOps/deform/wireOp.h"
 #include "rigExecOps/deform/wrinkleOp.h"
 #include "rigExecStdTypes/array.h"
@@ -1000,6 +1001,54 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                     revision.weightObject >= 0)
                     written(lattice, rigExecOps::LatticeWritten());
                 stores(lattice, rigExecOps::LatticeOut());
+                continue;
+            }
+            if (revision.opSurface) {
+                using Read = eval::OpRevisionRead;
+                const std::vector<int> &frames = revision.influenceSlots;
+                if (!frames.empty() && frames.size() != 2)
+                    return Fail(error, revision.moverPathText +
+                                           ": a surface projection is framed "
+                                           "by two providers, its surface's "
+                                           "and its target's");
+                rigExecOps::SurfaceProjectPayload payload;
+                const RigExecNodeId surface =
+                    builder->AddOp(rigExecOps::SurfaceProject(), &payload);
+                points(surface, rigExecOps::SurfaceProjectPoints(), false);
+                enabled(surface, rigExecOps::SurfaceProjectEnabled());
+                for (const auto &[port, read] :
+                     {std::make_pair(&rigExecOps::SurfaceProjectSurface(),
+                                     Read::SurfacePoints),
+                      std::make_pair(&rigExecOps::SurfaceProjectCounts(),
+                                     Read::TopologyCounts),
+                      std::make_pair(&rigExecOps::SurfaceProjectIndices(),
+                                     Read::TopologyIndices),
+                      std::make_pair(&rigExecOps::SurfaceProjectMode(),
+                                     Read::SnapMode),
+                      std::make_pair(&rigExecOps::SurfaceProjectOffset(),
+                                     Read::SnapOffset),
+                      std::make_pair(&rigExecOps::SurfaceProjectMask(),
+                                     Read::SnapMask),
+                      std::make_pair(&rigExecOps::SurfaceProjectTriangles(),
+                                     Read::SnapTriangles),
+                      std::make_pair(&rigExecOps::SurfaceProjectSurfaceMatrix(),
+                                     Read::SurfaceMatrix),
+                      std::make_pair(&rigExecOps::SurfaceProjectTargetMatrix(),
+                                     Read::SurfaceTargetMatrix),
+                      std::make_pair(&rigExecOps::SurfaceProjectPointSpace(),
+                                     Read::SurfacePointSpace)})
+                    leafRead(surface, *port, read);
+                if (frames.size() == 2) {
+                    bind(surface, rigExecOps::SurfaceProjectSurfaceFrame(),
+                         phased(records(0), table(frames[0])));
+                    bind(surface, rigExecOps::SurfaceProjectTargetFrame(),
+                         phased(records(1), table(frames[1])));
+                }
+                if (!weighs(surface, rigExecOps::SurfaceProjectEnvelope(),
+                            rigExecOps::SurfaceProjectPacket(),
+                            rigExecOps::SurfaceProjectDefaultWeight()))
+                    return false;
+                stores(surface, rigExecOps::SurfaceProjectOut());
                 continue;
             }
             if (revision.blendChunked) {

@@ -2030,6 +2030,7 @@ RevisionRunsAsOps(const RigExecBakedProgramImpl::GeomRevision &revision)
     return op == RigExecRevisionOp::Matrix || op == RigExecRevisionOp::Smooth ||
            op == RigExecRevisionOp::DeltaMush ||
            op == RigExecRevisionOp::Lattice || op == RigExecRevisionOp::Wire ||
+           op == RigExecRevisionOp::SurfaceProject ||
            op == RigExecRevisionOp::VolumeCorrect ||
            op == RigExecRevisionOp::Wrinkle ||
            op == RigExecRevisionOp::EmitGuidePoints ||
@@ -2082,6 +2083,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         revision.opMushEdges = VtIntArray();
         revision.opLattice = false;
         revision.opWire = false;
+        revision.opSurface = false;
         revision.opWhole = false;
         revision.opExternal = false;
         revision.opExternalPinnable.clear();
@@ -2252,6 +2254,8 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                 revision.opMushIterations =
                     reads.Int(leaves, leaves.decl.scalarBegin, 10);
             }
+            revision.opSurface =
+                revision.op == RigExecRevisionOp::SurfaceProject;
             revision.opLattice = revision.op == RigExecRevisionOp::Lattice;
             if (revision.opLattice && !revision.opWhole) {
                 using Role = RigExecRevisionLeafRole;
@@ -7165,6 +7169,78 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
             return fail();
         std::memcpy(value, m.data(), type.size);
         return true;
+    }
+    case Read::SurfacePoints: {
+        const int k = leaves.decl.Role(Role::SurfacePoints);
+        if (k >= 0 && leaves.decl.keys[size_t(k)].flavour ==
+                          RigExecRevisionLeafFlavour::OverlayThenRaw) {
+            for (const RigExecBakedPointsBinding &binding :
+                 c.revisions[size_t(r)].pointBindings) {
+                if (binding.input != leaves.decl.keys[size_t(k)].path)
+                    continue;
+                const GfVec3f *points = nullptr;
+                size_t count = 0;
+                const bool answered =
+                    RigExecBakedResolvePoints(B, binding, &points, &count);
+                CapturePointRead(&B, binding, points, count, answered);
+                if (answered)
+                    return lend(points, count);
+                if (binding.diagnoseMiss && lines)
+                    lines->push_back(binding.missDiagnostic);
+                break;
+            }
+        }
+        VtValue &held = B.revisionLeafHold[index];
+        held = leaf(k);
+        if (!held.IsHolding<VtVec3fArray>())
+            held = VtValue(VtVec3fArray());
+        const VtVec3fArray &a = held.UncheckedGet<VtVec3fArray>();
+        return lend(a.cdata(), a.size());
+    }
+    case Read::SnapMode: {
+        const std::string mode = token(Role::SnapMode, "onSurface");
+        return put(int32_t(mode == "onSurface"        ? 0
+                           : mode == "inside"         ? 1
+                           : mode == "outside"        ? 2
+                           : mode == "outsideSurface" ? 3
+                                                      : -1));
+    }
+    case Read::SnapOffset: {
+        const VtValue v = leaf(leaves.decl.Role(Role::SnapOffset));
+        return put(v.IsHolding<float>() ? v.UncheckedGet<float>() : 0.0f);
+    }
+    case Read::SnapMask:
+    case Read::SnapTriangles: {
+        const bool mask = Read(lookup.read) == Read::SnapMask;
+        VtValue &held = B.revisionLeafHold[index];
+        held = leaf(leaves.decl.Role(mask ? Role::Mask : Role::SnapTriangles));
+        if (mask) {
+            if (!held.IsHolding<VtFloatArray>())
+                held = VtValue(VtFloatArray());
+            const VtFloatArray &a = held.UncheckedGet<VtFloatArray>();
+            return lend(a.cdata(), a.size());
+        }
+        if (!held.IsHolding<VtIntArray>())
+            held = VtValue(VtIntArray());
+        const VtIntArray &a = held.UncheckedGet<VtIntArray>();
+        return lend(a.cdata(), a.size());
+    }
+    case Read::SurfaceMatrix:
+    case Read::SurfaceTargetMatrix: {
+        const VtValue v = leaf(leaves.decl.Role(
+            Read(lookup.read) == Read::SurfaceMatrix ? Role::SourceMatrix
+                                                     : Role::TargetMatrix));
+        const GfMatrix4d m = v.IsHolding<GfMatrix4d>()
+                                 ? v.UncheckedGet<GfMatrix4d>()
+                                 : GfMatrix4d(1.0);
+        if (!type.triviallyCopyable || type.size != 16 * sizeof(double))
+            return fail();
+        std::memcpy(value, m.data(), type.size);
+        return true;
+    }
+    case Read::SurfacePointSpace: {
+        const std::string space = token(Role::PointSpace, "local");
+        return put(int32_t(space == "local" ? 0 : space == "common" ? 1 : -1));
     }
     default:
         return fail();
