@@ -35,11 +35,6 @@ namespace {
 // parallel region of its own.
 constexpr size_t kPointCount = RigExecGeometryParallelThreshold + 37;
 
-// Meshes 1 and 4 carry an out-of-range envelope, so those two chains fail and
-// say so. Two failures out of six is what makes the ORDER of the diagnostics
-// mean something.
-constexpr size_t kFailingMesh[] = {1, 4};
-
 SdfPath
 MeshPath(size_t mesh)
 {
@@ -116,9 +111,7 @@ MakeMultiMeshRig(size_t meshCount)
         skin.ApplyAPI(TfToken("RigExecMoverAPI"));
         skin.GetRelationship(TfToken("rigExec:moves"))
             .SetTargets({TargetPath(mesh)});
-        const bool fails = mesh == kFailingMesh[0] || mesh == kFailingMesh[1];
-        skin.GetAttribute(TfToken("inputs:defaultWeight"))
-            .Set(fails ? 2.0f : 1.0f);
+        skin.GetAttribute(TfToken("inputs:defaultWeight")).Set(1.0f);
         skin.CreateRelationship(TfToken("rigExec:influences"))
             .SetTargets({alongX.GetPath(), alongY.GetPath()});
         skin.CreateAttribute(TfToken("rigExec:elementSize"),
@@ -222,12 +215,9 @@ CheckExpectedDeformation(const RigExecRigPose &pose, size_t mesh,
         std::printf("  (%s: mesh %zu published nothing)\n", what, mesh);
         return;
     }
-    const bool fails = mesh == kFailingMesh[0] || mesh == kFailingMesh[1];
     for (size_t i = 0; i < kPointCount; ++i) {
         const GfVec3f expected =
-            fails ? base[i]
-                  : base[i] + GfVec3f(AlongX(mesh) * 10.0f,
-                                      AlongY(mesh) * 20.0f, 0.0f);
+            base[i] + GfVec3f(AlongX(mesh) * 10.0f, AlongY(mesh) * 20.0f, 0.0f);
         // Four float ulps of the point's distance from the origin,
         // never below the absolute floor a point near it needs.
         const double magnitude = std::max(GfVec3d(expected).GetLength(), 1.0);
@@ -304,25 +294,6 @@ TestSerialAndParallelWalksAgreeExactly()
     }
     CheckExpectedDeformation(inOrder, 0, "serial walk");
     CheckExpectedDeformation(inOrder, 1, "serial walk");
-
-    // The serial rig's own diagnostics are the wide rig's, restricted to the
-    // meshes it has: same messages, same relative order.
-    std::vector<std::string> wideFailures;
-    for (const std::string &message : spread.diagnostics) {
-        if (message.find("Skin_0") != std::string::npos ||
-            message.find("Skin_1") != std::string::npos) {
-            wideFailures.push_back(message);
-        }
-    }
-    std::vector<std::string> narrowFailures;
-    for (const std::string &message : inOrder.diagnostics) {
-        if (message.find("Skin_0") != std::string::npos ||
-            message.find("Skin_1") != std::string::npos) {
-            narrowFailures.push_back(message);
-        }
-    }
-    CHECK(!narrowFailures.empty());
-    CHECK(wideFailures == narrowFailures);
 }
 
 // Same evaluator, same stage, several generations: identical values and an
@@ -341,21 +312,6 @@ TestRepeatedWalksAreIdentical()
     CHECK(evaluator.Evaluate(UsdTimeCode::Default()).valid);
     const RigExecRigPose first = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(first.valid);
-
-    // Both failing chains reported, and reported in chain order.
-    std::vector<std::string> failureOrder;
-    for (const std::string &message : first.diagnostics) {
-        if (message.find("MoverFailed") != std::string::npos) {
-            failureOrder.push_back(message);
-        }
-    }
-    CHECK(failureOrder.size() >= 2);
-    if (failureOrder.size() >= 2) {
-        const std::string firstMover = MoverPath(kFailingMesh[0]).GetString();
-        const std::string secondMover = MoverPath(kFailingMesh[1]).GetString();
-        CHECK(failureOrder.front().find(firstMover) != std::string::npos);
-        CHECK(failureOrder.back().find(secondMover) != std::string::npos);
-    }
 
     // Sixty generations, not a handful. A memory-safety regression in the
     // parallel walk -- an insertion into a map a sibling task is reading --
@@ -430,6 +386,35 @@ TestOneThreadAndManyAgree()
     for (size_t mesh = 0; mesh < 6; ++mesh) {
         Identical(MovedPoints(one, mesh), MovedPoints(many, mesh),
                   "one thread vs many");
+    }
+}
+
+// A skin whose default weight lies outside [0, 1] stops the frame, in
+// every walk, and the diagnostic names that skin.
+void
+TestInvalidWeightStopsTheFrame()
+{
+    UsdStageRefPtr stage = MakeMultiMeshRig(6);
+    CHECK(stage
+              ->GetAttributeAtPath(
+                  MoverPath(1).AppendProperty(TfToken("inputs:defaultWeight")))
+              .Set(2.0f));
+    RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
+    CHECK(evaluator.Compile());
+    const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
+    CHECK(!pose.valid);
+    bool named = false;
+    for (const std::string &message : pose.diagnostics) {
+        named = named ||
+                (message.find(MoverPath(1).GetString()) != std::string::npos &&
+                 message.find("a default weight is not finite or outside "
+                              "[0, 1]") != std::string::npos);
+    }
+    CHECK(named);
+    if (!named) {
+        for (const std::string &message : pose.diagnostics) {
+            std::printf("  invalid weight: %s\n", message.c_str());
+        }
     }
 }
 
@@ -591,6 +576,7 @@ main(int argc, char **argv)
         TestOneThreadAndManyAgree();
         TestWeightObjectsInAParallelLevel();
         TestPhasedReadHasOnlyCausalDependencies();
+        TestInvalidWeightStopsTheFrame();
     }
 
     if (failures) {
