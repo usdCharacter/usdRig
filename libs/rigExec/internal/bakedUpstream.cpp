@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -246,9 +247,18 @@ RigExecBakedProgram::DescribeUpstreamArrays(const RigExecRigEvaluator &E)
                                      revision.binding, &decl);
         const int indices = decl.Role(RigExecRevisionLeafRole::JointIndices);
         const int weights = decl.Role(RigExecRevisionLeafRole::JointWeights);
+        // A surface projection's topology is pinned at Build: an edit
+        // recompiles, so no upstream value stands in for it.
+        const bool surface = revision.op == RigExecRevisionOp::SurfaceProject;
+        const int pinned[3] = {
+            surface ? decl.Role(RigExecRevisionLeafRole::TopologyCounts) : -1,
+            surface ? decl.Role(RigExecRevisionLeafRole::TopologyIndices) : -1,
+            surface ? decl.Role(RigExecRevisionLeafRole::SnapTriangles) : -1};
         for (size_t k = 0; k < decl.keys.size(); ++k) {
             const RigExecRevisionLeafKey &key = decl.keys[k];
-            if (!isArrayLeaf(key.type)) {
+            if (!isArrayLeaf(key.type) ||
+                std::find(std::begin(pinned), std::end(pinned), int(k)) !=
+                    std::end(pinned)) {
                 continue;
             }
             const bool layout = int(k) == indices || int(k) == weights;
