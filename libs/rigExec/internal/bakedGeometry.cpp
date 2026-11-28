@@ -2085,12 +2085,10 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         revision.opMushEdges = VtIntArray();
         revision.opLattice = false;
         revision.opWire = false;
-        revision.opSurface = false;
         revision.opSurfaceTopologyFixed = false;
         revision.opSurfaceCounts = VtIntArray();
         revision.opSurfaceIndices = VtIntArray();
         revision.opSurfaceTriangles = VtIntArray();
-        revision.opRibbon = false;
         revision.opWhole = false;
         revision.opExternal = false;
         revision.opExternalPinnable.clear();
@@ -2264,9 +2262,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                 revision.opMushIterations =
                     reads.Int(leaves, leaves.decl.scalarBegin, 10);
             }
-            revision.opSurface =
-                revision.op == RigExecRevisionOp::SurfaceProject;
-            if (revision.opSurface) {
+            if (revision.op == RigExecRevisionOp::SurfaceProject) {
                 using Role = RigExecRevisionLeafRole;
                 const RigExecBakedPathLeaves &leaves = revision.leaves;
                 const int keys[3] = {leaves.decl.Role(Role::TopologyCounts),
@@ -2285,7 +2281,6 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                 revision.opSurfaceIndices = reads.Ints(leaves, keys[1]);
                 revision.opSurfaceTriangles = reads.Ints(leaves, keys[2]);
             }
-            revision.opRibbon = revision.op == RigExecRevisionOp::Ribbon;
             revision.opLattice = revision.op == RigExecRevisionOp::Lattice;
             if (revision.opLattice && !revision.opWhole) {
                 using Role = RigExecRevisionLeafRole;

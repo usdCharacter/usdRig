@@ -1638,10 +1638,7 @@ ProbeRevisions(const B &b)
                 Unprobed("RevisionChunk", kind, "set aside by a cycle");
                 continue;
             }
-            if (revision.opMatrix || revision.opSmooth || revision.opMush ||
-                revision.opLattice || revision.opWire || revision.opSurface ||
-                revision.opRibbon || revision.blendChunked ||
-                revision.opExternal || revision.opWhole) {
+            if (revision.OpNodes()) {
                 Unprobed("RevisionChunk", kind, "runs as op nodes");
                 continue;
             }
@@ -1786,10 +1783,7 @@ ProbeRangeChains(const B &b)
                                : std::string(OpName(revision.op)));
             usable =
                 usable && !revision.gpuOwned && !revision.rangeSetAside &&
-                !revision.opMatrix && !revision.opSmooth && !revision.opMush &&
-                !revision.opLattice && !revision.opWire &&
-                !revision.opSurface && !revision.opRibbon &&
-                !revision.blendChunked && !revision.opWhole &&
+                !revision.OpNodes() &&
                 (external ? RigExecExternalOpHandle(revision.binding) != nullptr
                           : revision.op == RigExecRevisionOp::BlendShape ||
                                 RigExecGeometryOpSupported(revision.op)) &&

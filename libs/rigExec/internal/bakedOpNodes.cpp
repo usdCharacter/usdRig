@@ -1003,7 +1003,7 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                 stores(lattice, rigExecOps::LatticeOut());
                 continue;
             }
-            if (revision.opSurface) {
+            if (revision.op == RigExecRevisionOp::SurfaceProject) {
                 using Read = eval::OpRevisionRead;
                 const std::vector<int> &frames = revision.influenceSlots;
                 if (!frames.empty() && frames.size() != 2)
@@ -1061,7 +1061,7 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                 stores(surface, rigExecOps::SurfaceProjectOut());
                 continue;
             }
-            if (revision.opRibbon) {
+            if (revision.op == RigExecRevisionOp::Ribbon) {
                 using Read = eval::OpRevisionRead;
                 const RigExecNodeId ribbon =
                     builder->AddOp(rigExecOps::Ribbon());

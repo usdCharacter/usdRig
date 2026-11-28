@@ -8249,8 +8249,6 @@ private:
                    revision.op != uint8_t(fb::RevisionOp::Lattice) &&
                    revision.op != uint8_t(fb::RevisionOp::Wire) &&
                    revision.op != uint8_t(fb::RevisionOp::External) &&
-                   revision.op != uint8_t(fb::RevisionOp::SurfaceProject) &&
-                   revision.op != uint8_t(fb::RevisionOp::Ribbon) &&
                    !RigExecFormatIsChunkBlend(revision) &&
                    !revision.wholeRole)) &&
                  !need(D::RevisionTransforms, id)) ||
