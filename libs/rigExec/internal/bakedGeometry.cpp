@@ -1273,6 +1273,20 @@ struct RoleReads {
                                              : VtIntArray();
     }
 
+    /// Key \p k's float array, sampled as Token samples; empty for k < 0.
+    VtFloatArray Floats(const RigExecBakedPathLeaves &leaves, int k) const
+    {
+        if (k < 0) {
+            return VtFloatArray();
+        }
+        const VtValue value = RigExecSampleRevisionLeaf(
+            leaves.decl.keys[size_t(k)], leaves.attributes[size_t(k)], &overlay,
+            UsdTimeCode::Default(), &B.upstream);
+        return value.IsHolding<VtFloatArray>()
+                   ? value.UncheckedGet<VtFloatArray>()
+                   : VtFloatArray();
+    }
+
     /// Key \p k's int, sampled as Token samples; \p fallback when it holds
     /// none.
     int Int(const RigExecBakedPathLeaves &leaves, int k, int fallback) const
@@ -1500,10 +1514,12 @@ ClassifyRevision(const RoleReads &reads,
     }
     case RigExecRevisionOp::Skin: {
         // The keys of a Range skin rest on a compiled rig layout; without
-        // one the method decides nothing and nothing is pinned.
+        // one the method decides nothing and nothing is pinned. A GPU device
+        // runs skins whole until it runs op chains.
         VtIntArray indices;
         int elementSize = 1;
-        if (!revision->skinTopologyFixed ||
+        if (reads.B.gpuDeformMode != RigExecGpuDeformMode::Off ||
+            !revision->skinTopologyFixed ||
             !RigExecSkinLayoutTopologyIsFixed(revision->moverPrim) ||
             !ReadSkinLayoutAtBuild(*revision, &indices, &elementSize)) {
             return GeomRole::Whole;
@@ -2093,6 +2109,8 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         revision.opExternal = false;
         revision.opExternalPinnable.clear();
         revision.blendChunked = false;
+        revision.opSkin = false;
+        revision.skinInfluenceGroups.clear();
         revision.groupWritten.clear();
         revision.enteringWriter.clear();
         revision.groups.clear();
@@ -2191,6 +2209,32 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
             revision.role = GeomRole::Whole;
             revision.rangeRole = false;
             pinned[r].clear();
+        }
+        if (revision.rangeRole && skin) {
+            using Role = RigExecRevisionLeafRole;
+            const RigExecBakedPathLeaves &leaves = revision.leaves;
+            revision.opSkin = true;
+            revision.opSkinDualQuat =
+                reads.Token(leaves, leaves.decl.Role(Role::SkinningMethod)) ==
+                _tokens->dualQuaternion;
+            // The layout the keys were cut from, which the file checks them
+            // against.
+            const VtFloatArray weights =
+                reads.Floats(leaves, leaves.decl.Role(Role::JointWeights));
+            auto layout = std::make_shared<RigExecSkinTopology>();
+            RigExecBuildSkinTopology(
+                TfSpan<const int>(revision.partitionIndices.cdata(),
+                                  revision.partitionIndices.size()),
+                TfSpan<const float>(weights.cdata(), weights.size()),
+                revision.partitionElementSize, revision.influenceSlots.size(),
+                layout.get());
+            revision.partitionTopology = std::move(layout);
+            revision.skinInfluenceGroups.assign(revision.influenceSlots.size(),
+                                                std::vector<uint32_t>());
+            for (size_t g = 0; g < revision.chunks.size(); ++g)
+                for (const int position : revision.chunks[g].key)
+                    revision.skinInfluenceGroups[size_t(position)].push_back(
+                        uint32_t(g));
         }
         revision.blendChunked = false;
         revision.opBlendLiveActivations = false;
@@ -2437,6 +2481,7 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
                 revision.parameters = RigExecMoverParameters();
                 revision.parameters.enabled = true;
                 revision.parameters.valid = true;
+                revision.influencesValid = true;
                 revision.status = RigExecStatusForParameters(
                     revision.parameters, std::string());
                 revision.acceptance = RigExecRevisionAcceptance::Applies;
@@ -4062,16 +4107,6 @@ NoteGateViolation(RigExecBakedProgramImpl &B)
     B.gateViolations.fetch_add(1, std::memory_order_relaxed);
 }
 
-/// The "apply once" envelope RevisionStatic resolved at the full count, for
-/// a group kernel that blends separately below full strength; else null.
-const float *
-GroupEnvelope(const RigExecBakedProgramImpl::GeomRevision &revision)
-{
-    return !revision.fullStrength && revision.envelopeOk
-               ? revision.envelope.data()
-               : nullptr;
-}
-
 /// Group \p g of the chain base as a content id (pointBlocks.h).
 RigExecGroupSource
 BaseGroupSource(const RigExecBakedProgramImpl::GeomChain &chain, size_t g)
@@ -4727,23 +4762,6 @@ struct BakedChainState {
         return rev.role == RigExecBakedRevisionRole::Whole && rev.chunked;
     }
     bool runSingleChunk(size_t chain, size_t revision, int32_t part);
-    eval::GroupStepAccessT<GfVec3f> groupStep(size_t chain, size_t revision,
-                                              size_t g)
-    {
-        Chain &c = chainAt(chain);
-        Revision &rev = revisionAt(chain, revision);
-        eval::GroupStepAccessT<GfVec3f> access;
-        access.state = g < rev.groups.size() ? &rev.groups[g] : nullptr;
-        access.rangeSetAside = rev.rangeSetAside;
-        access.applies = RigExecBakedRevisionApplies(rev);
-        access.skin = rev.op == RigExecRevisionOp::Skin;
-        access.partitionStale = rev.partitionStale;
-        access.fullStrength = rev.fullStrength;
-        access.precedingCount = rev.precedingCount;
-        access.chainPointCount = c.groupPointCount;
-        access.chunksSize = rev.chunks.size();
-        return access;
-    }
     void groupRange(size_t chain, size_t, size_t g, size_t, size_t *begin,
                     size_t *end)
     {
@@ -4758,47 +4776,6 @@ struct BakedChainState {
         Chain &c = chainAt(chain);
         *from = RigExecBakedGroupSourceAt(*B, int(chain), revision, g);
         return RigExecBakedGroupAt(c, revision, g);
-    }
-    void passBaseGroup(size_t chain, size_t, size_t g,
-                       RigExecGroupState<GfVec3f> *state)
-    {
-        Chain &c = chainAt(chain);
-        if (g < c.baseGroups.size()) {
-            RigExecPublishPassedGroup(state, c.baseGroups[g].published,
-                                      BaseGroupSource(c, g));
-        } else {
-            RigExecPublishPassedGroup(state, kNoGroup, BaseGroupSource(c, g));
-        }
-    }
-    bool gatherChunkTransforms(size_t chain, size_t revision, size_t g)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        if (g >= rev.chunks.size()) {
-            return false;
-        }
-        rev.chunks[g].keyChanged = false;
-        GatherChunkTransforms(*B, rev, &rev.chunks[g]);
-        return true;
-    }
-    bool runSkinGroup(size_t chain, size_t revision, size_t g,
-                      const GfVec3f *in, GfVec3f *out, size_t count,
-                      size_t begin, size_t end, bool *untouched)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        auto &chunk = rev.chunks[g];
-        RigExecSkinTransformsView view;
-        view.transforms = chunk.transforms.data();
-        view.transformCount = chunk.transforms.size();
-        if (B->useSimd && !chunk.rows.empty()) {
-            view.rows = chunk.rows.data();
-        }
-        if (!chunk.palette.empty()) {
-            view.palette = chunk.palette.data();
-            view.paletteSize = chunk.palette.size();
-        }
-        return RigExecRunRevisionGroup(rev.op, rev.parameters, &view, in, out,
-                                       count, begin, end, GroupEnvelope(rev),
-                                       B->useSimd, untouched);
     }
     bool runWholeSkinChunk(size_t chain, size_t revision, size_t g)
     {
@@ -6899,6 +6876,35 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
         const VtVec3fArray &a = held.UncheckedGet<VtVec3fArray>();
         return lend(a.cdata(), a.size());
     }
+    case Read::SkinWeights: {
+        // A layout the compiled rig fixes holds the weights its layout
+        // operation read; frozen samples no revision leaf for them.
+        if (const RigExecSkinTopology *layout =
+                c.revisions[size_t(r)].layoutHandle.get())
+            return lend(layout->weights.data(), layout->weights.size());
+        VtValue &held = B.revisionLeafHold[index];
+        held = leaf(leaves.decl.Role(Role::JointWeights));
+        if (!held.IsHolding<VtFloatArray>())
+            held = VtValue(VtFloatArray());
+        const VtFloatArray &a = held.UncheckedGet<VtFloatArray>();
+        return lend(a.cdata(), a.size());
+    }
+    case Read::SkinInfluence: {
+        const RigExecBakedProgramImpl::GeomRevision &revision =
+            c.revisions[size_t(r)];
+        if (lookup.part < 0 ||
+            size_t(lookup.part) >= revision.influenceSlots.size() ||
+            !type.triviallyCopyable || type.size != 16 * sizeof(double))
+            return fail();
+        const int slot = revision.influenceSlots[size_t(lookup.part)];
+        const GfMatrix4d identity(1.0);
+        const GfMatrix4d &m =
+            slot < 0 ? identity
+                     : (revision.finalPhase ? B.finalMatrix[size_t(slot)]
+                                            : B.baseMatrix[size_t(slot)]);
+        std::memcpy(value, m.data(), type.size);
+        return true;
+    }
     case Read::LatticeRestCage:
     case Read::LatticeLiveCage: {
         const int k = leaves.decl.Role(
@@ -7282,8 +7288,12 @@ RigExecBakedLookupGroups(const RigExecBakedProgramImpl &B,
     if (lookup.object >= B.revisionIndex.size() || lookup.part < 0)
         return;
     const auto &[chain, r] = B.revisionIndex[lookup.object];
+    const RigExecBakedProgramImpl::GeomRevision &revision =
+        B.chains[size_t(chain)].revisions[size_t(r)];
     const auto &reached =
-        B.chains[size_t(chain)].revisions[size_t(r)].blendChannelGroups;
+        lookup.read == uint8_t(eval::OpRevisionRead::SkinInfluence)
+            ? revision.skinInfluenceGroups
+            : revision.blendChannelGroups;
     if (size_t(lookup.part) >= reached.size())
         return;
     *groups = reached[size_t(lookup.part)].data();
@@ -7690,6 +7700,18 @@ RigExecBakedDeclareLayoutReads(RigExecBakedProgramImpl *program)
         case RigExecBakedStepKind::Derived:
             r = B.revisionIndex.size() + size_t(step.object);
             break;
+        case RigExecBakedStepKind::OpChainHead: {
+            // A Range skin member's weights come from its layout operation.
+            std::vector<int> members;
+            RigExecBakedOpStepRevisions(B, step, &members);
+            for (const int id : members) {
+                const auto &[c, m] = B.revisionIndex[size_t(id)];
+                if (B.chains[size_t(c)].revisions[size_t(m)].opSkin)
+                    step.reads.push_back(RigExecBakedOne(
+                        RigExecBakedSlotDomain::SkinTopology, uint32_t(id)));
+            }
+            continue;
+        }
         default:
             continue;
         }

@@ -132,6 +132,27 @@ _NativeRevisionSteps(const RigExecRigEvaluator &evaluator)
             continue;
         }
         const RigExecBakedStep &step = B.steps[B.opGraph.ops[c].originalIndex];
+        if (step.kind == RigExecBakedStepKind::OpChainRange) {
+            // Every group an op range step stores, by its revision.
+            for (const RigExecBakedSlotRange &write : step.writes) {
+                if (write.domain != RigExecBakedSlotDomain::RevisionOut)
+                    continue;
+                for (int slot = write.begin; slot < write.end; ++slot)
+                    for (size_t r = 0; r < B.revisionChunkBase.size(); ++r) {
+                        const int base = B.revisionChunkBase[r];
+                        if (base >= 0 && slot >= base &&
+                            slot - base < B.revisionChunkCount[r]) {
+                            const auto &at = B.revisionIndex[r];
+                            steps.emplace(false,
+                                          B.chains[size_t(at.first)]
+                                              .revisions[size_t(at.second)]
+                                              .moverPath.GetString(),
+                                          slot - base);
+                        }
+                    }
+            }
+            continue;
+        }
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
         const bool fuse = id.kind == RigExecBakedStepKind::RevisionFuse;
         if ((!fuse && id.kind != RigExecBakedStepKind::RevisionChunk) ||
@@ -183,6 +204,35 @@ _GroupStep(const fb::RigExecWireFile &file, const fb::RigExecWireStep &step,
     return false;
 }
 
+// Every (revision, group) \p step computes: its RevisionChunk's, or each
+// group an op range step stores.
+static std::vector<std::pair<int32_t, int>>
+_GroupStepsOf(const fb::RigExecWireFile &file, const fb::RigExecWireStep &step)
+{
+    std::vector<std::pair<int32_t, int>> out;
+    const fb::RigExecWireDomainGeometry &geometry = *file.geometry;
+    if (step.kind != fb::StepKind::OpChainRange) {
+        int32_t revision = 0;
+        int part = 0;
+        if (_GroupStep(file, step, &revision, &part))
+            out.emplace_back(revision, part);
+        return out;
+    }
+    for (const fb::SlotRange &write : step.writes) {
+        if (write.domain() != fb::SlotDomain::RevisionOut)
+            continue;
+        for (uint32_t slot = write.begin(); slot < write.end(); ++slot)
+            for (size_t r = 0; r < geometry.revisionChunkBase.size(); ++r) {
+                const int32_t base = geometry.revisionChunkBase[r];
+                if (base >= 0 && slot >= uint32_t(base) &&
+                    slot - uint32_t(base) <
+                        uint32_t(geometry.revisionChunkCount[r]))
+                    out.emplace_back(int32_t(r), int(slot - uint32_t(base)));
+            }
+    }
+    return out;
+}
+
 // The revision steps the runtime's last Execute ran.
 static std::set<_RevisionStep>
 _RuntimeRevisionSteps(const fb::RigExecWireFile &file,
@@ -195,6 +245,32 @@ _RuntimeRevisionSteps(const fb::RigExecWireFile &file,
     const fb::RigExecWireDomainGeometry &geometry = *file.geometry;
     for (size_t s = 0; s < file.steps.size(); ++s) {
         const fb::RigExecWireStep &step = file.steps[s];
+        if (step.kind == fb::StepKind::OpChainRange) {
+            if (!reader.GetStepRanForTesting(s))
+                continue;
+            for (const fb::SlotRange &write : step.writes) {
+                if (write.domain() != fb::SlotDomain::RevisionOut)
+                    continue;
+                for (uint32_t slot = write.begin(); slot < write.end(); ++slot)
+                    for (size_t r = 0; r < geometry.revisionChunkBase.size();
+                         ++r) {
+                        const int32_t base = geometry.revisionChunkBase[r];
+                        if (base < 0 || slot < uint32_t(base) ||
+                            slot - uint32_t(base) >=
+                                uint32_t(geometry.revisionChunkCount[r]))
+                            continue;
+                        const auto &at = geometry.revisionIndex[r];
+                        steps.emplace(
+                            false,
+                            RigExecFormatPathText(
+                                file, geometry.chains[size_t(at.first)]
+                                          .revisions[size_t(at.second)]
+                                          .moverPath),
+                            int(slot - uint32_t(base)));
+                    }
+            }
+            continue;
+        }
         const bool fuse = step.kind == fb::StepKind::RevisionFuse;
         int32_t revision = step.object;
         int part = 0;
@@ -2089,27 +2165,23 @@ TestRangeChainRolesAndCutoff()
     std::map<std::string, std::set<int>> parts;
     for (size_t s = 0; s < file->steps.size(); ++s) {
         const fb::RigExecWireStep &step = file->steps[s];
-        int32_t revision = 0;
-        int part = 0;
-        if (!_GroupStep(*file, step, &revision, &part)) {
-            continue;
+        for (const auto &[revision, part] : _GroupStepsOf(*file, step)) {
+            const auto &at = geometry.revisionIndex[size_t(revision)];
+            parts[RigExecFormatPathText(*file, geometry.chains[size_t(at.first)]
+                                                   .revisions[size_t(at.second)]
+                                                   .moverPath)]
+                .insert(part);
         }
-        const auto &at = geometry.revisionIndex[size_t(revision)];
-        parts[RigExecFormatPathText(*file, geometry.chains[size_t(at.first)]
-                                               .revisions[size_t(at.second)]
-                                               .moverPath)]
-            .insert(part);
     }
     CHECK(parts["/Asset/Rig/Movers/M0"] == std::set<int>({0}));
     CHECK(parts["/Asset/Rig/Movers/WireSparse"] == std::set<int>({0, 1, 2, 3}));
     for (const char *ungated : {"M1", "M2", "Half"}) {
         CHECK(parts[std::string("/Asset/Rig/Movers/") + ungated].size() == 10);
     }
-    // The lattice runs in M2's range steps: one segment of their op chain.
-    // The two wires share one: the groups WireSparse writes are its steps,
-    // the other six WireDense's.
-    CHECK(parts["/Asset/Rig/Movers/Lattice"].empty());
-    CHECK(parts["/Asset/Rig/Movers/WireDense"].size() == 6);
+    // The lattice and the wires run in M2's range steps: one segment of
+    // their op chain, storing each member's groups.
+    CHECK(parts["/Asset/Rig/Movers/Lattice"] == parts["/Asset/Rig/Movers/M2"]);
+    CHECK(parts["/Asset/Rig/Movers/WireDense"].size() == 10);
     const auto first = position.find("/Asset/Rig/Movers/M0");
     CHECK(first != position.end());
     if (ranges != 7 || first == position.end()) {
@@ -2621,16 +2693,13 @@ TestGroupChainRolesAndCutoff()
     // One step per written group: Gated has group 0's alone.
     std::map<std::string, std::set<int>> parts;
     for (const fb::RigExecWireStep &step : file->steps) {
-        int32_t revision = 0;
-        int part = 0;
-        if (!_GroupStep(*file, step, &revision, &part)) {
-            continue;
+        for (const auto &[revision, part] : _GroupStepsOf(*file, step)) {
+            const auto &at = geometry.revisionIndex[size_t(revision)];
+            parts[RigExecFormatPathText(*file, geometry.chains[size_t(at.first)]
+                                                   .revisions[size_t(at.second)]
+                                                   .moverPath)]
+                .insert(part);
         }
-        const auto &at = geometry.revisionIndex[size_t(revision)];
-        parts[RigExecFormatPathText(*file, geometry.chains[size_t(at.first)]
-                                               .revisions[size_t(at.second)]
-                                               .moverPath)]
-            .insert(part);
     }
     CHECK(parts[movers + "Gated"] == std::set<int>({0}));
     for (const char *every : {"Blend", "Linear", "Middle", "Dual"}) {
@@ -2686,39 +2755,43 @@ TestGroupChainRolesAndCutoff()
     size_t checked = 0;
     for (size_t s = 0; s < file->steps.size(); ++s) {
         const fb::RigExecWireStep &step = file->steps[s];
-        int32_t revision = step.object;
-        int part = 0;
-        const bool group = _GroupStep(*file, step, &revision, &part);
-        if ((!group && step.kind != fb::StepKind::RevisionFuse) ||
-            revision < 0 || size_t(revision) >= geometry.revisionIndex.size()) {
-            continue;
+        std::vector<std::pair<int32_t, int>> pairs = _GroupStepsOf(*file, step);
+        const bool group = !pairs.empty();
+        if (!group)
+            pairs.emplace_back(step.object, 0);
+        for (const auto &[revision, part] : pairs) {
+            if ((!group && step.kind != fb::StepKind::RevisionFuse) ||
+                revision < 0 ||
+                size_t(revision) >= geometry.revisionIndex.size()) {
+                continue;
+            }
+            const auto &at = geometry.revisionIndex[size_t(revision)];
+            const std::string mover =
+                RigExecFormatPathText(*file, geometry.chains[size_t(at.first)]
+                                                 .revisions[size_t(at.second)]
+                                                 .moverPath);
+            const auto found = position.find(mover);
+            if (found == position.end()) {
+                continue;
+            }
+            bool want = false;
+            if (group) {
+                want = found->second >= linearAt && part == 3;
+            } else if (mover == movers + "Dual") {
+                want = found->second > linearAt;
+            } else {
+                continue;
+            }
+            const bool ran = player->GetStepRanForTesting(s);
+            CHECK(ran == want);
+            if (ran != want) {
+                std::printf("%s: %s %s %d %s at frame 2\n", name, mover.c_str(),
+                            step.kind == fb::StepKind::RevisionFuse ? "fuse"
+                                                                    : "group",
+                            part, ran ? "ran" : "did not run");
+            }
+            ++checked;
         }
-        const auto &at = geometry.revisionIndex[size_t(revision)];
-        const std::string mover =
-            RigExecFormatPathText(*file, geometry.chains[size_t(at.first)]
-                                             .revisions[size_t(at.second)]
-                                             .moverPath);
-        const auto found = position.find(mover);
-        if (found == position.end()) {
-            continue;
-        }
-        bool want = false;
-        if (group) {
-            want = found->second >= linearAt && part == 3;
-        } else if (mover == movers + "Dual") {
-            want = found->second > linearAt;
-        } else {
-            continue;
-        }
-        const bool ran = player->GetStepRanForTesting(s);
-        CHECK(ran == want);
-        if (ran != want) {
-            std::printf("%s: %s %s %d %s at frame 2\n", name, mover.c_str(),
-                        step.kind == fb::StepKind::RevisionFuse ? "fuse"
-                                                                : "group",
-                        part, ran ? "ran" : "did not run");
-        }
-        ++checked;
     }
     // 8 + 8 + 1 + 8 + 8 group steps and Dual's fuse.
     CHECK(checked == 34);

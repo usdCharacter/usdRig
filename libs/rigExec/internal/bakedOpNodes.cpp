@@ -20,6 +20,7 @@
 #include "rigExecOps/deform/surfaceProjectOp.h"
 #include "rigExecOps/deform/wireOp.h"
 #include "rigExecOps/deform/wrinkleOp.h"
+#include "rigExecOps/deform/skinOp.h"
 #include "rigExecStdTypes/array.h"
 #include "rigExecStdTypes/stdTypes.h"
 
@@ -487,6 +488,24 @@ DeclarePortReads(const RigExecBakedProgramImpl &B,
                                     D::PropertyResult, exact[size_t(leaf)]));
                             break;
                         }
+                        continue;
+                    }
+                    if (element.source ==
+                            uint8_t(eval::OpLookupSource::RevisionLeaf) &&
+                        element.read ==
+                            uint8_t(eval::OpRevisionRead::SkinInfluence) &&
+                        element.object < B.revisionIndex.size()) {
+                        const auto &[c, r] = B.revisionIndex[element.object];
+                        const auto &skin =
+                            B.chains[size_t(c)].revisions[size_t(r)];
+                        const int slot =
+                            element.part >= 0 && size_t(element.part) <
+                                                     skin.influenceSlots.size()
+                                ? skin.influenceSlots[size_t(element.part)]
+                                : -1;
+                        if (slot >= 0)
+                            reads->push_back(RigExecBakedOne(
+                                RigExecBakedOwnMatrixDomain(skin), slot));
                         continue;
                     }
                     if (element.source !=
@@ -1394,6 +1413,46 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                     return false;
                 nodeRevision->push_back({plan.node, id});
                 stores(blend, rigExecOps::MoverBlendOut());
+                continue;
+            }
+            if (revision.opSkin) {
+                rigExecOps::SkinPayload payload;
+                payload.method = revision.opSkinDualQuat
+                                     ? rigExecOps::SkinMethod::DualQuaternion
+                                     : rigExecOps::SkinMethod::ClassicLinear;
+                payload.elementSize = revision.partitionElementSize;
+                const RigExecNodeId skin =
+                    builder->AddOp(rigExecOps::Skin(), &payload);
+                points(skin, rigExecOps::SkinPoints(), false);
+                enabled(skin, rigExecOps::SkinEnabled());
+                constant(skin, rigExecOps::SkinIndices(),
+                         revision.partitionIndices.cdata(),
+                         revision.partitionIndices.size());
+                bind(skin, rigExecOps::SkinWeights(),
+                     {{uint8_t(L::RevisionLeaf), uint32_t(id), -1,
+                       uint8_t(eval::OpRevisionRead::SkinWeights)}});
+                const RigExecPortHandle &transforms =
+                    rigExecOps::SkinTransforms();
+                builder->BindInput(skin, transforms);
+                layout->hostInputs.push_back(
+                    {skin, transforms.Index(), eval::OpHostSource::Lookup,
+                     uint32_t(layout->lookups.size())});
+                const size_t influences = revision.influenceSlots.size();
+                layout->lookups.push_back({uint8_t(L::List),
+                                           uint32_t(layout->lookups.size() + 1),
+                                           int32_t(influences), 0});
+                for (size_t k = 0; k < influences; ++k)
+                    layout->lookups.push_back(
+                        {uint8_t(L::RevisionLeaf), uint32_t(id), int32_t(k),
+                         uint8_t(eval::OpRevisionRead::SkinInfluence)});
+                if (!weighs(skin, rigExecOps::SkinEnvelope(),
+                            rigExecOps::SkinPacket(),
+                            rigExecOps::SkinDefaultWeight()))
+                    return false;
+                if (!writesAll && !revision.weightCurrentPhase &&
+                    revision.weightObject >= 0)
+                    written(skin, rigExecOps::SkinWritten());
+                stores(skin, rigExecOps::SkinOut());
                 continue;
             }
             if (revision.opSmooth) {

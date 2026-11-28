@@ -1667,8 +1667,10 @@ struct RrGeometryScratch {
     };
     struct Revision {
         // A Range blend shape's op: per channel, the vertex groups its
-        // samples reach, from the file's chunk keys.
+        // samples reach, from the file's chunk keys; a Range skin's: per
+        // influence, the groups whose points it weighs.
         std::vector<std::vector<uint32_t>> blendChannelGroups;
+        std::vector<std::vector<uint32_t>> skinInfluenceGroups;
         std::map<std::tuple<uint32_t, bool, uint8_t>,
                  const RigExecWireExternalDeclaredInput *>
             leafSites;
@@ -2862,6 +2864,7 @@ RrGeoAdoptOpStored(RrProgram *program, uint32_t revision, std::string *error)
         scratch->chains[size_t(index.first)].revisions[size_t(index.second)];
     rev.parameters.enabled = true;
     rev.parameters.valid = true;
+    rev.influencesValid = true;
     rev.status = RrGeoStatusForParameters(rev.parameters, std::string());
     rev.acceptance = RrGeoAcceptance::Applies;
     return true;
@@ -3217,6 +3220,17 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
             rev.surfaceCache.PinTopology(
                 rev.rangeRole && (wire.op == uint8_t(RrGeoOpSmooth) ||
                                   wire.op == uint8_t(RrGeoOpDeltaMush)));
+            rev.skinInfluenceGroups.clear();
+            if (RigExecFormatIsRangeRevision(wire) &&
+                wire.op == uint8_t(RrGeoOpSkin)) {
+                rev.skinInfluenceGroups.resize(wire.influenceSlots.size());
+                for (size_t k = 0; k < wire.chunks.size(); ++k)
+                    for (const int32_t position : wire.chunks[k].key)
+                        if (position >= 0 &&
+                            size_t(position) < wire.influenceSlots.size())
+                            rev.skinInfluenceGroups[size_t(position)].push_back(
+                                uint32_t(k));
+            }
             rev.blendChannelGroups.clear();
             if (RigExecFormatIsChunkBlend(wire)) {
                 rev.blendChannelGroups.resize(wire.blendChannels.size());
@@ -5429,23 +5443,6 @@ struct RrChainState {
         return rev.role == RrGeoRole::Whole && rev.chunked;
     }
     bool runSingleChunk(size_t chain, size_t revision, int32_t part);
-    eval::GroupStepAccessT<RrVec3f> groupStep(size_t chain, size_t revision,
-                                              size_t g)
-    {
-        Chain &c = chainAt(chain);
-        Revision &rev = revisionAt(chain, revision);
-        eval::GroupStepAccessT<RrVec3f> access;
-        access.state = g < rev.groups.size() ? &rev.groups[g] : nullptr;
-        access.rangeSetAside = rev.rangeSetAside;
-        access.applies = RrGeoRevisionApplies(rev, rev.op);
-        access.skin = rev.op == RrGeoOpSkin;
-        access.partitionStale = rev.partitionStale;
-        access.fullStrength = rev.fullStrength;
-        access.precedingCount = rev.precedingCount;
-        access.chainPointCount = c.lastBase.size();
-        access.chunksSize = rev.chunks.size();
-        return access;
-    }
     void groupRange(size_t chain, size_t, size_t g, size_t count, size_t *begin,
                     size_t *end)
     {
@@ -5456,39 +5453,6 @@ struct RrChainState {
                                                    RigExecGroupSource *from)
     {
         return RrGeoGroupAt(chainAt(chain), revision, g, from);
-    }
-    void passBaseGroup(size_t chain, size_t, size_t g,
-                       RigExecGroupState<RrVec3f> *state)
-    {
-        RrGeoPassBaseGroup(chainAt(chain), g, state);
-    }
-    bool gatherChunkTransforms(size_t chain, size_t revision, size_t g)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        if (g >= rev.chunks.size()) {
-            return false;
-        }
-        const bool ok = RrGeoGatherChunkTransforms(
-            program, wireAt(chain, revision), rev, &rev.chunks[g], error);
-        if (!ok && error) {
-            *error = RrGeoStepLabel(program, step) + ": " + *error;
-        }
-        return ok;
-    }
-    bool runSkinGroup(size_t chain, size_t revision, size_t g,
-                      const RrVec3f *in, RrVec3f *out, size_t count,
-                      size_t begin, size_t end, bool *untouched)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        auto &chunk = rev.chunks[g];
-        const bool ok = eval::ApplySkinGroupRange<RrGeoSkinMath>(
-            RrGeoSkinPacket(rev.parameters), rev.fullStrength,
-            rev.envelope.size() == count ? rev.envelope.data() : nullptr,
-            RrGeoChunkTransformsView(chunk, program->geoSettings.useSimd), in,
-            count, begin, end, program->geoSettings.useSimd, out);
-        chunk.ok = ok;
-        *untouched = false;
-        return ok;
     }
     bool runWholeSkinChunk(size_t chain, size_t revision, size_t g)
     {
@@ -7477,6 +7441,28 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
         return indices ? lend(indices->data(), indices->size())
                        : lend(nullptr, 0);
     }
+    case Read::SkinWeights:
+        if (rev.layoutHandle)
+            return lend(rev.layoutHandle->weights.data(),
+                        rev.layoutHandle->weights.size());
+        RrGeoReadFloatArray(program, scratch, attr(RrGeoAttrJointWeights),
+                            &rev.lookedUpSmoothWeights);
+        return lend(rev.lookedUpSmoothWeights.data(),
+                    rev.lookedUpSmoothWeights.size());
+    case Read::SkinInfluence: {
+        const auto &wire =
+            program->geometry->chains[size_t(chain)].revisions[size_t(r)];
+        if (lookup.part < 0 ||
+            size_t(lookup.part) >= wire.influenceSlots.size())
+            return fail();
+        const int slot = wire.influenceSlots[size_t(lookup.part)];
+        const RrStore &store = program->store;
+        const std::vector<RrMat4d> &table =
+            wire.finalPhase ? store.finalMatrix : store.baseMatrix;
+        if (slot >= 0 && size_t(slot) >= table.size())
+            return fail();
+        return put(slot < 0 ? RrMat4d(1.0) : table[size_t(slot)]);
+    }
     case Read::LatticeRestCage:
     case Read::LatticeLiveCage: {
         const bool rest = Read(lookup.read) == Read::LatticeRestCage;
@@ -7843,8 +7829,12 @@ RrGeoLookupGroups(const RrProgram *program, const eval::OpLookup &lookup,
         lookup.object >= program->geometry->revisionIndex.size())
         return;
     const auto &[chain, r] = program->geometry->revisionIndex[lookup.object];
+    const RrGeometryScratch::Revision &rev =
+        scratch->chains[size_t(chain)].revisions[size_t(r)];
     const auto &reached =
-        scratch->chains[size_t(chain)].revisions[size_t(r)].blendChannelGroups;
+        lookup.read == uint8_t(eval::OpRevisionRead::SkinInfluence)
+            ? rev.skinInfluenceGroups
+            : rev.blendChannelGroups;
     if (size_t(lookup.part) >= reached.size())
         return;
     *groups = reached[size_t(lookup.part)].data();

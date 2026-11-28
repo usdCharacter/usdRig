@@ -1455,19 +1455,6 @@ SameBits(const std::vector<GfVec3f> &a, const std::vector<GfVec3f> &b)
             !std::memcmp(a.data(), b.data(), a.size() * sizeof(GfVec3f)));
 }
 
-// Whether every point of [begin, end) holds \p fill's bits.
-static bool
-HoldsBits(const std::vector<GfVec3f> &points, size_t begin, size_t end,
-          const GfVec3f &fill)
-{
-    for (size_t i = begin; i < end; ++i) {
-        if (std::memcmp(&points[i], &fill, sizeof(GfVec3f))) {
-            return false;
-        }
-    }
-    return true;
-}
-
 // Entering points with NaN payloads, signed zeros and infinities at and
 // beside the bounds the range tests cut at, and inside the ranges. A point
 // holds one NaN payload and nothing else non-finite, so no addition meets
@@ -1776,7 +1763,7 @@ TestRevisionKernelAcceptanceDecides()
     }
 }
 
-// A skin packet over \p count points for the group tests: six influences
+// A skin packet over \p count points for the gate tests: six influences
 // (rotations, translations, one non-uniform scale), three slots per point --
 // two named by the point's 200-point band and a third that is always
 // influence 0 at weight 0, as a zero-weight slot of a real body is -- with
@@ -1819,229 +1806,6 @@ MakeRangeSkinPacket(size_t count, const char *method)
     RigExecMoverParameters p = MakeSkinParams(transforms, indices, weights, 3);
     p.skinningMethod = TfToken(method);
     return p;
-}
-
-// The influence table a skin chunk of [b, e) fills: the matrices its points
-// name, and at every other entry a finite garbage matrix the group must
-// never read.
-static std::vector<GfMatrix4d>
-KeyFilledSkinTable(const RigExecMoverParameters &p, size_t b, size_t e)
-{
-    std::vector<GfMatrix4d> table(
-        p.skinTransforms.size(),
-        GfMatrix4d(1.0).SetTranslate(GfVec3d(1e3, -2e3, 5e2)));
-    const size_t slots = size_t(p.skinElementSize);
-    for (size_t i = b * slots; i < e * slots; ++i) {
-        const size_t t = size_t(p.skinIndices[i]);
-        table[t] = p.skinTransforms[t];
-    }
-    return table;
-}
-
-// Runs \p group over each [bounds[k], bounds[k + 1]) of \p in, each group's
-// entering points copied into a buffer of their own and its result written
-// into a poison-filled one, and assembles the groups' results (an untouched
-// group contributes its entering points). False when a call fails, an
-// untouched group wrote its buffer, a result asked without `untouched` is
-// not the one asked with it, or `untouched` disagrees with \p skips.
-using RigExecTestGroupRun =
-    std::function<bool(const GfVec3f *in, GfVec3f *out, size_t begin,
-                       size_t end, bool *untouched)>;
-static bool
-RunGroups(const std::vector<GfVec3f> &in, const std::vector<size_t> &bounds,
-          const RigExecTestGroupRun &group,
-          const std::function<bool(size_t, size_t)> &skips,
-          std::vector<GfVec3f> *assembled)
-{
-    const GfVec3f poison(NanWithPayload(0x5a5a5), -0.0f, NanWithPayload(0x123));
-    bool ok = true;
-    assembled->assign(in.size(), poison);
-    for (size_t k = 0; k + 1 < bounds.size(); ++k) {
-        const size_t b = bounds[k], e = bounds[k + 1];
-        const std::vector<GfVec3f> entering(in.begin() + long(b),
-                                            in.begin() + long(e));
-        std::vector<GfVec3f> reported(e - b, poison);
-        bool untouched = !skips(b, e);
-        ok = group(entering.data(), reported.data(), b, e, &untouched) && ok;
-        ok = ok && untouched == skips(b, e);
-        if (untouched) {
-            ok = ok && HoldsBits(reported, 0, e - b, poison);
-            reported = entering;
-        }
-        std::vector<GfVec3f> written(e - b, poison);
-        ok = group(entering.data(), written.data(), b, e, nullptr) && ok;
-        ok = ok && SameBits(written, reported);
-        std::copy(written.begin(), written.end(), assembled->begin() + long(b));
-    }
-    return ok;
-}
-
-// A range chain's vertex groups against the whole kernel. For every group
-// op and envelope shape, RigExecRunRevisionGroup over each group of an
-// uneven partition (one-point groups at the start and in the middle) and of
-// one group, each in its own buffers, writes concatenated exactly the bits
-// RigExecRunRevisionKernel writes over the whole array of entering points
-// with NaN payloads, signed zeros and infinities; reports untouched exactly
-// where the whole kernel cannot write; and a skin group reads only the
-// influences its points name.
-static void
-TestRevisionGroupsMatchTheWholeKernel()
-{
-    using rigExec::RigExecSkinTransformsView;
-    using Cache = rigExec::RigExecSurfaceKernelCache<GfVec3f, GfVec3d>;
-    using Op = RigExecRevisionOp;
-    const RangeTestPackets packets;
-    const size_t count = RangeTestPackets::count;
-    const std::vector<GfVec3f> entering = MakeRangeEnteringPoints(count);
-    const std::vector<std::vector<size_t>> partitions = {
-        {0, 1, 333, 334, 700, 1001}, {0, 1001}};
-    size_t compared = 0;
-    // What a case enters with and how it is cut, unless it says otherwise,
-    // and which table a skin group reads: 0 the packet's own (null), 1 the
-    // whole table with its rows or palette handed in, 2 the group's
-    // key-filled table with its own.
-    const std::vector<GfVec3f> *source = &entering;
-    const std::vector<std::vector<size_t>> *cuts = &partitions;
-    int skinTable = 0;
-    const auto check = [&](const char *what, Op op,
-                           const RigExecMoverParameters &p, bool useSimd,
-                           bool cached,
-                           const std::function<bool(size_t, size_t)> &skips,
-                           bool moves) {
-        const std::vector<GfVec3f> &in = *source;
-        const size_t n = in.size();
-        rigExec::RigExecWireBasisCache wholeWire;
-        Cache wholeSurface;
-        std::vector<GfVec3f> whole = in;
-        bool ok = rigExec::RigExecRunRevisionKernel(
-            op, p, &whole, useSimd, cached ? &wholeWire : nullptr,
-            cached ? &wholeSurface : nullptr);
-        ok = ok && SameBits(whole, in) != moves;
-        std::vector<float> envelope;
-        if (rigExec::RigExecRevisionTakesSeparateBlend(op, p.weights) &&
-            !rigExec::RigExecEnvelopeIsFullStrength(p.weights)) {
-            ok = p.weights.ResolveAll(n, &envelope) && ok;
-        }
-        const float *separate = envelope.empty() ? nullptr : envelope.data();
-        const bool linear = rigExec::RigExecSkinMethodOf(p) ==
-                            rigExec::RigExecSkinMethod::ClassicLinear;
-        const RigExecTestGroupRun group = [&](const GfVec3f *groupIn,
-                                              GfVec3f *out, size_t b, size_t e,
-                                              bool *untouched) {
-            std::vector<GfMatrix4d> table;
-            std::vector<float> rows;
-            std::vector<rigExec::RigExecScaledDualQuat> palette;
-            RigExecSkinTransformsView view;
-            const RigExecSkinTransformsView *skin = nullptr;
-            if (op == Op::Skin && skinTable != 0) {
-                table = skinTable == 1 ? p.skinTransforms
-                                       : KeyFilledSkinTable(p, b, e);
-                view.transforms = table.data();
-                view.transformCount = table.size();
-                if (linear) {
-                    rows.resize(table.size() * rigExec::RigExecSkinRowStride);
-                    for (size_t t = 0; t < table.size(); ++t) {
-                        rigExec::RigExecNarrowSkinRows(
-                            table[t], &rows[t * rigExec::RigExecSkinRowStride]);
-                    }
-                    view.rows = rows.data();
-                } else {
-                    palette = rigExec::RigExecSkinDualQuatPalette(
-                        rigExec::RigExecSkinLayoutForPacket(p, view, n));
-                    view.palette = palette.data();
-                    view.paletteSize = palette.size();
-                }
-                skin = &view;
-            }
-            return rigExec::RigExecRunRevisionGroup(op, p, skin, groupIn, out,
-                                                    n, b, e, separate, useSimd,
-                                                    untouched);
-        };
-        for (const std::vector<size_t> &bounds : *cuts) {
-            std::vector<GfVec3f> assembled;
-            ok = RunGroups(in, bounds, group, skips, &assembled) && ok;
-            ok = ok && SameBits(assembled, whole);
-        }
-        if (!ok) {
-            std::printf("  %s (simd %d, cached %d, skin table %d): the groups "
-                        "are not the whole kernel's\n",
-                        what, int(useSimd), int(cached), skinTable);
-        }
-        CHECK(ok);
-        ++compared;
-    };
-    const auto never = [](size_t, size_t) { return false; };
-
-    // Skin: the linear blend (SIMD on and off) and the dual-quaternion one,
-    // at full strength and under a dense envelope, against the packet's own
-    // table, the whole table handed in, and each group's key-filled table.
-    for (const char *method : {"classicLinear", "dualQuaternion"}) {
-        const RigExecMoverParameters skin = MakeRangeSkinPacket(count, method);
-        for (const bool enveloped : {false, true}) {
-            auto p = skin;
-            if (enveloped) {
-                p.weights = packets.denseWire;
-            }
-            for (const int table : {0, 1, 2}) {
-                skinTable = table;
-                for (const bool simd : {false, true}) {
-                    check(method, Op::Skin, p, simd, false, never, true);
-                }
-            }
-            skinTable = 0;
-        }
-    }
-
-    // A blend shape runs as op nodes: no group arm.
-    const float inf = std::numeric_limits<float>::infinity();
-    RigExecMoverParameters blend;
-    blend.valid = true;
-    blend.kind = TfToken("blendShape");
-    blend.weights = RigExecWeightPacket::Constant(1.0f);
-    blend.blendDeltas.resize(count);
-    for (size_t i = 0; i < count; ++i) {
-        blend.blendDeltas[i] = GfVec3f(0.01f * float(i % 17) - 0.08f, -0.0f,
-                                       0.5f * std::sin(0.13f * float(i)));
-    }
-    blend.blendDeltas[5] = GfVec3f(0.5f, NanWithPayload(0x77), 0.0f);
-    blend.blendDeltas[900] = GfVec3f(inf, 1.0f, -0.0f);
-
-    // What a group refuses: a surface-frame blend, an op that is not a
-    // group op, an output that aliases the input, a skin method neither
-    // kernel owns, and a wire, which runs as op nodes.
-    {
-        std::vector<GfVec3f> out(10);
-        CHECK(!rigExec::RigExecRunRevisionGroup(Op::BlendShape, blend, nullptr,
-                                                entering.data(), out.data(),
-                                                count, 0, 10, nullptr, false));
-        // A smooth, a delta mush or a lattice runs as op nodes: no group
-        // arm.
-        CHECK(!rigExec::RigExecRunRevisionGroup(
-            Op::Smooth, packets.smooth, nullptr, entering.data(), out.data(),
-            count, 0, 10, nullptr, false));
-        CHECK(!rigExec::RigExecRunRevisionGroup(
-            Op::DeltaMush, packets.mush, nullptr, entering.data(), out.data(),
-            count, 0, 10, nullptr, false));
-        CHECK(!rigExec::RigExecRunRevisionGroup(
-            Op::Lattice, packets.lattice, nullptr, entering.data(), out.data(),
-            count, 0, 10, nullptr, false));
-        std::vector<GfVec3f> same(entering.begin(), entering.begin() + 10);
-        CHECK(!rigExec::RigExecRunRevisionGroup(
-            Op::Matrix, packets.matrix, nullptr, same.data(), same.data(),
-            count, 0, 10, nullptr, false));
-        auto unknown = MakeRangeSkinPacket(count, "classicLinear");
-        unknown.skinningMethod = TfToken("unknownMethod");
-        CHECK(!rigExec::RigExecRunRevisionGroup(Op::Skin, unknown, nullptr,
-                                                entering.data(), out.data(),
-                                                count, 0, 10, nullptr, false));
-        CHECK(!rigExec::RigExecRunRevisionGroup(
-            Op::Wire, packets.sparseWire, nullptr, entering.data(), out.data(),
-            count, 0, 10, nullptr, false));
-    }
-
-    std::printf("revision groups: %zu revision(s) matched their whole "
-                "kernels\n",
-                compared);
 }
 
 // A group gate's kernel half. Under a valid sparse envelope with a zero
@@ -2286,7 +2050,6 @@ main(int argc, char **argv)
     TestEveryOperationUpdatesInteractively();
     TestRevisionAcceptanceMatchesKernel();
     TestRevisionKernelAcceptanceDecides();
-    TestRevisionGroupsMatchTheWholeKernel();
     TestGatedOpsKeepUnlistedPoints();
     TestAssemblerLendsDeltasAndRest();
     TestLongResolvedInputConnections();

@@ -3342,10 +3342,36 @@ _ChunkParts(const fb::RigExecWireFile &file, size_t c, int r)
     std::set<int> parts;
     const int32_t id = file.geometry->chainRevisionBegin[c] + int32_t(r);
     for (const fb::RigExecWireStep &step : file.steps) {
-        const _WireIdentity identity = _IdentityOf(file, step);
-        if (identity.kind == fb::StepKind::RevisionChunk &&
-            identity.object == id) {
-            parts.insert(int(identity.part));
+        if (step.kind == fb::StepKind::RevisionChunk && step.object == id) {
+            parts.insert(int(step.part));
+            continue;
+        }
+        if (step.kind != fb::StepKind::OpChainRange || !file.opGraph ||
+            step.object < 0 ||
+            size_t(step.object) >= file.opGraph->chains.size()) {
+            continue;
+        }
+        // An op range step stands for the groups of every member storing
+        // the revision that writes them.
+        const fb::RigExecWireOpChain &chain =
+            *file.opGraph->chains[size_t(step.object)];
+        const size_t groups =
+            chain.bounds.size() > 1 ? chain.bounds.size() - 1 : 1;
+        const size_t g = size_t(step.part) % groups;
+        for (const auto &output : file.opGraph->hostOutputs) {
+            if (output->target != uint8_t(eval::OpOutputTarget::ChainGroup) ||
+                int32_t(output->object) != id) {
+                continue;
+            }
+            const auto member = std::find(chain.members.begin(),
+                                          chain.members.end(), output->node);
+            if (member == chain.members.end()) {
+                continue;
+            }
+            const size_t m = size_t(member - chain.members.begin());
+            if (chain.writes.empty() || chain.writes[m * groups + g]) {
+                parts.insert(int(g));
+            }
         }
     }
     return parts;

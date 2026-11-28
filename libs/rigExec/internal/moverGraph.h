@@ -701,52 +701,6 @@ bool RigExecRevisionIsRangeOp(RigExecRevisionOp op);
 bool RigExecRevisionGateHolds(RigExecRevisionOp op,
                               const RigExecMoverParameters &p);
 
-/// RigExecRunRevisionRange over one vertex group held in its own buffers:
-/// \p in[k] is entering point begin + k and \p out[k] receives point
-/// begin + k's result, k < end - begin (\p out never aliases \p in). Every
-/// whole-array input (\p p, \p separateEnvelope, layouts) is indexed
-/// absolutely. Ops: Skin (\p skin is the table the group reads: a chunk's key-filled table or the
-/// fold's; classicLinear or dualQuaternion, then the "apply once" envelope
-/// when \p separateEnvelope is given). Each
-/// point's bits are the whole kernel's; \p out is fully written unless
-/// \p untouched is set true. \p untouched, when non-null, receives whether
-/// the result is \p in itself (then \p out is not written). False where the
-/// whole kernel would refuse and, for a dual-quaternion skin, where a point's
-/// blend is degenerate. RigExecRunRevisionRange becomes a call of this with
-/// in = entering + begin and out = out->data() + begin.
-/// A null \p skin reads the packet's own influence table. The caller decided
-/// the revision applies: a skin's layout and table are validated whole by it
-/// (RigExecSkinLayoutIsUsable, RigExecSkinTransformsAreUsable), as for
-/// RigExecApplySkinKernelRange. Pure: concurrent calls for distinct groups
-/// of one revision are safe.
-bool RigExecRunRevisionGroup(RigExecRevisionOp op,
-                             const RigExecMoverParameters &p,
-                             const RigExecSkinTransformsView *skin,
-                             const GfVec3f *in, GfVec3f *out, size_t count,
-                             size_t begin, size_t end,
-                             const float *separateEnvelope, bool useSimd,
-                             bool *untouched = nullptr);
-
-/// Points [begin, end) of a revision that applies: \p out (sized \p count)
-/// receives at those indices exactly what RigExecRunRevisionKernel writes
-/// there for the whole array of \p count entering points; no other index is
-/// touched. \p separateEnvelope is the resolved "apply once" envelope
-/// (\p count floats) for an op that takes a separate blend below full
-/// strength, else null. \p untouched, when set, receives whether the range's
-/// result is the entering points themselves (then \p out is not written).
-/// RigExecRunRevisionGroup over in = entering + begin and
-/// out = out->data() + begin; a skin reads the packet's own table.
-/// Pure: concurrent calls for disjoint ranges of one revision are safe.
-/// False only where the whole kernel would refuse, which an Applies
-/// acceptance rules out.
-bool RigExecRunRevisionRange(RigExecRevisionOp op,
-                             const RigExecMoverParameters &p,
-                             const GfVec3f *entering, size_t count,
-                             size_t begin, size_t end,
-                             const float *separateEnvelope,
-                             std::vector<GfVec3f> *out, bool useSimd,
-                             bool *untouched = nullptr);
-
 /// A provider's asset frame from its rest landmarks and a rest->pose map:
 /// row-vector frame = rest * M. Identity rest landmarks give M itself.
 GfMatrix4d RigExecWorldFromRest(const std::array<GfVec3d, 4> &restPoints,

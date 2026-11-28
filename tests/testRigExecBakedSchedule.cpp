@@ -1625,7 +1625,7 @@ TestARecompiledRigStillAgreesWithTheDynamicPath(const std::string &stagePath,
 void
 TestARejectedSkinPacketPassesThroughLikeTheDynamicPath(
     const std::string &stagePath, const char *what, const TfToken &attribute,
-    const VtValue &value)
+    const VtValue &value, bool stops = false)
 {
     const UsdStageRefPtr stage = UsdStage::Open(stagePath);
     CHECK(stage != nullptr);
@@ -1657,6 +1657,20 @@ TestARejectedSkinPacketPassesThroughLikeTheDynamicPath(
     const RigExecRigPose rejected = evaluator.Evaluate(UsdTimeCode::Default());
     evaluator.ClearInteractiveOverrides();
 
+    if (stops) {
+        // A Range skin runs as an op node: an invalid weight stops the
+        // frame.
+        CHECK(!rejected.valid);
+        const RigExecRigPose recovered =
+            evaluator.Evaluate(UsdTimeCode::Default());
+        CHECK(recovered.valid);
+        if (!recovered.valid) {
+            for (const std::string &diagnostic : recovered.diagnostics)
+                std::printf("    %s\n", diagnostic.c_str());
+        }
+        std::printf("  %s: stops the frame, then recovers\n", what);
+        return;
+    }
     CHECK(rejected.valid);
     if (rejected.comparisonMismatches != 0) {
         ++failures;
@@ -6281,12 +6295,23 @@ bool
 RanLastPart(const RigExecBakedProgramImpl &B, RigExecBakedStepKind kind,
             int object, int part)
 {
+    // A group step of an op chain member is the op range step storing it.
+    const int slot = kind == RigExecBakedStepKind::RevisionChunk
+                         ? RigExecBakedGroupSlot(B, object, size_t(part))
+                         : -1;
     for (size_t c = 0; c < B.opGraph.ops.size(); ++c) {
+        const RigExecBakedStep &original =
+            B.steps[B.opGraph.ops[c].originalIndex];
         const RigExecBakedStepIdentity step =
-            RigExecBakedIdentityOf(B, B.steps[B.opGraph.ops[c].originalIndex]);
-        if (step.kind == kind && step.object == object && step.part == part) {
-            return c < B.opExecution.ran.size() && B.opExecution.ran[c];
-        }
+            RigExecBakedIdentityOf(B, original);
+        bool match =
+            step.kind == kind && step.object == object && step.part == part;
+        if (slot >= 0 && original.kind == RigExecBakedStepKind::OpChainRange)
+            match = match ||
+                    DeclaresSlot(original.writes,
+                                 RigExecBakedSlotDomain::RevisionOut, slot);
+        if (match && c < B.opExecution.ran.size() && B.opExecution.ran[c])
+            return true;
     }
     return false;
 }
@@ -7957,9 +7982,8 @@ TestGroupStepsRunOnlyMovedGroups()
     CHECK(RanLast(B, K::RevisionFuse, first + int(kLinear)));
     step(
         6.0, "a blend channel move",
-        [&](size_t r, size_t g) {
-            return r == kBlend || (r > kBlend && g == 2);
-        },
+        // The skins before the blend share its op range steps.
+        [&](size_t r, size_t g) { return r <= kBlend || g == 2; },
         [&](size_t r, size_t g) { return r >= kBlend && g == 2; });
     step(
         7.0, "a frame that moves nothing", [](size_t, size_t) { return false; },
@@ -8640,10 +8664,9 @@ MakeRangeSkinStage()
     return stage;
 }
 
-/// A Range skin under the RIGEXEC_VERIFY_RANGE_CHAINS judge, which skins
-/// against the folded table and blends the envelope: zero mismatches over
-/// the visits, bits equal to the skin built whole, and the judge itself
-/// catches one wrong point in a published group.
+/// A Range skin, an op chain member, under the RIGEXEC_VERIFY_RANGE_CHAINS
+/// judge: zero mismatches over the visits and bits equal to the skin built
+/// whole.
 void
 TestARangeSkinAgreesWithTheJudge()
 {
@@ -8695,26 +8718,6 @@ TestARangeSkinAgreesWithTheJudge()
     }
     CHECK(R.rangeVerifyMismatches == 0);
     CHECK(R.gateViolations.load() == 0);
-
-    // One wrong point in a published group is a mismatch; put back, none.
-    CHECK(skin.groups.size() == 4);
-    if (skin.groups.size() != 4 || skin.groups[1].published.count == 0) {
-        return;
-    }
-    RigExecGroupState<GfVec3f> &group = skin.groups[1];
-    const RigExecPointsRef<GfVec3f> kept = group.published;
-    auto poisoned = std::make_shared<std::vector<GfVec3f>>(
-        kept.data, kept.data + kept.count);
-    (*poisoned)[0][0] += 1.0f;
-    group.published.owner = poisoned;
-    group.published.data = poisoned->data();
-    {
-        TfErrorMark mark;
-        CHECK(RigExecBakedVerifyRangeChains(&R) == 1);
-        mark.Clear();
-    }
-    group.published = kept;
-    CHECK(RigExecBakedVerifyRangeChains(&R) == 0);
 }
 
 std::string
@@ -9113,9 +9116,13 @@ TestARangeChainGetsItsRolesAndGates()
               DeclaresSlot(join.reads, D::RevisionOut,
                            B.revisionChunkBase[size_t(first + g0)]));
     }
-    // Every other Range revision writes every group.
+    // Every other Range revision writes every group; a skin runs as an op
+    // chain member.
+    for (const int r : {l1, l2, dq})
+        CHECK(revisions[size_t(r)].opSkin);
     for (const int r : {f, g1, l1, l2, bt}) {
-        CHECK(GroupStepParts(B, first + r) == all);
+        if (!revisions[size_t(r)].OpNodes())
+            CHECK(GroupStepParts(B, first + r) == all);
         CHECK(std::count(revisions[size_t(r)].groupWritten.begin(),
                          revisions[size_t(r)].groupWritten.end(),
                          char(1)) == 10);
@@ -9196,7 +9203,6 @@ TestARangeChainGetsItsRolesAndGates()
         CHECK(B.revisionChunkCount[size_t(id)] == 10);
         CHECK(HasPin(skin, Pin::LeafToken, "dualQuaternion") &&
               skin.pins.size() == 3);
-        CHECK(GroupStepParts(B, id) == all);
         for (size_t g = 0; g < 10 && skin.chunks.size() == 10; ++g) {
             CHECK(skin.chunks[g].key == std::vector<int>({int(g)}));
             CHECK(RigExecBakedGroupSlot(B, id, g) == base + int(g));
@@ -10517,10 +10523,10 @@ main(int argc, char **argv)
         /*report=*/false);
     TestARejectedSkinPacketPassesThroughLikeTheDynamicPath(
         examplesDir + "/biped/Biped.usda", "a non-finite defaultWeight",
-        TfToken("inputs:defaultWeight"), VtValue(std::nanf("")));
+        TfToken("inputs:defaultWeight"), VtValue(std::nanf("")), true);
     TestARejectedSkinPacketPassesThroughLikeTheDynamicPath(
         examplesDir + "/biped/Biped.usda", "a non-finite jointWeight",
-        TfToken("rigExec:jointWeights"), VtValue(VtFloatArray()));
+        TfToken("rigExec:jointWeights"), VtValue(VtFloatArray()), true);
     TestADualQuaternionSkinChunksLikeTheDynamicPath(examplesDir +
                                                     "/biped/Biped.usda");
     TestAStalePartitionRunsTheRevisionWhole(examplesDir + "/biped/Biped.usda");

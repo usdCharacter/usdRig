@@ -3564,6 +3564,10 @@ ProbeSkinMatrices(const B &b)
                 Unprobed("SkinMatrices", kind, "GPU-owned chain");
                 continue;
             }
+            if (revision.opSkin) {
+                Unprobed("SkinMatrices", kind, "runs as op nodes");
+                continue;
+            }
             const bool atPrim = revision.binding.transformPhase.kind ==
                                 RigExecReadPhaseKind::AtPrim;
             std::vector<rigExecStd::Mat4d> gathered;

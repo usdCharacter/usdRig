@@ -296,6 +296,10 @@ CheckWalks(const Program &B, int c, const Snapshot &before,
             const std::vector<GfVec3f> &enteringBefore =
                 before.Entering(chain, r, g);
             const std::vector<GfVec3f> &ownBefore = before.groups[r][g];
+            // An op chain member before the chain's last keeps its groups
+            // inside the chain and publishes none.
+            if (state.published.count == 0 && ownBefore.empty())
+                continue;
             bool sized = entering.count == size_t(end - begin) &&
                          state.published.count == entering.count &&
                          enteringBefore.size() == entering.count;
@@ -1073,7 +1077,7 @@ TestDualQuatChunks()
     if (r < 0)
         return;
     const auto &revision = chain.revisions[size_t(r)];
-    CHECK(revision.role == RigExecBakedRevisionRole::Range);
+    CHECK(revision.role == RigExecBakedRevisionRole::Range && revision.opSkin);
     const int id = B.chainRevisionBegin[size_t(c)] + r;
     for (const auto &step : B.steps) {
         if (step.object < id || step.object > id + 1 ||
@@ -1094,15 +1098,28 @@ TestDualQuatChunks()
     if (!baked)
         std::printf("  DQ bake: %s\n", error.c_str());
     CHECK(baked);
+    // The overdriven weights blend a degenerate dual quaternion at the
+    // opposed angles of frames 2 and 4: the skin passes its points through.
     for (int t : {1, 2, 3, 4, 5, 2, 1}) {
         const VtValue ws(t == 3 ? VtFloatArray(kPoints * 2, 0.5f) : overdriven);
         evaluator.SetInteractiveOverrides(
             {Override("/Asset/Rig/Movers/Dual", "rigExec:jointWeights", ws)});
         const auto pose = evaluator.Evaluate(UsdTimeCode(t));
         CHECK(pose.valid);
-        CHECK(revision.influencesValid == (t != 2 && t != 4));
-        CHECK(revision.dqWeightsSafe == (t == 3));
-        CHECK(revision.rangeRefusals == 0 && B.rangeVerifyMismatches == 0);
+        CHECK(revision.opSkin);
+        CHECK(B.rangeVerifyMismatches == 0);
+        std::vector<GfVec3f> enteringScratch, leftScratch;
+        const GfVec3f *entering = nullptr, *left = nullptr;
+        size_t enteringCount = 0, leftCount = 0;
+        rigExec::RigExecBakedVersionPoints(chain, size_t(r), &enteringScratch,
+                                           &entering, &enteringCount);
+        rigExec::RigExecBakedVersionPoints(chain, size_t(r) + 1, &leftScratch,
+                                           &left, &leftCount);
+        const bool passed =
+            enteringCount == leftCount &&
+            std::memcmp(entering, left, leftCount * sizeof(GfVec3f)) == 0;
+        if (t == 2 || t == 4)
+            CHECK(passed);
         if (baked) {
             CHECK(player->SetInputArray(
                 "/Asset/Rig/Movers/Dual.rigExec:jointWeights",
@@ -1116,11 +1133,14 @@ TestDualQuatChunks()
     }
     evaluator.ClearInteractiveOverrides();
     for (int t : {1, 2, 3}) {
-        CHECK(RigExecFrozenMatchesLive(&evaluator, SdfPath(kRig),
-                                       UsdTimeCode(t), &error));
+        const bool matches = RigExecFrozenMatchesLive(&evaluator, SdfPath(kRig),
+                                                      UsdTimeCode(t), &error);
+        CHECK(matches);
+        if (!matches)
+            std::printf("  DQ frozen at %d: %s\n", t, error.c_str());
     }
-    std::printf(
-        "  DQ Range chunks preserve whole-revision refusal and recovery\n");
+    std::printf("  DQ Range skin passes a degenerate blend through and "
+                "recovers\n");
 }
 
 // --- The biped ---------------------------------------------------------------
@@ -1201,8 +1221,7 @@ TestTheBipedArmEditForwards(const std::string &examplesDir)
     CHECK(bodySkin >= 0);
     if (bodySkin >= 0) {
         const auto &skin = chain.revisions[size_t(bodySkin)];
-        CHECK(skin.role == RigExecBakedRevisionRole::Range &&
-              skin.dqWeightsSafe);
+        CHECK(skin.role == RigExecBakedRevisionRole::Range && skin.opSkin);
         CHECK(skin.chunks.size() + 1 == chain.groupBounds.size());
     }
     for (const auto &step : B.steps) {

@@ -596,6 +596,13 @@ enum class OpRevisionRead : uint8_t {
     /// PointFrameArray: the frames and rest landmarks of the solver aggregate
     /// an emit-guide-points or ribbon revision reads (rigExec:driverFrames).
     DriverFrames = 63,
+    /// Mat4d: a skin's influence `part` at its phase, the identity where
+    /// no provider stands. A List of these feeds a range chain member group
+    /// by group (OpLookupKeyed).
+    SkinInfluence = 70,
+    /// FloatArray: a skin's rigExec:jointWeights. The head compares it by
+    /// content, so an unchanged array moves no plan.
+    SkinWeights = 71,
 };
 
 /// What an ExternalInput lookup answers, by the standard type of the input
@@ -1162,19 +1169,24 @@ struct OpStepLayout {
     }
 };
 
-/// Whether \p lookup lists blend channel weights of one revision, each
-/// element reaching only the vertex groups the host's LookupGroups names: a
-/// range chain's head moves the plans of those groups alone when it moves.
+/// Whether \p lookup lists blend channel weights or skin influences of one
+/// revision, each element reaching only the vertex groups the host's
+/// LookupGroups names: a range chain's head moves the plans of those groups
+/// alone when it moves.
 inline bool
 OpLookupKeyed(const OpStepLayout &layout, const OpLookup &lookup)
 {
     if (lookup.source != uint8_t(OpLookupSource::List) || lookup.part <= 0 ||
         size_t(lookup.object) + size_t(lookup.part) > layout.lookups.size())
         return false;
+    const uint8_t read = layout.lookups[lookup.object].read;
+    if (read != uint8_t(OpRevisionRead::BlendChannelWeight) &&
+        read != uint8_t(OpRevisionRead::SkinInfluence))
+        return false;
     for (int32_t e = 0; e < lookup.part; ++e) {
         const OpLookup &element = layout.lookups[lookup.object + uint32_t(e)];
         if (element.source != uint8_t(OpLookupSource::RevisionLeaf) ||
-            element.read != uint8_t(OpRevisionRead::BlendChannelWeight))
+            element.read != read)
             return false;
     }
     return true;
@@ -1462,15 +1474,12 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
                                      .op->ports[input.port]
                                      .type->Index())
                          .desc;
-                if (!member || !type.element ||
-                    RigExecRegistry::Get()
-                            .TypeAt(type.element->Index())
-                            .desc->size != sizeof(float))
+                if (!member || !type.element)
                     return OpLayoutFail(error,
                                         "node " + std::to_string(input.node) +
-                                            " reads channel weights group by "
+                                            " reads keyed elements group by "
                                             "group outside a range chain or "
-                                            "into no float array");
+                                            "into no array");
                 layout->keyed.back() = 1;
                 layout->chainKeyed[layout->chainOf[input.node]] = 1;
             }
@@ -2131,8 +2140,11 @@ RunOpStep(const OpStepLayout &layout, Host &host, OpStepState *state,
                 if (layout.keyed[i]) {
                     const OpLookup &list =
                         layout.lookups[layout.hostInputs[i].object];
-                    const size_t size = sizeof(float);
                     OpPortValue &weights = *state->lookedUp[i];
+                    const size_t size =
+                        RigExecRegistry::Get()
+                            .TypeAt(weights.Type().element->Index())
+                            .desc->size;
                     const auto *bytes = static_cast<const uint8_t *>(
                         weights.Type().data(weights.Value()));
                     const size_t all = size_t(list.part) * size;

@@ -1414,7 +1414,8 @@ private:
             if (lookup && lookup->source == 10) {
                 if (!_f.geometry ||
                     lookup->object >= _f.geometry->revisionIndex.size() ||
-                    lookup->read > 63)
+                    (lookup->read > 63 && lookup->read != 70 &&
+                     lookup->read != 71))
                     return _Bad("op_graph.lookups: a revision lookup reads no "
                                 "input of a revision");
                 const auto &at = _f.geometry->revisionIndex[lookup->object];
@@ -1459,6 +1460,11 @@ private:
                 const bool surface =
                     op == uint8_t(fb::RevisionOp::SurfaceProject);
                 const bool ribbon = op == uint8_t(fb::RevisionOp::Ribbon);
+                const bool skin = op == uint8_t(fb::RevisionOp::Skin) &&
+                                  _Has(_f.geometry->chains[size_t(at.first)]
+                                           .revisions[size_t(at.second)]
+                                           .influenceSlots,
+                                       lookup->part);
                 if ((lookup->read > 2 && lookup->read < 13 && !mush &&
                      !(lookup->read == 3 && wrinkle)) ||
                     (lookup->read == 13 && !mush && !lattice && !external &&
@@ -1476,7 +1482,10 @@ private:
                     (lookup->read == 58 && !ribbon) || lookup->read == 59 ||
                     (lookup->read >= 60 && lookup->read <= 62 && !wrinkle) ||
                     (lookup->read == 63 && !guides && !ribbon) ||
-                    lookup->read > 63)
+                    (lookup->read > 63 && lookup->read != 70 &&
+                     lookup->read != 71) ||
+                    (lookup->read == 70 && !skin) ||
+                    (lookup->read == 71 && op != uint8_t(fb::RevisionOp::Skin)))
                     return _Bad("op_graph.lookups: a revision input lookup "
                                 "reads a revision of another operation");
                 continue;
@@ -5937,12 +5946,13 @@ private:
                     }
                     continue;
                 }
-                // A Range smooth, delta mush, lattice or sparse blend shape
-                // runs as an op node and folds no transform.
+                // A Range smooth, delta mush, lattice, skin or sparse blend
+                // shape runs as an op node and folds no transform.
                 if (!range ||
                     (revision.op != uint8_t(fb::RevisionOp::Smooth) &&
                      revision.op != uint8_t(fb::RevisionOp::DeltaMush) &&
                      revision.op != uint8_t(fb::RevisionOp::Lattice) &&
+                     revision.op != uint8_t(fb::RevisionOp::Skin) &&
                      !RigExecFormatIsChunkBlend(revision) &&
                      !revision.wholeRole))
                     read(D::RevisionTransforms, id);
@@ -8249,6 +8259,7 @@ private:
                    revision.op != uint8_t(fb::RevisionOp::Lattice) &&
                    revision.op != uint8_t(fb::RevisionOp::Wire) &&
                    revision.op != uint8_t(fb::RevisionOp::External) &&
+                   revision.op != uint8_t(fb::RevisionOp::Skin) &&
                    !RigExecFormatIsChunkBlend(revision) &&
                    !revision.wholeRole)) &&
                  !need(D::RevisionTransforms, id)) ||

@@ -94,20 +94,6 @@ struct ChainInputsAccessT {
     size_t compiledPointCount = SIZE_MAX;
 };
 
-/// The fields one group step reads and writes, as the adapter's revision
-/// holds them. Borrowed; valid for the call.
-template <class Point> struct GroupStepAccessT {
-    RigExecGroupState<Point> *state = nullptr;
-    bool rangeSetAside = false;
-    bool applies = false;
-    bool skin = false;
-    bool partitionStale = false;
-    bool fullStrength = false;
-    size_t precedingCount = 0;
-    size_t chainPointCount = 0;
-    size_t chunksSize = 0;
-};
-
 /// The fields one fuse reads and writes, as the adapter's revision holds
 /// them. Borrowed; valid for the call.
 template <class Point> struct FuseRevisionAccessT {
@@ -528,83 +514,10 @@ RunRevisionStaticStep(Host &host, const StepRef &step)
     return {Outcome::Applied, kNoStepDetail};
 }
 
-/// One group of a Range revision: the assigned group/halo interval.
-/// Publishes group g of the entering version -- the group kernel's
-/// points where the revision applies, the entering group shared by
-/// reference where it does not or where the kernel leaves the group
-/// untouched -- with the shared pointBlocks publication, so the
-/// group's content version moves exactly when its bytes do. A refusal
-/// after an Applies acceptance passes the group through; the join
-/// counts it.
-template <class Host>
-StepResult
-RunGroupStepBody(Host &host, size_t chain, size_t revision, size_t g)
-{
-    using Point = typename Host::Math::Vec3f;
-    auto access = host.state().groupStep(chain, revision, g);
-    if (!access.state) {
-        return {Outcome::Held, kNoStepDetail};
-    }
-    RigExecGroupState<Point> &state = *access.state;
-    state.walk.computed = 0;
-    state.walk.reused = 0;
-    if (access.rangeSetAside) {
-        host.state().passBaseGroup(chain, revision, g, &state);
-        state.ok = false;
-        return {Outcome::Applied, kNoStepDetail};
-    }
-    RigExecGroupSource from;
-    const RigExecPointsRef<Point> &entering =
-        host.state().enteringGroup(chain, revision, g, &from);
-    size_t begin = 0, end = 0;
-    host.state().groupRange(chain, revision, g, access.precedingCount, &begin,
-                            &end);
-    const size_t count = access.precedingCount;
-    if (count != access.chainPointCount || end < begin ||
-        entering.count != end - begin) {
-        state.ok = false;
-        RigExecPublishPassedGroup(&state, entering, from);
-        host.state().noteGateViolation(chain, revision);
-        return {Outcome::Applied, kNoStepDetail};
-    }
-    if (!access.applies) {
-        state.ok = true;
-        RigExecPublishPassedGroup(&state, entering, from);
-        return {Outcome::Applied, kNoStepDetail};
-    }
-    if (!access.skin) {
-        return {Outcome::Invalid, kChainDetailChunk};
-    }
-    if (access.partitionStale) {
-        state.ok = false;
-        RigExecPublishPassedGroup(&state, entering, from);
-        host.state().noteGateViolation(chain, revision);
-        return {Outcome::Applied, kNoStepDetail};
-    }
-    if (!host.state().gatherChunkTransforms(chain, revision, g)) {
-        return {Outcome::Invalid, kChainDetailChunk};
-    }
-    const int k = RigExecGroupScratch(&state, end - begin);
-    std::vector<Point> &buffer = *state.own[size_t(k)];
-    buffer.resize(end - begin);
-    bool untouched = false;
-    const bool ok =
-        host.state().runSkinGroup(chain, revision, g, entering.data,
-                                  buffer.data(), count, begin, end, &untouched);
-    state.ok = ok;
-    if (ok && !untouched) {
-        RigExecPublishOwnGroup(&state, k);
-        return {Outcome::Applied, kNoStepDetail};
-    }
-    RigExecPublishPassedGroup(&state, entering, from);
-    return {Outcome::Applied, kNoStepDetail};
-}
-
-/// RevisionChunk: apply the assigned group/halo interval. A Range
-/// revision runs its group step, a Whole keyed skin its speculative
-/// chunk, and every other revision its one ungrouped chunk through the
-/// adapter's staging. The dispatch and the group bodies are shared;
-/// the ungrouped arm's window and device state stay adapter-local.
+/// RevisionChunk: apply the assigned interval. A Whole keyed skin runs
+/// its speculative chunk, and every other revision its one ungrouped
+/// chunk through the adapter's staging; the ungrouped arm's window and
+/// device state stay adapter-local.
 template <class Host>
 StepResult
 RunRevisionChunkStep(Host &host, const StepRef &step)
@@ -624,9 +537,6 @@ RunRevisionChunkStep(Host &host, const StepRef &step)
         return {Outcome::Invalid, kChainDetailNoChunk};
     }
     const size_t part = size_t(step.part);
-    if (host.state().revisionIsRange(chain, revision)) {
-        return RunGroupStepBody<Host>(host, chain, revision, part);
-    }
     if (host.state().revisionWholeChunked(chain, revision)) {
         if (!host.state().runWholeSkinChunk(chain, revision, part)) {
             return {Outcome::Invalid, kChainDetailChunk};

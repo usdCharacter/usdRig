@@ -1288,12 +1288,13 @@ CheckLayoutFields(const std::string &what, const UsdStageRefPtr &stage,
             FoldLayoutFields(&f, revision);
             const std::string at =
                 what + " " + when + " " + revision.moverPath.GetString();
-            // Set when an owning body adopts a sampled SkinTopology handle.
+            // Set when an owning body adopts a sampled SkinTopology handle; a
+            // Range skin's op member reads the handle and adopts none.
             bool &expected = resolved[revision.moverPath];
             expected =
                 expected ||
                 (ran && revision.op == rigExec::RigExecRevisionOp::Skin &&
-                 haveBase);
+                 haveBase && !revision.opSkin);
             if (revision.topologyResolved != expected) {
                 ++violations;
                 std::printf("FAIL %s: topologyResolved %d, expected %d\n",

@@ -27,8 +27,8 @@ const rigExec::RigExecOpHandle &Skin();
 
 // Points (Vec3fArray), Transforms (Mat4dArray, finite and affine), Indices
 // (IntArray) and Weights (FloatArray, finite, non-negative), each
-// elementSize per point, Out. An unusable layout or a degenerate dual
-// quaternion blend is an error.
+// elementSize per point, Out. An unusable layout is an error; a dual
+// quaternion blend degenerate at any point passes the points through.
 const rigExec::RigExecPortHandle &SkinPoints();
 const rigExec::RigExecPortHandle &SkinTransforms();
 const rigExec::RigExecPortHandle &SkinIndices();
@@ -44,6 +44,14 @@ const rigExec::RigExecPortHandle &SkinPaletteReal();
 const rigExec::RigExecPortHandle &SkinPaletteDual();
 const rigExec::RigExecPortHandle &SkinPaletteStretch();
 const rigExec::RigExecPortHandle &SkinPaletteRigid();
+/// Optional, as a point chain revision weighs: enabled false passes the
+/// points through; a default weight or a weight packet (rigExecRig
+/// PointWeights) blends like Envelope, one of the three at most; Written
+/// names the [begin, end) point ranges the revision writes.
+const rigExec::RigExecPortHandle &SkinEnabled();
+const rigExec::RigExecPortHandle &SkinDefaultWeight();
+const rigExec::RigExecPortHandle &SkinPacket();
+const rigExec::RigExecPortHandle &SkinWritten();
 
 /// One bind set's skinning matrices, folded once per frame for every skin
 /// that reads them: the matrices checked, and the forms Skin's optional

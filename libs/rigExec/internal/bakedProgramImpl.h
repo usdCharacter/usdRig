@@ -927,10 +927,18 @@ struct RigExecBakedGeomRevision {
     /// opExternal: per declared input, its Build-time value where nothing
     /// can move it (RoleReads::Usable), else empty; its binder pins these.
     std::vector<VtValue> opExternalPinnable;
+    /// A Range skin on the CPU (Build state): a Skin range chain member over
+    /// the indices and element size pinned at Build (`partitionIndices`,
+    /// `partitionElementSize`), its weights looked up per frame and its
+    /// influences a keyed list the head resolves. Per influence, the vertex
+    /// groups whose points it weighs.
+    bool opSkin = false;
+    bool opSkinDualQuat = false;
+    std::vector<std::vector<uint32_t>> skinInfluenceGroups;
     bool OpNodes() const
     {
         return opMatrix || opSmooth || opMush || opLattice || opWire ||
-               blendChunked || opExternal || opWhole;
+               blendChunked || opExternal || opWhole || opSkin;
     }
     bool opMatrixRadial = false;
     bool opMatrixRadialLeaf = false;

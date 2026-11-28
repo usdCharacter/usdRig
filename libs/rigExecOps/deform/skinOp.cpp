@@ -1,6 +1,8 @@
 #include "rigExecOps/deform/skinOp.h"
 
+#include "rigExecMath/skinAcceptance.h"
 #include "rigExecMath/skinKernel.h"
+#include "rigExecOps/deform/weightPacket.h"
 #include "rigExecOps/authoring.h"
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/internalOps.h"
@@ -8,6 +10,7 @@
 #include "rigExecMath/dualQuatMath.h"
 #include "rigExecSchema/schemaNames.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <iterator>
@@ -29,6 +32,10 @@ RIGEXEC_DEFINE_PORT_HANDLE(SkinPaletteReal)
 RIGEXEC_DEFINE_PORT_HANDLE(SkinPaletteDual)
 RIGEXEC_DEFINE_PORT_HANDLE(SkinPaletteStretch)
 RIGEXEC_DEFINE_PORT_HANDLE(SkinPaletteRigid)
+RIGEXEC_DEFINE_PORT_HANDLE(SkinEnabled)
+RIGEXEC_DEFINE_PORT_HANDLE(SkinDefaultWeight)
+RIGEXEC_DEFINE_PORT_HANDLE(SkinPacket)
+RIGEXEC_DEFINE_PORT_HANDLE(SkinWritten)
 
 RIGEXEC_DEFINE_OP_HANDLE(SkinMatrices)
 
@@ -75,13 +82,23 @@ using Palette =
         static_cast<const Mat4d *>(nullptr), size_t(0)));
 
 /// What every range of a node reads this frame: the narrowed rows of a
-/// linear blend, or a dual-quaternion blend's palette.
+/// linear blend, or a dual-quaternion blend's palette; whether it passes
+/// the points through, and the weight at every point when a default weight
+/// or a packet gives them.
 struct SkinState {
     std::vector<float> rows;
     const float *rowsData = nullptr;
     Palette palette;
     /// The indices and weights validate could not see, checked each frame.
     bool checkEachFrame = true;
+    bool weightsEachFrame = true;
+    /// The influence count constant indices were last checked against.
+    size_t indicesCheckedFor = SIZE_MAX;
+    /// RigExecDualQuatWeightsSafe of constant weights, once known.
+    bool weightsSafeKnown = false;
+    bool weightsSafe = false;
+    bool pass = false;
+    std::vector<float> dense;
 };
 
 Layout
@@ -106,12 +123,17 @@ LayoutOf(const rigExec::RigExecOpBatch &batch, size_t k)
 /// Whether every index names one of \p transforms influences and every
 /// weight is finite and non-negative.
 bool
-IndicesAndWeightsFit(const Indices &indices, const Envelope &weights,
-                     size_t transforms, std::string *error)
+IndicesFit(const Indices &indices, size_t transforms, std::string *error)
 {
     for (size_t i = 0; i < indices.Size(); ++i)
         if (indices[i] < 0 || size_t(indices[i]) >= transforms)
             return Fail(error, "Skin", "an index is outside the influences");
+    return true;
+}
+
+bool
+WeightsFit(const Envelope &weights, std::string *error)
+{
     for (size_t i = 0; i < weights.Size(); ++i)
         if (!std::isfinite(weights[i]) || weights[i] < 0.0f)
             return Fail(error, "Skin",
@@ -139,6 +161,11 @@ Validate(const rigExec::RigExecOpCheck &check, std::string *error)
                     "indices and weights need elementSize per point");
     if (!EnvelopeFits(check, SkinPoints(), SkinEnvelope(), "Skin", error))
         return false;
+    if (int(Fed(check, SkinEnvelope())) + int(Fed(check, SkinDefaultWeight())) +
+            int(Fed(check, SkinPacket())) >
+        1)
+        return Fail(error, "Skin",
+                    "one of an envelope, a default weight and a weight packet");
     const int paletteFed = int(Fed(check, SkinPaletteReal())) +
                            int(Fed(check, SkinPaletteDual())) +
                            int(Fed(check, SkinPaletteStretch())) +
@@ -147,12 +174,87 @@ Validate(const rigExec::RigExecOpCheck &check, std::string *error)
         return Fail(error, "Skin", "the palette needs all four of its ports");
     const Indices *indexValues = CheckValue<Indices>(check, SkinIndices());
     const Envelope *weightValues = CheckValue<Envelope>(check, SkinWeights());
-    const bool known =
-        indexValues && weightValues && transforms < rigExec::kRigExecPortUnfed;
-    if (SkinState *state = CheckState<SkinState>(check))
-        state->checkEachFrame = !known;
-    return !known ||
-           IndicesAndWeightsFit(*indexValues, *weightValues, transforms, error);
+    const bool known = indexValues && transforms < rigExec::kRigExecPortUnfed;
+    if (SkinState *state = CheckState<SkinState>(check)) {
+        state->checkEachFrame = !indexValues;
+        state->weightsEachFrame = !weightValues;
+        state->indicesCheckedFor = known ? transforms : SIZE_MAX;
+        state->weightsSafeKnown = false;
+    }
+    if (weightValues && !WeightsFit(*weightValues, error))
+        return false;
+    return !known || IndicesFit(*indexValues, transforms, error);
+}
+
+/// The weight at every point a default weight other than 1 or a packet
+/// gives, into \p state.dense; false when either is unusable or the
+/// weights reach a group the revision does not write.
+bool
+DenseWeights(const rigExec::RigExecOpIo &io, size_t count, SkinState *state,
+             std::string *error)
+{
+    const float *weight = In<float>(io, SkinDefaultWeight());
+    const weightPacket::PointWeights *packet =
+        In<weightPacket::PointWeights>(io, SkinPacket());
+    if (weight && *weight != 1.0f) {
+        if (!std::isfinite(*weight) || *weight < 0.0f || *weight > 1.0f)
+            return Fail(error, "Skin",
+                        "a default weight is not finite or outside [0, 1]");
+        state->dense.assign(count, *weight);
+    }
+    if (const auto *written = In<Indices>(io, SkinWritten())) {
+        const rigExec::eval::EnvelopePacketView view =
+            packet ? weightPacket::PacketView(*packet)
+                   : rigExec::eval::EnvelopePacketView();
+        bool holds = rigExec::eval::EnvelopeIsSparseWalk(view);
+        size_t at = 0;
+        for (size_t e = 0; holds && e < view.indexCount; ++e) {
+            const int32_t index = view.indices[e];
+            while (at + 1 < written->Size() && (*written)[at + 1] <= index)
+                at += 2;
+            holds = at + 1 < written->Size() && (*written)[at] <= index;
+        }
+        if (!holds)
+            return Fail(error, "Skin",
+                        "the weights reach a vertex group the revision does "
+                        "not write");
+    }
+    if (packet &&
+        !rigExec::eval::EnvelopeIsFullStrength(
+            weightPacket::PacketView(*packet)) &&
+        !weightPacket::ResolvePacket(*packet, count, &state->dense))
+        return Fail(error, "Skin",
+                    "the weight packet does not resolve over the points");
+    return true;
+}
+
+/// Whether every point's dual-quaternion blend against \p state's palette
+/// holds: the weights' and palette's certificate, else each blend.
+bool
+DualQuatAccepts(const Layout &layout, SkinState *state)
+{
+    bool safe = false;
+    if (state->weightsEachFrame) {
+        safe = rigExec::RigExecDualQuatWeightsSafe(layout);
+    } else {
+        if (!state->weightsSafeKnown) {
+            state->weightsSafe = rigExec::RigExecDualQuatWeightsSafe(layout);
+            state->weightsSafeKnown = true;
+        }
+        safe = state->weightsSafe;
+    }
+    const Palette &palette = state->palette;
+    return (safe && rigExec::RigExecDualQuatPaletteSafe(palette.data(),
+                                                        palette.size())) ||
+           rigExec::RigExecDualQuatBlendsAccept(layout, [&](const int *indices,
+                                                            const double
+                                                                *weights,
+                                                            size_t count) {
+               Palette::value_type blend;
+               return rigExec::RigExecBlendScaledDualQuatsKernel<Vec3f, Vec3d>(
+                   palette.data(), palette.size(), indices, weights, count,
+                   &blend);
+           });
 }
 
 /// The palette SkinMatrices folded, one entry per influence, then the
@@ -181,30 +283,51 @@ PaletteFrom(const rigExec::RigExecOpIo &io, size_t count, Palette *palette,
 }
 
 bool
-Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t,
+Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
         std::string *error)
 {
     SkinState &state =
         *static_cast<SkinState *>(rigExec::RigExecBatchState(batch, k));
     const rigExec::RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
+    const uint8_t *enabled = In<uint8_t>(io, SkinEnabled());
+    state.pass = enabled && !*enabled;
+    state.dense.clear();
+    if (state.pass)
+        return true;
     const Transforms &transforms = *In<Transforms>(io, SkinTransforms());
     if (!Usable(transforms))
         return Fail(error, "Skin", "transforms must be finite and affine");
     if (!EnvelopeFits(*In<Points>(io, SkinPoints()),
                       In<Envelope>(io, SkinEnvelope()), "Skin", error))
         return false;
-    if (state.checkEachFrame &&
-        !IndicesAndWeightsFit(*In<Indices>(io, SkinIndices()),
-                              *In<Envelope>(io, SkinWeights()),
-                              transforms.Size(), error))
+    const Indices &indices = *In<Indices>(io, SkinIndices());
+    const Envelope &weights = *In<Envelope>(io, SkinWeights());
+    if (state.checkEachFrame || state.indicesCheckedFor != transforms.Size()) {
+        if (!IndicesFit(indices, transforms.Size(), error))
+            return false;
+        if (!state.checkEachFrame)
+            state.indicesCheckedFor = transforms.Size();
+    }
+    if (state.weightsEachFrame) {
+        if (weights.Size() != indices.Size())
+            return Fail(error, "Skin",
+                        "indices and weights need elementSize per point");
+        if (!WeightsFit(weights, error))
+            return false;
+    }
+    if (!DenseWeights(io, count, &state, error))
         return false;
     const Layout layout = LayoutOf(batch, k);
     const auto method = SkinMethod(
         rigExec::RigExecPayloadColumnOf<uint32_t>(batch, kMethod)[k]);
     const bool dualQuat = method != SkinMethod::ClassicLinear;
     const Envelope *rows = In<Envelope>(io, SkinRows());
-    if (dualQuat && In<Quats>(io, SkinPaletteReal()))
-        return PaletteFrom(io, layout.transformCount, &state.palette, error);
+    if (dualQuat && In<Quats>(io, SkinPaletteReal())) {
+        if (!PaletteFrom(io, layout.transformCount, &state.palette, error))
+            return false;
+        state.pass = !DualQuatAccepts(layout, &state);
+        return true;
+    }
     if (!dualQuat && batch.useSimd && rows) {
         if (rows->Size() !=
             layout.transformCount * rigExec::kRigExecSkinRowStride)
@@ -216,6 +339,8 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t,
         dualQuat, layout.transforms, layout.transformCount, batch.useSimd,
         &state.rows, &state.palette);
     state.rowsData = state.rows.data();
+    if (dualQuat)
+        state.pass = !DualQuatAccepts(layout, &state);
     return true;
 }
 
@@ -231,6 +356,10 @@ SkinRange(const rigExec::RigExecOpBatch &batch, size_t k,
     const Vec3f *in = RangeIn<Vec3f>(io, range, SkinPoints());
     Vec3f *out = RangeOut<Vec3f>(io, range, SkinOut());
     const size_t begin = range.begin, end = range.end;
+    if (state.pass) {
+        std::copy(in, in + (end - begin), out);
+        return true;
+    }
     Layout part = LayoutOf(batch, k);
     part.indices += begin * part.elementSize;
     part.weights += begin * part.elementSize;
@@ -249,8 +378,11 @@ SkinRange(const rigExec::RigExecOpBatch &batch, size_t k,
                    in, out, part, state.palette.data(), state.palette.size())) {
         return Fail(error, "Skin", "dual quaternion blend is degenerate");
     }
-    BlendEnvelopeAt(in, RangeIn<float>(io, range, SkinEnvelope()), out,
-                    end - begin);
+    BlendEnvelopeAt(in,
+                    state.dense.empty()
+                        ? RangeIn<float>(io, range, SkinEnvelope())
+                        : state.dense.data() + begin,
+                    out, end - begin);
     return true;
 }
 
@@ -341,8 +473,8 @@ const rigExec::RigExecPortDesc kPorts[] = {
     Authored({&SkinIndices(), &rigExecStd::IntArray(),
               kRigExecPortInput | rigExec::kRigExecPortChecked, "indices"},
              kJointIndices),
-    Authored({&SkinWeights(), &rigExecStd::FloatArray(),
-              kRigExecPortInput | rigExec::kRigExecPortChecked, "weights"},
+    Authored({&SkinWeights(), &rigExecStd::FloatArray(), kRigExecPortInput,
+              "weights"},
              kJointWeights),
     {&SkinEnvelope(), &rigExecStd::FloatArray(),
      kRigExecPortInput | kRigExecPortOptional | kRigExecPortPointwise,
@@ -360,6 +492,14 @@ const rigExec::RigExecPortDesc kPorts[] = {
      kRigExecPortInput | kRigExecPortOptional, "paletteStretch"},
     {&SkinPaletteRigid(), &rigExecStd::BoolArray(),
      kRigExecPortInput | kRigExecPortOptional, "paletteRigid"},
+    {&SkinEnabled(), &rigExecStd::BoolType(),
+     kRigExecPortInput | kRigExecPortOptional, "enabled"},
+    {&SkinDefaultWeight(), &rigExecStd::FloatType(),
+     kRigExecPortInput | kRigExecPortOptional, "defaultWeight"},
+    {&SkinPacket(), &rigExecRig::PointWeightsType(),
+     kRigExecPortInput | kRigExecPortOptional, "packet"},
+    {&SkinWritten(), &rigExecStd::IntArray(),
+     kRigExecPortInput | kRigExecPortOptional, "written"},
 };
 
 const rigExec::RigExecOpDesc kDesc = [] {
