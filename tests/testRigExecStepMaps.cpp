@@ -1365,9 +1365,8 @@ TestCorrectiveOrder()
         }
         CheckEvaluators(evaluator, stage, c.label);
     }
-    // A k = 0 sample (activation 0) is refused: the blend fails atomically
-    // and the corrective leaves the points unmoved, so B turns the setup
-    // point.
+    // A k = 0 sample (activation 0) is invalid: the corrective's blend stops
+    // the frame and says so.
     Options zero;
     zero.zeroSample = true;
     UsdStageRefPtr stage = MakeStage(zero);
@@ -1377,13 +1376,17 @@ TestCorrectiveOrder()
     std::vector<std::string> notes;
     if (evaluator.Compile(&notes) && evaluator.GetSkippedOperations().empty()) {
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(11.0));
-        const GfVec3f p = StrokePoint(pose, 0);
-        if (!Near(p[0], -1.3, 1e-5) || !Near(p[1], 0.0, 1e-5)) {
-            ++failures;
-            std::printf("FAIL k = 0 corrective applied: q1 (%g, %g)\n", p[0],
-                        p[1]);
-        }
-        CHECK(!pose.diagnostics.empty());
+        CHECK(!pose.valid);
+        bool named = false;
+        for (const std::string &line : pose.diagnostics)
+            named =
+                named || (line.find("/Correctives") != std::string::npos &&
+                          line.find("BlendShape: a channel has no samples or a "
+                                    "sample doesn't fit") != std::string::npos);
+        if (!named)
+            std::printf("FAIL k = 0 corrective: the frame did not stop at "
+                        "its blend\n");
+        CHECK(named);
     }
 }
 
