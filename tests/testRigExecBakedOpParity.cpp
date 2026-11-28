@@ -1639,8 +1639,9 @@ ProbeRevisions(const B &b)
                 continue;
             }
             if (revision.opMatrix || revision.opSmooth || revision.opMush ||
-                revision.opLattice || revision.blendChunked ||
-                revision.opExternal || revision.opWhole) {
+                revision.opLattice || revision.opWire ||
+                revision.blendChunked || revision.opExternal ||
+                revision.opWhole) {
                 Unprobed("RevisionChunk", kind, "runs as op nodes");
                 continue;
             }
@@ -1786,8 +1787,8 @@ ProbeRangeChains(const B &b)
             usable =
                 usable && !revision.gpuOwned && !revision.rangeSetAside &&
                 !revision.opMatrix && !revision.opSmooth && !revision.opMush &&
-                !revision.opLattice && !revision.blendChunked &&
-                !revision.opWhole &&
+                !revision.opLattice && !revision.opWire &&
+                !revision.blendChunked && !revision.opWhole &&
                 (external ? RigExecExternalOpHandle(revision.binding) != nullptr
                           : revision.op == RigExecRevisionOp::BlendShape ||
                                 RigExecGeometryOpSupported(revision.op)) &&
@@ -3389,11 +3390,10 @@ Frames(const UsdStageRefPtr &stage)
 
 // The point movers each rig of the painted set must have compared under a
 // dense and a sparse partial envelope. Matrix, Smooth, DeltaMush, Lattice,
-// VolumeCorrect, Wrinkle and EmitGuidePoints revisions run only as op chain
-// members (testRigExecOpsPoints).
+// Wire, VolumeCorrect, Wrinkle and EmitGuidePoints revisions run only as op
+// chain members (testRigExecOpsPoints).
 const char *const kPaintedKinds[] = {
     "Skin",
-    "Wire",
     "SurfaceProject",
 };
 
@@ -4692,7 +4692,6 @@ main(int argc, char **argv)
           "Solve/RigExecSkeleton2d",
           "RevisionChunk/Skin",
           "RevisionChunk/BlendShape",
-          "RevisionChunk/Wire",
           "RevisionChunk/SurfaceProject",
           "RevisionChunk/Ribbon",
           "RevisionChunk/External RigExecClothMover",

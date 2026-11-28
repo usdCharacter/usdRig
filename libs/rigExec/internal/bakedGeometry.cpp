@@ -1441,8 +1441,11 @@ ClassifyRevision(const RoleReads &reads,
     };
     switch (revision->op) {
     case RigExecRevisionOp::Matrix:
-    case RigExecRevisionOp::Wire:
         return GeomRole::Range;
+    case RigExecRevisionOp::Wire:
+        // A driver curve read through a phase runs whole.
+        return revision->binding.phases.empty() ? GeomRole::Range
+                                                : GeomRole::Whole;
     case RigExecRevisionOp::Lattice: {
         // Only the Bernstein evaluation splits by vertex group; a regular
         // grid, or an evaluation that can move, runs whole. A file records
@@ -2026,7 +2029,7 @@ RevisionRunsAsOps(const RigExecBakedProgramImpl::GeomRevision &revision)
     const RigExecRevisionOp op = revision.op;
     return op == RigExecRevisionOp::Matrix || op == RigExecRevisionOp::Smooth ||
            op == RigExecRevisionOp::DeltaMush ||
-           op == RigExecRevisionOp::Lattice ||
+           op == RigExecRevisionOp::Lattice || op == RigExecRevisionOp::Wire ||
            op == RigExecRevisionOp::VolumeCorrect ||
            op == RigExecRevisionOp::Wrinkle ||
            op == RigExecRevisionOp::EmitGuidePoints ||
@@ -2078,6 +2081,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         revision.opMushIndices = VtIntArray();
         revision.opMushEdges = VtIntArray();
         revision.opLattice = false;
+        revision.opWire = false;
         revision.opWhole = false;
         revision.opExternal = false;
         revision.opExternalPinnable.clear();
@@ -2257,6 +2261,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                 revision.opLatticeDivisions = {divisions[0], divisions[1],
                                                divisions[2]};
             }
+            revision.opWire = revision.op == RigExecRevisionOp::Wire;
             if (revision.op == RigExecRevisionOp::Smooth && !revision.opWhole) {
                 BuildSmoothHalo(reads, *chain, &revision, points);
             } else if (revision.op == RigExecRevisionOp::DeltaMush &&
@@ -2397,7 +2402,6 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
             // in exactly where the assembler's would have landed.
             revision.packetInfluences.assign(revision.influenceSlots.size(),
                                              GfMatrix4d(1.0));
-            revision.rangeInputs = RigExecRevisionRangeInputs();
             revision.joinSeen.clear();
             revision.rangeRefusals = 0;
             if (revision.OpNodes()) {
@@ -4590,13 +4594,6 @@ struct BakedChainState {
         revisionAt(chain, revision).acceptance =
             RigExecRevisionAcceptance(acceptance);
     }
-    int prepareRevisionRanges(size_t chain, size_t revision)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        return int(RigExecPrepareRevisionRanges(
-            rev.op, rev.parameters, chainAt(chain).lastBase.size(),
-            &rev.wireBasis, &rev.rangeInputs));
-    }
     int revisionKernelAcceptance(size_t chain, size_t revision)
     {
         Revision &rev = revisionAt(chain, revision);
@@ -4770,23 +4767,9 @@ struct BakedChainState {
             view.palette = chunk.palette.data();
             view.paletteSize = chunk.palette.size();
         }
-        return RigExecRunRevisionGroup(
-            rev.op, rev.parameters, rev.rangeInputs, &view, in, out, count,
-            begin, end, GroupEnvelope(rev), B->useSimd, untouched);
-    }
-    const float *groupEnvelope(size_t chain, size_t revision)
-    {
-        return GroupEnvelope(revisionAt(chain, revision));
-    }
-    bool runRevisionGroup(size_t chain, size_t revision, size_t,
-                          const GfVec3f *in, GfVec3f *out, size_t count,
-                          size_t begin, size_t end, const float *envelope,
-                          bool *untouched)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        return RigExecRunRevisionGroup(rev.op, rev.parameters, rev.rangeInputs,
-                                       nullptr, in, out, count, begin, end,
-                                       envelope, B->useSimd, untouched);
+        return RigExecRunRevisionGroup(rev.op, rev.parameters, &view, in, out,
+                                       count, begin, end, GroupEnvelope(rev),
+                                       B->useSimd, untouched);
     }
     bool runWholeSkinChunk(size_t chain, size_t revision, size_t g)
     {
@@ -6919,6 +6902,79 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
         const VtVec3fArray &a = held.UncheckedGet<VtVec3fArray>();
         return lend(a.cdata(), a.size());
     }
+    case Read::WireRestCurve:
+    case Read::WireLiveCurve: {
+        const bool live = Read(lookup.read) == Read::WireLiveCurve;
+        const int k =
+            leaves.decl.Role(live ? Role::CurveLive : Role::CurveRest);
+        if (live && k >= 0 &&
+            leaves.decl.keys[size_t(k)].flavour ==
+                RigExecRevisionLeafFlavour::OverlayThenRaw) {
+            for (const RigExecBakedPointsBinding &binding :
+                 c.revisions[size_t(r)].pointBindings) {
+                if (binding.input != leaves.decl.keys[size_t(k)].path)
+                    continue;
+                const GfVec3f *points = nullptr;
+                size_t count = 0;
+                const bool answered =
+                    RigExecBakedResolvePoints(B, binding, &points, &count);
+                CapturePointRead(&B, binding, points, count, answered);
+                if (answered)
+                    return lend(points, count);
+                if (binding.diagnoseMiss && lines)
+                    lines->push_back(binding.missDiagnostic);
+                break;
+            }
+        }
+        VtValue &held = B.revisionLeafHold[index];
+        held = leaf(k);
+        if (!held.IsHolding<VtVec3fArray>())
+            held = VtValue(VtVec3fArray());
+        const VtVec3fArray &a = held.UncheckedGet<VtVec3fArray>();
+        return lend(a.cdata(), a.size());
+    }
+    case Read::WireOrder: {
+        const VtValue v = leaf(leaves.decl.Role(Role::CurveOrder));
+        const bool holds =
+            v.IsHolding<VtIntArray>() && !v.UncheckedGet<VtIntArray>().empty();
+        return put(int32_t(holds ? v.UncheckedGet<VtIntArray>()[0]
+                                 : RigExecMoverParameters().curveOrder));
+    }
+    case Read::WireKnots:
+    case Read::WireBindCoords:
+    case Read::WireDriverWeights:
+    case Read::WireBaseWeights: {
+        const Read read = Read(lookup.read);
+        VtValue &held = B.revisionLeafHold[index];
+        held = leaf(leaves.decl.Role(
+            read == Read::WireKnots           ? Role::CurveKnots
+            : read == Read::WireBindCoords    ? Role::BindCoords
+            : read == Read::WireDriverWeights ? Role::DriverWeights
+                                              : Role::DriverBaseWeights));
+        const auto array = [&](auto *none) {
+            using A = std::remove_pointer_t<decltype(none)>;
+            if (!held.IsHolding<A>())
+                held = VtValue(A());
+            const A &a = held.UncheckedGet<A>();
+            return lend(a.cdata(), a.size());
+        };
+        return read == Read::WireKnots
+                   ? array(static_cast<VtDoubleArray *>(nullptr))
+               : read == Read::WireBindCoords
+                   ? array(static_cast<VtVec2fArray *>(nullptr))
+                   : array(static_cast<VtFloatArray *>(nullptr));
+    }
+    case Read::WireDropoff: {
+        const VtValue v = leaf(leaves.decl.Role(Role::Dropoff));
+        return put(v.IsHolding<float>()
+                       ? double(v.UncheckedGet<float>())
+                       : RigExecMoverParameters().dropoffDistance);
+    }
+    case Read::WirePosedPoints:
+        return put(uint8_t(token(Role::PointFrame, "rest") == "posed" ? 1 : 0));
+    case Read::WirePosedDelta:
+        return put(
+            uint8_t(token(Role::DeltaFrame, "local") == "posed" ? 1 : 0));
     case Read::TopologyCounts:
     case Read::TopologyIndices:
     case Read::MushEdges: {

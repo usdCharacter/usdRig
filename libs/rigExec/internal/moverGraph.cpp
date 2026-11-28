@@ -538,22 +538,6 @@ _MatrixKernelAccepts(const RigExecMoverParameters &p, size_t count,
                                      weights);
 }
 
-// The entries [*first, *last) of the ascending \p indices that name a point
-// in [begin, end).
-void
-_SparseEntriesIn(const std::vector<int> &indices, size_t begin, size_t end,
-                 size_t *first, size_t *last)
-{
-    const auto below = [](int index, size_t bound) {
-        return index < 0 || size_t(index) < bound;
-    };
-    const auto from =
-        std::lower_bound(indices.begin(), indices.end(), begin, below);
-    *first = size_t(from - indices.begin());
-    *last = size_t(std::lower_bound(from, indices.end(), end, below) -
-                   indices.begin());
-}
-
 // RigExecApplyBlendShapeKernel's validation over \p count points: one delta
 // per point and an envelope that resolves, into \p envelope when given (left
 // untouched at full strength). A surface-frame transport after it reads the
@@ -1335,45 +1319,6 @@ RigExecRevisionGateHolds(RigExecRevisionOp op, const RigExecMoverParameters &p)
     return eval::GroupGateHolds(facts);
 }
 
-RigExecRevisionAcceptance
-RigExecPrepareRevisionRanges(RigExecRevisionOp op,
-                             const RigExecMoverParameters &p, size_t count,
-                             RigExecWireBasisCache *wireBasis,
-                             RigExecRevisionRangeInputs *prepared)
-{
-    using Acceptance = RigExecRevisionAcceptance;
-    prepared->wireBasis.reset();
-    prepared->wireRestEvaluations = nullptr;
-    const Acceptance acceptance = RigExecRevisionKernelAcceptance(op, p, count);
-    if (acceptance != Acceptance::Applies) {
-        return acceptance;
-    }
-    if (op == RigExecRevisionOp::Wire) {
-        // The memos ApplyRevisionKernel's wire arm reads, from the same calls.
-        const RigExecWeightPacket &w = p.weights;
-        if (RigExecWireTakesSparseEnvelope(w)) {
-            if (wireBasis) {
-                prepared->wireBasis = wireBasis->Get(p, w.indices, count);
-            } else {
-                auto built = std::make_shared<RigExecWireBasis>();
-                if (RigExecBuildWireBasis(
-                        p.wireBindCoords.cdata(), p.wireBindCoords.size(),
-                        count, w.indices, p.curveOrder, p.curveKnots,
-                        p.restPoints.size(), p.dropoffDistance, built.get())) {
-                    prepared->wireBasis = std::move(built);
-                }
-            }
-        } else if (wireBasis) {
-            const RigExecNurbsCurve rest{&p.restPoints, p.curveOrder,
-                                         &p.curveKnots};
-            prepared->wireRestEvaluations = wireBasis->restEvaluations.Get(
-                rest, p.wireBindCoords.cdata(), p.wireBindCoords.size(),
-                p.dropoffDistance);
-        }
-    }
-    return acceptance;
-}
-
 // Each arm is RunRevisionKernel restricted to [begin, end), reading the
 // group's entering points at \p in and writing its result at \p out: the same
 // kernel over the same packet, through the group forms of its loops, with
@@ -1382,7 +1327,6 @@ RigExecPrepareRevisionRanges(RigExecRevisionOp op,
 // violation the caller counts), never a guess.
 bool
 RigExecRunRevisionGroup(RigExecRevisionOp op, const RigExecMoverParameters &p,
-                        const RigExecRevisionRangeInputs &prepared,
                         const RigExecSkinTransformsView *skin,
                         const GfVec3f *in, GfVec3f *out, size_t count,
                         size_t begin, size_t end, const float *separateEnvelope,
@@ -1393,10 +1337,7 @@ RigExecRunRevisionGroup(RigExecRevisionOp op, const RigExecMoverParameters &p,
     }
     if (begin > end || end > count ||
         (begin < end && (!in || !out || in == out)) ||
-        !RigExecRevisionIsRangeOp(op) || op == RigExecRevisionOp::Matrix ||
-        op == RigExecRevisionOp::Smooth || op == RigExecRevisionOp::DeltaMush ||
-        op == RigExecRevisionOp::Lattice ||
-        op == RigExecRevisionOp::BlendShape || !_PacketMatches(op, p)) {
+        op != RigExecRevisionOp::Skin || !_PacketMatches(op, p)) {
         return false;
     }
     const size_t n = end - begin;
@@ -1413,64 +1354,22 @@ RigExecRunRevisionGroup(RigExecRevisionOp op, const RigExecMoverParameters &p,
     if (n == 0) {
         return passThrough();
     }
-    // Every arm below that runs in place on \p out first seeds it with the
-    // entering points, as RunRevisionKernel copies the whole array.
-    const auto seed = [&]() { std::copy(in, in + n, out); };
-    const RigExecWeightPacket &w = p.weights;
-    if (op == RigExecRevisionOp::Wire && RigExecWireTakesSparseEnvelope(w)) {
-        // The envelope is the walk's own: no separate blend.
-        if (!prepared.wireBasis) {
-            return false;
-        }
-        size_t first = 0, last = 0;
-        _SparseEntriesIn(w.indices, begin, end, &first, &last);
-        if (first == last) {
-            return passThrough();
-        }
-        seed();
-        return RigExecApplyWireBasisGroup(out, begin, end, *prepared.wireBasis,
-                                          w.indices, w.values, p.restPoints,
-                                          p.auxPoints);
-    }
-    // A dense wire or a skin, blended over the entering points
-    // afterwards unless the envelope is at full strength.
-    const bool blend = !RigExecEnvelopeIsFullStrength(w);
+    // The group's part of the layout against the table it reads (\p skin,
+    // or the packet's own), blended over the entering points afterwards
+    // unless the envelope is at full strength.
+    const bool blend = !RigExecEnvelopeIsFullStrength(p.weights);
     if (blend && !separateEnvelope) {
         return false;
     }
-    if (op == RigExecRevisionOp::Wire) {
-        seed();
-        const RigExecNurbsCurve rest{&p.restPoints, p.curveOrder,
-                                     &p.curveKnots};
-        const RigExecNurbsCurve posed{&p.auxPoints, p.curveOrder,
-                                      &p.curveKnots};
-        const std::vector<GfVec3f> *evaluations = prepared.wireRestEvaluations;
-        if (!RigExecApplyWireGroup(out, begin, end, count, rest, posed,
-                                   p.wireBindCoords.cdata(),
-                                   p.wireBindCoords.size(), p.dropoffDistance,
-                                   evaluations ? evaluations->data() : nullptr,
-                                   evaluations ? evaluations->size() : 0)) {
-            return false;
-        }
-    } else {
-        // Skin: the group's part of the layout against the table it reads
-        // (\p skin, or the packet's own), blended over the entering points
-        // afterwards unless the envelope is at full strength.
-        const RigExecSkinTransformsView view =
-            skin ? *skin : RigExecSkinTransformsOf(p);
-        return eval::ApplySkinGroupRange<_SkinMath>(
-            _SkinPacket(p), !blend, separateEnvelope, _EvalSkinTransforms(view),
-            in, count, begin, end, useSimd, out);
-    }
-    if (blend) {
-        RigExecBlendEnvelopeRange(in, separateEnvelope + begin, 0, n, out);
-    }
-    return true;
+    const RigExecSkinTransformsView view =
+        skin ? *skin : RigExecSkinTransformsOf(p);
+    return eval::ApplySkinGroupRange<_SkinMath>(
+        _SkinPacket(p), !blend, separateEnvelope, _EvalSkinTransforms(view), in,
+        count, begin, end, useSimd, out);
 }
 
 bool
 RigExecRunRevisionRange(RigExecRevisionOp op, const RigExecMoverParameters &p,
-                        const RigExecRevisionRangeInputs &prepared,
                         const GfVec3f *entering, size_t count, size_t begin,
                         size_t end, const float *separateEnvelope,
                         std::vector<GfVec3f> *out, bool useSimd,
@@ -1483,7 +1382,7 @@ RigExecRunRevisionRange(RigExecRevisionOp op, const RigExecMoverParameters &p,
         (count && !entering) || (count && entering == out->data())) {
         return false;
     }
-    return RigExecRunRevisionGroup(op, p, prepared, nullptr, entering + begin,
+    return RigExecRunRevisionGroup(op, p, nullptr, entering + begin,
                                    out->data() + begin, count, begin, end,
                                    separateEnvelope, useSimd, untouched);
 }

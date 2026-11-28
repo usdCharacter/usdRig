@@ -1434,6 +1434,7 @@ private:
                 const bool wrinkle = op == uint8_t(fb::RevisionOp::Wrinkle);
                 const bool guides =
                     op == uint8_t(fb::RevisionOp::EmitGuidePoints);
+                const bool wire = op == uint8_t(fb::RevisionOp::Wire);
                 const bool chunkBlend =
                     op == uint8_t(fb::RevisionOp::BlendShape) &&
                     RigExecFormatIsChunkBlend(
@@ -1463,7 +1464,9 @@ private:
                      !smooth && !wrinkle) ||
                     ((lookup->read == 19 || lookup->read == 20) && !mush) ||
                     (lookup->read > 20 && lookup->read <= 30 && !lattice) ||
-                    (lookup->read > 30 && lookup->read < 60 && !sample) ||
+                    (lookup->read > 30 && lookup->read <= 34 && !sample) ||
+                    (lookup->read > 34 && lookup->read <= 44 && !wire) ||
+                    (lookup->read > 44 && lookup->read < 60) ||
                     (lookup->read >= 60 && lookup->read <= 62 && !wrinkle) ||
                     (lookup->read == 63 && !guides) || lookup->read > 63)
                     return _Bad("op_graph.lookups: a revision input lookup "
@@ -8235,6 +8238,7 @@ private:
                   (revision.op != uint8_t(fb::RevisionOp::Smooth) &&
                    revision.op != uint8_t(fb::RevisionOp::DeltaMush) &&
                    revision.op != uint8_t(fb::RevisionOp::Lattice) &&
+                   revision.op != uint8_t(fb::RevisionOp::Wire) &&
                    revision.op != uint8_t(fb::RevisionOp::External) &&
                    !RigExecFormatIsChunkBlend(revision) &&
                    !revision.wholeRole)) &&

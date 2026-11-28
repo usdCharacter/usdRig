@@ -909,6 +909,9 @@ struct RigExecBakedGeomRevision {
     /// over the pinned divisions read at Build.
     bool opLattice = false;
     std::array<int, 3> opLatticeDivisions = {2, 2, 2};
+    /// A wire (Build state): a Wire range chain member, its curves, layout,
+    /// binds and drivers looked up per frame.
+    bool opWire = false;
     /// An op revision (RevisionRunsAsOps) the classification made Whole:
     /// its member runs once over every group, every setting looked up per
     /// frame.
@@ -922,14 +925,11 @@ struct RigExecBakedGeomRevision {
     std::vector<VtValue> opExternalPinnable;
     bool OpNodes() const
     {
-        return opMatrix || opSmooth || opMush || opLattice || blendChunked ||
-               opExternal || opWhole;
+        return opMatrix || opSmooth || opMush || opLattice || opWire ||
+               blendChunked || opExternal || opWhole;
     }
     bool opMatrixRadial = false;
     bool opMatrixRadialLeaf = false;
-    /// Filled by RevisionStatic (RigExecPrepareRevisionRanges), read by
-    /// the range steps. A memo: never shadowed, restored or compared.
-    RigExecRevisionRangeInputs rangeInputs;
     /// The range versions the join last published, one per chunk.
     std::vector<uint64_t> joinSeen;
     /// Ranges whose kernel refused after an Applies acceptance this run (an

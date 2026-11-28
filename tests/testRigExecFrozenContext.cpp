@@ -7635,6 +7635,7 @@ TestWeightedOpMushClone()
 // and a frozen job over them runs bit-identically with released gathers
 // poisoned. Disabling the lattice reports it disabled.
 void TestWeightedOpLatticeClone();
+void TestOpWireClone();
 
 // A Range blend shape whose dense targets move (one animated, one held) and
 // whose channel weight moves runs as a BlendShape op node beside a matrix
@@ -7750,6 +7751,115 @@ TestDenseOpBlendClone()
         const auto live = evaluator.Evaluate(UsdTimeCode(time));
         CHECK(live.valid);
         CheckPosesBitIdentical("dense op blend clone", live, warmed);
+        const auto moved = live.movedProperties.find(target);
+        const auto still = rest.movedProperties.find(target);
+        CHECK(moved != live.movedProperties.end() &&
+              still != rest.movedProperties.end() &&
+              moved->second != still->second);
+    }
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(false);
+}
+
+// A Range wire whose driver curve moves runs as a Wire op node beside a
+// matrix mover; frozen jobs over its shared chain warm bit-identically with
+// released gathers poisoned.
+void
+TestOpWireClone()
+{
+    const auto stage = UsdStage::CreateInMemory();
+    CHECK(stage->GetRootLayer()->ImportFromString(R"USD(#usda 1.0
+ def RigExecRoot "Rig" {
+  def RigExecControl "Lift" {
+   double avars:tz.timeSamples = {1: 0.1, 2: 0.3, 3: 0.45}
+  }
+  def Mesh "Target" {}
+  def Scope "Bind" {}
+  def NurbsCurves "Curve" {
+   int[] curveVertexCounts = [2]
+   int[] order = [2]
+   double[] knots = [0, 0, 1, 1]
+   point3f[] points = [(0, 0, 0), (24, 0, 0)]
+   point3f[] points.timeSamples = {
+    1: [(0, 0, 0), (24, 0.5, 0)],
+    2: [(0, 0.25, 0), (24, 1.5, 0.5)],
+    3: [(0, 0.5, 0.25), (24, 2, 1)],
+   }
+  }
+  def Scope "Movers" {
+   def RigExecMatrixMover "Raise" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:transform = </Rig/Lift>
+   }
+   def RigExecCurveMover "Wire" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    uniform token rigExec:mode = "wire"
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:driverCurve = </Rig/Curve>
+    rel rigExec:bindCoordinates = </Rig/Bind.st>
+    float inputs:defaultWeight = 0.75
+    float inputs:dropoffDistance = 6
+   }
+  }
+ }
+)USD"));
+    const SdfPath root("/Rig"), target("/Rig/Target.points");
+    constexpr int kSide = 96;
+    VtVec3fArray points(size_t(kSide * kSide));
+    VtVec2fArray binds(points.size());
+    for (int y = 0; y < kSide; ++y)
+        for (int x = 0; x < kSide; ++x) {
+            const size_t i = size_t(y * kSide + x);
+            points[i] = GfVec3f(0.25f * float(x), 0.125f * float(y),
+                                0.1f * float((x * 7 + y * 3) % 11));
+            binds[i] = GfVec2f(float(x) / float(kSide - 1), 0.0625f * float(y));
+        }
+    stage->GetPrimAtPath(target.GetPrimPath())
+        .GetAttribute(TfToken("points"))
+        .Set(points);
+    stage->GetPrimAtPath(SdfPath("/Rig/Bind"))
+        .CreateAttribute(TfToken("st"), SdfValueTypeNames->Float2Array)
+        .Set(binds);
+    RigExecRigEvaluator evaluator(stage, root);
+    std::vector<std::string> errors;
+    CHECK(evaluator.Compile(&errors));
+    for (const std::string &error : errors)
+        std::printf("op wire compile: %s\n", error.c_str());
+    CHECK(evaluator.GetBakedProgram() != nullptr);
+    if (!evaluator.GetBakedProgram())
+        return;
+    const RigExecBakedProgramImpl &B =
+        rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+    size_t wires = 0;
+    for (const auto &chain : B.chains)
+        for (const auto &revision : chain.revisions)
+            wires += revision.opWire && !revision.opWhole;
+    CHECK(wires == 1);
+    CHECK(std::none_of(
+        B.steps.begin(), B.steps.end(), [](const RigExecBakedStep &step) {
+            return step.kind == RigExecBakedStepKind::RevisionChunk;
+        }));
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
+    const auto rest = evaluator.Evaluate(UsdTimeCode(1));
+    CHECK(rest.valid);
+    RigExecCancellationSource cancellation;
+    for (double time : {2.0, 3.0}) {
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        std::string error;
+        CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+        if (!frozen) {
+            std::printf("op wire freeze: %s\n", error.c_str());
+            break;
+        }
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(time), {},
+                                       &inputs, &error));
+        bool ran = false;
+        const auto warmed = RunWarmingJob(&evaluator, root, frozen, inputs,
+                                          &cancellation, &ran);
+        CHECK(ran);
+        const auto live = evaluator.Evaluate(UsdTimeCode(time));
+        CHECK(live.valid);
+        CheckPosesBitIdentical("op wire clone", live, warmed);
         const auto moved = live.movedProperties.find(target);
         const auto still = rest.movedProperties.find(target);
         CHECK(moved != live.movedProperties.end() &&
@@ -11123,6 +11233,7 @@ main(int argc, char **argv)
     TestWeightedOpMushClone();
     TestWeightedOpLatticeClone();
     TestDenseOpBlendClone();
+    TestOpWireClone();
     Test9MeshWarmsBitIdenticalAtSweepDistance();
     TestProductionRunnerDeclinesWithoutProof();
     TestFrozenRunIsBitIdentical();

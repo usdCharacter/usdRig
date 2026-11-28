@@ -1642,158 +1642,22 @@ struct RangeTestPackets {
     }
 };
 
-// A range-pipelined revision's ranges against its whole kernel. For each
-// range op and envelope shape, RigExecRunRevisionRange over an uneven
-// partition (one-point ranges at the start and in the middle) and over one
-// range writes, concatenated, exactly the bits RigExecRunRevisionKernel
-// writes over the whole array; a range touches no point outside it; and it
-// reports untouched exactly where the whole kernel cannot write. The
-// prepared inputs are the memos the whole kernel's path reads.
+// RigExecRevisionKernelAcceptance's answer for every packet.
+// RigExecRevisionIsRangeOp names exactly Matrix, Wire, Lattice, Skin,
+// BlendShape, Smooth and DeltaMush.
 static void
-TestRevisionRangesMatchTheWholeKernel()
+TestRevisionKernelAcceptanceDecides()
 {
     using rigExec::RigExecRevisionAcceptance;
-    using rigExec::RigExecRevisionRangeInputs;
-    using Cache = rigExec::RigExecSurfaceKernelCache<GfVec3f, GfVec3d>;
-    const RangeTestPackets packets;
-    const size_t count = RangeTestPackets::count;
-    const std::vector<GfVec3f> entering = MakeRangeEnteringPoints(count);
-    const std::vector<std::vector<size_t>> partitions = {
-        {0, 1, 333, 334, 700, 1001}, {0, 1001}};
-    const GfVec3f poison(NanWithPayload(0x5a5a5), -0.0f, NanWithPayload(0x123));
-    size_t compared = 0;
-    // The points every case enters with, unless a case says otherwise.
-    const std::vector<GfVec3f> *source = &entering;
-    const auto check = [&](const char *what, RigExecRevisionOp op,
-                           const RigExecMoverParameters &p, bool useSimd,
-                           bool cached,
-                           const std::function<bool(size_t, size_t)> &skips,
-                           bool moves) {
-        const std::vector<GfVec3f> &in = *source;
-        rigExec::RigExecWireBasisCache wholeWire, rangeWire;
-        Cache wholeSurface;
-        std::vector<GfVec3f> whole = in;
-        bool ok = rigExec::RigExecRunRevisionKernel(
-            op, p, &whole, useSimd, cached ? &wholeWire : nullptr,
-            cached ? &wholeSurface : nullptr);
-        ok = ok && SameBits(whole, in) != moves;
-        RigExecRevisionRangeInputs prepared;
-        const RigExecRevisionAcceptance acceptance =
-            rigExec::RigExecPrepareRevisionRanges(
-                op, p, count, cached ? &rangeWire : nullptr, &prepared);
-        ok = ok && acceptance == RigExecRevisionAcceptance::Applies &&
-             acceptance ==
-                 rigExec::RigExecRevisionKernelAcceptance(op, p, count);
-        // What the prepared inputs hold for this shape.
-        const bool sparseShape =
-            rigExec::RigExecWireTakesSparseEnvelope(p.weights);
-        const bool fullStrength =
-            rigExec::RigExecEnvelopeIsFullStrength(p.weights);
-        ok = ok && bool(prepared.wireBasis) == sparseShape &&
-             (prepared.wireRestEvaluations != nullptr) ==
-                 (cached && !sparseShape);
-        std::vector<float> envelope;
-        if (rigExec::RigExecRevisionTakesSeparateBlend(op, p.weights) &&
-            !fullStrength) {
-            ok = p.weights.ResolveAll(count, &envelope) && ok;
-        }
-        const float *separate = envelope.empty() ? nullptr : envelope.data();
-        for (const std::vector<size_t> &bounds : partitions) {
-            std::vector<GfVec3f> reported(count, poison);
-            std::vector<GfVec3f> written(count, poison);
-            for (size_t k = 0; k + 1 < bounds.size(); ++k) {
-                const size_t b = bounds[k], e = bounds[k + 1];
-                bool untouched = !skips(b, e);
-                ok = rigExec::RigExecRunRevisionRange(
-                         op, p, prepared, in.data(), count, b, e, separate,
-                         &reported, useSimd, &untouched) &&
-                     ok;
-                ok = ok && untouched == skips(b, e);
-                if (untouched) {
-                    // Nothing written, and the whole kernel left these
-                    // points as they entered; the caller passes them on.
-                    ok = ok && HoldsBits(reported, b, e, poison) &&
-                         !std::memcmp(whole.data() + b, in.data() + b,
-                                      (e - b) * sizeof(GfVec3f));
-                    std::copy(in.begin() + b, in.begin() + e,
-                              reported.begin() + b);
-                }
-                // Asked for the result in `out`, a range writes it there and
-                // writes nothing else.
-                std::vector<GfVec3f> alone(count, poison);
-                ok = rigExec::RigExecRunRevisionRange(
-                         op, p, prepared, in.data(), count, b, e, separate,
-                         &alone, useSimd) &&
-                     ok;
-                ok = ok && HoldsBits(alone, 0, b, poison) &&
-                     HoldsBits(alone, e, count, poison);
-                std::copy(alone.begin() + b, alone.begin() + e,
-                          written.begin() + b);
-            }
-            ok = ok && SameBits(reported, whole) && SameBits(written, whole);
-        }
-        if (!ok) {
-            std::printf("  %s (simd %d, cached %d): the ranges are not the "
-                        "whole kernel's\n",
-                        what, int(useSimd), int(cached));
-        }
-        CHECK(ok);
-        ++compared;
-    };
-    const auto never = [](size_t, size_t) { return false; };
-    const auto noIndexIn = [&](size_t b, size_t e) {
-        return std::none_of(
-            packets.sparseIndices.begin(), packets.sparseIndices.end(),
-            [&](int index) { return size_t(index) >= b && size_t(index) < e; });
-    };
-    using Op = RigExecRevisionOp;
-
-    // Wire: the sparse basis (memoized and built per call), the dense walk
-    // with and without rest evaluations, and the dense walk blended with a
-    // separate envelope.
-    for (const bool cached : {false, true}) {
-        check("wire sparse basis", Op::Wire, packets.sparseWire, false, cached,
-              noIndexIn, true);
-        check("wire dense", Op::Wire, packets.wire, false, cached, never, true);
-        auto p = packets.wire;
-        p.weights = packets.denseWire;
-        check("wire dense, separate envelope", Op::Wire, p, false, cached,
-              never, true);
-    }
-
-    std::printf("revision ranges: %zu revision(s) matched their whole "
-                "kernels\n",
-                compared);
-}
-
-// RigExecPrepareRevisionRanges answers RigExecRevisionKernelAcceptance for
-// every packet, and leaves no input from an earlier packet behind where the
-// answer is not Applies for a range op. RigExecRevisionIsRangeOp names
-// exactly Matrix, Wire, Lattice, Skin, BlendShape, Smooth and DeltaMush.
-static void
-TestPrepareRevisionRangesDecidesAsTheKernel()
-{
-    using rigExec::RigExecRevisionAcceptance;
-    using rigExec::RigExecRevisionRangeInputs;
     using Op = RigExecRevisionOp;
     const RangeTestPackets packets;
     const size_t count = RangeTestPackets::count;
-    const std::vector<GfVec3f> staleTable(3);
     const auto check = [&](const char *what, Op op,
                            const RigExecMoverParameters &p, size_t n,
                            RigExecRevisionAcceptance expected) {
-        rigExec::RigExecWireBasisCache wire;
-        RigExecRevisionRangeInputs prepared;
-        prepared.wireBasis = std::make_shared<rigExec::RigExecWireBasis>();
-        prepared.wireRestEvaluations = &staleTable;
         const RigExecRevisionAcceptance decided =
-            rigExec::RigExecPrepareRevisionRanges(op, p, n, &wire, &prepared);
-        bool ok = decided == expected &&
-                  decided == rigExec::RigExecRevisionKernelAcceptance(op, p, n);
-        if (decided != RigExecRevisionAcceptance::Applies ||
-            !rigExec::RigExecRevisionIsRangeOp(op)) {
-            ok = ok && !prepared.wireBasis && !prepared.wireRestEvaluations;
-        }
+            rigExec::RigExecRevisionKernelAcceptance(op, p, n);
+        bool ok = decided == expected;
         // A packet the kernel refuses is one RigExecRunRevisionKernel fails.
         if (decided == RigExecRevisionAcceptance::Refuses) {
             std::vector<GfVec3f> pts(n, GfVec3f(1.0f, 2.0f, 3.0f));
@@ -1801,7 +1665,7 @@ TestPrepareRevisionRangesDecidesAsTheKernel()
                                                           nullptr);
         }
         if (!ok) {
-            std::printf("  %s: prepared %d, expected %d\n", what, int(decided),
+            std::printf("  %s: decided %d, expected %d\n", what, int(decided),
                         int(expected));
         }
         CHECK(ok);
@@ -2023,8 +1887,6 @@ RunGroups(const std::vector<GfVec3f> &in, const std::vector<size_t> &bounds,
 static void
 TestRevisionGroupsMatchTheWholeKernel()
 {
-    using rigExec::RigExecRevisionAcceptance;
-    using rigExec::RigExecRevisionRangeInputs;
     using rigExec::RigExecSkinTransformsView;
     using Cache = rigExec::RigExecSurfaceKernelCache<GfVec3f, GfVec3d>;
     using Op = RigExecRevisionOp;
@@ -2048,20 +1910,13 @@ TestRevisionGroupsMatchTheWholeKernel()
                            bool moves) {
         const std::vector<GfVec3f> &in = *source;
         const size_t n = in.size();
-        rigExec::RigExecWireBasisCache wholeWire, groupWire;
+        rigExec::RigExecWireBasisCache wholeWire;
         Cache wholeSurface;
         std::vector<GfVec3f> whole = in;
         bool ok = rigExec::RigExecRunRevisionKernel(
             op, p, &whole, useSimd, cached ? &wholeWire : nullptr,
             cached ? &wholeSurface : nullptr);
         ok = ok && SameBits(whole, in) != moves;
-        RigExecRevisionRangeInputs prepared;
-        if (op != Op::Skin) {
-            // A skin's decision is SkinAcceptance's, in the baked program.
-            ok = ok && rigExec::RigExecPrepareRevisionRanges(
-                           op, p, n, cached ? &groupWire : nullptr,
-                           &prepared) == RigExecRevisionAcceptance::Applies;
-        }
         std::vector<float> envelope;
         if (rigExec::RigExecRevisionTakesSeparateBlend(op, p.weights) &&
             !rigExec::RigExecEnvelopeIsFullStrength(p.weights)) {
@@ -2098,9 +1953,9 @@ TestRevisionGroupsMatchTheWholeKernel()
                 }
                 skin = &view;
             }
-            return rigExec::RigExecRunRevisionGroup(
-                op, p, prepared, skin, groupIn, out, n, b, e, separate, useSimd,
-                untouched);
+            return rigExec::RigExecRunRevisionGroup(op, p, skin, groupIn, out,
+                                                    n, b, e, separate, useSimd,
+                                                    untouched);
         };
         for (const std::vector<size_t> &bounds : *cuts) {
             std::vector<GfVec3f> assembled;
@@ -2116,23 +1971,6 @@ TestRevisionGroupsMatchTheWholeKernel()
         ++compared;
     };
     const auto never = [](size_t, size_t) { return false; };
-    const auto noIndexIn = [&](size_t b, size_t e) {
-        return std::none_of(
-            packets.sparseIndices.begin(), packets.sparseIndices.end(),
-            [&](int index) { return size_t(index) >= b && size_t(index) < e; });
-    };
-
-    // Wire: the sparse basis, the dense walk with rest evaluations (cached)
-    // and without, and the dense walk blended with a separate envelope.
-    for (const bool cached : {false, true}) {
-        check("wire sparse basis", Op::Wire, packets.sparseWire, false, cached,
-              noIndexIn, true);
-        check("wire dense", Op::Wire, packets.wire, false, cached, never, true);
-        auto p = packets.wire;
-        p.weights = packets.denseWire;
-        check("wire dense, separate envelope", Op::Wire, p, false, cached,
-              never, true);
-    }
 
     // Skin: the linear blend (SIMD on and off) and the dual-quaternion one,
     // at full strength and under a dense envelope, against the packet's own
@@ -2170,36 +2008,35 @@ TestRevisionGroupsMatchTheWholeKernel()
 
     // What a group refuses: a surface-frame blend, an op that is not a
     // group op, an output that aliases the input, a skin method neither
-    // kernel owns, and a sparse wire with nothing prepared.
+    // kernel owns, and a wire, which runs as op nodes.
     {
-        RigExecRevisionRangeInputs none;
         std::vector<GfVec3f> out(10);
-        CHECK(!rigExec::RigExecRunRevisionGroup(
-            Op::BlendShape, blend, none, nullptr, entering.data(), out.data(),
-            count, 0, 10, nullptr, false));
+        CHECK(!rigExec::RigExecRunRevisionGroup(Op::BlendShape, blend, nullptr,
+                                                entering.data(), out.data(),
+                                                count, 0, 10, nullptr, false));
         // A smooth, a delta mush or a lattice runs as op nodes: no group
         // arm.
         CHECK(!rigExec::RigExecRunRevisionGroup(
-            Op::Smooth, packets.smooth, none, nullptr, entering.data(),
-            out.data(), count, 0, 10, nullptr, false));
+            Op::Smooth, packets.smooth, nullptr, entering.data(), out.data(),
+            count, 0, 10, nullptr, false));
         CHECK(!rigExec::RigExecRunRevisionGroup(
-            Op::DeltaMush, packets.mush, none, nullptr, entering.data(),
-            out.data(), count, 0, 10, nullptr, false));
+            Op::DeltaMush, packets.mush, nullptr, entering.data(), out.data(),
+            count, 0, 10, nullptr, false));
         CHECK(!rigExec::RigExecRunRevisionGroup(
-            Op::Lattice, packets.lattice, none, nullptr, entering.data(),
-            out.data(), count, 0, 10, nullptr, false));
+            Op::Lattice, packets.lattice, nullptr, entering.data(), out.data(),
+            count, 0, 10, nullptr, false));
         std::vector<GfVec3f> same(entering.begin(), entering.begin() + 10);
         CHECK(!rigExec::RigExecRunRevisionGroup(
-            Op::Matrix, packets.matrix, none, nullptr, same.data(), same.data(),
+            Op::Matrix, packets.matrix, nullptr, same.data(), same.data(),
             count, 0, 10, nullptr, false));
         auto unknown = MakeRangeSkinPacket(count, "classicLinear");
         unknown.skinningMethod = TfToken("unknownMethod");
+        CHECK(!rigExec::RigExecRunRevisionGroup(Op::Skin, unknown, nullptr,
+                                                entering.data(), out.data(),
+                                                count, 0, 10, nullptr, false));
         CHECK(!rigExec::RigExecRunRevisionGroup(
-            Op::Skin, unknown, none, nullptr, entering.data(), out.data(),
+            Op::Wire, packets.sparseWire, nullptr, entering.data(), out.data(),
             count, 0, 10, nullptr, false));
-        CHECK(!rigExec::RigExecRunRevisionGroup(
-            Op::Wire, packets.sparseWire, none, nullptr, entering.data(),
-            out.data(), count, 0, 10, nullptr, false));
     }
 
     std::printf("revision groups: %zu revision(s) matched their whole "
@@ -2448,8 +2285,7 @@ main(int argc, char **argv)
     TestAppendAfterEvaluation();
     TestEveryOperationUpdatesInteractively();
     TestRevisionAcceptanceMatchesKernel();
-    TestRevisionRangesMatchTheWholeKernel();
-    TestPrepareRevisionRangesDecidesAsTheKernel();
+    TestRevisionKernelAcceptanceDecides();
     TestRevisionGroupsMatchTheWholeKernel();
     TestGatedOpsKeepUnlistedPoints();
     TestAssemblerLendsDeltasAndRest();

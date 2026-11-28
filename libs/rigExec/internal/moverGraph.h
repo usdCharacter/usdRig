@@ -694,28 +694,6 @@ RigExecRevisionKernelAcceptance(RigExecRevisionOp op,
 /// them (its halo).
 bool RigExecRevisionIsRangeOp(RigExecRevisionOp op);
 
-/// What a range-pipelined revision's range steps read besides the packet,
-/// the separate-blend envelope and the entering points. Filled by its
-/// RevisionStatic (the one writer) and read immutably by its range steps.
-/// The pointers alias the revision's own kernel caches and stay valid until
-/// its next RevisionStatic body; a copied revision copies the caches, which
-/// share the entries.
-struct RigExecRevisionRangeInputs {
-    /// Wire with a sparse envelope: RigExecWireBasisCache::Get's basis.
-    std::shared_ptr<const RigExecWireBasis> wireBasis;
-    /// Dense wire: restEvaluations.Get's table, or null to evaluate per point.
-    const std::vector<GfVec3f> *wireRestEvaluations = nullptr;
-};
-
-/// RigExecRevisionKernelAcceptance(op, p, count), exactly; and when that is
-/// Applies for a range op, \p prepared filled for RigExecRunRevisionGroup
-/// (otherwise cleared). \p wireBasis is the revision's own memo (null builds
-/// per call); the caller is its only writer. A Skin's RevisionStatic decides
-/// with SkinAcceptance and does not call it.
-RigExecRevisionAcceptance RigExecPrepareRevisionRanges(
-    RigExecRevisionOp op, const RigExecMoverParameters &p, size_t count,
-    RigExecWireBasisCache *wireBasis, RigExecRevisionRangeInputs *prepared);
-
 /// Whether \p p's packet keeps every point whose resolved envelope weight is
 /// <= 0 at its entering bytes: a valid sparse envelope with a zero default
 /// (RigExecWireTakesSparseEnvelope) on Matrix, Wire, Lattice, a classicLinear
@@ -726,9 +704,8 @@ bool RigExecRevisionGateHolds(RigExecRevisionOp op,
 /// RigExecRunRevisionRange over one vertex group held in its own buffers:
 /// \p in[k] is entering point begin + k and \p out[k] receives point
 /// begin + k's result, k < end - begin (\p out never aliases \p in). Every
-/// whole-array input (\p p, \p prepared, \p separateEnvelope, sparse indices,
-/// bind tables) is indexed absolutely. Ops: Wire; Skin
-/// (\p skin is the table the group reads: a chunk's key-filled table or the
+/// whole-array input (\p p, \p separateEnvelope, layouts) is indexed
+/// absolutely. Ops: Skin (\p skin is the table the group reads: a chunk's key-filled table or the
 /// fold's; classicLinear or dualQuaternion, then the "apply once" envelope
 /// when \p separateEnvelope is given). Each
 /// point's bits are the whole kernel's; \p out is fully written unless
@@ -744,7 +721,6 @@ bool RigExecRevisionGateHolds(RigExecRevisionOp op,
 /// of one revision are safe.
 bool RigExecRunRevisionGroup(RigExecRevisionOp op,
                              const RigExecMoverParameters &p,
-                             const RigExecRevisionRangeInputs &prepared,
                              const RigExecSkinTransformsView *skin,
                              const GfVec3f *in, GfVec3f *out, size_t count,
                              size_t begin, size_t end,
@@ -763,11 +739,13 @@ bool RigExecRunRevisionGroup(RigExecRevisionOp op,
 /// Pure: concurrent calls for disjoint ranges of one revision are safe.
 /// False only where the whole kernel would refuse, which an Applies
 /// acceptance rules out.
-bool RigExecRunRevisionRange(
-    RigExecRevisionOp op, const RigExecMoverParameters &p,
-    const RigExecRevisionRangeInputs &prepared, const GfVec3f *entering,
-    size_t count, size_t begin, size_t end, const float *separateEnvelope,
-    std::vector<GfVec3f> *out, bool useSimd, bool *untouched = nullptr);
+bool RigExecRunRevisionRange(RigExecRevisionOp op,
+                             const RigExecMoverParameters &p,
+                             const GfVec3f *entering, size_t count,
+                             size_t begin, size_t end,
+                             const float *separateEnvelope,
+                             std::vector<GfVec3f> *out, bool useSimd,
+                             bool *untouched = nullptr);
 
 /// A provider's asset frame from its rest landmarks and a rest->pose map:
 /// row-vector frame = rest * M. Identity rest landmarks give M itself.

@@ -2675,7 +2675,7 @@ TestWire()
     CHECK(!all.Run({&in, &restArray, &posedArray, &bindArray, &envelopeArray,
                     &oneIndex, &oneWeight},
                    &actual, &error));
-    CHECK(error.find("not both") != std::string::npos);
+    CHECK(error.find("one of") != std::string::npos);
     // Nodes with different falloffs in one rig each run with their own.
     std::vector<WirePayload> payloads(3, payload);
     payloads[0].dropoffDistance = 0.0;
@@ -2692,6 +2692,246 @@ TestWire()
         Node single(Wire(), ports, WireOut(), &payloads[i]);
         CHECK(single.Run(values, &actual) && SamePoints(actual, results[i]));
     }
+}
+
+/// RigExecPoseWireDrivers over Gf: the reference the Wire op's driver
+/// posing must match bit for bit.
+void
+PoseWireDriversGf(const std::vector<GfMatrix4d> &table, size_t t, size_t s,
+                  size_t bt, const std::vector<float> &weights,
+                  const std::vector<float> &baseWeights, bool posedPoints,
+                  bool posedDelta, const GfMatrix4d *carry,
+                  std::vector<GfVec3f> *rest, std::vector<GfVec3f> *posed)
+{
+    const size_t bs = table.size() - t - s - bt;
+    const auto pick = [](size_t count, size_t j) {
+        return count <= 1 ? size_t(0) : j % count;
+    };
+    const auto measured = [&](size_t first, size_t count, size_t spaceFirst,
+                              size_t spaceCount, size_t j, GfVec3d *scale) {
+        const size_t ti = first + pick(count, j);
+        if (spaceCount == 0)
+            return table[ti];
+        GfMatrix4d m = table[ti],
+                   space = table[spaceFirst + pick(spaceCount, j)];
+        const GfVec3d k = RigExecFrameScaleT<GfVec3d>(space);
+        if ((posedPoints || posedDelta) && k != GfVec3d(1.0, 1.0, 1.0)) {
+            GfMatrix4d unscale(1.0);
+            unscale.SetScale(GfVec3d(1.0 / k[0], 1.0 / k[1], 1.0 / k[2]));
+            m = m * unscale;
+            space = space * unscale;
+        }
+        if (scale)
+            *scale = k;
+        return posedDelta ? RigExecMeasureInPosedSpaceT(m, space)
+                          : RigExecMeasureInSpaceT(m, space);
+    };
+    const bool carried = posedPoints && carry;
+    posed->resize(rest->size());
+    for (size_t j = 0; j < rest->size(); ++j) {
+        GfVec3f &r = (*rest)[j];
+        if (bt > 0) {
+            const GfMatrix4d b =
+                measured(t + s, bt, t + s + bt, bs, j, nullptr);
+            const float wb = baseWeights.empty()
+                                 ? 1.0f
+                                 : baseWeights[pick(baseWeights.size(), j)];
+            const GfVec3f moved(b.TransformAffine(GfVec3d(r)));
+            r = r + (moved - r) * wb;
+        }
+        GfVec3d scale(1.0, 1.0, 1.0);
+        const GfMatrix4d m = measured(0, t, t, s, j, &scale);
+        const float w =
+            weights.empty() ? 1.0f : weights[pick(weights.size(), j)];
+        const GfVec3f moved(m.TransformAffine(GfVec3d(r)));
+        GfVec3f d = (moved - r) * w;
+        if (posedPoints && !carried)
+            d = GfVec3f(d[0] * float(scale[0]), d[1] * float(scale[1]),
+                        d[2] * float(scale[2]));
+        (*posed)[j] = r + d;
+    }
+    if (carried)
+        for (std::vector<GfVec3f> *curve : {rest, posed})
+            for (GfVec3f &p : *curve)
+                p = GfVec3f(carry->TransformAffine(GfVec3d(p)));
+}
+
+void
+TestWireWeights()
+{
+    using namespace rigExecOps;
+    Grid grid(9, 23);
+    std::vector<GfVec3f> rest;
+    for (int i = 0; i < 6; ++i)
+        rest.emplace_back(1.6f * i, 1.5f * i, 0.4f * (i % 2));
+    WirePayload payload;
+    payload.order = 4;
+    payload.knots = {0, 0, 0, 0, 1, 2, 3, 3, 3, 3};
+    payload.dropoffDistance = 2.5;
+    payload.drivers = 2;
+    payload.spaces = 2;
+    payload.bases = 1;
+    const RigExecNurbsCurve restCurve{&rest, payload.order, &payload.knots};
+    const std::vector<GfVec2f> bind = RigExecBindWire(grid.points, restCurve);
+    RigExecArray<rigExecStd::Vec2f> bindArray(bind.size());
+    for (size_t i = 0; i < bind.size(); ++i)
+        bindArray[i] = rigExecStd::Vec2f(bind[i][0], bind[i][1]);
+    const Points in = ToStd(grid.points), restArray = ToStd(rest);
+    const size_t count = grid.points.size();
+
+    // Drivers, their spaces (one scaled by a master), a base driver and its
+    // space.
+    std::vector<GfMatrix4d> table(6, GfMatrix4d(1.0));
+    table[0].SetRotate(GfRotation(GfVec3d(0, 0, 1), 20.0));
+    table[0].SetTranslateOnly(GfVec3d(1.5, 0.75, -0.5));
+    table[1].SetTranslate(GfVec3d(-0.25, 1.0, 0.5));
+    table[2].SetScale(GfVec3d(2.0, 2.0, 2.0));
+    table[2].SetTranslateOnly(GfVec3d(0.5, 0.0, 0.0));
+    table[3].SetTranslate(GfVec3d(0.0, -0.5, 0.25));
+    table[4].SetRotate(GfRotation(GfVec3d(1, 0, 0), -15.0));
+    table[5].SetTranslate(GfVec3d(0.125, 0.25, 0.0));
+    RigExecArray<rigExecStd::Mat4d> tableArray(table.size());
+    for (size_t k = 0; k < table.size(); ++k)
+        tableArray[k] = ToStd(table[k]);
+    const std::vector<float> weights = {0.5f, 1.0f, 0.25f},
+                             baseWeights = {0.75f};
+    const auto weightArray = ToArray(weights);
+    const auto baseArray = ToArray(baseWeights);
+    GfMatrix4d carry(1.0);
+    carry.SetRotate(GfRotation(GfVec3d(0, 1, 0), 30.0));
+    carry.SetTranslateOnly(GfVec3d(0.0, 2.0, 1.0));
+    const rigExecStd::Mat4d carryStd = ToStd(carry);
+    const auto expectedFor = [&](bool posedPoints, bool posedDelta,
+                                 const GfMatrix4d *carried) {
+        std::vector<GfVec3f> r = rest, posed;
+        PoseWireDriversGf(table, 2, 2, 1, weights, baseWeights, posedPoints,
+                          posedDelta, carried, &r, &posed);
+        const RigExecNurbsCurve rc{&r, payload.order, &payload.knots};
+        const RigExecNurbsCurve pc{&posed, payload.order, &payload.knots};
+        std::vector<GfVec3f> expected = grid.points;
+        CHECK(RigExecApplyWire(&expected, rc, pc, bind.data(), bind.size(),
+                               payload.dropoffDistance, 0, expected.size()));
+        return expected;
+    };
+    Node driven(Wire(),
+                {&WirePoints(), &WireRestCurve(), &WireBindCoords(),
+                 &WireDrivers(), &WireDriverWeights(), &WireBaseWeights(),
+                 &WirePosedPoints(), &WirePosedDelta()},
+                WireOut(), &payload);
+    Node carriedNode(Wire(),
+                     {&WirePoints(), &WireRestCurve(), &WireBindCoords(),
+                      &WireDrivers(), &WireDriverWeights(), &WireBaseWeights(),
+                      &WirePosedPoints(), &WirePosedDelta(), &WireCarry()},
+                     WireOut(), &payload);
+    Points actual;
+    std::string error;
+    for (const uint8_t posedPoints : {uint8_t(0), uint8_t(1)})
+        for (const uint8_t posedDelta : {uint8_t(0), uint8_t(1)}) {
+            CHECK(driven.Run({&in, &restArray, &bindArray, &tableArray,
+                              &weightArray, &baseArray, &posedPoints,
+                              &posedDelta},
+                             &actual, &error));
+            CHECK(SameBits(expectedFor(posedPoints, posedDelta, nullptr),
+                           actual));
+            CHECK(carriedNode.Run({&in, &restArray, &bindArray, &tableArray,
+                                   &weightArray, &baseArray, &posedPoints,
+                                   &posedDelta, &carryStd},
+                                  &actual, &error));
+            CHECK(SameBits(expectedFor(posedPoints, posedDelta,
+                                       posedPoints ? &carry : nullptr),
+                           actual));
+        }
+    // A table shorter than its drivers, spaces and bases fails the frame.
+    const RigExecArray<rigExecStd::Mat4d> shortTable(tableArray.Data(), 4);
+    const uint8_t no = 0;
+    CHECK(!driven.Run({&in, &restArray, &bindArray, &shortTable, &weightArray,
+                       &baseArray, &no, &no},
+                      &actual, &error));
+    CHECK(Contains(error, "short"));
+
+    // A curve-driven wire: enabled, a default weight and packets.
+    std::vector<GfVec3f> posed = rest;
+    for (size_t i = 0; i < posed.size(); ++i)
+        posed[i] += GfVec3f(0.25f * float(i), -0.5f, 0.125f * float(i % 3));
+    const Points posedArray = ToStd(posed);
+    const RigExecNurbsCurve posedCurve{&posed, payload.order, &payload.knots};
+    WirePayload plain = payload;
+    plain.drivers = plain.spaces = plain.bases = 0;
+    std::vector<GfVec3f> moved = grid.points;
+    CHECK(RigExecApplyWire(&moved, restCurve, posedCurve, bind.data(),
+                           bind.size(), plain.dropoffDistance, 0, count));
+    const auto blended = [&](const std::vector<float> &envelope) {
+        std::vector<GfVec3f> expected = moved;
+        Blend(grid.points, envelope, &expected);
+        return expected;
+    };
+    const uint8_t on = 1, off = 0;
+    Node switched(Wire(),
+                  {&WirePoints(), &WireRestCurve(), &WireCurve(),
+                   &WireBindCoords(), &WireEnabled()},
+                  WireOut(), &plain);
+    CHECK(switched.Run({&in, &restArray, &posedArray, &bindArray, &on}, &actual,
+                       &error) &&
+          SameBits(moved, actual));
+    CHECK(switched.Run({&in, &restArray, &posedArray, &bindArray, &off},
+                       &actual, &error) &&
+          SameBits(grid.points, actual));
+    Node uniform(Wire(),
+                 {&WirePoints(), &WireRestCurve(), &WireCurve(),
+                  &WireBindCoords(), &WireDefaultWeight()},
+                 WireOut(), &plain);
+    const float half = 0.5f, over = 1.5f;
+    CHECK(uniform.Run({&in, &restArray, &posedArray, &bindArray, &half},
+                      &actual, &error) &&
+          SameBits(blended(std::vector<float>(count, 0.5f)), actual));
+    CHECK(!uniform.Run({&in, &restArray, &posedArray, &bindArray, &over},
+                       &actual, &error));
+    // A sparse walk weighs only the points it names, through the basis.
+    std::vector<int32_t> indices;
+    std::vector<float> sparseWeights;
+    for (int32_t i = 2; i < 60; i += 3) {
+        indices.push_back(i);
+        sparseWeights.push_back(float(i % 7) / 6.0f);
+    }
+    rigExecRig::PointWeights packet;
+    packet.valid = 1;
+    packet.representation = uint32_t(rigExecRig::WeightRepresentation::Sparse);
+    packet.indices = ToArray(indices);
+    packet.values = ToArray(sparseWeights);
+    const std::vector<int> basisIndices(indices.begin(), indices.end());
+    RigExecWireBasis basis;
+    CHECK(RigExecBuildWireBasis(bind.data(), bind.size(), count, basisIndices,
+                                plain.order, plain.knots, rest.size(),
+                                plain.dropoffDistance, &basis));
+    std::vector<GfVec3f> walked = grid.points;
+    CHECK(RigExecApplyWireBasis(&walked, basis, basisIndices, sparseWeights,
+                                rest, posed));
+    Node packed(Wire(),
+                {&WirePoints(), &WireRestCurve(), &WireCurve(),
+                 &WireBindCoords(), &WirePacket(), &WireWritten()},
+                WireOut(), &plain);
+    const auto written = ToArray(std::vector<int32_t>{0, 70});
+    CHECK(packed.Run(
+              {&in, &restArray, &posedArray, &bindArray, &packet, &written},
+              &actual, &error) &&
+          SameBits(walked, actual));
+    const auto short_ = ToArray(std::vector<int32_t>{0, 10, 20, 70});
+    CHECK(!packed.Run(
+        {&in, &restArray, &posedArray, &bindArray, &packet, &short_}, &actual,
+        &error));
+    CHECK(Contains(error, "does not write"));
+    packet.representation =
+        uint32_t(rigExecRig::WeightRepresentation::Constant);
+    packet.indices = RigExecArray<int32_t>();
+    packet.values = RigExecArray<float>();
+    packet.defaultWeight = 0.35f;
+    Node constant(Wire(),
+                  {&WirePoints(), &WireRestCurve(), &WireCurve(),
+                   &WireBindCoords(), &WirePacket()},
+                  WireOut(), &plain);
+    CHECK(constant.Run({&in, &restArray, &posedArray, &bindArray, &packet},
+                       &actual, &error) &&
+          SameBits(blended(std::vector<float>(count, 0.35f)), actual));
 }
 
 void
@@ -5466,6 +5706,7 @@ main()
     TestRecomputeNormals();
     TestRecomputeExtent();
     TestWire();
+    TestWireWeights();
     TestRibbon();
     TestSurfaceProjector();
     TestShaderDials();

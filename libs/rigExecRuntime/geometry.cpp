@@ -1058,24 +1058,6 @@ RrGeoApplyWireBasis(std::vector<RrVec3f> *points, const RrGeoWireBasis &basis,
         points, basis, indices, weights, restControlPoints, posedControlPoints);
 }
 
-// RrGeoApplyWireBasis over the points in [begin, end) only, held in a
-// group's own buffer (RigExecApplyWireBasisGroup): \p out[k] is point
-// begin + k, seeded by the caller; every control point in the same order,
-// applying only the entries whose index falls in the group, so each point
-// receives the same additions in the same order as from the whole call.
-bool
-RrGeoApplyWireBasisGroup(RrVec3f *out, size_t begin, size_t end,
-                         const RrGeoWireBasis &basis,
-                         const std::vector<int> &indices,
-                         const std::vector<float> &weights,
-                         const std::vector<RrVec3f> &restControlPoints,
-                         const std::vector<RrVec3f> &posedControlPoints)
-{
-    return RigExecApplyWireBasisGroupKernel<RrVec3f, RrVec3d, RrVec2f>(
-        out, begin, end, basis, indices, weights, restControlPoints,
-        posedControlPoints);
-}
-
 // RigExecWireInputsAreUsable: RrGeoApplyWire's checks before it writes.
 bool
 RrGeoWireInputsAreUsable(const RrGeoNurbsCurve &restCurve,
@@ -1097,23 +1079,6 @@ RrGeoApplyWire(std::vector<RrVec3f> *points, const RrGeoNurbsCurve &restCurve,
     return RigExecApplyWireKernel<RrVec3f, RrVec3d, RrVec2f>(
         points, restCurve, posedCurve, bindCoords, bindCount, dropoffDistance,
         begin, end, restEvaluations ? restEvaluations->data() : nullptr,
-        restEvaluations ? restEvaluations->size() : 0);
-}
-
-// RrGeoApplyWire over points [begin, end) of \p count, held at
-// \p out[0, end - begin) and seeded by the caller (RigExecApplyWireGroup):
-// the whole call's checks over \p count and its arithmetic per point.
-bool
-RrGeoApplyWireGroup(RrVec3f *out, size_t begin, size_t end, size_t count,
-                    const RrGeoNurbsCurve &restCurve,
-                    const RrGeoNurbsCurve &posedCurve,
-                    const RrVec2f *bindCoords, size_t bindCount,
-                    double dropoffDistance,
-                    const std::vector<RrVec3f> *restEvaluations = nullptr)
-{
-    return RigExecApplyWireGroupKernel<RrVec3f, RrVec3d, RrVec2f>(
-        out, begin, end, count, restCurve, posedCurve, bindCoords, bindCount,
-        dropoffDistance, restEvaluations ? restEvaluations->data() : nullptr,
         restEvaluations ? restEvaluations->size() : 0);
 }
 
@@ -2082,153 +2047,6 @@ RrGeoRunRevisionKernel(
     return true;
 }
 
-// What a range-pipelined revision's range steps read besides the packet, the
-// separate-blend envelope and the entering points
-// (RigExecRevisionRangeInputs). Filled by its RevisionStatic, the one writer,
-// and read unchanged by its range steps; the pointers alias the revision's
-// own caches, which only RevisionStatic touches for such a revision.
-struct RrGeoRevisionRangeInputs {
-    // Wire with a sparse envelope: the cached basis.
-    std::shared_ptr<const RrGeoWireBasis> wireBasis;
-    // Dense wire: the rest evaluations, or null to evaluate per point.
-    const std::vector<RrVec3f> *wireRestEvaluations = nullptr;
-};
-
-// RrGeoRevisionKernelAcceptance(op, p, count, envelopeResolves), exactly
-// (RigExecPrepareRevisionRanges); and when that is Applies for a range op,
-// \p prepared filled from the revision's own caches as the whole kernel would
-// consult them (otherwise cleared). The caller is the caches' one writer.
-RrGeoAcceptance
-RrGeoPrepareRevisionRanges(
-    int op, const RrGeoMoverParameters &p, size_t count,
-    const bool *envelopeResolves,
-    std::unordered_map<uint64_t, RrGeoWireBasisEntry> *wireCache,
-    std::shared_ptr<const RrGeoWireBasisEntry> *lastWireBasis,
-    RigExecWireRestCache<RrVec3f, RrVec2f> *wireRestCache,
-    RrGeoRevisionRangeInputs *prepared)
-{
-    prepared->wireBasis.reset();
-    prepared->wireRestEvaluations = nullptr;
-    const RrGeoAcceptance acceptance =
-        RrGeoRevisionKernelAcceptance(op, p, count, envelopeResolves);
-    if (acceptance != RrGeoAcceptance::Applies) {
-        return acceptance;
-    }
-    const RrGeoWeightPacket &w = p.weights;
-    switch (op) {
-    case RrGeoOpWire:
-        if (RrGeoWireTakesSparseEnvelope(w)) {
-            prepared->wireBasis = RrGeoCachedWireBasis(
-                p, w.Indices(), count, wireCache, lastWireBasis);
-        } else if (wireRestCache) {
-            const RrGeoNurbsCurve rest{&p.restPoints, p.curveOrder,
-                                       &p.curveKnots};
-            prepared->wireRestEvaluations =
-                wireRestCache->Get(rest, p.wireBindCoords.data(),
-                                   p.wireBindCoords.size(), p.dropoffDistance);
-        }
-        break;
-    default:
-        break;
-    }
-    return acceptance;
-}
-
-// Points [begin, end) of a revision that applies, held in a vertex group's
-// own buffers (RigExecRunRevisionGroup): \p in[k] is entering point
-// begin + k and \p out[k] receives point begin + k's result, k < end - begin
-// (\p out never aliases \p in), exactly what RrGeoRunRevisionKernel writes
-// there for the whole array of \p count entering points. Every whole-array
-// input (the packet, \p prepared, \p separateEnvelope, sparse indices, bind
-// tables) is indexed absolutely. Ops: Wire; a skin runs through EvalCore's
-// group body.
-// \p separateEnvelope is the resolved "apply once" envelope for an op that
-// blends one below full strength, else null. \p untouched, when given,
-// receives whether the result is \p in itself, and then \p out is not
-// written. Reads only \p prepared and the packet, so groups are independent.
-bool
-RrGeoRunRevisionGroup(int op, const RrGeoMoverParameters &p,
-                      const RrGeoRevisionRangeInputs &prepared,
-                      const RrVec3f *in, RrVec3f *out, size_t count,
-                      size_t begin, size_t end, const float *separateEnvelope,
-                      bool useSimd, bool *untouched = nullptr)
-{
-    if (untouched) {
-        *untouched = false;
-    }
-    if (begin > end || end > count || (end > begin && (!in || !out)) ||
-        !RrGeoPacketMatches(op, p)) {
-        return false;
-    }
-    const size_t n = end - begin;
-    const RrGeoWeightPacket &w = p.weights;
-    const bool blend = RrGeoRevisionTakesSeparateBlend(op, w) &&
-                       !RrGeoEnvelopeIsFullStrength(w);
-    if (blend && !separateEnvelope) {
-        return false;
-    }
-    // The kernels below start from the entering points, as the whole kernel
-    // starts from its copy of them.
-    const auto seed = [&] { std::copy(in, in + n, out); };
-    // A group the kernel leaves as it entered.
-    const auto passThrough = [&] {
-        if (untouched) {
-            *untouched = true;
-        } else {
-            seed();
-        }
-        return true;
-    };
-    // The sparse entries whose indices fall in [begin, end): the indices
-    // ascend strictly, which the acceptance checked.
-    const auto entries = [&](size_t *kBegin, size_t *kEnd) {
-        const std::vector<int> &indices = w.Indices();
-        *kBegin = size_t(
-            std::lower_bound(indices.begin(), indices.end(), int(begin)) -
-            indices.begin());
-        *kEnd =
-            size_t(std::lower_bound(indices.begin(), indices.end(), int(end)) -
-                   indices.begin());
-    };
-    switch (op) {
-    case RrGeoOpWire: {
-        if (RrGeoWireTakesSparseEnvelope(w)) {
-            if (!prepared.wireBasis) {
-                return false;
-            }
-            size_t kBegin = 0, kEnd = 0;
-            entries(&kBegin, &kEnd);
-            if (kBegin == kEnd) {
-                return passThrough();
-            }
-            seed();
-            return RrGeoApplyWireBasisGroup(
-                out, begin, end, *prepared.wireBasis, w.Indices(), w.Values(),
-                p.restPoints, p.auxPoints);
-        }
-        const RrGeoNurbsCurve rest{&p.restPoints, p.curveOrder, &p.curveKnots};
-        const RrGeoNurbsCurve posed{&p.auxPoints, p.curveOrder, &p.curveKnots};
-        seed();
-        if (!RrGeoApplyWireGroup(out, begin, end, count, rest, posed,
-                                 p.wireBindCoords.data(),
-                                 p.wireBindCoords.size(), p.dropoffDistance,
-                                 prepared.wireRestEvaluations)) {
-            return false;
-        }
-        break;
-    }
-    default:
-        return false;
-    }
-    if (blend) {
-        for (size_t k = 0; k < n; ++k) {
-            out[k] = RigExecBlendEnvelope(in[k], out[k],
-                                          separateEnvelope[begin + k]);
-        }
-    }
-    return true;
-}
-
 // A revision's place in its chain (RigExecBakedRevisionRole), read from the
 // file at Open.
 enum class RrGeoRole : uint8_t { Legacy, Range, Whole };
@@ -2345,6 +2163,13 @@ struct RrGeometryScratch {
         // A wrinkle's settings and pin points its op's lookups last lent.
         std::vector<double> lookedUpSettings;
         std::vector<int> lookedUpPins;
+        // A wire op's rest and live curves, order, knots, bind coordinates
+        // and driver and base weights.
+        std::array<std::vector<RrVec3f>, 2> lookedUpCurves;
+        std::vector<int> lookedUpOrder;
+        std::vector<double> lookedUpKnots;
+        std::vector<RrVec2f> lookedUpBinds;
+        std::array<std::vector<float>, 2> lookedUpWireWeights;
         // Per chain group (pointBlocks.h): its publication and, for a Whole
         // keyed skin, chunk g's speculative result. Only written groups are
         // ever published; each owns two buffers sized at Open.
@@ -2358,8 +2183,6 @@ struct RrGeometryScratch {
         // gather here, one after another (RrGeoVersionGatherShared).
         mutable std::vector<RrVec3f> versionGather;
         mutable std::vector<RigExecGroupSource> versionGatherIds;
-        // Filled by RevisionStatic, read by the group steps; a memo.
-        RrGeoRevisionRangeInputs rangeInputs;
         // The written groups whose kernel refused after an Applies
         // acceptance this run (an invariant violation; they passed
         // through). Written by the join.
@@ -6219,15 +6042,6 @@ struct RrChainState {
     {
         revisionAt(chain, revision).acceptance = RrGeoAcceptance(acceptance);
     }
-    int prepareRevisionRanges(size_t chain, size_t revision)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        return int(RrGeoPrepareRevisionRanges(
-            int(wireAt(chain, revision).op), rev.parameters,
-            chainAt(chain).lastBase.size(), &rev.envelopeOk,
-            &scratch->wireBasis, &rev.lastWireBasis, &rev.wireRestCache,
-            &rev.rangeInputs));
-    }
     int revisionKernelAcceptance(size_t chain, size_t revision)
     {
         Revision &rev = revisionAt(chain, revision);
@@ -6370,24 +6184,6 @@ struct RrChainState {
         chunk.ok = ok;
         *untouched = false;
         return ok;
-    }
-    const float *groupEnvelope(size_t chain, size_t revision)
-    {
-        const Revision &rev = revisionAt(chain, revision);
-        return !rev.fullStrength && rev.envelopeOk &&
-                       rev.envelope.size() == rev.precedingCount
-                   ? rev.envelope.data()
-                   : nullptr;
-    }
-    bool runRevisionGroup(size_t chain, size_t revision, size_t,
-                          const RrVec3f *in, RrVec3f *out, size_t count,
-                          size_t begin, size_t end, const float *envelope,
-                          bool *untouched)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        return RrGeoRunRevisionGroup(rev.op, rev.parameters, rev.rangeInputs,
-                                     in, out, count, begin, end, envelope,
-                                     program->geoSettings.useSimd, untouched);
     }
     bool runWholeSkinChunk(size_t chain, size_t revision, size_t g)
     {
@@ -8421,6 +8217,83 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
         RrGeoReadVec3fArray(program, scratch, at, nullptr, &cage);
         return lend(cage.data(), cage.size());
     }
+    case Read::WireRestCurve:
+    case Read::WireLiveCurve: {
+        const bool rest = Read(lookup.read) == Read::WireRestCurve;
+        const RrGeoRead at =
+            RrGeoBindingRead(rev, RrGeoBindDriverCurvePoints, rest);
+        if (!rest) {
+            const RigExecWireRevision &wire =
+                program->geometry->chains[size_t(chain)].revisions[size_t(r)];
+            for (const RigExecWirePointsBinding &binding : wire.pointBindings) {
+                if (binding.inputPath != at.path)
+                    continue;
+                if (const std::vector<RrVec3f> *answer =
+                        RrGeoResolvePoints(*scratch, binding))
+                    return lend(answer->data(), answer->size());
+                if (binding.diagnoseMiss && lines)
+                    lines->push_back(
+                        "diag " + program->TextOrEmpty(wire.moverPath) +
+                        ": read phase '" +
+                        RrGeoPhaseName(program, binding.phase) + "' for " +
+                        program->TextOrEmpty(binding.inputPath) +
+                        " resolved to nothing; read the authored base");
+                break;
+            }
+        }
+        std::vector<RrVec3f> &curve = rev.lookedUpCurves[rest ? 0 : 1];
+        RrGeoReadVec3fArray(program, scratch, at, nullptr, &curve);
+        return lend(curve.data(), curve.size());
+    }
+    case Read::WireOrder:
+        RrGeoReadIntArray(
+            program, scratch,
+            RrGeoBindingRead(rev, RrGeoBindDriverCurveOrder, true),
+            &rev.lookedUpOrder);
+        return put(int32_t(rev.lookedUpOrder.empty()
+                               ? RrGeoMoverParameters().curveOrder
+                               : rev.lookedUpOrder[0]));
+    case Read::WireKnots:
+        RrGeoReadDoubleArray(
+            program, scratch,
+            RrGeoBindingRead(rev, RrGeoBindDriverCurveKnots, true),
+            &rev.lookedUpKnots);
+        return lend(rev.lookedUpKnots.data(), rev.lookedUpKnots.size());
+    case Read::WireDropoff:
+        return put(double(RrGeoReadFloat(
+            program, scratch, attr(RrGeoAttrDropoffDistance), 0.0f)));
+    case Read::WireBindCoords: {
+        rev.lookedUpBinds.clear();
+        if (program->geometry->chains[size_t(chain)]
+                .revisions[size_t(r)]
+                .binding->bindCoords != 0)
+            RrGeoReadVec2fArray(program, scratch,
+                                RrGeoBindingRead(rev, RrGeoBindBindCoords),
+                                &rev.lookedUpBinds);
+        return lend(rev.lookedUpBinds.data(), rev.lookedUpBinds.size());
+    }
+    case Read::WireDriverWeights:
+    case Read::WireBaseWeights: {
+        const bool base = Read(lookup.read) == Read::WireBaseWeights;
+        std::vector<float> &held = rev.lookedUpWireWeights[base ? 1 : 0];
+        RrGeoReadFloatArray(
+            program, scratch,
+            attr(base ? RrGeoAttrDriverBaseWeights : RrGeoAttrDriverWeights),
+            &held);
+        return lend(held.data(), held.size());
+    }
+    case Read::WirePosedPoints:
+        return put(
+            uint8_t(RrGeoReadToken(program, scratch, attr(RrGeoAttrPointFrame),
+                                   "rest") == "posed"
+                        ? 1
+                        : 0));
+    case Read::WirePosedDelta:
+        return put(uint8_t(RrGeoReadToken(program, scratch,
+                                          attr(RrGeoAttrDriverDeltaFrame),
+                                          "local") == "posed"
+                               ? 1
+                               : 0));
     case Read::TopologyCounts:
     case Read::TopologyIndices:
     case Read::MushEdges: {

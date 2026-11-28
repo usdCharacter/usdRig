@@ -2102,11 +2102,14 @@ TestRangeChainRolesAndCutoff()
     }
     CHECK(parts["/Asset/Rig/Movers/M0"] == std::set<int>({0}));
     CHECK(parts["/Asset/Rig/Movers/WireSparse"] == std::set<int>({0, 1, 2, 3}));
-    for (const char *ungated : {"M1", "M2", "Half", "WireDense"}) {
+    for (const char *ungated : {"M1", "M2", "Half"}) {
         CHECK(parts[std::string("/Asset/Rig/Movers/") + ungated].size() == 10);
     }
     // The lattice runs in M2's range steps: one segment of their op chain.
+    // The two wires share one: the groups WireSparse writes are its steps,
+    // the other six WireDense's.
     CHECK(parts["/Asset/Rig/Movers/Lattice"].empty());
+    CHECK(parts["/Asset/Rig/Movers/WireDense"].size() == 6);
     const auto first = position.find("/Asset/Rig/Movers/M0");
     CHECK(first != position.end());
     if (ranges != 7 || first == position.end()) {
@@ -2143,8 +2146,9 @@ TestRangeChainRolesAndCutoff()
         }
         ++checked;
     }
-    // 1 + 4 gated steps and 10 for each of the other four.
-    CHECK(checked == 45);
+    // 1 + 4 gated steps, 6 of the dense wire and 10 for each of the other
+    // three.
+    CHECK(checked == 41);
     std::printf("%s: %zu group step(s) checked\n", name, checked);
 }
 
@@ -4919,12 +4923,11 @@ TestSimdSettingPerReader()
                 name, differing);
 }
 
-// One revision of each class RevisionStatic decides: a blend shape and a
-// dense wire whose inputs:defaultWeight leaves [0, 1] at frame 2 (a refused
-// packet) and returns at full and partial strength, and a
-// classicLinear skin whose joint weights go negative at frame 2 (the layout
-// half of its validation refuses). At a partial weight the wire blends with
-// the envelope RevisionStatic resolved.
+// One revision of each class RevisionStatic decides: a blend shape whose
+// inputs:defaultWeight leaves [0, 1] at frame 2 (a refused packet) and
+// returns at full and partial strength, and a classicLinear skin whose joint
+// weights go negative at frame 2 (the layout half of its validation
+// refuses); beside them a dense wire op member at partial and full weights.
 static UsdStageRefPtr
 _AcceptanceStage()
 {
@@ -4991,7 +4994,7 @@ def Scope "Asset"
                 rel rigExec:moves = </Asset/Geom/Wire.points>
                 rel rigExec:driverCurve = </Asset/Curve>
                 rel rigExec:bindCoordinates = </Asset/Bind.st>
-                float inputs:defaultWeight.timeSamples = {1: 0.5, 2: 1.5, 3: 1, 4: 0.25}
+                float inputs:defaultWeight.timeSamples = {1: 0.5, 2: 0.75, 3: 1, 4: 0.25}
             }
             def RigExecSkinMover "Skin" (
                 prepend apiSchemas = ["RigExecMoverAPI"]
@@ -5094,7 +5097,6 @@ TestAcceptanceFailureRecovers()
     }
     RigExecRigEvaluator evaluator(stage, rigPath);
     const char *const movers[] = {"/Asset/Rig/Movers/Blend",
-                                  "/Asset/Rig/Movers/Wire",
                                   "/Asset/Rig/Movers/Skin"};
     size_t decided = 0;
     for (const double frame : frames) {

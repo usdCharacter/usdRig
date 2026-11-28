@@ -17,6 +17,7 @@
 #include "rigExecOps/deform/matrixDeformOp.h"
 #include "rigExecOps/deform/pointOps.h"
 #include "rigExecOps/deform/ribbonOp.h"
+#include "rigExecOps/deform/wireOp.h"
 #include "rigExecOps/deform/wrinkleOp.h"
 #include "rigExecStdTypes/array.h"
 #include "rigExecStdTypes/stdTypes.h"
@@ -647,7 +648,9 @@ struct PointJoin {
 /// points the chain's base and its cages looked up per frame; per Range
 /// blend shape (blendChunked) a BlendShape member over the layouts and
 /// activations read at Build, its channel weights looked up per frame and
-/// keyed to the vertex groups they reach; per volume correct a
+/// keyed to the vertex groups they reach; per wire (opWire) a Wire member
+/// whose curves, layout and binds are looked up per frame, its driver table
+/// listed from the provider matrices; per volume correct a
 /// VolumeCorrect member measuring the chain's base; per wrinkle a Wrinkle
 /// member and per emit guide points a GuidePoints member over its solver's
 /// frames, every input looked up per frame. Each member
@@ -1101,6 +1104,92 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                     revision.weightObject >= 0)
                     written(blend, rigExecOps::BlendShapeWritten());
                 stores(blend, rigExecOps::BlendShapeOut());
+                continue;
+            }
+            if (revision.opWire) {
+                using Read = eval::OpRevisionRead;
+                const RigExecRevisionBinding &binding = revision.binding;
+                rigExecOps::WirePayload payload;
+                payload.whole = revision.opWhole;
+                payload.drivers = binding.driverTransformCount;
+                payload.spaces = binding.driverSpaceCount;
+                payload.bases = binding.driverBaseTransformCount;
+                const std::vector<int> &influences = revision.influenceSlots;
+                if (payload.drivers > 0 &&
+                    influences.size() < size_t(payload.drivers) +
+                                            size_t(payload.spaces) +
+                                            size_t(payload.bases))
+                    return Fail(error, revision.moverPathText +
+                                           ": a wire's driver table is "
+                                           "short");
+                const RigExecNodeId wire =
+                    builder->AddOp(rigExecOps::Wire(), &payload);
+                points(wire, rigExecOps::WirePoints(), false);
+                enabled(wire, rigExecOps::WireEnabled());
+                for (const auto &[port, read] :
+                     {std::make_pair(&rigExecOps::WireRestCurve(),
+                                     Read::WireRestCurve),
+                      std::make_pair(&rigExecOps::WireOrder(), Read::WireOrder),
+                      std::make_pair(&rigExecOps::WireKnots(), Read::WireKnots),
+                      std::make_pair(&rigExecOps::WireDropoff(),
+                                     Read::WireDropoff),
+                      std::make_pair(&rigExecOps::WireBindCoords(),
+                                     Read::WireBindCoords)})
+                    leafRead(wire, *port, read);
+                if (payload.drivers > 0) {
+                    // One element per influence, its frame records first
+                    // when the transform phase names them.
+                    const RigExecPortHandle &drivers =
+                        rigExecOps::WireDrivers();
+                    builder->BindInput(wire, drivers);
+                    layout->hostInputs.push_back(
+                        {wire, drivers.Index(), eval::OpHostSource::Lookup,
+                         uint32_t(layout->lookups.size())});
+                    const size_t list = layout->lookups.size();
+                    layout->lookups.push_back({uint8_t(L::List),
+                                               uint32_t(list + 1),
+                                               int32_t(influences.size()), 0});
+                    layout->lookups.resize(list + 1 + influences.size());
+                    for (size_t k = 0; k < influences.size(); ++k) {
+                        const std::vector<eval::OpLookup> candidates =
+                            phased(records(k), table(influences[k]));
+                        if (candidates.size() == 1) {
+                            layout->lookups[list + 1 + k] = candidates[0];
+                            continue;
+                        }
+                        layout->lookups[list + 1 + k] = {
+                            uint8_t(L::Selected),
+                            uint32_t(layout->lookups.size()),
+                            int32_t(candidates.size()), 0};
+                        layout->lookups.insert(layout->lookups.end(),
+                                               candidates.begin(),
+                                               candidates.end());
+                    }
+                    for (const auto &[port, read] :
+                         {std::make_pair(&rigExecOps::WireDriverWeights(),
+                                         Read::WireDriverWeights),
+                          std::make_pair(&rigExecOps::WireBaseWeights(),
+                                         Read::WireBaseWeights),
+                          std::make_pair(&rigExecOps::WirePosedPoints(),
+                                         Read::WirePosedPoints),
+                          std::make_pair(&rigExecOps::WirePosedDelta(),
+                                         Read::WirePosedDelta)})
+                        leafRead(wire, *port, read);
+                    if (revision.carrySpaceSlot >= 0)
+                        bind(wire, rigExecOps::WireCarry(),
+                             {table(revision.carrySpaceSlot)});
+                } else {
+                    leafRead(wire, rigExecOps::WireCurve(),
+                             Read::WireLiveCurve);
+                }
+                if (!weighs(wire, rigExecOps::WireEnvelope(),
+                            rigExecOps::WirePacket(),
+                            rigExecOps::WireDefaultWeight()))
+                    return false;
+                if (!writesAll && !revision.weightCurrentPhase &&
+                    revision.weightObject >= 0)
+                    written(wire, rigExecOps::WireWritten());
+                stores(wire, rigExecOps::WireOut());
                 continue;
             }
             if (revision.opExternal) {

@@ -552,6 +552,23 @@ enum class OpRevisionRead : uint8_t {
     BlendSamplePoints = 32,
     BlendSampleOffsets = 33,
     BlendSampleIndices = 34,
+    /// A wire's driver curve: its control points as authored at the default
+    /// time (Vec3fArray) and at the evaluated time, read through its phase
+    /// (Vec3fArray), its order (Int, 0 when it holds none) and knots
+    /// (DoubleArray), inputs:dropoffDistance (Double), its bind coordinates
+    /// (Vec2fArray), rigExec:driverWeights and rigExec:driverBaseWeights
+    /// (FloatArray), and whether rigExec:pointFrame and
+    /// rigExec:driverDeltaFrame are posed (Bool).
+    WireRestCurve = 35,
+    WireLiveCurve = 36,
+    WireOrder = 37,
+    WireKnots = 38,
+    WireDropoff = 39,
+    WireBindCoords = 40,
+    WireDriverWeights = 41,
+    WireBaseWeights = 42,
+    WirePosedPoints = 43,
+    WirePosedDelta = 44,
     /// A wrinkle's twelve scalar settings (DoubleArray, in
     /// RigExecWrinkleSettings order: iterations, neighborDistance,
     /// restLengthScale, stretchStiffness, compressionStiffness,

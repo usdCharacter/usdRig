@@ -68,7 +68,6 @@ ChainPointCountText(size_t count, size_t compiled)
 
 /// The op ordinals the chain bodies dispatch on, in wire order.
 inline constexpr int kChainOpSkin = int(fb::RevisionOp::Skin);
-inline constexpr int kChainOpWire = int(fb::RevisionOp::Wire);
 
 /// Acceptance ordinals both front ends already spell
 /// (RigExecRevisionAcceptance and its playback twin).
@@ -499,37 +498,7 @@ RunRevisionStaticStep(Host &host, const StepRef &step)
         }
         return true;
     };
-    if (host.state().revisionIsRange(chain, revision) && !skin) {
-        const EnvelopePacketView envelope =
-            host.state().envelopeView(chain, revision);
-        if (RevisionTakesSeparateBlend(host.inputs().opCode(chain, revision),
-                                       envelope)) {
-            const bool full = EnvelopeIsFullStrength(envelope);
-            host.state().setFullStrength(chain, revision, full);
-            if (!full) {
-                host.state().resolveRevisionEnvelope(chain, revision, count);
-            }
-        }
-        host.state().setAcceptance(
-            chain, revision,
-            host.state().prepareRevisionRanges(chain, revision));
-        if (!gateValid()) {
-            return {Outcome::Rejected, kChainDetailNoRevision};
-        }
-        return {Outcome::Applied, kNoStepDetail};
-    }
     if (!skin) {
-        const EnvelopePacketView envelope =
-            host.state().envelopeView(chain, revision);
-        if (host.inputs().opCode(chain, revision) == kChainOpWire &&
-            RevisionTakesSeparateBlend(host.inputs().opCode(chain, revision),
-                                       envelope)) {
-            const bool full = EnvelopeIsFullStrength(envelope);
-            host.state().setFullStrength(chain, revision, full);
-            if (!full) {
-                host.state().resolveRevisionEnvelope(chain, revision, count);
-            }
-        }
         host.state().setAcceptance(
             chain, revision,
             host.state().revisionKernelAcceptance(chain, revision));
@@ -603,44 +572,31 @@ RunGroupStepBody(Host &host, size_t chain, size_t revision, size_t g)
         RigExecPublishPassedGroup(&state, entering, from);
         return {Outcome::Applied, kNoStepDetail};
     }
-    if (access.skin) {
-        if (access.partitionStale) {
-            state.ok = false;
-            RigExecPublishPassedGroup(&state, entering, from);
-            host.state().noteGateViolation(chain, revision);
-            return {Outcome::Applied, kNoStepDetail};
-        }
-        if (!host.state().gatherChunkTransforms(chain, revision, g)) {
-            return {Outcome::Invalid, kChainDetailChunk};
-        }
-        const int k = RigExecGroupScratch(&state, end - begin);
-        std::vector<Point> &buffer = *state.own[size_t(k)];
-        buffer.resize(end - begin);
-        bool untouched = false;
-        const bool ok = host.state().runSkinGroup(
-            chain, revision, g, entering.data, buffer.data(), count, begin, end,
-            &untouched);
-        state.ok = ok;
-        if (ok && !untouched) {
-            RigExecPublishOwnGroup(&state, k);
-            return {Outcome::Applied, kNoStepDetail};
-        }
+    if (!access.skin) {
+        return {Outcome::Invalid, kChainDetailChunk};
+    }
+    if (access.partitionStale) {
+        state.ok = false;
         RigExecPublishPassedGroup(&state, entering, from);
+        host.state().noteGateViolation(chain, revision);
         return {Outcome::Applied, kNoStepDetail};
+    }
+    if (!host.state().gatherChunkTransforms(chain, revision, g)) {
+        return {Outcome::Invalid, kChainDetailChunk};
     }
     const int k = RigExecGroupScratch(&state, end - begin);
     std::vector<Point> &buffer = *state.own[size_t(k)];
     buffer.resize(end - begin);
     bool untouched = false;
-    const bool ok = host.state().runRevisionGroup(
-        chain, revision, g, entering.data, buffer.data(), count, begin, end,
-        host.state().groupEnvelope(chain, revision), &untouched);
+    const bool ok =
+        host.state().runSkinGroup(chain, revision, g, entering.data,
+                                  buffer.data(), count, begin, end, &untouched);
     state.ok = ok;
-    if (!ok || untouched) {
-        RigExecPublishPassedGroup(&state, entering, from);
+    if (ok && !untouched) {
+        RigExecPublishOwnGroup(&state, k);
         return {Outcome::Applied, kNoStepDetail};
     }
-    RigExecPublishOwnGroup(&state, k);
+    RigExecPublishPassedGroup(&state, entering, from);
     return {Outcome::Applied, kNoStepDetail};
 }
 

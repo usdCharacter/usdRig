@@ -477,8 +477,7 @@ CaptureRevision(const RigExecBakedProgramImpl::GeomRevision &revision,
         state->chunks[k].keyChanged = revision.chunks[k].keyChanged;
         state->chunks[k].ok = revision.chunks[k].ok;
     }
-    // A range-pipelined revision's join state; `rangeInputs` is a memo of
-    // the packet that RevisionStatic derives, like the caches it names.
+    // A range-pipelined revision's join state.
     state->joinSeen = revision.joinSeen;
     state->rangeRefusals = revision.rangeRefusals;
     // Its vertex groups by handle: the refs and own buffers are shared,
