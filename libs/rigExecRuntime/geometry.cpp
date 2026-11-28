@@ -33,8 +33,6 @@
 #include "rigExecMath/skinAcceptance.h"
 #include "rigExecMath/pointRanges.h"
 #include "rigExecMath/surfaceKernelCache.h"
-#include "rigExecMath/wireBasisKernel.h"
-#include "rigExecMath/wireKernelCache.h"
 #include "rigExecMath/surfaceProjectorKernel.h"
 #include "rigExecMath/surfaceProjectKernel.h"
 #include "rigExecMath/surfaceSnapKernel.h"
@@ -602,7 +600,6 @@ struct RrGeoMoverParameters {
     RrGeoWeightPacket weights;
     std::vector<RrVec3f> blendDeltas;
     bool blendSurfaceFrame = false;
-    double referenceVolume = 0.0;
     float strength = 0.0f;
     int mushIterations = 10;
     float mushStep = 0.5f;
@@ -613,8 +610,6 @@ struct RrGeoMoverParameters {
     // legacy deformers.
     RigExecDeltaMushSettings mushSettings;
     RrMat4d mushComputationToTarget{1.0};
-    RigExecSurfaceSnapSettings surfaceSettings;
-    RrMat4d targetToSurface{1.0}, surfaceToTarget{1.0}, surfaceToMetric{1.0};
     RigExecLatticeSettings latticeSettings;
     RrMat4d targetToLattice{1.0}, latticeToTarget{1.0}, cageToLattice{1.0};
     std::vector<int> topologyCounts;
@@ -623,12 +618,6 @@ struct RrGeoMoverParameters {
     std::vector<RrVec3f> auxPointsB;
     std::vector<RrVec3f> restPoints;
     RrVec3i divisions{0, 0, 0};
-    std::vector<RrVec2f> bindCoords;
-    RrPointFrameArray frames;
-    std::vector<RrVec2f> wireBindCoords;
-    int curveOrder = 0;
-    std::vector<double> curveKnots;
-    double dropoffDistance = 0.0;
     std::vector<float> widths;
     bool normalsPerCorner = false;
     bool normalsLeftHanded = false;
@@ -674,17 +663,12 @@ struct RrGeoMoverParameters {
                radialWeight == o.radialWeight && transform == o.transform &&
                weights == o.weights && blendDeltas == o.blendDeltas &&
                blendSurfaceFrame == o.blendSurfaceFrame &&
-               referenceVolume == o.referenceVolume && strength == o.strength &&
-               mushIterations == o.mushIterations && mushStep == o.mushStep &&
-               mushPinBorders == o.mushPinBorders &&
+               strength == o.strength && mushIterations == o.mushIterations &&
+               mushStep == o.mushStep && mushPinBorders == o.mushPinBorders &&
                mushDistanceWeight == o.mushDistanceWeight &&
                mushDisplacement == o.mushDisplacement &&
                mushSettings == o.mushSettings &&
                mushComputationToTarget == o.mushComputationToTarget &&
-               surfaceSettings == o.surfaceSettings &&
-               targetToSurface == o.targetToSurface &&
-               surfaceToTarget == o.surfaceToTarget &&
-               surfaceToMetric == o.surfaceToMetric &&
                latticeSettings == o.latticeSettings &&
                targetToLattice == o.targetToLattice &&
                latticeToTarget == o.latticeToTarget &&
@@ -693,11 +677,7 @@ struct RrGeoMoverParameters {
                topologyIndices == o.topologyIndices &&
                auxPoints == o.auxPoints && auxPointsB == o.auxPointsB &&
                restPoints == o.restPoints && divisions == o.divisions &&
-               bindCoords == o.bindCoords && frames == o.frames &&
-               wireBindCoords == o.wireBindCoords &&
-               curveOrder == o.curveOrder && curveKnots == o.curveKnots &&
-               dropoffDistance == o.dropoffDistance && widths == o.widths &&
-               normalsPerCorner == o.normalsPerCorner &&
+               widths == o.widths && normalsPerCorner == o.normalsPerCorner &&
                normalsLeftHanded == o.normalsLeftHanded &&
                skinTransforms == o.skinTransforms &&
                skinTopology == o.skinTopology &&
@@ -975,99 +955,6 @@ RrGeoComputeExtent(const std::vector<RrVec3f> &points,
 {
     return RigExecComputeExtentKernel(points.data(), points.size(),
                                       widths.data(), widths.size());
-}
-
-struct RrGeoNurbsCurve {
-    const std::vector<RrVec3f> *points = nullptr;
-    int order = 0;
-    const std::vector<double> *knots = nullptr;
-
-    bool IsValid() const
-    {
-        return RigExecNurbsCurveIsValidKernel<RrVec3f, RrVec3d, RrVec2f>(
-            points, knots, order);
-    }
-
-    double DomainStart() const
-    {
-        return RigExecNurbsCurveDomainStartKernel(knots, order);
-    }
-
-    double DomainEnd() const
-    {
-        return RigExecNurbsCurveDomainEndKernel(points, knots);
-    }
-
-    RrVec3f Evaluate(double u) const
-    {
-        return RigExecEvaluateNurbsCurveKernel<RrVec3f, RrVec3d, RrVec2f>(
-            points, knots, order, u);
-    }
-};
-
-struct RrGeoWireBasis {
-    // Per control point, the (weighted-point ordinal, coefficient) pairs.
-    std::vector<std::vector<std::pair<uint32_t, float>>> byControlPoint;
-    bool ascendingIndices = false;
-};
-
-// RigExecWireBasisInputsAreUsable: the basis build's checks before it builds.
-bool
-RrGeoWireBasisInputsAreUsable(const RrVec2f *bindCoords, size_t bindCount,
-                              size_t meshPointCount, size_t indexCount,
-                              int order, const std::vector<double> &knots,
-                              size_t controlPointCount)
-{
-    return RigExecWireBasisInputsAreUsableKernel<RrVec3f, RrVec3d, RrVec2f>(
-        bindCoords, bindCount, meshPointCount, indexCount, order, knots,
-        controlPointCount);
-}
-
-bool
-RrGeoBuildWireBasis(const RrVec2f *bindCoords, size_t bindCount,
-                    size_t meshPointCount, const std::vector<int> &indices,
-                    int order, const std::vector<double> &knots,
-                    size_t controlPointCount, double dropoffDistance,
-                    RrGeoWireBasis *basis)
-{
-    return RigExecBuildWireBasisKernel<RrVec3f, RrVec3d, RrVec2f>(
-        bindCoords, bindCount, meshPointCount, indices, order, knots,
-        controlPointCount, dropoffDistance, basis);
-}
-
-bool
-RrGeoApplyWireBasis(std::vector<RrVec3f> *points, const RrGeoWireBasis &basis,
-                    const std::vector<int> &indices,
-                    const std::vector<float> &weights,
-                    const std::vector<RrVec3f> &restControlPoints,
-                    const std::vector<RrVec3f> &posedControlPoints)
-{
-    return RigExecApplyWireBasisKernel<RrVec3f, RrVec3d, RrVec2f>(
-        points, basis, indices, weights, restControlPoints, posedControlPoints);
-}
-
-// RigExecWireInputsAreUsable: RrGeoApplyWire's checks before it writes.
-bool
-RrGeoWireInputsAreUsable(const RrGeoNurbsCurve &restCurve,
-                         const RrGeoNurbsCurve &posedCurve,
-                         const RrVec2f *bindCoords, size_t bindCount,
-                         size_t pointCount)
-{
-    return RigExecWireInputsAreUsableKernel<RrVec3f, RrVec3d, RrVec2f>(
-        restCurve, posedCurve, bindCoords, bindCount, pointCount);
-}
-
-bool
-RrGeoApplyWire(std::vector<RrVec3f> *points, const RrGeoNurbsCurve &restCurve,
-               const RrGeoNurbsCurve &posedCurve, const RrVec2f *bindCoords,
-               size_t bindCount, double dropoffDistance, size_t begin,
-               size_t end,
-               const std::vector<RrVec3f> *restEvaluations = nullptr)
-{
-    return RigExecApplyWireKernel<RrVec3f, RrVec3d, RrVec2f>(
-        points, restCurve, posedCurve, bindCoords, bindCount, dropoffDistance,
-        begin, end, restEvaluations ? restEvaluations->data() : nullptr,
-        restEvaluations ? restEvaluations->size() : 0);
 }
 
 /// EvalCore's skin bodies (rigExecEvalCore/skin.h) over the runtime's
@@ -1468,61 +1355,6 @@ RrGeoApplyDerivedKernel(int op, const RrGeoMoverParameters &p,
     return true;
 }
 
-bool
-RrGeoWireTakesSparseEnvelope(const RrGeoWeightPacket &w)
-{
-    return RrGeoEnvelopeIsSparseWalk(w);
-}
-
-// The checks the wire operation makes before it builds or applies anything
-// (moverGraph.cpp, _WireKernelPrefix).
-bool
-RrGeoWireKernelPrefix(const RrGeoMoverParameters &p, size_t count)
-{
-    if (p.auxPoints.size() != p.restPoints.size()) {
-        return false;
-    }
-    const RrGeoNurbsCurve rest{&p.restPoints, p.curveOrder, &p.curveKnots};
-    const RrGeoNurbsCurve posed{&p.auxPoints, p.curveOrder, &p.curveKnots};
-    if (!rest.IsValid() || !posed.IsValid()) {
-        return false;
-    }
-    if (RrGeoWireTakesSparseEnvelope(p.weights)) {
-        return RrGeoSparseEnvelopeIsUsable(p.weights, count);
-    }
-    // A sparse bind table needs a sparse envelope.
-    return p.wireBindCoords.size() == count;
-}
-
-// The wire operation's answer (moverGraph.cpp, _WireKernelAcceptance): its
-// prefix, then the checks of the basis build or the dense walk. Deferred for
-// an empty bind table, whose answer is its storage, which a remembered basis
-// does not consult.
-RrGeoAcceptance
-RrGeoWireKernelAcceptance(const RrGeoMoverParameters &p, size_t count)
-{
-    if (!RrGeoWireKernelPrefix(p, count)) {
-        return RrGeoAcceptance::Refuses;
-    }
-    if (p.wireBindCoords.empty()) {
-        return RrGeoAcceptance::Deferred;
-    }
-    if (RrGeoWireTakesSparseEnvelope(p.weights)) {
-        return RrGeoWireBasisInputsAreUsable(
-                   p.wireBindCoords.data(), p.wireBindCoords.size(), count,
-                   p.weights.Indices().size(), p.curveOrder, p.curveKnots,
-                   p.restPoints.size())
-                   ? RrGeoAcceptance::Applies
-                   : RrGeoAcceptance::Refuses;
-    }
-    const RrGeoNurbsCurve rest{&p.restPoints, p.curveOrder, &p.curveKnots};
-    const RrGeoNurbsCurve posed{&p.auxPoints, p.curveOrder, &p.curveKnots};
-    return RrGeoWireInputsAreUsable(rest, posed, p.wireBindCoords.data(),
-                                    p.wireBindCoords.size(), count)
-               ? RrGeoAcceptance::Applies
-               : RrGeoAcceptance::Refuses;
-}
-
 // The ops RrGeoRunRevisionKernel blends back over the entering points
 // afterwards: the shared predicate (rigExecEvalCore/envelope.h).
 bool
@@ -1543,8 +1375,7 @@ RrGeoPacketMatches(int op, const RrGeoMoverParameters &p)
 // \p count entering points.
 RrGeoAcceptance
 RrGeoRevisionKernelAcceptance(int op, const RrGeoMoverParameters &p,
-                              size_t count,
-                              const bool *envelopeResolves = nullptr)
+                              size_t count)
 {
     if (!RrGeoPacketMatches(op, p)) {
         return RrGeoAcceptance::Refuses;
@@ -1557,21 +1388,6 @@ RrGeoRevisionKernelAcceptance(int op, const RrGeoMoverParameters &p,
         // The surface-frame transport reads the entering points.
         return p.blendSurfaceFrame ? RrGeoAcceptance::Deferred
                                    : RrGeoAcceptance::Applies;
-    case RrGeoOpWire: {
-        const RrGeoAcceptance wire = RrGeoWireKernelAcceptance(p, count);
-        if (wire == RrGeoAcceptance::Refuses) {
-            return RrGeoAcceptance::Refuses;
-        }
-        // The "apply once" envelope resolves at the full count or the
-        // revision fails, whatever the kernel answered.
-        if (RrGeoRevisionTakesSeparateBlend(op, p.weights) &&
-            !RrGeoEnvelopeIsFullStrength(p.weights) &&
-            !(envelopeResolves ? *envelopeResolves
-                               : p.weights.ResolvesAll(count))) {
-            return RrGeoAcceptance::Refuses;
-        }
-        return wire;
-    }
     default:
         return RrGeoAcceptance::Deferred;
     }
@@ -1596,145 +1412,6 @@ RrGeoNoteFloats(std::vector<float> *field, std::vector<float> *scratch,
     field->swap(*scratch);
     ++*version;
 }
-struct RrGeoWireBasisEntry {
-    std::vector<RrVec2f> binds;
-    std::vector<int> indices;
-    std::vector<double> knots;
-    int order = 0;
-    size_t controlPoints = 0;
-    size_t meshPoints = 0;
-    double dropoff = 0.0;
-    std::shared_ptr<const RrGeoWireBasis> basis;
-};
-
-uint64_t
-RrGeoHashBytes(uint64_t h, const void *data, size_t size)
-{
-    const unsigned char *bytes = static_cast<const unsigned char *>(data);
-    for (size_t i = 0; i < size; ++i) {
-        h = (h ^ bytes[i]) * 1099511628211ull;
-    }
-    return h;
-}
-
-// The wire basis cache, keyed by the inputs' content with the full inputs
-// compared on a hit. The runtime is serial, so no lock; the cache lives
-// in the geometry scratch instead of a process static, which changes no
-// answer (a rebuild is pure).
-std::shared_ptr<const RrGeoWireBasis>
-RrGeoCachedWireBasis(const RrGeoMoverParameters &p,
-                     const std::vector<int> &indices, size_t meshPoints,
-                     std::unordered_map<uint64_t, RrGeoWireBasisEntry> *cache,
-                     std::shared_ptr<const RrGeoWireBasisEntry> *last = nullptr)
-{
-    const size_t controlPoints = p.restPoints.size();
-    const auto matches = [&](const RrGeoWireBasisEntry &e) {
-        return e.order == p.curveOrder && e.controlPoints == controlPoints &&
-               e.meshPoints == meshPoints &&
-               !std::memcmp(&e.dropoff, &p.dropoffDistance, sizeof(double)) &&
-               e.knots.size() == p.curveKnots.size() &&
-               (e.knots.empty() ||
-                !std::memcmp(e.knots.data(), p.curveKnots.data(),
-                             e.knots.size() * sizeof(double))) &&
-               e.indices == indices &&
-               e.binds.size() == p.wireBindCoords.size() &&
-               std::equal(e.binds.begin(), e.binds.end(),
-                          p.wireBindCoords.cbegin(),
-                          [](const RrVec2f &a, const RrVec2f &b) {
-                              for (int axis = 0; axis < 2; ++axis) {
-                                  const float x = a[axis], y = b[axis];
-                                  if (std::memcmp(&x, &y, sizeof(float)))
-                                      return false;
-                              }
-                              return true;
-                          });
-    };
-    if (last && *last && matches(**last))
-        return (*last)->basis;
-    uint64_t h = 1469598103934665603ull;
-    if (!last) {
-        h = RrGeoHashBytes(h, p.wireBindCoords.data(),
-                           p.wireBindCoords.size() * sizeof(RrVec2f));
-        h = RrGeoHashBytes(h, indices.data(), indices.size() * sizeof(int));
-        h = RrGeoHashBytes(h, p.curveKnots.data(),
-                           p.curveKnots.size() * sizeof(double));
-        h = RrGeoHashBytes(h, &p.curveOrder, sizeof(p.curveOrder));
-        h = RrGeoHashBytes(h, &controlPoints, sizeof(controlPoints));
-        h = RrGeoHashBytes(h, &meshPoints, sizeof(meshPoints));
-        h = RrGeoHashBytes(h, &p.dropoffDistance, sizeof(p.dropoffDistance));
-    }
-    if (!last) {
-        const auto it = cache->find(h);
-        if (it != cache->end() && matches(it->second)) {
-            if (last)
-                *last = std::make_shared<const RrGeoWireBasisEntry>(it->second);
-            return it->second.basis;
-        }
-    }
-    auto basis = std::make_shared<RrGeoWireBasis>();
-    if (!RrGeoBuildWireBasis(p.wireBindCoords.data(), p.wireBindCoords.size(),
-                             meshPoints, indices, p.curveOrder, p.curveKnots,
-                             controlPoints, p.dropoffDistance, basis.get())) {
-        return nullptr;
-    }
-    RrGeoWireBasisEntry entry;
-    entry.binds.assign(p.wireBindCoords.cbegin(), p.wireBindCoords.cend());
-    entry.indices = indices;
-    entry.knots = p.curveKnots;
-    entry.order = p.curveOrder;
-    entry.controlPoints = controlPoints;
-    entry.meshPoints = meshPoints;
-    entry.dropoff = p.dropoffDistance;
-    entry.basis = basis;
-    if (!last && cache->size() > 512) {
-        cache->clear();
-    }
-    if (last)
-        *last = std::make_shared<const RrGeoWireBasisEntry>(entry);
-    if (!last)
-        (*cache)[h] = std::move(entry);
-    return basis;
-}
-
-RrMat4d
-RrGeoMeasureInSpace(const RrMat4d &transform, const RrMat4d &space)
-{
-    return RigExecMeasureInSpaceT(transform, space);
-}
-
-RrMat4d
-RrGeoMeasureInPosedSpace(const RrMat4d &transform, const RrMat4d &space)
-{
-    return RigExecMeasureInPosedSpaceT(transform, space);
-}
-
-RrVec3d
-RrGeoFrameScale(const RrMat4d &frame)
-{
-    return RigExecFrameScaleT<RrVec3d>(frame);
-}
-
-// Carries a transform-driven wire's two control polygons into the frame
-// its POINTS are already in. The USD-side twin is RigExecCarryWireCurves in
-// moverGraph.h: the applier adds posed(u) - rest(u), a difference computed
-// in the asset's uncarried frame and added to points a skin has already
-// carried by the master, so both polygons are transformed by the carry and
-// the difference becomes d * M_linear. NURBS evaluation commutes with an
-// affine map, so the bind table stays valid. Called only when a carry was
-// NAMED, and then in place of the scale-only correction, which the carry
-// already holds.
-void
-RrGeoCarryWireCurves(std::vector<RrVec3f> *rest, std::vector<RrVec3f> *posed,
-                     const RrMat4d &carry)
-{
-    for (RrVec3f &p : *rest) {
-        p = RrGeoToVec3f(carry.TransformAffine(RrGeoToVec3d(p)));
-    }
-    for (RrVec3f &p : *posed) {
-        p = RrGeoToVec3f(carry.TransformAffine(RrGeoToVec3d(p)));
-    }
-}
-
 // A plugin mover through the kernel the host installed. With none it is a
 // no-op -- Execute names it -- and the preceding points stand.
 bool
@@ -1870,10 +1547,8 @@ RrGeoApplyExternal(const RrGeoMoverParameters &p, std::vector<RrVec3f> *pts)
 bool
 RrGeoApplyRevisionKernel(
     int op, const RrGeoMoverParameters &p, std::vector<RrVec3f> *pts,
-    std::unordered_map<uint64_t, RrGeoWireBasisEntry> *wireCache, bool useSimd,
+    bool useSimd,
     RigExecSurfaceKernelCache<RrVec3f, RrVec3d> *surfaceCache = nullptr,
-    RigExecWireRestCache<RrVec3f, RrVec2f> *wireRestCache = nullptr,
-    std::shared_ptr<const RrGeoWireBasisEntry> *lastWireBasis = nullptr,
     const RrGeoDispatch *parallelSkin = nullptr)
 {
     switch (op) {
@@ -1889,36 +1564,6 @@ RrGeoApplyRevisionKernel(
     }
     case RrGeoOpBlendShape:
         return RrGeoApplyBlendShapeKernel(p, pts, surfaceCache);
-    case RrGeoOpWire: {
-        // The checks before anything is built or applied; the basis build
-        // and RrGeoApplyWire below make the rest of the decision's.
-        if (!RrGeoWireKernelPrefix(p, pts->size())) {
-            return false;
-        }
-        const RrGeoNurbsCurve rest{&p.restPoints, p.curveOrder, &p.curveKnots};
-        const RrGeoNurbsCurve posed{&p.auxPoints, p.curveOrder, &p.curveKnots};
-        if (RrGeoWireTakesSparseEnvelope(p.weights)) {
-            const RrGeoWeightPacket &w = p.weights;
-            const std::shared_ptr<const RrGeoWireBasis> basis =
-                RrGeoCachedWireBasis(p, w.Indices(), pts->size(), wireCache,
-                                     lastWireBasis);
-            if (!basis) {
-                return false;
-            }
-            return RrGeoApplyWireBasis(pts, *basis, w.Indices(), w.Values(),
-                                       p.restPoints, p.auxPoints);
-        }
-        // The runtime runs serially; a point range is an independent
-        // sub-problem, so the serial call is the parallel loop's answer.
-        const auto *restEvaluations =
-            wireRestCache
-                ? wireRestCache->Get(rest, p.wireBindCoords.data(),
-                                     p.wireBindCoords.size(), p.dropoffDistance)
-                : nullptr;
-        return RrGeoApplyWire(pts, rest, posed, p.wireBindCoords.data(),
-                              p.wireBindCoords.size(), p.dropoffDistance, 0,
-                              pts->size(), restEvaluations);
-    }
     case RrGeoOpRecomputeNormals:
     case RrGeoOpRecomputeExtent:
         return RrGeoApplyDerivedKernel(op, p, pts);
@@ -1936,10 +1581,8 @@ RrGeoApplyRevisionKernel(
 bool
 RrGeoRunRevisionKernel(
     int op, const RrGeoMoverParameters &p, std::vector<RrVec3f> *pts,
-    std::unordered_map<uint64_t, RrGeoWireBasisEntry> *wireCache, bool useSimd,
+    bool useSimd,
     RigExecSurfaceKernelCache<RrVec3f, RrVec3d> *surfaceCache = nullptr,
-    RigExecWireRestCache<RrVec3f, RrVec2f> *wireRestCache = nullptr,
-    std::shared_ptr<const RrGeoWireBasisEntry> *lastWireBasis = nullptr,
     const std::vector<float> *envelope = nullptr,
     const RrVec3f *source = nullptr, size_t sourceCount = 0,
     const RrGeoDispatch *parallelSkin = nullptr)
@@ -1951,9 +1594,8 @@ RrGeoRunRevisionKernel(
         pts->assign(source, source + sourceCount);
     }
     if (!RrGeoRevisionTakesSeparateBlend(op, p.weights)) {
-        return RrGeoApplyRevisionKernel(op, p, pts, wireCache, useSimd,
-                                        surfaceCache, wireRestCache,
-                                        lastWireBasis, parallelSkin);
+        return RrGeoApplyRevisionKernel(op, p, pts, useSimd, surfaceCache,
+                                        parallelSkin);
     }
 
     const bool fullStrengthEnvelope = RrGeoEnvelopeIsFullStrength(p.weights);
@@ -1962,8 +1604,8 @@ RrGeoRunRevisionKernel(
     if (!fullStrengthEnvelope && !source) {
         preceding = *pts;
     }
-    if (!RrGeoApplyRevisionKernel(op, p, pts, wireCache, useSimd, surfaceCache,
-                                  wireRestCache, lastWireBasis, parallelSkin)) {
+    if (!RrGeoApplyRevisionKernel(op, p, pts, useSimd, surfaceCache,
+                                  parallelSkin)) {
         return false;
     }
     if (pts->size() != precedingSize) {
@@ -2031,8 +1673,6 @@ struct RrGeometryScratch {
                  const RigExecWireExternalDeclaredInput *>
             leafSites;
         mutable RigExecSurfaceKernelCache<RrVec3f, RrVec3d> surfaceCache;
-        RigExecWireRestCache<RrVec3f, RrVec2f> wireRestCache;
-        std::shared_ptr<const RrGeoWireBasisEntry> lastWireBasis;
         RrGeoMoverParameters parameters;
         // A windowed revision's run, pointed at by parameters.window for
         // its kernel run alone.
@@ -2317,7 +1957,6 @@ struct RrGeometryScratch {
     // Per RevisionOut slot (chunk id), the chain and revision owning it, as
     // the file's chunk bases lay them out; Open state. {-1, -1}: none.
     std::vector<std::pair<int32_t, int32_t>> chunkOwner;
-    std::unordered_map<uint64_t, RrGeoWireBasisEntry> wireBasis;
     std::vector<std::shared_ptr<const RrGeoSkinTopology>> compiledRigTopologies;
     std::vector<std::shared_ptr<const RrGeoSkinTopology>>
         compiledRigPartitionTopologies;
@@ -4348,176 +3987,6 @@ RrGeoAssembleBlendShape(const RrGeoAssembleInputs &in,
 }
 
 void
-RrGeoAssembleWire(const RrGeoAssembleInputs &in, RrGeoMoverParameters *params)
-{
-    RrGeoReadBindingVec3fArray(
-        in, RrGeoBindingRead(in, RrGeoBindDriverCurvePoints, true),
-        &params->restPoints);
-    if (in.wire->binding->driverTransformCount > 0) {
-        const size_t t = size_t(in.wire->binding->driverTransformCount);
-        const size_t s = size_t(in.wire->binding->driverSpaceCount);
-        const size_t bt = size_t(in.wire->binding->driverBaseTransformCount);
-        // Every operation but a skin assembles against the folded table.
-        const std::vector<RrMat4d> &table = in.rev->influences;
-        if (table.size() < t + s + bt) {
-            return;
-        }
-        const size_t bs = table.size() - t - s - bt;
-        std::vector<float> weights, baseWeights;
-        RrGeoReadFloatArray(in.program, in.scratch,
-                            RrGeoAttrRead(in, RrGeoAttrDriverWeights),
-                            &weights);
-        RrGeoReadFloatArray(in.program, in.scratch,
-                            RrGeoAttrRead(in, RrGeoAttrDriverBaseWeights),
-                            &baseWeights);
-        const auto pick = [](size_t count, size_t j) {
-            return count <= 1 ? size_t(0) : j % count;
-        };
-        // Which frame the points this wire moves are already in, exactly as
-        // RigExecAssembleParameters reads it: "posed" is a wire that runs
-        // after the skin on its target, "rest" -- the fallback -- one that
-        // runs before it. See rigExec:pointFrame in the schema.
-        const bool posedPoints =
-            RrGeoReadToken(in.program, in.scratch,
-                           RrGeoAttrRead(in, RrGeoAttrPointFrame),
-                           "rest") == "posed";
-        // Which frame the driver's offset from its space is applied in,
-        // exactly as RigExecAssembleParameters reads it: "local" (the
-        // fallback) is T * S^-1, "posed" conjugates that into the space's
-        // current frame. Both tokens are recorded reads, so the runtime
-        // sees what the bake saw.
-        const bool posedDelta =
-            RrGeoReadToken(in.program, in.scratch,
-                           RrGeoAttrRead(in, RrGeoAttrDriverDeltaFrame),
-                           "local") == "posed";
-        // MEASURE THE OFFSET IN THE ASSET'S OWN UNITS, and carry only the
-        // finished displacement out of them. The curve, its bind distances
-        // and the mesh rest points are authored at the asset's scale, while
-        // the driver's offset from its space arrives in whatever scale that
-        // space is in: under a master scaled to two the offset is twice as
-        // long while the curve it moves has not grown. A space nothing has
-        // scaled measures one, so both corrections vanish and an unscaled
-        // rig is untouched, and so is a wire that asks for neither posed
-        // frame.
-        // Each selected driver/space pair is measured once per assembly call.
-        struct _RrMeasuredWirePair {
-            size_t driver;
-            size_t space;
-            RrMat4d m;
-            RrVec3d scale;
-        };
-        std::vector<_RrMeasuredWirePair> measuredCache;
-        const auto measured = [&](size_t first, size_t count, size_t spaceFirst,
-                                  size_t spaceCount, size_t j,
-                                  RrVec3d *spaceScale) {
-            const size_t ti = first + pick(count, j);
-            if (spaceCount == 0) {
-                return table[ti];
-            }
-            const size_t si = spaceFirst + pick(spaceCount, j);
-            for (const _RrMeasuredWirePair &hit : measuredCache) {
-                if (hit.driver == ti && hit.space == si) {
-                    if (spaceScale) {
-                        *spaceScale = hit.scale;
-                    }
-                    return hit.m;
-                }
-            }
-            RrMat4d m = table[ti];
-            RrMat4d space = table[si];
-            const RrVec3d k = RrGeoFrameScale(space);
-            // Only for a wire that asked for a posed frame: one that
-            // did not keeps the plain measurement bit for bit, as
-            // RigExecMeasureWireDriver decides it.
-            if ((posedPoints || posedDelta) && k != RrVec3d(1.0, 1.0, 1.0)) {
-                RrMat4d unscale(1.0);
-                unscale.SetScale(RrVec3d(1.0 / k[0], 1.0 / k[1], 1.0 / k[2]));
-                m = m * unscale;
-                space = space * unscale;
-            }
-            m = posedDelta ? RrGeoMeasureInPosedSpace(m, space)
-                           : RrGeoMeasureInSpace(m, space);
-            if (spaceScale) {
-                *spaceScale = k;
-            }
-            measuredCache.push_back({ti, si, m, k});
-            return m;
-        };
-        // With rigExec:space named the displacement is carried out by the
-        // rig's whole rest->pose map instead of by the space's scale alone:
-        // both polygons are transformed by the carry after the loop, and
-        // the scale-only correction is NOT applied beside it, exactly as
-        // RigExecAssembleParameters decides it. See RrGeoCarryWireCurves.
-        const bool carried = posedPoints && in.rev->haveCarry;
-        params->auxPoints.resize(params->restPoints.size());
-        for (size_t j = 0; j < params->restPoints.size(); ++j) {
-            RrVec3f &rest = params->restPoints[j];
-            // The base motion cancels out of the displacement -- both
-            // curves carry it -- so it stays in the asset's units with the
-            // rest curve it moves.
-            if (bt > 0) {
-                const RrMat4d b =
-                    measured(t + s, bt, t + s + bt, bs, j, nullptr);
-                const float wb = baseWeights.empty()
-                                     ? 1.0f
-                                     : baseWeights[pick(baseWeights.size(), j)];
-                const RrVec3f moved =
-                    RrGeoToVec3f(b.TransformAffine(RrGeoToVec3d(rest)));
-                rest = rest + (moved - rest) * wb;
-            }
-            RrVec3d scale(1.0, 1.0, 1.0);
-            const RrMat4d m = measured(0, t, t, s, j, &scale);
-            const float w =
-                weights.empty() ? 1.0f : weights[pick(weights.size(), j)];
-            const RrVec3f moved =
-                RrGeoToVec3f(m.TransformAffine(RrGeoToVec3d(rest)));
-            RrVec3f displacement = (moved - rest) * w;
-            if (posedPoints && !carried) {
-                displacement = RrVec3f(displacement[0] * float(scale[0]),
-                                       displacement[1] * float(scale[1]),
-                                       displacement[2] * float(scale[2]));
-            }
-            params->auxPoints[j] = rest + displacement;
-        }
-        if (carried) {
-            RrGeoCarryWireCurves(&params->restPoints, &params->auxPoints,
-                                 in.rev->carry);
-        }
-    } else {
-        // A curve-driven wire's posed polygon comes from its own chain, so
-        // there is no uncarried delta to carry: a named space is left alone.
-        RrGeoReadBindingVec3fArray(
-            in, RrGeoBindingRead(in, RrGeoBindDriverCurvePoints, false),
-            &params->auxPoints);
-    }
-    {
-        std::vector<int> order;
-        RrGeoReadIntArray(in.program, in.scratch,
-                          RrGeoBindingRead(in, RrGeoBindDriverCurveOrder, true),
-                          &order);
-        if (!order.empty()) {
-            params->curveOrder = order[0];
-        }
-    }
-    RrGeoReadDoubleArray(in.program, in.scratch,
-                         RrGeoBindingRead(in, RrGeoBindDriverCurveKnots, true),
-                         &params->curveKnots);
-    params->dropoffDistance = double(
-        RrGeoReadFloat(in.program, in.scratch,
-                       RrGeoAttrRead(in, RrGeoAttrDropoffDistance), 0.0f));
-    if (in.wire->binding->bindCoords != 0) {
-        RrGeoReadVec2fArray(in.program, in.scratch,
-                            RrGeoBindingRead(in, RrGeoBindBindCoords),
-                            &params->wireBindCoords);
-    }
-    const RrGeoNurbsCurve rest{&params->restPoints, params->curveOrder,
-                               &params->curveKnots};
-    params->valid = rest.IsValid() &&
-                    params->auxPoints.size() == params->restPoints.size() &&
-                    !params->wireBindCoords.empty();
-}
-
-void
 RrGeoAssembleDerived(const RrGeoAssembleInputs &in, std::vector<RrVec3f> &&base,
                      bool recomputeExtent, RrGeoMoverParameters *params)
 {
@@ -4722,16 +4191,13 @@ RrGeoAssembleRevision(const RrGeoAssembleInputs &in)
         return params;
     }
     std::vector<RrVec3f> base;
-    if (op != RrGeoOpMatrix && op != RrGeoOpSkin && op != RrGeoOpWire &&
-        in.basePoints && in.basePointCount > 0) {
+    if (op != RrGeoOpMatrix && op != RrGeoOpSkin && in.basePoints &&
+        in.basePointCount > 0) {
         base.assign(in.basePoints, in.basePoints + in.basePointCount);
     }
     switch (op) {
     case RrGeoOpBlendShape:
         RrGeoAssembleBlendShape(in, base, &params);
-        break;
-    case RrGeoOpWire:
-        RrGeoAssembleWire(in, &params);
         break;
     case RrGeoOpRecomputeNormals:
         RrGeoAssembleDerived(in, std::move(base), false, &params);
@@ -5886,7 +5352,7 @@ struct RrChainState {
         Revision &rev = revisionAt(chain, revision);
         return int(RrGeoRevisionKernelAcceptance(
             int(wireAt(chain, revision).op), rev.parameters,
-            chainAt(chain).lastBase.size(), &rev.envelopeOk));
+            chainAt(chain).lastBase.size()));
     }
     int skinRevisionAcceptance(size_t chain, size_t revision)
     {
@@ -6554,11 +6020,10 @@ struct RrChainState {
                    RrGeoApplyDerivedKernel(int(wire.op), derivedParameters,
                                            values, d.lastBase.size());
         }
-        return RrGeoRunRevisionKernel(
-            int(wire.op), derivedParameters, values, &scratch->wireBasis,
-            program->geoSettings.useSimd, &rev.surfaceCache, &rev.wireRestCache,
-            &rev.lastWireBasis, nullptr, nullptr, 0,
-            RrGeoSkinMaySplit(program));
+        return RrGeoRunRevisionKernel(int(wire.op), derivedParameters, values,
+                                      program->geoSettings.useSimd,
+                                      &rev.surfaceCache, nullptr, nullptr, 0,
+                                      RrGeoSkinMaySplit(program));
     }
     void derivedLastBasePoints(size_t chain, size_t derived,
                                std::vector<RrVec3f> *values)
@@ -6743,9 +6208,8 @@ RrChainState::runSingleChunk(size_t chain, size_t revision, int32_t part)
                 rev.parameters.window = &rev.windowRun;
             }
             chunk.ok = RrGeoRunRevisionKernel(
-                int(wire.op), rev.parameters, &rev.stagingOutput,
-                &scratch->wireBasis, useSimd, &rev.surfaceCache,
-                &rev.wireRestCache, &rev.lastWireBasis,
+                int(wire.op), rev.parameters, &rev.stagingOutput, useSimd,
+                &rev.surfaceCache,
                 !rev.fullStrength && rev.envelopeOk ? &rev.envelope : nullptr,
                 count > 0 ? points : nullptr, count,
                 RrGeoSkinMaySplit(program));
@@ -7025,7 +6489,6 @@ RrOpParametersKey(std::string *key, const RrGeoMoverParameters &p, bool content)
     RrOpBytes(key, p.radialWeight);
     RrOpBytes(key, p.blendDeltas);
     RrOpBytes(key, p.blendSurfaceFrame);
-    RrOpBytes(key, p.referenceVolume);
     RrOpBytes(key, p.strength);
     RrOpBytes(key, p.mushIterations);
     RrOpBytes(key, p.mushStep);
@@ -7038,11 +6501,6 @@ RrOpParametersKey(std::string *key, const RrGeoMoverParameters &p, bool content)
     RrOpBytes(key, p.auxPointsB);
     RrOpBytes(key, p.restPoints);
     RrOpBytes(key, p.divisions);
-    RrOpBytes(key, p.bindCoords);
-    RrOpBytes(key, p.wireBindCoords);
-    RrOpBytes(key, p.curveOrder);
-    RrOpBytes(key, p.curveKnots);
-    RrOpBytes(key, p.dropoffDistance);
     RrOpBytes(key, p.widths);
     RrOpBytes(key, p.normalsPerCorner);
     RrOpBytes(key, p.normalsLeftHanded);
@@ -7073,8 +6531,6 @@ RrOpParametersKey(std::string *key, const RrGeoMoverParameters &p, bool content)
     RrOpBytes(key, p.weights.Indices());
     RrOpBytes(key, p.weights.defaultWeight);
     RrOpBytes(key, p.weights.valid);
-    RrOpBytes(key, p.frames.frames);
-    RrOpBytes(key, p.frames.rests);
     // The extended deformer settings (format 21).
     RrOpBytes(key, p.mushSettings.smoothing);
     RrOpBytes(key, p.mushSettings.frameTransport);
@@ -7082,13 +6538,6 @@ RrOpParametersKey(std::string *key, const RrGeoMoverParameters &p, bool content)
     RrOpBytes(key, p.mushSettings.edges);
     RrOpBytes(key, p.mushSettings.onlySmooth);
     RrOpBytes(key, p.mushComputationToTarget);
-    RrOpBytes(key, p.surfaceSettings.mode);
-    RrOpBytes(key, p.surfaceSettings.offset);
-    RrOpBytes(key, p.surfaceSettings.mask);
-    RrOpBytes(key, p.surfaceSettings.triangles);
-    RrOpBytes(key, p.targetToSurface);
-    RrOpBytes(key, p.surfaceToTarget);
-    RrOpBytes(key, p.surfaceToMetric);
     RrOpBytes(key, p.latticeSettings.regularGrid);
     RrOpBytes(key, p.latticeSettings.interpolation);
     RrOpBytes(key, p.latticeSettings.origin);
@@ -8089,9 +7538,8 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
             program, scratch,
             RrGeoBindingRead(rev, RrGeoBindDriverCurveOrder, true),
             &rev.lookedUpOrder);
-        return put(int32_t(rev.lookedUpOrder.empty()
-                               ? RrGeoMoverParameters().curveOrder
-                               : rev.lookedUpOrder[0]));
+        return put(
+            int32_t(rev.lookedUpOrder.empty() ? 0 : rev.lookedUpOrder[0]));
     case Read::WireKnots:
         RrGeoReadDoubleArray(
             program, scratch,
