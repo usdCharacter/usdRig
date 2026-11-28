@@ -1,10 +1,12 @@
 #include "rigExecOps/deform/projectorOps.h"
 
+#include "rigExecOps/authoring.h"
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/internalOps.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecMath/normalsLayoutKernel.h"
 #include "rigExecMath/surfaceProjectorKernel.h"
+#include "rigExecSchema/schemaNames.h"
 
 #include <cstdint>
 #include <iterator>
@@ -294,6 +296,9 @@ const rigExec::RigExecPortDesc kDialPorts[] = {
     {&ShaderDialsOut(), &rigExecStd::Mat4dType(), kRigExecPortOutput, "out"},
 };
 
+constexpr rigExec::RigExecSchemaInfo kProjectorSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecSurfaceProjector);
+
 const rigExec::RigExecOpDesc kProjectorDesc = [] {
     rigExec::RigExecOpDesc d = ProjectorDesc(
         "SurfaceProjector", kProjectorPorts, std::size(kProjectorPorts),
@@ -304,6 +309,7 @@ const rigExec::RigExecOpDesc kProjectorDesc = [] {
     d.payloadValues = &ProjectorValues;
     d.validate = &CheckProjector;
     d.state = StateOf<ProjectorState>();
+    d.schema = &kProjectorSchema;
     return d;
 }();
 

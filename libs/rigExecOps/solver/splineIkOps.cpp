@@ -1,11 +1,12 @@
 #include "rigExecOps/solver/splineIkOps.h"
 
 #include "rigExecOps/fieldIo.h"
-#include "rigExecOps/internalOps.h"
+#include "rigExecOps/authoring.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecMath/splineIkKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/dualQuatMath.h"
+#include "rigExecSchema/schemaNames.h"
 
 #include <array>
 #include <iterator>
@@ -186,6 +187,29 @@ using rigExec::kRigExecPortOptional;
 using rigExec::kRigExecPortOutput;
 constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
 
+namespace names = rigExec::SchemaAttrText;
+using authoring::Authored;
+
+constexpr rigExec::RigExecSchemaInfo kSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecSplineIk);
+
+const double kZero = 0.0;
+const double kHalf = 0.5;
+const double kOne = 1.0;
+const RigExecArray<double> kNoWeights;
+const rigExec::RigExecPropertyInfo kVolumeWeights = authoring::WithType(
+    authoring::Uniform(names::rigExecVolumeWeights, &kNoWeights), "float[]");
+const rigExec::RigExecPropertyInfo kPreserveVolume =
+    authoring::Property(names::inputsPreserveVolume, &kOne);
+const rigExec::RigExecPropertyInfo kMidFollow =
+    authoring::Property(names::inputsMidFollowWeight, &kHalf);
+const rigExec::RigExecPropertyInfo kRoll =
+    authoring::Property(names::inputsRoll, &kZero);
+const rigExec::RigExecPropertyInfo kTwist =
+    authoring::Property(names::inputsTwist, &kZero);
+const rigExec::RigExecPropertyInfo kMinLengthRatio =
+    authoring::Property(names::inputsMinLengthRatio, &kZero);
+
 const rigExec::RigExecPortDesc kPorts[] = {
     {&SplineIkRestJoints(), &rigExecRig::PointFrameList(), kRigExecPortInput,
      "restJoints"},
@@ -198,16 +222,22 @@ const rigExec::RigExecPortDesc kPorts[] = {
     {&SplineIkRoot(), &rigExecRig::PointFrameType(), kRigExecPortInput, "root"},
     {&SplineIkMid(), &rigExecRig::PointFrameType(), kRigExecPortInput, "mid"},
     {&SplineIkEnd(), &rigExecRig::PointFrameType(), kRigExecPortInput, "end"},
-    {&SplineIkVolumeWeights(), &rigExecStd::DoubleArray(), kOptional,
-     "volumeWeights"},
-    {&SplineIkPreserveVolume(), &rigExecStd::DoubleType(), kOptional,
-     "preserveVolume"},
-    {&SplineIkMidFollow(), &rigExecStd::DoubleType(), kOptional,
-     "midFollowWeight"},
-    {&SplineIkRoll(), &rigExecStd::DoubleType(), kOptional, "roll"},
-    {&SplineIkTwist(), &rigExecStd::DoubleType(), kOptional, "twist"},
-    {&SplineIkMinLengthRatio(), &rigExecStd::DoubleType(), kOptional,
-     "minLengthRatio"},
+    Authored({&SplineIkVolumeWeights(), &rigExecStd::DoubleArray(), kOptional,
+              "volumeWeights"},
+             kVolumeWeights),
+    Authored({&SplineIkPreserveVolume(), &rigExecStd::DoubleType(), kOptional,
+              "preserveVolume"},
+             kPreserveVolume),
+    Authored({&SplineIkMidFollow(), &rigExecStd::DoubleType(), kOptional,
+              "midFollowWeight"},
+             kMidFollow),
+    Authored({&SplineIkRoll(), &rigExecStd::DoubleType(), kOptional, "roll"},
+             kRoll),
+    Authored({&SplineIkTwist(), &rigExecStd::DoubleType(), kOptional, "twist"},
+             kTwist),
+    Authored({&SplineIkMinLengthRatio(), &rigExecStd::DoubleType(), kOptional,
+              "minLengthRatio"},
+             kMinLengthRatio),
     {&SplineIkOut(), &rigExecRig::PointFrameArrayType(), kRigExecPortOutput,
      "out", rigExec::RigExecOutputBound::Input, &SplineIkRestJoints()},
     {&SplineIkOutRests(), &rigExecRig::PointLandmarksList(), kOptional,
@@ -231,7 +261,7 @@ const rigExec::RigExecOpDesc kDesc = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "SplineIk";
-    d.schema = &internalOps::kSplineIk;
+    d.schema = &kSchema;
     d.ports = kPorts;
     d.portCount = std::size(kPorts);
     d.runBatch = &RunSplineIk;

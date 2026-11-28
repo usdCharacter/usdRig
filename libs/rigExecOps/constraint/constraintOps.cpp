@@ -2,6 +2,9 @@
 
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/opIo.h"
+#include "rigExecOps/internalOps.h"
+#include "rigExecOps/authoring.h"
+#include "rigExecSchema/schemaNames.h"
 #include "rigExecMath/constraintKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/dualQuatMath.h"
@@ -645,13 +648,33 @@ using rigExec::kRigExecPortOptional;
 using rigExec::kRigExecPortOutput;
 constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
 
+namespace types = rigExec::SchemaTypeName;
+
+const RigExecArray<double> kNoSourceWeights;
+const rigExec::RigExecPropertyInfo kSourceWeights = authoring::WithType(
+    authoring::Property(rigExec::SchemaAttrText::inputsSourceWeights,
+                        &kNoSourceWeights),
+    "float[]");
+constexpr rigExec::RigExecSchemaInfo kPositionSchema =
+    authoring::HandAuthored(types::RigExecPositionConstraint);
+constexpr rigExec::RigExecSchemaInfo kRotationSchema =
+    authoring::HandAuthored(types::RigExecRotationConstraint);
+constexpr rigExec::RigExecSchemaInfo kScaleSchema =
+    authoring::HandAuthored(types::RigExecScaleConstraint);
+constexpr rigExec::RigExecSchemaInfo kParentSchema =
+    authoring::HandAuthored(types::RigExecParentConstraint);
+constexpr rigExec::RigExecSchemaInfo kAimSchema =
+    authoring::HandAuthored(types::RigExecAimConstraint);
+
 const rigExec::RigExecPortDesc kPositionPorts[] = {
     {&PositionConstraintIn(), &rigExecRig::PointFrameType(), kRigExecPortInput,
      "in"},
     {&PositionConstraintSources(), &rigExecRig::PointFrameArrayType(),
      kRigExecPortInput, "sources"},
-    {&PositionConstraintSourceWeights(), &rigExecStd::DoubleArray(), kOptional,
-     "sourceWeights"},
+    authoring::Authored({&PositionConstraintSourceWeights(),
+                         &rigExecStd::DoubleArray(), kOptional,
+                         "sourceWeights"},
+                        kSourceWeights),
     {&PositionConstraintWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
      "weight"},
     {&PositionConstraintOffset(), &rigExecStd::Vec3dType(), kOptional,
@@ -667,8 +690,10 @@ const rigExec::RigExecPortDesc kRotationPorts[] = {
      "in"},
     {&RotationConstraintSources(), &rigExecRig::PointFrameArrayType(),
      kRigExecPortInput, "sources"},
-    {&RotationConstraintSourceWeights(), &rigExecStd::DoubleArray(), kOptional,
-     "sourceWeights"},
+    authoring::Authored({&RotationConstraintSourceWeights(),
+                         &rigExecStd::DoubleArray(), kOptional,
+                         "sourceWeights"},
+                        kSourceWeights),
     {&RotationConstraintWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
      "weight"},
     {&RotationConstraintSpace(), &rigExecStd::Mat4dType(), kOptional, "space"},
@@ -685,8 +710,10 @@ const rigExec::RigExecPortDesc kScalePorts[] = {
      "in"},
     {&ScaleConstraintSources(), &rigExecRig::PointFrameArrayType(),
      kRigExecPortInput, "sources"},
-    {&ScaleConstraintSourceWeights(), &rigExecStd::DoubleArray(), kOptional,
-     "sourceWeights"},
+    authoring::Authored({&ScaleConstraintSourceWeights(),
+                         &rigExecStd::DoubleArray(), kOptional,
+                         "sourceWeights"},
+                        kSourceWeights),
     {&ScaleConstraintWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
      "weight"},
     {&ScaleConstraintOffset(), &rigExecStd::Vec3dType(), kOptional, "offset"},
@@ -700,8 +727,10 @@ const rigExec::RigExecPortDesc kParentPorts[] = {
      "in"},
     {&ParentConstraintSources(), &rigExecRig::PointFrameArrayType(),
      kRigExecPortInput, "sources"},
-    {&ParentConstraintSourceWeights(), &rigExecStd::DoubleArray(), kOptional,
-     "sourceWeights"},
+    authoring::Authored({&ParentConstraintSourceWeights(),
+                         &rigExecStd::DoubleArray(), kOptional,
+                         "sourceWeights"},
+                        kSourceWeights),
     {&ParentConstraintWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
      "weight"},
     {&ParentConstraintSpace(), &rigExecStd::Mat4dType(), kOptional, "space"},
@@ -735,28 +764,36 @@ const rigExec::RigExecPortDesc kAimPorts[] = {
      "out"},
     {&AimConstraintSources(), &rigExecRig::PointFrameArrayType(), kOptional,
      "sources"},
-    {&AimConstraintSourceWeights(), &rigExecStd::DoubleArray(), kOptional,
-     "sourceWeights"},
+    authoring::Authored({&AimConstraintSourceWeights(),
+                         &rigExecStd::DoubleArray(), kOptional,
+                         "sourceWeights"},
+                        kSourceWeights),
 };
 
-const rigExec::RigExecOpDesc kPositionDesc =
+const rigExec::RigExecOpDesc kPositionDesc = internalOps::WithSchema(
     ConstraintDesc("PositionConstraint", kPositionPorts,
-                   std::size(kPositionPorts), &RunPosition, &CheckPosition);
+                   std::size(kPositionPorts), &RunPosition, &CheckPosition),
+    kPositionSchema);
 
-const rigExec::RigExecOpDesc kRotationDesc =
+const rigExec::RigExecOpDesc kRotationDesc = internalOps::WithSchema(
     ConstraintDesc("RotationConstraint", kRotationPorts,
-                   std::size(kRotationPorts), &RunRotation, &CheckRotation);
+                   std::size(kRotationPorts), &RunRotation, &CheckRotation),
+    kRotationSchema);
 
-const rigExec::RigExecOpDesc kScaleDesc =
+const rigExec::RigExecOpDesc kScaleDesc = internalOps::WithSchema(
     ConstraintDesc("ScaleConstraint", kScalePorts, std::size(kScalePorts),
-                   &RunScale, &CheckScale);
+                   &RunScale, &CheckScale),
+    kScaleSchema);
 
-const rigExec::RigExecOpDesc kParentDesc =
+const rigExec::RigExecOpDesc kParentDesc = internalOps::WithSchema(
     ConstraintDesc("ParentConstraint", kParentPorts, std::size(kParentPorts),
-                   &RunParent, &CheckParent);
+                   &RunParent, &CheckParent),
+    kParentSchema);
 
-const rigExec::RigExecOpDesc kAimDesc = ConstraintDesc(
-    "AimConstraint", kAimPorts, std::size(kAimPorts), &RunAim, &CheckAim);
+const rigExec::RigExecOpDesc kAimDesc = internalOps::WithSchema(
+    ConstraintDesc("AimConstraint", kAimPorts, std::size(kAimPorts), &RunAim,
+                   &CheckAim),
+    kAimSchema);
 
 } // namespace
 

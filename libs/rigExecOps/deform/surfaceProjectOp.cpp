@@ -4,6 +4,8 @@
 #include "rigExecOps/deform/weightPacket.h"
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/opIo.h"
+#include "rigExecOps/authoring.h"
+#include "rigExecSchema/schemaNames.h"
 
 #include <algorithm>
 #include <cmath>
@@ -372,10 +374,14 @@ const rigExec::RigExecPortDesc kPorts[] = {
      "targetFrame"},
 };
 
+constexpr rigExec::RigExecSchemaInfo kSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecSurfaceProjector);
+
 const rigExec::RigExecOpDesc kDesc = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "SurfaceProject";
+    d.schema = &kSchema;
     d.ports = kPorts;
     d.portCount = std::size(kPorts);
     d.validate = &Check;

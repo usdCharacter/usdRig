@@ -1,9 +1,10 @@
 #include "rigExecOps/solver/skeleton2dOps.h"
 
-#include "rigExecOps/internalOps.h"
+#include "rigExecOps/authoring.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecOps/payloadIo.h"
 #include "rigExecRigTypes/rigTypes.h"
+#include "rigExecSchema/schemaNames.h"
 
 #include <iterator>
 #include <memory>
@@ -305,11 +306,14 @@ Load(Reader &r, Skeleton2dPayload &p)
     payloadIo::GetList(r, p.groupMembers);
 }
 
+constexpr rigExec::RigExecSchemaInfo kSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecSkeleton2d);
+
 const rigExec::RigExecOpDesc kDesc = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "Skeleton2d";
-    d.schema = &internalOps::kSkeleton2d;
+    d.schema = &kSchema;
     d.ports = kPorts;
     d.portCount = std::size(kPorts);
     d.run = &RunSkeleton2d;

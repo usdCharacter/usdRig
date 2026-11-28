@@ -3,6 +3,8 @@
 #include "rigExecOps/constraint/spaceSwitchFields.h"
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/internalOps.h"
+#include "rigExecOps/authoring.h"
+#include "rigExecSchema/schemaNames.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecEvalCore/pose.h"
 #include "rigExecMath/avarScale.h"
@@ -1327,11 +1329,22 @@ PoseInterpolatorValuesOf(const void *payload, RigExecFieldValues &out)
     SetList(out, kMapUnclampedCount, p.mapUnclamped);
 }
 
+constexpr rigExec::RigExecSchemaInfo kPoseInterpolatorSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecPoseInterpolator);
+const bool kNoTranslation = false;
+const bool kAllowNegativeByDefault = true;
+const rigExec::RigExecPropertyInfo kEnableTranslationProperty =
+    authoring::Property(rigExec::SchemaAttrText::rigExecEnableTranslation,
+                        &kNoTranslation);
+const rigExec::RigExecPropertyInfo kAllowNegativeProperty =
+    authoring::Property(rigExec::SchemaAttrText::rigExecAllowNegativeWeights,
+                        &kAllowNegativeByDefault);
+
 const rigExec::RigExecFieldDesc kPoseInterpolatorFields[] = {
     Enum("solve", PoseSolve::Maps),
     Value("poseCount", rigExecStd::UInt64Type()),
-    Flag("enableTranslation"),
-    Flag("allowNegativeWeights"),
+    authoring::Authored(Flag("enableTranslation"), kEnableTranslationProperty),
+    authoring::Authored(Flag("allowNegativeWeights"), kAllowNegativeProperty),
     Count("extraParentCount"),
     Items("extraParents", rigExecStd::BoolType(), kExtraParentCount),
     Count("rbfPoseCount"),
@@ -1413,6 +1426,7 @@ const rigExec::RigExecOpDesc kPoseInterpolatorDesc = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "PoseInterpolator";
+    d.schema = &kPoseInterpolatorSchema;
     d.ports = kPoseInterpolatorPorts;
     d.portCount = std::size(kPoseInterpolatorPorts);
     d.runBatch = &RunPoseInterpolator;

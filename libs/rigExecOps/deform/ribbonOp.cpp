@@ -1,11 +1,13 @@
 #include "rigExecOps/deform/ribbonOp.h"
 
 #include "rigExecOps/deform/weightPacket.h"
+#include "rigExecOps/authoring.h"
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/internalOps.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecMath/ribbonKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
+#include "rigExecSchema/schemaNames.h"
 #include "rigExecMath/dualQuatMath.h"
 
 #include <algorithm>
@@ -313,6 +315,9 @@ const rigExec::RigExecPortDesc kGuidePorts[] = {
     {&GuidePointsWritten(), &rigExecStd::IntArray(), kOptional, "written"},
 };
 
+constexpr rigExec::RigExecSchemaInfo kRibbonSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecCurveMover);
+
 const rigExec::RigExecOpDesc kRibbonDesc = [] {
     rigExec::RigExecOpDesc d =
         FrameDesc("Ribbon", kPorts, std::size(kPorts), nullptr, &CheckRibbon,
@@ -321,6 +326,7 @@ const rigExec::RigExecOpDesc kRibbonDesc = [] {
     d.range.prepare = &PrepareRibbon;
     d.range.run = &RibbonRange;
     d.state = StateOf<RibbonState>();
+    d.schema = &kRibbonSchema;
     return d;
 }();
 

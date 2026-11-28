@@ -5,6 +5,8 @@
 #include "rigExecMath/surfaceKernelCache.h"
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/opIo.h"
+#include "rigExecOps/authoring.h"
+#include "rigExecSchema/schemaNames.h"
 
 #include <algorithm>
 #include <array>
@@ -488,10 +490,14 @@ const rigExec::RigExecPortDesc kPorts[] = {
     {&LatticeTargetFrame(), &rigExecStd::Mat4dType(), kOptional, "targetFrame"},
 };
 
+constexpr rigExec::RigExecSchemaInfo kSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecLatticeMover);
+
 const rigExec::RigExecOpDesc kDesc = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "Lattice";
+    d.schema = &kSchema;
     d.ports = kPorts;
     d.portCount = std::size(kPorts);
     d.validate = &Validate;

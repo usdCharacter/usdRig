@@ -3,6 +3,8 @@
 #include "rigExecGraph/windowHistory.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecOps/payloadIo.h"
+#include "rigExecOps/authoring.h"
+#include "rigExecSchema/schemaNames.h"
 
 #include <algorithm>
 #include <cmath>
@@ -276,10 +278,14 @@ Load(Reader &r, ClothPayload &p)
         r.Fail("not a cloth compiled rig");
 }
 
+constexpr rigExec::RigExecSchemaInfo kSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecClothMover);
+
 const rigExec::RigExecOpDesc kDesc = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "Cloth";
+    d.schema = &kSchema;
     d.ports = kPorts;
     d.portCount = std::size(kPorts);
     d.range.plan = &Plan;

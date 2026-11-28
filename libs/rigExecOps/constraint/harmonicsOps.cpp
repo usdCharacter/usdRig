@@ -3,6 +3,8 @@
 #include "rigExecGraph/windowHistory.h"
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/opIo.h"
+#include "rigExecOps/authoring.h"
+#include "rigExecSchema/schemaNames.h"
 #include "rigExecRigTypes/rigTypes.h"
 
 #include <cmath>
@@ -234,10 +236,16 @@ using rigExec::kRigExecPortInput;
 using rigExec::kRigExecPortOptional;
 using rigExec::kRigExecPortOutput;
 
+constexpr rigExec::RigExecSchemaInfo kSchema = authoring::HandAuthored(
+    rigExec::SchemaTypeName::RigExecHarmonicsConstraint);
+const rigExec::RigExecPropertyInfo kSpace =
+    authoring::Relationship(rigExec::SchemaAttrText::rigExecSpace);
+
 const rigExec::RigExecPortDesc kPorts[] = {
     {&HarmonicsIn(), &rigExecRig::PointFrameType(), kRigExecPortInput, "in"},
-    {&HarmonicsSpace(), &rigExecStd::Mat4dType(),
-     kRigExecPortInput | kRigExecPortOptional, "space"},
+    authoring::Authored({&HarmonicsSpace(), &rigExecStd::Mat4dType(),
+                         kRigExecPortInput | kRigExecPortOptional, "space"},
+                        kSpace),
     {&HarmonicsEnabled(), &rigExecStd::BoolType(), kRigExecPortInput,
      "enabled"},
     {&HarmonicsWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
@@ -280,6 +288,7 @@ const rigExec::RigExecOpDesc kDesc = [] {
     rigExec::RigExecOpDesc op;
     op.nameSpace = "rig";
     op.name = "Harmonics";
+    op.schema = &kSchema;
     op.ports = kPorts;
     op.portCount = std::size(kPorts);
     op.runBatch = &RunHarmonics;

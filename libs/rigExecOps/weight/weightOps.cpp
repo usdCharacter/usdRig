@@ -990,8 +990,17 @@ FieldDesc(const char *name, const RigExecPortDesc *ports, size_t count,
     return d;
 }
 
-const rigExec::RigExecOpDesc kSphere = FieldDesc(
-    "SphereWeight", kSpherePorts, std::size(kSpherePorts), &RunSphereWeight);
+constexpr rigExec::RigExecSchemaInfo kSphereSchema =
+    authoring::HandAuthored(types::RigExecSphereWeight);
+constexpr rigExec::RigExecSchemaInfo kCurveSchema =
+    authoring::HandAuthored(types::RigExecCurveWeight);
+constexpr rigExec::RigExecSchemaInfo kVolumeSchema =
+    authoring::HandAuthored(types::RigExecVolumeWeight);
+
+const rigExec::RigExecOpDesc kSphere = internalOps::WithSchema(
+    FieldDesc("SphereWeight", kSpherePorts, std::size(kSpherePorts),
+              &RunSphereWeight),
+    kSphereSchema);
 const rigExec::RigExecOpDesc kPlane =
     internalOps::WithSchema(FieldDesc("PlaneWeight", kPlanePorts,
                                       std::size(kPlanePorts), &RunPlaneWeight),
@@ -1001,6 +1010,7 @@ const rigExec::RigExecOpDesc kCurve = [] {
         FieldDesc("CurveWeight", kCurvePorts, std::size(kCurvePorts),
                   &RunCurveWeight, &CheckCurveWeight);
     d.state = opIo::StateOf<CurveState>();
+    d.schema = &kCurveSchema;
     return d;
 }();
 
@@ -1468,9 +1478,12 @@ const rigExec::RigExecOpDesc kDynamic = internalOps::WithSchema(
         &RunDynamicWeights, kPacketFields, std::size(kPacketFields),
         &PacketValues),
     kDynamicSchema);
-const rigExec::RigExecOpDesc kVolume = PacketDesc<VolumeState>(
-    "VolumeWeights", kVolumePorts, std::size(kVolumePorts), &RunVolumeWeights,
-    kVolumeFields, std::size(kVolumeFields), &VolumeValues);
+const rigExec::RigExecOpDesc kVolume = internalOps::WithSchema(
+    PacketDesc<VolumeState>("VolumeWeights", kVolumePorts,
+                            std::size(kVolumePorts), &RunVolumeWeights,
+                            kVolumeFields, std::size(kVolumeFields),
+                            &VolumeValues),
+    kVolumeSchema);
 const rigExec::RigExecOpDesc kStaticField = internalOps::WithSchema(
     PacketDesc<StaticFieldState>("StaticWeightField", kStaticFieldPorts,
                                  std::size(kStaticFieldPorts),

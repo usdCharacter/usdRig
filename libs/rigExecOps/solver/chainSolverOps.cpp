@@ -1,11 +1,13 @@
 #include "rigExecOps/solver/chainSolverOps.h"
 
+#include "rigExecOps/authoring.h"
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/internalOps.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecMath/chainSolverKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/dualQuatMath.h"
+#include "rigExecSchema/schemaNames.h"
 
 #include <array>
 #include <cmath>
@@ -349,6 +351,44 @@ using rigExec::kRigExecPortOptional;
 using rigExec::kRigExecPortOutput;
 constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
 
+namespace names = rigExec::SchemaAttrText;
+namespace types = rigExec::SchemaTypeName;
+using authoring::Authored;
+
+constexpr rigExec::RigExecSchemaInfo kFkSchema =
+    authoring::HandAuthored(types::RigExecFkChain);
+constexpr rigExec::RigExecSchemaInfo kIkSchema =
+    authoring::HandAuthored(types::RigExecTwoBoneIk);
+
+const double kZeroD = 0.0;
+const double kOneD = 1.0;
+const float kZeroF = 0.0f;
+const float kOneF = 1.0f;
+const rigExec::RigExecPropertyInfo kIkSpace =
+    authoring::Relationship(names::rigExecSpace);
+const rigExec::RigExecPropertyInfo kIkBend =
+    authoring::Property(names::rigExecPreferredBendRadians, &kZeroD);
+const rigExec::RigExecPropertyInfo kIkUpperOffset =
+    authoring::Property(names::rigExecUpperLengthOffset, &kZeroD);
+const rigExec::RigExecPropertyInfo kIkLowerOffset =
+    authoring::Property(names::rigExecLowerLengthOffset, &kZeroD);
+const rigExec::RigExecPropertyInfo kIkStretch =
+    authoring::Property(names::inputsStretch, &kOneF);
+const rigExec::RigExecPropertyInfo kIkSoftness =
+    authoring::Property(names::inputsSoftness, &kZeroF);
+const rigExec::RigExecPropertyInfo kIkPin =
+    authoring::Property(names::inputsPin, &kZeroF);
+const rigExec::RigExecPropertyInfo kIkUpperScale =
+    authoring::Property(names::inputsUpperScale, &kOneD);
+const rigExec::RigExecPropertyInfo kIkLowerScale =
+    authoring::Property(names::inputsLowerScale, &kOneD);
+const rigExec::RigExecPropertyInfo kIkSoftDistance =
+    authoring::Property(names::inputsSoftDistance, &kZeroF);
+const rigExec::RigExecPropertyInfo kIkTwist =
+    authoring::Property(names::inputsTwist, &kZeroF);
+const rigExec::RigExecPropertyInfo kIkCalibration =
+    authoring::Uniform(names::rigExecScaleCalibration, &kZeroD);
+
 const rigExec::RigExecPortDesc kFkPorts[] = {
     {&FkChainControls(), &rigExecRig::PointFrameArrayType(), kRigExecPortInput,
      "controls"},
@@ -367,23 +407,36 @@ const rigExec::RigExecPortDesc kIkPorts[] = {
      "pole"},
     {&TwoBoneIkRests(), &rigExecRig::PointLandmarksList(), kRigExecPortInput,
      "rests"},
-    {&TwoBoneIkSpace(), &rigExecStd::Mat4dType(), kOptional, "space"},
-    {&TwoBoneIkBend(), &rigExecStd::DoubleType(), kOptional,
-     "preferredBendRadians"},
-    {&TwoBoneIkUpperOffset(), &rigExecStd::DoubleType(), kOptional,
-     "upperLengthOffset"},
-    {&TwoBoneIkLowerOffset(), &rigExecStd::DoubleType(), kOptional,
-     "lowerLengthOffset"},
-    {&TwoBoneIkStretch(), &rigExecStd::FloatType(), kOptional, "stretch"},
-    {&TwoBoneIkSoftness(), &rigExecStd::FloatType(), kOptional, "softness"},
-    {&TwoBoneIkPin(), &rigExecStd::FloatType(), kOptional, "pin"},
-    {&TwoBoneIkUpperScale(), &rigExecStd::DoubleType(), kOptional,
-     "upperScale"},
-    {&TwoBoneIkLowerScale(), &rigExecStd::DoubleType(), kOptional,
-     "lowerScale"},
-    {&TwoBoneIkSoftDistance(), &rigExecStd::FloatType(), kOptional,
-     "softDistance"},
-    {&TwoBoneIkTwist(), &rigExecStd::FloatType(), kOptional, "twist"},
+    Authored({&TwoBoneIkSpace(), &rigExecStd::Mat4dType(), kOptional, "space"},
+             kIkSpace),
+    Authored({&TwoBoneIkBend(), &rigExecStd::DoubleType(), kOptional,
+              "preferredBendRadians"},
+             kIkBend),
+    Authored({&TwoBoneIkUpperOffset(), &rigExecStd::DoubleType(), kOptional,
+              "upperLengthOffset"},
+             kIkUpperOffset),
+    Authored({&TwoBoneIkLowerOffset(), &rigExecStd::DoubleType(), kOptional,
+              "lowerLengthOffset"},
+             kIkLowerOffset),
+    Authored(
+        {&TwoBoneIkStretch(), &rigExecStd::FloatType(), kOptional, "stretch"},
+        kIkStretch),
+    Authored(
+        {&TwoBoneIkSoftness(), &rigExecStd::FloatType(), kOptional, "softness"},
+        kIkSoftness),
+    Authored({&TwoBoneIkPin(), &rigExecStd::FloatType(), kOptional, "pin"},
+             kIkPin),
+    Authored({&TwoBoneIkUpperScale(), &rigExecStd::DoubleType(), kOptional,
+              "upperScale"},
+             kIkUpperScale),
+    Authored({&TwoBoneIkLowerScale(), &rigExecStd::DoubleType(), kOptional,
+              "lowerScale"},
+             kIkLowerScale),
+    Authored({&TwoBoneIkSoftDistance(), &rigExecStd::FloatType(), kOptional,
+              "softDistance"},
+             kIkSoftDistance),
+    Authored({&TwoBoneIkTwist(), &rigExecStd::FloatType(), kOptional, "twist"},
+             kIkTwist),
     {&TwoBoneIkOut(), &rigExecRig::PointFrameArrayType(), kRigExecPortOutput,
      "out", rigExec::RigExecOutputBound::Fixed, nullptr, nullptr,
      rigExec::kRigExecInvalidIndex, 3},
@@ -479,14 +532,15 @@ const rigExec::RigExecFieldDesc kFkFields[] = {
 const rigExec::RigExecFieldDesc kIkFields[] = {
     Flag("softDistancePolicy"),
     Flag("scaleSegments"),
-    Value("scaleCalibration", rigExecStd::DoubleType()),
+    Authored(Value("scaleCalibration", rigExecStd::DoubleType()),
+             kIkCalibration),
 };
 
 const rigExec::RigExecOpDesc kFk = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "FkChain";
-    d.schema = &internalOps::kFkChain;
+    d.schema = &kFkSchema;
     d.ports = kFkPorts;
     d.portCount = std::size(kFkPorts);
     d.runBatch = &RunFkChain;
@@ -504,7 +558,7 @@ const rigExec::RigExecOpDesc kIk = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "TwoBoneIk";
-    d.schema = &internalOps::kTwoBoneIk;
+    d.schema = &kIkSchema;
     d.ports = kIkPorts;
     d.portCount = std::size(kIkPorts);
     d.runBatch = &RunTwoBoneIk;

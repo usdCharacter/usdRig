@@ -13,6 +13,15 @@ namespace rigExecOps::authoring {
 /// The base of a schema class that inherits no RigExec class.
 inline constexpr const char *kTyped = "Typed";
 
+/// An op whose class schema.usda keeps by hand: the properties it declares
+/// are checked against that class, which stays their source.
+inline constexpr rigExec::RigExecSchemaInfo
+HandAuthored(const char *className)
+{
+    return {className, nullptr, nullptr,
+            rigExec::RigExecSchemaMode::HandAuthored};
+}
+
 inline rigExec::RigExecPropertyInfo
 Property(const char *schemaName, const void *fallback,
          const char *doc = nullptr, bool uniform = false)

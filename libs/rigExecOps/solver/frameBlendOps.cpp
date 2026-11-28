@@ -1,12 +1,13 @@
 #include "rigExecOps/solver/frameBlendOps.h"
 
 #include "rigExecOps/fieldIo.h"
-#include "rigExecOps/internalOps.h"
+#include "rigExecOps/authoring.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecOps/solver/liveRests.h"
 #include "rigExecMath/frameBlendKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/dualQuatMath.h"
+#include "rigExecSchema/schemaNames.h"
 
 #include <algorithm>
 #include <cmath>
@@ -207,13 +208,33 @@ using rigExec::kRigExecPortOptional;
 using rigExec::kRigExecPortOutput;
 constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
 
+namespace names = rigExec::SchemaAttrText;
+namespace types = rigExec::SchemaTypeName;
+using authoring::Authored;
+
+constexpr rigExec::RigExecSchemaInfo kBlendSchema =
+    authoring::HandAuthored(types::RigExecBlendPointFrames);
+constexpr rigExec::RigExecSchemaInfo kTwistSchema =
+    authoring::HandAuthored(types::RigExecTwistDistribution);
+
+const double kZero = 0.0;
+const rigExec::RigExecPropertyInfo kWeight = authoring::WithType(
+    authoring::Property(names::inputsWeight, &kZero), "float");
+const rigExec::RigExecPropertyInfo kTwistTurns =
+    authoring::Property(names::inputsTwistTurns, &kZero);
+const rigExec::RigExecPropertyInfo kTwistStart =
+    authoring::Relationship(names::rigExecStart);
+const rigExec::RigExecPropertyInfo kTwistEnd =
+    authoring::Relationship(names::rigExecEnd);
+
 const rigExec::RigExecPortDesc kBlendPorts[] = {
     {&BlendFramesA(), &rigExecRig::PointFrameType(), kRigExecPortInput, "a"},
     {&BlendFramesB(), &rigExecRig::PointFrameType(), kRigExecPortInput, "b"},
     {&BlendFramesRest(), &rigExecRig::PointLandmarksType(), kRigExecPortInput,
      "rest"},
-    {&BlendFramesWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
-     "weight"},
+    Authored({&BlendFramesWeight(), &rigExecStd::DoubleType(),
+              kRigExecPortInput, "weight"},
+             kWeight),
     {&BlendFramesOutRest(), &rigExecRig::PointLandmarksType(), kOptional,
      "outRest"},
     {&BlendFramesOut(), &rigExecRig::PointFrameType(), kRigExecPortOutput,
@@ -221,18 +242,21 @@ const rigExec::RigExecPortDesc kBlendPorts[] = {
 };
 
 const rigExec::RigExecPortDesc kTwistPorts[] = {
-    {&DistributeTwistStart(), &rigExecRig::PointFrameType(), kRigExecPortInput,
-     "start"},
-    {&DistributeTwistEnd(), &rigExecRig::PointFrameType(), kRigExecPortInput,
-     "end"},
+    Authored({&DistributeTwistStart(), &rigExecRig::PointFrameType(),
+              kRigExecPortInput, "start"},
+             kTwistStart),
+    Authored({&DistributeTwistEnd(), &rigExecRig::PointFrameType(),
+              kRigExecPortInput, "end"},
+             kTwistEnd),
     {&DistributeTwistStartRest(), &rigExecRig::PointLandmarksType(),
      kRigExecPortInput, "startRest"},
     {&DistributeTwistEndRest(), &rigExecRig::PointLandmarksType(),
      kRigExecPortInput, "endRest"},
     {&DistributeTwistWeights(), &rigExecStd::DoubleArray(), kRigExecPortInput,
      "weights"},
-    {&DistributeTwistTurns(), &rigExecStd::DoubleType(), kOptional,
-     "twistTurns"},
+    Authored({&DistributeTwistTurns(), &rigExecStd::DoubleType(), kOptional,
+              "twistTurns"},
+             kTwistTurns),
     {&DistributeTwistJointRests(), &rigExecRig::PointLandmarksList(), kOptional,
      "jointRests"},
     {&DistributeTwistJointRestLive(), &rigExecStd::BoolArray(), kOptional,
@@ -245,7 +269,9 @@ const rigExec::RigExecPortDesc kTwistPorts[] = {
 const rigExec::RigExecPortDesc kArrayBlendPorts[] = {
     {&BlendFrameArraysA(), &rigExecRig::PointFrameArrayType(), kOptional, "a"},
     {&BlendFrameArraysB(), &rigExecRig::PointFrameArrayType(), kOptional, "b"},
-    {&BlendFrameArraysWeight(), &rigExecStd::DoubleType(), kOptional, "weight"},
+    Authored({&BlendFrameArraysWeight(), &rigExecStd::DoubleType(), kOptional,
+              "weight"},
+             kWeight),
     {&BlendFrameArraysJointRests(), &rigExecRig::PointLandmarksList(),
      kOptional, "jointRests"},
     {&BlendFrameArraysJointRestLive(), &rigExecStd::BoolArray(), kOptional,
@@ -274,7 +300,7 @@ const rigExec::RigExecOpDesc kArrayBlend = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "BlendFrameArrays";
-    d.schema = &internalOps::kBlendFrameArrays;
+    d.schema = &kBlendSchema;
     d.ports = kArrayBlendPorts;
     d.portCount = std::size(kArrayBlendPorts);
     d.runBatch = &RunBlendFrameArrays;
@@ -300,6 +326,7 @@ const rigExec::RigExecOpDesc kBlend = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "BlendFrames";
+    d.schema = &kBlendSchema;
     d.ports = kBlendPorts;
     d.portCount = std::size(kBlendPorts);
     d.runBatch = &RunBlendFrames;
@@ -315,7 +342,7 @@ const rigExec::RigExecOpDesc kTwist = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "DistributeTwist";
-    d.schema = &internalOps::kDistributeTwist;
+    d.schema = &kTwistSchema;
     d.ports = kTwistPorts;
     d.portCount = std::size(kTwistPorts);
     d.run = &RunDistributeTwist;

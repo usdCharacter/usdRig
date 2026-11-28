@@ -5,6 +5,8 @@
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/internalOps.h"
 #include "rigExecOps/opIo.h"
+#include "rigExecOps/authoring.h"
+#include "rigExecSchema/schemaNames.h"
 #include "rigExecOps/deform/weightPacket.h"
 #include "rigExecRigTypes/rigTypes.h"
 
@@ -394,10 +396,14 @@ const rigExec::RigExecPortDesc kPorts[] = {
      kRigExecPortInput | kRigExecPortOptional, "written"},
 };
 
+constexpr rigExec::RigExecSchemaInfo kSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecMatrixMover);
+
 const rigExec::RigExecOpDesc kDesc = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "MatrixDeform";
+    d.schema = &kSchema;
     d.ports = kPorts;
     d.portCount = std::size(kPorts);
     d.validate = &Validate;

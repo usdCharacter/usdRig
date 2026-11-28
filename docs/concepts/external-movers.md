@@ -426,7 +426,8 @@ With `--diff`, the script checks every `Generated` op against its class in
 schema.usda, property by property: presence on either side, type, `uniform`,
 fallback, allowed tokens and documentation, and the class's base and
 documentation. A `HandAuthored` op is checked only for the properties it
-declares; `Internal` ops and ops without schema info are skipped. Ops that
+declares, and may leave their documentation to the schema; `Internal` ops
+are skipped, and an op without schema info is itself a difference. Ops that
 declare one class must describe it alike, since the class is written once:
 the same mode, for `Generated` the same class documentation, base and
 properties, and for every property two of them declare the same type,

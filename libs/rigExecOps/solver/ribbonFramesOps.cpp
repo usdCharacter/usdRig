@@ -1,12 +1,13 @@
 #include "rigExecOps/solver/ribbonFramesOps.h"
 
 #include "rigExecOps/fieldIo.h"
-#include "rigExecOps/internalOps.h"
+#include "rigExecOps/authoring.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecOps/solver/liveRests.h"
 #include "rigExecMath/ribbonFramesKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/dualQuatMath.h"
+#include "rigExecSchema/schemaNames.h"
 
 #include <iterator>
 #include <string>
@@ -125,14 +126,20 @@ RibbonValues(const void *payload, RigExecFieldValues &out)
                         ->sampleCount));
 }
 
-const rigExec::RigExecFieldDesc kFields[] = {
-    Value("sampleCount", rigExecStd::IntType())};
+constexpr rigExec::RigExecSchemaInfo kSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecRibbon);
+const int32_t kDefaultSamples = 5;
+const rigExec::RigExecPropertyInfo kSampleCountProperty = authoring::Uniform(
+    rigExec::SchemaAttrText::rigExecSampleCount, &kDefaultSamples);
+
+const rigExec::RigExecFieldDesc kFields[] = {authoring::Authored(
+    Value("sampleCount", rigExecStd::IntType()), kSampleCountProperty)};
 
 const rigExec::RigExecOpDesc kDesc = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "SampleRibbonFrames";
-    d.schema = &internalOps::kSampleRibbonFrames;
+    d.schema = &kSchema;
     d.ports = kPorts;
     d.portCount = std::size(kPorts);
     d.runBatch = &RunSampleRibbonFrames;

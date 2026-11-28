@@ -7,6 +7,8 @@
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/constraint/spaceSwitchFields.h"
 #include "rigExecOps/opIo.h"
+#include "rigExecOps/authoring.h"
+#include "rigExecSchema/schemaNames.h"
 
 #include <array>
 #include <cmath>
@@ -543,10 +545,18 @@ const rigExec::RigExecFieldDesc kIkFkFields[] = {
 /// SpaceMatch saves the space switch alone: the first fields above.
 constexpr size_t kSpaceFieldCount = kRideCount;
 
+constexpr rigExec::RigExecSchemaInfo kIkFkSchema = authoring::HandAuthored(
+    rigExec::SchemaTypeName::RigExecIkFkMatchConstraint);
+constexpr rigExec::RigExecSchemaInfo kSpaceSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecSpaceSwitch);
+const rigExec::RigExecPropertyInfo kSpaceTarget =
+    authoring::Relationship(rigExec::SchemaAttrText::rigExecTarget);
+
 const rigExec::RigExecOpDesc kIkFk = [] {
     rigExec::RigExecOpDesc op;
     op.nameSpace = "rig";
     op.name = "IkFkMatch";
+    op.schema = &kIkFkSchema;
     op.ports = kIkFkPorts;
     op.portCount = std::size(kIkFkPorts);
     op.runBatch = &RunIkFkMatch;
@@ -562,7 +572,9 @@ const rigExec::RigExecOpDesc kIkFk = [] {
 }();
 
 const rigExec::RigExecPortDesc kSpacePorts[] = {
-    {&SpaceMatchTarget(), &rigExecStd::Mat4dType(), kIn, "target"},
+    authoring::Authored(
+        {&SpaceMatchTarget(), &rigExecStd::Mat4dType(), kIn, "target"},
+        kSpaceTarget),
     {&SpaceMatchChannels(), &rigExecStd::DoubleArray(), kIn, "channels"},
     {&SpaceMatchPosedDefault(), &rigExecStd::Mat4dType(), kIn, "posedDefault"},
     {&SpaceMatchParentDefaultInverse(), &rigExecStd::Mat4dType(), kIn,
@@ -587,6 +599,7 @@ const rigExec::RigExecOpDesc kSpace = [] {
     rigExec::RigExecOpDesc op;
     op.nameSpace = "rig";
     op.name = "SpaceMatch";
+    op.schema = &kSpaceSchema;
     op.ports = kSpacePorts;
     op.portCount = std::size(kSpacePorts);
     op.runBatch = &RunSpaceMatch;

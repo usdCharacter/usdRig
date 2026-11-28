@@ -14,6 +14,7 @@ Report output: per op the schema class it declares or most plausibly
 corresponds to, the properties each side lacks and the type disagreements,
 then a summary table and the classes and ops without a counterpart. The exit
 status is 0 whenever a report was produced.
+Every op must declare a mode (Generated, HandAuthored or Internal).
 Diff output: per op whose schema is Generated, every difference between the
 class the op describes and the class in the schema (presence, type, uniform,
 fallback, allowed tokens, documentation, base); per HandAuthored op, the
@@ -411,7 +412,8 @@ def same_doc(a, b):
     return " ".join(a.split()) == " ".join(b.split())
 
 
-def diff_property(where, mine, theirs):
+def diff_property(where, mine, theirs, hand=False):
+    """A HandAuthored op may leave the doc to the schema."""
     out = []
     if mine["type"] != theirs["type"]:
         out.append("%s: type %s, schema %s" % (where, mine["type"],
@@ -426,7 +428,8 @@ def diff_property(where, mine, theirs):
     if mine["tokens"] != theirs["tokens"]:
         out.append("%s: tokens %s, schema %s" % (
             where, mine["tokens"], theirs["tokens"]))
-    if not same_doc(mine["doc"], theirs["doc"]):
+    if not (hand and mine["doc"] is None) and \
+            not same_doc(mine["doc"], theirs["doc"]):
         out.append("%s: doc %s, schema %s" % (
             where, "absent" if mine["doc"] is None else repr(mine["doc"]),
             "absent" if theirs["doc"] is None else repr(theirs["doc"])))
@@ -518,7 +521,8 @@ def diff(ops, classes):
                 if prop not in theirs:
                     found.append("%s: declared, not in the schema" % prop)
                     continue
-                found.extend(diff_property(prop, mine[prop], theirs[prop]))
+                found.extend(diff_property(prop, mine[prop], theirs[prop],
+                                           mode == "handAuthored"))
         lines.append("op %s -> %s (%s): %s" % (
             op["op"], name, mode,
             "%d difference(s)" % len(found) if found else "no differences"))
@@ -527,6 +531,9 @@ def diff(ops, classes):
     shared = disagreements(ops)
     lines.extend(shared)
     count += len(shared)
+    for name in skipped["undeclared"]:
+        lines.append("op %s declares no schema mode" % name)
+    count += len(skipped["undeclared"])
     lines.append("")
     lines.append("skipped internal ops: " + (", ".join(skipped["internal"])
                                              or "-"))

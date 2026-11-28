@@ -2,6 +2,8 @@
 
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/opIo.h"
+#include "rigExecOps/authoring.h"
+#include "rigExecSchema/schemaNames.h"
 
 #include <cmath>
 #include <iterator>
@@ -208,20 +210,50 @@ using rigExec::kRigExecPortOptional;
 using rigExec::kRigExecPortOutput;
 constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
 
+namespace names = rigExec::SchemaAttrText;
+using authoring::Authored;
+
+constexpr rigExec::RigExecSchemaInfo kSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecAutoClavicle);
+
+const double kDefaultIkValue = 1.0;
+const double kDefaultGain = 0.4;
+const int32_t kGaussian = 0;
+const char *const kKernels[] = {"gaussian", "linear"};
+const rigExec::RigExecPropertyInfo kTarget =
+    authoring::Relationship(names::rigExecTarget);
+const rigExec::RigExecPropertyInfo kPivot =
+    authoring::Relationship(names::rigExecPivot);
+const rigExec::RigExecPropertyInfo kAnchor =
+    authoring::Relationship(names::rigExecAnchor);
+const rigExec::RigExecPropertyInfo kIkTarget =
+    authoring::Relationship(names::rigExecIkTarget);
+const rigExec::RigExecPropertyInfo kIkValueProperty =
+    authoring::Property(names::rigExecIkValue, &kDefaultIkValue);
+const rigExec::RigExecPropertyInfo kGainProperty =
+    authoring::Property(names::inputsGain, &kDefaultGain);
+const rigExec::RigExecPropertyInfo kKernelProperty =
+    authoring::Tokens(names::rigExecKernel, &kGaussian, kKernels);
+
 const rigExec::RigExecPortDesc kPorts[] = {
-    {&AutoClavicleTarget(), &rigExecStd::Mat4dType(), kRigExecPortInput,
-     "target"},
-    {&AutoClaviclePivot(), &rigExecStd::Mat4dType(), kRigExecPortInput,
-     "pivot"},
-    {&AutoClavicleAnchor(), &rigExecStd::Mat4dType(), kRigExecPortInput,
-     "anchor"},
+    Authored({&AutoClavicleTarget(), &rigExecStd::Mat4dType(),
+              kRigExecPortInput, "target"},
+             kTarget),
+    Authored({&AutoClaviclePivot(), &rigExecStd::Mat4dType(), kRigExecPortInput,
+              "pivot"},
+             kPivot),
+    Authored({&AutoClavicleAnchor(), &rigExecStd::Mat4dType(),
+              kRigExecPortInput, "anchor"},
+             kAnchor),
     {&AutoClavicleAnchorDefault(), &rigExecStd::Mat4dType(), kRigExecPortInput,
      "anchorDefault"},
     {&AutoClavicleFkPosed(), &rigExecStd::Mat4dType(), kRigExecPortInput,
      "fkPosed"},
     {&AutoClavicleFkDefault(), &rigExecStd::Mat4dArray(), kRigExecPortInput,
      "fkDefault"},
-    {&AutoClavicleIkTarget(), &rigExecStd::Mat4dType(), kOptional, "ikTarget"},
+    Authored({&AutoClavicleIkTarget(), &rigExecStd::Mat4dType(), kOptional,
+              "ikTarget"},
+             kIkTarget),
     {&AutoClaviclePole(), &rigExecStd::Mat4dType(), kOptional, "pole"},
     {&AutoClavicleIkBlend(), &rigExecStd::DoubleType(), kRigExecPortInput,
      "ikBlend"},
@@ -268,9 +300,9 @@ ClavicleValues(const void *payload, RigExecFieldValues &out)
 
 const rigExec::RigExecFieldDesc kFields[] = {
     Fixed(Value("basis", rigExecStd::DoubleType()), 9),
-    Value("ikValue", rigExecStd::DoubleType()),
-    Value("gain", rigExecStd::DoubleType()),
-    Value("kernel", rigExecStd::IntType()),
+    Authored(Value("ikValue", rigExecStd::DoubleType()), kIkValueProperty),
+    Authored(Value("gain", rigExecStd::DoubleType()), kGainProperty),
+    Authored(Value("kernel", rigExecStd::IntType()), kKernelProperty),
     Flag("normalize"),
     Count("swingCount"),
     Items("swings", rigExecStd::DoubleType(), kSwingCount),
@@ -287,6 +319,7 @@ const rigExec::RigExecOpDesc kDesc = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "AutoClavicle";
+    d.schema = &kSchema;
     d.ports = kPorts;
     d.portCount = std::size(kPorts);
     d.runBatch = &RunAutoClavicle;

@@ -2,6 +2,9 @@
 
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/opIo.h"
+#include "rigExecOps/internalOps.h"
+#include "rigExecOps/authoring.h"
+#include "rigExecSchema/schemaNames.h"
 #include "rigExecEvalCore/pose.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecRuntime/poseMath.h"
@@ -168,13 +171,23 @@ using rigExec::kRigExecPortOptional;
 using rigExec::kRigExecPortOutput;
 constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
 
+constexpr rigExec::RigExecSchemaInfo kMatrixMoverSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecMatrixMover);
+const rigExec::RigExecPropertyInfo kTransform =
+    authoring::Relationship(rigExec::SchemaAttrText::rigExecTransform);
+const rigExec::RigExecPropertyInfo kSpace =
+    authoring::Relationship(rigExec::SchemaAttrText::rigExecSpace);
+
 const rigExec::RigExecPortDesc kMatrixMoverPorts[] = {
     {&MatrixMoverIn(), &rigExecRig::PointFrameType(), kRigExecPortInput, "in"},
-    {&MatrixMoverTransform(), &rigExecRig::PointFrameType(), kRigExecPortInput,
-     "transform"},
+    authoring::Authored({&MatrixMoverTransform(), &rigExecRig::PointFrameType(),
+                         kRigExecPortInput, "transform"},
+                        kTransform),
     {&MatrixMoverTransformRest(), &rigExecRig::PointFrameType(), kOptional,
      "transformRest"},
-    {&MatrixMoverSpace(), &rigExecRig::PointFrameType(), kOptional, "space"},
+    authoring::Authored({&MatrixMoverSpace(), &rigExecRig::PointFrameType(),
+                         kOptional, "space"},
+                        kSpace),
     {&MatrixMoverSpaceRest(), &rigExecRig::PointFrameType(), kOptional,
      "spaceRest"},
     {&MatrixMoverWeight(), &rigExecStd::DoubleType(), kRigExecPortInput,
@@ -202,6 +215,7 @@ const rigExec::RigExecOpDesc kMatrixMoverDesc = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "MatrixMover";
+    d.schema = &kMatrixMoverSchema;
     d.ports = kMatrixMoverPorts;
     d.portCount = std::size(kMatrixMoverPorts);
     d.runBatch = &RunMatrixMover;
@@ -218,6 +232,7 @@ const rigExec::RigExecOpDesc kConstraintDeltaDesc = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "ConstraintDelta";
+    d.schema = &internalOps::kConstraintDelta;
     d.ports = kConstraintDeltaPorts;
     d.portCount = std::size(kConstraintDeltaPorts);
     d.runBatch = &RunConstraintDelta;

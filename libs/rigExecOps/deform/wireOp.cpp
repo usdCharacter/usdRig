@@ -3,6 +3,8 @@
 #include "rigExecOps/deform/weightPacket.h"
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/opIo.h"
+#include "rigExecOps/authoring.h"
+#include "rigExecSchema/schemaNames.h"
 #include "rigExecMath/borrowedSpan.h"
 #include "rigExecMath/moverTransformKernel.h"
 #include "rigExecMath/wireBasisKernel.h"
@@ -396,6 +398,12 @@ using rigExec::kRigExecPortOptional;
 using rigExec::kRigExecPortOutput;
 constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
 
+constexpr rigExec::RigExecSchemaInfo kSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecCurveMover);
+const RigExecArray<float> kNoDriverWeights;
+const rigExec::RigExecPropertyInfo kDriverWeights = authoring::Property(
+    rigExec::SchemaAttrText::inputsDriverWeights, &kNoDriverWeights);
+
 const rigExec::RigExecPortDesc kPorts[] = {
     {&WirePoints(), &rigExecStd::Vec3fArray(),
      kRigExecPortInput | rigExec::kRigExecPortPointwise, "points"},
@@ -420,8 +428,9 @@ const rigExec::RigExecPortDesc kPorts[] = {
     {&WireKnots(), &rigExecStd::DoubleArray(), kOptional, "knots"},
     {&WireDropoff(), &rigExecStd::DoubleType(), kOptional, "dropoff"},
     {&WireDrivers(), &rigExecStd::Mat4dArray(), kOptional, "drivers"},
-    {&WireDriverWeights(), &rigExecStd::FloatArray(), kOptional,
-     "driverWeights"},
+    authoring::Authored({&WireDriverWeights(), &rigExecStd::FloatArray(),
+                         kOptional, "driverWeights"},
+                        kDriverWeights),
     {&WireBaseWeights(), &rigExecStd::FloatArray(), kOptional, "baseWeights"},
     {&WirePosedPoints(), &rigExecStd::BoolType(), kOptional, "posedPoints"},
     {&WirePosedDelta(), &rigExecStd::BoolType(), kOptional, "posedDelta"},
@@ -432,6 +441,7 @@ const rigExec::RigExecOpDesc kDesc = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "Wire";
+    d.schema = &kSchema;
     d.ports = kPorts;
     d.portCount = std::size(kPorts);
     d.validate = &Validate;

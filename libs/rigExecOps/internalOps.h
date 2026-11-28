@@ -35,6 +35,8 @@ inline constexpr rigExec::RigExecSchemaInfo kProviderRefresh = Internal(
     "A connected provider's frames re-evaluated after its parents move.");
 inline constexpr rigExec::RigExecSchemaInfo kProviderMatrix =
     Internal("A provider's rest-to-final or rest-to-base matrix.");
+inline constexpr rigExec::RigExecSchemaInfo kConstraintDelta =
+    Internal("How far a constraint moved its joint, as a matrix.");
 inline constexpr rigExec::RigExecSchemaInfo kFrameMatrix =
     Internal("The matrix a commit's frame record holds.");
 inline constexpr rigExec::RigExecSchemaInfo kProviderArithmetic =
@@ -43,20 +45,6 @@ inline constexpr rigExec::RigExecSchemaInfo kAffineFrame =
     Internal("One affine frame expression's matrix.");
 inline constexpr rigExec::RigExecSchemaInfo kProviderSelect =
     Internal("Which candidate answers a provider value this frame.");
-inline constexpr rigExec::RigExecSchemaInfo kFkChain =
-    Internal("An FK chain's frames from its controls' rest-to-pose maps.");
-inline constexpr rigExec::RigExecSchemaInfo kTwoBoneIk = Internal(
-    "A two-bone IK chain's three frames from root, effector and pole.");
-inline constexpr rigExec::RigExecSchemaInfo kDistributeTwist =
-    Internal("A twist distribution's frames between its start and end frames.");
-inline constexpr rigExec::RigExecSchemaInfo kSampleRibbonFrames = Internal(
-    "A ribbon's frames sampled along its driver curve and its rest curve.");
-inline constexpr rigExec::RigExecSchemaInfo kSplineIk =
-    Internal("A spline IK's joints laid along its posed control curve.");
-inline constexpr rigExec::RigExecSchemaInfo kSkeleton2d =
-    Internal("A 2D skeleton's joints solved in its start frame's plane.");
-inline constexpr rigExec::RigExecSchemaInfo kBlendFrameArrays = Internal(
-    "A frame blend's frames between the frames of its two input solvers.");
 inline constexpr rigExec::RigExecSchemaInfo kFkJointGroups =
     Internal("An FK chain's joint groups applied to its frames.");
 inline constexpr rigExec::RigExecSchemaInfo kMoverTransform =

@@ -2,6 +2,8 @@
 
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/opIo.h"
+#include "rigExecOps/authoring.h"
+#include "rigExecSchema/schemaNames.h"
 #include "rigExecEvalCore/pose.h"
 #include "rigExecMath/singleChainIkKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
@@ -127,6 +129,13 @@ using rigExec::kRigExecPortOptional;
 using rigExec::kRigExecPortOutput;
 constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
 
+constexpr rigExec::RigExecSchemaInfo kSchema = authoring::HandAuthored(
+    rigExec::SchemaTypeName::RigExecSingleChainIkConstraint);
+const double kNoStretch = 0.0;
+const rigExec::RigExecPropertyInfo kStretch = authoring::WithType(
+    authoring::Property(rigExec::SchemaAttrText::inputsStretch, &kNoStretch),
+    "float");
+
 const rigExec::RigExecPortDesc kPorts[] = {
     {&SingleChainIkChain(), &rigExecRig::PointFrameArrayType(),
      kRigExecPortInput, "chain"},
@@ -136,7 +145,9 @@ const rigExec::RigExecPortDesc kPorts[] = {
     {&SingleChainIkTwist(), &rigExecStd::DoubleType(), kOptional,
      "twistDegrees"},
     {&SingleChainIkWeight(), &rigExecStd::DoubleType(), kOptional, "weight"},
-    {&SingleChainIkStretch(), &rigExecStd::DoubleType(), kOptional, "stretch"},
+    authoring::Authored({&SingleChainIkStretch(), &rigExecStd::DoubleType(),
+                         kOptional, "stretch"},
+                        kStretch),
     {&SingleChainIkOut(), &rigExecRig::PointFrameArrayType(),
      kRigExecPortOutput, "out", rigExec::RigExecOutputBound::Input,
      &SingleChainIkChain()},
@@ -163,6 +174,7 @@ const rigExec::RigExecOpDesc kDesc = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "SingleChainIk";
+    d.schema = &kSchema;
     d.ports = kPorts;
     d.portCount = std::size(kPorts);
     d.runBatch = &RunSingleChainIk;

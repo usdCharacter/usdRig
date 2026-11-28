@@ -5,6 +5,8 @@
 #include "rigExecOps/deform/weightPacket.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecOps/payloadIo.h"
+#include "rigExecOps/authoring.h"
+#include "rigExecSchema/schemaNames.h"
 
 #include <algorithm>
 #include <cmath>
@@ -563,10 +565,14 @@ Load(Reader &r, BlendShapePayload &p)
     p.surfaceFrame = r.Bool();
 }
 
+constexpr rigExec::RigExecSchemaInfo kSchema =
+    authoring::HandAuthored(rigExec::SchemaTypeName::RigExecBlendShapeMover);
+
 const rigExec::RigExecOpDesc kDesc = [] {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
     d.name = "BlendShape";
+    d.schema = &kSchema;
     d.ports = kPorts;
     d.portCount = std::size(kPorts);
     d.validate = &Validate;
