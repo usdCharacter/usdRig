@@ -1639,8 +1639,8 @@ ProbeRevisions(const B &b)
                 continue;
             }
             if (revision.opMatrix || revision.opSmooth || revision.opMush ||
-                revision.opLattice || revision.opWire ||
-                revision.opSurface || revision.blendChunked ||
+                revision.opLattice || revision.opWire || revision.opSurface ||
+                revision.opRibbon || revision.blendChunked ||
                 revision.opExternal || revision.opWhole) {
                 Unprobed("RevisionChunk", kind, "runs as op nodes");
                 continue;
@@ -1788,8 +1788,8 @@ ProbeRangeChains(const B &b)
                 usable && !revision.gpuOwned && !revision.rangeSetAside &&
                 !revision.opMatrix && !revision.opSmooth && !revision.opMush &&
                 !revision.opLattice && !revision.opWire &&
-                !revision.opSurface && !revision.blendChunked &&
-                !revision.opWhole &&
+                !revision.opSurface && !revision.opRibbon &&
+                !revision.blendChunked && !revision.opWhole &&
                 (external ? RigExecExternalOpHandle(revision.binding) != nullptr
                           : revision.op == RigExecRevisionOp::BlendShape ||
                                 RigExecGeometryOpSupported(revision.op)) &&
@@ -4692,7 +4692,6 @@ main(int argc, char **argv)
           "Solve/RigExecSkeleton2d",
           "RevisionChunk/Skin",
           "RevisionChunk/BlendShape",
-          "RevisionChunk/Ribbon",
           "RevisionChunk/External RigExecClothMover",
           "Derived/RecomputeNormals",
           "Derived/RecomputeExtent",

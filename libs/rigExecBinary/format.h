@@ -798,6 +798,7 @@ RigExecFormatRunsAsOps(const fb::RigExecWireRevision &r)
             r.op == uint8_t(fb::RevisionOp::Lattice) ||
             r.op == uint8_t(fb::RevisionOp::Wire) ||
             r.op == uint8_t(fb::RevisionOp::SurfaceProject) ||
+            r.op == uint8_t(fb::RevisionOp::Ribbon) ||
             r.op == uint8_t(fb::RevisionOp::External) ||
             (r.wholeRole &&
              (r.op == uint8_t(fb::RevisionOp::VolumeCorrect) ||
@@ -816,7 +817,8 @@ RigExecFormatIsChunkBlend(const fb::RigExecWireRevision &r)
 
 /// The ops a Range revision may have in format 20: Matrix, Wire, Lattice,
 /// BlendShape and Skin (a private classicLinear or, since format 30, DQ method);
-/// from format 28 also Smooth and DeltaMush; a SurfaceProject op member.
+/// from format 28 also Smooth and DeltaMush; a SurfaceProject or Ribbon op
+/// member.
 inline bool
 RigExecFormatIsRangeOp(uint8_t op)
 {
@@ -827,7 +829,8 @@ RigExecFormatIsRangeOp(uint8_t op)
            op == uint8_t(fb::RevisionOp::Skin) ||
            op == uint8_t(fb::RevisionOp::Smooth) ||
            op == uint8_t(fb::RevisionOp::DeltaMush) ||
-           op == uint8_t(fb::RevisionOp::SurfaceProject);
+           op == uint8_t(fb::RevisionOp::SurfaceProject) ||
+           op == uint8_t(fb::RevisionOp::Ribbon);
 }
 
 /// Whether \p r's chunks carry influence keys: a chunked skin (Legacy, or

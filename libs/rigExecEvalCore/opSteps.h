@@ -582,6 +582,8 @@ enum class OpRevisionRead : uint8_t {
     SurfaceMatrix = 55,
     SurfaceTargetMatrix = 56,
     SurfacePointSpace = 57,
+    /// Vec2fArray: a ribbon's bind coordinates; its frames are DriverFrames.
+    RibbonBindCoords = 58,
     /// A wrinkle's twelve scalar settings (DoubleArray, in
     /// RigExecWrinkleSettings order: iterations, neighborDistance,
     /// restLengthScale, stretchStiffness, compressionStiffness,
@@ -593,7 +595,7 @@ enum class OpRevisionRead : uint8_t {
     WrinkleTopology = 61,
     WrinklePinPoints = 62,
     /// PointFrameArray: the frames and rest landmarks of the solver aggregate
-    /// an emit-guide-points revision reads (rigExec:driverFrames).
+    /// an emit-guide-points or ribbon revision reads (rigExec:driverFrames).
     DriverFrames = 63,
 };
 

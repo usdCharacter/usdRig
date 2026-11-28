@@ -23,6 +23,7 @@
 #include "rigExec/internal/pathText.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/api/types.h"
+#include "rigExecRigTypes/rigTypes.h"
 #include "frameExtraction.h"
 #include "moverGraph.h"
 #include "parallel.h"
@@ -2031,6 +2032,7 @@ RevisionRunsAsOps(const RigExecBakedProgramImpl::GeomRevision &revision)
            op == RigExecRevisionOp::DeltaMush ||
            op == RigExecRevisionOp::Lattice || op == RigExecRevisionOp::Wire ||
            op == RigExecRevisionOp::SurfaceProject ||
+           op == RigExecRevisionOp::Ribbon ||
            op == RigExecRevisionOp::VolumeCorrect ||
            op == RigExecRevisionOp::Wrinkle ||
            op == RigExecRevisionOp::EmitGuidePoints ||
@@ -2084,6 +2086,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         revision.opLattice = false;
         revision.opWire = false;
         revision.opSurface = false;
+        revision.opRibbon = false;
         revision.opWhole = false;
         revision.opExternal = false;
         revision.opExternalPinnable.clear();
@@ -2256,6 +2259,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
             }
             revision.opSurface =
                 revision.op == RigExecRevisionOp::SurfaceProject;
+            revision.opRibbon = revision.op == RigExecRevisionOp::Ribbon;
             revision.opLattice = revision.op == RigExecRevisionOp::Lattice;
             if (revision.opLattice && !revision.opWhole) {
                 using Role = RigExecRevisionLeafRole;
@@ -7241,6 +7245,14 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
     case Read::SurfacePointSpace: {
         const std::string space = token(Role::PointSpace, "local");
         return put(int32_t(space == "local" ? 0 : space == "common" ? 1 : -1));
+    }
+    case Read::RibbonBindCoords: {
+        VtValue &held = B.revisionLeafHold[index];
+        held = leaf(leaves.decl.Role(Role::BindCoords));
+        if (!held.IsHolding<VtVec2fArray>())
+            held = VtValue(VtVec2fArray());
+        const VtVec2fArray &a = held.UncheckedGet<VtVec2fArray>();
+        return lend(a.cdata(), a.size());
     }
     default:
         return fail();

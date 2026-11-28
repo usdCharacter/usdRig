@@ -9,6 +9,7 @@
 #include "rigExecMath/dualQuatMath.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -23,6 +24,9 @@ RIGEXEC_DEFINE_PORT_HANDLE(RibbonBindCoords)
 RIGEXEC_DEFINE_PORT_HANDLE(RibbonFrames)
 RIGEXEC_DEFINE_PORT_HANDLE(RibbonEnvelope)
 RIGEXEC_DEFINE_PORT_HANDLE(RibbonOut)
+RIGEXEC_DEFINE_PORT_HANDLE(RibbonEnabled)
+RIGEXEC_DEFINE_PORT_HANDLE(RibbonDefaultWeight)
+RIGEXEC_DEFINE_PORT_HANDLE(RibbonPacket)
 
 RIGEXEC_DEFINE_PORT_HANDLE(GuidePointsPoints)
 RIGEXEC_DEFINE_PORT_HANDLE(GuidePointsFrames)
@@ -43,31 +47,102 @@ using rigExecStd::Vec3f;
 using namespace opIo;
 using namespace fieldIo;
 
+/// This frame's pass through and, when a default weight or a packet gives
+/// them, the weight at every point; written by prepare.
+struct RibbonState {
+    bool pass = false;
+    std::vector<float> dense;
+};
+
 bool
-RibbonOne(const RigExecOpIo &io, std::string *error)
+PrepareRibbon(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
+              std::string *error)
 {
-    const Points &in = *In<Points>(io, RibbonPoints());
+    const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
+    RibbonState &state =
+        *static_cast<RibbonState *>(rigExec::RigExecBatchState(batch, k));
+    const uint8_t *enabled = In<uint8_t>(io, RibbonEnabled());
+    state.pass = enabled && !*enabled;
+    state.dense.clear();
+    if (state.pass)
+        return true;
+    const Envelope *envelope = In<Envelope>(io, RibbonEnvelope());
+    if (envelope && envelope->Size() != count)
+        return Fail(error, "Ribbon", "envelope length differs from the points");
     const auto &bind = *In<RigExecArray<Vec2f>>(io, RibbonBindCoords());
     const auto &frames = *In<rigExecRig::PointFrameArray>(io, RibbonFrames());
     if (frames.rests.Size() != frames.frames.Size())
         return Fail(error, "Ribbon", "rests are not parallel to frames");
-    Points &out = Out<Points>(io, RibbonOut());
-    out = in;
-    if (!rigExec::RigExecApplyRibbonKernel<
-            rigExec::RigExecDualQuatMath<Vec3f, Vec3d>>(
-            out.Data(), out.Size(), bind.Data(), bind.Size(),
-            frames.frames.Size(),
-            [&](size_t k) -> const auto & { return frames.rests[k]; },
-            [&](size_t k) -> const auto & { return frames.frames[k].points; }))
+    if (bind.Size() != count || frames.frames.Size() < 2)
         return Fail(error, "Ribbon",
                     "needs one bind per point and two frame samples");
-    return BlendEnvelope(in, In<Envelope>(io, RibbonEnvelope()), &out, "Ribbon",
-                         error);
+    const float *weight = In<float>(io, RibbonDefaultWeight());
+    const weightPacket::PointWeights *packet =
+        In<weightPacket::PointWeights>(io, RibbonPacket());
+    if (weight && *weight != 1.0f) {
+        if (!std::isfinite(*weight) || *weight < 0.0f || *weight > 1.0f)
+            return Fail(error, "Ribbon",
+                        "a default weight is not finite or outside [0, 1]");
+        state.dense.assign(count, *weight);
+    }
+    if (packet &&
+        !rigExec::eval::EnvelopeIsFullStrength(
+            weightPacket::PacketView(*packet)) &&
+        !weightPacket::ResolvePacket(*packet, count, &state.dense))
+        return Fail(error, "Ribbon",
+                    "the weight packet does not resolve over the points");
+    return true;
+}
+
+/// The whole ribbon, as its revision is classified.
+rigExec::RigExecRangePlan
+PlanRibbon(const rigExec::RigExecOpBatch &, size_t)
+{
+    return rigExec::RigExecRangePlan::Whole;
+}
+
+bool
+RibbonRange(const rigExec::RigExecOpBatch &batch, size_t k,
+            const rigExec::RigExecOpRange &range, std::string *error)
+{
+    const RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
+    const RibbonState &state =
+        *static_cast<RibbonState *>(rigExec::RigExecBatchState(batch, k));
+    const size_t n = range.end - range.begin;
+    const Vec3f *from = RangeIn<Vec3f>(io, range, RibbonPoints());
+    Vec3f *out = RangeOut<Vec3f>(io, range, RibbonOut());
+    std::copy(from, from + n, out);
+    if (state.pass)
+        return true;
+    if (range.begin != 0 || range.end != range.count)
+        return Fail(error, "Ribbon", "moves the whole points");
+    const auto &bind = *In<RigExecArray<Vec2f>>(io, RibbonBindCoords());
+    const auto &frames = *In<rigExecRig::PointFrameArray>(io, RibbonFrames());
+    if (!rigExec::RigExecApplyRibbonKernel<
+            rigExec::RigExecDualQuatMath<Vec3f, Vec3d>>(
+            out, n, bind.Data(), bind.Size(), frames.frames.Size(),
+            [&](size_t s) -> const auto & { return frames.rests[s]; },
+            [&](size_t s) -> const auto & { return frames.frames[s].points; }))
+        return Fail(error, "Ribbon",
+                    "needs one bind per point and two frame samples");
+    BlendEnvelopeAt(from,
+                    state.dense.empty()
+                        ? RangeIn<float>(io, range, RibbonEnvelope())
+                        : state.dense.data(),
+                    out, n);
+    return true;
 }
 
 bool
 CheckRibbon(const rigExec::RigExecOpCheck &check, std::string *error)
 {
+    const int envelopes = int(Fed(check, RibbonEnvelope())) +
+                          int(Fed(check, RibbonDefaultWeight())) +
+                          int(Fed(check, RibbonPacket()));
+    if (envelopes > 1)
+        return Fail(error, "Ribbon",
+                    "one of an envelope, a default weight and a weight "
+                    "packet");
     const size_t frames = CheckElements(check, RibbonFrames());
     if (!SameCount(CheckElements(check, RibbonBindCoords()),
                    CheckElements(check, RibbonPoints())) ||
@@ -173,15 +248,6 @@ GuideRange(const rigExec::RigExecOpBatch &batch, size_t k,
     return true;
 }
 
-bool
-RunRibbon(const rigExec::RigExecOpBatch &batch, size_t *failed,
-          std::string *error)
-{
-    return EachInstance(batch, failed, [&](size_t k) {
-        return RibbonOne(rigExec::RigExecBatchInstance(batch, k), error);
-    });
-}
-
 rigExec::RigExecOpDesc
 FrameDesc(const char *name, const rigExec::RigExecPortDesc *ports,
           size_t portCount, rigExec::RigExecOpBatchFn runBatch,
@@ -209,19 +275,25 @@ using rigExec::kRigExecPortInput;
 using rigExec::kRigExecPortOptional;
 using rigExec::kRigExecPortOutput;
 
+constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
+
 const rigExec::RigExecPortDesc kPorts[] = {
-    {&RibbonPoints(), &rigExecStd::Vec3fArray(), kRigExecPortInput, "points"},
+    {&RibbonPoints(), &rigExecStd::Vec3fArray(),
+     kRigExecPortInput | rigExec::kRigExecPortPointwise, "points"},
     {&RibbonBindCoords(), &rigExecStd::Vec2fArray(), kRigExecPortInput,
      "bindCoords"},
     {&RibbonFrames(), &rigExecRig::PointFrameArrayType(), kRigExecPortInput,
      "frames"},
     {&RibbonEnvelope(), &rigExecStd::FloatArray(),
-     kRigExecPortInput | kRigExecPortOptional, "envelope"},
-    {&RibbonOut(), &rigExecStd::Vec3fArray(), kRigExecPortOutput, "out",
+     kOptional | rigExec::kRigExecPortPointwise, "envelope"},
+    {&RibbonOut(), &rigExecStd::Vec3fArray(),
+     kRigExecPortOutput | rigExec::kRigExecPortPointwise, "out",
      rigExec::RigExecOutputBound::Input, &RibbonPoints()},
+    {&RibbonEnabled(), &rigExecStd::BoolType(), kOptional, "enabled"},
+    {&RibbonDefaultWeight(), &rigExecStd::FloatType(), kOptional,
+     "defaultWeight"},
+    {&RibbonPacket(), &rigExecRig::PointWeightsType(), kOptional, "packet"},
 };
-
-constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
 
 const rigExec::RigExecPortDesc kGuidePorts[] = {
     {&GuidePointsPoints(), &rigExecStd::Vec3fArray(),
@@ -241,9 +313,16 @@ const rigExec::RigExecPortDesc kGuidePorts[] = {
     {&GuidePointsWritten(), &rigExecStd::IntArray(), kOptional, "written"},
 };
 
-const rigExec::RigExecOpDesc kRibbonDesc =
-    FrameDesc("Ribbon", kPorts, std::size(kPorts), &RunRibbon, &CheckRibbon,
-              rigExec::kRigExecOpSeparateBlend);
+const rigExec::RigExecOpDesc kRibbonDesc = [] {
+    rigExec::RigExecOpDesc d =
+        FrameDesc("Ribbon", kPorts, std::size(kPorts), nullptr, &CheckRibbon,
+                  rigExec::kRigExecOpSeparateBlend | rigExec::kRigExecOpRanged);
+    d.range.plan = &PlanRibbon;
+    d.range.prepare = &PrepareRibbon;
+    d.range.run = &RibbonRange;
+    d.state = StateOf<RibbonState>();
+    return d;
+}();
 
 const rigExec::RigExecOpDesc kGuideDesc = [] {
     rigExec::RigExecOpDesc d = internalOps::WithSchema(

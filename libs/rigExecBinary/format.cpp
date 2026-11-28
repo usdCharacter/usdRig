@@ -1458,6 +1458,7 @@ private:
                                     size_t(lookup->part) < samples;
                 const bool surface =
                     op == uint8_t(fb::RevisionOp::SurfaceProject);
+                const bool ribbon = op == uint8_t(fb::RevisionOp::Ribbon);
                 if ((lookup->read > 2 && lookup->read < 13 && !mush &&
                      !(lookup->read == 3 && wrinkle)) ||
                     (lookup->read == 13 && !mush && !lattice && !external &&
@@ -1472,9 +1473,10 @@ private:
                     (lookup->read > 34 && lookup->read <= 44 && !wire) ||
                     (lookup->read > 44 && lookup->read < 50) ||
                     (lookup->read >= 50 && lookup->read <= 57 && !surface) ||
-                    (lookup->read > 57 && lookup->read < 60) ||
+                    (lookup->read == 58 && !ribbon) || lookup->read == 59 ||
                     (lookup->read >= 60 && lookup->read <= 62 && !wrinkle) ||
-                    (lookup->read == 63 && !guides) || lookup->read > 63)
+                    (lookup->read == 63 && !guides && !ribbon) ||
+                    lookup->read > 63)
                     return _Bad("op_graph.lookups: a revision input lookup "
                                 "reads a revision of another operation");
                 continue;
@@ -8248,6 +8250,7 @@ private:
                    revision.op != uint8_t(fb::RevisionOp::Wire) &&
                    revision.op != uint8_t(fb::RevisionOp::External) &&
                    revision.op != uint8_t(fb::RevisionOp::SurfaceProject) &&
+                   revision.op != uint8_t(fb::RevisionOp::Ribbon) &&
                    !RigExecFormatIsChunkBlend(revision) &&
                    !revision.wholeRole)) &&
                  !need(D::RevisionTransforms, id)) ||

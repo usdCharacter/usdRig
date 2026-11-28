@@ -1051,6 +1051,23 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                 stores(surface, rigExecOps::SurfaceProjectOut());
                 continue;
             }
+            if (revision.opRibbon) {
+                using Read = eval::OpRevisionRead;
+                const RigExecNodeId ribbon =
+                    builder->AddOp(rigExecOps::Ribbon());
+                points(ribbon, rigExecOps::RibbonPoints(), false);
+                enabled(ribbon, rigExecOps::RibbonEnabled());
+                leafRead(ribbon, rigExecOps::RibbonBindCoords(),
+                         Read::RibbonBindCoords);
+                leafRead(ribbon, rigExecOps::RibbonFrames(),
+                         Read::DriverFrames);
+                if (!weighs(ribbon, rigExecOps::RibbonEnvelope(),
+                            rigExecOps::RibbonPacket(),
+                            rigExecOps::RibbonDefaultWeight()))
+                    return false;
+                stores(ribbon, rigExecOps::RibbonOut());
+                continue;
+            }
             if (revision.blendChunked) {
                 using Read = eval::OpRevisionRead;
                 static_assert(sizeof(rigExecStd::Vec3f) == sizeof(GfVec3f),

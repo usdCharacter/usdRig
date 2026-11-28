@@ -24,6 +24,11 @@ const rigExec::RigExecPortHandle &RibbonBindCoords();
 const rigExec::RigExecPortHandle &RibbonFrames();
 const rigExec::RigExecPortHandle &RibbonEnvelope();
 const rigExec::RigExecPortHandle &RibbonOut();
+// A point chain member also takes Enabled, DefaultWeight and Packet as the
+// other point ops do.
+const rigExec::RigExecPortHandle &RibbonEnabled();
+const rigExec::RigExecPortHandle &RibbonDefaultWeight();
+const rigExec::RigExecPortHandle &RibbonPacket();
 
 // GuidePoints: Points (one per frame), Frames (rests parallel to frames),
 // optional Envelope, Out; Enabled, DefaultWeight, Packet and Written as

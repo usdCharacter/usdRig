@@ -1929,7 +1929,9 @@ _TestExampleArrays(const std::string &examples)
                  uv[0] = uv[0] * 0.8f + 0.1f;
              }
              return VtValue(st);
-         }},
+         },
+         " (rig:Ribbon) is invalid: Ribbon: needs one bind per point and two "
+         "frame samples"},
         {"04_BlendShapeFace.usda", 1044.0,
          "/FaceAsset/Targets/BrowRaise.points", fb::InputTag::Vec3fArray,
          [](const VtValue &held) {

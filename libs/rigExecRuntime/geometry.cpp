@@ -40,6 +40,7 @@
 #include "rigExecMath/surfaceSnapKernel.h"
 #include "rigExecMath/rangeRunner.h"
 #include "rigExecMath/smoothKernel.h"
+#include "rigExecRigTypes/rigTypes.h"
 #include "poseInternal.h"
 
 #include <algorithm>
@@ -1888,33 +1889,6 @@ RrGeoApplyRevisionKernel(
     }
     case RrGeoOpBlendShape:
         return RrGeoApplyBlendShapeKernel(p, pts, surfaceCache);
-    case RrGeoOpRibbon: {
-        if (p.bindCoords.size() != pts->size()) {
-            return false;
-        }
-        const size_t n = p.frames.frames.size();
-        if (n < 2) {
-            return false;
-        }
-        std::vector<RrMat4d> maps(n);
-        for (size_t k = 0; k < n; ++k) {
-            if (!RrPointsToMatrix(p.frames.rests[k], p.frames.frames[k].points,
-                                  &maps[k])) {
-                maps[k].SetIdentity();
-            }
-        }
-        for (size_t i = 0; i < pts->size(); ++i) {
-            const float u = std::min(1.0f, std::max(0.0f, p.bindCoords[i][0]));
-            const float s = u * float(n - 1);
-            const size_t k = std::min(n - 2, size_t(s));
-            const float t = s - float(k);
-            const RrVec3d a = maps[k].TransformAffine(RrGeoToVec3d((*pts)[i]));
-            const RrVec3d b =
-                maps[k + 1].TransformAffine(RrGeoToVec3d((*pts)[i]));
-            (*pts)[i] = RrGeoToVec3f(a + (b - a) * double(t));
-        }
-        return true;
-    }
     case RrGeoOpWire: {
         // The checks before anything is built or applied; the basis build
         // and RrGeoApplyWire below make the rest of the decision's.
@@ -2139,6 +2113,8 @@ struct RrGeometryScratch {
         std::vector<RrVec3f> lookedUpSurface;
         std::vector<float> lookedUpMask;
         std::vector<int> lookedUpTriangles;
+        // A ribbon's bind coordinates.
+        std::vector<RrVec2f> lookedUpBind;
         // Per chain group (pointBlocks.h): its publication and, for a Whole
         // keyed skin, chunk g's speculative result. Only written groups are
         // ever published; each owns two buffers sized at Open.
@@ -4543,27 +4519,6 @@ RrGeoAssembleWire(const RrGeoAssembleInputs &in, RrGeoMoverParameters *params)
 }
 
 void
-RrGeoAssembleRibbon(const RrGeoAssembleInputs &in, RrGeoMoverParameters *params)
-{
-    const RrPointFrameArray *frames = nullptr;
-    if (in.wire->driverFramesSolver >= 0 &&
-        size_t(in.wire->driverFramesSolver) <
-            in.program->store.aggregates.size()) {
-        frames =
-            &in.program->store.aggregates[size_t(in.wire->driverFramesSolver)];
-    }
-    if (!frames || frames->frames.empty() ||
-        frames->rests.size() != frames->frames.size()) {
-        return;
-    }
-    params->frames = *frames;
-    RrGeoReadVec2fArray(in.program, in.scratch,
-                        RrGeoBindingRead(in, RrGeoBindBindCoords),
-                        &params->bindCoords);
-    params->valid = !params->bindCoords.empty();
-}
-
-void
 RrGeoAssembleDerived(const RrGeoAssembleInputs &in, std::vector<RrVec3f> &&base,
                      bool recomputeExtent, RrGeoMoverParameters *params)
 {
@@ -4775,9 +4730,6 @@ RrGeoAssembleRevision(const RrGeoAssembleInputs &in)
     switch (op) {
     case RrGeoOpBlendShape:
         RrGeoAssembleBlendShape(in, base, &params);
-        break;
-    case RrGeoOpRibbon:
-        RrGeoAssembleRibbon(in, &params);
         break;
     case RrGeoOpWire:
         RrGeoAssembleWire(in, &params);
@@ -8426,6 +8378,11 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
             program, scratch, attr(RrGeoAttrPointSpace), "local");
         return put(int32_t(space == "local" ? 0 : space == "common" ? 1 : -1));
     }
+    case Read::RibbonBindCoords:
+        RrGeoReadVec2fArray(program, scratch,
+                            RrGeoBindingRead(rev, RrGeoBindBindCoords),
+                            &rev.lookedUpBind);
+        return lend(rev.lookedUpBind.data(), rev.lookedUpBind.size());
     default:
         return fail();
     }
