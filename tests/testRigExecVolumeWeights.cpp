@@ -2324,20 +2324,21 @@ TestVolumePlacementsAreIndependent(const std::string &examplesDir)
         CHECK(ran("VolumePlacements", drag.placed) == 1);
         CHECK(ran("VolumePlacements", drag.kept) == 0);
         CHECK(ran("RevisionStatic", smooth) == 1);
-        // BSkin's steps run on every frame: its packet's step reads a pose
-        // frame and so is always dirty (externalReads), and the cone is
-        // structural. Whether the skin re-deformed is the value decision of
-        // its assemble, and only a drag that reaches SphereB's base or B
-        // makes it.
-        bool skinExecuted = true, smoothExecuted = false;
+        // BSkin runs as op chain members: it re-deforms exactly when its
+        // steps run, and only a drag that reaches SphereB's base or B runs
+        // them.
+        const bool skinExecuted =
+            std::any_of(trace.begin(), trace.end(),
+                        [&skin](const RigExecOpTraceEntry &entry) {
+                            return entry.label == skin.GetString();
+                        });
+        bool smoothExecuted = false;
         const RigExecBakedProgramImpl &B =
             rigExec::RigExecBakedProgramAccess::StepGraph(
                 *baked->GetBakedProgram());
         for (const auto &chain : B.chains) {
             for (const auto &revision : chain.revisions) {
-                if (revision.moverPath == skin) {
-                    skinExecuted = revision.executed;
-                } else if (revision.moverPath == smooth) {
+                if (revision.moverPath == smooth) {
                     smoothExecuted = revision.executed;
                 }
             }
