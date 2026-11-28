@@ -1036,9 +1036,9 @@ struct RigExecBakedGeomChain {
         bool haveMatrix = false;
     };
     std::vector<Derived> derived;
-    /// Every revision runs as op chain members and no revision weight field
-    /// reads its base (Build state): the head of the op chain holding its
-    /// first revision samples that base.
+    /// Every revision runs as op chain members and the first revision has no
+    /// Revision-form weight field (Build state): the head of the op chain
+    /// holding that revision samples the base; otherwise that field does.
     bool opHeadInputs = false;
     /// An OpChainTail joins the revisions (Build state): a member reads a
     /// version of its own chain through that version's group slots.
@@ -4387,8 +4387,20 @@ void RigExecBakedNoteFloats(VtFloatArray *field, std::vector<float> *scratch,
 /// Nothing for an unchunked revision or a null handle. Called where the
 /// handle is adopted: the live geometry prologue and the frozen worker.
 void RigExecBakedAdoptRevisionLayout(RigExecBakedProgramImpl::GeomRevision *);
-/// The prologue of op chain head \p step: the ChainInputs body of each
-/// chain whose ChainBase it writes, run (\p skip false) or skipped.
+/// Removes from \p step's reads every chain base it writes: a step that
+/// samples a base reads the sample it takes.
+inline void
+RigExecBakedDropSampledBaseReads(RigExecBakedStep *step)
+{
+    for (const RigExecBakedSlotRange &write : step->writes)
+        if (write.domain == RigExecBakedSlotDomain::ChainBase)
+            step->reads.erase(
+                std::remove(step->reads.begin(), step->reads.end(), write),
+                step->reads.end());
+}
+/// The prologue of op step \p step (a chain head or a weight field node):
+/// the ChainInputs body of each chain whose ChainBase it writes, run
+/// (\p skip false) or skipped.
 void RigExecBakedRunOpChainPrologue(RigExecBakedProgramImpl *,
                                     RigExecBakedStep *, bool skip);
 void

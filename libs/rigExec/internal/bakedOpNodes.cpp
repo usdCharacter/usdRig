@@ -2335,8 +2335,7 @@ RigExecBakedRunOpStep(RigExecBakedProgramImpl *program, RigExecBakedStep *step)
         step->lines.clear();
         RigExecBakedPropertyInputLines(B, chain, part, &step->lines);
     }
-    if (step->kind == K::OpChainHead)
-        RigExecBakedRunOpChainPrologue(&B, step, false);
+    RigExecBakedRunOpChainPrologue(&B, step, false);
     const eval::OpStepKind kind = eval::OpStepKind(uint8_t(step->kind));
     RigExecNodeId failed = kRigExecInvalidIndex;
     const bool ran = eval::RunOpStep(B.opProgram->layout, host, &state, kind,

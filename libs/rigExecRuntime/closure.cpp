@@ -74,7 +74,8 @@ _RrIndexSkipEffects(RrProgram *p)
     for (uint32_t c = 0; c < p->opGraph.ops.size(); ++c) {
         const auto &step = (*p->steps)[p->opGraph.ops[c].originalIndex];
         const bool prologue =
-            step.kind == RigExecWireStepKind::OpChainHead &&
+            (step.kind == RigExecWireStepKind::OpChainHead ||
+             step.kind == RigExecWireStepKind::OpNode) &&
             std::any_of(
                 step.writes.begin(), step.writes.end(), [](const auto &write) {
                     return write.domain() == RigExecWireSlotDomain::ChainBase;
@@ -1730,7 +1731,8 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
         eval::SkipScheduledStep(s.stepOutputs[i], [&] {
             if (_RrIsGeometryKind((*p->steps)[i].kind))
                 RrSkipGeometryStep(p, i);
-            if ((*p->steps)[i].kind == RigExecWireStepKind::OpChainHead)
+            if ((*p->steps)[i].kind == RigExecWireStepKind::OpChainHead ||
+                (*p->steps)[i].kind == RigExecWireStepKind::OpNode)
                 RrRunOpChainPrologue(p, i, true, nullptr);
         });
     };

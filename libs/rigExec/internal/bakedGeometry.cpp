@@ -2380,18 +2380,17 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
             chain.groupBounds.empty() ? 0 : chain.groupBounds.size() - 1;
         const bool opTail = ChainRunsAsOps(B, c);
         chain.opTail = opTail;
+        // An all-op chain's base is sampled by its first op chain's head,
+        // or by the first revision's Revision-form weight field, which that
+        // head reads (RigExecBakedDeclareWeightField).
+        const RigExecBakedProgramImpl::GeomRevision *leading =
+            chain.revisions.empty() ? nullptr : &chain.revisions[0];
         chain.opHeadInputs =
             opTail &&
-            std::none_of(
-                chain.revisions.begin(), chain.revisions.end(),
-                [&B](const RigExecBakedProgramImpl::GeomRevision &revision) {
-                    return revision.weightField >= 0 &&
-                           B.weightFields[size_t(revision.weightField)].form ==
-                               RigExecBakedProgramImpl::WeightField::Form::
-                                   Revision;
-                });
-        // An all-op chain's base is sampled by its first op chain's head.
-        if (!chain.opHeadInputs) {
+            !(leading && leading->weightField >= 0 &&
+              B.weightFields[size_t(leading->weightField)].form ==
+                  RigExecBakedProgramImpl::WeightField::Form::Revision);
+        if (!opTail) {
             RigExecBakedStep &input =
                 AddGeometryStep(&B, RigExecBakedStepKind::ChainInputs, int(c));
             input.maxDiagnostics = 0;
@@ -5044,8 +5043,14 @@ RigExecBakedRunOpChainPrologue(RigExecBakedProgramImpl *program,
                                RigExecBakedStep *step, bool skip)
 {
     // EvalCore's one ChainInputs body and skip (rigExecEvalCore/chain.h)
-    // over this adapter's host, for each base the head writes.
+    // over this adapter's host, for each base the step writes.
     RigExecBakedProgramImpl &B = *program;
+    if (std::none_of(step->writes.begin(), step->writes.end(),
+                     [](const RigExecBakedSlotRange &write) {
+                         return write.domain ==
+                                RigExecBakedSlotDomain::ChainBase;
+                     }))
+        return;
     BakedChainHost host(BakedChainInputs{&B},
                         BakedChainState{&B, step, UsdTimeCode::Default()});
     for (const RigExecBakedSlotRange &write : step->writes) {

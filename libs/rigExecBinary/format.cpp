@@ -4706,7 +4706,8 @@ private:
                                 who + ": missing phased points producer read");
                     } else if (candidate.version() == 0) {
                         if (!_BodyRead(owner, fb::SlotDomain::ChainBase,
-                                       uint32_t(candidate.chain())))
+                                       uint32_t(candidate.chain())) &&
+                            !_SamplesBase(owner, uint32_t(candidate.chain())))
                             return _Bad(who +
                                         ": missing phased base producer read");
                     } else {
@@ -9578,6 +9579,17 @@ private:
             return false;
         _bodyReads[step].emplace(domain, uint32_t(slot));
         return true;
+    }
+
+    /// Whether step \p step samples chain \p c's base: reads its input and
+    /// writes ChainBase, as an op step running ChainInputs' body does.
+    bool _SamplesBase(size_t step, uint32_t c)
+    {
+        for (const fb::SlotRange &range : _f.steps[step].writes)
+            if (range.domain() == fb::SlotDomain::ChainBase &&
+                range.begin() <= c && c < range.end())
+                return _BodyRead(step, fb::SlotDomain::ChainInput, c);
+        return false;
     }
 
     /// Whether step \p step declares a read of slot \p slot of \p domain.

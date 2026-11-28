@@ -566,8 +566,15 @@ TestSkipEffects(const std::string &fixturesDir)
     for (uint32_t c = 0; c < B.opGraph.ops.size(); ++c) {
         CHECK(B.opExecution.ran[c]);
         const auto &step = B.steps[B.opGraph.ops[c].originalIndex];
+        const bool samplesBase =
+            RigExecBakedIsOpStep(step.kind) &&
+            std::any_of(step.writes.begin(), step.writes.end(),
+                        [](const RigExecBakedSlotRange &write) {
+                            return write.domain ==
+                                   RigExecBakedSlotDomain::ChainBase;
+                        });
         const bool effect =
-            RigExecBakedIsGeometryStep(step.kind) ||
+            RigExecBakedIsGeometryStep(step.kind) || samplesBase ||
             RigExecBakedDerivedOf(B, step) >= 0 ||
             RigExecBakedPropertyPartOf(B, step, nullptr, nullptr);
         const bool found =

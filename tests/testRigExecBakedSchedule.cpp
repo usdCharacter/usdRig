@@ -3996,6 +3996,17 @@ TestEachChainReaderBindsOneVersion(const BuiltProgram &built, const char *name)
         const bool reader = step.kind != RigExecBakedStepKind::RevisionStatic;
         // A field over an op chain reads its entering version's groups.
         if (fieldReader && B.chains[size_t(c)].opTail) {
+            if (r == 0) {
+                // The first revision's field samples the base it reads.
+                const RigExecBakedSlotRange base =
+                    RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, c);
+                CHECK(std::find(step.writes.begin(), step.writes.end(), base) !=
+                          step.writes.end() ||
+                      std::find(step.reads.begin(), step.reads.end(), base) !=
+                          step.reads.end());
+                ++checked;
+                continue;
+            }
             std::vector<RigExecBakedSlotRange> groups;
             for (size_t g = 0; g + 1 < B.chains[size_t(c)].groupBounds.size();
                  ++g)
@@ -4123,8 +4134,13 @@ TestEachChainReaderBindsOneVersion(const BuiltProgram &built, const char *name)
         }
         if (fieldReader) {
             const auto &fieldOf = B.weightFields[size_t(field)];
-            const auto bases =
-                slots(step.reads, RigExecBakedSlotDomain::ChainBase);
+            // A field that samples its chain's base writes it instead.
+            auto bases = slots(step.reads, RigExecBakedSlotDomain::ChainBase);
+            for (const int sampled :
+                 slots(step.writes, RigExecBakedSlotDomain::ChainBase))
+                bases.insert(
+                    std::upper_bound(bases.begin(), bases.end(), sampled),
+                    sampled);
             const auto finals =
                 slots(step.reads, RigExecBakedSlotDomain::ChainPoints);
             CHECK(std::binary_search(bases.begin(), bases.end(), c));

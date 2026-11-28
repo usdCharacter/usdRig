@@ -522,6 +522,13 @@ RigExecBakedDeclareWeightField(Baked *program, RigExecBakedStep *step)
             }
             step->reads.push_back(
                 RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
+        } else if (k == 0 && part == 0 && chain.opTail && !chain.opHeadInputs) {
+            // The field's first node samples the all-op chain's base
+            // (ChainInputs' body) ahead of the head that reads the field.
+            step->reads.push_back(
+                RigExecBakedOne(RigExecBakedSlotDomain::ChainInput, int(c)));
+            step->writes.push_back(
+                RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
         } else
             step->reads.push_back(
                 RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));

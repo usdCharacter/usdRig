@@ -1190,6 +1190,9 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     for (const int slot : B->xformSlots)
         if (slot >= 0 && size_t(slot) < xformSource.size())
             xformSource[size_t(slot)] = 1;
+    // A step that samples a chain's base reads that sample, not a producer.
+    for (RigExecBakedStep &step : B->steps)
+        RigExecBakedDropSampledBaseReads(&step);
     if (!RigExecOpCompileAdapter(
             B->steps, [](const auto &r) { return uint32_t(r.domain); },
             [](const auto &r) { return r.begin; },
@@ -1332,17 +1335,17 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     }
     BuildSpaceLeafIndex(B);
     // The skip callback below changes state only through MarkSkipped, whose
-    // counters only geometry bodies and op chain prologues set,
-    // SkipGeometryStep on geometry kinds, the prologue's skip on op chain
-    // heads and FinishHeadOp on property revisions; every other skip is a
-    // no-op.
+    // counters only geometry bodies and base-sampling prologues set,
+    // SkipGeometryStep on geometry kinds, the prologue's skip on op steps
+    // that sample a base and FinishHeadOp on property revisions; every other
+    // skip is a no-op.
     B->opAdapter.skipEffects.clear();
     B->skinTopologyLayouts.clear();
     for (uint32_t i = 0; i < B->steps.size(); ++i) {
         const auto kind = B->steps[i].kind;
         const auto &writes = B->steps[i].writes;
         const bool prologue =
-            kind == RigExecBakedStepKind::OpChainHead &&
+            RigExecBakedIsOpStep(kind) &&
             std::any_of(writes.begin(), writes.end(), [](const auto &write) {
                 return write.domain == RigExecBakedSlotDomain::ChainBase;
             });
@@ -1683,7 +1686,7 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         step.MarkSkipped();
         if (RigExecBakedIsGeometryStep(step.kind))
             RigExecBakedSkipGeometryStep(&B, &step);
-        if (step.kind == RigExecBakedStepKind::OpChainHead)
+        if (RigExecBakedIsOpStep(step.kind))
             RigExecBakedRunOpChainPrologue(&B, &step, true);
         RigExecBakedFinishHeadOp(&B, step);
     };
