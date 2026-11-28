@@ -4,6 +4,7 @@
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecGraphDependencyCheck.h"
 
+#include "pxr/base/gf/range3f.h"
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/work/threadLimits.h"
@@ -492,8 +493,47 @@ void
 TestPhasedReadHasOnlyCausalDependencies()
 {
     UsdStageRefPtr stage = MakeMultiMeshRig(6);
-    // Mesh_5 is also deformed by a lattice whose cage is Mesh_0 as Mesh_0's
-    // own chain leaves it.
+    // Mesh_5 is also deformed by a lattice whose cage, one point per lattice
+    // node around Mesh_5, is read as the cage's own skin chain leaves it.
+    const SdfPath cageMesh("/Asset/Geom/Cage");
+    {
+        GfRange3f bound;
+        for (const GfVec3f &point : BasePoints(5)) {
+            bound.UnionWith(point);
+        }
+        VtVec3fArray corners(8);
+        for (size_t i = 0; i < 8; ++i) {
+            corners[i] = GfVec3f(
+                i & 1 ? bound.GetMax()[0] + 1.0f : bound.GetMin()[0] - 1.0f,
+                i & 2 ? bound.GetMax()[1] + 1.0f : bound.GetMin()[1] - 1.0f,
+                i & 4 ? bound.GetMax()[2] + 1.0f : bound.GetMin()[2] - 1.0f);
+        }
+        stage->DefinePrim(cageMesh, TfToken("Mesh"))
+            .GetAttribute(TfToken("points"))
+            .Set(corners);
+        const UsdPrim skin = stage->DefinePrim(
+            SdfPath("/Asset/Rig/Movers/CageSkin"), TfToken("RigExecSkinMover"));
+        skin.ApplyAPI(TfToken("RigExecMoverAPI"));
+        skin.GetRelationship(TfToken("rigExec:moves"))
+            .SetTargets({cageMesh.AppendProperty(TfToken("points"))});
+        skin.CreateRelationship(TfToken("rigExec:influences"))
+            .SetTargets(
+                {SdfPath("/Asset/Rig/AlongX"), SdfPath("/Asset/Rig/AlongY")});
+        skin.CreateAttribute(TfToken("rigExec:elementSize"),
+                             SdfValueTypeNames->Int)
+            .Set(2);
+        skin.CreateAttribute(TfToken("rigExec:jointIndices"),
+                             SdfValueTypeNames->IntArray)
+            .Set(VtIntArray{0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1});
+        VtFloatArray weights(16);
+        for (size_t i = 0; i < 8; ++i) {
+            weights[i * 2] = AlongX(0);
+            weights[i * 2 + 1] = AlongY(0);
+        }
+        skin.CreateAttribute(TfToken("rigExec:jointWeights"),
+                             SdfValueTypeNames->FloatArray)
+            .Set(weights);
+    }
     const UsdPrim lattice = stage->DefinePrim(
         SdfPath("/Asset/Rig/Movers/Lattice_5"), TfToken("RigExecLatticeMover"));
     lattice.ApplyAPI(TfToken("RigExecMoverAPI"));
@@ -501,7 +541,7 @@ TestPhasedReadHasOnlyCausalDependencies()
         .SetTargets({TargetPath(5)});
     const UsdRelationship cage =
         lattice.CreateRelationship(TfToken("rigExec:cage"));
-    cage.SetTargets({MeshPath(0)});
+    cage.SetTargets({cageMesh});
     cage.SetMetadata(TfToken("rigExecReadPhase"), std::string("final"));
 
     RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
@@ -509,13 +549,13 @@ TestPhasedReadHasOnlyCausalDependencies()
         return;
     }
     const auto graph = evaluator.GetOpGraph();
-    const size_t source =
-        rigExecTest::FindOperation(graph, TargetPath(0), "ChainStatus");
+    const size_t source = rigExecTest::FindOperation(
+        graph, cageMesh.AppendProperty(TfToken("points")), "ChainStatus");
     const size_t consumer = rigExecTest::FindOperation(
         graph, SdfPath("/Asset/Rig/Movers/Lattice_5"), "RevisionStatic");
     CHECK(source < graph.size() && consumer < graph.size());
     CHECK(rigExecTest::HasDependencyPath(graph, source, consumer));
-    for (size_t mesh = 1; mesh < 5; ++mesh) {
+    for (size_t mesh = 0; mesh < 5; ++mesh) {
         const size_t unrelated =
             rigExecTest::FindOperation(graph, TargetPath(mesh), "ChainStatus");
         CHECK(unrelated < graph.size());
