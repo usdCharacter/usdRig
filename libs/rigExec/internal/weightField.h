@@ -34,9 +34,6 @@ bool RigExecBakedWeightFieldNodeReadsChain(const RigExecBakedProgramImpl &,
 /// field's root node writes.
 void RigExecBakedDeclareWeightField(RigExecBakedProgramImpl *,
                                     RigExecBakedStep *);
-void RigExecBakedWeightFieldCoveredVersions(const RigExecBakedProgramImpl &,
-                                            int field,
-                                            std::vector<uint32_t> *versions);
 /// Materialize only the canonical compiler's SCC exclusion outcome.
 void RigExecBakedBindWeightCycleState(RigExecBakedProgramImpl *);
 } // namespace rigExec

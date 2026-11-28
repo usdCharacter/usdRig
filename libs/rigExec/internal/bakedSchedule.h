@@ -152,8 +152,6 @@ bool RigExecBakedPublishStageFramesRefusal(RigExecBakedProgramImpl *,
                                            RigExecRigPose *);
 void RigExecBakedFinishHeadOp(RigExecBakedProgramImpl *,
                               const RigExecBakedStep &);
-bool RigExecBakedHeadValueChanged(const RigExecBakedProgramImpl &,
-                                  RigExecBakedSlotDomain, uint32_t slot);
 
 /// Zeroes the last execution's flags, completion numbers and counts, and the
 /// stamps of the steps runs since the last clear listed (`stampedSteps`).

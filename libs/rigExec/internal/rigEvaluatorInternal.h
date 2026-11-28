@@ -219,21 +219,6 @@ _ResolvedRead(const RigExecResolvedInputs &resolved, const UsdPrim &prim,
     return value;
 }
 
-// Read compiled rig structure at Default; generation overrides do not apply.
-template <class T>
-T
-_ReadAttribute(const UsdPrim &prim, const TfToken &name, T fallback)
-{
-    T value = fallback;
-    if (!prim) {
-        return value;
-    }
-    if (const UsdAttribute a = prim.GetAttribute(name)) {
-        a.Get(&value);
-    }
-    return value;
-}
-
 inline const TfToken
     _computePointFrame(SchemaComputationText::computePointFrame);
 inline const TfToken

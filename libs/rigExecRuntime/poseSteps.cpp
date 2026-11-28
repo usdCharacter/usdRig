@@ -20,30 +20,6 @@ namespace rigExec {
 
 using namespace runtimePoseDetail;
 
-namespace {
-
-struct RrPosePropagateMath {
-    static bool Usable(const RrPointFrame &frame)
-    {
-        return RrFrameUsable(frame);
-    }
-    static RrPointFrame Carry(const RrPointFrame &frame, const RrMat4d &delta)
-    {
-        return RrMatrixToPoints(frame.points, delta);
-    }
-};
-
-// Propagation outcomes, in RigExecBakedPropagateOutcome order.
-enum _RrPropagateOutcome : uint8_t {
-    _RrStaged = 0,
-    _RrSkipped = 1,
-    _RrUnusableDescendant = 3,
-    _RrSingularDelta = 4,
-    _RrInvalidResult = 5,
-};
-
-} // namespace
-
 namespace runtimePoseDetail {
 
 RigExecIkFkMatchChannels

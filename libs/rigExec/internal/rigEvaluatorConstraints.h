@@ -65,16 +65,10 @@ bool _IsSourceFrameConstraintType(const TfToken &typeName);
 
 bool _IsFrameConstraintType(const TfToken &typeName);
 
-RigExecEulerOrder _ParseConstraintEulerOrder(const TfToken &token);
-
 bool _IsUsableConstraintFrame(const RigExecPointFrame &frame);
 
 bool _TokenIsOneOf(const TfToken &value,
                    std::initializer_list<const char *> allowed);
-
-RigExecConstraintAxisMask _ReadGroupMask(const RigExecResolvedInputs &resolved,
-                                         const UsdPrim &prim,
-                                         _ChannelGroup group, UsdTimeCode time);
 
 } // namespace evaluatorDetail
 

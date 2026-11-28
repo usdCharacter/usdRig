@@ -23,12 +23,6 @@ RrFrameFromMatrix(const RrMat4d &m)
     return frame;
 }
 
-double
-RrFrameEpsilon(const std::array<RrVec3d, 4> &restPoints)
-{
-    return RrDualQuatFrameEpsilon(restPoints);
-}
-
 bool
 RrPointsToMatrix(const std::array<RrVec3d, 4> &restPoints,
                  const std::array<RrVec3d, 4> &posePoints, RrMat4d *matrix)
@@ -59,12 +53,6 @@ RrMatrixToPoints(const std::array<RrVec3d, 4> &restPoints,
     return frame;
 }
 
-bool
-RrFrameRotation(const RrPointFrame &frame, RrQuatd *out)
-{
-    return RrPoseInterpolatorMathT<RrPointFrame>::FrameRotation(frame, out);
-}
-
 RrMat4d
 RrElementOutSpace(const RrPointFrameArray *source, size_t index)
 {
@@ -91,16 +79,6 @@ RrExtractElementFrame(const RrPointFrameArray *source, size_t index)
     RrPointFrame degenerate;
     degenerate.flags = RrPointFrameDegenerate;
     return degenerate;
-}
-
-bool
-RrFrameTranslation(const RrPointFrame &driverFinal,
-                   const RrPointFrame &driverRest,
-                   const RrPointFrame *parentFinal,
-                   const RrPointFrame *parentRest, RrVec3d *out)
-{
-    return RrPoseInterpolatorMathT<RrPointFrame>::FrameTranslation(
-        driverFinal, driverRest, parentFinal, parentRest, out);
 }
 
 } // namespace rigExec

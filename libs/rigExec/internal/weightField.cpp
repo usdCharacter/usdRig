@@ -587,16 +587,6 @@ RigExecBakedWeightFieldNodeReadsChain(const Baked &B, int index,
             return true;
     return false;
 }
-void
-RigExecBakedWeightFieldCoveredVersions(const Baked &B, int index,
-                                       std::vector<uint32_t> *versions)
-{
-    if (!versions || index < 0 || size_t(index) >= B.weightFields.size())
-        return;
-    for (const auto &read : B.weightFields[size_t(index)].scalarReads)
-        versions->insert(versions->end(), read.versions.begin(),
-                         read.versions.end());
-}
 namespace {
 bool
 FieldFail(std::string *error, const std::string &why)

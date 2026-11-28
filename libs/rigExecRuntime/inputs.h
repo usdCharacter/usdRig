@@ -545,14 +545,6 @@ uint64_t RrInputArrayVersion(const RrProgram *program, uint32_t slot);
 /// Whether slot \p slot holds a value this run (HasValue).
 bool RrInputHasValue(const RrProgram *program, uint32_t slot);
 
-/// Whether slot \p slot holds other than its default: another HasValue, or
-/// other bits (a scalar) or a held set (an array).
-bool RrInputDiffersFromDefault(const RrProgram *program, uint32_t slot);
-
-/// Whether the inputs this run applied changed slot \p slot
-/// (RrInputState::slotChangedSinceRun).
-bool RrInputChangedSinceRun(const RrProgram *program, uint32_t slot);
-
 /// The slot array read \p read answers from this run: Raw, its head when
 /// that holds a value; Resolved, the most upstream hop that does (no
 /// overlay holds arrays). -1 when none does, and the read takes its
@@ -654,10 +646,6 @@ RrInputsMarkWritten(RrInputState &state, size_t slot)
 /// where a run consumes `written`; \p all records every slot (a full
 /// publication) and drops nothing.
 void RrInputsFilterWritten(RrInputState *state, bool all);
-
-/// Whether the resolved inputs hold a value at attribute \p path this run:
-/// a property-chain result (RigExecResolvedInputs::Find).
-bool RrInputsPublished(const RrProgram *program, uint32_t path);
 
 /// RigExecResolvedInputs::Get<T> at attribute \p path: the property-chain
 /// result published there this run, when it is exactly \p tag. \p out is

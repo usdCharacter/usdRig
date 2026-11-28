@@ -2932,25 +2932,6 @@ RrInputHasValue(const RrProgram *program, uint32_t slot)
     return slot < state.slotHasValue.size() && state.slotHasValue[slot] != 0;
 }
 
-bool
-RrInputDiffersFromDefault(const RrProgram *program, uint32_t slot)
-{
-    const RrInputState &state = program->inputState;
-    if (slot >= state.slotHasValue.size()) {
-        return false;
-    }
-    return _RrIsArraySlot(state, slot) ? _RrArrayDiffersFromDefault(state, slot)
-                                       : _RrSlotDiffersFromDefault(state, slot);
-}
-
-bool
-RrInputChangedSinceRun(const RrProgram *program, uint32_t slot)
-{
-    const RrInputState &state = program->inputState;
-    return slot < state.slotChangedSinceRun.size() &&
-           state.slotChangedSinceRun[slot] != 0;
-}
-
 int32_t
 RrArrayReadSlot(const RrProgram *program, const RigExecWireInput &read)
 {
@@ -3349,13 +3330,6 @@ RrInputsFilterWritten(RrInputState *state, bool all)
         s.written[kept++] = slot;
     }
     s.written.resize(kept);
-}
-
-bool
-RrInputsPublished(const RrProgram *program, uint32_t path)
-{
-    return !program->store.propertyResults.empty() &&
-           program->store.propertyResults.count(path) != 0;
 }
 
 bool

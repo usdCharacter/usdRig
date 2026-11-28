@@ -549,15 +549,6 @@ enum class RigExecBakedSlotDomain : uint8_t {
 inline constexpr size_t RigExecBakedSlotDomainCount =
     size_t(RigExecBakedSlotDomain::OpGroupValue) + 1;
 
-/// A slot id: the domain in the top 8 bits, the index in the low 24.
-using RigExecBakedSlot = uint32_t;
-
-inline RigExecBakedSlot
-RigExecBakedMakeSlot(RigExecBakedSlotDomain domain, uint32_t index)
-{
-    return (uint32_t(domain) << 24) | (index & 0xffffffu);
-}
-
 /// A half-open run of slots of one domain.
 ///
 /// Provider slots are in namespace DFS pre-order, so a subtree is contiguous

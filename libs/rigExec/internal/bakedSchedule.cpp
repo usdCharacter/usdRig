@@ -253,12 +253,6 @@ static_assert(sizeof(kStepCosts) / sizeof(kStepCosts[0]) == kStepKindCount,
 // which has no size dimension here. A cost row affects packing, never an
 // answer.
 
-/// What a task costs to hand to the arena and pick up again, in the same
-/// microseconds. The absorb rule compares a cluster against twice this: a
-/// cluster that does not cost two dispatches is cheaper to run inside its
-/// predecessor than to schedule.
-constexpr double kSpawnCostUs = 1.0;
-
 /// The vertex counts the geometry cost terms need, one entry per dense
 /// revision id and per dense derived id.
 ///
@@ -3702,28 +3696,6 @@ RigExecBakedFinishHeadOp(RigExecBakedProgramImpl *B,
         return;
     RigExecBakedFinishPropertyStep(B, chain, part);
 }
-bool
-RigExecBakedHeadValueChanged(const RigExecBakedProgramImpl &B,
-                             RigExecBakedSlotDomain domain, uint32_t slot)
-{
-    switch (domain) {
-    case RigExecBakedSlotDomain::PropertyResult:
-        return slot < B.propertyChanged.size() && B.propertyChanged[slot];
-    case RigExecBakedSlotDomain::Rest:
-        return slot < B.restChanged.size() && B.restChanged[slot];
-    case RigExecBakedSlotDomain::Ladder:
-        return slot < B.ladderChanged.size() && B.ladderChanged[slot];
-    case RigExecBakedSlotDomain::WeightField:
-        return slot < B.weightFields.size() && B.weightFields[slot].changed;
-    case RigExecBakedSlotDomain::SkinTopology: {
-        const auto *revision = RigExecBakedLayoutRevision(B, slot);
-        return revision && revision->layoutOutputChanged;
-    }
-    default:
-        return false;
-    }
-}
-
 std::vector<RigExecBakedClusterSet>
 RigExecBakedHeadOpSeeds(const RigExecBakedProgramImpl &B)
 {

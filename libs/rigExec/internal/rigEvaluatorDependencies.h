@@ -29,8 +29,6 @@ bool _IsAggregateSolverType(const TfToken &typeName);
 std::vector<UsdPrim> _DiscoverAggregateSolvers(const UsdStageRefPtr &stage,
                                                const SdfPath &rigPath);
 
-using _PathDependencies = std::map<SdfPath, std::set<SdfPath>>;
-
 // Matrix expressions can expose a posed ancestor through a connection to
 // another provider's parent:space, including through default-space fallbacks.
 // Trace the registered inputs conservatively: value-only identity toggles do
@@ -160,14 +158,6 @@ private:
     // component shares.
     std::vector<std::vector<uint32_t>> _providerSets{{}};
 };
-
-std::map<SdfPath, std::set<size_t>> _BuildSolverInputIndex(
-    const UsdStageRefPtr &stage,
-    const std::vector<std::vector<SdfPath>> &batchSolvers,
-    const std::map<SdfPath, std::vector<std::pair<SdfPath, int>>> &jointBinding,
-    const std::map<SdfPath, std::set<SdfPath>> &solverDependencies,
-    const std::map<SdfPath, std::set<SdfPath>> &solverPoseReads,
-    const std::map<SdfPath, _PoseInputInfo> &poseInputInfo);
 
 } // namespace evaluatorDetail
 

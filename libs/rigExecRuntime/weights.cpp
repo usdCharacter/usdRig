@@ -288,15 +288,6 @@ RrWeightSizeScratch(RrProgram *program, std::string *error)
 
 namespace {
 
-// The step's label for fatal errors. Weight steps cannot fail in the
-// baked program (their indices close by construction); every failure
-// below names a wire violation the runtime refuses to crash on.
-std::string
-_RrStepLabel(const RrProgram *program, size_t step)
-{
-    return RrStepLabel(*program, step);
-}
-
 RrWeightScratch *
 _RrScratch(const RrProgram *program)
 {
@@ -391,30 +382,6 @@ _RrGatherPointList(const RrProgram *program,
         }
         _RrGatherPoints(program, sources[i], out);
     }
-}
-
-// Packet envelope (RigExecWeightPacket::Resolve, types.cpp).
-
-enum _RrRepresentation {
-    _RrRepConstant,
-    _RrRepDense,
-    _RrRepSparse,
-    _RrRepOther,
-};
-
-_RrRepresentation
-_RrClassifyRepresentation(const RrProgram *program, uint32_t id)
-{
-    if (program->TokenEquals(id, SchemaValueText::dense)) {
-        return _RrRepDense;
-    }
-    if (program->TokenEquals(id, SchemaValueText::sparse)) {
-        return _RrRepSparse;
-    }
-    if (program->TokenEquals(id, SchemaValueText::constant)) {
-        return _RrRepConstant;
-    }
-    return _RrRepOther;
 }
 
 // Rigid placement (RigExecRigidWorldToLocal, weightPackets.cpp, over

@@ -135,7 +135,6 @@ const TfToken _kAffectScaleZ(SchemaAttrText::inputsAffectScaleZ);
 const TfToken _kTranslationOffset(SchemaAttrText::inputsTranslationOffset);
 const TfToken _kRotationOffset(SchemaAttrText::inputsRotationOffset);
 const TfToken _kScaleOffset(SchemaAttrText::inputsScaleOffset);
-const TfToken _kInputsEnabled(SchemaAttrText::inputsEnabled);
 
 RigExecConstraintAxisMask
 _ReadConstraintAxisMask(const RigExecResolvedInputs &resolved,
@@ -245,64 +244,12 @@ _IsFrameConstraintType(const TfToken &typeName)
     return handler && handler->frameConstraint;
 }
 
-// Interned once at load: the parse runs per constraint per frame, and token
-// comparison is a pointer comparison while literal comparison is not.
-const TfToken _kOrderXzy("XZY");
-const TfToken _kOrderYxz("YXZ");
-const TfToken _kOrderYzx("YZX");
-const TfToken _kOrderZxy("ZXY");
-const TfToken _kOrderZyx("ZYX");
-
-RigExecEulerOrder
-_ParseConstraintEulerOrder(const TfToken &token)
-{
-    if (token == _kOrderXzy)
-        return RigExecEulerOrder::XZY;
-    if (token == _kOrderYxz)
-        return RigExecEulerOrder::YXZ;
-    if (token == _kOrderYzx)
-        return RigExecEulerOrder::YZX;
-    if (token == _kOrderZxy)
-        return RigExecEulerOrder::ZXY;
-    if (token == _kOrderZyx)
-        return RigExecEulerOrder::ZYX;
-    return RigExecEulerOrder::XYZ;
-}
-
 bool
 _TokenIsOneOf(const TfToken &value, std::initializer_list<const char *> allowed)
 {
     return std::any_of(
         allowed.begin(), allowed.end(),
         [&value](const char *candidate) { return value == candidate; });
-}
-
-/// Reads the per-axis mask for an operator's own channel group. The masks
-/// are spelled by (group, axis) on the base class, so which triple to read is
-/// a property of the operator, not of the call site.
-RigExecConstraintAxisMask
-_ReadGroupMask(const RigExecResolvedInputs &resolved, const UsdPrim &prim,
-               _ChannelGroup group, UsdTimeCode time)
-{
-    switch (group) {
-    case _ChannelGroup::Translation:
-        return _ReadConstraintAxisMask(resolved, prim, _kAffectTranslationX,
-                                       _kAffectTranslationY,
-                                       _kAffectTranslationZ, time);
-    case _ChannelGroup::Rotation:
-        return _ReadConstraintAxisMask(resolved, prim, _kAffectRotationX,
-                                       _kAffectRotationY, _kAffectRotationZ,
-                                       time);
-    case _ChannelGroup::Scale:
-        return _ReadConstraintAxisMask(resolved, prim, _kAffectScaleX,
-                                       _kAffectScaleY, _kAffectScaleZ, time);
-    case _ChannelGroup::All:
-    case _ChannelGroup::None:
-        break;
-    }
-    // Parent reads all three groups itself; the operators that honor no mask
-    // are unmasked. Both want the all-true identity.
-    return RigExecConstraintAxisMask();
 }
 
 } // namespace evaluatorDetail

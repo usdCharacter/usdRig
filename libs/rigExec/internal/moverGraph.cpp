@@ -622,13 +622,6 @@ RigExecApplyMatrixKernel(const RigExecMoverParameters &p,
 }
 
 void
-RigExecBlendEnvelopeRange(const GfVec3f *preceding, const float *envelope,
-                          size_t begin, size_t end, GfVec3f *blended)
-{
-    eval::BlendEnvelopeRange<GfVec3f>(preceding, envelope, begin, end, blended);
-}
-
-void
 RigExecBlendEnvelopeAll(const GfVec3f *preceding, const float *envelope,
                         size_t count, GfVec3f *blended)
 {
@@ -672,31 +665,6 @@ RigExecSkinTransformsOf(const RigExecMoverParameters &p)
     view.palette = evalView.palette;
     view.paletteSize = evalView.paletteSize;
     return view;
-}
-
-RigExecSkinLayout
-RigExecSkinLayoutForPacket(const RigExecMoverParameters &p,
-                           const RigExecSkinTransformsView &transforms,
-                           size_t pointCount)
-{
-    // The incoming revision IS the rest pose the influences were bound
-    // against. A blend shape upstream of the skin is skinned -- exactly as a
-    // skinCluster skins its input geometry and UsdSkel applies blend shapes
-    // before skinning -- and when the skin is first in its chain the incoming
-    // points are the authored base. No separate rest input is needed for
-    // that, and every skinning method reads the same gather below.
-    const eval::SkinLayoutViewT<_SkinMath> evalLayout =
-        eval::SkinLayoutForPacket<_SkinMath>(
-            _SkinPacket(p), _EvalSkinTransforms(transforms), pointCount);
-    RigExecSkinLayout layout;
-    layout.transforms = evalLayout.transforms;
-    layout.transformCount = evalLayout.transformCount;
-    layout.indices = evalLayout.indices;
-    layout.weights = evalLayout.weights;
-    layout.indexCount = evalLayout.indexCount;
-    layout.elementSize = evalLayout.elementSize;
-    layout.pointCount = evalLayout.pointCount;
-    return layout;
 }
 
 bool

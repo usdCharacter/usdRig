@@ -419,18 +419,6 @@ void RigExecApplyMatrixKernelRange(const RigExecMoverParameters &p,
                                    const float *envelope, size_t begin,
                                    size_t end, GfVec3f *pts, bool useSimd);
 
-/// Blends \p blended over \p preceding for one vertex range, with
-/// \p envelope the FULL resolved envelope and every array indexed
-/// absolutely.
-///
-/// The "apply once" blend of RigExecRunRevisionKernel, as a range: per point
-/// it reads two arrays and writes a third at the same index, so a range is an
-/// independent sub-problem and splitting it changes nothing about the
-/// arithmetic. The envelope is passed in already resolved because resolving
-/// it is the whole-array decision the range form may not repeat.
-void RigExecBlendEnvelopeRange(const GfVec3f *preceding, const float *envelope,
-                               size_t begin, size_t end, GfVec3f *blended);
-
 /// The same blend over the WHOLE array, split across threads the way
 /// RigExecRunRevisionKernel splits it.
 ///
@@ -471,17 +459,6 @@ struct RigExecSkinTransformsView {
 /// skins against.
 RigExecSkinTransformsView
 RigExecSkinTransformsOf(const RigExecMoverParameters &p);
-
-/// The layout \p p and \p transforms describe over \p pointCount points.
-///
-/// One definition of "where are the indices, the weights and the element
-/// size", because the answer depends on whether the packet carries a
-/// compiled rig layout by handle, and a second copy of that rule is a second
-/// chance to read the wrong array.
-RigExecSkinLayout
-RigExecSkinLayoutForPacket(const RigExecMoverParameters &p,
-                           const RigExecSkinTransformsView &transforms,
-                           size_t pointCount);
 
 /// The half of RigExecApplySkinKernel's whole-array validation that does NOT
 /// depend on the influence matrices: the element shape, the index range and

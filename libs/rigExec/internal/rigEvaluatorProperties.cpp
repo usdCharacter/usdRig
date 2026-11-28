@@ -176,34 +176,6 @@ _ReadOperation(const RigExecPropertyChainBindings::Input &input,
     input.query.Get(operation);
 }
 
-// Reads the authored inputs of one float/vec3f math mover at \p time.
-// Every field is read even though the operation uses only some of them: the
-// packet is the mover's whole authored state, and branching on the operation
-// while reading would put the same switch in two places.
-// rigExec:operation is read at Default with no resolved inputs consulted,
-// which is what the unpinned form did: the operation names the arithmetic,
-// not a value, and a chain whose arithmetic an override could change is not
-// a chain this routine is allowed to be wrong about quietly.
-template <class T>
-bool
-_ReadPinnedPropertyMathParams(
-    const RigExecResolvedInputs &resolved,
-    const RigExecPropertyChainBindings::Revision &bound, UsdTimeCode time,
-    RigExecPropertyMathParams<T> *params)
-{
-    TfToken operation;
-    if (bound.operation) {
-        _ReadOperation(bound.operation, &operation);
-    }
-    if (!RigExecParsePropertyOp(operation, &params->op)) {
-        return false;
-    }
-    params->value = _PinnedRead(resolved, bound.value, params->value, time);
-    params->min = _PinnedRead(resolved, bound.minimum, params->min, time);
-    params->max = _PinnedRead(resolved, bound.maximum, params->max, time);
-    return true;
-}
-
 } // namespace
 
 bool

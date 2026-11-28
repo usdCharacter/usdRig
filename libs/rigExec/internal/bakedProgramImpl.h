@@ -144,16 +144,6 @@ RigExecBakedParseEulerOrder(const TfToken &t)
     return RigExecEulerOrder::XYZ;
 }
 
-// Exec hands a FRAME between computations and every matrix-typed consumer
-// turns it back into a matrix (_SpaceFromFrame in computations.cpp). The
-// round trip is not the identity in floating point, so the program performs
-// it wherever exec does -- otherwise a deep chain drifts.
-inline GfMatrix4d
-RigExecBakedRoundTrip(const GfMatrix4d &m)
-{
-    return RigExecRoundTripT<GfMatrix3d, GfVec3d>(m);
-}
-
 inline bool
 RigExecBakedUsable(const RigExecPointFrame &frame)
 {
@@ -391,13 +381,6 @@ RigExecBakedEmplace(Map *map, bool inOrder, const SdfPath &key,
     }
 }
 
-// True when \p input has to be re-read; used only to size the report.
-template <class T>
-inline bool
-RigExecBakedIsVarying(const RigExecBakedInput<T> &input)
-{
-    return input.varying;
-}
 inline constexpr const char *const RigExecBakedAvarNames[11] = {
     SchemaAttrText::avarsTx,
     SchemaAttrText::avarsTy,
@@ -2684,39 +2667,6 @@ bool RigExecRevisionLeafHopsComplete(const RigExecRevisionLeafKey &key);
 /// Fills `overridePathsSorted` from `*interactiveOverrides`. Owner thread,
 /// first thing in Run's prologue. (bakedGeometry.cpp)
 void RigExecBakedPrepareOverridePaths(RigExecBakedProgramImpl *program);
-
-/// Whether binding leaf \p id (a `leafRefs` id) moved in this run's sample.
-inline bool
-RigExecBakedLeafChanged(const RigExecBakedProgramImpl &program, uint32_t id)
-{
-    if (id >= program.leafRefs.size()) {
-        return false;
-    }
-    const RigExecBakedLeafRef &ref = program.leafRefs[id];
-    const auto at = [&ref](const auto &pool) {
-        return ref.index < pool.changed.size() && pool.changed[ref.index] != 0;
-    };
-    const RigExecBakedLeafPools &pools = program.leaves;
-    switch (ref.type) {
-    case RigExecBakedLeafType::Double:
-        return at(pools.Of<double>());
-    case RigExecBakedLeafType::Float:
-        return at(pools.Of<float>());
-    case RigExecBakedLeafType::Int:
-        return at(pools.Of<int>());
-    case RigExecBakedLeafType::Bool:
-        return at(pools.Of<bool>());
-    case RigExecBakedLeafType::Token:
-        return at(pools.Of<TfToken>());
-    case RigExecBakedLeafType::Matrix4d:
-        return at(pools.Of<GfMatrix4d>());
-    case RigExecBakedLeafType::Vec3d:
-        return at(pools.Of<GfVec3d>());
-    case RigExecBakedLeafType::Vec3f:
-        return at(pools.Of<GfVec3f>());
-    }
-    return false;
-}
 
 /// Numbers one leaf per binding _ForEachPatchableInput visits, in its order,
 /// seeded with the binding's constant, and files each under every path

@@ -1282,19 +1282,9 @@ bool RrPointsToMatrix(const std::array<RrVec3d, 4> &restPoints,
                       const RrPointFrame &frame, RrMat4d *matrix);
 RrPointFrame RrMatrixToPoints(const std::array<RrVec3d, 4> &restPoints,
                               const RrMat4d &matrix);
-double RrFrameEpsilon(const std::array<RrVec3d, 4> &restPoints);
-bool RrFrameRotation(const RrPointFrame &frame, RrQuatd *out);
 RrMat4d RrElementOutSpace(const RrPointFrameArray *source, size_t index);
 RrPointFrame RrExtractElementFrame(const RrPointFrameArray *source,
                                    size_t index);
-
-/// RigExecFrameTranslation: the driver's local translation measured against
-/// its own rest, which is what a pose interpolator's translation channel
-/// solves on. Null parents mean the driver's local frame is its world one.
-bool RrFrameTranslation(const RrPointFrame &driverFinal,
-                        const RrPointFrame &driverRest,
-                        const RrPointFrame *parentFinal,
-                        const RrPointFrame *parentRest, RrVec3d *out);
 
 } // namespace rigExec
 

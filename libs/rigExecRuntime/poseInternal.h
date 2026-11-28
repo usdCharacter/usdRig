@@ -45,36 +45,6 @@ bool _RrLiveSolver(const RrProgram *program, size_t solver, int field);
 
 RrPoseScratch *_RrScratch(RrProgram *program);
 
-// RigExecTransformParams (pointFrame.h), field for field.
-struct _RrTransformParams {
-    RrVec3d translation{0, 0, 0};
-    RrQuatd rotation{1, RrVec3d(0, 0, 0)};
-    RrVec3d scale{1, 1, 1};
-    RrVec3d shear{0, 0, 0};
-    int reflectionAxis = 2;
-};
-
-bool _RrPointsToParams(const std::array<RrVec3d, 4> &restPoints,
-                       const std::array<RrVec3d, 4> &posePoints,
-                       int reflectionAxis, _RrTransformParams *params);
-
-RrMat4d _RrParamsToMatrix(const _RrTransformParams &params);
-
-// RigExecBlendEnvelope (envelope.h): the endpoint branches are the
-// contract, not an optimization.
-template <class T, class Weight>
-T
-_RrBlendEnvelope(const T &preceding, const T &full, Weight weight)
-{
-    if (weight <= Weight(0)) {
-        return preceding;
-    }
-    if (weight >= Weight(1)) {
-        return full;
-    }
-    return preceding + (full - preceding) * weight;
-}
-
 RrPointFrame _RrBlendFrames(const RrPointFrame &a, const RrPointFrame &b,
                             const std::array<RrVec3d, 4> &restPoints,
                             double weight, bool logScale,
