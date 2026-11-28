@@ -405,6 +405,15 @@ RigExecBakedProgram::_BuildWithSceneCapture(
             case K::RevisionFuse:
                 owner = revisionOwner(step.object);
                 break;
+            case K::OpChainHead:
+            case K::OpChainRange: {
+                std::vector<int> members;
+                RigExecBakedOpStepRevisions(B, step, &members);
+                for (const int id : members)
+                    if (withdrawnGeometryOwner(revisionOwner(id)))
+                        return true;
+                break;
+            }
             case K::OpNode:
                 if (const int d = RigExecBakedDerivedOf(B, step);
                     d >= 0 && size_t(d) < B.derivedIndex.size()) {
