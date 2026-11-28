@@ -736,6 +736,8 @@ private:
     /// The most vertex groups a range chain runs in: a neighbourhood input
     /// binds one table of every group per group.
     static constexpr size_t kMaxOpChainGroups = 1024;
+    std::unordered_map<std::string, std::vector<uint32_t>> _slotsByText;
+    const std::vector<uint32_t> _noSlots;
 
     /// The property chain and part (1 to its revision count) op step
     /// \p step runs; false for any other step.
@@ -6292,14 +6294,13 @@ private:
                     return _Bad(_StepName(i) +
                                 ": topology head has no Skin layout body");
                 std::set<uint32_t> expected;
-                for (size_t slot = 0; slot < _f.inputs.size(); ++slot)
-                    if (_SlotIs(int32_t(slot), revision.moverPath,
-                                SchemaAttrText::rigExecJointIndices) ||
-                        _SlotIs(int32_t(slot), revision.moverPath,
-                                SchemaAttrText::rigExecJointWeights) ||
-                        _SlotIs(int32_t(slot), revision.moverPath,
-                                SchemaAttrText::rigExecElementSize))
-                        expected.insert(uint32_t(slot));
+                const std::string prim =
+                    RigExecFormatPathText(_f, revision.moverPath) + ".";
+                for (const char *name : {SchemaAttrText::rigExecJointIndices,
+                                         SchemaAttrText::rigExecJointWeights,
+                                         SchemaAttrText::rigExecElementSize})
+                    for (const uint32_t slot : _SlotsNamed(prim + name))
+                        expected.insert(slot);
                 if (std::set<uint32_t>(step.headInputSlots.begin(),
                                        step.headInputSlots.end()) != expected ||
                     !step.headInputReads.empty())
@@ -6380,10 +6381,12 @@ private:
                     return _Bad(_StepName(i) +
                                 ": invalid shadowed property read");
             const size_t registered = _overrideUses.size();
+            const std::string name =
+                step.headInputReads.empty() ? std::string() : _StepName(i);
             for (size_t r = 0; r < step.headInputReads.size(); ++r)
                 if (!_Read(&step.headInputReads[r],
-                           int(step.headInputReads[r].tag), _AnyMode,
-                           _StepName(i), "head_input_reads", long(r)))
+                           int(step.headInputReads[r].tag), _AnyMode, name,
+                           "head_input_reads", long(r)))
                     return false;
             _overrideUses.resize(registered);
         }
@@ -8579,6 +8582,18 @@ private:
     {
         return RigExecFormatPathText(_f, _f.inputs[size_t(slot)].name()) ==
                RigExecFormatPathText(_f, prim) + "." + name;
+    }
+
+    /// The input slots whose path text is \p text, from a table spelled
+    /// once per validation.
+    const std::vector<uint32_t> &_SlotsNamed(const std::string &text)
+    {
+        if (_slotsByText.empty())
+            for (size_t slot = 0; slot < _f.inputs.size(); ++slot)
+                _slotsByText[RigExecFormatPathText(_f, _f.inputs[slot].name())]
+                    .push_back(uint32_t(slot));
+        const auto found = _slotsByText.find(text);
+        return found == _slotsByText.end() ? _noSlots : found->second;
     }
 
     /// \p chain, whose revisions take flat ids from \p firstRevision. Its
