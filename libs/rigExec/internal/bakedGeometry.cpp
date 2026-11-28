@@ -1500,11 +1500,10 @@ ClassifyRevision(const RoleReads &reads,
     }
     case RigExecRevisionOp::BlendShape: {
         // rigExec:deltaSpace never enters the file, so Export pins it as
-        // Live does. A device chain sums its blends whole, and a target read
-        // through a phase runs whole.
+        // Live does. A device runs a chain mixing blends with other
+        // movers whole, and a target read through a phase runs whole.
         const int space = leaves.decl.Role(Role::DeltaSpace);
-        if (!reads.Pinnable(leaves, space) ||
-            reads.B.gpuDeformMode != RigExecGpuDeformMode::Off ||
+        if (!reads.Pinnable(leaves, space) || deviceWhole ||
             !revision->binding.phases.empty()) {
             return GeomRole::Whole;
         }
@@ -2081,16 +2080,18 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                                  return RevisionRunsAsOps(revision);
                              });
     const size_t groups = split ? cut : 1;
-    // A GPU device runs a chain of skins as op members when every skin
-    // takes the Range role, else as Whole skins; it runs any other chain's
-    // skins whole.
+    // A GPU device runs a chain of skins and blends as op members when
+    // every one takes the Range role, else as Whole revisions; it runs any
+    // other chain's skins and blends whole.
     const bool device = B.gpuDeformMode != RigExecGpuDeformMode::Off;
-    const bool deviceSkins =
-        device && std::all_of(chain->revisions.begin(), chain->revisions.end(),
-                              [](const auto &revision) {
-                                  return revision.op == RigExecRevisionOp::Skin;
-                              });
-    const bool deviceWhole = device && !deviceSkins;
+    const bool deviceOps =
+        device &&
+        std::all_of(chain->revisions.begin(), chain->revisions.end(),
+                    [](const auto &revision) {
+                        return revision.op == RigExecRevisionOp::Skin ||
+                               revision.op == RigExecRevisionOp::BlendShape;
+                    });
+    const bool deviceWhole = device && !deviceOps;
     chain->groupBounds.clear();
     chain->groupPointCount = 0;
     chain->baseOwner.reset();
@@ -2198,8 +2199,8 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         }
         anyRange = anyRange || candidate[r] == GeomRole::Range;
     }
-    if (deviceSkins && std::find(candidate.begin(), candidate.end(),
-                                 GeomRole::Whole) != candidate.end()) {
+    if (deviceOps && std::find(candidate.begin(), candidate.end(),
+                               GeomRole::Whole) != candidate.end()) {
         for (size_t r = 0; r < chain->revisions.size(); ++r) {
             chain->revisions[r].pins.clear();
             pinned[r].clear();
@@ -5377,8 +5378,8 @@ OpSkinPacket(const RigExecBakedProgramImpl &B,
              uint32_t node, size_t pointCount, RigExecMoverParameters *p,
              bool *applies)
 {
-    RigExecBakedSkinMember member;
-    if (!RigExecBakedReadSkinMember(B, node, &member, &p->skinTransforms))
+    RigExecBakedOpMember member;
+    if (!RigExecBakedReadOpMember(B, node, true, &member, &p->skinTransforms))
         return false;
     p->skinningMethod = revision.opSkinDualQuat ? _tokens->dualQuaternion
                                                 : _tokens->classicLinear;
@@ -5405,6 +5406,44 @@ OpSkinPacket(const RigExecBakedProgramImpl &B,
            RigExecSkinLayoutIsUsable(*p, pointCount);
 }
 
+// An op blend member as the translation reads it: the samples Build fixed,
+// the channel weights its chain head resolved and the packet its weighting
+// names, its channels kept unsummed in \p channels. False where the CPU op
+// would fail its frame.
+bool
+OpBlendPacket(const RigExecBakedProgramImpl &B,
+              const RigExecBakedProgramImpl::GeomRevision &revision,
+              uint32_t node, size_t pointCount, RigExecMoverParameters *p,
+              std::vector<RigExecBlendChannel> *channels, bool *applies)
+{
+    RigExecBakedOpMember member;
+    if (!RigExecBakedReadOpMember(B, node, false, &member, nullptr) ||
+        member.weightCount != revision.opBlendSamples.size())
+        return false;
+    if (channels->size() != revision.opBlendSamples.size()) {
+        channels->assign(revision.opBlendSamples.size(), RigExecBlendChannel());
+        for (size_t ch = 0; ch < channels->size(); ++ch)
+            for (const auto &held : revision.opBlendSamples[ch]) {
+                RigExecBlendSampleData sample;
+                sample.activation = held.activation;
+                sample.layout = held.layout;
+                (*channels)[ch].samples.push_back(std::move(sample));
+            }
+    }
+    for (size_t ch = 0; ch < channels->size(); ++ch) {
+        if (!std::isfinite(member.weights[ch]))
+            return false;
+        (*channels)[ch].weight = member.weights[ch];
+    }
+    p->blendSurfaceFrame = false;
+    p->weights = revision.weightObject >= 0
+                     ? B.weightPackets[size_t(revision.weightObject)]
+                     : RigExecWeightPacket::Constant(member.defaultWeight);
+    *applies = member.enabled;
+    return p->weights.valid &&
+           RigExecBlendChannelsAreUsable(*channels, pointCount);
+}
+
 // A GPU op chain's members as the translation reads them.
 void
 TranslateGpuOpChain(const RigExecBakedProgramImpl &B,
@@ -5412,6 +5451,7 @@ TranslateGpuOpChain(const RigExecBakedProgramImpl &B,
 {
     const size_t count = chain->revisions.size();
     chain->gpuOpPackets.resize(count);
+    chain->gpuOpChannels.resize(count);
     std::vector<RigExecGpuRevisionInput> inputs(count);
     bool ok = chain->gpuOpNodes.size() == count;
     for (size_t r = 0; ok && r < count; ++r) {
@@ -5420,9 +5460,16 @@ TranslateGpuOpChain(const RigExecBakedProgramImpl &B,
         RigExecGpuRevisionInput &in = inputs[r];
         in.op = revision.op;
         in.parameters = &chain->gpuOpPackets[r];
-        ok = OpSkinPacket(B, revision, chain->gpuOpNodes[r],
-                          chain->lastBase.size(), &chain->gpuOpPackets[r],
-                          &in.applies);
+        if (revision.op == RigExecRevisionOp::Skin) {
+            ok = OpSkinPacket(B, revision, chain->gpuOpNodes[r],
+                              chain->lastBase.size(), &chain->gpuOpPackets[r],
+                              &in.applies);
+        } else {
+            in.channels = &chain->gpuOpChannels[r];
+            ok = OpBlendPacket(B, revision, chain->gpuOpNodes[r],
+                               chain->lastBase.size(), &chain->gpuOpPackets[r],
+                               &chain->gpuOpChannels[r], &in.applies);
+        }
         if (revision.weightObject >= 0 && revision.weightPacketValue >= 0 &&
             size_t(revision.weightPacketValue) < B.opAdapter.values.size()) {
             in.weightsObject = revision.weightObject;
@@ -5746,6 +5793,24 @@ GpuSlotChain(const RigExecBakedProgramImpl &B, RigExecBakedSlotDomain domain,
     }
 }
 
+// Whether the device program takes op member \p revision: a skin, or a
+// blend whose samples are layouts and activations Build fixed.
+bool
+DeviceOpMember(const RigExecBakedProgramImpl::GeomRevision &revision)
+{
+    if (revision.opWhole)
+        return false;
+    if (revision.opSkin)
+        return true;
+    if (!revision.blendChunked || revision.opBlendLiveActivations)
+        return false;
+    for (const auto &channel : revision.opBlendSamples)
+        for (const auto &sample : channel)
+            if (!sample.layout || sample.sparse >= 0 || sample.target >= 0)
+                return false;
+    return true;
+}
+
 // The chain a geometry step works on, or -1 for every other step.
 int
 GpuStepChain(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step)
@@ -5822,14 +5887,12 @@ RigExecBakedSelectGpuChains(RigExecBakedProgramImpl *program)
     for (size_t c = 0; c < B.chains.size(); ++c) {
         RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
         bool eligible = !blocked[c] && !chain.revisions.empty();
-        // Op members run on the device when every revision is an op skin;
-        // a chain mixing op members and revisions does not run there.
-        const bool ops =
-            !chain.revisions.empty() &&
-            std::all_of(chain.revisions.begin(), chain.revisions.end(),
-                        [](const auto &revision) {
-                            return revision.opSkin && !revision.opWhole;
-                        });
+        // Op members run on the device when every revision is an op skin
+        // or a blend of fixed sparse samples; a chain mixing op members and
+        // revisions does not run there.
+        const bool ops = !chain.revisions.empty() &&
+                         std::all_of(chain.revisions.begin(),
+                                     chain.revisions.end(), DeviceOpMember);
         for (const auto &revision : chain.revisions) {
             if (!eligible)
                 break;

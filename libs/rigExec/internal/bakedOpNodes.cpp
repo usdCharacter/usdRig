@@ -2340,29 +2340,36 @@ RigExecBakedRunOpStep(RigExecBakedProgramImpl *program, RigExecBakedStep *step)
 }
 
 bool
-RigExecBakedReadSkinMember(const RigExecBakedProgramImpl &B, uint32_t node,
-                           RigExecBakedSkinMember *member,
-                           std::vector<GfMatrix4d> *transforms)
+RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
+                         bool skin, RigExecBakedOpMember *member,
+                         std::vector<GfMatrix4d> *transforms)
 {
     if (!B.opProgram || !B.opState)
         return false;
     const eval::OpStepLayout &layout = B.opProgram->layout;
     if (node >= layout.lookupsOf.size())
         return false;
-    *member = RigExecBakedSkinMember();
-    bool found = false;
+    *member = RigExecBakedOpMember();
+    const uint32_t weightsPort = skin ? rigExecOps::SkinWeights().Index()
+                                      : rigExecOps::BlendShapeWeights().Index();
+    const uint32_t enabledPort = skin ? rigExecOps::SkinEnabled().Index()
+                                      : rigExecOps::BlendShapeEnabled().Index();
+    const uint32_t defaultPort =
+        skin ? rigExecOps::SkinDefaultWeight().Index()
+             : rigExecOps::BlendShapeDefaultWeight().Index();
+    bool found = !skin;
     for (const uint32_t i : layout.lookupsOf[node]) {
         const eval::OpPortValue *value = B.opState->lookedUp[i].get();
         if (!value)
             continue;
         const uint32_t port = layout.hostInputs[i].port;
         const void *data = value->Value();
-        if (port == rigExecOps::SkinWeights().Index()) {
+        if (port == weightsPort) {
             const auto &weights =
                 *static_cast<const rigExecStd::RigExecArray<float> *>(data);
             member->weights = weights.Data();
             member->weightCount = weights.Size();
-        } else if (port == rigExecOps::SkinTransforms().Index()) {
+        } else if (skin && port == rigExecOps::SkinTransforms().Index()) {
             const auto &matrices = *static_cast<
                 const rigExecStd::RigExecArray<rigExecStd::Mat4d> *>(data);
             transforms->resize(matrices.Size());
@@ -2371,9 +2378,9 @@ RigExecBakedReadSkinMember(const RigExecBakedProgramImpl &B, uint32_t node,
                     for (int c = 0; c < 4; ++c)
                         (*transforms)[k][r][c] = matrices[k][r][c];
             found = true;
-        } else if (port == rigExecOps::SkinEnabled().Index()) {
+        } else if (port == enabledPort) {
             member->enabled = *static_cast<const uint8_t *>(data) != 0;
-        } else if (port == rigExecOps::SkinDefaultWeight().Index()) {
+        } else if (port == defaultPort) {
             member->defaultWeight = *static_cast<const float *>(data);
         }
     }

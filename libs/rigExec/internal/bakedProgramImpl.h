@@ -1055,7 +1055,8 @@ struct RigExecBakedGeomChain {
     bool gpu = false;
     /// A GPU chain of op members: its head runs in the graph and its range
     /// steps wait for the boundary, which translates the members' inputs
-    /// (`gpuOpNodes`, one per revision, into `gpuOpPackets`) or, where no
+    /// (`gpuOpNodes`, one per revision, into `gpuOpPackets` and a blend's
+    /// `gpuOpChannels`) or, where no
     /// device runs the program, runs `gpuOpSteps` (its range steps, fuses
     /// and status, in program order). A range step that waited marks its
     /// group in `gpuGroupsDeferred`.
@@ -1064,6 +1065,7 @@ struct RigExecBakedGeomChain {
     std::vector<int> gpuOpSteps;
     std::vector<uint32_t> gpuOpNodes;
     std::vector<RigExecMoverParameters> gpuOpPackets;
+    std::vector<std::vector<RigExecBlendChannel>> gpuOpChannels;
     /// ChainStatus ran this generation; `gpuTranslated`: and translated.
     bool gpuPending = false;
     bool gpuTranslated = false;
@@ -4287,18 +4289,19 @@ bool RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program,
 bool RigExecBakedDeferToGpu(RigExecBakedProgramImpl *program,
                             const RigExecBakedStep &step);
 
-/// What a GPU device reads of op skin member \p node: the lookups its chain
-/// head resolved last, the weights a view into the op state valid until the
-/// head runs again, the influence matrices copied into \p transforms.
-struct RigExecBakedSkinMember {
+/// What a GPU device reads of op skin or blend member \p node: the lookups
+/// its chain head resolved last, the weights (a skin's per point, a blend's
+/// per channel) a view into the op state valid until the head runs again, a
+/// skin's influence matrices copied into \p transforms.
+struct RigExecBakedOpMember {
     const float *weights = nullptr;
     size_t weightCount = 0;
     bool enabled = true;
     float defaultWeight = 1.0f;
 };
-bool RigExecBakedReadSkinMember(const RigExecBakedProgramImpl &B, uint32_t node,
-                                RigExecBakedSkinMember *member,
-                                std::vector<GfMatrix4d> *transforms);
+bool RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
+                              bool skin, RigExecBakedOpMember *member,
+                              std::vector<GfMatrix4d> *transforms);
 
 /// Builds RigExecBakedProgramImpl::epilogue from the steps as they stand,
 /// keeping `verify` and `mismatches`. Owner thread.

@@ -428,8 +428,9 @@ constexpr size_t kBodyPoints = 12000;
 const SdfPath kSkinRig("/Asset/Rig");
 const SdfPath kBodyPointsPath("/Asset/Geom/Body.points");
 
-// A mesh skinned twice, linear then dual quaternion, by two animated
-// controls: a chain of op skins cut into vertex groups.
+// A mesh moved by sparse blend shapes and skinned twice, linear then dual
+// quaternion, by two animated controls: a chain of op members cut into
+// vertex groups.
 UsdStageRefPtr
 MakeSkinRig()
 {
@@ -460,6 +461,69 @@ MakeSkinRig()
         weights[i * 2 + 1] = 1.0f - weights[i * 2];
     }
     mesh.GetAttribute(TfToken("points")).Set(points);
+    // Two channels of sparse targets, one with an in-between.
+    const auto shape = [&](const char *name, float lift, size_t from) {
+        const UsdPrim prim =
+            stage->DefinePrim(SdfPath(std::string("/Asset/Targets/") + name),
+                              TfToken("BlendShape"));
+        VtVec3fArray offsets;
+        VtIntArray at;
+        for (size_t i = from; i < kBodyPoints; i += 3) {
+            at.push_back(int(i));
+            offsets.push_back(GfVec3f(0.1f, lift, -0.05f * float(i % 5)));
+        }
+        prim.CreateAttribute(TfToken("offsets"),
+                             SdfValueTypeNames->Vector3fArray, false)
+            .Set(offsets);
+        prim.CreateAttribute(TfToken("pointIndices"),
+                             SdfValueTypeNames->IntArray, false)
+            .Set(at);
+        return prim.GetPath();
+    };
+    const auto input = [&](const char *name,
+                           std::vector<std::pair<float, SdfPath>> samples,
+                           double scale) {
+        const SdfPath path =
+            SdfPath("/Asset/Rig/BlendInputs").AppendChild(TfToken(name));
+        const UsdPrim prim =
+            stage->DefinePrim(path, TfToken("RigExecBlendInput"));
+        UsdAttribute weight = prim.CreateAttribute(TfToken("inputs:weight"),
+                                                   SdfValueTypeNames->Float);
+        for (int t = 1; t <= 4; ++t)
+            weight.Set(float(scale * t), UsdTimeCode(double(t)));
+        SdfPathVector paths;
+        int n = 0;
+        for (const auto &[activation, target] : samples) {
+            const UsdPrim sample = stage->DefinePrim(
+                path.AppendChild(TfToken("K" + std::to_string(n++))),
+                TfToken("RigExecBlendSample"));
+            sample
+                .CreateAttribute(TfToken("rigExec:activation"),
+                                 SdfValueTypeNames->Float)
+                .Set(activation);
+            sample.CreateRelationship(TfToken("rigExec:blendShape"))
+                .SetTargets({target});
+            paths.push_back(sample.GetPath());
+        }
+        prim.CreateRelationship(TfToken("rigExec:samples")).SetTargets(paths);
+        return path;
+    };
+    const SdfPath smile = input(
+        "Smile",
+        {{0.5f, shape("SmileHalf", 0.5f, 0)}, {1.0f, shape("Smile", 1.2f, 0)}},
+        0.2);
+    const SdfPath brow = input("Brow", {{1.0f, shape("Brow", -0.7f, 1)}}, 0.15);
+    const UsdPrim blend = stage->DefinePrim(SdfPath("/Asset/Rig/Blend"),
+                                            TfToken("RigExecBlendShapeMover"));
+    blend.ApplyAPI(TfToken("RigExecMoverAPI"));
+    blend.CreateRelationship(TfToken("rigExec:moves"))
+        .SetTargets({kBodyPointsPath});
+    blend.CreateRelationship(TfToken("rigExec:blendInputs"))
+        .SetTargets({smile, brow});
+    blend
+        .CreateAttribute(TfToken("inputs:defaultWeight"),
+                         SdfValueTypeNames->Float)
+        .Set(1.0f);
     int k = 0;
     for (const char *method : {"classicLinear", "dualQuaternion"}) {
         const UsdPrim skin =
@@ -523,7 +587,7 @@ BodyChain(const RigExecRigEvaluator &evaluator)
     return nullptr;
 }
 
-// A chain of op skins on the GPU: it runs no legacy chain step; its head
+// A chain of op skins and blends on the GPU: it runs no legacy chain step; its head
 // runs in the graph and its members on the device at the boundary, or, with
 // no device, as op bodies there, bit for bit the CPU's.
 void
