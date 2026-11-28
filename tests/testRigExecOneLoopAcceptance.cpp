@@ -167,7 +167,9 @@ FindChain(const std::vector<RigExecOpGraphNode> &graph)
     c.fingerSolve = OneStep(graph, "Solve", "/FingerFK");
     c.armFkSolve = OneStep(graph, "Solve", "/ArmFK");
     c.armIkSolve = OneStep(graph, "Solve", "/ArmIK");
-    c.skinFuse = OneStep(graph, "RevisionFuse", "/ArmSmooth/ArmSkin");
+    // The skin and the smooth run as op chain members of one chain: each
+    // publishes its points from its range step, which the field reads.
+    c.skinFuse = OneStep(graph, "RevisionChunk", "/ArmSmooth/ArmSkin");
     size_t basePlacements = 0;
     for (const auto &node : graph)
         if (node.kind == "VolumePlacements" &&
@@ -190,7 +192,7 @@ FindChain(const std::vector<RigExecOpGraphNode> &graph)
         }
     }
     for (const size_t step :
-         rigExecTest::FindOpGraphSteps(graph, "RevisionFuse", "/ArmSmooth")) {
+         rigExecTest::FindOpGraphSteps(graph, "RevisionChunk", "/ArmSmooth")) {
         if (graph[step].label.find("/ArmSkin") == std::string::npos) {
             c.smoothFuse = step;
         }
@@ -286,8 +288,8 @@ TestTwoLimbs(const std::string &fixturesDir)
     const auto graph = E.GetOpGraph();
     const size_t aSolve = OneStep(graph, "Solve", "/LimbAFK");
     const size_t bSolve = OneStep(graph, "Solve", "/LimbBIK");
-    const size_t aSkin = OneStep(graph, "RevisionFuse", "/MeshASkin");
-    const size_t bSkin = OneStep(graph, "RevisionFuse", "/MeshBSkin");
+    const size_t aSkin = OneStep(graph, "RevisionStatic", "/MeshASkin");
+    const size_t bSkin = OneStep(graph, "RevisionStatic", "/MeshBSkin");
     if (aSolve == SIZE_MAX || bSolve == SIZE_MAX || aSkin == SIZE_MAX ||
         bSkin == SIZE_MAX)
         return;
@@ -416,23 +418,20 @@ TestPrecedingWeight(const std::string &fixturesDir)
                                       uint32_t(slot) <= range.last;
                            });
     };
-    // RevisionDone publishes the completed currentSource-resolved points;
-    // RevisionOut names a chunk's staging range. Every earlier completion
-    // and the base are required because a revision can pass through its input.
+    // The entering points are the skin's: the base, and the vertex groups
+    // the skin's range step publishes.
     CHECK(readsSlot("ChainBase", chain));
-    for (int earlier = 0; earlier < revision; ++earlier)
-        CHECK(readsSlot("RevisionDone",
-                        B.chainRevisionBegin[size_t(chain)] + earlier));
-    CHECK(readsSlot("ChainDirty", bound.consumer - 1));
     CHECK(!bound.volumes.empty());
     for (int slot : bound.volumes)
         CHECK(readsSlot("WeightFramesBase", slot));
-    CHECK(std::any_of(graph[c.skinFuse].writes.begin(),
-                      graph[c.skinFuse].writes.end(), [&](const auto &range) {
-                          return range.domain == "RevisionDone" &&
-                                 uint32_t(bound.consumer - 1) >= range.first &&
-                                 uint32_t(bound.consumer - 1) <= range.last;
-                      }));
+    bool groupsRead = false;
+    for (const auto &range : graph[c.skinFuse].writes)
+        if (range.domain == "RevisionOut")
+            for (uint32_t slot = range.first; slot <= range.last; ++slot) {
+                CHECK(readsSlot("RevisionOut", int(slot)));
+                groupsRead = true;
+            }
+    CHECK(groupsRead);
     // The chain runs as an op chain: its points live in vertex groups.
     CHECK(B.chains[size_t(chain)].groupPointCount > 0);
     CHECK(bound.count == B.chains[size_t(chain)].groupPointCount);
@@ -634,54 +633,55 @@ TestBackendKernelsAndBinaryCycle(const std::string &fixturesDir)
             CHECK(minimum == size_t(revision.partitionProducerMin));
             CHECK(maximum == size_t(revision.partitionProducerMax));
         }
-    const auto checkNative =
-        [&](const std::vector<RigExecOpTraceEntry> &trace) {
-            // Baking recompiles the evaluator, so each trace belongs to the
-            // program currently held by the evaluator.
-            const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
-                *E.GetBakedProgram());
-            std::vector<size_t> counts(B.steps.size(), 0);
-            for (const auto &entry : trace) {
-                CHECK(entry.step < counts.size());
-                if (entry.step < counts.size())
-                    ++counts[entry.step];
-            }
-            size_t kernels = 0;
-            for (size_t i = 0; i < B.steps.size(); ++i) {
-                CHECK(counts[i] <= 1);
-                const RigExecBakedStepIdentity id =
-                    RigExecBakedIdentityOf(B, B.steps[i]);
-                if (id.kind == RigExecBakedStepKind::RevisionChunk) {
-                    ++kernels;
-                    CHECK(counts[i] == 1);
-                    const auto identity = B.revisionIndex[size_t(id.object)];
-                    const auto &revision =
-                        B.chains[size_t(identity.first)]
-                            .revisions[size_t(identity.second)];
-                    if (revision.chunked &&
-                        !revision.partitionProducerSets.empty()) {
-                        std::vector<std::pair<uint8_t, int>> reads;
-                        const auto own = RigExecBakedOwnMatrixDomain(revision);
-                        for (const auto &range : B.steps[i].reads)
-                            if (range.domain == own)
-                                for (int slot = range.begin; slot < range.end;
-                                     ++slot)
-                                    reads.emplace_back(uint8_t(own), slot);
-                        std::sort(reads.begin(), reads.end());
-                        reads.erase(std::unique(reads.begin(), reads.end()),
-                                    reads.end());
-                        CHECK(size_t(B.steps[i].part) <
-                              revision.partitionProducerSets.size());
-                        if (size_t(B.steps[i].part) <
-                            revision.partitionProducerSets.size())
-                            CHECK(reads ==
-                                  revision.partitionProducerSets[size_t(
-                                      B.steps[i].part)]);
-                    }
+    const auto checkNative = [&](const std::vector<RigExecOpTraceEntry>
+                                     &trace) {
+        // Baking recompiles the evaluator, so each trace belongs to the
+        // program currently held by the evaluator.
+        const auto &B =
+            rigExec::RigExecBakedProgramAccess::StepGraph(*E.GetBakedProgram());
+        std::vector<size_t> counts(B.steps.size(), 0);
+        for (const auto &entry : trace) {
+            CHECK(entry.step < counts.size());
+            if (entry.step < counts.size())
+                ++counts[entry.step];
+        }
+        size_t kernels = 0;
+        for (size_t i = 0; i < B.steps.size(); ++i) {
+            CHECK(counts[i] <= 1);
+            const RigExecBakedStepIdentity id =
+                RigExecBakedIdentityOf(B, B.steps[i]);
+            if (id.kind == RigExecBakedStepKind::RevisionChunk) {
+                ++kernels;
+                CHECK(counts[i] == 1);
+                const auto identity = B.revisionIndex[size_t(id.object)];
+                const auto &revision = B.chains[size_t(identity.first)]
+                                           .revisions[size_t(identity.second)];
+                // An op range step reads its matrices through its
+                // chain's head, not per partition.
+                if (B.steps[i].kind == RigExecBakedStepKind::RevisionChunk &&
+                    revision.chunked &&
+                    !revision.partitionProducerSets.empty()) {
+                    std::vector<std::pair<uint8_t, int>> reads;
+                    const auto own = RigExecBakedOwnMatrixDomain(revision);
+                    for (const auto &range : B.steps[i].reads)
+                        if (range.domain == own)
+                            for (int slot = range.begin; slot < range.end;
+                                 ++slot)
+                                reads.emplace_back(uint8_t(own), slot);
+                    std::sort(reads.begin(), reads.end());
+                    reads.erase(std::unique(reads.begin(), reads.end()),
+                                reads.end());
+                    CHECK(size_t(B.steps[i].part) <
+                          revision.partitionProducerSets.size());
+                    if (size_t(B.steps[i].part) <
+                        revision.partitionProducerSets.size())
+                        CHECK(reads == revision.partitionProducerSets[size_t(
+                                           B.steps[i].part)]);
                 }
             }
-            CHECK(kernels >= 2);
-        };
+        }
+        CHECK(kernels >= 2);
+    };
     checkNative(E.GetLastOpTrace());
     std::shared_ptr<const RigExecFrozenProgram> frozen;
     std::string error;
