@@ -327,36 +327,45 @@ RigExecBakedProgram::_GetCycleSkips(
             if (found == members.end() || !found->second.step)
                 continue;
             const auto &step = *found->second.step;
-            if (step.kind != K::InfluenceFold &&
-                step.kind != K::RevisionStatic &&
-                step.kind != K::RevisionChunk && step.kind != K::RevisionFuse)
-                continue;
-            const auto &entry = B.revisionIndex[size_t(step.object)];
-            if (!finalChains.count(entry.first))
-                continue;
-            const auto &chain = B.chains[size_t(entry.first)];
-            const auto &revision = chain.revisions[size_t(entry.second)];
-            const auto inspect = [&](const RigExecBakedPointsBinding &binding) {
-                if (binding.phase.kind != RigExecReadPhaseKind::Final ||
-                    !binding.finalRead || binding.input != chain.target)
-                    return;
-                const bool closesOwnChain = std::any_of(
-                    binding.candidates.begin(), binding.candidates.end(),
-                    [&](const auto &candidate) {
-                        return candidate.chain == entry.first &&
-                               candidate.version == int(chain.revisions.size());
-                    });
-                if (closesOwnChain)
-                    authoredReads[revision.moverPath].insert(
-                        revision.moverPath.GetString() +
-                        ": read phase 'final' on " + binding.input.GetString() +
-                        " creates a self dependency on the final output");
-            };
-            for (const auto &binding : revision.pointBindings)
-                inspect(binding);
-            for (const auto &channel : revision.blendChannels)
-                for (const auto &sample : channel.samples)
-                    inspect(sample.pointBinding);
+            std::vector<int> ids;
+            if (step.kind == K::OpChainHead)
+                RigExecBakedOpStepRevisions(B, step, &ids);
+            else if (step.kind == K::InfluenceFold ||
+                     step.kind == K::RevisionStatic ||
+                     step.kind == K::RevisionChunk ||
+                     step.kind == K::RevisionFuse)
+                ids.push_back(step.object);
+            for (const int id : ids) {
+                const auto &entry = B.revisionIndex[size_t(id)];
+                if (!finalChains.count(entry.first))
+                    continue;
+                const auto &chain = B.chains[size_t(entry.first)];
+                const auto &revision = chain.revisions[size_t(entry.second)];
+                const auto inspect = [&](const RigExecBakedPointsBinding
+                                             &binding) {
+                    if (binding.phase.kind != RigExecReadPhaseKind::Final ||
+                        !binding.finalRead || binding.input != chain.target)
+                        return;
+                    const bool closesOwnChain = std::any_of(
+                        binding.candidates.begin(), binding.candidates.end(),
+                        [&](const auto &candidate) {
+                            return candidate.chain == entry.first &&
+                                   candidate.version ==
+                                       int(chain.revisions.size());
+                        });
+                    if (closesOwnChain)
+                        authoredReads[revision.moverPath].insert(
+                            revision.moverPath.GetString() +
+                            ": read phase 'final' on " +
+                            binding.input.GetString() +
+                            " creates a self dependency on the final output");
+                };
+                for (const auto &binding : revision.pointBindings)
+                    inspect(binding);
+                for (const auto &channel : revision.blendChannels)
+                    for (const auto &sample : channel.samples)
+                        inspect(sample.pointBinding);
+            }
         }
         std::string reason = "operation cycle";
         if (pose)

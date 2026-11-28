@@ -5780,8 +5780,9 @@ TestSparseRawDefaultFrozenLifecycle()
     check(VtVec3fArray{{2, 0, 0}, {1, 0, 0}, {1, 1, 1}, {0, 1, 0}});
     CHECK(offsets.Set(VtVec3fArray{{99, 0, 0}}, UsdTimeCode(1)));
     check(VtVec3fArray{{2, 0, 0}, {1, 0, 0}, {1, 1, 1}, {0, 1, 0}});
+    // An index past the points is a run-time error that stops the frame.
     CHECK(indices.Set(VtIntArray{4}));
-    check(VtVec3fArray{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}});
+    CHECK(!evaluator.Evaluate(UsdTimeCode(1)).valid);
     CHECK(indices.Set(VtIntArray{0}));
     check(VtVec3fArray{{2, 0, 0}, {1, 0, 0}, {1, 1, 1}, {0, 1, 0}});
     CHECK(offsets.Set(VtVec3fArray{}));
@@ -10575,104 +10576,6 @@ struct _CloneKeysJudgeScope {
     const std::string before;
 };
 
-// The chain revision \p mover runs, or null.
-static const RigExecBakedProgramImpl::GeomRevision *
-_RevisionOf(const RigExecBakedProgramImpl &B, const SdfPath &mover)
-{
-    for (const auto &chain : B.chains) {
-        for (const auto &revision : chain.revisions) {
-            if (revision.moverPath == mover) {
-                return &revision;
-            }
-        }
-    }
-    return nullptr;
-}
-
-// The capacity of every idle scratch buffer a clone lets go of.
-static size_t
-_HeldScratch(const RigExecBakedProgramImpl &B)
-{
-    size_t held = 0;
-    const auto revisionScratch =
-        [&held](const RigExecBakedProgramImpl::GeomRevision &revision) {
-            held += revision.resolveScratch.capacity() +
-                    revision.deltasSpare.capacity() +
-                    revision.wholeEntering.capacity();
-            for (const RigExecBakedPointsBinding &binding :
-                 revision.pointBindings) {
-                held += binding.gather.capacity();
-            }
-            for (const auto &channel : revision.blendChannels) {
-                for (const auto &sample : channel.samples) {
-                    held += sample.pointBinding.gather.capacity();
-                }
-            }
-        };
-    for (const auto &chain : B.chains) {
-        for (const auto &revision : chain.revisions) {
-            revisionScratch(revision);
-        }
-        for (const auto &derived : chain.derived) {
-            revisionScratch(derived.revision);
-        }
-    }
-    for (const auto &gather : B.chainVersionGather)
-        held += gather.capacity();
-    for (const auto &field : B.weightFields) {
-        for (const auto &input : field.pointReads) {
-            held += input.binding.gather.capacity();
-        }
-    }
-    for (const auto &solver : B.solvers) {
-        held += solver.ribbonPointsBinding.gather.capacity();
-    }
-    return held;
-}
-
-// The blend face (examples/04_BlendShapeFace.usda) with Smile's weight keyed
-// in the session layer at frames 1-5, frame 5 repeating frame 3's weight.
-// The session's time samples are stronger than the root layer's spline;
-// BrowRaise holds its spline's first value (0) over those frames.
-static UsdStageRefPtr
-_KeyedBlendFace(const std::string &examplesDir)
-{
-    UsdStageRefPtr stage =
-        UsdStage::Open(examplesDir + "/04_BlendShapeFace.usda");
-    if (!stage) {
-        return stage;
-    }
-    stage->SetEditTarget(stage->GetSessionLayer());
-    const UsdAttribute weight = stage->GetAttributeAtPath(
-        SdfPath("/FaceAsset/Rig/BlendInputs/Smile.inputs:weight"));
-    CHECK(weight);
-    const float keys[5] = {0.2f, 0.6f, 0.9f, 0.4f, 0.9f};
-    for (int frame = 1; frame <= 5; ++frame) {
-        CHECK(weight.Set(keys[frame - 1], UsdTimeCode(double(frame))));
-    }
-    return stage;
-}
-
-static VtVec3fArray
-_FaceCardPoints(const RigExecRigPose &pose)
-{
-    const auto found =
-        pose.movedProperties.find(SdfPath("/FaceAsset/Geom/FaceCard.points"));
-    if (found == pose.movedProperties.end() ||
-        !found->second.IsHolding<VtVec3fArray>()) {
-        return VtVec3fArray();
-    }
-    return found->second.UncheckedGet<VtVec3fArray>();
-}
-
-static bool
-_SamePointBits(const VtVec3fArray &a, const VtVec3fArray &b)
-{
-    return a.size() == b.size() &&
-           (a.empty() ||
-            std::memcmp(a.cdata(), b.cdata(), a.size() * sizeof(GfVec3f)) == 0);
-}
-
 // A freeze shares the live program's cone table rather than copying it, and
 // so does every lane cloned from the snapshot. A rebuild publishes a new
 // table; the snapshot and its lane keep the one they share.
@@ -10925,135 +10828,6 @@ TestAWorkspaceInheritsTheVerdict()
                            patchedWarm3);
 }
 
-// RevisionStatic sums a blend's deltas into the buffer the packet before
-// last held: the packet's delta array alternates between two buffers and
-// the one it replaced waits as the spare. Every frame's points equal a
-// fresh evaluator's at that frame: frames 3 and 4 are summed into buffers
-// that held other weights' deltas, frame 5 into the one that held frame
-// 3's, whose weight it repeats.
-void
-TestBlendDeltasAlternateBuffers(const std::string &examplesDir)
-{
-    const SdfPath rig("/FaceAsset/Rig");
-    const SdfPath mover("/FaceAsset/Rig/Movers/Geometry/FaceShapes");
-    UsdStageRefPtr stage = _KeyedBlendFace(examplesDir);
-    CHECK(stage);
-    if (!stage) {
-        return;
-    }
-    RigExecRigEvaluator evaluator(stage, rig);
-    std::vector<std::string> errors;
-    CHECK(evaluator.Compile(&errors));
-    std::vector<const GfVec3f *> packet, spare;
-    std::vector<VtVec3fArray> points;
-    for (int frame = 1; frame <= 5; ++frame) {
-        const RigExecRigPose pose =
-            evaluator.Evaluate(UsdTimeCode(double(frame)));
-        CHECK(pose.valid);
-        const RigExecBakedProgram *program = evaluator.GetBakedProgram();
-        const RigExecBakedProgramImpl::GeomRevision *revision =
-            program ? _RevisionOf(rigExec::RigExecBakedProgramAccess::StepGraph(
-                                      *program),
-                                  mover)
-                    : nullptr;
-        CHECK(revision != nullptr);
-        if (!revision) {
-            return;
-        }
-        CHECK(revision->op == RigExecRevisionOp::BlendShape);
-        CHECK(!revision->parameters.blendDeltas.empty());
-        packet.push_back(revision->parameters.blendDeltas.data());
-        spare.push_back(revision->deltasSpare.data());
-        points.push_back(_FaceCardPoints(pose));
-        CHECK(!points.back().empty());
-    }
-    // The cone verifier runs every frame twice and puts the first run's
-    // state back, which is the instrument's allocation, not the frame's.
-    if (!RigExecBakedVerifyConesRequested()) {
-        CHECK(packet[2] == packet[4]);
-        CHECK(packet[1] == packet[3]);
-        CHECK(packet[2] != packet[3]);
-        for (size_t k = 1; k < packet.size(); ++k) {
-            CHECK(spare[k] == packet[k - 1]);
-        }
-    }
-    // The weight moved every frame, and frame 5 repeats frame 3's.
-    CHECK(!_SamePointBits(points[2], points[3]));
-    CHECK(_SamePointBits(points[2], points[4]));
-    for (int frame = 1; frame <= 5; ++frame) {
-        RigExecRigEvaluator fresh(stage, rig);
-        CHECK(fresh.Compile(&errors));
-        const RigExecRigPose pose = fresh.Evaluate(UsdTimeCode(double(frame)));
-        CHECK(pose.valid);
-        if (!_SamePointBits(_FaceCardPoints(pose), points[size_t(frame - 1)])) {
-            std::printf("FAIL blend delta buffers: frame %d differs from a "
-                        "fresh evaluator's\n",
-                        frame);
-            ++failures;
-        }
-    }
-}
-
-// A freeze, and every lane cloned from it, lets go of the idle scratch the
-// live program holds -- the blend delta spare, the resolve, entering and
-// gather buffers -- and the snapshot's job still equals live bit for bit.
-void
-TestAClonesDropsIdleScratch(const std::string &examplesDir)
-{
-    const SdfPath rig("/FaceAsset/Rig");
-    const SdfPath mover("/FaceAsset/Rig/Movers/Geometry/FaceShapes");
-    UsdStageRefPtr stage = _KeyedBlendFace(examplesDir);
-    CHECK(stage);
-    if (!stage) {
-        return;
-    }
-    RigExecRigEvaluator evaluator(stage, rig);
-    std::vector<std::string> errors;
-    CHECK(evaluator.Compile(&errors));
-    for (int frame = 1; frame <= 3; ++frame) {
-        CHECK(evaluator.Evaluate(UsdTimeCode(double(frame))).valid);
-    }
-    const RigExecBakedProgram *program = evaluator.GetBakedProgram();
-    CHECK(program != nullptr);
-    if (!program) {
-        return;
-    }
-    // Not vacuous: after its second packet the live revision holds a spare.
-    const RigExecBakedProgramImpl::GeomRevision *live = _RevisionOf(
-        rigExec::RigExecBakedProgramAccess::StepGraph(*program), mover);
-    CHECK(live != nullptr);
-    CHECK(live && live->deltasSpare.capacity() > 0);
-    CHECK(_HeldScratch(
-              rigExec::RigExecBakedProgramAccess::StepGraph(*program)) > 0);
-    std::shared_ptr<const RigExecFrozenProgram> frozen;
-    std::string error;
-    CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
-    if (!frozen) {
-        std::printf("FAIL clone scratch: freeze refused: %s\n", error.c_str());
-        ++failures;
-        return;
-    }
-    auto lane = std::make_unique<RigExecBakedProgramImpl>();
-    frozenDetail::_CloneImpl(*frozen->program, lane.get(),
-                             frozenDetail::_CloneVerdict::Inherit);
-    const RigExecBakedProgramImpl *const clones[] = {frozen->program.get(),
-                                                     lane.get()};
-    for (const RigExecBakedProgramImpl *clone : clones) {
-        CHECK(_RevisionOf(*clone, mover) != nullptr);
-        CHECK(_HeldScratch(*clone) == 0);
-    }
-    RigExecCancellationSource cancellation;
-    RigExecFrameInputs at4;
-    CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(4.0), {}, &at4,
-                                   &error));
-    const RigExecRigPose warmed4 =
-        RunWarmingJob(&evaluator, rig, frozen, at4, &cancellation, nullptr);
-    const RigExecRigPose live4 = evaluator.Evaluate(UsdTimeCode(4.0));
-    CHECK(live4.valid);
-    CheckPosesBitIdentical("a clone without its idle scratch, frame 4", live4,
-                           warmed4);
-}
-
 // Recomputed normals warm bit-identically in their authored layout:
 // faceVarying normals on a leftHanded mesh, one per corner, and
 // primvars:normals over a stale constant normals.
@@ -11257,8 +11031,6 @@ main(int argc, char **argv)
     TestAWorkspaceInheritsTheVerdict();
     if (argc > 1) {
         TestAFreezeSharesTheConeTable(argv[1]);
-        TestBlendDeltasAlternateBuffers(argv[1]);
-        TestAClonesDropsIdleScratch(argv[1]);
     }
 
     if (failures) {

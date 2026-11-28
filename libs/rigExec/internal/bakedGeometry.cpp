@@ -87,6 +87,7 @@ TF_DEFINE_PRIVATE_TOKENS(
     ((staticWeight, rigExec::SchemaTypeName::RigExecStaticWeight))
     ((weightDefault, rigExec::SchemaAttrText::rigExecDefaultWeight))
     ((targetSpace, "target"))
+    ((surfaceFrame, "surfaceFrame"))
     ((operationCycle, "operation cycle"))
     ((legacyLattice, "legacy"))
     ((rigExecJointWeights, rigExec::SchemaAttrText::rigExecJointWeights))
@@ -1907,24 +1908,27 @@ OpMatrixHolds(const RoleReads &reads,
 
 /// Makes the Range blend shape \p revision a BlendShape op over what Build
 /// reads: each sample's activation, dense points or sparse layout, pinned
-/// here when it cannot move and otherwise looked up each frame, and per
+/// here when it cannot move and otherwise (or \p perFrame) looked up each
+/// frame, and per
 /// channel the vertex groups its samples can reach. What Build finds invalid
 /// is kept in opBlendError, which fails the compile.
 void
 KeyBlendChannels(const RoleReads &reads,
                  const RigExecBakedProgramImpl::GeomChain &chain, size_t points,
                  RigExecBakedProgramImpl::GeomRevision *revision,
-                 std::vector<SdfPath> *pinned)
+                 std::vector<SdfPath> *pinned, bool perFrame)
 {
     using OpSample = RigExecBakedProgramImpl::GeomRevision::OpBlendSample;
     const RigExecBakedProgramImpl &B = reads.B;
     const RigExecBakedPathLeaves &leaves = revision->leaves;
     const size_t groups = chain.groupBounds.size() - 1;
-    const auto fixed = [&](int k) {
+    // A sparse shape's layout stays pinned when it cannot move.
+    const auto pinnable = [&](int k) {
         return k >= 0 && size_t(k) < leaves.hops.size() &&
                reads.Usable(leaves, k) &&
                !reads.Reaches(leaves.hops[size_t(k)]);
     };
+    const auto fixed = [&](int k) { return !perFrame && pinnable(k); };
     const auto fail = [&](const char *why) {
         if (revision->opBlendError.empty())
             revision->opBlendError = why;
@@ -1994,7 +1998,7 @@ KeyBlendChannels(const RoleReads &reads,
                 continue;
             }
             std::fill(touches.begin(), touches.end(), 1);
-            if (!fixed(sample.pointsLeaf)) {
+            if (sample.pointBinding.id >= 0 || !fixed(sample.pointsLeaf)) {
                 op.target = targets++;
                 samples[c].push_back(std::move(op));
                 continue;
@@ -2026,6 +2030,35 @@ KeyBlendChannels(const RoleReads &reads,
             if (touches[g])
                 reached[c].push_back(uint32_t(g));
     }
+    // The delta space is a compiled rig key: a change rebuilds. Carrying
+    // the deltas on the surface frames reads every point's neighbours.
+    using Role = RigExecRevisionLeafRole;
+    const int space = leaves.decl.Role(Role::DeltaSpace);
+    const TfToken spaceValue =
+        space >= 0 ? reads.Token(leaves, space) : _tokens->targetSpace;
+    if (spaceValue != _tokens->targetSpace &&
+        spaceValue != _tokens->surfaceFrame)
+        fail("rigExec:deltaSpace names neither target nor surfaceFrame");
+    if (space >= 0 && std::none_of(revision->pins.begin(), revision->pins.end(),
+                                   [space](const RolePin &pin) {
+                                       return pin.kind ==
+                                                  RolePin::Kind::LeafToken &&
+                                              pin.leaf == space;
+                                   })) {
+        RolePin pin;
+        pin.kind = RolePin::Kind::LeafToken;
+        pin.leaf = space;
+        pin.token = spaceValue;
+        revision->pins.push_back(pin);
+    }
+    revision->opBlendSurfaceFrame = spaceValue == _tokens->surfaceFrame;
+    revision->opWhole = revision->opBlendSurfaceFrame;
+    if (revision->opWhole)
+        for (auto &channel : reached) {
+            channel.resize(groups);
+            for (size_t g = 0; g < groups; ++g)
+                channel[g] = uint32_t(g);
+        }
     revision->blendChunked = true;
     revision->opBlendLiveActivations = live;
     revision->opBlendSamples = std::move(samples);
@@ -2040,13 +2073,45 @@ KeyBlendChannels(const RoleReads &reads,
     }
 }
 
-/// Whether \p revision runs as op chain members in every chain shape: an
-/// External one when its mover's op plugin binds it.
+/// Whether a sample of the blend shape \p revision reads its own chain at
+/// or past the blend's own version: a cycle the cycle handling sets aside,
+/// which the op chain does not hold yet.
 bool
-RevisionRunsAsOps(const RigExecBakedProgramImpl::GeomRevision &revision)
+BlendReadsItsOwnOutput(const RigExecBakedProgramImpl &B,
+                       const RigExecBakedProgramImpl::GeomRevision &revision)
+{
+    for (const auto &channel : revision.blendChannels)
+        for (const auto &sample : channel.samples) {
+            if (sample.pointBinding.id < 0)
+                continue;
+            for (size_t c = 0; c < B.chains.size(); ++c) {
+                const auto &revisions = B.chains[c].revisions;
+                if (revisions.empty() || &revision < revisions.data() ||
+                    &revision >= revisions.data() + revisions.size())
+                    continue;
+                const int r = int(&revision - revisions.data());
+                for (const RigExecBakedPointVersion &v :
+                     sample.pointBinding.candidates)
+                    if (size_t(v.chain) == c &&
+                        (sample.pointBinding.finalRead || v.version > r))
+                        return true;
+            }
+        }
+    return false;
+}
+
+/// Whether \p revision runs as op chain members in every chain shape: an
+/// External one when its mover's op plugin binds it, a blend shape when no
+/// GPU device sums blends.
+bool
+RevisionRunsAsOps(const RigExecBakedProgramImpl &B,
+                  const RigExecBakedProgramImpl::GeomRevision &revision)
 {
     const RigExecRevisionOp op = revision.op;
     return op == RigExecRevisionOp::Matrix || op == RigExecRevisionOp::Smooth ||
+           (op == RigExecRevisionOp::BlendShape &&
+            B.gpuDeformMode == RigExecGpuDeformMode::Off &&
+            !BlendReadsItsOwnOutput(B, revision)) ||
            op == RigExecRevisionOp::DeltaMush ||
            op == RigExecRevisionOp::Lattice || op == RigExecRevisionOp::Wire ||
            op == RigExecRevisionOp::SurfaceProject ||
@@ -2076,8 +2141,8 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
     const bool split = ChainRangeCount(B, points) >= 2 && cut >= 2;
     const bool eligible =
         split || std::any_of(chain->revisions.begin(), chain->revisions.end(),
-                             [](const auto &revision) {
-                                 return RevisionRunsAsOps(revision);
+                             [&B](const auto &revision) {
+                                 return RevisionRunsAsOps(B, revision);
                              });
     const size_t groups = split ? cut : 1;
     // A GPU device runs a chain of skins and blends as op members when
@@ -2141,10 +2206,11 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
             // One vertex group: no halo, partition or gate to pin. Op-capable
             // revisions run as whole members reading every input each frame,
             // the rest as Whole revisions.
-            candidate[r] =
-                RevisionRunsAsOps(revision) ? GeomRole::Range : GeomRole::Whole;
-            revision.opWhole = RevisionRunsAsOps(revision) &&
-                               revision.op != RigExecRevisionOp::Matrix;
+            candidate[r] = RevisionRunsAsOps(B, revision) ? GeomRole::Range
+                                                          : GeomRole::Whole;
+            revision.opWhole = RevisionRunsAsOps(B, revision) &&
+                               revision.op != RigExecRevisionOp::Matrix &&
+                               revision.op != RigExecRevisionOp::BlendShape;
             anyRange = anyRange || candidate[r] == GeomRole::Range;
             continue;
         }
@@ -2189,7 +2255,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         }
         candidate[r] =
             ClassifyRevision(reads, &revision, &pinned[r], deviceWhole);
-        if (candidate[r] == GeomRole::Whole && RevisionRunsAsOps(revision)) {
+        if (candidate[r] == GeomRole::Whole && RevisionRunsAsOps(B, revision)) {
             // Its op member runs whole, reading per frame what the
             // classification could not pin.
             revision.pins.clear();
@@ -2262,11 +2328,13 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         }
         revision.blendChunked = false;
         revision.opBlendLiveActivations = false;
+        revision.opBlendSurfaceFrame = false;
         revision.opBlendError.clear();
         revision.opBlendSamples.clear();
         revision.blendChannelGroups.clear();
         if (revision.rangeRole && revision.op == RigExecRevisionOp::BlendShape)
-            KeyBlendChannels(reads, *chain, points, &revision, &pinned[r]);
+            KeyBlendChannels(reads, *chain, points, &revision, &pinned[r],
+                             !split && !device);
         revision.surfaceCache.PinTopology(TopologyPinned(revision));
         if (revision.rangeRole) {
             if (!skin) {
@@ -2305,6 +2373,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
             }
             std::vector<char> written;
             if (split && !revision.opExternal &&
+                !(revision.blendChunked && revision.opWhole) &&
                 GateRevision(reads, *chain, &revision, &written, &pinned[r])) {
                 revision.groupWritten = std::move(written);
             }
@@ -6944,6 +7013,23 @@ RigExecBakedRevisionLeaf(const RigExecBakedProgramImpl &B, uint32_t id,
     return true;
 }
 
+namespace {
+
+/// The dense points a blend sample's lookup lent this frame, which the
+/// bake stores as the sample's static points.
+void
+KeepSamplePoints(RigExecBakedProgramImpl::GeomBlendChannel::Sample *sample,
+                 const GfVec3f *points, size_t count)
+{
+    std::vector<GfVec3f> &kept = sample->lastPoints;
+    if (kept.size() == count &&
+        (!count || !std::memcmp(kept.data(), points, count * sizeof(GfVec3f))))
+        return;
+    kept.assign(points, points + count);
+}
+
+} // namespace
+
 bool
 RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
                            const eval::OpLookup &lookup,
@@ -7109,10 +7195,10 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
     case Read::BlendSamplePoints:
     case Read::BlendSampleOffsets:
     case Read::BlendSampleIndices: {
-        const RigExecBakedProgramImpl::GeomBlendChannel::Sample *sample =
-            nullptr;
+        RigExecBakedProgramImpl::GeomBlendChannel::Sample *sample = nullptr;
         int k = lookup.part;
-        for (const auto &channel : c.revisions[size_t(r)].blendChannels) {
+        for (auto &channel :
+             B.chains[size_t(chain)].revisions[size_t(r)].blendChannels) {
             if (k >= 0 && size_t(k) < channel.samples.size()) {
                 sample = &channel.samples[size_t(k)];
                 break;
@@ -7126,6 +7212,20 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
             return put(v.IsHolding<float>()
                            ? v.UncheckedGet<float>()
                            : RigExecBlendSampleData().activation);
+        }
+        if (Read(lookup.read) == Read::BlendSamplePoints &&
+            sample->pointBinding.id >= 0) {
+            // A phased sample reads the version it is bound to, and the
+            // resolved input when that chain read no base.
+            const GfVec3f *points = nullptr;
+            size_t count = 0;
+            const bool answered = RigExecBakedResolvePoints(
+                B, sample->pointBinding, &points, &count);
+            CapturePointRead(&B, sample->pointBinding, points, count, answered);
+            if (answered) {
+                KeepSamplePoints(sample, points, count);
+                return lend(points, count);
+            }
         }
         VtValue &held = B.revisionLeafHold[index];
         if (Read(lookup.read) == Read::BlendSampleIndices) {
@@ -7141,6 +7241,8 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
         if (!held.IsHolding<VtVec3fArray>())
             held = VtValue(VtVec3fArray());
         const VtVec3fArray &a = held.UncheckedGet<VtVec3fArray>();
+        if (Read(lookup.read) == Read::BlendSamplePoints)
+            KeepSamplePoints(sample, a.cdata(), a.size());
         return lend(a.cdata(), a.size());
     }
     case Read::SkinWeights: {

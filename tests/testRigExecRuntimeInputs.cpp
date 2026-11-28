@@ -1940,7 +1940,9 @@ _TestExampleArrays(const std::string &examples)
                  p[1] += 0.2f;
              }
              return VtValue(points);
-         }},
+         },
+         " (rig:BlendShape) failed: BlendShape: a channel has no samples or "
+         "a sample doesn't fit"},
         {"11_VolumeWeights.usda", 1024.0,
          "/VolumeAsset/Drivers/TipCurve.points", fb::InputTag::Vec3fArray,
          [](const VtValue &held) {

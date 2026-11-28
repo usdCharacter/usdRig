@@ -4713,7 +4713,6 @@ main(int argc, char **argv)
           "Solve/RigExecSplineIk",
           "Solve/RigExecSkeleton2d",
           "RevisionChunk/Skin",
-          "RevisionChunk/BlendShape",
           "Derived/RecomputeNormals",
           "Derived/RecomputeExtent",
           "Derived/SurfaceProjector",

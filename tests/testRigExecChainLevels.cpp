@@ -248,7 +248,7 @@ TestIndependentChainsHaveNoCausalEdges()
     std::vector<size_t> outputs;
     for (size_t mesh = 0; mesh < 6; ++mesh) {
         const auto id =
-            rigExecTest::FindOperation(graph, TargetPath(mesh), "ChainStatus");
+            rigExecTest::FindOperation(graph, TargetPath(mesh), "OpChainTail");
         CHECK(id < graph.size());
         outputs.push_back(id);
     }
@@ -542,7 +542,7 @@ TestPhasedReadHasOnlyCausalDependencies()
     CHECK(rigExecTest::HasDependencyPath(graph, source, consumer));
     for (size_t mesh = 0; mesh < 5; ++mesh) {
         const size_t unrelated =
-            rigExecTest::FindOperation(graph, TargetPath(mesh), "ChainStatus");
+            rigExecTest::FindOperation(graph, TargetPath(mesh), "OpChainTail");
         CHECK(unrelated < graph.size());
         CHECK(!rigExecTest::HasDependencyPath(graph, unrelated, consumer));
         CHECK(!rigExecTest::HasDependencyPath(graph, consumer, unrelated));

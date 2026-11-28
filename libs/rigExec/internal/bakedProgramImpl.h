@@ -517,6 +517,9 @@ struct RigExecBakedGeomRevision {
     };
     bool blendChunked = false;
     bool opBlendLiveActivations = false;
+    /// rigExec:deltaSpace is surfaceFrame: the member carries its summed
+    /// deltas on the entering surface's frames, whole.
+    bool opBlendSurfaceFrame = false;
     std::string opBlendError;
     std::vector<std::vector<OpBlendSample>> opBlendSamples;
     std::vector<std::vector<uint32_t>> blendChannelGroups;

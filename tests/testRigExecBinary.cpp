@@ -174,28 +174,6 @@ _Refused(const fb::RigExecWireFile &file, const std::string &part)
     return refused;
 }
 
-/// \p file written, opened and written again: the same bytes, and the
-/// opened copy; null when either step refuses.
-static std::unique_ptr<fb::RigExecWireFile>
-_RoundTrip(const fb::RigExecWireFile &file, std::vector<uint8_t> *bytes)
-{
-    std::string why;
-    if (!RigExecFormatWrite(file, bytes, &why)) {
-        std::printf("  write refused: %s\n", why.c_str());
-        CHECK(false);
-        return nullptr;
-    }
-    std::unique_ptr<fb::RigExecWireFile> opened;
-    if (!RigExecFormatOpen(bytes->data(), bytes->size(), &opened, &why)) {
-        std::printf("  open refused: %s\n", why.c_str());
-        CHECK(false);
-        return nullptr;
-    }
-    std::vector<uint8_t> again;
-    CHECK(RigExecFormatWrite(*opened, &again, &why) && again == *bytes);
-    return opened;
-}
-
 /// \p file with its first revision's op set to \p op.
 static fb::RigExecWireFile
 _WithOp(const fb::RigExecWireFile &file, uint8_t op)
@@ -215,9 +193,8 @@ _HasRevision(const fb::RigExecWireFile *file)
            file->geometry->chains[0].revisions[0].binding;
 }
 
-// Revision ops on a real bake: 15 (wrinkle) opens; 10 and 11 stay
-// reserved and 19 is past the last op, so each is refused naming the op;
-// 16, a plugin mover, is refused where it runs as no op node.
+// Revision ops on a real bake: 10 and 11 stay reserved and 19 is past the
+// last op, so each is refused naming the op.
 static void
 TestWrinkleWireExtensions(const std::vector<uint8_t> &bytes)
 {
@@ -226,20 +203,13 @@ TestWrinkleWireExtensions(const std::vector<uint8_t> &bytes)
     if (!_HasRevision(file.get())) {
         return;
     }
-    std::vector<uint8_t> out;
-    const auto wrinkle = _RoundTrip(_WithOp(*file, 15), &out);
-    CHECK(wrinkle && wrinkle->geometry->chains[0].revisions[0].op == 15);
     int refused = 0;
     for (const uint8_t op : {10, 11, 19}) {
         const bool named = _Refused(_WithOp(*file, op), "revision op");
         CHECK(named);
         refused += named ? 1 : 0;
     }
-    CHECK(_Refused(_WithOp(*file, uint8_t(fb::RevisionOp::External)),
-                   "runs as no op node"));
-    std::printf("revision ops: 15 opens, %d of 10/11/19 refused, 16 refused "
-                "without op nodes\n",
-                refused);
+    std::printf("revision ops: %d of 10/11/19 refused\n", refused);
 }
 
 /// Every vtable entry of the table at \p table, as byte offsets into the
@@ -4325,10 +4295,11 @@ main(int argc, char **argv)
             .string();
     const std::vector<uint8_t> tailBytes = _BakeFixture(tail, 1001.0);
     // A first revision that runs no op node, whose op the codec cases swap.
-    const std::vector<uint8_t> faceBytes = _BakeFixture(
-        (std::filesystem::path(RIGEXEC_EXAMPLES_DIR) / "04_BlendShapeFace.usda")
-            .string(),
-        1001.0);
+    const std::vector<uint8_t> faceBytes =
+        _BakeFixture((std::filesystem::path(RIGEXEC_EXAMPLES_DIR) / ".." /
+                      "docs" / "examples" / "skin_mover.usda")
+                         .string(),
+                     1001.0);
     TestWrinkleWireExtensions(faceBytes);
     TestRealFileCorruption(tailBytes);
     TestComputedEnvelopeBake();

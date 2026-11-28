@@ -154,9 +154,8 @@ UsdPrim
 DefineChainMover(const UsdStageRefPtr &stage, const SdfPath &path,
                  const SdfPath &target, const SdfPath &driver, bool legacy)
 {
-    const UsdPrim mover =
-        stage->DefinePrim(path, TfToken(legacy ? "RigExecBlendShapeMover"
-                                               : "RigExecMatrixMover"));
+    const UsdPrim mover = stage->DefinePrim(
+        path, TfToken(legacy ? "RigExecSkinMover" : "RigExecMatrixMover"));
     mover.ApplyAPI(TfToken("RigExecMoverAPI"));
     mover.GetRelationship(TfToken("rigExec:moves")).SetTargets({target});
     if (!legacy) {
@@ -164,35 +163,28 @@ DefineChainMover(const UsdStageRefPtr &stage, const SdfPath &path,
             .SetTargets({driver});
         return mover;
     }
-    const SdfPath input("/Asset/Rig/LegacyRaise");
-    if (!stage->GetPrimAtPath(input)) {
-        stage->DefinePrim(SdfPath("/Asset/LegacyRaised"), TfToken("Points"))
-            .CreateAttribute(TfToken("points"), SdfValueTypeNames->Point3fArray)
-            .Set(VtVec3fArray{GfVec3f(0, 0, 1), GfVec3f(1, 0, 1),
-                              GfVec3f(0, 2, 1), GfVec3f(0, 0, 4)});
-        const UsdPrim blend =
-            stage->DefinePrim(input, TfToken("RigExecBlendInput"));
-        blend
-            .CreateAttribute(TfToken("inputs:weight"), SdfValueTypeNames->Float)
-            .Set(1.0f);
-        const UsdPrim sample = stage->DefinePrim(
-            input.AppendChild(TfToken("Full")), TfToken("RigExecBlendSample"));
-        sample.CreateRelationship(TfToken("rigExec:targetPoints"))
-            .SetTargets({SdfPath("/Asset/LegacyRaised.points")});
-        sample
-            .CreateAttribute(TfToken("rigExec:activation"),
-                             SdfValueTypeNames->Float)
-            .Set(1.0f);
-        blend.CreateRelationship(TfToken("rigExec:samples"))
-            .SetTargets({sample.GetPath()});
-    }
-    mover.CreateRelationship(TfToken("rigExec:blendInputs"))
-        .SetTargets({input});
+    mover.CreateRelationship(TfToken("rigExec:influences"))
+        .SetTargets({driver});
+    mover
+        .CreateAttribute(TfToken("rigExec:elementSize"), SdfValueTypeNames->Int)
+        .Set(1);
+    mover
+        .CreateAttribute(TfToken("rigExec:skinningMethod"),
+                         SdfValueTypeNames->Token)
+        .Set(TfToken("classicLinear"));
+    mover
+        .CreateAttribute(TfToken("rigExec:jointIndices"),
+                         SdfValueTypeNames->IntArray)
+        .Set(VtIntArray(4, 0));
+    mover
+        .CreateAttribute(TfToken("rigExec:jointWeights"),
+                         SdfValueTypeNames->FloatArray)
+        .Set(VtFloatArray(4, 1.0f));
     return mover;
 }
 
 /// A tetrahedron's points at Default, grown at frames 1 to 3, so a
-/// blend shape mover moves them differently each frame.
+/// skin mover moves them differently each frame.
 void
 SetLegacyChainPoints(const UsdAttribute &points)
 {
@@ -216,7 +208,7 @@ SetLegacyChainPoints(const UsdAttribute &points)
 /// tests/testRigExecInteractive drives, and it is the shape that found the
 /// missing RevisionDone declaration under the parallel executor. Built here
 /// so the declaration is checked by a test rather than by remembering to run
-/// one environment. \p legacy: blend shape movers on a tetrahedron, a chain of
+/// one environment. \p legacy: skin movers on a tetrahedron, a chain of
 /// legacy chunk and fuse steps.
 UsdStageRefPtr
 MakeStackedChainStage(bool legacy = false)
@@ -254,7 +246,7 @@ MakeStackedChainStage(bool legacy = false)
 /// still. \p firstWeight is M0's inputs:defaultWeight; zero makes its points
 /// the ones it entered with however its driver moves. \p failMiddle gives M1
 /// an out-of-range weight at frame 2 only, so M1 passes through there and
-/// applies again at frame 3 (\p legacy: blend shape movers over a growing
+/// applies again at frame 3 (\p legacy: skin movers over a growing
 /// tetrahedron, whose legacy bodies pass through; matrix movers stop the
 /// frame).
 UsdStageRefPtr
@@ -9283,19 +9275,10 @@ TestARoleFollowsTheValueBuildReads()
         options.surfaceFrameBlend = true;
         const BuiltProgram built = BuildGroupStage(options);
         const auto *blend = revision(built, "BS");
-        CHECK(blend && blend->role == Role::Whole &&
-              blend->chunks.size() == 1 && !blend->chunked &&
+        // A whole op member carrying its deltas on the surface frames.
+        CHECK(blend && blend->role == Role::Range && blend->opWhole &&
+              blend->opBlendSurfaceFrame && blend->blendChunked &&
               HasPin(*blend, Pin::LeafToken, "surfaceFrame"));
-        if (blend && built.program) {
-            const RigExecBakedProgramImpl &B =
-                rigExec::RigExecBakedProgramAccess::StepGraph(*built.program);
-            int c = -1;
-            const RigExecBakedProgramImpl::GeomChain *chain = GroupChain(B, &c);
-            const int id =
-                B.chainRevisionBegin[size_t(c)] + GroupPosition(*chain, "BS");
-            CHECK(B.revisionChunkCount[size_t(id)] == 11);
-            CHECK(GroupStepParts(B, id) == std::vector<int>({0}));
-        }
     }
     {
         GroupStageOptions options;
@@ -9996,12 +9979,12 @@ TestWholeReadersGatherAfterRangeRevisions()
                                   "/Asset/Rig/Movers/Raise"};
     bool shaped = R.chains.size() == 1 && W.chains.size() == 1 &&
                   R.chains[0].groupBounds.size() == 5;
-    // Raise reads its target through a phase, which runs it whole.
+    // Raise reads its target through a phase, which its op member looks
+    // up at the head.
     for (size_t r = 0; shaped && r < 3; ++r) {
-        shaped = ChainPositionOf(R, movers[r]) == int(r) &&
-                 R.chains[0].revisions[r].role ==
-                     (r < 2 ? RigExecBakedRevisionRole::Range
-                            : RigExecBakedRevisionRole::Whole);
+        shaped =
+            ChainPositionOf(R, movers[r]) == int(r) &&
+            R.chains[0].revisions[r].role == RigExecBakedRevisionRole::Range;
     }
     CHECK(shaped);
     if (!shaped) {

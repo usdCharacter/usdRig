@@ -6576,6 +6576,14 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
             return put(RrReadBlendActivation(program, size_t(chain), size_t(r),
                                              false, ch, size_t(s)));
         case Read::BlendSamplePoints: {
+            // A phased sample reads the version it is bound to, and the
+            // resolved input when that chain read no base.
+            const std::vector<RrVec3f> *phased =
+                sample.pointBinding
+                    ? RrGeoResolvePoints(*scratch, *sample.pointBinding)
+                    : nullptr;
+            if (phased)
+                return lend(phased->data(), phased->size());
             const std::vector<RrVec3f> *points =
                 sample.pointsRead
                     ? RrArrayRead<RrVec3f>(program, *sample.pointsRead)

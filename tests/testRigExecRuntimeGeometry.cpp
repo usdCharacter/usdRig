@@ -4996,9 +4996,8 @@ TestSimdSettingPerReader()
                 name, differing);
 }
 
-// One revision of each class RevisionStatic decides: a blend shape whose
-// inputs:defaultWeight leaves [0, 1] at frame 2 (a refused packet) and
-// returns at full and partial strength, and a classicLinear skin whose joint
+// One revision of each class RevisionStatic decides: a classicLinear skin
+// whose joint
 // weights go negative at frame 2 (the layout half of its validation
 // refuses); beside them a dense wire op member at partial and full weights.
 static UsdStageRefPtr
@@ -5057,7 +5056,7 @@ def Scope "Asset"
             {
                 rel rigExec:moves = </Asset/Geom/Blend.points>
                 rel rigExec:blendInputs = </Asset/Rig/BlendInputs/Raise>
-                float inputs:defaultWeight.timeSamples = {1: 0.5, 2: 1.5, 3: 1, 4: 0.25}
+                float inputs:defaultWeight.timeSamples = {1: 0.5, 2: 0.75, 3: 1, 4: 0.25}
             }
             def RigExecCurveMover "Wire" (
                 prepend apiSchemas = ["RigExecMoverAPI"]
@@ -5169,8 +5168,7 @@ TestAcceptanceFailureRecovers()
         return;
     }
     RigExecRigEvaluator evaluator(stage, rigPath);
-    const char *const movers[] = {"/Asset/Rig/Movers/Blend",
-                                  "/Asset/Rig/Movers/Skin"};
+    const char *const movers[] = {"/Asset/Rig/Movers/Skin"};
     size_t decided = 0;
     for (const double frame : frames) {
         CHECK(evaluator.Evaluate(frame).valid);

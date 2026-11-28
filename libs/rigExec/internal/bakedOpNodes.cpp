@@ -1161,6 +1161,7 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                         payload.channels[ch].samples.push_back(
                             std::move(sample));
                     }
+                payload.surfaceFrame = revision.opBlendSurfaceFrame;
                 const RigExecNodeId blend =
                     builder->AddOp(rigExecOps::BlendShape(), &payload);
                 const auto list = [&](const RigExecPortHandle &port,
@@ -1194,7 +1195,16 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                     bind(blend, rigExecOps::BlendShapeBase(),
                          {{uint8_t(L::RevisionLeaf), uint32_t(id), -1,
                            uint8_t(Read::ChainBase)}});
-                points(blend, rigExecOps::BlendShapePoints(), false);
+                if (payload.surfaceFrame) {
+                    leafRead(blend, rigExecOps::BlendShapeRest(),
+                             Read::ChainBase);
+                    leafRead(blend, rigExecOps::BlendShapeCounts(),
+                             Read::TopologyCounts);
+                    leafRead(blend, rigExecOps::BlendShapeIndices(),
+                             Read::TopologyIndices);
+                }
+                points(blend, rigExecOps::BlendShapePoints(),
+                       payload.surfaceFrame);
                 enabled(blend, rigExecOps::BlendShapeEnabled());
                 const RigExecPortHandle &weights =
                     rigExecOps::BlendShapeWeights();
@@ -1738,11 +1748,16 @@ EmitOpSteps(RigExecBakedProgramImpl *B, const RigExecBakedOpProgram &op)
                         RigExecBakedOne(D::RevisionPacket, id));
                     // The head looks up the member's phased point reads.
                     const auto &[pc, pr] = B->revisionIndex[size_t(id)];
+                    const RigExecBakedProgramImpl::GeomRevision &member =
+                        B->chains[size_t(pc)].revisions[size_t(pr)];
                     for (const RigExecBakedPointsBinding &binding :
-                         B->chains[size_t(pc)]
-                             .revisions[size_t(pr)]
-                             .pointBindings)
+                         member.pointBindings)
                         RigExecBakedDeclarePointInput(*B, binding, &head.reads);
+                    for (const auto &channel : member.blendChannels)
+                        for (const auto &sample : channel.samples)
+                            if (sample.pointBinding.id >= 0)
+                                RigExecBakedDeclarePointInput(
+                                    *B, sample.pointBinding, &head.reads);
                 }
                 last = id >= 0 ? id : last;
             }
@@ -1970,18 +1985,25 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
     // A member reading its own chain through a declared phase heads an op
     // chain of its own, whose head runs once that version is stored.
     for (size_t c = 0; c < B.chains.size(); ++c)
-        for (size_t r = 0; r < B.chains[c].revisions.size(); ++r)
-            for (const RigExecBakedPointsBinding &binding :
-                 B.chains[c].revisions[r].pointBindings)
-                if (B.chains[c].revisions[r].OpNodes() &&
-                    std::any_of(binding.candidates.begin(),
-                                binding.candidates.end(),
-                                [c](const RigExecBakedPointVersion &v) {
-                                    return size_t(v.chain) == c;
-                                }) &&
-                    (apart.empty() ||
-                     apart.back() != B.chainRevisionBegin[c] + int(r)))
-                    apart.push_back(B.chainRevisionBegin[c] + int(r));
+        for (size_t r = 0; r < B.chains[c].revisions.size(); ++r) {
+            const RigExecBakedProgramImpl::GeomRevision &revision =
+                B.chains[c].revisions[r];
+            const auto own = [c](const RigExecBakedPointsBinding &binding) {
+                return std::any_of(binding.candidates.begin(),
+                                   binding.candidates.end(),
+                                   [c](const RigExecBakedPointVersion &v) {
+                                       return size_t(v.chain) == c;
+                                   });
+            };
+            bool reads = std::any_of(revision.pointBindings.begin(),
+                                     revision.pointBindings.end(), own);
+            for (const auto &channel : revision.blendChannels)
+                for (const auto &sample : channel.samples)
+                    reads = reads || (sample.pointBinding.id >= 0 &&
+                                      own(sample.pointBinding));
+            if (revision.OpNodes() && reads)
+                apart.push_back(B.chainRevisionBegin[c] + int(r));
+        }
     std::unique_ptr<RigExecRigDescBuilder> builder;
     RigExecBakedOpInjection injection;
     bool injected = false;

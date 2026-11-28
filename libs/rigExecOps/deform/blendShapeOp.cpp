@@ -153,6 +153,13 @@ GatherSamples(const BlendShapePayload &p, const rigExec::RigExecOpIo &io,
     const IntsList *indices = In<IntsList>(io, BlendShapeSampleIndices());
     size_t k = 0;
     state->channels.resize(p.channels.size());
+    // Sized before any sample points into it.
+    size_t sparse = 0;
+    for (const BlendShapeChannel &channel : p.channels)
+        for (const BlendShapeSample &sample : channel.samples)
+            sparse = std::max(sparse, size_t(sample.sparse + 1));
+    if (state->built.size() < sparse)
+        state->built.resize(sparse);
     for (size_t c = 0; c < p.channels.size(); ++c) {
         const std::vector<BlendShapeSample> &samples = p.channels[c].samples;
         std::vector<LiveSample> &live = state->channels[c].samples;
@@ -178,8 +185,6 @@ GatherSamples(const BlendShapePayload &p, const rigExec::RigExecOpIo &io,
                     at >= indices->Size())
                     return Fail(error, "BlendShape",
                                 "a sample's offsets or indices are missing");
-                if (state->built.size() <= at)
-                    state->built.resize(at + 1);
                 BlendShapeLayout &layout = state->built[at];
                 const auto &o = (*offsets)[at];
                 const auto &i = (*indices)[at];
