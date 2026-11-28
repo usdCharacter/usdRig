@@ -2182,8 +2182,8 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
     };
     const auto captureOwner = [&](const RigExecBakedPathLeaves &leaves,
                                   uint32_t chain, uint32_t revision,
-                                  bool derived, bool layout) {
-        auto &owner = C.leafSites[{chain, revision, derived, layout}];
+                                  bool derived) {
+        auto &owner = C.leafSites[{chain, revision, derived}];
         for (size_t k = 0; k < leaves.decl.keys.size(); ++k) {
             fb::RigExecWireExternalDeclaredInput row;
             if (!captureLeafSite(leaves, k, &row))
@@ -2196,18 +2196,12 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
     for (size_t c = 0; c < B.chains.size(); ++c) {
         for (size_t r = 0; r < B.chains[c].revisions.size(); ++r) {
             const auto &rev = B.chains[c].revisions[r];
-            if (!captureOwner(rev.leaves, uint32_t(c), uint32_t(r), false,
-                              false) ||
-                !captureOwner(rev.layoutLeaves, uint32_t(c), uint32_t(r), false,
-                              true))
+            if (!captureOwner(rev.leaves, uint32_t(c), uint32_t(r), false))
                 return;
         }
         for (size_t r = 0; r < B.chains[c].derived.size(); ++r) {
             const auto &rev = B.chains[c].derived[r].revision;
-            if (!captureOwner(rev.leaves, uint32_t(c), uint32_t(r), true,
-                              false) ||
-                !captureOwner(rev.layoutLeaves, uint32_t(c), uint32_t(r), true,
-                              true))
+            if (!captureOwner(rev.leaves, uint32_t(c), uint32_t(r), true))
                 return;
         }
     }
@@ -2396,10 +2390,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
         for (const auto ordinal : selectedOccurrences)
             memoConvert[ordinal](bindingReads);
         for (const auto leaf : step.bindingLeaves) {
-            // Topology heads already capture their exact raw layout slots
-            // below; native path IDs must not add a second read form.
-            if (step.kind == RigExecBakedStepKind::SkinTopology)
-                continue;
             if (leaf >= B.leafRefs.size()) {
                 const size_t pathLeaf = size_t(leaf) - B.leafRefs.size();
                 if (pathLeaf >= B.pathLeafRefs.size()) {
@@ -2451,17 +2441,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
         if (!readsOk) {
             Fail(why);
             return;
-        }
-        if (step.kind == RigExecBakedStepKind::SkinTopology) {
-            const auto *revision =
-                RigExecBakedLayoutRevision(B, size_t(step.object));
-            if (revision) {
-                for (const auto &key : revision->layoutLeaves.decl.keys) {
-                    const auto found = S.slotIds.find(key.path);
-                    if (found != S.slotIds.end())
-                        slots.push_back(found->second);
-                }
-            }
         }
         std::sort(slots.begin(), slots.end());
         slots.erase(std::unique(slots.begin(), slots.end()), slots.end());

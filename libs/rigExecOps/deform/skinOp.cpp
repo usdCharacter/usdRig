@@ -36,6 +36,8 @@ RIGEXEC_DEFINE_PORT_HANDLE(SkinEnabled)
 RIGEXEC_DEFINE_PORT_HANDLE(SkinDefaultWeight)
 RIGEXEC_DEFINE_PORT_HANDLE(SkinPacket)
 RIGEXEC_DEFINE_PORT_HANDLE(SkinWritten)
+RIGEXEC_DEFINE_PORT_HANDLE(SkinMethodIn)
+RIGEXEC_DEFINE_PORT_HANDLE(SkinElementSize)
 
 RIGEXEC_DEFINE_OP_HANDLE(SkinMatrices)
 
@@ -75,7 +77,7 @@ Usable(const Transforms &transforms)
     return true;
 }
 
-enum SkinField : uint32_t { kMethod, kElementSize };
+enum SkinField : uint32_t { kMethod, kElementSize, kWhole };
 
 using Palette =
     decltype(rigExec::RigExecSkinDualQuatPaletteKernel<Vec3f, Vec3d>(
@@ -99,16 +101,17 @@ struct SkinState {
     bool weightsSafe = false;
     bool pass = false;
     std::vector<float> dense;
+    /// This frame's method and element size: the payload's, or the ports'.
+    SkinMethod method = SkinMethod::ClassicLinear;
+    int elementSize = 1;
 };
 
 Layout
-LayoutOf(const rigExec::RigExecOpBatch &batch, size_t k)
+LayoutOf(const rigExec::RigExecOpBatch &batch, size_t k, int elementSize)
 {
     const rigExec::RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
     const Transforms &transforms = *In<Transforms>(io, SkinTransforms());
     const Indices &indices = *In<Indices>(io, SkinIndices());
-    const int elementSize =
-        rigExec::RigExecPayloadColumnOf<int32_t>(batch, kElementSize)[k];
     Layout layout;
     layout.transforms = transforms.Data();
     layout.transformCount = transforms.Size();
@@ -152,10 +155,14 @@ Validate(const rigExec::RigExecOpCheck &check, std::string *error)
     const size_t transforms = CheckElements(check, SkinTransforms());
     const size_t indices = CheckElements(check, SkinIndices());
     const size_t weights = CheckElements(check, SkinWeights());
+    // A whole skin's layout is looked up per frame: what validate sees is
+    // one frame's.
+    const bool whole = FlagAt(check.batch, kWhole, check.k);
     if (transforms == 0)
         return Fail(error, "Skin", "needs an influence");
-    if (!SameCount(indices, weights) ||
+    if ((!whole && !SameCount(indices, weights)) ||
         (points < rigExec::kRigExecPortUnfed &&
+         !Fed(check, SkinElementSize()) &&
          !SameCount(indices, points * size_t(elementSize))))
         return Fail(error, "Skin",
                     "indices and weights need elementSize per point");
@@ -174,14 +181,15 @@ Validate(const rigExec::RigExecOpCheck &check, std::string *error)
         return Fail(error, "Skin", "the palette needs all four of its ports");
     const Indices *indexValues = CheckValue<Indices>(check, SkinIndices());
     const Envelope *weightValues = CheckValue<Envelope>(check, SkinWeights());
-    const bool known = indexValues && transforms < rigExec::kRigExecPortUnfed;
+    const bool known =
+        indexValues && transforms < rigExec::kRigExecPortUnfed && !whole;
     if (SkinState *state = CheckState<SkinState>(check)) {
-        state->checkEachFrame = !indexValues;
-        state->weightsEachFrame = !weightValues;
+        state->checkEachFrame = whole || !indexValues;
+        state->weightsEachFrame = whole || !weightValues;
         state->indicesCheckedFor = known ? transforms : SIZE_MAX;
         state->weightsSafeKnown = false;
     }
-    if (weightValues && !WeightsFit(*weightValues, error))
+    if (weightValues && !whole && !WeightsFit(*weightValues, error))
         return false;
     return !known || IndicesFit(*indexValues, transforms, error);
 }
@@ -294,6 +302,20 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
     state.dense.clear();
     if (state.pass)
         return true;
+    const int32_t *method = In<int32_t>(io, SkinMethodIn());
+    if (method && *method != 0 && *method != 1)
+        return Fail(error, "Skin", "the skinning method is not one it knows");
+    state.method = method
+                       ? SkinMethod(*method)
+                       : SkinMethod(rigExec::RigExecPayloadColumnOf<uint32_t>(
+                             batch, kMethod)[k]);
+    const int32_t *elementSize = In<int32_t>(io, SkinElementSize());
+    state.elementSize =
+        elementSize
+            ? *elementSize
+            : rigExec::RigExecPayloadColumnOf<int32_t>(batch, kElementSize)[k];
+    if (state.elementSize < 1)
+        return Fail(error, "Skin", "elementSize must be at least 1");
     const Transforms &transforms = *In<Transforms>(io, SkinTransforms());
     if (!Usable(transforms))
         return Fail(error, "Skin", "transforms must be finite and affine");
@@ -308,6 +330,10 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
         if (!state.checkEachFrame)
             state.indicesCheckedFor = transforms.Size();
     }
+    if ((state.checkEachFrame || elementSize) &&
+        indices.Size() != count * size_t(state.elementSize))
+        return Fail(error, "Skin",
+                    "indices and weights need elementSize per point");
     if (state.weightsEachFrame) {
         if (weights.Size() != indices.Size())
             return Fail(error, "Skin",
@@ -317,10 +343,8 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
     }
     if (!DenseWeights(io, count, &state, error))
         return false;
-    const Layout layout = LayoutOf(batch, k);
-    const auto method = SkinMethod(
-        rigExec::RigExecPayloadColumnOf<uint32_t>(batch, kMethod)[k]);
-    const bool dualQuat = method != SkinMethod::ClassicLinear;
+    const Layout layout = LayoutOf(batch, k, state.elementSize);
+    const bool dualQuat = state.method != SkinMethod::ClassicLinear;
     const Envelope *rows = In<Envelope>(io, SkinRows());
     if (dualQuat && In<Quats>(io, SkinPaletteReal())) {
         if (!PaletteFrom(io, layout.transformCount, &state.palette, error))
@@ -360,14 +384,12 @@ SkinRange(const rigExec::RigExecOpBatch &batch, size_t k,
         std::copy(in, in + (end - begin), out);
         return true;
     }
-    Layout part = LayoutOf(batch, k);
+    Layout part = LayoutOf(batch, k, state.elementSize);
     part.indices += begin * part.elementSize;
     part.weights += begin * part.elementSize;
     part.indexCount = (end - begin) * part.elementSize;
     part.pointCount = end - begin;
-    const auto method = SkinMethod(
-        rigExec::RigExecPayloadColumnOf<uint32_t>(batch, kMethod)[k]);
-    if (method == SkinMethod::ClassicLinear) {
+    if (state.method == SkinMethod::ClassicLinear) {
         if (io.useSimd)
             rigExec::RigExecApplyLinearBlendSkinSimdKernel<Vec3f, Vec3d>(
                 in, out, part, state.rowsData);
@@ -392,6 +414,14 @@ Values(const void *payload, rigExec::RigExecFieldValues &out)
     const SkinPayload &p = *static_cast<const SkinPayload *>(payload);
     SetEnum(out, kMethod, p.method);
     out.Set(kElementSize, int32_t(p.elementSize));
+    SetFlag(out, kWhole, p.whole);
+}
+
+rigExec::RigExecRangePlan
+Plan(const rigExec::RigExecOpBatch &batch, size_t k)
+{
+    return FlagAt(batch, kWhole, k) ? rigExec::RigExecRangePlan::Whole
+                                    : rigExec::RigExecRangePlan::Ranges;
 }
 
 namespace names = rigExec::SchemaAttrText;
@@ -453,6 +483,7 @@ partially weighted point is likewise held toward rest.)",
 const rigExec::RigExecFieldDesc kFields[] = {
     Authored(Enum("method", SkinMethod::DualQuaternion), kSkinningMethod),
     Authored(Value("elementSize", rigExecStd::IntType()), kElementSizeProperty),
+    Flag("whole"),
 };
 
 } // namespace
@@ -470,9 +501,9 @@ const rigExec::RigExecPortDesc kPorts[] = {
     Authored({&SkinTransforms(), &rigExecStd::Mat4dArray(), kRigExecPortInput,
               "transforms"},
              kInfluences),
-    Authored({&SkinIndices(), &rigExecStd::IntArray(),
-              kRigExecPortInput | rigExec::kRigExecPortChecked, "indices"},
-             kJointIndices),
+    Authored(
+        {&SkinIndices(), &rigExecStd::IntArray(), kRigExecPortInput, "indices"},
+        kJointIndices),
     Authored({&SkinWeights(), &rigExecStd::FloatArray(), kRigExecPortInput,
               "weights"},
              kJointWeights),
@@ -500,6 +531,10 @@ const rigExec::RigExecPortDesc kPorts[] = {
      kRigExecPortInput | kRigExecPortOptional, "packet"},
     {&SkinWritten(), &rigExecStd::IntArray(),
      kRigExecPortInput | kRigExecPortOptional, "written"},
+    {&SkinMethodIn(), &rigExecStd::IntType(),
+     kRigExecPortInput | kRigExecPortOptional, "method"},
+    {&SkinElementSize(), &rigExecStd::IntType(),
+     kRigExecPortInput | kRigExecPortOptional, "elementSize"},
 };
 
 const rigExec::RigExecOpDesc kDesc = [] {
@@ -512,6 +547,7 @@ const rigExec::RigExecOpDesc kDesc = [] {
     d.validate = &Validate;
     d.range.prepare = &Prepare;
     d.range.run = &SkinRange;
+    d.range.plan = &Plan;
     d.state = StateOf<SkinState>();
     d.capabilities =
         rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable |

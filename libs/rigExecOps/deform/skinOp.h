@@ -16,10 +16,13 @@ struct SkinPayload {
     SkinMethod method = SkinMethod::ClassicLinear;
     /// Influence slots per point.
     int elementSize = 1;
+    /// Runs over every point at once: a layout read each frame.
+    bool whole = false;
 
     bool operator==(const SkinPayload &o) const
     {
-        return method == o.method && elementSize == o.elementSize;
+        return method == o.method && elementSize == o.elementSize &&
+               whole == o.whole;
     }
 };
 
@@ -52,6 +55,11 @@ const rigExec::RigExecPortHandle &SkinEnabled();
 const rigExec::RigExecPortHandle &SkinDefaultWeight();
 const rigExec::RigExecPortHandle &SkinPacket();
 const rigExec::RigExecPortHandle &SkinWritten();
+/// Optional Ints overriding the payload each frame: the method (0
+/// classicLinear, 1 dualQuaternion, any other value an error) and the
+/// element size.
+const rigExec::RigExecPortHandle &SkinMethodIn();
+const rigExec::RigExecPortHandle &SkinElementSize();
 
 /// One bind set's skinning matrices, folded once per frame for every skin
 /// that reads them: the matrices checked, and the forms Skin's optional

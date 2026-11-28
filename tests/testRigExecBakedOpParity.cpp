@@ -3407,14 +3407,9 @@ Frames(const UsdStageRefPtr &stage)
             UsdTimeCode(end)};
 }
 
-// The point movers each rig of the painted set must have compared under a
-// dense and a sparse partial envelope. Matrix, Smooth, DeltaMush, Lattice,
-// Wire, SurfaceProject, VolumeCorrect, Wrinkle and EmitGuidePoints revisions
-// run only as op chain members (testRigExecOpsPoints).
-const char *const kPaintedKinds[] = {
-    "Skin",
-};
-
+// Every point mover a painted rig holds (Matrix, Smooth, DeltaMush, Lattice,
+// Wire, SurfaceProject, VolumeCorrect, Wrinkle, EmitGuidePoints, Skin) runs
+// only as op chain members (testRigExecOpsPoints).
 // The radial forms also take a matrix mover's partial weight as a fraction
 // of its rotation.
 enum class Paint { None, Dense, Sparse, DenseRadial, SparseRadial };
@@ -4693,16 +4688,6 @@ main(int argc, char **argv)
         for (const auto &[shape, count] : shapes)
             std::printf("  %-22s %-14s %6zu\n", kind.c_str(), shape.c_str(),
                         count);
-    if (painted) {
-        for (const char *kind : kPaintedKinds)
-            for (const char *shape : {"dense", "sparse"})
-                if (!g_envelopes[kind][shape]) {
-                    std::printf("FAIL: no %s revision compared under a %s "
-                                "partial envelope\n",
-                                kind, shape);
-                    return 1;
-                }
-    }
     for (const char *family :
          {"Solve/",
           "Solve/RigExecFkChain",
@@ -4712,16 +4697,11 @@ main(int argc, char **argv)
           "Solve/RigExecRibbon",
           "Solve/RigExecSplineIk",
           "Solve/RigExecSkeleton2d",
-          "RevisionChunk/Skin",
           "Derived/RecomputeNormals",
           "Derived/RecomputeExtent",
           "Derived/SurfaceProjector",
           "Derived/ShaderDials",
-          "SkinMatrices/linear chunk",
-          "SkinMatrices/dualQuaternion chunk",
           "Derived/",
-          "SkinMatrices/linear",
-          "SkinMatrices/dualQuaternion",
           "WeightPacket/",
           "Constraint/",
           "Constraint/RigExecMatrixMover",

@@ -2156,33 +2156,6 @@ rigexec_add_verify_binary_test(NAME preceding_own_chain
     FRAMES 1,5,9 CLASS inputs
     DRAGS "/PrecedingAsset/Rig/Controls/LiftCtl.avars:ty")
 
-# Three skin layouts the file stores raw because the sparse form cannot
-# hold them, OddSkin, WideOddSkin and WideEmptySkin, and two it stores
-# sparse, ShortSkin and RowSkin. OddSkin, WideOddSkin, WideEmptySkin and
-# ShortSkin fail and RowSkin skins; playback gives the evaluators'
-# MoverFailed lines and counts the same work. The four failing skins'
-# meshes have keyed points, chain bases held at the bake time, so the
-# class is static. The same stage, and a two-limb rig, cut into chunks of two
-# vertices whatever their ready levels: the only bakes that store chunked
-# revisions, so Open's chunk rules meet real cuts and playback runs the
-# chunk, staleness and re-cut paths.
-rigexec_add_verify_binary_test(NAME raw_skin_layouts
-    STAGE "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/raw_skin_layouts.usda"
-    FRAMES 1,4,7,10 TIME 1 CLASS inputs
-    DRAGS "/RawSkinAsset/Rig/Controls/C0.avars:rz,/RawSkinAsset/Rig/Controls/C0/C1.avars:rz")
-rigexec_add_verify_binary_test(NAME raw_skin_layouts_chunked
-    STAGE "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/raw_skin_layouts.usda"
-    FRAMES 1,4,7,10 TIME 1 CLASS inputs
-    DRAGS "/RawSkinAsset/Rig/Controls/C0.avars:rz,/RawSkinAsset/Rig/Controls/C0/C1.avars:rz")
-rigexec_add_verify_binary_test(NAME oneloop_two_limbs_chunked
-    STAGE "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/oneloop_two_limbs.usda"
-    FRAMES 1,4,8,12 CLASS inputs
-    DRAGS "/LimbsAsset/Rig/Controls/A0.avars:rz,/LimbsAsset/Rig/Controls/BEffector.avars:tx")
-foreach(_chunked IN ITEMS raw_skin_layouts_chunked oneloop_two_limbs_chunked)
-    set_property(TEST verify_binary_${_chunked} APPEND PROPERTY ENVIRONMENT
-        "RIGEXEC_BAKED_CHUNK_VERTS=2" "RIGEXEC_BAKED_CHUNK_ALWAYS=1")
-endforeach()
-
 # The RigLogic docs examples, baked at their first frame. The ML mover's
 # drags move its frame driver and its mask; the maps' a map input and the
 # morph envelope; the interpolators' both drivers, which every solve reads.
@@ -3059,9 +3032,6 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
     rigexec_add_test(NAME testRigExecInverse COMMAND ${Python3_EXECUTABLE}
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_inverse.py"
         "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
-    rigexec_add_test(NAME testRigExecSkinLayoutOverrides COMMAND ${Python3_EXECUTABLE}
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_skin_layout_overrides.py"
-        "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     rigexec_add_test(NAME testRigExecCurveKeyOverrides COMMAND ${Python3_EXECUTABLE}
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_curve_key_overrides.py"
         "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
@@ -3313,8 +3283,7 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
                          testRigExecFkStartFramePython testRigExecRigidHeadPython
                          testRigExecPoseCyclePython testRigExecPoseRotationsPython
                          testRigExecTrsMastersPython testRigExecWireInvariantPython
-                         testRigExecCurveKeyOverrides testRigExecPathPointOverrides
-                         testRigExecSkinLayoutOverrides)
+                         testRigExecCurveKeyOverrides testRigExecPathPointOverrides)
         set_tests_properties(${_python_test} PROPERTIES ENVIRONMENT
             "PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}/python")
         set_property(TEST ${_python_test} APPEND PROPERTY ENVIRONMENT

@@ -1813,11 +1813,23 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
         if (r == 0) {
             continue;
         }
-        const bool declared =
-            covers(step.reads, RigExecBakedSlotDomain::RevisionDone,
-                   enteringRevision - 1) &&
-            covers(step.reads, RigExecBakedSlotDomain::ChainDirty,
-                   enteringRevision - 1);
+        bool declared = covers(step.reads, RigExecBakedSlotDomain::RevisionDone,
+                               enteringRevision - 1) &&
+                        covers(step.reads, RigExecBakedSlotDomain::ChainDirty,
+                               enteringRevision - 1);
+        // An op chain's version is its groups' slots.
+        const auto &geom = B.chains[size_t(chain)];
+        if (!declared && geom.opTail) {
+            std::vector<RigExecBakedSlotRange> groups;
+            for (size_t g = 0; g + 1 < geom.groupBounds.size(); ++g)
+                RigExecBakedDeclareGroupRead(B, chain, size_t(r), g, &groups);
+            declared = !groups.empty() &&
+                       std::all_of(groups.begin(), groups.end(),
+                                   [&](const RigExecBakedSlotRange &read) {
+                                       return covers(step.reads, read.domain,
+                                                     read.begin);
+                                   });
+        }
         if (!declared) {
             out->Add(NameStep(B, index) + " reads point version " +
                      std::to_string(r) + " of chain " + std::to_string(chain) +
@@ -3276,8 +3288,21 @@ RigExecBakedValidateHeadTier(const RigExecBakedProgramImpl &B,
                                 uint32_t(chain)))
                         add("WeightField step " + step.label +
                             " omits its entering base");
+                    // An op chain's entering version is its groups' slots.
+                    const auto &geom = B.chains[size_t(chain)];
+                    if (geom.opTail &&
+                        RigExecBakedWeightFieldNodeReadsChain(B, f, objects)) {
+                        std::vector<RigExecBakedSlotRange> groups;
+                        for (size_t g = 0; g + 1 < geom.groupBounds.size(); ++g)
+                            RigExecBakedDeclareGroupRead(B, chain, size_t(part),
+                                                         g, &groups);
+                        for (const RigExecBakedSlotRange &read : groups)
+                            if (!covers(read.domain, read.begin))
+                                add("WeightField step " + step.label +
+                                    " omits an entering group");
+                    }
                     for (int earlier = 0;
-                         earlier < part &&
+                         earlier < part && !geom.opTail &&
                          RigExecBakedWeightFieldNodeReadsChain(B, f, objects);
                          ++earlier) {
                         const int revision =
@@ -3609,6 +3634,7 @@ RigExecBakedValidateHeadReads(const RigExecBakedProgramImpl &B,
         const auto *revision =
             layoutReader ? RigExecBakedLayoutRevision(B, layout) : nullptr;
         if (revision && revision->op == RigExecRevisionOp::Skin &&
+            !revision->OpNodes() &&
             !std::any_of(
                 step.reads.begin(), step.reads.end(), [&](const auto &r) {
                     return r.domain == RigExecBakedSlotDomain::SkinTopology &&

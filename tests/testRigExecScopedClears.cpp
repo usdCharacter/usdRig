@@ -397,35 +397,29 @@ TestAnInputsMethodEditOnASkinMover()
     const VtVec3fArray linear = Deformed(pose, kSkinTarget);
     CHECK(linear.size() == kSkinPoints);
     CHECK(evaluator->GetBakedProgram() != nullptr);
-    CHECK(RigExecEvaluatorTesting::SkinTopologyCacheSize(*evaluator) > 0);
 
     // The mesh the layout deforms, and the mover's own envelope: neither is
-    // a layout input, so the layout stays cached -- the case "the notice
-    // names a mesh" would have dropped it for.
+    // a layout input.
     stage->GetPrimAtPath(kSkinTarget.GetPrimPath())
         .GetAttribute(TfToken("foo"))
         .Set(1.0f);
-    CHECK(RigExecEvaluatorTesting::SkinTopologyCacheSize(*evaluator) > 0);
     stage->GetPrimAtPath(kSkin)
         .GetAttribute(TfToken("inputs:defaultWeight"))
         .Set(1.0f);
-    CHECK(RigExecEvaluatorTesting::SkinTopologyCacheSize(*evaluator) > 0);
     pose = evaluator->Evaluate(UsdTimeCode::Default());
     CHECK(Deformed(pose, kSkinTarget) == linear);
     CheckAgreesWithFresh(std::string("skin, unrelated edits, ") + "graph",
                          stage, pose);
 
     // The method, one connection hop upstream of rigExec:skinningMethod: a
-    // layout input reached through a connection, so the layouts go.
+    // layout input reached through a connection.
     stage->GetPrimAtPath(kSkin)
         .GetAttribute(TfToken("inputs:method"))
         .Set(TfToken("dualQuaternion"));
-    CHECK(RigExecEvaluatorTesting::SkinTopologyCacheSize(*evaluator) == 0);
     pose = evaluator->Evaluate(UsdTimeCode::Default());
     const VtVec3fArray dual = Deformed(pose, kSkinTarget);
     CHECK(dual.size() == kSkinPoints);
     CHECK(dual != linear);
-    CHECK(RigExecEvaluatorTesting::SkinTopologyCacheSize(*evaluator) > 0);
     CheckAgreesWithFresh(std::string("skin, inputs:method, ") + "graph", stage,
                          pose);
 
@@ -438,7 +432,6 @@ TestAnInputsMethodEditOnASkinMover()
     stage->GetPrimAtPath(kSkin)
         .GetAttribute(TfToken("rigExec:jointWeights"))
         .Set(weights);
-    CHECK(RigExecEvaluatorTesting::SkinTopologyCacheSize(*evaluator) == 0);
     pose = evaluator->Evaluate(UsdTimeCode::Default());
     CHECK(Deformed(pose, kSkinTarget) != dual);
     CheckAgreesWithFresh(std::string("skin, weight paint, ") + "graph", stage,

@@ -514,10 +514,9 @@ RunRevisionStaticStep(Host &host, const StepRef &step)
     return {Outcome::Applied, kNoStepDetail};
 }
 
-/// RevisionChunk: apply the assigned interval. A Whole keyed skin runs
-/// its speculative chunk, and every other revision its one ungrouped
-/// chunk through the adapter's staging; the ungrouped arm's window and
-/// device state stay adapter-local.
+/// RevisionChunk: apply the assigned interval: a revision's one ungrouped
+/// chunk through the adapter's staging; its window and device state stay
+/// adapter-local.
 template <class Host>
 StepResult
 RunRevisionChunkStep(Host &host, const StepRef &step)
@@ -535,13 +534,6 @@ RunRevisionChunkStep(Host &host, const StepRef &step)
     }
     if (step.part < 0) {
         return {Outcome::Invalid, kChainDetailNoChunk};
-    }
-    const size_t part = size_t(step.part);
-    if (host.state().revisionWholeChunked(chain, revision)) {
-        if (!host.state().runWholeSkinChunk(chain, revision, part)) {
-            return {Outcome::Invalid, kChainDetailChunk};
-        }
-        return {Outcome::Applied, kNoStepDetail};
     }
     if (!host.state().runSingleChunk(chain, revision, step.part)) {
         return {Outcome::Invalid, kChainDetailChunk};

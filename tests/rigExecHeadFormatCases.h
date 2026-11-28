@@ -1,10 +1,8 @@
 // Format-9 head ownership, reader binding and memo rejection cases.
 // Included after the USD-free format fixture helpers.
 
-static_assert(uint8_t(fb::StepKind::SkinTopology) == 22 &&
-                  uint8_t(fb::SlotDomain::Rest) == 27 &&
+static_assert(uint8_t(fb::SlotDomain::Rest) == 27 &&
                   uint8_t(fb::SlotDomain::Ladder) == 28 &&
-                  uint8_t(fb::SlotDomain::SkinTopology) == 29 &&
                   uint8_t(fb::PropertyCandidateKind::SlotOnly) == 0 &&
                   uint8_t(fb::PropertyCandidateKind::ChainFinal) == 1 &&
                   uint8_t(fb::PropertyCandidateKind::PhasedRecord) == 2,
@@ -795,24 +793,6 @@ TestHeadComposeFormatCases()
 }
 
 RigExecWireFile
-_HeadTopologyFile()
-{
-    auto f = _ArrayFile();
-    const size_t region = _RegionBegin(f);
-    const size_t topology = region - 1;
-    auto &reader = f.steps[region];
-    reader.kind = fb::StepKind::RevisionStatic;
-    reader.object = 0;
-    reader.isSource = true;
-    reader.reads = {fb::SlotRange(fb::SlotDomain::SkinTopology, 0, 1)};
-    reader.writes = {fb::SlotRange(fb::SlotDomain::RevisionPacket, 0, 1)};
-    reader.preds = {int32_t(topology)};
-    f.steps[topology].succs = {int32_t(region)};
-    _DeclareFixtureStageFrames(f);
-    return f;
-}
-
-RigExecWireFile
 _HeadChunkFile()
 {
     auto f = _ArrayFile();
@@ -852,8 +832,7 @@ _HeadChunkFile()
         chunk.kind = fb::StepKind::RevisionChunk;
         chunk.object = 0;
         chunk.part = part;
-        chunk.reads = {fb::SlotRange(fb::SlotDomain::BaseMatrix, 0, 1),
-                       fb::SlotRange(fb::SlotDomain::SkinTopology, 0, 1)};
+        chunk.reads = {fb::SlotRange(fb::SlotDomain::BaseMatrix, 0, 1)};
         chunk.writes = {fb::SlotRange(fb::SlotDomain::RevisionOut,
                                       uint32_t(part), uint32_t(part + 1))};
         _AppendStep(f, std::move(chunk));
@@ -917,99 +896,6 @@ TestHeadChunkFormatCases()
     std::printf("head format: partition and alias reads round-tripped, %d "
                 "defects refused\n",
                 cases);
-}
-
-void
-TestHeadTopologyFormatCases()
-{
-    _context = "head format: fixed topology and source reader";
-    auto valid = _HeadTopologyFile();
-    std::string why;
-    CHECK(RigExecFormatValidate(valid, &why));
-    if (!why.empty())
-        std::printf("  topology fixture refused: %s\n", why.c_str());
-    if (!RigExecFormatValidate(valid, &why))
-        return;
-    std::vector<uint8_t> bytes;
-    CHECK(_Write(valid, &bytes, &why));
-    CHECK(_Open(bytes, &why));
-    int cases = 0;
-    const auto expect =
-        [&](const char *name, const char *fragment,
-            const std::function<void(RigExecWireFile &)> &mutate,
-            bool reader = false) {
-            _context = std::string("head format: ") + name;
-            auto f = _HeadTopologyFile();
-            mutate(f);
-            ++cases;
-            why.clear();
-            const bool accepted = RigExecFormatValidate(f, &why);
-            const size_t step = _RegionBegin(f) - (reader ? 0 : 1);
-            const auto label = "step " + std::to_string(step) + " (" +
-                               RigExecFormatStepLabel(f, step) + ")";
-            CHECK(!accepted && _Contains(why, fragment) &&
-                  _Contains(why, label));
-            const auto validation = why;
-            CHECK(!_Open(_PackUnchecked(f), &why));
-            CHECK(why == "invalid .rigexec: " + validation);
-            if (accepted || !_Contains(validation, fragment))
-                std::printf("  got '%s', expected '%s'\n", validation.c_str(),
-                            fragment);
-        };
-    expect("topology wrong part", "topology output ownership",
-           [](auto &f) { f.steps[_RegionBegin(f) - 1].part = 1; });
-    expect("topology writes foreign domain", "wrong head domain writer kind",
-           [](auto &f) {
-               f.steps[_RegionBegin(f) - 1].writes = {
-                   fb::SlotRange(fb::SlotDomain::Rest, 0, 1)};
-           });
-    expect("topology memo omitted", "topology memo", [](auto &f) {
-        f.steps[_RegionBegin(f) - 1].headInputSlots.pop_back();
-    });
-    expect("topology memo has unrelated input", "topology memo", [](auto &f) {
-        auto &slots = f.steps[_RegionBegin(f) - 1].headInputSlots;
-        slots.insert(slots.begin(), 0);
-    });
-    expect(
-        "topology reader omitted", "missing SkinTopology[0]",
-        [](auto &f) { f.steps[_RegionBegin(f)].reads.clear(); }, true);
-    expect(
-        "topology producer absent", "no earlier producer",
-        [](auto &f) {
-            const auto head = int32_t(_RegionBegin(f) - 1);
-            f.steps.erase(f.steps.begin() + head);
-            f.clustering->clusterOf.erase(f.clustering->clusterOf.begin() +
-                                          head);
-            for (auto &step : f.steps) {
-                for (auto *edges : {&step.preds, &step.succs}) {
-                    edges->erase(
-                        std::remove(edges->begin(), edges->end(), head),
-                        edges->end());
-                    for (auto &id : *edges)
-                        if (id > head)
-                            --id;
-                }
-            }
-            for (auto &cluster : f.clustering->clusters) {
-                auto &members = cluster.members;
-                members.erase(std::remove(members.begin(), members.end(), head),
-                              members.end());
-                for (auto &id : members)
-                    if (id > head)
-                        --id;
-            }
-            for (auto *indices :
-                 {&f.cones->varyingSteps, &f.cones->overrideSteps}) {
-                indices->erase(
-                    std::remove(indices->begin(), indices->end(), head),
-                    indices->end());
-                for (auto &id : *indices)
-                    if (id > head)
-                        --id;
-            }
-        },
-        true);
-    std::printf("head format: %d isolated topology defects refused\n", cases);
 }
 
 void

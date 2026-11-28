@@ -1662,19 +1662,9 @@ _SampleRevisionLeaves(const RigExecBakedProgramImpl &B,
                 }
             }
         }
-        const bool heldLayout = revision.op == RigExecRevisionOp::Skin &&
-                                revision.skinTopologyFixed &&
-                                revision.layoutFixed;
         std::vector<VtValue> &values = sampled->revisionLeaves[r];
         values.reserve(leaves.decl.keys.size());
         for (size_t k = 0; k < leaves.decl.keys.size(); ++k) {
-            const int key = int(k);
-            if (heldLayout && (key == leaves.decl.Role(Role::JointIndices) ||
-                               key == leaves.decl.Role(Role::JointWeights) ||
-                               key == leaves.decl.Role(Role::ElementSize))) {
-                values.push_back(VtValue());
-                continue;
-            }
             values.push_back(_MemoLeafValue(
                 &memo->revisionRows[r], leaves, k, touched,
                 B.verifyFrozenStatic, [&] { return sampleLeaf(leaves, k); }));

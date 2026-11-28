@@ -510,13 +510,6 @@ RigExecRuntimeReader::GetRangeRoleForTesting(const std::string &moverPath,
 }
 
 bool
-RigExecRuntimeReader::GetSkinLayoutIsOpenForTesting(
-    const std::string &moverPath) const
-{
-    return RrGeometrySkinLayoutIsOpenForTesting(_program.get(), moverPath);
-}
-
-bool
 RigExecRuntimeReader::GetAlwaysReach(RigExecRuntimeInputReach *reach) const
 {
     return _Reach(size_t(-1), reach);

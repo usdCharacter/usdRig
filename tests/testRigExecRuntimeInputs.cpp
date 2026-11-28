@@ -673,52 +673,11 @@ _CheckAgainstOverrides(
 
 // Array sets on a mover's own attributes, which live reads through the
 // interactive overlay, so that live baked takes the same values without a
-// rebuild: here the work counters agree too. MeshASkin's weights (tests/
-// fixtures/oneloop_two_limbs.usda) set, then set to the defaults with one
-// +0 weight written -0, then reset: the signed-zero arrays keep distinct
-// layouts, while reset restores the original Open layout; and the
-// delta mush's rest points (tests/fixtures/computed_path_reads.usda).
+// rebuild: here the work counters agree too. The delta mush's rest points
+// (tests/fixtures/computed_path_reads.usda).
 static void
 _TestArraysAgainstOverrides(const std::string &fixtures)
 {
-    if (const UsdStageRefPtr stage =
-            _Open(fixtures + "/oneloop_two_limbs.usda")) {
-        const std::string label = "oneloop_two_limbs MeshASkin weights";
-        const std::string mover = "/LimbsAsset/Rig/Movers/MeshASkin";
-        const std::string weightsName = mover + ".rigExec:jointWeights";
-        const SdfPath rigPath = _FindRig(stage);
-        std::vector<uint8_t> bytes;
-        VtFloatArray weights;
-        CHECK(stage->GetAttributeAtPath(SdfPath(weightsName)).Get(&weights));
-        size_t zero = weights.size();
-        for (size_t i = 0; i < weights.size() && zero == weights.size(); ++i) {
-            if (weights[i] == 0.0f && !std::signbit(weights[i])) {
-                zero = i;
-            }
-        }
-        CHECK(zero < weights.size());
-        if (zero < weights.size() &&
-            _BakeArrays(label, stage, rigPath, 6.0, &bytes)) {
-            VtFloatArray swapped = weights;
-            for (size_t i = 0; i + 1 < swapped.size(); i += 2) {
-                std::swap(swapped[i], swapped[i + 1]);
-            }
-            VtFloatArray signed0 = weights;
-            signed0[zero] = -0.0f;
-            const VtValue a(swapped), b(signed0);
-            _CheckAgainstOverrides(
-                label, stage, rigPath, bytes,
-                {{"swapped", {{weightsName, a, false}}},
-                 {"-0 for +0", {{weightsName, b, false}}},
-                 {"reset", {}},
-                 {"-0 for +0 again", {{weightsName, b, false}}},
-                 {"reset again", {}}},
-                [&](size_t step, RigExecRuntimeReader &played) {
-                    const bool reset = step == 2 || step == 4;
-                    CHECK(played.GetSkinLayoutIsOpenForTesting(mover) == reset);
-                });
-        }
-    }
     if (const UsdStageRefPtr stage =
             _Open(fixtures + "/computed_path_reads.usda")) {
         const std::string label = "computed_path_reads Mush.inputs:restPoints";
@@ -1278,9 +1237,6 @@ _TestChainBaseArray(const UsdStageRefPtr &stage)
                               played.Execute(&error));
                         CHECK(plain && _SameOutputs(*plain, played));
                     });
-    VtVec3fArray fewer(base.begin(), base.end() - 2);
-    _CheckArraySets(label + " sampled, 8 points", stage, rigPath, listed,
-                    {{target, VtValue(fewer), true}}, true);
 }
 
 // MeshA.points' ChainInput moves its content version at publication,
@@ -1334,199 +1290,6 @@ _TestChainInputPublishes(const UsdStageRefPtr &stage)
     std::printf("%s: a base sampled and reset between publications keeps "
                 "its version\n",
                 label.c_str());
-}
-
-// The fixed skin layout of MeshASkin in tests/fixtures/oneloop_two_limbs.
-// usda, listed as its two arrays, whose defaults are the stored layout:
-// an index past the influences fails the mover, a valid weights set
-// rebuilds the layout, a reset returns the Open layout itself, a repeated
-// set rebuilds nothing, and a set element size rebuilds the layout too.
-static void
-_TestLayoutArrays(const UsdStageRefPtr &stage)
-{
-    const std::string label = "oneloop_two_limbs MeshASkin layout";
-    const std::string mover = "/LimbsAsset/Rig/Movers/MeshASkin";
-    const std::string indicesName = mover + ".rigExec:jointIndices";
-    const std::string weightsName = mover + ".rigExec:jointWeights";
-    const SdfPath rigPath = _FindRig(stage);
-    std::vector<uint8_t> bytes;
-    if (!_BakeArrays(label, stage, rigPath, 6.0, &bytes)) {
-        return;
-    }
-    // The revision's two layout inputs, defaulting to its stored layout.
-    bool exported = false;
-    if (const std::unique_ptr<fb::RigExecWireFile> file =
-            RigExecTestUnpack(bytes)) {
-        const auto &geometry = *file->geometry;
-        const int64_t indices = RigExecTestSlotOf(*file, indicesName);
-        const int64_t weights = RigExecTestSlotOf(*file, weightsName);
-        for (size_t r = 0; r < geometry.revisionIndex.size(); ++r) {
-            const auto &at = geometry.revisionIndex[r];
-            const fb::RigExecWireRevision &revision =
-                geometry.chains[size_t(at.first)].revisions[size_t(at.second)];
-            if (RigExecFormatPathText(*file, revision.moverPath) != mover) {
-                continue;
-            }
-            exported = indices >= 0 && weights >= 0 &&
-                       revision.topologyResolved && revision.topology &&
-                       revision.jointIndicesSlot == indices &&
-                       revision.jointWeightsSlot == weights &&
-                       _DefaultOf(*file, indices).arraySource ==
-                           fb::ArraySource::SkinIndices &&
-                       _DefaultOf(*file, weights).arraySource ==
-                           fb::ArraySource::SkinWeights &&
-                       _DefaultOf(*file, indices).array == r &&
-                       _DefaultOf(*file, weights).array == r;
-        }
-    }
-    CHECK(exported);
-    if (!exported) {
-        return;
-    }
-    const std::vector<uint8_t> &listed = bytes;
-    std::unique_ptr<RigExecRuntimeReader> plain = _OpenRun(label, bytes);
-    std::unique_ptr<RigExecRuntimeReader> reader = _OpenRun(label, listed);
-    CHECK(plain && reader);
-    if (!reader) {
-        return;
-    }
-    size_t index = 0;
-    CHECK(reader->FindInput(indicesName, &index) &&
-          reader->GetInputInfo(index).defaultCount == 20 &&
-          reader->GetInputInfo(index).type == RrInputTag::IntArray);
-    CHECK(reader->GetSkinLayoutIsOpenForTesting(mover));
-    // Open refuses a layout default naming another revision's layout.
-    {
-        std::string want;
-        const std::string got =
-            _OpenRefusal(listed, [&](fb::RigExecWireFile *file) {
-                const auto &geometry = *file->geometry;
-                int64_t other = -1;
-                std::string row;
-                uint32_t slot = 0;
-                for (size_t r = 0; r < geometry.revisionIndex.size(); ++r) {
-                    const auto &at = geometry.revisionIndex[r];
-                    const fb::RigExecWireRevision &revision =
-                        geometry.chains[size_t(at.first)]
-                            .revisions[size_t(at.second)];
-                    if (RigExecFormatPathText(*file, revision.moverPath) ==
-                            mover &&
-                        revision.jointIndicesSlot >= 0) {
-                        row = "geometry.chains[" + std::to_string(at.first) +
-                              "].revisions[" + std::to_string(at.second) + "]";
-                        slot = uint32_t(revision.jointIndicesSlot);
-                    } else if (revision.skinTopologyFixed &&
-                               revision.topologyResolved && revision.topology) {
-                        other = int64_t(r);
-                    }
-                }
-                if (other < 0 || row.empty()) {
-                    return;
-                }
-                file->values[file->inputs[slot].value()].array =
-                    uint32_t(other);
-                want = "invalid .rigexec: " + row +
-                       ".joint_indices_slot: its default does not name "
-                       "this revision's layout";
-            });
-        CHECK(!want.empty() && got == want);
-        std::printf("%s: refused, %s\n", label.c_str(), got.c_str());
-    }
-    VtIntArray indices;
-    VtFloatArray weights;
-    const UsdPrim prim = stage->GetPrimAtPath(SdfPath(mover));
-    CHECK(prim.GetAttribute(TfToken("rigExec:jointIndices")).Get(&indices));
-    CHECK(prim.GetAttribute(TfToken("rigExec:jointWeights")).Get(&weights));
-
-    VtIntArray outOfRange = indices;
-    outOfRange[3] = 2;
-    _CheckArraySets(label + ": an index past the influences", stage, rigPath,
-                    listed, {{indicesName, VtValue(outOfRange), false}}, true,
-                    [&](RigExecRuntimeReader &played) {
-                        CHECK(!played.GetSkinLayoutIsOpenForTesting(mover));
-                    });
-    VtFloatArray swapped = weights;
-    for (size_t i = 0; i + 1 < swapped.size(); i += 2) {
-        std::swap(swapped[i], swapped[i + 1]);
-    }
-    _CheckArraySets(
-        label + ": weights swapped", stage, rigPath, listed,
-        {{weightsName, VtValue(swapped), false}}, true,
-        [&](RigExecRuntimeReader &played) {
-            CHECK(!played.GetSkinLayoutIsOpenForTesting(mover));
-            std::string error;
-            // The same set again rebuilds nothing: the run equals a run
-            // with nothing set.
-            CHECK(played.Execute(&error));
-            const std::vector<int32_t> idle =
-                played.GetLastRunTraceForTesting();
-            const RigExecRuntimeCounters idleCounters = played.GetCounters();
-            CHECK(idle.empty() && idleCounters.executedOpCount == 0);
-            size_t at = 0;
-            CHECK(played.FindInput(weightsName, &at) &&
-                  played.SetInputArrayAt(
-                      at, RigExecTestArrayView(VtValue(swapped)), &error) &&
-                  played.Execute(&error));
-            CHECK(played.GetLastRunTraceForTesting() == idle &&
-                  played.GetCounters().executedOpCount ==
-                      idleCounters.executedOpCount);
-            // The reset returns the Open layout itself, and its outputs.
-            CHECK(played.ResetInput(weightsName, &error) &&
-                  played.Execute(&error));
-            CHECK(played.GetSkinLayoutIsOpenForTesting(mover));
-            CHECK(plain && _SameOutputs(*plain, played));
-        });
-    // The indices are topology, fixed for the reader: a sampled set of
-    // another count is refused with its reason and changes nothing, while
-    // one of their own count is taken. The weights are values: a sampled set
-    // of theirs of another count is taken, and the mover fails as live does.
-    {
-        std::unique_ptr<RigExecRuntimeReader> played = _OpenRun(label, listed);
-        size_t at = 0, painted = 0;
-        CHECK(played && played->FindInput(indicesName, &at) &&
-              played->FindInput(weightsName, &painted));
-        if (played) {
-            std::string why;
-            const VtIntArray shorter(indices.begin(), indices.end() - 2);
-            CHECK(!played->SetSampledInputArrayAt(
-                at, RigExecTestArrayView(VtValue(shorter)), &why));
-            CHECK(why == indicesName + " is topology, fixed at " +
-                             std::to_string(indices.size()) +
-                             " elements for this reader; a sampled set of " +
-                             std::to_string(shorter.size()) + " is refused");
-            RigExecRuntimeArray kept;
-            CHECK(played->GetInputArrayAt(at, &kept) &&
-                  kept.count == indices.size());
-            CHECK(played->Execute(&why) && plain &&
-                  _SameOutputs(*plain, *played));
-            CHECK(played->GetSkinLayoutIsOpenForTesting(mover));
-            VtIntArray reordered = indices;
-            std::swap(reordered[0], reordered[1]);
-            CHECK(played->SetSampledInputArrayAt(
-                at, RigExecTestArrayView(VtValue(reordered)), &why));
-            const VtFloatArray fewer(weights.begin(), weights.end() - 2);
-            CHECK(played->SetSampledInputArrayAt(
-                painted, RigExecTestArrayView(VtValue(fewer)), &why));
-            CHECK(played->Execute(&why));
-            CHECK(!played->GetSkinLayoutIsOpenForTesting(mover));
-        }
-    }
-    // The element size is a scalar input: a set of it rebuilds the layout
-    // as live's layout op does, and 1 makes the twenty entries twenty rows,
-    // which the mesh's ten points cannot use.
-    const std::string elementSize = mover + ".rigExec:elementSize";
-    size_t sizeIndex = 0;
-    if (reader->FindInput(elementSize, &sizeIndex)) {
-        _CheckArraySets(label + ": element size 1", stage, rigPath, listed,
-                        {{elementSize, VtValue(1), false}}, true,
-                        [&](RigExecRuntimeReader &played) {
-                            CHECK(!played.GetSkinLayoutIsOpenForTesting(mover));
-                        });
-    } else {
-        std::printf("%s: %s is not an input\n", label.c_str(),
-                    elementSize.c_str());
-        CHECK(false);
-    }
 }
 
 // Painted arrays remain private storage with the authored defaults. A
@@ -2903,7 +2666,6 @@ main(int argc, char **argv)
             _Open(fixtures + "/oneloop_two_limbs.usda")) {
         _TestChainBaseArray(stage);
         _TestChainInputPublishes(stage);
-        _TestLayoutArrays(stage);
     }
     if (const UsdStageRefPtr stage = _Open(examples + "/01_FkChainTail.usda")) {
         _TestPaintedArrays(stage);
@@ -2957,19 +2719,21 @@ main(int argc, char **argv)
         CHECK(reasons.empty());
         VtFloatArray changed = initial;
         std::reverse(changed.begin(), changed.end());
-        _CheckStageArraySamples("animated skin layout admitted", stage,
-                                _FindRig(stage), name, 5.0, VtValue(initial),
-                                VtValue(changed), VtValue(VtFloatArray{}));
+        _CheckStageArraySamples(
+            "animated skin layout admitted", stage, _FindRig(stage), name, 5.0,
+            VtValue(initial), VtValue(changed), VtValue(VtFloatArray{}),
+            VtValue(), /*topology=*/false,
+            "Skin: indices and weights need elementSize per point");
     }
 
     std::printf("array inputs: %d of %d case(s) == session edit\n",
                 arrayMatched, arrayCases);
-    CHECK(arrayMatched == arrayCases && arrayCases == 16);
+    CHECK(arrayMatched == arrayCases && arrayCases == 12);
     _TestArraysAgainstOverrides(fixtures);
     std::printf("array inputs: %d of %d run(s) == live baked's interactive "
                 "overrides, counters included\n",
                 overrideMatched, overrideRuns);
-    CHECK(overrideMatched == overrideRuns && overrideRuns == 9);
+    CHECK(overrideMatched == overrideRuns && overrideRuns == 3);
     _TestUnansweredPhaseArray(examples);
     _TestFailedFrameInvalidates(examples);
     _TestRetainedPointFinalAvailability(examples);

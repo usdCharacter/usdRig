@@ -373,6 +373,7 @@ TestFilledPayloads()
         SkinPayload p;
         p.method = SkinMethod::DualQuaternion;
         p.elementSize = 4;
+        p.whole = true;
         CheckRoundTrip(Op(Skin()), &p);
     }
     {
@@ -804,10 +805,11 @@ TestDeformSavedBytes()
     }
     {
         SkinPayload p;
-        CheckSaved(Skin(), &p, "01000000 00000000 01000000");
+        CheckSaved(Skin(), &p, "01000000 00000000 01000000 00");
         p.method = SkinMethod::DualQuaternion;
         p.elementSize = 4;
-        CheckSaved(Skin(), &p, "01000000 01000000 04000000");
+        p.whole = true;
+        CheckSaved(Skin(), &p, "01000000 01000000 04000000 01");
     }
     {
         LayeredSkinPayload p;

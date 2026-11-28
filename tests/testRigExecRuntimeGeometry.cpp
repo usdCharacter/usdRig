@@ -2609,12 +2609,11 @@ TestSharedSegmentErrorNamesItsMover()
 
 // The file's format-20 roles as Open reads them, and the per-group cutoff.
 // Blend, Linear, Gated and Middle are Range (unchunked, the eight groups),
-// Linear's chunk g keyed {g}; Gated has its group 0 step alone; Dual is a
-// Whole keyed skin whose published groups follow its eight chunks. J3 moves
+// Linear's chunk g keyed {g}; Gated has its group 0 step alone; Dual, which
+// reads its layout per frame, is a whole skin op member. J3 moves
 // group 3's points alone, so at frame 2 Linear runs its group 3 step and
 // every revision after it in the chain its group 3 step (Gated has none),
-// Dual's fuse runs exactly when Dual follows Linear, and nothing before
-// Linear runs.
+// and nothing before Linear runs.
 static void
 TestGroupChainRolesAndCutoff()
 {
@@ -2644,7 +2643,6 @@ TestGroupChainRolesAndCutoff()
     // Each mover's chain position, revision and revision id.
     std::map<std::string, size_t> position;
     std::map<std::string, const fb::RigExecWireRevision *> revisionOf;
-    std::map<std::string, size_t> idOf;
     size_t body = 0;
     for (size_t id = 0; id < geometry.revisionIndex.size(); ++id) {
         const auto &at = geometry.revisionIndex[id];
@@ -2657,7 +2655,6 @@ TestGroupChainRolesAndCutoff()
         }
         position[mover] = size_t(at.second);
         revisionOf[mover] = &revision;
-        idOf[mover] = id;
         body = size_t(at.first);
     }
     CHECK(position.size() == 5);
@@ -2680,15 +2677,14 @@ TestGroupChainRolesAndCutoff()
     for (size_t g = 0; g < linear.chunks.size(); ++g) {
         CHECK(linear.chunks[g].key == std::vector<int32_t>{int32_t(g)});
     }
+    // Dual reads its layout per frame: a whole skin op member.
     const fb::RigExecWireRevision &dual = *revisionOf[movers + "Dual"];
-    const size_t dualId = idOf[movers + "Dual"];
-    CHECK(dual.chunked && dual.chunks.size() == 8);
-    CHECK(dualId < geometry.revisionChunkCount.size() &&
-          geometry.revisionChunkCount[dualId] == 16);
+    CHECK(RigExecFormatIsRangeRevision(dual) && dual.wholeRole &&
+          !dual.chunked && dual.chunks.size() == 8);
     {
-        bool role = true, own = false;
+        bool role = false, own = false;
         CHECK(player->GetRangeRoleForTesting(movers + "Dual", &role, &own) &&
-              !role && own);
+              role && own);
     }
     // One step per written group: Gated has group 0's alone.
     std::map<std::string, std::set<int>> parts;
@@ -2702,42 +2698,8 @@ TestGroupChainRolesAndCutoff()
         }
     }
     CHECK(parts[movers + "Gated"] == std::set<int>({0}));
-    for (const char *every : {"Blend", "Linear", "Middle", "Dual"}) {
+    for (const char *every : {"Blend", "Linear", "Middle"}) {
         CHECK(parts[movers + every].size() == 8);
-    }
-    // A file whose Whole fuse misses one group write is refused at Open.
-    const uint32_t lastGroup = uint32_t(dual.chunkBase) + 15;
-    const std::vector<uint8_t> missing =
-        RigExecTestEdited(bytes, [&](fb::RigExecWireFile *edited) {
-            for (fb::RigExecWireStep &step : edited->steps) {
-                if (step.kind != fb::StepKind::RevisionFuse ||
-                    step.object != int32_t(dualId)) {
-                    continue;
-                }
-                std::vector<fb::SlotRange> writes;
-                for (const fb::SlotRange &range : step.writes) {
-                    if (range.domain() != fb::SlotDomain::RevisionOut ||
-                        lastGroup < range.begin() || lastGroup >= range.end()) {
-                        writes.push_back(range);
-                        continue;
-                    }
-                    if (range.begin() < lastGroup) {
-                        writes.push_back(fb::SlotRange(
-                            range.domain(), range.begin(), lastGroup));
-                    }
-                    if (lastGroup + 1 < range.end()) {
-                        writes.push_back(fb::SlotRange(
-                            range.domain(), lastGroup + 1, range.end()));
-                    }
-                }
-                step.writes = std::move(writes);
-            }
-        });
-    {
-        std::string refused;
-        CHECK(!missing.empty() &&
-              !RigExecRuntimeReader::Open(missing.data(), missing.size(),
-                                          &refused));
     }
 
     CHECK(player.Play(1.0, &error));
@@ -2774,14 +2736,9 @@ TestGroupChainRolesAndCutoff()
             if (found == position.end()) {
                 continue;
             }
-            bool want = false;
-            if (group) {
-                want = found->second >= linearAt && part == 3;
-            } else if (mover == movers + "Dual") {
-                want = found->second > linearAt;
-            } else {
+            if (!group || mover == movers + "Dual")
                 continue;
-            }
+            const bool want = found->second >= linearAt && part == 3;
             const bool ran = player->GetStepRanForTesting(s);
             CHECK(ran == want);
             if (ran != want) {
@@ -2793,8 +2750,8 @@ TestGroupChainRolesAndCutoff()
             ++checked;
         }
     }
-    // 8 + 8 + 1 + 8 + 8 group steps and Dual's fuse.
-    CHECK(checked == 34);
+    // 8 + 8 + 1 + 8 group steps.
+    CHECK(checked == 25);
     std::printf("%s: %zu step(s) checked\n", name, checked);
 }
 
@@ -3410,78 +3367,6 @@ _SparseSkinStage(const char *method, bool negative)
                           negative ? -0.25f : 0.25f, 0.75f, 0.0f, 0.0f, //
                           -0.0f, 0.0f, 0.6f, 0.4f});
     return stage;
-}
-
-static void
-TestSparseSkinTopology()
-{
-    for (const char *method : {"classicLinear", "dualQuaternion"}) {
-        for (const bool negative : {false, true}) {
-            const std::string name = std::string("sparse skin topology, ") +
-                                     method +
-                                     (negative ? ", negative weight" : "");
-            const UsdStageRefPtr stage = _SparseSkinStage(method, negative);
-            std::vector<std::vector<RigExecRuntimePoints>> rows;
-            _TestStage(name, stage, {1.0, 2.0, 3.0}, &rows);
-            if (!negative) {
-                _CheckFramesDiffer(name, rows);
-            }
-            // The file's layout: the 16 entries less the third row's
-            // trailing (0, +0), in order and bit for bit. A negative weight
-            // fails the layout's validation, so the bake keeps no compiled rig
-            // layout and both sides read the per-frame arrays.
-            RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
-            std::vector<uint8_t> bytes;
-            std::string error;
-            CHECK(RigExecTestBakeAt(evaluator, 1.0, &bytes, &error));
-            const std::unique_ptr<fb::RigExecWireFile> file =
-                RigExecTestUnpack(bytes);
-            const fb::RigExecWireSkinTopology *topology =
-                file && !file->geometry->chains.empty() &&
-                        !file->geometry->chains[0].revisions.empty()
-                    ? file->geometry->chains[0].revisions[0].topology.get()
-                    : nullptr;
-            CHECK(file && (topology != nullptr) == !negative);
-            if (!topology) {
-                continue;
-            }
-            CHECK(topology->elementSize == 4 && topology->pointCount == 4);
-            CHECK(topology->validated);
-            CHECK(topology->counts8 == (std::vector<uint8_t>{4, 4, 3, 4}));
-            CHECK(topology->indexWidth == 1);
-            CHECK(topology->indices8 == (std::vector<uint8_t>{0, 1, 0, 2, //
-                                                              2, 1, 0, 0, //
-                                                              1, 0, 2,    //
-                                                              0, 0, 1, 2}));
-            const std::vector<float> kept = {0.0f,  0.5f,  -0.0f, 0.5f,  //
-                                             0.0f,  1.0f,  0.0f,  -0.0f, //
-                                             0.25f, 0.75f, 0.0f,         //
-                                             -0.0f, 0.0f,  0.6f,  0.4f};
-            CHECK(topology->weights.size() == kept.size() &&
-                  std::memcmp(topology->weights.data(), kept.data(),
-                              sizeof(float) * kept.size()) == 0);
-            // And the expansion is the authored arrays, bit for bit.
-            std::vector<int32_t> denseIndices;
-            std::vector<float> denseWeights;
-            RigExecFormatExpandTopology(*topology, &denseIndices,
-                                        &denseWeights);
-            VtIntArray authoredIndices;
-            VtFloatArray authoredWeights;
-            const UsdPrim skin =
-                stage->GetPrimAtPath(SdfPath("/Asset/Rig/Movers/Skin"));
-            CHECK(skin.GetAttribute(TfToken("rigExec:jointIndices"))
-                      .Get(&authoredIndices) &&
-                  skin.GetAttribute(TfToken("rigExec:jointWeights"))
-                      .Get(&authoredWeights));
-            CHECK(denseIndices.size() == authoredIndices.size() &&
-                  std::equal(denseIndices.begin(), denseIndices.end(),
-                             authoredIndices.cbegin()));
-            CHECK(denseWeights.size() == authoredWeights.size() &&
-                  std::memcmp(denseWeights.data(), authoredWeights.cdata(),
-                              sizeof(float) * denseWeights.size()) == 0);
-        }
-    }
-    std::printf("sparse skin topology: checked\n");
 }
 
 static UsdStageRefPtr _TwoKeySkinStage();
@@ -4120,140 +4005,6 @@ TestVolumeTargetWithoutPointsRefused()
     std::printf("volume target without points: refused\n");
 }
 
-// docs/examples/skin_mover.usda's two skins, whose layouts hold a mid-row
-// (0, 0) entry: a row that opens with (0, 0) before its other influence.
-// The stored layouts keep it and expand to the stage's arrays bit for bit,
-// which are their inputs' defaults, and every frame plays as live baked
-// does, linear and dual quaternion.
-static void
-TestLosslessLayoutPlaysAsLive()
-{
-    const char *const name = "lossless skin layouts";
-    const std::string path =
-        std::string(RIGEXEC_EXAMPLES_DIR) + "/../docs/examples/skin_mover.usda";
-    const UsdStageRefPtr stage = UsdStage::Open(path);
-    CHECK(stage);
-    if (!stage) {
-        return;
-    }
-    const SdfPath rigPath = _FindRig(stage);
-    std::vector<uint8_t> bytes;
-    std::string error;
-    {
-        RigExecRigEvaluator baker(stage, rigPath);
-        CHECK(RigExecTestBakeAt(baker, 1001.0, &bytes, &error));
-    }
-    const std::unique_ptr<fb::RigExecWireFile> file = RigExecTestUnpack(bytes);
-    if (!file) {
-        return;
-    }
-    size_t layouts = 0, leadingZeros = 0;
-    for (const fb::RigExecWireChain &chain : file->geometry->chains) {
-        for (const fb::RigExecWireRevision &revision : chain.revisions) {
-            if (!revision.topology) {
-                continue;
-            }
-            const std::string mover =
-                RigExecFormatPathText(*file, revision.moverPath);
-            const UsdPrim prim = stage->GetPrimAtPath(SdfPath(mover));
-            VtIntArray indices;
-            VtFloatArray weights;
-            CHECK(prim.GetAttribute(TfToken("rigExec:jointIndices"))
-                      .Get(&indices) &&
-                  prim.GetAttribute(TfToken("rigExec:jointWeights"))
-                      .Get(&weights));
-            std::vector<int32_t> expandedIndices;
-            std::vector<float> expandedWeights;
-            RigExecFormatExpandTopology(*revision.topology, &expandedIndices,
-                                        &expandedWeights);
-            const bool same =
-                !revision.topology->raw &&
-                expandedIndices.size() == indices.size() &&
-                std::equal(expandedIndices.begin(), expandedIndices.end(),
-                           indices.cbegin()) &&
-                expandedWeights.size() == weights.size() &&
-                std::memcmp(expandedWeights.data(), weights.cdata(),
-                            sizeof(float) * weights.size()) == 0;
-            CHECK(same);
-            // Its inputs default to that layout.
-            CHECK(
-                revision.jointIndicesSlot ==
-                    RigExecTestSlotOf(*file, mover + ".rigExec:jointIndices") &&
-                revision.jointWeightsSlot ==
-                    RigExecTestSlotOf(*file, mover + ".rigExec:jointWeights"));
-            for (size_t e = 0; e + 1 < indices.size(); e += 2) {
-                leadingZeros += indices[e] == 0 && weights[e] == 0.0f ? 1 : 0;
-            }
-            // Restoring signed-zero source bits reruns the owning layout
-            // producer; the next held run must do no work.
-            for (size_t z = 0; z < weights.size(); ++z) {
-                if (weights[z] != 0.0f || std::signbit(weights[z])) {
-                    continue;
-                }
-                std::unique_ptr<RigExecRuntimeReader> reader =
-                    _ArrayReader(name, bytes);
-                if (!reader) {
-                    break;
-                }
-                const std::string input = mover + ".rigExec:jointWeights";
-                VtFloatArray moved = weights;
-                moved[z] = 0.25f;
-                CHECK(RigExecTestApplyArraySets(
-                          reader.get(), {{input, VtValue(moved), false}},
-                          &error) &&
-                      reader->Execute(&error));
-                VtFloatArray signedZero = weights;
-                signedZero[z] = -0.0f;
-                CHECK(RigExecTestApplyArraySets(
-                          reader.get(), {{input, VtValue(signedZero), false}},
-                          &error) &&
-                      reader->Execute(&error));
-                CHECK(!reader->GetSkinLayoutIsOpenForTesting(mover));
-                CHECK(reader->Execute(&error));
-                const uint64_t unchanged =
-                    reader->GetCounters().executedOpCount;
-                CHECK(unchanged == 0 &&
-                      reader->GetLastRunTraceForTesting().empty());
-                CHECK(reader->ResetInput(input, &error) &&
-                      reader->Execute(&error));
-                CHECK(reader->GetSkinLayoutIsOpenForTesting(mover));
-                bool ranLayout = false;
-                for (int32_t id : reader->GetLastRunTraceForTesting())
-                    ranLayout = ranLayout ||
-                                (id >= 0 && size_t(id) < file->steps.size() &&
-                                 file->steps[size_t(id)].kind ==
-                                     fb::StepKind::SkinTopology &&
-                                 reader->GetStepLabelForTesting(size_t(id))
-                                         .find(mover) != std::string::npos);
-                CHECK(ranLayout);
-                RigExecRigPose restored;
-                CHECK(RigExecTestArrayReference(stage, rigPath, {}, 1001.0,
-                                                &restored, &error));
-                std::vector<std::string> restoredDiffs;
-                CHECK(RigExecCompareRuntimeRun(restored, *reader,
-                                               &restoredDiffs, true));
-                for (const auto &diff : restoredDiffs)
-                    std::printf("restored signed-zero layout: %s\n",
-                                diff.c_str());
-                CHECK(reader->Execute(&error));
-                CHECK(reader->GetCounters().executedOpCount == unchanged);
-                CHECK(reader->GetLastRunTraceForTesting().empty());
-                break;
-            }
-            layouts += same ? 1 : 0;
-        }
-    }
-    CHECK(layouts == 2 && leadingZeros > 0);
-    std::printf("%s: %zu layouts expand to their arrays, %zu rows opening "
-                "with a kept (0, 0)\n",
-                name, layouts, leadingZeros);
-    std::vector<double> frames;
-    for (double t = 1001.0; t <= 1012.0; t += 1.0) {
-        frames.push_back(t);
-    }
-    _TestStage(name, stage, frames);
-}
-
 // A current-phase combine of a `preceding` sphere and a sparse dynamic
 // weight that paints its own support, [0, 1], its sparse base's.
 static UsdStageRefPtr
@@ -4503,11 +4254,8 @@ TestLayoutSetOnChunkedRevision()
             layout.range = RigExecFormatIsRangeRevision(revision) &&
                            RigExecFormatIsKeyedRevision(revision) &&
                            revision.chunks.size() == 2;
-            layout.whole =
-                revision.chunked && revision.chunks.size() == 2 &&
-                RigExecFormatChainGroups(*file, size_t(at.first)) == 2 &&
-                id < geometry.revisionChunkCount.size() &&
-                geometry.revisionChunkCount[id] == 4;
+            layout.whole = RigExecFormatIsRangeRevision(revision) &&
+                           revision.wholeRole && revision.chunks.size() == 2;
         }
         const int64_t i = RigExecTestSlotOf(*file, indices);
         const int64_t w = RigExecTestSlotOf(*file, weights);
@@ -4529,25 +4277,18 @@ TestLayoutSetOnChunkedRevision()
         }
         const Layout layout = layoutOf(bytes);
         CHECK(layout.found && layout.range && !layout.whole);
-        CHECK(!layout.indicesListed && layout.weightsListed);
+        // Its layout is a Build fact: neither array is an input.
+        CHECK(!layout.indicesListed && !layout.weightsListed);
         std::unique_ptr<RigExecRuntimeReader> reader =
             layout.range ? _ArrayReader(name, bytes) : nullptr;
         if (reader) {
             size_t at = 0;
             CHECK(!reader->FindInput(indices, &at));
-            CHECK(reader->FindInput(weights, &at));
-            // Weights alone: the partition's indices stand, so the groups
-            // run.
-            CHECK(_ArraySetsMatch(
-                name, "linear, weights only", stage, rigPath, reader.get(),
-                {{weights, VtValue(VtFloatArray{0.5f, 1.0f, 1.0f, 0.25f}),
-                  false}}));
-            CHECK(!reader->GetPartitionStaleForTesting(skin) &&
-                  !reader->GetSkinLayoutIsOpenForTesting(skin));
+            CHECK(!reader->FindInput(weights, &at));
         }
     }
 
-    // A changeable DQ method keeps the Whole layout-input path.
+    // A changeable DQ method: a whole skin op member reading its layout.
     {
         const UsdStageRefPtr stage = _TwoKeySkinStage();
         stage->GetPrimAtPath(SdfPath(skin))
@@ -4577,21 +4318,13 @@ TestLayoutSetOnChunkedRevision()
         std::unique_ptr<RigExecRuntimeReader> reader =
             layout.whole ? _ArrayReader(name, bytes) : nullptr;
         if (reader) {
-            CHECK(!reader->GetPartitionStaleForTesting(skin) &&
-                  reader->GetSkinLayoutIsOpenForTesting(skin));
-            // A repaint: the partition holds other indices, so the
-            // revision runs whole, and only J1 moves the points.
+            // A repaint: only J1 moves the points.
             CHECK(_ArraySetsMatch(
                 name, "dual, repainted, J1 moved", stage, rigPath, reader.get(),
                 {{indices, VtValue(VtIntArray{1, 1, 1, 1}), false},
                  {j1, VtValue(25.0), false}}));
-            CHECK(reader->GetPartitionStaleForTesting(skin) &&
-                  !reader->GetSkinLayoutIsOpenForTesting(skin));
-            // Back to the file's layout: the Open one, and the chunks run.
             CHECK(reader->ResetInput(indices, &error) &&
                   reader->Execute(&error));
-            CHECK(!reader->GetPartitionStaleForTesting(skin) &&
-                  reader->GetSkinLayoutIsOpenForTesting(skin));
         }
     }
     std::printf("%s: checked\n", name);
@@ -4781,105 +4514,6 @@ _TwoKeySkinStage()
     return stage;
 }
 
-// A chunked skin repainted in place, so chunk 0's points bind J1. A bake
-// compiles first and so cuts its keys from the repainted layout; the file
-// a layout set at playback amounts to holds Build's keys, the repainted
-// layout, and Build's layout as the partition. It is made here by editing
-// the bake of the layout as built. Playback keeps the keys, finds the
-// partition stale and runs the revision whole, so moving J1 alone moves
-// chunk 0's points too, as live baked does after rebuilding for the same
-// authored repaint. The file as baked keeps running its chunks.
-static void
-TestRepaintedChunkLayoutRunsWhole()
-{
-    const char *const name = "repainted chunk layout";
-    const std::string always = TfGetenv("RIGEXEC_BAKED_CHUNK_ALWAYS");
-    const std::string verts = TfGetenv("RIGEXEC_BAKED_CHUNK_VERTS");
-    TfSetenv("RIGEXEC_BAKED_CHUNK_ALWAYS", "1");
-    TfSetenv("RIGEXEC_BAKED_CHUNK_VERTS", "2");
-    const std::string skinPath = "/Asset/Rig/Movers/Skin";
-    const std::string j1 = "/Asset/Rig/J1.avars:ty";
-    const UsdStageRefPtr stage = _TwoKeySkinStage();
-    RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
-    const UsdTimeCode time(1.0);
-    std::vector<uint8_t> asBuilt;
-    std::string error;
-    CHECK(RigExecTestBakeAt(evaluator, 1.0, &asBuilt, &error));
-
-    fb::RigExecWireSkinTopology repainted;
-    CHECK(RigExecFormatTopology({1, 1, 1, 1}, {1.0f, 1.0f, 1.0f, 1.0f}, 1, 4, 2,
-                                true, &repainted, &error));
-    int edited = 0;
-    const std::vector<uint8_t> repaintedBytes =
-        RigExecTestEdited(asBuilt, [&](fb::RigExecWireFile *file) {
-            for (auto &chain : file->geometry->chains) {
-                for (auto &revision : chain.revisions) {
-                    if (RigExecFormatPathText(*file, revision.moverPath) !=
-                            skinPath ||
-                        !revision.chunked || !revision.topology) {
-                        continue;
-                    }
-                    revision.partitionTopology =
-                        std::make_unique<fb::RigExecWireSkinTopology>(
-                            *revision.topology);
-                    revision.partitionSameAsTopology = false;
-                    *revision.topology = repainted;
-                    ++edited;
-                }
-            }
-        });
-    CHECK(edited == 1);
-
-    const auto play = [&](const char *leg, const std::vector<uint8_t> &bytes,
-                          bool stale) {
-        const std::unique_ptr<RigExecRuntimeReader> reader =
-            RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
-        if (!reader) {
-            std::printf("FAILED: %s, %s: %s\n", name, leg, error.c_str());
-            ++failures;
-            return;
-        }
-        const auto same = [&](const char *what, const RigExecRigPose &live) {
-            std::vector<std::string> diffs;
-            CHECK(RigExecCompareRuntimeOutputs(live, *reader, &diffs));
-            for (const std::string &diff : diffs) {
-                std::printf("  %s, %s, %s: %s\n", name, leg, what,
-                            diff.c_str());
-            }
-        };
-        CHECK(reader->Execute(&error));
-        same("defaults", evaluator.Evaluate(time));
-        CHECK(reader->GetPartitionStaleForTesting(skinPath) == stale);
-        // Only J1 moves: authored on the stage, set on the binary.
-        const RigExecTestSessionEdit edit(
-            stage->GetAttributeAtPath(SdfPath(j1)), 25.0);
-        CHECK(edit.IsSet());
-        CHECK(reader->SetInput(j1, 25.0, &error) && reader->Execute(&error));
-        same("J1 moved", evaluator.Evaluate(time));
-        CHECK(reader->GetPartitionStaleForTesting(skinPath) == stale);
-    };
-    play("as built", asBuilt, false);
-
-    // Topology is compiled rig state: live baked rebuilds once for the authored
-    // repaint and cuts fresh keys, and still plays as the file does.
-    const size_t builds = evaluator.GetBakedProgramBuildCount();
-    stage->GetAttributeAtPath(SdfPath(skinPath + ".rigExec:jointIndices"))
-        .Set(VtIntArray{1, 1, 1, 1});
-    play("repainted", repaintedBytes, true);
-    CHECK(evaluator.GetBakedProgramBuildCount() == builds + 1);
-
-    if (always.empty()) {
-        TfUnsetenv("RIGEXEC_BAKED_CHUNK_ALWAYS");
-    } else {
-        TfSetenv("RIGEXEC_BAKED_CHUNK_ALWAYS", always);
-    }
-    if (verts.empty()) {
-        TfUnsetenv("RIGEXEC_BAKED_CHUNK_VERTS");
-    } else {
-        TfSetenv("RIGEXEC_BAKED_CHUNK_VERTS", verts);
-    }
-}
-
 // RIGEXEC_ENABLE_SIMD is read at Open, once per reader: two readers of one
 // file, opened with the switch off and then on, keep their own setting
 // whatever the environment says when they run. The SSE2 kernels match the
@@ -4996,12 +4630,10 @@ TestSimdSettingPerReader()
                 name, differing);
 }
 
-// One revision of each class RevisionStatic decides: a classicLinear skin
-// whose joint
-// weights go negative at frame 2 (the layout half of its validation
-// refuses); beside them a dense wire op member at partial and full weights.
+// A blend shape and a dense wire op member at partial and full weights,
+// beside a whole skin op member with animated joint weights.
 static UsdStageRefPtr
-_AcceptanceStage()
+_AnimatedMembersStage()
 {
     const UsdStageRefPtr stage = UsdStage::CreateInMemory();
     const bool imported =
@@ -5081,7 +4713,7 @@ def Scope "Asset"
                 float[] rigExec:jointWeights = [1, 0, 0.5, 0.5, 0.25, 0.75, 0, 1]
                 float[] rigExec:jointWeights.timeSamples = {
                     1: [1, 0, 0.5, 0.5, 0.25, 0.75, 0, 1],
-                    2: [1, 0, 0.5, 0.5, -0.25, 0.75, 0, 1],
+                    2: [1, 0, 0.5, 0.5, 0.5, 0.75, 0, 1],
                     3: [1, 0, 0.5, 0.5, 0.25, 0.75, 0, 1],
                     4: [0.5, 0.5, 0.5, 0.5, 0.25, 0.75, 0, 1],
                 }
@@ -5135,17 +4767,14 @@ def Scope "Asset"
     return imported ? stage : UsdStageRefPtr();
 }
 
-// The decision each revision's packet carries is what its chunks' kernels
-// answered, on the native program and in the file alike, while a revision
-// fails its validation at frame 2 and recovers at frames 3 and 4. Native
-// and the file play every frame bit for bit (_TestStage), and both decide
-// the same way.
+// Native and the file play every frame of the animated op members bit for
+// bit (_TestStage).
 static void
-TestAcceptanceFailureRecovers()
+TestAnimatedOpMembersPlay()
 {
-    const char *const name = "acceptance failure recovers";
+    const char *const name = "animated op members";
     const std::vector<double> frames = {1.0, 2.0, 3.0, 4.0};
-    const UsdStageRefPtr stage = _AcceptanceStage();
+    const UsdStageRefPtr stage = _AnimatedMembersStage();
     if (!stage) {
         std::printf("%s: FAILED (no stage)\n", name);
         return;
@@ -5153,76 +4782,6 @@ TestAcceptanceFailureRecovers()
     std::vector<std::vector<RigExecRuntimePoints>> rows;
     _TestStage(name, stage, frames, &rows);
     _CheckFramesDiffer(name, rows);
-
-    const SdfPath rigPath("/Asset/Rig");
-    std::vector<uint8_t> bytes;
-    std::string error;
-    {
-        RigExecRigEvaluator baker(stage, rigPath);
-        CHECK(RigExecTestBakeAt(baker, frames.front(), &bytes, &error));
-    }
-    RigExecTestPlayer player;
-    if (!player.Open(bytes, stage, &error)) {
-        std::printf("%s: FAILED (open: %s)\n", name, error.c_str());
-        CHECK(false);
-        return;
-    }
-    RigExecRigEvaluator evaluator(stage, rigPath);
-    const char *const movers[] = {"/Asset/Rig/Movers/Skin"};
-    size_t decided = 0;
-    for (const double frame : frames) {
-        CHECK(evaluator.Evaluate(frame).valid);
-        CHECK(player.Play(frame, &error));
-        const RigExecBakedProgram *program = evaluator.GetBakedProgram();
-        CHECK(program != nullptr);
-        if (!program) {
-            return;
-        }
-        const RigExecBakedProgramImpl &B =
-            rigExec::RigExecBakedProgramAccess::StepGraph(*program);
-        const RigExecRevisionAcceptance expected =
-            frame == 2.0 ? RigExecRevisionAcceptance::Refuses
-                         : RigExecRevisionAcceptance::Applies;
-        for (const char *mover : movers) {
-            const SdfPath moverPath(mover);
-            const RigExecBakedProgramImpl::GeomRevision *revision = nullptr;
-            for (const auto &chain : B.chains) {
-                for (const auto &candidate : chain.revisions) {
-                    if (candidate.moverPath == moverPath) {
-                        revision = &candidate;
-                    }
-                }
-            }
-            CHECK(revision != nullptr);
-            if (!revision) {
-                continue;
-            }
-            bool chunksOk = !revision->chunks.empty();
-            for (const auto &chunk : revision->chunks) {
-                chunksOk = chunksOk && chunk.ok;
-            }
-            int played = -1;
-            bool playedOk = false;
-            const bool found = player.Reader().GetRevisionDecisionForTesting(
-                mover, &played, &playedOk);
-            const bool agree =
-                revision->acceptance == expected &&
-                chunksOk == (expected == RigExecRevisionAcceptance::Applies) &&
-                found && played == int(revision->acceptance) &&
-                playedOk == chunksOk;
-            CHECK(agree);
-            if (!agree) {
-                std::printf("%s frame %g, %s: native %d (chunks %s), file %d "
-                            "(chunks %s), expected %d\n",
-                            name, frame, mover, int(revision->acceptance),
-                            chunksOk ? "ok" : "refused", played,
-                            playedOk ? "ok" : "refused", int(expected));
-            }
-            ++decided;
-        }
-    }
-    std::printf("%s: %zu decision(s) equal their kernels' answers\n", name,
-                decided);
 }
 
 static void
@@ -5736,15 +5295,13 @@ main(int argc, char **argv)
     TestEmptyPlaneAxis();
     TestAnimatedStaticPointsReported();
     TestComputedOpenRefusals();
-    TestSparseSkinTopology();
     TestSharedLayoutRule();
-    TestLosslessLayoutPlaysAsLive();
     TestPathReadsFixture();
     TestPoseDrivenBlendWeights();
     TestBlendActivationDrag();
     TestBlendShapeLayouts();
     TestExtendedDeformerSettingsPlay();
-    TestAcceptanceFailureRecovers();
+    TestAnimatedOpMembersPlay();
     TestNormalsLayout();
 
     std::string examplesDir = RIGEXEC_EXAMPLES_DIR;
@@ -5775,7 +5332,6 @@ main(int argc, char **argv)
     }
     CHECK(sawBaking);
     TestRetainedResultOwnership();
-    TestRepaintedChunkLayoutRunsWhole();
     TestLayoutSetOnChunkedRevision();
     TestDispatchedExecuteMatchesSerial(examplesDir);
     // Last: it moves RIGEXEC_ENABLE_SIMD, which the evaluator reads once.

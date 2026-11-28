@@ -422,7 +422,6 @@ struct _BinaryCompareStats {
     size_t arrayRows = 0;
     size_t arrayRestRows = 0;
     size_t arrayBlendSamples = 0;
-    size_t arrayLayouts = 0;
     size_t arrayBases = 0;
     size_t arrayPainted = 0;
     size_t arrayOracle = 0;
@@ -2539,42 +2538,9 @@ _BinaryCompareRevision(
     CHECK(int64_t(live.driverFramesSolver) == int64_t(wire.driverFramesSolver));
     CHECK(live.finalPhase == wire.finalPhase);
     CHECK(live.skinTopologyFixed == wire.skinTopologyFixed);
-    // A fixed main skin's layout arrays are its inputs, defaulting to its
-    // stored layout's expansion.
-    {
-        const bool fixedSkin = !derived && live.skinTopologyFixed &&
-                               live.op == rigExec::RigExecRevisionOp::Skin;
-        const std::string mover = live.moverPath.GetString();
-        const bool listed = wire.jointIndicesSlot >= 0;
-        CHECK(listed == (wire.jointWeightsSlot >= 0));
-        if (listed) {
-            CHECK(fixedSkin);
-            CHECK(_BinarySlotName(file, uint32_t(wire.jointIndicesSlot)) ==
-                      mover + ".rigExec:jointIndices" &&
-                  _BinarySlotName(file, uint32_t(wire.jointWeightsSlot)) ==
-                      mover + ".rigExec:jointWeights");
-            if (live.topologyResolved && live.topology) {
-                std::string indices, weights;
-                CHECK(_BinarySlotBytes(file, wire.jointIndicesSlot, &indices) &&
-                      indices == _BinaryBytesOf(live.topology->indices));
-                CHECK(_BinarySlotBytes(file, wire.jointWeightsSlot, &weights) &&
-                      weights == _BinaryBytesOf(live.topology->weights));
-                CHECK(file.values[file.inputs[size_t(wire.jointIndicesSlot)]
-                                      .value()]
-                          .arraySource != rigExec::fb::ArraySource::Pool);
-            }
-            if (_binaryStats) {
-                ++_binaryStats->arrayLayouts;
-            }
-        } else if (fixedSkin && live.moverPrim) {
-            CHECK(!_BinaryHoldsArray(live.moverPrim.GetAttribute(
-                                         TfToken("rigExec:jointIndices")),
-                                     rigExec::fb::InputTag::IntArray) ||
-                  !_BinaryHoldsArray(live.moverPrim.GetAttribute(
-                                         TfToken("rigExec:jointWeights")),
-                                     rigExec::fb::InputTag::FloatArray));
-        }
-    }
+    // A skin's layout is a compiled rig constant: the file lists no layout
+    // slot.
+    CHECK(wire.jointIndicesSlot < 0 && wire.jointWeightsSlot < 0);
     // The frame records an AtPrim transform phase folds, and the versions
     // each phased input is bound to, in binding.phases order.
     _BinaryCheckEqual(live.transformRecords, wire.transformRecords);

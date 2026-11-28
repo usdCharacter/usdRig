@@ -3,7 +3,10 @@
 #ifndef RIGEXEC_TEST_PROMOTION_CASES_H
 #define RIGEXEC_TEST_PROMOTION_CASES_H
 namespace rigExecTest {
-struct RigExecPromotionCase { const char *fixture; const char *rig; };
+struct RigExecPromotionCase {
+    const char *fixture;
+    const char *rig;
+};
 inline constexpr RigExecPromotionCase rigExecPromotionCases[] = {
     {"examples/01_FkChainTail.usda", "/TailAsset/Rig"},
     {"examples/02_TwoBoneIkLeg.usda", "/LegAsset/Rig"},
@@ -45,7 +48,6 @@ inline constexpr RigExecPromotionCase rigExecPromotionCases[] = {
     {"tests/fixtures/phased_blend_samples.usda", "/Asset/Rig"},
     {"tests/fixtures/preceding_own_chain.usda", "/PrecedingAsset/Rig"},
     {"tests/fixtures/projector_spaces.usda", "/ProjectorAsset/Rig"},
-    {"tests/fixtures/raw_skin_layouts.usda", "/RawSkinAsset/Rig"},
     {"tests/fixtures/solver_checkpoint.usda", "/CheckpointAsset/Rig"},
     {"tests/fixtures/space_switch_carry.usda", "/Rig"},
     {"tests/fixtures/space_switch_dial.usda", "/Rig"},

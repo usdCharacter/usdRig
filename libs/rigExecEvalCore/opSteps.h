@@ -630,6 +630,12 @@ enum class OpRevisionRead : uint8_t {
     /// FloatArray: a skin's rigExec:jointWeights. The head compares it by
     /// content, so an unchanged array moves no plan.
     SkinWeights = 71,
+    /// A whole skin's layout as this frame reads it: rigExec:jointIndices
+    /// (IntArray), rigExec:elementSize (Int) and rigExec:skinningMethod
+    /// (Int: 0 classicLinear, 1 dualQuaternion, -1 a token naming neither).
+    SkinIndices = 72,
+    SkinElementSize = 73,
+    SkinMethod = 74,
 };
 
 /// What an ExternalInput lookup answers, by the standard type of the input

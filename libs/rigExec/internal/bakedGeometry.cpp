@@ -646,28 +646,6 @@ ChunkProducers(const RigExecBakedProgramImpl::GeomRevision &revision,
     return producers;
 }
 
-bool
-ChunkAlways()
-{
-    return TfGetenvInt("RIGEXEC_BAKED_CHUNK_ALWAYS", 0) != 0;
-}
-
-/// Whether every element of ascending \p a appears in ascending \p b.
-bool
-IsSubset(const std::vector<int> &a, const std::vector<int> &b)
-{
-    size_t j = 0;
-    for (const int value : a) {
-        while (j < b.size() && b[j] < value) {
-            ++j;
-        }
-        if (j >= b.size() || b[j] != value) {
-            return false;
-        }
-    }
-    return true;
-}
-
 } // namespace
 
 /// How many vertices one chunk covers before the cap takes over.
@@ -731,110 +709,6 @@ bool
 RigExecBakedGroupGatesFromEnvironment()
 {
     return TfGetenvBool("RIGEXEC_BAKED_GROUP_GATES", true);
-}
-
-void
-RigExecBakedPartitionRevision(const RigExecBakedProgramImpl &program,
-                              RigExecBakedProgramImpl::GeomRevision *revision,
-                              const VtIntArray &indices, int elementSize)
-{
-    using GeomChunk = RigExecBakedProgramImpl::GeomChunk;
-    const size_t indexCount = indices.size();
-    const size_t slots = elementSize < 1 ? 0 : size_t(elementSize);
-    const size_t points = slots ? indexCount / slots : 0;
-    const size_t influences = revision->influenceSlots.size();
-    revision->partitionElementSize = elementSize;
-    revision->partitionIndexCount = indexCount;
-    revision->partitionPointCount = points;
-
-    // How many ranges, and how long.
-    size_t target = program.chunkVertexTarget;
-    size_t count = std::max<size_t>(1, (points + target - 1) / target);
-    if (count > program.chunkCap) {
-        count = program.chunkCap;
-        target = std::max<size_t>(1, (points + count - 1) / count);
-        count = std::max<size_t>(1, (points + target - 1) / target);
-    }
-
-    std::vector<GeomChunk> chunks;
-    chunks.reserve(count);
-    // One pass over the indices, and one byte per influence to remember what
-    // this range has already claimed -- the key is a SET of the range's
-    // influence positions, and the vertices arrive in no particular order.
-    std::vector<char> claimed(influences, 0);
-    for (size_t c = 0; c < count; ++c) {
-        GeomChunk chunk;
-        chunk.begin = int(std::min(points, c * target));
-        chunk.end =
-            int(c + 1 == count ? points : std::min(points, (c + 1) * target));
-        for (size_t point = size_t(chunk.begin); point < size_t(chunk.end);
-             ++point) {
-            for (size_t slot = 0; slot < slots; ++slot) {
-                const int index = indices.cdata()[point * slots + slot];
-                // An index outside the table is a layout the packet will
-                // reject; leaving it out of the key costs nothing, because
-                // the revision never applies.
-                if (index < 0 || size_t(index) >= influences ||
-                    claimed[size_t(index)]) {
-                    continue;
-                }
-                claimed[size_t(index)] = 1;
-                chunk.key.push_back(index);
-            }
-        }
-        std::sort(chunk.key.begin(), chunk.key.end());
-        for (const int index : chunk.key) {
-            claimed[size_t(index)] = 0;
-        }
-        chunks.push_back(std::move(chunk));
-    }
-
-    // Adjacent ranges merge while they stay under the vertex target and one
-    // key contains the other: a range waiting for a superset of its
-    // neighbour's joints is not waiting any longer for holding both, and one
-    // range is one step's worth of scheduling instead of two.
-    for (size_t i = 0; i + 1 < chunks.size();) {
-        const size_t merged = size_t(chunks[i + 1].end - chunks[i].begin);
-        const bool contains = IsSubset(chunks[i].key, chunks[i + 1].key);
-        const bool contained = IsSubset(chunks[i + 1].key, chunks[i].key);
-        if (merged <= target && (contains || contained)) {
-            chunks[i].end = chunks[i + 1].end;
-            if (contains) {
-                chunks[i].key = chunks[i + 1].key; // the union
-            }
-            chunks.erase(chunks.begin() + long(i) + 1);
-        } else {
-            ++i;
-        }
-    }
-
-    // The table every chunk skins against: identity everywhere, with its own
-    // influences copied in per run. Filled here so that a run writes only the
-    // |key| entries that moved, and so that the rows a SIMD kernel loads are
-    // never out of step with the matrices beside them.
-    const bool keyed = chunks.size() > 1;
-    for (GeomChunk &chunk : chunks) {
-        chunk.ok = false;
-        chunk.keyChanged = false;
-        chunk.palette.clear();
-        if (!keyed) {
-            // One chunk is the whole array, and the whole array is what the
-            // revision's own folded table already holds.
-            chunk.key.clear();
-            chunk.transforms.clear();
-            chunk.rows.clear();
-            continue;
-        }
-        chunk.transforms.assign(influences, GfMatrix4d(1.0));
-        chunk.rows.assign(influences * RigExecSkinRowStride, 0.0f);
-        for (size_t t = 0; t < influences; ++t) {
-            RigExecNarrowSkinRows(chunk.transforms[t],
-                                  &chunk.rows[t * RigExecSkinRowStride]);
-        }
-    }
-    revision->chunks = std::move(chunks);
-    revision->chunked = keyed;
-    revision->partitionIndices = keyed ? indices : VtIntArray();
 }
 
 void
@@ -955,20 +829,10 @@ DeclareRevisionPointReads(const RigExecBakedProgramImpl &B,
 
 namespace {
 
-/// Cuts \p revision at Build, from the layout the stage authors.
-///
-/// Only a SKIN revision whose layout the compiled rig fixed is cut into more than
-/// one chunk. Two reasons, and they are the same reason twice: a layout that
-/// can move within the compiled rig is one whose keys a Build-time cut cannot
-/// promise anything about, and a mover with such a layout already re-reads
-/// and re-validates every element of it once per frame, which is far more
-/// than a partition would save. Everything else -- every other operation, and
-/// a skin whose arrays are animated, connected or written by a property chain
-/// -- is one chunk over the whole array, which is the degenerate case of the
-/// same step.
+/// Resets \p revision to one chunk over the whole array; a Range skin's
+/// keys are cut later at its chain's group bounds (KeySkinGroups).
 void
-PartitionAtBuild(const RigExecBakedProgramImpl &B,
-                 RigExecBakedProgramImpl::GeomRevision *revision)
+PartitionAtBuild(RigExecBakedProgramImpl::GeomRevision *revision)
 {
     revision->chunks.assign(1, RigExecBakedProgramImpl::GeomChunk());
     revision->chunked = false;
@@ -977,60 +841,10 @@ PartitionAtBuild(const RigExecBakedProgramImpl &B,
     revision->partitionProducerMax = 0;
     revision->partitionDistinctReads = 0;
     revision->partitionProducerSets.clear();
-    if (revision->op != RigExecRevisionOp::Skin ||
-        !revision->skinTopologyFixed || !revision->moverPrim) {
-        return;
-    }
-    // Read directly, at Default: Build holds no layout handle yet. Fixed
-    // means the arrays do not vary in time, so the default-time read IS the
-    // compiled rig's. A handle whose arrays disagree with it (an override standing
-    // on the indices at Build) is never adopted, and the revision runs whole
-    // (RigExecBakedAdoptPartition).
-    VtIntArray indices;
-    int elementSize = 1;
-    if (const UsdAttribute a =
-            revision->moverPrim.GetAttribute(_tokens->jointIndices)) {
-        a.Get(&indices, UsdTimeCode::Default());
-    }
-    if (const UsdAttribute a =
-            revision->moverPrim.GetAttribute(_tokens->elementSize)) {
-        a.Get(&elementSize, UsdTimeCode::Default());
-    }
-    if (elementSize < 1 || indices.empty() ||
-        indices.size() % size_t(elementSize) != 0) {
-        return;
-    }
-    RigExecBakedPartitionRevision(B, revision, indices, elementSize);
-    revision->partitionCandidates = revision->chunks.size();
-
-    // The vertex target and cap bound the work per operation. Distinct exact
-    // producer sets let the common graph release independent ranges; no pose
-    // scheduling information is needed to make the cut.
-    std::set<SkinProducerSet> distinct;
-    int producerMin = -1, producerMax = 0;
-    for (const auto &chunk : revision->chunks) {
-        auto producers = ChunkProducers(*revision, chunk, revision->chunked);
-        const int count = int(producers.size());
-        producerMin = producerMin < 0 ? count : std::min(producerMin, count);
-        producerMax = std::max(producerMax, count);
-        distinct.insert(producers);
-        revision->partitionProducerSets.push_back(std::move(producers));
-    }
-    revision->partitionProducerMin = std::max(0, producerMin);
-    revision->partitionProducerMax = producerMax;
-    revision->partitionDistinctReads = distinct.size();
-    if (revision->chunked && distinct.size() < 2 && !ChunkAlways()) {
-        // Back to the degenerate cut, which is the shape every other
-        // operation already has: one range over the whole array, no keys and
-        // no per-chunk tables, so the fuse's whole-array path runs the
-        // revision through the self-parallelising kernel. The partition
-        // FIELDS stay where the cut left them -- the point and index counts
-        // are the layout's, not the cut's, and the report reads them -- but
-        // the indices, which only an adoption reads, are let go.
-        revision->chunks.assign(1, RigExecBakedProgramImpl::GeomChunk());
-        revision->chunked = false;
-        revision->partitionIndices = VtIntArray();
-    }
+    revision->partitionIndices = VtIntArray();
+    revision->partitionElementSize = 0;
+    revision->partitionIndexCount = 0;
+    revision->partitionPointCount = 0;
 }
 
 /// Declares WeightFrames[slot] for every volume in weight object \p object's
@@ -1363,15 +1177,13 @@ ReadSkinLayoutAtBuild(const RigExecBakedProgramImpl::GeomRevision &revision,
            indices->size() % size_t(*elementSize) == 0;
 }
 
-/// Cuts a skin revision of a range chain at the chain's group bounds: chunk
-/// g is group g, keyed by the union of its vertices' joint indices (zero-
-/// weight slots included) and cut exactly at the bounds -- no merge, no
-/// degenerate fallback, RIGEXEC_BAKED_CHUNK_ALWAYS not consulted -- with its
-/// tables filled as a keyed chunk's and the indices kept for adoption.
-/// False, leaving the revision as it was, when the layout cannot be cut.
+/// Keys a Range skin's chunks at its chain's group bounds: chunk g is group
+/// g, keyed by the union of its vertices' joint indices (zero-weight slots
+/// included), the indices kept as the op's constant. False, leaving the
+/// revision as it was, when the layout cannot be cut.
 bool
-PartitionSkinGroups(RigExecBakedProgramImpl::GeomRevision *revision,
-                    const std::vector<int> &bounds)
+KeySkinGroups(RigExecBakedProgramImpl::GeomRevision *revision,
+              const std::vector<int> &bounds)
 {
     using GeomChunk = RigExecBakedProgramImpl::GeomChunk;
     VtIntArray indices;
@@ -1393,8 +1205,7 @@ PartitionSkinGroups(RigExecBakedProgramImpl::GeomRevision *revision,
         for (size_t point = size_t(chunk.begin); point < end; ++point) {
             for (size_t slot = 0; slot < slots; ++slot) {
                 const int index = indices.cdata()[point * slots + slot];
-                // As RigExecBakedPartitionRevision: an index outside the
-                // table is a layout the packet rejects.
+                // An index outside the table fails the skin op.
                 if (index < 0 || size_t(index) >= influences ||
                     claimed[size_t(index)]) {
                     continue;
@@ -1409,12 +1220,6 @@ PartitionSkinGroups(RigExecBakedProgramImpl::GeomRevision *revision,
         }
         chunk.ok = false;
         chunk.keyChanged = false;
-        chunk.transforms.assign(influences, GfMatrix4d(1.0));
-        chunk.rows.assign(influences * RigExecSkinRowStride, 0.0f);
-        for (size_t t = 0; t < influences; ++t) {
-            RigExecNarrowSkinRows(chunk.transforms[t],
-                                  &chunk.rows[t * RigExecSkinRowStride]);
-        }
     }
     revision->chunks = std::move(chunks);
     revision->chunked = true;
@@ -1518,45 +1323,50 @@ ClassifyRevision(const RoleReads &reads,
                                              : GeomRole::Whole;
     }
     case RigExecRevisionOp::Skin: {
-        // The keys of a Range skin rest on a compiled rig layout; without
-        // one the method decides nothing and nothing is pinned.
-        VtIntArray indices;
-        int elementSize = 1;
-        if (deviceWhole || !revision->skinTopologyFixed ||
-            !RigExecSkinLayoutTopologyIsFixed(revision->moverPrim) ||
-            !ReadSkinLayoutAtBuild(*revision, &indices, &elementSize)) {
-            return GeomRole::Whole;
-        }
+        // The keys of a Range skin rest on a layout and method Build pins.
+        // A layout that can move, a layout override or upstream value
+        // standing at Build, or a method that can move is read each frame
+        // by a whole member, or by a GPU device's Whole skin.
         const int method = leaves.decl.Role(Role::SkinningMethod);
         const int jointIndices = leaves.decl.Role(Role::JointIndices);
         const int size = leaves.decl.Role(Role::ElementSize);
-        if (!reads.Usable(leaves, method) || jointIndices < 0 || size < 0 ||
-            size_t(jointIndices) >= leaves.hops.size() ||
-            size_t(size) >= leaves.hops.size()) {
+        const int jointWeights = leaves.decl.Role(Role::JointWeights);
+        if (deviceWhole || !revision->skinTopologyFixed ||
+            !RigExecSkinLayoutTopologyIsFixed(revision->moverPrim) ||
+            !reads.Usable(leaves, method)) {
             return GeomRole::Whole;
         }
-        // A layout override or upstream value standing at Build keeps the
-        // stale-partition fallback of a Whole fuse.
-        if (reads.Reaches(leaves.hops[size_t(jointIndices)]) ||
-            reads.Reaches(leaves.hops[size_t(size)]) ||
-            (reads.exportMode && (!reads.Bakeable(leaves, jointIndices) ||
-                                  !reads.Bakeable(leaves, size)))) {
-            return GeomRole::Whole;
+        for (const int k : {jointIndices, size, jointWeights}) {
+            if (k < 0 || size_t(k) >= leaves.hops.size() ||
+                reads.Reaches(leaves.hops[size_t(k)]) ||
+                !reads.Usable(leaves, k)) {
+                return GeomRole::Whole;
+            }
         }
         const TfToken value = reads.Token(leaves, method);
         pinToken(method, value);
-        if (value != _tokens->classicLinear &&
-            value != _tokens->dualQuaternion) {
+        VtIntArray indices;
+        int elementSize = 1;
+        if (!ReadSkinLayoutAtBuild(*revision, &indices, &elementSize)) {
+            revision->opSkinError = "rigExec:jointIndices does not hold "
+                                    "rigExec:elementSize entries per point";
             return GeomRole::Whole;
         }
-        for (const int k : {jointIndices, size}) {
+        if (value != _tokens->classicLinear &&
+            value != _tokens->dualQuaternion) {
+            revision->opSkinError = "rigExec:skinningMethod '" +
+                                    value.GetString() +
+                                    "' is not classicLinear or dualQuaternion";
+            return GeomRole::Whole;
+        }
+        for (const int k : {jointIndices, size, jointWeights}) {
             RolePin pin;
             pin.kind = RolePin::Kind::NoLayoutOverride;
             pin.leaf = k;
             revision->pins.push_back(pin);
         }
         if (reads.exportMode) {
-            for (const int k : {method, jointIndices, size}) {
+            for (const int k : {method, jointIndices, size, jointWeights}) {
                 pinned->push_back(leaves.decl.keys[size_t(k)].path);
             }
         }
@@ -2101,8 +1911,8 @@ BlendReadsItsOwnOutput(const RigExecBakedProgramImpl &B,
 }
 
 /// Whether \p revision runs as op chain members in every chain shape: an
-/// External one when its mover's op plugin binds it, a blend shape when no
-/// GPU device sums blends.
+/// External one when its mover's op plugin binds it, a blend shape or a skin
+/// when no GPU device runs its chain.
 bool
 RevisionRunsAsOps(const RigExecBakedProgramImpl &B,
                   const RigExecBakedProgramImpl::GeomRevision &revision)
@@ -2112,6 +1922,8 @@ RevisionRunsAsOps(const RigExecBakedProgramImpl &B,
            (op == RigExecRevisionOp::BlendShape &&
             B.gpuDeformMode == RigExecGpuDeformMode::Off &&
             !BlendReadsItsOwnOutput(B, revision)) ||
+           (op == RigExecRevisionOp::Skin &&
+            B.gpuDeformMode == RigExecGpuDeformMode::Off) ||
            op == RigExecRevisionOp::DeltaMush ||
            op == RigExecRevisionOp::Lattice || op == RigExecRevisionOp::Wire ||
            op == RigExecRevisionOp::SurfaceProject ||
@@ -2190,6 +2002,8 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         revision.opExternalSampled.clear();
         revision.blendChunked = false;
         revision.opSkin = false;
+        revision.opSkinError.clear();
+        revision.opSkinWeights = VtFloatArray();
         revision.skinInfluenceGroups.clear();
         revision.groupWritten.clear();
         revision.enteringWriter.clear();
@@ -2198,14 +2012,16 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         revision.haloGroups.clear();
         revision.pins.clear();
         revision.surfaceCache.PinTopology(false);
-        PartitionAtBuild(B, &revision);
+        PartitionAtBuild(&revision);
         if (!eligible) {
             continue;
         }
-        if (!split) {
+        const bool opSkin = revision.op == RigExecRevisionOp::Skin &&
+                            RevisionRunsAsOps(B, revision);
+        if (!split && !opSkin) {
             // One vertex group: no halo, partition or gate to pin. Op-capable
-            // revisions run as whole members reading every input each frame,
-            // the rest as Whole revisions.
+            // revisions other than a skin run as whole members reading every
+            // input each frame, the rest as Whole revisions.
             candidate[r] = RevisionRunsAsOps(B, revision) ? GeomRole::Range
                                                           : GeomRole::Whole;
             revision.opWhole = RevisionRunsAsOps(B, revision) &&
@@ -2229,6 +2045,9 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         };
         for (const RigExecRevisionLeafRole role :
              {RigExecRevisionLeafRole::SkinningMethod,
+              RigExecRevisionLeafRole::JointIndices,
+              RigExecRevisionLeafRole::JointWeights,
+              RigExecRevisionLeafRole::ElementSize,
               RigExecRevisionLeafRole::DeltaSpace,
               RigExecRevisionLeafRole::LatticeEvaluation,
               RigExecRevisionLeafRole::TopologyCounts,
@@ -2293,14 +2112,23 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         revision.rangeRole = revision.role == GeomRole::Range;
         revision.groupWritten.assign(groups, 1);
         const bool skin = revision.op == RigExecRevisionOp::Skin;
-        if (revision.rangeRole && skin &&
-            !PartitionSkinGroups(&revision, chain->groupBounds)) {
+        if (revision.rangeRole && skin && !revision.opWhole &&
+            !KeySkinGroups(&revision, chain->groupBounds)) {
             // Unreachable: the classification read the same layout.
-            revision.role = GeomRole::Whole;
-            revision.rangeRole = false;
+            revision.opWhole = true;
+            revision.pins.clear();
             pinned[r].clear();
         }
-        if (revision.rangeRole && skin) {
+        if (revision.rangeRole && skin && revision.opWhole) {
+            // Its layout moves each frame: every influence reaches every
+            // group.
+            revision.opSkin = true;
+            std::vector<uint32_t> all(groups);
+            for (size_t g = 0; g < groups; ++g)
+                all[g] = uint32_t(g);
+            revision.skinInfluenceGroups.assign(revision.influenceSlots.size(),
+                                                all);
+        } else if (revision.rangeRole && skin) {
             using Role = RigExecRevisionLeafRole;
             const RigExecBakedPathLeaves &leaves = revision.leaves;
             revision.opSkin = true;
@@ -2319,6 +2147,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                 revision.partitionElementSize, revision.influenceSlots.size(),
                 layout.get());
             revision.partitionTopology = std::move(layout);
+            revision.opSkinWeights = weights;
             revision.skinInfluenceGroups.assign(revision.influenceSlots.size(),
                                                 std::vector<uint32_t>());
             for (size_t g = 0; g < revision.chunks.size(); ++g)
@@ -2337,7 +2166,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                              !split && !device);
         revision.surfaceCache.PinTopology(TopologyPinned(revision));
         if (revision.rangeRole) {
-            if (!skin) {
+            if (!skin || revision.opWhole) {
                 revision.chunks.assign(groups,
                                        RigExecBakedProgramImpl::GeomChunk());
                 for (size_t g = 0; g < groups; ++g) {
@@ -2374,6 +2203,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
             std::vector<char> written;
             if (split && !revision.opExternal &&
                 !(revision.blendChunked && revision.opWhole) &&
+                !(skin && revision.opWhole) &&
                 GateRevision(reads, *chain, &revision, &written, &pinned[r])) {
                 revision.groupWritten = std::move(written);
             }
@@ -2438,9 +2268,6 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                 BuildMushHalo(reads, *chain, &revision, points);
             }
             B.exportPinnedPaths.insert(pinned[r].begin(), pinned[r].end());
-        } else if (skin && groups >= 2 && revision.skinTopologyFixed &&
-                   PartitionSkinGroups(&revision, chain->groupBounds)) {
-            // A Whole keyed skin: one speculative chunk per group.
         } else {
             // A Whole one-chunk revision: PartitionAtBuild's single chunk,
             // which a skin's whole fuse runs unkeyed.
@@ -2533,7 +2360,10 @@ void
 RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
 {
     RigExecBakedProgramImpl &B = *program;
-    B.gpuDeformMode = RigExecGpuDeformModeFromEnv();
+    // A .rigexec runs on the CPU: an export builds no device chain.
+    B.gpuDeformMode = B.roleMode == RigExecBakedRoleMode::Export
+                          ? RigExecGpuDeformMode::Off
+                          : RigExecGpuDeformModeFromEnv();
     B.chainChunkBegin.assign(B.chains.size(), 0);
     B.chainChunkEnd.assign(B.chains.size(), 0);
     B.chunkRevision.clear();
@@ -3420,47 +3250,6 @@ FoldTransformForms(RigExecBakedProgramImpl::GeomRevision *revision,
         &revision->rows, &revision->palette);
 }
 
-/// Copies \p chunk's OWN influences out of the matrix slots, keeping the
-/// narrowed and split forms beside them, and records whether any moved.
-///
-/// Only |key| entries, never the whole table: that is what makes a chunk's
-/// per-run cost proportional to the joints its vertices actually reference.
-/// The entries outside the key stay identity, and linear blend skinning
-/// reaches an entry only through an index of one of the chunk's own vertices,
-/// so they are never read.
-void
-GatherChunkTransforms(const RigExecBakedProgramImpl &B,
-                      const RigExecBakedProgramImpl::GeomRevision &revision,
-                      RigExecBakedProgramImpl::GeomChunk *chunk)
-{
-    const auto matrixAt = [&](int position) -> const GfMatrix4d * {
-        if (position < 0 ||
-            size_t(position) >= revision.influenceSlots.size()) {
-            return nullptr;
-        }
-        const int slot = revision.influenceSlots[size_t(position)];
-        if (slot < 0) {
-            return nullptr;
-        }
-        return revision.finalPhase ? &B.finalMatrix[size_t(slot)]
-                                   : &B.baseMatrix[size_t(slot)];
-    };
-    eval::GatherSkinChunkTransforms<BakedSkinMath>(
-        BakedSkinPacket(revision.parameters).method, chunk->key, matrixAt,
-        &chunk->transforms, &chunk->rows, &chunk->palette, &chunk->keyChanged);
-}
-
-/// The view onto \p chunk's own tables.
-eval::SkinTransformsViewT<BakedSkinMath>
-ChunkTransformsView(const RigExecBakedProgramImpl::GeomChunk &chunk,
-                    bool useSimd)
-{
-    return eval::SkinChunkTransforms<BakedSkinMath>(
-        chunk.transforms.data(), chunk.transforms.size(), chunk.rows.data(),
-        !chunk.rows.empty(), useSimd, chunk.palette.data(),
-        chunk.palette.size());
-}
-
 /// The skin kernel's validation over the half RevisionStatic holds: the
 /// packet, the layout against the entering count and the envelope it
 /// resolved (the fold's `influencesValid` is the matrix half, which the fuse
@@ -4328,45 +4117,6 @@ PassBaseGroups(const RigExecBakedProgramImpl::GeomChain &chain,
 /// result (RigExecNoteComputedGroup) for the fuse to publish or
 /// discard. Like a Legacy keyed chunk it does not wait for the fold,
 /// and its `ok` is sticky across runs it sits out.
-bool
-BakedChainWholeSkinChunk(const RigExecBakedProgramImpl &B,
-                         const RigExecBakedProgramImpl::GeomChain &chain,
-                         RigExecBakedProgramImpl::GeomRevision *revision,
-                         size_t revisionIndex, size_t g)
-{
-    if (g >= revision->chunks.size() || g >= revision->groups.size() ||
-        g + 1 >= chain.groupBounds.size()) {
-        return true;
-    }
-    RigExecBakedProgramImpl::GeomChunk &chunk = revision->chunks[g];
-    RigExecGroupState<GfVec3f> &state = revision->groups[g];
-    chunk.keyChanged = false;
-    const RigExecPointsRef<GfVec3f> &entering =
-        RigExecBakedGroupAt(chain, revisionIndex, g);
-    const size_t begin = size_t(chain.groupBounds[g]);
-    const size_t end = size_t(chain.groupBounds[g + 1]);
-    if (!revision->status.AllowsApply() || !SkinPacketIsUsable(*revision) ||
-        revision->partitionStale ||
-        revision->precedingCount != chain.groupPointCount || end < begin ||
-        entering.count != end - begin) {
-        state.ok = false;
-        chunk.ok = false;
-        return true;
-    }
-    GatherChunkTransforms(B, *revision, &chunk);
-    const int k = RigExecGroupScratch(&state, end - begin);
-    const bool ok = eval::ApplySkinGroupRange<BakedSkinMath>(
-        BakedSkinPacket(revision->parameters), revision->fullStrength,
-        revision->envelope.data(), ChunkTransformsView(chunk, B.useSimd),
-        entering.data, revision->precedingCount, begin, end, B.useSimd,
-        state.own[size_t(k)]->data());
-    if (ok) {
-        RigExecNoteComputedGroup(&state, k);
-    }
-    state.ok = ok;
-    chunk.ok = ok;
-    return true;
-}
 
 /// Whether chunk \p k of a Whole or Legacy revision holds an answer: a keyed
 /// Whole skin's in its group state (with a computed result to publish), any
@@ -4904,11 +4654,6 @@ struct BakedChainState {
     {
         return revisionAt(chain, revision).op == RigExecRevisionOp::Skin;
     }
-    bool revisionWholeChunked(size_t chain, size_t revision)
-    {
-        const Revision &rev = revisionAt(chain, revision);
-        return rev.role == RigExecBakedRevisionRole::Whole && rev.chunked;
-    }
     bool runSingleChunk(size_t chain, size_t revision, int32_t part);
     void groupRange(size_t chain, size_t, size_t g, size_t, size_t *begin,
                     size_t *end)
@@ -4924,11 +4669,6 @@ struct BakedChainState {
         Chain &c = chainAt(chain);
         *from = RigExecBakedGroupSourceAt(*B, int(chain), revision, g);
         return RigExecBakedGroupAt(c, revision, g);
-    }
-    bool runWholeSkinChunk(size_t chain, size_t revision, size_t g)
-    {
-        return BakedChainWholeSkinChunk(
-            *B, chainAt(chain), &revisionAt(chain, revision), revision, g);
     }
     eval::FuseRevisionAccessT<GfVec3f> fuseRevision(size_t chain,
                                                     size_t revision)
@@ -5295,16 +5035,7 @@ BakedChainState::runSingleChunk(size_t chain, size_t revision, int32_t part)
                              true, B->useSimd, &rev.stagingOutput);
         return true;
     }
-    chunk.keyChanged = false;
-    if (!rev.status.AllowsApply() || !SkinPacketIsUsable(rev) ||
-        rev.partitionStale || !sized) {
-        chunk.ok = false;
-        return true;
-    }
-    GatherChunkTransforms(*B, rev, &chunk);
-    chunk.ok = SkinRange(&rev, points, ChunkTransformsView(chunk, B->useSimd),
-                         size_t(chunk.begin), size_t(chunk.end), false,
-                         B->useSimd, &rev.stagingOutput);
+    chunk.ok = false;
     return true;
 }
 
@@ -5429,8 +5160,8 @@ RigExecBakedSkipGeometryStep(RigExecBakedProgramImpl *program,
 
 namespace {
 
-// An op skin member as the translation reads it: the layout Build pinned,
-// the weights and influence matrices its chain head resolved and the
+// An op skin member as the translation reads it: the layout and weights
+// Build pinned, the influence matrices its chain head resolved and the
 // packet its weighting names. False where the CPU op would fail its frame:
 // the boundary then runs the op bodies, which report it.
 bool
@@ -5449,11 +5180,9 @@ OpSkinPacket(const RigExecBakedProgramImpl &B,
     if (p->skinIndices.size() != revision.partitionIndices.size())
         p->skinIndices.assign(revision.partitionIndices.cbegin(),
                               revision.partitionIndices.cend());
-    if (p->skinWeights.size() != member.weightCount ||
-        !std::equal(p->skinWeights.begin(), p->skinWeights.end(),
-                    member.weights))
-        p->skinWeights.assign(member.weights,
-                              member.weights + member.weightCount);
+    if (p->skinWeights.size() != revision.opSkinWeights.size())
+        p->skinWeights.assign(revision.opSkinWeights.cbegin(),
+                              revision.opSkinWeights.cend());
     p->weights = revision.weightObject >= 0
                      ? B.weightPackets[size_t(revision.weightObject)]
                      : RigExecWeightPacket::Constant(member.defaultWeight);
@@ -7238,17 +6967,30 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
         return lend(a.cdata(), a.size());
     }
     case Read::SkinWeights: {
-        // A layout the compiled rig fixes holds the weights its layout
-        // operation read; frozen samples no revision leaf for them.
-        if (const RigExecSkinTopology *layout =
-                c.revisions[size_t(r)].layoutHandle.get())
-            return lend(layout->weights.data(), layout->weights.size());
         VtValue &held = B.revisionLeafHold[index];
         held = leaf(leaves.decl.Role(Role::JointWeights));
         if (!held.IsHolding<VtFloatArray>())
             held = VtValue(VtFloatArray());
         const VtFloatArray &a = held.UncheckedGet<VtFloatArray>();
         return lend(a.cdata(), a.size());
+    }
+    case Read::SkinIndices: {
+        VtValue &held = B.revisionLeafHold[index];
+        held = leaf(leaves.decl.Role(Role::JointIndices));
+        if (!held.IsHolding<VtIntArray>())
+            held = VtValue(VtIntArray());
+        const VtIntArray &a = held.UncheckedGet<VtIntArray>();
+        return lend(a.cdata(), a.size());
+    }
+    case Read::SkinElementSize: {
+        const VtValue v = leaf(leaves.decl.Role(Role::ElementSize));
+        return put(int32_t(v.IsHolding<int>() ? v.UncheckedGet<int>() : 1));
+    }
+    case Read::SkinMethod: {
+        const std::string method = token(Role::SkinningMethod, "classicLinear");
+        return put(int32_t(method == "classicLinear"    ? 0
+                           : method == "dualQuaternion" ? 1
+                                                        : -1));
     }
     case Read::SkinInfluence: {
         const RigExecBakedProgramImpl::GeomRevision &revision =
@@ -8017,10 +7759,15 @@ RigExecBakedBuildLayoutSteps(RigExecBakedProgramImpl *program)
     for (size_t r = 0; r < count; ++r) {
         RigExecBakedProgramImpl::GeomRevision &revision =
             *RigExecBakedLayoutRevision(&B, r);
-        if (revision.op != RigExecRevisionOp::Skin) {
+        revision.layoutLeaves = RigExecBakedPathLeaves();
+        // Only a GPU device's legacy skin reads a layout handle; an op skin
+        // member takes its layout from Build or its lookups.
+        if (revision.op != RigExecRevisionOp::Skin || revision.OpNodes()) {
+            revision.layoutOverlay.clear();
+            revision.layoutHandle = nullptr;
+            revision.layoutCandidate = nullptr;
             continue;
         }
-        revision.layoutLeaves = RigExecBakedPathLeaves();
         RigExecDeclareSkinLayoutLeaves(revision.moverPath,
                                        &revision.layoutLeaves.decl);
         RigExecBakedBindPathLeaves(B.stage, &revision.layoutLeaves);
@@ -8058,24 +7805,13 @@ RigExecBakedDeclareLayoutReads(RigExecBakedProgramImpl *program)
         case RigExecBakedStepKind::RevisionFuse:
             r = size_t(step.object);
             break;
-        case RigExecBakedStepKind::OpChainHead: {
-            // A Range skin member's weights come from its layout operation.
-            std::vector<int> members;
-            RigExecBakedOpStepRevisions(B, step, &members);
-            for (const int id : members) {
-                const auto &[c, m] = B.revisionIndex[size_t(id)];
-                if (B.chains[size_t(c)].revisions[size_t(m)].opSkin)
-                    step.reads.push_back(RigExecBakedOne(
-                        RigExecBakedSlotDomain::SkinTopology, uint32_t(id)));
-            }
-            continue;
-        }
         default:
             continue;
         }
         const RigExecBakedProgramImpl::GeomRevision *revision =
             RigExecBakedLayoutRevision(B, r);
-        if (revision && revision->op == RigExecRevisionOp::Skin) {
+        if (revision && revision->op == RigExecRevisionOp::Skin &&
+            !revision->OpNodes()) {
             step.reads.push_back(RigExecBakedOne(
                 RigExecBakedSlotDomain::SkinTopology, uint32_t(r)));
         }

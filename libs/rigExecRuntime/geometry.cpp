@@ -1545,11 +1545,6 @@ struct RrGeometryScratch {
         bool skinMethodHave = false;
         uint32_t skinMethodToken = 0;
         RrGeoSkinMethod skinMethod = RrGeoSkinMethod::Unknown;
-        // A fixed revision's layout as its layout slots describe it (the
-        // live SkinTopology op's handle): the Open layout while they stand
-        // at their defaults, else one built from them, kept until they
-        // change. The prologue adopts it.
-        std::shared_ptr<const RrGeoSkinTopology> layoutHandle;
         std::shared_ptr<const RrGeoSkinTopology> partitionTopology;
         std::vector<float> envelope;
         bool envelopeOk = false;
@@ -1987,10 +1982,6 @@ RrGeoVersionGatherShared(const RrProgram &program,
     return false;
 }
 
-// A skin group is EvalCore's ApplySkinGroupRange over the revision's
-// packet, envelope and folded or chunk table; its callers guard the
-// envelope's size, as the body it replaces did.
-
 // Whether a gated Range revision's packet keeps every point of its unwritten
 // groups at its entering bytes (gate.h, over the decoded written-group
 // flags: the all-written short-circuit and the promise that every listed
@@ -2384,13 +2375,12 @@ RrGeoResolveReads(
     const RigExecWireRevision &wire, RrGeometryScratch::Revision *rev)
 {
     rev->leafSites.clear();
-    for (const auto *sites : {&wire.leafSites, &wire.layoutLeafSites})
-        for (const auto &site : *sites)
-            rev->leafSites.emplace(
-                std::make_tuple(site.path,
-                                site.time == fb::ExternalInputTime::AtDefault,
-                                uint8_t(site.read->tag)),
-                &site);
+    for (const auto &site : wire.leafSites)
+        rev->leafSites.emplace(
+            std::make_tuple(site.path,
+                            site.time == fb::ExternalInputTime::AtDefault,
+                            uint8_t(site.read->tag)),
+            &site);
     const auto row = [&](uint32_t path, bool rest) {
         return path == 0 ? int32_t(-1) : RrFindPathReadRow(table, path, rest);
     };
@@ -2974,12 +2964,20 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
             if (RigExecFormatIsRangeRevision(wire) &&
                 wire.op == uint8_t(RrGeoOpSkin)) {
                 rev.skinInfluenceGroups.resize(wire.influenceSlots.size());
-                for (size_t k = 0; k < wire.chunks.size(); ++k)
+                for (size_t k = 0; k < wire.chunks.size(); ++k) {
+                    if (wire.wholeRole) {
+                        // A whole skin's layout moves: every influence
+                        // reaches every group.
+                        for (auto &groups : rev.skinInfluenceGroups)
+                            groups.push_back(uint32_t(k));
+                        continue;
+                    }
                     for (const int32_t position : wire.chunks[k].key)
                         if (position >= 0 &&
                             size_t(position) < wire.influenceSlots.size())
                             rev.skinInfluenceGroups[size_t(position)].push_back(
                                 uint32_t(k));
+                }
             }
             rev.blendChannelGroups.clear();
             if (RigExecFormatIsChunkBlend(wire)) {
@@ -2999,7 +2997,6 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
                 rev.topology = topology;
                 scratch->compiledRigTopologies[id] = rev.topology;
             }
-            rev.layoutHandle = scratch->compiledRigTopologies[id];
             rev.partitionTopology =
                 wire.partitionSameAsTopology
                     ? topology
@@ -3040,7 +3037,6 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
         if (wire.topologyResolved)
             scratch->compiledRigTopologies[layout] =
                 RrGeoWireTopology(wire.topology.get());
-        revision.layoutHandle = scratch->compiledRigTopologies[layout];
     }
 
     // The chains' and derived targets' base points, converted once: the
@@ -3970,60 +3966,6 @@ RrGeoWholeTransformsView(RrGeometryScratch::Revision *rev)
         !rev->rows.empty(), rev->palette.data(), rev->palette.size());
 }
 
-eval::SkinTransformsViewT<RrGeoSkinMath>
-RrGeoChunkTransformsView(const RrGeometryScratch::Chunk &chunk, bool useSimd)
-{
-    return eval::SkinChunkTransforms<RrGeoSkinMath>(
-        chunk.transforms.data(), chunk.transforms.size(), chunk.rows.data(),
-        !chunk.rows.empty(), useSimd, chunk.palette.data(),
-        chunk.palette.size());
-}
-
-bool
-RrGeoGatherChunkTransforms(RrProgram *program, const RigExecWireRevision &wire,
-                           const RrGeometryScratch::Revision &rev,
-                           RrGeometryScratch::Chunk *chunk, std::string *error)
-{
-    const RrStore &store = program->store;
-    // Slot resolution stays playback's: a key naming no influence or a
-    // slot naming no provider fails the step with its labeled error
-    // before the shared gather runs.
-    for (const int32_t position : chunk->key) {
-        if (position < 0 || size_t(position) >= wire.influenceSlots.size() ||
-            size_t(position) >= chunk->transforms.size() ||
-            (size_t(position) + 1) * size_t(RrGeoSkinRowStride) >
-                chunk->rows.size()) {
-            if (error) {
-                *error = "chunk key names no influence";
-            }
-            return false;
-        }
-        const int slot = wire.influenceSlots[size_t(position)];
-        if (slot < 0) {
-            continue;
-        }
-        if (size_t(slot) >= store.baseMatrix.size() ||
-            size_t(slot) >= store.finalMatrix.size()) {
-            if (error) {
-                *error = "chunk influence slot names no provider matrix";
-            }
-            return false;
-        }
-    }
-    const auto matrixAt = [&](int position) -> const RrMat4d * {
-        const int slot = wire.influenceSlots[size_t(position)];
-        if (slot < 0) {
-            return nullptr;
-        }
-        return wire.finalPhase ? &store.finalMatrix[size_t(slot)]
-                               : &store.baseMatrix[size_t(slot)];
-    };
-    eval::GatherSkinChunkTransforms<RrGeoSkinMath>(
-        RrGeoSkinPacket(rev.parameters).method, chunk->key, matrixAt,
-        &chunk->transforms, &chunk->rows, &chunk->palette, &chunk->keyChanged);
-    return true;
-}
-
 // The skin's validation over the half RevisionStatic holds, for its
 // decision and every chunk's guard (EvalCore's one body).
 bool
@@ -4121,119 +4063,7 @@ RrGeoChainBase(const RrProgram *program, const RrGeometryScratch::Chain &chain)
     return chain.staticBase;
 }
 
-// The owning layout operation of a skin whose layout the compiled rig
-// fixes: it reruns only when one of its layout leaves is written. Those
-// leaves are never Animated (the compiler fixes a layout only when none of
-// jointIndices, jointWeights and elementSize is time-varying, connected or
-// written by a property chain, and the file holds layout slots only on such
-// a skin); a host's set is an explicit layout edit, validated here once.
-// Missing-at-bake recovery: a layout the bake could not store is built from
-// the leaves' fallbacks. Equal topology bits retain the existing handle.
-void
-RrGeoRunLayoutOp(const RrProgram *program, const RrGeometryScratch &scratch,
-                 const RigExecWireRevision &wire, size_t id,
-                 RrGeometryScratch::Revision *rev)
-{
-    const std::vector<int32_t> *indices = nullptr;
-    const std::vector<float> *weights = nullptr;
-    int elementSize = 1;
-    for (const auto &site : wire.layoutLeafSites) {
-        if (site.read->tag == RigExecWireInputTag::IntArray)
-            indices = static_cast<const std::vector<int32_t> *>(
-                RrReadExternalArray(program, site));
-        else if (site.read->tag == RigExecWireInputTag::FloatArray)
-            weights = static_cast<const std::vector<float> *>(
-                RrReadExternalArray(program, site));
-        else if (site.read->tag == RigExecWireInputTag::Int) {
-            RrWireValue value;
-            if (RrReadExternalScalar(program, site, &value))
-                elementSize = int32_t(uint32_t(value.bits));
-        }
-    }
-    auto built = std::make_shared<RrGeoSkinTopology>();
-    if (indices)
-        built->indices.assign(indices->begin(), indices->end());
-    if (weights)
-        built->weights.assign(weights->begin(), weights->end());
-    built->elementSize = elementSize;
-    built->influenceCount = wire.influenceSlots.size();
-    const eval::SkinLayoutBuild build = eval::BuildSkinLayout(
-        built->indices.data(), built->indices.size(), built->weights.data(),
-        built->weights.size(), elementSize, built->influenceCount);
-    built->pointCount = build.pointCount;
-    built->validated = build.validated;
-    if (id < scratch.compiledRigTopologies.size() &&
-        scratch.compiledRigTopologies[id] &&
-        *scratch.compiledRigTopologies[id] == *built) {
-        rev->layoutHandle = scratch.compiledRigTopologies[id];
-        return;
-    }
-    if (rev->layoutHandle && *rev->layoutHandle == *built) {
-        return;
-    }
-    built->identity = RrGeoNewLayoutIdentity();
-    rev->layoutHandle = std::move(built);
-}
-
 } // namespace
-
-bool
-RrRunTopologyHead(RrProgram *program, size_t id)
-{
-    auto *scratch = static_cast<RrGeometryScratch *>(program->geo.get());
-    if (!scratch)
-        return false;
-    const auto &geo = *program->geometry;
-    // Each layout read resolves lazily in this owning operation.
-    const bool derived = id >= geo.revisionIndex.size();
-    const size_t local = derived ? id - geo.revisionIndex.size() : id;
-    if (derived && local >= geo.derivedIndex.size())
-        return false;
-    const auto &index =
-        derived ? geo.derivedIndex[local] : geo.revisionIndex[local];
-    auto &revision = derived ? scratch->derived[local].revision
-                             : scratch->chains[size_t(index.first)]
-                                   .revisions[size_t(index.second)];
-    const auto &wire =
-        derived
-            ? *geo.chains[size_t(index.first)]
-                   .derived[size_t(index.second)]
-                   .revision
-            : geo.chains[size_t(index.first)].revisions[size_t(index.second)];
-    const auto previous = revision.layoutHandle;
-    RrGeoRunLayoutOp(program, *scratch, wire, id, &revision);
-    return previous != revision.layoutHandle &&
-           (!previous || !revision.layoutHandle ||
-            !(*previous == *revision.layoutHandle));
-}
-
-bool
-RrGeometrySkinLayoutIsOpenForTesting(const RrProgram *program,
-                                     const std::string &moverPath)
-{
-    const auto *scratch =
-        static_cast<const RrGeometryScratch *>(program->geo.get());
-    if (!scratch) {
-        return false;
-    }
-    const RigExecWireDomainGeometry &geo = *program->geometry;
-    for (size_t c = 0; c < geo.chains.size() && c < scratch->chains.size();
-         ++c) {
-        const auto &revisions = geo.chains[c].revisions;
-        for (size_t r = 0;
-             r < revisions.size() && r < scratch->chains[c].revisions.size();
-             ++r) {
-            if (program->TextOrEmpty(revisions[r].moverPath) != moverPath) {
-                continue;
-            }
-            const size_t id = size_t(geo.chainRevisionBegin[c] + int(r));
-            const auto &topology = scratch->chains[c].revisions[r].topology;
-            return topology && id < scratch->compiledRigTopologies.size() &&
-                   topology == scratch->compiledRigTopologies[id];
-        }
-    }
-    return false;
-}
 
 void
 RrShareLatticeBinds(RrProgram *program)
@@ -4680,9 +4510,12 @@ struct RrChainState {
     void adoptRevisionLayout(size_t chain, size_t revision)
     {
         Revision &rev = revisionAt(chain, revision);
-        rev.topology = rev.layoutHandle;
-        rev.topologyResolved = true;
         const int id = (*program->steps)[step].object;
+        rev.topology =
+            id >= 0 && size_t(id) < scratch->compiledRigTopologies.size()
+                ? scratch->compiledRigTopologies[size_t(id)]
+                : nullptr;
+        rev.topologyResolved = true;
         RrGeoAdoptPartition(
             &rev,
             id >= 0 &&
@@ -4863,11 +4696,6 @@ struct RrChainState {
     {
         return revisionAt(chain, revision).op == RrGeoOpSkin;
     }
-    bool revisionWholeChunked(size_t chain, size_t revision)
-    {
-        const Revision &rev = revisionAt(chain, revision);
-        return rev.role == RrGeoRole::Whole && rev.chunked;
-    }
     bool runSingleChunk(size_t chain, size_t revision, int32_t part);
     void groupRange(size_t chain, size_t, size_t g, size_t count, size_t *begin,
                     size_t *end)
@@ -4879,48 +4707,6 @@ struct RrChainState {
                                                    RigExecGroupSource *from)
     {
         return RrGeoGroupAt(chainAt(chain), revision, g, from);
-    }
-    bool runWholeSkinChunk(size_t chain, size_t revision, size_t g)
-    {
-        Chain &c = chainAt(chain);
-        Revision &rev = revisionAt(chain, revision);
-        const auto &wire = wireAt(chain, revision);
-        auto &chunk = rev.chunks[g];
-        auto &state = rev.groups[g];
-        chunk.keyChanged = false;
-        const size_t count = rev.precedingCount;
-        size_t begin = 0, end = 0;
-        RrGeoGroupBounds(c, g, count, &begin, &end);
-        const size_t n = end - begin;
-        const RigExecPointsRef<RrVec3f> &entering =
-            RrGeoGroupAt(c, revision, g, nullptr);
-        const bool sized = entering.count == n && c.lastBase.size() == count;
-        if (!rev.status.AllowsApply() || !RrGeoSkinPacketIsUsable(rev) ||
-            rev.partitionStale || !sized) {
-            chunk.ok = false;
-            state.ok = false;
-            return true;
-        }
-        if (!RrGeoGatherChunkTransforms(program, wire, rev, &chunk, error)) {
-            if (error) {
-                *error = RrGeoStepLabel(program, step) + ": " + *error;
-            }
-            return false;
-        }
-        const int k = RigExecGroupScratch(&state, n);
-        std::vector<RrVec3f> &buffer = *state.own[k];
-        buffer.resize(n);
-        chunk.ok = eval::ApplySkinGroupRange<RrGeoSkinMath>(
-            RrGeoSkinPacket(rev.parameters), rev.fullStrength,
-            rev.envelope.size() == count ? rev.envelope.data() : nullptr,
-            RrGeoChunkTransformsView(chunk, program->geoSettings.useSimd),
-            entering.data, count, begin, end, program->geoSettings.useSimd,
-            buffer.data());
-        if (chunk.ok) {
-            RigExecNoteComputedGroup(&state, k);
-        }
-        state.ok = chunk.ok;
-        return true;
     }
     RrGeometryScratch::Derived &derivedAt(size_t chain, size_t derived)
     {
@@ -5386,29 +5172,7 @@ RrChainState::runSingleChunk(size_t chain, size_t revision, int32_t part)
                                   RrGeoSkinMaySplit(program));
         return true;
     }
-    chunk.keyChanged = false;
-    if (!rev.status.AllowsApply() || !RrGeoSkinPacketIsUsable(rev) ||
-        rev.partitionStale || !sized) {
-        chunk.ok = false;
-        return true;
-    }
-    if (!RrGeoGatherChunkTransforms(program, wire, rev, &chunk, error)) {
-        if (error) {
-            *error = RrGeoStepLabel(program, step) + ": " + *error;
-        }
-        return false;
-    }
-    if (chunk.begin < 0 || chunk.end < chunk.begin ||
-        size_t(chunk.end) > count) {
-        if (error) {
-            *error = RrGeoStepLabel(program, step) + " names no vertex range";
-        }
-        return false;
-    }
-    chunk.ok =
-        RrGeoSkinRange(&rev, points, RrGeoChunkTransformsView(chunk, useSimd),
-                       size_t(chunk.begin), size_t(chunk.end), false, useSimd,
-                       &rev.stagingOutput, RrGeoSkinMaySplit(program));
+    chunk.ok = false;
     return true;
 }
 
@@ -5959,9 +5723,6 @@ RrGeometryOpValueKey(const RrProgram *program, RigExecWireSlotDomain domain,
     if (slot < program->geometry->revisionIndex.size()) {
         const auto &id = program->geometry->revisionIndex[slot];
         rev = &scratch->chains[size_t(id.first)].revisions[size_t(id.second)];
-    } else if (domain == RigExecWireSlotDomain::SkinTopology) {
-        rev = &scratch->derived[slot - program->geometry->revisionIndex.size()]
-                   .revision;
     }
     if (!rev)
         return;
@@ -5993,18 +5754,6 @@ RrGeometryOpValueKey(const RrProgram *program, RigExecWireSlotDomain domain,
         RrOpBytes(key, rev->status.state);
         RrOpBytes(key, rev->status.firstBadAddress);
         RrOpBytes(key, rev->doneVersion);
-        break;
-    case RigExecWireSlotDomain::SkinTopology:
-        RrOpBytes(key, bool(rev->layoutHandle));
-        if (rev->layoutHandle) {
-            const auto &t = *rev->layoutHandle;
-            RrOpBytes(key, t.indices);
-            RrOpBytes(key, t.weights);
-            RrOpBytes(key, t.elementSize);
-            RrOpBytes(key, t.pointCount);
-            RrOpBytes(key, t.influenceCount);
-            RrOpBytes(key, t.validated);
-        }
         break;
     default:
         break;
@@ -6089,10 +5838,6 @@ RrResetExcludedGeometryValue(RrProgram *program, RigExecWireSlotDomain domain,
         owner = &scratch->chains[size_t(index.first)];
         revision = &scratch->chains[size_t(index.first)]
                         .revisions[size_t(index.second)];
-    } else if (domain == RigExecWireSlotDomain::SkinTopology) {
-        revision =
-            &scratch->derived[slot - program->geometry->revisionIndex.size()]
-                 .revision;
     }
     if (!revision)
         return;
@@ -6138,12 +5883,6 @@ RrResetExcludedGeometryValue(RrProgram *program, RigExecWireSlotDomain domain,
             ++revision->doneVersion;
             revision->passedPoints = owner->lastBase;
         }
-        break;
-    case RigExecWireSlotDomain::SkinTopology:
-        revision->layoutHandle.reset();
-        revision->topology.reset();
-        revision->topologyResolved = false;
-        revision->layoutUsable = false;
         break;
     default:
         break;
@@ -6623,13 +6362,29 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
                        : lend(nullptr, 0);
     }
     case Read::SkinWeights:
-        if (rev.layoutHandle)
-            return lend(rev.layoutHandle->weights.data(),
-                        rev.layoutHandle->weights.size());
         RrGeoReadFloatArray(program, scratch, attr(RrGeoAttrJointWeights),
                             &rev.lookedUpSmoothWeights);
         return lend(rev.lookedUpSmoothWeights.data(),
                     rev.lookedUpSmoothWeights.size());
+    case Read::SkinIndices: {
+        const std::vector<int> *indices = RrGeoArraySource<int>(
+            program, scratch, attr(RrGeoAttrJointIndices));
+        return indices ? lend(indices->data(), indices->size())
+                       : lend(nullptr, 0);
+    }
+    case Read::SkinElementSize:
+        return put(
+            int32_t(RrGeoReadInt(scratch, attr(RrGeoAttrElementSize), 1)));
+    case Read::SkinMethod: {
+        const auto read = RrGeoPathRead(scratch, attr(RrGeoAttrSkinningMethod),
+                                        int(RigExecWireInputTag::Token));
+        const std::string text = read && read->tag == RrPathValue::Tag::Token
+                                     ? program->TextOrEmpty(read->token)
+                                     : std::string("classicLinear");
+        return put(int32_t(text == "classicLinear"    ? 0
+                           : text == "dualQuaternion" ? 1
+                                                      : -1));
+    }
     case Read::SkinInfluence: {
         const auto &wire =
             program->geometry->chains[size_t(chain)].revisions[size_t(r)];

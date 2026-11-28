@@ -235,9 +235,7 @@ _RrInputMemo(const RrProgram *program, const RigExecWireStep &step,
 {
     const auto &state = program->inputState;
     // Geometry and weight inputs key array elements by content version.
-    const bool versioned =
-        !contentArrays && (_RrIsGeometryKind(step.kind) ||
-                           step.kind == RigExecWireStepKind::SkinTopology);
+    const bool versioned = !contentArrays && _RrIsGeometryKind(step.kind);
     const auto appendSlot = [&](uint32_t slot) {
         _RrRawSlotMemo(program, int(slot), key, versioned);
     };
@@ -699,10 +697,6 @@ RrRunOpBody(RrProgram *p, size_t i, std::string *error)
                 });
         },
         [&] {
-            if (step.kind == RigExecWireStepKind::SkinTopology) {
-                RrRunTopologyHead(p, size_t(step.object));
-                return true;
-            }
             if (step.kind == RigExecWireStepKind::OpNode ||
                 step.kind == RigExecWireStepKind::OpChainHead ||
                 step.kind == RigExecWireStepKind::OpChainRange)

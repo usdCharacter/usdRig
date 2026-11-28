@@ -652,9 +652,8 @@ struct RigExecBakedGeomRevision {
     /// started must not count as executed.
     bool executed = false;
     /// The revision's vertex chunks, in vertex order, covering
-    /// [0, pointCount) exactly once. Always at least one; more only for
-    /// a skin revision whose layout the compiled rig fixed (see
-    /// RigExecBakedPartitionRevision).
+    /// [0, pointCount) exactly once. Always at least one; one per vertex
+    /// group on a range chain.
     std::vector<RigExecBakedGeomChunk> chunks;
     /// Where this revision's chunks start in the RevisionOut domain.
     int chunkBase = 0;
@@ -899,13 +898,19 @@ struct RigExecBakedGeomRevision {
     /// opExternal: per declared input, its Build-time value where nothing
     /// can move it (RoleReads::Usable), else empty; its binder pins these.
     std::vector<VtValue> opExternalPinnable;
-    /// A Range skin on the CPU (Build state): a Skin range chain member over
-    /// the indices and element size pinned at Build (`partitionIndices`,
+    /// A skin on the CPU (Build state): a Skin range chain member over the
+    /// indices and element size pinned at Build (`partitionIndices`,
     /// `partitionElementSize`), its weights looked up per frame and its
-    /// influences a keyed list the head resolves. Per influence, the vertex
-    /// groups whose points it weighs.
+    /// influences a keyed list the head resolves; with opWhole, a whole
+    /// member looking up its layout and method per frame. Per influence,
+    /// the vertex groups whose points it weighs.
     bool opSkin = false;
     bool opSkinDualQuat = false;
+    /// Why a skin whose layout and method Build pins cannot run; fails the
+    /// compile.
+    std::string opSkinError;
+    /// A Range skin's rigExec:jointWeights, read at Build: the op's constant.
+    VtFloatArray opSkinWeights;
     std::vector<std::vector<uint32_t>> skinInfluenceGroups;
     /// Every usable declared input's Build-time value, moving or not.
     std::vector<VtValue> opExternalSampled;
@@ -4158,8 +4163,9 @@ RigExecBakedLayoutRevision(RigExecBakedProgramImpl *program, size_t r);
 const RigExecBakedProgramImpl::GeomRevision *
 RigExecBakedLayoutRevision(const RigExecBakedProgramImpl &program, size_t r);
 
-/// Declares and binds the layout leaves of every `skinTopologyFixed`
-/// revision and appends one SkinTopology head op per such revision
+/// Declares and binds the layout leaves of every skin revision that runs no
+/// op node (a GPU device's legacy skin) and appends one SkinTopology head op
+/// per such revision
 /// (`object` = its RigExecBakedLayoutRevision index), writing SkinTopology
 /// slot `object` and reading only its leaves. Build, owning thread.
 void RigExecBakedBuildLayoutSteps(RigExecBakedProgramImpl *program);
@@ -4246,9 +4252,9 @@ bool RigExecBakedDeferToGpu(RigExecBakedProgramImpl *program,
                             const RigExecBakedStep &step);
 
 /// What a GPU device reads of op skin or blend member \p node: the lookups
-/// its chain head resolved last, the weights (a skin's per point, a blend's
-/// per channel) a view into the op state valid until the head runs again, a
-/// skin's influence matrices copied into \p transforms.
+/// its chain head resolved last, a blend's channel weights a view into the
+/// op state valid until the head runs again, a skin's influence matrices
+/// copied into \p transforms.
 struct RigExecBakedOpMember {
     const float *weights = nullptr;
     size_t weightCount = 0;
@@ -4372,22 +4378,6 @@ bool RigExecBakedGroupGatesFromEnvironment();
 /// exactly when the bytes differ.
 void RigExecBakedNoteFloats(VtFloatArray *field, std::vector<float> *scratch,
                             uint64_t *version);
-
-/// Cuts \p revision's vertices into chunks, from \p indices and
-/// \p elementSize, and records both as the partition's arrays (the indices
-/// only when the cut has more than one chunk). Build only: each chunk step
-/// declares its reads from its key.
-///
-/// Contiguous ranges of \p program's chunkVertexTarget vertices, capped at
-/// its chunkCap (the range grows to meet the cap); each range's
-/// key is the union of its vertices' influence positions; adjacent ranges
-/// merge while they stay under the vertex cap and one key contains the
-/// other, because a range that waits for a superset of another's joints is
-/// not waiting any longer for holding both. Vertex order is never permuted.
-void
-RigExecBakedPartitionRevision(const RigExecBakedProgramImpl &program,
-                              RigExecBakedProgramImpl::GeomRevision *revision,
-                              const VtIntArray &indices, int elementSize);
 
 /// Makes \p revision's adopted `topology` the handle its chunk keys
 /// describe when it carries the partition's arrays (the same `jointIndices`

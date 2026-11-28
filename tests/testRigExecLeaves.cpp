@@ -2196,43 +2196,52 @@ TestRevisionLeavesCoverTheExporterEnumeration(const std::string &examples)
             }
         }
         size_t scalars = 0, unlisted = 0;
-        const auto listedCheck = [&](const RigExecBakedPathLeaves &leaves) {
-            for (size_t k = 0; k < leaves.decl.keys.size(); ++k) {
-                const RigExecRevisionLeafKey &key = leaves.decl.keys[k];
-                const bool resolved =
-                    key.flavour == RigExecRevisionLeafFlavour::Resolved ||
-                    key.flavour == RigExecRevisionLeafFlavour::ResolvedOnly;
-                const bool scalar =
-                    key.type == RigExecRevisionLeafType::Bool ||
-                    key.type == RigExecRevisionLeafType::Int ||
-                    key.type == RigExecRevisionLeafType::Float ||
-                    key.type == RigExecRevisionLeafType::Token;
-                // An authored rest value (the wrinkle's topology token) is
-                // read at Default, and the exporter lists no slot for one.
-                const bool atTime = key.time == RigExecRevisionLeafTime::AtTime;
-                if (!resolved || !scalar || !atTime ||
-                    !stage->GetAttributeAtPath(key.path)) {
-                    continue;
-                }
-                ++scalars;
-                if (!listed.count(key.path)) {
-                    if (unlisted < 6) {
-                        std::printf("FAIL %s: %s is no listed input\n", f.name,
-                                    key.path.GetText());
+        // A pinned leaf is a compiled rig constant: the file lists no slot.
+        const auto listedCheck =
+            [&](const RigExecBakedPathLeaves &leaves,
+                const std::vector<RigExecBakedRolePin> &pins) {
+                for (size_t k = 0; k < leaves.decl.keys.size(); ++k) {
+                    if (std::any_of(pins.begin(), pins.end(),
+                                    [k](const RigExecBakedRolePin &pin) {
+                                        return pin.leaf == int(k);
+                                    }))
+                        continue;
+                    const RigExecRevisionLeafKey &key = leaves.decl.keys[k];
+                    const bool resolved =
+                        key.flavour == RigExecRevisionLeafFlavour::Resolved ||
+                        key.flavour == RigExecRevisionLeafFlavour::ResolvedOnly;
+                    const bool scalar =
+                        key.type == RigExecRevisionLeafType::Bool ||
+                        key.type == RigExecRevisionLeafType::Int ||
+                        key.type == RigExecRevisionLeafType::Float ||
+                        key.type == RigExecRevisionLeafType::Token;
+                    // An authored rest value (the wrinkle's topology token) is
+                    // read at Default, and the exporter lists no slot for one.
+                    const bool atTime =
+                        key.time == RigExecRevisionLeafTime::AtTime;
+                    if (!resolved || !scalar || !atTime ||
+                        !stage->GetAttributeAtPath(key.path)) {
+                        continue;
                     }
-                    ++unlisted;
+                    ++scalars;
+                    if (!listed.count(key.path)) {
+                        if (unlisted < 6) {
+                            std::printf("FAIL %s: %s is no listed input\n",
+                                        f.name, key.path.GetText());
+                        }
+                        ++unlisted;
+                    }
                 }
-            }
-        };
+            };
         const RigExecBakedProgramImpl &E = *Program(*evaluator);
         for (const auto &chain : E.chains) {
             for (const auto &revision : chain.revisions) {
                 if (revision.leaves.decl.assembles) {
-                    listedCheck(revision.leaves);
+                    listedCheck(revision.leaves, revision.pins);
                 }
             }
             for (const auto &derived : chain.derived) {
-                listedCheck(derived.revision.leaves);
+                listedCheck(derived.revision.leaves, derived.revision.pins);
             }
         }
         CHECK(unlisted == 0);

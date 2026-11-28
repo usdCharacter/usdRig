@@ -1440,8 +1440,8 @@ private:
             if (lookup && lookup->source == 10) {
                 if (!_f.geometry ||
                     lookup->object >= _f.geometry->revisionIndex.size() ||
-                    (lookup->read > 63 && lookup->read != 70 &&
-                     lookup->read != 71))
+                    (lookup->read > 63 &&
+                     (lookup->read < 70 || lookup->read > 74)))
                     return _Bad("op_graph.lookups: a revision lookup reads no "
                                 "input of a revision");
                 const auto &at = _f.geometry->revisionIndex[lookup->object];
@@ -1508,10 +1508,9 @@ private:
                     (lookup->read == 58 && !ribbon) || lookup->read == 59 ||
                     (lookup->read >= 60 && lookup->read <= 62 && !wrinkle) ||
                     (lookup->read == 63 && !guides && !ribbon) ||
-                    (lookup->read > 63 && lookup->read != 70 &&
-                     lookup->read != 71) ||
+                    (lookup->read > 63 && lookup->read < 70) ||
                     (lookup->read == 70 && !skin) ||
-                    (lookup->read == 71 && op != uint8_t(fb::RevisionOp::Skin)))
+                    (lookup->read > 70 && op != uint8_t(fb::RevisionOp::Skin)))
                     return _Bad("op_graph.lookups: a revision input lookup "
                                 "reads a revision of another operation");
                 continue;
@@ -4149,28 +4148,22 @@ private:
             const auto check = [&](const fb::RigExecWireRevision &rev,
                                    const std::string &row, size_t revision,
                                    bool derived) {
-                int ordinary = -1, layout = -1;
+                int ordinary = -1;
                 const auto &indices = derived ? _f.geometry->derivedIndex
                                               : _f.geometry->revisionIndex;
                 for (size_t i = 0; i < indices.size(); ++i)
                     if (indices[i].first == int32_t(c) &&
                         indices[i].second == int32_t(revision)) {
                         ordinary = int(i);
-                        layout = int(_revisions * (derived ? 1 : 0) + i);
                         break;
                     }
-                for (const auto *sites :
-                     {&rev.leafSites, &rev.layoutLeafSites}) {
-                    const bool isLayout = sites == &rev.layoutLeafSites;
+                for (const auto *sites : {&rev.leafSites}) {
                     std::vector<size_t> owners;
                     for (size_t step = 0; step < _f.steps.size(); ++step) {
                         const auto &body = _f.steps[step];
-                        if (isLayout
-                                ? (body.kind == fb::StepKind::SkinTopology &&
-                                   body.object == layout)
-                                : (!derived &&
-                                   body.kind == fb::StepKind::RevisionStatic &&
-                                   body.object == ordinary))
+                        if (!derived &&
+                            body.kind == fb::StepKind::RevisionStatic &&
+                            body.object == ordinary)
                             owners.push_back(step);
                     }
                     for (size_t k = 0; k < sites->size(); ++k) {
@@ -4392,9 +4385,6 @@ private:
             break;
         case D::FrameMatrix:
             width = _f.pose->frameRecords.size();
-            break;
-        case D::SkinTopology:
-            width = _revisions + _derived;
             break;
         case D::WeightField:
             width = _f.geometry->weightFields.size();
@@ -5996,8 +5986,7 @@ private:
                             "stage-frame admission cannot be excluded");
         const auto prep = [this](const RigExecWireStep &step) {
             return _PropertyPart(step, nullptr, nullptr) ||
-                   _RestGroupOf(step) >= 0 || _LadderGroupOf(step) >= 0 ||
-                   step.kind == K::SkinTopology;
+                   _RestGroupOf(step) >= 0 || _LadderGroupOf(step) >= 0;
         };
         std::map<std::pair<D, uint32_t>, std::vector<size_t>> producers;
         std::vector<size_t> pending;
@@ -6094,8 +6083,6 @@ private:
     bool _HeadChecks()
     {
         const size_t slots = _f.slotMeta->paths.size();
-        const size_t layouts = _f.geometry->revisionIndex.size() +
-                               _f.geometry->derivedIndex.size();
         size_t versions = 0;
         for (size_t c = 0; c < _f.propertyChains.size(); ++c) {
             versions += _f.propertyChains[c].revisions.size() + 1;
@@ -6105,13 +6092,11 @@ private:
                 return _Bad("PropertyRevision record " + _N(r) +
                             ": noncanonical version");
         std::vector<int64_t> writers(versions, -1);
-        std::vector<int64_t> rest(slots, -1), ladder(slots, -1),
-            topology(layouts, -1);
+        std::vector<int64_t> rest(slots, -1), ladder(slots, -1);
         const auto producerDomain = [](fb::SlotDomain domain) {
             return domain == fb::SlotDomain::PropertyResult ||
                    domain == fb::SlotDomain::Rest ||
-                   domain == fb::SlotDomain::Ladder ||
-                   domain == fb::SlotDomain::SkinTopology;
+                   domain == fb::SlotDomain::Ladder;
         };
         for (size_t i = 0; i < _f.steps.size(); ++i) {
             const auto &step = _f.steps[i];
@@ -6122,7 +6107,6 @@ private:
             const int64_t ladderGroup = _LadderGroupOf(step);
             const bool kindHead =
                 property || restGroup >= 0 || ladderGroup >= 0 ||
-                step.kind == fb::StepKind::SkinTopology ||
                 (_FieldOf(step) >= 0 &&
                  _Has(_f.geometry->weightFields, _FieldOf(step)) &&
                  _f.geometry->weightFields[size_t(_FieldOf(step))].form !=
@@ -6141,15 +6125,10 @@ private:
                 auto *table =
                     range.domain() == fb::SlotDomain::PropertyResult ? &writers
                     : range.domain() == fb::SlotDomain::Rest         ? &rest
-                    : range.domain() == fb::SlotDomain::Ladder       ? &ladder
-                                                               : &topology;
+                                                                     : &ladder;
                 if (range.end() > table->size())
                     return _Bad(_StepName(i) + ": head write out of range");
-                const auto required =
-                    range.domain() == fb::SlotDomain::SkinTopology
-                        ? fb::StepKind::SkinTopology
-                        : fb::StepKind::OpNode;
-                if (step.kind != required ||
+                if (step.kind != fb::StepKind::OpNode ||
                     (range.domain() == fb::SlotDomain::PropertyResult &&
                      !property) ||
                     (range.domain() == fb::SlotDomain::Rest && restGroup < 0) ||
@@ -6204,14 +6183,6 @@ private:
                     step.writes[0].end() != uint32_t(group.end))
                     return _Bad(_StepName(i) +
                                 ": compose output is not its group range");
-            } else if (step.kind == fb::StepKind::SkinTopology) {
-                if (step.object < 0 || size_t(step.object) >= layouts ||
-                    step.part != 0 || step.writes.size() != 1 ||
-                    step.writes[0].domain() != fb::SlotDomain::SkinTopology ||
-                    step.writes[0].begin() != uint32_t(step.object) ||
-                    step.writes[0].end() != uint32_t(step.object + 1))
-                    return _Bad(_StepName(i) +
-                                ": invalid topology output ownership");
             }
             for (const auto slot : step.headInputSlots)
                 if (slot >= _f.inputs.size())
@@ -6262,40 +6233,7 @@ private:
                                                "differs from its envelope");
             } else if (step.headAlwaysRuns)
                 return _Bad(_StepName(i) + ": non-property head is volatile");
-            if (step.kind == fb::StepKind::SkinTopology) {
-                const size_t layout = size_t(step.object);
-                const bool derived =
-                    layout >= _f.geometry->revisionIndex.size();
-                const auto &index =
-                    derived
-                        ? _f.geometry
-                              ->derivedIndex[layout -
-                                             _f.geometry->revisionIndex.size()]
-                        : _f.geometry->revisionIndex[layout];
-                const auto &revision =
-                    derived ? *_f.geometry->chains[size_t(index.first)]
-                                   .derived[size_t(index.second)]
-                                   .revision
-                            : _f.geometry->chains[size_t(index.first)]
-                                  .revisions[size_t(index.second)];
-                if (revision.op != uint8_t(fb::RevisionOp::Skin))
-                    return _Bad(_StepName(i) +
-                                ": topology head has no Skin layout body");
-                std::set<uint32_t> expected;
-                const std::string prim =
-                    RigExecFormatPathText(_f, revision.moverPath) + ".";
-                for (const char *name : {SchemaAttrText::rigExecJointIndices,
-                                         SchemaAttrText::rigExecJointWeights,
-                                         SchemaAttrText::rigExecElementSize})
-                    for (const uint32_t slot : _SlotsNamed(prim + name))
-                        expected.insert(slot);
-                if (std::set<uint32_t>(step.headInputSlots.begin(),
-                                       step.headInputSlots.end()) != expected ||
-                    !step.headInputReads.empty())
-                    return _Bad(_StepName(i) + ": topology memo does not cover "
-                                               "exactly its layout leaves");
-            }
-            if (property || step.kind == fb::StepKind::SkinTopology) {
+            if (property) {
                 if (step.headVaryingLeaves)
                     return _Bad(_StepName(i) +
                                 ": raw head carries binding-varying flag");
@@ -6615,8 +6553,7 @@ private:
                 const auto *table =
                     range.domain() == fb::SlotDomain::PropertyResult ? &writers
                     : range.domain() == fb::SlotDomain::Rest         ? &rest
-                    : range.domain() == fb::SlotDomain::Ladder       ? &ladder
-                                                               : &topology;
+                                                                     : &ladder;
                 if (range.end() > table->size())
                     return _Bad(_StepName(i) + ": head read out of range");
                 for (uint32_t v = range.begin(); v < range.end(); ++v)
@@ -6663,7 +6600,6 @@ private:
                 }
             }
             const fb::RigExecWireRevision *bodyRevision = nullptr;
-            size_t layoutId = 0;
             if ((step.kind == fb::StepKind::RevisionStatic ||
                  step.kind == fb::StepKind::RevisionChunk ||
                  step.kind == fb::StepKind::RevisionFuse) &&
@@ -6672,7 +6608,6 @@ private:
                     _f.geometry->revisionIndex[size_t(step.object)];
                 bodyRevision = &_f.geometry->chains[size_t(index.first)]
                                     .revisions[size_t(index.second)];
-                layoutId = size_t(step.object);
             }
             if (bodyRevision && RigExecFormatIsKeyedRevision(*bodyRevision) &&
                 step.kind == fb::StepKind::RevisionChunk) {
@@ -6710,11 +6645,6 @@ private:
                         _StepName(i) +
                         ": chunk matrix reads differ from its influence key");
             }
-            if (bodyRevision &&
-                bodyRevision->op == uint8_t(fb::RevisionOp::Skin) &&
-                !_Declares(i, fb::SlotDomain::SkinTopology, uint32_t(layoutId)))
-                return _Bad(_StepName(i) + ": missing SkinTopology[" +
-                            _N(layoutId) + "] read");
             if (step.kind == fb::StepKind::OpNode && _f.opGraph &&
                 _Has(_f.opGraph->nodes, step.object) &&
                 _f.opGraph->nodes[size_t(step.object)])
@@ -6812,23 +6742,6 @@ private:
                 if (!require(fb::SlotDomain::Ladder, constraint.spaceSlot))
                     return false;
             }
-        }
-        for (size_t layout = 0; layout < layouts; ++layout) {
-            const bool derived = layout >= _f.geometry->revisionIndex.size();
-            const auto &index =
-                derived ? _f.geometry
-                              ->derivedIndex[layout -
-                                             _f.geometry->revisionIndex.size()]
-                        : _f.geometry->revisionIndex[layout];
-            const auto &chain = _f.geometry->chains[size_t(index.first)];
-            const auto *revision =
-                derived ? chain.derived[size_t(index.second)].revision.get()
-                        : &chain.revisions[size_t(index.second)];
-            if (revision && revision->op == uint8_t(fb::RevisionOp::Skin) &&
-                topology[layout] < 0 &&
-                !_ExcludedValue(fb::SlotDomain::SkinTopology, uint32_t(layout)))
-                return _Bad("SkinTopology layout " + _N(layout) +
-                            ": Skin layout body has no producer");
         }
         return true;
     }
@@ -8388,6 +8301,7 @@ private:
                 const std::string row =
                     "geometry.chains[" + _N(c) + "].revisions[" + _N(r) + "]";
                 if (revision.op == uint8_t(fb::RevisionOp::Skin) &&
+                    !revision.wholeRole &&
                     !_RangeSkinConstants(revision, row)) {
                     return false;
                 }
@@ -11293,35 +11207,6 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
             return false;
         *out = "op chain " + std::to_string(object);
         return true;
-    case fb::StepKind::SkinTopology: {
-        if (!geometry || object < 0)
-            return false;
-        const size_t layout = size_t(object);
-        const bool derived = layout >= geometry->revisionIndex.size();
-        if (derived && layout - geometry->revisionIndex.size() >=
-                           geometry->derivedIndex.size())
-            return false;
-        const auto &index =
-            derived
-                ? geometry
-                      ->derivedIndex[layout - geometry->revisionIndex.size()]
-                : geometry->revisionIndex[layout];
-        if (!_Has(geometry->chains, index.first))
-            return false;
-        const auto &chain = geometry->chains[size_t(index.first)];
-        if (derived) {
-            if (!_Has(chain.derived, index.second) ||
-                !chain.derived[size_t(index.second)].revision)
-                return false;
-            *out =
-                text(chain.derived[size_t(index.second)].revision->moverPath);
-        } else {
-            if (!_Has(chain.revisions, index.second))
-                return false;
-            *out = text(chain.revisions[size_t(index.second)].moverPath);
-        }
-        return true;
-    }
     case fb::StepKind::InfluenceFold:
     case fb::StepKind::RevisionStatic:
     case fb::StepKind::RevisionChunk:

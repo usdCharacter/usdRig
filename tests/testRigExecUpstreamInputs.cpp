@@ -1484,220 +1484,6 @@ TestUpstreamChainBasePoints()
     }
 }
 
-// MeshASkin's painted skin weights: the SkinTopology op builds a handle from
-// the moved leaf, its indices are the partition's, so the chunks adopt it
-// and keep running.
-void
-TestUpstreamJointWeights()
-{
-    const ArrayAdmission arrays;
-    const ScopedEnv always("RIGEXEC_BAKED_CHUNK_ALWAYS", "1");
-    const ScopedEnv verts("RIGEXEC_BAKED_CHUNK_VERTS", "5");
-    const std::string stagePath = Fixture("upstream_inputs.usda");
-    VtFloatArray weights =
-        AuthoredArray<VtFloatArray>(stagePath, kJointWeights);
-    CHECK(weights.size() == 20);
-    // Vertex 0 and vertex 3 shared between the two joints.
-    weights[0] = 0.5f;
-    weights[1] = 0.5f;
-    weights[6] = 0.25f;
-    weights[7] = 0.75f;
-    RunCase("skin jointWeights", stagePath, kLimbsRig, 5,
-            {Up(kJointWeights, VtValue(weights))},
-            {{kJointWeights, VtValue(weights), {}}});
-
-    const UsdStageRefPtr stage = UsdStage::Open(stagePath);
-    auto evaluator = Make(stage, kLimbsRig);
-    const UsdTimeCode time(5);
-    evaluator->Evaluate(time);
-    const RigExecBakedProgramImpl::GeomRevision *revision =
-        SkinRevision(*evaluator);
-    CHECK(revision && revision->chunked && revision->chunks.size() >= 2);
-    if (!revision || !revision->chunked) {
-        return;
-    }
-    const auto before = revision->topology;
-    evaluator->SetUpstreamInputs({Up(kJointWeights, VtValue(weights))});
-    evaluator->Evaluate(time);
-    revision = SkinRevision(*evaluator);
-    CHECK(revision != nullptr);
-    if (!revision) {
-        return;
-    }
-    // A new handle, adopted: the chunks ran with it.
-    CHECK(revision->topology && revision->topology != before);
-    CHECK(revision->partitionTopology == revision->topology);
-    CHECK(!revision->partitionStale);
-    for (const RigExecBakedProgramImpl::GeomChunk &chunk : revision->chunks) {
-        CHECK(chunk.ok);
-    }
-    std::printf("  jointWeights: adopted, %zu chunk(s) ran\n",
-                revision->chunks.size());
-}
-
-// An upstream jointIndices on a chunked revision that binds a first-half
-// vertex to LimbA1: the partition is stale while it stands, so the revision
-// runs whole and no chunk reads a joint its key never declared, even when
-// only LimbA1 moves. Lifted, the next handle matches the partition and the
-// chunks run again.
-void
-TestUpstreamChunkedJointIndices()
-{
-    std::printf("case: chunked jointIndices\n");
-    const ArrayAdmission arrays;
-    const ScopedEnv always("RIGEXEC_BAKED_CHUNK_ALWAYS", "1");
-    const ScopedEnv verts("RIGEXEC_BAKED_CHUNK_VERTS", "5");
-    const std::string stagePath = Fixture("upstream_inputs_chunked.usda");
-    VtIntArray indices = AuthoredArray<VtIntArray>(stagePath, kJointIndices);
-    CHECK(indices.size() == 10);
-    indices[0] = 1;
-    const RigExecValueOverride input = Up(kJointIndices, VtValue(indices));
-    const UsdTimeCode time(1);
-    const std::vector<RigExecValueOverride> drag = {Up(kA1Rz, VtValue(40.0))};
-    const Authored dragged{kA1Rz, VtValue(40.0), {}};
-    const Authored repainted{kJointIndices, VtValue(indices), {}};
-
-    const UsdStageRefPtr stage = UsdStage::Open(stagePath);
-    auto evaluator = Make(stage, kLimbsRig);
-    CheckSamePose("chunked: authored",
-                  Reference(stagePath, kLimbsRig, {}, time),
-                  evaluator->Evaluate(time));
-    const RigExecBakedProgramImpl::GeomRevision *revision =
-        SkinRevision(*evaluator);
-    CHECK(revision && revision->chunked && revision->chunks.size() == 2);
-    if (!revision || !revision->chunked || revision->chunks.size() != 2) {
-        return;
-    }
-    CHECK(revision->chunks[0].key == std::vector<int>{0});
-    CHECK(revision->chunks[1].key == std::vector<int>{1});
-    CHECK(!revision->partitionStale);
-
-    evaluator->SetUpstreamInputs({input});
-    CheckSamePose("chunked: standing",
-                  Reference(stagePath, kLimbsRig, {repainted}, time),
-                  evaluator->Evaluate(time));
-    // Only LimbA1 moves.
-    evaluator->SetInteractiveOverrides(drag);
-    const RigExecRigPose moved = evaluator->Evaluate(time);
-    CheckSamePose("chunked: standing, LimbA1 moved (authored-stage reference)",
-                  Reference(stagePath, kLimbsRig, {repainted, dragged}, time),
-                  moved);
-    CheckSamePose("chunked: standing, LimbA1 moved (baked reference)",
-                  Reference(stagePath, kLimbsRig, {repainted, dragged}, time),
-                  moved);
-    revision = SkinRevision(*evaluator);
-    CHECK(revision != nullptr);
-    if (!revision) {
-        return;
-    }
-    CHECK(revision->chunks[0].key == std::vector<int>{0});
-    CHECK(revision->chunks[1].key == std::vector<int>{1});
-    CHECK(revision->partitionStale);
-    CHECK(revision->partitionTopology != revision->topology);
-    for (const RigExecBakedProgramImpl::GeomChunk &chunk : revision->chunks) {
-        CHECK(!chunk.ok);
-    }
-    // A frozen job under the same value and drag agrees.
-    {
-        const std::shared_ptr<const RigExecFrozenProgram> snapshot =
-            Freeze(*evaluator, "chunked");
-        RigExecFrameInputs inputs;
-        std::string error;
-        CHECK(RigExecSampleFrameInputs(*evaluator, time, drag,
-                                       RigExecUpstreamValuesOf({input}),
-                                       &inputs, &error));
-        CHECK(inputs.upstream == RigExecUpstreamValuesOf({input}));
-        const FrozenJob job =
-            RunSampled(*evaluator, snapshot, std::move(inputs), "chunked job");
-        CheckSamePose("chunked: frozen, standing, LimbA1 moved", moved,
-                      job.pose);
-    }
-    // Lifted: the handle matches the partition again.
-    evaluator->SetUpstreamInputs({});
-    CheckSamePose("chunked: lifted",
-                  Reference(stagePath, kLimbsRig, {dragged}, time),
-                  evaluator->Evaluate(time));
-    revision = SkinRevision(*evaluator);
-    CHECK(revision != nullptr);
-    if (!revision) {
-        return;
-    }
-    CHECK(!revision->partitionStale);
-    CHECK(revision->partitionTopology == revision->topology);
-    for (const RigExecBakedProgramImpl::GeomChunk &chunk : revision->chunks) {
-        CHECK(chunk.ok);
-    }
-    evaluator->ClearInteractiveOverrides();
-    CheckSamePose("chunked: drag lifted",
-                  Reference(stagePath, kLimbsRig, {}, time),
-                  evaluator->Evaluate(time));
-}
-
-// An upstream jointIndices naming an influence that does not exist: the
-// layout does not validate and the skin fails, passing its base through, as
-// the same array authored as a value edit fails it. (Compile refuses an
-// invalid authored default outright, so the reference edits an evaluator
-// already compiled.) Dynamic, baked and a frozen job agree; the lift
-// restores the authored skin.
-void
-TestUpstreamInvalidLayout()
-{
-    std::printf("case: invalid jointIndices\n");
-    const ArrayAdmission arrays;
-    const std::string stagePath = Fixture("upstream_inputs.usda");
-    VtIntArray indices = AuthoredArray<VtIntArray>(stagePath, kJointIndices);
-    indices[3] = 2; // MeshASkin binds two influences
-    const std::vector<RigExecValueOverride> inputs = {
-        Up(kJointIndices, VtValue(indices))};
-    const UsdTimeCode time(5);
-    const auto skinFailed = [](const RigExecRigPose &pose) {
-        for (const std::string &line : pose.diagnostics) {
-            if (line.rfind("MoverFailed", 0) == 0 &&
-                line.find("MeshASkin") != std::string::npos) {
-                return true;
-            }
-        }
-        return false;
-    };
-    {
-        const std::string what =
-            std::string("invalid jointIndices (") + "graph" + ")";
-        const UsdStageRefPtr referenceStage = UsdStage::Open(stagePath);
-        auto reference = Make(referenceStage, kLimbsRig);
-        reference->Evaluate(time);
-        {
-            UsdEditContext context(referenceStage,
-                                   referenceStage->GetSessionLayer());
-            CHECK(
-                referenceStage->GetAttributeAtPath(kJointIndices).Set(indices));
-        }
-        const RigExecRigPose expected = reference->Evaluate(time);
-        CHECK(skinFailed(expected));
-
-        const UsdStageRefPtr stage = UsdStage::Open(stagePath);
-        auto evaluator = Make(stage, kLimbsRig);
-        const RigExecRigPose authored = evaluator->Evaluate(time);
-        std::shared_ptr<const RigExecFrozenProgram> snapshot;
-        {
-            snapshot = Freeze(*evaluator, what);
-        }
-        evaluator->SetUpstreamInputs(inputs);
-        const RigExecRigPose standing = evaluator->Evaluate(time);
-        CHECK(evaluator->GetUpstreamInputPaths() == PathsOf(inputs));
-        CheckSamePose(what + ": standing", expected, standing);
-        CHECK(skinFailed(standing));
-        if (snapshot) {
-            const FrozenJob job =
-                RunJob(*evaluator, snapshot, time, inputs, what);
-            CheckSamePose(what + ": frozen", standing, job.pose);
-        }
-        evaluator->SetUpstreamInputs({});
-        const RigExecRigPose lifted = evaluator->Evaluate(time);
-        CheckSamePose(what + ": lifted", authored, lifted);
-        CHECK(!skinFailed(lifted));
-    }
-}
-
 // Painted skin weights set per frame, as a time-varying source is pulled:
 // live and a frozen job at each frame equal a stage authoring that frame's
 // array, and the jobs key apart.
@@ -2246,11 +2032,6 @@ TestPlaybackParity()
     // The solver input where it moves the pose.
     CheckPlaybackParity("solver input", limbs, kLimbsRig, 5,
                         {Up(offset, VtValue(0.5))});
-    // A layout scalar of a fixed skin layout rebuilds in both backends.
-    CheckPlaybackParity(
-        "skin elementSize", limbs, kLimbsRig, 1,
-        {Up(SdfPath("/LimbsAsset/Rig/Movers/MeshASkin.rigExec:elementSize"),
-            VtValue(1))});
     CheckPlaybackParity(
         "chain target and chain mover input",
         Example("09_PropertyMathMovers.usda"), kPropRig, 1012,
@@ -2275,70 +2056,6 @@ TestPlaybackParity()
         {Up(SdfPath("/Asset/Rig/Weights/Driven.inputs:scale"), VtValue(0.25f)),
          Up(SdfPath("/Asset/Rig/Weights/Driven.inputs:driver"),
             VtValue(0.5f))});
-}
-
-// A Token key goes through SetInputToken, once with text the file holds
-// (another skin mover authors it, so the bake interned it) and once with
-// text it does not (the reader interns it): live and playback agree.
-void
-TestAPlaybackTokenKey()
-{
-    const std::string limbs = Fixture("upstream_inputs.usda");
-    const SdfPath method(
-        "/LimbsAsset/Rig/Movers/MeshASkin.rigExec:skinningMethod");
-    const SdfPath other(
-        "/LimbsAsset/Rig/Movers/MeshBSkin.rigExec:skinningMethod");
-    const TfToken dq("dualQuaternion");
-    // Whether a token input of the file defaults to \p text.
-    const auto holds = [](const RigExecRuntimeReader &reader,
-                          const std::string &text) {
-        for (size_t i = 0; i < reader.GetInputCount(); ++i) {
-            const RigExecRuntimeInputInfo &info = reader.GetInputInfo(i);
-            if (info.type == RrInputTag::Token &&
-                reader.GetTokenText(info.defaultValue.token) == text) {
-                return true;
-            }
-        }
-        return false;
-    };
-    for (const bool held : {false, true}) {
-        const std::string what =
-            held ? "token the file holds" : "token the file does not hold";
-        const std::vector<Authored> edits =
-            held ? std::vector<Authored>{{other, VtValue(dq), {}}}
-                 : std::vector<Authored>{};
-        // At frame 6, where A1 bends LimbA1 against LimbA0, so dual
-        // quaternions and linear blending part.
-        CheckPlaybackParity(what, limbs, kLimbsRig, 6,
-                            {Up(method, VtValue(dq))}, edits, {9});
-        // The reader side: the input holds the text, by the file's id when
-        // the file holds it.
-        const UsdStageRefPtr stage = OpenAuthored(limbs, edits);
-        auto evaluator = Make(stage, kLimbsRig);
-        evaluator->Evaluate(UsdTimeCode(6));
-        const std::string file =
-            WriteBake(*evaluator, 6, held ? "token_held" : "token_new");
-        RigExecBakedPlayback play(stage, kLimbsRig,
-                                  std::make_shared<RigExecSnapshotStore>());
-        std::string error;
-        CHECK(play.Open(file, &error));
-        const RigExecRuntimeReader *reader = play.GetReaderForTesting();
-        if (!reader) {
-            continue;
-        }
-        CHECK(holds(*reader, dq.GetString()) == held);
-        size_t index = 0;
-        CHECK(reader->FindInput(method.GetString(), &index));
-        CHECK(reader->GetInputInfo(index).type == RrInputTag::Token);
-        play.SetUpstreamInputs(UpstreamList({Up(method, VtValue(dq))}));
-        CHECK(play.EvaluateAndPublishResult(UsdTimeCode(6)).ok);
-        CHECK(reader->GetTokenText(reader->GetInputValue(index).token) ==
-              dq.GetString());
-        size_t otherIndex = 0;
-        CHECK(reader->FindInput(other.GetString(), &otherIndex));
-        CHECK((reader->GetInputValue(index).token ==
-               reader->GetInputInfo(otherIndex).defaultValue.token) == held);
-    }
 }
 
 // Static SourceBacked inputs are sampled on refresh even though the binary
@@ -2544,27 +2261,8 @@ TestTheArrayPlaybackLegs()
     }
     CheckPlaybackParity("array chain base", limbs, kLimbsRig, 5,
                         {Up(kMeshAPoints, VtValue(points))});
-    VtFloatArray weights = AuthoredArray<VtFloatArray>(limbs, kJointWeights);
-    weights[0] = weights[1] = 0.5f;
-    CheckPlaybackParity("array skin weights", limbs, kLimbsRig, 5,
-                        {Up(kJointWeights, VtValue(weights))});
-    VtIntArray indices = AuthoredArray<VtIntArray>(limbs, kJointIndices);
-    indices[0] = 1;
-    indices[1] = 0;
-    CheckPlaybackParity("array skin indices", limbs, kLimbsRig, 5,
-                        {Up(kJointIndices, VtValue(indices))});
-    weights.pop_back();
-    CheckPlaybackParity("array count refused", limbs, kLimbsRig, 5,
-                        {Up(kJointWeights, VtValue(weights))});
-    indices[3] = 2;
-    CheckPlaybackParity("array invalid skin layout", limbs, kLimbsRig, 5,
-                        {Up(kJointIndices, VtValue(indices))});
-    const std::string chunked = Fixture("upstream_inputs_chunked.usda");
-    VtIntArray chunkIndices = AuthoredArray<VtIntArray>(chunked, kJointIndices);
-    chunkIndices[0] = 1;
-    CheckPlaybackParity("array chunked indices", chunked, kLimbsRig, 5,
-                        {Up(kJointIndices, VtValue(chunkIndices))});
-
+    // A skin's layout is a Build fact of the file: playback admits no
+    // layout array.
     // A genuinely Animated unweighted chain: a stage count other than the
     // compiled rig's is an invalid frame; animated skin layouts remain an
     // explicit original-export refusal.
@@ -2795,14 +2493,11 @@ TestStandingBakes()
     const std::string limbs = Fixture("upstream_inputs.usda");
     VtVec3fArray points = AuthoredArray<VtVec3fArray>(limbs, kMeshAPoints);
     points[0] += GfVec3f(0, 1, 0);
-    VtFloatArray weights = AuthoredArray<VtFloatArray>(limbs, kJointWeights);
-    weights[0] = 0.25f;
-    weights[1] = 0.75f;
     CheckStandingBake(
         "mixed upstream bake", limbs, kLimbsRig, 5,
         {Up(kA0Rz, VtValue(30.0)),
          Up(kUpstreamSpace, VtValue(Translate(1, 0, 10))),
-         Up(kMeshAPoints, VtValue(points)), Up(kJointWeights, VtValue(weights)),
+         Up(kMeshAPoints, VtValue(points)),
          Up(SdfPath("/LimbsAsset/Rig.noSuchInput"), VtValue(1.0))});
     CheckStandingBake("rest constants bake", Example("01_FkChainTail.usda"),
                       kTailRig, 1012,
@@ -3102,7 +2797,6 @@ main(int argc, char **argv)
         TestThePosedVariant();
         TestTheBakeGuard();
         TestPlaybackParity();
-        TestAPlaybackTokenKey();
         TestAStaticPlaybackKey();
         TestAnOracleBakeListsTheAttribute();
         TestStandingBakes();
@@ -3110,9 +2804,6 @@ main(int argc, char **argv)
         TestAPaintedWeightIsDropped();
         TestTheArrayRows();
         TestUpstreamChainBasePoints();
-        TestUpstreamJointWeights();
-        TestUpstreamChunkedJointIndices();
-        TestUpstreamInvalidLayout();
         TestUpstreamTimeVaryingJointWeights();
         TestUpstreamLatticeCage();
         TestABurstCarriesUpstreamArrays();

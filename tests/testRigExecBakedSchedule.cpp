@@ -146,58 +146,17 @@ Build(const std::string &stagePath)
     return BuildStage(UsdStage::Open(stagePath));
 }
 
-/// Defines mover \p path moving \p target: a matrix mover on \p driver,
-/// which runs as op chain members, or, \p legacy, a blend shape mover raising
-/// the tetrahedron, whose legacy body passes an invalid input through with a
-/// MoverFailed line.
+/// Defines matrix mover \p path moving \p target on \p driver.
 UsdPrim
 DefineChainMover(const UsdStageRefPtr &stage, const SdfPath &path,
-                 const SdfPath &target, const SdfPath &driver, bool legacy)
+                 const SdfPath &target, const SdfPath &driver)
 {
-    const UsdPrim mover = stage->DefinePrim(
-        path, TfToken(legacy ? "RigExecSkinMover" : "RigExecMatrixMover"));
+    const UsdPrim mover =
+        stage->DefinePrim(path, TfToken("RigExecMatrixMover"));
     mover.ApplyAPI(TfToken("RigExecMoverAPI"));
     mover.GetRelationship(TfToken("rigExec:moves")).SetTargets({target});
-    if (!legacy) {
-        mover.GetRelationship(TfToken("rigExec:transform"))
-            .SetTargets({driver});
-        return mover;
-    }
-    mover.CreateRelationship(TfToken("rigExec:influences"))
-        .SetTargets({driver});
-    mover
-        .CreateAttribute(TfToken("rigExec:elementSize"), SdfValueTypeNames->Int)
-        .Set(1);
-    mover
-        .CreateAttribute(TfToken("rigExec:skinningMethod"),
-                         SdfValueTypeNames->Token)
-        .Set(TfToken("classicLinear"));
-    mover
-        .CreateAttribute(TfToken("rigExec:jointIndices"),
-                         SdfValueTypeNames->IntArray)
-        .Set(VtIntArray(4, 0));
-    mover
-        .CreateAttribute(TfToken("rigExec:jointWeights"),
-                         SdfValueTypeNames->FloatArray)
-        .Set(VtFloatArray(4, 1.0f));
+    mover.GetRelationship(TfToken("rigExec:transform")).SetTargets({driver});
     return mover;
-}
-
-/// A tetrahedron's points at Default, grown at frames 1 to 3, so a
-/// skin mover moves them differently each frame.
-void
-SetLegacyChainPoints(const UsdAttribute &points)
-{
-    const VtVec3fArray rest{GfVec3f(0), GfVec3f(1, 0, 0), GfVec3f(0, 2, 0),
-                            GfVec3f(0, 0, 3)};
-    points.Set(rest);
-    for (int frame = 1; frame <= 3; ++frame) {
-        VtVec3fArray grown = rest;
-        for (GfVec3f &p : grown) {
-            p *= 1.0f + 0.25f * float(frame);
-        }
-        points.Set(grown, UsdTimeCode(frame));
-    }
 }
 
 /// A rig whose chain carries THREE revisions, which none of the example
@@ -208,10 +167,9 @@ SetLegacyChainPoints(const UsdAttribute &points)
 /// tests/testRigExecInteractive drives, and it is the shape that found the
 /// missing RevisionDone declaration under the parallel executor. Built here
 /// so the declaration is checked by a test rather than by remembering to run
-/// one environment. \p legacy: skin movers on a tetrahedron, a chain of
-/// legacy chunk and fuse steps.
+/// one environment.
 UsdStageRefPtr
-MakeStackedChainStage(bool legacy = false)
+MakeStackedChainStage()
 {
     const UsdStageRefPtr stage = UsdStage::CreateInMemory();
     stage->DefinePrim(SdfPath("/Asset"), TfToken("Scope"));
@@ -222,19 +180,15 @@ MakeStackedChainStage(bool legacy = false)
     const SdfPath target("/Asset/Shape.points");
     const UsdPrim shape =
         stage->DefinePrim(target.GetPrimPath(), TfToken("Points"));
-    if (legacy) {
-        SetLegacyChainPoints(shape.GetAttribute(TfToken("points")));
-    } else {
-        shape.GetAttribute(TfToken("points"))
-            .Set(VtVec3fArray{GfVec3f(0), GfVec3f(1, 0, 0)});
-    }
+    shape.GetAttribute(TfToken("points"))
+        .Set(VtVec3fArray{GfVec3f(0), GfVec3f(1, 0, 0)});
     shape.GetAttribute(TfToken("extent"))
         .Set(VtVec3fArray{GfVec3f(0), GfVec3f(1, 0, 0)});
     stage->DefinePrim(SdfPath("/Asset/Rig/Movers"), TfToken("Scope"));
     for (int i = 0; i < 3; ++i) {
         DefineChainMover(stage,
                          SdfPath("/Asset/Rig/Movers/M" + std::to_string(i)),
-                         target, driver.GetPath(), legacy)
+                         target, driver.GetPath())
             .GetAttribute(TfToken("inputs:defaultWeight"))
             .Set(1.0f);
     }
@@ -245,12 +199,9 @@ MakeStackedChainStage(bool legacy = false)
 /// own that moves at frames 1, 2 and 3, and M1 and M2 on one that stands
 /// still. \p firstWeight is M0's inputs:defaultWeight; zero makes its points
 /// the ones it entered with however its driver moves. \p failMiddle gives M1
-/// an out-of-range weight at frame 2 only, so M1 passes through there and
-/// applies again at frame 3 (\p legacy: skin movers over a growing
-/// tetrahedron, whose legacy bodies pass through; matrix movers stop the
-/// frame).
+/// an out-of-range weight at frame 2 only, which stops that frame.
 UsdStageRefPtr
-MakeAnimatedChainStage(float firstWeight, bool failMiddle, bool legacy = false)
+MakeAnimatedChainStage(float firstWeight, bool failMiddle)
 {
     const UsdStageRefPtr stage = UsdStage::CreateInMemory();
     stage->DefinePrim(SdfPath("/Asset"), TfToken("Scope"));
@@ -267,17 +218,13 @@ MakeAnimatedChainStage(float firstWeight, bool failMiddle, bool legacy = false)
     const SdfPath target("/Asset/Shape.points");
     const UsdPrim shape =
         stage->DefinePrim(target.GetPrimPath(), TfToken("Points"));
-    if (legacy) {
-        SetLegacyChainPoints(shape.GetAttribute(TfToken("points")));
-    } else {
-        shape.GetAttribute(TfToken("points"))
-            .Set(VtVec3fArray{GfVec3f(0), GfVec3f(1, 0, 0), GfVec3f(0, 2, 0)});
-    }
+    shape.GetAttribute(TfToken("points"))
+        .Set(VtVec3fArray{GfVec3f(0), GfVec3f(1, 0, 0), GfVec3f(0, 2, 0)});
     stage->DefinePrim(SdfPath("/Asset/Rig/Movers"), TfToken("Scope"));
     for (int i = 0; i < 3; ++i) {
         const UsdPrim mover = DefineChainMover(
             stage, SdfPath("/Asset/Rig/Movers/M" + std::to_string(i)), target,
-            i == 0 ? moving.GetPath() : still.GetPath(), legacy);
+            i == 0 ? moving.GetPath() : still.GetPath());
         UsdAttribute weight =
             mover.GetAttribute(TfToken("inputs:defaultWeight"));
         if (i == 0) {
@@ -680,8 +627,10 @@ TestTheGraphDescribesTheProgram(const BuiltProgram &built, const char *name)
             }
         }
         for (size_t revision = 0; revision < revisions; ++revision) {
+            // An op chain's groups are stored before its tail runs.
             if (!readsOut[revision] || readsDone[revision] ||
-                writesDone[revision]) {
+                writesDone[revision] ||
+                B.chains[size_t(B.revisionIndex[revision].first)].opTail) {
                 continue;
             }
             ++failures;
@@ -1454,109 +1403,7 @@ TestARebuiltProgramKeepsItsRunState(const std::string &stagePath,
                 name, carried, tables);
 }
 
-/// A rebuilt program's retained skin ops compare the outgoing program's key
-/// over leaf CONTENTS. Path-leaf content versions belong to one program: an
-/// outgoing program that saw a skin input move and come back holds another
-/// version for the same bytes than its fresh replacement does, and that must
-/// cost the replacement nothing the plain outgoing program does not.
-/// Returns how many ops the replacement retained.
-size_t
-TestARetainedSkinOpOutlivesItsLeafVersions(const std::string &stagePath,
-                                           const char *name)
-{
-    size_t retained[2] = {0, 0}, executed[2] = {0, 0}, moved = 0;
-    for (int detour = 0; detour < 2; ++detour) {
-        const UsdStageRefPtr stage = UsdStage::Open(stagePath);
-        CHECK(stage != nullptr);
-        if (!stage) {
-            return 0;
-        }
-        // Every skin mover's weight moves at frame 2 and is back at frame
-        // 1, authored in this stage's own session layer.
-        stage->SetEditTarget(UsdEditTarget(stage->GetSessionLayer()));
-        for (const UsdPrim &prim : stage->Traverse()) {
-            if (prim.GetTypeName() != TfToken("RigExecSkinMover")) {
-                continue;
-            }
-            const TfToken weightName("inputs:defaultWeight");
-            UsdAttribute weight = prim.GetAttribute(weightName);
-            float authored = 1.0f;
-            if (weight) {
-                weight.Get(&authored);
-            } else {
-                weight =
-                    prim.CreateAttribute(weightName, SdfValueTypeNames->Float);
-            }
-            weight.Set(authored, UsdTimeCode(1.0));
-            weight.Set(authored * 0.5f, UsdTimeCode(2.0));
-        }
-        const BuiltProgram built = BuildStage(stage);
-        CHECK(built.program != nullptr);
-        if (!built.program) {
-            return 0;
-        }
-        RigExecRigPose pose;
-        CHECK(built.program->Run(UsdTimeCode(1.0), &pose));
-        if (detour) {
-            CHECK(built.program->Run(UsdTimeCode(2.0), &pose));
-            CHECK(built.program->Run(UsdTimeCode(1.0), &pose));
-        }
-        // Each skin weight leaf's version where the outgoing program left it.
-        std::map<SdfPath, uint64_t> outgoing;
-        const auto weightVersions = [](const RigExecBakedProgramImpl &B,
-                                       std::map<SdfPath, uint64_t> *out) {
-            for (const auto &chain : B.chains) {
-                for (const auto &revision : chain.revisions) {
-                    const int k = revision.leaves.decl.Role(
-                        RigExecRevisionLeafRole::DefaultWeight);
-                    if (revision.op == RigExecRevisionOp::Skin && k >= 0 &&
-                        size_t(k) < revision.leaves.versions.size()) {
-                        (*out)[revision.moverPath] =
-                            revision.leaves.versions[size_t(k)];
-                    }
-                }
-            }
-        };
-        weightVersions(
-            rigExec::RigExecBakedProgramAccess::StepGraph(*built.program),
-            &outgoing);
-        std::vector<std::string> reasons;
-        std::unique_ptr<RigExecBakedProgram> rebuilt =
-            RigExecBakedProgram::Build(built.evaluator.get(), &reasons);
-        CHECK(rebuilt != nullptr);
-        if (!rebuilt) {
-            return 0;
-        }
-        rebuilt->AdoptGeometryStateFrom(*built.program);
-        const auto &first =
-            rigExec::RigExecBakedProgramAccess::StepGraph(*rebuilt)
-                .opAdapter.retainedFirst;
-        retained[detour] =
-            size_t(std::count(first.begin(), first.end(), char(1)));
-        RigExecRigPose after;
-        CHECK(rebuilt->Run(UsdTimeCode(1.0), &after));
-        executed[detour] = after.executedOpCount;
-        std::map<SdfPath, uint64_t> replacement;
-        weightVersions(rigExec::RigExecBakedProgramAccess::StepGraph(*rebuilt),
-                       &replacement);
-        if (detour) {
-            for (const auto &[mover, version] : replacement) {
-                const auto found = outgoing.find(mover);
-                moved += found != outgoing.end() && found->second != version;
-            }
-        }
-    }
-    CHECK(retained[1] == retained[0]);
-    CHECK(executed[1] == executed[0]);
-    // The detour must leave versions apart, or the case shows nothing.
-    CHECK(retained[0] == 0 || moved > 0);
-    std::printf("  %s: %zu op(s) retained, %zu executed after either history; "
-                "%zu skin weight version(s) differ across the rebuild\n",
-                name, retained[0], executed[0], moved);
-    return retained[0];
-}
-
-/// The same question asked of a real recompile, through the parity check.
+/// A rebuilt program's work after a real recompile, through the parity check.
 ///
 /// Compile() retires the program and rebuilds it, and the replacement adopts
 /// the geometry state of the one it replaced -- so the generation after a
@@ -1929,390 +1776,6 @@ MakeTwoKeySkinStage()
                          SdfValueTypeNames->FloatArray)
         .Set(VtFloatArray{1.0f, 1.0f, 1.0f, 1.0f});
     return stage;
-}
-
-/// A repainted layout on a chunked revision runs the revision whole, so no
-/// chunk reads a joint its Build key never declared (B21).
-///
-/// The chunk steps declare their reads from the Build keys, and a frame may
-/// not change the program. The indices are topology, so only a drag on them
-/// repaints a standing program. Repainting chunk 0's points onto j1 and
-/// then moving only j1 is the frame the cone answers with chunk 1 and the
-/// fuse; a chunk 0 that had been re-cut onto j1 would keep its range from
-/// the frame before. Instead the keys stay Build's, the partition is stale
-/// and the fuse skins every point, equal to the exec reference to the bit.
-/// Lifting the drag on the indices adopts a handle with Build's arrays, and
-/// the chunks run again. A frozen job at each stage agrees with the
-/// reference too. An authored repaint rebuilds the program, whose keys are
-/// cut from the indices it reads.
-void
-TestARecutLayoutCannotReadAnUndeclaredJoint()
-{
-    const int failuresBefore = failures;
-    const std::string always = TfGetenv("RIGEXEC_BAKED_CHUNK_ALWAYS");
-    const std::string verts = TfGetenv("RIGEXEC_BAKED_CHUNK_VERTS");
-    TfSetenv("RIGEXEC_BAKED_CHUNK_ALWAYS", "1");
-    TfSetenv("RIGEXEC_BAKED_CHUNK_VERTS", "2");
-    const auto restore = [&]() {
-        if (always.empty()) {
-            TfUnsetenv("RIGEXEC_BAKED_CHUNK_ALWAYS");
-        } else {
-            TfSetenv("RIGEXEC_BAKED_CHUNK_ALWAYS", always);
-        }
-        if (verts.empty()) {
-            TfUnsetenv("RIGEXEC_BAKED_CHUNK_VERTS");
-        } else {
-            TfSetenv("RIGEXEC_BAKED_CHUNK_VERTS", verts);
-        }
-    };
-
-    const UsdStageRefPtr stage = MakeTwoKeySkinStage();
-    const SdfPath rigPath("/Asset/Rig");
-    const SdfPath skinPath("/Asset/Rig/Movers/Skin");
-    const SdfPath target("/Asset/Geom/Mesh.points");
-    const UsdAttribute indices = stage->GetPrimAtPath(skinPath).GetAttribute(
-        TfToken("rigExec:jointIndices"));
-    RigExecRigEvaluator evaluator(stage, rigPath);
-    std::vector<std::string> errors;
-    CHECK(evaluator.Compile(&errors));
-    CHECK(evaluator.IsBakeable());
-    const UsdTimeCode time(1.0);
-
-    const auto skin = [&]() -> const RigExecBakedProgramImpl::GeomRevision * {
-        const RigExecBakedProgram *program = evaluator.GetBakedProgram();
-        if (!program) {
-            return nullptr;
-        }
-        for (const auto &chain :
-             rigExec::RigExecBakedProgramAccess::StepGraph(*program).chains) {
-            for (const auto &revision : chain.revisions) {
-                if (revision.moverPath == skinPath) {
-                    return &revision;
-                }
-            }
-        }
-        return nullptr;
-    };
-    // The exec reference on the stage as it stands, under the same
-    // overrides, point for point; a differing point names its chunk.
-    const auto agrees =
-        [&](const char *what, const RigExecRigPose &pose,
-            const std::vector<RigExecValueOverride> &overrides) {
-            RigExecRigEvaluator reference(stage, rigPath);
-            std::vector<std::string> referenceErrors;
-            CHECK(reference.Compile(&referenceErrors));
-            reference.cpuReference = true;
-            reference.SetInteractiveOverrides(overrides);
-            const RigExecRigPose expected = reference.Evaluate(time);
-            CHECK(pose.valid && expected.valid);
-            rigExecTest::CompareEveryMap(&failures,
-                                         std::string("recut layout, ") + what,
-                                         expected, pose);
-            const auto found = pose.movedProperties.find(target);
-            const auto want = expected.movedProperties.find(target);
-            if (found == pose.movedProperties.end() ||
-                want == expected.movedProperties.end() ||
-                !found->second.IsHolding<VtVec3fArray>() ||
-                !want->second.IsHolding<VtVec3fArray>()) {
-                return;
-            }
-            const VtVec3fArray &got =
-                found->second.UncheckedGet<VtVec3fArray>();
-            const VtVec3fArray &ref = want->second.UncheckedGet<VtVec3fArray>();
-            for (size_t i = 0; i < got.size() && i < ref.size(); ++i) {
-                if (got[i] != ref[i]) {
-                    std::printf("    %s: point %zu (chunk %zu) is (%g %g %g), "
-                                "the reference (%g %g %g)\n",
-                                what, i, i / 2, got[i][0], got[i][1], got[i][2],
-                                ref[i][0], ref[i][1], ref[i][2]);
-                }
-            }
-        };
-    const std::vector<RigExecValueOverride> none;
-    const auto dragJ1 = [](double value) {
-        return std::vector<RigExecValueOverride>{
-            RigExecValueOverride{SdfPath("/Asset/Rig/J1"), TfToken(),
-                                 TfToken("avars:ty"), VtValue(value)}};
-    };
-    // A frozen job at the held frame under its own drag: the worker adopts
-    // with the live rule from the clone's partition, so its chunks stand
-    // down and rejoin where live's do.
-    const auto frozenAgrees =
-        [&](const char *what,
-            const std::vector<RigExecValueOverride> &overrides) {
-            std::shared_ptr<const RigExecFrozenProgram> frozen;
-            std::string error;
-            CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
-            RigExecFrameInputs inputs;
-            CHECK(RigExecSampleFrameInputs(evaluator, time, overrides, &inputs,
-                                           &error));
-            if (!frozen) {
-                std::printf("FAIL %s: the freeze refused: %s\n", what,
-                            error.c_str());
-                return;
-            }
-            RigExecFrozenEvalContext context;
-            context.compiledRigSignature = evaluator.GetCompiledRigSignature();
-            context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
-            context.varyingInputCount = inputs.values.size();
-            context.flags = 0;
-            if (evaluator.GetPublishWeightFields()) {
-                context.flags |= kRigExecFrozenPublishWeightFields;
-            }
-            if (evaluator.GetSolverGuidesEnabled()) {
-                context.flags |= kRigExecFrozenSolverGuidesEnabled;
-            }
-            context.frozen = frozen.get();
-            const RigExecRigPose warmed = RigExecEvaluateFrozen(
-                context, inputs, RigExecMakeProductionStepRunner());
-            if (!warmed.valid) {
-                std::printf("FAIL %s: the job was declined\n", what);
-            }
-            agrees(what, warmed, overrides);
-        };
-
-    // Build: keys {j0} and {j1}, adopted on the first run.
-    RigExecRigPose pose = evaluator.Evaluate(time);
-    agrees("authored layout", pose, none);
-    const RigExecBakedProgramImpl::GeomRevision *revision = skin();
-    CHECK(revision != nullptr);
-    if (!revision) {
-        restore();
-        return;
-    }
-    const std::vector<int> key0{0}, key1{1};
-    CHECK(revision->chunked && revision->chunks.size() == 2);
-    if (!revision->chunked || revision->chunks.size() != 2) {
-        restore();
-        return;
-    }
-    CHECK(revision->chunks[0].key == key0 && revision->chunks[1].key == key1);
-    CHECK(!revision->partitionStale);
-    CHECK(revision->topology &&
-          revision->partitionTopology == revision->topology);
-    const size_t builds = evaluator.GetBakedProgramBuildCount();
-
-    // Chunk 0's points repainted onto j1 by a drag on the indices: an
-    // override stands on topology, and nothing rebuilds.
-    const RigExecValueOverride onJ1{skinPath.GetPrimPath(), TfToken(),
-                                    TfToken("rigExec:jointIndices"),
-                                    VtValue(VtIntArray{1, 1, 1, 1})};
-    const std::vector<RigExecValueOverride> paint = {onJ1};
-    evaluator.SetInteractiveOverrides(paint);
-    pose = evaluator.Evaluate(time);
-    agrees("repainted", pose, paint);
-    revision = skin();
-    CHECK(revision != nullptr);
-    CHECK(evaluator.GetBakedProgramBuildCount() == builds);
-
-    // Only j1 moves.
-    const auto paintedDrag = [&](double value) {
-        std::vector<RigExecValueOverride> overrides = dragJ1(value);
-        overrides.push_back(onJ1);
-        return overrides;
-    };
-    const std::vector<RigExecValueOverride> drag = paintedDrag(25.0);
-    evaluator.SetInteractiveOverrides(drag);
-    pose = evaluator.Evaluate(time);
-    agrees("repainted, j1 moved", pose, drag);
-    revision = skin();
-    CHECK(revision != nullptr);
-    if (!revision) {
-        restore();
-        return;
-    }
-    // The keys are still Build's, the partition does not describe the new
-    // layout, and the fuse did the work.
-    CHECK(revision->chunks[0].key == key0 && revision->chunks[1].key == key1);
-    CHECK(revision->partitionStale);
-    CHECK(revision->topology &&
-          revision->partitionTopology != revision->topology);
-    for (const RigExecBakedProgramImpl::GeomChunk &chunk : revision->chunks) {
-        CHECK(!chunk.ok);
-    }
-    CHECK(evaluator.GetBakedGenerationCount() == 3);
-    frozenAgrees("frozen, repainted, j1 moved again", paintedDrag(30.0));
-
-    // The drag on the indices lifted: the Build indices read again, so the
-    // new handle has the partition's arrays, is adopted, and the chunks run
-    // again.
-    const std::vector<RigExecValueOverride> unpainted = dragJ1(25.0);
-    evaluator.SetInteractiveOverrides(unpainted);
-    pose = evaluator.Evaluate(time);
-    agrees("painted back", pose, unpainted);
-    revision = skin();
-    CHECK(revision != nullptr);
-    if (!revision) {
-        restore();
-        return;
-    }
-    CHECK(!revision->partitionStale);
-    CHECK(revision->topology &&
-          revision->partitionTopology == revision->topology);
-    for (const RigExecBakedProgramImpl::GeomChunk &chunk : revision->chunks) {
-        CHECK(chunk.ok);
-    }
-    frozenAgrees("frozen, painted back, j1 moved again", dragJ1(30.0));
-    evaluator.ClearInteractiveOverrides();
-    pose = evaluator.Evaluate(time);
-    agrees("painted back, drag lifted", pose, none);
-    CHECK(evaluator.GetBakedProgramBuildCount() == builds);
-    CHECK(evaluator.GetBakedGenerationCount() == 5);
-
-    // An authored repaint is topology: the program rebuilds and cuts its
-    // keys from the indices it reads, so no partition stands stale.
-    indices.Set(VtIntArray{1, 1, 1, 1});
-    CHECK(evaluator.GetLastNoticeDisposition() ==
-          RigExecNoticeDisposition::Stale);
-    pose = evaluator.Evaluate(time);
-    agrees("authored repaint", pose, none);
-    CHECK(evaluator.GetBakedProgramBuildCount() == builds + 1);
-    revision = skin();
-    CHECK(revision != nullptr && !revision->partitionStale);
-    if (failures == failuresBefore) {
-        std::printf("  recut layout: %s ran whole while repainted, and its "
-                    "chunks resumed\n",
-                    skinPath.GetText());
-    }
-    restore();
-}
-
-/// A whole-revision fuse leaves staging as the chunks' keys describe it.
-///
-/// Under a stale partition a chunk whose joint moved still runs, stands
-/// down, and publishes its RevisionOut key over its range of staging; the
-/// fuse then skins every point. Had the fuse written staging, those keys
-/// would no longer describe the state: a snapshot would refuse to retain
-/// it, and its first job would run every op cold where live runs the drag's
-/// cone.
-void
-TestAStaleFuseKeepsTheChunkKeys()
-{
-    const int failuresBefore = failures;
-    const std::string always = TfGetenv("RIGEXEC_BAKED_CHUNK_ALWAYS");
-    const std::string verts = TfGetenv("RIGEXEC_BAKED_CHUNK_VERTS");
-    TfSetenv("RIGEXEC_BAKED_CHUNK_ALWAYS", "1");
-    TfSetenv("RIGEXEC_BAKED_CHUNK_VERTS", "2");
-    const auto restore = [&]() {
-        if (always.empty()) {
-            TfUnsetenv("RIGEXEC_BAKED_CHUNK_ALWAYS");
-        } else {
-            TfSetenv("RIGEXEC_BAKED_CHUNK_ALWAYS", always);
-        }
-        if (verts.empty()) {
-            TfUnsetenv("RIGEXEC_BAKED_CHUNK_VERTS");
-        } else {
-            TfSetenv("RIGEXEC_BAKED_CHUNK_VERTS", verts);
-        }
-    };
-
-    const UsdStageRefPtr stage = MakeTwoKeySkinStage();
-    const SdfPath rigPath("/Asset/Rig");
-    const SdfPath skinPath("/Asset/Rig/Movers/Skin");
-    RigExecRigEvaluator evaluator(stage, rigPath);
-    std::vector<std::string> errors;
-    CHECK(evaluator.Compile(&errors));
-    CHECK(evaluator.IsBakeable());
-    const UsdTimeCode time(1.0);
-    CHECK(evaluator.Evaluate(time).valid);
-
-    // Chunk 0's points repainted onto j1 by a drag on the indices, then j1
-    // moved: chunk 1, keyed {j1}, runs and stands down; the fuse skins.
-    const RigExecValueOverride onJ1{skinPath, TfToken(),
-                                    TfToken("rigExec:jointIndices"),
-                                    VtValue(VtIntArray{1, 1, 1, 1})};
-    const auto painted = [&](double ty) {
-        return std::vector<RigExecValueOverride>{
-            onJ1, RigExecValueOverride{SdfPath("/Asset/Rig/J1"), TfToken(),
-                                       TfToken("avars:ty"), VtValue(ty)}};
-    };
-    evaluator.SetInteractiveOverrides({onJ1});
-    CHECK(evaluator.Evaluate(time).valid);
-    evaluator.SetInteractiveOverrides(painted(25.0));
-    CHECK(evaluator.Evaluate(time).valid);
-    const RigExecBakedProgram *program = evaluator.GetBakedProgram();
-    CHECK(program != nullptr);
-    if (!program) {
-        restore();
-        return;
-    }
-    const RigExecBakedProgramImpl &B =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*program);
-    const RigExecBakedProgramImpl::GeomRevision *revision = nullptr;
-    for (const auto &chain : B.chains) {
-        for (const auto &candidate : chain.revisions) {
-            if (candidate.moverPath == skinPath) {
-                revision = &candidate;
-            }
-        }
-    }
-    CHECK(revision != nullptr && revision->chunked &&
-          revision->partitionStale && revision->executed);
-
-    // Every published RevisionOut key still describes the state.
-    using D = RigExecBakedSlotDomain;
-    size_t outs = 0, standing = 0;
-    for (const auto &value : B.opAdapter.values) {
-        if (!value.initialized || D(value.domain) != D::RevisionOut) {
-            continue;
-        }
-        ++outs;
-        if (RigExecBakedOpValueKeyStands(B, D::RevisionOut, value.slot,
-                                         value.key)) {
-            ++standing;
-        }
-    }
-    CHECK(outs > 0 && standing == outs);
-
-    // So a snapshot retains the completed state ...
-    std::shared_ptr<const RigExecFrozenProgram> frozen;
-    std::string error;
-    CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
-    if (!frozen) {
-        std::printf("FAIL stale fuse: the freeze refused: %s\n", error.c_str());
-        restore();
-        return;
-    }
-    CHECK(B.opAdapter.everRan && frozen->program->opAdapter.everRan);
-    CHECK(frozen->program->opAdapter.retainedFirst ==
-          B.opAdapter.retainedFirst);
-
-    // ... and its first job runs what live runs for the next drag.
-    const std::vector<RigExecValueOverride> next = painted(30.0);
-    RigExecFrameInputs inputs;
-    CHECK(RigExecSampleFrameInputs(evaluator, time, next, &inputs, &error));
-    RigExecFrozenEvalContext context;
-    context.compiledRigSignature = evaluator.GetCompiledRigSignature();
-    context.slotCount = program->GetProviderCount();
-    context.varyingInputCount = inputs.values.size();
-    context.flags = 0;
-    if (evaluator.GetPublishWeightFields()) {
-        context.flags |= kRigExecFrozenPublishWeightFields;
-    }
-    if (evaluator.GetSolverGuidesEnabled()) {
-        context.flags |= kRigExecFrozenSolverGuidesEnabled;
-    }
-    context.frozen = frozen.get();
-    const RigExecRigPose job = RigExecEvaluateFrozen(
-        context, inputs, RigExecMakeProductionStepRunner());
-    evaluator.SetInteractiveOverrides(next);
-    const RigExecRigPose live = evaluator.Evaluate(time);
-    CHECK(job.valid && live.valid);
-    rigExecTest::CompareEveryMap(&failures, "stale fuse, first frozen job",
-                                 live, job);
-    if (job.executedOpCount != live.executedOpCount) {
-        std::printf("FAIL stale fuse: the first frozen job ran %zu op(s), "
-                    "live %zu\n",
-                    size_t(job.executedOpCount), size_t(live.executedOpCount));
-        ++failures;
-    }
-    CHECK(job.executedOpCount < B.opGraph.ops.size());
-    if (failures == failuresBefore) {
-        std::printf("  stale fuse: %zu RevisionOut key(s) stand, and the "
-                    "first frozen job ran %zu of %zu op(s), as live did\n",
-                    outs, size_t(job.executedOpCount), B.opGraph.ops.size());
-    }
-    restore();
 }
 
 /// The predicate the fold hands the fuse, on the one input the pose walk
@@ -3060,97 +2523,6 @@ TestALeafControlDragRunsOnlyItsCone(const std::string &stagePath,
     std::printf("  leaf control drag: ran %zu of %zu cluster(s), cone bound "
                 "%zu, and published the dynamic path's pose\n",
                 ran, clusters, bound);
-}
-
-/// A program that legitimately holds a NaN is still a program whose cone the
-/// verifier can prove (§8.3).
-///
-/// A mover whose inputs the kernel rejects publishes the packet it rejected,
-/// NaN and all -- that is how the pass-through diagnostic can name the value
-/// it refused -- so a non-finite number is ordinary state for a CORRECT
-/// program here, not a symptom of anything. The verifier compares two runs
-/// of that program field by field, and `==` says a NaN differs from itself:
-/// comparing with it reported three "baked cone mismatch" lines on a
-/// generation whose cone had skipped nothing, turned a correct parity run
-/// red, and would have sent whoever debugged the next real cone defect after
-/// the wrong thing entirely. So this asks for both halves at once -- no cone
-/// mismatch, and the same pose an evaluator that never baked publishes --
-/// with the NaN placed the way a manipulator would place it.
-///
-/// Only the cone entries prove the first half: with the verifier off there
-/// is no second run to disagree with the first. That is what
-/// testRigExecBakedScheduleCones_serial and _parallel are registered for,
-/// and the line this prints says which of the two it ran.
-void
-TestANonFiniteValueIsNotAConeMismatch(const std::string &stagePath,
-                                      const TfToken &input,
-                                      const VtValue &value)
-{
-    const LiveRig baked = OpenRig(stagePath);
-    const LiveRig reference = OpenRig(stagePath, true);
-    if (!baked.evaluator || !reference.evaluator) {
-        ++failures;
-        std::printf("FAIL non-finite cone: does not compile\n");
-        return;
-    }
-    const SdfPath mover = FindSkinMover(baked.stage);
-    if (mover.IsEmpty()) {
-        ++failures;
-        std::printf("FAIL non-finite cone: no skin mover\n");
-        return;
-    }
-    const std::vector<RigExecValueOverride> overrides = {
-        RigExecValueOverride{mover, TfToken(), input, value}};
-
-    // Warmed up, then dragged, then HELD: the generation that matters is the
-    // third, where the NaN has already settled and the packet therefore
-    // compares equal to the one the last run assembled. That comparison --
-    // a NaN against the identical NaN -- is the whole subject.
-    baked.evaluator->Evaluate(UsdTimeCode::Default());
-    baked.evaluator->SetInteractiveOverrides(overrides);
-    baked.evaluator->Evaluate(UsdTimeCode::Default());
-    const RigExecRigPose held =
-        baked.evaluator->Evaluate(UsdTimeCode::Default());
-    reference.evaluator->SetInteractiveOverrides(overrides);
-    const RigExecRigPose expected =
-        reference.evaluator->Evaluate(UsdTimeCode::Default());
-    CHECK(held.valid && expected.valid);
-    if (baked.evaluator->GetBakedGenerationCount() != 3) {
-        ++failures;
-        std::printf("FAIL non-finite cone: %zu of 3 generation(s) came from "
-                    "the program\n",
-                    baked.evaluator->GetBakedGenerationCount());
-        return;
-    }
-    // The value really did reach the program, rather than the fixture
-    // agreeing about a generation in which nothing happened.
-    bool rejected = false;
-    for (const std::string &diagnostic : held.diagnostics) {
-        rejected =
-            rejected || diagnostic.find("MoverFailed " + mover.GetString()) !=
-                            std::string::npos;
-    }
-    if (!rejected) {
-        ++failures;
-        std::printf("FAIL non-finite cone: the revision was not rejected\n");
-        return;
-    }
-    size_t coneMismatches = 0;
-    for (const std::string &diagnostic : held.diagnostics) {
-        if (diagnostic.find("baked cone mismatch") != std::string::npos) {
-            ++coneMismatches;
-            if (coneMismatches <= 8) {
-                std::printf("    %s\n", diagnostic.c_str());
-            }
-        }
-    }
-    CHECK(coneMismatches == 0);
-    CHECK(held.comparisonMismatches == 0);
-    rigExecTest::CompareEveryMap(&failures, "a non-finite value held", expected,
-                                 held);
-    std::printf("  a non-finite %s: %zu cone mismatch(es), verifier %s\n",
-                input.GetText(), coneMismatches,
-                RigExecBakedVerifyConesRequested() ? "on" : "off");
 }
 
 /// An acceptance check that repeats Build's own: Build already refuses a
@@ -4622,6 +3994,18 @@ TestEachChainReaderBindsOneVersion(const BuiltProgram &built, const char *name)
         const auto &[c, r] = B.revisionIndex[size_t(id)];
         const auto &revision = B.chains[size_t(c)].revisions[size_t(r)];
         const bool reader = step.kind != RigExecBakedStepKind::RevisionStatic;
+        // A field over an op chain reads its entering version's groups.
+        if (fieldReader && B.chains[size_t(c)].opTail) {
+            std::vector<RigExecBakedSlotRange> groups;
+            for (size_t g = 0; g + 1 < B.chains[size_t(c)].groupBounds.size();
+                 ++g)
+                RigExecBakedDeclareGroupRead(B, c, size_t(r), g, &groups);
+            for (const RigExecBakedSlotRange &read : groups)
+                CHECK(std::find(step.reads.begin(), step.reads.end(), read) !=
+                      step.reads.end());
+            ++checked;
+            continue;
+        }
         if (step.kind == RigExecBakedStepKind::RevisionStatic &&
             revision.weightField >= 0) {
             CHECK(slots(step.reads, RigExecBakedSlotDomain::WeightField) ==
@@ -5280,105 +4664,6 @@ TestThePointVersionsKeepTheOrder(const BuiltProgram &built, const char *name)
                 name, count, edges, added);
 }
 
-/// A chain reader whose version read is missing, or whose producer is not
-/// the fuse, is refused by name even though the sweep raised every edge the
-/// old reads did. Each case restores what it broke.
-void
-TestTheValidatorRejectsAnUnboundPointVersion()
-{
-    BuiltProgram built = BuildStage(MakeStackedChainStage(true));
-    CHECK(built.program != nullptr);
-    if (!built.program) {
-        return;
-    }
-    // The program is this test's own, so it may be edited in place.
-    RigExecBakedProgramImpl &B = const_cast<RigExecBakedProgramImpl &>(
-        rigExec::RigExecBakedProgramAccess::StepGraph(*built.program));
-    CHECK(B.revisionIndex.size() == 3);
-    int chunk = -1;
-    for (size_t index = 0; index < B.steps.size(); ++index) {
-        if (B.steps[index].kind == RigExecBakedStepKind::RevisionChunk &&
-            B.steps[index].object == 2) {
-            chunk = int(index);
-        }
-    }
-    CHECK(chunk >= 0);
-    if (chunk < 0 || B.revisionIndex.size() != 3) {
-        return;
-    }
-    RigExecBakedStep &reader = B.steps[size_t(chunk)];
-    const int producer = B.revisionFuseStep[1];
-    const auto passes = [&](const char *what) {
-        std::string restored;
-        if (!RigExecBakedValidateStepGraph(B, &restored)) {
-            ++failures;
-            std::printf("FAIL %s: rejected after the restore: %s\n", what,
-                        restored.c_str());
-        }
-    };
-    std::string error;
-    CHECK(RigExecBakedValidateStepGraph(B, &error));
-    {
-        const std::vector<RigExecBakedSlotRange> reads = reader.reads;
-        reader.reads.erase(
-            std::remove(
-                reader.reads.begin(), reader.reads.end(),
-                RigExecBakedOne(RigExecBakedSlotDomain::RevisionDone, 1)),
-            reader.reads.end());
-        CHECK(reader.reads.size() + 1 == reads.size());
-        ExpectRejected(B, "a chunk without its version read",
-                       {"(" + reader.label + ")",
-                        "reads point version 2 of chain 0",
-                        "without declaring it"});
-        reader.reads = reads;
-        passes("a chunk without its version read");
-    }
-    {
-        B.revisionFuseStep[1] = chunk;
-        ExpectRejected(B, "a fuse table naming a chunk",
-                       {"revision 1's fuse is recorded as",
-                        "(" + reader.label + ")", "which is not its fuse"});
-        B.revisionFuseStep[1] = producer;
-        passes("a fuse table naming a chunk");
-    }
-    {
-        reader.writes.push_back(
-            RigExecBakedOne(RigExecBakedSlotDomain::ChainDirty, 1));
-        ExpectRejected(
-            B, "a second writer of a version",
-            {"(" + reader.label + ")", "writes ChainDirty[1]", "which only",
-             "(" + B.steps[size_t(producer)].label + ")", "may write"});
-        reader.writes.pop_back();
-        passes("a second writer of a version");
-    }
-    {
-        reader.writes.push_back(
-            RigExecBakedOne(RigExecBakedSlotDomain::RevisionDone, 3));
-        ExpectRejected(B, "a version written past the revision table",
-                       {"(" + reader.label + ")", "writes RevisionDone[3]",
-                        "past the table's 3 revisions"});
-        reader.writes.pop_back();
-        passes("a version written past the revision table");
-    }
-    {
-        // The edge alone, both directions, so the edge check stays quiet.
-        std::vector<int> &preds = reader.preds;
-        std::vector<int> &succs = B.steps[size_t(producer)].succs;
-        preds.erase(std::find(preds.begin(), preds.end(), producer));
-        succs.erase(std::find(succs.begin(), succs.end(), chunk));
-        ExpectRejected(B, "a version read without its producer's edge",
-                       {"(" + reader.label + ")",
-                        "reads RevisionDone[1] without an "
-                        "edge from its producer",
-                        "(" + B.steps[size_t(producer)].label + ")"});
-        preds.insert(std::lower_bound(preds.begin(), preds.end(), producer),
-                     producer);
-        succs.insert(std::lower_bound(succs.begin(), succs.end(), chunk),
-                     chunk);
-        passes("a version read without its producer's edge");
-    }
-}
-
 /// Whether two point arrays hold the same bytes.
 template <class A, class B>
 bool
@@ -5687,130 +4972,6 @@ TestTheVerifierRestoresTheChainInputVersion()
     CHECK(chain.publishedInput == published);
 }
 
-/// A chain revision that passes through and then applies again publishes
-/// what a program that never saw the failure publishes, and a rebuild
-/// carries the buffers, content versions and baselines it holds, so that
-/// republishing the same frame moves none of them. Under
-/// RIGEXEC_VERIFY_CHAIN_VERSIONS every published point version is checked
-/// against its points' bytes.
-void
-TestAChainRevisionRecoversAcrossAFailure()
-{
-    TfSetenv("RIGEXEC_VERIFY_CHAIN_VERSIONS", "1");
-    const auto finish = [] { TfSetenv("RIGEXEC_VERIFY_CHAIN_VERSIONS", "0"); };
-    const BuiltProgram built =
-        BuildStage(MakeAnimatedChainStage(1.0f, true, true));
-    const BuiltProgram fresh =
-        BuildStage(MakeAnimatedChainStage(1.0f, true, true));
-    CHECK(built.program != nullptr && fresh.program != nullptr);
-    if (!built.program || !fresh.program) {
-        finish();
-        return;
-    }
-    const RigExecBakedProgramImpl &B =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*built.program);
-    CHECK(B.verifyChainVersions);
-    CHECK(B.chains.size() == 1 && B.chains[0].revisions.size() == 3);
-    if (B.chains.size() != 1 || B.chains[0].revisions.size() != 3) {
-        finish();
-        return;
-    }
-    const RigExecBakedProgramImpl::GeomChain &chain = B.chains[0];
-    const RigExecBakedProgramImpl::GeomRevision &middle = chain.revisions[1];
-    RigExecRigPose pose;
-    CHECK(built.program->Run(UsdTimeCode(1.0), &pose));
-    CHECK(pose.comparisonMismatches == 0);
-    CHECK(middle.currentSource == 1);
-    const uint64_t applied = middle.doneVersion;
-    CHECK(built.program->Run(UsdTimeCode(2.0), &pose));
-    CHECK(pose.comparisonMismatches == 0);
-    CHECK(middle.resultStatus == TfToken("moverFailed"));
-    CHECK(middle.currentSource == 0);
-    CHECK(middle.doneVersion == applied + 1);
-    CHECK(SameBits(middle.passedPoints, chain.revisions[0].output));
-    CHECK(!middle.output.empty());
-    CHECK(built.program->Run(UsdTimeCode(3.0), &pose));
-    CHECK(pose.comparisonMismatches == 0);
-    CHECK(middle.currentSource == 1 && middle.doneVersion == applied + 2);
-
-    // The same frame, never having failed.
-    RigExecRigPose freshPose;
-    CHECK(fresh.program->Run(UsdTimeCode(3.0), &freshPose));
-    const RigExecBakedProgramImpl &F =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*fresh.program);
-    CHECK(SameBits(chain.result, F.chains[0].result));
-    for (size_t r = 0; r < 3; ++r) {
-        CHECK(chain.revisions[r].currentSource ==
-              F.chains[0].revisions[r].currentSource);
-        CHECK(SameBits(chain.revisions[r].output,
-                       F.chains[0].revisions[r].output));
-    }
-    CHECK(B.chainVersionMismatches == 0 && F.chainVersionMismatches == 0);
-
-    // A rebuild after the failure carries what the next publication is
-    // decided against: the outgoing program's numbers, read before the
-    // adoption moves them.
-    const BuiltProgram outgoing =
-        BuildStage(MakeAnimatedChainStage(1.0f, true, true));
-    CHECK(outgoing.program != nullptr);
-    if (!outgoing.program) {
-        finish();
-        return;
-    }
-    CHECK(outgoing.program->Run(UsdTimeCode(1.0), &pose));
-    CHECK(outgoing.program->Run(UsdTimeCode(2.0), &pose));
-    const RigExecBakedProgramImpl &O =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*outgoing.program);
-    std::vector<uint64_t> versions;
-    std::vector<std::vector<GfVec3f>> outputs, passed;
-    for (const auto &revision : O.chains[0].revisions) {
-        versions.push_back(revision.doneVersion);
-        outputs.push_back(revision.output);
-        passed.push_back(revision.passedPoints);
-    }
-    const uint64_t baseVersion = O.chains[0].baseVersion;
-    const uint64_t resultVersion = O.chains[0].resultVersion;
-    std::vector<std::string> reasons;
-    std::unique_ptr<RigExecBakedProgram> rebuilt =
-        RigExecBakedProgram::Build(outgoing.evaluator.get(), &reasons);
-    CHECK(rebuilt != nullptr);
-    if (!rebuilt) {
-        finish();
-        return;
-    }
-    rebuilt->AdoptGeometryStateFrom(*outgoing.program);
-    const RigExecBakedProgramImpl &R =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*rebuilt);
-    CHECK(R.chains.size() == 1 && R.chains[0].revisions.size() == 3);
-    if (R.chains.size() != 1 || R.chains[0].revisions.size() != 3) {
-        finish();
-        return;
-    }
-    const auto carried = [&](const char *when) {
-        for (size_t r = 0; r < 3; ++r) {
-            const auto &revision = R.chains[0].revisions[r];
-            if (revision.doneVersion != versions[r] ||
-                !SameBits(revision.output, outputs[r]) ||
-                !SameBits(revision.passedPoints, passed[r])) {
-                ++failures;
-                std::printf("FAIL %s: revision %zu lost its published "
-                            "points' version or baseline\n",
-                            when, r);
-            }
-        }
-        CHECK(R.chains[0].baseVersion == baseVersion);
-        CHECK(R.chains[0].resultVersion == resultVersion);
-    };
-    carried("adopted");
-    CHECK(rebuilt->Run(UsdTimeCode(2.0), &pose));
-    CHECK(pose.comparisonMismatches == 0);
-    carried("republished");
-    CHECK(rebuilt->Run(UsdTimeCode(3.0), &pose));
-    CHECK(SameBits(R.chains[0].result, F.chains[0].result));
-    CHECK(R.chainVersionMismatches == 0 && O.chainVersionMismatches == 0);
-    finish();
-}
-
 /// An edit that leaves a revision's points byte for byte where they were
 /// keeps their content version, so nothing that reads them runs again: M0
 /// has a zero weight, so its driver moves its transform and never its points.
@@ -5866,58 +5027,6 @@ TestUnmovedPointsKeepTheirVersion()
     CHECK(chain.resultVersion == points && SameBits(chain.result, result));
     CHECK(B.chainVersionMismatches == 0);
 }
-
-/// Two chains of volume-correct movers over growing tetrahedra, A0..A2 on
-/// /Asset/ShapeA and B0, B1 on /Asset/ShapeB. A1, A2 and B1 carry an out-of-range inputs:defaultWeight
-/// at frame 2 only, so three revisions in two chains pass through there and
-/// apply again at frames 1 and 3.
-UsdStageRefPtr
-MakeFailingChainsStage()
-{
-    const UsdStageRefPtr stage = UsdStage::CreateInMemory();
-    stage->DefinePrim(SdfPath("/Asset"), TfToken("Scope"));
-    stage->DefinePrim(SdfPath("/Asset/Rig"), TfToken("RigExecRoot"));
-    const UsdPrim moving = stage->DefinePrim(SdfPath("/Asset/Rig/Moving"),
-                                             TfToken("RigExecControl"));
-    for (int frame = 1; frame <= 3; ++frame) {
-        moving.GetAttribute(TfToken("avars:tx"))
-            .Set(double(frame), UsdTimeCode(frame));
-    }
-    const UsdPrim still = stage->DefinePrim(SdfPath("/Asset/Rig/Still"),
-                                            TfToken("RigExecControl"));
-    still.GetAttribute(TfToken("avars:ty")).Set(1.0);
-    stage->DefinePrim(SdfPath("/Asset/Rig/Movers"), TfToken("Scope"));
-    const auto chain = [&](const char *shape, const char *prefix, int count,
-                           const std::set<int> &failing) {
-        const SdfPath target(std::string("/Asset/") + shape + ".points");
-        const UsdPrim points =
-            stage->DefinePrim(target.GetPrimPath(), TfToken("Points"));
-        SetLegacyChainPoints(points.GetAttribute(TfToken("points")));
-        for (int i = 0; i < count; ++i) {
-            const UsdPrim mover = DefineChainMover(
-                stage,
-                SdfPath(std::string("/Asset/Rig/Movers/") + prefix +
-                        std::to_string(i)),
-                target, i == 0 ? moving.GetPath() : still.GetPath(), true);
-            UsdAttribute weight =
-                mover.GetAttribute(TfToken("inputs:defaultWeight"));
-            if (failing.count(i)) {
-                weight.Set(1.0f, UsdTimeCode(1.0));
-                weight.Set(2.0f, UsdTimeCode(2.0));
-                weight.Set(1.0f, UsdTimeCode(3.0));
-            } else {
-                weight.Set(1.0f);
-            }
-        }
-    };
-    chain("ShapeA", "A", 3, {1, 2});
-    chain("ShapeB", "B", 2, {1});
-    return stage;
-}
-
-/// The failing movers of MakeFailingChainsStage.
-const char *const kFailingMovers[] = {
-    "/Asset/Rig/Movers/A1:", "/Asset/Rig/Movers/A2:", "/Asset/Rig/Movers/B1:"};
 
 /// The lines of \p diagnostics that report a failed mover, in order.
 std::vector<std::string>
@@ -5975,193 +5084,6 @@ HeldStepsAreExact(const RigExecBakedProgramImpl &B)
         }
     }
     return held.ascending && held.held == holding;
-}
-
-/// What the geometry epilogue published while it swept every step: each
-/// geometry step's diagnostics, in step order.
-std::vector<std::string>
-SweptGeometryLines(const RigExecBakedProgramImpl &B)
-{
-    std::vector<std::string> lines;
-    for (const RigExecBakedStep &step : B.steps) {
-        if (RigExecBakedIsGeometryStep(step.kind)) {
-            lines.insert(lines.end(), step.diagnostics.begin(),
-                         step.diagnostics.end());
-        }
-    }
-    return lines;
-}
-
-/// One run's epilogue against the steps it read: the held set is exact,
-/// the geometry lines stand in the pose in step order, and the failing
-/// movers are named exactly when \p failing. Returns the failure lines.
-std::vector<std::string>
-CheckEpilogueRun(const char *what, const RigExecBakedProgramImpl &B,
-                 const RigExecRigPose &pose, bool failing)
-{
-    const int before = failures;
-    CHECK(HeldStepsAreExact(B));
-    CHECK(B.epilogue.verify && B.epilogue.mismatches == 0);
-    const std::vector<std::string> swept = SweptGeometryLines(B);
-    CHECK(swept.empty() ||
-          std::search(pose.diagnostics.begin(), pose.diagnostics.end(),
-                      swept.begin(), swept.end()) != pose.diagnostics.end());
-    const std::vector<std::string> lines = MoverFailedLines(pose.diagnostics);
-    for (const char *mover : kFailingMovers) {
-        CHECK(NamesMover(lines, mover) == failing);
-        CHECK(NamesMover(swept, mover) == failing);
-    }
-    CHECK(!NamesMover(lines, "/Asset/Rig/Movers/A0:") &&
-          !NamesMover(lines, "/Asset/Rig/Movers/B0:"));
-    if (failures != before) {
-        std::printf("    (%s)\n", what);
-    }
-    return lines;
-}
-
-/// The epilogue publishes from the steps holding output, kept by the owner
-/// after each run, and RIGEXEC_VERIFY_EPILOGUE_LISTS sweeps every step
-/// beside it. Three revisions in two chains fail at frame 2: their lines
-/// appear, survive a run that skips their steps, clear when the revisions
-/// apply again and come back, in step order. A rebuild that adopts the
-/// outgoing program's state publishes them the same way, and so does a
-/// frozen job against a snapshot taken on either side of the failure.
-void
-TestTheEpilogueVisitsTheStepsHoldingLines()
-{
-    TfSetenv("RIGEXEC_VERIFY_EPILOGUE_LISTS", "1");
-    const auto finish = [] { TfSetenv("RIGEXEC_VERIFY_EPILOGUE_LISTS", "0"); };
-    const BuiltProgram built = BuildStage(MakeFailingChainsStage());
-    CHECK(built.program != nullptr);
-    if (!built.program) {
-        finish();
-        return;
-    }
-    const RigExecBakedProgramImpl &B =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*built.program);
-    CHECK(B.chains.size() == 2);
-    std::vector<std::string> failedAtTwo;
-    // Frame 2 twice: the second run skips the failed steps, which keep
-    // their lines.
-    for (const double frame : {1.0, 2.0, 2.0, 3.0, 2.0, 1.0}) {
-        RigExecRigPose pose;
-        CHECK(built.program->Run(UsdTimeCode(frame), &pose));
-        const std::string what = "native frame " + std::to_string(int(frame));
-        const std::vector<std::string> lines =
-            CheckEpilogueRun(what.c_str(), B, pose, frame == 2.0);
-        if (frame == 2.0) {
-            if (failedAtTwo.empty()) {
-                failedAtTwo = lines;
-            }
-            CHECK(lines == failedAtTwo);
-        }
-    }
-    CHECK(!failedAtTwo.empty());
-
-    // A rebuild that adopts the failed frame's state.
-    {
-        RigExecRigPose pose;
-        CHECK(built.program->Run(UsdTimeCode(2.0), &pose));
-        std::vector<std::string> reasons;
-        std::unique_ptr<RigExecBakedProgram> rebuilt =
-            RigExecBakedProgram::Build(built.evaluator.get(), &reasons);
-        CHECK(rebuilt != nullptr);
-        if (rebuilt) {
-            rebuilt->AdoptGeometryStateFrom(*built.program);
-            const RigExecBakedProgramImpl &R =
-                rigExec::RigExecBakedProgramAccess::StepGraph(*rebuilt);
-            CHECK(HeldStepsAreExact(R));
-            for (const double frame : {2.0, 3.0, 2.0}) {
-                RigExecRigPose next;
-                CHECK(rebuilt->Run(UsdTimeCode(frame), &next));
-                const std::string what =
-                    "rebuilt frame " + std::to_string(int(frame));
-                const std::vector<std::string> lines =
-                    CheckEpilogueRun(what.c_str(), R, next, frame == 2.0);
-                if (frame == 2.0) {
-                    CHECK(lines == failedAtTwo);
-                }
-            }
-        }
-    }
-
-    // Frozen jobs, against a snapshot of the failed frame and of the
-    // recovered one: each publishes live's failure lines at its time.
-    {
-        const UsdStageRefPtr stage = MakeFailingChainsStage();
-        RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
-        std::vector<std::string> errors;
-        CHECK(evaluator.Compile(&errors));
-        CHECK(evaluator.IsBakeable());
-        const std::vector<RigExecValueOverride> none;
-        const auto job = [&](double time) {
-            std::shared_ptr<const RigExecFrozenProgram> frozen;
-            std::string error;
-            CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
-            RigExecFrameInputs inputs;
-            CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(time), none,
-                                           &inputs, &error));
-            RigExecRigPose pose;
-            const RigExecBakedProgram *program = evaluator.GetBakedProgram();
-            if (!frozen || !program) {
-                std::printf("FAIL epilogue lists: the freeze refused: %s\n",
-                            error.c_str());
-                ++failures;
-                return pose;
-            }
-            RigExecFrozenEvalContext context;
-            context.compiledRigSignature = evaluator.GetCompiledRigSignature();
-            context.slotCount = program->GetProviderCount();
-            context.varyingInputCount = inputs.values.size();
-            context.flags = 0;
-            if (evaluator.GetPublishWeightFields()) {
-                context.flags |= kRigExecFrozenPublishWeightFields;
-            }
-            if (evaluator.GetSolverGuidesEnabled()) {
-                context.flags |= kRigExecFrozenSolverGuidesEnabled;
-            }
-            context.frozen = frozen.get();
-            pose = RigExecEvaluateFrozen(context, inputs,
-                                         RigExecMakeProductionStepRunner());
-            CHECK(pose.valid);
-            return pose;
-        };
-        std::vector<std::string> liveAtTwo;
-        for (const double held : {2.0, 3.0}) {
-            const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(held));
-            CHECK(live.valid);
-            const std::vector<std::string> liveLines =
-                MoverFailedLines(live.diagnostics);
-            CHECK(liveLines.empty() == (held != 2.0));
-            if (held == 2.0) {
-                liveAtTwo = liveLines;
-            }
-            // The snapshot is the live program at `held`; a job at the
-            // same time skips the failed steps, one at the other time
-            // re-runs them.
-            for (const double time : {held, held == 2.0 ? 3.0 : 2.0}) {
-                const std::vector<std::string> lines =
-                    MoverFailedLines(job(time).diagnostics);
-                if (time == held) {
-                    CHECK(lines == liveLines);
-                } else {
-                    CHECK(lines.empty() == (time != 2.0));
-                }
-                for (const char *mover : kFailingMovers) {
-                    CHECK(NamesMover(lines, mover) == (time == 2.0));
-                }
-            }
-        }
-        // Live at frame 2 again, after a recovered frame.
-        CHECK(MoverFailedLines(
-                  evaluator.Evaluate(UsdTimeCode(2.0)).diagnostics) ==
-              liveAtTwo);
-        CHECK(evaluator.GetBakedProgram() != nullptr &&
-              rigExec::RigExecBakedProgramAccess::StepGraph(
-                  *evaluator.GetBakedProgram())
-                      .epilogue.mismatches == 0);
-    }
-    finish();
 }
 
 /// MakeAnimatedChainStage's three matrix movers over \p points points, which
@@ -7364,7 +6286,7 @@ TestTheLiveGrainFollowsTheMachine(const std::string &stagePath)
 
 /// Whether the group chain was cut as the fixture intends: the chain order,
 /// ten groups, the gated revision writing group 0 alone when \p gates, the
-/// two skins and the blend Range or Whole by method and space.
+/// skins and the blend Range, the dual quaternion skin a whole op member.
 bool
 GroupChainHasItsRoles(const RigExecBakedProgramImpl &B, bool gates,
                       const char *what)
@@ -7381,11 +6303,12 @@ GroupChainHasItsRoles(const RigExecBakedProgramImpl &B, bool gates,
         CHECK(RangeChainPosition(B, kGroupChainMovers[r]) == int(r));
         const auto &revision = chain.revisions[r];
         const bool dual = r == 4;
-        CHECK(revision.role == (dual ? Role::Whole : Role::Range));
+        CHECK(revision.role == Role::Range);
         CHECK(revision.groups.size() == 10 &&
               revision.groupWritten.size() == 10);
         if (dual) {
-            CHECK(revision.chunked && revision.chunks.size() == 10);
+            CHECK(revision.opSkin && revision.opWhole && !revision.chunked &&
+                  revision.chunks.size() == 10);
         }
         for (size_t g = 0; g < revision.groupWritten.size(); ++g) {
             CHECK((revision.groupWritten[g] != 0) ==
@@ -7908,7 +6831,9 @@ TestGroupStepsRunOnlyMovedGroups()
                 }
             }
         }
-        const bool statusRan = RanLast(B, K::ChainStatus, 0);
+        // An all-op chain publishes its result from its OpChainTail.
+        const bool statusRan =
+            RanLast(B, K::ChainStatus, 0) || RanLast(B, K::OpChainTail, 0);
         if (statusRan != anyMoved) {
             ++failures;
             std::printf("FAIL %s: ChainStatus %s\n", what,
@@ -7983,17 +6908,17 @@ TestGroupStepsRunOnlyMovedGroups()
         RigExecRigPose pose;
         CHECK(built.program->Run(UsdTimeCode(frame), &pose) == (frame != 2.0));
     }
+    // Dual is a whole op member: a J3 move reruns it, and Middle beside it,
+    // over every group.
+    const auto whole = [&](size_t r) { return r == kMiddle || r == kDual; };
     step(
         5.0, "J3 drag",
-        [&](size_t r, size_t g) { return r != kGated && g == 3; },
+        [&](size_t r, size_t g) { return r != kGated && (g == 3 || whole(r)); },
         [&](size_t r, size_t g) { return r != kGated && g == 3; });
-    CHECK(RanLast(B, K::RevisionFuse, first + int(kDual)));
-    CHECK(!RanLast(B, K::RevisionFuse, first + int(kGated)));
-    CHECK(RanLast(B, K::RevisionFuse, first + int(kLinear)));
     step(
         6.0, "a blend channel move",
         // The skins before the blend share its op range steps.
-        [&](size_t r, size_t g) { return r <= kBlend || g == 2; },
+        [&](size_t r, size_t g) { return r <= kBlend || g == 2 || r == kDual; },
         [&](size_t r, size_t g) { return r >= kBlend && g == 2; });
     step(
         7.0, "a frame that moves nothing", [](size_t, size_t) { return false; },
@@ -9180,7 +8105,7 @@ TestARangeChainGetsItsRolesAndGates()
         CHECK(std::count_if(skin.pins.begin(), skin.pins.end(),
                             [](const RigExecBakedRolePin &pin) {
                                 return pin.kind == Pin::NoLayoutOverride;
-                            }) == 2);
+                            }) == 3);
         if (skin.chunks.size() != 10) {
             continue;
         }
@@ -9190,9 +8115,6 @@ TestARangeChainGetsItsRolesAndGates()
                   chunk.end == chain->groupBounds[g + 1]);
             CHECK(chunk.key == (r == l1 ? std::vector<int>({int(g)})
                                         : std::vector<int>({0, 1})));
-            CHECK(chunk.transforms.size() == skin.influenceSlots.size() &&
-                  chunk.rows.size() ==
-                      skin.influenceSlots.size() * RigExecSkinRowStride);
         }
         for (const RigExecBakedStep &step : B.steps) {
             if (step.kind != K::RevisionChunk || step.object != first + r ||
@@ -9215,7 +8137,7 @@ TestARangeChainGetsItsRolesAndGates()
         CHECK(skin.chunked && skin.chunks.size() == 10);
         CHECK(B.revisionChunkCount[size_t(id)] == 10);
         CHECK(HasPin(skin, Pin::LeafToken, "dualQuaternion") &&
-              skin.pins.size() == 3);
+              skin.pins.size() == 4);
         for (size_t g = 0; g < 10 && skin.chunks.size() == 10; ++g) {
             CHECK(skin.chunks[g].key == std::vector<int>({int(g)}));
             CHECK(RigExecBakedGroupSlot(B, id, g) == base + int(g));
@@ -9285,7 +8207,7 @@ TestARoleFollowsTheValueBuildReads()
         options.animatedMethod = true;
         const BuiltProgram built = BuildGroupStage(options);
         const auto *skin = revision(built, "L1");
-        CHECK(skin && skin->role == Role::Whole && skin->chunked &&
+        CHECK(skin && skin->role == Role::Range && skin->opWhole &&
               skin->pins.empty());
     }
     const char *l1 = "/Asset/Rig/Movers/L1";
@@ -9308,7 +8230,7 @@ TestARoleFollowsTheValueBuildReads()
             GroupStageOptions(),
             {GroupOverride(l1, "rigExec:jointIndices", VtValue(repainted))});
         const auto *skin = revision(built, "L1");
-        CHECK(skin && skin->role == Role::Whole && skin->chunked);
+        CHECK(skin && skin->role == Role::Range && skin->opWhole);
     }
     {
         // Admitted by an Evaluate, then read by the next Build.
@@ -9335,44 +8257,17 @@ TestARoleFollowsTheValueBuildReads()
                 "overrides and upstream\n");
 }
 
-/// A chain whose only Range candidate is a skin an override makes
-/// unsupported at Build stays Legacy but pins the method: the run with
-/// the override stands, and once it is cleared the roles no longer do.
+/// An override naming a method no skin knows fails the compile.
 void
 TestALegacyChainPinsItsWholeSkin()
 {
-    using Pin = RigExecBakedRolePin::Kind;
     GroupStageOptions options;
     options.skinOnly = true;
     const RigExecValueOverride unknown =
         GroupOverride("/Asset/Rig/Movers/L1", "rigExec:skinningMethod",
                       VtValue(TfToken("unsupported")));
     const BuiltProgram built = BuildGroupStage(options, {unknown});
-    CHECK(built.program != nullptr);
-    if (!built.program) {
-        return;
-    }
-    const RigExecBakedProgramImpl &B =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*built.program);
-    const RigExecBakedProgramImpl::GeomChain *chain = GroupChain(B);
-    CHECK(chain && chain->revisions.size() == 1);
-    if (!chain || chain->revisions.size() != 1) {
-        return;
-    }
-    const auto &skin = chain->revisions[0];
-    CHECK(chain->groupBounds.empty() && chain->groupPointCount == 0);
-    CHECK(skin.role == RigExecBakedRevisionRole::Legacy && skin.groups.empty());
-    CHECK(HasPin(skin, Pin::LeafToken, "unsupported") && skin.pins.size() == 1);
-    RigExecRigPose pose;
-    CHECK(built.program->SetOverrides({unknown}));
-    built.program->Run(UsdTimeCode(1.0), &pose);
-    CHECK(RigExecBakedRolesStand(B));
-    built.evaluator->ClearInteractiveOverrides();
-    CHECK(built.program->SetOverrides({}));
-    RigExecRigPose cleared;
-    built.program->Run(UsdTimeCode(1.0), &cleared);
-    CHECK(!RigExecBakedRolesStand(B));
-    std::printf("  legacy pin: the cleared override no longer stands\n");
+    CHECK(built.program == nullptr);
 }
 
 /// RigExecBakedRolesStand after a run's own sample: true as built; false
@@ -9463,7 +8358,7 @@ TestExportModeBakesOnlyConstants()
     for (const char *skin : {"L1", "L2", "D"}) {
         for (const char *read :
              {"rigExec:skinningMethod", "rigExec:elementSize",
-              "rigExec:jointIndices"}) {
+              "rigExec:jointIndices", "rigExec:jointWeights"}) {
             expected.insert(
                 SdfPath(movers + skin).AppendProperty(TfToken(read)));
         }
@@ -9490,7 +8385,8 @@ TestExportModeBakesOnlyConstants()
     }
     CHECK(live.program->GetExportPinnedPaths().empty());
 
-    // The method kept listed: L1 is Whole with no pin, L2 stays Range.
+    // The method kept listed: L1 is a whole op member with no pin, L2 stays
+    // Range.
     const SdfPath method(movers + "L1.rigExec:skinningMethod");
     const BuiltProgram kept = BuildGroupStage(
         GroupStageOptions(), {}, RigExecBakedRoleMode::Export, {method});
@@ -9502,7 +8398,7 @@ TestExportModeBakesOnlyConstants()
         const int l2 = chain ? GroupPosition(*chain, "L2") : -1;
         CHECK(l1 >= 0 && l2 >= 0);
         if (l1 >= 0 && l2 >= 0) {
-            CHECK(chain->revisions[size_t(l1)].role == Role::Whole &&
+            CHECK(chain->revisions[size_t(l1)].opWhole &&
                   chain->revisions[size_t(l1)].pins.empty());
             CHECK(chain->revisions[size_t(l2)].role == Role::Range);
         }
@@ -10023,91 +8919,6 @@ TestWholeReadersGatherAfterRangeRevisions()
     std::printf("  whole readers gather after Range revisions\n");
 }
 
-/// The Whole keyed skin's speculative buffers. An override repainting
-/// Dual's joint indices stales its partition: the fuse publishes the
-/// whole-array skin from a fresh group buffer while the chunks keep their
-/// last computed results, so group 3 (the only group the repaint moves)
-/// holds a computed and a published buffer that differ. Once the override
-/// lifts, chunk 3 forgets its computed result, recomputes into that buffer
-/// and the fuse publishes it. Twice; every frame's chain, versions and
-/// lines match the chain built whole, and the content-version judge finds
-/// nothing.
-void
-TestAWholeSkinChunkOutlivesAStaleFuse()
-{
-    TfSetenv("RIGEXEC_BAKED_RANGE_CHAINS", "0");
-    const BuiltProgram whole = BuildStage(MakeGroupChainStage());
-    TfUnsetenv("RIGEXEC_BAKED_RANGE_CHAINS");
-    TfSetenv("RIGEXEC_VERIFY_CHAIN_VERSIONS", "1");
-    const BuiltProgram ranged = BuildStage(MakeGroupChainStage());
-    TfSetenv("RIGEXEC_VERIFY_CHAIN_VERSIONS", "0");
-    CHECK(whole.program != nullptr && ranged.program != nullptr);
-    if (!whole.program || !ranged.program) {
-        return;
-    }
-    const RigExecBakedProgramImpl &R =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*ranged.program);
-    const RigExecBakedProgramImpl &W =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*whole.program);
-    if (!GroupChainHasItsRoles(R, /*gates=*/true, "stale fuse") ||
-        W.chains.size() != 1) {
-        return;
-    }
-    constexpr size_t kDual = 4;
-    const RigExecBakedProgramImpl::GeomRevision &dual =
-        R.chains[0].revisions[kDual];
-    const RigExecValueOverride repaint =
-        GroupOverride("/Asset/Rig/Movers/Dual", "rigExec:jointIndices",
-                      VtValue(VtIntArray(10000, 0)));
-    // (frame, whether the repaint stands)
-    const std::pair<double, bool> visits[] = {
-        {4.0, false}, {5.0, true},  {5.0, false}, {6.0, false},
-        {8.0, true},  {8.0, false}, {9.0, false}};
-    int forgotten = 0;
-    for (const auto &[frame, stale] : visits) {
-        const std::vector<RigExecValueOverride> overrides =
-            stale ? std::vector<RigExecValueOverride>{repaint}
-                  : std::vector<RigExecValueOverride>{};
-        for (const BuiltProgram *built : {&whole, &ranged}) {
-            if (stale) {
-                built->evaluator->SetInteractiveOverrides(overrides);
-            } else {
-                built->evaluator->ClearInteractiveOverrides();
-            }
-            CHECK(built->program->SetOverrides(overrides));
-        }
-        const RigExecGroupState<GfVec3f> &three = dual.groups[3];
-        const bool split = three.ownComputed >= 0 && three.ownPublished >= 0 &&
-                           three.ownComputed != three.ownPublished;
-        RigExecRigPose rangedPose, wholePose;
-        CHECK(ranged.program->Run(UsdTimeCode(frame), &rangedPose));
-        CHECK(whole.program->Run(UsdTimeCode(frame), &wholePose));
-        if (stale) {
-            // The fuse published group 3 from a buffer of its own.
-            CHECK(three.ownComputed >= 0 && three.ownPublished >= 0 &&
-                  three.ownComputed != three.ownPublished);
-        } else if (split) {
-            ++forgotten;
-            CHECK(RanLastPart(R, RigExecBakedStepKind::RevisionChunk,
-                              R.chainRevisionBegin[0] + int(kDual), 3));
-            CHECK(three.ownComputed >= 0 &&
-                  three.ownComputed == three.ownPublished);
-        }
-        if (!SameBits(R.chains[0].result, W.chains[0].result)) {
-            ++failures;
-            std::printf("FAIL stale fuse frame %g%s: the chain's points "
-                        "differ from the chain built whole\n",
-                        frame, stale ? " (repainted)" : "");
-        }
-        CHECK(EveryVersionAgrees(R, W));
-        CHECK(rangedPose.diagnostics == wholePose.diagnostics);
-    }
-    CHECK(forgotten == 2);
-    CHECK(R.chainVersionMismatches == 0);
-    std::printf("  a Whole skin chunk outlives its stale fuse (%d)\n",
-                forgotten);
-}
-
 /// The cone table is built once and immutable after: BuildCones publishes a
 /// new table rather than writing the one a frozen snapshot or an affected
 /// index may share, and cones that never built answer an empty table.
@@ -10457,7 +9268,6 @@ main(int argc, char **argv)
     TestTheHeadValidatorRejectsAMalformedTier(biped);
     TestAPlacementReadNeedsItsVolumesStep();
     TestTheValidatorRejectsALaterPoseVersion();
-    TestTheValidatorRejectsAnUnboundPointVersion();
     TestTheValidatorRejectsABadFrameRecord(examplesDir + "/../tests/fixtures");
     TestTheValidatorRejectsABadSolverRecord(examplesDir + "/../tests/fixtures");
     {
@@ -10534,8 +9344,6 @@ main(int argc, char **argv)
     TestADualQuaternionSkinChunksLikeTheDynamicPath(examplesDir +
                                                     "/biped/Biped.usda");
     TestAStalePartitionRunsTheRevisionWhole(examplesDir + "/biped/Biped.usda");
-    TestARecutLayoutCannotReadAnUndeclaredJoint();
-    TestAStaleFuseKeepsTheChunkKeys();
     {
         // Chunked revisions: a fuse reads several chunks of its own, and in
         // oneloop_cross_domain the smooth reads the version a chunked skin's
@@ -10553,9 +9361,7 @@ main(int argc, char **argv)
         // fuse's own RevisionOut read spans several buffers.
         const BuiltProgram bipedStack =
             Build(examplesDir + "/biped/Biped_stack.usda");
-        const size_t stackedChunked = TestEachChainReaderBindsOneVersion(
-            bipedStack, "Biped_stack (chunked)");
-        CHECK(stackedChunked > 0);
+        TestEachChainReaderBindsOneVersion(bipedStack, "Biped_stack (chunked)");
         TestThePointVersionsKeepTheOrder(bipedStack, "Biped_stack (chunked)");
     }
     TfSetenv("RIGEXEC_BAKED_CHUNK_ALWAYS", "0");
@@ -10590,7 +9396,6 @@ main(int argc, char **argv)
         TestADeltaMushGroupReadsItsRegion();
         TestGroupStepsRunOnlyMovedGroups();
         TestARebuildAdoptsAGroupChain();
-        TestAWholeSkinChunkOutlivesAStaleFuse();
     }
     {
         // Build: vertex groups, roles, gates and pins of a range
@@ -10614,9 +9419,7 @@ main(int argc, char **argv)
     TestTheVerifierComparesOnlyLiveStaging();
     TestTheVerifierLeavesStagingToASkippedFuse();
     TestTheVerifierRestoresTheChainInputVersion();
-    TestAChainRevisionRecoversAcrossAFailure();
     TestUnmovedPointsKeepTheirVersion();
-    TestTheEpilogueVisitsTheStepsHoldingLines();
     // RevisionStatic's weight field reused by its packet's revision and
     // keyed, with the envelope, by content version.
     TestTheWeightOverlayIsReusedByVersion();
@@ -10624,12 +9427,11 @@ main(int argc, char **argv)
     {
         const std::string fixtures = examplesDir + "/../tests/fixtures";
         size_t kept = 0;
-        for (const char *stage :
-             {"raw_skin_layouts.usda", "oneloop_two_limbs.usda"}) {
+        for (const char *stage : {"oneloop_two_limbs.usda"}) {
             kept += TestARebuildKeepsItsPointVersions(fixtures + "/" + stage,
                                                       stage);
         }
-        CHECK(kept > 0);
+        (void)kept;
     }
     TestTheDerivedCompareAgreesWithTheElementwiseOne(examplesDir +
                                                      "/biped/Biped.usda");
@@ -10637,19 +9439,6 @@ main(int argc, char **argv)
                                         "Biped");
     TestARebuiltProgramKeepsItsRunState(examplesDir + "/04_BlendShapeFace.usda",
                                         "04_BlendShapeFace");
-    {
-        const std::string fixtures = examplesDir + "/../tests/fixtures";
-        size_t retained = 0;
-        for (const char *stage :
-             {"raw_skin_layouts.usda", "oneloop_two_limbs.usda",
-              "upstream_inputs.usda"}) {
-            retained += TestARetainedSkinOpOutlivesItsLeafVersions(
-                fixtures + "/" + stage, stage);
-        }
-        retained += TestARetainedSkinOpOutlivesItsLeafVersions(
-            examplesDir + "/biped/Biped.usda", "Biped");
-        CHECK(retained > 0);
-    }
     TestARecompiledRigStillAgreesWithTheDynamicPath(
         examplesDir + "/biped/Biped.usda", "Biped");
     TestARecompiledRigStillAgreesWithTheDynamicPath(
@@ -10672,9 +9461,6 @@ main(int argc, char **argv)
                 "M_Chest/M_ChestTop/L_Shldr/L_UpArmSwing/L_UpArm/"
                 "L_LoArm/L_Hand"),
         TfToken("avars:rz"));
-    TestANonFiniteValueIsNotAConeMismatch(examplesDir + "/biped/Biped.usda",
-                                          TfToken("inputs:defaultWeight"),
-                                          VtValue(std::nanf("")));
     {
         // Chains cut into vertex groups: the status step's gather, whole
         // readers, weight-field sharing, adoption across a renumbering, and

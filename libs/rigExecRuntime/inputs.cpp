@@ -1264,7 +1264,6 @@ RrEffectiveInputMemo(const RrProgram *program, uint32_t stepIndex,
         return true;
     }
     const RigExecWireRevision *owner = nullptr;
-    bool layout = false;
     if (step.kind == RigExecWireStepKind::RevisionStatic && step.object >= 0) {
         const auto &id = program->geometry->revisionIndex[size_t(step.object)];
         owner = &program->geometry->chains[size_t(id.first)]
@@ -1274,26 +1273,9 @@ RrEffectiveInputMemo(const RrProgram *program, uint32_t stepIndex,
         owner = program->geometry->chains[size_t(id.first)]
                     .derived[size_t(id.second)]
                     .revision.get();
-    } else if (step.kind == RigExecWireStepKind::SkinTopology &&
-               step.object >= 0) {
-        layout = true;
-        const size_t index = size_t(step.object);
-        if (index < program->geometry->revisionIndex.size()) {
-            const auto &id = program->geometry->revisionIndex[index];
-            owner = &program->geometry->chains[size_t(id.first)]
-                         .revisions[size_t(id.second)];
-        } else {
-            const auto &id =
-                program->geometry
-                    ->derivedIndex[index -
-                                   program->geometry->revisionIndex.size()];
-            owner = program->geometry->chains[size_t(id.first)]
-                        .derived[size_t(id.second)]
-                        .revision.get();
-        }
     }
     if (owner) {
-        sites(layout ? owner->layoutLeafSites : owner->leafSites);
+        sites(owner->leafSites);
         return true;
     }
     // An op chain's head looks up every member revision's own inputs.

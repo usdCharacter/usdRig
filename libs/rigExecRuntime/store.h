@@ -999,11 +999,6 @@ bool RrGeometryRevisionDecisionForTesting(const RrProgram *program,
 bool RrGeometryRangeRoleForTesting(const RrProgram *program,
                                    const std::string &moverPath,
                                    bool *rangeRole, bool *ownSource);
-/// Test-only: whether the last Execute's layout of mover \p moverPath's
-/// chain revision is the one Open expanded from the file. False when no
-/// chain revision moves for it, or it has no layout.
-bool RrGeometrySkinLayoutIsOpenForTesting(const RrProgram *program,
-                                          const std::string &moverPath);
 bool RrWeightSizeScratch(RrProgram *program, std::string *error);
 /// Classifies the file's property chains and sizes the publish entries.
 /// Runs after the reads are bound.
@@ -1149,7 +1144,6 @@ void RrPropertyBegin(RrProgram *program);
 void RrPropertyPublish(RrProgram *program);
 void RrPropertyPublishFinished(RrProgram *program,
                                const std::vector<char> &finished);
-bool RrRunTopologyHead(RrProgram *program, size_t revision);
 bool RrRunPropertyChains(RrProgram *program,
                          std::vector<std::string> *poseDiagnostics);
 

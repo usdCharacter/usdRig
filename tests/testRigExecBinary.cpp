@@ -194,7 +194,8 @@ _HasRevision(const fb::RigExecWireFile *file)
 }
 
 // Revision ops on a real bake: 10 and 11 stay reserved and 19 is past the
-// last op, so each is refused naming the op.
+// last op, so each is refused naming the revision (its op, or the op lookups
+// that read it).
 static void
 TestWrinkleWireExtensions(const std::vector<uint8_t> &bytes)
 {
@@ -205,7 +206,7 @@ TestWrinkleWireExtensions(const std::vector<uint8_t> &bytes)
     }
     int refused = 0;
     for (const uint8_t op : {10, 11, 19}) {
-        const bool named = _Refused(_WithOp(*file, op), "revision op");
+        const bool named = _Refused(_WithOp(*file, op), "revision");
         CHECK(named);
         refused += named ? 1 : 0;
     }
@@ -1572,62 +1573,6 @@ TestAffineFrameRecords()
     }
     std::printf("affine frame records: %zu provider ops, format 21 only\n",
                 file->providerProgram->ops.size());
-}
-
-// tests/fixtures/raw_skin_layouts.usda baked at time 1: three skin layouts
-// the sparse form cannot hold are stored raw, two sparse, each against the
-// program's own arrays; two bakes are identical, and the file writes back
-// to its bytes.
-static void
-TestRawSkinLayoutBake()
-{
-    const std::string fixture =
-        (std::filesystem::path(RIGEXEC_EXAMPLES_DIR) / ".." / "tests" /
-         "fixtures" / "raw_skin_layouts.usda")
-            .string();
-    const UsdStageRefPtr stage = UsdStage::Open(fixture);
-    CHECK(stage);
-    if (!stage) {
-        return;
-    }
-    const SdfPath rigPath = FindRig(stage);
-    std::vector<uint8_t> first;
-    _BinaryCompareStats stats;
-    const int failuresBefore = failures;
-    bool same = false;
-    for (int pass = 0; pass < 2; ++pass) {
-        RigExecRigEvaluator evaluator(stage, rigPath);
-        RigExecBakeOpts opts;
-        opts.time = 1.0;
-        RigExecBakeResult result;
-        std::string error;
-        const bool baked =
-            RigExecBakeToBinary(evaluator, opts, &result, &error);
-        CHECK(baked);
-        if (!baked) {
-            std::printf("raw skin layouts bake diagnostic: %s\n",
-                        error.c_str());
-            return;
-        }
-        if (pass == 1) {
-            same = result.bytes == first;
-            CHECK(same);
-            continue;
-        }
-        first = result.bytes;
-        const std::unique_ptr<_BinaryFile> file =
-            _BinaryCompareProgram(evaluator, result.bytes, fixture, &stats);
-        CHECK(file);
-        std::vector<uint8_t> rewritten;
-        CHECK(file && RigExecFormatWrite(*file, &rewritten, &error) &&
-              rewritten == result.bytes);
-    }
-    std::printf("raw skin layouts: %zu topologies, %zu of them raw; %zu "
-                "bytes, %s; %d failures\n",
-                stats.topologies, stats.rawTopologies, first.size(),
-                same ? "two bakes identical" : "BAKES DIFFER",
-                failures - failuresBefore);
-    CHECK(stats.topologies == 5 && stats.rawTopologies == 3);
 }
 
 // Two transform constraints whose envelopes no mover binds: a StaticWeight
@@ -3460,8 +3405,9 @@ TestGroupRolesBake()
     const std::set<SdfPath> &pinned = baked->GetExportPinnedPaths();
     for (const std::string &name :
          {linearAt + "rigExec:skinningMethod", linearAt + "rigExec:elementSize",
-          linearAt + "rigExec:jointIndices", dualAt + "rigExec:skinningMethod",
-          dualAt + "rigExec:elementSize", dualAt + "rigExec:jointIndices",
+          linearAt + "rigExec:jointIndices", linearAt + "rigExec:jointWeights",
+          dualAt + "rigExec:skinningMethod", dualAt + "rigExec:elementSize",
+          dualAt + "rigExec:jointIndices", dualAt + "rigExec:jointWeights",
           defaultWeight}) {
         const bool constant = _HoldsConstant(*file, name);
         if (!constant) {
@@ -3473,14 +3419,6 @@ TestGroupRolesBake()
     }
     for (const SdfPath &path : pinned) {
         CHECK(!_ListsInput(*file, path.GetString()));
-    }
-    for (const std::string &name :
-         {linearAt + "rigExec:jointWeights", dualAt + "rigExec:jointWeights"}) {
-        const bool listed = _ListsInput(*file, name);
-        if (!listed) {
-            std::printf("  group roles bake: %s is not listed\n", name.c_str());
-        }
-        CHECK(listed);
     }
     const fb::RigExecWireValue *method =
         _SlotDefault(*file, linearAt + "rigExec:skinningMethod");
@@ -3494,10 +3432,7 @@ TestGroupRolesBake()
     const fb::RigExecWireValue *zero = _SlotDefault(*file, defaultWeight);
     CHECK(zero && zero->tag == fb::InputTag::Float &&
           zero->bits == _BinaryBits(0.0f));
-    CHECK(linear.jointIndicesSlot >= 0 &&
-          uint64_t(linear.jointIndicesSlot) >= uint64_t(file->listedInputs));
-    CHECK(linear.jointWeightsSlot >= 0 &&
-          uint64_t(linear.jointWeightsSlot) < uint64_t(file->listedInputs));
+    CHECK(linear.jointIndicesSlot < 0 && linear.jointWeightsSlot < 0);
 
     // The edits, each refused by the validator.
     int refused = 0;
@@ -3579,8 +3514,8 @@ TestGroupRolesBake()
 // input stay listed, so the export program rests no Range role or gate on
 // them, and only that one changes. With the classicLinear skin's
 // skinningMethod admitted upstream before the bake, the bake succeeds and
-// reports it, the file lists it, and holds that skin Whole (chunked, its
-// fuse's G groups more) with its layout reads listed, while the gate
+// reports it, the file lists it, and holds that skin a whole op member
+// with its layout reads listed, while the gate
 // stands; the upstream input stands again after the bake. With a
 // presentation naming the weight's defaultWeight, the file lists it and the
 // matrix mover writes every group, while the skin stays a Range Skin.
@@ -3631,9 +3566,8 @@ TestExportKeepSetBake()
             const size_t c = size_t(at.chain);
             const fb::RigExecWireRevision &skin =
                 file->geometry->chains[c].revisions[size_t(at.linear)];
-            CHECK(skin.chunked && !RigExecFormatIsRangeRevision(skin));
-            CHECK(_RevisionChunkCount(*file, c, at.linear) ==
-                  skin.chunks.size() + at.groups);
+            CHECK(RigExecFormatIsRangeRevision(skin) && skin.wholeRole &&
+                  !skin.chunked);
             CHECK(_ListsInput(*file, method));
             CHECK(_ListsInput(*file, linearAt + "rigExec:elementSize"));
             CHECK(_ListsInput(*file, linearAt + "rigExec:jointIndices"));
@@ -4015,11 +3949,11 @@ TestBake(const std::string &fixture, const std::vector<double> &tableFrames,
                     stats.droppedEntries, stats.samples, stats.bases,
                     stats.propertyChains, stats.fieldFacts, failed);
         std::printf("  array inputs: %zu (%zu live rows, %zu rest rows, %zu "
-                    "blend samples, %zu layout pairs, %zu chain bases, %zu "
+                    "blend samples, %zu chain bases, %zu "
                     "painted arrays, %zu oracle points)\n",
                     stats.arrayInputs, stats.arrayRows, stats.arrayRestRows,
-                    stats.arrayBlendSamples, stats.arrayLayouts,
-                    stats.arrayBases, stats.arrayPainted, stats.arrayOracle);
+                    stats.arrayBlendSamples, stats.arrayBases,
+                    stats.arrayPainted, stats.arrayOracle);
         if (failed == 0) {
             ++compareRows;
         }
@@ -4307,7 +4241,6 @@ main(int argc, char **argv)
     TestComputedChainBake();
     TestRangeChainBake();
     TestPhaseBindingBakes();
-    TestRawSkinLayoutBake();
     TestExtendedDeformerSettingsBake();
     TestAffineFrameRecords();
     TestEnumeratedReadThroughPropertyResult();

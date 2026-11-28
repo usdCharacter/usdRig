@@ -149,19 +149,6 @@ SkinWholeTransforms(const typename Math::Mat4 *transforms, size_t count,
     return view;
 }
 
-/// A chunk's own table: its rows stand only on the SIMD path, as the
-/// chunk views both front ends already spell them.
-template <class Math>
-SkinTransformsViewT<Math>
-SkinChunkTransforms(const typename Math::Mat4 *transforms, size_t count,
-                    const float *rows, bool rowsDerived, bool useSimd,
-                    const typename Math::ScaledDualQuat *palette,
-                    size_t paletteSize)
-{
-    return SkinWholeTransforms<Math>(
-        transforms, count, rows, rowsDerived && useSimd, palette, paletteSize);
-}
-
 /// The layout \p packet and \p transforms describe over \p pointCount
 /// points: the topology's arrays when the packet carries a handle, else
 /// the packet's own.
@@ -474,71 +461,6 @@ SkinRange(const SkinPacketView &packet, bool fullStrength,
     return true;
 }
 
-/// A vertex group's skin: the group's part of the layout skinned from
-/// \p in into \p out (distinct buffers), then the envelope blended back
-/// over the group unless at full strength. The layout's shape is the
-/// only check here; the caller validated it whole.
-template <class Math>
-bool
-ApplySkinGroupRange(const SkinPacketView &packet, bool fullStrength,
-                    const float *envelope,
-                    const SkinTransformsViewT<Math> &view,
-                    const typename Math::Vec3f *in, size_t count, size_t begin,
-                    size_t end, bool useSimd, typename Math::Vec3f *out)
-{
-    if (begin > end || end > count || (end > begin && (!in || !out))) {
-        return false;
-    }
-    const size_t n = end - begin;
-    const SkinLayoutViewT<Math> layout =
-        SkinLayoutForPacket<Math>(packet, view, count);
-    if (layout.elementSize < 1 ||
-        layout.indexCount != count * layout.elementSize ||
-        (!packet.hasTopology && packet.weightCount != packet.indexCount)) {
-        return false;
-    }
-    const SkinLayoutViewT<Math> part =
-        skin_detail::SkinLayoutPart<Math>(layout, begin, end);
-    if (packet.method == kSkinMethodClassicLinear) {
-        if (useSimd) {
-            Math::ApplyLinearBlendSkinSimd(in, out, part, view.rows);
-        } else {
-            for (size_t i = 0; i < n; ++i) {
-                out[i] = Math::ToFloat(
-                    ApplyLinearBlendSkinPoint(Math::ToDouble(in[i]), part, i));
-            }
-        }
-    } else if (packet.method == kSkinMethodDualQuaternion) {
-        using ScaledDualQuat = typename Math::ScaledDualQuat;
-        std::vector<ScaledDualQuat> local;
-        const ScaledDualQuat *palette = view.palette;
-        size_t paletteSize = view.paletteSize;
-        if (!palette) {
-            local = RigExecSkinDualQuatPaletteKernel<typename Math::Vec3f,
-                                                     typename Math::Vec3d>(
-                layout.transforms, layout.transformCount);
-            palette = local.data();
-            paletteSize = local.size();
-        }
-        if (!RigExecApplyDualQuatSkinKernel<typename Math::Vec3f,
-                                            typename Math::Vec3d>(
-                in, out, part, palette, paletteSize)) {
-            return false;
-        }
-    } else {
-        return false;
-    }
-    if (!fullStrength) {
-        if (!envelope) {
-            return false;
-        }
-        for (size_t k = 0; k < n; ++k) {
-            out[k] = RigExecBlendEnvelope(in[k], out[k], envelope[begin + k]);
-        }
-    }
-    return true;
-}
-
 /// Narrows and splits a folded table for the packet's method, once per
 /// run rather than once per range: the dual-quaternion palette, or the
 /// narrowed rows on the SIMD path; the other form is let go.
@@ -551,55 +473,6 @@ FoldSkinTransformForms(int method, const typename Math::Mat4 *influences,
     RigExecFoldSkinMatricesKernel<typename Math::Vec3f, typename Math::Vec3d>(
         method == kSkinMethodDualQuaternion, influences, count, useSimd, rows,
         palette);
-}
-
-/// Copies a chunk's own influences out of the matrices \p matrixAt
-/// resolves per key position (null skips the entry, as a slot with no
-/// provider does), keeping the narrowed and split forms beside them.
-/// Only the key's entries move; entries outside it stay identity, and a
-/// range reaches an entry only through its own vertices' indices.
-/// Returns through \p keyChanged whether any entry moved.
-template <class Math, class Key, class MatrixAt>
-void
-GatherSkinChunkTransforms(int method, const Key &key, MatrixAt &&matrixAt,
-                          std::vector<typename Math::Mat4> *transforms,
-                          std::vector<float> *rows,
-                          std::vector<typename Math::ScaledDualQuat> *palette,
-                          bool *keyChanged)
-{
-    using Mat4 = typename Math::Mat4;
-    const bool dualQuat = method == kSkinMethodDualQuaternion;
-    const size_t count = transforms->size();
-    const bool splitAlready = palette->size() == count + 1;
-    for (const int position : key) {
-        if (position < 0 || size_t(position) >= count) {
-            continue;
-        }
-        const Mat4 *matrix = matrixAt(position);
-        if (!matrix) {
-            continue;
-        }
-        if ((*transforms)[size_t(position)] == *matrix) {
-            continue;
-        }
-        (*transforms)[size_t(position)] = *matrix;
-        *keyChanged = true;
-        if (size_t(position) * kSkinRowStride < rows->size()) {
-            Math::NarrowSkinRows(*matrix,
-                                 &(*rows)[size_t(position) * kSkinRowStride]);
-        }
-        if (splitAlready) {
-            (*palette)[size_t(position)] =
-                RigExecScaledDualQuatFromMatrixKernel<typename Math::Vec3f,
-                                                      typename Math::Vec3d>(
-                    *matrix);
-        }
-    }
-    if (dualQuat && !splitAlready) {
-        *palette = RigExecSkinDualQuatPaletteKernel<typename Math::Vec3f,
-                                                    typename Math::Vec3d>(
-            transforms->data(), count);
-    }
 }
 
 /// A layout built from its three authored arrays: its point count when

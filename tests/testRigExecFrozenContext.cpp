@@ -502,16 +502,9 @@ TestSamplerMatchesLiveReads()
     CHECK(moverWeight->Get<float>() == stageWeight);
     CHECK(moverEnabled->Get<bool>() == stageEnabled);
     CHECK(moverMethod->Get<TfToken>() == stageMethod);
-    // And the skin's layout leaves travel beside the values (one chain
-    // revision), excluded from the digest; its assembly leaves leave the
-    // three layout reads empty, which the handle answers on the worker.
+    // An op skin carries no layout leaves: its layout is a Build fact.
     CHECK(inputs.layoutLeaves.size() == 1);
-    CHECK(inputs.layoutLeaves[0].size() == 3);
-    if (inputs.layoutLeaves[0].size() == 3) {
-        CHECK(inputs.layoutLeaves[0][0].IsHolding<VtIntArray>());
-        CHECK(inputs.layoutLeaves[0][1].IsHolding<VtFloatArray>());
-        CHECK(inputs.layoutLeaves[0][2].IsHolding<int>());
-    }
+    CHECK(inputs.layoutLeaves[0].empty());
     CHECK(inputs.revisionLeaves.size() == 1);
     CHECK(!inputs.revisionLeaves[0].empty());
     CHECK(inputs.overrides.empty());
@@ -4085,7 +4078,7 @@ TestStaticLeavesFollowEdits()
     const int weightKey =
         skin.leaves.decl.Role(RigExecRevisionLeafRole::DefaultWeight);
     const int layoutWeights =
-        skin.layoutLeaves.decl.Role(RigExecRevisionLeafRole::JointWeights);
+        skin.leaves.decl.Role(RigExecRevisionLeafRole::JointWeights);
     // A provider leaf a step reads (the ladder's rest channel): Build prunes
     // the leaves of rest:tz and the other rest avars, which no step reads.
     const SdfPath restTzPath("/Asset/Rig/AlongX.rest:space");
@@ -4191,7 +4184,7 @@ TestStaticLeavesFollowEdits()
     const VtValue authoredWeight = leafAt(at2.revisionLeaves, weightKey);
     CHECK(authoredWeight.IsHolding<float>() &&
           authoredWeight.UncheckedGet<float>() == 1.0f);
-    const VtValue authoredWeights = leafAt(at2.layoutLeaves, layoutWeights);
+    const VtValue authoredWeights = leafAt(at2.revisionLeaves, layoutWeights);
     CHECK(authoredWeights.IsHolding<VtFloatArray>());
     if (!authoredWeights.IsHolding<VtFloatArray>()) {
         return;
@@ -4224,11 +4217,11 @@ TestStaticLeavesFollowEdits()
     paint.value = VtValue(painted);
     const RigExecFrameInputs overridden = sample(UsdTimeCode(2.0), {paint}, {});
     CHECK(RigExecBakedHeadValueSame(
-        leafAt(overridden.layoutLeaves, layoutWeights), VtValue(painted)));
+        leafAt(overridden.revisionLeaves, layoutWeights), VtValue(painted)));
     CHECK(digest(overridden) != digest2);
     const RigExecFrameInputs released = sample(UsdTimeCode(2.0), {}, {});
     CHECK(RigExecBakedHeadValueSame(
-        leafAt(released.layoutLeaves, layoutWeights), authoredWeights));
+        leafAt(released.revisionLeaves, layoutWeights), authoredWeights));
     CHECK(digest(released) == digest2);
 
     // A value edit reaches the next sample: a new table, the edited value,
@@ -4252,7 +4245,7 @@ TestStaticLeavesFollowEdits()
               .Set(painted));
     const RigExecFrameInputs repainted = sample(UsdTimeCode(2.0), {}, {});
     CHECK(RigExecBakedHeadValueSame(
-        leafAt(repainted.layoutLeaves, layoutWeights), VtValue(painted)));
+        leafAt(repainted.revisionLeaves, layoutWeights), VtValue(painted)));
 
     // One time sample over the default: every numeric time reads it and
     // Default reads the default, so a table stands per Default-ness. A
@@ -8944,7 +8937,7 @@ Test9MeshWarmsBitIdentical()
     CHECK(!at3.HasChainResolvedInputs());
     std::printf("9mesh sampled inputs: %zu values, %zu skin layouts\n",
                 at3.values.size(), SkinLayouts(at3));
-    CHECK(SkinLayouts(at3) == k9MeshCount);
+    CHECK(SkinLayouts(at3) == 0);
     const RigExecRigPose warmed3 =
         RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, nullptr);
     const RigExecRigPose live3 = evaluator.Evaluate(UsdTimeCode(3.0));
@@ -9028,7 +9021,7 @@ Check9MeshWarmsBitIdenticalAt(double frame)
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame), noOverrides,
                                    &probed, &error));
     CHECK(!probed.HasChainResolvedInputs());
-    CHECK(SkinLayouts(probed) == k9MeshCount);
+    CHECK(SkinLayouts(probed) == 0);
     const RigExecRigPose warmed =
         RunWarmingJob(&evaluator, rig, frozen, probed, &cancellation, nullptr);
     const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
@@ -10423,9 +10416,16 @@ TestFrozenPropertySkinLayoutRecovery()
             context, inputs, RigExecMakeProductionStepRunner(),
             RigExecCancellationToken(), &report);
         const auto live = evaluator.Evaluate(UsdTimeCode(frame));
+        CHECK(sampler.Apply(UsdTimeCode(frame), reader.get(), &error));
+        // Weights of another count (3), none (4) or blocked (5) stop the
+        // frame in every evaluator; 6 recovers.
+        if (frame >= 3 && frame <= 5) {
+            CHECK(!detached.valid && !live.valid);
+            CHECK(!reader->Execute(&error));
+            continue;
+        }
         CHECK(report.ran && detached.valid && live.valid);
         CheckPosesBitIdentical("skin property/layout recovery", live, detached);
-        CHECK(sampler.Apply(UsdTimeCode(frame), reader.get(), &error));
         CHECK(reader->Execute(&error));
         checkRuntime(live);
         const auto output = live.movedProperties.find(pointsPath);

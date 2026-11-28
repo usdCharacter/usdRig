@@ -671,8 +671,7 @@ _DeclareFixtureStageFrames(RigExecWireFile &f)
     using K = fb::StepKind;
     const auto prep = [&f](const RigExecWireStep &step) {
         return RigExecFormatPropertyPart(f, step, nullptr, nullptr) ||
-               _IsRestStep(f, step) || _IsLadderStep(f, step) ||
-               step.kind == K::SkinTopology;
+               _IsRestStep(f, step) || _IsLadderStep(f, step);
     };
     std::map<std::pair<D, uint32_t>, std::vector<size_t>> producers;
     std::vector<size_t> pending;
@@ -1402,50 +1401,6 @@ _AddFixtureHeads(RigExecWireFile &f)
                  .samples[0]
                  .activationRead.get());
     crossing(f.geometry->pathReads[3].read.get());
-}
-
-// A fixed skin layout is an explicit head producer even in fixture-only
-// exports. Called while constructing the valid fixture, before mutations.
-void
-_AddFixtureTopologyHead(RigExecWireFile &f)
-{
-    const size_t h = _RegionBegin(f);
-    for (auto &step : f.steps) {
-        for (auto &id : step.preds)
-            if (id >= int32_t(h))
-                ++id;
-        for (auto &id : step.succs)
-            if (id >= int32_t(h))
-                ++id;
-    }
-    for (auto &cluster : f.clustering->clusters)
-        for (auto &id : cluster.members)
-            if (id >= int32_t(h))
-                ++id;
-    for (auto &id : f.cones->varyingSteps)
-        if (id >= int32_t(h))
-            ++id;
-    for (auto &id : f.cones->overrideSteps)
-        if (id >= int32_t(h))
-            ++id;
-    fb::RigExecWireStep topology;
-    topology.isHead = true;
-    topology.kind = fb::StepKind::SkinTopology;
-    topology.object = 0;
-    topology.part = 0;
-    topology.cluster = 0;
-    topology.writes = {fb::SlotRange(fb::SlotDomain::SkinTopology, 0, 1)};
-    const auto &body = f.geometry->chains[0].revisions[0];
-    for (int32_t slot : {body.jointIndicesSlot, body.jointWeightsSlot})
-        if (slot >= 0)
-            topology.headInputSlots.push_back(uint32_t(slot));
-    std::sort(topology.headInputSlots.begin(), topology.headInputSlots.end());
-    f.steps.insert(f.steps.begin() + std::ptrdiff_t(h), topology);
-    f.clustering->clusterOf.insert(
-        f.clustering->clusterOf.begin() + std::ptrdiff_t(h), 0);
-    auto &members = f.clustering->clusters[0].members;
-    members.insert(std::lower_bound(members.begin(), members.end(), int32_t(h)),
-                   int32_t(h));
 }
 
 RigExecWireFile
@@ -4753,7 +4708,6 @@ TestChunkTables()
                                             : fb::SlotDomain::BaseMatrix,
                                         0, 1)};
         f.geometry->revisionChunkCount = {2};
-        _AddFixtureTopologyHead(f);
         return f;
     };
     {
@@ -5061,7 +5015,6 @@ _GroupFile(fb::RevisionOp op, std::vector<size_t> parts = {}, bool gate = false)
         r.partitionProducerMin = r.partitionProducerMax = 0;
         r.partitionDistinctReads = 1;
         r.partitionProducerSets.resize(groups);
-        _AddFixtureTopologyHead(f);
     }
     g.revisionChunkCount = {int32_t(groups)};
     g.chainChunkEnd = {int32_t(groups)};
@@ -5079,13 +5032,6 @@ _GroupFile(fb::RevisionOp op, std::vector<size_t> parts = {}, bool gate = false)
             parts.push_back(k);
         }
     }
-    // A skin's steps also read its layout.
-    const auto layout = [skin](std::vector<fb::SlotRange> reads) {
-        if (skin) {
-            reads.push_back(_GroupSlot(D::SkinTopology, 0));
-        }
-        return reads;
-    };
     if (gate) {
         fb::RigExecWireStep packet = _PacketStep(f, 0);
         _AppendStep(f, _GroupStep(K::OpNode, packet.object, -1, {},
@@ -5094,7 +5040,7 @@ _GroupFile(fb::RevisionOp op, std::vector<size_t> parts = {}, bool gate = false)
     _AppendStep(f, _GroupStep(K::InfluenceFold, 0, -1, {},
                               {_GroupSlot(D::RevisionTransforms, 0)}));
     _AppendStep(f, _GroupStep(K::RevisionStatic, 0, -1,
-                              layout({_GroupSlot(D::RevisionTransforms, 0)}),
+                              {_GroupSlot(D::RevisionTransforms, 0)},
                               {_GroupSlot(D::RevisionPacket, 0)}));
     std::vector<fb::SlotRange> join = {_GroupSlot(D::RevisionPacket, 0),
                                        _GroupSlot(D::RevisionTransforms, 0),
@@ -5109,11 +5055,11 @@ _GroupFile(fb::RevisionOp op, std::vector<size_t> parts = {}, bool gate = false)
             reads.push_back(_GroupSlot(D::RevisionTransforms, 0));
         }
         _AppendStep(f, _GroupStep(K::RevisionChunk, 0, int32_t(k),
-                                  layout(std::move(reads)),
+                                  std::move(reads),
                                   {_GroupSlot(D::RevisionOut, uint32_t(k))}));
         join.push_back(_GroupSlot(D::RevisionOut, uint32_t(k)));
     }
-    _AppendStep(f, _GroupStep(K::RevisionFuse, 0, -1, layout(std::move(join)),
+    _AppendStep(f, _GroupStep(K::RevisionFuse, 0, -1, std::move(join),
                               {_GroupSlot(D::RevisionDone, 0),
                                _GroupSlot(D::ChainDirty, 0)}));
     _DeclareFixtureStageFrames(f);
@@ -5781,7 +5727,6 @@ _ArrayFile()
     g.pathReads.back().value->array = 1;
     g.pathReads.push_back(read(_pSt, false, InputTag::Vec2fArray,
                                ReadMode::Resolved, _sSt, _vNoVec2fs));
-    _AddFixtureTopologyHead(f);
     _DeclareFixtureStageFrames(f);
     return f;
 }
@@ -7465,7 +7410,6 @@ main()
     TestHeadDoubleFormatCases();
     TestHeadEnvelopeFormatCases();
     TestHeadChunkFormatCases();
-    TestHeadTopologyFormatCases();
     TestBoundedOpen();
     TestPathOrder();
     TestDeepPaths();

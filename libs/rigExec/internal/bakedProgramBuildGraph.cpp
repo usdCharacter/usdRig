@@ -774,8 +774,8 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
         }
     }
     graphPhases.Close();
-    // The skin layouts as head ops, one per fixed skin revision, now that
-    // the geometry steps number the revisions; ordered after the rest and
+    // The layouts of a GPU device's legacy skins as head ops, now that the
+    // geometry steps number the revisions; ordered after the rest and
     // ladder ops, and declared by the steps that read the handle.
     RigExecBakedBuildLayoutSteps(&B);
     RigExecBakedBuildAvarSteps(&B);

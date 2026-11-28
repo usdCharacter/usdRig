@@ -445,11 +445,6 @@ public:
     bool GetRangeRoleForTesting(const std::string &moverPath, bool *rangeRole,
                                 bool *ownSource) const;
 
-    // Test-only: whether the last Execute's layout of mover \p moverPath's
-    // chain revision is the one Open expanded from the file, the same
-    // object.
-    bool GetSkinLayoutIsOpenForTesting(const std::string &moverPath) const;
-
     // Test-only: whether the last Execute ran step \p step: a source step
     // always; ordinary steps report exact closure selection. Heads report
     // actual current trace membership. False past the steps and before the

@@ -1101,9 +1101,6 @@ TestDualQuatChunks()
     // The overdriven weights blend a degenerate dual quaternion at the
     // opposed angles of frames 2 and 4: the skin passes its points through.
     for (int t : {1, 2, 3, 4, 5, 2, 1}) {
-        const VtValue ws(t == 3 ? VtFloatArray(kPoints * 2, 0.5f) : overdriven);
-        evaluator.SetInteractiveOverrides(
-            {Override("/Asset/Rig/Movers/Dual", "rigExec:jointWeights", ws)});
         const auto pose = evaluator.Evaluate(UsdTimeCode(t));
         CHECK(pose.valid);
         CHECK(revision.opSkin);
@@ -1121,9 +1118,6 @@ TestDualQuatChunks()
         if (t == 2 || t == 4)
             CHECK(passed);
         if (baked) {
-            CHECK(player->SetInputArray(
-                "/Asset/Rig/Movers/Dual.rigExec:jointWeights",
-                RigExecTestArrayView(ws), &error));
             CHECK(player.Play(t, &error));
             std::vector<std::string> diffs;
             CHECK(RigExecCompareRuntimeOutputs(pose, player.Reader(), &diffs));
@@ -1131,7 +1125,6 @@ TestDualQuatChunks()
                 std::printf("  DQ runtime: %s\n", diff.c_str());
         }
     }
-    evaluator.ClearInteractiveOverrides();
     for (int t : {1, 2, 3}) {
         const bool matches = RigExecFrozenMatchesLive(&evaluator, SdfPath(kRig),
                                                       UsdTimeCode(t), &error);

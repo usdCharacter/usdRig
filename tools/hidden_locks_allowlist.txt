@@ -53,7 +53,6 @@ libs/rigExecPlayback/backgroundScheduler.cpp | lock | std::lock_guard<std::mutex
 libs/rigExecPlayback/backgroundScheduler.cpp | lock | std::lock_guard<std::mutex> lock(_mutex);
 libs/rigExecPlayback/backgroundScheduler.cpp | lock | std::unique_lock<std::mutex> lock(_mutex);
 
-libs/rigExec/internal/bakedGeometry.cpp | env | return TfGetenvInt("RIGEXEC_BAKED_CHUNK_ALWAYS", 0) != 0;
 libs/rigExec/internal/bakedGeometry.cpp | env | const int authored = TfGetenvInt("RIGEXEC_BAKED_CHUNK_VERTS",
 libs/rigExec/internal/bakedGeometry.cpp | env | const int authored = TfGetenvInt("RIGEXEC_BAKED_MAX_CHUNKS", 32);
 libs/rigExec/internal/bakedGeometry.cpp | env | return TfGetenvBool("RIGEXEC_BAKED_RANGE_CHAINS", true);

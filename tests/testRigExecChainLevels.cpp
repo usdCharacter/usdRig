@@ -535,7 +535,7 @@ TestPhasedReadHasOnlyCausalDependencies()
     }
     const auto graph = evaluator.GetOpGraph();
     const size_t source = rigExecTest::FindOperation(
-        graph, cageMesh.AppendProperty(TfToken("points")), "ChainStatus");
+        graph, cageMesh.AppendProperty(TfToken("points")), "OpChainTail");
     const size_t consumer = rigExecTest::FindOperation(
         graph, SdfPath("/Asset/Rig/Movers/Lattice_5"), "RevisionStatic");
     CHECK(source < graph.size() && consumer < graph.size());

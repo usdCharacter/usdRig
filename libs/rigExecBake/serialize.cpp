@@ -1336,9 +1336,9 @@ _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
                      size_t chain, size_t index, bool derived,
                      fb::RigExecWireRevision *out)
 {
-    const auto fillSites = [&](bool layout, auto *destination) {
-        const auto found = _inputs.leafSites.find(
-            {uint32_t(chain), uint32_t(index), derived, layout});
+    const auto fillSites = [&](auto *destination) {
+        const auto found =
+            _inputs.leafSites.find({uint32_t(chain), uint32_t(index), derived});
         if (found == _inputs.leafSites.end())
             return;
         *destination = found->second.reads;
@@ -1372,8 +1372,7 @@ _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
                 row.bodyWalk->constant = row.read->constant;
         }
     };
-    fillSites(false, &out->leafSites);
-    fillSites(true, &out->layoutLeafSites);
+    fillSites(&out->leafSites);
     out->moverPath = _Path(revision.moverPath);
     out->target = _Path(revision.target);
     out->moverPrim =

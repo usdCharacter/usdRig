@@ -910,18 +910,6 @@ PYBIND11_MODULE(_rigexec, m)
             "domain, label, preds, succs, cluster, and reads/writes\n"
             "as (slot domain, first, last) tuples, last inclusive. Empty\n"
             "when the graph has not been compiled.")
-        .def_property_readonly(
-            "skin_topology_cache_size",
-            [](const _Rig &r) {
-                return rigExec::RigExecEvaluatorTesting::SkinTopologyCacheSize(
-                    *r.evaluator);
-            },
-            "How many skin layouts the compiled rig's topology cache holds "
-            "answers\n"
-            "for. Dropping and re-reading a layout publishes the same\n"
-            "deformation as keeping it, so only the cache's occupancy says\n"
-            "whether an interactive override paid for the re-read. The\n"
-            "cache retains immutable layout state for graph execution.")
         .def(
             "set_interactive_overrides",
             [](_Rig &r,

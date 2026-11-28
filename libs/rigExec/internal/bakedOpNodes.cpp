@@ -1448,21 +1448,49 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                 continue;
             }
             if (revision.opSkin) {
+                if (!revision.opSkinError.empty())
+                    return Fail(error, revision.moverPathText + ": " +
+                                           revision.opSkinError);
                 rigExecOps::SkinPayload payload;
                 payload.method = revision.opSkinDualQuat
                                      ? rigExecOps::SkinMethod::DualQuaternion
                                      : rigExecOps::SkinMethod::ClassicLinear;
-                payload.elementSize = revision.partitionElementSize;
+                payload.elementSize =
+                    revision.opWhole ? 1 : revision.partitionElementSize;
+                payload.whole = revision.opWhole;
                 const RigExecNodeId skin =
                     builder->AddOp(rigExecOps::Skin(), &payload);
                 points(skin, rigExecOps::SkinPoints(), false);
                 enabled(skin, rigExecOps::SkinEnabled());
-                constant(skin, rigExecOps::SkinIndices(),
-                         revision.partitionIndices.cdata(),
-                         revision.partitionIndices.size());
-                bind(skin, rigExecOps::SkinWeights(),
-                     {{uint8_t(L::RevisionLeaf), uint32_t(id), -1,
-                       uint8_t(eval::OpRevisionRead::SkinWeights)}});
+                if (revision.opWhole) {
+                    leafRead(skin, rigExecOps::SkinIndices(),
+                             eval::OpRevisionRead::SkinIndices);
+                    leafRead(skin, rigExecOps::SkinElementSize(),
+                             eval::OpRevisionRead::SkinElementSize);
+                    leafRead(skin, rigExecOps::SkinMethodIn(),
+                             eval::OpRevisionRead::SkinMethod);
+                } else {
+                    constant(skin, rigExecOps::SkinIndices(),
+                             revision.partitionIndices.cdata(),
+                             revision.partitionIndices.size());
+                }
+                if (revision.opWhole) {
+                    bind(skin, rigExecOps::SkinWeights(),
+                         {{uint8_t(L::RevisionLeaf), uint32_t(id), -1,
+                           uint8_t(eval::OpRevisionRead::SkinWeights)}});
+                } else {
+                    builder->BindInput(skin, rigExecOps::SkinWeights());
+                    eval::OpConstant bytes;
+                    bytes.node = skin;
+                    bytes.port = rigExecOps::SkinWeights().Index();
+                    bytes.bytes.resize(revision.opSkinWeights.size() *
+                                       sizeof(float));
+                    if (!bytes.bytes.empty())
+                        std::memcpy(bytes.bytes.data(),
+                                    revision.opSkinWeights.cdata(),
+                                    bytes.bytes.size());
+                    layout->constants.push_back(std::move(bytes));
+                }
                 const RigExecPortHandle &transforms =
                     rigExecOps::SkinTransforms();
                 builder->BindInput(skin, transforms);
@@ -2415,7 +2443,7 @@ RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
             member->defaultWeight = *static_cast<const float *>(data);
         }
     }
-    return found && member->weights;
+    return found;
 }
 
 bool

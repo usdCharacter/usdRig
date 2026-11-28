@@ -800,6 +800,7 @@ RigExecFormatRunsAsOps(const fb::RigExecWireRevision &r)
             (r.wholeRole &&
              (r.op == uint8_t(fb::RevisionOp::SurfaceProject) ||
               r.op == uint8_t(fb::RevisionOp::BlendShape) ||
+              r.op == uint8_t(fb::RevisionOp::Skin) ||
               r.op == uint8_t(fb::RevisionOp::Ribbon) ||
               r.op == uint8_t(fb::RevisionOp::VolumeCorrect) ||
               r.op == uint8_t(fb::RevisionOp::Wrinkle) ||
@@ -839,7 +840,7 @@ inline bool
 RigExecFormatIsKeyedRevision(const fb::RigExecWireRevision &r)
 {
     return r.chunked || (RigExecFormatIsRangeRevision(r) &&
-                         r.op == uint8_t(fb::RevisionOp::Skin));
+                         r.op == uint8_t(fb::RevisionOp::Skin) && !r.wholeRole);
 }
 
 /// A chain's group count in format 20: the chunk count of its first Range
