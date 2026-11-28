@@ -1640,8 +1640,7 @@ ProbeRevisions(const B &b)
             }
             if (revision.opMatrix || revision.opSmooth || revision.opMush ||
                 revision.opLattice || revision.blendChunked ||
-                revision.opExternal) {
-                revision.opWhole) {
+                revision.opExternal || revision.opWhole) {
                 Unprobed("RevisionChunk", kind, "runs as op nodes");
                 continue;
             }
@@ -4696,11 +4695,6 @@ main(int argc, char **argv)
           "RevisionChunk/Wire",
           "RevisionChunk/SurfaceProject",
           "RevisionChunk/Ribbon",
-          "RevisionChunk/EmitGuidePoints",
-          "RevisionChunk/Wrinkle",
-          "RevisionChunk/External RigExecPatchMover",
-          "RevisionChunk/External RigExecSurfaceBindingMover",
-          "RevisionChunk/External RigExecLayeredSkinMover",
           "RevisionChunk/External RigExecClothMover",
           "Derived/RecomputeNormals",
           "Derived/RecomputeExtent",
