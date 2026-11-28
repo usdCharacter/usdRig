@@ -568,6 +568,7 @@ TestSkipEffects(const std::string &fixturesDir)
         const auto &step = B.steps[B.opGraph.ops[c].originalIndex];
         const bool effect =
             RigExecBakedIsGeometryStep(step.kind) ||
+            RigExecBakedDerivedOf(B, step) >= 0 ||
             RigExecBakedPropertyPartOf(B, step, nullptr, nullptr);
         const bool found =
             std::binary_search(effects.begin(), effects.end(), c);
