@@ -6007,6 +6007,7 @@ RigExecBakedSelectWindowDevices(RigExecBakedProgramImpl *program)
                     fuses.push_back(int(i));
                 break;
             case RigExecBakedStepKind::ChainStatus:
+            case RigExecBakedStepKind::OpChainTail:
                 status.push_back(int(i));
                 break;
             default:
