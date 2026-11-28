@@ -310,6 +310,7 @@ _BakeAndOpen(const _Case &testCase, RigExecTestPlayer *player,
 }
 
 struct _RunWitness {
+    size_t nativeChains = 0;
     size_t nativeGroups = 0;
     size_t nativeClusters = 0;
     size_t runtimeClusters = 0;
@@ -355,6 +356,7 @@ _RunBoth(const _Case &testCase, std::vector<RigExecRigPose> *poses,
             for (const auto &chain : graph.chains) {
                 witness->nativeGroups += chain.baseGroups.size();
             }
+            witness->nativeChains += graph.chains.size();
             // A Range matrix walks its sparse weights in its MatrixDeform's
             // range scratch, one walk memo per group.
             using Memo = RigExecSparseWalkMemo<rigExecStd::Vec3f>;
@@ -459,8 +461,10 @@ _CheckPartitioning(const _Case &testCase, bool checkWitness)
             continue;
         }
         if (checkWitness && i == 1) {
-            CHECK(baseline.nativeGroups == 0);
-            CHECK(witness.nativeGroups > 1);
+            // An op chain holds its points in one group unless the caps
+            // cut it into more.
+            CHECK(baseline.nativeGroups <= baseline.nativeChains);
+            CHECK(witness.nativeGroups > witness.nativeChains);
         }
         if (checkWitness && i == 2) {
             CHECK(witness.nativeClusters > baseline.nativeClusters);
