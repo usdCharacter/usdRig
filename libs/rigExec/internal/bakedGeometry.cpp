@@ -1883,33 +1883,6 @@ KeyBlendChannels(const RoleReads &reads,
     }
 }
 
-/// Whether a sample of the blend shape \p revision reads its own chain at
-/// or past the blend's own version: a cycle the cycle handling sets aside,
-/// which the op chain does not hold yet.
-bool
-BlendReadsItsOwnOutput(const RigExecBakedProgramImpl &B,
-                       const RigExecBakedProgramImpl::GeomRevision &revision)
-{
-    for (const auto &channel : revision.blendChannels)
-        for (const auto &sample : channel.samples) {
-            if (sample.pointBinding.id < 0)
-                continue;
-            for (size_t c = 0; c < B.chains.size(); ++c) {
-                const auto &revisions = B.chains[c].revisions;
-                if (revisions.empty() || &revision < revisions.data() ||
-                    &revision >= revisions.data() + revisions.size())
-                    continue;
-                const int r = int(&revision - revisions.data());
-                for (const RigExecBakedPointVersion &v :
-                     sample.pointBinding.candidates)
-                    if (size_t(v.chain) == c &&
-                        (sample.pointBinding.finalRead || v.version > r))
-                        return true;
-            }
-        }
-    return false;
-}
-
 /// Whether \p revision runs as op chain members in every chain shape: an
 /// External one when its mover's op plugin binds it, a blend shape or a skin
 /// when no GPU device runs its chain.
@@ -1919,10 +1892,8 @@ RevisionRunsAsOps(const RigExecBakedProgramImpl &B,
 {
     const RigExecRevisionOp op = revision.op;
     return op == RigExecRevisionOp::Matrix || op == RigExecRevisionOp::Smooth ||
-           (op == RigExecRevisionOp::BlendShape &&
-            B.gpuDeformMode == RigExecGpuDeformMode::Off &&
-            !BlendReadsItsOwnOutput(B, revision)) ||
-           (op == RigExecRevisionOp::Skin &&
+           ((op == RigExecRevisionOp::BlendShape ||
+             op == RigExecRevisionOp::Skin) &&
             B.gpuDeformMode == RigExecGpuDeformMode::Off) ||
            op == RigExecRevisionOp::DeltaMush ||
            op == RigExecRevisionOp::Lattice || op == RigExecRevisionOp::Wire ||

@@ -8561,9 +8561,9 @@ ChainPositionOf(const RigExecBakedProgramImpl &B, const char *mover)
 }
 
 /// Shift, a full-strength matrix mover, then Blend, whose one sample reads
-/// the chain's points as of Blend itself through a phase, which runs Blend
-/// whole: a cycle through Blend's packet, which the cycle handling sets
-/// aside. The 8 base points move at frames 2 and 3.
+/// the chain's points as of Blend itself through a phase: a cycle through
+/// the op chain head that looks that sample up, which the cycle handling
+/// sets aside. The 8 base points move at frames 2 and 3.
 const char *const kSetAsideChain = R"USDA(#usda 1.0
 (
     startTimeCode = 1
@@ -8632,12 +8632,10 @@ def Scope "Asset"
 }
 )USDA";
 
-/// A join a cycle sets aside publishes its group ids on the owner thread
-/// before the region, from the base as the previous run left it; the chain
-/// status must resolve version n past it to the base groups as ChainInputs
-/// left them. Over visits where the base stands for one run and then moves
-/// ({1,2,2,3,3,1}), the chain's points, every version, the status lines
-/// and the content-version judge agree with the chain built whole.
+/// An op chain holding a member a cycle sets aside: over visits where the
+/// base stands for one run and then moves ({1,2,2,3,3,1}), the chain's
+/// points, every version, the diagnostics and the content-version judge
+/// agree with the chain built whole.
 void
 TestASetAsideJoinFollowsTheBase()
 {
@@ -8663,8 +8661,15 @@ TestASetAsideJoinFollowsTheBase()
     }
     const RigExecBakedProgramImpl::GeomChain &chain = R.chains[0];
     CHECK(chain.groupBounds.size() == 5);
-    CHECK(chain.revisions[size_t(blend)].role ==
-          RigExecBakedRevisionRole::Whole);
+    // The set-aside blend is an op chain member: no legacy chain step.
+    CHECK(chain.opTail && chain.revisions[size_t(blend)].OpNodes());
+    for (const RigExecBakedStep &step : R.steps)
+        CHECK(step.kind != RigExecBakedStepKind::ChainInputs &&
+              step.kind != RigExecBakedStepKind::InfluenceFold &&
+              step.kind != RigExecBakedStepKind::RevisionStatic &&
+              step.kind != RigExecBakedStepKind::RevisionChunk &&
+              step.kind != RigExecBakedStepKind::RevisionFuse &&
+              step.kind != RigExecBakedStepKind::ChainStatus);
     for (const double frame : {1.0, 2.0, 2.0, 3.0, 3.0, 1.0}) {
         RigExecRigPose rangedPose, wholePose;
         CHECK(ranged.program->Run(UsdTimeCode(frame), &rangedPose));
@@ -8679,7 +8684,8 @@ TestASetAsideJoinFollowsTheBase()
         CHECK(rangedPose.diagnostics == wholePose.diagnostics);
     }
     CHECK(R.chainVersionMismatches == 0);
-    std::printf("  set-aside join: the status follows the base\n");
+    std::printf(
+        "  set-aside member: the op chain agrees with the chain built whole\n");
 }
 
 /// Shift, a full-strength matrix mover on an animated control; Pull, a
