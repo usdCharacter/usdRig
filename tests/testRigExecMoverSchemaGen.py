@@ -83,7 +83,6 @@ class FallbackTestMover "FallbackTestMover" (
 
 EXPECTED_HEADER = '''// Generated from schema.usda; do not edit.
 #pragma once
-#include "rigExecBinary/external.h"
 #include <array>
 #include <cstdint>
 #include <string_view>

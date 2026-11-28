@@ -485,7 +485,7 @@ BuildEnv(const Bundle &bundle)
     std::vector<std::string> pluginPath;
     AppendExisting(pluginPath, rigLib / "usd" / "rigExecSchema" / "resources");
     AppendExisting(pluginPath, rigLib / "usd" / "rigExecImaging" / "resources");
-    AppendExisting(pluginPath, rigLib / "usd" / "rigExecMoverPlugins");
+    AppendExisting(pluginPath, rigLib / "usd" / "rigExecOpPlugins");
     AppendExisting(pluginPath, app / "plugins" / "touchPose");
     AppendExisting(pluginPath, app / "plugins" / "shapeEditor");
     AppendExisting(pluginPath, rigPython / "UsdNoodles");

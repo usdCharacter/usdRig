@@ -17,6 +17,16 @@
 
 namespace rigExec {
 
+struct RigExecRevisionBinding;
+
+/// The compiled rig a cloth mover's declared input values \p inputs build
+/// (rigExec/internal/movers/clothMover.cpp). False where they do not
+/// assemble; an assembled rig that does not compile leaves \p compiledRig
+/// as it was.
+bool RigExecClothCompiledRigOf(const RigExecRevisionBinding &binding,
+                               const std::vector<PXR_NS::VtValue> &inputs,
+                               RigExecClothCompiledData *compiledRig);
+
 /// \p value as a float, from a float or a double; \p fallback otherwise.
 inline float
 RigExecClothFloatOr(const PXR_NS::VtValue &value, float fallback)

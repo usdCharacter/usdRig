@@ -138,6 +138,14 @@ RigExecDispatchEnsureOpRegistry(std::string *error)
     return Dispatch(&RigExecSceneHooks::ensureOpRegistry, error, error);
 }
 
+void
+RigExecDispatchDiscoverOpPlugins()
+{
+    const auto *hooks = g_hooks.load(std::memory_order_acquire);
+    if (hooks && hooks->discoverOpPlugins)
+        hooks->discoverOpPlugins();
+}
+
 bool
 RigExecDispatchBindsExternalOp(const RigExecRevisionBinding &binding)
 {

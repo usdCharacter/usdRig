@@ -14,7 +14,6 @@
 #ifndef RIGEXEC_RUNTIME_STORE_H
 #define RIGEXEC_RUNTIME_STORE_H
 
-#include "rigExecBinary/external.h"
 #include "rigExecBinary/format.h"
 #include "rigExecRuntime/inputs.h"
 #include "rigExecRuntime/opNodes.h"
@@ -651,13 +650,6 @@ struct RrStatic {
                 .derived[size_t(entry.second)];
         return wire.haveBase ? &file->vec3fArrays[wire.base].v : nullptr;
     }
-    /// Plugin revision entry \p k's frame bytes, or null when the
-    /// plugin's assembly failed at the bake time.
-    const std::vector<uint8_t> *ExternalFrame(size_t k) const
-    {
-        const RigExecWireExternalMover &mover = file->externalMovers[k];
-        return mover.v2FrameValid ? &mover.v2Frame : nullptr;
-    }
 };
 
 // The tables a registered read belongs to, in the order the frozen
@@ -803,19 +795,6 @@ struct RrProgram {
     /// same time (RrGeometrySizeScratch names the case); Execute then runs
     /// serially whatever the dispatcher.
     bool parallelSafe = true;
-
-    /// One plugin revision's playback state, in external_movers order. No
-    /// prepared state means no kernel here: the revision passes through.
-    struct ExternalRevision {
-        std::string type;
-        RigExecExternalKernel kernel;
-        std::shared_ptr<const void> state;
-        uint64_t version = 0;
-        std::vector<uint32_t> windows;
-    };
-    std::vector<ExternalRevision> externals;
-    /// (chain, revision) -> index into `externals`.
-    std::map<std::pair<uint32_t, uint32_t>, size_t> externalIndex;
 
     RrStore store;
 

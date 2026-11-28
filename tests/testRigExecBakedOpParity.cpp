@@ -1491,7 +1491,6 @@ struct ExternalReplay {
         RigExecRevisionLeafView view;
         view.decl = &revision.leaves.decl;
         view.values = &RigExecBakedResolvePathLeaves(b, revision.leaves);
-        view.external = &revision.externalPayload;
         if (!revision.binding.phases.empty())
             view.phased = &revision.revisionInputs;
         RigExecProviderValues provider;

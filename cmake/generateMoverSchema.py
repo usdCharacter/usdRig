@@ -107,7 +107,7 @@ def emit_header(type_name, namespace, attributes, reads=()):
     """Shared header emission. reads holds (type, attributes) pairs for other
     schema types the adapter reads; their defaults go in nested namespaces."""
     lines = ["// Generated from schema.usda; do not edit.", "#pragma once",
-             '#include "rigExecBinary/external.h"', "#include <array>",
+             "#include <array>",
              "#include <cstdint>", "#include <string_view>",
              f"namespace rigExec {{ namespace {namespace} {{",
              f"inline constexpr char Type[] = {json.dumps(type_name)};",

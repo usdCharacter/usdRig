@@ -30,6 +30,10 @@ namespace rigExec {
 /// with the plugins discovery considered.
 bool RigExecEnsureSceneOpRegistry(std::string *error = nullptr);
 
+/// Op plugin discovery alone, once per process: loads every op plugin
+/// library, whose static initializers register its plugin movers.
+void RigExecDiscoverSceneOpPlugins();
+
 /// One line per op plugin that could not join, naming it: a registry or
 /// binder ABI it was not built for, a library that does not load, an entry
 /// symbol it lacks, libraries the registry refuses, a binder for a schema

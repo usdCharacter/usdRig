@@ -183,27 +183,6 @@ struct RigExecMoverParameters {
     }
 };
 
-/// An External revision's plugin payload, carried beside its packet. The
-/// registered schema identifies the handler's callbacks.
-struct RigExecExternalRevision {
-    const RigExecMoverHandler *handler = nullptr;
-    TfToken schema;
-    VtValue data;
-    /// A windowed revision's run (rigExecGraph/windowHistory.h), pointed at
-    /// by the step body for the length of the kernel run and null otherwise.
-    /// Not part of the value: excluded from ==.
-    struct RigExecWindowRun *window = nullptr;
-
-    bool operator==(const RigExecExternalRevision &o) const
-    {
-        return schema == o.schema && data == o.data;
-    }
-    bool operator!=(const RigExecExternalRevision &o) const
-    {
-        return !(*this == o);
-    }
-};
-
 } // namespace rigExec
 
 #endif // RIGEXEC_MOVER_PACKET_H

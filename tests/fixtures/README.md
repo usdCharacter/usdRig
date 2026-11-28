@@ -112,6 +112,4 @@ RIGEXEC_RENDER_UPDATE_BASELINES=1 build/testRigExecImagingRender \
 version; `testRigExecRuntimeFixture` rebuilds it and compares bytes. After a
 format bump, run that test with `RIGEXEC_UPDATE_FIXTURES=1` to rewrite it.
 Open reads the current format only: an older file is refused and is baked
-again from its stage. `registeredMover.rigexec` is a rig with a registered
-external mover at the current format; `testRigExecExternalMovers` writes the
-same program to the build tree, so after a format bump copy that file over it.
+again from its stage.

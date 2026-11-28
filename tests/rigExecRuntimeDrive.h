@@ -702,7 +702,9 @@ RigExecCompareRuntime(const rigExec::RigExecRigPose &pose,
         const std::vector<std::string> &rt = reader.GetDiagnostics();
         if (expected.size() != rt.size()) {
             push("diagnostic count baked " + std::to_string(expected.size()) +
-                 " binary " + std::to_string(rt.size()));
+                 " binary " + std::to_string(rt.size()) +
+                 (rt.empty() ? std::string()
+                             : ": " + rt.front().substr(0, 160)));
         }
         for (size_t i = 0; i < std::min(expected.size(), rt.size()); ++i) {
             if (expected[i] != rt[i]) {

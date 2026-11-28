@@ -346,22 +346,6 @@ struct RigExecProjectorReads {
     std::vector<int> faceVertexIndices;
 };
 
-/// What an external mover's assembleExternal answered: the plugin's opaque
-/// payload, compared by its own operator==.
-struct RigExecExternalPayload {
-    const RigExecMoverHandler *handler = nullptr;
-    /// The mover's schema type, which names its handler.
-    TfToken schema;
-    /// A handler with an assembleExternal was found and it returned true.
-    bool valid = false;
-    VtValue data;
-
-    bool operator==(const RigExecExternalPayload &o) const
-    {
-        return schema == o.schema && valid == o.valid && data == o.data;
-    }
-};
-
 /// What a revision leaf holds. Arrays are VtArrays, shared, not copied.
 enum class RigExecRevisionLeafType : uint8_t {
     Bool,
@@ -545,8 +529,6 @@ struct RigExecRevisionLeafView {
     /// declare is appended by attribute name (a test's report); the read
     /// answers the site's fallback.
     std::vector<std::string> *missing = nullptr;
-    /// API4 assembly reads declared input leaves directly.
-    const RigExecExternalPayload *external = nullptr;
 };
 
 } // namespace rigExec

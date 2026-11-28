@@ -7,7 +7,6 @@
 #include "rigExec/internal/bakedSchedule.h"
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/api/rigEvaluator.h"
-#include "rigExecBinary/external.h"
 #include "rigExecBinary/format.h"
 #include "rigExecBinary/transport.h"
 #include "rigExecBinary/generated/presentation_generated.h"
@@ -206,29 +205,6 @@ _WithOp(const fb::RigExecWireFile &file, uint8_t op)
     return copy;
 }
 
-/// \p file's first revision made a plugin mover, with its entry: a Token
-/// node naming the type, a compiled rig and the frame bytes of a successful
-/// assembly.
-static fb::RigExecWireFile
-_WithPlugin(const fb::RigExecWireFile &file)
-{
-    fb::RigExecWireFile copy = _WithOp(file, RigExecWireExternalRevisionOp);
-    copy.names.push_back("TestConformancePlugin");
-    copy.paths.push_back(
-        fb::PathNode(0, uint32_t(copy.names.size() - 1), fb::PathKind::Token));
-    fb::RigExecWireExternalMover mover;
-    mover.chain = 0;
-    mover.revision = 0;
-    mover.type = uint32_t(copy.paths.size() - 1);
-    mover.epoch = {'T', 'A', 'G', '1', 0, 255};
-    mover.phasedFallback.assign(
-        copy.geometry->chains[0].revisions[0].binding->phaseInputs.size(), 0);
-    mover.v2Frame = {1, 2, 3, 0, 255};
-    mover.v2FrameValid = true;
-    copy.externalMovers.push_back(std::move(mover));
-    return copy;
-}
-
 /// True when \p file's first chain holds a revision, which the codec tests
 /// below edit.
 static bool
@@ -241,8 +217,7 @@ _HasRevision(const fb::RigExecWireFile *file)
 
 // Revision ops on a real bake: 15 (wrinkle) opens; 10 and 11 stay
 // reserved and 19 is past the last op, so each is refused naming the op;
-// 16, a plugin mover, is refused without its external entry and opens
-// with one.
+// 16, a plugin mover, is refused where it runs as no op node.
 static void
 TestWrinkleWireExtensions(const std::vector<uint8_t> &bytes)
 {
@@ -260,109 +235,11 @@ TestWrinkleWireExtensions(const std::vector<uint8_t> &bytes)
         CHECK(named);
         refused += named ? 1 : 0;
     }
-    CHECK(_Refused(_WithOp(*file, RigExecWireExternalRevisionOp),
-                   "without its external_movers entry"));
-    const auto plugin = _RoundTrip(_WithPlugin(*file), &out);
-    CHECK(plugin && plugin->externalMovers.size() == 1);
+    CHECK(_Refused(_WithOp(*file, uint8_t(fb::RevisionOp::External)),
+                   "runs as no op node"));
     std::printf("revision ops: 15 opens, %d of 10/11/19 refused, 16 refused "
-                "without its entry and opened with one\n",
+                "without op nodes\n",
                 refused);
-}
-
-// A plugin mover's entry on a real bake: a successful and a failed
-// assembly survive Write -> Open -> Write byte for byte, and every rule of
-// an entry is refused naming it.
-static void
-TestExternalMoversWire(const std::vector<uint8_t> &bytes)
-{
-    const std::unique_ptr<fb::RigExecWireFile> file = RigExecTestUnpack(bytes);
-    CHECK(_HasRevision(file.get()));
-    if (!_HasRevision(file.get())) {
-        return;
-    }
-    const fb::RigExecWireFile plugin = _WithPlugin(*file);
-    std::vector<uint8_t> out;
-    const auto back = _RoundTrip(plugin, &out);
-    CHECK(back && back->externalMovers.size() == 1);
-    if (back && back->externalMovers.size() == 1) {
-        const fb::RigExecWireExternalMover &a = plugin.externalMovers[0];
-        const fb::RigExecWireExternalMover &b = back->externalMovers[0];
-        CHECK(a.chain == b.chain && a.revision == b.revision &&
-              a.type == b.type && a.epoch == b.epoch &&
-              a.phasedFallback == b.phasedFallback && a.v2Frame == b.v2Frame &&
-              b.v2FrameValid && b.inputs.empty());
-        CHECK(RigExecFormatPathText(*back, b.type) == "TestConformancePlugin");
-    }
-    // A failed frame-0 assembly holds no bytes and still round-trips.
-    fb::RigExecWireFile failed(plugin);
-    failed.externalMovers[0].v2Frame.clear();
-    failed.externalMovers[0].v2FrameValid = false;
-    const auto failedBack = _RoundTrip(failed, &out);
-    CHECK(failedBack && !failedBack->externalMovers[0].v2FrameValid &&
-          failedBack->externalMovers[0].v2Frame.empty());
-
-    // A phased input of the revision's binding takes a pooled fallback, and
-    // its point binding: a base phase, which binds no version.
-    fb::RigExecWireFile phased(plugin);
-    {
-        fb::RigExecWireRevision &revision =
-            phased.geometry->chains[0].revisions[0];
-        fb::RigExecWireRevisionBinding &binding = *revision.binding;
-        binding.phaseInputs.push_back(binding.target);
-        binding.phases.push_back(RigExecWireReadPhase());
-        RigExecWirePointsBinding unbound;
-        unbound.inputPath = binding.target;
-        unbound.diagnoseMiss = true;
-        revision.pointBindings.push_back(std::move(unbound));
-        phased.externalMovers[0].phasedFallback.push_back(0);
-    }
-    CHECK(_RoundTrip(phased, &out) != nullptr);
-
-    int refusals = 0;
-    const auto expect = [&](const fb::RigExecWireFile &edited,
-                            const char *part) {
-        const bool named = _Refused(edited, part);
-        CHECK(named);
-        refusals += named ? 1 : 0;
-    };
-    fb::RigExecWireFile edited(plugin);
-    edited.externalMovers[0].chain = uint32_t(edited.geometry->chains.size());
-    expect(edited, "external_movers[0]: names no revision");
-    edited = plugin;
-    edited.externalMovers[0].revision =
-        uint32_t(edited.geometry->chains[0].revisions.size());
-    expect(edited, "external_movers[0]: names no revision");
-    edited = plugin;
-    edited.geometry->chains[0].revisions[0].op = 0;
-    expect(edited, "external_movers[0]: names a revision that is not a "
-                   "plugin mover");
-    edited = plugin;
-    edited.externalMovers.push_back(edited.externalMovers[0]);
-    expect(edited, "external_movers[1]: names a revision that is not a "
-                   "plugin mover, or one another entry names");
-    edited = plugin;
-    edited.externalMovers[0].type = 0;
-    expect(edited, "external_movers[0].type");
-    edited = plugin;
-    edited.externalMovers[0].type = edited.rig;
-    expect(edited, "external_movers[0].type");
-    edited = plugin;
-    edited.externalMovers[0].v2FrameValid = false;
-    expect(edited, "external_movers[0].v2_frame: bytes of an assembly that "
-                   "failed");
-    edited = plugin;
-    edited.externalMovers[0].phasedFallback.push_back(0);
-    expect(edited, "phased_fallback");
-    edited = phased;
-    edited.externalMovers[0].phasedFallback.back() =
-        uint32_t(edited.vec3fArrays.size());
-    expect(edited, "phased_fallback");
-    edited = plugin;
-    edited.externalMovers.clear();
-    expect(edited, "a plugin mover without its external_movers entry");
-    std::printf("external movers: a successful and a failed assembly "
-                "round-trip; %d entry violations refused\n",
-                refusals);
 }
 
 /// Every vtable entry of the table at \p table, as byte offsets into the
@@ -4058,7 +3935,6 @@ _BinarySizeBudget(const std::string &fixture, const RigExecBakeResult &result)
              f.propertyChains.clear();
              f.phasedConsumers.clear();
          }},
-        {"external_movers", [](F &f) { f.externalMovers.clear(); }},
         {"compile_diagnostics", [](F &f) { f.compileDiagnostics.clear(); }},
         {"presentation", [](F &f) { f.presentation.clear(); }},
     };
@@ -4448,7 +4324,6 @@ main(int argc, char **argv)
             .string(),
         1001.0);
     TestWrinkleWireExtensions(faceBytes);
-    TestExternalMoversWire(faceBytes);
     TestRealFileCorruption(tailBytes);
     TestComputedEnvelopeBake();
     TestComputedCurrentPhaseBake();

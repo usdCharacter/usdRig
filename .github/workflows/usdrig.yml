@@ -512,7 +512,7 @@ jobs:
         run: |
           export USD="${GITHUB_WORKSPACE}/usd-install"
           source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecMoverPlugins"
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           "${GITHUB_WORKSPACE}/build/rigExecPose" \
             "${GITHUB_WORKSPACE}/examples/rigexec_flat.usda" \
             --frames 0,50,100 --joints
@@ -576,7 +576,7 @@ jobs:
         run: |
           export USD="${GITHUB_WORKSPACE}/usd-install"
           source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecMoverPlugins"
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           ctest --test-dir build \
             -I ${{ matrix.shard }},,3 \
             -j"$(nproc)" \
@@ -590,7 +590,7 @@ jobs:
         run: |
           export USD="${GITHUB_WORKSPACE}/usd-install"
           source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecMoverPlugins"
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           touch build/execRows.stamp
           RIGEXEC_RECORD_EXEC_ROWS=1 ctest --test-dir build \
             -I ${{ matrix.shard }},,3 -R '^testRigExecExecGoldens_' \
@@ -755,7 +755,7 @@ jobs:
           export USD="${GITHUB_WORKSPACE}/usd-install"
           export VENV="${GITHUB_WORKSPACE}/noodles-venv"
           source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecMoverPlugins"
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           ctest --test-dir build -R '^testUsdNoodles$' \
             --output-on-failure --no-tests=error
 
@@ -768,7 +768,7 @@ jobs:
           export USD="${GITHUB_WORKSPACE}/usd-install"
           export VENV="${GITHUB_WORKSPACE}/noodles-venv"
           source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecMoverPlugins"
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           export LIBGL_ALWAYS_SOFTWARE=1
           status=0
           for driver in rename values icons touch; do
@@ -886,7 +886,7 @@ jobs:
           export USD="${GITHUB_WORKSPACE}/usd-install"
           export VENV="${GITHUB_WORKSPACE}/assistant-venv"
           source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecMoverPlugins"
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           export LIBGL_ALWAYS_SOFTWARE=1
           log=assistant-driver.log
           rc=0
@@ -991,8 +991,7 @@ jobs:
             runtimeIncludes.txt \
             evalCoreSources.txt \
             evalCoreIncludes.txt \
-            opCoreSources.txt \
-            runtime-generated/moverCatalog.cpp
+            opCoreSources.txt
           do
             test -e "$S/$f" || { echo "missing from staging tree: $S/$f"; exit 1; }
           done
@@ -1021,8 +1020,7 @@ jobs:
                    "sdk data/runtimeIncludes.txt" \
                    "sdk data/evalCoreSources.txt" \
                    "sdk data/evalCoreIncludes.txt" \
-                   "sdk data/opCoreSources.txt" \
-                   "sdk data/runtime-generated/moverCatalog.cpp"
+                   "sdk data/opCoreSources.txt"
           do
             test -f "$A/$f" || { echo "missing from the alt layout: $A/$f"; exit 1; }
           done
@@ -1548,19 +1546,6 @@ jobs:
               return no_ext(path)
 
 
-          # Named evidence: both generated TUs, under the generated/ key, in both builds.
-          # Expected keys follow the object-key contract stated in
-          # docs/godot_example/SConstruct and are asserted here against the
-          # actual files SCons produced.
-          for needle in ("ClothMoverKernel", "moverCatalog"):
-              in_debug = sorted(p for p in debug if needle in p)
-              in_release = sorted(p for p in release if needle in p)
-              check(bool(in_debug) and bool(in_release),
-                    "%s objects in both configs (debug: %s; release: %s)"
-                    % (needle, in_debug, in_release))
-              check(all(p.startswith("generated/") for p in in_debug + in_release),
-                    "%s objects key under generated/" % needle)
-
           # Every manifest TU resolves to an actual object in both configurations.
           sources = []
           for name in ("runtimeSources.txt", "evalCoreSources.txt",
@@ -1670,13 +1655,6 @@ jobs:
                 "distinct configuration roots (%s vs %s)"
                 % (sorted(debug_roots), sorted(release_roots)))
 
-          for needle in ("ClothMoverKernel", "moverCatalog"):
-              in_debug = sorted(p for p in debug if needle in p)
-              in_release = sorted(p for p in release if needle in p)
-              check(bool(in_debug) and bool(in_release),
-                    "%s enumerated in both configs (debug: %s; release: %s)"
-                    % (needle, in_debug, in_release))
-
           bad = [p for p in debug | release
                  if p.startswith("/") or ".." in p.split("/") or p.split("/")[0].endswith(":")]
           check(not bad, "enumerated keys carry no drive, absolute segment or '..'")
@@ -1738,9 +1716,6 @@ jobs:
             "$GITHUB_WORKSPACE/weird-layout-targets.txt" >/dev/null \
             || { echo "SCons did not take the data directory the SDK declares"
                  cat "$GITHUB_WORKSPACE/weird-layout-targets.txt"; exit 1; }
-          grep -F "generated/moverCatalog" "$GITHUB_WORKSPACE/weird-layout-targets.txt" >/dev/null \
-            || { echo "the non-default set enumerated no generated object"
-                 exit 1; }
 
       # The package file itself moves with RIGEXEC_INSTALL_CMAKEDIR, so this
       # SDK prefix has no lib/cmake/rigExec at all: the default location finds
@@ -1758,9 +1733,6 @@ jobs:
             "$GITHUB_WORKSPACE/alt-layout-targets.txt" >/dev/null \
             || { echo "SCons did not find the package file where the SDK installed it"
                  cat "$GITHUB_WORKSPACE/alt-layout-targets.txt"; exit 1; }
-          grep -F "generated/moverCatalog" "$GITHUB_WORKSPACE/alt-layout-targets.txt" >/dev/null \
-            || { echo "the alt-layout set enumerated no generated object"
-                 exit 1; }
 
       # One case-sensitive final-suffix policy covers the exporter, this
       # consumer and the shell check. A multi-dot unit (mesh.scalar.cxx) and a
@@ -1949,7 +1921,7 @@ jobs:
           if errorlevel 1 exit /b 1
           set "USD=%GITHUB_WORKSPACE%\usd-install"
           call bin\_env.bat
-          set "PXR_PLUGINPATH_NAME=%GITHUB_WORKSPACE%\build\usd\rigExecSchema\resources;%GITHUB_WORKSPACE%\build\usd\rigExecImaging\resources;%GITHUB_WORKSPACE%\build\usd\rigExecMoverPlugins"
+          set "PXR_PLUGINPATH_NAME=%GITHUB_WORKSPACE%\build\usd\rigExecSchema\resources;%GITHUB_WORKSPACE%\build\usd\rigExecImaging\resources;%GITHUB_WORKSPACE%\build\usd\rigExecOpPlugins"
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSD_INSTALL_DIR="%USD%" -DCMAKE_PREFIX_PATH="%USD%" -DRIGEXEC_BUILD_PYTHON=OFF -DRIGEXEC_BUILD_USDNOODLES=OFF
           if errorlevel 1 exit /b 1
           cmake --build build --parallel ${{ matrix.jobs }} -- -k 0
@@ -1970,7 +1942,7 @@ jobs:
         run: |
           export USD="$GITHUB_WORKSPACE/usd-install"
           source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecMoverPlugins"
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DUSD_INSTALL_DIR="$USD" -DCMAKE_PREFIX_PATH="$USD" \
             -DRIGEXEC_BUILD_PYTHON=OFF -DRIGEXEC_BUILD_USDNOODLES=OFF
@@ -1990,7 +1962,7 @@ jobs:
         run: |
           export USD="$GITHUB_WORKSPACE/usd-install"
           source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecMoverPlugins"
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           touch build/execRows.stamp
           RIGEXEC_RECORD_EXEC_ROWS=1 ctest --test-dir build \
             -R '^testRigExecExecGoldens_' \

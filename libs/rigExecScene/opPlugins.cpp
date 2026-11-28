@@ -186,6 +186,8 @@ Discover(Discovery *out)
         }
         const JsObject &fields = info->second.GetJsObject();
         if (RigExecRegistry::IsInitialized()) {
+            // Its movers still register; its ops join no registry.
+            plugin->Load();
             out->failures.push_back({who + " joined no registry: it was "
                                            "initialized before op plugin "
                                            "discovery",
@@ -269,10 +271,16 @@ Failures()
 
 } // namespace
 
+void
+RigExecDiscoverSceneOpPlugins()
+{
+    std::call_once(gDiscovered, [] { Discover(&gDiscovery); });
+}
+
 bool
 RigExecEnsureSceneOpRegistry(std::string *error)
 {
-    std::call_once(gDiscovered, [] { Discover(&gDiscovery); });
+    RigExecDiscoverSceneOpPlugins();
     std::string why;
     if (RigExecEnsureBuiltinRegistry(&why, &gDiscovery.libraries))
         return true;

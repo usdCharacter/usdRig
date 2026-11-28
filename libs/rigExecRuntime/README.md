@@ -12,13 +12,6 @@ is divided by responsibility:
 | `rbfSolver.h` | Radial-basis interpolation from solved wire tables |
 | `poseMath.cpp` | Frame decomposition and blending shared by pose operations |
 
-Registered mover modules supply USD-free typed definitions through
-`rigExecBinary/moverDefinition.h`. `rigexec_add_mover(BUILTIN ...)` generates
-the runtime catalog and direct factory references; `Open` binds matching
-kernels before execution. Standalone hosts pass additional module definitions
-to the `Open` overload. The USD adapter is a separate build input. See
-[registered modules](../../docs/concepts/external-movers.md#build-a-mover-repository).
-
 `poseInternal.h` contains private scratch types and phase interfaces. Keep
 kernel implementations in their `.cpp` files, except `rbfSolver.h`, which the
 op library shares, and retain the baked path's
@@ -52,14 +45,9 @@ runtime runs them through `rigExecMath/affineFrameKernel.h`, the definition
 native evaluation instantiates over Gf, over its own math mirror
 (`rigExecMath/affineMath.h`).
 
-Plugin movers use revision opcode 16 and the file's `external_movers` table. The
-runtime stores their bytes and calls the kernel a host installs with
-`SetExternalKernel` (see `rigExecBinary/external.h` and
-[External mover plugins](../../docs/concepts/external-movers.md)). A type with
-no kernel passes its points through, with a warning in every `Execute`. A
-kernel that sets `applyWithProviders` also receives the binding's transform
-and influence matrices and the chain's base points as playback evaluated
-them; the layered skin, surface binding and patch movers play this way.
+Plugin movers use revision opcode 16 and run as op chain members like any
+other op node: their op libraries come from the registry the host passes at
+`Open` ([op plugins](../../docs/concepts/external-movers.md#build-an-op-plugin)).
 
 Playback runs the steps in index order, source steps first, and never reads
 their edges. `Open` therefore refuses a file whose step graph that order does

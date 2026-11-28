@@ -27,7 +27,8 @@ endfunction()
 #
 #   rigexec_add_op_plugin(name SOURCES ...
 #       [LIBRARIES ...] [TYPE_LIBRARIES entry ...] [BINDERS [BINDS type ...]]
-#       [SCHEMA schema.usda SCHEMA_TYPE type] [PLUGIN_ROOT dir] [NO_INSTALL])
+#       [SCHEMA schema.usda SCHEMA_TYPE type [USD_ADAPTER source FACTORY fn]]
+#       [PLUGIN_ROOT dir] [NO_INSTALL])
 #
 # The sources define RIGEXEC_OP_LIBRARY_ENTRY(name), a
 # RIGEXEC_TYPE_LIBRARY_ENTRY(entry) per TYPE_LIBRARIES entry, and with
@@ -35,10 +36,14 @@ endfunction()
 # types the binders bind, SCHEMA_TYPE among them with BINDERS: a scene
 # program whose mover has one of those types fails when the plugin does. The plugInfo names them;
 # rigExecScene discovers the plugin before the op registry initializes. A
-# SCHEMA adds the codeless schema the plugin's op is authored with.
+# SCHEMA adds the codeless schema the plugin's op is authored with. With
+# USD_ADAPTER, the plugin also registers the mover of type SCHEMA_TYPE:
+# FACTORY(schemaType) returns its RigExecMoverHandler, which binds and
+# validates it and declares the inputs its binder reads.
 function(rigexec_add_op_plugin name)
     cmake_parse_arguments(P "NO_INSTALL;BINDERS"
-        "PLUGIN_ROOT;SCHEMA;SCHEMA_TYPE" "SOURCES;LIBRARIES;TYPE_LIBRARIES;BINDS"
+        "PLUGIN_ROOT;SCHEMA;SCHEMA_TYPE;USD_ADAPTER;FACTORY"
+        "SOURCES;LIBRARIES;TYPE_LIBRARIES;BINDS"
         ${ARGN})
     if (P_UNPARSED_ARGUMENTS OR P_KEYWORDS_MISSING_VALUES OR NOT P_SOURCES)
         message(FATAL_ERROR
@@ -49,6 +54,10 @@ function(rigexec_add_op_plugin name)
     endif()
     if (P_BINDS AND NOT P_BINDERS)
         message(FATAL_ERROR "rigexec_add_op_plugin(${name}): BINDS needs BINDERS")
+    endif()
+    if ((P_USD_ADAPTER OR P_FACTORY) AND
+        NOT (P_USD_ADAPTER AND P_FACTORY AND P_SCHEMA AND P_BINDERS))
+        message(FATAL_ERROR "rigexec_add_op_plugin(${name}): USD_ADAPTER and FACTORY go together, with SCHEMA and BINDERS")
     endif()
     if ((P_SCHEMA AND NOT P_SCHEMA_TYPE) OR (P_SCHEMA_TYPE AND NOT P_SCHEMA))
         message(FATAL_ERROR "rigexec_add_op_plugin(${name}): SCHEMA and SCHEMA_TYPE go together")
@@ -156,6 +165,12 @@ function(rigexec_add_op_plugin name)
         add_custom_target(${name}Schema DEPENDS ${_schema_outputs})
         add_dependencies(${name} ${name}Schema)
         target_include_directories(${name} PRIVATE "${_generated}")
+        if (P_USD_ADAPTER)
+            set(_registration "${_generated}/${name}MoverRegistration.cpp")
+            file(CONFIGURE OUTPUT "${_registration}" CONTENT
+                "// Generated mover registration.\n#include \"rigExec/api/moverRegistry.h\"\n#include \"${name}Schema.h\"\nnamespace rigExec {\nRigExecMoverHandler ${P_FACTORY}(std::string_view schemaType);\nnamespace {\nconst bool registered = RigExecRegisterMoverHandler(${P_FACTORY}(${name}Schema::Type));\n}\n}\n")
+            target_sources(${name} PRIVATE "${P_USD_ADAPTER}" "${_registration}")
+        endif()
     endif()
 
     if (NOT P_NO_INSTALL)

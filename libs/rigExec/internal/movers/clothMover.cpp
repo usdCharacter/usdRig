@@ -2,15 +2,10 @@
 // meshes, solved over a window of the frames before the current one
 // (rigExecGraph/windowHistory.h, rigExecMath/clothKernel.h).
 //
-// A built-in external mover. The payload carries the compiled rig (topology, rest
-// points, pins, settings, frame time, collider topology), this frame's
-// parameters and collider points; a tick's packet is the cloth's entering
-// points, the collider points and the parameters (rigExecBinary/
-// clothPlayback.h, shared with the runtime, which plays the type itself).
+// A built-in external mover: this file binds and validates it and builds
+// its compiled rig (topology, rest points, pins, settings, frame time,
+// collider topology), which the Cloth op solves (rigExecOps/deform/clothOp.h).
 #include "rigExec/api/moverRegistry.h"
-#include "rigExec/internal/movers/externalPlayback.h"
-#include "rigExec/internal/gpuCloth.h"
-#include "rigExec/internal/gpuDeformTranslation.h"
 #include "rigExecBinary/clothPlayback.h"
 #include "rigExecScene/clothDeclaredInputs.h"
 #include "rigExecScene/sceneDescriptors.h"
@@ -24,7 +19,6 @@
 #include "ClothMoverSchema.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -598,190 +592,6 @@ CompileScene(const RigExecSceneDescriptors &scene, const SdfPath &mover,
     return true;
 }
 
-bool
-Assemble(const RigExecExternalInputContext &ctx, VtValue *out)
-{
-    return Payload(ctx.inputs, ctx.binding, out);
-}
-
-// Outside a window a cloth solves one tick, which is its entering points.
-bool
-Apply(const VtValue &data, std::vector<GfVec3f> *output)
-{
-    return output && data.IsHolding<VtDictionary>();
-}
-
-bool
-CaptureWindow(const VtValue &data, const std::vector<GfVec3f> &entering,
-              RigExecWindowPacket *packet)
-{
-    if (!packet || !data.IsHolding<VtDictionary>())
-        return false;
-    const VtDictionary &d = data.UncheckedGet<VtDictionary>();
-    const auto *params = Get<VtFloatArray>(d, "params");
-    const auto *colliders = Get<std::vector<VtValue>>(d, "colliderPoints");
-    if (!params || params->size() != RigExecClothParameterCount || !colliders)
-        return false;
-    std::vector<const float *> points(colliders->size());
-    std::vector<size_t> counts(colliders->size());
-    for (size_t k = 0; k < colliders->size(); ++k) {
-        const VtValue &value = (*colliders)[k];
-        if (!value.IsHolding<VtVec3fArray>())
-            return false;
-        const VtVec3fArray &p = value.UncheckedGet<VtVec3fArray>();
-        points[k] = reinterpret_cast<const float *>(p.cdata());
-        counts[k] = p.size();
-    }
-    RigExecClothCapturePacket(reinterpret_cast<const float *>(entering.data()),
-                              entering.size(), points.data(), counts.data(),
-                              points.size(), params->cdata(), packet);
-    return true;
-}
-
-// Names each prepared compiled rig, so a device re-uploads a mesh only when it
-// moved. Constant-initialized: no guard stands in front of it.
-std::atomic<uint64_t> _preparedSerial{0};
-
-// What a revision's window cache holds: the prepared compiled rig, material model
-// included, and the payload it was built from. Immutable once stored.
-struct Built {
-    RigExecClothPrepared prepared;
-    VtDictionary source;
-    // Names the device's buffers for this compiled rig; freed with it.
-    RigExecGpuDeviceKey deviceKey;
-};
-
-// Whether payloads \p a and \p b build the same compiled rig: every entry is equal
-// but the ones a packet carries per tick, the parameters and the collider
-// points, of which only the point counts reach the compiled rig. The payload's
-// arrays are shared leaves, so an unchanged input compares by identity.
-bool
-SameCompiledRig(const VtDictionary &a, const VtDictionary &b)
-{
-    if (a.size() != b.size())
-        return false;
-    for (const auto &entry : a) {
-        const auto other = b.find(entry.first);
-        if (other == b.end())
-            return false;
-        if (entry.first == "params")
-            continue;
-        if (entry.first != "colliderPoints") {
-            if (entry.second != other->second)
-                return false;
-            continue;
-        }
-        if (!entry.second.IsHolding<std::vector<VtValue>>() ||
-            !other->second.IsHolding<std::vector<VtValue>>())
-            return false;
-        const auto &x = entry.second.UncheckedGet<std::vector<VtValue>>();
-        const auto &y = other->second.UncheckedGet<std::vector<VtValue>>();
-        if (x.size() != y.size())
-            return false;
-        for (size_t k = 0; k < x.size(); ++k)
-            if (!x[k].IsHolding<VtVec3fArray>() ||
-                !y[k].IsHolding<VtVec3fArray>() ||
-                x[k].UncheckedGet<VtVec3fArray>().size() !=
-                    y[k].UncheckedGet<VtVec3fArray>().size())
-                return false;
-    }
-    return true;
-}
-
-// The prepared compiled rig the revision keeps: reused while the payload builds
-// the same compiled rig, built again, material model and all, when it does not.
-std::shared_ptr<const RigExecClothPrepared>
-PreparedFor(const VtValue &data, std::shared_ptr<const void> *cache)
-{
-    if (!data.IsHolding<VtDictionary>())
-        return nullptr;
-    const VtDictionary &d = data.UncheckedGet<VtDictionary>();
-    if (cache && *cache) {
-        auto held = std::static_pointer_cast<const Built>(*cache);
-        if (SameCompiledRig(held->source, d))
-            return std::shared_ptr<const RigExecClothPrepared>(held,
-                                                               &held->prepared);
-    }
-    RigExecClothCompiledData compiledRig;
-    if (!CompiledRigOf(data, &compiledRig))
-        return nullptr;
-    auto built = std::make_shared<Built>();
-    std::string why;
-    if (!RigExecPrepareCloth(compiledRig, &built->prepared, &why))
-        return nullptr;
-    built->prepared.serial = ++_preparedSerial;
-    built->source = d;
-    if (cache)
-        *cache = built;
-    return std::shared_ptr<const RigExecClothPrepared>(built, &built->prepared);
-}
-
-bool
-ApplyWindow(const VtValue &data, const RigExecWindowPacket *const *ticks,
-            size_t tickCount, std::vector<GfVec3f> *points,
-            std::shared_ptr<const void> *cache)
-{
-    if (!points)
-        return false;
-    const auto prepared = PreparedFor(data, cache);
-    if (!prepared || points->size() != prepared->compiledRig.pointCount)
-        return false;
-    return RigExecClothSolvePackets(*prepared, ticks, tickCount,
-                                    reinterpret_cast<float *>(points->data()),
-                                    nullptr);
-}
-
-// The same window on the registered device (rigExec/internal/gpuCloth.h); false when
-// none solved it, and the caller solves on the CPU.
-bool
-ApplyWindowDevice(const VtValue &data, const RigExecWindowPacket *const *ticks,
-                  size_t tickCount, std::vector<GfVec3f> *points,
-                  std::shared_ptr<const void> *cache)
-{
-    const RigExecGpuClothRunner runner = RigExecGetGpuClothRunner();
-    if (!points || !runner)
-        return false;
-    const auto prepared = PreparedFor(data, cache);
-    if (!prepared || points->size() != prepared->compiledRig.pointCount)
-        return false;
-    // PreparedFor stores the Built that holds `prepared` in the slot.
-    const Built *built =
-        cache ? static_cast<const Built *>(cache->get()) : nullptr;
-    if (!built || &built->prepared != prepared.get())
-        return false;
-    std::vector<RigExecClothTick> window;
-    if (!prepared->mesh.model.Empty())
-        return false;
-    if (!RigExecClothTicksFromPackets(*prepared, ticks, tickCount, &window,
-                                      nullptr) ||
-        window.size() < 2 ||
-        !RigExecClothWindowUsable(prepared->mesh, prepared->colliders,
-                                  window.data(), window.size(), nullptr)) {
-        return false;
-    }
-    std::vector<float> out(3 * points->size());
-    std::vector<RigExecGpuClothJob> jobs(1);
-    RigExecGpuClothJob &job = jobs[0];
-    // Lanes sharing this compiled rig share its mesh upload; every solve
-    // uploads its own window.
-    job.key = built->deviceKey.Use();
-    job.compiledRigSerial = prepared->serial;
-    job.mesh = &prepared->mesh;
-    job.colliders = &prepared->colliders;
-    job.settings = prepared->compiledRig.settings;
-    job.frameSeconds = prepared->compiledRig.frameSeconds;
-    job.ticks = window.data();
-    job.tickCount = window.size();
-    job.out = out.data();
-    if (!runner(&jobs) || !job.ok)
-        return false;
-    for (const float value : out)
-        if (!std::isfinite(value))
-            return false;
-    std::memcpy(points->data(), out.data(), out.size() * sizeof(float));
-    return true;
-}
-
 // The history the window may read: the longer of the two window lengths.
 uint32_t
 WindowFrames(const UsdPrim &mover)
@@ -813,20 +623,6 @@ WindowFramesScene(const RigExecSceneDescriptors &scene, const SdfPath &mover)
             facts.Read(input, UsdTimeCode::Default(), value);
     }
     return uint32_t(RigExecClothHistoryFrames(settings));
-}
-
-// The compiled rig from the bake's payload, and no frame bytes: the parameters and
-// collider points reach playback as inputs and phased points.
-bool
-Encode(const VtValue &data, const RigExecRevisionBinding &,
-       std::vector<uint8_t> *compiledRig, std::vector<uint8_t> *frame)
-{
-    RigExecClothCompiledData decoded;
-    if (!CompiledRigOf(data, &decoded))
-        return false;
-    RigExecEncodeClothCompiledData(decoded, compiledRig);
-    frame->clear();
-    return true;
 }
 
 bool
@@ -934,6 +730,27 @@ Validate(const RigExecMoverValidateContext &ctx, std::string *error)
 } // namespace
 
 namespace rigExec {
+
+bool
+RigExecClothCompiledRigOf(const RigExecRevisionBinding &binding,
+                          const std::vector<VtValue> &inputs,
+                          RigExecClothCompiledData *compiledRig)
+{
+    VtValue data;
+    if (!Payload(inputs, binding, &data))
+        return false;
+    RigExecClothCompiledData built;
+    std::vector<uint8_t> bytes;
+    RigExecClothCompiledData decoded;
+    if (CompiledRigOf(data, &built)) {
+        RigExecEncodeClothCompiledData(built, &bytes);
+        if (RigExecDecodeClothCompiledData(bytes.data(), bytes.size(), &decoded,
+                                           nullptr))
+            *compiledRig = std::move(decoded);
+    }
+    return true;
+}
+
 RigExecMoverHandler
 RigExecClothUsdAdapter(std::string_view schemaType)
 {
@@ -949,14 +766,8 @@ RigExecClothUsdAdapter(std::string_view schemaType)
     h.validate = &Validate;
     h.declareExternalInputs = &DeclareInputs;
     h.compileScene = &CompileScene;
-    h.assembleExternal = &Assemble;
-    h.applyExternal = &Apply;
-    h.encodeExternal = &Encode;
     h.windowFrames = &WindowFrames;
     h.windowFramesScene = &WindowFramesScene;
-    h.captureWindow = &CaptureWindow;
-    h.applyWindow = &ApplyWindow;
-    h.applyWindowDevice = &ApplyWindowDevice;
     return h;
 }
 

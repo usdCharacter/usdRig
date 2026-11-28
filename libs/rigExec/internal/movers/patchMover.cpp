@@ -2,7 +2,6 @@
 // mixed toward weighted UV shapes, with contact pairs kept from crossing.
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/api/moverRegistry.h"
-#include "rigExec/internal/movers/externalPlayback.h"
 #include "rigExec/internal/parallel.h"
 #include "rigExec/internal/pathText.h"
 #include "rigExecMath/geometryKernels.h"
@@ -367,7 +366,7 @@ CompileScene(const RigExecSceneDescriptors &scene, const SdfPath &mover,
 
 bool
 Payload(const std::vector<VtValue> &in, const Layout &layout,
-        const RigExecExternalProviderValues &v, VtValue *out)
+        const RigExecProviderValues &v, VtValue *out)
 {
     if (in.size() != InputCount(layout)) {
         return false;
@@ -469,55 +468,6 @@ Payload(const std::vector<VtValue> &in, const Layout &layout,
     d["uvPoints"] = VtValue(uvPoints);
     *out = VtValue(d);
     return true;
-}
-
-bool
-Assemble(const RigExecExternalInputContext &ctx, VtValue *out)
-{
-    return Payload(ctx.inputs, LayoutOf(ctx.binding.externalInputs), ctx.values,
-                   out);
-}
-
-bool
-Apply(const VtValue &data, std::vector<GfVec3f> *output)
-{
-    if (!output || !data.IsHolding<VtDictionary>()) {
-        return false;
-    }
-    const auto &d = data.UncheckedGet<VtDictionary>();
-    const auto *patchPoints = Get<VtVec3fArray>(d, "patchPoints");
-    const auto *pointWeights = Get<VtDoubleArray>(d, "pointWeights");
-    const auto *uVertexCount = Get<int>(d, "uVertexCount");
-    const auto *vVertexCount = Get<int>(d, "vVertexCount");
-    const auto *uOrder = Get<int>(d, "uOrder");
-    const auto *vOrder = Get<int>(d, "vOrder");
-    const auto *uKnots = Get<VtDoubleArray>(d, "uKnots");
-    const auto *vKnots = Get<VtDoubleArray>(d, "vKnots");
-    const auto *uPeriodic = Get<bool>(d, "uPeriodic");
-    const auto *vPeriodic = Get<bool>(d, "vPeriodic");
-    const auto *uvPoints = Get<VtVec3fArray>(d, "uvPoints");
-    if (!patchPoints || !pointWeights || !uVertexCount || !vVertexCount ||
-        !uOrder || !vOrder || !uKnots || !vKnots || !uPeriodic || !vPeriodic ||
-        !uvPoints) {
-        return false;
-    }
-    RigExecNurbsPatch patch;
-    patch.points = patchPoints->cdata();
-    patch.pointCount = patchPoints->size();
-    patch.pointWeights = pointWeights->cdata();
-    patch.pointWeightCount = pointWeights->size();
-    patch.uVertexCount = *uVertexCount;
-    patch.vVertexCount = *vVertexCount;
-    patch.uOrder = *uOrder;
-    patch.vOrder = *vOrder;
-    patch.uKnots = uKnots->cdata();
-    patch.uKnotCount = uKnots->size();
-    patch.vKnots = vKnots->cdata();
-    patch.vKnotCount = vKnots->size();
-    patch.uPeriodic = *uPeriodic;
-    patch.vPeriodic = *vPeriodic;
-    return RigExecApplyPatchMover(output, patch, uvPoints->cdata(),
-                                  uvPoints->size(), RigExecGeometryRanges());
 }
 
 // A weight source's value through the resolved scene, as a double.
@@ -672,171 +622,6 @@ Oracle(const RigExecMoverOracleContext &ctx)
     return RigExecOracleResult::Blend;
 }
 
-constexpr char kCompiledDataTag[] = {'R', 'P', 'M', '3'};
-
-// The phased paths each declared points input reads, so playback can hand a
-// phased revision to its input, and the layout of the weights.
-struct PreparedState {
-    std::string patchPoints;
-    std::string uvPoints;
-    std::vector<std::string> shapes;
-    Layout layout;
-};
-
-void
-AppendCount(std::vector<uint8_t> *out, uint32_t count)
-{
-    const uint8_t *bytes = reinterpret_cast<const uint8_t *>(&count);
-    out->insert(out->end(), bytes, bytes + sizeof(count));
-}
-
-void
-AppendString(std::vector<uint8_t> *out, const std::string &s)
-{
-    AppendCount(out, uint32_t(s.size()));
-    out->insert(out->end(), s.begin(), s.end());
-}
-
-void
-AppendPath(std::vector<uint8_t> *out, const SdfPath &path)
-{
-    std::string text;
-    if (!RigExecSpellPathText(path, &text)) {
-        text = path.GetAsString();
-    }
-    AppendString(out, text);
-}
-
-bool
-ReadCount(const uint8_t *data, size_t size, size_t *offset, uint32_t *out)
-{
-    if (*offset + sizeof(uint32_t) > size) {
-        return false;
-    }
-    std::memcpy(out, data + *offset, sizeof(*out));
-    *offset += sizeof(*out);
-    return true;
-}
-
-bool
-ReadString(const uint8_t *data, size_t size, size_t *offset, std::string *out)
-{
-    uint32_t len = 0;
-    if (!ReadCount(data, size, offset, &len) || *offset + len > size) {
-        return false;
-    }
-    out->assign(reinterpret_cast<const char *>(data + *offset), len);
-    *offset += len;
-    return true;
-}
-
-bool
-EncodeCompiledData(const RigExecRevisionBinding &binding,
-                   std::vector<uint8_t> *compiledRig)
-{
-    compiledRig->assign(kCompiledDataTag,
-                        kCompiledDataTag + sizeof(kCompiledDataTag));
-    const auto &inputs = binding.externalInputs;
-    const Layout layout = LayoutOf(inputs);
-    if (inputs.size() != InputCount(layout)) {
-        return false;
-    }
-    AppendPath(compiledRig, inputs[PatchPoints].path);
-    AppendPath(compiledRig, inputs[UvPoints].path);
-    AppendCount(compiledRig, uint32_t(layout.shapes));
-    for (size_t k = 0; k < layout.shapes; ++k) {
-        AppendPath(compiledRig, inputs[UvShapes + k].path);
-    }
-    AppendCount(compiledRig, layout.connected ? 1u : 0u);
-    return true;
-}
-
-bool
-Encode(const VtValue &, const RigExecRevisionBinding &binding,
-       std::vector<uint8_t> *compiledRig, std::vector<uint8_t> *frame)
-{
-    frame->clear();
-    return EncodeCompiledData(binding, compiledRig);
-}
-
-std::shared_ptr<const void>
-Prepare(const uint8_t *compiledRig, size_t size, std::string *error)
-{
-    if (size < sizeof(kCompiledDataTag) ||
-        std::memcmp(compiledRig, kCompiledDataTag, sizeof(kCompiledDataTag)) !=
-            0) {
-        if (error) {
-            *error = "not a patch mover compiled rig";
-        }
-        return nullptr;
-    }
-    size_t offset = sizeof(kCompiledDataTag);
-    auto state = std::make_shared<PreparedState>();
-    uint32_t shapes = 0, connected = 0;
-    bool ok = ReadString(compiledRig, size, &offset, &state->patchPoints) &&
-              ReadString(compiledRig, size, &offset, &state->uvPoints) &&
-              ReadCount(compiledRig, size, &offset, &shapes);
-    if (ok) {
-        state->shapes.resize(shapes);
-        for (std::string &path : state->shapes) {
-            ok = ok && ReadString(compiledRig, size, &offset, &path);
-        }
-    }
-    ok = ok && ReadCount(compiledRig, size, &offset, &connected) &&
-         connected <= 1;
-    if (!ok || offset != size) {
-        if (error) {
-            *error = "corrupt patch mover compiled rig";
-        }
-        return nullptr;
-    }
-    state->layout.shapes = shapes;
-    state->layout.connected = connected != 0;
-    return state;
-}
-
-bool
-Play(const void *rawState, const uint8_t *, size_t,
-     const RigExecExternalPhasedPoints *phased, size_t phasedCount,
-     const RigExecExternalInputValue *inputs, size_t inputCount,
-     const RigExecExternalProviders &providers, float *xyz, size_t count)
-{
-    if (!rawState) {
-        return false;
-    }
-    auto values = RigExecExternalPlaybackInputs(inputs, inputCount);
-    const auto &state = *static_cast<const PreparedState *>(rawState);
-    if (values.size() != InputCount(state.layout)) {
-        return false;
-    }
-    for (size_t k = 0; k < phasedCount; ++k) {
-        if (!phased[k].path || !phased[k].xyz) {
-            continue;
-        }
-        VtVec3fArray points(phased[k].count);
-        for (size_t i = 0; i < phased[k].count; ++i) {
-            points[i] = GfVec3f(phased[k].xyz[i * 3], phased[k].xyz[i * 3 + 1],
-                                phased[k].xyz[i * 3 + 2]);
-        }
-        if (state.patchPoints == phased[k].path) {
-            values[PatchPoints] = VtValue(points);
-        }
-        if (state.uvPoints == phased[k].path) {
-            values[UvPoints] = VtValue(points);
-        }
-        for (size_t s = 0; s < state.shapes.size(); ++s) {
-            if (state.shapes[s] == phased[k].path) {
-                values[UvShapes + s] = VtValue(points);
-            }
-        }
-    }
-    const RigExecExternalPlaybackProviders provided(providers);
-    VtValue data;
-    return Payload(values, state.layout,
-                   RigExecExternalProviderValues(provided.values), &data) &&
-           RigExecExternalPlaybackApply(data, &Apply, xyz, count);
-}
-
 // A points property, as rigExec:uvPoints and every rigExec:uvShapes target
 // must be.
 bool
@@ -986,9 +771,7 @@ Validate(const RigExecMoverValidateContext &ctx, std::string *error)
         v.basePoints.assign(targetPoints.begin(), targetPoints.end());
     }
     VtValue data;
-    if (Payload(inputs, LayoutOf(keys), RigExecExternalProviderValues(v),
-                &data) ||
-        anyAnimatedOrConnected) {
+    if (Payload(inputs, LayoutOf(keys), v, &data) || anyAnimatedOrConnected) {
         return true;
     }
     *error = who() + ": invalid NURBS patch topology, knots, weights, form, "
@@ -1007,13 +790,7 @@ Handler()
     h.validate = &Validate;
     h.declareExternalInputs = &DeclareInputs;
     h.compileScene = &CompileScene;
-    h.assembleExternal = &Assemble;
-    h.applyExternal = &Apply;
     h.oracle = &Oracle;
-    h.encodeExternalCompiledData = &EncodeCompiledData;
-    h.encodeExternal = &Encode;
-    h.runtimeKernel.prepare = &Prepare;
-    h.runtimeKernel.applyWithProviders = &Play;
     return h;
 }
 

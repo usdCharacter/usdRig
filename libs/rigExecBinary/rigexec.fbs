@@ -1736,28 +1736,6 @@ table ExternalDeclaredInput {
   allow_float_to_double: bool;
 }
 
-/// One plugin mover revision (op External).
-table ExternalMover {
-  chain: uint;
-  revision: uint;
-  /// Token: the handler name the plugin registered.
-  type: uint;
-  /// Plugin-owned bytes, identical on every evaluation.
-  epoch: [ubyte] (force_align: 16);
-  /// The inputs the plugin declared, in kernel order.
-  inputs: [Input] (native_inline);
-  /// vec3f_arrays[] per binding.phase_inputs entry: the authored points at
-  /// bake_time, read when no producer publishes that phase.
-  phased_fallback: [uint];
-  /// The frame bytes the plugin encoded for its assembly at bake_time,
-  /// which its kernel applies on every run. Removed, with v2_frame_valid,
-  /// once kernels take the declared inputs.
-  v2_frame: [ubyte];
-  /// False when the assembly at bake_time failed: playback then fails the
-  /// mover, and v2_frame is empty.
-  v2_frame_valid: bool;
-  declared_inputs: [ExternalDeclaredInput] (native_inline);
-}
 
 // The actual common compiler artifact. Value IDs index value_specs; mutable
 // value keys, revision stamps and execution workspace are never serialized.
@@ -2152,7 +2130,6 @@ table File {
   geometry: DomainGeometry (required);
   property_chains: [PropertyChain] (native_inline);
   phased_consumers: [PhasedConsumer] (native_inline);
-  external_movers: [ExternalMover] (native_inline);
   /// The compile notices, replayed with the diagnostics of every run.
   compile_diagnostics: [string];
   /// A nested Presentation buffer (file identifier REXP), or empty.

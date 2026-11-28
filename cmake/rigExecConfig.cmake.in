@@ -19,7 +19,7 @@ if (rigExec_WITH_USD)
 set(rigExec_PLUGINPATHS
     "${rigExec_PLUGIN_DIR}/rigExecSchema/resources"
     "${rigExec_PLUGIN_DIR}/rigExecImaging/resources"
-    "${rigExec_PLUGIN_DIR}/rigExecMoverPlugins"
+    "${rigExec_PLUGIN_DIR}/rigExecOpPlugins"
     "${rigExec_PYTHON_DIR}/rigExecUsdview")
 
 # RigExec's public link interface exposes OpenUSD imported targets (usd, sdf,
@@ -56,9 +56,7 @@ endif()  # rigExec_WITH_USD
 
 include("${CMAKE_CURRENT_LIST_DIR}/rigExecTargets.cmake")
 
-include("${CMAKE_CURRENT_LIST_DIR}/rigExecMoverPlugin.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rigexec_flags.cmake")
-include("${CMAKE_CURRENT_LIST_DIR}/rigExecMover.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/rigExecOpPlugin.cmake")
 
 # The USD-free file lists and the exact-FP flags this SDK was built with,
@@ -66,8 +64,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/rigExecOpPlugin.cmake")
 # CMake. One path per line, order preserved, and the first path component is
 # reserved: let M be the directory holding these manifests (rigExec_DATA_DIR)
 # and C the matching usdRig checkout. An entry starting "runtime-generated/"
-# resolves under M -- the generated mover kernels, mover schemas, mover
-# registrations and moverCatalog.cpp this SDK ships beside the manifests --
+# resolves under M -- the generated units this SDK ships beside the
+# manifests --
 # and every other entry, such as libs/rigExecRuntime/open.cpp, resolves
 # under C. Never search both roots for a missing entry. Installed entries
 # are never absolute and never carry a '..' segment. A third-party reader

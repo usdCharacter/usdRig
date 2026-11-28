@@ -108,7 +108,7 @@ def _CheckNamesTree(env, tree, label, checkout=REPO):
         "PXR_PLUGINPATH_NAME": [
             os.path.join(tree, "usd", "rigExecSchema", "resources"),
             os.path.join(tree, "usd", "rigExecImaging", "resources"),
-            os.path.join(tree, "usd", "rigExecMoverPlugins")],
+            os.path.join(tree, "usd", "rigExecOpPlugins")],
     }
     for name, entries in wanted.items():
         have = _Entries(env.get(name))
@@ -144,7 +144,7 @@ def _TestUnset():
     start = plugins.index(schema) if schema in plugins else -1
     _Check(start >= 0 and plugins[start:start + 4] ==
            [schema, os.path.join(build, "usd", "rigExecImaging", "resources"),
-            os.path.join(build, "usd", "rigExecMoverPlugins"),
+            os.path.join(build, "usd", "rigExecOpPlugins"),
             os.path.join(REPO, "plugin", "rigExecUsdview")] and
            plugins[-1] == "/opt/x/plug",
            "unset: PXR_PLUGINPATH_NAME = %r" % out.get("PXR_PLUGINPATH_NAME"))

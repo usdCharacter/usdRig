@@ -33,12 +33,11 @@ ProvidersOf(const RigExecGeometryInputs &inputs)
 } // namespace
 RigExecMoverParameters
 RigExecAssembleGeometry(const RigExecGeometryRecord &record,
-                        const RigExecGeometryInputs &inputs,
-                        RigExecExternalRevision *external)
+                        const RigExecGeometryInputs &inputs)
 {
     return RigExecAssembleFromLeaves(record.op, record.binding,
                                      LeavesOf(record, inputs),
-                                     ProvidersOf(inputs), external);
+                                     ProvidersOf(inputs));
 }
 RigExecMoverParameters
 RigExecGatherExternalGeometryInputs(const RigExecGeometryRecord &record,
@@ -52,10 +51,9 @@ RigExecMoverParameters
 RigExecAssembleGeometry(RigExecRevisionOp op,
                         const RigExecRevisionBinding &binding,
                         const RigExecRevisionLeafView &leaves,
-                        const RigExecProviderValues &values,
-                        RigExecExternalRevision *external)
+                        const RigExecProviderValues &values)
 {
-    return RigExecAssembleFromLeaves(op, binding, leaves, values, external);
+    return RigExecAssembleFromLeaves(op, binding, leaves, values);
 }
 GfMatrix4d
 RigExecGeometryMatrixInPointFrame(const GfMatrix4d &transform,
@@ -102,11 +100,10 @@ RigExecRunGeometry(RigExecRevisionOp op,
                    const RigExecMoverParameters &parameters,
                    std::vector<GfVec3f> *points, bool useSimd,
                    RigExecWireBasisCache *wire,
-                   RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *surface,
-                   const RigExecExternalRevision *external)
+                   RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *surface)
 {
     return points && RigExecRunRevisionKernel(op, parameters, points, useSimd,
-                                              wire, surface, external);
+                                              wire, surface);
 }
 namespace geometryDetail {
 bool
@@ -115,12 +112,11 @@ RunDiscardableGeometry(RigExecRevisionOp op,
                        std::vector<GfVec3f> *points, bool useSimd,
                        RigExecWireBasisCache *wire,
                        RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *surface,
-                       const std::vector<float> *envelope,
-                       const RigExecExternalRevision *external)
+                       const std::vector<float> *envelope)
 {
     return points &&
            RunDiscardableRevisionKernel(op, parameters, points, useSimd, wire,
-                                        surface, envelope, external);
+                                        surface, envelope);
 }
 bool
 RunDiscardableGeometry(RigExecRevisionOp op,
@@ -129,12 +125,11 @@ RunDiscardableGeometry(RigExecRevisionOp op,
                        std::vector<GfVec3f> *out, bool useSimd,
                        RigExecWireBasisCache *wire,
                        RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *surface,
-                       const std::vector<float> *envelope,
-                       const RigExecExternalRevision *external)
+                       const std::vector<float> *envelope)
 {
     return out &&
            RunDiscardableRevisionKernel(op, parameters, in, count, out, useSimd,
-                                        wire, surface, envelope, external);
+                                        wire, surface, envelope);
 }
 } // namespace geometryDetail
 bool
@@ -175,13 +170,12 @@ bool
 RigExecRunGeometry(const RigExecGeometryRecord &record,
                    const RigExecMoverParameters &parameters,
                    RigExecGeometryWorkspace *workspace,
-                   std::vector<GfVec3f> *points, bool useSimd,
-                   const RigExecExternalRevision *external)
+                   std::vector<GfVec3f> *points, bool useSimd)
 {
     if (!workspace)
         return false;
     return RigExecRunGeometry(record.op, parameters, points, useSimd,
-                              &workspace->wire, &workspace->surface, external);
+                              &workspace->wire, &workspace->surface);
 }
 bool
 RigExecGeometryPacketMatches(RigExecRevisionOp op,

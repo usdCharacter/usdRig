@@ -148,7 +148,6 @@ Evaluators()
     CHECK(reader);
     if (!reader)
         return;
-    CHECK(reader->GetExternalMoverTypes().empty());
     const auto body = [&]() -> const RigExecRuntimePoints * {
         for (const auto &points : reader->GetPoints())
             if (points.path == kBody.GetString())

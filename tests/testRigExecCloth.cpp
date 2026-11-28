@@ -554,7 +554,6 @@ TestBinaryParity(bool features = false)
         return;
     }
     // The runtime plays the cloth itself.
-    CHECK(reader->GetMissingExternalKernels().empty());
     CHECK(reader->GetWindowedOperationCount() == 1);
     const size_t depth = reader->GetHistoryDepth();
     CHECK(depth == size_t(RigExecClothHistoryFrames(RigExecClothSettings())));

@@ -24,8 +24,6 @@
 #define RIGEXEC_RUNTIME_H
 
 #include "rigExec/api/registry.h"
-#include "rigExecBinary/external.h"
-#include "rigExecBinary/moverDefinition.h"
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecRuntime/values.h"
 
@@ -256,16 +254,6 @@ public:
     static std::unique_ptr<RigExecRuntimeReader>
     Open(const uint8_t *bytes, size_t size, std::string *error);
 
-    // Bind a host's modules at Open. Unused definitions are allowed; duplicate
-    // names, incomplete callbacks and failed preparation are errors. Module
-    // code must stay loaded for the reader's lifetime.
-    static std::unique_ptr<RigExecRuntimeReader>
-    Open(const uint8_t *bytes, size_t size,
-         const RigExecMoverDefinition *movers, size_t moverCount,
-         std::string *error);
-    bool InstallMoverDefinitions(const RigExecMoverDefinition *movers,
-                                 size_t moverCount, std::string *error);
-
     // A file with op nodes (format 35) runs them through the op registry,
     // which holds the type and op libraries the host built in. This Open
     // registers \p opLibraries when the process has no registry yet;
@@ -273,7 +261,6 @@ public:
     // registry, Open refuses a file with op nodes.
     static std::unique_ptr<RigExecRuntimeReader>
     Open(const uint8_t *bytes, size_t size,
-         const RigExecMoverDefinition *movers, size_t moverCount,
          const RigExecRegistryInit &opLibraries, std::string *error);
 
     // The op node outputs the file publishes, in file order.
@@ -411,26 +398,6 @@ public:
     /// program whose Open found state that is not per op (serial then).
     void SetTaskDispatch(std::function<void(std::function<void()>)> dispatch,
                          std::function<void()> wait);
-
-    // Plugin movers: a file may hold movers an external library registered.
-    // Playback runs each through the kernel the host installs for its type
-    // (rigExecBinary/external.h). A type with no kernel passes its points
-    // through, and every Execute names it in the diagnostics.
-
-    // Every plugin mover type the file holds, sorted, each once.
-    std::vector<std::string> GetExternalMoverTypes() const;
-    // Installs \p kernel for \p type and prepares each of its revisions.
-    // Installation or replacement takes effect on the next Execute, including
-    // when no input values changed. Only dependent operations are invalidated.
-    // A replaced revision's own history packets are cleared.
-    // False with the reason when the file holds no such type or a
-    // revision's compiled data bytes do not prepare; those revisions keep passing
-    // their points through.
-    bool SetExternalKernel(const std::string &type,
-                           const RigExecExternalKernel &kernel,
-                           std::string *error);
-    // The plugin mover types with no prepared kernel, sorted.
-    std::vector<std::string> GetMissingExternalKernels() const;
 
     // Test-only family mask (bit 0 pose, 1 weights, 2 geometry, all set
     // by default). A masked family's steps are skipped.
@@ -641,7 +608,6 @@ private:
     bool _RunHistoryTick(std::string *error);
     bool _Execute(std::string *error);
     void _Invalidate(const std::string &error);
-    bool _RequireExternalKernels(std::string *error) const;
 
     // What the input getters answer past the count: a Double +0.0, every
     // other member zero.

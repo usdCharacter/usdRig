@@ -6,7 +6,6 @@
 #include "rigExec/internal/moverGraphTypes.h"
 #include "rigExec/api/types.h"
 #include "rigExec/internal/oracleInputs.h"
-#include "rigExecBinary/external.h"
 
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
@@ -117,29 +116,6 @@ struct RigExecMoverOracleContext {
         boundFrames = {};
 };
 
-/// Pure external assembly inputs. Provider values contain only explicit arrays
-/// and matrices; no stage or resolved-input overlay is exposed to the plugin.
-struct RigExecExternalProviderValues {
-    const GfMatrix4d *transform;
-    const std::vector<GfMatrix4d> *influenceTransforms;
-    const GfMatrix4d *carry;
-    const RigExecWeightPacket *weights;
-    const RigExecPointFrameArray *driverFrames;
-    const std::vector<GfVec3f> &basePoints;
-    const std::vector<GfVec3f> &blendDeltas;
-    explicit RigExecExternalProviderValues(const RigExecProviderValues &v)
-        : transform(v.transform), influenceTransforms(v.influenceTransforms),
-          carry(v.carry), weights(v.weights), driverFrames(v.driverFrames),
-          basePoints(v.basePoints), blendDeltas(v.blendDeltas)
-    {
-    }
-};
-struct RigExecExternalInputContext {
-    const RigExecRevisionBinding &binding;
-    const RigExecExternalProviderValues &values;
-    const std::vector<VtValue> &inputs;
-};
-
 struct RigExecMoverHandler;
 
 /// Inputs to a mover's compile-validation step. The generic target rules
@@ -222,74 +198,15 @@ struct RigExecMoverHandler {
     bool (*compileScene)(const RigExecSceneDescriptors &, const SdfPath &mover,
                          const SdfPath &target, RigExecRevisionBinding *,
                          std::string *error) = nullptr;
-    bool (*assembleExternal)(const RigExecExternalInputContext &ctx,
-                             VtValue *data) = nullptr;
-    /// Pure, thread-safe computation over the payload and preceding points.
-    /// Produce the full-strength candidate without changing point count.
-    /// No stage access, mutable shared state, or envelope application here.
-    /// Return false for invalid inputs; the engine preserves the preceding
-    /// revision. The library and payload types must remain loaded.
-    bool (*applyExternal)(const VtValue &data,
-                          std::vector<GfVec3f> *points) = nullptr;
-
-    /// .rigexec export, optional: a rig holding a mover without it does not
-    /// export. Splits a payload assembleExternal produced into the bytes
-    /// runtimeKernel reads back (see rigExecBinary/external.h). \p compiledRig
-    /// must come out identical on every baked frame -- the export fails
-    /// otherwise -- and is written once; \p frame is written per frame.
-    /// Points the binding reads at a declared phase (binding.phases) reach
-    /// the kernel as playback evaluates them, so a posed playback moves
-    /// them; the frame bytes may still carry what the export read, for a
-    /// phase playback holds no value at.
-    /// Immutable runtime schema/state encoded from compiled facts even when a
-    /// declared dynamic sample is missing. No sampled payload is required.
-    bool (*encodeExternalCompiledData)(const RigExecRevisionBinding &binding,
-                                       std::vector<uint8_t> *compiledRig) =
-        nullptr;
-    bool (*encodeExternal)(const VtValue &data,
-                           const RigExecRevisionBinding &binding,
-                           std::vector<uint8_t> *compiledRig,
-                           std::vector<uint8_t> *frame) = nullptr;
-    /// The playback half of encodeExternal. A host that opens a
-    /// .rigexec file installs it into the runtime; a runtime without it
-    /// passes this mover's points through with a warning.
-    RigExecExternalKernel runtimeKernel;
-
-    /// Windowed external movers (rigExecGraph/windowHistory.h), all of
-    /// windowFrames, windowFramesScene, captureWindow and applyWindow or
-    /// none: how many earlier frames the solve reads (compile time; 0 makes
-    /// this revision an ordinary one), the packet a tick captures from the
-    /// payload and the preceding points, and the solve over the earlier
-    /// ticks' packets, oldest first, then this tick's, into the
-    /// full-strength candidate. \p cache is the revision's own slot for a
-    /// compiled rig build, compared on every use and rebuilt on a miss.
+    /// Windowed movers (rigExecGraph/windowHistory.h): how many earlier
+    /// frames the solve reads, at compile time; 0 makes the revision an
+    /// ordinary one.
     uint32_t (*windowFrames)(const UsdPrim &mover) = nullptr;
     /// windowFrames from captured scene facts. Required with windowFrames;
     /// the two must agree.
     uint32_t (*windowFramesScene)(const RigExecSceneDescriptors &,
                                   const SdfPath &mover) = nullptr;
-    bool (*captureWindow)(const VtValue &data,
-                          const std::vector<GfVec3f> &entering,
-                          RigExecWindowPacket *packet) = nullptr;
-    bool (*applyWindow)(const VtValue &data,
-                        const RigExecWindowPacket *const *ticks,
-                        size_t tickCount, std::vector<GfVec3f> *points,
-                        std::shared_ptr<const void> *cache) = nullptr;
-    /// Optional: applyWindow on a device, which the live program runs at
-    /// the publication boundary for a windowed revision whose chain nothing
-    /// else reads (the GPU cloth). False when no device solved it; the
-    /// boundary then runs applyWindow. Never called from an op body.
-    bool (*applyWindowDevice)(const VtValue &data,
-                              const RigExecWindowPacket *const *ticks,
-                              size_t tickCount, std::vector<GfVec3f> *points,
-                              std::shared_ptr<const void> *cache) = nullptr;
 };
-
-/// External libraries identify this contract with
-/// Info.RigExecMoverPlugin in their OpenUSD plugInfo.json. Plugins must also
-/// use the same compiler, USD build, and RigExec SDK as the host.
-/// Bump on any handler/kernel ABI change; loader refuses mismatch.
-inline constexpr int RigExecMoverPluginApiVersion = 8;
 
 /// Registers one mover, retaining an immutable copy and its schema name.
 /// Duplicate schema names and incomplete external callbacks are rejected.
@@ -298,16 +215,10 @@ inline constexpr int RigExecMoverPluginApiVersion = 8;
 bool RigExecRegisterMoverHandler(RigExecMoverHandler handler,
                                  std::string *error = nullptr);
 
-/// Loads registered OpenUSD Plug libraries with Info.RigExecMoverPlugin
-/// equal to RigExecMoverPluginApiVersion. PXR_PLUGINPATH_NAME and
-/// PlugRegistry::RegisterPlugins determine the search paths. Repeated calls
-/// also discover newly registered libraries. Returns false with diagnostics
-/// for incompatible versions or load failures; unrelated plugins are ignored.
-bool RigExecLoadMoverPlugins(std::vector<std::string> *diagnostics = nullptr);
-
 /// The registered handler for \p schemaType, or null for an unregistered
 /// type (constraints, solvers, weight objects -- everything that is not
-/// a mover). The first miss loads discoverable external mover libraries.
+/// a mover). The first miss runs op plugin discovery, which loads the
+/// libraries that register plugin movers.
 /// The pointer stays valid across subsequent plugin registration. A lookup
 /// takes no lock once that first discovery has finished.
 const RigExecMoverHandler *RigExecFindMoverHandler(const TfToken &schemaType);

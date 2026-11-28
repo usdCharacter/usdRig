@@ -3796,16 +3796,6 @@ _BinaryForEachRead(const _BinaryFile &file,
             }
         }
     }
-    for (const auto &mover : file.externalMovers) {
-        for (const auto &read : mover.inputs) {
-            visit(read);
-        }
-        if (includeHeadMemo)
-            for (const auto &site : mover.declaredInputs) {
-                one(site.read);
-                one(site.bodyWalk);
-            }
-    }
     if (includeHeadMemo && file.providerProgram) {
         for (const auto &leaf : file.providerProgram->sampled)
             one(leaf.interveningRead);
@@ -4346,49 +4336,6 @@ _BinaryCompareProgram(rigExec::RigExecRigEvaluator &evaluator,
             CHECK(_BinarySlotName(file, uint32_t(wire.rawSlot)) ==
                   program.headLeaves[size_t(live.rawLeaf)].path.GetString());
     }
-    if (file.geometry)
-        for (const auto &external : file.externalMovers) {
-            CHECK(external.chain < program.chains.size() &&
-                  external.chain < file.geometry->chains.size());
-            if (external.chain >= program.chains.size() ||
-                external.chain >= file.geometry->chains.size())
-                continue;
-            const auto &chain = program.chains[external.chain];
-            const auto &wireChain = file.geometry->chains[external.chain];
-            CHECK(external.revision < chain.revisions.size() &&
-                  external.revision < wireChain.revisions.size());
-            if (external.revision >= chain.revisions.size() ||
-                external.revision >= wireChain.revisions.size())
-                continue;
-            const auto &native = chain.revisions[external.revision];
-            const auto &revision = wireChain.revisions[external.revision];
-            CHECK(external.declaredInputs.size() ==
-                  native.binding.externalInputs.size());
-            const int begin = native.leaves.decl.externalBegin;
-            CHECK(begin >= 0);
-            if (begin < 0)
-                continue;
-            for (size_t i = 0; i < external.declaredInputs.size(); ++i) {
-                CHECK(size_t(begin) + i < revision.leafSites.size());
-                if (size_t(begin) + i >= revision.leafSites.size())
-                    continue;
-                const auto &a = external.declaredInputs[i];
-                const auto &b = revision.leafSites[size_t(begin) + i];
-                CHECK(a.path == b.path && a.time == b.time &&
-                      a.flavour == b.flavour &&
-                      a.fallbackHasValue == b.fallbackHasValue);
-                CHECK(a.exactVersion == b.exactVersion &&
-                      a.exactRecord == b.exactRecord &&
-                      a.exactValueType == b.exactValueType &&
-                      a.allowFloatToDouble == b.allowFloatToDouble);
-                CHECK(a.read && b.read);
-                if (a.read && b.read)
-                    CHECK(_BinarySameRead(*a.read, *b.read));
-                CHECK(bool(a.bodyWalk) == bool(b.bodyWalk));
-                if (a.bodyWalk && b.bodyWalk)
-                    CHECK(_BinarySameRead(*a.bodyWalk, *b.bodyWalk));
-            }
-        }
     _BinaryComparePathReads(program, file, fixture);
     _BinaryComparePropertyChains(evaluator, program, file);
     _BinaryCheckOverrides(program, file);

@@ -218,7 +218,11 @@ RigExecBakedBuildGeometry(RigExecBakedBuildContext *ctx,
         if (!out.moverPrim) {
             refuse("mover prim is missing", r.moverPath);
         }
-        // A windowed external mover (windowHistory.h): its chunk body
+        if (r.op == RigExecRevisionOp::External &&
+            !RigExecDispatchBindsExternalOp(r.binding)) {
+            refuse("no op plugin binds this mover", r.moverPath);
+        }
+        // A windowed external mover (windowHistory.h): its op member
         // captures and solves over the window the handler names.
         if (r.op == RigExecRevisionOp::External && out.moverPrim) {
             const RigExecMoverHandler *handler =
@@ -3552,16 +3556,9 @@ RevisionValues(RigExecBakedProgramImpl &B,
     if (revision->op != RigExecRevisionOp::Matrix &&
         revision->op != RigExecRevisionOp::Skin &&
         revision->op != RigExecRevisionOp::Wire) {
-        if (revision->op == RigExecRevisionOp::External) {
-            // API4 exposes an owning vector view to plugins.
-            if (basePointCount)
-                values.basePoints.assign(basePoints,
-                                         basePoints + basePointCount);
-        } else {
-            values.borrowsBasePoints = true;
-            values.borrowedBasePoints = basePoints;
-            values.borrowedBaseCount = basePointCount;
-        }
+        values.borrowsBasePoints = true;
+        values.borrowedBasePoints = basePoints;
+        values.borrowedBaseCount = basePointCount;
     }
     // Declared as a read of the Aggregate slot, which is the edge from the
     // solver's Solve step to this revision.
@@ -3781,8 +3778,7 @@ AssembleRevisionFromStage(RigExecBakedProgramImpl &B,
                           RigExecBakedProgramImpl::GeomRevision *revision,
                           const GfVec3f *basePoints, size_t basePointCount,
                           UsdTimeCode time,
-                          std::vector<std::string> *diagnostics, bool record,
-                          RigExecExternalRevision *external)
+                          std::vector<std::string> *diagnostics, bool record)
 {
     RigExecProviderValues values =
         RevisionValues(B, revision, basePoints, basePointCount);
@@ -3815,7 +3811,7 @@ AssembleRevisionFromStage(RigExecBakedProgramImpl &B,
     GatherBlendChannels(B, revision, _StageBlendReads{R, time}, record,
                         &values);
     return RigExecAssembleParameters(revision->moverPrim, revision->op,
-                                     revision->binding, values, time, external);
+                                     revision->binding, values, time);
 }
 
 } // namespace
@@ -3826,8 +3822,7 @@ RigExecBakedAssembleFromLeaves(RigExecBakedProgramImpl *program,
                                const GfVec3f *basePoints, size_t basePointCount,
                                std::vector<std::string> *diagnostics,
                                std::vector<std::string> *missing,
-                               size_t layoutPointCount,
-                               RigExecExternalRevision *external)
+                               size_t layoutPointCount)
 {
     RigExecBakedProgramImpl &B = *program;
     if (layoutPointCount == size_t(-1))
@@ -3841,9 +3836,6 @@ RigExecBakedAssembleFromLeaves(RigExecBakedProgramImpl *program,
     view.decl = &revision->leaves.decl;
     view.values = &RigExecBakedResolvePathLeaves(B, revision->leaves);
     view.missing = missing;
-    if (revision->op == RigExecRevisionOp::External) {
-        view.external = &revision->externalPayload;
-    }
     // The phase overlay, as the stage assembly builds it: a phased points
     // read takes the version it is bound to before its leaf.
     if (!revision->binding.phases.empty()) {
@@ -3924,8 +3916,8 @@ RigExecBakedAssembleFromLeaves(RigExecBakedProgramImpl *program,
     GatherBlendChannels(B, revision, _LeafBlendReads{*view.values},
                         /*record=*/true, &values);
     return RigExecAssembleGeometry(revision->kernelRecord.op,
-                                   revision->kernelRecord.binding, view, values,
-                                   external);
+                                   revision->kernelRecord.binding, view,
+                                   values);
 }
 
 namespace {
@@ -3937,13 +3929,12 @@ AssembleRevision(RigExecBakedProgramImpl &B,
                  RigExecBakedProgramImpl::GeomRevision *revision,
                  const GfVec3f *basePoints, size_t basePointCount,
                  UsdTimeCode time, RigExecBakedStep *step,
-                 size_t layoutPointCount,
-                 RigExecExternalRevision *external = nullptr)
+                 size_t layoutPointCount)
 {
     if (revision->leaves.decl.assembles) {
         return RigExecBakedAssembleFromLeaves(
             &B, revision, basePoints, basePointCount, &step->diagnostics,
-            nullptr, layoutPointCount, external);
+            nullptr, layoutPointCount);
     }
     RigExecMoverParameters invalid;
     invalid.valid = false;
@@ -4549,10 +4540,9 @@ struct BakedChainState {
         Chain &c = chainAt(chain);
         Revision &rev = revisionAt(chain, revision);
         const bool rangeChain = rev.role != RigExecBakedRevisionRole::Legacy;
-        RigExecExternalRevision external;
         RigExecMoverParameters assembled =
             AssembleRevision(*B, &rev, c.lastBase.cdata(), c.lastBase.size(),
-                             time, step, c.lastBase.size(), &external);
+                             time, step, c.lastBase.size());
         if (rangeChain && rev.op == RigExecRevisionOp::BlendShape &&
             !RigExecBakedSamePoints(assembled.blendDeltas.data(),
                                     assembled.blendDeltas.size(),
@@ -4564,7 +4554,6 @@ struct BakedChainState {
             rev.deltasSpare = std::move(rev.parameters.blendDeltas);
         }
         rev.parameters = std::move(assembled);
-        rev.external = std::move(external);
     }
     void publishAssembledStatus(size_t chain, size_t revision)
     {
@@ -5133,36 +5122,10 @@ BakedChainState::runSingleChunk(size_t chain, size_t revision, int32_t part)
         if (!skin) {
             rev.stagingOutput.resize(count);
             rev.stagingFresh = true;
-            if (rev.window >= 0 && size_t(rev.window) < B->windowedOps.size()) {
-                const size_t w = size_t(rev.window);
-                rev.windowRun.ring = &B->windowRings[w];
-                rev.windowRun.capture = &B->windowCaptures[w];
-                rev.windowRun.captureOnly =
-                    B->historyTick && !B->windowedOps[w].feedsWindow;
-                rev.windowRun.cache = &rev.windowCache;
-                rev.windowRun.deferred = rev.windowDevice && !B->historyTick
-                                             ? &rev.deviceTicks
-                                             : nullptr;
-                rev.windowRun.solveTicks = nullptr;
-                rev.windowRun.device = false;
-                if (rev.windowRun.deferred) {
-                    rev.deviceTicks.clear();
-                }
-                rev.external.window = &rev.windowRun;
-            }
             chunk.ok = geometryDetail::RunDiscardableGeometry(
                 rev.op, rev.parameters, points, count, &rev.stagingOutput,
                 B->useSimd, &rev.wireBasis, &rev.surfaceCache,
-                !rev.fullStrength && rev.envelopeOk ? &rev.envelope : nullptr,
-                &rev.external);
-            if (rev.windowRun.deferred) {
-                rev.devicePending = chunk.ok && !rev.deviceTicks.empty();
-                if (!chunk.ok) {
-                    rev.deviceTicks.clear();
-                }
-                rev.windowRun.deferred = nullptr;
-            }
-            rev.external.window = nullptr;
+                !rev.fullStrength && rev.envelopeOk ? &rev.envelope : nullptr);
             return true;
         }
         if (!SkinPacketIsUsable(rev) || !rev.influencesValid || !sized) {
@@ -5359,8 +5322,7 @@ RunGpuChainOnCpu(RigExecBakedProgramImpl &B,
         }
         before = *points;
         if (!RigExecRunGeometry(revision.op, p, points, B.useSimd,
-                                &revision.wireBasis, &revision.surfaceCache,
-                                &revision.external)) {
+                                &revision.wireBasis, &revision.surfaceCache)) {
             points->swap(before);
             if (revision.status.AllowsApply()) {
                 revision.resultStatus = _tokens->moverFailed;
@@ -7807,18 +7769,16 @@ RigExecBakedProgramTesting::ShadowAssembly(
             edit(live.moverPath, &fromLeaves.leaves.decl);
         }
         std::vector<std::string> missing, leafLines, stageLines;
-        RigExecExternalRevision externalA, externalB;
         const RigExecMoverParameters a = RigExecBakedAssembleFromLeaves(
-            &B, &fromLeaves, base, baseCount, &leafLines, &missing, size_t(-1),
-            &externalA);
+            &B, &fromLeaves, base, baseCount, &leafLines, &missing, size_t(-1));
         const RigExecMoverParameters b = AssembleRevisionFromStage(
             B, local, &fromStage, base, baseCount, time, &stageLines,
-            /*record=*/false, &externalB);
+            /*record=*/false);
         const std::string &where = live.moverPathText;
         for (const std::string &name : missing) {
             report.push_back(where + ": undeclared read " + name);
         }
-        if (!(a == b && externalA == externalB)) {
+        if (!(a == b)) {
             report.push_back(where + ": packets differ (" +
                              PacketDifference(a, b) + ")");
         }
@@ -7945,10 +7905,10 @@ RigExecBakedVerifyRangeChains(RigExecBakedProgramImpl *program)
                 }
             } else {
                 const auto &parameters = revision.parameters;
-                applied = parameters.valid && revision.status.AllowsApply() &&
-                          RigExecRunRevisionKernel(revision.op, parameters,
-                                                   &whole, B.useSimd, nullptr,
-                                                   nullptr, &revision.external);
+                applied =
+                    parameters.valid && revision.status.AllowsApply() &&
+                    RigExecRunRevisionKernel(revision.op, parameters, &whole,
+                                             B.useSimd, nullptr, nullptr);
             }
             if (!applied) {
                 whole.assign(entering, entering + count);

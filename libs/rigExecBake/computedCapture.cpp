@@ -2211,28 +2211,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
                 return;
         }
     }
-    for (size_t c = 0; c < B.chains.size(); ++c)
-        for (size_t r = 0; r < B.chains[c].revisions.size(); ++r) {
-            const auto &revision = B.chains[c].revisions[r];
-            if (revision.binding.externalInputs.empty())
-                continue;
-            auto &captured = C.externalInputs[{uint32_t(c), uint32_t(r)}];
-            for (size_t i = 0; i < revision.binding.externalInputs.size();
-                 ++i) {
-                const auto &key = revision.binding.externalInputs[i];
-                fb::RigExecWireExternalDeclaredInput row;
-                const int begin = revision.leaves.decl.externalBegin;
-                if (begin < 0 ||
-                    size_t(begin) + i >= revision.leaves.decl.keys.size()) {
-                    Fail("external declaration has no owning native leaf site");
-                    return;
-                }
-                if (!captureLeafSite(revision.leaves, size_t(begin) + i, &row))
-                    return;
-                captured.reads.push_back(std::move(row));
-                captured.fallbacks.push_back(key.fallback);
-            }
-        }
     C.derivedBaseSlots.assign(B.derivedIndex.size(), -1);
     for (size_t k = 0; k < B.derivedIndex.size(); ++k) {
         const auto &index = B.derivedIndex[k];
@@ -2682,12 +2660,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
     for (auto &reads : C.headInputReads)
         for (auto &read : reads)
             remapWalk(read);
-    for (auto &entry : C.externalInputs)
-        for (auto &row : entry.second.reads) {
-            remapWalk(*row.read);
-            if (row.bodyWalk)
-                remapWalk(*row.bodyWalk);
-        }
     for (auto &entry : C.leafSites)
         for (auto &row : entry.second.reads) {
             remapWalk(*row.read);

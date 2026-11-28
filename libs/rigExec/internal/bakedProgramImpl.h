@@ -659,8 +659,6 @@ struct RigExecBakedGeomRevision {
     /// and publishes `moverFailed` where the dynamic path publishes it;
     /// read `influencesValid` beside this one, never this one alone.
     RigExecMoverParameters parameters;
-    /// An External revision's payload, assembled with `parameters`.
-    RigExecExternalRevision external;
     RigExecMoverStatus status;
     /// Whether this revision has to run at all: chain dirty so far, or
     /// it never ran, or its packet or status moved. A VALUE comparison,
@@ -854,25 +852,9 @@ struct RigExecBakedGeomRevision {
     /// RevisionStatic's `inputs:defaultWeight` read, as a key of
     /// `leaves`; -1 for a derived revision, which reads none.
     int defaultWeightLeaf = -1;
-    /// An External revision's payload leaf: what the plugin's
-    /// assembleExternal answered in the geometry prologue, on the owning
-    /// thread. Volatile: the plugin's reads are opaque, so it is
-    /// assembled on every run that reaches the prologue, and
-    /// `externalPayloadChanged` says only whether it differs
-    /// (operator==) from the last one; RevisionStatic still decides by
-    /// comparing the whole packet. Held only where the leaves assemble
-    /// the revision (`leaves.decl.assembles`): a plugin revision bound
-    /// to a value the region computes (a declared phase, a weight
-    /// object, a transform, a carry, influences, driver frames, a
-    /// constraint delta or blend channels) calls the plugin from
-    /// RevisionStatic through the stage assembler.
-    RigExecExternalPayload externalPayload;
-    bool externalPayloadChanged = false;
-    /// A windowed external revision's entry in `windowedOps`, or -1;
-    /// the run its chunk body hands the kernel; and the compiled rig
-    /// build its solve keeps, owned by that body (a clone shares it).
+    /// A windowed external revision's entry in `windowedOps`, or -1,
+    /// and its device chain's key (RigExecGpuClothSolveWindow).
     int window = -1;
-    RigExecWindowRun windowRun;
     std::shared_ptr<const void> windowCache;
     /// The live program solves this windowed revision on a device at
     /// the publication boundary (RigExecBakedSelectWindowDevices): its
@@ -4070,8 +4052,7 @@ RigExecBakedAssembleFromLeaves(RigExecBakedProgramImpl *program,
                                const GfVec3f *basePoints, size_t basePointCount,
                                std::vector<std::string> *diagnostics,
                                std::vector<std::string> *missing = nullptr,
-                               size_t layoutPointCount = size_t(-1),
-                               RigExecExternalRevision *external = nullptr);
+                               size_t layoutPointCount = size_t(-1));
 
 /// Appends the final and base VolumePlacement op step of each volume
 /// provider slot, then one weight packet op step per weight object in the
@@ -4723,7 +4704,6 @@ struct RigExecBakedRunShadow {
         std::vector<RigExecScaledDualQuat> palette;
         std::vector<ChunkState> chunks;
         RigExecMoverParameters parameters, lastParameters;
-        RigExecExternalRevision external;
         VtVec3fArray lastAuxPoints;
         RigExecMoverStatus status, lastStatus;
         TfToken resultStatus;

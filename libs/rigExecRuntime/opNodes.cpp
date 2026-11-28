@@ -779,8 +779,6 @@ Registered(const RigExecRegistry &registry, const char *library, bool op)
 
 std::unique_ptr<RigExecRuntimeReader>
 RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
-                           const RigExecMoverDefinition *movers,
-                           size_t moverCount,
                            const RigExecRegistryInit &opLibraries,
                            std::string *error)
 {
@@ -806,7 +804,7 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
                 return fail(std::string("op library ") + library->name +
                             " is not in this process's registry");
     }
-    return Open(bytes, size, movers, moverCount, error);
+    return Open(bytes, size, error);
 }
 
 size_t

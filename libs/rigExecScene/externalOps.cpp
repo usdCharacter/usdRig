@@ -373,31 +373,6 @@ PerTick(size_t input, size_t colliders)
                0;
 }
 
-/// The cloth's compiled rig, as the mover's compile-time assembly builds and
-/// saves it. False where the declared inputs do not assemble; an assembled
-/// rig that does not compile leaves the default, which the op refuses.
-bool
-ClothRig(const RigExecRevisionBinding &binding, const std::vector<VtValue> &in,
-         rigExecOps::ClothPayload *payload)
-{
-    const RigExecMoverHandler *handler = binding.handler;
-    if (!handler || !handler->assembleExternal || !handler->encodeExternal)
-        return false;
-    const RigExecProviderValues none;
-    const RigExecExternalProviderValues providers(none);
-    const RigExecExternalInputContext context{binding, providers, in};
-    VtValue data;
-    if (!handler->assembleExternal(context, &data))
-        return false;
-    std::vector<uint8_t> bytes, frame;
-    RigExecClothCompiledData compiledRig;
-    if (handler->encodeExternal(data, binding, &bytes, &frame) &&
-        RigExecDecodeClothCompiledData(bytes.data(), bytes.size(), &compiledRig,
-                                       nullptr))
-        payload->compiledRig = std::move(compiledRig);
-    return true;
-}
-
 bool
 BuildCloth(const RigExecExternalOpContext &context,
            RigExecRigDescBuilder &builder, RigExecExternalOpPlan &plan,
@@ -433,7 +408,7 @@ BuildCloth(const RigExecExternalOpContext &context,
         in[k] = *value;
     }
     op::ClothPayload p;
-    if (!ClothRig(binding, in, &p))
+    if (!RigExecClothCompiledRigOf(binding, in, &p.compiledRig))
         return Fail(error, binding.moverPath.GetString() +
                                ": its declared inputs do not assemble a "
                                "cloth");

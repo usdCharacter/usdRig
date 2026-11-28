@@ -584,8 +584,7 @@ void RigExecAttachNormalsTopology(RigExecRevisionBinding *binding,
 bool RigExecApplyRevisionKernel(
     RigExecRevisionOp op, const RigExecMoverParameters &p,
     std::vector<GfVec3f> *pts, bool useSimd, RigExecWireBasisCache *wireBasis,
-    RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache = nullptr,
-    const RigExecExternalRevision *external = nullptr);
+    RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache = nullptr);
 
 /// Runs one revision of \p op over \p pts in place, envelope included: the
 /// packet check, the full-strength fast path, RigExecApplyRevisionKernel and
@@ -600,29 +599,28 @@ bool RigExecApplyRevisionKernel(
 bool RigExecRunRevisionKernel(
     RigExecRevisionOp op, const RigExecMoverParameters &p,
     std::vector<GfVec3f> *pts, bool useSimd, RigExecWireBasisCache *wireBasis,
-    RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache = nullptr,
-    const RigExecExternalRevision *external = nullptr);
+    RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache = nullptr);
 
 namespace geometryDetail {
 /// Internal owned staging only: failure may modify output; the caller must
 /// discard it and retain the preceding published version. Never borrowed points.
 /// \p envelope, when given, is the separate-blend envelope its caller already
 /// resolved from the packet over the points' count; null resolves it here.
-bool
-RunDiscardableRevisionKernel(RigExecRevisionOp, const RigExecMoverParameters &,
-                             std::vector<GfVec3f> *, bool,
-                             RigExecWireBasisCache *,
-                             RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *,
-                             const std::vector<float> *envelope = nullptr,
-                             const RigExecExternalRevision *external = nullptr);
+bool RunDiscardableRevisionKernel(RigExecRevisionOp,
+                                  const RigExecMoverParameters &,
+                                  std::vector<GfVec3f> *, bool,
+                                  RigExecWireBasisCache *,
+                                  RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *,
+                                  const std::vector<float> *envelope = nullptr);
 /// The same revision out of place: reads the \p count entering points at
 /// \p in, which must not alias \p out, and writes the result to \p out.
-bool RunDiscardableRevisionKernel(
-    RigExecRevisionOp, const RigExecMoverParameters &, const GfVec3f *in,
-    size_t count, std::vector<GfVec3f> *out, bool, RigExecWireBasisCache *,
-    RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *,
-    const std::vector<float> *envelope = nullptr,
-    const RigExecExternalRevision *external = nullptr);
+bool RunDiscardableRevisionKernel(RigExecRevisionOp,
+                                  const RigExecMoverParameters &,
+                                  const GfVec3f *in, size_t count,
+                                  std::vector<GfVec3f> *out, bool,
+                                  RigExecWireBasisCache *,
+                                  RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *,
+                                  const std::vector<float> *envelope = nullptr);
 } // namespace geometryDetail
 
 /// Whether \p envelope makes the "apply once" blend the identity, so the
@@ -765,23 +763,12 @@ bool RigExecSumBlendChannels(const std::vector<RigExecBlendChannel> &channels,
 /// authored stage through \p binding; dynamic ones arrive in \p values.
 /// \p time is the evaluation time for every static scene read the packet
 /// needs (cage, surface, topology, bind coords, strength, enable); passing
-/// anything but the evaluation time diverges on animated input. An External revision's payload
-/// goes to \p external; null drops it.
+/// anything but the evaluation time diverges on animated input.
 RigExecMoverParameters
 RigExecAssembleParameters(const UsdPrim &moverPrim, RigExecRevisionOp op,
                           const RigExecRevisionBinding &binding,
                           const RigExecProviderValues &values,
-                          UsdTimeCode time = UsdTimeCode::Default(),
-                          RigExecExternalRevision *external = nullptr);
-
-/// The External arm's plugin call, shared by RigExecAssembleParameters and
-/// the sampled boundary: reads declared leaves and calls the immutable
-/// compiled handler. Reads the stage: owning thread only.
-void RigExecAssembleExternalPayload(const UsdPrim &moverPrim,
-                                    const RigExecRevisionBinding &binding,
-                                    const RigExecProviderValues &values,
-                                    UsdTimeCode time,
-                                    RigExecExternalPayload *payload);
+                          UsdTimeCode time = UsdTimeCode::Default());
 
 /// Whether \p role reads topology, which is compiled rig state: a skin's
 /// jointIndices and elementSize, a mesh's face counts and indices, a
@@ -794,8 +781,8 @@ bool RigExecRevisionLeafRoleIsTopology(RigExecRevisionLeafRole role);
 
 /// Whether RigExecAssembleFromLeaves covers \p op: every operation. A
 /// projector's matrix targets read through
-/// RigExecReadProjectorTargetFromLeaves, and an external mover's payload is
-/// a leaf the caller samples (RigExecRevisionLeafView::external).
+/// RigExecReadProjectorTargetFromLeaves, and an external mover is assembled
+/// by its op binder.
 bool RigExecRevisionOpAssemblesFromLeaves(RigExecRevisionOp op);
 
 /// Whether the baked program runs \p op in a point chain, or with
@@ -852,8 +839,7 @@ void RigExecRevisionLeafHops(const RigExecRevisionLeafKey &key,
 /// `resolved` and `skinTopologyCache` are not read.
 RigExecMoverParameters RigExecAssembleFromLeaves(
     RigExecRevisionOp op, const RigExecRevisionBinding &binding,
-    const RigExecRevisionLeafView &leaves, const RigExecProviderValues &values,
-    RigExecExternalRevision *external = nullptr);
+    const RigExecRevisionLeafView &leaves, const RigExecProviderValues &values);
 
 /// RigExecAssembleFromLeaves for an External revision up to its handler's
 /// assembly, which it does not call: the packet's enable and envelope, and
@@ -865,12 +851,6 @@ RigExecGatherExternalInputs(const RigExecRevisionBinding &binding,
                             const RigExecRevisionLeafView &leaves,
                             const RigExecProviderValues &values,
                             std::vector<VtValue> *inputs);
-
-/// Whether RigExecAssembleFromLeaves reaches an External revision's payload
-/// over \p leaves and \p values: the enable and the envelope, which the
-/// stage assembler checks before it calls the plugin.
-bool RigExecExternalPayloadIsRead(const RigExecRevisionLeafView &leaves,
-                                  const RigExecProviderValues &values);
 
 /// RigExecReadProjectorTarget over sampled leaves: the same reads, each
 /// answered by its leaf. The caller holds a valid projector prim (the

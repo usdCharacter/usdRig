@@ -126,20 +126,20 @@ starting its workflow, and keep this list current when adding or changing skills
   it links `rigExecScene` privately to compose rests and never evaluates a rig.
 - When adding or changing a registered mover module, read
   [external movers](docs/concepts/external-movers.md#build-a-mover-repository).
-  Use `rigexec_add_mover` in [rigExecMover.cmake](cmake/rigExecMover.cmake)
-  to declare its USD-free typed definition, USD adapter, and `schema.usda`.
-  Keep schema names, types, and defaults authoritative in the schema; consume
-  generated metadata and defaults in the adapter. Keep scene binding in the
-  adapter and computation in the shared kernel. The helper generates kernel
-  factories and adapter registration; do not manually register the same type.
-  Built-ins enter the generated runtime catalog, and standalone hosts supply
-  generated definitions at `Open`. Do not add mover names to runtime dispatch
-  or registry lookups to graph bodies. Preserve existing binary opcodes and
-  specialized range or weighting contracts when migrating built-ins. An op
-  library shipped as a plugin uses `rigexec_add_op_plugin` in
-  [rigExecOpPlugin.cmake](cmake/rigExecOpPlugin.cmake); its binders turn a
-  plugin mover's declared inputs into its op's
+  A built-in mover uses `rigexec_add_mover` in
+  [rigExecMover.cmake](cmake/rigExecMover.cmake) with `BUILTIN`, its USD
+  adapter, `FACTORY` and `schema.usda`. A plugin mover is an op plugin:
+  `rigexec_add_op_plugin` in [rigExecOpPlugin.cmake](cmake/rigExecOpPlugin.cmake)
+  with `USD_ADAPTER`, `FACTORY`, `SCHEMA` and `BINDERS`; its binder turns
+  the mover's declared inputs into its op's
   ([op plugins](docs/concepts/external-movers.md#build-an-op-plugin)).
+  Keep schema names, types, and defaults authoritative in the schema; consume
+  the generated constants in the adapter. Keep scene binding in the adapter
+  and computation in the op and its kernel. The helpers generate the adapter
+  registration; do not manually register the same type. Do not add mover
+  names to runtime dispatch or registry lookups to graph bodies. Preserve
+  existing binary opcodes and specialized range or weighting contracts when
+  migrating built-ins.
 - Design a new or changed point mover to run per vertex group. A mesh's
   points are cut into groups once per compiled rig, and a Range mover
   passes each group straight to the next mover. A Whole mover waits for

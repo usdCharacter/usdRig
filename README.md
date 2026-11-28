@@ -53,8 +53,8 @@ and [Matt Schiller](https://github.com/matthewschiller).
 - FK, two-bone and single-chain IK, spline IK, twist, and transform constraints.
 - Ordered deformation operations called **movers**, including skinning,
   blend shapes, lattices, smoothing, and Delta Mush.
-- External mover plugins built from separate repositories through a public
-  registration API and CMake helper.
+- External movers built from separate repositories as op plugins, through a
+  public binder API and CMake helper.
 - Scalar, vector, and matrix operations; painted and procedural weight fields.
 - Native and frozen evaluation through a shared operation graph, plus
   experimental `.rigexec` export with a standalone binary runtime.
@@ -258,6 +258,6 @@ Maya ASCII file formats work on the other side of that bake: they translate
 source files into native USD rigs that RigExec compiles in this repository.
 The mobile rows carry the Hydra path in `libs/rigExecImaging` and the
 `plugin/rigExecUsdview` tools into their own viewer shells. Which `.rigexec`
-format versions and mover plugin API versions each of these speaks, and where
+format versions and op plugin ABI versions each of these speaks, and where
 they currently drift, is listed in the
 [compatibility matrix](docs/compat-matrix.md).

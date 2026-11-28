@@ -174,8 +174,6 @@ struct RigExecBakeInputs {
     /// Per program constraint, the weight object its envelope arm reads,
     /// or -1.
     std::vector<int32_t> constraintWeightObjectIndex;
-    std::map<std::pair<uint32_t, uint32_t>, RigExecBakeExternalInputs>
-        externalInputs;
     /// (chain, revision/derived index, derived, layout) identifies the exact native owner.
     std::map<std::tuple<uint32_t, uint32_t, bool, bool>,
              RigExecBakeExternalInputs>

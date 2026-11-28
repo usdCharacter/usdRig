@@ -921,13 +921,6 @@ RigExecRuntimeReader::ExecuteHistory(std::string *error)
         _history->_historyBytes.reset();
     }
     RrProgram &tick = *_history->_program;
-    // The kernels installed here; their prepared states are immutable.
-    for (size_t k = 0;
-         k < program.externals.size() && k < tick.externals.size(); ++k) {
-        tick.externals[k].kernel = program.externals[k].kernel;
-        tick.externals[k].state = program.externals[k].state;
-        tick.externals[k].version = program.externals[k].version;
-    }
     RrInputsCopyCurrent(program, &tick);
     tick.store.windowRings = program.store.windowRings;
     std::fill(tick.store.windowRingChanged.begin(),
@@ -959,25 +952,6 @@ RigExecRuntimeReader::_RunHistoryTick(std::string *error)
     if (!ran)
         return false;
     PushHistory();
-    return true;
-}
-
-// A plugin mover with no kernel installed refuses the run.
-bool
-RigExecRuntimeReader::_RequireExternalKernels(std::string *error) const
-{
-    const RrProgram &program = *_program;
-    for (const auto &[slot, index] : program.externalIndex) {
-        const RrProgram::ExternalRevision &state = program.externals[index];
-        if (state.state)
-            continue;
-        const RigExecWireRevision &wire =
-            program.geometry->chains[slot.first].revisions[slot.second];
-        if (error)
-            *error = program.TextOrEmpty(wire.moverPath) + " is a " +
-                     state.type + ", which this runtime has no kernel for";
-        return false;
-    }
     return true;
 }
 
@@ -1016,8 +990,6 @@ bool
 RigExecRuntimeReader::_Execute(std::string *error)
 {
     RrProgram &program = *_program;
-    if (!_RequireExternalKernels(error))
-        return false;
     RrStore &store = program.store;
     store.runTrace.clear();
     // The inputs set since the last run. Only an Animated input set, or

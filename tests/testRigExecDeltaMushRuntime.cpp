@@ -22,8 +22,8 @@ main(int argc, char **argv)
         std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
         std::string error;
         auto reader = rigExec::RigExecRuntimeReader::Open(
-            bytes.data(), bytes.size(), nullptr, 0,
-            rigExec::RigExecLinkedRegistrations(), &error);
+            bytes.data(), bytes.size(), rigExec::RigExecLinkedRegistrations(),
+            &error);
         if (!reader)
             throw std::runtime_error(error);
         const std::string weight =

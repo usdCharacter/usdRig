@@ -77,7 +77,6 @@ Binary(RigExecRigEvaluator &e, const UsdStageRefPtr &stage)
     RigExecTestPlayer reader;
     if (!reader.Open(result.bytes, stage, &error))
         throw std::runtime_error(error);
-    CHECK(reader->GetMissingExternalKernels().empty());
     for (double frame : {2., 1., 2.}) {
         if (!reader.Play(frame, &error))
             throw std::runtime_error(error);

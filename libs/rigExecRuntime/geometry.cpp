@@ -558,21 +558,6 @@ struct RrGeoBlendLayout {
     }
 };
 
-struct RrGeoExternalInput {
-    uint8_t type = 0;
-    bool have = false;
-    size_t count = 0;
-    std::vector<uint8_t> bytes;
-    std::string token;
-    std::vector<std::string> tokens;
-    bool operator==(const RrGeoExternalInput &other) const
-    {
-        return type == other.type && have == other.have &&
-               count == other.count && bytes == other.bytes &&
-               token == other.token && tokens == other.tokens;
-    }
-};
-
 // rigExec:skinningMethod as the skin kernels dispatch on it
 // (RigExecSkinMethodOf), resolved from its token when the packet is
 // assembled; Unknown for any other text.
@@ -621,28 +606,6 @@ struct RrGeoMoverParameters {
     // fix, so the applied transforms are checked as they were for it.
     std::shared_ptr<const RrGeoSkinTopology> skinTopology;
     bool skinLayoutRead = false;
-    // A plugin mover: its playback state, this frame's bytes (null when the
-    // export's assembly failed on the frame), and the points its binding
-    // reads at a declared phase, as this run evaluated them.
-    const RrProgram::ExternalRevision *external = nullptr;
-    // Registration identity also changes when prepare reuses its state.
-    uint64_t externalVersion = 0;
-    const std::vector<uint8_t> *externalFrame = nullptr;
-    std::vector<RrGeoExternalInput> externalInputs;
-    std::vector<std::string> externalPhasedPaths;
-    std::vector<uint8_t> externalPhasedHave;
-    std::vector<std::vector<RrVec3f>> externalPhased;
-    // For a kernel that takes them (applyWithProviders): the provider
-    // values the assembly reads -- the folded transform, the folded
-    // influences and the chain's base points.
-    bool externalHaveTransform = false;
-    RrMat4d externalTransform{1.0};
-    std::vector<RrMat4d> externalInfluences;
-    std::vector<RrVec3f> externalBasePoints;
-    // A windowed plugin mover's run (rigExecGraph/windowHistory.h): pointed
-    // at for the kernel run alone, and never compared.
-    RigExecWindowRun *window = nullptr;
-
     RrGeoMoverParameters()
     {
         transform.SetIdentity();
@@ -674,17 +637,7 @@ struct RrGeoMoverParameters {
                skinTopology == o.skinTopology &&
                skinLayoutRead == o.skinLayoutRead &&
                skinElementSize == o.skinElementSize &&
-               skinMethod == o.skinMethod && external == o.external &&
-               externalVersion == o.externalVersion &&
-               externalFrame == o.externalFrame &&
-               externalInputs == o.externalInputs &&
-               externalPhasedPaths == o.externalPhasedPaths &&
-               externalPhasedHave == o.externalPhasedHave &&
-               externalPhased == o.externalPhased &&
-               externalHaveTransform == o.externalHaveTransform &&
-               externalTransform == o.externalTransform &&
-               externalInfluences == o.externalInfluences &&
-               externalBasePoints == o.externalBasePoints;
+               skinMethod == o.skinMethod;
     }
     bool operator!=(const RrGeoMoverParameters &o) const
     {
@@ -1345,138 +1298,6 @@ RrGeoNoteFloats(std::vector<float> *field, std::vector<float> *scratch,
     field->swap(*scratch);
     ++*version;
 }
-// A plugin mover through the kernel the host installed. With none it is a
-// no-op -- Execute names it -- and the preceding points stand.
-bool
-RrGeoApplyExternal(const RrGeoMoverParameters &p, std::vector<RrVec3f> *pts)
-{
-    if (!p.external || !p.external->state) {
-        return true;
-    }
-    if (!p.externalFrame && p.externalInputs.empty()) {
-        return false;
-    }
-    std::vector<float> xyz(pts->size() * 3);
-    for (size_t i = 0; i < pts->size(); ++i) {
-        for (size_t a = 0; a < 3; ++a) {
-            xyz[i * 3 + a] = (*pts)[i][a];
-        }
-    }
-    std::vector<std::vector<float>> phasedXyz(p.externalPhased.size());
-    std::vector<RigExecExternalPhasedPoints> phased(p.externalPhased.size());
-    for (size_t k = 0; k < phased.size(); ++k) {
-        phased[k].path = p.externalPhasedPaths[k].c_str();
-        if (!p.externalPhasedHave[k]) {
-            continue;
-        }
-        const std::vector<RrVec3f> &points = p.externalPhased[k];
-        phasedXyz[k].resize(points.size() * 3);
-        for (size_t i = 0; i < points.size(); ++i) {
-            for (size_t a = 0; a < 3; ++a) {
-                phasedXyz[k][i * 3 + a] = points[i][a];
-            }
-        }
-        phased[k].xyz = phasedXyz[k].data();
-        phased[k].count = points.size();
-    }
-    std::vector<RigExecExternalInputValue> inputs(p.externalInputs.size());
-    std::vector<std::vector<const char *>> tokenArrays(p.externalInputs.size());
-    for (size_t k = 0; k < inputs.size(); ++k) {
-        const auto &source = p.externalInputs[k];
-        auto &input = inputs[k];
-        input.type = source.type;
-        input.hasValue = source.have;
-        input.count = source.count;
-        if (!source.have)
-            continue;
-        if (source.type == uint8_t(RigExecWireInputTag::Token))
-            input.data = source.token.c_str();
-        else if (source.type == uint8_t(RigExecWireInputTag::TokenArray)) {
-            for (const auto &token : source.tokens)
-                tokenArrays[k].push_back(token.c_str());
-            input.data = tokenArrays[k].data();
-        } else
-            input.data = source.bytes.data();
-    }
-    const uint8_t *frameData =
-        p.externalFrame ? p.externalFrame->data() : nullptr;
-    const size_t frameSize = p.externalFrame ? p.externalFrame->size() : 0;
-    const RigExecExternalKernel &kernel = p.external->kernel;
-    if (p.window) {
-        // A windowed mover: capture this tick, then solve over the earlier
-        // ticks and it -- unless the run only captures, when the points
-        // stand as they entered. The native mover's branch, through the
-        // playback kernel.
-        RigExecWindowRun &run = *p.window;
-        if (!kernel.IsWindowed()) {
-            return false;
-        }
-        auto packet = std::make_shared<RigExecWindowPacket>();
-        RigExecWindowPacketPtr captured;
-        if (kernel.captureWindow(p.external->state.get(), phased.data(),
-                                 phased.size(), inputs.data(), inputs.size(),
-                                 xyz.data(), pts->size(), packet.get())) {
-            captured = std::move(packet);
-        }
-        if (run.capture && !RigExecWindowPacketsEqual(*run.capture, captured)) {
-            *run.capture = captured;
-        }
-        if (run.captureOnly) {
-            return true;
-        }
-        if (!captured) {
-            return false;
-        }
-        std::vector<const RigExecWindowPacket *> ticks;
-        RigExecWindowUsableTail(run.ring ? *run.ring : RigExecWindowRing(),
-                                captured.get(), &ticks);
-        if (!kernel.applyWindow(p.external->state.get(), ticks.data(),
-                                ticks.size(), xyz.data(), pts->size())) {
-            return false;
-        }
-    } else if (kernel.applyWithProviders) {
-        std::vector<double> influences(p.externalInfluences.size() * 16);
-        for (size_t k = 0; k < p.externalInfluences.size(); ++k) {
-            std::memcpy(influences.data() + k * 16,
-                        p.externalInfluences[k]._mtx, sizeof(double) * 16);
-        }
-        std::vector<float> base(p.externalBasePoints.size() * 3);
-        for (size_t i = 0; i < p.externalBasePoints.size(); ++i) {
-            for (size_t a = 0; a < 3; ++a) {
-                base[i * 3 + a] = p.externalBasePoints[i][a];
-            }
-        }
-        RigExecExternalProviders providers;
-        providers.transform =
-            p.externalHaveTransform ? &p.externalTransform._mtx[0][0] : nullptr;
-        providers.influences = influences.empty() ? nullptr : influences.data();
-        providers.influenceCount = p.externalInfluences.size();
-        providers.basePoints = base.empty() ? nullptr : base.data();
-        providers.basePointCount = p.externalBasePoints.size();
-        if (!kernel.applyWithProviders(p.external->state.get(), frameData,
-                                       frameSize, phased.data(), phased.size(),
-                                       inputs.data(), inputs.size(), providers,
-                                       xyz.data(), pts->size())) {
-            return false;
-        }
-    } else if (!kernel.apply(p.external->state.get(), frameData, frameSize,
-                             phased.data(), phased.size(), inputs.data(),
-                             inputs.size(), xyz.data(), pts->size())) {
-        return false;
-    }
-    // The same atomic check the stage-side host makes: a non-finite
-    // candidate fails the mover rather than publishing.
-    for (const float value : xyz) {
-        if (!std::isfinite(value)) {
-            return false;
-        }
-    }
-    for (size_t i = 0; i < pts->size(); ++i) {
-        (*pts)[i] = RrVec3f(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]);
-    }
-    return true;
-}
-
 bool
 RrGeoApplyRevisionKernel(
     int op, const RrGeoMoverParameters &p, std::vector<RrVec3f> *pts,
@@ -1485,8 +1306,6 @@ RrGeoApplyRevisionKernel(
     const RrGeoDispatch *parallelSkin = nullptr)
 {
     switch (op) {
-    case RrGeoOpExternal:
-        return RrGeoApplyExternal(p, pts);
     case RrGeoOpSkin: {
         const RigExecRangeRunner ranges = RrGeoRangeRunner(parallelSkin);
         return eval::ApplySkinKernelWithTransforms<RrGeoSkinMath>(
@@ -1606,9 +1425,6 @@ struct RrGeometryScratch {
             leafSites;
         mutable RigExecSurfaceKernelCache<RrVec3f, RrVec3d> surfaceCache;
         RrGeoMoverParameters parameters;
-        // A windowed revision's run, pointed at by parameters.window for
-        // its kernel run alone.
-        RigExecWindowRun windowRun;
         RrGeoMoverParameters lastParameters;
         RrGeoWeightPacket nativePacketCache;
         std::shared_ptr<const RrGeoWeightPacket::Arrays> currentPhaseArrays;
@@ -3931,162 +3747,6 @@ RrGeoAssembleBlendShape(const RrGeoAssembleInputs &in,
     params->valid = !params->blendDeltas.empty();
 }
 
-// A plugin mover's packet: its playback state, the frame bytes of the
-// bake's run (the entry's v2_frame), and its phased point inputs: per
-// phase input, whether its point binding answered this run and the points
-// it answered with. No kernel here makes it a valid no-op; no frame bytes
-// -- the bake's assembly failed -- leave it invalid.
-void
-RrGeoAssembleExternal(const RrGeoAssembleInputs &in,
-                      RrGeoMoverParameters *params)
-{
-    RrProgram &program = *in.program;
-    const auto found = program.externalIndex.find(
-        std::make_pair(uint32_t(in.chain), uint32_t(in.revision)));
-    if (in.derived || found == program.externalIndex.end()) {
-        return;
-    }
-    const RrProgram::ExternalRevision &state = program.externals[found->second];
-    params->external = &state;
-    params->externalVersion = state.version;
-    if (!state.state) {
-        params->valid = true;
-        return;
-    }
-    params->externalFrame = program.statics.ExternalFrame(found->second);
-    const auto &externalWire = program.file->externalMovers[found->second];
-    for (const auto &declaration : externalWire.declaredInputs) {
-        RrGeoExternalInput value;
-        const auto tag = declaration.read->tag;
-        value.type = uint8_t(tag);
-        const auto copyBytes = [&](const void *data, size_t bytes) {
-            value.bytes.resize(bytes);
-            if (bytes)
-                std::memcpy(value.bytes.data(), data, bytes);
-        };
-        if (RigExecFormatIsArrayTag(tag)) {
-            const void *raw = RrReadExternalArray(&program, declaration);
-            const auto copyArray = [&](const auto *array) {
-                if (!array)
-                    return;
-                value.have = true;
-                value.count = array->size();
-                using T = typename std::decay_t<decltype(*array)>::value_type;
-                copyBytes(array->data(), array->size() * sizeof(T));
-            };
-            switch (tag) {
-            case RigExecWireInputTag::IntArray:
-                copyArray(static_cast<const std::vector<int32_t> *>(raw));
-                break;
-            case RigExecWireInputTag::FloatArray:
-                copyArray(static_cast<const std::vector<float> *>(raw));
-                break;
-            case RigExecWireInputTag::DoubleArray:
-                copyArray(static_cast<const std::vector<double> *>(raw));
-                break;
-            case RigExecWireInputTag::Vec2fArray:
-                copyArray(static_cast<const std::vector<RrVec2f> *>(raw));
-                break;
-            case RigExecWireInputTag::Vec3fArray:
-                copyArray(static_cast<const std::vector<RrVec3f> *>(raw));
-                break;
-            case RigExecWireInputTag::Vec3dArray:
-                copyArray(
-                    static_cast<const std::vector<RigExecWireVec3d> *>(raw));
-                break;
-            case RigExecWireInputTag::Matrix4dArray:
-                copyArray(
-                    static_cast<const std::vector<RigExecWireMatrix4d> *>(raw));
-                break;
-            case RigExecWireInputTag::BoolArray:
-                copyArray(static_cast<const std::vector<uint8_t> *>(raw));
-                break;
-            case RigExecWireInputTag::TokenArray:
-                if (raw) {
-                    const auto &tokens =
-                        *static_cast<const std::vector<uint32_t> *>(raw);
-                    value.have = true;
-                    value.count = tokens.size();
-                    for (uint32_t token : tokens)
-                        value.tokens.push_back(program.TextOrEmpty(token));
-                }
-                break;
-            default:
-                break;
-            }
-        } else {
-            RrWireValue scalar;
-            value.have = RrReadExternalScalar(&program, declaration, &scalar);
-            if (value.have) {
-                value.count = 1;
-                switch (tag) {
-                case RigExecWireInputTag::Double:
-                    copyBytes(&scalar.bits, sizeof(double));
-                    break;
-                case RigExecWireInputTag::Float:
-                case RigExecWireInputTag::Int: {
-                    const uint32_t bits = uint32_t(scalar.bits);
-                    copyBytes(&bits, sizeof(bits));
-                    break;
-                }
-                case RigExecWireInputTag::Bool: {
-                    const uint8_t bit = scalar.bits ? 1 : 0;
-                    copyBytes(&bit, sizeof(bit));
-                    break;
-                }
-                case RigExecWireInputTag::Token:
-                    value.token = program.TextOrEmpty(uint32_t(scalar.bits));
-                    break;
-                case RigExecWireInputTag::Matrix4d:
-                    copyBytes(scalar.matrix.data(), sizeof(double) * 16);
-                    break;
-                case RigExecWireInputTag::Vec3d:
-                    copyBytes(scalar.vec3d.data(), sizeof(double) * 3);
-                    break;
-                case RigExecWireInputTag::Vec3f:
-                    copyBytes(scalar.vec3f.data(), sizeof(float) * 3);
-                    break;
-                case RigExecWireInputTag::Vec3i:
-                    copyBytes(scalar.vec3i.data(), sizeof(int32_t) * 3);
-                    break;
-                default:
-                    value.have = false;
-                    value.count = 0;
-                    break;
-                }
-            }
-        }
-        params->externalInputs.push_back(std::move(value));
-    }
-    if (!params->externalFrame && params->externalInputs.empty())
-        return;
-    // A kernel that reads the provider values gets the assembly's: the
-    // fold's transform and influences, and the chain's base points.
-    if (state.kernel.applyWithProviders) {
-        params->externalHaveTransform = in.rev->haveTransform;
-        if (in.rev->haveTransform) {
-            params->externalTransform = in.rev->transform;
-        }
-        params->externalInfluences = in.rev->influences;
-        if (in.basePoints && in.basePointCount > 0) {
-            params->externalBasePoints.assign(
-                in.basePoints, in.basePoints + in.basePointCount);
-        }
-    }
-    const RigExecWireRevisionBinding &binding = *in.wire->binding;
-    for (size_t i = 0;
-         i < binding.phaseInputs.size() && i < binding.phases.size(); ++i) {
-        const uint32_t path = binding.phaseInputs[i];
-        const std::vector<RrVec3f> *answer =
-            RrGeoPhaseOverlay(*in.rev, *in.wire, path);
-        params->externalPhasedPaths.push_back(program.TextOrEmpty(path));
-        params->externalPhasedHave.push_back(answer ? 1 : 0);
-        params->externalPhased.push_back(answer ? *answer
-                                                : std::vector<RrVec3f>());
-    }
-    params->valid = true;
-}
-
 // The revision's packet. Chain revisions assemble against the authored
 // base; derived ones against the chain's final points.
 RrGeoMoverParameters
@@ -4118,9 +3778,6 @@ RrGeoAssembleRevision(const RrGeoAssembleInputs &in)
     switch (op) {
     case RrGeoOpBlendShape:
         RrGeoAssembleBlendShape(in, base, &params);
-        break;
-    case RrGeoOpExternal:
-        RrGeoAssembleExternal(in, &params);
         break;
     default:
         break;
@@ -5708,26 +5365,12 @@ RrChainState::runSingleChunk(size_t chain, size_t revision, int32_t part)
             }
             rev.stagingOutput.resize(count);
             rev.stagingFresh = true;
-            const int32_t window = step < program->windowOfStep.size()
-                                       ? program->windowOfStep[step]
-                                       : -1;
-            if (window >= 0 && size_t(window) < store.windowCaptures.size() &&
-                size_t(window) < store.windowRings.size()) {
-                const size_t w = size_t(window);
-                rev.windowRun.ring = &store.windowRings[w];
-                rev.windowRun.capture = &store.windowCaptures[w];
-                rev.windowRun.captureOnly =
-                    store.historyTick && !program->windowedOps[w].feedsWindow;
-                rev.windowRun.cache = nullptr;
-                rev.parameters.window = &rev.windowRun;
-            }
             chunk.ok = RrGeoRunRevisionKernel(
                 int(wire.op), rev.parameters, &rev.stagingOutput, useSimd,
                 &rev.surfaceCache,
                 !rev.fullStrength && rev.envelopeOk ? &rev.envelope : nullptr,
                 count > 0 ? points : nullptr, count,
                 RrGeoSkinMaySplit(program));
-            rev.parameters.window = nullptr;
             return true;
         }
         if (!RrGeoSkinPacketIsUsable(rev) || !rev.influencesValid || !sized) {
@@ -5978,23 +5621,6 @@ RrOpParametersKey(std::string *key, const RrGeoMoverParameters &p, bool content)
     RrOpBytes(key, p.skinLayoutRead);
     RrOpBytes(key, p.skinElementSize);
     RrOpBytes(key, p.skinMethod);
-    RrOpBytes(key, p.externalVersion);
-    RrOpBytes(key, p.externalInputs.size());
-    for (const auto &input : p.externalInputs) {
-        RrOpBytes(key, input.type);
-        RrOpBytes(key, input.have);
-        RrOpBytes(key, input.count);
-        RrOpBytes(key, input.bytes);
-        RrOpBytes(key, input.token);
-        RrOpBytes(key, input.tokens);
-    }
-    RrOpBytes(key, p.externalPhasedPaths);
-    RrOpBytes(key, p.externalPhasedHave);
-    RrOpBytes(key, p.externalPhased);
-    RrOpBytes(key, p.externalHaveTransform);
-    RrOpBytes(key, p.externalTransform);
-    RrOpBytes(key, p.externalInfluences);
-    RrOpBytes(key, p.externalBasePoints);
     RrOpBytes(key, p.weights.representation);
     RrOpBytes(key, p.weights.rangePolicy);
     RrOpBytes(key, p.weights.Values());
@@ -6030,10 +5656,6 @@ RrOpParametersKey(std::string *key, const RrGeoMoverParameters &p, bool content)
         RrOpBytes(key, p.skinTopology->influenceCount);
         RrOpBytes(key, p.skinTopology->validated);
     }
-    const bool frame = bool(p.externalFrame);
-    RrOpBytes(key, frame);
-    if (frame)
-        RrOpBytes(key, *p.externalFrame);
 }
 // The RevisionPacket key: with \p content, the envelope's and the field's
 // bytes in place of their content versions.

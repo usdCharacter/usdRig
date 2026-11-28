@@ -257,13 +257,6 @@ RigExecTestForEachSlotId(rigExec::fb::RigExecWireFile *file, const Visit &visit)
             visit(&hop);
         }
     }
-    for (fb::RigExecWireExternalMover &mover : file->externalMovers) {
-        for (auto &input : mover.declaredInputs)
-            declaration(input);
-        for (fb::RigExecWireInput &input : mover.inputs) {
-            read(&input);
-        }
-    }
 }
 
 // A crafted file exposing its private array storage for runtime API tests.

@@ -188,27 +188,8 @@ RigExecBakedPlayback::Open(const std::string &resolvedPath, std::string *error)
         }
         return false;
     }
-    // Plugin movers play through the kernel their plugin registered. One
-    // with none loaded here passes its points through: said once here, and
-    // in the diagnostics of every frame it does.
-    for (const std::string &type : reader->GetExternalMoverTypes()) {
-        const RigExecMoverHandler *handler =
-            RigExecFindMoverHandler(TfToken(type));
-        std::string why;
-        if (!handler || !handler->runtimeKernel.IsSet()) {
-            TF_WARN("rigExec: %s holds %s movers and no loaded plugin "
-                    "provides their playback kernel; they pass their "
-                    "points through",
-                    resolvedPath.c_str(), type.c_str());
-        } else if (!reader->SetExternalKernel(type, handler->runtimeKernel,
-                                              &why)) {
-            TF_WARN("rigExec: %s: %s; those movers pass their points "
-                    "through",
-                    resolvedPath.c_str(), why.c_str());
-        }
-    }
-    // The inputs bind once the kernels are in: a binary baked from this
-    // stage resolves every one, so a miss is said once, here.
+    // A binary baked from this stage resolves every input, so a miss is
+    // said once, here.
     RigExecInputSampler sampler;
     if (!sampler.Bind(_stage, *reader, &why)) {
         if (error) {

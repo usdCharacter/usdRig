@@ -62,7 +62,6 @@ Runtime(const UsdStageRefPtr &stage)
     RigExecTestPlayer player;
     if (!player.Open(bytes, stage, &error))
         throw std::runtime_error("open: " + error);
-    CHECK(player->GetMissingExternalKernels().empty());
     const auto compare = [&](const RigExecRigPose &pose, const char *what) {
         std::vector<std::string> diffs;
         if (!RigExecCompareRuntimeOutputs(pose, player.Reader(), &diffs)) {

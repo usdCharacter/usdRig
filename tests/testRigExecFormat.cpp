@@ -1457,26 +1457,9 @@ _RichFile()
     return f;
 }
 
-/// Makes the rich file's revision a plugin mover, with its entry and the
-/// frame bytes of a successful assembly.
+/// Appends a second revision to the rich file's chain, a plugin mover.
 void
-_AddPlugin(RigExecWireFile &file)
-{
-    file.geometry->chains[0].revisions[0].op =
-        uint8_t(fb::RevisionOp::External);
-    fb::RigExecWireExternalMover mover;
-    mover.type = _pTokenPlugin;
-    mover.epoch = {1, 2, 3};
-    mover.inputs.push_back(_InValue(InputTag::Float, ReadMode::Baked));
-    mover.v2Frame = {0, 0xff, 7, 0x80};
-    mover.v2FrameValid = true;
-    file.externalMovers.push_back(std::move(mover));
-}
-
-/// Appends a second revision to the rich file's chain, a plugin mover
-/// whose assembly failed: its entry holds no frame bytes.
-void
-_AddFailedPlugin(RigExecWireFile &file)
+_AddPluginRevision(RigExecWireFile &file)
 {
     fb::RigExecWireDomainGeometry &g = *file.geometry;
     fb::RigExecWireRevision revision;
@@ -1499,12 +1482,6 @@ _AddFailedPlugin(RigExecWireFile &file)
     g.revisionChunkCount.push_back(0);
     file.cones->revisionClusters.resize(2);
     file.cones->revisionStaticCluster.push_back(0);
-    fb::RigExecWireExternalMover mover;
-    mover.revision = 1;
-    mover.type = _pTokenPlugin;
-    mover.epoch = {9};
-    mover.v2FrameValid = false;
-    file.externalMovers.push_back(std::move(mover));
 }
 
 bool
@@ -2053,10 +2030,6 @@ TestValidationSmoke()
     });
     expect("constant tag", "constant",
            [](F &f) { f.pose->solvers[0].roll->constant = _vFloatNaN; });
-    expect("raw walk", "Raw", [](F &f) {
-        _AddPlugin(f);
-        f.externalMovers[0].inputs[0].mode = ReadMode::Raw;
-    });
     // Override numbers and field types.
     expect("override uncovered", "override_count",
            [](F &f) { f.pose->overrideCount = 2; });
@@ -2273,7 +2246,7 @@ TestValidationSmoke()
         f.propertyChains[0].revisions[0].op = fb::PropertyOp::Add;
     });
     // Plugin movers.
-    expect("plugin mover without entry", "external_movers", [](F &f) {
+    expect("plugin mover without op nodes", "runs as no op node", [](F &f) {
         f.geometry->chains[0].revisions[0].op =
             uint8_t(fb::RevisionOp::External);
     });
@@ -2282,22 +2255,10 @@ TestValidationSmoke()
            [](F &f) { f.presentation.assign(16, 0); });
     std::printf("validation smoke: %d rule violations refused\n", cases);
 
-    // And a plugin mover with its entry is accepted.
-    _context = "validation: plugin mover";
-    RigExecWireFile plugin = _RichFile();
-    _AddPlugin(plugin);
-    std::string why;
-    CHECK(RigExecFormatValidate(plugin, &why));
-    if (!why.empty()) {
-        std::printf("  %s\n", why.c_str());
-    }
-    plugin.externalMovers.push_back(plugin.externalMovers[0]);
-    CHECK(!RigExecFormatValidate(plugin, &why) &&
-          _Contains(why, "external_movers[1]"));
-
     // A dense blend layout (offsets for every point, no indices) and an
     // applied sparse one inside its points are accepted.
     _context = "validation: blend layouts";
+    std::string why;
     for (const bool dense : {true, false}) {
         RigExecWireFile layouts = _RichFile();
         fb::RigExecWireBlendSample &sample = layouts.geometry->chains[0]
@@ -2604,86 +2565,6 @@ TestPresentationIdentifier()
               _Contains(why, "invalid .rigexec") &&
               _Contains(why, "presentation"));
     }
-}
-
-/// A plugin mover whose assembly succeeded and one whose assembly failed
-/// survive Write -> Open; a failed one that still holds frame bytes is
-/// refused by the validator, Write and Open.
-void
-TestExternalMovers()
-{
-    _context = "external movers";
-    RigExecWireFile file = _RichFile();
-    _AddPlugin(file);
-    _AddFailedPlugin(file);
-    std::string why;
-    CHECK(RigExecFormatValidate(file, &why));
-    if (!why.empty()) {
-        std::printf("  plugin file refused: %s\n", why.c_str());
-    }
-    std::vector<uint8_t> bytes;
-    CHECK(_Write(file, &bytes));
-    const auto o = _Open(bytes, &why);
-    CHECK(o && o->externalMovers.size() == 2);
-    if (o && o->externalMovers.size() == 2) {
-        const fb::RigExecWireExternalMover &done = o->externalMovers[0];
-        const fb::RigExecWireExternalMover &failed = o->externalMovers[1];
-        CHECK(done.v2FrameValid &&
-              done.v2Frame == std::vector<uint8_t>({0, 0xff, 7, 0x80}) &&
-              done.epoch == std::vector<uint8_t>({1, 2, 3}));
-        CHECK(!failed.v2FrameValid && failed.v2Frame.empty() &&
-              failed.revision == 1 &&
-              failed.epoch == std::vector<uint8_t>({9}));
-        std::vector<uint8_t> again;
-        CHECK(_Write(*o, &again) && again == bytes);
-    }
-
-    // A successful assembly may encode no frame bytes at all.
-    RigExecWireFile empty = _Copy(file);
-    empty.externalMovers[0].v2Frame.clear();
-    CHECK(RigExecFormatValidate(empty, &why));
-
-    // Missing optional raw properties carry a typed literal fallback, with
-    // no source slot or connection traversal.
-    auto optional = file;
-    for (const auto tag : {InputTag::Float, InputTag::IntArray}) {
-        fb::RigExecWireExternalDeclaredInput declaration;
-        declaration.path = optional.inputs[0].name();
-        declaration.flavour = fb::ExternalInputFlavour::Raw;
-        declaration.time = fb::ExternalInputTime::AtDefault;
-        declaration.fallbackHasValue = true;
-        RigExecWireValue fallback;
-        fallback.tag = tag;
-        fallback.array = 0;
-        declaration.read = std::make_unique<RigExecWireInput>();
-        declaration.read->tag = tag;
-        declaration.read->sampleTime = 1;
-        declaration.read->mode =
-            tag == InputTag::Float ? ReadMode::Pinned : ReadMode::Resolved;
-        declaration.read->constant = uint32_t(optional.values.size());
-        optional.values.push_back(fallback);
-        optional.externalMovers[0].declaredInputs.push_back(declaration);
-    }
-    CHECK(_Write(optional, &bytes, &why));
-    CHECK(_Open(bytes, &why));
-    auto traversing = optional;
-    auto &read = *traversing.externalMovers[0].declaredInputs.back().read;
-    read.walk = {0};
-    CHECK(!RigExecFormatValidate(traversing, &why));
-
-    const std::string stale =
-        "external_movers[1].v2_frame: bytes of an assembly that failed "
-        "(v2_frame_valid is false)";
-    RigExecWireFile holding = _Copy(file);
-    holding.externalMovers[1].v2Frame = {1};
-    CHECK(!RigExecFormatValidate(holding, &why) && why == stale);
-    std::vector<uint8_t> refused = {1};
-    CHECK(!_Write(holding, &refused, &why) && refused.empty() &&
-          why == "invalid .rigexec: " + stale);
-    CHECK(!_Open(_PackUnchecked(holding), &why) &&
-          why == "invalid .rigexec: " + stale);
-    std::printf("external movers: a successful and a failed assembly "
-                "round-trip; a failed one holding frame bytes is refused\n");
 }
 
 /// Appends \p count provider slots under /Rig to \p f, with their slot
@@ -6267,15 +6148,6 @@ TestArrayInputs()
         "geometry.path_reads[6].read: constant " + at(_vSkinWeights) +
             " is not a pool array",
         [](F &f) { f.geometry->pathReads[6].read->constant = _vSkinWeights; });
-    expect("an array read of a plugin mover",
-           "external_movers[0].inputs[0]: tag 9 is an array tag, which "
-           "this site does not read",
-           [](F &f) {
-               f = _RichFile();
-               _AddPlugin(f);
-               f.externalMovers[0].inputs[0] =
-                   _InValue(InputTag::FloatArray, ReadMode::Raw);
-           });
     expect("a phased hop on an array slot",
            "phased_consumers[0].hops[1]: slot " + at(_sKnots) +
                " is an array input",
@@ -6411,7 +6283,7 @@ TestArrayInputs()
            revision + ".joint_indices_slot: its default does not name this "
                       "revision's layout",
            [](F &f) {
-               _AddFailedPlugin(f);
+               _AddPluginRevision(f);
                f.values[_vSkinIndices].array = 1;
            });
     expect("a pool layout default beside a stored layout",
@@ -6467,7 +6339,7 @@ TestArrayInputs()
     std::printf("array inputs: the array file round-trips bit for bit; %d "
                 "array rule violations refused with their messages\n",
                 refused);
-    CHECK(refused == 55);
+    CHECK(refused == 54);
 }
 
 /// Offsets a test builds by hand in place of what Pack would write.
@@ -7728,7 +7600,6 @@ main()
     TestValidationSmoke();
     TestStepGraph();
     TestPresentationIdentifier();
-    TestExternalMovers();
     TestSwitchOrder();
     TestVolumePlacementSteps();
     TestOpLookupOwners();

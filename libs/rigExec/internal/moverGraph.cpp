@@ -933,7 +933,7 @@ ApplyRevisionKernel(RigExecRevisionOp op, const RigExecMoverParameters &p,
                     std::vector<GfVec3f> *pts, bool useSimd,
                     RigExecWireBasisCache *wireBasis,
                     RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache,
-                    bool discardable, const RigExecExternalRevision *external)
+                    bool discardable)
 {
     switch (op) {
     case RigExecRevisionOp::Matrix:
@@ -1098,98 +1098,9 @@ ApplyRevisionKernel(RigExecRevisionOp op, const RigExecMoverParameters &p,
         }
         return ok;
     }
-    case RigExecRevisionOp::External: {
-        const RigExecMoverHandler *handler =
-            external ? external->handler : nullptr;
-        if (handler && external->window) {
-            // A windowed revision (windowHistory.h): capture this tick, then
-            // solve over the earlier ticks and it -- unless the run only
-            // captures, when the points stand as they entered.
-            RigExecWindowRun &run = *external->window;
-            if (!handler->captureWindow || !handler->applyWindow)
-                return false;
-            std::vector<const RigExecWindowPacket *> ticks;
-            // Owns this tick's packet through the solve: the capture slot
-            // keeps the packet it holds when the two are equal.
-            RigExecWindowPacketPtr captured;
-            const RigExecWindowRing none;
-            if (run.solveTicks) {
-                // The boundary's half of a deferred solve: the body captured.
-                for (const RigExecWindowPacketPtr &tick : *run.solveTicks)
-                    ticks.push_back(tick.get());
-                if (ticks.empty() || !ticks.back())
-                    return false;
-            } else {
-                auto packet = std::make_shared<RigExecWindowPacket>();
-                if (handler->captureWindow(external->data, *pts, packet.get()))
-                    captured = std::move(packet);
-                if (run.capture &&
-                    !RigExecWindowPacketsEqual(*run.capture, captured))
-                    *run.capture = captured;
-                if (run.captureOnly)
-                    return true;
-                if (!captured)
-                    return false;
-                const RigExecWindowRing &ring = run.ring ? *run.ring : none;
-                if (run.deferred) {
-                    // The solve waits for the publication boundary; the
-                    // points pass through until then.
-                    run.deferred->clear();
-                    size_t begin = ring.size();
-                    while (begin > 0 && ring[begin - 1])
-                        --begin;
-                    run.deferred->assign(ring.begin() + std::ptrdiff_t(begin),
-                                         ring.end());
-                    run.deferred->push_back(captured);
-                    return true;
-                }
-                RigExecWindowUsableTail(ring, captured.get(), &ticks);
-            }
-            const size_t enteringCount = pts->size();
-            std::vector<GfVec3f> candidate;
-            std::vector<GfVec3f> *output = pts;
-            if (!discardable) {
-                candidate = *pts;
-                output = &candidate;
-            }
-            const bool solved =
-                (run.device && handler->applyWindowDevice &&
-                 handler->applyWindowDevice(external->data, ticks.data(),
-                                            ticks.size(), output, run.cache)) ||
-                handler->applyWindow(external->data, ticks.data(), ticks.size(),
-                                     output, run.cache);
-            if (!solved || output->size() != enteringCount)
-                return false;
-            for (const GfVec3f &point : *output) {
-                if (!std::isfinite(point[0]) || !std::isfinite(point[1]) ||
-                    !std::isfinite(point[2]))
-                    return false;
-            }
-            if (!discardable)
-                pts->swap(candidate);
-            return true;
-        }
-        if (!handler || !handler->applyExternal)
-            return false;
-        const size_t enteringCount = pts->size();
-        std::vector<GfVec3f> candidate;
-        std::vector<GfVec3f> *output = pts;
-        if (!discardable) {
-            candidate = *pts;
-            output = &candidate;
-        }
-        if (!handler->applyExternal(external->data, output) ||
-            output->size() != enteringCount)
-            return false;
-        for (const GfVec3f &point : *output) {
-            if (!std::isfinite(point[0]) || !std::isfinite(point[1]) ||
-                !std::isfinite(point[2]))
-                return false;
-        }
-        if (!discardable)
-            pts->swap(candidate);
-        return true;
-    }
+    case RigExecRevisionOp::External:
+        // Plugin movers run as op chain members, never through a kernel.
+        return false;
     case RigExecRevisionOp::RecomputeNormals:
     case RigExecRevisionOp::RecomputeExtent:
         return RigExecApplyDerivedKernel(op, p, pts);
@@ -1211,11 +1122,9 @@ RigExecApplyRevisionKernel(RigExecRevisionOp op,
                            const RigExecMoverParameters &p,
                            std::vector<GfVec3f> *pts, bool useSimd,
                            RigExecWireBasisCache *wireBasis,
-                           RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache,
-                           const RigExecExternalRevision *external)
+                           RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache)
 {
-    return ApplyRevisionKernel(op, p, pts, useSimd, wireBasis, cache, false,
-                               external);
+    return ApplyRevisionKernel(op, p, pts, useSimd, wireBasis, cache, false);
 }
 
 bool
@@ -1339,7 +1248,6 @@ RunRevisionKernel(RigExecRevisionOp op, const RigExecMoverParameters &p,
                   RigExecWireBasisCache *wireBasis,
                   RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache,
                   bool discardable, const std::vector<float> *envelope,
-                  const RigExecExternalRevision *external,
                   const GfVec3f *source = nullptr, size_t sourceCount = 0)
 {
     if (!_PacketMatches(op, p)) {
@@ -1357,7 +1265,7 @@ RunRevisionKernel(RigExecRevisionOp op, const RigExecMoverParameters &p,
     }
     if (!RigExecRevisionTakesSeparateBlend(op, p.weights)) {
         return ApplyRevisionKernel(op, p, pts, useSimd, wireBasis, cache,
-                                   discardable, external);
+                                   discardable);
     }
 
     // A delta mush whose envelope covers a small part of the mesh only needs
@@ -1432,8 +1340,8 @@ RunRevisionKernel(RigExecRevisionOp op, const RigExecMoverParameters &p,
     if (!fullStrengthEnvelope && !source) {
         preceding = *pts;
     }
-    if (!ApplyRevisionKernel(op, p, pts, useSimd, wireBasis, cache, discardable,
-                             external)) {
+    if (!ApplyRevisionKernel(op, p, pts, useSimd, wireBasis, cache,
+                             discardable)) {
         return false;
     }
     if (pts->size() != precedingSize) {
@@ -1465,11 +1373,10 @@ bool
 RigExecRunRevisionKernel(RigExecRevisionOp op, const RigExecMoverParameters &p,
                          std::vector<GfVec3f> *pts, bool useSimd,
                          RigExecWireBasisCache *wireBasis,
-                         RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache,
-                         const RigExecExternalRevision *external)
+                         RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache)
 {
     return RunRevisionKernel(op, p, pts, useSimd, wireBasis, cache, false,
-                             nullptr, external);
+                             nullptr);
 }
 
 namespace geometryDetail {
@@ -1479,11 +1386,10 @@ RunDiscardableRevisionKernel(RigExecRevisionOp op,
                              std::vector<GfVec3f> *pts, bool useSimd,
                              RigExecWireBasisCache *wireBasis,
                              RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache,
-                             const std::vector<float> *envelope,
-                             const RigExecExternalRevision *external)
+                             const std::vector<float> *envelope)
 {
     return RunRevisionKernel(op, p, pts, useSimd, wireBasis, cache, true,
-                             envelope, external);
+                             envelope);
 }
 bool
 RunDiscardableRevisionKernel(RigExecRevisionOp op,
@@ -1491,17 +1397,16 @@ RunDiscardableRevisionKernel(RigExecRevisionOp op,
                              size_t count, std::vector<GfVec3f> *out,
                              bool useSimd, RigExecWireBasisCache *wireBasis,
                              RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache,
-                             const std::vector<float> *envelope,
-                             const RigExecExternalRevision *external)
+                             const std::vector<float> *envelope)
 {
     // An empty entering array may come with no storage at all.
     if (!in) {
         out->clear();
         return RunRevisionKernel(op, p, out, useSimd, wireBasis, cache, true,
-                                 envelope, external);
+                                 envelope);
     }
     return RunRevisionKernel(op, p, out, useSimd, wireBasis, cache, true,
-                             envelope, external, in, count);
+                             envelope, in, count);
 }
 } // namespace geometryDetail
 
@@ -2466,8 +2371,7 @@ RigExecSumBlendChannels(const std::vector<RigExecBlendChannel> &channels,
 RigExecMoverParameters
 RigExecAssembleParameters(const UsdPrim &moverPrim, RigExecRevisionOp op,
                           const RigExecRevisionBinding &binding,
-                          const RigExecProviderValues &values, UsdTimeCode time,
-                          RigExecExternalRevision *external)
+                          const RigExecProviderValues &values, UsdTimeCode time)
 {
     RIGEXEC_PURITY_CHECK();
     if (op == RigExecRevisionOp::Matrix) {
@@ -2714,18 +2618,9 @@ RigExecAssembleParameters(const UsdPrim &moverPrim, RigExecRevisionOp op,
             !params.restPoints.empty() && !params.topologyCounts.empty();
         break;
     }
-    case RigExecRevisionOp::External: {
-        RigExecExternalPayload payload;
-        RigExecAssembleExternalPayload(moverPrim, binding, values, time,
-                                       &payload);
-        params.valid = payload.valid;
-        if (external) {
-            external->handler = payload.handler;
-            external->schema = payload.schema;
-            external->data = std::move(payload.data);
-        }
+    case RigExecRevisionOp::External:
+        // Assembled by its op binder (rigExecScene/externalOps.h).
         break;
-    }
 
     case RigExecRevisionOp::Lattice: {
         // rigExec:evaluation picks the Bernstein cage ("legacy") or the
@@ -2974,28 +2869,6 @@ RigExecAssembleParameters(const UsdPrim &moverPrim, RigExecRevisionOp op,
     }
 
     return params;
-}
-
-void
-RigExecAssembleExternalPayload(const UsdPrim &moverPrim,
-                               const RigExecRevisionBinding &binding,
-                               const RigExecProviderValues &values,
-                               UsdTimeCode time,
-                               RigExecExternalPayload *payload)
-{
-    payload->schema = moverPrim.GetTypeName();
-    payload->handler = binding.handler;
-    std::vector<VtValue> inputs;
-    inputs.reserve(binding.externalInputs.size());
-    for (const auto &key : binding.externalInputs) {
-        inputs.push_back(RigExecSampleRevisionLeaf(
-            key, moverPrim.GetStage()->GetAttributeAtPath(key.path),
-            values.resolved, time, values.upstream));
-    }
-    const RigExecExternalProviderValues pureValues(values);
-    const RigExecExternalInputContext ctx{binding, pureValues, inputs};
-    payload->valid = payload->handler && payload->handler->assembleExternal &&
-                     payload->handler->assembleExternal(ctx, &payload->data);
 }
 
 namespace {
@@ -3929,8 +3802,7 @@ RigExecMoverParameters
 RigExecAssembleFromLeaves(RigExecRevisionOp op,
                           const RigExecRevisionBinding &binding,
                           const RigExecRevisionLeafView &leaves,
-                          const RigExecProviderValues &values,
-                          RigExecExternalRevision *external)
+                          const RigExecProviderValues &values)
 {
     using Role = RigExecRevisionLeafRole;
     const _Leaves L{leaves};
@@ -4196,28 +4068,9 @@ RigExecAssembleFromLeaves(RigExecRevisionOp op,
                        !params.wireBindCoords.empty();
         break;
     }
-    case RigExecRevisionOp::External: {
-        if (external)
-            external->handler = binding.handler;
-        if (!binding.handler || !binding.handler->assembleExternal ||
-            !leaves.decl || !leaves.values || leaves.decl->externalBegin < 0) {
-            if (leaves.missing)
-                leaves.missing->push_back("external inputs");
-            break;
-        }
-        if (external)
-            external->schema = binding.externalSchema;
-        std::vector<VtValue> inputs;
-        const bool gathered = _ExternalInputs(binding, leaves, &inputs);
-        const RigExecExternalProviderValues pureValues(values);
-        const RigExecExternalInputContext ctx{binding, pureValues, inputs};
-        VtValue data;
-        params.valid =
-            gathered && binding.handler->assembleExternal(ctx, &data);
-        if (external)
-            external->data = std::move(data);
+    case RigExecRevisionOp::External:
+        // Assembled by its op binder (rigExecScene/externalOps.h).
         break;
-    }
     case RigExecRevisionOp::SurfaceProjector:
     case RigExecRevisionOp::ShaderDials:
     case RigExecRevisionOp::Matrix:
@@ -4246,19 +4099,6 @@ RigExecGatherExternalInputs(const RigExecRevisionBinding &binding,
     }
     params.valid = _ExternalInputs(binding, leaves, inputs);
     return params;
-}
-
-bool
-RigExecExternalPayloadIsRead(const RigExecRevisionLeafView &leaves,
-                             const RigExecProviderValues &values)
-{
-    const _Leaves L{leaves};
-    if (!L.Enabled()) {
-        return false;
-    }
-    return values.weights
-               ? values.weights->valid
-               : RigExecWeightPacket::Constant(L.DefaultWeight()).valid;
 }
 
 void

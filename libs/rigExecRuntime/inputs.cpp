@@ -830,9 +830,6 @@ RrInputsOpen(RrProgram *program, const RigExecWireFile *file,
                 externalWalk(*input.bodyWalk);
         }
     };
-    for (const auto &external : file->externalMovers)
-        for (const auto &input : external.declaredInputs)
-            declared(input);
     // An External op's declared inputs, which ExternalInput lookups read.
     if (file->opGraph && file->geometry)
         for (const auto &lookup : file->opGraph->lookups) {

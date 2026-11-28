@@ -182,8 +182,8 @@ order; the three source manifests name files and the two include manifests
 name directories. Let **M** be the directory holding those manifests and
 **C** the usdRig checkout that matches the SDK. The first path component
 is reserved: an entry starting `runtime-generated/` names payload the SDK
-ships beside the manifests — the generated mover kernels, mover schemas,
-mover registrations and `moverCatalog.cpp` — and resolves under **M**,
+ships beside the manifests (generated translation units, none at present)
+and resolves under **M**,
 while every other entry, such as `libs/rigExecRuntime/open.cpp`, resolves
 under **C**. An installed entry is never absolute and never carries a `..`
 segment, and only the root its spelling names is searched. Every source

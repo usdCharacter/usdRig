@@ -356,10 +356,6 @@ struct ExternalDeclaredInput;
 struct ExternalDeclaredInputBuilder;
 struct RigExecWireExternalDeclaredInput;
 
-struct ExternalMover;
-struct ExternalMoverBuilder;
-struct RigExecWireExternalMover;
-
 struct CommonValueSpec;
 struct CommonValueSpecBuilder;
 struct RigExecWireCommonValueSpec;
@@ -643,8 +639,6 @@ inline const ::flatbuffers::TypeTable *PropertyChainTypeTable();
 inline const ::flatbuffers::TypeTable *PhasedConsumerTypeTable();
 
 inline const ::flatbuffers::TypeTable *ExternalDeclaredInputTypeTable();
-
-inline const ::flatbuffers::TypeTable *ExternalMoverTypeTable();
 
 inline const ::flatbuffers::TypeTable *CommonValueSpecTypeTable();
 
@@ -19108,204 +19102,6 @@ struct ExternalDeclaredInput::Traits {
 
 ::flatbuffers::Offset<ExternalDeclaredInput> CreateExternalDeclaredInput(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireExternalDeclaredInput *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
-struct RigExecWireExternalMover : public ::flatbuffers::NativeTable {
-  typedef ExternalMover TableType;
-  uint32_t chain = 0;
-  uint32_t revision = 0;
-  uint32_t type = 0;
-  std::vector<uint8_t> epoch{};
-  std::vector<rigExec::fb::RigExecWireInput> inputs{};
-  std::vector<uint32_t> phasedFallback{};
-  std::vector<uint8_t> v2Frame{};
-  bool v2FrameValid = false;
-  std::vector<rigExec::fb::RigExecWireExternalDeclaredInput> declaredInputs{};
-};
-
-/// One plugin mover revision (op External).
-struct ExternalMover FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef RigExecWireExternalMover NativeTableType;
-  typedef ExternalMoverBuilder Builder;
-  struct Traits;
-  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
-    return ExternalMoverTypeTable();
-  }
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_CHAIN = 4,
-    VT_REVISION = 6,
-    VT_TYPE = 8,
-    VT_EPOCH = 10,
-    VT_INPUTS = 12,
-    VT_PHASEDFALLBACK = 14,
-    VT_V2FRAME = 16,
-    VT_V2FRAMEVALID = 18,
-    VT_DECLAREDINPUTS = 20
-  };
-  uint32_t chain() const {
-    return GetField<uint32_t>(VT_CHAIN, 0);
-  }
-  uint32_t revision() const {
-    return GetField<uint32_t>(VT_REVISION, 0);
-  }
-  /// Token: the handler name the plugin registered.
-  uint32_t type() const {
-    return GetField<uint32_t>(VT_TYPE, 0);
-  }
-  /// Plugin-owned bytes, identical on every evaluation.
-  const ::flatbuffers::Vector<uint8_t> *epoch() const {
-    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_EPOCH);
-  }
-  /// The inputs the plugin declared, in kernel order.
-  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>> *inputs() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>> *>(VT_INPUTS);
-  }
-  /// vec3f_arrays[] per binding.phase_inputs entry: the authored points at
-  /// bake_time, read when no producer publishes that phase.
-  const ::flatbuffers::Vector<uint32_t> *phasedFallback() const {
-    return GetPointer<const ::flatbuffers::Vector<uint32_t> *>(VT_PHASEDFALLBACK);
-  }
-  /// The frame bytes the plugin encoded for its assembly at bake_time,
-  /// which its kernel applies on every run. Removed, with v2_frame_valid,
-  /// once kernels take the declared inputs.
-  const ::flatbuffers::Vector<uint8_t> *v2Frame() const {
-    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_V2FRAME);
-  }
-  /// False when the assembly at bake_time failed: playback then fails the
-  /// mover, and v2_frame is empty.
-  bool v2FrameValid() const {
-    return GetField<uint8_t>(VT_V2FRAMEVALID, 0) != 0;
-  }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> *declaredInputs() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> *>(VT_DECLAREDINPUTS);
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyField<uint32_t>(verifier, VT_CHAIN, 4) &&
-           VerifyField<uint32_t>(verifier, VT_REVISION, 4) &&
-           VerifyField<uint32_t>(verifier, VT_TYPE, 4) &&
-           VerifyOffset(verifier, VT_EPOCH) &&
-           verifier.VerifyVector(epoch()) &&
-           VerifyOffset(verifier, VT_INPUTS) &&
-           verifier.VerifyVector(inputs()) &&
-           verifier.VerifyVectorOfTables(inputs()) &&
-           VerifyOffset(verifier, VT_PHASEDFALLBACK) &&
-           verifier.VerifyVector(phasedFallback()) &&
-           VerifyOffset(verifier, VT_V2FRAME) &&
-           verifier.VerifyVector(v2Frame()) &&
-           VerifyField<uint8_t>(verifier, VT_V2FRAMEVALID, 1) &&
-           VerifyOffset(verifier, VT_DECLAREDINPUTS) &&
-           verifier.VerifyVector(declaredInputs()) &&
-           verifier.VerifyVectorOfTables(declaredInputs()) &&
-           verifier.EndTable();
-  }
-  RigExecWireExternalMover *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(RigExecWireExternalMover *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<ExternalMover> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireExternalMover* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct ExternalMoverBuilder {
-  typedef ExternalMover Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_chain(uint32_t chain) {
-    fbb_.AddElement<uint32_t>(ExternalMover::VT_CHAIN, chain, 0);
-  }
-  void add_revision(uint32_t revision) {
-    fbb_.AddElement<uint32_t>(ExternalMover::VT_REVISION, revision, 0);
-  }
-  void add_type(uint32_t type) {
-    fbb_.AddElement<uint32_t>(ExternalMover::VT_TYPE, type, 0);
-  }
-  void add_epoch(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> epoch) {
-    fbb_.AddOffset(ExternalMover::VT_EPOCH, epoch);
-  }
-  void add_inputs(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>>> inputs) {
-    fbb_.AddOffset(ExternalMover::VT_INPUTS, inputs);
-  }
-  void add_phasedFallback(::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> phasedFallback) {
-    fbb_.AddOffset(ExternalMover::VT_PHASEDFALLBACK, phasedFallback);
-  }
-  void add_v2Frame(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> v2Frame) {
-    fbb_.AddOffset(ExternalMover::VT_V2FRAME, v2Frame);
-  }
-  void add_v2FrameValid(bool v2FrameValid) {
-    fbb_.AddElement<uint8_t>(ExternalMover::VT_V2FRAMEVALID, static_cast<uint8_t>(v2FrameValid), 0);
-  }
-  void add_declaredInputs(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>>> declaredInputs) {
-    fbb_.AddOffset(ExternalMover::VT_DECLAREDINPUTS, declaredInputs);
-  }
-  explicit ExternalMoverBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<ExternalMover> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<ExternalMover>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<ExternalMover> CreateExternalMover(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint32_t chain = 0,
-    uint32_t revision = 0,
-    uint32_t type = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> epoch = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>>> inputs = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> phasedFallback = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> v2Frame = 0,
-    bool v2FrameValid = false,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>>> declaredInputs = 0) {
-  ExternalMoverBuilder builder_(_fbb);
-  builder_.add_declaredInputs(declaredInputs);
-  builder_.add_v2Frame(v2Frame);
-  builder_.add_phasedFallback(phasedFallback);
-  builder_.add_inputs(inputs);
-  builder_.add_epoch(epoch);
-  builder_.add_type(type);
-  builder_.add_revision(revision);
-  builder_.add_chain(chain);
-  builder_.add_v2FrameValid(v2FrameValid);
-  return builder_.Finish();
-}
-
-struct ExternalMover::Traits {
-  using type = ExternalMover;
-  static auto constexpr Create = CreateExternalMover;
-};
-
-inline ::flatbuffers::Offset<ExternalMover> CreateExternalMoverDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint32_t chain = 0,
-    uint32_t revision = 0,
-    uint32_t type = 0,
-    const std::vector<uint8_t> *epoch = nullptr,
-    const std::vector<::flatbuffers::Offset<rigExec::fb::Input>> *inputs = nullptr,
-    const std::vector<uint32_t> *phasedFallback = nullptr,
-    const std::vector<uint8_t> *v2Frame = nullptr,
-    bool v2FrameValid = false,
-    const std::vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> *declaredInputs = nullptr) {
-  if (epoch) { _fbb.ForceVectorAlignment(epoch->size(), sizeof(uint8_t), 16); }
-  auto epoch__ = epoch ? _fbb.CreateVector<uint8_t>(*epoch) : 0;
-  auto inputs__ = inputs ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Input>>(*inputs) : 0;
-  auto phasedFallback__ = phasedFallback ? _fbb.CreateVector<uint32_t>(*phasedFallback) : 0;
-  auto v2Frame__ = v2Frame ? _fbb.CreateVector<uint8_t>(*v2Frame) : 0;
-  auto declaredInputs__ = declaredInputs ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>>(*declaredInputs) : 0;
-  return rigExec::fb::CreateExternalMover(
-      _fbb,
-      chain,
-      revision,
-      type,
-      epoch__,
-      inputs__,
-      phasedFallback__,
-      v2Frame__,
-      v2FrameValid,
-      declaredInputs__);
-}
-
-::flatbuffers::Offset<ExternalMover> CreateExternalMover(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireExternalMover *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
 struct RigExecWireCommonValueSpec : public ::flatbuffers::NativeTable {
   typedef CommonValueSpec TableType;
   uint32_t domain = 0;
@@ -22732,7 +22528,6 @@ struct RigExecWireFile : public ::flatbuffers::NativeTable {
   std::unique_ptr<rigExec::fb::RigExecWireDomainGeometry> geometry{};
   std::vector<rigExec::fb::RigExecWirePropertyChain> propertyChains{};
   std::vector<rigExec::fb::RigExecWirePhasedConsumer> phasedConsumers{};
-  std::vector<rigExec::fb::RigExecWireExternalMover> externalMovers{};
   std::vector<std::string> compileDiagnostics{};
   std::vector<uint8_t> presentation{};
   std::unique_ptr<rigExec::fb::RigExecWireCommonGraph> commonGraph{};
@@ -22782,20 +22577,19 @@ struct File FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_GEOMETRY = 42,
     VT_PROPERTYCHAINS = 44,
     VT_PHASEDCONSUMERS = 46,
-    VT_EXTERNALMOVERS = 48,
-    VT_COMPILEDIAGNOSTICS = 50,
-    VT_PRESENTATION = 52,
-    VT_COMMONGRAPH = 54,
-    VT_PROVIDERPROGRAM = 56,
-    VT_CROSSDOMAINREADS = 58,
-    VT_VEC3DARRAYS = 60,
-    VT_MATRIX4DARRAYS = 62,
-    VT_TOKENARRAYS = 64,
-    VT_BOOLARRAYS = 66,
-    VT_WINDOWEDOPS = 68,
-    VT_SCALARPRIMVARCHAINS = 70,
-    VT_MANIFEST = 72,
-    VT_OPGRAPH = 74
+    VT_COMPILEDIAGNOSTICS = 48,
+    VT_PRESENTATION = 50,
+    VT_COMMONGRAPH = 52,
+    VT_PROVIDERPROGRAM = 54,
+    VT_CROSSDOMAINREADS = 56,
+    VT_VEC3DARRAYS = 58,
+    VT_MATRIX4DARRAYS = 60,
+    VT_TOKENARRAYS = 62,
+    VT_BOOLARRAYS = 64,
+    VT_WINDOWEDOPS = 66,
+    VT_SCALARPRIMVARCHAINS = 68,
+    VT_MANIFEST = 70,
+    VT_OPGRAPH = 72
   };
   /// RigExecFormatVersion.
   uint32_t formatVersion() const {
@@ -22868,9 +22662,6 @@ struct File FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PhasedConsumer>> *phasedConsumers() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PhasedConsumer>> *>(VT_PHASEDCONSUMERS);
-  }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalMover>> *externalMovers() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalMover>> *>(VT_EXTERNALMOVERS);
   }
   /// The compile notices, replayed with the diagnostics of every run.
   const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *compileDiagnostics() const {
@@ -22977,9 +22768,6 @@ struct File FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_PHASEDCONSUMERS) &&
            verifier.VerifyVector(phasedConsumers()) &&
            verifier.VerifyVectorOfTables(phasedConsumers()) &&
-           VerifyOffset(verifier, VT_EXTERNALMOVERS) &&
-           verifier.VerifyVector(externalMovers()) &&
-           verifier.VerifyVectorOfTables(externalMovers()) &&
            VerifyOffset(verifier, VT_COMPILEDIAGNOSTICS) &&
            verifier.VerifyVector(compileDiagnostics()) &&
            verifier.VerifyVectorOfStrings(compileDiagnostics()) &&
@@ -23091,9 +22879,6 @@ struct FileBuilder {
   void add_phasedConsumers(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PhasedConsumer>>> phasedConsumers) {
     fbb_.AddOffset(File::VT_PHASEDCONSUMERS, phasedConsumers);
   }
-  void add_externalMovers(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalMover>>> externalMovers) {
-    fbb_.AddOffset(File::VT_EXTERNALMOVERS, externalMovers);
-  }
   void add_compileDiagnostics(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> compileDiagnostics) {
     fbb_.AddOffset(File::VT_COMPILEDIAGNOSTICS, compileDiagnostics);
   }
@@ -23176,7 +22961,6 @@ inline ::flatbuffers::Offset<File> CreateFile(
     ::flatbuffers::Offset<rigExec::fb::DomainGeometry> geometry = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PropertyChain>>> propertyChains = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PhasedConsumer>>> phasedConsumers = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalMover>>> externalMovers = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> compileDiagnostics = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> presentation = 0,
     ::flatbuffers::Offset<rigExec::fb::CommonGraph> commonGraph = 0,
@@ -23204,7 +22988,6 @@ inline ::flatbuffers::Offset<File> CreateFile(
   builder_.add_commonGraph(commonGraph);
   builder_.add_presentation(presentation);
   builder_.add_compileDiagnostics(compileDiagnostics);
-  builder_.add_externalMovers(externalMovers);
   builder_.add_phasedConsumers(phasedConsumers);
   builder_.add_propertyChains(propertyChains);
   builder_.add_geometry(geometry);
@@ -23259,7 +23042,6 @@ inline ::flatbuffers::Offset<File> CreateFileDirect(
     ::flatbuffers::Offset<rigExec::fb::DomainGeometry> geometry = 0,
     const std::vector<::flatbuffers::Offset<rigExec::fb::PropertyChain>> *propertyChains = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::PhasedConsumer>> *phasedConsumers = nullptr,
-    const std::vector<::flatbuffers::Offset<rigExec::fb::ExternalMover>> *externalMovers = nullptr,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *compileDiagnostics = nullptr,
     const std::vector<uint8_t> *presentation = nullptr,
     ::flatbuffers::Offset<rigExec::fb::CommonGraph> commonGraph = 0,
@@ -23285,7 +23067,6 @@ inline ::flatbuffers::Offset<File> CreateFileDirect(
   auto steps__ = steps ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Step>>(*steps) : 0;
   auto propertyChains__ = propertyChains ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::PropertyChain>>(*propertyChains) : 0;
   auto phasedConsumers__ = phasedConsumers ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::PhasedConsumer>>(*phasedConsumers) : 0;
-  auto externalMovers__ = externalMovers ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ExternalMover>>(*externalMovers) : 0;
   auto compileDiagnostics__ = compileDiagnostics ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*compileDiagnostics) : 0;
   if (presentation) { _fbb.ForceVectorAlignment(presentation->size(), sizeof(uint8_t), 16); }
   auto presentation__ = presentation ? _fbb.CreateVector<uint8_t>(*presentation) : 0;
@@ -23320,7 +23101,6 @@ inline ::flatbuffers::Offset<File> CreateFileDirect(
       geometry,
       propertyChains__,
       phasedConsumers__,
-      externalMovers__,
       compileDiagnostics__,
       presentation__,
       commonGraph,
@@ -28354,57 +28134,6 @@ inline ::flatbuffers::Offset<ExternalDeclaredInput> ExternalDeclaredInput::Pack(
       _allowFloatToDouble);
 }
 
-inline RigExecWireExternalMover *ExternalMover::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<RigExecWireExternalMover>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void ExternalMover::UnPackTo(RigExecWireExternalMover *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = chain(); _o->chain = _e; }
-  { auto _e = revision(); _o->revision = _e; }
-  { auto _e = type(); _o->type = _e; }
-  { auto _e = epoch(); if (_e) { _o->epoch.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->epoch.begin()); } }
-  { auto _e = inputs(); if (_e) { _o->inputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->inputs[_i] = *std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->inputs.resize(0); } }
-  { auto _e = phasedFallback(); if (_e) { _o->phasedFallback.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->phasedFallback[_i] = _e->Get(_i); } } else { _o->phasedFallback.resize(0); } }
-  { auto _e = v2Frame(); if (_e) { _o->v2Frame.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->v2Frame.begin()); } }
-  { auto _e = v2FrameValid(); _o->v2FrameValid = _e; }
-  { auto _e = declaredInputs(); if (_e) { _o->declaredInputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->declaredInputs[_i] = *std::unique_ptr<rigExec::fb::RigExecWireExternalDeclaredInput>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->declaredInputs.resize(0); } }
-}
-
-inline ::flatbuffers::Offset<ExternalMover> CreateExternalMover(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireExternalMover *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return ExternalMover::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<ExternalMover> ExternalMover::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireExternalMover* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireExternalMover* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _chain = _o->chain;
-  auto _revision = _o->revision;
-  auto _type = _o->type;
-  _fbb.ForceVectorAlignment(_o->epoch.size(), sizeof(uint8_t), 16);
-  auto _epoch = _o->epoch.size() ? _fbb.CreateVector(_o->epoch) : 0;
-  auto _inputs = _o->inputs.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Input>> (_o->inputs.size(), [](size_t i, _VectorArgs *__va) { return CreateInput(*__va->__fbb, &(__va->__o->inputs[i]), __va->__rehasher); }, &_va ) : 0;
-  auto _phasedFallback = _o->phasedFallback.size() ? _fbb.CreateVector(_o->phasedFallback) : 0;
-  auto _v2Frame = _o->v2Frame.size() ? _fbb.CreateVector(_o->v2Frame) : 0;
-  auto _v2FrameValid = _o->v2FrameValid;
-  auto _declaredInputs = _o->declaredInputs.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> (_o->declaredInputs.size(), [](size_t i, _VectorArgs *__va) { return CreateExternalDeclaredInput(*__va->__fbb, &(__va->__o->declaredInputs[i]), __va->__rehasher); }, &_va ) : 0;
-  return rigExec::fb::CreateExternalMover(
-      _fbb,
-      _chain,
-      _revision,
-      _type,
-      _epoch,
-      _inputs,
-      _phasedFallback,
-      _v2Frame,
-      _v2FrameValid,
-      _declaredInputs);
-}
-
 inline RigExecWireCommonValueSpec *CommonValueSpec::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::make_unique<RigExecWireCommonValueSpec>();
   UnPackTo(_o.get(), _resolver);
@@ -29498,7 +29227,6 @@ inline RigExecWireFile::RigExecWireFile(const RigExecWireFile &o)
         geometry((o.geometry) ? new rigExec::fb::RigExecWireDomainGeometry(*o.geometry) : nullptr),
         propertyChains(o.propertyChains),
         phasedConsumers(o.phasedConsumers),
-        externalMovers(o.externalMovers),
         compileDiagnostics(o.compileDiagnostics),
         presentation(o.presentation),
         commonGraph((o.commonGraph) ? new rigExec::fb::RigExecWireCommonGraph(*o.commonGraph) : nullptr),
@@ -29537,7 +29265,6 @@ inline RigExecWireFile &RigExecWireFile::operator=(RigExecWireFile o) FLATBUFFER
   std::swap(geometry, o.geometry);
   std::swap(propertyChains, o.propertyChains);
   std::swap(phasedConsumers, o.phasedConsumers);
-  std::swap(externalMovers, o.externalMovers);
   std::swap(compileDiagnostics, o.compileDiagnostics);
   std::swap(presentation, o.presentation);
   std::swap(commonGraph, o.commonGraph);
@@ -29585,7 +29312,6 @@ inline void File::UnPackTo(RigExecWireFile *_o, const ::flatbuffers::resolver_fu
   { auto _e = geometry(); if (_e) { if(_o->geometry) { _e->UnPackTo(_o->geometry.get(), _resolver); } else { _o->geometry = std::unique_ptr<rigExec::fb::RigExecWireDomainGeometry>(_e->UnPack(_resolver)); } } else if (_o->geometry) { _o->geometry.reset(); } }
   { auto _e = propertyChains(); if (_e) { _o->propertyChains.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->propertyChains[_i] = *std::unique_ptr<rigExec::fb::RigExecWirePropertyChain>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->propertyChains.resize(0); } }
   { auto _e = phasedConsumers(); if (_e) { _o->phasedConsumers.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->phasedConsumers[_i] = *std::unique_ptr<rigExec::fb::RigExecWirePhasedConsumer>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->phasedConsumers.resize(0); } }
-  { auto _e = externalMovers(); if (_e) { _o->externalMovers.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->externalMovers[_i] = *std::unique_ptr<rigExec::fb::RigExecWireExternalMover>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->externalMovers.resize(0); } }
   { auto _e = compileDiagnostics(); if (_e) { _o->compileDiagnostics.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->compileDiagnostics[_i] = _e->Get(_i)->str(); } } else { _o->compileDiagnostics.resize(0); } }
   { auto _e = presentation(); if (_e) { _o->presentation.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->presentation.begin()); } }
   { auto _e = commonGraph(); if (_e) { if(_o->commonGraph) { _e->UnPackTo(_o->commonGraph.get(), _resolver); } else { _o->commonGraph = std::unique_ptr<rigExec::fb::RigExecWireCommonGraph>(_e->UnPack(_resolver)); } } else if (_o->commonGraph) { _o->commonGraph.reset(); } }
@@ -29631,7 +29357,6 @@ inline ::flatbuffers::Offset<File> File::Pack(::flatbuffers::FlatBufferBuilder &
   auto _geometry = _o->geometry ? CreateDomainGeometry(_fbb, _o->geometry.get(), _rehasher) : 0;
   auto _propertyChains = _o->propertyChains.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::PropertyChain>> (_o->propertyChains.size(), [](size_t i, _VectorArgs *__va) { return CreatePropertyChain(*__va->__fbb, &(__va->__o->propertyChains[i]), __va->__rehasher); }, &_va ) : 0;
   auto _phasedConsumers = _o->phasedConsumers.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::PhasedConsumer>> (_o->phasedConsumers.size(), [](size_t i, _VectorArgs *__va) { return CreatePhasedConsumer(*__va->__fbb, &(__va->__o->phasedConsumers[i]), __va->__rehasher); }, &_va ) : 0;
-  auto _externalMovers = _o->externalMovers.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ExternalMover>> (_o->externalMovers.size(), [](size_t i, _VectorArgs *__va) { return CreateExternalMover(*__va->__fbb, &(__va->__o->externalMovers[i]), __va->__rehasher); }, &_va ) : 0;
   auto _compileDiagnostics = _o->compileDiagnostics.size() ? _fbb.CreateVectorOfStrings(_o->compileDiagnostics) : 0;
   _fbb.ForceVectorAlignment(_o->presentation.size(), sizeof(uint8_t), 16);
   auto _presentation = _o->presentation.size() ? _fbb.CreateVector(_o->presentation) : 0;
@@ -29670,7 +29395,6 @@ inline ::flatbuffers::Offset<File> File::Pack(::flatbuffers::FlatBufferBuilder &
       _geometry,
       _propertyChains,
       _phasedConsumers,
-      _externalMovers,
       _compileDiagnostics,
       _presentation,
       _commonGraph,
@@ -32443,28 +32167,6 @@ inline const ::flatbuffers::TypeTable *ExternalDeclaredInputTypeTable() {
   return &tt;
 }
 
-inline const ::flatbuffers::TypeTable *ExternalMoverTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_UCHAR, 1, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 0 },
-    { ::flatbuffers::ET_UINT, 1, -1 },
-    { ::flatbuffers::ET_UCHAR, 1, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 1 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::InputTypeTable,
-    rigExec::fb::ExternalDeclaredInputTypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 9, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
 inline const ::flatbuffers::TypeTable *CommonValueSpecTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_UINT, 0, -1 },
@@ -32871,20 +32573,19 @@ inline const ::flatbuffers::TypeTable *FileTypeTable() {
     { ::flatbuffers::ET_SEQUENCE, 0, 15 },
     { ::flatbuffers::ET_SEQUENCE, 1, 16 },
     { ::flatbuffers::ET_SEQUENCE, 1, 17 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 18 },
     { ::flatbuffers::ET_STRING, 1, -1 },
     { ::flatbuffers::ET_UCHAR, 1, -1 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 18 },
     { ::flatbuffers::ET_SEQUENCE, 0, 19 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 20 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 20 },
     { ::flatbuffers::ET_SEQUENCE, 1, 21 },
     { ::flatbuffers::ET_SEQUENCE, 1, 22 },
     { ::flatbuffers::ET_SEQUENCE, 1, 23 },
     { ::flatbuffers::ET_SEQUENCE, 1, 24 },
     { ::flatbuffers::ET_SEQUENCE, 1, 25 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 26 },
     { ::flatbuffers::ET_UINT, 1, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 27 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 28 }
+    { ::flatbuffers::ET_SEQUENCE, 0, 26 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 27 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::F64TypeTable,
@@ -32905,7 +32606,6 @@ inline const ::flatbuffers::TypeTable *FileTypeTable() {
     rigExec::fb::DomainGeometryTypeTable,
     rigExec::fb::PropertyChainTypeTable,
     rigExec::fb::PhasedConsumerTypeTable,
-    rigExec::fb::ExternalMoverTypeTable,
     rigExec::fb::CommonGraphTypeTable,
     rigExec::fb::ProviderProgramTypeTable,
     rigExec::fb::CrossDomainReadTypeTable,
@@ -32918,7 +32618,7 @@ inline const ::flatbuffers::TypeTable *FileTypeTable() {
     rigExec::fb::OpGraphTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 36, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 35, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }

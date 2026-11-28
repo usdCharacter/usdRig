@@ -272,7 +272,6 @@ target_sources(rigExec INTERFACE
 
 add_library(rigExec::rigExec ALIAS rigExec)
 endif()  # RIGEXEC_WITH_USD
-include(cmake/rigExecMoverPlugin.cmake)
 include(cmake/rigExecMover.cmake)
 include(cmake/rigExecRegistration.cmake)
 include(cmake/rigExecOpPlugin.cmake)
@@ -584,12 +583,13 @@ set_target_properties(rigExecRuntime PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # the same way inside this build and against an installed SDK.
 add_library(rigExec::rigExecRuntime ALIAS rigExecRuntime)
 rigexec_add_mover(ClothMover BUILTIN
-    DEFINITION libs/rigExec/internal/movers/clothDefinition.h
-    TYPE rigExec::RigExecClothDefinition
     USD_ADAPTER libs/rigExec/internal/movers/clothMover.cpp
     FACTORY RigExecClothUsdAdapter
     SCHEMA libs/rigExecSchema/schema.usda
     SCHEMA_TYPE RigExecClothMover)
+# The reserved payload root the installed manifests name; it holds no
+# generated unit at present.
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/runtime-generated")
 # The standalone compiler check consumes the same generated module sources.
 # Snapshot SOURCES at configure time: the generator expression is evaluated
 # at generate time, when MSVC precompiled-header support has injected the
@@ -813,39 +813,32 @@ foreach(_mode good abi symbol late)
         "$<TARGET_FILE:testOffsetOps>"
         "${CMAKE_CURRENT_BINARY_DIR}/testRigExecOpPlugins-scratch/${_mode}")
 endforeach()
-add_dependencies(testRigExecOpPlugins testExternalMover testQuadraticOps)
+add_dependencies(testRigExecOpPlugins testQuadraticOps)
 foreach(_mode scopeUsed scopeOther)
     rigexec_add_test(NAME testRigExecOpPlugins_${_mode} COMMAND testRigExecOpPlugins
         ${_mode}
         "$<TARGET_GENEX_EVAL:testOffsetOps,$<TARGET_PROPERTY:testOffsetOps,RIGEXEC_PLUGIN_RESOURCE_DIR>>"
         "$<TARGET_FILE:testOffsetOps>"
         "${CMAKE_CURRENT_BINARY_DIR}/testRigExecOpPlugins-scratch/${_mode}"
-        "$<TARGET_GENEX_EVAL:testExternalMover,$<TARGET_PROPERTY:testExternalMover,RIGEXEC_PLUGIN_RESOURCE_DIR>>"
+        "$<TARGET_GENEX_EVAL:testQuadraticOps,$<TARGET_PROPERTY:testQuadraticOps,RIGEXEC_PLUGIN_RESOURCE_DIR>>"
         "$<TARGET_GENEX_EVAL:testQuadraticOps,$<TARGET_PROPERTY:testQuadraticOps,RIGEXEC_PLUGIN_RESOURCE_DIR>>")
 endforeach()
 add_executable(testRigExecOpPluginScene tests/testRigExecOpPluginScene.cpp)
 target_link_libraries(testRigExecOpPluginScene PRIVATE rigExec rigExecScene
     rigExecBuiltins rigExecBake rigExecRuntime plug usd)
-add_dependencies(testRigExecOpPluginScene testExternalMover testQuadraticOps)
+add_dependencies(testRigExecOpPluginScene testQuadraticOps)
 rigexec_add_test(NAME testRigExecOpPluginScene COMMAND testRigExecOpPluginScene
-    "$<TARGET_GENEX_EVAL:testExternalMover,$<TARGET_PROPERTY:testExternalMover,RIGEXEC_PLUGIN_RESOURCE_DIR>>"
+    "$<TARGET_GENEX_EVAL:testQuadraticOps,$<TARGET_PROPERTY:testQuadraticOps,RIGEXEC_PLUGIN_RESOURCE_DIR>>"
     "$<TARGET_GENEX_EVAL:testQuadraticOps,$<TARGET_PROPERTY:testQuadraticOps,RIGEXEC_PLUGIN_RESOURCE_DIR>>")
 add_executable(testRigExecExternalMovers tests/testRigExecExternalMovers.cpp)
 target_link_libraries(testRigExecExternalMovers PRIVATE
     rigExec rigExecAuthoring rigExecBake rigExecRuntime usd usdGeom plug)
-add_dependencies(testRigExecExternalMovers testExternalMover)
+add_dependencies(testRigExecExternalMovers testQuadraticOps)
 rigexec_add_test(NAME testRigExecExternalMovers COMMAND testRigExecExternalMovers
     "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources"
-    "$<TARGET_GENEX_EVAL:testExternalMover,$<TARGET_PROPERTY:testExternalMover,RIGEXEC_PLUGIN_RESOURCE_DIR>>"
-    "${CMAKE_CURRENT_BINARY_DIR}/registeredMover.rigexec")
-add_executable(testRigExecRegisteredMover tests/testRigExecRegisteredMover.cpp)
-target_link_libraries(testRigExecRegisteredMover PRIVATE rigExecRuntime rigExecBuiltins
-    testExternalMoverKernel)
-rigexec_add_test(NAME testRigExecRegisteredMover COMMAND testRigExecRegisteredMover
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/registeredMover.rigexec")
-# TestRegistration asserts on the global loader, so an ambient plugin path
-# naming a stale third-party mover must not leak in. The test registers
-# both directories explicitly, so discovery adds nothing.
+    "$<TARGET_GENEX_EVAL:testQuadraticOps,$<TARGET_PROPERTY:testQuadraticOps,RIGEXEC_PLUGIN_RESOURCE_DIR>>")
+# An ambient plugin path naming a stale third-party plugin must not leak in:
+# the test registers both directories explicitly.
 set_tests_properties(testRigExecExternalMovers PROPERTIES ENVIRONMENT
     "PXR_PLUGINPATH_NAME=${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
 
@@ -1594,12 +1587,6 @@ add_executable(testRigExecSceneGeometryOps tests/testRigExecSceneGeometryOps.cpp
 target_link_libraries(testRigExecSceneGeometryOps PRIVATE rigExecTestOpRunners)
 rigexec_add_test(NAME testRigExecSceneGeometryOps COMMAND testRigExecSceneGeometryOps)
 set_tests_properties(testRigExecSceneGeometryOps PROPERTIES LABELS "fast")
-add_executable(testRigExecSceneExternalOps tests/testRigExecSceneExternalOps.cpp)
-target_link_libraries(testRigExecSceneExternalOps PRIVATE rigExecTestOpRunners)
-target_compile_definitions(testRigExecSceneExternalOps PRIVATE
-    ${_rigexec_schema_resource_define})
-rigexec_add_test(NAME testRigExecSceneExternalOps COMMAND testRigExecSceneExternalOps)
-set_tests_properties(testRigExecSceneExternalOps PROPERTIES LABELS "fast")
 add_executable(testRigExecScenePoseOps tests/testRigExecScenePoseOps.cpp)
 target_link_libraries(testRigExecScenePoseOps PRIVATE rigExecTestOpRunners)
 target_compile_definitions(testRigExecScenePoseOps PRIVATE
@@ -3713,8 +3700,6 @@ write_basic_package_version_file(
 install(FILES
         "${CMAKE_CURRENT_BINARY_DIR}/rigExecConfig.cmake"
         "${CMAKE_CURRENT_BINARY_DIR}/rigExecConfigVersion.cmake"
-        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/rigExecMoverPlugin.cmake"
-        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/rigExecMover.cmake"
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/rigExecOpPlugin.cmake"
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/rigexec_flags.cmake"
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/generateMoverSchema.py"
@@ -3801,7 +3786,6 @@ endforeach()
 foreach(_rigexec_flatbuffers_user
         testRigExecClothKernel
         testRigExecOpValues
-        testRigExecSceneExternalOps
     )
     if(TARGET ${_rigexec_flatbuffers_user})
         target_link_libraries(${_rigexec_flatbuffers_user}

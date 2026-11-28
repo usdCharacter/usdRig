@@ -197,7 +197,6 @@ CheckRuntime(const UsdStageRefPtr &stage, const char *what, const SdfPath &avar,
         std::printf("%s open: %s\n", what, error.c_str());
         return;
     }
-    CHECK(player->GetMissingExternalKernels().empty());
     const auto compare = [&](const RigExecRigPose &pose, const char *phase) {
         std::vector<std::string> diffs;
         const bool same =

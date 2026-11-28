@@ -4402,13 +4402,6 @@ private:
                            r, true))
                     return false;
         }
-        for (size_t m = 0; m < _f.externalMovers.size(); ++m)
-            for (size_t k = 0; k < _f.externalMovers[m].declaredInputs.size();
-                 ++k)
-                if (!validate(_f.externalMovers[m].declaredInputs[k],
-                              "external_movers[" + _N(m) +
-                                  "].declared_inputs[" + _N(k) + "]"))
-                    return false;
         return true;
     }
 
@@ -10427,96 +10420,14 @@ private:
     bool _External()
     {
         const auto &chains = _f.geometry->chains;
-        std::vector<std::vector<uint8_t>> claimed(chains.size());
-        for (size_t c = 0; c < chains.size(); ++c) {
-            claimed[c].assign(chains[c].revisions.size(), 0);
-        }
-        for (size_t i = 0; i < _f.externalMovers.size(); ++i) {
-            const fb::RigExecWireExternalMover &mover = _f.externalMovers[i];
-            const std::string row = "external_movers[" + _N(i) + "]";
-            if (mover.chain >= chains.size() ||
-                mover.revision >= chains[mover.chain].revisions.size()) {
-                return _Bad(row + ": names no revision");
-            }
-            const fb::RigExecWireRevision &revision =
-                chains[mover.chain].revisions[mover.revision];
-            if (revision.op != uint8_t(fb::RevisionOp::External) ||
-                claimed[mover.chain][mover.revision]) {
-                return _Bad(row + ": names a revision that is not a plugin "
-                                  "mover, or one another entry names");
-            }
-            claimed[mover.chain][mover.revision] = 1;
-            if (!_PathId(mover.type, _Token, row, "type")) {
-                return false;
-            }
-            if (!mover.v2FrameValid && !mover.v2Frame.empty()) {
-                return _Bad(row + ".v2_frame: bytes of an assembly that "
-                                  "failed (v2_frame_valid is false)");
-            }
-            if (!_Size(mover.phasedFallback.size(),
-                       revision.binding->phaseInputs.size(), row,
-                       "phased_fallback")) {
-                return false;
-            }
-            for (uint32_t id : mover.phasedFallback) {
-                if (!_Pool(id, _f.vec3fArrays.size(), row, "phased_fallback")) {
-                    return false;
-                }
-            }
-            for (size_t k = 0; k < mover.declaredInputs.size(); ++k) {
-                const auto &declaration = mover.declaredInputs[k];
-                const auto at = _At(row, "declared_inputs", long(k));
-                if (declaration.time > fb::ExternalInputTime::AtDefault ||
-                    declaration.flavour > fb::ExternalInputFlavour::Present)
-                    return _Bad(at + ": invalid read time/flavour");
-                if (!_ReadPtr(declaration.read,
-                              declaration.read ? int(declaration.read->tag)
-                                               : _AnyTag,
-                              _AnyMode, at, "read"))
-                    return false;
-                const bool raw =
-                    declaration.flavour == fb::ExternalInputFlavour::Raw ||
-                    declaration.flavour ==
-                        fb::ExternalInputFlavour::OverlayThenRaw ||
-                    declaration.flavour == fb::ExternalInputFlavour::Present;
-                // An absent optional property has no input slot. Capture
-                // transports its fallback as a literal (arrays use Resolved
-                // with an empty walk).
-                const auto &read = *declaration.read;
-                const bool literal =
-                    read.walk.empty() && read.propertyCandidates.empty() &&
-                    read.doubleCandidates.empty() &&
-                    read.rawFallbackSlot == -1 && read.flags == 0 &&
-                    read.mode == (RigExecFormatIsArrayTag(read.tag)
-                                      ? ReadMode::Resolved
-                                      : ReadMode::Pinned);
-                if (raw && declaration.read->mode != ReadMode::Raw && !literal)
-                    return _Bad(
-                        at +
-                        ": raw/present declaration requires raw read metadata");
-                if (!raw && declaration.read->mode != ReadMode::Resolved)
-                    return _Bad(at + ": resolved declaration requires resolved "
-                                     "read metadata");
-                if (declaration.read->overrideIndex >= 0)
-                    return _Bad(at + ": external declaration cannot own a "
-                                     "native interactive override");
-            }
-            for (size_t k = 0; k < mover.inputs.size(); ++k) {
-                if (!_Read(&mover.inputs[k], _AnyTag, _AnyMode, row, "inputs",
-                           long(k))) {
-                    return false;
-                }
-            }
-        }
         for (size_t c = 0; c < chains.size(); ++c) {
             for (size_t r = 0; r < chains[c].revisions.size(); ++r) {
                 if (chains[c].revisions[r].op ==
                         uint8_t(fb::RevisionOp::External) &&
-                    !chains[c].revisions[r].rangeRole && !claimed[c][r]) {
+                    !chains[c].revisions[r].rangeRole) {
                     return _Bad("geometry.chains[" + _N(c) + "].revisions[" +
                                 _N(r) +
-                                "]: a plugin mover without its "
-                                "external_movers entry");
+                                "]: a plugin mover that runs as no op node");
                 }
             }
         }

@@ -2312,7 +2312,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
             appendToken(prim, _tokens->rigExecPathMeasure);
             if (const RigExecMoverHandler *handler =
                     RigExecFindMoverHandler(prim.GetTypeName());
-                handler && handler->assembleExternal) {
+                handler && handler->declareExternalInputs) {
                 // Plugin bindings may use relationships unknown to core.
                 // Their target order and read phases are compiled wiring.
                 for (const UsdRelationship &rel : prim.GetRelationships()) {

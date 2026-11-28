@@ -494,7 +494,6 @@ using RigExecWireDomainGeometry = fb::RigExecWireDomainGeometry;
 using RigExecWirePropertyRevision = fb::RigExecWirePropertyRevision;
 using RigExecWirePropertyChain = fb::RigExecWirePropertyChain;
 using RigExecWirePhasedConsumer = fb::RigExecWirePhasedConsumer;
-using RigExecWireExternalMover = fb::RigExecWireExternalMover;
 using RigExecWirePointsBinding = fb::RigExecWirePointsBinding;
 
 // The schema's index structs, read through accessors (domain(), name()).

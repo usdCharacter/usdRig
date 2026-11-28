@@ -1,10 +1,9 @@
 // RigExec mover registry storage and shared stage-reading helpers.
 #include "rigExec/api/moverRegistry.h"
+#include "rigExec/api/sceneDispatch.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExecScene/geometryProgram.h"
 
-#include "pxr/base/plug/plugin.h"
-#include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/diagnostic.h"
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/usd/usdGeom/pointBased.h"
@@ -79,16 +78,20 @@ std::atomic<const _Snapshot *> _published{nullptr};
 // final and takes no lock.
 std::atomic<bool> _discoveryComplete{false};
 
-struct _PluginLoader {
-    std::recursive_mutex mutex;
-    bool discovered = false;
-};
-
-_PluginLoader &
-_GetPluginLoader()
+// Op plugin discovery loads the libraries whose static initializers
+// register plugin movers; it may itself look a mover up.
+void
+_Discover()
 {
-    static _PluginLoader loader;
-    return loader;
+    static thread_local bool discovering = false;
+    if (discovering || _discoveryComplete.load(std::memory_order_acquire) ||
+        !RigExecSceneAvailable()) {
+        return;
+    }
+    discovering = true;
+    RigExecDispatchDiscoverOpPlugins();
+    discovering = false;
+    _discoveryComplete.store(true, std::memory_order_release);
 }
 
 const RigExecMoverRegistration *
@@ -125,44 +128,21 @@ RigExecRegisterMoverHandler(RigExecMoverHandler handler, std::string *error)
     }
     const bool external =
         handler.resolveOp(TfToken()) == RigExecRevisionOp::External;
-    if (external || handler.assembleExternal || handler.applyExternal) {
-        if (!external || handler.domain != RigExecMoverDomain::Points ||
-            !handler.declareExternalInputs || !handler.compileScene ||
-            !handler.assembleExternal || !handler.applyExternal) {
-            return fail(
-                std::string(handler.schemaType) +
-                ": external movers require the External points operation "
-                "and declareExternalInputs, compileScene, assembleExternal and "
-                "applyExternal callbacks");
-        }
-        if (!handler.oracle) {
-            handler.hasScalarOracle = false;
-        }
+    if (external && (handler.domain != RigExecMoverDomain::Points ||
+                     !handler.declareExternalInputs || !handler.compileScene)) {
+        return fail(std::string(handler.schemaType) +
+                    ": external movers require the External points operation "
+                    "and declareExternalInputs and compileScene callbacks");
     }
-    const bool windowed = handler.windowFrames || handler.windowFramesScene ||
-                          handler.captureWindow || handler.applyWindow;
-    if ((windowed || handler.applyWindowDevice) &&
-        (!external || !handler.windowFrames || !handler.windowFramesScene ||
-         !handler.captureWindow || !handler.applyWindow)) {
-        return fail(
-            std::string(handler.schemaType) +
-            ": a windowed mover is an external mover with windowFrames, "
-            "windowFramesScene, captureWindow and applyWindow");
+    if (external && !handler.oracle) {
+        handler.hasScalarOracle = false;
     }
-    if ((handler.runtimeKernel.captureWindow != nullptr) !=
-        (handler.runtimeKernel.applyWindow != nullptr)) {
-        return fail(
-            std::string(handler.schemaType) +
-            ": a windowed playback kernel needs captureWindow and applyWindow");
-    }
-    const bool applies =
-        handler.runtimeKernel.apply || handler.runtimeKernel.applyWithProviders;
-    if ((handler.encodeExternal || handler.runtimeKernel.prepare || applies) &&
-        (!external || (handler.runtimeKernel.prepare != nullptr) != applies)) {
-        return fail(
-            std::string(handler.schemaType) +
-            ": .rigexec export and playback callbacks belong to external "
-            "movers, and a playback kernel needs both prepare and apply");
+    if ((handler.windowFrames != nullptr) !=
+            (handler.windowFramesScene != nullptr) ||
+        (handler.windowFrames && !external)) {
+        return fail(std::string(handler.schemaType) +
+                    ": a windowed mover is an external mover with "
+                    "windowFrames and windowFramesScene");
     }
     _Registry &registry = _GetRegistry();
     std::lock_guard<std::mutex> lock(registry.mutex);
@@ -181,61 +161,6 @@ RigExecRegisterMoverHandler(RigExecMoverHandler handler, std::string *error)
     return true;
 }
 
-bool
-RigExecLoadMoverPlugins(std::vector<std::string> *diagnostics)
-{
-    // Plug::Load can run registration code which itself performs a lookup.
-    // Do not hold the row mutex across library initialization or recursively
-    // ask Plug to load the library whose initializer is running.
-    _PluginLoader &loader = _GetPluginLoader();
-    static thread_local bool loading = false;
-    std::lock_guard<std::recursive_mutex> lock(loader.mutex);
-    if (loading) {
-        return true;
-    }
-    struct _LoadingGuard {
-        bool &flag;
-        explicit _LoadingGuard(bool &value) : flag(value)
-        {
-            flag = true;
-        }
-        ~_LoadingGuard()
-        {
-            flag = false;
-        }
-    } guard(loading);
-    loader.discovered = true;
-    bool ok = true;
-    for (const PlugPluginPtr &plugin :
-         PlugRegistry::GetInstance().GetAllPlugins()) {
-        const JsObject metadata = plugin->GetMetadata();
-        const auto version = metadata.find("RigExecMoverPlugin");
-        if (version == metadata.end()) {
-            continue;
-        }
-        std::string message;
-        if (!version->second.IsInt() ||
-            version->second.GetInt() != RigExecMoverPluginApiVersion) {
-            message = "Mover plugin " + plugin->GetName() +
-                      " has an incompatible RigExecMoverPlugin API version; "
-                      "expected " +
-                      std::to_string(RigExecMoverPluginApiVersion);
-        } else if (!plugin->Load()) {
-            message = "Could not load mover plugin " + plugin->GetName();
-        }
-        if (!message.empty()) {
-            ok = false;
-            if (diagnostics) {
-                diagnostics->push_back(std::move(message));
-            } else {
-                TF_WARN("%s", message.c_str());
-            }
-        }
-    }
-    _discoveryComplete.store(true, std::memory_order_release);
-    return ok;
-}
-
 const RigExecMoverRegistration *
 RigExecFindMoverRegistration(const TfToken &schemaType)
 {
@@ -245,11 +170,7 @@ RigExecFindMoverRegistration(const TfToken &schemaType)
     if (_discoveryComplete.load(std::memory_order_acquire)) {
         return nullptr;
     }
-    _PluginLoader &loader = _GetPluginLoader();
-    std::lock_guard<std::recursive_mutex> lock(loader.mutex);
-    if (!loader.discovered) {
-        RigExecLoadMoverPlugins();
-    }
+    _Discover();
     return _Find(schemaType);
 }
 
@@ -264,7 +185,7 @@ RigExecFindMoverHandler(const TfToken &schemaType)
 std::vector<RigExecMoverHandler>
 RigExecMoverHandlers()
 {
-    RigExecLoadMoverPlugins();
+    _Discover();
     _Registry &registry = _GetRegistry();
     std::lock_guard<std::mutex> lock(registry.mutex);
     std::vector<RigExecMoverHandler> result;

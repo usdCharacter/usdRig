@@ -776,9 +776,8 @@ TestUnregistered(const char *path)
     CHECK(!RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error));
     CHECK(Contains(error, "open it with the op and type libraries"));
     CHECK(!RigExecRegistry::IsInitialized());
-    const bool opened =
-        bool(RigExecRuntimeReader::Open(bytes.data(), bytes.size(), nullptr, 0,
-                                        RigExecBuiltinRegistrations(), &error));
+    const bool opened = bool(RigExecRuntimeReader::Open(
+        bytes.data(), bytes.size(), RigExecBuiltinRegistrations(), &error));
     if (!opened)
         std::printf("open with libraries: %s\n", error.c_str());
     CHECK(opened && RigExecRegistry::IsInitialized());

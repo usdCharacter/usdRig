@@ -1,7 +1,6 @@
 // Persistent surface bindings; coordinate/algorithm references: docs/references.md.
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/api/moverRegistry.h"
-#include "rigExec/internal/movers/externalPlayback.h"
 #include "rigExec/internal/parallel.h"
 #include "rigExec/internal/pathText.h"
 #include "rigExecMath/surfaceBindingKernel.h"
@@ -300,7 +299,7 @@ CompileScene(const RigExecSceneDescriptors &scene, const SdfPath &mover,
 // binding's arrays and settings, the surface's points in binding space and
 // the map to the target. Pure: no stage, registry or shared state.
 bool
-Payload(const std::vector<VtValue> &in, const RigExecExternalProviderValues &v,
+Payload(const std::vector<VtValue> &in, const RigExecProviderValues &v,
         VtValue *out)
 {
     if (in.size() != InputCount)
@@ -363,104 +362,6 @@ Payload(const std::vector<VtValue> &in, const RigExecExternalProviderValues &v,
     return true;
 }
 bool
-Assemble(const RigExecExternalInputContext &ctx, VtValue *out)
-{
-    return Payload(ctx.inputs, ctx.values, out);
-}
-bool
-Apply(const VtValue &data, std::vector<GfVec3f> *output)
-{
-    if (!data.IsHolding<VtDictionary>())
-        return false;
-    const auto &d = data.UncheckedGet<VtDictionary>();
-    const auto *points = Get<VtVec3fArray>(d, "points");
-    const auto *toTarget = Get<GfMatrix4d>(d, "toTarget");
-    const auto *counts = Get<VtIntArray>(d, "counts"),
-               *topology = Get<VtIntArray>(d, "topology");
-    if (!points || !toTarget || !counts || !topology)
-        return false;
-    for (const char *key :
-         {"offsets", "limit", "smooth", "strength", "deltaMultiplier"})
-        if (d.find(key) == d.end())
-            return false;
-    for (const char *key : _intArrays)
-        if (!Get<VtIntArray>(d, key))
-            return false;
-    for (const char *key : _floatArrays)
-        if (!Get<VtFloatArray>(d, key))
-            return false;
-    return RigExecApplySurfaceBinding<GfVec3f, GfVec3d, GfMatrix4d>(
-        View(d), points->cdata(), points->size(), List(*counts),
-        List(*topology), *toTarget, output->data(), output->size(),
-        &_bindRanges);
-}
-// .rigexec playback: the compiled rig is a format tag and the bound surface's
-// points path, and the frame bytes are empty. The kernel assembles and
-// deforms through Payload and Apply from the declared inputs, the surface
-// points playback evaluated at the binding's phase, and its provider
-// values, so a posed playback follows the surface and the frames.
-constexpr char kCompiledDataTag[] = {'R', 'S', 'B', '1'};
-bool
-EncodeCompiledData(const RigExecRevisionBinding &binding,
-                   std::vector<uint8_t> *compiledRig)
-{
-    compiledRig->assign(kCompiledDataTag,
-                        kCompiledDataTag + sizeof(kCompiledDataTag));
-    std::string surface;
-    if (!binding.surfacePoints.IsEmpty() &&
-        !RigExecSpellPathText(binding.surfacePoints, &surface))
-        surface = binding.surfacePoints.GetAsString();
-    compiledRig->insert(compiledRig->end(), surface.begin(), surface.end());
-    return true;
-}
-bool
-Encode(const VtValue &, const RigExecRevisionBinding &binding,
-       std::vector<uint8_t> *compiledRig, std::vector<uint8_t> *frame)
-{
-    frame->clear();
-    return EncodeCompiledData(binding, compiledRig);
-}
-// The prepared state: the bound surface's points path.
-std::shared_ptr<const void>
-Prepare(const uint8_t *compiledRig, size_t size, std::string *error)
-{
-    if (size < sizeof(kCompiledDataTag) ||
-        std::memcmp(compiledRig, kCompiledDataTag, sizeof(kCompiledDataTag)) !=
-            0) {
-        if (error)
-            *error = "not a surface compiled rig";
-        return nullptr;
-    }
-    return std::make_shared<const std::string>(
-        reinterpret_cast<const char *>(compiledRig) + sizeof(kCompiledDataTag),
-        size - sizeof(kCompiledDataTag));
-}
-bool
-Play(const void *state, const uint8_t *, size_t,
-     const RigExecExternalPhasedPoints *phased, size_t phasedCount,
-     const RigExecExternalInputValue *inputs, size_t inputCount,
-     const RigExecExternalProviders &providers, float *xyz, size_t count)
-{
-    auto values = RigExecExternalPlaybackInputs(inputs, inputCount);
-    // The surface's points at the binding's phase, as playback evaluated
-    // them, in place of the declared read -- the assembly's phase overlay.
-    const auto &surface = *static_cast<const std::string *>(state);
-    for (size_t k = 0; k < phasedCount && SurfacePoints < values.size(); ++k) {
-        if (!phased[k].path || !phased[k].xyz || surface != phased[k].path)
-            continue;
-        VtVec3fArray points(phased[k].count);
-        for (size_t i = 0; i < phased[k].count; ++i)
-            points[i] = GfVec3f(phased[k].xyz[i * 3], phased[k].xyz[i * 3 + 1],
-                                phased[k].xyz[i * 3 + 2]);
-        values[SurfacePoints] = VtValue(points);
-    }
-    const RigExecExternalPlaybackProviders provided(providers);
-    VtValue data;
-    return Payload(values, RigExecExternalProviderValues(provided.values),
-                   &data) &&
-           RigExecExternalPlaybackApply(data, &Apply, xyz, count);
-}
-bool
 Validate(const RigExecMoverValidateContext &ctx, std::string *error)
 {
     VtVec3fArray p;
@@ -489,7 +390,7 @@ Validate(const RigExecMoverValidateContext &ctx, std::string *error)
     RigExecProviderValues v;
     v.basePoints.assign(p.begin(), p.end());
     VtValue data;
-    if (Payload(inputs, RigExecExternalProviderValues(v), &data))
+    if (Payload(inputs, v, &data))
         return true;
     *error =
         ctx.prim.GetPath().GetString() +
@@ -507,12 +408,6 @@ Handler()
     h.validate = &Validate;
     h.declareExternalInputs = &DeclareInputs;
     h.compileScene = &CompileScene;
-    h.assembleExternal = &Assemble;
-    h.applyExternal = &Apply;
-    h.encodeExternalCompiledData = &EncodeCompiledData;
-    h.encodeExternal = &Encode;
-    h.runtimeKernel.prepare = &Prepare;
-    h.runtimeKernel.applyWithProviders = &Play;
     h.frameRelationships = {rigExec::SchemaAttrText::rigExecFrames};
     h.transformRelationship = rigExec::SchemaAttrText::rigExecFrames;
     h.hasScalarOracle = false;

@@ -30,7 +30,8 @@ const RigExecSceneHooks hooks = {&CaptureStage,
                                  &RigExecRunAutoClavicle,
                                  &RigExecEnsureSceneOpRegistry,
                                  &RigExecBindsExternalOp,
-                                 &RigExecBuildExternalOp};
+                                 &RigExecBuildExternalOp,
+                                 &RigExecDiscoverSceneOpPlugins};
 
 } // namespace
 

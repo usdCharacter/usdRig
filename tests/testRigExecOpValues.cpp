@@ -474,9 +474,6 @@ TestPacketStatusAndOpaqueBoundary()
     CHECK(Key(B, RigExecBakedSlotDomain::RevisionPacket) != initial);
     CHECK(RigExecBakedOpValueKeyIsExact(
         B, RigExecBakedSlotDomain::RevisionPacket, 0));
-    revision.external.data = VtValue(std::string("plugin-owned payload"));
-    CHECK(!RigExecBakedOpValueKeyIsExact(
-        B, RigExecBakedSlotDomain::RevisionPacket, 0));
 }
 // The RevisionPacket keys its envelope and published weight field by their
 // content versions, which RigExecBakedNoteFloats moves exactly when the

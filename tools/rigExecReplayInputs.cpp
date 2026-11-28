@@ -39,12 +39,6 @@ RunReplay(int argc, char **argv)
 #endif
     for (int i = 2; i < argc; ++i)
         PlugRegistry::GetInstance().RegisterPlugins(argv[i]);
-    std::vector<std::string> diagnostics;
-    if (!rigExec::RigExecLoadMoverPlugins(&diagnostics)) {
-        for (const auto &message : diagnostics)
-            std::fprintf(stderr, "plugin refusal: %s\n", message.c_str());
-        return 1;
-    }
     std::string error;
     if (!rigExec::RigExecReplayInputActions(argv[1], &error)) {
         std::fprintf(stderr, "input replay failed: %s\n", error.c_str());

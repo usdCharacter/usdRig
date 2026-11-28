@@ -992,7 +992,7 @@ RigExecRigEvaluator::_DiscoverMovers(
             }
             if (const RigExecMoverHandler *handler =
                     RigExecFindMoverHandler(record.schemaType);
-                handler && handler->assembleExternal) {
+                handler && handler->declareExternalInputs) {
                 for (const UsdRelationship &rel : prim.GetRelationships()) {
                     RigExecReadPhase phase;
                     std::string phaseError;

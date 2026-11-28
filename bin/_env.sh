@@ -200,7 +200,7 @@ export PYTHONPATH="$RIG/plugin/rigExecUsdview:$_RIGEXEC_BUILD/python:$RIG/plugin
 # plugInfo carries the LibraryPath and implementsComputeExtent that let Plug
 # load the compute-extent registration. The checked-in copy under plugin/ is a
 # data-only fallback and will not give RigExec prims their bounds.
-export PXR_PLUGINPATH_NAME="$_RIGEXEC_BUILD/usd/rigExecSchema/resources:$_RIGEXEC_BUILD/usd/rigExecImaging/resources:$_RIGEXEC_BUILD/usd/rigExecMoverPlugins:$RIG/plugin/rigExecUsdview${PXR_PLUGINPATH_NAME:+:$PXR_PLUGINPATH_NAME}"
+export PXR_PLUGINPATH_NAME="$_RIGEXEC_BUILD/usd/rigExecSchema/resources:$_RIGEXEC_BUILD/usd/rigExecImaging/resources:$_RIGEXEC_BUILD/usd/rigExecOpPlugins:$RIG/plugin/rigExecUsdview${PXR_PLUGINPATH_NAME:+:$PXR_PLUGINPATH_NAME}"
 
 # The usdMayaRig sidecar (Maya ASCII file format) staged beside the repo,
 # when built: its build-tree plugInfo carries an absolute LibraryPath, and

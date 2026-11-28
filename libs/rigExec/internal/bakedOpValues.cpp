@@ -536,14 +536,6 @@ Put(std::string *out, const RigExecMoverParameters &v)
         Put(out, *v.skinTopology);
     // mushRest is a derived immutable handle.
 }
-void
-Put(std::string *out, const RigExecExternalRevision &v)
-{
-    // The handler is a derived immutable handle. Opaque data has no
-    // text/hash approximation.
-    Put(out, v.schema);
-    Put(out, v.data.IsEmpty());
-}
 const RigExecBakedProgramImpl::GeomRevision *
 Revision(const RigExecBakedProgramImpl &B, uint32_t slot)
 {
@@ -734,7 +726,6 @@ PutPacket(std::string *out, const RigExecBakedProgramImpl::GeomRevision &r)
             Put(out, *v.skinTopology);
         }
     }
-    Put(out, r.external);
 }
 } // namespace
 
@@ -765,7 +756,7 @@ RigExecBakedOpValueKeyIsExact(const RigExecBakedProgramImpl &B,
 {
     if (domain == RigExecBakedSlotDomain::RevisionPacket) {
         const auto *revision = Revision(B, slot);
-        return revision && revision->external.data.IsEmpty();
+        return revision != nullptr;
     }
     if (domain == RigExecBakedSlotDomain::RequiredStageFramesAdmission)
         return slot == 0;
@@ -1464,7 +1455,6 @@ RigExecBakedPacketContentKey(const RigExecBakedProgramImpl &B, uint32_t slot,
     Put(out, uint8_t(1));
     Put(out, RigExecBakedSlotDomain::RevisionPacket);
     Put(out, v->parameters);
-    Put(out, v->external);
     Put(out, v->status);
     Put(out, v->layoutUsable);
     Put(out, v->envelopeOk);

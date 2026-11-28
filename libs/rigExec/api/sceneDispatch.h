@@ -60,6 +60,7 @@ struct RigExecSceneHooks {
     bool (*buildExternalOp)(const RigExecExternalOpContext &,
                             RigExecRigDescBuilder &, RigExecExternalOpPlan *,
                             std::string *) = nullptr;
+    void (*discoverOpPlugins)() = nullptr;
 };
 
 // The table and its functions must remain alive for the process lifetime.
@@ -112,6 +113,8 @@ bool RigExecDispatchRunAutoClavicle(const RigExecBoundAutoClavicle &operation,
 /// Initializes the op registry with the built-in libraries and the op
 /// plugins discovery finds.
 bool RigExecDispatchEnsureOpRegistry(std::string *error);
+/// Loads the op plugins, whose libraries register plugin movers.
+void RigExecDispatchDiscoverOpPlugins();
 
 /// Whether a built-in or op plugin binder binds \p binding's External
 /// mover; false without the scene library.
