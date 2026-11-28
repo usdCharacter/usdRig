@@ -825,12 +825,11 @@ TestCycle(const std::string &fixturesDir)
                 solver >= 0 && RigExecBakedIdentityOf(B, *found).kind ==
                                    RigExecBakedStepKind::Solve)
                 solveNamed |= B.solvers[size_t(solver)].path == ribbon;
-            if (found->kind == RigExecBakedStepKind::RevisionFuse) {
-                const auto index = B.revisionIndex[size_t(found->object)];
-                geometryNamed |= B.chains[size_t(index.first)]
-                                     .revisions[size_t(index.second)]
-                                     .moverPath == lift;
-            }
+            if (found->kind == RigExecBakedStepKind::OpChainTail &&
+                found->object >= 0)
+                for (const auto &revision :
+                     B.chains[size_t(found->object)].revisions)
+                    geometryNamed |= revision.moverPath == lift;
             if (RigExecBakedIdentityOf(B, *found).kind ==
                 RigExecBakedStepKind::SolverCommit)
                 commitNamed |= found->label == ribbon.GetString();
@@ -919,9 +918,13 @@ TestCycle(const std::string &fixturesDir)
         const SdfPath lift("/S9Asset/Rig/Geometry/Lift");
         CHECK(E.GetSkippedOperations().count(withdrawn) == 1);
         bool laterIdentity = false;
-        for (const auto &step : B.excludedSteps)
-            if (step.kind == RigExecBakedStepKind::RevisionFuse) {
-                const auto index = B.revisionIndex[size_t(step.object)];
+        for (const auto &step : B.excludedSteps) {
+            if (step.kind != RigExecBakedStepKind::OpChainHead)
+                continue;
+            std::vector<int> members;
+            RigExecBakedOpStepRevisions(B, step, &members);
+            for (const int id : members) {
+                const auto index = B.revisionIndex[size_t(id)];
                 const auto &revision = B.chains[size_t(index.first)]
                                            .revisions[size_t(index.second)];
                 if (revision.moverPath == lift) {
@@ -932,6 +935,7 @@ TestCycle(const std::string &fixturesDir)
                     laterIdentity = true;
                 }
             }
+        }
         CHECK(laterIdentity);
         for (const auto &chain : B.chains)
             for (const auto &revision : chain.revisions)
