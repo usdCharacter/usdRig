@@ -2596,7 +2596,10 @@ TestRangeChainBake()
         CHECK(!RigExecFormatIsKeyedRevision(revision));
         CHECK(revision.chunks.size() == ranges);
         for (size_t k = 0; k < revision.chunks.size(); ++k) {
-            CHECK(revision.chunks[k].key.empty());
+            // A blend shape's key names the channels that reach the group.
+            for (const auto channel : revision.chunks[k].key)
+                CHECK(r == 0 &&
+                      size_t(channel) < revision.blendChannels.size());
             CHECK(uint64_t(revision.chunks[k].begin) ==
                   RigExecPointRangeBound(kPoints, ranges, k));
             CHECK(uint64_t(revision.chunks[k].end) ==
@@ -3477,8 +3480,8 @@ TestGroupRolesBake()
         return same;
     };
 
-    // Range, no keys: the blend shape on every group, the matrix mover on
-    // the groups its weight names.
+    // Range: the blend shape on every group, keyed by the channels that
+    // reach each, the matrix mover unkeyed on the groups its weight names.
     for (const int r : {at.blend, at.gated}) {
         const fb::RigExecWireRevision &revision = chain.revisions[size_t(r)];
         CHECK(native[size_t(r)].role == RigExecBakedRevisionRole::Range);
@@ -3486,7 +3489,9 @@ TestGroupRolesBake()
         CHECK(!RigExecFormatIsKeyedRevision(revision));
         CHECK(onBounds(revision));
         for (const fb::RigExecWireChunk &chunk : revision.chunks) {
-            CHECK(chunk.key.empty());
+            for (const auto channel : chunk.key)
+                CHECK(r == at.blend &&
+                      size_t(channel) < revision.blendChannels.size());
         }
         CHECK(_RevisionChunkCount(*file, c, r) == groups);
     }
