@@ -1518,57 +1518,71 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
             }
         }
         for (const RigExecBakedProgramImpl::GeomRevision *bound : bounds) {
-            const auto checkBinding =
-                [&](const RigExecBakedPointsBinding &binding) {
-                    for (const RigExecBakedPointVersion &candidate :
-                         binding.candidates) {
-                        const std::string what =
-                            " point version " +
-                            std::to_string(candidate.version) + " of chain " +
-                            std::to_string(candidate.chain);
-                        if (candidate.chain < 0 ||
-                            size_t(candidate.chain) >=
-                                B.chainRevisionBegin.size()) {
-                            out->Add(NameStep(B, index) + " binds" + what +
-                                     ", which is not a chain");
-                            continue;
-                        }
-                        const int first =
-                            B.chainRevisionBegin[size_t(candidate.chain)];
-                        const int last =
-                            B.chainRevisionEnd[size_t(candidate.chain)];
-                        bool declared = false;
-                        if (binding.finalRead) {
-                            declared = covers(
-                                step.reads, RigExecBakedSlotDomain::ChainPoints,
-                                candidate.chain);
-                        } else if (candidate.version == 0) {
-                            declared = covers(step.reads,
-                                              RigExecBakedSlotDomain::ChainBase,
-                                              candidate.chain);
-                        } else if (candidate.version < 0 ||
-                                   first + candidate.version - 1 >= last) {
-                            out->Add(NameStep(B, index) + " binds" + what +
-                                     ", past the chain's " +
-                                     std::to_string(last - first) +
-                                     " revisions");
-                            continue;
-                        } else {
-                            const int slot = first + candidate.version - 1;
-                            declared =
-                                covers(step.reads,
-                                       RigExecBakedSlotDomain::RevisionDone,
-                                       slot) &&
-                                covers(step.reads,
-                                       RigExecBakedSlotDomain::ChainDirty,
-                                       slot);
-                        }
-                        if (!declared) {
-                            out->Add(NameStep(B, index) + " binds" + what +
-                                     " without declaring it");
-                        }
+            const auto checkBinding = [&](const RigExecBakedPointsBinding
+                                              &binding) {
+                for (const RigExecBakedPointVersion &candidate :
+                     binding.candidates) {
+                    const std::string what =
+                        " point version " + std::to_string(candidate.version) +
+                        " of chain " + std::to_string(candidate.chain);
+                    if (candidate.chain < 0 ||
+                        size_t(candidate.chain) >=
+                            B.chainRevisionBegin.size()) {
+                        out->Add(NameStep(B, index) + " binds" + what +
+                                 ", which is not a chain");
+                        continue;
                     }
-                };
+                    const int first =
+                        B.chainRevisionBegin[size_t(candidate.chain)];
+                    const int last =
+                        B.chainRevisionEnd[size_t(candidate.chain)];
+                    bool declared = false;
+                    if (binding.finalRead) {
+                        declared = covers(step.reads,
+                                          RigExecBakedSlotDomain::ChainPoints,
+                                          candidate.chain);
+                    } else if (candidate.version == 0) {
+                        declared = covers(step.reads,
+                                          RigExecBakedSlotDomain::ChainBase,
+                                          candidate.chain);
+                    } else if (candidate.version < 0 ||
+                               first + candidate.version - 1 >= last) {
+                        out->Add(NameStep(B, index) + " binds" + what +
+                                 ", past the chain's " +
+                                 std::to_string(last - first) + " revisions");
+                        continue;
+                    } else {
+                        const int slot = first + candidate.version - 1;
+                        declared =
+                            covers(step.reads,
+                                   RigExecBakedSlotDomain::RevisionDone,
+                                   slot) &&
+                            covers(step.reads,
+                                   RigExecBakedSlotDomain::ChainDirty, slot);
+                        // An op chain's own version, read group by
+                        // group.
+                        const auto &chain = B.chains[size_t(candidate.chain)];
+                        std::vector<RigExecBakedSlotRange> groups;
+                        for (size_t g = 0; !declared && chain.opTail &&
+                                           g + 1 < chain.groupBounds.size();
+                             ++g)
+                            RigExecBakedDeclareGroupRead(
+                                B, candidate.chain, size_t(candidate.version),
+                                g, &groups);
+                        if (!declared && !groups.empty())
+                            declared = std::all_of(
+                                groups.begin(), groups.end(),
+                                [&](const RigExecBakedSlotRange &read) {
+                                    return covers(step.reads, read.domain,
+                                                  read.begin);
+                                });
+                    }
+                    if (!declared) {
+                        out->Add(NameStep(B, index) + " binds" + what +
+                                 " without declaring it");
+                    }
+                }
+            };
             for (const RigExecBakedPointsBinding &binding :
                  bound->pointBindings) {
                 checkBinding(binding);

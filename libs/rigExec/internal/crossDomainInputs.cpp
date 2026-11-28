@@ -189,6 +189,13 @@ RigExecBakedDeclarePointVersion(const RigExecBakedProgramImpl &B, int chain,
             RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, chain));
         return;
     }
+    // An op chain's version is its groups, stored before its tail runs.
+    const auto &geom = B.chains[size_t(chain)];
+    if (geom.opTail) {
+        for (size_t g = 0; g + 1 < geom.groupBounds.size(); ++g)
+            RigExecBakedDeclareGroupRead(B, chain, size_t(version), g, reads);
+        return;
+    }
     const int revision = B.chainRevisionBegin[size_t(chain)] + version - 1;
     reads->push_back(
         RigExecBakedOne(RigExecBakedSlotDomain::RevisionDone, revision));

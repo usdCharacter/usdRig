@@ -2001,7 +2001,13 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
                 for (const auto &sample : channel.samples)
                     reads = reads || (sample.pointBinding.id >= 0 &&
                                       own(sample.pointBinding));
-            if (revision.OpNodes() && reads)
+            // So does one whose weight field measures the version entering
+            // it, which its head reads.
+            const bool fieldReads =
+                r > 0 && revision.weightField >= 0 &&
+                B.weightFields[size_t(revision.weightField)].form ==
+                    RigExecBakedProgramImpl::WeightField::Form::Revision;
+            if (revision.OpNodes() && (reads || fieldReads))
                 apart.push_back(B.chainRevisionBegin[c] + int(r));
         }
     std::unique_ptr<RigExecRigDescBuilder> builder;

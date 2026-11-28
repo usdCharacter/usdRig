@@ -580,6 +580,18 @@ CheckSlabAssembleEdges(const std::string &where,
                 B.chains[size_t(c)].revisions[size_t(r)].moverPath.HasPrefix(
                     phasePrim));
         }
+        const auto &chain = B.chains[size_t(cageChain)];
+        if (chain.opTail) {
+            // An all-op chain's version is read through its groups.
+            std::vector<RigExecBakedSlotRange> groups;
+            for (size_t g = 0; g + 1 < chain.groupBounds.size(); ++g)
+                RigExecBakedDeclareGroupRead(
+                    B, int(cageChain), size_t(candidate.version), g, &groups);
+            CHECK_AT(where, !groups.empty());
+            for (const RigExecBakedSlotRange &group : groups)
+                CHECK_AT(where, reads(group.domain, int(group.begin)));
+            continue;
+        }
         CHECK_AT(where, reads(RigExecBakedSlotDomain::RevisionDone, revision));
         CHECK_AT(where, reads(RigExecBakedSlotDomain::ChainDirty, revision));
         CHECK_AT(where, follows(B.revisionFuseStep[size_t(revision)]));
@@ -958,7 +970,7 @@ TestPrecedingOwnChainFixture(const std::string &examples)
             }
             // The validator holds the assemble to that read: Echo's weight
             // field is not current-phase, so only the binding names
-            // version 2, and dropping its RevisionDone read is refused.
+            // version 2, and dropping its group reads is refused.
             RigExecBakedProgramImpl &B = const_cast<RigExecBakedProgramImpl &>(
                 rigExec::RigExecBakedProgramAccess::StepGraph(*program));
             CHECK_AT(where, own->step >= 0);
@@ -971,14 +983,23 @@ TestPrecedingOwnChainFixture(const std::string &examples)
                      B.chains[own->readerChain].revisions)
                     if (revision.moverPath == own->reader)
                         CHECK_AT(where, !revision.weightCurrentPhase);
-                const RigExecBakedSlotRange done =
-                    RigExecBakedOne(RigExecBakedSlotDomain::RevisionDone,
-                                    B.chainRevisionBegin[own->readerChain] + 1);
+                // An all-op chain's own version 2 is read group by group.
+                std::vector<RigExecBakedSlotRange> groups;
+                const auto &readerChain = B.chains[own->readerChain];
+                for (size_t g = 0; g + 1 < readerChain.groupBounds.size(); ++g)
+                    RigExecBakedDeclareGroupRead(B, int(own->readerChain), 2, g,
+                                                 &groups);
+                CHECK_AT(where, readerChain.opTail && !groups.empty());
                 const std::vector<RigExecBakedSlotRange> reads = assemble.reads;
-                assemble.reads.erase(std::remove(assemble.reads.begin(),
-                                                 assemble.reads.end(), done),
-                                     assemble.reads.end());
-                CHECK_AT(where, assemble.reads.size() + 1 == reads.size());
+                assemble.reads.erase(
+                    std::remove_if(assemble.reads.begin(), assemble.reads.end(),
+                                   [&](const RigExecBakedSlotRange &read) {
+                                       return std::find(groups.begin(),
+                                                        groups.end(),
+                                                        read) != groups.end();
+                                   }),
+                    assemble.reads.end());
+                CHECK_AT(where, assemble.reads.size() < reads.size());
                 std::string error;
                 CHECK_AT(where, !RigExecBakedValidateStepGraph(B, &error));
                 const std::string expected = "binds point version 2 of chain " +

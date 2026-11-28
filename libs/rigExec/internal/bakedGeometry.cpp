@@ -2511,28 +2511,19 @@ DeclareWrittenGroupReads(const RigExecBakedProgramImpl::GeomRevision &revision,
     }
 }
 
-/// Whether every revision of chain \p c runs as op chain members and none
-/// reads a point version of its own chain, through a binding or a weight
-/// field: an OpChainTail then joins its revisions and publishes its points,
-/// in place of the fuses and ChainStatus.
+/// Whether every revision of chain \p c runs as op chain members: an
+/// OpChainTail then joins its revisions and publishes its points, in place
+/// of the fuses and ChainStatus. A member reading a version of its own chain
+/// reads that version's group slots, which its op chains store before the
+/// tail runs.
 bool
 ChainRunsAsOps(const RigExecBakedProgramImpl &B, size_t c)
 {
-    using Form = RigExecBakedProgramImpl::WeightField::Form;
     const RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
-    for (size_t r = 0; r < chain.revisions.size(); ++r) {
-        const RigExecBakedProgramImpl::GeomRevision &revision =
-            chain.revisions[r];
-        if (!revision.OpNodes() ||
-            (r > 0 && revision.weightField >= 0 &&
-             B.weightFields[size_t(revision.weightField)].form ==
-                 Form::Revision))
+    for (const RigExecBakedProgramImpl::GeomRevision &revision :
+         chain.revisions)
+        if (!revision.OpNodes())
             return false;
-        for (const RigExecBakedPointsBinding &binding : revision.pointBindings)
-            for (const RigExecBakedPointVersion &version : binding.candidates)
-                if (size_t(version.chain) == c)
-                    return false;
-    }
     return !chain.revisions.empty();
 }
 
@@ -2558,6 +2549,7 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
         const size_t groups =
             chain.groupBounds.empty() ? 0 : chain.groupBounds.size() - 1;
         const bool opTail = ChainRunsAsOps(B, c);
+        chain.opTail = opTail;
         chain.opHeadInputs =
             opTail &&
             std::none_of(

@@ -498,8 +498,17 @@ RigExecBakedDeclareWeightField(Baked *program, RigExecBakedStep *step)
         step->bindingLeaves.end());
     if (field.form == Field::Form::Revision) {
         const auto [c, k] = program->revisionIndex[size_t(field.consumer)];
-        if (k > 0 &&
+        const auto &chain = program->chains[size_t(c)];
+        if (k > 0 && chain.opTail &&
             RigExecBakedWeightFieldNodeReadsChain(*program, index, objects)) {
+            // An op chain's own version: its groups, stored before the tail.
+            for (size_t g = 0; g + 1 < chain.groupBounds.size(); ++g)
+                RigExecBakedDeclareGroupRead(*program, int(c), size_t(k), g,
+                                             &step->reads);
+            step->reads.push_back(
+                RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
+        } else if (k > 0 && RigExecBakedWeightFieldNodeReadsChain(
+                                *program, index, objects)) {
             const int previous = field.consumer - 1;
             step->reads.push_back(RigExecBakedOne(
                 RigExecBakedSlotDomain::RevisionDone, previous));

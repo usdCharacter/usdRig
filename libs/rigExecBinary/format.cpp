@@ -3750,9 +3750,12 @@ private:
                                 uint32_t(_f.geometry->chainRevisionBegin[size_t(
                                     point.first)]) +
                                 uint32_t(point.second) - 1;
-                            if (!require(fb::SlotDomain::RevisionDone,
-                                         revision) ||
-                                !require(fb::SlotDomain::ChainDirty, revision))
+                            if (!_DeclaresGroups(owner, uint64_t(point.first),
+                                                 uint32_t(point.second)) &&
+                                (!require(fb::SlotDomain::RevisionDone,
+                                          revision) ||
+                                 !require(fb::SlotDomain::ChainDirty,
+                                          revision)))
                                 return false;
                         }
                     }
@@ -4721,10 +4724,12 @@ private:
                             uint32_t(_f.geometry->chainRevisionBegin[size_t(
                                 candidate.chain())]) +
                             uint32_t(candidate.version()) - 1;
-                        if (!_BodyRead(owner, fb::SlotDomain::RevisionDone,
-                                       revision) ||
-                            !_BodyRead(owner, fb::SlotDomain::ChainDirty,
-                                       revision))
+                        if (!_DeclaresGroups(owner, candidate.chain(),
+                                             candidate.version()) &&
+                            (!_BodyRead(owner, fb::SlotDomain::RevisionDone,
+                                        revision) ||
+                             !_BodyRead(owner, fb::SlotDomain::ChainDirty,
+                                        revision)))
                             return _Bad(
                                 who +
                                 ": missing phased revision producer read");
@@ -5113,11 +5118,24 @@ private:
                                 uint32_t(
                                     _f.geometry->chainRevisionBegin[chain]) +
                                 uint32_t(point.second) - 1;
-                            if (!contains(step.reads,
-                                          fb::SlotDomain::RevisionDone,
-                                          revision) ||
-                                !contains(step.reads,
-                                          fb::SlotDomain::ChainDirty, revision))
+                            std::vector<std::pair<fb::SlotDomain, uint64_t>>
+                                groups;
+                            const bool grouped =
+                                _GroupReads(chain, uint32_t(point.second),
+                                            &groups) &&
+                                std::all_of(groups.begin(), groups.end(),
+                                            [&](const auto &read) {
+                                                return contains(
+                                                    step.reads, read.first,
+                                                    uint32_t(read.second));
+                                            });
+                            if (!grouped &&
+                                (!contains(step.reads,
+                                           fb::SlotDomain::RevisionDone,
+                                           revision) ||
+                                 !contains(step.reads,
+                                           fb::SlotDomain::ChainDirty,
+                                           revision)))
                                 return _Bad(
                                     who +
                                     ": missing routed point-version read");
@@ -5657,15 +5675,24 @@ private:
         using D = fb::SlotDomain;
         using K = fb::StepKind;
         const auto &g = *_f.geometry;
+        std::set<uint64_t> tails;
+        for (const auto &step : _f.steps)
+            if (step.kind == K::OpChainTail)
+                tails.insert(uint64_t(step.object));
         for (size_t i = 0; i < _f.steps.size(); ++i) {
             const auto &step = _f.steps[i];
             const auto read = [&](D domain, uint32_t slot) {
                 _bodyReads[i].emplace(domain, slot);
             };
             const auto point = [&](uint32_t chain, uint32_t version) {
+                std::vector<std::pair<D, uint64_t>> groups;
                 if (version == 0)
                     read(D::ChainBase, chain);
-                else {
+                else if (tails.count(chain) &&
+                         _GroupReads(chain, version, &groups)) {
+                    for (const auto &[domain, slot] : groups)
+                        read(domain, uint32_t(slot));
+                } else {
                     const uint32_t revision =
                         uint32_t(g.chainRevisionBegin[chain]) + version - 1;
                     read(D::RevisionDone, revision);
@@ -5689,11 +5716,19 @@ private:
             if (const int64_t f = _FieldOf(step);
                 f >= 0 && _Has(g.weightFields, f)) {
                 const auto &field = g.weightFields[size_t(f)];
+                std::vector<std::pair<D, uint64_t>> groups;
                 if (field.form == fb::WeightFieldForm::Revision &&
                     _Has(g.revisionIndex, field.consumer)) {
                     const auto &index = g.revisionIndex[size_t(field.consumer)];
                     read(D::ChainBase, uint32_t(index.first));
-                    if (index.second > 0) {
+                    // An op chain's own version is read through its groups.
+                    if (index.second > 0 &&
+                        tails.count(uint64_t(index.first)) &&
+                        _GroupReads(uint64_t(index.first),
+                                    uint32_t(index.second), &groups)) {
+                        for (const auto &[domain, slot] : groups)
+                            read(domain, uint32_t(slot));
+                    } else if (index.second > 0) {
                         read(D::ChainDirty, uint32_t(field.consumer) - 1);
                         for (int32_t k = 0; k < index.second; ++k)
                             read(
@@ -10201,6 +10236,53 @@ private:
     /// for a final read, its base (ChainBase) for version 0, else the
     /// RevisionDone and ChainDirty slots of the revision whose fuse left
     /// that version.
+    /// The slots version \p version of chain \p c is read through, group by
+    /// group: each group's last writer's RevisionOut slot, or the chain
+    /// base, as an op chain member reads its own chain's version. False for
+    /// a chain without groups.
+    bool _GroupReads(uint64_t c, uint32_t version,
+                     std::vector<std::pair<fb::SlotDomain, uint64_t>> *out)
+    {
+        if (c >= _groupWritten.size() || _groupWritten[c].empty() ||
+            version > _groupWritten[c].size())
+            return false;
+        const fb::RigExecWireDomainGeometry &g = *_f.geometry;
+        const std::vector<std::vector<char>> &written = _groupWritten[c];
+        for (size_t k = 0; k < written[0].size(); ++k) {
+            int writer = -1;
+            for (size_t q = version; q > 0 && writer < 0; --q)
+                if (k < written[q - 1].size() && written[q - 1][k])
+                    writer = int(q - 1);
+            if (writer < 0) {
+                out->emplace_back(fb::SlotDomain::ChainBase, c);
+                continue;
+            }
+            const uint64_t id =
+                uint64_t(g.chainRevisionBegin[c]) + uint64_t(writer);
+            const fb::RigExecWireRevision &revision =
+                g.chains[c].revisions[size_t(writer)];
+            out->emplace_back(fb::SlotDomain::RevisionOut,
+                              uint64_t(g.revisionChunkBase[id]) +
+                                  (RigExecFormatIsRangeRevision(revision)
+                                       ? k
+                                       : revision.chunks.size() + k));
+        }
+        return true;
+    }
+
+    /// Step \p step reads version \p version of chain \p c through its
+    /// groups (_GroupReads).
+    bool _DeclaresGroups(size_t step, uint64_t c, uint32_t version)
+    {
+        std::vector<std::pair<fb::SlotDomain, uint64_t>> slots;
+        if (!_GroupReads(c, version, &slots))
+            return false;
+        for (const auto &[domain, slot] : slots)
+            if (!_BodyRead(step, domain, slot))
+                return false;
+        return true;
+    }
+
     bool _DeclaresVersions(size_t step, const fb::RigExecWireRevision &r)
     {
         const auto declared = [&](const RigExecWirePointsBinding &binding) {
@@ -10222,7 +10304,7 @@ private:
                     if (!need(fb::SlotDomain::ChainBase, c)) {
                         return false;
                     }
-                } else {
+                } else if (!_DeclaresGroups(step, c, candidate.version())) {
                     const uint64_t revision =
                         uint64_t(_f.geometry->chainRevisionBegin[c]) +
                         uint64_t(candidate.version()) - 1;

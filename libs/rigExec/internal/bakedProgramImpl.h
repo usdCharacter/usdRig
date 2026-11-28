@@ -1052,6 +1052,9 @@ struct RigExecBakedGeomChain {
     /// reads its base (Build state): the head of the op chain holding its
     /// first revision samples that base.
     bool opHeadInputs = false;
+    /// An OpChainTail joins the revisions (Build state): a member reads a
+    /// version of its own chain through that version's group slots.
+    bool opTail = false;
     /// A GPU chain (RigExecBakedSelectGpuChains): ChainStatus translates its
     /// packets into `gpuFrame` and RigExecBakedResolveGpuChains deforms
     /// it at the publication boundary, then runs its derived steps.
