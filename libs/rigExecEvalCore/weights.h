@@ -103,14 +103,6 @@ WeightAxis(std::string_view axis)
            : axis == SchemaValueText::z ? kWeightPlaneAxisZ
                                         : kWeightPlaneAxisUnknown;
 }
-inline int
-WeightBounds(std::string_view bounds)
-{
-    return bounds == SchemaValueText::bounded     ? kWeightBoundsBounded
-           : bounds == SchemaValueText::unbounded ? kWeightBoundsUnbounded
-                                                  : kWeightBoundsUnknown;
-}
-
 // The band and LUT a volumetric field remaps through (the FalloffParams
 // of the adapters' shared math, in plain pointers).
 struct WeightFalloffFacts {
