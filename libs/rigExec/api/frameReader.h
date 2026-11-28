@@ -32,9 +32,12 @@ enum class RigExecFrameDomain {
     MovedProperty,
     WeightField,
     WeightFrame,
+    /// CPU reference-kernel results of moved properties, present only when
+    /// the scalar-reference check ran.
+    ReferenceProperty,
 };
 
-inline constexpr size_t RigExecFrameDomainCount = 10;
+inline constexpr size_t RigExecFrameDomainCount = 11;
 
 /// The type a moved property's value holds.
 enum class RigExecMovedValueKind {
@@ -96,6 +99,9 @@ public:
     virtual bool GetMovedValue(size_t index, double *value) const = 0;
     virtual bool GetMovedValue(size_t index, GfMatrix4d *value) const = 0;
     virtual bool GetMovedValue(size_t index, VtDoubleArray *value) const = 0;
+
+    /// ReferenceProperty.
+    virtual VtValue GetReferenceValue(size_t index) const = 0;
 
     bool Has(RigExecFrameDomain domain, const SdfPath &path) const
     {

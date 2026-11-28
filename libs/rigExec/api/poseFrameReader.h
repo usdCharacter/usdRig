@@ -40,9 +40,11 @@ private:
         case RigExecFrameDomain::WeightField:
             return visit(_pose.weightFields);
         case RigExecFrameDomain::WeightFrame:
+            return visit(_pose.weightFrames);
+        case RigExecFrameDomain::ReferenceProperty:
             break;
         }
-        return visit(_pose.weightFrames);
+        return visit(_pose.movedPropertiesCpu);
     }
 
     template <class Map>
@@ -244,6 +246,13 @@ public:
     bool GetMovedValue(size_t index, VtDoubleArray *value) const override
     {
         return _Held(index, value);
+    }
+
+    VtValue GetReferenceValue(size_t index) const override
+    {
+        return _Entry(_pose.movedPropertiesCpu,
+                      RigExecFrameDomain::ReferenceProperty, index)
+            .second;
     }
 
 private:
