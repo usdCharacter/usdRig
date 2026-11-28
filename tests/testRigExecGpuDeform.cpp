@@ -625,7 +625,7 @@ TestSkinOpChainOnDevice(RigExecGpuDeformExecutor *executor)
         }
         CHECK(ranges >= 2);
         const RigExecBakedProgramImpl::GeomChain *chain = BodyChain(*evaluator);
-        CHECK(chain && chain->gpu && chain->gpuOps);
+        CHECK(chain && chain->gpu);
     }
 
     RigExecSetGpuDeformRunner(nullptr);
@@ -660,6 +660,54 @@ TestSkinOpChainOnDevice(RigExecGpuDeformExecutor *executor)
     }
     std::printf("op skin chain: device and program vs CPU ops %.3g\n", worst);
     CHECK(worst <= kTolerance);
+}
+
+std::vector<RigExecBakedStepKind>
+StepKinds(const RigExecRigEvaluator &evaluator)
+{
+    std::vector<RigExecBakedStepKind> kinds;
+    if (const RigExecBakedProgram *program = evaluator.GetBakedProgram())
+        for (const RigExecBakedStep &step :
+             RigExecBakedProgramAccess::StepGraph(*program).steps)
+            kinds.push_back(step.kind);
+    std::sort(kinds.begin(), kinds.end());
+    return kinds;
+}
+
+// A chain the device program does not cover -- one vertex group, or a skin
+// whose layout can move -- is built in GPU mode exactly as without it and runs
+// on the CPU, bit for bit.
+void
+TestUncoveredChainsRunOnCpu()
+{
+    for (const bool animatedLayout : {false, true}) {
+        UsdStageRefPtr stage = MakeSkinRig();
+        if (animatedLayout) {
+            UsdAttribute indices =
+                stage->GetPrimAtPath(SdfPath("/Asset/Rig/Skin_0"))
+                    .GetAttribute(TfToken("rigExec:jointIndices"));
+            VtIntArray values;
+            indices.Get(&values);
+            indices.Set(values, UsdTimeCode(1.0));
+            indices.Set(values, UsdTimeCode(4.0));
+        }
+        SetEnv("RIGEXEC_BAKED_CHUNK_VERTS", animatedLayout ? "1024" : "100000");
+        RigExecRigEvaluator cpu(stage, kSkinRig);
+        CHECK(cpu.Compile());
+        SetEnv("RIGEXEC_GPU_DEFORM", "readback");
+        RigExecRigEvaluator readback(stage, kSkinRig);
+        CHECK(readback.Compile());
+        SetEnv("RIGEXEC_GPU_DEFORM", nullptr);
+        SetEnv("RIGEXEC_BAKED_CHUNK_VERTS", nullptr);
+        const RigExecBakedProgramImpl::GeomChain *chain = BodyChain(readback);
+        CHECK(chain && !chain->gpu);
+        CHECK(!StepKinds(cpu).empty() && StepKinds(cpu) == StepKinds(readback));
+        for (int t = 1; t <= 4; ++t) {
+            const VtVec3fArray a = BodyOf(cpu.Evaluate(UsdTimeCode(t)));
+            const VtVec3fArray b = BodyOf(readback.Evaluate(UsdTimeCode(t)));
+            CHECK(a.size() == kBodyPoints && a == b);
+        }
+    }
 }
 
 void
@@ -808,6 +856,7 @@ main()
     }
     PlugRegistry::GetInstance().RegisterPlugins(RIGEXEC_SCHEMA_RESOURCE_DIR);
     TestSkinOpChainOnDevice(RigExecGpuDeformExecutor::Get());
+    TestUncoveredChainsRunOnCpu();
     Report("matrix full strength",
            CompareOne(RigExecRevisionOp::Matrix,
                       MatrixPacket(FullStrength(), false)));

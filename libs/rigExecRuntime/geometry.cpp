@@ -4500,13 +4500,6 @@ struct RrChainState {
         return revisionAt(chain, revision).parameters.skinMethod ==
                RrGeoSkinMethod::DualQuaternion;
     }
-    bool revisionGpuOwned(size_t, size_t)
-    {
-        return false;
-    }
-    void noteRevisionGpuTouched(size_t, size_t)
-    {
-    }
     void adoptRevisionLayout(size_t chain, size_t revision)
     {
         Revision &rev = revisionAt(chain, revision);
@@ -4571,9 +4564,6 @@ struct RrChainState {
                                     chainAt(chain).lastBase.size());
     }
     void finishRevisionStaticHead(size_t, size_t)
-    {
-    }
-    void gpuRevisionStatic(size_t, size_t)
     {
     }
     void sizeRevisionStaging(size_t chain, size_t revision, size_t count)

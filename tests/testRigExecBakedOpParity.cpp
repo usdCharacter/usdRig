@@ -1629,10 +1629,6 @@ ProbeRevisions(const B &b)
         for (size_t r = 0; r < chain.revisions.size(); ++r) {
             const auto &revision = chain.revisions[r];
             const std::string kind = OpName(revision.op);
-            if (revision.gpuOwned) {
-                Unprobed("RevisionChunk", kind, "GPU-owned chain");
-                continue;
-            }
             if (revision.rangeSetAside) {
                 Unprobed("RevisionChunk", kind, "set aside by a cycle");
                 continue;
@@ -1781,8 +1777,7 @@ ProbeRangeChains(const B &b)
                      (external ? ExternalKind(revision)
                                : std::string(OpName(revision.op)));
             usable =
-                usable && !revision.gpuOwned && !revision.rangeSetAside &&
-                !revision.OpNodes() &&
+                usable && !revision.rangeSetAside && !revision.OpNodes() &&
                 (external ? RigExecExternalOpHandle(revision.binding) != nullptr
                           : revision.op == RigExecRevisionOp::BlendShape ||
                                 RigExecGeometryOpSupported(revision.op)) &&
@@ -2360,8 +2355,7 @@ ProbeMoverTransforms(const B &b)
         if (!chain.haveBase)
             continue;
         for (const auto &revision : chain.revisions) {
-            if (!revision.haveTransform || revision.gpuOwned ||
-                revision.rangeSetAside)
+            if (!revision.haveTransform || revision.rangeSetAside)
                 continue;
             const auto table = [&](int slot) {
                 return revision.finalPhase ? b.finalMatrix[size_t(slot)]
@@ -3579,10 +3573,6 @@ ProbeSkinMatrices(const B &b)
             const bool dualQuat =
                 revision.parameters.skinningMethod == kSkinDualQuaternion;
             const std::string kind = dualQuat ? "dualQuaternion" : "linear";
-            if (revision.gpuOwned) {
-                Unprobed("SkinMatrices", kind, "GPU-owned chain");
-                continue;
-            }
             if (revision.opSkin) {
                 Unprobed("SkinMatrices", kind, "runs as op nodes");
                 continue;

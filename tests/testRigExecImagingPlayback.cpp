@@ -25,6 +25,7 @@
 #include "rigExecExampleFixtures.h"
 
 #include "pxr/base/plug/registry.h"
+#include "pxr/base/tf/getenv.h"
 #include "pxr/usd/sdf/assetPath.h"
 #include "pxr/usd/sdf/valueTypeName.h"
 #include "pxr/usd/usd/editContext.h"
@@ -32,6 +33,7 @@
 #include "pxr/usd/usd/stage.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -95,6 +97,42 @@ _SamePoints(const VtVec3fArray &a, const VtVec3fArray &b)
             return false;
         }
     }
+    return true;
+}
+
+// With RIGEXEC_GPU_DEFORM on, the live bridge deforms the chains a device
+// takes there (a large chain of Range skins and sparse blends); the runtime
+// has no device, so those points agree to the device's float tolerance.
+static bool
+_DeviceDeforms()
+{
+    return !TfGetenv("RIGEXEC_GPU_DEFORM").empty();
+}
+
+static bool
+_NearPoints(const VtVec3fArray &a, const VtVec3fArray &b)
+{
+    if (!_DeviceDeforms())
+        return _SamePoints(a, b);
+    if (a.size() != b.size())
+        return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        for (int axis = 0; axis < 3; ++axis)
+            if (!(std::fabs(a[i][axis] - b[i][axis]) <=
+                  1e-4f * (1.0f + std::fabs(a[i][axis]))))
+                return false;
+    return true;
+}
+
+static bool
+_NearCorner(const GfVec3d &a, const GfVec3d &b)
+{
+    if (!_DeviceDeforms())
+        return a == b;
+    for (int axis = 0; axis < 3; ++axis)
+        if (!(std::fabs(a[axis] - b[axis]) <=
+              1e-4 * (1.0 + std::fabs(a[axis]))))
+            return false;
     return true;
 }
 
@@ -183,21 +221,22 @@ _CompareGenerations(const RigExecImagingSnapshot &live,
             CHECK(false);
         }
         if (expected.hasPoints != got.hasPoints ||
-            (expected.hasPoints && !_SamePoints(expected.points, got.points))) {
+            (expected.hasPoints && !_NearPoints(expected.points, got.points))) {
             std::printf("points differ on %s [%s]\n", path.GetString().c_str(),
                         what.c_str());
             CHECK(false);
         }
         if (expected.hasNormals != got.hasNormals ||
             (expected.hasNormals &&
-             !_SamePoints(expected.normals, got.normals))) {
+             !_NearPoints(expected.normals, got.normals))) {
             std::printf("normals differ on %s [%s]\n", path.GetString().c_str(),
                         what.c_str());
             CHECK(false);
         }
         if (expected.hasExtent != got.hasExtent ||
-            (expected.hasExtent && (expected.extentMin != got.extentMin ||
-                                    expected.extentMax != got.extentMax))) {
+            (expected.hasExtent &&
+             (!_NearCorner(expected.extentMin, got.extentMin) ||
+              !_NearCorner(expected.extentMax, got.extentMax)))) {
             std::printf("extent differs on %s [%s]\n", path.GetString().c_str(),
                         what.c_str());
             CHECK(false);

@@ -18,6 +18,20 @@ translated into one per-vertex program
 float CPU mirror judges the shader to a tolerance. Points travel as
 interleaved x, y, z floats, and the library links `garch`.
 
+`RIGEXEC_GPU_DEFORM` (`readback`, or `shader` for a consumer that draws
+the program) is opt-in and changes no chain's build: every chain compiles
+as with the mode off. A chain then runs on the device only when it is an op
+chain cut into two or more vertex groups whose members are all Range skins
+and blend shapes of sparse targets with activations fixed at Build, and no
+step outside the chain reads its points. Its head runs in the graph; its
+range steps wait for the publication boundary, where the device runs the
+program, or the same op steps run on the CPU when no device is registered,
+the device refuses the job or a member does not translate. Every other
+chain runs its op steps on the CPU, bit for bit as with the mode off: a
+one-group chain, a chain holding a Matrix, Wire or any other mover, a skin
+whose layout can move, and a blend with dense or phased targets, live
+activations or a `surfaceFrame` delta space.
+
 ## The contract
 
 - **One owning thread.** A device belongs to the thread that created it.

@@ -32,9 +32,6 @@ struct RigExecMoverParameters;
 struct RigExecGpuRevisionInput {
     RigExecRevisionOp op = RigExecRevisionOp::Matrix;
     const RigExecMoverParameters *parameters = nullptr;
-    /// Skin: the folded influence table, which the baked packet carries as
-    /// identities. Null reads parameters->skinTransforms.
-    const std::vector<GfMatrix4d> *influences = nullptr;
     /// Blend: the channels unsummed. Null for every other op.
     const std::vector<RigExecBlendChannel> *channels = nullptr;
     /// The status and influence checks passed: the revision applies this

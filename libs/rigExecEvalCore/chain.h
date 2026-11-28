@@ -13,8 +13,7 @@
 // GateDefault and GateRevision stay core-adapter Build functions and are
 // never ported here; the gate predicate itself is gate.h's, not this
 // header's. The weight-field overlay publication and the revisionsBuilt
-// counting stay adapter-local, as host.h records. A GPU chain's fuse stays
-// with the baked adapter around the shared bodies; discardable probes stay
+// counting stay adapter-local, as host.h records. Discardable probes stay
 // native.
 //
 // Each host borrows compiled partitions and packet views for one scheduled
@@ -418,9 +417,6 @@ RunInfluenceFoldStep(Host &host, const StepRef &step)
         return {Outcome::Invalid, kChainDetailFold};
     }
     host.state().setInfluencesChanged(chain, revision, changed);
-    if (host.state().revisionGpuOwned(chain, revision)) {
-        host.state().noteRevisionGpuTouched(chain, revision);
-    }
     const bool skin = host.state().revisionIsSkin(chain, revision);
     const bool valid =
         !skin || host.state().skinTransformsUsable(chain, revision);
@@ -466,11 +462,6 @@ RunRevisionStaticStep(Host &host, const StepRef &step)
     host.state().assembleRevision(chain, revision);
     host.state().publishAssembledStatus(chain, revision);
     host.state().finishRevisionStaticHead(chain, revision);
-    if (host.state().revisionGpuOwned(chain, revision)) {
-        host.state().noteRevisionGpuTouched(chain, revision);
-        host.state().gpuRevisionStatic(chain, revision);
-        return {Outcome::Applied, kNoStepDetail};
-    }
     const size_t count = host.state().chainBaseCount(chain);
     host.state().sizeRevisionStaging(chain, revision, count);
     host.state().setPrecedingCount(chain, revision, count);
@@ -529,9 +520,6 @@ RunRevisionChunkStep(Host &host, const StepRef &step)
     if (!host.inputs().chainHasBase(chain)) {
         return {Outcome::Held, kNoStepDetail};
     }
-    if (host.state().revisionGpuOwned(chain, revision)) {
-        return {Outcome::Held, kNoStepDetail};
-    }
     if (step.part < 0) {
         return {Outcome::Invalid, kChainDetailNoChunk};
     }
@@ -546,8 +534,7 @@ RunRevisionChunkStep(Host &host, const StepRef &step)
 /// groups, a Whole revision fuses them, and a Legacy revision publishes
 /// its one array; a revision a cycle set aside passes the base through.
 /// Content versions move exactly when the published bytes or group ids
-/// do. The GPU-owned fuse stays with the baked adapter: it intercepts
-/// before this body ever sees a GPU revision.
+/// do.
 template <class Host>
 StepResult
 RunRevisionFuseStep(Host &host, const StepRef &step)

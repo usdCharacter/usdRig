@@ -1249,12 +1249,11 @@ KeySkinGroups(RigExecBakedProgramImpl::GeomRevision *revision,
 /// with the pins it rests on. A role a usable method or space leaf
 /// chose by value is pinned, whichever it chose; a Range skin also pins that
 /// no override or upstream value reaches its layout topology. Export adds
-/// the Range skin's reads to \p pinned. \p deviceWhole: a GPU device may run
-/// the chain only as Whole skins.
+/// the Range skin's reads to \p pinned.
 GeomRole
 ClassifyRevision(const RoleReads &reads,
                  RigExecBakedProgramImpl::GeomRevision *revision,
-                 std::vector<SdfPath> *pinned, bool deviceWhole)
+                 std::vector<SdfPath> *pinned)
 {
     using Role = RigExecRevisionLeafRole;
     const RigExecBakedPathLeaves &leaves = revision->leaves;
@@ -1306,10 +1305,9 @@ ClassifyRevision(const RoleReads &reads,
     }
     case RigExecRevisionOp::BlendShape: {
         // rigExec:deltaSpace never enters the file, so Export pins it as
-        // Live does. A device runs a chain mixing blends with other
-        // movers whole, and a target read through a phase runs whole.
+        // Live does. A target read through a phase runs whole.
         const int space = leaves.decl.Role(Role::DeltaSpace);
-        if (!reads.Pinnable(leaves, space) || deviceWhole ||
+        if (!reads.Pinnable(leaves, space) ||
             !revision->binding.phases.empty()) {
             return GeomRole::Whole;
         }
@@ -1326,12 +1324,12 @@ ClassifyRevision(const RoleReads &reads,
         // The keys of a Range skin rest on a layout and method Build pins.
         // A layout that can move, a layout override or upstream value
         // standing at Build, or a method that can move is read each frame
-        // by a whole member, or by a GPU device's Whole skin.
+        // by a whole member.
         const int method = leaves.decl.Role(Role::SkinningMethod);
         const int jointIndices = leaves.decl.Role(Role::JointIndices);
         const int size = leaves.decl.Role(Role::ElementSize);
         const int jointWeights = leaves.decl.Role(Role::JointWeights);
-        if (deviceWhole || !revision->skinTopologyFixed ||
+        if (!revision->skinTopologyFixed ||
             !RigExecSkinLayoutTopologyIsFixed(revision->moverPrim) ||
             !reads.Usable(leaves, method)) {
             return GeomRole::Whole;
@@ -1884,17 +1882,15 @@ KeyBlendChannels(const RoleReads &reads,
 }
 
 /// Whether \p revision runs as op chain members in every chain shape: an
-/// External one when its mover's op plugin binds it, a blend shape or a skin
-/// when no GPU device runs its chain.
+/// External one only when its mover's op plugin binds it.
 bool
 RevisionRunsAsOps(const RigExecBakedProgramImpl &B,
                   const RigExecBakedProgramImpl::GeomRevision &revision)
 {
     const RigExecRevisionOp op = revision.op;
     return op == RigExecRevisionOp::Matrix || op == RigExecRevisionOp::Smooth ||
-           ((op == RigExecRevisionOp::BlendShape ||
-             op == RigExecRevisionOp::Skin) &&
-            B.gpuDeformMode == RigExecGpuDeformMode::Off) ||
+           op == RigExecRevisionOp::BlendShape ||
+           op == RigExecRevisionOp::Skin ||
            op == RigExecRevisionOp::DeltaMush ||
            op == RigExecRevisionOp::Lattice || op == RigExecRevisionOp::Wire ||
            op == RigExecRevisionOp::SurfaceProject ||
@@ -1928,18 +1924,6 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                                  return RevisionRunsAsOps(B, revision);
                              });
     const size_t groups = split ? cut : 1;
-    // A GPU device runs a chain of skins and blends as op members when
-    // every one takes the Range role, else as Whole revisions; it runs any
-    // other chain's skins and blends whole.
-    const bool device = B.gpuDeformMode != RigExecGpuDeformMode::Off;
-    const bool deviceOps =
-        device &&
-        std::all_of(chain->revisions.begin(), chain->revisions.end(),
-                    [](const auto &revision) {
-                        return revision.op == RigExecRevisionOp::Skin ||
-                               revision.op == RigExecRevisionOp::BlendShape;
-                    });
-    const bool deviceWhole = device && !deviceOps;
     chain->groupBounds.clear();
     chain->groupPointCount = 0;
     chain->baseOwner.reset();
@@ -2043,8 +2027,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                           .keys[size_t(revision.leaves.decl.scalarBegin)]
                           .path);
         }
-        candidate[r] =
-            ClassifyRevision(reads, &revision, &pinned[r], deviceWhole);
+        candidate[r] = ClassifyRevision(reads, &revision, &pinned[r]);
         if (candidate[r] == GeomRole::Whole && RevisionRunsAsOps(B, revision)) {
             // Its op member runs whole, reading per frame what the
             // classification could not pin.
@@ -2054,14 +2037,6 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
             candidate[r] = GeomRole::Range;
         }
         anyRange = anyRange || candidate[r] == GeomRole::Range;
-    }
-    if (deviceOps && std::find(candidate.begin(), candidate.end(),
-                               GeomRole::Whole) != candidate.end()) {
-        for (size_t r = 0; r < chain->revisions.size(); ++r) {
-            chain->revisions[r].pins.clear();
-            pinned[r].clear();
-        }
-        anyRange = false;
     }
     if (!anyRange) {
         // Legacy. A skin or blend that a usable leaf made Whole keeps its
@@ -2134,7 +2109,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         revision.blendChannelGroups.clear();
         if (revision.rangeRole && revision.op == RigExecRevisionOp::BlendShape)
             KeyBlendChannels(reads, *chain, points, &revision, &pinned[r],
-                             !split && !device);
+                             !split);
         revision.surfaceCache.PinTopology(TopologyPinned(revision));
         if (revision.rangeRole) {
             if (!skin || revision.opWhole) {
@@ -3585,18 +3560,6 @@ GatherBlendChannels(RigExecBakedProgramImpl &B,
                          });
         channels.push_back(std::move(channel));
     }
-    if (revision->gpuOwned) {
-        // The program sums the channels on the device. The packet keeps the
-        // sum's shape, zero deltas, so its validity and status are the
-        // CPU path's; a structural failure empties it as below.
-        if (RigExecBlendChannelsAreUsable(channels, values->BasePointCount())) {
-            values->blendDeltas.assign(values->BasePointCount(), GfVec3f(0));
-        } else {
-            values->blendDeltas.clear();
-        }
-        revision->gpuChannels = std::move(channels);
-        return;
-    }
     // A structural failure leaves blendDeltas empty, which is what makes
     // the assembled packet invalid -- the same atomic MoverFailed
     // pass-through the kernel produces.
@@ -4397,14 +4360,6 @@ struct BakedChainState {
         return revisionAt(chain, revision).parameters.skinningMethod ==
                _tokens->dualQuaternion;
     }
-    bool revisionGpuOwned(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).gpuOwned;
-    }
-    void noteRevisionGpuTouched(size_t chain, size_t revision)
-    {
-        revisionAt(chain, revision).gpuTouched = true;
-    }
     void adoptRevisionLayout(size_t chain, size_t revision)
     {
         RigExecBakedAdoptRevisionLayout(&revisionAt(chain, revision));
@@ -4450,40 +4405,6 @@ struct BakedChainState {
     }
     void finishRevisionStaticHead(size_t, size_t)
     {
-    }
-    void gpuRevisionStatic(size_t chain, size_t revision)
-    {
-        Chain &c = chainAt(chain);
-        Revision &rev = revisionAt(chain, revision);
-        const bool skin = rev.op == RigExecRevisionOp::Skin;
-        const size_t count = c.lastBase.size();
-        rev.precedingCount = count;
-        rev.envelopeOk = true;
-        rev.fullStrength = true;
-        if (skin) {
-            rev.layoutUsable =
-                eval::SkinLayoutIsUsable(BakedSkinPacket(rev.parameters), count,
-                                         rev.parameters.skinTransforms.size());
-            rev.dqWeightsSafe =
-                rev.layoutUsable &&
-                rev.parameters.skinningMethod == _tokens->dualQuaternion &&
-                RigExecDualQuatWeightsSafe(
-                    eval::SkinLayoutForPacket<BakedSkinMath>(
-                        BakedSkinPacket(rev.parameters),
-                        eval::SkinTransformsOf<BakedSkinMath>(
-                            rev.parameters.skinTransforms.data(),
-                            rev.parameters.skinTransforms.size()),
-                        count));
-            rev.fullStrength = eval::EnvelopeIsFullStrength(
-                BakedEnvelopeView(rev.parameters.weights));
-            if (!rev.fullStrength) {
-                ResolveEnvelope(&rev, count);
-            }
-            rev.acceptance = SkinAcceptance(rev);
-        } else {
-            rev.acceptance = RigExecRevisionKernelAcceptance(
-                rev.op, rev.parameters, count, &rev.envelopeOk);
-        }
     }
     void sizeRevisionStaging(size_t chain, size_t revision, size_t count)
     {
@@ -5278,90 +5199,15 @@ RunGpuOpChainSteps(RigExecBakedProgramImpl &B,
     return ok;
 }
 
-// A GPU chain's revisions as the translation reads them: the packets this
-// generation assembled, the folded skin tables, the unsummed channels and
-// each fuse's decision.
-void
-TranslateGpuChain(const RigExecBakedProgramImpl &B,
-                  RigExecBakedProgramImpl::GeomChain *chain)
-{
-    if (chain->gpuOps) {
-        TranslateGpuOpChain(B, chain);
-        return;
-    }
-    std::vector<RigExecGpuRevisionInput> inputs;
-    inputs.reserve(chain->revisions.size());
-    for (RigExecBakedProgramImpl::GeomRevision &revision : chain->revisions) {
-        RigExecGpuRevisionInput in;
-        in.op = revision.op;
-        in.parameters = &revision.parameters;
-        if (revision.op == RigExecRevisionOp::Skin) {
-            in.influences = &revision.influences;
-        }
-        if (revision.op == RigExecRevisionOp::BlendShape) {
-            in.channels = &revision.gpuChannels;
-        }
-        in.applies = revision.gpuApplies;
-        // The shared packet's op value revision names it exactly.
-        if (revision.weightObject >= 0 && !revision.weightCurrentPhase &&
-            revision.weightPacketValue >= 0 &&
-            size_t(revision.weightPacketValue) < B.opAdapter.values.size()) {
-            in.weightsObject = revision.weightObject;
-            in.weightsRevision =
-                B.opAdapter.values[size_t(revision.weightPacketValue)].revision;
-        }
-        inputs.push_back(in);
-    }
-    chain->gpuTranslated = chain->gpuTranslation.Translate(
-        inputs, chain->lastBase.size(), &chain->gpuFrame);
-    chain->gpuPending = true;
-}
-
-// The chain through its CPU revision kernels, in order, on the decisions
-// its fuses made: the boundary's answer where no device ran the program or
-// the device refused it (a degenerate dual-quaternion blend fails its
-// revision atomically here, as on the CPU path).
-void
-RunGpuChainOnCpu(RigExecBakedProgramImpl &B,
-                 RigExecBakedProgramImpl::GeomChain *chain,
-                 std::vector<GfVec3f> *points)
-{
-    points->assign(chain->lastBase.cbegin(), chain->lastBase.cend());
-    std::vector<GfVec3f> before;
-    for (RigExecBakedProgramImpl::GeomRevision &revision : chain->revisions) {
-        if (!revision.gpuApplies) {
-            continue;
-        }
-        RigExecMoverParameters p = revision.parameters;
-        if (revision.op == RigExecRevisionOp::Skin) {
-            p.skinTransforms = revision.influences;
-        } else if (revision.op == RigExecRevisionOp::BlendShape &&
-                   !RigExecGeometryBlendDeltas(
-                       revision.gpuChannels, chain->lastBase.cdata(),
-                       chain->lastBase.size(), &p.blendDeltas)) {
-            p.blendDeltas.clear();
-        }
-        before = *points;
-        if (!RigExecRunGeometry(revision.op, p, points, B.useSimd,
-                                &revision.wireBasis, &revision.surfaceCache)) {
-            points->swap(before);
-            if (revision.status.AllowsApply()) {
-                revision.resultStatus = _tokens->moverFailed;
-            }
-        }
-    }
-}
-
 // The shader-mode boundary: each translated chain publishes its program in
 // place of its points, and its derived extents are measured from the
-// extent sample. A chain that did not translate runs its CPU kernels and
+// extent sample. A chain that did not translate runs its op steps and
 // publishes points as always.
 bool
 ResolveShaderChains(RigExecBakedProgramImpl &B, UsdTimeCode time,
                     std::vector<std::string> *diagnostics)
 {
     bool ok = true;
-    std::vector<GfVec3f> points;
     std::vector<RigExecBakedProgramImpl::GeomChain *> measure;
     for (RigExecBakedProgramImpl::GeomChain &chain : B.chains) {
         if (!chain.gpu || !chain.gpuPending)
@@ -5369,24 +5215,8 @@ ResolveShaderChains(RigExecBakedProgramImpl &B, UsdTimeCode time,
         chain.gpuPending = false;
         if (!chain.haveBase)
             continue;
-        if ((!chain.gpuTranslated || !chain.gpuFrame.layout) && chain.gpuOps) {
-            ok = RunGpuOpChainSteps(B, chain, time, diagnostics) && ok;
-            chain.gpuPublication.reset();
-            chain.gpuLastSerial = 0;
-            continue;
-        }
         if (!chain.gpuTranslated || !chain.gpuFrame.layout) {
-            RunGpuChainOnCpu(B, &chain, &points);
-            chain.spare.clear();
-            chain.spare.resize(
-                points.size(), [&points](GfVec3f *out, GfVec3f *end) {
-                    std::uninitialized_copy(points.begin(),
-                                            points.begin() + (end - out), out);
-                });
-            if (!SamePoints(chain.spare, chain.result))
-                ++chain.resultVersion;
-            chain.result.swap(chain.spare);
-            chain.haveResult = true;
+            ok = RunGpuOpChainSteps(B, chain, time, diagnostics) && ok;
             chain.gpuPublication.reset();
             chain.gpuLastSerial = 0;
             continue;
@@ -5627,11 +5457,8 @@ RigExecBakedSelectGpuChains(RigExecBakedProgramImpl *program)
     }
     for (auto &chain : B.chains) {
         chain.gpu = false;
-        chain.gpuOps = false;
         chain.gpuGroupsDeferred.clear();
         chain.gpuDerivedSteps.clear();
-        for (auto &revision : chain.revisions)
-            revision.gpuOwned = false;
     }
     if (B.gpuDeformMode == RigExecGpuDeformMode::Off) {
         return;
@@ -5652,42 +5479,27 @@ RigExecBakedSelectGpuChains(RigExecBakedProgramImpl *program)
     }
     for (size_t c = 0; c < B.chains.size(); ++c) {
         RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
-        bool eligible = !blocked[c] && !chain.revisions.empty();
-        // Op members run on the device when every revision is an op skin
-        // or a blend of fixed sparse samples; a chain mixing op members and
-        // revisions does not run there.
-        const bool ops = !chain.revisions.empty() &&
-                         std::all_of(chain.revisions.begin(),
-                                     chain.revisions.end(), DeviceOpMember);
+        // An op chain cut into vertex groups whose every member the device
+        // program takes; every other chain runs its op steps on the CPU.
+        bool eligible = !blocked[c] && !chain.revisions.empty() &&
+                        chain.groupBounds.size() >= 3 &&
+                        std::all_of(chain.revisions.begin(),
+                                    chain.revisions.end(), DeviceOpMember);
         for (const auto &revision : chain.revisions) {
-            if (!eligible)
-                break;
-            switch (revision.op) {
-            case RigExecRevisionOp::Matrix:
-            case RigExecRevisionOp::Skin:
-            case RigExecRevisionOp::Wire:
-                break;
-            case RigExecRevisionOp::BlendShape:
-                // Sparse samples only: a dense sample's delta is measured
-                // against a base the program does not hold.
-                for (const auto &channel : revision.blendChannels)
-                    for (const auto &sample : channel.samples)
-                        if (sample.blendShape.IsEmpty())
-                            eligible = false;
-                break;
-            default:
-                eligible = false;
-            }
             // A current-phase weight field or a snapshot reads the points
             // entering a revision.
             if (revision.snapshotAfter || revision.weightCurrentPhase)
                 eligible = false;
-            if (revision.OpNodes() != ops)
-                eligible = false;
+            // Sparse samples only: a dense sample's delta is measured
+            // against a base the program does not hold.
+            for (const auto &channel : revision.blendChannels)
+                for (const auto &sample : channel.samples)
+                    if (sample.blendShape.IsEmpty())
+                        eligible = false;
         }
         // A shader chain's points never come back: a derived step that
         // reads them all (normals, a surface projector) keeps the chain on
-        // its CPU kernels. An extent is measured from a sample.
+        // the CPU. An extent is measured from a sample.
         for (const auto &derived : chain.derived) {
             if (shader &&
                 (derived.matrixTarget ||
@@ -5697,13 +5509,7 @@ RigExecBakedSelectGpuChains(RigExecBakedProgramImpl *program)
         if (!eligible)
             continue;
         chain.gpu = true;
-        chain.gpuOps = ops;
-        chain.gpuGroupsDeferred.assign(ops && chain.groupBounds.size() >= 2
-                                           ? chain.groupBounds.size() - 1
-                                           : 0,
-                                       0);
-        for (auto &revision : chain.revisions)
-            revision.gpuOwned = !ops;
+        chain.gpuGroupsDeferred.assign(chain.groupBounds.size() - 1, 0);
     }
     // The derived steps are indexed at the first boundary: compiling the
     // graph reorders the steps after this.
@@ -5934,7 +5740,7 @@ RigExecBakedDeferToGpu(RigExecBakedProgramImpl *program,
                           step.kind != RigExecBakedStepKind::OpChainRange))
         return false;
     const int c = GpuStepChain(B, step);
-    if (c < 0 || !B.chains[size_t(c)].gpuOps)
+    if (c < 0 || !B.chains[size_t(c)].gpu)
         return false;
     RigExecBakedProgramImpl::GeomChain &chain = B.chains[size_t(c)];
     if (step.kind == RigExecBakedStepKind::OpChainHead) {
@@ -5975,8 +5781,7 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time,
             case RigExecBakedStepKind::RevisionFuse:
             case RigExecBakedStepKind::ChainStatus:
             case RigExecBakedStepKind::OpChainTail:
-                if (B.chains[size_t(chain)].gpuOps)
-                    B.chains[size_t(chain)].gpuOpSteps.push_back(int(i));
+                B.chains[size_t(chain)].gpuOpSteps.push_back(int(i));
                 break;
             default:
                 break;
@@ -5986,7 +5791,7 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time,
             const RigExecBakedOpProgram &op = *B.opProgram;
             for (size_t c = 0; c < B.chains.size(); ++c) {
                 RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
-                if (!chain.gpuOps)
+                if (!chain.gpu)
                     continue;
                 chain.gpuOpNodes.assign(chain.revisions.size(),
                                         kRigExecInvalidIndex);
@@ -6016,18 +5821,12 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time,
         }
         B.gpuDerivedIndexed = true;
     }
-    // The chains a fuse touched this run, translated from their revisions'
-    // persisted packets here rather than by ChainStatus: whether a run
-    // reaches ChainStatus depends on the history its skips branch from, a
-    // frozen clone's included. Side by side, except on a frozen worker.
+    // The chains whose head or range steps ran this run, translated here
+    // from what the head resolved. Side by side, except on a frozen worker.
     std::vector<RigExecBakedProgramImpl::GeomChain *> translate;
     for (auto &chain : B.chains) {
         if (!chain.gpu)
             continue;
-        for (auto &revision : chain.revisions) {
-            chain.gpuPending = chain.gpuPending || revision.gpuTouched;
-            revision.gpuTouched = false;
-        }
         for (char &deferred : chain.gpuGroupsDeferred) {
             chain.gpuPending = chain.gpuPending || deferred;
             deferred = 0;
@@ -6038,7 +5837,7 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time,
     }
     const auto translateRange = [&B, &translate](size_t begin, size_t end) {
         for (size_t k = begin; k < end; ++k)
-            TranslateGpuChain(B, translate[k]);
+            TranslateGpuOpChain(B, translate[k]);
     };
     if (translate.size() > 1 && RigExecParallelEvaluationEnabled() &&
         !RigExecFrozenSerialActive()) {
@@ -6120,16 +5919,10 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time,
             cpu.push_back(device[j]);
         }
     }
-    std::vector<GfVec3f> points;
     bool ok = true;
     for (const size_t c : cpu) {
-        if (B.chains[c].gpuOps) {
-            ok = RunGpuOpChainSteps(B, B.chains[c], time, diagnostics) && ok;
-            moved.push_back(c);
-        } else {
-            RunGpuChainOnCpu(B, &B.chains[c], &points);
-            publish(c, points);
-        }
+        ok = RunGpuOpChainSteps(B, B.chains[c], time, diagnostics) && ok;
+        moved.push_back(c);
         // Not this frame's program: the next one deforms again.
         B.chains[c].gpuLastSerial = 0;
     }
@@ -6195,35 +5988,6 @@ RigExecBakedRunGeometryStep(RigExecBakedProgramImpl *program,
                             RigExecBakedStep *step, UsdTimeCode time)
 {
     RigExecBakedProgramImpl &B = *program;
-    // A GPU-owned fuse makes its status decision without points here;
-    // the boundary translates the chain from it.
-    if (step->kind == RigExecBakedStepKind::RevisionFuse && step->object >= 0 &&
-        size_t(step->object) < B.revisionIndex.size()) {
-        const auto &[chainIndex, revisionIndex] =
-            B.revisionIndex[size_t(step->object)];
-        RigExecBakedProgramImpl::GeomRevision &revision =
-            B.chains[size_t(chainIndex)].revisions[size_t(revisionIndex)];
-        if (revision.gpuOwned) {
-            const bool skin = revision.op == RigExecRevisionOp::Skin;
-            const bool packetValid = revision.parameters.valid &&
-                                     (!skin || revision.influencesValid);
-            EmitInvalidPacketLine(B, revision, packetValid, &step->diagnostics);
-            revision.executed = true;
-            step->counters.revisionsExecuted = 1;
-            revision.resultStatus = revision.status.state;
-            revision.gpuApplies =
-                packetValid && revision.status.AllowsApply() &&
-                revision.acceptance != RigExecRevisionAcceptance::Refuses;
-            if (!revision.gpuApplies && revision.status.AllowsApply()) {
-                revision.resultStatus = _tokens->moverFailed;
-            }
-            ++revision.doneVersion;
-            revision.gpuTouched = true;
-            revision.lastStatus = revision.status;
-            revision.ran = true;
-            return;
-        }
-    }
     // EvalCore's one chain bodies (rigExecEvalCore/chain.h) over this
     // adapter's host; no second CPU step switch remains here.
     BakedChainHost host(BakedChainInputs{&B}, BakedChainState{&B, step, time});

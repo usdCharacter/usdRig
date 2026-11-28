@@ -561,17 +561,6 @@ struct RigExecBakedGeomRevision {
     VtVec3fArray lastAuxPoints;
     RigExecMoverStatus lastStatus;
     bool ran = false;
-    /// The chain runs as one GPU program (RigExecBakedGeomChain::gpu): this
-    /// revision's chunks and fuse move no points, and a blend keeps its
-    /// channels unsummed in `gpuChannels` for the translation. `gpuApplies`
-    /// is the fuse's apply decision.
-    bool gpuOwned = false;
-    std::vector<RigExecBlendChannel> gpuChannels;
-    bool gpuApplies = false;
-    /// A step that feeds the program (its packet, its influence table or
-    /// its fuse) ran this run: the boundary translates the chain. Each step
-    /// writes only its own revision's flag.
-    bool gpuTouched = false;
     /// This revision's own wire-basis memo: only its step runs its
     /// kernel (a range-pipelined revision's RevisionStatic, which its
     /// range steps follow), so nothing else touches it. A clone shares
@@ -1043,18 +1032,15 @@ struct RigExecBakedGeomChain {
     /// An OpChainTail joins the revisions (Build state): a member reads a
     /// version of its own chain through that version's group slots.
     bool opTail = false;
-    /// A GPU chain (RigExecBakedSelectGpuChains): ChainStatus translates its
-    /// packets into `gpuFrame` and RigExecBakedResolveGpuChains deforms
-    /// it at the publication boundary, then runs its derived steps.
-    bool gpu = false;
-    /// A GPU chain of op members: its head runs in the graph and its range
-    /// steps wait for the boundary, which translates the members' inputs
+    /// A GPU op chain (RigExecBakedSelectGpuChains): its head runs in the
+    /// graph and its range steps wait for the boundary
+    /// (RigExecBakedResolveGpuChains), which translates the members' inputs
     /// (`gpuOpNodes`, one per revision, into `gpuOpPackets` and a blend's
-    /// `gpuOpChannels`) or, where no
-    /// device runs the program, runs `gpuOpSteps` (its range steps, fuses
-    /// and status, in program order). A range step that waited marks its
-    /// group in `gpuGroupsDeferred`.
-    bool gpuOps = false;
+    /// `gpuOpChannels`) or, where no device runs the program, runs
+    /// `gpuOpSteps` (its range steps and tail, in program order), then its
+    /// derived steps. A range step that waited marks its group in
+    /// `gpuGroupsDeferred`.
+    bool gpu = false;
     std::vector<char> gpuGroupsDeferred;
     std::vector<int> gpuOpSteps;
     std::vector<uint32_t> gpuOpNodes;
@@ -4228,24 +4214,26 @@ VtValue
 RigExecBakedChainPublication(const RigExecBakedProgramImpl::GeomChain &chain);
 
 /// Chooses the point chains that run as one GPU program, from the mode
-/// RIGEXEC_GPU_DEFORM names. A chain qualifies when every revision has a
-/// program op, its revisions are all op skins or none is an op member, and
-/// no step outside the chain reads its points, versions or statuses; its
-/// derived steps run at the publication boundary. Build calls it once every
-/// read is declared.
+/// RIGEXEC_GPU_DEFORM names. A chain qualifies when it is an op chain cut
+/// into two or more vertex groups whose members are all Range skins and
+/// blends of Build-fixed sparse samples, and no step outside the chain reads
+/// its points, versions or statuses; its derived steps run at the
+/// publication boundary. Every other chain runs on the CPU, built as with
+/// the mode off. Build calls it once every read is declared.
 void RigExecBakedSelectGpuChains(RigExecBakedProgramImpl *program);
 
-/// The publication boundary of GPU chains: deforms every chain ChainStatus
-/// translated this generation on the registered runner (or its CPU kernels
-/// where none is registered or the device refused), publishes the points
-/// as ChainStatus would, and runs the chain's derived steps. Owner thread,
+/// The publication boundary of GPU chains: deforms every chain whose head
+/// ran this generation on the registered runner (or runs its op steps where
+/// none is registered, the device refused or the members did not
+/// translate), publishes the points as its tail would, and runs the chain's
+/// derived steps. Owner thread,
 /// after the graph has joined. False, with the failed steps' lines in
 /// \p diagnostics, when an op member the boundary ran on the CPU failed.
 bool RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program,
                                   UsdTimeCode time,
                                   std::vector<std::string> *diagnostics);
 
-/// Whether op step \p step of a GPU op chain (GeomChain::gpuOps) waits for
+/// Whether op step \p step of a GPU op chain (GeomChain::gpu) waits for
 /// the publication boundary: its range steps do outside it. Its head runs
 /// and marks the chain for the boundary.
 bool RigExecBakedDeferToGpu(RigExecBakedProgramImpl *program,

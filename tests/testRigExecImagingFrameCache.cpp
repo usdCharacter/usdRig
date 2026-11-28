@@ -5941,6 +5941,23 @@ TestQueryNeverRunsTheSparseRekeyLane()
     }
 }
 
+// Cuts a tiny rig's chains into vertex groups, so its skins run as the op
+// chains a GPU device takes; restores the prior settings when it ends.
+struct _DeviceSizedGroups {
+    const std::string chunk = TfGetenv("RIGEXEC_BAKED_CHUNK_VERTS");
+    const std::string group = TfGetenv("RIGEXEC_BAKED_GROUP_VERTS");
+    _DeviceSizedGroups()
+    {
+        SetEnv("RIGEXEC_BAKED_CHUNK_VERTS", "4");
+        SetEnv("RIGEXEC_BAKED_GROUP_VERTS", "4");
+    }
+    ~_DeviceSizedGroups()
+    {
+        SetEnv("RIGEXEC_BAKED_CHUNK_VERTS", chunk.c_str());
+        SetEnv("RIGEXEC_BAKED_GROUP_VERTS", group.c_str());
+    }
+};
+
 // GPU HISTORY. The deform publication history (_gpuDeformLast) feeds the
 // velocities the renderer reads: `previousFrame` names the frame the
 // history last recorded. A non-publishing query must not touch it: the
@@ -5958,6 +5975,7 @@ TestQuerySnapshotLeavesGpuDeformHistoryAlone()
     }
     const std::string priorGpu = TfGetenv("RIGEXEC_GPU_DEFORM");
     SetEnv("RIGEXEC_GPU_DEFORM", "shader");
+    const _DeviceSizedGroups groups;
     const SdfPath mesh("/Asset/Geom/Mesh_0");
     VtFloatArray controlFrame3, controlPrevious3, replayFrame3, replayPrevious3;
 
@@ -6118,6 +6136,7 @@ TestGpuDeformStaticEvictionKeepsPublicationTables()
     std::fflush(stdout);
     const std::string priorGpu = TfGetenv("RIGEXEC_GPU_DEFORM");
     SetEnv("RIGEXEC_GPU_DEFORM", "shader");
+    const _DeviceSizedGroups groups;
 
     // One chain more than the cache holds before it clears, so the eviction
     // runs while this very generation is built.

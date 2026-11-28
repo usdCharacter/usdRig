@@ -55,12 +55,6 @@ _PutDualQuat(const RigExecScaledDualQuat &q, float *out)
     out[17] = q.isRigid ? 1.0f : 0.0f;
 }
 
-const std::vector<GfMatrix4d> &
-_Influences(const RigExecGpuRevisionInput &in)
-{
-    return in.influences ? *in.influences : in.parameters->skinTransforms;
-}
-
 /// The blend sum's per-sample scales (RigExecSumBlendChannels' lo/hi pick
 /// and lerp, and its structural checks). False where that sum fails.
 bool
@@ -132,7 +126,6 @@ struct RigExecGpuDeformTranslation::_Key {
     /// layout or basis the CPU kernel refuses fails every frame alike.
     bool staticOk = true;
     // Skin.
-    std::shared_ptr<const RigExecSkinTopology> topology;
     std::vector<int> skinIndices;
     std::vector<float> skinWeights;
     int elementSize = 0;
@@ -150,8 +143,8 @@ struct RigExecGpuDeformTranslation::_Key {
     bool operator==(const _Key &o) const
     {
         return op == o.op && kind == o.kind && weights == o.weights &&
-               topology == o.topology && skinIndices == o.skinIndices &&
-               skinWeights == o.skinWeights && elementSize == o.elementSize &&
+               skinIndices == o.skinIndices && skinWeights == o.skinWeights &&
+               elementSize == o.elementSize &&
                influenceCount == o.influenceCount && layouts == o.layouts &&
                channelSizes == o.channelSizes && bindCoords == o.bindCoords &&
                knots == o.knots && order == o.order &&
@@ -454,13 +447,10 @@ RigExecGpuDeformTranslation::Translate(
             key.kind = p.skinningMethod == "dualQuaternion"
                            ? RigExecGpuOpKind::SkinDualQuat
                            : RigExecGpuOpKind::SkinLinear;
-            key.topology = p.skinTopology;
-            if (!key.topology) {
-                key.skinIndices = p.skinIndices;
-                key.skinWeights = p.skinWeights;
-                key.elementSize = p.skinElementSize;
-            }
-            key.influenceCount = _Influences(in).size();
+            key.skinIndices = p.skinIndices;
+            key.skinWeights = p.skinWeights;
+            key.elementSize = p.skinElementSize;
+            key.influenceCount = p.skinTransforms.size();
             break;
         case RigExecRevisionOp::BlendShape:
             key.kind = RigExecGpuOpKind::Blend;
@@ -518,12 +508,9 @@ RigExecGpuDeformTranslation::Translate(
                 break;
             case RigExecGpuOpKind::SkinLinear:
             case RigExecGpuOpKind::SkinDualQuat: {
-                const std::vector<int> &indices =
-                    key.topology ? key.topology->indices : key.skinIndices;
-                const std::vector<float> &weights =
-                    key.topology ? key.topology->weights : key.skinWeights;
-                const int k =
-                    key.topology ? key.topology->elementSize : key.elementSize;
+                const std::vector<int> &indices = key.skinIndices;
+                const std::vector<float> &weights = key.skinWeights;
+                const int k = key.elementSize;
                 const bool usable = k >= 1 &&
                                     indices.size() == pointCount * size_t(k) &&
                                     weights.size() == indices.size() &&
@@ -702,13 +689,12 @@ RigExecGpuDeformTranslation::_KeyHolds(const _Key &key,
         if (key.kind != (p.skinningMethod == "dualQuaternion"
                              ? RigExecGpuOpKind::SkinDualQuat
                              : RigExecGpuOpKind::SkinLinear) ||
-            key.topology != p.skinTopology ||
-            key.influenceCount != _Influences(in).size()) {
+            key.influenceCount != p.skinTransforms.size()) {
             return false;
         }
-        return key.topology || (key.skinIndices == p.skinIndices &&
-                                key.skinWeights == p.skinWeights &&
-                                key.elementSize == p.skinElementSize);
+        return key.skinIndices == p.skinIndices &&
+               key.skinWeights == p.skinWeights &&
+               key.elementSize == p.skinElementSize;
     case RigExecRevisionOp::BlendShape: {
         if (key.channelSizes.size() != in.channels->size())
             return false;
@@ -772,7 +758,8 @@ RigExecGpuDeformTranslation::_FillFrame(
             break;
         }
         case RigExecGpuOpKind::SkinLinear: {
-            const std::vector<GfMatrix4d> &table = _Influences(in);
+            const std::vector<GfMatrix4d> &table =
+                in.parameters->skinTransforms;
             if (table.size() != key.influenceCount) {
                 applies = false;
                 break;
@@ -782,7 +769,8 @@ RigExecGpuDeformTranslation::_FillFrame(
             break;
         }
         case RigExecGpuOpKind::SkinDualQuat: {
-            const std::vector<GfMatrix4d> &table = _Influences(in);
+            const std::vector<GfMatrix4d> &table =
+                in.parameters->skinTransforms;
             if (table.size() != key.influenceCount) {
                 applies = false;
                 break;
