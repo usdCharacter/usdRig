@@ -1625,15 +1625,19 @@ every influence's `computeMatrix` (the rest-to-posed map) at the
 slots per point in point order, and accumulates them — `classicLinear`
 sums `w_k T_k p` and leaves the weight shortfall `1 - sum w_k` on the
 rest point, while `dualQuaternion` splits each influence once per
-evaluation into a pre-rotation stretch and a unit dual quaternion,
-blends along the shortest arc with one normalisation, and enters the
-same shortfall as an identity influence. The resulting points are then
+time its matrix moves into a pre-rotation stretch and a unit dual
+quaternion, blends along the shortest arc with one normalisation, and
+enters the same shortfall as an identity influence. Each influence is a
+node of its own in the evaluation graph, and each vertex group of the
+target reads only the influences its points name, so moving one joint
+reruns only the groups that joint weights. The resulting points are then
 mixed against the incoming revision by the common mover envelope —
 `inputs:defaultWeight`, or a bound `rigExec:weightObject` — so the
 envelope fades the whole skin, not one influence. The layout's element
 shape, index range and non-negative finite weights are checked at
 compile and again whenever the cached layout is resolved, and the
-influence matrices are checked every frame (finite, affine); a mismatch
+influence matrices a group reads are checked whenever it runs (finite,
+affine); a mismatch
 fails the application rather than skinning a truncated array.""",
         "wiring": [
             # movers/skinMover.cpp:109-113 -- empty rigExec:influences is refused at compile.

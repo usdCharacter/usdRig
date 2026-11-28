@@ -37,6 +37,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <limits>
 #include <memory>
@@ -1337,6 +1338,196 @@ TestTheBipedArmEditForwards(const std::string &examplesDir)
                 "its own\n");
 }
 
+// --- Per-joint skin matrices ---------------------------------------------------
+
+const char *const kIndexMid =
+    "/Biped/Rig/Main/Shot/Aux/Controls/index_001_l_bind_fk_follow/L_IndexMeta/"
+    "L_IndexBase/L_IndexMid";
+
+/// The SkinJoint node steps and the skins' range steps (step indices) the
+/// predicate says ran; the groups those joints reach by the compiled reach;
+/// and how many SkinJoint nodes the program holds.
+struct SkinRun {
+    std::set<size_t> joints, groups, reached;
+    size_t jointNodes = 0;
+};
+
+SkinRun
+SkinRunOf(const Program &B, const std::function<bool(size_t)> &ran)
+{
+    SkinRun run;
+    if (!B.opProgram)
+        return run;
+    const RigExecBakedOpProgram &op = *B.opProgram;
+    const eval::OpStepLayout &layout = op.layout;
+    const auto named = [&](uint32_t n, const char *name) {
+        return n < layout.nodes.size() &&
+               std::strcmp(layout.nodes[n].op->name, name) == 0;
+    };
+    std::set<uint32_t> ranJoints;
+    for (size_t s = 0; s < B.steps.size(); ++s) {
+        const RigExecBakedStep &step = B.steps[s];
+        if (step.kind == RigExecBakedStepKind::OpNode &&
+            named(uint32_t(step.object), "SkinJoint")) {
+            ++run.jointNodes;
+            if (ran(s)) {
+                run.joints.insert(s);
+                ranJoints.insert(uint32_t(step.object));
+            }
+        }
+    }
+    for (size_t s = 0; s < B.steps.size(); ++s) {
+        const RigExecBakedStep &step = B.steps[s];
+        if (step.kind != RigExecBakedStepKind::OpChainRange)
+            continue;
+        const size_t c = size_t(step.object);
+        const uint32_t groups = layout.chains[c].Groups();
+        const uint32_t g = uint32_t(step.part) % groups;
+        bool skin = false, reached = false;
+        for (const uint32_t n : layout.chainDescs[c].members) {
+            if (!named(n, "Skin"))
+                continue;
+            skin = true;
+            const uint32_t at = op.listReachOf[n];
+            const RigExecNodeDesc &d = layout.nodes[n];
+            size_t port = 0;
+            while (port + 1 < d.lists.size() &&
+                   std::strcmp(d.op->ports[port].name, "joints") != 0)
+                ++port;
+            const auto &list = d.lists[port];
+            const auto &reach = op.listReach[at];
+            const auto reaches = [&](uint32_t e) {
+                return e < list.size() &&
+                       ranJoints.count(layout.producerOf[list[e]]) != 0;
+            };
+            if (reach.empty())
+                for (uint32_t e = 0; e < list.size(); ++e)
+                    reached = reached || reaches(e);
+            else if (g < reach.size())
+                for (const uint32_t e : reach[g])
+                    reached = reached || reaches(e);
+        }
+        if (!skin)
+            continue;
+        if (ran(s))
+            run.groups.insert(s);
+        if (reached)
+            run.reached.insert(s);
+    }
+    return run;
+}
+
+/// A finger drag reruns that finger's SkinJoint nodes and exactly the
+/// vertex groups their compiled edges reach, in native, frozen and runtime
+/// evaluation; the frame after it, with nothing moved, runs none.
+void
+TestAFingerDragRunsItsJoints(const std::string &examplesDir)
+{
+    const std::string stagePath = examplesDir + "/biped/Biped.usda";
+    const UsdStageRefPtr stage = UsdStage::Open(stagePath);
+    CHECK(stage && stage->GetPrimAtPath(SdfPath(kIndexMid)));
+    if (!stage)
+        return;
+    const UsdTimeCode time(1);
+    RigExecRigEvaluator evaluator(stage, SdfPath(kBipedRig));
+    std::vector<std::string> errors;
+    const bool compiled = evaluator.Compile(&errors);
+    CHECK(compiled);
+    if (!compiled)
+        return;
+    CHECK(evaluator.Evaluate(time).valid);
+    CHECK(evaluator.Evaluate(time).valid);
+    const Program &B = rigExec::RigExecBakedProgramAccess::StepGraph(
+        *evaluator.GetBakedProgram());
+    std::vector<size_t> canonicalOf(B.steps.size(), SIZE_MAX);
+    for (size_t c = 0; c < B.opGraph.ops.size(); ++c)
+        if (B.opGraph.ops[c].originalIndex < B.steps.size())
+            canonicalOf[B.opGraph.ops[c].originalIndex] = c;
+    const auto native = [&](size_t s) {
+        const size_t c = canonicalOf[s];
+        return c < B.opExecution.ran.size() && B.opExecution.ran[c] != 0;
+    };
+    const SkinRun idle = SkinRunOf(B, native);
+    CHECK(idle.jointNodes > 0 && idle.joints.empty() && idle.groups.empty());
+
+    std::shared_ptr<const RigExecFrozenProgram> frozen;
+    std::string error;
+    CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+
+    const std::vector<RigExecValueOverride> overrides = {
+        Override(kIndexMid, "avars:rz", VtValue(20.0))};
+    evaluator.SetInteractiveOverrides(overrides);
+    CHECK(evaluator.Evaluate(time).valid);
+    const SkinRun drag = SkinRunOf(B, native);
+    CHECK(!drag.joints.empty() && drag.joints.size() <= 8);
+    CHECK(drag.joints.size() * 8 < drag.jointNodes);
+    CHECK(!drag.groups.empty() && drag.groups == drag.reached);
+    std::printf("  finger drag: %zu of %zu skin joint nodes, %zu skin group "
+                "step(s) ran, each one a moved joint reaches\n",
+                drag.joints.size(), drag.jointNodes, drag.groups.size());
+    CHECK(evaluator.Evaluate(time).valid);
+    const SkinRun still = SkinRunOf(B, native);
+    CHECK(still.joints.empty() && still.groups.empty());
+
+    // Frozen: a job from the frozen state with the finger dragged runs the
+    // same joints and groups; the next job, with nothing moved, none.
+    if (frozen) {
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, time, overrides, &inputs,
+                                       &error));
+        auto workspace = RigExecCreateFrozenWorkspace(frozen);
+        RigExecFrozenEvalContext context;
+        context.frozen = frozen.get();
+        context.workspace = workspace.get();
+        context.compiledRigSignature = evaluator.GetCompiledRigSignature();
+        context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
+        context.varyingInputCount = inputs.values.size();
+        for (const bool moved : {true, false}) {
+            RigExecFrozenRunReport report;
+            const RigExecRigPose pose = RigExecEvaluateFrozen(
+                context, inputs, RigExecMakeProductionStepRunner(),
+                RigExecCancellationToken(), &report);
+            CHECK(report.ran && pose.valid);
+            std::set<size_t> ran;
+            for (const RigExecOpTraceEntry &entry : report.region)
+                if (entry.step < B.opGraph.ops.size())
+                    ran.insert(B.opGraph.ops[entry.step].originalIndex);
+            const SkinRun job =
+                SkinRunOf(B, [&](size_t s) { return ran.count(s) != 0; });
+            if (moved) {
+                CHECK(job.joints == drag.joints && job.groups == drag.groups);
+            } else {
+                CHECK(job.joints.empty() && job.groups.empty());
+            }
+        }
+    }
+
+    // Runtime: the same steps of the baked file.
+    RigExecRigEvaluator bakeEvaluator(stage, SdfPath(kBipedRig));
+    RigExecTestPlayer player;
+    std::vector<uint8_t> bytes;
+    const bool baked = RigExecTestBakeAt(bakeEvaluator, 1, &bytes, &error) &&
+                       player.Open(bytes, stage, &error);
+    if (!baked)
+        std::printf("  finger bake: %s\n", error.c_str());
+    CHECK(baked);
+    if (!baked)
+        return;
+    CHECK(player.Play(1, &error) && player.Play(1, &error));
+    const auto runtime = [&](size_t s) {
+        return player->GetStepRanForTesting(s);
+    };
+    CHECK(player.Hold(std::string(kIndexMid) + ".avars:rz", 20.0, &error));
+    CHECK(player.Play(1, &error));
+    const SkinRun played = SkinRunOf(B, runtime);
+    CHECK(played.joints == drag.joints && played.groups == drag.groups);
+    CHECK(player.Play(2, &error));
+    CHECK(player.Play(2, &error));
+    const SkinRun held = SkinRunOf(B, runtime);
+    CHECK(held.joints.empty() && held.groups.empty());
+    std::printf("  frozen and runtime run the same joints and groups\n");
+}
+
 } // namespace
 
 int
@@ -1359,6 +1550,7 @@ main(int argc, char **argv)
     TestSparseBlendChunks();
     TestDualQuatChunks();
     TestTheBipedArmEditForwards(argv[1]);
+    TestAFingerDragRunsItsJoints(argv[1]);
     if (failures) {
         std::printf("testRigExecGroupForwarding: %d failure(s)\n", failures);
         return 1;

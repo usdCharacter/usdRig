@@ -28,10 +28,13 @@ struct SkinPayload {
 
 const rigExec::RigExecOpHandle &Skin();
 
-// Points (Vec3fArray), Transforms (Mat4dArray, finite and affine), Indices
-// (IntArray) and Weights (FloatArray, finite, non-negative), each
-// elementSize per point, Out. An unusable layout is an error; a dual
-// quaternion blend degenerate at any point passes the points through.
+// Points (Vec3fArray), the influences, Indices (IntArray) and Weights
+// (FloatArray, finite, non-negative), each elementSize per point, Out. The
+// influences are Transforms (Mat4dArray), or Joints: one Mat4d per
+// influence, each from its own node, so a range reads only the influences
+// its vertex group names (Groups). Influences must be finite and affine.
+// An unusable layout is an error; a dual quaternion blend degenerate at any
+// point passes the points through: with Groups, the points of that group.
 const rigExec::RigExecPortHandle &SkinPoints();
 const rigExec::RigExecPortHandle &SkinTransforms();
 const rigExec::RigExecPortHandle &SkinIndices();
@@ -39,14 +42,20 @@ const rigExec::RigExecPortHandle &SkinWeights();
 /// Optional: blends the skinned points back toward Points.
 const rigExec::RigExecPortHandle &SkinEnvelope();
 const rigExec::RigExecPortHandle &SkinOut();
-/// Optional, from SkinMatrices over the same Transforms: the narrowed rows
-/// a SIMD linear blend reads, or all four palette ports of a dual
-/// quaternion blend. Unfed, the skin folds them itself.
-const rigExec::RigExecPortHandle &SkinRows();
-const rigExec::RigExecPortHandle &SkinPaletteReal();
-const rigExec::RigExecPortHandle &SkinPaletteDual();
-const rigExec::RigExecPortHandle &SkinPaletteStretch();
-const rigExec::RigExecPortHandle &SkinPaletteRigid();
+/// Inputs that take one value per influence, fed by SkinJoint nodes in
+/// influence order: Joints (Mat4d), and for a dual quaternion blend all of
+/// JointsReal, JointsDual (Quatd), JointsStretch (Mat3d) and JointsRigid
+/// (Bool), else the skin splits the matrices itself.
+const rigExec::RigExecPortHandle &SkinJoints();
+const rigExec::RigExecPortHandle &SkinJointsReal();
+const rigExec::RigExecPortHandle &SkinJointsDual();
+const rigExec::RigExecPortHandle &SkinJointsStretch();
+const rigExec::RigExecPortHandle &SkinJointsRigid();
+/// Optional IntArray with Joints, fixed at compile: G, then the G + 1
+/// point bounds of the vertex groups, the G + 1 offsets of their joint
+/// lists, and the lists, positions in Joints. Indices then name a point's
+/// place in its group's list.
+const rigExec::RigExecPortHandle &SkinGroups();
 /// Optional, as a point chain revision weighs: enabled false passes the
 /// points through; a default weight or a weight packet (rigExecRig
 /// PointWeights) blends like Envelope, one of the three at most; Written
@@ -61,31 +70,29 @@ const rigExec::RigExecPortHandle &SkinWritten();
 const rigExec::RigExecPortHandle &SkinMethodIn();
 const rigExec::RigExecPortHandle &SkinElementSize();
 
-/// One bind set's skinning matrices, folded once per frame for every skin
-/// that reads them: the matrices checked, and the forms Skin's optional
-/// ports take for the method.
-struct SkinMatricesPayload {
+/// One skin influence as every skin reading it takes it: its matrix and,
+/// for a dual quaternion blend, the matrix split into the blend's palette
+/// entry. One node per influence matrix, so it runs only when that
+/// matrix moves.
+struct SkinJointPayload {
     SkinMethod method = SkinMethod::ClassicLinear;
 
-    bool operator==(const SkinMatricesPayload &o) const
+    bool operator==(const SkinJointPayload &o) const
     {
         return method == o.method;
     }
 };
 
-const rigExec::RigExecOpHandle &SkinMatrices();
+const rigExec::RigExecOpHandle &SkinJoint();
 
-// Influences (Mat4dArray, finite and affine, at least one) in; Matrices,
-// Rows (FloatArray, filled on the SIMD path of a linear blend), and the
-// dual quaternion palette one entry per matrix as Real, Dual (QuatdArray),
-// Stretch (Mat3dArray) and Rigid (BoolArray) out.
-const rigExec::RigExecPortHandle &SkinMatricesInfluences();
-const rigExec::RigExecPortHandle &SkinMatricesMatrices();
-const rigExec::RigExecPortHandle &SkinMatricesRows();
-const rigExec::RigExecPortHandle &SkinMatricesReal();
-const rigExec::RigExecPortHandle &SkinMatricesDual();
-const rigExec::RigExecPortHandle &SkinMatricesStretch();
-const rigExec::RigExecPortHandle &SkinMatricesRigid();
+// Influence (Mat4d) in; Matrix (Mat4d), and for a dual quaternion method
+// Real, Dual (Quatd), Stretch (Mat3d) and Rigid (Bool) out.
+const rigExec::RigExecPortHandle &SkinJointInfluence();
+const rigExec::RigExecPortHandle &SkinJointMatrix();
+const rigExec::RigExecPortHandle &SkinJointReal();
+const rigExec::RigExecPortHandle &SkinJointDual();
+const rigExec::RigExecPortHandle &SkinJointStretch();
+const rigExec::RigExecPortHandle &SkinJointRigid();
 
 } // namespace rigExecOps
 

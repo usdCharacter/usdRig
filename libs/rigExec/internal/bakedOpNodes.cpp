@@ -32,6 +32,7 @@
 #include <array>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <tuple>
 #include <memory>
 #include <string>
@@ -396,8 +397,22 @@ DeclarePortReads(const RigExecBakedProgramImpl &B,
                               int(base + layout.chains[from].Groups())));
     };
     value(d.values[p], false);
-    for (const uint32_t element : d.lists[p])
-        value(element, true);
+    const uint32_t reach =
+        n < op.listReachOf.size() ? op.listReachOf[n] : kRigExecInvalidIndex;
+    if (reach == kRigExecInvalidIndex) {
+        for (const uint32_t element : d.lists[p])
+            value(element, true);
+    } else if (!reader.head) {
+        const std::vector<std::vector<uint32_t>> &groups = op.listReach[reach];
+        if (whole || groups.empty()) {
+            for (const uint32_t element : d.lists[p])
+                value(element, true);
+        } else if (group < groups.size()) {
+            for (const uint32_t e : groups[group])
+                if (e < d.lists[p].size())
+                    value(d.lists[p][e], true);
+        }
+    }
     const auto matrix = [&](const eval::OpLookup &lookup) {
         if (lookup.source == uint8_t(eval::OpLookupSource::Matrix))
             reads->push_back(
@@ -506,24 +521,6 @@ DeclarePortReads(const RigExecBakedProgramImpl &B,
                                     D::PropertyResult, exact[size_t(leaf)]));
                             break;
                         }
-                        continue;
-                    }
-                    if (element.source ==
-                            uint8_t(eval::OpLookupSource::RevisionLeaf) &&
-                        element.read ==
-                            uint8_t(eval::OpRevisionRead::SkinInfluence) &&
-                        element.object < B.revisionIndex.size()) {
-                        const auto &[c, r] = B.revisionIndex[element.object];
-                        const auto &skin =
-                            B.chains[size_t(c)].revisions[size_t(r)];
-                        const int slot =
-                            element.part >= 0 && size_t(element.part) <
-                                                     skin.influenceSlots.size()
-                                ? skin.influenceSlots[size_t(element.part)]
-                                : -1;
-                        if (slot >= 0)
-                            reads->push_back(RigExecBakedOne(
-                                RigExecBakedOwnMatrixDomain(skin), slot));
                         continue;
                     }
                     if (element.source !=
@@ -666,6 +663,10 @@ LeafFeeds(RigExecRevisionLeafType leaf, const RigExecTypeHandle *port)
     }
 }
 
+/// A skin node and, per vertex group, the positions in its joint lists the
+/// group's range reads; no groups for a whole skin, whose range reads all.
+using SkinReach = std::pair<RigExecNodeId, std::vector<std::vector<uint32_t>>>;
+
 /// A member fed node to node by the op revision before it: the two nodes
 /// and the member's revision.
 struct PointJoin {
@@ -709,7 +710,7 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                  std::vector<std::pair<RigExecNodeId, int>> *nodeRevision,
                  std::vector<PointJoin> *joins,
                  std::vector<std::pair<int, uint32_t>> *pins,
-                 std::string *error)
+                 std::vector<SkinReach> *reach, std::string *error)
 {
     using L = eval::OpLookupSource;
     const auto bind = [&](RigExecNodeId node, const RigExecPortHandle &port,
@@ -751,11 +752,39 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                                        candidates.begin(), candidates.end());
             }
         };
+    std::map<std::tuple<int, int32_t, bool>, RigExecNodeId> skinJoints;
+    const auto skinJoint = [&](int slot, int32_t phase, bool dualQuat) {
+        const auto key = std::make_tuple(std::max(slot, -1), phase, dualQuat);
+        const auto found = skinJoints.find(key);
+        if (found != skinJoints.end())
+            return found->second;
+        rigExecOps::SkinJointPayload payload;
+        payload.method = dualQuat ? rigExecOps::SkinMethod::DualQuaternion
+                                  : rigExecOps::SkinMethod::ClassicLinear;
+        const RigExecNodeId node =
+            builder->AddOp(rigExecOps::SkinJoint(), &payload);
+        bind(node, rigExecOps::SkinJointInfluence(),
+             {slot < 0 ? eval::OpLookup{uint8_t(L::Identity), 0, -1, 0}
+                       : eval::OpLookup{uint8_t(L::Matrix), uint32_t(slot),
+                                        phase, 0}});
+        skinJoints.emplace(key, node);
+        return node;
+    };
     const auto feed = [](const std::vector<RigExecBakedOpFeed> &feeds, int at) {
         return at >= 0 && size_t(at) < feeds.size() && feeds[size_t(at)].port
                    ? &feeds[size_t(at)]
                    : nullptr;
     };
+    // Every skin joint node comes first: in host order a range chain joins
+    // only nodes whose other feeds were added before its head.
+    for (const RigExecBakedProgramImpl::GeomChain &chain : B.chains)
+        for (const RigExecBakedProgramImpl::GeomRevision &revision :
+             chain.revisions)
+            if (revision.OpNodes() && revision.opSkin)
+                for (const int slot : revision.influenceSlots)
+                    skinJoint(slot,
+                              slot < 0 ? 0 : (revision.finalPhase ? 0 : 1),
+                              !revision.opWhole && revision.opSkinDualQuat);
     for (size_t c = 0; c < B.chains.size(); ++c) {
         const RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
         RigExecNodeId previous = kRigExecInvalidIndex;
@@ -1458,6 +1487,15 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                 payload.elementSize =
                     revision.opWhole ? 1 : revision.partitionElementSize;
                 payload.whole = revision.opWhole;
+                // One SkinJoint node per influence matrix, shared by every
+                // skin reading it; a group's range reads only the joints its
+                // list names (reach), so an edit reruns the groups it moves.
+                const bool dualQuat =
+                    !revision.opWhole && revision.opSkinDualQuat;
+                std::vector<RigExecNodeId> joints;
+                for (const int slot : revision.influenceSlots)
+                    joints.push_back(
+                        skinJoint(slot, slot < 0 ? 0 : phase, dualQuat));
                 const RigExecNodeId skin =
                     builder->AddOp(rigExecOps::Skin(), &payload);
                 points(skin, rigExecOps::SkinPoints(), false);
@@ -1469,10 +1507,6 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                              eval::OpRevisionRead::SkinElementSize);
                     leafRead(skin, rigExecOps::SkinMethodIn(),
                              eval::OpRevisionRead::SkinMethod);
-                } else {
-                    constant(skin, rigExecOps::SkinIndices(),
-                             revision.partitionIndices.cdata(),
-                             revision.partitionIndices.size());
                 }
                 if (revision.opWhole) {
                     bind(skin, rigExecOps::SkinWeights(),
@@ -1491,20 +1525,60 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                                     bytes.bytes.size());
                     layout->constants.push_back(std::move(bytes));
                 }
-                const RigExecPortHandle &transforms =
-                    rigExecOps::SkinTransforms();
-                builder->BindInput(skin, transforms);
-                layout->hostInputs.push_back(
-                    {skin, transforms.Index(), eval::OpHostSource::Lookup,
-                     uint32_t(layout->lookups.size())});
-                const size_t influences = revision.influenceSlots.size();
-                layout->lookups.push_back({uint8_t(L::List),
-                                           uint32_t(layout->lookups.size() + 1),
-                                           int32_t(influences), 0});
-                for (size_t k = 0; k < influences; ++k)
-                    layout->lookups.push_back(
-                        {uint8_t(L::RevisionLeaf), uint32_t(id), int32_t(k),
-                         uint8_t(eval::OpRevisionRead::SkinInfluence)});
+                for (const RigExecNodeId joint : joints) {
+                    builder->Connect(joint, rigExecOps::SkinJointMatrix(), skin,
+                                     rigExecOps::SkinJoints());
+                    if (!dualQuat)
+                        continue;
+                    builder->Connect(joint, rigExecOps::SkinJointReal(), skin,
+                                     rigExecOps::SkinJointsReal());
+                    builder->Connect(joint, rigExecOps::SkinJointDual(), skin,
+                                     rigExecOps::SkinJointsDual());
+                    builder->Connect(joint, rigExecOps::SkinJointStretch(),
+                                     skin, rigExecOps::SkinJointsStretch());
+                    builder->Connect(joint, rigExecOps::SkinJointRigid(), skin,
+                                     rigExecOps::SkinJointsRigid());
+                }
+                reach->push_back({skin, {}});
+                if (!revision.opWhole) {
+                    std::vector<std::vector<uint32_t>> &lists =
+                        reach->back().second;
+                    const auto &chunks = revision.chunks;
+                    const size_t groups = chunks.size();
+                    std::vector<int32_t> table = {int32_t(groups)};
+                    for (size_t g = 0; g < groups; ++g)
+                        table.push_back(chunks[g].begin);
+                    table.push_back(groups ? chunks.back().end : 0);
+                    int32_t offset = 0;
+                    for (size_t g = 0; g <= groups; ++g) {
+                        table.push_back(offset);
+                        offset +=
+                            g < groups ? int32_t(chunks[g].key.size()) : 0;
+                    }
+                    std::vector<int32_t> local(
+                        revision.partitionIndices.cbegin(),
+                        revision.partitionIndices.cend());
+                    const size_t e = size_t(revision.partitionElementSize);
+                    for (size_t g = 0; g < groups; ++g) {
+                        const std::vector<int> &key = chunks[g].key;
+                        lists.emplace_back(key.begin(), key.end());
+                        table.insert(table.end(), key.begin(), key.end());
+                        const size_t end =
+                            std::min(size_t(chunks[g].end) * e, local.size());
+                        for (size_t i = size_t(chunks[g].begin) * e; i < end;
+                             ++i) {
+                            const auto at = std::lower_bound(
+                                key.begin(), key.end(), local[i]);
+                            local[i] = at != key.end() && *at == local[i]
+                                           ? int32_t(at - key.begin())
+                                           : -1;
+                        }
+                    }
+                    constant(skin, rigExecOps::SkinIndices(), local.data(),
+                             local.size());
+                    constant(skin, rigExecOps::SkinGroups(), table.data(),
+                             table.size());
+                }
                 if (!weighs(skin, rigExecOps::SkinEnvelope(),
                             rigExecOps::SkinPacket(),
                             rigExecOps::SkinDefaultWeight()))
@@ -2012,6 +2086,7 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
     // The declared inputs External binders pinned, by revision: an authored
     // edit rebuilds, an override that reaches one stops the roles standing.
     std::vector<std::pair<int, uint32_t>> pins;
+    std::vector<SkinReach> reach;
     std::vector<int> apart;
     // A member reading its own chain through a declared phase heads an op
     // chain of its own, whose head runs once that version is stored.
@@ -2057,6 +2132,7 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
         nodeRevision.clear();
         joins.clear();
         pins.clear();
+        reach.clear();
         if (!RigExecBakedAddPropertyOps(B, builder.get(), &layout, error) ||
             !RigExecBakedAddWeightFieldOps(B, builder.get(), &layout, false,
                                            &fields, error) ||
@@ -2071,7 +2147,7 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
             !RigExecBakedAddProviderOps(B, builder.get(), &layout, error) ||
             !RigExecBakedAddComposeOps(B, builder.get(), &layout, error) ||
             !AddPointChainOps(B, builder.get(), &layout, packets, fields, apart,
-                              &nodeRevision, &joins, &pins, error))
+                              &nodeRevision, &joins, &pins, &reach, error))
             return false;
         injection = RigExecBakedOpInjection();
         injection.builder = builder.get();
@@ -2139,6 +2215,12 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
     op->nodeRevision.assign(RigExecProgramNodeCount(*layout.program), -1);
     for (const auto &[node, id] : nodeRevision)
         op->nodeRevision[node] = id;
+    op->listReachOf.assign(op->nodeRevision.size(), kRigExecInvalidIndex);
+    op->listReach.clear();
+    for (SkinReach &entry : reach) {
+        op->listReachOf[entry.first] = uint32_t(op->listReach.size());
+        op->listReach.push_back(std::move(entry.second));
+    }
     op->chainRevision.assign(chains, -1);
     std::vector<uint32_t> chainOfNode(RigExecProgramNodeCount(*layout.program),
                                       kRigExecInvalidIndex);
@@ -2416,6 +2498,23 @@ RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
         skin ? rigExecOps::SkinDefaultWeight().Index()
              : rigExecOps::BlendShapeDefaultWeight().Index();
     bool found = !skin;
+    if (skin && node < layout.nodes.size()) {
+        const std::vector<uint32_t> &joints =
+            layout.nodes[node].lists[rigExecOps::SkinJoints().Index()];
+        transforms->resize(joints.size());
+        found = !joints.empty();
+        for (size_t k = 0; k < joints.size(); ++k) {
+            RigExecValueRef ref;
+            ref.value = joints[k];
+            const auto *m = static_cast<const rigExecStd::Mat4d *>(
+                B.opState->run->GetValue(ref));
+            if (!m)
+                return false;
+            for (int r = 0; r < 4; ++r)
+                for (int c = 0; c < 4; ++c)
+                    (*transforms)[k][r][c] = (*m)[r][c];
+        }
+    }
     for (const uint32_t i : layout.lookupsOf[node]) {
         const eval::OpPortValue *value = B.opState->lookedUp[i].get();
         if (!value)
@@ -2427,15 +2526,6 @@ RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
                 *static_cast<const rigExecStd::RigExecArray<float> *>(data);
             member->weights = weights.Data();
             member->weightCount = weights.Size();
-        } else if (skin && port == rigExecOps::SkinTransforms().Index()) {
-            const auto &matrices = *static_cast<
-                const rigExecStd::RigExecArray<rigExecStd::Mat4d> *>(data);
-            transforms->resize(matrices.Size());
-            for (size_t k = 0; k < matrices.Size(); ++k)
-                for (int r = 0; r < 4; ++r)
-                    for (int c = 0; c < 4; ++c)
-                        (*transforms)[k][r][c] = matrices[k][r][c];
-            found = true;
         } else if (port == enabledPort) {
             member->enabled = *static_cast<const uint8_t *>(data) != 0;
         } else if (port == defaultPort) {

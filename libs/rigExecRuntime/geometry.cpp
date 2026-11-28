@@ -1416,10 +1416,8 @@ struct RrGeometryScratch {
     };
     struct Revision {
         // A Range blend shape's op: per channel, the vertex groups its
-        // samples reach, from the file's chunk keys; a Range skin's: per
-        // influence, the groups whose points it weighs.
+        // samples reach, from the file's chunk keys.
         std::vector<std::vector<uint32_t>> blendChannelGroups;
-        std::vector<std::vector<uint32_t>> skinInfluenceGroups;
         std::map<std::tuple<uint32_t, bool, uint8_t>,
                  const RigExecWireExternalDeclaredInput *>
             leafSites;
@@ -2960,25 +2958,6 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
             rev.surfaceCache.PinTopology(
                 rev.rangeRole && (wire.op == uint8_t(RrGeoOpSmooth) ||
                                   wire.op == uint8_t(RrGeoOpDeltaMush)));
-            rev.skinInfluenceGroups.clear();
-            if (RigExecFormatIsRangeRevision(wire) &&
-                wire.op == uint8_t(RrGeoOpSkin)) {
-                rev.skinInfluenceGroups.resize(wire.influenceSlots.size());
-                for (size_t k = 0; k < wire.chunks.size(); ++k) {
-                    if (wire.wholeRole) {
-                        // A whole skin's layout moves: every influence
-                        // reaches every group.
-                        for (auto &groups : rev.skinInfluenceGroups)
-                            groups.push_back(uint32_t(k));
-                        continue;
-                    }
-                    for (const int32_t position : wire.chunks[k].key)
-                        if (position >= 0 &&
-                            size_t(position) < wire.influenceSlots.size())
-                            rev.skinInfluenceGroups[size_t(position)].push_back(
-                                uint32_t(k));
-                }
-            }
             rev.blendChannelGroups.clear();
             if (RigExecFormatIsChunkBlend(wire)) {
                 rev.blendChannelGroups.resize(wire.blendChannels.size());
@@ -6375,20 +6354,6 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
                            : text == "dualQuaternion" ? 1
                                                       : -1));
     }
-    case Read::SkinInfluence: {
-        const auto &wire =
-            program->geometry->chains[size_t(chain)].revisions[size_t(r)];
-        if (lookup.part < 0 ||
-            size_t(lookup.part) >= wire.influenceSlots.size())
-            return fail();
-        const int slot = wire.influenceSlots[size_t(lookup.part)];
-        const RrStore &store = program->store;
-        const std::vector<RrMat4d> &table =
-            wire.finalPhase ? store.finalMatrix : store.baseMatrix;
-        if (slot >= 0 && size_t(slot) >= table.size())
-            return fail();
-        return put(slot < 0 ? RrMat4d(1.0) : table[size_t(slot)]);
-    }
     case Read::LatticeRestCage:
     case Read::LatticeLiveCage: {
         const bool rest = Read(lookup.read) == Read::LatticeRestCage;
@@ -6757,10 +6722,7 @@ RrGeoLookupGroups(const RrProgram *program, const eval::OpLookup &lookup,
     const auto &[chain, r] = program->geometry->revisionIndex[lookup.object];
     const RrGeometryScratch::Revision &rev =
         scratch->chains[size_t(chain)].revisions[size_t(r)];
-    const auto &reached =
-        lookup.read == uint8_t(eval::OpRevisionRead::SkinInfluence)
-            ? rev.skinInfluenceGroups
-            : rev.blendChannelGroups;
+    const auto &reached = rev.blendChannelGroups;
     if (size_t(lookup.part) >= reached.size())
         return;
     *groups = reached[size_t(lookup.part)].data();

@@ -6614,7 +6614,7 @@ TestADeltaMushGroupReadsItsRegion()
 /// Per-group dependence on the group chain (gates on, live), frame by frame
 /// in order:
 ///  * 4 -> 5, J3 alone moves: the linear skin runs its group-3 step alone,
-///    the dual-quaternion skin its chunk 3 and its fuse, every later Range
+///    the whole dual-quaternion skin every group, every later Range
 ///    revision its group-3 step; only group 3's versions move;
 ///  * 5 -> 6, the blend channel alone moves: every blend group step runs
 ///    (one packet) and only group 2's version moves there and after it;
@@ -6746,16 +6746,17 @@ TestGroupStepsRunOnlyMovedGroups()
         RigExecRigPose pose;
         CHECK(built.program->Run(UsdTimeCode(frame), &pose) == (frame != 2.0));
     }
-    // Dual is a whole op member: a J3 move reruns it, and Middle beside it,
-    // over every group.
-    const auto whole = [&](size_t r) { return r == kMiddle || r == kDual; };
+    // Dual is a whole op member: a J3 move reruns it over every group; the
+    // others read J3's skin joint node in group 3 alone.
     step(
         5.0, "J3 drag",
-        [&](size_t r, size_t g) { return r != kGated && (g == 3 || whole(r)); },
+        [&](size_t r, size_t g) {
+            return r != kGated && (g == 3 || r == kDual);
+        },
         [&](size_t r, size_t g) { return r != kGated && g == 3; });
     step(
         6.0, "a blend channel move",
-        // The skins before the blend share its op range steps.
+        // The members before the blend share its op range steps.
         [&](size_t r, size_t g) { return r <= kBlend || g == 2 || r == kDual; },
         [&](size_t r, size_t g) { return r >= kBlend && g == 2; });
     step(

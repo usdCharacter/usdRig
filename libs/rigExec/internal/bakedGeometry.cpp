@@ -1959,7 +1959,6 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         revision.opSkin = false;
         revision.opSkinError.clear();
         revision.opSkinWeights = VtFloatArray();
-        revision.skinInfluenceGroups.clear();
         revision.groupWritten.clear();
         revision.enteringWriter.clear();
         revision.groups.clear();
@@ -2066,14 +2065,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
             pinned[r].clear();
         }
         if (revision.rangeRole && skin && revision.opWhole) {
-            // Its layout moves each frame: every influence reaches every
-            // group.
             revision.opSkin = true;
-            std::vector<uint32_t> all(groups);
-            for (size_t g = 0; g < groups; ++g)
-                all[g] = uint32_t(g);
-            revision.skinInfluenceGroups.assign(revision.influenceSlots.size(),
-                                                all);
         } else if (revision.rangeRole && skin) {
             using Role = RigExecRevisionLeafRole;
             const RigExecBakedPathLeaves &leaves = revision.leaves;
@@ -2094,12 +2086,6 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                 layout.get());
             revision.partitionTopology = std::move(layout);
             revision.opSkinWeights = weights;
-            revision.skinInfluenceGroups.assign(revision.influenceSlots.size(),
-                                                std::vector<uint32_t>());
-            for (size_t g = 0; g < revision.chunks.size(); ++g)
-                for (const int position : revision.chunks[g].key)
-                    revision.skinInfluenceGroups[size_t(position)].push_back(
-                        uint32_t(g));
         }
         revision.blendChunked = false;
         revision.opBlendLiveActivations = false;
@@ -6732,22 +6718,6 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
                            : method == "dualQuaternion" ? 1
                                                         : -1));
     }
-    case Read::SkinInfluence: {
-        const RigExecBakedProgramImpl::GeomRevision &revision =
-            c.revisions[size_t(r)];
-        if (lookup.part < 0 ||
-            size_t(lookup.part) >= revision.influenceSlots.size() ||
-            !type.triviallyCopyable || type.size != 16 * sizeof(double))
-            return fail();
-        const int slot = revision.influenceSlots[size_t(lookup.part)];
-        const GfMatrix4d identity(1.0);
-        const GfMatrix4d &m =
-            slot < 0 ? identity
-                     : (revision.finalPhase ? B.finalMatrix[size_t(slot)]
-                                            : B.baseMatrix[size_t(slot)]);
-        std::memcpy(value, m.data(), type.size);
-        return true;
-    }
     case Read::LatticeRestCage:
     case Read::LatticeLiveCage: {
         const int k = leaves.decl.Role(
@@ -7133,10 +7103,7 @@ RigExecBakedLookupGroups(const RigExecBakedProgramImpl &B,
     const auto &[chain, r] = B.revisionIndex[lookup.object];
     const RigExecBakedProgramImpl::GeomRevision &revision =
         B.chains[size_t(chain)].revisions[size_t(r)];
-    const auto &reached =
-        lookup.read == uint8_t(eval::OpRevisionRead::SkinInfluence)
-            ? revision.skinInfluenceGroups
-            : revision.blendChannelGroups;
+    const auto &reached = revision.blendChannelGroups;
     if (size_t(lookup.part) >= reached.size())
         return;
     *groups = reached[size_t(lookup.part)].data();

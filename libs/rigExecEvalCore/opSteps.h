@@ -623,12 +623,8 @@ enum class OpRevisionRead : uint8_t {
     /// PointFrameArray: the frames and rest landmarks of the solver aggregate
     /// an emit-guide-points or ribbon revision reads (rigExec:driverFrames).
     DriverFrames = 63,
-    /// Mat4d: a skin's influence `part` at its phase, the identity where
-    /// no provider stands. A List of these feeds a range chain member group
-    /// by group (OpLookupKeyed).
-    SkinInfluence = 70,
-    /// FloatArray: a skin's rigExec:jointWeights. The head compares it by
-    /// content, so an unchanged array moves no plan.
+    /// FloatArray: a whole skin's rigExec:jointWeights. The head compares
+    /// it by content, so an unchanged array moves no plan.
     SkinWeights = 71,
     /// A whole skin's layout as this frame reads it: rigExec:jointIndices
     /// (IntArray), rigExec:elementSize (Int) and rigExec:skinningMethod
@@ -1207,10 +1203,9 @@ struct OpStepLayout {
     }
 };
 
-/// Whether \p lookup lists blend channel weights or skin influences of one
-/// revision, each element reaching only the vertex groups the host's
-/// LookupGroups names: a range chain's head moves the plans of those groups
-/// alone when it moves.
+/// Whether \p lookup lists blend channel weights of one revision, each
+/// element reaching only the vertex groups the host's LookupGroups names: a
+/// range chain's head moves the plans of those groups alone when it moves.
 inline bool
 OpLookupKeyed(const OpStepLayout &layout, const OpLookup &lookup)
 {
@@ -1218,8 +1213,7 @@ OpLookupKeyed(const OpStepLayout &layout, const OpLookup &lookup)
         size_t(lookup.object) + size_t(lookup.part) > layout.lookups.size())
         return false;
     const uint8_t read = layout.lookups[lookup.object].read;
-    if (read != uint8_t(OpRevisionRead::BlendChannelWeight) &&
-        read != uint8_t(OpRevisionRead::SkinInfluence))
+    if (read != uint8_t(OpRevisionRead::BlendChannelWeight))
         return false;
     for (int32_t e = 0; e < lookup.part; ++e) {
         const OpLookup &element = layout.lookups[lookup.object + uint32_t(e)];

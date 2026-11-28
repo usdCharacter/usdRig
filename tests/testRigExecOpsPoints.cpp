@@ -1855,45 +1855,67 @@ TestSkin()
     }
     CHECK(results.size() == 3 && !SamePoints(results[0], results[1]));
 
-    // SkinMatrices folds the forms once; a skin fed them moves the points
-    // bit for bit as one that folds its own.
+    // One SkinJoint node per influence feeding Joints, with or without
+    // vertex groups whose ranges read only their own joints, moves the
+    // points bit for bit as a skin over the whole Transforms array.
+    const size_t half = points.size() / 2;
+    std::vector<int32_t> groups = {2, 0, int32_t(half), int32_t(points.size())};
+    std::vector<int32_t> local(indices.begin(), indices.end());
+    std::vector<std::vector<int32_t>> lists(2);
+    for (size_t g = 0; g < 2; ++g) {
+        const size_t from = g ? half : 0, to = g ? points.size() : half;
+        for (size_t s = from * elementSize; s < to * elementSize; ++s)
+            lists[g].push_back(indices[s]);
+        std::sort(lists[g].begin(), lists[g].end());
+        lists[g].erase(std::unique(lists[g].begin(), lists[g].end()),
+                       lists[g].end());
+        for (size_t s = from * elementSize; s < to * elementSize; ++s)
+            local[s] = int32_t(
+                std::lower_bound(lists[g].begin(), lists[g].end(), indices[s]) -
+                lists[g].begin());
+    }
+    groups.insert(groups.end(), {0, int32_t(lists[0].size()),
+                                 int32_t(lists[0].size() + lists[1].size())});
+    for (const auto &list : lists)
+        groups.insert(groups.end(), list.begin(), list.end());
+    const auto groupArray = ToArray(groups);
+    const auto localArray = ToArray(local);
     for (const bool simd : {false, true}) {
         for (const SkinMethod method :
              {SkinMethod::ClassicLinear, SkinMethod::DualQuaternion}) {
             const bool dualQuat = method == SkinMethod::DualQuaternion;
-            SkinMatricesPayload folded;
-            folded.method = method;
+            SkinJointPayload jointPayload;
+            jointPayload.method = method;
             SkinPayload skin;
             skin.method = method;
             skin.elementSize = elementSize;
-            const auto run = [&](bool fed, const void *influenceValue,
-                                 Points *out, RigExecArray<float> *rows,
-                                 size_t *paletteCount) {
+            const auto run = [&](bool joints, bool grouped, bool palette,
+                                 const std::vector<rigExecStd::Mat4d> &matrices,
+                                 Points *out) {
                 RigExecRigDescBuilder b;
-                const RigExecNodeId fold = b.AddOp(SkinMatrices(), &folded);
                 const RigExecNodeId node = b.AddOp(Skin(), &skin);
-                const RigExecInputId influences =
-                    b.BindInput(fold, SkinMatricesInfluences());
-                const RigExecOutputId rowsOut =
-                    b.BindOutput(fold, SkinMatricesRows());
-                const RigExecOutputId realOut =
-                    b.BindOutput(fold, SkinMatricesReal());
-                RigExecInputId transformsIn;
-                if (fed) {
-                    b.Connect(fold, SkinMatricesMatrices(), node,
-                              SkinTransforms());
-                    if (dualQuat) {
-                        b.Connect(fold, SkinMatricesReal(), node,
-                                  SkinPaletteReal());
-                        b.Connect(fold, SkinMatricesDual(), node,
-                                  SkinPaletteDual());
-                        b.Connect(fold, SkinMatricesStretch(), node,
-                                  SkinPaletteStretch());
-                        b.Connect(fold, SkinMatricesRigid(), node,
-                                  SkinPaletteRigid());
-                    } else {
-                        b.Connect(fold, SkinMatricesRows(), node, SkinRows());
+                std::vector<RigExecInputId> jointIns;
+                RigExecInputId transformsIn, groupsIn;
+                if (joints) {
+                    for (size_t t = 0; t < matrices.size(); ++t) {
+                        const RigExecNodeId joint =
+                            b.AddOp(SkinJoint(), &jointPayload);
+                        jointIns.push_back(
+                            b.BindInput(joint, SkinJointInfluence()));
+                        b.Connect(joint, SkinJointMatrix(), node, SkinJoints());
+                        if (!palette)
+                            continue;
+                        b.Connect(joint, SkinJointReal(), node,
+                                  SkinJointsReal());
+                        b.Connect(joint, SkinJointDual(), node,
+                                  SkinJointsDual());
+                        b.Connect(joint, SkinJointStretch(), node,
+                                  SkinJointsStretch());
+                        b.Connect(joint, SkinJointRigid(), node,
+                                  SkinJointsRigid());
                     }
+                    if (grouped)
+                        groupsIn = b.BindInput(node, SkinGroups());
                 } else {
                     transformsIn = b.BindInput(node, SkinTransforms());
                 }
@@ -1913,44 +1935,35 @@ TestSkin()
                     program ? RigExecEvaluator::Create(
                                   program, RigExecEvaluatorOptions(), &error)
                             : nullptr;
-                const bool ran =
-                    evaluator &&
-                    evaluator->SetInput(influences, influenceValue, &error) &&
-                    (fed || evaluator->SetInput(transformsIn, influenceValue,
-                                                &error)) &&
-                    evaluator->SetInput(pointsIn, &in, &error) &&
-                    evaluator->SetInput(indicesIn, &indexArray, &error) &&
-                    evaluator->SetInput(weightsIn, &weightArray, &error) &&
-                    evaluator->Evaluate(&error);
+                const auto whole = ToArray(matrices);
+                bool ran = evaluator &&
+                           (joints || evaluator->SetInput(transformsIn, &whole,
+                                                          &error)) &&
+                           (!grouped ||
+                            evaluator->SetInput(groupsIn, &groupArray, &error));
+                for (size_t t = 0; ran && t < jointIns.size(); ++t)
+                    ran =
+                        evaluator->SetInput(jointIns[t], &matrices[t], &error);
+                ran = ran && evaluator->SetInput(pointsIn, &in, &error) &&
+                      evaluator->SetInput(indicesIn,
+                                          grouped ? &localArray : &indexArray,
+                                          &error) &&
+                      evaluator->SetInput(weightsIn, &weightArray, &error) &&
+                      evaluator->Evaluate(&error);
                 if (!ran)
                     return false;
                 *out =
                     *static_cast<const Points *>(evaluator->GetOutput(outId));
-                *rows = *static_cast<const RigExecArray<float> *>(
-                    evaluator->GetOutput(rowsOut));
-                *paletteCount =
-                    static_cast<const RigExecArray<rigExecStd::Quatd> *>(
-                        evaluator->GetOutput(realOut))
-                        ->Size();
                 return true;
             };
             Points own, shared;
-            RigExecArray<float> rows;
-            size_t paletteCount = 0;
-            CHECK(run(false, &transforms, &own, &rows, &paletteCount));
-            CHECK(run(true, &transforms, &shared, &rows, &paletteCount));
-            CHECK(SamePoints(own, shared));
-            CHECK(paletteCount == (dualQuat ? mats.size() : 0));
-            const size_t rowCount =
-                !dualQuat && simd ? mats.size() * kRigExecSkinRowStride : 0;
-            CHECK(rows.Size() == rowCount);
-            std::vector<float> narrowed(kRigExecSkinRowStride);
-            for (size_t t = 0; t < rows.Size() / kRigExecSkinRowStride; ++t) {
-                RigExecNarrowSkinRowsKernel(mats[t], narrowed.data());
-                for (size_t c = 0; c < kRigExecSkinRowStride; ++c)
-                    CHECK(rows[t * kRigExecSkinRowStride + c] == narrowed[c]);
-            }
-            CHECK(!run(true, &projectiveArray, &shared, &rows, &paletteCount));
+            CHECK(run(false, false, false, mats, &own));
+            for (const bool grouped : {false, true})
+                for (const bool palette : {false, dualQuat}) {
+                    CHECK(run(true, grouped, palette, mats, &shared));
+                    CHECK(SamePoints(own, shared));
+                    CHECK(!run(true, grouped, palette, projective, &shared));
+                }
         }
     }
 }

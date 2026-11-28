@@ -288,8 +288,9 @@ TestTwoLimbs(const std::string &fixturesDir)
     const auto graph = E.GetOpGraph();
     const size_t aSolve = OneStep(graph, "Solve", "/LimbAFK");
     const size_t bSolve = OneStep(graph, "Solve", "/LimbBIK");
-    const size_t aSkin = OneStep(graph, "RevisionStatic", "/MeshASkin");
-    const size_t bSkin = OneStep(graph, "RevisionStatic", "/MeshBSkin");
+    // A skin's group step: its head reads no influence.
+    const size_t aSkin = OneStep(graph, "RevisionChunk", "/MeshASkin");
+    const size_t bSkin = OneStep(graph, "RevisionChunk", "/MeshBSkin");
     if (aSolve == SIZE_MAX || bSolve == SIZE_MAX || aSkin == SIZE_MAX ||
         bSkin == SIZE_MAX)
         return;

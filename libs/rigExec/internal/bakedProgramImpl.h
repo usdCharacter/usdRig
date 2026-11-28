@@ -888,11 +888,11 @@ struct RigExecBakedGeomRevision {
     /// can move it (RoleReads::Usable), else empty; its binder pins these.
     std::vector<VtValue> opExternalPinnable;
     /// A skin on the CPU (Build state): a Skin range chain member over the
-    /// indices and element size pinned at Build (`partitionIndices`,
-    /// `partitionElementSize`), its weights looked up per frame and its
-    /// influences a keyed list the head resolves; with opWhole, a whole
-    /// member looking up its layout and method per frame. Per influence,
-    /// the vertex groups whose points it weighs.
+    /// indices, element size and weights pinned at Build
+    /// (`partitionIndices`, `partitionElementSize`, `opSkinWeights`), each
+    /// vertex group reading the SkinJoint nodes of the influences its
+    /// chunk's key names; with opWhole, a whole member looking up its layout
+    /// and method per frame over every influence's SkinJoint node.
     bool opSkin = false;
     bool opSkinDualQuat = false;
     /// Why a skin whose layout and method Build pins cannot run; fails the
@@ -900,7 +900,6 @@ struct RigExecBakedGeomRevision {
     std::string opSkinError;
     /// A Range skin's rigExec:jointWeights, read at Build: the op's constant.
     VtFloatArray opSkinWeights;
-    std::vector<std::vector<uint32_t>> skinInfluenceGroups;
     /// Every usable declared input's Build-time value, moving or not.
     std::vector<VtValue> opExternalSampled;
     bool OpNodes() const
@@ -1198,6 +1197,12 @@ struct RigExecBakedOpProgram {
     /// Per node and per range chain: the revision id whose fold, static and
     /// chunk steps they stand in for, else -1.
     std::vector<int> nodeRevision, chainRevision;
+    /// Per node: kRigExecInvalidIndex, or its entry in listReach, whose
+    /// per vertex group list elements are all a range of that group reads
+    /// of the node's listed inputs (all of them when it lists no groups).
+    /// A head reads none: they feed the ranges alone.
+    std::vector<uint32_t> listReachOf;
+    std::vector<std::vector<std::vector<uint32_t>>> listReach;
 };
 
 /// Op nodes a test adds for a rig (RigExecBakedProgramTesting::

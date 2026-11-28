@@ -1441,7 +1441,7 @@ private:
                 if (!_f.geometry ||
                     lookup->object >= _f.geometry->revisionIndex.size() ||
                     (lookup->read > 63 &&
-                     (lookup->read < 70 || lookup->read > 74)))
+                     (lookup->read < 71 || lookup->read > 74)))
                     return _Bad("op_graph.lookups: a revision lookup reads no "
                                 "input of a revision");
                 const auto &at = _f.geometry->revisionIndex[lookup->object];
@@ -1486,11 +1486,6 @@ private:
                 const bool surface =
                     op == uint8_t(fb::RevisionOp::SurfaceProject);
                 const bool ribbon = op == uint8_t(fb::RevisionOp::Ribbon);
-                const bool skin = op == uint8_t(fb::RevisionOp::Skin) &&
-                                  _Has(_f.geometry->chains[size_t(at.first)]
-                                           .revisions[size_t(at.second)]
-                                           .influenceSlots,
-                                       lookup->part);
                 if ((lookup->read > 2 && lookup->read < 13 && !mush &&
                      !(lookup->read == 3 && wrinkle)) ||
                     (lookup->read == 13 && !mush && !lattice && !external &&
@@ -1508,8 +1503,7 @@ private:
                     (lookup->read == 58 && !ribbon) || lookup->read == 59 ||
                     (lookup->read >= 60 && lookup->read <= 62 && !wrinkle) ||
                     (lookup->read == 63 && !guides && !ribbon) ||
-                    (lookup->read > 63 && lookup->read < 70) ||
-                    (lookup->read == 70 && !skin) ||
+                    (lookup->read > 63 && lookup->read < 71) ||
                     (lookup->read > 70 && op != uint8_t(fb::RevisionOp::Skin)))
                     return _Bad("op_graph.lookups: a revision input lookup "
                                 "reads a revision of another operation");

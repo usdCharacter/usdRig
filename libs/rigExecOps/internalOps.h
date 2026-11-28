@@ -52,8 +52,8 @@ inline constexpr rigExec::RigExecSchemaInfo kMoverTransform =
 inline constexpr rigExec::RigExecSchemaInfo kMoverBlend =
     Internal("A plugin mover's full-strength points blended in by its "
              "weights.");
-inline constexpr rigExec::RigExecSchemaInfo kSkinMatrices =
-    Internal("One bind set's skinning matrices, folded once per frame.");
+inline constexpr rigExec::RigExecSchemaInfo kSkinJoint =
+    Internal("One skin influence's matrix, and its dual quaternion split.");
 inline constexpr rigExec::RigExecSchemaInfo kVolumePlacement =
     Internal("Where a weight volume ended up, as a matrix.");
 inline constexpr rigExec::RigExecSchemaInfo kRecomputeNormals =
