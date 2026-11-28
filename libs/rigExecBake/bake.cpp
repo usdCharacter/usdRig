@@ -8,6 +8,7 @@
 #include "rigExecBake/staticCapture.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/api/moverRegistry.h"
+#include "rigExec/api/poseFrameReader.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecBinary/format.h"
 #include "rigExecBinary/manifest.h"
@@ -176,7 +177,7 @@ RigExecBakeToBinary(RigExecRigEvaluator &evaluator, const RigExecBakeOpts &opts,
         return Fail("the program rebuilt during the bake run at time " +
                     _FormatDouble(bakeTime, number, sizeof(number)));
     }
-    if (!pose.valid) {
+    if (!RigExecPoseFrameReader(pose).IsValid()) {
         return Fail("invalid generation at time " +
                     _FormatDouble(bakeTime, number, sizeof(number)));
     }
