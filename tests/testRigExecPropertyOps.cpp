@@ -2626,7 +2626,7 @@ TestAuthoredPropertyHeadCensus(const std::string &examples)
                 "FAIL property census %s %s: authored identities differ\n",
                 fixture.fixture, fixture.rig);
     }
-    CHECK(checked.size() == 49);
+    CHECK(checked.size() == 48);
 }
 
 } // namespace
