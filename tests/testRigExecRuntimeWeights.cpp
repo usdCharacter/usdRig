@@ -2408,13 +2408,24 @@ _TestVolumePlacementDrags(const std::string &stagePath)
         CHECK(entry);
         undragged[v] = entry ? entry->matrix : RrMat4d(1.0);
     }
-    // Each volume's VolumePlacement op step, by its label.
+    // Each volume's op step that stores its placement, by its label.
     int64_t placer[2] = {-1, -1};
     {
         std::unique_ptr<fb::RigExecWireFile> file;
         CHECK(RigExecFormatOpen(bytes.data(), bytes.size(), &file, &error));
         for (size_t s = 0; file && s < file->steps.size(); ++s) {
-            if (file->steps[s].kind != fb::StepKind::OpNode) {
+            if (file->steps[s].kind != fb::StepKind::OpNode || !file->opGraph) {
+                continue;
+            }
+            bool places = false;
+            for (const auto &output : file->opGraph->hostOutputs) {
+                places = places ||
+                         (output &&
+                          output->node == uint64_t(file->steps[s].object) &&
+                          output->target ==
+                              uint8_t(eval::OpOutputTarget::VolumePlacement));
+            }
+            if (!places) {
                 continue;
             }
             const std::string label = RigExecFormatStepLabel(*file, s);
