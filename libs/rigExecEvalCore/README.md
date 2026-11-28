@@ -35,8 +35,8 @@ its record into a `StepRef`, and no engine-identity flag or serialized
 record selects between paths.
 
 Kind ordinals come from `rigExecBinary/rigexec.fbs`, which declares its
-`StepKind` as `RigExecBakedStepKind` in the same order; `SnapshotFinals` (8)
-stays reserved. `StepKindName` reads the name from the generated schema, so a
+`StepKind` as `RigExecBakedStepKind` in the same order; an ordinal the
+schema does not name is not a step kind. `StepKindName` reads the name from the generated schema, so a
 kind is spelled once.
 
 EvalCore links only `rigExecGraph`. It uses the USD-free `rigExecMath` headers

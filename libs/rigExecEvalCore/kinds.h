@@ -18,16 +18,12 @@ namespace eval {
 /// The wire ordinal of a step; the same spelling the baked enum uses.
 using StepKind = RigExecWireStepKind;
 
-/// Every declared ordinal, the reserved one included.
+/// One past the last ordinal; an ordinal without a name is not a kind.
 constexpr std::size_t StepKindCount =
     static_cast<std::size_t>(fb::StepKind::OpChainTail) + 1;
 
 /// The kind's name, spelled by the schema the wire enum is generated from.
 const char *StepKindName(StepKind kind);
-
-/// The retired ordinals no step may declare: the wire reader refuses a file
-/// that holds one.
-bool IsReservedStepKind(StepKind kind);
 
 } // namespace eval
 } // namespace rigExec

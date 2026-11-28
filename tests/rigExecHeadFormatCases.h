@@ -1,10 +1,7 @@
 // Format-9 head ownership, reader binding and memo rejection cases.
 // Included after the USD-free format fixture helpers.
 
-static_assert(uint8_t(fb::StepKind::ReservedPropertyRevision) == 19 &&
-                  uint8_t(fb::StepKind::ReservedRestCompose) == 20 &&
-                  uint8_t(fb::StepKind::ReservedLadderCompose) == 21 &&
-                  uint8_t(fb::StepKind::SkinTopology) == 22 &&
+static_assert(uint8_t(fb::StepKind::SkinTopology) == 22 &&
                   uint8_t(fb::SlotDomain::Rest) == 27 &&
                   uint8_t(fb::SlotDomain::Ladder) == 28 &&
                   uint8_t(fb::SlotDomain::SkinTopology) == 29 &&
@@ -315,12 +312,6 @@ TestSpaceCheckpointDeclarations()
     bad = file;
     bad.steps[7].writes.clear();
     refuses(std::move(bad), "body SSA missing write SwitchFrame[0]");
-    bad = file;
-    bad.steps[7].kind = fb::StepKind::ReservedSpaceCheckpoint;
-    refuses(std::move(bad), "(ReservedSpaceCheckpoint");
-    bad = file;
-    bad.steps[6].kind = fb::StepKind::ReservedAvarInputs;
-    refuses(std::move(bad), "(ReservedAvarInputs");
 }
 
 RigExecWireFile

@@ -1736,64 +1736,6 @@ _TestSyntheticBuilders()
     std::printf("synthetic: %zu/%zu packets match, %zu weight frame(s)\n", ok,
                 expected.size(), frames.size());
 
-    // The reserved VolumePlacements step kind: Open refuses it by name.
-    if (const std::unique_ptr<fb::RigExecWireFile> retired =
-            RigExecTestUnpack(bytes)) {
-        const auto placement = std::find_if(
-            retired->steps.begin(), retired->steps.end(),
-            [](const auto &step) { return step.kind == fb::StepKind::OpNode; });
-        CHECK(placement != retired->steps.end());
-        if (placement == retired->steps.end())
-            return;
-        const size_t place = size_t(placement - retired->steps.begin());
-        const std::string label = RigExecFormatStepLabel(*retired, place);
-        retired->steps[place].kind = fb::StepKind::ReservedVolumePlacements;
-        const std::vector<uint8_t> packed = RigExecTestPackUnchecked(*retired);
-        std::string why;
-        const std::unique_ptr<RigExecRuntimeReader> refused =
-            RigExecRuntimeReader::Open(packed.data(), packed.size(), &why);
-        const std::string want = "invalid .rigexec: step " +
-                                 std::to_string(place) + " (" +
-                                 RigExecFormatStepLabel(*retired, place) +
-                                 "): the retired VolumePlacements step";
-        CHECK(label.rfind("OpNode ", 0) == 0);
-        CHECK(!refused && why == want);
-        if (refused || why != want) {
-            std::printf("  retired step open said '%s', expected '%s'\n",
-                        refused ? "(opened)" : why.c_str(), want.c_str());
-        }
-        std::printf("synthetic, retired VolumePlacements refused: %s\n",
-                    why.c_str());
-        const auto packet = std::find_if(
-            retired->steps.begin(), retired->steps.end(),
-            [&](const auto &step) {
-                return RigExecFormatStepLabel(
-                           *retired, size_t(&step - retired->steps.data()))
-                           .rfind("OpNode /w/", 0) == 0;
-            });
-        CHECK(packet != retired->steps.end());
-        if (packet == retired->steps.end())
-            return;
-        retired->steps[place].kind = fb::StepKind::OpNode;
-        const size_t at = size_t(packet - retired->steps.begin());
-        const std::string packetLabel = RigExecFormatStepLabel(*retired, at);
-        retired->steps[at].kind = fb::StepKind::ReservedWeightPacket;
-        const std::vector<uint8_t> repacked =
-            RigExecTestPackUnchecked(*retired);
-        const std::unique_ptr<RigExecRuntimeReader> refusedPacket =
-            RigExecRuntimeReader::Open(repacked.data(), repacked.size(), &why);
-        const std::string wantPacket = "invalid .rigexec: step " +
-                                       std::to_string(at) + " (" +
-                                       RigExecFormatStepLabel(*retired, at) +
-                                       "): the retired WeightPacket step";
-        CHECK(!refusedPacket && why == wantPacket);
-        if (refusedPacket || why != wantPacket)
-            std::printf("  retired packet step open said '%s', expected '%s' "
-                        "(was %s)\n",
-                        refusedPacket ? "(opened)" : why.c_str(),
-                        wantPacket.c_str(), packetLabel.c_str());
-    }
-
     // Each slot set as an input: the next run builds every packet that
     // reads one from the new value -- object 2's default (0.3 -> 0.6),
     // the combine over it (object 10), and object 11's signed and legacy

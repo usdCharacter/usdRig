@@ -116,50 +116,17 @@ enum SlotDomain : ubyte { Avars = 0, PoseBase, PoseFin, PosedM, FinalMatrix,
   /// of an op value a range chain member writes.
   OpValue, OpGroupValue }
 
-/// RigExecBakedStepKind, in the same order. SnapshotFinals (8) is reserved:
-/// never written, and Open refuses a file that holds one.
+/// RigExecBakedStepKind, in the same order; an ordinal with no name here is
+/// not a step kind.
 enum StepKind : ubyte {
-  /// Reserved. Open refuses it.
-  ReservedSolve = 1,
-  /// Reserved. Open refuses it.
-  ReservedSolverCommit,
-  /// Reserved. Open refuses it.
-  ReservedConstraint,
-  /// Reserved. Open refuses them.
-  ReservedCommitDelta, ReservedPropagateChunk, ReservedCommitApply,
-  /// Reserved. Open refuses it.
-  ReservedProviderMatrix, SnapshotFinals,
-  /// Reserved. Open refuses it.
-  ReservedPoseInterpolator,
-  /// Reserved. Open refuses it.
-  ReservedVolumePlacements,
-  /// Reserved. Open refuses it.
-  ReservedWeightPacket, InfluenceFold,
+  InfluenceFold = 12,
   RevisionStatic, RevisionChunk, RevisionFuse, ChainStatus,
-  /// Reserved. Open refuses it.
-  ReservedFrameMatrix = 18,
-  /// Reserved. Open refuses it.
-  ReservedPropertyRevision,
-  /// Reserved. Open refuses it.
-  ReservedRestCompose,
-  /// Reserved. Open refuses it.
-  ReservedLadderCompose, SkinTopology,
-  /// Reserved. Open refuses it.
-  ReservedWeightField,
-  /// Reserved. Open refuses it.
-  ReservedSpaceExpression, ChainInputs,
-  /// Reserved. Open refuses it.
-  ReservedAvarInputs,
-  /// Reserved. Open refuses it.
-  ReservedSpaceCheckpoint,
-  /// Reserved. Open refuses it.
-  ReservedProviderRefresh,
-  /// Reserved. Open refuses it.
-  ReservedOpGraph,
+  SkinTopology = 22,
+  ChainInputs = 25,
   /// Format 36: File.op_graph's nodes as steps: one node that does not run
   /// in ranges, a range chain's head, and one (segment, vertex group) of
   /// a range chain (part = segment * groups + group).
-  OpNode, OpChainHead, OpChainRange,
+  OpNode = 30, OpChainHead, OpChainRange,
   /// The epilogue of a point chain whose every revision runs as op chain
   /// members (object: the chain): its revisions' joins and its points.
   OpChainTail }
@@ -188,10 +155,9 @@ enum PathComponent : ubyte { X = 0, Y, Z, Heading, End }
 
 // Byte enums documented here and held in ubyte fields.
 
-/// RigExecRevisionOp. 10 and 11 are reserved and refused.
+/// RigExecRevisionOp; 10 and 11 are not ops.
 enum RevisionOp : ubyte { Matrix = 0, Skin, BlendShape, VolumeCorrect, Smooth,
-  Lattice, SurfaceProject, Ribbon, Wire, EmitGuidePoints, Reserved10,
-  Reserved11, RecomputeNormals, RecomputeExtent, DeltaMush, Wrinkle,
+  Lattice, SurfaceProject, Ribbon, Wire, EmitGuidePoints, RecomputeNormals = 12, RecomputeExtent, DeltaMush, Wrinkle,
   External, SurfaceProjector, ShaderDials }
 /// RigExecReadPhaseKind.
 enum ReadPhaseKind : ubyte { Base = 0, Preceding, Final, AtPrim }
@@ -1983,9 +1949,7 @@ table OpLookup {
   /// external_inputs, routed_inputs, then pose.provider_frame_inputs).
   /// 30 (format 43): the frames of pose commit `object` at version list
   /// `part`: 0 entering, 1 carry, 2 base carry, 3 current descendants, 4
-  /// closest, 5 descendant carry, 6 descendant base carry. 31 (formats
-  /// 43 to 63), a commit's candidates, is retired: they arrive from op
-  /// nodes (format 64).
+  /// closest, 5 descendant carry, 6 descendant base carry.
   /// 32 to 37 and 39 (format 47) read constraint commit `object`
   /// (OpConstraintRead, rigExecEvalCore/opSteps.h, in `read`): 32 its
   /// sources, `part` -1 all of them, else source `part`'s frame (`read`

@@ -57,8 +57,8 @@ source pass. It also refuses a read of a slot that no step running before
 the reader writes, except in the domains a run fills before any step (avars,
 property-chain results, chain bases and solver points), and a cluster graph
 that is not an acyclic quotient of the step graph. The retired `Snapshots`
-domain and `SnapshotFinals` step kind are refused outright, ahead of every
-rule about what a step of a given kind reads or writes. The rules live in
+domain is refused outright, ahead of every rule about what a step of a given
+kind reads or writes, and a kind ordinal the schema does not name is refused. The rules live in
 `rigExecBinary/stepGraph.h`, which the FlatBuffer validator shares.
 
 Array inputs (`int[]`, `float[]`, `double[]`, `float2[]` and `float3[]`

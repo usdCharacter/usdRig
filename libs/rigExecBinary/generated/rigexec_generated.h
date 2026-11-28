@@ -1164,55 +1164,16 @@ inline const char *EnumNameSlotDomain(SlotDomain e) {
   return EnumNamesSlotDomain()[index];
 }
 
-/// RigExecBakedStepKind, in the same order. SnapshotFinals (8) is reserved:
-/// never written, and Open refuses a file that holds one.
+/// RigExecBakedStepKind, in the same order; an ordinal with no name here is
+/// not a step kind.
 enum class StepKind : uint8_t {
-  /// Reserved. Open refuses it.
-  ReservedSolve = 1,
-  /// Reserved. Open refuses it.
-  ReservedSolverCommit = 2,
-  /// Reserved. Open refuses it.
-  ReservedConstraint = 3,
-  /// Reserved. Open refuses them.
-  ReservedCommitDelta = 4,
-  ReservedPropagateChunk = 5,
-  ReservedCommitApply = 6,
-  /// Reserved. Open refuses it.
-  ReservedProviderMatrix = 7,
-  SnapshotFinals = 8,
-  /// Reserved. Open refuses it.
-  ReservedPoseInterpolator = 9,
-  /// Reserved. Open refuses it.
-  ReservedVolumePlacements = 10,
-  /// Reserved. Open refuses it.
-  ReservedWeightPacket = 11,
   InfluenceFold = 12,
   RevisionStatic = 13,
   RevisionChunk = 14,
   RevisionFuse = 15,
   ChainStatus = 16,
-  /// Reserved. Open refuses it.
-  ReservedFrameMatrix = 18,
-  /// Reserved. Open refuses it.
-  ReservedPropertyRevision = 19,
-  /// Reserved. Open refuses it.
-  ReservedRestCompose = 20,
-  /// Reserved. Open refuses it.
-  ReservedLadderCompose = 21,
   SkinTopology = 22,
-  /// Reserved. Open refuses it.
-  ReservedWeightField = 23,
-  /// Reserved. Open refuses it.
-  ReservedSpaceExpression = 24,
   ChainInputs = 25,
-  /// Reserved. Open refuses it.
-  ReservedAvarInputs = 26,
-  /// Reserved. Open refuses it.
-  ReservedSpaceCheckpoint = 27,
-  /// Reserved. Open refuses it.
-  ReservedProviderRefresh = 28,
-  /// Reserved. Open refuses it.
-  ReservedOpGraph = 29,
   /// Format 36: File.op_graph's nodes as steps: one node that does not run
   /// in ranges, a range chain's head, and one (segment, vertex group) of
   /// a range chain (part = segment * groups + group).
@@ -1222,40 +1183,19 @@ enum class StepKind : uint8_t {
   /// The epilogue of a point chain whose every revision runs as op chain
   /// members (object: the chain): its revisions' joins and its points.
   OpChainTail = 33,
-  MIN = ReservedSolve,
+  MIN = InfluenceFold,
   MAX = OpChainTail
 };
 
-inline const StepKind (&EnumValuesStepKind())[32] {
+inline const StepKind (&EnumValuesStepKind())[11] {
   static const StepKind values[] = {
-    StepKind::ReservedSolve,
-    StepKind::ReservedSolverCommit,
-    StepKind::ReservedConstraint,
-    StepKind::ReservedCommitDelta,
-    StepKind::ReservedPropagateChunk,
-    StepKind::ReservedCommitApply,
-    StepKind::ReservedProviderMatrix,
-    StepKind::SnapshotFinals,
-    StepKind::ReservedPoseInterpolator,
-    StepKind::ReservedVolumePlacements,
-    StepKind::ReservedWeightPacket,
     StepKind::InfluenceFold,
     StepKind::RevisionStatic,
     StepKind::RevisionChunk,
     StepKind::RevisionFuse,
     StepKind::ChainStatus,
-    StepKind::ReservedFrameMatrix,
-    StepKind::ReservedPropertyRevision,
-    StepKind::ReservedRestCompose,
-    StepKind::ReservedLadderCompose,
     StepKind::SkinTopology,
-    StepKind::ReservedWeightField,
-    StepKind::ReservedSpaceExpression,
     StepKind::ChainInputs,
-    StepKind::ReservedAvarInputs,
-    StepKind::ReservedSpaceCheckpoint,
-    StepKind::ReservedProviderRefresh,
-    StepKind::ReservedOpGraph,
     StepKind::OpNode,
     StepKind::OpChainHead,
     StepKind::OpChainRange,
@@ -1265,36 +1205,25 @@ inline const StepKind (&EnumValuesStepKind())[32] {
 }
 
 inline const char * const *EnumNamesStepKind() {
-  static const char * const names[34] = {
-    "ReservedSolve",
-    "ReservedSolverCommit",
-    "ReservedConstraint",
-    "ReservedCommitDelta",
-    "ReservedPropagateChunk",
-    "ReservedCommitApply",
-    "ReservedProviderMatrix",
-    "SnapshotFinals",
-    "ReservedPoseInterpolator",
-    "ReservedVolumePlacements",
-    "ReservedWeightPacket",
+  static const char * const names[23] = {
     "InfluenceFold",
     "RevisionStatic",
     "RevisionChunk",
     "RevisionFuse",
     "ChainStatus",
     "",
-    "ReservedFrameMatrix",
-    "ReservedPropertyRevision",
-    "ReservedRestCompose",
-    "ReservedLadderCompose",
+    "",
+    "",
+    "",
+    "",
     "SkinTopology",
-    "ReservedWeightField",
-    "ReservedSpaceExpression",
+    "",
+    "",
     "ChainInputs",
-    "ReservedAvarInputs",
-    "ReservedSpaceCheckpoint",
-    "ReservedProviderRefresh",
-    "ReservedOpGraph",
+    "",
+    "",
+    "",
+    "",
     "OpNode",
     "OpChainHead",
     "OpChainRange",
@@ -1305,8 +1234,8 @@ inline const char * const *EnumNamesStepKind() {
 }
 
 inline const char *EnumNameStepKind(StepKind e) {
-  if (::flatbuffers::IsOutRange(e, StepKind::ReservedSolve, StepKind::OpChainTail)) return "";
-  const size_t index = static_cast<size_t>(e) - static_cast<size_t>(StepKind::ReservedSolve);
+  if (::flatbuffers::IsOutRange(e, StepKind::InfluenceFold, StepKind::OpChainTail)) return "";
+  const size_t index = static_cast<size_t>(e) - static_cast<size_t>(StepKind::InfluenceFold);
   return EnumNamesStepKind()[index];
 }
 
@@ -1577,7 +1506,7 @@ inline const char *EnumNamePathComponent(PathComponent e) {
   return EnumNamesPathComponent()[index];
 }
 
-/// RigExecRevisionOp. 10 and 11 are reserved and refused.
+/// RigExecRevisionOp; 10 and 11 are not ops.
 enum class RevisionOp : uint8_t {
   Matrix = 0,
   Skin = 1,
@@ -1589,8 +1518,6 @@ enum class RevisionOp : uint8_t {
   Ribbon = 7,
   Wire = 8,
   EmitGuidePoints = 9,
-  Reserved10 = 10,
-  Reserved11 = 11,
   RecomputeNormals = 12,
   RecomputeExtent = 13,
   DeltaMush = 14,
@@ -1602,7 +1529,7 @@ enum class RevisionOp : uint8_t {
   MAX = ShaderDials
 };
 
-inline const RevisionOp (&EnumValuesRevisionOp())[19] {
+inline const RevisionOp (&EnumValuesRevisionOp())[17] {
   static const RevisionOp values[] = {
     RevisionOp::Matrix,
     RevisionOp::Skin,
@@ -1614,8 +1541,6 @@ inline const RevisionOp (&EnumValuesRevisionOp())[19] {
     RevisionOp::Ribbon,
     RevisionOp::Wire,
     RevisionOp::EmitGuidePoints,
-    RevisionOp::Reserved10,
-    RevisionOp::Reserved11,
     RevisionOp::RecomputeNormals,
     RevisionOp::RecomputeExtent,
     RevisionOp::DeltaMush,
@@ -1639,8 +1564,8 @@ inline const char * const *EnumNamesRevisionOp() {
     "Ribbon",
     "Wire",
     "EmitGuidePoints",
-    "Reserved10",
-    "Reserved11",
+    "",
+    "",
     "RecomputeNormals",
     "RecomputeExtent",
     "DeltaMush",
@@ -22085,9 +22010,7 @@ struct OpLookup FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   /// external_inputs, routed_inputs, then pose.provider_frame_inputs).
   /// 30 (format 43): the frames of pose commit `object` at version list
   /// `part`: 0 entering, 1 carry, 2 base carry, 3 current descendants, 4
-  /// closest, 5 descendant carry, 6 descendant base carry. 31 (formats
-  /// 43 to 63), a commit's candidates, is retired: they arrive from op
-  /// nodes (format 64).
+  /// closest, 5 descendant carry, 6 descendant base carry.
   /// 32 to 37 and 39 (format 47) read constraint commit `object`
   /// (OpConstraintRead, rigExecEvalCore/opSteps.h, in `read`): 32 its
   /// sources, `part` -1 all of them, else source `part`'s frame (`read`
@@ -29606,35 +29529,14 @@ inline const ::flatbuffers::TypeTable *StepKindTypeTable() {
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::StepKindTypeTable
   };
-  static const int64_t values[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33 };
+  static const int64_t values[] = { 12, 13, 14, 15, 16, 22, 25, 30, 31, 32, 33 };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 32, type_codes, type_refs, nullptr, values, nullptr
+    ::flatbuffers::ST_ENUM, 11, type_codes, type_refs, nullptr, values, nullptr
   };
   return &tt;
 }
@@ -29767,15 +29669,14 @@ inline const ::flatbuffers::TypeTable *RevisionOpTypeTable() {
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::RevisionOpTypeTable
   };
+  static const int64_t values[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18 };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 19, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_ENUM, 17, type_codes, type_refs, nullptr, values, nullptr
   };
   return &tt;
 }

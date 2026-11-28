@@ -26,58 +26,13 @@ namespace {
     static_assert(uint8_t(RigExecBakedStepKind::name) ==                       \
                       uint8_t(RigExecWireStepKind::name),                      \
                   "wire step order drifted")
-static_assert(uint8_t(RigExecBakedStepKind::Solve) ==
-                  uint8_t(RigExecWireStepKind::ReservedSolve),
-              "wire step order drifted");
-static_assert(uint8_t(RigExecBakedStepKind::SolverCommit) ==
-                  uint8_t(RigExecWireStepKind::ReservedSolverCommit),
-              "wire step order drifted");
-static_assert(uint8_t(RigExecBakedStepKind::Constraint) ==
-                  uint8_t(RigExecWireStepKind::ReservedConstraint),
-              "wire step order drifted");
-static_assert(uint8_t(RigExecBakedStepKind::CommitDelta) ==
-                      uint8_t(RigExecWireStepKind::ReservedCommitDelta) &&
-                  uint8_t(RigExecBakedStepKind::PropagateChunk) ==
-                      uint8_t(RigExecWireStepKind::ReservedPropagateChunk) &&
-                  uint8_t(RigExecBakedStepKind::CommitApply) ==
-                      uint8_t(RigExecWireStepKind::ReservedCommitApply),
-              "wire step order drifted");
-static_assert(uint8_t(RigExecBakedStepKind::ProviderMatrix) ==
-                  uint8_t(RigExecWireStepKind::ReservedProviderMatrix),
-              "wire step order drifted");
-_RIGEXEC_BAKE_PIN_STEP(SnapshotFinals);
-static_assert(uint8_t(RigExecBakedStepKind::PoseInterpolator) ==
-                  uint8_t(RigExecWireStepKind::ReservedPoseInterpolator),
-              "wire step order drifted");
-static_assert(uint8_t(RigExecBakedStepKind::VolumePlacements) ==
-                  uint8_t(RigExecWireStepKind::ReservedVolumePlacements),
-              "wire step order drifted");
-static_assert(uint8_t(RigExecBakedStepKind::WeightPacket) ==
-                  uint8_t(RigExecWireStepKind::ReservedWeightPacket),
-              "wire step order drifted");
 _RIGEXEC_BAKE_PIN_STEP(InfluenceFold);
 _RIGEXEC_BAKE_PIN_STEP(RevisionStatic);
 _RIGEXEC_BAKE_PIN_STEP(RevisionChunk);
 _RIGEXEC_BAKE_PIN_STEP(RevisionFuse);
 _RIGEXEC_BAKE_PIN_STEP(ChainStatus);
-static_assert(uint8_t(RigExecBakedStepKind::FrameMatrix) ==
-                  uint8_t(RigExecWireStepKind::ReservedFrameMatrix),
-              "wire step order drifted");
-_RIGEXEC_BAKE_PIN_STEP(ReservedPropertyRevision);
-static_assert(uint8_t(RigExecBakedStepKind::RestCompose) ==
-                  uint8_t(RigExecWireStepKind::ReservedRestCompose),
-              "wire step order drifted");
-static_assert(uint8_t(RigExecBakedStepKind::LadderCompose) ==
-                  uint8_t(RigExecWireStepKind::ReservedLadderCompose),
-              "wire step order drifted");
 _RIGEXEC_BAKE_PIN_STEP(SkinTopology);
-static_assert(uint8_t(RigExecBakedStepKind::SpaceExpression) ==
-                  uint8_t(RigExecWireStepKind::ReservedSpaceExpression),
-              "wire step order drifted");
-static_assert(uint8_t(RigExecBakedStepKind::ProviderRefresh) ==
-                  uint8_t(RigExecWireStepKind::ReservedProviderRefresh),
-              "wire step order drifted");
-_RIGEXEC_BAKE_PIN_STEP(ReservedOpGraph);
+_RIGEXEC_BAKE_PIN_STEP(ChainInputs);
 _RIGEXEC_BAKE_PIN_STEP(OpNode);
 _RIGEXEC_BAKE_PIN_STEP(OpChainHead);
 _RIGEXEC_BAKE_PIN_STEP(OpChainRange);

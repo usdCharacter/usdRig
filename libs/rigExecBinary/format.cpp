@@ -510,6 +510,9 @@ _Has(const Table &table, int64_t index)
     return index >= 0 && uint64_t(index) < uint64_t(table.size());
 }
 
+// The category a solver's descriptor key names: RigExecBakedStepKind::Solve,
+// the identity its op nodes keep.
+constexpr int _kSolveCategory = 1;
 // The step rules, the step labels and the step graph's domain names cover
 // every kind and domain up to these; an appended one needs its own.
 static_assert(fb::StepKind::MAX == fb::StepKind::OpChainTail &&
@@ -1264,9 +1267,6 @@ private:
                                 _N(lookup->object) + " holds");
                 continue;
             }
-            if (lookup && lookup->source == 31)
-                return _Bad("op_graph.lookups: the retired commit candidates "
-                            "lookup");
             if (lookup && lookup->source == 30) {
                 if (!_f.pose ||
                     !_Has(_f.pose->commits, int64_t(lookup->object)) ||
@@ -1617,50 +1617,6 @@ private:
         const size_t coreTypes = manifest ? manifest->coreTypes.size() : 0;
         for (size_t i = 0; i < _f.steps.size(); ++i) {
             const fb::StepKind kind = _f.steps[i].kind;
-            if (kind == fb::StepKind::ReservedOpGraph)
-                return _Bad(_StepName(i) + ": the retired OpGraph step");
-            if (kind == fb::StepKind::ReservedPropertyRevision)
-                return _Bad(_StepName(i) +
-                            ": the retired PropertyRevision step");
-            if (kind == fb::StepKind::ReservedVolumePlacements)
-                return _Bad(_StepName(i) +
-                            ": the retired VolumePlacements step");
-            if (kind == fb::StepKind::ReservedWeightPacket)
-                return _Bad(_StepName(i) + ": the retired WeightPacket step");
-            if (kind == fb::StepKind::ReservedWeightField)
-                return _Bad(_StepName(i) + ": the retired WeightField step");
-            if (kind == fb::StepKind::ReservedProviderMatrix)
-                return _Bad(_StepName(i) + ": the retired ProviderMatrix step");
-            if (kind == fb::StepKind::ReservedFrameMatrix)
-                return _Bad(_StepName(i) + ": the retired FrameMatrix step");
-            if (kind == fb::StepKind::ReservedSolve)
-                return _Bad(_StepName(i) + ": the retired Solve step");
-            if (kind == fb::StepKind::ReservedSolverCommit)
-                return _Bad(_StepName(i) + ": the retired SolverCommit step");
-            if (kind == fb::StepKind::ReservedCommitDelta)
-                return _Bad(_StepName(i) + ": the retired CommitDelta step");
-            if (kind == fb::StepKind::ReservedPropagateChunk)
-                return _Bad(_StepName(i) + ": the retired PropagateChunk step");
-            if (kind == fb::StepKind::ReservedCommitApply)
-                return _Bad(_StepName(i) + ": the retired CommitApply step");
-            if (kind == fb::StepKind::ReservedProviderRefresh)
-                return _Bad(_StepName(i) +
-                            ": the retired ProviderRefresh step");
-            if (kind == fb::StepKind::ReservedSpaceExpression)
-                return _Bad(_StepName(i) +
-                            ": the retired SpaceExpression step");
-            if (kind == fb::StepKind::ReservedAvarInputs)
-                return _Bad(_StepName(i) + ": the retired AvarInputs step");
-            if (kind == fb::StepKind::ReservedSpaceCheckpoint)
-                return _Bad(_StepName(i) +
-                            ": the retired SpaceCheckpoint step");
-            if (kind == fb::StepKind::ReservedPoseInterpolator)
-                return _Bad(_StepName(i) +
-                            ": the retired PoseInterpolator step");
-            if (kind == fb::StepKind::ReservedRestCompose)
-                return _Bad(_StepName(i) + ": the retired RestCompose step");
-            if (kind == fb::StepKind::ReservedLadderCompose)
-                return _Bad(_StepName(i) + ": the retired LadderCompose step");
             const bool op = kind == fb::StepKind::OpNode ||
                             kind == fb::StepKind::OpChainHead ||
                             kind == fb::StepKind::OpChainRange;
@@ -3489,7 +3445,7 @@ private:
         for (size_t i = 0; i < _f.steps.size(); ++i) {
             const fb::RigExecWireStep &step = _f.steps[i];
             const std::string row = "steps[" + _N(i) + "]";
-            if (step.kind > fb::StepKind::MAX) {
+            if (!*fb::EnumNameStepKind(step.kind)) {
                 return _Bad(row + ": kind out of range");
             }
             if (!_Indices(step.overrideInputs, _overrideCount, false, row,
@@ -3505,52 +3461,8 @@ private:
                 }
             }
         }
-        // The reserved values ahead of every rule on what a step of a kind
-        // reads or writes, so a retired step is named as one rather than
-        // by the rule its kind breaks.
-        const std::string reserved =
-            RigExecStepGraphReservedError(_f.steps, _GraphRange);
-        if (!reserved.empty()) {
-            return _Bad(reserved);
-        }
         for (size_t i = 0; i < _f.steps.size(); ++i) {
             const fb::RigExecWireStep &step = _f.steps[i];
-            if (step.kind == fb::StepKind::ReservedWeightPacket)
-                return _Bad(_StepName(i) + ": the retired WeightPacket step");
-            if (step.kind == fb::StepKind::ReservedProviderMatrix)
-                return _Bad(_StepName(i) + ": the retired ProviderMatrix step");
-            if (step.kind == fb::StepKind::ReservedFrameMatrix)
-                return _Bad(_StepName(i) + ": the retired FrameMatrix step");
-            if (step.kind == fb::StepKind::ReservedSolve)
-                return _Bad(_StepName(i) + ": the retired Solve step");
-            if (step.kind == fb::StepKind::ReservedSolverCommit)
-                return _Bad(_StepName(i) + ": the retired SolverCommit step");
-            if (step.kind == fb::StepKind::ReservedCommitDelta)
-                return _Bad(_StepName(i) + ": the retired CommitDelta step");
-            if (step.kind == fb::StepKind::ReservedPropagateChunk)
-                return _Bad(_StepName(i) + ": the retired PropagateChunk step");
-            if (step.kind == fb::StepKind::ReservedCommitApply)
-                return _Bad(_StepName(i) + ": the retired CommitApply step");
-            if (step.kind == fb::StepKind::ReservedProviderRefresh)
-                return _Bad(_StepName(i) +
-                            ": the retired ProviderRefresh step");
-            if (step.kind == fb::StepKind::ReservedConstraint)
-                return _Bad(_StepName(i) + ": the retired Constraint step");
-            if (step.kind == fb::StepKind::ReservedSpaceExpression)
-                return _Bad(_StepName(i) +
-                            ": the retired SpaceExpression step");
-            if (step.kind == fb::StepKind::ReservedAvarInputs)
-                return _Bad(_StepName(i) + ": the retired AvarInputs step");
-            if (step.kind == fb::StepKind::ReservedSpaceCheckpoint)
-                return _Bad(_StepName(i) +
-                            ": the retired SpaceCheckpoint step");
-            if (step.kind == fb::StepKind::ReservedPoseInterpolator)
-                return _Bad(_StepName(i) +
-                            ": the retired PoseInterpolator step");
-            if (step.kind == fb::StepKind::ReservedRestCompose)
-                return _Bad(_StepName(i) + ": the retired RestCompose step");
-            if (step.kind == fb::StepKind::ReservedLadderCompose)
-                return _Bad(_StepName(i) + ": the retired LadderCompose step");
             if (!_SpaceOp(i))
                 return false;
             if (const int64_t object = _PacketObjectOf(step); object >= 0) {
@@ -3572,9 +3484,6 @@ private:
                                 _N(object));
                 continue;
             }
-            if (step.kind == fb::StepKind::ReservedVolumePlacements)
-                return _Bad(_StepName(i) +
-                            ": the retired VolumePlacements step");
             if (_PlacementSlotOf(step) >= 0) {
                 if (!_VolumePlacement(i, _placementBase[size_t(step.object)]
                                              ? &basePlacer
@@ -3860,8 +3769,8 @@ private:
             const auto &solver = solvers[i];
             if (!solver.solveDescriptorKey.empty()) {
                 const std::string prefix =
-                    RigExecFormatPathText(_f, solver.path) + "/category:" +
-                    std::to_string(int(fb::StepKind::ReservedSolve)) + "/";
+                    RigExecFormatPathText(_f, solver.path) +
+                    "/category:" + std::to_string(_kSolveCategory) + "/";
                 if (solver.solveDescriptorKey.compare(0, prefix.size(),
                                                       prefix) != 0 ||
                     !solverKeys.emplace(solver.solveDescriptorKey, i).second)
@@ -6128,8 +6037,7 @@ private:
             const auto &step = _f.steps[i];
             const bool helper = _FieldOf(step) >= 0 || _AnswerOf(step) >= 0 ||
                                 _ProviderOpOf(step) >= 0;
-            const bool required = step.kind != K::SnapshotFinals &&
-                                  !prep(step) && _AvarSlotOf(step) < 0 &&
+            const bool required = !prep(step) && _AvarSlotOf(step) < 0 &&
                                   !(helper && ancestors.count(i));
             size_t count = 0;
             for (const auto &range : step.reads)
@@ -8756,11 +8664,8 @@ private:
     bool _Revision(const fb::RigExecWireRevision &r, bool derived,
                    const std::string &row, size_t id)
     {
-        if (r.op > uint8_t(fb::RevisionOp::MAX) ||
-            r.op == uint8_t(fb::RevisionOp::Reserved10) ||
-            r.op == uint8_t(fb::RevisionOp::Reserved11)) {
-            return _Bad(row + ": revision op " + _N(r.op) +
-                        " is reserved or unknown");
+        if (!*fb::EnumNameRevisionOp(fb::RevisionOp(r.op))) {
+            return _Bad(row + ": revision op " + _N(r.op) + " is unknown");
         }
         if (!_PathId(r.moverPath, _AnyPath, row, "mover_path") ||
             !_PathId(r.target, _AnyPath, row, "target") ||
@@ -11077,28 +10982,6 @@ const char *
 _StepKindName(fb::StepKind kind)
 {
     switch (kind) {
-    case fb::StepKind::ReservedSolve:
-        return "Solve";
-    case fb::StepKind::ReservedSolverCommit:
-        return "ReservedSolverCommit";
-    case fb::StepKind::ReservedConstraint:
-        return "ReservedConstraint";
-    case fb::StepKind::ReservedCommitDelta:
-        return "ReservedCommitDelta";
-    case fb::StepKind::ReservedPropagateChunk:
-        return "ReservedPropagateChunk";
-    case fb::StepKind::ReservedCommitApply:
-        return "ReservedCommitApply";
-    case fb::StepKind::ReservedProviderMatrix:
-        return "ReservedProviderMatrix";
-    case fb::StepKind::SnapshotFinals:
-        return "SnapshotFinals";
-    case fb::StepKind::ReservedPoseInterpolator:
-        return "ReservedPoseInterpolator";
-    case fb::StepKind::ReservedVolumePlacements:
-        return "ReservedVolumePlacements";
-    case fb::StepKind::ReservedWeightPacket:
-        return "ReservedWeightPacket";
     case fb::StepKind::InfluenceFold:
         return "InfluenceFold";
     case fb::StepKind::RevisionStatic:
@@ -11109,30 +10992,10 @@ _StepKindName(fb::StepKind kind)
         return "RevisionFuse";
     case fb::StepKind::ChainStatus:
         return "ChainStatus";
-    case fb::StepKind::ReservedFrameMatrix:
-        return "ReservedFrameMatrix";
-    case fb::StepKind::ReservedPropertyRevision:
-        return "ReservedPropertyRevision";
-    case fb::StepKind::ReservedRestCompose:
-        return "ReservedRestCompose";
-    case fb::StepKind::ReservedLadderCompose:
-        return "ReservedLadderCompose";
     case fb::StepKind::SkinTopology:
         return "SkinTopology";
-    case fb::StepKind::ReservedWeightField:
-        return "ReservedWeightField";
-    case fb::StepKind::ReservedSpaceExpression:
-        return "ReservedSpaceExpression";
     case fb::StepKind::ChainInputs:
         return "ChainInputs";
-    case fb::StepKind::ReservedAvarInputs:
-        return "ReservedAvarInputs";
-    case fb::StepKind::ReservedSpaceCheckpoint:
-        return "ReservedSpaceCheckpoint";
-    case fb::StepKind::ReservedProviderRefresh:
-        return "ReservedProviderRefresh";
-    case fb::StepKind::ReservedOpGraph:
-        return "ReservedOpGraph";
     case fb::StepKind::OpNode:
         return "OpNode";
     case fb::StepKind::OpChainHead:
@@ -11159,37 +11022,6 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
     const fb::RigExecWireDomainGeometry *geometry = file.geometry.get();
     const int32_t object = step.object;
     switch (step.kind) {
-    case fb::StepKind::ReservedSolve:
-        if (!pose || !_Has(pose->solvers, object)) {
-            return false;
-        }
-        *out = text(pose->solvers[size_t(object)].path);
-        return true;
-    case fb::StepKind::ReservedSolverCommit:
-    case fb::StepKind::ReservedCommitDelta:
-    case fb::StepKind::ReservedPropagateChunk:
-    case fb::StepKind::ReservedCommitApply:
-        return false;
-    case fb::StepKind::ReservedConstraint:
-        return false;
-    case fb::StepKind::ReservedProviderMatrix:
-        return false;
-    case fb::StepKind::SnapshotFinals:
-        *out = "every provider";
-        return true;
-    case fb::StepKind::ReservedPropertyRevision:
-        return false;
-    case fb::StepKind::ReservedRestCompose:
-        return false;
-    case fb::StepKind::ReservedLadderCompose:
-        return false;
-    case fb::StepKind::ReservedSpaceCheckpoint:
-        return false;
-    case fb::StepKind::ReservedProviderRefresh:
-    case fb::StepKind::ReservedSpaceExpression:
-        return false;
-    case fb::StepKind::ReservedOpGraph:
-        return false;
     case fb::StepKind::OpNode: {
         if (!file.opGraph || !_Has(file.opGraph->nodes, object))
             return false;
@@ -11379,8 +11211,6 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
             return false;
         *out = "op chain " + std::to_string(object);
         return true;
-    case fb::StepKind::ReservedWeightField:
-        return false;
     case fb::StepKind::SkinTopology: {
         if (!geometry || object < 0)
             return false;
@@ -11410,14 +11240,6 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
         }
         return true;
     }
-    case fb::StepKind::ReservedFrameMatrix:
-        return false;
-    case fb::StepKind::ReservedPoseInterpolator:
-        return false;
-    case fb::StepKind::ReservedVolumePlacements:
-        return false;
-    case fb::StepKind::ReservedWeightPacket:
-        return false;
     case fb::StepKind::InfluenceFold:
     case fb::StepKind::RevisionStatic:
     case fb::StepKind::RevisionChunk:

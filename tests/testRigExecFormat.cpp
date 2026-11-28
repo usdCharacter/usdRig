@@ -8,7 +8,7 @@
 // survives every single-byte flip, vtable flips and many random multi-byte
 // corruptions; writing is deterministic; the validator refuses a smoke set of
 // rule violations, a step or cluster graph playback could not walk, the retired
-// snapshot step and domain, space switches out of resolution order,
+// snapshot domain, space switches out of resolution order,
 // VolumePlacement op steps that do not place one volume each, a failed plugin
 // assembly holding frame bytes, and a presentation without its identifier,
 // orders listed inputs as their composed texts, and handles a path tree 100000
@@ -721,7 +721,7 @@ _DeclareFixtureStageFrames(RigExecWireFile &f)
                           output->target == 52);
         const bool helper = field || answer;
         if (prep(step) || _IsAvarStep(f, step) ||
-            step.kind == K::SnapshotFinals || (helper && ancestors.count(i)))
+            (helper && ancestors.count(i)))
             continue;
         if (std::none_of(
                 step.reads.begin(), step.reads.end(), [](const auto &range) {
@@ -2171,9 +2171,7 @@ TestValidationSmoke()
     expect("array weights", "weights",
            [](F &f) { f.pose->constraintArrays[0].weights.pop_back(); });
     // Revisions and the dense indices.
-    expect("reserved op", "reserved",
-           [](F &f) { f.geometry->chains[0].revisions[0].op = 10; });
-    expect("unknown op", "reserved or unknown",
+    expect("unknown op", "is unknown",
            [](F &f) { f.geometry->chains[0].revisions[0].op = 19; });
     expect("revision index", "revision_index",
            [](F &f) { f.geometry->revisionIndex[0].second = 1; });
@@ -2516,10 +2514,7 @@ TestStepGraph()
         }
     }
     // The reserved values: the retired snapshot store is no source any
-    // more, and neither its domain nor its step may appear at all.
-    const auto finals = [](F &f) {
-        _RegionStep(f, 2).kind = fb::StepKind::SnapshotFinals;
-    };
+    // more, and its domain may not appear at all.
     expect("Snapshots read", "step 3 declares the retired Snapshots domain",
            [](F &f) {
                _RegionStep(f, 3).reads.push_back(
@@ -2535,10 +2530,6 @@ TestStepGraph()
                _RegionStep(f, 0).reads.push_back(
                    fb::SlotRange(fb::SlotDomain::Snapshots, 0, 0));
            });
-    expect("SnapshotFinals step", "step 2 is a retired SnapshotFinals step",
-           finals);
-    expectOpen("SnapshotFinals step", "step 2 is a retired SnapshotFinals step",
-               finals);
     std::printf("step graph: %d violations refused\n", cases);
 }
 
@@ -3157,9 +3148,6 @@ TestOpLookupOwners()
     expect("commit versions on a placement node",
            "reads a commit its node does not write back",
            [&](F &f) { look(f, place, 30, 0, 0); });
-    expect("the retired commit candidates lookup",
-           "the retired commit candidates lookup",
-           [&](F &f) { look(f, place, 31, 0, 0); });
     expect("a solver input on a placement node",
            "reads a solver its node does not run",
            [&](F &f) { look(f, place, 60, 0, 0); });
@@ -3203,8 +3191,7 @@ TestOpLookupOwners()
 }
 
 /// One VolumePlacement op step per volume slot and phase, each placing its
-/// own slot alone: the form is accepted and round-trips; the retired step
-/// kind, a node of a slot that is no volume, a pose lookup of no frame or of
+/// own slot alone: the form is accepted and round-trips; a node of a slot that is no volume, a pose lookup of no frame or of
 /// a version the step does not declare, a write other than its own
 /// WeightFrames slot, a second step of one volume, a volume with no step,
 /// another kind writing WeightFrames and a reader of a placement ahead of
@@ -3245,23 +3232,9 @@ TestVolumePlacementSteps()
                         ok ? "(accepted)" : why.c_str(), text.c_str());
         }
     };
-    const auto retiredKind = [](F &f) {
-        _RegionStep(f, 1).kind = fb::StepKind::ReservedVolumePlacements;
-    };
     const std::string node = std::to_string(_RegionStep(valid, 1).object);
     const size_t output = valid.opGraph->hostOutputs.size() - 2;
     const size_t lookup = valid.opGraph->lookups.size() - 2;
-    const std::string retired = "step 1 (ReservedVolumePlacements " + node +
-                                "): the retired VolumePlacements step";
-    expect("the retired step kind", retired, retiredKind);
-    {
-        _context = "volume placements open: the retired step kind";
-        ++cases;
-        F file = _VolumeFile();
-        retiredKind(file);
-        CHECK(!_Open(_PackUnchecked(file), &why) &&
-              why == "invalid .rigexec: " + _RegionDiagnostic(file, retired));
-    }
     expect("no volume slot",
            "op_graph.host_outputs: node " + node +
                " places slot 1, which is no volume slot",
@@ -3307,11 +3280,6 @@ TestVolumePlacementSteps()
     expect("a volume with no step",
            "volume slot 1 (/Rig/Slot0) has no VolumePlacement op step",
            [](F &f) { f.constants->noScaleAvars[1] = 1; });
-    // A retired kind is named as one ahead of the WeightFrames rule its
-    // write would break.
-    expect("a placement step of the retired kind",
-           "step 1 is a retired SnapshotFinals step",
-           [](F &f) { _RegionStep(f, 1).kind = fb::StepKind::SnapshotFinals; });
     expect("a weight packet writing WeightFrames",
            "step 3 (OpNode /Rig/W) writes other than the WeightPacket of "
            "weight object 0",
@@ -3320,80 +3288,6 @@ TestVolumePlacementSteps()
                packet.writes.push_back(
                    fb::SlotRange(fb::SlotDomain::WeightFrames, 0, 1));
                _AppendStep(f, std::move(packet));
-           });
-    expect("a retired weight packet step",
-           "step 3 (ReservedWeightPacket 0): the retired WeightPacket step",
-           [](F &f) {
-               fb::RigExecWireStep packet;
-               packet.kind = fb::StepKind::ReservedWeightPacket;
-               packet.object = 0;
-               packet.writes = {
-                   fb::SlotRange(fb::SlotDomain::WeightPacket, 0, 1)};
-               _AppendStep(f, std::move(packet));
-           });
-    expect("a retired space expression step",
-           "step 3 (ReservedSpaceExpression 0): the retired SpaceExpression "
-           "step",
-           [](F &f) {
-               fb::RigExecWireStep space;
-               space.kind = fb::StepKind::ReservedSpaceExpression;
-               space.object = 0;
-               _AppendStep(f, std::move(space));
-           });
-    expect("a retired provider matrix step",
-           "step 3 (ReservedProviderMatrix 0): the retired ProviderMatrix step",
-           [](F &f) {
-               fb::RigExecWireStep matrix;
-               matrix.kind = fb::StepKind::ReservedProviderMatrix;
-               matrix.object = 0;
-               _AppendStep(f, std::move(matrix));
-           });
-    expect("a retired frame matrix step",
-           "step 3 (ReservedFrameMatrix 0): the retired FrameMatrix step",
-           [](F &f) {
-               fb::RigExecWireStep matrix;
-               matrix.kind = fb::StepKind::ReservedFrameMatrix;
-               matrix.object = 0;
-               _AppendStep(f, std::move(matrix));
-           });
-    expect("a retired solve step",
-           "step 3 (Solve /Rig/Ctl): the retired Solve step", [](F &f) {
-               fb::RigExecWireStep solve;
-               solve.kind = fb::StepKind::ReservedSolve;
-               solve.object = 0;
-               _AppendStep(f, std::move(solve));
-           });
-    expect("a retired solver commit step",
-           "step 3 (ReservedSolverCommit 0): the retired SolverCommit step",
-           [](F &f) {
-               fb::RigExecWireStep commit;
-               commit.kind = fb::StepKind::ReservedSolverCommit;
-               commit.object = 0;
-               _AppendStep(f, std::move(commit));
-           });
-    expect("a retired commit delta step",
-           "step 3 (ReservedCommitDelta 0): the retired CommitDelta step",
-           [](F &f) {
-               fb::RigExecWireStep commit;
-               commit.kind = fb::StepKind::ReservedCommitDelta;
-               commit.object = 0;
-               _AppendStep(f, std::move(commit));
-           });
-    expect("a retired propagate chunk step",
-           "step 3 (ReservedPropagateChunk 0): the retired PropagateChunk step",
-           [](F &f) {
-               fb::RigExecWireStep commit;
-               commit.kind = fb::StepKind::ReservedPropagateChunk;
-               commit.object = 0;
-               _AppendStep(f, std::move(commit));
-           });
-    expect("a retired commit apply step",
-           "step 3 (ReservedCommitApply 0): the retired CommitApply step",
-           [](F &f) {
-               fb::RigExecWireStep commit;
-               commit.kind = fb::StepKind::ReservedCommitApply;
-               commit.object = 0;
-               _AppendStep(f, std::move(commit));
            });
 
     // A reader of a volume's placement: after its step it reads what the
@@ -3465,32 +3359,11 @@ TestStepLabels()
             }
         };
     using fb::StepKind;
-    label("ReservedVolumePlacements 0", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::ReservedVolumePlacements;
-        _RegionStep(f, 0).object = 0;
-    });
-    label("Solve /Rig/Ctl", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::ReservedSolve;
-    });
-    label("ReservedConstraint 0", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::ReservedConstraint;
-        _RegionStep(f, 0).object = 0;
-    });
     label("OpNode /Rig/Ctl final", [](RigExecWireFile &f) {
         _RegionStep(f, 0) = _SpaceStep(f, "ProviderMatrix", 20, 0);
     });
     label("OpNode /Rig/Ctl base", [](RigExecWireFile &f) {
         _RegionStep(f, 0) = _SpaceStep(f, "ProviderMatrix", 21, 0);
-    });
-    label("ReservedProviderMatrix 0", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::ReservedProviderMatrix;
-        _RegionStep(f, 0).object = 0;
-    });
-    label("SnapshotFinals every provider", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::SnapshotFinals;
-    });
-    label("ReservedPoseInterpolator 0", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::ReservedPoseInterpolator;
     });
     label("RevisionFuse /Rig/Mover", [](RigExecWireFile &f) {
         _RegionStep(f, 0).kind = StepKind::RevisionFuse;
@@ -3510,10 +3383,6 @@ TestStepLabels()
         f.pose->frameRecords = {fb::FrameRecord(0, 0, 0, -1, 1, _pMover)};
     };
     label("OpNode /Rig/Ctl after /Rig/Mover", record);
-    label("ReservedFrameMatrix 1", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::ReservedFrameMatrix;
-        _RegionStep(f, 0).object = 1;
-    });
     label("OpNode slot 4 after /Rig/Mover", [](RigExecWireFile &f) {
         _RegionStep(f, 0) = _SpaceStep(f, "FrameMatrix", 22, 0);
         f.pose->frameRecords = {fb::FrameRecord(4, 0, -1, 0, 1, _pMover)};
@@ -3765,20 +3634,6 @@ TestPhaseTables()
         laterCommit(file);
         accepted("record before a later commit", file);
     }
-    // The Constraint step is retired.
-    {
-        _context = "phase tables: a Constraint step";
-        F file = _RecordFile();
-        _RegionStep(file, 1).kind = fb::StepKind::ReservedConstraint;
-        _RegionStep(file, 1).object = 0;
-        why.clear();
-        const bool ok = RigExecFormatValidate(file, &why);
-        const std::string want = ": the retired Constraint step";
-        CHECK(!ok && why.find(want) != std::string::npos);
-        if (ok || why.find(want) == std::string::npos)
-            std::printf("  got '%s', expected '%s'\n",
-                        ok ? "(accepted)" : why.c_str(), want.c_str());
-    }
     // A non-final version: the binding reads what revision 0's fuse, step
     // 6, left (version 1), through RevisionDone[0] and ChainDirty[0].
     const auto version = [](F &f) {
@@ -3978,12 +3833,6 @@ TestPhaseTables()
            record([&](F &f) {
                composeVersion(f);
                _DropStep(f, 1);
-           }));
-    // A retired kind is named as one ahead of the frame-record rule a
-    // commit missing its first step would break.
-    expect("a commit step of the retired kind",
-           "step 1 is a retired SnapshotFinals step", record([](F &f) {
-               _RegionStep(f, 1).kind = fb::StepKind::SnapshotFinals;
            }));
     expect("another kind writing FrameMatrix",
            "step 1 (OpNode /Rig/Ctl) writes FrameMatrix, which only a "
@@ -6687,7 +6536,7 @@ _VtableBytes(const uint8_t *base, const uint8_t *table)
 /// The corruptions the format names, each made to the rich file and handed
 /// to Open (the identifier, the old container and other versions are
 /// TestOpenRefusals'): a truncated tail, refused at every length that
-/// cuts more than trailing padding; a reserved revision op, a walk past
+/// cuts more than trailing padding; an unknown revision op, a walk past
 /// the slots, a constant of another tag than its read, a cluster past the
 /// clusters in a cone list, a path node whose parent follows it, and
 /// topology counts that do not sum to the kept entries, each refused
@@ -6744,8 +6593,8 @@ TestCorruptionList()
         CHECK(named);
         ++cases;
     };
-    refused("op 10", "reserved",
-            [](F &f) { f.geometry->chains[0].revisions[0].op = 10; });
+    refused("unknown op", "is unknown",
+            [](F &f) { f.geometry->chains[0].revisions[0].op = 19; });
     refused("walk out of range", "walk[0]",
             [](F &f) { f.pose->solvers[0].bend->walk = {7}; });
     refused("constant tag", "constant",
@@ -6912,8 +6761,7 @@ TestSolverSemanticMetadataRefusals()
         solver.restSlots.clear();
         solver.solveDescriptorKey =
             RigExecFormatPathText(excluded, solver.path) +
-            "/category:" + std::to_string(int(fb::StepKind::ReservedSolve)) +
-            "/fixture";
+            "/category:1/fixture";
     }
     fb::RigExecWireSolverRelationshipRequirement dependency;
     dependency.port = "rigExec:controls";

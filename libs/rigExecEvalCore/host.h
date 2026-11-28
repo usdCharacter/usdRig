@@ -88,9 +88,7 @@ struct IsBoundHost<
 //            Range and Whole give the same bits however the slices fall;
 //            order-dependent sums stay outside the runner.
 
-// StepRef::kind is a StepKind ordinal from kinds.h, never a new opcode; the
-// reserved SnapshotFinals ordinal (8) stays refused by the wire reader, and
-// the slot domain Snapshots (25) stays as the schema declares it.
+// StepRef::kind is a StepKind ordinal from kinds.h, never a new opcode.
 // StepRef::slot binds the graph output the step already writes.
 //
 // An outcome is the step's own decision, mapped by the adapter:

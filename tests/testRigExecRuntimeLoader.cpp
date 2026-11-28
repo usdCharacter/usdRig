@@ -9,7 +9,7 @@
 // declare them. The phase fixtures under tests/fixtures (frame records, solver
 // records, per-volume placements) bake at time 1 with every label matching, and
 // refuse frame records and record lists out of range, out of order or
-// undeclared, the retired snapshot domain and step, the whole-map placement, a
+// undeclared, the retired snapshot domain, the whole-map placement, a
 // placement of a slot that is no volume, and the previous format version with
 // its re-export message. Skin layouts the sparse form cannot hold are stored
 // raw, with their authored arrays, and play back as live baked runs them; Open
@@ -862,12 +862,8 @@ static int versionRefusals = 0;
 
 // The retired values and forms edited into a real bake, each refused by
 // Open in the step graph's or the step rules' words: a Snapshots read; a
-// step of the SnapshotFinals kind, named as retired even where it stands
-// in for a commit's first step or a volume placement's op step, whose own
-// rules would otherwise refuse the file first; a step of the reserved
-// VolumePlacements kind and a placement node storing a slot that is no
-// volume; and the format version before the oldest readable one, refused
-// with its re-export message.
+// placement node storing a slot that is no volume; and the format version
+// before the oldest readable one, refused with its re-export message.
 static int64_t
 _PlacementOutput(const fb::RigExecWireFile &file,
                  const fb::RigExecWireStep &step)
@@ -897,77 +893,7 @@ _TestRetiredRefusals(const std::string &name, const std::vector<uint8_t> &bytes)
     _ExpectShownRefusal(name, "Snapshots read", bytes, snapshots,
                         "step " + std::to_string(last) +
                             " declares the retired Snapshots domain");
-    // A chain's status step: no other rule reads its kind.
-    int64_t status = -1;
-    for (size_t s = 0; s < file->steps.size() && status < 0; ++s) {
-        if (file->steps[s].kind == fb::StepKind::ChainStatus ||
-            file->steps[s].kind == fb::StepKind::OpChainTail) {
-            status = int64_t(s);
-        }
-    }
-    CHECK(status >= 0);
-    if (status >= 0) {
-        _ExpectShownRefusal(
-            name, "SnapshotFinals step", bytes,
-            [&](fb::RigExecWireFile *edited) {
-                edited->steps[size_t(status)].kind =
-                    fb::StepKind::SnapshotFinals;
-            },
-            "step " + std::to_string(status) +
-                " is a retired SnapshotFinals step");
-    }
-    reservedRefusals += status >= 0 ? 2 : 1;
-    // The first step of the first commit and the first volume placement's
-    // op step, relabelled.
-    for (const bool commit : {true, false}) {
-        int64_t at = -1;
-        for (size_t s = 0; s < file->steps.size() && at < 0; ++s) {
-            const fb::StepKind kind = file->steps[s].kind;
-            if (commit ? _CommitOf(*file, file->steps[s]) >= 0
-                       : _PlacementOutput(*file, file->steps[s]) >= 0) {
-                at = int64_t(s);
-            }
-        }
-        if (at < 0) {
-            continue;
-        }
-        _ExpectShownRefusal(
-            name,
-            commit ? "SnapshotFinals for a commit step"
-                   : "SnapshotFinals for a placement step",
-            bytes,
-            [&](fb::RigExecWireFile *edited) {
-                edited->steps[size_t(at)].kind = fb::StepKind::SnapshotFinals;
-            },
-            "step " + std::to_string(at) + " is a retired SnapshotFinals step");
-        ++reservedRefusals;
-    }
-    // A constraint's op arm relabelled as the retired Constraint step.
-    int64_t arm = -1;
-    uint32_t solved = 0;
-    for (size_t s = 0; file->opGraph && s < file->steps.size() && arm < 0;
-         ++s) {
-        if (file->steps[s].kind != fb::StepKind::OpNode)
-            continue;
-        for (const auto &output : file->opGraph->hostOutputs)
-            if (output && output->target == 35 &&
-                output->node == uint64_t(file->steps[s].object)) {
-                arm = int64_t(s);
-                solved = output->object;
-                break;
-            }
-    }
-    if (arm >= 0) {
-        const auto relabel = [&](fb::RigExecWireFile *edited) {
-            edited->steps[size_t(arm)].kind = fb::StepKind::ReservedConstraint;
-            edited->steps[size_t(arm)].object = int32_t(solved);
-        };
-        _ExpectShownRefusal(name, "a constraint's op arm as a Constraint step",
-                            bytes, relabel,
-                            _EditedStepName(bytes, relabel, size_t(arm)) +
-                                ": the retired Constraint step");
-        ++reservedRefusals;
-    }
+    ++reservedRefusals;
 
     // The format version before the oldest readable one.
     const uint32_t previous = RigExecFormatOldestReadable - 1;
@@ -987,8 +913,7 @@ _TestRetiredRefusals(const std::string &name, const std::vector<uint8_t> &bytes)
     }
     ++versionRefusals;
 
-    // The first volume placement's op step, of the reserved kind, and its
-    // node storing a slot that is no volume.
+    // The first volume placement's op node storing a slot that is no volume.
     int64_t place = -1;
     for (size_t s = 0; s < file->steps.size() && place < 0; ++s) {
         if (_PlacementOutput(*file, file->steps[s]) >= 0) {
@@ -1000,14 +925,6 @@ _TestRetiredRefusals(const std::string &name, const std::vector<uint8_t> &bytes)
     if (place < 0 || plain == volumes.end()) {
         return;
     }
-    const auto retiredKind = [&](fb::RigExecWireFile *edited) {
-        edited->steps[size_t(place)].kind =
-            fb::StepKind::ReservedVolumePlacements;
-    };
-    _ExpectShownRefusal(name, "retired VolumePlacements step", bytes,
-                        retiredKind,
-                        _EditedStepName(bytes, retiredKind, size_t(place)) +
-                            ": the retired VolumePlacements step");
     const int32_t slot = int32_t(plain - volumes.begin());
     const size_t output =
         size_t(_PlacementOutput(*file, file->steps[size_t(place)]));
@@ -1019,7 +936,7 @@ _TestRetiredRefusals(const std::string &name, const std::vector<uint8_t> &bytes)
                             std::to_string(file->steps[size_t(place)].object) +
                             " places slot " + std::to_string(slot) +
                             ", which is no volume slot");
-    volumeRefusals += 2;
+    ++volumeRefusals;
 }
 
 static int pointBindingRows = 0;

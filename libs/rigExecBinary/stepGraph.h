@@ -1,7 +1,7 @@
 // The step and cluster graph a .rigexec carries, checked once per load.
 // Playback preserves graph order and selects exact successor steps;
 // clusters describe the scheduling quotient. A file is refused unless it names
-// no retired step kind or slot domain, that walk is a topological order of
+// no retired slot domain, that walk is a topological order of
 // its step graph, every slot a step reads has been written by then, and its
 // cluster graph is an acyclic quotient of the step graph. The file
 // validator (RigExecFormatValidate, which every Open runs) calls
@@ -270,9 +270,8 @@ InverseError(const Nodes &nodes, Forward forward, Backward backward,
 
 } // namespace rigExecStepGraphDetail
 
-/// Empty when no step of \p steps is of the reserved SnapshotFinals kind
-/// or reads or writes the reserved Snapshots domain; otherwise the first
-/// such step. \p rangeOf as RigExecStepGraphError's.
+/// Empty when no step of \p steps reads or writes the reserved Snapshots
+/// domain; otherwise the first such step. \p rangeOf as RigExecStepGraphError's.
 /// The file validator runs it straight after its range checks on kinds
 /// and domains, ahead of every rule about what a step of a given kind
 /// reads or writes.
@@ -284,9 +283,6 @@ RigExecStepGraphReservedError(const std::vector<Step> &steps, RangeOf rangeOf)
         return "step " + rigExecStepGraphDetail::Text(int64_t(s));
     };
     for (size_t s = 0; s < steps.size(); ++s) {
-        if (uint8_t(steps[s].kind) == uint8_t(fb::StepKind::SnapshotFinals)) {
-            return stepName(s) + " is a retired SnapshotFinals step";
-        }
         for (const auto *ranges : {&steps[s].reads, &steps[s].writes}) {
             for (const auto &range : *ranges) {
                 if (rangeOf(range).domain ==

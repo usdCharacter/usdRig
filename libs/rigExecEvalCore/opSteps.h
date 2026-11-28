@@ -91,7 +91,6 @@ enum class OpLookupSource : uint8_t {
     /// PointFrameList: the pose frames at the versions list `part`
     /// (OpCommitList) of commit `object` names.
     CommitVersions = 30,
-    // 31, a commit's candidates, is retired: they arrive from op nodes.
     /// The sources of the constraint commit `object` commits: `part` -1
     /// all of them (PointFrameArray), else source `part`'s frame (`read`
     /// 0) or rest frame (`read` 1). A source that maps to no transform
