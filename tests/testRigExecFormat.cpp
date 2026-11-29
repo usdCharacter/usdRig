@@ -991,7 +991,6 @@ _RichFileBody()
     constraint.upVector = _In(InputTag::Vec3d);
     constraint.rotationOffset = _In(InputTag::Vec3d);
     constraint.worldUpVector = _In(InputTag::Vec3d);
-    constraint.aimAxisFallback = _V3d(1);
     constraint.sceneUp = _V3d(4);
     // A single-chain IK with no target, with every flag but preserve joint
     // orientation.
@@ -1593,7 +1592,6 @@ TestBitExactness()
     CHECK(_Same(c.avarConstants, c0.avarConstants));
     CHECK(c.rotationSign == c0.rotationSign);
     const fb::RigExecWireConstraint &k = o->pose->constraints[0];
-    CHECK(_Same(k.aimAxisFallback, file.pose->constraints[0].aimAxisFallback));
     CHECK(_Same(k.sceneUp, file.pose->constraints[0].sceneUp));
     CHECK(k.flags == file.pose->constraints[0].flags);
     const fb::RigExecWireConstraintArrays &a = o->pose->constraintArrays[0];

@@ -8274,8 +8274,6 @@ struct RigExecWireConstraint : public ::flatbuffers::NativeTable {
   std::unique_ptr<rigExec::fb::RigExecWireInput> upVector{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> rotationOffset{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> worldUpVector{};
-  ::rigExec::RigExecWireVec3d aimAxisFallback{};
-  bool aimVectorAuthored = false;
   bool preserveInputUp = false;
   uint32_t worldUpType = 0;
   ::rigExec::RigExecWireVec3d sceneUp{};
@@ -8359,47 +8357,45 @@ struct Constraint FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_UPVECTOR = 58,
     VT_ROTATIONOFFSET = 60,
     VT_WORLDUPVECTOR = 62,
-    VT_AIMAXISFALLBACK = 64,
-    VT_AIMVECTORAUTHORED = 66,
-    VT_PRESERVEINPUTUP = 68,
-    VT_WORLDUPTYPE = 70,
-    VT_SCENEUP = 72,
-    VT_POINTSTARGET = 74,
-    VT_DELTABASEPATH = 76,
-    VT_DELTABASE = 78,
-    VT_WORLDUPOBJECT = 80,
-    VT_WORLDUPNATIVE = 82,
-    VT_WORLDUPPATH = 84,
-    VT_WORLDUPOBJECTNAMED = 86,
-    VT_SPACESLOT = 88,
-    VT_FLAGS = 90,
-    VT_SINGLECHAINIK = 92,
-    VT_IKMODE = 94,
-    VT_POLEMODEOBJECT = 96,
-    VT_USEANIMATEDTS = 98,
-    VT_IKRESTLIVE = 100,
-    VT_EFFECTOR = 102,
-    VT_EFFECTORNATIVE = 104,
-    VT_EFFECTORPATH = 106,
-    VT_POLEOBJECTS = 108,
-    VT_POLEOBJECTNATIVES = 110,
-    VT_POLEVECTOR = 112,
-    VT_TWISTDEGREES = 114,
-    VT_WEIGHTFIELD = 116,
-    VT_STRETCH = 118,
-    VT_IKFKMATCH = 120,
-    VT_MATCHSCALARS = 122,
-    VT_MATCHCONSTANTS = 124,
-    VT_MATCHSTRETCHLIMB = 126,
-    VT_MATCHPOLESWITCH = 128,
-    VT_MATCHPOLESOURCERIDES = 130,
-    VT_MATCHPOLEPARENTRIDES = 132,
-    VT_HARMONICS = 134,
-    VT_HARMONICSSCALARS = 136,
-    VT_HARMONICSCONSTANTS = 138,
-    VT_HARMONICSIGNOREFIRSTFRAME = 140,
-    VT_HARMONICSMATCHVELOCITY = 142,
-    VT_WINDOW = 144
+    VT_PRESERVEINPUTUP = 64,
+    VT_WORLDUPTYPE = 66,
+    VT_SCENEUP = 68,
+    VT_POINTSTARGET = 70,
+    VT_DELTABASEPATH = 72,
+    VT_DELTABASE = 74,
+    VT_WORLDUPOBJECT = 76,
+    VT_WORLDUPNATIVE = 78,
+    VT_WORLDUPPATH = 80,
+    VT_WORLDUPOBJECTNAMED = 82,
+    VT_SPACESLOT = 84,
+    VT_FLAGS = 86,
+    VT_SINGLECHAINIK = 88,
+    VT_IKMODE = 90,
+    VT_POLEMODEOBJECT = 92,
+    VT_USEANIMATEDTS = 94,
+    VT_IKRESTLIVE = 96,
+    VT_EFFECTOR = 98,
+    VT_EFFECTORNATIVE = 100,
+    VT_EFFECTORPATH = 102,
+    VT_POLEOBJECTS = 104,
+    VT_POLEOBJECTNATIVES = 106,
+    VT_POLEVECTOR = 108,
+    VT_TWISTDEGREES = 110,
+    VT_WEIGHTFIELD = 112,
+    VT_STRETCH = 114,
+    VT_IKFKMATCH = 116,
+    VT_MATCHSCALARS = 118,
+    VT_MATCHCONSTANTS = 120,
+    VT_MATCHSTRETCHLIMB = 122,
+    VT_MATCHPOLESWITCH = 124,
+    VT_MATCHPOLESOURCERIDES = 126,
+    VT_MATCHPOLEPARENTRIDES = 128,
+    VT_HARMONICS = 130,
+    VT_HARMONICSSCALARS = 132,
+    VT_HARMONICSCONSTANTS = 134,
+    VT_HARMONICSIGNOREFIRSTFRAME = 136,
+    VT_HARMONICSMATCHVELOCITY = 138,
+    VT_WINDOW = 140
   };
   uint32_t path() const {
     return GetField<uint32_t>(VT_PATH, 0);
@@ -8494,12 +8490,6 @@ struct Constraint FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const rigExec::fb::Input *worldUpVector() const {
     return GetPointer<const rigExec::fb::Input *>(VT_WORLDUPVECTOR);
-  }
-  const rigExec::fb::Vec3d *aimAxisFallback() const {
-    return GetStruct<const rigExec::fb::Vec3d *>(VT_AIMAXISFALLBACK);
-  }
-  bool aimVectorAuthored() const {
-    return GetField<uint8_t>(VT_AIMVECTORAUTHORED, 0) != 0;
   }
   bool preserveInputUp() const {
     return GetField<uint8_t>(VT_PRESERVEINPUTUP, 0) != 0;
@@ -8687,8 +8677,6 @@ struct Constraint FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyTable(rotationOffset()) &&
            VerifyOffsetRequired(verifier, VT_WORLDUPVECTOR) &&
            verifier.VerifyTable(worldUpVector()) &&
-           VerifyField<rigExec::fb::Vec3d>(verifier, VT_AIMAXISFALLBACK, 8) &&
-           VerifyField<uint8_t>(verifier, VT_AIMVECTORAUTHORED, 1) &&
            VerifyField<uint8_t>(verifier, VT_PRESERVEINPUTUP, 1) &&
            VerifyField<uint32_t>(verifier, VT_WORLDUPTYPE, 4) &&
            VerifyField<rigExec::fb::Vec3d>(verifier, VT_SCENEUP, 8) &&
@@ -8841,12 +8829,6 @@ struct ConstraintBuilder {
   }
   void add_worldUpVector(::flatbuffers::Offset<rigExec::fb::Input> worldUpVector) {
     fbb_.AddOffset(Constraint::VT_WORLDUPVECTOR, worldUpVector);
-  }
-  void add_aimAxisFallback(const rigExec::fb::Vec3d *aimAxisFallback) {
-    fbb_.AddStruct(Constraint::VT_AIMAXISFALLBACK, aimAxisFallback);
-  }
-  void add_aimVectorAuthored(bool aimVectorAuthored) {
-    fbb_.AddElement<uint8_t>(Constraint::VT_AIMVECTORAUTHORED, static_cast<uint8_t>(aimVectorAuthored), 0);
   }
   void add_preserveInputUp(bool preserveInputUp) {
     fbb_.AddElement<uint8_t>(Constraint::VT_PRESERVEINPUTUP, static_cast<uint8_t>(preserveInputUp), 0);
@@ -9029,8 +9011,6 @@ inline ::flatbuffers::Offset<Constraint> CreateConstraint(
     ::flatbuffers::Offset<rigExec::fb::Input> upVector = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> rotationOffset = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> worldUpVector = 0,
-    const rigExec::fb::Vec3d *aimAxisFallback = nullptr,
-    bool aimVectorAuthored = false,
     bool preserveInputUp = false,
     uint32_t worldUpType = 0,
     const rigExec::fb::Vec3d *sceneUp = nullptr,
@@ -9097,7 +9077,6 @@ inline ::flatbuffers::Offset<Constraint> CreateConstraint(
   builder_.add_pointsTarget(pointsTarget);
   builder_.add_sceneUp(sceneUp);
   builder_.add_worldUpType(worldUpType);
-  builder_.add_aimAxisFallback(aimAxisFallback);
   builder_.add_worldUpVector(worldUpVector);
   builder_.add_rotationOffset(rotationOffset);
   builder_.add_upVector(upVector);
@@ -9140,7 +9119,6 @@ inline ::flatbuffers::Offset<Constraint> CreateConstraint(
   builder_.add_flags(flags);
   builder_.add_worldUpObjectNamed(worldUpObjectNamed);
   builder_.add_preserveInputUp(preserveInputUp);
-  builder_.add_aimVectorAuthored(aimVectorAuthored);
   builder_.add_order(order);
   return builder_.Finish();
 }
@@ -9182,8 +9160,6 @@ inline ::flatbuffers::Offset<Constraint> CreateConstraintDirect(
     ::flatbuffers::Offset<rigExec::fb::Input> upVector = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> rotationOffset = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> worldUpVector = 0,
-    const rigExec::fb::Vec3d *aimAxisFallback = nullptr,
-    bool aimVectorAuthored = false,
     bool preserveInputUp = false,
     uint32_t worldUpType = 0,
     const rigExec::fb::Vec3d *sceneUp = nullptr,
@@ -9267,8 +9243,6 @@ inline ::flatbuffers::Offset<Constraint> CreateConstraintDirect(
       upVector,
       rotationOffset,
       worldUpVector,
-      aimAxisFallback,
-      aimVectorAuthored,
       preserveInputUp,
       worldUpType,
       sceneUp,
@@ -22676,8 +22650,6 @@ inline RigExecWireConstraint::RigExecWireConstraint(const RigExecWireConstraint 
         upVector((o.upVector) ? new rigExec::fb::RigExecWireInput(*o.upVector) : nullptr),
         rotationOffset((o.rotationOffset) ? new rigExec::fb::RigExecWireInput(*o.rotationOffset) : nullptr),
         worldUpVector((o.worldUpVector) ? new rigExec::fb::RigExecWireInput(*o.worldUpVector) : nullptr),
-        aimAxisFallback(o.aimAxisFallback),
-        aimVectorAuthored(o.aimVectorAuthored),
         preserveInputUp(o.preserveInputUp),
         worldUpType(o.worldUpType),
         sceneUp(o.sceneUp),
@@ -22752,8 +22724,6 @@ inline RigExecWireConstraint &RigExecWireConstraint::operator=(RigExecWireConstr
   std::swap(upVector, o.upVector);
   std::swap(rotationOffset, o.rotationOffset);
   std::swap(worldUpVector, o.worldUpVector);
-  std::swap(aimAxisFallback, o.aimAxisFallback);
-  std::swap(aimVectorAuthored, o.aimVectorAuthored);
   std::swap(preserveInputUp, o.preserveInputUp);
   std::swap(worldUpType, o.worldUpType);
   std::swap(sceneUp, o.sceneUp);
@@ -22835,8 +22805,6 @@ inline void Constraint::UnPackTo(RigExecWireConstraint *_o, const ::flatbuffers:
   { auto _e = upVector(); if (_e) { if(_o->upVector) { _e->UnPackTo(_o->upVector.get(), _resolver); } else { _o->upVector = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->upVector) { _o->upVector.reset(); } }
   { auto _e = rotationOffset(); if (_e) { if(_o->rotationOffset) { _e->UnPackTo(_o->rotationOffset.get(), _resolver); } else { _o->rotationOffset = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->rotationOffset) { _o->rotationOffset.reset(); } }
   { auto _e = worldUpVector(); if (_e) { if(_o->worldUpVector) { _e->UnPackTo(_o->worldUpVector.get(), _resolver); } else { _o->worldUpVector = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->worldUpVector) { _o->worldUpVector.reset(); } }
-  { auto _e = aimAxisFallback(); if (_e) _o->aimAxisFallback = ::flatbuffers::UnPackVec3d(*_e); }
-  { auto _e = aimVectorAuthored(); _o->aimVectorAuthored = _e; }
   { auto _e = preserveInputUp(); _o->preserveInputUp = _e; }
   { auto _e = worldUpType(); _o->worldUpType = _e; }
   { auto _e = sceneUp(); if (_e) _o->sceneUp = ::flatbuffers::UnPackVec3d(*_e); }
@@ -22916,8 +22884,6 @@ inline ::flatbuffers::Offset<Constraint> Constraint::Pack(::flatbuffers::FlatBuf
   auto _upVector = _o->upVector ? CreateInput(_fbb, _o->upVector.get(), _rehasher) : 0;
   auto _rotationOffset = _o->rotationOffset ? CreateInput(_fbb, _o->rotationOffset.get(), _rehasher) : 0;
   auto _worldUpVector = _o->worldUpVector ? CreateInput(_fbb, _o->worldUpVector.get(), _rehasher) : 0;
-  auto _aimAxisFallback = ::flatbuffers::PackVec3d(_o->aimAxisFallback);
-  auto _aimVectorAuthored = _o->aimVectorAuthored;
   auto _preserveInputUp = _o->preserveInputUp;
   auto _worldUpType = _o->worldUpType;
   auto _sceneUp = ::flatbuffers::PackVec3d(_o->sceneUp);
@@ -22989,8 +22955,6 @@ inline ::flatbuffers::Offset<Constraint> Constraint::Pack(::flatbuffers::FlatBuf
       _upVector,
       _rotationOffset,
       _worldUpVector,
-      &_aimAxisFallback,
-      _aimVectorAuthored,
       _preserveInputUp,
       _worldUpType,
       &_sceneUp,
@@ -28257,8 +28221,6 @@ inline const ::flatbuffers::TypeTable *ConstraintTypeTable() {
     { ::flatbuffers::ET_SEQUENCE, 0, 0 },
     { ::flatbuffers::ET_SEQUENCE, 0, 0 },
     { ::flatbuffers::ET_SEQUENCE, 0, 0 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
     { ::flatbuffers::ET_SEQUENCE, 0, 1 },
@@ -28304,7 +28266,7 @@ inline const ::flatbuffers::TypeTable *ConstraintTypeTable() {
     rigExec::fb::Vec3dTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 71, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 69, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }

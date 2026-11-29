@@ -721,8 +721,6 @@ table Constraint {
   up_vector: Input (required);
   rotation_offset: Input (required);
   world_up_vector: Input (required);
-  aim_axis_fallback: Vec3d (native_inline);
-  aim_vector_authored: bool;
   preserve_input_up: bool;
   /// Token.
   world_up_type: uint;

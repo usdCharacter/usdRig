@@ -882,12 +882,7 @@ public:
         case V::Offset:
             return _program->ReadConstraint(ci, RrConstraintOffset).vec;
         case V::AimVector:
-            // Files written before Build bound the aimAxis fallback into
-            // aimVector choose it here.
-            return c.aimVectorAuthored
-                       ? _program->ReadConstraint(ci, RrConstraintAimVector).vec
-                       : RrVec3d(c.aimAxisFallback[0], c.aimAxisFallback[1],
-                                 c.aimAxisFallback[2]);
+            return _program->ReadConstraint(ci, RrConstraintAimVector).vec;
         case V::UpVector:
             return _program->ReadConstraint(ci, RrConstraintUpVector).vec;
         case V::RotationOffset:
