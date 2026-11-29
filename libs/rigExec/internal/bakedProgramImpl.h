@@ -541,12 +541,8 @@ struct RigExecBakedGeomRevision {
     /// The node's last published status, which outlives an evaluation it
     /// did not take part in -- so does its diagnostic.
     TfToken resultStatus;
-    /// The revision's applied points, which `currentSource` publishes,
-    /// and the buffer its chunks write. An applying fuse swaps an
-    /// unchunked revision's two buffers instead of copying one into the
-    /// other; a chunked skin keeps its ranges in staging.
+    /// The revision's applied points, which `currentSource` publishes.
     std::vector<GfVec3f> output;
-    std::vector<GfVec3f> stagingOutput;
     // Last evaluated packet/status and result, so an unchanged input
     // re-publishes instead of re-running.
     RigExecMoverParameters lastParameters;
@@ -721,15 +717,6 @@ struct RigExecBakedGeomRevision {
     /// revision's index when its own output was kept, the index of an
     /// earlier revision when it was not, and -1 for the chain's base.
     int currentSource = -1;
-    /// An unchunked revision's chunk wrote `stagingOutput` and no fuse
-    /// has applied it yet; while false, `output` holds the chunk's
-    /// latest result.
-    bool stagingFresh = false;
-    /// An exact copy of the points the last RevisionDone publication
-    /// carried when the revision passed through: the baseline the next
-    /// publication is compared against. While it applied, the baseline
-    /// is `output` itself.
-    std::vector<GfVec3f> passedPoints;
     /// The content version RevisionDone and ChainDirty key the points
     /// by: the fuse bumps it exactly when the points it publishes differ,
     /// byte for byte, from the ones its previous publication carried.
@@ -838,26 +825,25 @@ struct RigExecBakedGeomRevision {
     /// passes the base through like an excluded fuse, `currentSource`
     /// -1, and its join publishes that version.
     bool rangeSetAside = false;
+    /// Build's classification; a built program holds only Range revisions.
     RigExecBakedRevisionRole role = RigExecBakedRevisionRole::Legacy;
-    /// Range/Whole: per chain group (size G), whether this revision
-    /// publishes it (a Range revision's gated groups; every group of a
-    /// Whole one).
+    /// Per chain group (size G), whether this revision publishes it (a
+    /// gated group is not).
     std::vector<char> groupWritten;
-    /// Range/Whole: per chain group, the chain index of the revision whose
-    /// slot holds group g of the version entering this one; -1 the base.
+    /// Per chain group, the chain index of the revision whose slot holds
+    /// group g of the version entering this one; -1 the base.
     std::vector<int> enteringWriter;
     /// Range Smooth and DeltaMush (Build): per group, ascending, the
     /// other groups holding a point its results read. Its group step
     /// reads those groups of the entering version beside its own.
     std::vector<std::vector<int>> haloGroups;
-    /// Range/Whole: size G, indexed by group; only written groups are ever
-    /// published. Range: written by the group's step; Whole: chunk g owns
-    /// the computed half, the fuse the published half (pointBlocks.h).
+    /// Size G, indexed by group; only written groups are ever published,
+    /// each by the group's step (pointBlocks.h).
     std::vector<RigExecGroupState<GfVec3f>> groups;
-    /// The join's or fuse's last publication: the content id of each group
-    /// of version r + 1. Read by the next join or fuse and by ChainStatus.
+    /// The join's last publication: the content id of each group of version
+    /// r + 1. Read by the next join.
     std::vector<RigExecGroupSource> groupIds;
-    /// Whole non-per-point op: the entering version gathered for its chunk.
+    /// A windowed device solve's gather of the version entering it.
     std::vector<GfVec3f> wholeEntering;
     /// Build: what the role and the gate rest on.
     std::vector<RigExecBakedRolePin> pins;
@@ -4441,8 +4427,6 @@ struct RigExecBakedRunShadow {
         std::shared_ptr<const RigExecSkinTopology> topology, partitionTopology;
         bool topologyResolved = false;
         std::vector<GfVec3f> output;
-        std::vector<GfVec3f> stagingOutput, passedPoints;
-        bool stagingFresh = false;
         uint64_t doneVersion = 0;
         std::vector<GfMatrix4d> influences;
         std::vector<float> rows, envelope;

@@ -405,9 +405,6 @@ CaptureRevision(const RigExecBakedProgramImpl::GeomRevision &revision,
                 RigExecBakedRunShadow::RevisionState *state)
 {
     state->output = revision.output;
-    state->stagingOutput = revision.stagingOutput;
-    state->passedPoints = revision.passedPoints;
-    state->stagingFresh = revision.stagingFresh;
     state->doneVersion = revision.doneVersion;
     state->influences = revision.influences;
     state->rows = revision.rows;
@@ -474,9 +471,6 @@ RestoreRevision(const RigExecBakedRunShadow::RevisionState &state,
                 RigExecBakedProgramImpl::GeomRevision *revision)
 {
     revision->output = state.output;
-    revision->stagingOutput = state.stagingOutput;
-    revision->passedPoints = state.passedPoints;
-    revision->stagingFresh = state.stagingFresh;
     revision->doneVersion = state.doneVersion;
     revision->influences = state.influences;
     revision->rows = state.rows;
@@ -567,32 +561,7 @@ CompareRevision(std::vector<std::string> *differences, size_t *count,
     // The values.
     CompareVector(differences, count, where + " output", shadow.output,
                   revision.output);
-    // Staging holds a value only while it has the chunk's unapplied result,
-    // or a chunked skin's ranges. Once an applying fuse swapped it out, it
-    // holds whatever the buffer last did, which a run that re-ran the fuse
-    // and one that skipped it legitimately leave different; its size is the
-    // RevisionOut key's either way. Where the cone skipped the fuse (a
-    // retained fuse beside a chunk an adoption did not retain), the chunk's
-    // result stays fresh there while the forced pass's fuse swapped it out,
-    // so an unchunked revision's freshness and contents are compared only
-    // where both passes ran the fuse; no fuse writes a chunked one's ranges.
-    if (fuseSelected) {
-        CompareValue(differences, count, where + " stagingFresh",
-                     shadow.stagingFresh, revision.stagingFresh);
-    }
-    if (revision.chunked ||
-        (fuseSelected && (shadow.stagingFresh || revision.stagingFresh))) {
-        CompareVector(differences, count, where + " staging output",
-                      shadow.stagingOutput, revision.stagingOutput);
-    } else {
-        CompareValue(differences, count, where + " staging output size",
-                     shadow.stagingOutput.size(),
-                     revision.stagingOutput.size());
-    }
-    // The baseline the next publication's content version is decided
-    // against, and the version itself.
-    CompareVector(differences, count, where + " passedPoints",
-                  shadow.passedPoints, revision.passedPoints);
+    // The published points' content version.
     CompareValue(differences, count, where + " doneVersion", shadow.doneVersion,
                  revision.doneVersion);
     CompareVector(differences, count, where + " influences", shadow.influences,

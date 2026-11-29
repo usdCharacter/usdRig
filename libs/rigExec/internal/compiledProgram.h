@@ -1403,14 +1403,15 @@ struct RigExecBakedCommit {
 /// non-Staged, non-Skipped outcome in pair order decides the commit.
 using RigExecBakedPropagateOutcome = RigExecPosePropagateOutcome;
 
-/// A revision's place in its chain (Build state).
+/// A revision's place in its chain (Build state). Build classifies each
+/// revision and refuses one that is not Range: no op runs a Legacy or Whole
+/// revision.
 enum class RigExecBakedRevisionRole : uint8_t {
-    /// Not in a range-pipelined chain: chunks and fuse, with no vertex groups.
+    /// Not in a range-pipelined chain.
     Legacy,
-    /// One RevisionChunk step per written group and a join.
+    /// One op chain member step per written group and a join.
     Range,
-    /// Decided whole: speculative chunks (one per group for a keyed skin,
-    /// else one) and a fuse that decides and publishes every group.
+    /// Decided whole outside an op member.
     Whole,
 };
 

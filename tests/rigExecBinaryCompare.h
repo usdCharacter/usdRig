@@ -2455,9 +2455,7 @@ _BinaryCompareRevision(
     }
     CHECK(int64_t(live.chunkBase) == int64_t(wire.chunkBase));
     // A Range skin's keyed chunks are unchunked in the file.
-    CHECK((live.chunked &&
-           live.role != rigExec::RigExecBakedRevisionRole::Range) ==
-          wire.chunked);
+    CHECK(!wire.chunked);
     CHECK(int64_t(live.weightObject) == int64_t(wire.weightObject));
     CHECK(live.weightOperationDomain == wire.weightOperationDomain);
     CHECK(live.weightFieldTarget.GetString() ==

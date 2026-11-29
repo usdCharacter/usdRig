@@ -444,10 +444,6 @@ RrGeoPointBitsEqual(const std::vector<RrVec3f> &a,
 {
     return eval::PointsBitsEqualBody(a.data(), a.size(), b.data(), b.size());
 }
-// A revision's place in its chain (RigExecBakedRevisionRole), read from the
-// file at Open.
-enum class RrGeoRole : uint8_t { Legacy, Range, Whole };
-
 RrGeoMoverStatus
 RrGeoStatusForParameters(const RrGeoMoverParameters &parameters,
                          const std::string &moverPath)
@@ -493,35 +489,29 @@ struct RrGeometryScratch {
         bool created = true;
         bool executed = false;
         std::vector<RrVec3f> output;
-        std::vector<RrVec3f> stagingOutput;
         int currentSource = -1;
-        // As GeomRevision's: the chunk's unapplied result is in staging; the
-        // copy of the points a pass-through publication carried; and the
+        // The copy of the points a pass-through publication carried, and the
         // content version RevisionDone and ChainDirty key the points by.
-        bool stagingFresh = false;
         std::vector<RrVec3f> passedPoints;
         uint64_t doneVersion = 0;
         bool influencesValid = false;
         std::vector<Chunk> chunks;
         // The chunks carry influence keys (RigExecFormatIsKeyedRevision): a
-        // chunked skin, Legacy or Whole, or a Range skin.
+        // Range skin.
         bool chunked = false;
         // The revision's op (RrGeoOp), Open state.
         int op = -1;
-        // Open state, from the file (format 20). Legacy: the chain has no
-        // vertex groups. Range (RigExecFormatIsRangeRevision): its op chain
-        // members write group g per range step. Whole: its op member writes
-        // every group; the tail's join publishes them.
-        RrGeoRole role = RrGeoRole::Legacy;
-        // role == Range, kept for the role accessor.
+        // Open state: the chain has vertex groups, which its op chain members
+        // write, group g per range step. Every file revision is Range
+        // (RigExecFormatIsRangeRevision); only a chain without groups has
+        // none to write.
         bool rangeRole = false;
-        // Range and Whole (Open state, RigExecFormatGroupWriters), per chain
-        // group: whether this revision publishes it, and the chain index of
-        // the last earlier revision that does, -1 for the base.
+        // Open state (RigExecFormatGroupWriters), per chain group: whether
+        // this revision publishes it, and the chain index of the last earlier
+        // revision that does, -1 for the base.
         std::vector<char> groupWritten;
         std::vector<int> enteringWriter;
-        // The RevisionOut slot of group 0 as this revision publishes it:
-        // chunk_base for Range, chunk_base + chunks for Whole.
+        // The RevisionOut slot of group 0: chunk_base.
         int64_t groupSlotBase = 0;
         // The rest points and smoothing weights its op's lookups last lent.
         std::vector<RrVec3f> lookedUpRest;
@@ -548,9 +538,8 @@ struct RrGeometryScratch {
         std::vector<float> lookedUpMask;
         // A ribbon's bind coordinates.
         std::vector<RrVec2f> lookedUpBind;
-        // Per chain group (pointBlocks.h): its publication and, for a Whole
-        // keyed skin, chunk g's speculative result. Only written groups are
-        // ever published; each owns two buffers sized at Open.
+        // Per chain group (pointBlocks.h): its publication. Only written
+        // groups are ever published; each owns two buffers sized at Open.
         std::vector<RigExecGroupState<RrVec3f>> groups;
         // The join's or fuse's last publication: the content id of each
         // group of the version this revision leaves.
@@ -638,7 +627,7 @@ struct RrGeometryScratch {
         bool sampledMoved = false;
         bool scheduleDirty = true;
         // A chain with vertex groups (Open state): G + 1 group bounds, the
-        // last the chain's count at the bake; empty for a Legacy chain.
+        // last the chain's count at the bake; empty for a chain without.
         std::vector<int> groupBounds;
         // The base as groups (ChainInputs, the one writer): refs into
         // `baseOwner`, each version bumped exactly when its bytes move.
@@ -1656,8 +1645,7 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
                 chunk.key = wire.chunks[k].key;
             }
             // The first revision naming a slot owns it, as a scan in chain
-            // and revision order would find it: its chunks' slots, then a
-            // Whole revision's published groups (revision_chunk_count).
+            // and revision order would find it (revision_chunk_count).
             size_t slots = wire.chunks.size();
             if (id < geo.revisionChunkCount.size() &&
                 geo.revisionChunkCount[id] > 0) {
@@ -1672,13 +1660,10 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
                     scratch->chunkOwner[slot] = {int32_t(c), int32_t(r)};
                 }
             }
-            // In a chain with groups every revision is Range or Whole and
-            // its own point source from Open on: its groups hold its
-            // version. Each written group owns two buffers of its size.
+            // In a chain with groups every revision is its own point source
+            // from Open on: its groups hold its version. Each written group
+            // owns two buffers of its size.
             if (groups > 0) {
-                rev.role = RigExecFormatIsRangeRevision(wire)
-                               ? RrGeoRole::Range
-                               : RrGeoRole::Whole;
                 rev.groupWritten = written[r];
                 rev.enteringWriter = entering[r];
                 if (rev.groupWritten.size() != groups ||
@@ -1689,10 +1674,7 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
                     }
                     return false;
                 }
-                rev.groupSlotBase = int64_t(wire.chunkBase) +
-                                    (rev.role == RrGeoRole::Range
-                                         ? 0
-                                         : int64_t(wire.chunks.size()));
+                rev.groupSlotBase = int64_t(wire.chunkBase);
                 rev.groups.resize(groups);
                 rev.groupIds.assign(groups, RigExecGroupSource());
                 for (size_t g = 0; g < groups; ++g) {
@@ -1708,7 +1690,7 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
                 }
                 rev.currentSource = int(r);
             }
-            rev.rangeRole = rev.role == RrGeoRole::Range;
+            rev.rangeRole = groups > 0;
             // Export takes a Range smooth's or delta mush's topology only as
             // file constants.
             rev.surfaceCache.PinTopology(
@@ -2044,13 +2026,10 @@ RrGeoResetRevision(RrGeometryScratch::Revision *rev)
     rev->created = true;
     rev->ran = false;
     rev->output.clear();
-    rev->stagingOutput.clear();
-    rev->stagingFresh = false;
     rev->passedPoints.clear();
     rev->currentSource = -1;
-    // A Range or Whole revision's groups and join or fuse publish anew,
-    // their versions never translated; its caller restores it as its own
-    // source.
+    // A revision's groups and join publish anew, their versions never
+    // translated; its caller restores it as its own source.
     for (RigExecGroupState<RrVec3f> &state : rev->groups) {
         RigExecResetGroup(&state);
     }
@@ -2358,7 +2337,7 @@ struct RrChainState {
     bool revisionRangeNotAside(size_t chain, size_t revision)
     {
         const Revision &rev = revisionAt(chain, revision);
-        return rev.role != RrGeoRole::Legacy && !rev.rangeSetAside;
+        return rev.rangeRole && !rev.rangeSetAside;
     }
     void setRevisionSource(size_t chain, size_t revision, int source)
     {
@@ -2911,32 +2890,17 @@ RrGeometryChainContentKey(const RrProgram *program,
         return true;
     }
     // A group slot: the key its content version stands for, over the bytes
-    // published (or, for a Whole keyed skin's chunk, computed).
+    // published.
     size_t c = 0, r = 0, k = 0;
     if (domain == D::RevisionOut &&
         RrGeoChunkOwner(program, *scratch, slot, &c, &r, &k)) {
         const auto &rev = scratch->chains[c].revisions[r];
-        if (rev.role == RrGeoRole::Legacy ||
-            (rev.role == RrGeoRole::Whole && !rev.chunked &&
-             k < rev.chunks.size()))
+        if (!rev.rangeRole || k >= rev.groups.size())
             return false;
-        const bool range = rev.role == RrGeoRole::Range;
-        const bool published = range || k >= rev.chunks.size();
-        const size_t g = range || !published ? k : k - rev.chunks.size();
-        if (g >= rev.groups.size())
-            return false;
-        const auto &state = rev.groups[g];
+        const auto &state = rev.groups[k];
         const RrVec3f *data = state.published.data;
-        size_t n = state.published.count;
-        if (!published) {
-            const bool computed =
-                state.ownComputed >= 0 && state.own[state.ownComputed];
-            data = computed ? state.own[state.ownComputed]->data() : nullptr;
-            n = computed ? state.own[state.ownComputed]->size() : 0;
-            RrOpBytes(key, rev.chunks[k].ok);
-        } else if (range) {
-            RrOpBytes(key, state.ok);
-        }
+        const size_t n = state.published.count;
+        RrOpBytes(key, state.ok);
         RrOpBytes(key, n);
         if (n > 0 && data)
             RigExecOpKeyAppendRun(key, data, n);
@@ -3014,53 +2978,13 @@ RrGeometryOpValueKey(const RrProgram *program, RigExecWireSlotDomain domain,
             return;
         const auto &rev = scratch->chains[c].revisions[r];
         // O(1) for a group: its content version, which only its writer
-        // moves. A Range group (ok, count, version); a Whole revision's
-        // published group (count, version); a Whole keyed skin's chunk its
-        // computed result (ok, count, computedVersion).
-        if (rev.role == RrGeoRole::Range) {
-            if (k >= rev.groups.size())
-                return;
-            const auto &state = rev.groups[k];
-            RrOpBytes(key, state.ok);
-            RrOpBytes(key, state.published.count);
-            RrOpBytes(key, state.version);
+        // moves (ok, count, version).
+        if (!rev.rangeRole || k >= rev.groups.size())
             return;
-        }
-        if (rev.role == RrGeoRole::Whole && k >= rev.chunks.size()) {
-            const size_t g = k - rev.chunks.size();
-            if (g >= rev.groups.size())
-                return;
-            const auto &state = rev.groups[g];
-            RrOpBytes(key, state.published.count);
-            RrOpBytes(key, state.version);
-            return;
-        }
-        if (k >= rev.chunks.size())
-            return;
-        const auto &chunk = rev.chunks[k];
-        if (rev.role == RrGeoRole::Whole && rev.chunked) {
-            if (k >= rev.groups.size())
-                return;
-            const auto &state = rev.groups[k];
-            const size_t n =
-                state.ownComputed >= 0 && state.own[state.ownComputed]
-                    ? state.own[state.ownComputed]->size()
-                    : 0;
-            RrOpBytes(key, chunk.ok);
-            RrOpBytes(key, n);
-            RrOpBytes(key, state.computedVersion);
-            return;
-        }
-        const size_t begin =
-            std::min(size_t(chunk.begin), rev.stagingOutput.size());
-        const size_t end =
-            std::min(size_t(chunk.end), rev.stagingOutput.size());
-        RrOpBytes(key, chunk.ok);
-        RrOpBytes(key, rev.stagingOutput.size());
-        RrOpBytes(key, end - begin);
-        if (begin < end)
-            RigExecOpKeyAppendRun(key, rev.stagingOutput.data() + begin,
-                                  end - begin);
+        const auto &state = rev.groups[k];
+        RrOpBytes(key, state.ok);
+        RrOpBytes(key, state.published.count);
+        RrOpBytes(key, state.version);
         return;
     }
     const RrGeometryScratch::Revision *rev = nullptr;
@@ -3136,31 +3060,18 @@ RrResetExcludedGeometryValue(RrProgram *program, RigExecWireSlotDomain domain,
             return;
         auto &chain = scratch->chains[c];
         auto &revision = chain.revisions[r];
-        if (revision.role == RrGeoRole::Range ||
-            (revision.role == RrGeoRole::Whole &&
-             k >= revision.chunks.size())) {
-            // A set-aside group slot makes the revision pass the base
-            // through, as an excluded fuse does: its successors and every
-            // reader of its version read the live base groups, never this
-            // slot; its join or fuse publishes that version (native
-            // RigExecBakedResetRevisionOut).
-            const size_t g = revision.role == RrGeoRole::Range
-                                 ? k
-                                 : k - revision.chunks.size();
-            if (g < revision.groups.size()) {
-                revision.groups[g].ok = false;
-                RrGeoPassBaseGroup(chain, g, &revision.groups[g]);
-            }
-            revision.rangeSetAside = true;
-            revision.currentSource = -1;
+        if (!revision.rangeRole)
             return;
+        // A set-aside group slot makes the revision pass the base through,
+        // as an excluded join does: its successors and every reader of its
+        // version read the live base groups, never this slot; its join
+        // publishes that version (native RigExecBakedResetRevisionOut).
+        if (k < revision.groups.size()) {
+            revision.groups[k].ok = false;
+            RrGeoPassBaseGroup(chain, k, &revision.groups[k]);
         }
-        revision.stagingOutput.clear();
-        revision.stagingFresh = false;
-        for (auto &chunk : revision.chunks)
-            chunk.ok = false;
-        for (auto &state : revision.groups)
-            state.ok = false;
+        revision.rangeSetAside = true;
+        revision.currentSource = -1;
         return;
     }
     RrGeometryScratch::Revision *revision = nullptr;
@@ -3183,9 +3094,7 @@ RrResetExcludedGeometryValue(RrProgram *program, RigExecWireSlotDomain domain,
         break;
     case RigExecWireSlotDomain::RevisionDone:
     case RigExecWireSlotDomain::ChainDirty:
-        // A Range or Whole revision set aside passes the base through
-        // exactly as a Legacy one does.
-        if (revision->role != RrGeoRole::Legacy)
+        if (revision->rangeRole)
             revision->rangeSetAside = true;
         revision->currentSource = -1;
         revision->resultStatus = "operation cycle";

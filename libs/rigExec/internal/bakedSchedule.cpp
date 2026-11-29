@@ -404,9 +404,7 @@ StepSize(const RigExecBakedProgramImpl &B, LazyGeometrySizes &geometry,
         // The group's OWN vertex range, not the revision's: the partition
         // divides the work between the groups, so sizing each of them by the
         // whole mesh counts the mesh once per group.
-        if ((geom.role == RigExecBakedRevisionRole::Range ||
-             (geom.role == RigExecBakedRevisionRole::Whole && geom.chunked)) &&
-            group >= 0 && size_t(group) < geom.chunks.size()) {
+        if (group >= 0 && size_t(group) < geom.chunks.size()) {
             const RigExecBakedProgramImpl::GeomChunk &chunk =
                 geom.chunks[size_t(group)];
             const double points =
@@ -414,12 +412,6 @@ StepSize(const RigExecBakedProgramImpl &B, LazyGeometrySizes &geometry,
             return points > 0.0 ? geometry.Get().revisionUnits[id] *
                                       double(chunk.end - chunk.begin) / points
                                 : 0.0;
-        }
-        if (geom.chunked && group >= 0 && size_t(group) < geom.chunks.size()) {
-            const RigExecBakedProgramImpl::GeomChunk &chunk =
-                geom.chunks[size_t(group)];
-            return double(chunk.end - chunk.begin) *
-                   geometry.Get().revisionElementSize[id];
         }
         return geometry.Get().revisionUnits[id];
     }
@@ -454,9 +446,9 @@ StepSize(const RigExecBakedProgramImpl &B, LazyGeometrySizes &geometry,
     return 1;
 }
 
-/// \p fixedUs for \p step, divided among the group steps of a range chain's
-/// revision -- a Range revision's written groups, a Whole keyed skin's G
-/// chunks -- so the revision's modelled cost is the one chunk's it replaced.
+/// \p fixedUs for \p step, divided among the written groups of a range
+/// chain's revision, so the revision's modelled cost is the one chunk's it
+/// replaced.
 double
 RangeFixedUs(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
              double fixedUs)
@@ -470,13 +462,8 @@ RangeFixedUs(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
     const auto &[chain, revision] = B.revisionIndex[size_t(named)];
     const RigExecBakedProgramImpl::GeomRevision &geom =
         B.chains[size_t(chain)].revisions[size_t(revision)];
-    size_t steps = 0;
-    if (geom.role == RigExecBakedRevisionRole::Range) {
-        steps = size_t(std::count(geom.groupWritten.begin(),
-                                  geom.groupWritten.end(), char(1)));
-    } else if (geom.role == RigExecBakedRevisionRole::Whole && geom.chunked) {
-        steps = geom.chunks.size();
-    }
+    const size_t steps = size_t(std::count(geom.groupWritten.begin(),
+                                           geom.groupWritten.end(), char(1)));
     return steps > 0 ? fixedUs / double(steps) : fixedUs;
 }
 
@@ -1598,9 +1585,7 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
         const auto &[chain, r] = B.revisionIndex[size_t(enteringRevision)];
         const RigExecBakedProgramImpl::GeomRevision &own =
             B.chains[size_t(chain)].revisions[size_t(r)];
-        const bool groupStep =
-            own.role != RigExecBakedRevisionRole::Legacy && opGroup;
-        if (groupStep) {
+        if (opGroup) {
             if (B.revisionChunkBase.size() != revisions ||
                 B.revisionChunkCount.size() != revisions) {
                 out->Add(NameStep(B, index) +
@@ -1611,7 +1596,6 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
             const int id = enteringRevision;
             const int base = B.revisionChunkBase[size_t(id)];
             const size_t groups = own.groupWritten.size();
-            const bool range = own.role == RigExecBakedRevisionRole::Range;
             const std::string version = " of point version " +
                                         std::to_string(r) + " of chain " +
                                         std::to_string(chain);
@@ -1639,89 +1623,83 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
                            : covers(step.reads,
                                     RigExecBakedSlotDomain::RevisionOut, slot);
             };
-            if (range || own.chunked) {
-                // A group step: group `part` of the entering version and
-                // nothing else of it.
-                int part = -1;
-                RigExecBakedRevisionOfOpStep(B, step, &part);
-                const size_t g = size_t(part);
-                if (part < 0 || g >= groups ||
-                    (range && !own.groupWritten[g])) {
-                    out->Add(NameStep(B, index) + " is group " +
-                             std::to_string(part) + " of revision " +
-                             std::to_string(id) +
-                             ", which writes no such "
-                             "group");
-                    continue;
-                }
-                if (!covers(step.writes, RigExecBakedSlotDomain::RevisionOut,
-                            base + int(g))) {
-                    out->Add(NameStep(B, index) + " does not write group " +
-                             std::to_string(g) + " of revision " +
-                             std::to_string(id) + " (RevisionOut[" +
-                             std::to_string(base + int(g)) + "])");
-                }
-                // An op member fed by the member before it reads that
-                // member's groups as op values; a whole member reads every
-                // group of the entering version.
-                const bool fedByNode =
-                    opGroup &&
-                    std::any_of(step.reads.begin(), step.reads.end(),
-                                [](const RigExecBakedSlotRange &read) {
-                                    return read.domain ==
-                                           RigExecBakedSlotDomain::OpGroupValue;
-                                });
-                const bool whole = opGroup && own.opWhole;
-                if (!readsGroup(g) && !fedByNode && !whole) {
-                    out->Add(NameStep(B, index) + " reads group " +
-                             std::to_string(g) + version +
-                             " without declaring its writer's slot");
-                }
-                // A Range Smooth also reads its halo groups of that version.
-                std::vector<int> allowed{groupSlot(g)};
-                if (range && g < own.haloGroups.size()) {
-                    for (const int h : own.haloGroups[g]) {
-                        if (!readsGroup(size_t(h))) {
-                            out->Add(NameStep(B, index) + " reads halo group " +
-                                     std::to_string(h) + version +
-                                     " without declaring its writer's slot");
-                        }
-                        allowed.push_back(groupSlot(size_t(h)));
-                    }
-                }
-                for (const RigExecBakedSlotRange &read : step.reads) {
-                    if (read.domain != RigExecBakedSlotDomain::RevisionOut ||
-                        whole) {
-                        continue;
-                    }
-                    for (uint32_t slot = read.begin;
-                         slot < read.end && slot < B.chunkRevision.size();
-                         ++slot) {
-                        if (std::find(allowed.begin(), allowed.end(),
-                                      int(slot)) == allowed.end()) {
-                            out->Add(NameStep(B, index) +
-                                     " reads RevisionOut[" +
-                                     std::to_string(slot) +
-                                     "], which is not "
-                                     "group " +
-                                     std::to_string(g) + version);
-                        }
-                    }
-                }
-                if (r > 0 &&
-                    (covers(step.reads, RigExecBakedSlotDomain::RevisionDone,
-                            id - 1) ||
-                     covers(step.reads, RigExecBakedSlotDomain::ChainDirty,
-                            id - 1))) {
-                    out->Add(NameStep(B, index) + " reads point version " +
-                             std::to_string(r) + " of chain " +
-                             std::to_string(chain) +
-                             ", which a group step "
-                             "must not wait for");
-                }
+            // A group step: group `part` of the entering version and
+            // nothing else of it.
+            int part = -1;
+            RigExecBakedRevisionOfOpStep(B, step, &part);
+            const size_t g = size_t(part);
+            if (part < 0 || g >= groups || !own.groupWritten[g]) {
+                out->Add(NameStep(B, index) + " is group " +
+                         std::to_string(part) + " of revision " +
+                         std::to_string(id) +
+                         ", which writes no such "
+                         "group");
                 continue;
             }
-            // A Whole one-chunk op reads the version.
+            if (!covers(step.writes, RigExecBakedSlotDomain::RevisionOut,
+                        base + int(g))) {
+                out->Add(NameStep(B, index) + " does not write group " +
+                         std::to_string(g) + " of revision " +
+                         std::to_string(id) + " (RevisionOut[" +
+                         std::to_string(base + int(g)) + "])");
+            }
+            // An op member fed by the member before it reads that
+            // member's groups as op values; a whole member reads every
+            // group of the entering version.
+            const bool fedByNode =
+                opGroup &&
+                std::any_of(step.reads.begin(), step.reads.end(),
+                            [](const RigExecBakedSlotRange &read) {
+                                return read.domain ==
+                                       RigExecBakedSlotDomain::OpGroupValue;
+                            });
+            const bool whole = opGroup && own.opWhole;
+            if (!readsGroup(g) && !fedByNode && !whole) {
+                out->Add(NameStep(B, index) + " reads group " +
+                         std::to_string(g) + version +
+                         " without declaring its writer's slot");
+            }
+            // A Range Smooth also reads its halo groups of that version.
+            std::vector<int> allowed{groupSlot(g)};
+            if (g < own.haloGroups.size()) {
+                for (const int h : own.haloGroups[g]) {
+                    if (!readsGroup(size_t(h))) {
+                        out->Add(NameStep(B, index) + " reads halo group " +
+                                 std::to_string(h) + version +
+                                 " without declaring its writer's slot");
+                    }
+                    allowed.push_back(groupSlot(size_t(h)));
+                }
+            }
+            for (const RigExecBakedSlotRange &read : step.reads) {
+                if (read.domain != RigExecBakedSlotDomain::RevisionOut ||
+                    whole) {
+                    continue;
+                }
+                for (uint32_t slot = read.begin;
+                     slot < read.end && slot < B.chunkRevision.size(); ++slot) {
+                    if (std::find(allowed.begin(), allowed.end(), int(slot)) ==
+                        allowed.end()) {
+                        out->Add(NameStep(B, index) + " reads RevisionOut[" +
+                                 std::to_string(slot) +
+                                 "], which is not "
+                                 "group " +
+                                 std::to_string(g) + version);
+                    }
+                }
+            }
+            if (r > 0 &&
+                (covers(step.reads, RigExecBakedSlotDomain::RevisionDone,
+                        id - 1) ||
+                 covers(step.reads, RigExecBakedSlotDomain::ChainDirty,
+                        id - 1))) {
+                out->Add(NameStep(B, index) + " reads point version " +
+                         std::to_string(r) + " of chain " +
+                         std::to_string(chain) +
+                         ", which a group step "
+                         "must not wait for");
+            }
+            continue;
         }
         // Version 0 is the source ChainBase, which every chain step reads
         // whether or not it reads points, so there is nothing to check.

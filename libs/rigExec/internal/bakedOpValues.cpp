@@ -579,15 +579,11 @@ RevisionOutPart(const RigExecBakedProgramImpl &B, uint32_t slot,
         const size_t index = slot - uint32_t(base);
         if (!v)
             return false;
-        const size_t published =
-            v->role == RigExecBakedRevisionRole::Whole ? v->groups.size() : 0;
-        if (index >= v->chunks.size() + published)
+        if (index >= v->chunks.size())
             return false;
-        if (index < v->chunks.size()) {
-            const auto &chunk = v->chunks[index];
-            if (chunk.begin < 0 || chunk.end < chunk.begin)
-                return false;
-        }
+        const auto &chunk = v->chunks[index];
+        if (chunk.begin < 0 || chunk.end < chunk.begin)
+            return false;
         *revision = v;
         *part = index;
         return true;
@@ -608,47 +604,11 @@ RevisionOutPart(const RigExecBakedProgramImpl &B, uint32_t slot,
     }
     return false;
 }
-// The RevisionOut key's body over \p points, the buffer holding the chunk's
-// result: only the chunk's own half-open range.
-void
-PutRevisionOut(std::string *out, const RigExecBakedProgramImpl::GeomChunk &part,
-               const std::vector<GfVec3f> &points)
-{
-    const size_t begin = std::min(size_t(part.begin), points.size());
-    const size_t end = std::min(size_t(part.end), points.size());
-    Put(out, part.ok);
-    Put(out, uint64_t(points.size()));
-    Put(out, uint64_t(end - begin));
-    PutRun(out, points.data() + begin, end - begin);
-}
-// The group state RevisionOut \p part of \p v keys, or null for a part keyed
-// by its bytes (a Legacy chunk, a Whole revision's one chunk): a Range
-// group, a keyed Whole skin's speculative chunk (\p *published false), or a
-// Whole revision's published group (\p *published true).
+// The group state RevisionOut \p part of \p v keys.
 const RigExecGroupState<GfVec3f> *
-GroupPart(const RigExecBakedProgramImpl::GeomRevision &v, size_t part,
-          bool *published)
+GroupPart(const RigExecBakedProgramImpl::GeomRevision &v, size_t part)
 {
-    using Role = RigExecBakedRevisionRole;
-    *published = false;
-    if (v.role == Role::Range)
-        return part < v.groups.size() ? &v.groups[part] : nullptr;
-    if (v.role != Role::Whole)
-        return nullptr;
-    if (part >= v.chunks.size()) {
-        const size_t g = part - v.chunks.size();
-        *published = true;
-        return g < v.groups.size() ? &v.groups[g] : nullptr;
-    }
-    return v.chunked && part < v.groups.size() ? &v.groups[part] : nullptr;
-}
-// The point count of a speculative chunk's kept result.
-size_t
-ComputedCount(const RigExecGroupState<GfVec3f> &g)
-{
-    return g.ownComputed >= 0 && g.own[size_t(g.ownComputed)]
-               ? g.own[size_t(g.ownComputed)]->size()
-               : 0;
+    return part < v.groups.size() ? &v.groups[part] : nullptr;
 }
 // Put's packet bytes with two arrays keyed by the content versions their
 // writers keep instead: a range-chain blend's deltas (deltasVersion, moved
@@ -665,8 +625,7 @@ PutPacket(std::string *out, const RigExecBakedProgramImpl::GeomRevision &r)
     Put(out, v.transform);
     Put(out, v.radialWeight);
     Put(out, v.weights);
-    if (r.role != RigExecBakedRevisionRole::Legacy &&
-        r.op == RigExecRevisionOp::BlendShape) {
+    if (r.op == RigExecRevisionOp::BlendShape) {
         Put(out, uint8_t(1));
         Put(out, r.deltasVersion);
     } else
@@ -940,8 +899,7 @@ RigExecBakedOpValueKey(const RigExecBakedProgramImpl &B,
         if (const auto *v = Revision(B, slot)) {
             // A Range skin's group steps read their own joints' matrix
             // slots; its fold publishes the table's validity alone.
-            if (v->role == RigExecBakedRevisionRole::Range &&
-                v->op == RigExecRevisionOp::Skin) {
+            if (v->op == RigExecRevisionOp::Skin) {
                 Put(out, v->influencesValid);
                 return;
             }
@@ -957,31 +915,13 @@ RigExecBakedOpValueKey(const RigExecBakedProgramImpl &B,
         size_t part = 0;
         if (RevisionOutPart(B, slot, &v, &part)) {
             // A range chain's group keys its bytes by the content version
-            // its writer bumps exactly when they move (pointBlocks.h): a
-            // Range group (ok, count, version), a keyed Whole skin's
-            // speculative chunk (ok, count, computed version), a Whole
-            // published group (count, version). RigExecBakedChainContentKey
-            // is the same key over the published bytes.
-            bool published = false;
-            if (const auto *g = GroupPart(*v, part, &published)) {
-                if (published) {
-                    Put(out, uint64_t(g->published.count));
-                    Put(out, g->version);
-                    return;
-                }
-                if (v->role == RigExecBakedRevisionRole::Range) {
-                    Put(out, g->ok);
-                    Put(out, uint64_t(g->published.count));
-                    Put(out, g->version);
-                    return;
-                }
+            // its writer bumps exactly when they move (pointBlocks.h): ok,
+            // count, version. RigExecBakedChainContentKey is the same key
+            // over the published bytes.
+            if (const auto *g = GroupPart(*v, part)) {
                 Put(out, g->ok);
-                Put(out, uint64_t(ComputedCount(*g)));
-                Put(out, g->computedVersion);
-                return;
-            }
-            if (part < v->chunks.size()) {
-                PutRevisionOut(out, v->chunks[part], v->stagingOutput);
+                Put(out, uint64_t(g->published.count));
+                Put(out, g->version);
                 return;
             }
         }
@@ -1434,25 +1374,6 @@ RigExecBakedOpValueKeyStands(const RigExecBakedProgramImpl &B,
 {
     std::string actual;
     RigExecBakedOpValueKey(B, domain, slot, &actual);
-    if (actual == key)
-        return true;
-    // An applying fuse swaps an unchunked revision's staging into `output`,
-    // leaving staging without a value (stagingFresh false): the chunk's last
-    // result, which the key describes, is then `output`, at staging's size.
-    const RigExecBakedProgramImpl::GeomRevision *v = nullptr;
-    size_t part = 0;
-    // A range chain's groups and chunks never swap: their keys stand only
-    // when equal.
-    if (domain != RigExecBakedSlotDomain::RevisionOut ||
-        !RevisionOutPart(B, slot, &v, &part) ||
-        v->role != RigExecBakedRevisionRole::Legacy ||
-        part >= v->chunks.size() || v->chunked || v->stagingFresh ||
-        v->output.size() != v->stagingOutput.size())
-        return false;
-    actual.clear();
-    Put(&actual, uint8_t(1));
-    Put(&actual, domain);
-    PutRevisionOut(&actual, v->chunks[part], v->output);
     return actual == key;
 }
 bool
@@ -1498,40 +1419,28 @@ RigExecBakedChainContentKey(const RigExecBakedProgramImpl &B,
             Put(out, v->resultStatus);
             Put(out, v->status);
             const auto &chain = B.chains[size_t(B.revisionIndex[slot].first)];
-            if (v->role != RigExecBakedRevisionRole::Legacy) {
-                // Version r + 1 of a range chain, out of its groups.
-                std::vector<GfVec3f> gathered;
-                const GfVec3f *points = nullptr;
-                size_t count = 0;
-                RigExecBakedVersionPoints(
-                    chain, size_t(B.revisionIndex[slot].second) + 1, &gathered,
-                    &points, &count);
-                Put(out, uint64_t(count));
-                PutRun(out, points, count);
-            } else if (v->currentSource < 0)
-                Array(out, chain.lastBase);
-            else if (size_t(v->currentSource) < chain.revisions.size())
-                Array(out, chain.revisions[size_t(v->currentSource)].output);
-            else
-                break;
+            // Version r + 1 of a range chain, out of its groups.
+            std::vector<GfVec3f> gathered;
+            const GfVec3f *points = nullptr;
+            size_t count = 0;
+            RigExecBakedVersionPoints(chain,
+                                      size_t(B.revisionIndex[slot].second) + 1,
+                                      &gathered, &points, &count);
+            Put(out, uint64_t(count));
+            PutRun(out, points, count);
             return true;
         }
         break;
     case D::RevisionOut: {
-        // A published group's bytes: a Range group's and a Whole fuse's
-        // publication. A speculative chunk's computed version also moves
-        // when a forgotten result is computed again (the scratch rule), which
-        // its bytes need not tell, so it is not judged.
+        // A published group's bytes.
         const RigExecBakedProgramImpl::GeomRevision *v = nullptr;
         size_t part = 0;
-        bool published = false;
         if (!RevisionOutPart(B, slot, &v, &part))
             break;
-        const auto *g = GroupPart(*v, part, &published);
-        if (!g || (!published && v->role != RigExecBakedRevisionRole::Range))
+        const auto *g = GroupPart(*v, part);
+        if (!g)
             break;
-        if (!published)
-            Put(out, g->ok);
+        Put(out, g->ok);
         Put(out, uint64_t(g->published.count));
         PutRun(out, g->published.data, g->published.count);
         return true;

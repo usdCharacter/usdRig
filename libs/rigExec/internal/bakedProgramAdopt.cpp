@@ -85,12 +85,8 @@ RigExecBakedProgram::AdoptGeometryStateFrom(RigExecBakedProgram &previous)
         }
         destination->resultStatus = source->resultStatus;
         destination->output = std::move(source->output);
-        // Both buffers' roles, the published points' content version and
-        // the baseline it is next decided against: a value the outgoing
+        // The published points' content version: a value the outgoing
         // program published is compared with this one's republication.
-        destination->stagingOutput = std::move(source->stagingOutput);
-        destination->stagingFresh = source->stagingFresh;
-        destination->passedPoints = std::move(source->passedPoints);
         destination->doneVersion = source->doneVersion;
         destination->lastParameters = std::move(source->lastParameters);
         // A DERIVED revision's remembered input lives beside the packet rather

@@ -1453,9 +1453,7 @@ _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
     out->chunkBase = int32_t(revision.chunkBase);
     // A Range skin is unchunked in the file, its chunks the chain's groups
     // with their influence keys (RigExecFormatIsKeyedRevision).
-    out->chunked =
-        revision.chunked && revision.role != RigExecBakedRevisionRole::Range;
-    out->rangeRole = revision.role == RigExecBakedRevisionRole::Range;
+    out->rangeRole = revision.rangeRole;
     out->wholeRole = revision.opWhole;
     out->weightObject = int32_t(revision.weightObject);
     out->weightOperationDomain = revision.weightOperationDomain;

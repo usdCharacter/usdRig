@@ -422,39 +422,6 @@ TestPropertyValidityAndLadderState()
     CHECK(Key(B, RigExecBakedSlotDomain::Ladder) != ladder);
 }
 void
-TestChunkRangeIsolation()
-{
-    RigExecBakedProgramImpl B;
-    B.chains.resize(1);
-    B.chains[0].revisions.resize(1);
-    B.revisionIndex = {{0, 0}};
-    B.revisionChunkBase = {0};
-    B.revisionChunkCount = {2};
-    auto &revision = B.chains[0].revisions[0];
-    revision.stagingOutput = {GfVec3f(0.0f), GfVec3f(1.0f)};
-    revision.chunks.resize(2);
-    revision.chunks[0].begin = 0;
-    revision.chunks[0].end = 1;
-    revision.chunks[0].ok = true;
-    revision.chunks[1].begin = 1;
-    revision.chunks[1].end = 2;
-    revision.chunks[1].ok = true;
-    const auto first = Key(B, RigExecBakedSlotDomain::RevisionOut, 0);
-    const auto second = Key(B, RigExecBakedSlotDomain::RevisionOut, 1);
-    revision.stagingOutput[1][0] = 2.0f;
-    CHECK(Key(B, RigExecBakedSlotDomain::RevisionOut, 0) == first);
-    CHECK(Key(B, RigExecBakedSlotDomain::RevisionOut, 1) != second);
-    revision.stagingOutput[0][0] = -0.0f;
-    CHECK(Key(B, RigExecBakedSlotDomain::RevisionOut, 0) != first);
-    revision.stagingOutput[0][0] = 0.0f;
-    revision.chunks[0].ok = false;
-    CHECK(Key(B, RigExecBakedSlotDomain::RevisionOut, 0) != first);
-    revision.chunks[0].ok = true;
-    revision.stagingOutput.clear();
-    const auto missing = Key(B, RigExecBakedSlotDomain::RevisionOut, 0);
-    CHECK(!missing.empty() && missing[0] == 1 && missing != first);
-}
-void
 TestPacketStatusAndOpaqueBoundary()
 {
     RigExecBakedProgramImpl B;
@@ -1404,7 +1371,7 @@ TestBulkValueKeyBytes()
               RefArray(B.commits[0].deltas) + RefArray(B.commits[0].deltaOk));
 
     // A revision's completed points, the same bytes as its chain dirty
-    // edge, and a chunk's half-open range of staged points.
+    // edge.
     RigExecBakedProgramImpl G;
     G.chains.resize(1);
     G.chains[0].revisions.resize(1);
@@ -1424,24 +1391,6 @@ TestBulkValueKeyBytes()
     const auto versioned = Key(G, RigExecBakedSlotDomain::RevisionDone);
     CHECK(versioned == noOutput.substr(0, noOutput.size() - 8) + U64(3));
     CHECK(Key(G, RigExecBakedSlotDomain::ChainDirty) == versioned);
-    G.revisionChunkBase = {0};
-    G.revisionChunkCount = {1};
-    revision.stagingOutput = revision.output;
-    revision.chunks.resize(1);
-    revision.chunks[0].begin = 1;
-    revision.chunks[0].end = 3;
-    revision.chunks[0].ok = true;
-    std::string staged = ValueHeader(RigExecBakedSlotDomain::RevisionOut);
-    RefPut(&staged, true);
-    staged += U64(3) + U64(2);
-    staged += RefRun(std::vector<GfVec3f>(revision.stagingOutput.begin() + 1,
-                                          revision.stagingOutput.end()));
-    CHECK(Key(G, RigExecBakedSlotDomain::RevisionOut) == staged);
-    revision.chunks[0].begin = 3;
-    std::string none = ValueHeader(RigExecBakedSlotDomain::RevisionOut);
-    RefPut(&none, true);
-    none += U64(3) + U64(0);
-    CHECK(Key(G, RigExecBakedSlotDomain::RevisionOut) == none);
 
     // A rest's four points after its matrix and frame.
     RigExecBakedProgramImpl R;
@@ -1830,7 +1779,6 @@ main()
     TestFloatPayloadBits();
     TestFieldValidityCountError();
     TestPropertyValidityAndLadderState();
-    TestChunkRangeIsolation();
     TestConstraintSourceAndPropertyAliasKeys();
     TestPacketStatusAndOpaqueBoundary();
     TestPacketArrayVersions();

@@ -2421,15 +2421,7 @@ RigExecBakedGroupSlot(const RigExecBakedProgramImpl &B, int id, size_t g)
     if (g >= revision.groupWritten.size()) {
         return -1;
     }
-    switch (revision.role) {
-    case RigExecBakedRevisionRole::Range:
-        return revision.groupWritten[g] ? revision.chunkBase + int(g) : -1;
-    case RigExecBakedRevisionRole::Whole:
-        return revision.chunkBase + int(revision.chunks.size()) + int(g);
-    case RigExecBakedRevisionRole::Legacy:
-        break;
-    }
-    return -1;
+    return revision.groupWritten[g] ? revision.chunkBase + int(g) : -1;
 }
 
 bool
@@ -2765,21 +2757,6 @@ EmitInvalidPacketLine(const RigExecBakedProgramImpl &B,
     }
 }
 
-/// The version a fuse a cycle set aside publishes, the base passed
-/// through (`currentSource` -1, which the set-aside reset writes before the
-/// region): it follows \p base against the copy of it last carried.
-void
-PassBaseThrough(const VtVec3fArray &base,
-                RigExecBakedProgramImpl::GeomRevision *revision)
-{
-    if (!RigExecBakedSamePoints(base.cdata(), base.size(),
-                                revision->passedPoints.data(),
-                                revision->passedPoints.size())) {
-        ++revision->doneVersion;
-        revision->passedPoints.assign(base.cbegin(), base.cend());
-    }
-}
-
 /// Group \p g of the chain base as a content id (pointBlocks.h).
 RigExecGroupSource
 BaseGroupSource(const RigExecBakedProgramImpl::GeomChain &chain, size_t g)
@@ -2847,10 +2824,7 @@ ResetGeometryRevision(RigExecBakedProgramImpl::GeomRevision *revision)
     revision->lastParameters = RigExecMoverParameters();
     revision->lastAuxPoints = VtVec3fArray();
     revision->lastStatus = RigExecMoverStatus();
-    // No baseline survives: the next publication bumps the version anyway.
-    revision->stagingFresh = false;
-    revision->passedPoints.clear();
-    // Nor a published group: each group and the join or fuse publish a new
+    // No published group survives: each group and the join publish a new
     // version, above the one they last published (versions never go down).
     for (auto &group : revision->groups) {
         RigExecResetGroup(&group);
@@ -5838,45 +5812,20 @@ RigExecBakedResetRevisionOut(RigExecBakedProgramImpl &B, uint32_t slot)
         const auto &owner = B.chains[size_t(chain)];
         auto &revision = B.chains[size_t(chain)].revisions[size_t(part)];
         const size_t at = size_t(slot - uint32_t(first));
-        if (revision.rangeRole) {
-            // A set-aside group makes the revision pass the base through,
-            // as an excluded whole fuse does: every reader of a version
-            // past it resolves to the base groups (RigExecBakedGroupAt),
-            // never to this slot. The slot itself holds the base group,
-            // refused; its join publishes the base ids and
-            // ChainInputs leaves the source alone.
-            if (at < revision.groups.size()) {
-                revision.groups[at].ok = false;
-                PassSetAsideBaseGroup(owner, at, &revision.groups[at]);
-            }
-            if (at < revision.chunks.size())
-                revision.chunks[at].ok = false;
-            revision.rangeSetAside = true;
-            revision.currentSource = -1;
+        if (!revision.rangeRole)
             return;
+        // A set-aside group makes the revision pass the base through: every
+        // reader of a version past it resolves to the base groups
+        // (RigExecBakedGroupAt), never to this slot. The slot itself holds
+        // the base group, refused; its join publishes the base ids.
+        if (at < revision.groups.size()) {
+            revision.groups[at].ok = false;
+            PassSetAsideBaseGroup(owner, at, &revision.groups[at]);
         }
-        if (owner.groupBounds.size() >= 2 && at >= revision.chunks.size()) {
-            // A Whole revision's published group: its fuse is set aside,
-            // and passes the base groups through as a set-aside join does.
-            const size_t g = at - revision.chunks.size();
-            if (g < revision.groups.size()) {
-                PassSetAsideBaseGroup(owner, g, &revision.groups[g]);
-            }
-            revision.rangeSetAside = true;
-            revision.currentSource = -1;
-            return;
-        }
-        revision.stagingOutput.clear();
-        revision.stagingFresh = false;
-        // The excluded writer owns the full retained staging output;
-        // invalidate every chunk opinion along with its cleared bytes,
-        // and a Whole revision's speculative group answers with them.
-        for (auto &chunk : revision.chunks)
-            chunk.ok = false;
-        if (owner.groupBounds.size() >= 2) {
-            for (auto &group : revision.groups)
-                group.ok = false;
-        }
+        if (at < revision.chunks.size())
+            revision.chunks[at].ok = false;
+        revision.rangeSetAside = true;
+        revision.currentSource = -1;
         return;
     }
 }
@@ -5908,22 +5857,11 @@ RigExecBakedResetRevisionDone(RigExecBakedProgramImpl &B, uint32_t slot)
     revision->resultStatus = _tokens->operationCycle;
     revision->currentSource = -1;
     const auto &owner = B.chains[size_t(B.revisionIndex[slot].first)];
-    if (owner.groupBounds.size() >= 2) {
-        // A join or Whole fuse of a chain cut into groups, set aside:
-        // readers past it resolve to the base groups, and its version
-        // follows their ids, which is the base it passes through.
-        revision->rangeSetAside = true;
-        PassSetAsideBaseGroups(owner, revision);
-        return;
-    }
-    // A range-pipelined revision set aside passes the base through
-    // exactly as a whole one does; its ranges' buffer is then read by
-    // no one, and ChainInputs leaves the source alone.
-    if (revision->rangeRole)
-        revision->rangeSetAside = true;
-    // An excluded fuse never runs, so the version follows the base it
-    // passes through, against the copy of the base it last carried.
-    PassBaseThrough(owner.lastBase, revision);
+    // A join of a chain cut into groups, set aside: readers past it resolve
+    // to the base groups, and its version follows their ids, which is the
+    // base it passes through.
+    revision->rangeSetAside = true;
+    PassSetAsideBaseGroups(owner, revision);
 }
 
 bool

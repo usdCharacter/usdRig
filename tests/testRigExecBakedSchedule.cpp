@@ -1365,98 +1365,6 @@ TestADualQuaternionSkinChunksLikeTheDynamicPath(const std::string &stagePath)
                 moved);
 }
 
-/// A revision whose partition no longer describes its layout is run WHOLE,
-/// and lands where the chunks would have landed.
-///
-/// The fallback is the safety net under the whole design -- the keys are
-/// trusted only while they are provably current. A repainted layout drives
-/// it from a stage (TestARecutLayoutCannotReadAnUndeclaredJoint); here the
-/// biped's partition is made to disagree with the packet by hand, and the
-/// question is the one the fallback exists to answer: are the points the
-/// same ones?
-void
-TestAStalePartitionRunsTheRevisionWhole(const std::string &stagePath)
-{
-    const auto stage = UsdStage::Open(stagePath);
-    CHECK(stage);
-    if (!stage)
-        return;
-    const auto method = stage->GetAttributeAtPath(
-        FindSkinMover(stage).AppendProperty(TfToken("rigExec:skinningMethod")));
-    TfToken value;
-    CHECK(method && method.Get(&value));
-    if (!method)
-        return;
-    // A changeable method retains the Whole revision's stale-layout fallback.
-    method.Set(value, UsdTimeCode(1));
-    method.Set(value, UsdTimeCode(2));
-    const BuiltProgram built = BuildStage(stage);
-    CHECK(built.program != nullptr);
-    if (!built.program) {
-        return;
-    }
-    RigExecRigPose chunkedPose;
-    CHECK(built.program->Run(UsdTimeCode::Default(), &chunkedPose));
-    // The program's own state, which is what a stale partition is a property
-    // of. Nothing else can reach it, and a fallback nothing exercises is a
-    // fallback nobody knows the value of.
-    RigExecBakedProgramImpl &B = const_cast<RigExecBakedProgramImpl &>(
-        rigExec::RigExecBakedProgramAccess::StepGraph(*built.program));
-    RigExecBakedProgramImpl::GeomRevision *stale = nullptr;
-    for (RigExecBakedProgramImpl::GeomChain &chain : B.chains) {
-        for (RigExecBakedProgramImpl::GeomRevision &revision :
-             chain.revisions) {
-            if (revision.chunked &&
-                revision.role != RigExecBakedRevisionRole::Range && !stale) {
-                stale = &revision;
-            }
-        }
-    }
-    if (!stale) {
-        // RIGEXEC_BAKED_GROUP_CAP=1 cuts nothing, and then there is no
-        // partition to invalidate.
-        std::printf("  stale partition: no chunked revision to test\n");
-        return;
-    }
-    // One element more than the layout the keys were cut from, which is what
-    // a weight-paint edit the compiled rig let through would look like from here.
-    ++stale->partitionIndexCount;
-    // And something for the revision to execute for, since a revision that
-    // does not execute never reaches the fuse's decision at all.
-    stale->ran = false;
-
-    RigExecRigPose wholePose;
-    built.program->RequestFullRun();
-    CHECK(built.program->Run(UsdTimeCode::Default(), &wholePose));
-    CHECK(stale->partitionStale);
-    CHECK(stale->executed);
-    CHECK(stale->resultStatus != TfToken("moverFailed"));
-    // The chunks stood down; the fuse did the work.
-    for (const RigExecBakedProgramImpl::GeomChunk &chunk : stale->chunks) {
-        CHECK(!chunk.ok);
-    }
-    size_t differed = 0;
-    for (const auto &[target, points] : chunkedPose.movedProperties) {
-        const auto found = wholePose.movedProperties.find(target);
-        if (found == wholePose.movedProperties.end() ||
-            found->second != points) {
-            ++differed;
-        }
-    }
-    CHECK(chunkedPose.movedProperties.size() ==
-          wholePose.movedProperties.size());
-    if (differed) {
-        ++failures;
-        std::printf("FAIL stale partition: %zu published target(s) differ "
-                    "from the chunked run\n",
-                    differed);
-        return;
-    }
-    std::printf("  stale partition: %s ran whole and published the chunked "
-                "points\n",
-                stale->moverPath.GetString().c_str());
-}
-
 /// A skin with two Build keys, {j0} and {j1}: four points of one influence
 /// each, cut two to a group under RIGEXEC_BAKED_GROUP_VERTS=2. J0 moves its
 /// points along x and J1 along y.
@@ -3998,104 +3906,29 @@ RanLast(const RigExecBakedProgramImpl &B, RigExecBakedStepKind kind, int object)
     return false;
 }
 
-/// The verifier compares staging only while it holds a value: the chunk's
-/// result before a fuse applied it, or a chunked skin's ranges. Once an
-/// applying fuse swapped it out it holds whatever the buffer last did, which
-/// a forced run and a cone run legitimately leave different -- but its size
-/// is the RevisionOut key's, and the versions and the pass-through copy are
-/// compared like every other value.
+/// The verifier compares a revision's done version and its chain's result
+/// and base versions like every other value.
 void
-TestTheVerifierComparesOnlyLiveStaging()
+TestTheVerifierComparesTheVersions()
 {
     RigExecBakedProgramImpl B;
     B.chains.resize(1);
     B.chains[0].revisions.resize(1);
     RigExecBakedProgramImpl::GeomRevision &revision = B.chains[0].revisions[0];
     revision.output = {GfVec3f(1, 2, 3)};
-    revision.stagingOutput = {GfVec3f(4, 5, 6)};
     RigExecBakedRunShadow cone;
     cone.Capture(B);
     std::vector<std::string> differences;
     CHECK(cone.Compare(B, &differences) == 0);
-    revision.stagingOutput[0][0] = 9.0f;
-    CHECK(cone.Compare(B, &differences) == 0);
-    revision.stagingOutput.push_back(GfVec3f(0.0f));
-    CHECK(cone.Compare(B, &differences) != 0);
-    revision.stagingOutput.pop_back();
-    revision.stagingFresh = true;
-    CHECK(cone.Compare(B, &differences) != 0);
-    cone.Capture(B);
-    revision.stagingOutput[0][0] = 4.0f;
-    CHECK(cone.Compare(B, &differences) != 0);
-    revision.stagingOutput[0][0] = 9.0f;
-    CHECK(cone.Compare(B, &differences) == 0);
     ++revision.doneVersion;
     CHECK(cone.Compare(B, &differences) != 0);
     --revision.doneVersion;
-    revision.passedPoints = {GfVec3f(1.0f)};
-    CHECK(cone.Compare(B, &differences) != 0);
-    revision.passedPoints.clear();
     ++B.chains[0].resultVersion;
     CHECK(cone.Compare(B, &differences) != 0);
     --B.chains[0].resultVersion;
     ++B.chains[0].baseVersion;
     CHECK(cone.Compare(B, &differences) != 0);
     --B.chains[0].baseVersion;
-    CHECK(cone.Compare(B, &differences) == 0);
-}
-
-/// After an adoption, a chunk the rebuild did not retain runs and leaves its
-/// result fresh in staging while its retained fuse is skipped; the forced
-/// pass runs that fuse, which swaps staging out. Staging's freshness and
-/// contents are compared only where the cone ran the fuse too; its size
-/// always.
-void
-TestTheVerifierLeavesStagingToASkippedFuse()
-{
-    RigExecBakedProgramImpl B;
-    B.chains.resize(1);
-    B.chains[0].revisions.resize(1);
-    B.steps.resize(2);
-    B.steps[0].kind = RigExecBakedStepKind::OpChainRange;
-    B.steps[1].kind = RigExecBakedStepKind::OpChainTail;
-    for (auto &step : B.steps) {
-        step.object = 0;
-        step.label = "staging fixture";
-    }
-    B.revisionIndex.emplace_back(0, 0);
-    B.opGraph.ops.resize(2);
-    B.opGraph.ops[0].originalIndex = 0;
-    B.opGraph.ops[1].originalIndex = 1;
-    RigExecBakedProgramImpl::GeomRevision &revision = B.chains[0].revisions[0];
-    // The cone: the chunk ran, its result fresh; the fuse was skipped.
-    B.opExecution.ran = {1, 0};
-    revision.output = {GfVec3f(1, 2, 3)};
-    revision.stagingOutput = {GfVec3f(1, 2, 3)};
-    revision.stagingFresh = true;
-    RigExecBakedRunShadow cone;
-    cone.Capture(B);
-    // The forced pass: the fuse applied by a swap, leaving staging the
-    // buffer `output` was, stale, and no longer fresh.
-    B.opExecution.ran = {1, 1};
-    revision.output.swap(revision.stagingOutput);
-    revision.stagingOutput[0] = GfVec3f(7, 8, 9);
-    revision.stagingFresh = false;
-    std::vector<std::string> differences;
-    CHECK(cone.Compare(B, &differences) == 0);
-    revision.stagingOutput.push_back(GfVec3f(0.0f));
-    CHECK(cone.Compare(B, &differences) != 0);
-    revision.stagingOutput.pop_back();
-    // A cone that ran the fuse too is held to both.
-    B.opExecution.ran = {1, 1};
-    revision.stagingFresh = true;
-    cone.Capture(B);
-    revision.stagingFresh = false;
-    CHECK(cone.Compare(B, &differences) != 0);
-    revision.stagingFresh = true;
-    revision.stagingOutput[0] = GfVec3f(4, 5, 6);
-    CHECK(cone.Compare(B, &differences) != 0);
-    revision.stagingOutput[0] = GfVec3f(7, 8, 9);
-    differences.clear();
     CHECK(cone.Compare(B, &differences) == 0);
 }
 
@@ -8222,7 +8055,6 @@ main(int argc, char **argv)
         TfToken("rigExec:jointWeights"), VtValue(VtFloatArray()), true);
     TestADualQuaternionSkinChunksLikeTheDynamicPath(examplesDir +
                                                     "/biped/Biped.usda");
-    TestAStalePartitionRunsTheRevisionWhole(examplesDir + "/biped/Biped.usda");
     {
         // Chunked revisions: a fuse reads several chunks of its own, and in
         // oneloop_cross_domain the smooth reads the version a chunked skin's
@@ -8292,8 +8124,7 @@ main(int argc, char **argv)
     // Chain buffers flip rather than copy, and point values key by content
     // version: buffer selection across a failure, a version an unmoved edit
     // keeps, and versions carried across a rebuild.
-    TestTheVerifierComparesOnlyLiveStaging();
-    TestTheVerifierLeavesStagingToASkippedFuse();
+    TestTheVerifierComparesTheVersions();
     TestTheVerifierRestoresTheChainInputVersion();
     TestUnmovedPointsKeepTheirVersion();
     // RevisionStatic's weight field reused by its packet's revision and
