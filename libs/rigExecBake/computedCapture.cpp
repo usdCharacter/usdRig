@@ -1558,11 +1558,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
         }
     }
 
-    // The geometry assembly's own reads: every blend channel's weight (a
-    // pose-driven channel reads it only when a value is published at the
-    // weight itself) and its samples' activations, a revision's
-    // inputs:defaultWeight (RevisionStatic), and the scalar mover inputs the
-    // assemblers read through their connections, keyed by the head's path.
     {
         const TfToken defaultWeightName(SchemaAttrText::inputsDefaultWeight);
         const auto blendReads =

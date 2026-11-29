@@ -1476,8 +1476,6 @@ _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
     for (const RigExecBakedPointsBinding &binding : revision.pointBindings) {
         out->pointBindings.push_back(_PointsBinding(binding));
     }
-    // RevisionStatic reads a main revision's inputs:defaultWeight; a
-    // derived one weighs 1 and holds none.
     if (!derived) {
         const auto read = _defaultWeightReads.find(
             std::make_pair(uint32_t(chain), uint32_t(index)));

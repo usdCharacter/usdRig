@@ -454,10 +454,6 @@ RrGeoStatusForParameters(const RrGeoMoverParameters &parameters,
 
 } // namespace
 
-// Scratch: revision packets, influence tables, output buffers, chunks, skin
-// topologies, blend layouts and points, base points and the resolved stage
-// reads. Mirrors GeomChain/GeomRevision/GeomChunk.
-
 struct RrGeometryScratch {
     struct Chunk {
         int begin = 0;
@@ -622,7 +618,6 @@ struct RrGeometryScratch {
         // `baseOwner`, each version bumped exactly when its bytes move.
         std::shared_ptr<const std::vector<RrVec3f>> baseOwner;
         std::vector<RigExecGroupState<RrVec3f>> baseGroups;
-        // ChainStatus: the group ids `result` was gathered from.
         std::vector<RigExecGroupSource> resultIds;
         std::vector<RrVec3f> finalGather;
         std::vector<Revision> revisions;
@@ -715,10 +710,6 @@ RrGeoChunkOwner(const RrProgram *program, const RrGeometryScratch &scratch,
             program->geometry->chains[*chain].revisions[*revision].chunkBase);
     return true;
 }
-
-// Vertex groups of a chain with groups (format 20). Group g's content id is
-// the RevisionOut slot that published it and that slot's version; the base's
-// group g is slot -1 - g (pointBlocks.h).
 
 // What RrGeoGroupAt answers for a group the chain does not have.
 // Constant-initialized, so no reader meets an initialization guard.
@@ -1481,9 +1472,6 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
         const RigExecWireChain &chain = geo.chains[c];
         RrGeometryScratch::Chain &out = scratch->chains[c];
         out.revisions.resize(chain.revisions.size());
-        // Format 20 vertex groups: the bounds every Range revision of the
-        // chain shares, and per revision the groups it writes and the
-        // revision each group enters from.
         const size_t groups = RigExecFormatChainGroups(file, c);
         std::vector<std::vector<char>> written;
         std::vector<std::vector<int>> entering;

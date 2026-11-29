@@ -171,8 +171,6 @@ _RrFillMatrices(const RigExecTypeDesc &type, void *value,
     return true;
 }
 
-// Input \p read of space checkpoint \p object's SpaceCheckpoint node, from
-// the slots it recomposes (RigExecBakedLookUpCompose's twin).
 bool
 _RrLookUpCheckpoint(const RrProgram *program, uint32_t object,
                     eval::OpCheckpointRead read, const RigExecTypeDesc &type,
@@ -232,8 +230,6 @@ _RrLookUpCheckpoint(const RrProgram *program, uint32_t object,
     return false;
 }
 
-// Input \p read of pose interpolator \p object's PoseInterpolator node
-// (RigExecBakedLookUpCompose's twin).
 bool
 _RrLookUpInterpolator(const RrProgram *program, uint32_t object,
                       eval::OpInterpolatorRead read,
@@ -318,8 +314,6 @@ _RrLookUpInterpolator(const RrProgram *program, uint32_t object,
     return false;
 }
 
-// Input \p read of auto clavicle \p object's node: a frame outside its
-// subtree or a scalar (LookUpClavicle's twin, bakedComposeOps.cpp).
 bool
 _RrLookUpClavicle(const RrProgram *program, uint32_t object, uint8_t read,
                   const RigExecTypeDesc &type, void *value)
@@ -383,9 +377,6 @@ _RrLookUpClavicle(const RrProgram *program, uint32_t object, uint8_t read,
            matrix(size_t(read), static_cast<double *>(value));
 }
 
-// A compose group node's output into its slot's first pose and posed
-// matrix, or its switch's match values and status (StoreComposeGroup's
-// twin, bakedComposeOps.cpp).
 bool
 _RrStoreComposeGroup(RrProgram *program, size_t step,
                      const eval::OpHostOutput &output, const void *value,
@@ -457,8 +448,6 @@ _RrLookUpRest(const RrProgram *program, uint32_t object, eval::OpRestRead read,
         size_t(program->poses->composeGroups[object].begin), read, type, value);
 }
 
-// Output \p port of compose group \p object's RestCompose node into its
-// slot's rest tables (RigExecBakedStoreCompose's twin).
 bool
 _RrStoreRest(RrProgram *program, uint32_t object, uint32_t port,
              const void *value)
@@ -502,10 +491,6 @@ _RrLookUpLadder(const RrProgram *program, uint32_t object,
         size_t(program->poses->composeGroups[object].begin), read, type, value);
 }
 
-// Output \p port of compose group \p object's LadderCompose node into its
-// slot's ladder tables (RigExecBakedStoreCompose's twin). The last port
-// takes the rotation order, publishes the live ladder echo and marks a
-// moved ladder.
 bool
 _RrStoreLadder(RrProgram *program, uint32_t object, uint32_t port,
                const void *value)

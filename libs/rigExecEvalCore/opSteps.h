@@ -2247,8 +2247,6 @@ RunOpStep(const OpStepLayout &layout, Host &host, OpStepState *state,
     const OpChainLayout &chain = layout.chains[index];
     const uint32_t groups = chain.Groups();
     const RigExecChainDesc &desc = layout.chainDescs[index];
-    // A chain whose base this run did not sample publishes nothing, as its
-    // Legacy steps hold.
     for (const RigExecNodeId member : desc.members)
         for (const uint32_t o : layout.hostOutputsOf[member])
             if (layout.hostOutputs[o].target ==

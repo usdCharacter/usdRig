@@ -255,7 +255,7 @@ public:
     static std::unique_ptr<RigExecRuntimeReader>
     Open(const uint8_t *bytes, size_t size, std::string *error);
 
-    // A file with op nodes (format 35) runs them through the op registry,
+    // A file with op nodes runs them through the op registry,
     // which holds the type and op libraries the host built in. This Open
     // registers \p opLibraries when the process has no registry yet;
     // otherwise each of them must already be registered. Without a

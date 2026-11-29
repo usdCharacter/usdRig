@@ -99,19 +99,6 @@ struct IsBoundHost<
 //   Invalid   the existing diagnostic path, and never read as success.
 // `detail` is the reason the adapter already holds, zero when there is none.
 
-// What the two adapters keep, so a lift changes the body and not the front
-// end:
-//
-//   RrRunGeometryStep(RrProgram *, size_t, std::string *) keeps its null,
-//   index and table checks, its labeled errors (RrGeoStepLabel) and its bool
-//   result. Playback binds the partition the file recorded; it never
-//   recomputes one from its own settings.
-//
-// After a lift, neither wrapper holds a second CPU step switch: the kind,
-// object, part and output translate once into a StepRef, and one body runs.
-// RigExecBakedSkipGeometryStep and RrSkipGeometryStep stay the adapter's
-// skip entry points and publish nothing fabricated.
-
 } // namespace eval
 } // namespace rigExec
 

@@ -1114,7 +1114,6 @@ std::string RrSolverFailure(const RrProgram *program, uint32_t solver,
 /// object \p lookup.object, an array lent in place.
 bool RrLookUpWeight(const RrProgram *program, const eval::OpLookup &lookup,
                     const RigExecTypeDesc &type, void *out, std::string *error);
-/// Stores a weight packet op's packet as weightPackets[output.object].
 bool RrStoreWeightPacket(RrProgram *program, const eval::OpHostOutput &output,
                          const void *value, std::string *error);
 /// "diag <mover>" of revision \p part (from 1) of \p chain.
@@ -1227,7 +1226,6 @@ bool RrLookUpChainVersion(const RrProgram *program,
 bool RrLookUpWeightField(const RrProgram *program, const eval::OpLookup &lookup,
                          const RigExecTypeDesc &type, void *out,
                          std::string *error);
-/// Stores a weight field's weights as weightFieldResults[output.object].
 bool RrStoreWeightField(RrProgram *program, const eval::OpHostOutput &output,
                         const void *value, std::string *error);
 void RrSkipChainStep(RrProgram *program, size_t step);
