@@ -930,6 +930,86 @@ TestCycle(const std::string &fixturesDir)
                 CHECK(B.aggregates[size_t(id.object)].frames.empty());
     }
 }
+// A rig's pose as frozen evaluation publishes it at \p time, guides and
+// weight fields as \p E publishes them.
+RigExecRigPose
+EvaluateFrozen(RigExecRigEvaluator &E, double time,
+               const std::vector<RigExecValueOverride> &overrides = {})
+{
+    std::shared_ptr<const RigExecFrozenProgram> frozen;
+    RigExecFrameInputs inputs;
+    std::string error;
+    if (!RigExecFreezeProgram(E, &frozen, &error) ||
+        !RigExecSampleFrameInputs(E, UsdTimeCode(time), overrides, &inputs,
+                                  &error)) {
+        ++failures;
+        std::printf("FAIL frozen evaluation: %s\n", error.c_str());
+        return RigExecRigPose();
+    }
+    RigExecFrozenEvalContext context;
+    context.compiledRigSignature = E.GetCompiledRigSignature();
+    context.slotCount = E.GetBakedProgram()->GetProviderCount();
+    context.varyingInputCount = inputs.values.size();
+    context.flags =
+        (E.GetPublishWeightFields() ? kRigExecFrozenPublishWeightFields : 0) |
+        (E.GetSolverGuidesEnabled() ? kRigExecFrozenSolverGuidesEnabled : 0);
+    context.frozen = frozen.get();
+    return RigExecEvaluateFrozen(context, inputs,
+                                 RigExecMakeProductionStepRunner());
+}
+
+// A set-aside cycle publishes one defined result in native and frozen
+// evaluation: its solver no guide, its joints the set-aside matrix, its
+// point chain nothing.
+void
+TestSetAsideCycleParity(const std::string &fixturesDir)
+{
+    const SdfPath rigPath("/S9Asset/Rig");
+    const UsdStageRefPtr stage =
+        UsdStage::Open(fixturesDir + "/oneloop_cross_cycle.usda");
+    CHECK(stage);
+    if (!stage)
+        return;
+    RigExecRigEvaluator E(stage, rigPath);
+    E.SetSolverGuidesEnabled(true);
+    std::vector<std::string> errors;
+    CHECK(E.Compile(&errors));
+    if (!E.GetBakedProgram())
+        return;
+    const SdfPath ribbon("/S9Asset/Rig/Solvers/Ribbon");
+    const SdfPath ribbonA("/S9Asset/Rig/Joints/RibbonA");
+    const SdfPath curve("/S9Asset/Geom/Curve.points");
+    const RigExecValueOverride drag{SdfPath("/S9Asset/Rig/Controls/Lift"),
+                                    TfToken(), TfToken("avars:ty"),
+                                    VtValue(2.5)};
+    const auto compare = [&](double time, bool dragged) {
+        const std::string what = "set-aside cycle frozen at " +
+                                 TfStringify(time) +
+                                 (dragged ? " under a drag" : "");
+        if (dragged)
+            E.SetInteractiveOverrides({drag});
+        const RigExecRigPose live = E.Evaluate(UsdTimeCode(time));
+        const RigExecRigPose frozen =
+            EvaluateFrozen(E, time,
+                           dragged ? std::vector<RigExecValueOverride>{drag}
+                                   : std::vector<RigExecValueOverride>{});
+        if (dragged)
+            E.ClearInteractiveOverrides();
+        CHECK(live.valid && frozen.valid);
+        rigExecTest::ComparePose(&failures, what, live, frozen);
+        CHECK(!live.solverFrames.empty() && !live.solverFrames.count(ribbon));
+        CHECK(!live.movedProperties.count(curve));
+        const auto joint = live.jointMatricesFinal.find(ribbonA);
+        CHECK(joint != live.jointMatricesFinal.end() &&
+              std::isnan(joint->second[3][0]));
+    };
+    compare(2, false);
+    compare(3, false);
+    compare(2, true);
+    std::printf("  (f) set-aside cycle: native and frozen agree, its own "
+                "outputs included\n");
+}
+
 std::string
 SchemaResourceDir(const std::string &fixturesDir)
 {
@@ -965,6 +1045,7 @@ main(int argc, char **argv)
     TestSkipEffects(fixturesDir);
     TestBackendKernelsAndBinaryCycle(fixturesDir);
     TestCycle(fixturesDir);
+    TestSetAsideCycleParity(fixturesDir);
     if (failures) {
         std::printf("%d FAILURE(S)\n", failures);
         return 1;

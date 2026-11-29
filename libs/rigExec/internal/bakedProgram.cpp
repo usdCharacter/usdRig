@@ -204,12 +204,15 @@ RigExecCompareFrames(const RigExecFrameReader &reference,
             },
             lines);
     };
+    // A set-aside output's matrix holds a NaN: equal bits are equal.
     const auto matrices = [&](D domain, const char *what) {
         mismatches += _CompareDomain(
             reference, other, domain, what,
             [&](size_t i, size_t j) {
-                return reference.GetMatrix(domain, i) ==
-                       other.GetMatrix(domain, j);
+                const GfMatrix4d a = reference.GetMatrix(domain, i);
+                const GfMatrix4d b = other.GetMatrix(domain, j);
+                return a == b ||
+                       std::memcmp(a.data(), b.data(), sizeof(a)) == 0;
             },
             lines);
     };

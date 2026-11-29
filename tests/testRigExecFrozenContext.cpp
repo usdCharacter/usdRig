@@ -11076,24 +11076,18 @@ TestARevisionLessChainSamplesItsBase(const std::string &examplesDir)
         context.compiledRigSignature = evaluator.GetCompiledRigSignature();
         context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
         context.varyingInputCount = inputs.values.size();
+        context.flags = evaluator.GetSolverGuidesEnabled()
+                            ? kRigExecFrozenSolverGuidesEnabled
+                            : 0;
         RigExecFrozenRunReport report;
         const RigExecRigPose warmed = RigExecEvaluateFrozen(
             context, inputs, RigExecMakeProductionStepRunner(),
             RigExecCancellationToken(), &report);
         CHECK(report.ran && warmed.valid);
-        // The sheet's outputs only: the cycle's own members are not this
-        // test's subject.
-        for (const SdfPath &path : {normalsPath, extentPath}) {
-            const VtVec3fArray want = value(live, path),
-                               got = value(warmed, path);
-            const bool same = !want.empty() && want.size() == got.size() &&
-                              std::memcmp(want.cdata(), got.cdata(),
-                                          want.size() * sizeof(GfVec3f)) == 0;
-            if (!same)
-                std::printf("FAIL revision-less chain %s: frozen %s differs\n",
-                            what, path.GetText());
-            CHECK(same);
-        }
+        // Every output, the set-aside cycle's own included.
+        CheckPosesBitIdentical(what, live, warmed);
+        for (const SdfPath &path : {normalsPath, extentPath})
+            CHECK(!value(warmed, path).empty());
         // A fresh freeze clones the state the live run just left.
         const bool frozenRan = fresh || ranAll(steps, report.region);
         if (!nativeRan || !frozenRan)

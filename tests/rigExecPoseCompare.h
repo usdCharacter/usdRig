@@ -152,8 +152,11 @@ CompareEveryMap(int *failures, const std::string &where,
         };
     };
     const auto sameMatrix = [&](RigExecFrameDomain domain) {
+        // A set-aside output's matrix holds a NaN: equal bits are equal.
         return [&, domain](size_t a, size_t b) {
-            return reference.GetMatrix(domain, a) == baked.GetMatrix(domain, b);
+            const auto &x = reference.GetMatrix(domain, a);
+            const auto &y = baked.GetMatrix(domain, b);
+            return x == y || std::memcmp(x.data(), y.data(), sizeof(x)) == 0;
         };
     };
     CompareDomain(failures, "base joint frame", where, reference, baked,

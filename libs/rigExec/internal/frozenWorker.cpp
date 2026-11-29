@@ -965,6 +965,8 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
         // (bakedPose.cpp:3673), replayed from the aggregates.
         for (const int solverIndex : B.solverPublishOrder) {
             const auto &[solverPath, si] = B.solverArrays[size_t(solverIndex)];
+            if (!B.epilogue.aliveSolver[size_t(si)])
+                continue;
             RigExecBakedEmplace(&working.solverFrames, B.solverArraysAscending,
                                 solverPath, B.aggregates[size_t(si)].frames);
         }
