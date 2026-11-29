@@ -3901,6 +3901,70 @@ TestPublishHostFrame()
                      RefScale(held.v, one)));
 }
 
+void
+TestPinnedReserve()
+{
+    RigExecRigDescBuilder b;
+    const RigExecNodeId scale = b.AddOp(RScale());
+    const RigExecInputId in = b.BindInput(scale, RScaleIn());
+    const RigExecInputId factor = b.BindInput(scale, RScaleFactor());
+    const RigExecOutputId out = b.BindOutput(scale, RScaleOut());
+    std::string error;
+    auto desc = b.Build(&error);
+    CHECK(desc);
+    if (!desc)
+        return;
+    const float one = 1.5f;
+    const Floats small{RangeInput(100, 0, 1)};
+    const Floats large{RangeInput(5000, 0, 2)};
+    const auto same = [&](const RigExecValueView &view, const float *data,
+                          const std::vector<float> &values) {
+        const Floats *v = view.As<Floats>(FloatsType());
+        return v && v->v.data() == data && SameFloats(v->v, values);
+    };
+    for (const bool host : {false, true}) {
+        RigExecCompileOptions options;
+        options.hostOrder = host;
+        auto program = RigExecCompile(*desc, options, &error);
+        CHECK(program);
+        if (!program)
+            continue;
+        auto state = RigExecRunState::Create(program);
+        Floats held = small;
+        if (host) {
+            CHECK(state->PointInput(in, &held));
+            CHECK(state->PointInput(factor, &one));
+        }
+        const auto run = [&]() {
+            if (!host) {
+                RigExecInputWriter writer = state->BeginInputEdit();
+                CHECK(writer.Set(in, &held) && writer.Set(factor, &one));
+                writer.Commit();
+                CHECK(state->Evaluate(&error));
+                return;
+            }
+            const int cut[2] = {0, int(held.v.size())};
+            CHECK(state->RunChainHead(0, cut, 1, &error));
+            CHECK(state->RunChainRange(0, 0, 0, &error));
+            state->PublishHostFrame(true);
+        };
+        run();
+        const RigExecValueView first = state->ViewOutput(out);
+        CHECK(first);
+        if (!first)
+            continue;
+        const float *data = first.As<Floats>(FloatsType())->v.data();
+        const std::vector<float> kept = RefScale(small.v, one);
+        CHECK(same(first, data, kept));
+        held = large;
+        run();
+        CHECK(same(first, data, kept));
+        const RigExecValueView second = state->ViewOutput(out);
+        CHECK(second && SameFloats(second.As<Floats>(FloatsType())->v,
+                                   RefScale(large.v, one)));
+    }
+}
+
 // After the first frames a ranged rig allocates nothing more in this
 // module, inline and on worker threads.
 void
@@ -4229,6 +4293,7 @@ RunTests()
     TestHostSchedule();
     TestPinnedGroupRerun();
     TestPublishHostFrame();
+    TestPinnedReserve();
     TestHostBatches();
     TestFrameView();
     TestFourPayloadLists();

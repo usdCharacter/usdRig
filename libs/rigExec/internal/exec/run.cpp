@@ -406,7 +406,8 @@ RigExecRun::_Reserve(uint32_t slot, size_t count)
         RigExecPublishedPool &pool = published->pools[place.arenaIndex];
         pool.reserved = count;
         for (const std::unique_ptr<RigExecPublishedArena> &arena : pool.arenas)
-            t.reserve(arena->storage.Data(), count);
+            if (arena->pins.load(std::memory_order_acquire) == 0)
+                t.reserve(arena->storage.Data(), count);
     }
 }
 
@@ -521,12 +522,14 @@ RigExecRun::_PreparePool(RigExecPublishedPool &pool, bool carry)
             break;
         }
     }
+    const RigExecTypeDesc &t = TypeOf(pool.type);
     if (next == kRigExecInvalidIndex) {
         next = uint32_t(pool.arenas.size());
         published->Add(pool);
+    } else if (pool.reserved && t.reserve) {
+        t.reserve(pool.arenas[next]->storage.Data(), pool.reserved);
     }
     if (carry) {
-        const RigExecTypeDesc &t = TypeOf(pool.type);
         void *to = pool.arenas[next]->storage.Data();
         const void *from = pool.arenas[previous]->storage.Data();
         if (t.copy)
