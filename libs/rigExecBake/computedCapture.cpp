@@ -1965,10 +1965,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
             }
             RigExecBakeLayoutSlots &slots = C.layoutSlots[at.first->second];
             (read.indices ? slots.indices : slots.weights) = head;
-            RigExecBakeArraySlot &slot = arraySlots[head];
-            slot.layoutChain = int32_t(read.chain);
-            slot.layoutRevision = int32_t(read.revision);
-            slot.layoutIndices = read.indices;
             break;
         }
         case RigExecBakeArrayConsumer::ChainBase:

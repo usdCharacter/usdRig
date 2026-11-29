@@ -101,20 +101,14 @@ struct RigExecBakePathScalarRead {
 
 /// An array input whose default the bake's run decides: the attribute's
 /// value at the bake time, or at Default when every read of it is at
-/// Default; a chain's base, as the pool entry the chain stores; a fixed
-/// skin revision's layout array, as the stored layout when the run stored
-/// one. Until then the slot's default is its tag's empty array.
+/// Default; a chain's base, as the pool entry the chain stores. Until then
+/// the slot's default is its tag's empty array.
 struct RigExecBakeArraySlot {
     uint32_t slot = 0;
     fb::InputTag tag = fb::InputTag::FloatArray;
     bool atDefault = false;
     /// The chain whose base it is, or -1.
     int32_t chain = -1;
-    /// The chain revision whose layout array it is (chain, revision), or
-    /// -1, and whether it holds the indices rather than the weights.
-    int32_t layoutChain = -1;
-    int32_t layoutRevision = -1;
-    bool layoutIndices = false;
 };
 
 /// The path-read row of key (\c path, \c rest) an array read binds: its

@@ -526,11 +526,6 @@ static_assert(uint8_t(fb::InputTag::IntArray) == 8 &&
                   uint8_t(fb::InputTag::Vec3fArray) == 12 &&
                   fb::InputTag::MAX == fb::InputTag::Vec3i,
               "the array input tags are frozen");
-static_assert(uint8_t(fb::ArraySource::Pool) == 0 &&
-                  uint8_t(fb::ArraySource::SkinIndices) == 1 &&
-                  uint8_t(fb::ArraySource::SkinWeights) == 2 &&
-                  fb::ArraySource::MAX == fb::ArraySource::SkinWeights,
-              "the array sources are frozen");
 
 /// Per op node: the property chain and part (1 to its revision count) it
 /// runs, found from the chain version above the base its value is stored
@@ -1587,8 +1582,8 @@ private:
     {
         return _Root() && _Paths() && _Values() && _Pools() && _Slots() &&
                _SlotMeta() && _Constants() && _PropertyNodes() && _Steps() &&
-               _Cones() && _Pose() && _Geometry() && _LayoutValues() &&
-               _PhaseBindings() && _PropertyChains() && _CrossDomainTables() &&
+               _Cones() && _Pose() && _Geometry() && _PhaseBindings() &&
+               _PropertyChains() && _CrossDomainTables() &&
                _ConsumerLeafSites() && _WeightFieldTables() &&
                _ProviderTables() && _PoseBodyDeclarations() && _HeadChecks() &&
                _StepGraph() && _SolverSemanticRequirements() &&
@@ -2415,11 +2410,6 @@ private:
                 return _Bad(where() + ": an array read crosses no chain "
                                       "and reads no long way");
             }
-            if (_f.values[input->constant].arraySource !=
-                fb::ArraySource::Pool) {
-                return _Bad(where() + ": constant " + _N(input->constant) +
-                            " is not a pool array");
-            }
         }
         const bool baked = input->mode == ReadMode::Baked;
         const bool varying =
@@ -2772,18 +2762,14 @@ private:
                 bool(value.vec3i) != (value.tag == InputTag::Vec3i)) {
                 return _Bad(where + ": its members do not match its tag");
             }
-            if (value.arraySource > fb::ArraySource::MAX) {
-                return _Bad(where + ": array source out of range");
-            }
             if (RigExecFormatIsArrayTag(value.tag)) {
                 if (!_ArrayValue(value, where)) {
                     return false;
                 }
                 continue;
             }
-            if (value.arraySource != fb::ArraySource::Pool ||
-                value.array != 0) {
-                return _Bad(where + ": an array source on a scalar value");
+            if (value.array != 0) {
+                return _Bad(where + ": an array pool id on a scalar value");
             }
             bool ok = true;
             switch (value.tag) {
@@ -2843,55 +2829,17 @@ private:
         }
     }
 
-    /// An array value: no bits, and its elements in the pool of its tag, or
-    /// in a revision's stored layout, indices as int[] and weights as
-    /// float[] (_LayoutValues checks the revision once the chains are).
+    /// An array value: no bits, and its elements in the pool of its tag.
     bool _ArrayValue(const fb::RigExecWireValue &value,
                      const std::string &where)
     {
         if (value.bits != 0) {
             return _Bad(where + ": bits or members on an array value");
         }
-        switch (value.arraySource) {
-        case fb::ArraySource::Pool:
-            return _Pool(value.array, _PoolSize(value.tag), where, "array");
-        case fb::ArraySource::SkinIndices:
-        case fb::ArraySource::SkinWeights: {
-            const InputTag want =
-                value.arraySource == fb::ArraySource::SkinIndices
-                    ? InputTag::IntArray
-                    : InputTag::FloatArray;
-            if (value.tag != want) {
-                return _Bad(where + ": a skin layout source on a " +
-                            _TagName(value.tag) + " value");
-            }
-            return _Index(int64_t(value.array), _revisions, false, where,
-                          "array");
+        if (value.arraySource != fb::ArraySource::Pool) {
+            return _Bad(where + ": array source out of range");
         }
-        }
-        return _Bad(where + ": array source out of range");
-    }
-
-    /// Each array value a revision's layout holds names a main revision
-    /// whose layout the compiled rig fixes and the file stores.
-    bool _LayoutValues()
-    {
-        const fb::RigExecWireDomainGeometry &g = *_f.geometry;
-        for (size_t i = 0; i < _f.values.size(); ++i) {
-            const fb::RigExecWireValue &value = _f.values[i];
-            if (!RigExecFormatIsArrayTag(value.tag) ||
-                value.arraySource == fb::ArraySource::Pool) {
-                continue;
-            }
-            const RigExecWireIntPair &at = g.revisionIndex[value.array];
-            const fb::RigExecWireRevision &r =
-                g.chains[size_t(at.first)].revisions[size_t(at.second)];
-            if (!r.skinTopologyFixed || !r.topologyResolved || !r.topology) {
-                return _Bad("values[" + _N(i) + "]: revision " +
-                            _N(value.array) + " stores no fixed layout");
-            }
-        }
-        return true;
+        return _Pool(value.array, _PoolSize(value.tag), where, "array");
     }
 
     bool _Pools()
@@ -8114,7 +8062,7 @@ private:
              !_Topology(*r.partitionTopology, row + ".partition_topology"))) {
             return false;
         }
-        if (!_LayoutSlots(r, derived, row, id) || !_ExtendedSettings(r, row)) {
+        if (!_LayoutSlots(r, derived, row) || !_ExtendedSettings(r, row)) {
             return false;
         }
         return derived || _Chunks(r, row);
@@ -8137,10 +8085,9 @@ private:
 
     /// A revision's layout slots: both or neither, only on a main skin
     /// whose layout the compiled rig fixes, its mover's int[] rigExec:jointIndices
-    /// and float[] rigExec:jointWeights, and with a stored layout defaulting
-    /// to its expansion, otherwise to pool arrays.
+    /// and float[] rigExec:jointWeights, defaulting to pool arrays.
     bool _LayoutSlots(const fb::RigExecWireRevision &r, bool derived,
-                      const std::string &row, size_t id)
+                      const std::string &row)
     {
         const bool indices = r.jointIndicesSlot != -1;
         const bool weights = r.jointWeightsSlot != -1;
@@ -8156,33 +8103,19 @@ private:
             return _Bad(row + ": layout slots on a revision that is not a "
                               "main skin whose layout the compiled rig fixes");
         }
-        const bool stored = r.topologyResolved && r.topology;
-        const std::tuple<int32_t, InputTag, fb::ArraySource, const char *,
-                         const char *>
-            slots[] = {{r.jointIndicesSlot, InputTag::IntArray,
-                        fb::ArraySource::SkinIndices, "joint_indices_slot",
-                        SchemaAttrText::rigExecJointIndices},
-                       {r.jointWeightsSlot, InputTag::FloatArray,
-                        fb::ArraySource::SkinWeights, "joint_weights_slot",
-                        SchemaAttrText::rigExecJointWeights}};
-        for (const auto &[slot, tag, source, field, attribute] : slots) {
+        const std::tuple<int32_t, InputTag, const char *, const char *>
+            slots[] = {
+                {r.jointIndicesSlot, InputTag::IntArray, "joint_indices_slot",
+                 SchemaAttrText::rigExecJointIndices},
+                {r.jointWeightsSlot, InputTag::FloatArray, "joint_weights_slot",
+                 SchemaAttrText::rigExecJointWeights}};
+        for (const auto &[slot, tag, field, attribute] : slots) {
             if (!_InputSlotOf(slot, tag, row, field)) {
                 return false;
             }
             if (!_SlotIs(slot, r.moverPath, attribute)) {
                 return _Bad(_At(row, field) + ": slot " + _N(size_t(slot)) +
                             " is not the mover's " + attribute + " input");
-            }
-            const fb::RigExecWireValue &value = _DefaultOf(slot);
-            if (stored &&
-                (value.arraySource != source || value.array != uint32_t(id))) {
-                return _Bad(_At(row, field) + ": its default does not name "
-                                              "this revision's layout");
-            }
-            if (!stored && value.arraySource != fb::ArraySource::Pool) {
-                return _Bad(_At(row, field) +
-                            ": its default names a layout this revision "
-                            "does not store");
             }
         }
         return true;

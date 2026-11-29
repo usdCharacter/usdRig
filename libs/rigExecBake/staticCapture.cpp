@@ -309,82 +309,50 @@ _ArrayDefaults(const RigExecBakedProgramImpl &program, double time,
             *error = "input " + name + " is no array input";
             return false;
         }
-        // A stored layout is its arrays' one copy.
-        bool stored = false;
-        if (entry.layoutChain >= 0) {
-            const size_t c = size_t(entry.layoutChain);
-            const size_t r = size_t(entry.layoutRevision);
-            const RigExecBakedProgramImpl::GeomRevision &revision =
-                program.chains[c].revisions[r];
-            stored = revision.topologyResolved && revision.topology;
-            if (stored) {
-                const bool same =
-                    entry.layoutIndices
-                        ? _SameBytes(revision.topology->indices, ints)
-                        : _SameBytes(revision.topology->weights, floats);
-                if (!same) {
-                    *error = "the layout of " + revision.moverPath.GetString() +
-                             " is not its inputs' values at the bake time";
-                    return false;
-                }
-                size_t flat = r;
-                for (size_t k = 0; k < c; ++k) {
-                    flat += geometry.chains[k].revisions.size();
-                }
-                value.arraySource = entry.layoutIndices
-                                        ? fb::ArraySource::SkinIndices
-                                        : fb::ArraySource::SkinWeights;
-                value.array = uint32_t(flat);
-            }
+        switch (entry.tag) {
+        case fb::InputTag::IntArray: {
+            const std::vector<int32_t> held(ints.begin(), ints.end());
+            value.array = pools->Ints(held.data(), held.size());
+            break;
         }
-        if (!stored) {
-            switch (entry.tag) {
-            case fb::InputTag::IntArray: {
-                const std::vector<int32_t> held(ints.begin(), ints.end());
-                value.array = pools->Ints(held.data(), held.size());
-                break;
-            }
-            case fb::InputTag::FloatArray:
-                value.array = pools->Floats(floats.cdata(), floats.size());
-                break;
-            case fb::InputTag::DoubleArray:
-                value.array = pools->Doubles(doubles.cdata(), doubles.size());
-                break;
-            case fb::InputTag::Vec2fArray:
-                value.array = pools->Vec2fs(
-                    reinterpret_cast<const float *>(pairs.cdata()),
-                    pairs.size());
-                break;
-            case fb::InputTag::Vec3dArray:
-                value.array = pools->Vec3ds(
-                    reinterpret_cast<const double *>(vectors.cdata()),
-                    vectors.size());
-                break;
-            case fb::InputTag::Matrix4dArray:
-                value.array = pools->Matrices(
-                    reinterpret_cast<const double *>(matrices.cdata()),
-                    matrices.size());
-                break;
-            case fb::InputTag::TokenArray: {
-                std::vector<std::string> text;
-                for (const auto &token : tokens)
-                    text.push_back(token.GetString());
-                value.array = pools->Tokens(text);
-                break;
-            }
-            case fb::InputTag::BoolArray: {
-                std::vector<uint8_t> bits;
-                for (bool bit : bools)
-                    bits.push_back(bit ? 1 : 0);
-                value.array = pools->Bools(bits.data(), bits.size());
-                break;
-            }
-            default:
-                value.array = pools->Vec3fs(
-                    reinterpret_cast<const float *>(points.cdata()),
-                    points.size());
-                break;
-            }
+        case fb::InputTag::FloatArray:
+            value.array = pools->Floats(floats.cdata(), floats.size());
+            break;
+        case fb::InputTag::DoubleArray:
+            value.array = pools->Doubles(doubles.cdata(), doubles.size());
+            break;
+        case fb::InputTag::Vec2fArray:
+            value.array = pools->Vec2fs(
+                reinterpret_cast<const float *>(pairs.cdata()), pairs.size());
+            break;
+        case fb::InputTag::Vec3dArray:
+            value.array =
+                pools->Vec3ds(reinterpret_cast<const double *>(vectors.cdata()),
+                              vectors.size());
+            break;
+        case fb::InputTag::Matrix4dArray:
+            value.array = pools->Matrices(
+                reinterpret_cast<const double *>(matrices.cdata()),
+                matrices.size());
+            break;
+        case fb::InputTag::TokenArray: {
+            std::vector<std::string> text;
+            for (const auto &token : tokens)
+                text.push_back(token.GetString());
+            value.array = pools->Tokens(text);
+            break;
+        }
+        case fb::InputTag::BoolArray: {
+            std::vector<uint8_t> bits;
+            for (bool bit : bools)
+                bits.push_back(bit ? 1 : 0);
+            value.array = pools->Bools(bits.data(), bits.size());
+            break;
+        }
+        default:
+            value.array = pools->Vec3fs(
+                reinterpret_cast<const float *>(points.cdata()), points.size());
+            break;
         }
         if (entry.chain >= 0) {
             const size_t c = size_t(entry.chain);
@@ -429,7 +397,6 @@ RigExecBakeValueKey(const fb::RigExecWireValue &value)
     default:
         // An array value names its elements by source and id.
         if (RigExecFormatIsArrayTag(value.tag)) {
-            key.push_back(char(value.arraySource));
             key.append(reinterpret_cast<const char *>(&value.array),
                        sizeof(value.array));
         }
@@ -464,7 +431,6 @@ RigExecBakePools::Value(const fb::RigExecWireValue &value)
         fb::RigExecWireValue out;
         out.tag = value.tag;
         out.bits = value.bits;
-        out.arraySource = value.arraySource;
         out.array = value.array;
         switch (value.tag) {
         case fb::InputTag::Matrix4d:

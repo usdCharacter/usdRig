@@ -4300,7 +4300,7 @@ enum : uint32_t {
 };
 
 /// The rich file with an array input of each tag: revision 0 a fixed skin
-/// whose layout slots default to its stored layout, the chain's base slot,
+/// whose layout slots default to pool arrays, the chain's base slot,
 /// the weight object's painted and oracle slots, a blend sample's points
 /// read through a slot, and path reads bound to slots: a live Raw read, a
 /// rest Raw read holding its Default-time value, and a live Resolved read.
@@ -4330,8 +4330,8 @@ _ArrayFile()
         f.values[id].array = at;
     };
     using Source = fb::ArraySource;
-    array(_vSkinIndices, InputTag::IntArray, Source::SkinIndices, 0);
-    array(_vSkinWeights, InputTag::FloatArray, Source::SkinWeights, 0);
+    array(_vSkinIndices, InputTag::IntArray, Source::Pool, 1);
+    array(_vSkinWeights, InputTag::FloatArray, Source::Pool, 1);
     array(_vPoints, InputTag::Vec3fArray, Source::Pool, 1);
     array(_vFloats, InputTag::FloatArray, Source::Pool, 1);
     array(_vInts, InputTag::IntArray, Source::Pool, 1);
@@ -4431,9 +4431,7 @@ TestArrayInputs()
                   o->values[i].array == file.values[i].array &&
                   o->values[i].bits == 0);
         }
-        CHECK(o->values[_vSkinWeights].arraySource ==
-                  fb::ArraySource::SkinWeights &&
-              o->values[_vPoints].array == 1);
+        CHECK(o->values[_vPoints].array == 1);
         CHECK(o->inputs.size() == 12 && o->listedInputs == 3 &&
               o->inputs[_sSt].type() == InputTag::Vec2fArray &&
               o->inputs[_sKnots].value() == _vDoubles);
@@ -4500,11 +4498,8 @@ TestArrayInputs()
     const std::string weight = "geometry.weight_objects[0]";
 
     // Values.
-    expect("an array source on a scalar",
-           "values[8]: an array source on a scalar value",
-           [](F &f) { f.values[_vBool].arraySource = Source::SkinIndices; });
     expect("an array id on a scalar",
-           "values[8]: an array source on a scalar value",
+           "values[8]: an array pool id on a scalar value",
            [](F &f) { f.values[_vBool].array = 1; });
     expect("bits on an array",
            "values[" + at(_vDoubles) + "]: bits or members on an array value",
@@ -4525,41 +4520,6 @@ TestArrayInputs()
                "values[" + at(id) + "].array: pool id 2 out of range (2)",
                [id](F &f) { f.values[id].array = 2; });
     }
-    expect("skin weights on an int array",
-           "values[" + at(_vSkinIndices) +
-               "]: a skin layout source on a int[] value",
-           [](F &f) {
-               f.values[_vSkinIndices].arraySource = Source::SkinWeights;
-           });
-    expect("skin indices on a float array",
-           "values[" + at(_vSkinWeights) +
-               "]: a skin layout source on a float[] value",
-           [](F &f) {
-               f.values[_vSkinWeights].arraySource = Source::SkinIndices;
-           });
-    expect("a layout past the revisions",
-           "values[" + at(_vSkinIndices) + "].array: 1 out of range (1)",
-           [](F &f) { f.values[_vSkinIndices].array = 1; });
-    expect("a layout of a revision the compiled rig does not fix",
-           "values[" + at(_vSkinIndices) +
-               "]: revision 0 stores no fixed layout",
-           [](F &f) {
-               fb::RigExecWireRevision &r = f.geometry->chains[0].revisions[0];
-               r.jointIndicesSlot = -1;
-               r.jointWeightsSlot = -1;
-               r.skinTopologyFixed = false;
-           });
-    expect("a layout of a revision with no stored layout",
-           "values[" + at(_vSkinIndices) +
-               "]: revision 0 stores no fixed layout",
-           [](F &f) {
-               fb::RigExecWireRevision &r = f.geometry->chains[0].revisions[0];
-               r.jointIndicesSlot = -1;
-               r.jointWeightsSlot = -1;
-               r.topology.reset();
-               r.partitionSameAsTopology = false;
-           });
-
     // Slots.
     expect("an array slot naming a chain",
            "inputs[" + at(_sKnots) +
@@ -4606,11 +4566,6 @@ TestArrayInputs()
                f.geometry->pathReads[8].read->flags =
                    uint8_t(fb::InputReadFlags::ViaChain);
            });
-    expect(
-        "an array read whose constant is a layout",
-        "geometry.path_reads[6].read: constant " + at(_vSkinWeights) +
-            " is not a pool array",
-        [](F &f) { f.geometry->pathReads[6].read->constant = _vSkinWeights; });
     expect("a phased hop on an array slot",
            "phased_consumers[0].hops[1]: slot " + at(_sKnots) +
                " is an array input",
@@ -4742,27 +4697,6 @@ TestArrayInputs()
                f.geometry->chains[0].revisions[0].jointWeightsSlot =
                    int32_t(_sValues);
            });
-    expect("a layout default naming another revision",
-           revision + ".joint_indices_slot: its default does not name this "
-                      "revision's layout",
-           [](F &f) {
-               _AddPluginRevision(f);
-               f.values[_vSkinIndices].array = 1;
-           });
-    expect("a pool layout default beside a stored layout",
-           revision + ".joint_weights_slot: its default does not name this "
-                      "revision's layout",
-           [has](F &f) {
-               f.inputs[_sJointWeights] = fb::InputSlot(
-                   _pJointWeights, _vFloats, -1, -1, InputTag::FloatArray, has);
-           });
-    expect("a stored-layout default with no stored layout",
-           revision + ".joint_indices_slot: its default names a layout this "
-                      "revision does not store",
-           [](F &f) {
-               f.geometry->chains[0].revisions[0].topologyResolved = false;
-           });
-
     // Painted and oracle slots.
     expect("a values slot of another tag",
            weight + ".values_slot: slot " + at(_sIndices) +
@@ -4793,16 +4727,10 @@ TestArrayInputs()
            [](F &f) {
                f.geometry->weightObjects[0].fieldCurveSlot = int32_t(_sValues);
            });
-    expect("a painted default that is a layout",
-           weight + ".indices_slot: its default is not a pool array",
-           [has](F &f) {
-               f.inputs[_sIndices] = fb::InputSlot(_pIndices, _vSkinIndices, -1,
-                                                   -1, InputTag::IntArray, has);
-           });
     std::printf("array inputs: the array file round-trips bit for bit; %d "
                 "array rule violations refused with their messages\n",
                 refused);
-    CHECK(refused == 54);
+    CHECK(refused == 43);
 }
 
 /// Offsets a test builds by hand in place of what Pack would write.
