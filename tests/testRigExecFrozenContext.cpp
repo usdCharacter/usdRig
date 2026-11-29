@@ -5357,15 +5357,13 @@ TestConcurrentFrozenRunsAgree()
 
 // The purity audit is data, so its shape is asserted: every row names a
 // unit and its note, every verdict class is represented, the live state
-// workers never reach is present with non-pure verdicts, and the wire-basis
-// memo, owned per revision and per chain graph, is pure.
+// workers never reach is present with non-pure verdicts.
 void
 TestPurityAuditNamesEveryUnit()
 {
     const std::vector<RigExecPurityFinding> &audit = RigExecFrozenPurityAudit();
     CHECK(!audit.empty());
     size_t pure = 0, pinned = 0, liveOnly = 0;
-    bool sawWireMemo = false;
     bool sawStage = false, sawEvaluator = false;
     bool sawSolverKernels = false;
     for (const RigExecPurityFinding &finding : audit) {
@@ -5385,9 +5383,6 @@ TestPurityAuditNamesEveryUnit()
             break;
         }
         const bool isLive = finding.verdict == RigExecFrozenPurity::LiveOnly;
-        if (std::strstr(finding.unit, "wire-basis memo")) {
-            sawWireMemo = finding.verdict == RigExecFrozenPurity::Pure;
-        }
         if (std::strstr(finding.unit, "UsdStage")) {
             sawStage = isLive;
         }
@@ -5401,7 +5396,6 @@ TestPurityAuditNamesEveryUnit()
     CHECK(pure > 0);
     CHECK(pinned > 0);
     CHECK(liveOnly > 0);
-    CHECK(sawWireMemo);
     CHECK(sawStage);
     CHECK(sawEvaluator);
     CHECK(sawSolverKernels);

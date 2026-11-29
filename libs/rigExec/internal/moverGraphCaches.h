@@ -6,8 +6,6 @@
 
 #include "rigExec/internal/bodyPurity.h"
 
-#include "rigExecMath/wireKernelCache.h"
-
 #include "pxr/base/gf/vec2f.h"
 #include "pxr/base/gf/vec3f.h"
 #include "pxr/base/vt/array.h"
@@ -41,7 +39,6 @@ namespace rigExec {
 struct RigExecSkinTopology;
 struct RigExecBlendSampleLayout;
 struct RigExecMoverParameters;
-struct RigExecWireBasis;
 
 /// Authored input values that cannot change between two reads in a generation.
 ///
@@ -659,53 +656,6 @@ private:
     /// The last shape each sample had, from before the most recent Clear().
     std::map<SdfPath, std::shared_ptr<const RigExecBlendSampleLayout>>
         _candidates;
-};
-
-/// The bases of a sparse-envelope wire revision, memoized by content.
-///
-/// A basis depends on the bind table, the weighted point indices, the knots,
-/// the order, the control and mesh point counts and the dropoff, never on
-/// where the control points are, so a frame whose inputs repeat is a lookup.
-/// The key is a hash of those inputs' contents, not their addresses (an
-/// edited table can reuse a freed buffer); a hit compares the full inputs, so
-/// a collision rebuilds. A rebuild is pure, so a hit, a miss and an eviction
-/// all answer the same basis values.
-///
-/// OWNED, NOT SHARED: one per mover graph (one dynamic chain, run by one task
-/// at a time) and one per baked revision (run by one step at a time), so no
-/// lock guards it. A copy shares the immutable entries, which is how a frozen
-/// clone starts from the program's bases.
-class RigExecWireBasisCache {
-public:
-    /// Entries held before the map is cleared; bind tables are fixed in
-    /// practice, so one owner rarely holds more than one.
-    static constexpr size_t kCapacity = 64;
-
-    /// The basis for \p p's bind table over \p indices on a mesh of
-    /// \p meshPoints points, built on a miss; null for an invalid curve
-    /// layout.
-    std::shared_ptr<const RigExecWireBasis> Get(const RigExecMoverParameters &p,
-                                                const std::vector<int> &indices,
-                                                size_t meshPoints);
-
-    size_t Size() const
-    {
-        return _entries.size();
-    }
-    /// Test observable: bases built since construction (copies included).
-    size_t BuildCount() const
-    {
-        return _builds;
-    }
-
-private:
-    struct _Entry;
-    std::unordered_map<uint64_t, std::shared_ptr<const _Entry>> _entries;
-    size_t _builds = 0;
-    std::shared_ptr<const _Entry> _last;
-
-public:
-    RigExecWireRestCache<GfVec3f, GfVec2f> restEvaluations;
 };
 
 } // namespace rigExec

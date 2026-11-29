@@ -44,7 +44,6 @@ void
 _DropRevisionScratch(RigExecBakedProgramImpl::GeomRevision *revision)
 {
     _DropScratch(&revision->resolveScratch);
-    _DropScratch(&revision->deltasSpare);
     _DropScratch(&revision->wholeEntering);
     for (RigExecBakedPointsBinding &binding : revision->pointBindings) {
         _DropScratch(&binding.gather);
@@ -360,7 +359,6 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
             revision.windowDevice = false;
             revision.devicePending = false;
             revision.deviceTicks.clear();
-            revision.revisionInputs.Clear();
             for (auto &group : revision.groups)
                 RigExecDropGroupSpare(&group);
             _DropRevisionScratch(&revision);
@@ -368,7 +366,6 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
         for (auto &group : chain.baseGroups)
             RigExecDropGroupSpare(&group);
         for (auto &derived : chain.derived) {
-            derived.revision.revisionInputs.Clear();
             _DropRevisionScratch(&derived.revision);
         }
     }

@@ -98,15 +98,13 @@ RigExecBakedProgram::AdoptGeometryStateFrom(RigExecBakedProgram &previous)
         // `lastParameters.auxPoints` left empty -- so it has to travel with the
         // packet it was split from. Left behind, the adopted node's `ran` would
         // compare against an empty array and every derived revision would
-        // re-execute on the first generation after any edit: the failure
-        // lastDefaultWeight below describes, one field further along.
+        // re-execute on the first generation after any edit.
         destination->lastAuxPoints = std::move(source->lastAuxPoints);
         destination->lastStatus = source->lastStatus;
         destination->ran = source->ran;
         // The FOLDED influence table, which is the other half of the comparison
         // `ran` promises. A skin revision re-executes when one of its matrices
-        // moved, and `influencesChanged` is decided by the fold against the
-        // table it last wrote -- so a node that kept its `ran` and lost its
+        // moved, decided against the table it last wrote -- so a node that kept its `ran` and lost its
         // table compares this run's matrices against a table that has never
         // held one, reports every entry changed and runs. Carried only where
         // the two tables are the same shape. keepRun says the revision is the
@@ -123,12 +121,6 @@ RigExecBakedProgram::AdoptGeometryStateFrom(RigExecBakedProgram &previous)
             // fuse reading the `false` a fresh revision starts at.
             destination->influencesValid = source->influencesValid;
         }
-        // The last run's envelope scalar belongs to the cached result the
-        // same way the packet does: a node whose `ran` survives a rebuild
-        // must not then compare this against the zero a fresh revision
-        // starts at, or every revision of the rig re-executes on the first
-        // generation after any edit.
-        destination->lastDefaultWeight = source->lastDefaultWeight;
         // WHICH buffer the chain's running value was in, which is as much a
         // part of the cached result as the buffer itself: a revision that
         // does not execute publishes through this indirection, and a kept

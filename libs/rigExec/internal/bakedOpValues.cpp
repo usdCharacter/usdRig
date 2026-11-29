@@ -918,16 +918,15 @@ RigExecBakedOpValueKey(const RigExecBakedProgramImpl &B,
             return;
         }
         break;
-    // Its two resolved float arrays key by the content versions
-    // RevisionStatic bumps exactly when their bytes move;
-    // RigExecBakedPacketContentKey is the same key over the bytes.
+    // Its published weight field keys by the content version bumped exactly
+    // when its bytes move; RigExecBakedPacketContentKey is the same key over
+    // the bytes.
     case D::RevisionPacket:
         if (const auto *v = Revision(B, slot)) {
             PutPacket(out, *v);
             Put(out, v->status);
             Put(out, v->layoutUsable);
             Put(out, v->envelopeOk);
-            Put(out, v->envelopeVersion);
             Put(out, v->fullStrength);
             Put(out, uint64_t(v->precedingCount));
             Put(out, v->partitionStale);
@@ -947,10 +946,6 @@ RigExecBakedOpValueKey(const RigExecBakedProgramImpl &B,
                 return;
             }
             Array(out, v->influences);
-            Put(out, v->transform);
-            Put(out, v->haveTransform);
-            Put(out, v->carry);
-            Put(out, v->haveCarry);
             Put(out, v->influencesValid);
             return;
         }

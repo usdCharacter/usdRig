@@ -467,7 +467,6 @@ TestPacketStatusAndOpaqueBoundary()
     revision.status.state = TfToken("ok");
     const auto initial = Key(B, RigExecBakedSlotDomain::RevisionPacket);
     revision.ran = true;
-    revision.staticDirty = true;
     CHECK(Key(B, RigExecBakedSlotDomain::RevisionPacket) == initial);
     revision.parameters.referenceVolume = -0.0;
     CHECK(Key(B, RigExecBakedSlotDomain::RevisionPacket) != initial);
@@ -477,9 +476,10 @@ TestPacketStatusAndOpaqueBoundary()
     CHECK(RigExecBakedOpValueKeyIsExact(
         B, RigExecBakedSlotDomain::RevisionPacket, 0));
 }
-// The RevisionPacket keys its envelope and published weight field by their
-// content versions, which RigExecBakedNoteFloats moves exactly when the
-// bytes do; RigExecBakedPacketContentKey is the key over the bytes.
+// The RevisionPacket keys its published weight field by its content
+// version, which RigExecBakedNoteFloats moves exactly when the bytes do, and
+// reads no envelope byte; RigExecBakedPacketContentKey is the key over the
+// bytes.
 void
 TestPacketArrayVersions()
 {
@@ -500,18 +500,15 @@ TestPacketArrayVersions()
     CHECK(Key(B, RigExecBakedSlotDomain::RevisionPacket) == key);
     std::string moved;
     CHECK(RigExecBakedPacketContentKey(B, 0, &moved) && moved != content);
-    ++revision.envelopeVersion;
-    CHECK(Key(B, RigExecBakedSlotDomain::RevisionPacket) != key);
-    --revision.envelopeVersion;
     revision.envelope[0] = 0.25f;
     ++revision.weightValuesVersion;
     CHECK(Key(B, RigExecBakedSlotDomain::RevisionPacket) != key);
     --revision.weightValuesVersion;
     CHECK(Key(B, RigExecBakedSlotDomain::RevisionPacket) == key);
-    // The content key is the old layout: the same fields with each array's
-    // count and bytes where its version now sits.
+    // The content key carries the weight field's count and bytes where its
+    // version sits, and the envelope's count and bytes besides.
     CHECK(RigExecBakedPacketContentKey(B, 0, &moved) && moved == content);
-    CHECK(content.size() == key.size() - 2 * sizeof(uint64_t) +
+    CHECK(content.size() == key.size() - sizeof(uint64_t) +
                                 (sizeof(uint64_t) + 2 * sizeof(float)) +
                                 (sizeof(uint64_t) + sizeof(float)));
     std::string missing = "stale";

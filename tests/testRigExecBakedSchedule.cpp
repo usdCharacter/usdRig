@@ -817,13 +817,6 @@ TestTheVertexPartitionCoversEveryVertexOnce(const std::string &stagePath,
             ++skinRevisions;
             CHECK(!revision.chunks.empty());
             CHECK(revision.chunks.size() <= cap);
-            // The packet's table is identity and sized to the influences:
-            // that is what lets the assemble run before the fold.
-            CHECK(revision.packetInfluences.size() ==
-                  revision.influenceSlots.size());
-            for (const GfMatrix4d &matrix : revision.packetInfluences) {
-                CHECK(matrix == GfMatrix4d(1.0));
-            }
             if (!revision.chunked) {
                 continue;
             }
@@ -1101,8 +1094,8 @@ TestARebuiltProgramKeepsItsRunState(const std::string &stagePath,
             if (found == folded.end()) {
                 continue;
             }
-            // The fold decides `influencesChanged` against this table, so an
-            // adopted node that lost it reports every matrix moved and runs.
+            // An adopted node that lost this table reports every matrix
+            // moved and runs.
             // The binding did not change here, so the shapes agree and the
             // whole table comes across.
             CHECK(revision.influences == found->second);
@@ -2744,7 +2737,7 @@ TestVerifierRestoresInputsAndChecksSelectedWork()
     B.opGraph.ops[1].originalIndex = 1;
     B.opExecution.ran = {0, 0};
     auto &revision = B.chains[0].revisions[0];
-    revision.staticDirty = revision.executed = false;
+    revision.executed = false;
     revision.output = {GfVec3f(1, 2, 3)};
     revision.envelope = {.25f};
     B.providerProgram.valueKeys = {"raw:/Rig/Channels.value"};
@@ -2777,10 +2770,10 @@ TestVerifierRestoresInputsAndChecksSelectedWork()
     B.steps[1].counters.revisionsExecuted = 1;
     RigExecBakedRunShadow incorrectCone;
     incorrectCone.Capture(B);
-    revision.staticDirty = revision.executed = true;
+    revision.executed = true;
     CHECK(incorrectCone.Compare(B, &differences) != 0);
     cone.Restore(&B);
-    CHECK(!revision.executed && !revision.staticDirty);
+    CHECK(!revision.executed);
     CHECK(B.steps[1].counters.revisionsExecuted == 0);
     CHECK(B.opExecution.ran == std::vector<char>({0, 0}));
     B.closed.Resize(2);

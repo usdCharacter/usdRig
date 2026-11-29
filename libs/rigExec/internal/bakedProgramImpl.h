@@ -561,11 +561,6 @@ struct RigExecBakedGeomRevision {
     VtVec3fArray lastAuxPoints;
     RigExecMoverStatus lastStatus;
     bool ran = false;
-    /// This revision's own wire-basis memo: only its step runs its
-    /// kernel (a range-pipelined revision's RevisionStatic, which its
-    /// range steps follow), so nothing else touches it. A clone shares
-    /// the entries.
-    RigExecWireBasisCache wireBasis;
     /// Mutated only by this revision's unchunked body/projector, or by a
     /// range-pipelined revision's RevisionStatic; its range steps only
     /// read it. Copies share immutable entries; each clone replaces its
@@ -593,37 +588,9 @@ struct RigExecBakedGeomRevision {
     /// outgoing program already held.
     bool created = true;
 
-    /// The influence table the PACKET carries, which for a skin revision
-    /// is identity and nothing else: the packet is assembled before the
-    /// matrices are folded, precisely so a chunk can start on its own
-    /// joints without waiting for every joint of the rig. The assembler
-    /// checks the table's shape and its elements' finiteness, which
-    /// identities pass; the real table's check is the fold's, and the
-    /// fuse ANDs it in where the assembler's would have landed. Written
-    /// once, at Build.
-    std::vector<GfMatrix4d> packetInfluences;
     /// InfluenceFold writes these; every operation but a skin assembles
     /// against them. Sized at Build, never resized in the region.
     std::vector<GfMatrix4d> influences;
-    GfMatrix4d transform{1.0};
-    /// Whether `transform` holds one at all this run: a bound transform
-    /// provider, or a geometry-domain constraint's delta. Written by the
-    /// fold beside the table, because "there is a matrix" is part of what
-    /// the table says.
-    bool haveTransform = false;
-    /// rigExec:space's matrix this run, out of the same base/final
-    /// table as `transform`, and whether the revision named one at all.
-    /// Written by the fold, because the fold is the step that declares
-    /// the matrix reads; the assemble only reads what the fold wrote.
-    /// A cluster conjugates its offset by it, a posed transform-driven
-    /// wire carries its control polygons by it.
-    GfMatrix4d carry{1.0};
-    bool haveCarry = false;
-    /// The resolved inputs overlaid with what this revision's point
-    /// bindings resolve to (RigExecBakedOverlayPointReads), built only
-    /// when the revision declares a read phase. Per revision, never one
-    /// buffer shared by the walk.
-    RigExecResolvedInputs revisionInputs;
     /// RevisionStatic writes these three.
     ///
     /// `status` is the status OF THE PACKET, which for a skin revision
@@ -670,7 +637,6 @@ struct RigExecBakedGeomRevision {
     /// The layout half of the skin kernel's validation (the matrix half
     /// is `influencesValid` below).
     bool layoutUsable = false;
-    bool dqWeightsSafe = false;
     /// The envelope, resolved ONCE at the full point count because it
     /// resolves atomically, and the predicate that says the blend is the
     /// identity and the resolution therefore dead. A skin's, and a dense
@@ -688,19 +654,8 @@ struct RigExecBakedGeomRevision {
     /// The points this revision is applied to, which is the size every
     /// chunk writes within.
     size_t precedingCount = 0;
-    /// The packet or the status moved, or the revision never ran. The
-    /// chain's sticky bit and the influence table's compare are ORed in
-    /// by the fuse; this is only what the static half saw.
-    bool staticDirty = false;
-    /// `inputs:defaultWeight` as the stage reads it, and the value the
-    /// last run read.
-    ///
-    /// The one number the FUSE would otherwise have to read off the
-    /// stage, for the one diagnostic it can emit. A source reads it
-    /// instead, and compares it, so that the fuse is a pure function of
-    /// its declared slots and a run that skips the fuse is a run in
-    /// which this did not move either.
-    float defaultWeight = 0, lastDefaultWeight = 0;
+    /// `inputs:defaultWeight` as the stage reads it.
+    float defaultWeight = 0;
     /// The partition no longer describes the layout the packet carries,
     /// so the keys cannot be trusted and the fuse runs the revision
     /// whole rather than a chunk deforming a vertex against an identity.
@@ -731,11 +686,10 @@ struct RigExecBakedGeomRevision {
     /// shares the array rather than copying it.
     VtFloatArray publishedWeightValues;
     bool weightFieldPublished = false;
-    /// The content versions the RevisionPacket key carries in place of
-    /// `envelope`'s and `publishedWeightValues`' bytes: RevisionStatic
-    /// bumps each exactly when it leaves its array holding other bytes
-    /// than it published last (RigExecBakedNoteFloats).
-    uint64_t envelopeVersion = 0, weightValuesVersion = 0;
+    /// The content version the RevisionPacket key carries in place of
+    /// `publishedWeightValues`' bytes, bumped exactly when the array
+    /// holds other bytes than it published last (RigExecBakedNoteFloats).
+    uint64_t weightValuesVersion = 0;
     /// `publishedWeightValues` holds the resolve of WeightPacket op
     /// value `weightPacketValue` at its revision
     /// `weightValuesPacketRevision` over `weightValuesCount` points
@@ -755,9 +709,6 @@ struct RigExecBakedGeomRevision {
     /// are folded -- so the fuse ANDs this in where the dynamic path's
     /// assembler would have failed the packet.
     bool influencesValid = false;
-    /// The table moved since the last run, which is the half of the
-    /// executed decision the packet comparison does not carry.
-    bool influencesChanged = false;
     /// The table in the two forms the kernels want it in, written by
     /// the fold for every skin revision: an unchunked one's single
     /// chunk skins against them, and so does the fuse when it has to run
@@ -879,8 +830,6 @@ struct RigExecBakedGeomRevision {
     }
     bool opMatrixRadial = false;
     bool opMatrixRadialLeaf = false;
-    /// The range versions the join last published, one per chunk.
-    std::vector<uint64_t> joinSeen;
     /// Ranges whose kernel refused after an Applies acceptance this run (an
     /// invariant violation; they passed through). Written by the join.
     uint32_t rangeRefusals = 0;
@@ -915,10 +864,6 @@ struct RigExecBakedGeomRevision {
     /// RevisionStatic, BlendShape of a range chain: content version of
     /// parameters.blendDeltas (memcmp), keyed in place of the bytes.
     uint64_t deltasVersion = 0;
-    /// The blend delta buffer the next assembly sums into: the one the
-    /// packet before last held. Private to this revision's static step,
-    /// never published; a clone drops it.
-    std::vector<GfVec3f> deltasSpare;
 };
 
 struct RigExecBakedGeomChain {
@@ -3929,35 +3874,6 @@ bool RigExecBakedResolvePoints(const RigExecBakedProgramImpl &program,
                                const RigExecBakedPointsBinding &binding,
                                const GfVec3f **points, size_t *count);
 
-/// Sets \p revision's `revisionInputs` to \p resolved overlaid with what each
-/// of its point bindings resolves to, and appends the "resolved to nothing"
-/// line for each tail that asks for one. The live and frozen assembles both
-/// build their overlay here. Does nothing for a revision with no phases.
-void
-RigExecBakedOverlayPointReads(RigExecBakedProgramImpl *program,
-                              RigExecBakedProgramImpl::GeomRevision *revision,
-                              const RigExecResolvedInputs &resolved,
-                              std::vector<std::string> *diagnostics);
-
-/// \p revision's packet from its path leaves, for an operation they
-/// assemble (`leaves.decl.assembles`): the provider values as the stage
-/// assembly takes them, the phase overlay (RigExecBakedOverlayPointReads
-/// over the generation's resolved inputs), the blend gather from leaves --
-/// which writes each dense sample's `lastPoints`, as the stage gather did --
-/// and RigExecAssembleFromLeaves. \p basePoints are the chain's authored
-/// base for a chain revision and its final points for a derived one. Reads
-/// no stage: the live RevisionStatic and Derived bodies and the frozen
-/// RevisionStatic all assemble here. \p missing: see
-/// RigExecRevisionLeafView. \p layoutPointCount is the owning chain's raw
-/// base cardinality for sparse layouts; the default uses basePointCount.
-RigExecMoverParameters
-RigExecBakedAssembleFromLeaves(RigExecBakedProgramImpl *program,
-                               RigExecBakedProgramImpl::GeomRevision *revision,
-                               const GfVec3f *basePoints, size_t basePointCount,
-                               std::vector<std::string> *diagnostics,
-                               std::vector<std::string> *missing = nullptr,
-                               size_t layoutPointCount = size_t(-1));
-
 /// Appends the final and base VolumePlacement op step of each volume
 /// provider slot, then one weight packet op step per weight object in the
 /// table's dependency order -- all of it between the pose half and the
@@ -4463,8 +4379,6 @@ struct RigExecBakedLadderTables {
 ///    `lastOverridden`, `edited`/`anyEdited`, `lastHaveBase`, `lastTime`,
 ///    `runState`, `lastProgramStamp`, `spaceLeafRekey`.
 ///  * each chain's `spare`; only `result` is an answer.
-///  * each revision's `deltasSpare`, and its `revisionInputs` (captured and
-///    restored, not compared).
 ///  * run statistics, restored by RigExecBakedRunStatistics:
 ///    `lastClosedClusters`, `lastClosedSteps`, `spaceLeafKeys`, the
 ///    clustering's `lastRunTimed`, the closed-operation sets, the full-run
@@ -4521,11 +4435,6 @@ struct RigExecBakedRunShadow {
         std::shared_ptr<const RigExecBlendSampleLayout> layout;
         std::vector<GfVec3f> lastPoints;
         bool layoutRefused = false;
-        bool layoutKeyed = false;
-        uint64_t layoutOffsetsVersion = 0;
-        uint64_t layoutIndicesVersion = 0;
-        size_t layoutPointCount = 0;
-        uint64_t layoutBuilds = 0;
     };
     struct RevisionState {
         std::vector<std::vector<BlendSampleState>> blendSamples;
@@ -4535,8 +4444,7 @@ struct RigExecBakedRunShadow {
         std::vector<GfVec3f> stagingOutput, passedPoints;
         bool stagingFresh = false;
         uint64_t doneVersion = 0;
-        std::vector<GfMatrix4d> packetInfluences, influences;
-        RigExecResolvedInputs revisionInputs;
+        std::vector<GfMatrix4d> influences;
         std::vector<float> rows, envelope;
         std::vector<RigExecScaledDualQuat> palette;
         std::vector<ChunkState> chunks;
@@ -4544,25 +4452,22 @@ struct RigExecBakedRunShadow {
         VtVec3fArray lastAuxPoints;
         RigExecMoverStatus status, lastStatus;
         TfToken resultStatus;
-        GfMatrix4d transform{1.0};
         size_t precedingCount = 0;
         int currentSource = -1;
-        float defaultWeight = 0, lastDefaultWeight = 0;
-        bool haveTransform = false, ran = false, executed = false,
-             created = false;
-        bool influencesValid = false, influencesChanged = false;
-        bool staticDirty = false, partitionStale = false;
+        float defaultWeight = 0;
+        bool ran = false, executed = false, created = false;
+        bool influencesValid = false;
+        bool partitionStale = false;
         bool layoutUsable = false, envelopeOk = false, fullStrength = false;
         RigExecRevisionAcceptance acceptance =
             RigExecRevisionAcceptance::Refuses;
         VtFloatArray publishedWeightValues;
         RigExecWeightPacket currentPhasePacket;
         bool weightFieldPublished = false;
-        uint64_t envelopeVersion = 0, weightValuesVersion = 0;
+        uint64_t weightValuesVersion = 0;
         bool weightValuesHeld = false;
         uint64_t weightValuesPacketRevision = 0;
         size_t weightValuesCount = 0;
-        std::vector<uint64_t> joinSeen;
         uint32_t rangeRefusals = 0;
         /// Copied as states (refs and own[] handles), never as bytes.
         std::vector<RigExecGroupState<GfVec3f>> groups;
@@ -4749,24 +4654,6 @@ struct RigExecBakedProgramTesting {
     using LadderTables = RigExecBakedLadderTables;
     /// \p program's ten tables as they stand.
     static LadderTables LadderTablesOf(const RigExecBakedProgram &program);
-    /// Assembles every revision of \p program whose packet its path leaves
-    /// assemble (chain revisions whose chain read a base this run, and
-    /// non-matrix derived targets) twice, from the leaves the last run
-    /// sampled and from the stage through \p resolved at \p time, as the
-    /// stage assembly did before the leaves, and returns one line per
-    /// revision whose packets, statuses or lines differ or whose leaf
-    /// assembly read a role its declaration lacks (named). A projector's
-    /// matrix target compares its reads the same way
-    /// (RigExecReadProjectorTargetFromLeaves against
-    /// RigExecReadProjectorTarget). \p edit, when set, changes a copy of
-    /// each declaration first (by mover path). Leaves the program as it
-    /// found it. \p compared counts the revisions.
-    static std::vector<std::string> ShadowAssembly(
-        const RigExecBakedProgram &program,
-        const RigExecResolvedInputs &resolved, UsdTimeCode time,
-        const std::function<void(const SdfPath &, RigExecRevisionLeafDecl *)>
-            &edit,
-        size_t *compared);
 };
 
 VtValue RigExecBakedResolvePathLeaf(const RigExecBakedProgramImpl &,

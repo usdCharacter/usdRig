@@ -409,9 +409,7 @@ CaptureRevision(const RigExecBakedProgramImpl::GeomRevision &revision,
     state->passedPoints = revision.passedPoints;
     state->stagingFresh = revision.stagingFresh;
     state->doneVersion = revision.doneVersion;
-    state->packetInfluences = revision.packetInfluences;
     state->influences = revision.influences;
-    state->revisionInputs = revision.revisionInputs.DetachedCopy();
     state->rows = revision.rows;
     state->envelope = revision.envelope;
     state->palette = revision.palette;
@@ -421,23 +419,17 @@ CaptureRevision(const RigExecBakedProgramImpl::GeomRevision &revision,
     state->status = revision.status;
     state->lastStatus = revision.lastStatus;
     state->resultStatus = revision.resultStatus;
-    state->transform = revision.transform;
     state->precedingCount = revision.precedingCount;
     state->currentSource = revision.currentSource;
     state->defaultWeight = revision.defaultWeight;
-    state->lastDefaultWeight = revision.lastDefaultWeight;
-    state->haveTransform = revision.haveTransform;
     state->ran = revision.ran;
     state->executed = revision.executed;
     state->created = revision.created;
     state->influencesValid = revision.influencesValid;
-    state->influencesChanged = revision.influencesChanged;
-    state->staticDirty = revision.staticDirty;
     state->partitionStale = revision.partitionStale;
     state->publishedWeightValues = revision.publishedWeightValues;
     state->currentPhasePacket = revision.currentPhasePacket;
     state->weightFieldPublished = revision.weightFieldPublished;
-    state->envelopeVersion = revision.envelopeVersion;
     state->weightValuesVersion = revision.weightValuesVersion;
     state->weightValuesHeld = revision.weightValuesHeld;
     state->weightValuesPacketRevision = revision.weightValuesPacketRevision;
@@ -455,11 +447,6 @@ CaptureRevision(const RigExecBakedProgramImpl::GeomRevision &revision,
             saved[s].layout = samples[s].layout;
             saved[s].lastPoints = samples[s].lastPoints;
             saved[s].layoutRefused = samples[s].layoutRefused;
-            saved[s].layoutKeyed = samples[s].layoutKeyed;
-            saved[s].layoutOffsetsVersion = samples[s].layoutOffsetsVersion;
-            saved[s].layoutIndicesVersion = samples[s].layoutIndicesVersion;
-            saved[s].layoutPointCount = samples[s].layoutPointCount;
-            saved[s].layoutBuilds = samples[s].layoutBuilds;
         }
     }
     state->envelopeOk = revision.envelopeOk;
@@ -474,7 +461,6 @@ CaptureRevision(const RigExecBakedProgramImpl::GeomRevision &revision,
         state->chunks[k].ok = revision.chunks[k].ok;
     }
     // A range-pipelined revision's join state.
-    state->joinSeen = revision.joinSeen;
     state->rangeRefusals = revision.rangeRefusals;
     // Its vertex groups by handle: the refs and own buffers are shared,
     // never written, so a later writer that finds a buffer held allocates.
@@ -492,9 +478,7 @@ RestoreRevision(const RigExecBakedRunShadow::RevisionState &state,
     revision->passedPoints = state.passedPoints;
     revision->stagingFresh = state.stagingFresh;
     revision->doneVersion = state.doneVersion;
-    revision->packetInfluences = state.packetInfluences;
     revision->influences = state.influences;
-    revision->revisionInputs = state.revisionInputs;
     revision->rows = state.rows;
     revision->envelope = state.envelope;
     revision->palette = state.palette;
@@ -504,23 +488,17 @@ RestoreRevision(const RigExecBakedRunShadow::RevisionState &state,
     revision->status = state.status;
     revision->lastStatus = state.lastStatus;
     revision->resultStatus = state.resultStatus;
-    revision->transform = state.transform;
     revision->precedingCount = state.precedingCount;
     revision->currentSource = state.currentSource;
     revision->defaultWeight = state.defaultWeight;
-    revision->lastDefaultWeight = state.lastDefaultWeight;
-    revision->haveTransform = state.haveTransform;
     revision->ran = state.ran;
     revision->executed = state.executed;
     revision->created = state.created;
     revision->influencesValid = state.influencesValid;
-    revision->influencesChanged = state.influencesChanged;
-    revision->staticDirty = state.staticDirty;
     revision->partitionStale = state.partitionStale;
     revision->publishedWeightValues = state.publishedWeightValues;
     revision->currentPhasePacket = state.currentPhasePacket;
     revision->weightFieldPublished = state.weightFieldPublished;
-    revision->envelopeVersion = state.envelopeVersion;
     revision->weightValuesVersion = state.weightValuesVersion;
     revision->weightValuesHeld = state.weightValuesHeld;
     revision->weightValuesPacketRevision = state.weightValuesPacketRevision;
@@ -538,11 +516,6 @@ RestoreRevision(const RigExecBakedRunShadow::RevisionState &state,
             samples[s].layout = saved[s].layout;
             samples[s].lastPoints = saved[s].lastPoints;
             samples[s].layoutRefused = saved[s].layoutRefused;
-            samples[s].layoutKeyed = saved[s].layoutKeyed;
-            samples[s].layoutOffsetsVersion = saved[s].layoutOffsetsVersion;
-            samples[s].layoutIndicesVersion = saved[s].layoutIndicesVersion;
-            samples[s].layoutPointCount = saved[s].layoutPointCount;
-            samples[s].layoutBuilds = saved[s].layoutBuilds;
         }
     }
     revision->envelopeOk = state.envelopeOk;
@@ -556,7 +529,6 @@ RestoreRevision(const RigExecBakedRunShadow::RevisionState &state,
         revision->chunks[k].keyChanged = state.chunks[k].keyChanged;
         revision->chunks[k].ok = state.chunks[k].ok;
     }
-    revision->joinSeen = state.joinSeen;
     revision->rangeRefusals = state.rangeRefusals;
     revision->groups = state.groups;
     revision->groupIds = state.groupIds;
@@ -623,8 +595,6 @@ CompareRevision(std::vector<std::string> *differences, size_t *count,
                   shadow.passedPoints, revision.passedPoints);
     CompareValue(differences, count, where + " doneVersion", shadow.doneVersion,
                  revision.doneVersion);
-    CompareVector(differences, count, where + " packetInfluences",
-                  shadow.packetInfluences, revision.packetInfluences);
     CompareVector(differences, count, where + " influences", shadow.influences,
                   revision.influences);
     CompareVector(differences, count, where + " rows", shadow.rows,
@@ -633,10 +603,8 @@ CompareRevision(std::vector<std::string> *differences, size_t *count,
                   revision.palette);
     CompareVector(differences, count, where + " envelope", shadow.envelope,
                   revision.envelope);
-    // The versions the packet key carries for the envelope and the overlay;
-    // the overlay's reuse claim is a cache and is not compared.
-    CompareValue(differences, count, where + " envelopeVersion",
-                 shadow.envelopeVersion, revision.envelopeVersion);
+    // The version the packet key carries for the overlay; the overlay's
+    // reuse claim is a cache and is not compared.
     CompareValue(differences, count, where + " weightValuesVersion",
                  shadow.weightValuesVersion, revision.weightValuesVersion);
     CompareValue(differences, count, where + " parameters", shadow.parameters,
@@ -657,12 +625,6 @@ CompareRevision(std::vector<std::string> *differences, size_t *count,
                  shadow.currentSource, revision.currentSource);
     CompareValue(differences, count, where + " defaultWeight",
                  shadow.defaultWeight, revision.defaultWeight);
-    CompareValue(differences, count, where + " lastDefaultWeight",
-                 shadow.lastDefaultWeight, revision.lastDefaultWeight);
-    CompareValue(differences, count, where + " transform", shadow.transform,
-                 revision.transform);
-    CompareValue(differences, count, where + " haveTransform",
-                 shadow.haveTransform, revision.haveTransform);
     CompareValue(differences, count, where + " precedingCount",
                  shadow.precedingCount, revision.precedingCount);
     CompareValue(differences, count, where + " ran", shadow.ran, revision.ran);
@@ -695,10 +657,6 @@ CompareRevision(std::vector<std::string> *differences, size_t *count,
     // the forced pass executes those same bodies.
     CompareValue(differences, count, where + " executed", shadow.executed,
                  fuseSelected && revision.executed);
-    CompareValue(differences, count, where + " influencesChanged",
-                 shadow.influencesChanged, revision.influencesChanged);
-    CompareValue(differences, count, where + " staticDirty", shadow.staticDirty,
-                 revision.staticDirty);
     for (size_t k = 0; k < shadow.chunks.size() && k < revision.chunks.size();
          ++k) {
         const std::string what = where + " chunk " + std::to_string(k);
@@ -715,8 +673,6 @@ CompareRevision(std::vector<std::string> *differences, size_t *count,
         CompareVector(differences, count, what + " palette",
                       shadow.chunks[k].palette, revision.chunks[k].palette);
     }
-    CompareVector(differences, count, where + " joinSeen", shadow.joinSeen,
-                  revision.joinSeen);
     CompareValue(differences, count, where + " rangeRefusals",
                  shadow.rangeRefusals, revision.rangeRefusals);
     // The published groups, their versions and answers, and the ids the

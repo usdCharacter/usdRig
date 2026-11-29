@@ -252,14 +252,6 @@ RigExecFrozenPurityAudit()
          "snapshot construction clears live pointers; each frozen lane "
          "rebinds only its private resolver, profiler, and copied compiled rig "
          "tables"},
-        {"wire-basis memo (moverGraph.h RigExecWireBasisCache, per owner)",
-         RigExecFrozenPurity::Pure,
-         "one per revision (GeomRevision::wireBasis) and one per dynamic "
-         "chain graph, each touched only by the step or task that runs it, "
-         "so no lock; answer-preserving (full-input compare on hit, a pure "
-         "rebuild on a miss); a frozen clone copies the revision's map, "
-         "whose entries are immutable and shared, and memoizes into its "
-         "own copy"},
         {"revision kernel memo (rigExecMath/surfaceKernelCache.h: "
          "adjacency, delta-mush rest, wrinkle topology, lattice basis, "
          "snap triangles)",

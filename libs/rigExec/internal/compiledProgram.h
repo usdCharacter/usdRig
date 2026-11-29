@@ -2101,16 +2101,6 @@ struct RigExecBakedGeomBlendChannel {
         SdfPath blendShape;
         std::shared_ptr<const RigExecBlendSampleLayout> layout;
         bool shapeValid = false;
-        /// What `layout` was built from while `layoutKeyed`: the content
-        /// versions of the offsets and indices leaves and the point
-        /// count. The assembly rebuilds the layout only when one of them
-        /// moved; `layoutBuilds` counts the builds. Owned by the body
-        /// that assembles the revision.
-        bool layoutKeyed = false;
-        uint64_t layoutOffsetsVersion = 0;
-        uint64_t layoutIndicesVersion = 0;
-        size_t layoutPointCount = 0;
-        uint64_t layoutBuilds = 0;
         /// Structural cache refusal retained for the runtime stream policy.
         bool layoutRefused = false;
         /// The dense points the last assembly consumed; the bake stores
