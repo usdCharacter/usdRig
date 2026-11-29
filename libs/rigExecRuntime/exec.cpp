@@ -485,22 +485,6 @@ RigExecRuntimeReader::GetSimdEnabledForTesting() const
 }
 
 bool
-RigExecRuntimeReader::GetPartitionStaleForTesting(
-    const std::string &moverPath) const
-{
-    return RrGeometryPartitionStaleForTesting(_program.get(), moverPath);
-}
-
-bool
-RigExecRuntimeReader::GetRevisionDecisionForTesting(
-    const std::string &moverPath, int *acceptance, bool *chunksOk) const
-{
-    return acceptance && chunksOk &&
-           RrGeometryRevisionDecisionForTesting(_program.get(), moverPath,
-                                                acceptance, chunksOk);
-}
-
-bool
 RigExecRuntimeReader::GetRangeRoleForTesting(const std::string &moverPath,
                                              bool *rangeRole,
                                              bool *ownSource) const

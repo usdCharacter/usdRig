@@ -723,7 +723,7 @@ float RrReadBlendActivation(const RrProgram *program, size_t chain,
                             size_t revision, bool derived, size_t channel,
                             size_t sample);
 
-/// A chain revision's inputs:defaultWeight as RevisionStatic reads it; 1
+/// A chain revision's inputs:defaultWeight as its op member reads it; 1
 /// when the revision carries no read for it.
 float RrReadDefaultWeight(const RrProgram *program, size_t chain,
                           size_t revision);

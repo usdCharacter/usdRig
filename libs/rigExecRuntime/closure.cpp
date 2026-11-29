@@ -20,21 +20,14 @@ namespace {
 
 // Host registration is a runtime input, absent from the serialized domains.
 
+// A point chain's steps outside its op chains: its tail, or, for a chain
+// with no revision (only derived targets), its base and its points.
 bool
-_RrIsGeometryKind(RigExecWireStepKind kind)
+_RrIsChainStep(RigExecWireStepKind kind)
 {
-    switch (kind) {
-    case RigExecWireStepKind::InfluenceFold:
-    case RigExecWireStepKind::RevisionStatic:
-    case RigExecWireStepKind::RevisionChunk:
-    case RigExecWireStepKind::RevisionFuse:
-    case RigExecWireStepKind::ChainStatus:
-    case RigExecWireStepKind::ChainInputs:
-    case RigExecWireStepKind::OpChainTail:
-        return true;
-    default:
-        return false;
-    }
+    return kind == RigExecWireStepKind::OpChainTail ||
+           kind == RigExecWireStepKind::ChainInputs ||
+           kind == RigExecWireStepKind::ChainStatus;
 }
 
 // A boolean environment knob as Open reads its others (RrGeoGetenvBool):
@@ -64,8 +57,8 @@ _RrGetenvBool(const char *name, bool fallback)
 }
 
 // The skip callback changes state only through MarkSkipped, whose counters
-// only geometry bodies and op chain prologues set, RrSkipGeometryStep and
-// the prologue's skip; other skips are no-ops.
+// only chain steps and op chain prologues set, RrSkipChainStep and the
+// prologue's skip; other skips are no-ops.
 void
 _RrIndexSkipEffects(RrProgram *p)
 {
@@ -80,7 +73,7 @@ _RrIndexSkipEffects(RrProgram *p)
                 step.writes.begin(), step.writes.end(), [](const auto &write) {
                     return write.domain() == RigExecWireSlotDomain::ChainBase;
                 });
-        if (_RrIsGeometryKind(step.kind) || prologue ||
+        if (_RrIsChainStep(step.kind) || prologue ||
             RrDerivedOf(p, step) >= 0)
             skipEffects.push_back(c);
     }
@@ -236,7 +229,7 @@ _RrInputMemo(const RrProgram *program, const RigExecWireStep &step,
 {
     const auto &state = program->inputState;
     // Geometry and weight inputs key array elements by content version.
-    const bool versioned = !contentArrays && _RrIsGeometryKind(step.kind);
+    const bool versioned = !contentArrays && _RrIsChainStep(step.kind);
     const auto appendSlot = [&](uint32_t slot) {
         _RrRawSlotMemo(program, int(slot), key, versioned);
     };
@@ -702,8 +695,8 @@ RrRunOpBody(RrProgram *p, size_t i, std::string *error)
                 step.kind == RigExecWireStepKind::OpChainHead ||
                 step.kind == RigExecWireStepKind::OpChainRange)
                 return RrRunOpStep(p, i, error);
-            if (_RrIsGeometryKind(step.kind))
-                return RrRunGeometryStep(p, i, error);
+            if (_RrIsChainStep(step.kind))
+                return RrRunChainStep(p, i, error);
             if (error)
                 *error = "step " + std::to_string(i) + " has no body";
             return false;
@@ -1729,8 +1722,8 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
     callbacks.skip = [&](uint32_t c) {
         const auto i = p->opGraph.ops[c].originalIndex;
         eval::SkipScheduledStep(s.stepOutputs[i], [&] {
-            if (_RrIsGeometryKind((*p->steps)[i].kind))
-                RrSkipGeometryStep(p, i);
+            if (_RrIsChainStep((*p->steps)[i].kind))
+                RrSkipChainStep(p, i);
             if ((*p->steps)[i].kind == RigExecWireStepKind::OpChainHead ||
                 (*p->steps)[i].kind == RigExecWireStepKind::OpNode)
                 RrRunOpChainPrologue(p, i, true, nullptr);

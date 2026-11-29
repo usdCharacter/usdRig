@@ -1264,11 +1264,7 @@ RrEffectiveInputMemo(const RrProgram *program, uint32_t stepIndex,
         return true;
     }
     const RigExecWireRevision *owner = nullptr;
-    if (step.kind == RigExecWireStepKind::RevisionStatic && step.object >= 0) {
-        const auto &id = program->geometry->revisionIndex[size_t(step.object)];
-        owner = &program->geometry->chains[size_t(id.first)]
-                     .revisions[size_t(id.second)];
-    } else if (const int64_t d = RrDerivedOf(program, step); d >= 0) {
+    if (const int64_t d = RrDerivedOf(program, step); d >= 0) {
         const auto &id = program->geometry->derivedIndex[size_t(d)];
         owner = program->geometry->chains[size_t(id.first)]
                     .derived[size_t(id.second)]
@@ -1321,9 +1317,6 @@ RrEffectiveInputMemo(const RrProgram *program, uint32_t stepIndex,
                 eval::OpSpaceOutputTarget(output->target))
                 return true;
     switch (step.kind) {
-    case RigExecWireStepKind::InfluenceFold:
-    case RigExecWireStepKind::RevisionChunk:
-    case RigExecWireStepKind::RevisionFuse:
     case RigExecWireStepKind::ChainStatus:
     case RigExecWireStepKind::OpChainTail:
     case RigExecWireStepKind::ChainInputs:

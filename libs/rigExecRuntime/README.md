@@ -21,23 +21,16 @@ already-solved weights; regularization and matrix inversion belong to baking.
 The runtime pose and binary round-trip tests compare these results against the
 baked evaluator. Run the repository's build helper to build and run CTest.
 
-`geometry.cpp` evaluates geometry revisions, including the quasistatic Wrinkle
-mover, with the same pure kernels as the USD evaluator. Wrinkle supports cloth
-and surface-strut constraints, point pins, tangent-plane collisions, and its
-final displacement blend. Every evaluation starts from the incoming geometry;
-playback does not depend on frame history. Wrinkle uses revision opcode 15;
-earlier readers reject files containing that opcode. Existing revision ordinals
-and binary records retain their meaning.
-
-Delta Mush, lattice and surface revisions also read the settings format 21
-adds, through their movers' path reads and leaf sites like every other mover
-input: smoothing and frame transport, smoothing weights, explicit edges,
-smoothing-only output and a computation space; regular-grid lattices with
-their interpolation, origin, spacing, strength, mask and cage and target
-spaces; surface snap modes, offset, mask, explicit triangles and surface and
-target spaces. Their frame providers are the revision's influences. Default
-settings run the legacy kernels; a format-20 file holds none of them and
-plays the legacy deformers.
+Every step a file holds is an op step -- an op node, an op chain's head,
+one of its range steps, or a point chain's tail -- or, for a point chain with
+no revision (only derived targets), its ChainInputs and ChainStatus. `opNodes.cpp` runs them over
+the op registry the host passes at `Open`. `geometry.cpp` is the point
+chains' host side: the head's base prologue, the revision and derived
+lookups its op members read (inputs, settings, Delta Mush, lattice, wire
+and surface settings through their movers' path reads and leaf sites), the
+group stores, and the tail's joins and published points. Every evaluation
+starts from the incoming geometry; playback does not depend on frame
+history.
 
 Format 21 also adds affine frame expressions (copy, mapped, skin influence,
 armature parent, bone and constraint frames) to the provider program. The
@@ -71,11 +64,8 @@ take it, and each reader judges the count as the evaluators do. Topology is
 the exception: a skin's joint indices, a mesh's face counts and indices, a
 curve's order and knots and a sparse blend shape's offsets and point indices
 are compiled rig state, which a reader never recompiles, so a sampled set of
-another count is refused with the reason. A fixed skin
-layout's arrays, a chain's base points and admitted weight-oracle points
-read through such inputs. Structural painted arrays and excluded point reads
+another count is refused with the reason. A chain's base points and
+admitted weight-oracle points read through such inputs. Structural painted arrays and excluded point reads
 keep private storage slots, inaccessible to the public input APIs; `ResetInput` returns each to the
-file's value, and a skin layout to the one `Open` expanded unless the layout
-standing equals it by value, which stays, as the evaluator's layout op keeps
-it. The input sampler samples the animated array inputs the file reads at
+file's value. The input sampler samples the animated array inputs the file reads at
 the evaluation time.

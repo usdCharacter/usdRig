@@ -327,8 +327,9 @@ struct RrRevisionPublish {
     uint32_t target = 0;
 };
 
-// One chain's publish row: the deformed points the ChainStatus step
-// left, or nothing when the chain has no base this run.
+// One chain's publish row: the deformed points the chain's OpChainTail (or
+// a chain with no revision's ChainStatus) left, or nothing when the chain
+// has no base this run.
 struct RrChainPublish {
     bool haveBase = false;
     uint32_t target = 0;
@@ -444,7 +445,7 @@ struct RrStore {
     // last-frame copy is retained.
     std::vector<RrMat4d> deltaValues;
     std::vector<char> deltaPresent;
-    std::vector<char> revisionRan, revisionStaticDirty;
+    std::vector<char> revisionRan;
     std::vector<RrRevisionPublish> revisionPublish;
     std::vector<RrChainPublish> chainPublish;
     std::vector<RrDerivedPublish> derivedPublish;
@@ -764,7 +765,8 @@ struct RrProgram {
     struct EpilogueIndex {
         /// Per solver, 1 where a Solve step publishes it.
         std::vector<char> aliveSolver;
-        /// The RevisionStatic, ChainStatus and Derived steps, ascending.
+        /// The ChainStatus, OpChainTail, Derived and packet-writing head
+        /// steps, ascending.
         std::vector<uint32_t> geometrySteps;
         /// The steps holding diagnostics or head lines now.
         RigExecHeldSteps held;
@@ -981,18 +983,6 @@ struct RrProgram {
 // Family scratch sizing at Open.
 bool RrPoseSizeScratch(RrProgram *program, std::string *error);
 bool RrGeometrySizeScratch(RrProgram *program, std::string *error);
-/// Test-only: whether the last Execute found mover \p moverPath's chain
-/// revision partition stale, so the revision ran whole. False when no chain
-/// revision moves for it.
-bool RrGeometryPartitionStaleForTesting(const RrProgram *program,
-                                        const std::string &moverPath);
-/// Test-only: mover \p moverPath's chain revision's apply-or-fail decision
-/// as the last RevisionStatic made it (0 refuses, 1 applies, 2 deferred),
-/// and whether every one of its chunks reported ok. False when no chain
-/// revision moves for it.
-bool RrGeometryRevisionDecisionForTesting(const RrProgram *program,
-                                          const std::string &moverPath,
-                                          int *acceptance, bool *chunksOk);
 /// Test-only: whether mover \p moverPath's chain revision is range-pipelined
 /// (its ranges and join run it) and whether it is its own point source.
 /// False when no chain revision moves for it.
@@ -1160,7 +1150,7 @@ bool RrPrologueGeometry(RrProgram *program,
 void RrShareLatticeBinds(RrProgram *program);
 
 // Step bodies by family.
-bool RrRunGeometryStep(RrProgram *program, size_t step, std::string *error);
+bool RrRunChainStep(RrProgram *program, size_t step, std::string *error);
 // Whether the chain of revision \p revision sampled a base this run.
 bool RrGeoRevisionChainHasBase(const RrProgram *program, size_t revision);
 // Group \p g of point chain \p chain's final points; null when the chain has
@@ -1242,7 +1232,7 @@ bool RrLookUpWeightField(const RrProgram *program, const eval::OpLookup &lookup,
 /// Stores a weight field's weights as weightFieldResults[output.object].
 bool RrStoreWeightField(RrProgram *program, const eval::OpHostOutput &output,
                         const void *value, std::string *error);
-void RrSkipGeometryStep(RrProgram *program, size_t step);
+void RrSkipChainStep(RrProgram *program, size_t step);
 /// The prologue of op chain head \p step: the ChainInputs body of each chain
 /// whose ChainBase it writes, run (\p skip false) or skipped.
 bool RrRunOpChainPrologue(RrProgram *program, size_t step, bool skip,

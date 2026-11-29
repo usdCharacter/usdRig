@@ -504,14 +504,6 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
             }
         }
         switch (step.kind) {
-        case RigExecWireStepKind::RevisionStatic:
-            program.revisionStaticStep[size_t(step.object)] = int32_t(i);
-            [[fallthrough]];
-        case RigExecWireStepKind::InfluenceFold:
-        case RigExecWireStepKind::RevisionChunk:
-        case RigExecWireStepKind::RevisionFuse:
-            program.revisionSteps[size_t(step.object)].push_back(int32_t(i));
-            break;
         case RigExecWireStepKind::OpChainTail:
             for (int32_t id =
                      file.geometry->chainRevisionBegin[size_t(step.object)];
@@ -539,7 +531,7 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
                     excluded = true;
             }
         if (!excluded)
-            return fail("a revision has no RevisionStatic step or explicit "
+            return fail("a revision has no packet-writing step or explicit "
                         "excluded packet");
     }
     for (int index : cones.varyingSteps) {
@@ -657,7 +649,6 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     store.deltaValues.assign(geometry.deltaBasePaths.size(), identity);
     store.deltaPresent.assign(geometry.deltaBasePaths.size(), 0);
     store.revisionRan.assign(revisions, 0);
-    store.revisionStaticDirty.assign(revisions, 0);
     store.revisionPublish.assign(revisions, RrRevisionPublish());
     for (size_t r = 0; r < revisions; ++r) {
         const auto &entry = geometry.revisionIndex[r];

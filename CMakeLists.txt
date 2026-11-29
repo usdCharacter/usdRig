@@ -958,9 +958,6 @@ rigexec_add_test(NAME testRigExecWrinkleRuntime COMMAND testRigExecWrinkleRuntim
     "${CMAKE_CURRENT_BINARY_DIR}/wrinkle_test.rigexec")
 set_tests_properties(testRigExecWrinkleRuntime PROPERTIES FIXTURES_REQUIRED WrinkleBinary)
 endif()  # RIGEXEC_WITH_USD
-add_executable(testRigExecSkinSplit tests/testRigExecSkinSplit.cpp)
-target_link_libraries(testRigExecSkinSplit PRIVATE rigExecRuntime)
-rigexec_add_test(NAME testRigExecSkinSplit COMMAND testRigExecSkinSplit)
 add_executable(testRigExecRuntimeFixture tests/testRigExecRuntimeFixture.cpp)
 target_link_libraries(testRigExecRuntimeFixture PRIVATE rigExecRuntime)
 rigexec_add_test(NAME testRigExecRuntimeFixture COMMAND testRigExecRuntimeFixture

@@ -428,17 +428,6 @@ public:
     // as RIGEXEC_ENABLE_SIMD said when this reader opened.
     bool GetSimdEnabledForTesting() const;
 
-    // Test-only: whether the last Execute found the partition of mover
-    // \p moverPath's chain revision stale, so that revision ran whole.
-    bool GetPartitionStaleForTesting(const std::string &moverPath) const;
-
-    // Test-only: mover \p moverPath's chain revision's apply-or-fail
-    // decision as the last Execute's RevisionStatic made it (0 refuses,
-    // 1 applies, 2 deferred), and whether every chunk of it reported ok.
-    // False when no chain revision moves for it.
-    bool GetRevisionDecisionForTesting(const std::string &moverPath,
-                                       int *acceptance, bool *chunksOk) const;
-
     // Test-only: whether mover \p moverPath's chain revision is
     // range-pipelined, as Open read it from the file, and whether it is its
     // own point source. False when no chain revision moves for it.
@@ -625,14 +614,6 @@ private:
     RigExecRuntimeCounters _counters;
     bool _failed = false;
 };
-
-// Serial and parallel skin on one synthetic mesh, including a NaN payload.
-// False when the bytes differ. The microsecond pointers receive the best of
-// three runs of a 26,276-point SIMD skin; null skips the timing write.
-bool RrGeoCompareSkinSplitForTesting(std::string *error, double *linearSerialUs,
-                                     double *linearParallelUs,
-                                     double *dualSerialUs,
-                                     double *dualParallelUs);
 
 } // namespace rigExec
 

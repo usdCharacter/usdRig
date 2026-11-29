@@ -34,17 +34,8 @@ _RrHoldsOutput(const RrStore &store, size_t i)
 bool
 _RrPublishedGeometryKind(RigExecWireStepKind kind)
 {
-    switch (kind) {
-    case RigExecWireStepKind::InfluenceFold:
-    case RigExecWireStepKind::RevisionStatic:
-    case RigExecWireStepKind::RevisionChunk:
-    case RigExecWireStepKind::RevisionFuse:
-    case RigExecWireStepKind::ChainStatus:
-    case RigExecWireStepKind::OpChainTail:
-        return true;
-    default:
-        return false;
-    }
+    return kind == RigExecWireStepKind::ChainStatus ||
+           kind == RigExecWireStepKind::OpChainTail;
 }
 
 size_t
@@ -65,8 +56,7 @@ _RrEpilogueLists(const RrProgram &program, std::vector<char> *aliveSolver,
         if (const int64_t solver = RrSolveOf(&program, steps[i]);
             solver >= 0 && size_t(solver) < aliveSolver->size())
             (*aliveSolver)[size_t(solver)] = 1;
-        if (kind == RigExecWireStepKind::RevisionStatic ||
-            kind == RigExecWireStepKind::ChainStatus ||
+        if (kind == RigExecWireStepKind::ChainStatus ||
             kind == RigExecWireStepKind::OpChainTail ||
             RrDerivedOf(&program, steps[i]) >= 0 ||
             (kind == RigExecWireStepKind::OpChainHead &&
@@ -135,26 +125,12 @@ _RrAppendBlock(const RrProgram &program, RrStepLines block, const Visit &visit,
                 diagnostics(i);
         });
         return;
-    case RrStepLines::Geometry: {
-        std::vector<size_t> summaries;
+    case RrStepLines::Geometry:
         visit([&](size_t i) {
-            if (steps[i].kind == RigExecWireStepKind::RevisionFuse &&
-                !store.stepOutputs[i].diagnostics.empty())
-                summaries.push_back(i);
-        });
-        std::sort(summaries.begin(), summaries.end(), [&](size_t a, size_t b) {
-            return steps[a].object < steps[b].object;
-        });
-        size_t next = 0;
-        visit([&](size_t i) {
-            if (steps[i].kind == RigExecWireStepKind::RevisionFuse &&
-                !store.stepOutputs[i].diagnostics.empty())
-                diagnostics(summaries[next++]);
-            else if (_RrPublishedGeometryKind(steps[i].kind))
+            if (_RrPublishedGeometryKind(steps[i].kind))
                 diagnostics(i);
         });
         return;
-    }
     }
 }
 
@@ -440,9 +416,7 @@ RrPublishGeometry(RrProgram *program, std::vector<std::string> *poseDiagnostics)
     // shows only where two steps name one key, and the later step's stands.
     for (const uint32_t index : program->epilogue.geometrySteps) {
         const RigExecWireStep &step = steps[index];
-        if (step.kind == RigExecWireStepKind::RevisionStatic ||
-            step.kind == RigExecWireStepKind::OpChainHead) {
-            // An op chain's head stands in for every member's static step.
+        if (step.kind == RigExecWireStepKind::OpChainHead) {
             const auto publishField = [&](size_t object) {
                 const auto &entry = geo.revisionIndex[object];
                 const size_t chain = size_t(entry.first);
@@ -459,10 +433,6 @@ RrPublishGeometry(RrProgram *program, std::vector<std::string> *poseDiagnostics)
                 store.weightFields[geo.weightObjects[size_t(wire.weightObject)]
                                        .path] = std::move(field);
             };
-            if (step.kind == RigExecWireStepKind::RevisionStatic) {
-                publishField(size_t(step.object));
-                continue;
-            }
             for (size_t object = 0; object < program->revisionStaticStep.size();
                  ++object)
                 if (program->revisionStaticStep[object] == int32_t(index))
