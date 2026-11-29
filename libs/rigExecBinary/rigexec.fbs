@@ -167,20 +167,6 @@ enum EulerOrder : ubyte { XYZ = 0, XZY, YXZ, YZX, ZXY, ZYX }
 enum ScaleBlend : ubyte { Log = 0, Linear }
 /// RigExecSingleChainIkMode.
 enum SingleChainIkMode : ubyte { RotatePlane = 0, SingleChain }
-/// RigExecSplineIkRestLength.
-enum SplineIkRestLength : ubyte { Curve = 0, Chain }
-/// RigExecRbfKernel.
-enum RbfKernel : ubyte { Gaussian = 0, Linear, Exponential, Cubic, Quintic }
-/// RigExecRbfSolverType.
-enum RbfSolverType : ubyte { Additive = 0, Interpolative }
-/// RigExecRbfDistanceMethod.
-enum RbfDistanceMethod : ubyte { Euclidean = 0, Quaternion, SwingAngle, TwistAngle }
-/// RigExecRbfWeightFunction.
-enum RbfWeightFunction : ubyte { Gaussian = 0, Exponential, Linear, Cubic, Quintic }
-/// RigExecRbfNormalizeMethod.
-enum RbfNormalizeMethod : ubyte { OnlyAboveOne = 0, Always }
-/// RigExecRbfPoseType.
-enum RbfPoseType : ubyte { Whole = 0, Swing, Twist }
 /// RigExecRotationFilter.
 enum RotationFilter : ubyte { All = 0, Twist, Swing, Orient }
 /// Bits of Constraint.flags.
@@ -235,10 +221,6 @@ struct ConstraintSource (native_type: "::rigExec::RigExecWireConstraintSource",
                          native_type_pack_name: "ConstraintSource") {
   frame: Frame; normalized_weight: double; translation_offset: Vec3d;
   rotation_offset_degrees: Vec3d; }
-struct TwoBoneIkParams (native_type: "::rigExec::RigExecWireTwoBoneIkParams",
-                        native_type_pack_name: "TwoBoneIkParams") {
-  upper_length: double; lower_length: double; stretch: double;
-  softness: double; preferred_bend_radians: double; }
 struct SplineIkParams (native_type: "::rigExec::RigExecWireSplineIkParams",
                        native_type_pack_name: "SplineIkParams") {
   preserve_volume: double; mid_follow_weight: double; roll: double;
@@ -460,8 +442,6 @@ table Step {
   shadowed_reads: [IntPair];
   external_reads: bool;
   varying_inputs: bool;
-  // Retired classification field; keep its wire ID reserved.
-  resolved_input_reads: bool (deprecated);
   /// Override numbers.
   override_inputs: [int];
   cluster: int = -1;
@@ -529,84 +509,6 @@ table Ladder {
   intervening_reset: bool;
   space_values: [int];
 }
-/// A solved RBF table: the solved widths and inverted matrix travel
-/// explicitly (painted widths have no falloff vector that reproduces them).
-table Rbf {
-  poses: [Vec3d];
-  translations: [Vec3d];
-  /// RbfPoseType per pose; empty measures whole rotations.
-  pose_types: [ubyte];
-  twist_axis: Vec3d (native_inline);
-  /// RbfKernel.
-  kernel: ubyte;
-  radius: F64 (native_inline);
-  translation_radius: F64 (native_inline);
-  radii: [double];
-  translation_radii: [double];
-  regularization: F64 (native_inline);
-  normalize: bool = true;
-  enable_rotation: bool = true;
-  enable_translation: bool;
-  regularized_singular: bool;
-  weights: [DoubleList] (native_inline);
-}
-/// RigLogic's solve (rigExec:solver additive or interpolative): the solved
-/// constants of RigExecRbfMethodTable, carried so no reader re-derives them.
-table RbfMethod {
-  /// RbfSolverType.
-  solver_type: ubyte;
-  /// RbfDistanceMethod.
-  distance_method: ubyte;
-  /// RbfWeightFunction.
-  weight_function: ubyte;
-  /// RbfNormalizeMethod.
-  normalize_method: ubyte;
-  /// 0 X, 1 Y, 2 Z.
-  twist_axis: ubyte;
-  raw_count: uint;
-  target_count: uint;
-  /// The radius the kernels use, automatic radius already applied.
-  radius: F64 (native_inline);
-  weight_threshold: F64 (native_inline);
-  /// target_count * raw_count, in the distance method's stored form.
-  targets: [double];
-  /// TwistAngle only: the targets in angle form; empty otherwise.
-  distance_targets: [double];
-  /// One per target.
-  target_scales: [double];
-  /// Interpolative only: target_count^2, row-major; empty for additive.
-  coefficients: [double];
-}
-/// A RigExecMlMover's network (RigExecMlNetwork) as authored: layer widths,
-/// RigExecMlActivation codes and alphas, then every layer's weights and every
-/// layer's biases in layer order.
-table MlNetwork {
-  input_count: uint;
-  layer_sizes: [int];
-  layer_activations: [ubyte];
-  layer_alphas: [double];
-  weights: [float];
-  biases: [float];
-  input_mean: [float];
-  input_scale: [float];
-  output_defaults: [float];
-}
-/// A RigExecAnimatedMaps node's conditional tables
-/// (RigExecAnimatedMapsTable): every map's rows, map after map, reversed
-/// intervals already swapped.
-table AnimatedMaps {
-  input_count: uint;
-  row_inputs: [int];
-  row_from: [double];
-  row_to: [double];
-  row_slope: [double];
-  row_cut: [double];
-  /// The map count plus one offsets into the rows.
-  map_begin: [uint];
-  /// Format 31: one byte per map, 1 where rigExec:clampOutput is false;
-  /// absent: every map clamped.
-  map_unclamped: [ubyte];
-}
 table PoseInterpolator {
   path: uint;
   /// -1 on a numeric driver, which reads dials and no frame.
@@ -618,25 +520,16 @@ table PoseInterpolator {
   weight_end: int;
   pose_slots: [int];
   disabled_slots: [int];
-  /// Deprecated in format 56: the PoseInterpolator op node's payload
-  /// carries the solve and its tables.
-  solver: Rbf (deprecated);
   /// Whether the solve measures the driver's translation as well.
   enable_translation: bool;
   /// A numeric driver's dials, one per axis, at most three.
   value_inputs: [Input] (native_inline);
-  /// Deprecated in format 56, as `solver`.
-  method: RbfMethod (deprecated);
   /// A RigLogic solve's frame drivers after the first, and each one's
   /// measuring ancestor (-1 for none), parallel. Provider slots.
   extra_driver_slots: [int];
   extra_parent_slots: [int];
-  /// Deprecated in format 56, as `solver`.
-  network: MlNetwork (deprecated);
   /// The ML mover's inputs:mask; registered after the value inputs.
   mask: Input;
-  /// Deprecated in format 56, as `solver`.
-  maps: AnimatedMaps (deprecated);
   /// Animated maps: pose weight slots republishing a map as a mesh
   /// primvar, and the map (an index into pose_slots) each one copies.
   primvar_slots: [int];
@@ -694,16 +587,6 @@ table Skeleton2d {
   /// Four control factors per bone: angle, posX, posY, scale.
   control_factors: [double];
 }
-table SplineIkRest {
-  cvs: Landmarks (native_inline);
-  root_control: Frame (native_inline);
-  mid_control: Frame (native_inline);
-  end_control: Frame (native_inline);
-  joints: [Frame];
-  segment_lengths: [double];
-  rest_arc_length: F64 (native_inline);
-  volume_weights: [double];
-}
 table SolverRelationshipRequirement {
   port: string (required);
   solver: int = -1;
@@ -715,10 +598,9 @@ table JointGroup {
   member_count: uint;
   enabled: bool = true;
 }
-/// One solver's epoch description. *_read fields are fin versions. The
-/// deprecated fields (format 55) were the rest copies and parameters the
-/// retired Solve step read; its op nodes read their rests through lookups
-/// and keep their parameters in their payloads.
+/// One solver's epoch description. *_read fields are fin versions. Its op
+/// nodes read their rests through lookups and keep their parameters in
+/// their payloads.
 table Solver {
   path: uint;
   /// Token.
@@ -733,18 +615,13 @@ table Solver {
   rests_vary: bool;
   /// Override numbers.
   rest_overrides: [int];
-  spline_rest_weights: [double] (deprecated);
-  /// SplineIkRestLength.
-  spline_rest_mode: ubyte (deprecated);
   degenerate: bool;
   // FkChain controls; a Skeleton2d's outside parent spaces
   controls: [int];
   parent_relative: bool;
-  control_rests: [Landmarks] (deprecated);
   /// rigExec:startFrame provider slot (-1: absolute), its rest landmarks
   /// and the bound fin version (FkChain, Skeleton2d).
   start: int = -1;
-  start_rest: Landmarks (deprecated);
   start_read: uint;
   // IK and spline controls
   root: int = -1;
@@ -753,14 +630,11 @@ table Solver {
   pole: int = -1;
   /// Exactly 3.
   ik_rests: [Landmarks];
-  ik_params: TwoBoneIkParams (deprecated);
   bend: Input (required);
   upper_offset: Input (required);
   lower_offset: Input (required);
   stretch: Input (required);
   softness: Input (required);
-  upper_length_base: F64 (deprecated);
-  lower_length_base: F64 (deprecated);
   /// rigExec:spaceMatrix: the explicit factor of the space a TwoBoneIk
   /// measures its chain in.
   ik_space: Input (required);
@@ -768,7 +642,6 @@ table Solver {
   /// ahead of the space (-1: none), its rest landmarks and the bound fin
   /// version.
   space_slot: int = -1;
-  space_rest: Landmarks (deprecated);
   space_read: uint;
   // BlendPointFrames
   in_a: int = -1;
@@ -778,7 +651,6 @@ table Solver {
   scale_mode: ubyte;
   blend_rotation_rejected: bool;
   // SplineIk
-  spline_rest: SplineIkRest (deprecated);
   spline_params: SplineIkParams (native_inline);
   spline_joint_rests: [Landmarks];
   spline_count: ulong;
@@ -789,13 +661,9 @@ table Solver {
   min_length_ratio: Input (required);
   spline_params_vary: bool;
   // TwistDistribution
-  twist_start_rest: Landmarks (deprecated);
-  twist_end_rest: Landmarks (deprecated);
-  twist_weights: [double] (deprecated);
   twist_turns: Input (required);
   // Ribbon
   ribbon_points_path: uint;
-  ribbon_rest_points: [Vec3f] (deprecated);
   /// The driver points at bake_time.
   ribbon_constant_points: [Vec3f];
   ribbon_sample_count: Input (required);
@@ -1478,9 +1346,6 @@ table WeightObject {
   representation: uint;
   /// Token.
   range_policy: uint;
-  /// Replaced by values_slot and indices_slot.
-  values: [float] (deprecated);
-  indices: [int] (deprecated);
   default_weight: Input (required);
   base: int = -1;
   inputs: [int];
@@ -1530,9 +1395,6 @@ table WeightObject {
   /// A volume whose rigExec:weightTarget reads `preceding`: it samples the
   /// points entering the revision that binds it.
   samples_in_flight: bool;
-  /// Replaced by field_samples_slot and field_curve_slot.
-  field_samples: int = -1 (deprecated);
-  field_curve: int = -1 (deprecated);
   /// A plane volume's rigExec:planeAxis and rigExec:planeBounds as the
   /// weight field reads them (the fallback only when the attribute is absent);
   /// Token path ids, 0 for every other type.

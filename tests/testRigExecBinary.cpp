@@ -1450,8 +1450,6 @@ TestExtendedDeformerSettingsBake()
         CHECK(RigExecFormatWrite(*file, &rewritten, &why) &&
               rewritten == bytes);
         fb::RigExecWireFile relabelled(*file);
-        relabelled.formatVersion = 20;
-        CHECK(_Refused(relabelled, "this reader reads"));
         relabelled.formatVersion = RigExecFormatVersion + 1;
         const std::vector<uint8_t> future =
             RigExecTestPackUnchecked(relabelled);
@@ -1555,9 +1553,6 @@ TestAffineFrameRecords()
     std::vector<uint8_t> rewritten;
     std::string why;
     CHECK(RigExecFormatWrite(*file, &rewritten, &why) && rewritten == bytes);
-    fb::RigExecWireFile previous(*file);
-    previous.formatVersion = 20;
-    CHECK(_Refused(previous, "this reader reads"));
     fb::RigExecWireFile unknown(*file);
     affineOp(&unknown)->affineKind = RigExecAffineFrameTypeCount;
     CHECK(_Refused(unknown, "affine frame expression does not match"));

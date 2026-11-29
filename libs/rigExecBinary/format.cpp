@@ -2570,11 +2570,9 @@ private:
 
     bool _Root()
     {
-        if (!RigExecFormatReads(_f.formatVersion)) {
+        if (_f.formatVersion != RigExecFormatVersion) {
             return _Bad("format_version is " + _N(_f.formatVersion) +
-                        "; this reader reads " +
-                        _N(RigExecFormatOldestReadable) + " through " +
-                        _N(RigExecFormatVersion));
+                        "; this reader reads " + _N(RigExecFormatVersion));
         }
         if (!_f.slotMeta || !_f.constants || !_f.clustering || !_f.cones ||
             !_f.pose || !_f.geometry || !_f.commonGraph) {
@@ -10768,19 +10766,11 @@ RigExecFormatExtendedInfluencesValid(uint8_t op, size_t influences)
 
 namespace {
 
-/// Files older than RigExecFormatOldestReadable require re-export from the
-/// stage; future formats require a matching exporter/reader.
 std::string
 _VersionRefusal(uint32_t version)
 {
-    static_assert(RigExecFormatOldestReadable == 68,
-                  "name what the oldest refused format version lacks");
     return "unsupported .rigexec format version " + _N(version) +
-           " (this reader reads " + _N(RigExecFormatOldestReadable) +
-           " through " + _N(RigExecFormatVersion) + "); " +
-           (version < RigExecFormatOldestReadable
-                ? "re-export: step 10 op nodes"
-                : "rebake");
+           " (this reader reads " + _N(RigExecFormatVersion) + "); rebake";
 }
 
 /// Open after the identifier checks: copy, version probe, bounding walk,
@@ -10806,7 +10796,7 @@ _OpenAligned(const uint8_t *bytes, size_t size,
                                          sizeof(uint32_t))) {
             const uint32_t version =
                 table->GetField<uint32_t>(fb::File::VT_FORMATVERSION, 0);
-            if (!RigExecFormatReads(version)) {
+            if (version != RigExecFormatVersion) {
                 return _Fail(error, _VersionRefusal(version));
             }
         }
@@ -10821,7 +10811,7 @@ _OpenAligned(const uint8_t *bytes, size_t size,
                             "refused it");
     }
     const fb::File *root = fb::GetFile(data);
-    if (!RigExecFormatReads(root->formatVersion())) {
+    if (root->formatVersion() != RigExecFormatVersion) {
         return _Fail(error, _VersionRefusal(root->formatVersion()));
     }
     std::unique_ptr<fb::RigExecWireFile> unpacked(root->UnPack());

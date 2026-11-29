@@ -145,28 +145,6 @@ static_assert(uint8_t(RigExecScaleBlend::Log) == 0 &&
 static_assert(uint8_t(RigExecSingleChainIkMode::RotatePlane) == 0 &&
                   uint8_t(RigExecSingleChainIkMode::SingleChain) == 1,
               "wire IK-mode order drifted");
-static_assert(uint8_t(RigExecSplineIkRestLength::Curve) == 0 &&
-                  uint8_t(RigExecSplineIkRestLength::Chain) == 1,
-              "wire spline rest-length order drifted");
-static_assert(uint8_t(RigExecRbfKernel::Gaussian) == 0 &&
-                  uint8_t(RigExecRbfKernel::Linear) == 1 &&
-                  uint8_t(RigExecRbfKernel::Exponential) == 2 &&
-                  uint8_t(RigExecRbfKernel::Cubic) == 3 &&
-                  uint8_t(RigExecRbfKernel::Quintic) == 4,
-              "wire RBF kernel order drifted");
-static_assert(uint8_t(RigExecRbfSolverType::Interpolative) ==
-                      uint8_t(fb::RbfSolverType::Interpolative) &&
-                  uint8_t(RigExecRbfDistanceMethod::TwistAngle) ==
-                      uint8_t(fb::RbfDistanceMethod::TwistAngle) &&
-                  uint8_t(RigExecRbfWeightFunction::Quintic) ==
-                      uint8_t(fb::RbfWeightFunction::Quintic) &&
-                  uint8_t(RigExecRbfNormalizeMethod::Always) ==
-                      uint8_t(fb::RbfNormalizeMethod::Always),
-              "wire RBF method order drifted");
-static_assert(uint8_t(RigExecRbfPoseType::Whole) == 0 &&
-                  uint8_t(RigExecRbfPoseType::Swing) == 1 &&
-                  uint8_t(RigExecRbfPoseType::Twist) == 2,
-              "wire RBF pose-type order drifted");
 
 RigExecWireVec3f
 _ToVec3f(const GfVec3f &v)

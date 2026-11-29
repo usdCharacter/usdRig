@@ -10,8 +10,7 @@
 // records, per-volume placements) bake at time 1 with every label matching, and
 // refuse frame records and record lists out of range, out of order or
 // undeclared, the retired snapshot domain, the whole-map placement, a
-// placement of a slot that is no volume, and the previous format version with
-// its re-export message. Skin layouts the sparse form cannot hold are stored
+// placement of a slot that is no volume. Skin layouts the sparse form cannot hold are stored
 // raw, with their authored arrays, and play back as live baked runs them; Open
 // refuses layouts and chunk tables edited out of their forms. Then: a fresh
 // reader's defaults against a fresh evaluator at the bake time (every output,
@@ -155,15 +154,17 @@ _TestFileRefusals(const std::vector<uint8_t> &bytes)
     identifier[7] = 'X';
     std::string got = _OpenError(identifier);
     CHECK(got == "not a .rigexec file (file identifier is not REXB)");
-    const std::vector<uint8_t> version = RigExecTestEdited(
-        bytes, [](fb::RigExecWireFile *file) { file->formatVersion = 4; });
+    const std::vector<uint8_t> version =
+        RigExecTestEdited(bytes, [](fb::RigExecWireFile *file) {
+            file->formatVersion = RigExecFormatVersion + 1;
+        });
     got = _OpenError(version);
-    CHECK(got == "unsupported .rigexec format version 4 (this reader reads " +
-                     std::to_string(RigExecFormatOldestReadable) + " through " +
-                     std::to_string(RigExecFormatVersion) +
-                     "); re-export: step 10 op nodes");
-    if (got.find("format version 4") == std::string::npos) {
-        std::printf("version 4: open said '%s'\n", got.c_str());
+    const std::string next = std::to_string(RigExecFormatVersion + 1);
+    CHECK(got == "unsupported .rigexec format version " + next +
+                     " (this reader reads " +
+                     std::to_string(RigExecFormatVersion) + "); rebake");
+    if (got.find("format version " + next) == std::string::npos) {
+        std::printf("version %s: open said '%s'\n", next.c_str(), got.c_str());
     }
     ++fileRefusalRows;
 }
@@ -858,12 +859,10 @@ _TestFrameRecordRefusals(const std::string &name,
 
 static int reservedRefusals = 0;
 static int volumeRefusals = 0;
-static int versionRefusals = 0;
 
 // The retired values and forms edited into a real bake, each refused by
 // Open in the step graph's or the step rules' words: a Snapshots read; a
-// placement node storing a slot that is no volume; and the format version
-// before the oldest readable one, refused with its re-export message.
+// placement node storing a slot that is no volume.
 static int64_t
 _PlacementOutput(const fb::RigExecWireFile &file,
                  const fb::RigExecWireStep &step)
@@ -894,24 +893,6 @@ _TestRetiredRefusals(const std::string &name, const std::vector<uint8_t> &bytes)
                         "step " + std::to_string(last) +
                             " declares the retired Snapshots domain");
     ++reservedRefusals;
-
-    // The format version before the oldest readable one.
-    const uint32_t previous = RigExecFormatOldestReadable - 1;
-    const std::string got =
-        _OpenError(RigExecTestEdited(bytes, [&](fb::RigExecWireFile *edited) {
-            edited->formatVersion = previous;
-        }));
-    const std::string want =
-        "unsupported .rigexec format version " + std::to_string(previous) +
-        " (this reader reads " + std::to_string(RigExecFormatOldestReadable) +
-        " through " + std::to_string(RigExecFormatVersion) +
-        "); re-export: step 10 op nodes";
-    CHECK(got == want);
-    if (got != want) {
-        std::printf("%s, previous version: open said '%s', expected '%s'\n",
-                    name.c_str(), got.c_str(), want.c_str());
-    }
-    ++versionRefusals;
 
     // The first volume placement's op node storing a slot that is no volume.
     int64_t place = -1;
@@ -2032,16 +2013,14 @@ main(int argc, char **argv)
     _TestPhaseFixtures();
     std::printf("phase fixtures: %d of 3 with every step label matching; "
                 "%d frame record refusal(s), %d record list refusal(s), %d "
-                "retired value refusal(s), %d per-volume refusal(s), %d "
-                "previous version refusal(s)\n",
+                "retired value refusal(s), %d per-volume refusal(s)\n",
                 phaseFixtureRows, recordRefusals, recordListRefusals,
-                reservedRefusals, volumeRefusals, versionRefusals);
+                reservedRefusals, volumeRefusals);
     CHECK(phaseFixtureRows == 3);
     CHECK(recordRefusals > 0);
     CHECK(recordListRefusals > 0 || opRecordLists > 0);
     CHECK(reservedRefusals > 0);
     CHECK(volumeRefusals > 0);
-    CHECK(versionRefusals > 0);
     _TestOwnChainPreceding();
     std::printf("own-chain preceding: %d run(s) equal to live baked and off "
                 "the base read; %d refusal(s)\n",

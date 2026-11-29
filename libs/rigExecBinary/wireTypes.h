@@ -31,9 +31,12 @@ struct RigExecWirePropertyInputCandidate {
     bool raw = false;
     int32_t poseWeight = -1;
     int32_t crossDomain = -1;
-    bool operator==(const RigExecWirePropertyInputCandidate &other) const {
+    bool operator==(const RigExecWirePropertyInputCandidate &other) const
+    {
         return slot == other.slot && kind == other.kind &&
-               version == other.version && raw == other.raw && poseWeight == other.poseWeight && crossDomain == other.crossDomain;
+               version == other.version && raw == other.raw &&
+               poseWeight == other.poseWeight &&
+               crossDomain == other.crossDomain;
     }
 };
 
@@ -64,14 +67,6 @@ struct RigExecWireConstraintSource {
     RigExecWireVec3d rotationOffsetDegrees{};
 };
 
-struct RigExecWireTwoBoneIkParams {
-    double upperLength = 1;
-    double lowerLength = 1;
-    double stretch = 1;
-    double softness = 0;
-    double preferredBendRadians = 0;
-};
-
 struct RigExecWireSplineIkParams {
     double preserveVolume = 1;
     double midFollowWeight = 0.5;
@@ -81,6 +76,6 @@ struct RigExecWireSplineIkParams {
     bool aimRootTangent = false;
 };
 
-}  // namespace rigExec
+} // namespace rigExec
 
-#endif  // RIGEXEC_BINARY_WIRE_TYPES_H
+#endif // RIGEXEC_BINARY_WIRE_TYPES_H

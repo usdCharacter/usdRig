@@ -107,23 +107,6 @@ main(int argc, char **argv)
         std::cerr << "minimal program published outputs\n";
         return 1;
     }
-    // The same program at the format before this one is refused: Open reads
-    // only the current format.
-    {
-        rigExec::fb::RigExecWireFile older = MinimalFile();
-        older.formatVersion = rigExec::RigExecFormatVersion - 1;
-        flatbuffers::FlatBufferBuilder builder;
-        rigExec::fb::FinishFileBuffer(builder,
-                                      rigExec::fb::File::Pack(builder, &older));
-        error.clear();
-        if (rigExec::RigExecRuntimeReader::Open(builder.GetBufferPointer(),
-                                                builder.GetSize(), &error) ||
-            error.find("unsupported .rigexec format version") ==
-                std::string::npos) {
-            std::cerr << "an older format was not refused: " << error << "\n";
-            return 1;
-        }
-    }
     const std::vector<uint8_t> foreign{'R', 'I', 'G', 'X', 'n', 'o', 't', ' ',
                                        'a', ' ', 'r', 'i', 'g', 'e', 'x', 'e',
                                        'c', ' ', 'i', 'm', 'a', 'g', 'e'};

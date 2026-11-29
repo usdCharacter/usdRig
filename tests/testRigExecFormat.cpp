@@ -1759,36 +1759,22 @@ TestOpenRefusals()
     wildRoot[3] = 0x0f;
     CHECK(!_Open(wildRoot, &why) && _Contains(why, "malformed"));
 
-    static_assert(RigExecFormatVersion == 68 &&
-                      RigExecFormatOldestReadable == 68,
-                  "format 68 runs the remaining step 10 families as op nodes "
-                  "and is the only format Open reads");
-    // Every older format requires re-export: it may hold retired steps.
-    // Future versions require a supported exporter.
+    // Open reads one format version; any other asks for a rebake.
     RigExecWireFile versioned = _RichFile();
-    size_t reexports = 0, rebakes = 0;
-    for (uint32_t version = 0; version <= RigExecFormatVersion + 1; ++version) {
-        if (RigExecFormatReads(version))
-            continue;
+    for (const uint32_t version :
+         {RigExecFormatVersion - 1, RigExecFormatVersion + 1}) {
         _context = "open refusals: version " + std::to_string(version);
         versioned.formatVersion = version;
         const std::string expected =
             "unsupported .rigexec format version " + std::to_string(version) +
-            " (this reader reads 68 through " +
-            std::to_string(RigExecFormatVersion) + "); " +
-            (version < 68 ? "re-export: step 10 op nodes" : "rebake");
+            " (this reader reads " + std::to_string(RigExecFormatVersion) +
+            "); rebake";
         CHECK(!_Open(_PackUnchecked(versioned), &why) && why == expected);
-        ++(version < 68 ? reexports : rebakes);
     }
-    CHECK(reexports == 68 && rebakes == 1);
     _context = "open refusals";
     versioned.formatVersion = RigExecFormatVersion;
     std::vector<uint8_t> current;
     CHECK(_Write(versioned, &current) && _Open(current, &why) != nullptr);
-    std::printf("format versions: 0 through %u refused with a re-export, "
-                "%u with a rebake; %u opens; %u writes and opens\n",
-                RigExecFormatOldestReadable - 1, RigExecFormatVersion + 1,
-                RigExecFormatOldestReadable, RigExecFormatVersion);
 
     // A verified buffer that breaks a rule.
     RigExecWireFile broken = _RichFile();

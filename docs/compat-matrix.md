@@ -24,15 +24,13 @@ bump here, and update the pinned sidecars.
 
 | Contract | Value | Defined in | Enforced by |
 |---|---|---|---|
-| `.rigexec` format (writer) | **68** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | every bake stamps it |
-| `.rigexec` format (reader) | **68** | `RigExecFormatOldestReadable` in `libs/rigExecBinary/format.h` | `libs/rigExecBinary/format.cpp` refuses others at open with a re-export suggestion; a `static_assert` pins the oldest readable, and `tests/testRigExecFormat.cpp` and `tests/testRigExecRuntimeLoader.cpp` pin the accepted range |
+| `.rigexec` format (writer) | **69** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | every bake stamps it |
+| `.rigexec` format (reader) | **69** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | `libs/rigExecBinary/format.cpp` refuses every other version at open and asks for a rebake; `tests/testRigExecFormat.cpp` and `tests/testRigExecRuntimeLoader.cpp` pin it |
 | Op registry ABI | **14** | `kRigExecRegistryAbiVersion` in `libs/rigExec/api/registry.h` | `cmake/rigExecOpPlugin.cmake` reads it into the `abiVersion` of the plugin's `RigExecOpLibrary` metadata; discovery (`libs/rigExecScene/opPlugins.cpp`) refuses a plugin or library entry built with another |
 | Op binder ABI | **2** | `kRigExecExternalOpBinderAbiVersion` in `libs/rigExecScene/externalOps.h` | discovery refuses a binder table built with another |
 
-Reader rules: a file older than the oldest readable version is refused with a
-message telling the user to re-export; a file newer than the writer version is
-refused as unsupported. A file inside the range opens; versions below the
-writer's carry a note naming the writer's version.
+Reader rules: a reader opens only the version its writer writes. A file of any
+other version is refused with a message asking for a rebake from the stage.
 
 Rebuild rules for plugins follow [external movers](concepts/external-movers.md):
 an op plugin is rebuilt against the SDK of the host that loads it; neither ABI
@@ -101,10 +99,11 @@ in usdRig history.
 | 56 | 2026-11-27 | rests as RestCompose op nodes reading their inputs through lookups; the RestCompose step retired; pose interpolator rows name their solve and no longer store its tables |
 | 57 | 2026-11-27 | every Matrix, Smooth, DeltaMush and Lattice revision as op chain members: a chain holding one is a range chain of one vertex group when it is not cut (`Revision.range_role`); a matrix transform falls back to the identity (lookup source 11) |
 | 64 | 2026-11-27 | pose commits fed their candidates node to node by the solver, single-chain IK and harmonics op nodes; the commit candidates lookup retired |
-| 68 | 2026-11-27 | the remaining step 10 families as op nodes, first default-space ladders as LadderCompose op nodes (the LadderCompose step retired) and a pose interpolator node storing its status; **oldest readable from here on** |
+| 68 | 2026-11-27 | the remaining step 10 families as op nodes, first default-space ladders as LadderCompose op nodes (the LadderCompose step retired) and a pose interpolator node storing its status |
+| 69 | 2026-11-29 | the executor flip's format: the retired solver, pose interpolator and weight object fields are gone; **the only version a reader opens** |
 
-Versions 6 and 11–16 never appeared on `main`. Files written before version 68
-are outside every current reader: re-export them.
+Versions 6 and 11–16 never appeared on `main`. Files written before version 69
+are outside every current reader: bake them again.
 
 ## Mover plugin API history (retired)
 
