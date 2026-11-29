@@ -987,8 +987,10 @@ TestRunStates()
                  before[k]));
     std::unique_ptr<RigExecRunState> twin = copy->Clone();
     copy->ReleaseOwner();
-    std::thread([&] { CHECK(copy->Evaluate()); }).join();
-    copy->ReleaseOwner();
+    std::thread([&] {
+        CHECK(copy->Evaluate());
+        copy->ReleaseOwner();
+    }).join();
     CHECK(twin->Evaluate());
     for (const RigExecOutputId out : rig.outs)
         CHECK(Same(*static_cast<const Vec3 *>(twin->GetOutput(out)),
