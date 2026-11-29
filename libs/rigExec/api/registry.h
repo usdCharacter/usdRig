@@ -328,25 +328,10 @@ struct RigExecPortDesc {
 /// earlier frames (see the history calls on RigExecEvaluator).
 enum class RigExecOpThreading : uint8_t { Pure, OwnerThread, Device, Windowed };
 
-/// What the evaluators may do with an op. A point op's bits mirror the
-/// lists its RigExecRevisionOp is still classified by; a test keeps them
-/// equal.
 enum RigExecOpCapabilities : uint32_t {
     kRigExecOpBakeable = 1u << 0,
-    kRigExecOpFreezable = 1u << 1,
     kRigExecOpGpu = 1u << 2,
-    /// When the op's per-point weights list only some points, the points
-    /// left out pass through unchanged.
-    kRigExecOpGate = 1u << 3,
-    /// The op computes its full effect; the per-point weights then blend
-    /// that result with the incoming points, instead of the op applying
-    /// the weights itself.
-    kRigExecOpSeparateBlend = 1u << 4,
-    /// The op runs in ranges: it has RigExecOpRangeHandling.
     kRigExecOpRanged = 1u << 5,
-    /// The scene translation builds the op's inputs from values it reads
-    /// directly from the stage.
-    kRigExecOpFromLeaves = 1u << 6,
 };
 
 /// How to copy, compare, destroy and save an op's settings ("payload"):

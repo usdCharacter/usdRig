@@ -556,36 +556,6 @@ _SettleCloneVerdict(RigExecBakedProgramImpl *program)
 } // namespace frozenDetail
 
 bool
-RigExecRevisionOpFreezes(RigExecRevisionOp op, bool derived)
-{
-    if (derived) {
-        return op == RigExecRevisionOp::RecomputeNormals ||
-               op == RigExecRevisionOp::RecomputeExtent ||
-               RigExecIsDerivedMatrixOp(op);
-    }
-    switch (op) {
-    case RigExecRevisionOp::Skin:
-    case RigExecRevisionOp::RecomputeNormals:
-    case RigExecRevisionOp::RecomputeExtent:
-    case RigExecRevisionOp::Matrix:
-    case RigExecRevisionOp::Wire:
-    case RigExecRevisionOp::BlendShape:
-    case RigExecRevisionOp::VolumeCorrect:
-    case RigExecRevisionOp::Smooth:
-    case RigExecRevisionOp::DeltaMush:
-    case RigExecRevisionOp::Wrinkle:
-    case RigExecRevisionOp::Lattice:
-    case RigExecRevisionOp::SurfaceProject:
-    case RigExecRevisionOp::Ribbon:
-    case RigExecRevisionOp::EmitGuidePoints:
-    case RigExecRevisionOp::External:
-        return true;
-    default:
-        return false;
-    }
-}
-
-bool
 RigExecCanFreezeProgram(const RigExecRigEvaluator &evaluator,
                         std::string *error)
 {
@@ -646,47 +616,16 @@ RigExecCanFreezeProgram(const RigExecRigEvaluator &evaluator,
     for (const RigExecBakedProgramImpl::GeomChain &chain : B.chains) {
         for (const RigExecBakedProgramImpl::GeomRevision &revision :
              chain.revisions) {
-            if (!RigExecRevisionOpFreezes(revision.op, /* derived = */ false)) {
-                return fail("revision " + revision.moverPath.GetString() +
-                            " runs op '" +
-                            RigExecRevisionKindToken(revision.op).GetString() +
-                            "', which the frozen executor does not "
-                            "implement");
-            }
             if (revision.op == RigExecRevisionOp::External &&
                 (!revision.binding.handler || !revision.leaves.decl.assembles))
                 return fail("external revision " +
                             revision.moverPath.GetString() +
                             " has no compiled stage-free handler declaration");
-            // Phase reads consume the worker's current typed point/frame
-            // versions. Revision assembly uses captured source facts.
-            // Dense blend samples use those bindings; sparse blend-shape
-            // offsets are authored layout data, without point-chain phases.
             if (revision.weightCurrentPhase && revision.weightField < 0) {
                 return fail(
                     "revision " + revision.moverPath.GetString() +
                     " has no compiled field for its current-phase weight");
             }
-            // Driver frames and the geometry-delta hand-off use the
-            // worker's own Solve-step aggregate, read in program order,
-            // and the delta through the shared constraint step and
-            // the shared fold -- the seeds patch the delta bases the
-            // constraint step measures against, the step stashes the delta,
-            // and FoldInfluences reads the stash, all shared bodies in
-            // program order.
-            // Skin packet walks resolve the worker's current property
-            // versions through the same declared reads as live assembly.
-        }
-        for (const RigExecBakedProgramImpl::GeomChain::Derived &derived :
-             chain.derived) {
-            if (!RigExecRevisionOpFreezes(derived.revision.op,
-                                          /* derived = */ true)) {
-                return fail("derived target " + derived.target.GetString() +
-                            " runs an op the frozen executor does not "
-                            "implement");
-            }
-            // Derived phases are copied typed point/frame bindings; their
-            // shared body resolves them after the declared producers join.
         }
     }
 

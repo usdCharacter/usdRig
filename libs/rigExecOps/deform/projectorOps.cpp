@@ -230,8 +230,7 @@ const rigExec::RigExecFieldDesc kProjectorFields[] = {
 
 rigExec::RigExecOpDesc
 ProjectorDesc(const char *name, const rigExec::RigExecPortDesc *ports,
-              size_t portCount, rigExec::RigExecOpBatchFn runBatch,
-              uint32_t capabilities)
+              size_t portCount, rigExec::RigExecOpBatchFn runBatch)
 {
     rigExec::RigExecOpDesc d;
     d.nameSpace = "rig";
@@ -239,9 +238,7 @@ ProjectorDesc(const char *name, const rigExec::RigExecPortDesc *ports,
     d.ports = ports;
     d.portCount = portCount;
     d.runBatch = runBatch;
-    d.capabilities = rigExec::kRigExecOpBakeable |
-                     rigExec::kRigExecOpFreezable |
-                     rigExec::kRigExecOpFromLeaves | capabilities;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     return d;
 }
 
@@ -300,9 +297,9 @@ constexpr rigExec::RigExecSchemaInfo kProjectorSchema =
     authoring::HandAuthored(rigExec::SchemaTypeName::RigExecSurfaceProjector);
 
 const rigExec::RigExecOpDesc kProjectorDesc = [] {
-    rigExec::RigExecOpDesc d = ProjectorDesc(
-        "SurfaceProjector", kProjectorPorts, std::size(kProjectorPorts),
-        &RunSurfaceProjector, rigExec::kRigExecOpSeparateBlend);
+    rigExec::RigExecOpDesc d =
+        ProjectorDesc("SurfaceProjector", kProjectorPorts,
+                      std::size(kProjectorPorts), &RunSurfaceProjector);
     d.payloadFields = kProjectorFields;
     d.payloadFieldCount = std::size(kProjectorFields);
     d.payloadVersion = 1;
@@ -315,7 +312,7 @@ const rigExec::RigExecOpDesc kProjectorDesc = [] {
 
 const rigExec::RigExecOpDesc kDialDesc = internalOps::WithSchema(
     ProjectorDesc("ShaderDials", kDialPorts, std::size(kDialPorts),
-                  &RunShaderDials, rigExec::kRigExecOpSeparateBlend),
+                  &RunShaderDials),
     internalOps::kShaderDials);
 
 } // namespace

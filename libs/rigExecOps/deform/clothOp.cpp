@@ -292,10 +292,7 @@ const rigExec::RigExecOpDesc kDesc = [] {
     d.range.run = &RunRange;
     d.validate = &Check;
     d.threading = rigExec::RigExecOpThreading::Windowed;
-    d.capabilities = rigExec::kRigExecOpBakeable |
-                     rigExec::kRigExecOpFreezable |
-                     rigExec::kRigExecOpSeparateBlend |
-                     rigExec::kRigExecOpFromLeaves | rigExec::kRigExecOpRanged;
+    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpRanged;
     d.payload =
         rigExec::RigExecPayloadHandlingFor<ClothPayload, &Save, &Load>();
     d.state.size = sizeof(ClothState);

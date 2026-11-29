@@ -1180,7 +1180,7 @@ const rigExec::RigExecOpDesc kAvarInputsDesc = [] {
     d.portCount = std::size(kAvarInputsPorts);
     d.runBatch = &RunAvarInputs;
     d.validate = &CheckAvarInputs;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = kAvarInputsFields;
     d.payloadFieldCount = std::size(kAvarInputsFields);
     d.payloadVersion = 1;
@@ -1235,7 +1235,7 @@ const rigExec::RigExecOpDesc kSpaceCheckpointDesc = [] {
     d.runBatch = &RunSpaceCheckpoint;
     d.validate = &CheckSpaceCheckpoint;
     d.state = opIo::StateOf<CheckpointInputs>();
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = kSpaceCheckpointFields;
     d.payloadFieldCount = std::size(kSpaceCheckpointFields);
     d.payloadVersion = 1;
@@ -1431,7 +1431,7 @@ const rigExec::RigExecOpDesc kPoseInterpolatorDesc = [] {
     d.portCount = std::size(kPoseInterpolatorPorts);
     d.runBatch = &RunPoseInterpolator;
     d.validate = &CheckPoseInterpolator;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = kPoseInterpolatorFields;
     d.payloadFieldCount = std::size(kPoseInterpolatorFields);
     d.payloadVersion = 1;
@@ -1480,7 +1480,7 @@ SlotOpDesc(const char *name, const rigExec::RigExecPortDesc *ports,
     d.portCount = portCount;
     d.runBatch = run;
     d.validate = validate;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = fields;
     d.payloadFieldCount = fieldCount;
     d.payloadVersion = 1;
@@ -1669,7 +1669,7 @@ const rigExec::RigExecOpDesc kShiftedComposeSlotDesc = [] {
     d.ports = kShiftedComposeSlotPorts;
     d.portCount = std::size(kShiftedComposeSlotPorts);
     d.runBatch = &RunShiftedComposeSlot;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     return d;
 }();
 

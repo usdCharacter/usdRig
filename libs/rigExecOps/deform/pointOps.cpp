@@ -406,9 +406,7 @@ PointDesc(const char *name, const rigExec::RigExecPortDesc *ports,
     d.ports = ports;
     d.portCount = portCount;
     d.runBatch = runBatch;
-    d.capabilities = rigExec::kRigExecOpBakeable |
-                     rigExec::kRigExecOpFreezable |
-                     rigExec::kRigExecOpFromLeaves | capabilities;
+    d.capabilities = rigExec::kRigExecOpBakeable | capabilities;
     return d;
 }
 
@@ -509,8 +507,7 @@ const rigExec::RigExecPortDesc kVolumePorts[] = {
 const rigExec::RigExecOpDesc kSmoothDesc = [] {
     rigExec::RigExecOpDesc d =
         PointDesc("Smooth", kSmoothPorts, std::size(kSmoothPorts), nullptr,
-                  rigExec::kRigExecOpSeparateBlend | rigExec::kRigExecOpRanged |
-                      rigExec::kRigExecOpGate);
+                  rigExec::kRigExecOpRanged);
     d.validate = &SmoothValidate;
     d.schema = &kSmoothSchema;
     d.range.prepare = &SmoothPrepare;
@@ -526,9 +523,9 @@ const rigExec::RigExecOpDesc kSmoothDesc = [] {
 }();
 
 const rigExec::RigExecOpDesc kMoverBlendDesc = [] {
-    rigExec::RigExecOpDesc d = PointDesc(
-        "MoverBlend", kMoverBlendPorts, std::size(kMoverBlendPorts), nullptr,
-        rigExec::kRigExecOpSeparateBlend | rigExec::kRigExecOpRanged);
+    rigExec::RigExecOpDesc d =
+        PointDesc("MoverBlend", kMoverBlendPorts, std::size(kMoverBlendPorts),
+                  nullptr, rigExec::kRigExecOpRanged);
     d.validate = &MoverBlendValidate;
     d.schema = &internalOps::kMoverBlend;
     d.range.prepare = &MoverBlendPrepare;
@@ -538,9 +535,9 @@ const rigExec::RigExecOpDesc kMoverBlendDesc = [] {
 }();
 
 const rigExec::RigExecOpDesc kVolumeDesc = [] {
-    rigExec::RigExecOpDesc d = PointDesc(
-        "VolumeCorrect", kVolumePorts, std::size(kVolumePorts), nullptr,
-        rigExec::kRigExecOpSeparateBlend | rigExec::kRigExecOpRanged);
+    rigExec::RigExecOpDesc d =
+        PointDesc("VolumeCorrect", kVolumePorts, std::size(kVolumePorts),
+                  nullptr, rigExec::kRigExecOpRanged);
     d.validate = &VolumeValidate;
     d.schema = &kVolumeSchema;
     d.range.prepare = &VolumePrepare;

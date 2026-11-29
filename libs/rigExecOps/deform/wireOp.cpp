@@ -449,10 +449,7 @@ const rigExec::RigExecOpDesc kDesc = [] {
     d.range.prepare = &Prepare;
     d.range.run = &WireRange;
     d.state = StateOf<WireState>();
-    d.capabilities =
-        rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable |
-        rigExec::kRigExecOpSeparateBlend | rigExec::kRigExecOpRanged |
-        rigExec::kRigExecOpGate | rigExec::kRigExecOpFromLeaves;
+    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpRanged;
     d.payloadFields = kFields;
     d.payloadFieldCount = std::size(kFields);
     d.payloadVersion = 1;

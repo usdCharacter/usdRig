@@ -450,10 +450,7 @@ const rigExec::RigExecOpDesc kDesc = [] {
     d.range.plan = &Plan;
     d.range.prepare = &Prepare;
     d.range.run = &WrinkleRange;
-    d.capabilities = rigExec::kRigExecOpBakeable |
-                     rigExec::kRigExecOpFreezable |
-                     rigExec::kRigExecOpSeparateBlend |
-                     rigExec::kRigExecOpRanged | rigExec::kRigExecOpFromLeaves;
+    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpRanged;
     d.payloadFields = kFields;
     d.payloadFieldCount = std::size(kFields);
     d.payloadVersion = 1;

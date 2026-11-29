@@ -296,8 +296,7 @@ const rigExec::RigExecOpDesc kDesc = [] {
     op.threading = rigExec::RigExecOpThreading::Windowed;
     op.windowFrames = &HarmonicsFrames;
     op.state = opIo::StateOf<HarmonicsState>();
-    op.capabilities =
-        rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    op.capabilities = rigExec::kRigExecOpBakeable;
     op.payloadFields = kFields;
     op.payloadFieldCount = std::size(kFields);
     op.payloadVersion = 1;

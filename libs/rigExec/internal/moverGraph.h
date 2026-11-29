@@ -443,16 +443,9 @@ bool RigExecSumBlendChannels(const std::vector<RigExecBlendChannel> &channels,
 /// on one of its hops, or a rebind.
 bool RigExecRevisionLeafRoleIsTopology(RigExecRevisionLeafRole role);
 
-/// Whether \p op's leaves are declared (every operation).
-bool RigExecRevisionOpAssemblesFromLeaves(RigExecRevisionOp op);
-
 /// Whether the baked program runs \p op in a point chain, or with
 /// \p derived in a derived chain (RigExecBakedProgram::IsBakeable).
 bool RigExecRevisionOpBakes(RigExecRevisionOp op, bool derived);
-
-/// Whether the frozen executor runs \p op in a point chain, or with
-/// \p derived in a derived chain (RigExecCanFreezeProgram).
-bool RigExecRevisionOpFreezes(RigExecRevisionOp op, bool derived);
 
 /// Declares every read a packet of \p op can make on the
 /// mover at \p moverPath -- a superset of what one call reads, whichever

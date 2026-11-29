@@ -562,8 +562,7 @@ const rigExec::RigExecOpDesc kIkFk = [] {
     op.runBatch = &RunIkFkMatch;
     op.validate = &CheckIkFkMatch;
     op.state = opIo::StateOf<IkFkMatchState>();
-    op.capabilities =
-        rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    op.capabilities = rigExec::kRigExecOpBakeable;
     op.payloadFields = kIkFkFields;
     op.payloadFieldCount = std::size(kIkFkFields);
     op.payloadVersion = 1;
@@ -604,8 +603,7 @@ const rigExec::RigExecOpDesc kSpace = [] {
     op.portCount = std::size(kSpacePorts);
     op.runBatch = &RunSpaceMatch;
     op.validate = &CheckSpaceMatch;
-    op.capabilities =
-        rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    op.capabilities = rigExec::kRigExecOpBakeable;
     op.payloadFields = kIkFkFields;
     op.payloadFieldCount = kSpaceFieldCount;
     op.payloadVersion = 1;

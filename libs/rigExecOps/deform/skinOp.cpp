@@ -742,10 +742,7 @@ const rigExec::RigExecOpDesc kDesc = [] {
     d.range.plan = &Plan;
     d.state = StateOf<SkinState>();
     d.range.scratch = StateOf<SkinScratch>();
-    d.capabilities =
-        rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable |
-        rigExec::kRigExecOpSeparateBlend | rigExec::kRigExecOpRanged |
-        rigExec::kRigExecOpGate | rigExec::kRigExecOpFromLeaves;
+    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpRanged;
     d.payloadFields = kFields;
     d.payloadFieldCount = std::size(kFields);
     d.payloadVersion = 1;
@@ -815,7 +812,7 @@ const rigExec::RigExecOpDesc kJointDesc = [] {
     d.ports = kJointPorts;
     d.portCount = std::size(kJointPorts);
     d.runBatch = &RunJoints;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = kJointFields;
     d.payloadFieldCount = std::size(kJointFields);
     d.payloadVersion = 1;

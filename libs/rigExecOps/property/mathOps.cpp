@@ -692,7 +692,7 @@ MathDesc(const char *name, const rigExec::RigExecPortDesc *ports,
     d.schema = &schema;
     d.payloadVersion = 2;
     d.payloadValues = &MathValues;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.validate = validate;
     return d;
 }

@@ -694,9 +694,6 @@ _Array(const UsdPrim &moverPrim, const SdfPath &path, UsdTimeCode time,
         return out;
     }
     if (const UsdAttribute a = moverPrim.GetStage()->GetAttributeAtPath(path)) {
-        // At the EVALUATED time, not Default: the kernels read these same
-        // inputs through exec computeValue at the current time, so an
-        // animated cage/surface/topology would otherwise silently diverge.
         a.Get(&value, time);
     }
     out.assign(value.begin(), value.end());
@@ -870,32 +867,6 @@ _ScalarLeafType()
 } // namespace
 
 bool
-RigExecRevisionOpAssemblesFromLeaves(RigExecRevisionOp op)
-{
-    switch (op) {
-    case RigExecRevisionOp::Matrix:
-    case RigExecRevisionOp::Skin:
-    case RigExecRevisionOp::BlendShape:
-    case RigExecRevisionOp::VolumeCorrect:
-    case RigExecRevisionOp::Smooth:
-    case RigExecRevisionOp::SurfaceProject:
-    case RigExecRevisionOp::Ribbon:
-    case RigExecRevisionOp::EmitGuidePoints:
-    case RigExecRevisionOp::RecomputeNormals:
-    case RigExecRevisionOp::RecomputeExtent:
-    case RigExecRevisionOp::DeltaMush:
-    case RigExecRevisionOp::Wrinkle:
-    case RigExecRevisionOp::Lattice:
-    case RigExecRevisionOp::Wire:
-    case RigExecRevisionOp::External:
-    case RigExecRevisionOp::SurfaceProjector:
-    case RigExecRevisionOp::ShaderDials:
-        return true;
-    }
-    return false;
-}
-
-bool
 RigExecRevisionLeafRoleIsTopology(RigExecRevisionLeafRole role)
 {
     switch (role) {
@@ -923,10 +894,7 @@ RigExecDeclareRevisionLeaves(RigExecRevisionOp op, const SdfPath &moverPath,
     using Type = RigExecRevisionLeafType;
     using Time = RigExecRevisionLeafTime;
     using Flavour = RigExecRevisionLeafFlavour;
-    decl->assembles = RigExecRevisionOpAssemblesFromLeaves(op);
-    if (!decl->assembles) {
-        return;
-    }
+    decl->assembles = true;
     const auto add = [decl](Role role, const SdfPath &path, Type type,
                             Time time, Flavour flavour, VtValue fallback) {
         if (path.IsEmpty()) {

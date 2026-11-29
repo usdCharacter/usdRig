@@ -622,7 +622,7 @@ ConstraintDesc(const char *name, const rigExec::RigExecPortDesc *ports,
     d.portCount = portCount;
     d.runBatch = runBatch;
     d.validate = validate;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = kConstraintFields;
     d.payloadFieldCount = std::size(kConstraintFields);
     d.payloadVersion = 2;

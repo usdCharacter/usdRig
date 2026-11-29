@@ -411,9 +411,7 @@ const rigExec::RigExecOpDesc kDesc = [] {
     d.range.run = &Deform;
     d.state = StateOf<MatrixState>();
     d.range.scratch = StateOf<rigExec::RigExecSparseWalkMemo<Vec3f>>();
-    d.capabilities = rigExec::kRigExecOpBakeable |
-                     rigExec::kRigExecOpFreezable | rigExec::kRigExecOpRanged |
-                     rigExec::kRigExecOpGate | rigExec::kRigExecOpFromLeaves;
+    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpRanged;
     d.payloadFields = kFields;
     d.payloadFieldCount = std::size(kFields);
     d.payloadVersion = 1;
@@ -444,7 +442,7 @@ const rigExec::RigExecOpDesc kMoverTransformDesc = [] {
     d.portCount = std::size(kMoverTransformPorts);
     d.runBatch = &RunMoverTransform;
     d.validate = &CheckMoverTransform;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = kMoverTransformFields;
     d.payloadFieldCount = std::size(kMoverTransformFields);
     d.payloadVersion = 1;

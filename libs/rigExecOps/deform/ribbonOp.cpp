@@ -263,9 +263,7 @@ FrameDesc(const char *name, const rigExec::RigExecPortDesc *ports,
     d.portCount = portCount;
     d.runBatch = runBatch;
     d.validate = validate;
-    d.capabilities = rigExec::kRigExecOpBakeable |
-                     rigExec::kRigExecOpFreezable |
-                     rigExec::kRigExecOpFromLeaves | capabilities;
+    d.capabilities = rigExec::kRigExecOpBakeable | capabilities;
     return d;
 }
 
@@ -321,7 +319,7 @@ constexpr rigExec::RigExecSchemaInfo kRibbonSchema =
 const rigExec::RigExecOpDesc kRibbonDesc = [] {
     rigExec::RigExecOpDesc d =
         FrameDesc("Ribbon", kPorts, std::size(kPorts), nullptr, &CheckRibbon,
-                  rigExec::kRigExecOpSeparateBlend | rigExec::kRigExecOpRanged);
+                  rigExec::kRigExecOpRanged);
     d.range.plan = &PlanRibbon;
     d.range.prepare = &PrepareRibbon;
     d.range.run = &RibbonRange;
@@ -333,8 +331,7 @@ const rigExec::RigExecOpDesc kRibbonDesc = [] {
 const rigExec::RigExecOpDesc kGuideDesc = [] {
     rigExec::RigExecOpDesc d = internalOps::WithSchema(
         FrameDesc("GuidePoints", kGuidePorts, std::size(kGuidePorts), nullptr,
-                  &CheckGuidePoints,
-                  rigExec::kRigExecOpSeparateBlend | rigExec::kRigExecOpRanged),
+                  &CheckGuidePoints, rigExec::kRigExecOpRanged),
         internalOps::kGuidePoints);
     d.range.plan = &GuidePlan;
     d.range.prepare = &GuidePrepare;

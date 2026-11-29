@@ -220,7 +220,7 @@ const rigExec::RigExecOpDesc kMatrixMoverDesc = [] {
     d.portCount = std::size(kMatrixMoverPorts);
     d.runBatch = &RunMatrixMover;
     d.validate = &CheckMatrixMover;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = kMatrixMoverFields;
     d.payloadFieldCount = std::size(kMatrixMoverFields);
     d.payloadVersion = 1;
@@ -236,7 +236,7 @@ const rigExec::RigExecOpDesc kConstraintDeltaDesc = [] {
     d.ports = kConstraintDeltaPorts;
     d.portCount = std::size(kConstraintDeltaPorts);
     d.runBatch = &RunConstraintDelta;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     return d;
 }();
 

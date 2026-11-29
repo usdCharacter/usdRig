@@ -750,7 +750,7 @@ const rigExec::RigExecOpDesc kProviderArithmeticDesc = [] {
     d.portCount = std::size(kProviderArithmeticPorts);
     d.runBatch = &RunProviderArithmetic;
     d.validate = &CheckProviderArithmetic;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = kProviderArithmeticFields;
     d.payloadFieldCount = std::size(kProviderArithmeticFields);
     d.payloadVersion = 1;
@@ -815,7 +815,7 @@ const rigExec::RigExecOpDesc kAffineFrameDesc = [] {
     d.portCount = std::size(kAffineFramePorts);
     d.runBatch = &RunAffineFrame;
     d.validate = &CheckAffineFrame;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = kAffineFrameFields;
     d.payloadFieldCount = std::size(kAffineFrameFields);
     d.payloadVersion = 1;
@@ -846,7 +846,7 @@ const rigExec::RigExecOpDesc kProviderSelectDesc = [] {
     d.ports = kProviderSelectPorts;
     d.portCount = std::size(kProviderSelectPorts);
     d.runBatch = &RunProviderSelect;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     return d;
 }();
 

@@ -305,7 +305,7 @@ const rigExec::RigExecOpDesc kArrayBlend = [] {
     d.portCount = std::size(kArrayBlendPorts);
     d.runBatch = &RunBlendFrameArrays;
     d.validate = &CheckBlendFrameArrays;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = kArrayBlendFields;
     d.payloadFieldCount = std::size(kArrayBlendFields);
     d.payloadVersion = 1;
@@ -330,7 +330,7 @@ const rigExec::RigExecOpDesc kBlend = [] {
     d.ports = kBlendPorts;
     d.portCount = std::size(kBlendPorts);
     d.runBatch = &RunBlendFrames;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = kBlendFields;
     d.payloadFieldCount = std::size(kBlendFields);
     d.payloadVersion = 1;
@@ -347,7 +347,7 @@ const rigExec::RigExecOpDesc kTwist = [] {
     d.portCount = std::size(kTwistPorts);
     d.run = &RunDistributeTwist;
     d.validate = &CheckDistributeTwist;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     return d;
 }();
 

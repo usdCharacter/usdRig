@@ -581,9 +581,7 @@ const rigExec::RigExecOpDesc kDesc = [] {
     d.range.run = &BlendRange;
     d.state = StateOf<BlendState>();
     d.range.scratch = StateOf<BlendScratch>();
-    d.capabilities = rigExec::kRigExecOpBakeable |
-                     rigExec::kRigExecOpFreezable | rigExec::kRigExecOpRanged |
-                     rigExec::kRigExecOpGate | rigExec::kRigExecOpFromLeaves;
+    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpRanged;
     d.payload =
         rigExec::RigExecPayloadHandlingFor<BlendShapePayload, &Save, &Load>();
     return d;

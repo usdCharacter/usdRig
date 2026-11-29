@@ -1090,7 +1090,7 @@ FieldDesc(const char *name, const RigExecPortDesc *ports, size_t count,
     d.portCount = count;
     d.runBatch = runBatch;
     d.validate = validate;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = kFieldFields;
     d.payloadFieldCount = std::size(kFieldFields);
     d.payloadVersion = 1;
@@ -1144,7 +1144,7 @@ const rigExec::RigExecOpDesc kCombine = [] {
     d.portCount = std::size(kCombinePorts);
     d.runBatch = &RunCombineWeights;
     d.validate = &CheckCombineWeights;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = kCombineFields;
     d.payloadFieldCount = std::size(kCombineFields);
     d.payloadVersion = 1;
@@ -1176,7 +1176,7 @@ const rigExec::RigExecOpDesc kVolumePlacement = [] {
     d.ports = kVolumePlacementPorts;
     d.portCount = std::size(kVolumePlacementPorts);
     d.runBatch = &RunVolumePlacement;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     return d;
 }();
 
@@ -1280,7 +1280,7 @@ PacketDesc(const char *name, const RigExecPortDesc *ports, size_t count,
     d.ports = ports;
     d.portCount = count;
     d.runBatch = runBatch;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payloadFields = fields;
     d.payloadFieldCount = fieldCount;
     d.payloadVersion = 1;

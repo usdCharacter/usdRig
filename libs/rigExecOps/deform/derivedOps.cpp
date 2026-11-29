@@ -197,9 +197,7 @@ DerivedDesc(const char *name, const rigExec::RigExecPortDesc *ports,
     d.portCount = portCount;
     d.runBatch = runBatch;
     d.validate = validate;
-    d.capabilities = rigExec::kRigExecOpBakeable |
-                     rigExec::kRigExecOpFreezable |
-                     rigExec::kRigExecOpFromLeaves | capabilities;
+    d.capabilities = rigExec::kRigExecOpBakeable | capabilities;
     return d;
 }
 

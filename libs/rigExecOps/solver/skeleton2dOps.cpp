@@ -318,7 +318,7 @@ const rigExec::RigExecOpDesc kDesc = [] {
     d.portCount = std::size(kPorts);
     d.run = &RunSkeleton2d;
     d.validate = &CheckSkeleton2d;
-    d.capabilities = rigExec::kRigExecOpBakeable | rigExec::kRigExecOpFreezable;
+    d.capabilities = rigExec::kRigExecOpBakeable;
     d.payload =
         rigExec::RigExecPayloadHandlingFor<Skeleton2dPayload, &Save, &Load>();
     d.state.size = sizeof(Skeleton2dState);
