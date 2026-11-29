@@ -1420,11 +1420,6 @@ TestCapabilityFlags()
                              RigExecIsDerivedMatrixOp(op);
         CHECK(RigExecRevisionTakesSeparateBlend(op, RigExecWeightPacket()) ==
               has(kRigExecOpSeparateBlend));
-        // A whole member runs through range handling over one range.
-        const bool whole = op == Op::VolumeCorrect || op == Op::Wrinkle ||
-                           op == Op::EmitGuidePoints ||
-                           op == Op::SurfaceProject || op == Op::Ribbon;
-        CHECK((RigExecRevisionIsRangeOp(op) || whole) == has(kRigExecOpRanged));
         CHECK(RigExecRevisionGateHolds(op, gated) == has(kRigExecOpGate));
         CHECK(RigExecRevisionOpAssemblesFromLeaves(op) ==
               has(kRigExecOpFromLeaves));

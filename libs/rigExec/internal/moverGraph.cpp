@@ -1074,7 +1074,7 @@ ApplyRevisionKernel(RigExecRevisionOp op, const RigExecMoverParameters &p,
         return RigExecApplyDerivedKernel(op, p, pts);
     case RigExecRevisionOp::SurfaceProjector:
     case RigExecRevisionOp::ShaderDials:
-        // Matrix targets: evaluated by RigExecEvaluateProjectorTarget,
+        // Matrix targets: evaluated by RigExecRunProjectorTarget,
         // never through a point kernel.
         return false;
     }
@@ -1084,16 +1084,6 @@ ApplyRevisionKernel(RigExecRevisionOp op, const RigExecMoverParameters &p,
 }
 
 } // namespace
-
-bool
-RigExecApplyRevisionKernel(RigExecRevisionOp op,
-                           const RigExecMoverParameters &p,
-                           std::vector<GfVec3f> *pts, bool useSimd,
-                           RigExecWireBasisCache *wireBasis,
-                           RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache)
-{
-    return ApplyRevisionKernel(op, p, pts, useSimd, wireBasis, cache, false);
-}
 
 bool
 RigExecRevisionTakesSeparateBlend(RigExecRevisionOp op,
@@ -1172,16 +1162,6 @@ RigExecRevisionKernelAcceptance(RigExecRevisionOp op,
 }
 
 bool
-RigExecRevisionIsRangeOp(RigExecRevisionOp op)
-{
-    return op == RigExecRevisionOp::Matrix || op == RigExecRevisionOp::Wire ||
-           op == RigExecRevisionOp::Lattice || op == RigExecRevisionOp::Skin ||
-           op == RigExecRevisionOp::BlendShape ||
-           op == RigExecRevisionOp::Smooth ||
-           op == RigExecRevisionOp::DeltaMush;
-}
-
-bool
 RigExecRevisionGateHolds(RigExecRevisionOp op, const RigExecMoverParameters &p)
 {
     // The kernel half of a group gate (gate.h): the packet facts alone,
@@ -1197,7 +1177,7 @@ RigExecRevisionGateHolds(RigExecRevisionOp op, const RigExecMoverParameters &p)
 }
 
 // One revision, envelope included: the packet check, the full-strength fast
-// path, RigExecApplyRevisionKernel and the "apply once" blend against the
+// path, ApplyRevisionKernel and the "apply once" blend against the
 // preceding revision.
 // ONE definition of "apply once", called by the mover-graph revision node and
 // by the baked geometry loop. Two hand-written wrappers would have to agree
@@ -3732,38 +3712,6 @@ _AssembleCommon(RigExecRevisionOp op, const _Leaves &L,
     return params->weights.valid;
 }
 
-// An External revision's declared inputs, in declaration order: a points
-// read at the time through a phase-honouring flavour takes the phase
-// overlay's array at its path, every other its sampled leaf. False when a
-// leaf is missing.
-bool
-_ExternalInputs(const RigExecRevisionBinding &binding,
-                const RigExecRevisionLeafView &leaves,
-                std::vector<VtValue> *inputs)
-{
-    inputs->clear();
-    inputs->reserve(binding.externalInputs.size());
-    for (size_t i = 0; i < binding.externalInputs.size(); ++i) {
-        const auto &key = binding.externalInputs[i];
-        const size_t slot = size_t(leaves.decl->externalBegin) + i;
-        if (slot >= leaves.values->size())
-            break;
-        const VtValue *phased =
-            leaves.phased ? leaves.phased->Find(key.path) : nullptr;
-        const bool phaseRead =
-            key.time == RigExecRevisionLeafTime::AtTime &&
-            (key.flavour == RigExecRevisionLeafFlavour::Resolved ||
-             key.flavour == RigExecRevisionLeafFlavour::ResolvedOnly ||
-             key.flavour == RigExecRevisionLeafFlavour::OverlayThenRaw);
-        inputs->push_back(phased && phaseRead &&
-                                  key.type ==
-                                      RigExecRevisionLeafType::Vec3fArray
-                              ? *phased
-                              : (*leaves.values)[slot]);
-    }
-    return inputs->size() == binding.externalInputs.size();
-}
-
 } // namespace
 
 RigExecMoverParameters
@@ -4048,27 +3996,6 @@ RigExecAssembleFromLeaves(RigExecRevisionOp op,
     return params;
 }
 
-RigExecMoverParameters
-RigExecGatherExternalInputs(const RigExecRevisionBinding &binding,
-                            const RigExecRevisionLeafView &leaves,
-                            const RigExecProviderValues &values,
-                            std::vector<VtValue> *inputs)
-{
-    inputs->clear();
-    const _Leaves L{leaves};
-    RigExecMoverParameters params;
-    if (!_AssembleCommon(RigExecRevisionOp::External, L, values, &params)) {
-        return params;
-    }
-    if (!leaves.decl || !leaves.values || leaves.decl->externalBegin < 0) {
-        if (leaves.missing)
-            leaves.missing->push_back("external inputs");
-        return params;
-    }
-    params.valid = _ExternalInputs(binding, leaves, inputs);
-    return params;
-}
-
 void
 RigExecReadProjectorTargetFromLeaves(RigExecRevisionOp op,
                                      const RigExecRevisionBinding &binding,
@@ -4207,33 +4134,6 @@ RigExecRunProjectorTarget(RigExecRevisionOp op,
         reads.faceVertexIndices,
         static_cast<RigExecVertexNormalsFn>(&RigExecComputeVertexNormals), who,
         matrix, diagnostics, cache);
-}
-
-bool
-RigExecEvaluateProjectorTarget(const UsdPrim &projectorPrim,
-                               RigExecRevisionOp op,
-                               const RigExecRevisionBinding &binding,
-                               const RigExecSurfaceProjectorFrames &frames,
-                               const std::vector<GfVec3f> &basePoints,
-                               const std::vector<GfVec3f> &finalPoints,
-                               const RigExecResolvedInputs *resolved,
-                               UsdTimeCode time, GfMatrix4d *matrix,
-                               std::vector<std::string> *diagnostics)
-{
-    if (!projectorPrim) {
-        return false;
-    }
-    RigExecProjectorReads reads;
-    RigExecReadProjectorTarget(projectorPrim, op, binding, resolved, time,
-                               &reads);
-    // Only the surface projector names its mover in a diagnostic.
-    std::string who;
-    if (op == RigExecRevisionOp::SurfaceProjector &&
-        !RigExecSpellPathText(binding.moverPath, &who)) {
-        who = binding.moverPath.GetString();
-    }
-    return RigExecRunProjectorTarget(op, binding, frames, reads, basePoints,
-                                     finalPoints, who, matrix, diagnostics);
 }
 
 } // namespace rigExec

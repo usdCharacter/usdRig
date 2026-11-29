@@ -40,14 +40,6 @@ RigExecAssembleGeometry(const RigExecGeometryRecord &record,
                                      ProvidersOf(inputs));
 }
 RigExecMoverParameters
-RigExecGatherExternalGeometryInputs(const RigExecGeometryRecord &record,
-                                    const RigExecGeometryInputs &inputs,
-                                    std::vector<VtValue> *declared)
-{
-    return RigExecGatherExternalInputs(record.binding, LeavesOf(record, inputs),
-                                       ProvidersOf(inputs), declared);
-}
-RigExecMoverParameters
 RigExecAssembleGeometry(RigExecRevisionOp op,
                         const RigExecRevisionBinding &binding,
                         const RigExecRevisionLeafView &leaves,
@@ -176,12 +168,6 @@ RigExecRunGeometry(const RigExecGeometryRecord &record,
         return false;
     return RigExecRunGeometry(record.op, parameters, points, useSimd,
                               &workspace->wire, &workspace->surface);
-}
-bool
-RigExecGeometryPacketMatches(RigExecRevisionOp op,
-                             const RigExecMoverParameters &parameters)
-{
-    return parameters.valid && parameters.kind == RigExecRevisionKindToken(op);
 }
 std::string
 RigExecGeometryMoverText(const RigExecRevisionBinding &binding)

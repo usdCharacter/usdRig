@@ -544,27 +544,8 @@ void RigExecAttachNormalsTopology(RigExecRevisionBinding *binding,
                                   size_t pointCount, const VtIntArray &counts,
                                   const VtIntArray &indices);
 
-/// Applies \p op to \p pts in place, returning false when the packet fails
-/// atomically.
-///
-/// The envelope is NOT applied here for the operations that take a separate
-/// blend: RigExecRunRevisionKernel below is where the "apply once" rule
-/// lives. Matrix, blendShape and the two derived recomputations fold the
-/// envelope into their own arithmetic and are routed to the kernels above.
-///
-/// ONE definition, called by the mover-graph revision node and by the baked
-/// program: a second copy of a deformation agrees on the fixtures that exist
-/// and drifts on the ones that do not.
-///
-/// \p wireBasis is the caller's own memo for a sparse-envelope wire; null
-/// builds the basis for this call only.
-bool RigExecApplyRevisionKernel(
-    RigExecRevisionOp op, const RigExecMoverParameters &p,
-    std::vector<GfVec3f> *pts, bool useSimd, RigExecWireBasisCache *wireBasis,
-    RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache = nullptr);
-
 /// Runs one revision of \p op over \p pts in place, envelope included: the
-/// packet check, the full-strength fast path, RigExecApplyRevisionKernel and
+/// packet check, the full-strength fast path, the operation's kernel and
 /// the "apply once" blend against the preceding revision. Returns false when
 /// the revision must pass its preceding value through unchanged.
 ///
@@ -572,7 +553,8 @@ bool RigExecApplyRevisionKernel(
 /// which is then only scratch-collect / call / write-back -- and by the baked
 /// geometry loop. Two hand-written wrappers would have to agree about which
 /// operations blend and which fold the envelope into their own arithmetic.
-/// \p wireBasis as for RigExecApplyRevisionKernel.
+/// \p wireBasis is the caller's own memo for a sparse-envelope wire; null
+/// builds the basis for this call only.
 bool RigExecRunRevisionKernel(
     RigExecRevisionOp op, const RigExecMoverParameters &p,
     std::vector<GfVec3f> *pts, bool useSimd, RigExecWireBasisCache *wireBasis,
@@ -659,16 +641,6 @@ RigExecRevisionKernelAcceptance(RigExecRevisionOp op,
                                 const RigExecMoverParameters &p, size_t count,
                                 const bool *envelopeResolves = nullptr);
 
-/// Ops a revision of a range-pipelined chain may run one step per vertex
-/// group: Matrix, Wire, and -- classified further at Build by lattice
-/// evaluation, skinning method, delta space and fixed topology -- Lattice
-/// (the Bernstein evaluation only), Skin, BlendShape, Smooth and DeltaMush.
-/// Each is per point (output point i reads entering point i, the packet and,
-/// for a skin, the influence table only), except Smooth and DeltaMush, whose
-/// point i also reads nearby points: its group step reads the groups holding
-/// them (its halo).
-bool RigExecRevisionIsRangeOp(RigExecRevisionOp op);
-
 /// Whether \p p's packet keeps every point whose resolved envelope weight is
 /// <= 0 at its entering bytes: a valid sparse envelope with a zero default
 /// (RigExecWireTakesSparseEnvelope) on Matrix, Wire, Lattice, a classicLinear
@@ -701,17 +673,6 @@ bool RigExecRunProjectorTarget(
     const std::vector<GfVec3f> &finalPoints, const std::string &who,
     GfMatrix4d *matrix, std::vector<std::string> *diagnostics,
     RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache = nullptr);
-
-/// RigExecReadProjectorTarget then RigExecRunProjectorTarget.
-bool RigExecEvaluateProjectorTarget(const UsdPrim &projectorPrim,
-                                    RigExecRevisionOp op,
-                                    const RigExecRevisionBinding &binding,
-                                    const RigExecSurfaceProjectorFrames &frames,
-                                    const std::vector<GfVec3f> &basePoints,
-                                    const std::vector<GfVec3f> &finalPoints,
-                                    const RigExecResolvedInputs *resolved,
-                                    UsdTimeCode time, GfMatrix4d *matrix,
-                                    std::vector<std::string> *diagnostics);
 
 /// Sums blend channels into dense per-point deltas against \p base:
 /// deltas derive against the authored base, never the preceding
@@ -817,17 +778,6 @@ void RigExecRevisionLeafHops(const RigExecRevisionLeafKey &key,
 RigExecMoverParameters RigExecAssembleFromLeaves(
     RigExecRevisionOp op, const RigExecRevisionBinding &binding,
     const RigExecRevisionLeafView &leaves, const RigExecProviderValues &values);
-
-/// RigExecAssembleFromLeaves for an External revision up to its handler's
-/// assembly, which it does not call: the packet's enable and envelope, and
-/// in \p inputs the declared inputs in declaration order, the phase overlay
-/// applied as there. The packet is valid when every declared input was
-/// sampled.
-RigExecMoverParameters
-RigExecGatherExternalInputs(const RigExecRevisionBinding &binding,
-                            const RigExecRevisionLeafView &leaves,
-                            const RigExecProviderValues &values,
-                            std::vector<VtValue> *inputs);
 
 /// RigExecReadProjectorTarget over sampled leaves: the same reads, each
 /// answered by its leaf. The caller holds a valid projector prim (the

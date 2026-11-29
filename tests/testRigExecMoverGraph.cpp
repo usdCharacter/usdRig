@@ -1630,8 +1630,6 @@ struct RangeTestPackets {
 };
 
 // RigExecRevisionKernelAcceptance's answer for every packet.
-// RigExecRevisionIsRangeOp names exactly Matrix, Wire, Lattice, Skin,
-// BlendShape, Smooth and DeltaMush.
 static void
 TestRevisionKernelAcceptanceDecides()
 {
@@ -1737,30 +1735,6 @@ TestRevisionKernelAcceptanceDecides()
     p = packets.smooth;
     p.valid = false;
     check("smooth, invalid packet", Op::Smooth, p, count, refuses);
-
-    const Op ops[] = {Op::Matrix,
-                      Op::Skin,
-                      Op::BlendShape,
-                      Op::VolumeCorrect,
-                      Op::Smooth,
-                      Op::Lattice,
-                      Op::SurfaceProject,
-                      Op::Ribbon,
-                      Op::Wire,
-                      Op::EmitGuidePoints,
-                      Op::RecomputeNormals,
-                      Op::RecomputeExtent,
-                      Op::DeltaMush,
-                      Op::Wrinkle,
-                      Op::External,
-                      Op::SurfaceProjector,
-                      Op::ShaderDials};
-    for (const Op op : ops) {
-        CHECK(rigExec::RigExecRevisionIsRangeOp(op) ==
-              (op == Op::Matrix || op == Op::Wire || op == Op::Lattice ||
-               op == Op::Skin || op == Op::BlendShape || op == Op::Smooth ||
-               op == Op::DeltaMush));
-    }
 }
 
 // A skin packet over \p count points for the gate tests: six influences

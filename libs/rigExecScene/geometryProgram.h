@@ -40,12 +40,6 @@ RigExecMoverParameters RigExecAssembleGeometry(RigExecRevisionOp,
                                                const RigExecRevisionBinding &,
                                                const RigExecRevisionLeafView &,
                                                const RigExecProviderValues &);
-/// An External revision's packet and declared inputs without its handler's
-/// assembly (RigExecGatherExternalInputs), for a revision that runs as an op.
-RigExecMoverParameters
-RigExecGatherExternalGeometryInputs(const RigExecGeometryRecord &,
-                                    const RigExecGeometryInputs &,
-                                    std::vector<VtValue> *declared);
 /// Fold measured neutral references and point-frame carry in production order.
 GfMatrix4d RigExecGeometryMatrixInPointFrame(const GfMatrix4d &,
                                              const GfMatrix4d *space,
@@ -111,9 +105,6 @@ bool RigExecRunGeometry(const RigExecGeometryRecord &,
                         const RigExecMoverParameters &,
                         RigExecGeometryWorkspace *, std::vector<GfVec3f> *,
                         bool useSimd);
-/// RigExecRunGeometry's packet check: valid and of the op's kind.
-bool RigExecGeometryPacketMatches(RigExecRevisionOp,
-                                  const RigExecMoverParameters &);
 /// The mover a surface projector diagnostic names.
 std::string RigExecGeometryMoverText(const RigExecRevisionBinding &);
 } // namespace rigExec
