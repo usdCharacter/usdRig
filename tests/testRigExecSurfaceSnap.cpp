@@ -19,6 +19,9 @@ PXR_NAMESPACE_USING_DIRECTIVE
     } while (0)
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 #include "fixtures/surfaceSnap/nearestReferenceCases.h"
 static const SdfPath rigPath("/Rig"), targetPath("/Rig/Target.points");
 static void
@@ -37,8 +40,9 @@ static std::vector<GfVec3f>
 Points(const RigExecRigPose &p)
 {
     CHECK(p.valid);
-    CHECK(p.movedProperties.count(targetPath));
-    const auto &a = p.movedProperties.at(targetPath).Get<VtVec3fArray>();
+    CHECK(ReadFrame(p).movedProperties.count(targetPath));
+    const auto a =
+        ReadFrame(p).movedProperties.at(targetPath).Get<VtVec3fArray>();
     return {a.begin(), a.end()};
 }
 static UsdStageRefPtr
@@ -257,7 +261,7 @@ main()
             const bool compiled = e.Compile(&errors);
             CHECK(!errors.empty());
             if (compiled)
-                CHECK(e.Evaluate(UsdTimeCode::Default())
+                CHECK(ReadFrame(e.Evaluate(UsdTimeCode::Default()))
                           .movedProperties.count(targetPath) == 0);
         }
         for (bool degenerateDefault : {false, true}) {

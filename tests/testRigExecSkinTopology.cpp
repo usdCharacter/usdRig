@@ -17,6 +17,7 @@
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/evaluatorTesting.h"
 #include "rigExecInputActionsAdapters.h"
+#include "rigExecFrameRead.h"
 
 #include "pxr/base/arch/env.h"
 #include "pxr/base/plug/registry.h"
@@ -40,6 +41,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 static int failures = 0;
 #define CHECK(condition)                                                       \
@@ -124,9 +126,9 @@ CheckSkinned(const RigExecRigPose &pose, float alongX, float alongY,
              const char *what)
 {
     CHECK(pose.valid);
-    const auto found = pose.movedProperties.find(kTarget);
-    CHECK(found != pose.movedProperties.end());
-    if (found == pose.movedProperties.end()) {
+    const auto found = ReadFrame(pose).movedProperties.find(kTarget);
+    CHECK(found != ReadFrame(pose).movedProperties.end());
+    if (found == ReadFrame(pose).movedProperties.end()) {
         std::printf("  (%s: no moved points)\n", what);
         return;
     }
@@ -306,9 +308,9 @@ TestBasePointEdits()
     }
     points.Set(moved);
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
-    const auto published = pose.movedProperties.find(kTarget);
-    CHECK(published != pose.movedProperties.end());
-    if (published == pose.movedProperties.end()) {
+    const auto published = ReadFrame(pose).movedProperties.find(kTarget);
+    CHECK(published != ReadFrame(pose).movedProperties.end());
+    if (published == ReadFrame(pose).movedProperties.end()) {
         return;
     }
     const VtVec3fArray result = published->second.Get<VtVec3fArray>();
@@ -544,8 +546,8 @@ TestAnOverrideUpstreamOfTheLayoutDropsTheCache()
     };
     const auto deformed = [](RigExecRigEvaluator *evaluator) {
         const RigExecRigPose pose = evaluator->Evaluate(UsdTimeCode::Default());
-        const auto found = pose.movedProperties.find(kTarget);
-        return found == pose.movedProperties.end()
+        const auto found = ReadFrame(pose).movedProperties.find(kTarget);
+        return found == ReadFrame(pose).movedProperties.end()
                    ? VtVec3fArray()
                    : found->second.Get<VtVec3fArray>();
     };
@@ -963,10 +965,10 @@ TestATargetRefusalKeepsIndependentLayoutWork()
     const SdfPath firstBadPath =
         firstBad >= 0 ? graph.paths[size_t(graph.xformSlots[size_t(firstBad)])]
                       : SdfPath();
-    CHECK(given.providerXforms.empty());
-    CHECK(given.providerBaseXforms.empty());
-    CHECK(given.jointMatricesFinal.empty());
-    CHECK(given.movedProperties.count(kTarget) == 0);
+    CHECK(ReadFrame(given).providerXforms.empty());
+    CHECK(ReadFrame(given).providerBaseXforms.empty());
+    CHECK(ReadFrame(given).jointMatricesFinal.empty());
+    CHECK(ReadFrame(given).movedProperties.count(kTarget) == 0);
     CHECK(!given.diagnostics.empty() &&
           given.diagnostics.back() == "could not resolve constraint target " +
                                           firstBadPath.GetString() +
@@ -975,7 +977,7 @@ TestATargetRefusalKeepsIndependentLayoutWork()
     CHECK(!program->Run(UsdTimeCode(2.0), &heldRefusal, true));
     CHECK((*program)->GetLastBail() == RigExecBakedBail::StageFrames);
     CHECK(!heldRefusal.valid &&
-          heldRefusal.movedProperties.count(kTarget) == 0);
+          ReadFrame(heldRefusal).movedProperties.count(kTarget) == 0);
     CHECK(heldRefusal.diagnostics == given.diagnostics);
 
     CHECK(probePrim.SetTypeName(TfToken("Xform")));

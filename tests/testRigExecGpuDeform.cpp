@@ -26,6 +26,8 @@
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
 
+#include "rigExecFrameRead.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -39,6 +41,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 PXR_NAMESPACE_USING_DIRECTIVE
 
 static int g_failures = 0;
@@ -558,8 +561,8 @@ MakeSkinRig()
 VtVec3fArray
 BodyOf(const RigExecRigPose &pose)
 {
-    const auto found = pose.movedProperties.find(kBodyPointsPath);
-    if (!pose.valid || found == pose.movedProperties.end())
+    const auto found = ReadFrame(pose).movedProperties.find(kBodyPointsPath);
+    if (!pose.valid || found == ReadFrame(pose).movedProperties.end())
         return VtVec3fArray();
     if (found->second.IsHolding<VtVec3fArray>())
         return found->second.UncheckedGet<VtVec3fArray>();

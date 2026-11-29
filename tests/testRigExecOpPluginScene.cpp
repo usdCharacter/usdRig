@@ -11,6 +11,7 @@
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecBake/bake.h"
 #include "rigExecFrozenParity.h"
+#include "rigExecFrameRead.h"
 #include "rigExecMath/envelope.h"
 #include "rigExecRuntime/runtime.h"
 #include "rigExecScene/externalOps.h"
@@ -26,6 +27,7 @@
 
 PXR_NAMESPACE_USING_DIRECTIVE
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 static int failures = 0;
 #define CHECK(x)                                                               \
@@ -127,11 +129,11 @@ Evaluators()
         std::printf("frozen: %s\n", why.c_str());
     CHECK(frozen);
     const RigExecRigPose pose = rig.Evaluate(UsdTimeCode(1));
-    CHECK(pose.valid && pose.movedProperties.count(kBody));
-    if (!pose.valid || !pose.movedProperties.count(kBody))
+    CHECK(pose.valid && ReadFrame(pose).movedProperties.count(kBody));
+    if (!pose.valid || !ReadFrame(pose).movedProperties.count(kBody))
         return;
     const VtVec3fArray native =
-        pose.movedProperties.at(kBody).Get<VtVec3fArray>();
+        ReadFrame(pose).movedProperties.at(kBody).Get<VtVec3fArray>();
     RigExecBakeOpts options;
     options.time = 1.0;
     RigExecBakeResult result;
@@ -185,8 +187,8 @@ Compare(const UsdStageRefPtr &stage, const std::vector<VtValue> &inputs,
     const RigExecRigPose pose = rig.Evaluate(UsdTimeCode(1));
     VtVec3fArray rest;
     CHECK(stage->GetAttributeAtPath(kBody).Get(&rest));
-    const auto moved = pose.movedProperties.find(kBody);
-    const VtVec3fArray native = moved != pose.movedProperties.end()
+    const auto moved = ReadFrame(pose).movedProperties.find(kBody);
+    const VtVec3fArray native = moved != ReadFrame(pose).movedProperties.end()
                                     ? moved->second.Get<VtVec3fArray>()
                                     : rest;
     std::vector<GfVec3f> points(rest.cbegin(), rest.cend());

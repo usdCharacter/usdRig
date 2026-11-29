@@ -18,12 +18,15 @@
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
 
+#include "rigExecFrameRead.h"
+
 #include <cstdio>
 #include <memory>
 #include <string>
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -388,8 +391,8 @@ RunParity(const std::string &where, const UsdStageRefPtr &stage,
                 std::printf("    %s\n", diagnostic.c_str());
             }
         }
-        const auto moved = pose.movedProperties.find(watch);
-        if (moved == pose.movedProperties.end()) {
+        const auto moved = ReadFrame(pose).movedProperties.find(watch);
+        if (moved == ReadFrame(pose).movedProperties.end()) {
             ++failures;
             std::printf("FAIL %s: nothing published on %s at %g\n",
                         where.c_str(), watch.GetText(), frame.GetValue());

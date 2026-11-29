@@ -17,6 +17,9 @@ PXR_NAMESPACE_USING_DIRECTIVE
     } while (0)
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 #include "fixtures/lattice/latticeReferenceCases.h"
 static const SdfPath rigPath("/Rig"), targetPath("/Rig/Target.points");
 static void
@@ -35,8 +38,9 @@ static std::vector<GfVec3f>
 Points(const RigExecRigPose &p)
 {
     CHECK(p.valid);
-    CHECK(p.movedProperties.count(targetPath));
-    const auto &a = p.movedProperties.at(targetPath).Get<VtVec3fArray>();
+    CHECK(ReadFrame(p).movedProperties.count(targetPath));
+    const auto a =
+        ReadFrame(p).movedProperties.at(targetPath).Get<VtVec3fArray>();
     return {a.begin(), a.end()};
 }
 static UsdStageRefPtr

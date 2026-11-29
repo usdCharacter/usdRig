@@ -16,6 +16,7 @@
 #include "rigExecMath/propertyMath.h"
 #include "rigExecPromotionCases.h"
 #include "rigExecInputActionsAdapters.h"
+#include "rigExecFrameRead.h"
 #include "rigExecSchema/schemaTokens.h"
 
 #include "pxr/base/gf/math.h"
@@ -47,6 +48,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -266,8 +268,8 @@ CheckFreshEvaluator(RigExecRigEvaluator *evaluator, UsdTimeCode time,
                                          B.propertyResults, what);
     mismatches += LineMismatches(HeadLines(*freshProgram), HeadLines(B), what);
     for (const auto &[path, value] : B.propertyResults) {
-        const auto found = pose.movedProperties.find(path);
-        if (found == pose.movedProperties.end() ||
+        const auto found = ReadFrame(pose).movedProperties.find(path);
+        if (found == ReadFrame(pose).movedProperties.end() ||
             !RigExecBakedHeadValueSame(value, found->second))
             ++mismatches;
     }
@@ -672,12 +674,12 @@ TestATargetRetypedInPlaceRebinds()
     };
     CHECK(out.RemoveProperty(early.GetNameToken()));
     baked("target removed", true);
-    CHECK(pose.movedProperties.count(early) == 0);
+    CHECK(ReadFrame(pose).movedProperties.count(early) == 0);
     CHECK(out.CreateAttribute(early.GetNameToken(), SdfValueTypeNames->Double)
               .Set(1.5));
     baked("target retyped");
-    const auto found = pose.movedProperties.find(early);
-    CHECK(found != pose.movedProperties.end() &&
+    const auto found = ReadFrame(pose).movedProperties.find(early);
+    CHECK(found != ReadFrame(pose).movedProperties.end() &&
           found->second.IsHolding<double>() &&
           found->second.UncheckedGet<double>() == 2.25);
 }
@@ -1457,10 +1459,8 @@ TestUnavailableConstraintTargetKeepsIndependentChains(
     CHECK(kept->Run(UsdTimeCode(1001.0), &first, false));
 
     const auto checkDial = [&](const RigExecRigPose &pose) {
-        // ORIGINAL publishes this complete scalar property inventory even
-        // when its StageFrames bail stops the pose: 0.5f + 0.25f, BailOff off.
         std::map<SdfPath, VtValue> scalars;
-        for (const auto &[path, value] : pose.movedProperties)
+        for (const auto &[path, value] : ReadFrame(pose).movedProperties)
             if (!value.IsArrayValued())
                 scalars.emplace(path, value);
         const std::map<SdfPath, VtValue> want = {{dial, VtValue(0.75f)}};
@@ -1468,7 +1468,7 @@ TestUnavailableConstraintTargetKeepsIndependentChains(
                                "unavailable target scalar inventory") == 0);
     };
     checkDial(first);
-    CHECK(first.providerXforms.count(target) == 1);
+    CHECK(ReadFrame(first).providerXforms.count(target) == 1);
     const auto &initial =
         rigExec::RigExecBakedProgramAccess::StepGraph(*(*kept));
     const auto targetSlot = initial.index.find(target);
@@ -1503,8 +1503,8 @@ TestUnavailableConstraintTargetKeepsIndependentChains(
         checkDial(pose);
         CHECK(LineMismatches(wantLines, pose.diagnostics,
                              "required target diagnostics") == 0);
-        CHECK(pose.providerXforms.count(target) == 0);
-        CHECK(pose.providerBaseXforms.count(target) == 0);
+        CHECK(ReadFrame(pose).providerXforms.count(target) == 0);
+        CHECK(ReadFrame(pose).providerBaseXforms.count(target) == 0);
         const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(program);
         CHECK(!B.requiredStageFramesAdmission.admitted);
         CHECK(B.requiredStageFramesAdmission.firstBadTarget == firstBad);
@@ -1518,7 +1518,7 @@ TestUnavailableConstraintTargetKeepsIndependentChains(
               "SpineGuides.extent", "SpineStrip.points", "SpineStrip.normals",
               "SpineStrip.extent"}) {
             const SdfPath path(std::string("/SpineAsset/Geom/") + name);
-            CHECK(pose.movedProperties.count(path) == 0);
+            CHECK(ReadFrame(pose).movedProperties.count(path) == 0);
         }
     };
     RigExecRigPose given;
@@ -1530,10 +1530,12 @@ TestUnavailableConstraintTargetKeepsIndependentChains(
     CHECK(!cold->Run(bent, &coldGiven, false));
     checkRefusal(**kept, held, keptBase, keptFin);
     checkRefusal(**cold, coldGiven, coldBase, coldFin);
-    CHECK(held.movedProperties == given.movedProperties);
-    CHECK(coldGiven.movedProperties == given.movedProperties);
-    CHECK(held.providerXforms == given.providerXforms);
-    CHECK(coldGiven.providerXforms == given.providerXforms);
+    CHECK(ReadFrame(held).movedProperties == ReadFrame(given).movedProperties);
+    CHECK(ReadFrame(coldGiven).movedProperties ==
+          ReadFrame(given).movedProperties);
+    CHECK(ReadFrame(held).providerXforms == ReadFrame(given).providerXforms);
+    CHECK(ReadFrame(coldGiven).providerXforms ==
+          ReadFrame(given).providerXforms);
 
     CHECK(targetPrim.SetTypeName(TfToken("Xform")));
     RigExecRigPose recovered;
@@ -1543,8 +1545,8 @@ TestUnavailableConstraintTargetKeepsIndependentChains(
     CHECK(rigExec::RigExecBakedProgramAccess::StepGraph(*(*kept))
               .requiredStageFramesAdmission.admitted);
     checkDial(recovered);
-    CHECK(recovered.providerXforms.count(target) == 1);
-    CHECK(recovered.providerBaseXforms.count(target) == 1);
+    CHECK(ReadFrame(recovered).providerXforms.count(target) == 1);
+    CHECK(ReadFrame(recovered).providerBaseXforms.count(target) == 1);
     CHECK(LineMismatches({}, recovered.diagnostics,
                          "recovered target diagnostics") == 0);
     std::printf("Required target refusal: ORIGINAL scalar publication, "
@@ -1604,10 +1606,10 @@ TestACleanHeadTierStillPublishes(const std::string &examples)
             CHECK(standing && RigExecBakedHeadValueSame(value, *standing));
         }
         for (const auto &[path, value] : results) {
-            const auto a = first.movedProperties.find(path);
-            const auto b = again.movedProperties.find(path);
-            CHECK(a != first.movedProperties.end() &&
-                  b != again.movedProperties.end() &&
+            const auto a = ReadFrame(first).movedProperties.find(path);
+            const auto b = ReadFrame(again).movedProperties.find(path);
+            CHECK(a != ReadFrame(first).movedProperties.end() &&
+                  b != ReadFrame(again).movedProperties.end() &&
                   RigExecBakedHeadValueSame(a->second, b->second));
         }
         std::printf("clean %s: %zu result(s), %zu volatile op(s) ran\n", name,
@@ -1772,22 +1774,20 @@ TestAChainReadsAnInterpolatorWeight(bool atFinal)
     params.op = RigExecPropertyOp::Add;
     params.value = 0.25f;
     params.weight = 1.0f;
-    // The published weight at Forward is 1 up to the kernel's rounding, so
-    // the final read takes it from the pose itself.
     if (atFinal && want.valid) {
-        const auto published = want.movedProperties.find(weight);
-        if (published != want.movedProperties.end() &&
+        const auto published = ReadFrame(want).movedProperties.find(weight);
+        if (published != ReadFrame(want).movedProperties.end() &&
             published->second.IsHolding<float>()) {
             params.value = published->second.UncheckedGet<float>();
         }
     }
     const float expected = RigExecApplyFloatMath(0.125f, params);
     for (const RigExecRigPose *pose : {&want, &got}) {
-        const auto found = pose->movedProperties.find(gain);
-        CHECK(found != pose->movedProperties.end() &&
+        const auto found = ReadFrame(*pose).movedProperties.find(gain);
+        CHECK(found != ReadFrame(*pose).movedProperties.end() &&
               RigExecBakedHeadValueSame(found->second, VtValue(expected)));
-        const auto published = pose->movedProperties.find(weight);
-        CHECK(published != pose->movedProperties.end() &&
+        const auto published = ReadFrame(*pose).movedProperties.find(weight);
+        CHECK(published != ReadFrame(*pose).movedProperties.end() &&
               published->second.IsHolding<float>() &&
               std::abs(published->second.UncheckedGet<float>() - 1.0f) < 1e-5f);
     }
@@ -1994,15 +1994,17 @@ SameReadings(const RigExecRigPose &a, const RigExecRigPose &b,
     std::string why;
     if (!a.valid || !b.valid) {
         why = "an invalid pose";
-    } else if (a.movedProperties.size() != b.movedProperties.size()) {
+    } else if (ReadFrame(a).movedProperties.size() !=
+               ReadFrame(b).movedProperties.size()) {
         why = "moved property count";
-    } else if (a.controlFrames != b.controlFrames) {
+    } else if (ReadFrame(a).controlFrames != ReadFrame(b).controlFrames) {
         why = "control frames";
-    } else if (a.jointFramesFinal != b.jointFramesFinal) {
+    } else if (ReadFrame(a).jointFramesFinal != ReadFrame(b).jointFramesFinal) {
         why = "joint frames";
     } else {
-        for (auto i = a.movedProperties.begin(), j = b.movedProperties.begin();
-             i != a.movedProperties.end(); ++i, ++j) {
+        for (auto i = ReadFrame(a).movedProperties.begin(),
+                  j = ReadFrame(b).movedProperties.begin();
+             i != ReadFrame(a).movedProperties.end(); ++i, ++j) {
             if (i->first != j->first ||
                 !RigExecBakedHeadValueSame(i->second, j->second)) {
                 why = "moved property " + i->first.GetString();
@@ -2546,9 +2548,9 @@ def Xform "Asset"
         .Set(2.0f);
     const RigExecRigPose fixed = evaluator.Evaluate(UsdTimeCode(1));
     CHECK(fixed.valid);
-    const auto found =
-        fixed.movedProperties.find(SdfPath("/Asset/Rig/Channels.rigExec:none"));
-    CHECK(found != fixed.movedProperties.end() &&
+    const auto found = ReadFrame(fixed).movedProperties.find(
+        SdfPath("/Asset/Rig/Channels.rigExec:none"));
+    CHECK(found != ReadFrame(fixed).movedProperties.end() &&
           found->second.IsHolding<float>() &&
           found->second.UncheckedGet<float>() == 3.0f);
 }

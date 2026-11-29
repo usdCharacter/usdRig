@@ -30,6 +30,9 @@ PXR_NAMESPACE_USING_DIRECTIVE
     } while (false)
 
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 namespace {
 
@@ -120,8 +123,9 @@ Published(const RigExecRigPose &pose)
     CHECK(pose.valid);
     CHECK(pose.comparisonMismatches == 0);
     CHECK(pose.referenceMismatches == 0);
-    CHECK(pose.movedProperties.count(kTarget) == 1);
-    const auto &value = pose.movedProperties.at(kTarget).Get<VtVec3fArray>();
+    CHECK(ReadFrame(pose).movedProperties.count(kTarget) == 1);
+    const auto value =
+        ReadFrame(pose).movedProperties.at(kTarget).Get<VtVec3fArray>();
     return {value.begin(), value.end()};
 }
 

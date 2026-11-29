@@ -13,6 +13,8 @@
 #include "pxr/usd/sdf/path.h"
 #include "pxr/usd/usd/stage.h"
 
+#include "rigExecFrameRead.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -212,8 +214,9 @@ using Points = std::vector<GfVec3f>;
 inline Points
 PointsOf(const RigExecRigPose &pose, const SdfPath &path)
 {
-    const auto found = pose.movedProperties.find(path);
-    if (!pose.valid || found == pose.movedProperties.end() ||
+    const auto found = rigExecTest::ReadFrame(pose).movedProperties.find(path);
+    if (!pose.valid ||
+        found == rigExecTest::ReadFrame(pose).movedProperties.end() ||
         !found->second.IsHolding<VtVec3fArray>()) {
         return {};
     }

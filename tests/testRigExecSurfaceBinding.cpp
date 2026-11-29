@@ -18,6 +18,9 @@ static int failures = 0;
     } while (0)
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 const char *fixture = R"USD(#usda 1.0
 def RigExecRoot "Rig" {
  def RigExecControl "Driver" { }
@@ -60,10 +63,11 @@ Evaluate(RigExecRigEvaluator &rig)
 {
     auto p = rig.Evaluate(UsdTimeCode::Default());
     CHECK(p.valid);
-    auto i = p.movedProperties.find(SdfPath("/Rig/Target.points"));
-    CHECK(i != p.movedProperties.end());
-    return i == p.movedProperties.end() ? VtVec3fArray()
-                                        : i->second.Get<VtVec3fArray>();
+    auto i = ReadFrame(p).movedProperties.find(SdfPath("/Rig/Target.points"));
+    CHECK(i != ReadFrame(p).movedProperties.end());
+    return i == ReadFrame(p).movedProperties.end()
+               ? VtVec3fArray()
+               : i->second.Get<VtVec3fArray>();
 }
 // The frame-cache worker reproduces live evaluation bit for bit.
 void
@@ -295,7 +299,8 @@ main()
         CHECK(!errors.empty());
         auto pose = rig.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid);
-        CHECK(pose.movedProperties.count(SdfPath("/Rig/Target.points")) == 0);
+        CHECK(ReadFrame(pose).movedProperties.count(
+                  SdfPath("/Rig/Target.points")) == 0);
     }
     for (const auto &bad : {VtFloatArray{1.f}, VtFloatArray{NAN, 1.f}}) {
         auto s = Stage();
@@ -305,7 +310,7 @@ main()
         std::vector<std::string> errors;
         CHECK(rig.Compile(&errors));
         CHECK(!errors.empty());
-        CHECK(rig.Evaluate(UsdTimeCode::Default())
+        CHECK(ReadFrame(rig.Evaluate(UsdTimeCode::Default()))
                   .movedProperties.count(SdfPath("/Rig/Target.points")) == 0);
     }
     return failures ? 1 : 0;

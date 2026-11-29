@@ -8,12 +8,15 @@
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/stage.h"
+
+#include "rigExecFrameRead.h"
 #include <cmath>
 #include <cstdio>
 #include <string>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 namespace {
 int failures = 0;
 #define CHECK(value)                                                           \
@@ -37,10 +40,10 @@ Compile(RigExecRigEvaluator &evaluator)
 float
 Scalar(const RigExecRigPose &pose, const char *name)
 {
-    const auto found = pose.movedProperties.find(
+    const auto found = ReadFrame(pose).movedProperties.find(
         rig.AppendPath(SdfPath("Channels")).AppendProperty(TfToken(name)));
-    CHECK(found != pose.movedProperties.end());
-    if (found == pose.movedProperties.end())
+    CHECK(found != ReadFrame(pose).movedProperties.end());
+    if (found == ReadFrame(pose).movedProperties.end())
         return -999;
     CHECK(found->second.IsHolding<float>());
     return found->second.IsHolding<float>()
@@ -50,10 +53,10 @@ Scalar(const RigExecRigPose &pose, const char *name)
 double
 JointX(const RigExecRigPose &pose, const char *name)
 {
-    const auto found = pose.jointMatricesFinal.find(
+    const auto found = ReadFrame(pose).jointMatricesFinal.find(
         rig.AppendPath(SdfPath("Joints")).AppendChild(TfToken(name)));
-    CHECK(found != pose.jointMatricesFinal.end());
-    return found == pose.jointMatricesFinal.end()
+    CHECK(found != ReadFrame(pose).jointMatricesFinal.end());
+    return found == ReadFrame(pose).jointMatricesFinal.end()
                ? -999
                : found->second.ExtractTranslation()[0];
 }
@@ -230,9 +233,9 @@ FinalPlacementCycle(const std::string &fixture)
             CHECK(surviving.IsValid() && surviving == baseFrame);
             CHECK(!std::isfinite(B.volumePlacement[provider][3][0]));
         }
-        const auto frame = pose.weightFrames.find(sphere.GetPath());
-        CHECK(frame != pose.weightFrames.end());
-        if (frame != pose.weightFrames.end())
+        const auto frame = ReadFrame(pose).weightFrames.find(sphere.GetPath());
+        CHECK(frame != ReadFrame(pose).weightFrames.end());
+        if (frame != ReadFrame(pose).weightFrames.end())
             CHECK(!std::isfinite(frame->second[3][0]));
     };
     CHECK(Scalar(first, "base") == 10);

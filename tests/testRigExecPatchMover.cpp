@@ -25,6 +25,9 @@ static int failures = 0;
 
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 namespace {
 
@@ -183,10 +186,12 @@ EvaluateTarget(RigExecRigEvaluator &rig)
     CHECK(pose.valid);
     CHECK(pose.referenceMismatches == 0);
     CHECK(pose.referenceAgreements > 0);
-    auto it = pose.movedProperties.find(SdfPath("/Asset/Target.points"));
-    CHECK(it != pose.movedProperties.end());
-    return it == pose.movedProperties.end() ? VtVec3fArray()
-                                            : it->second.Get<VtVec3fArray>();
+    auto it =
+        ReadFrame(pose).movedProperties.find(SdfPath("/Asset/Target.points"));
+    CHECK(it != ReadFrame(pose).movedProperties.end());
+    return it == ReadFrame(pose).movedProperties.end()
+               ? VtVec3fArray()
+               : it->second.Get<VtVec3fArray>();
 }
 
 void
@@ -323,9 +328,9 @@ CheckAnimatedUvPlayback()
             std::printf("animated uvs t=%g: %s\n", t, line.c_str());
         }
         CHECK(same);
-        const auto it = pose.movedProperties.find(target);
-        CHECK(it != pose.movedProperties.end());
-        if (it == pose.movedProperties.end())
+        const auto it = ReadFrame(pose).movedProperties.find(target);
+        CHECK(it != ReadFrame(pose).movedProperties.end());
+        if (it == ReadFrame(pose).movedProperties.end())
             return;
         if (t == 1.0)
             first = it->second.Get<VtVec3fArray>();
@@ -524,7 +529,8 @@ main()
         CHECK(!errors.empty());
         auto pose = rig.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid);
-        CHECK(pose.movedProperties.count(SdfPath("/Asset/Target.points")) == 0);
+        CHECK(ReadFrame(pose).movedProperties.count(
+                  SdfPath("/Asset/Target.points")) == 0);
     }
 
     // 5. UV shapes: avars weight Smile and Open, which add to the neutral.

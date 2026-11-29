@@ -18,6 +18,8 @@
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/usdGeom/points.h"
 
+#include "rigExecFrameRead.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -31,6 +33,7 @@
 
 PXR_NAMESPACE_USING_DIRECTIVE
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 #define CHECK(expression)                                                      \
     do {                                                                       \
@@ -69,9 +72,9 @@ CheckPose(const RigExecRigPose &pose, float gain, float envelope,
     CHECK(pose.valid);
 
     CHECK(pose.referenceMismatches == 0);
-    CHECK(pose.movedProperties.count(kTarget));
-    const VtVec3fArray &points =
-        pose.movedProperties.at(kTarget).Get<VtVec3fArray>();
+    CHECK(ReadFrame(pose).movedProperties.count(kTarget));
+    const VtVec3fArray points =
+        ReadFrame(pose).movedProperties.at(kTarget).Get<VtVec3fArray>();
     CHECK(points.size() == kBase.size());
     for (size_t i = 0; i < points.size(); ++i) {
         GfVec3f expected = kBase[i];
@@ -404,8 +407,9 @@ TestPhasedReferenceIsBound()
         const GfVec3f *points = nullptr;
         size_t count = 0;
         CHECK(RigExecBakedResolvePoints(B, *binding, &points, &count));
-        CHECK(VtVec3fArray(points, points + count) ==
-              pose.movedProperties.at(kReference).Get<VtVec3fArray>());
+        CHECK(
+            VtVec3fArray(points, points + count) ==
+            ReadFrame(pose).movedProperties.at(kReference).Get<VtVec3fArray>());
         const auto &sourceChain =
             B.chains.at(size_t(binding->candidates.front().chain));
         CHECK(sourceChain.haveResult && sourceChain.target == binding->input &&

@@ -28,6 +28,9 @@ PXR_NAMESPACE_USING_DIRECTIVE
     } while (false)
 #include "rigExecRuntimeDrive.h"
 #include "deltaMushReferenceFixtures.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 static bool
 Near(const std::vector<GfVec3f> &a, const std::vector<GfVec3f> &b,
      double e = 1e-5)
@@ -118,7 +121,8 @@ CheckReferenceFixtures()
         CHECK(pose.valid);
         CHECK(pose.referenceMismatches == 0);
         CHECK(pose.referenceAgreements > 0);
-        auto value = pose.movedProperties.at(mesh.GetPointsAttr().GetPath())
+        auto value = ReadFrame(pose)
+                         .movedProperties.at(mesh.GetPointsAttr().GetPath())
                          .Get<VtVec3fArray>();
         CHECK(Near({value.begin(), value.end()}, transformedExpected, 3e-6));
         RigExecBakeOpts options;
@@ -164,7 +168,8 @@ CheckReferenceFixtures()
             CHECK(pose.referenceMismatches == 0);
             CHECK(pose.referenceAgreements > 0);
             CHECK(reader->Execute(&error));
-            value = pose.movedProperties.at(mesh.GetPointsAttr().GetPath())
+            value = ReadFrame(pose)
+                        .movedProperties.at(mesh.GetPointsAttr().GetPath())
                         .Get<VtVec3fArray>();
             GfMatrix4d scaling(1);
             scaling.SetScale(GfVec3d(1, scale, 1));
@@ -724,7 +729,8 @@ main(int argc, char **argv)
             CHECK(p.comparisonMismatches == 0);
             CHECK(p.referenceMismatches == 0);
             CHECK(evaluator.GetBakedProgram() != nullptr);
-            auto v = p.movedProperties.at(mesh.GetPointsAttr().GetPath())
+            auto v = ReadFrame(p)
+                         .movedProperties.at(mesh.GetPointsAttr().GetPath())
                          .Get<VtVec3fArray>();
             return std::vector<GfVec3f>(v.begin(), v.end());
         };
@@ -776,7 +782,8 @@ main(int argc, char **argv)
         CHECK(p.valid);
         CHECK(p.referenceMismatches == 0);
         CHECK(p.referenceAgreements == 1);
-        auto value = p.movedProperties.at(mesh.GetPointsAttr().GetPath())
+        auto value = ReadFrame(p)
+                         .movedProperties.at(mesh.GetPointsAttr().GetPath())
                          .Get<VtVec3fArray>();
         CHECK(Near({value.begin(), value.end()}, smooth));
         // Binary playback must run the shared kernel, take every parameter from
@@ -806,9 +813,10 @@ main(int argc, char **argv)
                         mesh.GetPointsAttr().GetPath().GetString())
                         continue;
                     found = true;
-                    auto expected = expectedPose.movedProperties
-                                        .at(mesh.GetPointsAttr().GetPath())
-                                        .Get<VtVec3fArray>();
+                    auto expected =
+                        ReadFrame(expectedPose)
+                            .movedProperties.at(mesh.GetPointsAttr().GetPath())
+                            .Get<VtVec3fArray>();
                     CHECK(actual.points.size() == expected.size());
                     for (size_t i = 0; i < expected.size(); ++i)
                         CHECK(std::memcmp(actual.points[i].data(),
@@ -923,7 +931,8 @@ main(int argc, char **argv)
                 if (!reader->Execute(&error))
                     throw std::runtime_error(error);
                 auto points =
-                    pose.movedProperties.at(body.GetPointsAttr().GetPath())
+                    ReadFrame(pose)
+                        .movedProperties.at(body.GetPointsAttr().GetPath())
                         .Get<VtVec3fArray>();
                 auto input = rest;
                 input[4][0] += float(translation);

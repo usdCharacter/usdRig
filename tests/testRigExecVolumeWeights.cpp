@@ -22,6 +22,7 @@
 #include "rigExecPoseCompare.h"
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
 #include "pxr/usd/sdf/layer.h"
 #include <limits>
 #include <algorithm>
@@ -51,6 +52,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 static int failures = 0;
 
@@ -243,12 +245,9 @@ struct Fixture {
         for (const std::string &d : pose.diagnostics) {
             std::printf("%s: diagnostic: %s\n", label, d.c_str());
         }
-        // The whole point of the exercise: exec and the CPU oracle must
-        // have computed the same field -- or, in the baked registration,
-        // exec and the program.
         CheckTheHarnessRan(label, pose);
-        const auto it = pose.movedProperties.find(Target());
-        if (it == pose.movedProperties.end()) {
+        const auto it = ReadFrame(pose).movedProperties.find(Target());
+        if (it == ReadFrame(pose).movedProperties.end()) {
             std::printf("%s: no moved points\n", label);
             ++failures;
             return {};
@@ -458,20 +457,18 @@ TestSphereUnderBone()
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(t));
         CHECK(pose.valid);
         CheckTheHarnessRan("sphere under a bone", pose);
-        // The sphere is placed by rest:tx: at rest its frame is the
-        // shoulder's moved half a bone along +X; turned, along +Y.
-        const auto frame = pose.weightFrames.find(
+        const auto frame = ReadFrame(pose).weightFrames.find(
             SdfPath("/Asset/Rig/Joints/Shoulder/Influence"));
-        CHECK(frame != pose.weightFrames.end());
-        if (frame != pose.weightFrames.end()) {
+        CHECK(frame != ReadFrame(pose).weightFrames.end());
+        if (frame != ReadFrame(pose).weightFrames.end()) {
             const GfVec3d origin = frame->second.ExtractTranslation();
             const GfVec3d want =
                 t == 1.0 ? GfVec3d(1.5, 0, 0) : GfVec3d(0, 1.5, 0);
             CHECK((origin - want).GetLength() < 1e-9);
         }
-        const auto it = pose.movedProperties.find(strip);
-        CHECK(it != pose.movedProperties.end());
-        if (it == pose.movedProperties.end())
+        const auto it = ReadFrame(pose).movedProperties.find(strip);
+        CHECK(it != ReadFrame(pose).movedProperties.end());
+        if (it == ReadFrame(pose).movedProperties.end())
             continue;
         const VtVec3fArray points = it->second.Get<VtVec3fArray>();
         CHECK(points.size() == base.size());
@@ -630,9 +627,9 @@ TestSphereDirectionalEdits()
         const auto pose = evaluator.Evaluate(time);
         CHECK(pose.valid);
         CheckTheHarnessRan("signed edits", pose);
-        const auto it = pose.movedProperties.find(Fixture::Target());
-        CHECK(it != pose.movedProperties.end());
-        if (it == pose.movedProperties.end())
+        const auto it = ReadFrame(pose).movedProperties.find(Fixture::Target());
+        CHECK(it != ReadFrame(pose).movedProperties.end());
+        if (it == ReadFrame(pose).movedProperties.end())
             return;
         const auto points = it->second.Get<VtVec3fArray>();
         CHECK(points.size() == 2);
@@ -786,9 +783,9 @@ TestUnauthoredPlaneAxis()
         CHECK(revisions == (field ? 1u : 0u));
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(1));
         CHECK(pose.valid);
-        const auto it = pose.movedProperties.find(Fixture::Target());
-        CHECK(it != pose.movedProperties.end());
-        if (it == pose.movedProperties.end())
+        const auto it = ReadFrame(pose).movedProperties.find(Fixture::Target());
+        CHECK(it != ReadFrame(pose).movedProperties.end());
+        if (it == ReadFrame(pose).movedProperties.end())
             continue;
         const VtVec3fArray points = it->second.Get<VtVec3fArray>();
         CHECK(points.size() == 4);
@@ -940,9 +937,9 @@ TestPlaneBoundsCompiledRigSplit()
                 rebuilt = true;
             }
         }
-        const auto it = pose.movedProperties.find(Fixture::Target());
+        const auto it = ReadFrame(pose).movedProperties.find(Fixture::Target());
         float weight = -1.0f;
-        if (it != pose.movedProperties.end()) {
+        if (it != ReadFrame(pose).movedProperties.end()) {
             const VtVec3fArray points = it->second.Get<VtVec3fArray>();
             if (points.size() == 4) {
                 weight = (points[3] - f.base[3])[1] * 0.5f;
@@ -1034,9 +1031,10 @@ TestPlaneBoundedInvalidExtents()
     const RigExecRigPose fixed = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(fixed.valid);
     CHECK(fixed.referenceMismatches == 0);
-    const auto fixedIt = fixed.movedProperties.find(Fixture::Target());
-    CHECK(fixedIt != fixed.movedProperties.end());
-    if (fixedIt != fixed.movedProperties.end()) {
+    const auto fixedIt =
+        ReadFrame(fixed).movedProperties.find(Fixture::Target());
+    CHECK(fixedIt != ReadFrame(fixed).movedProperties.end());
+    if (fixedIt != ReadFrame(fixed).movedProperties.end()) {
         const VtVec3fArray points = fixedIt->second.Get<VtVec3fArray>();
         CHECK(points.size() == 4);
         if (points.size() == 4) {
@@ -1710,9 +1708,9 @@ struct ConstraintEnvelopeFixture {
             return {};
         }
         CheckTheHarnessRan(label.c_str(), pose);
-        const auto it =
-            pose.movedProperties.find(SdfPath("/Asset/Geom/M.points"));
-        if (it == pose.movedProperties.end()) {
+        const auto it = ReadFrame(pose).movedProperties.find(
+            SdfPath("/Asset/Geom/M.points"));
+        if (it == ReadFrame(pose).movedProperties.end()) {
             std::printf("%s: no moved points\n", label.c_str());
             ++failures;
             return {};
@@ -1859,7 +1857,8 @@ TestTheOracleReadsTheProgramsPlacements()
     CHECK(second.referenceMismatches == 0);
     CHECK(second.referenceAgreements > 0);
     const auto held = E.Evaluate(UsdTimeCode(2));
-    CHECK(held.valid && held.movedProperties == second.movedProperties);
+    CHECK(held.valid &&
+          ReadFrame(held).movedProperties == ReadFrame(second).movedProperties);
     for (const auto &entry : E.GetLastOpTrace()) {
         CHECK(!fieldStep(entry));
         CHECK(entry.kind != "OpChainHead");
@@ -1871,12 +1870,13 @@ TestTheOracleReadsTheProgramsPlacements()
     const RigExecRigPose reference = fresh.Evaluate(UsdTimeCode(2));
     CHECK(reference.valid);
 
-    const auto got = second.movedProperties.find(Fixture::Target());
-    const auto want = reference.movedProperties.find(Fixture::Target());
-    CHECK(got != second.movedProperties.end());
-    CHECK(want != reference.movedProperties.end());
-    if (got == second.movedProperties.end() ||
-        want == reference.movedProperties.end()) {
+    const auto got = ReadFrame(second).movedProperties.find(Fixture::Target());
+    const auto want =
+        ReadFrame(reference).movedProperties.find(Fixture::Target());
+    CHECK(got != ReadFrame(second).movedProperties.end());
+    CHECK(want != ReadFrame(reference).movedProperties.end());
+    if (got == ReadFrame(second).movedProperties.end() ||
+        want == ReadFrame(reference).movedProperties.end()) {
         return;
     }
     const VtVec3fArray gotPoints = got->second.Get<VtVec3fArray>();
@@ -1888,9 +1888,10 @@ TestTheOracleReadsTheProgramsPlacements()
         lifted = lifted || !Near(gotPoints[i], later[i]);
     }
     CHECK(lifted);
-    CHECK(second.weightFrames == reference.weightFrames);
-    const auto frame = second.weightFrames.find(v.GetPath());
-    CHECK(frame != second.weightFrames.end() && frame->second != poison);
+    CHECK(ReadFrame(second).weightFrames == ReadFrame(reference).weightFrames);
+    const auto frame = ReadFrame(second).weightFrames.find(v.GetPath());
+    CHECK(frame != ReadFrame(second).weightFrames.end() &&
+          frame->second != poison);
 }
 
 // A supported volume avar edit and lift both use the common graph.
@@ -1949,8 +1950,8 @@ def Xform "Asset"
         ++failures;
         return;
     }
-    const auto authored = answer.weightFrames.find(guide);
-    CHECK(authored != answer.weightFrames.end() &&
+    const auto authored = ReadFrame(answer).weightFrames.find(guide);
+    CHECK(authored != ReadFrame(answer).weightFrames.end() &&
           authored->second.ExtractTranslation()[1] == 3.0);
 
     RigExecValueOverride drag;
@@ -1962,10 +1963,8 @@ def Xform "Asset"
     CHECK(held.valid);
     CHECK(E.GetBakedGenerationCount() == 3);
     CHECK(E.GetBakedProgram() != nullptr);
-    // Not vacuous: the walk's map now holds a placement the program's table
-    // does not.
-    const auto dragged = held.weightFrames.find(guide);
-    CHECK(dragged != held.weightFrames.end() &&
+    const auto dragged = ReadFrame(held).weightFrames.find(guide);
+    CHECK(dragged != ReadFrame(held).weightFrames.end() &&
           dragged->second.ExtractTranslation()[1] == 50.0);
 
     E.ClearInteractiveOverrides();
@@ -1978,7 +1977,7 @@ def Xform "Asset"
         placementRan = placementRan || entry.kind == "VolumePlacements";
     }
     CHECK(placementRan);
-    if (released.weightFrames != answer.weightFrames) {
+    if (ReadFrame(released).weightFrames != ReadFrame(answer).weightFrames) {
         std::printf("FAIL %s: weightFrames differ from the earlier baked "
                     "answer\n",
                     label);
@@ -2229,9 +2228,9 @@ TestVolumePlacementsAreIndependent(const std::string &examplesDir)
     baked->SetProfilingEnabled(true);
 
     const auto frameOf = [](const RigExecRigPose &pose, const SdfPath &path) {
-        const auto found = pose.weightFrames.find(path);
-        return found == pose.weightFrames.end() ? GfMatrix4d(0.0)
-                                                : found->second;
+        const auto found = ReadFrame(pose).weightFrames.find(path);
+        return found == ReadFrame(pose).weightFrames.end() ? GfMatrix4d(0.0)
+                                                           : found->second;
     };
     for (const double frame : {1.0, 5.0, 10.0}) {
         const std::string where = TfStringPrintf("%s frame %g", label, frame);
@@ -2242,19 +2241,15 @@ TestVolumePlacementsAreIndependent(const std::string &examplesDir)
         CHECK(live.valid && dynamic.valid && base.valid);
         CHECK(baked->GetBakedGenerationCount() == before + 1);
         rigExecTest::CompareEveryMap(&failures, where, dynamic, live);
-        CHECK(live.weightFrames.size() == 2);
-        // weightFrames is the FINAL placement: the aim moves SphereB's and
-        // leaves SphereA's alone.
+        CHECK(ReadFrame(live).weightFrames.size() == 2);
         CHECK(frameOf(live, sphereB) != frameOf(base, sphereB));
         CHECK(frameOf(live, sphereA) == frameOf(base, sphereA));
-        // BSkin's packet is placed at SphereB's BASE frame, which the aim
-        // does not revise: the same field with and without it.
-        const auto field = live.weightFields.find(sphereB);
-        const auto baseField = base.weightFields.find(sphereB);
-        CHECK(field != live.weightFields.end() &&
-              baseField != base.weightFields.end());
-        if (field != live.weightFields.end() &&
-            baseField != base.weightFields.end()) {
+        const auto field = ReadFrame(live).weightFields.find(sphereB);
+        const auto baseField = ReadFrame(base).weightFields.find(sphereB);
+        CHECK(field != ReadFrame(live).weightFields.end() &&
+              baseField != ReadFrame(base).weightFields.end());
+        if (field != ReadFrame(live).weightFields.end() &&
+            baseField != ReadFrame(base).weightFields.end()) {
             CHECK(field->second.weights == baseField->second.weights);
             bool reaches = false;
             for (const float w : field->second.weights) {
@@ -2676,16 +2671,17 @@ TestWeightFieldTokenProducer()
         const auto want = reference.Evaluate(UsdTimeCode(frame));
         CHECK(got.valid == want.valid);
         CHECK(got.diagnostics == want.diagnostics);
-        const auto a = got.movedProperties.find(Fixture::Target());
-        const auto b = want.movedProperties.find(Fixture::Target());
+        const auto a = ReadFrame(got).movedProperties.find(Fixture::Target());
+        const auto b = ReadFrame(want).movedProperties.find(Fixture::Target());
         if (frame == 3) {
             CHECK(!got.valid);
-            CHECK(a == got.movedProperties.end());
+            CHECK(a == ReadFrame(got).movedProperties.end());
         } else {
-            CHECK(a != got.movedProperties.end());
-            CHECK(b != want.movedProperties.end());
+            CHECK(a != ReadFrame(got).movedProperties.end());
+            CHECK(b != ReadFrame(want).movedProperties.end());
         }
-        if (a != got.movedProperties.end() && b != want.movedProperties.end()) {
+        if (a != ReadFrame(got).movedProperties.end() &&
+            b != ReadFrame(want).movedProperties.end()) {
             const auto points = a->second.Get<VtVec3fArray>();
             CHECK(points == b->second.Get<VtVec3fArray>());
             if (frame == 1)
@@ -2725,7 +2721,8 @@ TestWeightFieldTokenProducer()
             } else {
                 CHECK(report.ran && frozen.valid);
                 CHECK(frozen.diagnostics == got.diagnostics);
-                CHECK(frozen.movedProperties == got.movedProperties);
+                CHECK(ReadFrame(frozen).movedProperties ==
+                      ReadFrame(got).movedProperties);
                 size_t fieldNodes = 0;
                 for (const auto &entry : report.region)
                     fieldNodes +=
@@ -2812,9 +2809,11 @@ TestWeightFieldTokenProducer()
                     entry.kind == "OpNode" && entry.domain == "weight";
             CHECK(fieldNodes > 0);
             const auto live = baked.Evaluate(UsdTimeCode(1));
-            CHECK(live.valid && frozen.movedProperties == live.movedProperties);
-            const auto moved = frozen.movedProperties.find(Fixture::Target());
-            CHECK(moved != frozen.movedProperties.end() &&
+            CHECK(live.valid && ReadFrame(frozen).movedProperties ==
+                                    ReadFrame(live).movedProperties);
+            const auto moved =
+                ReadFrame(frozen).movedProperties.find(Fixture::Target());
+            CHECK(moved != ReadFrame(frozen).movedProperties.end() &&
                   moved->second.Get<VtVec3fArray>() == first);
         }
     }
@@ -2867,7 +2866,9 @@ TestInteractiveFalloffSamples()
     const auto original = evaluator.Evaluate(UsdTimeCode(1));
     CHECK(original.valid);
     const auto points = [](const RigExecRigPose &pose) {
-        return pose.movedProperties.at(Fixture::Target()).Get<VtVec3fArray>();
+        return ReadFrame(pose)
+            .movedProperties.at(Fixture::Target())
+            .Get<VtVec3fArray>();
     };
     CHECK(Near(points(original)[0], GfVec3f(.5f, 1, 0)));
     for (float value : {.25f, .75f}) {

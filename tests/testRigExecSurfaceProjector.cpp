@@ -11,6 +11,8 @@
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usdGeom/xformable.h"
 
+#include "rigExecFrameRead.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -19,6 +21,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 PXR_NAMESPACE_USING_DIRECTIVE
 
 static int failures = 0;
@@ -203,9 +206,9 @@ Compile(RigExecRigEvaluator *rig)
 bool
 ReadMatrix(const RigExecRigPose &pose, const SdfPath &path, GfMatrix4d *value)
 {
-    const auto found = pose.movedProperties.find(path);
-    CHECK(found != pose.movedProperties.end());
-    if (found == pose.movedProperties.end()) {
+    const auto found = ReadFrame(pose).movedProperties.find(path);
+    CHECK(found != ReadFrame(pose).movedProperties.end());
+    if (found == ReadFrame(pose).movedProperties.end()) {
         return false;
     }
     CHECK(found->second.IsHolding<GfMatrix4d>());
@@ -278,9 +281,10 @@ TestAnalyticSurface()
                         expected[0][0] = 0.3;
                         CHECK(Near(packed, expected, 1e-12));
                     }
-                    const auto moved = pose.movedProperties.find(pointsPath);
-                    CHECK(moved != pose.movedProperties.end());
-                    if (moved != pose.movedProperties.end()) {
+                    const auto moved =
+                        ReadFrame(pose).movedProperties.find(pointsPath);
+                    CHECK(moved != ReadFrame(pose).movedProperties.end());
+                    if (moved != ReadFrame(pose).movedProperties.end()) {
                         CHECK(moved->second.IsHolding<VtVec3fArray>());
                         if (moved->second.IsHolding<VtVec3fArray>()) {
                             VtVec3fArray expected = rest;
@@ -356,11 +360,11 @@ TestOutputSemantics()
             CHECK(rig.GetSurfaceProjectorTargets().empty());
             const RigExecRigPose pose = rig.Evaluate(UsdTimeCode(2));
             CheckPose(pose);
-            CHECK(pose.movedProperties.count(
+            CHECK(ReadFrame(pose).movedProperties.count(
                       SdfPath("/World/Asset/Surface.points")) == 1);
-            CHECK(pose.movedProperties.count(SdfPath(
+            CHECK(ReadFrame(pose).movedProperties.count(SdfPath(
                       "/World/Asset/Surface.primvars:projectionFrame")) == 0);
-            CHECK(pose.movedProperties.count(SdfPath(
+            CHECK(ReadFrame(pose).movedProperties.count(SdfPath(
                       "/World/Asset/Surface.primvars:projectionDials")) == 0);
             if (!errors.empty()) {
                 const std::string &error = errors.front();
@@ -423,9 +427,10 @@ TestBiped(const std::string &examples)
                 }
                 const SdfPath geometry =
                     target.GetPrimPath().AppendProperty(TfToken("points"));
-                const auto moved = pose.movedProperties.find(geometry);
-                CHECK(moved != pose.movedProperties.end());
-                if (moved != pose.movedProperties.end()) {
+                const auto moved =
+                    ReadFrame(pose).movedProperties.find(geometry);
+                CHECK(moved != ReadFrame(pose).movedProperties.end());
+                if (moved != ReadFrame(pose).movedProperties.end()) {
                     CHECK(moved->second.IsHolding<VtVec3fArray>());
                     if (moved->second.IsHolding<VtVec3fArray>()) {
                         CHECK(!moved->second.Get<VtVec3fArray>().empty());

@@ -43,6 +43,8 @@
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
 
+#include "rigExecFrameRead.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -52,6 +54,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 static int failures = 0;
 
@@ -315,9 +318,9 @@ TestPoseCarriesWeightField()
         return;
     }
 
-    const auto it = pose.weightFields.find(_kVolumePath);
-    CHECK(it != pose.weightFields.end());
-    if (it == pose.weightFields.end()) {
+    const auto it = ReadFrame(pose).weightFields.find(_kVolumePath);
+    CHECK(it != ReadFrame(pose).weightFields.end());
+    if (it == ReadFrame(pose).weightFields.end()) {
         return;
     }
     CHECK(it->second.target == _kTarget);
@@ -337,9 +340,8 @@ TestPoseCarriesWeightField()
         CHECK(it->second.weights[i] < it->second.weights[i - 1]);
     }
 
-    // The placements the volume guides are drawn in travel with it.
-    const auto frame = pose.weightFrames.find(_kVolumePath);
-    CHECK(frame != pose.weightFrames.end());
+    const auto frame = ReadFrame(pose).weightFrames.find(_kVolumePath);
+    CHECK(frame != ReadFrame(pose).weightFrames.end());
 }
 
 // The overlay off, then on, then off again, over one live chain: the
@@ -727,7 +729,7 @@ TestStandaloneVolumeGuides()
         CHECK(evaluator.Compile(&oneErrors));
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid);
-        CHECK(pose.weightFrames.count(oneWeight) == 1);
+        CHECK(ReadFrame(pose).weightFrames.count(oneWeight) == 1);
     }
 
     const SdfPath rigPath("/Standalone/Rig");
@@ -1744,15 +1746,17 @@ CheckBakedWeightFramesMatchTheWalk(const UsdStageRefPtr &stage,
             ++failures;
             break;
         }
-        CHECK(!want.weightFrames.empty());
-        if (got.weightFrames != want.weightFrames) {
+        CHECK(!ReadFrame(want).weightFrames.empty());
+        if (ReadFrame(got).weightFrames != ReadFrame(want).weightFrames) {
             std::printf("FAIL %s t=%g: baked weightFrames (%zu) differ "
                         "from the walk's (%zu)\n",
-                        label.c_str(), t, got.weightFrames.size(),
-                        want.weightFrames.size());
+                        label.c_str(), t, ReadFrame(got).weightFrames.size(),
+                        ReadFrame(want).weightFrames.size());
             ++failures;
         }
-        last = want.weightFrames;
+        last.clear();
+        for (const auto &[path, placement] : ReadFrame(want).weightFrames)
+            last.emplace(path, placement);
     }
     return last;
 }
@@ -1826,7 +1830,7 @@ TestUntappedVolumeSourceBakesWithTheWalksKeys(const std::string &examplesDir)
         baked.Evaluate(UsdTimeCode(stage->GetStartTimeCode()));
     CHECK(got.valid);
     CHECK(baked.GetBakedGenerationCount() == 1);
-    CHECK(!got.weightFrames.count(outsidePath));
+    CHECK(!ReadFrame(got).weightFrames.count(outsidePath));
     const RigExecBakedProgram *program = baked.GetBakedProgram();
     CHECK(program != nullptr);
     if (!program) {
