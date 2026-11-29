@@ -544,12 +544,10 @@ struct RrGeometryScratch {
         // The join's or fuse's last publication: the content id of each
         // group of the version this revision leaves.
         std::vector<RigExecGroupSource> groupIds;
-        // A whole reader's gather of the version this revision leaves, and
-        // the group ids it was gathered from; a reader's pointer holds until
-        // a writer of that version runs. Only the next revision's own ops
-        // gather here, one after another (RrGeoVersionGatherShared).
-        mutable std::vector<RrVec3f> versionGather;
-        mutable std::vector<RigExecGroupSource> versionGatherIds;
+        mutable std::vector<std::vector<RrVec3f>> bindingGathers;
+        mutable std::vector<std::vector<RrVec3f>> sampleGathers;
+        mutable std::vector<std::vector<RrVec3f>> leafGathers;
+        const RigExecWireExternalDeclaredInput *leafSiteBase = nullptr;
         // The written groups whose kernel refused after an Applies
         // acceptance this run (an invariant violation; they passed
         // through). Written by the join.
@@ -635,6 +633,7 @@ struct RrGeometryScratch {
         std::vector<RigExecGroupState<RrVec3f>> baseGroups;
         // ChainStatus: the group ids `result` was gathered from.
         std::vector<RigExecGroupSource> resultIds;
+        std::vector<RrVec3f> finalGather;
         std::vector<Revision> revisions;
         uint32_t createdCount = 0;
         uint32_t scheduleCount = 0;
@@ -824,129 +823,30 @@ RrGeoPassBaseGroup(const RrGeometryScratch::Chain &chain, size_t g,
                               RrGeoSource(-1 - int64_t(g), base.version));
 }
 
-// Version \p version > 0 of a chain with groups as one array, for a whole
-// reader: the base itself while every group is the base's, else the gather
-// the revision leaving that version holds, refreshed when a group id moved.
-// Ids follow bytes exactly, so an unmoved id list is unmoved points.
 const std::vector<RrVec3f> *
-RrGeoGatherVersion(const RrGeometryScratch::Chain &chain, size_t version)
+RrGeoGatherVersion(const RrGeometryScratch::Chain &chain, size_t version,
+                   std::vector<RrVec3f> &gather)
 {
     const size_t groups = chain.groupBounds.size() - 1;
-    const RrGeometryScratch::Revision &owner = chain.revisions[version - 1];
     bool base = true;
-    bool same = owner.versionGatherIds.size() == groups;
-    for (size_t g = 0; g < groups; ++g) {
+    for (size_t g = 0; g < groups && base; ++g) {
         RigExecGroupSource id;
         RrGeoGroupAt(chain, version, g, &id);
-        base = base && id.slot < 0;
-        same = same && owner.versionGatherIds[g] == id;
+        base = id.slot < 0;
     }
     if (base) {
         return &chain.lastBase;
     }
-    if (!same) {
-        owner.versionGatherIds.resize(groups);
-        owner.versionGather.clear();
-        for (size_t g = 0; g < groups; ++g) {
-            const RigExecPointsRef<RrVec3f> &ref =
-                RrGeoGroupAt(chain, version, g, &owner.versionGatherIds[g]);
-            if (ref.count > 0 && ref.data) {
-                owner.versionGather.insert(owner.versionGather.end(), ref.data,
-                                           ref.data + ref.count);
-            }
+    gather.clear();
+    for (size_t g = 0; g < groups; ++g) {
+        RigExecGroupSource id;
+        const RigExecPointsRef<RrVec3f> &ref =
+            RrGeoGroupAt(chain, version, g, &id);
+        if (ref.count > 0 && ref.data) {
+            gather.insert(gather.end(), ref.data, ref.data + ref.count);
         }
     }
-    return &owner.versionGather;
-}
-
-// Whether two ops that may run at once could gather one version into the
-// cache RrGeoGatherVersion keeps on the revision leaving it. Revision r's
-// own whole readers of version r -- its weight field, its op member, its
-// join -- are ordered by the values they declare. Any other whole reader of a
-// version r > 0 of a chain with groups is not: a revision's or derived
-// target's point binding, a blend sample's binding, a weight field's point
-// read, a cross-domain points read, or a second revision-form weight field
-// of revision r. Open, owner thread.
-bool
-RrGeoVersionGatherShared(const RrProgram &program,
-                         const RrGeometryScratch &scratch)
-{
-    const auto gathers = [&](int64_t chain, int64_t version) {
-        return chain >= 0 && size_t(chain) < scratch.chains.size() &&
-               scratch.chains[size_t(chain)].groupBounds.size() >= 2 &&
-               version > 0 &&
-               size_t(version) <=
-                   scratch.chains[size_t(chain)].revisions.size();
-    };
-    const auto binding = [&](const RigExecWirePointsBinding &read) {
-        if (read.finalRead) {
-            return false;
-        }
-        for (const RigExecWirePointVersion &candidate : read.candidates) {
-            if (gathers(candidate.chain(), candidate.version())) {
-                return true;
-            }
-        }
-        return false;
-    };
-    const auto revision = [&](const RigExecWireRevision &wire) {
-        for (const RigExecWirePointsBinding &read : wire.pointBindings) {
-            if (binding(read)) {
-                return true;
-            }
-        }
-        for (const RigExecWireBlendChannel &channel : wire.blendChannels) {
-            for (const RigExecWireBlendSample &sample : channel.samples) {
-                if (sample.pointBinding && binding(*sample.pointBinding)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    };
-    const RigExecWireDomainGeometry &geo = *program.geometry;
-    for (const RigExecWireChain &chain : geo.chains) {
-        for (const RigExecWireRevision &wire : chain.revisions) {
-            if (revision(wire)) {
-                return true;
-            }
-        }
-        for (const RigExecWireDerived &derived : chain.derived) {
-            if (derived.revision && revision(*derived.revision)) {
-                return true;
-            }
-        }
-    }
-    std::vector<char> consumed(geo.revisionIndex.size(), 0);
-    for (const RigExecWireWeightField &field : geo.weightFields) {
-        for (const auto &read : field.pointReads) {
-            if (read.binding && binding(*read.binding)) {
-                return true;
-            }
-        }
-        if (field.form != fb::WeightFieldForm::Revision || field.consumer < 0 ||
-            size_t(field.consumer) >= geo.revisionIndex.size()) {
-            continue;
-        }
-        const auto &entry = geo.revisionIndex[size_t(field.consumer)];
-        if (gathers(entry.first, entry.second) &&
-            consumed[size_t(field.consumer)]++) {
-            return true;
-        }
-    }
-    if (program.file) {
-        for (const auto &read : program.file->crossDomainReads) {
-            if (read.finalPoints) {
-                continue;
-            }
-            for (const auto &candidate : read.points) {
-                if (gathers(candidate.first, candidate.second)) {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
+    return &gather;
 }
 
 // One stage read an assembler makes, resolved at Open: the attribute's path
@@ -1147,8 +1047,10 @@ RrGeoArraySource(const RrProgram *program, const RrGeometryScratch *scratch,
                 at.row >= 0)
                 return RrPathArray<T>(program,
                                       (*scratch->pathReads)[size_t(at.row)]);
-            return static_cast<const std::vector<T> *>(
-                RrReadExternalArray(program, *site->second));
+            return static_cast<const std::vector<T> *>(RrReadExternalArray(
+                program, *site->second,
+                at.owner->leafGathers[size_t(site->second -
+                                             at.owner->leafSiteBase)]));
         }
     }
     return at.row < 0
@@ -1275,6 +1177,13 @@ RrGeoResolveReads(
     const std::map<std::pair<uint32_t, int>, uint32_t> &properties,
     const RigExecWireRevision &wire, RrGeometryScratch::Revision *rev)
 {
+    rev->leafSiteBase = wire.leafSites.data();
+    rev->leafGathers.assign(wire.leafSites.size(), {});
+    rev->bindingGathers.assign(wire.pointBindings.size(), {});
+    size_t samples = 0;
+    for (const RigExecWireBlendChannel &channel : wire.blendChannels)
+        samples += channel.samples.size();
+    rev->sampleGathers.assign(samples, {});
     rev->leafSites.clear();
     for (const auto &site : wire.leafSites)
         rev->leafSites.emplace(
@@ -1859,11 +1768,6 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
     }
     scratch->program = program;
     scratch->pathReads = &program->pathReads;
-    // A version gather two ops could make at once (RrGeoVersionGatherShared)
-    // would race on the revision's cache: such a program executes serially.
-    if (RrGeoVersionGatherShared(*program, *scratch)) {
-        program->parallelSafe = false;
-    }
     program->geo = std::move(scratch);
     return true;
 }
@@ -1885,13 +1789,14 @@ RrGeoStepLabel(const RrProgram *program, size_t step)
 // names none. Null for a version past the chain's revisions, which Open's
 // validation refuses.
 const std::vector<RrVec3f> *
-RrGeoPointsVersion(const RrGeometryScratch::Chain &chain, size_t version)
+RrGeoPointsVersion(const RrGeometryScratch::Chain &chain, size_t version,
+                   std::vector<RrVec3f> &gather)
 {
     if (version > chain.revisions.size()) {
         return nullptr;
     }
     if (version > 0 && !chain.groupBounds.empty()) {
-        return RrGeoGatherVersion(chain, version);
+        return RrGeoGatherVersion(chain, version, gather);
     }
     const int source =
         version == 0 ? -1 : chain.revisions[version - 1].currentSource;
@@ -1904,30 +1809,14 @@ RrGeoPointsVersion(const RrGeometryScratch::Chain &chain, size_t version)
     return &chain.revisions[size_t(source)].output;
 }
 
-// The points entering revision r of a scratch chain (version r) and after
-// it (version r + 1), as a pointer and a count; a null pointer for none.
 void
-RrGeoPointsBefore(const RrGeometryScratch::Chain &chain, size_t r,
-                  const RrVec3f **points, size_t *count)
+RrGeoPointsAt(const RrGeometryScratch::Chain &chain, size_t version,
+              std::vector<RrVec3f> &gather, const RrVec3f **points,
+              size_t *count)
 {
-    if (!points || !count) {
-        return;
-    }
-    const std::vector<RrVec3f> *version = RrGeoPointsVersion(chain, r);
-    *points = version && !version->empty() ? version->data() : nullptr;
-    *count = version ? version->size() : 0;
-}
-
-void
-RrGeoPointsAfter(const RrGeometryScratch::Chain &chain, size_t r,
-                 const RrVec3f **points, size_t *count)
-{
-    if (!points || !count) {
-        return;
-    }
-    const std::vector<RrVec3f> *version = RrGeoPointsVersion(chain, r + 1);
-    *points = version && !version->empty() ? version->data() : nullptr;
-    *count = version ? version->size() : 0;
+    const std::vector<RrVec3f> *at = RrGeoPointsVersion(chain, version, gather);
+    *points = at && !at->empty() ? at->data() : nullptr;
+    *count = at ? at->size() : 0;
 }
 
 std::string
@@ -1947,17 +1836,11 @@ RrGeoPhaseName(const RrProgram *program, const RigExecWireReadPhase &phase)
     }
 }
 
-// The points \p binding resolves to this run (RigExecBakedResolvePoints):
-// its first candidate whose chain read a base -- the chain's published
-// points for a final read, else that version -- or null for the tail, when
-// the reader reads its resolved input. A candidate past the chains, which
-// Open's validation refuses, answers nothing.
 const std::vector<RrVec3f> *
 RrGeoResolvePoints(const RrGeometryScratch &scratch,
-                   const RigExecWirePointsBinding &binding)
+                   const RigExecWirePointsBinding &binding,
+                   std::vector<RrVec3f> &gather)
 {
-    // EvalCore's one candidate walk (rigExecEvalCore/chain.h); the
-    // version answers themselves stay in this adapter's chains.
     const void *raw = nullptr;
     size_t count = 0;
     const std::vector<RrVec3f> *answer = nullptr;
@@ -1983,9 +1866,9 @@ RrGeoResolvePoints(const RrGeometryScratch &scratch,
             *outCount = answer->size();
             return true;
         },
-        [&scratch, &answer](size_t chain, size_t version, const void **out,
-                            size_t *outCount) {
-            answer = RrGeoPointsVersion(scratch.chains[chain], version);
+        [&scratch, &answer, &gather](size_t chain, size_t version,
+                                     const void **out, size_t *outCount) {
+            answer = RrGeoPointsVersion(scratch.chains[chain], version, gather);
             if (!answer) {
                 return false;
             }
@@ -2030,7 +1913,6 @@ RrGeoResetRevision(RrGeometryScratch::Revision *rev)
         RigExecResetGroup(&state);
     }
     std::fill(rev->groupIds.begin(), rev->groupIds.end(), RigExecGroupSource());
-    rev->versionGatherIds.clear();
 }
 
 // \p chain's base points this run: its base slot's elements, else the ones
@@ -2213,24 +2095,7 @@ RrLookUpChainVersion(const RrProgram *program, const eval::OpLookup &lookup,
         return fail(" is looked up as no point array");
     const RrVec3f *points = nullptr;
     size_t count = 0;
-    const size_t version = size_t(lookup.part);
-    if (version == 0 || chain.groupBounds.size() < 2) {
-        RrGeoPointsBefore(chain, version, &points, &count);
-    } else {
-        bool base = true;
-        gather->clear();
-        for (size_t g = 0; g + 1 < chain.groupBounds.size(); ++g) {
-            RigExecGroupSource id;
-            const RigExecPointsRef<RrVec3f> &ref =
-                RrGeoGroupAt(chain, version, g, &id);
-            base = base && id.slot < 0;
-            if (ref.count > 0 && ref.data)
-                gather->insert(gather->end(), ref.data, ref.data + ref.count);
-        }
-        const std::vector<RrVec3f> &whole = base ? chain.lastBase : *gather;
-        points = whole.empty() ? nullptr : whole.data();
-        count = whole.size();
-    }
+    RrGeoPointsAt(chain, size_t(lookup.part), *gather, &points, &count);
     type.borrow(out, points, count);
     return true;
 }
@@ -2605,7 +2470,7 @@ struct RrChainState {
             *count = c.lastBase.size();
             return;
         }
-        RrGeoPointsAfter(c, c.revisions.size() - 1, points, count);
+        RrGeoPointsAt(c, c.revisions.size(), c.finalGather, points, count);
         (void)version;
     }
     void publishChainFinal(size_t chain, const std::vector<RrVec3f> &gathered)
@@ -3128,7 +2993,8 @@ RrResetExcludedGeometryValue(RrProgram *program, RigExecWireSlotDomain domain,
 
 const std::vector<RrVec3f> *
 RrReadCrossDomainPoints(const RrProgram *program,
-                        const fb::RigExecWireCrossDomainRead &read)
+                        const fb::RigExecWireCrossDomainRead &read,
+                        std::vector<RrVec3f> &gather)
 {
     const auto *scratch =
         static_cast<const RrGeometryScratch *>(program->geo.get());
@@ -3139,7 +3005,7 @@ RrReadCrossDomainPoints(const RrProgram *program,
         const auto *points =
             read.finalPoints
                 ? &chain.result.Read()
-                : RrGeoPointsVersion(chain, size_t(candidate.second));
+                : RrGeoPointsVersion(chain, size_t(candidate.second), gather);
         if (points)
             return points;
     }
@@ -3153,7 +3019,8 @@ bool
 RrReadCrossDomainPoint(const RrProgram *program,
                        const fb::RigExecWireCrossDomainRead &read, RrVec3f *out)
 {
-    const auto *points = RrReadCrossDomainPoints(program, read);
+    std::vector<RrVec3f> gather;
+    const auto *points = RrReadCrossDomainPoints(program, read, gather);
     if (!points || read.element < 0 || size_t(read.element) >= points->size())
         return false;
     *out = (*points)[size_t(read.element)];
@@ -3162,11 +3029,12 @@ RrReadCrossDomainPoint(const RrProgram *program,
 
 const std::vector<RrVec3f> *
 RrResolveDeclaredPoints(const RrProgram *program,
-                        const RigExecWirePointsBinding &binding)
+                        const RigExecWirePointsBinding &binding,
+                        std::vector<RrVec3f> &gather)
 {
     const auto *scratch =
         static_cast<const RrGeometryScratch *>(program->geo.get());
-    return scratch ? RrGeoResolvePoints(*scratch, binding) : nullptr;
+    return scratch ? RrGeoResolvePoints(*scratch, binding, gather) : nullptr;
 }
 
 bool
@@ -3244,7 +3112,8 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
         using K = eval::OpExternalKind;
         const K kind = eval::OpExternalKindOf(type);
         if (RigExecFormatIsArrayTag(tag)) {
-            const void *raw = RrReadExternalArray(program, site);
+            const void *raw = RrReadExternalArray(
+                program, site, rev.leafGathers[size_t(lookup.part)]);
             const auto array = [&](RigExecWireInputTag want, auto *none) {
                 using V = std::remove_pointer_t<decltype(none)>;
                 if (tag != want)
@@ -3271,13 +3140,15 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
                     (site.flavour == fb::ExternalInputFlavour::Resolved ||
                      site.flavour == fb::ExternalInputFlavour::ResolvedOnly ||
                      site.flavour == fb::ExternalInputFlavour::OverlayThenRaw))
-                    // The phase overlay (RrGeoResolveRevisionPhases) first.
                     for (const RigExecWirePointsBinding &binding :
                          wire.pointBindings) {
                         if (binding.inputPath != site.path)
                             continue;
                         if (const std::vector<RrVec3f> *answer =
-                                RrGeoResolvePoints(*scratch, binding))
+                                RrGeoResolvePoints(
+                                    *scratch, binding,
+                                    rev.bindingGathers[size_t(
+                                        &binding - wire.pointBindings.data())]))
                             return lend(answer->data(), answer->size());
                         if (binding.diagnoseMiss && lines)
                             lines->push_back(
@@ -3375,11 +3246,10 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
             return put(RrReadBlendActivation(program, size_t(chain), size_t(r),
                                              false, ch, size_t(s)));
         case Read::BlendSamplePoints: {
-            // A phased sample reads the version it is bound to, and the
-            // resolved input when that chain read no base.
             const std::vector<RrVec3f> *phased =
                 sample.pointBinding
-                    ? RrGeoResolvePoints(*scratch, *sample.pointBinding)
+                    ? RrGeoResolvePoints(*scratch, *sample.pointBinding,
+                                         rev.sampleGathers[size_t(lookup.part)])
                     : nullptr;
             if (phased)
                 return lend(phased->data(), phased->size());
@@ -3450,14 +3320,15 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
         const bool rest = Read(lookup.read) == Read::LatticeRestCage;
         const RrGeoRead at = RrGeoBindingRead(rev, RrGeoBindCagePoints, rest);
         if (!rest) {
-            // The phase overlay (RrGeoResolveRevisionPhases) first.
             const RigExecWireRevision &wire =
                 program->geometry->chains[size_t(chain)].revisions[size_t(r)];
             for (const RigExecWirePointsBinding &binding : wire.pointBindings) {
                 if (binding.inputPath != at.path)
                     continue;
-                if (const std::vector<RrVec3f> *answer =
-                        RrGeoResolvePoints(*scratch, binding))
+                if (const std::vector<RrVec3f> *answer = RrGeoResolvePoints(
+                        *scratch, binding,
+                        rev.bindingGathers[size_t(&binding -
+                                                  wire.pointBindings.data())]))
                     return lend(answer->data(), answer->size());
                 if (binding.diagnoseMiss && lines)
                     lines->push_back(
@@ -3484,8 +3355,10 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
             for (const RigExecWirePointsBinding &binding : wire.pointBindings) {
                 if (binding.inputPath != at.path)
                     continue;
-                if (const std::vector<RrVec3f> *answer =
-                        RrGeoResolvePoints(*scratch, binding))
+                if (const std::vector<RrVec3f> *answer = RrGeoResolvePoints(
+                        *scratch, binding,
+                        rev.bindingGathers[size_t(&binding -
+                                                  wire.pointBindings.data())]))
                     return lend(answer->data(), answer->size());
                 if (binding.diagnoseMiss && lines)
                     lines->push_back(
@@ -3742,8 +3615,10 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
         for (const RigExecWirePointsBinding &binding : wire.pointBindings) {
             if (binding.inputPath != at.path)
                 continue;
-            if (const std::vector<RrVec3f> *answer =
-                    RrGeoResolvePoints(*scratch, binding))
+            if (const std::vector<RrVec3f> *answer = RrGeoResolvePoints(
+                    *scratch, binding,
+                    rev.bindingGathers[size_t(&binding -
+                                              wire.pointBindings.data())]))
                 return lend(answer->data(), answer->size());
             if (binding.diagnoseMiss && lines)
                 lines->push_back(

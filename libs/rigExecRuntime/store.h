@@ -791,11 +791,6 @@ struct RrProgram {
     /// RIGEXEC_VERIFY_SOURCE_KEYS, read at Open: every run rebuilds the
     /// source memos it keeps and fails if one moved.
     bool verifySourceKeys = false;
-    /// Whether Execute may hand clusters to RrStore::dispatch. Open clears
-    /// it when a body would write state another op's body can touch at the
-    /// same time (RrGeometrySizeScratch names the case); Execute then runs
-    /// serially whatever the dispatcher.
-    bool parallelSafe = true;
 
     RrStore store;
 

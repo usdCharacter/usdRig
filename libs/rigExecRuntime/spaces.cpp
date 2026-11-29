@@ -715,7 +715,9 @@ PublishRouted(RrProgram *program, size_t step, size_t row, bool authority,
     const auto &cross =
         program->file->crossDomainReads[size_t(route.crossRead)];
     if (cross.kind == fb::CrossDomainReadKind::Points) {
-        if (const auto *points = RrReadCrossDomainPoints(program, cross)) {
+        std::vector<RrVec3f> gather;
+        if (const auto *points =
+                RrReadCrossDomainPoints(program, cross, gather)) {
             std::vector<std::array<float, 3>> current;
             for (const auto &point : *points)
                 current.push_back({point[0], point[1], point[2]});
@@ -808,8 +810,10 @@ RoutedAvailable(const RrProgram *program, size_t row)
     const auto &route = program->file->providerProgram->routedInputs[row];
     const auto &cross =
         program->file->crossDomainReads[size_t(route.crossRead)];
-    if (cross.kind == fb::CrossDomainReadKind::Points)
-        return RrReadCrossDomainPoints(program, cross) != nullptr;
+    if (cross.kind == fb::CrossDomainReadKind::Points) {
+        std::vector<RrVec3f> gather;
+        return RrReadCrossDomainPoints(program, cross, gather) != nullptr;
+    }
     RrWireValue value;
     if (!RrReadCrossDomain(program, route.crossRead, &value))
         return false;

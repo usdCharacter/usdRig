@@ -1737,7 +1737,7 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
         });
     };
     callbacks.skipEffects = &state.skipEffects;
-    if (s.dispatch && s.wait && p->parallelSafe) {
+    if (s.dispatch && s.wait) {
         callbacks.dispatch = [&](std::function<void()> task) {
             s.dispatch(std::move(task));
         };

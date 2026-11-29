@@ -79,6 +79,7 @@ struct RrWeightFieldScratch {
     std::vector<RrVec3f> localCurve;
     std::vector<std::array<RrWeightSupportCache, 2>> supports;
     std::vector<float> result;
+    std::vector<std::vector<RrVec3f>> pointGathers;
 };
 
 struct RrWeightScratch {
@@ -116,9 +117,12 @@ RrWeightSizeScratch(RrProgram *program, std::string *error)
     program->weights = scratch;
     scratch->packets.resize(program->geometry->weightObjects.size());
     scratch->fields.resize(program->geometry->weightFields.size());
-    for (auto &field : scratch->fields) {
+    for (size_t f = 0; f < scratch->fields.size(); ++f) {
+        auto &field = scratch->fields[f];
         field.children.resize(program->geometry->weightObjects.size() + 1);
         field.supports.resize(program->geometry->weightObjects.size());
+        field.pointGathers.resize(
+            program->geometry->weightFields[f].pointReads.size());
     }
     scratch->fieldFallbackSlots =
         RigExecStageWeightFieldFallbackSlots(*program->inputState.file);
@@ -595,6 +599,7 @@ struct _RrWeightFieldContext {
     const RrWeightScalarReadContext *reads;
     const std::vector<RrMat4d> *placements;
     const std::vector<char> *placed;
+    std::vector<std::vector<RrVec3f>> *pointGathers;
 };
 
 const std::vector<RrVec3f> *
@@ -610,7 +615,8 @@ _RrFieldPoints(const RrProgram *program, size_t object, int leaf,
         return nullptr;
     *declared = true;
     return RrResolveDeclaredPoints(
-        program, *context->field->pointReads[found->second].binding);
+        program, *context->field->pointReads[found->second].binding,
+        (*context->pointGathers)[found->second]);
 }
 
 // The points the weight field reads raw at the evaluation time (its samples, or
@@ -887,7 +893,8 @@ RrLookUpWeightField(const RrProgram *program, const eval::OpLookup &lookup,
     const _RrWeightFieldContext context{
         &field, &store.weightFieldContexts[lookup.object],
         base ? &store.volumePlacementBase : &store.volumePlacement,
-        base ? &store.volumePlacedBase : &store.volumePlaced};
+        base ? &store.volumePlacedBase : &store.volumePlaced,
+        &_RrScratch(program)->fields[lookup.object].pointGathers};
     const RrWeightInputs in{program, &context, nullptr, nullptr};
     const size_t object = size_t(lookup.part);
     const auto count = [&](size_t *n) {

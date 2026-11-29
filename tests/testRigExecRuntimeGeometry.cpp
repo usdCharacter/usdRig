@@ -4814,11 +4814,6 @@ _SameRun(const std::string &what, const RigExecRuntimeReader &want,
     return true;
 }
 
-// SetTaskDispatch: a reader whose Execute hands its clusters to a
-// WorkDispatcher publishes what a serial reader of the same file does on
-// every frame, and runs the same steps; a reader given a dispatcher and
-// then none runs serially again, its trace element for element a plain
-// reader's; one repetition runs with the executor's reset judge on at Open.
 static void
 TestDispatchedExecuteMatchesSerial(const std::string &examplesDir)
 {
@@ -4826,19 +4821,17 @@ TestDispatchedExecuteMatchesSerial(const std::string &examplesDir)
         const char *stage;
         std::vector<double> frames;
         int repetitions;
-        // The small stages' bindings read base or final versions only, so
-        // Open must find them parallel-safe; the two production rigs are
-        // the dispatch targets, and at least one of them must be.
-        bool mustBeSafe;
     };
     const std::vector<Case> cases = {
-        // The two small stages' keys start at 1001.
-        {"06_LatticeBulge.usda", {1001, 1012, 1024, 1012, 1001}, 20, true},
-        {"04_BlendShapeFace.usda", {1001, 1016, 1024, 1016, 1001}, 20, true},
-        {"2d/bust_dd_b/bust_dd_b_anim.usda", {20, 50, 20}, 10, false},
-        {"biped/Biped_anim.usda", {1, 2, 1}, 10, false},
+        {"06_LatticeBulge.usda", {1001, 1012, 1024, 1012, 1001}, 20},
+        {"04_BlendShapeFace.usda", {1001, 1016, 1024, 1016, 1001}, 20},
+        {"2d/bust_dd_b/bust_dd_b_anim.usda", {20, 50, 20}, 10},
+        {"biped/Biped_anim.usda", {1, 2, 1}, 10},
+        {"../tests/fixtures/phased_blend_samples.usda", {1, 3, 7, 3}, 10},
+        {"../tests/fixtures/preceding_own_chain.usda", {1, 5, 9, 5}, 10},
+        {"../tests/fixtures/volume_placements.usda", {1, 5, 10, 5}, 10},
+        {"../tests/fixtures/oneloop_cross_domain.usda", {1, 6, 12, 6}, 10},
     };
-    size_t safeTargets = 0;
     for (const Case &entry : cases) {
         const std::string name = std::string("dispatch ") + entry.stage;
         const UsdStageRefPtr stage =
@@ -4881,9 +4874,6 @@ TestDispatchedExecuteMatchesSerial(const std::string &examplesDir)
         cleared.reader->SetTaskDispatch(
             [](std::function<void()> task) { task(); }, [] {});
         cleared.reader->SetTaskDispatch(nullptr, nullptr);
-        const bool parallelSafe =
-            dispatched.reader->GetParallelSafeForTesting();
-        std::printf("%s: parallelSafe %d\n", name.c_str(), int(parallelSafe));
         std::atomic<size_t> tasks{0}, judgedTasks{0};
         bool ok = true;
         for (int rep = 0; ok && rep < entry.repetitions; ++rep) {
@@ -4924,15 +4914,8 @@ TestDispatchedExecuteMatchesSerial(const std::string &examplesDir)
                 }
             }
         }
-        // The hook reached the executor exactly when Open allowed it.
-        CHECK(parallelSafe ? tasks.load() > 0 : tasks.load() == 0);
-        CHECK(parallelSafe ? judgedTasks.load() > 0 : judgedTasks.load() == 0);
-        if (entry.mustBeSafe) {
-            CHECK(parallelSafe);
-            CHECK(tasks.load() > 0);
-        } else if (parallelSafe && tasks.load() > 0) {
-            ++safeTargets;
-        }
+        CHECK(tasks.load() > 0);
+        CHECK(judgedTasks.load() > 0);
         if (ok) {
             std::printf("%s: %d repetition(s) of %zu frame(s) matched serial "
                         "(%zu cluster(s) dispatched)\n",
@@ -4940,8 +4923,6 @@ TestDispatchedExecuteMatchesSerial(const std::string &examplesDir)
                         tasks.load());
         }
     }
-    std::printf("dispatch: %zu production stage(s) dispatched\n", safeTargets);
-    CHECK(safeTargets > 0);
 }
 
 // A Delta Mush with every format-21 setting authored: length-weighted

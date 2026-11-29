@@ -1197,8 +1197,6 @@ RrEffectiveInputMemo(const RrProgram *program, uint32_t stepIndex,
             if (site.bodyWalk)
                 _RrCoveredRead(*site.bodyWalk, covered);
             if (RigExecFormatIsArrayTag(site.read->tag)) {
-                // Authored raw Default values stand on the canonical rest
-                // snapshot even when their bytes equal the numeric bake sample.
                 if (site.time == fb::ExternalInputTime::AtDefault &&
                     site.flavour == fb::ExternalInputFlavour::Raw &&
                     !site.read->walk.empty()) {
@@ -1207,9 +1205,10 @@ RrEffectiveInputMemo(const RrProgram *program, uint32_t stepIndex,
                     key->append(reinterpret_cast<const char *>(&authored),
                                 sizeof(authored));
                 }
-                _RrEffectiveArrayMemo(program,
-                                      RrReadExternalArray(program, site),
-                                      site.read->tag, key);
+                std::vector<RrVec3f> gather;
+                _RrEffectiveArrayMemo(
+                    program, RrReadExternalArray(program, site, gather),
+                    site.read->tag, key);
             } else {
                 RrWireValue value;
                 const bool have = RrReadExternalScalar(program, site, &value);
@@ -2919,7 +2918,8 @@ RrArrayReadSlot(const RrProgram *program, const RigExecWireInput &read)
 
 const void *
 RrReadExternalArray(const RrProgram *program,
-                    const RigExecWireExternalDeclaredInput &declaration)
+                    const RigExecWireExternalDeclaredInput &declaration,
+                    std::vector<RrVec3f> &gather)
 {
     const auto &read = *declaration.read;
     const auto &state = program->inputState;
@@ -2950,7 +2950,8 @@ RrReadExternalArray(const RrProgram *program,
             if (cross.kind != fb::CrossDomainReadKind::Points)
                 continue;
             computedCandidate = true;
-            if (const auto *points = RrReadCrossDomainPoints(program, cross))
+            if (const auto *points =
+                    RrReadCrossDomainPoints(program, cross, gather))
                 return points;
             if (!cross.points.empty())
                 unavailableProducerPaths.insert(cross.source);

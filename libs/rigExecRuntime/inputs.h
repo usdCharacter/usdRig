@@ -690,7 +690,8 @@ bool RrReadExternalScalar(const RrProgram *,
                           const RigExecWireExternalDeclaredInput &,
                           RrWireValue *);
 const void *RrReadExternalArray(const RrProgram *,
-                                const RigExecWireExternalDeclaredInput &);
+                                const RigExecWireExternalDeclaredInput &,
+                                std::vector<RrVec3f> &);
 
 /// A connection-following assembler read (a read row of path_reads):
 /// RrReadInput, and for a site that reads the head's own value when the

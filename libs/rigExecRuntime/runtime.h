@@ -429,9 +429,6 @@ public:
     // Test-only: how many clusters the last Execute's closure ran; the
     // source steps run outside it.
     size_t GetClosedClusterCountForTesting() const;
-    // Test-only: whether Open let Execute use a dispatcher
-    // (RrProgram::parallelSafe).
-    bool GetParallelSafeForTesting() const;
 
     // Test-only: how many leaves keyed from input slots alone (provider
     // leaves, constraint input arrays) the last Execute re-keyed; a run

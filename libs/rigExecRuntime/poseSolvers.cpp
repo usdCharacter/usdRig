@@ -326,10 +326,12 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
         if (!_RrSolverType<rigExecStd::Vec3f>(type, true) ||
             lookup.object >= p.store.ribbonConstant.size())
             break;
+        std::vector<RrVec3f> gather;
         const std::vector<RrVec3f> *resolved =
             s.ribbonPointsRead >= 0
                 ? RrReadCrossDomainPoints(
-                      &p, p.file->crossDomainReads[size_t(s.ribbonPointsRead)])
+                      &p, p.file->crossDomainReads[size_t(s.ribbonPointsRead)],
+                      gather)
                 : nullptr;
         const std::vector<RrVec3f> &points =
             resolved ? *resolved : p.store.ribbonConstant[lookup.object];

@@ -4,10 +4,12 @@
 namespace rigExec {
 bool RrReadCrossDomain(const RrProgram *, int32_t, RrWireValue *);
 const std::vector<RrVec3f> *
-RrResolveDeclaredPoints(const RrProgram *, const RigExecWirePointsBinding &);
+RrResolveDeclaredPoints(const RrProgram *, const RigExecWirePointsBinding &,
+                        std::vector<RrVec3f> &);
 const std::vector<RrVec3f> *
 RrReadCrossDomainPoints(const RrProgram *,
-                        const fb::RigExecWireCrossDomainRead &);
+                        const fb::RigExecWireCrossDomainRead &,
+                        std::vector<RrVec3f> &);
 bool RrReadCrossDomainPoint(const RrProgram *,
                             const fb::RigExecWireCrossDomainRead &, RrVec3f *);
 bool RrOpenProviderProgram(RrProgram *, std::string *);

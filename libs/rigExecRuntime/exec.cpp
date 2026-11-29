@@ -668,12 +668,6 @@ RigExecRuntimeReader::GetClosedClusterCountForTesting() const
     return _program->store.lastClosedClusters;
 }
 
-bool
-RigExecRuntimeReader::GetParallelSafeForTesting() const
-{
-    return _program->parallelSafe;
-}
-
 void
 RigExecRuntimeReader::SetTaskDispatch(
     std::function<void(std::function<void()>)> dispatch,
