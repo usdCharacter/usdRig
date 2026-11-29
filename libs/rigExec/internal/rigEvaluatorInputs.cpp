@@ -361,17 +361,15 @@ RigExecRigEvaluator::_ClearValueCachesWholesale(bool avarValuesOnly)
     // Property chains can read numeric avars through scalar connections.
     // Their cached result must be dropped even for an avar-only notice.
     _propertyChainBindings.reset();
-    // Skin layouts, blend samples and base geometry cannot hold avar values,
+    // Blend samples and base geometry cannot hold avar values,
     // and no avar is an array.
     if (avarValuesOnly) {
         return;
     }
     _upstreamCounts.clear();
-    // Dropped as answers and kept as candidates (see the caches' Clear), so
+    // Dropped as answers and kept as candidates (see the cache's Clear), so
     // a re-read that finds the same arrays keeps the same pointer.
-    _skinTopologies.Clear();
     _blendSampleShapes.Clear();
-    _rigState.skinLayoutInputsValid = false;
 }
 
 void
@@ -443,34 +441,6 @@ RigExecRigEvaluator::_ClearValueCaches(const UsdNotice::ObjectsChanged &notice,
         it = reach.Reaches(it->first) ? _upstreamCounts.erase(it)
                                       : std::next(it);
     }
-    // The skin layouts, and which properties can reach one. A layout is read
-    // from its mover's own layout attributes, and _skinLayoutInputs holds
-    // those plus every attribute along the connection walk a read of one
-    // follows -- so a notice that reaches a member (its value, its
-    // connections, a resync of it or above it) drops both, and any other
-    // notice drops neither. Never keyed on "the notice names a mesh": the
-    // layout attributes live on the mover prim and are reached through
-    // connections. A layout attribute itself is a member whatever its
-    // connections say, and a connection edit is a notice on the member that
-    // carries it.
-    if (_rigState.skinLayoutInputsValid) {
-        bool hit = std::any_of(
-            _skinLayoutInputs.begin(), _skinLayoutInputs.end(),
-            [&reach](const SdfPath &member) { return reach.Reaches(member); });
-        // And the mover prims themselves: a set resolved after the notice
-        // holds nothing for a mover the notice removed, whose layout is
-        // still cached under its path.
-        for (size_t k = 0; !hit && k < _movers.size(); ++k) {
-            const RigExecMoverHandler *handler =
-                RigExecFindMoverHandler(_movers[k].schemaType);
-            hit = handler && !handler->layoutAttributes.empty() &&
-                  reach.Reaches(_movers[k].moverPath);
-        }
-        if (hit) {
-            _skinTopologies.Clear();
-            _rigState.skinLayoutInputsValid = false;
-        }
-    }
     // A blend sample shape is read from the UsdSkelBlendShape its sample
     // names and range-checked against the length of the points it is
     // applied to, so it is dropped where the notice reaches the sample prim,
@@ -515,14 +485,11 @@ RigExecRigEvaluator::SetInteractiveOverrides(
         observer.InteractiveOverridesChanging(*this, &overrides);
     });
     // Asked of BOTH sets before either is dropped: an override being lifted
-    // off a layout attribute moves the value the layout was read with just
-    // as much as one being placed on it. The predicates read keys alone, so
+    // off a sample's input moves the value the shape was read with just as
+    // much as one being placed on it. The predicates read keys alone, so
     // the two sets also cover every entry of _valueInputs this moves (an
     // upstream value under a lifted override re-emerges at a key the old
     // set names).
-    const bool touchesLayout =
-        _OverridesReachSkinLayout(_interactiveOverrides) ||
-        _OverridesReachSkinLayout(overrides);
     const bool touchesShapes =
         _OverridesReachBlendShapes(_interactiveOverrides) ||
         _OverridesReachBlendShapes(overrides);
@@ -546,23 +513,8 @@ RigExecRigEvaluator::SetInteractiveOverrides(
     // _propertyChainBindings not dropped: overrides are applied before any
     // chain reads. Invalidated by a stage edit (_OnObjectsChanged) and by
     // recompile.
-    // An override is a value the static reads must prefer over the stage,
-    // and the skin layout is read through exactly that route -- so a layout
-    // resolved before the override set changed was resolved against a
-    // different answer. But only for an override that can actually reach
-    // one: dropping every layout costs ~400us of a biped drag frame (a
-    // third of it) re-reading and re-comparing 105k elements that no
-    // manipulator touched, and an animator's drag names a control avar.
-    // The predicate follows the same connection walk the layout is read
-    // through and answers yes wherever it is unsure -- see
-    // _OverridesReachSkinLayout. The cache hands back the pointer it held for
-    // arrays that compare equal, so what is at stake is the re-read and not
-    // the deformation.
-    if (touchesLayout) {
-        _skinTopologies.Clear();
-    }
-    // The same rule for the blend sample shapes, which are the other cache a
-    // drag must not pay to rebuild: see _OverridesReachBlendShapes.
+    // A drag must not pay to rebuild the blend sample shapes: see
+    // _OverridesReachBlendShapes.
     if (touchesShapes) {
         _blendSampleShapes.Clear();
     }
@@ -580,7 +532,6 @@ RigExecRigEvaluator::ClearInteractiveOverrides()
     _Notify([&](RigExecEvaluationObserver &observer) {
         observer.InteractiveOverridesChanging(*this, nullptr);
     });
-    const bool touchesLayout = _OverridesReachSkinLayout(_interactiveOverrides);
     const bool touchesShapes =
         _OverridesReachBlendShapes(_interactiveOverrides);
     _interactiveOverrides.clear();
@@ -589,11 +540,8 @@ RigExecRigEvaluator::ClearInteractiveOverrides()
     // cache is kept on the way out for the same reasons it is kept on the
     // way in (see SetInteractiveOverrides): it never holds an override, so
     // there is nothing of the drag's in it to forget.
-    if (touchesLayout) {
-        _skinTopologies.Clear();
-    }
-    // The same rule for the blend sample shapes, which are the other cache a
-    // drag must not pay to rebuild: see _OverridesReachBlendShapes.
+    // The same rule for the blend sample shapes: see
+    // _OverridesReachBlendShapes.
     if (touchesShapes) {
         _blendSampleShapes.Clear();
     }
@@ -748,9 +696,6 @@ RigExecRigEvaluator::_SetUpstreamAdmitted(
     _upstreamValues.clear();
     for (const RigExecValueOverride &o : _upstreamAdmitted) {
         _upstreamValues[o.prim.AppendProperty(o.attribute)] = o.value;
-    }
-    if (_OverridesReachSkinLayout(moved)) {
-        _skinTopologies.Clear();
     }
     if (_OverridesReachBlendShapes(moved)) {
         _blendSampleShapes.Clear();

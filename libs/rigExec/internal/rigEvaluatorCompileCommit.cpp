@@ -499,12 +499,9 @@ RigExecRigEvaluator::_CompilePublish(_CompileAttempt &attempt)
     _nativePhaseCheckpoints = std::move(newPhaseCheckpoints);
     _graphChains = std::move(newGraphChains);
     _graphDerivedChains = std::move(newGraphDerivedChains);
-    // Both caches below are keyed by nothing but a path, so the compiled rig they
-    // belong to has to be stated by emptying them when it ends: the
-    // influence table a layout was range-checked against and the base points
-    // a source holds are both things a recompile can have changed.
-    _skinTopologies.Clear();
-    _rigState.skinLayoutInputsValid = false;
+    // The cache below is keyed by nothing but a path, so the compiled rig it
+    // belongs to has to be stated by emptying it when it ends: the base
+    // points a source holds are something a recompile can have changed.
     _blendSampleShapes.Clear();
     _rigState.blendSampleSourcesValid = false;
     // Derived results are keyed by target like the live graphs, and the

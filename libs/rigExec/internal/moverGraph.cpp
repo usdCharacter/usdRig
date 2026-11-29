@@ -580,47 +580,13 @@ _RecordedToken(const UsdPrim &prim, const TfToken &name,
 
 } // namespace
 
-std::shared_ptr<const RigExecSkinTopology>
-RigExecSkinTopologyCache::Resolve(
-    const SdfPath &mover,
-    const std::function<bool(RigExecSkinTopology *)> &build)
-{
-    // Held across the build as well as the lookup: concurrent chain tasks
-    // would otherwise insert into the same map at once, and building the
-    // same layout twice would only waste the read.
-    std::lock_guard<std::mutex> lock(_mutex);
-    const auto found = _entries.find(mover);
-    if (found != _entries.end()) {
-        // Including a remembered refusal, which is a null entry.
-        return found->second;
-    }
-    auto built = std::make_shared<RigExecSkinTopology>();
-    if (!build(built.get())) {
-        _entries.emplace(mover, nullptr);
-        return nullptr;
-    }
-    // The layout this mover had before the last Clear(). If the fresh read
-    // produced the same arrays -- which is what an edit anywhere else on the
-    // stage produces -- hand back the SAME pointer, so the mover's packet
-    // still compares equal and the per-point kernel does not re-run for a
-    // binding that did not move. One array compare per notice, against one
-    // kernel pass per notice.
-    const auto candidate = _candidates.find(mover);
-    if (candidate != _candidates.end() && candidate->second &&
-        *candidate->second == *built) {
-        return _entries.emplace(mover, candidate->second).first->second;
-    }
-    return _entries.emplace(mover, std::move(built)).first->second;
-}
-
 std::shared_ptr<const RigExecBlendSampleLayout>
 RigExecBlendSampleCache::Resolve(
     const SdfPath &sample,
     const std::function<bool(RigExecBlendSampleLayout *)> &build)
 {
-    // Held across the build as well as the lookup, exactly as the skin
-    // topology cache does: concurrent chain tasks would otherwise insert
-    // into the same map at once.
+    // Held across the build as well as the lookup: concurrent chain tasks
+    // would otherwise insert into the same map at once.
     std::lock_guard<std::mutex> lock(_mutex);
     const auto found = _entries.find(sample);
     if (found != _entries.end()) {

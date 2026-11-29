@@ -519,74 +519,9 @@ private:
     RigExecStaticInputCache *_cache = nullptr;
 };
 
-/// Per-compiled rig skin layouts, keyed by the mover that owns them.
-///
-/// The expensive half of the operation depends only on the layout, and the
-/// layout is what a compiled rig IS. Here that half is reading two megabyte-scale
-/// arrays off the stage and range-checking every element of them.
-///
-/// Owned by the evaluator, never a static: a cache that outlives the
-/// evaluator outlives the stage it read, and a weight-paint edit has to be
-/// able to throw it away. Clear() is what a change notice calls.
-///
-/// Resolve() is safe to call from several chain tasks at once, because the
-/// chain walk runs independent chains concurrently and every skinned chain
-/// asks here. The lock decides nothing: a layout is a pure function of the
-/// mover's authored arrays, so whichever task happens to build it builds the
-/// same one, and after the first frame of a compiled rig every call is a hit.
-class RigExecSkinTopologyCache {
-public:
-    /// The layout for \p mover, calling \p build on a miss. \p build fills
-    /// a fresh topology; whatever it produces -- validated or not -- is what
-    /// this compiled rig uses, so a rejected layout is not re-read every frame
-    /// either.
-    ///
-    /// \p build returns false to REFUSE the cache for this mover: the layout
-    /// can move within the compiled rig after all, and the caller must read it per
-    /// frame instead. The refusal is remembered exactly as a layout is, so
-    /// the question costs one answer per notice and not one per frame; a
-    /// refused mover answers null until the next Clear().
-    std::shared_ptr<const RigExecSkinTopology>
-    Resolve(const SdfPath &mover,
-            const std::function<bool(RigExecSkinTopology *)> &build);
-
-    void Clear()
-    {
-        std::lock_guard<std::mutex> lock(_mutex);
-        // Dropped as ANSWERS, kept as candidates. Every notice clears this
-        // cache, including the overwhelming majority that touched no
-        // layout; handing back a fresh pointer for arrays that compare equal
-        // would make the mover's packet compare unequal and re-run the
-        // whole per-point kernel for a binding that did not move. Resolve
-        // pays one array compare per notice to avoid that, instead of the
-        // kernel once per notice.
-        for (auto &[mover, topology] : _entries) {
-            if (topology) {
-                _candidates[mover] = std::move(topology);
-            }
-        }
-        _entries.clear();
-    }
-    size_t GetSize() const
-    {
-        std::lock_guard<std::mutex> lock(_mutex);
-        return _entries.size();
-    }
-
-private:
-    mutable std::mutex _mutex;
-    /// A present entry holding null is a remembered refusal.
-    std::map<SdfPath, std::shared_ptr<const RigExecSkinTopology>> _entries;
-    /// The last layout each mover had, from before the most recent Clear(),
-    /// so an unchanged binding can keep its pointer. Never an answer: only
-    /// something a freshly read layout is compared against.
-    std::map<SdfPath, std::shared_ptr<const RigExecSkinTopology>> _candidates;
-};
-
 /// Per-compiled rig blend sample shapes, keyed by the sample prim that owns them.
 ///
-/// Peer of RigExecSkinTopologyCache, and there for the same reason, but the
-/// arithmetic is starker here. A dense blend sample's full points array is
+/// A dense blend sample's full points array is
 /// read and copied off the stage once per sample per frame whether its
 /// channel sits at 0 or at 1, so a rig with many correctives pays for all
 /// of them with the rig standing at REST. Resolving the shape
@@ -617,8 +552,7 @@ public:
     void Clear()
     {
         std::lock_guard<std::mutex> lock(_mutex);
-        // Dropped as ANSWERS, kept as candidates -- see
-        // RigExecSkinTopologyCache::Clear for why handing back a fresh
+        // Dropped as ANSWERS, kept as candidates: handing back a fresh
         // pointer for arrays that compare equal is worse than one array
         // compare per notice.
         for (auto &[sample, layout] : _entries) {

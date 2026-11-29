@@ -1449,34 +1449,8 @@ private:
         std::map<SdfPath, std::set<SdfPath>> *checkpoints,
         _CompileFailure *failure);
 
-    /// Per-compiled rig skin layouts, keyed by mover path.
-    ///
-    /// This is compiled rig state, not a value, and must not outlive the evaluator
-    /// that read the stage it came from. Cleared by a change notice that reaches a
-    /// layout input (_ClearValueCaches), by an interactive-override change
-    /// that can reach one, and by the commit of a new compiled rig.
-    RigExecSkinTopologyCache _skinTopologies;
-    /// Every property whose value can reach a cached skin layout: each skin
-    /// mover's layout attributes, plus every attribute upstream of one of
-    /// them along the authored connection chain the layout is read through.
-    ///
-    /// An interactive override drops the layouts only when it names one of
-    /// these (SetInteractiveOverrides). Rebuilt lazily and invalidated
-    /// exactly where the cache itself is, so the two can never disagree
-    /// about which compiled rig's connections they describe.
-    mutable std::set<SdfPath> _skinLayoutInputs;
-    /// Fills _skinLayoutInputs from the standing mover order.
-    void _ResolveSkinLayoutInputs() const;
-    /// Whether any override in \p overrides can change a cached skin layout.
-    ///
-    /// Conservative in the direction of YES: a computation override, which
-    /// names no property to compare, and a rig whose movers have not been
-    /// resolved yet both answer true. The cost of a wrong yes is one
-    /// re-read; the cost of a wrong no is a stale deformation.
-    bool _OverridesReachSkinLayout(
-        const std::vector<RigExecValueOverride> &overrides) const;
     /// Per-compiled rig blend sample shapes, keyed by the RigExecBlendSample prim.
-    /// Same lifetime as _skinTopologies above; a notice drops a shape only
+    /// Compiled rig state; a notice drops a shape only
     /// where it reaches the sample, its blend shape or the points its
     /// layout was checked against (_BlendSampleSources).
     RigExecBlendSampleCache _blendSampleShapes;
@@ -1931,8 +1905,6 @@ private:
         /// Consumed by the owning-thread compiled rig settle before the graph
         /// reads captured rest facts. A failed refresh leaves it set.
         bool restFramesStale = false;
-        /// Whether _skinLayoutInputs describes the standing mover order.
-        mutable bool skinLayoutInputsValid = false;
         /// Whether _blendSampleSources describes the standing chains.
         bool blendSampleSourcesValid = false;
         /// The last notice's disposition and patched paths. Written by the

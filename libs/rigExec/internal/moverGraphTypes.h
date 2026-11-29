@@ -29,7 +29,6 @@ struct RigExecWeightPacket;
 struct RigExecPointFrameArray;
 struct RigExecSkinTopology;
 struct RigExecVertexNormalsTopology;
-class RigExecSkinTopologyCache;
 class RigExecResolvedInputs;
 
 /// The operation a revision performs. One node type per operation and value

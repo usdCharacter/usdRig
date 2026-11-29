@@ -271,9 +271,6 @@ RigExecFrozenPurityAudit()
          RigExecFrozenPurity::LiveOnly,
          "single-threaded or notice-invalidated live state (THREAD rule); "
          "workers use sampled values and held bindings, never the caches"},
-        {"RigExecSkinTopologyCache", RigExecFrozenPurity::LiveOnly,
-         "dynamic only; baked and frozen skins take their layouts from "
-         "Build"},
         {"calibration/timing frame counters (program framesSeen fields)",
          RigExecFrozenPurity::LiveOnly,
          "per-program diagnostic counters the owning Run epilogue counts; "
