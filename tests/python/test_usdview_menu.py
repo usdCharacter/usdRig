@@ -9,6 +9,12 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
+import rigexec_test_env
+
+rigexec_test_env.ScrubForeignPxrFinders(
+    os.environ.get("RIGEXEC_USD_INSTALL") or
+    str(Path(__file__).resolve().parents[3] / "usd-install"))
+
 from pxr import Plug
 from pxr.Usdviewq.plugin import (PluginContainerTfType, PluginRegistry,
                                  PluginUIBuilder)
@@ -37,6 +43,13 @@ def _labels(menu):
     return [action.text() for action in menu.actions()]
 
 
+def _bash_path(path):
+    text = Path(path).as_posix()
+    if os.name == "nt" and text[1:2] == ":":
+        text = "/" + text[0].lower() + text[2:]
+    return text
+
+
 class CheckoutStartupTest(unittest.TestCase):
     def test_build_selection_at_python_startup(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -53,8 +66,9 @@ class CheckoutStartupTest(unittest.TestCase):
                 probe.parent.mkdir(parents=True)
                 probe.write_text("", encoding="utf-8")
 
-            env = dict(os.environ, RIG=str(checkout), PY=sys.executable,
-                       USD=os.environ["RIGEXEC_USD_INSTALL"], PYTHONPATH="",
+            env = dict(os.environ, RIG=_bash_path(checkout), PY=sys.executable,
+                       USD=_bash_path(os.environ["RIGEXEC_USD_INSTALL"]),
+                       PYTHONPATH="",
                        PXR_PLUGINPATH_NAME="")
             for setting, expected in ((selected, selected), (None, default),
                                       ("", default)):
@@ -64,7 +78,7 @@ class CheckoutStartupTest(unittest.TestCase):
                     else:
                         env["RIGEXEC_BUILD_DIR"] = setting
                     result = subprocess.run(
-                        ["bash", "-ec", 'source "$1"; exec "$PY" -c "$2" "$3"',
+                        [shutil.which("bash"), "-ec", 'source "$1"; exec "$PY" -c "$2" "$3"',
                          "checkout-python", str(_ROOT / "bin" / "_env.sh"),
                          "import sys; from pathlib import Path; "
                          "import rigexec_startup_probe; "
@@ -151,16 +165,24 @@ class MenuTest(unittest.TestCase):
         add(self.builder, "Viewport", self._command("Low"), 5)
         add(self.builder, "Animation Editors", self._command("Editor"), 20)
         self.assertEqual(_labels(menu), ["Low", "First", "Raw", "Tie", "Last"])
-        top = self.window.menuBar().actions()[0].menu()
+        top = host._qMenu
         self.assertEqual(_labels(top),
                          ["Viewport", "Unknown", "General Editors", "Animation Editors"])
-        self.assertEqual(_labels(top.actions()[-1].menu()), ["Host", "Editor"])
+        animation = next(child for child in top.children()
+                         if isinstance(child, QtWidgets.QMenu) and
+                         child.title() == "Animation Editors")
+        self.assertEqual(_labels(animation), ["Host", "Editor"])
 
 
 def _check_discovery(selected):
     types = Plug.Registry.GetAllDerivedTypes(PluginContainerTfType)
     found = {entry.typeName: entry for entry in types}
-    assert set(found) == {_TYPES[name] for name in selected}, found
+    ours = set(_TYPES.values())
+    plugin_root = _ROOT / "plugin"
+    for name in set(found) - ours:
+        origin = Path(Plug.Registry().GetPluginForType(found[name]).path)
+        assert plugin_root not in origin.resolve().parents, (name, origin)
+    assert set(found) & ours == {_TYPES[name] for name in selected}, found
     expected = {}
     if "rigExecUsdview" in selected:
         expected.update({"Viewport": _VIEWPORT, "General Editors": _GENERAL})
@@ -183,10 +205,13 @@ def _check_discovery(selected):
                 container.configureView(case.registry, case.builder)
             bar = case.window.menuBar()
             case.assertEqual(_labels(bar), ["RigExec"], order)
-            submenus = bar.actions()[0].menu().actions()
-            case.assertEqual([action.text() for action in submenus], list(expected), order)
-            for action in submenus:
-                case.assertEqual(_labels(action.menu()), expected[action.text()], order)
+            top = case.builder.findOrCreateMenu("RigExec")._qMenu
+            titles = _labels(top)
+            case.assertEqual(titles, list(expected), order)
+            children = {child.title(): child for child in top.children()
+                        if isinstance(child, QtWidgets.QMenu)}
+            for title in titles:
+                case.assertEqual(_labels(children[title]), expected[title], order)
 
 
 if __name__ == "__main__":
