@@ -1027,21 +1027,13 @@ ReadSkinLayoutAtBuild(const RigExecBakedProgramImpl::GeomRevision &revision,
            indices->size() % size_t(*elementSize) == 0;
 }
 
-/// Keys a Range skin's chunks at its chain's group bounds: chunk g is group
-/// g, keyed by the union of its vertices' joint indices (zero-weight slots
-/// included), the indices kept as the op's constant. False, leaving the
-/// revision as it was, when the layout cannot be cut.
-bool
+void
 KeySkinGroups(RigExecBakedProgramImpl::GeomRevision *revision,
               const std::vector<int> &bounds)
 {
     using GeomChunk = RigExecBakedProgramImpl::GeomChunk;
-    VtIntArray indices;
-    int elementSize = 1;
-    if (bounds.size() < 2 ||
-        !ReadSkinLayoutAtBuild(*revision, &indices, &elementSize)) {
-        return false;
-    }
+    const VtIntArray indices = revision->partitionIndices;
+    const int elementSize = revision->partitionElementSize;
     const size_t slots = size_t(elementSize);
     const size_t layoutPoints = indices.size() / slots;
     const size_t influences = revision->influenceSlots.size();
@@ -1055,7 +1047,6 @@ KeySkinGroups(RigExecBakedProgramImpl::GeomRevision *revision,
         for (size_t point = size_t(chunk.begin); point < end; ++point) {
             for (size_t slot = 0; slot < slots; ++slot) {
                 const int index = indices.cdata()[point * slots + slot];
-                // An index outside the table fails the skin op.
                 if (index < 0 || size_t(index) >= influences ||
                     claimed[size_t(index)]) {
                     continue;
@@ -1073,8 +1064,6 @@ KeySkinGroups(RigExecBakedProgramImpl::GeomRevision *revision,
     }
     revision->chunks = std::move(chunks);
     revision->chunked = true;
-    revision->partitionIndices = indices;
-    revision->partitionElementSize = elementSize;
     revision->partitionIndexCount = indices.size();
     revision->partitionPointCount = layoutPoints;
     revision->partitionCandidates = revision->chunks.size();
@@ -1092,7 +1081,6 @@ KeySkinGroups(RigExecBakedProgramImpl::GeomRevision *revision,
     revision->partitionProducerMin = std::max(0, producerMin);
     revision->partitionProducerMax = producerMax;
     revision->partitionDistinctReads = distinct.size();
-    return true;
 }
 
 bool
@@ -1199,6 +1187,8 @@ ClassifyRevision(const RoleReads &reads,
                 pinned->push_back(leaves.decl.keys[size_t(k)].path);
             }
         }
+        revision->partitionIndices = indices;
+        revision->partitionElementSize = elementSize;
         return true;
     }
     case RigExecRevisionOp::Smooth: {
@@ -1816,13 +1806,8 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         RigExecBakedProgramImpl::GeomRevision &revision = chain->revisions[r];
         revision.groupWritten.assign(groups, 1);
         const bool skin = revision.op == RigExecRevisionOp::Skin;
-        if (skin && !revision.opWhole &&
-            !KeySkinGroups(&revision, chain->groupBounds)) {
-            // Unreachable: the classification read the same layout.
-            revision.opWhole = true;
-            revision.pins.clear();
-            pinned[r].clear();
-        }
+        if (skin && !revision.opWhole)
+            KeySkinGroups(&revision, chain->groupBounds);
         if (skin && revision.opWhole) {
             revision.opSkin = true;
         } else if (skin) {
