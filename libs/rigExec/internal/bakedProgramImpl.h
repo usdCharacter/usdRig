@@ -4661,7 +4661,7 @@ VtValue RigExecBakedResolvePathLeaf(const RigExecBakedProgramImpl &,
 /// Revision \p id's inputs:enabled, inputs:defaultWeight and whether its
 /// rigExec:weightBlend is radial, as its packet assembly reads them this run.
 /// The RevisionLeaf lookup \p lookup (index \p index) past Radial: an input
-/// of revision lookup.object read as RigExecAssembleFromLeaves reads it, an
+/// of revision lookup.object read as its declared leaf, an
 /// array lent from B.revisionLeafHold[index] or the chain's base. A live
 /// cage read through a declared phase reads what its point binding resolves
 /// to, appending the binding's miss line to \p lines when it resolves to

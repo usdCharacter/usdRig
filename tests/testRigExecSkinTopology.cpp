@@ -1084,25 +1084,6 @@ FoldLayoutFields(Fnv *f, const Revision &revision)
     }
 }
 
-// What a fresh evaluator layout cache answers for \p revision at \p time:
-// the independent scalar reference's layout, which the adopted one must equal.
-std::shared_ptr<const RigExecSkinTopology>
-CacheReference(const RigExecBakedProgramImpl &B, const Revision &revision,
-               UsdTimeCode time)
-{
-    RigExecSkinTopologyCache cache;
-    return RigExecResolveSkinTopology(revision.moverPrim,
-                                      revision.influenceSlots.size(), time,
-                                      B.resolvedInputs, &cache);
-}
-
-bool
-SameLayout(const std::shared_ptr<const RigExecSkinTopology> &a,
-           const std::shared_ptr<const RigExecSkinTopology> &b)
-{
-    return (!a && !b) || (a && b && *a == *b);
-}
-
 struct LayoutCase {
     std::string name;
     std::string path;
@@ -1189,13 +1170,6 @@ CheckLayoutFields(const std::string &what, const UsdStageRefPtr &stage,
                                 at.c_str());
                 }
                 return;
-            }
-            if (ran && haveBase &&
-                !SameLayout(revision.topology,
-                            CacheReference(B, revision, time))) {
-                ++violations;
-                std::printf("FAIL %s: the layout differs from the cache's\n",
-                            at.c_str());
             }
             layouts += ran && revision.topology ? 1 : 0;
             if (!revision.chunked || !revision.topology) {

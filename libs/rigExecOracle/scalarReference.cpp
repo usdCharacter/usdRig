@@ -33,7 +33,7 @@ RigExecScalarChainReference(
 {
     // The oracle resolves a read phase ITSELF, from the authored metadata,
     // and reads the same recorded snapshots. That keeps it independent of
-    // RigExecResolveRevisionBinding and RigExecAssembleParameters -- which is
+    // RigExecResolveRevisionBinding and the ops' packet reads -- which is
     // what makes parity a real check -- while sharing the authored INTENT,
     // which it must, or the two paths are evaluating different rigs.
 

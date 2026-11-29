@@ -1,11 +1,8 @@
 // RigExecSkinMover: everything about the skin mover.
 // A skin mover deforms points by a weighted blend of influence-provider
-// matrices, classic-linear or dual-quaternion. The skin mover has no
-// exec-side computation: its packet is assembled directly by
-// RigExecAssembleSkinParameters (see moverGraph.cpp), which the revision
-// application calls. This TU owns its revision binder, its compile
-// validator, and its parity-oracle branch, and registers the row that
-// points at them.
+// matrices, classic-linear or dual-quaternion. This TU owns its revision
+// binder, its compile validator, and its parity-oracle branch, and registers
+// the row that points at them.
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/api/moverRegistry.h"
 
@@ -240,9 +237,8 @@ _OracleSkinMover(const rigExec::RigExecMoverOracleContext &ctx)
     std::vector<std::string> *diagnostics = ctx.diagnostics;
     VtVec3fArray &points = *ctx.points;
     // p' = (1 - sum_k w_k) p + sum_k w_k T_k p per point, in double,
-    // read straight off the stage: independent of
-    // RigExecAssembleSkinParameters and of the SIMD kernel on
-    // purpose, so parity is a real check.
+    // read straight off the stage: independent of the skin op and its
+    // SIMD kernel on purpose, so parity is a real check.
     SdfPathVector influences;
     if (rigExec::RigExecOracleRelationship rel =
             prim.GetRelationship(_oracleToken0)) {
@@ -444,10 +440,9 @@ _MakeHandler()
     handler.customTargetValidation = true;
     handler.frameRelationships = {rigExec::SchemaAttrText::rigExecInfluences};
     handler.transformRelationship = rigExec::SchemaAttrText::rigExecInfluences;
-    // The four the layout is assembled from: the two arrays and the
-    // element size RigExecResolveSkinTopology reads, and the method
-    // RigExecAssembleSkinParameters reads beside them. inputs:enabled and
-    // inputs:defaultWeight are excluded: read per frame.
+    // The four the layout is built from: the two arrays, the element size
+    // and the method. inputs:enabled and inputs:defaultWeight are excluded:
+    // read per frame.
     handler.layoutAttributes = {
         _skinTokens->jointIndices, _skinTokens->jointWeights,
         _skinTokens->elementSize, _skinTokens->skinningMethod};

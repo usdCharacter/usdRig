@@ -3321,7 +3321,7 @@ _RecordFile(bool solver = false)
     return f;
 }
 
-/// The evaluator's layout rules (RigExecResolveSkinTopology), from their
+/// The evaluator's layout rules (RigExecBuildSkinTopology), from their
 /// definition: rows of an element size of at least 1, at least one
 /// influence, every index in [0, influenceCount) and every weight finite
 /// and not negative.

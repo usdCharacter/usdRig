@@ -59,27 +59,10 @@ template <class Point> struct RigExecSparseWalkMemo;
 bool RigExecResolveReadPhase(const UsdObject &property, RigExecReadPhase *phase,
                              std::string *error);
 
-/// The compiled rig skin layout of \p moverPrim, through \p cache.
-///
-/// The one call a dynamic frame makes that takes a lock
-/// (RigExecSkinTopologyCache's, held across the build). A null return is the
-/// cache's remembered REFUSAL: the layout can move within the compiled rig, so the
-/// packet must read the arrays per frame. The baked program and its frozen
-/// jobs never call it.
-std::shared_ptr<const RigExecSkinTopology> RigExecResolveSkinTopology(
-    const UsdPrim &moverPrim, size_t influenceCount, UsdTimeCode time,
-    const RigExecResolvedInputs *resolved, RigExecSkinTopologyCache *cache);
-
-/// Whether \p moverPrim's skin layout is compiled rig state: none of
-/// rigExec:jointIndices, rigExec:jointWeights and rigExec:elementSize might
-/// vary with time or has an authored connection. The question
-/// RigExecResolveSkinTopology asks wherever the cache is refilled. Reads the
-/// stage: owning thread only.
-bool RigExecSkinLayoutIsFixed(const UsdPrim &moverPrim);
-
-/// RigExecSkinLayoutIsFixed asked of rigExec:jointIndices and
-/// rigExec:elementSize only, whose authored edits rebuild the program, so a
-/// program asks it once, at Build. Owning thread only.
+/// Whether none of \p moverPrim's rigExec:jointIndices and
+/// rigExec:elementSize might vary with time or has an authored connection.
+/// Their authored edits rebuild the program, so a program asks it once, at
+/// Build. Owning thread only.
 bool RigExecSkinLayoutTopologyIsFixed(const UsdPrim &moverPrim);
 
 /// Fills \p topology from a skin layout's arrays and element size against an
@@ -107,44 +90,8 @@ RigExecRevisionBinding RigExecResolveRevisionBinding(
 std::optional<RigExecRevisionOp>
 RigExecRevisionOpForSchema(const TfToken &schemaType, const TfToken &curveMode);
 
-/// Assembles a matrix mover's parameter packet.
-///
-/// \p transform and \p weights are the already-evaluated results of the
-/// providers named by the revision binding. A null transform fails the
-/// application. Null weights mean no object is bound, so the assembler reads
-/// inputs:defaultWeight and synthesizes the common constant envelope.
-/// The kind token an assembled packet carries for op (the table the
-/// revision guard and kernel entry read).
+/// The kind token a packet carries for op.
 const TfToken &RigExecRevisionKindToken(RigExecRevisionOp op);
-
-RigExecMoverParameters RigExecAssembleMatrixParameters(
-    const UsdPrim &moverPrim, const GfMatrix4d *transform,
-    const RigExecWeightPacket *weights,
-    UsdTimeCode time = UsdTimeCode::Default(),
-    const RigExecResolvedInputs *resolved = nullptr);
-
-/// Assembles a skin mover's parameter packet.
-///
-/// \p influenceTransforms are the already-evaluated computeMatrix results of
-/// the providers named by rigExec:influences, in that order; null fails the
-/// application. The per-point layout (rigExec:jointIndices, jointWeights,
-/// elementSize) and the method token are static reads off the mover prim at
-/// \p time -- unless \p topologyCache is given, in which case the layout is
-/// resolved through it once per rig compilation and carried in the packet by handle.
-/// The caller passes a cache only when Compile established that the layout
-/// cannot change within the compiled rig. The packet is valid only when the layout
-/// indexes the influence table in range with finite non-negative weights, so
-/// the kernel never has to guard an element; the point-count half of the
-/// check happens in the kernel, which is the first place the count is known.
-RigExecMoverParameters RigExecAssembleSkinParameters(
-    const UsdPrim &moverPrim,
-    const std::vector<GfMatrix4d> *influenceTransforms,
-    const RigExecWeightPacket *weights,
-    UsdTimeCode time = UsdTimeCode::Default(),
-    const RigExecResolvedInputs *resolved = nullptr,
-    RigExecSkinTopologyCache *topologyCache = nullptr,
-    const std::shared_ptr<const RigExecSkinTopology> *resolvedTopology =
-        nullptr);
 
 /// Derives a mover's status from its packet: disabled and failed
 /// movers both pass their preceding revision through, and a failure records the
@@ -476,10 +423,6 @@ void RigExecReadProjectorTarget(const UsdPrim &projectorPrim,
 /// revision, and each channel's weight is clamped to [0, lastActivation] then
 /// interpolated between the bracketing samples.
 ///
-/// Shared by the mover-owned computeMoverParameters kernel and by
-/// RigExecRigEvaluator, which assembles the same packet from tapped channels
-/// with no derived stage. One definition, so the two cannot drift.
-///
 /// Returns false on a structural error -- a channel with no samples, a
 /// non-finite, non-positive or repeated activation, or a sample whose
 /// point count disagrees with \p base -- which fails the mover atomically
@@ -491,20 +434,6 @@ bool RigExecSumBlendChannels(const std::vector<RigExecBlendChannel> &channels,
                              const GfVec3f *base, size_t baseCount,
                              std::vector<GfVec3f> *deltas);
 
-/// Assembles any revision's parameter packet without a derived stage.
-///
-/// Static inputs
-/// (strength, divisions, mode, topology, cage and bind arrays) are read from the
-/// authored stage through \p binding; dynamic ones arrive in \p values.
-/// \p time is the evaluation time for every static scene read the packet
-/// needs (cage, surface, topology, bind coords, strength, enable); passing
-/// anything but the evaluation time diverges on animated input.
-RigExecMoverParameters
-RigExecAssembleParameters(const UsdPrim &moverPrim, RigExecRevisionOp op,
-                          const RigExecRevisionBinding &binding,
-                          const RigExecProviderValues &values,
-                          UsdTimeCode time = UsdTimeCode::Default());
-
 /// Whether \p role reads topology, which is compiled rig state: a skin's
 /// jointIndices and elementSize, a mesh's face counts and indices, a
 /// lattice's divisions, a wire curve's order and knots, a delta mush's
@@ -514,10 +443,7 @@ RigExecAssembleParameters(const UsdPrim &moverPrim, RigExecRevisionOp op,
 /// on one of its hops, or a rebind.
 bool RigExecRevisionLeafRoleIsTopology(RigExecRevisionLeafRole role);
 
-/// Whether RigExecAssembleFromLeaves covers \p op: every operation. A
-/// projector's matrix targets read through
-/// RigExecReadProjectorTargetFromLeaves, and an external mover is assembled
-/// by its op binder.
+/// Whether \p op's leaves are declared (every operation).
 bool RigExecRevisionOpAssemblesFromLeaves(RigExecRevisionOp op);
 
 /// Whether the baked program runs \p op in a point chain, or with
@@ -528,7 +454,7 @@ bool RigExecRevisionOpBakes(RigExecRevisionOp op, bool derived);
 /// \p derived in a derived chain (RigExecCanFreezeProgram).
 bool RigExecRevisionOpFreezes(RigExecRevisionOp op, bool derived);
 
-/// Declares every read RigExecAssembleParameters can make for \p op on the
+/// Declares every read a packet of \p op can make on the
 /// mover at \p moverPath -- a superset of what one call reads, whichever
 /// branch its values take -- with the read site's flavour, time policy and
 /// fallback. Declares nothing when \p op is not covered. Stage-free.
@@ -537,8 +463,8 @@ void RigExecDeclareRevisionLeaves(RigExecRevisionOp op,
                                   const RigExecRevisionBinding &binding,
                                   RigExecRevisionLeafDecl *decl);
 
-/// Declares the three reads of the skin mover at \p moverPath's layout, as
-/// RigExecResolveSkinTopology makes them: rigExec:jointIndices and
+/// Declares the three reads of the skin mover at \p moverPath's layout:
+/// rigExec:jointIndices and
 /// rigExec:jointWeights through the overlay at their exact paths then raw,
 /// and rigExec:elementSize resolved then raw, over 1 (roles JointIndices,
 /// JointWeights and ElementSize). `assembles` stays false. Stage-free.
@@ -566,15 +492,6 @@ VtValue RigExecSampleRevisionLeaf(
 void RigExecRevisionLeafHops(const RigExecRevisionLeafKey &key,
                              const UsdAttribute &attribute,
                              std::vector<SdfPath> *hops, bool *varying);
-
-/// RigExecAssembleParameters for a covered operation, from sampled leaves:
-/// the same arms, gates and order, with every stage read replaced by its
-/// leaf. Reads no stage, takes no lock and builds no token from text.
-/// \p values carries the provider values as for the stage assembler; its
-/// `resolved` and `skinTopologyCache` are not read.
-RigExecMoverParameters RigExecAssembleFromLeaves(
-    RigExecRevisionOp op, const RigExecRevisionBinding &binding,
-    const RigExecRevisionLeafView &leaves, const RigExecProviderValues &values);
 
 /// RigExecReadProjectorTarget over sampled leaves: the same reads, each
 /// answered by its leaf. The caller holds a valid projector prim (the

@@ -249,12 +249,8 @@ struct RigExecRevisionBinding {
     bool operator==(const RigExecRevisionBinding &o) const;
 };
 
-/// Provider results a revision needs that only evaluation can supply.
-///
-/// Everything else an assembler needs is a static read off the authored stage
-/// through the revision binding. These are the dynamic ones: results of
-/// computations on authored prims, pulled through a tap set on that same stage.
-/// A null/empty member means the provider produced nothing and normally fails
+/// Provider results a mover's payload needs that only evaluation can supply:
+/// results of computations on authored prims. A null/empty member means the provider produced nothing and normally fails
 /// the application rather than substituting a default. Exception: null
 /// weights = none bound; inputs:defaultWeight applies.
 struct RigExecProviderValues {
@@ -291,32 +287,6 @@ struct RigExecProviderValues {
         else
             out->clear();
     }
-    /// Summed channel deltas. Mutable so a caller that lends them
-    /// (`lendBlendDeltas`) gives them up through the const assembler input.
-    mutable std::vector<GfVec3f> blendDeltas;
-    /// Cache for a skin mover's compiled rig per-point layout. Null re-reads
-    /// and re-validates the arrays every call, which is what a layout that
-    /// is animated, connected, or written by a property chain requires.
-    RigExecSkinTopologyCache *skinTopologyCache = nullptr;
-    /// A layout the CALLER already resolved, for a caller that may not take
-    /// the cache's lock where it assembles. Set -- even to a shared_ptr
-    /// holding null, which is a remembered refusal -- it is used and
-    /// `skinTopologyCache` is not consulted at all.
-    const std::shared_ptr<const RigExecSkinTopology> *skinTopology = nullptr;
-    /// Values already resolved this generation, preferred by every static
-    /// read the assembler makes. Null reads the stage throughout, which is
-    /// what a rig with no property chains wants and what a test may pass.
-    const RigExecResolvedInputs *resolved = nullptr;
-    /// The admitted upstream values by path, or null. Authored-level, so
-    /// an array read that bypasses `resolved` (a lattice's or a wire's rest
-    /// data at Default) still answers from it before the stage.
-    const std::map<SdfPath, VtValue> *upstream = nullptr;
-    /// When true the BlendShape arm swaps `blendDeltas` into the packet
-    /// instead of copying them (the caller gives them up).
-    bool lendBlendDeltas = false;
-    /// When true the consumer sums the channels itself: the BlendShape arm
-    /// then accepts a packet without `blendDeltas`.
-    bool blendFromChannels = false;
 };
 
 /// The provider frames a surface projector reads, as ASSET frames: each
@@ -387,8 +357,7 @@ enum class RigExecRevisionLeafFlavour : uint8_t {
     Present,
 };
 
-/// The reads RigExecAssembleFromLeaves takes, one per read site of
-/// RigExecAssembleParameters for the operations it covers.
+/// The reads a revision's packet takes, one per read site.
 enum class RigExecRevisionLeafRole : uint8_t {
     Enabled,
     DefaultWeight,
@@ -496,7 +465,7 @@ struct RigExecRevisionLeafDecl {
     /// The first of a ShaderDials target's dials, one key per
     /// binding.shaderDials entry in its order, or -1.
     int dialBegin = -1;
-    /// RigExecAssembleFromLeaves covers the operation.
+    /// The operation's leaves are declared.
     bool assembles = false;
 
     RigExecRevisionLeafDecl()
@@ -514,7 +483,7 @@ struct RigExecRevisionLeafDecl {
     }
 };
 
-/// Sampled revision leaves as RigExecAssembleFromLeaves reads them.
+/// Sampled revision leaves.
 struct RigExecRevisionLeafView {
     const RigExecRevisionLeafDecl *decl = nullptr;
     /// One value per key of \p decl.

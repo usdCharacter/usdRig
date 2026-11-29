@@ -3,8 +3,7 @@
 //
 // RunStepBody (bakedSchedule.cpp), shared by native and frozen execution,
 // mark the running thread for the length of the body. The read funnels --
-// RigExecBakedRead, RigExecResolvedInputs::GetAttribute,
-// RigExecAssembleParameters, RigExecResolveSkinTopology and
+// RigExecBakedRead, RigExecResolvedInputs::GetAttribute and
 // RigExecRigEvaluator::_FrameFromXformRelativeToAsset -- start with
 // RIGEXEC_PURITY_CHECK(), which reports a read made under the mark.
 //
