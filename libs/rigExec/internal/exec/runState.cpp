@@ -109,6 +109,13 @@ RigExecRunState::ViewFrame(std::string *error) const
 }
 
 void
+RigExecRunState::PublishHostFrame(bool ok, const std::string &failure)
+{
+    _AssertOwner();
+    _data->run.PublishHostFrame(ok, failure);
+}
+
+void
 RigExecRunState::TrimPublished()
 {
     _AssertOwner();

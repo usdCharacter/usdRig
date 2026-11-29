@@ -3906,6 +3906,57 @@ TestCloneSharesPublished()
     CHECK(SameFloats(kept.As<Floats>(FloatsType())->v, RefScale(other.v, one)));
 }
 
+void
+TestPublishHostFrame()
+{
+    RigExecRigDescBuilder b;
+    const RigExecNodeId scale = b.AddOp(RScale());
+    const RigExecInputId in = b.BindInput(scale, RScaleIn());
+    const RigExecInputId factor = b.BindInput(scale, RScaleFactor());
+    const RigExecOutputId out = b.BindOutput(scale, RScaleOut());
+    std::string error;
+    auto desc = b.Build(&error);
+    RigExecCompileOptions options;
+    options.hostOrder = true;
+    auto program = RigExecCompile(*desc, options, &error);
+    CHECK(program);
+    if (!program)
+        return;
+    const float one = 1.5f;
+    const int cut[2] = {0, 100};
+    auto state = RigExecRunState::Create(program);
+    Floats held{RangeInput(100, 0, 1)};
+    CHECK(state->PointInput(in, &held));
+    CHECK(state->PointInput(factor, &one));
+    const auto run = [&]() {
+        CHECK(state->RunChainHead(0, cut, 1, &error));
+        CHECK(state->RunChainRange(0, 0, 0, &error));
+    };
+    run();
+    state->PublishHostFrame(true);
+    RigExecFrameView first = state->ViewFrame();
+    CHECK(first && first.Generation() == 1 &&
+          first.View(out).Generation() == 1);
+    state->PublishHostFrame(true);
+    const RigExecFrameView idle = state->ViewFrame();
+    CHECK(idle && idle.Generation() == 2 &&
+          idle.Identity(out) == first.Identity(out));
+    held.v[3] += 1.0f;
+    run();
+    state->PublishHostFrame(false, "host step failed");
+    CHECK(!state->ViewFrame(&error) && Contains(error, "host step failed"));
+    CHECK(!state->ViewOutput(out));
+    CHECK(first.View(out).Generation() == 1);
+    run();
+    state->PublishHostFrame(true);
+    const RigExecFrameView again = state->ViewFrame();
+    CHECK(again && again.Generation() == 3 &&
+          again.View(out).Generation() == 3 &&
+          again.Identity(out) != first.Identity(out));
+    CHECK(SameFloats(again.View(out).As<Floats>(FloatsType())->v,
+                     RefScale(held.v, one)));
+}
+
 // After the first frames a ranged rig allocates nothing more in this
 // module, inline and on worker threads.
 void
@@ -4234,6 +4285,7 @@ RunTests()
     TestHostSchedule();
     TestPinnedGroupRerun();
     TestCloneSharesPublished();
+    TestPublishHostFrame();
     TestHostBatches();
     TestFrameView();
     TestFourPayloadLists();

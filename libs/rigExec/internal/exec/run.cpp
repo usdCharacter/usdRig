@@ -550,6 +550,24 @@ RigExecRun::_PreparePool(RigExecPublishedPool &pool, bool carry)
 }
 
 void
+RigExecRun::PublishHostFrame(bool ok, const std::string &why)
+{
+    if (ok)
+        ++generation;
+    for (RigExecPublishedPool &pool : published->pools) {
+        if (!pool.written)
+            continue;
+        pool.written = false;
+        pool.invalid = !ok;
+        if (ok)
+            pool.arenas[pool.current]->generation = generation;
+    }
+    failure = ok ? std::string() : why;
+    if (ok)
+        TrimPublished();
+}
+
+void
 RigExecRun::TrimPublished()
 {
     for (RigExecPublishedPool &pool : published->pools) {
@@ -1488,9 +1506,12 @@ RigExecRun::_HostStep(uint32_t node, std::string *error)
         if (p.bounds[slot].kind == RigExecOutputBound::Input ||
             p.bounds[slot].kind == RigExecOutputBound::InputValue)
             _SettleBound(slot);
-        if (p.slots[slot].arena == RigExecArenaKind::Published)
-            _PreparePool(published->pools[p.slots[slot].arenaIndex],
-                         p.positionChain[at] != kRigExecInvalidIndex);
+        if (p.slots[slot].arena == RigExecArenaKind::Published) {
+            RigExecPublishedPool &pool =
+                published->pools[p.slots[slot].arenaIndex];
+            _PreparePool(pool, p.positionChain[at] != kRigExecInvalidIndex);
+            pool.written = true;
+        }
     }
     return true;
 }

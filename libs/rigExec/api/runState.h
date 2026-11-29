@@ -199,6 +199,7 @@ public:
     /// any thread, makes that thread its owner.
     void ReleaseOwner();
     const RigExecProgram &GetProgram() const;
+    void PublishHostFrame(bool ok, const std::string &failure = {});
     void TrimPublished();
     size_t PublishedArenaCount() const;
 

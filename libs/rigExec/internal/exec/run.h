@@ -40,9 +40,8 @@ struct RigExecPublishedPool {
     uint32_t type = kRigExecInvalidIndex;
     uint32_t current = 0;
     size_t reserved = 0;
-    /// The failed frame wrote this output: it holds no valid value until
-    /// the next successful frame, which reruns every node.
     bool invalid = false;
+    bool written = false;
     std::vector<std::shared_ptr<RigExecPublishedArena>> arenas;
     std::vector<RigExecArenaHold> holds;
 };
@@ -241,6 +240,7 @@ struct RigExecRun {
     /// False, with "no valid value: " and the failure in \p error, for an
     /// output the last, failed frame wrote.
     bool OutputValid(uint32_t slot, std::string *error) const;
+    void PublishHostFrame(bool ok, const std::string &why);
     void TrimPublished();
     size_t PublishedArenaCount() const;
 
