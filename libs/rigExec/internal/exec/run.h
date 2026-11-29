@@ -21,17 +21,20 @@
 
 namespace rigExec {
 
-/// One bound output's value for the frames it was written in.
 struct RigExecPublishedArena {
-    /// Views holding the value.
     std::atomic<uint32_t> pins{0};
     uint64_t generation = 0;
+    const RigExecTypeDesc *desc = nullptr;
     RigExecAlignedBuffer storage;
+
+    RigExecPublishedArena() = default;
+    RigExecPublishedArena(const RigExecPublishedArena &) = delete;
+    RigExecPublishedArena &operator=(const RigExecPublishedArena &) = delete;
+    ~RigExecPublishedArena();
 };
 
-/// One bound output's arenas: the current one and the ones views still
-/// hold or that wait to be reused. Every arena of a pool is reserved for
-/// `reserved` elements.
+enum class RigExecArenaHold : uint8_t { Own, Borrowed, Retired };
+
 struct RigExecPublishedPool {
     uint32_t slot = kRigExecInvalidIndex;
     uint32_t type = kRigExecInvalidIndex;
@@ -40,7 +43,8 @@ struct RigExecPublishedPool {
     /// The failed frame wrote this output: it holds no valid value until
     /// the next successful frame, which reruns every node.
     bool invalid = false;
-    std::vector<std::unique_ptr<RigExecPublishedArena>> arenas;
+    std::vector<std::shared_ptr<RigExecPublishedArena>> arenas;
+    std::vector<RigExecArenaHold> holds;
 };
 
 /// A run's published arenas; views keep it alive, so it may outlive the

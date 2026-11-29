@@ -3850,6 +3850,62 @@ TestPinnedGroupRerun()
     CHECK(SameFloats(first.As<Floats>(FloatsType())->v, kept));
 }
 
+void
+TestCloneSharesPublished()
+{
+    RigExecRigDescBuilder b;
+    const RigExecNodeId scale = b.AddOp(RScale());
+    const RigExecInputId in = b.BindInput(scale, RScaleIn());
+    const RigExecInputId factor = b.BindInput(scale, RScaleFactor());
+    const RigExecOutputId out = b.BindOutput(scale, RScaleOut());
+    std::string error;
+    auto desc = b.Build(&error);
+    RigExecCompileOptions options;
+    options.hostOrder = true;
+    auto program = RigExecCompile(*desc, options, &error);
+    CHECK(program);
+    if (!program)
+        return;
+    const float one = 1.5f;
+    const int cut[3] = {0, 500, 1000};
+    auto source = RigExecRunState::Create(program);
+    Floats held{RangeInput(1000, 0, 1)};
+    CHECK(source->PointInput(in, &held));
+    CHECK(source->PointInput(factor, &one));
+    const auto run = [&](RigExecRunState &state,
+                         std::initializer_list<uint32_t> groups) {
+        CHECK(state.RunChainHead(0, cut, 2, &error));
+        for (const uint32_t g : groups)
+            CHECK(state.RunChainRange(0, 0, g, &error));
+    };
+    const auto floats = [](const void *value) {
+        return static_cast<const Floats *>(value)->v;
+    };
+    run(*source, {0, 1});
+    const std::vector<float> first = RefScale(held.v, one);
+    source->ReleaseOwner();
+    std::unique_ptr<RigExecRunState> clone = source->Clone();
+    CHECK(clone->GetOutput(out) == source->GetOutput(out));
+    Floats other = held;
+    other.v[10] += 1.0f;
+    CHECK(clone->PointInput(in, &other));
+    CHECK(clone->PointInput(factor, &one));
+    run(*clone, {0});
+    CHECK(clone->GetOutput(out) != source->GetOutput(out));
+    CHECK(SameFloats(floats(clone->GetOutput(out)), RefScale(other.v, one)));
+    CHECK(SameFloats(floats(source->GetOutput(out)), first));
+    const RigExecValueView kept = clone->ViewOutput(out);
+    held.v[900] += 1.0f;
+    run(*source, {1});
+    CHECK(SameFloats(floats(source->GetOutput(out)), RefScale(held.v, one)));
+    CHECK(SameFloats(kept.As<Floats>(FloatsType())->v, RefScale(other.v, one)));
+    std::unique_ptr<RigExecRunState> second = source->Clone();
+    source.reset();
+    CHECK(SameFloats(floats(second->GetOutput(out)), RefScale(held.v, one)));
+    clone.reset();
+    CHECK(SameFloats(kept.As<Floats>(FloatsType())->v, RefScale(other.v, one)));
+}
+
 // After the first frames a ranged rig allocates nothing more in this
 // module, inline and on worker threads.
 void
@@ -4177,6 +4233,7 @@ RunTests()
     TestValidateFailureInvalidatesOutputs();
     TestHostSchedule();
     TestPinnedGroupRerun();
+    TestCloneSharesPublished();
     TestHostBatches();
     TestFrameView();
     TestFourPayloadLists();
