@@ -976,6 +976,7 @@ TestSetAsideCycleParity(const std::string &fixturesDir)
     E.SetSolverGuidesEnabled(true);
     std::vector<std::string> errors;
     CHECK(E.Compile(&errors));
+    CHECK(E.GetBakedProgram());
     if (!E.GetBakedProgram())
         return;
     const SdfPath ribbon("/S9Asset/Rig/Solvers/Ribbon");
@@ -1015,13 +1016,13 @@ TestSetAsideCycleParity(const std::string &fixturesDir)
 // A rig with a set-aside cycle bakes, and its .rigexec plays what native
 // and frozen evaluation publish, bit for bit, the cycle's own outputs and
 // the revision-less chain's derived targets included, through an edit of
-// that chain's base.
+// that chain's base. In \p fixture a frame record may be a cycle member.
 void
-TestSetAsideRigPlaysFromItsBake(const std::string &fixturesDir)
+TestSetAsideRigPlaysFromItsBake(const std::string &fixturesDir,
+                                const char *fixture)
 {
     const SdfPath rigPath("/Asset/Rig");
-    const UsdStageRefPtr stage =
-        UsdStage::Open(fixturesDir + "/oneloop_set_aside.usda");
+    const UsdStageRefPtr stage = UsdStage::Open(fixturesDir + "/" + fixture);
     CHECK(stage);
     if (!stage)
         return;
@@ -1030,6 +1031,7 @@ TestSetAsideRigPlaysFromItsBake(const std::string &fixturesDir)
     E.SetSolverGuidesEnabled(true);
     std::vector<std::string> errors;
     CHECK(E.Compile(&errors));
+    CHECK(E.GetBakedProgram());
     if (!E.GetBakedProgram())
         return;
     const SdfPath sheet("/Asset/Geom/Sheet.points");
@@ -1038,6 +1040,12 @@ TestSetAsideRigPlaysFromItsBake(const std::string &fixturesDir)
         const auto &B =
             rigExec::RigExecBakedProgramAccess::StepGraph(*E.GetBakedProgram());
         CHECK(!B.excludedSteps.empty());
+        // A frame record of a withdrawn commit is withdrawn with it.
+        for (const auto &key : B.cycleExclusionProof.keys)
+            CHECK(key.find("/category:" +
+                           std::to_string(
+                               int(RigExecBakedOpOriginKind::FrameMatrix)) +
+                           "/") == std::string::npos);
         bool revisionLess = false;
         for (const auto &chain : B.chains)
             revisionLess |= chain.target == sheet && chain.revisions.empty() &&
@@ -1084,7 +1092,8 @@ TestSetAsideRigPlaysFromItsBake(const std::string &fixturesDir)
     compare(2, "at 2 after a base edit");
     const VtVec3fArray moved = compare(3, "after a base edit");
     CHECK(!moved.empty() && moved != bent);
-    std::printf("  (f) set-aside rig: native, frozen and .rigexec agree\n");
+    std::printf("  (f) set-aside rig %s: native, frozen and .rigexec agree\n",
+                fixture);
 }
 
 std::string
@@ -1123,7 +1132,9 @@ main(int argc, char **argv)
     TestBackendKernelsAndBinaryCycle(fixturesDir);
     TestCycle(fixturesDir);
     TestSetAsideCycleParity(fixturesDir);
-    TestSetAsideRigPlaysFromItsBake(fixturesDir);
+    TestSetAsideRigPlaysFromItsBake(fixturesDir, "oneloop_set_aside.usda");
+    TestSetAsideRigPlaysFromItsBake(fixturesDir,
+                                    "oneloop_set_aside_record.usda");
     if (failures) {
         std::printf("%d FAILURE(S)\n", failures);
         return 1;

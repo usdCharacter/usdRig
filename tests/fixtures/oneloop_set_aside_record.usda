@@ -1,0 +1,19 @@
+#usda 1.0
+(
+    doc = "oneloop_set_aside.usda with Lift reading RibbonA as the Ribbon commit leaves it: the frame record of a withdrawn commit is inside the set-aside cycle."
+    subLayers = [@oneloop_set_aside.usda@]
+    defaultPrim = "Asset"
+)
+over "Asset"
+{
+    over "Rig"
+    {
+        over "Geometry"
+        {
+            over "Lift"
+            {
+                rel rigExec:transform = </Asset/Rig/Joints/RibbonA> (rigExecReadPhase = "/Asset/Rig/Solvers/Ribbon")
+            }
+        }
+    }
+}

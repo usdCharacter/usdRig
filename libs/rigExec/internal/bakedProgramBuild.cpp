@@ -363,7 +363,18 @@ RigExecBakedProgram::_BuildWithSceneCapture(
             return excludedPoseWriters.count(
                        B.commits[size_t(index)].moverPath) != 0;
         };
+        const auto frameRecordOf = [&](const RigExecBakedStep &step)
+            -> const RigExecBakedFrameRecord * {
+            const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
+            return id.kind == RigExecBakedOpOriginKind::FrameMatrix &&
+                           id.object >= 0 &&
+                           size_t(id.object) < B.frameRecords.size()
+                       ? &B.frameRecords[size_t(id.object)]
+                       : nullptr;
+        };
         const auto withdrawnCommitHelper = [&](const RigExecBakedStep &step) {
+            if (const auto *record = frameRecordOf(step))
+                return withdrawnCommit(record->commit);
             if (const int f = RigExecBakedWeightFieldOf(B, step); f >= 0) {
                 const auto &field = B.weightFields[size_t(f)];
                 return field.form == RigExecBakedProgramImpl::WeightField::
@@ -409,6 +420,8 @@ RigExecBakedProgram::_BuildWithSceneCapture(
                 }
                 break;
             default:
+                if (const auto *record = frameRecordOf(step))
+                    owner = record->mover;
                 break;
             }
             return withdrawnGeometryOwner(owner);
