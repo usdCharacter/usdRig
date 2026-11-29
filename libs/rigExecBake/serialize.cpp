@@ -26,9 +26,6 @@ namespace {
     static_assert(uint8_t(RigExecBakedStepKind::name) ==                       \
                       uint8_t(RigExecWireStepKind::name),                      \
                   "wire step order drifted")
-_RIGEXEC_BAKE_PIN_STEP(InfluenceFold);
-_RIGEXEC_BAKE_PIN_STEP(RevisionStatic);
-_RIGEXEC_BAKE_PIN_STEP(RevisionChunk);
 _RIGEXEC_BAKE_PIN_STEP(RevisionFuse);
 _RIGEXEC_BAKE_PIN_STEP(ChainStatus);
 _RIGEXEC_BAKE_PIN_STEP(ChainInputs);

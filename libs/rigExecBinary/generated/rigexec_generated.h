@@ -1124,9 +1124,6 @@ inline const char *EnumNameSlotDomain(SlotDomain e) {
 /// RigExecBakedStepKind, in the same order; an ordinal with no name here is
 /// not a step kind.
 enum class StepKind : uint8_t {
-  InfluenceFold = 12,
-  RevisionStatic = 13,
-  RevisionChunk = 14,
   RevisionFuse = 15,
   ChainStatus = 16,
   ChainInputs = 25,
@@ -1139,15 +1136,12 @@ enum class StepKind : uint8_t {
   /// The epilogue of a point chain whose every revision runs as op chain
   /// members (object: the chain): its revisions' joins and its points.
   OpChainTail = 33,
-  MIN = InfluenceFold,
+  MIN = RevisionFuse,
   MAX = OpChainTail
 };
 
-inline const StepKind (&EnumValuesStepKind())[10] {
+inline const StepKind (&EnumValuesStepKind())[7] {
   static const StepKind values[] = {
-    StepKind::InfluenceFold,
-    StepKind::RevisionStatic,
-    StepKind::RevisionChunk,
     StepKind::RevisionFuse,
     StepKind::ChainStatus,
     StepKind::ChainInputs,
@@ -1160,10 +1154,7 @@ inline const StepKind (&EnumValuesStepKind())[10] {
 }
 
 inline const char * const *EnumNamesStepKind() {
-  static const char * const names[23] = {
-    "InfluenceFold",
-    "RevisionStatic",
-    "RevisionChunk",
+  static const char * const names[20] = {
     "RevisionFuse",
     "ChainStatus",
     "",
@@ -1189,8 +1180,8 @@ inline const char * const *EnumNamesStepKind() {
 }
 
 inline const char *EnumNameStepKind(StepKind e) {
-  if (::flatbuffers::IsOutRange(e, StepKind::InfluenceFold, StepKind::OpChainTail)) return "";
-  const size_t index = static_cast<size_t>(e) - static_cast<size_t>(StepKind::InfluenceFold);
+  if (::flatbuffers::IsOutRange(e, StepKind::RevisionFuse, StepKind::OpChainTail)) return "";
+  const size_t index = static_cast<size_t>(e) - static_cast<size_t>(StepKind::RevisionFuse);
   return EnumNamesStepKind()[index];
 }
 
@@ -27852,17 +27843,14 @@ inline const ::flatbuffers::TypeTable *StepKindTypeTable() {
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::StepKindTypeTable
   };
-  static const int64_t values[] = { 12, 13, 14, 15, 16, 25, 30, 31, 32, 33 };
+  static const int64_t values[] = { 15, 16, 25, 30, 31, 32, 33 };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 10, type_codes, type_refs, nullptr, values, nullptr
+    ::flatbuffers::ST_ENUM, 7, type_codes, type_refs, nullptr, values, nullptr
   };
   return &tt;
 }

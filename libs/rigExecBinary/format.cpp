@@ -10219,12 +10219,6 @@ const char *
 _StepKindName(fb::StepKind kind)
 {
     switch (kind) {
-    case fb::StepKind::InfluenceFold:
-        return "InfluenceFold";
-    case fb::StepKind::RevisionStatic:
-        return "RevisionStatic";
-    case fb::StepKind::RevisionChunk:
-        return "RevisionChunk";
     case fb::StepKind::RevisionFuse:
         return "RevisionFuse";
     case fb::StepKind::ChainStatus:
@@ -10446,9 +10440,6 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
             return false;
         *out = "op chain " + std::to_string(object);
         return true;
-    case fb::StepKind::InfluenceFold:
-    case fb::StepKind::RevisionStatic:
-    case fb::StepKind::RevisionChunk:
     case fb::StepKind::RevisionFuse: {
         if (!geometry || !_Has(geometry->revisionIndex, object)) {
             return false;

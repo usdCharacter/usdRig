@@ -36,7 +36,7 @@ CheckOrdinals()
         ++named;
         CHECK(std::strcmp(name, RigExecBakedStepKindName(baked)) == 0);
     }
-    CHECK(named == 10);
+    CHECK(named == 7);
     CHECK(eval::StepKindName(
               static_cast<eval::StepKind>(eval::StepKindCount))[0] == '\0');
     CHECK(static_cast<uint8_t>(eval::StepKind::ChainInputs) == 25);

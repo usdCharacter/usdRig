@@ -2777,17 +2777,6 @@ struct RrChainState {
             program->store.chainBaseDirty[chain] = 0;
         }
     }
-    // chain.h's skip switch still names the retired kinds; no step of
-    // theirs runs.
-    void skipInfluenceFold(size_t, size_t)
-    {
-    }
-    void skipRevisionStatic(size_t, size_t, int32_t)
-    {
-    }
-    void skipRevisionChunk(size_t, size_t, int32_t)
-    {
-    }
     void skipRevisionFuse(size_t chain, size_t revision)
     {
         revisionAt(chain, revision).executed = false;
@@ -2847,12 +2836,11 @@ RrRunChainStep(RrProgram *program, size_t step, std::string *error)
     RrChainHost host(RrChainInputs{program, scratch},
                      RrChainState{program, scratch, step, error});
     const eval::StepRef ref{uint32_t(kind), object, wireStep.part, step};
-    const eval::StepResult result =
-        kind == RigExecWireStepKind::ChainInputs
-            ? eval::RunChainInputsStep(host, ref)
-        : kind == RigExecWireStepKind::ChainStatus
-            ? eval::RunChainStatusStep(host, ref)
-            : eval::RunOpChainTailStep(host, ref);
+    const eval::StepResult result = kind == RigExecWireStepKind::ChainInputs
+                                        ? eval::RunChainInputsStep(host, ref)
+                                    : kind == RigExecWireStepKind::ChainStatus
+                                        ? eval::RunChainStatusStep(host, ref)
+                                        : eval::RunOpChainTailStep(host, ref);
     if (result.outcome != eval::Outcome::Invalid)
         return true;
     if (error && result.detail == eval::kChainDetailPointCount) {
