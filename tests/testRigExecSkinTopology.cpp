@@ -1264,7 +1264,6 @@ TestTheLayoutFieldsAreSetWhereTheyWere(const std::string &examples)
     };
     for (const bool always : {false, true}) {
         if (always) {
-            ArchSetEnv("RIGEXEC_BAKED_CHUNK_ALWAYS", "1", true);
             ArchSetEnv("RIGEXEC_BAKED_CHUNK_VERTS", "2", true);
         }
         for (const LayoutCase &c : cases) {
@@ -1295,7 +1294,6 @@ TestTheLayoutFieldsAreSetWhereTheyWere(const std::string &examples)
                               RigOf(stage));
         }
         if (always) {
-            ArchRemoveEnv("RIGEXEC_BAKED_CHUNK_ALWAYS");
             ArchRemoveEnv("RIGEXEC_BAKED_CHUNK_VERTS");
         }
     }

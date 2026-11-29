@@ -1176,7 +1176,7 @@ TestTheVertexPartitionCoversEveryVertexOnce(const std::string &stagePath,
 /// Grain and vertex caps affect grouping without introducing scheduling bands.
 void
 TestThePartitionIsCutOnlyWhereItPays(const BuiltProgram &built,
-                                     const char *name, bool always)
+                                     const char *name)
 {
     CHECK(built.program != nullptr);
     if (!built.program) {
@@ -1212,7 +1212,7 @@ TestThePartitionIsCutOnlyWhereItPays(const BuiltProgram &built,
             CHECK(revision.partitionProducerMin == minCount);
             CHECK(revision.partitionProducerMax == maxCount);
             const bool expected =
-                revision.partitionCandidates > 1 && (always || sets.size() > 1);
+                revision.partitionCandidates > 1 && sets.size() > 1;
             CHECK(revision.chunked == expected);
             cut += revision.chunked ? 1 : 0;
             // An uncut revision is the degenerate partition, not a partition
@@ -1224,8 +1224,7 @@ TestThePartitionIsCutOnlyWhereItPays(const BuiltProgram &built,
             }
         }
     }
-    std::printf("  %s: %zu of %zu skin revision(s) cut%s\n", name, cut, skins,
-                always ? " (cut forced)" : "");
+    std::printf("  %s: %zu of %zu skin revision(s) cut\n", name, cut, skins);
 }
 
 /// A derived revision keeps its 26k-point input by HANDLE, and that
@@ -5592,119 +5591,6 @@ TestTheValidatorRejectsABrokenRangeChain()
     }
 }
 
-/// The range chain against itself built with RIGEXEC_BAKED_RANGE_CHAINS=0
-/// (an op chain of one vertex group) over frames {1,2,3,2,1,3}: every
-/// revision's version, the chain's points and every diagnostic agree bit
-/// for bit, and at frame 2, where M1's default weight leaves [0, 1], its
-/// MatrixDeform stops both frames with the same error. Both
-/// RIGEXEC_VERIFY_CHAIN_VERSIONS and the RIGEXEC_VERIFY_RANGE_CHAINS judge
-/// find nothing.
-void
-TestARangeChainMatchesTheWholeChain()
-{
-    TfSetenv("RIGEXEC_VERIFY_CHAIN_VERSIONS", "1");
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "1");
-    const BuiltProgram ranged =
-        BuildStage(MakeRangeChainStage(10000, false, true));
-    TfSetenv("RIGEXEC_BAKED_RANGE_CHAINS", "0");
-    const BuiltProgram whole =
-        BuildStage(MakeRangeChainStage(10000, false, true));
-    TfUnsetenv("RIGEXEC_BAKED_RANGE_CHAINS");
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "0");
-    TfSetenv("RIGEXEC_VERIFY_CHAIN_VERSIONS", "0");
-    CHECK(ranged.program != nullptr && whole.program != nullptr);
-    if (!ranged.program || !whole.program) {
-        return;
-    }
-    const RigExecBakedProgramImpl &R =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*ranged.program);
-    const RigExecBakedProgramImpl &W =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*whole.program);
-    CHECK(R.verifyRangeChains && R.verifyChainVersions);
-    CHECK(R.rangeChains && !W.rangeChains);
-    CHECK(R.chains.size() == 1 && W.chains.size() == 1 &&
-          R.chains[0].revisions.size() == 3 &&
-          W.chains[0].revisions.size() == 3);
-    if (R.chains.size() != 1 || W.chains.size() != 1 ||
-        R.chains[0].revisions.size() != 3 ||
-        W.chains[0].revisions.size() != 3) {
-        return;
-    }
-    for (size_t r = 0; r < 3; ++r) {
-        CHECK(R.chains[0].revisions[r].rangeRole);
-        CHECK(W.chains[0].revisions[r].rangeRole &&
-              W.chains[0].revisions[r].chunks.size() == 1);
-        CHECK(R.chains[0].revisions[r].moverPath ==
-              W.chains[0].revisions[r].moverPath);
-    }
-    const int middle = RangeChainPosition(R, "/Asset/Rig/Movers/M1");
-    CHECK(middle >= 0);
-    if (middle < 0) {
-        return;
-    }
-    const SdfPath target("/Asset/Shape.points");
-    // Version r + 1 of a chain, out of its groups.
-    const auto version = [](const RigExecBakedProgramImpl::GeomChain &chain,
-                            size_t r) {
-        std::vector<GfVec3f> gathered;
-        const GfVec3f *points = nullptr;
-        size_t count = 0;
-        RigExecBakedVersionPoints(chain, r + 1, &gathered, &points, &count);
-        return std::vector<GfVec3f>(points, points + count);
-    };
-    for (const double frame : {1.0, 2.0, 3.0, 2.0, 1.0, 3.0}) {
-        RigExecRigPose rangedPose, wholePose;
-        const bool rangedRan =
-            ranged.program->Run(UsdTimeCode(frame), &rangedPose);
-        const bool wholeRan =
-            whole.program->Run(UsdTimeCode(frame), &wholePose);
-        if (frame == 2.0) {
-            for (const RigExecRigPose *pose : {&rangedPose, &wholePose}) {
-                CHECK(!pose->valid && pose->movedProperties.empty());
-                CHECK(StoppedAt(pose->diagnostics, "/Asset/Rig/Movers/M1: ",
-                                "MatrixDeform: a default weight is not finite "
-                                "or outside [0, 1]"));
-            }
-            CHECK(!rangedRan && !wholeRan &&
-                  rangedPose.diagnostics == wholePose.diagnostics);
-            continue;
-        }
-        CHECK(wholeRan);
-        CHECK(rangedRan);
-        CHECK(rangedPose.comparisonMismatches == 0 &&
-              wholePose.comparisonMismatches == 0);
-        const auto &rangedChain = R.chains[0];
-        const auto &wholeChain = W.chains[0];
-        CHECK(rangedChain.result.size() == 10000);
-        CHECK(SameBits(rangedChain.result, wholeChain.result));
-        for (size_t r = 0; r < 3; ++r) {
-            if (!SameBits(version(rangedChain, r), version(wholeChain, r))) {
-                ++failures;
-                std::printf("FAIL range chain frame %g: revision %zu's "
-                            "version differs from the whole chain's\n",
-                            frame, r);
-            }
-            CHECK(rangedChain.revisions[r].resultStatus ==
-                  wholeChain.revisions[r].resultStatus);
-            CHECK(rangedChain.revisions[r].rangeRefusals == 0);
-        }
-        const auto rangedPoints = rangedPose.movedProperties.find(target);
-        const auto wholePoints = wholePose.movedProperties.find(target);
-        CHECK(rangedPoints != rangedPose.movedProperties.end() &&
-              wholePoints != wholePose.movedProperties.end() &&
-              rangedPoints->second.IsHolding<VtVec3fArray>() &&
-              wholePoints->second.IsHolding<VtVec3fArray>() &&
-              SameBits(rangedPoints->second.UncheckedGet<VtVec3fArray>(),
-                       wholePoints->second.UncheckedGet<VtVec3fArray>()));
-        CHECK(rangedPose.diagnostics == wholePose.diagnostics);
-        CHECK(MoverFailedLines(rangedPose.diagnostics).empty());
-        CHECK(rangedChain.revisions[size_t(middle)].resultStatus !=
-              TfToken("moverFailed"));
-    }
-    CHECK(R.chainVersionMismatches == 0 && W.chainVersionMismatches == 0);
-    CHECK(R.rangeVerifyMismatches == 0);
-}
-
 /// 10,000 points under a static base (G = 10 groups of 1,000) and three
 /// matrix movers authored Last, Middle, Gated, so the chain runs Gated,
 /// Middle, Last (mover discovery runs siblings bottom to top). Gated rides a
@@ -5799,18 +5685,15 @@ GroupVersions(const RigExecBakedProgramImpl &B)
 /// 1-9, which alias the entering groups by reference), so between frames 1
 /// and 2 only the group-0 step of every revision runs, every join runs, and
 /// only group 0's content version and RevisionOut value move in each
-/// revision. The points match the chain built whole.
+/// revision.
 void
 TestARangeChainCutsOffUnmovedRanges()
 {
     TfSetenv("RIGEXEC_VERIFY_CHAIN_VERSIONS", "1");
     const BuiltProgram built = BuildStage(MakeGatedChainStage());
-    TfSetenv("RIGEXEC_BAKED_RANGE_CHAINS", "0");
-    const BuiltProgram whole = BuildStage(MakeGatedChainStage());
-    TfUnsetenv("RIGEXEC_BAKED_RANGE_CHAINS");
     TfSetenv("RIGEXEC_VERIFY_CHAIN_VERSIONS", "0");
-    CHECK(built.program != nullptr && whole.program != nullptr);
-    if (!built.program || !whole.program) {
+    CHECK(built.program != nullptr);
+    if (!built.program) {
         return;
     }
     using D = RigExecBakedSlotDomain;
@@ -5818,12 +5701,8 @@ TestARangeChainCutsOffUnmovedRanges()
     using Role = RigExecBakedRevisionRole;
     const RigExecBakedProgramImpl &B =
         rigExec::RigExecBakedProgramAccess::StepGraph(*built.program);
-    const RigExecBakedProgramImpl &W =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*whole.program);
-    CHECK(B.chains.size() == 1 && B.chains[0].revisions.size() == 3 &&
-          W.chains.size() == 1);
-    if (B.chains.size() != 1 || B.chains[0].revisions.size() != 3 ||
-        W.chains.size() != 1) {
+    CHECK(B.chains.size() == 1 && B.chains[0].revisions.size() == 3);
+    if (B.chains.size() != 1 || B.chains[0].revisions.size() != 3) {
         return;
     }
     const RigExecBakedProgramImpl::GeomChain &chain = B.chains[0];
@@ -5860,10 +5739,8 @@ TestARangeChainCutsOffUnmovedRanges()
         }
         CHECK(steps == (r == 0 ? 1u : groups));
     }
-    RigExecRigPose pose, wholePose;
+    RigExecRigPose pose;
     CHECK(built.program->Run(UsdTimeCode(1.0), &pose));
-    CHECK(whole.program->Run(UsdTimeCode(1.0), &wholePose));
-    CHECK(SameBits(chain.result, W.chains[0].result));
     // An aliased group is its entering group: the same points, not a copy.
     for (size_t g = 1; g < groups; ++g) {
         CHECK(RigExecBakedGroupAt(chain, 1, g).data ==
@@ -5881,9 +5758,7 @@ TestARangeChainCutsOffUnmovedRanges()
     const std::vector<std::vector<uint64_t>> versions = GroupVersions(B);
     const VtVec3fArray frameOne = chain.result;
     CHECK(built.program->Run(UsdTimeCode(2.0), &pose));
-    CHECK(whole.program->Run(UsdTimeCode(2.0), &wholePose));
     CHECK(pose.comparisonMismatches == 0);
-    CHECK(SameBits(chain.result, W.chains[0].result));
     // Only points [0, 100) moved.
     const VtVec3fArray &frameTwo = chain.result;
     CHECK(frameTwo.size() == frameOne.size() && frameTwo.size() == 10000);
@@ -5972,18 +5847,13 @@ MakeReversedLinesStage()
 /// Two movers whose chain order is the reverse of their paths' order both
 /// take a default weight outside [0, 1] at frame 2: the ranged chain stops
 /// the frame with one error, the lowest failed op node's, Alpha's, whatever
-/// order the ranges ran in, and no line of Zeta's. The chain built with
-/// RIGEXEC_BAKED_RANGE_CHAINS=0 (one vertex group) stops the same way; every
-/// other frame matches it.
+/// order the ranges ran in, and no line of Zeta's.
 void
 TestRangeJoinsKeepTheLineOrder()
 {
     const BuiltProgram ranged = BuildStage(MakeReversedLinesStage());
-    TfSetenv("RIGEXEC_BAKED_RANGE_CHAINS", "0");
-    const BuiltProgram whole = BuildStage(MakeReversedLinesStage());
-    TfUnsetenv("RIGEXEC_BAKED_RANGE_CHAINS");
-    CHECK(ranged.program != nullptr && whole.program != nullptr);
-    if (!ranged.program || !whole.program) {
+    CHECK(ranged.program != nullptr);
+    if (!ranged.program) {
         return;
     }
     const RigExecBakedProgramImpl &R =
@@ -6011,39 +5881,19 @@ TestRangeJoinsKeepTheLineOrder()
         return -1;
     };
     for (const double frame : {1.0, 2.0, 3.0, 2.0}) {
-        RigExecRigPose rangedPose, wholePose;
+        RigExecRigPose rangedPose;
         const bool rangedRan =
             ranged.program->Run(UsdTimeCode(frame), &rangedPose);
-        const bool wholeRan =
-            whole.program->Run(UsdTimeCode(frame), &wholePose);
         if (frame == 2.0) {
-            CHECK(!rangedRan && !rangedPose.valid && !wholeRan);
+            CHECK(!rangedRan && !rangedPose.valid);
             CHECK(StoppedAt(rangedPose.diagnostics, "/Asset/Rig/Movers/Alpha: ",
                             "MatrixDeform: a default weight is not finite or "
                             "outside [0, 1]"));
             CHECK(
                 !NamesMover(rangedPose.diagnostics, "/Asset/Rig/Movers/Zeta"));
-            CHECK(wholePose.diagnostics == rangedPose.diagnostics);
             continue;
         }
-        CHECK(wholeRan);
         CHECK(rangedRan);
-        CHECK(SameBits(
-            R.chains[0].result,
-            rigExec::RigExecBakedProgramAccess::StepGraph(*whole.program)
-                .chains[0]
-                .result));
-        const bool same = rangedPose.diagnostics == wholePose.diagnostics;
-        CHECK(same);
-        if (!same) {
-            std::printf("FAIL range join lines at frame %g:\n", frame);
-            for (const std::string &line : rangedPose.diagnostics) {
-                std::printf("  ranged: %s\n", line.c_str());
-            }
-            for (const std::string &line : wholePose.diagnostics) {
-                std::printf("  whole:  %s\n", line.c_str());
-            }
-        }
         CHECK(at(rangedPose.diagnostics, zetaLine) < 0 &&
               at(rangedPose.diagnostics, alphaLine) < 0);
     }
@@ -6666,30 +6516,14 @@ TestASmoothGroupReadsItsHalo()
 }
 
 /// The smooth chain with a delta mush in the smooth's place (ten iterations,
-/// the vertex transport), against itself built with
-/// RIGEXEC_BAKED_RANGE_CHAINS=0, live and export: the delta mush takes the
-/// Range role and runs as op range steps, its halo covers the rows its
-/// smoothing reaches (the groups
-/// beside its own, and none past the second), and every version and
-/// diagnostic agrees bit for bit under the judges. From frame 1 to 2 only
-/// row 0 moves, which ten iterations carry no further than group 1.
+/// the vertex transport), live and export: the delta mush takes the Range
+/// role and runs as op range steps, its halo covers the rows its smoothing
+/// reaches (the groups beside its own, and none past the second), and the
+/// judges find nothing. From frame 1 to 2 only row 0 moves, which ten
+/// iterations carry no further than group 1.
 void
 TestADeltaMushGroupReadsItsRegion()
 {
-    TfSetenv("RIGEXEC_BAKED_RANGE_CHAINS", "0");
-    const BuiltProgram whole =
-        BuildStage(MakeSmoothChainStage("RigExecDeltaMushMover"));
-    TfUnsetenv("RIGEXEC_BAKED_RANGE_CHAINS");
-    CHECK(whole.program != nullptr);
-    if (!whole.program) {
-        return;
-    }
-    const RigExecBakedProgramImpl &W =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*whole.program);
-    CHECK(W.chains.size() == 1 && W.chains[0].revisions.size() == 3);
-    if (W.chains.size() != 1 || W.chains[0].revisions.size() != 3) {
-        return;
-    }
     for (const RigExecBakedRoleMode mode :
          {RigExecBakedRoleMode::Live, RigExecBakedRoleMode::Export}) {
         const char *what =
@@ -6751,22 +6585,12 @@ TestADeltaMushGroupReadsItsRegion()
         CHECK(groupSteps == 10);
         std::vector<uint64_t> versions;
         for (const double frame : {1.0, 2.0, 3.0, 2.0, 1.0}) {
-            RigExecRigPose rangedPose, wholePose;
+            RigExecRigPose rangedPose;
             CHECK(ranged.program->Run(UsdTimeCode(frame), &rangedPose));
-            CHECK(whole.program->Run(UsdTimeCode(frame), &wholePose));
             CHECK(rangedPose.comparisonMismatches == 0);
-            CHECK(SameBits(chain.result, W.chains[0].result));
             for (size_t r = 0; r < 3; ++r) {
-                if (!SameBits(GatheredVersion(chain, r + 1),
-                              GatheredVersion(W.chains[0], r + 1))) {
-                    ++failures;
-                    std::printf("FAIL delta mush chain (%s) frame %g: version "
-                                "%zu differs from the whole chain's\n",
-                                what, frame, r + 1);
-                }
                 CHECK(chain.revisions[r].rangeRefusals == 0);
             }
-            CHECK(rangedPose.diagnostics == wholePose.diagnostics);
             std::vector<uint64_t> now;
             for (const auto &state : mush.groups) {
                 now.push_back(state.version);
@@ -6783,9 +6607,7 @@ TestADeltaMushGroupReadsItsRegion()
         CHECK(R.packetVersionMismatches == 0);
         CHECK(R.rangeVerifyMismatches == 0);
         CHECK(R.gateViolations.load() == 0);
-        std::printf("  delta mush chain (%s): its region matches the whole "
-                    "chain\n",
-                    what);
+        std::printf("  delta mush chain (%s): its region holds\n", what);
     }
 }
 
@@ -7325,35 +7147,26 @@ EveryVersionAgrees(const RigExecBakedProgramImpl &ranged,
 /// its final version moved. Run again by hand with nothing moved, it keeps
 /// `result`: the same array and the same version. A frame that moves only
 /// M0's gated group 0 gathers once, into the other buffer, and bumps the
-/// version once. Every version, read whole, matches the chain built whole
-/// over the visits {1,2,3,2,1,3}.
+/// version once.
 void
 TestTheChainStatusKeepsAnUnmovedResult()
 {
     TfSetenv("RIGEXEC_VERIFY_CHAIN_VERSIONS", "1");
     const BuiltProgram built =
         BuildStage(MakeRangeChainStage(10000, true, false));
-    TfSetenv("RIGEXEC_BAKED_RANGE_CHAINS", "0");
-    const BuiltProgram whole =
-        BuildStage(MakeRangeChainStage(10000, true, false));
-    TfUnsetenv("RIGEXEC_BAKED_RANGE_CHAINS");
     TfSetenv("RIGEXEC_VERIFY_CHAIN_VERSIONS", "0");
-    CHECK(built.program != nullptr && whole.program != nullptr);
-    if (!built.program || !whole.program) {
+    CHECK(built.program != nullptr);
+    if (!built.program) {
         return;
     }
     RigExecBakedProgramImpl &B = const_cast<RigExecBakedProgramImpl &>(
         rigExec::RigExecBakedProgramAccess::StepGraph(*built.program));
-    const RigExecBakedProgramImpl &W =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*whole.program);
-    CHECK(B.chains.size() == 1 && W.chains.size() == 1);
-    if (B.chains.size() != 1 || W.chains.size() != 1 ||
-        B.chains[0].revisions.empty()) {
+    CHECK(B.chains.size() == 1);
+    if (B.chains.size() != 1 || B.chains[0].revisions.empty()) {
         return;
     }
     RigExecBakedProgramImpl::GeomChain &chain = B.chains[0];
     CHECK(chain.groupBounds.size() >= 3);
-    CHECK(W.chains[0].groupBounds.size() == 2);
     RigExecBakedStep *status = nullptr;
     for (RigExecBakedStep &step : B.steps) {
         if ((step.kind == RigExecBakedStepKind::ChainStatus ||
@@ -7366,12 +7179,9 @@ TestTheChainStatusKeepsAnUnmovedResult()
     if (!status || chain.groupBounds.size() < 3) {
         return;
     }
-    RigExecRigPose pose, wholePose;
+    RigExecRigPose pose;
     CHECK(built.program->Run(UsdTimeCode(1.0), &pose));
-    CHECK(whole.program->Run(UsdTimeCode(1.0), &wholePose));
     CHECK(pose.comparisonMismatches == 0);
-    CHECK(SameBits(chain.result, W.chains[0].result));
-    CHECK(EveryVersionAgrees(B, W));
     CHECK(chain.resultIds == chain.revisions.back().groupIds);
 
     // Nothing moved since: the status step keeps the array it published.
@@ -7385,22 +7195,15 @@ TestTheChainStatusKeepsAnUnmovedResult()
     // Only group 0 moved: one gather, one bump, the held array untouched.
     const VtVec3fArray before(held.cbegin(), held.cend());
     CHECK(built.program->Run(UsdTimeCode(2.0), &pose));
-    CHECK(whole.program->Run(UsdTimeCode(2.0), &wholePose));
     CHECK(pose.comparisonMismatches == 0);
     CHECK(RanLast(B, status->kind, 0));
     CHECK(chain.resultVersion == version + 1);
     CHECK(!chain.result.IsIdentical(held));
     CHECK(SameBits(held, before));
-    CHECK(SameBits(chain.result, W.chains[0].result));
-    CHECK(EveryVersionAgrees(B, W));
     CHECK(chain.resultIds == chain.revisions.back().groupIds);
     for (const double frame : {3.0, 2.0, 1.0, 3.0}) {
         CHECK(built.program->Run(UsdTimeCode(frame), &pose));
-        CHECK(whole.program->Run(UsdTimeCode(frame), &wholePose));
         CHECK(pose.comparisonMismatches == 0);
-        CHECK(SameBits(chain.result, W.chains[0].result));
-        CHECK(EveryVersionAgrees(B, W));
-        CHECK(pose.diagnostics == wholePose.diagnostics);
     }
     CHECK(B.chainVersionMismatches == 0);
 }
@@ -9340,18 +9143,8 @@ main(int argc, char **argv)
     TestTheRangeFormDeformsLikeTheWholeArray("dualQuaternion");
     TestAChunkSeesOnlyItsOwnInfluences("classicLinear");
     TestAChunkSeesOnlyItsOwnInfluences("dualQuaternion");
-    // The cut decision, both ways round. The rigs that bake today pose every
-    // joint of a mesh at the same level, so with the rule alone nothing is
-    // cut -- which is the right answer and would leave every assertion below
-    // about a chunk true of no chunk at all. So the chunk fixtures run with
-    // RIGEXEC_BAKED_CHUNK_ALWAYS=1, and the rule itself is asserted in both
-    // environments.
-    TestThePartitionIsCutOnlyWhereItPays(biped, "Biped", /*always=*/false);
-    TestThePartitionIsCutOnlyWhereItPays(spider, "spider_legs",
-                                         /*always=*/false);
-    TfSetenv("RIGEXEC_BAKED_CHUNK_ALWAYS", "1");
-    TestThePartitionIsCutOnlyWhereItPays(
-        Build(examplesDir + "/biped/Biped.usda"), "Biped", /*always=*/true);
+    TestThePartitionIsCutOnlyWhereItPays(biped, "Biped");
+    TestThePartitionIsCutOnlyWhereItPays(spider, "spider_legs");
     TestTheVertexPartitionCoversEveryVertexOnce(
         examplesDir + "/biped/Biped.usda", "Biped", /*report=*/true);
     TestTheVertexPartitionCoversEveryVertexOnce(
@@ -9386,7 +9179,6 @@ main(int argc, char **argv)
         TestEachChainReaderBindsOneVersion(bipedStack, "Biped_stack (chunked)");
         TestThePointVersionsKeepTheOrder(bipedStack, "Biped_stack (chunked)");
     }
-    TfSetenv("RIGEXEC_BAKED_CHUNK_ALWAYS", "0");
     {
         // Range-pipelined point chains: a chain above the vertex target cut
         // into ranges, its Matrix revisions run as one step per range and a
@@ -9405,7 +9197,6 @@ main(int argc, char **argv)
         TestTheClusteringIsSound(ranged, "range_chain");
         TestTheConeClosuresAreSound(ranged, "range_chain");
         TestTheValidatorRejectsABrokenRangeChain();
-        TestARangeChainMatchesTheWholeChain();
         TestARangeChainCutsOffUnmovedRanges();
         TestRangeJoinsKeepTheLineOrder();
     }

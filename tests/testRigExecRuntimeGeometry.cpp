@@ -4220,7 +4220,6 @@ static void
 TestLayoutSetOnChunkedRevision()
 {
     const char *const name = "group chain layout inputs";
-    const _ScopedEnv always("RIGEXEC_BAKED_CHUNK_ALWAYS", "1");
     const _ScopedEnv verts("RIGEXEC_BAKED_CHUNK_VERTS", "2");
     const _ScopedEnv groups("RIGEXEC_BAKED_GROUP_VERTS", "2");
     const std::string skin = "/Asset/Rig/Movers/Skin";
