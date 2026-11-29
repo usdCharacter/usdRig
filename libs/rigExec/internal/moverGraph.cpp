@@ -1239,13 +1239,6 @@ RigExecSkinLayoutTopologyIsFixed(const UsdPrim &moverPrim)
         moverPrim, {_attrTokens->jointIndices, _attrTokens->elementSize});
 }
 
-bool
-RigExecSkinLayoutWeightsAreFixed(const UsdPrim &moverPrim)
-{
-    return _SkinLayoutAttributesAreFixed(moverPrim,
-                                         {_attrTokens->jointWeights});
-}
-
 void
 RigExecBuildSkinTopology(TfSpan<const int> indices, TfSpan<const float> weights,
                          int elementSize, size_t influenceCount,
@@ -3236,48 +3229,6 @@ RigExecReadProjectorTarget(const UsdPrim &projectorPrim, RigExecRevisionOp op,
         _Array<int>(projectorPrim, binding.topologyCounts, time, resolved);
     reads->faceVertexIndices =
         _Array<int>(projectorPrim, binding.topologyIndices, time, resolved);
-}
-
-bool
-RigExecRunProjectorTarget(RigExecRevisionOp op,
-                          const RigExecRevisionBinding &binding,
-                          const RigExecSurfaceProjectorFrames &frames,
-                          const RigExecProjectorReads &reads,
-                          const std::vector<GfVec3f> &basePoints,
-                          const std::vector<GfVec3f> &finalPoints,
-                          const std::string &who, GfMatrix4d *matrix,
-                          std::vector<std::string> *diagnostics,
-                          RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache)
-{
-    if (op == RigExecRevisionOp::ShaderDials) {
-        *matrix = RigExecPackShaderDialsT<GfMatrix4d>(reads.dials);
-        return true;
-    }
-    if (op != RigExecRevisionOp::SurfaceProjector) {
-        return false;
-    }
-    RigExecSurfaceProjectorInputs<GfMatrix4d, GfVec3d> in;
-    in.rayOrigin = reads.rayOrigin;
-    in.rayDirection = reads.rayDirection;
-    in.rayUp = reads.rayUp;
-    in.shaderOffset = reads.shaderOffset;
-    in.reproject = reads.reproject;
-    in.hasSource = frames.named[0] && frames.resolved[0];
-    in.sourceBase = frames.base[0];
-    in.sourceFinal = frames.final[0];
-    in.sourceSpaceNamed = frames.named[1];
-    in.hasSourceSpace = frames.named[1] && frames.resolved[1];
-    in.sourceSpaceBase = frames.base[1];
-    in.sourceSpaceFinal = frames.final[1];
-    in.spaceNamed = frames.named[2];
-    in.hasSpace = frames.named[2] && frames.resolved[2];
-    in.spaceFinal = frames.final[2];
-    in.worldToMesh = binding.meshWorldInverse;
-    return RigExecSolveSurfaceProjectorT(
-        in, basePoints, finalPoints, reads.faceVertexCounts,
-        reads.faceVertexIndices,
-        static_cast<RigExecVertexNormalsFn>(&RigExecComputeVertexNormals), who,
-        matrix, diagnostics, cache);
 }
 
 } // namespace rigExec

@@ -334,7 +334,7 @@ struct RigExecSurfaceProjectorFrames {
 /// What a surface projector target reads besides frames and points: its
 /// settings, its dials and its surface's topology. Gathered from the stage
 /// by RigExecReadProjectorTarget and from samples by the frozen replay, so
-/// both hand RigExecRunProjectorTarget the same values.
+/// both hand the projector op the same values.
 struct RigExecProjectorReads {
     GfVec3d rayOrigin{0.0, 0.0, 0.0};
     GfVec3d rayDirection{0.0, 0.0, 1.0};

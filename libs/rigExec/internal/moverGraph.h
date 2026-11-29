@@ -77,13 +77,10 @@ std::shared_ptr<const RigExecSkinTopology> RigExecResolveSkinTopology(
 /// stage: owning thread only.
 bool RigExecSkinLayoutIsFixed(const UsdPrim &moverPrim);
 
-/// RigExecSkinLayoutIsFixed's two halves. The topology half asks it of
-/// rigExec:jointIndices and rigExec:elementSize, whose authored edits
-/// rebuild the program, so a program asks it once, at Build; the weights
-/// half asks it of rigExec:jointWeights, a per-frame value whose edits do
-/// not. Their conjunction is RigExecSkinLayoutIsFixed. Owning thread only.
+/// RigExecSkinLayoutIsFixed asked of rigExec:jointIndices and
+/// rigExec:elementSize only, whose authored edits rebuild the program, so a
+/// program asks it once, at Build. Owning thread only.
 bool RigExecSkinLayoutTopologyIsFixed(const UsdPrim &moverPrim);
-bool RigExecSkinLayoutWeightsAreFixed(const UsdPrim &moverPrim);
 
 /// Fills \p topology from a skin layout's arrays and element size against an
 /// influence table of \p influenceCount entries: the copies, then the shape,
@@ -473,19 +470,6 @@ void RigExecReadProjectorTarget(const UsdPrim &projectorPrim,
                                 const RigExecRevisionBinding &binding,
                                 const RigExecResolvedInputs *resolved,
                                 UsdTimeCode time, RigExecProjectorReads *reads);
-
-/// Runs a surface projector target (SurfaceProjector or ShaderDials) on its
-/// gathered reads: the shared kernel on \p finalPoints against the authored
-/// \p basePoints. False, with diagnostics, when no matrix is published.
-/// \p who is the mover's path text the diagnostics name; a step body passes
-/// the text Build spelled.
-bool RigExecRunProjectorTarget(
-    RigExecRevisionOp op, const RigExecRevisionBinding &binding,
-    const RigExecSurfaceProjectorFrames &frames,
-    const RigExecProjectorReads &reads, const std::vector<GfVec3f> &basePoints,
-    const std::vector<GfVec3f> &finalPoints, const std::string &who,
-    GfMatrix4d *matrix, std::vector<std::string> *diagnostics,
-    RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache = nullptr);
 
 /// Sums blend channels into dense per-point deltas against \p base:
 /// deltas derive against the authored base, never the preceding
