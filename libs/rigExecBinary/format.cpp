@@ -335,107 +335,6 @@ _IsScalar(fb::PropertyValueType type)
            type == fb::PropertyValueType::Double;
 }
 
-/// Kept index \p k of \p topology, from the vector its index_width selects
-/// (indices32 for any width but 1 and 2). \p k must be inside that vector.
-int32_t
-_TopologyIndex(const fb::RigExecWireSkinTopology &topology, size_t k)
-{
-    switch (topology.indexWidth) {
-    case 1:
-        return int32_t(topology.indices8[k]);
-    case 2:
-        return int32_t(topology.indices16[k]);
-    default:
-        return topology.indices32[k];
-    }
-}
-
-/// How many kept indices the vector index_width selects holds.
-size_t
-_TopologyIndexCount(const fb::RigExecWireSkinTopology &topology)
-{
-    switch (topology.indexWidth) {
-    case 1:
-        return topology.indices8.size();
-    case 2:
-        return topology.indices16.size();
-    default:
-        return topology.indices32.size();
-    }
-}
-
-/// Whether the sparse form holds a skin layout of \p indices indices and
-/// \p weights weights at \p elementSize: rows of an element size in
-/// [0, 65535], with no entries at element size 0.
-bool
-_SparseCanHold(size_t indices, size_t weights, int32_t elementSize)
-{
-    if (elementSize < 0 || elementSize > 65535 || indices != weights) {
-        return false;
-    }
-    return elementSize == 0 ? indices == 0 : indices % size_t(elementSize) == 0;
-}
-
-/// Whether a skin layout of \p indices indices and \p weights weights is
-/// rows of \p elementSize, at least 1: the only layouts the evaluators
-/// give points and may validate.
-bool
-_Rows(size_t indices, size_t weights, int32_t elementSize)
-{
-    return elementSize >= 1 && indices == weights &&
-           indices % size_t(elementSize) == 0;
-}
-
-/// The point count the evaluators give such a layout: its rows, else 0.
-uint64_t
-_RowCount(size_t indices, size_t weights, int32_t elementSize)
-{
-    return _Rows(indices, weights, elementSize)
-               ? uint64_t(indices / size_t(elementSize))
-               : 0;
-}
-
-/// How skin layout \p t breaks the evaluator's layout rules
-/// (RigExecFormatSkinShapeValidates, then RigExecFormatSkinEntryValidates
-/// on every entry), as the text that follows "validated", or empty when it
-/// passes them; the kernels rely on them to index the influence table
-/// unchecked. The sparse form is rows by its shape, and an entry it drops
-/// is (0, +0), which passes whenever there is an influence. \p t must have
-/// passed its form's shape checks, so its index and weight vectors are the
-/// same length.
-std::string
-_RuleBreak(const fb::RigExecWireSkinTopology &t)
-{
-    if (t.raw &&
-        !_Rows(t.rawIndices.size(), t.rawWeights.size(), t.elementSize)) {
-        return ", but its raw layout is not rows of element_size";
-    }
-    const uint64_t dense =
-        t.raw ? uint64_t(t.rawIndices.size())
-              : t.pointCount * uint64_t(std::max(t.elementSize, 0));
-    if (!RigExecFormatSkinShapeValidates(size_t(dense), size_t(dense),
-                                         t.elementSize, t.influenceCount)) {
-        return " with element_size " + std::to_string(t.elementSize) + " and " +
-               std::to_string(t.influenceCount) + " influence(s)";
-    }
-    const size_t entries = t.raw ? t.rawWeights.size() : t.weights.size();
-    for (size_t k = 0; k < entries; ++k) {
-        const int32_t index = t.raw ? t.rawIndices[k] : _TopologyIndex(t, k);
-        const float weight = t.raw ? t.rawWeights[k] : t.weights[k];
-        if (RigExecFormatSkinEntryValidates(index, weight, t.influenceCount)) {
-            continue;
-        }
-        const char *entry = t.raw ? ", but raw entry " : ", but kept entry ";
-        if (index < 0 || uint64_t(index) >= t.influenceCount) {
-            return entry + _N(k) + " indexes influence " +
-                   std::to_string(index) + " of " +
-                   std::to_string(t.influenceCount);
-        }
-        return entry + _N(k) + " has a negative or non-finite weight";
-    }
-    return {};
-}
-
 /// Whether \p weight is +0.0f, bit for bit: the one weight the sparse form
 /// drops, at index 0, from the end of a row.
 bool
@@ -8050,15 +7949,6 @@ private:
                 return false;
             }
         }
-        if (r.partitionSameAsTopology && (r.partitionTopology || !r.topology)) {
-            return _Bad(row + ": partition_same_as_topology needs a "
-                              "topology and no partition_topology");
-        }
-        if ((r.topology && !_Topology(*r.topology, row + ".topology")) ||
-            (r.partitionTopology &&
-             !_Topology(*r.partitionTopology, row + ".partition_topology"))) {
-            return false;
-        }
         if (!_LayoutSlots(r, derived, row) || !_ExtendedSettings(r, row)) {
             return false;
         }
@@ -8095,10 +7985,9 @@ private:
             return _Bad(row + ": joint_indices_slot and joint_weights_slot "
                               "are set together");
         }
-        if (derived || r.op != uint8_t(fb::RevisionOp::Skin) ||
-            !r.skinTopologyFixed) {
+        if (derived || r.op != uint8_t(fb::RevisionOp::Skin)) {
             return _Bad(row + ": layout slots on a revision that is not a "
-                              "main skin whose layout the compiled rig fixes");
+                              "main skin");
         }
         const std::tuple<int32_t, InputTag, const char *, const char *>
             slots[] = {
@@ -8118,89 +8007,17 @@ private:
         return true;
     }
 
-    /// A main revision's vertex partition, as the bake cuts one. Its point
-    /// count is its index count in rows of its element size. A chunked
-    /// revision is a skin whose layout the compiled rig fixes, cut into at least
-    /// two ranges that tile the partition's points in order, each keyed by
-    /// ascending positions in influence_slots, which size the chunk's
-    /// influence rows; its partition layout, when it has one, holds the
-    /// partition's element size and index count. A Range Skin (format 20,
-    /// unchunked with two or more chunks) is keyed the same way, its ranges
+    /// A main revision's vertex ranges, as the bake cuts them. A chunked
+    /// revision is a skin cut into ranges that tile its points in order, each
+    /// keyed by ascending positions in influence_slots. A Range Skin
+    /// (unchunked with two or more chunks) is keyed the same way, its ranges
     /// its chain's groups, none empty. Any other unchunked revision has no
-    /// key and is at most one range, unless it is a Range revision: a
-    /// Matrix, Wire, Lattice or BlendShape revision with no partition
-    /// producer set, whose two or more non-empty ranges tile its chain's
-    /// points from 0, one group each.
+    /// key, a sparse blend's its channels, and is at most one range unless
+    /// it is a Range revision, whose two or more non-empty ranges tile its
+    /// chain's points from 0, one group each.
     bool _Chunks(const fb::RigExecWireRevision &r, const std::string &row)
     {
         const bool keyed = RigExecFormatIsKeyedRevision(r);
-        using ProducerKey = std::pair<uint8_t, uint32_t>;
-        std::set<std::vector<ProducerKey>> distinct;
-        size_t minimum = SIZE_MAX, maximum = 0;
-        for (size_t set = 0; set < r.partitionProducerSets.size(); ++set) {
-            std::vector<ProducerKey> keys;
-            for (const auto &value : r.partitionProducerSets[set].values) {
-                if (value.end() != uint64_t(value.begin()) + 1 ||
-                    !_GraphValueSlot(uint32_t(value.domain()), value.begin()))
-                    return _Bad(
-                        row +
-                        ": partition producer set has invalid typed identity");
-                keys.emplace_back(uint8_t(value.domain()), value.begin());
-            }
-            if (!std::is_sorted(keys.begin(), keys.end()) ||
-                std::adjacent_find(keys.begin(), keys.end()) != keys.end())
-                return _Bad(
-                    row + ": partition producer set is not sorted and unique");
-            minimum = std::min(minimum, keys.size());
-            maximum = std::max(maximum, keys.size());
-            distinct.insert(keys);
-            if (keyed) {
-                if (set >= r.chunks.size())
-                    return _Bad(
-                        row + ": partition producer set has no natural chunk");
-                std::vector<ProducerKey> expected;
-                const auto domain = r.finalPhase ? fb::SlotDomain::FinalMatrix
-                                                 : fb::SlotDomain::BaseMatrix;
-                for (int position : r.chunks[set].key) {
-                    if (position < 0 ||
-                        size_t(position) >= r.influenceSlots.size())
-                        return _Bad(row + ": partition producer influence "
-                                          "position exceeds bindings");
-                    const int slot = r.influenceSlots[size_t(position)];
-                    if (slot >= 0)
-                        expected.emplace_back(uint8_t(domain), uint32_t(slot));
-                }
-                std::sort(expected.begin(), expected.end());
-                expected.erase(std::unique(expected.begin(), expected.end()),
-                               expected.end());
-                if (keys != expected)
-                    return _Bad(row + ": partition producer set differs from "
-                                      "actual influence bindings");
-            }
-        }
-        if (minimum == SIZE_MAX)
-            minimum = 0;
-        if (r.partitionProducerMin < 0 || r.partitionProducerMax < 0 ||
-            uint64_t(r.partitionProducerMin) != minimum ||
-            uint64_t(r.partitionProducerMax) != maximum ||
-            r.partitionDistinctReads != distinct.size() ||
-            (keyed && r.partitionProducerSets.size() != r.chunks.size()))
-            return _Bad(
-                row +
-                ": partition producer summary differs from exact natural sets");
-
-        const uint64_t width =
-            r.partitionElementSize < 1 ? 0 : uint64_t(r.partitionElementSize);
-        const uint64_t rows = width ? r.partitionIndexCount / width : 0;
-        if (r.partitionPointCount != rows) {
-            return _Bad(row + ": partition_point_count " +
-                        std::to_string(r.partitionPointCount) +
-                        ", but partition_index_count " +
-                        std::to_string(r.partitionIndexCount) + " is " +
-                        std::to_string(rows) +
-                        " row(s) of partition_element_size " +
-                        std::to_string(r.partitionElementSize));
-        }
         const bool ranges = RigExecFormatIsRangeRevision(r);
         const bool blendGroups = RigExecFormatIsChunkBlend(r);
         if (r.wholeRole &&
@@ -8247,10 +8064,6 @@ private:
             if (!ranges) {
                 return true;
             }
-            if (!r.partitionProducerSets.empty()) {
-                return _Bad(row + ": partition producer sets on a "
-                                  "range-pipelined revision");
-            }
             int64_t at = 0;
             for (size_t k = 0; k < r.chunks.size(); ++k) {
                 const fb::RigExecWireChunk &chunk = r.chunks[k];
@@ -8272,9 +8085,8 @@ private:
             return _Bad(row + ": chunked with " + _N(r.chunks.size()) +
                         " chunk(s)");
         }
-        if (r.op != uint8_t(fb::RevisionOp::Skin) || !r.skinTopologyFixed) {
-            return _Bad(row + ": chunked, but not a skin whose layout the "
-                              "compiled rig fixes");
+        if (r.op != uint8_t(fb::RevisionOp::Skin)) {
+            return _Bad(row + ": chunked, but not a skin");
         }
         const size_t influences = r.influenceSlots.size();
         uint64_t at = 0;
@@ -8307,56 +8119,6 @@ private:
                                 "below " +
                                 _N(influences));
                 }
-            }
-        }
-        if (at != r.partitionPointCount) {
-            return _Bad(_At(row, "chunks", long(r.chunks.size() - 1)) +
-                        ": the last range ends at " + std::to_string(at) +
-                        ", not at the partition's " +
-                        std::to_string(r.partitionPointCount) + " point(s)");
-        }
-        const fb::RigExecWireSkinTopology *layout =
-            r.partitionTopology         ? r.partitionTopology.get()
-            : r.partitionSameAsTopology ? r.topology.get()
-                                        : nullptr;
-        if (!layout) {
-            return _Bad(row + ": chunked partition has no layout");
-        }
-        if (layout) {
-            const uint64_t entries =
-                layout->raw ? uint64_t(layout->rawIndices.size())
-                            : layout->pointCount *
-                                  uint64_t(std::max(layout->elementSize, 0));
-            if (r.partitionElementSize != layout->elementSize ||
-                r.partitionIndexCount != entries) {
-                return _Bad(row + ": the partition's element_size and "
-                                  "index_count are not its layout's");
-            }
-            std::vector<int32_t> indices;
-            std::vector<float> weights;
-            RigExecFormatExpandTopology(*layout, &indices, &weights);
-            const size_t width = size_t(std::max(r.partitionElementSize, 0));
-            for (const auto &chunk : r.chunks) {
-                std::vector<int32_t> key;
-                for (size_t point = size_t(chunk.begin);
-                     point < size_t(chunk.end); ++point) {
-                    for (size_t k = 0; k < width; ++k) {
-                        const size_t at = point * width + k;
-                        if (at >= indices.size())
-                            return _Bad(
-                                row +
-                                ": chunk range exceeds its partition layout");
-                        const int32_t position = indices[at];
-                        if (position >= 0 &&
-                            size_t(position) < r.influenceSlots.size())
-                            key.push_back(position);
-                    }
-                }
-                std::sort(key.begin(), key.end());
-                key.erase(std::unique(key.begin(), key.end()), key.end());
-                if (key != chunk.key)
-                    return _Bad(
-                        row + ": chunk key differs from its partition layout");
             }
         }
         return true;
@@ -8490,132 +8252,6 @@ private:
                     }
                 }
             }
-        }
-        return true;
-    }
-
-    /// A skin layout in the form its flag names, validated exactly when the
-    /// evaluator's layout rules pass. The sparse form: one index width and
-    /// its vector, one counts vector, every count within element_size, the
-    /// counts summing to the kept entries, no point whose last kept entry
-    /// is (0, +0), which the sparse form drops, and no raw arrays.
-    bool _Topology(const fb::RigExecWireSkinTopology &t, const std::string &row)
-    {
-        if (t.raw) {
-            return _RawTopology(t, row);
-        }
-        if (!t.rawIndices.empty() || !t.rawWeights.empty()) {
-            return _Bad(row + ": raw_indices or raw_weights on a sparse "
-                              "layout");
-        }
-        if (t.elementSize < 0 || t.elementSize > 65535) {
-            return _Bad(row + ": element_size out of range");
-        }
-        const bool narrow = t.elementSize <= 255;
-        const size_t counted = narrow ? t.counts8.size() : t.counts16.size();
-        if ((narrow ? !t.counts16.empty() : !t.counts8.empty()) ||
-            uint64_t(counted) != t.pointCount) {
-            return _Bad(row + ": per-point counts are not one per point in "
-                              "the vector element_size selects");
-        }
-        uint64_t kept = 0;
-        for (size_t k = 0; k < counted; ++k) {
-            const uint32_t count =
-                narrow ? uint32_t(t.counts8[k]) : uint32_t(t.counts16[k]);
-            if (count > uint32_t(t.elementSize)) {
-                return _Bad(row + ": point " + _N(k) +
-                            " keeps more entries than element_size");
-            }
-            kept += count;
-        }
-        size_t indices = 0;
-        switch (t.indexWidth) {
-        case 1:
-            indices = t.indices8.size();
-            if (!t.indices16.empty() || !t.indices32.empty()) {
-                indices = SIZE_MAX;
-            }
-            break;
-        case 2:
-            indices = t.indices16.size();
-            if (!t.indices8.empty() || !t.indices32.empty()) {
-                indices = SIZE_MAX;
-            }
-            break;
-        case 4:
-            indices = t.indices32.size();
-            if (!t.indices8.empty() || !t.indices16.empty()) {
-                indices = SIZE_MAX;
-            }
-            break;
-        default:
-            return _Bad(row + ": index_width " + _N(t.indexWidth) +
-                        " is not 1, 2 or 4");
-        }
-        if (uint64_t(indices) != kept || uint64_t(t.weights.size()) != kept) {
-            return _Bad(row + ": " + _N(size_t(kept)) +
-                        " kept entries, but the indices or weights hold a "
-                        "different count");
-        }
-        // The sparse form drops each row's trailing (0, +0) entries, so a
-        // layout has one encoding of its kept entries.
-        size_t end = 0;
-        for (size_t p = 0; p < counted; ++p) {
-            const size_t count =
-                narrow ? size_t(t.counts8[p]) : size_t(t.counts16[p]);
-            end += count;
-            if (count > 0 && _TopologyIndex(t, end - 1) == 0 &&
-                _IsPositiveZero(t.weights[end - 1])) {
-                return _Bad(row + ": point " + _N(p) +
-                            " keeps a trailing (0, +0) entry, which the "
-                            "sparse form drops");
-            }
-        }
-        return _Validated(t, row);
-    }
-
-    /// The raw form, for a layout the sparse form cannot hold: its arrays
-    /// alone, with the point count the evaluators give it.
-    bool _RawTopology(const fb::RigExecWireSkinTopology &t,
-                      const std::string &row)
-    {
-        if (!t.counts8.empty() || !t.counts16.empty() || !t.indices8.empty() ||
-            !t.indices16.empty() || !t.indices32.empty() ||
-            !t.weights.empty() || t.indexWidth != 0) {
-            return _Bad(row + ": a raw layout with sparse vectors or an "
-                              "index_width");
-        }
-        const size_t indices = t.rawIndices.size();
-        const size_t weights = t.rawWeights.size();
-        const std::string shape = row + ": a raw layout of " + _N(indices) +
-                                  " indices and " + _N(weights) +
-                                  " weights at element_size " +
-                                  std::to_string(t.elementSize);
-        if (_SparseCanHold(indices, weights, t.elementSize)) {
-            return _Bad(shape + ", which the sparse form holds");
-        }
-        const uint64_t points = _RowCount(indices, weights, t.elementSize);
-        if (t.pointCount != points) {
-            return _Bad(row + ": point_count " + std::to_string(t.pointCount) +
-                        ", but its raw layout holds " + std::to_string(points) +
-                        " point(s)");
-        }
-        return _Validated(t, row);
-    }
-
-    /// validated exactly when the evaluator's layout rules pass, in either
-    /// form, so playback fails the layouts the evaluators fail and the
-    /// kernels index only layouts they pass.
-    bool _Validated(const fb::RigExecWireSkinTopology &t,
-                    const std::string &row)
-    {
-        const std::string broken = _RuleBreak(t);
-        if (t.validated && !broken.empty()) {
-            return _Bad(row + ": validated" + broken);
-        }
-        if (!t.validated && broken.empty()) {
-            return _Bad(row + ": not validated, but its layout passes the "
-                              "evaluator's rules");
         }
         return true;
     }
@@ -10482,169 +10118,6 @@ RigExecFormatStepLabel(const fb::RigExecWireFile &file, size_t step)
         object = std::to_string(wire.object);
     }
     return std::string(_StepKindName(wire.kind)) + " " + object;
-}
-
-bool
-RigExecFormatSparseTopology(const std::vector<int32_t> &indices,
-                            const std::vector<float> &weights,
-                            int32_t elementSize, uint64_t pointCount,
-                            uint64_t influenceCount, bool validated,
-                            fb::RigExecWireSkinTopology *out,
-                            std::string *error)
-{
-    if (!out) {
-        return _Fail(error, "no skin topology to write into");
-    }
-    if (elementSize < 0 || elementSize > 65535) {
-        return _Fail(error, "skin topology: element size " +
-                                std::to_string(elementSize) +
-                                " is outside [0, 65535]");
-    }
-    if (pointCount > uint64_t(FLATBUFFERS_MAX_BUFFER_SIZE)) {
-        return _Fail(error, "skin topology: " + std::to_string(pointCount) +
-                                " points do not fit a .rigexec");
-    }
-    const size_t width = size_t(elementSize);
-    const bool rectangular =
-        indices.size() == weights.size() &&
-        (width == 0 ? indices.empty()
-                    : indices.size() % width == 0 &&
-                          uint64_t(indices.size() / width) == pointCount);
-    if (!rectangular) {
-        return _Fail(error, "skin topology: " + _N(indices.size()) +
-                                " indices and " + _N(weights.size()) +
-                                " weights are not " +
-                                std::to_string(pointCount) + " points of " +
-                                _N(width) + " entries");
-    }
-    fb::RigExecWireSkinTopology t;
-    t.elementSize = elementSize;
-    t.pointCount = pointCount;
-    t.influenceCount = influenceCount;
-    t.validated = validated;
-    const bool narrow = width <= 255;
-    const size_t points = size_t(pointCount);
-    if (narrow) {
-        t.counts8.reserve(points);
-    } else {
-        t.counts16.reserve(points);
-    }
-    std::vector<int32_t> kept;
-    kept.reserve(indices.size());
-    t.weights.reserve(weights.size());
-    bool negative = false;
-    int32_t largest = 0;
-    for (size_t p = 0; p < points; ++p) {
-        // The row up to its trailing (0, +0) run, which the padding
-        // restores bit for bit.
-        size_t count = width;
-        while (count > 0 && indices[p * width + count - 1] == 0 &&
-               _IsPositiveZero(weights[p * width + count - 1])) {
-            --count;
-        }
-        for (size_t e = p * width; e < p * width + count; ++e) {
-            kept.push_back(indices[e]);
-            t.weights.push_back(weights[e]);
-            negative = negative || indices[e] < 0;
-            largest = std::max(largest, indices[e]);
-        }
-        if (narrow) {
-            t.counts8.push_back(uint8_t(count));
-        } else {
-            t.counts16.push_back(uint16_t(count));
-        }
-    }
-    if (negative || largest > 65535) {
-        t.indexWidth = 4;
-        t.indices32 = std::move(kept);
-    } else if (largest > 255) {
-        t.indexWidth = 2;
-        t.indices16.reserve(kept.size());
-        for (const int32_t index : kept) {
-            t.indices16.push_back(uint16_t(index));
-        }
-    } else {
-        t.indexWidth = 1;
-        t.indices8.reserve(kept.size());
-        for (const int32_t index : kept) {
-            t.indices8.push_back(uint8_t(index));
-        }
-    }
-    *out = std::move(t);
-    return true;
-}
-
-bool
-RigExecFormatTopology(const std::vector<int32_t> &indices,
-                      const std::vector<float> &weights, int32_t elementSize,
-                      uint64_t pointCount, uint64_t influenceCount,
-                      bool validated, fb::RigExecWireSkinTopology *out,
-                      std::string *error)
-{
-    if (_SparseCanHold(indices.size(), weights.size(), elementSize)) {
-        return RigExecFormatSparseTopology(indices, weights, elementSize,
-                                           pointCount, influenceCount,
-                                           validated, out, error);
-    }
-    if (!out) {
-        return _Fail(error, "no skin topology to write into");
-    }
-    const uint64_t points =
-        _RowCount(indices.size(), weights.size(), elementSize);
-    if (pointCount != points) {
-        return _Fail(error, "skin topology: " + _N(indices.size()) +
-                                " indices and " + _N(weights.size()) +
-                                " weights at element size " +
-                                std::to_string(elementSize) + " hold " +
-                                std::to_string(points) + " point(s), not " +
-                                std::to_string(pointCount));
-    }
-    // The validator holds validated to the evaluator's layout rules.
-    fb::RigExecWireSkinTopology t;
-    t.elementSize = elementSize;
-    t.pointCount = pointCount;
-    t.influenceCount = influenceCount;
-    t.validated = validated;
-    t.raw = true;
-    t.rawIndices = indices;
-    t.rawWeights = weights;
-    *out = std::move(t);
-    return true;
-}
-
-void
-RigExecFormatExpandTopology(const fb::RigExecWireSkinTopology &topology,
-                            std::vector<int32_t> *indices,
-                            std::vector<float> *weights)
-{
-    if (!indices || !weights) {
-        return;
-    }
-    if (topology.raw) {
-        *indices = topology.rawIndices;
-        *weights = topology.rawWeights;
-        return;
-    }
-    // Bounded by the stored vectors, so a topology the validator refused
-    // cannot read past them either.
-    const size_t width =
-        topology.elementSize > 0 ? size_t(topology.elementSize) : 0;
-    const bool narrow = width <= 255;
-    const size_t points =
-        narrow ? topology.counts8.size() : topology.counts16.size();
-    const size_t kept =
-        std::min(topology.weights.size(), _TopologyIndexCount(topology));
-    indices->assign(points * width, 0);
-    weights->assign(points * width, 0.0f);
-    size_t next = 0;
-    for (size_t p = 0; p < points; ++p) {
-        const size_t count = std::min<size_t>(
-            narrow ? topology.counts8[p] : topology.counts16[p], width);
-        for (size_t e = 0; e < count && next < kept; ++e, ++next) {
-            (*indices)[p * width + e] = _TopologyIndex(topology, next);
-            (*weights)[p * width + e] = topology.weights[next];
-        }
-    }
 }
 
 } // namespace rigExec

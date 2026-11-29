@@ -274,10 +274,6 @@ struct Chunk;
 struct ChunkBuilder;
 struct RigExecWireChunk;
 
-struct SkinTopology;
-struct SkinTopologyBuilder;
-struct RigExecWireSkinTopology;
-
 struct PathValue;
 struct PathValueBuilder;
 struct RigExecWirePathValue;
@@ -285,10 +281,6 @@ struct RigExecWirePathValue;
 struct PathRead;
 struct PathReadBuilder;
 struct RigExecWirePathRead;
-
-struct PartitionProducerSet;
-struct PartitionProducerSetBuilder;
-struct RigExecWirePartitionProducerSet;
 
 struct Revision;
 struct RevisionBuilder;
@@ -576,13 +568,9 @@ inline const ::flatbuffers::TypeTable *BlendChannelTypeTable();
 
 inline const ::flatbuffers::TypeTable *ChunkTypeTable();
 
-inline const ::flatbuffers::TypeTable *SkinTopologyTypeTable();
-
 inline const ::flatbuffers::TypeTable *PathValueTypeTable();
 
 inline const ::flatbuffers::TypeTable *PathReadTypeTable();
-
-inline const ::flatbuffers::TypeTable *PartitionProducerSetTypeTable();
 
 inline const ::flatbuffers::TypeTable *RevisionTypeTable();
 
@@ -13786,289 +13774,6 @@ inline ::flatbuffers::Offset<Chunk> CreateChunkDirect(
 
 ::flatbuffers::Offset<Chunk> CreateChunk(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireChunk *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
-struct RigExecWireSkinTopology : public ::flatbuffers::NativeTable {
-  typedef SkinTopology TableType;
-  int32_t elementSize = 0;
-  uint64_t pointCount = 0;
-  uint64_t influenceCount = 0;
-  bool validated = false;
-  std::vector<uint8_t> counts8{};
-  std::vector<uint16_t> counts16{};
-  uint8_t indexWidth = 0;
-  std::vector<uint8_t> indices8{};
-  std::vector<uint16_t> indices16{};
-  std::vector<int32_t> indices32{};
-  std::vector<float> weights{};
-  bool raw = false;
-  std::vector<int32_t> rawIndices{};
-  std::vector<float> rawWeights{};
-};
-
-/// One skin mover's per-point influence layout, in one of two forms, and
-/// only one per layout:
-/// - sparse, for every layout whose indices and weights are rows of an
-///   element_size in [0, 65535] (none at element_size 0). Kept: each row's
-///   entries before its trailing run of (index 0, weight +0.0f) entries,
-///   which the padding restores. Expanded, each point holds its kept
-///   (index, weight) entries in their original order, then (0, +0.0f)
-///   padding up to element_size: the layout bit for bit.
-/// - raw, for every layout the sparse form cannot hold (an element_size
-///   below 0 or past 65535, entries at element_size 0, indices and
-///   weights of different lengths, or entries short of a whole row):
-///   raw_indices and raw_weights verbatim, every sparse vector empty,
-///   index_width 0. point_count is its rows when it is rows of an
-///   element_size of at least 1, else 0, as the evaluators count them.
-/// validated is exactly the evaluator's layout rules, in either form: rows
-/// of an element_size of at least 1, at least one influence, every index
-/// in [0, influence_count) and every weight finite and not negative, so
-/// the kernels index the influence table without a check.
-/// RigExecFormatTopology and RigExecFormatExpandTopology
-/// (rigExecBinary/format.h) are the two directions.
-struct SkinTopology FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef RigExecWireSkinTopology NativeTableType;
-  typedef SkinTopologyBuilder Builder;
-  struct Traits;
-  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
-    return SkinTopologyTypeTable();
-  }
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_ELEMENTSIZE = 4,
-    VT_POINTCOUNT = 6,
-    VT_INFLUENCECOUNT = 8,
-    VT_VALIDATED = 10,
-    VT_COUNTS8 = 12,
-    VT_COUNTS16 = 14,
-    VT_INDEXWIDTH = 16,
-    VT_INDICES8 = 18,
-    VT_INDICES16 = 20,
-    VT_INDICES32 = 22,
-    VT_WEIGHTS = 24,
-    VT_RAW = 26,
-    VT_RAWINDICES = 28,
-    VT_RAWWEIGHTS = 30
-  };
-  int32_t elementSize() const {
-    return GetField<int32_t>(VT_ELEMENTSIZE, 0);
-  }
-  uint64_t pointCount() const {
-    return GetField<uint64_t>(VT_POINTCOUNT, 0);
-  }
-  uint64_t influenceCount() const {
-    return GetField<uint64_t>(VT_INFLUENCECOUNT, 0);
-  }
-  bool validated() const {
-    return GetField<uint8_t>(VT_VALIDATED, 0) != 0;
-  }
-  /// Kept count per point: counts8 when element_size <= 255, else counts16.
-  const ::flatbuffers::Vector<uint8_t> *counts8() const {
-    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_COUNTS8);
-  }
-  const ::flatbuffers::Vector<uint16_t> *counts16() const {
-    return GetPointer<const ::flatbuffers::Vector<uint16_t> *>(VT_COUNTS16);
-  }
-  /// 1, 2 or 4 in the sparse form, 0 in the raw form: which indices
-  /// vector holds the kept indices. The writer picks 1 when every kept
-  /// index is in [0, 255], 2 when every one is in [0, 65535], else 4, and
-  /// 4 whenever one is negative.
-  uint8_t indexWidth() const {
-    return GetField<uint8_t>(VT_INDEXWIDTH, 0);
-  }
-  const ::flatbuffers::Vector<uint8_t> *indices8() const {
-    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_INDICES8);
-  }
-  const ::flatbuffers::Vector<uint16_t> *indices16() const {
-    return GetPointer<const ::flatbuffers::Vector<uint16_t> *>(VT_INDICES16);
-  }
-  const ::flatbuffers::Vector<int32_t> *indices32() const {
-    return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_INDICES32);
-  }
-  /// Kept weights, point-major.
-  const ::flatbuffers::Vector<float> *weights() const {
-    return GetPointer<const ::flatbuffers::Vector<float> *>(VT_WEIGHTS);
-  }
-  /// The raw form; false for the sparse one.
-  bool raw() const {
-    return GetField<uint8_t>(VT_RAW, 0) != 0;
-  }
-  /// The raw form's arrays, bit for bit; empty in the sparse form.
-  const ::flatbuffers::Vector<int32_t> *rawIndices() const {
-    return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_RAWINDICES);
-  }
-  const ::flatbuffers::Vector<float> *rawWeights() const {
-    return GetPointer<const ::flatbuffers::Vector<float> *>(VT_RAWWEIGHTS);
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyField<int32_t>(verifier, VT_ELEMENTSIZE, 4) &&
-           VerifyField<uint64_t>(verifier, VT_POINTCOUNT, 8) &&
-           VerifyField<uint64_t>(verifier, VT_INFLUENCECOUNT, 8) &&
-           VerifyField<uint8_t>(verifier, VT_VALIDATED, 1) &&
-           VerifyOffset(verifier, VT_COUNTS8) &&
-           verifier.VerifyVector(counts8()) &&
-           VerifyOffset(verifier, VT_COUNTS16) &&
-           verifier.VerifyVector(counts16()) &&
-           VerifyField<uint8_t>(verifier, VT_INDEXWIDTH, 1) &&
-           VerifyOffset(verifier, VT_INDICES8) &&
-           verifier.VerifyVector(indices8()) &&
-           VerifyOffset(verifier, VT_INDICES16) &&
-           verifier.VerifyVector(indices16()) &&
-           VerifyOffset(verifier, VT_INDICES32) &&
-           verifier.VerifyVector(indices32()) &&
-           VerifyOffset(verifier, VT_WEIGHTS) &&
-           verifier.VerifyVector(weights()) &&
-           VerifyField<uint8_t>(verifier, VT_RAW, 1) &&
-           VerifyOffset(verifier, VT_RAWINDICES) &&
-           verifier.VerifyVector(rawIndices()) &&
-           VerifyOffset(verifier, VT_RAWWEIGHTS) &&
-           verifier.VerifyVector(rawWeights()) &&
-           verifier.EndTable();
-  }
-  RigExecWireSkinTopology *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(RigExecWireSkinTopology *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<SkinTopology> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSkinTopology* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct SkinTopologyBuilder {
-  typedef SkinTopology Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_elementSize(int32_t elementSize) {
-    fbb_.AddElement<int32_t>(SkinTopology::VT_ELEMENTSIZE, elementSize, 0);
-  }
-  void add_pointCount(uint64_t pointCount) {
-    fbb_.AddElement<uint64_t>(SkinTopology::VT_POINTCOUNT, pointCount, 0);
-  }
-  void add_influenceCount(uint64_t influenceCount) {
-    fbb_.AddElement<uint64_t>(SkinTopology::VT_INFLUENCECOUNT, influenceCount, 0);
-  }
-  void add_validated(bool validated) {
-    fbb_.AddElement<uint8_t>(SkinTopology::VT_VALIDATED, static_cast<uint8_t>(validated), 0);
-  }
-  void add_counts8(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> counts8) {
-    fbb_.AddOffset(SkinTopology::VT_COUNTS8, counts8);
-  }
-  void add_counts16(::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> counts16) {
-    fbb_.AddOffset(SkinTopology::VT_COUNTS16, counts16);
-  }
-  void add_indexWidth(uint8_t indexWidth) {
-    fbb_.AddElement<uint8_t>(SkinTopology::VT_INDEXWIDTH, indexWidth, 0);
-  }
-  void add_indices8(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> indices8) {
-    fbb_.AddOffset(SkinTopology::VT_INDICES8, indices8);
-  }
-  void add_indices16(::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> indices16) {
-    fbb_.AddOffset(SkinTopology::VT_INDICES16, indices16);
-  }
-  void add_indices32(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> indices32) {
-    fbb_.AddOffset(SkinTopology::VT_INDICES32, indices32);
-  }
-  void add_weights(::flatbuffers::Offset<::flatbuffers::Vector<float>> weights) {
-    fbb_.AddOffset(SkinTopology::VT_WEIGHTS, weights);
-  }
-  void add_raw(bool raw) {
-    fbb_.AddElement<uint8_t>(SkinTopology::VT_RAW, static_cast<uint8_t>(raw), 0);
-  }
-  void add_rawIndices(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> rawIndices) {
-    fbb_.AddOffset(SkinTopology::VT_RAWINDICES, rawIndices);
-  }
-  void add_rawWeights(::flatbuffers::Offset<::flatbuffers::Vector<float>> rawWeights) {
-    fbb_.AddOffset(SkinTopology::VT_RAWWEIGHTS, rawWeights);
-  }
-  explicit SkinTopologyBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<SkinTopology> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<SkinTopology>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<SkinTopology> CreateSkinTopology(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    int32_t elementSize = 0,
-    uint64_t pointCount = 0,
-    uint64_t influenceCount = 0,
-    bool validated = false,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> counts8 = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> counts16 = 0,
-    uint8_t indexWidth = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> indices8 = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> indices16 = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> indices32 = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<float>> weights = 0,
-    bool raw = false,
-    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> rawIndices = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<float>> rawWeights = 0) {
-  SkinTopologyBuilder builder_(_fbb);
-  builder_.add_influenceCount(influenceCount);
-  builder_.add_pointCount(pointCount);
-  builder_.add_rawWeights(rawWeights);
-  builder_.add_rawIndices(rawIndices);
-  builder_.add_weights(weights);
-  builder_.add_indices32(indices32);
-  builder_.add_indices16(indices16);
-  builder_.add_indices8(indices8);
-  builder_.add_counts16(counts16);
-  builder_.add_counts8(counts8);
-  builder_.add_elementSize(elementSize);
-  builder_.add_raw(raw);
-  builder_.add_indexWidth(indexWidth);
-  builder_.add_validated(validated);
-  return builder_.Finish();
-}
-
-struct SkinTopology::Traits {
-  using type = SkinTopology;
-  static auto constexpr Create = CreateSkinTopology;
-};
-
-inline ::flatbuffers::Offset<SkinTopology> CreateSkinTopologyDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    int32_t elementSize = 0,
-    uint64_t pointCount = 0,
-    uint64_t influenceCount = 0,
-    bool validated = false,
-    const std::vector<uint8_t> *counts8 = nullptr,
-    const std::vector<uint16_t> *counts16 = nullptr,
-    uint8_t indexWidth = 0,
-    const std::vector<uint8_t> *indices8 = nullptr,
-    const std::vector<uint16_t> *indices16 = nullptr,
-    const std::vector<int32_t> *indices32 = nullptr,
-    const std::vector<float> *weights = nullptr,
-    bool raw = false,
-    const std::vector<int32_t> *rawIndices = nullptr,
-    const std::vector<float> *rawWeights = nullptr) {
-  auto counts8__ = counts8 ? _fbb.CreateVector<uint8_t>(*counts8) : 0;
-  auto counts16__ = counts16 ? _fbb.CreateVector<uint16_t>(*counts16) : 0;
-  auto indices8__ = indices8 ? _fbb.CreateVector<uint8_t>(*indices8) : 0;
-  auto indices16__ = indices16 ? _fbb.CreateVector<uint16_t>(*indices16) : 0;
-  auto indices32__ = indices32 ? _fbb.CreateVector<int32_t>(*indices32) : 0;
-  auto weights__ = weights ? _fbb.CreateVector<float>(*weights) : 0;
-  auto rawIndices__ = rawIndices ? _fbb.CreateVector<int32_t>(*rawIndices) : 0;
-  auto rawWeights__ = rawWeights ? _fbb.CreateVector<float>(*rawWeights) : 0;
-  return rigExec::fb::CreateSkinTopology(
-      _fbb,
-      elementSize,
-      pointCount,
-      influenceCount,
-      validated,
-      counts8__,
-      counts16__,
-      indexWidth,
-      indices8__,
-      indices16__,
-      indices32__,
-      weights__,
-      raw,
-      rawIndices__,
-      rawWeights__);
-}
-
-::flatbuffers::Offset<SkinTopology> CreateSkinTopology(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSkinTopology *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
 struct RigExecWirePathValue : public ::flatbuffers::NativeTable {
   typedef PathValue TableType;
   rigExec::fb::PathTag tag = rigExec::fb::PathTag::Absent;
@@ -14319,79 +14024,6 @@ struct PathRead::Traits {
 
 ::flatbuffers::Offset<PathRead> CreatePathRead(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWirePathRead *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
-struct RigExecWirePartitionProducerSet : public ::flatbuffers::NativeTable {
-  typedef PartitionProducerSet TableType;
-  std::vector<rigExec::fb::SlotRange> values{};
-};
-
-/// One geometry revision's epoch decisions.
-struct PartitionProducerSet FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef RigExecWirePartitionProducerSet NativeTableType;
-  typedef PartitionProducerSetBuilder Builder;
-  struct Traits;
-  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
-    return PartitionProducerSetTypeTable();
-  }
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_VALUES = 4
-  };
-  const ::flatbuffers::Vector<const rigExec::fb::SlotRange *> *values() const {
-    return GetPointer<const ::flatbuffers::Vector<const rigExec::fb::SlotRange *> *>(VT_VALUES);
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyOffset(verifier, VT_VALUES) &&
-           verifier.VerifyVector(values()) &&
-           verifier.EndTable();
-  }
-  RigExecWirePartitionProducerSet *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(RigExecWirePartitionProducerSet *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<PartitionProducerSet> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWirePartitionProducerSet* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct PartitionProducerSetBuilder {
-  typedef PartitionProducerSet Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_values(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::SlotRange *>> values) {
-    fbb_.AddOffset(PartitionProducerSet::VT_VALUES, values);
-  }
-  explicit PartitionProducerSetBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<PartitionProducerSet> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<PartitionProducerSet>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<PartitionProducerSet> CreatePartitionProducerSet(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::SlotRange *>> values = 0) {
-  PartitionProducerSetBuilder builder_(_fbb);
-  builder_.add_values(values);
-  return builder_.Finish();
-}
-
-struct PartitionProducerSet::Traits {
-  using type = PartitionProducerSet;
-  static auto constexpr Create = CreatePartitionProducerSet;
-};
-
-inline ::flatbuffers::Offset<PartitionProducerSet> CreatePartitionProducerSetDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    const std::vector<rigExec::fb::SlotRange> *values = nullptr) {
-  auto values__ = values ? _fbb.CreateVectorOfStructs<rigExec::fb::SlotRange>(*values) : 0;
-  return rigExec::fb::CreatePartitionProducerSet(
-      _fbb,
-      values__);
-}
-
-::flatbuffers::Offset<PartitionProducerSet> CreatePartitionProducerSet(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWirePartitionProducerSet *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
 struct RigExecWireRevision : public ::flatbuffers::NativeTable {
   typedef Revision TableType;
   uint32_t moverPath = 0;
@@ -14407,27 +14039,13 @@ struct RigExecWireRevision : public ::flatbuffers::NativeTable {
   int32_t constraintDelta = -1;
   int32_t driverFramesSolver = -1;
   bool finalPhase = false;
-  bool skinTopologyFixed = false;
-  std::vector<::rigExec::RigExecWireMatrix4d> packetInfluences{};
   std::vector<rigExec::fb::RigExecWireChunk> chunks{};
   int32_t chunkBase = 0;
-  std::unique_ptr<rigExec::fb::RigExecWireSkinTopology> partitionTopology{};
-  bool partitionSameAsTopology = false;
-  int32_t partitionElementSize = 0;
-  uint64_t partitionIndexCount = 0;
-  uint64_t partitionPointCount = 0;
   bool chunked = false;
-  uint64_t partitionCandidates = 0;
-  int32_t partitionProducerMin = 0;
-  int32_t partitionProducerMax = 0;
-  uint64_t partitionDistinctReads = 0;
-  std::vector<rigExec::fb::RigExecWirePartitionProducerSet> partitionProducerSets{};
   int32_t weightObject = -1;
   bool weightOperationDomain = false;
   uint32_t weightFieldTarget = 0;
   bool weightCurrentPhase = false;
-  std::unique_ptr<rigExec::fb::RigExecWireSkinTopology> topology{};
-  bool topologyResolved = false;
   std::vector<uint32_t> shaderDials{};
   ::rigExec::RigExecWireMatrix4d meshWorldInverse{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> defaultWeight{};
@@ -14447,6 +14065,7 @@ struct RigExecWireRevision : public ::flatbuffers::NativeTable {
   RigExecWireRevision &operator=(RigExecWireRevision o) FLATBUFFERS_NOEXCEPT;
 };
 
+/// One geometry revision's epoch decisions.
 struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef RigExecWireRevision NativeTableType;
   typedef RevisionBuilder Builder;
@@ -14468,40 +14087,26 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_CONSTRAINTDELTA = 24,
     VT_DRIVERFRAMESSOLVER = 26,
     VT_FINALPHASE = 28,
-    VT_SKINTOPOLOGYFIXED = 30,
-    VT_PACKETINFLUENCES = 32,
-    VT_CHUNKS = 34,
-    VT_CHUNKBASE = 36,
-    VT_PARTITIONTOPOLOGY = 38,
-    VT_PARTITIONSAMEASTOPOLOGY = 40,
-    VT_PARTITIONELEMENTSIZE = 42,
-    VT_PARTITIONINDEXCOUNT = 44,
-    VT_PARTITIONPOINTCOUNT = 46,
-    VT_CHUNKED = 48,
-    VT_PARTITIONCANDIDATES = 50,
-    VT_PARTITIONPRODUCERMIN = 52,
-    VT_PARTITIONPRODUCERMAX = 54,
-    VT_PARTITIONDISTINCTREADS = 56,
-    VT_PARTITIONPRODUCERSETS = 58,
-    VT_WEIGHTOBJECT = 60,
-    VT_WEIGHTOPERATIONDOMAIN = 62,
-    VT_WEIGHTFIELDTARGET = 64,
-    VT_WEIGHTCURRENTPHASE = 66,
-    VT_TOPOLOGY = 68,
-    VT_TOPOLOGYRESOLVED = 70,
-    VT_SHADERDIALS = 72,
-    VT_MESHWORLDINVERSE = 74,
-    VT_DEFAULTWEIGHT = 76,
-    VT_TRANSFORMRECORDS = 78,
-    VT_INFLUENCERECORDS = 80,
-    VT_POINTBINDINGS = 82,
-    VT_JOINTINDICESSLOT = 84,
-    VT_JOINTWEIGHTSSLOT = 86,
-    VT_WEIGHTFIELD = 88,
-    VT_LEAFSITES = 90,
-    VT_LAYOUTLEAFSITES = 92,
-    VT_RANGEROLE = 94,
-    VT_WHOLEROLE = 96
+    VT_CHUNKS = 30,
+    VT_CHUNKBASE = 32,
+    VT_CHUNKED = 34,
+    VT_WEIGHTOBJECT = 36,
+    VT_WEIGHTOPERATIONDOMAIN = 38,
+    VT_WEIGHTFIELDTARGET = 40,
+    VT_WEIGHTCURRENTPHASE = 42,
+    VT_SHADERDIALS = 44,
+    VT_MESHWORLDINVERSE = 46,
+    VT_DEFAULTWEIGHT = 48,
+    VT_TRANSFORMRECORDS = 50,
+    VT_INFLUENCERECORDS = 52,
+    VT_POINTBINDINGS = 54,
+    VT_JOINTINDICESSLOT = 56,
+    VT_JOINTWEIGHTSSLOT = 58,
+    VT_WEIGHTFIELD = 60,
+    VT_LEAFSITES = 62,
+    VT_LAYOUTLEAFSITES = 64,
+    VT_RANGEROLE = 66,
+    VT_WHOLEROLE = 68
   };
   uint32_t moverPath() const {
     return GetField<uint32_t>(VT_MOVERPATH, 0);
@@ -14545,52 +14150,14 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool finalPhase() const {
     return GetField<uint8_t>(VT_FINALPHASE, 0) != 0;
   }
-  bool skinTopologyFixed() const {
-    return GetField<uint8_t>(VT_SKINTOPOLOGYFIXED, 0) != 0;
-  }
-  const ::flatbuffers::Vector<const rigExec::fb::Matrix4d *> *packetInfluences() const {
-    return GetPointer<const ::flatbuffers::Vector<const rigExec::fb::Matrix4d *> *>(VT_PACKETINFLUENCES);
-  }
   const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Chunk>> *chunks() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Chunk>> *>(VT_CHUNKS);
   }
   int32_t chunkBase() const {
     return GetField<int32_t>(VT_CHUNKBASE, 0);
   }
-  /// Absent when there is none, or when it is `topology` itself.
-  const rigExec::fb::SkinTopology *partitionTopology() const {
-    return GetPointer<const rigExec::fb::SkinTopology *>(VT_PARTITIONTOPOLOGY);
-  }
-  /// The partition is the same object as `topology`.
-  bool partitionSameAsTopology() const {
-    return GetField<uint8_t>(VT_PARTITIONSAMEASTOPOLOGY, 0) != 0;
-  }
-  int32_t partitionElementSize() const {
-    return GetField<int32_t>(VT_PARTITIONELEMENTSIZE, 0);
-  }
-  uint64_t partitionIndexCount() const {
-    return GetField<uint64_t>(VT_PARTITIONINDEXCOUNT, 0);
-  }
-  uint64_t partitionPointCount() const {
-    return GetField<uint64_t>(VT_PARTITIONPOINTCOUNT, 0);
-  }
   bool chunked() const {
     return GetField<uint8_t>(VT_CHUNKED, 0) != 0;
-  }
-  uint64_t partitionCandidates() const {
-    return GetField<uint64_t>(VT_PARTITIONCANDIDATES, 0);
-  }
-  int32_t partitionProducerMin() const {
-    return GetField<int32_t>(VT_PARTITIONPRODUCERMIN, 0);
-  }
-  int32_t partitionProducerMax() const {
-    return GetField<int32_t>(VT_PARTITIONPRODUCERMAX, 0);
-  }
-  uint64_t partitionDistinctReads() const {
-    return GetField<uint64_t>(VT_PARTITIONDISTINCTREADS, 0);
-  }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PartitionProducerSet>> *partitionProducerSets() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PartitionProducerSet>> *>(VT_PARTITIONPRODUCERSETS);
   }
   int32_t weightObject() const {
     return GetField<int32_t>(VT_WEIGHTOBJECT, -1);
@@ -14603,12 +14170,6 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   bool weightCurrentPhase() const {
     return GetField<uint8_t>(VT_WEIGHTCURRENTPHASE, 0) != 0;
-  }
-  const rigExec::fb::SkinTopology *topology() const {
-    return GetPointer<const rigExec::fb::SkinTopology *>(VT_TOPOLOGY);
-  }
-  bool topologyResolved() const {
-    return GetField<uint8_t>(VT_TOPOLOGYRESOLVED, 0) != 0;
   }
   /// A surface projector target's shader dial properties.
   const ::flatbuffers::Vector<uint32_t> *shaderDials() const {
@@ -14639,9 +14200,9 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PointsBinding>> *pointBindings() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PointsBinding>> *>(VT_POINTBINDINGS);
   }
-  /// A main skin_topology_fixed revision's rigExec:jointIndices (IntArray)
-  /// and rigExec:jointWeights (FloatArray) input slots, both or neither;
-  /// -1 for none. With a stored layout their defaults are its expansion.
+  /// A main skin revision's rigExec:jointIndices (IntArray) and
+  /// rigExec:jointWeights (FloatArray) input slots, both or neither; -1 for
+  /// none.
   int32_t jointIndicesSlot() const {
     return GetField<int32_t>(VT_JOINTINDICESSLOT, -1);
   }
@@ -14684,34 +14245,15 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<int32_t>(verifier, VT_CONSTRAINTDELTA, 4) &&
            VerifyField<int32_t>(verifier, VT_DRIVERFRAMESSOLVER, 4) &&
            VerifyField<uint8_t>(verifier, VT_FINALPHASE, 1) &&
-           VerifyField<uint8_t>(verifier, VT_SKINTOPOLOGYFIXED, 1) &&
-           VerifyOffset(verifier, VT_PACKETINFLUENCES) &&
-           verifier.VerifyVector(packetInfluences()) &&
            VerifyOffset(verifier, VT_CHUNKS) &&
            verifier.VerifyVector(chunks()) &&
            verifier.VerifyVectorOfTables(chunks()) &&
            VerifyField<int32_t>(verifier, VT_CHUNKBASE, 4) &&
-           VerifyOffset(verifier, VT_PARTITIONTOPOLOGY) &&
-           verifier.VerifyTable(partitionTopology()) &&
-           VerifyField<uint8_t>(verifier, VT_PARTITIONSAMEASTOPOLOGY, 1) &&
-           VerifyField<int32_t>(verifier, VT_PARTITIONELEMENTSIZE, 4) &&
-           VerifyField<uint64_t>(verifier, VT_PARTITIONINDEXCOUNT, 8) &&
-           VerifyField<uint64_t>(verifier, VT_PARTITIONPOINTCOUNT, 8) &&
            VerifyField<uint8_t>(verifier, VT_CHUNKED, 1) &&
-           VerifyField<uint64_t>(verifier, VT_PARTITIONCANDIDATES, 8) &&
-           VerifyField<int32_t>(verifier, VT_PARTITIONPRODUCERMIN, 4) &&
-           VerifyField<int32_t>(verifier, VT_PARTITIONPRODUCERMAX, 4) &&
-           VerifyField<uint64_t>(verifier, VT_PARTITIONDISTINCTREADS, 8) &&
-           VerifyOffset(verifier, VT_PARTITIONPRODUCERSETS) &&
-           verifier.VerifyVector(partitionProducerSets()) &&
-           verifier.VerifyVectorOfTables(partitionProducerSets()) &&
            VerifyField<int32_t>(verifier, VT_WEIGHTOBJECT, 4) &&
            VerifyField<uint8_t>(verifier, VT_WEIGHTOPERATIONDOMAIN, 1) &&
            VerifyField<uint32_t>(verifier, VT_WEIGHTFIELDTARGET, 4) &&
            VerifyField<uint8_t>(verifier, VT_WEIGHTCURRENTPHASE, 1) &&
-           VerifyOffset(verifier, VT_TOPOLOGY) &&
-           verifier.VerifyTable(topology()) &&
-           VerifyField<uint8_t>(verifier, VT_TOPOLOGYRESOLVED, 1) &&
            VerifyOffset(verifier, VT_SHADERDIALS) &&
            verifier.VerifyVector(shaderDials()) &&
            VerifyField<rigExec::fb::Matrix4d>(verifier, VT_MESHWORLDINVERSE, 8) &&
@@ -14786,50 +14328,14 @@ struct RevisionBuilder {
   void add_finalPhase(bool finalPhase) {
     fbb_.AddElement<uint8_t>(Revision::VT_FINALPHASE, static_cast<uint8_t>(finalPhase), 0);
   }
-  void add_skinTopologyFixed(bool skinTopologyFixed) {
-    fbb_.AddElement<uint8_t>(Revision::VT_SKINTOPOLOGYFIXED, static_cast<uint8_t>(skinTopologyFixed), 0);
-  }
-  void add_packetInfluences(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Matrix4d *>> packetInfluences) {
-    fbb_.AddOffset(Revision::VT_PACKETINFLUENCES, packetInfluences);
-  }
   void add_chunks(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Chunk>>> chunks) {
     fbb_.AddOffset(Revision::VT_CHUNKS, chunks);
   }
   void add_chunkBase(int32_t chunkBase) {
     fbb_.AddElement<int32_t>(Revision::VT_CHUNKBASE, chunkBase, 0);
   }
-  void add_partitionTopology(::flatbuffers::Offset<rigExec::fb::SkinTopology> partitionTopology) {
-    fbb_.AddOffset(Revision::VT_PARTITIONTOPOLOGY, partitionTopology);
-  }
-  void add_partitionSameAsTopology(bool partitionSameAsTopology) {
-    fbb_.AddElement<uint8_t>(Revision::VT_PARTITIONSAMEASTOPOLOGY, static_cast<uint8_t>(partitionSameAsTopology), 0);
-  }
-  void add_partitionElementSize(int32_t partitionElementSize) {
-    fbb_.AddElement<int32_t>(Revision::VT_PARTITIONELEMENTSIZE, partitionElementSize, 0);
-  }
-  void add_partitionIndexCount(uint64_t partitionIndexCount) {
-    fbb_.AddElement<uint64_t>(Revision::VT_PARTITIONINDEXCOUNT, partitionIndexCount, 0);
-  }
-  void add_partitionPointCount(uint64_t partitionPointCount) {
-    fbb_.AddElement<uint64_t>(Revision::VT_PARTITIONPOINTCOUNT, partitionPointCount, 0);
-  }
   void add_chunked(bool chunked) {
     fbb_.AddElement<uint8_t>(Revision::VT_CHUNKED, static_cast<uint8_t>(chunked), 0);
-  }
-  void add_partitionCandidates(uint64_t partitionCandidates) {
-    fbb_.AddElement<uint64_t>(Revision::VT_PARTITIONCANDIDATES, partitionCandidates, 0);
-  }
-  void add_partitionProducerMin(int32_t partitionProducerMin) {
-    fbb_.AddElement<int32_t>(Revision::VT_PARTITIONPRODUCERMIN, partitionProducerMin, 0);
-  }
-  void add_partitionProducerMax(int32_t partitionProducerMax) {
-    fbb_.AddElement<int32_t>(Revision::VT_PARTITIONPRODUCERMAX, partitionProducerMax, 0);
-  }
-  void add_partitionDistinctReads(uint64_t partitionDistinctReads) {
-    fbb_.AddElement<uint64_t>(Revision::VT_PARTITIONDISTINCTREADS, partitionDistinctReads, 0);
-  }
-  void add_partitionProducerSets(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PartitionProducerSet>>> partitionProducerSets) {
-    fbb_.AddOffset(Revision::VT_PARTITIONPRODUCERSETS, partitionProducerSets);
   }
   void add_weightObject(int32_t weightObject) {
     fbb_.AddElement<int32_t>(Revision::VT_WEIGHTOBJECT, weightObject, -1);
@@ -14842,12 +14348,6 @@ struct RevisionBuilder {
   }
   void add_weightCurrentPhase(bool weightCurrentPhase) {
     fbb_.AddElement<uint8_t>(Revision::VT_WEIGHTCURRENTPHASE, static_cast<uint8_t>(weightCurrentPhase), 0);
-  }
-  void add_topology(::flatbuffers::Offset<rigExec::fb::SkinTopology> topology) {
-    fbb_.AddOffset(Revision::VT_TOPOLOGY, topology);
-  }
-  void add_topologyResolved(bool topologyResolved) {
-    fbb_.AddElement<uint8_t>(Revision::VT_TOPOLOGYRESOLVED, static_cast<uint8_t>(topologyResolved), 0);
   }
   void add_shaderDials(::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> shaderDials) {
     fbb_.AddOffset(Revision::VT_SHADERDIALS, shaderDials);
@@ -14915,27 +14415,13 @@ inline ::flatbuffers::Offset<Revision> CreateRevision(
     int32_t constraintDelta = -1,
     int32_t driverFramesSolver = -1,
     bool finalPhase = false,
-    bool skinTopologyFixed = false,
-    ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Matrix4d *>> packetInfluences = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Chunk>>> chunks = 0,
     int32_t chunkBase = 0,
-    ::flatbuffers::Offset<rigExec::fb::SkinTopology> partitionTopology = 0,
-    bool partitionSameAsTopology = false,
-    int32_t partitionElementSize = 0,
-    uint64_t partitionIndexCount = 0,
-    uint64_t partitionPointCount = 0,
     bool chunked = false,
-    uint64_t partitionCandidates = 0,
-    int32_t partitionProducerMin = 0,
-    int32_t partitionProducerMax = 0,
-    uint64_t partitionDistinctReads = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PartitionProducerSet>>> partitionProducerSets = 0,
     int32_t weightObject = -1,
     bool weightOperationDomain = false,
     uint32_t weightFieldTarget = 0,
     bool weightCurrentPhase = false,
-    ::flatbuffers::Offset<rigExec::fb::SkinTopology> topology = 0,
-    bool topologyResolved = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> shaderDials = 0,
     const rigExec::fb::Matrix4d *meshWorldInverse = nullptr,
     ::flatbuffers::Offset<rigExec::fb::Input> defaultWeight = 0,
@@ -14950,10 +14436,6 @@ inline ::flatbuffers::Offset<Revision> CreateRevision(
     bool rangeRole = false,
     bool wholeRole = false) {
   RevisionBuilder builder_(_fbb);
-  builder_.add_partitionDistinctReads(partitionDistinctReads);
-  builder_.add_partitionCandidates(partitionCandidates);
-  builder_.add_partitionPointCount(partitionPointCount);
-  builder_.add_partitionIndexCount(partitionIndexCount);
   builder_.add_layoutLeafSites(layoutLeafSites);
   builder_.add_leafSites(leafSites);
   builder_.add_weightField(weightField);
@@ -14965,17 +14447,10 @@ inline ::flatbuffers::Offset<Revision> CreateRevision(
   builder_.add_defaultWeight(defaultWeight);
   builder_.add_meshWorldInverse(meshWorldInverse);
   builder_.add_shaderDials(shaderDials);
-  builder_.add_topology(topology);
   builder_.add_weightFieldTarget(weightFieldTarget);
   builder_.add_weightObject(weightObject);
-  builder_.add_partitionProducerSets(partitionProducerSets);
-  builder_.add_partitionProducerMax(partitionProducerMax);
-  builder_.add_partitionProducerMin(partitionProducerMin);
-  builder_.add_partitionElementSize(partitionElementSize);
-  builder_.add_partitionTopology(partitionTopology);
   builder_.add_chunkBase(chunkBase);
   builder_.add_chunks(chunks);
-  builder_.add_packetInfluences(packetInfluences);
   builder_.add_driverFramesSolver(driverFramesSolver);
   builder_.add_constraintDelta(constraintDelta);
   builder_.add_carrySpaceSlot(carrySpaceSlot);
@@ -14989,12 +14464,9 @@ inline ::flatbuffers::Offset<Revision> CreateRevision(
   builder_.add_moverPath(moverPath);
   builder_.add_wholeRole(wholeRole);
   builder_.add_rangeRole(rangeRole);
-  builder_.add_topologyResolved(topologyResolved);
   builder_.add_weightCurrentPhase(weightCurrentPhase);
   builder_.add_weightOperationDomain(weightOperationDomain);
   builder_.add_chunked(chunked);
-  builder_.add_partitionSameAsTopology(partitionSameAsTopology);
-  builder_.add_skinTopologyFixed(skinTopologyFixed);
   builder_.add_finalPhase(finalPhase);
   builder_.add_op(op);
   return builder_.Finish();
@@ -15020,27 +14492,13 @@ inline ::flatbuffers::Offset<Revision> CreateRevisionDirect(
     int32_t constraintDelta = -1,
     int32_t driverFramesSolver = -1,
     bool finalPhase = false,
-    bool skinTopologyFixed = false,
-    const std::vector<rigExec::fb::Matrix4d> *packetInfluences = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::Chunk>> *chunks = nullptr,
     int32_t chunkBase = 0,
-    ::flatbuffers::Offset<rigExec::fb::SkinTopology> partitionTopology = 0,
-    bool partitionSameAsTopology = false,
-    int32_t partitionElementSize = 0,
-    uint64_t partitionIndexCount = 0,
-    uint64_t partitionPointCount = 0,
     bool chunked = false,
-    uint64_t partitionCandidates = 0,
-    int32_t partitionProducerMin = 0,
-    int32_t partitionProducerMax = 0,
-    uint64_t partitionDistinctReads = 0,
-    const std::vector<::flatbuffers::Offset<rigExec::fb::PartitionProducerSet>> *partitionProducerSets = nullptr,
     int32_t weightObject = -1,
     bool weightOperationDomain = false,
     uint32_t weightFieldTarget = 0,
     bool weightCurrentPhase = false,
-    ::flatbuffers::Offset<rigExec::fb::SkinTopology> topology = 0,
-    bool topologyResolved = false,
     const std::vector<uint32_t> *shaderDials = nullptr,
     const rigExec::fb::Matrix4d *meshWorldInverse = nullptr,
     ::flatbuffers::Offset<rigExec::fb::Input> defaultWeight = 0,
@@ -15056,9 +14514,7 @@ inline ::flatbuffers::Offset<Revision> CreateRevisionDirect(
     bool wholeRole = false) {
   auto blendChannels__ = blendChannels ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::BlendChannel>>(*blendChannels) : 0;
   auto influenceSlots__ = influenceSlots ? _fbb.CreateVector<int32_t>(*influenceSlots) : 0;
-  auto packetInfluences__ = packetInfluences ? _fbb.CreateVectorOfStructs<rigExec::fb::Matrix4d>(*packetInfluences) : 0;
   auto chunks__ = chunks ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Chunk>>(*chunks) : 0;
-  auto partitionProducerSets__ = partitionProducerSets ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::PartitionProducerSet>>(*partitionProducerSets) : 0;
   auto shaderDials__ = shaderDials ? _fbb.CreateVector<uint32_t>(*shaderDials) : 0;
   auto transformRecords__ = transformRecords ? _fbb.CreateVector<uint32_t>(*transformRecords) : 0;
   auto influenceRecords__ = influenceRecords ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::UintList>>(*influenceRecords) : 0;
@@ -15080,27 +14536,13 @@ inline ::flatbuffers::Offset<Revision> CreateRevisionDirect(
       constraintDelta,
       driverFramesSolver,
       finalPhase,
-      skinTopologyFixed,
-      packetInfluences__,
       chunks__,
       chunkBase,
-      partitionTopology,
-      partitionSameAsTopology,
-      partitionElementSize,
-      partitionIndexCount,
-      partitionPointCount,
       chunked,
-      partitionCandidates,
-      partitionProducerMin,
-      partitionProducerMax,
-      partitionDistinctReads,
-      partitionProducerSets__,
       weightObject,
       weightOperationDomain,
       weightFieldTarget,
       weightCurrentPhase,
-      topology,
-      topologyResolved,
       shaderDials__,
       meshWorldInverse,
       defaultWeight,
@@ -25067,71 +24509,6 @@ inline ::flatbuffers::Offset<Chunk> Chunk::Pack(::flatbuffers::FlatBufferBuilder
       _key);
 }
 
-inline RigExecWireSkinTopology *SkinTopology::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<RigExecWireSkinTopology>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void SkinTopology::UnPackTo(RigExecWireSkinTopology *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = elementSize(); _o->elementSize = _e; }
-  { auto _e = pointCount(); _o->pointCount = _e; }
-  { auto _e = influenceCount(); _o->influenceCount = _e; }
-  { auto _e = validated(); _o->validated = _e; }
-  { auto _e = counts8(); if (_e) { _o->counts8.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->counts8.begin()); } }
-  { auto _e = counts16(); if (_e) { _o->counts16.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->counts16[_i] = _e->Get(_i); } } else { _o->counts16.resize(0); } }
-  { auto _e = indexWidth(); _o->indexWidth = _e; }
-  { auto _e = indices8(); if (_e) { _o->indices8.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->indices8.begin()); } }
-  { auto _e = indices16(); if (_e) { _o->indices16.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->indices16[_i] = _e->Get(_i); } } else { _o->indices16.resize(0); } }
-  { auto _e = indices32(); if (_e) { _o->indices32.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->indices32[_i] = _e->Get(_i); } } else { _o->indices32.resize(0); } }
-  { auto _e = weights(); if (_e) { _o->weights.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->weights[_i] = _e->Get(_i); } } else { _o->weights.resize(0); } }
-  { auto _e = raw(); _o->raw = _e; }
-  { auto _e = rawIndices(); if (_e) { _o->rawIndices.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->rawIndices[_i] = _e->Get(_i); } } else { _o->rawIndices.resize(0); } }
-  { auto _e = rawWeights(); if (_e) { _o->rawWeights.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->rawWeights[_i] = _e->Get(_i); } } else { _o->rawWeights.resize(0); } }
-}
-
-inline ::flatbuffers::Offset<SkinTopology> CreateSkinTopology(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSkinTopology *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return SkinTopology::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<SkinTopology> SkinTopology::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSkinTopology* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireSkinTopology* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _elementSize = _o->elementSize;
-  auto _pointCount = _o->pointCount;
-  auto _influenceCount = _o->influenceCount;
-  auto _validated = _o->validated;
-  auto _counts8 = _o->counts8.size() ? _fbb.CreateVector(_o->counts8) : 0;
-  auto _counts16 = _o->counts16.size() ? _fbb.CreateVector(_o->counts16) : 0;
-  auto _indexWidth = _o->indexWidth;
-  auto _indices8 = _o->indices8.size() ? _fbb.CreateVector(_o->indices8) : 0;
-  auto _indices16 = _o->indices16.size() ? _fbb.CreateVector(_o->indices16) : 0;
-  auto _indices32 = _o->indices32.size() ? _fbb.CreateVector(_o->indices32) : 0;
-  auto _weights = _o->weights.size() ? _fbb.CreateVector(_o->weights) : 0;
-  auto _raw = _o->raw;
-  auto _rawIndices = _o->rawIndices.size() ? _fbb.CreateVector(_o->rawIndices) : 0;
-  auto _rawWeights = _o->rawWeights.size() ? _fbb.CreateVector(_o->rawWeights) : 0;
-  return rigExec::fb::CreateSkinTopology(
-      _fbb,
-      _elementSize,
-      _pointCount,
-      _influenceCount,
-      _validated,
-      _counts8,
-      _counts16,
-      _indexWidth,
-      _indices8,
-      _indices16,
-      _indices32,
-      _weights,
-      _raw,
-      _rawIndices,
-      _rawWeights);
-}
-
 inline RigExecWirePathValue::RigExecWirePathValue(const RigExecWirePathValue &o)
       : tag(o.tag),
         bits(o.bits),
@@ -25247,32 +24624,6 @@ inline ::flatbuffers::Offset<PathRead> PathRead::Pack(::flatbuffers::FlatBufferB
       _headFallback);
 }
 
-inline RigExecWirePartitionProducerSet *PartitionProducerSet::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<RigExecWirePartitionProducerSet>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void PartitionProducerSet::UnPackTo(RigExecWirePartitionProducerSet *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = values(); if (_e) { _o->values.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->values[_i] = *_e->Get(_i); } } else { _o->values.resize(0); } }
-}
-
-inline ::flatbuffers::Offset<PartitionProducerSet> CreatePartitionProducerSet(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWirePartitionProducerSet *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return PartitionProducerSet::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<PartitionProducerSet> PartitionProducerSet::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWirePartitionProducerSet* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWirePartitionProducerSet* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _values = _o->values.size() ? _fbb.CreateVectorOfStructs(_o->values) : 0;
-  return rigExec::fb::CreatePartitionProducerSet(
-      _fbb,
-      _values);
-}
-
 inline RigExecWireRevision::RigExecWireRevision(const RigExecWireRevision &o)
       : moverPath(o.moverPath),
         target(o.target),
@@ -25287,27 +24638,13 @@ inline RigExecWireRevision::RigExecWireRevision(const RigExecWireRevision &o)
         constraintDelta(o.constraintDelta),
         driverFramesSolver(o.driverFramesSolver),
         finalPhase(o.finalPhase),
-        skinTopologyFixed(o.skinTopologyFixed),
-        packetInfluences(o.packetInfluences),
         chunks(o.chunks),
         chunkBase(o.chunkBase),
-        partitionTopology((o.partitionTopology) ? new rigExec::fb::RigExecWireSkinTopology(*o.partitionTopology) : nullptr),
-        partitionSameAsTopology(o.partitionSameAsTopology),
-        partitionElementSize(o.partitionElementSize),
-        partitionIndexCount(o.partitionIndexCount),
-        partitionPointCount(o.partitionPointCount),
         chunked(o.chunked),
-        partitionCandidates(o.partitionCandidates),
-        partitionProducerMin(o.partitionProducerMin),
-        partitionProducerMax(o.partitionProducerMax),
-        partitionDistinctReads(o.partitionDistinctReads),
-        partitionProducerSets(o.partitionProducerSets),
         weightObject(o.weightObject),
         weightOperationDomain(o.weightOperationDomain),
         weightFieldTarget(o.weightFieldTarget),
         weightCurrentPhase(o.weightCurrentPhase),
-        topology((o.topology) ? new rigExec::fb::RigExecWireSkinTopology(*o.topology) : nullptr),
-        topologyResolved(o.topologyResolved),
         shaderDials(o.shaderDials),
         meshWorldInverse(o.meshWorldInverse),
         defaultWeight((o.defaultWeight) ? new rigExec::fb::RigExecWireInput(*o.defaultWeight) : nullptr),
@@ -25337,27 +24674,13 @@ inline RigExecWireRevision &RigExecWireRevision::operator=(RigExecWireRevision o
   std::swap(constraintDelta, o.constraintDelta);
   std::swap(driverFramesSolver, o.driverFramesSolver);
   std::swap(finalPhase, o.finalPhase);
-  std::swap(skinTopologyFixed, o.skinTopologyFixed);
-  std::swap(packetInfluences, o.packetInfluences);
   std::swap(chunks, o.chunks);
   std::swap(chunkBase, o.chunkBase);
-  std::swap(partitionTopology, o.partitionTopology);
-  std::swap(partitionSameAsTopology, o.partitionSameAsTopology);
-  std::swap(partitionElementSize, o.partitionElementSize);
-  std::swap(partitionIndexCount, o.partitionIndexCount);
-  std::swap(partitionPointCount, o.partitionPointCount);
   std::swap(chunked, o.chunked);
-  std::swap(partitionCandidates, o.partitionCandidates);
-  std::swap(partitionProducerMin, o.partitionProducerMin);
-  std::swap(partitionProducerMax, o.partitionProducerMax);
-  std::swap(partitionDistinctReads, o.partitionDistinctReads);
-  std::swap(partitionProducerSets, o.partitionProducerSets);
   std::swap(weightObject, o.weightObject);
   std::swap(weightOperationDomain, o.weightOperationDomain);
   std::swap(weightFieldTarget, o.weightFieldTarget);
   std::swap(weightCurrentPhase, o.weightCurrentPhase);
-  std::swap(topology, o.topology);
-  std::swap(topologyResolved, o.topologyResolved);
   std::swap(shaderDials, o.shaderDials);
   std::swap(meshWorldInverse, o.meshWorldInverse);
   std::swap(defaultWeight, o.defaultWeight);
@@ -25396,27 +24719,13 @@ inline void Revision::UnPackTo(RigExecWireRevision *_o, const ::flatbuffers::res
   { auto _e = constraintDelta(); _o->constraintDelta = _e; }
   { auto _e = driverFramesSolver(); _o->driverFramesSolver = _e; }
   { auto _e = finalPhase(); _o->finalPhase = _e; }
-  { auto _e = skinTopologyFixed(); _o->skinTopologyFixed = _e; }
-  { auto _e = packetInfluences(); if (_e) { _o->packetInfluences.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->packetInfluences[_i] = ::flatbuffers::UnPackMatrix4d(*_e->Get(_i)); } } else { _o->packetInfluences.resize(0); } }
   { auto _e = chunks(); if (_e) { _o->chunks.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->chunks[_i] = *std::unique_ptr<rigExec::fb::RigExecWireChunk>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->chunks.resize(0); } }
   { auto _e = chunkBase(); _o->chunkBase = _e; }
-  { auto _e = partitionTopology(); if (_e) { if(_o->partitionTopology) { _e->UnPackTo(_o->partitionTopology.get(), _resolver); } else { _o->partitionTopology = std::unique_ptr<rigExec::fb::RigExecWireSkinTopology>(_e->UnPack(_resolver)); } } else if (_o->partitionTopology) { _o->partitionTopology.reset(); } }
-  { auto _e = partitionSameAsTopology(); _o->partitionSameAsTopology = _e; }
-  { auto _e = partitionElementSize(); _o->partitionElementSize = _e; }
-  { auto _e = partitionIndexCount(); _o->partitionIndexCount = _e; }
-  { auto _e = partitionPointCount(); _o->partitionPointCount = _e; }
   { auto _e = chunked(); _o->chunked = _e; }
-  { auto _e = partitionCandidates(); _o->partitionCandidates = _e; }
-  { auto _e = partitionProducerMin(); _o->partitionProducerMin = _e; }
-  { auto _e = partitionProducerMax(); _o->partitionProducerMax = _e; }
-  { auto _e = partitionDistinctReads(); _o->partitionDistinctReads = _e; }
-  { auto _e = partitionProducerSets(); if (_e) { _o->partitionProducerSets.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->partitionProducerSets[_i] = *std::unique_ptr<rigExec::fb::RigExecWirePartitionProducerSet>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->partitionProducerSets.resize(0); } }
   { auto _e = weightObject(); _o->weightObject = _e; }
   { auto _e = weightOperationDomain(); _o->weightOperationDomain = _e; }
   { auto _e = weightFieldTarget(); _o->weightFieldTarget = _e; }
   { auto _e = weightCurrentPhase(); _o->weightCurrentPhase = _e; }
-  { auto _e = topology(); if (_e) { if(_o->topology) { _e->UnPackTo(_o->topology.get(), _resolver); } else { _o->topology = std::unique_ptr<rigExec::fb::RigExecWireSkinTopology>(_e->UnPack(_resolver)); } } else if (_o->topology) { _o->topology.reset(); } }
-  { auto _e = topologyResolved(); _o->topologyResolved = _e; }
   { auto _e = shaderDials(); if (_e) { _o->shaderDials.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->shaderDials[_i] = _e->Get(_i); } } else { _o->shaderDials.resize(0); } }
   { auto _e = meshWorldInverse(); if (_e) _o->meshWorldInverse = ::flatbuffers::UnPackMatrix4d(*_e); }
   { auto _e = defaultWeight(); if (_e) { if(_o->defaultWeight) { _e->UnPackTo(_o->defaultWeight.get(), _resolver); } else { _o->defaultWeight = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->defaultWeight) { _o->defaultWeight.reset(); } }
@@ -25453,27 +24762,13 @@ inline ::flatbuffers::Offset<Revision> Revision::Pack(::flatbuffers::FlatBufferB
   auto _constraintDelta = _o->constraintDelta;
   auto _driverFramesSolver = _o->driverFramesSolver;
   auto _finalPhase = _o->finalPhase;
-  auto _skinTopologyFixed = _o->skinTopologyFixed;
-  auto _packetInfluences = _o->packetInfluences.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::Matrix4d, ::rigExec::RigExecWireMatrix4d>(_o->packetInfluences, ::flatbuffers::PackMatrix4d) : 0;
   auto _chunks = _o->chunks.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Chunk>> (_o->chunks.size(), [](size_t i, _VectorArgs *__va) { return CreateChunk(*__va->__fbb, &(__va->__o->chunks[i]), __va->__rehasher); }, &_va ) : 0;
   auto _chunkBase = _o->chunkBase;
-  auto _partitionTopology = _o->partitionTopology ? CreateSkinTopology(_fbb, _o->partitionTopology.get(), _rehasher) : 0;
-  auto _partitionSameAsTopology = _o->partitionSameAsTopology;
-  auto _partitionElementSize = _o->partitionElementSize;
-  auto _partitionIndexCount = _o->partitionIndexCount;
-  auto _partitionPointCount = _o->partitionPointCount;
   auto _chunked = _o->chunked;
-  auto _partitionCandidates = _o->partitionCandidates;
-  auto _partitionProducerMin = _o->partitionProducerMin;
-  auto _partitionProducerMax = _o->partitionProducerMax;
-  auto _partitionDistinctReads = _o->partitionDistinctReads;
-  auto _partitionProducerSets = _o->partitionProducerSets.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::PartitionProducerSet>> (_o->partitionProducerSets.size(), [](size_t i, _VectorArgs *__va) { return CreatePartitionProducerSet(*__va->__fbb, &(__va->__o->partitionProducerSets[i]), __va->__rehasher); }, &_va ) : 0;
   auto _weightObject = _o->weightObject;
   auto _weightOperationDomain = _o->weightOperationDomain;
   auto _weightFieldTarget = _o->weightFieldTarget;
   auto _weightCurrentPhase = _o->weightCurrentPhase;
-  auto _topology = _o->topology ? CreateSkinTopology(_fbb, _o->topology.get(), _rehasher) : 0;
-  auto _topologyResolved = _o->topologyResolved;
   auto _shaderDials = _o->shaderDials.size() ? _fbb.CreateVector(_o->shaderDials) : 0;
   auto _meshWorldInverse = ::flatbuffers::PackMatrix4d(_o->meshWorldInverse);
   auto _defaultWeight = _o->defaultWeight ? CreateInput(_fbb, _o->defaultWeight.get(), _rehasher) : 0;
@@ -25502,27 +24797,13 @@ inline ::flatbuffers::Offset<Revision> Revision::Pack(::flatbuffers::FlatBufferB
       _constraintDelta,
       _driverFramesSolver,
       _finalPhase,
-      _skinTopologyFixed,
-      _packetInfluences,
       _chunks,
       _chunkBase,
-      _partitionTopology,
-      _partitionSameAsTopology,
-      _partitionElementSize,
-      _partitionIndexCount,
-      _partitionPointCount,
       _chunked,
-      _partitionCandidates,
-      _partitionProducerMin,
-      _partitionProducerMax,
-      _partitionDistinctReads,
-      _partitionProducerSets,
       _weightObject,
       _weightOperationDomain,
       _weightFieldTarget,
       _weightCurrentPhase,
-      _topology,
-      _topologyResolved,
       _shaderDials,
       &_meshWorldInverse,
       _defaultWeight,
@@ -29710,29 +28991,6 @@ inline const ::flatbuffers::TypeTable *ChunkTypeTable() {
   return &tt;
 }
 
-inline const ::flatbuffers::TypeTable *SkinTopologyTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_ULONG, 0, -1 },
-    { ::flatbuffers::ET_ULONG, 0, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_UCHAR, 1, -1 },
-    { ::flatbuffers::ET_USHORT, 1, -1 },
-    { ::flatbuffers::ET_UCHAR, 0, -1 },
-    { ::flatbuffers::ET_UCHAR, 1, -1 },
-    { ::flatbuffers::ET_USHORT, 1, -1 },
-    { ::flatbuffers::ET_INT, 1, -1 },
-    { ::flatbuffers::ET_FLOAT, 1, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_INT, 1, -1 },
-    { ::flatbuffers::ET_FLOAT, 1, -1 }
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 14, type_codes, nullptr, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
 inline const ::flatbuffers::TypeTable *PathValueTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_UCHAR, 0, 0 },
@@ -29772,19 +29030,6 @@ inline const ::flatbuffers::TypeTable *PathReadTypeTable() {
   return &tt;
 }
 
-inline const ::flatbuffers::TypeTable *PartitionProducerSetTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_SEQUENCE, 1, 0 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::SlotRangeTypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 1, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
 inline const ::flatbuffers::TypeTable *RevisionTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_UINT, 0, -1 },
@@ -29800,55 +29045,39 @@ inline const ::flatbuffers::TypeTable *RevisionTypeTable() {
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 2 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 3 },
     { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 4 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_ULONG, 0, -1 },
-    { ::flatbuffers::ET_ULONG, 0, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_ULONG, 0, -1 },
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_ULONG, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 5 },
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
+    { ::flatbuffers::ET_UINT, 1, -1 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
     { ::flatbuffers::ET_SEQUENCE, 0, 4 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_UINT, 1, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 6 },
-    { ::flatbuffers::ET_UINT, 1, -1 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 5 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 6 },
+    { ::flatbuffers::ET_INT, 0, -1 },
+    { ::flatbuffers::ET_INT, 0, -1 },
+    { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 7 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 8 },
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 9 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 9 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 7 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::RevisionBindingTypeTable,
     rigExec::fb::BlendChannelTypeTable,
-    rigExec::fb::Matrix4dTypeTable,
     rigExec::fb::ChunkTypeTable,
-    rigExec::fb::SkinTopologyTypeTable,
-    rigExec::fb::PartitionProducerSetTypeTable,
+    rigExec::fb::Matrix4dTypeTable,
     rigExec::fb::InputTypeTable,
     rigExec::fb::UintListTypeTable,
     rigExec::fb::PointsBindingTypeTable,
     rigExec::fb::ExternalDeclaredInputTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 47, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 33, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }

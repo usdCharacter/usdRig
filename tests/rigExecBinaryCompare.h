@@ -165,7 +165,6 @@ _BinaryArrayBytes(const _BinaryFile &file,
                   std::string *bytes)
 {
     using Tag = rigExec::fb::InputTag;
-    using Source = rigExec::fb::ArraySource;
     bytes->clear();
     const auto take = [bytes](const void *data, size_t size) {
         if (size > 0) {
@@ -173,36 +172,6 @@ _BinaryArrayBytes(const _BinaryFile &file,
         }
         return true;
     };
-    if (value.arraySource != Source::Pool) {
-        if ((value.arraySource != Source::SkinIndices ||
-             value.tag != Tag::IntArray) &&
-            (value.arraySource != Source::SkinWeights ||
-             value.tag != Tag::FloatArray))
-            return false;
-        if (!file.geometry ||
-            value.array >= file.geometry->revisionIndex.size()) {
-            return false;
-        }
-        const auto &at = file.geometry->revisionIndex[value.array];
-        if (at.first < 0 || size_t(at.first) >= file.geometry->chains.size() ||
-            at.second < 0 ||
-            size_t(at.second) >=
-                file.geometry->chains[size_t(at.first)].revisions.size())
-            return false;
-        const rigExec::fb::RigExecWireRevision &revision =
-            file.geometry->chains[size_t(at.first)]
-                .revisions[size_t(at.second)];
-        if (!revision.topology) {
-            return false;
-        }
-        std::vector<int32_t> indices;
-        std::vector<float> weights;
-        rigExec::RigExecFormatExpandTopology(*revision.topology, &indices,
-                                             &weights);
-        return value.arraySource == Source::SkinIndices
-                   ? take(indices.data(), indices.size() * sizeof(int32_t))
-                   : take(weights.data(), weights.size() * sizeof(float));
-    }
     const uint32_t id = value.array;
     switch (value.tag) {
     case Tag::IntArray:
@@ -2310,69 +2279,6 @@ _BinaryCompareBinding(const rigExec::RigExecRevisionBinding &live,
     _BinaryComparePhase(live.transformPhase, wire.transformPhase, file);
 }
 
-/// The entries the sparse form leaves out of \p live: each row's trailing
-/// run of (index 0, weight +0.0f), which its padding restores.
-size_t
-_BinaryTrailingPadding(const rigExec::RigExecSkinTopology &live)
-{
-    const size_t width = live.elementSize > 0 ? size_t(live.elementSize) : 0;
-    size_t dropped = 0;
-    for (size_t p = 0; width && (p + 1) * width <= live.indices.size() &&
-                       (p + 1) * width <= live.weights.size();
-         ++p) {
-        for (size_t e = (p + 1) * width; e-- > p * width;) {
-            uint32_t bits = 0;
-            std::memcpy(&bits, &live.weights[e], sizeof bits);
-            if (live.indices[e] != 0 || bits != 0) {
-                break;
-            }
-            ++dropped;
-        }
-    }
-    return dropped;
-}
-
-/// A stored topology against the program's dense one, with the same shape
-/// facts: in the sparse form, which holds exactly the layouts that are
-/// rows of an element size in [0, 65535] (none at 0), and in the raw form,
-/// which holds every other layout, its expansion is the program's arrays,
-/// bit for bit.
-void
-_BinaryCompareTopology(const rigExec::RigExecSkinTopology &live,
-                       const rigExec::fb::RigExecWireSkinTopology *wire)
-{
-    CHECK(wire);
-    if (!wire) {
-        return;
-    }
-    const size_t n = live.indices.size();
-    const bool sparseHolds =
-        live.elementSize >= 0 && live.elementSize <= 65535 &&
-        n == live.weights.size() &&
-        (live.elementSize == 0 ? n == 0 : n % size_t(live.elementSize) == 0);
-    CHECK(wire->raw == !sparseHolds);
-    const size_t dropped = wire->raw ? 0 : _BinaryTrailingPadding(live);
-    std::vector<int32_t> wantIndices, gotIndices;
-    std::vector<float> wantWeights, gotWeights;
-    wantIndices.assign(live.indices.begin(), live.indices.end());
-    wantWeights.assign(live.weights.begin(), live.weights.end());
-    rigExec::RigExecFormatExpandTopology(*wire, &gotIndices, &gotWeights);
-    CHECK(wantIndices == gotIndices);
-    CHECK(wantWeights.size() == gotWeights.size() &&
-          (wantWeights.empty() ||
-           std::memcmp(wantWeights.data(), gotWeights.data(),
-                       wantWeights.size() * sizeof(float)) == 0));
-    CHECK(int64_t(live.elementSize) == int64_t(wire->elementSize));
-    CHECK(uint64_t(live.pointCount) == wire->pointCount);
-    CHECK(uint64_t(live.influenceCount) == wire->influenceCount);
-    CHECK(live.validated == wire->validated);
-    if (_binaryStats) {
-        ++_binaryStats->topologies;
-        _binaryStats->rawTopologies += wire->raw ? 1 : 0;
-        _binaryStats->droppedEntries += dropped;
-    }
-}
-
 void
 _BinaryCompareAttribute(const UsdAttribute &live, uint32_t path, bool valid,
                         const _BinaryFile &file)
@@ -2523,7 +2429,6 @@ _BinaryCompareRevision(
     CHECK(int64_t(live.constraintDelta) == int64_t(wire.constraintDelta));
     CHECK(int64_t(live.driverFramesSolver) == int64_t(wire.driverFramesSolver));
     CHECK(live.finalPhase == wire.finalPhase);
-    CHECK(live.skinTopologyFixed == wire.skinTopologyFixed);
     // A skin's layout is a compiled rig constant: the file lists no layout
     // slot.
     CHECK(wire.jointIndicesSlot < 0 && wire.jointWeightsSlot < 0);
@@ -2547,7 +2452,6 @@ _BinaryCompareRevision(
                                      live.influenceRecords.size();
         _binaryStats->pointBindings += wire.pointBindings.size();
     }
-    _BinaryCompareMatrices(live.packetInfluences, wire.packetInfluences);
     CHECK(live.chunks.size() == wire.chunks.size());
     for (size_t i = 0; i < wire.chunks.size() && i < live.chunks.size(); ++i) {
         CHECK(int64_t(live.chunks[i].begin) == int64_t(wire.chunks[i].begin));
@@ -2555,58 +2459,15 @@ _BinaryCompareRevision(
         _BinaryCheckEqual(live.chunks[i].key, wire.chunks[i].key);
     }
     CHECK(int64_t(live.chunkBase) == int64_t(wire.chunkBase));
-    // A partition cut from the topology itself is stored once.
-    const bool same =
-        live.partitionTopology && live.partitionTopology == live.topology;
-    CHECK(same == wire.partitionSameAsTopology);
-    if (same) {
-        CHECK(!wire.partitionTopology);
-    } else {
-        CHECK(bool(live.partitionTopology) == bool(wire.partitionTopology));
-        if (live.partitionTopology) {
-            _BinaryCompareTopology(*live.partitionTopology,
-                                   wire.partitionTopology.get());
-        }
-    }
-    CHECK(int64_t(live.partitionElementSize) ==
-          int64_t(wire.partitionElementSize));
-    CHECK(uint64_t(live.partitionIndexCount) == wire.partitionIndexCount);
-    CHECK(uint64_t(live.partitionPointCount) == wire.partitionPointCount);
     // A Range skin's keyed chunks are unchunked in the file.
     CHECK((live.chunked &&
            live.role != rigExec::RigExecBakedRevisionRole::Range) ==
           wire.chunked);
-    CHECK(uint64_t(live.partitionCandidates) == wire.partitionCandidates);
-    CHECK(int64_t(live.partitionProducerMin) ==
-          int64_t(wire.partitionProducerMin));
-    CHECK(int64_t(live.partitionProducerMax) ==
-          int64_t(wire.partitionProducerMax));
-    CHECK(uint64_t(live.partitionDistinctReads) == wire.partitionDistinctReads);
-    CHECK(live.partitionProducerSets.size() ==
-          wire.partitionProducerSets.size());
-    for (size_t set = 0; set < live.partitionProducerSets.size() &&
-                         set < wire.partitionProducerSets.size();
-         ++set) {
-        const auto &native = live.partitionProducerSets[set];
-        const auto &stored = wire.partitionProducerSets[set].values;
-        CHECK(native.size() == stored.size());
-        for (size_t key = 0; key < native.size() && key < stored.size();
-             ++key) {
-            CHECK(native[key].first == uint8_t(stored[key].domain()));
-            CHECK(native[key].second == int(stored[key].begin()));
-            CHECK(stored[key].end() == stored[key].begin() + 1);
-        }
-    }
     CHECK(int64_t(live.weightObject) == int64_t(wire.weightObject));
     CHECK(live.weightOperationDomain == wire.weightOperationDomain);
     CHECK(live.weightFieldTarget.GetString() ==
           _BinaryText(file, wire.weightFieldTarget));
     CHECK(live.weightCurrentPhase == wire.weightCurrentPhase);
-    CHECK(bool(live.topology) == bool(wire.topology));
-    if (live.topology) {
-        _BinaryCompareTopology(*live.topology, wire.topology.get());
-    }
-    CHECK(live.topologyResolved == wire.topologyResolved);
     // A main revision reads its inputs:defaultWeight; a derived one holds
     // none.
     if (derived) {

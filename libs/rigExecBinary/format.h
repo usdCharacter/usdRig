@@ -455,7 +455,6 @@ using RigExecWireRevisionBinding = fb::RigExecWireRevisionBinding;
 using RigExecWireBlendSample = fb::RigExecWireBlendSample;
 using RigExecWireBlendChannel = fb::RigExecWireBlendChannel;
 using RigExecWireChunk = fb::RigExecWireChunk;
-using RigExecWireSkinTopology = fb::RigExecWireSkinTopology;
 using RigExecWirePathValue = fb::RigExecWirePathValue;
 using RigExecWirePathRead = fb::RigExecWirePathRead;
 using RigExecWireRevision = fb::RigExecWireRevision;
@@ -715,45 +714,6 @@ RigExecFormatSkinLayoutValidates(const int32_t *indices, size_t indexCount,
     }
     return true;
 }
-
-/// The sparse form of a dense skin layout: \p indices and \p weights hold
-/// \p pointCount rows of \p elementSize entries each. Each row keeps its
-/// entries, in order, up to its trailing run of (index 0, weight +0.0f)
-/// entries, which the expansion's padding restores, so the form is
-/// lossless; the counts and indices go into the narrowest vectors that
-/// hold them. False with the reason, and \p out untouched, for an element
-/// size outside [0, 65535], more points than a file can hold, or a layout
-/// that is not \p pointCount rows of \p elementSize.
-bool RigExecFormatSparseTopology(const std::vector<int32_t> &indices,
-                                 const std::vector<float> &weights,
-                                 int32_t elementSize, uint64_t pointCount,
-                                 uint64_t influenceCount, bool validated,
-                                 fb::RigExecWireSkinTopology *out,
-                                 std::string *error);
-
-/// The canonical form of a skin layout the evaluators resolved: the sparse form
-/// (RigExecFormatSparseTopology) when \p indices and \p weights are rows of an
-/// element size in [0, 65535] (none at element size 0), else the raw form,
-/// which holds the arrays unchanged, with \p validated as given. False with the
-/// reason, and \p out untouched, when the sparse form refuses,
-/// or when \p pointCount is not what the evaluators give a raw layout: its rows
-/// when it is rows of an element size of at least 1, else
-/// 0. RigExecFormatValidate holds validated to the evaluator's layout
-/// rules in either form.
-bool RigExecFormatTopology(const std::vector<int32_t> &indices,
-                           const std::vector<float> &weights,
-                           int32_t elementSize, uint64_t pointCount,
-                           uint64_t influenceCount, bool validated,
-                           fb::RigExecWireSkinTopology *out,
-                           std::string *error);
-
-/// The arrays a layout the validator accepts stands for: a raw layout's own; a
-/// sparse layout's dense rows, each point's kept entries in order, then
-/// (0, +0.0f) up to element_size. Either way, the arrays the layout was
-/// written from, bit for bit.
-void RigExecFormatExpandTopology(const fb::RigExecWireSkinTopology &topology,
-                                 std::vector<int32_t> *indices,
-                                 std::vector<float> *weights);
 
 } // namespace rigExec
 

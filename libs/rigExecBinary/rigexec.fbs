@@ -1139,50 +1139,6 @@ table BlendChannel {
 }
 /// One contiguous vertex range and the influence positions it indexes.
 table Chunk { begin: int; end: int; key: [int]; }
-/// One skin mover's per-point influence layout, in one of two forms, and
-/// only one per layout:
-/// - sparse, for every layout whose indices and weights are rows of an
-///   element_size in [0, 65535] (none at element_size 0). Kept: each row's
-///   entries before its trailing run of (index 0, weight +0.0f) entries,
-///   which the padding restores. Expanded, each point holds its kept
-///   (index, weight) entries in their original order, then (0, +0.0f)
-///   padding up to element_size: the layout bit for bit.
-/// - raw, for every layout the sparse form cannot hold (an element_size
-///   below 0 or past 65535, entries at element_size 0, indices and
-///   weights of different lengths, or entries short of a whole row):
-///   raw_indices and raw_weights verbatim, every sparse vector empty,
-///   index_width 0. point_count is its rows when it is rows of an
-///   element_size of at least 1, else 0, as the evaluators count them.
-/// validated is exactly the evaluator's layout rules, in either form: rows
-/// of an element_size of at least 1, at least one influence, every index
-/// in [0, influence_count) and every weight finite and not negative, so
-/// the kernels index the influence table without a check.
-/// RigExecFormatTopology and RigExecFormatExpandTopology
-/// (rigExecBinary/format.h) are the two directions.
-table SkinTopology {
-  element_size: int;
-  point_count: ulong;
-  influence_count: ulong;
-  validated: bool;
-  /// Kept count per point: counts8 when element_size <= 255, else counts16.
-  counts8: [ubyte];
-  counts16: [ushort];
-  /// 1, 2 or 4 in the sparse form, 0 in the raw form: which indices
-  /// vector holds the kept indices. The writer picks 1 when every kept
-  /// index is in [0, 255], 2 when every one is in [0, 65535], else 4, and
-  /// 4 whenever one is negative.
-  index_width: ubyte;
-  indices8: [ubyte];
-  indices16: [ushort];
-  indices32: [int];
-  /// Kept weights, point-major.
-  weights: [float];
-  /// The raw form; false for the sparse one.
-  raw: bool;
-  /// The raw form's arrays, bit for bit; empty in the sparse form.
-  raw_indices: [int];
-  raw_weights: [float];
-}
 /// A static stage value a revision's assembly reads.
 table PathValue {
   tag: PathTag;
@@ -1221,10 +1177,6 @@ table PathRead {
   head_fallback: bool;
 }
 /// One geometry revision's epoch decisions.
-table PartitionProducerSet {
-  values: [SlotRange];
-}
-
 table Revision {
   mover_path: uint;
   target: uint;
@@ -1246,42 +1198,26 @@ table Revision {
   constraint_delta: int = -1;
   driver_frames_solver: int = -1;
   final_phase: bool;
-  skin_topology_fixed: bool;
-  packet_influences: [Matrix4d];
   // One range per step: a whole revision has one; a chunked skin keys
   // each range by its influences. An unchunked revision with two or more
   // is a Range revision (format 20): a Matrix, Wire, Lattice, BlendShape or
   // classicLinear Skin revision whose ranges are its chain's vertex groups,
   // unkeyed except on a Skin, whose range g carries group g's influence
   // key, or a format-29 sparse BlendShape, whose key names blend channels;
-  // it writes group g exactly when a RevisionChunk step names part g
+  // its op chain writes group g exactly when a member stores part g
   // (the others are gated). In a chain with a Range revision every other
   // revision is Whole: a keyed skin's ranges are the same groups, and
   // revision_chunk_count adds one published group per group.
   chunks: [Chunk] (native_inline);
   chunk_base: int;
-  /// Absent when there is none, or when it is `topology` itself.
-  partition_topology: SkinTopology;
-  /// The partition is the same object as `topology`.
-  partition_same_as_topology: bool;
-  partition_element_size: int;
-  partition_index_count: ulong;
-  partition_point_count: ulong;
   // A skin partition keyed by influences (Legacy, or Whole in a chain with
   // groups); false for a whole revision or a Range revision, a Range Skin
   // included.
   chunked: bool;
-  partition_candidates: ulong;
-  partition_producer_min: int;
-  partition_producer_max: int;
-  partition_distinct_reads: ulong;
-  partition_producer_sets: [PartitionProducerSet] (native_inline);
   weight_object: int = -1;
   weight_operation_domain: bool;
   weight_field_target: uint;
   weight_current_phase: bool;
-  topology: SkinTopology;
-  topology_resolved: bool;
   /// A surface projector target's shader dial properties.
   shader_dials: [uint];
   /// A surface projector target's static mesh world inverse. The writer
@@ -1299,9 +1235,9 @@ table Revision {
   influence_records: [UintList] (native_inline);
   /// One per binding.phase_inputs entry, in its order.
   point_bindings: [PointsBinding] (native_inline);
-  /// A main skin_topology_fixed revision's rigExec:jointIndices (IntArray)
-  /// and rigExec:jointWeights (FloatArray) input slots, both or neither;
-  /// -1 for none. With a stored layout their defaults are its expansion.
+  /// A main skin revision's rigExec:jointIndices (IntArray) and
+  /// rigExec:jointWeights (FloatArray) input slots, both or neither; -1 for
+  /// none.
   joint_indices_slot: int = -1;
   joint_weights_slot: int = -1;
   weight_field: int = -1;

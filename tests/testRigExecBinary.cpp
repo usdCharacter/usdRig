@@ -3451,16 +3451,6 @@ TestGroupRolesBake()
                    int32_t(dual.chunks.size() + groups);
                return true;
            });
-    refuse("a Range skin group's key changed", [&](fb::RigExecWireFile &f) {
-        std::vector<fb::RigExecWireChunk> &chunks =
-            f.geometry->chains[c].revisions[size_t(at.linear)].chunks;
-        if (chunks.empty()) {
-            return false;
-        }
-        // Group 0 holds J0's points only; claim J1's instead.
-        chunks[0].key = {1};
-        return true;
-    });
     refuse("a summary missing an aliased group", [&](fb::RigExecWireFile &f) {
         const size_t r = size_t(at.gated);
         const int id = f.geometry->chainRevisionBegin[c] + int(r);
@@ -3497,7 +3487,7 @@ TestGroupRolesBake()
     std::printf("group roles bake: %zu groups; gated mover writes %zu; %zu "
                 "constants; %d edits refused\n",
                 groups, written.size(), pinned.size(), refused);
-    CHECK(refused == 6);
+    CHECK(refused == 5);
 }
 
 // The bake's keep-set (D2 b): an admitted upstream input and a presentation
@@ -3773,22 +3763,6 @@ _BinarySizeBudget(const std::string &fixture, const RigExecBakeResult &result)
     CHECK(RigExecTestPackUnchecked(*file).size() == rawBytes);
     std::printf("  raw inner payload: %zu bytes\n", rawBytes);
     using F = fb::RigExecWireFile;
-    const auto topologies = [](F &f) {
-        const auto clear = [](fb::RigExecWireRevision &r) {
-            r.topology.reset();
-            r.partitionTopology.reset();
-        };
-        for (auto &chain : f.geometry->chains) {
-            for (auto &r : chain.revisions) {
-                clear(r);
-            }
-            for (auto &d : chain.derived) {
-                if (d.revision) {
-                    clear(*d.revision);
-                }
-            }
-        }
-    };
     const std::pair<const char *, std::function<void(F &)>> fields[] = {
         {"names+paths",
          [](F &f) {
@@ -3828,7 +3802,6 @@ _BinarySizeBudget(const std::string &fixture, const RigExecBakeResult &result)
          [](F &f) {
              f.geometry = std::make_unique<fb::RigExecWireDomainGeometry>();
          }},
-        {"  of which skin topologies", topologies},
         {"  of which path_reads", [](F &f) { f.geometry->pathReads.clear(); }},
         {"property_chains+phased_consumers",
          [](F &f) {

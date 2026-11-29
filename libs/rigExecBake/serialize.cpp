@@ -300,9 +300,6 @@ private:
     void _Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
                    size_t chain, size_t index, bool derived,
                    fb::RigExecWireRevision *out);
-    std::unique_ptr<fb::RigExecWireSkinTopology>
-    _Topology(const RigExecSkinTopology &topology,
-              const RigExecBakedProgramImpl::GeomRevision &revision);
     void _Inputs(fb::RigExecWireFile *file);
 
     const RigExecBakedProgramImpl &_program;
@@ -1282,25 +1279,6 @@ _FileFill::_Pose(fb::RigExecWireDomainPose *pose)
     }
 }
 
-std::unique_ptr<fb::RigExecWireSkinTopology>
-_FileFill::_Topology(const RigExecSkinTopology &topology,
-                     const RigExecBakedProgramImpl::GeomRevision &revision)
-{
-    auto out = std::make_unique<fb::RigExecWireSkinTopology>();
-    std::string why;
-    // A layout the sparse form cannot hold is stored raw, so playback reads
-    // the arrays the evaluators read.
-    if (!RigExecFormatTopology(
-            topology.indices, topology.weights, int32_t(topology.elementSize),
-            uint64_t(topology.pointCount), uint64_t(topology.influenceCount),
-            topology.validated, out.get(), &why)) {
-        _Fail("skin mover " + revision.moverPath.GetString() +
-              ": its joint layout cannot be written (" + why + ")");
-        return nullptr;
-    }
-    return out;
-}
-
 void
 _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
                      size_t chain, size_t index, bool derived,
@@ -1479,7 +1457,6 @@ _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
     out->constraintDelta = int32_t(revision.constraintDelta);
     out->driverFramesSolver = int32_t(revision.driverFramesSolver);
     out->finalPhase = revision.finalPhase;
-    out->skinTopologyFixed = revision.skinTopologyFixed;
     if (!derived) {
         const auto layout =
             _layoutSlots.find(std::make_pair(uint32_t(chain), uint32_t(index)));
@@ -1487,10 +1464,6 @@ _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
             out->jointIndicesSlot = int32_t(layout->second->indices);
             out->jointWeightsSlot = int32_t(layout->second->weights);
         }
-    }
-    out->packetInfluences.reserve(revision.packetInfluences.size());
-    for (const GfMatrix4d &m : revision.packetInfluences) {
-        out->packetInfluences.push_back(_ToMatrix(m));
     }
     out->chunks.resize(revision.chunks.size());
     for (size_t k = 0; k < revision.chunks.size(); ++k) {
@@ -1500,45 +1473,17 @@ _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
         out->chunks[k].key.assign(chunk.key.begin(), chunk.key.end());
     }
     out->chunkBase = int32_t(revision.chunkBase);
-    // The partition is stored once when it is the topology itself (the
-    // same shared layout, not an equal one).
-    out->partitionSameAsTopology =
-        revision.partitionTopology &&
-        revision.partitionTopology == revision.topology;
-    if (revision.partitionTopology && !out->partitionSameAsTopology) {
-        out->partitionTopology =
-            _Topology(*revision.partitionTopology, revision);
-    }
-    out->partitionElementSize = int32_t(revision.partitionElementSize);
-    out->partitionIndexCount = uint64_t(revision.partitionIndexCount);
-    out->partitionPointCount = uint64_t(revision.partitionPointCount);
     // A Range skin is unchunked in the file, its chunks the chain's groups
     // with their influence keys (RigExecFormatIsKeyedRevision).
     out->chunked =
         revision.chunked && revision.role != RigExecBakedRevisionRole::Range;
     out->rangeRole = revision.role == RigExecBakedRevisionRole::Range;
     out->wholeRole = revision.opWhole;
-    out->partitionCandidates = uint64_t(revision.partitionCandidates);
-    out->partitionProducerMin = int32_t(revision.partitionProducerMin);
-    out->partitionProducerMax = int32_t(revision.partitionProducerMax);
-    out->partitionDistinctReads = uint64_t(revision.partitionDistinctReads);
-    for (const auto &set : revision.partitionProducerSets) {
-        fb::RigExecWirePartitionProducerSet row;
-        for (const auto &value : set)
-            row.values.emplace_back(fb::SlotDomain(value.first),
-                                    uint32_t(value.second),
-                                    uint32_t(value.second) + 1);
-        out->partitionProducerSets.push_back(std::move(row));
-    }
     out->weightObject = int32_t(revision.weightObject);
     out->weightOperationDomain = revision.weightOperationDomain;
     out->weightFieldTarget = _Path(revision.weightFieldTarget);
     out->weightCurrentPhase = revision.weightCurrentPhase;
     out->weightField = revision.weightField;
-    if (revision.topology) {
-        out->topology = _Topology(*revision.topology, revision);
-    }
-    out->topologyResolved = revision.topologyResolved;
     // The phase tables, in the program's order: frame records the fold
     // reads (an AtPrim transform phase only), and one point binding per
     // binding.phases entry.
