@@ -53,9 +53,9 @@ libs/rigExecPlayback/backgroundScheduler.cpp | lock | std::lock_guard<std::mutex
 libs/rigExecPlayback/backgroundScheduler.cpp | lock | std::lock_guard<std::mutex> lock(_mutex);
 libs/rigExecPlayback/backgroundScheduler.cpp | lock | std::unique_lock<std::mutex> lock(_mutex);
 
-libs/rigExec/internal/bakedGeometry.cpp | env | const int authored = TfGetenvInt("RIGEXEC_BAKED_GROUP_VERTS", 1024);
-libs/rigExec/internal/bakedGeometry.cpp | env | const int authored = TfGetenvInt("RIGEXEC_BAKED_GROUP_CAP",
-libs/rigExec/internal/bakedGeometry.cpp | env | return TfGetenvBool("RIGEXEC_BAKED_GROUP_GATES", true);
+libs/rigExec/internal/bakedGeometryRoles.cpp | env | const int authored = TfGetenvInt("RIGEXEC_BAKED_GROUP_VERTS", 1024);
+libs/rigExec/internal/bakedGeometryRoles.cpp | env | const int authored = TfGetenvInt("RIGEXEC_BAKED_GROUP_CAP",
+libs/rigExec/internal/bakedGeometryRoles.cpp | env | return TfGetenvBool("RIGEXEC_BAKED_GROUP_GATES", true);
 
 libs/rigExec/internal/bakedOpGraph.cpp | env | index->verify = TfGetenvBool("RIGEXEC_VERIFY_SPARSE_LEAVES", false);
 libs/rigExec/internal/bakedOpGraph.cpp | env | TfGetenvBool("RIGEXEC_SPARSE_SOURCE_WATCH", true);

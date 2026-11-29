@@ -204,7 +204,7 @@ a compile error.
 A `preceding` weight is a per-revision read. Each revision whose weight
 object samples `preceding` gets its own field, measured against the point
 version entering that revision, and uses it in place of the shared packet
-(`currentPhasePacket` in `libs/rigExec/internal/bakedGeometry.cpp`).
+(`currentPhasePacket` in `libs/rigExec/internal/bakedGeometryLeaves.cpp`).
 
 **Know the cost before reaching for it.** A `base` field is one packet per
 generation, shared by every mover that binds the weight object. A

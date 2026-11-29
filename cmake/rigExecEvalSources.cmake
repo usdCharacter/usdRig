@@ -5,6 +5,10 @@
 # never installed, exported or linked.
 add_library(rigExecEval OBJECT
     libs/rigExec/internal/bakedGeometry.cpp
+    libs/rigExec/internal/bakedGeometryChain.cpp
+    libs/rigExec/internal/bakedGeometryGpu.cpp
+    libs/rigExec/internal/bakedGeometryLeaves.cpp
+    libs/rigExec/internal/bakedGeometryRoles.cpp
     libs/rigExec/internal/bakedHarmonics.cpp
     libs/rigExec/internal/bakedIkFkMatch.cpp
     libs/rigExec/internal/bakedKeyTable.cpp

@@ -1759,14 +1759,6 @@ curve's displacement from its authored shape at the point's bind u, faded
 over its bind distance by `inputs:dropoffDistance`. The compiler maintains
 the moved mesh's normals and extent afterwards.""",
         "wiring": [
-            # libs/rigExec/internal/movers/curveMover.cpp:92-98 (exec) and
-            # libs/rigExec/internal/moverGraph.cpp:3369-3373 (assembly): empty frames,
-            # or rests that do not match the frame count, leave the parameters
-            # invalid. Not a compile error: the revision passes through and the
-            # chain sweep reports "MoverFailed <path>: execution rejected its
-            # inputs; revision passed through" (libs/rigExec/internal/bakedGeometry.cpp:
-            # 4720-4727) with the pose still valid. The wire assembly
-            # (moverGraph.cpp:3385) reads no frames.
             ("`rigExec:driverFrames`", "Any solver publishing a frame array "
              "(ribbon, FK chain, spline IK, twist distribution).",
              "ribbon and emitGuidePoints modes"),
@@ -2686,8 +2678,6 @@ the mover that binds the field — and `strict` rejects a value outside
             # also requires it to resolve to the binding mover's own target.
             ("`rigExec:weightTarget`", "Exact points property this field covers; "
              "must match the target of the mover that binds it.", "yes"),
-            # bakedGeometry.cpp:5611-5613 keys pose.weightFields by the mover's
-            # BOUND weight object, so only a bound field is ever published.
             ("(bound by)", "A mover's `rigExec:weightObject` applies this field.",
              "-"),
         ],
@@ -2760,8 +2750,6 @@ back to the stage.""",
             # also requires it to resolve to the binding mover's own target.
             ("`rigExec:weightTarget`", "Exact points property this field covers; "
              "must match the target of the mover that binds it.", "yes"),
-            # bakedGeometry.cpp:5611-5613 keys pose.weightFields by the mover's
-            # BOUND weight object, so only a bound field is ever published.
             ("(bound by)", "A mover's `rigExec:weightObject` applies this field.",
              "-"),
         ],
@@ -2780,18 +2768,11 @@ the field the mover actually consumed — grey at weight 0, red at
 weight 1 — so the ramp and the curl that follows it are the same
 event.""",
         "tips": [
-            # weightPackets.cpp:211-214 and libs/rigExecScene/weightProgram.cpp
-            # :142-145: out-of-range only survives under `clamp`; `strict`
-            # invalidates the field and the mover passes its points through
-            # with a MoverFailed diagnostic (bakedGeometry.cpp:3268-3281).
             "`rangePolicy: clamp` is what lets `inputs:scale` overdrive the "
             "paint: a result outside [0, 1] is clamped instead of invalidating "
             "the field and passing the mover's points through, so a driver can "
             "push part of a painted ramp to fully followed while the rest of it "
             "still fades.",
-            # bakedGeometry.cpp:5611-5613 publishes pose.weightFields under the
-            # BOUND weight object; bridgeVolumeGuides.cpp:302 looks the
-            # overlay up there.
             "The influence overlay paints the field a mover consumed, so point "
             "it at the dynamic weight, not the base it wraps: an unbound base "
             "has no resolved field of its own to show.",
