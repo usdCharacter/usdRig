@@ -4,6 +4,8 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "pxr/usd/usd/stage.h"
+
+#include "rigExecFrameRead.h"
 #include <iostream>
 #define CHECK(x)                                                               \
     do {                                                                       \
@@ -14,6 +16,7 @@
     } while (false)
 #include <limits>
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 PXR_NAMESPACE_USING_DIRECTIVE
 int
 main()
@@ -397,7 +400,7 @@ main()
     CHECK(RigExecBakedRunScalarReference(&detached, UsdTimeCode::Default(),
                                          &referencePose));
     CHECK(referencePose.referenceAgreements == 1);
-    CHECK(referencePose.movedPropertiesCpu.at(pointsFact.path) ==
+    CHECK(ReadFrame(referencePose).movedPropertiesCpu.at(pointsFact.path) ==
           pointsFact.atDefault);
     geometryChain.result[0] = GfVec3f(1, 2, 4);
     RigExecRigPose mismatchPose;

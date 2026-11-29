@@ -37,6 +37,7 @@
 #include "rigExecRuntime/runtime.h"
 #include "rigExecSampler/inputSampler.h"
 #include "rigExecFrozenParity.h"
+#include "rigExecFrameRead.h"
 
 #include "pxr/base/tf/errorMark.h"
 #include "pxr/base/tf/getenv.h"
@@ -72,6 +73,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 static int failures = 0;
 
@@ -686,11 +688,12 @@ CheckSameReadings(const char *what, const RigExecRigPose &a,
     std::string why;
     if (!a.valid || !b.valid) {
         why = "an invalid pose";
-    } else if (a.movedProperties.size() != b.movedProperties.size()) {
+    } else if (ReadFrame(a).movedProperties.size() !=
+               ReadFrame(b).movedProperties.size()) {
         why = "moved property count";
-    } else if (a.controlFrames != b.controlFrames) {
+    } else if (ReadFrame(a).controlFrames != ReadFrame(b).controlFrames) {
         why = "control frames";
-    } else if (a.jointFramesFinal != b.jointFramesFinal) {
+    } else if (ReadFrame(a).jointFramesFinal != ReadFrame(b).jointFramesFinal) {
         why = "joint frames";
     } else {
         // Less the mover graph's work line, a work counter too.
@@ -707,8 +710,9 @@ CheckSameReadings(const char *what, const RigExecRigPose &a,
             why = "diagnostics";
         }
     }
-    for (auto i = a.movedProperties.begin(), j = b.movedProperties.begin();
-         why.empty() && i != a.movedProperties.end(); ++i, ++j) {
+    for (auto i = ReadFrame(a).movedProperties.begin(),
+              j = ReadFrame(b).movedProperties.begin();
+         why.empty() && i != ReadFrame(a).movedProperties.end(); ++i, ++j) {
         if (i->first != j->first || !sameValue(i->second, j->second)) {
             why = "moved property " + i->first.GetString();
         }
@@ -888,7 +892,7 @@ TestAHeldFrameJobServesItsOwnDrag()
     // Not vacuous: the two drag values pose the rig differently.
     walk.SetInteractiveOverrides({dragTo(0.25)});
     const RigExecRigPose first = walk.Evaluate(held);
-    CHECK(first.controlFrames != live.controlFrames);
+    CHECK(ReadFrame(first).controlFrames != ReadFrame(live).controlFrames);
     evaluator.SetInteractiveOverrides({});
     walk.SetInteractiveOverrides({});
 }
@@ -1025,15 +1029,13 @@ TestChainedRigWarmsBitIdentical()
     CHECK(live3.valid);
     CheckPosesBitIdentical("warmed chained frame 3", live3, warmed3);
     CheckJobAccepted("warmed chained frame 3", at3, warmed3);
-    // The worker's declared property operations published the revised value live published:
-    // the chain's output, not its base.
     {
-        const auto published = live3.movedProperties.find(txPath);
-        const auto computed = warmed3.movedProperties.find(txPath);
-        CHECK(published != live3.movedProperties.end());
-        CHECK(computed != warmed3.movedProperties.end());
-        CHECK(published != live3.movedProperties.end() &&
-              computed != warmed3.movedProperties.end() &&
+        const auto published = ReadFrame(live3).movedProperties.find(txPath);
+        const auto computed = ReadFrame(warmed3).movedProperties.find(txPath);
+        CHECK(published != ReadFrame(live3).movedProperties.end());
+        CHECK(computed != ReadFrame(warmed3).movedProperties.end());
+        CHECK(published != ReadFrame(live3).movedProperties.end() &&
+              computed != ReadFrame(warmed3).movedProperties.end() &&
               computed->second == published->second &&
               computed->second != VtValue(authored));
     }
@@ -1134,9 +1136,10 @@ MakePhasedChainedRig()
 static float
 _ReadoutOf(const RigExecRigPose &pose, const char *name)
 {
-    const auto it = pose.movedProperties.find(
+    const auto it = ReadFrame(pose).movedProperties.find(
         SdfPath(std::string("/Asset/Rig/Channels/Readouts.rigExec:") + name));
-    return it != pose.movedProperties.end() && it->second.IsHolding<float>()
+    return it != ReadFrame(pose).movedProperties.end() &&
+                   it->second.IsHolding<float>()
                ? it->second.UncheckedGet<float>()
                : -1.0f;
 }
@@ -1174,13 +1177,11 @@ TestPhasedReadsWarmBitIdentical()
     CHECK(live3.valid);
     CheckPosesBitIdentical("phased reads, frame 3", live3, warmed3);
     CheckJobAccepted("phased reads, frame 3", at3, warmed3);
-    // The worker's declared property operations publishes each record on its reader, as live
-    // does: the base reader reads tx as authored.
     CHECK(_ReadoutOf(warmed3, "base") == float(authored));
-    const auto revised = live3.movedProperties.find(txPath);
-    CHECK(revised != live3.movedProperties.end() &&
+    const auto revised = ReadFrame(live3).movedProperties.find(txPath);
+    CHECK(revised != ReadFrame(live3).movedProperties.end() &&
           revised->second.IsHolding<double>());
-    const float final = revised != live3.movedProperties.end()
+    const float final = revised != ReadFrame(live3).movedProperties.end()
                             ? float(revised->second.Get<double>())
                             : 0.0f;
     CHECK(final != float(authored));
@@ -1415,8 +1416,9 @@ TestBlinkDragWarmsAsReleased()
     CheckJobAccepted("blink drag", dragged3, warmed);
     CHECK(_ReadoutOf(live, "blinkBase") == 1.4f);
     CHECK(_ReadoutOf(live, "blinkFinal") == 1.0f);
-    const auto lid = live.controlFrames.find(SdfPath("/Asset/Rig/Lid"));
-    CHECK(lid != live.controlFrames.end() &&
+    const auto lid =
+        ReadFrame(live).controlFrames.find(SdfPath("/Asset/Rig/Lid"));
+    CHECK(lid != ReadFrame(live).controlFrames.end() &&
           lid->second.points[0] == GfVec3d(double(1.4f), 1.0, 0.0));
     evaluator.SetInteractiveOverrides({});
 
@@ -1489,9 +1491,11 @@ TestBlinkDragEdgesWarmBitIdentical()
         return out;
     };
     const auto lidAt = [](const RigExecRigPose &pose) {
-        const auto lid = pose.controlFrames.find(SdfPath("/Asset/Rig/Lid"));
-        return lid == pose.controlFrames.end() ? GfVec3d(-1.0)
-                                               : GfVec3d(lid->second.points[0]);
+        const auto lid =
+            ReadFrame(pose).controlFrames.find(SdfPath("/Asset/Rig/Lid"));
+        return lid == ReadFrame(pose).controlFrames.end()
+                   ? GfVec3d(-1.0)
+                   : GfVec3d(lid->second.points[0]);
     };
 
     _BlinkRigOptions unauthored;
@@ -1501,8 +1505,8 @@ TestBlinkDragEdgesWarmBitIdentical()
     CHECK(_ReadoutOf(drawn.live, "blinkBase") == 0.5f);
     CHECK(_ReadoutOf(drawn.live, "blinkFinal") == 0.5f);
     CHECK(lidAt(drawn.live) == GfVec3d(0.5, 0.5, 0.0));
-    const auto computed = drawn.warmed.movedProperties.find(blink);
-    CHECK(computed != drawn.warmed.movedProperties.end() &&
+    const auto computed = ReadFrame(drawn.warmed).movedProperties.find(blink);
+    CHECK(computed != ReadFrame(drawn.warmed).movedProperties.end() &&
           computed->second == VtValue(0.5f));
 
     _BlinkRigOptions noLid;
@@ -1602,9 +1606,9 @@ TestAPropertyEnvelopeFreezes()
         // Blending halfway rounds to exactly 12.875 before widening to double.
         const SdfPath target("/Asset/Rig/AlongX.avars:tx");
         for (const auto *pose : {&live, &warmed}) {
-            const auto value = pose->movedProperties.find(target);
-            CHECK(value != pose->movedProperties.end());
-            if (value != pose->movedProperties.end()) {
+            const auto value = ReadFrame(*pose).movedProperties.find(target);
+            CHECK(value != ReadFrame(*pose).movedProperties.end());
+            if (value != ReadFrame(*pose).movedProperties.end()) {
                 CHECK(value->second.IsHolding<double>());
                 if (value->second.IsHolding<double>())
                     CHECK(value->second.UncheckedGet<double>() == 12.875);
@@ -1711,13 +1715,13 @@ FrozenPhaseReadoutsAre(const char *what, const RigExecRigPose &pose,
 {
     bool same = pose.valid;
     for (size_t i = 0; i < expected.size(); ++i) {
-        const auto it = pose.movedProperties.find(
+        const auto it = ReadFrame(pose).movedProperties.find(
             SdfPath(std::string("/Asset/Rig/Channels/Readouts.rigExec:") +
                     kFrozenPhaseReadouts[i]));
-        const float got =
-            it != pose.movedProperties.end() && it->second.IsHolding<float>()
-                ? it->second.UncheckedGet<float>()
-                : -1.0f;
+        const float got = it != ReadFrame(pose).movedProperties.end() &&
+                                  it->second.IsHolding<float>()
+                              ? it->second.UncheckedGet<float>()
+                              : -1.0f;
         if (std::abs(got - expected[i]) > 1e-6f) {
             std::printf("  %s: %s reads %.9g, expected %.9g\n", what,
                         kFrozenPhaseReadouts[i], double(got),
@@ -1909,8 +1913,8 @@ TestAChainTargetOwnValueKeyIsDistinct()
     const Job four = warm(4.0);
     for (const Job *job : {&three, &four}) {
         CHECK(job->inputs.Find(txPath) == nullptr);
-        const auto reader = job->warmed.movedProperties.find(txPath);
-        CHECK(reader != job->warmed.movedProperties.end() &&
+        const auto reader = ReadFrame(job->warmed).movedProperties.find(txPath);
+        CHECK(reader != ReadFrame(job->warmed).movedProperties.end() &&
               reader->second.IsHolding<double>() &&
               reader->second.UncheckedGet<double>() == 0.5);
     }
@@ -2273,7 +2277,7 @@ PlacedVolumeSlots(const RigExecBakedProgramImpl &B)
 }
 
 static std::set<SdfPath>
-KeysOf(const RigExecFrameEntries<GfMatrix4d> &frames)
+KeysOf(const rigExecTest::FrameDomain<RigExecFrameDomain::WeightFrame> &frames)
 {
     std::set<SdfPath> keys;
     for (const auto &[path, frame] : frames) {
@@ -2296,11 +2300,11 @@ VolumePlacementsClusters(const RigExecBakedProgramImpl &B)
     return clusters;
 }
 
-// Frozen weightFrames must equal live's, keys and bits.
 static void
-CheckWeightFramesEqual(const char *what, const char *path,
-                       const RigExecFrameEntries<GfMatrix4d> &live,
-                       const RigExecFrameEntries<GfMatrix4d> &frozen)
+CheckWeightFramesEqual(
+    const char *what, const char *path,
+    const rigExecTest::FrameDomain<RigExecFrameDomain::WeightFrame> &live,
+    const rigExecTest::FrameDomain<RigExecFrameDomain::WeightFrame> &frozen)
 {
     if (frozen == live) {
         return;
@@ -2319,10 +2323,10 @@ CheckFrozenWeightFramesMatchLive(RigExecRigEvaluator *evaluator,
                                  const char *what)
 {
     const auto live = evaluator->Evaluate(time);
-    CHECK(live.valid && !live.weightFrames.empty());
+    CHECK(live.valid && !ReadFrame(live).weightFrames.empty());
     const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
         *evaluator->GetBakedProgram());
-    CHECK(KeysOf(live.weightFrames) == PlacedVolumeSlots(B));
+    CHECK(KeysOf(ReadFrame(live).weightFrames) == PlacedVolumeSlots(B));
     std::shared_ptr<const RigExecFrozenProgram> frozen;
     std::string error;
     CHECK(RigExecFreezeProgram(*evaluator, &frozen, &error));
@@ -2350,7 +2354,8 @@ CheckFrozenWeightFramesMatchLive(RigExecRigEvaluator *evaluator,
             RigExecCancellationToken(), &report);
         CHECK(report.ran && pose.valid);
         CheckWeightFramesEqual(what, "a held common-graph job",
-                               live.weightFrames, pose.weightFrames);
+                               ReadFrame(live).weightFrames,
+                               ReadFrame(pose).weightFrames);
         std::set<size_t> ranPlacements;
         for (const auto &entry : report.region)
             if (entry.kind == "VolumePlacements") {
@@ -3293,8 +3298,8 @@ def Xform "Asset"
         for (const auto &entry : independentReport.region)
             CHECK(!placementSteps.count(entry.step));
         CheckWeightFramesEqual(label, "completed independent input",
-                               completed.weightFrames,
-                               independent.weightFrames);
+                               ReadFrame(completed).weightFrames,
+                               ReadFrame(independent).weightFrames);
     }
     // Corrupt a private clone before publishing it as a test snapshot.
     GfMatrix4d poison(1.0);
@@ -3327,8 +3332,8 @@ def Xform "Asset"
         if (placementSteps.count(entry.step))
             CHECK(coldPlacements.insert(entry.step).second);
     CHECK(coldPlacements == placementSteps);
-    const auto coldGuide = cold.weightFrames.find(guide);
-    CHECK(coldGuide != cold.weightFrames.end() &&
+    const auto coldGuide = ReadFrame(cold).weightFrames.find(guide);
+    CHECK(coldGuide != ReadFrame(cold).weightFrames.end() &&
           coldGuide->second.ExtractTranslation()[1] == 3.0);
     for (const auto *inputs : {&held, &moved}) {
         context.varyingInputCount = inputs->values.size();
@@ -3340,7 +3345,8 @@ def Xform "Asset"
         for (const auto &entry : report.region)
             CHECK(!placementSteps.count(entry.step));
         CheckWeightFramesEqual(label, "retained unrelated/held input",
-                               cold.weightFrames, retained.weightFrames);
+                               ReadFrame(cold).weightFrames,
+                               ReadFrame(retained).weightFrames);
     }
 
     RigExecCancellationSource cancellation;
@@ -3348,15 +3354,15 @@ def Xform "Asset"
     const RigExecRigPose poisonedHeld =
         RunWarmingJob(&evaluator, rig, poisoned, held, &cancellation, &ran);
     CHECK(ran);
-    const auto poisonAt3 = poisonedHeld.weightFrames.find(guide);
-    CHECK(poisonAt3 != poisonedHeld.weightFrames.end() &&
+    const auto poisonAt3 = ReadFrame(poisonedHeld).weightFrames.find(guide);
+    CHECK(poisonAt3 != ReadFrame(poisonedHeld).weightFrames.end() &&
           poisonAt3->second.ExtractTranslation()[1] == 3.0);
     ran = false;
     const RigExecRigPose poisonedMoved =
         RunWarmingJob(&evaluator, rig, poisoned, moved, &cancellation, &ran);
     CHECK(ran);
-    const auto poisonAt1 = poisonedMoved.weightFrames.find(guide);
-    CHECK(poisonAt1 != poisonedMoved.weightFrames.end() &&
+    const auto poisonAt1 = ReadFrame(poisonedMoved).weightFrames.find(guide);
+    CHECK(poisonAt1 != ReadFrame(poisonedMoved).weightFrames.end() &&
           poisonAt1->second.ExtractTranslation()[1] == 3.0);
 
     ran = false;
@@ -3374,23 +3380,24 @@ def Xform "Asset"
     for (const RigExecOpTraceEntry &entry : evaluator.GetLastOpTrace()) {
         CHECK(entry.kind != "VolumePlacements");
     }
-    const auto guideLive = live3.weightFrames.find(guide);
-    CHECK(live3.weightFrames.size() == 1);
-    CHECK(guideLive != live3.weightFrames.end() &&
+    const auto guideLive = ReadFrame(live3).weightFrames.find(guide);
+    CHECK(ReadFrame(live3).weightFrames.size() == 1);
+    CHECK(guideLive != ReadFrame(live3).weightFrames.end() &&
           guideLive->second.ExtractTranslation()[1] == 3.0);
-    CheckWeightFramesEqual(label, "the job at 3", live3.weightFrames,
-                           skipped.weightFrames);
+    CheckWeightFramesEqual(label, "the job at 3", ReadFrame(live3).weightFrames,
+                           ReadFrame(skipped).weightFrames);
     const RigExecRigPose live1 = evaluator.Evaluate(UsdTimeCode(1));
     CHECK(live1.valid);
-    CheckWeightFramesEqual(label, "the job at 1", live1.weightFrames,
-                           placed.weightFrames);
+    CheckWeightFramesEqual(label, "the job at 1", ReadFrame(live1).weightFrames,
+                           ReadFrame(placed).weightFrames);
 
     ran = false;
     const auto repeated =
         RunWarmingJob(&evaluator, rig, frozen, held, &cancellation, &ran);
     CHECK(ran);
     CheckWeightFramesEqual(label, "a repeated held common-graph job",
-                           live3.weightFrames, repeated.weightFrames);
+                           ReadFrame(live3).weightFrames,
+                           ReadFrame(repeated).weightFrames);
 }
 // Poses warmed from burst-cached vectors are bit-identical to live: freeze
 // after frame 2, warm frames 3 and 4 through one cache, and diff against
@@ -3675,9 +3682,9 @@ TestUnavailableTargetSamplesLocalInvalidRoles(const std::string &examplesDir)
     const auto valid = RigExecEvaluateFrozen(context, before,
                                              RigExecMakeProductionStepRunner());
     CHECK(valid.valid);
-    CHECK(valid.providerXforms.count(target) == 1);
-    const auto validPoints = valid.movedProperties.find(pointsPath);
-    CHECK(validPoints != valid.movedProperties.end() &&
+    CHECK(ReadFrame(valid).providerXforms.count(target) == 1);
+    const auto validPoints = ReadFrame(valid).movedProperties.find(pointsPath);
+    CHECK(validPoints != ReadFrame(valid).movedProperties.end() &&
           validPoints->second.IsHolding<VtVec3fArray>() &&
           !validPoints->second.Get<VtVec3fArray>().empty());
 
@@ -3757,10 +3764,11 @@ TestUnavailableTargetSamplesLocalInvalidRoles(const std::string &examplesDir)
     CHECK(!refused.valid);
     CHECK(unavailable.diagnostics.empty());
     CHECK(!unavailable.valid);
-    CHECK(unavailable.providerXforms.count(target) == 0);
-    CHECK(unavailable.providerBaseXforms.count(target) == 0);
-    const auto unavailablePoints = unavailable.movedProperties.find(pointsPath);
-    CHECK(unavailablePoints == unavailable.movedProperties.end());
+    CHECK(ReadFrame(unavailable).providerXforms.count(target) == 0);
+    CHECK(ReadFrame(unavailable).providerBaseXforms.count(target) == 0);
+    const auto unavailablePoints =
+        ReadFrame(unavailable).movedProperties.find(pointsPath);
+    CHECK(unavailablePoints == ReadFrame(unavailable).movedProperties.end());
     CHECK(std::find(refused.diagnostics.begin(), refused.diagnostics.end(),
                     "could not resolve constraint target /World/Geom/Sphere "
                     "relative to the asset root") != refused.diagnostics.end());
@@ -5044,8 +5052,9 @@ TestContext(const RigExecFrameInputs &inputs)
 const VtDoubleArray *
 TestOutput(const RigExecRigPose &pose)
 {
-    const auto found = pose.movedProperties.find(SdfPath("/FrozenTest.out"));
-    if (found == pose.movedProperties.end() ||
+    const auto found =
+        ReadFrame(pose).movedProperties.find(SdfPath("/FrozenTest.out"));
+    if (found == ReadFrame(pose).movedProperties.end() ||
         !found->second.IsHolding<VtDoubleArray>()) {
         return nullptr;
     }
@@ -5720,10 +5729,11 @@ TestSparseRawDefaultFrozenLifecycle()
     const auto indices =
         stage->GetAttributeAtPath(SdfPath("/Asset/Shapes/Side.pointIndices"));
     const auto points = [&](const RigExecRigPose &pose) {
-        auto p = pose.movedProperties.find(kSparseFrozenTarget);
-        CHECK(p != pose.movedProperties.end());
-        return p == pose.movedProperties.end() ? VtVec3fArray()
-                                               : p->second.Get<VtVec3fArray>();
+        auto p = ReadFrame(pose).movedProperties.find(kSparseFrozenTarget);
+        CHECK(p != ReadFrame(pose).movedProperties.end());
+        return p == ReadFrame(pose).movedProperties.end()
+                   ? VtVec3fArray()
+                   : p->second.Get<VtVec3fArray>();
     };
     const auto check = [&](const VtVec3fArray &expected) {
         const auto live = evaluator.Evaluate(UsdTimeCode(1));
@@ -6000,18 +6010,18 @@ TestRangeChainWarmsBitIdentical()
     CheckPosesBitIdentical("range chain frame 2", live2, warm2);
     CheckJobAccepted("range chain frame 2", at2, warm2);
     CHECK(warm2.executedOpCount > 0);
-    // The points moved between the frames, so the second job computed them.
-    const auto one = warm1.movedProperties.find(target);
-    const auto two = warm2.movedProperties.find(target);
-    CHECK(one != warm1.movedProperties.end() &&
-          two != warm2.movedProperties.end() && one->second != two->second);
+    const auto one = ReadFrame(warm1).movedProperties.find(target);
+    const auto two = ReadFrame(warm2).movedProperties.find(target);
+    CHECK(one != ReadFrame(warm1).movedProperties.end() &&
+          two != ReadFrame(warm2).movedProperties.end() &&
+          one->second != two->second);
 }
 
 static std::vector<std::byte>
 _PublishedPointBytes(const RigExecRigPose &pose, const SdfPath &target)
 {
-    const auto found = pose.movedProperties.find(target);
-    if (found == pose.movedProperties.end() ||
+    const auto found = ReadFrame(pose).movedProperties.find(target);
+    if (found == ReadFrame(pose).movedProperties.end() ||
         !found->second.IsHolding<VtVec3fArray>()) {
         return {};
     }
@@ -6438,9 +6448,9 @@ TestBlendFaceWarmsBitIdentical(const std::string &examplesDir)
     const SdfPath faceTarget("/FaceAsset/Geom/FaceCard.points");
 
     const auto facePoints = [&](const RigExecRigPose &pose) {
-        const auto found = pose.movedProperties.find(faceTarget);
-        CHECK(found != pose.movedProperties.end());
-        if (found == pose.movedProperties.end()) {
+        const auto found = ReadFrame(pose).movedProperties.find(faceTarget);
+        CHECK(found != ReadFrame(pose).movedProperties.end());
+        if (found == ReadFrame(pose).movedProperties.end()) {
             return VtVec3fArray();
         }
         CHECK(found->second.IsHolding<VtVec3fArray>());
@@ -6532,9 +6542,9 @@ CheckExampleWarmsBitIdentical(const std::string &stagePath,
             TfStringPrintf("warmed %s frame %g", stagePath.c_str(), frame)
                 .c_str(),
             live, warmed);
-        const auto found = warmed.movedProperties.find(target);
-        CHECK(found != warmed.movedProperties.end());
-        if (found != warmed.movedProperties.end()) {
+        const auto found = ReadFrame(warmed).movedProperties.find(target);
+        CHECK(found != ReadFrame(warmed).movedProperties.end());
+        if (found != ReadFrame(warmed).movedProperties.end()) {
             CHECK(found->second.IsHolding<VtVec3fArray>());
             const VtVec3fArray points =
                 found->second.UncheckedGet<VtVec3fArray>();
@@ -6676,9 +6686,9 @@ TestIterativeMoversWarmBitIdentical()
             const auto live = evaluator.Evaluate(UsdTimeCode(frame));
             CheckPosesBitIdentical(wrinkle ? "wrinkle" : "delta mush", live,
                                    warmed);
-            const auto found = warmed.movedProperties.find(target);
-            CHECK(found != warmed.movedProperties.end());
-            if (found != warmed.movedProperties.end() &&
+            const auto found = ReadFrame(warmed).movedProperties.find(target);
+            CHECK(found != ReadFrame(warmed).movedProperties.end());
+            if (found != ReadFrame(warmed).movedProperties.end() &&
                 found->second.IsHolding<VtVec3fArray>()) {
                 const auto &points = found->second.UncheckedGet<VtVec3fArray>();
                 CHECK(points != previousPoints);
@@ -6961,9 +6971,9 @@ TestSurfaceSnapWarmsBitIdentical()
         CHECK(live.valid);
         CheckPosesBitIdentical("surface snap frozen", live, warmed);
         CheckPosesBitIdentical("surface snap burst", live, cached);
-        const auto found = live.movedProperties.find(target);
-        CHECK(found != live.movedProperties.end());
-        if (found != live.movedProperties.end()) {
+        const auto found = ReadFrame(live).movedProperties.find(target);
+        CHECK(found != ReadFrame(live).movedProperties.end());
+        if (found != ReadFrame(live).movedProperties.end()) {
             const auto points = found->second.Get<VtVec3fArray>();
             const float z = time == 1 ? .275f : time == 2 ? .37f : .44f;
             CHECK(points.size() == 1 && std::abs(points[0][2] - z) < 1e-6f);
@@ -7124,11 +7134,10 @@ TestOpMatrixCloneKeepsLookups()
         const auto live = evaluator.Evaluate(UsdTimeCode(time));
         CHECK(live.valid);
         CheckPosesBitIdentical("op matrix clone", live, warmed);
-        // Not vacuous: the points move from frame to frame.
-        const auto moved = live.movedProperties.find(target);
-        const auto still = rest.movedProperties.find(target);
-        CHECK(moved != live.movedProperties.end() &&
-              still != rest.movedProperties.end() &&
+        const auto moved = ReadFrame(live).movedProperties.find(target);
+        const auto still = ReadFrame(rest).movedProperties.find(target);
+        CHECK(moved != ReadFrame(live).movedProperties.end() &&
+              still != ReadFrame(rest).movedProperties.end() &&
               moved->second != still->second);
     }
 }
@@ -7257,10 +7266,10 @@ TestWeightedOpMatrixClone()
         const auto live = evaluator.Evaluate(UsdTimeCode(time));
         CHECK(live.valid);
         CheckPosesBitIdentical("weighted op matrix clone", live, warmed);
-        const auto moved = live.movedProperties.find(target);
-        const auto still = rest.movedProperties.find(target);
-        CHECK(moved != live.movedProperties.end() &&
-              still != rest.movedProperties.end() &&
+        const auto moved = ReadFrame(live).movedProperties.find(target);
+        const auto still = ReadFrame(rest).movedProperties.find(target);
+        CHECK(moved != ReadFrame(live).movedProperties.end() &&
+              still != ReadFrame(rest).movedProperties.end() &&
               moved->second != still->second);
     }
     // A disabled op-run revision reports disabled, an enabled one ok.
@@ -7416,10 +7425,10 @@ TestWeightedOpSmoothClone()
         const auto live = evaluator.Evaluate(UsdTimeCode(time));
         CHECK(live.valid);
         CheckPosesBitIdentical("weighted op smooth clone", live, warmed);
-        const auto moved = live.movedProperties.find(target);
-        const auto still = rest.movedProperties.find(target);
-        CHECK(moved != live.movedProperties.end() &&
-              still != rest.movedProperties.end() &&
+        const auto moved = ReadFrame(live).movedProperties.find(target);
+        const auto still = ReadFrame(rest).movedProperties.find(target);
+        CHECK(moved != ReadFrame(live).movedProperties.end() &&
+              still != ReadFrame(rest).movedProperties.end() &&
               moved->second != still->second);
     }
     rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(false);
@@ -7579,10 +7588,10 @@ TestWeightedOpMushClone()
         const auto live = evaluator.Evaluate(UsdTimeCode(time));
         CHECK(live.valid);
         CheckPosesBitIdentical("weighted op mush clone", live, warmed);
-        const auto moved = live.movedProperties.find(target);
-        const auto still = rest.movedProperties.find(target);
-        CHECK(moved != live.movedProperties.end() &&
-              still != rest.movedProperties.end() &&
+        const auto moved = ReadFrame(live).movedProperties.find(target);
+        const auto still = ReadFrame(rest).movedProperties.find(target);
+        CHECK(moved != ReadFrame(live).movedProperties.end() &&
+              still != ReadFrame(rest).movedProperties.end() &&
               moved->second != still->second);
     }
     rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(false);
@@ -7719,10 +7728,10 @@ TestDenseOpBlendClone()
         const auto live = evaluator.Evaluate(UsdTimeCode(time));
         CHECK(live.valid);
         CheckPosesBitIdentical("dense op blend clone", live, warmed);
-        const auto moved = live.movedProperties.find(target);
-        const auto still = rest.movedProperties.find(target);
-        CHECK(moved != live.movedProperties.end() &&
-              still != rest.movedProperties.end() &&
+        const auto moved = ReadFrame(live).movedProperties.find(target);
+        const auto still = ReadFrame(rest).movedProperties.find(target);
+        CHECK(moved != ReadFrame(live).movedProperties.end() &&
+              still != ReadFrame(rest).movedProperties.end() &&
               moved->second != still->second);
     }
     rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(false);
@@ -7824,10 +7833,10 @@ TestOpWireClone()
         const auto live = evaluator.Evaluate(UsdTimeCode(time));
         CHECK(live.valid);
         CheckPosesBitIdentical("op wire clone", live, warmed);
-        const auto moved = live.movedProperties.find(target);
-        const auto still = rest.movedProperties.find(target);
-        CHECK(moved != live.movedProperties.end() &&
-              still != rest.movedProperties.end() &&
+        const auto moved = ReadFrame(live).movedProperties.find(target);
+        const auto still = ReadFrame(rest).movedProperties.find(target);
+        CHECK(moved != ReadFrame(live).movedProperties.end() &&
+              still != ReadFrame(rest).movedProperties.end() &&
               moved->second != still->second);
     }
     rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(false);
@@ -7964,10 +7973,10 @@ TestWeightedOpLatticeClone()
         const auto live = evaluator.Evaluate(UsdTimeCode(time));
         CHECK(live.valid);
         CheckPosesBitIdentical("weighted op lattice clone", live, warmed);
-        const auto moved = live.movedProperties.find(target);
-        const auto still = rest.movedProperties.find(target);
-        CHECK(moved != live.movedProperties.end() &&
-              still != rest.movedProperties.end() &&
+        const auto moved = ReadFrame(live).movedProperties.find(target);
+        const auto still = ReadFrame(rest).movedProperties.find(target);
+        CHECK(moved != ReadFrame(live).movedProperties.end() &&
+              still != ReadFrame(rest).movedProperties.end() &&
               moved->second != still->second);
     }
     rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(false);
@@ -8109,11 +8118,11 @@ TestPointFinalAvailabilitySurvivesRetainedJobs(const std::string &examplesDir)
                          fallback) != pose.diagnostics.end()) == blocked);
         CHECK((std::find(live.diagnostics.begin(), live.diagnostics.end(),
                          fallback) != live.diagnostics.end()) == blocked);
-        CHECK((pose.movedProperties.count(cage) != 0) == !blocked);
-        const auto result = pose.movedProperties.find(slab);
-        CHECK(result != pose.movedProperties.end() &&
+        CHECK((ReadFrame(pose).movedProperties.count(cage) != 0) == !blocked);
+        const auto result = ReadFrame(pose).movedProperties.find(slab);
+        CHECK(result != ReadFrame(pose).movedProperties.end() &&
               result->second.IsHolding<VtVec3fArray>());
-        if (result != pose.movedProperties.end() &&
+        if (result != ReadFrame(pose).movedProperties.end() &&
             result->second.IsHolding<VtVec3fArray>()) {
             const auto &points = result->second.UncheckedGet<VtVec3fArray>();
             if (blocked)
@@ -8832,9 +8841,9 @@ CheckAll9MeshesPublished(const char *what, const RigExecRigPose &pose)
     for (size_t mesh = 0; mesh < k9MeshCount; ++mesh) {
         const SdfPath target(
             TfStringPrintf("/Asset/Geom/Mesh_%zu.points", mesh));
-        const auto found = pose.movedProperties.find(target);
-        CHECK(found != pose.movedProperties.end());
-        if (found == pose.movedProperties.end()) {
+        const auto found = ReadFrame(pose).movedProperties.find(target);
+        CHECK(found != ReadFrame(pose).movedProperties.end());
+        if (found == ReadFrame(pose).movedProperties.end()) {
             continue;
         }
         CHECK(found->second.IsHolding<VtVec3fArray>());
@@ -8843,9 +8852,9 @@ CheckAll9MeshesPublished(const char *what, const RigExecRigPose &pose)
                   k9MeshPointCount);
         }
     }
-    if (pose.movedProperties.size() < k9MeshCount) {
+    if (ReadFrame(pose).movedProperties.size() < k9MeshCount) {
         std::printf("FAIL %s: %zu moved properties, want at least %zu\n", what,
-                    pose.movedProperties.size(), k9MeshCount);
+                    ReadFrame(pose).movedProperties.size(), k9MeshCount);
         ++failures;
     }
 }
@@ -9137,11 +9146,13 @@ TestProjectorSpacesMatchDynamic(const std::string &examplesDir)
             unconstrained.Evaluate(UsdTimeCode(frame));
         CHECK(baseOnly.valid);
         for (int k = 0; k < 2; ++k) {
-            const auto found = dynamic.movedProperties.find(targets[k]);
-            const auto foundBase = baseOnly.movedProperties.find(targets[k]);
-            if (found == dynamic.movedProperties.end() ||
+            const auto found =
+                ReadFrame(dynamic).movedProperties.find(targets[k]);
+            const auto foundBase =
+                ReadFrame(baseOnly).movedProperties.find(targets[k]);
+            if (found == ReadFrame(dynamic).movedProperties.end() ||
                 !found->second.IsHolding<GfMatrix4d>() ||
-                foundBase == baseOnly.movedProperties.end() ||
+                foundBase == ReadFrame(baseOnly).movedProperties.end() ||
                 !foundBase->second.IsHolding<GfMatrix4d>()) {
                 CHECK(false);
                 continue;
@@ -9213,8 +9224,8 @@ TestProjectorMissPublishesOffset(const std::string &examplesDir)
         CHECK(stage->GetPrimAtPath(projector)
                   .GetAttribute(TfToken("rigExec:shaderOffset"))
                   .Get(&offset, UsdTimeCode(frame)));
-        const auto found = pose.movedProperties.find(target);
-        const bool same = found != pose.movedProperties.end() &&
+        const auto found = ReadFrame(pose).movedProperties.find(target);
+        const bool same = found != ReadFrame(pose).movedProperties.end() &&
                           found->second.IsHolding<GfMatrix4d>() &&
                           std::memcmp(&found->second.UncheckedGet<GfMatrix4d>(),
                                       &offset, sizeof(offset)) == 0;
@@ -9452,11 +9463,11 @@ TestPrecedingOwnChainFreezes(const std::string &examplesDir)
     // The box's points, compared by their bits.
     const auto sameBox = [&](const char *what, const RigExecRigPose &expected,
                              const RigExecRigPose &got) {
-        const auto e = expected.movedProperties.find(box);
-        const auto g = got.movedProperties.find(box);
+        const auto e = ReadFrame(expected).movedProperties.find(box);
+        const auto g = ReadFrame(got).movedProperties.find(box);
         const bool same =
-            got.valid && e != expected.movedProperties.end() &&
-            g != got.movedProperties.end() &&
+            got.valid && e != ReadFrame(expected).movedProperties.end() &&
+            g != ReadFrame(got).movedProperties.end() &&
             e->second.IsHolding<VtVec3fArray>() &&
             g->second.IsHolding<VtVec3fArray>() &&
             e->second.UncheckedGet<VtVec3fArray>().size() ==
@@ -9552,10 +9563,10 @@ TestPrecedingOwnChainFreezes(const std::string &examplesDir)
     sameBox(
         "the exact common graph cone over Echo", weighted,
         cone); // The weight moved the box, so the cone ran Echo rather than keeping
-    // what the snapshot held.
-    CHECK(weighted.movedProperties.count(box) &&
-          lifted.movedProperties.count(box) &&
-          weighted.movedProperties.at(box) != lifted.movedProperties.at(box));
+    CHECK(ReadFrame(weighted).movedProperties.count(box) &&
+          ReadFrame(lifted).movedProperties.count(box) &&
+          ReadFrame(weighted).movedProperties.at(box) !=
+              ReadFrame(lifted).movedProperties.at(box));
 }
 
 // Consumer-owned current-phase fields and Base/Final placement producers
@@ -9648,9 +9659,9 @@ TestVolumePlacementsFixtureFreezes(const std::string &examplesDir)
         const std::string where = TfStringPrintf("%s frame %g", label, frame);
         CheckPosesBitIdentical((where + " warmed").c_str(), live, warmed);
         CheckPosesBitIdentical((where + " baked").c_str(), dynamic, live);
-        CHECK(warmed.weightFrames.size() == 2);
-        CHECK(warmed.weightFrames.count(sphereA) == 1);
-        CHECK(warmed.weightFrames.count(sphereB) == 1);
+        CHECK(ReadFrame(warmed).weightFrames.size() == 2);
+        CHECK(ReadFrame(warmed).weightFrames.count(sphereA) == 1);
+        CHECK(ReadFrame(warmed).weightFrames.count(sphereB) == 1);
     }
     for (const double frame : {3.0, 7.0}) {
         const std::string where =
@@ -9664,9 +9675,11 @@ TestVolumePlacementsFixtureFreezes(const std::string &examplesDir)
             rigExec::RigExecBakedProgramAccess::StepGraph(
                 *evaluator.GetBakedProgram());
         const auto slot = B.index.find(sphereB);
-        const auto published = live.weightFrames.find(sphereB);
-        CHECK(slot != B.index.end() && published != live.weightFrames.end());
-        if (slot == B.index.end() || published == live.weightFrames.end() ||
+        const auto published = ReadFrame(live).weightFrames.find(sphereB);
+        CHECK(slot != B.index.end() &&
+              published != ReadFrame(live).weightFrames.end());
+        if (slot == B.index.end() ||
+            published == ReadFrame(live).weightFrames.end() ||
             size_t(slot->second) >= B.baseLast.size()) {
             continue;
         }
@@ -9748,9 +9761,8 @@ TestFrozenVolumePlacementUsesTheSharedGate(const std::string &examplesDir)
     CHECK(B.steps[stepIndex].writes ==
           std::vector<RigExecBakedSlotRange>{RigExecBakedOne(
               RigExecBakedSlotDomain::WeightFrames, int(slot))});
-    // Not vacuous: live places this volume away from the identity.
-    const auto published = live.weightFrames.find(volume);
-    CHECK(published != live.weightFrames.end() &&
+    const auto published = ReadFrame(live).weightFrames.find(volume);
+    CHECK(published != ReadFrame(live).weightFrames.end() &&
           published->second != GfMatrix4d(1.0));
 
     std::shared_ptr<const RigExecFrozenProgram> frozen;
@@ -9972,19 +9984,19 @@ CheckRecomposingLadderFreezes(const _RecomposingLadderCase &c)
         CHECK(!B.opExecution.ran[ladderOp]);
         return warmed;
     };
-    // A rest move shows in the joint's final frame or, where its default
-    // space carries the move, in its rest-to-pose matrix.
     const auto watchedFrame = [&c](const RigExecRigPose &pose) {
-        const auto found = pose.jointFramesFinal.find(c.watched);
-        CHECK(found != pose.jointFramesFinal.end());
-        return found == pose.jointFramesFinal.end() ? RigExecPointFrame()
-                                                    : found->second;
+        const auto found = ReadFrame(pose).jointFramesFinal.find(c.watched);
+        CHECK(found != ReadFrame(pose).jointFramesFinal.end());
+        return found == ReadFrame(pose).jointFramesFinal.end()
+                   ? RigExecPointFrame()
+                   : found->second;
     };
     const auto watchedMatrix = [&c](const RigExecRigPose &pose) {
-        const auto found = pose.jointMatricesFinal.find(c.watched);
-        CHECK(found != pose.jointMatricesFinal.end());
-        return found == pose.jointMatricesFinal.end() ? GfMatrix4d(1.0)
-                                                      : found->second;
+        const auto found = ReadFrame(pose).jointMatricesFinal.find(c.watched);
+        CHECK(found != ReadFrame(pose).jointMatricesFinal.end());
+        return found == ReadFrame(pose).jointMatricesFinal.end()
+                   ? GfMatrix4d(1.0)
+                   : found->second;
     };
     const auto moved = [&](const std::string &what, const RigExecRigPose &a,
                            const RigExecRigPose &b) {
@@ -10049,9 +10061,12 @@ CheckRecomposingLadderFreezes(const _RecomposingLadderCase &c)
                                  const RigExecRigPose &live,
                                  const RigExecRigPose &warmed) {
         CheckSameReadings(what.c_str(), live, warmed);
-        if (live.jointMatricesFinal != warmed.jointMatricesFinal ||
-            live.providerXforms != warmed.providerXforms ||
-            live.providerBaseXforms != warmed.providerBaseXforms) {
+        if (ReadFrame(live).jointMatricesFinal !=
+                ReadFrame(warmed).jointMatricesFinal ||
+            ReadFrame(live).providerXforms !=
+                ReadFrame(warmed).providerXforms ||
+            ReadFrame(live).providerBaseXforms !=
+                ReadFrame(warmed).providerBaseXforms) {
             std::printf("FAIL %s: joint matrices or provider transforms "
                         "differ\n",
                         what.c_str());
@@ -10340,9 +10355,10 @@ TestFrozenPropertySkinLayoutRecovery()
         for (const auto &output : reader->GetPoints()) {
             sawPoints |= output.path == pointsPath.GetString();
             sawExtent |= output.path == extentPath.GetString();
-            const auto found = pose.movedProperties.find(SdfPath(output.path));
-            CHECK(found != pose.movedProperties.end());
-            if (found == pose.movedProperties.end())
+            const auto found =
+                ReadFrame(pose).movedProperties.find(SdfPath(output.path));
+            CHECK(found != ReadFrame(pose).movedProperties.end());
+            if (found == ReadFrame(pose).movedProperties.end())
                 continue;
             CHECK(found->second.IsHolding<VtVec3fArray>());
             if (!found->second.IsHolding<VtVec3fArray>())
@@ -10382,9 +10398,9 @@ TestFrozenPropertySkinLayoutRecovery()
         CheckPosesBitIdentical("skin property/layout recovery", live, detached);
         CHECK(reader->Execute(&error));
         checkRuntime(live);
-        const auto output = live.movedProperties.find(pointsPath);
-        CHECK(output != live.movedProperties.end());
-        if (output == live.movedProperties.end())
+        const auto output = ReadFrame(live).movedProperties.find(pointsPath);
+        CHECK(output != ReadFrame(live).movedProperties.end());
+        if (output == ReadFrame(live).movedProperties.end())
             continue;
         CHECK(output->second.IsHolding<VtVec3fArray>());
         if (!output->second.IsHolding<VtVec3fArray>())
@@ -10395,9 +10411,9 @@ TestFrozenPropertySkinLayoutRecovery()
             frame == 2 ? 0.5f : (frame >= 3 && frame <= 5 ? 0.0f : 1.0f);
         for (size_t k = 0; k < std::min(values.size(), original.size()); ++k)
             CHECK(values[k] == original[k] + GfVec3f(shift, 0, 0));
-        const auto derived = live.movedProperties.find(extentPath);
-        CHECK(derived != live.movedProperties.end());
-        if (derived != live.movedProperties.end())
+        const auto derived = ReadFrame(live).movedProperties.find(extentPath);
+        CHECK(derived != ReadFrame(live).movedProperties.end());
+        if (derived != ReadFrame(live).movedProperties.end())
             CHECK(derived->second ==
                   VtValue(VtVec3fArray{GfVec3f(shift, -1.75f, -0.875f),
                                        GfVec3f(3.5f + shift, 0, 0)}));
@@ -10486,10 +10502,10 @@ TestFrozenEnvelopeVolumesRecovery(const std::string &examples)
         }
         CHECK(report.ran && pose.valid && live.valid);
         CheckPosesBitIdentical("envelope volume phase recovery", live, pose);
-        const auto scalar = pose.movedProperties.find(
+        const auto scalar = ReadFrame(pose).movedProperties.find(
             SdfPath("/EnvelopeAsset/Rig/Channels.base"));
-        CHECK(scalar != pose.movedProperties.end());
-        if (scalar != pose.movedProperties.end())
+        CHECK(scalar != ReadFrame(pose).movedProperties.end());
+        if (scalar != ReadFrame(pose).movedProperties.end())
             CHECK(scalar->second == VtValue(10.0f));
         RigExecFrozenRunReport heldReport;
         const auto held = RigExecEvaluateFrozen(
@@ -10831,8 +10847,9 @@ def RigExecRoot "Rig" {
         CHECK(live.valid && live.diagnostics.empty());
         CheckPosesBitIdentical("normals layout frozen", live, warmed);
         const auto size = [&](const char *path) {
-            const auto found = warmed.movedProperties.find(SdfPath(path));
-            return found == warmed.movedProperties.end()
+            const auto found =
+                ReadFrame(warmed).movedProperties.find(SdfPath(path));
+            return found == ReadFrame(warmed).movedProperties.end()
                        ? size_t(0)
                        : found->second.Get<VtVec3fArray>().size();
         };
@@ -10971,8 +10988,8 @@ TestARevisionLessChainSamplesItsBase(const std::string &examplesDir)
         return all;
     };
     const auto value = [](const RigExecRigPose &pose, const SdfPath &path) {
-        const auto found = pose.movedProperties.find(path);
-        return found == pose.movedProperties.end() ||
+        const auto found = ReadFrame(pose).movedProperties.find(path);
+        return found == ReadFrame(pose).movedProperties.end() ||
                        !found->second.IsHolding<VtVec3fArray>()
                    ? VtVec3fArray()
                    : found->second.UncheckedGet<VtVec3fArray>();

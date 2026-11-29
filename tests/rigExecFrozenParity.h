@@ -9,6 +9,8 @@
 #include "rigExec/api/frozenContext.h"
 #include "rigExec/api/rigEvaluator.h"
 
+#include "rigExecFrameRead.h"
+
 #include <memory>
 #include <string>
 
@@ -49,8 +51,9 @@ RigExecFrozenFailedInTheWorker(const rigExec::RigExecRigPose &frozen,
            verdict.called && verdict.ran && !verdict.pose.valid &&
            frozen.diagnostics == live.diagnostics &&
            verdict.pose.diagnostics == live.diagnostics &&
-           frozen.movedProperties.empty() && frozen.jointFramesFinal.empty() &&
-           frozen.weightFields.empty();
+           rigExecTest::ReadFrame(frozen).movedProperties.empty() &&
+           rigExecTest::ReadFrame(frozen).jointFramesFinal.empty() &&
+           rigExecTest::ReadFrame(frozen).weightFields.empty();
 }
 
 /// Freezes \p evaluator's program, samples \p time's inputs at its

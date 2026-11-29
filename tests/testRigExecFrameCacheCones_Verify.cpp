@@ -33,11 +33,14 @@
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/stage.h"
 
+#include "rigExecFrameRead.h"
+
 #include <cstdio>
 #include <string>
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -320,8 +323,8 @@ TestVerifyMatchServesCached()
     CHECK(verdict.match);
     CHECK(verdict.mismatches == 0);
     CHECK(verdict.report.empty());
-    CHECK(PoseOf(verdict.frameToServe).jointFramesFinal ==
-          cached.jointFramesFinal);
+    CHECK(ReadFrame(verdict.frameToServe).jointFramesFinal ==
+          ReadFrame(cached).jointFramesFinal);
 }
 
 // A hit the live run disagrees with reports the domain and serves the live
@@ -337,8 +340,8 @@ TestVerifyMismatchServesLive()
     CHECK(!verdict.match);
     CHECK(verdict.mismatches == 3);
     CHECK(verdict.report.find("final joint frame") != std::string::npos);
-    CHECK(PoseOf(verdict.frameToServe).jointFramesFinal ==
-          live.jointFramesFinal);
+    CHECK(ReadFrame(verdict.frameToServe).jointFramesFinal ==
+          ReadFrame(live).jointFramesFinal);
 
     // A key the live run never published is its own mismatch domain.
     RigExecRigPose dropped = cached;
@@ -349,8 +352,8 @@ TestVerifyMismatchServesLive()
         });
     CHECK(!missing.match);
     CHECK(missing.report.find("no final joint frame") != std::string::npos);
-    CHECK(PoseOf(missing.frameToServe).jointFramesFinal ==
-          cached.jointFramesFinal);
+    CHECK(ReadFrame(missing.frameToServe).jointFramesFinal ==
+          ReadFrame(cached).jointFramesFinal);
 }
 
 // Time and validity are not compared (the parity generation publishes the
@@ -380,15 +383,15 @@ TestVerifyLiveFailureIsUnverified()
     CHECK(!failed.match);
     CHECK(failed.mismatches == 0);
     CHECK(!failed.report.empty());
-    CHECK(PoseOf(failed.frameToServe).jointFramesFinal ==
-          cached.jointFramesFinal);
+    CHECK(ReadFrame(failed.frameToServe).jointFramesFinal ==
+          ReadFrame(cached).jointFramesFinal);
 
     const RigExecShadowVerdict none =
         RigExecVerifyHitWithLive(RigExecShareFrame(cached), nullptr);
     CHECK(!none.match);
     CHECK(!none.report.empty());
-    CHECK(PoseOf(none.frameToServe).jointFramesFinal ==
-          cached.jointFramesFinal);
+    CHECK(ReadFrame(none.frameToServe).jointFramesFinal ==
+          ReadFrame(cached).jointFramesFinal);
 }
 
 // The shadow composes with sparse reuse: a planned hit verifies against a
@@ -411,8 +414,8 @@ TestVerifySparseHit()
         });
     CHECK(verdict.match);
     CHECK(liveRuns == 1);
-    CHECK(PoseOf(verdict.frameToServe).jointFramesFinal ==
-          cached.jointFramesFinal);
+    CHECK(ReadFrame(verdict.frameToServe).jointFramesFinal ==
+          ReadFrame(cached).jointFramesFinal);
 }
 
 // The biped under the shadow: settle on 1-2, publish settled re-runs of 3

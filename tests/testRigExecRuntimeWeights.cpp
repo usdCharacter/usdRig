@@ -71,6 +71,9 @@ static int failures = 0;
 
 #include "rigExecFileEdit.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 static SdfPath
 _FindRig(const UsdStageRefPtr &stage)
@@ -168,8 +171,10 @@ _ComparePacket(const fb::RigExecWireFile &file,
 }
 
 static bool
-_CompareWeightFrames(const std::vector<RigExecRuntimeWeightFrame> &actual,
-                     const RigExecFrameEntries<GfMatrix4d> &baked, double frame)
+_CompareWeightFrames(
+    const std::vector<RigExecRuntimeWeightFrame> &actual,
+    const rigExecTest::FrameDomain<RigExecFrameDomain::WeightFrame> &baked,
+    double frame)
 {
     bool ok = true;
     if (actual.size() != baked.size()) {
@@ -278,8 +283,8 @@ _RunFixture(const UsdStageRefPtr &stage, const std::vector<double> &frames,
                 ok = false;
             }
         }
-        if (!_CompareWeightFrames(runtime->GetWeightFrames(), pose.weightFrames,
-                                  frame)) {
+        if (!_CompareWeightFrames(runtime->GetWeightFrames(),
+                                  ReadFrame(pose).weightFrames, frame)) {
             ok = false;
         }
         if (!_CompareDiagnostics(runtime->GetDiagnostics(), pose.diagnostics,
@@ -2864,9 +2869,10 @@ _TestS9ExportedPlacementCycle(const std::string &fixture)
         CHECK(frame != frames.end());
         if (frame != frames.end())
             CHECK(std::isnan(frame->matrix[3][0]));
-        const auto nativeFrame = expected.weightFrames.find(sphere.GetPath());
-        CHECK(nativeFrame != expected.weightFrames.end());
-        if (nativeFrame != expected.weightFrames.end())
+        const auto nativeFrame =
+            ReadFrame(expected).weightFrames.find(sphere.GetPath());
+        CHECK(nativeFrame != ReadFrame(expected).weightFrames.end());
+        if (nativeFrame != ReadFrame(expected).weightFrames.end())
             CHECK(std::isnan(nativeFrame->second[3][0]));
         const auto properties = reader->GetPropertyValues();
         const auto base = std::find_if(

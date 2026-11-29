@@ -25,6 +25,8 @@
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usd/timeCode.h"
 
+#include "rigExecFrameRead.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -424,16 +426,19 @@ RigExecCompareRuntimeOutputs(const rigExec::RigExecRigPose &pose,
     }
     {
         const auto &rt = reader.GetJointMatrices();
-        if (pose.jointMatricesFinal.size() != rt.size()) {
+        if (rigExecTest::ReadFrame(pose).jointMatricesFinal.size() !=
+            rt.size()) {
             push("joint count baked " +
-                 std::to_string(pose.jointMatricesFinal.size()) + " binary " +
-                 std::to_string(rt.size()));
+                 std::to_string(
+                     rigExecTest::ReadFrame(pose).jointMatricesFinal.size()) +
+                 " binary " + std::to_string(rt.size()));
         }
         std::map<std::string, const rigExec::RrMat4d *> byPath;
         for (const auto &joint : rt) {
             byPath[joint.path] = &joint.matrix;
         }
-        for (const auto &[path, matrix] : pose.jointMatricesFinal) {
+        for (const auto &[path, matrix] :
+             rigExecTest::ReadFrame(pose).jointMatricesFinal) {
             const auto found = byPath.find(path.GetString());
             if (found == byPath.end()) {
                 push("joint " + path.GetString() + " missing from the binary");
@@ -448,7 +453,8 @@ RigExecCompareRuntimeOutputs(const rigExec::RigExecRigPose &pose,
             byPath[moved.path] = &moved.points.Vector();
         }
         size_t arrays = 0;
-        for (const auto &[path, value] : pose.movedProperties) {
+        for (const auto &[path, value] :
+             rigExecTest::ReadFrame(pose).movedProperties) {
             if (!value.IsHolding<VtVec3fArray>()) {
                 continue;
             }
@@ -487,7 +493,8 @@ RigExecCompareRuntimeOutputs(const rigExec::RigExecRigPose &pose,
         }
         const std::string prefix = "primvars:";
         size_t matrices = 0;
-        for (const auto &[path, value] : pose.movedProperties) {
+        for (const auto &[path, value] :
+             rigExecTest::ReadFrame(pose).movedProperties) {
             if (!value.IsHolding<GfMatrix4d>() ||
                 path.GetName().compare(0, prefix.size(), prefix) != 0) {
                 continue;
@@ -512,12 +519,14 @@ RigExecCompareRuntimeOutputs(const rigExec::RigExecRigPose &pose,
         for (const auto &placed : reader.GetWeightFrames()) {
             byPath[placed.path] = &placed.matrix;
         }
-        if (pose.weightFrames.size() != byPath.size()) {
+        if (rigExecTest::ReadFrame(pose).weightFrames.size() != byPath.size()) {
             push("weight-frame count baked " +
-                 std::to_string(pose.weightFrames.size()) + " binary " +
-                 std::to_string(byPath.size()));
+                 std::to_string(
+                     rigExecTest::ReadFrame(pose).weightFrames.size()) +
+                 " binary " + std::to_string(byPath.size()));
         }
-        for (const auto &[path, matrix] : pose.weightFrames) {
+        for (const auto &[path, matrix] :
+             rigExecTest::ReadFrame(pose).weightFrames) {
             const auto found = byPath.find(path.GetString());
             if (found == byPath.end()) {
                 push("weight frame " + path.GetString() +
@@ -533,12 +542,14 @@ RigExecCompareRuntimeOutputs(const rigExec::RigExecRigPose &pose,
         for (const auto &field : reader.GetWeightFields()) {
             byPath[field.path] = &field;
         }
-        if (pose.weightFields.size() != byPath.size()) {
+        if (rigExecTest::ReadFrame(pose).weightFields.size() != byPath.size()) {
             push("weight-field count baked " +
-                 std::to_string(pose.weightFields.size()) + " binary " +
-                 std::to_string(byPath.size()));
+                 std::to_string(
+                     rigExecTest::ReadFrame(pose).weightFields.size()) +
+                 " binary " + std::to_string(byPath.size()));
         }
-        for (const auto &[path, field] : pose.weightFields) {
+        for (const auto &[path, field] :
+             rigExecTest::ReadFrame(pose).weightFields) {
             const auto found = byPath.find(path.GetString());
             if (found == byPath.end()) {
                 push("weight field " + path.GetString() +
@@ -569,12 +580,15 @@ RigExecCompareRuntimeOutputs(const rigExec::RigExecRigPose &pose,
         for (const auto &revised : reader.GetProviderXforms()) {
             byPath[revised.path] = &revised;
         }
-        if (pose.providerXforms.size() != byPath.size()) {
+        if (rigExecTest::ReadFrame(pose).providerXforms.size() !=
+            byPath.size()) {
             push("provider-xform count baked " +
-                 std::to_string(pose.providerXforms.size()) + " binary " +
-                 std::to_string(byPath.size()));
+                 std::to_string(
+                     rigExecTest::ReadFrame(pose).providerXforms.size()) +
+                 " binary " + std::to_string(byPath.size()));
         }
-        for (const auto &[path, matrix] : pose.providerXforms) {
+        for (const auto &[path, matrix] :
+             rigExecTest::ReadFrame(pose).providerXforms) {
             const auto found = byPath.find(path.GetString());
             if (found == byPath.end()) {
                 push("provider xform " + path.GetString() +
@@ -585,8 +599,9 @@ RigExecCompareRuntimeOutputs(const rigExec::RigExecRigPose &pose,
                 push("provider xform " + path.GetString() + " differs");
                 continue;
             }
-            const auto base = pose.providerBaseXforms.find(path);
-            if (base == pose.providerBaseXforms.end() ||
+            const auto base =
+                rigExecTest::ReadFrame(pose).providerBaseXforms.find(path);
+            if (base == rigExecTest::ReadFrame(pose).providerBaseXforms.end() ||
                 !SameMatrix(base->second, found->second->base)) {
                 push("provider base xform " + path.GetString() + " differs");
             }
@@ -652,16 +667,17 @@ RigExecCompareRuntimeProperties(const rigExec::RigExecRigPose &pose,
     for (const rigExec::RigExecRuntimePropertyValue &value :
          reader.GetPropertyValues()) {
         published[value.path] = true;
-        const auto found =
-            pose.movedProperties.find(PXR_NS::SdfPath(value.path));
-        if (found == pose.movedProperties.end()) {
+        const auto found = rigExecTest::ReadFrame(pose).movedProperties.find(
+            PXR_NS::SdfPath(value.path));
+        if (found == rigExecTest::ReadFrame(pose).movedProperties.end()) {
             push("property " + value.path + " is not moved by the pose");
         } else if (!sameValue(found->second, value.value)) {
             push("property " + value.path + " differs");
         }
     }
     const std::string prefix = "primvars:";
-    for (const auto &[path, value] : pose.movedProperties) {
+    for (const auto &[path, value] :
+         rigExecTest::ReadFrame(pose).movedProperties) {
         const bool scalar = value.IsHolding<float>() ||
                             value.IsHolding<double>() ||
                             value.IsHolding<PXR_NS::GfVec3f>();

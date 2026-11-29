@@ -61,6 +61,9 @@ static bool checkedRefreshRecords = false, checkedRefreshCarries = false,
 #include "rigExecFileEdit.h"
 #include "rigExecRuntimeDrive.h"
 #include "rigExecFrozenParity.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 static SdfPath
 _FindRig(const UsdStageRefPtr &stage)
@@ -703,9 +706,8 @@ _TestStage(const std::string &name, const UsdStageRefPtr &stage,
             }
         }
 
-        // Joint matrices: path plus bitwise matrix.
         std::map<std::string, GfMatrix4d> wantJoints;
-        for (const auto &entry : pose.jointMatricesFinal) {
+        for (const auto &entry : ReadFrame(pose).jointMatricesFinal) {
             wantJoints[entry.first.GetString()] = entry.second;
         }
         const std::vector<RigExecRuntimeJointMatrix> &gotJoints =
@@ -988,15 +990,16 @@ _EnvelopesMatchOriginalReference(const std::string &name,
         }
         for (const _EnvelopeProbe &probe : probes) {
             const auto expected =
-                want.providerXforms.find(SdfPath(probe.target));
+                ReadFrame(want).providerXforms.find(SdfPath(probe.target));
             const RigExecRuntimeProviderXform *got =
                 _FindProviderXform(player.Reader(), probe.target);
-            if (expected == want.providerXforms.end() || !got) {
-                std::printf("%s frame %g: %s has no revised transform "
-                            "(dynamic %d, runtime %d)\n",
-                            name.c_str(), frame, probe.target,
-                            int(expected != want.providerXforms.end()),
-                            int(got != nullptr));
+            if (expected == ReadFrame(want).providerXforms.end() || !got) {
+                std::printf(
+                    "%s frame %g: %s has no revised transform "
+                    "(dynamic %d, runtime %d)\n",
+                    name.c_str(), frame, probe.target,
+                    int(expected != ReadFrame(want).providerXforms.end()),
+                    int(got != nullptr));
                 same = false;
                 continue;
             }
@@ -1587,19 +1590,20 @@ _ChainsMatchLive(const std::string &name, const UsdStageRefPtr &stage,
         for (const RigExecRuntimePropertyValue &got :
              player->GetPropertyValues()) {
             row.values[got.path] = got.value;
-            const auto found = want.movedProperties.find(SdfPath(got.path));
-            if (found == want.movedProperties.end() ||
+            const auto found =
+                ReadFrame(want).movedProperties.find(SdfPath(got.path));
+            if (found == ReadFrame(want).movedProperties.end() ||
                 !_SamePropertyValue(found->second, got.value)) {
                 std::printf("%s frame %g: %s differs from the dynamic "
                             "evaluator (%s)\n",
                             name.c_str(), frame, got.path.c_str(),
-                            found == want.movedProperties.end()
+                            found == ReadFrame(want).movedProperties.end()
                                 ? "not published there"
                                 : "value");
                 same = false;
             }
         }
-        for (const auto &[path, value] : want.movedProperties) {
+        for (const auto &[path, value] : ReadFrame(want).movedProperties) {
             if (_IsPropertyResult(value) &&
                 !row.values.count(path.GetString())) {
                 std::printf("%s frame %g: the runtime publishes nothing at "
@@ -2706,7 +2710,8 @@ TestRunTimeChainFailuresRoundTrip()
                 CHECK(RigExecFrozenFailedInTheWorker(pose, verdict, live));
             } else {
                 CHECK(live.valid && pose.valid && verdict.ran);
-                CHECK(pose.movedProperties == live.movedProperties);
+                CHECK(ReadFrame(pose).movedProperties ==
+                      ReadFrame(live).movedProperties);
             }
         }
     }
@@ -2734,7 +2739,7 @@ TestRunTimeChainFailuresRoundTrip()
     CHECK(!evaluator.IsBakeable(&reasons));
     CHECK(reasons == std::vector<std::string>{"the rig is not compiled"});
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(1.0));
-    CHECK(!pose.valid && pose.movedProperties.empty());
+    CHECK(!pose.valid && ReadFrame(pose).movedProperties.empty());
     CHECK(std::find(pose.diagnostics.begin(), pose.diagnostics.end(),
                     missing) != pose.diagnostics.end());
     std::shared_ptr<const RigExecFrozenProgram> frozen;
@@ -3416,9 +3421,10 @@ _SamePools(const char *what, double frame, const RigExecRuntimeReader &reader,
 static double
 _ControlAt(const RigExecRigPose &pose, const SdfPath &control, size_t axis)
 {
-    const auto found = pose.controlFrames.find(control);
-    return found == pose.controlFrames.end() ? std::nan("")
-                                             : found->second.points[0][axis];
+    const auto found = ReadFrame(pose).controlFrames.find(control);
+    return found == ReadFrame(pose).controlFrames.end()
+               ? std::nan("")
+               : found->second.points[0][axis];
 }
 
 // An input set on an avar that reads a chain at its base through a
@@ -3683,15 +3689,16 @@ _SamePropertyResults(const char *what, const RigExecRigPose &pose,
     for (const RigExecRuntimePropertyValue &value :
          reader.GetPropertyValues()) {
         got[value.path] = value.value;
-        const auto found = pose.movedProperties.find(SdfPath(value.path));
-        if (found == pose.movedProperties.end() ||
+        const auto found =
+            ReadFrame(pose).movedProperties.find(SdfPath(value.path));
+        if (found == ReadFrame(pose).movedProperties.end() ||
             !_SamePropertyValue(found->second, value.value)) {
             std::printf("%s: %s differs from the baked program\n", what,
                         value.path.c_str());
             same = false;
         }
     }
-    for (const auto &[path, value] : pose.movedProperties) {
+    for (const auto &[path, value] : ReadFrame(pose).movedProperties) {
         if (_IsPropertyResult(value) && !got.count(path.GetString())) {
             std::printf("%s: the runtime publishes nothing at %s\n", what,
                         path.GetText());
@@ -5573,19 +5580,19 @@ TestUnusableComposedRestUsesLocalMatrixFallback()
         const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
         CHECK(live.valid);
         CHECK(evaluator.GetBakedGenerationCount() == generations + 1);
-        CHECK(live.jointMatricesFinal.size() == 6);
+        CHECK(ReadFrame(live).jointMatricesFinal.size() == 6);
         CHECK(live.diagnostics.empty());
-        const auto final = live.jointFramesFinal.find(joint);
-        CHECK(final != live.jointFramesFinal.end() &&
+        const auto final = ReadFrame(live).jointFramesFinal.find(joint);
+        CHECK(final != ReadFrame(live).jointFramesFinal.end() &&
               RigExecBakedUsable(final->second));
-        const auto target = live.jointMatricesFinal.find(joint);
-        const auto other = live.jointMatricesFinal.find(unrelated);
-        CHECK(target != live.jointMatricesFinal.end());
-        CHECK(other != live.jointMatricesFinal.end());
+        const auto target = ReadFrame(live).jointMatricesFinal.find(joint);
+        const auto other = ReadFrame(live).jointMatricesFinal.find(unrelated);
+        CHECK(target != ReadFrame(live).jointMatricesFinal.end());
+        CHECK(other != ReadFrame(live).jointMatricesFinal.end());
         const size_t expected = frame == 2.0 ? 1 : 0;
-        if (target != live.jointMatricesFinal.end())
+        if (target != ReadFrame(live).jointMatricesFinal.end())
             checkBits(target->second, targetBits[expected]);
-        if (other != live.jointMatricesFinal.end())
+        if (other != ReadFrame(live).jointMatricesFinal.end())
             checkBits(other->second, unrelatedBits[expected]);
 
         double raw = 0.0;
@@ -6140,7 +6147,7 @@ TestHeldDragPastAWeightStops()
         const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(1.0));
         CHECK(live.valid == !fails);
         CHECK(stops(live.diagnostics) == fails);
-        CHECK((live.movedProperties.count(moved) == 0) == fails);
+        CHECK((ReadFrame(live).movedProperties.count(moved) == 0) == fails);
         std::string why;
         CHECK(fails
                   ? RigExecFrozenFailsAsLive(&evaluator, UsdTimeCode(1.0), &why)

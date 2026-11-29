@@ -71,7 +71,9 @@ static int comparedFrames = 0;
 
 #include "rigExecFileEdit.h"
 #include "rigExecRuntimeDrive.h"
-// Independent reference rigs of the extended lattice and surface settings.
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 #include "fixtures/lattice/latticeReferenceCases.h"
 #include "fixtures/surfaceSnap/nearestReferenceCases.h"
 
@@ -369,12 +371,9 @@ _TestStage(const std::string &name, const UsdStageRefPtr &stage,
             [](const RigExecRuntimePoints *a, const RigExecRuntimePoints *b) {
                 return a->path < b->path;
             });
-        // Geometry owns the point-array entries; scalar property
-        // results (inputs:weight, rigExec:gain, ...) are the pose
-        // family's publication, compared by its own test.
         std::vector<std::pair<std::string, VtValue>> wantPoints;
-        wantPoints.reserve(pose.movedProperties.size());
-        for (const auto &entry : pose.movedProperties) {
+        wantPoints.reserve(ReadFrame(pose).movedProperties.size());
+        for (const auto &entry : ReadFrame(pose).movedProperties) {
             if (!entry.second.IsHolding<VtVec3fArray>()) {
                 continue;
             }
@@ -914,7 +913,7 @@ _SameMovedPoints(const RigExecRigPose &pose,
                  const std::vector<RigExecRuntimePoints> &got)
 {
     size_t want = 0;
-    for (const auto &[path, value] : pose.movedProperties) {
+    for (const auto &[path, value] : ReadFrame(pose).movedProperties) {
         if (!value.IsHolding<VtVec3fArray>()) {
             continue;
         }
@@ -1174,14 +1173,15 @@ _FieldsMatchNative(const std::string &name, const UsdStageRefPtr &stage,
                         error.c_str());
             return false;
         }
-        const auto wantField = want.weightFields.find(SdfPath(weightObject));
+        const auto wantField =
+            ReadFrame(want).weightFields.find(SdfPath(weightObject));
         const RigExecRuntimeWeightField *gotField =
             _FindWeightField(player.Reader(), weightObject);
-        if (wantField == want.weightFields.end() || !gotField) {
+        if (wantField == ReadFrame(want).weightFields.end() || !gotField) {
             std::printf("%s frame %g: no field for %s (native %d, runtime "
                         "%d)\n",
                         name.c_str(), frame, weightObject,
-                        int(wantField != want.weightFields.end()),
+                        int(wantField != ReadFrame(want).weightFields.end()),
                         int(gotField != nullptr));
             return false;
         }
@@ -1203,10 +1203,11 @@ _FieldsMatchNative(const std::string &name, const UsdStageRefPtr &stage,
             same = false;
         }
         fields->emplace_back(w.begin(), w.end());
-        const auto wantPoints = want.movedProperties.find(SdfPath(pointsPath));
+        const auto wantPoints =
+            ReadFrame(want).movedProperties.find(SdfPath(pointsPath));
         const RigExecRuntimePoints *gotPoints =
             _FindPoints(player.Reader(), pointsPath);
-        if (wantPoints == want.movedProperties.end() || !gotPoints ||
+        if (wantPoints == ReadFrame(want).movedProperties.end() || !gotPoints ||
             !wantPoints->second.IsHolding<VtVec3fArray>()) {
             std::printf("%s frame %g: %s did not move on both sides\n",
                         name.c_str(), frame, pointsPath);
@@ -2911,15 +2912,16 @@ TestCurrentPhaseFailureBoundary()
             continue;
         }
         CHECK(pose.valid && ran && pose.diagnostics.empty());
-        const auto want =
-            pose.movedProperties.find(SdfPath("/Asset/Geom/M.points"));
+        const auto want = ReadFrame(pose).movedProperties.find(
+            SdfPath("/Asset/Geom/M.points"));
         const auto &moved = player.Reader().GetPoints();
         const auto got = std::find_if(
             moved.begin(), moved.end(), [](const RigExecRuntimePoints &p) {
                 return p.path == "/Asset/Geom/M.points";
             });
-        CHECK(want != pose.movedProperties.end() && got != moved.end());
-        if (want == pose.movedProperties.end() || got == moved.end())
+        CHECK(want != ReadFrame(pose).movedProperties.end() &&
+              got != moved.end());
+        if (want == ReadFrame(pose).movedProperties.end() || got == moved.end())
             continue;
         const VtVec3fArray &points = want->second.Get<VtVec3fArray>();
         const std::vector<RrVec3f> &read = got->points.Vector();
@@ -5126,8 +5128,8 @@ TestNormalsLayout()
         const RigExecRigPose pose = evaluator.Evaluate(frame);
         CHECK(pose.valid && pose.diagnostics.empty());
         const auto find = [&](const SdfPath &path) {
-            const auto it = pose.movedProperties.find(path);
-            return it == pose.movedProperties.end() ||
+            const auto it = ReadFrame(pose).movedProperties.find(path);
+            return it == ReadFrame(pose).movedProperties.end() ||
                            !it->second.IsHolding<VtVec3fArray>()
                        ? VtVec3fArray()
                        : it->second.UncheckedGet<VtVec3fArray>();
@@ -5140,7 +5142,8 @@ TestNormalsLayout()
         }
         CHECK(points.size() == 6 && points[0] != GfVec3f(0, 0, 1));
         CHECK(find(card).size() == 4);
-        CHECK(pose.movedProperties.count(SdfPath("/Rig/Card.normals")) == 0);
+        CHECK(ReadFrame(pose).movedProperties.count(
+                  SdfPath("/Rig/Card.normals")) == 0);
     }
     // A static topology carries its compiled vertex-normal walk.
     size_t walks = 0;

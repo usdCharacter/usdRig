@@ -70,6 +70,9 @@ static int failures = 0;
 
 #include "rigExecFileEdit.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 static SdfPath
 _FindRig(const UsdStageRefPtr &stage)
@@ -776,11 +779,11 @@ _TestRetainedPointFinalAvailability(const std::string &examples)
         CHECK((std::find(reader->GetDiagnostics().begin(),
                          reader->GetDiagnostics().end(), fallback) !=
                reader->GetDiagnostics().end()) == blocked);
-        CHECK((pose.movedProperties.count(cage) != 0) == !blocked);
-        const auto result = pose.movedProperties.find(slab);
-        CHECK(result != pose.movedProperties.end() &&
+        CHECK((ReadFrame(pose).movedProperties.count(cage) != 0) == !blocked);
+        const auto result = ReadFrame(pose).movedProperties.find(slab);
+        CHECK(result != ReadFrame(pose).movedProperties.end() &&
               result->second.IsHolding<VtVec3fArray>());
-        if (result != pose.movedProperties.end() &&
+        if (result != ReadFrame(pose).movedProperties.end() &&
             result->second.IsHolding<VtVec3fArray>()) {
             const auto &points = result->second.UncheckedGet<VtVec3fArray>();
             if (blocked)
