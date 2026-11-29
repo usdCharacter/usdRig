@@ -1838,21 +1838,18 @@ struct RigExecBakedProgramImpl {
     /// these. Cleared by the translation.
     std::vector<uint32_t> timedClusters;
 
-    /// What the epilogue visits instead of every step: the step lists Build
-    /// fixes and the steps holding diagnostics or lines now. Indexed by
-    /// RigExecBakedIndexEpilogue once the canonical order is fixed, and
-    /// again wherever step output is assigned outside a body; the owner
-    /// folds the ops that ran after each join (RigExecBakedFoldHeldSteps).
+    struct EpilogueSolverOutput {
+        uint32_t solver = 0;
+        uint32_t output = 0;
+        uint32_t jointSlot = 0;
+        uint32_t jointRank = 0;
+    };
     struct EpilogueIndex {
-        /// Per solver, 1 where a Solve step publishes it: an SCC-excluded
-        /// solver has none.
         std::vector<char> aliveSolver;
-        /// The revision-named OpChainHead, OpChainTail and Derived steps,
-        /// ascending: the geometry publication's.
         std::vector<uint32_t> geometrySteps;
+        std::vector<EpilogueSolverOutput> solverOutputs;
+        uint32_t solverJoints = 0;
         RigExecHeldSteps held;
-        /// RIGEXEC_VERIFY_EPILOGUE_LISTS, read at Build: every block is also
-        /// swept from all steps, and a difference counted and TF_VERIFYed.
         bool verify = false;
         size_t mismatches = 0;
         std::shared_ptr<const RigExecBakedKeyTable> keys;

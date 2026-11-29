@@ -1502,7 +1502,52 @@ HoldsOutput(const RigExecBakedStep &step)
     return !step.diagnostics.empty() || !step.lines.empty();
 }
 
-// The epilogue's fixed step lists, from a sweep of the steps.
+void
+SolverOutputList(
+    const RigExecBakedProgramImpl &B, const std::vector<char> &aliveSolver,
+    std::vector<RigExecBakedProgramImpl::EpilogueSolverOutput> *outputs,
+    uint32_t *joints)
+{
+    outputs->clear();
+    for (const RigExecBakedProgramImpl::WalkStep &walk : B.walkSteps) {
+        if (!walk.solverBatch)
+            continue;
+        for (const int si : walk.batchSolvers) {
+            if (!aliveSolver[size_t(si)])
+                continue;
+            const RigExecBakedProgramImpl::Solver &s = B.solvers[size_t(si)];
+            for (size_t k = 0; k < s.outputs.size(); ++k)
+                outputs->push_back({uint32_t(si), uint32_t(k),
+                                    uint32_t(s.outputs[k].first), 0});
+        }
+    }
+    std::vector<SdfPath> paths;
+    paths.reserve(outputs->size());
+    for (const auto &output : *outputs)
+        paths.push_back(B.paths[output.jointSlot]);
+    std::sort(paths.begin(), paths.end());
+    paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+    for (auto &output : *outputs)
+        output.jointRank =
+            uint32_t(std::lower_bound(paths.begin(), paths.end(),
+                                      B.paths[output.jointSlot]) -
+                     paths.begin());
+    *joints = uint32_t(paths.size());
+}
+
+bool
+SameSolverOutputs(
+    const std::vector<RigExecBakedProgramImpl::EpilogueSolverOutput> &a,
+    const std::vector<RigExecBakedProgramImpl::EpilogueSolverOutput> &b)
+{
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(),
+                      [](const auto &x, const auto &y) {
+                          return x.solver == y.solver && x.output == y.output &&
+                                 x.jointSlot == y.jointSlot &&
+                                 x.jointRank == y.jointRank;
+                      });
+}
+
 void
 EpilogueLists(const RigExecBakedProgramImpl &B, std::vector<char> *aliveSolver,
               std::vector<uint32_t> *geometrySteps)
@@ -1589,6 +1634,7 @@ RigExecBakedIndexEpilogue(RigExecBakedProgramImpl *program)
     auto &B = *program;
     auto &E = B.epilogue;
     EpilogueLists(B, &E.aliveSolver, &E.geometrySteps);
+    SolverOutputList(B, E.aliveSolver, &E.solverOutputs, &E.solverJoints);
     E.held.Reset(B.steps.size());
     for (uint32_t i = 0; i < B.steps.size(); ++i)
         E.held.Note(i, HoldsOutput(B.steps[i]));
@@ -1637,8 +1683,13 @@ RigExecBakedVerifyEpilogueIndex(RigExecBakedProgramImpl *program)
     std::vector<char> aliveSolver;
     std::vector<uint32_t> geometrySteps;
     EpilogueLists(B, &aliveSolver, &geometrySteps);
+    std::vector<RigExecBakedProgramImpl::EpilogueSolverOutput> solverOutputs;
+    uint32_t solverJoints = 0;
+    SolverOutputList(B, aliveSolver, &solverOutputs, &solverJoints);
     bool same = aliveSolver == E.aliveSolver &&
                 geometrySteps == E.geometrySteps &&
+                SameSolverOutputs(solverOutputs, E.solverOutputs) &&
+                solverJoints == E.solverJoints &&
                 E.held.holding.size() == B.steps.size();
     for (uint32_t i = 0; same && i < B.steps.size(); ++i)
         same = (E.held.holding[i] != 0) == HoldsOutput(B.steps[i]);

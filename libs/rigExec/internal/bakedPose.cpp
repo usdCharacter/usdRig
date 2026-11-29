@@ -4686,77 +4686,56 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
     if (B.epilogue.verify) {
         RigExecBakedVerifyEpilogueIndex(&B);
     }
-    // SCC-excluded solvers did not attempt publication this generation.
-    // The canonical operation inventory is the authority, not authored bindings.
-    const std::vector<char> &aliveSolver = B.epilogue.aliveSolver;
-    // Chain/part inventory is reported before pose diagnostics.
     RigExecBakedAppendStepLines(&B, RigExecBakedStepLines::Property,
                                 &pose->diagnostics);
-    // The walk's diagnostics, in step order: commit lines, constraint lines,
-    // world-up lines. They were pushed into the pose as the walk produced them;
-    // they are replayed here instead, so that no step body ever touches the
-    // generation and the order is program order rather than completion order.
-    // The pose interpolators' lines come after the joint block; replayed
-    // below.
     RigExecBakedAppendStepLines(&B, RigExecBakedStepLines::Walk,
                                 &pose->diagnostics);
 
-    // One line per failing writer, walk order, stable-sorted by joint; "fell
-    // back to its rest chain" only when no writer published. Merged
-    // here, not per step: the order belongs to the whole run. Paths come from
-    // Build's texts: SdfPath::GetString() interns under a lock.
-    struct FallbackJoint {
-        SdfPath joint;
-        size_t jointSlot;
-        const std::string *writerText;
-        int element;
-    };
-    std::vector<FallbackJoint> fallbackJoints;
-    std::map<SdfPath, const std::string *> lastPublishingWriter;
-    for (const RigExecBakedProgramImpl::WalkStep &walk : B.walkSteps) {
-        if (!walk.solverBatch) {
-            continue;
+    const auto &solverOutputs = B.epilogue.solverOutputs;
+    const auto published =
+        [&B](const RigExecBakedProgramImpl::EpilogueSolverOutput &output) {
+            const auto &outPresent = B.solvers[output.solver].outPresent;
+            return output.output < outPresent.size() &&
+                   outPresent[output.output];
+        };
+    if (!std::all_of(solverOutputs.begin(), solverOutputs.end(), published)) {
+        std::vector<const RigExecBakedProgramImpl::EpilogueSolverOutput *>
+            fallbackJoints;
+        std::vector<const std::string *> lastPublishingWriter(
+            B.epilogue.solverJoints, nullptr);
+        for (const auto &output : solverOutputs) {
+            if (published(output))
+                lastPublishingWriter[output.jointRank] =
+                    &B.solvers[output.solver].pathText;
+            else
+                fallbackJoints.push_back(&output);
         }
-        for (const int si : walk.batchSolvers) {
-            if (!aliveSolver[size_t(si)])
-                continue;
-            const RigExecBakedProgramImpl::Solver &s = B.solvers[size_t(si)];
-            for (size_t k = 0; k < s.outputs.size(); ++k) {
-                const size_t jointSlot = size_t(s.outputs[k].first);
-                const SdfPath &jointPath = B.paths[jointSlot];
-                if (k < s.outPresent.size() && s.outPresent[k]) {
-                    lastPublishingWriter[jointPath] = &s.pathText;
-                    continue;
-                }
-                int element = -1;
-                const auto binding = (*B.jointSolverBinding).find(jointPath);
-                if (binding != (*B.jointSolverBinding).end()) {
-                    for (const auto &[writer, writerElement] :
-                         binding->second) {
-                        if (writer == s.path) {
-                            element = writerElement;
-                            break;
-                        }
+        std::stable_sort(fallbackJoints.begin(), fallbackJoints.end(),
+                         [](const auto *a, const auto *b) {
+                             return a->jointRank < b->jointRank;
+                         });
+        for (const auto *fallback : fallbackJoints) {
+            const RigExecBakedProgramImpl::Solver &s =
+                B.solvers[fallback->solver];
+            int element = -1;
+            const auto binding =
+                (*B.jointSolverBinding).find(B.paths[fallback->jointSlot]);
+            if (binding != (*B.jointSolverBinding).end()) {
+                for (const auto &[writer, writerElement] : binding->second) {
+                    if (writer == s.path) {
+                        element = writerElement;
+                        break;
                     }
                 }
-                fallbackJoints.push_back(
-                    {jointPath, jointSlot, &s.pathText, element});
             }
+            const std::string *kept = lastPublishingWriter[fallback->jointRank];
+            pose->diagnostics.push_back(
+                "solver " + s.pathText + " published no element " +
+                std::to_string(element) + " for joint " +
+                (*B.pathTexts)[fallback->jointSlot] + "; " +
+                (kept ? "the joint keeps the frame " + *kept + " left"
+                      : std::string("joint fell back to its rest chain")));
         }
-    }
-    std::stable_sort(fallbackJoints.begin(), fallbackJoints.end(),
-                     [](const FallbackJoint &a, const FallbackJoint &b) {
-                         return a.joint < b.joint;
-                     });
-    for (const FallbackJoint &fallback : fallbackJoints) {
-        const auto kept = lastPublishingWriter.find(fallback.joint);
-        pose->diagnostics.push_back(
-            "solver " + *fallback.writerText + " published no element " +
-            std::to_string(fallback.element) + " for joint " +
-            (*B.pathTexts)[fallback.jointSlot] + "; " +
-            (kept == lastPublishingWriter.end()
-                 ? std::string("joint fell back to its rest chain")
-                 : "the joint keeps the frame " + *kept->second + " left"));
     }
 
     pose->providerBaseXforms.reserve(B.xformSlots.size());
@@ -4798,25 +4777,15 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
         RigExecBakedPresentSpaceMatches(B, pose);
     }
 
-    // Preserve diagnostic publication order: interpolators follow joint,
-    // control and guide publications and precede geometry diagnostics.
     RigExecBakedAppendStepLines(&B, RigExecBakedStepLines::Interpolator,
                                 &pose->diagnostics);
 
-    // Property-domain results, in the same map as the point chains: a
-    // consumer tells them apart by the type the VtValue holds.
     pose->movedProperties.reserve(B.propertyResults.size() +
                                   B.poseWeightPaths.size());
-    // propertyResults is itself an ordered map and movedProperties is empty
-    // until here, so this walk is always ascending -- no flag to consult.
     for (const auto &[target, value] : B.propertyResults) {
         pose->movedProperties.emplace_hint(pose->movedProperties.end(), target,
                                            value);
     }
-    // The pose weights, published into both movedProperties, which makes the
-    // number observable to a host, a test and the picker, and the generation's
-    // resolved inputs, which a consumer outside the program (the standalone
-    // reader of a blend input's connection) resolves through after the frame.
     for (size_t k = 0; k < B.poseWeightPaths.size(); ++k) {
         const VtValue value(B.poseWeights[k]);
         pose->movedProperties[B.poseWeightPaths[k]] = value;
