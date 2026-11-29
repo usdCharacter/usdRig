@@ -153,6 +153,9 @@ class RigExecProgram {
     friend std::shared_ptr<const RigExecProgram>
     RigExecCompile(const RigExecRigDesc &desc,
                    const RigExecCompileOptions &options, std::string *error);
+    friend std::shared_ptr<const RigExecProgram>
+    RigExecRebatch(const RigExecRigDesc &desc, const RigExecProgram &compiled,
+                   const std::vector<uint32_t> &hostLevels, std::string *error);
     struct _CompileKey {
         explicit _CompileKey(int)
         {

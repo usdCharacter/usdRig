@@ -1077,58 +1077,135 @@ LayoutPayloadsAndState(CompileState &s)
     FillPayloadFields(s);
 }
 
-} // namespace
-
-std::shared_ptr<const RigExecProgram>
-RigExecCompile(const RigExecRigDesc &desc, const RigExecCompileOptions &options,
-               std::string *error)
+bool
+Prepare(CompileState &s)
 {
-    if (!RigExecRegistry::IsInitialized()) {
-        Fail(error, "the registry is not initialized");
-        return nullptr;
-    }
-    const RigExecRegistry &registry = RigExecRegistry::Get();
-    const RigExecRigDescData &data = desc.Data();
-    if (data.registryFingerprint != registry.Fingerprint()) {
-        Fail(error, "the description was built against another registry");
-        return nullptr;
-    }
-    auto program =
-        std::make_shared<RigExecProgram>(RigExecProgram::_CompileKey(0));
-    program->registryFingerprint = registry.Fingerprint();
-    program->useSimd = options.useSimd;
-    program->rangeGrain = options.rangeGrain;
-    program->rangeThreshold = options.rangeThreshold;
-    program->hostOrder = options.hostOrder;
-    program->hostBatches = options.hostOrder && options.hostBatches;
-
-    CompileState s{registry, data, *program, error};
-    s.nodeCount = uint32_t(data.nodes.size());
     InitNodes(s);
     if (!ConnectNodes(s) || !BindInputs(s) || !CheckInputsAndLists(s))
-        return nullptr;
+        return false;
     BindOutputs(s);
     if (!OrderNodes(s))
-        return nullptr;
+        return false;
     SettleWindows(s);
-    if (program->hostBatches && !options.hostLevels.empty() &&
-        options.hostLevels.size() != s.nodeCount) {
-        Fail(error,
-             "the host gives " + std::to_string(options.hostLevels.size()) +
-                 " levels for " + std::to_string(s.nodeCount) + " nodes");
-        return nullptr;
-    }
-    BuildBatches(s, options.maxBatchNodes, options.hostLevels);
+    return true;
+}
+
+bool
+LayOut(CompileState &s, size_t limit, const std::vector<uint32_t> &hostLevels)
+{
+    if (s.program.hostBatches && !hostLevels.empty() &&
+        hostLevels.size() != s.nodeCount)
+        return Fail(s.error, "the host gives " +
+                                 std::to_string(hostLevels.size()) +
+                                 " levels for " + std::to_string(s.nodeCount) +
+                                 " nodes");
+    BuildBatches(s, limit, hostLevels);
     PlacePortsInBatchOrder(s);
     LayoutStore(s);
     LayoutPayloadsAndState(s);
     PlaceCells(s);
     IndexReaders(s);
     if (!CheckNodes(s))
-        return nullptr;
+        return false;
     FormRangeChains(s);
     GroupChainOutputs(s);
-    if (!SettleBounds(s))
+    return SettleBounds(s);
+}
+
+const RigExecRegistry *
+CheckedRegistry(const RigExecRigDescData &data, std::string *error)
+{
+    if (!RigExecRegistry::IsInitialized()) {
+        Fail(error, "the registry is not initialized");
+        return nullptr;
+    }
+    const RigExecRegistry &registry = RigExecRegistry::Get();
+    if (data.registryFingerprint != registry.Fingerprint()) {
+        Fail(error, "the description was built against another registry");
+        return nullptr;
+    }
+    return &registry;
+}
+
+} // namespace
+
+std::shared_ptr<const RigExecProgram>
+RigExecCompile(const RigExecRigDesc &desc, const RigExecCompileOptions &options,
+               std::string *error)
+{
+    const RigExecRigDescData &data = desc.Data();
+    const RigExecRegistry *registry = CheckedRegistry(data, error);
+    if (!registry)
+        return nullptr;
+    auto program =
+        std::make_shared<RigExecProgram>(RigExecProgram::_CompileKey(0));
+    program->registryFingerprint = registry->Fingerprint();
+    program->useSimd = options.useSimd;
+    program->rangeGrain = options.rangeGrain;
+    program->rangeThreshold = options.rangeThreshold;
+    program->hostOrder = options.hostOrder;
+    program->hostBatches = options.hostOrder && options.hostBatches;
+
+    CompileState s{*registry, data, *program, error};
+    s.nodeCount = uint32_t(data.nodes.size());
+    if (!Prepare(s) || !LayOut(s, options.maxBatchNodes, options.hostLevels))
+        return nullptr;
+    return program;
+}
+
+std::shared_ptr<const RigExecProgram>
+RigExecRebatch(const RigExecRigDesc &desc, const RigExecProgram &compiled,
+               const std::vector<uint32_t> &hostLevels, std::string *error)
+{
+    const RigExecRigDescData &data = desc.Data();
+    const RigExecRegistry *registry = CheckedRegistry(data, error);
+    if (!registry)
+        return nullptr;
+    if (!compiled.hostOrder || compiled.hostBatches ||
+        compiled.registryFingerprint != registry->Fingerprint() ||
+        compiled.nodes.size() != data.nodes.size()) {
+        Fail(error, "the program was not compiled in a host's order from "
+                    "this description");
+        return nullptr;
+    }
+    if (hostLevels.size() != data.nodes.size()) {
+        Fail(error, "the host gives " + std::to_string(hostLevels.size()) +
+                        " levels for " + std::to_string(data.nodes.size()) +
+                        " nodes");
+        return nullptr;
+    }
+    auto program =
+        std::make_shared<RigExecProgram>(RigExecProgram::_CompileKey(0));
+    program->registryFingerprint = compiled.registryFingerprint;
+    program->useSimd = compiled.useSimd;
+    program->rangeGrain = compiled.rangeGrain;
+    program->rangeThreshold = compiled.rangeThreshold;
+    program->hostOrder = true;
+    program->hostBatches = true;
+    program->graph = compiled.graph;
+    program->slots.reserve(compiled.slots.size());
+    for (const RigExecProgramSlot &slot : compiled.slots)
+        program->slots.push_back({0, slot.type});
+    program->nodes = compiled.nodes;
+    for (RigExecProgramNode &node : program->nodes) {
+        node.payloadOffset = SIZE_MAX;
+        node.stateOffset = SIZE_MAX;
+    }
+    program->portSlots = compiled.portSlots;
+    program->lists = compiled.lists;
+    program->listSlots = compiled.listSlots;
+    program->inputSlots = compiled.inputSlots;
+    program->outputSlots = compiled.outputSlots;
+    program->windowedNodes = compiled.windowedNodes;
+    program->historyMask = compiled.historyMask;
+    program->windowOfNode = compiled.windowOfNode;
+
+    CompileState s{*registry, data, *program, error};
+    s.nodeCount = uint32_t(data.nodes.size());
+    s.level.assign(s.nodeCount, 0);
+    s.chainLevel.resize(s.nodeCount);
+    std::iota(s.chainLevel.begin(), s.chainLevel.end(), 0u);
+    if (!LayOut(s, 0, hostLevels))
         return nullptr;
     return program;
 }

@@ -567,38 +567,66 @@ DeclareNodeReads(const RigExecBakedProgramImpl &B,
             DeclarePortReads(B, op, inputs, n, p, reader, reads);
 }
 
-/// Per chain, member reading an earlier segment through a neighbourhood
-/// input, and vertex group: the groups that group reads, from the
-/// member's reads after a head over the values Build has; every group when
-/// the head cannot run before the first frame.
+bool
+BindOpRun(RigExecBakedProgramImpl &B, const eval::OpStepLayout &layout,
+          eval::OpStepState *state, std::string *error)
+{
+    std::string why;
+    state->run.reset();
+    state->run = RigExecRunState::Create(layout.program, {}, &why);
+    if (!state->run)
+        return Fail(error, why);
+    const BakedOpHost host{B};
+    return eval::BindOpStepState(layout, host, state, error);
+}
+
+bool
+HaloMember(const eval::OpStepLayout &layout, uint32_t c, uint32_t m)
+{
+    const RigExecChainDesc &desc = layout.chainDescs[c];
+    for (const RigExecChainDesc::Feed &feed : desc.feeds[m])
+        if (feed.neighbourhood)
+            return true;
+    for (const uint32_t i : layout.groupedOf[c])
+        if (layout.grouped[i] == 2 &&
+            layout.hostInputs[i].node == desc.members[m])
+            return true;
+    return false;
+}
+
+bool
+ChainHasHalo(const eval::OpStepLayout &layout, uint32_t c)
+{
+    for (uint32_t m = 0; m < layout.chainDescs[c].members.size(); ++m)
+        if (HaloMember(layout, c, m))
+            return true;
+    return false;
+}
+
 void
-FindHaloGroups(RigExecBakedOpProgram *op, RigExecRunState &run)
+FindHaloGroups(RigExecBakedOpProgram *op, RigExecRunState *run)
 {
     const eval::OpStepLayout &layout = op->layout;
     op->halo.assign(layout.chains.size(),
                     std::vector<std::vector<std::vector<uint32_t>>>());
     for (uint32_t c = 0; c < layout.chains.size(); ++c) {
         const RigExecChainDesc &desc = layout.chainDescs[c];
+        op->halo[c].assign(desc.members.size(),
+                           std::vector<std::vector<uint32_t>>());
+        if (!run || !ChainHasHalo(layout, c))
+            continue;
         const std::vector<int> &bounds = layout.chains[c].bounds;
         const uint32_t groups = layout.chains[c].Groups();
         std::string why;
-        const bool known = run.RunChainHead(c, bounds.data(), groups, &why);
-        op->halo[c].assign(desc.members.size(),
-                           std::vector<std::vector<uint32_t>>());
+        const bool known = run->RunChainHead(c, bounds.data(), groups, &why);
         for (uint32_t m = 0; m < desc.members.size(); ++m) {
-            bool halo = false;
-            for (const RigExecChainDesc::Feed &feed : desc.feeds[m])
-                halo = halo || feed.neighbourhood;
-            for (const uint32_t i : layout.groupedOf[c])
-                halo = halo || (layout.grouped[i] == 2 &&
-                                layout.hostInputs[i].node == desc.members[m]);
-            if (!halo)
+            if (!HaloMember(layout, c, m))
                 continue;
             op->halo[c][m].assign(groups, std::vector<uint32_t>());
             for (uint32_t g = 0; g < groups; ++g) {
                 size_t lo = 0, hi = SIZE_MAX;
                 if (known)
-                    run.ChainReads(c, m, g, &lo, &hi);
+                    run->ChainReads(c, m, g, &lo, &hi);
                 for (uint32_t h = 0; h < groups; ++h)
                     if (size_t(bounds[h]) < hi && size_t(bounds[h + 1]) > lo)
                         op->halo[c][m][g].push_back(h);
@@ -2347,15 +2375,15 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
             return Fail(error, "output " + name + " is not a point array");
     }
     auto state = std::make_shared<eval::OpStepState>();
-    state->run = RigExecRunState::Create(layout.program, {}, &why);
-    if (!state->run)
-        return Fail(error, why);
-    const BakedOpHost host{B};
-    if (!eval::BindOpStepState(layout, host, state.get(), error))
+    bool halo = false;
+    for (uint32_t c = 0; c < layout.chains.size() && !halo; ++c)
+        halo = ChainHasHalo(layout, c);
+    if (halo && !BindOpRun(B, layout, state.get(), error))
         return false;
-    FindHaloGroups(op.get(), *state->run);
+    FindHaloGroups(op.get(), state->run.get());
     EmitOpSteps(&B, *op);
-    state->run->ReleaseOwner();
+    if (state->run)
+        state->run->ReleaseOwner();
     B.opProgram = std::move(op);
     B.opState = std::move(state);
     return true;
@@ -2428,16 +2456,18 @@ RigExecBakedAdoptOpBatches(RigExecBakedProgramImpl *program, std::string *error)
                 level;
         ++level;
     }
-    if (!level)
+    if (!level) {
+        if (B.opState->run)
+            return true;
+        if (!BindOpRun(B, source.layout, B.opState.get(), error))
+            return false;
+        B.opState->run->ReleaseOwner();
         return true;
-    RigExecCompileOptions options;
-    options.hostOrder = true;
-    options.hostBatches = true;
-    options.useSimd = source.useSimd;
-    options.hostLevels = std::move(levels);
+    }
     std::string why;
     auto op = std::make_shared<RigExecBakedOpProgram>(source);
-    op->layout.program = RigExecCompile(*source.desc, options, &why);
+    op->layout.program =
+        RigExecRebatch(*source.desc, *source.layout.program, levels, &why);
     if (!op->layout.program)
         return Fail(error, why);
     eval::IndexOpBatches(&op->layout);
@@ -2456,11 +2486,7 @@ RigExecBakedAdoptOpBatches(RigExecBakedProgramImpl *program, std::string *error)
                             std::to_string(cluster.members.size()));
     }
     eval::OpStepState &state = *B.opState;
-    state.run = RigExecRunState::Create(op->layout.program, {}, &why);
-    if (!state.run)
-        return Fail(error, why);
-    const BakedOpHost host{B};
-    if (!eval::BindOpStepState(op->layout, host, &state, error))
+    if (!BindOpRun(B, op->layout, &state, error))
         return false;
     state.run->ReleaseOwner();
     B.opProgram = std::move(op);
