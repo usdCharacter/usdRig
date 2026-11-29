@@ -383,7 +383,8 @@ RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
     };
     std::vector<uint32_t> membership(count, UINT32_MAX);
     std::vector<RigExecOpCluster> clusters;
-    for (const std::vector<uint32_t> &list : batches) {
+    const std::vector<std::vector<uint32_t>> none;
+    for (const std::vector<uint32_t> &list : grain == 0 ? none : batches) {
         if (list.size() < 2 || list.size() > 64)
             return fail("a batch cluster of " + std::to_string(list.size()) +
                         " operations");
@@ -445,7 +446,7 @@ RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
         Unique(&cluster.predecessors);
         Unique(&cluster.successors);
     }
-    if (!batches.empty()) {
+    if (grain != 0 && !batches.empty()) {
         const uint32_t groups = uint32_t(clusters.size());
         std::vector<uint32_t> remaining(groups), order, renumber(groups);
         using Entry = std::pair<uint32_t, uint32_t>;
