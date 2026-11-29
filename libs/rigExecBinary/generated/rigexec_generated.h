@@ -1071,19 +1071,18 @@ inline const char *EnumNameSlotDomain(SlotDomain e) {
   return EnumNamesSlotDomain()[index];
 }
 
-/// RigExecBakedStepKind, in the same order; an ordinal with no name here is
-/// not a step kind.
+/// RigExecBakedStepKind, in the same order.
 enum class StepKind : uint8_t {
-  /// Format 36: File.op_graph's nodes as steps: one node that does not run
-  /// in ranges, a range chain's head, and one (segment, vertex group) of
-  /// a range chain (part = segment * groups + group).
-  OpNode = 30,
-  OpChainHead = 31,
-  OpChainRange = 32,
+  /// File.op_graph's nodes as steps: one node that does not run in ranges,
+  /// a range chain's head, and one (segment, vertex group) of a range chain
+  /// (part = segment * groups + group).
+  OpNode = 0,
+  OpChainHead = 1,
+  OpChainRange = 2,
   /// The epilogue of a point chain whose every revision runs as op chain
   /// members (object: the chain): its revisions' joins and its points; for
   /// a chain with no revision, also its base.
-  OpChainTail = 33,
+  OpChainTail = 3,
   MIN = OpNode,
   MAX = OpChainTail
 };
@@ -1111,7 +1110,7 @@ inline const char * const *EnumNamesStepKind() {
 
 inline const char *EnumNameStepKind(StepKind e) {
   if (::flatbuffers::IsOutRange(e, StepKind::OpNode, StepKind::OpChainTail)) return "";
-  const size_t index = static_cast<size_t>(e) - static_cast<size_t>(StepKind::OpNode);
+  const size_t index = static_cast<size_t>(e);
   return EnumNamesStepKind()[index];
 }
 
@@ -5083,7 +5082,7 @@ struct Step FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_SEMANTICPREDECESSORKEYS = 50
   };
   rigExec::fb::StepKind kind() const {
-    return static_cast<rigExec::fb::StepKind>(GetField<uint8_t>(VT_KIND, 30));
+    return static_cast<rigExec::fb::StepKind>(GetField<uint8_t>(VT_KIND, 0));
   }
   /// What the step works on, by kind: a compose group, a solver, a commit,
   /// a pose interpolator, a revision id, a chain, or a
@@ -5205,7 +5204,7 @@ struct StepBuilder {
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
   void add_kind(rigExec::fb::StepKind kind) {
-    fbb_.AddElement<uint8_t>(Step::VT_KIND, static_cast<uint8_t>(kind), 30);
+    fbb_.AddElement<uint8_t>(Step::VT_KIND, static_cast<uint8_t>(kind), 0);
   }
   void add_object(int32_t object) {
     fbb_.AddElement<int32_t>(Step::VT_OBJECT, object, -1);
@@ -26966,9 +26965,8 @@ inline const ::flatbuffers::TypeTable *StepKindTypeTable() {
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::StepKindTypeTable
   };
-  static const int64_t values[] = { 30, 31, 32, 33 };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 4, type_codes, type_refs, nullptr, values, nullptr
+    ::flatbuffers::ST_ENUM, 4, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }

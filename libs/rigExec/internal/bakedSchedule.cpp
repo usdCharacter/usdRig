@@ -196,49 +196,67 @@ struct StepCostConstants {
     double perUnitUs = 0;
 };
 
-constexpr size_t kStepKindCount =
-    size_t(RigExecBakedOpOriginKind::OpChainTail) + 1;
+constexpr StepCostConstants kZeroCost = {0.0, 0.0};
 
-// Indexed by RigExecBakedOpOriginKind, in the enum's order. Deduced extent +
-// static_assert: a missing row fails to compile.
-constexpr StepCostConstants kStepCosts[] = {
-    {0.0401, 0.087594},  // ComposeSubtree   93 samples
-    {0.0000, 0.385597},  // Solve            14
-    {0.0862, 0.024661},  // SolverCommit     14
-    {1.2290, 0.014504},  // Constraint       65
-    {0.0, 0.0},          // 4: no kind
-    {0.0, 0.0},          // 5: no kind
-    {0.0000, 0.004088},  // CommitApply       2
-    {0.0000, 0.051952},  // ProviderMatrix  252
-    {0.0, 0.0},          // 8: no kind
-    {0.2000, 0.020000},  // PoseInterpolator  unfitted -- see below
-    {0.0000, 0.143880},  // VolumePlacements  1 -- 11_VolumeWeights
-    {0.0000, 0.066481},  // WeightPacket      5 -- 11_VolumeWeights
-    {0.0, 0.0},          // 12: no kind
-    {0.0, 0.0},          // 13: no kind
-    {0.0, 0.0},          // 14: no kind
-    {0.0, 0.0},          // 15: no kind
-    {0.0, 0.0},          // 16: no kind
-    {0.0000, 0.003744},  // Derived           1
-    {0.0000, 0.051952},  // FrameMatrix       unfitted -- ProviderMatrix's row
-    {0.0, 0.0},          // 19: no kind
-    {0.0, 0.0},          // RestCompose: serial prologue
-    {0.0, 0.0},          // LadderCompose: serial prologue
-    {0.0, 0.0},          // 22: no kind
-    {0.0, 0.0},          // 23: no kind
-    {0.04, 0.0},         // SpaceExpression
-    {0.0, 0.0},          // 25: no kind
-    {0.04, 0.0},         // AvarInputs
-    {0.04, 0.087594},    // SpaceCheckpoint: ordinary compose per carried slot
-    {0.04, 0.016869},    // ProviderRefresh: one provider and namespace carries
-    {0.0, 0.0},          // 29: no kind
-    {0.04, 0.0},         // OpNode
-    {0.04, 0.0},         // OpChainHead
-    {11.3239, 0.000714}, // OpChainRange      7 -- see below
-    {0.0000, 0.000336},  // OpChainTail       1 -- see below
+/// The cost constants of the steps an origin kind names.
+struct StepCostRow {
+    RigExecBakedOpOriginKind kind;
+    StepCostConstants constants;
 };
-static_assert(sizeof(kStepCosts) / sizeof(kStepCosts[0]) == kStepKindCount,
-              "rigExec: every baked step kind needs a cost row");
+
+// One row per RigExecBakedOpOriginKind, in the enum's order.
+constexpr StepCostRow kStepCosts[] = {
+    {RigExecBakedOpOriginKind::ComposeSubtree, {0.0401, 0.087594}}, // 93
+    {RigExecBakedOpOriginKind::Solve, {0.0000, 0.385597}},          // 14
+    {RigExecBakedOpOriginKind::SolverCommit, {0.0862, 0.024661}},   // 14
+    {RigExecBakedOpOriginKind::Constraint, {1.2290, 0.014504}},     // 65
+    {RigExecBakedOpOriginKind::CommitApply, {0.0000, 0.004088}},    // 2
+    {RigExecBakedOpOriginKind::ProviderMatrix, {0.0000, 0.051952}}, // 252
+    // Unfitted -- see below.
+    {RigExecBakedOpOriginKind::PoseInterpolator, {0.2000, 0.020000}},
+    // 1 sample each -- 11_VolumeWeights.
+    {RigExecBakedOpOriginKind::VolumePlacements, {0.0000, 0.143880}},
+    {RigExecBakedOpOriginKind::WeightPacket, {0.0000, 0.066481}},
+    {RigExecBakedOpOriginKind::Derived, {0.0000, 0.003744}}, // 1
+    // Unfitted -- ProviderMatrix's row.
+    {RigExecBakedOpOriginKind::FrameMatrix, {0.0000, 0.051952}},
+    // Serial prologue.
+    {RigExecBakedOpOriginKind::RestCompose, kZeroCost},
+    {RigExecBakedOpOriginKind::LadderCompose, kZeroCost},
+    {RigExecBakedOpOriginKind::SpaceExpression, {0.04, 0.0}},
+    {RigExecBakedOpOriginKind::AvarInputs, {0.04, 0.0}},
+    // Ordinary compose per carried slot.
+    {RigExecBakedOpOriginKind::SpaceCheckpoint, {0.04, 0.087594}},
+    // One provider and namespace carries.
+    {RigExecBakedOpOriginKind::ProviderRefresh, {0.04, 0.016869}},
+    {RigExecBakedOpOriginKind::OpNode, {0.04, 0.0}},
+    {RigExecBakedOpOriginKind::OpChainHead, {0.04, 0.0}},
+    {RigExecBakedOpOriginKind::OpChainRange, {11.3239, 0.000714}}, // 7
+    {RigExecBakedOpOriginKind::OpChainTail, {0.0000, 0.000336}},   // 1
+};
+constexpr size_t kStepKindCount = sizeof(kStepCosts) / sizeof(kStepCosts[0]);
+
+/// The row of kStepCosts that costs \p kind.
+constexpr size_t
+CostRowOf(RigExecBakedOpOriginKind kind)
+{
+    size_t row = 0;
+    while (row + 1 < kStepKindCount && kStepCosts[row].kind != kind)
+        ++row;
+    return row;
+}
+
+constexpr bool
+CostRowsAreOrdered()
+{
+    for (size_t row = 1; row < kStepKindCount; ++row)
+        if (int(kStepCosts[row - 1].kind) >= int(kStepCosts[row].kind))
+            return false;
+    return true;
+}
+static_assert(CostRowsAreOrdered() && kStepCosts[kStepKindCount - 1].kind ==
+                                          RigExecBakedOpOriginKind::OpChainTail,
+              "rigExec: one cost row per origin kind, in the enum's order");
 // An op node or head that computes a revision: per influence, and per
 // vertex of the target.
 constexpr StepCostConstants kRevisionNodeCost = {0.0000, 0.003781};
@@ -489,7 +507,7 @@ RigExecBakedAssignStepCosts(RigExecBakedProgramImpl *program, size_t firstStep)
              step.kind == RigExecBakedStepKind::OpChainHead) &&
             RigExecBakedRevisionOfOpStep(B, step) >= 0;
         const StepCostConstants &constants =
-            !revision ? kStepCosts[size_t(id.kind)]
+            !revision ? kStepCosts[CostRowOf(id.kind)].constants
             : step.kind == RigExecBakedStepKind::OpNode ? kRevisionNodeCost
                                                         : kRevisionHeadCost;
         step.sizeUnits = StepSize(B, geometry, step, id);
@@ -2541,23 +2559,23 @@ RigExecBakedScheduleCalibrate(RigExecBakedProgramImpl *program)
         if (!step.measuredRuns) {
             continue;
         }
-        samples[size_t(step.kind)].emplace_back(
+        samples[CostRowOf(RigExecBakedIdentityOf(B, step).kind)].emplace_back(
             step.sizeUnits, step.measuredUs / double(step.measuredRuns));
     }
     std::string table =
         "rigExec baked schedule: cost table fitted over " +
         std::to_string(B.calibrationFrames) +
         " frame(s); paste over kStepCosts in bakedSchedule.cpp\n"
-        "constexpr StepCostConstants kStepCosts[] = {\n";
+        "constexpr StepCostRow kStepCosts[] = {\n";
     char line[256];
-    for (size_t kind = 0; kind < kStepKindCount; ++kind) {
+    for (size_t row = 0; row < kStepKindCount; ++row) {
         const StepCostConstants fitted =
-            FitKind(samples[kind], kStepCosts[kind]);
-        std::snprintf(
-            line, sizeof(line), "    {%.4f, %.6f},   // %-16s %zu sample(s)\n",
-            fitted.fixedUs, fitted.perUnitUs,
-            RigExecBakedOpOriginKindName(RigExecBakedOpOriginKind(kind)),
-            samples[kind].size());
+            FitKind(samples[row], kStepCosts[row].constants);
+        std::snprintf(line, sizeof(line),
+                      "    {RigExecBakedOpOriginKind::%s, {%.4f, %.6f}}, // "
+                      "%zu sample(s)\n",
+                      RigExecBakedOpOriginKindName(kStepCosts[row].kind),
+                      fitted.fixedUs, fitted.perUnitUs, samples[row].size());
         table += line;
     }
     table += "};\n";
@@ -2602,16 +2620,17 @@ RigExecBakedStepTimingTable(const RigExecBakedProgramImpl &B)
     std::array<size_t, kStepKindCount> memoRunsByKind{};
     double steps = 0, memos = 0, publications = 0;
     for (const RigExecBakedStep &step : B.steps) {
-        memoByKind[size_t(step.kind)] += step.measuredMemoUs;
-        memoRunsByKind[size_t(step.kind)] += step.measuredMemoRuns;
-        publishByKind[size_t(step.kind)] += step.measuredPublishUs;
+        const size_t row = CostRowOf(RigExecBakedIdentityOf(B, step).kind);
+        memoByKind[row] += step.measuredMemoUs;
+        memoRunsByKind[row] += step.measuredMemoRuns;
+        publishByKind[row] += step.measuredPublishUs;
         memos += step.measuredMemoUs;
         publications += step.measuredPublishUs;
         if (!step.measuredRuns) {
             continue;
         }
-        byKind[size_t(step.kind)] += step.measuredUs;
-        runsByKind[size_t(step.kind)] += step.measuredRuns;
+        byKind[row] += step.measuredUs;
+        runsByKind[row] += step.measuredRuns;
         steps += step.measuredUs;
     }
     char line[256];
@@ -2639,11 +2658,11 @@ RigExecBakedStepTimingTable(const RigExecBakedProgramImpl &B)
     std::sort(order.begin(), order.end(),
               [](const auto &a, const auto &b) { return a.first > b.first; });
     for (const auto &[total, kind] : order) {
-        std::snprintf(
-            line, sizeof(line), "  %-16s %8.2f  %6.2f per run, %zu run(s)\n",
-            RigExecBakedOpOriginKindName(RigExecBakedOpOriginKind(kind)),
-            total / frames, total / double(runsByKind[kind]),
-            size_t(double(runsByKind[kind]) / frames + 0.5));
+        std::snprintf(line, sizeof(line),
+                      "  %-16s %8.2f  %6.2f per run, %zu run(s)\n",
+                      RigExecBakedOpOriginKindName(kStepCosts[kind].kind),
+                      total / frames, total / double(runsByKind[kind]),
+                      size_t(double(runsByKind[kind]) / frames + 0.5));
         out += line;
     }
     // Then what an op holds its thread for around its body: the memo,
@@ -2667,14 +2686,13 @@ RigExecBakedStepTimingTable(const RigExecBakedProgramImpl &B)
               [](const auto &a, const auto &b) { return a.first > b.first; });
     for (const auto &entry : order) {
         const size_t kind = entry.second;
-        std::snprintf(
-            line, sizeof(line),
-            "  %-16s memo %8.2f over %zu memo(s)  "
-            "publish %8.2f\n",
-            RigExecBakedOpOriginKindName(RigExecBakedOpOriginKind(kind)),
-            memoByKind[kind] / frames,
-            size_t(double(memoRunsByKind[kind]) / frames + 0.5),
-            publishByKind[kind] / frames);
+        std::snprintf(line, sizeof(line),
+                      "  %-16s memo %8.2f over %zu memo(s)  "
+                      "publish %8.2f\n",
+                      RigExecBakedOpOriginKindName(kStepCosts[kind].kind),
+                      memoByKind[kind] / frames,
+                      size_t(double(memoRunsByKind[kind]) / frames + 0.5),
+                      publishByKind[kind] / frames);
         out += line;
     }
     // Last, so that every line above keeps its position: the cold runs the

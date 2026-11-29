@@ -1,7 +1,6 @@
 // The step kinds EvalCore runs, in the ordinals the wire schema and the baked
-// program already agree on: rigexec.fbs declares its StepKind as
-// "RigExecBakedStepKind, in the same order". Nothing here renames or
-// renumbers a kind.
+// program agree on: rigexec.fbs declares its StepKind as
+// "RigExecBakedStepKind, in the same order".
 #ifndef RIGEXEC_EVAL_CORE_KINDS_H
 #define RIGEXEC_EVAL_CORE_KINDS_H
 
@@ -18,7 +17,7 @@ namespace eval {
 /// The wire ordinal of a step; the same spelling the baked enum uses.
 using StepKind = RigExecWireStepKind;
 
-/// One past the last ordinal; an ordinal without a name is not a kind.
+/// One past the last ordinal.
 constexpr std::size_t StepKindCount =
     static_cast<std::size_t>(fb::StepKind::OpChainTail) + 1;
 

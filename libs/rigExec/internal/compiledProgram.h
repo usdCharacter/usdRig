@@ -936,14 +936,14 @@ RigExecBakedIsVersionedDomain(RigExecBakedSlotDomain domain)
 /// (rigExecBake/serialize.cpp pins them).
 enum class RigExecBakedStepKind {
     /// One op node that does not run in ranges (eval::OpStepKind).
-    OpNode = 30,
+    OpNode = 0,
     /// One range chain of op nodes' head: its members' checks and plans.
-    OpChainHead = 31,
+    OpChainHead = 1,
     /// One (segment, vertex group) of a range chain of op nodes.
-    OpChainRange = 32,
+    OpChainRange = 2,
     /// The epilogue of a chain: its revisions' joins and its published
     /// points.
-    OpChainTail = 33,
+    OpChainTail = 3,
 };
 
 /// What a step is named, costed and reported by: the origin an op node
@@ -984,7 +984,17 @@ enum class RigExecBakedOpOriginKind {
 inline constexpr RigExecBakedOpOriginKind
 RigExecBakedOriginKindOf(RigExecBakedStepKind kind)
 {
-    return RigExecBakedOpOriginKind(int(kind));
+    switch (kind) {
+    case RigExecBakedStepKind::OpNode:
+        return RigExecBakedOpOriginKind::OpNode;
+    case RigExecBakedStepKind::OpChainHead:
+        return RigExecBakedOpOriginKind::OpChainHead;
+    case RigExecBakedStepKind::OpChainRange:
+        return RigExecBakedOpOriginKind::OpChainRange;
+    case RigExecBakedStepKind::OpChainTail:
+        break;
+    }
+    return RigExecBakedOpOriginKind::OpChainTail;
 }
 
 /// The name of \p kind, for the schedule report.

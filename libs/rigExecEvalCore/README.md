@@ -32,8 +32,8 @@ second CPU step switch; no engine-identity flag or serialized record selects
 between paths. Every step is an op step (`opSteps.h`).
 
 Kind ordinals come from `rigExecBinary/rigexec.fbs`, which declares its
-`StepKind` as `RigExecBakedStepKind` in the same order; an ordinal the
-schema does not name is not a step kind. `StepKindName` reads the name from
+`StepKind` as `RigExecBakedStepKind` in the same order (`OpNode` 0,
+`OpChainHead` 1, `OpChainRange` 2, `OpChainTail` 3). `StepKindName` reads the name from
 the generated schema, so a kind is spelled once.
 
 EvalCore links only `rigExecGraph`. It uses the USD-free `rigExecMath` headers

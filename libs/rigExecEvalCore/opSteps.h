@@ -1143,7 +1143,7 @@ OpSegmentWrites(const OpChainLayout &chain, const RigExecChainDesc &desc,
 }
 
 /// The step kinds' wire and baked numbers.
-enum class OpStepKind : uint8_t { Node = 30, ChainHead = 31, ChainRange = 32 };
+enum class OpStepKind : uint8_t { Node = 0, ChainHead = 1, ChainRange = 2 };
 
 /// What every run of the op steps shares; fixed once laid out. OpValue
 /// slots number the program's values (their value numbers) and then one

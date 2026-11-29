@@ -409,8 +409,8 @@ _Has(const Table &table, int64_t index)
     return index >= 0 && uint64_t(index) < uint64_t(table.size());
 }
 
-// The category a solver's descriptor key names: RigExecBakedStepKind::Solve,
-// the identity its op nodes keep.
+// The category a solver's descriptor key names: RigExecBakedOpOriginKind::
+// Solve, the identity its op nodes keep.
 constexpr int _kSolveCategory = 1;
 // The step rules, the step labels and the step graph's domain names cover
 // every kind and domain up to these; an appended one needs its own.

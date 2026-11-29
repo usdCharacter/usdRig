@@ -23,26 +23,18 @@ int failures = 0;
 void
 CheckOrdinals()
 {
-    CHECK(eval::StepKindCount == 34);
-    // An op kind is spelled as the baked kind of its ordinal; the other
-    // ordinals have no wire name or no baked kind.
-    size_t named = 0;
+    CHECK(eval::StepKindCount == 4);
+    // Every ordinal is spelled as the baked kind of the same ordinal.
     for (size_t i = 0; i < eval::StepKindCount; ++i) {
         const auto kind = static_cast<eval::StepKind>(i);
-        const char *name = eval::StepKindName(kind);
-        if (!*name)
-            continue;
-        ++named;
-        if (i >= size_t(RigExecBakedStepKind::OpNode))
-            CHECK(std::strcmp(name,
-                              RigExecBakedStepKindName(
-                                  static_cast<RigExecBakedStepKind>(i))) == 0);
+        CHECK(std::strcmp(eval::StepKindName(kind),
+                          RigExecBakedStepKindName(
+                              static_cast<RigExecBakedStepKind>(i))) == 0);
     }
-    CHECK(named == 4);
     CHECK(eval::StepKindName(
               static_cast<eval::StepKind>(eval::StepKindCount))[0] == '\0');
-    CHECK(static_cast<uint8_t>(eval::StepKind::OpNode) == 30);
-    CHECK(static_cast<uint8_t>(eval::StepKind::OpChainRange) == 32);
+    CHECK(static_cast<uint8_t>(eval::StepKind::OpNode) == 0);
+    CHECK(static_cast<uint8_t>(eval::StepKind::OpChainTail) == 3);
 }
 
 void

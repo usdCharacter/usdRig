@@ -24,8 +24,8 @@ bump here, and update the pinned sidecars.
 
 | Contract | Value | Defined in | Enforced by |
 |---|---|---|---|
-| `.rigexec` format (writer) | **69** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | every bake stamps it |
-| `.rigexec` format (reader) | **69** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | `libs/rigExecBinary/format.cpp` refuses every other version at open and asks for a rebake; `tests/testRigExecFormat.cpp` and `tests/testRigExecRuntimeLoader.cpp` pin it |
+| `.rigexec` format (writer) | **70** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | every bake stamps it |
+| `.rigexec` format (reader) | **70** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | `libs/rigExecBinary/format.cpp` refuses every other version at open and asks for a rebake; `tests/testRigExecFormat.cpp` and `tests/testRigExecRuntimeLoader.cpp` pin it |
 | Op registry ABI | **15** | `kRigExecRegistryAbiVersion` in `libs/rigExec/api/registry.h` | `cmake/rigExecOpPlugin.cmake` reads it into the `abiVersion` of the plugin's `RigExecOpLibrary` metadata; discovery (`libs/rigExecScene/opPlugins.cpp`) refuses a plugin or library entry built with another |
 | Op binder ABI | **2** | `kRigExecExternalOpBinderAbiVersion` in `libs/rigExecScene/externalOps.h` | discovery refuses a binder table built with another |
 
@@ -100,9 +100,10 @@ in usdRig history.
 | 57 | 2026-11-27 | every Matrix, Smooth, DeltaMush and Lattice revision as op chain members: a chain holding one is a range chain of one vertex group when it is not cut (`Revision.range_role`); a matrix transform falls back to the identity (lookup source 11) |
 | 64 | 2026-11-27 | pose commits fed their candidates node to node by the solver, single-chain IK and harmonics op nodes; the commit candidates lookup retired |
 | 68 | 2026-11-27 | the remaining step 10 families as op nodes, first default-space ladders as LadderCompose op nodes (the LadderCompose step retired) and a pose interpolator node storing its status |
-| 69 | 2026-11-29 | the executor flip's format: the retired solver, pose interpolator and weight object fields are gone; **the only version a reader opens** |
+| 69 | 2026-11-29 | the executor flip's format: the retired solver, pose interpolator and weight object fields are gone |
+| 70 | 2026-11-29 | a file holds op steps only, numbered densely: step kinds `OpNode` 0 to `OpChainTail` 3; **the only version a reader opens** |
 
-Versions 6 and 11–16 never appeared on `main`. Files written before version 69
+Versions 6 and 11–16 never appeared on `main`. Files written before version 70
 are outside every current reader: bake them again.
 
 ## Mover plugin API history (retired)
