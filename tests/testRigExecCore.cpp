@@ -3766,6 +3766,52 @@ TestHostSchedule()
     blurCuts = 0;
 }
 
+void
+TestPinnedGroupRerun()
+{
+    RigExecRigDescBuilder b;
+    const RigExecNodeId scale = b.AddOp(RScale());
+    const RigExecInputId in = b.BindInput(scale, RScaleIn());
+    const RigExecInputId factor = b.BindInput(scale, RScaleFactor());
+    const RigExecOutputId out = b.BindOutput(scale, RScaleOut());
+    std::string error;
+    auto desc = b.Build(&error);
+    RigExecCompileOptions options;
+    options.hostOrder = true;
+    auto program = RigExecCompile(*desc, options, &error);
+    CHECK(program && RigExecProgramChainCount(*program) == 1);
+    if (!program)
+        return;
+    const float one = 1.5f;
+    const int cut[3] = {0, 500, 1000};
+    auto state = RigExecRunState::Create(program);
+    Floats held{RangeInput(1000, 0, 1)};
+    CHECK(state->PointInput(in, &held));
+    CHECK(state->PointInput(factor, &one));
+    const auto run = [&](std::initializer_list<uint32_t> groups) {
+        CHECK(state->RunChainHead(0, cut, 2, &error));
+        for (const uint32_t g : groups)
+            CHECK(state->RunChainRange(0, 0, g, &error));
+    };
+    run({0, 1});
+    const RigExecValueView first = state->ViewOutput(out);
+    CHECK(first &&
+          SameFloats(first.As<Floats>(FloatsType())->v, RefScale(held.v, one)));
+    const std::vector<float> kept = RefScale(held.v, one);
+    held.v[10] += 1.0f;
+    run({0});
+    const RigExecValueView second = state->ViewOutput(out);
+    CHECK(second && SameFloats(second.As<Floats>(FloatsType())->v,
+                               RefScale(held.v, one)));
+    CHECK(SameFloats(first.As<Floats>(FloatsType())->v, kept));
+    held.v[700] += 1.0f;
+    run({1});
+    const RigExecValueView third = state->ViewOutput(out);
+    CHECK(third &&
+          SameFloats(third.As<Floats>(FloatsType())->v, RefScale(held.v, one)));
+    CHECK(SameFloats(first.As<Floats>(FloatsType())->v, kept));
+}
+
 // After the first frames a ranged rig allocates nothing more in this
 // module, inline and on worker threads.
 void
@@ -4091,6 +4137,7 @@ RunTests()
     TestValidateAndErrors();
     TestValidateFailureInvalidatesOutputs();
     TestHostSchedule();
+    TestPinnedGroupRerun();
     TestHostBatches();
     TestFrameView();
     TestFourPayloadLists();

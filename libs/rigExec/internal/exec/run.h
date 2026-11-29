@@ -274,7 +274,7 @@ private:
     void *_Written(uint32_t slot) const;
     void _SettleBounds();
     void _SettleBound(uint32_t slot);
-    void _PreparePool(RigExecPublishedPool &pool);
+    void _PreparePool(RigExecPublishedPool &pool, bool carry);
     bool _ValidateNode(uint32_t b, uint32_t k, std::string *error);
     bool _HostStep(uint32_t node, std::string *error);
     bool _Validate(std::string *error);

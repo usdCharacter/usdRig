@@ -504,14 +504,14 @@ RigExecRun::_PrepareOutputs()
 {
     for (RigExecPublishedPool &pool : published->pools)
         if (_Runs(pool.slot))
-            _PreparePool(pool);
+            _PreparePool(pool, false);
 }
 
 void
-RigExecRun::_PreparePool(RigExecPublishedPool &pool)
+RigExecRun::_PreparePool(RigExecPublishedPool &pool, bool carry)
 {
-    RigExecPublishedArena *arena = pool.arenas[pool.current].get();
-    if (arena->pins.load(std::memory_order_acquire) == 0)
+    const uint32_t previous = pool.current;
+    if (pool.arenas[previous]->pins.load(std::memory_order_acquire) == 0)
         return;
     uint32_t next = kRigExecInvalidIndex;
     for (uint32_t i = 0; i < pool.arenas.size(); ++i) {
@@ -524,6 +524,15 @@ RigExecRun::_PreparePool(RigExecPublishedPool &pool)
     if (next == kRigExecInvalidIndex) {
         next = uint32_t(pool.arenas.size());
         published->Add(pool);
+    }
+    if (carry) {
+        const RigExecTypeDesc &t = TypeOf(pool.type);
+        void *to = pool.arenas[next]->storage.Data();
+        const void *from = pool.arenas[previous]->storage.Data();
+        if (t.copy)
+            t.copy(to, from);
+        else
+            std::memcpy(to, from, t.size);
     }
     pool.current = next;
     _Point(pool.slot, pool.arenas[next]->storage.Data());
@@ -1435,7 +1444,8 @@ RigExecRun::_HostStep(uint32_t node, std::string *error)
             p.bounds[slot].kind == RigExecOutputBound::InputValue)
             _SettleBound(slot);
         if (p.slots[slot].arena == RigExecArenaKind::Published)
-            _PreparePool(published->pools[p.slots[slot].arenaIndex]);
+            _PreparePool(published->pools[p.slots[slot].arenaIndex],
+                         p.positionChain[at] != kRigExecInvalidIndex);
     }
     return true;
 }
