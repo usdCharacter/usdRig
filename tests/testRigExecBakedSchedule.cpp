@@ -847,9 +847,6 @@ TestTheVertexPartitionCoversEveryVertexOnce(const std::string &stagePath,
             if (!revision.chunked) {
                 continue;
             }
-            // The frame agreed that the keys still describe the vertices,
-            // and every chunk produced its range.
-            CHECK(!revision.partitionStale);
             for (size_t g = 0; g < revision.chunks.size(); ++g) {
                 CHECK(revision.groups[g].ok);
             }

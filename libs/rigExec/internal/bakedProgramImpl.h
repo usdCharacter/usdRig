@@ -633,10 +633,6 @@ struct RigExecBakedGeomRevision {
     size_t precedingCount = 0;
     /// `inputs:defaultWeight` as the stage reads it.
     float defaultWeight = 0;
-    /// The partition no longer describes the layout the packet carries,
-    /// so the keys cannot be trusted and the fuse runs the revision
-    /// whole rather than a chunk deforming a vertex against an identity.
-    bool partitionStale = false;
 
     /// rigExec:weightObject as an index into `weightObjects`, or -1.
     /// The packet itself is shared -- one per object per frame, however
@@ -4384,7 +4380,6 @@ struct RigExecBakedRunShadow {
         float defaultWeight = 0;
         bool ran = false, executed = false, created = false;
         bool influencesValid = false;
-        bool partitionStale = false;
         bool layoutUsable = false, envelopeOk = false, fullStrength = false;
         eval::RevisionAcceptance acceptance = eval::RevisionAcceptance::Refuses;
         VtFloatArray publishedWeightValues;

@@ -867,7 +867,6 @@ RigExecBakedOpValueKey(const RigExecBakedProgramImpl &B,
             Put(out, v->envelopeOk);
             Put(out, v->fullStrength);
             Put(out, uint64_t(v->precedingCount));
-            Put(out, v->partitionStale);
             Put(out, v->weightFieldPublished);
             Put(out, v->weightValuesVersion);
             Put(out, uint8_t(v->acceptance));
@@ -1321,7 +1320,6 @@ RigExecBakedPacketContentKey(const RigExecBakedProgramImpl &B, uint32_t slot,
     Array(out, v->envelope);
     Put(out, v->fullStrength);
     Put(out, uint64_t(v->precedingCount));
-    Put(out, v->partitionStale);
     Put(out, v->weightFieldPublished);
     Array(out, v->publishedWeightValues);
     Put(out, uint8_t(v->acceptance));

@@ -423,7 +423,6 @@ CaptureRevision(const RigExecBakedProgramImpl::GeomRevision &revision,
     state->executed = revision.executed;
     state->created = revision.created;
     state->influencesValid = revision.influencesValid;
-    state->partitionStale = revision.partitionStale;
     state->publishedWeightValues = revision.publishedWeightValues;
     state->currentPhasePacket = revision.currentPhasePacket;
     state->weightFieldPublished = revision.weightFieldPublished;
@@ -489,7 +488,6 @@ RestoreRevision(const RigExecBakedRunShadow::RevisionState &state,
     revision->executed = state.executed;
     revision->created = state.created;
     revision->influencesValid = state.influencesValid;
-    revision->partitionStale = state.partitionStale;
     revision->publishedWeightValues = state.publishedWeightValues;
     revision->currentPhasePacket = state.currentPhasePacket;
     revision->weightFieldPublished = state.weightFieldPublished;
@@ -597,15 +595,12 @@ CompareRevision(std::vector<std::string> *differences, size_t *count,
     CompareValue(differences, count, where + " precedingCount",
                  shadow.precedingCount, revision.precedingCount);
     CompareValue(differences, count, where + " ran", shadow.ran, revision.ran);
-    // The whole-array decisions RevisionStatic and InfluenceFold make.
     CompareValue(differences, count, where + " layoutUsable",
                  shadow.layoutUsable, revision.layoutUsable);
     CompareValue(differences, count, where + " envelopeOk", shadow.envelopeOk,
                  revision.envelopeOk);
     CompareValue(differences, count, where + " fullStrength",
                  shadow.fullStrength, revision.fullStrength);
-    CompareValue(differences, count, where + " partitionStale",
-                 shadow.partitionStale, revision.partitionStale);
     CompareValue(differences, count, where + " acceptance", shadow.acceptance,
                  revision.acceptance);
     // The published influence overlay, which no slot names and which the
