@@ -137,19 +137,6 @@ struct RigExecFrameDomains {
     /// solver's computePointFrameArray (guide drawing and inspection).
     RigExecFrameEntries<std::vector<RigExecPointFrame>> solverFrames;
 
-    /// Exact property path -> final computed native value, in the
-    /// property's own type.
-    ///
-    /// Two kinds of chain land here, and a consumer tells them apart by the
-    /// held type rather than by a flag:
-    ///   - point chains (points/normals/extent) as VtVec3fArray, computed by
-    ///     the compiled mover graph;
-    ///   - property chains (float, GfVec3f, GfMatrix4d) from the statically
-    ///     typed math movers, computed off the authored stage and also
-    ///     supplied to exec as value overrides so consumers see them.
-    ///
-    /// movedProperties, providerXforms, jointFramesFinal are peer outputs; a
-    /// rig may publish any combination of them.
     RigExecFrameEntries<VtValue> movedProperties;
 
     /// CPU reference-kernel results for the same chains, filled only when
@@ -1251,17 +1238,6 @@ private:
     };
     std::vector<_SolverBatch> _solverBatches;
     std::map<SdfPath, std::vector<std::pair<SdfPath, int>>> _solverJoints;
-    /// Solver -> the solvers it reads, as Compile derived them before they
-    /// were levelled into batches. The values are ALWAYS solvers: a targeted
-    /// posed provider is resolved to the solver that binds its joint, so a
-    /// provider path never appears here, and every value is also a key.
-    ///
-    /// The batches themselves carry the same edges, but only for the solvers
-    /// that are IN one: a solver that binds no joint and drives no geometry
-    /// is required by nothing, so it never reaches a batch and is evaluated
-    /// only to publish its guides. The dynamic path hands that case to exec,
-    /// which re-derives the order; the baked program has no exec to ask, so
-    /// it orders its guide-only pass over these edges instead.
     std::map<SdfPath, std::set<SdfPath>> _solverDependencies;
     /// Operation producers from discovery.
     std::map<SdfPath, std::set<SdfPath>> _nativePoseDependencies;
@@ -1553,14 +1529,6 @@ private:
     /// Ordered discovery identities; common graph owns execution order.
     std::vector<_SpaceSwitch> _spaceSwitches;
 
-    /// One property-domain revision: a float/vec3f/matrix math mover's
-    /// operation over the preceding value of an exact scalar property.
-    ///
-    /// No tap and no binding. Every input is authored on the mover itself and
-    /// the chain's base is the target attribute's own authored value, so the
-    /// whole chain resolves off the stage before exec runs -- which is what
-    /// lets the result be handed to exec as a value override rather than
-    /// computed from it.
     struct _PropertyRevision {
         SdfPath moverPath;
         TfToken schemaType;
@@ -1642,13 +1610,6 @@ private:
     /// than a computePointFrame tap: a plain Xform has no such computation.
     std::set<SdfPath> _xformDerivedProviders;
 
-    /// RigExecRibbon path -> its driver curve's native points attribute.
-    ///
-    /// Compiled state that replaced the compiler's last authoring pass. The
-    /// values are supplied to exec as overrides on the ribbon's
-    /// rigExec:driverPoints / rigExec:restDriverPoints, because a
-    /// relationship accessor can request computations on its targets but not
-    /// a named attribute of them.
     std::map<SdfPath, SdfPath> _ribbonDriverPoints;
     /// All pose constraints, in the same execution order as _movers.
     std::vector<_FrameConstraint> _frameConstraints;
@@ -1736,8 +1697,6 @@ private:
     /// Records the last generation's captures as the history at \p time,
     /// when it read the authored stage (no interactive overrides).
     void _NoteWindowCaptures(UsdTimeCode time);
-    /// The exec side's state of _bakedProgram. Owner thread only; changes
-    /// only through Transition, which checks the edge in debug builds.
     class _ProgramState {
     public:
         enum class Edge : uint8_t {
@@ -1762,14 +1721,6 @@ private:
         void Transition(Edge edge);
         void Transition(Edge edge, bool built, uint64_t serial,
                         std::vector<std::string> reasons);
-        /// Whether the program has published a generation.
-        ///
-        /// What a rebuild inherits from its predecessor is the predecessor's
-        /// REPORTED state -- which geometry nodes a consumer has already
-        /// been told were created, what each of them last ran with -- so a
-        /// program that never ran has nothing to hand over, and handing it
-        /// over anyway makes the replacement's first generation claim less
-        /// work than the dynamic path does. See _RebuildBakedProgram.
         bool Published() const
         {
             return _published;

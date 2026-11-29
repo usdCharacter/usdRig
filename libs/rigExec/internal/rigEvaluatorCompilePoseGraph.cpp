@@ -399,10 +399,6 @@ RigExecRigEvaluator::_CompilePoseDag(_CompileAttempt &attempt)
             requiredSolvers.insert(solver);
         }
     }
-    // The solver schedule's aggregate-consumer work, profiled as five blocks
-    // because the passes are quite different work -- set closure, constraint
-    // reads through the pose closure, an ancestor walk, a counting pass, and
-    // the batch BFS that talks to exec.
     return true;
 }
 

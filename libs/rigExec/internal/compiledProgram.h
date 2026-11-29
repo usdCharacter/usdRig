@@ -65,19 +65,6 @@ namespace rigExec {
 
 struct RigExecBakedProgramImpl;
 
-// The input binding table. RigExecResolvedInputs::GetAttribute -- which is what
-// both exec's AttributeValue accessor and every static read in the evaluator
-// resolve through -- walks a single authored connection chain and takes the
-// nearest readable upstream value, preferring anything this generation already
-// resolved. That WALK is structural: connections cannot change without a
-// resync, and a resync recompiles. Only the VALUES on it can move. So each
-// input is classified once: if nothing on its walk is written by a property
-// chain and nothing on it might vary with time, the value is a compiled rig
-// constant and the frame path never touches USD for it. Otherwise it is read
-// per frame: through a retained UsdAttributeQuery when USD alone can answer,
-// and through the generation's resolved inputs when a property chain is in the
-// way.
-
 template <class T> struct RigExecBakedInput {
     T constant{};
     /// Direct source sampling is independent of temporal variation.
@@ -449,13 +436,6 @@ struct RigExecWeightFieldFacts {
 
 // The program.
 
-/// What a provider slot IS, which decides both what writes it and what the
-/// walk may do with it.
-///
-/// The dynamic path keeps one frame map covering both families and tells them
-/// apart by asking whether the path is in _nativeProviderPaths -- its
-/// `hierarchicalProviders` set. The program answers the same question off a
-/// dense table instead, because it asks it once per descendant per commit.
 enum class RigExecBakedSlotKind {
     /// An exec-seeded RigExec provider: composed from avars, propagated to as
     /// a descendant, and the only kind a solver or the compose writes.
@@ -1367,13 +1347,6 @@ struct RigExecBakedCommit {
     std::vector<AncestorRead> effectorAncestors;
     std::vector<uint32_t> poleReads;
     std::vector<std::vector<AncestorRead>> poleAncestors;
-    /// Scratch for the chain the solver is handed and the chain it returns.
-    /// The first three are sized at Build; `ikSolved` cannot be, because the
-    /// shared solve kernel RETURNS its chain by value and the assignment
-    /// takes that buffer -- reserving here would only be discarded. It is
-    /// the one per-frame allocation a SingleChainIK step makes, and closing
-    /// it means giving the kernel an out-parameter form, which is a change
-    /// to a kernel the dynamic path calls too.
     std::vector<RigExecPointFrame> ikChain, ikPrepared, ikRest, ikSolved;
     /// Whether this run's exit records the target's frame for a read phase.
     /// True for every transform-domain exit and for a geometry-domain
@@ -1617,13 +1590,6 @@ struct RigExecBakedSolver : RigExecSolverRecord {
     /// (slot, element) for the two computations that remap by element:
     /// TwoBoneIk and SplineIk.
     std::vector<std::pair<int, int>> restRefs;
-    /// Parallel to restRefs: true where a pose step BELOW this solver in
-    /// the rig hierarchical stack wrote that joint, so the rest is the
-    /// frame that step left rather than the authored one.
-    /// Parallel to restRefs: the `fin` version each LIVE rest reads, bound
-    /// by bindSolverReads to the version standing where this batch begins
-    /// -- the same moment the dynamic path reads finalFrames for its
-    /// computeRestFrame override.
     std::vector<unsigned> restReads;
     /// True when any rest ref is live, which makes the description
     /// per-frame: it is refreshed on EVERY evaluation and can never be
@@ -1675,13 +1641,6 @@ struct RigExecBakedSolver : RigExecSolverRecord {
     // BlendPointFrames
     int inA = -1, inB = -1;
     RigExecBakedInput<float> blendWeight;
-    /// An unsupported rigExec:rotationBlend, which is NOT a
-    /// `degenerate`: the computation returns the surviving input before
-    /// it ever looks at the token, so the rejection only bites when
-    /// BOTH inputs are bound. It is checked where the computation
-    /// checks it -- in the arm that has two aggregates in hand.
-    // SplineIk: the rest description is a pure function of compiled rig constant
-    // rests, so exec's per-evaluation rebuild bakes out.
     RigExecBakedInput<double> preserveVolume, midFollowWeight, roll, twist,
         minLengthRatio;
     bool splineParamsVary = false;
@@ -1824,11 +1783,6 @@ struct RigExecBakedConstraint {
     int worldUpNative = -1;
     SdfPath worldUpPath;
     bool worldUpObjectNamed = false;
-    /// rigExec:space on a rotation constraint: the provider whose own
-    /// rest->pose map carries the whole rig, or -1 when none is named.
-    /// The carry is the space switch's, from the same two tables
-    /// (posedM and defaultRoundTrip); see the dynamic path, which
-    /// derives it from the same pair of taps.
     int spaceSlot = -1;
     /// rigExec:blendShear (Scale, Parent) and
     /// rigExec:worldUpRotationOnly (Aim), compiled; both off is the

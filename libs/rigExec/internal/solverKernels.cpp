@@ -1,5 +1,3 @@
-// RigExec solver glue shared by exec and the bake.
-// See solverKernels.h.
 #include "rigExec/internal/solverKernels.h"
 #include "rigExec/internal/frameExtraction.h"
 

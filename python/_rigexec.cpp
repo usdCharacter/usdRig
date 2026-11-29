@@ -544,17 +544,6 @@ struct _Rig {
             std::make_unique<rigExec::RigExecRigEvaluator>(stage, rigPath);
     }
 
-    // Compile and Evaluate run WITHOUT the GIL, and that is load-bearing.
-    // Both dispatch work to TBB and wait for it. The first task to ask
-    // OpenExec for a computation definition makes Exec_DefinitionRegistry
-    // load the plugin that defines it, and TfDlopen finishes a load by
-    // importing the library's Python module, which takes the GIL
-    // (TfScriptModuleLoader::LoadModules -> TfPyLock). When that first
-    // task lands on a worker thread while this thread holds the GIL and
-    // spins in WorkDispatcher::Wait for the worker, neither can move.
-    // Nothing the evaluator does needs the GIL held, so the two entry
-    // points that dispatch work give it up for the duration; the
-    // exception below is thrown with it held again.
     void Compile()
     {
         std::vector<std::string> errors;

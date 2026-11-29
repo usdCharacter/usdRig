@@ -20,8 +20,8 @@ TF_DEFINE_ENV_SETTING(
     "every rigExec parallel region -- the compile-time digest and prefetch "
     "tasks, the op-graph clusters and the per-point geometry kernels -- run "
     "on the calling thread, and background warming stay off, without "
-    "disturbing exec's own threading the way "
-    "PXR_WORK_THREAD_LIMIT would.");
+    "limiting the rest of the process the way PXR_WORK_THREAD_LIMIT "
+    "would.");
 
 PXR_NAMESPACE_CLOSE_SCOPE
 

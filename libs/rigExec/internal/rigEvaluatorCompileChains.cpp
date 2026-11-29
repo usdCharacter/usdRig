@@ -292,14 +292,6 @@ RigExecRigEvaluator::_CompilePropertyChains(_CompileAttempt &attempt)
     auto &newMovers = attempt.newMovers;
     auto &inertMovers = attempt.inertMovers;
     const std::vector<UsdPrim> &orderedSolvers = attempt.aggregateSolvers;
-    // Property-domain chains, from the same mover execution walk.
-    // Nothing to bind and nothing to tap: a math mover's inputs are all
-    // authored on itself, and the chain's base is the target attribute's own
-    // authored value. That is exactly what makes the chain evaluable BEFORE
-    // exec runs, and therefore what lets its result be supplied to exec as a
-    // value override -- which is how a clamped weight actually reaches the
-    // solver that reads it instead of being reimplemented inside that
-    // solver's kernel.
     auto &newPropertyChains = attempt.newPropertyChains;
     auto &newPropertyChainOrder = attempt.newPropertyChainOrder;
     auto &newPhasedConnections = attempt.newPhasedConnections;

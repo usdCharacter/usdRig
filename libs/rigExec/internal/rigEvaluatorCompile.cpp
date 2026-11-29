@@ -454,11 +454,6 @@ RigExecRigEvaluator::_CompileDiscoverOutputs(_CompileAttempt &attempt)
     newControlPaths = _DiscoverControls(_stage, _rigPath);
     auto &newVolumeWeightPaths = attempt.newVolumeWeightPaths;
     newVolumeWeightPaths = _DiscoverVolumeWeights(_stage, _rigPath);
-    // Every aggregate frame provider, wherever the author placed it: their
-    // computePointFrameArray results are published (and drawn as guides by
-    // the imaging chain, like OpenExec's IrJointScope guides). Discovered
-    // here, with the other providers, because it is the last thing the exec
-    // lane below needs before it can start.
     auto &aggregateSolvers = attempt.aggregateSolvers;
     aggregateSolvers = _DiscoverAggregateSolvers(_stage, _rigPath);
     aggregateSolvers.erase(
@@ -655,11 +650,6 @@ RigExecRigEvaluator::_CompileAggregateProviders(_CompileAttempt &attempt)
     auto &aggregateSolvers = attempt.aggregateSolvers;
     auto &newRibbonDriverPoints = attempt.newRibbonDriverPoints;
     for (const UsdPrim &child : aggregateSolvers) {
-        // A ribbon's driver-curve points, resolved to the exact native
-        // attribute. This replaces the compiler's last authoring pass:
-        // the resolution is compiled state (rewiring the relationship is
-        // structural, and the compiled rig signature already treats it that way),
-        // and the values ride in as exec overrides at evaluation time.
         if (child.GetTypeName() == SchemaTypeName::RigExecRibbon) {
             SdfPathVector curves;
             if (const UsdRelationship rel =

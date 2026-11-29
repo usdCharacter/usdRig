@@ -521,12 +521,6 @@ struct RigExecBakedGeomRevision {
     /// on the mover path at Build, because that is the key the dynamic
     /// walk's own hand-off uses.
     int constraintDelta = -1;
-    /// The solver whose aggregate supplies values.driverFrames, as an
-    /// index into `solvers`, or -1 when this revision reads none. The
-    /// dynamic path takes it off a per-revision tap on the solver's
-    /// computePointFrameArray; the program already holds that aggregate,
-    /// so the tap becomes a slot. Always -1: IsBakeable refuses driver frames
-    /// on mover.
     int driverFramesSolver = -1;
     bool finalPhase = false;
     /// rigExec:pointFrame == "posed": a skin already carried
@@ -588,15 +582,6 @@ struct RigExecBakedGeomRevision {
     /// InfluenceFold writes these; every operation but a skin assembles
     /// against them. Sized at Build, never resized in the region.
     std::vector<GfMatrix4d> influences;
-    /// RevisionStatic writes these three.
-    ///
-    /// `status` is the status OF THE PACKET, which for a skin revision
-    /// is not the whole answer: the packet carries identities where the
-    /// influence matrices would be, so a table the dynamic path's
-    /// assembler would have failed leaves this saying "ok" and
-    /// `influencesValid` below saying otherwise. The fuse ANDs the two
-    /// and publishes `moverFailed` where the dynamic path publishes it;
-    /// read `influencesValid` beside this one, never this one alone.
     RigExecMoverParameters parameters;
     RigExecMoverStatus status;
     /// Whether this revision has to run at all: chain dirty so far, or
@@ -670,10 +655,6 @@ struct RigExecBakedGeomRevision {
     /// The property the published field says it weights: the mover for
     /// an operation-domain object, the chain's target otherwise.
     SdfPath weightFieldTarget;
-    /// The field is measured against the points ENTERING this revision,
-    /// so the shared packet is not this revision's answer: it patches a
-    /// copy of its own, exactly the fields the dynamic path patches, and
-    /// assembles against that.
     bool weightCurrentPhase = false;
     RigExecWeightPacket currentPhasePacket;
     /// The field this revision published this run, and whether it
@@ -701,10 +682,6 @@ struct RigExecBakedGeomRevision {
     /// array before it replaces it. Contents are not state.
     std::vector<float> resolveScratch;
 
-    /// Every influence matrix finite and affine. For a skin revision the
-    /// packet cannot answer this -- it is assembled before the matrices
-    /// are folded -- so the fuse ANDs this in where the dynamic path's
-    /// assembler would have failed the packet.
     bool influencesValid = false;
     /// The table in the two forms the kernels want it in, written by
     /// the fold for every skin revision: an unchunked one's single
@@ -879,10 +856,6 @@ struct RigExecBakedGeomChain {
     /// Whether the chain's points moved before its first revision, which
     /// is where the sticky chain-dirty bit starts.
     bool baseDirty = false;
-    /// This chain's schedule has to be built and that has not been
-    /// reported yet. The dynamic path rebuilds a chain's schedule when
-    /// the identity sequence of its revisions changed, and not for a
-    /// packet that merely holds different numbers.
     bool scheduleDirty = true;
     /// Range-pipelined (Build state): G + 1 group bounds, the last N0;
     /// empty for a chain that is not.
@@ -975,14 +948,6 @@ struct RigExecBakedGeomChain {
     uint64_t gpuExtentBaseVersion = ~uint64_t(0);
 };
 
-// One entry per weight object the compiled rig reaches, in DEPENDENCY ORDER
-// (post-order over rigExec:baseWeight and rigExec:inputWeights, children
-// before parents), so one forward pass per frame builds every packet and
-// a composed object finds its inputs already built.
-// The sharing matters as much as the order: exec's
-// Relationship().TargetedObjects<RigExecWeightPacket>() accessor gives
-// one packet per weight object per generation no matter how many movers
-// bind it, so the table is keyed by the object, not by the consumer.
 struct RigExecBakedWeightObject {
     SdfPath path;
     TfToken type;
@@ -1257,9 +1222,6 @@ struct RigExecBakedProgramImpl {
     /// Captured prim activity, distinct from individual attribute availability.
     /// Production capture stores one immutable compiled rig bit per provider slot.
     std::vector<char> providerActive;
-    /// Nearest COMPOSE ancestor -- the nearest FirstFramePose slot above this one.
-    /// The compose ladder inherits from it, because exec's NamespaceAncestor
-    /// resolves only RigExec provider types and skips anything else.
     std::vector<int> parent;
     /// Nearest ancestor slot of ANY kind: the pure namespace climb that finds
     /// the closest revised ancestor a propagated descendant rides.
@@ -1570,9 +1532,6 @@ struct RigExecBakedProgramImpl {
     std::vector<char> needFinal, needBase;
 
     std::vector<Solver> solvers;
-    /// The solver slots no batch runs, in dependency order. Their Solve
-    /// steps sit after the whole walk, because the frames the dynamic path's
-    /// guide request hands them are the FINAL ones.
     std::vector<int> guideSolvers;
     std::map<SdfPath, int> solverIndex;
     std::vector<RigExecPointFrameArray> aggregates;
@@ -2215,8 +2174,6 @@ struct RigExecBakedProgramImpl {
     /// True while the dense avar table still holds a value written for a
     /// drag; see the input block in Run.
     bool avarsDisturbed = false;
-    /// Properties folded into bake state. An override here cannot be placed
-    /// without rebaking, so it forces the dynamic path instead.
     std::set<SdfPath> folded;
     bool anyOverridden = false;
     /// RigExecBakedProgram::SetPublishWeightFields.
@@ -3586,7 +3543,6 @@ struct RigExecBakedBuildContext {
     /// Records \p name as read for its SHAPE -- whether it is authored at
     /// all. An edit rebuilds; an override, which authors nothing, places.
     void FoldShape(const UsdPrim &prim, const TfToken &name);
-    /// Fold plus the plain uniform-token read the dynamic path performs.
     TfToken ReadToken(const UsdPrim &prim, const TfToken &name,
                       const TfToken &fallback);
     /// Fold plus the relationship's targets.
