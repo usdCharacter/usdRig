@@ -209,12 +209,22 @@ public:
         }
     }
 
-    TfSpan<const RigExecPointFrame> GetSolverFrames(size_t index) const override
+    size_t GetSolverFrameCount(size_t index) const override
     {
-        const auto &frames = _Entry(_domains.solverFrames,
-                                    RigExecFrameDomain::SolverFrames, index)
-                                 .second;
-        return TfSpan<const RigExecPointFrame>(frames.data(), frames.size());
+        if (_Served(RigExecFrameDomain::SolverFrames))
+            return _served->SolverFrameCount(index);
+        return _Entry(_domains.solverFrames, RigExecFrameDomain::SolverFrames,
+                      index)
+            .second.size();
+    }
+
+    RigExecPointFrame GetSolverFrame(size_t index, size_t frame) const override
+    {
+        if (_Served(RigExecFrameDomain::SolverFrames))
+            return _served->SolverFrame(index, frame);
+        return _Entry(_domains.solverFrames, RigExecFrameDomain::SolverFrames,
+                      index)
+            .second[frame];
     }
 
     const SdfPath &GetWeightFieldTarget(size_t index) const override

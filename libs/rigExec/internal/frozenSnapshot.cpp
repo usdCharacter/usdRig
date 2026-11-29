@@ -690,7 +690,6 @@ RigExecFreezeProgram(const RigExecRigEvaluator &evaluator,
     if (B.jointSolverBinding) {
         bindings->jointSolverBinding = *B.jointSolverBinding;
     }
-    bindings->solverGuidesPresent = !B.solverArrays.empty();
     // Handle identities, captured here (UI thread) as plain data: the
     // worker must not even ask a handle whether it is valid.
     _ForEachPatchableInput(

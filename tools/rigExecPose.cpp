@@ -231,7 +231,7 @@ WritePoseDump(FILE *out, const rigExec::RigExecFrameReader &pose, double frame)
     matrices(RigExecFrameDomain::ProviderBaseTransform, "providerBaseXforms");
     for (size_t i = 0; i < pose.GetCount(RigExecFrameDomain::SolverFrames);
          ++i) {
-        const auto solverFrames = pose.GetSolverFrames(i);
+        const auto solverFrames = pose.CopySolverFrames(i);
         std::fprintf(
             out, "solverFrames %s [%zu]\n",
             pose.GetPath(RigExecFrameDomain::SolverFrames, i).GetText(),

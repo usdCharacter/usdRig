@@ -98,7 +98,7 @@ Settle(std::vector<RigExecBakedPublishedKey> *keys)
 
 void
 ClaimOutputs(const RigExecBakedProgramImpl &B, std::vector<Producer> *fin,
-             std::vector<Producer> *base)
+             std::vector<Producer> *base, std::vector<Producer> *solvers)
 {
     if (!B.opProgram || !B.opProgram->layout.program)
         return;
@@ -149,6 +149,9 @@ ClaimOutputs(const RigExecBakedProgramImpl &B, std::vector<Producer> *fin,
                 Claim(fin, refresh.finWrite, output, kRigExecInvalidIndex);
             break;
         }
+        case T::SolverFrames:
+            Claim(solvers, h.object, output, kRigExecInvalidIndex);
+            break;
         case T::RefreshCarryBase:
         case T::RefreshCarryFinal: {
             if (h.object >= B.providerRefreshes.size())
@@ -194,6 +197,29 @@ Serve(const std::vector<uint32_t> &last, bool base, D domain,
 }
 
 void
+ServeSolvers(const RigExecBakedProgramImpl &B, RigExecBakedKeyTable *table)
+{
+    const std::vector<RigExecBakedPublishedKey> &keys =
+        table->Keys(D::SolverFrames);
+    std::vector<uint32_t> &at = table->at[size_t(D::SolverFrames)];
+    at.assign(keys.size(), kRigExecInvalidIndex);
+    for (size_t i = 0; i < keys.size(); ++i) {
+        if (!keys[i].HostValue()) {
+            table->servedOutputs.push_back(RigExecOutputId{keys[i].output});
+            continue;
+        }
+        for (const auto &[path, solver] : B.solverArrays) {
+            if (path == keys[i].path) {
+                at[i] = uint32_t(table->hostSolvers.size());
+                table->hostSolvers.push_back(uint32_t(solver));
+                break;
+            }
+        }
+    }
+    table->served[size_t(D::SolverFrames)] = 1;
+}
+
+void
 Place(RigExecBakedKeyTable *table)
 {
     std::vector<RigExecOutputId> &outputs = table->servedOutputs;
@@ -209,8 +235,10 @@ Place(RigExecBakedKeyTable *table)
         if (!table->served[d])
             continue;
         const std::vector<RigExecBakedPublishedKey> &keys = table->domains[d];
-        table->heldStart[d] = table->heldCount;
-        table->heldCount += uint32_t(keys.size());
+        if (D(d) != D::SolverFrames) {
+            table->heldStart[d] = table->heldCount;
+            table->heldCount += uint32_t(keys.size());
+        }
         for (size_t i = 0; i < keys.size(); ++i) {
             if (keys[i].HostValue())
                 continue;
@@ -241,8 +269,9 @@ std::shared_ptr<const RigExecBakedKeyTable>
 RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
 {
     auto table = std::make_shared<RigExecBakedKeyTable>();
-    std::vector<Producer> fin(B.fin.size()), base(B.base.size());
-    ClaimOutputs(B, &fin, &base);
+    std::vector<Producer> fin(B.fin.size()), base(B.base.size()),
+        solverProducers(B.solvers.size());
+    ClaimOutputs(B, &fin, &base, &solverProducers);
     for (const int slot : B.xformSlots) {
         Hold(&fin, size_t(slot));
         Hold(&base, size_t(slot));
@@ -255,6 +284,8 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
             Hold(&fin, value.slot);
         else if (value.domain == uint32_t(RigExecBakedSlotDomain::PoseBase))
             Hold(&base, value.slot);
+        else if (value.domain == uint32_t(RigExecBakedSlotDomain::Aggregate))
+            Hold(&solverProducers, value.slot);
     }
     std::vector<char> presented(B.paths.size(), 0);
     const auto present = [&](int slot) {
@@ -334,9 +365,24 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
         xforms.push_back(HostKey(B.paths[size_t(slot)]));
         xformBases.push_back(HostKey(B.paths[size_t(slot)]));
     }
+    std::vector<char> alive(B.solvers.size(), 0);
+    for (const RigExecBakedStep &step : B.steps)
+        if (const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
+            id.kind == RigExecBakedOpOriginKind::Solve &&
+            size_t(id.object) < alive.size())
+            alive[size_t(id.object)] = 1;
     auto &solvers = table->domains[size_t(D::SolverFrames)];
-    for (const auto &[path, solver] : B.solverArrays)
-        solvers.push_back(HostKey(path));
+    for (const auto &[path, solver] : B.solverArrays) {
+        if (solver < 0 || size_t(solver) >= alive.size() ||
+            !alive[size_t(solver)])
+            continue;
+        RigExecBakedPublishedKey key =
+            VersionKey(path, solverProducers, size_t(solver));
+        if (!key.HostValue())
+            key.element = uint32_t(
+                RigExecBakedSolverLeadingFrames(B.solvers[size_t(solver)]));
+        solvers.push_back(key);
+    }
     for (auto &keys : table->domains)
         Settle(&keys);
     Serve(B.finLast, false, D::ControlFrame, B.controlPaths, B.controlSlots,
@@ -345,6 +391,7 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
           table.get());
     Serve(B.finLast, false, D::JointFrameFinal, B.jointPaths, B.jointSlots,
           table.get());
+    ServeSolvers(B, table.get());
     Place(table.get());
     return table;
 }
@@ -358,6 +405,8 @@ RigExecServedFrames::Serves(RigExecFrameDomain domain) const
 size_t
 RigExecServedFrames::Count(RigExecFrameDomain domain) const
 {
+    if (domain == D::SolverFrames && _solversOff)
+        return 0;
     return _table->Keys(domain).size();
 }
 
@@ -371,6 +420,8 @@ bool
 RigExecServedFrames::Find(RigExecFrameDomain domain, const SdfPath &path,
                           size_t *index) const
 {
+    if (domain == D::SolverFrames && _solversOff)
+        return false;
     const RigExecBakedPublishedKey *key = _table->Find(domain, path);
     if (!key)
         return false;
@@ -401,6 +452,41 @@ RigExecServedFrames::PointFrame(RigExecFrameDomain domain, size_t index) const
     return BakedPoseMath::MakeFrame(points, frame.flags);
 }
 
+size_t
+RigExecServedFrames::SolverFrameCount(size_t index) const
+{
+    if (!_heldSolverStart.empty())
+        return _heldSolverStart[index + 1] - _heldSolverStart[index];
+    const RigExecBakedPublishedKey &key = _table->Keys(D::SolverFrames)[index];
+    const uint32_t at = _table->at[size_t(D::SolverFrames)][index];
+    if (key.HostValue())
+        return _hostSolvers[at].size();
+    const auto &value =
+        *static_cast<const rigExecRig::PointFrameArray *>(_view.DataAt(at));
+    const size_t frames = value.frames.Size();
+    return frames > key.element ? frames - key.element : 0;
+}
+
+RigExecPointFrame
+RigExecServedFrames::SolverFrame(size_t index, size_t frame) const
+{
+    if (!_heldSolverStart.empty())
+        return _heldSolverFrames[_heldSolverStart[index] + frame];
+    const RigExecBakedPublishedKey &key = _table->Keys(D::SolverFrames)[index];
+    const uint32_t at = _table->at[size_t(D::SolverFrames)][index];
+    if (key.HostValue())
+        return _hostSolvers[at][frame];
+    const auto &value =
+        *static_cast<const rigExecRig::PointFrameArray *>(_view.DataAt(at));
+    const rigExecRig::PointFrame &op = value.frames[key.element + frame];
+    RigExecPointFrame out;
+    for (size_t i = 0; i < 4; ++i)
+        out.points[i] =
+            GfVec3d(op.points[i][0], op.points[i][1], op.points[i][2]);
+    out.flags = op.flags;
+    return out;
+}
+
 bool
 RigExecServedFrames::HoldsView() const
 {
@@ -416,11 +502,23 @@ RigExecServedFrames::Held() const
         return held;
     held._held.reserve(_table->heldCount);
     for (size_t d = 0; d < RigExecFrameDomainCount; ++d) {
-        if (!_table->served[d])
+        if (!_table->served[d] || D(d) == D::SolverFrames)
             continue;
         const RigExecFrameDomain domain = RigExecFrameDomain(d);
         for (size_t i = 0, n = _table->Keys(domain).size(); i < n; ++i)
             held._held.push_back(PointFrame(domain, i));
+    }
+    held._solversOff = _solversOff;
+    if (_table->served[size_t(D::SolverFrames)] && !_solversOff) {
+        const size_t solvers = _table->Keys(D::SolverFrames).size();
+        held._heldSolverStart.reserve(solvers + 1);
+        held._heldSolverStart.push_back(0);
+        for (size_t i = 0; i < solvers; ++i) {
+            for (size_t k = 0, n = SolverFrameCount(i); k < n; ++k)
+                held._heldSolverFrames.push_back(SolverFrame(i, k));
+            held._heldSolverStart.push_back(
+                uint32_t(held._heldSolverFrames.size()));
+        }
     }
     return held;
 }
@@ -433,6 +531,10 @@ RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
     served->_view.Reset();
     served->_host.clear();
     served->_held.clear();
+    served->_hostSolvers.clear();
+    served->_heldSolverFrames.clear();
+    served->_heldSolverStart.clear();
+    served->_solversOff = !B.solverGuidesEnabled || !*B.solverGuidesEnabled;
     if (!served->_table)
         return true;
     const RigExecBakedKeyTable &table = *served->_table;
@@ -440,6 +542,9 @@ RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
     for (const RigExecBakedHostRead &read : table.hostReads)
         served->_host.push_back(read.base ? B.base[read.version]
                                           : B.fin[read.version]);
+    if (!served->_solversOff)
+        for (const uint32_t solver : table.hostSolvers)
+            served->_hostSolvers.push_back(B.aggregates[solver].frames);
     if (table.servedOutputs.empty())
         return true;
     if (!B.opState || !B.opState->run) {

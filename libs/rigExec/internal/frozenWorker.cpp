@@ -960,17 +960,6 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
     if (!RigExecBakedPublishPose(&B, &working)) {
         return false;
     }
-    if (snapshot.bindings->solverGuidesPresent && worker.guidesEnabled) {
-        // The guide block PublishPose skipped for the null taps
-        // (bakedPose.cpp:3673), replayed from the aggregates.
-        for (const int solverIndex : B.solverPublishOrder) {
-            const auto &[solverPath, si] = B.solverArrays[size_t(solverIndex)];
-            if (!B.epilogue.aliveSolver[size_t(si)])
-                continue;
-            RigExecBakedEmplace(&working.solverFrames, B.solverArraysAscending,
-                                solverPath, B.aggregates[size_t(si)].frames);
-        }
-    }
     // Live's key set (placedVolumes). A placement step the closure skipped
     // kept the clone's placement; its inputs are unchanged.
     RigExecBakedPublishVolumePlacements(B, &working.weightFrames);

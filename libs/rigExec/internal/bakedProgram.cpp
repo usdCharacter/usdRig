@@ -231,11 +231,14 @@ RigExecCompareFrames(const RigExecFrameReader &reference,
     mismatches += _CompareDomain(
         reference, other, D::SolverFrames, "solver frames",
         [&](size_t i, size_t j) {
-            const TfSpan<const RigExecPointFrame> a =
-                reference.GetSolverFrames(i);
-            const TfSpan<const RigExecPointFrame> b = other.GetSolverFrames(j);
-            return a.size() == b.size() &&
-                   std::equal(a.begin(), a.end(), b.begin(), _SameFrame);
+            const size_t n = reference.GetSolverFrameCount(i);
+            if (n != other.GetSolverFrameCount(j))
+                return false;
+            for (size_t k = 0; k < n; ++k)
+                if (!_SameFrame(reference.GetSolverFrame(i, k),
+                                other.GetSolverFrame(j, k)))
+                    return false;
+            return true;
         },
         lines);
     // A field is equal iff it weights the same property with the same

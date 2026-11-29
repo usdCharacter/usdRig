@@ -58,9 +58,7 @@ template <> struct FrameDomainValue<rigExec::RigExecFrameDomain::SolverFrames> {
     using Type = std::vector<rigExec::RigExecPointFrame>;
     static Type Get(const rigExec::RigExecFrameReader &reader, size_t index)
     {
-        const TfSpan<const rigExec::RigExecPointFrame> frames =
-            reader.GetSolverFrames(index);
-        return Type(frames.begin(), frames.end());
+        return reader.CopySolverFrames(index);
     }
 };
 

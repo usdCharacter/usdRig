@@ -40,10 +40,6 @@ struct RigExecFrozenBindings {
     /// Copy of the evaluator's joint/solver binding map (compiled rig data the
     /// pose epilogue reads through a live pointer).
     std::map<SdfPath, std::vector<std::pair<SdfPath, int>>> jointSolverBinding;
-    /// Whether the live program had guide taps standing at freeze time.
-    /// The frozen epilogue replays the guide publication from the aggregates
-    /// when this and the context's guides flag are both set.
-    bool solverGuidesPresent = false;
     // Freeze-captured handle identities, plain data for the worker. A
     // worker must not dereference a USD handle -- not even IsValid or
     // GetPath, which reach composed specs and prim data -- so every handle

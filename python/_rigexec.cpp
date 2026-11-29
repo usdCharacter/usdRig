@@ -1307,12 +1307,11 @@ PYBIND11_MODULE(_rigexec, m)
         .def(
             "solver_frames",
             [](const _Frame &p, std::string path) {
-                TfSpan<const rigExec::RigExecPointFrame> frames;
+                std::vector<rigExec::RigExecPointFrame> frames;
                 if (!p.FindSolverFrames(SdfPath(path), &frames)) {
                     throw py::key_error("no solver frames for " + path);
                 }
-                return py::cast(std::vector<rigExec::RigExecPointFrame>(
-                    frames.begin(), frames.end()));
+                return py::cast(frames);
             },
             py::arg("path"))
 

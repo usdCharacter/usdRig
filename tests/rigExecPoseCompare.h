@@ -126,8 +126,8 @@ CompareDomain(int *failures, const char *what, const std::string &where,
 }
 
 inline bool
-SameSolverFrames(TfSpan<const rigExec::RigExecPointFrame> a,
-                 TfSpan<const rigExec::RigExecPointFrame> b)
+SameSolverFrames(const std::vector<rigExec::RigExecPointFrame> &a,
+                 const std::vector<rigExec::RigExecPointFrame> &b)
 {
     return a.size() == b.size() &&
            std::equal(a.begin(), a.end(), b.begin(), SameFrame);
@@ -184,8 +184,8 @@ CompareEveryMap(int *failures, const std::string &where,
                   });
     CompareDomain(failures, "solver frames", where, reference, baked,
                   RigExecFrameDomain::SolverFrames, [&](size_t a, size_t b) {
-                      return SameSolverFrames(reference.GetSolverFrames(a),
-                                              baked.GetSolverFrames(b));
+                      return SameSolverFrames(reference.CopySolverFrames(a),
+                                              baked.CopySolverFrames(b));
                   });
     CompareDomain(failures, "weight field", where, reference, baked,
                   RigExecFrameDomain::WeightField, [&](size_t a, size_t b) {
@@ -329,8 +329,8 @@ CheckHistoryIndependent(int *failures, const std::string &what,
     bool sameSolvers = first.GetCount(solvers) == second.GetCount(solvers);
     for (size_t i = 0; sameSolvers && i < first.GetCount(solvers); ++i)
         sameSolvers = first.GetPath(solvers, i) == second.GetPath(solvers, i) &&
-                      SameSolverFrames(first.GetSolverFrames(i),
-                                       second.GetSolverFrames(i));
+                      SameSolverFrames(first.CopySolverFrames(i),
+                                       second.CopySolverFrames(i));
     if (sameSolvers) {
         ++*failures;
         std::printf("FAIL %s: the two states publish the same solver "

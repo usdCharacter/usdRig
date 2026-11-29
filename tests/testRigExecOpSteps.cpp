@@ -2226,7 +2226,7 @@ TestKeyTable(const std::string &root)
             continue;
         const RigExecBakedProgramImpl &B =
             RigExecBakedProgramAccess::StepGraph(*evaluator.GetBakedProgram());
-        size_t published = 0, mapped = 0, firstArenas = 0;
+        size_t published = 0, mapped = 0, firstArenas = 0, solversServed = 0;
         RigExecFrameCache cache;
         for (const double t : {1.0, 2.0, 3.0}) {
             const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(t));
@@ -2332,7 +2332,35 @@ TestKeyTable(const std::string &root)
                 }
             }
             CHECK(pose.jointFramesBase.empty() &&
-                  pose.jointFramesFinal.empty());
+                  pose.jointFramesFinal.empty() && pose.solverFrames.empty());
+            for (size_t i = 0; i < frame.GetCount(D::SolverFrames); ++i) {
+                const SdfPath &path = frame.GetPath(D::SolverFrames, i);
+                int si = -1;
+                for (const auto &[solverPath, solver] : B.solverArrays)
+                    if (solverPath == path)
+                        si = solver;
+                CHECK(si >= 0);
+                if (si < 0)
+                    continue;
+                const RigExecBakedPublishedKey *solverKey =
+                    table.Find(D::SolverFrames, path);
+                if (solverKey && !solverKey->HostValue())
+                    ++solversServed;
+                const auto &want = B.aggregates[size_t(si)].frames;
+                bool same = frame.GetSolverFrameCount(i) == want.size();
+                for (size_t k = 0; same && k < want.size(); ++k) {
+                    const RigExecPointFrame got = frame.GetSolverFrame(i, k);
+                    same = got.flags == want[k].flags;
+                    for (size_t p = 0; p < 4; ++p)
+                        same = same && std::memcmp(got.points[p].data(),
+                                                   want[k].points[p].data(),
+                                                   3 * sizeof(double)) == 0;
+                }
+                if (!same)
+                    std::printf("FAIL %s t=%g: served solver %s differs\n",
+                                file, t, path.GetText());
+                CHECK(same);
+            }
             RigExecFrameCacheKey cacheKey;
             cacheKey.compiledRigSignature = 1;
             cacheKey.controlDigest = uint64_t(t);
@@ -2342,6 +2370,25 @@ TestKeyTable(const std::string &root)
             CHECK(cache.Lookup(cacheKey, &kept) && kept);
             if (kept) {
                 CHECK(!kept->Detached());
+                CHECK(kept->GetCount(D::SolverFrames) ==
+                      frame.GetCount(D::SolverFrames));
+                for (size_t i = 0; i < frame.GetCount(D::SolverFrames) &&
+                                   i < kept->GetCount(D::SolverFrames);
+                     ++i) {
+                    const std::vector<RigExecPointFrame> a =
+                        frame.CopySolverFrames(i);
+                    const std::vector<RigExecPointFrame> b =
+                        kept->CopySolverFrames(i);
+                    bool same = a.size() == b.size();
+                    for (size_t k = 0; same && k < a.size(); ++k) {
+                        same = a[k].flags == b[k].flags;
+                        for (size_t p = 0; p < 4; ++p)
+                            same = same && std::memcmp(a[k].points[p].data(),
+                                                       b[k].points[p].data(),
+                                                       3 * sizeof(double)) == 0;
+                    }
+                    CHECK(same);
+                }
                 for (const D domain :
                      {D::ControlFrame, D::JointFrameBase, D::JointFrameFinal}) {
                     CHECK(kept->GetCount(domain) == frame.GetCount(domain));
@@ -2377,8 +2424,9 @@ TestKeyTable(const std::string &root)
                             file, B.controlPaths.size(), served,
                             table.servedOutputs.size());
         }
-        std::printf("key table %s: %zu published, %zu from op outputs\n", file,
-                    published, mapped);
+        std::printf("key table %s: %zu published, %zu from op outputs, %zu "
+                    "solver frames served\n",
+                    file, published, mapped, solversServed);
         CHECK(published > 0 && mapped > 0);
     }
 }

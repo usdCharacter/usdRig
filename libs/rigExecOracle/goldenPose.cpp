@@ -321,7 +321,7 @@ RigExecOracleEncodeGoldenPose(const RigExecFrameReader &frame,
     for (size_t i = 0, n = frame.GetCount(D::SolverFrames); i < n; ++i)
         result.push_back({"solverFrames",
                           frame.GetPath(D::SolverFrames, i).GetString(),
-                          ArrayBits(frame.GetSolverFrames(i), "frame",
+                          ArrayBits(frame.CopySolverFrames(i), "frame",
                                     [](const RigExecPointFrame &v) {
                                         return FrameBits(v);
                                     })});

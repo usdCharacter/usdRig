@@ -4834,21 +4834,6 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
         RigExecBakedPresentSpaceMatches(B, pose);
     }
 
-    // Observational solver guides: the published array is the aggregate the
-    // walk produced. Read from the aggregates HERE, under the
-    // runtime toggle, rather than cached in a step: either half of the toggle
-    // can move without the compiled rig moving.
-    if (*B.solverGuidesEnabled) {
-        pose->solverFrames.reserve(B.solverPublishOrder.size());
-        for (const int index : B.solverPublishOrder) {
-            const auto &[solverPath, si] = B.solverArrays[size_t(index)];
-            if (!aliveSolver[size_t(si)])
-                continue;
-            RigExecBakedEmplace(&pose->solverFrames, B.solverArraysAscending,
-                                solverPath, B.aggregates[size_t(si)].frames);
-        }
-    }
-
     // Preserve diagnostic publication order: interpolators follow joint,
     // control and guide publications and precede geometry diagnostics.
     RigExecBakedAppendStepLines(&B, RigExecBakedStepLines::Interpolator,

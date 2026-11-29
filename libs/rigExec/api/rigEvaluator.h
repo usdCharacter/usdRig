@@ -179,6 +179,8 @@ public:
     bool Find(RigExecFrameDomain domain, const SdfPath &path,
               size_t *index) const;
     RigExecPointFrame PointFrame(RigExecFrameDomain domain, size_t index) const;
+    size_t SolverFrameCount(size_t index) const;
+    RigExecPointFrame SolverFrame(size_t index, size_t frame) const;
     bool HoldsView() const;
     RigExecServedFrames Held() const;
 
@@ -189,6 +191,10 @@ private:
     RigExecFrameView _view;
     std::vector<RigExecPointFrame> _host;
     std::vector<RigExecPointFrame> _held;
+    std::vector<std::vector<RigExecPointFrame>> _hostSolvers;
+    std::vector<RigExecPointFrame> _heldSolverFrames;
+    std::vector<uint32_t> _heldSolverStart;
+    bool _solversOff = false;
 };
 
 /// One evaluated generation of a rig.

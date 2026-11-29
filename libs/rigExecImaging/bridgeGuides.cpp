@@ -542,20 +542,15 @@ RigExecBridgeGuides::_FillGuides(const RigExecGuideCall &call,
     for (size_t solver = 0; solver < solverCount; ++solver) {
         const SdfPath &solverPath =
             reader.GetPath(RigExecFrameDomain::SolverFrames, solver);
-        const TfSpan<const RigExecPointFrame> frames =
-            reader.GetSolverFrames(solver);
+        const size_t frames = reader.GetSolverFrameCount(solver);
         RigExecPublishedPrim &published = snapshot->prims[solverPath];
-        // An element has no prim of its own, but the SOLVER does, and it
-        // is already where the guide colour and opacity are read from --
-        // so the radius comes off it too, exactly as a joint's does. The
-        // schema default is 1.0, so a rig that authors nothing draws what
-        // it always drew.
         _GuideInputs &solverInputs = _GuideInputsFor(call, solverPath);
         const double authoredRadius =
             _GuideRadius(solverInputs, reader.GetTime());
         bool any = false;
-        for (const RigExecPointFrame &frame : frames) {
-            any = _AppendGuideFrame(frame, 0.0, authoredRadius,
+        for (size_t k = 0; k < frames; ++k) {
+            any = _AppendGuideFrame(reader.GetSolverFrame(solver, k), 0.0,
+                                    authoredRadius,
                                     /* useAimFallback = */ true,
                                     /* drawSphere = */ true, &published) ||
                   any;

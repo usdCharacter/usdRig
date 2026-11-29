@@ -1171,7 +1171,7 @@ RigExecFrameBytes(const RigExecFrameReader &frame)
     keyed(D::ProviderBaseTransform, sizeof(GfMatrix4d));
     for (size_t i = 0, n = frame.GetCount(D::SolverFrames); i < n; ++i) {
         total += sizeof(SdfPath) +
-                 frame.GetSolverFrames(i).size() * sizeof(RigExecPointFrame);
+                 frame.GetSolverFrameCount(i) * sizeof(RigExecPointFrame);
     }
     for (size_t i = 0, n = frame.GetCount(D::MovedProperty); i < n; ++i) {
         total += sizeof(SdfPath) + _VtValueBytes(frame.GetMovedValue(i));

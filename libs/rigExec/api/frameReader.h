@@ -262,9 +262,9 @@ public:
     /// JointMatrix, ProviderTransform, ProviderBaseTransform and WeightFrame.
     virtual GfMatrix4d GetMatrix(RigExecFrameDomain domain,
                                  size_t index) const = 0;
-    virtual TfSpan<const RigExecPointFrame>
-    GetSolverFrames(size_t index) const = 0;
-    /// The canonical points property a weight field weights.
+    virtual size_t GetSolverFrameCount(size_t index) const = 0;
+    virtual RigExecPointFrame GetSolverFrame(size_t index,
+                                             size_t frame) const = 0;
     virtual const SdfPath &GetWeightFieldTarget(size_t index) const = 0;
     virtual VtFloatArray GetWeightFieldWeights(size_t index) const = 0;
 
@@ -309,13 +309,21 @@ public:
         return true;
     }
 
+    std::vector<RigExecPointFrame> CopySolverFrames(size_t index) const
+    {
+        std::vector<RigExecPointFrame> frames(GetSolverFrameCount(index));
+        for (size_t k = 0; k < frames.size(); ++k)
+            frames[k] = GetSolverFrame(index, k);
+        return frames;
+    }
+
     bool FindSolverFrames(const SdfPath &path,
-                          TfSpan<const RigExecPointFrame> *frames) const
+                          std::vector<RigExecPointFrame> *frames) const
     {
         size_t index = 0;
         if (!FindIndex(RigExecFrameDomain::SolverFrames, path, &index))
             return false;
-        *frames = GetSolverFrames(index);
+        *frames = CopySolverFrames(index);
         return true;
     }
 
@@ -392,9 +400,13 @@ public:
     {
         return _frame->GetMatrix(domain, index);
     }
-    TfSpan<const RigExecPointFrame> GetSolverFrames(size_t index) const override
+    size_t GetSolverFrameCount(size_t index) const override
     {
-        return _frame->GetSolverFrames(index);
+        return _frame->GetSolverFrameCount(index);
+    }
+    RigExecPointFrame GetSolverFrame(size_t index, size_t frame) const override
+    {
+        return _frame->GetSolverFrame(index, frame);
     }
     const SdfPath &GetWeightFieldTarget(size_t index) const override
     {
