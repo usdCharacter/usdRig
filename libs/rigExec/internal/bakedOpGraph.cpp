@@ -1232,8 +1232,12 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
     callbacks.runBatch = [&](const uint32_t *ops, size_t count) {
         if (!RigExecBakedRunOpBatch(&B, ops, count, timing))
             return false;
-        for (size_t k = 0; k < count; ++k)
+        for (size_t k = 0; k < count; ++k) {
+            if (measuring)
+                B.steps[B.opGraph.ops[ops[k]].originalIndex].bodyEndNs =
+                    RigExecBakedNowNs();
             publish(ops[k]);
+        }
         if (!timing)
             return true;
         const RigExecBakedStep &head =
