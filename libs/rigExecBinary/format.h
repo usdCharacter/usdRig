@@ -499,10 +499,7 @@ inline constexpr uint8_t RigExecWireConstraintRadialBlend =
 inline constexpr uint8_t RigExecWireConstraintPreserveJointOrientation =
     uint8_t(fb::ConstraintFlags::PreserveJointOrientation);
 
-/// The format version every writer writes and the only one Open reads; every
-/// change to rigexec.fbs or to what its records mean bumps it. A file of
-/// another version is refused and must be baked again.
-inline constexpr uint32_t RigExecFormatVersion = 70;
+inline constexpr uint32_t RigExecFormatVersion = 71;
 
 /// Fields every Solver row carries before its kind-specific inputs, in
 /// registration order: the bake numbers them (serialize.cpp), the runtime

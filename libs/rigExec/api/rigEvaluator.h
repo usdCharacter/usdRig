@@ -200,7 +200,10 @@ private:
     std::vector<uint32_t> _heldSolverStart;
     std::vector<GfMatrix4d> _hostMatrices;
     std::vector<GfMatrix4d> _heldMatrices;
+    const std::vector<uint32_t> *_Omitted(RigExecFrameDomain domain) const;
+
     std::vector<uint32_t> _omittedJoints;
+    std::vector<uint32_t> _omittedXforms;
     bool _solversOff = false;
     bool _detached = false;
 };

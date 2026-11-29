@@ -16,6 +16,7 @@
 #include "rigExecBinary/format.h"
 #include "rigExecBuiltins/builtins.h"
 #include "rigExecEvalCore/opSteps.h"
+#include "rigExecMath/switchMathKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecRuntime/runtime.h"
@@ -25,6 +26,7 @@
 #include "rigExecOps/property/mathOps.h"
 #include "rigExecStdTypes/stdTypes.h"
 
+#include "pxr/base/gf/matrix3d.h"
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec3f.h"
 #include "pxr/base/plug/registry.h"
@@ -2206,7 +2208,8 @@ TestKeyTable(const std::string &root)
     for (const char *file :
          {"examples/biped/Biped_anim.usda", "examples/11_VolumeWeights.usda",
           "examples/03_IkFkBlendClamp.usda",
-          "tests/fixtures/volumeSkin/arm_3d.usda"}) {
+          "tests/fixtures/volumeSkin/arm_3d.usda",
+          "examples/10_AimXformTurret.usda"}) {
         const UsdStageRefPtr stage = UsdStage::Open(root + "/" + file);
         CHECK(stage);
         if (!stage)
@@ -2227,7 +2230,7 @@ TestKeyTable(const std::string &root)
         const RigExecBakedProgramImpl &B =
             RigExecBakedProgramAccess::StepGraph(*evaluator.GetBakedProgram());
         size_t published = 0, mapped = 0, firstArenas = 0, solversServed = 0,
-               placementsServed = 0, matricesServed = 0;
+               placementsServed = 0, matricesServed = 0, xformsServed = 0;
         RigExecFrameCache cache;
         for (const double t : {1.0, 2.0, 3.0}) {
             const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(t));
@@ -2387,6 +2390,34 @@ TestKeyTable(const std::string &root)
             }
             CHECK(frame.GetCount(D::JointMatrix) == matricesPublished);
             CHECK(pose.jointMatricesFinal.empty());
+            size_t xformsPublished = 0;
+            for (size_t k = 0; k < B.xformSlots.size(); ++k) {
+                const size_t slot = size_t(B.xformSlots[k]);
+                GfMatrix4d got(1.0);
+                const bool found =
+                    frame.FindMatrix(D::ProviderTransform, B.paths[slot], &got);
+                CHECK(found == (B.xformMatrixPublished[k] != 0));
+                if (!found)
+                    continue;
+                ++xformsPublished;
+                GfMatrix4d want(1.0);
+                CHECK(RigExecPointsToMatrixT<GfMatrix3d>(
+                    RigExecIdentityLandmarksT<GfVec3d>(),
+                    B.fin[B.finLast[slot]].points, &want));
+                const bool same = std::memcmp(got.data(), want.data(),
+                                              sizeof(GfMatrix4d)) == 0;
+                if (!same)
+                    std::printf("FAIL %s t=%g: served provider transform %s "
+                                "differs\n",
+                                file, t, B.paths[slot].GetText());
+                CHECK(same);
+                const RigExecBakedPublishedKey *xformKey =
+                    table.Find(D::ProviderTransform, B.paths[slot]);
+                if (xformKey && !xformKey->HostValue())
+                    ++xformsServed;
+            }
+            CHECK(frame.GetCount(D::ProviderTransform) == xformsPublished);
+            CHECK(pose.providerXforms.empty());
             for (size_t i = 0; i < frame.GetCount(D::WeightFrame); ++i) {
                 const SdfPath &path = frame.GetPath(D::WeightFrame, i);
                 size_t slot = B.paths.size();
@@ -2439,7 +2470,8 @@ TestKeyTable(const std::string &root)
                     }
                     CHECK(same);
                 }
-                for (const D domain : {D::WeightFrame, D::JointMatrix}) {
+                for (const D domain :
+                     {D::WeightFrame, D::JointMatrix, D::ProviderTransform}) {
                     CHECK(kept->GetCount(domain) == frame.GetCount(domain));
                     for (size_t i = 0; i < frame.GetCount(domain) &&
                                        i < kept->GetCount(domain);
@@ -2488,10 +2520,12 @@ TestKeyTable(const std::string &root)
         }
         std::printf("key table %s: %zu published, %zu from op outputs, %zu "
                     "solver frames served, %zu weight frames served, %zu joint "
-                    "matrices served\n",
+                    "matrices served, %zu provider transforms served\n",
                     file, published, mapped, solversServed, placementsServed,
-                    matricesServed);
+                    matricesServed, xformsServed);
         CHECK(published > 0 && mapped > 0);
+        if (std::strstr(file, "AimXformTurret"))
+            CHECK(xformsServed > 0);
         if (std::strstr(file, "Biped_anim") == nullptr ||
             B.controlPaths.empty())
             continue;

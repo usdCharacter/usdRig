@@ -341,6 +341,7 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     D.stampedSteps = src.stampedSteps;
     D.timedClusters = src.timedClusters;
     D.jointMatrixPublished = src.jointMatrixPublished;
+    D.xformMatrixPublished = src.xformMatrixPublished;
     D.chains = src.chains;
     // The chains' GPU ownership travels with them, so the mode does too;
     // the clone indexes its own derived steps at its first boundary.

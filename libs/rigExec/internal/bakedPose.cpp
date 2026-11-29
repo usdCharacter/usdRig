@@ -2883,20 +2883,14 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
         }
     }
 
-    // Final for every published joint, and the reads
-    // RigExecBakedForEachMatrixRead enumerates for every geometry revision.
-    // A ProviderMatrix step never gives the generation back --
-    // RigExecPointsToMatrix leaves the identity and says so -- so the one
-    // bail of this phase stays where it is, in the joint publication.
     B.needFinal.assign(size_t(N), 0);
     B.needBase.assign(size_t(N), 0);
     B.finalMatrix.assign(size_t(N), GfMatrix4d(1.0));
     B.baseMatrix.assign(size_t(N), GfMatrix4d(1.0));
-    for (const int slot : B.jointSlots) {
-        if (slot >= 0) {
-            B.needFinal[size_t(slot)] = 1;
-        }
-    }
+    for (const std::vector<int> *published : {&B.jointSlots, &B.xformSlots})
+        for (const int slot : *published)
+            if (slot >= 0 && slot < N)
+                B.needFinal[size_t(slot)] = 1;
     const auto needForRevision =
         [&B](const RigExecBakedProgramImpl::GeomRevision &revision) {
             RigExecBakedForEachMatrixRead(
@@ -4765,31 +4759,19 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
                  : "the joint keeps the frame " + *kept->second + " left"));
     }
 
-    // The plain Xformables a constraint targets, in slot (== path) order,
-    // between the fallback-joint lines above and the joint publication's
-    // "degenerate final frame" lines below: diagnostics are compared in order,
-    // so the position of this loop is part of the answer.
-    pose->providerXforms.reserve(B.xformSlots.size());
     pose->providerBaseXforms.reserve(B.xformSlots.size());
     for (size_t k = 0; k < B.xformSlots.size(); ++k) {
         const size_t slot = size_t(B.xformSlots[k]);
-        const RigExecPointFrame &frame = B.fin[size_t(B.finLast[slot])];
-        if (!RigExecBakedUsable(frame)) {
+        B.xformMatrixPublished[k] =
+            RigExecBakedUsable(B.fin[size_t(B.finLast[slot])]) ? 1 : 0;
+        if (!B.xformMatrixPublished[k]) {
             pose->diagnostics.push_back(
                 "constraint target " + (*B.pathTexts)[slot] +
                 " has an invalid final frame; transform omitted");
             continue;
         }
-        GfMatrix4d revised(1.0);
-        if (RigExecPointsToMatrix(RigExecIdentityLandmarks(), frame.points,
-                                  &revised)) {
-            // Slot order is path order and no slot is named twice, so both
-            // maps are filled strictly ascending from empty.
-            RigExecBakedEmplace(&pose->providerXforms, true, B.paths[slot],
-                                revised);
-            RigExecBakedEmplace(&pose->providerBaseXforms, true, B.paths[slot],
-                                B.xformBase[k]);
-        }
+        RigExecBakedEmplace(&pose->providerBaseXforms, true, B.paths[slot],
+                            B.xformBase[k]);
     }
 
     {

@@ -1154,12 +1154,9 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
     B.lastPosedAuthoredM = B.posedAuthoredM;
     B.lastRotOrder = B.rotOrder;
 
-    // The seed's two comparison buffers, sized once and never resized in a
-    // run. Their first-run values are never read: the first run of a program
-    // dirties every pose cluster outright, because it has nothing to compare
-    // against.
     B.xformBase.assign(B.xformSlots.size(), GfMatrix4d(1.0));
     B.lastXformBase.assign(B.xformSlots.size(), GfMatrix4d(1.0));
+    B.xformMatrixPublished.assign(B.xformSlots.size(), 0);
     return true;
 }
 

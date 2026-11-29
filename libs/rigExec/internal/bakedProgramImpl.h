@@ -1858,10 +1858,8 @@ struct RigExecBakedProgramImpl {
         std::shared_ptr<const RigExecBakedKeyTable> keys;
     } epilogue;
 
-    /// Per joint, whether this run's final frame earned a published matrix.
-    /// Written by the diagnostic pass, read by the fill pass; sized at
-    /// Build, so the epilogue allocates nothing.
     std::vector<char> jointMatrixPublished;
+    std::vector<char> xformMatrixPublished;
 
     std::vector<GeomChain> chains;
 

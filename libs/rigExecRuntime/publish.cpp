@@ -283,11 +283,9 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
                        program->TextOrEmpty(kept->second) + " left"));
     }
 
-    // Plain Xformables a constraint targets, in slot order.
     for (size_t k = 0; k < meta.xformSlots.size(); ++k) {
         const size_t slot = size_t(meta.xformSlots[k]);
-        const RrPointFrame &frame = store.fin[size_t(store.finLast[slot])];
-        if (!RrFrameUsable(frame)) {
+        if (!RrFrameUsable(store.fin[size_t(store.finLast[slot])])) {
             store.providerXforms.erase(meta.paths[slot]);
             store.providerBaseXforms.erase(meta.paths[slot]);
             poseDiagnostics->push_back(
@@ -295,15 +293,8 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
                 " has an invalid final frame; transform omitted");
             continue;
         }
-        RrMat4d revised;
-        revised.SetIdentity();
-        if (RrPointsToMatrix(RrIdentityLandmarks(), frame.points, &revised)) {
-            store.providerXforms[meta.paths[slot]] = revised;
-            store.providerBaseXforms[meta.paths[slot]] = store.xformBase[k];
-        } else {
-            store.providerXforms.erase(meta.paths[slot]);
-            store.providerBaseXforms.erase(meta.paths[slot]);
-        }
+        store.providerXforms[meta.paths[slot]] = store.finalMatrix[slot];
+        store.providerBaseXforms[meta.paths[slot]] = store.xformBase[k];
     }
 
     // Joint publication, decided first so a frame that cannot publish

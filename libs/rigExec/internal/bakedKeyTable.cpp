@@ -416,11 +416,14 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
     }
     auto &xforms = table->domains[size_t(D::ProviderTransform)];
     auto &xformBases = table->domains[size_t(D::ProviderBaseTransform)];
+    std::vector<std::pair<SdfPath, uint32_t>> xformMatrixSlots;
     for (const int slot : B.xformSlots) {
         if (slot < 0 || size_t(slot) >= B.paths.size())
             continue;
-        xforms.push_back(HostKey(B.paths[size_t(slot)]));
+        xforms.push_back(
+            VersionKey(B.paths[size_t(slot)], finalMatrices, size_t(slot)));
         xformBases.push_back(HostKey(B.paths[size_t(slot)]));
+        xformMatrixSlots.emplace_back(B.paths[size_t(slot)], uint32_t(slot));
     }
     std::vector<char> alive(B.solvers.size(), 0);
     for (const RigExecBakedStep &step : B.steps)
@@ -451,6 +454,8 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
     ServeSolvers(B, table.get());
     ServeMatrices(std::move(placedSlots), D::WeightFrame, table.get());
     ServeMatrices(std::move(jointMatrixSlots), D::JointMatrix, table.get());
+    ServeMatrices(std::move(xformMatrixSlots), D::ProviderTransform,
+                  table.get());
     Place(table.get());
     return table;
 }
@@ -461,24 +466,32 @@ RigExecServedFrames::Serves(RigExecFrameDomain domain) const
     return _table && _table->served[size_t(domain)];
 }
 
+const std::vector<uint32_t> *
+RigExecServedFrames::_Omitted(RigExecFrameDomain domain) const
+{
+    if (domain == D::JointMatrix)
+        return &_omittedJoints;
+    if (domain == D::ProviderTransform)
+        return &_omittedXforms;
+    return nullptr;
+}
+
 size_t
 RigExecServedFrames::Count(RigExecFrameDomain domain) const
 {
     if (domain == D::SolverFrames && _solversOff)
         return 0;
-    if (domain == D::JointMatrix)
-        return _table->Keys(domain).size() - _omittedJoints.size();
-    return _table->Keys(domain).size();
+    const std::vector<uint32_t> *omitted = _Omitted(domain);
+    return _table->Keys(domain).size() - (omitted ? omitted->size() : 0);
 }
 
 size_t
 RigExecServedFrames::_KeyIndex(RigExecFrameDomain domain, size_t index) const
 {
-    if (domain != D::JointMatrix)
-        return index;
-    for (const uint32_t omitted : _omittedJoints)
-        if (omitted <= index)
-            ++index;
+    if (const std::vector<uint32_t> *omitted = _Omitted(domain))
+        for (const uint32_t skipped : *omitted)
+            if (skipped <= index)
+                ++index;
     return index;
 }
 
@@ -498,12 +511,12 @@ RigExecServedFrames::Find(RigExecFrameDomain domain, const SdfPath &path,
     if (!key)
         return false;
     *index = size_t(key - _table->Keys(domain).data());
-    if (domain == D::JointMatrix) {
-        const auto after = std::lower_bound(
-            _omittedJoints.begin(), _omittedJoints.end(), uint32_t(*index));
-        if (after != _omittedJoints.end() && *after == *index)
+    if (const std::vector<uint32_t> *omitted = _Omitted(domain)) {
+        const auto after = std::lower_bound(omitted->begin(), omitted->end(),
+                                            uint32_t(*index));
+        if (after != omitted->end() && *after == *index)
             return false;
-        *index -= size_t(after - _omittedJoints.begin());
+        *index -= size_t(after - omitted->begin());
     }
     return true;
 }
@@ -615,6 +628,7 @@ RigExecServedFrames::Held() const
     }
     held._solversOff = _solversOff;
     held._omittedJoints = _omittedJoints;
+    held._omittedXforms = _omittedXforms;
     if (_table->served[size_t(D::SolverFrames)] && !_solversOff) {
         const size_t solvers = _table->Keys(D::SolverFrames).size();
         held._heldSolverStart.reserve(solvers + 1);
@@ -644,6 +658,7 @@ RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
     served->_heldMatrices.clear();
     served->_detached = false;
     served->_omittedJoints.clear();
+    served->_omittedXforms.clear();
     served->_solversOff = !B.solverGuidesEnabled || !*B.solverGuidesEnabled;
     if (!served->_table)
         return true;
@@ -654,22 +669,29 @@ RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
                                           : B.fin[read.version]);
     served->_hostMatrices.reserve(table.hostMatrices.size());
     for (const RigExecBakedHostMatrix &host : table.hostMatrices)
-        served->_hostMatrices.push_back(host.domain == D::JointMatrix
-                                            ? B.finalMatrix[host.slot]
-                                            : B.volumePlacement[host.slot]);
+        served->_hostMatrices.push_back(host.domain == D::WeightFrame
+                                            ? B.volumePlacement[host.slot]
+                                            : B.finalMatrix[host.slot]);
+    const auto omit = [&table](D domain, const SdfPath &path,
+                               std::vector<uint32_t> *omitted) {
+        if (const RigExecBakedPublishedKey *key = table.Find(domain, path))
+            omitted->push_back(uint32_t(key - table.Keys(domain).data()));
+    };
     for (size_t k = 0;
-         k < B.jointMatrixPublished.size() && k < B.jointPaths.size(); ++k) {
-        if (B.jointMatrixPublished[k])
-            continue;
-        if (const RigExecBakedPublishedKey *key =
-                table.Find(D::JointMatrix, B.jointPaths[k]))
-            served->_omittedJoints.push_back(
-                uint32_t(key - table.Keys(D::JointMatrix).data()));
+         k < B.jointMatrixPublished.size() && k < B.jointPaths.size(); ++k)
+        if (!B.jointMatrixPublished[k])
+            omit(D::JointMatrix, B.jointPaths[k], &served->_omittedJoints);
+    for (size_t k = 0;
+         k < B.xformMatrixPublished.size() && k < B.xformSlots.size(); ++k)
+        if (!B.xformMatrixPublished[k] && B.xformSlots[k] >= 0)
+            omit(D::ProviderTransform, B.paths[size_t(B.xformSlots[k])],
+                 &served->_omittedXforms);
+    for (std::vector<uint32_t> *omitted :
+         {&served->_omittedJoints, &served->_omittedXforms}) {
+        std::sort(omitted->begin(), omitted->end());
+        omitted->erase(std::unique(omitted->begin(), omitted->end()),
+                       omitted->end());
     }
-    std::sort(served->_omittedJoints.begin(), served->_omittedJoints.end());
-    served->_omittedJoints.erase(std::unique(served->_omittedJoints.begin(),
-                                             served->_omittedJoints.end()),
-                                 served->_omittedJoints.end());
     if (!served->_solversOff)
         for (const uint32_t solver : table.hostSolvers)
             served->_hostSolvers.push_back(B.aggregates[solver].frames);
