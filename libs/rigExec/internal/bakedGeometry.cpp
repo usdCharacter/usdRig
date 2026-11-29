@@ -3253,8 +3253,8 @@ void
 RigExecBakedRunOpChainPrologue(RigExecBakedProgramImpl *program,
                                RigExecBakedStep *step, bool skip)
 {
-    // EvalCore's one ChainInputs body and skip (rigExecEvalCore/chain.h)
-    // over this adapter's host, for each base the step writes.
+    // EvalCore's one chain-inputs body (rigExecEvalCore/chain.h) over this
+    // adapter's host, for each base the step writes.
     RigExecBakedProgramImpl &B = *program;
     if (std::none_of(step->writes.begin(), step->writes.end(),
                      [](const RigExecBakedSlotRange &write) {
@@ -3273,8 +3273,8 @@ RigExecBakedRunOpChainPrologue(RigExecBakedProgramImpl *program,
                 continue;
             }
             eval::RunChainInputsStep(
-                host, eval::StepRef{uint32_t(eval::StepKind::ChainInputs),
-                                    int32_t(c), -1, size_t(c)});
+                host,
+                eval::StepRef{uint32_t(step->kind), int32_t(c), -1, size_t(c)});
         }
     }
 }

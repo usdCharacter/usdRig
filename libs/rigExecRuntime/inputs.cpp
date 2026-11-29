@@ -1312,9 +1312,7 @@ RrEffectiveInputMemo(const RrProgram *program, uint32_t stepIndex,
                 eval::OpSpaceOutputTarget(output->target))
                 return true;
     switch (step.kind) {
-    case RigExecWireStepKind::ChainStatus:
     case RigExecWireStepKind::OpChainTail:
-    case RigExecWireStepKind::ChainInputs:
     case RigExecWireStepKind::OpNode:
     case RigExecWireStepKind::OpChainHead:
     case RigExecWireStepKind::OpChainRange:

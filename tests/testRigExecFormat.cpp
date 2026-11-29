@@ -1202,7 +1202,7 @@ _RegionBegin(const RigExecWireFile &f)
     size_t n = 0;
     while (n < f.steps.size() &&
            (f.steps[n].isHead || _IsAvarStep(f, f.steps[n]) ||
-            f.steps[n].kind == fb::StepKind::ChainInputs))
+            f.steps[n].kind == fb::StepKind::OpChainTail))
         ++n;
     return n;
 }
@@ -1330,10 +1330,11 @@ _AddFixtureHeads(RigExecWireFile &f)
             continue;
         heads.push_back(_AvarStep(f, uint32_t(slot)));
     }
-    // ChainBase is produced from the actual sampled ChainInput source.
+    // ChainBase is produced from the actual sampled ChainInput source, as
+    // the tail of a chain with no revision samples it.
     for (size_t chain = 0; chain < f.geometry->chains.size(); ++chain) {
         fb::RigExecWireStep input;
-        input.kind = fb::StepKind::ChainInputs;
+        input.kind = fb::StepKind::OpChainTail;
         input.object = int32_t(chain);
         input.reads = {fb::SlotRange(fb::SlotDomain::ChainInput,
                                      uint32_t(chain), uint32_t(chain + 1))};
@@ -3249,9 +3250,6 @@ TestStepLabels()
     });
     label("OpNode /Rig/Ctl base", [](RigExecWireFile &f) {
         _RegionStep(f, 0) = _SpaceStep(f, "ProviderMatrix", 21, 0);
-    });
-    label("ChainStatus /Rig/Mesh.points", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::ChainStatus;
     });
     // A frame record names its provider and the writer it records after;
     // an object past the records and a provider past the slots keep their

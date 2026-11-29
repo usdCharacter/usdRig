@@ -916,12 +916,10 @@ _SynthCompileGraph(fb::RigExecWireFile *file, std::string *error,
     for (size_t c = 0; c < file->geometry->chains.size(); ++c) {
         const auto owner =
             RigExecFormatPathText(*file, file->geometry->chains[c].target);
-        add(K::ChainInputs, int(c), -1, owner);
+        add(K::OpChainTail, int(c), -1, owner);
         file->steps.back().reads = {one(D::ChainInput, uint32_t(c))};
-        file->steps.back().writes = {one(D::ChainBase, uint32_t(c))};
-        add(K::ChainStatus, int(c), -1, owner);
-        file->steps.back().reads = {one(D::ChainBase, uint32_t(c))};
-        file->steps.back().writes = {one(D::ChainPoints, uint32_t(c))};
+        file->steps.back().writes = {one(D::ChainBase, uint32_t(c)),
+                                     one(D::ChainPoints, uint32_t(c))};
     }
     std::vector<int64_t> packetNode(file->geometry->weightObjects.size(), -1);
     for (size_t i = 0; i < packetNode.size(); ++i)
@@ -1070,7 +1068,7 @@ _SynthCompileGraph(fb::RigExecWireFile *file, std::string *error,
         const auto &step = file->steps[i];
         if (!step.writes.empty() && step.writes[0].domain() == D::Avars)
             cones.avarCluster[step.writes[0].begin()] = step.cluster;
-        if (step.kind == K::ChainInputs)
+        if (step.kind == K::OpChainTail)
             cones.chainBaseClusters[size_t(step.object)].v.push_back(
                 step.cluster);
     }

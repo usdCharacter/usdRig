@@ -8570,7 +8570,7 @@ private:
     }
 
     /// Whether step \p step samples chain \p c's base: reads its input and
-    /// writes ChainBase, as an op step running ChainInputs' body does.
+    /// writes ChainBase, as an op step running the chain-inputs body does.
     bool _SamplesBase(size_t step, uint32_t c)
     {
         for (const fb::SlotRange &range : _f.steps[step].writes)
@@ -9846,10 +9846,6 @@ const char *
 _StepKindName(fb::StepKind kind)
 {
     switch (kind) {
-    case fb::StepKind::ChainStatus:
-        return "ChainStatus";
-    case fb::StepKind::ChainInputs:
-        return "ChainInputs";
     case fb::StepKind::OpNode:
         return "OpNode";
     case fb::StepKind::OpChainHead:
@@ -10065,7 +10061,6 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
             return false;
         *out = "op chain " + std::to_string(object);
         return true;
-    case fb::StepKind::ChainStatus:
     case fb::StepKind::OpChainTail:
         if (!geometry || !_Has(geometry->chains, object)) {
             return false;

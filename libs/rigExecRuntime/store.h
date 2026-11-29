@@ -327,9 +327,8 @@ struct RrRevisionPublish {
     uint32_t target = 0;
 };
 
-// One chain's publish row: the deformed points the chain's OpChainTail (or
-// a chain with no revision's ChainStatus) left, or nothing when the chain
-// has no base this run.
+// One chain's publish row: the deformed points the chain's OpChainTail
+// left, or nothing when the chain has no base this run.
 struct RrChainPublish {
     bool haveBase = false;
     uint32_t target = 0;
@@ -765,7 +764,7 @@ struct RrProgram {
     struct EpilogueIndex {
         /// Per solver, 1 where a Solve step publishes it.
         std::vector<char> aliveSolver;
-        /// The ChainStatus, OpChainTail, Derived and packet-writing head
+        /// The OpChainTail, Derived and packet-writing head
         /// steps, ascending.
         std::vector<uint32_t> geometrySteps;
         /// The steps holding diagnostics or head lines now.
@@ -1233,8 +1232,9 @@ bool RrLookUpWeightField(const RrProgram *program, const eval::OpLookup &lookup,
 bool RrStoreWeightField(RrProgram *program, const eval::OpHostOutput &output,
                         const void *value, std::string *error);
 void RrSkipChainStep(RrProgram *program, size_t step);
-/// The prologue of op chain head \p step: the ChainInputs body of each chain
-/// whose ChainBase it writes, run (\p skip false) or skipped.
+/// The prologue of op step \p step (a head, or the tail of a chain with no
+/// revision): the chain-inputs body of each chain whose ChainBase it
+/// writes, run (\p skip false) or skipped.
 bool RrRunOpChainPrologue(RrProgram *program, size_t step, bool skip,
                           std::string *error);
 

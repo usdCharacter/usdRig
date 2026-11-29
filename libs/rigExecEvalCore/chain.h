@@ -55,7 +55,7 @@ ChainPointCountText(size_t count, size_t compiled)
 /// (RigExecRevisionAcceptance and its playback twin).
 inline constexpr int kChainAcceptanceApplies = 1;
 
-/// A chain's base binding as ChainInputs reads it: the sampled base and
+/// A chain's base binding as the chain-inputs body reads it: the sampled base and
 /// its availability, the held base, and the publication state the step
 /// moves. Borrowed pointers into the adapter's chain; valid for the call.
 template <class Point, class BaseContainer, class ResultContainer>
@@ -85,7 +85,7 @@ template <class Point> struct FuseRevisionAccessT {
     uint32_t *rangeRefusals = nullptr;
 };
 
-/// The publication state ChainStatus reads and writes. Borrowed; valid
+/// The publication state the status sweep reads and writes. Borrowed; valid
 /// for the call.
 template <class Point> struct ChainStatusAccessT {
     bool *haveResult = nullptr;
@@ -247,7 +247,8 @@ ResolvePointsBody(const std::vector<Candidate> &candidates, bool finalRead,
     return false;
 }
 
-/// ChainInputs: bind the chain's sampled base. A chain with no base
+/// The chain-inputs body (an op chain head's prologue, or the tail of a
+/// chain with no revision): bind the chain's sampled base. A chain with no base
 /// leaves every revision step to answer Held, and publishes nothing.
 /// The size-change reset, the created/schedule accounting, the
 /// content-version rules and the base-group publication are shared;
@@ -376,7 +377,8 @@ RunRevisionFuseStep(Host &host, const StepRef &step)
     return {Outcome::Applied, kNoStepDetail};
 }
 
-/// ChainStatus: sweep the per-revision statuses and publish ChainPoints.
+/// The status sweep: sweep the per-revision statuses and publish
+/// ChainPoints.
 /// A chain cut into groups is re-gathered only when its group content
 /// ids moved; ids that still stand leave the published array in place,
 /// identity and all. Content version moves exactly when the bytes do.
@@ -442,7 +444,7 @@ RunChainStatusStep(Host &host, const StepRef &step)
 /// OpChainTail: the epilogue of a chain whose every revision runs as op
 /// chain members: each revision's join, in chain order, then the status
 /// sweep. It is the one writer of the chain's RevisionDone, ChainDirty and
-/// ChainPoints slots, as the joins and ChainStatus were.
+/// ChainPoints slots.
 template <class Host>
 StepResult
 RunOpChainTailStep(Host &host, const StepRef &step)
@@ -472,15 +474,6 @@ RunSkipGeometryStep(Host &host, const StepRef &step)
 {
     static_assert(IsBoundHost<Host>::value, "chain Host is not bound");
     switch (StepKind(step.kind)) {
-    case StepKind::ChainInputs: {
-        size_t chain = 0;
-        if (host.inputs().chainIndexForObject(step.object, &chain)) {
-            host.state().skipChainInputs(chain);
-        }
-        return;
-    }
-    case StepKind::ChainStatus:
-        return;
     case StepKind::OpChainTail: {
         size_t chain = 0;
         if (host.inputs().chainIndexForObject(step.object, &chain)) {

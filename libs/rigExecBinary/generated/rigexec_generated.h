@@ -1074,8 +1074,6 @@ inline const char *EnumNameSlotDomain(SlotDomain e) {
 /// RigExecBakedStepKind, in the same order; an ordinal with no name here is
 /// not a step kind.
 enum class StepKind : uint8_t {
-  ChainStatus = 16,
-  ChainInputs = 25,
   /// Format 36: File.op_graph's nodes as steps: one node that does not run
   /// in ranges, a range chain's head, and one (segment, vertex group) of
   /// a range chain (part = segment * groups + group).
@@ -1083,16 +1081,15 @@ enum class StepKind : uint8_t {
   OpChainHead = 31,
   OpChainRange = 32,
   /// The epilogue of a point chain whose every revision runs as op chain
-  /// members (object: the chain): its revisions' joins and its points.
+  /// members (object: the chain): its revisions' joins and its points; for
+  /// a chain with no revision, also its base.
   OpChainTail = 33,
-  MIN = ChainStatus,
+  MIN = OpNode,
   MAX = OpChainTail
 };
 
-inline const StepKind (&EnumValuesStepKind())[6] {
+inline const StepKind (&EnumValuesStepKind())[4] {
   static const StepKind values[] = {
-    StepKind::ChainStatus,
-    StepKind::ChainInputs,
     StepKind::OpNode,
     StepKind::OpChainHead,
     StepKind::OpChainRange,
@@ -1102,21 +1099,7 @@ inline const StepKind (&EnumValuesStepKind())[6] {
 }
 
 inline const char * const *EnumNamesStepKind() {
-  static const char * const names[19] = {
-    "ChainStatus",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "ChainInputs",
-    "",
-    "",
-    "",
-    "",
+  static const char * const names[5] = {
     "OpNode",
     "OpChainHead",
     "OpChainRange",
@@ -1127,8 +1110,8 @@ inline const char * const *EnumNamesStepKind() {
 }
 
 inline const char *EnumNameStepKind(StepKind e) {
-  if (::flatbuffers::IsOutRange(e, StepKind::ChainStatus, StepKind::OpChainTail)) return "";
-  const size_t index = static_cast<size_t>(e) - static_cast<size_t>(StepKind::ChainStatus);
+  if (::flatbuffers::IsOutRange(e, StepKind::OpNode, StepKind::OpChainTail)) return "";
+  const size_t index = static_cast<size_t>(e) - static_cast<size_t>(StepKind::OpNode);
   return EnumNamesStepKind()[index];
 }
 
@@ -27049,16 +27032,14 @@ inline const ::flatbuffers::TypeTable *StepKindTypeTable() {
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::StepKindTypeTable
   };
-  static const int64_t values[] = { 16, 25, 30, 31, 32, 33 };
+  static const int64_t values[] = { 30, 31, 32, 33 };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 6, type_codes, type_refs, nullptr, values, nullptr
+    ::flatbuffers::ST_ENUM, 4, type_codes, type_refs, nullptr, values, nullptr
   };
   return &tt;
 }

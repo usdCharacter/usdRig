@@ -38,10 +38,9 @@ CheckOrdinals()
                               RigExecBakedStepKindName(
                                   static_cast<RigExecBakedStepKind>(i))) == 0);
     }
-    CHECK(named == 6);
+    CHECK(named == 4);
     CHECK(eval::StepKindName(
               static_cast<eval::StepKind>(eval::StepKindCount))[0] == '\0');
-    CHECK(static_cast<uint8_t>(eval::StepKind::ChainInputs) == 25);
     CHECK(static_cast<uint8_t>(eval::StepKind::OpNode) == 30);
     CHECK(static_cast<uint8_t>(eval::StepKind::OpChainRange) == 32);
 }

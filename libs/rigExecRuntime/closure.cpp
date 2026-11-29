@@ -20,14 +20,11 @@ namespace {
 
 // Host registration is a runtime input, absent from the serialized domains.
 
-// A point chain's steps outside its op chains: its tail, or, for a chain
-// with no revision (only derived targets), its base and its points.
+// A point chain's step outside its op chains: its tail.
 bool
 _RrIsChainStep(RigExecWireStepKind kind)
 {
-    return kind == RigExecWireStepKind::OpChainTail ||
-           kind == RigExecWireStepKind::ChainInputs ||
-           kind == RigExecWireStepKind::ChainStatus;
+    return kind == RigExecWireStepKind::OpChainTail;
 }
 
 // A boolean environment knob as Open reads its others (RrGeoGetenvBool):
@@ -68,7 +65,8 @@ _RrIndexSkipEffects(RrProgram *p)
         const auto &step = (*p->steps)[p->opGraph.ops[c].originalIndex];
         const bool prologue =
             (step.kind == RigExecWireStepKind::OpChainHead ||
-             step.kind == RigExecWireStepKind::OpNode) &&
+             step.kind == RigExecWireStepKind::OpNode ||
+             step.kind == RigExecWireStepKind::OpChainTail) &&
             std::any_of(
                 step.writes.begin(), step.writes.end(), [](const auto &write) {
                     return write.domain() == RigExecWireSlotDomain::ChainBase;
@@ -1716,7 +1714,8 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
             if (_RrIsChainStep((*p->steps)[i].kind))
                 RrSkipChainStep(p, i);
             if ((*p->steps)[i].kind == RigExecWireStepKind::OpChainHead ||
-                (*p->steps)[i].kind == RigExecWireStepKind::OpNode)
+                (*p->steps)[i].kind == RigExecWireStepKind::OpNode ||
+                (*p->steps)[i].kind == RigExecWireStepKind::OpChainTail)
                 RrRunOpChainPrologue(p, i, true, nullptr);
         });
     };

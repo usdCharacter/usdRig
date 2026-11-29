@@ -821,9 +821,8 @@ RigExecRuntimeReader::_Reach(size_t index,
         if (step.object < 0)
             continue;
         const size_t object = size_t(step.object);
-        if ((step.kind == RigExecWireStepKind::ChainStatus ||
-             step.kind == RigExecWireStepKind::OpChainTail) &&
-            p.geometry && object < p.geometry->chains.size()) {
+        if (step.kind == RigExecWireStepKind::OpChainTail && p.geometry &&
+            object < p.geometry->chains.size()) {
             points.insert(p.TextOrEmpty(p.geometry->chains[object].target));
         } else if (const int64_t d = RrDerivedOf(&p, step);
                    d >= 0 && p.geometry &&

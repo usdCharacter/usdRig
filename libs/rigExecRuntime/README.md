@@ -22,8 +22,8 @@ The runtime pose and binary round-trip tests compare these results against the
 baked evaluator. Run the repository's build helper to build and run CTest.
 
 Every step a file holds is an op step -- an op node, an op chain's head,
-one of its range steps, or a point chain's tail -- or, for a point chain with
-no revision (only derived targets), its ChainInputs and ChainStatus. `opNodes.cpp` runs them over
+one of its range steps, or a point chain's tail, which samples the base of a
+chain with no revision (only derived targets). `opNodes.cpp` runs them over
 the op registry the host passes at `Open`. `geometry.cpp` is the point
 chains' host side: the head's base prologue, the revision and derived
 lookups its op members read (inputs, settings, Delta Mush, lattice, wire

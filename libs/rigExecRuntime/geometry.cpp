@@ -2708,24 +2708,21 @@ RrRunChainStep(RrProgram *program, size_t step, std::string *error)
     const RigExecWireDomainGeometry &geo = *program->geometry;
     const RigExecWireStepKind kind = wireStep.kind;
     const int object = wireStep.object;
-    if ((kind != RigExecWireStepKind::OpChainTail &&
-         kind != RigExecWireStepKind::ChainInputs &&
-         kind != RigExecWireStepKind::ChainStatus) ||
-        object < 0 || size_t(object) >= scratch->chains.size() ||
+    if (kind != RigExecWireStepKind::OpChainTail || object < 0 ||
+        size_t(object) >= scratch->chains.size() ||
         size_t(object) >= geo.chains.size()) {
         if (error) {
             *error = RrGeoStepLabel(program, step) + " names no chain";
         }
         return false;
     }
+    // A chain no revision moves has no head: its tail samples the base.
+    if (!RrRunOpChainPrologue(program, step, false, error))
+        return false;
     RrChainHost host(RrChainInputs{program, scratch},
                      RrChainState{program, scratch, step, error});
     const eval::StepRef ref{uint32_t(kind), object, wireStep.part, step};
-    const eval::StepResult result = kind == RigExecWireStepKind::ChainInputs
-                                        ? eval::RunChainInputsStep(host, ref)
-                                    : kind == RigExecWireStepKind::ChainStatus
-                                        ? eval::RunChainStatusStep(host, ref)
-                                        : eval::RunOpChainTailStep(host, ref);
+    const eval::StepResult result = eval::RunOpChainTailStep(host, ref);
     if (result.outcome != eval::Outcome::Invalid)
         return true;
     if (error && result.detail == eval::kChainDetailPointCount) {
@@ -2755,16 +2752,16 @@ RrRunOpChainPrologue(RrProgram *program, size_t step, bool skip,
             continue;
         for (uint32_t c = write.begin();
              c < write.end() && c < scratch->chains.size(); ++c) {
-            // EvalCore's one ChainInputs body and skip (rigExecEvalCore/
-            // chain.h) over this adapter's host.
+            // EvalCore's one chain-inputs body (rigExecEvalCore/chain.h)
+            // over this adapter's host.
             RrChainHost host(RrChainInputs{program, scratch},
                              RrChainState{program, scratch, step, error});
-            const eval::StepRef ref{uint32_t(RigExecWireStepKind::ChainInputs),
-                                    int32_t(c), -1, step};
             if (skip) {
-                eval::RunSkipGeometryStep(host, ref);
+                host.state().skipChainInputs(c);
                 continue;
             }
+            const eval::StepRef ref{uint32_t(wireStep.kind), int32_t(c), -1,
+                                    step};
             const eval::StepResult result = eval::RunChainInputsStep(host, ref);
             if (result.outcome != eval::Outcome::Invalid)
                 continue;
