@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <memory>
 
 namespace rigExec {
 
@@ -26,26 +27,14 @@ namespace {
 
 RigExecEvaluationObserverFactory gObserverFactory = nullptr;
 
-/// Destroys a program the evaluator has replaced, off this thread.
-///
-/// A retiring program is a large batch of frees -- every
-/// step, table, query and geometry buffer of a compiled rig -- and nothing waits on
-/// them: once the replacement exists, no frame, notice or tool can reach the
-/// old one again. So the destroy is detached rather than paid on the thread
-/// that is recompiling.
-///
-/// Two rules make that safe. The stage references go FIRST, here, so the
-/// detached delete can never be the one that drops a stage's last reference
-/// and tears it down on a worker; what remains (prims, attributes, queries,
-/// shared layouts) holds atomic refcounts and owns nothing of the stage. And
-/// the destroy touches nothing but the program: the evaluator pointers it
-/// carries are never followed by its destructor, so the evaluator may itself
-/// be gone by the time it runs. It owns no exec object either -- the guide
-/// taps it reads are the evaluator's -- so the single exec lane is not
-/// entered.
-///
-/// Inline where a task is not allowed: with parallel evaluation off, and
-/// inside a frozen run, whose thread must dispatch nothing.
+struct _ProgramRetirement {
+    mutable std::unique_ptr<RigExecBakedProgram> program;
+    void operator()() const
+    {
+        program.reset();
+    }
+};
+
 void
 _RetireBakedProgram(std::unique_ptr<RigExecBakedProgram> retiring)
 {
@@ -54,9 +43,7 @@ _RetireBakedProgram(std::unique_ptr<RigExecBakedProgram> retiring)
         return;
     }
     retiring->ReleaseStageReferences();
-    // A raw pointer, because a detached task is invoked through a const call
-    // operator and so cannot move out of a capture it owns.
-    WorkRunDetachedTask([program = retiring.release()] { delete program; });
+    WorkRunDetachedTask(_ProgramRetirement{std::move(retiring)});
 }
 
 } // namespace
