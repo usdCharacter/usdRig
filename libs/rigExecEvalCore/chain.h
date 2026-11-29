@@ -62,13 +62,9 @@ ChainPointCountText(size_t count, size_t compiled)
            std::to_string(compiled);
 }
 
-/// The op ordinals the chain bodies dispatch on, in wire order.
-inline constexpr int kChainOpSkin = int(fb::RevisionOp::Skin);
-
 /// Acceptance ordinals both front ends already spell
 /// (RigExecRevisionAcceptance and its playback twin).
 inline constexpr int kChainAcceptanceApplies = 1;
-inline constexpr int kChainAcceptanceDeferred = 2;
 
 /// A chain's base binding as ChainInputs reads it: the sampled base and
 /// its availability, the held base, and the publication state the step
@@ -93,17 +89,11 @@ struct ChainInputsAccessT {
 /// them. Borrowed; valid for the call.
 template <class Point> struct FuseRevisionAccessT {
     bool *ran = nullptr;
-    int *currentSource = nullptr;
-    std::vector<Point> *output = nullptr;
-    std::vector<Point> *stagingOutput = nullptr;
-    bool *stagingFresh = nullptr;
-    std::vector<Point> *passedPoints = nullptr;
     uint64_t *doneVersion = nullptr;
     std::vector<RigExecGroupState<Point>> *groups = nullptr;
     std::vector<RigExecGroupSource> *groupIds = nullptr;
     std::vector<char> *groupWritten = nullptr;
     uint32_t *rangeRefusals = nullptr;
-    size_t precedingCount = 0;
 };
 
 /// The publication state ChainStatus reads and writes. Borrowed; valid
@@ -121,51 +111,6 @@ inline bool
 PointsBitsEqualBody(const Point *a, size_t na, const Point *b, size_t nb)
 {
     return RigExecPointsBitsEqual(a, na, b, nb);
-}
-
-/// The moved-points copy, one definition: \p output takes \p staging's
-/// points, copying only the blocks whose bytes differ, and returns
-/// whether any did (a size change included).
-template <class Point>
-bool
-CopyMovedPointsBody(const std::vector<Point> &staging,
-                    std::vector<Point> *output)
-{
-    if (output->size() != staging.size()) {
-        output->assign(staging.begin(), staging.end());
-        return true;
-    }
-    constexpr size_t kBlock = 1024;
-    bool moved = false;
-    for (size_t begin = 0; begin < staging.size(); begin += kBlock) {
-        const size_t count = std::min(kBlock, staging.size() - begin);
-        if (std::memcmp(staging.data() + begin, output->data() + begin,
-                        count * sizeof(Point)) != 0) {
-            std::copy(staging.begin() + long(begin),
-                      staging.begin() + long(begin + count),
-                      output->begin() + long(begin));
-            moved = true;
-        }
-    }
-    return moved;
-}
-
-/// The whole-array skin a fuse runs when its partition went stale, one
-/// definition: the layout and envelope checks, then the host's whole
-/// skin range into \p fused.
-template <class Host>
-bool
-FuseWholeRevisionBody(Host &host, size_t chain, size_t revision,
-                      const typename Host::Math::Vec3f *points, size_t count,
-                      std::vector<typename Host::Math::Vec3f> *fused)
-{
-    if (!host.state().revisionLayoutUsableValue(chain, revision) ||
-        !host.state().revisionEnvelopeOkValue(chain, revision) ||
-        count != host.state().fusePrecedingCount(chain, revision)) {
-        return false;
-    }
-    fused->resize(count);
-    return host.state().skinWholeRange(chain, revision, points, count, fused);
 }
 
 /// Base-group publication, one definition: the chain base as groups,
@@ -374,18 +319,14 @@ RunChainInputsStep(Host &host, const StepRef &step)
     return {Outcome::Applied, kNoStepDetail};
 }
 
-/// RevisionFuse: the apply-or-pass-through decision, the RevisionOut
-/// publication and the sticky dirty bit. A Range revision joins its
-/// groups, a Whole revision fuses them, and a Legacy revision publishes
-/// its one array; a revision a cycle set aside passes the base through.
-/// Content versions move exactly when the published bytes or group ids
-/// do.
+/// A revision's join: the apply-or-pass-through decision and the
+/// publication of its groups' ids; a revision a cycle set aside passes the
+/// base through. Content versions move exactly when the group ids do.
 template <class Host>
 StepResult
 RunRevisionFuseStep(Host &host, const StepRef &step)
 {
     static_assert(IsBoundHost<Host>::value, "chain Host is not bound");
-    using Point = typename Host::Math::Vec3f;
     size_t chain = 0, revision = 0;
     if (!host.inputs().revisionIndexForObject(step.object, &chain, &revision)) {
         return {Outcome::Invalid, kChainDetailNoRevision};
@@ -397,260 +338,53 @@ RunRevisionFuseStep(Host &host, const StepRef &step)
         host.state().passSetAsideFuse(chain, revision);
         return {Outcome::Applied, kNoStepDetail};
     }
-    const bool skin = host.state().revisionIsSkin(chain, revision);
     const bool packetValid = host.state().fusePacketValid(chain, revision);
     host.state().emitFuseDiagnostic(chain, revision, packetValid);
-    if (host.state().revisionIsRangeRole(chain, revision)) {
-        auto access = host.state().fuseRevision(chain, revision);
-        host.state().setRevisionExecuted(chain, revision, true);
-        host.state().noteFuseExecuted(chain, revision);
-        const bool applied = RevisionAppliesBody(
-            packetValid, host.state().revisionStatusAllows(chain, revision),
-            host.state().revisionAcceptanceValue(chain, revision));
-        host.state().setFuseResultFromStatus(chain, revision);
-        if (!applied && host.state().revisionStatusAllows(chain, revision)) {
-            host.state().setFuseResultFailed(chain, revision);
-        }
-        bool moved = false;
-        if (access.groupIds && access.groups &&
-            access.groupIds->size() != access.groups->size()) {
-            access.groupIds->assign(access.groups->size(),
-                                    RigExecGroupSource());
-            moved = true;
-        }
-        uint32_t refusals = 0;
-        if (access.groupIds) {
-            for (size_t g = 0; g < access.groupIds->size(); ++g) {
-                if (access.groupWritten && g < access.groupWritten->size() &&
-                    (*access.groupWritten)[g] && access.groups &&
-                    g < access.groups->size() && applied &&
-                    !(*access.groups)[g].ok) {
-                    ++refusals;
-                }
-                const RigExecGroupSource source =
-                    host.state().fuseVersionSource(chain, revision + 1, g);
-                if ((*access.groupIds)[g] != source) {
-                    (*access.groupIds)[g] = source;
-                    moved = true;
-                }
-            }
-        }
-        if (access.rangeRefusals) {
-            *access.rangeRefusals = refusals;
-        }
-        if (moved && access.doneVersion) {
-            ++*access.doneVersion;
-        }
-        host.state().saveFuseLastStatus(chain, revision);
-        if (access.ran) {
-            *access.ran = true;
-        }
-        host.state().publishFuseState(chain, revision, step.object);
-        return {Outcome::Applied, kNoStepDetail};
+    auto access = host.state().fuseRevision(chain, revision);
+    host.state().setRevisionExecuted(chain, revision, true);
+    host.state().noteFuseExecuted(chain, revision);
+    const bool applied = RevisionAppliesBody(
+        packetValid, host.state().revisionStatusAllows(chain, revision),
+        host.state().revisionAcceptanceValue(chain, revision));
+    host.state().setFuseResultFromStatus(chain, revision);
+    if (!applied && host.state().revisionStatusAllows(chain, revision)) {
+        host.state().setFuseResultFailed(chain, revision);
     }
-    if (host.state().revisionIsWholeRole(chain, revision)) {
-        auto access = host.state().fuseRevision(chain, revision);
-        host.state().setRevisionExecuted(chain, revision, true);
-        host.state().noteFuseExecuted(chain, revision);
-        host.state().setFuseResultFromStatus(chain, revision);
-        const size_t groupCount = access.groups ? access.groups->size() : 0;
-        const size_t count = access.precedingCount;
-        const bool keyed = host.state().revisionChunkedValue(chain, revision);
-        bool applied = packetValid &&
-                       host.state().revisionStatusAllows(chain, revision) &&
-                       host.state().wholeFuseSized(chain, revision);
-        const bool whole =
-            applied && skin &&
-            host.state().revisionPartitionStaleValue(chain, revision);
-        std::vector<Point> fused;
-        if (whole) {
-            const Point *points = nullptr;
-            size_t enteringCount = 0;
-            host.state().enteringVersionPoints(chain, revision, &points,
-                                               &enteringCount);
-            applied = FuseWholeRevisionBody<Host>(host, chain, revision, points,
-                                                  enteringCount, &fused);
-        } else if (applied &&
-                   host.state().revisionAcceptanceValue(chain, revision) !=
-                       kChainAcceptanceDeferred) {
-            applied = host.state().revisionAcceptanceValue(chain, revision) ==
-                      kChainAcceptanceApplies;
-        } else if (applied) {
-            const size_t chunks =
-                host.state().revisionChunkCount(chain, revision);
-            for (size_t k = 0; k < chunks; ++k) {
-                if (!host.state().chunkHoldsAnswer(chain, revision, k)) {
-                    applied = false;
-                    break;
-                }
+    bool moved = false;
+    if (access.groupIds && access.groups &&
+        access.groupIds->size() != access.groups->size()) {
+        access.groupIds->assign(access.groups->size(), RigExecGroupSource());
+        moved = true;
+    }
+    uint32_t refusals = 0;
+    if (access.groupIds) {
+        for (size_t g = 0; g < access.groupIds->size(); ++g) {
+            if (access.groupWritten && g < access.groupWritten->size() &&
+                (*access.groupWritten)[g] && access.groups &&
+                g < access.groups->size() && applied &&
+                !(*access.groups)[g].ok) {
+                ++refusals;
             }
-        }
-        if (applied && keyed && !whole) {
-            for (size_t g = 0; g < groupCount; ++g) {
-                if (!host.state().chunkHoldsAnswer(chain, revision, g)) {
-                    applied = false;
-                    break;
-                }
-            }
-        }
-        if (applied && !whole && !keyed && access.stagingOutput &&
-            access.stagingOutput->size() != count) {
-            applied = false;
-        }
-        if (!applied && host.state().revisionStatusAllows(chain, revision)) {
-            host.state().setFuseResultFailed(chain, revision);
-        }
-        const std::vector<Point> *slices =
-            whole ? &fused : (keyed ? nullptr : access.stagingOutput);
-        bool moved = false;
-        if (access.groupIds && access.groupIds->size() != groupCount) {
-            access.groupIds->assign(groupCount, RigExecGroupSource());
-            moved = true;
-        }
-        for (size_t g = 0; g < groupCount; ++g) {
-            RigExecGroupState<Point> &state = (*access.groups)[g];
-            if (applied && !slices) {
-                RigExecPublishOwnGroup(&state, state.ownComputed);
-            } else if (applied) {
-                size_t begin = 0, end = 0;
-                host.state().groupRange(chain, revision, g, count, &begin,
-                                        &end);
-                const int k = RigExecGroupScratch(&state, end - begin);
-                std::vector<Point> &buffer = *state.own[size_t(k)];
-                std::copy(slices->begin() + long(begin),
-                          slices->begin() + long(end), buffer.begin());
-                RigExecPublishOwnGroup(&state, k);
-            } else {
-                RigExecGroupSource from;
-                const RigExecPointsRef<Point> &entering =
-                    host.state().enteringGroup(chain, revision, g, &from);
-                RigExecPublishPassedGroup(&state, entering, from);
-            }
-            RigExecGroupSource source;
-            source.slot = host.state().fuseGroupSlot(chain, revision, g);
-            source.version = state.version;
-            if (access.groupIds && (*access.groupIds)[g] != source) {
+            const RigExecGroupSource source =
+                host.state().fuseVersionSource(chain, revision + 1, g);
+            if ((*access.groupIds)[g] != source) {
                 (*access.groupIds)[g] = source;
                 moved = true;
             }
         }
-        if (moved && access.doneVersion) {
-            ++*access.doneVersion;
-        }
-        host.state().saveFuseLastStatus(chain, revision);
-        if (access.ran) {
-            *access.ran = true;
-        }
-        host.state().noteWholeFuseSource(chain, revision, int(revision));
-        host.state().publishFuseState(chain, revision, step.object);
-        return {Outcome::Applied, kNoStepDetail};
     }
-    {
-        auto access = host.state().fuseRevision(chain, revision);
-        host.state().setRevisionExecuted(chain, revision, true);
-        host.state().noteFuseExecuted(chain, revision);
-        const bool hadOwn = access.ran && *access.ran && access.currentSource &&
-                            *access.currentSource == int(revision);
-        bool moved = !(access.ran && *access.ran);
-        host.state().setFuseResultFromStatus(chain, revision);
-        bool applied =
-            packetValid && host.state().revisionStatusAllows(chain, revision);
-        const bool whole =
-            applied && skin &&
-            host.state().revisionPartitionStaleValue(chain, revision);
-        std::vector<Point> fused;
-        if (whole) {
-            const Point *points = nullptr;
-            size_t count = 0;
-            host.state().enteringVersionPoints(chain, revision, &points,
-                                               &count);
-            applied =
-                host.state().legacyWholeStagingOk(chain, revision, count) &&
-                FuseWholeRevisionBody<Host>(host, chain, revision, points,
-                                            count, &fused);
-        } else if (applied &&
-                   host.state().revisionAcceptanceValue(chain, revision) !=
-                       kChainAcceptanceDeferred) {
-            applied = host.state().revisionAcceptanceValue(chain, revision) ==
-                      kChainAcceptanceApplies;
-        } else if (applied) {
-            const size_t chunks =
-                host.state().revisionChunkCount(chain, revision);
-            for (size_t k = 0; k < chunks; ++k) {
-                if (!host.state().chunkOk(chain, revision, k)) {
-                    applied = false;
-                    break;
-                }
-            }
-        }
-        if (applied) {
-            if (host.state().revisionChunkedValue(chain, revision) || whole) {
-                const std::vector<Point> &result =
-                    whole ? fused : *access.stagingOutput;
-                if (!hadOwn) {
-                    moved = moved ||
-                            !PointsBitsEqualBody(result.data(), result.size(),
-                                                 access.passedPoints->data(),
-                                                 access.passedPoints->size());
-                }
-                const bool copied =
-                    CopyMovedPointsBody<Point>(result, access.output);
-                moved = moved || (hadOwn && copied);
-            } else if (access.stagingFresh && *access.stagingFresh) {
-                const std::vector<Point> &previous =
-                    hadOwn ? *access.output : *access.passedPoints;
-                moved = moved ||
-                        !PointsBitsEqualBody(access.stagingOutput->data(),
-                                             access.stagingOutput->size(),
-                                             previous.data(), previous.size());
-                access.output->swap(*access.stagingOutput);
-                access.stagingOutput->resize(access.output->size());
-                *access.stagingFresh = false;
-            } else if (!hadOwn) {
-                moved =
-                    moved || !PointsBitsEqualBody(access.output->data(),
-                                                  access.output->size(),
-                                                  access.passedPoints->data(),
-                                                  access.passedPoints->size());
-            }
-            if (access.currentSource) {
-                *access.currentSource = int(revision);
-            }
-        } else {
-            const Point *points = nullptr;
-            size_t count = 0;
-            host.state().enteringVersionPoints(chain, revision, &points,
-                                               &count);
-            const std::vector<Point> &previous =
-                hadOwn ? *access.output : *access.passedPoints;
-            const bool same = PointsBitsEqualBody(
-                points, count, previous.data(), previous.size());
-            moved = moved || !same;
-            if (hadOwn || !same) {
-                if (points) {
-                    access.passedPoints->assign(points, points + count);
-                } else {
-                    access.passedPoints->clear();
-                }
-            }
-            if (access.currentSource) {
-                *access.currentSource =
-                    host.state().precedingCurrentSource(chain, revision);
-            }
-            if (host.state().revisionStatusAllows(chain, revision)) {
-                host.state().setFuseResultFailed(chain, revision);
-            }
-        }
-        if (moved && access.doneVersion) {
-            ++*access.doneVersion;
-        }
-        host.state().saveFuseLastStatus(chain, revision);
-        if (access.ran) {
-            *access.ran = true;
-        }
-        host.state().publishFuseState(chain, revision, step.object);
-        return {Outcome::Applied, kNoStepDetail};
+    if (access.rangeRefusals) {
+        *access.rangeRefusals = refusals;
     }
+    if (moved && access.doneVersion) {
+        ++*access.doneVersion;
+    }
+    host.state().saveFuseLastStatus(chain, revision);
+    if (access.ran) {
+        *access.ran = true;
+    }
+    host.state().publishFuseState(chain, revision, step.object);
+    return {Outcome::Applied, kNoStepDetail};
 }
 
 /// ChainStatus: sweep the per-revision statuses and publish ChainPoints.

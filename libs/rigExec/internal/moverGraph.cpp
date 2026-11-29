@@ -237,41 +237,9 @@ RigExecRevisionKindToken(RigExecRevisionOp op)
 
 namespace {
 
-// EvalCore's skin bodies (rigExecEvalCore/skin.h) over the Gf numbers, as
-// in bakedGeometry.cpp's BakedSkinMath: the SIMD blend and narrowed rows
-// are the rigExecMath kernels, the split is the Gf dual-quat palette.
+// The Gf matrix type of eval::SkinTransformsAreUsable.
 struct _SkinMath {
-    using Vec3f = GfVec3f;
-    using Vec3d = GfVec3d;
     using Mat4 = GfMatrix4d;
-    using ScaledDualQuat = RigExecScaledDualQuat;
-    static Vec3f ToFloat(const Vec3d &v)
-    {
-        return Vec3f(v);
-    }
-    static Vec3d ToDouble(const Vec3f &v)
-    {
-        return Vec3d(v);
-    }
-    static void NarrowSkinRows(const Mat4 &t, float *rows)
-    {
-        RigExecNarrowSkinRows(t, rows);
-    }
-    static void
-    ApplyLinearBlendSkinSimd(const Vec3f *in, Vec3f *out,
-                             const eval::SkinLayoutViewT<_SkinMath> &part,
-                             const float *rows)
-    {
-        RigExecSkinLayout layout;
-        layout.transforms = part.transforms;
-        layout.transformCount = part.transformCount;
-        layout.indices = part.indices;
-        layout.weights = part.weights;
-        layout.indexCount = part.indexCount;
-        layout.elementSize = part.elementSize;
-        layout.pointCount = part.pointCount;
-        RigExecApplyLinearBlendSkinSimd(in, out, layout, rows);
-    }
 };
 
 // The packet as EvalCore's EnvelopePacketView: representation and range

@@ -754,17 +754,6 @@ RrGeoSource(int64_t slot, uint64_t version)
     return source;
 }
 
-// Points [begin, end) of group \p g at \p count points: the bake's bounds
-// clipped to the run's count, the last group running to it.
-void
-RrGeoGroupBounds(const RrGeometryScratch::Chain &chain, size_t g, size_t count,
-                 size_t *begin, size_t *end)
-{
-    const size_t groups = chain.groupBounds.size() - 1;
-    RigExecPointRangeAt(chain.groupBounds[g], chain.groupBounds[g + 1],
-                        g + 1 == groups, count, begin, end);
-}
-
 // Group \p g of version \p version of \p chain (0 the base; v what revision
 // v - 1 left; RigExecBakedGroupAt): the ref the last revision before
 // \p version that writes g published, and its content id in \p id when
@@ -1652,6 +1641,14 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
                 }
                 return false;
             }
+            // Every revision runs as op chain members, which Build gives the
+            // Range role; the chain tail's join knows no other.
+            if (!RigExecFormatIsRangeRevision(wire)) {
+                if (error) {
+                    *error = "geometry revision runs as no op chain";
+                }
+                return false;
+            }
             rev.chunked = RigExecFormatIsKeyedRevision(wire);
             rev.op = int(wire.op);
             rev.chunks.resize(wire.chunks.size());
@@ -2430,38 +2427,17 @@ struct RrChainState {
     {
         return RrGeoPointBitsEqual(a, b);
     }
-    bool revisionIsSkin(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).op == RrGeoOpSkin;
-    }
-    void groupRange(size_t chain, size_t, size_t g, size_t count, size_t *begin,
-                    size_t *end)
-    {
-        RrGeoGroupBounds(chainAt(chain), g, count, begin, end);
-    }
-    const RigExecPointsRef<RrVec3f> &enteringGroup(size_t chain,
-                                                   size_t revision, size_t g,
-                                                   RigExecGroupSource *from)
-    {
-        return RrGeoGroupAt(chainAt(chain), revision, g, from);
-    }
     eval::FuseRevisionAccessT<RrVec3f> fuseRevision(size_t chain,
                                                     size_t revision)
     {
         Revision &rev = revisionAt(chain, revision);
         eval::FuseRevisionAccessT<RrVec3f> access;
         access.ran = &rev.ran;
-        access.currentSource = &rev.currentSource;
-        access.output = &rev.output;
-        access.stagingOutput = &rev.stagingOutput;
-        access.stagingFresh = &rev.stagingFresh;
-        access.passedPoints = &rev.passedPoints;
         access.doneVersion = &rev.doneVersion;
         access.groups = &rev.groups;
         access.groupIds = &rev.groupIds;
         access.groupWritten = &rev.groupWritten;
         access.rangeRefusals = &rev.rangeRefusals;
-        access.precedingCount = rev.precedingCount;
         return access;
     }
     bool revisionRangeSetAside(size_t chain, size_t revision)
@@ -2500,14 +2476,6 @@ struct RrChainState {
             rev.passedPoints = c.lastBase;
         }
     }
-    bool revisionIsRangeRole(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).rangeRole;
-    }
-    bool revisionIsWholeRole(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).role == RrGeoRole::Whole;
-    }
     bool fusePacketValid(size_t chain, size_t revision)
     {
         Revision &rev = revisionAt(chain, revision);
@@ -2527,35 +2495,6 @@ struct RrChainState {
     int revisionAcceptanceValue(size_t chain, size_t revision)
     {
         return int(revisionAt(chain, revision).acceptance);
-    }
-    bool revisionChunkedValue(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).chunked;
-    }
-    // chain.h's whole-skin fuse arm runs on a stale partition, which no op
-    // revision has.
-    bool revisionPartitionStaleValue(size_t, size_t)
-    {
-        return false;
-    }
-    size_t revisionChunkCount(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).chunks.size();
-    }
-    bool chunkOk(size_t chain, size_t revision, size_t k)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        return k < rev.chunks.size() && rev.chunks[k].ok;
-    }
-    bool chunkHoldsAnswer(size_t chain, size_t revision, size_t k)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        if (rev.role == RrGeoRole::Whole && rev.chunked) {
-            return k < rev.groups.size() && rev.groups[k].ok &&
-                   rev.groups[k].ownComputed >= 0 && k < rev.chunks.size() &&
-                   rev.chunks[k].ok;
-        }
-        return k < rev.chunks.size() && rev.chunks[k].ok;
     }
     void setRevisionExecuted(size_t chain, size_t revision, bool value)
     {
@@ -2589,65 +2528,11 @@ struct RrChainState {
                 rev.resultStatus;
         }
     }
-    void noteWholeFuseSource(size_t chain, size_t revision, int source)
-    {
-        revisionAt(chain, revision).currentSource = source;
-    }
-    int precedingCurrentSource(size_t chain, size_t revision)
-    {
-        if (revision == 0) {
-            return -1;
-        }
-        return chainAt(chain).revisions[revision - 1].currentSource;
-    }
-    bool wholeFuseSized(size_t, size_t)
-    {
-        return true;
-    }
-    bool legacyWholeStagingOk(size_t, size_t, size_t)
-    {
-        return true;
-    }
-    int64_t fuseGroupSlot(size_t chain, size_t revision, size_t g)
-    {
-        return revisionAt(chain, revision).groupSlotBase + int64_t(g);
-    }
     RigExecGroupSource fuseVersionSource(size_t chain, size_t version, size_t g)
     {
         RigExecGroupSource source;
         RrGeoGroupAt(chainAt(chain), version, g, &source);
         return source;
-    }
-    void enteringVersionPoints(size_t chain, size_t version,
-                               const RrVec3f **points, size_t *count)
-    {
-        const std::vector<RrVec3f> *v =
-            RrGeoPointsVersion(chainAt(chain), version);
-        *points = v && !v->empty() ? v->data() : nullptr;
-        *count = v ? v->size() : 0;
-        if (v && v->empty()) {
-            *points = nullptr;
-        }
-        if (v && !v->empty()) {
-            *points = v->data();
-        }
-    }
-    bool revisionLayoutUsableValue(size_t, size_t)
-    {
-        return false;
-    }
-    bool revisionEnvelopeOkValue(size_t, size_t)
-    {
-        return false;
-    }
-    size_t fusePrecedingCount(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).precedingCount;
-    }
-    bool skinWholeRange(size_t, size_t, const RrVec3f *, size_t,
-                        std::vector<RrVec3f> *)
-    {
-        return false;
     }
     eval::ChainStatusAccessT<RrVec3f> chainStatus(size_t chain)
     {

@@ -13,7 +13,7 @@ same facts.
 | `kinds.h` / `kinds.cpp` | the step-kind ordinals, reused from the wire schema |
 | `host.h` | the compile-time host binding (`Math`, `Inputs`, `State`) and the adapter mapping each front end keeps |
 | `envelope.h` | blend-envelope, matrix-kernel and sparse-walk orchestration over the shared memo |
-| `skin.h` | skin acceptance, dispatch, blend composition and layout build |
+| `skin.h` | skin method code, packet view and the layout and matrix usability checks |
 | `chain.h` | an op chain's base sampling (`RunChainInputsStep`), its tail join (`RunOpChainTailStep`) and the paired skip switch |
 | `gate.h` | the one group-gate predicate over explicit enabled, proof and packet facts |
 | `closure.h` | the step run framing and admission policy both dispatchers run around their routing switch |

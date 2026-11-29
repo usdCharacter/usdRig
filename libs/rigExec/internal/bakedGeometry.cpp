@@ -2534,124 +2534,15 @@ PointsAt(const RigExecBakedProgramImpl::GeomChain &chain, size_t version,
 }
 
 bool
-SamePoints(const std::vector<GfVec3f> &a, const std::vector<GfVec3f> &b)
-{
-    return eval::PointsBitsEqualBody(a.data(), a.size(), b.data(), b.size());
-}
-
-bool
 SamePoints(const VtVec3fArray &a, const VtVec3fArray &b)
 {
     return eval::PointsBitsEqualBody(a.cdata(), a.size(), b.cdata(), b.size());
 }
 
-/// EvalCore's skin bodies (rigExecEvalCore/skin.h) over the core's Gf
-/// numbers: the SIMD blend and narrowed rows are the rigExecMath kernels,
-/// the split is the Gf dual-quaternion palette.
+/// The chain bodies' point type (rigExecEvalCore/chain.h).
 struct BakedSkinMath {
     using Vec3f = GfVec3f;
-    using Vec3d = GfVec3d;
-    using Mat4 = GfMatrix4d;
-    using ScaledDualQuat = RigExecScaledDualQuat;
-    static Vec3f ToFloat(const Vec3d &v)
-    {
-        return Vec3f(v);
-    }
-    static Vec3d ToDouble(const Vec3f &v)
-    {
-        return Vec3d(v);
-    }
-    static void NarrowSkinRows(const Mat4 &t, float *rows)
-    {
-        RigExecNarrowSkinRows(t, rows);
-    }
-    static void
-    ApplyLinearBlendSkinSimd(const Vec3f *in, Vec3f *out,
-                             const eval::SkinLayoutViewT<BakedSkinMath> &part,
-                             const float *rows)
-    {
-        RigExecSkinLayout layout;
-        layout.transforms = part.transforms;
-        layout.transformCount = part.transformCount;
-        layout.indices = part.indices;
-        layout.weights = part.weights;
-        layout.indexCount = part.indexCount;
-        layout.elementSize = part.elementSize;
-        layout.pointCount = part.pointCount;
-        RigExecApplyLinearBlendSkinSimd(in, out, layout, rows);
-    }
 };
-
-/// The packet as EvalCore's SkinPacketView: the method classified from
-/// its token, the layout arrays borrowed from the handle or the packet.
-eval::SkinPacketView
-BakedSkinPacket(const RigExecMoverParameters &p)
-{
-    eval::SkinPacketView v;
-    v.method = p.skinningMethod == _tokens->classicLinear
-                   ? eval::kSkinMethodClassicLinear
-                   : (p.skinningMethod == _tokens->dualQuaternion
-                          ? eval::kSkinMethodDualQuaternion
-                          : eval::kSkinMethodUnknown);
-    if (const RigExecSkinTopology *const topology = p.skinTopology.get()) {
-        v.hasTopology = true;
-        v.topologyValidated = topology->validated;
-        v.topologyInfluenceCount = topology->influenceCount;
-        v.topologyIndices = topology->indices.data();
-        v.topologyWeights = topology->weights.data();
-        v.topologyIndexCount = topology->indices.size();
-        v.topologyElementSize = topology->elementSize;
-    }
-    v.indices = p.skinIndices.data();
-    v.weights = p.skinWeights.data();
-    v.indexCount = p.skinIndices.size();
-    v.weightCount = p.skinWeights.size();
-    v.elementSize = p.skinElementSize;
-    return v;
-}
-
-/// The revision's own folded table, in the forms the kernels want it in.
-///
-/// What a chunk of a revision cut into ONE chunk skins against, and what the
-/// fuse falls back to when the partition no longer describes the layout. A
-/// chunked revision's chunks keep their own tables beside these and never
-/// read them; the fold writes them anyway, because they are part of the
-/// RevisionTransforms slot and the fuse may only READ that slot.
-eval::SkinTransformsViewT<BakedSkinMath>
-WholeTransformsView(RigExecBakedProgramImpl::GeomRevision *revision)
-{
-    return eval::SkinWholeTransforms<BakedSkinMath>(
-        revision->influences.data(), revision->influences.size(),
-        revision->rows.data(), !revision->rows.empty(),
-        revision->palette.data(), revision->palette.size());
-}
-
-/// One vertex range of a skin revision: seed the revision's own output buffer
-/// from the preceding points, deform in place, blend the envelope back.
-///
-/// The three pieces RigExecRunRevisionKernel performs for the whole array,
-/// performed over a range -- with every whole-array decision (the packet
-/// check, the layout validation, the envelope's resolution, the size check)
-/// already made by the steps that own them.
-///
-/// \p whole runs the full-range kernel instead, which is the same body
-/// inside the kernel's own parallel loop; a revision cut into one chunk uses
-/// it so that an unpartitioned mesh keeps the same threading.
-/// \p target is the buffer written, at the full count: staging for a chunk.
-bool
-SkinRange(RigExecBakedProgramImpl::GeomRevision *revision,
-          const GfVec3f *preceding,
-          const eval::SkinTransformsViewT<BakedSkinMath> &view, size_t begin,
-          size_t end, bool whole, bool useSimd, std::vector<GfVec3f> *target)
-{
-    // "Apply once", over the same range: the envelope was resolved at the
-    // full count by RevisionStatic, because resolving it is atomic over the
-    // whole array, and every array here is indexed absolutely.
-    return eval::SkinRange<BakedSkinMath>(
-        BakedSkinPacket(revision->parameters), revision->fullStrength,
-        revision->envelope.data(), preceding, view, begin, end, whole, useSimd,
-        !revision->parameters.skinTopology, RigExecGeometryRanges(), target);
-}
 
 /// The test capture (RigExecBakedProgramTesting::CapturePointReads): the
 /// binding's answer for \p binding as its reader took it this run.
@@ -2943,27 +2834,6 @@ PassBaseGroups(const RigExecBakedProgramImpl::GeomChain &chain,
     }
 }
 
-/// Speculative chunk \p g of the Whole keyed skin \p revision: group g
-/// of the entering version skinned against the chunk's own key-filled
-/// table into a buffer of the group's state, kept as its computed
-/// result (RigExecNoteComputedGroup) for the fuse to publish or
-/// discard. Like a Legacy keyed chunk it does not wait for the fold,
-/// and its `ok` is sticky across runs it sits out.
-
-/// Whether chunk \p k of a Whole or Legacy revision holds an answer: a keyed
-/// Whole skin's in its group state (with a computed result to publish), any
-/// other chunk's in the chunk.
-bool
-ChunkHoldsAnswer(const RigExecBakedProgramImpl::GeomRevision &revision,
-                 size_t k)
-{
-    if (revision.role == RigExecBakedRevisionRole::Whole && revision.chunked) {
-        return k < revision.groups.size() && revision.groups[k].ok &&
-               revision.groups[k].ownComputed >= 0;
-    }
-    return revision.chunks[k].ok;
-}
-
 } // namespace
 
 namespace {
@@ -3184,42 +3054,17 @@ struct BakedChainState {
     {
         return RigExecBakedHeadValueSame(VtValue(a), VtValue(b));
     }
-    bool revisionIsSkin(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).op == RigExecRevisionOp::Skin;
-    }
-    void groupRange(size_t chain, size_t, size_t g, size_t, size_t *begin,
-                    size_t *end)
-    {
-        Chain &c = chainAt(chain);
-        *begin = g < c.groupBounds.size() ? size_t(c.groupBounds[g]) : 0;
-        *end = g + 1 < c.groupBounds.size() ? size_t(c.groupBounds[g + 1]) : 0;
-    }
-    const RigExecPointsRef<GfVec3f> &enteringGroup(size_t chain,
-                                                   size_t revision, size_t g,
-                                                   RigExecGroupSource *from)
-    {
-        Chain &c = chainAt(chain);
-        *from = RigExecBakedGroupSourceAt(*B, int(chain), revision, g);
-        return RigExecBakedGroupAt(c, revision, g);
-    }
     eval::FuseRevisionAccessT<GfVec3f> fuseRevision(size_t chain,
                                                     size_t revision)
     {
         Revision &rev = revisionAt(chain, revision);
         eval::FuseRevisionAccessT<GfVec3f> access;
         access.ran = &rev.ran;
-        access.currentSource = &rev.currentSource;
-        access.output = &rev.output;
-        access.stagingOutput = &rev.stagingOutput;
-        access.stagingFresh = &rev.stagingFresh;
-        access.passedPoints = &rev.passedPoints;
         access.doneVersion = &rev.doneVersion;
         access.groups = &rev.groups;
         access.groupIds = &rev.groupIds;
         access.groupWritten = &rev.groupWritten;
         access.rangeRefusals = &rev.rangeRefusals;
-        access.precedingCount = rev.precedingCount;
         return access;
     }
     bool revisionRangeSetAside(size_t chain, size_t revision)
@@ -3229,16 +3074,6 @@ struct BakedChainState {
     void passSetAsideFuse(size_t chain, size_t revision)
     {
         PassBaseGroups(chainAt(chain), &revisionAt(chain, revision));
-    }
-    bool revisionIsRangeRole(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).role ==
-               RigExecBakedRevisionRole::Range;
-    }
-    bool revisionIsWholeRole(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).role ==
-               RigExecBakedRevisionRole::Whole;
     }
     bool fusePacketValid(size_t chain, size_t revision)
     {
@@ -3258,27 +3093,6 @@ struct BakedChainState {
     int revisionAcceptanceValue(size_t chain, size_t revision)
     {
         return int(revisionAt(chain, revision).acceptance);
-    }
-    bool revisionChunkedValue(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).chunked;
-    }
-    bool revisionPartitionStaleValue(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).partitionStale;
-    }
-    size_t revisionChunkCount(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).chunks.size();
-    }
-    bool chunkOk(size_t chain, size_t revision, size_t k)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        return k < rev.chunks.size() && rev.chunks[k].ok;
-    }
-    bool chunkHoldsAnswer(size_t chain, size_t revision, size_t k)
-    {
-        return ChunkHoldsAnswer(revisionAt(chain, revision), k);
     }
     void setRevisionExecuted(size_t chain, size_t revision, bool value)
     {
@@ -3305,82 +3119,9 @@ struct BakedChainState {
     void publishFuseState(size_t, size_t, int32_t)
     {
     }
-    void noteWholeFuseSource(size_t, size_t, int)
-    {
-    }
-    int precedingCurrentSource(size_t chain, size_t revision)
-    {
-        if (revision == 0) {
-            return -1;
-        }
-        return chainAt(chain).revisions[revision - 1].currentSource;
-    }
-    bool wholeFuseSized(size_t chain, size_t revision)
-    {
-        Chain &c = chainAt(chain);
-        Revision &rev = revisionAt(chain, revision);
-        const size_t count = rev.precedingCount;
-        return count == c.groupPointCount &&
-               c.groupBounds.size() == rev.groups.size() + 1 &&
-               (rev.chunked || rev.stagingOutput.size() == count);
-    }
-    bool legacyWholeStagingOk(size_t chain, size_t revision, size_t count)
-    {
-        return revisionAt(chain, revision).stagingOutput.size() == count;
-    }
-    int64_t fuseGroupSlot(size_t chain, size_t revision, size_t g)
-    {
-        return int64_t(RigExecBakedGroupSlot(
-            *B, B->chainRevisionBegin[chain] + int(revision), g));
-    }
     RigExecGroupSource fuseVersionSource(size_t chain, size_t version, size_t g)
     {
         return RigExecBakedGroupSourceAt(*B, int(chain), version, g);
-    }
-    void enteringVersionPoints(size_t chain, size_t version,
-                               const GfVec3f **points, size_t *count)
-    {
-        Chain &c = chainAt(chain);
-        if (version == 0 || c.groupBounds.size() < 2) {
-            PointsAt(c, version, points, count);
-            return;
-        }
-        std::vector<GfVec3f> *scratch = &versionScratch;
-        if (version - 1 < c.revisions.size()) {
-            scratch = &c.revisions[version - 1].wholeEntering;
-            if (version <= c.revisions.size() && version - 1 != version &&
-                version < c.revisions.size() + 1) {
-                // The fusing revision's own scratch, as the fuse held it.
-                const size_t fuseRevision =
-                    step->object >= 0 &&
-                            size_t(step->object) < B->revisionIndex.size()
-                        ? size_t(B->revisionIndex[size_t(step->object)].second)
-                        : version - 1;
-                if (fuseRevision < c.revisions.size()) {
-                    scratch = &c.revisions[fuseRevision].wholeEntering;
-                }
-            }
-        }
-        RigExecBakedVersionPoints(c, version, scratch, points, count);
-    }
-    bool revisionLayoutUsableValue(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).layoutUsable;
-    }
-    bool revisionEnvelopeOkValue(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).envelopeOk;
-    }
-    size_t fusePrecedingCount(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).precedingCount;
-    }
-    bool skinWholeRange(size_t chain, size_t revision, const GfVec3f *points,
-                        size_t count, std::vector<GfVec3f> *fused)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        return SkinRange(&rev, points, WholeTransformsView(&rev), 0, count,
-                         true, B->useSimd, fused);
     }
     eval::ChainStatusAccessT<GfVec3f> chainStatus(size_t chain)
     {

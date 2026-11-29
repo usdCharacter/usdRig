@@ -173,34 +173,6 @@ SparseEnvelopeIsUsable(const EnvelopePacketView &v, size_t count)
     return true;
 }
 
-/// The exact envelope blend over the point range [begin, end): each point
-/// blends its candidate back toward the preceding revision through the
-/// endpoint-exact rule (rigExecMath/envelope.h). Independent elements: a
-/// slice of the range is the same answer however it is split.
-template <class T>
-void
-BlendEnvelopeRange(const T *preceding, const float *envelope, size_t begin,
-                   size_t end, T *blended)
-{
-    for (size_t i = begin; i < end; ++i) {
-        blended[i] =
-            RigExecBlendEnvelope(preceding[i], blended[i], envelope[i]);
-    }
-}
-
-/// The blend over all \p count points, spread through the host's \p runner
-/// when it passes one; the serial loop is the runner's answer.
-template <class T>
-void
-BlendEnvelopeAll(const T *preceding, const float *envelope, size_t count,
-                 T *blended, const RigExecRangeRunner *runner = nullptr)
-{
-    RigExecRunRanges(
-        runner, count, RigExecGeometryGrainSize, [&](size_t begin, size_t end) {
-            BlendEnvelopeRange(preceding, envelope, begin, end, blended);
-        });
-}
-
 /// The matrix kernel over the point range [begin, end): the weighted-matrix
 /// rule p' = q + w (T q - q), the envelope read per point, or full weight
 /// when it is null. Reads \p in and writes \p pts, which may be the same
