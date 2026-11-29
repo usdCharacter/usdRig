@@ -72,38 +72,15 @@ MakeInputs(UsdTimeCode time,
     return inputs;
 }
 
-// An explicit external-read descriptor represents the synthetic time-dependent
-// source. Real weight envelopes use declared producers in the common graph.
-void
-AddVolatileReadStep(RigExecBakedProgramImpl *program, int cluster)
-{
-    program->walkSteps.emplace_back();
-    program->walkSteps.back().index = int(program->constraints.size());
-    program->constraints.emplace_back();
-    program->constraints.back().weightObject = SdfPath("/Weights/Envelope");
-    RigExecBakedOpOrigin origin;
-    origin.family = RigExecBakedOpFamily::Constraint;
-    origin.kind = RigExecBakedOpOriginKind::Constraint;
-    origin.object = int32_t(program->walkSteps.size() - 1);
-    RigExecBakedStep step;
-    step.kind = RigExecBakedStepKind::OpNode;
-    step.object = int(program->opNodeOrigins.size());
-    program->opNodeOrigins.push_back(origin);
-    step.cluster = cluster;
-    step.externalReads = true;
-    program->steps.push_back(std::move(step));
-}
-
 // Diamond plus tail plus isolate, closed by the real BuildCones:
 //   0 -> 1 -> 3 -> 4
 //   0 -> 2 -> 3
 //   5 (no edges)
 // cone[0]={0,1,2,3,4} cone[1]={1,3,4} cone[2]={2,3,4} cone[3]={3,4}
 // cone[4]={4} cone[5]={5}
-// With \p alwaysStep, one step reading outside the graph sits in cluster 4,
-// so the always-dirty set is {4}.
+// With \p alwaysDirty, the always-dirty set is {4}.
 RigExecBakedProgramImpl
-MakeDiamond(bool alwaysStep)
+MakeDiamond(bool alwaysDirty)
 {
     RigExecBakedProgramImpl program{};
     program.clustering.clusters.resize(6);
@@ -116,10 +93,9 @@ MakeDiamond(bool alwaysStep)
     edge(1, 3);
     edge(2, 3);
     edge(3, 4);
-    if (alwaysStep) {
-        AddVolatileReadStep(&program, 4);
-    }
     RigExecBakedBuildCones(&program);
+    if (alwaysDirty)
+        program.cones.always.Set(4);
     return program;
 }
 

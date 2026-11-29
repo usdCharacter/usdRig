@@ -1050,19 +1050,6 @@ struct RigExecBakedStep {
     /// Stable keys survive canonicalization and local SCC exclusion.
     std::vector<std::string> semanticPredecessorKeys;
 
-    // A step is a pure function of its declared reads with three exceptions,
-    // and every one of them is recorded here so that the dirty set can name
-    // it rather than the executor having to guess.
-    /// The step reads source slots or completed head outputs, so it can be
-    /// run before the dirty set is computed, every run, and compared by
-    /// VALUE. Heads themselves never participate in this source pass.
-    bool isSource = false;
-    /// The step reads outside the program at a point the graph cannot order
-    /// -- a packet assembled against the influence table, a derived target's
-    /// own inputs -- and is not a source because it has predecessors. Such a
-    /// step's cluster is dirty every run; its own value comparisons are what
-    /// keep the counters honest.
-    bool externalReads = false;
     /// The step reads a baked input whose value is a function of TIME, so a
     /// frame at a different time may hand it different numbers.
     bool varyingInputs = false;

@@ -3225,9 +3225,6 @@ def Xform "Asset"
     for (const int placement : placements) {
         CHECK(placement >= 0 && !B.cones.always.Test(placement));
     }
-    for (const RigExecBakedStep &step : B.steps) {
-        CHECK(!step.externalReads);
-    }
     const auto guideSlot = B.index.find(guide);
     CHECK(guideSlot != B.index.end());
     if (guideSlot == B.index.end()) {
@@ -10414,11 +10411,7 @@ TestFrozenPropertySkinLayoutRecovery()
             RigExecCancellationToken(), &heldReport);
         CHECK(heldReport.ran);
         CheckPosesBitIdentical("skin held detached", detached, held);
-        for (const auto &entry : heldReport.region) {
-            CHECK(entry.step < B.steps.size());
-            if (entry.step < B.steps.size())
-                CHECK(B.steps[entry.step].isSource);
-        }
+        CHECK(heldReport.region.empty());
         const auto heldLive = evaluator.Evaluate(UsdTimeCode(frame));
         CheckPosesBitIdentical("skin held live", live, heldLive);
         CHECK(reader->Execute(&error));
@@ -10504,13 +10497,7 @@ TestFrozenEnvelopeVolumesRecovery(const std::string &examples)
             RigExecCancellationToken(), &heldReport);
         CHECK(heldReport.ran);
         CheckPosesBitIdentical("held envelope volume", pose, held);
-        const auto &graph = rigExec::RigExecBakedProgramAccess::StepGraph(
-            *evaluator.GetBakedProgram());
-        for (const auto &entry : heldReport.region) {
-            CHECK(entry.step < graph.steps.size());
-            if (entry.step < graph.steps.size())
-                CHECK(graph.steps[entry.step].isSource);
-        }
+        CHECK(heldReport.region.empty());
     }
 }
 

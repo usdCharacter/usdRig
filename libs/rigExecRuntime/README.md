@@ -42,11 +42,10 @@ Plugin movers use revision opcode 16 and run as op chain members like any
 other op node: their op libraries come from the registry the host passes at
 `Open` ([op plugins](../../docs/concepts/external-movers.md#build-an-op-plugin)).
 
-Playback runs the steps in index order, source steps first, and never reads
-their edges. `Open` therefore refuses a file whose step graph that order does
-not satisfy: a predecessor at or after its step, predecessor and successor
-lists that disagree, or a source step that depends on a step outside the
-source pass. It also refuses a read of a slot that no step running before
+Playback runs the steps in index order and never reads their edges. `Open`
+therefore refuses a file whose step graph that order does not satisfy: a
+predecessor at or after its step, or predecessor and successor lists that
+disagree. It also refuses a read of a slot that no step running before
 the reader writes, except in the domains a run fills before any step (avars,
 property-chain results, chain bases and solver points), and a cluster graph
 that is not an acyclic quotient of the step graph. The retired `Snapshots`

@@ -39,7 +39,7 @@ struct RigExecOpAdapterState {
     std::vector<std::string> inputKeys, inputScratch;
     std::vector<std::string> sourceKeys, sourceScratch;
     std::vector<std::vector<uint32_t>> coveredPropertyInputs;
-    std::vector<std::vector<std::pair<uint32_t,uint32_t>>> coveredTypedInputs;
+    std::vector<std::vector<std::pair<uint32_t, uint32_t>>> coveredTypedInputs;
     std::vector<char> inputExact;
     /// Native retained pure bodies are candidates on their replacement compiled rig first run.
     std::vector<char> retainedFirst;
@@ -83,7 +83,8 @@ struct RigExecHeldSteps {
     }
     void Note(uint32_t step, bool holds)
     {
-        if ((holding[step] != 0) == holds) return;
+        if ((holding[step] != 0) == holds)
+            return;
         holding[step] = holds ? 1 : 0;
         if (holds) {
             ascending = ascending && (held.empty() || held.back() < step);
@@ -96,8 +97,10 @@ struct RigExecHeldSteps {
     const std::vector<uint32_t> &Ascending()
     {
         if (!ascending) {
-            held.erase(std::remove_if(held.begin(), held.end(),
-                [this](uint32_t step) { return !holding[step]; }), held.end());
+            held.erase(std::remove_if(
+                           held.begin(), held.end(),
+                           [this](uint32_t step) { return !holding[step]; }),
+                       held.end());
             std::sort(held.begin(), held.end());
             held.erase(std::unique(held.begin(), held.end()), held.end());
             ascending = true;
@@ -106,16 +109,21 @@ struct RigExecHeldSteps {
     }
 };
 
-inline RigExecValueId RigExecOpAddValue(RigExecOpAdapterState *, uint32_t, uint32_t);
+inline RigExecValueId RigExecOpAddValue(RigExecOpAdapterState *, uint32_t,
+                                        uint32_t);
 
 /// Preindex typed producers before binding any reads. Backends supply
 /// their domain descriptors; the compiler alone owns canonical ordering.
-template <class Step, class Domain, class Begin, class End, class Key, class Sampled>
-inline bool RigExecOpCompileAdapter(const std::vector<Step> &steps,
-    Domain domain, Begin begin, End end, Key key, Sampled sampled,
-    RigExecCompiledGraph *graph, RigExecOpAdapterState *state,
-    std::string *error, RigExecCyclePolicy cyclePolicy=RigExecCyclePolicy::Reject,
-    const std::function<const std::vector<std::string> &(uint32_t)> &semanticPredecessors = {},
+template <class Step, class Domain, class Begin, class End, class Key,
+          class Sampled>
+inline bool
+RigExecOpCompileAdapter(
+    const std::vector<Step> &steps, Domain domain, Begin begin, End end,
+    Key key, Sampled sampled, RigExecCompiledGraph *graph,
+    RigExecOpAdapterState *state, std::string *error,
+    RigExecCyclePolicy cyclePolicy = RigExecCyclePolicy::Reject,
+    const std::function<const std::vector<std::string> &(uint32_t)>
+        &semanticPredecessors = {},
     const RigExecOpExclusionProof *retainedExclusions = nullptr)
 {
     *state = RigExecOpAdapterState();
@@ -123,22 +131,29 @@ inline bool RigExecOpCompileAdapter(const std::vector<Step> &steps,
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> writers;
     std::vector<RigExecOpDescriptor> descriptors(steps.size());
     for (uint32_t i = 0; i < steps.size(); ++i) {
-        const auto &step = steps[i]; auto &op = descriptors[i];
-        op.key = key(step); op.kind = uint32_t(step.kind);
-        op.volatileInput = step.externalReads;
+        const auto &step = steps[i];
+        auto &op = descriptors[i];
+        op.key = key(step);
+        op.kind = uint32_t(step.kind);
         for (const auto &range : step.writes) {
             for (uint32_t slot = begin(range); slot < end(range); ++slot) {
                 const auto typed = std::make_pair(domain(range), slot);
-                const auto found = writers.emplace(typed,i);
+                const auto found = writers.emplace(typed, i);
                 if (!found.second && found.first->second != i) {
-                    if (error) *error = "multiple typed producers for domain " +
-                        std::to_string(typed.first) + " slot " + std::to_string(slot) +
-                        ": " + key(steps[found.first->second]) + " and " + key(step);
+                    if (error)
+                        *error = "multiple typed producers for domain " +
+                                 std::to_string(typed.first) + " slot " +
+                                 std::to_string(slot) + ": " +
+                                 key(steps[found.first->second]) + " and " +
+                                 key(step);
                     return false;
                 }
                 auto value = values.find(typed);
-                if (value == values.end()) value = values.emplace(typed,
-                    RigExecOpAddValue(state,typed.first,slot)).first;
+                if (value == values.end())
+                    value = values
+                                .emplace(typed, RigExecOpAddValue(
+                                                    state, typed.first, slot))
+                                .first;
                 op.writes.push_back(value->second);
             }
         }
@@ -154,8 +169,9 @@ inline bool RigExecOpCompileAdapter(const std::vector<Step> &steps,
             for (const auto &required : semanticPredecessors(i)) {
                 const auto found = byKey.find(required);
                 if (found == byKey.end()) {
-                    if (error) *error = "semantic predecessor has no descriptor: " +
-                        descriptors[i].key + " requires " + required;
+                    if (error)
+                        *error = "semantic predecessor has no descriptor: " +
+                                 descriptors[i].key + " requires " + required;
                     return false;
                 }
                 descriptors[i].predecessors.push_back(found->second);
@@ -165,61 +181,93 @@ inline bool RigExecOpCompileAdapter(const std::vector<Step> &steps,
         auto &op = descriptors[i];
         for (const auto &range : steps[i].reads) {
             for (uint32_t slot = begin(range); slot < end(range); ++slot) {
-                const auto typed = std::make_pair(domain(range),slot);
+                const auto typed = std::make_pair(domain(range), slot);
                 auto value = values.find(typed);
                 if (value == values.end()) {
-                    if (!sampled(typed.first,slot)) {
-                        if(error) *error="read has no producer or declared sampled source: "+
-                            key(steps[i])+" domain "+std::to_string(typed.first)+
-                            " slot "+std::to_string(slot);
+                    if (!sampled(typed.first, slot)) {
+                        if (error)
+                            *error = "read has no producer or declared sampled "
+                                     "source: " +
+                                     key(steps[i]) + " domain " +
+                                     std::to_string(typed.first) + " slot " +
+                                     std::to_string(slot);
                         return false;
                     }
-                    value = values.emplace(typed,RigExecOpAddValue(state,typed.first,slot)).first;
+                    value = values
+                                .emplace(typed, RigExecOpAddValue(
+                                                    state, typed.first, slot))
+                                .first;
                     state->leaves.push_back(value->second);
                 }
                 op.reads.push_back(value->second);
             }
         }
     }
-    state->compiled = RigExecCompileOpGraph(descriptors, state->leaves,
-        cyclePolicy, retainedExclusions, graph, error);
+    state->compiled =
+        RigExecCompileOpGraph(descriptors, state->leaves, cyclePolicy,
+                              retainedExclusions, graph, error);
     if (state->compiled) {
-        for(uint32_t i=0;i<descriptors.size();++i) if(graph->canonicalIndex[i]<0)
-            for(auto id:descriptors[i].writes) state->excludedValues.push_back(id);
-        state->leaves.insert(state->leaves.end(),state->excludedValues.begin(),state->excludedValues.end());
-        std::vector<RigExecValueId> order(state->values.size()), remap(state->values.size());
-        for (RigExecValueId i=0;i<order.size();++i) order[size_t(i)]=i;
-        std::sort(order.begin(),order.end(),[&](RigExecValueId a,RigExecValueId b) {
-            const auto &x=state->values[size_t(a)], &y=state->values[size_t(b)];
-            return std::make_pair(x.domain,x.slot)<std::make_pair(y.domain,y.slot);
-        });
-        std::vector<RigExecOpValueState> canonical; canonical.reserve(order.size());
-        for (RigExecValueId i=0;i<order.size();++i) {
-            remap[size_t(order[size_t(i)])]=i;
-            canonical.push_back(std::move(state->values[size_t(order[size_t(i)])]));
+        for (uint32_t i = 0; i < descriptors.size(); ++i)
+            if (graph->canonicalIndex[i] < 0)
+                for (auto id : descriptors[i].writes)
+                    state->excludedValues.push_back(id);
+        state->leaves.insert(state->leaves.end(), state->excludedValues.begin(),
+                             state->excludedValues.end());
+        std::vector<RigExecValueId> order(state->values.size()),
+            remap(state->values.size());
+        for (RigExecValueId i = 0; i < order.size(); ++i)
+            order[size_t(i)] = i;
+        std::sort(order.begin(), order.end(),
+                  [&](RigExecValueId a, RigExecValueId b) {
+                      const auto &x = state->values[size_t(a)],
+                                 &y = state->values[size_t(b)];
+                      return std::make_pair(x.domain, x.slot) <
+                             std::make_pair(y.domain, y.slot);
+                  });
+        std::vector<RigExecOpValueState> canonical;
+        canonical.reserve(order.size());
+        for (RigExecValueId i = 0; i < order.size(); ++i) {
+            remap[size_t(order[size_t(i)])] = i;
+            canonical.push_back(
+                std::move(state->values[size_t(order[size_t(i)])]));
         }
-        state->values=std::move(canonical);
-        for (auto &id:state->leaves) id=remap[size_t(id)];
-        for (auto &id:state->excludedValues) id=remap[size_t(id)];
-        std::sort(state->leaves.begin(),state->leaves.end());
-        state->leaves.erase(std::unique(state->leaves.begin(),state->leaves.end()),state->leaves.end());
+        state->values = std::move(canonical);
+        for (auto &id : state->leaves)
+            id = remap[size_t(id)];
+        for (auto &id : state->excludedValues)
+            id = remap[size_t(id)];
+        std::sort(state->leaves.begin(), state->leaves.end());
+        state->leaves.erase(
+            std::unique(state->leaves.begin(), state->leaves.end()),
+            state->leaves.end());
         graph->readers.clear();
-        for (uint32_t i=0;i<graph->ops.size();++i) {
-            auto &op=graph->ops[i];
-            for (auto &id:op.descriptor.reads) { id=remap[size_t(id)]; graph->readers[id].push_back(i); }
-            for (auto &id:op.descriptor.writes) id=remap[size_t(id)];
-            std::sort(op.descriptor.reads.begin(),op.descriptor.reads.end());
-            std::sort(op.descriptor.writes.begin(),op.descriptor.writes.end());
-            op.descriptor.reads.erase(std::unique(op.descriptor.reads.begin(),op.descriptor.reads.end()),op.descriptor.reads.end());
-            op.descriptor.writes.erase(std::unique(op.descriptor.writes.begin(),op.descriptor.writes.end()),op.descriptor.writes.end());
+        for (uint32_t i = 0; i < graph->ops.size(); ++i) {
+            auto &op = graph->ops[i];
+            for (auto &id : op.descriptor.reads) {
+                id = remap[size_t(id)];
+                graph->readers[id].push_back(i);
+            }
+            for (auto &id : op.descriptor.writes)
+                id = remap[size_t(id)];
+            std::sort(op.descriptor.reads.begin(), op.descriptor.reads.end());
+            std::sort(op.descriptor.writes.begin(), op.descriptor.writes.end());
+            op.descriptor.reads.erase(std::unique(op.descriptor.reads.begin(),
+                                                  op.descriptor.reads.end()),
+                                      op.descriptor.reads.end());
+            op.descriptor.writes.erase(std::unique(op.descriptor.writes.begin(),
+                                                   op.descriptor.writes.end()),
+                                       op.descriptor.writes.end());
         }
-        for (auto &entry:graph->readers) entry.second.erase(std::unique(entry.second.begin(),entry.second.end()),entry.second.end());
+        for (auto &entry : graph->readers)
+            entry.second.erase(
+                std::unique(entry.second.begin(), entry.second.end()),
+                entry.second.end());
     }
     return state->compiled;
 }
 
-inline RigExecValueId RigExecOpAddValue(RigExecOpAdapterState *state,
-    uint32_t domain, uint32_t slot)
+inline RigExecValueId
+RigExecOpAddValue(RigExecOpAdapterState *state, uint32_t domain, uint32_t slot)
 {
     const RigExecValueId id = state->values.size();
     state->values.push_back({domain, slot});
@@ -228,43 +276,55 @@ inline RigExecValueId RigExecOpAddValue(RigExecOpAdapterState *state,
 
 /// Serialize fields explicitly: object padding and container addresses are
 /// never part of a value's identity.
-template <class T> inline void RigExecOpKeyAppend(std::string *key, const T &v)
+template <class T>
+inline void
+RigExecOpKeyAppend(std::string *key, const T &v)
 {
     key->append(reinterpret_cast<const char *>(&v), sizeof(T));
 }
-inline void RigExecOpKeyAppend(std::string *key, const std::string &v)
+inline void
+RigExecOpKeyAppend(std::string *key, const std::string &v)
 {
-    RigExecOpKeyAppend(key, v.size()); key->append(v);
+    RigExecOpKeyAppend(key, v.size());
+    key->append(v);
 }
 /// Element types whose key bytes are exactly their object bytes: padding-free
 /// and trivially copyable, so a contiguous run of them keys with one append.
 /// Integers, float, double and std::array of them qualify here. A backend
 /// opts in its fixed-size vector and matrix types, asserting their size, in
 /// a header that every user of their keys includes.
-template <class T> struct RigExecOpKeyBulkElement : std::integral_constant<bool,
-    std::is_integral<T>::value || std::is_same<T, float>::value ||
-    std::is_same<T, double>::value> {};
-template <class T, size_t N> struct RigExecOpKeyBulkElement<std::array<T, N>>
-    : RigExecOpKeyBulkElement<T> {
+template <class T>
+struct RigExecOpKeyBulkElement
+    : std::integral_constant<bool, std::is_integral<T>::value ||
+                                       std::is_same<T, float>::value ||
+                                       std::is_same<T, double>::value> {};
+template <class T, size_t N>
+struct RigExecOpKeyBulkElement<std::array<T, N>> : RigExecOpKeyBulkElement<T> {
     static_assert(sizeof(std::array<T, N>) == N * sizeof(T),
                   "key runs need padding-free elements");
 };
 /// Containers whose elements are one contiguous array (std::vector<bool> is not).
-template <class C, class = void> struct RigExecOpKeyContiguous : std::false_type {};
-template <class C> struct RigExecOpKeyContiguous<C,
-    std::void_t<decltype(std::declval<const C &>().data())>>
+template <class C, class = void>
+struct RigExecOpKeyContiguous : std::false_type {};
+template <class C>
+struct RigExecOpKeyContiguous<
+    C, std::void_t<decltype(std::declval<const C &>().data())>>
     : std::is_same<decltype(std::declval<const C &>().data()),
                    const typename C::value_type *> {};
 /// Appends \p count elements as one run: the same bytes as appending each
 /// element's fields in memory order, signed zeros and NaN payloads included.
-template <class T> inline void RigExecOpKeyAppendRun(std::string *key,
-    const T *data, size_t count)
+template <class T>
+inline void
+RigExecOpKeyAppendRun(std::string *key, const T *data, size_t count)
 {
     static_assert(std::is_trivially_copyable<T>::value,
                   "key runs copy object bytes");
-    if (count) key->append(reinterpret_cast<const char *>(data), count * sizeof(T));
+    if (count)
+        key->append(reinterpret_cast<const char *>(data), count * sizeof(T));
 }
-template <class T> inline void RigExecOpKeyArray(std::string *key, const T &v)
+template <class T>
+inline void
+RigExecOpKeyArray(std::string *key, const T &v)
 {
     using Element = typename T::value_type;
     RigExecOpKeyAppend(key, v.size());
@@ -272,30 +332,42 @@ template <class T> inline void RigExecOpKeyArray(std::string *key, const T &v)
                   RigExecOpKeyContiguous<T>::value)
         RigExecOpKeyAppendRun(key, v.data(), v.size());
     else
-        for (const auto &item : v) RigExecOpKeyAppend(key, static_cast<const Element &>(item));
+        for (const auto &item : v)
+            RigExecOpKeyAppend(key, static_cast<const Element &>(item));
 }
 template <class T> struct RigExecOpKeyIsVector : std::false_type {};
-template <class T, class A> struct RigExecOpKeyIsVector<std::vector<T, A>> : std::true_type {};
+template <class T, class A>
+struct RigExecOpKeyIsVector<std::vector<T, A>> : std::true_type {};
 /// A provider value's payload. Vector alternatives key by count and
 /// contents, strings element by element; the variant index is the caller's.
-inline void RigExecOpKeyPlainValue(std::string *key, const RigExecProviderPlainValue &value)
+inline void
+RigExecOpKeyPlainValue(std::string *key, const RigExecProviderPlainValue &value)
 {
-    std::visit([&](const auto &v) {
-        using T = std::decay_t<decltype(v)>;
-        if constexpr (std::is_same<T, RigExecProviderPlainFrame>::value) {
-            RigExecOpKeyAppend(key, v.points); RigExecOpKeyAppend(key, v.flags);
-        } else if constexpr (RigExecOpKeyIsVector<T>::value) RigExecOpKeyArray(key, v);
-        else if constexpr (!std::is_same<T, std::monostate>::value) RigExecOpKeyAppend(key, v);
-    }, value);
+    std::visit(
+        [&](const auto &v) {
+            using T = std::decay_t<decltype(v)>;
+            if constexpr (std::is_same<T, RigExecProviderPlainFrame>::value) {
+                RigExecOpKeyAppend(key, v.points);
+                RigExecOpKeyAppend(key, v.flags);
+            } else if constexpr (RigExecOpKeyIsVector<T>::value)
+                RigExecOpKeyArray(key, v);
+            else if constexpr (!std::is_same<T, std::monostate>::value)
+                RigExecOpKeyAppend(key, v);
+        },
+        value);
 }
 
-template <class Sample> inline void RigExecOpPublishValue(
-    RigExecOpValueState *value, Sample sample)
+template <class Sample>
+inline void
+RigExecOpPublishValue(RigExecOpValueState *value, Sample sample)
 {
-    value->scratch.clear(); sample(value->domain, value->slot, &value->scratch);
+    value->scratch.clear();
+    sample(value->domain, value->slot, &value->scratch);
     value->changed = !value->initialized || value->scratch != value->key;
-    if (value->changed) ++value->revision;
-    value->key.swap(value->scratch); value->initialized = true;
+    if (value->changed)
+        ++value->revision;
+    value->key.swap(value->scratch);
+    value->initialized = true;
 }
 
 /// A fixed-size value's key on the stack: each field's object bytes, in the
@@ -307,29 +379,40 @@ template <size_t N> struct RigExecOpSmallKey {
     bool overflow = false;
     template <class T> void Append(const T &v)
     {
-        static_assert(std::is_trivially_copyable<T>::value, "key fields copy object bytes");
-        if (sizeof(T) > N - size) { overflow = true; return; }
-        std::memcpy(bytes + size, &v, sizeof(T)); size += sizeof(T);
+        static_assert(std::is_trivially_copyable<T>::value,
+                      "key fields copy object bytes");
+        if (sizeof(T) > N - size) {
+            overflow = true;
+            return;
+        }
+        std::memcpy(bytes + size, &v, sizeof(T));
+        size += sizeof(T);
     }
 };
 
 /// Publishes \p size key bytes compared in place against the stored key:
 /// the changed flag, revision and stored key RigExecOpPublishValue leaves
 /// when its sample writes exactly these bytes.
-inline void RigExecOpPublishKeyBytes(RigExecOpValueState *value,
-    const char *bytes, size_t size)
+inline void
+RigExecOpPublishKeyBytes(RigExecOpValueState *value, const char *bytes,
+                         size_t size)
 {
     value->changed = !value->initialized || value->key.size() != size ||
-        (size && std::memcmp(value->key.data(), bytes, size) != 0);
-    if (value->changed) { ++value->revision; value->key.assign(bytes, size); }
+                     (size && std::memcmp(value->key.data(), bytes, size) != 0);
+    if (value->changed) {
+        ++value->revision;
+        value->key.assign(bytes, size);
+    }
     value->initialized = true;
 }
 
 /// Clears every change flag at the start of a run. Only publication sets a
 /// flag, and the last run gathered each one it set into changedValues.
-inline void RigExecOpClearChanges(RigExecOpAdapterState *state)
+inline void
+RigExecOpClearChanges(RigExecOpAdapterState *state)
 {
-    for (RigExecValueId id : state->changedValues) state->values[size_t(id)].changed = 0;
+    for (RigExecValueId id : state->changedValues)
+        state->values[size_t(id)].changed = 0;
     state->changedValues.clear();
 }
 
@@ -337,18 +420,27 @@ inline void RigExecOpClearChanges(RigExecOpAdapterState *state)
 /// from its changed leaves and the writes of the ops that ran. With
 /// \p candidates (ascending; every op that ran is one), only those ops are
 /// visited; the output order is the same.
-inline void RigExecOpGatherChanges(RigExecOpAdapterState *state,
-    const RigExecCompiledGraph &graph, const std::vector<char> &ran,
-    const std::vector<uint32_t> *candidates = nullptr)
+inline void
+RigExecOpGatherChanges(RigExecOpAdapterState *state,
+                       const RigExecCompiledGraph &graph,
+                       const std::vector<char> &ran,
+                       const std::vector<uint32_t> *candidates = nullptr)
 {
-    state->changedValues.assign(state->changedLeaves.begin(), state->changedLeaves.end());
+    state->changedValues.assign(state->changedLeaves.begin(),
+                                state->changedLeaves.end());
     const auto gather = [&](size_t c) {
-        if (c >= graph.ops.size() || c >= ran.size() || !ran[c]) return;
+        if (c >= graph.ops.size() || c >= ran.size() || !ran[c])
+            return;
         for (RigExecValueId id : graph.ops[c].descriptor.writes)
-            if (state->values[size_t(id)].changed) state->changedValues.push_back(id);
+            if (state->values[size_t(id)].changed)
+                state->changedValues.push_back(id);
     };
-    if (candidates) for (uint32_t c : *candidates) gather(c);
-    else for (size_t c = 0; c < graph.ops.size() && c < ran.size(); ++c) gather(c);
+    if (candidates)
+        for (uint32_t c : *candidates)
+            gather(c);
+    else
+        for (size_t c = 0; c < graph.ops.size() && c < ran.size(); ++c)
+            gather(c);
 }
 
 } // namespace rigExec

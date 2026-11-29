@@ -1363,13 +1363,10 @@ RrGeoArrayReadSlots(const std::vector<RrPathRead> &table,
 // (RrInputsMarkTopology): its skin's joint indices, its mesh's face counts
 // and indices, and its driver curve's order and knots, live and at rest.
 void
-RrGeoMarkTopologySlots(RrProgram *program, const RigExecWireRevision &wire,
+RrGeoMarkTopologySlots(RrProgram *program,
                        const RrGeometryScratch::Revision &rev)
 {
     std::vector<uint32_t> slots;
-    if (wire.jointIndicesSlot >= 0) {
-        slots.push_back(uint32_t(wire.jointIndicesSlot));
-    }
     const auto read = [&](uint32_t path) {
         if (path == 0) {
             return;
@@ -1731,7 +1728,7 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
                 wire.weightFieldTarget;
             rev.phasedPoints.assign(wire.pointBindings.size(), nullptr);
             RrGeoResolveReads(program->pathReads, properties, wire, &rev);
-            RrGeoMarkTopologySlots(program, wire, rev);
+            RrGeoMarkTopologySlots(program, rev);
         }
     }
     scratch->derived.resize(geo.derivedIndex.size());
@@ -1752,7 +1749,7 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
         RrGeoResolveReads(program->pathReads, properties, wire,
                           &scratch->derived[d].revision);
         auto &revision = scratch->derived[d].revision;
-        RrGeoMarkTopologySlots(program, wire, revision);
+        RrGeoMarkTopologySlots(program, revision);
     }
 
     // The chains' and derived targets' base points, converted once: the

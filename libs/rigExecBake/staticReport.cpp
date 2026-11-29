@@ -275,14 +275,6 @@ RigExecBakeStaticReport(RigExecRigEvaluator &evaluator,
         chain.baseSlot = slot;
         view.geometry->chains.push_back(std::move(chain));
     }
-    for (const auto &layout : capture.layoutSlots) {
-        fb::RigExecWireRevision revision;
-        revision.jointIndicesSlot = int32_t(layout.indices);
-        revision.jointWeightsSlot = int32_t(layout.weights);
-        fb::RigExecWireChain chain;
-        chain.revisions.push_back(std::move(revision));
-        view.geometry->chains.push_back(std::move(chain));
-    }
     for (size_t slot : RigExecStageArraySlots(view)) {
         slotPaths.insert(paths.Text(capture.inputs[slot].name()));
     }

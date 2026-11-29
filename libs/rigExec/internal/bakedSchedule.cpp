@@ -1937,10 +1937,6 @@ RigExecBakedBuildCones(RigExecBakedProgramImpl *program)
     // execute a separate source pass.
     for (RigExecBakedStep &step : B.steps) {
         const int index = int(&step - B.steps.data());
-        if (step.externalReads) {
-            cones.always.Set(step.cluster);
-            cones.alwaysSteps.Set(index);
-        }
         if (step.kind != RigExecBakedStepKind::OpChainTail) {
             cones.poseClusters.Set(step.cluster);
             cones.poseSteps.Set(index);
@@ -3245,8 +3241,6 @@ RigExecBakedValidateHeadTier(const RigExecBakedProgramImpl &B,
                  RigExecBakedProgramImpl::WeightField::Form::Revision);
         if (step.isHead != headKind)
             add("step " + step.label + " has inconsistent head kind");
-        if (step.isHead && (step.isSource || step.externalReads))
-            add("head step " + step.label + " is a source or always step");
     }
     std::string duplicate;
     const auto writers = HeadWriters(B, &duplicate);

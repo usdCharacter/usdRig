@@ -6969,9 +6969,6 @@ _CheckUpstreamCone(const _UpstreamImaging &imaging,
     for (const RigExecOpTraceEntry &entry : region) {
         if (B.steps[entry.step].isHead)
             continue;
-        if (entry.step < B.steps.size() && B.steps[entry.step].isSource) {
-            continue;
-        }
         ++ran;
         const bool foreign =
             _Names(entry.label, other) && !_Names(entry.label, own);
@@ -7003,7 +7000,7 @@ _CheckUpstreamCone(const _UpstreamImaging &imaging,
     CHECK(outside == 0);
 }
 
-// The region steps (sources aside) and head steps the last generation ran.
+// The region steps and head steps the last generation ran.
 size_t
 _UpstreamWork(const _UpstreamImaging &imaging)
 {
@@ -7014,13 +7011,7 @@ _UpstreamWork(const _UpstreamImaging &imaging)
     }
     const RigExecBakedProgramImpl &B =
         rigExec::RigExecBakedProgramAccess::StepGraph(*program);
-    size_t work = ExecutedHeads(B).size();
-    for (const RigExecOpTraceEntry &entry : evaluator->GetLastOpTrace()) {
-        if (entry.step >= B.steps.size() || !B.steps[entry.step].isSource) {
-            ++work;
-        }
-    }
-    return work;
+    return ExecutedHeads(B).size() + evaluator->GetLastOpTrace().size();
 }
 
 // A pose minus what a generation BUILT and minus its diagnostics, for
@@ -7115,13 +7106,8 @@ _CheckUpstreamFrozen(const _UpstreamImaging &imaging,
     for (const RigExecOpTraceEntry &entry : evaluator->GetLastOpTrace()) {
         clusters.insert(entry.cluster);
     }
-    const RigExecBakedProgramImpl &B =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*program);
     size_t outside = 0;
     for (const RigExecOpTraceEntry &entry : report.region) {
-        if (entry.step < B.steps.size() && B.steps[entry.step].isSource) {
-            continue;
-        }
         if (!clusters.count(entry.cluster)) {
             ++outside;
         }
@@ -7520,7 +7506,6 @@ TestTheRuntimeUpstreamCone(const std::string &fixture)
             nativeHeads.insert(i);
         if (step.isHead) {
             exportedHeads.insert(i);
-            CHECK(!step.isSource);
             CHECK(file->commonGraph->ops[i].originalIndex == i);
             CHECK(uint32_t(step.kind) == uint32_t(body.kind));
             CHECK(step.object == body.object);
@@ -7730,21 +7715,18 @@ TestTheRuntimeUpstreamCone(const std::string &fixture)
                 const auto a = coneFor(kUpA0Rz), b = coneFor(kUpSpace);
                 const auto checkTrace = [&](const std::vector<char> &cone,
                                             bool idle) {
-                    size_t body = 0;
-                    for (int32_t index : reader->GetLastRunTraceForTesting()) {
-                        CHECK(index >= 0 && size_t(index) < file->steps.size());
-                        if (index < 0 || size_t(index) >= file->steps.size())
-                            continue;
-                        const auto &step = file->steps[size_t(index)];
-                        if (idle)
-                            CHECK(!step.isHead && step.isSource);
-                        else if (!step.isSource) {
-                            CHECK(cone[size_t(index)]);
-                            ++body;
-                        }
+                    const std::vector<int32_t> trace =
+                        reader->GetLastRunTraceForTesting();
+                    if (idle) {
+                        CHECK(trace.empty());
+                        return;
                     }
-                    if (!idle)
-                        CHECK(body > 0);
+                    for (int32_t index : trace) {
+                        CHECK(index >= 0 && size_t(index) < file->steps.size());
+                        if (index >= 0 && size_t(index) < file->steps.size())
+                            CHECK(cone[size_t(index)]);
+                    }
+                    CHECK(!trace.empty());
                 };
                 const GfMatrix4d space = _UpTranslate(1, 0, 10);
                 for (const auto &key : std::vector<std::pair<SdfPath, VtValue>>{
@@ -7756,8 +7738,7 @@ TestTheRuntimeUpstreamCone(const std::string &fixture)
                     imaging->upstream->Set(key.first, key.second);
                     checkTrace(cone, false);
                     for (int32_t index : reader->GetLastRunTraceForTesting()) {
-                        if (index < 0 || size_t(index) >= file->steps.size() ||
-                            file->steps[size_t(index)].isSource)
+                        if (index < 0 || size_t(index) >= file->steps.size())
                             continue;
                         const std::string label =
                             reader->GetStepLabelForTesting(size_t(index));

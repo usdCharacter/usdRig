@@ -1952,11 +1952,6 @@ def Xform "Asset"
     const auto authored = answer.weightFrames.find(guide);
     CHECK(authored != answer.weightFrames.end() &&
           authored->second.ExtractTranslation()[1] == 3.0);
-    for (const RigExecBakedStep &step :
-         rigExec::RigExecBakedProgramAccess::StepGraph(*E.GetBakedProgram())
-             .steps) {
-        CHECK(!step.externalReads);
-    }
 
     RigExecValueOverride drag;
     drag.prim = guide;
@@ -2769,7 +2764,6 @@ TestWeightFieldTokenProducer()
             if (rigExec::RigExecBakedWeightFieldOf(B, step) < 0)
                 continue;
             ++producers;
-            CHECK(!step.externalReads);
             if (held)
                 CHECK((size_t(&step - B.steps.data()) >=
                            B.opExecution.ran.size() ||

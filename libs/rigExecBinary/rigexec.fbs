@@ -19,9 +19,8 @@
 //    Input.raw_fallback_slot, Step.head_input_slots and recursive
 //    Step.head_input_reads bindings,
 //    PropertyChain.target, PhasedConsumer.consumer, PhasedConsumer.hops,
-//    Chain.base_slot, Revision.joint_indices_slot and joint_weights_slot,
-//    and WeightObject.values_slot, indices_slot, field_samples_slot and
-//    field_curve_slot hold them.
+//    Chain.base_slot, and WeightObject.values_slot, indices_slot,
+//    field_samples_slot and field_curve_slot hold them.
 //    Provider slots index slot_meta.paths: SpaceSwitch.slot,
 //    AncestorRead.slot, FrameRecord.slot, FrameVersion.anchor and
 //    recompose, Commit.slots, every other *_slot and *_slots field, and
@@ -418,7 +417,7 @@ table Step {
   writes: [SlotRange];
   preds: [int];
   succs: [int];
-  is_source: bool;
+  is_source: bool (deprecated);
   is_head: bool;
   /// Full internal slot IDs consulted by the head memo.
   head_input_slots: [uint];
@@ -427,7 +426,7 @@ table Step {
   head_always_runs: bool;
   /// (PropertyResult version, phased-consumer index), for shadow gating.
   shadowed_reads: [IntPair];
-  external_reads: bool;
+  external_reads: bool (deprecated);
   varying_inputs: bool;
   /// Override numbers.
   override_inputs: [int];
@@ -1223,11 +1222,8 @@ table Revision {
   influence_records: [UintList] (native_inline);
   /// One per binding.phase_inputs entry, in its order.
   point_bindings: [PointsBinding] (native_inline);
-  /// A main skin revision's rigExec:jointIndices (IntArray) and
-  /// rigExec:jointWeights (FloatArray) input slots, both or neither; -1 for
-  /// none.
-  joint_indices_slot: int = -1;
-  joint_weights_slot: int = -1;
+  joint_indices_slot: int = -1 (deprecated);
+  joint_weights_slot: int = -1 (deprecated);
   weight_field: int = -1;
   /// Declaration-order owning consumer leaves; sampled raw fallback and exact typed route.
   leaf_sites: [ExternalDeclaredInput] (native_inline);

@@ -24,8 +24,6 @@ enum class RigExecBakeArrayConsumer : uint8_t {
     Row,
     /// A dense blend sample's points (BlendSample.points_read).
     BlendPoints,
-    /// A fixed skin revision's jointIndices or jointWeights.
-    Layout,
     /// A chain target's points, the chain's base.
     ChainBase,
     /// A weight object's rigExec:values or rigExec:indices.

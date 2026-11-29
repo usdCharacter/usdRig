@@ -133,14 +133,6 @@ struct RigExecBakeBlendPointsRead {
     fb::RigExecWireInput read;
 };
 
-/// A fixed main skin revision's layout inputs.
-struct RigExecBakeLayoutSlots {
-    uint32_t chain = 0;
-    uint32_t revision = 0;
-    uint32_t indices = 0;
-    uint32_t weights = 0;
-};
-
 /// What the collection gathered. Every value id indexes \c values, every
 /// walk entry \c inputs; values[0] is Double +0.0, as the file's pool
 /// holds it.
@@ -153,13 +145,11 @@ struct RigExecBakeInputs {
     /// Every slot, listed ones first, those ordered by path text.
     std::vector<fb::InputSlot> inputs;
     uint32_t listedInputs = 0;
-    /// The array inputs, in slot order; the path-read rows, blend sample
-    /// points and layouts their reads bind; and per chain its base input,
-    /// or -1. A weight object names its painted and field inputs itself.
+    /// The array inputs, in slot order; the path-read rows and blend sample
+    /// points their reads bind; and per chain its base input, or -1. A weight object names its painted and field inputs itself.
     std::vector<RigExecBakeArraySlot> arraySlots;
     std::vector<RigExecBakeArrayRow> arrayRows;
     std::vector<RigExecBakeBlendPointsRead> blendPoints;
-    std::vector<RigExecBakeLayoutSlots> layoutSlots;
     std::vector<int32_t> chainBaseSlots;
     /// The step-backed objects in the program's order, then the
     /// envelope-only ones, each with its reads and field facts.

@@ -5032,14 +5032,12 @@ struct RigExecWireStep : public ::flatbuffers::NativeTable {
   std::vector<rigExec::fb::SlotRange> writes{};
   std::vector<int32_t> preds{};
   std::vector<int32_t> succs{};
-  bool isSource = false;
   bool isHead = false;
   std::vector<uint32_t> headInputSlots{};
   std::vector<rigExec::fb::RigExecWireInput> headInputReads{};
   bool headVaryingLeaves = false;
   bool headAlwaysRuns = false;
   std::vector<::rigExec::RigExecWireIntPair> shadowedReads{};
-  bool externalReads = false;
   bool varyingInputs = false;
   std::vector<int32_t> overrideInputs{};
   int32_t cluster = -1;
@@ -5068,14 +5066,12 @@ struct Step FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_WRITES = 12,
     VT_PREDS = 14,
     VT_SUCCS = 16,
-    VT_ISSOURCE = 18,
     VT_ISHEAD = 20,
     VT_HEADINPUTSLOTS = 22,
     VT_HEADINPUTREADS = 24,
     VT_HEADVARYINGLEAVES = 26,
     VT_HEADALWAYSRUNS = 28,
     VT_SHADOWEDREADS = 30,
-    VT_EXTERNALREADS = 32,
     VT_VARYINGINPUTS = 34,
     VT_OVERRIDEINPUTS = 36,
     VT_CLUSTER = 38,
@@ -5111,9 +5107,6 @@ struct Step FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<int32_t> *succs() const {
     return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_SUCCS);
   }
-  bool isSource() const {
-    return GetField<uint8_t>(VT_ISSOURCE, 0) != 0;
-  }
   bool isHead() const {
     return GetField<uint8_t>(VT_ISHEAD, 0) != 0;
   }
@@ -5133,9 +5126,6 @@ struct Step FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   /// (PropertyResult version, phased-consumer index), for shadow gating.
   const ::flatbuffers::Vector<const rigExec::fb::IntPair *> *shadowedReads() const {
     return GetPointer<const ::flatbuffers::Vector<const rigExec::fb::IntPair *> *>(VT_SHADOWEDREADS);
-  }
-  bool externalReads() const {
-    return GetField<uint8_t>(VT_EXTERNALREADS, 0) != 0;
   }
   bool varyingInputs() const {
     return GetField<uint8_t>(VT_VARYINGINPUTS, 0) != 0;
@@ -5180,7 +5170,6 @@ struct Step FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyVector(preds()) &&
            VerifyOffset(verifier, VT_SUCCS) &&
            verifier.VerifyVector(succs()) &&
-           VerifyField<uint8_t>(verifier, VT_ISSOURCE, 1) &&
            VerifyField<uint8_t>(verifier, VT_ISHEAD, 1) &&
            VerifyOffset(verifier, VT_HEADINPUTSLOTS) &&
            verifier.VerifyVector(headInputSlots()) &&
@@ -5191,7 +5180,6 @@ struct Step FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint8_t>(verifier, VT_HEADALWAYSRUNS, 1) &&
            VerifyOffset(verifier, VT_SHADOWEDREADS) &&
            verifier.VerifyVector(shadowedReads()) &&
-           VerifyField<uint8_t>(verifier, VT_EXTERNALREADS, 1) &&
            VerifyField<uint8_t>(verifier, VT_VARYINGINPUTS, 1) &&
            VerifyOffset(verifier, VT_OVERRIDEINPUTS) &&
            verifier.VerifyVector(overrideInputs()) &&
@@ -5237,9 +5225,6 @@ struct StepBuilder {
   void add_succs(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> succs) {
     fbb_.AddOffset(Step::VT_SUCCS, succs);
   }
-  void add_isSource(bool isSource) {
-    fbb_.AddElement<uint8_t>(Step::VT_ISSOURCE, static_cast<uint8_t>(isSource), 0);
-  }
   void add_isHead(bool isHead) {
     fbb_.AddElement<uint8_t>(Step::VT_ISHEAD, static_cast<uint8_t>(isHead), 0);
   }
@@ -5257,9 +5242,6 @@ struct StepBuilder {
   }
   void add_shadowedReads(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::IntPair *>> shadowedReads) {
     fbb_.AddOffset(Step::VT_SHADOWEDREADS, shadowedReads);
-  }
-  void add_externalReads(bool externalReads) {
-    fbb_.AddElement<uint8_t>(Step::VT_EXTERNALREADS, static_cast<uint8_t>(externalReads), 0);
   }
   void add_varyingInputs(bool varyingInputs) {
     fbb_.AddElement<uint8_t>(Step::VT_VARYINGINPUTS, static_cast<uint8_t>(varyingInputs), 0);
@@ -5309,14 +5291,12 @@ inline ::flatbuffers::Offset<Step> CreateStep(
     ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::SlotRange *>> writes = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> preds = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> succs = 0,
-    bool isSource = false,
     bool isHead = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> headInputSlots = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>>> headInputReads = 0,
     bool headVaryingLeaves = false,
     bool headAlwaysRuns = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::IntPair *>> shadowedReads = 0,
-    bool externalReads = false,
     bool varyingInputs = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> overrideInputs = 0,
     int32_t cluster = -1,
@@ -5345,11 +5325,9 @@ inline ::flatbuffers::Offset<Step> CreateStep(
   builder_.add_part(part);
   builder_.add_object(object);
   builder_.add_varyingInputs(varyingInputs);
-  builder_.add_externalReads(externalReads);
   builder_.add_headAlwaysRuns(headAlwaysRuns);
   builder_.add_headVaryingLeaves(headVaryingLeaves);
   builder_.add_isHead(isHead);
-  builder_.add_isSource(isSource);
   builder_.add_kind(kind);
   return builder_.Finish();
 }
@@ -5368,14 +5346,12 @@ inline ::flatbuffers::Offset<Step> CreateStepDirect(
     const std::vector<rigExec::fb::SlotRange> *writes = nullptr,
     const std::vector<int32_t> *preds = nullptr,
     const std::vector<int32_t> *succs = nullptr,
-    bool isSource = false,
     bool isHead = false,
     const std::vector<uint32_t> *headInputSlots = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::Input>> *headInputReads = nullptr,
     bool headVaryingLeaves = false,
     bool headAlwaysRuns = false,
     const std::vector<rigExec::fb::IntPair> *shadowedReads = nullptr,
-    bool externalReads = false,
     bool varyingInputs = false,
     const std::vector<int32_t> *overrideInputs = nullptr,
     int32_t cluster = -1,
@@ -5404,14 +5380,12 @@ inline ::flatbuffers::Offset<Step> CreateStepDirect(
       writes__,
       preds__,
       succs__,
-      isSource,
       isHead,
       headInputSlots__,
       headInputReads__,
       headVaryingLeaves,
       headAlwaysRuns,
       shadowedReads__,
-      externalReads,
       varyingInputs,
       overrideInputs__,
       cluster,
@@ -13983,8 +13957,6 @@ struct RigExecWireRevision : public ::flatbuffers::NativeTable {
   std::vector<uint32_t> transformRecords{};
   std::vector<rigExec::fb::RigExecWireUintList> influenceRecords{};
   std::vector<rigExec::fb::RigExecWirePointsBinding> pointBindings{};
-  int32_t jointIndicesSlot = -1;
-  int32_t jointWeightsSlot = -1;
   int32_t weightField = -1;
   std::vector<rigExec::fb::RigExecWireExternalDeclaredInput> leafSites{};
   std::vector<rigExec::fb::RigExecWireExternalDeclaredInput> layoutLeafSites{};
@@ -14031,8 +14003,6 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_TRANSFORMRECORDS = 50,
     VT_INFLUENCERECORDS = 52,
     VT_POINTBINDINGS = 54,
-    VT_JOINTINDICESSLOT = 56,
-    VT_JOINTWEIGHTSSLOT = 58,
     VT_WEIGHTFIELD = 60,
     VT_LEAFSITES = 62,
     VT_LAYOUTLEAFSITES = 64,
@@ -14131,15 +14101,6 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PointsBinding>> *pointBindings() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PointsBinding>> *>(VT_POINTBINDINGS);
   }
-  /// A main skin revision's rigExec:jointIndices (IntArray) and
-  /// rigExec:jointWeights (FloatArray) input slots, both or neither; -1 for
-  /// none.
-  int32_t jointIndicesSlot() const {
-    return GetField<int32_t>(VT_JOINTINDICESSLOT, -1);
-  }
-  int32_t jointWeightsSlot() const {
-    return GetField<int32_t>(VT_JOINTWEIGHTSSLOT, -1);
-  }
   int32_t weightField() const {
     return GetField<int32_t>(VT_WEIGHTFIELD, -1);
   }
@@ -14198,8 +14159,6 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_POINTBINDINGS) &&
            verifier.VerifyVector(pointBindings()) &&
            verifier.VerifyVectorOfTables(pointBindings()) &&
-           VerifyField<int32_t>(verifier, VT_JOINTINDICESSLOT, 4) &&
-           VerifyField<int32_t>(verifier, VT_JOINTWEIGHTSSLOT, 4) &&
            VerifyField<int32_t>(verifier, VT_WEIGHTFIELD, 4) &&
            VerifyOffset(verifier, VT_LEAFSITES) &&
            verifier.VerifyVector(leafSites()) &&
@@ -14298,12 +14257,6 @@ struct RevisionBuilder {
   void add_pointBindings(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PointsBinding>>> pointBindings) {
     fbb_.AddOffset(Revision::VT_POINTBINDINGS, pointBindings);
   }
-  void add_jointIndicesSlot(int32_t jointIndicesSlot) {
-    fbb_.AddElement<int32_t>(Revision::VT_JOINTINDICESSLOT, jointIndicesSlot, -1);
-  }
-  void add_jointWeightsSlot(int32_t jointWeightsSlot) {
-    fbb_.AddElement<int32_t>(Revision::VT_JOINTWEIGHTSSLOT, jointWeightsSlot, -1);
-  }
   void add_weightField(int32_t weightField) {
     fbb_.AddElement<int32_t>(Revision::VT_WEIGHTFIELD, weightField, -1);
   }
@@ -14359,8 +14312,6 @@ inline ::flatbuffers::Offset<Revision> CreateRevision(
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> transformRecords = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::UintList>>> influenceRecords = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PointsBinding>>> pointBindings = 0,
-    int32_t jointIndicesSlot = -1,
-    int32_t jointWeightsSlot = -1,
     int32_t weightField = -1,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>>> leafSites = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>>> layoutLeafSites = 0,
@@ -14370,8 +14321,6 @@ inline ::flatbuffers::Offset<Revision> CreateRevision(
   builder_.add_layoutLeafSites(layoutLeafSites);
   builder_.add_leafSites(leafSites);
   builder_.add_weightField(weightField);
-  builder_.add_jointWeightsSlot(jointWeightsSlot);
-  builder_.add_jointIndicesSlot(jointIndicesSlot);
   builder_.add_pointBindings(pointBindings);
   builder_.add_influenceRecords(influenceRecords);
   builder_.add_transformRecords(transformRecords);
@@ -14436,8 +14385,6 @@ inline ::flatbuffers::Offset<Revision> CreateRevisionDirect(
     const std::vector<uint32_t> *transformRecords = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::UintList>> *influenceRecords = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::PointsBinding>> *pointBindings = nullptr,
-    int32_t jointIndicesSlot = -1,
-    int32_t jointWeightsSlot = -1,
     int32_t weightField = -1,
     const std::vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> *leafSites = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> *layoutLeafSites = nullptr,
@@ -14480,8 +14427,6 @@ inline ::flatbuffers::Offset<Revision> CreateRevisionDirect(
       transformRecords__,
       influenceRecords__,
       pointBindings__,
-      jointIndicesSlot,
-      jointWeightsSlot,
       weightField,
       leafSites__,
       layoutLeafSites__,
@@ -21678,14 +21623,12 @@ inline void Step::UnPackTo(RigExecWireStep *_o, const ::flatbuffers::resolver_fu
   { auto _e = writes(); if (_e) { _o->writes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->writes[_i] = *_e->Get(_i); } } else { _o->writes.resize(0); } }
   { auto _e = preds(); if (_e) { _o->preds.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->preds[_i] = _e->Get(_i); } } else { _o->preds.resize(0); } }
   { auto _e = succs(); if (_e) { _o->succs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->succs[_i] = _e->Get(_i); } } else { _o->succs.resize(0); } }
-  { auto _e = isSource(); _o->isSource = _e; }
   { auto _e = isHead(); _o->isHead = _e; }
   { auto _e = headInputSlots(); if (_e) { _o->headInputSlots.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->headInputSlots[_i] = _e->Get(_i); } } else { _o->headInputSlots.resize(0); } }
   { auto _e = headInputReads(); if (_e) { _o->headInputReads.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->headInputReads[_i] = *std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->headInputReads.resize(0); } }
   { auto _e = headVaryingLeaves(); _o->headVaryingLeaves = _e; }
   { auto _e = headAlwaysRuns(); _o->headAlwaysRuns = _e; }
   { auto _e = shadowedReads(); if (_e) { _o->shadowedReads.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->shadowedReads[_i] = ::flatbuffers::UnPackIntPair(*_e->Get(_i)); } } else { _o->shadowedReads.resize(0); } }
-  { auto _e = externalReads(); _o->externalReads = _e; }
   { auto _e = varyingInputs(); _o->varyingInputs = _e; }
   { auto _e = overrideInputs(); if (_e) { _o->overrideInputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->overrideInputs[_i] = _e->Get(_i); } } else { _o->overrideInputs.resize(0); } }
   { auto _e = cluster(); _o->cluster = _e; }
@@ -21712,14 +21655,12 @@ inline ::flatbuffers::Offset<Step> Step::Pack(::flatbuffers::FlatBufferBuilder &
   auto _writes = _o->writes.size() ? _fbb.CreateVectorOfStructs(_o->writes) : 0;
   auto _preds = _o->preds.size() ? _fbb.CreateVector(_o->preds) : 0;
   auto _succs = _o->succs.size() ? _fbb.CreateVector(_o->succs) : 0;
-  auto _isSource = _o->isSource;
   auto _isHead = _o->isHead;
   auto _headInputSlots = _o->headInputSlots.size() ? _fbb.CreateVector(_o->headInputSlots) : 0;
   auto _headInputReads = _o->headInputReads.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Input>> (_o->headInputReads.size(), [](size_t i, _VectorArgs *__va) { return CreateInput(*__va->__fbb, &(__va->__o->headInputReads[i]), __va->__rehasher); }, &_va ) : 0;
   auto _headVaryingLeaves = _o->headVaryingLeaves;
   auto _headAlwaysRuns = _o->headAlwaysRuns;
   auto _shadowedReads = _o->shadowedReads.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::IntPair, ::rigExec::RigExecWireIntPair>(_o->shadowedReads, ::flatbuffers::PackIntPair) : 0;
-  auto _externalReads = _o->externalReads;
   auto _varyingInputs = _o->varyingInputs;
   auto _overrideInputs = _o->overrideInputs.size() ? _fbb.CreateVector(_o->overrideInputs) : 0;
   auto _cluster = _o->cluster;
@@ -21738,14 +21679,12 @@ inline ::flatbuffers::Offset<Step> Step::Pack(::flatbuffers::FlatBufferBuilder &
       _writes,
       _preds,
       _succs,
-      _isSource,
       _isHead,
       _headInputSlots,
       _headInputReads,
       _headVaryingLeaves,
       _headAlwaysRuns,
       _shadowedReads,
-      _externalReads,
       _varyingInputs,
       _overrideInputs,
       _cluster,
@@ -24577,8 +24516,6 @@ inline RigExecWireRevision::RigExecWireRevision(const RigExecWireRevision &o)
         transformRecords(o.transformRecords),
         influenceRecords(o.influenceRecords),
         pointBindings(o.pointBindings),
-        jointIndicesSlot(o.jointIndicesSlot),
-        jointWeightsSlot(o.jointWeightsSlot),
         weightField(o.weightField),
         leafSites(o.leafSites),
         layoutLeafSites(o.layoutLeafSites),
@@ -24613,8 +24550,6 @@ inline RigExecWireRevision &RigExecWireRevision::operator=(RigExecWireRevision o
   std::swap(transformRecords, o.transformRecords);
   std::swap(influenceRecords, o.influenceRecords);
   std::swap(pointBindings, o.pointBindings);
-  std::swap(jointIndicesSlot, o.jointIndicesSlot);
-  std::swap(jointWeightsSlot, o.jointWeightsSlot);
   std::swap(weightField, o.weightField);
   std::swap(leafSites, o.leafSites);
   std::swap(layoutLeafSites, o.layoutLeafSites);
@@ -24658,8 +24593,6 @@ inline void Revision::UnPackTo(RigExecWireRevision *_o, const ::flatbuffers::res
   { auto _e = transformRecords(); if (_e) { _o->transformRecords.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->transformRecords[_i] = _e->Get(_i); } } else { _o->transformRecords.resize(0); } }
   { auto _e = influenceRecords(); if (_e) { _o->influenceRecords.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->influenceRecords[_i] = *std::unique_ptr<rigExec::fb::RigExecWireUintList>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->influenceRecords.resize(0); } }
   { auto _e = pointBindings(); if (_e) { _o->pointBindings.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->pointBindings[_i] = *std::unique_ptr<rigExec::fb::RigExecWirePointsBinding>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->pointBindings.resize(0); } }
-  { auto _e = jointIndicesSlot(); _o->jointIndicesSlot = _e; }
-  { auto _e = jointWeightsSlot(); _o->jointWeightsSlot = _e; }
   { auto _e = weightField(); _o->weightField = _e; }
   { auto _e = leafSites(); if (_e) { _o->leafSites.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->leafSites[_i] = *std::unique_ptr<rigExec::fb::RigExecWireExternalDeclaredInput>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->leafSites.resize(0); } }
   { auto _e = layoutLeafSites(); if (_e) { _o->layoutLeafSites.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->layoutLeafSites[_i] = *std::unique_ptr<rigExec::fb::RigExecWireExternalDeclaredInput>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->layoutLeafSites.resize(0); } }
@@ -24701,8 +24634,6 @@ inline ::flatbuffers::Offset<Revision> Revision::Pack(::flatbuffers::FlatBufferB
   auto _transformRecords = _o->transformRecords.size() ? _fbb.CreateVector(_o->transformRecords) : 0;
   auto _influenceRecords = _o->influenceRecords.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::UintList>> (_o->influenceRecords.size(), [](size_t i, _VectorArgs *__va) { return CreateUintList(*__va->__fbb, &(__va->__o->influenceRecords[i]), __va->__rehasher); }, &_va ) : 0;
   auto _pointBindings = _o->pointBindings.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::PointsBinding>> (_o->pointBindings.size(), [](size_t i, _VectorArgs *__va) { return CreatePointsBinding(*__va->__fbb, &(__va->__o->pointBindings[i]), __va->__rehasher); }, &_va ) : 0;
-  auto _jointIndicesSlot = _o->jointIndicesSlot;
-  auto _jointWeightsSlot = _o->jointWeightsSlot;
   auto _weightField = _o->weightField;
   auto _leafSites = _o->leafSites.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> (_o->leafSites.size(), [](size_t i, _VectorArgs *__va) { return CreateExternalDeclaredInput(*__va->__fbb, &(__va->__o->leafSites[i]), __va->__rehasher); }, &_va ) : 0;
   auto _layoutLeafSites = _o->layoutLeafSites.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> (_o->layoutLeafSites.size(), [](size_t i, _VectorArgs *__va) { return CreateExternalDeclaredInput(*__va->__fbb, &(__va->__o->layoutLeafSites[i]), __va->__rehasher); }, &_va ) : 0;
@@ -24736,8 +24667,6 @@ inline ::flatbuffers::Offset<Revision> Revision::Pack(::flatbuffers::FlatBufferB
       _transformRecords,
       _influenceRecords,
       _pointBindings,
-      _jointIndicesSlot,
-      _jointWeightsSlot,
       _weightField,
       _leafSites,
       _layoutLeafSites,

@@ -1888,7 +1888,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
         arrayLive.insert(slot);
     }
     std::map<std::pair<uint32_t, bool>, size_t> rowAt;
-    std::map<std::pair<uint32_t, uint32_t>, size_t> layoutAt;
     C.chainBaseSlots.assign(B.chains.size(), -1);
     std::vector<int32_t> fieldFallbackSlots(C.weightObjects.size(), -1);
     for (const RigExecBakeArrayRead &read : arrayReads) {
@@ -1950,20 +1949,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
             entry.sample = read.sample;
             entry.read = std::move(input);
             C.blendPoints.push_back(std::move(entry));
-            break;
-        }
-        case RigExecBakeArrayConsumer::Layout: {
-            const auto at =
-                layoutAt.emplace(std::make_pair(read.chain, read.revision),
-                                 C.layoutSlots.size());
-            if (at.second) {
-                RigExecBakeLayoutSlots slots;
-                slots.chain = read.chain;
-                slots.revision = read.revision;
-                C.layoutSlots.push_back(slots);
-            }
-            RigExecBakeLayoutSlots &slots = C.layoutSlots[at.first->second];
-            (read.indices ? slots.indices : slots.weights) = head;
             break;
         }
         case RigExecBakeArrayConsumer::ChainBase:
@@ -2695,10 +2680,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
     }
     for (RigExecBakeBlendPointsRead &entry : C.blendPoints) {
         remapWalk(entry.read);
-    }
-    for (RigExecBakeLayoutSlots &slots : C.layoutSlots) {
-        slots.indices = remap[slots.indices];
-        slots.weights = remap[slots.weights];
     }
     const auto remapField = [&](int32_t *slot) {
         if (*slot >= 0) {

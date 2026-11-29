@@ -1070,7 +1070,7 @@ CheckAuthoredPropertyHeads(const UsdStageRefPtr &stage, const SdfPath &rig,
         size_t chain = 0, part = 0;
         if (!RigExecBakedPropertyPartOf(B, step, &chain, &part))
             continue;
-        CHECK(step.isHead && !step.isSource && !step.externalReads);
+        CHECK(step.isHead);
         CHECK(parts
                   .emplace(
                       std::make_pair(B.propertyChains[chain].target, int(part)),
@@ -2476,32 +2476,23 @@ TestAChainDragIsNoLongerAWholeRigCost(const std::string &examples)
     const std::vector<RigExecValueOverride> drag =
         DragBy(stage, target, t, 0.25f);
     CHECK(!drag.empty());
-    const auto nonSource = [&B]() {
-        size_t n = 0;
-        for (const size_t step : StepsRan(B)) {
-            n += B.steps[step].isSource ? 0 : 1;
-        }
-        return n;
-    };
     evaluator->SetInteractiveOverrides(drag);
     const RigExecRigPose cone = evaluator->Evaluate(t);
-    const size_t coneSteps = nonSource();
+    const size_t coneSteps = StepsRan(B).size();
     size_t skippedChainReaders = 0;
     {
         const std::set<size_t> ran = StepsRan(B);
         for (const int index : B.cones.varyingSteps) {
-            const RigExecBakedStep &step = B.steps[size_t(index)];
-            if (resolved[size_t(index)] && !step.isSource &&
-                !step.externalReads && !ran.count(size_t(index))) {
+            if (resolved[size_t(index)] && !ran.count(size_t(index))) {
                 ++skippedChainReaders;
             }
         }
     }
     evaluator->GetBakedProgram()->RequestFullRun();
     const RigExecRigPose forced = evaluator->Evaluate(t);
-    const size_t forcedSteps = nonSource();
+    const size_t forcedSteps = StepsRan(B).size();
     std::printf("chain drag on %s (%zu declared reader(s)): the cone ran "
-                "%zu non-source step(s), a forced run %zu; %zu of %zu "
+                "%zu step(s), a forced run %zu; %zu of %zu "
                 "step(s) reading resolved inputs skipped\n",
                 target.GetText(), readers, coneSteps, forcedSteps,
                 skippedChainReaders, resolvedReaders);

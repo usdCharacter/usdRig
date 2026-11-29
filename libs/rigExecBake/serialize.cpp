@@ -315,8 +315,6 @@ private:
     std::map<std::tuple<uint32_t, uint32_t, bool, uint32_t, uint32_t>,
              const fb::RigExecWireInput *>
         _blendPoints;
-    std::map<std::pair<uint32_t, uint32_t>, const RigExecBakeLayoutSlots *>
-        _layoutSlots;
 };
 
 bool
@@ -355,13 +353,6 @@ _FileFill::_Index()
         if (!_blendPoints.emplace(key, &entry.read).second) {
             return _Fail("the inputs hold two points reads for one blend "
                          "sample");
-        }
-    }
-    for (const RigExecBakeLayoutSlots &entry : _inputs.layoutSlots) {
-        if (!_layoutSlots
-                 .emplace(std::make_pair(entry.chain, entry.revision), &entry)
-                 .second) {
-            return _Fail("the inputs hold two layouts for one revision");
         }
     }
     if (_inputs.chainBaseSlots.size() != _program.chains.size()) {
@@ -546,7 +537,6 @@ _FileFill::_Steps(std::vector<fb::RigExecWireStep> *steps)
         out.writes = _FbRanges(step.writes);
         out.preds = _ToI32s(step.preds);
         out.succs = _ToI32s(step.succs);
-        out.isSource = step.isSource;
         out.isHead = step.isHead;
         const size_t index = steps->size();
         if (index < _inputs.headInputSlots.size())
@@ -557,7 +547,6 @@ _FileFill::_Steps(std::vector<fb::RigExecWireStep> *steps)
         out.headAlwaysRuns = step.alwaysRuns;
         for (const auto &[version, record] : step.shadowedReads)
             out.shadowedReads.emplace_back(int32_t(version), int32_t(record));
-        out.externalReads = step.externalReads;
         out.varyingInputs = step.varyingInputs;
         out.overrideInputs = _ToI32s(step.overrideInputs);
         out.cluster = int32_t(step.cluster);
@@ -1454,14 +1443,6 @@ _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
     out->constraintDelta = int32_t(revision.constraintDelta);
     out->driverFramesSolver = int32_t(revision.driverFramesSolver);
     out->finalPhase = revision.finalPhase;
-    if (!derived) {
-        const auto layout =
-            _layoutSlots.find(std::make_pair(uint32_t(chain), uint32_t(index)));
-        if (layout != _layoutSlots.end()) {
-            out->jointIndicesSlot = int32_t(layout->second->indices);
-            out->jointWeightsSlot = int32_t(layout->second->weights);
-        }
-    }
     out->chunks.resize(revision.chunks.size());
     for (size_t k = 0; k < revision.chunks.size(); ++k) {
         const RigExecBakedProgramImpl::GeomChunk &chunk = revision.chunks[k];

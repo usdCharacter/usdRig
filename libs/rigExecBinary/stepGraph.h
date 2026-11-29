@@ -266,7 +266,6 @@ InverseError(const Nodes &nodes, Forward forward, Backward backward,
 /// into a RigExecStepGraphRange. Checked, in order:
 ///  - each step's preds are increasing, unique and earlier than it, its
 ///    succs increasing, unique and later, and the two are inverses;
-///  - a step that runs in the source pass depends only on source steps;
 ///  - every slot a step reads is written by a step playback runs before
 ///    it, unless its domain holds a value before the run
 ///    (RigExecStepGraphDomainHoldsValue);
@@ -324,7 +323,6 @@ RigExecStepGraphError(const std::vector<Step> &steps,
         }
     }
     // The common compiler serializes one canonical topological order.
-    // Head and source flags categorize bodies; neither creates another pass.
     {
         std::vector<size_t> order;
         order.reserve(stepCount);

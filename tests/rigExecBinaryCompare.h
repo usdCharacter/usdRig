@@ -1325,7 +1325,6 @@ _BinaryCompareSteps(const rigExec::RigExecBakedProgramImpl &program,
         _BinaryCompareRanges(live.writes, wire.writes);
         _BinaryCheckEqual(live.preds, wire.preds);
         _BinaryCheckEqual(live.succs, wire.succs);
-        CHECK(live.isSource == wire.isSource);
         CHECK(live.isHead == wire.isHead);
         _BinaryCompareHeadMemo(program, live, wire, file, inventory);
         CHECK(live.shadowedReads.size() == wire.shadowedReads.size());
@@ -1337,7 +1336,6 @@ _BinaryCompareSteps(const rigExec::RigExecBakedProgramImpl &program,
             CHECK(int64_t(live.shadowedReads[k].second) ==
                   int64_t(wire.shadowedReads[k].second));
         }
-        CHECK(live.externalReads == wire.externalReads);
         CHECK(live.varyingInputs == wire.varyingInputs);
         _BinaryCheckEqual(live.overrideInputs, wire.overrideInputs);
         CHECK(int64_t(live.cluster) == int64_t(wire.cluster));
@@ -2429,9 +2427,6 @@ _BinaryCompareRevision(
     CHECK(int64_t(live.constraintDelta) == int64_t(wire.constraintDelta));
     CHECK(int64_t(live.driverFramesSolver) == int64_t(wire.driverFramesSolver));
     CHECK(live.finalPhase == wire.finalPhase);
-    // A skin's layout is a compiled rig constant: the file lists no layout
-    // slot.
-    CHECK(wire.jointIndicesSlot < 0 && wire.jointWeightsSlot < 0);
     // The frame records an AtPrim transform phase folds, and the versions
     // each phased input is bound to, in binding.phases order.
     _BinaryCheckEqual(live.transformRecords, wire.transformRecords);

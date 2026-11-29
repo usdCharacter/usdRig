@@ -191,8 +191,6 @@ RigExecTestForEachSlotId(rigExec::fb::RigExecWireFile *file, const Visit &visit)
             field(&slot);
     const auto revision = [&](fb::RigExecWireRevision &r) {
         reads({&r.defaultWeight});
-        field(&r.jointIndicesSlot);
-        field(&r.jointWeightsSlot);
         for (auto &input : r.leafSites)
             declaration(input);
         for (auto &input : r.layoutLeafSites)

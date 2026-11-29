@@ -1118,7 +1118,7 @@ RrCompileCommonGraph(RrProgram *p, std::string *error)
         };
         if (projection(op.descriptor.reads) != declaration(body.reads) ||
             projection(op.descriptor.writes) != declaration(body.writes) ||
-            op.descriptor.volatileInput != body.externalReads) {
+            op.descriptor.volatileInput) {
             if (error)
                 *error =
                     "common operation values differ from its body declarations";

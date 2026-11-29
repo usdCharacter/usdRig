@@ -253,7 +253,6 @@ TestDeclaredSemanticPredecessors()
     struct Step {
         std::string key;
         uint32_t kind = 0;
-        bool externalReads = false;
         std::vector<Range> reads, writes;
         std::vector<std::string> required;
         std::vector<uint32_t> preds; // An obsolete schedule is not authority.

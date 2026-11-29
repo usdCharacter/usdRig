@@ -852,12 +852,6 @@ TestHeadFormatCases()
     expect(
         "head kind on region", "head category differs from its body kind",
         [](auto &f) { f.steps[1].object = 0; }, 1);
-    expect(
-        "head source", "never a source",
-        [](auto &f) { f.steps[0].isSource = true; }, 0);
-    expect(
-        "head external", "never a source",
-        [](auto &f) { f.steps[0].externalReads = true; }, 0);
     expect("head depends on later producer", "depends on later step",
            [](auto &f) { f.steps[0].preds = {1}; });
     expect(

@@ -2311,11 +2311,6 @@ TestStepGraph()
            "step 1 names successor 3, which does not name it as a "
            "predecessor",
            [](F &f) { _RegionStep(f, 1).succs = {2, 3}; });
-    expect("source flag does not permit a later predecessor",
-           "step 1 depends on later step 2", [](F &f) {
-               _RegionStep(f, 1).isSource = true;
-               _RegionStep(f, 1).preds = {2};
-           });
     // Indices past their tables, refused before they are followed.
     expect("pred past the steps",
            "step 3 names predecessor 4, which is no step",
@@ -2390,16 +2385,6 @@ TestStepGraph()
            [](F &f) {
                _RegionStep(f, 3).reads.push_back(
                    fb::SlotRange(fb::SlotDomain::Aggregate, 0, 1));
-           });
-    // A source flag does not manufacture a missing typed producer.
-    expect("source flag does not manufacture a producer",
-           "step 2 reads PosedM slots [2, 3), which no earlier step writes",
-           [](F &f) {
-               _RegionStep(f, 1).succs.clear();
-               _RegionStep(f, 2).preds.clear();
-               _RegionStep(f, 2).isSource = true;
-               _RegionStep(f, 2).reads = {
-                   fb::SlotRange(fb::SlotDomain::PosedM, 2, 3)};
            });
     // The domains a run holds before any step writes them need no producer.
     {
@@ -3444,8 +3429,6 @@ _ArrayFile()
     chain.baseSlot = int32_t(_sBase);
     fb::RigExecWireRevision &revision = chain.revisions[0];
     revision.op = uint8_t(fb::RevisionOp::Skin);
-    revision.jointIndicesSlot = int32_t(_sJointIndices);
-    revision.jointWeightsSlot = int32_t(_sJointWeights);
     fb::RigExecWireBlendSample &sample = revision.blendChannels[0].samples[0];
     sample.pointsPath = _pSamples;
     sample.pointsRead =
@@ -3516,10 +3499,7 @@ TestArrayInputs()
               o->inputs[_sKnots].value() == _vDoubles);
         const fb::RigExecWireChain &chain = o->geometry->chains[0];
         const fb::RigExecWireRevision &r = chain.revisions[0];
-        CHECK(chain.baseSlot == int32_t(_sBase) &&
-              r.jointIndicesSlot == int32_t(_sJointIndices) &&
-              r.jointWeightsSlot == int32_t(_sJointWeights) &&
-              chain.derived[0].revision->jointIndicesSlot == -1);
+        CHECK(chain.baseSlot == int32_t(_sBase));
         const fb::RigExecWireBlendSample &sample =
             r.blendChannels[0].samples[0];
         CHECK(sample.pointsRead &&
@@ -3729,42 +3709,6 @@ TestArrayInputs()
                "'s default is not the chain's base",
            [](F &f) { f.geometry->chains[0].base = 0; });
 
-    // Layout slots.
-    expect(
-        "one layout slot alone",
-        revision + ": joint_indices_slot and joint_weights_slot are set "
-                   "together",
-        [](F &f) { f.geometry->chains[0].revisions[0].jointWeightsSlot = -1; });
-    expect("layout slots on a derived revision",
-           "geometry.chains[0].derived[0].revision: layout slots on a "
-           "revision that is not a main skin",
-           [](F &f) {
-               fb::RigExecWireRevision &r =
-                   *f.geometry->chains[0].derived[0].revision;
-               r.jointIndicesSlot = int32_t(_sJointIndices);
-               r.jointWeightsSlot = int32_t(_sJointWeights);
-           });
-    expect("a layout slot of another tag",
-           revision + ".joint_indices_slot: slot " + at(_sValues) +
-               " is not a int[] input",
-           [](F &f) {
-               f.geometry->chains[0].revisions[0].jointIndicesSlot =
-                   int32_t(_sValues);
-           });
-    expect("a layout indices slot of another attribute",
-           revision + ".joint_indices_slot: slot " + at(_sIndices) +
-               " is not the mover's rigExec:jointIndices input",
-           [](F &f) {
-               f.geometry->chains[0].revisions[0].jointIndicesSlot =
-                   int32_t(_sIndices);
-           });
-    expect("a layout weights slot of another attribute",
-           revision + ".joint_weights_slot: slot " + at(_sValues) +
-               " is not the mover's rigExec:jointWeights input",
-           [](F &f) {
-               f.geometry->chains[0].revisions[0].jointWeightsSlot =
-                   int32_t(_sValues);
-           });
     // Painted and oracle slots.
     expect("a values slot of another tag",
            weight + ".values_slot: slot " + at(_sIndices) +
@@ -3798,7 +3742,7 @@ TestArrayInputs()
     std::printf("array inputs: the array file round-trips bit for bit; %d "
                 "array rule violations refused with their messages\n",
                 refused);
-    CHECK(refused == 41);
+    CHECK(refused == 36);
 }
 
 /// Offsets a test builds by hand in place of what Pack would write.
@@ -4894,7 +4838,6 @@ TestRequiredStageFrameSpaceBindings()
     expression.output = 0;
     program.ops.push_back(std::move(expression));
     fb::RigExecWireStep source = _SpaceStep(file, "ProviderSelect", 52, 0);
-    source.isSource = true;
     source.cluster = 0;
     source.succs = {1};
     source.writes = {fb::SlotRange(fb::SlotDomain::SpaceValue, 0, 1)};

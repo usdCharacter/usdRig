@@ -54,8 +54,6 @@ RigExecStageArraySlots(const fb::RigExecWireFile &file)
             read(row.read.get());
     }
     const auto revision = [&](const auto &rev) {
-        field(rev.jointIndicesSlot);
-        field(rev.jointWeightsSlot);
         // An op's declared array inputs read at the frame's time.
         for (const auto &site : rev.leafSites) {
             if (!site.read || site.time != fb::ExternalInputTime::AtTime ||

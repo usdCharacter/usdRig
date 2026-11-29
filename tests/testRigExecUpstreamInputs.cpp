@@ -399,9 +399,6 @@ StepsOutsideLive(const RigExecBakedProgramImpl &B, const FrozenJob &job,
     for (const RigExecOpTraceEntry &entry : job.report.region) {
         if (B.steps[entry.step].isHead)
             continue;
-        if (entry.step < B.steps.size() && B.steps[entry.step].isSource) {
-            continue;
-        }
         if (!clusters.count(entry.cluster) &&
             !B.cones.alwaysSteps.Test(int(entry.step))) {
             ++outside;
@@ -417,14 +414,13 @@ StepsOutsideLive(const RigExecBakedProgramImpl &B, const FrozenJob &job,
     return outside;
 }
 
-// The region steps a job ran beyond its sources and the always-dirty steps.
+// The region steps a job ran beyond the always-dirty steps.
 std::set<size_t>
 WorkSteps(const RigExecBakedProgramImpl &B, const FrozenJob &job)
 {
     std::set<size_t> work;
     for (const RigExecOpTraceEntry &entry : job.report.region) {
         if (entry.step < B.steps.size() && !B.steps[entry.step].isHead &&
-            !B.steps[entry.step].isSource &&
             !B.cones.alwaysSteps.Test(int(entry.step))) {
             work.insert(entry.step);
         }
@@ -1035,7 +1031,7 @@ TestAStandingValueCostsNothing()
     CHECK(Differences(expected, matrix) > 0);
 
     // Count actual bodies, including memo heads; cluster count alone does
-    // not establish that the head pass cost nothing. Sources may still run.
+    // not establish that the head pass cost nothing.
     const auto work = [&B](const std::vector<RigExecOpTraceEntry> &trace) {
         std::pair<size_t, size_t> count{0, 0};
         for (const auto &entry : trace) {
@@ -1044,7 +1040,7 @@ TestAStandingValueCostsNothing()
                 continue;
             if (B.steps[entry.step].isHead)
                 ++count.first;
-            else if (!B.steps[entry.step].isSource)
+            else
                 ++count.second;
         }
         return count;

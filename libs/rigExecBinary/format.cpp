@@ -5689,9 +5689,6 @@ private:
             if (step.isHead != kindHead)
                 return _Bad(_StepName(i) +
                             ": head category differs from its body kind");
-            if (step.isHead && (step.isSource || step.externalReads))
-                return _Bad(_StepName(i) +
-                            ": a head is never a source or always region step");
             for (const auto &range : step.writes) {
                 if (!producerDomain(range.domain()))
                     continue;
@@ -7565,8 +7562,7 @@ private:
     /// What the Range roles and gates of a chain with groups rest on, as
     /// private constants (format 20). A Range Skin's rigExec:skinningMethod
     /// and rigExec:elementSize reads are one hop over a private, unanimated
-    /// slot (or a static value), the method classicLinear, and its
-    /// joint_indices_slot is private and unanimated; a Range lattice's
+    /// slot (or a static value) and the method classicLinear; a Range lattice's
     /// rigExec:evaluation (format 21) is likewise one, holding legacy. A
     /// Range revision that writes fewer parts than the chain has groups is
     /// gated: its weight object is a static sparse weight, neither
@@ -7716,12 +7712,6 @@ private:
                                 text + "'");
                 }
             }
-        }
-        if (revision.jointIndicesSlot >= 0 &&
-            !_PrivateConstant(uint32_t(revision.jointIndicesSlot))) {
-            return _Bad(_At(row, "joint_indices_slot") +
-                        ": a Range Skin's joint indices are listed or "
-                        "animated");
         }
         return true;
     }
@@ -7945,7 +7935,7 @@ private:
                 return false;
             }
         }
-        if (!_LayoutSlots(r, derived, row) || !_ExtendedSettings(r, row)) {
+        if (!_ExtendedSettings(r, row)) {
             return false;
         }
         return derived || _Chunks(r, row);
@@ -7962,43 +7952,6 @@ private:
                         _N(r.influenceSlots.size()) + " frame providers on a " +
                         fb::EnumNameRevisionOp(fb::RevisionOp(r.op)) +
                         " revision");
-        }
-        return true;
-    }
-
-    /// A revision's layout slots: both or neither, only on a main skin
-    /// whose layout the compiled rig fixes, its mover's int[] rigExec:jointIndices
-    /// and float[] rigExec:jointWeights, defaulting to pool arrays.
-    bool _LayoutSlots(const fb::RigExecWireRevision &r, bool derived,
-                      const std::string &row)
-    {
-        const bool indices = r.jointIndicesSlot != -1;
-        const bool weights = r.jointWeightsSlot != -1;
-        if (!indices && !weights) {
-            return true;
-        }
-        if (indices != weights) {
-            return _Bad(row + ": joint_indices_slot and joint_weights_slot "
-                              "are set together");
-        }
-        if (derived || r.op != uint8_t(fb::RevisionOp::Skin)) {
-            return _Bad(row + ": layout slots on a revision that is not a "
-                              "main skin");
-        }
-        const std::tuple<int32_t, InputTag, const char *, const char *>
-            slots[] = {
-                {r.jointIndicesSlot, InputTag::IntArray, "joint_indices_slot",
-                 SchemaAttrText::rigExecJointIndices},
-                {r.jointWeightsSlot, InputTag::FloatArray, "joint_weights_slot",
-                 SchemaAttrText::rigExecJointWeights}};
-        for (const auto &[slot, tag, field, attribute] : slots) {
-            if (!_InputSlotOf(slot, tag, row, field)) {
-                return false;
-            }
-            if (!_SlotIs(slot, r.moverPath, attribute)) {
-                return _Bad(_At(row, field) + ": slot " + _N(size_t(slot)) +
-                            " is not the mover's " + attribute + " input");
-            }
         }
         return true;
     }
@@ -8592,8 +8545,7 @@ private:
         return false;
     }
 
-    /// The steps the phase tables name, met in playback order (the source
-    /// pass, then every other step, each in index order): each frame
+    /// The steps the phase tables name, met in index order: each frame
     /// record's one FrameMatrix step, which writes that record's slot of
     /// FrameMatrix and nothing else, while no other step writes the domain;
     /// each commit's first and last step; and the op chain head of each
@@ -8604,12 +8556,8 @@ private:
         const size_t records = p.frameRecords.size();
         _played.clear();
         _played.reserve(_steps);
-        for (const bool sourcePass : {true, false}) {
-            for (size_t s = 0; s < _steps; ++s) {
-                if (bool(_f.steps[s].isSource) == sourcePass) {
-                    _played.push_back(s);
-                }
-            }
+        for (size_t s = 0; s < _steps; ++s) {
+            _played.push_back(s);
         }
         _playAt.assign(_steps, 0);
         for (size_t k = 0; k < _played.size(); ++k) {

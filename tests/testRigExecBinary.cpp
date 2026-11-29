@@ -3410,7 +3410,6 @@ TestGroupRolesBake()
     const fb::RigExecWireValue *zero = _SlotDefault(*file, defaultWeight);
     CHECK(zero && zero->tag == fb::InputTag::Float &&
           zero->bits == _BinaryBits(0.0f));
-    CHECK(linear.jointIndicesSlot < 0 && linear.jointWeightsSlot < 0);
 
     // The edits, each refused by the validator.
     int refused = 0;
