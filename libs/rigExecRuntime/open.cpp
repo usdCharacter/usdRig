@@ -433,7 +433,9 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
         std::all_of(cones.avarCluster.begin(), cones.avarCluster.end(),
                     clusterInRange) &&
         std::all_of(cones.revisionStaticCluster.begin(),
-                    cones.revisionStaticCluster.end(), clusterInRange);
+                    cones.revisionStaticCluster.end(), [&](int32_t cluster) {
+                        return cluster == -1 || clusterInRange(cluster);
+                    });
     for (const std::vector<fb::RigExecWireIntList> *lists :
          {&cones.chainBaseClusters, &cones.revisionClusters}) {
         for (const fb::RigExecWireIntList &list : *lists) {

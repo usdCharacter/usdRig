@@ -9,6 +9,7 @@
 #include "rigExecEvalCore/propertyLookups.h"
 #include "rigExecSchema/schemaNames.h"
 
+#include <algorithm>
 #include <cstring>
 #include <utility>
 
@@ -103,6 +104,10 @@ CheckOpSteps(const RrProgram &p, const eval::OpStepLayout &layout,
     for (size_t c = 0; c < layout.chains.size(); ++c) {
         const RigExecChainDesc &desc = layout.chainDescs[c];
         const uint32_t groups = layout.chains[c].Groups();
+        // A chain a cycle set aside runs no step at all.
+        if (!heads[c] && std::none_of(ranges[c].begin(), ranges[c].end(),
+                                      [](char ran) { return ran != 0; }))
+            continue;
         if (heads[c] != 1)
             return Fail(error,
                         "op chain " + std::to_string(c) + " has no head");

@@ -9,6 +9,8 @@
 #include "rigExecBake/bake.h"
 #include "rigExecBinary/format.h"
 #include "rigExecRuntime/runtime.h"
+#include "rigExecSampler/inputSampler.h"
+#include "rigExecSampler/runtimePoseProjection.h"
 #include "rigExec/api/rigEvaluator.h"
 
 #include "pxr/base/plug/registry.h"
@@ -1010,6 +1012,81 @@ TestSetAsideCycleParity(const std::string &fixturesDir)
                 "outputs included\n");
 }
 
+// A rig with a set-aside cycle bakes, and its .rigexec plays what native
+// and frozen evaluation publish, bit for bit, the cycle's own outputs and
+// the revision-less chain's derived targets included, through an edit of
+// that chain's base.
+void
+TestSetAsideRigPlaysFromItsBake(const std::string &fixturesDir)
+{
+    const SdfPath rigPath("/Asset/Rig");
+    const UsdStageRefPtr stage =
+        UsdStage::Open(fixturesDir + "/oneloop_set_aside.usda");
+    CHECK(stage);
+    if (!stage)
+        return;
+    stage->SetEditTarget(stage->GetSessionLayer());
+    RigExecRigEvaluator E(stage, rigPath);
+    E.SetSolverGuidesEnabled(true);
+    std::vector<std::string> errors;
+    CHECK(E.Compile(&errors));
+    if (!E.GetBakedProgram())
+        return;
+    const SdfPath sheet("/Asset/Geom/Sheet.points");
+    const SdfPath normals("/Asset/Geom/Sheet.normals");
+    {
+        const auto &B =
+            rigExec::RigExecBakedProgramAccess::StepGraph(*E.GetBakedProgram());
+        CHECK(!B.excludedSteps.empty());
+        bool revisionLess = false;
+        for (const auto &chain : B.chains)
+            revisionLess |= chain.target == sheet && chain.revisions.empty() &&
+                            chain.derived.size() == 2;
+        CHECK(revisionLess);
+    }
+    std::vector<uint8_t> bytes;
+    std::string error;
+    std::unique_ptr<RigExecRuntimeReader> reader;
+    RigExecInputSampler sampler;
+    if (RigExecTestBakeAt(E, 1, &bytes, &error))
+        reader = RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
+    if (!reader || !sampler.Bind(stage, *reader, &error)) {
+        ++failures;
+        std::printf("FAIL set-aside rig: runtime refused: %s\n", error.c_str());
+        return;
+    }
+    const auto compare = [&](double time, const char *what) {
+        const RigExecRigPose live = E.Evaluate(UsdTimeCode(time));
+        CHECK(live.valid);
+        rigExecTest::ComparePose(&failures, std::string("frozen ") + what, live,
+                                 EvaluateFrozen(E, time));
+        RigExecRigPose played;
+        const bool ran = RigExecTestDrive(reader.get(), &sampler, time, &error);
+        CHECK(ran);
+        CHECK(RigExecProjectRuntimePose(*reader, UsdTimeCode(time), ran,
+                                        &played, &error));
+        rigExecTest::CompareEveryMap(&failures, std::string("played ") + what,
+                                     live, played);
+        const auto found = live.movedProperties.find(normals);
+        return found == live.movedProperties.end()
+                   ? VtVec3fArray()
+                   : found->second.Get<VtVec3fArray>();
+    };
+    compare(1, "at 1");
+    compare(2, "at 2");
+    const VtVec3fArray bent = compare(3, "at 3");
+    VtVec3fArray edited;
+    const UsdAttribute points = stage->GetAttributeAtPath(sheet);
+    CHECK(points.Get(&edited, UsdTimeCode(3)));
+    for (GfVec3f &p : edited)
+        p[1] *= 2.0f;
+    CHECK(points.Set(edited, UsdTimeCode(3)));
+    compare(2, "at 2 after a base edit");
+    const VtVec3fArray moved = compare(3, "after a base edit");
+    CHECK(!moved.empty() && moved != bent);
+    std::printf("  (f) set-aside rig: native, frozen and .rigexec agree\n");
+}
+
 std::string
 SchemaResourceDir(const std::string &fixturesDir)
 {
@@ -1046,6 +1123,7 @@ main(int argc, char **argv)
     TestBackendKernelsAndBinaryCycle(fixturesDir);
     TestCycle(fixturesDir);
     TestSetAsideCycleParity(fixturesDir);
+    TestSetAsideRigPlaysFromItsBake(fixturesDir);
     if (failures) {
         std::printf("%d FAILURE(S)\n", failures);
         return 1;

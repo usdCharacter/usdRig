@@ -18,6 +18,7 @@
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/usd/usd/timeCode.h"
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <utility>
@@ -420,8 +421,15 @@ RigExecBakeListArrayReads(const RigExecBakedProgramImpl &program,
         lister.Gathers(program.weightObjects[o], uint32_t(o));
     }
     // A chain whose base reads at the time: the prologue's raw read of the
-    // target.
+    // target. A chain a cycle set aside samples no base.
     for (size_t c = 0; c < program.chains.size(); ++c) {
+        if (std::any_of(
+                program.excludedSteps.begin(), program.excludedSteps.end(),
+                [c](const RigExecBakedStep &step) {
+                    return step.kind == RigExecBakedStepKind::OpChainTail &&
+                           step.object == int(c);
+                }))
+            continue;
         const SdfPath &target = program.chains[c].target;
         const UsdAttribute a = program.stage->GetAttributeAtPath(target);
         VtVec3fArray base;

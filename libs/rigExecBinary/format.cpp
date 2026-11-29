@@ -6297,7 +6297,7 @@ private:
                    "revision_clusters") ||
             !_Size(c.revisionStaticCluster.size(), _revisions, row,
                    "revision_static_cluster") ||
-            !_Indices(c.revisionStaticCluster, _clusters, false, row,
+            !_Indices(c.revisionStaticCluster, _clusters, true, row,
                       "revision_static_cluster") ||
             !_Indices(c.varyingSteps, _steps, false, row, "varying_steps") ||
             !_Indices(c.overrideSteps, _steps, false, row, "override_steps")) {
@@ -6309,6 +6309,12 @@ private:
                 return _Bad("cones.avar_cluster[" + _N(slot) +
                             "]: missing active Avars producer without an "
                             "excluded value");
+        // A revision a cycle set aside has no step, so no static cluster.
+        for (size_t r = 0; r < c.revisionStaticCluster.size(); ++r)
+            if (c.revisionStaticCluster[r] < 0 &&
+                !c.revisionClusters[r].v.empty())
+                return _Bad("cones.revision_static_cluster[" + _N(r) +
+                            "]: missing for a revision that has steps");
         for (const auto *lists : {&c.chainBaseClusters, &c.revisionClusters}) {
             for (size_t k = 0; k < lists->size(); ++k) {
                 if (!_Indices((*lists)[k].v, _clusters, false,

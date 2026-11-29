@@ -2253,7 +2253,7 @@ set_tests_properties(testRigExecOpTrace_calibrate PROPERTIES
 
 # The one-loop acceptance criteria on their fixtures, under both executors.
 add_executable(testRigExecOneLoopAcceptance tests/testRigExecOneLoopAcceptance.cpp)
-target_link_libraries(testRigExecOneLoopAcceptance PRIVATE rigExec rigExecBake rigExecRuntime)
+target_link_libraries(testRigExecOneLoopAcceptance PRIVATE rigExec rigExecBake rigExecRuntime rigExecSampler)
 target_compile_definitions(testRigExecOneLoopAcceptance PRIVATE ${_rigexec_schema_resource_define})
 foreach(_schedule serial parallel)
     rigexec_add_test(NAME testRigExecOneLoopAcceptance_${_schedule}

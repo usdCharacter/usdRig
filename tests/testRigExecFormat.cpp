@@ -2046,13 +2046,17 @@ TestValidationSmoke()
            [](F &f) { f.cones->chainBaseClusters[0].v = {1}; });
     expect("cluster set words", "cones.always",
            [](F &f) { f.cones->always->words = {0, 0}; });
-    // Every slot's avars and every revision's static step have a cluster.
+    // Every slot's avars and every revision that has steps have a cluster.
     expect("avar cluster none",
            "missing active Avars producer without an excluded value",
            [](F &f) { f.cones->avarCluster = {-1}; });
     expect("revision static cluster none",
-           "cones.revision_static_cluster[0]: -1 out of range",
-           [](F &f) { f.cones->revisionStaticCluster = {-1}; });
+           "cones.revision_static_cluster[0]: missing for a revision that "
+           "has steps",
+           [](F &f) {
+               f.cones->revisionStaticCluster = {-1};
+               f.cones->revisionClusters[0].v = {0};
+           });
     // Solvers and interpolators.
     expect("ik rests", "ik_rests",
            [](F &f) { f.pose->solvers[0].ikRests.pop_back(); });
