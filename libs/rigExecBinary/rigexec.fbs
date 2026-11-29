@@ -92,17 +92,16 @@ enum InputSlotFlags : ubyte (bit_flags) {
 /// Kind of a PathNode.
 enum PathKind : ubyte { None = 0, Prim = 1, Property = 2, Token = 3 }
 
-/// RigExecBakedSlotDomain, by the same ordinals; an ordinal with no name
-/// here is not a domain. FrameMatrix holds one frame record's matrix and
+/// RigExecBakedSlotDomain, by the same ordinals. FrameMatrix holds one frame record's matrix and
 /// valid byte, by index into pose.frame_records. OpValue is an op value or
 /// a range chain's plan, OpGroupValue one vertex group of an op value a
 /// range chain member writes.
 enum SlotDomain : ubyte { Avars = 0, PoseBase, PoseFin, PosedM, FinalMatrix,
   BaseMatrix, Aggregate, SolverPoints, Candidates, CommitTable,
-  ConstraintDelta = 12, PropertyResult, ChainBase, RevisionPacket,
+  ConstraintDelta, PropertyResult, ChainBase, RevisionPacket,
   RevisionTransforms, RevisionOut, RevisionDone, ChainDirty, ChainPoints,
-  DerivedOut, WeightPacket, WeightFrames, PoseWeight, FrameMatrix = 26, Rest,
-  Ladder, WeightField = 30, WeightFramesBase, SpaceValue, SpaceLeaf,
+  DerivedOut, WeightPacket, WeightFrames, PoseWeight, FrameMatrix, Rest,
+  Ladder, WeightField, WeightFramesBase, SpaceValue, SpaceLeaf,
   DerivedBase, ChainInput, ConstraintInputs, SwitchFrame,
   RequiredStageFramesAdmission, OpValue, OpGroupValue }
 

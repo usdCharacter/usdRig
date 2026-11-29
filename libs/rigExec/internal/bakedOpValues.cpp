@@ -726,7 +726,7 @@ RigExecBakedOpValueKeyIsExact(const RigExecBakedProgramImpl &B,
             if (!BoxExact(value))
                 return false;
     }
-    return domain != RigExecBakedSlotDomain::Snapshots;
+    return true;
 }
 
 void
@@ -822,27 +822,6 @@ RigExecBakedOpValueKey(const RigExecBakedProgramImpl &B,
             Put(out, v.recordEveryTarget);
             return;
         }
-        break;
-    case D::CommitDelta:
-        if (slot < B.commits.size()) {
-            const auto &v = B.commits[slot];
-            Array(out, v.deltas);
-            Array(out, v.deltaOk);
-            return;
-        }
-        break;
-    case D::CommitStaging:
-        for (const auto &v : B.commits)
-            if (v.split && v.stagingBase >= 0 &&
-                slot >= uint32_t(v.stagingBase) &&
-                uint64_t(slot) - uint32_t(v.stagingBase) < v.staged.size()) {
-                const size_t i = slot - uint32_t(v.stagingBase);
-                if (i >= v.outcome.size())
-                    break;
-                Put(out, v.staged[i]);
-                Put(out, v.outcome[i]);
-                return;
-            }
         break;
     case D::ConstraintDelta:
         if (slot < B.deltaValues.size() && slot < B.deltaPresent.size()) {
@@ -1082,8 +1061,6 @@ RigExecBakedOpValueKey(const RigExecBakedProgramImpl &B,
             return;
         }
         break;
-    case D::SkinTopology:
-        break;
     case D::OpValue:
     case D::OpGroupValue: {
         uint64_t version = 0;
@@ -1159,8 +1136,6 @@ RigExecBakedOpValueKey(const RigExecBakedProgramImpl &B,
                 Box(out, value);
             return;
         }
-        break;
-    case D::Snapshots:
         break;
     }
     bad();
@@ -1240,21 +1215,6 @@ RigExecBakedPublishSmallValue(const RigExecBakedProgramImpl &B,
             key.Append(B.poseWeights[slot]);
             keyed = true;
         }
-        break;
-    case D::CommitStaging:
-        // The first commit owning the slot decides, as the key's walk does.
-        for (const auto &v : B.commits)
-            if (v.split && v.stagingBase >= 0 &&
-                slot >= uint32_t(v.stagingBase) &&
-                uint64_t(slot) - uint32_t(v.stagingBase) < v.staged.size()) {
-                const size_t i = slot - uint32_t(v.stagingBase);
-                if (i < v.outcome.size()) {
-                    PutSmall(&key, v.staged[i]);
-                    key.Append(v.outcome[i]);
-                    keyed = true;
-                }
-                break;
-            }
         break;
     case D::ConstraintDelta:
         if (slot < B.deltaValues.size() && slot < B.deltaPresent.size()) {

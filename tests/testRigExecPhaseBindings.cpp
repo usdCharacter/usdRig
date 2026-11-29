@@ -541,9 +541,6 @@ CheckSlabAssembleEdges(const std::string &where,
         return std::binary_search(step.preds.begin(), step.preds.end(),
                                   producer);
     };
-    for (const RigExecBakedSlotRange &range : step.reads) {
-        CHECK_AT(where, range.domain != RigExecBakedSlotDomain::Snapshots);
-    }
     for (size_t k = 0; k < binding.candidates.size(); ++k) {
         const RigExecBakedPointVersion &candidate = binding.candidates[k];
         CHECK_AT(where, candidate.chain == cageChain);

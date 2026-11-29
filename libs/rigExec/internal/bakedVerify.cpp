@@ -1276,9 +1276,8 @@ RigExecBakedRunShadow::Compare(const RigExecBakedProgramImpl &program,
                       program.commits[c].staged);
         CompareVector(differences, &count, where + " outcome",
                       commits[c].outcome, program.commits[c].outcome);
-        // The split commit's three steps hand each other these: the delta
-        // CommitDelta measured, whether it measured one at all, and the
-        // source frames a constraint gathered.
+        // Whether the commit measured each delta, and the source frames a
+        // constraint gathered.
         CompareVector(differences, &count, where + " deltaOk",
                       commits[c].deltaOk, program.commits[c].deltaOk);
         // Every delta a candidate is PRESENT for, with nothing excused.

@@ -673,7 +673,7 @@ IsDeclaredSeedOrExcluded(const RigExecBakedProgramImpl &B,
 }
 
 /// Every slot read in a domain the prologue does not fill has a writer at a
-/// strictly lower index. No step may name the Snapshots domain.
+/// strictly lower index.
 // Solver input requirements are declared semantic edges, independent of typed
 // numerical reads. Validate their captured identities before inspecting the
 // generated dependency graph; a generated pred is not authority.
@@ -795,10 +795,6 @@ ValidateSlotProducers(const RigExecBakedProgramImpl &B, GraphViolations *out)
                     out->Add(NameStep(B, index) +
                              " has an invalid source-only stage-frame "
                              "admission range");
-                if (range.domain == RigExecBakedSlotDomain::Snapshots) {
-                    out->Add(NameStep(B, index) +
-                             " declares the retired Snapshots domain");
-                }
             }
         }
     }
@@ -833,8 +829,7 @@ ValidateSlotProducers(const RigExecBakedProgramImpl &B, GraphViolations *out)
                        "[" + std::to_string(read.begin) + "," +
                        std::to_string(read.end) + ")";
             };
-            if (!checked(read.domain) ||
-                read.domain == RigExecBakedSlotDomain::Snapshots) {
+            if (!checked(read.domain)) {
                 continue;
             }
             const std::vector<int> &table = firstWriter[size_t(read.domain)];

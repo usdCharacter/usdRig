@@ -4965,28 +4965,6 @@ RigExecBakedResetCommitTable(RigExecBakedProgramImpl &B, uint32_t slot)
 }
 
 void
-RigExecBakedResetCommitDelta(RigExecBakedProgramImpl &B, uint32_t slot)
-{
-    std::fill(B.commits[slot].deltaOk.begin(), B.commits[slot].deltaOk.end(),
-              char(0));
-}
-
-void
-RigExecBakedResetCommitStaging(RigExecBakedProgramImpl &B, uint32_t slot)
-{
-    for (auto &commit : B.commits)
-        if (commit.split && slot >= uint32_t(commit.stagingBase) &&
-            uint64_t(slot) - uint32_t(commit.stagingBase) <
-                commit.staged.size()) {
-            const auto i = slot - uint32_t(commit.stagingBase);
-            commit.staged[i] = RigExecBakedSetAsideFrame();
-            commit.outcome[i] =
-                uint8_t(RigExecBakedPropagateOutcome::NoCandidate);
-            return;
-        }
-}
-
-void
 RigExecBakedResetConstraintDelta(RigExecBakedProgramImpl &B, uint32_t slot)
 {
     B.deltaPresent[slot] = 0;

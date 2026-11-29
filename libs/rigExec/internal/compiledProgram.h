@@ -499,8 +499,6 @@ enum class RigExecBakedSlotDomain : uint8_t {
     SolverPoints,       ///< one ribbon's live driver points; the prologue
     Candidates,         ///< one Solve step's own (slot, frame) scratch
     CommitTable,        ///< one commit's merged candidate table
-    CommitDelta,        ///< one commit's per-candidate hierarchy delta
-    CommitStaging,      ///< one propagation pair's staged frame and outcome
     ConstraintDelta,    ///< one geometry-domain constraint's measured delta
     PropertyResult,     ///< propertyValues[v]; written by PropertyRevision
     ChainBase,          ///< chains[c].lastBase; filled by the prologue
@@ -514,29 +512,23 @@ enum class RigExecBakedSlotDomain : uint8_t {
     WeightPacket,       ///< one weight object's packet for this frame
     WeightFrames,       ///< where one volume weight is placed, by provider slot
     PoseWeight,         ///< poseWeights[k]: one pose interpolator's weights
-    /// Reserved; never declared. The step-graph validator refuses a step
-    /// that names it.
-    Snapshots,
     /// frameMatrix[k] and frameMatrixValid[k]: one RigExecBakedFrameRecord.
-    /// Appended after Snapshots, so every earlier enumerator keeps its
-    /// exported value.
     FrameMatrix,
-    Rest = 27,
-    Ladder = 28,
-    SkinTopology = 29,
-    WeightField = 30,
-    WeightFramesBase = 31,
-    SpaceValue = 32,
-    SpaceLeaf = 33,
-    DerivedBase = 34,
-    ChainInput = 35,
-    ConstraintInputs = 36,
-    SwitchFrame = 37,
-    RequiredStageFramesAdmission = 38,
+    Rest,
+    Ladder,
+    WeightField,
+    WeightFramesBase,
+    SpaceValue,
+    SpaceLeaf,
+    DerivedBase,
+    ChainInput,
+    ConstraintInputs,
+    SwitchFrame,
+    RequiredStageFramesAdmission,
     /// An op value or a range chain's plan (eval::OpStepLayout).
-    OpValue = 39,
+    OpValue,
     /// One vertex group of an op value a range chain member writes.
-    OpGroupValue = 40,
+    OpGroupValue,
 };
 /// Derived from the last enumerator rather than written out: an array
 /// indexed by domain is how the edge sweep is written, and a count that
@@ -1334,10 +1326,7 @@ struct RigExecBakedCommit {
     bool abandoned = true;
     /// Build's decision to run the commit as three steps rather than one.
     bool split = false;
-    /// Where this commit's pairs start in the CommitStaging domain. The
-    /// staging scratch is per commit, but the slot ids may not be: two split
-    /// commits both declaring [0, 64) would make the edge sweep order their
-    /// chunks against each other and hide a real conflict behind a false one.
+    /// Where this commit's propagation pairs start in its staging scratch.
     int stagingBase = 0;
     /// A constraint step's source scratch, sized at Build.
     std::vector<RigExecConstraintSource> sources;

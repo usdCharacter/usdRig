@@ -1361,14 +1361,6 @@ TestBulkValueKeyBytes()
     CHECK(Key(B, RigExecBakedSlotDomain::SolverPoints) ==
           noRibbon.substr(0, noRibbon.size() - 8) +
               RefArray(B.solvers[0].ribbonPoints));
-    B.commits.resize(1);
-    const auto noDeltas = Key(B, RigExecBakedSlotDomain::CommitDelta);
-    CHECK(EndsWith(noDeltas, U64(0) + U64(0)));
-    B.commits[0].deltas = {SignedMatrix(), GfMatrix4d(1.0)};
-    B.commits[0].deltaOk = {1, 0, char(0xff)};
-    CHECK(Key(B, RigExecBakedSlotDomain::CommitDelta) ==
-          noDeltas.substr(0, noDeltas.size() - 16) +
-              RefArray(B.commits[0].deltas) + RefArray(B.commits[0].deltaOk));
 
     // A revision's completed points, the same bytes as its chain dirty
     // edge.
@@ -1682,20 +1674,6 @@ TestSmallValuePublication()
         D::FrameMatrix, 1, B,
         [&](int k) { B.frameMatrix[1][0][3] = kSmallDoubles[k]; },
         [&] { B.frameMatrixValid[1] = 0; }, "FrameMatrix");
-    // Staging slot 4 is the second pair of the split commit based at 3; the
-    // unsplit commit before it, whose tables are as long, owns no slot.
-    B.commits.resize(2);
-    B.commits[0].staged.resize(8);
-    B.commits[0].outcome.assign(8, 0);
-    B.commits[1].split = true;
-    B.commits[1].stagingBase = 3;
-    B.commits[1].staged.resize(2);
-    B.commits[1].outcome.assign(2, 0);
-    CheckSmallValue(
-        D::CommitStaging, 4, B,
-        [&](int k) { B.commits[1].staged[1].points[3][2] = kSmallDoubles[k]; },
-        [&] { B.commits[1].outcome[1] = 2; }, "CommitStaging");
-
     // A space value per unboxed alternative, then its flags.
     B.providerValues.values.resize(2);
     auto &space = B.providerValues.values[1];
@@ -1764,10 +1742,6 @@ TestSmallValuePublication()
           RefusesSmall(B, D::PoseWeight, 2) &&
           RefusesSmall(B, D::ConstraintDelta, 2) &&
           RefusesSmall(B, D::FrameMatrix, 2));
-    CHECK(RefusesSmall(B, D::CommitStaging, 7) &&
-          RefusesSmall(B, D::CommitStaging, 2));
-    B.commits[1].outcome.resize(1);
-    CHECK(RefusesSmall(B, D::CommitStaging, 4));
 }
 } // namespace
 int

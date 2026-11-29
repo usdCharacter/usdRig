@@ -541,9 +541,8 @@ TestTheGraphDescribesTheProgram(const BuiltProgram &built, const char *name)
     // slot, so the read is not implied by the write: a cone that sees only
     // the write is free to skip the commit in a generation that moved the
     // slot, and the delta -- and so every descendant the commit propagates
-    // to -- is then measured against the commit's own last answer. The
-    // split arrangement states this on its CommitDelta step. It is asserted
-    // here because the symptom is invisible in a serial run, and invisible
+    // to -- is then measured against the commit's own last answer. It is
+    // asserted here because the symptom is invisible in a serial run, and invisible
     // in every published value of a commit that has no descendants: what
     // caught it was the cone verifier at one cluster per step.
     // The same rule covers what the write-back CARRIES, on whichever step
@@ -2805,8 +2804,7 @@ TestTheValidatorRejectsAMalformedGraph()
         }
     }
     {
-        // A source domain needs no producer; the retired Snapshots domain
-        // may be neither written nor read.
+        // A source domain needs no producer.
         RigExecBakedProgramImpl B;
         B.solvers.resize(1);
         B.chains.resize(1);
@@ -2818,13 +2816,6 @@ TestTheValidatorRejectsAMalformedGraph()
         std::string error;
         CHECK(RigExecBakedValidateStepGraph(B, &error));
         CHECK(error.empty());
-        B.steps[0].writes.push_back(RigExecBakedOne(D::Snapshots, 0));
-        ExpectRejected(B, "a write of the retired store",
-                       {"step 0", "declares the retired Snapshots domain"});
-        B.steps[0].writes.pop_back();
-        B.steps[1].reads.push_back(RigExecBakedOne(D::Snapshots, 0));
-        ExpectRejected(B, "a read of the retired store",
-                       {"step 1", "declares the retired Snapshots domain"});
     }
     {
         RigExecBakedProgramImpl B;

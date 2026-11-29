@@ -927,8 +927,7 @@ inline const char *EnumNamePathKind(PathKind e) {
   return EnumNamesPathKind()[index];
 }
 
-/// RigExecBakedSlotDomain, by the same ordinals; an ordinal with no name
-/// here is not a domain. FrameMatrix holds one frame record's matrix and
+/// RigExecBakedSlotDomain, by the same ordinals. FrameMatrix holds one frame record's matrix and
 /// valid byte, by index into pose.frame_records. OpValue is an op value or
 /// a range chain's plan, OpGroupValue one vertex group of an op value a
 /// range chain member writes.
@@ -943,33 +942,33 @@ enum class SlotDomain : uint8_t {
   SolverPoints = 7,
   Candidates = 8,
   CommitTable = 9,
-  ConstraintDelta = 12,
-  PropertyResult = 13,
-  ChainBase = 14,
-  RevisionPacket = 15,
-  RevisionTransforms = 16,
-  RevisionOut = 17,
-  RevisionDone = 18,
-  ChainDirty = 19,
-  ChainPoints = 20,
-  DerivedOut = 21,
-  WeightPacket = 22,
-  WeightFrames = 23,
-  PoseWeight = 24,
-  FrameMatrix = 26,
-  Rest = 27,
-  Ladder = 28,
-  WeightField = 30,
-  WeightFramesBase = 31,
-  SpaceValue = 32,
-  SpaceLeaf = 33,
-  DerivedBase = 34,
-  ChainInput = 35,
-  ConstraintInputs = 36,
-  SwitchFrame = 37,
-  RequiredStageFramesAdmission = 38,
-  OpValue = 39,
-  OpGroupValue = 40,
+  ConstraintDelta = 10,
+  PropertyResult = 11,
+  ChainBase = 12,
+  RevisionPacket = 13,
+  RevisionTransforms = 14,
+  RevisionOut = 15,
+  RevisionDone = 16,
+  ChainDirty = 17,
+  ChainPoints = 18,
+  DerivedOut = 19,
+  WeightPacket = 20,
+  WeightFrames = 21,
+  PoseWeight = 22,
+  FrameMatrix = 23,
+  Rest = 24,
+  Ladder = 25,
+  WeightField = 26,
+  WeightFramesBase = 27,
+  SpaceValue = 28,
+  SpaceLeaf = 29,
+  DerivedBase = 30,
+  ChainInput = 31,
+  ConstraintInputs = 32,
+  SwitchFrame = 33,
+  RequiredStageFramesAdmission = 34,
+  OpValue = 35,
+  OpGroupValue = 36,
   MIN = Avars,
   MAX = OpGroupValue
 };
@@ -1018,7 +1017,7 @@ inline const SlotDomain (&EnumValuesSlotDomain())[37] {
 }
 
 inline const char * const *EnumNamesSlotDomain() {
-  static const char * const names[42] = {
+  static const char * const names[38] = {
     "Avars",
     "PoseBase",
     "PoseFin",
@@ -1029,8 +1028,6 @@ inline const char * const *EnumNamesSlotDomain() {
     "SolverPoints",
     "Candidates",
     "CommitTable",
-    "",
-    "",
     "ConstraintDelta",
     "PropertyResult",
     "ChainBase",
@@ -1044,11 +1041,9 @@ inline const char * const *EnumNamesSlotDomain() {
     "WeightPacket",
     "WeightFrames",
     "PoseWeight",
-    "",
     "FrameMatrix",
     "Rest",
     "Ladder",
-    "",
     "WeightField",
     "WeightFramesBase",
     "SpaceValue",
@@ -26948,9 +26943,8 @@ inline const ::flatbuffers::TypeTable *SlotDomainTypeTable() {
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::SlotDomainTypeTable
   };
-  static const int64_t values[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40 };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 37, type_codes, type_refs, nullptr, values, nullptr
+    ::flatbuffers::ST_ENUM, 37, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }

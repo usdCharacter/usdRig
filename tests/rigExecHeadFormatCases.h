@@ -1,12 +1,10 @@
 // Format-9 head ownership, reader binding and memo rejection cases.
 // Included after the USD-free format fixture helpers.
 
-static_assert(uint8_t(fb::SlotDomain::Rest) == 27 &&
-                  uint8_t(fb::SlotDomain::Ladder) == 28 &&
-                  uint8_t(fb::PropertyCandidateKind::SlotOnly) == 0 &&
+static_assert(uint8_t(fb::PropertyCandidateKind::SlotOnly) == 0 &&
                   uint8_t(fb::PropertyCandidateKind::ChainFinal) == 1 &&
                   uint8_t(fb::PropertyCandidateKind::PhasedRecord) == 2,
-              "format-9 head and candidate identities are frozen");
+              "property candidate kinds are frozen");
 
 RigExecWirePropertyInputCandidate
 _HeadCandidate(uint32_t slot, fb::PropertyCandidateKind kind, int32_t version,
