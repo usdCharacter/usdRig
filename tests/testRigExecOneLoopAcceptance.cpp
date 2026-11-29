@@ -574,7 +574,7 @@ TestSkipEffects(const std::string &fixturesDir)
                                    RigExecBakedSlotDomain::ChainBase;
                         });
         const bool effect =
-            RigExecBakedIsGeometryStep(step.kind) || samplesBase ||
+            step.kind == RigExecBakedStepKind::OpChainTail || samplesBase ||
             RigExecBakedDerivedOf(B, step) >= 0 ||
             RigExecBakedPropertyPartOf(B, step, nullptr, nullptr);
         const bool found =

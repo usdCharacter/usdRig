@@ -988,28 +988,6 @@ enum class RigExecBakedStepKind {
 /// The name of \p kind, for the schedule report.
 const char *RigExecBakedStepKindName(RigExecBakedStepKind kind);
 
-/// Whether \p kind belongs to the geometry half of a frame.
-///
-/// The executor uses it to pick a body and the epilogue to replay the two
-/// halves' diagnostics where the published generation puts them: the walk's
-/// before the joint block, the geometry's interleaved with the chains.
-inline bool
-RigExecBakedIsGeometryStep(RigExecBakedStepKind kind)
-{
-    switch (kind) {
-    case RigExecBakedStepKind::ChainInputs:
-    case RigExecBakedStepKind::InfluenceFold:
-    case RigExecBakedStepKind::RevisionStatic:
-    case RigExecBakedStepKind::RevisionChunk:
-    case RigExecBakedStepKind::RevisionFuse:
-    case RigExecBakedStepKind::ChainStatus:
-    case RigExecBakedStepKind::OpChainTail:
-        return true;
-    default:
-        return false;
-    }
-}
-
 /// How many diagnostics a walk step may emit in one run.
 ///
 /// Every diagnostic site in the walk is terminal -- it passes the constraint

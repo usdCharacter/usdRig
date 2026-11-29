@@ -2025,7 +2025,7 @@ RigExecBakedBuildCones(RigExecBakedProgramImpl *program)
             cones.always.Set(step.cluster);
             cones.alwaysSteps.Set(index);
         }
-        if (!RigExecBakedIsGeometryStep(step.kind)) {
+        if (step.kind != RigExecBakedStepKind::OpChainTail) {
             cones.poseClusters.Set(step.cluster);
             cones.poseSteps.Set(index);
         }
@@ -2345,8 +2345,8 @@ RouteBakedStepBody(RigExecBakedProgramImpl *B, RigExecBakedStep *step,
         }
     } else if (RigExecBakedIsOpStep(step->kind)) {
         RigExecBakedRunOpStep(B, step);
-    } else if (RigExecBakedIsGeometryStep(step->kind)) {
-        RigExecBakedRunGeometryStep(B, step, time);
+    } else if (step->kind == RigExecBakedStepKind::OpChainTail) {
+        RigExecBakedRunOpChainTail(B, step);
     } else {
         TF_VERIFY(false, "a step no body runs");
     }

@@ -532,13 +532,11 @@ void
 TestTwoGroupGate()
 {
     TfSetenv("RIGEXEC_BAKED_GROUP_VERTS", "4");
-    TfSetenv("RIGEXEC_BAKED_CHUNK_VERTS", "4");
     const UsdStageRefPtr stage = MakeGatedStage(0.5f, 0.0f, 1.0, 8);
     RigExecRigEvaluator evaluator(stage, SdfPath(kRig));
     std::vector<std::string> errors;
     const bool compiled = evaluator.Compile(&errors);
     TfUnsetenv("RIGEXEC_BAKED_GROUP_VERTS");
-    TfUnsetenv("RIGEXEC_BAKED_CHUNK_VERTS");
     CHECK(compiled);
     if (!compiled) {
         return;
@@ -571,11 +569,9 @@ TestTwoGroupGate()
     std::vector<uint8_t> bytes;
     RigExecTestPlayer player;
     TfSetenv("RIGEXEC_BAKED_GROUP_VERTS", "4");
-    TfSetenv("RIGEXEC_BAKED_CHUNK_VERTS", "4");
     RigExecRigEvaluator bakeEvaluator(stage, SdfPath(kRig));
     const bool exported = RigExecTestBakeAt(bakeEvaluator, 1, &bytes, &error);
     TfUnsetenv("RIGEXEC_BAKED_GROUP_VERTS");
-    TfUnsetenv("RIGEXEC_BAKED_CHUNK_VERTS");
     const bool opened = exported && player.Open(bytes, stage, &error);
     CHECK(opened);
     if (!opened) {
@@ -654,12 +650,9 @@ TestAGatedChainForwards()
     const GatedValues start;
     const UsdStageRefPtr stage =
         MakeGatedStage(start.raise, start.lift, start.moving);
-    // The judge reruns every range revision whole after each run.
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "1");
     RigExecRigEvaluator evaluator(stage, SdfPath(kRig));
     std::vector<std::string> errors;
     const bool compiled = evaluator.Compile(&errors);
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "0");
     CHECK(compiled);
     if (!compiled) {
         for (const std::string &line : errors) {
@@ -671,7 +664,6 @@ TestAGatedChainForwards()
     CHECK(evaluator.Evaluate(time).valid);
     const Program &B = rigExec::RigExecBakedProgramAccess::StepGraph(
         *evaluator.GetBakedProgram());
-    CHECK(B.verifyRangeChains);
     const int c = FindChain(B, target);
     CHECK(c >= 0);
     if (c < 0) {
@@ -762,7 +754,6 @@ TestAGatedChainForwards()
                         totals.computed, step.computed);
         }
         CHECK(totals.computed == step.computed);
-        CHECK(B.rangeVerifyMismatches == 0);
 
         // A cold evaluator over the same values authored.
         const UsdStageRefPtr authored =
@@ -888,11 +879,9 @@ TestSparseBlendChunks()
             .GetRelationship(TfToken("rigExec:samples"))
             .SetTargets({sample.GetPath(), half.GetPath()});
     }
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "1");
     RigExecRigEvaluator evaluator(stage, SdfPath(kRig));
     std::vector<std::string> errors;
     const bool compiled = evaluator.Compile(&errors);
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "0");
     for (const auto &error : errors)
         std::printf("  sparse compile: %s\n", error.c_str());
     CHECK(compiled);
@@ -975,7 +964,6 @@ TestSparseBlendChunks()
                 CHECK(!ran.count({id, int(g)}));
         // The head looks the weights up; only the reached group reruns.
         CHECK(RanFor(RanSteps(B, RigExecBakedStepKind::RevisionStatic), id));
-        CHECK(B.rangeVerifyMismatches == 0);
         if (baked) {
             if (!std::isfinite(weight)) {
                 CHECK(!player.Hold(std::string(kLift) + ".inputs:weight",
@@ -1057,11 +1045,9 @@ TestDualQuatChunks()
                 SdfPath(std::string(kRaise) + ".inputs:weight"))
             .Set(0.1f * t, UsdTimeCode(t));
     }
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "1");
     RigExecRigEvaluator evaluator(stage, SdfPath(kRig));
     std::vector<std::string> errors;
     const bool compiled = evaluator.Compile(&errors);
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "0");
     CHECK(compiled);
     if (!compiled)
         return;
@@ -1105,7 +1091,6 @@ TestDualQuatChunks()
         const auto pose = evaluator.Evaluate(UsdTimeCode(t));
         CHECK(pose.valid);
         CHECK(revision.opSkin);
-        CHECK(B.rangeVerifyMismatches == 0);
         std::vector<GfVec3f> enteringScratch, leftScratch;
         const GfVec3f *entering = nullptr, *left = nullptr;
         size_t enteringCount = 0, leftCount = 0;
@@ -1191,11 +1176,9 @@ TestTheBipedArmEditForwards(const std::string &examplesDir)
         CHECK(stage->GetPrimAtPath(SdfPath(path)));
     }
     const UsdTimeCode time = UsdTimeCode::Default();
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "1");
     RigExecRigEvaluator evaluator(stage, SdfPath(kBipedRig));
     std::vector<std::string> errors;
     const bool compiled = evaluator.Compile(&errors);
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "0");
     CHECK(compiled);
     if (!compiled) {
         return;
@@ -1270,7 +1253,6 @@ TestTheBipedArmEditForwards(const std::string &examplesDir)
         *before = Snapshot(B, c);
         evaluator.SetInteractiveOverrides(overrides);
         CHECK(evaluator.Evaluate(time).valid);
-        CHECK(B.rangeVerifyMismatches == 0);
     };
     Snapshot before(B, c);
 

@@ -416,7 +416,6 @@ _CheckRunBoth(const _Case &testCase)
 static void
 _CheckPartitioning(const _Case &testCase, bool checkWitness)
 {
-    const _ScopedEnv chunkTarget("RIGEXEC_BAKED_CHUNK_VERTS", "1024");
     const _ScopedEnv grain("RIGEXEC_BAKED_GRAIN_US", "1000");
     const _ScopedEnv schedule("RIGEXEC_BAKED_SCHEDULE", "parallel");
     struct Config {
@@ -425,9 +424,7 @@ _CheckPartitioning(const _Case &testCase, bool checkWitness)
     };
     const std::vector<Config> configs = {
         {"default", {}},
-        {"chunked",
-         {{"RIGEXEC_BAKED_CHUNK_VERTS", "16"},
-          {"RIGEXEC_BAKED_GROUP_VERTS", "8"}}},
+        {"chunked", {{"RIGEXEC_BAKED_GROUP_VERTS", "8"}}},
         {"fine grain", {{"RIGEXEC_BAKED_GRAIN_US", "0"}}},
         {"serial", {{"RIGEXEC_BAKED_SCHEDULE", "serial"}}},
     };
@@ -794,7 +791,6 @@ _CheckDenseSparseEquivalence()
                          .AppendProperty(SchemaAttr::avarsTx)};
     std::vector<RigExecRigPose> densePoses, sparsePoses;
     std::vector<std::vector<RigExecRuntimePoints>> densePlayed, sparsePlayed;
-    const _ScopedEnv chunkTarget("RIGEXEC_BAKED_CHUNK_VERTS", "16");
     const _ScopedEnv groupTarget("RIGEXEC_BAKED_GROUP_VERTS", "8");
     _RunWitness denseWitness, sparseWitness;
     std::string error;

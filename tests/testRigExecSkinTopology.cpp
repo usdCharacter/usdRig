@@ -1264,7 +1264,7 @@ TestTheLayoutFieldsAreSetWhereTheyWere(const std::string &examples)
     };
     for (const bool always : {false, true}) {
         if (always) {
-            ArchSetEnv("RIGEXEC_BAKED_CHUNK_VERTS", "2", true);
+            ArchSetEnv("RIGEXEC_BAKED_GROUP_VERTS", "2", true);
         }
         for (const LayoutCase &c : cases) {
             const UsdStageRefPtr stage = UsdStage::Open(c.path);
@@ -1294,7 +1294,7 @@ TestTheLayoutFieldsAreSetWhereTheyWere(const std::string &examples)
                               RigOf(stage));
         }
         if (always) {
-            ArchRemoveEnv("RIGEXEC_BAKED_CHUNK_VERTS");
+            ArchRemoveEnv("RIGEXEC_BAKED_GROUP_VERTS");
         }
     }
     // A skin whose target's points are blocked: the chain reads no base,

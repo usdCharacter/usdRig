@@ -890,8 +890,7 @@ TestReleasedDragsFollowTheReauthoredSpline()
 
 // A linear skin of 8 points on two influences, A turning 60 degrees about z
 // and B moving 2 along x, every point weighted on both, so dual quaternions
-// and linear blending part. With RIGEXEC_BAKED_CHUNK_VERTS and
-// RIGEXEC_BAKED_GROUP_VERTS at 2 its chain is range-pipelined in 4 groups,
+// and linear blending part. With RIGEXEC_BAKED_GROUP_VERTS at 2 its chain is range-pipelined in 4 groups,
 // and the classicLinear skin is a Range revision resting on its method.
 static const char *kRangeSkinFixture = R"USDA(#usda 1.0
 (
@@ -1011,7 +1010,6 @@ _SkinMethod(const char *method)
 static void
 TestRoleFlipsRebuildOnce()
 {
-    const _ScopedEnv chunkVerts("RIGEXEC_BAKED_CHUNK_VERTS", "2");
     const _ScopedEnv groupVerts("RIGEXEC_BAKED_GROUP_VERTS", "2");
     const SdfPath rig("/Asset/Rig");
     const SdfPath mover("/Asset/Rig/Movers/Skin");
@@ -1152,7 +1150,6 @@ _RunFrozenJob(const RigExecRigEvaluator &evaluator,
 static void
 TestAFrozenJobThatFlipsARoleDeclines()
 {
-    const _ScopedEnv chunkVerts("RIGEXEC_BAKED_CHUNK_VERTS", "2");
     const _ScopedEnv groupVerts("RIGEXEC_BAKED_GROUP_VERTS", "2");
     const SdfPath rig("/Asset/Rig");
     const UsdStageRefPtr stage = _RangeSkinStage();

@@ -5942,16 +5942,13 @@ TestQueryNeverRunsTheSparseRekeyLane()
 // Cuts a tiny rig's chains into vertex groups, so its skins run as the op
 // chains a GPU device takes; restores the prior settings when it ends.
 struct _DeviceSizedGroups {
-    const std::string chunk = TfGetenv("RIGEXEC_BAKED_CHUNK_VERTS");
     const std::string group = TfGetenv("RIGEXEC_BAKED_GROUP_VERTS");
     _DeviceSizedGroups()
     {
-        SetEnv("RIGEXEC_BAKED_CHUNK_VERTS", "4");
         SetEnv("RIGEXEC_BAKED_GROUP_VERTS", "4");
     }
     ~_DeviceSizedGroups()
     {
-        SetEnv("RIGEXEC_BAKED_CHUNK_VERTS", chunk.c_str());
         SetEnv("RIGEXEC_BAKED_GROUP_VERTS", group.c_str());
     }
 };

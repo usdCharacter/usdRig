@@ -2716,8 +2716,8 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     if (!row) {
         return;
     }
-    ArchSetEnv("RIGEXEC_BAKED_CHUNK_VERTS", "7", /*overwrite=*/true);
-    ArchSetEnv("RIGEXEC_BAKED_MAX_CHUNKS", "3", /*overwrite=*/true);
+    ArchSetEnv("RIGEXEC_BAKED_GROUP_VERTS", "7", /*overwrite=*/true);
+    ArchSetEnv("RIGEXEC_BAKED_GROUP_CAP", "3", /*overwrite=*/true);
     ArchSetEnv("RIGEXEC_PURITY_AUDIT", "1", /*overwrite=*/true);
     UsdStageRefPtr stage = UsdStage::Open(examples + "/" + row->stage);
     CHECK(stage);
@@ -2726,8 +2726,8 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
         evaluator = MakeEvaluator(stage, RootOf(stage));
         evaluator->Evaluate(UsdTimeCode(stage->GetStartTimeCode()));
     }
-    ArchRemoveEnv("RIGEXEC_BAKED_CHUNK_VERTS");
-    ArchRemoveEnv("RIGEXEC_BAKED_MAX_CHUNKS");
+    ArchRemoveEnv("RIGEXEC_BAKED_GROUP_VERTS");
+    ArchRemoveEnv("RIGEXEC_BAKED_GROUP_CAP");
     ArchRemoveEnv("RIGEXEC_PURITY_AUDIT");
     const RigExecBakedProgramImpl *B =
         evaluator ? Program(*evaluator) : nullptr;
@@ -2735,8 +2735,8 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     if (!B) {
         return;
     }
-    CHECK(B->chunkVertexTarget == 7);
-    CHECK(B->chunkCap == 3);
+    CHECK(B->groupVertexTarget == 7);
+    CHECK(B->groupCap == 3);
     CHECK(B->purityAudit);
     // The other settings away from their defaults, and every stamp and
     // counter non-zero, on the source; nothing runs it again.
@@ -2760,8 +2760,8 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     source->leafVisits = 29;
     source->sourceWatchVisits = 31;
     auto clone = std::make_unique<RigExecBakedProgramImpl>();
-    clone->chunkVertexTarget = 1;
-    clone->chunkCap = 1;
+    clone->groupVertexTarget = 1;
+    clone->groupCap = 1;
     clone->useSimd = !B->useSimd;
     clone->purityAudit = false;
     clone->purityViolations.count.store(5);
@@ -2783,8 +2783,8 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     clone->leafVisits = 1;
     clone->sourceWatchVisits = 1;
     frozenDetail::_CloneImpl(*B, clone.get());
-    CHECK(clone->chunkVertexTarget == B->chunkVertexTarget);
-    CHECK(clone->chunkCap == B->chunkCap);
+    CHECK(clone->groupVertexTarget == B->groupVertexTarget);
+    CHECK(clone->groupCap == B->groupCap);
     CHECK(clone->useSimd == B->useSimd);
     CHECK(clone->purityAudit);
     CHECK(clone->purityViolations.count.load() == 0);

@@ -53,9 +53,6 @@ libs/rigExecPlayback/backgroundScheduler.cpp | lock | std::lock_guard<std::mutex
 libs/rigExecPlayback/backgroundScheduler.cpp | lock | std::lock_guard<std::mutex> lock(_mutex);
 libs/rigExecPlayback/backgroundScheduler.cpp | lock | std::unique_lock<std::mutex> lock(_mutex);
 
-libs/rigExec/internal/bakedGeometry.cpp | env | const int authored = TfGetenvInt("RIGEXEC_BAKED_CHUNK_VERTS",
-libs/rigExec/internal/bakedGeometry.cpp | env | const int authored = TfGetenvInt("RIGEXEC_BAKED_MAX_CHUNKS", 32);
-libs/rigExec/internal/bakedGeometry.cpp | env | return TfGetenvBool("RIGEXEC_BAKED_RANGE_CHAINS", true);
 libs/rigExec/internal/bakedGeometry.cpp | env | const int authored = TfGetenvInt("RIGEXEC_BAKED_GROUP_VERTS", 1024);
 libs/rigExec/internal/bakedGeometry.cpp | env | const int authored = TfGetenvInt("RIGEXEC_BAKED_GROUP_CAP",
 libs/rigExec/internal/bakedGeometry.cpp | env | return TfGetenvBool("RIGEXEC_BAKED_GROUP_GATES", true);
@@ -67,7 +64,6 @@ libs/rigExec/internal/bakedOpGraph.cpp | env | TfGetenvBool("RIGEXEC_VERIFY_LEAF
 libs/rigExec/internal/bakedOpGraph.cpp | env | B->verifySourceKeys = TfGetenvBool("RIGEXEC_VERIFY_SOURCE_KEYS", false);
 libs/rigExec/internal/bakedOpGraph.cpp | env | TfGetenvBool("RIGEXEC_VERIFY_CHAIN_VERSIONS", false);
 libs/rigExec/internal/bakedOpGraph.cpp | env | TfGetenvBool("RIGEXEC_VERIFY_PACKET_VERSIONS", false);
-libs/rigExec/internal/bakedOpGraph.cpp | env | B->verifyRangeChains = TfGetenvBool("RIGEXEC_VERIFY_RANGE_CHAINS", false);
 libs/rigExec/internal/bakedOpGraph.cpp | env | B->epilogue.verify = TfGetenvBool("RIGEXEC_VERIFY_EPILOGUE_LISTS", false);
 libs/rigExec/internal/bakedOpGraph.cpp | env | TfGetenvBool("RIGEXEC_VERIFY_EXECUTION_RESET", false);
 

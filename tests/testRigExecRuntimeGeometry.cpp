@@ -1819,8 +1819,8 @@ struct _RangeChainOptions {
 // rest evaluations and the separate blend) and WireSparse (a wire under a
 // sparse static weight naming points in the first two ranges only: the
 // basis) move the \p count points of /Asset/Shape.points, a box inside the
-// 2 x 2 x 3 cage; above the default 4096 points a range
-// (RIGEXEC_BAKED_CHUNK_VERTS) all seven are cut into ranges, three for 10000
+// 2 x 2 x 3 cage; above the default 1024 points a vertex group
+// (RIGEXEC_BAKED_GROUP_VERTS) all seven are cut into groups, ten for 10000
 // points. A matrix mover on the three points of /Asset/Small.points runs as
 // an op chain of one vertex group. The points hold a default, which Build counts, and samples at
 // frames 1 to 3 that equal it unless \p options.baseMovesInRangeZero.
@@ -2258,8 +2258,7 @@ struct _GroupChainOptions {
     bool failMiddle = false;
 };
 
-// A chain of 64 points that, under RIGEXEC_BAKED_CHUNK_VERTS=16 and
-// RIGEXEC_BAKED_GROUP_VERTS=8, is cut into eight vertex groups of eight
+// A chain of 64 points that, under RIGEXEC_BAKED_GROUP_VERTS=8, is cut into eight vertex groups of eight
 // points: Blend, a target-space blend shape (Range); Linear, a classicLinear
 // skin whose point i follows joint J(i / 8) alone, so that group g's key is
 // {g} (a Range skin); Gated, a matrix mover under a static sparse weight
@@ -2435,7 +2434,6 @@ _GroupChainStage(const _GroupChainOptions &options)
 static void
 TestGroupChainPlays()
 {
-    const _ScopedEnv chunks("RIGEXEC_BAKED_CHUNK_VERTS", "16");
     const _ScopedEnv groups("RIGEXEC_BAKED_GROUP_VERTS", "8");
     const _ScopedEnv verify("RIGEXEC_VERIFY_CHAIN_VERSIONS", "1");
     _GroupChainOptions failing;
@@ -2561,7 +2559,6 @@ _SmoothChainStage(bool mush = false, bool afterFails = false)
 static void
 TestSmoothChainPlays()
 {
-    const _ScopedEnv chunks("RIGEXEC_BAKED_CHUNK_VERTS", "16");
     const _ScopedEnv groups("RIGEXEC_BAKED_GROUP_VERTS", "8");
     const _ScopedEnv verify("RIGEXEC_VERIFY_CHAIN_VERSIONS", "1");
     _TestStage("smooth chain reads its halo", _SmoothChainStage(),
@@ -2579,7 +2576,6 @@ TestSmoothChainPlays()
 static void
 TestSharedSegmentErrorNamesItsMover()
 {
-    const _ScopedEnv chunks("RIGEXEC_BAKED_CHUNK_VERTS", "16");
     const _ScopedEnv groups("RIGEXEC_BAKED_GROUP_VERTS", "8");
     for (const bool mush : {false, true}) {
         const UsdStageRefPtr stage = _SmoothChainStage(mush, true);
@@ -2618,7 +2614,6 @@ static void
 TestGroupChainRolesAndCutoff()
 {
     const char *const name = "group chain roles and cutoff";
-    const _ScopedEnv chunks("RIGEXEC_BAKED_CHUNK_VERTS", "16");
     const _ScopedEnv groups("RIGEXEC_BAKED_GROUP_VERTS", "8");
     _GroupChainOptions options;
     options.onlyJ3 = true;
@@ -4207,8 +4202,7 @@ TestDynamicSupportFromSlots()
 }
 
 // A skin's layout as inputs on a chain with vertex groups (the two-key
-// skin's four points, RIGEXEC_BAKED_CHUNK_VERTS and RIGEXEC_BAKED_GROUP_VERTS
-// at 2: two groups). The classicLinear skin is a Range skin there: its
+// skin's four points, RIGEXEC_BAKED_GROUP_VERTS at 2: two groups). The classicLinear skin is a Range skin there: its
 // element size and joint indices are constants of the file (private slots,
 // not inputs), so setting the indices by name is refused, while a
 // weights-only set keeps the partition and plays as the session edit does.
@@ -4220,7 +4214,6 @@ static void
 TestLayoutSetOnChunkedRevision()
 {
     const char *const name = "group chain layout inputs";
-    const _ScopedEnv verts("RIGEXEC_BAKED_CHUNK_VERTS", "2");
     const _ScopedEnv groups("RIGEXEC_BAKED_GROUP_VERTS", "2");
     const std::string skin = "/Asset/Rig/Movers/Skin";
     const std::string indices = skin + ".rigExec:jointIndices";
@@ -4472,7 +4465,7 @@ _SimdSettingStage()
 }
 
 // A skin whose four points take one influence each, J0 for the first two
-// and J1 for the last two: under RIGEXEC_BAKED_CHUNK_VERTS=2 its Build keys
+// and J1 for the last two: under RIGEXEC_BAKED_GROUP_VERTS=2 its Build keys
 // are {j0} and {j1}. J0 moves its points along x and J1 along y.
 static UsdStageRefPtr
 _TwoKeySkinStage()

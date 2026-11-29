@@ -1304,8 +1304,6 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     B->packetContentKeys.assign(
         B->verifyPacketVersions ? state.values.size() : 0, std::string());
     B->packetVersionMismatches = 0;
-    B->verifyRangeChains = TfGetenvBool("RIGEXEC_VERIFY_RANGE_CHAINS", false);
-    B->rangeVerifyMismatches = 0;
     // Each chain revision's WeightPacket op value, whose revision its
     // overlay reuse is keyed by. Ids are this compile's, so no earlier
     // claim stands.
@@ -1332,7 +1330,7 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     BuildSpaceLeafIndex(B);
     // The skip callback below changes state only through MarkSkipped, whose
     // counters only geometry bodies and base-sampling prologues set,
-    // SkipGeometryStep on geometry kinds, the prologue's skip on op steps
+    // SkipOpChainTail on chain tails, the prologue's skip on op steps
     // that sample a base and FinishHeadOp on property revisions; every other
     // skip is a no-op.
     B->opAdapter.skipEffects.clear();
@@ -1344,7 +1342,7 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
             std::any_of(writes.begin(), writes.end(), [](const auto &write) {
                 return write.domain == RigExecBakedSlotDomain::ChainBase;
             });
-        if (RigExecBakedIsGeometryStep(kind) || prologue ||
+        if (kind == RigExecBakedStepKind::OpChainTail || prologue ||
             RigExecBakedDerivedOf(*B, B->steps[i]) >= 0 ||
             RigExecBakedPropertyPartOf(*B, B->steps[i], nullptr, nullptr))
             B->opAdapter.skipEffects.push_back(i);
@@ -1677,8 +1675,8 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
     callbacks.skip = [&](uint32_t c) {
         auto &step = B.steps[B.opGraph.ops[c].originalIndex];
         step.MarkSkipped();
-        if (RigExecBakedIsGeometryStep(step.kind))
-            RigExecBakedSkipGeometryStep(&B, &step);
+        if (step.kind == RigExecBakedStepKind::OpChainTail)
+            RigExecBakedSkipOpChainTail(&B, &step);
         if (RigExecBakedIsOpStep(step.kind))
             RigExecBakedRunOpChainPrologue(&B, &step, true);
         RigExecBakedFinishHeadOp(&B, step);
@@ -1755,10 +1753,6 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         state.everRan = false;
         return false;
     }
-    // The range-pipelined revisions against the same revisions run whole:
-    // owner thread, after the join, over what the run left.
-    if (B.verifyRangeChains)
-        RigExecBakedVerifyRangeChains(&B);
     // Worker writes are confined to each operation. Reduce coarse timing
     // after join so profiling never adds synchronization to readiness.
     // A cluster first written here is listed, so the next run's reset and
@@ -1951,7 +1945,7 @@ AppendBlock(const RigExecBakedProgramImpl &B, RigExecBakedStepLines block,
         // Commit, constraint and world-up lines; memoized lines stay
         // observable on clean skips.
         visit([&](const RigExecBakedStep &step) {
-            if (RigExecBakedIsGeometryStep(step.kind) ||
+            if (step.kind == K::OpChainTail ||
                 RigExecBakedIdentityOf(B, step).kind == K::PoseInterpolator ||
                 RigExecBakedPropertyPartOf(B, step, nullptr, nullptr))
                 return;
@@ -1965,25 +1959,12 @@ AppendBlock(const RigExecBakedProgramImpl &B, RigExecBakedStepLines block,
                 append(step.diagnostics);
         });
         return;
-    case RigExecBakedStepLines::Geometry: {
-        // Independent revision summaries still report in chain order.
-        std::vector<const RigExecBakedStep *> summaries;
+    case RigExecBakedStepLines::Geometry:
         visit([&](const RigExecBakedStep &step) {
-            if (step.kind == K::RevisionFuse && !step.diagnostics.empty())
-                summaries.push_back(&step);
-        });
-        std::sort(
-            summaries.begin(), summaries.end(),
-            [](const auto *a, const auto *b) { return a->object < b->object; });
-        size_t next = 0;
-        visit([&](const RigExecBakedStep &step) {
-            if (step.kind == K::RevisionFuse && !step.diagnostics.empty())
-                append(summaries[next++]->diagnostics);
-            else if (RigExecBakedIsGeometryStep(step.kind))
+            if (step.kind == K::OpChainTail)
                 append(step.diagnostics);
         });
         return;
-    }
     }
 }
 } // namespace

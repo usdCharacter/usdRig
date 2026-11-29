@@ -586,12 +586,9 @@ RigExecBakedProgram::_BuildCreateProgram(_BuildAttempt &build)
     B.stage = E._stage;
     // What the bodies would otherwise read from the environment or a
     // function-local static, read once here (bodyPurity.h).
-    B.chunkVertexTarget = RigExecBakedChunkVertexTargetFromEnvironment();
     B.gpuDeformStats = TfGetenvBool("RIGEXEC_GPU_DEFORM_STATS", false);
     RigExecBakedReadScheduleSettings(&B);
     B.inputReplayCapture = RigExecInputReplayCaptureRequested();
-    B.chunkCap = RigExecBakedChunkCapFromEnvironment();
-    B.rangeChains = RigExecBakedRangeChainsFromEnvironment();
     B.groupVertexTarget = RigExecBakedGroupVertexTargetFromEnvironment();
     B.groupCap = RigExecBakedGroupCapFromEnvironment();
     B.groupGates = RigExecBakedGroupGatesFromEnvironment();

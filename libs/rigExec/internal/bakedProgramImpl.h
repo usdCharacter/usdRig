@@ -1757,8 +1757,6 @@ struct RigExecBakedProgramImpl {
     RigExecBakedClustering clustering;
     // Settings a body path needs, read from the environment once at Build so
     // that no body reads the environment or a function-local static.
-    /// RIGEXEC_BAKED_CHUNK_VERTS: vertices one chunk covers before the cap.
-    size_t chunkVertexTarget = RigExecGeometryParallelThreshold;
     /// RIGEXEC_GPU_DEFORM_STATS: the owning thread prints device-chain
     /// timings at the GPU boundary. Never printed on a frozen worker.
     bool gpuDeformStats = false;
@@ -1774,11 +1772,6 @@ struct RigExecBakedProgramImpl {
     bool traceAllSteps = false;
     int calibrationFrames = 8;
     int stepTimingFrames = 8;
-    /// RIGEXEC_BAKED_MAX_CHUNKS: the most chunks one revision is cut into.
-    size_t chunkCap = 32;
-    /// RIGEXEC_BAKED_RANGE_CHAINS (default on), read at Build: whether a chain
-    /// of more than chunkVertexTarget points is range-pipelined.
-    bool rangeChains = true;
     /// RIGEXEC_BAKED_GROUP_VERTS (1024) and RIGEXEC_BAKED_GROUP_CAP
     /// (RigExecBakedDefaultGroupCap), read at Build: a range chain's group
     /// target and cap (both role modes).
@@ -1807,18 +1800,8 @@ struct RigExecBakedProgramImpl {
             return *this;
         }
     };
-    /// Gated packets that failed RigExecRevisionGateHolds while applying, and
-    /// Range skins that met a stale partition, this run (a pin hole); counted
-    /// by bodies, reported by the owner after the region. Relaxed: nothing is
-    /// published through it.
-    ZeroOnCopyCounter gateViolations;
     /// The revision id owning each RevisionOut slot (chunk id). Build state.
     std::vector<int> chunkRevision;
-    /// RIGEXEC_VERIFY_RANGE_CHAINS, read at compile: after the region the
-    /// owner recomputes every range-pipelined revision whole and counts
-    /// disagreements with its ranges here.
-    bool verifyRangeChains = false;
-    size_t rangeVerifyMismatches = 0;
     /// RIGEXEC_ENABLE_SIMD, as RigExecSimdEnabled() answers it.
     bool useSimd = true;
     /// Where eligible point chains deform (RigExecGpuDeformMode), chosen at
@@ -3919,9 +3902,9 @@ bool RigExecBakedOpValueVersion(const RigExecBakedProgramImpl &program,
                                 RigExecBakedSlotDomain domain, uint32_t slot,
                                 uint64_t *version);
 
-/// Runs one geometry step, under the same rule.
-void RigExecBakedRunGeometryStep(RigExecBakedProgramImpl *program,
-                                 RigExecBakedStep *step, UsdTimeCode time);
+/// Runs OpChainTail \p step: each revision's join, then the status sweep.
+void RigExecBakedRunOpChainTail(RigExecBakedProgramImpl *program,
+                                RigExecBakedStep *step);
 
 /// The matrix \p record holds this run, rest -> the recorded frame, into
 /// \p matrix. False exactly where the walk records nothing: a constraint's
@@ -3995,19 +3978,10 @@ void RigExecBakedNoteWeightInputs(
     const RigExecBakedProgramImpl::WeightObject &weight,
     RigExecBakedDependencySink *sink);
 
-/// Resets the per-run DELTAS a geometry step would have written, for a run
-/// that skipped it.
-///
-/// A revision's state is two kinds of thing: values that outlive a run it
-/// sat out -- the influence table, the packet, the points, the status -- and
-/// flags that say how this run's values differ from the last run's. The
-/// values are exactly what a skipped step is keeping; the flags are
-/// statements about a comparison that was never made, and a later step
-/// reading one would be told a change happened this run when it happened
-/// during the last one. A skipped step compared nothing and therefore found
-/// nothing, which is what this writes.
-void RigExecBakedSkipGeometryStep(RigExecBakedProgramImpl *program,
-                                  RigExecBakedStep *step);
+/// Clears the per-run flags a skipped OpChainTail \p step would have
+/// written: a skipped step compared nothing and so found no change.
+void RigExecBakedSkipOpChainTail(RigExecBakedProgramImpl *program,
+                                 RigExecBakedStep *step);
 
 /// Resolves every slot's rest from the bound channels of
 /// RigExecBakedProgramImpl::ladders, in slot order, as their leaves were
@@ -4193,30 +4167,6 @@ void RigExecBakedAppendFailedOpLines(const RigExecBakedProgramImpl &program,
 void RigExecBakedGeometryTouchTokens();
 void RigExecBakedWeightsTouchTokens();
 void RigExecFrozenGeometryTouchTokens();
-
-/// RIGEXEC_BAKED_CHUNK_VERTS and RIGEXEC_BAKED_MAX_CHUNKS, read by Build
-/// into chunkVertexTarget and chunkCap.
-size_t RigExecBakedChunkVertexTargetFromEnvironment();
-size_t RigExecBakedChunkCapFromEnvironment();
-
-/// Whether \p revision applies this run, from what RevisionStatic and the fold
-/// published (a range-pipelined revision's acceptance is never Deferred): the
-/// one decision its range steps and its join share.
-inline bool
-RigExecBakedRevisionApplies(
-    const RigExecBakedProgramImpl::GeomRevision &revision)
-{
-    const bool packetValid =
-        revision.parameters.valid &&
-        (revision.op != RigExecRevisionOp::Skin || revision.influencesValid);
-    return packetValid && revision.status.AllowsApply() &&
-           revision.acceptance == RigExecRevisionAcceptance::Applies;
-}
-/// RIGEXEC_BAKED_RANGE_CHAINS; read once at Build (bakedGeometry.cpp).
-bool RigExecBakedRangeChainsFromEnvironment();
-/// The RIGEXEC_VERIFY_RANGE_CHAINS judge (bakedGeometry.cpp): owner thread,
-/// after the region; returns this run's mismatches.
-size_t RigExecBakedVerifyRangeChains(RigExecBakedProgramImpl *program);
 
 /// Group \p g of point version \p version of \p chain (0 the base; v what
 /// revision v - 1 left): the ref its writer published; the base group when a

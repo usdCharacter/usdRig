@@ -244,8 +244,6 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     D.verifyPacketVersions = src.verifyPacketVersions;
     D.packetContentKeys = src.packetContentKeys;
     D.packetVersionMismatches = 0;
-    D.verifyRangeChains = src.verifyRangeChains;
-    D.rangeVerifyMismatches = 0;
     // The values the copied source keys were built from, with their shared
     // index: the clone's runs compare its own leaves with them.
     D.sourceWatch = src.sourceWatch;
@@ -281,7 +279,6 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     // Build's settings: the clone's partition settings and the worker's
     // kernels are the live program's choices, and its bodies count into
     // their own audit counter.
-    D.chunkVertexTarget = src.chunkVertexTarget;
     D.gpuDeformStats = src.gpuDeformStats;
     D.scheduleParallel = src.scheduleParallel;
     D.scheduleReport = src.scheduleReport;
@@ -290,15 +287,12 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     D.traceAllSteps = src.traceAllSteps;
     D.calibrationFrames = src.calibrationFrames;
     D.stepTimingFrames = src.stepTimingFrames;
-    D.chunkCap = src.chunkCap;
-    D.rangeChains = src.rangeChains;
     D.groupVertexTarget = src.groupVertexTarget;
     D.groupCap = src.groupCap;
     D.groupGates = src.groupGates;
     D.roleMode = src.roleMode;
     D.exportKeep = src.exportKeep;
     D.exportPinnedPaths = src.exportPinnedPaths;
-    D.gateViolations.store(0, std::memory_order_relaxed);
     D.useSimd = src.useSimd;
     D.purityAudit = src.purityAudit;
     D.purityViolations.count.store(0, std::memory_order_relaxed);

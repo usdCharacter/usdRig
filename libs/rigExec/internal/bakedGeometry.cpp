@@ -647,42 +647,6 @@ ChunkProducers(const RigExecBakedProgramImpl::GeomRevision &revision,
 
 } // namespace
 
-/// How many vertices one chunk covers before the cap takes over.
-///
-/// The default is the point count at which the geometry kernels start
-/// splitting work themselves, because a range smaller than that is a range
-/// the deformation was never worth spreading over. Read at Build into
-/// chunkVertexTarget.
-size_t
-RigExecBakedChunkVertexTargetFromEnvironment()
-{
-    const int authored = TfGetenvInt("RIGEXEC_BAKED_CHUNK_VERTS",
-                                     int(RigExecGeometryParallelThreshold));
-    return authored < 1 ? size_t(1) : size_t(authored);
-}
-
-/// The most chunks one revision is cut into; the range grows to meet it.
-///
-/// A cap rather than a target: chunk count decides STEP count, and a mesh
-/// with a million vertices must not add two hundred steps to the program for
-/// a machine that can run twenty of them at once. Read at Build into
-/// chunkCap.
-size_t
-RigExecBakedChunkCapFromEnvironment()
-{
-    const int authored = TfGetenvInt("RIGEXEC_BAKED_MAX_CHUNKS", 32);
-    return authored < 1 ? size_t(1) : size_t(authored);
-}
-
-/// Whether a chain of more than chunkVertexTarget points runs its Matrix,
-/// Wire and Lattice revisions as one step per point range. Read at Build
-/// into rangeChains.
-bool
-RigExecBakedRangeChainsFromEnvironment()
-{
-    return TfGetenvBool("RIGEXEC_BAKED_RANGE_CHAINS", true);
-}
-
 /// How many points one vertex group of a range chain covers before the cap
 /// takes over. Read at Build into groupVertexTarget.
 size_t
@@ -810,60 +774,6 @@ PartitionAtBuild(RigExecBakedProgramImpl::GeomRevision *revision)
     revision->partitionPointCount = 0;
 }
 
-/// Declares WeightFrames[slot] for every volume in weight object \p object's
-/// composition closure (its baseWeight and inputWeights, recursively): the
-/// placements the weight field reads when it resolves that object. A closure
-/// member outside the table, or a volume slot that has no placement step,
-/// should be unreachable; it falls back to every volume slot.
-void
-DeclarePlacementReads(const RigExecBakedProgramImpl &B, int object,
-                      std::vector<RigExecBakedSlotRange> *reads)
-{
-    std::vector<char> seen(B.weightObjects.size(), 0);
-    std::vector<int> stack{object};
-    std::vector<int> slots;
-    bool complete = true;
-    while (!stack.empty()) {
-        const int o = stack.back();
-        stack.pop_back();
-        if (o < 0 || size_t(o) >= B.weightObjects.size()) {
-            complete = false;
-            continue;
-        }
-        if (seen[size_t(o)]) {
-            continue;
-        }
-        seen[size_t(o)] = 1;
-        const RigExecBakedProgramImpl::WeightObject &weight =
-            B.weightObjects[size_t(o)];
-        if (weight.providerSlot >= 0) {
-            if (size_t(weight.providerSlot) < B.noScaleAvars.size() &&
-                B.noScaleAvars[size_t(weight.providerSlot)]) {
-                slots.push_back(weight.providerSlot);
-            } else {
-                complete = false;
-            }
-        }
-        if (weight.base >= 0) {
-            stack.push_back(weight.base);
-        }
-        stack.insert(stack.end(), weight.inputs.begin(), weight.inputs.end());
-    }
-    if (!TF_VERIFY(complete, "a weight object's closure is outside the "
-                             "program's volume table")) {
-        slots.clear();
-        for (size_t i = 0; i < B.noScaleAvars.size(); ++i) {
-            if (B.noScaleAvars[i]) {
-                slots.push_back(int(i));
-            }
-        }
-    }
-    for (const int slot : slots) {
-        reads->push_back(
-            RigExecBakedOne(RigExecBakedSlotDomain::WeightFrames, slot));
-    }
-}
-
 /// The point count Build cuts \p chain's ranges from, read on the owning
 /// thread in the prologue's order: the upstream value at the target, else the
 /// authored base at Default, else at the earliest time; 0 when none reads.
@@ -890,34 +800,12 @@ BuildPointCount(const RigExecBakedProgramImpl &B,
     return points.size();
 }
 
-/// How many ranges a chain of \p points points is cut into: the shared count,
-/// less the trailing ranges the ceil-sized bounds would leave empty (only
-/// when the cap or a tiny vertex target makes the ranges nearly as many as
-/// the points), so every range is non-empty. 1 is no pipelining.
-size_t
-ChainRangeCount(const RigExecBakedProgramImpl &B, size_t points)
-{
-    if (!B.rangeChains) {
-        return 1;
-    }
-    size_t ranges =
-        RigExecPointRangeCount(points, B.chunkVertexTarget, B.chunkCap);
-    while (ranges > 1 &&
-           RigExecPointRangeBound(points, ranges, ranges - 1) >= points) {
-        --ranges;
-    }
-    return ranges;
-}
-
 /// How many vertex groups a range chain of \p points points is cut into:
-/// the group target and cap, trimmed like ChainRangeCount so every group is
-/// non-empty. Live and Export alike.
+/// the group target and cap, less the trailing groups the ceil-sized bounds
+/// would leave empty, so every group is non-empty. Live and Export alike.
 size_t
 ChainGroupCount(const RigExecBakedProgramImpl &B, size_t points)
 {
-    if (!B.rangeChains) {
-        return 1;
-    }
     size_t groups =
         RigExecPointRangeCount(points, B.groupVertexTarget, B.groupCap);
     while (groups > 1 &&
@@ -1880,7 +1768,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
 {
     RigExecBakedProgramImpl &B = *program;
     const size_t cut = ChainGroupCount(B, points);
-    const bool split = ChainRangeCount(B, points) >= 2 && cut >= 2;
+    const bool split = cut >= 2;
     const bool eligible =
         split || std::any_of(chain->revisions.begin(), chain->revisions.end(),
                              [&B](const auto &revision) {
@@ -2652,122 +2540,6 @@ SamePoints(const VtVec3fArray &a, const VtVec3fArray &b)
     return eval::PointsBitsEqualBody(a.cdata(), a.size(), b.cdata(), b.size());
 }
 
-/// The influence matrices of \p revision, out of the tables the pose half's
-/// ProviderMatrix steps published. Returns whether the table MOVED.
-bool
-FoldInfluences(const RigExecBakedProgramImpl &B,
-               RigExecBakedProgramImpl::GeomRevision *revision)
-{
-    bool changed = false;
-    revision->haveTransform = revision->transformSlot >= 0;
-    if (revision->haveTransform) {
-        revision->transform =
-            revision->finalPhase
-                ? B.finalMatrix[size_t(revision->transformSlot)]
-                : B.baseMatrix[size_t(revision->transformSlot)];
-    }
-    // rigExec:space, out of the same table at the same phase as the transform.
-    // Held on the revision for the assemble, which may not read the tables
-    // itself: the fold is the step that declared them.
-    revision->haveCarry = revision->carrySpaceSlot >= 0;
-    if (revision->haveCarry) {
-        const GfMatrix4d &carry =
-            revision->finalPhase
-                ? B.finalMatrix[size_t(revision->carrySpaceSlot)]
-                : B.baseMatrix[size_t(revision->carrySpaceSlot)];
-        if (revision->carry != carry) {
-            revision->carry = carry;
-            changed = true;
-        }
-    }
-    // A geometry-domain constraint's delta, if one was measured for this mover:
-    // the pose walk solved the constraint and stashed the map from the target's
-    // authored transform to the solved one, and THIS is the Matrix revision
-    // that same constraint contributes. Find-guarded, and here rather than in
-    // the assemble because the transform table is what this step declares --
-    // the assemble only READS it, and a step that writes a slot it declared as
-    // a read is the declaration the executor trusts being wrong. Applied before
-    // the final-phase substitution; the order cannot matter, because a
-    // geometry-domain constraint's binding.transform is empty, which makes the
-    // delta the only source of the matrix.
-    if (revision->constraintDelta >= 0 &&
-        B.deltaPresent[size_t(revision->constraintDelta)]) {
-        revision->transform = B.deltaValues[size_t(revision->constraintDelta)];
-        revision->haveTransform = true;
-    }
-    // A read phase naming a POINT IN THE POSE WALK, which is the general form
-    // `base`, `preceding` and `final` abbreviate: the provider's matrix as it
-    // stood immediately after one named constraint, out of the frame records
-    // bound at Build instead of out of the dense tables. Applied after the
-    // delta; the two never both apply, since an AtPrim phase needs a bound
-    // rigExec:transform. The first valid record of the list answers: the last
-    // record the walk made under the phase's prim. A list with none valid
-    // leaves the dense-table value standing and says nothing: every named
-    // constraint under the prim declined to record this run (a geometry-domain
-    // exit, an unusable frame).
-    const auto phased = [&B](const std::vector<int> &records,
-                             GfMatrix4d *matrix) {
-        for (const int record : records) {
-            if (B.frameMatrixValid[size_t(record)]) {
-                *matrix = B.frameMatrix[size_t(record)];
-                return true;
-            }
-        }
-        return false;
-    };
-    const bool atPrim =
-        revision->binding.transformPhase.kind == RigExecReadPhaseKind::AtPrim;
-    if (atPrim && phased(revision->transformRecords, &revision->transform)) {
-        revision->haveTransform = true;
-    }
-    const bool hasReference = revision->op == RigExecRevisionOp::Matrix &&
-                              !revision->influenceSlots.empty();
-    const auto referenceMatrix = [&B, revision](size_t index) {
-        const size_t slot = size_t(revision->influenceSlots[index]);
-        return revision->finalPhase ? B.finalMatrix[slot] : B.baseMatrix[slot];
-    };
-    if (revision->haveTransform) {
-        GfMatrix4d space(1.0), reference(1.0), referenceSpace(1.0);
-        const bool hasSpace = revision->transformSpaceSlot >= 0;
-        if (hasSpace)
-            space = revision->finalPhase
-                        ? B.finalMatrix[size_t(revision->transformSpaceSlot)]
-                        : B.baseMatrix[size_t(revision->transformSpaceSlot)];
-        if (hasReference)
-            reference = referenceMatrix(0);
-        const bool hasReferenceSpace =
-            hasReference && revision->influenceSlots.size() > 1;
-        if (hasSpace && hasReferenceSpace)
-            referenceSpace = referenceMatrix(1);
-        revision->transform = RigExecGeometryMatrixInPointFrame(
-            revision->transform, hasSpace ? &space : nullptr,
-            hasReference ? &reference : nullptr,
-            hasReferenceSpace ? &referenceSpace : nullptr,
-            revision->posedPoints,
-            revision->haveCarry ? &revision->carry : nullptr);
-    }
-    for (size_t k = 0; k < revision->influenceSlots.size(); ++k) {
-        const size_t slot = size_t(revision->influenceSlots[k]);
-        GfMatrix4d matrix =
-            revision->finalPhase ? B.finalMatrix[slot] : B.baseMatrix[slot];
-        // Every influence shares the one declared phase, so the substitution
-        // is per ENTRY and the provider is the entry's own. A skin never
-        // gets here: compile refuses an AtPrim phase whose binding.transform
-        // is empty, as a skin's is. A matrix mover's influences are its
-        // reference providers; the Matrix op does not read them, but its
-        // packet carries this table into the executed decision, as the
-        // walk's fold does.
-        if (atPrim && k < revision->influenceRecords.size()) {
-            phased(revision->influenceRecords[k], &matrix);
-        }
-        if (revision->influences[k] != matrix) {
-            revision->influences[k] = matrix;
-            changed = true;
-        }
-    }
-    return changed;
-}
-
 /// EvalCore's skin bodies (rigExecEvalCore/skin.h) over the core's Gf
 /// numbers: the SIMD blend and narrowed rows are the rigExecMath kernels,
 /// the split is the Gf dual-quaternion palette.
@@ -2847,47 +2619,6 @@ WholeTransformsView(RigExecBakedProgramImpl::GeomRevision *revision)
         revision->influences.data(), revision->influences.size(),
         revision->rows.data(), !revision->rows.empty(),
         revision->palette.data(), revision->palette.size());
-}
-
-/// Narrows and splits \p revision's folded table for the method its packet
-/// names, once per run rather than once per range.
-///
-/// Part of what InfluenceFold writes, for every skin revision and not only
-/// an unchunked one: the whole-array fallback the fuse falls back to reads
-/// these, and a step may not write a slot it declared as a read.
-void
-FoldTransformForms(RigExecBakedProgramImpl::GeomRevision *revision,
-                   bool useSimd)
-{
-    eval::FoldSkinTransformForms<BakedSkinMath>(
-        BakedSkinPacket(revision->parameters).method,
-        revision->influences.data(), revision->influences.size(), useSimd,
-        &revision->rows, &revision->palette);
-}
-
-/// The skin kernel's validation over the half RevisionStatic holds: the
-/// packet, the layout against the entering count and the envelope it
-/// resolved (the fold's `influencesValid` is the matrix half, which the fuse
-/// ANDs in). One definition for the revision's decision and every chunk's
-/// guard.
-bool
-SkinPacketIsUsable(const RigExecBakedProgramImpl::GeomRevision &revision)
-{
-    return eval::SkinPacketIsUsable(revision.parameters.valid,
-                                    revision.parameters.kind == "skin",
-                                    revision.layoutUsable, revision.envelopeOk);
-}
-
-/// A skin revision's apply-or-fail answer from that half: past it a linear
-/// blend cannot fail. Range DQ checks blends in InfluenceFold; Whole DQ
-/// defers that decision until its speculative chunks finish.
-RigExecRevisionAcceptance
-SkinAcceptance(const RigExecBakedProgramImpl::GeomRevision &revision)
-{
-    return static_cast<RigExecRevisionAcceptance>(
-        eval::SkinAcceptance(SkinPacketIsUsable(revision),
-                             BakedSkinPacket(revision.parameters).method,
-                             revision.role == RigExecBakedRevisionRole::Range));
 }
 
 /// One vertex range of a skin revision: seed the revision's own output buffer
@@ -3464,57 +3195,6 @@ RigExecBakedAssembleFromLeaves(RigExecBakedProgramImpl *program,
 
 namespace {
 
-// The packet of \p revision this run: from its path leaves wherever they
-// assemble it, off the stage for a plugin revision bound to region values.
-RigExecMoverParameters
-AssembleRevision(RigExecBakedProgramImpl &B,
-                 RigExecBakedProgramImpl::GeomRevision *revision,
-                 const GfVec3f *basePoints, size_t basePointCount,
-                 UsdTimeCode time, RigExecBakedStep *step,
-                 size_t layoutPointCount)
-{
-    if (revision->leaves.decl.assembles) {
-        return RigExecBakedAssembleFromLeaves(
-            &B, revision, basePoints, basePointCount, &step->diagnostics,
-            nullptr, layoutPointCount);
-    }
-    RigExecMoverParameters invalid;
-    invalid.valid = false;
-    step->diagnostics.push_back(
-        revision->moverPathText +
-        ": mover has no declared stage-free API4 assembly");
-    return invalid;
-}
-
-/// The packet as EvalCore's EnvelopePacketView: representation and range
-/// policy classified to its integer codes, the arrays borrowed.
-eval::EnvelopePacketView
-BakedEnvelopeView(const RigExecWeightPacket &w)
-{
-    eval::EnvelopePacketView v;
-    v.valid = w.valid;
-    v.defaultWeight = w.defaultWeight;
-    v.values = w.values.data();
-    v.valueCount = w.values.size();
-    v.indices = w.indices.data();
-    v.indexCount = w.indices.size();
-    v.rangePolicyEmpty = w.rangePolicy.IsEmpty();
-    v.representation =
-        w.representation == rigExec::SchemaValueText::constant
-            ? eval::kWeightConstant
-            : (w.representation == rigExec::SchemaValueText::sparse
-                   ? eval::kWeightSparse
-                   : (w.representation == rigExec::SchemaValueText::dense
-                          ? eval::kWeightDense
-                          : eval::kWeightRepresentationUnknown));
-    v.rangePolicy = w.rangePolicy == rigExec::SchemaValueText::strict
-                        ? eval::kWeightPolicyStrict
-                        : (w.rangePolicy == rigExec::SchemaValueText::clamp
-                               ? eval::kWeightPolicyClamp
-                               : eval::kWeightPolicyUnknown);
-    return v;
-}
-
 /// \p rev's packet when its weight object is measured against the points
 /// entering it: its weight field's weights as a dense packet. False when
 /// the field holds none.
@@ -3580,20 +3260,6 @@ PublishRevisionWeights(const RigExecBakedProgramImpl &B,
     rev->weightFieldPublished = true;
 }
 
-/// The packet's envelope resolved at the full \p count, as ResolveAll into
-/// `envelope` would leave it (unchanged when it fails), with
-/// `envelopeVersion` moved exactly when the bytes did.
-void
-ResolveEnvelope(RigExecBakedProgramImpl::GeomRevision *revision, size_t count)
-{
-    revision->envelopeOk = eval::ResolveEnvelopeInto(
-        revision->parameters.weights, count, &revision->envelope,
-        &revision->resolveScratch,
-        [revision](std::vector<float> *field, std::vector<float> *scratch) {
-            RigExecBakedNoteFloats(field, scratch, &revision->envelopeVersion);
-        });
-}
-
 /// The fuse's one diagnostic, about an enabled revision whose packet is
 /// invalid: the out-of-range scalar weight, or the invalid common envelope
 /// of a bound weight object. A whole revision's fuse and a range-pipelined
@@ -3645,15 +3311,6 @@ PassBaseThrough(const VtVec3fArray &base,
         ++revision->doneVersion;
         revision->passedPoints.assign(base.cbegin(), base.cend());
     }
-}
-
-/// A gated packet that failed RigExecRevisionGateHolds while applying, or a
-/// Range group step that met a stale partition or a count other than its
-/// group's: a pin hole, counted for the owner to report after the region.
-void
-NoteGateViolation(RigExecBakedProgramImpl &B)
-{
-    B.gateViolations.fetch_add(1, std::memory_order_relaxed);
 }
 
 /// Group \p g of the chain base as a content id (pointBlocks.h).
@@ -3872,7 +3529,6 @@ struct BakedChainInputs {
 struct BakedChainState {
     RigExecBakedProgramImpl *B = nullptr;
     RigExecBakedStep *step = nullptr;
-    UsdTimeCode time;
     std::vector<GfVec3f> versionScratch;
     using Chain = RigExecBakedProgramImpl::GeomChain;
     using Revision = RigExecBakedProgramImpl::GeomRevision;
@@ -3960,246 +3616,10 @@ struct BakedChainState {
     {
         return RigExecBakedHeadValueSame(VtValue(a), VtValue(b));
     }
-    bool foldInfluences(size_t chain, size_t revision, bool *changed)
-    {
-        *changed = FoldInfluences(*B, &revisionAt(chain, revision));
-        return true;
-    }
-    void setInfluencesChanged(size_t chain, size_t revision, bool changed)
-    {
-        revisionAt(chain, revision).influencesChanged = changed;
-    }
-    void setInfluencesValid(size_t chain, size_t revision, bool valid)
-    {
-        revisionAt(chain, revision).influencesValid = valid;
-    }
-    bool skinTransformsUsable(size_t chain, size_t revision)
-    {
-        const Revision &rev = revisionAt(chain, revision);
-        return eval::SkinTransformsAreUsable<BakedSkinMath>(
-            rev.influences.data(), rev.influences.size());
-    }
-    void foldTransformForms(size_t chain, size_t revision)
-    {
-        FoldTransformForms(&revisionAt(chain, revision), B->useSimd);
-    }
-    bool skinPacketUsable(size_t chain, size_t revision)
-    {
-        return SkinPacketIsUsable(revisionAt(chain, revision));
-    }
-    bool dualQuatPaletteSafe(size_t chain, size_t revision)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        const auto &palette = rev.palette;
-        const auto layout = eval::SkinLayoutForPacket<BakedSkinMath>(
-            BakedSkinPacket(rev.parameters), WholeTransformsView(&rev),
-            rev.precedingCount);
-        return (rev.dqWeightsSafe &&
-                RigExecDualQuatPaletteSafe(palette.data(), palette.size())) ||
-               RigExecDualQuatBlendsAccept(layout, [&](const int *indices,
-                                                       const double *weights,
-                                                       size_t count) {
-                   RigExecScaledDualQuat blend;
-                   return RigExecBlendScaledDualQuats(palette.data(),
-                                                      palette.size(), indices,
-                                                      weights, count, &blend);
-               });
-    }
-    bool revisionIsRange(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).role ==
-               RigExecBakedRevisionRole::Range;
-    }
-    bool revisionIsDualQuat(size_t chain, size_t revision)
-    {
-        return revisionAt(chain, revision).parameters.skinningMethod ==
-               _tokens->dualQuaternion;
-    }
-    void adoptRevisionLayout(size_t, size_t)
-    {
-    }
-    bool applyCurrentPhasePacket(size_t chain, size_t revision)
-    {
-        return BuildCurrentPhasePacket(*B, &revisionAt(chain, revision));
-    }
-    void assembleRevision(size_t chain, size_t revision)
-    {
-        Chain &c = chainAt(chain);
-        Revision &rev = revisionAt(chain, revision);
-        const bool rangeChain = rev.role != RigExecBakedRevisionRole::Legacy;
-        RigExecMoverParameters assembled =
-            AssembleRevision(*B, &rev, c.lastBase.cdata(), c.lastBase.size(),
-                             time, step, c.lastBase.size());
-        if (rangeChain && rev.op == RigExecRevisionOp::BlendShape &&
-            !RigExecBakedSamePoints(assembled.blendDeltas.data(),
-                                    assembled.blendDeltas.size(),
-                                    rev.parameters.blendDeltas.data(),
-                                    rev.parameters.blendDeltas.size())) {
-            ++rev.deltasVersion;
-        }
-        if (rev.op == RigExecRevisionOp::BlendShape) {
-            rev.deltasSpare = std::move(rev.parameters.blendDeltas);
-        }
-        rev.parameters = std::move(assembled);
-    }
-    void publishAssembledStatus(size_t chain, size_t revision)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        rev.status =
-            RigExecStatusForParameters(rev.parameters, rev.moverPathText);
-        step->counters.revisionsBuilt = 1;
-        const VtValue diagnosticWeight = RigExecBakedResolvePathLeaf(
-            *B, rev.leaves, size_t(rev.defaultWeightLeaf));
-        rev.defaultWeight = diagnosticWeight.IsHolding<float>()
-                                ? diagnosticWeight.UncheckedGet<float>()
-                                : 1.0f;
-        rev.staticDirty = true;
-        rev.lastDefaultWeight = rev.defaultWeight;
-        PublishRevisionWeights(*B, &rev, chainAt(chain).lastBase.size(), true);
-    }
-    void finishRevisionStaticHead(size_t, size_t)
-    {
-    }
-    void sizeRevisionStaging(size_t chain, size_t revision, size_t count)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        const bool staged =
-            rev.role == RigExecBakedRevisionRole::Legacy ||
-            (rev.role == RigExecBakedRevisionRole::Whole && !rev.chunked);
-        if (staged && rev.stagingOutput.size() != count) {
-            rev.stagingOutput.resize(count);
-            rev.staticDirty = true;
-        }
-        rev.layoutUsable = false;
-        rev.envelopeOk = true;
-        rev.fullStrength = true;
-        rev.partitionStale = false;
-    }
-    void setPrecedingCount(size_t chain, size_t revision, size_t count)
-    {
-        revisionAt(chain, revision).precedingCount = count;
-    }
-    size_t chainBaseCount(size_t chain)
-    {
-        return chainAt(chain).lastBase.size();
-    }
-    eval::EnvelopePacketView envelopeView(size_t chain, size_t revision)
-    {
-        return BakedEnvelopeView(
-            revisionAt(chain, revision).parameters.weights);
-    }
-    void setFullStrength(size_t chain, size_t revision, bool full)
-    {
-        revisionAt(chain, revision).fullStrength = full;
-    }
-    void resolveRevisionEnvelope(size_t chain, size_t revision, size_t count)
-    {
-        ResolveEnvelope(&revisionAt(chain, revision), count);
-    }
-    void setAcceptance(size_t chain, size_t revision, int acceptance)
-    {
-        revisionAt(chain, revision).acceptance =
-            RigExecRevisionAcceptance(acceptance);
-    }
-    int revisionKernelAcceptance(size_t chain, size_t revision)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        return int(RigExecRevisionKernelAcceptance(
-            rev.op, rev.parameters, chainAt(chain).lastBase.size(),
-            &rev.envelopeOk));
-    }
-    int skinRevisionAcceptance(size_t chain, size_t revision)
-    {
-        return int(SkinAcceptance(revisionAt(chain, revision)));
-    }
-    bool skinLayoutUsable(size_t chain, size_t revision, size_t count)
-    {
-        const Revision &rev = revisionAt(chain, revision);
-        return eval::SkinLayoutIsUsable(BakedSkinPacket(rev.parameters), count,
-                                        rev.parameters.skinTransforms.size());
-    }
-    void setLayoutUsable(size_t chain, size_t revision, bool usable)
-    {
-        revisionAt(chain, revision).layoutUsable = usable;
-    }
-    bool dualQuatWeightsSafe(size_t chain, size_t revision)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        return rev.layoutUsable &&
-               rev.parameters.skinningMethod == _tokens->dualQuaternion &&
-               RigExecDualQuatWeightsSafe(
-                   eval::SkinLayoutForPacket<BakedSkinMath>(
-                       BakedSkinPacket(rev.parameters),
-                       eval::SkinTransformsOf<BakedSkinMath>(
-                           rev.parameters.skinTransforms.data(),
-                           rev.parameters.skinTransforms.size()),
-                       chainAt(chain).lastBase.size()));
-    }
-    void setDualQuatWeightsSafe(size_t chain, size_t revision, bool safe)
-    {
-        revisionAt(chain, revision).dqWeightsSafe = safe;
-    }
-    bool revisionPartitionStale(size_t chain, size_t revision, size_t count)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        if (!rev.chunked) {
-            return rev.partitionStale;
-        }
-        const RigExecSkinTopology *const topology =
-            rev.parameters.skinTopology.get();
-        const size_t indexCount = topology ? topology->indices.size()
-                                           : rev.parameters.skinIndices.size();
-        const int elementSize =
-            topology ? topology->elementSize : rev.parameters.skinElementSize;
-        return !rev.parameters.skinTopology ||
-               rev.parameters.skinTopology != rev.partitionTopology ||
-               indexCount != rev.partitionIndexCount ||
-               elementSize != rev.partitionElementSize ||
-               count != rev.partitionPointCount;
-    }
-    void setPartitionStale(size_t chain, size_t revision, bool stale)
-    {
-        revisionAt(chain, revision).partitionStale = stale;
-    }
-    bool gateCheckApplies(size_t chain, size_t revision)
-    {
-        const Revision &rev = revisionAt(chain, revision);
-        if (rev.role != RigExecBakedRevisionRole::Range ||
-            std::find(rev.groupWritten.begin(), rev.groupWritten.end(),
-                      char(0)) == rev.groupWritten.end()) {
-            return false;
-        }
-        return rev.parameters.valid && rev.status.AllowsApply() &&
-               rev.acceptance == RigExecRevisionAcceptance::Applies;
-    }
-    bool groupGateHolds(size_t chain, size_t revision, size_t count)
-    {
-        const Revision &rev = revisionAt(chain, revision);
-        const auto &owner = chainAt(chain);
-        eval::GroupGateFacts facts;
-        facts.enabled = true;
-        facts.op = int(rev.op);
-        facts.envelope = BakedEnvelopeView(rev.parameters.weights);
-        facts.skinMethod = BakedSkinPacket(rev.parameters).method;
-        facts.blendSurfaceFrame = rev.parameters.blendSurfaceFrame;
-        facts.regularGrid = rev.parameters.latticeSettings.regularGrid;
-        facts.hasWrittenProof = true;
-        facts.groupBounds = owner.groupBounds.data();
-        facts.groupBoundCount = owner.groupBounds.size();
-        facts.groupWritten = rev.groupWritten.data();
-        facts.groupWrittenCount = rev.groupWritten.size();
-        facts.pointCount = count;
-        return eval::GroupGateHolds(facts);
-    }
-    void noteGateViolation(size_t, size_t)
-    {
-        NoteGateViolation(*B);
-    }
     bool revisionIsSkin(size_t chain, size_t revision)
     {
         return revisionAt(chain, revision).op == RigExecRevisionOp::Skin;
     }
-    bool runSingleChunk(size_t chain, size_t revision, int32_t part);
     void groupRange(size_t chain, size_t, size_t g, size_t, size_t *begin,
                     size_t *end)
     {
@@ -4490,21 +3910,6 @@ struct BakedChainState {
     {
         chainAt(chain).baseDirty = false;
     }
-    void skipInfluenceFold(size_t chain, size_t revision)
-    {
-        revisionAt(chain, revision).influencesChanged = false;
-    }
-    void skipRevisionStatic(size_t chain, size_t revision, int32_t)
-    {
-        revisionAt(chain, revision).staticDirty = false;
-    }
-    void skipRevisionChunk(size_t chain, size_t revision, int32_t part)
-    {
-        Revision &rev = revisionAt(chain, revision);
-        if (part >= 0 && size_t(part) < rev.chunks.size()) {
-            rev.chunks[size_t(part)].keyChanged = false;
-        }
-    }
     void skipRevisionFuse(size_t chain, size_t revision)
     {
         revisionAt(chain, revision).executed = false;
@@ -4535,55 +3940,6 @@ struct BakedChainHost {
     State _state;
 };
 
-bool
-BakedChainState::runSingleChunk(size_t chain, size_t revision, int32_t part)
-{
-    Chain &c = chainAt(chain);
-    Revision &rev = revisionAt(chain, revision);
-    const bool skin = rev.op == RigExecRevisionOp::Skin;
-    auto &chunk = rev.chunks[size_t(part)];
-    const GfVec3f *points = nullptr;
-    size_t count = 0;
-    if (rev.role == RigExecBakedRevisionRole::Whole) {
-        RigExecBakedVersionPoints(c, revision, &rev.wholeEntering, &points,
-                                  &count);
-    } else {
-        PointsAt(c, revision, &points, &count);
-    }
-    const bool sized =
-        count == rev.precedingCount && rev.stagingOutput.size() == count;
-    if (!rev.chunked) {
-        chunk.ok = false;
-        rev.devicePending = false;
-        if (!rev.status.AllowsApply()) {
-            rev.deviceTicks.clear();
-            if (rev.window >= 0 &&
-                size_t(rev.window) < B->windowCaptures.size()) {
-                B->windowCaptures[size_t(rev.window)].reset();
-            }
-            return true;
-        }
-        if (!skin) {
-            rev.stagingOutput.resize(count);
-            rev.stagingFresh = true;
-            chunk.ok = geometryDetail::RunDiscardableGeometry(
-                rev.op, rev.parameters, points, count, &rev.stagingOutput,
-                B->useSimd, &rev.wireBasis, &rev.surfaceCache,
-                !rev.fullStrength && rev.envelopeOk ? &rev.envelope : nullptr);
-            return true;
-        }
-        if (!SkinPacketIsUsable(rev) || !rev.influencesValid || !sized) {
-            return true;
-        }
-        rev.stagingFresh = true;
-        chunk.ok = SkinRange(&rev, points, WholeTransformsView(&rev), 0, count,
-                             true, B->useSimd, &rev.stagingOutput);
-        return true;
-    }
-    chunk.ok = false;
-    return true;
-}
-
 void
 RigExecBakedRunOpChainPrologue(RigExecBakedProgramImpl *program,
                                RigExecBakedStep *step, bool skip)
@@ -4597,18 +3953,19 @@ RigExecBakedRunOpChainPrologue(RigExecBakedProgramImpl *program,
                                 RigExecBakedSlotDomain::ChainBase;
                      }))
         return;
-    BakedChainHost host(BakedChainInputs{&B},
-                        BakedChainState{&B, step, UsdTimeCode::Default()});
+    BakedChainHost host(BakedChainInputs{&B}, BakedChainState{&B, step});
     for (const RigExecBakedSlotRange &write : step->writes) {
         if (write.domain != RigExecBakedSlotDomain::ChainBase)
             continue;
         for (uint32_t c = write.begin; c < write.end; ++c) {
-            const eval::StepRef ref{uint32_t(RigExecBakedStepKind::ChainInputs),
-                                    int32_t(c), -1, size_t(c)};
-            if (skip)
-                eval::RunSkipGeometryStep(host, ref);
-            else
-                eval::RunChainInputsStep(host, ref);
+            if (skip) {
+                if (c < B.chains.size())
+                    host.state().skipChainInputs(c);
+                continue;
+            }
+            eval::RunChainInputsStep(
+                host, eval::StepRef{uint32_t(RigExecBakedStepKind::ChainInputs),
+                                    int32_t(c), -1, size_t(c)});
         }
     }
 }
@@ -4696,17 +4053,17 @@ RigExecBakedRunGeometryPrologue(RigExecBakedProgramImpl *program,
     }
 }
 void
-RigExecBakedSkipGeometryStep(RigExecBakedProgramImpl *program,
-                             RigExecBakedStep *step)
+RigExecBakedSkipOpChainTail(RigExecBakedProgramImpl *program,
+                            RigExecBakedStep *step)
 {
     RigExecBakedProgramImpl &B = *program;
-    // EvalCore's one skip switch (rigExecEvalCore/chain.h) over this
-    // adapter's host.
-    BakedChainHost host(BakedChainInputs{&B},
-                        BakedChainState{&B, step, UsdTimeCode::Default()});
-    eval::RunSkipGeometryStep(host,
-                              eval::StepRef{uint32_t(step->kind), step->object,
-                                            step->part, size_t(step->object)});
+    if (step->kind != RigExecBakedStepKind::OpChainTail || step->object < 0 ||
+        size_t(step->object) >= B.chains.size())
+        return;
+    BakedChainHost host(BakedChainInputs{&B}, BakedChainState{&B, step});
+    const size_t chain = size_t(step->object);
+    for (size_t r = 0; r < B.chains[chain].revisions.size(); ++r)
+        host.state().skipRevisionFuse(chain, r);
 }
 
 namespace {
@@ -4840,8 +4197,8 @@ RunGpuOpChainSteps(RigExecBakedProgramImpl &B,
         step.diagnostics.clear();
         if (RigExecBakedIsOpStep(step.kind))
             RigExecBakedRunOpStep(&B, &step);
-        else
-            RigExecBakedRunGeometryStep(&B, &step, time);
+        else if (step.kind == RigExecBakedStepKind::OpChainTail)
+            RigExecBakedRunOpChainTail(&B, &step);
         if (step.failed) {
             diagnostics->insert(diagnostics->end(), step.diagnostics.begin(),
                                 step.diagnostics.end());
@@ -5363,8 +4720,8 @@ ResolveWindowDevices(RigExecBakedProgramImpl &B, UsdTimeCode time)
             step.diagnostics.clear();
             if (RigExecBakedIsOpStep(step.kind))
                 RigExecBakedRunOpStep(&B, &step);
-            else
-                RigExecBakedRunGeometryStep(&B, &step, time);
+            else if (step.kind == RigExecBakedStepKind::OpChainTail)
+                RigExecBakedRunOpChainTail(&B, &step);
             if (step.failed) {
                 step.failed = false;
                 step.diagnostics.clear();
@@ -5638,16 +4995,14 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time,
 }
 
 void
-RigExecBakedRunGeometryStep(RigExecBakedProgramImpl *program,
-                            RigExecBakedStep *step, UsdTimeCode time)
+RigExecBakedRunOpChainTail(RigExecBakedProgramImpl *program,
+                           RigExecBakedStep *step)
 {
     RigExecBakedProgramImpl &B = *program;
-    // EvalCore's one chain bodies (rigExecEvalCore/chain.h) over this
-    // adapter's host; no second CPU step switch remains here.
-    BakedChainHost host(BakedChainInputs{&B}, BakedChainState{&B, step, time});
-    eval::RunGeometryStep(host,
-                          eval::StepRef{uint32_t(step->kind), step->object,
-                                        step->part, size_t(step->object)});
+    BakedChainHost host(BakedChainInputs{&B}, BakedChainState{&B, step});
+    eval::RunOpChainTailStep(host,
+                             eval::StepRef{uint32_t(step->kind), step->object,
+                                           step->part, size_t(step->object)});
 }
 
 // The report.
@@ -7270,103 +6625,6 @@ RigExecBakedProgramTesting::ShadowAssembly(
         *compared = count;
     }
     return report;
-}
-
-size_t
-RigExecBakedVerifyRangeChains(RigExecBakedProgramImpl *program)
-{
-    // An independent judge, never a fallback: each range-pipelined revision
-    // of a chain that read a base, run whole by the shared kernel over the
-    // points entering it, with no caches so nothing the program holds moves.
-    // Its ranges hold that answer whether or not they ran this run.
-    RigExecBakedProgramImpl &B = *program;
-    size_t mismatches = 0;
-    std::vector<GfVec3f> whole, enteringGather, publishedGather;
-    for (const RigExecBakedProgramImpl::GeomChain &chain : B.chains) {
-        if (!chain.haveBase) {
-            continue;
-        }
-        for (size_t r = 0; r < chain.revisions.size(); ++r) {
-            const RigExecBakedProgramImpl::GeomRevision &revision =
-                chain.revisions[r];
-            // A revision a cycle set aside passes the base through: no
-            // range result to judge.
-            if (!revision.rangeRole || revision.rangeSetAside ||
-                revision.OpNodes()) {
-                continue;
-            }
-            const GfVec3f *entering = nullptr;
-            size_t count = 0;
-            RigExecBakedVersionPoints(chain, r, &enteringGather, &entering,
-                                      &count);
-            whole.assign(entering, entering + count);
-            const bool decided = RigExecBakedRevisionApplies(revision);
-            bool applied = false;
-            if (revision.op == RigExecRevisionOp::Skin) {
-                // The packet carries identities for a skin's influences, so
-                // the judge skins against the table the fold wrote, then
-                // blends the envelope RevisionStatic resolved; the decision
-                // is the revision's own.
-                if (decided) {
-                    const auto view = eval::SkinTransformsOf<BakedSkinMath>(
-                        revision.influences.data(), revision.influences.size());
-                    applied =
-                        eval::ApplySkinKernelWithTransforms<BakedSkinMath>(
-                            BakedSkinPacket(revision.parameters), view, &whole,
-                            B.useSimd, !revision.parameters.skinTopology,
-                            RigExecGeometryRanges());
-                    if (applied && !revision.fullStrength) {
-                        applied = revision.envelopeOk &&
-                                  revision.envelope.size() == count;
-                        if (applied) {
-                            eval::BlendEnvelopeAll(
-                                entering, revision.envelope.data(), count,
-                                whole.data(), RigExecGeometryRanges());
-                        }
-                    }
-                }
-            } else {
-                const auto &parameters = revision.parameters;
-                applied =
-                    parameters.valid && revision.status.AllowsApply() &&
-                    RigExecRunRevisionKernel(revision.op, parameters, &whole,
-                                             B.useSimd, nullptr, nullptr);
-            }
-            if (!applied) {
-                whole.assign(entering, entering + count);
-            }
-            // The version the revision left, gathered from its groups: the
-            // written ones and, through the gates, the entering ones.
-            const GfVec3f *published = nullptr;
-            size_t publishedCount = 0;
-            RigExecBakedVersionPoints(chain, r + 1, &publishedGather,
-                                      &published, &publishedCount);
-            const bool same = applied == decided &&
-                              revision.rangeRefusals == 0 &&
-                              RigExecBakedSamePoints(whole.data(), whole.size(),
-                                                     published, publishedCount);
-            if (!same) {
-                ++mismatches;
-                TF_VERIFY(false,
-                          "%s: the range-pipelined revision's ranges "
-                          "disagree with the revision run whole",
-                          revision.moverPathText.c_str());
-            }
-        }
-    }
-    // Gate and partition holes the bodies counted this run, taken so the
-    // next run's judge counts only its own.
-    const uint64_t holes =
-        B.gateViolations.exchange(0, std::memory_order_relaxed);
-    if (holes) {
-        mismatches += size_t(holes);
-        TF_VERIFY(false,
-                  "%llu gated or Range-skin group step(s) met a pin "
-                  "hole",
-                  static_cast<unsigned long long>(holes));
-    }
-    B.rangeVerifyMismatches += mismatches;
-    return mismatches;
 }
 
 namespace {

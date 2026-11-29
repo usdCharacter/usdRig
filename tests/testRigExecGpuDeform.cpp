@@ -594,7 +594,6 @@ void
 TestSkinOpChainOnDevice(RigExecGpuDeformExecutor *executor)
 {
     UsdStageRefPtr stage = MakeSkinRig();
-    SetEnv("RIGEXEC_BAKED_CHUNK_VERTS", "1024");
     RigExecRigEvaluator cpu(stage, kSkinRig);
     CHECK(cpu.Compile());
     SetEnv("RIGEXEC_GPU_DEFORM", "readback");
@@ -605,7 +604,6 @@ TestSkinOpChainOnDevice(RigExecGpuDeformExecutor *executor)
     shader.SetAcceptsGpuDeformPublications(true);
     CHECK(shader.Compile());
     SetEnv("RIGEXEC_GPU_DEFORM", nullptr);
-    SetEnv("RIGEXEC_BAKED_CHUNK_VERTS", nullptr);
     if (!readback.GetBakedProgram() || !shader.GetBakedProgram()) {
         CHECK(false);
         return;
@@ -691,14 +689,14 @@ TestUncoveredChainsRunOnCpu()
             indices.Set(values, UsdTimeCode(1.0));
             indices.Set(values, UsdTimeCode(4.0));
         }
-        SetEnv("RIGEXEC_BAKED_CHUNK_VERTS", animatedLayout ? "1024" : "100000");
+        SetEnv("RIGEXEC_BAKED_GROUP_CAP", animatedLayout ? nullptr : "1");
         RigExecRigEvaluator cpu(stage, kSkinRig);
         CHECK(cpu.Compile());
         SetEnv("RIGEXEC_GPU_DEFORM", "readback");
         RigExecRigEvaluator readback(stage, kSkinRig);
         CHECK(readback.Compile());
         SetEnv("RIGEXEC_GPU_DEFORM", nullptr);
-        SetEnv("RIGEXEC_BAKED_CHUNK_VERTS", nullptr);
+        SetEnv("RIGEXEC_BAKED_GROUP_CAP", nullptr);
         const RigExecBakedProgramImpl::GeomChain *chain = BodyChain(readback);
         CHECK(chain && !chain->gpu);
         CHECK(!StepKinds(cpu).empty() && StepKinds(cpu) == StepKinds(readback));
