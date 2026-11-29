@@ -1071,16 +1071,10 @@ struct RigExecBakedStep {
     /// step -- which is what "lock-free per-step timer" comes to.
     double measuredUs = 0;
     uint32_t measuredRuns = 0;
-    /// Beside it, under the same requests: the summed memo of every run that
-    /// evaluated this op's memo (one that then skipped the body included),
-    /// how many did, and the summed value publication of the runs that ran
-    /// the body. Folded from the stamps below by the executor's owner after
-    /// the join.
     double measuredMemoUs = 0, measuredPublishUs = 0;
     uint32_t measuredMemoRuns = 0;
+    uint32_t measuredBatched = 0, measuredBatchCalls = 0;
 
-    /// This run's output, all of it per step so that nothing in a body
-    /// touches shared state.
     std::vector<std::string> diagnostics;
     size_t maxDiagnostics = RigExecBakedMaxStepDiagnostics;
     /// An op step that could not run this frame, which stops the frame; the

@@ -642,6 +642,32 @@ TestTheClusteringIsSound(const BuiltProgram &built, const char *name)
         rigExec::RigExecBakedProgramAccess::StepGraph(*built.program);
     std::string error;
     CHECK(RigExecValidateOpClusters(B.opGraph, &error));
+    size_t batches = 0, batched = 0;
+    for (const RigExecOpCluster &cluster : B.opGraph.clusters) {
+        if (!cluster.batch)
+            continue;
+        ++batches;
+        batched += cluster.members.size();
+        CHECK(B.opProgram != nullptr);
+        if (!B.opProgram)
+            break;
+        const auto &layout = B.opProgram->layout;
+        const RigExecBakedStep &first =
+            B.steps[B.opGraph.ops[cluster.members.front()].originalIndex];
+        const uint32_t batch = layout.batchOf[size_t(first.object)];
+        CHECK(layout.batchSizes[batch] == cluster.members.size());
+        for (const uint32_t c : cluster.members) {
+            const RigExecBakedStep &step =
+                B.steps[B.opGraph.ops[c].originalIndex];
+            CHECK(step.kind == RigExecBakedStepKind::OpNode);
+            CHECK(layout.batchOf[size_t(step.object)] == batch);
+            CHECK(step.level == first.level);
+            CHECK(layout.nodes[size_t(step.object)].op ==
+                  layout.nodes[size_t(first.object)].op);
+        }
+    }
+    std::printf("  %s: %zu batch cluster(s) of %zu op step(s)\n", name, batches,
+                batched);
     std::vector<double> costs;
     for (const auto &op : B.opGraph.ops)
         costs.push_back(B.steps[op.originalIndex].cost);

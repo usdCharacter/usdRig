@@ -26,7 +26,11 @@ Python callers use `Rig.compiled_rig_signature()`.
 
 Each operation declares its input and output values. The shared compiler binds
 reads to exact producers, computes a canonical dependency order, and translates
-clusters without introducing extra causal dependencies. Descriptor emission
+clusters of two kinds: linear chains, which add no causal dependency, and
+batches of one op's nodes at one dependency level, which wait for every
+member's inputs and then run the members whose inputs changed as one op-core
+call. Each member keeps its own memo, values and versions, so a batch reruns
+exactly the members a plain step would. Descriptor emission
 order does not require an input producer to be emitted before its consumer.
 Changed input values activate their downstream operations; unchanged outputs
 remain available to later generations. Serial and parallel execution use the

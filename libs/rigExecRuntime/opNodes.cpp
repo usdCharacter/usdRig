@@ -615,12 +615,58 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
     RigExecCompileOptions options;
     options.useSimd = p->geoSettings.useSimd;
     options.hostOrder = true;
+    uint32_t batches = 0;
+    for (const RigExecOpCluster &cluster : p->opGraph.clusters) {
+        if (!cluster.batch)
+            continue;
+        if (options.hostLevels.empty())
+            options.hostLevels.assign(graph.nodes.size(), kRigExecInvalidIndex);
+        for (const uint32_t c : cluster.members) {
+            const fb::RigExecWireStep &step =
+                (*p->steps)[p->opGraph.ops[c].originalIndex];
+            if (step.kind != RigExecWireStepKind::OpNode || step.object < 0 ||
+                size_t(step.object) >= graph.nodes.size())
+                return Fail(error, "batch cluster " + std::to_string(batches) +
+                                       " holds a step that is no op node");
+            options.hostLevels[size_t(step.object)] = batches;
+        }
+        ++batches;
+    }
+    options.hostBatches = batches != 0;
     if (desc)
         layout.program = RigExecCompile(*desc, options, &why);
     if (!layout.program)
         return Fail(error, why);
     if (!eval::LayOutOpSteps(&layout, error))
         return false;
+    for (const RigExecOpCluster &cluster : p->opGraph.clusters) {
+        if (!cluster.batch)
+            continue;
+        const fb::RigExecWireStep &first =
+            (*p->steps)[p->opGraph.ops[cluster.members.front()].originalIndex];
+        const uint32_t batch = layout.batchOf[size_t(first.object)];
+        for (const uint32_t c : cluster.members) {
+            const size_t i = p->opGraph.ops[c].originalIndex;
+            const fb::RigExecWireStep &step = (*p->steps)[i];
+            if (!eval::OpNodeBatchable(layout, size_t(step.object)) ||
+                layout.batchOf[size_t(step.object)] != batch ||
+                RrDerivedOf(p, step) >= 0 ||
+                nodes->propertyChain[size_t(step.object)] !=
+                    kRigExecInvalidIndex ||
+                std::any_of(step.writes.begin(), step.writes.end(),
+                            [](const auto &write) {
+                                return write.domain() ==
+                                       RigExecWireSlotDomain::ChainBase;
+                            }))
+                return Fail(error, "step " + std::to_string(i) +
+                                       " cannot run in its batch cluster");
+        }
+        if (layout.batchSizes[batch] != cluster.members.size())
+            return Fail(error, "batch " + std::to_string(batch) + " holds " +
+                                   std::to_string(layout.batchSizes[batch]) +
+                                   " nodes, its cluster " +
+                                   std::to_string(cluster.members.size()));
+    }
     for (size_t c = 0; c < graph.chains.size(); ++c)
         if (graph.chains[c]->members != layout.chainDescs[c].members)
             return Fail(error, "range chain " + std::to_string(c) +
@@ -645,6 +691,24 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
     nodes->state->run->ReleaseOwner();
     p->opNodes = std::move(nodes);
     return true;
+}
+
+bool
+RrRunOpBatch(RrProgram *p, const size_t *steps, size_t count)
+{
+    RrOpNodes *nodes = p->opNodes.get();
+    uint32_t ids[eval::kOpBatchStepNodes];
+    if (!nodes || !p->requiredStageFramesAdmission.admitted ||
+        count > eval::kOpBatchStepNodes)
+        return false;
+    for (size_t k = 0; k < count; ++k) {
+        p->store.stepOutputs[steps[k]].BeginRun();
+        ids[k] = uint32_t((*p->steps)[steps[k]].object);
+    }
+    std::string error;
+    return eval::RunOpBatch(
+        nodes->layout, [&](size_t k) { return RrOpHost{*p, steps[k]}; },
+        nodes->state.get(), ids, count, &error);
 }
 
 bool

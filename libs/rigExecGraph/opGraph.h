@@ -30,6 +30,7 @@ struct RigExecCompiledOp {
 
 struct RigExecOpCluster {
     std::vector<uint32_t> members, predecessors, successors;
+    bool batch = false;
 };
 
 struct RigExecCompiledGraph {
@@ -81,19 +82,21 @@ bool RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
 bool RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
                                 const std::vector<double> &opCostsUs,
                                 double grainUs, std::string *error = nullptr);
+bool
+RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
+                           const std::vector<double> &opCostsUs, double grainUs,
+                           const std::vector<std::vector<uint32_t>> &batches,
+                           std::string *error = nullptr);
 
-/// Validate serialized membership and safe coarsening against canonical ops.
+void RigExecMarkBatchClusters(RigExecCompiledGraph *graph);
+
 bool RigExecValidateOpClusters(const RigExecCompiledGraph &graph,
                                std::string *error = nullptr);
 
 struct RigExecOpCallbacks {
-    /// false cancels bodies not yet started; tasks already active may finish.
-    /// Nonfatal invalid values resolve normally with run returning true.
     std::function<bool(uint32_t)> run;
+    std::function<bool(const uint32_t *ops, size_t count)> runBatch;
     std::function<void(uint32_t)> skip;
-    /// Optional ascending list of the ops whose skip changes state. When set,
-    /// a non-candidate op outside it is not passed to skip; a candidate that
-    /// does not run always is. Null passes every skipped op.
     const std::vector<uint32_t> *skipEffects = nullptr;
     /// Current-generation change state, including validity/count/error changes.
     std::function<bool(RigExecValueId)> changed;

@@ -352,17 +352,25 @@ SettleWindows(CompileState &s)
     }
 }
 
-/// Groups nodes into batches by level, then op, then the compiled graph's
-/// canonical order, splitting a batch at \p limit nodes (0 for no limit).
-/// Host batches keep a node that runs in ranges or is not Pure alone.
 void
-BuildBatches(CompileState &s, size_t limit)
+BuildBatches(CompileState &s, size_t limit,
+             const std::vector<uint32_t> &hostLevels)
 {
     const auto alone = [&](uint32_t n) {
         const RigExecOpDesc &d = s.OpDesc(n);
         return s.program.hostBatches &&
-               (d.range.run || d.threading != RigExecOpThreading::Pure);
+               (d.range.run || d.threading != RigExecOpThreading::Pure ||
+                (!hostLevels.empty() && hostLevels[n] == kRigExecInvalidIndex));
     };
+    if (s.program.hostBatches && !hostLevels.empty()) {
+        uint32_t last = 0;
+        for (const uint32_t level : hostLevels)
+            if (level != kRigExecInvalidIndex)
+                last = std::max(last, level + 1);
+        for (uint32_t n = 0; n < s.nodeCount; ++n)
+            s.level[n] =
+                hostLevels[n] == kRigExecInvalidIndex ? last : hostLevels[n];
+    }
     RigExecProgram &program = s.program;
     const std::vector<uint32_t> &level = s.level;
     std::vector<uint32_t> order(s.nodeCount);
@@ -425,6 +433,10 @@ PlacePortsInBatchOrder(CompileState &s)
     program.portSlots = std::move(portSlots);
     for (RigExecProgramList &list : program.lists)
         list.port = moved[list.port];
+    std::sort(program.lists.begin(), program.lists.end(),
+              [](const RigExecProgramList &a, const RigExecProgramList &b) {
+                  return a.port < b.port;
+              });
     for (RigExecProgramBatch &batch : program.batches)
         batch.firstPort =
             program.nodes[program.batchNodes[batch.firstNode]].firstPort;
@@ -1099,7 +1111,14 @@ RigExecCompile(const RigExecRigDesc &desc, const RigExecCompileOptions &options,
     if (!OrderNodes(s))
         return nullptr;
     SettleWindows(s);
-    BuildBatches(s, options.maxBatchNodes);
+    if (program->hostBatches && !options.hostLevels.empty() &&
+        options.hostLevels.size() != s.nodeCount) {
+        Fail(error,
+             "the host gives " + std::to_string(options.hostLevels.size()) +
+                 " levels for " + std::to_string(s.nodeCount) + " nodes");
+        return nullptr;
+    }
+    BuildBatches(s, options.maxBatchNodes, options.hostLevels);
     PlacePortsInBatchOrder(s);
     LayoutStore(s);
     LayoutPayloadsAndState(s);

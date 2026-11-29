@@ -1058,18 +1058,12 @@ struct RigExecBakedOpProgram {
     /// Per node and per range chain: the revision id that names its steps
     /// (RigExecBakedRevisionOfOpStep), else -1.
     std::vector<int> nodeRevision, chainRevision;
-    /// Per node: kRigExecInvalidIndex, or its entry in listReach, whose
-    /// per vertex group list elements are all a range of that group reads
-    /// of the node's listed inputs (all of them when it lists no groups).
-    /// A head reads none: they feed the ranges alone.
     std::vector<uint32_t> listReachOf;
     std::vector<std::vector<std::vector<uint32_t>>> listReach;
+    std::shared_ptr<const RigExecRigDesc> desc;
+    bool useSimd = true;
 };
 
-/// Op nodes a test adds for a rig (RigExecBakedProgramTesting::
-/// SetOpInjector) to the description Build is writing, after the property
-/// chains' nodes: their inputs from the rig or fixed, and named outputs.
-/// Which of the program's families an op node computes.
 enum class RigExecBakedOpFamily : uint8_t {
     Property,
     VolumePlacement,
@@ -3778,10 +3772,17 @@ RigExecBakedIsOpStep(RigExecBakedStepKind kind)
            kind == RigExecBakedStepKind::OpChainHead ||
            kind == RigExecBakedStepKind::OpChainRange;
 }
-/// Runs op step \p step; on failure marks it failed with the reason.
 void RigExecBakedRunOpStep(RigExecBakedProgramImpl *program,
                            RigExecBakedStep *step);
-/// The op nodes' named outputs into \p pose's opOutputs.
+inline constexpr size_t kRigExecBakedMinOpBatch = 2;
+std::vector<std::vector<uint32_t>>
+RigExecBakedOpBatchGroups(const RigExecBakedProgramImpl &program, size_t limit);
+bool RigExecBakedAdoptOpBatches(RigExecBakedProgramImpl *program,
+                                std::string *error);
+bool RigExecBakedRunOpBatch(RigExecBakedProgramImpl *program,
+                            const uint32_t *ops, size_t count, bool profiling);
+bool RigExecBakedRunOpBatchNodes(RigExecBakedProgramImpl *program,
+                                 RigExecBakedStep *const *steps, size_t count);
 void RigExecBakedPublishOpOutputs(const RigExecBakedProgramImpl &program,
                                   RigExecRigPose *pose);
 /// A clone's own run of the source's op nodes, pointed at the clone.

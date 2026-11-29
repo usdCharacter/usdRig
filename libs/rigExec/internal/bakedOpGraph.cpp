@@ -1175,16 +1175,9 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
             step.memoEndNs = RigExecBakedNowNs();
         return changed;
     };
-    callbacks.run = [&](uint32_t c) {
+    const auto publish = [&](uint32_t c) {
         auto &step = B.steps[B.opGraph.ops[c].originalIndex];
-        if (B.opBeforeBody)
-            B.opBeforeBody(B.opGraph.ops[c].originalIndex);
-        RigExecBakedRunStepBody(&B, &step, time, timing);
-        if (step.failed)
-            return false;
         RigExecBakedFinishHeadOp(&B, step);
-        // ChainDirty's key is its revision's RevisionDone key. Writes run in
-        // (domain, slot) order, so the fuse has built that exact key already.
         const RigExecOpValueState *done = nullptr;
         // A windowed op's values also key by its ring (windowHistory.h).
         const int32_t window = c < B.windowOfOp.size() ? B.windowOfOp[c] : -1;
@@ -1225,6 +1218,43 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
             step.publishEndNs = RigExecBakedNowNs();
         if (B.opAfterBody)
             B.opAfterBody(B.opGraph.ops[c].originalIndex);
+    };
+    callbacks.run = [&](uint32_t c) {
+        auto &step = B.steps[B.opGraph.ops[c].originalIndex];
+        if (B.opBeforeBody)
+            B.opBeforeBody(B.opGraph.ops[c].originalIndex);
+        RigExecBakedRunStepBody(&B, &step, time, timing);
+        if (step.failed)
+            return false;
+        publish(c);
+        return true;
+    };
+    callbacks.runBatch = [&](const uint32_t *ops, size_t count) {
+        if (!RigExecBakedRunOpBatch(&B, ops, count, timing))
+            return false;
+        for (size_t k = 0; k < count; ++k)
+            publish(ops[k]);
+        if (!timing)
+            return true;
+        const RigExecBakedStep &head =
+            B.steps[B.opGraph.ops[ops[0]].originalIndex];
+        const RigExecBakedStep &tail =
+            B.steps[B.opGraph.ops[ops[count - 1]].originalIndex];
+        const uint64_t fromNs = head.memoStartNs, toNs = tail.publishEndNs;
+        for (size_t k = 0; k < count; ++k) {
+            RigExecBakedStep &step =
+                B.steps[B.opGraph.ops[ops[k]].originalIndex];
+            const uint64_t a = fromNs + (toNs - fromNs) * k / count,
+                           b = fromNs + (toNs - fromNs) * (k + 1) / count;
+            step.memoStartNs = a;
+            step.publishEndNs = b;
+            step.startUs = a / 1000;
+            step.endUs = b / 1000;
+            if (measuring) {
+                step.memoEndNs = a + (b - a) / 3;
+                step.bodyEndNs = a + 2 * (b - a) / 3;
+            }
+        }
         return true;
     };
     callbacks.skip = [&](uint32_t c) {
@@ -1401,9 +1431,14 @@ RigExecBakedTranslateOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     }
     const double grain = RigExecBakedScheduleGrainUs(
         total, RigExecBakedTranslationConcurrency(*B));
-    if (!RigExecTranslateOpClusters(&B->opGraph, costs, grain, error))
+    const int batchNodes =
+        TfGetenvInt("RIGEXEC_BAKED_BATCH_NODES", int(eval::kOpBatchStepNodes));
+    if (!RigExecTranslateOpClusters(
+            &B->opGraph, costs, grain,
+            RigExecBakedOpBatchGroups(*B, size_t(std::max(batchNodes, 0))),
+            error) ||
+        !RigExecBakedAdoptOpBatches(B, error))
         return false;
-    // Compatibility reports and cone views reflect the common artifact.
     auto &view = B->clustering;
     view = {};
     view.grainUs = grain;

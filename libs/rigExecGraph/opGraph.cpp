@@ -356,6 +356,15 @@ RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
                            const std::vector<double> &costs, double grain,
                            std::string *error)
 {
+    return RigExecTranslateOpClusters(graph, costs, grain, {}, error);
+}
+
+bool
+RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
+                           const std::vector<double> &costs, double grain,
+                           const std::vector<std::vector<uint32_t>> &batches,
+                           std::string *error)
+{
     const auto fail = [&](const std::string &message) {
         if (error)
             *error = message;
@@ -374,6 +383,22 @@ RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
     };
     std::vector<uint32_t> membership(count, UINT32_MAX);
     std::vector<RigExecOpCluster> clusters;
+    for (const std::vector<uint32_t> &list : batches) {
+        if (list.size() < 2 || list.size() > 64)
+            return fail("a batch cluster of " + std::to_string(list.size()) +
+                        " operations");
+        RigExecOpCluster group;
+        group.batch = true;
+        for (size_t k = 0; k < list.size(); ++k) {
+            const uint32_t op = list[k];
+            if (op >= count || membership[op] != UINT32_MAX ||
+                (k && list[k - 1] >= op))
+                return fail("invalid batch cluster member");
+            membership[op] = uint32_t(clusters.size());
+            group.members.push_back(op);
+        }
+        clusters.push_back(std::move(group));
+    }
     for (uint32_t start = 0; start < count; ++start) {
         if (membership[start] != UINT32_MAX)
             continue;
@@ -411,12 +436,52 @@ RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
             if (before != after) {
                 clusters[after].predecessors.push_back(before);
                 clusters[before].successors.push_back(after);
+            } else if (clusters[after].batch) {
+                return fail("a batch cluster holds a dependency");
             }
         }
     }
     for (auto &cluster : clusters) {
         Unique(&cluster.predecessors);
         Unique(&cluster.successors);
+    }
+    if (!batches.empty()) {
+        const uint32_t groups = uint32_t(clusters.size());
+        std::vector<uint32_t> remaining(groups), order, renumber(groups);
+        using Entry = std::pair<uint32_t, uint32_t>;
+        std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>>
+            ready;
+        for (uint32_t c = 0; c < groups; ++c) {
+            remaining[c] = uint32_t(clusters[c].predecessors.size());
+            if (!remaining[c])
+                ready.push({clusters[c].members.front(), c});
+        }
+        order.reserve(groups);
+        while (!ready.empty()) {
+            const uint32_t c = ready.top().second;
+            ready.pop();
+            renumber[c] = uint32_t(order.size());
+            order.push_back(c);
+            for (const uint32_t next : clusters[c].successors)
+                if (!--remaining[next])
+                    ready.push({clusters[next].members.front(), next});
+        }
+        if (order.size() != groups)
+            return fail("batch clusters form a cycle");
+        std::vector<RigExecOpCluster> sorted(groups);
+        for (uint32_t c = 0; c < groups; ++c) {
+            RigExecOpCluster &cluster = clusters[order[c]];
+            for (uint32_t &edge : cluster.predecessors)
+                edge = renumber[edge];
+            for (uint32_t &edge : cluster.successors)
+                edge = renumber[edge];
+            Unique(&cluster.predecessors);
+            Unique(&cluster.successors);
+            sorted[c] = std::move(cluster);
+        }
+        clusters = std::move(sorted);
+        for (uint32_t &cluster : membership)
+            cluster = renumber[cluster];
     }
     graph->clusters = std::move(clusters);
     graph->opClusters = std::move(membership);
@@ -435,20 +500,25 @@ RigExecValidateOpClusters(const RigExecCompiledGraph &graph, std::string *error)
     if (graph.opClusters.size() != count || (!count && groups))
         return fail("cluster membership cardinality differs from operations");
     std::vector<char> seen(count, 0);
-    uint32_t previousStart = 0;
     for (uint32_t group = 0; group < groups; ++group) {
         const auto &cluster = graph.clusters[group];
-        if (cluster.members.empty() || cluster.members.size() > 64)
+        if (cluster.members.empty() || cluster.members.size() > 64 ||
+            (cluster.batch && cluster.members.size() < 2))
             return fail("empty or oversized operation cluster");
-        if (group && cluster.members.front() <= previousStart)
-            return fail("cluster order is not canonical");
-        previousStart = cluster.members.front();
         for (size_t part = 0; part < cluster.members.size(); ++part) {
             const uint32_t op = cluster.members[part];
             if (op >= count || seen[op] || graph.opClusters[op] != group)
                 return fail(
                     "duplicate, missing or invalid operation cluster member");
             seen[op] = 1;
+            if (cluster.batch) {
+                if (part && cluster.members[part - 1] >= op)
+                    return fail("batch cluster members are not ascending");
+                for (const uint32_t before : graph.ops[op].predecessors)
+                    if (before < count && graph.opClusters[before] == group)
+                        return fail("a batch cluster holds a dependency");
+                continue;
+            }
             if (part) {
                 const uint32_t before = cluster.members[part - 1];
                 if (before >= op ||
@@ -484,6 +554,17 @@ RigExecValidateOpClusters(const RigExecCompiledGraph &graph, std::string *error)
             return fail("cluster edges differ from operation dependencies");
     }
     return true;
+}
+
+void
+RigExecMarkBatchClusters(RigExecCompiledGraph *graph)
+{
+    for (RigExecOpCluster &cluster : graph->clusters) {
+        const std::vector<uint32_t> &members = cluster.members;
+        cluster.batch = members.size() >= 2 && members[1] < graph->ops.size() &&
+                        graph->ops[members[1]].predecessors !=
+                            std::vector<uint32_t>{members[0]};
+    }
 }
 
 void
@@ -701,12 +782,7 @@ RigExecExecuteOpGraph(const RigExecCompiledGraph &graph,
     }
     result.firstFailed = UINT32_MAX;
     std::atomic<uint32_t> firstFailed{UINT32_MAX};
-    // A body touches only its own op's flags; counts are summed after join.
-    const auto body = [&](uint32_t i) {
-        if (i > firstFailed.load(std::memory_order_acquire)) {
-            callbacks.skip(i);
-            return;
-        }
+    const auto needs = [&](uint32_t i) {
         bool needed = seeded[i] != 0;
         if (callbacks.inputsChanged)
             needed = callbacks.inputsChanged(i) || needed;
@@ -716,20 +792,56 @@ RigExecExecuteOpGraph(const RigExecCompiledGraph &graph,
                     (callbacks.inputChanged ? callbacks.inputChanged(i, input)
                                             : callbacks.changed(input)) ||
                     needed;
-        if (needed) {
-            result.ran[i] = 1;
-            if (!callbacks.run(i)) {
-                uint32_t seen = firstFailed.load(std::memory_order_relaxed);
-                while (i < seen && !firstFailed.compare_exchange_weak(
-                                       seen, i, std::memory_order_acq_rel,
-                                       std::memory_order_relaxed)) {
-                }
+        return needed;
+    };
+    const auto runOne = [&](uint32_t i) {
+        result.ran[i] = 1;
+        if (!callbacks.run(i)) {
+            uint32_t seen = firstFailed.load(std::memory_order_relaxed);
+            while (i < seen && !firstFailed.compare_exchange_weak(
+                                   seen, i, std::memory_order_acq_rel,
+                                   std::memory_order_relaxed)) {
             }
-        } else
+        }
+    };
+    const auto stopped = [&](uint32_t i) {
+        return i > firstFailed.load(std::memory_order_acquire);
+    };
+    const auto body = [&](uint32_t i) {
+        if (stopped(i))
+            callbacks.skip(i);
+        else if (needs(i))
+            runOne(i);
+        else
             callbacks.skip(i);
     };
-    // Runs the cluster's candidate members and returns how many there were.
+    const auto batchBody = [&](const RigExecOpCluster &cluster) {
+        uint32_t bodies = 0, needed[64];
+        size_t count = 0;
+        for (uint32_t i : cluster.members) {
+            if (!result.candidates[i])
+                continue;
+            ++bodies;
+            if (!stopped(i) && needs(i))
+                needed[count++] = i;
+            else
+                callbacks.skip(i);
+        }
+        if (count >= 2 && callbacks.runBatch(needed, count)) {
+            for (size_t k = 0; k < count; ++k)
+                result.ran[needed[k]] = 1;
+            return bodies;
+        }
+        for (size_t k = 0; k < count; ++k)
+            if (stopped(needed[k]))
+                callbacks.skip(needed[k]);
+            else
+                runOne(needed[k]);
+        return bodies;
+    };
     const auto clusterBody = [&](uint32_t cluster) {
+        if (graph.clusters[cluster].batch && callbacks.runBatch)
+            return batchBody(graph.clusters[cluster]);
         uint32_t bodies = 0;
         for (uint32_t op : graph.clusters[cluster].members)
             if (result.candidates[op]) {

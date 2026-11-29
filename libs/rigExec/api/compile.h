@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace rigExec {
 
@@ -38,19 +39,10 @@ struct RigExecCompileOptions {
     /// keeps history (a Windowed op) reads the window its host lends it
     /// (RigExecRunState::LendWindow).
     bool hostOrder = false;
-    /// With hostOrder: the Pure nodes of one op that do not depend on one
-    /// another and do not run in ranges share a batch, up to maxBatchNodes,
-    /// which the host runs as one step (RigExecRunState::RunBatch); every
-    /// other node is a batch of its own. Such a program runs only in a
-    /// host's schedule. Results are those of running each node alone.
     bool hostBatches = false;
+    std::vector<uint32_t> hostLevels;
 };
 
-/// The compiled program, shared by any number of evaluators; it never
-/// changes. Null with \p error when the description is invalid, for example
-/// when a required input has nothing feeding it, an input that takes one
-/// value is fed twice, a connection joins different types, or the order
-/// runs in a circle.
 std::shared_ptr<const RigExecProgram>
 RigExecCompile(const RigExecRigDesc &desc,
                const RigExecCompileOptions &options = {},

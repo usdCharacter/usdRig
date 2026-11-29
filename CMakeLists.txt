@@ -2615,7 +2615,8 @@ target_compile_definitions(benchEditLatency PRIVATE
     ${_rigexec_schema_resource_define})
 
 add_executable(testRigExecDeterminism tests/testRigExecDeterminism.cpp)
-target_link_libraries(testRigExecDeterminism PRIVATE rigExec)
+target_link_libraries(testRigExecDeterminism PRIVATE
+    rigExec rigExecBake rigExecRuntime rigExecSampler)
 target_compile_definitions(testRigExecDeterminism PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecDeterminism COMMAND testRigExecDeterminism

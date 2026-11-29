@@ -2439,6 +2439,62 @@ RigExecBakedRunStepBody(RigExecBakedProgramImpl *B, RigExecBakedStep *step,
     }
 }
 
+bool
+RigExecBakedRunOpBatch(RigExecBakedProgramImpl *B, const uint32_t *ops,
+                       size_t count, bool profiling)
+{
+    if (count > eval::kOpBatchStepNodes ||
+        !B->requiredStageFramesAdmission.admitted)
+        return false;
+    const bool measuring = B->opAdapter.measuring && !B->measurementSuspended &&
+                           !B->coldRunExcluded;
+    const uint64_t began = profiling ? RigExecProfiler::NowUs() : 0;
+    const uint64_t beganNs = measuring ? RigExecBakedNowNs() : 0;
+    RigExecBakedStep *steps[eval::kOpBatchStepNodes];
+    for (size_t k = 0; k < count; ++k) {
+        steps[k] = &B->steps[B->opGraph.ops[ops[k]].originalIndex];
+        const size_t index = size_t(steps[k] - B->steps.data());
+        if (B->opBeforeBody)
+            B->opBeforeBody(index);
+        if (profiling)
+            steps[k]->runner = std::this_thread::get_id();
+        if (B->execCheckRows)
+            B->execCheckRows->BeforeStep(*B, index);
+        steps[k]->BeginRun();
+        steps[k]->failed = false;
+    }
+    bool ran = false;
+    {
+        const RigExecOpBodyScope body(
+            B->purityAudit ? &B->purityViolations.count : nullptr);
+        ran = RigExecBakedRunOpBatchNodes(B, steps, count);
+    }
+    if (!ran)
+        return false;
+    if (B->execCheckRows)
+        for (size_t k = 0; k < count; ++k)
+            B->execCheckRows->AfterStep(*B, size_t(steps[k] - B->steps.data()));
+    if (measuring) {
+        const uint64_t endNs = RigExecBakedNowNs();
+        const double share = double(endNs - beganNs) / 1000.0 / double(count);
+        for (size_t k = 0; k < count; ++k) {
+            steps[k]->bodyEndNs = endNs;
+            steps[k]->measuredUs += share;
+            ++steps[k]->measuredRuns;
+            ++steps[k]->measuredBatched;
+        }
+        ++steps[0]->measuredBatchCalls;
+    }
+    if (profiling) {
+        const uint64_t endUs = RigExecProfiler::NowUs();
+        for (size_t k = 0; k < count; ++k) {
+            steps[k]->startUs = began;
+            steps[k]->endUs = endUs;
+        }
+    }
+    return true;
+}
+
 void
 RigExecBakedClearRunStamps(RigExecBakedProgramImpl *program)
 {
@@ -2690,8 +2746,17 @@ RigExecBakedStepTimingTable(const RigExecBakedProgramImpl &B)
                       publishByKind[kind] / frames);
         out += line;
     }
-    // Last, so that every line above keeps its position: the cold runs the
-    // sums leave out.
+    size_t batched = 0, batchCalls = 0;
+    for (const RigExecBakedStep &step : B.steps) {
+        batched += step.measuredBatched;
+        batchCalls += step.measuredBatchCalls;
+    }
+    if (batchCalls) {
+        std::snprintf(
+            line, sizeof(line), "  batch steps: %.1f of %.1f op nodes each\n",
+            double(batchCalls) / frames, double(batched) / double(batchCalls));
+        out += line;
+    }
     if (B.coldFrames) {
         const double cold = double(B.coldFrames);
         std::snprintf(line, sizeof(line),

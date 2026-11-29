@@ -1163,14 +1163,9 @@ struct OpStepLayout {
     std::vector<RigExecChainDesc> chainDescs;
     /// Per program node: its chain and member index, or kRigExecInvalidIndex.
     std::vector<uint32_t> chainOf, memberOf;
-    /// Per hostInputs entry: the program input it writes, and how a range
-    /// chain member reads it group by group: 0 not, 1 through a pointwise
-    /// input, 2 through a neighbourhood input. Chain points and a
-    /// ChainVersion lookup feeding a point input are read group by group.
     std::vector<uint32_t> hostInputIds;
     std::vector<uint8_t> grouped;
-    /// Per program node: its Lookup hostInputs entries and its hostOutputs
-    /// entries.
+    std::vector<uint32_t> batchOf, batchSlot, batchSizes;
     std::vector<std::vector<uint32_t>> lookupsOf, hostOutputsOf;
     /// Per range chain: the hostInputs entries its members read group by
     /// group.
@@ -1232,10 +1227,25 @@ OpLayoutFail(std::string *error, const std::string &why)
     return false;
 }
 
-/// Fills \p layout's derived tables from its program, host inputs and
-/// chains. False with the reason when the program was not compiled for a
-/// host's schedule, a chain has no groups, or a host input does not exist
-/// or feeds what its source cannot.
+inline void
+IndexOpBatches(OpStepLayout *layout)
+{
+    const RigExecProgram &program = *layout->program;
+    const size_t nodes = RigExecProgramNodeCount(program);
+    layout->batchOf.assign(nodes, kRigExecInvalidIndex);
+    layout->batchSlot.assign(nodes, kRigExecInvalidIndex);
+    layout->batchSizes.assign(RigExecProgramBatchCount(program), 0);
+    std::vector<RigExecNodeId> members;
+    for (size_t b = 0; b < layout->batchSizes.size(); ++b) {
+        RigExecProgramBatchAt(program, b, &members);
+        layout->batchSizes[b] = uint32_t(members.size());
+        for (size_t k = 0; k < members.size(); ++k) {
+            layout->batchOf[members[k]] = uint32_t(b);
+            layout->batchSlot[members[k]] = uint32_t(k);
+        }
+    }
+}
+
 inline bool
 LayOutOpSteps(OpStepLayout *layout, std::string *error)
 {
@@ -1250,6 +1260,7 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
     layout->nodes.assign(nodes, RigExecNodeDesc());
     for (size_t n = 0; n < nodes; ++n)
         RigExecProgramNodeAt(program, n, &layout->nodes[n]);
+    IndexOpBatches(layout);
     layout->chainDescs.assign(chains, RigExecChainDesc());
     layout->chainOf.assign(nodes, kRigExecInvalidIndex);
     layout->memberOf.assign(nodes, kRigExecInvalidIndex);
@@ -2092,15 +2103,122 @@ ResolveOpLookups(const OpStepLayout &layout, Host &host, OpStepState *state,
     return true;
 }
 
-/// Runs op step (\p kind, \p object, \p part): node \p object, after its
-/// lookups resolved (ResolveOpLookups) and, for a windowed op, its window
-/// lent by \p host.LendWindow(run, node, error), its outputs' hostOutputs
-/// stored after it ran; chain \p object's head, after its members' lookups
-/// resolved; or group part % G of the segment starting at member part / G
-/// of chain \p object, each of the segment's hostOutputs stored for the
-/// groups it wrote by \p host.StoreGroup(output, group, elements, count,
-/// error). False with the reason in \p error. Steps that do not feed each
-/// other may run at once.
+template <class Host>
+bool
+StoreOpNode(const OpStepLayout &layout, Host &host, OpStepState *state,
+            size_t node, std::string *error)
+{
+    const RigExecRunState &run = *state->run;
+    const RigExecNodeDesc &d = layout.nodes[node];
+    for (const uint32_t o : layout.hostOutputsOf[node]) {
+        const OpHostOutput &output = layout.hostOutputs[o];
+        if (!(d.op->ports[output.port].flags & kRigExecPortOutput))
+            continue;
+        RigExecValueRef ref;
+        ref.value = d.values[output.port];
+        const void *value = run.GetValue(ref);
+        if (!value)
+            return OpLayoutFail(error, "node " + std::to_string(node) +
+                                           " holds no value at port " +
+                                           std::to_string(output.port));
+        if (!OpStoreOutput(host, output, value, error))
+            return false;
+    }
+    for (size_t p = 0; p < d.values.size(); ++p) {
+        const uint32_t v = d.values[p];
+        if (!(d.op->ports[p].flags & kRigExecPortOutput) ||
+            v == kRigExecInvalidIndex)
+            continue;
+        const RigExecTypeDesc &type =
+            *RigExecRegistry::Get().TypeAt(d.op->ports[p].type->Index()).desc;
+        RigExecValueRef ref;
+        ref.value = v;
+        const auto *bytes = static_cast<const uint8_t *>(run.GetValue(ref));
+        std::vector<uint8_t> &held = state->valueBytes[v];
+        if (type.triviallyCopyable && bytes && held.size() == type.size &&
+            std::memcmp(held.data(), bytes, type.size) == 0)
+            continue;
+        if (type.triviallyCopyable && bytes)
+            held.assign(bytes, bytes + type.size);
+        ++state->versions[v];
+    }
+    return true;
+}
+
+inline constexpr size_t kOpBatchStepNodes = 64;
+
+inline bool
+OpLookupReadsConstraint(const OpStepLayout &layout, const OpLookup &lookup,
+                        int depth = 0)
+{
+    if (OpConstraintLookupSource(lookup.source))
+        return true;
+    if ((lookup.source != uint8_t(OpLookupSource::List) &&
+         lookup.source != uint8_t(OpLookupSource::Joined) &&
+         lookup.source != uint8_t(OpLookupSource::Selected)) ||
+        depth > 1 || lookup.part <= 0)
+        return false;
+    for (int32_t e = 0; e < lookup.part; ++e) {
+        const size_t at = size_t(lookup.object) + size_t(e);
+        if (at < layout.lookups.size() &&
+            OpLookupReadsConstraint(layout, layout.lookups[at], depth + 1))
+            return true;
+    }
+    return false;
+}
+
+inline bool
+OpNodeBatchable(const OpStepLayout &layout, size_t node)
+{
+    if (node >= layout.nodes.size() ||
+        layout.chainOf[node] != kRigExecInvalidIndex)
+        return false;
+    const RigExecOpDesc &op = *layout.nodes[node].op;
+    if (op.threading != RigExecOpThreading::Pure || op.range.run)
+        return false;
+    for (const uint32_t i : layout.lookupsOf[node])
+        if (OpLookupReadsConstraint(
+                layout, layout.lookups[layout.hostInputs[i].object]))
+            return false;
+    for (const uint32_t o : layout.hostOutputsOf[node])
+        if (OpConstraintOutputTarget(layout.hostOutputs[o].target))
+            return false;
+    return true;
+}
+
+template <class HostOf>
+bool
+RunOpBatch(const OpStepLayout &layout, HostOf &&hostOf, OpStepState *state,
+           const uint32_t *nodes, size_t count, std::string *error)
+{
+    if (!count || nodes[0] >= layout.batchOf.size())
+        return OpLayoutFail(error, "an op batch step names no node");
+    const uint32_t batch = layout.batchOf[nodes[0]];
+    if (layout.batchSizes[batch] > kOpBatchStepNodes)
+        return OpLayoutFail(error, "batch " + std::to_string(batch) +
+                                       " holds more nodes than one step runs");
+    char mask[kOpBatchStepNodes] = {};
+    for (size_t k = 0; k < count; ++k) {
+        if (nodes[k] >= layout.batchOf.size() ||
+            layout.batchOf[nodes[k]] != batch)
+            return OpLayoutFail(error, "node " + std::to_string(nodes[k]) +
+                                           " is not of batch " +
+                                           std::to_string(batch));
+        const auto host = hostOf(k);
+        if (!ResolveOpLookups(layout, host, state, nodes[k], error))
+            return false;
+        mask[layout.batchSlot[nodes[k]]] = 1;
+    }
+    if (!state->run->RunBatch(batch, mask, error))
+        return false;
+    for (size_t k = 0; k < count; ++k) {
+        const auto host = hostOf(k);
+        if (!StoreOpNode(layout, host, state, nodes[k], error))
+            return false;
+    }
+    return true;
+}
+
 template <class Host>
 bool
 RunOpStep(const OpStepLayout &layout, Host &host, OpStepState *state,
@@ -2122,43 +2240,7 @@ RunOpStep(const OpStepLayout &layout, Host &host, OpStepState *state,
             return false;
         if (!run.RunNode(RigExecNodeId(object), error))
             return false;
-        for (const uint32_t o : layout.hostOutputsOf[index]) {
-            const OpHostOutput &output = layout.hostOutputs[o];
-            if (!(d.op->ports[output.port].flags & kRigExecPortOutput))
-                continue;
-            RigExecValueRef ref;
-            ref.value = d.values[output.port];
-            const void *value = run.GetValue(ref);
-            if (!value)
-                return OpLayoutFail(error, "node " + std::to_string(object) +
-                                               " holds no value at port " +
-                                               std::to_string(output.port));
-            if (!OpStoreOutput(host, output, value, error))
-                return false;
-        }
-        // A value whose bytes did not move keeps its version, so its readers
-        // do not rerun.
-        for (size_t p = 0; p < d.values.size(); ++p) {
-            const uint32_t v = d.values[p];
-            if (!(d.op->ports[p].flags & kRigExecPortOutput) ||
-                v == kRigExecInvalidIndex)
-                continue;
-            const RigExecTypeDesc &type =
-                *RigExecRegistry::Get()
-                     .TypeAt(d.op->ports[p].type->Index())
-                     .desc;
-            RigExecValueRef ref;
-            ref.value = v;
-            const auto *bytes = static_cast<const uint8_t *>(run.GetValue(ref));
-            std::vector<uint8_t> &held = state->valueBytes[v];
-            if (type.triviallyCopyable && bytes && held.size() == type.size &&
-                std::memcmp(held.data(), bytes, type.size) == 0)
-                continue;
-            if (type.triviallyCopyable && bytes)
-                held.assign(bytes, bytes + type.size);
-            ++state->versions[v];
-        }
-        return true;
+        return StoreOpNode(layout, host, state, index, error);
     }
     if (index >= layout.chains.size())
         return OpLayoutFail(error, "no chain " + std::to_string(object));

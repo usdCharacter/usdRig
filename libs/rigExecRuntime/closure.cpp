@@ -4,6 +4,7 @@
 #include "rigExecRuntime/labels.h"
 #include "rigExecRuntime/store.h"
 #include "opGraph.h"
+#include "opNodes.h"
 #include "poseInternal.h"
 #include "spaces.h"
 
@@ -1170,6 +1171,7 @@ RrCompileCommonGraph(RrProgram *p, std::string *error)
     for (const auto &row : wire.clusters)
         graph.clusters.push_back(
             {row.members, row.predecessors, row.successors});
+    RigExecMarkBatchClusters(&graph);
     if (!RigExecValidateOpClusters(graph, error))
         return false;
     RigExecCompiledGraph checked;
@@ -1662,19 +1664,9 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
         s.opErrors.assign(p->opGraph.ops.size(), std::string());
         s.opFailed.assign(p->opGraph.ops.size(), 0);
     }
-    // What the caller's error held: a body starts from it, as it did when
-    // every body wrote the caller's one string.
     const std::string callerError = error ? *error : std::string();
-    callbacks.run = [&](uint32_t c) {
+    const auto publishOp = [&](uint32_t c) {
         const auto i = p->opGraph.ops[c].originalIndex;
-        auto &bodyError = s.opErrors[c];
-        bodyError = callerError;
-        const bool ran = RrRunOpBody(p, i, &bodyError);
-        s.opFailed[c] = ran ? 0 : 1;
-        if (!ran)
-            return false;
-        // ChainDirty's key is its revision's RevisionDone key. Writes run in
-        // (domain, slot) order, so the fuse has built that key already.
         const RigExecOpValueState *done = nullptr;
         // A windowed op's values also key by its ring (windowHistory.h).
         const int32_t window =
@@ -1705,6 +1697,31 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
                 s.propertyVersionChanged[v.slot] = v.changed;
             if (v.domain == uint32_t(RigExecWireSlotDomain::WeightField))
                 s.weightFieldChanged[v.slot] = v.changed;
+        }
+    };
+    callbacks.run = [&](uint32_t c) {
+        const auto i = p->opGraph.ops[c].originalIndex;
+        auto &bodyError = s.opErrors[c];
+        bodyError = callerError;
+        const bool ran = RrRunOpBody(p, i, &bodyError);
+        s.opFailed[c] = ran ? 0 : 1;
+        if (!ran)
+            return false;
+        publishOp(c);
+        return true;
+    };
+    callbacks.runBatch = [&](const uint32_t *ops, size_t count) {
+        size_t steps[eval::kOpBatchStepNodes];
+        if (count > eval::kOpBatchStepNodes)
+            return false;
+        for (size_t k = 0; k < count; ++k)
+            steps[k] = p->opGraph.ops[ops[k]].originalIndex;
+        if (!RrRunOpBatch(p, steps, count))
+            return false;
+        for (size_t k = 0; k < count; ++k) {
+            s.opErrors[ops[k]] = callerError;
+            s.opFailed[ops[k]] = 0;
+            publishOp(ops[k]);
         }
         return true;
     };

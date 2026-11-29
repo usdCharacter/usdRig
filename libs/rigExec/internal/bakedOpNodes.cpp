@@ -34,6 +34,7 @@
 #include <functional>
 #include <map>
 #include <tuple>
+#include <unordered_map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -2293,6 +2294,8 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
         if (std::find(chain.writes.begin(), chain.writes.end(), 0) ==
             chain.writes.end())
             chain.writes.clear();
+    op->desc = desc;
+    op->useSimd = B.useSimd;
     const RigExecRegistry &registry = RigExecRegistry::Get();
     for (const RigExecBakedOpInjection::Constant &constant :
          injection.constants) {
@@ -2356,6 +2359,128 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
     B.opProgram = std::move(op);
     B.opState = std::move(state);
     return true;
+}
+
+std::vector<std::vector<uint32_t>>
+RigExecBakedOpBatchGroups(const RigExecBakedProgramImpl &B, size_t limit)
+{
+    std::vector<std::vector<uint32_t>> groups;
+    limit = std::min(limit, eval::kOpBatchStepNodes);
+    const RigExecBakedOpProgram *op = B.opProgram.get();
+    if (!op || !op->layout.program || !op->desc ||
+        limit < kRigExecBakedMinOpBatch)
+        return groups;
+    const eval::OpStepLayout &layout = op->layout;
+    std::unordered_map<const RigExecOpDesc *, uint32_t> opNumber;
+    std::vector<std::tuple<int, uint32_t, uint32_t>> keyed;
+    for (uint32_t c = 0; c < B.opGraph.ops.size(); ++c) {
+        const RigExecBakedStep &step = B.steps[B.opGraph.ops[c].originalIndex];
+        if (step.kind != K::OpNode || step.isHead || step.object < 0 ||
+            !eval::OpNodeBatchable(layout, size_t(step.object)) ||
+            RigExecBakedDerivedOf(B, step) >= 0 ||
+            RigExecBakedPropertyPartOf(B, step, nullptr, nullptr) ||
+            std::any_of(step.writes.begin(), step.writes.end(),
+                        [](const RigExecBakedSlotRange &write) {
+                            return write.domain == D::ChainBase;
+                        }))
+            continue;
+        const RigExecOpDesc *desc = layout.nodes[size_t(step.object)].op;
+        const uint32_t number =
+            opNumber.emplace(desc, uint32_t(opNumber.size())).first->second;
+        keyed.emplace_back(step.level, number, c);
+    }
+    std::sort(keyed.begin(), keyed.end());
+    for (size_t at = 0; at < keyed.size();) {
+        size_t end = at;
+        while (end < keyed.size() &&
+               std::get<0>(keyed[end]) == std::get<0>(keyed[at]) &&
+               std::get<1>(keyed[end]) == std::get<1>(keyed[at]))
+            ++end;
+        for (size_t from = at; end - from >= kRigExecBakedMinOpBatch;) {
+            const size_t to = std::min(end, from + limit);
+            if (to - from < kRigExecBakedMinOpBatch)
+                break;
+            groups.emplace_back();
+            for (size_t k = from; k < to; ++k)
+                groups.back().push_back(std::get<2>(keyed[k]));
+            from = to;
+        }
+        at = end;
+    }
+    return groups;
+}
+
+bool
+RigExecBakedAdoptOpBatches(RigExecBakedProgramImpl *program, std::string *error)
+{
+    RigExecBakedProgramImpl &B = *program;
+    if (!B.opProgram || !B.opState)
+        return true;
+    const RigExecBakedOpProgram &source = *B.opProgram;
+    const size_t nodes = source.layout.nodes.size();
+    std::vector<uint32_t> levels(nodes, kRigExecInvalidIndex);
+    uint32_t level = 0;
+    for (const RigExecOpCluster &cluster : B.opGraph.clusters) {
+        if (!cluster.batch)
+            continue;
+        for (const uint32_t c : cluster.members)
+            levels[size_t(B.steps[B.opGraph.ops[c].originalIndex].object)] =
+                level;
+        ++level;
+    }
+    if (!level)
+        return true;
+    RigExecCompileOptions options;
+    options.hostOrder = true;
+    options.hostBatches = true;
+    options.useSimd = source.useSimd;
+    options.hostLevels = std::move(levels);
+    std::string why;
+    auto op = std::make_shared<RigExecBakedOpProgram>(source);
+    op->layout.program = RigExecCompile(*source.desc, options, &why);
+    if (!op->layout.program)
+        return Fail(error, why);
+    eval::IndexOpBatches(&op->layout);
+    for (const RigExecOpCluster &cluster : B.opGraph.clusters) {
+        if (!cluster.batch)
+            continue;
+        const uint32_t first = uint32_t(
+            B.steps[B.opGraph.ops[cluster.members.front()].originalIndex]
+                .object);
+        const uint32_t batch = op->layout.batchOf[first];
+        if (op->layout.batchSizes[batch] != cluster.members.size())
+            return Fail(error,
+                        "batch " + std::to_string(batch) + " holds " +
+                            std::to_string(op->layout.batchSizes[batch]) +
+                            " nodes, its cluster " +
+                            std::to_string(cluster.members.size()));
+    }
+    eval::OpStepState &state = *B.opState;
+    state.run = RigExecRunState::Create(op->layout.program, {}, &why);
+    if (!state.run)
+        return Fail(error, why);
+    const BakedOpHost host{B};
+    if (!eval::BindOpStepState(op->layout, host, &state, error))
+        return false;
+    state.run->ReleaseOwner();
+    B.opProgram = std::move(op);
+    return true;
+}
+
+bool
+RigExecBakedRunOpBatchNodes(RigExecBakedProgramImpl *program,
+                            RigExecBakedStep *const *steps, size_t count)
+{
+    RigExecBakedProgramImpl &B = *program;
+    uint32_t nodes[eval::kOpBatchStepNodes];
+    if (!B.opProgram || !B.opState || count > eval::kOpBatchStepNodes)
+        return false;
+    for (size_t k = 0; k < count; ++k)
+        nodes[k] = uint32_t(steps[k]->object);
+    std::string error;
+    return eval::RunOpBatch(
+        B.opProgram->layout, [&](size_t k) { return BakedOpHost{B, steps[k]}; },
+        B.opState.get(), nodes, count, &error);
 }
 
 void

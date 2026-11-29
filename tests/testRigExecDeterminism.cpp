@@ -1,6 +1,5 @@
-// Evaluation is bit-identical across thread counts: every moved property of
-// every frame matches the single-threaded run byte for byte.
-//   testRigExecDeterminism <stage>...
+
+#include "rigExecRuntimeDrive.h"
 
 #include "rigExec/api/rigEvaluator.h"
 
@@ -10,6 +9,8 @@
 #include "pxr/base/gf/vec3f.h"
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/pathUtils.h"
+#include "pxr/base/tf/setenv.h"
+#include "pxr/base/work/dispatcher.h"
 #include "pxr/base/vt/array.h"
 #include "pxr/base/work/threadLimits.h"
 #include "pxr/usd/usd/prim.h"
@@ -94,7 +95,8 @@ using Frames = std::vector<RigExecFrameEntries<VtValue>>;
 
 bool
 Run(const UsdStageRefPtr &stage, const SdfPath &rig,
-    const std::vector<double> &times, Frames *out)
+    const std::vector<double> &times, Frames *out,
+    std::vector<RigExecRigPose> *poses = nullptr)
 {
     RigExecRigEvaluator evaluator(stage, rig);
     std::vector<std::string> errors;
@@ -104,12 +106,65 @@ Run(const UsdStageRefPtr &stage, const SdfPath &rig,
         return false;
     }
     for (const double t : times) {
-        const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(t));
+        RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(t));
         if (!pose.valid) {
             std::fprintf(stderr, "  frame %g invalid\n", t);
             return false;
         }
         out->push_back(pose.movedProperties);
+        if (poses)
+            poses->push_back(std::move(pose));
+    }
+    return true;
+}
+
+const unsigned kBatchSizes[] = {1u, 3u, 0u};
+
+void
+SetBatchSize(unsigned size)
+{
+    if (size)
+        TfSetenv("RIGEXEC_BAKED_BATCH_NODES", std::to_string(size));
+    else
+        TfUnsetenv("RIGEXEC_BAKED_BATCH_NODES");
+}
+
+bool
+Play(const UsdStageRefPtr &stage, const SdfPath &rig,
+     const std::vector<double> &times,
+     const std::vector<RigExecRigPose> &reference, bool parallel,
+     const std::string &what)
+{
+    RigExecRigEvaluator bakeEvaluator(stage, rig);
+    std::vector<std::string> errors;
+    std::vector<uint8_t> bytes;
+    std::string error;
+    RigExecTestPlayer player;
+    if (!bakeEvaluator.Compile(&errors) ||
+        !RigExecTestBakeAt(bakeEvaluator, times.front(), &bytes, &error) ||
+        !player.Open(bytes, stage, &error)) {
+        std::fprintf(stderr, "FAIL %s: no runtime: %s\n", what.c_str(),
+                     error.empty() && !errors.empty() ? errors.front().c_str()
+                                                      : error.c_str());
+        return false;
+    }
+    WorkDispatcher dispatcher;
+    if (parallel)
+        player->SetTaskDispatch(
+            [&](std::function<void()> task) {
+                dispatcher.Run(std::move(task));
+            },
+            [&] { dispatcher.Wait(); });
+    for (size_t f = 0; f < times.size(); ++f) {
+        std::vector<std::string> diffs;
+        if (!player.Play(times[f], &error) ||
+            !RigExecCompareRuntimeOutputs(reference[f], player.Reader(),
+                                          &diffs)) {
+            std::fprintf(stderr, "FAIL %s: frame %g: %s\n", what.c_str(),
+                         times[f],
+                         diffs.empty() ? error.c_str() : diffs.front().c_str());
+            return false;
+        }
     }
     return true;
 }
@@ -137,47 +192,63 @@ Check(const std::string &stagePath)
     const unsigned hardware = WorkGetPhysicalConcurrencyLimit();
     const unsigned restore = WorkGetConcurrencyLimit();
     Frames reference;
+    std::vector<RigExecRigPose> poses;
+    SetBatchSize(1);
     WorkSetConcurrencyLimit(1);
-    const bool ran = Run(stage, rig, times, &reference);
+    const bool ran = Run(stage, rig, times, &reference, &poses);
     if (!ran) {
         WorkSetConcurrencyLimit(restore);
+        SetBatchSize(0);
         std::fprintf(stderr, "FAIL %s: single-threaded run\n",
                      stagePath.c_str());
         ++gFailures;
         return;
     }
-    for (const unsigned threads : {2u, 3u, hardware}) {
-        if (threads < 2 || threads > hardware)
-            continue;
-        WorkSetConcurrencyLimit(threads);
-        Frames frames;
-        if (!Run(stage, rig, times, &frames)) {
-            std::fprintf(stderr, "FAIL %s: %u threads\n", stagePath.c_str(),
-                         threads);
-            ++gFailures;
-            continue;
-        }
-        for (size_t f = 0; f < times.size(); ++f) {
-            const auto &a = reference[f];
-            const auto &b = frames[f];
-            bool same = a.size() == b.size();
-            for (auto i = a.begin(), j = b.begin(); same && i != a.end();
-                 ++i, ++j) {
-                if (i->first != j->first || !Identical(i->second, j->second)) {
-                    std::fprintf(stderr,
-                                 "FAIL %s: %s differs at frame %g with %u "
-                                 "threads\n",
-                                 stagePath.c_str(), i->first.GetText(),
-                                 times[f], threads);
-                    same = false;
+    for (const unsigned batch : kBatchSizes) {
+        SetBatchSize(batch);
+        for (const unsigned threads : {1u, 2u, 3u, hardware}) {
+            if ((threads == 1 && batch == 1) || threads > hardware)
+                continue;
+            WorkSetConcurrencyLimit(threads);
+            Frames frames;
+            if (!Run(stage, rig, times, &frames)) {
+                std::fprintf(stderr, "FAIL %s: %u threads, batch %u\n",
+                             stagePath.c_str(), threads, batch);
+                ++gFailures;
+                continue;
+            }
+            for (size_t f = 0; f < times.size(); ++f) {
+                const auto &a = reference[f];
+                const auto &b = frames[f];
+                bool same = a.size() == b.size();
+                for (auto i = a.begin(), j = b.begin(); same && i != a.end();
+                     ++i, ++j) {
+                    if (i->first != j->first ||
+                        !Identical(i->second, j->second)) {
+                        std::fprintf(stderr,
+                                     "FAIL %s: %s differs at frame %g with %u "
+                                     "threads, batch %u\n",
+                                     stagePath.c_str(), i->first.GetText(),
+                                     times[f], threads, batch);
+                        same = false;
+                    }
+                }
+                if (!same) {
+                    ++gFailures;
+                    break;
                 }
             }
-            if (!same) {
+        }
+        WorkSetConcurrencyLimit(hardware);
+        for (const bool parallel : {false, true}) {
+            const std::string what = TfGetBaseName(stagePath) + " runtime" +
+                                     (parallel ? " on a pool" : "") +
+                                     ", batch " + std::to_string(batch);
+            if (!Play(stage, rig, times, poses, parallel, what))
                 ++gFailures;
-                break;
-            }
         }
     }
+    SetBatchSize(0);
     WorkSetConcurrencyLimit(restore);
     std::printf("checked %s (%zu frames)\n", TfGetBaseName(stagePath).c_str(),
                 times.size());
