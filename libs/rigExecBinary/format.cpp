@@ -3393,7 +3393,7 @@ private:
             }
             for (const auto *ranges : {&step.reads, &step.writes}) {
                 for (const fb::SlotRange &range : *ranges) {
-                    if (range.domain() > fb::SlotDomain::MAX ||
+                    if (!*fb::EnumNameSlotDomain(range.domain()) ||
                         range.begin() > range.end()) {
                         return _Bad(row + ": malformed slot range");
                     }
@@ -4215,11 +4215,8 @@ private:
             width = _f.pose->solvers.size();
             break;
         case D::CommitTable:
-        case D::CommitDelta:
             width = _f.pose->commits.size();
             break;
-        case D::CommitStaging:
-            return false;
         case D::ConstraintDelta:
             width = _f.geometry->deltaBasePaths.size();
             break;
@@ -4283,7 +4280,6 @@ private:
         case D::RequiredStageFramesAdmission:
             width = 1;
             break;
-        case D::Snapshots:
         default:
             return false;
         }
@@ -4349,6 +4345,7 @@ private:
                                 "value leaf");
                 const auto &spec = graph.valueSpecs[size_t(id)];
                 if (spec.domain > uint32_t(fb::SlotDomain::MAX) ||
+                    !*fb::EnumNameSlotDomain(fb::SlotDomain(spec.domain)) ||
                     spec.slot == UINT32_MAX)
                     return _Bad(
                         "common_graph.excluded_values: invalid typed value");
@@ -10232,8 +10229,6 @@ _StepKindName(fb::StepKind kind)
         return "RevisionFuse";
     case fb::StepKind::ChainStatus:
         return "ChainStatus";
-    case fb::StepKind::SkinTopology:
-        return "SkinTopology";
     case fb::StepKind::ChainInputs:
         return "ChainInputs";
     case fb::StepKind::OpNode:

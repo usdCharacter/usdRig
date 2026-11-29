@@ -629,15 +629,13 @@ _FindStep(const fb::RigExecWireFile &file, fb::StepKind kind, int64_t object)
     return -1;
 }
 
-// The step reading revision \p id's phased points: its RevisionStatic, or
-// the head of the op chain one of whose members stores its groups; or -1.
+// The step reading revision \p id's phased points: the head of the op
+// chain one of whose members stores its groups; or -1.
 static int64_t
 _BindingReader(const fb::RigExecWireFile &file, size_t id)
 {
-    const int64_t assemble =
-        _FindStep(file, fb::StepKind::RevisionStatic, int64_t(id));
-    if (assemble >= 0 || !file.opGraph)
-        return assemble;
+    if (!file.opGraph)
+        return -1;
     for (const auto &output : file.opGraph->hostOutputs) {
         if (!output || output->target != 4 || output->object != id)
             continue;
@@ -704,7 +702,6 @@ _ExpectShownRefusal(const std::string &name, const char *what,
 }
 
 static int recordRefusals = 0;
-static int recordListRefusals = 0;
 // Transform lists an op node reads instead of a fold.
 static int opRecordLists = 0;
 
@@ -818,51 +815,18 @@ _TestFrameRecordRefusals(const std::string &name,
                 " stores a matrix of no frame record " + records);
         ++recordRefusals;
     }
-    // The first revision with a transform list: an entry past the table,
-    // and its fold stripped of the first entry's FrameMatrix read.
-    const auto &chains = file->geometry->chains;
-    size_t id = 0;
-    for (size_t c = 0; c < chains.size(); ++c) {
-        for (size_t r = 0; r < chains[c].revisions.size(); ++r, ++id) {
-            const fb::RigExecWireRevision &revision = chains[c].revisions[r];
-            const int64_t fold =
-                _FindStep(*file, fb::StepKind::InfluenceFold, int64_t(id));
+    // Revisions with a transform list run as op chain members.
+    for (const auto &chain : file->geometry->chains)
+        for (const fb::RigExecWireRevision &revision : chain.revisions)
             if (!revision.transformRecords.empty() &&
-                RigExecFormatRunsAsOps(revision)) {
+                RigExecFormatRunsAsOps(revision))
                 ++opRecordLists;
-            }
-            if (revision.transformRecords.empty() || fold < 0) {
-                continue;
-            }
-            const auto past = [&](fb::RigExecWireFile *edited) {
-                edited->geometry->chains[c].revisions[r].transformRecords[0] =
-                    uint32_t(edited->pose->frameRecords.size());
-            };
-            const std::string folder =
-                _EditedStepName(bytes, past, size_t(fold));
-            _ExpectShownRefusal(
-                name, "transform record past the records", bytes, past,
-                folder + " reads frame record " + records + " of " + records);
-            const uint32_t k = revision.transformRecords[0];
-            const auto stripped = [&](fb::RigExecWireFile *edited) {
-                _DropRead(edited, size_t(fold), fb::SlotDomain::FrameMatrix, k);
-            };
-            _ExpectShownRefusal(name, "fold without a FrameMatrix read", bytes,
-                                stripped,
-                                folder + " does not declare FrameMatrix[" +
-                                    std::to_string(k) + "]");
-            recordListRefusals += 2;
-            return;
-        }
-    }
 }
 
-static int reservedRefusals = 0;
 static int volumeRefusals = 0;
 
-// The retired values and forms edited into a real bake, each refused by
-// Open in the step graph's or the step rules' words: a Snapshots read; a
-// placement node storing a slot that is no volume.
+// A placement node storing a slot that is no volume, edited into a real
+// bake and refused by Open in the step rules' words.
 static int64_t
 _PlacementOutput(const fb::RigExecWireFile &file,
                  const fb::RigExecWireStep &step)
@@ -878,22 +842,13 @@ _PlacementOutput(const fb::RigExecWireFile &file,
 }
 
 static void
-_TestRetiredRefusals(const std::string &name, const std::vector<uint8_t> &bytes)
+_TestPlacementRefusals(const std::string &name,
+                       const std::vector<uint8_t> &bytes)
 {
     const std::unique_ptr<fb::RigExecWireFile> file = RigExecTestUnpack(bytes);
     if (!file || file->steps.empty()) {
         return;
     }
-    const size_t last = file->steps.size() - 1;
-    const auto snapshots = [](fb::RigExecWireFile *edited) {
-        edited->steps.back().reads.push_back(
-            fb::SlotRange(fb::SlotDomain::Snapshots, 0, 1));
-    };
-    _ExpectShownRefusal(name, "Snapshots read", bytes, snapshots,
-                        "step " + std::to_string(last) +
-                            " declares the retired Snapshots domain");
-    ++reservedRefusals;
-
     // The first volume placement's op node storing a slot that is no volume.
     int64_t place = -1;
     for (size_t s = 0; s < file->steps.size() && place < 0; ++s) {
@@ -1264,7 +1219,7 @@ _TestPhaseFixtures()
             ++phaseFixtureRows;
         }
         _TestFrameRecordRefusals(stagePath, bytes);
-        _TestRetiredRefusals(stagePath, bytes);
+        _TestPlacementRefusals(stagePath, bytes);
     }
 }
 
@@ -2012,14 +1967,13 @@ main(int argc, char **argv)
     CHECK(sawBytes);
     _TestPhaseFixtures();
     std::printf("phase fixtures: %d of 3 with every step label matching; "
-                "%d frame record refusal(s), %d record list refusal(s), %d "
-                "retired value refusal(s), %d per-volume refusal(s)\n",
-                phaseFixtureRows, recordRefusals, recordListRefusals,
-                reservedRefusals, volumeRefusals);
+                "%d frame record refusal(s), %d op record list(s), %d "
+                "per-volume refusal(s)\n",
+                phaseFixtureRows, recordRefusals, opRecordLists,
+                volumeRefusals);
     CHECK(phaseFixtureRows == 3);
     CHECK(recordRefusals > 0);
-    CHECK(recordListRefusals > 0 || opRecordLists > 0);
-    CHECK(reservedRefusals > 0);
+    CHECK(opRecordLists > 0);
     CHECK(volumeRefusals > 0);
     _TestOwnChainPreceding();
     std::printf("own-chain preceding: %d run(s) equal to live baked and off "

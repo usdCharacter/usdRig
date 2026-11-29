@@ -6457,7 +6457,6 @@ TestSmallValuePublication()
           _RefusesSmall(program, D::PosedM, 2) &&
           _RefusesSmall(program, D::PoseWeight, 2) &&
           _RefusesSmall(program, D::FrameMatrix, 2));
-    CHECK(_RefusesSmall(program, D::CommitStaging, 4));
 }
 
 // The rest and ladder move predicates compare bits, as the op graph keys

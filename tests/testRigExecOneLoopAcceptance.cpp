@@ -735,8 +735,7 @@ TestBackendKernelsAndBinaryCycle(const std::string &fixturesDir)
     size_t runtimeKernels = 0;
     for (size_t i = 0; i < file->steps.size(); ++i) {
         CHECK(runtimeCounts[i] <= 1);
-        if (file->steps[i].kind == fb::StepKind::RevisionChunk ||
-            file->steps[i].kind == fb::StepKind::OpChainRange) {
+        if (file->steps[i].kind == fb::StepKind::OpChainRange) {
             ++runtimeKernels;
             CHECK(runtimeCounts[i] == 1);
         }

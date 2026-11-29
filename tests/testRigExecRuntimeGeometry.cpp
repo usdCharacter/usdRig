@@ -169,21 +169,13 @@ _NativeRevisionSteps(const RigExecRigEvaluator &evaluator)
     return steps;
 }
 
-// A revision's group step: its RevisionChunk, or the op range step that
-// stores the group; false for any other step.
+// A revision's group step: the op range step that stores the group; false
+// for any other step.
 static bool
 _GroupStep(const fb::RigExecWireFile &file, const fb::RigExecWireStep &step,
            int32_t *revision, int *part)
 {
     const fb::RigExecWireDomainGeometry &geometry = *file.geometry;
-    if (step.kind == fb::StepKind::RevisionChunk) {
-        if (step.object < 0 ||
-            size_t(step.object) >= geometry.revisionIndex.size())
-            return false;
-        *revision = step.object;
-        *part = step.part;
-        return true;
-    }
     if (step.kind != fb::StepKind::OpChainRange)
         return false;
     for (const fb::SlotRange &write : step.writes) {

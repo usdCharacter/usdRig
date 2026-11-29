@@ -73,8 +73,7 @@ _RrIndexSkipEffects(RrProgram *p)
                 step.writes.begin(), step.writes.end(), [](const auto &write) {
                     return write.domain() == RigExecWireSlotDomain::ChainBase;
                 });
-        if (_RrIsChainStep(step.kind) || prologue ||
-            RrDerivedOf(p, step) >= 0)
+        if (_RrIsChainStep(step.kind) || prologue || RrDerivedOf(p, step) >= 0)
             skipEffects.push_back(c);
     }
 }
@@ -433,10 +432,6 @@ RrResetExcludedValue(RrProgram *p, uint32_t domain, uint32_t slot)
         std::fill(c.frames.begin(), c.frames.end(), invalid);
         break;
     }
-    case D::CommitDelta:
-        std::fill(s.commits[slot].deltaOk.begin(),
-                  s.commits[slot].deltaOk.end(), char(0));
-        break;
     case D::ConstraintDelta:
         s.deltaPresent[slot] = 0;
         s.deltaValues[slot] = identity;
@@ -575,10 +570,6 @@ RrOpValue(const RrProgram *p, uint32_t domain, uint32_t slot, std::string *key)
         }
         break;
     }
-    case RigExecWireSlotDomain::CommitDelta:
-        RrOpArray(key, s.commits[slot].deltas);
-        RrOpArray(key, s.commits[slot].deltaOk);
-        break;
     case RigExecWireSlotDomain::ConstraintDelta:
         RigExecOpKeyAppend(key, s.deltaPresent[slot]);
         RigExecOpKeyAppend(key, s.deltaValues[slot]);

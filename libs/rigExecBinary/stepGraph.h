@@ -1,13 +1,11 @@
 // The step and cluster graph a .rigexec carries, checked once per load.
 // Playback preserves graph order and selects exact successor steps;
-// clusters describe the scheduling quotient. A file is refused unless it names
-// no retired slot domain, that walk is a topological order of
-// its step graph, every slot a step reads has been written by then, and its
-// cluster graph is an acyclic quotient of the step graph. The file
-// validator (RigExecFormatValidate, which every Open runs) calls
-// RigExecStepGraphReservedError ahead of its step rules and
-// RigExecStepGraphError after them, so the bake's self-check and the
-// runtime refuse a bad graph in the same words. USD-free and header-only.
+// clusters describe the scheduling quotient. A file is refused unless that
+// walk is a topological order of its step graph, every slot a step reads has
+// been written by then, and its cluster graph is an acyclic quotient of the
+// step graph. The file validator (RigExecFormatValidate, which every Open
+// runs) calls RigExecStepGraphError after its step rules, so the bake's
+// self-check and the runtime refuse a bad graph in the same words. USD-free and header-only.
 // On a valid file it allocates the cluster sort's two count-sized vectors,
 // the walk order, and one map node per run of written slots.
 #ifndef RIGEXEC_BINARY_STEP_GRAPH_H
@@ -86,10 +84,6 @@ DomainName(uint8_t domain)
         return "Candidates";
     case fb::SlotDomain::CommitTable:
         return "CommitTable";
-    case fb::SlotDomain::CommitDelta:
-        return "CommitDelta";
-    case fb::SlotDomain::CommitStaging:
-        return "CommitStaging";
     case fb::SlotDomain::ConstraintDelta:
         return "ConstraintDelta";
     case fb::SlotDomain::PropertyResult:
@@ -116,16 +110,12 @@ DomainName(uint8_t domain)
         return "WeightFrames";
     case fb::SlotDomain::PoseWeight:
         return "PoseWeight";
-    case fb::SlotDomain::Snapshots:
-        return "Snapshots";
     case fb::SlotDomain::FrameMatrix:
         return "FrameMatrix";
     case fb::SlotDomain::Rest:
         return "Rest";
     case fb::SlotDomain::Ladder:
         return "Ladder";
-    case fb::SlotDomain::SkinTopology:
-        return "SkinTopology";
     case fb::SlotDomain::WeightField:
         return "WeightField";
     case fb::SlotDomain::WeightFramesBase:
@@ -270,37 +260,10 @@ InverseError(const Nodes &nodes, Forward forward, Backward backward,
 
 } // namespace rigExecStepGraphDetail
 
-/// Empty when no step of \p steps reads or writes the reserved Snapshots
-/// domain; otherwise the first such step. \p rangeOf as RigExecStepGraphError's.
-/// The file validator runs it straight after its range checks on kinds
-/// and domains, ahead of every rule about what a step of a given kind
-/// reads or writes.
-template <class Step, class RangeOf>
-std::string
-RigExecStepGraphReservedError(const std::vector<Step> &steps, RangeOf rangeOf)
-{
-    const auto stepName = [](size_t s) {
-        return "step " + rigExecStepGraphDetail::Text(int64_t(s));
-    };
-    for (size_t s = 0; s < steps.size(); ++s) {
-        for (const auto *ranges : {&steps[s].reads, &steps[s].writes}) {
-            for (const auto &range : *ranges) {
-                if (rangeOf(range).domain ==
-                    uint8_t(fb::SlotDomain::Snapshots)) {
-                    return stepName(s) +
-                           " declares the retired Snapshots domain";
-                }
-            }
-        }
-    }
-    return std::string();
-}
-
 /// Empty when \p steps and \p clustering form a graph playback may walk;
 /// otherwise the first violation found. Every index is range-checked
 /// before it is followed. \p rangeOf turns a step's read or write range
 /// into a RigExecStepGraphRange. Checked, in order:
-///  - no step names a reserved value (RigExecStepGraphReservedError);
 ///  - each step's preds are increasing, unique and earlier than it, its
 ///    succs increasing, unique and later, and the two are inverses;
 ///  - a step that runs in the source pass depends only on source steps;
@@ -326,13 +289,6 @@ RigExecStepGraphError(const std::vector<Step> &steps,
     using detail::Text;
     const size_t stepCount = steps.size();
     const auto stepName = [](size_t s) { return "step " + Text(int64_t(s)); };
-
-    {
-        std::string why = RigExecStepGraphReservedError(steps, rangeOf);
-        if (!why.empty()) {
-            return why;
-        }
-    }
 
     // Each step's own lists first, so that an edge pointing the wrong way
     // is named as such rather than as a missing inverse on the step at

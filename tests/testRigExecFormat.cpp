@@ -2454,23 +2454,6 @@ TestStepGraph()
             std::printf("  source reads refused: %s\n", why.c_str());
         }
     }
-    // The reserved values: the retired snapshot store is no source any
-    // more, and its domain may not appear at all.
-    expect("Snapshots read", "step 3 declares the retired Snapshots domain",
-           [](F &f) {
-               _RegionStep(f, 3).reads.push_back(
-                   fb::SlotRange(fb::SlotDomain::Snapshots, 0, 3));
-           });
-    expect("Snapshots write", "step 1 declares the retired Snapshots domain",
-           [](F &f) {
-               _RegionStep(f, 1).writes.push_back(
-                   fb::SlotRange(fb::SlotDomain::Snapshots, 0, 1));
-           });
-    expect("empty Snapshots range",
-           "step 0 declares the retired Snapshots domain", [](F &f) {
-               _RegionStep(f, 0).reads.push_back(
-                   fb::SlotRange(fb::SlotDomain::Snapshots, 0, 0));
-           });
     std::printf("step graph: %d violations refused\n", cases);
 }
 
@@ -3311,10 +3294,6 @@ TestStepLabels()
     });
     label("ChainStatus /Rig/Mesh.points", [](RigExecWireFile &f) {
         _RegionStep(f, 0).kind = StepKind::ChainStatus;
-    });
-    label("InfluenceFold 3", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::InfluenceFold;
-        _RegionStep(f, 0).object = 3;
     });
     // A frame record names its provider and the writer it records after;
     // an object past the records and a provider past the slots keep their

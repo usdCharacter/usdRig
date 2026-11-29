@@ -977,10 +977,11 @@ inline const char *EnumNamePathKind(PathKind e) {
   return EnumNamesPathKind()[index];
 }
 
-/// RigExecBakedSlotDomain, in the same order. Snapshots (25) is reserved:
-/// no step declares it, and Open refuses a file whose step does.
-/// FrameMatrix holds one frame record's matrix and valid byte, by index
-/// into pose.frame_records.
+/// RigExecBakedSlotDomain, by the same ordinals; an ordinal with no name
+/// here is not a domain. FrameMatrix holds one frame record's matrix and
+/// valid byte, by index into pose.frame_records. OpValue is an op value or
+/// a range chain's plan, OpGroupValue one vertex group of an op value a
+/// range chain member writes.
 enum class SlotDomain : uint8_t {
   Avars = 0,
   PoseBase = 1,
@@ -992,8 +993,6 @@ enum class SlotDomain : uint8_t {
   SolverPoints = 7,
   Candidates = 8,
   CommitTable = 9,
-  CommitDelta = 10,
-  CommitStaging = 11,
   ConstraintDelta = 12,
   PropertyResult = 13,
   ChainBase = 14,
@@ -1007,11 +1006,9 @@ enum class SlotDomain : uint8_t {
   WeightPacket = 22,
   WeightFrames = 23,
   PoseWeight = 24,
-  Snapshots = 25,
   FrameMatrix = 26,
   Rest = 27,
   Ladder = 28,
-  SkinTopology = 29,
   WeightField = 30,
   WeightFramesBase = 31,
   SpaceValue = 32,
@@ -1021,15 +1018,13 @@ enum class SlotDomain : uint8_t {
   ConstraintInputs = 36,
   SwitchFrame = 37,
   RequiredStageFramesAdmission = 38,
-  /// Format 36: an op value or a range chain's plan, and one vertex group
-  /// of an op value a range chain member writes.
   OpValue = 39,
   OpGroupValue = 40,
   MIN = Avars,
   MAX = OpGroupValue
 };
 
-inline const SlotDomain (&EnumValuesSlotDomain())[41] {
+inline const SlotDomain (&EnumValuesSlotDomain())[37] {
   static const SlotDomain values[] = {
     SlotDomain::Avars,
     SlotDomain::PoseBase,
@@ -1041,8 +1036,6 @@ inline const SlotDomain (&EnumValuesSlotDomain())[41] {
     SlotDomain::SolverPoints,
     SlotDomain::Candidates,
     SlotDomain::CommitTable,
-    SlotDomain::CommitDelta,
-    SlotDomain::CommitStaging,
     SlotDomain::ConstraintDelta,
     SlotDomain::PropertyResult,
     SlotDomain::ChainBase,
@@ -1056,11 +1049,9 @@ inline const SlotDomain (&EnumValuesSlotDomain())[41] {
     SlotDomain::WeightPacket,
     SlotDomain::WeightFrames,
     SlotDomain::PoseWeight,
-    SlotDomain::Snapshots,
     SlotDomain::FrameMatrix,
     SlotDomain::Rest,
     SlotDomain::Ladder,
-    SlotDomain::SkinTopology,
     SlotDomain::WeightField,
     SlotDomain::WeightFramesBase,
     SlotDomain::SpaceValue,
@@ -1088,8 +1079,8 @@ inline const char * const *EnumNamesSlotDomain() {
     "SolverPoints",
     "Candidates",
     "CommitTable",
-    "CommitDelta",
-    "CommitStaging",
+    "",
+    "",
     "ConstraintDelta",
     "PropertyResult",
     "ChainBase",
@@ -1103,11 +1094,11 @@ inline const char * const *EnumNamesSlotDomain() {
     "WeightPacket",
     "WeightFrames",
     "PoseWeight",
-    "Snapshots",
+    "",
     "FrameMatrix",
     "Rest",
     "Ladder",
-    "SkinTopology",
+    "",
     "WeightField",
     "WeightFramesBase",
     "SpaceValue",
@@ -1138,7 +1129,6 @@ enum class StepKind : uint8_t {
   RevisionChunk = 14,
   RevisionFuse = 15,
   ChainStatus = 16,
-  SkinTopology = 22,
   ChainInputs = 25,
   /// Format 36: File.op_graph's nodes as steps: one node that does not run
   /// in ranges, a range chain's head, and one (segment, vertex group) of
@@ -1153,14 +1143,13 @@ enum class StepKind : uint8_t {
   MAX = OpChainTail
 };
 
-inline const StepKind (&EnumValuesStepKind())[11] {
+inline const StepKind (&EnumValuesStepKind())[10] {
   static const StepKind values[] = {
     StepKind::InfluenceFold,
     StepKind::RevisionStatic,
     StepKind::RevisionChunk,
     StepKind::RevisionFuse,
     StepKind::ChainStatus,
-    StepKind::SkinTopology,
     StepKind::ChainInputs,
     StepKind::OpNode,
     StepKind::OpChainHead,
@@ -1182,7 +1171,7 @@ inline const char * const *EnumNamesStepKind() {
     "",
     "",
     "",
-    "SkinTopology",
+    "",
     "",
     "",
     "ChainInputs",
@@ -27843,17 +27832,14 @@ inline const ::flatbuffers::TypeTable *SlotDomainTypeTable() {
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::SlotDomainTypeTable
   };
+  static const int64_t values[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40 };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 41, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_ENUM, 37, type_codes, type_refs, nullptr, values, nullptr
   };
   return &tt;
 }
@@ -27869,15 +27855,14 @@ inline const ::flatbuffers::TypeTable *StepKindTypeTable() {
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::StepKindTypeTable
   };
-  static const int64_t values[] = { 12, 13, 14, 15, 16, 22, 25, 30, 31, 32, 33 };
+  static const int64_t values[] = { 12, 13, 14, 15, 16, 25, 30, 31, 32, 33 };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 11, type_codes, type_refs, nullptr, values, nullptr
+    ::flatbuffers::ST_ENUM, 10, type_codes, type_refs, nullptr, values, nullptr
   };
   return &tt;
 }

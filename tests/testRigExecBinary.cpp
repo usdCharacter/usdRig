@@ -2156,8 +2156,8 @@ TestComputedChainBake()
 }
 
 /// A wire step's own kind, object and part; an op range chain's head and
-/// range steps as the static and group steps of the revision whose groups
-/// its members store (OpHostOutput target 4).
+/// range steps name the revision whose groups its members store
+/// (OpHostOutput target 4) and, for a range step, the group.
 struct _WireIdentity {
     fb::StepKind kind;
     int32_t object, part;
@@ -2179,9 +2179,9 @@ _IdentityOf(const fb::RigExecWireFile &file, const fb::RigExecWireStep &step)
             }
             const int32_t groups =
                 chain.bounds.size() > 1 ? int32_t(chain.bounds.size() - 1) : 1;
-            return head ? _WireIdentity{fb::StepKind::RevisionStatic,
+            return head ? _WireIdentity{fb::StepKind::OpChainHead,
                                         int32_t(output->object), -1}
-                        : _WireIdentity{fb::StepKind::RevisionChunk,
+                        : _WireIdentity{fb::StepKind::OpChainRange,
                                         int32_t(output->object),
                                         step.part % groups};
         }
@@ -2397,7 +2397,7 @@ TestRangeChainBake()
               size_t(g.revisionChunkCount[size_t(id)]) == ranges);
         for (const fb::RigExecWireStep &step : file->steps) {
             const _WireIdentity identity = _IdentityOf(*file, step);
-            if (identity.kind == fb::StepKind::RevisionChunk &&
+            if (identity.kind == fb::StepKind::OpChainRange &&
                 identity.object == id) {
                 ++rangeSteps;
                 // The blend's group steps read the base; a matrix's op range
@@ -2457,8 +2457,7 @@ TestRangeChainBake()
         for (fb::RigExecWireStep &step : f.steps) {
             const _WireIdentity identity = _IdentityOf(f, step);
             if (identity.kind == kind && identity.object == int32_t(id) &&
-                (kind != fb::StepKind::RevisionChunk ||
-                 identity.part == part)) {
+                (kind != fb::StepKind::OpChainRange || identity.part == part)) {
                 found = &step;
             }
         }
@@ -2513,7 +2512,7 @@ TestRangeChainBake()
         "a group step missing the previous revision's group",
         [&](fb::RigExecWireFile &f) {
             fb::RigExecWireStep *step =
-                stepOf(f, fb::StepKind::RevisionChunk, second, 1);
+                stepOf(f, fb::StepKind::OpChainRange, second, 1);
             if (!step || !_DeclaresRead(*step, fb::SlotDomain::RevisionOut,
                                         firstBase + 1)) {
                 return false;
@@ -2528,7 +2527,7 @@ TestRangeChainBake()
         "a group step missing the blend shape's group",
         [&](fb::RigExecWireFile &f) {
             fb::RigExecWireStep *step =
-                stepOf(f, fb::StepKind::RevisionChunk, firstRange, 1);
+                stepOf(f, fb::StepKind::OpChainRange, firstRange, 1);
             if (!step || !_DeclaresRead(*step, fb::SlotDomain::RevisionOut,
                                         blendBase + 1)) {
                 return false;
@@ -2541,7 +2540,7 @@ TestRangeChainBake()
         "a group step declaring the previous revision's version",
         [&](fb::RigExecWireFile &f) {
             fb::RigExecWireStep *step =
-                stepOf(f, fb::StepKind::RevisionChunk, second, 1);
+                stepOf(f, fb::StepKind::OpChainRange, second, 1);
             if (!step || _DeclaresRead(*step, fb::SlotDomain::RevisionDone,
                                        firstRange)) {
                 return false;
@@ -3124,18 +3123,14 @@ _GroupsHolding(const std::vector<int> &indices, size_t points, size_t groups)
     return held;
 }
 
-/// The parts of revision \p r of chain \p c's group steps: its
-/// RevisionChunk steps, or the op range steps standing in for them.
+/// The parts of revision \p r of chain \p c's group steps: the op range
+/// steps that store its groups.
 static std::set<int>
 _ChunkParts(const fb::RigExecWireFile &file, size_t c, int r)
 {
     std::set<int> parts;
     const int32_t id = file.geometry->chainRevisionBegin[c] + int32_t(r);
     for (const fb::RigExecWireStep &step : file.steps) {
-        if (step.kind == fb::StepKind::RevisionChunk && step.object == id) {
-            parts.insert(int(step.part));
-            continue;
-        }
         if (step.kind != fb::StepKind::OpChainRange || !file.opGraph ||
             step.object < 0 ||
             size_t(step.object) >= file.opGraph->chains.size()) {
