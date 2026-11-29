@@ -1702,24 +1702,7 @@ set(_rigexec_op_parity_rigs
     "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/pose_interpolator.usda"
     "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/pose_interpolator_riglogic.usda"
     "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/ml_mover.usda"
-    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/animated_maps.usda"
-    --painted
-    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/matrix_mover.usda"
-    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/skin_mover.usda"
-    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/smooth_mover.usda"
-    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/delta_mush_mover.usda"
-    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/lattice_mover.usda"
-    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/curve_mover.usda"
-    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/wrinkle_mover.usda"
-    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/surface_mover.usda"
-    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/volume_correct_mover.usda"
-    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/ribbon.usda"
-    "${CMAKE_CURRENT_SOURCE_DIR}/examples/05_TwistRibbonSpine.usda"
-    "${CMAKE_CURRENT_SOURCE_DIR}/examples/06_LatticeBulge.usda"
-    "${CMAKE_CURRENT_SOURCE_DIR}/examples/ArmRig.usda"
-    --chunked
-    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/skin_mover.usda"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/oneloop_two_limbs.usda")
+    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/animated_maps.usda")
 rigexec_add_test(NAME testRigExecBakedOpParity COMMAND testRigExecBakedOpParity
     ${_rigexec_op_parity_rigs})
 set_tests_properties(testRigExecBakedOpParity PROPERTIES

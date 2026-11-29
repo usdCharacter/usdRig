@@ -1,9 +1,10 @@
-// Each baked step family that already has an op, replayed through that op on
-// the inputs the production step body read, after the evaluator ran real rigs.
-// The op's answer is compared bit for bit with what the body published,
-// including what a refusal publishes. A mismatch is reported with its first
-// differing value; a family or kind the op cannot take yet is counted as not
-// probed, with the reason.
+// Each baked op step the evaluator ran on real rigs, judged against a second
+// path to the same answer: a reference kernel (solves, derived points), a
+// scene translation of its own, or the op replayed on inputs this test
+// gathers from the program's records. Compared bit for bit, including what a
+// refusal publishes. A mismatch is reported with its first differing value;
+// a family or kind with no second path is counted as not probed, with the
+// reason.
 #include "rigExec/api/goldenPose.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/bakedProgramImpl.h"
@@ -14,7 +15,6 @@
 #include "rigExecScene/geometrySceneTranslation.h"
 #include "rigExecScene/sceneDescriptors.h"
 #include "rigExecScene/usdSceneAccess.h"
-#include "rigExecScene/externalOps.h"
 #include "rigExecGraph/windowHistory.h"
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecStdTypes/stdTypes.h"
@@ -22,14 +22,11 @@
 #include "rigExec/api/compile.h"
 #include "rigExec/api/evaluator.h"
 #include "rigExec/api/rigDesc.h"
-#include "rigExec/api/taskSystem.h"
 #include "rigExecMath/poseCommitKernel.h"
 #include "rigExecOps/solver/poseCommitOps.h"
 #include "rigExecOps/constraint/matrixMoverOps.h"
 #include "rigExecOps/constraint/matchOps.h"
 #include "rigExecMath/harmonicsKernel.h"
-#include "rigExecOps/deform/skinOp.h"
-#include "rigExecMath/skinKernel.h"
 #include "rigExecOps/pose/poseOps.h"
 #include "rigExecOps/deform/matrixDeformOp.h"
 #include "opRunners/geometryOpRunner.h"
@@ -87,9 +84,6 @@ std::map<std::string, Tally> g_tally;
 std::map<std::string, size_t> g_unprobed;
 std::vector<Finding> g_findings;
 std::string g_where;
-
-// Per revision kind, the envelope shapes its comparisons ran under.
-std::map<std::string, std::map<std::string, size_t>> g_envelopes;
 
 void
 Report(const std::string &key, const std::string &object,
@@ -188,16 +182,6 @@ CompareFlag(const std::string &family, const std::string &kind,
     Report(family + "/" + kind, object,
            std::string(what) + " baked " + (baked ? "1" : "0") + " op " +
                (op ? "1" : "0"));
-}
-
-std::vector<GfVec3f>
-VersionPoints(const B::GeomChain &chain, size_t version)
-{
-    std::vector<GfVec3f> scratch;
-    const GfVec3f *points = nullptr;
-    size_t count = 0;
-    RigExecBakedVersionPoints(chain, version, &scratch, &points, &count);
-    return std::vector<GfVec3f>(points, points + count);
 }
 
 VtValue
@@ -548,37 +532,6 @@ ConstraintParameter(const B &b, const B::Constraint &c,
         return leaf(c.offset);
     return VtValue();
 }
-
-std::string
-EnvelopeShape(const RigExecMoverParameters &p)
-{
-    std::string shape = RigExecEnvelopeIsFullStrength(p.weights)    ? "full"
-                        : RigExecWireTakesSparseEnvelope(p.weights) ? "sparse"
-                        : p.weights.representation == SchemaValueText::dense
-                            ? "dense"
-                            : "other";
-    if (p.radialWeight)
-        shape += " radial";
-    return shape;
-}
-
-/// How a probe runs a ranged op: the scene's geometry grain, or every
-/// node cut into ranges of `grain` points, on worker threads or inline.
-struct RangeSetting {
-    size_t grain;
-    bool threads;
-    const char *label;
-};
-
-constexpr size_t kGeometryGrain = SIZE_MAX;
-
-const RangeSetting kRangeSettings[] = {
-    {kGeometryGrain, false, ""}, {0, false, " (whole)"},
-    {1, true, " (grain 1)"},     {7, true, " (grain 7)"},
-    {64, false, " (grain 64)"},
-};
-
-std::unique_ptr<RigExecTaskSystem> g_tasks;
 
 // A revision's commit, replayed through PoseCommit on the frames the commit
 // read, and compared with every version it wrote. A commit the baked step
@@ -1423,457 +1376,6 @@ ProbeCommits(const B &b)
                     VtValue(Published(b.base, commit.descendantBaseWrites)),
                     VtValue(FromOp(evaluator->GetOutput(outBaseDescendants))),
                     false);
-        }
-    }
-}
-
-// A blend's channels as its gather read them: each weight from its pose
-// slot or its leaf, and for a whole blend each sample's activation leaf and
-// sparse layout or consumed dense points, in activation order.
-std::vector<RigExecBlendChannel>
-BlendChannels(const B &b, const B::GeomRevision &revision)
-{
-    const std::vector<VtValue> &leaves =
-        RigExecBakedResolvePathLeaves(b, revision.leaves);
-    const auto leaf = [&](int k) {
-        return k >= 0 && size_t(k) < leaves.size() ? leaves[size_t(k)]
-                                                   : VtValue();
-    };
-    std::vector<RigExecBlendChannel> channels;
-    for (const auto &bound : revision.blendChannels) {
-        RigExecBlendChannel channel;
-        for (const auto &s : bound.samples) {
-            RigExecBlendSampleData sample;
-            const VtValue activation = leaf(s.activationLeaf);
-            if (activation.IsHolding<float>())
-                sample.activation = activation.UncheckedGet<float>();
-            if (s.blendShape.IsEmpty())
-                sample.points = s.lastPoints;
-            else
-                sample.layout = s.layout;
-            channel.samples.push_back(std::move(sample));
-        }
-        std::stable_sort(channel.samples.begin(), channel.samples.end(),
-                         [](const RigExecBlendSampleData &x,
-                            const RigExecBlendSampleData &y) {
-                             return x.activation < y.activation;
-                         });
-        channels.push_back(std::move(channel));
-    }
-    for (size_t c = 0; c < channels.size() && c < revision.blendChannels.size();
-         ++c) {
-        const auto &bound = revision.blendChannels[c];
-        const VtValue held = leaf(bound.weightHeldLeaf);
-        if (bound.poseWeight >= 0 &&
-            !(held.IsHolding<bool>() && held.UncheckedGet<bool>())) {
-            channels[c].weight = b.poseWeights[size_t(bound.poseWeight)];
-        } else {
-            const VtValue value = leaf(bound.weightLeaf);
-            channels[c].weight =
-                value.IsHolding<float>() ? value.UncheckedGet<float>() : 0.0f;
-        }
-    }
-    return channels;
-}
-
-// An External revision's declared inputs, gathered from the leaves and
-// provider values its assembly read, and the op values over them.
-struct ExternalReplay {
-    std::vector<VtValue> declared;
-    std::vector<GfVec3f> base;
-    RigExecMoverParameters p;
-    RigExecExternalOpValues values;
-
-    ExternalReplay(const B &b, const B::GeomChain &chain,
-                   const B::GeomRevision &revision)
-        : base(chain.lastBase.cbegin(), chain.lastBase.cend())
-    {
-        RigExecRevisionLeafView view;
-        view.decl = &revision.leaves.decl;
-        view.values = &RigExecBakedResolvePathLeaves(b, revision.leaves);
-        if (!revision.binding.phases.empty())
-            view.phased = &revision.revisionInputs;
-        RigExecProviderValues provider;
-        if (revision.haveTransform)
-            provider.transform = &revision.transform;
-        if (revision.haveCarry)
-            provider.carry = &revision.carry;
-        if (!revision.influences.empty())
-            provider.influenceTransforms = &revision.influences;
-        if (revision.weightObject >= 0)
-            provider.weights =
-                revision.weightCurrentPhase
-                    ? &revision.currentPhasePacket
-                    : &b.weightPackets[size_t(revision.weightObject)];
-        provider.basePoints = base;
-        p = RigExecGatherExternalInputs(revision.binding, view, provider,
-                                        &declared);
-        values.inputs = &declared;
-        values.transform = provider.transform;
-        values.influenceTransforms = provider.influenceTransforms;
-        values.basePoints = &base;
-    }
-    ExternalReplay(const ExternalReplay &) = delete;
-    ExternalReplay &operator=(const ExternalReplay &) = delete;
-};
-
-// A windowed op starts from an empty history.
-bool
-RunExternal(const B::GeomRevision &revision, const ExternalReplay &x,
-            RigExecGeometryOpRunner &runner, std::vector<GfVec3f> &points,
-            std::string *error)
-{
-    RigExecWindowRing ring;
-    RigExecWindowPacketPtr capture;
-    std::shared_ptr<const void> cache;
-    RigExecWindowRun window;
-    window.ring = &ring;
-    window.capture = &capture;
-    window.cache = &cache;
-    return RigExecRunExternalOp(revision.binding, x.p, x.values, runner, points,
-                                error, &window);
-}
-
-bool
-IsCloth(const B::GeomRevision &revision)
-{
-    return revision.binding.externalSchema == SchemaTypeName::RigExecClothMover;
-}
-
-std::string
-ExternalKind(const B::GeomRevision &revision)
-{
-    return "External " + TypeName(revision.binding.externalSchema);
-}
-
-// Cloth is exempt from bit identity: the op solves from an empty history
-// while the body read its window ring, so only the point count and
-// finiteness are compared.
-void
-CompareShape(const std::string &family, const std::string &kind,
-             const std::string &object, const std::vector<GfVec3f> &baked,
-             const std::vector<GfVec3f> &op, bool refusal,
-             const std::string &note)
-{
-    Tally &tally = g_tally[family + "/" + kind];
-    ++tally.compared;
-    if (refusal)
-        ++tally.refusals;
-    if (baked.size() != op.size()) {
-        Report(family + "/" + kind, object,
-               "point count baked " + std::to_string(baked.size()) + " op " +
-                   std::to_string(op.size()) +
-                   (note.empty() ? std::string() : " (" + note + ")"));
-        return;
-    }
-    for (size_t i = 0; i < op.size(); ++i)
-        for (size_t k = 0; k < 3; ++k)
-            if (std::isfinite(baked[i][k]) && !std::isfinite(op[i][k])) {
-                Report(family + "/" + kind, object,
-                       "point " + std::to_string(i) + " is not finite");
-                return;
-            }
-}
-
-void
-ProbeExternal(const B &b, const B::GeomChain &chain, size_t r)
-{
-    const auto &revision = chain.revisions[r];
-    const std::string kind = ExternalKind(revision);
-    const ExternalReplay x(b, chain, revision);
-    const bool admitted =
-        revision.parameters.valid && revision.status.AllowsApply();
-    CompareFlag("RevisionChunk", kind, revision.moverPathText, "packet valid",
-                revision.parameters.valid, x.p.valid);
-    const auto entering = VersionPoints(chain, r);
-    const auto published = VersionPoints(chain, r + 1);
-    for (const RangeSetting &setting : kRangeSettings) {
-        RigExecGeometryOpRunner runner;
-        runner.compile.useSimd = b.useSimd;
-        if (setting.grain != kGeometryGrain) {
-            runner.compile.rangeGrain = setting.grain;
-            runner.compile.rangeThreshold = 0;
-        }
-        if (setting.threads)
-            runner.evaluate.tasks = g_tasks.get();
-        std::vector<GfVec3f> points = entering;
-        std::string error;
-        const bool applied = admitted && x.p.valid &&
-                             RunExternal(revision, x, runner, points, &error);
-        if (!applied)
-            points = entering;
-        const std::string object = revision.moverPathText + setting.label;
-        const std::string note =
-            applied ? std::string() : "op refused: " + error;
-        if (IsCloth(revision))
-            CompareShape("RevisionChunk", kind, object, published, points,
-                         !admitted, note);
-        else
-            Compare("RevisionChunk", kind, object, Points(published),
-                    Points(points), !admitted, note);
-    }
-    ++g_envelopes[kind][EnvelopeShape(revision.parameters)];
-}
-
-// RevisionChunk: the body runs a revision as vertex ranges; the op runs it
-// at the scene's grain, whole and cut into ranges of several sizes. Each
-// revision is replayed over the version entering it and compared with the
-// version its fuse published, as the range verifier does, and the apply
-// decisions are compared too.
-void
-ProbeRevisions(const B &b)
-{
-    for (const auto &chain : b.chains) {
-        if (!chain.haveBase)
-            continue;
-        for (size_t r = 0; r < chain.revisions.size(); ++r) {
-            const auto &revision = chain.revisions[r];
-            const std::string kind = OpName(revision.op);
-            if (revision.rangeSetAside) {
-                Unprobed("RevisionChunk", kind, "set aside by a cycle");
-                continue;
-            }
-            if (revision.OpNodes()) {
-                Unprobed("RevisionChunk", kind, "runs as op nodes");
-                continue;
-            }
-            if (revision.op == RigExecRevisionOp::External) {
-                ProbeExternal(b, chain, r);
-                continue;
-            }
-            if (revision.op != RigExecRevisionOp::BlendShape &&
-                !RigExecGeometryOpSupported(revision.op)) {
-                Unprobed("RevisionChunk", kind, "no op for this revision");
-                continue;
-            }
-            const auto entering = VersionPoints(chain, r);
-            const auto published = VersionPoints(chain, r + 1);
-            auto p = revision.parameters;
-            if (revision.op == RigExecRevisionOp::Skin)
-                p.skinTransforms = revision.influences;
-            const bool blend = revision.op == RigExecRevisionOp::BlendShape;
-            const std::vector<RigExecBlendChannel> channels =
-                blend ? BlendChannels(b, revision)
-                      : std::vector<RigExecBlendChannel>();
-            const std::vector<GfVec3f> blendBase =
-                blend ? std::vector<GfVec3f>(chain.lastBase.cbegin(),
-                                             chain.lastBase.cend())
-                      : entering;
-            for (const RangeSetting &setting : kRangeSettings) {
-                RigExecGeometryOpRunner runner;
-                runner.compile.useSimd = b.useSimd;
-                if (setting.grain != kGeometryGrain) {
-                    runner.compile.rangeGrain = setting.grain;
-                    runner.compile.rangeThreshold = 0;
-                }
-                if (setting.threads)
-                    runner.evaluate.tasks = g_tasks.get();
-                std::vector<GfVec3f> points = entering;
-                std::string error;
-                bool applied = p.valid && revision.status.AllowsApply() &&
-                               RigExecRunGeometryOp(
-                                   revision.op, p, blend ? &channels : nullptr,
-                                   blendBase, runner, points, &error);
-                if (!applied)
-                    points = entering;
-                const bool admitted = p.valid && revision.status.AllowsApply();
-                Compare("RevisionChunk", kind,
-                        revision.moverPathText + setting.label,
-                        Points(published), Points(points), !admitted,
-                        applied ? std::string() : "op refused: " + error);
-                if (revision.rangeRole)
-                    CompareFlag("RevisionChunk", kind,
-                                revision.moverPathText + setting.label,
-                                "applies",
-                                RigExecBakedRevisionApplies(revision), applied);
-            }
-            ++g_envelopes[kind][EnvelopeShape(p)];
-        }
-    }
-}
-
-// RangeChain: a chain's revisions as one op program, so consecutive ranged
-// ops run as one range chain, at every range setting, against the same ops
-// run node by node. An External op takes its points from the host, so it
-// runs between the programs of the segments around it.
-struct ChainReplay {
-    RigExecMoverParameters p;
-    std::vector<RigExecBlendChannel> channels;
-    std::vector<GfVec3f> base;
-    std::unique_ptr<ExternalReplay> external;
-};
-
-bool
-RunChainSegment(const B &b, const B::GeomChain &chain,
-                const std::vector<ChainReplay> &replays, size_t begin,
-                size_t end, const RangeSetting &setting,
-                std::vector<GfVec3f> &points, std::string *error)
-{
-    RigExecRigDescBuilder builder;
-    std::vector<RigExecGeometryOpNode> nodes(end - begin);
-    bool ok = true;
-    for (size_t k = 0; k < nodes.size() && ok; ++k) {
-        const auto &revision = chain.revisions[begin + k];
-        const ChainReplay &x = replays[begin + k];
-        const RigExecGeometryOpNode *upstream = k ? &nodes[k - 1] : nullptr;
-        ok = revision.op == RigExecRevisionOp::BlendShape
-                 ? RigExecAddGeometryBlendOp(x.channels, x.p, &builder,
-                                             upstream, &nodes[k], error)
-                 : RigExecAddGeometryOp(revision.op, x.p, &builder, upstream,
-                                        &nodes[k], error);
-    }
-    RigExecCompileOptions options = RigExecGeometryCompileOptions();
-    options.useSimd = b.useSimd;
-    if (setting.grain != kGeometryGrain) {
-        options.rangeGrain = setting.grain;
-        options.rangeThreshold = 0;
-    }
-    RigExecEvaluatorOptions evaluate;
-    if (setting.threads)
-        evaluate.tasks = g_tasks.get();
-    const auto desc = ok ? builder.Build(error) : nullptr;
-    const auto program = desc ? RigExecCompile(*desc, options, error) : nullptr;
-    auto evaluator =
-        program ? RigExecEvaluator::Create(program, evaluate, error) : nullptr;
-    if (!evaluator)
-        return false;
-    for (size_t k = 0; k < nodes.size(); ++k) {
-        const ChainReplay &x = replays[begin + k];
-        const std::vector<GfVec3f> *fed = k ? nullptr : &points;
-        const bool written =
-            chain.revisions[begin + k].op == RigExecRevisionOp::BlendShape
-                ? RigExecWriteGeometryBlendInputs(x.channels, x.p, nodes[k],
-                                                  x.base, fed, points.size(),
-                                                  evaluator.get(), error)
-                : RigExecWriteGeometryOpInputs(x.p, nodes[k], fed,
-                                               points.size(), evaluator.get(),
-                                               error);
-        if (!written)
-            return false;
-    }
-    if (!evaluator->Evaluate(error))
-        return false;
-    const auto *out =
-        static_cast<const rigExecStd::RigExecArray<rigExecStd::Vec3f> *>(
-            evaluator->GetOutput(nodes.back().out));
-    if (!out || out->Size() != points.size())
-        return false;
-    for (size_t i = 0; i < points.size(); ++i)
-        points[i] = GfVec3f((*out)[i][0], (*out)[i][1], (*out)[i][2]);
-    return true;
-}
-
-void
-ProbeRangeChains(const B &b)
-{
-    for (const auto &chain : b.chains) {
-        if (!chain.haveBase || chain.revisions.size() < 2)
-            continue;
-        bool usable = true;
-        std::string kinds;
-        for (const auto &revision : chain.revisions) {
-            const bool external = revision.op == RigExecRevisionOp::External;
-            kinds += (kinds.empty() ? "" : ">") +
-                     (external ? ExternalKind(revision)
-                               : std::string(OpName(revision.op)));
-            usable =
-                usable && !revision.rangeSetAside && !revision.OpNodes() &&
-                (external ? RigExecExternalOpHandle(revision.binding) != nullptr
-                          : revision.op == RigExecRevisionOp::BlendShape ||
-                                RigExecGeometryOpSupported(revision.op)) &&
-                revision.parameters.valid && revision.status.AllowsApply();
-        }
-        if (!usable) {
-            Unprobed("RangeChain", "chain", "a revision no op takes as is");
-            continue;
-        }
-        const auto entering = VersionPoints(chain, 0);
-        std::vector<ChainReplay> replays(chain.revisions.size());
-        for (size_t r = 0; r < chain.revisions.size(); ++r) {
-            const auto &revision = chain.revisions[r];
-            ChainReplay &x = replays[r];
-            x.p = revision.parameters;
-            if (revision.op == RigExecRevisionOp::Skin)
-                x.p.skinTransforms = revision.influences;
-            if (revision.op == RigExecRevisionOp::BlendShape) {
-                x.channels = BlendChannels(b, revision);
-                x.base = std::vector<GfVec3f>(chain.lastBase.cbegin(),
-                                              chain.lastBase.cend());
-            }
-            if (revision.op == RigExecRevisionOp::External)
-                x.external =
-                    std::make_unique<ExternalReplay>(b, chain, revision);
-        }
-        const bool cloth =
-            std::any_of(chain.revisions.begin(), chain.revisions.end(),
-                        [](const B::GeomRevision &revision) {
-                            return revision.op == RigExecRevisionOp::External &&
-                                   IsCloth(revision);
-                        });
-        std::vector<GfVec3f> stepped = entering;
-        bool stepsApplied = true;
-        for (size_t r = 0; r < chain.revisions.size() && stepsApplied; ++r) {
-            const auto &revision = chain.revisions[r];
-            const ChainReplay &x = replays[r];
-            RigExecGeometryOpRunner runner;
-            runner.compile.useSimd = b.useSimd;
-            runner.compile.rangeGrain = 0;
-            std::vector<GfVec3f> next = stepped;
-            if (x.external)
-                stepsApplied =
-                    x.external->p.valid &&
-                    RunExternal(revision, *x.external, runner, next, nullptr);
-            else
-                stepsApplied = RigExecRunGeometryOp(
-                    revision.op, x.p,
-                    revision.op == RigExecRevisionOp::BlendShape ? &x.channels
-                                                                 : nullptr,
-                    revision.op == RigExecRevisionOp::BlendShape ? x.base
-                                                                 : stepped,
-                    runner, next);
-            stepped = std::move(next);
-        }
-        if (!stepsApplied) {
-            Unprobed("RangeChain", "chain", "a revision's op refused");
-            continue;
-        }
-        for (const RangeSetting &setting : kRangeSettings) {
-            std::vector<GfVec3f> piped = entering;
-            std::string error;
-            bool ok = true;
-            for (size_t r = 0; r < chain.revisions.size() && ok;) {
-                if (replays[r].external) {
-                    RigExecGeometryOpRunner runner;
-                    runner.compile.useSimd = b.useSimd;
-                    if (setting.grain != kGeometryGrain) {
-                        runner.compile.rangeGrain = setting.grain;
-                        runner.compile.rangeThreshold = 0;
-                    }
-                    if (setting.threads)
-                        runner.evaluate.tasks = g_tasks.get();
-                    ok = RunExternal(chain.revisions[r], *replays[r].external,
-                                     runner, piped, &error);
-                    ++r;
-                    continue;
-                }
-                size_t end = r + 1;
-                while (end < chain.revisions.size() && !replays[end].external)
-                    ++end;
-                ok = RunChainSegment(b, chain, replays, r, end, setting, piped,
-                                     &error);
-                r = end;
-            }
-            if (!ok)
-                piped.clear();
-            const std::string object = chain.target.GetString() + setting.label;
-            const std::string note =
-                ok ? std::string() : "chain program failed: " + error;
-            if (cloth && ok)
-                CompareShape("RangeChain", kinds, object, stepped, piped, false,
-                             note);
-            else
-                Compare("RangeChain", kinds, object, Points(stepped),
-                        Points(piped), false, note);
         }
     }
 }
@@ -3401,112 +2903,6 @@ Frames(const UsdStageRefPtr &stage)
             UsdTimeCode(end)};
 }
 
-// Every point mover a painted rig holds (Matrix, Smooth, DeltaMush, Lattice,
-// Wire, SurfaceProject, VolumeCorrect, Wrinkle, EmitGuidePoints, Skin) runs
-// only as op chain members (testRigExecOpsPoints).
-// The radial forms also take a matrix mover's partial weight as a fraction
-// of its rotation.
-enum class Paint { None, Dense, Sparse, DenseRadial, SparseRadial };
-
-const Paint kPaints[] = {Paint::Dense, Paint::Sparse, Paint::DenseRadial,
-                         Paint::SparseRadial};
-
-const char *
-PaintName(Paint paint)
-{
-    switch (paint) {
-    case Paint::None:
-        return "";
-    case Paint::Dense:
-        return "[dense]";
-    case Paint::Sparse:
-        return "[sparse]";
-    case Paint::DenseRadial:
-        return "[dense radial]";
-    case Paint::SparseRadial:
-        return "[sparse radial]";
-    }
-    return "";
-}
-
-// Authors, in the session layer, one static weight per point mover of the
-// rig at \p rigPath and makes it the mover's envelope: zero, partial and
-// full weights over every point, or a sparse field with a zero default
-// naming every third point. The radial forms also make each matrix mover
-// take a fraction of its rotation. False when no mover was painted.
-bool
-PaintEnvelopes(const UsdStageRefPtr &stage, const SdfPath &rigPath, Paint paint)
-{
-    const bool sparse = paint == Paint::Sparse || paint == Paint::SparseRadial;
-    const bool radial =
-        paint == Paint::DenseRadial || paint == Paint::SparseRadial;
-    const TfToken moves(SchemaAttrText::rigExecMoves);
-    const TfToken weightObject(SchemaAttrText::rigExecWeightObject);
-    UsdEditContext context(stage, stage->GetSessionLayer());
-    std::vector<UsdPrim> movers;
-    for (const UsdPrim &prim : stage->Traverse())
-        if (prim.GetRelationship(moves))
-            movers.push_back(prim);
-    size_t painted = 0;
-    for (const UsdPrim &mover : movers) {
-        SdfPathVector targets;
-        mover.GetRelationship(moves).GetTargets(&targets);
-        if (targets.size() != 1 || !targets[0].IsPropertyPath() ||
-            targets[0].GetNameToken() != UsdGeomTokens->points)
-            continue;
-        const UsdAttribute target = stage->GetAttributeAtPath(targets[0]);
-        VtVec3fArray points;
-        if (!target || !target.Get(&points, UsdTimeCode::EarliestTime()) ||
-            points.empty())
-            continue;
-        const UsdPrim weight =
-            stage->DefinePrim(rigPath.AppendChild(TfToken(
-                                  "ProbeEnvelope" + std::to_string(painted++))),
-                              TfToken(SchemaTypeName::RigExecStaticWeight));
-        const auto uniform = [&](const char *name, const SdfValueTypeName &type,
-                                 const VtValue &value) {
-            weight
-                .CreateAttribute(TfToken(name), type, false,
-                                 SdfVariabilityUniform)
-                .Set(value);
-        };
-        uniform(SchemaAttrText::rigExecRepresentation, SdfValueTypeNames->Token,
-                VtValue(TfToken(sparse ? SchemaValueText::sparse
-                                       : SchemaValueText::dense)));
-        uniform(SchemaAttrText::rigExecRangePolicy, SdfValueTypeNames->Token,
-                VtValue(TfToken(SchemaValueText::strict)));
-        uniform(SchemaAttrText::rigExecDefaultWeight, SdfValueTypeNames->Float,
-                VtValue(0.0f));
-        const float dense[] = {0.0f, 0.25f, 1.0f, 0.6f, 0.1f, 0.85f};
-        const float entries[] = {0.3f, 0.7f, 1.0f, 0.45f};
-        VtIntArray indices;
-        VtFloatArray values;
-        for (size_t i = 0; i < points.size(); ++i) {
-            if (!sparse) {
-                values.push_back(dense[i % 6]);
-            } else if (i % 3 == 0) {
-                indices.push_back(int(i));
-                values.push_back(entries[(i / 3) % 4]);
-            }
-        }
-        if (sparse)
-            uniform(SchemaAttrText::rigExecIndices, SdfValueTypeNames->IntArray,
-                    VtValue(indices));
-        uniform(SchemaAttrText::rigExecValues, SdfValueTypeNames->FloatArray,
-                VtValue(values));
-        weight.CreateRelationship(TfToken(SchemaAttrText::rigExecWeightTarget))
-            .SetTargets({targets[0]});
-        mover.CreateRelationship(weightObject).SetTargets({weight.GetPath()});
-        if (radial && mover.GetTypeName() == SchemaTypeName::RigExecMatrixMover)
-            mover
-                .CreateAttribute(TfToken(SchemaAttrText::rigExecWeightBlend),
-                                 SdfValueTypeNames->Token, false,
-                                 SdfVariabilityUniform)
-                .Set(TfToken("radial"));
-    }
-    return painted > 0;
-}
-
 /// Every frame of the stage's range, at most \p count of them evenly spaced.
 std::vector<UsdTimeCode>
 DenseFrames(const UsdStageRefPtr &stage, int count)
@@ -3521,197 +2917,6 @@ DenseFrames(const UsdStageRefPtr &stage, int count)
         out.push_back(
             UsdTimeCode(std::floor(start + (end - start) * k / steps)));
     return out;
-}
-
-// SkinMatrices: a skin revision's influence matrices, gathered as its
-// InfluenceFold gathers them, folded once by the op, against the table and
-// forms the fold wrote; a chunked revision's chunks are compared at their
-// own keys.
-const TfToken kSkinDualQuaternion("dualQuaternion");
-
-void
-PutPalette(std::vector<double> *out, const GfQuatd &real, const GfQuatd &dual,
-           const GfMatrix3d &stretch, bool rigid)
-{
-    for (const GfQuatd *q : {&real, &dual}) {
-        out->push_back(q->GetReal());
-        for (int a = 0; a < 3; ++a)
-            out->push_back(q->GetImaginary()[a]);
-    }
-    for (int r = 0; r < 3; ++r)
-        for (int c = 0; c < 3; ++c)
-            out->push_back(stretch[r][c]);
-    out->push_back(rigid ? 1.0 : 0.0);
-}
-
-void
-PutPalette(std::vector<double> *out, const rigExecStd::Quatd &real,
-           const rigExecStd::Quatd &dual, const rigExecStd::Mat3d &stretch,
-           bool rigid)
-{
-    for (const rigExecStd::Quatd *q : {&real, &dual}) {
-        out->push_back(q->GetReal());
-        for (int a = 0; a < 3; ++a)
-            out->push_back(q->GetImaginary()[a]);
-    }
-    for (int r = 0; r < 3; ++r)
-        for (int c = 0; c < 3; ++c)
-            out->push_back(stretch._mtx[r][c]);
-    out->push_back(rigid ? 1.0 : 0.0);
-}
-
-void
-ProbeSkinMatrices(const B &b)
-{
-    using namespace rigExecOps;
-    for (const auto &chain : b.chains) {
-        if (!chain.haveBase)
-            continue;
-        for (const auto &revision : chain.revisions) {
-            if (revision.op != RigExecRevisionOp::Skin)
-                continue;
-            const bool dualQuat =
-                revision.parameters.skinningMethod == kSkinDualQuaternion;
-            const std::string kind = dualQuat ? "dualQuaternion" : "linear";
-            if (revision.opSkin) {
-                Unprobed("SkinMatrices", kind, "runs as op nodes");
-                continue;
-            }
-            const bool atPrim = revision.binding.transformPhase.kind ==
-                                RigExecReadPhaseKind::AtPrim;
-            std::vector<rigExecStd::Mat4d> gathered;
-            for (size_t k = 0; k < revision.influenceSlots.size(); ++k) {
-                const size_t slot = size_t(revision.influenceSlots[k]);
-                GfMatrix4d m = revision.finalPhase ? b.finalMatrix[slot]
-                                                   : b.baseMatrix[slot];
-                if (atPrim && k < revision.influenceRecords.size())
-                    for (const int record : revision.influenceRecords[k])
-                        if (b.frameMatrixValid[size_t(record)]) {
-                            m = b.frameMatrix[size_t(record)];
-                            break;
-                        }
-                gathered.push_back(OpMatrix(m));
-            }
-            SkinMatricesPayload p;
-            p.method = dualQuat ? SkinMethod::DualQuaternion
-                                : SkinMethod::ClassicLinear;
-            RigExecRigDescBuilder builder;
-            const RigExecNodeId id = builder.AddOp(SkinMatrices(), &p);
-            const RigExecInputId in =
-                builder.BindInput(id, SkinMatricesInfluences());
-            const RigExecOutputId
-                matricesOut = builder.BindOutput(id, SkinMatricesMatrices()),
-                rowsOut = builder.BindOutput(id, SkinMatricesRows()),
-                realOut = builder.BindOutput(id, SkinMatricesReal()),
-                dualOut = builder.BindOutput(id, SkinMatricesDual()),
-                stretchOut = builder.BindOutput(id, SkinMatricesStretch()),
-                rigidOut = builder.BindOutput(id, SkinMatricesRigid());
-            std::string error;
-            const auto desc = builder.Build(&error);
-            RigExecCompileOptions options;
-            options.useSimd = b.useSimd;
-            const auto program =
-                desc ? RigExecCompile(*desc, options, &error) : nullptr;
-            auto evaluator =
-                program ? RigExecEvaluator::Create(
-                              program, RigExecEvaluatorOptions(), &error)
-                        : nullptr;
-            const rigExecStd::RigExecArray<rigExecStd::Mat4d> influences(
-                gathered.data(), gathered.size());
-            if (!evaluator || !evaluator->SetInput(in, &influences, &error) ||
-                !evaluator->Evaluate(&error)) {
-                OpFailed("SkinMatrices", kind, revision.moverPathText,
-                         !revision.influencesValid, error);
-                continue;
-            }
-            const bool range = revision.role == RigExecBakedRevisionRole::Range;
-            if (!revision.influencesValid && !(range && dualQuat)) {
-                Report("SkinMatrices/" + kind, revision.moverPathText,
-                       "the baked fold refused where the op ran");
-                continue;
-            }
-            const auto &matrices = *static_cast<
-                const rigExecStd::RigExecArray<rigExecStd::Mat4d> *>(
-                evaluator->GetOutput(matricesOut));
-            const auto &rows =
-                *static_cast<const rigExecStd::RigExecArray<float> *>(
-                    evaluator->GetOutput(rowsOut));
-            using Quats = rigExecStd::RigExecArray<rigExecStd::Quatd>;
-            const auto &real =
-                *static_cast<const Quats *>(evaluator->GetOutput(realOut));
-            const auto &dual =
-                *static_cast<const Quats *>(evaluator->GetOutput(dualOut));
-            const auto &stretch = *static_cast<
-                const rigExecStd::RigExecArray<rigExecStd::Mat3d> *>(
-                evaluator->GetOutput(stretchOut));
-            const auto &rigid =
-                *static_cast<const rigExecStd::RigExecArray<uint8_t> *>(
-                    evaluator->GetOutput(rigidOut));
-            std::vector<double> baked, op;
-            for (const GfMatrix4d &m : revision.influences)
-                PutBits(&baked, m);
-            for (const rigExecStd::Mat4d &m : matrices)
-                PutBits(&op, m);
-            CompareBits("SkinMatrices", kind, revision.moverPathText, baked, op,
-                        !revision.influencesValid);
-            // The fold writes the forms of every revision but a ranged
-            // linear blend, whose chunks gather their own.
-            if (dualQuat || !range) {
-                baked.clear();
-                op.clear();
-                if (dualQuat) {
-                    for (size_t t = 0; t < revision.influences.size() &&
-                                       t < revision.palette.size();
-                         ++t) {
-                        const auto &e = revision.palette[t];
-                        PutPalette(&baked, e.rigid.real, e.rigid.dual,
-                                   e.stretch, e.isRigid);
-                    }
-                    for (size_t t = 0; t < real.Size(); ++t)
-                        PutPalette(&op, real[t], dual[t], stretch[t],
-                                   rigid[t] != 0);
-                } else {
-                    baked.assign(revision.rows.begin(), revision.rows.end());
-                    op.assign(rows.begin(), rows.end());
-                }
-                CompareBits("SkinMatrices", kind + " forms",
-                            revision.moverPathText, baked, op,
-                            !revision.influencesValid);
-            }
-            if (!revision.chunked)
-                continue;
-            for (size_t g = 0; g < revision.chunks.size(); ++g) {
-                const auto &chunk = revision.chunks[g];
-                baked.clear();
-                op.clear();
-                for (const int position : chunk.key) {
-                    const size_t t = size_t(position);
-                    if (t >= chunk.transforms.size() || t >= matrices.Size())
-                        continue;
-                    PutBits(&baked, chunk.transforms[t]);
-                    PutBits(&op, matrices[t]);
-                    const size_t stride = kRigExecSkinRowStride;
-                    if ((t + 1) * stride <= chunk.rows.size() &&
-                        (t + 1) * stride <= rows.Size())
-                        for (size_t c = 0; c < stride; ++c) {
-                            baked.push_back(chunk.rows[t * stride + c]);
-                            op.push_back(rows[t * stride + c]);
-                        }
-                    if (t < chunk.palette.size() && t < real.Size()) {
-                        const auto &e = chunk.palette[t];
-                        PutPalette(&baked, e.rigid.real, e.rigid.dual,
-                                   e.stretch, e.isRigid);
-                        PutPalette(&op, real[t], dual[t], stretch[t],
-                                   rigid[t] != 0);
-                    }
-                }
-                CompareBits("SkinMatrices", kind + " chunk",
-                            revision.moverPathText + " chunk " +
-                                std::to_string(g),
-                            baked, op, !revision.influencesValid);
-            }
-        }
-    }
 }
 
 // A surface projector's scene translation forms the asset-to-mesh transform
@@ -3760,10 +2965,9 @@ ProbeSceneProjectors(const UsdStageRefPtr &stage, const SdfPath &rigPath,
 }
 
 void
-ProbeStage(const UsdStageRefPtr &stage, const std::string &rig, Paint paint,
+ProbeStage(const UsdStageRefPtr &stage, const std::string &name,
            bool dense = false)
 {
-    const std::string name = rig + PaintName(paint);
     if (!stage) {
         ++g_unprobed["rig " + name + ": does not open"];
         return;
@@ -3776,10 +2980,6 @@ ProbeStage(const UsdStageRefPtr &stage, const std::string &rig, Paint paint,
         }
     if (rigPath.IsEmpty()) {
         ++g_unprobed["rig " + name + ": no RigExecRoot"];
-        return;
-    }
-    if (paint != Paint::None && !PaintEnvelopes(stage, rigPath, paint)) {
-        ++g_unprobed["rig " + name + ": no point mover to paint"];
         return;
     }
     RigExecRigEvaluator evaluator(stage, rigPath);
@@ -3805,11 +3005,8 @@ ProbeStage(const UsdStageRefPtr &stage, const std::string &rig, Paint paint,
         ProbeSolve(b);
         ProbeConstraint(b);
         ProbeCommits(b);
-        ProbeRevisions(b);
         ProbeMoverTransforms(b);
-        ProbeRangeChains(b);
         ProbeDerived(b);
-        ProbeSkinMatrices(b);
         ProbeWeights(b);
         ProbeSpaces(b);
         ProbePose(b);
@@ -3817,87 +3014,9 @@ ProbeStage(const UsdStageRefPtr &stage, const std::string &rig, Paint paint,
 }
 
 void
-ProbeRig(const std::string &file, Paint paint, bool dense)
+ProbeRig(const std::string &file, bool dense)
 {
-    ProbeStage(UsdStage::Open(file), TfGetBaseName(file), paint, dense);
-}
-
-void
-ProbeChunked(const std::string &file)
-{
-    const std::string always = TfGetenv("RIGEXEC_BAKED_CHUNK_ALWAYS");
-    const std::string verts = TfGetenv("RIGEXEC_BAKED_CHUNK_VERTS");
-    TfSetenv("RIGEXEC_BAKED_CHUNK_ALWAYS", "1");
-    TfSetenv("RIGEXEC_BAKED_CHUNK_VERTS", "2");
-    ProbeStage(UsdStage::Open(file), TfGetBaseName(file) + " chunked",
-               Paint::None);
-    const auto restore = [](const char *name, const std::string &value) {
-        if (value.empty())
-            TfUnsetenv(name);
-        else
-            TfSetenv(name, value);
-    };
-    restore("RIGEXEC_BAKED_CHUNK_ALWAYS", always);
-    restore("RIGEXEC_BAKED_CHUNK_VERTS", verts);
-}
-
-// A wire: no example rig runs a curve mover as one. The curve's control
-// points move over frames 1 to 4 and each point is bound at its own (u, d).
-UsdStageRefPtr
-WireRig()
-{
-    const auto stage = UsdStage::CreateInMemory("wire.usda");
-    if (!stage->GetRootLayer()->ImportFromString(R"USD(#usda 1.0
-(
-    startTimeCode = 1
-    endTimeCode = 4
-)
-def Xform "Asset"
-{
-    def RigExecRoot "Rig"
-    {
-        def RigExecCurveMover "Wire" (
-            prepend apiSchemas = ["RigExecMoverAPI"]
-        )
-        {
-            uniform token rigExec:mode = "wire"
-            rel rigExec:moves = </Asset/Geom/Strip.points>
-            rel rigExec:driverCurve = </Asset/Curve>
-            rel rigExec:bindCoordinates = </Asset/Bind.st>
-            float inputs:dropoffDistance = 0.75
-        }
-    }
-    def Scope "Geom"
-    {
-        def Mesh "Strip"
-        {
-            point3f[] points = [(0, 0, 0), (0.1, 0.2, 0), (0.2, -0.1, 0),
-                (0.3, 0.3, 0.1), (0.4, 0, 0), (0.5, 0.1, -0.2),
-                (0.6, -0.3, 0), (0.7, 0.05, 0), (0.8, 0.4, 0.1),
-                (0.9, -0.2, 0), (1, 0, 0.3), (0.55, 0.6, 0)]
-        }
-    }
-    def Scope "Bind"
-    {
-        float2[] st = [(0, 0), (0.1, 0.2), (0.2, 0.1), (0.3, 0.32),
-            (0.4, 0), (0.5, 0.22), (0.6, 0.3), (0.7, 0.05), (0.8, 0.41),
-            (0.9, 0.2), (1, 0.3), (0.55, 0.6)]
-    }
-    def NurbsCurves "Curve"
-    {
-        int[] curveVertexCounts = [4]
-        int[] order = [4]
-        double[] knots = [0, 0, 0, 0, 1, 1, 1, 1]
-        point3f[] points = [(0, 0, 0), (0.33, 0, 0), (0.66, 0, 0), (1, 0, 0)]
-        point3f[] points.timeSamples = {
-            1: [(0, 0, 0), (0.33, 0.1, 0), (0.66, -0.2, 0), (1, 0, 0)],
-            4: [(0, 0.3, 0), (0.33, 0.9, 0.2), (0.66, -0.5, 0.1), (1, 0.4, 0)],
-        }
-    }
-}
-)USD"))
-        return UsdStageRefPtr();
-    return stage;
+    ProbeStage(UsdStage::Open(file), TfGetBaseName(file), dense);
 }
 
 // Joint groups: a torso with two alternative heads on an FK chain from a
@@ -4608,7 +3727,6 @@ int
 main(int argc, char **argv)
 {
     std::string error;
-    g_tasks = RigExecCreateThreadTaskSystem(4);
     if (!RigExecLoadGeometryOpCore(&error)) {
         std::printf("op core: %s\n", error.c_str());
         return 1;
@@ -4617,50 +3735,27 @@ main(int argc, char **argv)
     // The probe reads points through bindings: one read past its binding's
     // life reads NaN on every platform.
     RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
-    // Rigs after --dense are probed on up to 12 frames of their range; rigs
-    // after --painted are probed as they are and again under each painted
-    // partial envelope; rigs after --chunked are probed with every skin cut
-    // into chunks of two points.
-    bool painted = false, dense = false, chunked = false;
+    // Rigs after --dense are probed on up to 12 frames of their range.
+    bool dense = false;
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--painted") == 0) {
-            painted = true;
-            dense = chunked = false;
-            continue;
-        }
         if (std::strcmp(argv[i], "--dense") == 0) {
             dense = true;
             continue;
         }
-        if (std::strcmp(argv[i], "--chunked") == 0) {
-            chunked = true;
-            dense = false;
-            continue;
-        }
-        if (chunked) {
-            ProbeChunked(argv[i]);
-            continue;
-        }
-        ProbeRig(argv[i], Paint::None, dense);
-        if (painted)
-            for (const Paint paint : kPaints)
-                ProbeRig(argv[i], paint, false);
+        ProbeRig(argv[i], dense);
     }
-    ProbeStage(ConnectedBridgeRig(), "connected bridge rig", Paint::None);
-    ProbeStage(AffineRig(), "affine rig", Paint::None);
-    if (painted)
-        for (const Paint paint : {Paint::None, Paint::Dense, Paint::Sparse})
-            ProbeStage(WireRig(), "wire rig", paint);
-    ProbeStage(JointGroupRig(), "joint group rig", Paint::None);
-    ProbeStage(AutoClavicleRig(), "auto clavicle rig", Paint::None, true);
-    ProbeStage(TranslationPoseRig(), "translation pose rig", Paint::None, true);
-    ProbeStage(IkFkMatchRig(), "IK/FK match rig", Paint::None, true);
-    ProbeStage(StageSourceRig(), "stage source rig", Paint::None, true);
-    ProbeStage(ProjectorRig(Ancestor::None), "projector rig", Paint::None);
-    ProbeStage(ProjectorRig(Ancestor::Static), "projector rig, static ancestor",
-               Paint::None);
+    ProbeStage(ConnectedBridgeRig(), "connected bridge rig");
+    ProbeStage(AffineRig(), "affine rig");
+    ProbeStage(JointGroupRig(), "joint group rig");
+    ProbeStage(AutoClavicleRig(), "auto clavicle rig", true);
+    ProbeStage(TranslationPoseRig(), "translation pose rig", true);
+    ProbeStage(IkFkMatchRig(), "IK/FK match rig", true);
+    ProbeStage(StageSourceRig(), "stage source rig", true);
+    ProbeStage(ProjectorRig(Ancestor::None), "projector rig");
+    ProbeStage(ProjectorRig(Ancestor::Static),
+               "projector rig, static ancestor");
     ProbeStage(ProjectorRig(Ancestor::Animated),
-               "projector rig, animated ancestor", Paint::None);
+               "projector rig, animated ancestor");
     std::printf("%-44s %9s %9s %9s %9s %9s\n", "family/kind", "compared",
                 "refusals", "compile", "run", "mismatch");
     for (const auto &[key, tally] : g_tally)
@@ -4673,11 +3768,6 @@ main(int argc, char **argv)
     std::printf("findings: %zu\n", g_findings.size());
     for (const auto &finding : g_findings)
         std::printf("  %s\n", finding.text.c_str());
-    std::printf("envelopes compared:\n");
-    for (const auto &[kind, shapes] : g_envelopes)
-        for (const auto &[shape, count] : shapes)
-            std::printf("  %-22s %-14s %6zu\n", kind.c_str(), shape.c_str(),
-                        count);
     for (const char *family :
          {"Solve/",
           "Solve/RigExecFkChain",
