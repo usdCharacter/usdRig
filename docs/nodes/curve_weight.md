@@ -456,15 +456,6 @@ The avar pose is avars * posed:defaultSpace * inverse(parent:defaultSpace)
 
 ### Node parameters
 
-#### `rigExec:curve`
-
-*Relationship.*
-
-Exactly one native points source for the curve -- a
-UsdGeomBasisCurves prim or an exact point3f[] property. Its
-points are read in the same space as the weighted domain's, so
-both are carried into volume-local space together.
-
 #### `inputs:scaleX`
 
 *Type:* `float`. *Default:* `1`.
@@ -478,6 +469,15 @@ Per-axis divisor making the tube elliptical; see RigExecSphereWeight.
 #### `inputs:scaleZ`
 
 *Type:* `float`. *Default:* `1`.
+
+#### `rigExec:curve`
+
+*Relationship.*
+
+Exactly one native points source for the curve -- a
+UsdGeomBasisCurves prim or an exact point3f[] property. Its
+points are read in the same space as the weighted domain's, so
+both are carried into volume-local space together.
 
 ## Example
 

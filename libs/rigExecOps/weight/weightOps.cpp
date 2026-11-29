@@ -901,6 +901,95 @@ surface".)",
     kPlanePlugInfo,
     1};
 
+const rigExec::RigExecPropertyInfo kSphereScaleAxes[] = {
+    authoring::Property(
+        names::inputsScaleX, &kOne,
+        R"(Per-axis divisor applied to the local coordinate before
+the radial distance, so the iso-surfaces are ellipsoids. Three
+separate floats rather than a vec3, per the Ir alignment. A
+non-positive or non-finite value on any axis is rejected and the
+packet is invalid, rather than silently collapsing the volume.)"),
+    authoring::Property(names::inputsScaleY, &kOne),
+    authoring::Property(names::inputsScaleZ, &kOne),
+};
+const rigExec::RigExecPropertyInfo kSpherePositiveAxes[] = {
+    authoring::Property(names::inputsScaleXPos, &kOne,
+                        "Positive, finite multiplier of the shared axis scale "
+                        "on the positive local X half-axis."),
+    authoring::Property(names::inputsScaleYPos, &kOne,
+                        "Positive, finite multiplier of the shared axis scale "
+                        "on the positive local Y half-axis."),
+    authoring::Property(names::inputsScaleZPos, &kOne,
+                        "Positive, finite multiplier of the shared axis scale "
+                        "on the positive local Z half-axis."),
+};
+const rigExec::RigExecPropertyInfo kSphereNegativeAxes[] = {
+    authoring::Property(names::inputsScaleXNeg, &kOne,
+                        "Positive, finite multiplier of the shared axis scale "
+                        "on the negative local X half-axis."),
+    authoring::Property(names::inputsScaleYNeg, &kOne,
+                        "Positive, finite multiplier of the shared axis scale "
+                        "on the negative local Y half-axis."),
+    authoring::Property(names::inputsScaleZNeg, &kOne,
+                        "Positive, finite multiplier of the shared axis scale "
+                        "on the negative local Z half-axis."),
+};
+const rigExec::RigExecPropertyInfo kSphereScale =
+    authoring::Components(kSphereScaleAxes);
+const rigExec::RigExecPropertyInfo kSpherePositiveScale =
+    authoring::Components(kSpherePositiveAxes);
+const rigExec::RigExecPropertyInfo kSphereNegativeScale =
+    authoring::Components(kSphereNegativeAxes);
+
+const rigExec::RigExecPropertyInfo kCurveScaleAxes[] = {
+    authoring::Property(names::inputsScaleX, &kOne,
+                        "Per-axis divisor making the tube elliptical; see "
+                        "RigExecSphereWeight."),
+    authoring::Property(names::inputsScaleY, &kOne),
+    authoring::Property(names::inputsScaleZ, &kOne),
+};
+const rigExec::RigExecPropertyInfo kCurveScale =
+    authoring::Components(kCurveScaleAxes);
+const rigExec::RigExecPropertyInfo kCurveProperty = authoring::Relationship(
+    names::rigExecCurve,
+    R"(Exactly one native points source for the curve -- a
+UsdGeomBasisCurves prim or an exact point3f[] property. Its
+points are read in the same space as the weighted domain's, so
+both are carried into volume-local space together.)");
+
+const rigExec::RigExecSchemaPlugInfo kSpherePlugInfo[] = {
+    {authoring::kNodeGraphIcon, "icons/sphere_weight.png"}};
+const rigExec::RigExecSchemaInfo kSphereSchema{
+    types::RigExecSphereWeight,
+    R"(Radial falloff about the volume's placed origin:
+d = |(px/sx, py/sy, pz/sz)| in rigid volume-local space, so
+inputs:falloffMin/falloffMax are the inner and outer radii and
+inputs:scaleX/Y/Z make the iso-surfaces ellipsoidal. The
+scaleXPos/YPos/ZPos and scaleXNeg/YNeg/ZNeg inputs multiply the shared
+scale on each local half-axis independently, keeping the origin fixed.)",
+    types::RigExecVolumeWeight,
+    rigExec::RigExecSchemaMode::Generated,
+    "SphereWeight",
+    kSpherePlugInfo,
+    1};
+const rigExec::RigExecSchemaPlugInfo kCurvePlugInfo[] = {
+    {authoring::kNodeGraphIcon, "icons/curve_weight.png"}};
+const rigExec::RigExecSchemaInfo kCurveSchema{
+    types::RigExecCurveWeight,
+    R"(Tubular falloff about a curve: d is the distance to the
+nearest point on the polyline through the target curve's points,
+measured in rigid volume-local space after inputs:scaleX/Y/Z.
+
+The polyline through the control points is deliberate rather than a
+basis evaluation: a weight field wants a stable, cheap, monotone
+distance, and the control polygon bounds the curve it hulls, so the
+field never reaches somewhere the drawn guide does not.)",
+    types::RigExecVolumeWeight,
+    rigExec::RigExecSchemaMode::Generated,
+    "CurveWeight",
+    kCurvePlugInfo,
+    1};
+
 #define RIGEXEC_FIELD_PORT_DESCS(Op)                                           \
     {&Op##Points(), &rigExecStd::Vec3fArray(), kRigExecPortInput, "points"},   \
         {&Op##Placement(), &rigExecStd::Mat4dType(), kRigExecPortInput,        \
@@ -920,11 +1009,15 @@ surface".)",
 
 const RigExecPortDesc kSpherePorts[] = {
     RIGEXEC_FIELD_PORT_DESCS(SphereWeight),
-    {&SphereWeightScale(), &rigExecStd::Vec3fType(), kOptional, "scale"},
-    {&SphereWeightPositiveScale(), &rigExecStd::Vec3fType(), kOptional,
-     "positiveScale"},
-    {&SphereWeightNegativeScale(), &rigExecStd::Vec3fType(), kOptional,
-     "negativeScale"},
+    Authored(
+        {&SphereWeightScale(), &rigExecStd::Vec3fType(), kOptional, "scale"},
+        kSphereScale),
+    Authored({&SphereWeightPositiveScale(), &rigExecStd::Vec3fType(), kOptional,
+              "positiveScale"},
+             kSpherePositiveScale),
+    Authored({&SphereWeightNegativeScale(), &rigExecStd::Vec3fType(), kOptional,
+              "negativeScale"},
+             kSphereNegativeScale),
 };
 const RigExecPortDesc kPlanePorts[] = {
     RIGEXEC_FIELD_PORT_DESCS(PlaneWeight),
@@ -942,9 +1035,12 @@ const RigExecPortDesc kPlanePorts[] = {
 };
 const RigExecPortDesc kCurvePorts[] = {
     RIGEXEC_FIELD_PORT_DESCS(CurveWeight),
-    {&CurveWeightScale(), &rigExecStd::Vec3fType(), kOptional, "scale"},
-    {&CurveWeightCurve(), &rigExecStd::Vec3fArray(), kRigExecPortInput,
-     "curve"},
+    Authored(
+        {&CurveWeightScale(), &rigExecStd::Vec3fType(), kOptional, "scale"},
+        kCurveScale),
+    Authored({&CurveWeightCurve(), &rigExecStd::Vec3fArray(), kRigExecPortInput,
+              "curve"},
+             kCurveProperty),
 };
 #undef RIGEXEC_FIELD_PORT_DESCS
 
@@ -1002,10 +1098,6 @@ FieldDesc(const char *name, const RigExecPortDesc *ports, size_t count,
     return d;
 }
 
-constexpr rigExec::RigExecSchemaInfo kSphereSchema =
-    authoring::HandAuthored(types::RigExecSphereWeight);
-constexpr rigExec::RigExecSchemaInfo kCurveSchema =
-    authoring::HandAuthored(types::RigExecCurveWeight);
 constexpr rigExec::RigExecSchemaInfo kVolumeSchema =
     authoring::HandAuthored(types::RigExecVolumeWeight);
 

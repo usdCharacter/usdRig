@@ -65,6 +65,17 @@ Relationship(const char *schemaName, const char *doc = nullptr,
     return info;
 }
 
+/// A port or field whose value is made of \p components, one per column.
+template <size_t N>
+rigExec::RigExecPropertyInfo
+Components(const rigExec::RigExecPropertyInfo (&components)[N])
+{
+    rigExec::RigExecPropertyInfo info;
+    info.components = components;
+    info.componentCount = N;
+    return info;
+}
+
 inline rigExec::RigExecPropertyInfo
 WithRole(rigExec::RigExecPropertyInfo info, rigExec::RigExecPropertyRole role)
 {
