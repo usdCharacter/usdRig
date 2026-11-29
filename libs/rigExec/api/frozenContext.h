@@ -304,9 +304,6 @@ struct RigExecFrameInputs {
 /// stays trivially copyable.
 constexpr uint32_t kRigExecFrozenPublishWeightFields = 1u << 0;
 constexpr uint32_t kRigExecFrozenSolverGuidesEnabled = 1u << 1;
-/// No admitted compiled program is available. A worker declines a context
-/// carrying this flag: it has no admitted compiled program to execute.
-constexpr uint32_t kRigExecFrozenBakeRefused = 1u << 2;
 
 /// Freezes \p evaluator's current baked program into a snapshot tied to its
 /// compiled rig version for background warming. UI thread only: it reads

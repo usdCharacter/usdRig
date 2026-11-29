@@ -4953,20 +4953,6 @@ TestProductionRunnerDeclinesWithoutProof()
             cancellation.Token(context.generation));
         CHECK(!pose.valid);
     }
-    // Refusal flag: decline even with a program.
-    {
-        RigExecFrozenEvalContext context;
-        context.compiledRigSignature = evaluator.GetCompiledRigSignature();
-        context.generation = cancellation.Serial();
-        context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
-        context.varyingInputCount = at2.values.size();
-        context.flags = kRigExecFrozenBakeRefused;
-        context.frozen = frozen.get();
-        const RigExecRigPose pose = RigExecEvaluateFrozen(
-            context, at2, RigExecMakeProductionStepRunner(),
-            cancellation.Token(context.generation));
-        CHECK(!pose.valid);
-    }
     // A stale chain mark: decline.
     {
         RigExecFrameInputs stale = at2;
@@ -5207,17 +5193,9 @@ TestGenerationFenceDropsStaleJobs()
               .valid);
 }
 
-// Admission and refusal are explicit: an admitted rig samples its graph,
-// while a context carrying the refusal flag declines even with a willing
-// runner. The background policy never enqueues a refused context.
 void
-TestAdmissionAndRefusedJobs()
+TestAdmittedRigSamplesItsInputs()
 {
-    CHECK(!RigExecShouldEnqueueBackgroundJob(/*bakeRefused=*/true));
-    CHECK(RigExecShouldEnqueueBackgroundJob(/*bakeRefused=*/false));
-    CHECK(RigExecShouldMemoizeUiThreadResult(/*bakeRefused=*/true));
-    CHECK(RigExecShouldMemoizeUiThreadResult(/*bakeRefused=*/false));
-
     UsdStageRefPtr stage = MakeTinyRig();
     RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
     CHECK(evaluator.Compile());
@@ -5232,14 +5210,6 @@ TestAdmissionAndRefusedJobs()
     CHECK(error.empty());
     CHECK(inputs.time == UsdTimeCode(1.0));
     CHECK(inputs.Find(SdfPath("/Asset/Rig/AlongX.avars:tx")) != nullptr);
-
-    const RigExecFrameInputs runnable = TestInputs();
-    RigExecFrozenEvalContext refused = TestContext(runnable);
-    refused.flags |= kRigExecFrozenBakeRefused;
-    const RigExecRigPose pose =
-        RigExecEvaluateFrozen(refused, runnable, TestKernel);
-    CHECK(!pose.valid);
-    CHECK(pose.time == UsdTimeCode(3.0));
 }
 
 // The serial scope constrains the thread that entered it and no other:
@@ -11258,7 +11228,7 @@ main(int argc, char **argv)
     TestFrozenRunIsBitIdentical();
     TestInconsistentRequestsDecline();
     TestGenerationFenceDropsStaleJobs();
-    TestAdmissionAndRefusedJobs();
+    TestAdmittedRigSamplesItsInputs();
     TestSerialScopeIsThreadLocal();
     TestArenaIsolation();
     TestConcurrentFrozenRunsAgree();

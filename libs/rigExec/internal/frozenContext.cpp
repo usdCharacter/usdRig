@@ -201,13 +201,6 @@ RigExecEvaluateFrozen(const RigExecFrozenEvalContext &context,
     declined.time = inputs.time;
     declined.valid = false;
 
-    // A refusal rig has no program a worker could run. The context
-    // carries the flag so that even a job enqueued by mistake -- a caller
-    // that never asked RigExecShouldEnqueueBackgroundJob -- declines here
-    // rather than evaluating against a vector sampled for nothing.
-    if (context.flags & kRigExecFrozenBakeRefused) {
-        return declined;
-    }
     // The vector and the context were sampled for different frames, or the
     // vector was truncated in flight. Running against a partial input set
     // would publish a pose no digest names: dropped, never served.
@@ -297,8 +290,6 @@ RigExecRunFrozenHistoryTick(const RigExecFrozenEvalContext &context,
     captures->clear();
     if (!context.frozen)
         return fail("no frozen program");
-    if (context.flags & kRigExecFrozenBakeRefused)
-        return fail("no admitted program");
     if (inputs.values.size() != context.varyingInputCount)
         return fail("history inputs were sampled for another program");
     if (!_RunFrozenHistoryTick(context, inputs, rings, captures))
@@ -322,9 +313,6 @@ RigExecMakeProductionStepRunner()
             // time). Decline -- hand
             // the generation back -- and the frame evaluates live when
             // asked.
-            return false;
-        }
-        if (context.flags & kRigExecFrozenBakeRefused) {
             return false;
         }
         // The arena sizes the private working state; the runner carries its
