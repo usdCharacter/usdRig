@@ -1887,8 +1887,8 @@ target_compile_definitions(testRigExecRuntimeGeometry PRIVATE
     RIGEXEC_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
 rigexec_add_test(NAME testRigExecRuntimeGeometry COMMAND testRigExecRuntimeGeometry
     "${CMAKE_CURRENT_SOURCE_DIR}/examples")
-# The same suite baked with every step in its own cluster, so a skin chunk
-# runs only when a joint its key declares moves.
+# The same suite baked with every step in its own cluster, so a skin's vertex
+# group runs only when a joint that reaches it moves.
 rigexec_add_test(NAME testRigExecRuntimeGeometryFineClusters
     COMMAND testRigExecRuntimeGeometry "${CMAKE_CURRENT_SOURCE_DIR}/examples")
 set_tests_properties(testRigExecRuntimeGeometryFineClusters PROPERTIES

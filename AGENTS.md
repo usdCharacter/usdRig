@@ -54,11 +54,12 @@ starting its workflow, and keep this list current when adding or changing skills
   The `rigExecEvalCore` target links only `rigExecGraph`; its contract
   headers are `step.h` and `kinds.h` (step identity and wire ordinals),
   `host.h` (the compile-time `Math`/`Inputs`/`State` binding), the
-  geometry headers `envelope.h`, `skin.h`, `chain.h` (`RunGeometryStep`),
-  `gate.h` and `closure.h`, the header-only pose, weight and space
-  arithmetic the op kernels call (`pose.h`, `weights.h`, `spaces.h`), and
-  `opSteps.h` with `propertyLookups.h`, which run op nodes as steps:
-  property revisions are op nodes whose inputs the host looks up per frame. The baked
+  header-only geometry, pose, weight and space arithmetic the op kernels
+  call (`envelope.h`, `skin.h`, `gate.h`, `closure.h`, `pose.h`,
+  `weights.h`, `spaces.h`), and `opSteps.h` with `propertyLookups.h`,
+  which run every step as an op step: an op node, or the head, a vertex
+  group's range step or the tail of an op chain. An op's inputs are bound
+  slots or lookups the host resolves per frame. The baked
   program and `rigExecRuntime` each bind inputs and publish outputs through
   their own host; neither keeps a second CPU step switch. Keep the headers
   free of `pxr/` includes and of new `.cpp` files so the installed source
@@ -149,9 +150,9 @@ starting its workflow, and keep this list current when adding or changing skills
   every group, merges them, and reruns over the whole mesh on any upstream
   edit. A mover qualifies for Range when each point's result depends only on
   entering positions within a fixed neighborhood of that point and data
-  shared by all points, and its packet decides apply or fail before any
-  group runs, never a check on computed points
-  (`RigExecRevisionKernelAcceptance`, `ClassifyRevision`). A neighborhood
+  shared by all points, and what can fail is decided at Build or from its
+  inputs before any group runs, never by a check on computed points
+  (`ClassifyRevision` assigns the role). A neighborhood
   wider than the point, as in Smooth and DeltaMush, becomes halo groups cut
   at Build from pinned topology. Build shared per-frame state, such as a
   driver surface's search structure or normals, once before the groups.
@@ -247,8 +248,8 @@ cycle handling, and native/frozen/runtime parity. See
   per-evaluator special cases. When one evaluator lacks support, add it there;
   refusing the bake so another path runs is not a fix. Refuse only genuine
   cycles, and refuse them in every evaluator.
-- Topology is fixed per compiled rig. Point counts, indices, skin layouts, and chunk
-  partitions are compiled once; reconnecting a mover to new geometry
+- Topology is fixed per compiled rig. Point counts, indices, skin layouts, and vertex
+  groups are compiled once; reconnecting a mover to new geometry
   recompiles. Do not sample, hash, or validate topology per frame.
 - A `.rigexec` holds a static graph, its static data, and inputs with
   defaults. Never add per-time records; the runtime computes results rather

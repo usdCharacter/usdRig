@@ -39,9 +39,9 @@ source declarations or failed compilation produce an invalid pose with a
 reason, rather than selecting a second evaluator.
 
 Step execution itself is shared. `rigExecGraph` schedules one step at a time;
-`rigExecEvalCore` then executes that one already-scheduled step: an op node
-through the op registry, or a revision-chain step through `RunGeometryStep`.
-The baked program and the `.rigexec`
+`rigExecEvalCore` then executes that one already-scheduled step through the
+op registry: an op node, or the head, a vertex group's range step or the tail
+of an op chain. The baked program and the `.rigexec`
 runtime are front-end adapters over that core: each translates its own step
 record into a `StepRef`, binds its captured or decoded inputs and typed
 stores through a compile-time host, runs the one body, and publishes through

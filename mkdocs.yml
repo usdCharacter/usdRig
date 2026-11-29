@@ -33,7 +33,6 @@ exclude_docs: |
   /_mkdocs/
   /site/
   requirements.txt
-  copy-move-review.md
 
 hooks:
   - docs/_mkdocs/hooks.py
