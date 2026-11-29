@@ -83,11 +83,11 @@ libs/rigExec/internal/bakedProgramBuild.cpp | env | TfGetenvBool("RIGEXEC_VERIFY
 libs/rigExec/internal/bakedSchedule.cpp | env | return TfGetenv("RIGEXEC_BAKED_SCHEDULE", "parallel") == "parallel"
 libs/rigExec/internal/bakedSchedule.cpp | env | return TfGetenvBool("RIGEXEC_BAKED_SCHEDULE_REPORT", false);
 libs/rigExec/internal/bakedSchedule.cpp | env | const std::string text = TfGetenv("RIGEXEC_BAKED_GRAIN_US", "");
-libs/rigExec/internal/bakedSchedule.cpp | env | return TfGetenvInt("RIGEXEC_BAKED_STEP_TIMING", 0) > 0;
-libs/rigExec/internal/bakedSchedule.cpp | env | return TfGetenvInt("RIGEXEC_BAKED_SCHEDULE_CALIBRATE", 0) > 0;
-libs/rigExec/internal/bakedSchedule.cpp | env | const int value = TfGetenvInt("RIGEXEC_BAKED_SCHEDULE_CALIBRATE", 0);
-libs/rigExec/internal/bakedSchedule.cpp | env | const int value = TfGetenvInt("RIGEXEC_BAKED_STEP_TIMING", 0);
-libs/rigExec/internal/bakedSchedule.cpp | env | B.traceAllSteps = TfGetenvBool("RIGEXEC_TRACE_ALL_STEPS", false);
+libs/rigExec/internal/bakedScheduleCosts.cpp | env | return TfGetenvInt("RIGEXEC_BAKED_STEP_TIMING", 0) > 0;
+libs/rigExec/internal/bakedScheduleCosts.cpp | env | return TfGetenvInt("RIGEXEC_BAKED_SCHEDULE_CALIBRATE", 0) > 0;
+libs/rigExec/internal/bakedScheduleCosts.cpp | env | const int value = TfGetenvInt("RIGEXEC_BAKED_SCHEDULE_CALIBRATE", 0);
+libs/rigExec/internal/bakedScheduleCosts.cpp | env | const int value = TfGetenvInt("RIGEXEC_BAKED_STEP_TIMING", 0);
+libs/rigExec/internal/bakedScheduleCosts.cpp | env | B.traceAllSteps = TfGetenvBool("RIGEXEC_TRACE_ALL_STEPS", false);
 
 libs/rigExec/internal/bakedSpaces.cpp | token-text | TfToken("rigExec:providerRaw:" + input.attribute.GetName())));
 libs/rigExec/internal/bakedSpaces.cpp | env | if (!TfGetenvBool("RIGEXEC_PROVIDER_PRUNE", true))

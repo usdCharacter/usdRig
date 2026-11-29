@@ -14,7 +14,7 @@ reports cycles, assigns canonical IDs and lowers safe linear clusters.
 | `bakedProgram.cpp` | Typed input binding and compiled domain records |
 | `bakedPose.cpp`, `bakedProperties.cpp`, `bakedGeometry*.cpp`, `bakedWeights.cpp` | Domain descriptors and pure operation bodies |
 | `bakedOpGraph.cpp`, `bakedOpValues.cpp` | Native graph adapter, exact value keys and unavailable cycle outputs |
-| `bakedSchedule.cpp` | Operation dispatch, timing and graph reports |
+| `bakedSchedule*.cpp` | Operation dispatch, timing and graph reports |
 | `rigExecGraph/opGraph.cpp` | Common producer compiler, SCC reporting, clusters and readiness executor |
 
 ## Layout

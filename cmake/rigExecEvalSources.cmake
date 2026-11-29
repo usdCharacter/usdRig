@@ -19,6 +19,11 @@ add_library(rigExecEval OBJECT
     libs/rigExec/internal/bakedWeights.cpp
     libs/rigExec/internal/bakedUpstream.cpp
     libs/rigExec/internal/bakedSchedule.cpp
+    libs/rigExec/internal/bakedScheduleCones.cpp
+    libs/rigExec/internal/bakedScheduleCosts.cpp
+    libs/rigExec/internal/bakedScheduleHeads.cpp
+    libs/rigExec/internal/bakedScheduleReport.cpp
+    libs/rigExec/internal/bakedScheduleValidate.cpp
     libs/rigExec/internal/bakedSlotDomains.cpp
     libs/rigExec/internal/bakedOpNodes.cpp
     libs/rigExec/internal/bakedCommitOps.cpp
