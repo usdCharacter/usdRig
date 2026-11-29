@@ -30,19 +30,6 @@ _Profiler(const RigExecCacheCall &call)
     return const_cast<RigExecProfiler *>(&call.evaluator.GetProfiler());
 }
 
-// Guide styling reads pose.time, and an entry may have been evaluated at
-// another frame with the same inputs: only then is a stamped copy made.
-std::shared_ptr<const RigExecRigPose>
-_PoseAtTime(std::shared_ptr<const RigExecRigPose> pose, UsdTimeCode time)
-{
-    if (!pose || pose->time == time) {
-        return pose;
-    }
-    auto stamped = std::make_shared<RigExecRigPose>(*pose);
-    stamped->time = time;
-    return stamped;
-}
-
 } // namespace
 
 RigExecBridgeFrameCache::RigExecBridgeFrameCache(const SdfPath &rigPath)
@@ -178,12 +165,13 @@ RigExecBridgeFrameCache::_ComputePoseOnlyCacheKey(
 }
 
 void
-RigExecBridgeFrameCache::_CompleteServe(
-    const RigExecCacheCall &call, std::shared_ptr<const RigExecRigPose> pose,
-    const RigExecFrameCacheKey &key, RigExecCacheServe *serve)
+RigExecBridgeFrameCache::_CompleteServe(const RigExecCacheCall &call,
+                                        RigExecSharedFrame frame,
+                                        const RigExecFrameCacheKey &key,
+                                        RigExecCacheServe *serve)
 {
     _frameCache->NoteProvenanceAlias(key, call.time);
-    serve->pose = _PoseAtTime(std::move(pose), call.time);
+    serve->frame = RigExecFrameAtTime(std::move(frame), call.time);
     serve->time = call.time;
     serve->key = key;
     serve->served = true;
@@ -217,11 +205,11 @@ RigExecBridgeFrameCache::CarryEntry(const RigExecCacheCall &call,
         // No namespace move for this entry -- the caller stands it.
         return false;
     }
-    std::shared_ptr<const RigExecRigPose> pose;
+    RigExecSharedFrame frame;
     std::shared_ptr<const void> retained;
     size_t bytes = 0;
-    if (!_frameCache->Lookup(oldKey, &pose, &retained, &bytes) ||
-        !pose->valid || !retained) {
+    if (!_frameCache->Lookup(oldKey, &frame, &retained, &bytes) ||
+        !frame->IsValid() || !retained) {
         return false;
     }
     // The rewrite sequence: publish under the new key, evict the old,
@@ -235,7 +223,7 @@ RigExecBridgeFrameCache::CarryEntry(const RigExecCacheCall &call,
         carried.aliasTimes.clear();
         carried.aliasTimes.push_back(time.GetValue());
     }
-    if (!_frameCache->Publish(newKey, time, pose, bytes, retained, &carried)) {
+    if (!_frameCache->Publish(newKey, time, frame, bytes, retained, &carried)) {
         return false;
     }
     _frameCache->Evict(oldKey);
@@ -274,7 +262,7 @@ RigExecBridgeFrameCache::_TrySparseServe(const RigExecCacheCall &call,
     // (a no-op edit retired the proof without moving values). Serve it
     // and heal the proof -- no re-key, no pulls.
     if (baseKey == key) {
-        std::shared_ptr<const RigExecRigPose> cached;
+        RigExecSharedFrame cached;
         bool hit = false;
         {
             RigExecProfileScope scope(_Profiler(call),
@@ -282,7 +270,7 @@ RigExecBridgeFrameCache::_TrySparseServe(const RigExecCacheCall &call,
             hit = _frameCache->Lookup(key, &cached);
         }
         _Profiler(call)->RecordCacheLookup(hit, stamped);
-        if (!hit || !cached->valid) {
+        if (!hit || !cached->IsValid()) {
             return false;
         }
         _freshDigests[{time.IsDefault(), stamped}] = RigExecFreshProof(
@@ -292,7 +280,7 @@ RigExecBridgeFrameCache::_TrySparseServe(const RigExecCacheCall &call,
         _CompleteServe(call, std::move(cached), key, serve);
         return true;
     }
-    std::shared_ptr<const RigExecRigPose> base;
+    RigExecSharedFrame base;
     std::shared_ptr<const void> handle;
     bool baseHit = false;
     {
@@ -300,7 +288,7 @@ RigExecBridgeFrameCache::_TrySparseServe(const RigExecCacheCall &call,
                                   "imaging");
         baseHit = _frameCache->Lookup(baseKey, &base, &handle);
     }
-    if (!baseHit || !base->valid || !handle) {
+    if (!baseHit || !base->IsValid() || !handle) {
         // No retained base (evicted, or pose-only): the frame evaluates
         // live. Records the miss: the store was consulted.
         _Profiler(call)->RecordCacheLookup(false, stamped);
@@ -354,10 +342,11 @@ RigExecBridgeFrameCache::_TrySparseServe(const RigExecCacheCall &call,
 }
 
 bool
-RigExecBridgeFrameCache::_LookupCachedPose(
-    const RigExecCacheCall &call, bool publishing,
-    std::shared_ptr<const RigExecRigPose> *pose, RigExecFrameCacheKey *key,
-    _CacheMiss *miss)
+RigExecBridgeFrameCache::_LookupCachedPose(const RigExecCacheCall &call,
+                                           bool publishing,
+                                           RigExecSharedFrame *frame,
+                                           RigExecFrameCacheKey *key,
+                                           _CacheMiss *miss)
 {
     const UsdTimeCode time = call.time;
     // Profiler scopes and lane records belong to the publishing lookup
@@ -381,11 +370,11 @@ RigExecBridgeFrameCache::_LookupCachedPose(
     const auto storeLookup = [&](const RigExecFrameCacheKey &lookupKey,
                                  std::shared_ptr<const void> *retained) {
         if (!publishing) {
-            return _frameCache->Lookup(lookupKey, pose, retained);
+            return _frameCache->Lookup(lookupKey, frame, retained);
         }
         RigExecProfileScope scope(_Profiler(call), "Imaging.FrameCacheLookup",
                                   "imaging");
-        return _frameCache->Lookup(lookupKey, pose, retained);
+        return _frameCache->Lookup(lookupKey, frame, retained);
     };
     // Servable completions skip sampling entirely: the index row names the
     // exact key, and the retirement paths (generation tags, compiled rig tags,
@@ -407,8 +396,8 @@ RigExecBridgeFrameCache::_LookupCachedPose(
         if (publishing) {
             _Profiler(call)->RecordCacheLookup(hit, stamped);
         }
-        if (!hit || !(*pose)->valid) {
-            pose->reset();
+        if (!hit || !(*frame)->IsValid()) {
+            frame->reset();
             return false;
         }
         return true;
@@ -427,7 +416,7 @@ RigExecBridgeFrameCache::_LookupCachedPose(
             // A pose-only entry whose proof was retired cannot use an
             // index row as its edit-serial check. Sampled entries carry
             // retained inputs (or their enqueue-time proof).
-            if (hit && (*pose)->valid &&
+            if (hit && (*frame)->IsValid() &&
                 (currentPoseOnly || (program && (retained || haveProof)))) {
                 if (publishing) {
                     _Profiler(call)->RecordCacheLookup(true, stamped);
@@ -435,7 +424,7 @@ RigExecBridgeFrameCache::_LookupCachedPose(
                 *key = cachedKey;
                 return true;
             }
-            pose->reset();
+            frame->reset();
             // Store miss under a live row: unrecorded, so the lane keeps
             // one record per SetTime -- the fallthrough records its own.
         }
@@ -485,13 +474,13 @@ RigExecBridgeFrameCache::_LookupCachedPose(
         if (publishing) {
             _Profiler(call)->RecordCacheLookup(hit, stamped);
         }
-        if (hit && (*pose)->valid) {
+        if (hit && (*frame)->IsValid()) {
             *key = miss->key;
             return true;
         }
         // Proven but evicted: the sparse base may still serve (a re-keyed
         // entry under a moved digest), so the caller plans on the miss.
-        pose->reset();
+        frame->reset();
     }
     return false;
 }
@@ -504,7 +493,7 @@ RigExecBridgeFrameCache::TryServe(const RigExecCacheCall &call,
         return false;
     }
     *serve = RigExecCacheServe();
-    std::shared_ptr<const RigExecRigPose> cached;
+    RigExecSharedFrame cached;
     RigExecFrameCacheKey key{0, 0};
     _CacheMiss miss;
     if (_LookupCachedPose(call, /* publishing = */ true, &cached, &key,
@@ -525,26 +514,27 @@ RigExecBridgeFrameCache::TryServe(const RigExecCacheCall &call,
 }
 
 bool
-RigExecBridgeFrameCache::QueryLookup(
-    const RigExecCacheCall &call, std::shared_ptr<const RigExecRigPose> *pose)
+RigExecBridgeFrameCache::QueryLookup(const RigExecCacheCall &call,
+                                     RigExecSharedFrame *frame)
 {
-    if (!pose) {
+    if (!frame) {
         return false;
     }
     RigExecFrameCacheKey key{0, 0};
     _CacheMiss miss;
-    if (!_LookupCachedPose(call, /* publishing = */ false, pose, &key, &miss)) {
+    if (!_LookupCachedPose(call, /* publishing = */ false, frame, &key,
+                           &miss)) {
         return false;
     }
-    *pose = _PoseAtTime(std::move(*pose), call.time);
+    *frame = RigExecFrameAtTime(std::move(*frame), call.time);
     return true;
 }
 
 bool
 RigExecBridgeFrameCache::MemoizeLive(const RigExecCacheCall &call,
-                                     std::shared_ptr<const RigExecRigPose> pose)
+                                     RigExecSharedFrame frame)
 {
-    if (!_frameCache || !pose || !pose->valid) {
+    if (!_frameCache || !frame || !frame->IsValid()) {
         return false;
     }
     const UsdTimeCode time = call.time;
@@ -607,10 +597,10 @@ RigExecBridgeFrameCache::MemoizeLive(const RigExecCacheCall &call,
             RigExecEntryProvenance provenance =
                 RigExecFullEvalProvenance(view, time);
             provenance.unfoldedControlDigest = memoUnfolded;
-            stored = _frameCache->Publish(key, time, std::move(pose),
+            stored = _frameCache->Publish(key, time, std::move(frame),
                                           retainedBytes, retained, &provenance);
         } else {
-            stored = _frameCache->Publish(key, time, std::move(pose));
+            stored = _frameCache->Publish(key, time, std::move(frame));
         }
     }
     // A memoized entry is a cached frame: record the completion the strip

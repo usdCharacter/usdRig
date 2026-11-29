@@ -14,7 +14,10 @@
 #include "pxr/usd/usd/timeCode.h"
 
 #include <cstddef>
+#include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -156,6 +159,127 @@ public:
                GetMovedValue(index, value);
     }
 };
+
+/// A generation shared between holders; immutable once shared.
+using RigExecSharedFrame = std::shared_ptr<const RigExecFrameReader>;
+
+/// \p frame answered for \p time: every read but GetTime forwards to it.
+class RigExecRetimedFrameReader final : public RigExecFrameReader {
+public:
+    /// \p frame must not be null.
+    RigExecRetimedFrameReader(RigExecSharedFrame frame, UsdTimeCode time)
+        : _frame(std::move(frame)), _time(time)
+    {
+    }
+
+    bool IsValid() const override
+    {
+        return _frame->IsValid();
+    }
+    UsdTimeCode GetTime() const override
+    {
+        return _time;
+    }
+    size_t GetDiagnosticCount() const override
+    {
+        return _frame->GetDiagnosticCount();
+    }
+    const std::string &GetDiagnostic(size_t index) const override
+    {
+        return _frame->GetDiagnostic(index);
+    }
+    RigExecFrameCounters GetCounters() const override
+    {
+        return _frame->GetCounters();
+    }
+    size_t GetCount(RigExecFrameDomain domain) const override
+    {
+        return _frame->GetCount(domain);
+    }
+    const SdfPath &GetPath(RigExecFrameDomain domain,
+                           size_t index) const override
+    {
+        return _frame->GetPath(domain, index);
+    }
+    bool FindIndex(RigExecFrameDomain domain, const SdfPath &path,
+                   size_t *index) const override
+    {
+        return _frame->FindIndex(domain, path, index);
+    }
+    RigExecPointFrame GetPointFrame(RigExecFrameDomain domain,
+                                    size_t index) const override
+    {
+        return _frame->GetPointFrame(domain, index);
+    }
+    GfMatrix4d GetMatrix(RigExecFrameDomain domain, size_t index) const override
+    {
+        return _frame->GetMatrix(domain, index);
+    }
+    TfSpan<const RigExecPointFrame> GetSolverFrames(size_t index) const override
+    {
+        return _frame->GetSolverFrames(index);
+    }
+    const SdfPath &GetWeightFieldTarget(size_t index) const override
+    {
+        return _frame->GetWeightFieldTarget(index);
+    }
+    VtFloatArray GetWeightFieldWeights(size_t index) const override
+    {
+        return _frame->GetWeightFieldWeights(index);
+    }
+    RigExecMovedValueKind GetMovedKind(size_t index) const override
+    {
+        return _frame->GetMovedKind(index);
+    }
+    VtValue GetMovedValue(size_t index) const override
+    {
+        return _frame->GetMovedValue(index);
+    }
+    bool GetMovedValue(size_t index, VtVec3fArray *value) const override
+    {
+        return _frame->GetMovedValue(index, value);
+    }
+    bool GetMovedValue(size_t index, float *value) const override
+    {
+        return _frame->GetMovedValue(index, value);
+    }
+    bool GetMovedValue(size_t index, double *value) const override
+    {
+        return _frame->GetMovedValue(index, value);
+    }
+    bool GetMovedValue(size_t index, GfMatrix4d *value) const override
+    {
+        return _frame->GetMovedValue(index, value);
+    }
+    bool GetMovedValue(size_t index, VtDoubleArray *value) const override
+    {
+        return _frame->GetMovedValue(index, value);
+    }
+    VtValue GetReferenceValue(size_t index) const override
+    {
+        return _frame->GetReferenceValue(index);
+    }
+
+private:
+    RigExecSharedFrame _frame;
+    UsdTimeCode _time;
+};
+
+/// \p frame as read at \p time; \p frame itself when its time already is.
+inline RigExecSharedFrame
+RigExecFrameAtTime(RigExecSharedFrame frame, UsdTimeCode time)
+{
+    if (!frame || frame->GetTime() == time)
+        return frame;
+    return std::make_shared<RigExecRetimedFrameReader>(std::move(frame), time);
+}
+
+/// Mismatching lines appended to \p lines, in RigExecComparePoses' words,
+/// for every keyed domain and the diagnostics of \p other against
+/// \p reference; answers how many. Exact equality.
+size_t RigExecCompareFrames(const RigExecFrameReader &reference,
+                            const RigExecFrameReader &other,
+                            std::vector<std::string> *lines);
 
 } // namespace rigExec
 

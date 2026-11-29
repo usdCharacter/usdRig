@@ -203,24 +203,25 @@ bool RigExecFrameCacheVerifyRequested();
 
 /// A live runner for the shadow: evaluates the request live, the way a
 /// cache miss would have.
-using RigExecLiveRunner = std::function<RigExecRigPose()>;
+using RigExecLiveRunner = std::function<RigExecSharedFrame()>;
 
 /// What the shadow comparison said.
 struct RigExecShadowVerdict {
     bool match = false;
     size_t mismatches = 0;
-    /// The pose to serve: the cached one on a match, the live one on a
-    /// mismatch (a plausible wrong pose is never served), the cached one
+    /// The generation to serve: the cached one on a match, the live one on
+    /// a mismatch (a plausible wrong pose is never served), the cached one
     /// with match false when the live runner failed or was null (the
     /// shadow is advisory -- it substitutes only a proven live pose).
-    RigExecRigPose poseToServe;
-    /// One line per mismatch domain, in RigExecComparePoses' words.
+    RigExecSharedFrame frameToServe;
+    /// One line per mismatch domain, in RigExecCompareFrames' words.
     std::string report;
 };
 
-/// Compares \p cached against a live evaluation through RigExecComparePoses.
-/// A null or invalid live pose is unverified, not a match.
-RigExecShadowVerdict RigExecVerifyHitWithLive(const RigExecRigPose &cached,
+/// Compares \p cached, which must not be null, against a live evaluation
+/// through RigExecCompareFrames. A null or invalid live generation is
+/// unverified, not a match.
+RigExecShadowVerdict RigExecVerifyHitWithLive(RigExecSharedFrame cached,
                                               RigExecLiveRunner live);
 
 } // namespace rigExec

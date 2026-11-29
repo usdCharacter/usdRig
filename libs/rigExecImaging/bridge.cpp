@@ -420,17 +420,17 @@ RigExecImagingBridge::WarmFrameOnCallingThread(UsdTimeCode time)
         return false;
     }
     _cache->NoteEditSerial(*_evaluator);
-    std::shared_ptr<const RigExecRigPose> pose;
+    RigExecSharedFrame frame;
     {
         RigExecProfileScope scope(MutableProfiler(), "Imaging.WarmEvaluate",
                                   "imaging");
-        pose = std::make_shared<RigExecRigPose>(_evaluator->Evaluate(time));
+        frame = RigExecShareFrame(_evaluator->Evaluate(time));
     }
-    return RigExecPoseFrameReader(*pose).IsValid() &&
+    return frame->IsValid() &&
            _cache->MemoizeLive(RigExecCacheCall(*_evaluator, *_sampling, time,
                                                 _evaluationOverrides,
                                                 _upstreamInputs),
-                               pose);
+                               frame);
 }
 
 bool
@@ -450,19 +450,20 @@ RigExecImagingBridge::SnapshotAtTimeWithoutPublishing(
                           _cache->mode() != RigExecFrameCacheMode::Off;
     const RigExecCacheCall cacheCall(*_evaluator, *_sampling, time,
                                      _evaluationOverrides, _upstreamInputs);
-    std::shared_ptr<const RigExecRigPose> pose;
+    RigExecSharedFrame frame;
     bool fresh = false;
-    if (useCache && _cache->QueryLookup(cacheCall, &pose)) {
+    if (useCache && _cache->QueryLookup(cacheCall, &frame)) {
         if (_cache->verifyRequested()) {
             // RIGEXEC_FRAME_CACHE_VERIFY=1: proven against a live
             // evaluation, and a mismatch answers (and repairs the entry
             // with) the live pose.
-            RigExecRigPose live = _evaluator->Evaluate(time);
+            RigExecSharedFrame live =
+                RigExecShareFrame(_evaluator->Evaluate(time));
             if (evaluated) {
                 *evaluated = true;
             }
             RigExecShadowVerdict verdict =
-                RigExecVerifyHitWithLive(*pose, [&live]() { return live; });
+                RigExecVerifyHitWithLive(frame, [&live]() { return live; });
             if (!verdict.match && verdict.mismatches > 0) {
                 TF_WARN("rigExec: frame-cache entry at %s mismatches live "
                         "evaluation (points at frame); answering live and "
@@ -471,37 +472,35 @@ RigExecImagingBridge::SnapshotAtTimeWithoutPublishing(
                             ? "default"
                             : std::to_string(time.GetValue()).c_str(),
                         verdict.report.c_str());
-                pose = std::make_shared<RigExecRigPose>(
-                    std::move(verdict.poseToServe));
-                _cache->MemoizeLive(cacheCall, pose);
+                frame = std::move(verdict.frameToServe);
+                _cache->MemoizeLive(cacheCall, frame);
             }
         }
     } else {
         if (!evaluate) {
             return false;
         }
-        pose = std::make_shared<RigExecRigPose>(_evaluator->Evaluate(time));
+        frame = RigExecShareFrame(_evaluator->Evaluate(time));
         fresh = true;
         if (evaluated) {
             *evaluated = true;
         }
     }
-    const RigExecPoseFrameReader frame(*pose);
     if (fresh) {
-        if (!frame.IsValid()) {
-            if (diagnostic && frame.GetDiagnosticCount() != 0) {
-                *diagnostic = frame.GetDiagnostic(0);
+        if (!frame->IsValid()) {
+            if (diagnostic && frame->GetDiagnosticCount() != 0) {
+                *diagnostic = frame->GetDiagnostic(0);
             }
             return false;
         }
         if (useCache) {
-            _cache->MemoizeLive(cacheCall, pose);
+            _cache->MemoizeLive(cacheCall, frame);
         }
     }
     auto querySnapshot = std::make_shared<RigExecImagingSnapshot>();
     const RigExecSnapshotCall snapCall =
         _MakeSnapshotCall(_stage, *_evaluator, time);
-    _snapshot->_Build(snapCall, frame, RigExecSnapshotBuildMode::Query,
+    _snapshot->_Build(snapCall, *frame, RigExecSnapshotBuildMode::Query,
                       querySnapshot.get());
     *snapshot = std::move(querySnapshot);
     return true;
@@ -565,13 +564,12 @@ RigExecImagingBridge::EvaluateAndPublishResult(UsdTimeCode time)
         }
     }
     // 1. Evaluation always completes before publication.
-    const std::shared_ptr<const RigExecRigPose> pose = [&] {
+    const RigExecSharedFrame frame = [&] {
         RigExecProfileScope scope(MutableProfiler(), "Imaging.Evaluate",
                                   "imaging");
-        return std::make_shared<RigExecRigPose>(_evaluator->Evaluate(time));
+        return RigExecShareFrame(_evaluator->Evaluate(time));
     }();
-    const RigExecPoseFrameReader frame(*pose);
-    if (!frame.IsValid()) {
+    if (!frame->IsValid()) {
         // A rig that cannot evaluate STOPS DRIVING THE SCENE.
         // Returning here without publishing would leave the last good
         // generation current, and every consumer would keep serving it (a
@@ -595,12 +593,12 @@ RigExecImagingBridge::EvaluateAndPublishResult(UsdTimeCode time)
     // 2-4. Snapshot publication, shared with the hit path so the two cannot
     // publish differently; then memoization into the frame cache (reads
     // on and no drag -- see step 0).
-    _PublishPoseSnapshot(time, frame, &result);
+    _PublishPoseSnapshot(time, *frame, &result);
     if (useCache) {
         _cache->MemoizeLive(RigExecCacheCall(*_evaluator, *_sampling, time,
                                              _evaluationOverrides,
                                              _upstreamInputs),
-                            pose);
+                            frame);
     }
     return result;
 }
@@ -614,28 +612,26 @@ RigExecImagingBridge::_PublishServedPose(UsdTimeCode time,
         // RIGEXEC_FRAME_CACHE_VERIFY=1: prove the cached pose against a
         // live evaluation. This evaluator pull counts as a live
         // publication regardless of its verdict.
-        RigExecRigPose live;
+        RigExecSharedFrame live;
         {
             RigExecProfileScope scope(MutableProfiler(), "Imaging.Evaluate",
                                       "imaging");
-            live = _evaluator->Evaluate(time);
+            live = RigExecShareFrame(_evaluator->Evaluate(time));
         }
         RigExecShadowVerdict verdict =
-            RigExecVerifyHitWithLive(*serve.pose, [&live]() { return live; });
+            RigExecVerifyHitWithLive(serve.frame, [&live]() { return live; });
         if (!verdict.match && verdict.mismatches > 0) {
             TF_WARN("rigExec: frame-cache hit at %s mismatches live "
                     "evaluation; serving live and repairing the entry:\n%s",
                     time.IsDefault() ? "default"
                                      : std::to_string(time.GetValue()).c_str(),
                     verdict.report.c_str());
-            _PublishPoseSnapshot(
-                time, RigExecPoseFrameReader(verdict.poseToServe), result);
+            _PublishPoseSnapshot(time, *verdict.frameToServe, result);
             if (serve.needsRepairMemoization) {
                 _cache->MemoizeLive(RigExecCacheCall(*_evaluator, *_sampling,
                                                      time, _evaluationOverrides,
                                                      _upstreamInputs),
-                                    std::make_shared<RigExecRigPose>(
-                                        std::move(verdict.poseToServe)));
+                                    std::move(verdict.frameToServe));
             }
             result->cacheHit = false;
             return;
@@ -643,14 +639,14 @@ RigExecImagingBridge::_PublishServedPose(UsdTimeCode time,
         // A match serves the cached pose (proven identical); an unverified
         // shadow (live failed) serves it too, advisory-only. Either way the
         // evaluator ran, so cacheHit stays false.
-        _PublishPoseSnapshot(time, RigExecPoseFrameReader(*serve.pose), result);
+        _PublishPoseSnapshot(time, *serve.frame, result);
         result->cacheHit = false;
         return;
     }
     // The cache already recorded the provenance alias and timed the pose
     // for this frame; publication runs through the single snapshot path,
     // and no evaluator ran.
-    _PublishPoseSnapshot(time, RigExecPoseFrameReader(*serve.pose), result);
+    _PublishPoseSnapshot(time, *serve.frame, result);
     result->cacheHit = true;
 }
 

@@ -280,6 +280,14 @@ private:
     std::array<size_t, RigExecFrameDomainCount + 1> _begin{};
 };
 
+/// Shares \p pose as an immutable generation.
+inline RigExecSharedFrame
+RigExecShareFrame(RigExecRigPose pose)
+{
+    return std::make_shared<RigExecPoseFrameReader>(
+        std::make_shared<const RigExecRigPose>(std::move(pose)));
+}
+
 } // namespace rigExec
 
 #endif

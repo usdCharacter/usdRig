@@ -62,6 +62,7 @@
 #include "snapshotStore.h"
 #include "warmIndex.h"
 
+#include "rigExec/api/frameReader.h"
 #include "rigExec/api/frozenContext.h"
 
 #include "pxr/base/tf/notice.h"
@@ -340,7 +341,7 @@ public:
     /// construction in progress and all background work drained.
     using WarmPublishObserver = std::function<void(
         const SdfPath &, UsdTimeCode, const RigExecFrameCacheKey &,
-        RigExecFrameGeneration, const RigExecRigPose &,
+        RigExecFrameGeneration, const RigExecSharedFrame &,
         const std::shared_ptr<RigExecFrameCache> &)>;
     void SetWarmPublishObserverForTesting(WarmPublishObserver observer);
 

@@ -19,11 +19,13 @@
 // allocation, pose copying, or digest computation: Lookup copies a shared
 // handle under the shard lock, and Publish builds the entry (bytes,
 // digest) before taking the lock, so a below-normal worker can never stall
-// a UI-thread lookup. A stored pose is immutable and shared: Lookup hands
-// out the stored pose itself, and a re-key or carry stores the same pose.
+// a UI-thread lookup. A stored generation is immutable and shared: Lookup
+// hands out the stored frame reader itself, and a re-key or carry stores the
+// same one.
 #ifndef RIGEXEC_FRAME_CACHE_H
 #define RIGEXEC_FRAME_CACHE_H
 
+#include "rigExec/api/frameReader.h"
 #include "rigExec/api/rigEvaluator.h"
 
 #include "pxr/usd/usd/timeCode.h"
@@ -88,17 +90,6 @@ struct RigExecFrameCacheKeyHash {
         hash *= 1099511628211ull;
         return size_t(hash);
     }
-};
-
-/// One stored generation. The time is the frame the pose was evaluated at:
-/// a warming hint and a stat, never key material.
-struct RigExecFrameCacheEntry {
-    UsdTimeCode time = UsdTimeCode::Default();
-    RigExecRigPose pose;
-    /// Accounted payload bytes of this entry (pose maps plus, when sparse
-    /// reuse retains it, the slot arena). Counted at Publish; eviction compares
-    /// against the byte cap.
-    size_t bytes = 0;
 };
 
 /// Lifetime counters. Every counter only moves forward except across Clear.
@@ -349,11 +340,12 @@ struct RigExecEntryProvenance {
 /// Cap on RigExecEntryProvenance::aliasTimes per entry.
 constexpr size_t kRigExecProvenanceAliasCap = 1024;
 
-/// Accounted payload bytes of one pose: the struct shell plus every published
-/// map (SdfPath keys at sizeof(SdfPath), path strings interned and excluded, map
-/// node overhead excluded). Publish counts this per entry; sparse reuse adds
-/// the retained source snapshot beside it.
-size_t RigExecFrameCachePoseBytes(const RigExecRigPose &pose);
+/// Accounted payload bytes of one generation: a fixed shell plus every keyed
+/// domain entry (SdfPath keys at sizeof(SdfPath), path strings interned and
+/// excluded, container overhead excluded) and the diagnostics' text. Publish
+/// counts this per entry; sparse reuse adds the retained source snapshot
+/// beside it.
+size_t RigExecFrameBytes(const RigExecFrameReader &frame);
 
 /// The (compiledRigSignature, controlDigest) store. See the file header for the key
 /// contract and the lock rule.
@@ -365,48 +357,38 @@ public:
     RigExecFrameCache(const RigExecFrameCache &) = delete;
     RigExecFrameCache &operator=(const RigExecFrameCache &) = delete;
 
-    /// Answers the cached pose for \p key, or false having touched nothing
-    /// but the miss counter. \p pose must be non-null; a null out-param
-    /// misses rather than faults. A hit shares the stored, immutable pose
-    /// (its time is the frame it was evaluated at) and refreshes the
+    /// Answers the cached generation for \p key, or false having touched
+    /// nothing but the miss counter. \p frame must be non-null; a null
+    /// out-param misses rather than faults. A hit shares the stored, immutable
+    /// generation (its time is the frame it was evaluated at) and refreshes the
     /// entry's LRU position. With \p retainedOut, also the retained handle
     /// Publish stored (null for a pose-only entry); with \p bytesOut, the
     /// entry's accounted payload bytes, which a re-key publishes again.
-    bool Lookup(const RigExecFrameCacheKey &key,
-                std::shared_ptr<const RigExecRigPose> *pose,
+    bool Lookup(const RigExecFrameCacheKey &key, RigExecSharedFrame *frame,
                 std::shared_ptr<const void> *retainedOut = nullptr,
                 size_t *bytesOut = nullptr) const;
 
-    /// Stores \p pose -- evaluated at \p time -- under \p key, evicting
+    /// Stores \p frame -- evaluated at \p time -- under \p key, evicting
     /// least-recently-used entries down to the byte cap as needed. Returns
     /// false when the entry was not stored and the caller falls back to live
-    /// evaluation: the pose is invalid, or its bytes exceed the whole cap.
-    /// Publishing under a held key replaces the pose and refreshes its LRU
-    /// position; counts one publish either way.
+    /// evaluation: the frame is null or invalid, or its bytes exceed the
+    /// whole cap. Publishing under a held key replaces the frame and
+    /// refreshes its LRU position; counts one publish either way.
     /// \p provenance, when given, is recorded as the entry's dependency
     /// record; a null records an empty one.
-    /// The shared form stores \p pose itself (a null pose is declined);
-    /// the reference form stores a copy of a valid \p pose.
     bool Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
-                 std::shared_ptr<const RigExecRigPose> pose,
+                 RigExecSharedFrame frame,
                  const RigExecEntryProvenance *provenance = nullptr);
-    bool Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
-                 const RigExecRigPose &pose,
-                 const RigExecEntryProvenance *provenance = nullptr);
-    /// The sparse-reuse Publish: stores \p pose plus the retained
+    /// The sparse-reuse Publish: stores \p frame plus the retained
     /// source snapshot, accounted at \p retainedBytes beside the
-    /// pose's own bytes. \p retained is opaque here (a
+    /// frame's own bytes. \p retained is opaque here (a
     /// RigExecRetainedFrameState to frameCacheSparsity.h); a null handle
-    /// with nonzero bytes is declined, like an invalid pose. Otherwise the
+    /// with nonzero bytes is declined, like an invalid frame. Otherwise the
     /// contract is Publish's: replace-on-held-key, LRU refresh, eviction
     /// down to the cap, drop-when-oversized.
     /// \p provenance is recorded as in Publish.
     bool Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
-                 std::shared_ptr<const RigExecRigPose> pose,
-                 size_t retainedBytes, std::shared_ptr<const void> retained,
-                 const RigExecEntryProvenance *provenance = nullptr);
-    bool Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
-                 const RigExecRigPose &pose, size_t retainedBytes,
+                 RigExecSharedFrame frame, size_t retainedBytes,
                  std::shared_ptr<const void> retained,
                  const RigExecEntryProvenance *provenance = nullptr);
 
@@ -449,14 +431,14 @@ public:
 private:
     // One stored generation behind a shared handle: Lookup copies the handle
     // under the shard lock, which keeps allocation out of the critical
-    // section. The pose is immutable once stored.
+    // section. The frame is immutable once stored.
     struct _Entry {
         UsdTimeCode time = UsdTimeCode::Default();
-        std::shared_ptr<const RigExecRigPose> pose;
+        RigExecSharedFrame frame;
         size_t bytes = 0;
         // The sparse-reuse retained handle (a RigExecRetainedFrameState),
         // null for a pose-only entry. Accounted inside `bytes`, which is
-        // the pose's bytes plus the retained bytes.
+        // the frame's bytes plus the retained bytes.
         std::shared_ptr<const void> retained;
         // The entry's dependency record, empty when Publish
         // recorded none. Copied out under the shard lock by

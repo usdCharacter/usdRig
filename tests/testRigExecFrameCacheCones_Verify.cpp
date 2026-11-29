@@ -19,6 +19,7 @@
 #include "rigExec/api/frameCache.h"
 #include "rigExec/internal/frameCacheSparsity.h"
 #include "rigExec/api/frozenContext.h"
+#include "rigExec/api/poseFrameReader.h"
 #include "rigExec/internal/parallel.h"
 #include "rigExec/api/rigEvaluator.h"
 
@@ -51,6 +52,12 @@ static int failures = 0;
     } while (0)
 
 namespace {
+
+const RigExecRigPose &
+PoseOf(const RigExecSharedFrame &frame)
+{
+    return static_cast<const RigExecPoseFrameReader &>(*frame).GetPose();
+}
 
 RigExecRigPose
 MakePose(double tag)
@@ -242,18 +249,18 @@ CheckShadowOnLiveRig(const char *what, RigExecRigEvaluator *evaluator,
         RigExecFrameInputs inputs;
         RigExecFrameCacheKey key;
         CHECK(ShadowKeyFor(*evaluator, time, noOverrides, &inputs, &key));
-        CHECK(cache.Publish(key, time, settled));
-        std::shared_ptr<const RigExecRigPose> hit;
+        CHECK(cache.Publish(key, time, RigExecShareFrame(settled)));
+        RigExecSharedFrame hit;
         CHECK(cache.Lookup(key, &hit));
         const RigExecShadowVerdict verdict = RigExecVerifyHitWithLive(
-            *hit, [&] { return evaluator->Evaluate(time); });
+            hit, [&] { return RigExecShareFrame(evaluator->Evaluate(time)); });
         if (!verdict.match) {
             std::printf("shadow mismatch on %s at %f:\n%s", what, t,
                         verdict.report.c_str());
         }
         CHECK(verdict.match);
         CHECK(verdict.mismatches == 0);
-        lastHit = *hit;
+        lastHit = PoseOf(hit);
         lastTime = t;
     }
     // Sensitivity: the same hit with one float moved must fail the judge.
@@ -274,8 +281,11 @@ CheckShadowOnLiveRig(const char *what, RigExecRigEvaluator *evaluator,
         touched = true;
     }
     CHECK(touched);
-    const RigExecShadowVerdict bad = RigExecVerifyHitWithLive(
-        mutated, [&] { return evaluator->Evaluate(UsdTimeCode(lastTime)); });
+    const RigExecShadowVerdict bad =
+        RigExecVerifyHitWithLive(RigExecShareFrame(mutated), [&] {
+            return RigExecShareFrame(
+                evaluator->Evaluate(UsdTimeCode(lastTime)));
+        });
     CHECK(!bad.match);
     CHECK(bad.mismatches > 0);
 }
@@ -301,16 +311,17 @@ TestVerifyMatchServesCached()
 {
     const RigExecRigPose cached = MakePose(1.0);
     size_t liveRuns = 0;
-    const RigExecShadowVerdict verdict =
-        RigExecVerifyHitWithLive(cached, [&cached, &liveRuns]() {
+    const RigExecShadowVerdict verdict = RigExecVerifyHitWithLive(
+        RigExecShareFrame(cached), [&cached, &liveRuns]() {
             ++liveRuns;
-            return cached;
+            return RigExecShareFrame(cached);
         });
     CHECK(liveRuns == 1);
     CHECK(verdict.match);
     CHECK(verdict.mismatches == 0);
     CHECK(verdict.report.empty());
-    CHECK(verdict.poseToServe.jointFramesFinal == cached.jointFramesFinal);
+    CHECK(PoseOf(verdict.frameToServe).jointFramesFinal ==
+          cached.jointFramesFinal);
 }
 
 // A hit the live run disagrees with reports the domain and serves the live
@@ -321,20 +332,25 @@ TestVerifyMismatchServesLive()
     const RigExecRigPose cached = MakePose(1.0);
     RigExecRigPose live = MakePose(2.0);
     const RigExecShadowVerdict verdict =
-        RigExecVerifyHitWithLive(cached, [&live]() { return live; });
+        RigExecVerifyHitWithLive(RigExecShareFrame(cached),
+                                 [&live]() { return RigExecShareFrame(live); });
     CHECK(!verdict.match);
     CHECK(verdict.mismatches == 3);
     CHECK(verdict.report.find("final joint frame") != std::string::npos);
-    CHECK(verdict.poseToServe.jointFramesFinal == live.jointFramesFinal);
+    CHECK(PoseOf(verdict.frameToServe).jointFramesFinal ==
+          live.jointFramesFinal);
 
     // A key the live run never published is its own mismatch domain.
     RigExecRigPose dropped = cached;
     dropped.jointFramesFinal.erase(SdfPath("/Joint1"));
     const RigExecShadowVerdict missing =
-        RigExecVerifyHitWithLive(dropped, [&cached]() { return cached; });
+        RigExecVerifyHitWithLive(RigExecShareFrame(dropped), [&cached]() {
+            return RigExecShareFrame(cached);
+        });
     CHECK(!missing.match);
     CHECK(missing.report.find("no final joint frame") != std::string::npos);
-    CHECK(missing.poseToServe.jointFramesFinal == cached.jointFramesFinal);
+    CHECK(PoseOf(missing.frameToServe).jointFramesFinal ==
+          cached.jointFramesFinal);
 }
 
 // Time and validity are not compared (the parity generation publishes the
@@ -346,7 +362,8 @@ TestVerifyIgnoresTime()
     RigExecRigPose live = cached;
     live.time = UsdTimeCode(9.0);
     const RigExecShadowVerdict verdict =
-        RigExecVerifyHitWithLive(cached, [&live]() { return live; });
+        RigExecVerifyHitWithLive(RigExecShareFrame(cached),
+                                 [&live]() { return RigExecShareFrame(live); });
     CHECK(verdict.match);
 }
 
@@ -357,16 +374,21 @@ TestVerifyLiveFailureIsUnverified()
 {
     const RigExecRigPose cached = MakePose(1.0);
     const RigExecShadowVerdict failed =
-        RigExecVerifyHitWithLive(cached, []() { return RigExecRigPose(); });
+        RigExecVerifyHitWithLive(RigExecShareFrame(cached), []() {
+            return RigExecShareFrame(RigExecRigPose());
+        });
     CHECK(!failed.match);
     CHECK(failed.mismatches == 0);
     CHECK(!failed.report.empty());
-    CHECK(failed.poseToServe.jointFramesFinal == cached.jointFramesFinal);
+    CHECK(PoseOf(failed.frameToServe).jointFramesFinal ==
+          cached.jointFramesFinal);
 
-    const RigExecShadowVerdict none = RigExecVerifyHitWithLive(cached, nullptr);
+    const RigExecShadowVerdict none =
+        RigExecVerifyHitWithLive(RigExecShareFrame(cached), nullptr);
     CHECK(!none.match);
     CHECK(!none.report.empty());
-    CHECK(none.poseToServe.jointFramesFinal == cached.jointFramesFinal);
+    CHECK(PoseOf(none.frameToServe).jointFramesFinal ==
+          cached.jointFramesFinal);
 }
 
 // The shadow composes with sparse reuse: a planned hit verifies against a
@@ -377,19 +399,20 @@ TestVerifySparseHit()
     const RigExecRigPose cached = MakePose(1.0);
     RigExecFrameCache cache;
     const RigExecFrameCacheKey key{7, 11};
-    CHECK(cache.Publish(key, UsdTimeCode(1.0), cached));
+    CHECK(cache.Publish(key, UsdTimeCode(1.0), RigExecShareFrame(cached)));
 
-    std::shared_ptr<const RigExecRigPose> hit;
+    RigExecSharedFrame hit;
     CHECK(cache.Lookup(key, &hit));
     size_t liveRuns = 0;
     const RigExecShadowVerdict verdict =
-        RigExecVerifyHitWithLive(*hit, [&cached, &liveRuns]() {
+        RigExecVerifyHitWithLive(hit, [&cached, &liveRuns]() {
             ++liveRuns;
-            return cached;
+            return RigExecShareFrame(cached);
         });
     CHECK(verdict.match);
     CHECK(liveRuns == 1);
-    CHECK(verdict.poseToServe.jointFramesFinal == cached.jointFramesFinal);
+    CHECK(PoseOf(verdict.frameToServe).jointFramesFinal ==
+          cached.jointFramesFinal);
 }
 
 // The biped under the shadow: settle on 1-2, publish settled re-runs of 3

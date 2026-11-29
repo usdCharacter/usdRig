@@ -16,7 +16,7 @@
 //     under the same compiled rig. Both fold the frame's upstream values as a
 //     block of their own, which folds nothing when there are none.
 //   * LRU. A per-rig byte cap with least-recently-used eviction, accounted
-//     in RigExecFrameCachePoseBytes; oversized entries are dropped, never
+//     in RigExecFrameBytes; oversized entries are dropped, never
 //     partially stored.
 //   * THREAD. Lookup runs concurrently with background Publish: the stress
 //     below hammers both and holds the counters to account, and the cache
@@ -26,6 +26,7 @@
 #include "rigExec/api/frameCache.h"
 #include "rigExec/internal/frameCacheSparsity.h"
 #include "rigExec/api/frozenContext.h"
+#include "rigExec/api/poseFrameReader.h"
 
 // These headers only name the baked program's implementation and the
 // frozen snapshot, so editing either rebuilds just the sources that read
@@ -61,7 +62,7 @@ namespace {
 // A valid pose whose bytes do not move with the tag: the tag rides a point
 // coordinate, so same-shape poses are same-bytes poses and the LRU tests can
 // size caps in whole entries.
-RigExecRigPose
+RigExecSharedFrame
 MakePose(double tag, size_t joints)
 {
     RigExecRigPose pose;
@@ -71,21 +72,15 @@ MakePose(double tag, size_t joints)
         frame.points[0] = GfVec3d(tag, double(i), 0.0);
         pose.jointFramesFinal[SdfPath("/Joint" + std::to_string(i))] = frame;
     }
-    return pose;
+    return RigExecShareFrame(std::move(pose));
 }
 
 bool
-PosesMatch(const RigExecRigPose &a, const RigExecRigPose &b)
+PosesMatch(const RigExecFrameReader &a, const RigExecFrameReader &b)
 {
-    return a.valid == b.valid && a.jointFramesBase == b.jointFramesBase &&
-           a.jointFramesFinal == b.jointFramesFinal &&
-           a.jointMatricesFinal == b.jointMatricesFinal &&
-           a.controlFrames == b.controlFrames &&
-           a.providerXforms == b.providerXforms &&
-           a.providerBaseXforms == b.providerBaseXforms &&
-           a.solverFrames == b.solverFrames &&
-           a.movedProperties == b.movedProperties &&
-           a.diagnostics == b.diagnostics;
+    std::vector<std::string> lines;
+    return a.IsValid() == b.IsValid() &&
+           RigExecCompareFrames(a, b, &lines) == 0;
 }
 
 RigExecFrameInputs
@@ -160,18 +155,6 @@ TestEqualKeysHashEqual()
     CHECK(hash(RigExecFrameCacheKey{3, 5}) == hash(RigExecFrameCacheKey{3, 5}));
 }
 
-// Time rides the entry, never the key: the same key names the same inputs at
-// whatever frame they were evaluated at, and the entry remembers which frame
-// that was.
-void
-TestTimeRidesTheEntry()
-{
-    RigExecFrameCacheEntry entry;
-    entry.time = UsdTimeCode(12.0);
-    CHECK(entry.time == UsdTimeCode(12.0));
-    CHECK(entry.bytes == 0);
-}
-
 // An empty cache misses, and the miss is counted. The pose out-param is
 // untouched -- a miss must never publish a pose it did not read.
 void
@@ -179,8 +162,8 @@ TestAnEmptyCacheMisses()
 {
     RigExecFrameCache cache;
     const RigExecFrameCacheKey key{1, 2};
-    const auto untouched = std::make_shared<const RigExecRigPose>();
-    std::shared_ptr<const RigExecRigPose> pose = untouched;
+    const RigExecSharedFrame untouched = RigExecShareFrame(RigExecRigPose());
+    RigExecSharedFrame pose = untouched;
     CHECK(!cache.Lookup(key, &pose));
     CHECK(pose == untouched);
     const RigExecFrameCacheStats stats = cache.Stats();
@@ -213,18 +196,18 @@ TestPublishThenLookupHits()
 {
     RigExecFrameCache cache;
     const RigExecFrameCacheKey key{4, 9};
-    const RigExecRigPose published = MakePose(2.5, 3);
+    const RigExecSharedFrame published = MakePose(2.5, 3);
     CHECK(cache.Publish(key, UsdTimeCode(6.0), published));
-    std::shared_ptr<const RigExecRigPose> found;
+    RigExecSharedFrame found;
     CHECK(cache.Lookup(key, &found));
-    CHECK(PosesMatch(published, *found));
+    CHECK(PosesMatch(*published, *found));
     const RigExecFrameCacheStats stats = cache.Stats();
     CHECK(stats.hits == 1);
     CHECK(stats.misses == 0);
     CHECK(stats.published == 1);
     CHECK(stats.evictions == 0);
     CHECK(stats.entryCount == 1);
-    CHECK(stats.bytes == RigExecFrameCachePoseBytes(published));
+    CHECK(stats.bytes == RigExecFrameBytes(*published));
 }
 
 // A stored pose is shared, never copied: Publish of a shared pose stores
@@ -234,21 +217,20 @@ void
 TestStoredPoseIsShared()
 {
     RigExecFrameCache cache;
-    const auto published = std::make_shared<RigExecRigPose>(MakePose(2.5, 3));
+    const RigExecSharedFrame published = MakePose(2.5, 3);
     CHECK(cache.Publish({4, 9}, UsdTimeCode(6.0), published));
-    std::shared_ptr<const RigExecRigPose> first;
-    std::shared_ptr<const RigExecRigPose> second;
+    RigExecSharedFrame first;
+    RigExecSharedFrame second;
     CHECK(cache.Lookup({4, 9}, &first));
     CHECK(cache.Lookup({4, 9}, &second));
     CHECK(first == published);
     CHECK(second == published);
     CHECK(cache.Publish({4, 10}, UsdTimeCode(7.0), first));
-    std::shared_ptr<const RigExecRigPose> rekeyed;
+    RigExecSharedFrame rekeyed;
     CHECK(cache.Lookup({4, 10}, &rekeyed));
     CHECK(rekeyed == published);
-    CHECK(cache.Stats().bytes == 2 * RigExecFrameCachePoseBytes(*published));
-    CHECK(!cache.Publish({4, 11}, UsdTimeCode(1.0),
-                         std::shared_ptr<const RigExecRigPose>()));
+    CHECK(cache.Stats().bytes == 2 * RigExecFrameBytes(*published));
+    CHECK(!cache.Publish({4, 11}, UsdTimeCode(1.0), RigExecSharedFrame()));
 }
 
 // Either digest half misses: the compiled rig the program was built for and the
@@ -258,7 +240,7 @@ TestEitherDigestHalfMisses()
 {
     RigExecFrameCache cache;
     CHECK(cache.Publish({1, 2}, UsdTimeCode(1.0), MakePose(1.0, 1)));
-    std::shared_ptr<const RigExecRigPose> pose;
+    RigExecSharedFrame pose;
     CHECK(!cache.Lookup({9, 2}, &pose));
     CHECK(!cache.Lookup({1, 8}, &pose));
     CHECK(cache.Lookup({1, 2}, &pose));
@@ -280,9 +262,9 @@ TestTimeIsNotKeyMaterial()
     const RigExecFrameCacheStats stats = cache.Stats();
     CHECK(stats.published == 2);
     CHECK(stats.entryCount == 1);
-    std::shared_ptr<const RigExecRigPose> found;
+    RigExecSharedFrame found;
     CHECK(cache.Lookup(key, &found));
-    CHECK(PosesMatch(MakePose(2.0, 1), *found));
+    CHECK(PosesMatch(*MakePose(2.0, 1), *found));
 }
 
 // An invalid pose is not a pose: Publish declines it and the store is
@@ -293,12 +275,12 @@ TestPublishInvalidPoseDeclines()
     RigExecFrameCache cache;
     RigExecRigPose pose;
     pose.valid = false;
-    CHECK(!cache.Publish({1, 2}, UsdTimeCode(1.0), pose));
+    CHECK(!cache.Publish({1, 2}, UsdTimeCode(1.0), RigExecShareFrame(pose)));
     const RigExecFrameCacheStats stats = cache.Stats();
     CHECK(stats.published == 0);
     CHECK(stats.entryCount == 0);
     CHECK(stats.bytes == 0);
-    std::shared_ptr<const RigExecRigPose> found;
+    RigExecSharedFrame found;
     CHECK(!cache.Lookup({1, 2}, &found));
 }
 
@@ -310,7 +292,7 @@ TestEvictDropsAndCounts()
     RigExecFrameCache cache;
     CHECK(cache.Publish({1, 2}, UsdTimeCode(1.0), MakePose(1.0, 1)));
     CHECK(cache.Evict({1, 2}));
-    std::shared_ptr<const RigExecRigPose> pose;
+    RigExecSharedFrame pose;
     CHECK(!cache.Lookup({1, 2}, &pose));
     CHECK(!cache.Evict({1, 2}));
     const RigExecFrameCacheStats stats = cache.Stats();
@@ -331,7 +313,7 @@ TestCapRoundTripsAndClearZeroesCounters()
     CHECK(cache.GetByteCap() == 1024 * 1024);
 
     CHECK(cache.Publish({1, 2}, UsdTimeCode(1.0), MakePose(1.0, 1)));
-    std::shared_ptr<const RigExecRigPose> pose;
+    RigExecSharedFrame pose;
     CHECK(cache.Lookup({1, 2}, &pose));
     CHECK(!cache.Lookup({9, 9}, &pose));
     CHECK(cache.Stats().hits == 1);
@@ -356,14 +338,15 @@ TestPoseBytesCountsMaps()
 {
     RigExecRigPose empty;
     empty.valid = true;
-    CHECK(RigExecFrameCachePoseBytes(empty) == sizeof(RigExecRigPose));
+    CHECK(RigExecFrameBytes(*RigExecShareFrame(empty)) ==
+          sizeof(RigExecRigPose));
 
-    const RigExecRigPose one = MakePose(1.0, 1);
+    const RigExecSharedFrame one = MakePose(1.0, 1);
     const size_t expect =
         sizeof(RigExecRigPose) + sizeof(SdfPath) + sizeof(RigExecPointFrame);
-    CHECK(RigExecFrameCachePoseBytes(one) == expect);
+    CHECK(RigExecFrameBytes(*one) == expect);
     // The tag rides a coordinate, so same-shape poses are same-bytes poses.
-    CHECK(RigExecFrameCachePoseBytes(MakePose(7.5, 1)) == expect);
+    CHECK(RigExecFrameBytes(*MakePose(7.5, 1)) == expect);
 
     RigExecFrameCache cache;
     CHECK(cache.Publish({1, 2}, UsdTimeCode(1.0), one));
@@ -879,7 +862,7 @@ TestDigestFoldsUpstreamArrayHashes()
 void
 TestLRUEvictsLeastRecentlyUsed()
 {
-    const size_t entry = RigExecFrameCachePoseBytes(MakePose(0.0, 1));
+    const size_t entry = RigExecFrameBytes(*MakePose(0.0, 1));
     RigExecFrameCache cache;
     cache.SetByteCap(2 * entry);
     CHECK(cache.Publish({1, 1}, UsdTimeCode(1.0), MakePose(1.0, 1)));
@@ -893,10 +876,10 @@ TestLRUEvictsLeastRecentlyUsed()
     CHECK(stats.bytes == 2 * entry);
     CHECK(stats.bytes <= cache.GetByteCap());
 
-    std::shared_ptr<const RigExecRigPose> pose;
+    RigExecSharedFrame pose;
     CHECK(!cache.Lookup({1, 1}, &pose));
     CHECK(cache.Lookup({1, 2}, &pose));
-    CHECK(PosesMatch(MakePose(2.0, 1), *pose));
+    CHECK(PosesMatch(*MakePose(2.0, 1), *pose));
     CHECK(cache.Lookup({1, 3}, &pose));
 }
 
@@ -905,12 +888,12 @@ TestLRUEvictsLeastRecentlyUsed()
 void
 TestLookupRefreshesRecency()
 {
-    const size_t entry = RigExecFrameCachePoseBytes(MakePose(0.0, 1));
+    const size_t entry = RigExecFrameBytes(*MakePose(0.0, 1));
     RigExecFrameCache cache;
     cache.SetByteCap(2 * entry);
     CHECK(cache.Publish({1, 1}, UsdTimeCode(1.0), MakePose(1.0, 1)));
     CHECK(cache.Publish({1, 2}, UsdTimeCode(2.0), MakePose(2.0, 1)));
-    std::shared_ptr<const RigExecRigPose> pose;
+    RigExecSharedFrame pose;
     CHECK(cache.Lookup({1, 1}, &pose));
     CHECK(cache.Publish({1, 3}, UsdTimeCode(3.0), MakePose(3.0, 1)));
 
@@ -925,7 +908,7 @@ TestLookupRefreshesRecency()
 void
 TestOverwriteRefreshesRecency()
 {
-    const size_t entry = RigExecFrameCachePoseBytes(MakePose(0.0, 1));
+    const size_t entry = RigExecFrameBytes(*MakePose(0.0, 1));
     RigExecFrameCache cache;
     cache.SetByteCap(2 * entry);
     CHECK(cache.Publish({1, 1}, UsdTimeCode(1.0), MakePose(1.0, 1)));
@@ -933,9 +916,9 @@ TestOverwriteRefreshesRecency()
     CHECK(cache.Publish({1, 1}, UsdTimeCode(3.0), MakePose(9.0, 1)));
     CHECK(cache.Publish({1, 3}, UsdTimeCode(4.0), MakePose(3.0, 1)));
 
-    std::shared_ptr<const RigExecRigPose> pose;
+    RigExecSharedFrame pose;
     CHECK(cache.Lookup({1, 1}, &pose));
-    CHECK(PosesMatch(MakePose(9.0, 1), *pose));
+    CHECK(PosesMatch(*MakePose(9.0, 1), *pose));
     CHECK(!cache.Lookup({1, 2}, &pose));
     CHECK(cache.Lookup({1, 3}, &pose));
 }
@@ -945,7 +928,7 @@ TestOverwriteRefreshesRecency()
 void
 TestOversizedPublishDeclines()
 {
-    const size_t entry = RigExecFrameCachePoseBytes(MakePose(0.0, 1));
+    const size_t entry = RigExecFrameBytes(*MakePose(0.0, 1));
     RigExecFrameCache cache;
     cache.SetByteCap(entry - 1);
     CHECK(!cache.Publish({1, 1}, UsdTimeCode(1.0), MakePose(1.0, 1)));
@@ -960,7 +943,7 @@ TestOversizedPublishDeclines()
 void
 TestLoweringCapEvictsDown()
 {
-    const size_t entry = RigExecFrameCachePoseBytes(MakePose(0.0, 1));
+    const size_t entry = RigExecFrameBytes(*MakePose(0.0, 1));
     RigExecFrameCache cache;
     CHECK(cache.Publish({1, 1}, UsdTimeCode(1.0), MakePose(1.0, 1)));
     CHECK(cache.Publish({1, 2}, UsdTimeCode(2.0), MakePose(2.0, 1)));
@@ -971,7 +954,7 @@ TestLoweringCapEvictsDown()
     CHECK(stats.entryCount == 1);
     CHECK(stats.bytes == entry);
     CHECK(stats.evictions == 2);
-    std::shared_ptr<const RigExecRigPose> pose;
+    RigExecSharedFrame pose;
     CHECK(!cache.Lookup({1, 1}, &pose));
     CHECK(!cache.Lookup({1, 2}, &pose));
     CHECK(cache.Lookup({1, 3}, &pose));
@@ -1007,7 +990,7 @@ TestConcurrentLookupDuringPublish()
                         ++publishes;
                     }
                 } else {
-                    std::shared_ptr<const RigExecRigPose> pose;
+                    RigExecSharedFrame pose;
                     cache.Lookup(key, &pose);
                     ++lookups;
                 }
@@ -1028,9 +1011,9 @@ TestConcurrentLookupDuringPublish()
     // Still functional afterwards: a fresh key round-trips.
     const RigExecFrameCacheKey fresh{7, 999};
     CHECK(cache.Publish(fresh, UsdTimeCode(1.0), MakePose(1.0, 1)));
-    std::shared_ptr<const RigExecRigPose> pose;
+    RigExecSharedFrame pose;
     CHECK(cache.Lookup(fresh, &pose));
-    CHECK(PosesMatch(MakePose(1.0, 1), *pose));
+    CHECK(PosesMatch(*MakePose(1.0, 1), *pose));
 }
 
 // Concurrent publishers of one key converge: hundreds of overwrites leave a
@@ -1058,10 +1041,10 @@ TestConcurrentPublishOfOneKey()
     const RigExecFrameCacheStats stats = cache.Stats();
     CHECK(stats.published == size_t(kThreads * kOps));
     CHECK(stats.entryCount == 1);
-    std::shared_ptr<const RigExecRigPose> pose;
+    RigExecSharedFrame pose;
     CHECK(cache.Lookup(key, &pose));
-    CHECK(pose->valid);
-    CHECK(pose->jointFramesFinal.size() == 1);
+    CHECK(pose->IsValid());
+    CHECK(pose->GetCount(RigExecFrameDomain::JointFrameFinal) == 1);
 }
 
 // Clear races background publishers without losing count: three threads
@@ -1115,7 +1098,7 @@ TestClearDuringConcurrentPublishKeepsAccountingHonest()
     // A wrapped counter would evict this immediately after publishing it.
     const RigExecFrameCacheKey fresh{5, 999};
     CHECK(cache.Publish(fresh, UsdTimeCode(1.0), MakePose(1.0, 1)));
-    std::shared_ptr<const RigExecRigPose> pose;
+    RigExecSharedFrame pose;
     CHECK(cache.Lookup(fresh, &pose));
     CHECK(cache.Stats().entryCount == 1);
 }
@@ -1128,7 +1111,6 @@ main()
     TestKeyEqualitySeesBothDigests();
     TestKeyOrderingIsCompiledRigThenControl();
     TestEqualKeysHashEqual();
-    TestTimeRidesTheEntry();
     TestAnEmptyCacheMisses();
     TestLookupWithNullPoseMisses();
     TestPublishThenLookupHits();

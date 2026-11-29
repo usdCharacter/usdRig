@@ -18,6 +18,7 @@
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExec/api/moverRegistry.h"
+#include "rigExec/api/poseFrameReader.h"
 #include "rigExec/internal/movers/pathOperation.h"
 #include "rigExec/internal/parallel.h"
 #include "rigExec/internal/pathText.h"
@@ -136,100 +137,141 @@ RigExecBakedProgram::ReleaseStageReferences()
     _impl->stage.Reset();
 }
 
+namespace {
+
+bool
+_SameFrame(const RigExecPointFrame &a, const RigExecPointFrame &b)
+{
+    return a.flags == b.flags && a.points == b.points;
+}
+
+template <class Equal>
+size_t
+_CompareDomain(const RigExecFrameReader &reference,
+               const RigExecFrameReader &other, RigExecFrameDomain domain,
+               const char *what, Equal equal, std::vector<std::string> *lines)
+{
+    size_t mismatches = 0;
+    const size_t count = reference.GetCount(domain);
+    for (size_t i = 0; i < count; ++i) {
+        const SdfPath &path = reference.GetPath(domain, i);
+        size_t j = 0;
+        if (!other.FindIndex(domain, path, &j)) {
+            lines->push_back(std::string("baked parity: no ") + what + " for " +
+                             path.GetString());
+            ++mismatches;
+        } else if (!equal(i, j)) {
+            lines->push_back(std::string("baked parity: ") + what +
+                             " differs at " + path.GetString());
+            ++mismatches;
+        }
+    }
+    const size_t otherCount = other.GetCount(domain);
+    for (size_t j = 0; j < otherCount; ++j) {
+        const SdfPath &path = other.GetPath(domain, j);
+        if (!reference.Has(domain, path)) {
+            lines->push_back(std::string("baked parity: unexpected ") + what +
+                             " at " + path.GetString());
+            ++mismatches;
+        }
+    }
+    return mismatches;
+}
+
+} // namespace
+
 // Exact equality, not a tolerance: the program exists to produce the same
 // numbers, so "close" is a failure with extra steps.
+size_t
+RigExecCompareFrames(const RigExecFrameReader &reference,
+                     const RigExecFrameReader &other,
+                     std::vector<std::string> *lines)
+{
+    using D = RigExecFrameDomain;
+    bool sameDiagnostics =
+        reference.GetDiagnosticCount() == other.GetDiagnosticCount();
+    for (size_t i = 0; sameDiagnostics && i < reference.GetDiagnosticCount();
+         ++i) {
+        sameDiagnostics = reference.GetDiagnostic(i) == other.GetDiagnostic(i);
+    }
+    size_t mismatches = 0;
+    const auto frames = [&](D domain, const char *what) {
+        mismatches += _CompareDomain(
+            reference, other, domain, what,
+            [&](size_t i, size_t j) {
+                return _SameFrame(reference.GetPointFrame(domain, i),
+                                  other.GetPointFrame(domain, j));
+            },
+            lines);
+    };
+    const auto matrices = [&](D domain, const char *what) {
+        mismatches += _CompareDomain(
+            reference, other, domain, what,
+            [&](size_t i, size_t j) {
+                return reference.GetMatrix(domain, i) ==
+                       other.GetMatrix(domain, j);
+            },
+            lines);
+    };
+    frames(D::JointFrameBase, "base joint frame");
+    frames(D::JointFrameFinal, "final joint frame");
+    matrices(D::JointMatrix, "joint matrix");
+    frames(D::ControlFrame, "control frame");
+    matrices(D::ProviderTransform, "provider transform");
+    matrices(D::ProviderBaseTransform, "provider base transform");
+    mismatches += _CompareDomain(
+        reference, other, D::MovedProperty, "moved property",
+        [&](size_t i, size_t j) {
+            return reference.GetMovedValue(i) == other.GetMovedValue(j);
+        },
+        lines);
+    mismatches += _CompareDomain(
+        reference, other, D::SolverFrames, "solver frames",
+        [&](size_t i, size_t j) {
+            const TfSpan<const RigExecPointFrame> a =
+                reference.GetSolverFrames(i);
+            const TfSpan<const RigExecPointFrame> b = other.GetSolverFrames(j);
+            return a.size() == b.size() &&
+                   std::equal(a.begin(), a.end(), b.begin(), _SameFrame);
+        },
+        lines);
+    // A field is equal iff it weights the same property with the same
+    // floats, bit for bit.
+    mismatches += _CompareDomain(
+        reference, other, D::WeightField, "weight field",
+        [&](size_t i, size_t j) {
+            return reference.GetWeightFieldTarget(i) ==
+                       other.GetWeightFieldTarget(j) &&
+                   reference.GetWeightFieldWeights(i) ==
+                       other.GetWeightFieldWeights(j);
+        },
+        lines);
+    matrices(D::WeightFrame, "weight frame");
+    // Reference results, counters, validity and time are left out: the
+    // reference results exist only under cpuReference, which turns the baked
+    // path off, and the parity generation publishes the dynamic pose's own.
+    if (!sameDiagnostics) {
+        lines->push_back("baked parity: diagnostics differ (" +
+                         std::to_string(reference.GetDiagnosticCount()) +
+                         " vs " + std::to_string(other.GetDiagnosticCount()) +
+                         " line(s))");
+        ++mismatches;
+    }
+    return mismatches;
+}
+
 void
 RigExecComparePoses(const RigExecRigPose &reference,
                     const RigExecRigPose &baked, RigExecRigPose *out)
 {
-    // Read FIRST, before anything below appends: `out` is allowed to be the
-    // reference pose -- the evaluator passes it that way, so a disagreement
-    // is reported on the generation it publishes -- and a diagnostic appended
-    // by an earlier domain would otherwise make this domain disagree about
-    // a pose that agreed.
-    const bool sameDiagnostics = reference.diagnostics == baked.diagnostics;
-    const auto sameFrame = [](const RigExecPointFrame &a,
-                              const RigExecPointFrame &b) {
-        return a.flags == b.flags && a.points == b.points;
-    };
-    const auto compare = [&out](const auto &referenceMap, const auto &bakedMap,
-                                const char *what, auto equal) {
-        for (const auto &[path, value] : referenceMap) {
-            const auto found = bakedMap.find(path);
-            if (found == bakedMap.end()) {
-                out->diagnostics.push_back(std::string("baked parity: no ") +
-                                           what + " for " + path.GetString());
-                ++out->comparisonMismatches;
-            } else if (!equal(value, found->second)) {
-                out->diagnostics.push_back(std::string("baked parity: ") +
-                                           what + " differs at " +
-                                           path.GetString());
-                ++out->comparisonMismatches;
-            }
-        }
-        for (const auto &[path, value] : bakedMap) {
-            if (!referenceMap.count(path)) {
-                out->diagnostics.push_back(
-                    std::string("baked parity: unexpected ") + what + " at " +
-                    path.GetString());
-                ++out->comparisonMismatches;
-            }
-        }
-    };
-    const auto sameMatrix = [](const GfMatrix4d &a, const GfMatrix4d &b) {
-        return a == b;
-    };
-    compare(reference.jointFramesBase, baked.jointFramesBase,
-            "base joint frame", sameFrame);
-    compare(reference.jointFramesFinal, baked.jointFramesFinal,
-            "final joint frame", sameFrame);
-    compare(reference.jointMatricesFinal, baked.jointMatricesFinal,
-            "joint matrix", sameMatrix);
-    compare(reference.controlFrames, baked.controlFrames, "control frame",
-            sameFrame);
-    compare(reference.providerXforms, baked.providerXforms,
-            "provider transform", sameMatrix);
-    compare(reference.providerBaseXforms, baked.providerBaseXforms,
-            "provider base transform", sameMatrix);
-    compare(reference.movedProperties, baked.movedProperties, "moved property",
-            [](const VtValue &a, const VtValue &b) { return a == b; });
-    // The observational guides too: they are a published domain like any
-    // other, and a solver aggregate that drifts shows up here first.
-    compare(reference.solverFrames, baked.solverFrames, "solver frames",
-            [&sameFrame](const std::vector<RigExecPointFrame> &a,
-                         const std::vector<RigExecPointFrame> &b) {
-                return a.size() == b.size() &&
-                       std::equal(a.begin(), a.end(), b.begin(), sameFrame);
-            });
-    // Weight domains: per-mover resolved field and per-volume placement.
-    // A field is equal iff it weights the same property with the same
-    // floats, bit for bit -- a resolved field is what a mover actually
-    // consumed, and an element one path clamped and the other did not is
-    // exactly the difference a size check cannot see.
-    compare(reference.weightFields, baked.weightFields, "weight field",
-            [](const RigExecResolvedWeightField &a,
-               const RigExecResolvedWeightField &b) {
-                return a.target == b.target && a.weights == b.weights;
-            });
-    compare(reference.weightFrames, baked.weightFrames, "weight frame",
-            sameMatrix);
-
-    // movedPropertiesCpu, referenceMismatches and
-    // referenceAgreements are left out for the opposite reason: they
-    // are filled only by cpuReference, and cpuReference turns the baked
-    // path OFF (the independent CPU oracle is what that mode asks for, and
-    // the program is not it -- it shares the kernels). So in every
-    // generation this function ever sees, all three are empty or zero on
-    // both sides, and comparing them would assert a tautology. `valid` and
-    // `time` likewise: the parity generation publishes the DYNAMIC pose, so
-    // its own are the only ones a consumer reads.
-    if (!sameDiagnostics) {
-        out->diagnostics.push_back(
-            "baked parity: diagnostics differ (" +
-            std::to_string(reference.diagnostics.size()) + " vs " +
-            std::to_string(baked.diagnostics.size()) + " line(s))");
-        ++out->comparisonMismatches;
-    }
+    // `out` may be the reference pose: collect before appending.
+    std::vector<std::string> lines;
+    const size_t mismatches =
+        RigExecCompareFrames(RigExecPoseFrameReader(reference),
+                             RigExecPoseFrameReader(baked), &lines);
+    out->comparisonMismatches += mismatches;
+    for (std::string &line : lines)
+        out->diagnostics.push_back(std::move(line));
 }
 
 // Interactive overrides.

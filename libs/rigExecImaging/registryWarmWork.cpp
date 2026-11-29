@@ -12,6 +12,7 @@
 #include "rigExec/api/frameCache.h"
 #include "rigExec/internal/frameCacheSparsity.h"
 #include "rigExec/api/frozenContext.h"
+#include "rigExec/api/poseFrameReader.h"
 #include "rigExec/api/profiler.h"
 
 #include "pxr/usd/usd/timeCode.h"
@@ -596,9 +597,8 @@ RigExecImagingRegistry::BuildWarmWork(const SdfPath &rig, UsdTimeCode time,
         }
         laneContext.avarPatch = frozenPatch.get();
         workerPhase("Warm.WorkerLane");
-        const std::shared_ptr<const RigExecRigPose> pose =
-            std::make_shared<RigExecRigPose>(
-                RigExecEvaluateFrozen(laneContext, *jobInputs, runner, cancel));
+        const RigExecSharedFrame frame = RigExecShareFrame(
+            RigExecEvaluateFrozen(laneContext, *jobInputs, runner, cancel));
         workerPhase("Warm.WorkerEvaluate");
         // Stale at publish means an edit landed mid-run -- a generation
         // bump or a scoped purge that moved this time's fence token (the
@@ -612,12 +612,12 @@ RigExecImagingRegistry::BuildWarmWork(const SdfPath &rig, UsdTimeCode time,
                                     rig, request.generation, request.time,
                                     request.fenceToken);
         };
-        if (!pose->valid) {
+        if (!frame->IsValid()) {
             return stale() ? RigExecWarmOutcome::DeclinedGeneration
                            : RigExecWarmOutcome::DeclinedInvalid;
         }
         const bool pubOk = RigExecPublishBackgroundCompletion(
-            cache, key, request.time, pose, request.generation, scheduler, rig,
+            cache, key, request.time, frame, request.generation, scheduler, rig,
             request.fenceToken, retained, retainedBytes, &provenance,
             warmIndex.get());
         workerPhase("Warm.WorkerPublish");
@@ -629,7 +629,7 @@ RigExecImagingRegistry::BuildWarmWork(const SdfPath &rig, UsdTimeCode time,
         // captured cell only marks its own request, never owner request maps.
         progressPublication.Publish(key, request.generation);
         if (publishObserver)
-            publishObserver(rig, request.time, key, request.generation, *pose,
+            publishObserver(rig, request.time, key, request.generation, frame,
                             cache);
         return RigExecWarmOutcome::Published;
     };

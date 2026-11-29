@@ -498,28 +498,28 @@ RigExecFrameCacheVerifyRequested()
 }
 
 RigExecShadowVerdict
-RigExecVerifyHitWithLive(const RigExecRigPose &cached, RigExecLiveRunner live)
+RigExecVerifyHitWithLive(RigExecSharedFrame cached, RigExecLiveRunner live)
 {
     RigExecShadowVerdict verdict;
-    verdict.poseToServe = cached;
+    verdict.frameToServe = std::move(cached);
     if (!live) {
         verdict.report = "frame cache verify: no live runner, unverified";
         return verdict;
     }
-    const RigExecRigPose run = live();
-    if (!run.valid) {
+    RigExecSharedFrame run = live();
+    if (!run || !run->IsValid()) {
         verdict.report = "frame cache verify: live eval failed, unverified";
         return verdict;
     }
-    RigExecRigPose out;
-    RigExecComparePoses(run, cached, &out);
-    verdict.mismatches = out.comparisonMismatches;
+    std::vector<std::string> lines;
+    verdict.mismatches =
+        RigExecCompareFrames(*run, *verdict.frameToServe, &lines);
     verdict.match = verdict.mismatches == 0;
     if (verdict.match) {
         return verdict;
     }
-    verdict.poseToServe = run;
-    for (const std::string &line : out.diagnostics) {
+    verdict.frameToServe = std::move(run);
+    for (const std::string &line : lines) {
         verdict.report += line;
         verdict.report += "\n";
     }

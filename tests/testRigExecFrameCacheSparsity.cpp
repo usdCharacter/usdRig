@@ -11,6 +11,7 @@
 #include "rigExec/internal/frameCacheSparsity.h"
 #include "rigExec/internal/bakedSchedule.h"
 #include "rigExec/api/frozenContext.h"
+#include "rigExec/api/poseFrameReader.h"
 #include "rigExec/internal/frozenProgram.h"
 
 #include "pxr/base/plug/registry.h"
@@ -810,8 +811,8 @@ void
 TestRetainedPublishAndCompiledRigEviction()
 {
     RigExecFrameCache cache;
-    const RigExecRigPose pose = MakePose(1.0, 4);
-    const size_t poseBytes = RigExecFrameCachePoseBytes(pose);
+    const RigExecSharedFrame pose = RigExecShareFrame(MakePose(1.0, 4));
+    const size_t poseBytes = RigExecFrameBytes(*pose);
     CHECK(poseBytes > 0);
 
     auto retained = std::make_shared<RigExecRetainedFrameState>(
@@ -823,16 +824,16 @@ TestRetainedPublishAndCompiledRigEviction()
     CHECK(cache.Publish(key, UsdTimeCode(1.0), pose, retainedBytes, retained));
     CHECK(cache.Stats().bytes == poseBytes + retainedBytes);
 
-    std::shared_ptr<const RigExecRigPose> served;
+    RigExecSharedFrame served;
     std::shared_ptr<const void> handle;
     CHECK(cache.Lookup(key, &served, &handle));
-    CHECK(served->jointFramesFinal == pose.jointFramesFinal);
+    CHECK(served == pose);
     CHECK(handle == retained);
 
     // The plain Lookup still serves the pose alone.
-    std::shared_ptr<const RigExecRigPose> plain;
+    RigExecSharedFrame plain;
     CHECK(cache.Lookup(key, &plain));
-    CHECK(plain->jointFramesFinal == pose.jointFramesFinal);
+    CHECK(plain == pose);
 
     // A pose-only entry serves a null handle.
     const RigExecFrameCacheKey poseOnly{7, 12};
@@ -843,8 +844,8 @@ TestRetainedPublishAndCompiledRigEviction()
 
     // Bytes without a handle are declined, like an invalid pose.
     CHECK(!cache.Publish({7, 13}, UsdTimeCode(1.0), pose, 64, nullptr));
-    RigExecRigPose invalid;
-    CHECK(!cache.Publish({7, 13}, UsdTimeCode(1.0), invalid, 64, retained));
+    CHECK(!cache.Publish({7, 13}, UsdTimeCode(1.0),
+                         RigExecShareFrame(RigExecRigPose()), 64, retained));
     // Oversized retained entries are dropped, never partially stored.
     CHECK(!cache.Publish({7, 13}, UsdTimeCode(1.0), pose, cache.GetByteCap(),
                          retained));
@@ -1062,7 +1063,7 @@ TestCaptureIndexCompiledRigInvalidation()
 
     RigExecFrameCache cache;
     RigExecTaskListCache memo;
-    const RigExecRigPose pose = MakePose(3.0, 2);
+    const RigExecSharedFrame pose = RigExecShareFrame(MakePose(3.0, 2));
     CHECK(cache.Publish({compiledRig, 1}, UsdTimeCode(1.0), pose));
     CHECK(cache.Publish({compiledRig, 2}, UsdTimeCode(2.0), pose));
     CHECK(cache.Publish({compiledRig + 1, 1}, UsdTimeCode(1.0), pose));
@@ -1090,7 +1091,7 @@ TestCaptureIndexCompiledRigInvalidation()
     CHECK(listener.notices > 0);
     CHECK(!listener.oracleHit);
     CHECK(!listener.routedHit);
-    std::shared_ptr<const RigExecRigPose> served;
+    RigExecSharedFrame served;
     CHECK(cache.Lookup({compiledRig, 1}, &served));
     CHECK(cache.Lookup({compiledRig, 2}, &served));
     CHECK(cache.Stats().entryCount == 3);

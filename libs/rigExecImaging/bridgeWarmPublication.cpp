@@ -17,32 +17,30 @@ static std::function<void()> _sPublishFenceProbe;
 bool
 RigExecPublishBackgroundCompletion(
     const std::shared_ptr<RigExecFrameCache> &cache,
-    const RigExecFrameCacheKey &key, UsdTimeCode time,
-    std::shared_ptr<const RigExecRigPose> pose,
+    const RigExecFrameCacheKey &key, UsdTimeCode time, RigExecSharedFrame frame,
     RigExecFrameGeneration generation,
     const RigExecBackgroundScheduler *scheduler, const SdfPath &rig)
 {
     return RigExecPublishBackgroundCompletion(
-        cache, key, time, std::move(pose), generation, scheduler, rig,
+        cache, key, time, std::move(frame), generation, scheduler, rig,
         RigExecWarmFenceToken(0), nullptr, 0, nullptr);
 }
 
 bool
 RigExecPublishBackgroundCompletion(
     const std::shared_ptr<RigExecFrameCache> &cache,
-    const RigExecFrameCacheKey &key, UsdTimeCode time,
-    std::shared_ptr<const RigExecRigPose> pose,
+    const RigExecFrameCacheKey &key, UsdTimeCode time, RigExecSharedFrame frame,
     RigExecFrameGeneration generation,
     const RigExecBackgroundScheduler *scheduler, const SdfPath &rig,
     RigExecWarmFenceToken fenceToken, std::shared_ptr<const void> retained,
     size_t retainedBytes, const RigExecEntryProvenance *provenance,
     RigExecWarmFrameIndex *warmIndex)
 {
-    if (!cache || !pose || !pose->valid) {
+    if (!cache || !frame || !frame->IsValid()) {
         return false;
     }
     const auto publish = [&] {
-        const bool stored = cache->Publish(key, time, std::move(pose),
+        const bool stored = cache->Publish(key, time, std::move(frame),
                                            retainedBytes, retained, provenance);
         if (stored && warmIndex && time.IsNumeric()) {
             warmIndex->NoteCompleted(rig, time.GetValue(), key, generation);

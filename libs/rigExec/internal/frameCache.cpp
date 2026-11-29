@@ -1155,37 +1155,37 @@ RigExecRefusalControlDigestible(
 }
 
 size_t
-RigExecFrameCachePoseBytes(const RigExecRigPose &pose)
+RigExecFrameBytes(const RigExecFrameReader &frame)
 {
+    using D = RigExecFrameDomain;
+    // The shell is the size of the pose a generation is published in.
     size_t total = sizeof(RigExecRigPose);
-    total += pose.jointFramesBase.size() *
-             (sizeof(SdfPath) + sizeof(RigExecPointFrame));
-    total += pose.jointFramesFinal.size() *
-             (sizeof(SdfPath) + sizeof(RigExecPointFrame));
-    total +=
-        pose.jointMatricesFinal.size() * (sizeof(SdfPath) + sizeof(GfMatrix4d));
-    total += pose.controlFrames.size() *
-             (sizeof(SdfPath) + sizeof(RigExecPointFrame));
-    total +=
-        pose.providerXforms.size() * (sizeof(SdfPath) + sizeof(GfMatrix4d));
-    total +=
-        pose.providerBaseXforms.size() * (sizeof(SdfPath) + sizeof(GfMatrix4d));
-    for (const auto &kv : pose.solverFrames) {
-        total += sizeof(SdfPath) + kv.second.size() * sizeof(RigExecPointFrame);
+    const auto keyed = [&](D domain, size_t valueBytes) {
+        total += frame.GetCount(domain) * (sizeof(SdfPath) + valueBytes);
+    };
+    keyed(D::JointFrameBase, sizeof(RigExecPointFrame));
+    keyed(D::JointFrameFinal, sizeof(RigExecPointFrame));
+    keyed(D::JointMatrix, sizeof(GfMatrix4d));
+    keyed(D::ControlFrame, sizeof(RigExecPointFrame));
+    keyed(D::ProviderTransform, sizeof(GfMatrix4d));
+    keyed(D::ProviderBaseTransform, sizeof(GfMatrix4d));
+    for (size_t i = 0, n = frame.GetCount(D::SolverFrames); i < n; ++i) {
+        total += sizeof(SdfPath) +
+                 frame.GetSolverFrames(i).size() * sizeof(RigExecPointFrame);
     }
-    for (const auto &kv : pose.movedProperties) {
-        total += sizeof(SdfPath) + _VtValueBytes(kv.second);
+    for (size_t i = 0, n = frame.GetCount(D::MovedProperty); i < n; ++i) {
+        total += sizeof(SdfPath) + _VtValueBytes(frame.GetMovedValue(i));
     }
-    for (const auto &kv : pose.movedPropertiesCpu) {
-        total += sizeof(SdfPath) + _VtValueBytes(kv.second);
+    for (size_t i = 0, n = frame.GetCount(D::ReferenceProperty); i < n; ++i) {
+        total += sizeof(SdfPath) + _VtValueBytes(frame.GetReferenceValue(i));
     }
-    for (const auto &kv : pose.weightFields) {
+    for (size_t i = 0, n = frame.GetCount(D::WeightField); i < n; ++i) {
         total += sizeof(SdfPath) + sizeof(SdfPath) +
-                 kv.second.weights.size() * sizeof(float);
+                 frame.GetWeightFieldWeights(i).size() * sizeof(float);
     }
-    total += pose.weightFrames.size() * (sizeof(SdfPath) + sizeof(GfMatrix4d));
-    for (const std::string &d : pose.diagnostics) {
-        total += d.size();
+    keyed(D::WeightFrame, sizeof(GfMatrix4d));
+    for (size_t i = 0, n = frame.GetDiagnosticCount(); i < n; ++i) {
+        total += frame.GetDiagnostic(i).size();
     }
     return total;
 }
@@ -1221,11 +1221,11 @@ RigExecFrameCache::_ReportEvictions(
 
 bool
 RigExecFrameCache::Lookup(const RigExecFrameCacheKey &key,
-                          std::shared_ptr<const RigExecRigPose> *pose,
+                          RigExecSharedFrame *frame,
                           std::shared_ptr<const void> *retainedOut,
                           size_t *bytesOut) const
 {
-    if (!pose) {
+    if (!frame) {
         _misses.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
@@ -1240,8 +1240,8 @@ RigExecFrameCache::Lookup(const RigExecFrameCacheKey &key,
             return false;
         }
         entry = it->second;
-        if (!entry || !entry->pose || entry->bytes == 0 ||
-            !entry->pose->valid) {
+        if (!entry || !entry->frame || entry->bytes == 0 ||
+            !entry->frame->IsValid()) {
             // Drop, don't guess: a null, weightless, or invalid entry is
             // evicted and the lookup misses, never partially served.
             if (entry) {
@@ -1264,7 +1264,7 @@ RigExecFrameCache::Lookup(const RigExecFrameCacheKey &key,
         _misses.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
-    *pose = entry->pose;
+    *frame = entry->frame;
     if (retainedOut) {
         *retainedOut = entry->retained;
     }
@@ -1317,55 +1317,33 @@ RigExecFrameCache::NoteProvenanceAlias(const RigExecFrameCacheKey &key,
 
 bool
 RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
-                           std::shared_ptr<const RigExecRigPose> pose,
+                           RigExecSharedFrame frame,
                            const RigExecEntryProvenance *provenance)
 {
-    return Publish(key, time, std::move(pose), 0, nullptr, provenance);
+    return Publish(key, time, std::move(frame), 0, nullptr, provenance);
 }
 
 bool
 RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
-                           const RigExecRigPose &pose,
-                           const RigExecEntryProvenance *provenance)
-{
-    return Publish(key, time, pose, 0, nullptr, provenance);
-}
-
-bool
-RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
-                           const RigExecRigPose &pose, size_t retainedBytes,
-                           std::shared_ptr<const void> retained,
-                           const RigExecEntryProvenance *provenance)
-{
-    if (!pose.valid) {
-        return false;
-    }
-    return Publish(key, time, std::make_shared<RigExecRigPose>(pose),
-                   retainedBytes, std::move(retained), provenance);
-}
-
-bool
-RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
-                           std::shared_ptr<const RigExecRigPose> pose,
-                           size_t retainedBytes,
+                           RigExecSharedFrame frame, size_t retainedBytes,
                            std::shared_ptr<const void> retained,
                            const RigExecEntryProvenance *provenance)
 {
     // Everything that allocates or measures happens before the lock; under
     // it the entry is only linked in.
-    if (!pose || !pose->valid) {
+    if (!frame || !frame->IsValid()) {
         return false;
     }
     if (retainedBytes > 0 && !retained) {
         return false;
     }
-    const size_t bytes = RigExecFrameCachePoseBytes(*pose) + retainedBytes;
+    const size_t bytes = RigExecFrameBytes(*frame) + retainedBytes;
     if (bytes == 0 || bytes > _byteCap.load(std::memory_order_relaxed)) {
         return false;
     }
     std::shared_ptr<_Entry> entry = std::make_shared<_Entry>();
     entry->time = time;
-    entry->pose = std::move(pose);
+    entry->frame = std::move(frame);
     entry->bytes = bytes;
     entry->retained = std::move(retained);
     if (provenance) {

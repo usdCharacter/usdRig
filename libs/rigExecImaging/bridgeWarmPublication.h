@@ -41,8 +41,7 @@ class RigExecWarmFrameIndex;
 /// session must land in a dead cache, not in freed memory.
 bool RigExecPublishBackgroundCompletion(
     const std::shared_ptr<RigExecFrameCache> &cache,
-    const RigExecFrameCacheKey &key, UsdTimeCode time,
-    std::shared_ptr<const RigExecRigPose> pose,
+    const RigExecFrameCacheKey &key, UsdTimeCode time, RigExecSharedFrame frame,
     RigExecFrameGeneration generation,
     const RigExecBackgroundScheduler *scheduler, const SdfPath &rig);
 
@@ -57,8 +56,7 @@ bool RigExecPublishBackgroundCompletion(
 /// retire the entry between publication and the index update.
 bool RigExecPublishBackgroundCompletion(
     const std::shared_ptr<RigExecFrameCache> &cache,
-    const RigExecFrameCacheKey &key, UsdTimeCode time,
-    std::shared_ptr<const RigExecRigPose> pose,
+    const RigExecFrameCacheKey &key, UsdTimeCode time, RigExecSharedFrame frame,
     RigExecFrameGeneration generation,
     const RigExecBackgroundScheduler *scheduler, const SdfPath &rig,
     RigExecWarmFenceToken fenceToken, std::shared_ptr<const void> retained,

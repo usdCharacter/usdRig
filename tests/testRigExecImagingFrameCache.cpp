@@ -114,6 +114,7 @@
 #include "rigExec/api/frameCache.h"
 #include "rigExec/internal/frameCacheSparsity.h"
 #include "rigExec/api/frozenContext.h"
+#include "rigExec/api/poseFrameReader.h"
 #include "rigExec/internal/generation.h"
 #include "rigExec/internal/outputAffectedIndex.h"
 #include "rigExec/api/rigEvaluator.h"
@@ -1148,14 +1149,15 @@ TestBackgroundCompletionFence()
     RigExecWarmFrameIndex index;
     const RigExecFrameGeneration generation = scheduler.CurrentGeneration(rig);
 
-    auto pose = std::make_shared<RigExecRigPose>();
-    pose->valid = true;
-    pose->diagnostics.push_back("completion");
+    RigExecRigPose completion;
+    completion.valid = true;
+    completion.diagnostics.push_back("completion");
+    const RigExecSharedFrame pose = RigExecShareFrame(std::move(completion));
     const RigExecFrameCacheKey key{7, 11};
     CHECK(RigExecPublishBackgroundCompletion(
         cache, key, UsdTimeCode(3.0), pose, generation, &scheduler, rig,
         RigExecWarmFenceToken(0), nullptr, 0, nullptr, &index));
-    std::shared_ptr<const RigExecRigPose> served;
+    RigExecSharedFrame served;
     CHECK(cache->Lookup(key, &served));
     CHECK(served == pose);
     RigExecFrameCacheKey indexed;
@@ -1184,8 +1186,8 @@ TestBackgroundCompletionFence()
     CHECK(indexed == stale);
 
     // Invalid poses and null caches never publish, with or without a fence.
-    const auto invalid = std::make_shared<RigExecRigPose>();
-    CHECK(!invalid->valid);
+    const RigExecSharedFrame invalid = RigExecShareFrame(RigExecRigPose());
+    CHECK(!invalid->IsValid());
     const RigExecFrameCacheKey bad{7, 13};
     CHECK(!RigExecPublishBackgroundCompletion(
         cache, bad, UsdTimeCode(5.0), invalid, fresh, &scheduler, rig,
@@ -2718,7 +2720,7 @@ TestFrameCacheEvictionCallbackReportsDrops()
         pose.valid = true;
         pose.time = UsdTimeCode(time);
         const RigExecFrameCacheKey key{compiledRig, control};
-        CHECK(cache.Publish(key, UsdTimeCode(time), pose));
+        CHECK(cache.Publish(key, UsdTimeCode(time), RigExecShareFrame(pose)));
     };
     publish(7, 1, 1.0);
     publish(7, 2, 2.0);
@@ -3380,12 +3382,12 @@ TestStackFullRangeCursorWarmsEveryFrame(const std::string &examplesDir)
     const std::vector<double> spots = {frames[frames.size() / 4],
                                        frames[frames.size() / 2],
                                        frames[3 * frames.size() / 4]};
-    std::map<double, std::shared_ptr<RigExecRigPose>> backgroundPoses;
+    std::map<double, RigExecSharedFrame> backgroundPoses;
     struct PublicationCell {
         std::atomic<uint8_t> state{0}; // one claim; release-ready after payload
         std::atomic<size_t> count{0};
         RigExecFrameCacheKey key{0, 0};
-        std::shared_ptr<RigExecRigPose> pose;
+        RigExecSharedFrame pose;
         bool exact = false;
         bool encoded = false;
         bool spot = false;
@@ -3417,7 +3419,7 @@ TestStackFullRangeCursorWarmsEveryFrame(const std::string &examplesDir)
     registry->SetWarmPublishObserverForTesting(
         [&](const SdfPath &publishedRig, UsdTimeCode time,
             const RigExecFrameCacheKey &key, RigExecFrameGeneration token,
-            const RigExecRigPose &result,
+            const RigExecSharedFrame &result,
             const std::shared_ptr<RigExecFrameCache> &cache) {
             if (!time.IsNumeric()) {
                 publicationFailure.store(true, std::memory_order_relaxed);
@@ -3439,22 +3441,23 @@ TestStackFullRangeCursorWarmsEveryFrame(const std::string &examplesDir)
                 publicationFailure.store(true, std::memory_order_relaxed);
                 return;
             }
-            std::shared_ptr<const RigExecRigPose> served;
-            RigExecRigPose comparison;
+            RigExecSharedFrame served;
+            std::vector<std::string> differences;
             const bool found = cache && cache->Lookup(key, &served);
-            if (found)
-                RigExecComparePoses(result, *served, &comparison);
+            const size_t mismatches =
+                found ? RigExecCompareFrames(*result, *served, &differences)
+                      : 0;
             const bool exact = publishedRig == rig && time.IsNumeric() &&
-                               token == generation && result.valid && found &&
-                               served->valid && result.time == time &&
-                               served->time == time &&
-                               comparison.comparisonMismatches == 0 &&
+                               token == generation && result->IsValid() &&
+                               found && served->IsValid() &&
+                               result->GetTime() == time &&
+                               served->GetTime() == time && mismatches == 0 &&
                                std::binary_search(frames.begin(), frames.end(),
                                                   time.GetValue());
             const bool spot = std::find(spots.begin(), spots.end(),
                                         time.GetValue()) != spots.end();
             if (spot)
-                cell.pose = std::make_shared<RigExecRigPose>(result);
+                cell.pose = result;
             const bool encoded = !spot || static_cast<bool>(cell.pose);
             cell.key = key;
             cell.spot = spot;
@@ -3597,11 +3600,11 @@ TestStackFullRangeCursorWarmsEveryFrame(const std::string &examplesDir)
         if (bridge && backgroundPoses.count(frame) == 1) {
             auto &evaluator =
                 const_cast<RigExecRigEvaluator &>(bridge->GetEvaluator());
-            RigExecRigPose comparison;
-            RigExecComparePoses(*backgroundPoses[frame],
-                                evaluator.Evaluate(UsdTimeCode(frame)),
-                                &comparison);
-            CHECK(comparison.comparisonMismatches == 0);
+            std::vector<std::string> differences;
+            CHECK(RigExecCompareFrames(*backgroundPoses[frame],
+                                       *RigExecShareFrame(evaluator.Evaluate(
+                                           UsdTimeCode(frame))),
+                                       &differences) == 0);
         }
         if (!_SameGeometry(warmed[frame], live)) {
             std::printf("warmed-vs-live differs at frame %g\n", frame);
@@ -3868,11 +3871,11 @@ TestCarryOverRekeysCleanEntries()
         }
     }
     CHECK(foundKey);
-    std::shared_ptr<const RigExecRigPose> pose;
+    RigExecSharedFrame pose;
     std::shared_ptr<const void> retained;
     size_t bytes = 0;
     CHECK(cache->Lookup(oldKey, &pose, &retained, &bytes));
-    CHECK(pose->valid && retained);
+    CHECK(pose->IsValid() && retained);
     RigExecEntryProvenance honest;
     CHECK(cache->LookupProvenance(oldKey, &honest));
     CHECK(!honest.clusters.empty());
@@ -3918,7 +3921,7 @@ TestCarryOverRekeysCleanEntries()
     CHECK(foundKey);
     CHECK(newKey.compiledRigSignature == oldKey.compiledRigSignature);
     CHECK(newKey.controlDigest != oldKey.controlDigest);
-    std::shared_ptr<const RigExecRigPose> evicted;
+    RigExecSharedFrame evicted;
     CHECK(!cache->Lookup(oldKey, &evicted));
     RigExecFreshProof proof;
     CHECK(bridge->GetFreshProof(UsdTimeCode(1.0), &proof));

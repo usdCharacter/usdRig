@@ -61,10 +61,10 @@ struct RigExecCacheCall {
 /// the pose through its snapshot path. \p served false means live evaluation.
 struct RigExecCacheServe {
     bool served = false;
-    /// The cached pose, shared with the cache entry. Its time is \p time:
-    /// an entry evaluated at another frame is served as a copy stamped
-    /// for \p time, because guide styling reads the pose's time.
-    std::shared_ptr<const RigExecRigPose> pose;
+    /// The cached generation, shared with the cache entry and read at
+    /// \p time: guide styling reads the generation's time, and an entry may
+    /// have been evaluated at another frame with the same inputs.
+    RigExecSharedFrame frame;
     /// The requested time the pose is served for.
     UsdTimeCode time = UsdTimeCode::Default();
     /// The key the entry was served under.
@@ -192,15 +192,13 @@ public:
     /// The query lookup lane (SnapshotAtTimeWithoutPublishing): the pose
     /// and proof lanes with no profiler scope or lane count, and no
     /// sparse re-key lane -- a query counts a rewritten entry as a miss.
-    /// True with a valid \p pose, timed for the call, on a hit.
-    bool QueryLookup(const RigExecCacheCall &call,
-                     std::shared_ptr<const RigExecRigPose> *pose);
+    /// True with a valid \p frame, timed for the call, on a hit.
+    bool QueryLookup(const RigExecCacheCall &call, RigExecSharedFrame *frame);
 
     /// Memoizes a just-evaluated pose into the frame cache and records its
     /// digest as its time's freshness proof. Sampled after the evaluation,
     /// so the proof names fresh inputs.
-    bool MemoizeLive(const RigExecCacheCall &call,
-                     std::shared_ptr<const RigExecRigPose> pose);
+    bool MemoizeLive(const RigExecCacheCall &call, RigExecSharedFrame frame);
 
     /// Lifetime counters of this rig's frame cache (zeros when empty).
     RigExecFrameCacheStats GetFrameCacheStats() const;
@@ -230,14 +228,14 @@ private:
 
     /// The frame-cache lanes shared by publication and pose queries: the
     /// pose-only proof, the warm-index row, then the sampled proof
-    /// compare. True with \p pose and \p key filled on a hit. With \p
+    /// compare. True with \p frame and \p key filled on a hit. With \p
     /// publishing false it records no profiler scope or lane count;
     /// either way it takes the frame-cache shard and warm-index locks (in
     /// their existing order) and writes nothing to the stage. A miss
     /// fills \p miss with the sample the sparse lane plans on.
     bool _LookupCachedPose(const RigExecCacheCall &call, bool publishing,
-                           std::shared_ptr<const RigExecRigPose> *pose,
-                           RigExecFrameCacheKey *key, _CacheMiss *miss);
+                           RigExecSharedFrame *frame, RigExecFrameCacheKey *key,
+                           _CacheMiss *miss);
 
     /// Serves the call's time from its same-time retained base when the
     /// sparse planner proves the retained pose is still the answer: the
@@ -254,13 +252,12 @@ private:
                          const RigExecFrameCacheKey &key, uint64_t unfolded,
                          RigExecCacheServe *serve);
 
-    /// Completes a servable cached \p pose -- a store hit or a sparse
+    /// Completes a servable cached \p frame -- a store hit or a sparse
     /// serve -- into the typed outcome: the alias record, the served time,
     /// and the shadow-verify/repair request when RIGEXEC_FRAME_CACHE_-
     /// VERIFY stands. Shared by the hit lane and the sparse lane so the
     /// two cannot serve differently.
-    void _CompleteServe(const RigExecCacheCall &call,
-                        std::shared_ptr<const RigExecRigPose> pose,
+    void _CompleteServe(const RigExecCacheCall &call, RigExecSharedFrame frame,
                         const RigExecFrameCacheKey &key,
                         RigExecCacheServe *serve);
 
