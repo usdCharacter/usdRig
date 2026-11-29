@@ -5060,21 +5060,21 @@ struct Step FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_WRITES = 12,
     VT_PREDS = 14,
     VT_SUCCS = 16,
-    VT_ISHEAD = 20,
-    VT_HEADINPUTSLOTS = 22,
-    VT_HEADINPUTREADS = 24,
-    VT_HEADVARYINGLEAVES = 26,
-    VT_HEADALWAYSRUNS = 28,
-    VT_SHADOWEDREADS = 30,
-    VT_VARYINGINPUTS = 34,
-    VT_OVERRIDEINPUTS = 36,
-    VT_CLUSTER = 38,
-    VT_LEVEL = 40,
-    VT_SIZEUNITS = 42,
-    VT_COST = 44,
-    VT_MAXDIAGNOSTICS = 46,
-    VT_DESCRIPTORKEY = 48,
-    VT_SEMANTICPREDECESSORKEYS = 50
+    VT_ISHEAD = 18,
+    VT_HEADINPUTSLOTS = 20,
+    VT_HEADINPUTREADS = 22,
+    VT_HEADVARYINGLEAVES = 24,
+    VT_HEADALWAYSRUNS = 26,
+    VT_SHADOWEDREADS = 28,
+    VT_VARYINGINPUTS = 30,
+    VT_OVERRIDEINPUTS = 32,
+    VT_CLUSTER = 34,
+    VT_LEVEL = 36,
+    VT_SIZEUNITS = 38,
+    VT_COST = 40,
+    VT_MAXDIAGNOSTICS = 42,
+    VT_DESCRIPTORKEY = 44,
+    VT_SEMANTICPREDECESSORKEYS = 46
   };
   rigExec::fb::StepKind kind() const {
     return static_cast<rigExec::fb::StepKind>(GetField<uint8_t>(VT_KIND, 0));
@@ -13940,7 +13940,6 @@ struct RigExecWireRevision : public ::flatbuffers::NativeTable {
   bool finalPhase = false;
   std::vector<rigExec::fb::RigExecWireChunk> chunks{};
   int32_t chunkBase = 0;
-  bool chunked = false;
   int32_t weightObject = -1;
   bool weightOperationDomain = false;
   uint32_t weightFieldTarget = 0;
@@ -13986,22 +13985,21 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_FINALPHASE = 28,
     VT_CHUNKS = 30,
     VT_CHUNKBASE = 32,
-    VT_CHUNKED = 34,
-    VT_WEIGHTOBJECT = 36,
-    VT_WEIGHTOPERATIONDOMAIN = 38,
-    VT_WEIGHTFIELDTARGET = 40,
-    VT_WEIGHTCURRENTPHASE = 42,
-    VT_SHADERDIALS = 44,
-    VT_MESHWORLDINVERSE = 46,
-    VT_DEFAULTWEIGHT = 48,
-    VT_TRANSFORMRECORDS = 50,
-    VT_INFLUENCERECORDS = 52,
-    VT_POINTBINDINGS = 54,
-    VT_WEIGHTFIELD = 60,
-    VT_LEAFSITES = 62,
-    VT_LAYOUTLEAFSITES = 64,
-    VT_RANGEROLE = 66,
-    VT_WHOLEROLE = 68
+    VT_WEIGHTOBJECT = 34,
+    VT_WEIGHTOPERATIONDOMAIN = 36,
+    VT_WEIGHTFIELDTARGET = 38,
+    VT_WEIGHTCURRENTPHASE = 40,
+    VT_SHADERDIALS = 42,
+    VT_MESHWORLDINVERSE = 44,
+    VT_DEFAULTWEIGHT = 46,
+    VT_TRANSFORMRECORDS = 48,
+    VT_INFLUENCERECORDS = 50,
+    VT_POINTBINDINGS = 52,
+    VT_WEIGHTFIELD = 54,
+    VT_LEAFSITES = 56,
+    VT_LAYOUTLEAFSITES = 58,
+    VT_RANGEROLE = 60,
+    VT_WHOLEROLE = 62
   };
   uint32_t moverPath() const {
     return GetField<uint32_t>(VT_MOVERPATH, 0);
@@ -14050,9 +14048,6 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   int32_t chunkBase() const {
     return GetField<int32_t>(VT_CHUNKBASE, 0);
-  }
-  bool chunked() const {
-    return GetField<uint8_t>(VT_CHUNKED, 0) != 0;
   }
   int32_t weightObject() const {
     return GetField<int32_t>(VT_WEIGHTOBJECT, -1);
@@ -14135,7 +14130,6 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyVector(chunks()) &&
            verifier.VerifyVectorOfTables(chunks()) &&
            VerifyField<int32_t>(verifier, VT_CHUNKBASE, 4) &&
-           VerifyField<uint8_t>(verifier, VT_CHUNKED, 1) &&
            VerifyField<int32_t>(verifier, VT_WEIGHTOBJECT, 4) &&
            VerifyField<uint8_t>(verifier, VT_WEIGHTOPERATIONDOMAIN, 1) &&
            VerifyField<uint32_t>(verifier, VT_WEIGHTFIELDTARGET, 4) &&
@@ -14218,9 +14212,6 @@ struct RevisionBuilder {
   void add_chunkBase(int32_t chunkBase) {
     fbb_.AddElement<int32_t>(Revision::VT_CHUNKBASE, chunkBase, 0);
   }
-  void add_chunked(bool chunked) {
-    fbb_.AddElement<uint8_t>(Revision::VT_CHUNKED, static_cast<uint8_t>(chunked), 0);
-  }
   void add_weightObject(int32_t weightObject) {
     fbb_.AddElement<int32_t>(Revision::VT_WEIGHTOBJECT, weightObject, -1);
   }
@@ -14295,7 +14286,6 @@ inline ::flatbuffers::Offset<Revision> CreateRevision(
     bool finalPhase = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Chunk>>> chunks = 0,
     int32_t chunkBase = 0,
-    bool chunked = false,
     int32_t weightObject = -1,
     bool weightOperationDomain = false,
     uint32_t weightFieldTarget = 0,
@@ -14340,7 +14330,6 @@ inline ::flatbuffers::Offset<Revision> CreateRevision(
   builder_.add_rangeRole(rangeRole);
   builder_.add_weightCurrentPhase(weightCurrentPhase);
   builder_.add_weightOperationDomain(weightOperationDomain);
-  builder_.add_chunked(chunked);
   builder_.add_finalPhase(finalPhase);
   builder_.add_op(op);
   return builder_.Finish();
@@ -14368,7 +14357,6 @@ inline ::flatbuffers::Offset<Revision> CreateRevisionDirect(
     bool finalPhase = false,
     const std::vector<::flatbuffers::Offset<rigExec::fb::Chunk>> *chunks = nullptr,
     int32_t chunkBase = 0,
-    bool chunked = false,
     int32_t weightObject = -1,
     bool weightOperationDomain = false,
     uint32_t weightFieldTarget = 0,
@@ -14410,7 +14398,6 @@ inline ::flatbuffers::Offset<Revision> CreateRevisionDirect(
       finalPhase,
       chunks__,
       chunkBase,
-      chunked,
       weightObject,
       weightOperationDomain,
       weightFieldTarget,
@@ -24502,7 +24489,6 @@ inline RigExecWireRevision::RigExecWireRevision(const RigExecWireRevision &o)
         finalPhase(o.finalPhase),
         chunks(o.chunks),
         chunkBase(o.chunkBase),
-        chunked(o.chunked),
         weightObject(o.weightObject),
         weightOperationDomain(o.weightOperationDomain),
         weightFieldTarget(o.weightFieldTarget),
@@ -24536,7 +24522,6 @@ inline RigExecWireRevision &RigExecWireRevision::operator=(RigExecWireRevision o
   std::swap(finalPhase, o.finalPhase);
   std::swap(chunks, o.chunks);
   std::swap(chunkBase, o.chunkBase);
-  std::swap(chunked, o.chunked);
   std::swap(weightObject, o.weightObject);
   std::swap(weightOperationDomain, o.weightOperationDomain);
   std::swap(weightFieldTarget, o.weightFieldTarget);
@@ -24579,7 +24564,6 @@ inline void Revision::UnPackTo(RigExecWireRevision *_o, const ::flatbuffers::res
   { auto _e = finalPhase(); _o->finalPhase = _e; }
   { auto _e = chunks(); if (_e) { _o->chunks.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->chunks[_i] = *std::unique_ptr<rigExec::fb::RigExecWireChunk>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->chunks.resize(0); } }
   { auto _e = chunkBase(); _o->chunkBase = _e; }
-  { auto _e = chunked(); _o->chunked = _e; }
   { auto _e = weightObject(); _o->weightObject = _e; }
   { auto _e = weightOperationDomain(); _o->weightOperationDomain = _e; }
   { auto _e = weightFieldTarget(); _o->weightFieldTarget = _e; }
@@ -24620,7 +24604,6 @@ inline ::flatbuffers::Offset<Revision> Revision::Pack(::flatbuffers::FlatBufferB
   auto _finalPhase = _o->finalPhase;
   auto _chunks = _o->chunks.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Chunk>> (_o->chunks.size(), [](size_t i, _VectorArgs *__va) { return CreateChunk(*__va->__fbb, &(__va->__o->chunks[i]), __va->__rehasher); }, &_va ) : 0;
   auto _chunkBase = _o->chunkBase;
-  auto _chunked = _o->chunked;
   auto _weightObject = _o->weightObject;
   auto _weightOperationDomain = _o->weightOperationDomain;
   auto _weightFieldTarget = _o->weightFieldTarget;
@@ -24653,7 +24636,6 @@ inline ::flatbuffers::Offset<Revision> Revision::Pack(::flatbuffers::FlatBufferB
       _finalPhase,
       _chunks,
       _chunkBase,
-      _chunked,
       _weightObject,
       _weightOperationDomain,
       _weightFieldTarget,
@@ -27920,13 +27902,11 @@ inline const ::flatbuffers::TypeTable *StepTypeTable() {
     { ::flatbuffers::ET_INT, 1, -1 },
     { ::flatbuffers::ET_INT, 1, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_UINT, 1, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 2 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 3 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_INT, 1, -1 },
     { ::flatbuffers::ET_INT, 0, -1 },
@@ -27945,7 +27925,7 @@ inline const ::flatbuffers::TypeTable *StepTypeTable() {
     rigExec::fb::F64TypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 24, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 22, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -28877,7 +28857,6 @@ inline const ::flatbuffers::TypeTable *RevisionTypeTable() {
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 2 },
     { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
@@ -28888,8 +28867,6 @@ inline const ::flatbuffers::TypeTable *RevisionTypeTable() {
     { ::flatbuffers::ET_UINT, 1, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 5 },
     { ::flatbuffers::ET_SEQUENCE, 1, 6 },
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 7 },
     { ::flatbuffers::ET_SEQUENCE, 1, 7 },
@@ -28907,7 +28884,7 @@ inline const ::flatbuffers::TypeTable *RevisionTypeTable() {
     rigExec::fb::ExternalDeclaredInputTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 33, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 30, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }

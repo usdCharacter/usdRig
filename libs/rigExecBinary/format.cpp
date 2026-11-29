@@ -7419,18 +7419,13 @@ private:
                 return _Bad(row + ": chain_revision range of chain " + _N(c) +
                             " does not match its revisions");
             }
-            // A Whole revision of a chain with groups (format 20) owns, past
-            // its chunks, one RevisionOut id per group, which its fuse
-            // publishes; the chain's chunk range holds every id it owns.
+            // A revision owns one RevisionOut id per chunk; the chain's chunk
+            // range holds every id it owns.
             const size_t groups = RigExecFormatChainGroups(_f, c);
             int64_t owned = 0;
             for (size_t r = 0; r < chain.revisions.size(); ++r, ++id) {
                 const fb::RigExecWireRevision &revision = chain.revisions[r];
-                const size_t count =
-                    revision.chunks.size() +
-                    (groups > 0 && !RigExecFormatIsRangeRevision(revision)
-                         ? groups
-                         : 0);
+                const size_t count = revision.chunks.size();
                 if (g.revisionIndex[id].first != int32_t(c) ||
                     g.revisionIndex[id].second != int32_t(r) ||
                     g.revisionChunkCount[id] != int32_t(count) ||
@@ -7794,9 +7789,8 @@ private:
 
     /// \p chain, whose revisions take flat ids from \p firstRevision. Its
     /// base slot is the target's points input, a float3[] slot whose
-    /// default is the base itself. Its Range revisions and, when it has
-    /// any, its Whole keyed skins all cut the chain's one group partition,
-    /// so that a group step for part k reads group k of what came before.
+    /// default is the base itself. Its Range revisions all cut the
+    /// chain's one group partition, so that a group step for part k reads group k of what came before.
     bool _Chain(const fb::RigExecWireChain &chain, const std::string &row,
                 size_t firstRevision)
     {
@@ -7835,8 +7829,7 @@ private:
             }
         }
         // The chain's group partition is its first Range revision's; every
-        // other Range revision and every Whole keyed skin cuts the same
-        // groups.
+        // other one cuts the same groups.
         const fb::RigExecWireRevision *partition = nullptr;
         for (const fb::RigExecWireRevision &revision : chain.revisions) {
             if (RigExecFormatIsRangeRevision(revision)) {
@@ -7846,9 +7839,7 @@ private:
         }
         for (size_t r = 0; partition && r < chain.revisions.size(); ++r) {
             const fb::RigExecWireRevision &revision = chain.revisions[r];
-            if (&revision == partition ||
-                (!RigExecFormatIsKeyedRevision(revision) &&
-                 !RigExecFormatIsRangeRevision(revision))) {
+            if (&revision == partition) {
                 continue;
             }
             bool same = revision.chunks.size() == partition->chunks.size();
@@ -7951,14 +7942,12 @@ private:
         return true;
     }
 
-    /// A main revision's vertex ranges, as the bake cuts them. A chunked
-    /// revision is a skin cut into ranges that tile its points in order, each
-    /// keyed by ascending positions in influence_slots. A Range Skin
-    /// (unchunked with two or more chunks) is keyed the same way, its ranges
-    /// its chain's groups, none empty. Any other unchunked revision has no
-    /// key, a sparse blend's its channels, and is at most one range unless
-    /// it is a Range revision, whose two or more non-empty ranges tile its
-    /// chain's points from 0, one group each.
+    /// A main revision's vertex ranges, as the bake cuts them. A Range Skin
+    /// keys each range by ascending positions in influence_slots, its ranges
+    /// its chain's groups, none empty. Any other revision has no key, a
+    /// sparse blend's its channels, and is at most one range unless it is a
+    /// Range revision, whose two or more non-empty ranges tile its chain's
+    /// points from 0, one group each.
     bool _Chunks(const fb::RigExecWireRevision &r, const std::string &row)
     {
         const bool keyed = RigExecFormatIsKeyedRevision(r);
@@ -7973,7 +7962,7 @@ private:
             if (ranges && !RigExecFormatIsRangeOp(r.op) &&
                 !RigExecFormatRunsAsOps(r)) {
                 return _Bad(row + ": " + _N(r.chunks.size()) +
-                            " chunks, but not chunked");
+                            " chunks on an op with no ranges");
             }
             for (size_t k = 0; k < r.chunks.size(); ++k) {
                 if (blendGroups) {
@@ -8002,7 +7991,7 @@ private:
                                     ": blend key differs from sample support");
                 } else if (!r.chunks[k].key.empty()) {
                     return _Bad(_At(row, "chunks", long(k)) +
-                                ": a key on an unchunked revision");
+                                ": a key on an unkeyed revision");
                 }
             }
             if (!ranges) {
@@ -8025,12 +8014,8 @@ private:
             }
             return true;
         }
-        if (r.chunks.size() < (ranges ? 1u : 2u)) {
-            return _Bad(row + ": chunked with " + _N(r.chunks.size()) +
-                        " chunk(s)");
-        }
-        if (r.op != uint8_t(fb::RevisionOp::Skin)) {
-            return _Bad(row + ": chunked, but not a skin");
+        if (r.chunks.empty()) {
+            return _Bad(row + ": a keyed skin with no chunk");
         }
         const size_t influences = r.influenceSlots.size();
         uint64_t at = 0;
@@ -9463,11 +9448,6 @@ RigExecFormatGroupWriters(const fb::RigExecWireFile &file, size_t chain,
     const size_t count = revisions.size();
     written->assign(count, std::vector<char>(groups, 0));
     enteringWriter->assign(count, std::vector<int>(groups, -1));
-    for (size_t r = 0; r < count; ++r) {
-        if (!RigExecFormatIsRangeRevision(revisions[r])) {
-            (*written)[r].assign(groups, 1);
-        }
-    }
     // The chain's revisions take flat ids from its chain_revision_begin.
     // Range-checked, so an unvalidated file only yields fewer written parts.
     if (chain < g.chainRevisionBegin.size() &&

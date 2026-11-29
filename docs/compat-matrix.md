@@ -101,7 +101,7 @@ in usdRig history.
 | 64 | 2026-11-27 | pose commits fed their candidates node to node by the solver, single-chain IK and harmonics op nodes; the commit candidates lookup retired |
 | 68 | 2026-11-27 | the remaining step 10 families as op nodes, first default-space ladders as LadderCompose op nodes (the LadderCompose step retired) and a pose interpolator node storing its status |
 | 69 | 2026-11-29 | the executor flip's format: the retired solver, pose interpolator and weight object fields are gone |
-| 70 | 2026-11-29 | a file holds op steps only, numbered densely: step kinds `OpNode` 0 to `OpChainTail` 3, slot domains 0 to 36 (`CommitDelta`, `CommitStaging`, `Snapshots` and `SkinTopology` gone), op lookup sources 0 to 40, op output targets 0 to 47 and revision reads 0 to 60; **the only version a reader opens** |
+| 70 | 2026-11-29 | a file holds op steps only, numbered densely: step kinds `OpNode` 0 to `OpChainTail` 3, slot domains 0 to 36 (`CommitDelta`, `CommitStaging`, `Snapshots` and `SkinTopology` gone), op lookup sources 0 to 40, op output targets 0 to 47 and revision reads 0 to 60; `Revision.chunked` and the deprecated step and revision fields gone, and every revision runs as op chain members; **the only version a reader opens** |
 
 Versions 6 and 11–16 never appeared on `main`. Files written before version 70
 are outside every current reader: bake them again.

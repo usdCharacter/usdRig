@@ -2653,7 +2653,7 @@ TestGroupChainRolesAndCutoff()
     // Dual reads its layout per frame: a whole skin op member.
     const fb::RigExecWireRevision &dual = *revisionOf[movers + "Dual"];
     CHECK(RigExecFormatIsRangeRevision(dual) && dual.wholeRole &&
-          !dual.chunked && dual.chunks.size() == 8);
+          dual.chunks.size() == 8);
     {
         bool role = false, own = false;
         CHECK(player->GetRangeRoleForTesting(movers + "Dual", &role, &own) &&
@@ -3340,70 +3340,6 @@ _SparseSkinStage(const char *method, bool negative)
 }
 
 static UsdStageRefPtr _TwoKeySkinStage();
-
-// The layout rule the format and playback share
-// (RigExecFormatSkinLayoutValidates) against the evaluator's own
-// (RigExecBuildSkinTopology), layout by layout: valid rows, a -0 weight and
-// no rows pass; element sizes 0 and -1, unequal lengths, ragged rows, no
-// influences, an index below 0 or at the influence count, and NaN, inf and
-// negative weights fail. The point count is the rows of an element size of
-// at least 1, else 0.
-static void
-TestSharedLayoutRule()
-{
-    const float nan = std::numeric_limits<float>::quiet_NaN();
-    const float inf = std::numeric_limits<float>::infinity();
-    struct Layout {
-        const char *name;
-        std::vector<int> indices;
-        std::vector<float> weights;
-        int elementSize;
-        size_t influences;
-    };
-    const Layout layouts[] = {
-        {"valid", {0, 1, 1, 0}, {0.5f, 0.5f, 1.0f, 0.0f}, 2, 2},
-        {"-0 weight", {0, 1}, {-0.0f, 1.0f}, 2, 2},
-        {"no rows", {}, {}, 2, 2},
-        {"element size 0", {}, {}, 0, 2},
-        {"element size 0 with entries", {0}, {1.0f}, 0, 2},
-        {"element size -1", {0, 1}, {0.5f, 0.5f}, -1, 2},
-        {"unequal lengths", {0, 1}, {1.0f}, 1, 2},
-        {"ragged", {0, 1, 0}, {1.0f, 0.0f, 0.0f}, 2, 2},
-        {"zero influences", {0, 0}, {1.0f, 0.0f}, 2, 0},
-        {"no rows, no influences", {}, {}, 2, 0},
-        {"index -1", {-1, 0}, {0.5f, 0.5f}, 2, 2},
-        {"index at the influence count", {2, 0}, {0.5f, 0.5f}, 2, 2},
-        {"NaN weight", {0, 1}, {nan, 0.5f}, 2, 2},
-        {"inf weight", {0, 1}, {inf, 0.5f}, 2, 2},
-        {"-1e-30 weight", {0, 1}, {-1e-30f, 0.5f}, 2, 2},
-    };
-    size_t passing = 0;
-    for (const Layout &layout : layouts) {
-        RigExecSkinTopology built;
-        RigExecBuildSkinTopology(TfSpan<const int>(layout.indices),
-                                 TfSpan<const float>(layout.weights),
-                                 layout.elementSize, layout.influences, &built);
-        const bool shared = RigExecFormatSkinLayoutValidates(
-            layout.indices.data(), layout.indices.size(), layout.weights.data(),
-            layout.weights.size(), layout.elementSize, layout.influences);
-        CHECK(shared == built.validated);
-        const bool rows =
-            layout.elementSize >= 1 &&
-            layout.indices.size() == layout.weights.size() &&
-            layout.indices.size() % size_t(layout.elementSize) == 0;
-        CHECK(built.pointCount ==
-              (rows ? layout.indices.size() / size_t(layout.elementSize) : 0));
-        if (shared != built.validated) {
-            std::printf("shared layout rule, %s: format %d, evaluator %d\n",
-                        layout.name, int(shared), int(built.validated));
-        }
-        passing += shared ? 1 : 0;
-    }
-    std::printf("shared layout rule: %zu layouts, %zu passing, every one as "
-                "the evaluator judges it\n",
-                sizeof(layouts) / sizeof(layouts[0]), passing);
-    CHECK(passing == 3);
-}
 
 // A reader of \p bytes that ran once, at its defaults.
 static std::unique_ptr<RigExecRuntimeReader>
@@ -5262,7 +5198,6 @@ main(int argc, char **argv)
     TestEmptyPlaneAxis();
     TestAnimatedStaticPointsReported();
     TestComputedOpenRefusals();
-    TestSharedLayoutRule();
     TestPathReadsFixture();
     TestPoseDrivenBlendWeights();
     TestBlendActivationDrag();

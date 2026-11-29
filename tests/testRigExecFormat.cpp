@@ -2111,11 +2111,6 @@ TestValidationSmoke()
         f.geometry->chains[0].derived[0].revision->defaultWeight =
             _In(InputTag::Float, ReadMode::Resolved);
     });
-    expect("chunked with one chunk", "chunked with 1 chunk(s)", [](F &f) {
-        f.geometry->chains[0].revisions[0].chunked = true;
-        f.geometry->chains[0].revisions[0].chunks.resize(1);
-        f.geometry->revisionChunkCount = {1};
-    });
     // Weight objects.
     expect("weight dependency out of range", "base", [](F &f) {
         f.geometry->weightObjects[0].base =

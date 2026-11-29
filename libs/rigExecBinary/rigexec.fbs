@@ -415,7 +415,6 @@ table Step {
   writes: [SlotRange];
   preds: [int];
   succs: [int];
-  is_source: bool (deprecated);
   is_head: bool;
   /// Full internal slot IDs consulted by the head memo.
   head_input_slots: [uint];
@@ -424,7 +423,6 @@ table Step {
   head_always_runs: bool;
   /// (PropertyResult version, phased-consumer index), for shadow gating.
   shadowed_reads: [IntPair];
-  external_reads: bool (deprecated);
   varying_inputs: bool;
   /// Override numbers.
   override_inputs: [int];
@@ -1183,22 +1181,14 @@ table Revision {
   constraint_delta: int = -1;
   driver_frames_solver: int = -1;
   final_phase: bool;
-  // One range per step: a whole revision has one; a chunked skin keys
-  // each range by its influences. An unchunked revision with two or more
-  // is a Range revision (format 20): a Matrix, Wire, Lattice, BlendShape or
-  // classicLinear Skin revision whose ranges are its chain's vertex groups,
-  // unkeyed except on a Skin, whose range g carries group g's influence
-  // key, or a format-29 sparse BlendShape, whose key names blend channels;
-  // its op chain writes group g exactly when a member stores part g
-  // (the others are gated). In a chain with a Range revision every other
-  // revision is Whole: a keyed skin's ranges are the same groups, and
-  // revision_chunk_count adds one published group per group.
+  // One range per vertex group of the chain: a revision with two or more
+  // (or range_role) is a Range revision whose ranges are its chain's
+  // vertex groups, unkeyed except on a Skin, whose range g carries group
+  // g's influence key, or a sparse BlendShape, whose key names blend
+  // channels; its op chain writes group g exactly when a member stores
+  // part g (the others are gated).
   chunks: [Chunk] (native_inline);
   chunk_base: int;
-  // A skin partition keyed by influences (Legacy, or Whole in a chain with
-  // groups); false for a whole revision or a Range revision, a Range Skin
-  // included.
-  chunked: bool;
   weight_object: int = -1;
   weight_operation_domain: bool;
   weight_field_target: uint;
@@ -1220,8 +1210,6 @@ table Revision {
   influence_records: [UintList] (native_inline);
   /// One per binding.phase_inputs entry, in its order.
   point_bindings: [PointsBinding] (native_inline);
-  joint_indices_slot: int = -1 (deprecated);
-  joint_weights_slot: int = -1 (deprecated);
   weight_field: int = -1;
   /// Declaration-order owning consumer leaves; sampled raw fallback and exact typed route.
   leaf_sites: [ExternalDeclaredInput] (native_inline);

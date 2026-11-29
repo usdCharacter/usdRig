@@ -1645,13 +1645,9 @@ RrGeometrySizeScratch(RrProgram *program, std::string *error)
                 chunk.key = wire.chunks[k].key;
             }
             // The first revision naming a slot owns it, as a scan in chain
-            // and revision order would find it (revision_chunk_count).
-            size_t slots = wire.chunks.size();
-            if (id < geo.revisionChunkCount.size() &&
-                geo.revisionChunkCount[id] > 0) {
-                slots = std::max(slots, size_t(geo.revisionChunkCount[id]));
-            }
-            for (size_t k = 0; wire.chunkBase >= 0 && k < slots; ++k) {
+            // and revision order would find it.
+            for (size_t k = 0; wire.chunkBase >= 0 && k < wire.chunks.size();
+                 ++k) {
                 const size_t slot = size_t(wire.chunkBase) + k;
                 if (slot >= scratch->chunkOwner.size()) {
                     scratch->chunkOwner.resize(slot + 1, {-1, -1});

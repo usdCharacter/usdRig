@@ -2472,7 +2472,7 @@ TestRangeChainBake()
             revisionAt(f, 1).chunks[1].key = {0};
             return true;
         },
-        "chunks[1]: a key on an unchunked revision");
+        "chunks[1]: a key on an unkeyed revision");
     refuse(
         "a gap",
         [&](fb::RigExecWireFile &f) {
@@ -2495,7 +2495,7 @@ TestRangeChainBake()
             revisionAt(f, 1).op = uint8_t(fb::RevisionOp::VolumeCorrect);
             return true;
         },
-        std::to_string(ranges) + " chunks, but not chunked");
+        std::to_string(ranges) + " chunks on an op with no ranges");
     refuse(
         "a group step missing the previous revision's group",
         [&](fb::RigExecWireFile &f) {
@@ -3304,11 +3304,11 @@ TestGroupRolesBake()
     CHECK(!written.empty() && written.size() < groups);
     CHECK(_ChunkParts(*file, c, at.gated) == written);
 
-    // The Range skin: unchunked, its chunks the groups, keyed.
+    // The Range skin: its chunks the groups, keyed.
     const fb::RigExecWireRevision &linear = chain.revisions[size_t(at.linear)];
     CHECK(native[size_t(at.linear)].role == RigExecBakedRevisionRole::Range);
     CHECK(linear.op == uint8_t(fb::RevisionOp::Skin));
-    CHECK(!linear.chunked && RigExecFormatIsRangeRevision(linear));
+    CHECK(RigExecFormatIsRangeRevision(linear));
     CHECK(RigExecFormatIsKeyedRevision(linear));
     CHECK(onBounds(linear));
     CHECK(_RevisionChunkCount(*file, c, at.linear) == groups);
@@ -3318,7 +3318,7 @@ TestGroupRolesBake()
     const fb::RigExecWireRevision &dual = chain.revisions[size_t(at.dual)];
     CHECK(native[size_t(at.dual)].role == RigExecBakedRevisionRole::Range);
     CHECK(dual.op == uint8_t(fb::RevisionOp::Skin));
-    CHECK(!dual.chunked && RigExecFormatIsRangeRevision(dual));
+    CHECK(RigExecFormatIsRangeRevision(dual));
     CHECK(RigExecFormatIsKeyedRevision(dual));
     CHECK(onBounds(dual));
     CHECK(_RevisionChunkCount(*file, c, at.dual) == groups);
@@ -3530,8 +3530,7 @@ TestExportKeepSetBake()
             const size_t c = size_t(at.chain);
             const fb::RigExecWireRevision &skin =
                 file->geometry->chains[c].revisions[size_t(at.linear)];
-            CHECK(RigExecFormatIsRangeRevision(skin) && skin.wholeRole &&
-                  !skin.chunked);
+            CHECK(RigExecFormatIsRangeRevision(skin) && skin.wholeRole);
             CHECK(_ListsInput(*file, method));
             CHECK(_ListsInput(*file, linearAt + "rigExec:elementSize"));
             CHECK(_ListsInput(*file, linearAt + "rigExec:jointIndices"));
@@ -3577,7 +3576,7 @@ TestExportKeepSetBake()
             CHECK(_ChunkParts(*file, c, at.gated) == every);
             const fb::RigExecWireRevision &skin =
                 chain.revisions[size_t(at.linear)];
-            CHECK(!skin.chunked && RigExecFormatIsRangeRevision(skin));
+            CHECK(RigExecFormatIsRangeRevision(skin));
             CHECK(_HoldsConstant(*file, method));
             std::printf("presentation keep-set bake: the mover is ungated "
                         "and its weight's default listed\n");

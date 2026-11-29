@@ -2454,8 +2454,6 @@ _BinaryCompareRevision(
         _BinaryCheckEqual(live.chunks[i].key, wire.chunks[i].key);
     }
     CHECK(int64_t(live.chunkBase) == int64_t(wire.chunkBase));
-    // A Range skin's keyed chunks are unchunked in the file.
-    CHECK(!wire.chunked);
     CHECK(int64_t(live.weightObject) == int64_t(wire.weightObject));
     CHECK(live.weightOperationDomain == wire.weightOperationDomain);
     CHECK(live.weightFieldTarget.GetString() ==

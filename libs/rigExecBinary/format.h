@@ -520,13 +520,13 @@ const char *const *RigExecFormatExtendedSettingNames(uint8_t op, size_t *count);
 /// target). True for every other op.
 bool RigExecFormatExtendedInfluencesValid(uint8_t op, size_t influences);
 
-/// A Range revision (formats 19 and 20): unchunked with two or more chunks,
-/// which are its chain's group partition. Keys are empty except on a Range
-/// Skin (format 20), or a sparse BlendShape's channel key (format 29).
+/// A Range revision: one with range_role or two or more chunks, which are its
+/// chain's group partition. Keys are empty except on a Range Skin, or a
+/// sparse BlendShape's channel key.
 inline bool
 RigExecFormatIsRangeRevision(const fb::RigExecWireRevision &r)
 {
-    return !r.chunked && (r.rangeRole || r.chunks.size() >= 2);
+    return r.rangeRole || r.chunks.size() >= 2;
 }
 
 /// Whether \p r runs as op chain members: a Range Matrix, Smooth, DeltaMush,
@@ -579,25 +579,21 @@ RigExecFormatIsRangeOp(uint8_t op)
            op == uint8_t(fb::RevisionOp::Ribbon);
 }
 
-/// Whether \p r's chunks carry influence keys: a chunked skin (Legacy, or
-/// Whole in a chain with groups) or a Range Skin.
+/// Whether \p r's chunks carry influence keys: a Range Skin.
 inline bool
 RigExecFormatIsKeyedRevision(const fb::RigExecWireRevision &r)
 {
-    return r.chunked || (RigExecFormatIsRangeRevision(r) &&
-                         r.op == uint8_t(fb::RevisionOp::Skin) && !r.wholeRole);
+    return RigExecFormatIsRangeRevision(r) &&
+           r.op == uint8_t(fb::RevisionOp::Skin) && !r.wholeRole;
 }
 
-/// A chain's group count in format 20: the chunk count of its first Range
-/// revision (all Range revisions share the bounds), or 0 when it has none
-/// (every revision Legacy). A revision of a chain with groups that is not
-/// Range is Whole: its fuse writes RevisionOut[chunk_base + chunks.size(),
-/// + groups).
+/// A chain's group count: the chunk count of its first Range revision (all
+/// Range revisions share the bounds), or 0 when it has none.
 size_t RigExecFormatChainGroups(const fb::RigExecWireFile &file, size_t chain);
 
-/// Format 20 group writers of chain \p chain, from its revisions and the
-/// file's RevisionChunk steps: (*written)[r][g] whether revision r writes
-/// group g (Range: a step for part g; Whole: always; Legacy: never), and
+/// Group writers of chain \p chain, from its revisions and the op chains'
+/// ChainGroup outputs: (*written)[r][g] whether revision r writes group g,
+/// and
 /// (*enteringWriter)[r][g] the chain index of the last earlier revision that
 /// writes g, or -1 (the base). Empty when the chain has no groups. The
 /// validator and runtime Open share it.
@@ -617,18 +613,16 @@ RigExecFormatIsArrayTag(fb::InputTag tag)
 inline constexpr char RigExecFormatIdentifier[] = "REXB";
 
 /// Every rule a file must satisfy that the file alone can decide: path tree
-/// and pools, value and slot typing (array values' pools and stored
-/// layouts among them), every read's walk (no scalar read walks an array
-/// slot, an array read walks slots of its own tag), constant and override
-/// number, table shapes and indices, step and cone ranges, skin topologies
-/// and the layout, chains with groups (their partitions, group steps'
-/// reads and writes, and the private constants their Range skins, Range
-/// lattices and gates rest on), chain base, painted and oracle slots, path
-/// reads, property chains, external movers, the extended deformer settings
-/// of its format version (none in format 20; each op's frame provider
-/// count in 21) and the nested presentation (bounded like Open's buffer,
-/// then verified with its REXP identifier). Any readable format version
-/// validates. False with a reason naming the table, index and field.
+/// and pools, value and slot typing (array values' pools among them), every
+/// read's walk (no scalar read walks an array slot, an array read walks slots
+/// of its own tag), constant and override number, table shapes and indices,
+/// step and cone ranges, the op graph (its nodes, lookups, host outputs and
+/// range chains), chains with groups (their partitions and the reads and
+/// writes of their op steps), chain base, painted and oracle slots, path
+/// reads, property chains, each op's extended deformer settings and frame
+/// provider count, and the nested presentation (bounded like Open's buffer,
+/// then verified with its REXP identifier). False with a reason naming the
+/// table, index and field.
 bool RigExecFormatValidate(const fb::RigExecWireFile &file, std::string *error);
 
 /// Decodes \p bytes: refuses a buffer shorter than 8 bytes, the old REXB
@@ -669,50 +663,6 @@ std::string RigExecFormatPathText(const fb::RigExecWireFile &file, uint32_t id);
 /// kind and the object's number.
 std::string RigExecFormatStepLabel(const fb::RigExecWireFile &file,
                                    size_t step);
-
-/// The evaluator's shape rule for a skin layout (RigExecBuildSkinTopology):
-/// \p indexCount indices and \p weightCount weights are rows of an
-/// \p elementSize of at least 1, over at least one influence.
-inline bool
-RigExecFormatSkinShapeValidates(size_t indexCount, size_t weightCount,
-                                int32_t elementSize, uint64_t influenceCount)
-{
-    return elementSize >= 1 && indexCount == weightCount &&
-           indexCount % size_t(elementSize) == 0 && influenceCount >= 1;
-}
-
-/// The evaluator's entry rule: \p index names one of \p influenceCount
-/// influences, and \p weight is finite and not negative (-0 passes).
-inline bool
-RigExecFormatSkinEntryValidates(int32_t index, float weight,
-                                uint64_t influenceCount)
-{
-    return index >= 0 && uint64_t(index) < influenceCount &&
-           std::isfinite(weight) && !(weight < 0.0f);
-}
-
-/// Whether the evaluator validates the dense skin layout \p indices x
-/// \p weights at \p elementSize over \p influenceCount influences: the
-/// shape rule, then the entry rule on every entry. Exactly
-/// RigExecBuildSkinTopology's `validated`; the validator holds a stored
-/// layout's flag to it, and playback computes it for a layout it builds.
-inline bool
-RigExecFormatSkinLayoutValidates(const int32_t *indices, size_t indexCount,
-                                 const float *weights, size_t weightCount,
-                                 int32_t elementSize, uint64_t influenceCount)
-{
-    if (!RigExecFormatSkinShapeValidates(indexCount, weightCount, elementSize,
-                                         influenceCount)) {
-        return false;
-    }
-    for (size_t k = 0; k < indexCount; ++k) {
-        if (!RigExecFormatSkinEntryValidates(indices[k], weights[k],
-                                             influenceCount)) {
-            return false;
-        }
-    }
-    return true;
-}
 
 } // namespace rigExec
 
