@@ -492,12 +492,12 @@ TestARestSpaceConnectedToAComputedSpaceHasAProducer(
     bool produced = false;
     for (size_t rest = 0; rest < B.steps.size(); ++rest)
         if (RigExecBakedIdentityOf(B, B.steps[rest]).kind ==
-                RigExecBakedStepKind::RestCompose &&
+                RigExecBakedOpOriginKind::RestCompose &&
             contains(B.steps[rest].writes, RigExecBakedSlotDomain::Rest,
                      uint32_t(slot->second)))
             for (size_t sourceOp = 0; sourceOp < B.steps.size(); ++sourceOp)
                 if (RigExecBakedIdentityOf(B, B.steps[sourceOp]).kind ==
-                    RigExecBakedStepKind::SpaceExpression)
+                    RigExecBakedOpOriginKind::SpaceExpression)
                     for (const auto &write : B.steps[sourceOp].writes)
                         if (write.domain == RigExecBakedSlotDomain::SpaceValue)
                             for (uint32_t value = write.begin;

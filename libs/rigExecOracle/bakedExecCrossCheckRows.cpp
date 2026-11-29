@@ -16,7 +16,7 @@
 namespace rigExec {
 namespace {
 using B = RigExecBakedProgramImpl;
-using Kind = RigExecBakedStepKind;
+using Kind = RigExecBakedOpOriginKind;
 using Input = RigExecExecCheckInput;
 // Constructed before any worker can enter a capture callback.
 const std::map<std::string, TfToken, std::less<>> _tokens = [] {
@@ -167,7 +167,7 @@ KindName(Kind kind)
     case Kind::FrameMatrix:
     case Kind::VolumePlacements:
     case Kind::WeightPacket:
-        return RigExecBakedStepKindName(kind);
+        return RigExecBakedOpOriginKindName(kind);
     default:
         return RigExecExecCheckSkipText::noEquivalent;
     }
@@ -944,7 +944,7 @@ RigExecBakedExecCheckRows::Build(const B &b, std::string *error,
                     if (!add(
                             b.paths[size_t(s)],
                             SchemaComputationText::computeRestFrame, s,
-                            bakedStep.kind != Kind::OpNode,
+                            bakedStep.kind != RigExecBakedStepKind::OpNode,
                             [s](const B &p) { return RestInputs(p, s); },
                             [s](const B &p) {
                                 return VtValue(p.restFrames[size_t(s)]);
@@ -954,7 +954,7 @@ RigExecBakedExecCheckRows::Build(const B &b, std::string *error,
                     if (!add(
                             b.paths[size_t(s)],
                             SchemaComputationText::computedDefaultSpace, s,
-                            bakedStep.kind != Kind::OpNode,
+                            bakedStep.kind != RigExecBakedStepKind::OpNode,
                             [s](const B &p) { return LadderInputs(p, s); },
                             [s](const B &p) {
                                 return VtValue(p.selfD[size_t(s)]);
@@ -1183,11 +1183,9 @@ RigExecBakedExecCheckRows::Build(const B &b, std::string *error,
                                            nullptr))
                 d.key += " target " +
                          b.propertyChains[propertyChain].target.GetString();
-            if (step.kind == Kind::RevisionStatic ||
-                step.kind == Kind::RevisionChunk ||
-                step.kind == Kind::RevisionFuse ||
-                step.kind == Kind::InfluenceFold) {
-                const auto &id = b.revisionIndex[size_t(step.object)];
+            if (const int named = RigExecBakedRevisionOfOpStep(b, bakedStep);
+                named >= 0) {
+                const auto &id = b.revisionIndex[size_t(named)];
                 d.key +=
                     " target " + b.chains[size_t(id.first)].target.GetString();
             }
@@ -1226,7 +1224,7 @@ RigExecBakedExecCheckRows::Build(const B &b, std::string *error,
                         return true;
                     RigExecExecCheckDescriptor d;
                     d.key = key;
-                    d.kind = uint32_t(Kind::RevisionStatic);
+                    d.kind = uint32_t(Kind::OpChainHead);
                     d.skipOnly = true;
                     return rows->Add(
                         std::move(d),

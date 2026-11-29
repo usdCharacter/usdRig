@@ -2289,7 +2289,7 @@ VolumePlacementsClusters(const RigExecBakedProgramImpl &B)
     std::vector<int> clusters;
     for (const RigExecBakedStep &step : B.steps) {
         if (RigExecBakedIdentityOf(B, step).kind ==
-            RigExecBakedStepKind::VolumePlacements) {
+            RigExecBakedOpOriginKind::VolumePlacements) {
             clusters.push_back(step.cluster);
         }
     }
@@ -2340,7 +2340,7 @@ CheckFrozenWeightFramesMatchLive(RigExecRigEvaluator *evaluator,
     std::set<size_t> placementSteps;
     for (size_t i = 0; i < B.steps.size(); ++i)
         if (RigExecBakedIdentityOf(B, B.steps[i]).kind ==
-            RigExecBakedStepKind::VolumePlacements)
+            RigExecBakedOpOriginKind::VolumePlacements)
             placementSteps.insert(i);
     CHECK(!placementSteps.empty());
     for (int repeat = 0; repeat < 2; ++repeat) {
@@ -2380,13 +2380,13 @@ TestFrozenSpaceMatrixOpsMatchLive(const std::string &examplesDir)
         *evaluator.GetBakedProgram());
     std::set<size_t> matrixSteps, recordSteps;
     for (size_t i = 0; i < B.steps.size(); ++i) {
-        const RigExecBakedStepKind kind =
+        const RigExecBakedOpOriginKind kind =
             RigExecBakedIdentityOf(B, B.steps[i]).kind;
-        if (kind == RigExecBakedStepKind::ProviderMatrix ||
-            kind == RigExecBakedStepKind::FrameMatrix) {
+        if (kind == RigExecBakedOpOriginKind::ProviderMatrix ||
+            kind == RigExecBakedOpOriginKind::FrameMatrix) {
             CHECK(B.steps[i].kind == RigExecBakedStepKind::OpNode);
-            (kind == RigExecBakedStepKind::ProviderMatrix ? matrixSteps
-                                                          : recordSteps)
+            (kind == RigExecBakedOpOriginKind::ProviderMatrix ? matrixSteps
+                                                              : recordSteps)
                 .insert(i);
         }
     }
@@ -2461,7 +2461,7 @@ TestFrozenProviderOpsMatchLive(const std::string &examplesDir)
         if (RigExecBakedProviderOpOf(B, B.steps[i]) >= 0) {
             CHECK(B.steps[i].kind == RigExecBakedStepKind::OpNode);
             CHECK(RigExecBakedIdentityOf(B, B.steps[i]).kind ==
-                  RigExecBakedStepKind::SpaceExpression);
+                  RigExecBakedOpOriginKind::SpaceExpression);
             opSteps.insert(i);
         }
     CHECK(!opSteps.empty());
@@ -2526,7 +2526,7 @@ TestFrozenProviderAnswersMatchLive(const std::string &examplesDir)
         if (B.steps[i].kind == RigExecBakedStepKind::OpNode &&
             RigExecBakedProviderOpOf(B, B.steps[i]) < 0 &&
             RigExecBakedIdentityOf(B, B.steps[i]).kind ==
-                RigExecBakedStepKind::SpaceExpression)
+                RigExecBakedOpOriginKind::SpaceExpression)
             answerSteps.insert(i);
     CHECK(!answerSteps.empty());
     std::shared_ptr<const RigExecFrozenProgram> frozen;
@@ -2598,7 +2598,7 @@ TestFrozenWeightPacketOpsMatchLive(const std::string &examplesDir)
     std::set<size_t> packetSteps;
     for (size_t i = 0; i < B.steps.size(); ++i)
         if (RigExecBakedIdentityOf(B, B.steps[i]).kind ==
-            RigExecBakedStepKind::WeightPacket) {
+            RigExecBakedOpOriginKind::WeightPacket) {
             CHECK(B.steps[i].kind == RigExecBakedStepKind::OpNode);
             packetSteps.insert(i);
         }
@@ -2695,7 +2695,7 @@ TestFrozenPoseCommitOpsMatchLive(const std::string &examplesDir)
     std::set<size_t> commitSteps;
     for (size_t i = 0; i < B.steps.size(); ++i)
         if (RigExecBakedIdentityOf(B, B.steps[i]).kind ==
-            RigExecBakedStepKind::SolverCommit) {
+            RigExecBakedOpOriginKind::SolverCommit) {
             CHECK(B.steps[i].kind == RigExecBakedStepKind::OpNode);
             commitSteps.insert(i);
         }
@@ -2793,7 +2793,7 @@ TestFrozenConstraintOpsMatchLive(const std::string &examplesDir)
         std::set<size_t> constraintSteps;
         for (size_t i = 0; i < B.steps.size(); ++i)
             if (RigExecBakedIdentityOf(B, B.steps[i]).kind ==
-                RigExecBakedStepKind::Constraint) {
+                RigExecBakedOpOriginKind::Constraint) {
                 CHECK(B.steps[i].kind == RigExecBakedStepKind::OpNode);
                 constraintSteps.insert(i);
             }
@@ -2922,7 +2922,7 @@ TestFrozenSolverOpsMatchLive(const std::string &examplesDir)
             CHECK(B.steps[i].kind == RigExecBakedStepKind::OpNode);
             kinds.insert(B.solvers[size_t(solver)].type.GetString());
             if (RigExecBakedIdentityOf(B, B.steps[i]).kind ==
-                RigExecBakedStepKind::Solve)
+                RigExecBakedOpOriginKind::Solve)
                 solverSteps.insert(i);
         }
         CHECK(!solverSteps.empty());
@@ -3009,12 +3009,13 @@ TestFrozenComposeOpsMatchLive(const std::string &examplesDir)
         *evaluator.GetBakedProgram());
     size_t interpolators = 0, rests = 0, ladders = 0;
     for (const RigExecBakedStep &step : B.steps) {
-        const RigExecBakedStepKind kind = RigExecBakedIdentityOf(B, step).kind;
-        interpolators += kind == RigExecBakedStepKind::PoseInterpolator &&
+        const RigExecBakedOpOriginKind kind =
+            RigExecBakedIdentityOf(B, step).kind;
+        interpolators += kind == RigExecBakedOpOriginKind::PoseInterpolator &&
                          step.kind == RigExecBakedStepKind::OpNode;
-        rests += kind == RigExecBakedStepKind::RestCompose &&
+        rests += kind == RigExecBakedOpOriginKind::RestCompose &&
                  step.kind == RigExecBakedStepKind::OpNode;
-        ladders += kind == RigExecBakedStepKind::LadderCompose &&
+        ladders += kind == RigExecBakedOpOriginKind::LadderCompose &&
                    step.kind == RigExecBakedStepKind::OpNode;
     }
     CHECK(interpolators > 0 && rests > 0 && ladders > 0);
@@ -3237,7 +3238,7 @@ def Xform "Asset"
     for (size_t i = 0; i < B.steps.size(); ++i) {
         const auto &step = B.steps[i];
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-        if (id.kind != RigExecBakedStepKind::VolumePlacements ||
+        if (id.kind != RigExecBakedOpOriginKind::VolumePlacements ||
             id.object != guideSlot->second)
             continue;
         CHECK(placementSteps.insert(i).second);
@@ -7244,10 +7245,6 @@ TestWeightedOpMatrixClone()
                     uint8_t(rigExec::eval::OpLookupSource::RevisionLeaf) &&
                 lookup.read == uint8_t(rigExec::eval::OpRevisionRead::Radial);
     CHECK(blends == 2);
-    CHECK(std::none_of(
-        B.steps.begin(), B.steps.end(), [](const RigExecBakedStep &step) {
-            return step.kind == RigExecBakedStepKind::RevisionChunk;
-        }));
     const auto rest = evaluator.Evaluate(UsdTimeCode(1));
     CHECK(rest.valid);
     RigExecCancellationSource cancellation;
@@ -7406,10 +7403,6 @@ TestWeightedOpSmoothClone()
         }
     CHECK(smooths == 2 && revisions == 4);
     CHECK(B.opProgram && B.opProgram->layout.chains.size() < revisions);
-    CHECK(std::none_of(
-        B.steps.begin(), B.steps.end(), [](const RigExecBakedStep &step) {
-            return step.kind == RigExecBakedStepKind::RevisionChunk;
-        }));
     rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
     const auto rest = evaluator.Evaluate(UsdTimeCode(1));
     CHECK(rest.valid);
@@ -7571,10 +7564,6 @@ TestWeightedOpMushClone()
         }
     CHECK(mushes == 1 && revisions == 4);
     CHECK(B.opProgram && B.opProgram->layout.chains.size() < revisions);
-    CHECK(std::none_of(
-        B.steps.begin(), B.steps.end(), [](const RigExecBakedStep &step) {
-            return step.kind == RigExecBakedStepKind::RevisionChunk;
-        }));
     rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
     const auto rest = evaluator.Evaluate(UsdTimeCode(1));
     CHECK(rest.valid);
@@ -7717,10 +7706,6 @@ TestDenseOpBlendClone()
                     targets += sample.target >= 0;
         }
     CHECK(blends == 1 && targets == 1);
-    CHECK(std::none_of(
-        B.steps.begin(), B.steps.end(), [](const RigExecBakedStep &step) {
-            return step.kind == RigExecBakedStepKind::RevisionChunk;
-        }));
     rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
     const auto rest = evaluator.Evaluate(UsdTimeCode(1));
     CHECK(rest.valid);
@@ -7826,10 +7811,6 @@ TestOpWireClone()
         for (const auto &revision : chain.revisions)
             wires += revision.opWire && !revision.opWhole;
     CHECK(wires == 1);
-    CHECK(std::none_of(
-        B.steps.begin(), B.steps.end(), [](const RigExecBakedStep &step) {
-            return step.kind == RigExecBakedStepKind::RevisionChunk;
-        }));
     rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
     const auto rest = evaluator.Evaluate(UsdTimeCode(1));
     CHECK(rest.valid);
@@ -7968,10 +7949,6 @@ TestWeightedOpLatticeClone()
         }
     CHECK(lattices == 1 && revisions == 3);
     CHECK(B.opProgram && B.opProgram->layout.chains.size() < revisions);
-    CHECK(std::none_of(
-        B.steps.begin(), B.steps.end(), [](const RigExecBakedStep &step) {
-            return step.kind == RigExecBakedStepKind::RevisionChunk;
-        }));
     rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
     const auto rest = evaluator.Evaluate(UsdTimeCode(1));
     CHECK(rest.valid);
@@ -9759,7 +9736,7 @@ TestFrozenVolumePlacementUsesTheSharedGate(const std::string &examplesDir)
     for (size_t k = 0; k < B.steps.size(); ++k) {
         const RigExecBakedStepIdentity id =
             RigExecBakedIdentityOf(B, B.steps[k]);
-        if (id.kind == RigExecBakedStepKind::VolumePlacements &&
+        if (id.kind == RigExecBakedOpOriginKind::VolumePlacements &&
             id.object == int(slot) && id.part == 1) {
             stepIndex = k;
         }
@@ -9927,7 +9904,7 @@ CheckRecomposingLadderFreezes(const _RecomposingLadderCase &c)
                                       range.begin <= value && value < range.end;
                            });
     };
-    const auto producer = [&](RigExecBakedStepKind kind,
+    const auto producer = [&](RigExecBakedOpOriginKind kind,
                               RigExecBakedSlotDomain domain) {
         size_t found = B.steps.size();
         for (size_t i = 0; i < B.steps.size(); ++i) {
@@ -9940,9 +9917,9 @@ CheckRecomposingLadderFreezes(const _RecomposingLadderCase &c)
         CHECK(found < B.steps.size());
         return found;
     };
-    const size_t rest = producer(RigExecBakedStepKind::RestCompose,
+    const size_t rest = producer(RigExecBakedOpOriginKind::RestCompose,
                                  RigExecBakedSlotDomain::Rest);
-    const size_t ladder = producer(RigExecBakedStepKind::LadderCompose,
+    const size_t ladder = producer(RigExecBakedOpOriginKind::LadderCompose,
                                    RigExecBakedSlotDomain::Ladder);
     if (rest >= B.steps.size() || ladder >= B.steps.size())
         return;

@@ -833,9 +833,9 @@ TestTheHelpersReadTheTrace()
     trace[0].label = "Solve /A";
     trace[1].step = 2;
     trace[1].seq = 2;
-    trace[1].kind = "RevisionFuse";
+    trace[1].kind = "OpChainTail";
     trace[1].domain = "geometry";
-    trace[1].label = "RevisionFuse /B";
+    trace[1].label = "OpChainTail /B";
     trace[2].step = 7;
     trace[2].seq = 3;
     trace[2].kind = "Solve";

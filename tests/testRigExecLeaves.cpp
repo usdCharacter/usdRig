@@ -4644,7 +4644,7 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
             const RigExecBakedStep &s =
                 B->steps[B->opGraph.ops[c].originalIndex];
             if (RigExecBakedIdentityOf(*B, s).kind !=
-                RigExecBakedStepKind::Constraint) {
+                RigExecBakedOpOriginKind::Constraint) {
                 continue;
             }
             const bool keeps = RigExecBakedConstraintSourceTracked(*B, s);
@@ -4746,8 +4746,9 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
         for (uint32_t c = 0; c < P.opGraph.ops.size(); ++c) {
             const RigExecBakedStep &s = P.steps[P.opGraph.ops[c].originalIndex];
             const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(P, s);
-            if (id.kind != RigExecBakedStepKind::Constraint || id.part >= 0 ||
-                id.object < 0 || size_t(id.object) >= P.walkSteps.size() ||
+            if (id.kind != RigExecBakedOpOriginKind::Constraint ||
+                id.part >= 0 || id.object < 0 ||
+                size_t(id.object) >= P.walkSteps.size() ||
                 P.walkSteps[size_t(id.object)].solverBatch) {
                 continue;
             }

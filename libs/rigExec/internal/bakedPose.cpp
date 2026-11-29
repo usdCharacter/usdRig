@@ -1636,7 +1636,7 @@ AddStep(RigExecBakedProgramImpl *program, RigExecBakedStepKind kind, int object,
 /// An op node step of \p family keeping the identity of \p kind.
 RigExecBakedStep &
 AddOriginStep(RigExecBakedProgramImpl *program, RigExecBakedOpFamily family,
-              RigExecBakedStepKind kind, int object, int part)
+              RigExecBakedOpOriginKind kind, int object, int part)
 {
     RigExecBakedOpOrigin origin;
     origin.family = family;
@@ -1657,8 +1657,8 @@ AddSolverStep(RigExecBakedProgramImpl *program, int si, size_t part,
               size_t nodes)
 {
     return AddOriginStep(program, RigExecBakedOpFamily::Solver,
-                         part + 1 == nodes ? RigExecBakedStepKind::Solve
-                                           : RigExecBakedStepKind::OpNode,
+                         part + 1 == nodes ? RigExecBakedOpOriginKind::Solve
+                                           : RigExecBakedOpOriginKind::OpNode,
                          si, part + 1 == nodes ? -1 : int(part));
 }
 
@@ -2294,7 +2294,7 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
     for (size_t index = 0; index < B.switchFrameContexts.size(); ++index) {
         const auto &context = B.switchFrameContexts[index];
         auto &step = AddOriginStep(&B, RigExecBakedOpFamily::SpaceCheckpoint,
-                                   RigExecBakedStepKind::SpaceCheckpoint,
+                                   RigExecBakedOpOriginKind::SpaceCheckpoint,
                                    int(index), -1);
         step.label = context.key;
         if (context.anchor >= 0)
@@ -2409,11 +2409,11 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
         const size_t nodes = RigExecBakedComposeNodeCount(B, g);
         for (size_t n = 0; n < nodes; ++n) {
             const int part = RigExecBakedComposeNodePart(B, g, n);
-            RigExecBakedStep &node =
-                AddOriginStep(&B, RigExecBakedOpFamily::Compose,
-                              part < 0 ? RigExecBakedStepKind::ComposeSubtree
-                                       : RigExecBakedStepKind::OpNode,
-                              int(g), part);
+            RigExecBakedStep &node = AddOriginStep(
+                &B, RigExecBakedOpFamily::Compose,
+                part < 0 ? RigExecBakedOpOriginKind::ComposeSubtree
+                         : RigExecBakedOpOriginKind::OpNode,
+                int(g), part);
             node.reads = step.reads;
             if (part >= 0)
                 continue;
@@ -2440,7 +2440,7 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
             const RigExecBakedFrameRecord &record = B.frameRecords[nextRecord];
             RigExecBakedStep &step = AddOriginStep(
                 &B, RigExecBakedOpFamily::FrameMatrix,
-                RigExecBakedStepKind::FrameMatrix, int(nextRecord), -1);
+                RigExecBakedOpOriginKind::FrameMatrix, int(nextRecord), -1);
             step.reads.push_back(
                 RigExecBakedOne(RigExecBakedSlotDomain::PoseFin, record.slot));
             step.reads.push_back(RigExecBakedOne(
@@ -2597,15 +2597,16 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
         // itself and publishes which are present in the table.
         RigExecBakedOpOrigin origin;
         origin.family = RigExecBakedOpFamily::PoseCommit;
-        origin.kind = walk.solverBatch ? RigExecBakedStepKind::SolverCommit
-                                       : RigExecBakedStepKind::CommitApply;
+        origin.kind = walk.solverBatch ? RigExecBakedOpOriginKind::SolverCommit
+                                       : RigExecBakedOpOriginKind::CommitApply;
         origin.object = int32_t(w);
         RigExecBakedStep &commitStep =
             walk.solverBatch
                 ? AddStep(&B, RigExecBakedStepKind::OpNode,
                           int(B.opNodeOrigins.size()))
                 : AddOriginStep(&B, RigExecBakedOpFamily::Constraint,
-                                RigExecBakedStepKind::Constraint, int(w), -1);
+                                RigExecBakedOpOriginKind::Constraint, int(w),
+                                -1);
         if (walk.solverBatch)
             B.opNodeOrigins.push_back(origin);
         commitStep.maxDiagnostics = RigExecBakedMaxStepDiagnostics;
@@ -2745,9 +2746,9 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
         if (!walk.solverBatch) {
             const int deltaBase = B.constraints[size_t(walk.index)].deltaBase;
             if (deltaBase >= 0) {
-                RigExecBakedStep &delta =
-                    AddOriginStep(&B, RigExecBakedOpFamily::Constraint,
-                                  RigExecBakedStepKind::Constraint, int(w), 0);
+                RigExecBakedStep &delta = AddOriginStep(
+                    &B, RigExecBakedOpFamily::Constraint,
+                    RigExecBakedOpOriginKind::Constraint, int(w), 0);
                 delta.reads.push_back(RigExecBakedOne(
                     RigExecBakedSlotDomain::CommitTable, int(w)));
                 delta.writes.push_back(RigExecBakedOne(
@@ -2801,9 +2802,9 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
         return;
     for (size_t index = 0; index < B.providerRefreshes.size(); ++index) {
         const auto &refresh = B.providerRefreshes[index];
-        auto &step =
-            AddOriginStep(&B, RigExecBakedOpFamily::ProviderRefresh,
-                          RigExecBakedStepKind::ProviderRefresh, int(index), 0);
+        auto &step = AddOriginStep(&B, RigExecBakedOpFamily::ProviderRefresh,
+                                   RigExecBakedOpOriginKind::ProviderRefresh,
+                                   int(index), 0);
         step.reads.push_back(RigExecBakedOne(RigExecBakedSlotDomain::SpaceValue,
                                              refresh.baseValue));
         step.reads.push_back(RigExecBakedOne(RigExecBakedSlotDomain::SpaceValue,
@@ -2918,9 +2919,9 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
     }
     for (int slot = 0; slot < N; ++slot) {
         if (B.needFinal[size_t(slot)]) {
-            RigExecBakedStep &step =
-                AddOriginStep(&B, RigExecBakedOpFamily::ProviderMatrix,
-                              RigExecBakedStepKind::ProviderMatrix, slot, 1);
+            RigExecBakedStep &step = AddOriginStep(
+                &B, RigExecBakedOpFamily::ProviderMatrix,
+                RigExecBakedOpOriginKind::ProviderMatrix, slot, 1);
             step.reads.push_back(
                 RigExecBakedOne(RigExecBakedSlotDomain::PoseFin, slot));
             step.reads.push_back(
@@ -2929,9 +2930,9 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
                 RigExecBakedOne(RigExecBakedSlotDomain::FinalMatrix, slot));
         }
         if (B.needBase[size_t(slot)]) {
-            RigExecBakedStep &step =
-                AddOriginStep(&B, RigExecBakedOpFamily::ProviderMatrix,
-                              RigExecBakedStepKind::ProviderMatrix, slot, 0);
+            RigExecBakedStep &step = AddOriginStep(
+                &B, RigExecBakedOpFamily::ProviderMatrix,
+                RigExecBakedOpOriginKind::ProviderMatrix, slot, 0);
             step.reads.push_back(
                 RigExecBakedOne(RigExecBakedSlotDomain::PoseBase, slot));
             step.writes.push_back(
@@ -2946,9 +2947,9 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
     for (size_t k = 0; k < B.poseInterpolators.size(); ++k) {
         const RigExecBakedProgramImpl::PoseInterpolator &interpolator =
             B.poseInterpolators[k];
-        RigExecBakedStep &step =
-            AddOriginStep(&B, RigExecBakedOpFamily::PoseInterpolator,
-                          RigExecBakedStepKind::PoseInterpolator, int(k), -1);
+        RigExecBakedStep &step = AddOriginStep(
+            &B, RigExecBakedOpFamily::PoseInterpolator,
+            RigExecBakedOpOriginKind::PoseInterpolator, int(k), -1);
         // A numeric driver reads dials and no frame at all, so it names no
         // slot to read: pushing one would read slot -1.
         if (interpolator.driverSlot >= 0) {
@@ -2978,7 +2979,7 @@ RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program)
     // name only the initial compose values; every authored commit owns its
     // assigned SSA outputs, independent of the common graph's eventual order.
     using Domain = RigExecBakedSlotDomain;
-    using Kind = RigExecBakedStepKind;
+    using Kind = RigExecBakedOpOriginKind;
     for (auto &step : B.steps) {
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
         const RigExecBakedOpOrigin *origin = RigExecBakedOriginOf(B, step);
@@ -3254,7 +3255,7 @@ NoteStepInputs(const RigExecBakedProgramImpl &B,
 {
     RigExecBakedStep &step = *sink->step;
     const RigExecBakedStepIdentity identity = RigExecBakedIdentityOf(B, step);
-    if (identity.kind == RigExecBakedStepKind::WeightPacket) {
+    if (identity.kind == RigExecBakedOpOriginKind::WeightPacket) {
         if (identity.object >= 0 &&
             size_t(identity.object) < B.weightObjects.size())
             RigExecBakedNoteWeightInputs(
@@ -3268,7 +3269,7 @@ NoteStepInputs(const RigExecBakedProgramImpl &B,
                 NoteInput(B.ladders[size_t(slot)].parentSpace, sink);
         return;
     }
-    if (identity.kind == RigExecBakedStepKind::AvarInputs) {
+    if (identity.kind == RigExecBakedOpOriginKind::AvarInputs) {
         const auto note = [&](const auto &bindings,
                               const std::vector<uint32_t> &begin) {
             const auto range =
@@ -3280,7 +3281,7 @@ NoteStepInputs(const RigExecBakedProgramImpl &B,
         note(B.avarConstantBindings, B.avarConstantBindingBegin);
         return;
     }
-    if (identity.kind == RigExecBakedStepKind::Constraint) {
+    if (identity.kind == RigExecBakedOpOriginKind::Constraint) {
         if (identity.object < 0 ||
             size_t(identity.object) >= B.walkSteps.size())
             return;
@@ -3299,7 +3300,7 @@ NoteStepInputs(const RigExecBakedProgramImpl &B,
         }
         return;
     }
-    if (identity.kind == RigExecBakedStepKind::PoseInterpolator) {
+    if (identity.kind == RigExecBakedOpOriginKind::PoseInterpolator) {
         if (identity.object < 0 ||
             size_t(identity.object) >= B.poseInterpolators.size())
             return;
@@ -3320,13 +3321,14 @@ NoteStepInputs(const RigExecBakedProgramImpl &B,
         return;
     }
     const int solverIndex = RigExecBakedSolverOf(B, step);
-    switch (solverIndex >= 0 ? RigExecBakedStepKind::Solve : step.kind) {
-    case RigExecBakedStepKind::Solve:
+    switch (solverIndex >= 0 ? RigExecBakedOpOriginKind::Solve
+                             : RigExecBakedOriginKindOf(step.kind)) {
+    case RigExecBakedOpOriginKind::Solve:
         if (size_t(solverIndex) >= B.solvers.size())
             break;
         NoteSolverInputs(B.solvers[size_t(solverIndex)], sink);
         break;
-    case RigExecBakedStepKind::OpNode: {
+    case RigExecBakedOpOriginKind::OpNode: {
         const int composeGroup = RigExecBakedComposeGroupOf(B, step);
         if (composeGroup < 0)
             break;
@@ -3413,7 +3415,7 @@ RigExecBakedDeclareInputDependencies(RigExecBakedProgramImpl *program)
                         step.varyingInputs || B.headLeaves[leaf].varying;
         }
         if (const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-            id.kind == RigExecBakedStepKind::Constraint) {
+            id.kind == RigExecBakedOpOriginKind::Constraint) {
             const auto &walk = B.walkSteps[size_t(id.object)];
             if (!walk.solverBatch && walk.index >= 0) {
                 const auto &constraint = B.constraints[size_t(walk.index)];
@@ -3561,16 +3563,12 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
     B.providerLeafEditSerial.assign(B.providerLeaves.decl.keys.size(), 0);
     number(B.providerLeaves, {RigExecBakedPathLeafOwner::Provider, 0, 0, 0});
     const auto declareExact = [&](const RigExecBakedPathLeaves &leaves,
-                                  RigExecBakedStep *step,
-                                  const RigExecBakedProgramImpl::GeomRevision
-                                      *revision = nullptr) {
+                                  RigExecBakedStep *step) {
         // Every declared source opinion participates in the readiness-time
         // memo, including sites without a produced-value reader walk.
         // Numbering precedes this binding so IDs reference the final census.
         for (size_t i = 0; i < B.pathLeafRefs.size(); ++i)
-            if (RigExecBakedPathLeavesOf(B, B.pathLeafRefs[i]) == &leaves &&
-                (!revision || RigExecBakedGeometryReadsLeaf(
-                                  *revision, *step, B.pathLeafRefs[i].key))) {
+            if (RigExecBakedPathLeavesOf(B, B.pathLeafRefs[i]) == &leaves) {
                 const uint32_t id = uint32_t(B.leafRefs.size() + i);
                 if (std::find(step->bindingLeaves.begin(),
                               step->bindingLeaves.end(),
@@ -3578,9 +3576,7 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
                     step->bindingLeaves.push_back(id);
             }
         for (size_t k = 0; k < leaves.exactVersions.size(); ++k)
-            if (leaves.exactVersions[k] >= 0 &&
-                (!revision ||
-                 RigExecBakedGeometryReadsLeaf(*revision, *step, k)))
+            if (leaves.exactVersions[k] >= 0)
                 step->reads.push_back(
                     RigExecBakedOne(RigExecBakedSlotDomain::PropertyResult,
                                     uint32_t(leaves.exactVersions[k])));
@@ -3613,7 +3609,7 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
                 frozenDetail::_VisitSolverInputs(B.solvers[size_t(si)], fn);
             });
         } else if (RigExecBakedIdentityOf(B, step).kind ==
-                   RigExecBakedStepKind::Constraint) {
+                   RigExecBakedOpOriginKind::Constraint) {
             const auto &walk =
                 B.walkSteps[size_t(RigExecBakedIdentityOf(B, step).object)];
             if (!walk.solverBatch && walk.index >= 0)
@@ -3622,7 +3618,7 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
                         B.constraints[size_t(walk.index)], fn);
                 });
         } else if (RigExecBakedIdentityOf(B, step).kind ==
-                   RigExecBakedStepKind::WeightPacket) {
+                   RigExecBakedOpOriginKind::WeightPacket) {
             directBindings(&step, [&](const auto &fn) {
                 frozenDetail::_VisitWeightInputs(
                     B.weightObjects[size_t(
@@ -3630,7 +3626,7 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
                     fn);
             });
         } else if (RigExecBakedIdentityOf(B, step).kind ==
-                   RigExecBakedStepKind::PoseInterpolator) {
+                   RigExecBakedOpOriginKind::PoseInterpolator) {
             directBindings(&step, [&](const auto &fn) {
                 frozenDetail::_VisitInterpolatorInputs(
                     B.poseInterpolators[size_t(
@@ -3684,13 +3680,7 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
                     });
             }
         }
-        if (step.kind == RigExecBakedStepKind::RevisionStatic ||
-            step.kind == RigExecBakedStepKind::RevisionChunk) {
-            const auto &at = B.revisionIndex[size_t(step.object)];
-            const auto &revision =
-                B.chains[size_t(at.first)].revisions[size_t(at.second)];
-            declareExact(revision.leaves, &step, &revision);
-        } else if (step.kind == RigExecBakedStepKind::OpChainHead) {
+        if (step.kind == RigExecBakedStepKind::OpChainHead) {
             // An op chain's head reads every member revision's own inputs.
             std::vector<int> ids;
             RigExecBakedOpStepRevisions(B, step, &ids);
@@ -3709,7 +3699,7 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
                              .revision.leaves,
                          &step);
         } else if (RigExecBakedIdentityOf(B, step).kind ==
-                   RigExecBakedStepKind::WeightPacket)
+                   RigExecBakedOpOriginKind::WeightPacket)
             declareExact(
                 B.weightObjects[size_t(RigExecBakedIdentityOf(B, step).object)]
                     .pointLeaves,
@@ -4283,8 +4273,8 @@ RigExecBakedBuildRestSteps(RigExecBakedProgramImpl *program)
             RigExecBakedOpOrigin origin;
             origin.family = rest ? RigExecBakedOpFamily::RestCompose
                                  : RigExecBakedOpFamily::LadderCompose;
-            origin.kind = rest ? RigExecBakedStepKind::RestCompose
-                               : RigExecBakedStepKind::LadderCompose;
+            origin.kind = rest ? RigExecBakedOpOriginKind::RestCompose
+                               : RigExecBakedOpOriginKind::LadderCompose;
             origin.object = int32_t(g);
             origin.part = rest ? 0 : 1;
             B.opNodeOrigins.push_back(origin);
@@ -4353,15 +4343,15 @@ RigExecBakedNoteRestLeaves(RigExecBakedProgramImpl *program)
     RigExecBakedProgramImpl &B = *program;
     for (RigExecBakedStep &step : B.steps) {
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-        if (id.kind != RigExecBakedStepKind::RestCompose &&
-            id.kind != RigExecBakedStepKind::LadderCompose) {
+        if (id.kind != RigExecBakedOpOriginKind::RestCompose &&
+            id.kind != RigExecBakedOpOriginKind::LadderCompose) {
             continue;
         }
         step.bindingLeaves.clear();
         step.varyingLeaves = false;
         const RigExecBakedComposeGroup &group =
             B.composeGroups[size_t(id.object)];
-        const bool rest = id.kind == RigExecBakedStepKind::RestCompose;
+        const bool rest = id.kind == RigExecBakedOpOriginKind::RestCompose;
         for (int i = group.begin; i < group.end; ++i) {
             const size_t slot = size_t(i);
             if (B.slotKind[slot] != RigExecBakedSlotKind::FirstFramePose) {
@@ -4386,18 +4376,17 @@ std::vector<RigExecBakedSlotRange>
 RigExecBakedRequiredRestReads(const RigExecBakedProgramImpl &B,
                               const RigExecBakedStep &source)
 {
-    RigExecBakedStep step = source;
-    step.reads.clear();
+    std::vector<RigExecBakedSlotRange> reads;
     const RigExecBakedStepIdentity identity = RigExecBakedIdentityOf(B, source);
-    step.kind = identity.kind;
-    step.object = identity.object;
-    step.part = identity.part;
+    RigExecBakedOpOriginKind kind = identity.kind;
+    int object = identity.object;
     // Every node of a compose group reads the group's tables: a clavicle or
     // recompose node reads the ladders of frames outside its own slot.
     if (const int group = RigExecBakedComposeGroupOf(B, source); group >= 0) {
-        step.kind = RigExecBakedStepKind::ComposeSubtree;
-        step.object = group;
+        kind = RigExecBakedOpOriginKind::ComposeSubtree;
+        object = group;
     }
+    const bool own = kind == RigExecBakedOpOriginKind::OpNode;
     const int N = int(B.paths.size());
     {
         std::set<uint32_t> rests, ladders;
@@ -4424,14 +4413,15 @@ RigExecBakedRequiredRestReads(const RigExecBakedProgramImpl &B,
                     ladder(slot);
                 }
             };
-        const int solverIndex = RigExecBakedSolverOf(B, step);
-        switch (solverIndex >= 0 ? RigExecBakedStepKind::Solve : step.kind) {
-        case RigExecBakedStepKind::ComposeSubtree: {
-            if (step.object < 0 ||
-                size_t(step.object) >= B.composeGroups.size())
+        const int solverIndex = kind == RigExecBakedOpOriginKind::Solve ? object
+                                : own ? RigExecBakedSolverOf(B, source)
+                                      : -1;
+        switch (solverIndex >= 0 ? RigExecBakedOpOriginKind::Solve : kind) {
+        case RigExecBakedOpOriginKind::ComposeSubtree: {
+            if (object < 0 || size_t(object) >= B.composeGroups.size())
                 break;
             const RigExecBakedComposeGroup &group =
-                B.composeGroups[size_t(step.object)];
+                B.composeGroups[size_t(object)];
             for (int slot = std::max(0, group.begin);
                  slot < std::min(N, group.end); ++slot) {
                 ladder(slot);
@@ -4479,26 +4469,25 @@ RigExecBakedRequiredRestReads(const RigExecBakedProgramImpl &B,
             }
             break;
         }
-        case RigExecBakedStepKind::SpaceCheckpoint:
-            if (step.object < 0 ||
-                size_t(step.object) >= B.switchFrameContexts.size())
+        case RigExecBakedOpOriginKind::SpaceCheckpoint:
+            if (object < 0 || size_t(object) >= B.switchFrameContexts.size())
                 break;
             for (const int slot :
-                 B.switchFrameContexts[size_t(step.object)].recompose)
+                 B.switchFrameContexts[size_t(object)].recompose)
                 ladder(slot);
             break;
-        case RigExecBakedStepKind::Solve:
+        case RigExecBakedOpOriginKind::Solve:
             if (size_t(solverIndex) >= B.solvers.size())
                 break;
             for (const int slot : B.solvers[size_t(solverIndex)].restSlots) {
                 rest(slot);
             }
             break;
-        case RigExecBakedStepKind::Constraint: {
-            if (step.object < 0 || size_t(step.object) >= B.walkSteps.size())
+        case RigExecBakedOpOriginKind::Constraint: {
+            if (object < 0 || size_t(object) >= B.walkSteps.size())
                 break;
             const RigExecBakedProgramImpl::WalkStep &walk =
-                B.walkSteps[size_t(step.object)];
+                B.walkSteps[size_t(object)];
             if (walk.solverBatch || walk.index < 0 ||
                 size_t(walk.index) >= B.constraints.size()) {
                 break;
@@ -4525,20 +4514,19 @@ RigExecBakedRequiredRestReads(const RigExecBakedProgramImpl &B,
             ladder(c.spaceSlot);
             break;
         }
-        case RigExecBakedStepKind::ProviderMatrix:
-            rest(step.object);
+        case RigExecBakedOpOriginKind::ProviderMatrix:
+            rest(object);
             break;
-        case RigExecBakedStepKind::FrameMatrix:
-            if (step.object < 0 || size_t(step.object) >= B.frameRecords.size())
+        case RigExecBakedOpOriginKind::FrameMatrix:
+            if (object < 0 || size_t(object) >= B.frameRecords.size())
                 break;
-            rest(B.frameRecords[size_t(step.object)].slot);
+            rest(B.frameRecords[size_t(object)].slot);
             break;
-        case RigExecBakedStepKind::PoseInterpolator: {
-            if (step.object < 0 ||
-                size_t(step.object) >= B.poseInterpolators.size())
+        case RigExecBakedOpOriginKind::PoseInterpolator: {
+            if (object < 0 || size_t(object) >= B.poseInterpolators.size())
                 break;
             const RigExecBakedProgramImpl::PoseInterpolator &interpolator =
-                B.poseInterpolators[size_t(step.object)];
+                B.poseInterpolators[size_t(object)];
             if (interpolator.driverSlot >= 0) {
                 rest(interpolator.driverSlot);
                 rest(interpolator.parentSlot);
@@ -4551,7 +4539,7 @@ RigExecBakedRequiredRestReads(const RigExecBakedProgramImpl &B,
             break;
         }
         default: {
-            const int derived = RigExecBakedDerivedOf(B, step);
+            const int derived = own ? RigExecBakedDerivedOf(B, source) : -1;
             if (derived < 0 || size_t(derived) >= B.derivedIndex.size())
                 break;
             const auto &[c, d] = B.derivedIndex[size_t(derived)];
@@ -4567,16 +4555,16 @@ RigExecBakedRequiredRestReads(const RigExecBakedProgramImpl &B,
              {std::make_pair(RigExecBakedSlotDomain::Rest, &rests),
               std::make_pair(RigExecBakedSlotDomain::Ladder, &ladders)}) {
             for (const uint32_t slot : *slots) {
-                if (!step.reads.empty() && step.reads.back().domain == domain &&
-                    step.reads.back().end == slot) {
-                    ++step.reads.back().end;
+                if (!reads.empty() && reads.back().domain == domain &&
+                    reads.back().end == slot) {
+                    ++reads.back().end;
                 } else {
-                    step.reads.push_back(RigExecBakedOne(domain, slot));
+                    reads.push_back(RigExecBakedOne(domain, slot));
                 }
             }
         }
     }
-    return step.reads;
+    return reads;
 }
 
 void

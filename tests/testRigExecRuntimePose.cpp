@@ -6589,7 +6589,8 @@ def Xform "Asset"
         return found == B->index.end() ? -1 : found->second;
     };
     // The step of \p kind that \p owner's compose group or solver owns.
-    const auto stepOf = [&](RigExecBakedStepKind kind, const SdfPath &owner) {
+    const auto stepOf = [&](RigExecBakedOpOriginKind kind,
+                            const SdfPath &owner) {
         for (size_t i = 0; i < B->steps.size(); ++i) {
             const RigExecBakedStepIdentity id =
                 RigExecBakedIdentityOf(*B, B->steps[i]);
@@ -6598,7 +6599,7 @@ def Xform "Asset"
             }
             const size_t object = size_t(id.object);
             const bool owns =
-                kind == RigExecBakedStepKind::Solve
+                kind == RigExecBakedOpOriginKind::Solve
                     ? object < B->solvers.size() &&
                           B->solvers[object].path == owner
                     : object < B->composeGroups.size() &&
@@ -6626,10 +6627,10 @@ def Xform "Asset"
     const int heldSlot = slotOf(held);
     const int heldDefaultSlot = slotOf(heldDefault);
     const int freeSlot = slotOf(freeJoint);
-    const int restOp = stepOf(RigExecBakedStepKind::RestCompose, held);
+    const int restOp = stepOf(RigExecBakedOpOriginKind::RestCompose, held);
     const int ladderOp =
-        stepOf(RigExecBakedStepKind::LadderCompose, heldDefault);
-    const int solveOp = stepOf(RigExecBakedStepKind::Solve, chain);
+        stepOf(RigExecBakedOpOriginKind::LadderCompose, heldDefault);
+    const int solveOp = stepOf(RigExecBakedOpOriginKind::Solve, chain);
     CHECK(heldSlot >= 0 && heldDefaultSlot >= 0 && freeSlot >= 0);
     CHECK(restOp >= 0 && ladderOp >= 0 && solveOp >= 0);
     if (heldSlot < 0 || heldDefaultSlot < 0 || freeSlot < 0) {

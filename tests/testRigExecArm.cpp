@@ -2513,7 +2513,7 @@ TestPureSolverToSolverCycleRejected(const std::string &examplesDir)
         bool encountered = false;
         for (const auto &step : B.steps)
             if (RigExecBakedIdentityOf(B, step).kind ==
-                    RigExecBakedStepKind::Solve &&
+                    RigExecBakedOpOriginKind::Solve &&
                 RigExecBakedSolverOf(B, step) == blend->second) {
                 encountered = true;
                 CHECK(step.descriptorKey == record.solveDescriptorKey);

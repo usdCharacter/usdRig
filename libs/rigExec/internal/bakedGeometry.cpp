@@ -2195,8 +2195,16 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
             AddGeometryStep(&B, RigExecBakedStepKind::OpChainTail, int(c));
         // A join line and a MoverFailed line per revision at most.
         tail.maxDiagnostics = 2 * chain.revisions.size();
-        tail.reads.push_back(
-            RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
+        // A chain no revision moves has no head: its tail samples the base.
+        if (chain.revisions.empty()) {
+            tail.reads.push_back(
+                RigExecBakedOne(RigExecBakedSlotDomain::ChainInput, int(c)));
+            tail.writes.push_back(
+                RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
+        } else {
+            tail.reads.push_back(
+                RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
+        }
         for (size_t r = 0; r < chain.revisions.size(); ++r) {
             const RigExecBakedProgramImpl::GeomRevision &revision =
                 chain.revisions[r];
@@ -2261,7 +2269,7 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
         RigExecBakedStep &step = B.steps[size_t(at)];
         RigExecBakedOpOrigin origin;
         origin.family = RigExecBakedOpFamily::Derived;
-        origin.kind = RigExecBakedStepKind::Derived;
+        origin.kind = RigExecBakedOpOriginKind::Derived;
         origin.object = step.object;
         step.object = int(B.opNodeOrigins.size());
         B.opNodeOrigins.push_back(origin);
@@ -3964,7 +3972,7 @@ RigExecBakedRunOpChainPrologue(RigExecBakedProgramImpl *program,
                 continue;
             }
             eval::RunChainInputsStep(
-                host, eval::StepRef{uint32_t(RigExecBakedStepKind::ChainInputs),
+                host, eval::StepRef{uint32_t(eval::StepKind::ChainInputs),
                                     int32_t(c), -1, size_t(c)});
         }
     }
@@ -4423,17 +4431,8 @@ int
 GpuStepChain(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step)
 {
     switch (step.kind) {
-    case RigExecBakedStepKind::ChainInputs:
-    case RigExecBakedStepKind::ChainStatus:
     case RigExecBakedStepKind::OpChainTail:
         return step.object;
-    case RigExecBakedStepKind::InfluenceFold:
-    case RigExecBakedStepKind::RevisionStatic:
-    case RigExecBakedStepKind::RevisionChunk:
-    case RigExecBakedStepKind::RevisionFuse:
-        return size_t(step.object) < B.revisionIndex.size()
-                   ? B.revisionIndex[size_t(step.object)].first
-                   : -1;
     case RigExecBakedStepKind::OpChainHead:
     case RigExecBakedStepKind::OpChainRange: {
         const int id =
@@ -4569,7 +4568,7 @@ RigExecBakedSelectWindowDevices(RigExecBakedProgramImpl *program)
         }
         const int id =
             B.chainRevisionBegin[c] + int(chain.revisions.size()) - 1;
-        std::vector<int> ranges, fuses, status;
+        std::vector<int> ranges, status;
         for (size_t i = 0; i < B.steps.size(); ++i) {
             const RigExecBakedStep &step = B.steps[i];
             if (GpuStepChain(B, step) != int(c))
@@ -4585,11 +4584,6 @@ RigExecBakedSelectWindowDevices(RigExecBakedProgramImpl *program)
                 if (std::find(ids.begin(), ids.end(), id) != ids.end())
                     ranges.push_back(int(i));
                 break;
-            case RigExecBakedStepKind::RevisionFuse:
-                if (step.object == id)
-                    fuses.push_back(int(i));
-                break;
-            case RigExecBakedStepKind::ChainStatus:
             case RigExecBakedStepKind::OpChainTail:
                 status.push_back(int(i));
                 break;
@@ -4606,8 +4600,6 @@ RigExecBakedSelectWindowDevices(RigExecBakedProgramImpl *program)
         if (!last.windowCache)
             last.windowCache = std::make_shared<const RigExecGpuDeviceKey>();
         chain.windowDeviceSteps = std::move(ranges);
-        chain.windowDeviceSteps.insert(chain.windowDeviceSteps.end(),
-                                       fuses.begin(), fuses.end());
         chain.windowDeviceSteps.insert(chain.windowDeviceSteps.end(),
                                        status.begin(), status.end());
     }
@@ -4789,8 +4781,6 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time,
             }
             switch (step.kind) {
             case RigExecBakedStepKind::OpChainRange:
-            case RigExecBakedStepKind::RevisionFuse:
-            case RigExecBakedStepKind::ChainStatus:
             case RigExecBakedStepKind::OpChainTail:
                 B.chains[size_t(chain)].gpuOpSteps.push_back(int(i));
                 break;
@@ -4822,8 +4812,7 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time,
         for (uint32_t c = 0; c < B.opGraph.ops.size(); ++c) {
             const RigExecBakedStep &step =
                 B.steps[B.opGraph.ops[c].originalIndex];
-            if (step.kind != RigExecBakedStepKind::ChainStatus &&
-                step.kind != RigExecBakedStepKind::OpChainTail &&
+            if (step.kind != RigExecBakedStepKind::OpChainTail &&
                 RigExecBakedDerivedOf(B, step) < 0)
                 continue;
             const int chain = GpuStepChain(B, step);
@@ -4999,6 +4988,7 @@ RigExecBakedRunOpChainTail(RigExecBakedProgramImpl *program,
                            RigExecBakedStep *step)
 {
     RigExecBakedProgramImpl &B = *program;
+    RigExecBakedRunOpChainPrologue(&B, step, false);
     BakedChainHost host(BakedChainInputs{&B}, BakedChainState{&B, step});
     eval::RunOpChainTailStep(host,
                              eval::StepRef{uint32_t(step->kind), step->object,
@@ -5018,22 +5008,12 @@ Fixed2(double value)
     return buffer;
 }
 
-/// Whether \p step is one of the four steps that make up revision \p id.
+/// Whether \p step is an op step named by revision \p id.
 bool
-IsStepOfRevision(const RigExecBakedStep &step, int id)
+IsStepOfRevision(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
+                 int id)
 {
-    if (step.object != id) {
-        return false;
-    }
-    switch (step.kind) {
-    case RigExecBakedStepKind::InfluenceFold:
-    case RigExecBakedStepKind::RevisionStatic:
-    case RigExecBakedStepKind::RevisionChunk:
-    case RigExecBakedStepKind::RevisionFuse:
-        return true;
-    default:
-        return false;
-    }
+    return RigExecBakedRevisionOfOpStep(B, step) == id;
 }
 
 /// The cost of revision \p id run one step at a time, and the cost of its
@@ -5053,12 +5033,12 @@ SkinCosts(const RigExecBakedProgramImpl &B, int id, double *serial,
     std::vector<double> through(B.steps.size(), 0.0);
     for (size_t index = 0; index < B.steps.size(); ++index) {
         const RigExecBakedStep &step = B.steps[index];
-        if (!IsStepOfRevision(step, id)) {
+        if (!IsStepOfRevision(B, step, id)) {
             continue;
         }
         double before = 0.0;
         for (const int pred : step.preds) {
-            if (IsStepOfRevision(B.steps[size_t(pred)], id)) {
+            if (IsStepOfRevision(B, B.steps[size_t(pred)], id)) {
                 before = std::max(before, through[size_t(pred)]);
             }
         }
@@ -5179,23 +5159,14 @@ RigExecBakedPublishGeometry(RigExecBakedProgramImpl *program,
     // steps name one key, and the later step's value stands as it did.
     for (const uint32_t index : B.epilogue.geometrySteps) {
         const RigExecBakedStep &step = B.steps[index];
-        const RigExecBakedStepIdentity identity =
-            RigExecBakedIdentityOf(B, step);
-        if (identity.kind == RigExecBakedStepKind::RevisionStatic) {
-            // An op chain's head stands in for every member's static step.
-            const RigExecBakedOpProgram *op = B.opProgram.get();
-            const bool head =
-                step.kind == RigExecBakedStepKind::OpChainHead && op &&
-                size_t(step.object) < op->layout.chainDescs.size();
-            const size_t count =
-                head ? op->layout.chainDescs[size_t(step.object)].members.size()
-                     : 1;
-            for (size_t m = 0; m < count; ++m) {
-                const int id =
-                    head ? op->nodeRevision[op->layout
-                                                .chainDescs[size_t(step.object)]
-                                                .members[m]]
-                         : identity.object;
+        if (step.kind == RigExecBakedStepKind::OpChainHead &&
+            RigExecBakedRevisionOfOpStep(B, step) >= 0) {
+            // An op chain's head publishes every member's weight field.
+            const RigExecBakedOpProgram &op = *B.opProgram;
+            const RigExecChainDesc &desc =
+                op.layout.chainDescs[size_t(step.object)];
+            for (size_t m = 0; m < desc.members.size(); ++m) {
+                const int id = op.nodeRevision[desc.members[m]];
                 if (id < 0)
                     continue;
                 const auto &[chainIndex, revisionIndex] =
@@ -5222,8 +5193,7 @@ RigExecBakedPublishGeometry(RigExecBakedProgramImpl *program,
                     field.weights = revision.publishedWeightValues;
                 }
             }
-        } else if (step.kind == RigExecBakedStepKind::ChainStatus ||
-                   step.kind == RigExecBakedStepKind::OpChainTail) {
+        } else if (step.kind == RigExecBakedStepKind::OpChainTail) {
             RigExecBakedProgramImpl::GeomChain &chain =
                 B.chains[size_t(step.object)];
             if (chain.haveBase) {
@@ -6256,13 +6226,6 @@ RigExecBakedResolvePathLeaves(const RigExecBakedProgramImpl &B,
     for (size_t k = 0; k < leaves.decl.keys.size(); ++k)
         leaves.consumedValues[k] = RigExecBakedResolvePathLeaf(B, leaves, k);
     return leaves.consumedValues;
-}
-
-bool
-RigExecBakedGeometryReadsLeaf(const RigExecBakedProgramImpl::GeomRevision &,
-                              const RigExecBakedStep &step, size_t)
-{
-    return step.kind == RigExecBakedStepKind::RevisionStatic;
 }
 
 bool

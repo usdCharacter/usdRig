@@ -121,7 +121,7 @@ CheckFrameRecords(int *failures, const std::string &where,
                 const rigExec::RigExecBakedStepIdentity identity =
                     rigExec::RigExecBakedIdentityOf(B, step);
                 if (identity.kind !=
-                        rigExec::RigExecBakedStepKind::FrameMatrix ||
+                        rigExec::RigExecBakedOpOriginKind::FrameMatrix ||
                     identity.object != id)
                     continue;
                 ++producers;

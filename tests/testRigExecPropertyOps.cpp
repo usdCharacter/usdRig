@@ -1948,7 +1948,7 @@ ConstraintStep(const RigExecBakedProgramImpl &B, const SdfPath &path)
     for (size_t i = 0; i < B.steps.size(); ++i) {
         const RigExecBakedStepIdentity id =
             RigExecBakedIdentityOf(B, B.steps[i]);
-        if (id.kind != RigExecBakedStepKind::Constraint || id.part >= 0) {
+        if (id.kind != RigExecBakedOpOriginKind::Constraint || id.part >= 0) {
             continue;
         }
         const RigExecBakedProgramImpl::WalkStep &walk =
@@ -2392,9 +2392,8 @@ TestReaderWalksDeclareTheirVersions(const std::string &examples)
                     CHECK(declared);
                 }
             }
-            if (first < 0 && (step.kind == RigExecBakedStepKind::Solve ||
-                              RigExecBakedIdentityOf(B, step).kind ==
-                                  RigExecBakedStepKind::Constraint)) {
+            if (first < 0 && RigExecBakedIdentityOf(B, step).kind ==
+                                 RigExecBakedOpOriginKind::Constraint) {
                 first = int(i);
             }
         }
@@ -2578,18 +2577,28 @@ TestResolvedReadersAreBuildOnlyBindings()
     B.solvers[1].upperOffset.varying = true;
     B.weightObjects.resize(1);
     B.weightObjects[0].samplePoints.push_back(points);
-    const auto step = [&](RigExecBakedStepKind kind, int object) {
+    const auto step = [&](RigExecBakedOpFamily family,
+                          RigExecBakedOpOriginKind kind, int object) {
+        RigExecBakedOpOrigin origin;
+        origin.family = family;
+        origin.kind = kind;
+        origin.object = object;
         RigExecBakedStep s;
-        s.kind = kind;
-        s.object = object;
+        s.object = int(B.opNodeOrigins.size());
         s.cluster = 0;
+        B.opNodeOrigins.push_back(origin);
         B.steps.push_back(std::move(s));
     };
-    step(RigExecBakedStepKind::Solve, 0);
-    step(RigExecBakedStepKind::RevisionStatic, -1);
-    B.steps.back().readerWalks = {0};
-    step(RigExecBakedStepKind::WeightPacket, 0);
-    step(RigExecBakedStepKind::Solve, 1);
+    step(RigExecBakedOpFamily::Solver, RigExecBakedOpOriginKind::Solve, 0);
+    {
+        RigExecBakedStep s;
+        s.cluster = 0;
+        s.readerWalks = {0};
+        B.steps.push_back(std::move(s));
+    }
+    step(RigExecBakedOpFamily::WeightPacket,
+         RigExecBakedOpOriginKind::WeightPacket, 0);
+    step(RigExecBakedOpFamily::Solver, RigExecBakedOpOriginKind::Solve, 1);
     B.steps.back().varyingInputs = true;
     CHECK((RigExecBakedResolvedReaders(B) == std::vector<char>{1, 0, 1, 0}));
     B.steps[0].isHead = true;

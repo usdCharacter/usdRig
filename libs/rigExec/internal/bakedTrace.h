@@ -15,11 +15,11 @@ namespace rigExec {
 
 struct RigExecBakedProgramImpl;
 struct RigExecBakedStep;
-enum class RigExecBakedStepKind;
+enum class RigExecBakedOpOriginKind;
 
 /// The evaluation domain a step kind belongs to: "pose", "weight" or
 /// "geometry".
-const char *RigExecBakedStepDomainName(RigExecBakedStepKind kind);
+const char *RigExecBakedStepDomainName(RigExecBakedOpOriginKind kind);
 /// The domain of \p step: "property" for a property chain's op node,
 /// otherwise its kind's.
 const char *RigExecBakedStepDomainName(const RigExecBakedProgramImpl &B,
@@ -29,7 +29,7 @@ const char *RigExecBakedStepDomainName(const RigExecBakedProgramImpl &B,
 struct RigExecOpTraceEntry {
     /// Canonical operation index.
     size_t step = 0;
-    /// RigExecBakedStepKindName of the step.
+    /// RigExecBakedOpOriginKindName of the step's identity.
     std::string kind;
     /// RigExecBakedStepDomainName of the step.
     std::string domain;

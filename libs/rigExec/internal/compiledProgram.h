@@ -932,59 +932,63 @@ RigExecBakedIsVersionedDomain(RigExecBakedSlotDomain domain)
            domain == RigExecBakedSlotDomain::PoseBase;
 }
 
-/// What one step of the program does.
+/// What one step of the program does. The values are the wire's
+/// (rigExecBake/serialize.cpp pins them).
 enum class RigExecBakedStepKind {
-    ComposeSubtree,  ///< one subtree of the provider forest
-    Solve,           ///< one solver's aggregate and candidate frames
-    SolverCommit,    ///< one solver batch's merged candidate table
-    Constraint,      ///< one constraint's candidate frame
-    CommitApply = 6, ///< a split commit's decision and write-back
-    /// Never a step's kind: a ProviderMatrix op node keeps it as its
-    /// identity, its object a provider slot, part 1 the rest -> final and 0
-    /// the rest -> base matrix.
-    ProviderMatrix,
-    /// One pose interpolator's weights, from the final pose.
-    PoseInterpolator = 9,
-    /// Never a step's kind: a VolumePlacement op node keeps it as its
-    /// identity, its object a volume's provider slot, part 1 the final
-    /// placement and 2 the base one.
-    VolumePlacements,
-    /// Never a step's kind: a weight packet op node keeps it as its
-    /// identity, its object an index into weightObjects.
-    WeightPacket,
-    InfluenceFold,  ///< one revision's influence table
-    RevisionStatic, ///< one revision's packet, status and executed decision
-    RevisionChunk,  ///< one vertex range of one revision
-    RevisionFuse,   ///< one revision's applied decision and chain dirty bit
-    ChainStatus,    ///< one chain's status sweep and published points
-    /// Never a step's kind: a derived target's op node keeps it as its
-    /// identity, its object a derivedIndex id.
-    Derived,
-    /// Never a step's kind: a FrameMatrix op node keeps it as its identity,
-    /// its object an index into frameRecords.
-    FrameMatrix,
-    RestCompose = 20,
-    LadderCompose = 21,
-    SkinTopology = 22,
-    /// Never a step's kind: a ProviderArithmetic, AffineFrame or
-    /// ProviderSelect op node keeps it as its identity, its object a row of
-    /// the provider table of its part (eval::spaces::ProviderProducer).
-    SpaceExpression = 24,
-    AvarInputs = 26,
-    SpaceCheckpoint = 27,
-    ProviderRefresh = 28,
-    ChainInputs = 25,
     /// One op node that does not run in ranges (eval::OpStepKind).
     OpNode = 30,
     /// One range chain of op nodes' head: its members' checks and plans.
     OpChainHead = 31,
     /// One (segment, vertex group) of a range chain of op nodes.
     OpChainRange = 32,
-    /// The epilogue of a chain whose every revision runs as op chain
-    /// members: its revisions' joins and its published points.
+    /// The epilogue of a chain: its revisions' joins and its published
+    /// points.
     OpChainTail = 33,
 };
 
+/// What a step is named, costed and reported by: the origin an op node
+/// keeps, or the step's own kind. The values are descriptor-key categories,
+/// so a value never changes.
+enum class RigExecBakedOpOriginKind {
+    ComposeSubtree = 0, ///< object: index into composeGroups
+    Solve = 1,          ///< object: index into solvers
+    SolverCommit = 2,   ///< object: index into commits
+    Constraint = 3,     ///< object: index into commits
+    CommitApply = 6,    ///< object: index into commits
+    /// object: a provider slot; part 1 the rest -> final and 0 the rest ->
+    /// base matrix.
+    ProviderMatrix = 7,
+    PoseInterpolator = 9, ///< object: index into poseInterpolators
+    /// object: a volume's provider slot; part 1 the final placement and 2
+    /// the base one.
+    VolumePlacements = 10,
+    WeightPacket = 11, ///< object: index into weightObjects
+    Derived = 17,      ///< object: index into derivedIndex
+    FrameMatrix = 18,  ///< object: index into frameRecords
+    RestCompose = 20,
+    LadderCompose = 21,
+    /// A ProviderArithmetic, AffineFrame or ProviderSelect op node; object:
+    /// a row of the provider table of its part
+    /// (eval::spaces::ProviderProducer).
+    SpaceExpression = 24,
+    AvarInputs = 26,
+    SpaceCheckpoint = 27,
+    ProviderRefresh = 28,
+    OpNode = 30,
+    OpChainHead = 31,
+    OpChainRange = 32,
+    OpChainTail = 33,
+};
+
+/// The origin kind a step of \p kind identifies as when nothing else names it.
+inline constexpr RigExecBakedOpOriginKind
+RigExecBakedOriginKindOf(RigExecBakedStepKind kind)
+{
+    return RigExecBakedOpOriginKind(int(kind));
+}
+
+/// The name of \p kind, for the schedule report.
+const char *RigExecBakedOpOriginKindName(RigExecBakedOpOriginKind kind);
 /// The name of \p kind, for the schedule report.
 const char *RigExecBakedStepKindName(RigExecBakedStepKind kind);
 
@@ -1023,22 +1027,14 @@ struct RigExecBakedStep {
     bool varyingLeaves = false;
     bool alwaysRuns = false;
     std::vector<std::string> lines;
-    RigExecBakedStepKind kind = RigExecBakedStepKind::ComposeSubtree;
+    RigExecBakedStepKind kind = RigExecBakedStepKind::OpNode;
     /// What this step is about, by kind:
-    ///   ComposeSubtree                              index into composeGroups
-    ///   Solve                                       index into solvers
-    ///   SolverCommit/Constraint/CommitApply         index into commits
-    ///   ProviderMatrix                              provider slot
-    ///   PoseInterpolator                            index into poseInterpolators
-    ///   InfluenceFold/RevisionStatic/
-    ///     RevisionChunk/RevisionFuse                index into revisionIndex
-    ///   ChainStatus/OpChainTail                     index into chains
-    ///   Derived                                     index into derivedIndex
-    ///   FrameMatrix                                 index into frameRecords
+    ///   OpNode                    op node (index into opNodeOrigins)
+    ///   OpChainHead/OpChainRange  op chain of the op program's layout
+    ///   OpChainTail               index into chains
     int object = -1;
-    /// The part of it, by kind: the vertex chunk of a RevisionChunk, 1 for a
-    /// final-phase ProviderMatrix against 0 for a base-phase one. -1 where
-    /// unused.
+    /// The part of it, by kind: segment x groups + vertex group of an
+    /// OpChainRange. -1 where unused.
     int part = -1;
 
     /// Sorted, deduplicated. Writes are an upper bound (see above).

@@ -606,28 +606,6 @@ FindHaloGroups(RigExecBakedOpProgram *op, RigExecRunState &run)
     }
 }
 
-/// Removes the RevisionChunk steps of the revisions \p stored names, whose
-/// groups op chains store instead, keeping B's step indices current.
-void
-DropRevisionChunks(RigExecBakedProgramImpl *B, std::vector<int> stored)
-{
-    std::sort(stored.begin(), stored.end());
-    const auto dropped = [&](const RigExecBakedStep &step) {
-        return step.kind == K::RevisionChunk &&
-               std::binary_search(stored.begin(), stored.end(), step.object);
-    };
-    std::vector<int> moved(B->steps.size(), -1);
-    int kept = 0;
-    for (size_t i = 0; i < B->steps.size(); ++i)
-        if (!dropped(B->steps[i]))
-            moved[i] = kept++;
-    B->steps.erase(std::remove_if(B->steps.begin(), B->steps.end(), dropped),
-                   B->steps.end());
-    for (int &step : B->revisionFuseStep)
-        if (step >= 0)
-            step = moved[size_t(step)];
-}
-
 /// Whether a declared input of leaf type \p leaf can feed an input of
 /// \p port's type (eval::OpExternalKind).
 bool
@@ -1988,42 +1966,50 @@ RigExecBakedIdentityOf(const RigExecBakedProgramImpl &B,
                        const RigExecBakedStep &step)
 {
     const RigExecBakedOpOrigin *origin = RigExecBakedOriginOf(B, step);
-    if (origin && origin->kind != K::OpNode)
+    if (origin && origin->kind != RigExecBakedOpOriginKind::OpNode)
         return {origin->kind, origin->object, origin->part};
+    return {RigExecBakedOriginKindOf(step.kind), step.object, step.part};
+}
+
+int
+RigExecBakedRevisionOfOpStep(const RigExecBakedProgramImpl &B,
+                             const RigExecBakedStep &step, int *group)
+{
+    if (group)
+        *group = -1;
+    const RigExecBakedOpOrigin *origin = RigExecBakedOriginOf(B, step);
+    if (origin && origin->kind != RigExecBakedOpOriginKind::OpNode)
+        return -1;
     const RigExecBakedOpProgram *op = B.opProgram.get();
     const bool chain =
         step.kind == K::OpChainHead || step.kind == K::OpChainRange;
-    if (op && step.object >= 0 && (chain || step.kind == K::OpNode)) {
-        const std::vector<int> &revisions =
-            chain ? op->chainRevision : op->nodeRevision;
-        int id = size_t(step.object) < revisions.size()
-                     ? revisions[size_t(step.object)]
-                     : -1;
-        if (id >= 0 && step.kind == K::OpNode)
-            return {K::InfluenceFold, id, -1};
-        if (id >= 0 && step.kind == K::OpChainHead)
-            return {K::RevisionStatic, id, -1};
-        if (id >= 0) {
-            // A range step is its segment's first member's revision's.
-            const uint32_t groups =
-                op->layout.chains[size_t(step.object)].Groups();
-            const std::vector<RigExecNodeId> &members =
-                op->layout.chainDescs[size_t(step.object)].members;
-            const uint32_t segment = uint32_t(step.part) / groups;
-            if (segment < members.size() &&
-                members[segment] < op->nodeRevision.size() &&
-                op->nodeRevision[members[segment]] >= 0)
-                id = op->nodeRevision[members[segment]];
-            // A revision whose op runs as two segments (a plugin op, then
-            // its blend) names its later segments' steps by their own kind.
-            if (segment > 0 && segment < members.size() &&
-                members[segment - 1] < op->nodeRevision.size() &&
-                op->nodeRevision[members[segment - 1]] == id)
-                return {step.kind, step.object, step.part};
-            return {K::RevisionChunk, id, int(uint32_t(step.part) % groups)};
-        }
-    }
-    return {step.kind, step.object, step.part};
+    if (!op || step.object < 0 || (!chain && step.kind != K::OpNode))
+        return -1;
+    const std::vector<int> &revisions =
+        chain ? op->chainRevision : op->nodeRevision;
+    int id = size_t(step.object) < revisions.size()
+                 ? revisions[size_t(step.object)]
+                 : -1;
+    if (id < 0 || step.kind != K::OpChainRange)
+        return id;
+    // A range step is its segment's first member's revision's.
+    const uint32_t groups = op->layout.chains[size_t(step.object)].Groups();
+    const std::vector<RigExecNodeId> &members =
+        op->layout.chainDescs[size_t(step.object)].members;
+    const uint32_t segment = uint32_t(step.part) / groups;
+    if (segment < members.size() &&
+        members[segment] < op->nodeRevision.size() &&
+        op->nodeRevision[members[segment]] >= 0)
+        id = op->nodeRevision[members[segment]];
+    // A revision whose op runs as two segments (a plugin op, then its blend)
+    // names only its first segment's steps.
+    if (segment > 0 && segment < members.size() &&
+        members[segment - 1] < op->nodeRevision.size() &&
+        op->nodeRevision[members[segment - 1]] == id)
+        return -1;
+    if (group)
+        *group = int(uint32_t(step.part) % groups);
+    return id;
 }
 
 void
@@ -2275,7 +2261,6 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
         if (!placed[c])
             return Fail(error, "range chain " + std::to_string(c) +
                                    " reads no point chain");
-    std::vector<int> stored;
     for (const eval::OpHostOutput &output : layout.hostOutputs) {
         if (output.target != uint8_t(eval::OpOutputTarget::ChainGroup) ||
             output.node >= chainOfNode.size() ||
@@ -2303,7 +2288,6 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
         const size_t row = size_t(memberOfNode[output.node]) * groups;
         for (size_t g = 0; g < groups; ++g)
             chain.writes[row + g] = chain.writes[row + g] && written[g];
-        stored.push_back(int(output.object));
     }
     for (eval::OpChainLayout &chain : layout.chains)
         if (std::find(chain.writes.begin(), chain.writes.end(), 0) ==
@@ -2367,8 +2351,6 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
     if (!eval::BindOpStepState(layout, host, state.get(), error))
         return false;
     FindHaloGroups(op.get(), *state->run);
-    if (!stored.empty())
-        DropRevisionChunks(&B, stored);
     EmitOpSteps(&B, *op);
     state->run->ReleaseOwner();
     B.opProgram = std::move(op);
@@ -2459,13 +2441,11 @@ RigExecBakedRunOpStep(RigExecBakedProgramImpl *program, RigExecBakedStep *step)
         const auto &[c, k] = B.derivedIndex[size_t(origin->object)];
         step->diagnostics.push_back(
             B.chains[size_t(c)].derived[size_t(k)].targetText + ": " + error);
-    } else if (const RigExecBakedStepIdentity id =
-                   RigExecBakedIdentityOf(B, *step);
-               !origin && id.kind != step->kind &&
-               size_t(id.object) < B.revisionIndex.size())
+    } else if (const int named = RigExecBakedRevisionOfOpStep(B, *step);
+               !origin && named >= 0 && size_t(named) < B.revisionIndex.size())
         step->diagnostics.push_back(
-            B.chains[size_t(B.revisionIndex[size_t(id.object)].first)]
-                .revisions[size_t(B.revisionIndex[size_t(id.object)].second)]
+            B.chains[size_t(B.revisionIndex[size_t(named)].first)]
+                .revisions[size_t(B.revisionIndex[size_t(named)].second)]
                 .moverPathText +
             ": " + error);
     else if (origin && origin->family == RigExecBakedOpFamily::WeightField)

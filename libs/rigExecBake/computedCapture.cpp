@@ -2332,7 +2332,7 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
         };
         const RigExecBakedStepIdentity identity =
             RigExecBakedIdentityOf(B, step);
-        if (identity.kind == RigExecBakedStepKind::WeightPacket)
+        if (identity.kind == RigExecBakedOpOriginKind::WeightPacket)
             paintedSlots(identity.object);
         else if (const int f = RigExecBakedWeightFieldOf(B, step); f >= 0)
             for (int object : B.weightFields[size_t(f)].objects)

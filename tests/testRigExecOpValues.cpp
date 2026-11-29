@@ -1,5 +1,6 @@
 #include "rigExec/internal/bakedOpValues.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExecBakedOriginStep.h"
 #include "rigExec/internal/pathText.h"
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecEvalCore/spaces.h"
@@ -17,6 +18,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <set>
 #include <string>
 #include <variant>
@@ -545,9 +547,9 @@ void
 TestAvarEffectiveSelection()
 {
     RigExecBakedProgramImpl B;
-    RigExecBakedStep step;
-    step.kind = RigExecBakedStepKind::AvarInputs;
-    step.object = 0;
+    RigExecBakedStep step =
+        rigExecTest::OriginStep(B, RigExecBakedOpFamily::AvarInputs,
+                                RigExecBakedOpOriginKind::AvarInputs, 0);
     step.readerWalks = {0};
     step.leaves = {0};
     B.headLeaves.resize(1);
@@ -668,9 +670,9 @@ TestAvarBindingIndex()
     CHECK(B.avarBindingBegin == std::vector<uint32_t>({0, 2, 2, 2, 3}));
     CHECK(B.avarConstantBindingBegin == std::vector<uint32_t>({0, 1, 1, 3, 4}));
     for (int provider = -2; provider < 7; ++provider) {
-        RigExecBakedStep step;
-        step.kind = RigExecBakedStepKind::AvarInputs;
-        step.object = provider;
+        const RigExecBakedStep step = rigExecTest::OriginStep(
+            B, RigExecBakedOpFamily::AvarInputs,
+            RigExecBakedOpOriginKind::AvarInputs, provider);
         // The provider's entries by a scan, which the index must name.
         std::vector<size_t> varying, constant;
         for (size_t i = 0; i < B.avarBindings.size(); ++i)
@@ -721,6 +723,7 @@ TestAvarBindingIndex()
               raw.find(block) != std::string::npos);
         // A program holding only this provider's bindings keys it the same.
         RigExecBakedProgramImpl alone;
+        alone.opNodeOrigins = B.opNodeOrigins;
         alone.leaves.Of<double>().value = B.leaves.Of<double>().value;
         for (size_t i : varying)
             alone.avarBindings.push_back(B.avarBindings[i]);
@@ -764,9 +767,9 @@ TestAvarBindingIndex()
         CHECK(B.avars == expected);
     }
     // Another provider's leaf moves no key of provider 0; its own does.
-    RigExecBakedStep zero;
-    zero.kind = RigExecBakedStepKind::AvarInputs;
-    zero.object = 0;
+    const RigExecBakedStep zero =
+        rigExecTest::OriginStep(B, RigExecBakedOpFamily::AvarInputs,
+                                RigExecBakedOpOriginKind::AvarInputs, 0);
     std::string before, after;
     CHECK(RigExecBakedOpInputKey(B, zero, &before));
     B.leaves.Of<double>().value[2] = -0.0;
@@ -804,9 +807,8 @@ TestRawInputAndProviderKeys()
     CHECK(RigExecBakedOpInputKey(B, step, &key) && key != walk);
     step.bindingLeaves = {999};
     CHECK(!RigExecBakedOpInputKey(B, step, &key));
-    step = RigExecBakedStep();
-    step.kind = RigExecBakedStepKind::AvarInputs;
-    step.object = 0;
+    step = rigExecTest::OriginStep(B, RigExecBakedOpFamily::AvarInputs,
+                                   RigExecBakedOpOriginKind::AvarInputs, 0);
     RigExecBakedProgramImpl::AvarBinding binding;
     binding.slot = 0;
     binding.input.leaf = 0;
@@ -866,7 +868,7 @@ TestConstraintSourceAndPropertyAliasKeys()
     RigExecBakedProgramImpl B;
     RigExecBakedOpOrigin origin;
     origin.family = RigExecBakedOpFamily::Constraint;
-    origin.kind = RigExecBakedStepKind::Constraint;
+    origin.kind = RigExecBakedOpOriginKind::Constraint;
     origin.object = 0;
     B.opNodeOrigins = {origin};
     RigExecBakedStep step;
@@ -938,8 +940,6 @@ TestPathLeafContentVersions()
     B.pathLeafRefs = {{RigExecBakedPathLeafOwner::Revision, 0, 0, 0},
                       {RigExecBakedPathLeafOwner::Revision, 0, 0, 1}};
     RigExecBakedStep step;
-    step.kind = RigExecBakedStepKind::RevisionStatic;
-    step.object = 0;
     step.bindingLeaves = {0, 1};
     struct Keys {
         std::string source, effective;
@@ -948,10 +948,9 @@ TestPathLeafContentVersions()
     const auto keys = [&](bool content) {
         Keys out;
         std::vector<uint32_t> covered;
-        out.sourceExact =
-            RigExecBakedOpInputKey(B, step, &out.source, nullptr, content);
+        out.sourceExact = RigExecBakedOpInputKey(B, step, &out.source, content);
         out.effectiveExact = RigExecBakedOpEffectiveInputKey(
-            B, step, &out.effective, &covered, nullptr, nullptr, content);
+            B, step, &out.effective, &covered, nullptr, content);
         return out;
     };
     const auto write = [&](size_t k, const VtValue &value) {
@@ -1066,8 +1065,8 @@ TestPathLeafContentVersions()
                                Time::AtTime, Flavour::Raw, VtValue(0.0)});
     B.providerLeaves.values = {VtValue(0.0)};
     B.pathLeafRefs.push_back({RigExecBakedPathLeafOwner::Provider, 0, 0, 0});
-    RigExecBakedStep refresh;
-    refresh.kind = RigExecBakedStepKind::Solve;
+    RigExecBakedStep refresh = rigExecTest::OriginStep(
+        B, RigExecBakedOpFamily::Solver, RigExecBakedOpOriginKind::Solve, -1);
     refresh.bindingLeaves = {2};
     std::string first, second;
     CHECK(RigExecBakedOpInputKey(B, refresh, &first));
@@ -1173,12 +1172,29 @@ TestConstantSourceKeys()
         B.publishWeightFields = k != 0;
         B.providerValues.values[0].value = double(k);
     };
-    using K = RigExecBakedStepKind;
-    const auto make = [](K kind, int object, int part, int list) {
+    // Two op chain heads: of revision 0, and of revision 1, which publishes
+    // a weight field.
+    auto op = std::make_shared<RigExecBakedOpProgram>();
+    op->layout.chainDescs.resize(2);
+    op->layout.chainDescs[0].members = {0};
+    op->layout.chainDescs[1].members = {1};
+    op->nodeRevision = {0, 1};
+    op->chainRevision = {0, 1};
+    B.opProgram = op;
+    using K = RigExecBakedOpOriginKind;
+    using F = RigExecBakedOpFamily;
+    const auto make = [&B](K kind, int object, int part, int list) {
         RigExecBakedStep step;
-        step.kind = kind;
-        step.object = object;
-        step.part = part;
+        if (kind == K::OpChainHead) {
+            step.kind = RigExecBakedStepKind::OpChainHead;
+            step.object = object;
+        } else {
+            const F family = kind == K::Solve        ? F::Solver
+                             : kind == K::Constraint ? F::Constraint
+                             : kind == K::AvarInputs ? F::AvarInputs
+                                                     : F::ProviderOp;
+            step = rigExecTest::OriginStep(B, family, kind, object, part);
+        }
         if (list == 0)
             step.bindingLeaves = {0};
         else if (list == 1)
@@ -1192,9 +1208,9 @@ TestConstantSourceKeys()
     std::vector<std::pair<RigExecBakedStep, bool>> cases{
         {make(K::SpaceExpression, 0, 0, -1), true},
         {make(K::Solve, 0, -1, -1), true},
-        {make(K::RevisionStatic, 0, -1, -1), true},
+        {make(K::OpChainHead, 0, -1, -1), true},
         // The weight overlay toggle, a constraint's native frames, each list.
-        {make(K::RevisionStatic, 1, -1, -1), false},
+        {make(K::OpChainHead, 1, -1, -1), false},
         {make(K::Constraint, 0, -1, -1), false}};
     for (int list = 0; list < 4; ++list)
         cases.push_back({make(K::SpaceExpression, 0, 0, list), false});

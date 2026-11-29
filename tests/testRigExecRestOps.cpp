@@ -442,14 +442,14 @@ TestEveryRestReaderDeclaresIt(const std::string &examples)
         for (const RigExecBakedStep &step : B.steps) {
             const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
             switch (id.kind) {
-            case RigExecBakedStepKind::ProviderMatrix:
+            case RigExecBakedOpOriginKind::ProviderMatrix:
                 rest(step, id.object, "ProviderMatrix");
                 break;
-            case RigExecBakedStepKind::FrameMatrix:
+            case RigExecBakedOpOriginKind::FrameMatrix:
                 rest(step, B.frameRecords[size_t(id.object)].slot,
                      "FrameMatrix");
                 break;
-            case RigExecBakedStepKind::PoseInterpolator: {
+            case RigExecBakedOpOriginKind::PoseInterpolator: {
                 const auto &interpolator =
                     B.poseInterpolators[size_t(id.object)];
                 if (interpolator.valueInputs.empty()) {
@@ -458,12 +458,12 @@ TestEveryRestReaderDeclaresIt(const std::string &examples)
                 }
                 break;
             }
-            case RigExecBakedStepKind::Solve:
+            case RigExecBakedOpOriginKind::Solve:
                 for (const int slot : B.solvers[size_t(id.object)].restSlots) {
                     rest(step, slot, "Solve");
                 }
                 break;
-            case RigExecBakedStepKind::Constraint: {
+            case RigExecBakedOpOriginKind::Constraint: {
                 const auto &walk = B.walkSteps[size_t(id.object)];
                 if (walk.solverBatch || walk.index < 0) {
                     break;
@@ -482,7 +482,7 @@ TestEveryRestReaderDeclaresIt(const std::string &examples)
                 ladder(step, c.spaceSlot, "ConstraintSpace");
                 break;
             }
-            case RigExecBakedStepKind::ComposeSubtree: {
+            case RigExecBakedOpOriginKind::ComposeSubtree: {
                 const RigExecBakedComposeGroup &group =
                     B.composeGroups[size_t(id.object)];
                 for (int slot = group.begin; slot < group.end; ++slot) {
@@ -599,7 +599,8 @@ SlotOf(const RigExecBakedProgramImpl &B, const SdfPath &path)
 
 // The head step of kind \p kind whose compose group holds \p slot.
 int
-HeadOpOf(const RigExecBakedProgramImpl &B, RigExecBakedStepKind kind, int slot)
+HeadOpOf(const RigExecBakedProgramImpl &B, RigExecBakedOpOriginKind kind,
+         int slot)
 {
     for (const uint32_t i : RigExecBakedHeadIndices(B)) {
         const RigExecBakedStepIdentity id =
@@ -658,7 +659,8 @@ TestComposeKeysTrackConsumedLadderFields()
     B.parentSpaceAuthored.assign(2, 0);
     B.rotationSign.assign(2, 0);
     B.opNodeOrigins.push_back({RigExecBakedOpFamily::Compose,
-                               RigExecBakedStepKind::ComposeSubtree, 0, -1});
+                               RigExecBakedOpOriginKind::ComposeSubtree, 0,
+                               -1});
     RigExecBakedStep step;
     step.kind = RigExecBakedStepKind::OpNode;
     step.object = 0;
@@ -760,21 +762,22 @@ TestARestOnlyMoveSkipsTheCompose()
     if (leaf < 0) {
         return;
     }
-    const int restOp = HeadOpOf(B, RigExecBakedStepKind::RestCompose, leaf);
-    const int ladderOp = HeadOpOf(B, RigExecBakedStepKind::LadderCompose, leaf);
+    const int restOp = HeadOpOf(B, RigExecBakedOpOriginKind::RestCompose, leaf);
+    const int ladderOp =
+        HeadOpOf(B, RigExecBakedOpOriginKind::LadderCompose, leaf);
     CHECK(restOp >= 0 && ladderOp >= 0);
     std::vector<size_t> composes, matrices;
     for (size_t s = 0; s < B.steps.size(); ++s) {
         const RigExecBakedStep &step = B.steps[s];
         if (const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-            id.kind == RigExecBakedStepKind::ComposeSubtree) {
+            id.kind == RigExecBakedOpOriginKind::ComposeSubtree) {
             const RigExecBakedComposeGroup &group =
                 B.composeGroups[size_t(id.object)];
             if (group.begin <= leaf && leaf < group.end) {
                 composes.push_back(s);
             }
         } else if (RigExecBakedIdentityOf(B, step).kind ==
-                       RigExecBakedStepKind::ProviderMatrix &&
+                       RigExecBakedOpOriginKind::ProviderMatrix &&
                    RigExecBakedIdentityOf(B, step).object == leaf) {
             matrices.push_back(s);
         }
@@ -880,8 +883,9 @@ TestTheValidatorRequiresComposeInputs(const std::string &examples)
         for (uint32_t index : RigExecBakedHeadIndices(B)) {
             auto &step = B.steps[index];
             const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-            const bool rest = id.kind == RigExecBakedStepKind::RestCompose;
-            const bool ladder = id.kind == RigExecBakedStepKind::LadderCompose;
+            const bool rest = id.kind == RigExecBakedOpOriginKind::RestCompose;
+            const bool ladder =
+                id.kind == RigExecBakedOpOriginKind::LadderCompose;
             if (!rest && !ladder)
                 continue;
             const auto &group = B.composeGroups[size_t(id.object)];
@@ -1001,7 +1005,7 @@ TestTheValidatorAcceptsDomainEnumerationOrder(const std::string &examples)
             property || RigExecBakedPropertyPartOf(B, step, nullptr, nullptr);
         if (from == RigExecBakedHeadIndices(B).size() &&
             RigExecBakedIdentityOf(B, step).kind ==
-                RigExecBakedStepKind::RestCompose) {
+                RigExecBakedOpOriginKind::RestCompose) {
             from = p;
         }
     }
@@ -1103,7 +1107,7 @@ TestARestEditIsSeedable()
     size_t childMatrices = 0, closureOnly = 0;
     for (const RigExecBakedStep &step : B.steps) {
         if (RigExecBakedIdentityOf(B, step).kind ==
-                RigExecBakedStepKind::ProviderMatrix &&
+                RigExecBakedOpOriginKind::ProviderMatrix &&
             RigExecBakedIdentityOf(B, step).object == childSlot) {
             ++childMatrices;
             CHECK(std::binary_search(seeds.begin(), seeds.end(), step.cluster));

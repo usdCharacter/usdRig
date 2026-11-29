@@ -617,13 +617,7 @@ TestSkinOpChainOnDevice(RigExecGpuDeformExecutor *executor)
             RigExecBakedProgramAccess::StepGraph(*evaluator->GetBakedProgram());
         size_t ranges = 0;
         for (const RigExecBakedStep &step : B.steps) {
-            using K = RigExecBakedStepKind;
-            CHECK(step.kind != K::ChainInputs &&
-                  step.kind != K::InfluenceFold &&
-                  step.kind != K::RevisionStatic &&
-                  step.kind != K::RevisionChunk &&
-                  step.kind != K::RevisionFuse && step.kind != K::ChainStatus);
-            ranges += step.kind == K::OpChainRange;
+            ranges += step.kind == RigExecBakedStepKind::OpChainRange;
         }
         CHECK(ranges >= 2);
         const RigExecBakedProgramImpl::GeomChain *chain = BodyChain(*evaluator);

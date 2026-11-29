@@ -617,13 +617,6 @@ public:
     Resolve(const SdfPath &sample,
             const std::function<bool(RigExecBlendSampleLayout *)> &build);
 
-    /// Adopt after the evaluator's Run joins, with stage edits and evaluator
-    /// calls serialized on its owner thread. Equal layouts retain identity.
-    std::shared_ptr<const RigExecBlendSampleLayout>
-    AdoptExclusive(const SdfPath &sample,
-                   std::shared_ptr<const RigExecBlendSampleLayout> layout,
-                   bool refused);
-
     void Clear()
     {
         std::lock_guard<std::mutex> lock(_mutex);

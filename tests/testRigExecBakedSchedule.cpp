@@ -30,6 +30,7 @@
 // argv[1] = path to the examples directory (containing biped/Biped.usda).
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExecBakedOriginStep.h"
 #include "rigExec/internal/weightField.h"
 #include "rigExec/internal/bakedSchedule.h"
 #include "rigExec/internal/bakedOpGraph.h"
@@ -568,8 +569,8 @@ TestTheGraphDescribesTheProgram(const BuiltProgram &built, const char *name)
         const RigExecBakedStep &step = B.steps[index];
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
         const bool head = step.kind == RigExecBakedStepKind::OpNode &&
-                          (id.kind == RigExecBakedStepKind::SolverCommit ||
-                           id.kind == RigExecBakedStepKind::CommitApply);
+                          (id.kind == RigExecBakedOpOriginKind::SolverCommit ||
+                           id.kind == RigExecBakedOpOriginKind::CommitApply);
         if (!head || id.object < 0 || size_t(id.object) >= B.commits.size()) {
             continue;
         }
@@ -2198,7 +2199,7 @@ TestALeafControlDragRunsOnlyItsCone(const std::string &stagePath,
         for (size_t s = 0; s < B.steps.size(); ++s) {
             const RigExecBakedStepIdentity id =
                 RigExecBakedIdentityOf(B, B.steps[s]);
-            if (id.kind == RigExecBakedStepKind::SpaceExpression &&
+            if (id.kind == RigExecBakedOpOriginKind::SpaceExpression &&
                 id.part == 2 && id.object == int(k))
                 sourceSeeds.push_back(int(s));
         }
@@ -2273,15 +2274,14 @@ TestTheValidatorAcceptsTheProgram(const BuiltProgram &built, const char *name)
     }
 }
 
-/// A step that reads or writes \p ranges, with a kind whose label names no
-/// table, so a program of them needs nothing but its steps.
+/// An op node step with no origin that reads or writes \p ranges, so a
+/// program of them needs nothing but its steps.
 RigExecBakedStep
 HandStep(std::vector<RigExecBakedSlotRange> reads,
          std::vector<RigExecBakedSlotRange> writes)
 {
     RigExecBakedStep step;
-    step.kind = RigExecBakedStepKind::VolumePlacements;
-    step.object = 0;
+    step.object = -1;
     step.reads = std::move(reads);
     step.writes = std::move(writes);
     return step;
@@ -2295,22 +2295,14 @@ ScheduleByHand(RigExecBakedProgramImpl *B, std::string *compileError = nullptr)
     for (size_t i = 0; i < B->steps.size(); ++i) {
         auto &step = B->steps[i];
         if (step.label.empty()) {
+            const RigExecBakedStepIdentity id =
+                RigExecBakedIdentityOf(*B, step);
             std::string subject = "every volume weight";
-            if (step.kind == RigExecBakedStepKind::VolumePlacements &&
-                step.part != 0 && step.object >= 0 &&
-                size_t(step.object) < B->paths.size())
-                subject = B->paths[size_t(step.object)].GetString();
-            else if ((step.kind == RigExecBakedStepKind::RevisionStatic ||
-                      step.kind == RigExecBakedStepKind::RevisionFuse) &&
-                     step.object >= 0 &&
-                     size_t(step.object) < B->revisionIndex.size()) {
-                const auto [chain, revision] =
-                    B->revisionIndex[size_t(step.object)];
-                subject = B->chains[size_t(chain)]
-                              .revisions[size_t(revision)]
-                              .moverPath.GetString();
-            }
-            step.label = std::string(RigExecBakedStepKindName(step.kind)) +
+            if (id.kind == RigExecBakedOpOriginKind::VolumePlacements &&
+                id.part != 0 && id.object >= 0 &&
+                size_t(id.object) < B->paths.size())
+                subject = B->paths[size_t(id.object)].GetString();
+            step.label = std::string(RigExecBakedOpOriginKindName(id.kind)) +
                          " " + subject;
         }
         step.descriptorKey = step.label + "/hand:" + std::to_string(i);
@@ -2740,8 +2732,8 @@ TestVerifierRestoresInputsAndChecksSelectedWork()
     CHECK(B.chains[0].scheduleDirty && B.chains[0].revisions[0].created);
 
     B.steps.resize(2);
-    B.steps[0].kind = RigExecBakedStepKind::RevisionStatic;
-    B.steps[1].kind = RigExecBakedStepKind::RevisionFuse;
+    B.steps[0].kind = RigExecBakedStepKind::OpChainHead;
+    B.steps[1].kind = RigExecBakedStepKind::OpChainTail;
     for (auto &step : B.steps) {
         step.object = 0;
         step.label = "verifier fixture";
@@ -2764,7 +2756,7 @@ TestVerifierRestoresInputsAndChecksSelectedWork()
     cone.Capture(B);
     // Identical values from a forced run with different, truthful work facts.
     B.opExecution.ran = {1, 1};
-    revision.staticDirty = revision.executed = true;
+    revision.executed = true;
     B.steps[1].counters.revisionsExecuted = 1;
     std::vector<std::string> differences;
     CHECK(cone.Compare(B, &differences) == 0);
@@ -2959,7 +2951,7 @@ TestTheValidatorRejectsAMalformedGraph()
         B.steps[0].preds = {1};
         B.steps[1].succs = {0, 2};
         ExpectRejected(B, "a backward predecessor",
-                       {"step 0 (VolumePlacements every volume weight) "
+                       {"step 0 (OpNode every volume weight) "
                         "depends on step 1",
                         "not earlier in program order"});
     }
@@ -3041,6 +3033,8 @@ TestAPlacementReadNeedsItsVolumesStep()
         revision.weightObject = revision.weightField = 0;
         B->revisionIndex = {{0, 0}};
         B->revisionFuseStep = {-1};
+        B->revisionChunkBase = {0};
+        B->revisionChunkCount = {0};
         B->chainRevisionBegin = {0};
         B->chainRevisionEnd = {1};
         B->weightObjects.resize(1);
@@ -3060,22 +3054,17 @@ TestAPlacementReadNeedsItsVolumesStep()
         for (const auto &range : placementReads)
             for (uint32_t slot = range.begin; slot < range.end; ++slot)
                 field.volumes.push_back(int(slot));
-        RigExecBakedStep base;
-        base.kind = RigExecBakedStepKind::ChainInputs;
-        base.object = 0;
-        base.reads = {RigExecBakedOne(D::ChainInput, 0)};
-        base.writes = {RigExecBakedOne(D::ChainBase, 0)};
-        B->steps.push_back(base);
-        RigExecBakedStep packet;
-        packet.kind = RigExecBakedStepKind::WeightPacket;
-        packet.object = 0;
+        B->steps.push_back(HandStep({RigExecBakedOne(D::ChainInput, 0)},
+                                    {RigExecBakedOne(D::ChainBase, 0)}));
+        RigExecBakedStep packet =
+            rigExecTest::OriginStep(*B, RigExecBakedOpFamily::WeightPacket,
+                                    RigExecBakedOpOriginKind::WeightPacket, 0);
         packet.writes = {RigExecBakedOne(D::WeightPacket, 0)};
         B->steps.push_back(packet);
         for (int slot : {1, 2}) {
-            RigExecBakedStep step;
-            step.kind = RigExecBakedStepKind::VolumePlacements;
-            step.object = slot;
-            step.part = 1;
+            RigExecBakedStep step = rigExecTest::OriginStep(
+                *B, RigExecBakedOpFamily::VolumePlacement,
+                RigExecBakedOpOriginKind::VolumePlacements, slot, 1);
             step.reads = {RigExecBakedOne(D::PoseFin, slot)};
             step.writes = {RigExecBakedOne(D::WeightFrames, slot)};
             B->steps.push_back(step);
@@ -3087,29 +3076,29 @@ TestAPlacementReadNeedsItsVolumesStep()
         measure.reads.push_back(RigExecBakedOne(D::ChainBase, 0));
         measure.writes = {RigExecBakedOne(D::WeightField, 0)};
         B->steps.push_back(measure);
-        RigExecBakedStep assemble;
-        assemble.kind = RigExecBakedStepKind::RevisionStatic;
-        assemble.object = 0;
-        assemble.reads = {RigExecBakedOne(D::ChainBase, 0),
-                          RigExecBakedOne(D::WeightPacket, 0),
-                          RigExecBakedOne(D::WeightField, 0)};
-        assemble.writes = {RigExecBakedOne(D::RevisionPacket, 0)};
-        B->steps.push_back(assemble);
-        RigExecBakedStep fuse;
-        fuse.kind = RigExecBakedStepKind::RevisionFuse;
-        fuse.object = 0;
-        fuse.reads = {RigExecBakedOne(D::ChainBase, 0),
-                      RigExecBakedOne(D::RevisionPacket, 0)};
-        fuse.writes = {RigExecBakedOne(D::RevisionDone, 0),
-                       RigExecBakedOne(D::ChainDirty, 0)};
-        B->steps.push_back(fuse);
+        B->steps.push_back(HandStep({RigExecBakedOne(D::ChainBase, 0),
+                                     RigExecBakedOne(D::WeightPacket, 0),
+                                     RigExecBakedOne(D::WeightField, 0)},
+                                    {}));
+        RigExecBakedStep tail;
+        tail.kind = RigExecBakedStepKind::OpChainTail;
+        tail.object = 0;
+        tail.reads = {RigExecBakedOne(D::ChainBase, 0)};
+        tail.writes = {RigExecBakedOne(D::RevisionDone, 0),
+                       RigExecBakedOne(D::ChainDirty, 0),
+                       RigExecBakedOne(D::ChainPoints, 0)};
+        B->revisionFuseStep = {int(B->steps.size())};
+        B->steps.push_back(tail);
         return ScheduleByHand(B, compileError);
     };
     const auto index = [](const RigExecBakedProgramImpl &B,
-                          RigExecBakedStepKind kind, int object) {
-        for (size_t s = 0; s < B.steps.size(); ++s)
-            if (B.steps[s].kind == kind && B.steps[s].object == object)
+                          RigExecBakedOpOriginKind kind, int object) {
+        for (size_t s = 0; s < B.steps.size(); ++s) {
+            const RigExecBakedStepIdentity id =
+                RigExecBakedIdentityOf(B, B.steps[s]);
+            if (id.kind == kind && id.object == object)
                 return int(s);
+        }
         return -1;
     };
     for (const std::vector<int> volumes :
@@ -3124,10 +3113,14 @@ TestAPlacementReadNeedsItsVolumesStep()
         if (!error.empty())
             std::printf("FAIL placement field: %s\n", error.c_str());
         CHECK(error.empty());
-        const int a = index(B, RigExecBakedStepKind::VolumePlacements, 1);
-        const int b = index(B, RigExecBakedStepKind::VolumePlacements, 2);
-        const int measured = index(B, RigExecBakedStepKind::OpNode, 0);
-        const int assembled = index(B, RigExecBakedStepKind::RevisionStatic, 0);
+        const int a = index(B, RigExecBakedOpOriginKind::VolumePlacements, 1);
+        const int b = index(B, RigExecBakedOpOriginKind::VolumePlacements, 2);
+        const int measured = index(B, RigExecBakedOpOriginKind::OpNode, 0);
+        int assembled = -1;
+        for (size_t s = 0; s < B.steps.size(); ++s)
+            for (const auto &read : B.steps[s].reads)
+                if (read.domain == D::WeightField)
+                    assembled = int(s);
         CHECK(a >= 0 && b >= 0 && measured >= 0 && assembled >= 0);
         if (a < 0 || b < 0 || measured < 0 || assembled < 0)
             continue;
@@ -3135,26 +3128,15 @@ TestAPlacementReadNeedsItsVolumesStep()
               "VolumePlacements /Rig/Joint/SphereA");
         CHECK(B.steps[size_t(b)].label == "VolumePlacements /Rig/SphereB");
         std::vector<int> expected{
-            index(B, RigExecBakedStepKind::ChainInputs, 0)};
+            index(B, RigExecBakedOpOriginKind::OpNode, -1)};
         for (int slot : volumes)
             expected.push_back(
-                index(B, RigExecBakedStepKind::VolumePlacements, slot));
+                index(B, RigExecBakedOpOriginKind::VolumePlacements, slot));
         std::sort(expected.begin(), expected.end());
         CHECK(B.steps[size_t(measured)].preds == expected);
         CHECK(std::binary_search(B.steps[size_t(assembled)].preds.begin(),
                                  B.steps[size_t(assembled)].preds.end(),
                                  measured));
-        auto &consumer = B.steps[size_t(assembled)];
-        const auto savedReads = consumer.reads;
-        consumer.reads.erase(
-            std::remove_if(
-                consumer.reads.begin(), consumer.reads.end(),
-                [](const auto &read) { return read.domain == D::WeightField; }),
-            consumer.reads.end());
-        CHECK(!RigExecBakedValidateStepGraph(B, &error));
-        CHECK(error.find("adopts its WeightField without declaring it") !=
-              std::string::npos);
-        consumer.reads = savedReads;
         auto &producer = B.steps[size_t(measured)];
         const auto savedFieldReads = producer.reads;
         producer.reads.erase(
@@ -3180,7 +3162,7 @@ TestAPlacementReadNeedsItsVolumesStep()
 }
 
 std::string
-CanonicalLabel(const RigExecBakedProgramImpl &B, RigExecBakedStepKind kind,
+CanonicalLabel(const RigExecBakedProgramImpl &B, RigExecBakedOpOriginKind kind,
                int object)
 {
     for (const auto &step : B.steps) {
@@ -3236,7 +3218,7 @@ TestTheValidatorRejectsALaterPoseVersion()
         first.slotReads.front() = later;
         ExpectRejected(
             B, "a commit read of a later commit's version",
-            {CanonicalLabel(B, RigExecBakedStepKind::SolverCommit, 0) +
+            {CanonicalLabel(B, RigExecBakedOpOriginKind::SolverCommit, 0) +
                  " is bound to PoseFin version",
              "/Asset/Rig/Joints/", "writes at or after it"});
         first.slotReads.front() = bound;
@@ -3267,7 +3249,7 @@ TestTheValidatorRejectsALaterPoseVersion()
                 B.steps.begin(), B.steps.end(), [&](const auto &step) {
                     const RigExecBakedStepIdentity id =
                         RigExecBakedIdentityOf(B, step);
-                    return id.kind == RigExecBakedStepKind::Solve &&
+                    return id.kind == RigExecBakedOpOriginKind::Solve &&
                            id.object == int(solverIndex);
                 });
             CHECK(solve != B.steps.end());
@@ -3301,7 +3283,7 @@ TestTheValidatorRejectsALaterPoseVersion()
         first.slotCarry.front() = later;
         ExpectRejected(
             B, "a carry of another commit's later version",
-            {CanonicalLabel(B, RigExecBakedStepKind::SolverCommit, 0) +
+            {CanonicalLabel(B, RigExecBakedOpOriginKind::SolverCommit, 0) +
                  " is bound to PoseFin version",
              "writes at or after it"});
         first.slotCarry.front() = first.slotWrites.front();
@@ -3309,7 +3291,7 @@ TestTheValidatorRejectsALaterPoseVersion()
         // Naming that output would retain the prior run's frame.
         ExpectRejected(
             B, "a candidate carrying its own unreadable output",
-            {CanonicalLabel(B, RigExecBakedStepKind::SolverCommit, 0) +
+            {CanonicalLabel(B, RigExecBakedOpOriginKind::SolverCommit, 0) +
                  " is bound to PoseFin version " +
                  std::to_string(first.slotWrites.front()),
              "writes at or after it"});
@@ -3326,7 +3308,7 @@ TestTheValidatorRejectsALaterPoseVersion()
             std::find_if(B.steps.begin(), B.steps.end(), [&](const auto &step) {
                 const RigExecBakedStepIdentity id =
                     RigExecBakedIdentityOf(B, step);
-                return id.kind == RigExecBakedStepKind::SolverCommit &&
+                return id.kind == RigExecBakedOpOriginKind::SolverCommit &&
                        id.object == 0;
             });
         CHECK(apply != B.steps.end() && !first.split && first.solverOutput);
@@ -3369,7 +3351,7 @@ TestTheValidatorRejectsALaterPoseVersion()
         for (size_t index = 0; index < B.steps.size() && matrix < 0; ++index) {
             const RigExecBakedStepIdentity id =
                 RigExecBakedIdentityOf(B, B.steps[index]);
-            if (id.kind != RigExecBakedStepKind::ProviderMatrix) {
+            if (id.kind != RigExecBakedOpOriginKind::ProviderMatrix) {
                 continue;
             }
             for (const RigExecBakedSlotRange &read : B.steps[index].reads) {
@@ -3389,7 +3371,7 @@ TestTheValidatorRejectsALaterPoseVersion()
             ExpectRejected(
                 B, "a last-version read of an unwritten version",
                 {"step " + std::to_string(matrix) + " " +
-                     CanonicalLabel(B, RigExecBakedStepKind::ProviderMatrix,
+                     CanonicalLabel(B, RigExecBakedOpOriginKind::ProviderMatrix,
                                     int(slot)),
                  "is bound to PoseFin version " + std::to_string(unwritten),
                  "which no step writes"});
@@ -3404,10 +3386,10 @@ TestTheValidatorRejectsALaterPoseVersion()
         first.slotWrites.front() = later;
         ExpectRejected(
             B, "two commits writing one version",
-            {CanonicalLabel(B, RigExecBakedStepKind::SolverCommit,
+            {CanonicalLabel(B, RigExecBakedOpOriginKind::SolverCommit,
                             int(B.commits.size() - 1)) +
                  " writes PoseFin version " + std::to_string(later),
-             CanonicalLabel(B, RigExecBakedStepKind::SolverCommit, 0) +
+             CanonicalLabel(B, RigExecBakedOpOriginKind::SolverCommit, 0) +
                  " writes too"});
         first.slotWrites.front() = own;
         passes("two commits writing one version");
@@ -3464,7 +3446,7 @@ TestTheValidatorRejectsABadFrameRecord(const std::string &fixtures)
         first.version = last.version;
         ExpectRejected(
             B, "a frame record bound to a later commit's version",
-            {CanonicalLabel(B, RigExecBakedStepKind::FrameMatrix, 0) +
+            {CanonicalLabel(B, RigExecBakedOpOriginKind::FrameMatrix, 0) +
                  " is bound to PoseFin version " +
                  std::to_string(last.version) + " of /RecordAsset/Rig/Joints/X",
              "(/RecordAsset/Rig/Movers/Constrain/C3) writes at or after it"});
@@ -3476,8 +3458,8 @@ TestTheValidatorRejectsABadFrameRecord(const std::string &fixtures)
         // record past the table.
         RigExecBakedStep *fold = nullptr;
         for (RigExecBakedStep &step : B.steps) {
-            if (RigExecBakedIdentityOf(B, step).kind ==
-                RigExecBakedStepKind::InfluenceFold) {
+            if (step.kind == RigExecBakedStepKind::OpNode &&
+                RigExecBakedRevisionOfOpStep(B, step) >= 0) {
                 for (const RigExecBakedSlotRange &read : step.reads) {
                     if (read.domain == RigExecBakedSlotDomain::FrameMatrix) {
                         fold = &step;
@@ -3513,7 +3495,7 @@ TestTheValidatorRejectsABadFrameRecord(const std::string &fixtures)
         RigExecBakedStep *first = nullptr;
         for (RigExecBakedStep &step : B.steps) {
             const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-            if (id.kind == RigExecBakedStepKind::FrameMatrix &&
+            if (id.kind == RigExecBakedOpOriginKind::FrameMatrix &&
                 id.object == 0) {
                 first = &step;
             }
@@ -3631,442 +3613,57 @@ TestASwitchCycleIsDetectedNotEmitted()
     }
 }
 
-/// Every reader of a chain's running points names exactly the version it
-/// reads (RigExecBakedPointVersion): the RevisionDone and ChainDirty slots of
-/// the revision below it, or the base for the chain's first revision, and no
-/// other revision's buffer or flag. The fuse reads its own chunks' buffers
-/// besides; ChainStatus reads every revision's status and no buffer.
-/// Version 0 is the source ChainBase, which every chain step reads anyway,
-/// so at the first revision only the absence of other versions is checked.
-/// Returns how many readers past the first revision belong to a revision cut
-/// into more than one chunk: the speculative chunks and the fuse whose
-/// RevisionOut read spans several buffers.
-size_t
+/// Every revision's join is its chain's OpChainTail, and a weight field
+/// over a revision reads the version entering it: the base it samples or
+/// reads for the chain's first revision, else the entering version's groups.
+void
 TestEachChainReaderBindsOneVersion(const BuiltProgram &built, const char *name)
 {
     CHECK(built.program != nullptr);
     if (!built.program) {
-        return 0;
+        return;
     }
     const RigExecBakedProgramImpl &B =
         rigExec::RigExecBakedProgramAccess::StepGraph(*built.program);
     const size_t revisions = B.revisionIndex.size();
     CHECK(B.revisionFuseStep.size() == revisions);
     if (B.revisionFuseStep.size() != revisions) {
-        return 0;
+        return;
     }
     for (size_t id = 0; id < revisions; ++id) {
         const int fuse = B.revisionFuseStep[id];
-        CHECK(
-            fuse >= 0 && size_t(fuse) < B.steps.size() &&
-            ((B.steps[size_t(fuse)].kind ==
-                  RigExecBakedStepKind::RevisionFuse &&
-              B.steps[size_t(fuse)].object == int(id)) ||
-             (B.steps[size_t(fuse)].kind == RigExecBakedStepKind::OpChainTail &&
-              B.steps[size_t(fuse)].object == B.revisionIndex[id].first)));
+        CHECK(fuse >= 0 && size_t(fuse) < B.steps.size() &&
+              B.steps[size_t(fuse)].kind == RigExecBakedStepKind::OpChainTail &&
+              B.steps[size_t(fuse)].object == B.revisionIndex[id].first);
     }
-    // Typed read identities: distinct consumer routes may name the same slot.
-    const auto slots = [](const std::vector<RigExecBakedSlotRange> &ranges,
-                          RigExecBakedSlotDomain domain) {
-        std::vector<int> out;
-        for (const RigExecBakedSlotRange &range : ranges) {
-            if (range.domain == domain) {
-                for (uint32_t slot = range.begin; slot < range.end; ++slot) {
-                    out.push_back(int(slot));
-                }
-            }
-        }
-        std::sort(out.begin(), out.end());
-        out.erase(std::unique(out.begin(), out.end()), out.end());
-        return out;
-    };
-    size_t checked = 0, stacked = 0, stackedChunked = 0;
-    for (size_t index = 0; index < B.steps.size(); ++index) {
-        const RigExecBakedStep &step = B.steps[index];
-        const std::vector<int> done =
-            slots(step.reads, RigExecBakedSlotDomain::RevisionDone);
-        const std::vector<int> dirty =
-            slots(step.reads, RigExecBakedSlotDomain::ChainDirty);
-        const std::vector<int> out =
-            slots(step.reads, RigExecBakedSlotDomain::RevisionOut);
-        if (step.kind == RigExecBakedStepKind::ChainStatus) {
-            const int c = step.object;
-            std::vector<int> all;
-            for (int id = B.chainRevisionBegin[size_t(c)];
-                 id < B.chainRevisionEnd[size_t(c)]; ++id) {
-                all.push_back(id);
-            }
-            CHECK(done == all);
-            CHECK(out.empty());
-            continue;
-        }
+    size_t checked = 0;
+    for (const RigExecBakedStep &step : B.steps) {
         const int field = RigExecBakedWeightFieldOf(B, step);
-        const bool fieldReader =
-            field >= 0 &&
-            B.weightFields[size_t(field)].form ==
-                RigExecBakedProgramImpl::WeightField::Form::Revision;
-        if (step.kind != RigExecBakedStepKind::RevisionChunk &&
-            step.kind != RigExecBakedStepKind::RevisionFuse &&
-            step.kind != RigExecBakedStepKind::RevisionStatic && !fieldReader)
+        if (field < 0 ||
+            B.weightFields[size_t(field)].form !=
+                RigExecBakedProgramImpl::WeightField::Form::Revision)
             continue;
-        const int id =
-            fieldReader ? B.weightFields[size_t(field)].consumer : step.object;
+        const int id = B.weightFields[size_t(field)].consumer;
         const auto &[c, r] = B.revisionIndex[size_t(id)];
-        const auto &revision = B.chains[size_t(c)].revisions[size_t(r)];
-        const bool reader = step.kind != RigExecBakedStepKind::RevisionStatic;
-        // A field over an op chain reads its entering version's groups.
-        if (fieldReader) {
-            if (r == 0) {
-                // The first revision's field samples the base it reads.
-                const RigExecBakedSlotRange base =
-                    RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, c);
-                CHECK(std::find(step.writes.begin(), step.writes.end(), base) !=
-                          step.writes.end() ||
-                      std::find(step.reads.begin(), step.reads.end(), base) !=
-                          step.reads.end());
-                ++checked;
-                continue;
-            }
-            std::vector<RigExecBakedSlotRange> groups;
-            for (size_t g = 0; g + 1 < B.chains[size_t(c)].groupBounds.size();
-                 ++g)
-                RigExecBakedDeclareGroupRead(B, c, size_t(r), g, &groups);
-            for (const RigExecBakedSlotRange &read : groups)
-                CHECK(std::find(step.reads.begin(), step.reads.end(), read) !=
-                      step.reads.end());
-            ++checked;
-            continue;
-        }
-        if (step.kind == RigExecBakedStepKind::RevisionStatic &&
-            revision.weightField >= 0) {
-            CHECK(slots(step.reads, RigExecBakedSlotDomain::WeightField) ==
-                  std::vector<int>{revision.weightField});
-            const auto producer = std::find_if(
-                B.steps.begin(), B.steps.end(), [&](const auto &candidate) {
-                    return RigExecBakedWeightFieldOf(B, candidate) ==
-                               revision.weightField &&
-                           std::find(candidate.writes.begin(),
-                                     candidate.writes.end(),
-                                     RigExecBakedOne(
-                                         RigExecBakedSlotDomain::WeightField,
-                                         revision.weightField)) !=
-                               candidate.writes.end();
-                });
-            CHECK(producer != B.steps.end());
-            if (producer != B.steps.end())
-                CHECK(std::binary_search(step.preds.begin(), step.preds.end(),
-                                         int(producer - B.steps.begin())));
-        }
-        // In a range chain a group step (a Range revision's, or a Whole
-        // keyed skin's speculative chunk) reads group `part` of the entering
-        // version from its last writer's slot (ChainBase for the base) and
-        // no version; a join reads written and aliased groups;
-        // a Whole fuse its chunks, every entering
-        // group and the version.
-        const bool grouped =
-            !fieldReader && revision.role != RigExecBakedRevisionRole::Legacy;
-        const bool groupReader =
-            grouped && step.kind == RigExecBakedStepKind::RevisionChunk &&
-            (revision.role == RigExecBakedRevisionRole::Range ||
-             revision.chunked);
-        const int firstOfChain = B.chainRevisionBegin[size_t(c)];
-        const auto groupSlot = [&B, &revision, firstOfChain](size_t g) {
-            const int writer = g < revision.enteringWriter.size()
-                                   ? revision.enteringWriter[g]
-                                   : -1;
-            return writer < 0
-                       ? -1
-                       : RigExecBakedGroupSlot(B, firstOfChain + writer, g);
-        };
-        std::vector<int> ownChunks;
-        if (step.kind == RigExecBakedStepKind::RevisionFuse) {
-            const int base = B.revisionChunkBase[size_t(id)];
-            if (grouped && revision.role == RigExecBakedRevisionRole::Range) {
-                for (size_t g = 0; g < revision.groupWritten.size(); ++g) {
-                    if (revision.groupWritten[g]) {
-                        ownChunks.push_back(base + int(g));
-                    } else if (groupSlot(g) >= 0) {
-                        ownChunks.push_back(groupSlot(g));
-                    }
-                }
-            } else {
-                for (size_t k = 0; k < revision.chunks.size(); ++k) {
-                    ownChunks.push_back(base + int(k));
-                }
-                for (size_t g = 0; grouped && g < revision.groupWritten.size();
-                     ++g) {
-                    if (groupSlot(g) >= 0) {
-                        ownChunks.push_back(groupSlot(g));
-                    }
-                }
-            }
-        }
-        if (groupReader && groupSlot(size_t(step.part)) >= 0) {
-            ownChunks.push_back(groupSlot(size_t(step.part)));
-        }
-        std::sort(ownChunks.begin(), ownChunks.end());
-        ownChunks.erase(std::unique(ownChunks.begin(), ownChunks.end()),
-                        ownChunks.end());
-        CHECK(out == ownChunks);
-        if (!reader) {
-            CHECK(done.empty() && dirty.empty());
-            continue;
-        }
         ++checked;
-        if (r > 0) {
-            ++stacked;
-            if (B.revisionChunkCount[size_t(id)] > 1)
-                ++stackedChunked;
-        }
-        if ((r == 0 && !fieldReader) || groupReader ||
-            (grouped && step.kind == RigExecBakedStepKind::RevisionFuse &&
-             revision.role == RigExecBakedRevisionRole::Range)) {
-            CHECK(done.empty() && dirty.empty());
-            const int slot = groupReader ? groupSlot(size_t(step.part)) : -1;
-            if (slot >= 0) {
-                // Ordered after the step that wrote the group it reads.
-                bool ordered = false;
-                for (size_t p = 0; p < B.steps.size(); ++p) {
-                    for (const RigExecBakedSlotRange &write :
-                         B.steps[p].writes) {
-                        if (write.domain ==
-                                RigExecBakedSlotDomain::RevisionOut &&
-                            write.begin <= uint32_t(slot) &&
-                            uint32_t(slot) < write.end) {
-                            ordered = std::binary_search(
-                                step.preds.begin(), step.preds.end(), int(p));
-                        }
-                    }
-                }
-                CHECK(ordered);
-            }
+        if (r == 0) {
+            // The first revision's field samples the base it reads.
+            const RigExecBakedSlotRange base =
+                RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, c);
+            CHECK(std::find(step.writes.begin(), step.writes.end(), base) !=
+                      step.writes.end() ||
+                  std::find(step.reads.begin(), step.reads.end(), base) !=
+                      step.reads.end());
             continue;
         }
-        std::vector<int> expectedDone, expectedDirty;
-        if (r > 0) {
-            if (fieldReader)
-                for (int earlier = B.chainRevisionBegin[size_t(c)];
-                     earlier < id; ++earlier)
-                    expectedDone.push_back(earlier);
-            else
-                expectedDone.push_back(id - 1);
-            expectedDirty.push_back(id - 1);
-        }
-        if (fieldReader) {
-            const auto &fieldOf = B.weightFields[size_t(field)];
-            // A field that samples its chain's base writes it instead.
-            auto bases = slots(step.reads, RigExecBakedSlotDomain::ChainBase);
-            for (const int sampled :
-                 slots(step.writes, RigExecBakedSlotDomain::ChainBase))
-                bases.insert(
-                    std::upper_bound(bases.begin(), bases.end(), sampled),
-                    sampled);
-            const auto finals =
-                slots(step.reads, RigExecBakedSlotDomain::ChainPoints);
-            CHECK(std::binary_search(bases.begin(), bases.end(), c));
-            // The entering point view and explicitly phased oracle inputs are
-            // separate body reads, even when both select the same revision.
-            for (const auto &input : fieldOf.pointReads)
-                for (const auto &candidate : input.binding.candidates) {
-                    CHECK(candidate.chain >= 0 &&
-                          size_t(candidate.chain) < B.chains.size());
-                    if (candidate.chain < 0 ||
-                        size_t(candidate.chain) >= B.chains.size())
-                        continue;
-                    if (input.binding.finalRead) {
-                        CHECK(std::binary_search(finals.begin(), finals.end(),
-                                                 candidate.chain));
-                    } else if (candidate.version == 0) {
-                        CHECK(std::binary_search(bases.begin(), bases.end(),
-                                                 candidate.chain));
-                    } else {
-                        const int selected =
-                            B.chainRevisionBegin[size_t(candidate.chain)] +
-                            candidate.version - 1;
-                        CHECK(
-                            selected >=
-                                B.chainRevisionBegin[size_t(candidate.chain)] &&
-                            selected <
-                                B.chainRevisionEnd[size_t(candidate.chain)]);
-                        if (selected <
-                                B.chainRevisionBegin[size_t(candidate.chain)] ||
-                            selected >=
-                                B.chainRevisionEnd[size_t(candidate.chain)])
-                            continue;
-                        expectedDone.push_back(selected);
-                        expectedDirty.push_back(selected);
-                    }
-                }
-        }
-        const auto unique = [](std::vector<int> *values) {
-            std::sort(values->begin(), values->end());
-            values->erase(std::unique(values->begin(), values->end()),
-                          values->end());
-        };
-        unique(&expectedDone);
-        unique(&expectedDirty);
-        const bool bound = done == expectedDone && dirty == expectedDirty;
-        CHECK(bound);
-        bool ordered = true;
-        for (int selected : expectedDone) {
-            const int producer = B.revisionFuseStep[size_t(selected)];
-            ordered = ordered && std::binary_search(step.preds.begin(),
-                                                    step.preds.end(), producer);
-        }
-        CHECK(ordered);
-        if (!bound || !ordered) {
-            std::printf("FAIL %s: step %zu (%s) has incorrect entering or "
-                        "phased point reads for version %d of chain %d; done",
-                        name, index, step.label.c_str(), r, c);
-            for (int selected : done)
-                std::printf(" %d", selected);
-            std::printf("; dirty");
-            for (int selected : dirty)
-                std::printf(" %d", selected);
-            std::printf("; expected done");
-            for (int selected : expectedDone)
-                std::printf(" %d", selected);
-            std::printf("; expected dirty");
-            for (int selected : expectedDirty)
-                std::printf(" %d", selected);
-            std::printf("\n");
-        }
+        std::vector<RigExecBakedSlotRange> groups;
+        for (size_t g = 0; g + 1 < B.chains[size_t(c)].groupBounds.size(); ++g)
+            RigExecBakedDeclareGroupRead(B, c, size_t(r), g, &groups);
+        for (const RigExecBakedSlotRange &read : groups)
+            CHECK(std::find(step.reads.begin(), step.reads.end(), read) !=
+                  step.reads.end());
     }
-    std::printf("  %s: %zu chain readers, %zu past the first revision "
-                "(%zu of a multi-chunk revision)\n",
-                name, checked, stacked, stackedChunked);
-    return stackedChunked;
-}
-
-/// Appends the chain slots a reader of point version \p r of chain \p c
-/// depends on, transitively, in a range chain: \p mode -2 reads the version
-/// whole, g >= 0 group g only. Group g of a Range revision reads group g of
-/// the version entering it, and a gated revision that does not write g is
-/// no part of it; a Whole revision's published group comes from its fuse,
-/// which reads its own slots and the entering version whole.
-void
-AddVersionAncestry(const RigExecBakedProgramImpl &B, int c, int r, int mode,
-                   std::vector<RigExecBakedSlotRange> *reads)
-{
-    const auto &revisions = B.chains[size_t(c)].revisions;
-    const int first = B.chainRevisionBegin[size_t(c)];
-    for (; r > 0; --r) {
-        const int q = first + r - 1;
-        const int base = B.revisionChunkBase[size_t(q)];
-        const int count = B.revisionChunkCount[size_t(q)];
-        const auto &revision = revisions[size_t(r) - 1];
-        if (revision.role == RigExecBakedRevisionRole::Range && mode >= 0) {
-            if (size_t(mode) < revision.groupWritten.size() &&
-                revision.groupWritten[size_t(mode)]) {
-                reads->push_back(RigExecBakedOne(
-                    RigExecBakedSlotDomain::RevisionOut, base + mode));
-            }
-            continue;
-        }
-        reads->push_back(
-            RigExecBakedOne(RigExecBakedSlotDomain::RevisionDone, q));
-        reads->push_back(
-            RigExecBakedOne(RigExecBakedSlotDomain::ChainDirty, q));
-        reads->push_back(RigExecBakedRange(RigExecBakedSlotDomain::RevisionOut,
-                                           base, base + count));
-        if (revision.role == RigExecBakedRevisionRole::Range) {
-            for (size_t g = 0; g < revision.groupWritten.size(); ++g) {
-                AddVersionAncestry(B, c, r - 1, int(g), reads);
-            }
-            return;
-        }
-        mode = -2;
-    }
-}
-
-/// The upper-bound chain reads, rebuilt from the revision tables as the
-/// reference the version reads must order identically to: each chunk, fuse
-/// and current-phase assemble of revision id > first reads RevisionOut of
-/// every earlier chunk of its chain, RevisionDone[first, id) and
-/// ChainDirty(id - 1), the fuse reads every chunk of its chain up to its
-/// own, and ChainStatus reads every chunk of its chain. On a chain with
-/// range-pipelined revisions, whose range steps wait for no join, the reads
-/// are AddVersionAncestry's instead.
-std::vector<RigExecBakedSlotRange>
-OverApproximateChainReads(const RigExecBakedProgramImpl &B,
-                          const RigExecBakedStep &step)
-{
-    std::vector<RigExecBakedSlotRange> reads;
-    if (step.kind == RigExecBakedStepKind::ChainStatus) {
-        const size_t c = size_t(step.object);
-        if (B.chainRevisionEnd[c] > B.chainRevisionBegin[c]) {
-            reads.push_back(RigExecBakedRange(
-                RigExecBakedSlotDomain::RevisionDone, B.chainRevisionBegin[c],
-                B.chainRevisionEnd[c]));
-            reads.push_back(
-                RigExecBakedRange(RigExecBakedSlotDomain::RevisionOut,
-                                  B.chainChunkBegin[c], B.chainChunkEnd[c]));
-        }
-        return reads;
-    }
-    if (step.kind != RigExecBakedStepKind::RevisionChunk &&
-        step.kind != RigExecBakedStepKind::RevisionFuse &&
-        step.kind != RigExecBakedStepKind::RevisionStatic) {
-        return reads;
-    }
-    const int id = step.object;
-    const auto &[c, r] = B.revisionIndex[size_t(id)];
-    if (step.kind == RigExecBakedStepKind::RevisionStatic &&
-        !B.chains[size_t(c)].revisions[size_t(r)].weightCurrentPhase) {
-        return reads;
-    }
-    const auto &revisions = B.chains[size_t(c)].revisions;
-    bool pipelined = false;
-    for (const auto &revision : revisions) {
-        pipelined =
-            pipelined || revision.role != RigExecBakedRevisionRole::Legacy;
-    }
-    if (pipelined) {
-        // A range chain: everything the version read transitively depends
-        // on, by the group rules (a group step reads group `part` of the
-        // entering version and no join; a join or a fuse reads its own
-        // slots and the version whole).
-        const auto &own = revisions[size_t(r)];
-        const bool range =
-            step.kind == RigExecBakedStepKind::RevisionChunk &&
-            (own.role == RigExecBakedRevisionRole::Range ||
-             (own.role == RigExecBakedRevisionRole::Whole && own.chunked));
-        if (step.kind == RigExecBakedStepKind::RevisionFuse) {
-            reads.push_back(
-                RigExecBakedRange(RigExecBakedSlotDomain::RevisionOut,
-                                  B.revisionChunkBase[size_t(id)],
-                                  B.revisionChunkBase[size_t(id)] +
-                                      B.revisionChunkCount[size_t(id)]));
-        }
-        if (step.kind == RigExecBakedStepKind::RevisionFuse &&
-            own.role == RigExecBakedRevisionRole::Range) {
-            for (size_t g = 0; g < own.groupWritten.size(); ++g) {
-                AddVersionAncestry(B, c, r, int(g), &reads);
-            }
-            return reads;
-        }
-        const int mode = range ? step.part : -2;
-        AddVersionAncestry(B, c, r, mode, &reads);
-        return reads;
-    }
-    const int first = B.chainRevisionBegin[size_t(c)];
-    const int chunkFirst = B.chainChunkBegin[size_t(c)];
-    const int chunkBase = B.revisionChunkBase[size_t(id)];
-    if (step.kind == RigExecBakedStepKind::RevisionFuse) {
-        reads.push_back(
-            RigExecBakedRange(RigExecBakedSlotDomain::RevisionOut, chunkFirst,
-                              chunkBase + B.revisionChunkCount[size_t(id)]));
-    } else if (id > first) {
-        reads.push_back(RigExecBakedRange(RigExecBakedSlotDomain::RevisionOut,
-                                          chunkFirst, chunkBase));
-    }
-    if (id > first) {
-        reads.push_back(
-            RigExecBakedRange(RigExecBakedSlotDomain::RevisionDone, first, id));
-        reads.push_back(
-            RigExecBakedOne(RigExecBakedSlotDomain::ChainDirty, id - 1));
-    }
-    return reads;
+    std::printf("  %s: %zu weight field chain readers\n", name, checked);
 }
 
 /// Independently rebuild dense typed producer dependencies from declarations.
@@ -4325,12 +3922,8 @@ TestIndexedQueriesMatchExhaustiveWitnesses()
     CHECK(!oldClosed(unrelatedMissing) && !exact(unrelatedMissing));
 }
 
-/// One version read per chain reader orders the steps exactly as the
-/// upper-bound chain reads would: the transitive closure of the program's
-/// `preds` equals the closure of the conflict relation with
-/// OverApproximateChainReads added back. The same closure over the current
-/// declarations is checked first, which is what makes the conflict relation
-/// a fair stand-in for the sweep.
+/// The transitive closure of the program's `preds` equals the closure of the
+/// conflict relation over the current declarations.
 void
 TestThePointVersionsKeepTheOrder(const BuiltProgram &built, const char *name)
 {
@@ -4382,22 +3975,11 @@ TestThePointVersionsKeepTheOrder(const BuiltProgram &built, const char *name)
         CHECK(differ == 0);
     };
     compare("current declarations");
-    size_t added = 0;
-    for (size_t index = 0; index < count; ++index) {
-        for (const RigExecBakedSlotRange &range :
-             OverApproximateChainReads(B, B.steps[index])) {
-            reads[index].push_back(range);
-            ++added;
-        }
-    }
-    compare("over-approximate declarations");
     size_t edges = 0;
     for (const RigExecBakedStep &step : B.steps) {
         edges += step.preds.size();
     }
-    std::printf("  %s: %zu steps, %zu edges, closure unchanged by %zu "
-                "over-approximate chain reads\n",
-                name, count, edges, added);
+    std::printf("  %s: %zu steps, %zu edges\n", name, count, edges);
 }
 
 /// Whether two point arrays hold the same bytes.
@@ -4481,8 +4063,8 @@ TestTheVerifierLeavesStagingToASkippedFuse()
     B.chains.resize(1);
     B.chains[0].revisions.resize(1);
     B.steps.resize(2);
-    B.steps[0].kind = RigExecBakedStepKind::RevisionChunk;
-    B.steps[1].kind = RigExecBakedStepKind::RevisionFuse;
+    B.steps[0].kind = RigExecBakedStepKind::OpChainRange;
+    B.steps[1].kind = RigExecBakedStepKind::OpChainTail;
     for (auto &step : B.steps) {
         step.object = 0;
         step.label = "staging fixture";
@@ -4587,19 +4169,17 @@ TestUnmovedPointsKeepTheirVersion()
     const VtVec3fArray result = chain.result;
     CHECK(built.program->Run(UsdTimeCode(2.0), &pose));
     CHECK(pose.comparisonMismatches == 0);
-    using K = RigExecBakedStepKind;
     // The transform moved, so M0's MoverTransform node ran, and its points
     // did not.
     bool folded = false;
     for (size_t c = 0; c < B.opGraph.ops.size(); ++c) {
-        const RigExecBakedStepIdentity id =
-            RigExecBakedIdentityOf(B, B.steps[B.opGraph.ops[c].originalIndex]);
-        if (id.kind == K::InfluenceFold && id.object == m0) {
+        const RigExecBakedStep &step = B.steps[B.opGraph.ops[c].originalIndex];
+        if (step.kind == RigExecBakedStepKind::OpNode &&
+            RigExecBakedRevisionOfOpStep(B, step) == m0) {
             folded = c < B.opExecution.ran.size() && B.opExecution.ran[c];
         }
     }
     CHECK(folded);
-    CHECK(!RanLast(B, K::ChainStatus, 0));
     CHECK(chain.resultVersion == points && SameBits(chain.result, result));
     CHECK(B.chainVersionMismatches == 0);
 }
@@ -4783,23 +4363,31 @@ DeclaredSlots(const std::vector<RigExecBakedSlotRange> &ranges,
     return count;
 }
 
-/// Whether the step of \p kind for \p object and \p part ran last run.
+/// Whether the op step of \p kind that revision \p object names ran last
+/// run: its head (\p part -1), or the range step storing its group \p part.
 bool
 RanLastPart(const RigExecBakedProgramImpl &B, RigExecBakedStepKind kind,
             int object, int part)
 {
-    // A group step of an op chain member is the op range step storing it.
-    const int slot = kind == RigExecBakedStepKind::RevisionChunk
+    const int slot = kind == RigExecBakedStepKind::OpChainRange
                          ? RigExecBakedGroupSlot(B, object, size_t(part))
                          : -1;
     for (size_t c = 0; c < B.opGraph.ops.size(); ++c) {
         const RigExecBakedStep &original =
             B.steps[B.opGraph.ops[c].originalIndex];
-        const RigExecBakedStepIdentity step =
-            RigExecBakedIdentityOf(B, original);
+        if (original.kind != kind)
+            continue;
+        int group = -1;
         bool match =
-            step.kind == kind && step.object == object && step.part == part;
-        if (slot >= 0 && original.kind == RigExecBakedStepKind::OpChainRange)
+            RigExecBakedRevisionOfOpStep(B, original, &group) == object &&
+            group == part;
+        if (kind == RigExecBakedStepKind::OpChainHead) {
+            std::vector<int> members;
+            RigExecBakedOpStepRevisions(B, original, &members);
+            match = std::find(members.begin(), members.end(), object) !=
+                    members.end();
+        }
+        if (slot >= 0)
             match = match ||
                     DeclaresSlot(original.writes,
                                  RigExecBakedSlotDomain::RevisionOut, slot);
@@ -4929,8 +4517,8 @@ TestARangeChainIsCutIntoRanges(const BuiltProgram &built, const char *name)
         size_t steps = 0, heads = 0, joins = 0;
         for (size_t index = 0; index < B.steps.size(); ++index) {
             const RigExecBakedStep &step = B.steps[index];
-            const RigExecBakedStepIdentity identity =
-                RigExecBakedIdentityOf(B, step);
+            int part = -1;
+            const int named = RigExecBakedRevisionOfOpStep(B, step, &part);
             if (step.kind == K::OpChainTail) {
                 // The chain's tail joins every revision of it.
                 if (int(index) != B.revisionFuseStep[size_t(id)])
@@ -4946,18 +4534,15 @@ TestARangeChainIsCutIntoRanges(const BuiltProgram &built, const char *name)
                 CHECK(DeclaredSlots(step.writes, D::RevisionOut) == 0);
                 continue;
             }
-            if (identity.object != id) {
+            if (named != id) {
                 continue;
             }
-            if (step.kind == K::OpChainHead &&
-                identity.kind == K::RevisionStatic) {
+            if (step.kind == K::OpChainHead) {
                 ++heads;
                 CHECK(DeclaresSlot(step.writes, D::RevisionPacket, id));
-            } else if (step.kind == K::OpChainRange &&
-                       identity.kind == K::RevisionChunk) {
+            } else if (step.kind == K::OpChainRange) {
                 ++steps;
-                CHECK(DeclaresSlot(step.writes, D::RevisionOut,
-                                   base + identity.part));
+                CHECK(DeclaresSlot(step.writes, D::RevisionOut, base + part));
                 CHECK(DeclaredSlots(step.writes, D::RevisionOut) == 1);
                 CHECK(DeclaresSlot(step.reads, D::ChainBase, 0) == (r == 0));
                 CHECK(DeclaredSlots(step.reads, D::RevisionOut) ==
@@ -4966,25 +4551,8 @@ TestARangeChainIsCutIntoRanges(const BuiltProgram &built, const char *name)
                       DeclaredSlots(step.reads, D::ChainDirty) == 0);
                 if (r > 0) {
                     CHECK(DeclaresSlot(step.reads, D::RevisionOut,
-                                       previous + identity.part));
+                                       previous + part));
                 }
-            } else if (step.kind == K::RevisionFuse) {
-                ++joins;
-                CHECK(int(index) == B.revisionFuseStep[size_t(id)]);
-                CHECK(DeclaredSlots(step.reads, D::RevisionOut) == groups);
-                for (int g = 0; g < int(groups); ++g) {
-                    CHECK(DeclaresSlot(step.reads, D::RevisionOut, base + g));
-                }
-                CHECK(DeclaredSlots(step.reads, D::RevisionDone) == 0 &&
-                      DeclaredSlots(step.reads, D::ChainDirty) == 0);
-                if (r > 0) {
-                    CHECK(!std::binary_search(
-                        step.preds.begin(), step.preds.end(),
-                        B.revisionFuseStep[size_t(id) - 1]));
-                }
-                CHECK(DeclaresSlot(step.writes, D::RevisionDone, id) &&
-                      DeclaresSlot(step.writes, D::ChainDirty, id));
-                CHECK(DeclaredSlots(step.writes, D::RevisionOut) == 0);
             }
         }
         CHECK(steps == groups && heads == 1 && joins == 1);
@@ -5020,10 +4588,10 @@ TestTheValidatorRejectsABrokenRangeChain()
     const int id = B.chainRevisionBegin[0] + 1;
     int group = -1;
     for (size_t index = 0; index < B.steps.size(); ++index) {
-        const RigExecBakedStepIdentity identity =
-            RigExecBakedIdentityOf(B, B.steps[index]);
-        if (identity.kind == K::RevisionChunk && identity.object == id &&
-            identity.part == 1) {
+        int part = -1;
+        if (B.steps[index].kind == K::OpChainRange &&
+            RigExecBakedRevisionOfOpStep(B, B.steps[index], &part) == id &&
+            part == 1) {
             group = int(index);
         }
     }
@@ -5290,10 +4858,8 @@ TestARangeChainCutsOffUnmovedRanges()
         // A group the gated revision aliases has no step.
         size_t steps = 0;
         for (const RigExecBakedStep &step : B.steps) {
-            const RigExecBakedStepIdentity identity =
-                RigExecBakedIdentityOf(B, step);
-            if (identity.kind == K::RevisionChunk &&
-                identity.object == first + int(r)) {
+            if (step.kind == K::OpChainRange &&
+                RigExecBakedRevisionOfOpStep(B, step) == first + int(r)) {
                 ++steps;
             }
         }
@@ -5333,7 +4899,7 @@ TestARangeChainCutsOffUnmovedRanges()
     for (size_t r = 0; r < 3; ++r) {
         const int id = first + int(r);
         for (size_t g = 0; g < groups; ++g) {
-            const bool ran = RanLastPart(B, K::RevisionChunk, id, int(g));
+            const bool ran = RanLastPart(B, K::OpChainRange, id, int(g));
             if (ran != (g == 0)) {
                 ++failures;
                 std::printf("FAIL group cutoff: revision %zu group %zu %s\n", r,
@@ -6011,14 +5577,13 @@ TestASmoothGroupReadsItsHalo()
         const int id = R.chainRevisionBegin[0] + 1;
         size_t groupSteps = 0;
         for (const RigExecBakedStep &step : R.steps) {
-            const rigExec::RigExecBakedStepIdentity identity =
-                rigExec::RigExecBakedIdentityOf(R, step);
+            int part = -1;
             if (step.kind != RigExecBakedStepKind::OpChainRange ||
-                identity.kind != RigExecBakedStepKind::RevisionChunk ||
-                identity.object != id || identity.part < 0) {
+                rigExec::RigExecBakedRevisionOfOpStep(R, step, &part) != id ||
+                part < 0) {
                 continue;
             }
-            const size_t g = size_t(identity.part);
+            const size_t g = size_t(part);
             size_t slotted = smooth.enteringWriter[g] >= 0 ? 1 : 0;
             for (const int h : smooth.haloGroups[g]) {
                 slotted += smooth.enteringWriter[size_t(h)] >= 0 ? 1 : 0;
@@ -6113,14 +5678,13 @@ TestADeltaMushGroupReadsItsRegion()
         const int id = R.chainRevisionBegin[0] + 1;
         size_t groupSteps = 0;
         for (const RigExecBakedStep &step : R.steps) {
-            const rigExec::RigExecBakedStepIdentity identity =
-                rigExec::RigExecBakedIdentityOf(R, step);
+            int part = -1;
             if (step.kind != RigExecBakedStepKind::OpChainRange ||
-                identity.kind != RigExecBakedStepKind::RevisionChunk ||
-                identity.object != id || identity.part < 0) {
+                rigExec::RigExecBakedRevisionOfOpStep(R, step, &part) != id ||
+                part < 0) {
                 continue;
             }
-            const size_t g = size_t(identity.part);
+            const size_t g = size_t(part);
             size_t slotted = mush.enteringWriter[g] >= 0 ? 1 : 0;
             for (const int h : mush.haloGroups[g]) {
                 slotted += mush.enteringWriter[size_t(h)] >= 0 ? 1 : 0;
@@ -6216,8 +5780,7 @@ TestGroupStepsRunOnlyMovedGroups()
             }
         }
         // An all-op chain publishes its result from its OpChainTail.
-        const bool statusRan =
-            RanLast(B, K::ChainStatus, 0) || RanLast(B, K::OpChainTail, 0);
+        const bool statusRan = RanLast(B, K::OpChainTail, 0);
         if (statusRan != anyMoved) {
             ++failures;
             std::printf("FAIL %s: ChainStatus %s\n", what,
@@ -6270,7 +5833,7 @@ TestGroupStepsRunOnlyMovedGroups()
                     continue;
                 }
                 const bool stepRan =
-                    RanLastPart(B, K::RevisionChunk, first + int(r), int(g));
+                    RanLastPart(B, K::OpChainRange, first + int(r), int(g));
                 if (stepRan != bool(ran(r, g))) {
                     ++failures;
                     std::printf("FAIL %s: revision %zu group %zu %s\n", what, r,
@@ -6515,7 +6078,7 @@ TestTheWeightOverlayIsReusedByVersion()
     // did not, so the field is the held one and keeps its version.
     CHECK(built.program->Run(UsdTimeCode(2.0), &pose));
     CHECK(pose.comparisonMismatches == 0);
-    CHECK(RanLastPart(B, K::RevisionStatic, object, -1));
+    CHECK(RanLastPart(B, K::OpChainHead, object, -1));
     CHECK(packet.revision == standing);
     CHECK(field(1.0f) && revision.weightValuesVersion == version);
 
@@ -6523,7 +6086,7 @@ TestTheWeightOverlayIsReusedByVersion()
     // (the claim follows the new revision), and the version stands.
     CHECK(built.program->Run(UsdTimeCode(3.0), &pose));
     CHECK(pose.comparisonMismatches == 0);
-    CHECK(RanLastPart(B, K::RevisionStatic, object, -1));
+    CHECK(RanLastPart(B, K::OpChainHead, object, -1));
     CHECK(packet.revision != standing);
     CHECK(revision.weightValuesPacketRevision == packet.revision);
     CHECK(field(1.0f) && revision.weightValuesVersion == version);
@@ -6582,7 +6145,7 @@ TestADefaultOnlyMoveResolvesTheWeightField()
     // The default alone moved: the field follows it and its version moves.
     CHECK(built.program->Run(UsdTimeCode(3.0), &pose));
     CHECK(pose.comparisonMismatches == 0);
-    CHECK(RanLastPart(B, RigExecBakedStepKind::RevisionStatic, object, -1));
+    CHECK(RanLastPart(B, RigExecBakedStepKind::OpChainHead, object, -1));
     if (!field(0.75f)) {
         std::printf("FAIL default-only move: the field did not follow the "
                     "packet's default\n");
@@ -7316,17 +6879,16 @@ HasPin(const RigExecBakedProgramImpl::GeomRevision &revision,
     return false;
 }
 
-/// The RevisionChunk parts revision \p id runs, ascending.
+/// The vertex groups of the range steps revision \p id names, ascending.
 std::vector<int>
 GroupStepParts(const RigExecBakedProgramImpl &B, int id)
 {
     std::vector<int> parts;
     for (const RigExecBakedStep &step : B.steps) {
-        const RigExecBakedStepIdentity identity =
-            RigExecBakedIdentityOf(B, step);
-        if (identity.kind == RigExecBakedStepKind::RevisionChunk &&
-            identity.object == id) {
-            parts.push_back(identity.part);
+        int part = -1;
+        if (step.kind == RigExecBakedStepKind::OpChainRange &&
+            RigExecBakedRevisionOfOpStep(B, step, &part) == id) {
+            parts.push_back(part);
         }
     }
     std::sort(parts.begin(), parts.end());
@@ -7430,15 +6992,14 @@ TestARangeChainGetsItsRolesAndGates()
         const auto &next = revisions[size_t(g1)];
         CHECK(next.enteringWriter[5] == f && next.enteringWriter[0] == g0);
         for (const RigExecBakedStep &step : B.steps) {
-            const RigExecBakedStepIdentity identity =
-                RigExecBakedIdentityOf(B, step);
-            if (identity.kind != K::RevisionChunk ||
-                identity.object != first + g1) {
+            int part = -1;
+            if (step.kind != K::OpChainRange ||
+                RigExecBakedRevisionOfOpStep(B, step, &part) != first + g1) {
                 continue;
             }
-            const int writer = identity.part == 0 ? g0 : f;
+            const int writer = part == 0 ? g0 : f;
             const int slot =
-                RigExecBakedGroupSlot(B, first + writer, size_t(identity.part));
+                RigExecBakedGroupSlot(B, first + writer, size_t(part));
             CHECK(slot >= 0 && DeclaresSlot(step.reads, D::RevisionOut, slot) &&
                   DeclaredSlots(step.reads, D::RevisionOut) == 1);
             CHECK(DeclaredSlots(step.reads, D::RevisionDone) == 0);
@@ -7470,18 +7031,6 @@ TestARangeChainGetsItsRolesAndGates()
                   chunk.end == chain->groupBounds[g + 1]);
             CHECK(chunk.key == (r == l1 ? std::vector<int>({int(g)})
                                         : std::vector<int>({0, 1})));
-        }
-        for (const RigExecBakedStep &step : B.steps) {
-            if (step.kind != K::RevisionChunk || step.object != first + r ||
-                step.part < 0 || step.part >= 10) {
-                continue;
-            }
-            CHECK(DeclaresSlot(step.reads, D::RevisionTransforms, first + r));
-            for (const int position : skin.chunks[size_t(step.part)].key) {
-                CHECK(DeclaresSlot(step.reads,
-                                   RigExecBakedOwnMatrixDomain(skin),
-                                   skin.influenceSlots[size_t(position)]));
-            }
         }
     }
     // The DQ summary reads group results and publishes no geometry.
@@ -7997,15 +7546,8 @@ TestASetAsideJoinFollowsTheBase()
     }
     const RigExecBakedProgramImpl::GeomChain &chain = R.chains[0];
     CHECK(chain.groupBounds.size() == 5);
-    // The set-aside blend is an op chain member: no legacy chain step.
+    // The set-aside blend is an op chain member.
     CHECK(chain.revisions[size_t(blend)].OpNodes());
-    for (const RigExecBakedStep &step : R.steps)
-        CHECK(step.kind != RigExecBakedStepKind::ChainInputs &&
-              step.kind != RigExecBakedStepKind::InfluenceFold &&
-              step.kind != RigExecBakedStepKind::RevisionStatic &&
-              step.kind != RigExecBakedStepKind::RevisionChunk &&
-              step.kind != RigExecBakedStepKind::RevisionFuse &&
-              step.kind != RigExecBakedStepKind::ChainStatus);
     for (const double frame : {1.0, 2.0, 2.0, 3.0, 3.0, 1.0}) {
         RigExecRigPose rangedPose, wholePose;
         CHECK(ranged.program->Run(UsdTimeCode(frame), &rangedPose));
@@ -8464,7 +8006,7 @@ TestPruningKeepsEveryValue(const std::string &examplesDir)
         // A routed input is a root: its body may publish a diagnostic.
         const RigExecBakedStepIdentity identity =
             RigExecBakedIdentityOf(P, step);
-        if (identity.kind != RigExecBakedStepKind::SpaceExpression ||
+        if (identity.kind != RigExecBakedOpOriginKind::SpaceExpression ||
             identity.part == 3) {
             continue;
         }

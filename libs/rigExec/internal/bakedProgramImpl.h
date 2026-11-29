@@ -1158,8 +1158,8 @@ struct RigExecBakedOpProgram {
     /// Per chain, member and vertex group: the groups the member's
     /// neighbourhood input reads there; empty for a member without one.
     std::vector<std::vector<std::vector<std::vector<uint32_t>>>> halo;
-    /// Per node and per range chain: the revision id whose fold, static and
-    /// chunk steps they stand in for, else -1.
+    /// Per node and per range chain: the revision id that names its steps
+    /// (RigExecBakedRevisionOfOpStep), else -1.
     std::vector<int> nodeRevision, chainRevision;
     /// Per node: kRigExecInvalidIndex, or its entry in listReach, whose
     /// per vertex group list elements are all a range of that group reads
@@ -1223,18 +1223,18 @@ enum class RigExecBakedOpFamily : uint8_t {
 };
 
 /// Where an op node's step comes from: its family, that family's object and
-/// part, and the step kind whose identity (descriptor category and
-/// subindex, cost, exec-check row name, trace domain) the step keeps.
+/// part, and the identity (descriptor category and subindex, cost,
+/// exec-check row name, trace domain) the step keeps; OpNode keeps none.
 struct RigExecBakedOpOrigin {
     RigExecBakedOpFamily family = RigExecBakedOpFamily::Property;
-    RigExecBakedStepKind kind = RigExecBakedStepKind::OpNode;
+    RigExecBakedOpOriginKind kind = RigExecBakedOpOriginKind::OpNode;
     int32_t object = -1;
     int32_t part = -1;
 };
 
 /// The kind, object and part a step is identified, costed and reported by.
 struct RigExecBakedStepIdentity {
-    RigExecBakedStepKind kind = RigExecBakedStepKind::OpNode;
+    RigExecBakedOpOriginKind kind = RigExecBakedOpOriginKind::OpNode;
     int object = -1;
     int part = -1;
 };
@@ -1746,8 +1746,8 @@ struct RigExecBakedProgramImpl {
     /// by revision, so one chain's chunks are a contiguous range too.
     std::vector<int> revisionChunkBase, revisionChunkCount;
     std::vector<int> chainChunkBegin, chainChunkEnd;
-    /// The RevisionFuse step of each revision id: the only writer of its
-    /// RevisionDone and ChainDirty slots, and so the producer of point
+    /// The OpChainTail step of each revision id's chain: the only writer of
+    /// its RevisionDone and ChainDirty slots, and so the producer of point
     /// version r + 1 of its chain (RigExecBakedPointVersion).
     std::vector<int> revisionFuseStep;
 
@@ -1981,8 +1981,8 @@ struct RigExecBakedProgramImpl {
         /// Per solver, 1 where a Solve step publishes it: an SCC-excluded
         /// solver has none.
         std::vector<char> aliveSolver;
-        /// The RevisionStatic, ChainStatus and Derived steps, ascending:
-        /// the geometry publication's.
+        /// The revision-named OpChainHead, OpChainTail and Derived steps,
+        /// ascending: the geometry publication's.
         std::vector<uint32_t> geometrySteps;
         RigExecHeldSteps held;
         /// RIGEXEC_VERIFY_EPILOGUE_LISTS, read at Build: every block is also
@@ -2817,6 +2817,12 @@ RigExecBakedOriginOf(const RigExecBakedProgramImpl &B,
 RigExecBakedStepIdentity
 RigExecBakedIdentityOf(const RigExecBakedProgramImpl &B,
                        const RigExecBakedStep &step);
+/// The revision id op step \p step is named and costed by, or -1: an op
+/// node's or a head's revision, a range step's segment's (\p group its
+/// vertex group), -1 for a later segment of the same revision.
+int RigExecBakedRevisionOfOpStep(const RigExecBakedProgramImpl &B,
+                                 const RigExecBakedStep &step,
+                                 int *group = nullptr);
 /// The revisions op chain step \p step computes: a head's members', a range
 /// step's segment's; empty for any other step.
 void RigExecBakedOpStepRevisions(const RigExecBakedProgramImpl &B,
@@ -3870,9 +3876,8 @@ bool RigExecBakedBindSpaceSwitchVersions(RigExecBakedProgramImpl *program,
 /// rest->pose matrices and the phased-read finals.
 void RigExecBakedBuildPoseSteps(RigExecBakedProgramImpl *program);
 
-/// Appends the geometry half: per revision an InfluenceFold, a
-/// RevisionStatic, its chunks and a RevisionFuse, then the chain's status
-/// sweep, then its derived targets.
+/// Appends the geometry half: per chain its OpChainTail, then its derived
+/// targets' op nodes.
 void RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program);
 /// The op nodes' steps (bakedOpNodes.cpp), after the geometry steps: what
 /// RigExecBakedProgramTesting::SetOpInjector hands, compiled for the
@@ -4234,9 +4239,9 @@ RigExecBakedDropSampledBaseReads(RigExecBakedStep *step)
                 std::remove(step->reads.begin(), step->reads.end(), write),
                 step->reads.end());
 }
-/// The prologue of op step \p step (a chain head or a weight field node):
-/// the ChainInputs body of each chain whose ChainBase it writes, run
-/// (\p skip false) or skipped.
+/// The prologue of step \p step (a chain head, a weight field node or a
+/// revision-less chain's tail): the ChainInputs body of each chain whose
+/// ChainBase it writes, run (\p skip false) or skipped.
 void RigExecBakedRunOpChainPrologue(RigExecBakedProgramImpl *,
                                     RigExecBakedStep *, bool skip);
 void
@@ -4791,9 +4796,6 @@ bool RigExecBakedStoreRevisionEnabled(RigExecBakedProgramImpl &B, uint32_t id,
 void RigExecBakedLookupGroups(const RigExecBakedProgramImpl &B,
                               const eval::OpLookup &lookup,
                               const uint32_t **groups, size_t *count);
-bool
-RigExecBakedGeometryReadsLeaf(const RigExecBakedProgramImpl::GeomRevision &,
-                              const RigExecBakedStep &, size_t);
 /// Exact captured current API4 input heads and connection hops. No stage access.
 bool RigExecBakedHasExternalInputRoute(const RigExecBakedProgramImpl &,
                                        const SdfPath &);

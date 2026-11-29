@@ -51,7 +51,6 @@ bool
 RigExecBakedEffectiveMemo(const RigExecBakedProgramImpl &B, uint32_t c,
                           std::string *key, std::vector<uint32_t> *property,
                           std::vector<std::pair<uint32_t, uint32_t>> *typed,
-                          const RigExecBakedOpIdentityRemap *remap,
                           bool contentLeaves)
 {
     if (c >= B.opGraph.ops.size())
@@ -67,26 +66,14 @@ RigExecBakedEffectiveMemo(const RigExecBakedProgramImpl &B, uint32_t c,
         RigExecBakedPropertyPartOf(B, step, &propertyChain, &propertyPart);
     const bool projectedConsumer = propertyStep ||
                                    RigExecBakedIdentityOf(B, step).kind ==
-                                       RigExecBakedStepKind::AvarInputs ||
+                                       RigExecBakedOpOriginKind::AvarInputs ||
                                    RigExecBakedComposeGroupOf(B, step) >= 0;
     const bool exact = RigExecBakedOpEffectiveInputKey(
         B, step, &scratch, &covered,
-        projectedConsumer ? &coveredTyped : nullptr, remap, contentLeaves);
+        projectedConsumer ? &coveredTyped : nullptr, contentLeaves);
     std::sort(covered.begin(), covered.end());
     std::sort(coveredTyped.begin(), coveredTyped.end());
     const auto *reads = &B.opGraph.ops[c].descriptor.reads;
-    std::vector<RigExecValueId> remappedReads;
-    if (remap) {
-        for (auto id : *reads)
-            if (id >= remap->values.size() || remap->values[size_t(id)] < 0)
-                return false;
-        remappedReads = *reads;
-        std::sort(
-            remappedReads.begin(), remappedReads.end(), [&](auto a, auto b) {
-                return remap->values[size_t(a)] < remap->values[size_t(b)];
-            });
-        reads = &remappedReads;
-    }
     const RigExecBakedStepIdentity identity = RigExecBakedIdentityOf(B, step);
     for (auto id : *reads) {
         const auto &value = B.opAdapter.values[size_t(id)];
@@ -102,7 +89,8 @@ RigExecBakedEffectiveMemo(const RigExecBakedProgramImpl &B, uint32_t c,
             std::binary_search(coveredTyped.begin(), coveredTyped.end(),
                                std::make_pair(value.domain, value.slot)))
             continue;
-        if (exact && identity.kind == RigExecBakedStepKind::SpaceExpression &&
+        if (exact &&
+            identity.kind == RigExecBakedOpOriginKind::SpaceExpression &&
             ((identity.part == 0 &&
               value.domain == uint32_t(RigExecBakedSlotDomain::SpaceValue)) ||
              (identity.part == 2 &&
@@ -113,439 +101,10 @@ RigExecBakedEffectiveMemo(const RigExecBakedProgramImpl &B, uint32_t c,
             (std::binary_search(covered.begin(), covered.end(), value.slot) ||
              IsShadowed(B, step, value.slot)))
             continue;
-        RigExecOpKeyAppend(
-            &scratch, remap ? RigExecValueId(remap->values[size_t(id)]) : id);
+        RigExecOpKeyAppend(&scratch, id);
         RigExecOpKeyAppend(&scratch, value.revision);
     }
     return exact;
-}
-
-namespace {
-std::string
-SkinValueIdentity(const RigExecBakedProgramImpl &B,
-                  const RigExecOpValueState &v, RigExecPathText &text)
-{
-    const auto &ops =
-        RigExecBakedSlotDomainOpsOf(RigExecBakedSlotDomain(v.domain));
-    std::string result = std::to_string(v.domain) + ":";
-    if (!ops.identity || !ops.identity(B, v.slot, text, &result))
-        return {};
-    return result;
-}
-
-bool
-SameSimpleWalk(const RigExecBakedReaderWalk &a, const RigExecBakedReaderWalk &b,
-               const RigExecBakedOpIdentityRemap &map)
-{
-    if (a.head != b.head || a.walk.type != b.walk.type ||
-        a.walk.flavour != b.walk.flavour || !a.versions.empty() ||
-        !b.versions.empty() || !a.shadowed.empty() || !b.shadowed.empty())
-        return false;
-    const auto mapped = [](int a, int b, const std::vector<int> &m) {
-        return a < 0 ? b == a : size_t(a) < m.size() && m[size_t(a)] == b;
-    };
-    if (!mapped(a.rawLeaf, b.rawLeaf, map.headLeaves))
-        return false;
-    const auto hops = [&](const auto &x, const auto &y) {
-        if (x.size() != y.size())
-            return false;
-        for (size_t i = 0; i < x.size(); ++i) {
-            if (x[i].path != y[i].path || x[i].chain >= 0 || y[i].chain >= 0 ||
-                x[i].record >= 0 || y[i].record >= 0 || x[i].poseWeight >= 0 ||
-                y[i].poseWeight >= 0 || x[i].crossDomain >= 0 ||
-                y[i].crossDomain >= 0 ||
-                !mapped(x[i].leaf, y[i].leaf, map.headLeaves) ||
-                !mapped(x[i].overrideSlot, y[i].overrideSlot, map.overrides))
-                return false;
-        }
-        return true;
-    };
-    const auto list = [&](const auto &x, const auto &y,
-                          const std::vector<int> &m) {
-        if (x.size() != y.size())
-            return false;
-        std::vector<uint32_t> mappedIds;
-        for (auto id : x) {
-            if (id >= m.size() || m[id] < 0)
-                return false;
-            mappedIds.push_back(uint32_t(m[id]));
-        }
-        std::sort(mappedIds.begin(), mappedIds.end());
-        return mappedIds == y;
-    };
-    return hops(a.walk.hops, b.walk.hops) &&
-           hops(a.walk.doubleHops, b.walk.doubleHops) &&
-           list(a.leaves, b.leaves, map.headLeaves) &&
-           list(a.slots, b.slots, map.overrides);
-}
-
-bool
-SkinSourceMap(const RigExecBakedProgramImpl &B,
-              const RigExecBakedProgramImpl &P,
-              RigExecBakedOpIdentityRemap *map)
-{
-    map->headLeaves.assign(P.headLeaves.size(), -1);
-    std::map<std::tuple<SdfPath, RigExecBakedHeadValueType, SdfPath>, int>
-        heads;
-    for (size_t j = 0; j < B.headLeaves.size(); ++j) {
-        const auto &b = B.headLeaves[j];
-        if (!heads.emplace(std::make_tuple(b.path, b.type, b.frozenKey), int(j))
-                 .second)
-            return false;
-    }
-    for (size_t i = 0; i < P.headLeaves.size(); ++i) {
-        const auto &a = P.headLeaves[i];
-        const auto found =
-            heads.find(std::make_tuple(a.path, a.type, a.frozenKey));
-        if (found != heads.end())
-            map->headLeaves[i] = found->second;
-    }
-    map->overrides.assign(P.headOverrides.size(), -1);
-    for (const auto &entry : P.headOverrideSlots) {
-        const auto found = B.headOverrideSlots.find(entry.first);
-        if (entry.second < map->overrides.size() &&
-            found != B.headOverrideSlots.end())
-            map->overrides[entry.second] = int(found->second);
-    }
-    map->readerWalks.assign(P.readerWalks.size(), -1);
-    std::map<std::pair<SdfPath, RigExecBakedHeadValueType>, std::vector<int>>
-        walks;
-    for (size_t j = 0; j < B.readerWalks.size(); ++j)
-        walks[{B.readerWalks[j].head, B.readerWalks[j].walk.type}].push_back(
-            int(j));
-    for (size_t i = 0; i < P.readerWalks.size(); ++i) {
-        int found = -1;
-        const auto candidates =
-            walks.find({P.readerWalks[i].head, P.readerWalks[i].walk.type});
-        if (candidates == walks.end())
-            continue;
-        for (int j : candidates->second)
-            if (SameSimpleWalk(P.readerWalks[i], B.readerWalks[size_t(j)],
-                               *map)) {
-                if (found >= 0) {
-                    found = -1;
-                    break;
-                }
-                found = int(j);
-            }
-        map->readerWalks[i] = found;
-    }
-    // Initial admission covers path declarations only. Ordinary typed pool
-    // references require additional binding provenance and stay cold.
-    map->bindingLeaves.assign(
-        P.leafRefs.size() + P.pathLeafRefs.size() + P.headLeaves.size(), -1);
-    for (size_t i = 0; i < P.headLeaves.size(); ++i)
-        if (map->headLeaves[i] >= 0)
-            map->bindingLeaves[P.leafRefs.size() + P.pathLeafRefs.size() + i] =
-                int(B.leafRefs.size() + B.pathLeafRefs.size()) +
-                map->headLeaves[i];
-    map->bindingRefIndices.assign(P.leafRefs.size(), -1);
-    using PathKey = std::tuple<int, int, int, int, SdfPath>;
-    const auto pathKey = [](const auto &ref, const auto &key) {
-        return PathKey(int(ref.owner), int(key.type), int(key.time),
-                       int(key.flavour), key.path);
-    };
-    std::map<PathKey, std::vector<int>> pathLeaves;
-    for (size_t j = 0; j < B.pathLeafRefs.size(); ++j) {
-        const auto &ref = B.pathLeafRefs[j];
-        const auto *leaves = RigExecBakedPathLeavesOf(B, ref);
-        if (leaves && ref.key < leaves->decl.keys.size())
-            pathLeaves[pathKey(ref, leaves->decl.keys[ref.key])].push_back(
-                int(j));
-    }
-    for (size_t i = 0; i < P.pathLeafRefs.size(); ++i) {
-        const auto &ref = P.pathLeafRefs[i];
-        const auto *a = RigExecBakedPathLeavesOf(P, ref);
-        if (!a || ref.key >= a->decl.keys.size())
-            continue;
-        int found = -1;
-        const auto candidates =
-            pathLeaves.find(pathKey(ref, a->decl.keys[ref.key]));
-        if (candidates == pathLeaves.end())
-            continue;
-        for (int j : candidates->second) {
-            const auto &other = B.pathLeafRefs[size_t(j)];
-            const auto *b = RigExecBakedPathLeavesOf(B, other);
-            if (!b || other.key >= b->decl.keys.size())
-                continue;
-            const auto &x = a->decl.keys[ref.key], &y = b->decl.keys[other.key];
-            if (ref.owner == other.owner && x.path == y.path &&
-                x.type == y.type && x.time == y.time &&
-                x.flavour == y.flavour &&
-                RigExecExactSourceValueEqual(x.fallback, y.fallback) &&
-                a->hops[ref.key] == b->hops[other.key]) {
-                const int aw =
-                    ref.key < a->walks.size() ? a->walks[ref.key] : -1;
-                const int bw =
-                    other.key < b->walks.size() ? b->walks[other.key] : -1;
-                if (aw < 0 ? bw >= 0
-                           : size_t(aw) >= map->readerWalks.size() ||
-                                 map->readerWalks[size_t(aw)] != bw)
-                    continue;
-                if (found >= 0) {
-                    found = -1;
-                    break;
-                }
-                found = int(B.leafRefs.size() + j);
-            }
-        }
-        map->bindingLeaves[P.leafRefs.size() + i] = found;
-    }
-    return true;
-}
-
-bool
-SameSkinShape(const RigExecBakedProgramImpl &B,
-              const RigExecBakedProgramImpl &P, size_t r, size_t old)
-{
-    if (r >= B.revisionIndex.size() || old >= P.revisionIndex.size())
-        return false;
-    const auto &index = B.revisionIndex[r], &prior = P.revisionIndex[old];
-    const auto &chain = B.chains[size_t(index.first)],
-               &oldChain = P.chains[size_t(prior.first)];
-    const auto &a = chain.revisions[size_t(index.second)],
-               &b = oldChain.revisions[size_t(prior.second)];
-    // CopySkinBodyOutputs carries no group state: a revision of a range chain
-    // runs cold in the new program.
-    if (a.role != RigExecBakedRevisionRole::Legacy ||
-        b.role != RigExecBakedRevisionRole::Legacy)
-        return false;
-    if (index.second != prior.second || chain.target != oldChain.target ||
-        a.op != RigExecRevisionOp::Skin || b.op != a.op ||
-        !(a.binding == b.binding) || B.useSimd != P.useSimd ||
-        a.weightObject >= 0 || b.weightObject >= 0 ||
-        !a.pointBindings.empty() || !b.pointBindings.empty() ||
-        !a.transformRecords.empty() || !b.transformRecords.empty() ||
-        a.skinTopologyFixed != b.skinTopologyFixed || a.chunked || b.chunked ||
-        a.chunks.size() != b.chunks.size() ||
-        a.influenceSlots.size() != b.influenceSlots.size() ||
-        a.leaves.decl.roles != b.leaves.decl.roles ||
-        a.leaves.decl.keys.size() != b.leaves.decl.keys.size() || !b.ran ||
-        b.created || !b.parameters.valid || !b.parameters.enabled ||
-        !b.status.AllowsApply() || b.resultStatus != b.status.state)
-        return false;
-    for (const auto &chunk : b.chunks)
-        if (!chunk.ok)
-            return false;
-    for (size_t i = 0; i <= size_t(index.second); ++i)
-        if (chain.revisions[i].moverPath != oldChain.revisions[i].moverPath ||
-            chain.revisions[i].op != oldChain.revisions[i].op ||
-            !(chain.revisions[i].binding == oldChain.revisions[i].binding))
-            return false;
-    for (size_t i = 0; i < a.influenceSlots.size(); ++i) {
-        const int x = a.influenceSlots[i], y = b.influenceSlots[i];
-        if (x < 0 || y < 0 || size_t(x) >= B.paths.size() ||
-            size_t(y) >= P.paths.size() ||
-            B.paths[size_t(x)] != P.paths[size_t(y)] ||
-            (i < a.influenceRecords.size() && !a.influenceRecords[i].empty()) ||
-            (i < b.influenceRecords.size() && !b.influenceRecords[i].empty()))
-            return false;
-    }
-    for (size_t i = 0; i < a.chunks.size(); ++i)
-        if (a.chunks[i].begin != b.chunks[i].begin ||
-            a.chunks[i].end != b.chunks[i].end ||
-            a.chunks[i].key != b.chunks[i].key)
-            return false;
-    return true;
-}
-
-void
-CopySkinBodyOutputs(RigExecBakedProgramImpl::GeomRevision *a,
-                    const RigExecBakedProgramImpl::GeomRevision &b)
-{
-    // Only the three retained bodies' outputs. Cold Fold recomputes its own
-    // table opinion against the new bindings.
-    a->parameters = b.parameters;
-    a->status = b.status;
-    a->precedingCount = b.precedingCount;
-    a->defaultWeight = b.defaultWeight;
-    a->lastDefaultWeight = b.lastDefaultWeight;
-    a->layoutUsable = b.layoutUsable;
-    a->envelope = b.envelope;
-    a->envelopeOk = b.envelopeOk;
-    a->fullStrength = b.fullStrength;
-    a->partitionStale = b.partitionStale;
-    a->acceptance = b.acceptance;
-    a->currentPhasePacket = b.currentPhasePacket;
-    a->publishedWeightValues = b.publishedWeightValues;
-    a->weightFieldPublished = b.weightFieldPublished;
-    a->topology = b.topology;
-    a->topologyResolved = b.topologyResolved;
-    // The arrays' content versions the copied RevisionPacket key carries.
-    // The overlay's reuse claim names the outgoing program's op value and
-    // is not carried.
-    a->envelopeVersion = b.envelopeVersion;
-    a->weightValuesVersion = b.weightValuesVersion;
-    a->stagingOutput = b.stagingOutput;
-    a->output = b.output;
-    a->resultStatus = b.resultStatus;
-    a->currentSource = b.currentSource;
-    a->ran = b.ran;
-    a->lastStatus = b.lastStatus;
-    // The buffers' roles and the published points' version, with the
-    // baseline that version is next decided against.
-    a->stagingFresh = b.stagingFresh;
-    a->passedPoints = b.passedPoints;
-    a->doneVersion = b.doneVersion;
-    a->staticDirty = false;
-    a->executed = false;
-    for (size_t i = 0; i < a->chunks.size(); ++i) {
-        a->chunks[i].ok = b.chunks[i].ok;
-        a->chunks[i].transforms = b.chunks[i].transforms;
-        a->chunks[i].rows = b.chunks[i].rows;
-        a->chunks[i].palette = b.chunks[i].palette;
-        a->chunks[i].keyChanged = false;
-    }
-}
-} // namespace
-
-void
-RigExecBakedAdoptSkinOpState(RigExecBakedProgramImpl *program,
-                             const RigExecBakedProgramImpl &P)
-{
-    auto &B = *program;
-    if (P.runState != RigExecBakedRunState::Ran || !P.opAdapter.everRan ||
-        !P.opAdapter.compiled || !B.opAdapter.compiled)
-        return;
-    RigExecBakedOpIdentityRemap map;
-    if (!SkinSourceMap(B, P, &map))
-        return;
-    std::map<std::string, int> newValues;
-    RigExecPathText text;
-    for (size_t i = 0; i < B.opAdapter.values.size(); ++i) {
-        const auto key = SkinValueIdentity(B, B.opAdapter.values[i], text);
-        if (!key.empty() && !newValues.emplace(key, int(i)).second)
-            return;
-    }
-    map.values.assign(P.opAdapter.values.size(), -1);
-    for (size_t i = 0; i < P.opAdapter.values.size(); ++i) {
-        const auto found =
-            newValues.find(SkinValueIdentity(P, P.opAdapter.values[i], text));
-        if (found != newValues.end())
-            map.values[i] = found->second;
-    }
-    std::map<std::string, uint32_t> oldOps;
-    for (uint32_t i = 0; i < P.opGraph.ops.size(); ++i)
-        oldOps.emplace(P.opGraph.ops[i].descriptor.key, i);
-    B.opAdapter.retainedFirst.assign(B.opGraph.ops.size(), 0);
-    const auto mappedList = [](const auto &old, const auto &current,
-                               const std::vector<int> &m, bool sorted) {
-        std::decay_t<decltype(current)> values;
-        for (auto id : old) {
-            if (id >= m.size() || m[id] < 0)
-                return false;
-            values.push_back(
-                typename std::decay_t<decltype(current)>::value_type(m[id]));
-        }
-        if (sorted)
-            std::sort(values.begin(), values.end());
-        return values == current;
-    };
-    for (uint32_t c = 0; c < B.opGraph.ops.size(); ++c) {
-        const auto &op = B.opGraph.ops[c];
-        const auto &step = B.steps[op.originalIndex];
-        if (step.kind != RigExecBakedStepKind::RevisionStatic &&
-            step.kind != RigExecBakedStepKind::RevisionChunk &&
-            step.kind != RigExecBakedStepKind::RevisionFuse)
-            continue;
-        const auto found = oldOps.find(op.descriptor.key);
-        if (found == oldOps.end())
-            continue;
-        const uint32_t old = found->second;
-        const auto &prior = P.opGraph.ops[old];
-        const auto &oldStep = P.steps[prior.originalIndex];
-        if (op.descriptor.kind != prior.descriptor.kind ||
-            op.descriptor.volatileInput || prior.descriptor.volatileInput ||
-            step.alwaysRuns || oldStep.alwaysRuns ||
-            !oldStep.diagnostics.empty() ||
-            step.maxDiagnostics != oldStep.maxDiagnostics || step.object < 0 ||
-            oldStep.object < 0 ||
-            !SameSkinShape(B, P, size_t(step.object), size_t(oldStep.object)) ||
-            !mappedList(prior.descriptor.reads, op.descriptor.reads, map.values,
-                        true) ||
-            !mappedList(prior.descriptor.writes, op.descriptor.writes,
-                        map.values, true) ||
-            !mappedList(oldStep.bindingLeaves, step.bindingLeaves,
-                        map.bindingLeaves, false) ||
-            !mappedList(oldStep.leaves, step.leaves, map.headLeaves, false) ||
-            !mappedList(oldStep.overrideSlots, step.overrideSlots,
-                        map.overrides, false) ||
-            !mappedList(oldStep.readerWalks, step.readerWalks, map.readerWalks,
-                        false) ||
-            old >= P.opAdapter.inputExact.size() ||
-            !P.opAdapter.inputExact[old])
-            continue;
-        std::vector<std::string> beforePreds, afterPreds;
-        for (auto i : prior.predecessors)
-            beforePreds.push_back(P.opGraph.ops[i].descriptor.key);
-        for (auto i : op.predecessors)
-            afterPreds.push_back(B.opGraph.ops[i].descriptor.key);
-        std::sort(beforePreds.begin(), beforePreds.end());
-        std::sort(afterPreds.begin(), afterPreds.end());
-        if (beforePreds != afterPreds)
-            continue;
-        bool exact = true;
-        for (const auto *ids :
-             {&prior.descriptor.reads, &prior.descriptor.writes})
-            for (auto id : *ids) {
-                const auto &value = P.opAdapter.values[size_t(id)];
-                if (!value.initialized ||
-                    !RigExecBakedOpValueKeyIsExact(
-                        P, RigExecBakedSlotDomain(value.domain), value.slot)) {
-                    exact = false;
-                    continue;
-                }
-                if (!RigExecBakedOpValueKeyStands(
-                        P, RigExecBakedSlotDomain(value.domain), value.slot,
-                        value.key))
-                    exact = false;
-            }
-        if (!exact)
-            continue;
-        std::string ordinary, remapped, source;
-        std::vector<uint32_t> covered;
-        std::vector<std::pair<uint32_t, uint32_t>> typed;
-        if (!RigExecBakedEffectiveMemo(P, old, &ordinary, &covered, &typed) ||
-            old >= P.opAdapter.inputKeys.size() ||
-            ordinary != P.opAdapter.inputKeys[old] ||
-            !RigExecBakedEffectiveMemo(P, old, &remapped, &covered, &typed,
-                                       &map) ||
-            !RigExecBakedOpInputKey(P, oldStep, &source, &map))
-            continue;
-        const auto &index = B.revisionIndex[size_t(step.object)];
-        const auto &oldIndex = P.revisionIndex[size_t(oldStep.object)];
-        auto &revision =
-            B.chains[size_t(index.first)].revisions[size_t(index.second)];
-        const auto &oldRevision =
-            P.chains[size_t(oldIndex.first)].revisions[size_t(oldIndex.second)];
-        CopySkinBodyOutputs(&revision, oldRevision);
-        for (const auto *ids :
-             {&prior.descriptor.reads, &prior.descriptor.writes})
-            for (auto id : *ids) {
-                const size_t mapped = size_t(map.values[size_t(id)]);
-                auto &destination = B.opAdapter.values[mapped];
-                const auto &previous = P.opAdapter.values[size_t(id)];
-                destination.key = previous.key;
-                destination.revision = previous.revision;
-                destination.initialized = true;
-                destination.changed = 0;
-                if (mapped < B.chainContentKeys.size() &&
-                    size_t(id) < P.chainContentKeys.size())
-                    B.chainContentKeys[mapped] = P.chainContentKeys[size_t(id)];
-                if (mapped < B.packetContentKeys.size() &&
-                    size_t(id) < P.packetContentKeys.size())
-                    B.packetContentKeys[mapped] =
-                        P.packetContentKeys[size_t(id)];
-            }
-        // MarkSkipped preserves program-size facts on the retained body.
-        auto &retainedStep = B.steps[op.originalIndex];
-        retainedStep.counters.chainsBuilt = oldStep.counters.chainsBuilt;
-        retainedStep.counters.revisionsBuilt = oldStep.counters.revisionsBuilt;
-        B.opAdapter.inputKeys[c] = std::move(remapped);
-        B.opAdapter.sourceKeys[c] = std::move(source);
-        B.opAdapter.inputExact[c] = 1;
-        B.opAdapter.retainedFirst[c] = 1;
-    }
 }
 
 namespace {
@@ -646,7 +205,7 @@ BuildSourceLeafIndex(RigExecBakedProgramImpl *program)
             continue;
         const auto &step = B.steps[B.opGraph.ops[c].originalIndex];
         if (RigExecBakedIdentityOf(B, step).kind ==
-                RigExecBakedStepKind::Constraint &&
+                RigExecBakedOpOriginKind::Constraint &&
             !RigExecBakedConstraintSourceTracked(B, step)) {
             index->untracked[c] = 1;
             continue;
@@ -655,7 +214,7 @@ BuildSourceLeafIndex(RigExecBakedProgramImpl *program)
         const auto slot = [&](uint32_t id) { watch(K::Override, 0, id, c); };
         if (const RigExecBakedStepIdentity avar =
                 RigExecBakedIdentityOf(B, step);
-            avar.kind == RigExecBakedStepKind::AvarInputs) {
+            avar.kind == RigExecBakedOpOriginKind::AvarInputs) {
             const auto bindings = [&](const auto &list,
                                       const std::vector<uint32_t> &begin,
                                       uint8_t table) {
@@ -1250,10 +809,6 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     std::fill(B->revisionFuseStep.begin(), B->revisionFuseStep.end(), -1);
     for (uint32_t i = 0; i < B->steps.size(); ++i) {
         const RigExecBakedStep &step = B->steps[i];
-        if (step.kind == RigExecBakedStepKind::RevisionFuse &&
-            step.object >= 0 &&
-            size_t(step.object) < B->revisionFuseStep.size())
-            B->revisionFuseStep[size_t(step.object)] = int(i);
         if (step.kind == RigExecBakedStepKind::OpChainTail)
             for (int id = B->chainRevisionBegin[size_t(step.object)];
                  id < B->chainRevisionEnd[size_t(step.object)]; ++id)
@@ -1489,7 +1044,7 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
             if (verifyVersions) {
                 std::string content;
                 const bool contentExact =
-                    RigExecBakedOpInputKey(B, step, &content, nullptr, true);
+                    RigExecBakedOpInputKey(B, step, &content, true);
                 // A first run's stored keys may come from another program.
                 if (!first &&
                     (contentExact != exact ||
@@ -1590,7 +1145,7 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
             // compare like with like, then keep this program's versions.
             const bool adopted = RigExecBakedEffectiveMemo(
                 B, c, &scratch, &state.coveredPropertyInputs[c],
-                &state.coveredTypedInputs[c], nullptr, true);
+                &state.coveredTypedInputs[c], true);
             changed = !adopted || input != scratch;
             if (verifyVersions)
                 state.contentInputKeys[c] = scratch;
@@ -1605,7 +1160,7 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
             std::vector<uint32_t> property;
             std::vector<std::pair<uint32_t, uint32_t>> typed;
             const bool contentExact = RigExecBakedEffectiveMemo(
-                B, c, &content, &property, &typed, nullptr, true);
+                B, c, &content, &property, &typed, true);
             if (!first &&
                 (contentExact != exact ||
                  (exact && changed != (state.contentInputKeys[c] != content))))
@@ -1677,8 +1232,7 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         step.MarkSkipped();
         if (step.kind == RigExecBakedStepKind::OpChainTail)
             RigExecBakedSkipOpChainTail(&B, &step);
-        if (RigExecBakedIsOpStep(step.kind))
-            RigExecBakedRunOpChainPrologue(&B, &step, true);
+        RigExecBakedRunOpChainPrologue(&B, &step, true);
         RigExecBakedFinishHeadOp(&B, step);
     };
     callbacks.skipEffects = &state.skipEffects;
@@ -1901,11 +1455,11 @@ EpilogueLists(const RigExecBakedProgramImpl &B, std::vector<char> *aliveSolver,
     for (uint32_t i = 0; i < B.steps.size(); ++i) {
         const auto &step = B.steps[i];
         if (const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-            id.kind == K::Solve)
+            id.kind == RigExecBakedOpOriginKind::Solve)
             (*aliveSolver)[size_t(id.object)] = 1;
-        if (RigExecBakedIdentityOf(B, step).kind == K::RevisionStatic ||
-            step.kind == K::ChainStatus || step.kind == K::OpChainTail ||
-            RigExecBakedDerivedOf(B, step) >= 0)
+        if ((step.kind == K::OpChainHead &&
+             RigExecBakedRevisionOfOpStep(B, step) >= 0) ||
+            step.kind == K::OpChainTail || RigExecBakedDerivedOf(B, step) >= 0)
             geometrySteps->push_back(i);
     }
 }
@@ -1946,7 +1500,8 @@ AppendBlock(const RigExecBakedProgramImpl &B, RigExecBakedStepLines block,
         // observable on clean skips.
         visit([&](const RigExecBakedStep &step) {
             if (step.kind == K::OpChainTail ||
-                RigExecBakedIdentityOf(B, step).kind == K::PoseInterpolator ||
+                RigExecBakedIdentityOf(B, step).kind ==
+                    RigExecBakedOpOriginKind::PoseInterpolator ||
                 RigExecBakedPropertyPartOf(B, step, nullptr, nullptr))
                 return;
             append(step.diagnostics);
@@ -1955,7 +1510,8 @@ AppendBlock(const RigExecBakedProgramImpl &B, RigExecBakedStepLines block,
         return;
     case RigExecBakedStepLines::Interpolator:
         visit([&](const RigExecBakedStep &step) {
-            if (RigExecBakedIdentityOf(B, step).kind == K::PoseInterpolator)
+            if (RigExecBakedIdentityOf(B, step).kind ==
+                RigExecBakedOpOriginKind::PoseInterpolator)
                 append(step.diagnostics);
         });
         return;

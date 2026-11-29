@@ -24,7 +24,7 @@ RigExecBakedSettleWindowedOps(RigExecBakedProgramImpl *program,
     for (size_t i = 0; i < B.steps.size(); ++i) {
         const RigExecBakedStepIdentity s =
             RigExecBakedIdentityOf(B, B.steps[i]);
-        if (s.kind != RigExecBakedStepKind::Constraint || s.part >= 0 ||
+        if (s.kind != RigExecBakedOpOriginKind::Constraint || s.part >= 0 ||
             s.object < 0 || size_t(s.object) >= B.walkSteps.size()) {
             continue;
         }
@@ -36,22 +36,6 @@ RigExecBakedSettleWindowedOps(RigExecBakedProgramImpl *program,
         const int window = B.constraints[size_t(walk.index)].window;
         if (window >= 0 && size_t(window) < B.windowedOps.size())
             B.windowedOps[size_t(window)].step = int(i);
-    }
-    // Each windowed geometry revision's chunk step (a whole revision runs
-    // one chunk).
-    for (size_t i = 0; i < B.steps.size(); ++i) {
-        const RigExecBakedStep &s = B.steps[i];
-        if (s.kind != RigExecBakedStepKind::RevisionChunk || s.part != 0 ||
-            s.object < 0 || size_t(s.object) >= B.revisionIndex.size()) {
-            continue;
-        }
-        const auto &[chainIndex, revisionIndex] =
-            B.revisionIndex[size_t(s.object)];
-        const auto &revision =
-            B.chains[size_t(chainIndex)].revisions[size_t(revisionIndex)];
-        if (revision.window >= 0 &&
-            size_t(revision.window) < B.windowedOps.size())
-            B.windowedOps[size_t(revision.window)].step = int(i);
     }
     // Each windowed op chain member's range step.
     for (size_t i = 0; i < B.steps.size(); ++i) {

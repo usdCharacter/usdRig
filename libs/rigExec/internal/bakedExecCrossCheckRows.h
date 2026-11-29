@@ -7,7 +7,6 @@
 
 namespace rigExec {
 struct RigExecBakedProgramImpl;
-enum class RigExecBakedStepKind;
 struct RigExecExecArrayWitness {
     SdfPath path;
     VtValue value;

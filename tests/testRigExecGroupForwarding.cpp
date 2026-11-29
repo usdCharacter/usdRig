@@ -216,8 +216,8 @@ struct Snapshot {
     }
 };
 
-/// The steps of identity \p kind the last run executed, as (revision id,
-/// part): an op range chain's group step is its revision's chunk step.
+/// The op steps of \p kind a revision names that the last run executed, as
+/// (revision id, vertex group; -1 for a head).
 std::set<std::pair<int, int>>
 RanSteps(const Program &B, RigExecBakedStepKind kind)
 {
@@ -227,10 +227,13 @@ RanSteps(const Program &B, RigExecBakedStepKind kind)
         if (!B.opExecution.ran[c]) {
             continue;
         }
-        const RigExecBakedStepIdentity identity =
-            RigExecBakedIdentityOf(B, B.steps[B.opGraph.ops[c].originalIndex]);
-        if (identity.kind == kind) {
-            ran.emplace(identity.object, identity.part);
+        const RigExecBakedStep &step = B.steps[B.opGraph.ops[c].originalIndex];
+        int group = -1;
+        const int id = step.kind == kind
+                           ? RigExecBakedRevisionOfOpStep(B, step, &group)
+                           : -1;
+        if (id >= 0) {
+            ran.emplace(id, group);
         }
     }
     return ran;
@@ -267,7 +270,7 @@ CheckWalks(const Program &B, int c, const Snapshot &before,
     const Chain &chain = B.chains[size_t(c)];
     const int first = B.chainRevisionBegin[size_t(c)];
     const std::set<std::pair<int, int>> ran =
-        RanSteps(B, RigExecBakedStepKind::RevisionChunk);
+        RanSteps(B, RigExecBakedStepKind::OpChainRange);
     for (size_t r = 0; r < chain.revisions.size(); ++r) {
         const Revision &revision = chain.revisions[r];
         if (!WalksSparse(B, revision) ||
@@ -740,7 +743,7 @@ TestAGatedChainForwards()
         const RigExecRigPose pose = evaluator.Evaluate(time);
         CHECK(pose.valid);
         const std::set<std::pair<int, int>> ran =
-            RanSteps(B, RigExecBakedStepKind::RevisionChunk);
+            RanSteps(B, RigExecBakedStepKind::OpChainRange);
         for (size_t g = 0; g < 10; ++g) {
             const bool expected =
                 std::find(step.groups.begin(), step.groups.end(), int(g)) !=
@@ -957,13 +960,13 @@ TestSparseBlendChunks()
             {Override(kLift, "inputs:weight", VtValue(weight))});
         const auto pose = evaluator.Evaluate(UsdTimeCode(1));
         CHECK(pose.valid);
-        const auto ran = RanSteps(B, RigExecBakedStepKind::RevisionChunk);
+        const auto ran = RanSteps(B, RigExecBakedStepKind::OpChainRange);
         CHECK(ran.count({id, 1}));
         for (size_t g = 0; g < 10; ++g)
             if (g != 1)
                 CHECK(!ran.count({id, int(g)}));
         // The head looks the weights up; only the reached group reruns.
-        CHECK(RanFor(RanSteps(B, RigExecBakedStepKind::RevisionStatic), id));
+        CHECK(RanFor(RanSteps(B, RigExecBakedStepKind::OpChainHead), id));
         if (baked) {
             if (!std::isfinite(weight)) {
                 CHECK(!player.Hold(std::string(kLift) + ".inputs:weight",
@@ -1065,17 +1068,6 @@ TestDualQuatChunks()
         return;
     const auto &revision = chain.revisions[size_t(r)];
     CHECK(revision.role == RigExecBakedRevisionRole::Range && revision.opSkin);
-    const int id = B.chainRevisionBegin[size_t(c)] + r;
-    for (const auto &step : B.steps) {
-        if (step.object < id || step.object > id + 1 ||
-            (step.kind != RigExecBakedStepKind::RevisionChunk &&
-             step.kind != RigExecBakedStepKind::RevisionFuse))
-            continue;
-        for (const auto &read : step.reads) {
-            CHECK(read.domain != RigExecBakedSlotDomain::RevisionDone);
-            CHECK(read.domain != RigExecBakedSlotDomain::ChainDirty);
-        }
-    }
     RigExecRigEvaluator bakeEvaluator(stage, SdfPath(kRig));
     RigExecTestPlayer player;
     std::vector<uint8_t> bytes;
@@ -1201,18 +1193,6 @@ TestTheBipedArmEditForwards(const std::string &examplesDir)
         CHECK(skin.role == RigExecBakedRevisionRole::Range && skin.opSkin);
         CHECK(skin.chunks.size() + 1 == chain.groupBounds.size());
     }
-    for (const auto &step : B.steps) {
-        if (step.kind != RigExecBakedStepKind::RevisionFuse || step.object < 0)
-            continue;
-        const auto [ci, ri] = B.revisionIndex[size_t(step.object)];
-        if (ci != c ||
-            chain.revisions[size_t(ri)].role != RigExecBakedRevisionRole::Range)
-            continue;
-        for (const auto &read : step.reads) {
-            CHECK(read.domain != RigExecBakedSlotDomain::RevisionDone);
-            CHECK(read.domain != RigExecBakedSlotDomain::ChainDirty);
-        }
-    }
     const int bodyBlend = FindRevision(chain, "body_geo_shapes");
     CHECK(bodyBlend >= 0);
     if (bodyBlend >= 0) {
@@ -1223,16 +1203,8 @@ TestTheBipedArmEditForwards(const std::string &examplesDir)
             smallest = std::min(smallest, chunk.key.size());
             largest = std::max(largest, chunk.key.size());
         }
-        const int id = B.chainRevisionBegin[size_t(c)] + bodyBlend;
-        for (const auto &step : B.steps) {
-            if (step.kind != RigExecBakedStepKind::RevisionStatic ||
-                step.object != id)
-                continue;
-            for (const auto &read : step.reads)
-                CHECK(read.domain != RigExecBakedSlotDomain::PoseWeight);
-        }
         std::printf("  biped body blend: %zu channels, %zu groups, %zu..%zu "
-                    "channels per group; no static pose-weight reads\n",
+                    "channels per group\n",
                     blend.blendChannels.size(), blend.chunks.size(), smallest,
                     largest);
     }
@@ -1245,7 +1217,7 @@ TestTheBipedArmEditForwards(const std::string &examplesDir)
     const int first = B.chainRevisionBegin[size_t(c)];
     // Whether the focus mover's own packet was reassembled by the last run.
     const auto reassembled = [&] {
-        return RanFor(RanSteps(B, RigExecBakedStepKind::RevisionStatic),
+        return RanFor(RanSteps(B, RigExecBakedStepKind::OpChainHead),
                       first + r);
     };
     const auto edit = [&](const std::vector<RigExecValueOverride> &overrides,

@@ -1261,7 +1261,7 @@ RigExecBakedPlanComposeOps(RigExecBakedProgramImpl *program)
     for (size_t slot = 0; slot < B.paths.size(); ++slot) {
         RigExecBakedOpOrigin origin;
         origin.family = RigExecBakedOpFamily::AvarInputs;
-        origin.kind = RigExecBakedStepKind::AvarInputs;
+        origin.kind = RigExecBakedOpOriginKind::AvarInputs;
         origin.object = int32_t(slot);
         B.opNodeOrigins.push_back(origin);
     }

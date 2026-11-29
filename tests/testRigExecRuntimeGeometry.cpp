@@ -151,20 +151,7 @@ _NativeRevisionSteps(const RigExecRigEvaluator &evaluator)
                         }
                     }
             }
-            continue;
         }
-        const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-        const bool fuse = id.kind == RigExecBakedStepKind::RevisionFuse;
-        if ((!fuse && id.kind != RigExecBakedStepKind::RevisionChunk) ||
-            id.object < 0 || size_t(id.object) >= B.revisionIndex.size()) {
-            continue;
-        }
-        const auto &at = B.revisionIndex[size_t(id.object)];
-        steps.emplace(fuse,
-                      B.chains[size_t(at.first)]
-                          .revisions[size_t(at.second)]
-                          .moverPath.GetString(),
-                      fuse ? 0 : int(id.part));
     }
     return steps;
 }

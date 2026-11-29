@@ -537,7 +537,7 @@ TestPhasedReadHasOnlyCausalDependencies()
     const size_t source = rigExecTest::FindOperation(
         graph, cageMesh.AppendProperty(TfToken("points")), "OpChainTail");
     const size_t consumer = rigExecTest::FindOperation(
-        graph, SdfPath("/Asset/Rig/Movers/Lattice_5"), "RevisionStatic");
+        graph, SdfPath("/Asset/Rig/Movers/Lattice_5"), "OpChainHead");
     CHECK(source < graph.size() && consumer < graph.size());
     CHECK(rigExecTest::HasDependencyPath(graph, source, consumer));
     for (size_t mesh = 0; mesh < 5; ++mesh) {

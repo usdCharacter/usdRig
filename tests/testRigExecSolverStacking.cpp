@@ -2045,7 +2045,7 @@ TestSolverCheckpointsBake(const std::string &examplesDir)
             for (size_t id = 0; id < B.steps.size(); ++id) {
                 const RigExecBakedStepIdentity identity =
                     RigExecBakedIdentityOf(B, B.steps[id]);
-                if (identity.kind == RigExecBakedStepKind::FrameMatrix &&
+                if (identity.kind == RigExecBakedOpOriginKind::FrameMatrix &&
                     id < B.opExecution.ran.size() && B.opExecution.ran[id]) {
                     ran.push_back(
                         B.frameRecords[size_t(identity.object)].mover);
@@ -2056,12 +2056,14 @@ TestSolverCheckpointsBake(const std::string &examplesDir)
         };
         const auto foldRan = [&B](const SdfPath &mover) {
             for (size_t id = 0; id < B.steps.size(); ++id) {
-                const RigExecBakedStepIdentity identity =
-                    RigExecBakedIdentityOf(B, B.steps[id]);
-                if (identity.kind != RigExecBakedStepKind::InfluenceFold) {
+                const int revision =
+                    B.steps[id].kind == RigExecBakedStepKind::OpNode
+                        ? RigExecBakedRevisionOfOpStep(B, B.steps[id])
+                        : -1;
+                if (revision < 0) {
                     continue;
                 }
-                const auto [c, r] = B.revisionIndex[size_t(identity.object)];
+                const auto [c, r] = B.revisionIndex[size_t(revision)];
                 if (B.chains[size_t(c)].revisions[size_t(r)].moverPath ==
                     mover) {
                     return id < B.opExecution.ran.size() &&

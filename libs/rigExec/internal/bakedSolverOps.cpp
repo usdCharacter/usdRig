@@ -160,8 +160,6 @@ int
 RigExecBakedSolverOf(const RigExecBakedProgramImpl &B,
                      const RigExecBakedStep &step)
 {
-    if (step.kind == RigExecBakedStepKind::Solve)
-        return step.object;
     const RigExecBakedOpOrigin *origin = RigExecBakedOriginOf(B, step);
     return origin && origin->family == RigExecBakedOpFamily::Solver
                ? origin->object
@@ -410,8 +408,8 @@ RigExecBakedConnectSolverOps(const RigExecBakedProgramImpl &B,
     for (size_t o = 0; o < B.opNodeOrigins.size(); ++o) {
         const RigExecBakedOpOrigin &origin = B.opNodeOrigins[o];
         if (origin.family == RigExecBakedOpFamily::Solver &&
-            origin.kind == RigExecBakedStepKind::Solve && origin.object >= 0 &&
-            size_t(origin.object) < solverNode.size())
+            origin.kind == RigExecBakedOpOriginKind::Solve &&
+            origin.object >= 0 && size_t(origin.object) < solverNode.size())
             solverNode[size_t(origin.object)] = int(o);
     }
     for (size_t si = 0; si < B.solvers.size(); ++si) {
@@ -441,7 +439,7 @@ RigExecBakedConnectSolverOps(const RigExecBakedProgramImpl &B,
     for (size_t o = 0; o < B.opNodeOrigins.size(); ++o) {
         const RigExecBakedOpOrigin &origin = B.opNodeOrigins[o];
         if (origin.family != RigExecBakedOpFamily::PoseCommit ||
-            origin.kind != RigExecBakedStepKind::SolverCommit)
+            origin.kind != RigExecBakedOpOriginKind::SolverCommit)
             continue;
         for (const int si : B.walkSteps[size_t(origin.object)].batchSolvers) {
             const int from = si >= 0 && size_t(si) < solverNode.size()

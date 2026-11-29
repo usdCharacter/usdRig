@@ -68,7 +68,7 @@ TestIndependentConstraintRows(const std::string &fixtures)
                 std::cerr << line << '\n';
             CHECK(report.Passed());
             CHECK(report.checkedByKind[uint32_t(
-                      RigExecBakedStepKind::Constraint)] == 1);
+                      RigExecBakedOpOriginKind::Constraint)] == 1);
             const auto clean = rows->Inputs();
             size_t observed = 0;
             for (size_t i = 0; i < rows->Descriptors().size(); ++i) {
@@ -90,7 +90,7 @@ TestIndependentConstraintRows(const std::string &fixtures)
                 report = rows->Evaluate(UsdTimeCode::Default());
                 CHECK(report.failed == 1 &&
                       report.checkedByKind[uint32_t(
-                          RigExecBakedStepKind::Constraint)] == 1);
+                          RigExecBakedOpOriginKind::Constraint)] == 1);
                 CHECK(report.diagnostics.size() == 1 &&
                       report.diagnostics[0].find(descriptor.key) == 0);
                 input = clean[i];

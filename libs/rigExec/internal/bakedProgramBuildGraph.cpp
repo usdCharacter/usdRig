@@ -787,7 +787,7 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
     for (auto &step : B.steps) {
         const RigExecBakedStepIdentity identity =
             RigExecBakedIdentityOf(B, step);
-        if (identity.kind == RigExecBakedStepKind::SpaceExpression &&
+        if (identity.kind == RigExecBakedOpOriginKind::SpaceExpression &&
             identity.part == int(eval::spaces::ProviderProducer::Routed))
             RigExecBakedDeclareCrossDomainRead(
                 B, B.providerRoutedReads[size_t(identity.object)], &step.reads);
@@ -822,12 +822,22 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
     // of the descriptor emission or eventual execution order.
     RigExecPathText labelText;
     for (auto &bakedStep : B.steps) {
-        using K = RigExecBakedStepKind;
+        using K = RigExecBakedOpOriginKind;
         const RigExecBakedStepIdentity step =
             RigExecBakedIdentityOf(B, bakedStep);
         SdfPath owner, target;
         int revision = -1, ordinal = -1;
         std::string expression;
+        const auto revisionOwner = [&](int id) {
+            const auto &entry = B.revisionIndex[size_t(id)];
+            const auto &chain = B.chains[size_t(entry.first)];
+            owner = chain.revisions[size_t(entry.second)].moverPath;
+            target = chain.target;
+            revision = authoredRevision(chain.target, owner, target, false);
+        };
+        int group = -1;
+        const int namedRevision =
+            RigExecBakedRevisionOfOpStep(B, bakedStep, &group);
         switch (step.kind) {
         case K::ComposeSubtree:
         case K::RestCompose:
@@ -856,19 +866,6 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
                 target = B.paths[size_t(commit.slots.front())];
             break;
         }
-        case K::SkinTopology:
-            break;
-        case K::InfluenceFold:
-        case K::RevisionStatic:
-        case K::RevisionChunk:
-        case K::RevisionFuse: {
-            const auto &entry = B.revisionIndex[size_t(step.object)];
-            const auto &chain = B.chains[size_t(entry.first)];
-            owner = chain.revisions[size_t(entry.second)].moverPath;
-            target = chain.target;
-            revision = authoredRevision(chain.target, owner, target, false);
-            break;
-        }
         case K::Derived: {
             const auto &entry = B.derivedIndex[size_t(step.object)];
             const auto &derived =
@@ -879,8 +876,6 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
                                         owner, derived.target, true);
             break;
         }
-        case K::ChainInputs:
-        case K::ChainStatus:
         case K::OpChainTail:
             owner = B.chains[size_t(step.object)].target;
             break;
@@ -922,7 +917,10 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
         }
         case K::OpNode: {
             size_t chain = 0, part = 0;
-            if (RigExecBakedPropertyPartOf(B, bakedStep, &chain, &part)) {
+            if (namedRevision >= 0) {
+                revisionOwner(namedRevision);
+            } else if (RigExecBakedPropertyPartOf(B, bakedStep, &chain,
+                                                  &part)) {
                 target = B.propertyChains[chain].target;
                 revision = int(part);
                 owner = B.propertyChains[chain].revisions[part - 1].mover;
@@ -965,7 +963,10 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
         }
         case K::OpChainHead:
         case K::OpChainRange:
-            expression = "op/" + std::to_string(step.object);
+            if (namedRevision >= 0)
+                revisionOwner(namedRevision);
+            else
+                expression = "op/" + std::to_string(step.object);
             break;
         }
         const auto position = E._nativePoseOrdinals.find(owner);
@@ -976,8 +977,8 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
             bakedStep.label + "/category:" + std::to_string(int(step.kind)) +
             "/stack:" + std::to_string(ordinal) +
             "/target:" + labelText(target) +
-            "/revision:" + std::to_string(revision) +
-            "/subindex:" + std::to_string(step.part);
+            "/revision:" + std::to_string(revision) + "/subindex:" +
+            std::to_string(namedRevision >= 0 ? group : step.part);
     }
     if (!ctx.ok)
         return nullptr;
@@ -986,12 +987,12 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
     // generated scheduling predecessor is used as semantic authority.
     for (const auto &step : B.steps)
         if (const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-            id.kind == RigExecBakedStepKind::Solve)
+            id.kind == RigExecBakedOpOriginKind::Solve)
             B.solvers[size_t(id.object)].solveDescriptorKey =
                 step.descriptorKey;
     for (auto &step : B.steps)
         if (const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-            id.kind == RigExecBakedStepKind::Solve) {
+            id.kind == RigExecBakedOpOriginKind::Solve) {
             for (const auto &requirement :
                  B.solvers[size_t(id.object)].relationshipRequirements) {
                 const int source = requirement.second;

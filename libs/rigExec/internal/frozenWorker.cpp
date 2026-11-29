@@ -645,23 +645,14 @@ _FrozenPublishGeometry(RigExecBakedProgramImpl &B, RigExecRigPose *pose)
                                 &pose->diagnostics);
     for (const uint32_t index : B.epilogue.geometrySteps) {
         const RigExecBakedStep &step = B.steps[index];
-        const RigExecBakedStepIdentity identity =
-            RigExecBakedIdentityOf(B, step);
-        if (identity.kind == RigExecBakedStepKind::RevisionStatic) {
-            // An op chain's head stands in for every member's static step.
-            const RigExecBakedOpProgram *op = B.opProgram.get();
-            const bool head =
-                step.kind == RigExecBakedStepKind::OpChainHead && op &&
-                size_t(step.object) < op->layout.chainDescs.size();
-            const size_t count =
-                head ? op->layout.chainDescs[size_t(step.object)].members.size()
-                     : 1;
-            for (size_t m = 0; m < count; ++m) {
-                const int id =
-                    head ? op->nodeRevision[op->layout
-                                                .chainDescs[size_t(step.object)]
-                                                .members[m]]
-                         : identity.object;
+        if (step.kind == RigExecBakedStepKind::OpChainHead &&
+            RigExecBakedRevisionOfOpStep(B, step) >= 0) {
+            // An op chain's head publishes every member's weight field.
+            const RigExecBakedOpProgram &op = *B.opProgram;
+            const RigExecChainDesc &desc =
+                op.layout.chainDescs[size_t(step.object)];
+            for (size_t m = 0; m < desc.members.size(); ++m) {
+                const int id = op.nodeRevision[desc.members[m]];
                 if (id < 0)
                     continue;
                 const auto &[chainIndex, revisionIndex] =
@@ -683,8 +674,7 @@ _FrozenPublishGeometry(RigExecBakedProgramImpl &B, RigExecRigPose *pose)
                     field.weights = revision.publishedWeightValues;
                 }
             }
-        } else if (step.kind == RigExecBakedStepKind::ChainStatus ||
-                   step.kind == RigExecBakedStepKind::OpChainTail) {
+        } else if (step.kind == RigExecBakedStepKind::OpChainTail) {
             RigExecBakedProgramImpl::GeomChain &chain =
                 B.chains[size_t(step.object)];
             if (chain.haveBase) {

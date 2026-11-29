@@ -351,7 +351,7 @@ ProbeSolve(const B &b)
 {
     for (const auto &step : b.steps) {
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(b, step);
-        if (id.kind != RigExecBakedStepKind::Solve)
+        if (id.kind != RigExecBakedOpOriginKind::Solve)
             continue;
         const auto &s = b.solvers[size_t(id.object)];
         const std::string kind =
@@ -1104,7 +1104,7 @@ ProbeConstraint(const B &b)
 {
     for (const auto &step : b.steps) {
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(b, step);
-        if (id.kind != RigExecBakedStepKind::Constraint || id.part >= 0)
+        if (id.kind != RigExecBakedOpOriginKind::Constraint || id.part >= 0)
             continue;
         const int walk = id.object;
         const auto &c = b.constraints[size_t(b.walkSteps[size_t(walk)].index)];
@@ -1243,19 +1243,17 @@ void
 ProbeCommits(const B &b)
 {
     using namespace rigExecOps;
-    using Kind = RigExecBakedStepKind;
+    using Kind = RigExecBakedOpOriginKind;
     for (const auto &step : b.steps) {
         const RigExecBakedStepIdentity identity =
             RigExecBakedIdentityOf(b, step);
         const bool constraint =
             identity.kind == Kind::Constraint && identity.part < 0 &&
             RigExecBakedConstraintStoresFrames(b, size_t(identity.object));
-        if (!constraint && step.kind != Kind::SolverCommit &&
-            step.kind != Kind::CommitApply)
+        if (!constraint)
             continue;
-        const RigExecBakedCommit &commit =
-            b.commits[size_t(constraint ? identity.object : step.object)];
-        if (commit.split != (step.kind == Kind::CommitApply))
+        const RigExecBakedCommit &commit = b.commits[size_t(identity.object)];
+        if (commit.split)
             continue;
         const std::string kind =
             std::string(commit.solverOutput ? "solver" : "constraint") +
@@ -1439,7 +1437,7 @@ ProbeWeights(const B &b)
     for (const auto &bakedStep : b.steps) {
         const RigExecBakedStepIdentity step =
             RigExecBakedIdentityOf(b, bakedStep);
-        if (step.kind != RigExecBakedStepKind::WeightPacket)
+        if (step.kind != RigExecBakedOpOriginKind::WeightPacket)
             continue;
         const auto &w = b.weightObjects[size_t(step.object)];
         const std::string kind = TypeName(w.type);
@@ -2345,15 +2343,15 @@ ProbeSpaces(const B &b)
         RigExecBakedStep identity;
         identity.object = id.object;
         identity.part = id.part;
-        if (id.kind == RigExecBakedStepKind::ProviderMatrix)
+        if (id.kind == RigExecBakedOpOriginKind::ProviderMatrix)
             ProbeProviderMatrix(b, identity);
-        else if (id.kind == RigExecBakedStepKind::FrameMatrix)
+        else if (id.kind == RigExecBakedOpOriginKind::FrameMatrix)
             ProbeFrameMatrix(b, identity);
-        else if (id.kind == RigExecBakedStepKind::ProviderRefresh) {
+        else if (id.kind == RigExecBakedOpOriginKind::ProviderRefresh) {
             RigExecBakedStep probe = step;
             probe.object = id.object;
             ProbeProviderRefresh(b, probe);
-        } else if (id.kind == RigExecBakedStepKind::SpaceExpression) {
+        } else if (id.kind == RigExecBakedOpOriginKind::SpaceExpression) {
             RigExecBakedStep probe = step;
             probe.object = id.object;
             probe.part = id.part;
@@ -2825,20 +2823,20 @@ ProbePose(const B &b)
 {
     for (const auto &step : b.steps) {
         if (const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(b, step);
-            id.kind == RigExecBakedStepKind::AvarInputs && id.object >= 0)
+            id.kind == RigExecBakedOpOriginKind::AvarInputs && id.object >= 0)
             ProbeAvarInputs(b, id.object);
-        else if (id.kind == RigExecBakedStepKind::SpaceCheckpoint &&
+        else if (id.kind == RigExecBakedOpOriginKind::SpaceCheckpoint &&
                  id.object >= 0 &&
                  size_t(id.object) < b.switchFrameContexts.size())
             ProbeSpaceCheckpoint(b, size_t(id.object));
-        else if (id.kind == RigExecBakedStepKind::PoseInterpolator &&
+        else if (id.kind == RigExecBakedOpOriginKind::PoseInterpolator &&
                  id.object >= 0 &&
                  size_t(id.object) < b.poseInterpolators.size())
             ProbePoseInterpolator(b, size_t(id.object), step);
-        else if (id.kind == RigExecBakedStepKind::RestCompose &&
+        else if (id.kind == RigExecBakedOpOriginKind::RestCompose &&
                  id.object >= 0 && size_t(id.object) < b.composeGroups.size())
             ProbeRestCompose(b, size_t(id.object));
-        else if (id.kind == RigExecBakedStepKind::LadderCompose &&
+        else if (id.kind == RigExecBakedOpOriginKind::LadderCompose &&
                  id.object >= 0 && size_t(id.object) < b.composeGroups.size())
             ProbeLadderCompose(b, size_t(id.object));
     }

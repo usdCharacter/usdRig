@@ -40,7 +40,6 @@
 PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace rigExec {
-class RigExecBlendSampleCache;
 
 struct RigExecSceneDescriptors;
 struct RigExecOpExclusionProof;
@@ -466,9 +465,6 @@ public:
     /// upstream layer (RigExecResolvedInputs::GetAttributeOverStageLayer).
     /// A standing value that did not move costs nothing.
     void SetUpstreamInputs(const std::vector<RigExecValueOverride> &inputs);
-    /// Owner-thread handover of successfully recomputed sparse layout handles.
-    /// Call only after Run has joined; frozen workers never access this cache.
-    void AdoptBlendSampleLayouts(RigExecBlendSampleCache *cache);
 
     /// Path -> value type of every attribute a read the bake lists as an
     /// input slot walks: the hops of every registered binding, of the

@@ -265,8 +265,9 @@ RigExecBakedProgram::_BuildWithSceneCapture(
         using K = RigExecBakedStepKind;
         for (const auto &step : B.excludedSteps) {
             const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-            if (id.kind != K::SolverCommit && id.kind != K::Constraint &&
-                id.kind != K::CommitApply)
+            if (id.kind != RigExecBakedOpOriginKind::SolverCommit &&
+                id.kind != RigExecBakedOpOriginKind::Constraint &&
+                id.kind != RigExecBakedOpOriginKind::CommitApply)
                 continue;
             if (id.object < 0 || size_t(id.object) >= B.commits.size() ||
                 size_t(id.object) >= B.walkSteps.size()) {
@@ -363,10 +364,6 @@ RigExecBakedProgram::_BuildWithSceneCapture(
                        B.commits[size_t(index)].moverPath) != 0;
         };
         const auto withdrawnCommitHelper = [&](const RigExecBakedStep &step) {
-            if (step.kind == K::FrameMatrix && step.object >= 0 &&
-                size_t(step.object) < B.frameRecords.size())
-                return withdrawnCommit(
-                    B.frameRecords[size_t(step.object)].commit);
             if (const int f = RigExecBakedWeightFieldOf(B, step); f >= 0) {
                 const auto &field = B.weightFields[size_t(f)];
                 return field.form == RigExecBakedProgramImpl::WeightField::
@@ -393,12 +390,6 @@ RigExecBakedProgram::_BuildWithSceneCapture(
                     RigExecBakedProgramImpl::WeightField::Form::Revision)
                 owner = revisionOwner(B.weightFields[size_t(f)].consumer);
             switch (step.kind) {
-            case K::InfluenceFold:
-            case K::RevisionStatic:
-            case K::RevisionChunk:
-            case K::RevisionFuse:
-                owner = revisionOwner(step.object);
-                break;
             case K::OpChainHead:
             case K::OpChainRange: {
                 std::vector<int> members;
@@ -417,11 +408,6 @@ RigExecBakedProgram::_BuildWithSceneCapture(
                                 .revision.moverPath;
                 }
                 break;
-            case K::FrameMatrix:
-                if (step.object >= 0 &&
-                    size_t(step.object) < B.frameRecords.size())
-                    owner = B.frameRecords[size_t(step.object)].mover;
-                break;
             default:
                 break;
             }
@@ -430,11 +416,13 @@ RigExecBakedProgram::_BuildWithSceneCapture(
         for (const auto &step : B.excludedSteps) {
             if (step.descriptorKey.empty())
                 return nullptr;
-            const K kind = RigExecBakedIdentityOf(B, step).kind;
+            const RigExecBakedOpOriginKind kind =
+                RigExecBakedIdentityOf(B, step).kind;
             const bool withdrawn =
                 withdrawnCommitHelper(step) || withdrawnGeometryRole(step) ||
-                kind == K::SolverCommit || kind == K::Constraint ||
-                kind == K::CommitApply;
+                kind == RigExecBakedOpOriginKind::SolverCommit ||
+                kind == RigExecBakedOpOriginKind::Constraint ||
+                kind == RigExecBakedOpOriginKind::CommitApply;
             if (withdrawn) {
                 // A later discovered unavailable driver may explicitly
                 // withdraw an optional geometry role retained earlier.

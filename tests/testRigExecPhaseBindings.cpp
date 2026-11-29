@@ -98,14 +98,12 @@ Bindings(const RigExecBakedProgramImpl &B)
             }
         }
     };
-    const auto readerStep = [&B](RigExecBakedStepKind kind, size_t chain,
-                                 size_t index) {
+    const auto readerStep = [&B](bool derived, size_t chain, size_t index) {
         std::vector<int> members;
         for (size_t s = 0; s < B.steps.size(); ++s) {
             const RigExecBakedStep &step = B.steps[s];
             // An op chain's head reads its member revisions' inputs.
-            if (kind == RigExecBakedStepKind::RevisionStatic &&
-                step.kind == RigExecBakedStepKind::OpChainHead) {
+            if (!derived && step.kind == RigExecBakedStepKind::OpChainHead) {
                 RigExecBakedOpStepRevisions(B, step, &members);
                 if (std::find(members.begin(), members.end(),
                               B.chainRevisionBegin[chain] + int(index)) !=
@@ -113,20 +111,12 @@ Bindings(const RigExecBakedProgramImpl &B)
                     return int(s);
                 continue;
             }
-            if (kind == RigExecBakedStepKind::Derived) {
+            if (derived) {
                 const int d = RigExecBakedDerivedOf(B, step);
                 if (d >= 0 &&
                     size_t(B.derivedIndex[size_t(d)].first) == chain &&
                     size_t(B.derivedIndex[size_t(d)].second) == index)
                     return int(s);
-                continue;
-            }
-            if (step.kind != kind || step.object < 0) {
-                continue;
-            }
-            const auto [c, i] = B.revisionIndex[size_t(step.object)];
-            if (size_t(c) == chain && size_t(i) == index) {
-                return int(s);
             }
         }
         return -1;
@@ -134,12 +124,12 @@ Bindings(const RigExecBakedProgramImpl &B)
     for (size_t c = 0; c < B.chains.size(); ++c) {
         for (size_t r = 0; r < B.chains[c].revisions.size(); ++r) {
             add(B.chains[c].revisions[r], B.chains[c].target, c, false,
-                readerStep(RigExecBakedStepKind::RevisionStatic, c, r));
+                readerStep(false, c, r));
         }
         for (size_t d = 0; d < B.chains[c].derived.size(); ++d) {
             const auto &derived = B.chains[c].derived[d];
             add(derived.revision, derived.target, c, true,
-                readerStep(RigExecBakedStepKind::Derived, c, d));
+                readerStep(true, c, d));
         }
     }
     return out;
@@ -519,13 +509,10 @@ CheckSlabAssembleEdges(const std::string &where,
         std::vector<int> members;
         if (step.kind == RigExecBakedStepKind::OpChainHead)
             RigExecBakedOpStepRevisions(B, step, &members);
-        if ((step.kind == RigExecBakedStepKind::RevisionStatic &&
-             step.object == slabRevision) ||
-            std::find(members.begin(), members.end(), slabRevision) !=
-                members.end()) {
+        if (std::find(members.begin(), members.end(), slabRevision) !=
+            members.end()) {
             assemble = int(s);
-        } else if ((step.kind == RigExecBakedStepKind::ChainStatus ||
-                    step.kind == RigExecBakedStepKind::OpChainTail) &&
+        } else if (step.kind == RigExecBakedStepKind::OpChainTail &&
                    step.object == cageChain) {
             status = int(s);
         }
@@ -1362,12 +1349,12 @@ CheckFrameRecordSteps(const std::string &where,
         const RigExecBakedStep &step = B.steps[s];
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
         switch (id.kind) {
-        case RigExecBakedStepKind::SolverCommit:
-        case RigExecBakedStepKind::Constraint:
-        case RigExecBakedStepKind::CommitApply:
+        case RigExecBakedOpOriginKind::SolverCommit:
+        case RigExecBakedOpOriginKind::Constraint:
+        case RigExecBakedOpOriginKind::CommitApply:
             commitLast[size_t(id.object)] = int(s);
             break;
-        case RigExecBakedStepKind::FrameMatrix:
+        case RigExecBakedOpOriginKind::FrameMatrix:
             CHECK_AT(where, size_t(id.object) < stepOf.size());
             if (size_t(id.object) < stepOf.size()) {
                 CHECK_AT(where, stepOf[size_t(id.object)] < 0);
@@ -1419,11 +1406,12 @@ CheckFrameRecordSteps(const std::string &where,
     for (size_t s = 0; s < B.steps.size(); ++s) {
         const RigExecBakedStep &step = B.steps[s];
         // A matrix's fold is its MoverTransform op node.
-        const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-        if (id.kind == RigExecBakedStepKind::InfluenceFold &&
-            B.chains[size_t(B.revisionIndex[size_t(id.object)].first)]
-                    .revisions[size_t(
-                        B.revisionIndex[size_t(id.object)].second)]
+        const int id = step.kind == RigExecBakedStepKind::OpNode
+                           ? RigExecBakedRevisionOfOpStep(B, step)
+                           : -1;
+        if (id >= 0 &&
+            B.chains[size_t(B.revisionIndex[size_t(id)].first)]
+                    .revisions[size_t(B.revisionIndex[size_t(id)].second)]
                     .moverPath == reader) {
             fold = int(s);
         }
@@ -1447,7 +1435,7 @@ CheckFrameRecordSteps(const std::string &where,
 
 /// Which steps the last generation ran, held to the cone: exactly the
 /// FrameMatrix steps of the records whose constraint is in \p movers, and
-/// the InfluenceFold of \p folded, when named.
+/// the op node of \p folded's revision, when named.
 void
 CheckRecordStepsRan(const std::string &where,
                     const RigExecRigEvaluator &evaluator,
@@ -1462,14 +1450,14 @@ CheckRecordStepsRan(const std::string &where,
         rigExec::RigExecBakedProgramAccess::StepGraph(*program);
     const auto moverOf = [&B](const RigExecBakedStep &step) {
         const auto [c, r] =
-            B.revisionIndex[size_t(RigExecBakedIdentityOf(B, step).object)];
+            B.revisionIndex[size_t(RigExecBakedRevisionOfOpStep(B, step))];
         return B.chains[size_t(c)].revisions[size_t(r)].moverPath;
     };
     size_t frameSteps = 0;
     bool foldRan = false;
     for (const RigExecBakedStep &step : B.steps) {
         if (RigExecBakedIdentityOf(B, step).kind ==
-            RigExecBakedStepKind::FrameMatrix) {
+            RigExecBakedOpOriginKind::FrameMatrix) {
             ++frameSteps;
             const SdfPath &mover =
                 B.frameRecords[size_t(RigExecBakedIdentityOf(B, step).object)]
@@ -1481,9 +1469,8 @@ CheckRecordStepsRan(const std::string &where,
                 ((size_t(&step - B.steps.data()) < B.opExecution.ran.size() &&
                   B.opExecution.ran[size_t(&step - B.steps.data())])) ==
                     expected);
-        } else if (*folded &&
-                   RigExecBakedIdentityOf(B, step).kind ==
-                       RigExecBakedStepKind::InfluenceFold &&
+        } else if (*folded && step.kind == RigExecBakedStepKind::OpNode &&
+                   RigExecBakedRevisionOfOpStep(B, step) >= 0 &&
                    moverOf(step) == RecordReader(folded)) {
             foldRan =
                 (size_t(&step - B.steps.data()) < B.opExecution.ran.size() &&
@@ -1733,7 +1720,7 @@ TestTheFoldReadsItsRecords(const std::string &examples)
     int reboundStep = -1;
     for (size_t s = 0; s < B.steps.size(); ++s)
         if (RigExecBakedIdentityOf(B, B.steps[s]).kind ==
-                RigExecBakedStepKind::FrameMatrix &&
+                RigExecBakedOpOriginKind::FrameMatrix &&
             RigExecBakedIdentityOf(B, B.steps[s]).object == 2)
             reboundStep = int(s);
     CHECK_AT(where, reboundStep >= 0);
@@ -1995,7 +1982,7 @@ TestAPhasedRigSkipsOnRepeat(const std::string &examples)
         for (size_t s = 0; s < B.steps.size(); ++s) {
             const RigExecBakedStep &step = B.steps[s];
             const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-            if (id.kind == RigExecBakedStepKind::ProviderMatrix &&
+            if (id.kind == RigExecBakedOpOriginKind::ProviderMatrix &&
                 B.paths[size_t(id.object)] == path) {
                 out.push_back(int(s));
             }
@@ -2021,8 +2008,8 @@ TestAPhasedRigSkipsOnRepeat(const std::string &examples)
             count +=
                 (size_t(&step - B.steps.data()) < B.opExecution.ran.size() &&
                  B.opExecution.ran[size_t(&step - B.steps.data())]) &&
-                        std::string(RigExecBakedStepDomainName(step.kind)) ==
-                            "pose"
+                        std::string(RigExecBakedStepDomainName(
+                            RigExecBakedOriginKindOf(step.kind))) == "pose"
                     ? 1
                     : 0;
         }
@@ -2102,7 +2089,7 @@ TestSolverCheckpointSteps(const std::string &examples)
     for (size_t s = 0; s < B.steps.size(); ++s) {
         const RigExecBakedStepIdentity id =
             RigExecBakedIdentityOf(B, B.steps[s]);
-        if (id.kind == RigExecBakedStepKind::FrameMatrix &&
+        if (id.kind == RigExecBakedOpOriginKind::FrameMatrix &&
             B.frameRecords[size_t(id.object)].mover == legFk) {
             recordStep = int(s);
             const auto &record = B.frameRecords[size_t(id.object)];
@@ -2138,8 +2125,8 @@ TestSolverCheckpointSteps(const std::string &examples)
         const RigExecBakedStep &step = B.steps[s];
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
         if (id.object == commit &&
-            (id.kind == RigExecBakedStepKind::SolverCommit ||
-             id.kind == RigExecBakedStepKind::CommitApply)) {
+            (id.kind == RigExecBakedOpOriginKind::SolverCommit ||
+             id.kind == RigExecBakedOpOriginKind::CommitApply)) {
             commitStep = int(s);
         }
     }

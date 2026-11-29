@@ -15,40 +15,33 @@
 namespace rigExec {
 
 const char *
-RigExecBakedStepDomainName(RigExecBakedStepKind kind)
+RigExecBakedStepDomainName(RigExecBakedOpOriginKind kind)
 {
     switch (kind) {
-    case RigExecBakedStepKind::RestCompose:
-    case RigExecBakedStepKind::LadderCompose:
-    case RigExecBakedStepKind::ComposeSubtree:
-    case RigExecBakedStepKind::Solve:
-    case RigExecBakedStepKind::SolverCommit:
-    case RigExecBakedStepKind::Constraint:
-    case RigExecBakedStepKind::CommitApply:
-    case RigExecBakedStepKind::ProviderMatrix:
-    case RigExecBakedStepKind::PoseInterpolator:
-    case RigExecBakedStepKind::FrameMatrix:
-    case RigExecBakedStepKind::AvarInputs:
-    case RigExecBakedStepKind::SpaceExpression:
-    case RigExecBakedStepKind::SpaceCheckpoint:
-    case RigExecBakedStepKind::ProviderRefresh:
+    case RigExecBakedOpOriginKind::RestCompose:
+    case RigExecBakedOpOriginKind::LadderCompose:
+    case RigExecBakedOpOriginKind::ComposeSubtree:
+    case RigExecBakedOpOriginKind::Solve:
+    case RigExecBakedOpOriginKind::SolverCommit:
+    case RigExecBakedOpOriginKind::Constraint:
+    case RigExecBakedOpOriginKind::CommitApply:
+    case RigExecBakedOpOriginKind::ProviderMatrix:
+    case RigExecBakedOpOriginKind::PoseInterpolator:
+    case RigExecBakedOpOriginKind::FrameMatrix:
+    case RigExecBakedOpOriginKind::AvarInputs:
+    case RigExecBakedOpOriginKind::SpaceExpression:
+    case RigExecBakedOpOriginKind::SpaceCheckpoint:
+    case RigExecBakedOpOriginKind::ProviderRefresh:
         return "pose";
-    case RigExecBakedStepKind::VolumePlacements:
-    case RigExecBakedStepKind::WeightPacket:
+    case RigExecBakedOpOriginKind::VolumePlacements:
+    case RigExecBakedOpOriginKind::WeightPacket:
         return "weight";
-    case RigExecBakedStepKind::InfluenceFold:
-    case RigExecBakedStepKind::SkinTopology:
-    case RigExecBakedStepKind::RevisionStatic:
-    case RigExecBakedStepKind::RevisionChunk:
-    case RigExecBakedStepKind::RevisionFuse:
-    case RigExecBakedStepKind::ChainStatus:
-    case RigExecBakedStepKind::Derived:
-    case RigExecBakedStepKind::ChainInputs:
-    case RigExecBakedStepKind::OpChainTail:
+    case RigExecBakedOpOriginKind::Derived:
+    case RigExecBakedOpOriginKind::OpChainTail:
         return SchemaValueText::geometry;
-    case RigExecBakedStepKind::OpNode:
-    case RigExecBakedStepKind::OpChainHead:
-    case RigExecBakedStepKind::OpChainRange:
+    case RigExecBakedOpOriginKind::OpNode:
+    case RigExecBakedOpOriginKind::OpChainHead:
+    case RigExecBakedOpOriginKind::OpChainRange:
         return "op";
     }
     return "unknown";
@@ -60,10 +53,11 @@ RigExecBakedStepDomainName(const RigExecBakedProgramImpl &B,
 {
     if (RigExecBakedWeightFieldOf(B, step) >= 0)
         return "weight";
-    return RigExecBakedPropertyPartOf(B, step, nullptr, nullptr)
-               ? "property"
-               : RigExecBakedStepDomainName(
-                     RigExecBakedIdentityOf(B, step).kind);
+    if (RigExecBakedPropertyPartOf(B, step, nullptr, nullptr))
+        return "property";
+    if (RigExecBakedRevisionOfOpStep(B, step) >= 0)
+        return SchemaValueText::geometry;
+    return RigExecBakedStepDomainName(RigExecBakedIdentityOf(B, step).kind);
 }
 
 std::vector<RigExecOpTraceEntry>
@@ -82,7 +76,7 @@ RigExecBakedLastRunTrace(const RigExecBakedProgramImpl &B)
         RigExecOpTraceEntry entry;
         entry.step = canonical;
         entry.kind =
-            RigExecBakedStepKindName(RigExecBakedIdentityOf(B, step).kind);
+            RigExecBakedOpOriginKindName(RigExecBakedIdentityOf(B, step).kind);
         entry.domain = RigExecBakedStepDomainName(B, step);
         entry.label = step.label;
         entry.seq = uint32_t(B.opExecution.completion[canonical]);
@@ -147,7 +141,7 @@ RigExecBakedOpGraph(const RigExecBakedProgramImpl &B)
         auto &node = graph[canonical];
         node.step = canonical;
         node.kind =
-            RigExecBakedStepKindName(RigExecBakedIdentityOf(B, step).kind);
+            RigExecBakedOpOriginKindName(RigExecBakedIdentityOf(B, step).kind);
         node.domain = RigExecBakedStepDomainName(B, step);
         node.label = step.label;
         node.preds.assign(op.predecessors.begin(), op.predecessors.end());
@@ -178,7 +172,7 @@ RigExecBakedProgram::_GetCycleSkips(
     const std::map<SdfPath, SdfPath> &switchOwners) const
 {
     const auto &B = *_impl;
-    using K = RigExecBakedStepKind;
+    using K = RigExecBakedOpOriginKind;
     struct Member {
         SdfPath owner;
         bool solver = false, pose = false;
@@ -227,25 +221,22 @@ RigExecBakedProgram::_GetCycleSkips(
             member.pose = true;
             break;
         }
-        case K::OpNode: {
+        case K::OpNode:
+        case K::OpChainHead:
+        case K::OpChainRange: {
             size_t chain = 0, part = 0;
-            if (RigExecBakedPropertyPartOf(B, step, &chain, &part))
+            if (const int id = RigExecBakedRevisionOfOpStep(B, step); id >= 0) {
+                const auto &entry = B.revisionIndex[size_t(id)];
+                member.owner = B.chains[size_t(entry.first)]
+                                   .revisions[size_t(entry.second)]
+                                   .moverPath;
+            } else if (RigExecBakedPropertyPartOf(B, step, &chain, &part))
                 member.owner =
                     B.propertyChains[chain].revisions[part - 1].mover;
             else if (const int f = RigExecBakedWeightFieldOf(B, step); f >= 0)
                 member.owner =
                     B.weightObjects[size_t(B.weightFields[size_t(f)].object)]
                         .path;
-            break;
-        }
-        case K::InfluenceFold:
-        case K::RevisionStatic:
-        case K::RevisionChunk:
-        case K::RevisionFuse: {
-            const auto &entry = B.revisionIndex[object];
-            member.owner = B.chains[size_t(entry.first)]
-                               .revisions[size_t(entry.second)]
-                               .moverPath;
             break;
         }
         case K::Derived: {
@@ -304,8 +295,7 @@ RigExecBakedProgram::_GetCycleSkips(
         for (const auto &key : B.opGraph.cycleMembers[component]) {
             const auto found = members.find(key);
             if (found != members.end() && found->second.step &&
-                (found->second.step->kind == K::ChainStatus ||
-                 found->second.step->kind == K::OpChainTail))
+                found->second.step->kind == RigExecBakedStepKind::OpChainTail)
                 finalChains.insert(found->second.step->object);
         }
         std::map<SdfPath, std::set<std::string>> authoredReads;
@@ -315,13 +305,8 @@ RigExecBakedProgram::_GetCycleSkips(
                 continue;
             const auto &step = *found->second.step;
             std::vector<int> ids;
-            if (step.kind == K::OpChainHead)
+            if (step.kind == RigExecBakedStepKind::OpChainHead)
                 RigExecBakedOpStepRevisions(B, step, &ids);
-            else if (step.kind == K::InfluenceFold ||
-                     step.kind == K::RevisionStatic ||
-                     step.kind == K::RevisionChunk ||
-                     step.kind == K::RevisionFuse)
-                ids.push_back(step.object);
             for (const int id : ids) {
                 const auto &entry = B.revisionIndex[size_t(id)];
                 if (!finalChains.count(entry.first))

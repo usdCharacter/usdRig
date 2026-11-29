@@ -312,7 +312,6 @@ RigExecRigEvaluator::_EvaluateGeneration(UsdTimeCode time)
         pose.diagnostics.push_back(kRigExecIncompleteGenerationLine);
         return pose;
     }
-    _bakedProgram->AdoptBlendSampleLayouts(&_blendSampleShapes);
     _NoteWindowCaptures(time);
     ++_bakedGenerations;
     _programState.Transition(_ProgramState::Edge::Published);

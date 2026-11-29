@@ -1220,7 +1220,7 @@ _BinaryCompareHeadMemo(const rigExec::RigExecBakedProgramImpl &program,
     };
     const rigExec::RigExecBakedStepIdentity identity =
         rigExec::RigExecBakedIdentityOf(program, live);
-    if (identity.kind == rigExec::RigExecBakedStepKind::WeightPacket)
+    if (identity.kind == rigExec::RigExecBakedOpOriginKind::WeightPacket)
         painted(identity.object);
     if (const int field = rigExec::RigExecBakedWeightFieldOf(program, live);
         field >= 0) {

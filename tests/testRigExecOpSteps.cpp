@@ -392,14 +392,14 @@ Reference(const RigExecBakedProgramImpl &B, const RigExecRigPose &pose)
 }
 
 /// The (segment, group) range steps of the injected chain the last run
-/// ran; a revision's op range steps stand in for its chunk steps.
+/// ran: the range steps no revision names.
 std::set<std::pair<int, int>>
 RanRanges(const RigExecBakedProgramImpl &B, int groups)
 {
     std::set<std::pair<int, int>> ran;
     for (size_t i = 0; i < B.steps.size(); ++i)
-        if (RigExecBakedIdentityOf(B, B.steps[i]).kind ==
-                RigExecBakedStepKind::OpChainRange &&
+        if (B.steps[i].kind == RigExecBakedStepKind::OpChainRange &&
+            RigExecBakedRevisionOfOpStep(B, B.steps[i]) < 0 &&
             i < B.opExecution.ran.size() && B.opExecution.ran[i])
             ran.insert({B.steps[i].part / groups, B.steps[i].part % groups});
     return ran;
@@ -459,15 +459,15 @@ TestInjectedChain()
 
     const int groups = int(B.chains[size_t(chain)].groupBounds.size()) - 1;
     CHECK(groups == 10);
-    // The injected nodes' steps; the gated matrix's stand in for its fold,
-    // static and chunk steps.
+    // The injected nodes' steps: the op steps no revision names.
     size_t nodes = 0, heads = 0, ranges = 0;
     for (const RigExecBakedStep &step : B.steps) {
-        const RigExecBakedStepKind kind = RigExecBakedIdentityOf(B, step).kind;
-        nodes += kind == RigExecBakedStepKind::OpNode &&
+        if (RigExecBakedRevisionOfOpStep(B, step) >= 0)
+            continue;
+        nodes += step.kind == RigExecBakedStepKind::OpNode &&
                  !RigExecBakedOriginOf(B, step);
-        heads += kind == RigExecBakedStepKind::OpChainHead;
-        ranges += kind == RigExecBakedStepKind::OpChainRange;
+        heads += step.kind == RigExecBakedStepKind::OpChainHead;
+        ranges += step.kind == RigExecBakedStepKind::OpChainRange;
     }
     // MatrixMath alone; one chain; its two segments (the smooth reads a
     // neighbourhood) over every group.
@@ -1461,13 +1461,10 @@ TestInjectedGates()
         if (written[size_t(g)])
             writes.insert({0, g});
     CHECK(!writes.empty() && int(writes.size()) < groups);
-    size_t ranges = 0, chunks = 0;
-    for (const RigExecBakedStep &step : B.steps) {
+    size_t ranges = 0;
+    for (const RigExecBakedStep &step : B.steps)
         ranges += step.kind == RigExecBakedStepKind::OpChainRange;
-        chunks += step.kind == RigExecBakedStepKind::RevisionChunk &&
-                  step.object == id;
-    }
-    CHECK(ranges == writes.size() && chunks == 0);
+    CHECK(ranges == writes.size());
 
     const auto reference = [&]() {
         std::vector<GfVec3f> scratch;
@@ -1597,21 +1594,14 @@ TestMatrixOps(const char *writeTo)
     // The weighted Gated matrix runs as op nodes too.
     CHECK(revisions[last].opMatrix && revisions[last - 1].opMatrix);
     const int groups = int(B.chains[size_t(chain)].groupBounds.size()) - 1;
-    size_t ranges = 0, folds = 0, own = 0;
+    size_t ranges = 0, folds = 0;
     for (const RigExecBakedStep &step : B.steps) {
-        const RigExecBakedStepIdentity identity =
-            RigExecBakedIdentityOf(B, step);
-        if (identity.object != id)
+        if (RigExecBakedRevisionOfOpStep(B, step) != id)
             continue;
-        own += step.kind == RigExecBakedStepKind::InfluenceFold ||
-               step.kind == RigExecBakedStepKind::RevisionStatic ||
-               step.kind == RigExecBakedStepKind::RevisionChunk;
-        ranges += step.kind == RigExecBakedStepKind::OpChainRange &&
-                  identity.kind == RigExecBakedStepKind::RevisionChunk;
-        folds += step.kind == RigExecBakedStepKind::OpNode &&
-                 identity.kind == RigExecBakedStepKind::InfluenceFold;
+        ranges += step.kind == RigExecBakedStepKind::OpChainRange;
+        folds += step.kind == RigExecBakedStepKind::OpNode;
     }
-    CHECK(own == 0 && folds == 1 && ranges == size_t(groups));
+    CHECK(folds == 1 && ranges == size_t(groups));
 
     const int slot = SlotOf(B, kMoving);
     const auto reference = [&](float weight = 1.0f) {

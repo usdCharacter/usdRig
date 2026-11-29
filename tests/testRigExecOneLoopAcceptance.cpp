@@ -169,7 +169,7 @@ FindChain(const std::vector<RigExecOpGraphNode> &graph)
     c.armIkSolve = OneStep(graph, "Solve", "/ArmIK");
     // The skin and the smooth run as op chain members of one chain: each
     // publishes its points from its range step, which the field reads.
-    c.skinFuse = OneStep(graph, "RevisionChunk", "/ArmSmooth/ArmSkin");
+    c.skinFuse = OneStep(graph, "OpChainRange", "/ArmSmooth/ArmSkin");
     size_t basePlacements = 0;
     for (const auto &node : graph)
         if (node.kind == "VolumePlacements" &&
@@ -186,13 +186,13 @@ FindChain(const std::vector<RigExecOpGraphNode> &graph)
     // The smooth's own steps: the label is a prefix of the skin's, so take
     // the one that is not the skin's.
     for (const size_t step :
-         rigExecTest::FindOpGraphSteps(graph, "RevisionStatic", "/ArmSmooth")) {
+         rigExecTest::FindOpGraphSteps(graph, "OpChainHead", "/ArmSmooth")) {
         if (graph[step].label.find("/ArmSkin") == std::string::npos) {
             c.smoothStatic = step;
         }
     }
     for (const size_t step :
-         rigExecTest::FindOpGraphSteps(graph, "RevisionChunk", "/ArmSmooth")) {
+         rigExecTest::FindOpGraphSteps(graph, "OpChainRange", "/ArmSmooth")) {
         if (graph[step].label.find("/ArmSkin") == std::string::npos) {
             c.smoothFuse = step;
         }
@@ -289,8 +289,8 @@ TestTwoLimbs(const std::string &fixturesDir)
     const size_t aSolve = OneStep(graph, "Solve", "/LimbAFK");
     const size_t bSolve = OneStep(graph, "Solve", "/LimbBIK");
     // A skin's group step: its head reads no influence.
-    const size_t aSkin = OneStep(graph, "RevisionChunk", "/MeshASkin");
-    const size_t bSkin = OneStep(graph, "RevisionChunk", "/MeshBSkin");
+    const size_t aSkin = OneStep(graph, "OpChainRange", "/MeshASkin");
+    const size_t bSkin = OneStep(graph, "OpChainRange", "/MeshBSkin");
     if (aSolve == SIZE_MAX || bSolve == SIZE_MAX || aSkin == SIZE_MAX ||
         bSkin == SIZE_MAX)
         return;
@@ -634,55 +634,29 @@ TestBackendKernelsAndBinaryCycle(const std::string &fixturesDir)
             CHECK(minimum == size_t(revision.partitionProducerMin));
             CHECK(maximum == size_t(revision.partitionProducerMax));
         }
-    const auto checkNative = [&](const std::vector<RigExecOpTraceEntry>
-                                     &trace) {
-        // Baking recompiles the evaluator, so each trace belongs to the
-        // program currently held by the evaluator.
-        const auto &B =
-            rigExec::RigExecBakedProgramAccess::StepGraph(*E.GetBakedProgram());
-        std::vector<size_t> counts(B.steps.size(), 0);
-        for (const auto &entry : trace) {
-            CHECK(entry.step < counts.size());
-            if (entry.step < counts.size())
-                ++counts[entry.step];
-        }
-        size_t kernels = 0;
-        for (size_t i = 0; i < B.steps.size(); ++i) {
-            CHECK(counts[i] <= 1);
-            const RigExecBakedStepIdentity id =
-                RigExecBakedIdentityOf(B, B.steps[i]);
-            if (id.kind == RigExecBakedStepKind::RevisionChunk) {
-                ++kernels;
-                CHECK(counts[i] == 1);
-                const auto identity = B.revisionIndex[size_t(id.object)];
-                const auto &revision = B.chains[size_t(identity.first)]
-                                           .revisions[size_t(identity.second)];
-                // An op range step reads its matrices through its
-                // chain's head, not per partition.
-                if (B.steps[i].kind == RigExecBakedStepKind::RevisionChunk &&
-                    revision.chunked &&
-                    !revision.partitionProducerSets.empty()) {
-                    std::vector<std::pair<uint8_t, int>> reads;
-                    const auto own = RigExecBakedOwnMatrixDomain(revision);
-                    for (const auto &range : B.steps[i].reads)
-                        if (range.domain == own)
-                            for (int slot = range.begin; slot < range.end;
-                                 ++slot)
-                                reads.emplace_back(uint8_t(own), slot);
-                    std::sort(reads.begin(), reads.end());
-                    reads.erase(std::unique(reads.begin(), reads.end()),
-                                reads.end());
-                    CHECK(size_t(B.steps[i].part) <
-                          revision.partitionProducerSets.size());
-                    if (size_t(B.steps[i].part) <
-                        revision.partitionProducerSets.size())
-                        CHECK(reads == revision.partitionProducerSets[size_t(
-                                           B.steps[i].part)]);
+    const auto checkNative =
+        [&](const std::vector<RigExecOpTraceEntry> &trace) {
+            // Baking recompiles the evaluator, so each trace belongs to the
+            // program currently held by the evaluator.
+            const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
+                *E.GetBakedProgram());
+            std::vector<size_t> counts(B.steps.size(), 0);
+            for (const auto &entry : trace) {
+                CHECK(entry.step < counts.size());
+                if (entry.step < counts.size())
+                    ++counts[entry.step];
+            }
+            size_t kernels = 0;
+            for (size_t i = 0; i < B.steps.size(); ++i) {
+                CHECK(counts[i] <= 1);
+                if (B.steps[i].kind == RigExecBakedStepKind::OpChainRange &&
+                    RigExecBakedRevisionOfOpStep(B, B.steps[i]) >= 0) {
+                    ++kernels;
+                    CHECK(counts[i] == 1);
                 }
             }
-        }
-        CHECK(kernels >= 2);
-    };
+            CHECK(kernels >= 2);
+        };
     checkNative(E.GetLastOpTrace());
     std::shared_ptr<const RigExecFrozenProgram> frozen;
     std::string error;
@@ -820,7 +794,8 @@ TestCycle(const std::string &fixturesDir)
                                    }));
                 const auto commitPrefix =
                     ribbon.GetString() + "/category:" +
-                    std::to_string(int(RigExecBakedStepKind::SolverCommit)) +
+                    std::to_string(
+                        int(RigExecBakedOpOriginKind::SolverCommit)) +
                     "/stack:";
                 commitNamed |=
                     member.compare(0, commitPrefix.size(), commitPrefix) == 0;
@@ -830,7 +805,7 @@ TestCycle(const std::string &fixturesDir)
                 continue;
             if (const int solver = RigExecBakedSolverOf(B, *found);
                 solver >= 0 && RigExecBakedIdentityOf(B, *found).kind ==
-                                   RigExecBakedStepKind::Solve)
+                                   RigExecBakedOpOriginKind::Solve)
                 solveNamed |= B.solvers[size_t(solver)].path == ribbon;
             if (found->kind == RigExecBakedStepKind::OpChainTail &&
                 found->object >= 0)
@@ -838,7 +813,7 @@ TestCycle(const std::string &fixturesDir)
                      B.chains[size_t(found->object)].revisions)
                     geometryNamed |= revision.moverPath == lift;
             if (RigExecBakedIdentityOf(B, *found).kind ==
-                RigExecBakedStepKind::SolverCommit)
+                RigExecBakedOpOriginKind::SolverCommit)
                 commitNamed |= found->label == ribbon.GetString();
         }
     }
@@ -849,14 +824,9 @@ TestCycle(const std::string &fixturesDir)
                 return live.kind == step.kind && live.object == step.object &&
                        live.part == step.part;
             }));
-        if (step.kind == RigExecBakedStepKind::Solve)
-            CHECK(B.aggregates[size_t(step.object)].frames.empty());
-        if (step.kind == RigExecBakedStepKind::RevisionFuse) {
-            const auto index = B.revisionIndex[size_t(step.object)];
-            const auto &revision =
-                B.chains[size_t(index.first)].revisions[size_t(index.second)];
-            CHECK(revision.output.empty());
-        }
+        if (const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
+            id.kind == RigExecBakedOpOriginKind::Solve)
+            CHECK(B.aggregates[size_t(id.object)].frames.empty());
     }
     Report("(f) acyclic remainder",
            rigExecTest::CheckOpGraphIsAcyclic(E.GetOpGraph()));
@@ -874,8 +844,9 @@ TestCycle(const std::string &fixturesDir)
     CHECK(diagnosed);
     CHECK(E.Evaluate(UsdTimeCode(3)).valid);
     for (const auto &step : B.excludedSteps)
-        if (step.kind == RigExecBakedStepKind::Solve)
-            CHECK(B.aggregates[size_t(step.object)].frames.empty());
+        if (const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
+            id.kind == RigExecBakedOpOriginKind::Solve)
+            CHECK(B.aggregates[size_t(id.object)].frames.empty());
     std::printf("  (f) complete cross-domain SCC named and excluded; "
                 "independent work runs\n");
     {
@@ -953,8 +924,10 @@ TestCycle(const std::string &fixturesDir)
                   .size() == 1);
         CHECK(E.Evaluate(UsdTimeCode(3)).valid);
         for (const auto &step : B.excludedSteps)
-            if (step.kind == RigExecBakedStepKind::Solve)
-                CHECK(B.aggregates[size_t(step.object)].frames.empty());
+            if (const RigExecBakedStepIdentity id =
+                    RigExecBakedIdentityOf(B, step);
+                id.kind == RigExecBakedOpOriginKind::Solve)
+                CHECK(B.aggregates[size_t(id.object)].frames.empty());
     }
 }
 std::string

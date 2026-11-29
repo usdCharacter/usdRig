@@ -71,67 +71,59 @@ RigExecBakedStageFramesIdentity(const RigExecBakedProgramImpl &B, uint32_t slot,
 }
 
 const char *
-RigExecBakedStepKindName(RigExecBakedStepKind kind)
+RigExecBakedOpOriginKindName(RigExecBakedOpOriginKind kind)
 {
     switch (kind) {
-    case RigExecBakedStepKind::ComposeSubtree:
+    case RigExecBakedOpOriginKind::ComposeSubtree:
         return "ComposeSubtree";
-    case RigExecBakedStepKind::Solve:
+    case RigExecBakedOpOriginKind::Solve:
         return "Solve";
-    case RigExecBakedStepKind::SolverCommit:
+    case RigExecBakedOpOriginKind::SolverCommit:
         return "SolverCommit";
-    case RigExecBakedStepKind::Constraint:
+    case RigExecBakedOpOriginKind::Constraint:
         return "Constraint";
-    case RigExecBakedStepKind::CommitApply:
+    case RigExecBakedOpOriginKind::CommitApply:
         return "CommitApply";
-    case RigExecBakedStepKind::ProviderMatrix:
+    case RigExecBakedOpOriginKind::ProviderMatrix:
         return "ProviderMatrix";
-    case RigExecBakedStepKind::PoseInterpolator:
+    case RigExecBakedOpOriginKind::PoseInterpolator:
         return "PoseInterpolator";
-    case RigExecBakedStepKind::VolumePlacements:
+    case RigExecBakedOpOriginKind::VolumePlacements:
         return "VolumePlacements";
-    case RigExecBakedStepKind::WeightPacket:
+    case RigExecBakedOpOriginKind::WeightPacket:
         return "WeightPacket";
-    case RigExecBakedStepKind::InfluenceFold:
-        return "InfluenceFold";
-    case RigExecBakedStepKind::RevisionStatic:
-        return "RevisionStatic";
-    case RigExecBakedStepKind::RevisionChunk:
-        return "RevisionChunk";
-    case RigExecBakedStepKind::RevisionFuse:
-        return "RevisionFuse";
-    case RigExecBakedStepKind::ChainStatus:
-        return "ChainStatus";
-    case RigExecBakedStepKind::Derived:
+    case RigExecBakedOpOriginKind::Derived:
         return "Derived";
-    case RigExecBakedStepKind::FrameMatrix:
+    case RigExecBakedOpOriginKind::FrameMatrix:
         return "FrameMatrix";
-    case RigExecBakedStepKind::RestCompose:
+    case RigExecBakedOpOriginKind::RestCompose:
         return "RestCompose";
-    case RigExecBakedStepKind::LadderCompose:
+    case RigExecBakedOpOriginKind::LadderCompose:
         return "LadderCompose";
-    case RigExecBakedStepKind::SkinTopology:
-        return "SkinTopology";
-    case RigExecBakedStepKind::SpaceExpression:
+    case RigExecBakedOpOriginKind::SpaceExpression:
         return "SpaceExpression";
-    case RigExecBakedStepKind::ChainInputs:
-        return "ChainInputs";
-    case RigExecBakedStepKind::AvarInputs:
+    case RigExecBakedOpOriginKind::AvarInputs:
         return "AvarInputs";
-    case RigExecBakedStepKind::SpaceCheckpoint:
+    case RigExecBakedOpOriginKind::SpaceCheckpoint:
         return "SpaceCheckpoint";
-    case RigExecBakedStepKind::ProviderRefresh:
+    case RigExecBakedOpOriginKind::ProviderRefresh:
         return "ProviderRefresh";
-    case RigExecBakedStepKind::OpNode:
+    case RigExecBakedOpOriginKind::OpNode:
         return "OpNode";
-    case RigExecBakedStepKind::OpChainHead:
+    case RigExecBakedOpOriginKind::OpChainHead:
         return "OpChainHead";
-    case RigExecBakedStepKind::OpChainTail:
-        return "OpChainTail";
-    case RigExecBakedStepKind::OpChainRange:
+    case RigExecBakedOpOriginKind::OpChainRange:
         return "OpChainRange";
+    case RigExecBakedOpOriginKind::OpChainTail:
+        return "OpChainTail";
     }
     return "unknown";
+}
+
+const char *
+RigExecBakedStepKindName(RigExecBakedStepKind kind)
+{
+    return RigExecBakedOpOriginKindName(RigExecBakedOriginKindOf(kind));
 }
 
 // Execution mode.
@@ -171,15 +163,16 @@ RigExecBakedScheduleReportRequested()
 //   CommitApply      candidate slots + propagation pairs
 //   ProviderMatrix   one matrix; the whole step is its fixed term
 //   FrameMatrix      one matrix, like ProviderMatrix
-//   InfluenceFold    influences -- NOT vertices; the fold is O(joints)
-//   RevisionStatic   the target's vertices (ResolveAll of the envelope)
-//   RevisionChunk    vertices x elementSize, NOT x influences: elementSize IS
-//                    the influences per vertex the layout stores, and
-//                    multiplying by the revision's whole influence count
-//                    would make a 90-joint skin look thirty times the work a
-//                    3-influence gather does
-//   RevisionFuse     one decision
-//   ChainStatus      the CHAIN's vertices -- the sweep ends by COPYING
+// An op step a revision names is sized by that revision:
+//   OpNode           influences -- NOT vertices; the fold is O(joints)
+//   OpChainHead      the target's vertices (ResolveAll of the envelope)
+//   OpChainRange     the group's vertices x elementSize, NOT x influences:
+//                    elementSize IS the influences per vertex the layout
+//                    stores, and multiplying by the revision's whole
+//                    influence count would make a 90-joint skin look thirty
+//                    times the work a 3-influence gather does
+// and every other op step by its kind:
+//   OpChainTail      the CHAIN's vertices -- the sweep ends by COPYING
 //                    the chain's whole point array into its spare
 //                    buffer, so its time is the mesh's and not the
 //                    handful of MoverFailed lines it may also emit.
@@ -203,9 +196,10 @@ struct StepCostConstants {
     double perUnitUs = 0;
 };
 
-constexpr size_t kStepKindCount = size_t(RigExecBakedStepKind::OpChainTail) + 1;
+constexpr size_t kStepKindCount =
+    size_t(RigExecBakedOpOriginKind::OpChainTail) + 1;
 
-// Indexed by RigExecBakedStepKind, in the enum's order. Deduced extent +
+// Indexed by RigExecBakedOpOriginKind, in the enum's order. Deduced extent +
 // static_assert: a missing row fails to compile.
 constexpr StepCostConstants kStepCosts[] = {
     {0.0401, 0.087594},  // ComposeSubtree   93 samples
@@ -220,36 +214,40 @@ constexpr StepCostConstants kStepCosts[] = {
     {0.2000, 0.020000},  // PoseInterpolator  unfitted -- see below
     {0.0000, 0.143880},  // VolumePlacements  1 -- 11_VolumeWeights
     {0.0000, 0.066481},  // WeightPacket      5 -- 11_VolumeWeights
-    {0.0000, 0.003781},  // InfluenceFold     1
-    {0.0000, 0.000487},  // RevisionStatic    1
-    {11.3239, 0.000714}, // RevisionChunk     7 -- see below
-    {0.0000, 0.594000},  // RevisionFuse      1
-    {0.0000, 0.000336},  // ChainStatus       1 -- see below
+    {0.0, 0.0},          // 12: no kind
+    {0.0, 0.0},          // 13: no kind
+    {0.0, 0.0},          // 14: no kind
+    {0.0, 0.0},          // 15: no kind
+    {0.0, 0.0},          // 16: no kind
     {0.0000, 0.003744},  // Derived           1
     {0.0000, 0.051952},  // FrameMatrix       unfitted -- ProviderMatrix's row
     {0.0, 0.0},          // 19: no kind
     {0.0, 0.0},          // RestCompose: serial prologue
     {0.0, 0.0},          // LadderCompose: serial prologue
-    {0.0, 0.0},          // SkinTopology: serial prologue
+    {0.0, 0.0},          // 22: no kind
     {0.0, 0.0},          // 23: no kind
     {0.04, 0.0},         // SpaceExpression
-    {0.04, 0.0},         // ChainInputs
+    {0.0, 0.0},          // 25: no kind
     {0.04, 0.0},         // AvarInputs
     {0.04, 0.087594},    // SpaceCheckpoint: ordinary compose per carried slot
     {0.04, 0.016869},    // ProviderRefresh: one provider and namespace carries
     {0.0, 0.0},          // 29: no kind
     {0.04, 0.0},         // OpNode
     {0.04, 0.0},         // OpChainHead
-    {11.3239, 0.000714}, // OpChainRange: RevisionChunk's row
-    {0.0000, 0.000336},  // OpChainTail: ChainStatus's row
+    {11.3239, 0.000714}, // OpChainRange      7 -- see below
+    {0.0000, 0.000336},  // OpChainTail       1 -- see below
 };
 static_assert(sizeof(kStepCosts) / sizeof(kStepCosts[0]) == kStepKindCount,
               "rigExec: every baked step kind needs a cost row");
+// An op node or head that computes a revision: per influence, and per
+// vertex of the target.
+constexpr StepCostConstants kRevisionNodeCost = {0.0000, 0.003781};
+constexpr StepCostConstants kRevisionHeadCost = {0.0000, 0.000487};
 
 // PoseInterpolator row: unfitted estimate. Single-step kinds: fit at
 // RIGEXEC_BAKED_SCHEDULE_CALIBRATE=200.
-// ChainStatus is sized by the chain's vertices.
-// RevisionChunk: the fixed term carries the per-chunk gather of key matrices,
+// OpChainTail is sized by the chain's vertices.
+// OpChainRange: the fixed term carries the per-group gather of key matrices,
 // which has no size dimension here. A cost row affects packing, never an
 // answer.
 
@@ -363,11 +361,11 @@ StepSize(const RigExecBakedProgramImpl &B, LazyGeometrySizes &geometry,
 {
     const size_t object = size_t(id.object);
     switch (id.kind) {
-    case RigExecBakedStepKind::ComposeSubtree: {
+    case RigExecBakedOpOriginKind::ComposeSubtree: {
         const RigExecBakedComposeGroup &group = B.composeGroups[object];
         return double(group.end - group.begin);
     }
-    case RigExecBakedStepKind::Solve: {
+    case RigExecBakedOpOriginKind::Solve: {
         const RigExecBakedProgramImpl::Solver &solver = B.solvers[object];
         if (!solver.controls.empty()) {
             return double(solver.controls.size());
@@ -377,35 +375,67 @@ StepSize(const RigExecBakedProgramImpl &B, LazyGeometrySizes &geometry,
         }
         return double(std::max<size_t>(solver.outputs.size(), 1));
     }
-    case RigExecBakedStepKind::SolverCommit:
-    case RigExecBakedStepKind::Constraint:
-    case RigExecBakedStepKind::CommitApply: {
+    case RigExecBakedOpOriginKind::SolverCommit:
+    case RigExecBakedOpOriginKind::Constraint:
+    case RigExecBakedOpOriginKind::CommitApply: {
         const RigExecBakedCommit &commit = B.commits[object];
         return double(commit.slots.size() + commit.propagate.size());
     }
-    case RigExecBakedStepKind::ProviderMatrix:
-    case RigExecBakedStepKind::FrameMatrix:
-    case RigExecBakedStepKind::RevisionFuse:
-    case RigExecBakedStepKind::SpaceExpression:
-    case RigExecBakedStepKind::ChainInputs:
-    case RigExecBakedStepKind::AvarInputs:
-    case RigExecBakedStepKind::OpNode:
-    case RigExecBakedStepKind::OpChainHead:
-    case RigExecBakedStepKind::OpChainRange:
+    case RigExecBakedOpOriginKind::ProviderMatrix:
+    case RigExecBakedOpOriginKind::FrameMatrix:
+    case RigExecBakedOpOriginKind::SpaceExpression:
+    case RigExecBakedOpOriginKind::AvarInputs:
         return 1;
-    case RigExecBakedStepKind::SpaceCheckpoint:
+    case RigExecBakedOpOriginKind::OpNode:
+    case RigExecBakedOpOriginKind::OpChainHead:
+    case RigExecBakedOpOriginKind::OpChainRange: {
+        int group = -1;
+        const int named = RigExecBakedRevisionOfOpStep(B, step, &group);
+        if (named < 0)
+            return 1;
+        const size_t id = size_t(named);
+        const auto &[chain, revision] = B.revisionIndex[id];
+        const RigExecBakedProgramImpl::GeomRevision &geom =
+            B.chains[size_t(chain)].revisions[size_t(revision)];
+        if (step.kind == RigExecBakedStepKind::OpNode)
+            return double(geom.influenceSlots.size());
+        if (step.kind == RigExecBakedStepKind::OpChainHead)
+            return geometry.Get().revisionPoints[id];
+        // The group's OWN vertex range, not the revision's: the partition
+        // divides the work between the groups, so sizing each of them by the
+        // whole mesh counts the mesh once per group.
+        if ((geom.role == RigExecBakedRevisionRole::Range ||
+             (geom.role == RigExecBakedRevisionRole::Whole && geom.chunked)) &&
+            group >= 0 && size_t(group) < geom.chunks.size()) {
+            const RigExecBakedProgramImpl::GeomChunk &chunk =
+                geom.chunks[size_t(group)];
+            const double points =
+                double(B.chains[size_t(chain)].groupPointCount);
+            return points > 0.0 ? geometry.Get().revisionUnits[id] *
+                                      double(chunk.end - chunk.begin) / points
+                                : 0.0;
+        }
+        if (geom.chunked && group >= 0 && size_t(group) < geom.chunks.size()) {
+            const RigExecBakedProgramImpl::GeomChunk &chunk =
+                geom.chunks[size_t(group)];
+            return double(chunk.end - chunk.begin) *
+                   geometry.Get().revisionElementSize[id];
+        }
+        return geometry.Get().revisionUnits[id];
+    }
+    case RigExecBakedOpOriginKind::SpaceCheckpoint:
         return double(B.switchFrameContexts[object].recompose.size());
-    case RigExecBakedStepKind::ProviderRefresh:
+    case RigExecBakedOpOriginKind::ProviderRefresh:
         return double(1 + B.providerRefreshes[object].carries.size());
-    case RigExecBakedStepKind::PoseInterpolator:
+    case RigExecBakedOpOriginKind::PoseInterpolator:
         // One kernel row per pose in the solve.
         return double(
             std::max<size_t>(B.poseInterpolators[object].poseSlots.size(), 1));
-    case RigExecBakedStepKind::VolumePlacements:
+    case RigExecBakedOpOriginKind::VolumePlacements:
         // One decomposition: the step places one volume; the fitted row is
         // per volume.
         return 1;
-    case RigExecBakedStepKind::WeightPacket: {
+    case RigExecBakedOpOriginKind::WeightPacket: {
         // The ELEMENTS the packet carries, which is what every one of the
         // builders costs per unit: a painted table's values, a volume's
         // weighted points, a combine's cardinality. A constant packet is one
@@ -413,52 +443,12 @@ StepSize(const RigExecBakedProgramImpl &B, LazyGeometrySizes &geometry,
         // reason the fixed term is zero.
         return double(B.weightObjects[object].costElements);
     }
-    case RigExecBakedStepKind::InfluenceFold: {
-        const auto &[chain, revision] = B.revisionIndex[object];
-        return double(B.chains[size_t(chain)]
-                          .revisions[size_t(revision)]
-                          .influenceSlots.size());
-    }
-    case RigExecBakedStepKind::RevisionStatic:
-        return geometry.Get().revisionPoints[object];
-    case RigExecBakedStepKind::RevisionChunk: {
-        // The chunk's OWN vertex range, not the revision's: the partition
-        // divides the work between the chunks, so sizing each of them by the
-        // whole mesh counts the mesh once per chunk. An unpartitioned revision
-        // is one chunk over everything, which is exactly the revision's units.
-        const auto &[chain, revision] = B.revisionIndex[object];
-        const RigExecBakedProgramImpl::GeomRevision &geom =
-            B.chains[size_t(chain)].revisions[size_t(revision)];
-        if ((geom.role == RigExecBakedRevisionRole::Range ||
-             (geom.role == RigExecBakedRevisionRole::Whole && geom.chunked)) &&
-            id.part >= 0 && size_t(id.part) < geom.chunks.size()) {
-            // A vertex group of a range chain -- a Range revision's group
-            // step or a Whole keyed skin's speculative chunk: the group's
-            // share of the revision's units.
-            const RigExecBakedProgramImpl::GeomChunk &chunk =
-                geom.chunks[size_t(id.part)];
-            const double points =
-                double(B.chains[size_t(chain)].groupPointCount);
-            return points > 0.0 ? geometry.Get().revisionUnits[object] *
-                                      double(chunk.end - chunk.begin) / points
-                                : 0.0;
-        }
-        if (geom.chunked && id.part >= 0 &&
-            size_t(id.part) < geom.chunks.size()) {
-            const RigExecBakedProgramImpl::GeomChunk &chunk =
-                geom.chunks[size_t(id.part)];
-            return double(chunk.end - chunk.begin) *
-                   geometry.Get().revisionElementSize[object];
-        }
-        return geometry.Get().revisionUnits[object];
-    }
-    case RigExecBakedStepKind::ChainStatus:
-    case RigExecBakedStepKind::OpChainTail:
+    case RigExecBakedOpOriginKind::OpChainTail:
         // The chain's points, not its revisions: the body copies the
         // published array whole (bakedGeometry.cpp), and the MoverFailed
         // sweep over the revisions costs a branch each.
         return geometry.Get().chainPoints[object];
-    case RigExecBakedStepKind::Derived:
+    case RigExecBakedOpOriginKind::Derived:
         return geometry.Get().derivedPoints[object];
     }
     return 1;
@@ -468,14 +458,16 @@ StepSize(const RigExecBakedProgramImpl &B, LazyGeometrySizes &geometry,
 /// revision -- a Range revision's written groups, a Whole keyed skin's G
 /// chunks -- so the revision's modelled cost is the one chunk's it replaced.
 double
-RangeFixedUs(const RigExecBakedProgramImpl &B,
-             const RigExecBakedStepIdentity &id, double fixedUs)
+RangeFixedUs(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
+             double fixedUs)
 {
-    if (id.kind != RigExecBakedStepKind::RevisionChunk || id.object < 0 ||
-        size_t(id.object) >= B.revisionIndex.size()) {
+    const int named = step.kind == RigExecBakedStepKind::OpChainRange
+                          ? RigExecBakedRevisionOfOpStep(B, step)
+                          : -1;
+    if (named < 0 || size_t(named) >= B.revisionIndex.size()) {
         return fixedUs;
     }
-    const auto &[chain, revision] = B.revisionIndex[size_t(id.object)];
+    const auto &[chain, revision] = B.revisionIndex[size_t(named)];
     const RigExecBakedProgramImpl::GeomRevision &geom =
         B.chains[size_t(chain)].revisions[size_t(revision)];
     size_t steps = 0;
@@ -505,9 +497,16 @@ RigExecBakedAssignStepCosts(RigExecBakedProgramImpl *program, size_t firstStep)
                          ? StepLabel(B, step, labels)
                          : step.descriptorKey.substr(0, category);
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-        const StepCostConstants &constants = kStepCosts[size_t(id.kind)];
+        const bool revision =
+            (step.kind == RigExecBakedStepKind::OpNode ||
+             step.kind == RigExecBakedStepKind::OpChainHead) &&
+            RigExecBakedRevisionOfOpStep(B, step) >= 0;
+        const StepCostConstants &constants =
+            !revision ? kStepCosts[size_t(id.kind)]
+            : step.kind == RigExecBakedStepKind::OpNode ? kRevisionNodeCost
+                                                        : kRevisionHeadCost;
         step.sizeUnits = StepSize(B, geometry, step, id);
-        step.cost = RangeFixedUs(B, id, constants.fixedUs) +
+        step.cost = RangeFixedUs(B, step, constants.fixedUs) +
                     constants.perUnitUs * step.sizeUnits;
         // Longest path from a source, which is the level the packing groups
         // by. One forward pass, because program order is a topological order.
@@ -685,7 +684,7 @@ ValidateSemanticRequirements(const RigExecBakedProgramImpl &B,
     for (size_t i = 0; i < B.steps.size(); ++i) {
         const auto &step = B.steps[i];
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-        if (id.kind != RigExecBakedStepKind::Solve) {
+        if (id.kind != RigExecBakedOpOriginKind::Solve) {
             if (!step.semanticPredecessorKeys.empty())
                 out->Add(NameStep(B, int(i)) +
                          " declares solver requirements on another body");
@@ -740,7 +739,7 @@ ValidateSemanticRequirements(const RigExecBakedProgramImpl &B,
             if (found != active.end()) {
                 const RigExecBakedStepIdentity producer =
                     RigExecBakedIdentityOf(B, B.steps[size_t(found->second)]);
-                if (producer.kind != RigExecBakedStepKind::Solve ||
+                if (producer.kind != RigExecBakedOpOriginKind::Solve ||
                     producer.object != requirement.second ||
                     !SortedContains(step.preds, found->second))
                     out->Add(NameStep(B, int(i)) +
@@ -929,7 +928,7 @@ ValidatePoseVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
         // A FrameMatrix step indexes the record table with no "no object"
         // value, so a negative object is out of range like a too-large one.
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-        if (id.kind == RigExecBakedStepKind::FrameMatrix) {
+        if (id.kind == RigExecBakedOpOriginKind::FrameMatrix) {
             if (id.object < 0 || size_t(id.object) >= B.frameRecords.size()) {
                 out->Add(NameStep(B, index) + " names frame record " +
                          std::to_string(id.object) + " of " +
@@ -949,7 +948,7 @@ ValidatePoseVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
         const size_t object = size_t(step.object);
         if (const RigExecBakedStepIdentity compose =
                 RigExecBakedIdentityOf(B, step);
-            compose.kind == RigExecBakedStepKind::ComposeSubtree &&
+            compose.kind == RigExecBakedOpOriginKind::ComposeSubtree &&
             size_t(compose.object) < B.composeGroups.size()) {
             const RigExecBakedComposeGroup &group =
                 B.composeGroups[size_t(compose.object)];
@@ -995,7 +994,7 @@ ValidatePoseVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
     for (int index = 0; index < int(B.steps.size()); ++index) {
         const auto &step = B.steps[size_t(index)];
         if (RigExecBakedIdentityOf(B, step).kind ==
-                RigExecBakedStepKind::ComposeSubtree ||
+                RigExecBakedOpOriginKind::ComposeSubtree ||
             CommitStepObject(B, step) >= 0)
             continue;
         for (const auto &write : step.writes) {
@@ -1083,7 +1082,7 @@ ValidatePoseVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
                    w >= 0 && size_t(w) < B.commits.size()) {
             const auto &commit = B.commits[size_t(w)];
             const bool solve = RigExecBakedIdentityOf(B, step).kind ==
-                               RigExecBakedStepKind::Constraint;
+                               RigExecBakedOpOriginKind::Constraint;
             if (solve && size_t(w) < B.walkSteps.size()) {
                 const int constraint = B.walkSteps[size_t(w)].index;
                 if (constraint >= 0 &&
@@ -1181,13 +1180,13 @@ ValidatePoseVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
                              " without declaring it");
         } else if (const RigExecBakedStepIdentity id =
                        RigExecBakedIdentityOf(B, step);
-                   id.kind == RigExecBakedStepKind::ProviderMatrix &&
+                   id.kind == RigExecBakedOpOriginKind::ProviderMatrix &&
                    id.object >= 0 && size_t(id.object) < n) {
             const size_t slot = size_t(id.object);
             if (id.part)
                 check(kFin, B.finLast[slot], reader, -1);
             check(kBase, B.baseLast[slot], reader, -1);
-        } else if (id.kind == RigExecBakedStepKind::PoseInterpolator &&
+        } else if (id.kind == RigExecBakedOpOriginKind::PoseInterpolator &&
                    id.object >= 0 &&
                    size_t(id.object) < B.poseInterpolators.size()) {
             const auto &interp = B.poseInterpolators[size_t(id.object)];
@@ -1414,10 +1413,7 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
             fuse >= 0 && fuse < count &&
             B.steps[size_t(fuse)].kind == RigExecBakedStepKind::OpChainTail &&
             B.steps[size_t(fuse)].object == B.revisionIndex[r].first;
-        if (!tail &&
-            (fuse < 0 || fuse >= count ||
-             B.steps[size_t(fuse)].kind != RigExecBakedStepKind::RevisionFuse ||
-             B.steps[size_t(fuse)].object != int(r))) {
+        if (!tail) {
             out->Add("revision " + std::to_string(r) +
                      "'s fuse is recorded "
                      "as " +
@@ -1494,12 +1490,8 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
         // binding, which reads version r without a current-phase field.
         // An op chain's head looks up its members' phased reads.
         std::vector<const RigExecBakedProgramImpl::GeomRevision *> bounds;
-        if (step.kind == RigExecBakedStepKind::RevisionStatic &&
-            step.object >= 0 && size_t(step.object) < revisions) {
-            const auto &[chain, r] = B.revisionIndex[size_t(step.object)];
-            bounds.push_back(&B.chains[size_t(chain)].revisions[size_t(r)]);
-        } else if (const int derived = RigExecBakedDerivedOf(B, step);
-                   derived >= 0 && size_t(derived) < B.derivedIndex.size()) {
+        if (const int derived = RigExecBakedDerivedOf(B, step);
+            derived >= 0 && size_t(derived) < B.derivedIndex.size()) {
             const auto &[chain, d] = B.derivedIndex[size_t(derived)];
             bounds.push_back(
                 &B.chains[size_t(chain)].derived[size_t(d)].revision);
@@ -1590,50 +1582,24 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
         // The declaration: the steps that read the points entering revision
         // r name version r.
         int enteringRevision = -1;
-        const RigExecBakedStepIdentity identity =
-            RigExecBakedIdentityOf(B, step);
-        const bool opGroup =
-            step.kind == RigExecBakedStepKind::OpChainRange &&
-            identity.kind == RigExecBakedStepKind::RevisionChunk;
-        if (step.kind == RigExecBakedStepKind::RevisionChunk ||
-            step.kind == RigExecBakedStepKind::RevisionFuse || opGroup)
-            enteringRevision = identity.object;
+        const int named = step.kind == RigExecBakedStepKind::OpChainRange
+                              ? RigExecBakedRevisionOfOpStep(B, step)
+                              : -1;
+        const bool opGroup = named >= 0;
+        if (opGroup)
+            enteringRevision = named;
         else if (const int f = RigExecBakedWeightFieldOf(B, step);
                  f >= 0 &&
                  B.weightFields[size_t(f)].form ==
                      RigExecBakedProgramImpl::WeightField::Form::Revision)
             enteringRevision = B.weightFields[size_t(f)].consumer;
-        else if (step.kind == RigExecBakedStepKind::RevisionStatic &&
-                 step.object >= 0 && size_t(step.object) < revisions) {
-            const auto [chain, r] = B.revisionIndex[size_t(step.object)];
-            const auto &revision = B.chains[size_t(chain)].revisions[size_t(r)];
-            // Assembly adopts the field; the field owns the entering points.
-            if (revision.weightCurrentPhase && revision.weightObject >= 0) {
-                const int field = revision.weightField;
-                if (field < 0 || size_t(field) >= B.weightFields.size() ||
-                    B.weightFields[size_t(field)].form !=
-                        RigExecBakedProgramImpl::WeightField::Form::Revision ||
-                    B.weightFields[size_t(field)].consumer != step.object ||
-                    B.weightFields[size_t(field)].object !=
-                        revision.weightObject)
-                    out->Add(NameStep(B, index) +
-                             " has no matching current-phase WeightField");
-            }
-            if (revision.weightField >= 0 &&
-                !covers(step.reads, RigExecBakedSlotDomain::WeightField,
-                        revision.weightField))
-                out->Add(NameStep(B, index) +
-                         " adopts its WeightField without declaring it");
-        }
         if (enteringRevision < 0 || size_t(enteringRevision) >= revisions)
             continue;
         const auto &[chain, r] = B.revisionIndex[size_t(enteringRevision)];
         const RigExecBakedProgramImpl::GeomRevision &own =
             B.chains[size_t(chain)].revisions[size_t(r)];
         const bool groupStep =
-            own.role != RigExecBakedRevisionRole::Legacy &&
-            (step.kind == RigExecBakedStepKind::RevisionChunk ||
-             step.kind == RigExecBakedStepKind::RevisionFuse || opGroup);
+            own.role != RigExecBakedRevisionRole::Legacy && opGroup;
         if (groupStep) {
             if (B.revisionChunkBase.size() != revisions ||
                 B.revisionChunkCount.size() != revisions) {
@@ -1646,7 +1612,6 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
             const int base = B.revisionChunkBase[size_t(id)];
             const size_t groups = own.groupWritten.size();
             const bool range = own.role == RigExecBakedRevisionRole::Range;
-            const bool fuse = step.kind == RigExecBakedStepKind::RevisionFuse;
             const std::string version = " of point version " +
                                         std::to_string(r) + " of chain " +
                                         std::to_string(chain);
@@ -1674,14 +1639,16 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
                            : covers(step.reads,
                                     RigExecBakedSlotDomain::RevisionOut, slot);
             };
-            if (!fuse && (range || own.chunked)) {
+            if (range || own.chunked) {
                 // A group step: group `part` of the entering version and
                 // nothing else of it.
-                const size_t g = size_t(identity.part);
-                if (identity.part < 0 || g >= groups ||
+                int part = -1;
+                RigExecBakedRevisionOfOpStep(B, step, &part);
+                const size_t g = size_t(part);
+                if (part < 0 || g >= groups ||
                     (range && !own.groupWritten[g])) {
                     out->Add(NameStep(B, index) + " is group " +
-                             std::to_string(identity.part) + " of revision " +
+                             std::to_string(part) + " of revision " +
                              std::to_string(id) +
                              ", which writes no such "
                              "group");
@@ -1754,58 +1721,7 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
                 }
                 continue;
             }
-            if (fuse && range) {
-                // A summary reads its written groups and any aliased groups.
-                for (size_t g = 0; g < groups; ++g) {
-                    if (own.groupWritten[g] &&
-                        !covers(step.reads, RigExecBakedSlotDomain::RevisionOut,
-                                base + int(g))) {
-                        out->Add(NameStep(B, index) + " joins revision " +
-                                 std::to_string(id) +
-                                 " without declaring "
-                                 "RevisionOut[" +
-                                 std::to_string(base + int(g)) + "]");
-                    }
-                }
-                for (size_t g = 0; g < groups; ++g) {
-                    if (!own.groupWritten[g] && !readsGroup(g)) {
-                        out->Add(NameStep(B, index) + " omits aliased group " +
-                                 std::to_string(g));
-                    }
-                }
-                for (const RigExecBakedSlotRange &write : step.writes) {
-                    if (write.domain == RigExecBakedSlotDomain::RevisionOut &&
-                        !write.IsEmpty()) {
-                        out->Add(NameStep(B, index) + " joins revision " +
-                                 std::to_string(id) +
-                                 " and writes "
-                                 "RevisionOut[" +
-                                 std::to_string(write.begin) + "]");
-                    }
-                }
-                continue;
-            } else if (fuse) {
-                // A Whole fuse publishes every group and reads every
-                // entering group it may pass through.
-                const int published = base + int(own.chunks.size());
-                for (size_t g = 0; g < groups; ++g) {
-                    if (!covers(step.writes,
-                                RigExecBakedSlotDomain::RevisionOut,
-                                published + int(g))) {
-                        out->Add(NameStep(B, index) +
-                                 " does not publish group " +
-                                 std::to_string(g) + " of revision " +
-                                 std::to_string(id) + " (RevisionOut[" +
-                                 std::to_string(published + int(g)) + "])");
-                    }
-                    if (!readsGroup(g)) {
-                        out->Add(NameStep(B, index) + " reads group " +
-                                 std::to_string(g) + version +
-                                 " without declaring its writer's slot");
-                    }
-                }
-            }
-            // A join, a Whole fuse and a Whole one-chunk op read the version.
+            // A Whole one-chunk op reads the version.
         }
         // Version 0 is the source ChainBase, which every chain step reads
         // whether or not it reads points, so there is nothing to check.
@@ -2082,7 +1998,7 @@ RigExecBakedBuildCones(RigExecBakedProgramImpl *program)
         const int index = int(&step - B.steps.data());
         if (const RigExecBakedStepIdentity avar =
                 RigExecBakedIdentityOf(B, step);
-            avar.kind == RigExecBakedStepKind::AvarInputs) {
+            avar.kind == RigExecBakedOpOriginKind::AvarInputs) {
             cones.avarCluster[size_t(avar.object)] = step.cluster;
             cones.avarStep[size_t(avar.object)] = index;
         }
@@ -2121,22 +2037,15 @@ RigExecBakedBuildCones(RigExecBakedProgramImpl *program)
                 }
             }
         }
-        const RigExecBakedStepIdentity identity =
-            RigExecBakedIdentityOf(B, step);
-        const size_t revision = size_t(identity.object);
-        switch (identity.kind) {
-        case RigExecBakedStepKind::RevisionStatic:
-            cones.revisionStaticCluster[revision] = step.cluster;
-            cones.revisionStaticStep[revision] = index;
-            [[fallthrough]];
-        case RigExecBakedStepKind::InfluenceFold:
-        case RigExecBakedStepKind::RevisionChunk:
-        case RigExecBakedStepKind::RevisionFuse:
+        const int named = RigExecBakedRevisionOfOpStep(B, step);
+        if (named >= 0) {
+            const size_t revision = size_t(named);
+            if (step.kind == RigExecBakedStepKind::OpChainHead) {
+                cones.revisionStaticCluster[revision] = step.cluster;
+                cones.revisionStaticStep[revision] = index;
+            }
             cones.revisionClusters[revision].push_back(step.cluster);
             cones.revisionSteps[revision].push_back(index);
-            break;
-        default:
-            break;
         }
         if (step.kind == RigExecBakedStepKind::OpChainTail)
             for (int id = B.chainRevisionBegin[size_t(step.object)];
@@ -2146,7 +2055,7 @@ RigExecBakedBuildCones(RigExecBakedProgramImpl *program)
             }
         RigExecBakedOpStepRevisions(B, step, &opRevisions);
         for (const int id : opRevisions) {
-            if (size_t(id) == revision)
+            if (id == named)
                 continue;
             if (step.kind == RigExecBakedStepKind::OpChainHead) {
                 cones.revisionStaticCluster[size_t(id)] = step.cluster;
@@ -2203,7 +2112,7 @@ RigExecBakedBuildCones(RigExecBakedProgramImpl *program)
     cones.constraintArraySteps.assign(B.constraintArrays.size(), {});
     for (const RigExecBakedStep &step : B.steps) {
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-        if (id.kind != RigExecBakedStepKind::Constraint) {
+        if (id.kind != RigExecBakedOpOriginKind::Constraint) {
             continue;
         }
         const int index = int(&step - B.steps.data());
@@ -2400,7 +2309,7 @@ bool
 OriginalPreparationStep(const RigExecBakedProgramImpl &B,
                         const RigExecBakedStep &step)
 {
-    using K = RigExecBakedStepKind;
+    using K = RigExecBakedOpOriginKind;
     const K kind = RigExecBakedIdentityOf(B, step).kind;
     return RigExecBakedPropertyPartOf(B, step, nullptr, nullptr) ||
            kind == K::RestCompose || kind == K::LadderCompose;
@@ -2451,7 +2360,7 @@ RigExecBakedExpectedStageFramesAdmissionReads(
                     }
             }
     }
-    using K = RigExecBakedStepKind;
+    using K = RigExecBakedOpOriginKind;
     std::vector<char> required(B->steps.size(), 0);
     for (size_t i = 0; i < B->steps.size(); ++i) {
         const auto &step = B->steps[i];
@@ -2670,11 +2579,11 @@ RigExecBakedScheduleCalibrate(RigExecBakedProgramImpl *program)
     for (size_t kind = 0; kind < kStepKindCount; ++kind) {
         const StepCostConstants fitted =
             FitKind(samples[kind], kStepCosts[kind]);
-        std::snprintf(line, sizeof(line),
-                      "    {%.4f, %.6f},   // %-16s %zu sample(s)\n",
-                      fitted.fixedUs, fitted.perUnitUs,
-                      RigExecBakedStepKindName(RigExecBakedStepKind(kind)),
-                      samples[kind].size());
+        std::snprintf(
+            line, sizeof(line), "    {%.4f, %.6f},   // %-16s %zu sample(s)\n",
+            fitted.fixedUs, fitted.perUnitUs,
+            RigExecBakedOpOriginKindName(RigExecBakedOpOriginKind(kind)),
+            samples[kind].size());
         table += line;
     }
     table += "};\n";
@@ -2756,11 +2665,11 @@ RigExecBakedStepTimingTable(const RigExecBakedProgramImpl &B)
     std::sort(order.begin(), order.end(),
               [](const auto &a, const auto &b) { return a.first > b.first; });
     for (const auto &[total, kind] : order) {
-        std::snprintf(line, sizeof(line),
-                      "  %-16s %8.2f  %6.2f per run, %zu run(s)\n",
-                      RigExecBakedStepKindName(RigExecBakedStepKind(kind)),
-                      total / frames, total / double(runsByKind[kind]),
-                      size_t(double(runsByKind[kind]) / frames + 0.5));
+        std::snprintf(
+            line, sizeof(line), "  %-16s %8.2f  %6.2f per run, %zu run(s)\n",
+            RigExecBakedOpOriginKindName(RigExecBakedOpOriginKind(kind)),
+            total / frames, total / double(runsByKind[kind]),
+            size_t(double(runsByKind[kind]) / frames + 0.5));
         out += line;
     }
     // Then what an op holds its thread for around its body: the memo,
@@ -2784,13 +2693,14 @@ RigExecBakedStepTimingTable(const RigExecBakedProgramImpl &B)
               [](const auto &a, const auto &b) { return a.first > b.first; });
     for (const auto &entry : order) {
         const size_t kind = entry.second;
-        std::snprintf(line, sizeof(line),
-                      "  %-16s memo %8.2f over %zu memo(s)  "
-                      "publish %8.2f\n",
-                      RigExecBakedStepKindName(RigExecBakedStepKind(kind)),
-                      memoByKind[kind] / frames,
-                      size_t(double(memoRunsByKind[kind]) / frames + 0.5),
-                      publishByKind[kind] / frames);
+        std::snprintf(
+            line, sizeof(line),
+            "  %-16s memo %8.2f over %zu memo(s)  "
+            "publish %8.2f\n",
+            RigExecBakedOpOriginKindName(RigExecBakedOpOriginKind(kind)),
+            memoByKind[kind] / frames,
+            size_t(double(memoRunsByKind[kind]) / frames + 0.5),
+            publishByKind[kind] / frames);
         out += line;
     }
     // Last, so that every line above keeps its position: the cold runs the
@@ -2822,22 +2732,19 @@ StepLabel(const RigExecBakedProgramImpl &B, const RigExecBakedStep &bakedStep,
         return B.chains[size_t(chain)].revisions[size_t(revision)];
     };
     switch (step.kind) {
-    case RigExecBakedStepKind::SpaceCheckpoint:
+    case RigExecBakedOpOriginKind::SpaceCheckpoint:
         return step.object >= 0 &&
                        size_t(step.object) < B.switchFrameContexts.size()
                    ? B.switchFrameContexts[size_t(step.object)].key
                    : "invalid space checkpoint";
-    case RigExecBakedStepKind::ProviderRefresh:
+    case RigExecBakedOpOriginKind::ProviderRefresh:
         return step.object >= 0 &&
                        size_t(step.object) < B.providerRefreshes.size()
                    ? B.providerRefreshes[size_t(step.object)].key
                    : "invalid provider refresh";
-    case RigExecBakedStepKind::AvarInputs:
+    case RigExecBakedOpOriginKind::AvarInputs:
         return text(B.paths[size_t(step.object)]);
-    case RigExecBakedStepKind::ChainInputs:
-        return text(B.chains[size_t(step.object)].target);
-
-    case RigExecBakedStepKind::SpaceExpression: {
+    case RigExecBakedOpOriginKind::SpaceExpression: {
         RigExecValueId value = RigExecNoProviderValue;
         if (step.object >= 0) {
             const size_t object = size_t(step.object);
@@ -2860,23 +2767,23 @@ StepLabel(const RigExecBakedProgramImpl &B, const RigExecBakedStep &bakedStep,
                    : "invalid provider value";
     }
 
-    case RigExecBakedStepKind::ComposeSubtree:
+    case RigExecBakedOpOriginKind::ComposeSubtree:
         return text(
             B.paths[size_t(B.composeGroups[size_t(step.object)].begin)]);
-    case RigExecBakedStepKind::Solve:
+    case RigExecBakedOpOriginKind::Solve:
         return text(B.solvers[size_t(step.object)].path);
-    case RigExecBakedStepKind::SolverCommit:
-    case RigExecBakedStepKind::Constraint:
-    case RigExecBakedStepKind::CommitApply: {
+    case RigExecBakedOpOriginKind::SolverCommit:
+    case RigExecBakedOpOriginKind::Constraint:
+    case RigExecBakedOpOriginKind::CommitApply: {
         const RigExecBakedCommit &commit = B.commits[size_t(step.object)];
         return commit.moverPath.IsEmpty()
                    ? "batch " + std::to_string(step.object)
                    : text(commit.moverPath);
     }
-    case RigExecBakedStepKind::ProviderMatrix:
+    case RigExecBakedOpOriginKind::ProviderMatrix:
         return text(B.paths[size_t(step.object)]) +
                (step.part ? " final" : " base");
-    case RigExecBakedStepKind::FrameMatrix: {
+    case RigExecBakedOpOriginKind::FrameMatrix: {
         // Range-checked: the validator names a step whose record is out of
         // the table.
         if (step.object < 0 || size_t(step.object) >= B.frameRecords.size()) {
@@ -2890,9 +2797,9 @@ StepLabel(const RigExecBakedProgramImpl &B, const RigExecBakedStep &bakedStep,
                 : "slot " + std::to_string(record.slot);
         return provider + " after " + text(record.mover);
     }
-    case RigExecBakedStepKind::PoseInterpolator:
+    case RigExecBakedOpOriginKind::PoseInterpolator:
         return text(B.poseInterpolators[size_t(step.object)].path);
-    case RigExecBakedStepKind::VolumePlacements:
+    case RigExecBakedOpOriginKind::VolumePlacements:
         // part 1 is the per-volume form Build emits; a hand-built whole-map
         // step (part -1) has no slot to name.
         if ((step.part == 1 || step.part == 2) && step.object >= 0 &&
@@ -2901,17 +2808,17 @@ StepLabel(const RigExecBakedProgramImpl &B, const RigExecBakedStep &bakedStep,
                    (step.part == 2 ? " base" : "");
         }
         return "every volume weight";
-    case RigExecBakedStepKind::WeightPacket:
+    case RigExecBakedOpOriginKind::WeightPacket:
         return text(B.weightObjects[size_t(step.object)].path);
-    case RigExecBakedStepKind::InfluenceFold:
-    case RigExecBakedStepKind::RevisionStatic:
-    case RigExecBakedStepKind::RevisionChunk:
-    case RigExecBakedStepKind::RevisionFuse:
-        return text(revisionOf(step.object).moverPath);
-    case RigExecBakedStepKind::ChainStatus:
-    case RigExecBakedStepKind::OpChainTail:
+    case RigExecBakedOpOriginKind::OpNode:
+    case RigExecBakedOpOriginKind::OpChainHead:
+    case RigExecBakedOpOriginKind::OpChainRange: {
+        const int named = RigExecBakedRevisionOfOpStep(B, bakedStep);
+        return named >= 0 ? text(revisionOf(named).moverPath) : std::string();
+    }
+    case RigExecBakedOpOriginKind::OpChainTail:
         return text(B.chains[size_t(step.object)].target);
-    case RigExecBakedStepKind::Derived: {
+    case RigExecBakedOpOriginKind::Derived: {
         const auto &[chain, derived] = B.derivedIndex[size_t(step.object)];
         return text(B.chains[size_t(chain)].derived[size_t(derived)].target);
     }
@@ -2957,7 +2864,7 @@ RigExecBakedScheduleReport(const RigExecBakedProgramImpl &B)
     std::map<std::string, size_t> byKind;
     for (const RigExecBakedStep &step : B.steps) {
         edges += step.preds.size();
-        ++byKind[RigExecBakedStepKindName(
+        ++byKind[RigExecBakedOpOriginKindName(
             RigExecBakedIdentityOf(B, step).kind)];
     }
     const RigExecBakedClustering &schedule = B.clustering;
@@ -3118,8 +3025,8 @@ RigExecBakedReplayStepTimings(const RigExecBakedProgramImpl &B)
         }
         B.profiler->RecordOn(
             step.runner, step.label, "op", step.startUs, step.endUs,
-            {{"kind",
-              RigExecBakedStepKindName(RigExecBakedIdentityOf(B, step).kind)},
+            {{"kind", RigExecBakedOpOriginKindName(
+                          RigExecBakedIdentityOf(B, step).kind)},
              {"domain", RigExecBakedStepDomainName(B, step)},
              {"seq", std::to_string(B.opExecution.completion[index])}});
     }
@@ -3331,8 +3238,8 @@ RigExecBakedValidateHeadTier(const RigExecBakedProgramImpl &B,
             RigExecBakedIdentityOf(B, step);
         const bool headKind =
             RigExecBakedPropertyPartOf(B, step, nullptr, nullptr) ||
-            identity.kind == RigExecBakedStepKind::RestCompose ||
-            identity.kind == RigExecBakedStepKind::LadderCompose ||
+            identity.kind == RigExecBakedOpOriginKind::RestCompose ||
+            identity.kind == RigExecBakedOpOriginKind::LadderCompose ||
             (RigExecBakedWeightFieldOf(B, step) >= 0 &&
              B.weightFields[size_t(RigExecBakedWeightFieldOf(B, step))].form !=
                  RigExecBakedProgramImpl::WeightField::Form::Revision);
@@ -3369,8 +3276,9 @@ RigExecBakedValidateHeadTier(const RigExecBakedProgramImpl &B,
         };
         size_t propertyChain = 0, propertyPart = 0;
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-        const bool composeHead = id.kind == RigExecBakedStepKind::RestCompose ||
-                                 id.kind == RigExecBakedStepKind::LadderCompose;
+        const bool composeHead =
+            id.kind == RigExecBakedOpOriginKind::RestCompose ||
+            id.kind == RigExecBakedOpOriginKind::LadderCompose;
         if (step.isHead && step.kind == RigExecBakedStepKind::OpNode &&
             !composeHead &&
             !RigExecBakedPropertyPartOf(B, step, &propertyChain,
@@ -3423,7 +3331,7 @@ RigExecBakedValidateHeadTier(const RigExecBakedProgramImpl &B,
                 continue;
             }
             const auto &group = B.composeGroups[size_t(id.object)];
-            const auto domain = id.kind == RigExecBakedStepKind::RestCompose
+            const auto domain = id.kind == RigExecBakedOpOriginKind::RestCompose
                                     ? RigExecBakedSlotDomain::Rest
                                     : RigExecBakedSlotDomain::Ladder;
             if (id.part != (domain == RigExecBakedSlotDomain::Rest ? 0 : 1) ||

@@ -568,7 +568,7 @@ CompareRevision(std::vector<std::string> *differences, size_t *count,
                 const std::string &where,
                 const RigExecBakedRunShadow::RevisionState &shadow,
                 const RigExecBakedProgramImpl::GeomRevision &revision,
-                bool staticSelected = true, bool fuseSelected = true)
+                bool fuseSelected = true)
 {
     if (!SameSkinTopology(shadow.topology, revision.topology) ||
         !SameSkinTopology(shadow.partitionTopology, revision.partitionTopology))
@@ -698,7 +698,7 @@ CompareRevision(std::vector<std::string> *differences, size_t *count,
     CompareValue(differences, count, where + " influencesChanged",
                  shadow.influencesChanged, revision.influencesChanged);
     CompareValue(differences, count, where + " staticDirty", shadow.staticDirty,
-                 staticSelected && revision.staticDirty);
+                 revision.staticDirty);
     for (size_t k = 0; k < shadow.chunks.size() && k < revision.chunks.size();
          ++k) {
         const std::string what = where + " chunk " + std::to_string(k);
@@ -1080,30 +1080,16 @@ RigExecBakedRunShadow::Compare(const RigExecBakedProgramImpl &program,
             selected[step] = opExecution.ran[c];
         }
     }
-    std::vector<std::vector<char>> staticSelected(program.chains.size()),
-        fuseSelected(program.chains.size());
-    for (size_t c = 0; c < program.chains.size(); ++c) {
-        staticSelected[c].assign(program.chains[c].revisions.size(), 1);
+    std::vector<std::vector<char>> fuseSelected(program.chains.size());
+    for (size_t c = 0; c < program.chains.size(); ++c)
         fuseSelected[c].assign(program.chains[c].revisions.size(), 1);
-    }
     for (size_t s = 0; s < program.steps.size(); ++s) {
         const auto &step = program.steps[s];
         if (step.kind == RigExecBakedStepKind::OpChainTail &&
             step.object >= 0 && size_t(step.object) < fuseSelected.size()) {
             std::fill(fuseSelected[size_t(step.object)].begin(),
                       fuseSelected[size_t(step.object)].end(), selected[s]);
-            continue;
         }
-        if (step.kind != RigExecBakedStepKind::RevisionStatic &&
-            step.kind != RigExecBakedStepKind::RevisionFuse)
-            continue;
-        if (step.object < 0 ||
-            size_t(step.object) >= program.revisionIndex.size())
-            continue;
-        const auto [c, r] = program.revisionIndex[size_t(step.object)];
-        (step.kind == RigExecBakedStepKind::RevisionStatic
-             ? staticSelected
-             : fuseSelected)[size_t(c)][size_t(r)] = selected[s];
     }
     CompareVector(differences, &count, "property version validity",
                   versionValid, program.propertyVersionValid);
@@ -1419,11 +1405,10 @@ RigExecBakedRunShadow::Compare(const RigExecBakedProgramImpl &program,
         for (size_t r = 0;
              r < chain.revisions.size() && r < chains[c].revisions.size();
              ++r) {
-            CompareRevision(differences, &count,
-                            where + " revision " +
-                                pathText(chain.revisions[r].moverPath),
-                            chains[c].revisions[r], chain.revisions[r],
-                            staticSelected[c][r], fuseSelected[c][r]);
+            CompareRevision(
+                differences, &count,
+                where + " revision " + pathText(chain.revisions[r].moverPath),
+                chains[c].revisions[r], chain.revisions[r], fuseSelected[c][r]);
         }
         for (size_t d = 0;
              d < chain.derived.size() && d < chains[c].derived.size(); ++d) {

@@ -196,7 +196,7 @@ FinalPlacementCycle(const std::string &fixture)
         for (const auto &step : B.steps) {
             if (step.label.find("Self") == std::string::npos &&
                 RigExecBakedIdentityOf(B, step).kind !=
-                    RigExecBakedStepKind::VolumePlacements)
+                    RigExecBakedOpOriginKind::VolumePlacements)
                 continue;
             std::printf("cycle descriptor %s object=%d\n", step.label.c_str(),
                         step.object);

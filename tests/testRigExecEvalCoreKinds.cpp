@@ -24,17 +24,19 @@ void
 CheckOrdinals()
 {
     CHECK(eval::StepKindCount == 34);
-    // A wire kind is spelled as the baked kind of its ordinal; the other
-    // ordinals have no wire name.
+    // An op kind is spelled as the baked kind of its ordinal; the other
+    // ordinals have no wire name or no baked kind.
     size_t named = 0;
     for (size_t i = 0; i < eval::StepKindCount; ++i) {
         const auto kind = static_cast<eval::StepKind>(i);
-        const auto baked = static_cast<RigExecBakedStepKind>(i);
         const char *name = eval::StepKindName(kind);
         if (!*name)
             continue;
         ++named;
-        CHECK(std::strcmp(name, RigExecBakedStepKindName(baked)) == 0);
+        if (i >= size_t(RigExecBakedStepKind::OpNode))
+            CHECK(std::strcmp(name,
+                              RigExecBakedStepKindName(
+                                  static_cast<RigExecBakedStepKind>(i))) == 0);
     }
     CHECK(named == 7);
     CHECK(eval::StepKindName(

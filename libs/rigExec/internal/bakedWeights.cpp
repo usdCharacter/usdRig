@@ -575,7 +575,7 @@ RigExecBakedBuildWeightSteps(RigExecBakedProgramImpl *program)
             const bool base = part == 2;
             RigExecBakedOpOrigin origin;
             origin.family = RigExecBakedOpFamily::VolumePlacement;
-            origin.kind = RigExecBakedStepKind::VolumePlacements;
+            origin.kind = RigExecBakedOpOriginKind::VolumePlacements;
             origin.object = int32_t(i);
             origin.part = part;
             RigExecBakedStep step;
@@ -633,7 +633,7 @@ RigExecBakedBuildWeightSteps(RigExecBakedProgramImpl *program)
                 nodeOf[object] = int(B.opNodeOrigins.size());
                 RigExecBakedOpOrigin origin;
                 origin.family = RigExecBakedOpFamily::WeightPacket;
-                origin.kind = RigExecBakedStepKind::WeightPacket;
+                origin.kind = RigExecBakedOpOriginKind::WeightPacket;
                 origin.object = int32_t(object);
                 B.opNodeOrigins.push_back(origin);
             } else if (composed >= 0 &&

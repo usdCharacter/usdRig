@@ -64,53 +64,10 @@ namespace rigExec {
 using namespace bakedProgramDetail;
 
 void
-RigExecBakedProgram::AdoptBlendSampleLayouts(RigExecBlendSampleCache *cache)
-{
-    if (!cache)
-        return;
-    auto &B = *_impl;
-    const auto &execution = B.opExecution;
-    // Only bodies which normalized current leaves may publish after the join.
-    const auto adopt = [&](size_t i) {
-        if (i >= B.opGraph.ops.size() || i >= execution.ran.size() ||
-            !execution.ran[i])
-            return;
-        const auto &step = B.steps[B.opGraph.ops[i].originalIndex];
-        if (step.kind != RigExecBakedStepKind::RevisionStatic ||
-            step.object < 0 || size_t(step.object) >= B.revisionIndex.size())
-            return;
-        const auto &entry = B.revisionIndex[size_t(step.object)];
-        auto &revision =
-            B.chains[size_t(entry.first)].revisions[size_t(entry.second)];
-        if (!revision.parameters.enabled)
-            return;
-        for (auto &channel : revision.blendChannels)
-            for (auto &sample : channel.samples) {
-                if (sample.blendShape.IsEmpty() || !sample.layout)
-                    continue;
-                auto retained = cache->AdoptExclusive(
-                    sample.samplePath, sample.layout, sample.layoutRefused);
-                if (retained)
-                    sample.layout = std::move(retained);
-            }
-    };
-    // The executor's record, ascending: AdoptExclusive is first-wins, so
-    // the visit order is that of a sweep over every op.
-    if (execution.touchedValid)
-        for (const uint32_t i : execution.touched)
-            adopt(i);
-    else
-        for (size_t i = 0; i < B.opGraph.ops.size() && i < execution.ran.size();
-             ++i)
-            adopt(i);
-}
-
-void
 RigExecBakedProgram::AdoptGeometryStateFrom(RigExecBakedProgram &previous)
 {
     RigExecBakedProgramImpl &B = *_impl;
     RigExecBakedProgramImpl &P = *previous._impl;
-    RigExecBakedAdoptSkinOpState(&B, P);
     // One revision's run state, moved from the node the outgoing program
     // held. Everything here is a CACHE of the last run; the compiled
     // description around it comes from the compiled rig the new program was built

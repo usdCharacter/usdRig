@@ -1849,7 +1849,7 @@ TestTheOracleReadsTheProgramsPlacements()
     };
     for (const RigExecOpTraceEntry &entry : E.GetLastOpTrace()) {
         placements += entry.kind == "VolumePlacements";
-        assembles += entry.kind == "RevisionStatic";
+        assembles += entry.kind == "OpChainHead";
         fields += fieldStep(entry);
     }
     // Animated incoming points rerun the field and consumer without replacing placement.
@@ -1862,7 +1862,7 @@ TestTheOracleReadsTheProgramsPlacements()
     CHECK(held.valid && held.movedProperties == second.movedProperties);
     for (const auto &entry : E.GetLastOpTrace()) {
         CHECK(!fieldStep(entry));
-        CHECK(entry.kind != "RevisionStatic");
+        CHECK(entry.kind != "OpChainHead");
     }
 
     RigExecRigEvaluator fresh(f.stage, SdfPath("/Asset/Rig"));
@@ -2052,7 +2052,7 @@ CheckPlacementReads(const UsdStageRefPtr &stage, const std::string &label,
         mark.Clear();
     }
     const std::vector<RigExecOpGraphNode> graph = E.GetOpGraph();
-    const size_t smoothStatic = OneOpGraphStep(graph, "RevisionStatic", smooth);
+    const size_t smoothStatic = OneOpGraphStep(graph, "OpChainHead", smooth);
     const size_t placeA = OneOpGraphStep(
         graph, "VolumePlacements",
         SdfPath("/PlacementAsset/Rig/Joints/A/SphereA"), " base");
@@ -2323,7 +2323,7 @@ TestVolumePlacementsAreIndependent(const std::string &examplesDir)
         };
         CHECK(ran("VolumePlacements", drag.placed) == 1);
         CHECK(ran("VolumePlacements", drag.kept) == 0);
-        CHECK(ran("RevisionStatic", smooth) == 1);
+        CHECK(ran("OpChainHead", smooth) == 1);
         // BSkin runs as op chain members: it re-deforms exactly when its
         // steps run, and only a drag that reaches SphereB's base or B runs
         // them.

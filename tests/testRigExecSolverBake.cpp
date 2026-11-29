@@ -1458,7 +1458,7 @@ CheckOwnRestRefreshes(const char *what, const MakeStage &make,
                         const RigExecBakedStepIdentity id =
                             RigExecBakedIdentityOf(
                                 B, B.steps[B.opGraph.ops[c].originalIndex]);
-                        if (id.kind == RigExecBakedStepKind::Solve &&
+                        if (id.kind == RigExecBakedOpOriginKind::Solve &&
                             id.object == int(si) &&
                             c < B.opExecution.ran.size() &&
                             B.opExecution.ran[c])

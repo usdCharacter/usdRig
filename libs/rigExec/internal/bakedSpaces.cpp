@@ -1358,7 +1358,7 @@ RigExecBakedPlanProviderOps(RigExecBakedProgramImpl *program)
                           size_t row) {
         RigExecBakedOpOrigin origin;
         origin.family = family;
-        origin.kind = RigExecBakedStepKind::SpaceExpression;
+        origin.kind = RigExecBakedOpOriginKind::SpaceExpression;
         origin.object = int32_t(row);
         origin.part = int32_t(part);
         const int index = int(B.opNodeOrigins.size());

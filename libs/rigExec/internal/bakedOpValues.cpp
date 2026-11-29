@@ -1573,27 +1573,12 @@ static bool
 InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
          std::string *out, bool effective, std::vector<uint32_t> *covered,
          std::vector<std::pair<uint32_t, uint32_t>> *typed = nullptr,
-         const RigExecBakedOpIdentityRemap *remap = nullptr,
          bool contentLeaves = false)
 {
     if (!TF_VERIFY(out))
         return false;
     out->clear();
     bool exact = true;
-    // Versions are program-local: a key read against another program keys
-    // the leaves' contents.
-    contentLeaves = contentLeaves || remap;
-    if (remap && step.kind != RigExecBakedStepKind::RevisionStatic &&
-        step.kind != RigExecBakedStepKind::RevisionChunk &&
-        step.kind != RigExecBakedStepKind::RevisionFuse)
-        return false;
-    const auto identity = [&](const std::vector<int> &map, uint32_t id) {
-        if (id >= map.size() || map[id] < 0) {
-            exact = false;
-            return id;
-        }
-        return uint32_t(map[id]);
-    };
     if (covered)
         covered->clear();
     if (typed)
@@ -1814,10 +1799,10 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
         return exact;
     }
     const RigExecBakedStepIdentity space = RigExecBakedIdentityOf(B, step);
-    if (effective && space.kind == RigExecBakedStepKind::SpaceExpression &&
+    if (effective && space.kind == RigExecBakedOpOriginKind::SpaceExpression &&
         space.part == 4)
         return true; // Exact typed frame dependencies are appended by the adapter.
-    if (effective && space.kind == RigExecBakedStepKind::SpaceExpression) {
+    if (effective && space.kind == RigExecBakedOpOriginKind::SpaceExpression) {
         if (space.object < 0)
             invalid();
         else if (space.part == 0) {
@@ -2036,7 +2021,7 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
             invalid();
     }
     auto head = [&](uint32_t id) {
-        Put(out, remap ? identity(remap->headLeaves, id) : id);
+        Put(out, id);
         if (coveredHead(id, false)) {
             Put(out, uint8_t(2));
             return;
@@ -2051,7 +2036,7 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
         exact = Box(out, v.value) && exact;
     };
     auto overrideValue = [&](uint32_t id) {
-        Put(out, remap ? identity(remap->overrides, id) : id);
+        Put(out, id);
         if (coveredHead(id, true)) {
             Put(out, uint8_t(2));
             return;
@@ -2064,7 +2049,7 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
         exact = Box(out, B.headOverrides[id]) && exact;
     };
     if (const RigExecBakedStepIdentity avar = RigExecBakedIdentityOf(B, step);
-        avar.kind == RigExecBakedStepKind::AvarInputs) {
+        avar.kind == RigExecBakedOpOriginKind::AvarInputs) {
         Put(out, uint8_t(26));
         Put(out, avar.object);
         auto bindings = [&](const auto &values,
@@ -2115,7 +2100,7 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
     // Reads state only through a native id >= 0 or a delta base;
     // RigExecBakedConstraintSourceTracked tests the same gates.
     if (const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-        id.kind == RigExecBakedStepKind::Constraint) {
+        id.kind == RigExecBakedOpOriginKind::Constraint) {
         Put(out, uint8_t(36));
         Put(out, id.object);
         const int index = id.object >= 0 &&
@@ -2165,12 +2150,11 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
     // overlay toggle. RigExecBakedOpInputKeyIsConstant tests the same gates.
     Put(out, uint64_t(step.bindingLeaves.size()));
     for (uint32_t id : step.bindingLeaves) {
-        Put(out, remap ? identity(remap->bindingLeaves, id) : id);
+        Put(out, id);
         if (id < B.leafRefs.size()) {
             const auto &ref = B.leafRefs[id];
             Put(out, ref.type);
-            Put(out,
-                remap ? identity(remap->bindingRefIndices, id) : ref.index);
+            Put(out, ref.index);
             if (effective && std::find(step.walkedBindingLeaves.begin(),
                                        step.walkedBindingLeaves.end(),
                                        std::make_pair(ref.type, ref.index)) !=
@@ -2297,9 +2281,7 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
         overrideValue(id);
     Put(out, uint64_t(step.readerWalks.size()));
     for (int index : step.readerWalks) {
-        Put(out, remap && index >= 0
-                     ? int(identity(remap->readerWalks, uint32_t(index)))
-                     : index);
+        Put(out, index);
         if (index < 0 || size_t(index) >= B.readerWalks.size()) {
             invalid();
             continue;
@@ -2378,30 +2360,25 @@ KeysWeightOverlay(const RigExecBakedProgramImpl &B,
                    .revisions[size_t(id.second)]
                    .weightObject >= 0;
     };
-    if (step.kind == RigExecBakedStepKind::OpChainHead) {
-        // An op chain's head stores its members' enabled flags, which
-        // publish their weight fields.
-        const RigExecBakedOpProgram *op = B.opProgram.get();
-        if (!op || step.object < 0 ||
-            size_t(step.object) >= op->layout.chainDescs.size())
-            return false;
-        for (const RigExecNodeId n :
-             op->layout.chainDescs[size_t(step.object)].members)
-            if (n < op->nodeRevision.size() && weighs(op->nodeRevision[n]))
-                return true;
+    // An op chain's head stores its members' enabled flags, which publish
+    // their weight fields.
+    const RigExecBakedOpProgram *op = B.opProgram.get();
+    if (step.kind != RigExecBakedStepKind::OpChainHead || !op ||
+        step.object < 0 || size_t(step.object) >= op->layout.chainDescs.size())
         return false;
-    }
-    return step.kind == RigExecBakedStepKind::RevisionStatic &&
-           weighs(step.object);
+    for (const RigExecNodeId n :
+         op->layout.chainDescs[size_t(step.object)].members)
+        if (n < op->nodeRevision.size() && weighs(op->nodeRevision[n]))
+            return true;
+    return false;
 }
 bool
 RigExecBakedOpInputKey(const RigExecBakedProgramImpl &B,
                        const RigExecBakedStep &step, std::string *out,
-                       const RigExecBakedOpIdentityRemap *remap,
                        bool contentLeaves)
 {
     const bool exact =
-        InputKey(B, step, out, false, nullptr, nullptr, remap, contentLeaves);
+        InputKey(B, step, out, false, nullptr, nullptr, contentLeaves);
     if (KeysWeightOverlay(B, step))
         RigExecOpKeyAppend(out, B.publishWeightFields);
     return exact;
@@ -2413,9 +2390,9 @@ RigExecBakedOpInputKeyIsConstant(const RigExecBakedProgramImpl &B,
                                  const RigExecBakedStep &step)
 {
     return RigExecBakedIdentityOf(B, step).kind !=
-               RigExecBakedStepKind::AvarInputs &&
+               RigExecBakedOpOriginKind::AvarInputs &&
            RigExecBakedIdentityOf(B, step).kind !=
-               RigExecBakedStepKind::Constraint &&
+               RigExecBakedOpOriginKind::Constraint &&
            step.bindingLeaves.empty() && step.leaves.empty() &&
            step.overrideSlots.empty() && step.readerWalks.empty() &&
            !KeysWeightOverlay(B, step);
@@ -2429,7 +2406,7 @@ RigExecBakedConstraintSourceTracked(const RigExecBakedProgramImpl &B,
                                     const RigExecBakedStep &step)
 {
     const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
-    if (id.kind != RigExecBakedStepKind::Constraint || id.object < 0 ||
+    if (id.kind != RigExecBakedOpOriginKind::Constraint || id.object < 0 ||
         size_t(id.object) >= B.walkSteps.size() ||
         B.walkSteps[size_t(id.object)].solverBatch)
         return false;
@@ -2449,11 +2426,10 @@ bool
 RigExecBakedOpEffectiveInputKey(
     const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
     std::string *out, std::vector<uint32_t> *covered,
-    std::vector<std::pair<uint32_t, uint32_t>> *typed,
-    const RigExecBakedOpIdentityRemap *remap, bool contentLeaves)
+    std::vector<std::pair<uint32_t, uint32_t>> *typed, bool contentLeaves)
 {
     const bool exact =
-        InputKey(B, step, out, true, covered, typed, remap, contentLeaves);
+        InputKey(B, step, out, true, covered, typed, contentLeaves);
     if (KeysWeightOverlay(B, step))
         RigExecOpKeyAppend(out, B.publishWeightFields);
     return exact;

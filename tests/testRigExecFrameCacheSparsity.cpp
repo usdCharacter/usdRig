@@ -83,7 +83,7 @@ AddVolatileReadStep(RigExecBakedProgramImpl *program, int cluster)
     program->constraints.back().weightObject = SdfPath("/Weights/Envelope");
     RigExecBakedOpOrigin origin;
     origin.family = RigExecBakedOpFamily::Constraint;
-    origin.kind = RigExecBakedStepKind::Constraint;
+    origin.kind = RigExecBakedOpOriginKind::Constraint;
     origin.object = int32_t(program->walkSteps.size() - 1);
     RigExecBakedStep step;
     step.kind = RigExecBakedStepKind::OpNode;
@@ -362,7 +362,6 @@ TestLadderLeafUsesUnifiedCone()
     program.leafOfOverride = {0};
     program.leafRefs.resize(1);
     RigExecBakedStep reader;
-    reader.kind = RigExecBakedStepKind::RestCompose;
     reader.cluster = 1;
     reader.bindingLeaves = {0};
     program.steps.push_back(std::move(reader));

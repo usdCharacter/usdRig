@@ -1690,10 +1690,11 @@ TestComputedEnvelopeBake()
             for (const auto &step : program.steps) {
                 const RigExecBakedStepIdentity id =
                     RigExecBakedIdentityOf(program, step);
-                producers += id.kind == RigExecBakedStepKind::WeightPacket &&
-                                     id.object == index
-                                 ? 1
-                                 : 0;
+                producers +=
+                    id.kind == RigExecBakedOpOriginKind::WeightPacket &&
+                            id.object == index
+                        ? 1
+                        : 0;
             }
             CHECK(producers == size_t(packeted[size_t(index)]));
             CHECK(object.fieldStaticError.empty());
