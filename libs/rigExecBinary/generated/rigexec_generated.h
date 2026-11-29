@@ -7240,6 +7240,7 @@ struct RigExecWireSolver : public ::flatbuffers::NativeTable {
   std::vector<uint32_t> jointGroupMembers{};
   std::vector<rigExec::fb::RigExecWireInput> jointGroupSelectors{};
   std::vector<int32_t> jointGroupParents{};
+  int32_t ribbonPointsRead = -1;
   RigExecWireSolver() = default;
   RigExecWireSolver(const RigExecWireSolver &o);
   RigExecWireSolver(RigExecWireSolver&&) FLATBUFFERS_NOEXCEPT = default;
@@ -7325,7 +7326,8 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_JOINTGROUPS = 134,
     VT_JOINTGROUPMEMBERS = 136,
     VT_JOINTGROUPSELECTORS = 138,
-    VT_JOINTGROUPPARENTS = 140
+    VT_JOINTGROUPPARENTS = 140,
+    VT_RIBBONPOINTSREAD = 142
   };
   uint32_t path() const {
     return GetField<uint32_t>(VT_PATH, 0);
@@ -7556,6 +7558,11 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<int32_t> *jointGroupParents() const {
     return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_JOINTGROUPPARENTS);
   }
+  /// A ribbon whose driver curve a point chain moves: the Points
+  /// cross_domain_reads row its driver points resolve through, else -1.
+  int32_t ribbonPointsRead() const {
+    return GetField<int32_t>(VT_RIBBONPOINTSREAD, -1);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -7670,6 +7677,7 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyVectorOfTables(jointGroupSelectors()) &&
            VerifyOffset(verifier, VT_JOINTGROUPPARENTS) &&
            verifier.VerifyVector(jointGroupParents()) &&
+           VerifyField<int32_t>(verifier, VT_RIBBONPOINTSREAD, 4) &&
            verifier.EndTable();
   }
   RigExecWireSolver *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -7888,6 +7896,9 @@ struct SolverBuilder {
   void add_jointGroupParents(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> jointGroupParents) {
     fbb_.AddOffset(Solver::VT_JOINTGROUPPARENTS, jointGroupParents);
   }
+  void add_ribbonPointsRead(int32_t ribbonPointsRead) {
+    fbb_.AddElement<int32_t>(Solver::VT_RIBBONPOINTSREAD, ribbonPointsRead, -1);
+  }
   explicit SolverBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -7983,9 +7994,11 @@ inline ::flatbuffers::Offset<Solver> CreateSolver(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::JointGroup>>> jointGroups = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> jointGroupMembers = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>>> jointGroupSelectors = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> jointGroupParents = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> jointGroupParents = 0,
+    int32_t ribbonPointsRead = -1) {
   SolverBuilder builder_(_fbb);
   builder_.add_splineCount(splineCount);
+  builder_.add_ribbonPointsRead(ribbonPointsRead);
   builder_.add_jointGroupParents(jointGroupParents);
   builder_.add_jointGroupSelectors(jointGroupSelectors);
   builder_.add_jointGroupMembers(jointGroupMembers);
@@ -8132,7 +8145,8 @@ inline ::flatbuffers::Offset<Solver> CreateSolverDirect(
     const std::vector<::flatbuffers::Offset<rigExec::fb::JointGroup>> *jointGroups = nullptr,
     const std::vector<uint32_t> *jointGroupMembers = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::Input>> *jointGroupSelectors = nullptr,
-    const std::vector<int32_t> *jointGroupParents = nullptr) {
+    const std::vector<int32_t> *jointGroupParents = nullptr,
+    int32_t ribbonPointsRead = -1) {
   auto restSlots__ = restSlots ? _fbb.CreateVector<int32_t>(*restSlots) : 0;
   auto restRefs__ = restRefs ? _fbb.CreateVectorOfStructs<rigExec::fb::IntPair>(*restRefs) : 0;
   auto restIsLive__ = restIsLive ? _fbb.CreateVector<uint8_t>(*restIsLive) : 0;
@@ -8222,7 +8236,8 @@ inline ::flatbuffers::Offset<Solver> CreateSolverDirect(
       jointGroups__,
       jointGroupMembers__,
       jointGroupSelectors__,
-      jointGroupParents__);
+      jointGroupParents__,
+      ribbonPointsRead);
 }
 
 ::flatbuffers::Offset<Solver> CreateSolver(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSolver *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -22319,7 +22334,8 @@ inline RigExecWireSolver::RigExecWireSolver(const RigExecWireSolver &o)
         jointGroups(o.jointGroups),
         jointGroupMembers(o.jointGroupMembers),
         jointGroupSelectors(o.jointGroupSelectors),
-        jointGroupParents(o.jointGroupParents) {
+        jointGroupParents(o.jointGroupParents),
+        ribbonPointsRead(o.ribbonPointsRead) {
 }
 
 inline RigExecWireSolver &RigExecWireSolver::operator=(RigExecWireSolver o) FLATBUFFERS_NOEXCEPT {
@@ -22392,6 +22408,7 @@ inline RigExecWireSolver &RigExecWireSolver::operator=(RigExecWireSolver o) FLAT
   std::swap(jointGroupMembers, o.jointGroupMembers);
   std::swap(jointGroupSelectors, o.jointGroupSelectors);
   std::swap(jointGroupParents, o.jointGroupParents);
+  std::swap(ribbonPointsRead, o.ribbonPointsRead);
   return *this;
 }
 
@@ -22473,6 +22490,7 @@ inline void Solver::UnPackTo(RigExecWireSolver *_o, const ::flatbuffers::resolve
   { auto _e = jointGroupMembers(); if (_e) { _o->jointGroupMembers.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->jointGroupMembers[_i] = _e->Get(_i); } } else { _o->jointGroupMembers.resize(0); } }
   { auto _e = jointGroupSelectors(); if (_e) { _o->jointGroupSelectors.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->jointGroupSelectors[_i] = *std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->jointGroupSelectors.resize(0); } }
   { auto _e = jointGroupParents(); if (_e) { _o->jointGroupParents.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->jointGroupParents[_i] = _e->Get(_i); } } else { _o->jointGroupParents.resize(0); } }
+  { auto _e = ribbonPointsRead(); _o->ribbonPointsRead = _e; }
 }
 
 inline ::flatbuffers::Offset<Solver> CreateSolver(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSolver *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -22552,6 +22570,7 @@ inline ::flatbuffers::Offset<Solver> Solver::Pack(::flatbuffers::FlatBufferBuild
   auto _jointGroupMembers = _o->jointGroupMembers.size() ? _fbb.CreateVector(_o->jointGroupMembers) : 0;
   auto _jointGroupSelectors = _o->jointGroupSelectors.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Input>> (_o->jointGroupSelectors.size(), [](size_t i, _VectorArgs *__va) { return CreateInput(*__va->__fbb, &(__va->__o->jointGroupSelectors[i]), __va->__rehasher); }, &_va ) : 0;
   auto _jointGroupParents = _o->jointGroupParents.size() ? _fbb.CreateVector(_o->jointGroupParents) : 0;
+  auto _ribbonPointsRead = _o->ribbonPointsRead;
   return rigExec::fb::CreateSolver(
       _fbb,
       _path,
@@ -22622,7 +22641,8 @@ inline ::flatbuffers::Offset<Solver> Solver::Pack(::flatbuffers::FlatBufferBuild
       _jointGroups,
       _jointGroupMembers,
       _jointGroupSelectors,
-      _jointGroupParents);
+      _jointGroupParents,
+      _ribbonPointsRead);
 }
 
 inline RigExecWireConstraint::RigExecWireConstraint(const RigExecWireConstraint &o)
@@ -28185,7 +28205,8 @@ inline const ::flatbuffers::TypeTable *SolverTypeTable() {
     { ::flatbuffers::ET_SEQUENCE, 1, 8 },
     { ::flatbuffers::ET_UINT, 1, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 2 },
-    { ::flatbuffers::ET_INT, 1, -1 }
+    { ::flatbuffers::ET_INT, 1, -1 },
+    { ::flatbuffers::ET_INT, 0, -1 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::IntPairTypeTable,
@@ -28199,7 +28220,7 @@ inline const ::flatbuffers::TypeTable *SolverTypeTable() {
     rigExec::fb::JointGroupTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 69, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 70, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }

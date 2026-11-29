@@ -3541,49 +3541,57 @@ private:
                 if (hop.poseWeight >= 0 && !require(fb::SlotDomain::PoseWeight,
                                                     uint32_t(hop.poseWeight)))
                     return false;
-                if (hop.crossDomain < 0)
-                    continue;
-                const auto &cross =
-                    _f.crossDomainReads[size_t(hop.crossDomain)];
-                if (cross.kind == fb::CrossDomainReadKind::PropertyResult) {
-                    if (!require(fb::SlotDomain::PropertyResult,
-                                 cross.propertyVersion))
-                        return false;
-                } else if (cross.kind == fb::CrossDomainReadKind::SpaceValue) {
-                    if (!require(fb::SlotDomain::SpaceValue,
-                                 uint32_t(cross.spaceValue)))
-                        return false;
-                } else if (cross.kind == fb::CrossDomainReadKind::PoseFrame) {
-                    for (uint32_t version : cross.frames)
-                        if (!require(cross.baseFrame ? fb::SlotDomain::PoseBase
-                                                     : fb::SlotDomain::PoseFin,
-                                     version))
-                            return false;
-                } else
-                    for (const auto &point : cross.points) {
-                        if (cross.finalPoints) {
-                            if (!require(fb::SlotDomain::ChainPoints,
-                                         uint32_t(point.first)))
-                                return false;
-                        } else if (point.second == 0) {
-                            if (!require(fb::SlotDomain::ChainBase,
-                                         uint32_t(point.first)))
-                                return false;
-                        } else {
-                            const uint32_t revision =
-                                uint32_t(_f.geometry->chainRevisionBegin[size_t(
-                                    point.first)]) +
-                                uint32_t(point.second) - 1;
-                            if (!_DeclaresGroups(owner, uint64_t(point.first),
-                                                 uint32_t(point.second)) &&
-                                (!require(fb::SlotDomain::RevisionDone,
-                                          revision) ||
-                                 !require(fb::SlotDomain::ChainDirty,
-                                          revision)))
-                                return false;
-                        }
-                    }
+                if (hop.crossDomain >= 0 &&
+                    !_RequireCrossRead(owner, size_t(hop.crossDomain)))
+                    return false;
             }
+        return true;
+    }
+
+    /// Whether step \p owner declares what cross-domain read \p index
+    /// reads.
+    bool _RequireCrossRead(size_t owner, size_t index)
+    {
+        const auto require = [&](fb::SlotDomain domain, uint32_t slot) {
+            return _BodyRead(owner, domain, slot) ||
+                   _Bad(_StepName(owner) +
+                        ": nested input omitted typed producer read");
+        };
+        const auto &cross = _f.crossDomainReads[index];
+        if (cross.kind == fb::CrossDomainReadKind::PropertyResult)
+            return require(fb::SlotDomain::PropertyResult,
+                           cross.propertyVersion);
+        if (cross.kind == fb::CrossDomainReadKind::SpaceValue)
+            return require(fb::SlotDomain::SpaceValue,
+                           uint32_t(cross.spaceValue));
+        if (cross.kind == fb::CrossDomainReadKind::PoseFrame) {
+            for (uint32_t version : cross.frames)
+                if (!require(cross.baseFrame ? fb::SlotDomain::PoseBase
+                                             : fb::SlotDomain::PoseFin,
+                             version))
+                    return false;
+            return true;
+        }
+        for (const auto &point : cross.points) {
+            if (cross.finalPoints) {
+                if (!require(fb::SlotDomain::ChainPoints,
+                             uint32_t(point.first)))
+                    return false;
+            } else if (point.second == 0) {
+                if (!require(fb::SlotDomain::ChainBase, uint32_t(point.first)))
+                    return false;
+            } else {
+                const uint32_t revision =
+                    uint32_t(
+                        _f.geometry->chainRevisionBegin[size_t(point.first)]) +
+                    uint32_t(point.second) - 1;
+                if (!_DeclaresGroups(owner, uint64_t(point.first),
+                                     uint32_t(point.second)) &&
+                    (!require(fb::SlotDomain::RevisionDone, revision) ||
+                     !require(fb::SlotDomain::ChainDirty, revision)))
+                    return false;
+            }
+        }
         return true;
     }
 
@@ -5284,6 +5292,9 @@ private:
                                 ": solver body object out of range");
                 const auto &solver = pose.solvers[size_t(si)];
                 readAll(D::PoseFin, solver.controlReads);
+                if (solver.ribbonPointsRead >= 0 &&
+                    !_RequireCrossRead(owner, size_t(solver.ribbonPointsRead)))
+                    return false;
                 for (const auto binding :
                      {std::make_pair(solver.start, solver.startRead),
                       std::make_pair(solver.root, solver.rootRead),
@@ -6845,6 +6856,15 @@ private:
         if (s.scaleMode > uint8_t(fb::ScaleBlend::MAX)) {
             return _Bad(row + ": scale_mode out of range");
         }
+        if (s.ribbonPointsRead < -1 ||
+            (s.ribbonPointsRead >= 0 &&
+             (size_t(s.ribbonPointsRead) >= _f.crossDomainReads.size() ||
+              _f.crossDomainReads[size_t(s.ribbonPointsRead)].kind !=
+                  fb::CrossDomainReadKind::Points ||
+              _f.crossDomainReads[size_t(s.ribbonPointsRead)].source !=
+                  s.ribbonPointsPath)))
+            return _Bad(row + ": ribbon_points_read is not a Points read of "
+                              "the driver curve");
         for (size_t k = 0; k < s.outputs.size(); ++k) {
             if (!_Index(s.outputs[k].first, _slots, false, row, "outputs",
                         long(k))) {

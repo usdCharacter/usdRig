@@ -1718,6 +1718,9 @@ struct RigExecBakedSolver : RigExecSolverRecord {
     UsdAttributeQuery ribbonPointsQuery;
     RigExecReadPhase ribbonPointsPhase;
     RigExecBakedPointsBinding ribbonPointsBinding;
+    /// The Points cross-domain read naming ribbonPointsBinding's versions,
+    /// else -1: how the .rigexec runtime resolves the same points.
+    int ribbonPointsRead = -1;
     /// The bind-time value, read once at Default. An attribute carrying
     /// only time samples answers nothing there, which is how the dynamic
     /// path ends up with an empty rest and an empty aggregate.

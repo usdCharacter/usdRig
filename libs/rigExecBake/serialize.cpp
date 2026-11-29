@@ -686,6 +686,7 @@ _FileFill::_Solver(size_t index, fb::RigExecWireSolver *out)
     out->splineCount = uint64_t(solver.splineCount);
     out->splineParamsVary = solver.splineParamsVary;
     out->ribbonPointsPath = _Path(solver.ribbonPointsPath);
+    out->ribbonPointsRead = int32_t(solver.ribbonPointsRead);
     // The constant; the static capture puts a varying driver's run points
     // here instead.
     out->ribbonConstantPoints.reserve(solver.ribbonConstantPoints.size());

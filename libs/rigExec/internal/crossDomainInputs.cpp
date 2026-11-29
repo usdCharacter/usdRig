@@ -319,11 +319,35 @@ RigExecBakedFinalizeCrossDomainReads(RigExecBakedProgramImpl *program,
             }
         }
     }
-    for (auto &solver : B.solvers)
-        if (!solver.ribbonPointsPath.IsEmpty())
-            solver.ribbonPointsBinding = RigExecBakedBindPointInput(
-                B, solver.ribbonPointsPath, solver.ribbonPointsPhase,
-                solver.path);
+    for (auto &solver : B.solvers) {
+        if (solver.ribbonPointsPath.IsEmpty())
+            continue;
+        solver.ribbonPointsBinding = RigExecBakedBindPointInput(
+            B, solver.ribbonPointsPath, solver.ribbonPointsPhase, solver.path);
+        if (solver.ribbonPointsBinding.candidates.empty()) {
+            solver.ribbonPointsRead = -1;
+            continue;
+        }
+        RigExecCrossDomainRead read;
+        read.kind = RigExecCrossDomainRead::Kind::Points;
+        read.consumer = solver.path;
+        read.source = solver.ribbonPointsPath;
+        read.reader = solver.path;
+        read.phase = solver.ribbonPointsPhase;
+        read.finalPoints = solver.ribbonPointsBinding.finalRead;
+        for (const auto &candidate : solver.ribbonPointsBinding.candidates)
+            read.points.push_back({candidate.chain, candidate.version});
+        // A rebind of the property chains clears the reads this index names.
+        const int own = solver.ribbonPointsRead;
+        if (own >= 0 && size_t(own) < B.crossDomainReads.size() &&
+            B.crossDomainReads[size_t(own)].kind == read.kind &&
+            B.crossDomainReads[size_t(own)].reader == solver.path) {
+            B.crossDomainReads[size_t(own)] = std::move(read);
+        } else {
+            solver.ribbonPointsRead = int(B.crossDomainReads.size());
+            B.crossDomainReads.push_back(std::move(read));
+        }
+    }
     for (auto &step : B.steps) {
         if (const int f = RigExecBakedWeightFieldOf(B, step); f >= 0)
             RigExecBakedDeclareWeightPointInputs(

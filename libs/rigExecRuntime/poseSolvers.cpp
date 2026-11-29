@@ -3,6 +3,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "poseEvalHost.h"
 #include "poseInternal.h"
+#include "spaces.h"
 #include "rigExecMath/dualQuatMath.h"
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecMath/chainSolverKernel.h"
@@ -325,8 +326,13 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
         if (!_RrSolverType<rigExecStd::Vec3f>(type, true) ||
             lookup.object >= p.store.ribbonConstant.size())
             break;
+        const std::vector<RrVec3f> *resolved =
+            s.ribbonPointsRead >= 0
+                ? RrReadCrossDomainPoints(
+                      &p, p.file->crossDomainReads[size_t(s.ribbonPointsRead)])
+                : nullptr;
         const std::vector<RrVec3f> &points =
-            p.store.ribbonConstant[lookup.object];
+            resolved ? *resolved : p.store.ribbonConstant[lookup.object];
         auto &out =
             *static_cast<rigExecStd::RigExecArray<rigExecStd::Vec3f> *>(value);
         out.Resize(points.size());

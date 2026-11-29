@@ -682,6 +682,9 @@ table Solver {
   /// A RigExecFkChain's: per joint, its nearest namespace ancestor among
   /// its joints, -1 for none.
   joint_group_parents: [int];
+  /// A ribbon whose driver curve a point chain moves: the Points
+  /// cross_domain_reads row its driver points resolve through, else -1.
+  ribbon_points_read: int = -1;
 }
 table Constraint {
   path: uint;
