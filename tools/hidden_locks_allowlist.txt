@@ -66,7 +66,7 @@ libs/rigExec/internal/bakedOpGraph.cpp | env | TfGetenvBool("RIGEXEC_VERIFY_CHAI
 libs/rigExec/internal/bakedOpGraph.cpp | env | TfGetenvBool("RIGEXEC_VERIFY_PACKET_VERSIONS", false);
 libs/rigExec/internal/bakedOpGraph.cpp | env | B->epilogue.verify = TfGetenvBool("RIGEXEC_VERIFY_EPILOGUE_LISTS", false);
 libs/rigExec/internal/bakedOpGraph.cpp | env | TfGetenvBool("RIGEXEC_VERIFY_EXECUTION_RESET", false);
-libs/rigExec/internal/bakedOpGraph.cpp | env | TfGetenvInt("RIGEXEC_BAKED_BATCH_NODES", int(eval::kOpBatchStepNodes));
+libs/rigExec/internal/bakedOpGraph.cpp | env | TfGetenvInt("RIGEXEC_BAKED_BATCH_NODES", kDefaultBatchNodes);
 
 libs/rigExec/internal/bakedPose.cpp | token-text | TfToken value(fallback);
 libs/rigExec/internal/bakedPose.cpp | token-text | return TfToken(port);

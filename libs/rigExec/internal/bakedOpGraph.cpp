@@ -21,6 +21,9 @@
 
 namespace rigExec {
 namespace {
+
+constexpr int kDefaultBatchNodes = int(eval::kOpBatchStepNodes);
+
 bool
 IsShadowed(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
            uint32_t v)
@@ -1436,7 +1439,7 @@ RigExecBakedTranslateOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     const double grain = RigExecBakedScheduleGrainUs(
         total, RigExecBakedTranslationConcurrency(*B));
     const int batchNodes =
-        TfGetenvInt("RIGEXEC_BAKED_BATCH_NODES", int(eval::kOpBatchStepNodes));
+        TfGetenvInt("RIGEXEC_BAKED_BATCH_NODES", kDefaultBatchNodes);
     if (!RigExecTranslateOpClusters(
             &B->opGraph, costs, grain,
             RigExecBakedOpBatchGroups(*B, size_t(std::max(batchNodes, 0))),
