@@ -603,11 +603,13 @@ set_target_properties(rigExecRuntime PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # Installed names, so a mover plugin's tests can export and replay its rigs
 # the same way inside this build and against an installed SDK.
 add_library(rigExec::rigExecRuntime ALIAS rigExecRuntime)
+if (RIGEXEC_WITH_USD)
 rigexec_add_mover(ClothMover BUILTIN
     USD_ADAPTER libs/rigExec/internal/movers/clothMover.cpp
     FACTORY RigExecClothUsdAdapter
     SCHEMA libs/rigExecSchema/schema.usda
     SCHEMA_TYPE RigExecClothMover)
+endif()  # RIGEXEC_WITH_USD
 # The reserved payload root the installed manifests name; it holds no
 # generated unit at present.
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/runtime-generated")
