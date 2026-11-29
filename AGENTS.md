@@ -488,6 +488,9 @@ scripts; their defaults look for a sibling dependency install.
    OpenGL and builds only the engine targets, the tests outside the
    `if (RIGEXEC_WITH_USD)` blocks of `CMakeLists.txt` and an engine-only
    package; keep a new test outside those blocks when its links are USD-free.
+   That package installs no header that reaches `pxr/`:
+   `tools/rigexec_usd_headers.txt` lists the ones it leaves out, and
+   `tools/check_internal_includes.py` keeps the list current.
    Check it with `cmake -S . -B build-engine -G Ninja -DRIGEXEC_WITH_USD=OFF`,
    `cmake --build build-engine` and `ctest --test-dir build-engine -L usd-free`
    (CI's `engine-no-usd` job).

@@ -17,8 +17,15 @@ libs/rigExec/internal/. Two checks:
    installs exactly that list; the check fails when the list and the
    computed closure differ.
 
---write-allowlist rewrites both files from the current tree; review the
-diff like code.
+3. Engine-only headers. A package built with RIGEXEC_WITH_USD=OFF installs
+   no header that reaches a pxr/ include. tools/rigexec_usd_headers.txt
+   lists the headers of the engine libraries' directories (and the
+   installed internal headers) that do; CMake leaves exactly those out of
+   an engine-only package, and the check fails when the list and the
+   computed set differ.
+
+--write-allowlist rewrites the three files from the current tree; review
+the diff like code.
 """
 import argparse
 import os
@@ -28,6 +35,7 @@ import sys
 
 ALLOWLIST = "tools/internal_includes_allowlist.txt"
 INSTALLED = "tools/rigexec_installed_internal.txt"
+USD_HEADERS = "tools/rigexec_usd_headers.txt"
 INTERNAL = "rigExec/internal/"
 ALLOWED_PREFIXES = ("libs/rigExecBinary/", "libs/rigExecBake/", "tests/")
 SOURCE_SUFFIXES = {".h", ".cpp", ".mm", ".cc", ".hpp", ".inl"}
@@ -40,6 +48,10 @@ INSTALLED_LIBS = (
     "rigExecGpu rigExecBinary rigExecBake rigExecRuntime rigExecSampler "
     "rigExecStdTypes rigExecRigTypes rigExecBuiltins rigExecPlayback"
 ).split()
+# Header directories an engine-only package does not install at all; keep in
+# step with _rigexec_usd_header_dirs in CMakeLists.txt.
+USD_LIBS = {"rigExecScene", "rigExecAuthoring", "rigExecImaging", "rigExecGpu",
+            "rigExecBake", "rigExecSampler", "rigExecPlayback"}
 NOT_INSTALLED = {"guideBoundsInternal.h", "registryInternal.h",
                  "evaluatorTesting.h"}
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]')
@@ -130,6 +142,43 @@ def _installed_internal(root):
     return sorted(s[len(prefix):] for s in seen if s.startswith(prefix))
 
 
+def _usd_headers(root, installed_internal):
+    """Headers an engine-only package would install that reach pxr/,
+    relative to libs/."""
+    candidates = []
+    for lib in INSTALLED_LIBS:
+        if lib in USD_LIBS:
+            continue
+        for rel, path in _walk(root / "libs" / lib, root, {".h"}):
+            if path.name in NOT_INSTALLED or "/internal/" in rel:
+                continue
+            candidates.append(rel)
+    candidates += ["libs/rigExec/internal/" + h for h in installed_internal]
+    memo = {}
+
+    def reaches(rel, active):
+        if rel in memo:
+            return memo[rel]
+        if rel in active:
+            return False
+        active.add(rel)
+        found = False
+        for header in _includes(root / rel):
+            if header.startswith("pxr/"):
+                found = True
+                break
+            resolved = _resolve(root, root / rel, header)
+            if resolved and reaches(resolved, active):
+                found = True
+                break
+        active.discard(rel)
+        memo[rel] = found
+        return found
+
+    return sorted(rel[len("libs/"):] for rel in candidates
+                  if reaches(rel, set()))
+
+
 def _read_list(path):
     if not path.is_file():
         return []
@@ -137,7 +186,7 @@ def _read_list(path):
             if line.strip() and not line.startswith("#")]
 
 
-def _write(root, hits, installed):
+def _write(root, hits, installed, usd_headers):
     (root / ALLOWLIST).write_text("\n".join(
         ["# Includes of rigExec/internal/ from outside rigExec: file | header.",
          "# Each is a leak to remove; the list may only shrink.",
@@ -149,6 +198,12 @@ def _write(root, hits, installed):
          "# leak through the public headers to remove.",
          "# Regenerate with tools/check_internal_includes.py --write-allowlist.",
          ""] + installed) + "\n")
+    (root / USD_HEADERS).write_text("\n".join(
+        ["# Headers of the engine libraries' directories that reach a pxr/",
+         "# include, relative to libs/. A RIGEXEC_WITH_USD=OFF package leaves",
+         "# exactly these out. Regenerate with",
+         "# tools/check_internal_includes.py --write-allowlist.",
+         ""] + usd_headers) + "\n")
 
 
 def main():
@@ -161,9 +216,11 @@ def main():
     root = args.root
     hits = _include_hits(root)
     installed = _installed_internal(root)
+    usd_headers = _usd_headers(root, installed)
     if args.write_allowlist:
-        _write(root, hits, installed)
-        print(f"wrote {len(hits)} include(s), {len(installed)} installed header(s)")
+        _write(root, hits, installed, usd_headers)
+        print(f"wrote {len(hits)} include(s), {len(installed)} installed "
+              f"header(s), {len(usd_headers)} USD-side header(s)")
         return 0
 
     allowed = set()
@@ -185,11 +242,20 @@ def main():
         for header in sorted(set(listed) - set(installed)):
             print(f"internal/{header} is no longer reached; drop it from {INSTALLED}")
         failed = True
+    usd_listed = _read_list(root / USD_HEADERS)
+    if usd_listed != usd_headers:
+        for header in sorted(set(usd_headers) - set(usd_listed)):
+            print(f"{header} now reaches pxr/: list it in {USD_HEADERS} or "
+                  f"drop the include")
+        for header in sorted(set(usd_listed) - set(usd_headers)):
+            print(f"{header} no longer reaches pxr/; drop it from "
+                  f"{USD_HEADERS}")
+        failed = True
     if failed:
         return 1
     stale = len(allowed - hits)
     print(f"ok: {len(hits)} known include(s), {len(installed)} installed "
-          f"internal header(s)"
+          f"internal header(s), {len(usd_headers)} USD-side header(s)"
           + (f"; {stale} allowlist entr{'y' if stale == 1 else 'ies'} no longer "
              f"match (run --write-allowlist to prune)" if stale else ""))
     return 0

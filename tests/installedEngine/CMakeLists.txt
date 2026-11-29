@@ -9,6 +9,20 @@ if (rigExec_WITH_USD OR TARGET rigExec::rigExec)
 endif()
 enable_testing()
 
+# The package installs no header that reaches OpenUSD.
+get_target_property(_rigexec_includes rigExec::rigExecOpCore
+    INTERFACE_INCLUDE_DIRECTORIES)
+foreach(_dir IN LISTS _rigexec_includes)
+    file(GLOB_RECURSE _rigexec_headers "${_dir}/*.h")
+    foreach(_header IN LISTS _rigexec_headers)
+        file(STRINGS "${_header}" _pxr
+            REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"]pxr/")
+        if (_pxr)
+            message(FATAL_ERROR "${_header} includes OpenUSD: ${_pxr}")
+        endif()
+    endforeach()
+endforeach()
+
 add_executable(testRigExecInstalledBinaryHeaders
     ../testRigExecInstalledBinaryHeaders.cpp)
 target_compile_features(testRigExecInstalledBinaryHeaders PRIVATE cxx_std_17)

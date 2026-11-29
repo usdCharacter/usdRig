@@ -3546,10 +3546,26 @@ endif()  # RIGEXEC_WITH_USD
 # FILES_MATCHING still walks -- and recreates -- every subdirectory it passes
 set(_rigexec_usd_header_dirs rigExecScene rigExecAuthoring rigExecImaging
     rigExecGpu rigExecBake rigExecSampler rigExecPlayback)
+# An engine-only package leaves out every header that reaches pxr/;
+# tools/check_internal_includes.py keeps the list equal to that set.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/rigexec_usd_headers.txt")
+set(_rigexec_usd_headers)
+if (NOT RIGEXEC_WITH_USD)
+    file(STRINGS tools/rigexec_usd_headers.txt _rigexec_usd_headers
+        REGEX "^[^#]")
+endif()
 foreach(_lib rigExecGraph rigExecEvalCore rigExecScene rigExecMath rigExec rigExecSchema rigExecAuthoring rigExecImaging rigExecGpu rigExecBinary rigExecBake rigExecRuntime rigExecSampler rigExecStdTypes rigExecRigTypes rigExecBuiltins rigExecPlayback)
     if (NOT RIGEXEC_WITH_USD AND _lib IN_LIST _rigexec_usd_header_dirs)
         continue()
     endif()
+    set(_rigexec_header_excludes)
+    foreach(_header IN LISTS _rigexec_usd_headers)
+        if (_header MATCHES "^${_lib}/(.*)$")
+            string(REPLACE "." "\\." _escaped "${CMAKE_MATCH_1}")
+            list(APPEND _rigexec_header_excludes REGEX "/${_lib}/${_escaped}$" EXCLUDE)
+        endif()
+    endforeach()
     install(DIRECTORY "libs/${_lib}/"
         DESTINATION "${RIGEXEC_INSTALL_INCLUDEDIR}/${_lib}"
         FILES_MATCHING
@@ -3559,6 +3575,7 @@ foreach(_lib rigExecGraph rigExecEvalCore rigExecScene rigExecMath rigExec rigEx
             PATTERN "registryInternal.h" EXCLUDE
             PATTERN "evaluatorTesting.h" EXCLUDE
             PATTERN "internal" EXCLUDE
+            ${_rigexec_header_excludes}
             PATTERN "*.h")
 endforeach()
 # rigExec installs api/ only, plus the internal headers that installed
@@ -3569,6 +3586,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 file(STRINGS tools/rigexec_installed_internal.txt _rigexec_installed_internal
     REGEX "^[^#]")
 foreach(_header IN LISTS _rigexec_installed_internal)
+    if ("rigExec/internal/${_header}" IN_LIST _rigexec_usd_headers)
+        continue()
+    endif()
     get_filename_component(_dir "${_header}" DIRECTORY)
     install(FILES "libs/rigExec/internal/${_header}"
         DESTINATION "${RIGEXEC_INSTALL_INCLUDEDIR}/rigExec/internal/${_dir}")

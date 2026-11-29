@@ -1,0 +1,43 @@
+# Headers of the engine libraries' directories that reach a pxr/
+# include, relative to libs/. A RIGEXEC_WITH_USD=OFF package leaves
+# exactly these out. Regenerate with
+# tools/check_internal_includes.py --write-allowlist.
+
+rigExec/api/bakedProgram.h
+rigExec/api/evaluationObserver.h
+rigExec/api/frameCache.h
+rigExec/api/frameReader.h
+rigExec/api/frozenContext.h
+rigExec/api/goldenPose.h
+rigExec/api/goldenSuite.h
+rigExec/api/moverRegistry.h
+rigExec/api/poseFrameReader.h
+rigExec/api/programView.h
+rigExec/api/rigEvaluator.h
+rigExec/api/sceneDispatch.h
+rigExec/api/types.h
+rigExec/internal/gpuDeformTranslation.h
+rigExec/internal/moverGraphCaches.h
+rigExec/internal/moverGraphTypes.h
+rigExec/internal/moverPacket.h
+rigExec/internal/oracleInputs.h
+rigExec/internal/outputAffectedIndex.h
+rigExec/internal/pathText.h
+rigExec/internal/scalarReferenceAdapter.h
+rigExec/internal/solverKernels.h
+rigExec/internal/taskListCache.h
+rigExec/internal/valueAddress.h
+rigExec/internal/weightPackets.h
+rigExec/internal/weightReference.h
+rigExecMath/affineFrameKernels.h
+rigExecMath/dualQuat.h
+rigExecMath/geometryKernels.h
+rigExecMath/pointFrame.h
+rigExecMath/propertyMath.h
+rigExecMath/rbf.h
+rigExecMath/simdKernels.h
+rigExecMath/singleChainIk.h
+rigExecMath/solvers.h
+rigExecMath/splineIk.h
+rigExecMath/weightFields.h
+rigExecSchema/schemaTokens.h
