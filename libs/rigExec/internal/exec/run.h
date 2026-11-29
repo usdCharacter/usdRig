@@ -24,16 +24,8 @@ namespace rigExec {
 struct RigExecPublishedArena {
     std::atomic<uint32_t> pins{0};
     uint64_t generation = 0;
-    const RigExecTypeDesc *desc = nullptr;
     RigExecAlignedBuffer storage;
-
-    RigExecPublishedArena() = default;
-    RigExecPublishedArena(const RigExecPublishedArena &) = delete;
-    RigExecPublishedArena &operator=(const RigExecPublishedArena &) = delete;
-    ~RigExecPublishedArena();
 };
-
-enum class RigExecArenaHold : uint8_t { Own, Borrowed, Retired };
 
 struct RigExecPublishedPool {
     uint32_t slot = kRigExecInvalidIndex;
@@ -42,8 +34,7 @@ struct RigExecPublishedPool {
     size_t reserved = 0;
     bool invalid = false;
     bool written = false;
-    std::vector<std::shared_ptr<RigExecPublishedArena>> arenas;
-    std::vector<RigExecArenaHold> holds;
+    std::vector<std::unique_ptr<RigExecPublishedArena>> arenas;
 };
 
 /// A run's published arenas; views keep it alive, so it may outlive the

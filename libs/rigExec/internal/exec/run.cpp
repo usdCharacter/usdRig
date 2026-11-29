@@ -65,33 +65,28 @@ Scaled(size_t elements, size_t count)
 
 } // namespace
 
-RigExecPublishedArena::~RigExecPublishedArena()
-{
-    if (desc && desc->destroy)
-        desc->destroy(storage.Data());
-}
-
 RigExecPublishedSet::~RigExecPublishedSet()
 {
-    for (const RigExecPublishedPool &pool : pools)
-        for (size_t i = 0; i < pool.arenas.size(); ++i)
-            if (pool.holds[i] == RigExecArenaHold::Borrowed)
-                pool.arenas[i]->pins.fetch_sub(1, std::memory_order_release);
+    for (const RigExecPublishedPool &pool : pools) {
+        const RigExecTypeDesc &t = TypeOf(pool.type);
+        if (!t.destroy)
+            continue;
+        for (const std::unique_ptr<RigExecPublishedArena> &arena : pool.arenas)
+            t.destroy(arena->storage.Data());
+    }
 }
 
 RigExecPublishedArena &
 RigExecPublishedSet::Add(RigExecPublishedPool &pool)
 {
     const RigExecTypeDesc &t = TypeOf(pool.type);
-    auto arena = std::make_shared<RigExecPublishedArena>();
+    auto arena = std::make_unique<RigExecPublishedArena>();
     arena->storage.Allocate(t.size);
     if (t.construct)
         t.construct(arena->storage.Data());
-    arena->desc = &t;
     if (t.reserve && pool.reserved)
         t.reserve(arena->storage.Data(), pool.reserved);
     pool.arenas.push_back(std::move(arena));
-    pool.holds.push_back(RigExecArenaHold::Own);
     return *pool.arenas.back();
 }
 
@@ -410,9 +405,8 @@ RigExecRun::_Reserve(uint32_t slot, size_t count)
     } else if (place.arena == RigExecArenaKind::Published) {
         RigExecPublishedPool &pool = published->pools[place.arenaIndex];
         pool.reserved = count;
-        for (size_t i = 0; i < pool.arenas.size(); ++i)
-            if (pool.holds[i] == RigExecArenaHold::Own)
-                t.reserve(pool.arenas[i]->storage.Data(), count);
+        for (const std::unique_ptr<RigExecPublishedArena> &arena : pool.arenas)
+            t.reserve(arena->storage.Data(), count);
     }
 }
 
@@ -517,12 +511,11 @@ void
 RigExecRun::_PreparePool(RigExecPublishedPool &pool, bool carry)
 {
     const uint32_t previous = pool.current;
-    if (pool.holds[previous] == RigExecArenaHold::Own &&
-        pool.arenas[previous]->pins.load(std::memory_order_acquire) == 0)
+    if (pool.arenas[previous]->pins.load(std::memory_order_acquire) == 0)
         return;
     uint32_t next = kRigExecInvalidIndex;
     for (uint32_t i = 0; i < pool.arenas.size(); ++i) {
-        if (i != pool.current && pool.holds[i] == RigExecArenaHold::Own &&
+        if (i != pool.current &&
             pool.arenas[i]->pins.load(std::memory_order_acquire) == 0) {
             next = i;
             break;
@@ -540,10 +533,6 @@ RigExecRun::_PreparePool(RigExecPublishedPool &pool, bool carry)
             t.copy(to, from);
         else
             std::memcpy(to, from, t.size);
-    }
-    if (pool.holds[previous] == RigExecArenaHold::Borrowed) {
-        pool.holds[previous] = RigExecArenaHold::Retired;
-        pool.arenas[previous]->pins.fetch_sub(1, std::memory_order_release);
     }
     pool.current = next;
     _Point(pool.slot, pool.arenas[next]->storage.Data());
@@ -571,20 +560,20 @@ void
 RigExecRun::TrimPublished()
 {
     for (RigExecPublishedPool &pool : published->pools) {
+        const RigExecTypeDesc &t = TypeOf(pool.type);
         bool spare = false;
         for (uint32_t i = 0; i < pool.arenas.size();) {
             const bool held =
                 i == pool.current ||
-                pool.holds[i] == RigExecArenaHold::Borrowed ||
                 pool.arenas[i]->pins.load(std::memory_order_acquire) != 0;
-            const bool own = pool.holds[i] == RigExecArenaHold::Own;
-            if (held || (own && !spare)) {
+            if (held || !spare) {
                 spare = spare || !held;
                 ++i;
                 continue;
             }
+            if (t.destroy)
+                t.destroy(pool.arenas[i]->storage.Data());
             pool.arenas.erase(pool.arenas.begin() + i);
-            pool.holds.erase(pool.holds.begin() + i);
             if (pool.current > i)
                 --pool.current;
         }
@@ -1943,19 +1932,15 @@ RigExecRun::CopyFrom(const RigExecRun &source)
     for (size_t i = 0; i < published->pools.size(); ++i) {
         const RigExecPublishedPool &from = source.published->pools[i];
         RigExecPublishedPool &pool = published->pools[i];
-        if (pool.holds[pool.current] == RigExecArenaHold::Borrowed) {
-            pool.holds[pool.current] = RigExecArenaHold::Retired;
-            pool.arenas[pool.current]->pins.fetch_sub(
-                1, std::memory_order_release);
-        }
-        const std::shared_ptr<RigExecPublishedArena> &value =
-            from.arenas[from.current];
-        value->pins.fetch_add(1, std::memory_order_relaxed);
-        pool.current = uint32_t(pool.arenas.size());
-        pool.arenas.push_back(value);
-        pool.holds.push_back(RigExecArenaHold::Borrowed);
+        const RigExecTypeDesc &t = TypeOf(pool.type);
+        RigExecPublishedArena &to = *pool.arenas[pool.current];
+        const RigExecPublishedArena &value = *from.arenas[from.current];
+        if (t.copy)
+            t.copy(to.storage.Data(), value.storage.Data());
+        else
+            std::memcpy(to.storage.Data(), value.storage.Data(), t.size);
+        to.generation = value.generation;
         pool.invalid = from.invalid;
-        _Point(pool.slot, value->storage.Data());
     }
     for (size_t slot = 0; slot < groupStore.size(); ++slot) {
         const std::vector<RigExecAlignedBuffer> &from = source.groupStore[slot];
