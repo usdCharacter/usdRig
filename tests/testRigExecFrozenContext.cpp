@@ -10860,6 +10860,293 @@ def RigExecRoot "Rig" {
     }
 }
 
+// A mesh whose only mover is set aside keeps its derived normals and
+// extent: its chain has no revision, so the chain's tail samples the base
+// (ChainInput to ChainBase) and the derived targets follow the base through
+// a time change and an authored edit, native and frozen alike, and the
+// runtime's when the bake takes the rig. The mover reads the frames of a
+// Ribbon the cross-domain cycle excludes.
+void
+TestARevisionLessChainSamplesItsBase(const std::string &examplesDir)
+{
+    const UsdStageRefPtr stage = UsdStage::Open(
+        examplesDir + "/../tests/fixtures/oneloop_cross_cycle.usda");
+    CHECK(stage);
+    if (!stage)
+        return;
+    stage->SetEditTarget(stage->GetSessionLayer());
+    const SdfPath rig("/S9Asset/Rig");
+    const SdfPath sheet("/S9Asset/Geom/Sheet");
+    const SdfPath strip = sheet.AppendProperty(TfToken("points"));
+    const SdfPath normalsPath = sheet.AppendProperty(TfToken("normals"));
+    const SdfPath extentPath = sheet.AppendProperty(TfToken("extent"));
+    const VtVec3fArray flat{GfVec3f(0, 0, 0), GfVec3f(1, 0, 0),
+                            GfVec3f(0, 1, 0), GfVec3f(1, 1, 0)};
+    VtVec3fArray bent = flat;
+    bent[2][2] = -0.1f;
+    bent[3][2] = 0.3f;
+    const UsdPrim mesh = stage->DefinePrim(sheet, TfToken("Mesh"));
+    CHECK(mesh.CreateAttribute(TfToken("faceVertexCounts"),
+                               SdfValueTypeNames->IntArray)
+              .Set(VtIntArray{4}));
+    CHECK(mesh.CreateAttribute(TfToken("faceVertexIndices"),
+                               SdfValueTypeNames->IntArray)
+              .Set(VtIntArray{0, 1, 3, 2}));
+    const UsdAttribute points = mesh.CreateAttribute(
+        TfToken("points"), SdfValueTypeNames->Point3fArray);
+    CHECK(points.Set(flat));
+    CHECK(points.Set(flat, UsdTimeCode(1)));
+    CHECK(points.Set(bent, UsdTimeCode(3)));
+    const UsdAttribute normals = mesh.CreateAttribute(
+        TfToken("normals"), SdfValueTypeNames->Normal3fArray);
+    CHECK(normals.Set(VtVec3fArray(4, GfVec3f(0, 0, 1))));
+    CHECK(normals.SetMetadata(UsdGeomTokens->interpolation,
+                              UsdGeomTokens->vertex));
+    CHECK(
+        mesh.CreateAttribute(TfToken("extent"), SdfValueTypeNames->Float3Array)
+            .Set(VtVec3fArray{GfVec3f(0, 0, 0), GfVec3f(1, 1, 0)}));
+    const UsdAttribute st = mesh.CreateAttribute(
+        TfToken("primvars:st"), SdfValueTypeNames->TexCoord2fArray);
+    CHECK(st.Set(VtVec2fArray{GfVec2f(0, 0), GfVec2f(0, 1), GfVec2f(1, 0),
+                              GfVec2f(1, 1)}));
+    CHECK(st.SetMetadata(UsdGeomTokens->interpolation, UsdGeomTokens->vertex));
+    const SdfPath wrapPath("/S9Asset/Rig/Geometry/SheetWrap");
+    const UsdPrim wrap =
+        stage->DefinePrim(wrapPath, TfToken("RigExecCurveMover"));
+    CHECK(wrap.AddAppliedSchema(TfToken("RigExecMoverAPI")));
+    CHECK(
+        wrap.CreateRelationship(TfToken("rigExec:moves")).SetTargets({strip}));
+    CHECK(wrap.CreateRelationship(TfToken("rigExec:driverCurve"))
+              .SetTargets({SdfPath("/S9Asset/Geom/Curve")}));
+    CHECK(wrap.CreateRelationship(TfToken("rigExec:driverFrames"))
+              .SetTargets({SdfPath("/S9Asset/Rig/Solvers/Ribbon")}));
+    CHECK(wrap.CreateRelationship(TfToken("rigExec:bindCoordinates"))
+              .SetTargets({sheet.AppendProperty(TfToken("primvars:st"))}));
+    CHECK(wrap.CreateAttribute(TfToken("rigExec:mode"),
+                               SdfValueTypeNames->Token, false,
+                               SdfVariabilityUniform)
+              .Set(TfToken("ribbon")));
+
+    RigExecRigEvaluator evaluator(stage, rig);
+    std::vector<std::string> errors;
+    CHECK(evaluator.Compile(&errors));
+    if (!evaluator.GetBakedProgram())
+        return;
+
+    // The tail of the strip's chain and its derived op nodes.
+    struct Steps {
+        size_t tail = SIZE_MAX;
+        std::vector<size_t> derived;
+    };
+    const auto findSteps = [&]() {
+        Steps found;
+        const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+        int chain = -1;
+        for (size_t c = 0; c < B.chains.size(); ++c)
+            if (B.chains[c].target == strip)
+                chain = int(c);
+        CHECK(chain >= 0);
+        if (chain < 0)
+            return found;
+        CHECK(B.chains[size_t(chain)].revisions.empty());
+        CHECK(B.chains[size_t(chain)].derived.size() == 2);
+        for (size_t s = 0; s < B.steps.size(); ++s) {
+            const RigExecBakedStep &step = B.steps[s];
+            if (step.kind == RigExecBakedStepKind::OpChainTail &&
+                step.object == chain) {
+                found.tail = s;
+                const auto names =
+                    [&](const std::vector<RigExecBakedSlotRange> &ranges,
+                        RigExecBakedSlotDomain domain) {
+                        return std::any_of(
+                            ranges.begin(), ranges.end(),
+                            [&](const RigExecBakedSlotRange &range) {
+                                return range.domain == domain &&
+                                       range.begin <= uint32_t(chain) &&
+                                       uint32_t(chain) < range.end;
+                            });
+                    };
+                CHECK(names(step.reads, RigExecBakedSlotDomain::ChainInput));
+                CHECK(names(step.writes, RigExecBakedSlotDomain::ChainBase));
+            }
+            const int d = RigExecBakedDerivedOf(B, step);
+            if (d >= 0 && size_t(d) < B.derivedIndex.size() &&
+                B.derivedIndex[size_t(d)].first == chain)
+                found.derived.push_back(s);
+        }
+        CHECK(found.tail != SIZE_MAX);
+        CHECK(found.derived.size() == 2);
+        return found;
+    };
+    const auto ranAll = [](const Steps &steps,
+                           const std::vector<RigExecOpTraceEntry> &trace) {
+        std::set<size_t> ran;
+        for (const RigExecOpTraceEntry &entry : trace)
+            ran.insert(entry.step);
+        bool all = ran.count(steps.tail) != 0;
+        for (const size_t s : steps.derived)
+            all = all && ran.count(s) != 0;
+        return all;
+    };
+    const auto value = [](const RigExecRigPose &pose, const SdfPath &path) {
+        const auto found = pose.movedProperties.find(path);
+        return found == pose.movedProperties.end() ||
+                       !found->second.IsHolding<VtVec3fArray>()
+                   ? VtVec3fArray()
+                   : found->second.UncheckedGet<VtVec3fArray>();
+    };
+    const auto checkExtent = [&](const RigExecRigPose &pose,
+                                 const VtVec3fArray &base, const char *what) {
+        GfVec3f lo(std::numeric_limits<float>::max()), hi(-lo);
+        for (const GfVec3f &p : base)
+            for (int axis = 0; axis < 3; ++axis) {
+                lo[axis] = std::min(lo[axis], p[axis]);
+                hi[axis] = std::max(hi[axis], p[axis]);
+            }
+        const VtVec3fArray extent = value(pose, extentPath);
+        const bool same =
+            extent.size() == 2 && extent[0] == lo && extent[1] == hi;
+        if (!same)
+            std::printf("FAIL revision-less chain %s: extent does not bound "
+                        "the base\n",
+                        what);
+        CHECK(same);
+    };
+
+    std::string error;
+    std::unique_ptr<RigExecRuntimeReader> reader;
+    RigExecInputSampler sampler;
+    bool baked = false;
+    const auto bake = [&]() {
+        baked = true;
+        RigExecBakeOpts options;
+        options.time = 1;
+        RigExecBakeResult result;
+        if (RigExecBakeToBinary(evaluator, options, &result, &error))
+            reader = RigExecRuntimeReader::Open(result.bytes.data(),
+                                                result.bytes.size(), &error);
+        if (!reader || !sampler.Bind(stage, *reader, &error)) {
+            std::printf("revision-less chain: runtime refused: %s\n",
+                        error.c_str());
+            reader.reset();
+        }
+    };
+    const auto checkRuntime = [&](double frame, const RigExecRigPose &live) {
+        if (!baked)
+            bake();
+        if (!reader)
+            return;
+        CHECK(sampler.Apply(UsdTimeCode(frame), reader.get(), &error));
+        CHECK(reader->Execute(&error));
+        size_t seen = 0;
+        for (const auto &output : reader->GetPoints()) {
+            const SdfPath path(output.path);
+            if (path != normalsPath && path != extentPath)
+                continue;
+            ++seen;
+            const VtVec3fArray want = value(live, path);
+            CHECK(want.size() == output.points.size());
+            for (size_t k = 0; k < std::min(want.size(), output.points.size());
+                 ++k)
+                for (int axis = 0; axis < 3; ++axis)
+                    CHECK(want[k][axis] == output.points[k][axis]);
+        }
+        CHECK(seen == 2);
+    };
+
+    const auto freeze = [&]() {
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+        if (!frozen)
+            std::printf("revision-less chain freeze: %s\n", error.c_str());
+        return frozen;
+    };
+    std::shared_ptr<const RigExecFrozenProgram> frozen;
+    std::unique_ptr<RigExecFrozenWorkspace> workspace;
+    auto frozenSignature = evaluator.GetCompiledRigSignature();
+    const auto run = [&](double frame, const VtVec3fArray &base,
+                         const char *what) {
+        const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
+        CHECK(live.valid);
+        const Steps steps = findSteps();
+        const bool nativeRan =
+            ranAll(steps, RigExecBakedLastRunTrace(
+                              rigExec::RigExecBakedProgramAccess::StepGraph(
+                                  *evaluator.GetBakedProgram())));
+        // A recompiled rig is frozen again; otherwise the workspace keeps
+        // its last job's state.
+        const bool fresh =
+            !frozen || frozenSignature != evaluator.GetCompiledRigSignature();
+        if (fresh) {
+            frozenSignature = evaluator.GetCompiledRigSignature();
+            frozen = freeze();
+            workspace = frozen ? RigExecCreateFrozenWorkspace(frozen) : nullptr;
+        }
+        CHECK(workspace);
+        if (!workspace)
+            return live;
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame), {},
+                                       &inputs, &error));
+        RigExecFrozenEvalContext context;
+        context.frozen = frozen.get();
+        context.workspace = workspace.get();
+        context.compiledRigSignature = evaluator.GetCompiledRigSignature();
+        context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
+        context.varyingInputCount = inputs.values.size();
+        RigExecFrozenRunReport report;
+        const RigExecRigPose warmed = RigExecEvaluateFrozen(
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &report);
+        CHECK(report.ran && warmed.valid);
+        // The sheet's outputs only: the cycle's own members are not this
+        // test's subject.
+        for (const SdfPath &path : {normalsPath, extentPath}) {
+            const VtVec3fArray want = value(live, path),
+                               got = value(warmed, path);
+            const bool same = !want.empty() && want.size() == got.size() &&
+                              std::memcmp(want.cdata(), got.cdata(),
+                                          want.size() * sizeof(GfVec3f)) == 0;
+            if (!same)
+                std::printf("FAIL revision-less chain %s: frozen %s differs\n",
+                            what, path.GetText());
+            CHECK(same);
+        }
+        // A fresh freeze clones the state the live run just left.
+        const bool frozenRan = fresh || ranAll(steps, report.region);
+        if (!nativeRan || !frozenRan)
+            std::printf("FAIL revision-less chain %s: tail and derived ran "
+                        "native %d frozen %d\n",
+                        what, int(nativeRan), int(frozenRan));
+        CHECK(nativeRan && frozenRan);
+        checkExtent(live, base, what);
+        checkRuntime(frame, live);
+        return live;
+    };
+
+    const RigExecRigPose atFlat = run(1, flat, "flat base");
+    const VtVec3fArray flatNormals = value(atFlat, normalsPath);
+    CHECK(flatNormals.size() == flat.size());
+    for (const GfVec3f &n : flatNormals)
+        CHECK(GfIsClose(n, GfVec3f(0, 0, 1), 1e-6));
+    VtVec3fArray halfway;
+    CHECK(points.Get(&halfway, UsdTimeCode(2)));
+    const RigExecRigPose atHalf = run(2, halfway, "time change");
+    CHECK(value(atHalf, normalsPath) != flatNormals);
+    const RigExecRigPose atBent = run(3, bent, "bent base");
+    CHECK(value(atBent, normalsPath) != value(atHalf, normalsPath));
+
+    // An authored edit of the base at the same time.
+    VtVec3fArray edited = bent;
+    for (GfVec3f &p : edited)
+        p[0] *= 2.0f;
+    CHECK(points.Set(edited, UsdTimeCode(3)));
+    const RigExecRigPose atEdit = run(3, edited, "authored edit");
+    CHECK(value(atEdit, extentPath) != value(atBent, extentPath));
+    CHECK(value(atEdit, normalsPath) != value(atBent, normalsPath));
+}
+
 int
 main(int argc, char **argv)
 {
@@ -10920,6 +11207,7 @@ main(int argc, char **argv)
         TestFrozenAssemblesFromLeaves(argv[1]);
         TestSurfaceDrapeWarmsBitIdentical(argv[1]);
         TestRibbonSpineWarmsBitIdentical(argv[1]);
+        TestARevisionLessChainSamplesItsBase(argv[1]);
         TestArmRigWarmsBitIdentical(argv[1]);
         TestReadPhasesWarmBitIdentical(argv[1]);
         TestPointFinalAvailabilitySurvivesRetainedJobs(argv[1]);
