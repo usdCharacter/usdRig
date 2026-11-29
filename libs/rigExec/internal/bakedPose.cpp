@@ -3558,20 +3558,6 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
         number(B.weightObjects[w].fieldLeaves,
                {RigExecBakedPathLeafOwner::WeightField, uint32_t(w), 0, 0});
     }
-    // The SkinTopology ops' layout leaves, chain by chain.
-    for (size_t c = 0; c < B.chains.size(); ++c) {
-        RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
-        for (size_t r = 0; r < chain.revisions.size(); ++r) {
-            number(chain.revisions[r].layoutLeaves,
-                   {RigExecBakedPathLeafOwner::RevisionLayout, uint32_t(c),
-                    uint32_t(r), 0});
-        }
-        for (size_t d = 0; d < chain.derived.size(); ++d) {
-            number(chain.derived[d].revision.layoutLeaves,
-                   {RigExecBakedPathLeafOwner::DerivedLayout, uint32_t(c),
-                    uint32_t(d), 0});
-        }
-    }
     B.providerLeafEditSerial.assign(B.providerLeaves.decl.keys.size(), 0);
     number(B.providerLeaves, {RigExecBakedPathLeafOwner::Provider, 0, 0, 0});
     const auto declareExact = [&](const RigExecBakedPathLeaves &leaves,
@@ -3721,12 +3707,6 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
             declareExact(B.chains[size_t(at.first)]
                              .derived[size_t(at.second)]
                              .revision.leaves,
-                         &step);
-        } else if (step.kind == RigExecBakedStepKind::SkinTopology) {
-            const auto &at = B.revisionIndex[size_t(step.object)];
-            declareExact(B.chains[size_t(at.first)]
-                             .revisions[size_t(at.second)]
-                             .layoutLeaves,
                          &step);
         } else if (RigExecBakedIdentityOf(B, step).kind ==
                    RigExecBakedStepKind::WeightPacket)

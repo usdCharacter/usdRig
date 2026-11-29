@@ -151,7 +151,7 @@ struct _Lister {
     }
 
     // One chain revision or derived target: its assembly's arrays as rows,
-    // its dense blend samples' points, and a fixed main skin's layout.
+    // and its dense blend samples' points.
     bool Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
                   uint32_t chain, uint32_t index, bool derived,
                   std::string *error) const
@@ -180,7 +180,6 @@ struct _Lister {
                 }
             }
         }
-        const bool fixed = !derived && revision.skinTopologyFixed;
         const int transformDrivers = revision.binding.driverTransformCount;
         for (size_t k = 0; k < decl.keys.size(); ++k) {
             const RigExecRevisionLeafKey &key = decl.keys[k];
@@ -293,27 +292,6 @@ struct _Lister {
                 read.channel = uint32_t(ch);
                 read.sample = uint32_t(s);
                 reads->push_back(std::move(read));
-            }
-        }
-        if (fixed && revision.op == RigExecRevisionOp::Skin) {
-            const RigExecRevisionLeafDecl &layout = revision.layoutLeaves.decl;
-            const int indices = layout.Role(Role::JointIndices);
-            const int weights = layout.Role(Role::JointWeights);
-            RigExecBakeArrayRead first, second;
-            // Both arrays or neither: the layout is rebuilt from the pair.
-            if (indices >= 0 && weights >= 0 &&
-                Hops(layout.keys[size_t(indices)], fb::InputTag::IntArray,
-                     &first) &&
-                Hops(layout.keys[size_t(weights)], fb::InputTag::FloatArray,
-                     &second) &&
-                first.hops.size() == 1 && second.hops.size() == 1) {
-                for (RigExecBakeArrayRead *read : {&first, &second}) {
-                    read->consumer = Consumer::Layout;
-                    read->chain = chain;
-                    read->revision = index;
-                    read->indices = read == &first;
-                    reads->push_back(std::move(*read));
-                }
             }
         }
         return true;

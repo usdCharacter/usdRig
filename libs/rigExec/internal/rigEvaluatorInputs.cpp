@@ -370,7 +370,6 @@ RigExecRigEvaluator::_ClearValueCachesWholesale(bool avarValuesOnly)
     // Dropped as answers and kept as candidates (see the caches' Clear), so
     // a re-read that finds the same arrays keeps the same pointer.
     _skinTopologies.Clear();
-    _rigState.skinTopologyObservationPending = true;
     _blendSampleShapes.Clear();
     _rigState.skinLayoutInputsValid = false;
 }
@@ -451,14 +450,10 @@ RigExecRigEvaluator::_ClearValueCaches(const UsdNotice::ObjectsChanged &notice,
     // connections, a resync of it or above it) drops both, and any other
     // notice drops neither. Never keyed on "the notice names a mesh": the
     // layout attributes live on the mover prim and are reached through
-    // connections. The set is resolved here when it is not standing, off the
-    // stage as the notice left it: a layout attribute itself is a member
-    // whatever its connections say, and a connection edit is a notice on the
-    // member that carries it.
-    if (_rigState.skinLayoutInputsValid || GetSkinTopologyCacheSize() > 0) {
-        if (!_rigState.skinLayoutInputsValid) {
-            _ResolveSkinLayoutInputs();
-        }
+    // connections. A layout attribute itself is a member whatever its
+    // connections say, and a connection edit is a notice on the member that
+    // carries it.
+    if (_rigState.skinLayoutInputsValid) {
         bool hit = std::any_of(
             _skinLayoutInputs.begin(), _skinLayoutInputs.end(),
             [&reach](const SdfPath &member) { return reach.Reaches(member); });
@@ -473,7 +468,6 @@ RigExecRigEvaluator::_ClearValueCaches(const UsdNotice::ObjectsChanged &notice,
         }
         if (hit) {
             _skinTopologies.Clear();
-            _rigState.skinTopologyObservationPending = true;
             _rigState.skinLayoutInputsValid = false;
         }
     }
@@ -566,7 +560,6 @@ RigExecRigEvaluator::SetInteractiveOverrides(
     // the deformation.
     if (touchesLayout) {
         _skinTopologies.Clear();
-        _rigState.skinTopologyObservationPending = true;
     }
     // The same rule for the blend sample shapes, which are the other cache a
     // drag must not pay to rebuild: see _OverridesReachBlendShapes.
@@ -598,7 +591,6 @@ RigExecRigEvaluator::ClearInteractiveOverrides()
     // there is nothing of the drag's in it to forget.
     if (touchesLayout) {
         _skinTopologies.Clear();
-        _rigState.skinTopologyObservationPending = true;
     }
     // The same rule for the blend sample shapes, which are the other cache a
     // drag must not pay to rebuild: see _OverridesReachBlendShapes.
@@ -759,7 +751,6 @@ RigExecRigEvaluator::_SetUpstreamAdmitted(
     }
     if (_OverridesReachSkinLayout(moved)) {
         _skinTopologies.Clear();
-        _rigState.skinTopologyObservationPending = true;
     }
     if (_OverridesReachBlendShapes(moved)) {
         _blendSampleShapes.Clear();

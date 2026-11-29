@@ -2704,8 +2704,6 @@ TestVerifierComparesExactSkinTopologyContent()
     topology->influenceCount = 2;
     topology->validated = true;
     const auto bind = [&](const std::shared_ptr<RigExecSkinTopology> &value) {
-        revision.layoutHandle = value;
-        revision.layoutCandidate = value;
         revision.parameters.skinTopology = value;
         revision.lastParameters.skinTopology = value;
     };
@@ -2755,9 +2753,6 @@ void
 TestFrozenSparseRawLayoutDigest()
 {
     RigExecFrameInputs inputs;
-    // The fixed SkinTopology prefix remains present even for non-Skin owners.
-    inputs.layoutLeaves.resize(1);
-    inputs.layoutSourcePaths.resize(1);
     inputs.layoutSourcePaths.push_back(
         {SdfPath("/Shape.offsets"), SdfPath("/Shape.pointIndices")});
     inputs.layoutLeaves.push_back(
@@ -2770,22 +2765,22 @@ TestFrozenSparseRawLayoutDigest()
     retained.inputs = held;
     CHECK(RigExecFrozenControlDigest(held, &exact) == initial && exact);
     CHECK(RigExecChangedControls(retained, held, {}).empty());
-    inputs.layoutLeaves[1][0] = VtValue(VtVec3fArray{GfVec3f(1, 0.0f, 0)});
+    inputs.layoutLeaves[0][0] = VtValue(VtVec3fArray{GfVec3f(1, 0.0f, 0)});
     CHECK(RigExecFrozenControlDigest(inputs, &exact) != initial && exact);
     CHECK(RigExecChangedControls(retained, inputs, {}) ==
           std::vector<RigExecControlId>{
               RigExecControlIdForPath(SdfPath("/Shape.offsets"))});
     inputs = held;
-    inputs.layoutLeaves[1][1] = VtValue(VtIntArray{1});
+    inputs.layoutLeaves[0][1] = VtValue(VtIntArray{1});
     CHECK(RigExecFrozenControlDigest(inputs, &exact) != initial && exact);
     CHECK(RigExecChangedControls(retained, inputs, {}) ==
           std::vector<RigExecControlId>{
               RigExecControlIdForPath(SdfPath("/Shape.pointIndices"))});
     inputs = held;
-    inputs.layoutLeaves[1][0] = VtValue(VtVec3fArray());
+    inputs.layoutLeaves[0][0] = VtValue(VtVec3fArray());
     CHECK(RigExecFrozenControlDigest(inputs, &exact) != initial && exact);
     inputs = held;
-    inputs.layoutSourcePaths[1].pop_back();
+    inputs.layoutSourcePaths[0].pop_back();
     RigExecFrozenControlDigest(inputs, &exact);
     CHECK(!exact);
 }
@@ -2804,7 +2799,6 @@ TestVerifierRestoresAdoptedLayoutsAndBlendCaches()
     topology->pointCount = 1;
     topology->influenceCount = 1;
     topology->validated = true;
-    revision.layoutHandle = revision.layoutCandidate = topology;
     revision.topology = revision.partitionTopology = topology;
     revision.topologyResolved = true;
     revision.blendChannels.resize(1);
@@ -2837,7 +2831,6 @@ TestVerifierRestoresAdoptedLayoutsAndBlendCaches()
     shadow.Restore(&B);
     CHECK(revision.topology == topology);
     CHECK(revision.partitionTopology == topology);
-    CHECK(revision.topology == revision.layoutHandle);
     CHECK(revision.topologyResolved);
     CHECK(sample.layout == layout);
     CHECK(sample.lastPoints == std::vector<GfVec3f>{GfVec3f(2, 0, 0)});

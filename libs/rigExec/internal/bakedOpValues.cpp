@@ -549,22 +549,6 @@ Revision(const RigExecBakedProgramImpl &B, uint32_t slot)
         return nullptr;
     return &chain.revisions[size_t(index.second)];
 }
-const RigExecBakedProgramImpl::GeomRevision *
-LayoutRevision(const RigExecBakedProgramImpl &B, uint32_t slot)
-{
-    if (slot < B.revisionIndex.size())
-        return Revision(B, slot);
-    const size_t d = size_t(slot) - B.revisionIndex.size();
-    if (d >= B.derivedIndex.size())
-        return nullptr;
-    const auto index = B.derivedIndex[d];
-    if (index.first < 0 || size_t(index.first) >= B.chains.size())
-        return nullptr;
-    const auto &chain = B.chains[size_t(index.first)];
-    if (index.second < 0 || size_t(index.second) >= chain.derived.size())
-        return nullptr;
-    return &chain.derived[size_t(index.second)].revision;
-}
 void
 Invalid(std::string *out, RigExecBakedSlotDomain domain, uint32_t slot)
 {
@@ -666,11 +650,10 @@ ComputedCount(const RigExecGroupState<GfVec3f> &g)
                ? g.own[size_t(g.ownComputed)]->size()
                : 0;
 }
-// Put's packet bytes with three arrays keyed by the content versions their
+// Put's packet bytes with two arrays keyed by the content versions their
 // writers keep instead: a range-chain blend's deltas (deltasVersion, moved
-// exactly when their bytes do), a Range lattice's held rest (the chain base
-// version it is a copy of) and the compiled rig layout the SkinTopology op built
-// (layoutSerial, which names the immutable `layoutCandidate`).
+// exactly when their bytes do) and a Range lattice's held rest (the chain base
+// version it is a copy of).
 // RigExecBakedPacketContentKey keys the bytes.
 void
 PutPacket(std::string *out, const RigExecBakedProgramImpl::GeomRevision &r)
@@ -717,15 +700,8 @@ PutPacket(std::string *out, const RigExecBakedProgramImpl::GeomRevision &r)
     Put(out, v.skinElementSize);
     Put(out, v.skinningMethod);
     Put(out, bool(v.skinTopology));
-    if (v.skinTopology) {
-        if (v.skinTopology == r.layoutCandidate) {
-            Put(out, uint8_t(1));
-            Put(out, r.layoutSerial);
-        } else {
-            Put(out, uint8_t(0));
-            Put(out, *v.skinTopology);
-        }
-    }
+    if (v.skinTopology)
+        Put(out, *v.skinTopology);
 }
 } // namespace
 
@@ -1172,17 +1148,6 @@ RigExecBakedOpValueKey(const RigExecBakedProgramImpl &B,
         }
         break;
     case D::SkinTopology:
-        if (slot < B.revisionIndex.size() + B.derivedIndex.size()) {
-            const auto *v = LayoutRevision(B, slot);
-            // The layout by the serial naming the object it is (RunLayoutOp).
-            if (!v)
-                break;
-            Put(out, v->layoutFixed);
-            Put(out, bool(v->layoutHandle));
-            if (v->layoutHandle)
-                Put(out, v->layoutSerial);
-            return;
-        }
         break;
     case D::OpValue:
     case D::OpGroupValue: {
@@ -2259,30 +2224,6 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
                 if (!leaves || ref.key >= leaves->values.size()) {
                     invalid();
                     continue;
-                }
-                // The body first adopts the current layoutHandle, which makes
-                // the assembler return before raw
-                // layout reads. The typed SkinTopology edge carries that
-                // selected value; the frozen source table may omit these rows.
-                if (effective &&
-                    step.kind == RigExecBakedStepKind::RevisionStatic &&
-                    step.object >= 0 &&
-                    size_t(step.object) < B.revisionIndex.size()) {
-                    const auto *revision = Revision(B, uint32_t(step.object));
-                    if (revision && revision->op == RigExecRevisionOp::Skin &&
-                        revision->layoutHandle && leaves == &revision->leaves &&
-                        (int(ref.key) ==
-                             leaves->decl.Role(
-                                 RigExecRevisionLeafRole::JointIndices) ||
-                         int(ref.key) ==
-                             leaves->decl.Role(
-                                 RigExecRevisionLeafRole::JointWeights) ||
-                         int(ref.key) ==
-                             leaves->decl.Role(
-                                 RigExecRevisionLeafRole::ElementSize))) {
-                        Put(out, uint8_t(2));
-                        continue;
-                    }
                 }
                 // A geometry owner's raw value keys as its content version,
                 // which moves exactly when the bytes Box writes would. The

@@ -214,11 +214,6 @@ RigExecFrozenPurityAudit()
          RigExecFrozenPurity::CompiledRigPinned,
          "immutable after Build; safe as the programDigest check names it, "
          "never as a live read of per-frame working state"},
-        {"skin layout handles (bakedGeometry.cpp SkinTopology ops)",
-         RigExecFrozenPurity::Pure,
-         "each layout operation consumes current sampled leaves and declared "
-         "property versions; unchanged semantic layouts retain their handle. "
-         "Geometry adopts the handle inside its owning operation"},
         {"ladder tables (restM through rotOrder)", RigExecFrozenPurity::Pure,
          "RestCompose and LadderCompose are graph operations over copied "
          "source facts and declared provider values; each owns its output "
@@ -285,8 +280,8 @@ RigExecFrozenPurityAudit()
          "single-threaded or notice-invalidated live state (THREAD rule); "
          "workers use sampled values and held bindings, never the caches"},
         {"RigExecSkinTopologyCache", RigExecFrozenPurity::LiveOnly,
-         "dynamic only; baked and frozen build layouts in the SkinTopology "
-         "op"},
+         "dynamic only; baked and frozen skins take their layouts from "
+         "Build"},
         {"calibration/timing frame counters (program framesSeen fields)",
          RigExecFrozenPurity::LiveOnly,
          "per-program diagnostic counters the owning Run epilogue counts; "

@@ -314,7 +314,6 @@ RigExecRigEvaluator::_EvaluateGeneration(UsdTimeCode time)
     }
     _bakedProgram->AdoptBlendSampleLayouts(&_blendSampleShapes);
     _NoteWindowCaptures(time);
-    _rigState.skinTopologyObservationPending = false;
     ++_bakedGenerations;
     _programState.Transition(_ProgramState::Edge::Published);
     return pose;

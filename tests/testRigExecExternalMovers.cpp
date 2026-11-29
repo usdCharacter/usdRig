@@ -310,7 +310,6 @@ TestTimeVaryingInputsKeyFramesApart()
                       (varies ? 1u : 0u));
                 CHECK(burstInputs.varyingRevisionLeaves ==
                       inputs.varyingRevisionLeaves);
-                CHECK(inputs.varyingLayoutRows.empty());
             }
             if (varies) {
                 CHECK(digests[0] != digests[1] && digests[0] != digests[2] &&

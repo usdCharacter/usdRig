@@ -393,12 +393,6 @@ RigExecBakedProgram::_BuildWithSceneCapture(
                     RigExecBakedProgramImpl::WeightField::Form::Revision)
                 owner = revisionOwner(B.weightFields[size_t(f)].consumer);
             switch (step.kind) {
-            case K::SkinTopology:
-                if (step.object >= 0)
-                    if (const auto *revision =
-                            RigExecBakedLayoutRevision(B, size_t(step.object)))
-                        owner = revision->moverPath;
-                break;
             case K::InfluenceFold:
             case K::RevisionStatic:
             case K::RevisionChunk:

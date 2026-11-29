@@ -540,12 +540,11 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
             derived.sampledBase = derivedBase;
         }
     }
-    // Copy all SkinTopology source leaves. The owning operation prepares
-    // the current layout when its exact inputs change.
+    // The sparse source rows must match the compiled leaves they name.
     const size_t layouts = B.revisionIndex.size() + B.derivedIndex.size();
     if (inputs.layoutSourcePaths.size() != inputs.layoutLeaves.size())
         return false;
-    size_t auxiliary = layouts;
+    size_t auxiliary = 0;
     for (size_t r = 0; r < layouts; ++r) {
         const auto &revision = *RigExecBakedLayoutRevision(&B, r);
         const auto &owners = r < B.revisionIndex.size() ? inputs.revisionLeaves
@@ -590,27 +589,6 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
     }
     if (inputs.layoutLeaves.size() != auxiliary)
         return false;
-    for (size_t r = 0; r < layouts; ++r) {
-        RigExecBakedProgramImpl::GeomRevision &revision =
-            *RigExecBakedLayoutRevision(&B, r);
-        if (revision.op != RigExecRevisionOp::Skin) {
-            continue;
-        }
-        const std::vector<VtValue> &values = inputs.layoutLeaves[r];
-        RigExecBakedPathLeaves &leaves = revision.layoutLeaves;
-        revision.layoutFixedChanged = false;
-        std::fill(leaves.changed.begin(), leaves.changed.end(), 0);
-        if (values.size() != leaves.values.size() ||
-            values.size() != leaves.changed.size()) {
-            return false;
-        }
-        for (size_t k = 0; k < values.size(); ++k) {
-            leaves.changed[k] =
-                RigExecBakedSetPathLeaf(&leaves, k, values[k], B.pathLeafRun)
-                    ? 1
-                    : 0;
-        }
-    }
     // Raw revision leaves are copied into the worker's private pools.
     // Sparse layout normalization belongs to the selected assembly body.
     if (inputs.revisionLeaves.size() != B.revisionIndex.size()) {

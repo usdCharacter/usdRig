@@ -1933,7 +1933,6 @@ private:
         bool restFramesStale = false;
         /// Whether _skinLayoutInputs describes the standing mover order.
         mutable bool skinLayoutInputsValid = false;
-        bool skinTopologyObservationPending = false;
         /// Whether _blendSampleSources describes the standing chains.
         bool blendSampleSourcesValid = false;
         /// The last notice's disposition and patched paths. Written by the
@@ -1959,7 +1958,6 @@ private:
 
     // Cache occupancy and the history tick count; read by tests through
     // RigExecEvaluatorTesting.
-    size_t GetSkinTopologyCacheSize() const;
     size_t GetBlendSampleCacheSize() const;
     size_t GetHistoryTickCountForTesting() const;
 

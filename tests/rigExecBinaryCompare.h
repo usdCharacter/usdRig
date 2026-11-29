@@ -1278,22 +1278,8 @@ _BinaryCompareHeadMemo(const rigExec::RigExecBakedProgramImpl &program,
             }
         }
     }
-    if (live.kind == rigExec::RigExecBakedStepKind::SkinTopology) {
-        const auto *revision =
-            rigExec::RigExecBakedLayoutRevision(program, size_t(live.object));
-        CHECK(revision);
-        if (revision) {
-            for (const auto &key : revision->layoutLeaves.decl.keys) {
-                if (program.stage->GetAttributeAtPath(key.path)) {
-                    expected.insert(key.path.GetString());
-                }
-            }
-        }
-    }
     size_t at = 0;
     for (uint32_t id : live.bindingLeaves) {
-        if (live.kind == rigExec::RigExecBakedStepKind::SkinTopology)
-            continue;
         if (id >= program.leafRefs.size()) {
             const size_t index = size_t(id) - program.leafRefs.size();
             CHECK(index < program.pathLeafRefs.size());
@@ -2412,7 +2398,7 @@ _BinaryCompareRevision(
     _BinaryCompareBinding(live.binding, wire.binding.get(), file);
     CHECK(live.weightField == wire.weightField);
     _BinaryCompareLeafSites(live.leaves, wire.leafSites, file);
-    _BinaryCompareLeafSites(live.layoutLeaves, wire.layoutLeafSites, file);
+    CHECK(wire.layoutLeafSites.empty());
     CHECK(live.blendChannels.size() == wire.blendChannels.size());
     for (size_t i = 0;
          i < wire.blendChannels.size() && i < live.blendChannels.size(); ++i) {
@@ -3931,16 +3917,11 @@ _BinaryArrayOwners(const rigExec::RigExecRigEvaluator &evaluator,
         if (chain.baseQuery.IsValid() &&
             chain.baseQuery.Get(&points, UsdTimeCode(file.bakeTime)))
             add(chain.baseQuery.GetAttribute().GetPath(), true, "chain base");
-        for (const auto &revision : chain.revisions) {
+        for (const auto &revision : chain.revisions)
             keys(revision.leaves, "revision " + revision.moverPath.GetString());
-            keys(revision.layoutLeaves,
-                 "skin layout " + revision.moverPath.GetString());
-        }
         for (const auto &derived : chain.derived) {
             keys(derived.revision.leaves,
                  "derived " + derived.target.GetString());
-            keys(derived.revision.layoutLeaves,
-                 "derived layout " + derived.target.GetString());
             if (!derived.matrixTarget && derived.baseQuery.IsValid())
                 add(derived.baseQuery.GetAttribute().GetPath(), true,
                     "derived base");

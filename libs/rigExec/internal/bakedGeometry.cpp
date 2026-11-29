@@ -244,10 +244,9 @@ RigExecBakedBuildGeometry(RigExecBakedBuildContext *ctx,
         // edit needs no rebuild and an override places itself. The layout
         // arrays are still NAMED: IsBakeable requires unconnected layout
         // arrays; connecting one resyncs. The weights do not belong in
-        // `rebuild`: the SkinTopology op holds the layout, and its layout
-        // leaves are filed under these paths, so a weight-paint edit reaches
-        // the next generation through the re-read rather than through a rebuild
-        // of this program. The indices and element size are topology, and go to
+        // `rebuild`: the skin's leaves are filed under these paths, so a
+        // weight-paint edit reaches the next generation through the re-read
+        // rather than through a rebuild of this program. The indices and element size are topology, and go to
         // `rebuild` with the other topology reads below.
         B.prims.insert(r.moverPath);
         for (const SdfPath &structural : r.binding.externalStructure) {
@@ -709,29 +708,6 @@ bool
 RigExecBakedGroupGatesFromEnvironment()
 {
     return TfGetenvBool("RIGEXEC_BAKED_GROUP_GATES", true);
-}
-
-void
-RigExecBakedAdoptPartition(RigExecBakedProgramImpl::GeomRevision *revision)
-{
-    // EvalCore's one adoption decision (rigExecEvalCore/chain.h) over
-    // this adapter's Build inputs: a null handle is a refusal (the
-    // packet reads the arrays per frame and RevisionStatic runs the
-    // revision whole), and a handle is adopted only when it has the
-    // arrays the keys were cut from; a weight-only edit keeps the
-    // chunks running.
-    eval::AdoptPartitionBody(
-        revision->chunked, revision->topology != nullptr,
-        revision->topology == revision->partitionTopology,
-        [revision] {
-            const RigExecSkinTopology &topology = *revision->topology;
-            const VtIntArray &indices = revision->partitionIndices;
-            return topology.elementSize == revision->partitionElementSize &&
-                   topology.indices.size() == indices.size() &&
-                   std::equal(topology.indices.begin(), topology.indices.end(),
-                              indices.cdata());
-        },
-        [revision] { revision->partitionTopology = revision->topology; });
 }
 
 // Build: the geometry half of the program, in program order.
@@ -3148,10 +3124,6 @@ RevisionValues(RigExecBakedProgramImpl &B,
         values.driverFrames =
             &B.aggregates[size_t(revision->driverFramesSolver)];
     }
-    // Compiled rig layouts were adopted in the PROLOGUE from the SkinTopology
-    // op, which builds them by the dynamic cache's own rules
-    // (RigExecBuildSkinTopology) -- so the two paths cannot hold different
-    // arrays, and no step body reads one off the stage.
     if (revision->topologyResolved) {
         values.skinTopology = &revision->topology;
     }
@@ -3784,17 +3756,6 @@ ResetGeometryRevision(RigExecBakedProgramImpl::GeomRevision *revision)
     std::fill(revision->groupIds.begin(), revision->groupIds.end(),
               RigExecGroupSource());
 }
-} // namespace
-void
-RigExecBakedAdoptRevisionLayout(RigExecBakedProgramImpl::GeomRevision *revision)
-{
-    if (revision->op != RigExecRevisionOp::Skin)
-        return;
-    revision->topology = revision->layoutHandle;
-    revision->topologyResolved = true;
-    RigExecBakedAdoptPartition(revision);
-}
-namespace {
 /// ChainInputs, a chain cut into groups: `lastBase` as groups. One immutable
 /// owner shares the array's buffer and each base group is a ref into it, so
 /// publishing the base copies no point. Each group's version moves exactly
@@ -4054,9 +4015,8 @@ struct BakedChainState {
         return revisionAt(chain, revision).parameters.skinningMethod ==
                _tokens->dualQuaternion;
     }
-    void adoptRevisionLayout(size_t chain, size_t revision)
+    void adoptRevisionLayout(size_t, size_t)
     {
-        RigExecBakedAdoptRevisionLayout(&revisionAt(chain, revision));
     }
     bool applyCurrentPhasePacket(size_t chain, size_t revision)
     {
@@ -7141,8 +7101,6 @@ RigExecBakedLeafVaryingNow(const RigExecBakedProgramImpl &B,
     return varying;
 }
 
-// The skin layouts.
-
 RigExecBakedProgramImpl::GeomRevision *
 RigExecBakedLayoutRevision(RigExecBakedProgramImpl *program, size_t r)
 {
@@ -7164,161 +7122,6 @@ RigExecBakedLayoutRevision(const RigExecBakedProgramImpl &program, size_t r)
 {
     return RigExecBakedLayoutRevision(
         const_cast<RigExecBakedProgramImpl *>(&program), r);
-}
-
-void
-RigExecBakedBuildLayoutSteps(RigExecBakedProgramImpl *program)
-{
-    RigExecBakedProgramImpl &B = *program;
-    const size_t count = B.revisionIndex.size() + B.derivedIndex.size();
-    for (size_t r = 0; r < count; ++r) {
-        RigExecBakedProgramImpl::GeomRevision &revision =
-            *RigExecBakedLayoutRevision(&B, r);
-        revision.layoutLeaves = RigExecBakedPathLeaves();
-        // Only a GPU device's legacy skin reads a layout handle; an op skin
-        // member takes its layout from Build or its lookups.
-        if (revision.op != RigExecRevisionOp::Skin || revision.OpNodes()) {
-            revision.layoutOverlay.clear();
-            revision.layoutHandle = nullptr;
-            revision.layoutCandidate = nullptr;
-            continue;
-        }
-        RigExecDeclareSkinLayoutLeaves(revision.moverPath,
-                                       &revision.layoutLeaves.decl);
-        RigExecBakedBindPathLeaves(B.stage, &revision.layoutLeaves);
-        revision.layoutOverlay.assign(revision.layoutLeaves.decl.keys.size(),
-                                      VtValue());
-        revision.layoutTopologyFixed =
-            RigExecSkinLayoutTopologyIsFixed(revision.moverPrim);
-        revision.layoutFixed =
-            revision.layoutTopologyFixed &&
-            RigExecSkinLayoutWeightsAreFixed(revision.moverPrim);
-        revision.layoutFixedChanged = false;
-        revision.layoutRan = false;
-        revision.layoutHandle = nullptr;
-        RigExecBakedStep step;
-        step.isHead = true;
-        step.part = 0;
-        step.kind = RigExecBakedStepKind::SkinTopology;
-        step.object = int(r);
-        step.label = "SkinTopology " + revision.moverPathText;
-        step.writes.push_back(
-            RigExecBakedOne(RigExecBakedSlotDomain::SkinTopology, uint32_t(r)));
-        B.steps.push_back(std::move(step));
-    }
-}
-
-void
-RigExecBakedDeclareLayoutReads(RigExecBakedProgramImpl *program)
-{
-    RigExecBakedProgramImpl &B = *program;
-    for (RigExecBakedStep &step : B.steps) {
-        size_t r = 0;
-        switch (step.kind) {
-        case RigExecBakedStepKind::RevisionStatic:
-        case RigExecBakedStepKind::RevisionChunk:
-        case RigExecBakedStepKind::RevisionFuse:
-            r = size_t(step.object);
-            break;
-        default:
-            continue;
-        }
-        const RigExecBakedProgramImpl::GeomRevision *revision =
-            RigExecBakedLayoutRevision(B, r);
-        if (revision && revision->op == RigExecRevisionOp::Skin &&
-            !revision->OpNodes()) {
-            step.reads.push_back(RigExecBakedOne(
-                RigExecBakedSlotDomain::SkinTopology, uint32_t(r)));
-        }
-    }
-}
-
-void
-RigExecBakedSampleLayoutLeaves(RigExecBakedProgramImpl *program,
-                               RigExecBakedProgramImpl::GeomRevision *revision,
-                               UsdTimeCode time, bool all)
-{
-    RigExecBakedProgramImpl &B = *program;
-    RigExecBakedPathLeaves &leaves = revision->layoutLeaves;
-    revision->layoutFixedChanged = false;
-    // The weights' variance can change on a retained program after an
-    // authored weights edit; an edit to the indices or the element size
-    // rebuilds it, so the topology half stands from Build. Capture source
-    // metadata only when its owning-thread bindings refresh.
-    revision->layoutFixed =
-        all || !leaves.sampled
-            ? revision->layoutTopologyFixed &&
-                  RigExecSkinLayoutWeightsAreFixed(revision->moverPrim)
-            : RigExecBakedLayoutFixedNow(B, *revision);
-    RigExecBakedSamplePathLeaves(&B, &leaves, time, all);
-}
-
-bool
-RigExecBakedLayoutFixedNow(
-    const RigExecBakedProgramImpl &B,
-    const RigExecBakedProgramImpl::GeomRevision &revision)
-{
-    if (!revision.layoutTopologyFixed) {
-        return false;
-    }
-    const RigExecBakedPathLeaves &leaves = revision.layoutLeaves;
-    const int weights = leaves.decl.Role(RigExecRevisionLeafRole::JointWeights);
-    const bool stale =
-        weights >= 0 ? leaves.VarianceStale(B.programStamp, size_t(weights))
-                     : leaves.AnyVarianceStale(B.programStamp);
-    return stale ? RigExecSkinLayoutWeightsAreFixed(revision.moverPrim)
-                 : revision.layoutFixed;
-}
-
-void
-RigExecBakedRunLayoutOp(const RigExecBakedProgramImpl &B,
-                        RigExecBakedProgramImpl::GeomRevision *revision)
-{
-    using Role = RigExecRevisionLeafRole;
-    const RigExecBakedPathLeaves &leaves = revision->layoutLeaves;
-    const auto &values = RigExecBakedResolvePathLeaves(B, leaves);
-    const auto value = [&](Role role) -> const VtValue * {
-        const int key = leaves.decl.Role(role);
-        return key >= 0 && size_t(key) < values.size() ? &values[size_t(key)]
-                                                       : nullptr;
-    };
-    const VtValue *indicesValue = value(Role::JointIndices);
-    const VtValue *weightsValue = value(Role::JointWeights);
-    const VtValue *sizeValue = value(Role::ElementSize);
-    const VtIntArray indices =
-        indicesValue && indicesValue->IsHolding<VtIntArray>()
-            ? indicesValue->UncheckedGet<VtIntArray>()
-            : VtIntArray();
-    const VtFloatArray weights =
-        weightsValue && weightsValue->IsHolding<VtFloatArray>()
-            ? weightsValue->UncheckedGet<VtFloatArray>()
-            : VtFloatArray();
-    const int elementSize = sizeValue && sizeValue->IsHolding<int>()
-                                ? sizeValue->UncheckedGet<int>()
-                                : 1;
-    auto built = std::make_shared<RigExecSkinTopology>();
-    built->indices.assign(indices.cdata(), indices.cdata() + indices.size());
-    built->weights.assign(weights.cdata(), weights.cdata() + weights.size());
-    built->elementSize = elementSize;
-    built->influenceCount = revision->influenceSlots.size();
-    const eval::SkinLayoutBuild build = eval::BuildSkinLayout(
-        built->indices.data(), built->indices.size(), built->weights.data(),
-        built->weights.size(), elementSize, built->influenceCount);
-    built->pointCount = build.pointCount;
-    built->validated = build.validated;
-    // The same layout keeps its object, so the packet that carries it still
-    // compares equal and the kernel does not re-run.
-    if (revision->layoutCandidate && *revision->layoutCandidate == *built) {
-        revision->layoutHandle = revision->layoutCandidate;
-        return;
-    }
-    revision->layoutHandle = std::move(built);
-    revision->layoutCandidate = revision->layoutHandle;
-    // `layoutSerial` names `layoutCandidate`: the SkinTopology and
-    // RevisionPacket keys carry it in place of the layout's bytes. Only a
-    // newly built layout -- which differs from the candidate it replaces --
-    // moves it; handing the candidate back keeps it.
-    ++revision->layoutSerial;
 }
 
 namespace {
@@ -7605,15 +7408,6 @@ SetAsideRevision(RigExecBakedProgramImpl &B, uint32_t slot)
     return &B.chains[size_t(chain)].revisions[size_t(part)];
 }
 
-void
-ResetRevisionTopology(RigExecBakedGeomRevision *revision)
-{
-    revision->layoutHandle.reset();
-    revision->topology.reset();
-    revision->topologyResolved = false;
-    revision->layoutUsable = false;
-}
-
 /// Appends the chain target, mover path and index that name revision
 /// \p r of \p B.
 void
@@ -7655,21 +7449,6 @@ RigExecBakedResetDerivedOut(RigExecBakedProgramImpl &B, uint32_t slot)
     derived.result.clear();
     derived.revision.output.clear();
     derived.revision.ran = false;
-}
-
-void
-RigExecBakedResetSkinTopology(RigExecBakedProgramImpl &B, uint32_t slot)
-{
-    if (slot < B.revisionIndex.size()) {
-        ResetRevisionTopology(SetAsideRevision(B, slot));
-        return;
-    }
-    const size_t derivedSlot = slot - B.revisionIndex.size();
-    if (derivedSlot >= B.derivedIndex.size())
-        return;
-    const auto [chain, part] = B.derivedIndex[derivedSlot];
-    ResetRevisionTopology(
-        &B.chains[size_t(chain)].derived[size_t(part)].revision);
 }
 
 void

@@ -273,13 +273,12 @@ struct RigExecBakedPathLeaves {
     bool overrides = false;
     uint64_t chainSerial = 0;
 
-    /// Whether the variance answers for key \p k (`varying[k]`, and for a
-    /// skin's layout leaves GeomRevision::layoutFixed) may predate an edit:
-    /// a notice the program could not route moved \p programStamp since the
-    /// last sample, or a routed edit or a skipped sample marked the key.
-    /// The next sample asks them again (RigExecBakedSamplePathLeaves,
-    /// RigExecBakedSampleLayoutLeaves); a reader before it asks too
-    /// (RigExecBakedLeafVaryingNow, RigExecBakedLayoutFixedNow). The bind
+    /// Whether the variance answer for key \p k (`varying[k]`) may predate
+    /// an edit: a notice the program could not route moved \p programStamp
+    /// since the last sample, or a routed edit or a skipped sample marked
+    /// the key.
+    /// The next sample asks them again (RigExecBakedSamplePathLeaves); a
+    /// reader before it asks too (RigExecBakedLeafVaryingNow). The bind
     /// answers them as well, so a table not yet sampled is current unless
     /// one of these holds.
     bool VarianceStale(uint64_t programStamp, size_t k) const
@@ -325,10 +324,6 @@ enum class RigExecBakedPathLeafOwner : uint8_t {
     Derived,
     Weight,
     WeightField,
-    /// The layout leaves of a chain revision's or a derived target's
-    /// SkinTopology op.
-    RevisionLayout,
-    DerivedLayout,
     Provider,
 };
 

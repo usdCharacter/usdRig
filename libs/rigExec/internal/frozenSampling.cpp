@@ -61,7 +61,7 @@ struct RigExecFrozenSamplerMemo {
     /// value stands on one).
     std::vector<std::vector<int32_t>> fieldEntries;
     std::vector<std::vector<std::vector<SdfPath>>> fieldHops;
-    /// Per revision, derived target and layout row: each key's
+    /// Per revision and derived target: each key's
     /// classification, its value once read, and the paths its read can
     /// reach.
     struct Row {
@@ -71,7 +71,6 @@ struct RigExecFrozenSamplerMemo {
     };
     std::vector<Row> revisionRows;
     std::vector<Row> derivedRows;
-    std::vector<Row> layoutRows;
     /// Per leaf of the double and GfVec3d pools: the `samples` entry of the
     /// source-backed binding numbered there (its query read), or kPerFrame.
     std::vector<int32_t> sourceDouble, sourceVec3d;
@@ -1143,8 +1142,7 @@ _FrozenSamplerMemo(const RigExecRigEvaluator &evaluator,
     memo.serial = serial;
     memo.atDefault = time.IsDefault();
     if (keepUnedited) {
-        for (auto *rows :
-             {&memo.revisionRows, &memo.derivedRows, &memo.layoutRows}) {
+        for (auto *rows : {&memo.revisionRows, &memo.derivedRows}) {
             for (Memo::Row &row : *rows) {
                 for (size_t k = 0; k < row.state.size(); ++k) {
                     if (row.state[k] != Memo::kUnknown &&
@@ -1158,8 +1156,6 @@ _FrozenSamplerMemo(const RigExecRigEvaluator &evaluator,
     } else {
         memo.revisionRows.assign(B.revisionIndex.size(), Memo::Row());
         memo.derivedRows.assign(B.derivedIndex.size(), Memo::Row());
-        memo.layoutRows.assign(B.revisionIndex.size() + B.derivedIndex.size(),
-                               Memo::Row());
     }
     auto table = std::make_shared<RigExecFrozenStaticSamples>();
     const auto add = [&table](RigExecSampledInput sample) {
@@ -1703,65 +1699,16 @@ _SampleRevisionLeaves(const RigExecBakedProgramImpl &B,
     }
 }
 
-// Every SkinTopology operation receives source leaves at the job's time.
-// Layout preparation remains in the graph body. Served from \p memo as the
-// revision leaves are.
-void
-_SampleLayoutLeaves(const RigExecBakedProgramImpl &B,
-                    const RigExecResolvedInputs *refreshed, UsdTimeCode time,
-                    RigExecFrameInputs *sampled,
-                    const std::map<SdfPath, VtValue> *layer,
-                    RigExecFrozenSamplerMemo *memo,
-                    const std::vector<SdfPath> &touched)
-{
-    const size_t count = B.revisionIndex.size() + B.derivedIndex.size();
-    sampled->layoutLeaves.assign(count, std::vector<VtValue>());
-    sampled->layoutSourcePaths.assign(count, std::vector<SdfPath>());
-    sampled->varyingLayoutRows.clear();
-    for (size_t r = 0; r < count; ++r) {
-        const RigExecBakedProgramImpl::GeomRevision *revision =
-            RigExecBakedLayoutRevision(B, r);
-        // A skin op member reads its layout as revision leaves.
-        if (revision->op != RigExecRevisionOp::Skin || revision->OpNodes()) {
-            continue;
-        }
-        const RigExecBakedPathLeaves &leaves = revision->layoutLeaves;
-        const size_t n = leaves.decl.keys.size();
-        std::vector<VtValue> &values = sampled->layoutLeaves[r];
-        auto &paths = sampled->layoutSourcePaths[r];
-        values.reserve(n);
-        paths.reserve(n);
-        for (size_t k = 0; k < n; ++k) {
-            paths.push_back(leaves.decl.keys[k].path);
-            values.push_back(_MemoLeafValue(
-                &memo->layoutRows[r], leaves, k, touched, B.verifyFrozenStatic,
-                [&] {
-                    return RigExecSampleRevisionLeaf(leaves.decl.keys[k],
-                                                     leaves.attributes[k],
-                                                     refreshed, time, layer);
-                }));
-        }
-        // A layout that is not fixed can read another value at another
-        // time, and no sample in `values` reads it: the control digests
-        // fold the row. Fixedness is asked again where an edit since the
-        // live prologue's last sample, routed or not, may have moved it.
-        if (!RigExecBakedLayoutFixedNow(B, *revision)) {
-            sampled->varyingLayoutRows.push_back(uint32_t(r));
-        }
-    }
-}
-
 // Named auxiliary rows cover sparse Raw Default arrays in the whole-pose
 // digest without issuing another source read or replacing ordinary routes.
 bool
 _AppendSparseLayoutSources(const RigExecBakedProgramImpl &B,
                            RigExecFrameInputs *sampled)
 {
-    const size_t prefix = B.revisionIndex.size() + B.derivedIndex.size();
-    if (sampled->layoutLeaves.size() != prefix ||
-        sampled->layoutSourcePaths.size() != prefix)
-        return false;
-    for (size_t r = 0; r < prefix; ++r) {
+    const size_t count = B.revisionIndex.size() + B.derivedIndex.size();
+    sampled->layoutLeaves.clear();
+    sampled->layoutSourcePaths.clear();
+    for (size_t r = 0; r < count; ++r) {
         const auto &revision = *RigExecBakedLayoutRevision(B, r);
         std::vector<VtValue> values;
         std::vector<SdfPath> paths;
@@ -3044,9 +2991,8 @@ _SampleWithPinnedChainBindings(
     // defaultWeight, skinningMethod), keyed by mover path, plus the derived
     // topology arrays (counts, indices, extent widths), keyed by binding
     // path. The worker assembles every revision and every derived target
-    // from leaves (revisionLeaves, derivedLeaves, and a skin's layout from
-    // layoutLeaves); the samples of the same reads are
-    // what the digest folds for them. RevisionStatic still reads each
+    // from leaves (revisionLeaves, derivedLeaves); the samples of the same
+    // reads are what the digest folds for them. RevisionStatic still reads each
     // revision's defaultWeight sample.
     const auto &T = *_tokens;
     const auto &K = *_frozenInputKeyTokens;
@@ -3159,9 +3105,7 @@ _SampleWithPinnedChainBindings(
                                    &sampled, layer);
         }
     }
-    // The skin layouts the worker's SkinTopology ops build from, then every
-    // revision's assembly reads.
-    _SampleLayoutLeaves(B, &refreshed, time, &sampled, layer, &memo, touched);
+    // Every revision's assembly reads.
     _SampleProviderLeaves(B, memo, time, &sampled);
 
     _SampleRevisionLeaves(B, &refreshed, time, &sampled, layer, &memo, touched);
@@ -3733,8 +3677,6 @@ RigExecSampleFrameInputsWithBurstCache(
         }
     }
     samplePhase("Sample.LegacyGeometry");
-    _SampleLayoutLeaves(B, &refreshed, time, &sampled, layer, &memo, touched);
-    samplePhase("Sample.LayoutLeaves");
     std::set<SdfPath> providerPaths;
     size_t providerGets = 0;
     for (size_t k = 0; profileSample && k < B.providerFrozenKeys.size(); ++k) {

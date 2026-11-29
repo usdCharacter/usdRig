@@ -238,11 +238,6 @@ RigExecBakedProgram::_GetCycleSkips(
                         .path;
             break;
         }
-        case K::SkinTopology:
-            if (const auto *revision =
-                    RigExecBakedLayoutRevision(B, step.object))
-                member.owner = revision->moverPath;
-            break;
         case K::InfluenceFold:
         case K::RevisionStatic:
         case K::RevisionChunk:

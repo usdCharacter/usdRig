@@ -476,20 +476,6 @@ RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
         _SampleIntervening(&B, time);
         RigExecBakedSampleSpaces(&B, time, fullRunRequested);
 
-        // The skin layouts, from leaves sampled now: an op builds a new
-        // handle only when its leaves moved, on every generation, and the
-        // geometry prologue adopts it where it resolves a topology.
-        for (auto &chain : B.chains) {
-            for (auto &revision : chain.revisions)
-                if (revision.op == RigExecRevisionOp::Skin)
-                    RigExecBakedSampleLayoutLeaves(&B, &revision, time,
-                                                   fullRunRequested);
-            for (auto &derived : chain.derived)
-                if (derived.revision.op == RigExecRevisionOp::Skin)
-                    RigExecBakedSampleLayoutLeaves(&B, &derived.revision, time,
-                                                   fullRunRequested);
-        }
-
         RigExecBakedRunSolverSources(&B, time);
         if (stageFrames()) {
             constraintArrays();

@@ -416,9 +416,8 @@ _PrintProgramDigest(const RigExecBakedProgramImpl &B)
         t.count = B.propertyChains.size();
     }
     {
-        // Per SkinTopology index: whether the revision's layout is fixed at
-        // compile and at Build, and its layout leaves' paths (the leaves'
-        // hops are in pathLeaves).
+        // Per revision, then derived revision: whether its skin layout is
+        // fixed at compile.
         _DigestTable &t = table("skinLayouts");
         const size_t count = B.revisionIndex.size() + B.derivedIndex.size();
         for (size_t r = 0; r < count; ++r) {
@@ -426,13 +425,6 @@ _PrintProgramDigest(const RigExecBakedProgramImpl &B)
                 RigExecBakedLayoutRevision(B, r);
             t.Path(revision->moverPath);
             t.Int(revision->skinTopologyFixed ? 1 : 0);
-            t.Int(revision->layoutFixed ? 1 : 0);
-            for (const RigExecRevisionLeafKey &key :
-                 revision->layoutLeaves.decl.keys) {
-                t.Path(key.path);
-                t.Int(int64_t(key.type));
-                t.Int(int64_t(key.flavour));
-            }
         }
         t.count = count;
     }
@@ -774,13 +766,8 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
         }
     }
     graphPhases.Close();
-    // The layouts of a GPU device's legacy skins as head ops, now that the
-    // geometry steps number the revisions; ordered after the rest and
-    // ladder ops, and declared by the steps that read the handle.
-    RigExecBakedBuildLayoutSteps(&B);
     RigExecBakedBuildAvarSteps(&B);
     RigExecBakedDeclareInputDependencies(&B);
-    RigExecBakedDeclareLayoutReads(&B);
     // The complete prefix changes every region index. Rebuild all shared
     // edges, levels, clusters and cones from the final declarations.
 
@@ -869,33 +856,8 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
                 target = B.paths[size_t(commit.slots.front())];
             break;
         }
-        case K::SkinTopology: {
-            if (step.object < 0) {
-                ctx.Refuse("layout has no authored revision", E._rigPath);
-                return nullptr;
-            }
-            const size_t layout = size_t(step.object);
-            if (layout < B.revisionIndex.size()) {
-                const auto &entry = B.revisionIndex[layout];
-                const auto &chain = B.chains[size_t(entry.first)];
-                owner = chain.revisions[size_t(entry.second)].moverPath;
-                target = chain.target;
-                revision = authoredRevision(chain.target, owner, target, false);
-            } else if (layout - B.revisionIndex.size() <
-                       B.derivedIndex.size()) {
-                const auto &entry =
-                    B.derivedIndex[layout - B.revisionIndex.size()];
-                const auto &chain = B.chains[size_t(entry.first)];
-                const auto &derived = chain.derived[size_t(entry.second)];
-                owner = derived.revision.moverPath;
-                target = derived.target;
-                revision = authoredRevision(chain.target, owner, target, true);
-            } else {
-                ctx.Refuse("layout has no authored revision", E._rigPath);
-                return nullptr;
-            }
+        case K::SkinTopology:
             break;
-        }
         case K::InfluenceFold:
         case K::RevisionStatic:
         case K::RevisionChunk:

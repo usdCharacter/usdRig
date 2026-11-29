@@ -462,10 +462,6 @@ CaptureRevision(const RigExecBakedProgramImpl::GeomRevision &revision,
             saved[s].layoutBuilds = samples[s].layoutBuilds;
         }
     }
-    state->layoutHandle = revision.layoutHandle;
-    state->layoutCandidate = revision.layoutCandidate;
-    state->layoutFixed = revision.layoutFixed;
-    state->layoutRan = revision.layoutRan;
     state->envelopeOk = revision.envelopeOk;
     state->fullStrength = revision.fullStrength;
     state->acceptance = revision.acceptance;
@@ -485,7 +481,6 @@ CaptureRevision(const RigExecBakedProgramImpl::GeomRevision &revision,
     state->groups = revision.groups;
     state->groupIds = revision.groupIds;
     state->deltasVersion = revision.deltasVersion;
-    state->layoutSerial = revision.layoutSerial;
 }
 
 void
@@ -550,10 +545,6 @@ RestoreRevision(const RigExecBakedRunShadow::RevisionState &state,
             samples[s].layoutBuilds = saved[s].layoutBuilds;
         }
     }
-    revision->layoutHandle = state.layoutHandle;
-    revision->layoutCandidate = state.layoutCandidate;
-    revision->layoutFixed = state.layoutFixed;
-    revision->layoutRan = state.layoutRan;
     revision->envelopeOk = state.envelopeOk;
     revision->fullStrength = state.fullStrength;
     revision->acceptance = state.acceptance;
@@ -570,7 +561,6 @@ RestoreRevision(const RigExecBakedRunShadow::RevisionState &state,
     revision->groups = state.groups;
     revision->groupIds = state.groupIds;
     revision->deltasVersion = state.deltasVersion;
-    revision->layoutSerial = state.layoutSerial;
 }
 
 void
@@ -580,9 +570,6 @@ CompareRevision(std::vector<std::string> *differences, size_t *count,
                 const RigExecBakedProgramImpl::GeomRevision &revision,
                 bool staticSelected = true, bool fuseSelected = true)
 {
-    if (!SameSkinTopology(shadow.layoutHandle, revision.layoutHandle) ||
-        !SameSkinTopology(shadow.layoutCandidate, revision.layoutCandidate))
-        Differ(differences, count, where + " layout handle");
     if (!SameSkinTopology(shadow.topology, revision.topology) ||
         !SameSkinTopology(shadow.partitionTopology, revision.partitionTopology))
         Differ(differences, count, where + " adopted topology");
@@ -605,10 +592,6 @@ CompareRevision(std::vector<std::string> *differences, size_t *count,
                     Differ(differences, count, where + " blend sample state");
             }
         }
-    CompareValue(differences, count, where + " layoutFixed", shadow.layoutFixed,
-                 revision.layoutFixed);
-    CompareValue(differences, count, where + " layoutRan", shadow.layoutRan,
-                 revision.layoutRan);
     // The values.
     CompareVector(differences, count, where + " output", shadow.output,
                   revision.output);

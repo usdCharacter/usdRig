@@ -20,7 +20,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <set>
 #include <unordered_map>
 
 namespace rigExec {
@@ -206,30 +205,6 @@ RigExecRigEvaluator::_OverridesReachSkinLayout(
         }
     }
     return false;
-}
-
-size_t
-RigExecRigEvaluator::GetSkinTopologyCacheSize() const
-{
-    if (!_bakedProgram || _rigState.skinTopologyObservationPending)
-        return 0;
-    const auto &program =
-        rigExec::RigExecBakedProgramAccess::StepGraph(*_bakedProgram);
-    // Cache size counts retained answers, including invalid/dynamic layouts,
-    // once per mover.
-    std::set<SdfPath> answered;
-    const auto count = [&](const auto &revision) {
-        if ((revision.layoutFixed || revision.layoutRan) &&
-            revision.layoutHandle)
-            answered.insert(revision.moverPath);
-    };
-    for (const auto &chain : program.chains) {
-        for (const auto &revision : chain.revisions)
-            count(revision);
-        for (const auto &derived : chain.derived)
-            count(derived.revision);
-    }
-    return answered.size();
 }
 
 size_t

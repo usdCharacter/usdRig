@@ -473,33 +473,18 @@ _FoldLeafValue(uint64_t hash, const VtValue &value)
 }
 
 // The transport values no sample covers that can move with the time
-// (RigExecFrameInputs::varyingLayoutRows, varyingRevisionLeaves): a tag, then
-// per list its count and per entry its coordinates and values. A coordinate
-// the vector does not hold folds a marker (RigExecControlStateDigestible
-// refuses it). Both lists empty fold nothing.
+// (RigExecFrameInputs::varyingRevisionLeaves): a tag, then its count and per
+// entry its coordinates and values. A coordinate the vector does not hold
+// folds a marker (RigExecControlStateDigestible refuses it). An empty list
+// folds nothing.
 uint64_t
 _FoldVaryingTransport(uint64_t hash, const RigExecFrameInputs &inputs)
 {
-    if (inputs.varyingLayoutRows.empty() &&
-        inputs.varyingRevisionLeaves.empty()) {
+    if (inputs.varyingRevisionLeaves.empty()) {
         return hash;
     }
     constexpr uint64_t kAbsent = ~uint64_t(0);
     hash = _FoldBytes(hash, "vary\x1f", 5);
-    hash =
-        _FoldU64(hash, static_cast<uint64_t>(inputs.varyingLayoutRows.size()));
-    for (const uint32_t row : inputs.varyingLayoutRows) {
-        hash = _FoldU64(hash, row);
-        if (row >= inputs.layoutLeaves.size()) {
-            hash = _FoldU64(hash, kAbsent);
-            continue;
-        }
-        const std::vector<VtValue> &values = inputs.layoutLeaves[row];
-        hash = _FoldU64(hash, static_cast<uint64_t>(values.size()));
-        for (const VtValue &value : values) {
-            hash = _FoldLeafValue(hash, value);
-        }
-    }
     hash = _FoldU64(hash,
                     static_cast<uint64_t>(inputs.varyingRevisionLeaves.size()));
     for (const auto &[row, key] : inputs.varyingRevisionLeaves) {
@@ -1120,16 +1105,6 @@ RigExecControlStateDigestible(
     }
     if (inputs.headLeafConstants && !inputs.headLeafConstants->digestible) {
         return false;
-    }
-    for (const uint32_t row : inputs.varyingLayoutRows) {
-        if (row >= inputs.layoutLeaves.size()) {
-            return false;
-        }
-        for (const VtValue &value : inputs.layoutLeaves[row]) {
-            if (_ClassifyVtValue(value) == _ValueFold::Unhashable) {
-                return false;
-            }
-        }
     }
     for (const auto &[row, key] : inputs.varyingRevisionLeaves) {
         if (row >= inputs.revisionLeaves.size() ||

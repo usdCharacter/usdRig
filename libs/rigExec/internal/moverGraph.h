@@ -65,8 +65,7 @@ bool RigExecResolveReadPhase(const UsdObject &property, RigExecReadPhase *phase,
 /// (RigExecSkinTopologyCache's, held across the build). A null return is the
 /// cache's remembered REFUSAL: the layout can move within the compiled rig, so the
 /// packet must read the arrays per frame. The baked program and its frozen
-/// jobs never call it: their SkinTopology head op builds the same layout
-/// from sampled leaves through RigExecBuildSkinTopology.
+/// jobs never call it.
 std::shared_ptr<const RigExecSkinTopology> RigExecResolveSkinTopology(
     const UsdPrim &moverPrim, size_t influenceCount, UsdTimeCode time,
     const RigExecResolvedInputs *resolved, RigExecSkinTopologyCache *cache);

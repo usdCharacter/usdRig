@@ -5318,7 +5318,6 @@ TestTimeSampledSkinWeightsKeyFramesApart()
                                                       &burst) == digest);
         digests.push_back(digest);
         // The one skin's weights leaf is listed and is key material.
-        CHECK(plain.varyingLayoutRows.empty());
         CHECK(!plain.varyingRevisionLeaves.empty());
         CHECK(burstInputs.varyingRevisionLeaves == plain.varyingRevisionLeaves);
     }
@@ -5353,7 +5352,6 @@ TestTimeSampledSkinWeightsKeyFramesApart()
     RigExecFrameInputs fixedInputs;
     CHECK(RigExecSampleFrameInputs(fixed, UsdTimeCode(2.0), none, &fixedInputs,
                                    &error));
-    CHECK(fixedInputs.varyingLayoutRows.empty());
     CHECK(fixedInputs.varyingRevisionLeaves.empty());
     CHECK(perturbedLayoutDigest(fixedInputs) ==
           RigExecControlStateDigest(fixedInputs, none));

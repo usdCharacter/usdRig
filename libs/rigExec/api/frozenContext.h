@@ -192,29 +192,22 @@ struct RigExecFrameInputs {
     std::map<SdfPath, RigExecWeightReferenceContext> oracleWeightInputs;
     UsdTimeCode time = UsdTimeCode::Default();
     std::vector<RigExecSampledInput> values;
-    /// Per SkinTopology index (RigExecBakedLayoutRevision: revisionIndex,
-    /// then derivedIndex), source values for every skin layout operation.
-    /// Empty for other indices. Sparse Raw Default offset/index source rows
-    /// follow this fixed prefix, one per sparse owner in the same order.
-    /// The graph body prepares the current layout.
+    /// Sparse Raw Default offset/index source rows, one per sparse owner in
+    /// revisionIndex, then derivedIndex, order.
     std::vector<std::vector<VtValue>> layoutLeaves;
     /// Actual source paths, parallel to layoutLeaves. Separate route rows
     /// preserve distinct reads of a path already present in values.
     std::vector<std::vector<SdfPath>> layoutSourcePaths;
     /// The transport values no sample in `values` covers that can move with
-    /// the time, which the control digests fold: each layoutLeaves row
-    /// whose skin layout is not fixed (RigExecBakedLayoutFixedNow), and
-    /// each (revisionLeaves row, key) of an external revision's declared
-    /// input whose read can vary (RigExecBakedLeafVaryingNow). Ascending.
-    /// Both take the program's answers while they are current and ask the
-    /// stage again in the window between an edit and the next live run's
-    /// re-ask (a routed edit marks the reads it reached; a notice the
-    /// program could not route moves the program stamp), so a key sampled
-    /// in that window counts what the edit made time-varying. A fixed
-    /// layout reads one value at every time, and the sparse rows read at
-    /// Default, so neither is listed; both lists empty fold nothing,
-    /// leaving such a rig's digests as they were.
-    std::vector<uint32_t> varyingLayoutRows;
+    /// the time, which the control digests fold: each (revisionLeaves row,
+    /// key) of an external revision's declared input whose read can vary
+    /// (RigExecBakedLeafVaryingNow). Ascending. It takes the program's
+    /// answers while they are current and asks the stage again in the
+    /// window between an edit and the next live run's re-ask (a routed edit
+    /// marks the reads it reached; a notice the program could not route
+    /// moves the program stamp), so a key sampled in that window counts
+    /// what the edit made time-varying. The sparse rows read at Default, so
+    /// they are not listed; an empty list folds nothing.
     std::vector<std::pair<uint32_t, uint32_t>> varyingRevisionLeaves;
     /// Per-chain-revision path leaves (GeomRevision::leaves), parallel to
     /// the baked program's revisionIndex: one value per key, read on the UI
@@ -222,11 +215,10 @@ struct RigExecFrameInputs {
     /// (RigExecSampleRevisionLeaf) through the refreshed inputs, for each
     /// revision whose packet the leaves assemble on the worker; empty for
     /// the rest. Authored fallback values travel even for reader walks;
-    /// the consuming graph body resolves produced versions. A fixed skin's
-    /// layout keys travel separately in layoutLeaves.
+    /// the consuming graph body resolves produced versions.
     /// Transport-only: every value is a pure function of digest-covered
     /// samples (the same attributes, sampled by path in `values`, and the
-    /// head-leaf samples), repeats a skin's layoutLeaves row, or reads one
+    /// head-leaf samples), repeats a layoutLeaves row, or reads one
     /// value at every time, so the leaves are EXCLUDED from the digest --
     /// except the external inputs `varyingRevisionLeaves` names.
     std::vector<std::vector<VtValue>> revisionLeaves;

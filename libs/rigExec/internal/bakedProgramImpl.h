@@ -647,10 +647,8 @@ struct RigExecBakedGeomRevision {
     /// Where this revision's chunks start in the RevisionOut domain.
     int chunkBase = 0;
     /// The handle the chunk keys describe, so a frame can tell in O(1)
-    /// whether they still describe the vertices: null until the first
-    /// adoption, then the last handle whose arrays were Build's
-    /// (RigExecBakedAdoptPartition). The keys themselves never move
-    /// after Build.
+    /// whether they still describe the vertices. The keys themselves never
+    /// move after Build.
     std::shared_ptr<const RigExecSkinTopology> partitionTopology;
     /// The `jointIndices` and element size Build cut the keys from.
     /// The indices are held only while the revision is chunked.
@@ -785,39 +783,11 @@ struct RigExecBakedGeomRevision {
     /// by: the fuse bumps it exactly when the points it publishes differ,
     /// byte for byte, from the ones its previous publication carried.
     uint64_t doneVersion = 0;
-    /// The compiled rig skin layout the packet carries: the SkinTopology
-    /// op's `layoutHandle`, adopted where the geometry prologue resolves
-    /// a topology (a chain revision whose chain read a base, a derived
-    /// revision with a base). Null is a refused layout, which is why
-    /// `topologyResolved` and not the pointer says whether the prologue
-    /// answered. Both are exported.
+    /// The compiled rig skin layout the packet carries. Null is a refused
+    /// layout, which is why `topologyResolved` and not the pointer says
+    /// whether one was resolved. Both are exported.
     std::shared_ptr<const RigExecSkinTopology> topology;
     bool topologyResolved = false;
-    /// The SkinTopology head op of a `skinTopologyFixed` revision.
-    /// `layoutLeaves` are the layout's three reads
-    /// (RigExecDeclareSkinLayoutLeaves), sampled on the owning thread
-    /// before the op runs, and `layoutOverlay` the overlay entry each
-    /// last saw at its path. `layoutFixed` is RigExecSkinLayoutIsFixed:
-    /// its topology half (`layoutTopologyFixed`) asked at Build only, as
-    /// an edit to either path rebuilds the program, and its weights half
-    /// asked at Build and again when a value edit reaches the weights or
-    /// the program stamp moves; `layoutFixedChanged` says
-    /// the last sample moved it. `layoutHandle` is the op's output: null
-    /// while the layout is not compiled rig state, else the layout the leaves
-    /// describe, the same object for as long as they describe the same
-    /// layout. `layoutCandidate` is the last non-null handle, handed back
-    /// when a rebuild finds the same layout so that the packet still
-    /// compares equal; AdoptGeometryStateFrom carries it into a rebuilt
-    /// program.
-    RigExecBakedPathLeaves layoutLeaves;
-    std::vector<VtValue> layoutOverlay;
-    bool layoutTopologyFixed = false;
-    bool layoutFixed = false;
-    bool layoutFixedChanged = false;
-    bool layoutRan = false;
-    bool layoutOutputChanged = false;
-    std::shared_ptr<const RigExecSkinTopology> layoutHandle;
-    std::shared_ptr<const RigExecSkinTopology> layoutCandidate;
     /// Every read RevisionStatic and the packet assembly make, sampled
     /// in the geometry prologue. For an operation the leaves assemble
     /// (`leaves.decl.assembles`), the assembler's reads and the blend
@@ -949,9 +919,6 @@ struct RigExecBakedGeomRevision {
     /// packet before last held. Private to this revision's static step,
     /// never published; a clone drops it.
     std::vector<GfVec3f> deltasSpare;
-    /// SkinTopology op: bumped when `layoutHandle` becomes another object;
-    /// the SkinTopology and RevisionPacket keys carry it, not the bytes.
-    uint64_t layoutSerial = 0;
 };
 
 struct RigExecBakedGeomChain {
@@ -1783,10 +1750,6 @@ struct RigExecBakedProgramImpl {
     /// RevisionDone and ChainDirty slots, and so the producer of point
     /// version r + 1 of its chain (RigExecBakedPointVersion).
     std::vector<int> revisionFuseStep;
-    /// The layout (RigExecBakedLayoutRevision index) of every SkinTopology
-    /// step, set where the op graph is compiled, so head preparation clears
-    /// their changed flags without walking every step.
-    std::vector<int> skinTopologyLayouts;
 
     /// The partition of `steps` the parallel executor runs, chosen once at
     /// Build. Its grain comes from the cost model and the machine's
@@ -2457,8 +2420,7 @@ RigExecBakedIsHeadDomain(RigExecBakedSlotDomain domain)
 {
     return domain == RigExecBakedSlotDomain::PropertyResult ||
            domain == RigExecBakedSlotDomain::Rest ||
-           domain == RigExecBakedSlotDomain::Ladder ||
-           domain == RigExecBakedSlotDomain::SkinTopology;
+           domain == RigExecBakedSlotDomain::Ladder;
 }
 
 inline std::vector<uint32_t>
@@ -2551,18 +2513,6 @@ RigExecBakedPathLeavesOf(RigExecBakedProgramImpl *program,
         return ref.a < program->weightObjects.size()
                    ? &program->weightObjects[ref.a].fieldLeaves
                    : nullptr;
-    case RigExecBakedPathLeafOwner::RevisionLayout:
-        if (ref.a < program->chains.size() &&
-            ref.b < program->chains[ref.a].revisions.size()) {
-            return &program->chains[ref.a].revisions[ref.b].layoutLeaves;
-        }
-        return nullptr;
-    case RigExecBakedPathLeafOwner::DerivedLayout:
-        if (ref.a < program->chains.size() &&
-            ref.b < program->chains[ref.a].derived.size()) {
-            return &program->chains[ref.a].derived[ref.b].revision.layoutLeaves;
-        }
-        return nullptr;
     }
     return nullptr;
 }
@@ -4144,58 +4094,12 @@ void RigExecBakedRunGeometryPrologue(RigExecBakedProgramImpl *program,
 /// alike.
 void RigExecBakedShareLatticeBinds(RigExecBakedProgramImpl *program);
 
-/// SkinTopology op \p r's revision: entry r of `revisionIndex`, then of
-/// `derivedIndex` past those; null past both.
+/// Revision \p r: entry r of `revisionIndex`, then of `derivedIndex` past
+/// those; null past both.
 RigExecBakedProgramImpl::GeomRevision *
 RigExecBakedLayoutRevision(RigExecBakedProgramImpl *program, size_t r);
 const RigExecBakedProgramImpl::GeomRevision *
 RigExecBakedLayoutRevision(const RigExecBakedProgramImpl &program, size_t r);
-
-/// Declares and binds the layout leaves of every skin revision that runs no
-/// op node (a GPU device's legacy skin) and appends one SkinTopology head op
-/// per such revision
-/// (`object` = its RigExecBakedLayoutRevision index), writing SkinTopology
-/// slot `object` and reading only its leaves. Build, owning thread.
-void RigExecBakedBuildLayoutSteps(RigExecBakedProgramImpl *program);
-
-/// Appends SkinTopology[r] to the `reads` of the RevisionStatic,
-/// RevisionChunk and RevisionFuse steps of every revision a SkinTopology op
-/// serves. Build, once the geometry steps exist.
-void RigExecBakedDeclareLayoutReads(RigExecBakedProgramImpl *program);
-
-/// Re-reads \p revision's layout leaves at \p time through the generation's
-/// resolved inputs, and re-asks RigExecSkinLayoutWeightsAreFixed (the
-/// topology half stands from Build), when one of these
-/// says they can have moved since the last sample:
-///  1. the first sample, \p all (a forced run), or a moved program stamp;
-///  2. a leaf's `mustSample` byte: a value edit or a routed override reached
-///     one of the three paths (`leafByPath`);
-///  3. the overlay entry at one of the three paths differs from the one the
-///     last sample saw (an override placed, moved or lifted there).
-/// The time alone moves nothing: a fixed layout reads the same at every
-/// time, as the evaluator's cache holds it across frames. A layout that is
-/// not fixed is not read. Sets each leaf's `changed` byte and
-/// `layoutFixedChanged`. Owning thread, prologue only.
-void
-RigExecBakedSampleLayoutLeaves(RigExecBakedProgramImpl *program,
-                               RigExecBakedProgramImpl::GeomRevision *revision,
-                               UsdTimeCode time, bool all);
-
-/// Whether \p revision's skin layout is fixed, as the next sample answers
-/// it: false while its topology half (`layoutTopologyFixed`, Build) is;
-/// else GeomRevision::layoutFixed while that answer is current (its weights
-/// leaf's VarianceStale false), else RigExecSkinLayoutWeightsAreFixed asked
-/// again, without storing it. Owning thread.
-bool RigExecBakedLayoutFixedNow(
-    const RigExecBakedProgramImpl &program,
-    const RigExecBakedProgramImpl::GeomRevision &revision);
-
-/// The SkinTopology op's body over \p revision's leaves: a null handle while
-/// the layout is not fixed, else RigExecBuildSkinTopology of the leaves,
-/// handed back as `layoutCandidate` when that holds the same layout. Writes
-/// `layoutHandle` and `layoutCandidate` and nothing else. Pure.
-void RigExecBakedRunLayoutOp(const RigExecBakedProgramImpl &,
-                             RigExecBakedProgramImpl::GeomRevision *revision);
 
 /// The pose half of the epilogue: the joint and control publication, the
 /// solver guides and the property-domain results.
@@ -4369,14 +4273,6 @@ bool RigExecBakedGroupGatesFromEnvironment();
 void RigExecBakedNoteFloats(VtFloatArray *field, std::vector<float> *scratch,
                             uint64_t *version);
 
-/// Makes \p revision's adopted `topology` the handle its chunk keys
-/// describe when it carries the partition's arrays (the same `jointIndices`
-/// and element size; the weights may differ). Otherwise the partition is
-/// left as it is, and `partitionStale` runs the revision whole until a
-/// handle with those arrays is adopted again or the program is rebuilt.
-/// Nothing for an unchunked revision or a null handle. Called where the
-/// handle is adopted: the live geometry prologue and the frozen worker.
-void RigExecBakedAdoptRevisionLayout(RigExecBakedProgramImpl::GeomRevision *);
 /// Removes from \p step's reads every chain base it writes: a step that
 /// samples a base reads the sample it takes.
 inline void
@@ -4396,8 +4292,6 @@ void RigExecBakedRunOpChainPrologue(RigExecBakedProgramImpl *,
 void
 RigExecBakedPrepareDerivedBase(RigExecBakedProgramImpl::GeomChain::Derived *,
                                RigExecBakedStep *);
-void
-RigExecBakedAdoptPartition(RigExecBakedProgramImpl::GeomRevision *revision);
 
 /// The partition statistics of every skin revision, for the schedule report.
 ///
@@ -4682,9 +4576,6 @@ struct RigExecBakedRunShadow {
         std::vector<std::vector<BlendSampleState>> blendSamples;
         std::shared_ptr<const RigExecSkinTopology> topology, partitionTopology;
         bool topologyResolved = false;
-        std::shared_ptr<const RigExecSkinTopology> layoutHandle,
-            layoutCandidate;
-        bool layoutFixed = false, layoutRan = false;
         std::vector<GfVec3f> output;
         std::vector<GfVec3f> stagingOutput, passedPoints;
         bool stagingFresh = false;
@@ -4722,7 +4613,6 @@ struct RigExecBakedRunShadow {
         std::vector<RigExecGroupState<GfVec3f>> groups;
         std::vector<RigExecGroupSource> groupIds;
         uint64_t deltasVersion = 0;
-        uint64_t layoutSerial = 0;
     };
     struct DerivedState {
         RevisionState revision;

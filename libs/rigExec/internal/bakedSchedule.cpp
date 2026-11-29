@@ -2339,18 +2339,6 @@ RouteBakedStepBody(RigExecBakedProgramImpl *B, RigExecBakedStep *step,
         case RigExecBakedStepKind::OpNode:
             RigExecBakedRunOpStep(B, step);
             break;
-        case RigExecBakedStepKind::SkinTopology: {
-            auto *revision =
-                RigExecBakedLayoutRevision(B, size_t(step->object));
-            if (revision) {
-                const auto before = revision->layoutHandle;
-                RigExecBakedRunLayoutOp(*B, revision);
-                revision->layoutRan = true;
-                revision->layoutOutputChanged =
-                    before != revision->layoutHandle;
-            }
-            break;
-        }
         default:
             TF_VERIFY(false, "invalid head operation");
             break;
@@ -2415,8 +2403,7 @@ OriginalPreparationStep(const RigExecBakedProgramImpl &B,
     using K = RigExecBakedStepKind;
     const K kind = RigExecBakedIdentityOf(B, step).kind;
     return RigExecBakedPropertyPartOf(B, step, nullptr, nullptr) ||
-           kind == K::RestCompose || kind == K::LadderCompose ||
-           step.kind == K::SkinTopology;
+           kind == K::RestCompose || kind == K::LadderCompose;
 }
 } // namespace
 
@@ -3346,7 +3333,6 @@ RigExecBakedValidateHeadTier(const RigExecBakedProgramImpl &B,
             RigExecBakedPropertyPartOf(B, step, nullptr, nullptr) ||
             identity.kind == RigExecBakedStepKind::RestCompose ||
             identity.kind == RigExecBakedStepKind::LadderCompose ||
-            step.kind == RigExecBakedStepKind::SkinTopology ||
             (RigExecBakedWeightFieldOf(B, step) >= 0 &&
              B.weightFields[size_t(RigExecBakedWeightFieldOf(B, step))].form !=
                  RigExecBakedProgramImpl::WeightField::Form::Revision);
@@ -3469,18 +3455,6 @@ RigExecBakedValidateHeadTier(const RigExecBakedProgramImpl &B,
                         require(RigExecBakedSlotDomain::Ladder, parent);
                 }
             }
-        } else if (step.kind == RigExecBakedStepKind::SkinTopology) {
-            const auto *revision =
-                step.object < 0
-                    ? nullptr
-                    : RigExecBakedLayoutRevision(B, size_t(step.object));
-            if (!revision || revision->op != RigExecRevisionOp::Skin ||
-                step.part != 0 || step.writes.size() != 1 ||
-                step.writes[0].domain != RigExecBakedSlotDomain::SkinTopology ||
-                step.writes[0].begin != uint32_t(step.object) ||
-                step.writes[0].end != uint32_t(step.object) + 1)
-                add("head step " + step.label +
-                    " does not write its fixed layout revision");
         }
         // Completeness: every chain target or record consumer a walk of a
         // property revision meets is declared.
@@ -3606,30 +3580,6 @@ RigExecBakedValidateHeadReads(const RigExecBakedProgramImpl &B,
                         std::to_string(id));
             }
         }
-        size_t layout = 0;
-        bool layoutReader = true;
-        switch (step.kind) {
-        case RigExecBakedStepKind::RevisionStatic:
-        case RigExecBakedStepKind::RevisionChunk:
-        case RigExecBakedStepKind::RevisionFuse:
-            layout = size_t(step.object);
-            break;
-        default:
-            layoutReader = false;
-            break;
-        }
-        const auto *revision =
-            layoutReader ? RigExecBakedLayoutRevision(B, layout) : nullptr;
-        if (revision && revision->op == RigExecRevisionOp::Skin &&
-            !revision->OpNodes() &&
-            !std::any_of(
-                step.reads.begin(), step.reads.end(), [&](const auto &r) {
-                    return r.domain == RigExecBakedSlotDomain::SkinTopology &&
-                           r.begin <= layout && layout < r.end;
-                }))
-            add("step " + step.label +
-                " omits its required SkinTopology slot " +
-                std::to_string(layout));
         // Completeness: every chain target or record consumer a walk the
         // step reads meets is declared.
         for (const int walk : step.readerWalks) {
@@ -3696,9 +3646,6 @@ RigExecBakedPrepareHeadOps(RigExecBakedProgramImpl *program)
     B.ladderMoved.clear();
     for (auto &field : B.weightFields)
         field.changed = false;
-    for (int layout : B.skinTopologyLayouts)
-        if (auto *revision = RigExecBakedLayoutRevision(&B, size_t(layout)))
-            revision->layoutOutputChanged = false;
 }
 void
 RigExecBakedFinishHeadOp(RigExecBakedProgramImpl *B,
@@ -3747,8 +3694,6 @@ RigExecBakedHeadOpSeeds(const RigExecBakedProgramImpl &B)
                     break;
                 case RigExecBakedSlotDomain::WeightField:
                     readers(B.cones.fieldReaders, id);
-                    break;
-                case RigExecBakedSlotDomain::SkinTopology:
                     break;
                 }
             }

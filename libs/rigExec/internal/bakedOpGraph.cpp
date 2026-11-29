@@ -353,8 +353,8 @@ void
 CopySkinBodyOutputs(RigExecBakedProgramImpl::GeomRevision *a,
                     const RigExecBakedProgramImpl::GeomRevision &b)
 {
-    // Only the three retained bodies' outputs. Cold Fold and SkinTopology
-    // recompute their own table/layout opinions against the new bindings.
+    // Only the three retained bodies' outputs. Cold Fold recomputes its own
+    // table opinion against the new bindings.
     a->parameters = b.parameters;
     a->status = b.status;
     a->precedingCount = b.precedingCount;
@@ -376,10 +376,6 @@ CopySkinBodyOutputs(RigExecBakedProgramImpl::GeomRevision *a,
     // is not carried.
     a->envelopeVersion = b.envelopeVersion;
     a->weightValuesVersion = b.weightValuesVersion;
-    // The serial the copied packet's layout is keyed by: it names the
-    // outgoing layout object, which the new SkinTopology op hands back as
-    // its candidate (AdoptGeometryStateFrom).
-    a->layoutSerial = b.layoutSerial;
     a->stagingOutput = b.stagingOutput;
     a->output = b.output;
     a->resultStatus = b.resultStatus;
@@ -1340,7 +1336,6 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     // that sample a base and FinishHeadOp on property revisions; every other
     // skip is a no-op.
     B->opAdapter.skipEffects.clear();
-    B->skinTopologyLayouts.clear();
     for (uint32_t i = 0; i < B->steps.size(); ++i) {
         const auto kind = B->steps[i].kind;
         const auto &writes = B->steps[i].writes;
@@ -1353,8 +1348,6 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
             RigExecBakedDerivedOf(*B, B->steps[i]) >= 0 ||
             RigExecBakedPropertyPartOf(*B, B->steps[i], nullptr, nullptr))
             B->opAdapter.skipEffects.push_back(i);
-        if (kind == RigExecBakedStepKind::SkinTopology)
-            B->skinTopologyLayouts.push_back(B->steps[i].object);
     }
     B->epilogue.verify = TfGetenvBool("RIGEXEC_VERIFY_EPILOGUE_LISTS", false);
     B->opWorkspace.verifyReset =

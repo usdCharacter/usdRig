@@ -502,9 +502,7 @@ TestSamplerMatchesLiveReads()
     CHECK(moverWeight->Get<float>() == stageWeight);
     CHECK(moverEnabled->Get<bool>() == stageEnabled);
     CHECK(moverMethod->Get<TfToken>() == stageMethod);
-    // An op skin carries no layout leaves: its layout is a Build fact.
-    CHECK(inputs.layoutLeaves.size() == 1);
-    CHECK(inputs.layoutLeaves[0].empty());
+    CHECK(inputs.layoutLeaves.empty());
     CHECK(inputs.revisionLeaves.size() == 1);
     CHECK(!inputs.revisionLeaves[0].empty());
     CHECK(inputs.overrides.empty());
@@ -8795,15 +8793,6 @@ static constexpr size_t k9MeshCount = 9;
 static constexpr size_t k9MeshPointCount =
     RigExecGeometryParallelThreshold + 37;
 
-// The skin layouts a sampled vector carries leaves for.
-static size_t
-SkinLayouts(const RigExecFrameInputs &inputs)
-{
-    return size_t(std::count_if(
-        inputs.layoutLeaves.begin(), inputs.layoutLeaves.end(),
-        [](const std::vector<VtValue> &leaves) { return !leaves.empty(); }));
-}
-
 UsdStageRefPtr
 MakeAnimated9MeshRig()
 {
@@ -8935,9 +8924,7 @@ Test9MeshWarmsBitIdentical()
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0), noOverrides,
                                    &at3, &error));
     CHECK(!at3.HasChainResolvedInputs());
-    std::printf("9mesh sampled inputs: %zu values, %zu skin layouts\n",
-                at3.values.size(), SkinLayouts(at3));
-    CHECK(SkinLayouts(at3) == 0);
+    std::printf("9mesh sampled inputs: %zu values\n", at3.values.size());
     const RigExecRigPose warmed3 =
         RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, nullptr);
     const RigExecRigPose live3 = evaluator.Evaluate(UsdTimeCode(3.0));
@@ -9021,7 +9008,6 @@ Check9MeshWarmsBitIdenticalAt(double frame)
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame), noOverrides,
                                    &probed, &error));
     CHECK(!probed.HasChainResolvedInputs());
-    CHECK(SkinLayouts(probed) == 0);
     const RigExecRigPose warmed =
         RunWarmingJob(&evaluator, rig, frozen, probed, &cancellation, nullptr);
     const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));

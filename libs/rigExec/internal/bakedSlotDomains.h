@@ -85,7 +85,6 @@ void RigExecBakedResetSpaceValue(RigExecBakedProgramImpl &, uint32_t);
 void RigExecBakedResetChainBase(RigExecBakedProgramImpl &, uint32_t);
 void RigExecBakedResetChainPoints(RigExecBakedProgramImpl &, uint32_t);
 void RigExecBakedResetDerivedOut(RigExecBakedProgramImpl &, uint32_t);
-void RigExecBakedResetSkinTopology(RigExecBakedProgramImpl &, uint32_t);
 void RigExecBakedResetRevisionOut(RigExecBakedProgramImpl &, uint32_t);
 void RigExecBakedResetRevisionPacket(RigExecBakedProgramImpl &, uint32_t);
 void RigExecBakedResetRevisionTransforms(RigExecBakedProgramImpl &, uint32_t);

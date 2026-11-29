@@ -123,13 +123,6 @@ RigExecBakedProgram::AdoptGeometryStateFrom(RigExecBakedProgram &previous)
                           RigExecBakedProgramImpl::GeomRevision *source,
                           bool keepRun) {
         destination->created = false;
-        // The layout the outgoing SkinTopology op held, which the new op's
-        // first build of the same layout hands back: the packet the kept
-        // run compares against carries that object, as the evaluator's
-        // cache handed it to both programs.
-        destination->layoutCandidate = source->layoutHandle
-                                           ? source->layoutHandle
-                                           : source->layoutCandidate;
         if (!keepRun) {
             return;
         }

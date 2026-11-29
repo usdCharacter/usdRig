@@ -277,7 +277,6 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     D.chainChunkEnd = src.chainChunkEnd;
     D.revisionFuseStep = src.revisionFuseStep;
     D.chunkRevision = src.chunkRevision;
-    D.skinTopologyLayouts = src.skinTopologyLayouts;
     D.clustering = src.clustering;
     // Build's settings: the clone's partition settings and the worker's
     // kernels are the live program's choices, and its bodies count into

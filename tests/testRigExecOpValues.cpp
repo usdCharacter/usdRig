@@ -911,84 +911,6 @@ TestConstraintSourceAndPropertyAliasKeys()
     CHECK(Key(B, RigExecBakedSlotDomain::PropertyResult, 1) != alias);
 }
 
-void
-TestSkinEffectiveSelectedTopology()
-{
-    RigExecBakedProgramImpl B;
-    B.chains.resize(1);
-    B.chains[0].revisions.resize(1);
-    B.revisionIndex = {{0, 0}};
-    auto &r = B.chains[0].revisions[0];
-    r.op = RigExecRevisionOp::Skin;
-    RigExecDeclareSkinLayoutLeaves(SdfPath("/Skin"), &r.leaves.decl);
-    r.leaves.values = {VtValue(VtIntArray{0}), VtValue(VtFloatArray{1.0f}),
-                       VtValue(1)};
-    RigExecBakedResetPathLeafVersions(&r.leaves);
-    // Writes as a sampler makes them, after a run read the keys.
-    const auto set = [&](size_t k, VtValue value) {
-        RigExecBakedSetPathLeaf(&r.leaves, k, std::move(value),
-                                ++B.pathLeafRun);
-    };
-    for (uint32_t k = 0; k < 3; ++k)
-        B.pathLeafRefs.push_back(
-            {RigExecBakedPathLeafOwner::Revision, 0, 0, k});
-    RigExecBakedStep step;
-    step.kind = RigExecBakedStepKind::RevisionStatic;
-    step.object = 0;
-    step.bindingLeaves = {0, 1, 2};
-    auto key = [&](bool effective) {
-        std::string out;
-        std::vector<uint32_t> covered;
-        CHECK(effective
-                  ? RigExecBakedOpEffectiveInputKey(B, step, &out, &covered)
-                  : RigExecBakedOpInputKey(B, step, &out));
-        return out;
-    };
-    auto topology = std::make_shared<RigExecSkinTopology>();
-    topology->indices = {0};
-    topology->weights = {1.0f};
-    topology->elementSize = 1;
-    topology->pointCount = 1;
-    topology->influenceCount = 1;
-    topology->validated = true;
-    r.topologyResolved = true;
-    r.topology = topology;
-    r.layoutHandle = topology;
-    const auto validTopology = Key(B, RigExecBakedSlotDomain::SkinTopology);
-    // A layout is immutable once built and keyed by the serial naming its
-    // object (RigExecBakedRunLayoutOp): another one -- here one that failed
-    // validation -- moves the key.
-    auto invalid = std::make_shared<RigExecSkinTopology>(*topology);
-    invalid->validated = false;
-    r.topology = invalid;
-    r.layoutHandle = invalid;
-    ++r.layoutSerial;
-    CHECK(Key(B, RigExecBakedSlotDomain::SkinTopology) != validTopology);
-    const auto selected = key(true), raw = key(false);
-    for (size_t k = 0; k < 3; ++k)
-        set(k, VtValue());
-    CHECK(key(true) == selected);
-    CHECK(key(false) != raw);
-    // A stale packet topology cannot shadow current null-handle fallback.
-    r.layoutHandle.reset();
-    const auto unavailable = key(true);
-    set(0, VtValue(VtIntArray{1}));
-    set(1, VtValue(VtFloatArray{0.5f}));
-    set(2, VtValue(2));
-    CHECK(key(true) != unavailable);
-    // A new current handle shadows raw rows before the packet adopts it.
-    r.topology.reset();
-    r.topologyResolved = false;
-    r.layoutHandle = topology;
-    const auto newlySelected = key(true);
-    set(2, VtValue(3));
-    CHECK(key(true) == newlySelected);
-    r.layoutHandle.reset();
-    const auto unresolved = key(true);
-    set(2, VtValue(4));
-    CHECK(key(true) != unresolved);
-}
-
 // A geometry path leaf keys as its content version in both tiers. Built at
 // one run and compared with the previous run's, a version key changes
 // exactly when the same key over the leaves' contents does, whatever writes
@@ -1892,7 +1814,6 @@ main()
     TestConstantSourceKeys();
     TestPathLeafContentVersions();
     TestSpaceLeafIndexOverlay();
-    TestSkinEffectiveSelectedTopology();
     TestFloatPayloadBits();
     TestFieldValidityCountError();
     TestPropertyValidityAndLadderState();
