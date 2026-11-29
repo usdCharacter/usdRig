@@ -8,6 +8,7 @@
 #include "rigExec/api/evaluator.h"
 #include "rigExec/api/registry.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/runState.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/program/program.h"
 #include "rigExecBinary/format.h"
@@ -916,8 +917,17 @@ TestFailingBatchMember()
                 return std::memcmp(&a, &b, sizeof(a)) == 0;
             };
 
+            const RigExecFrameView goodFrame = B.opState->run->ViewFrame();
+            CHECK(goodFrame && goodFrame.Generation() > 0);
+
             const RigExecRigPose bad = evaluator.Evaluate(UsdTimeCode(kBad));
             CHECK(!bad.valid);
+            std::string frameError;
+            const RigExecFrameView badFrame =
+                B.opState->run->ViewFrame(&frameError);
+            CHECK(!badFrame &&
+                  badFrame.Generation() == goodFrame.Generation() &&
+                  frameError.find("non-finite") != std::string::npos);
             const std::string native =
                 MatrixMathFailure(bad.diagnostics, &count);
             CHECK(count == 1);
@@ -943,6 +953,9 @@ TestFailingBatchMember()
                 evaluator.Evaluate(UsdTimeCode(kRecovered));
             CHECK(recovered.valid);
             CHECK(MatrixMathFailure(recovered.diagnostics, &count).empty());
+            const RigExecFrameView recoveredFrame = B.opState->run->ViewFrame();
+            CHECK(recoveredFrame &&
+                  recoveredFrame.Generation() == goodFrame.Generation() + 1);
             const GfMatrix4d moved = B.baseMatrix[size_t(SlotOf(B, kMoving))];
             for (size_t k = 0; k < nodes.size(); ++k)
                 CHECK(same(output(k),

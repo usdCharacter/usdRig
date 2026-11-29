@@ -7,6 +7,7 @@
 #include "rigExec/internal/parallel.h"
 #include "rigExec/internal/pathText.h"
 #include "rigExec/api/profiler.h"
+#include "rigExec/api/runState.h"
 #include "pxr/base/tf/getenv.h"
 #include "pxr/base/work/dispatcher.h"
 #include "pxr/base/work/withScopedParallelism.h"
@@ -912,6 +913,20 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     return true;
 }
 
+namespace {
+
+std::string
+OpFrameFailure(const RigExecBakedProgramImpl &B, const std::string &error)
+{
+    std::vector<std::string> lines;
+    RigExecBakedAppendFailedOpLines(B, &lines);
+    if (!lines.empty())
+        return lines.front();
+    return error.empty() ? std::string("an op step failed") : error;
+}
+
+} // namespace
+
 bool
 RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
                            bool force)
@@ -1273,7 +1288,6 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         RigExecBakedFinishHeadOp(&B, step);
     };
     callbacks.skipEffects = &state.skipEffects;
-    // A history tick runs only what the windowed ops depend on.
     if (B.historyTick && B.historyMask.size() == opCount)
         callbacks.active = &B.historyMask;
     bool ok = false;
@@ -1293,8 +1307,9 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         });
     } else
         execute();
-    // Only a candidate takes a stamp, failed run or not; the executor's
-    // pending list holds this run's candidates, once each, in its order.
+    if (B.opState && B.opState->run)
+        B.opState->run->PublishHostFrame(ok, ok ? std::string()
+                                                : OpFrameFailure(B, error));
     if (stamping)
         for (const uint32_t c : B.opWorkspace.pending)
             if (c < B.opGraph.ops.size())
