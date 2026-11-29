@@ -51,10 +51,6 @@ ChainPointCountText(size_t count, size_t compiled)
            std::to_string(compiled);
 }
 
-/// Acceptance ordinals both front ends already spell
-/// (RigExecRevisionAcceptance and its playback twin).
-inline constexpr int kChainAcceptanceApplies = 1;
-
 /// A chain's base binding as the chain-inputs body reads it: the sampled base and
 /// its availability, the held base, and the publication state the step
 /// moves. Borrowed pointers into the adapter's chain; valid for the call.
@@ -70,7 +66,6 @@ struct ChainInputsAccessT {
     uint64_t *baseVersion = nullptr;
     bool *scheduleDirty = nullptr;
     size_t revisionCount = 0;
-    /// A range chain's Build point count; SIZE_MAX for a Legacy chain.
     size_t compiledPointCount = SIZE_MAX;
 };
 
@@ -203,9 +198,11 @@ ChainGroupAt(size_t revisionCount, size_t version, size_t g, Writes &&writes,
 /// allowing status, and an Applies acceptance. One definition for the
 /// group steps and the join on both front ends.
 inline bool
-RevisionAppliesBody(bool packetValid, bool statusAllows, int acceptance)
+RevisionAppliesBody(bool packetValid, bool statusAllows,
+                    RevisionAcceptance acceptance)
 {
-    return packetValid && statusAllows && acceptance == kChainAcceptanceApplies;
+    return packetValid && statusAllows &&
+           acceptance == RevisionAcceptance::Applies;
 }
 
 /// The candidate walk a declared point binding resolves by: the first
@@ -335,7 +332,7 @@ RunRevisionFuseStep(Host &host, const StepRef &step)
     host.state().noteFuseExecuted(chain, revision);
     const bool applied = RevisionAppliesBody(
         packetValid, host.state().revisionStatusAllows(chain, revision),
-        host.state().revisionAcceptanceValue(chain, revision));
+        host.state().revisionAcceptance(chain, revision));
     host.state().setFuseResultFromStatus(chain, revision);
     if (!applied && host.state().revisionStatusAllows(chain, revision)) {
         host.state().setFuseResultFailed(chain, revision);

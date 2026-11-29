@@ -423,14 +423,6 @@ struct RrGeoMoverStatus {
 // resolve, the blend, and the matrix dispatch are the shared definitions;
 // what is here is this front end's view of the packet and its call sites.
 
-// RigExecRevisionAcceptance: a revision's apply-or-fail answer, decided from
-// its packet before any point is written.
-enum class RrGeoAcceptance : uint8_t {
-    Refuses = 0,
-    Applies = 1,
-    Deferred = 2,
-};
-
 // Skin tables (simdKernels.*, dualQuat.*, solvers.cpp, pointFrame.cpp).
 
 // The chain bodies' point type (rigExecEvalCore/chain.h).
@@ -557,8 +549,7 @@ struct RrGeometryScratch {
         // a version past it reads the base groups, `currentSource` -1, and
         // its join or fuse publishes the base (native rangeSetAside).
         bool rangeSetAside = false;
-        // Applies once its op chain stores it (RrGeoAdoptOpStored).
-        RrGeoAcceptance acceptance = RrGeoAcceptance::Refuses;
+        eval::RevisionAcceptance acceptance = eval::RevisionAcceptance::Refuses;
         float defaultWeight = 0.0f;
         size_t precedingCount = 0;
         RrGeoWeightPacket currentPhasePacket;
@@ -1343,7 +1334,7 @@ RrGeoAdoptOpStored(RrProgram *program, uint32_t revision, std::string *error)
     rev.parameters.valid = true;
     rev.influencesValid = true;
     rev.status = RrGeoStatusForParameters(rev.parameters, std::string());
-    rev.acceptance = RrGeoAcceptance::Applies;
+    rev.acceptance = eval::RevisionAcceptance::Applies;
     return true;
 }
 
@@ -2329,9 +2320,9 @@ struct RrChainState {
     {
         return revisionAt(chain, revision).status.AllowsApply();
     }
-    int revisionAcceptanceValue(size_t chain, size_t revision)
+    eval::RevisionAcceptance revisionAcceptance(size_t chain, size_t revision)
     {
-        return int(revisionAt(chain, revision).acceptance);
+        return revisionAt(chain, revision).acceptance;
     }
     void setRevisionExecuted(size_t chain, size_t revision, bool value)
     {
@@ -2948,7 +2939,7 @@ RrResetExcludedGeometryValue(RrProgram *program, RigExecWireSlotDomain domain,
     switch (domain) {
     case RigExecWireSlotDomain::RevisionPacket:
         revision->parameters.valid = false;
-        revision->acceptance = RrGeoAcceptance::Refuses;
+        revision->acceptance = eval::RevisionAcceptance::Refuses;
         break;
     case RigExecWireSlotDomain::RevisionTransforms:
         revision->influencesValid = false;

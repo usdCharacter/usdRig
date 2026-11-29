@@ -29,6 +29,7 @@
 #include "rigExec/internal/weightPackets.h"
 #include "rigExec/api/rigDesc.h"
 #include "rigExecEvalCore/opSteps.h"
+#include "rigExecEvalCore/step.h"
 #include "rigExecGraph/opGraph.h"
 #include "rigExecGraph/opValues.h"
 #include "rigExecGraph/providerInputs.h"
@@ -626,13 +627,7 @@ struct RigExecBakedGeomRevision {
     std::vector<float> envelope;
     bool envelopeOk = false;
     bool fullStrength = false;
-    /// Whether the revision applies, decided by RevisionStatic over
-    /// `precedingCount` points from the validation its kernel runs first
-    /// (RigExecRevisionKernelAcceptance; a skin's from the packet half,
-    /// the fuse ANDing in the fold's `influencesValid`). Part of the
-    /// packet: the fuse selects by it and every chunk's `ok` agrees with
-    /// it. Deferred leaves the answer to the chunks.
-    RigExecRevisionAcceptance acceptance = RigExecRevisionAcceptance::Refuses;
+    eval::RevisionAcceptance acceptance = eval::RevisionAcceptance::Refuses;
     /// The points this revision is applied to, which is the size every
     /// chunk writes within.
     size_t precedingCount = 0;
@@ -4400,8 +4395,7 @@ struct RigExecBakedRunShadow {
         bool influencesValid = false;
         bool partitionStale = false;
         bool layoutUsable = false, envelopeOk = false, fullStrength = false;
-        RigExecRevisionAcceptance acceptance =
-            RigExecRevisionAcceptance::Refuses;
+        eval::RevisionAcceptance acceptance = eval::RevisionAcceptance::Refuses;
         VtFloatArray publishedWeightValues;
         RigExecWeightPacket currentPhasePacket;
         bool weightFieldPublished = false;

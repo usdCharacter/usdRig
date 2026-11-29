@@ -377,18 +377,6 @@ void RigExecAttachNormalsTopology(RigExecRevisionBinding *binding,
 /// fixture happened to have (a partial constant envelope on a skin mover).
 bool RigExecEnvelopeIsFullStrength(const RigExecWeightPacket &envelope);
 
-/// A revision's apply-or-fail answer, decided from its packet before any
-/// point is written. `Refuses`: the kernel refuses the packet. `Applies`: it
-/// applies it, and nothing after its validation can refuse. `Deferred`: only
-/// running the kernel answers, because its acceptance reads what it computes
-/// (External's finite-output check, a surface-frame transport, a
-/// dual-quaternion blend) or no validation is factored for the operation.
-enum class RigExecRevisionAcceptance : uint8_t {
-    Refuses = 0,
-    Applies = 1,
-    Deferred = 2,
-};
-
 /// The skinning arithmetic \p p names. Unknown fails the application; a dual-quaternion blend can
 /// still fail at a vertex, a linear blend cannot.
 enum class RigExecSkinMethod : uint8_t {

@@ -26,6 +26,12 @@ struct StepRef {
 /// path.
 enum class Outcome { Applied, Held, Rejected, Invalid };
 
+enum class RevisionAcceptance : uint8_t {
+    Refuses = 0,
+    Applies = 1,
+    Deferred = 2,
+};
+
 /// `detail` is the reason the adapter already holds, zero when there is none.
 struct StepResult {
     Outcome outcome;

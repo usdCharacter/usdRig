@@ -2175,7 +2175,7 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
             revision.influencesValid = true;
             revision.status =
                 RigExecStatusForParameters(revision.parameters, std::string());
-            revision.acceptance = RigExecRevisionAcceptance::Applies;
+            revision.acceptance = eval::RevisionAcceptance::Applies;
             // RevisionOut ids: the G groups of the revision's op chain members
             // (an unwritten one has no writer and no reader).
             revision.chunkBase = nextChunk;
@@ -3064,9 +3064,9 @@ struct BakedChainState {
     {
         return revisionAt(chain, revision).status.AllowsApply();
     }
-    int revisionAcceptanceValue(size_t chain, size_t revision)
+    eval::RevisionAcceptance revisionAcceptance(size_t chain, size_t revision)
     {
-        return int(revisionAt(chain, revision).acceptance);
+        return revisionAt(chain, revision).acceptance;
     }
     void setRevisionExecuted(size_t chain, size_t revision, bool value)
     {
@@ -5835,7 +5835,7 @@ RigExecBakedResetRevisionPacket(RigExecBakedProgramImpl &B, uint32_t slot)
 {
     if (auto *revision = SetAsideRevision(B, slot)) {
         revision->parameters.valid = false;
-        revision->acceptance = RigExecRevisionAcceptance::Refuses;
+        revision->acceptance = eval::RevisionAcceptance::Refuses;
     }
 }
 
