@@ -112,6 +112,8 @@ public:
     RigExecValueView ViewOutput(RigExecOutputId output,
                                 std::string *error = nullptr) const;
     RigExecFrameView ViewFrame(std::string *error = nullptr) const;
+    RigExecFrameView ViewOutputs(const RigExecOutputId *outputs, size_t count,
+                                 std::string *error = nullptr) const;
     /// A new run state that continues from this one: the same committed
     /// inputs, op state, outputs and history. Call it while no edit of
     /// this run state's inputs is open. It only reads: after ReleaseOwner,
@@ -202,6 +204,7 @@ public:
     void PublishHostFrame(bool ok, const std::string &failure = {});
     void TrimPublished();
     size_t PublishedArenaCount() const;
+    size_t FrameBlockCount() const;
 
 private:
     friend class RigExecEvaluator;

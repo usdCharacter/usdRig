@@ -16,6 +16,8 @@
 
 namespace rigExec {
 
+struct RigExecFrameBlock;
+
 /// The value's own size, plus, for an array type (one with an element
 /// type), the elements it holds; 0 for an empty view.
 size_t RigExecValueBytes(const RigExecValueView &view);
@@ -46,12 +48,6 @@ struct RigExecValueIdentity {
     }
 };
 
-/// Every bound output of one evaluation, held together: while the frame
-/// view is held, later evaluations write each output elsewhere, so all of
-/// them stay as that evaluation left them. After a failed evaluation the
-/// frame view is invalid and holds no value. A frame view may be copied,
-/// moved and released on any thread, and it stays valid after the
-/// evaluator or run state that made it is gone.
 class RigExecFrameView {
 public:
     RigExecFrameView() = default;
@@ -65,45 +61,28 @@ public:
     {
         return _valid;
     }
-    /// Why the frame view is invalid: "no valid value: " and the failure.
     const std::string &Error() const
     {
         return _error;
     }
-    /// The successful evaluations of the run when the view was taken.
     uint64_t Generation() const
     {
         return _generation;
     }
-    /// How many bound outputs the view holds; 0 when invalid.
-    size_t OutputCount() const
-    {
-        return _entries.size();
-    }
-    /// Output \p output as a value view; empty when invalid or when the
-    /// program has no such output.
+    size_t OutputCount() const;
+    RigExecOutputId OutputAt(size_t position) const;
+    const void *DataAt(size_t position) const;
     RigExecValueView View(RigExecOutputId output) const;
-    /// Where output \p output's value is stored; a default identity when
-    /// invalid or when the program has no such output.
     RigExecValueIdentity Identity(RigExecOutputId output) const;
-    /// Lets every value go; the frame view is invalid afterwards.
     void Reset();
 
 private:
     friend struct RigExecViewAccess;
 
-    struct _Entry {
-        /// Borrowed from the storage _owner keeps alive.
-        std::atomic<uint32_t> *pins = nullptr;
-        const void *arena = nullptr;
-        const void *data = nullptr;
-        const RigExecTypeHandle *type = nullptr;
-        uint64_t generation = 0;
-        uint32_t pool = kRigExecInvalidIndex;
-    };
+    size_t _Position(RigExecOutputId output) const;
 
     std::shared_ptr<const void> _owner;
-    std::vector<_Entry> _entries;
+    RigExecFrameBlock *_block = nullptr;
     std::string _error;
     uint64_t _generation = 0;
     bool _valid = false;

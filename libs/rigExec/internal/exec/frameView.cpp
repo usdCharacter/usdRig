@@ -1,6 +1,8 @@
 #include "rigExec/api/frameView.h"
 #include "rigExec/internal/exec/view.h"
 
+#include <algorithm>
+#include <string>
 #include <utility>
 
 namespace rigExec {
@@ -49,20 +51,20 @@ RigExecValueElements(const RigExecValueView &view)
 }
 
 RigExecFrameView::RigExecFrameView(const RigExecFrameView &other)
-    : _owner(other._owner), _entries(other._entries), _error(other._error),
+    : _owner(other._owner), _block(other._block), _error(other._error),
       _generation(other._generation), _valid(other._valid)
 {
-    for (const _Entry &entry : _entries)
-        entry.pins->fetch_add(1, std::memory_order_relaxed);
+    if (_block)
+        _block->holds.fetch_add(1, std::memory_order_relaxed);
 }
 
 RigExecFrameView::RigExecFrameView(RigExecFrameView &&other) noexcept
-    : _owner(std::move(other._owner)), _entries(std::move(other._entries)),
+    : _owner(std::move(other._owner)),
+      _block(std::exchange(other._block, nullptr)),
       _error(std::move(other._error)),
       _generation(std::exchange(other._generation, 0)),
       _valid(std::exchange(other._valid, false))
 {
-    other._entries.clear();
 }
 
 RigExecFrameView &
@@ -81,8 +83,7 @@ RigExecFrameView::operator=(RigExecFrameView &&other) noexcept
     if (this != &other) {
         Reset();
         _owner = std::move(other._owner);
-        _entries = std::move(other._entries);
-        other._entries.clear();
+        _block = std::exchange(other._block, nullptr);
         _error = std::move(other._error);
         _generation = std::exchange(other._generation, 0);
         _valid = std::exchange(other._valid, false);
@@ -98,21 +99,64 @@ RigExecFrameView::~RigExecFrameView()
 void
 RigExecFrameView::Reset()
 {
-    for (const _Entry &entry : _entries)
-        entry.pins->fetch_sub(1, std::memory_order_release);
-    _entries.clear();
+    if (_block && _block->holds.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+        for (const RigExecFrameEntry &entry : _block->entries)
+            entry.pins->fetch_sub(1, std::memory_order_release);
+        _block->free.store(true, std::memory_order_release);
+    }
+    _block = nullptr;
     _error.clear();
     _generation = 0;
     _valid = false;
     _owner.reset();
 }
 
+size_t
+RigExecFrameView::OutputCount() const
+{
+    return _block ? _block->entries.size() : 0;
+}
+
+size_t
+RigExecFrameView::_Position(RigExecOutputId output) const
+{
+    if (!_block)
+        return SIZE_MAX;
+    const std::vector<RigExecFrameEntry> &entries = _block->entries;
+    if (output.index < entries.size() &&
+        entries[output.index].output == output.index)
+        return output.index;
+    const auto at =
+        std::lower_bound(entries.begin(), entries.end(), output.index,
+                         [](const RigExecFrameEntry &entry, uint32_t index) {
+                             return entry.output < index;
+                         });
+    return at != entries.end() && at->output == output.index
+               ? size_t(at - entries.begin())
+               : SIZE_MAX;
+}
+
+RigExecOutputId
+RigExecFrameView::OutputAt(size_t position) const
+{
+    return position < OutputCount()
+               ? RigExecOutputId{_block->entries[position].output}
+               : RigExecOutputId{kRigExecInvalidIndex};
+}
+
+const void *
+RigExecFrameView::DataAt(size_t position) const
+{
+    return position < OutputCount() ? _block->entries[position].data : nullptr;
+}
+
 RigExecValueView
 RigExecFrameView::View(RigExecOutputId output) const
 {
-    if (output.index >= _entries.size())
+    const size_t at = _Position(output);
+    if (at == SIZE_MAX)
         return RigExecValueView();
-    const _Entry &entry = _entries[output.index];
+    const RigExecFrameEntry &entry = _block->entries[at];
     return RigExecViewAccess::Lend(_owner, entry.pins, entry.data, entry.type,
                                    entry.generation);
 }
@@ -120,9 +164,10 @@ RigExecFrameView::View(RigExecOutputId output) const
 RigExecValueIdentity
 RigExecFrameView::Identity(RigExecOutputId output) const
 {
-    if (output.index >= _entries.size())
+    const size_t at = _Position(output);
+    if (at == SIZE_MAX)
         return RigExecValueIdentity();
-    const _Entry &entry = _entries[output.index];
+    const RigExecFrameEntry &entry = _block->entries[at];
     return RigExecValueIdentity{_owner.get(), entry.pool, entry.arena,
                                 entry.generation};
 }
@@ -143,9 +188,22 @@ RigExecViewAccess::Lend(std::shared_ptr<const void> owner,
 }
 
 RigExecFrameView
-RigExecViewAccess::Frame(const RigExecRun &run, std::string *error)
+RigExecViewAccess::Outputs(const RigExecRun &run,
+                           const RigExecOutputId *outputs, size_t count,
+                           std::string *error)
 {
     RigExecFrameView frame;
+    const RigExecProgram &p = *run.program;
+    for (size_t i = 0; outputs && i < count; ++i) {
+        if (outputs[i].index >= p.outputSlots.size() ||
+            (i && outputs[i].index <= outputs[i - 1].index)) {
+            frame._error = "no output " + std::to_string(outputs[i].index) +
+                           " in ascending order";
+            if (error)
+                *error = frame._error;
+            return frame;
+        }
+    }
     frame._generation = run.generation;
     if (!run.failure.empty()) {
         frame._error = "no valid value: " + run.failure;
@@ -153,25 +211,35 @@ RigExecViewAccess::Frame(const RigExecRun &run, std::string *error)
             *error = frame._error;
         return frame;
     }
-    const RigExecProgram &p = *run.program;
     const RigExecRegistry &registry = RigExecRegistry::Get();
-    frame._entries.resize(p.outputSlots.size());
-    for (size_t i = 0; i < p.outputSlots.size(); ++i) {
-        const RigExecProgramSlot &place = p.slots[p.outputSlots[i]];
+    RigExecFrameBlock &block = run.published->TakeBlock();
+    block.entries.resize(outputs ? count : p.outputSlots.size());
+    for (size_t i = 0; i < block.entries.size(); ++i) {
+        const uint32_t output = outputs ? outputs[i].index : uint32_t(i);
+        const RigExecProgramSlot &place = p.slots[p.outputSlots[output]];
         RigExecPublishedPool &pool = run.published->pools[place.arenaIndex];
         RigExecPublishedArena &arena = *pool.arenas[pool.current];
         arena.pins.fetch_add(1, std::memory_order_relaxed);
-        RigExecFrameView::_Entry &entry = frame._entries[i];
+        RigExecFrameEntry &entry = block.entries[i];
         entry.pins = &arena.pins;
         entry.arena = &arena;
         entry.data = arena.storage.Data();
         entry.type = registry.TypeAt(place.type).handle;
         entry.generation = arena.generation;
         entry.pool = place.arenaIndex;
+        entry.output = output;
     }
+    block.holds.store(1, std::memory_order_relaxed);
+    frame._block = &block;
     frame._owner = run.published;
     frame._valid = true;
     return frame;
+}
+
+RigExecFrameView
+RigExecViewAccess::Frame(const RigExecRun &run, std::string *error)
+{
+    return Outputs(run, nullptr, 0, error);
 }
 
 } // namespace rigExec

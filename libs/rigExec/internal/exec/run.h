@@ -37,19 +37,34 @@ struct RigExecPublishedPool {
     std::vector<std::unique_ptr<RigExecPublishedArena>> arenas;
 };
 
-/// A run's published arenas; views keep it alive, so it may outlive the
-/// run and the program.
+struct RigExecFrameEntry {
+    std::atomic<uint32_t> *pins = nullptr;
+    const void *arena = nullptr;
+    const void *data = nullptr;
+    const RigExecTypeHandle *type = nullptr;
+    uint64_t generation = 0;
+    uint32_t pool = kRigExecInvalidIndex;
+    uint32_t output = kRigExecInvalidIndex;
+};
+
+struct RigExecFrameBlock {
+    std::atomic<uint32_t> holds{0};
+    std::atomic<bool> free{true};
+    std::vector<RigExecFrameEntry> entries;
+};
+
 struct RigExecPublishedSet {
     std::vector<RigExecPublishedPool> pools;
+    std::vector<std::unique_ptr<RigExecFrameBlock>> blocks;
 
     RigExecPublishedSet() = default;
     RigExecPublishedSet(const RigExecPublishedSet &) = delete;
     RigExecPublishedSet &operator=(const RigExecPublishedSet &) = delete;
     ~RigExecPublishedSet();
 
-    /// A new arena of \p pool with a constructed value reserved as the
-    /// pool is.
     RigExecPublishedArena &Add(RigExecPublishedPool &pool);
+    RigExecFrameBlock &TakeBlock();
+    void TrimBlocks();
 };
 
 struct RigExecRun {

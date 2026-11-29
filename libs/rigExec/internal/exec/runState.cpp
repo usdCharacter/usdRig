@@ -108,6 +108,14 @@ RigExecRunState::ViewFrame(std::string *error) const
     return RigExecViewAccess::Frame(_data->run, error);
 }
 
+RigExecFrameView
+RigExecRunState::ViewOutputs(const RigExecOutputId *outputs, size_t count,
+                             std::string *error) const
+{
+    _AssertOwner();
+    return RigExecViewAccess::Outputs(_data->run, outputs, count, error);
+}
+
 void
 RigExecRunState::PublishHostFrame(bool ok, const std::string &failure)
 {
@@ -127,6 +135,13 @@ RigExecRunState::PublishedArenaCount() const
 {
     _AssertOwner();
     return _data->run.PublishedArenaCount();
+}
+
+size_t
+RigExecRunState::FrameBlockCount() const
+{
+    _AssertOwner();
+    return _data->run.published->blocks.size();
 }
 
 std::unique_ptr<RigExecRunState>

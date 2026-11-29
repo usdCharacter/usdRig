@@ -3965,6 +3965,89 @@ TestPinnedReserve()
     }
 }
 
+void
+TestViewOutputs()
+{
+    RigExecRigDescBuilder builder;
+    std::vector<RigExecInputId> ins;
+    std::vector<RigExecOutputId> outs;
+    for (int i = 0; i < 3; ++i) {
+        const RigExecNodeId check = builder.AddOp(Check());
+        ins.push_back(builder.BindInput(check, CheckIn()));
+        outs.push_back(builder.BindOutput(check, CheckOut()));
+    }
+    std::shared_ptr<const RigExecProgram> program = Compile(builder);
+    CHECK(program);
+    if (!program)
+        return;
+    auto state = RigExecRunState::Create(program);
+    const auto frame = [&](float x) {
+        RigExecInputWriter writer = state->BeginInputEdit();
+        for (int i = 0; i < 3; ++i) {
+            const Vec3 v{x + float(i), 0.0f, 0.0f};
+            CHECK(writer.Set(ins[size_t(i)], &v));
+        }
+        writer.Commit();
+        CHECK(state->Evaluate());
+    };
+    const auto x = [](const RigExecValueView &view) {
+        const Vec3 *v = view.As<Vec3>(fakeTypes::Vec3Type());
+        return v ? v->x : -1.0f;
+    };
+    const RigExecOutputId selected[2] = {outs[0], outs[2]};
+    frame(1.0f);
+    const void *unselected = state->GetOutput(outs[1]);
+    const void *first = state->GetOutput(outs[0]);
+    RigExecFrameView view = state->ViewOutputs(selected, 2);
+    CHECK(view && view.OutputCount() == 2 && view.Generation() == 1);
+    CHECK(view.OutputAt(1).index == outs[2].index);
+    CHECK(view.DataAt(0) == first && x(view.View(outs[0])) == 1.0f &&
+          x(view.View(outs[2])) == 3.0f && !view.View(outs[1]));
+    frame(10.0f);
+    CHECK(state->GetOutput(outs[1]) == unselected);
+    CHECK(state->GetOutput(outs[0]) != first);
+    CHECK(x(view.View(outs[0])) == 1.0f && x(view.View(outs[2])) == 3.0f);
+    RigExecFrameView copy = view;
+    view.Reset();
+    CHECK(!view && x(copy.View(outs[2])) == 3.0f);
+    frame(20.0f);
+    CHECK(x(copy.View(outs[0])) == 1.0f);
+    copy.Reset();
+    const void *now = state->GetOutput(outs[0]);
+    frame(30.0f);
+    CHECK(state->GetOutput(outs[0]) == now);
+    std::string error;
+    const RigExecOutputId backwards[2] = {outs[2], outs[0]};
+    CHECK(!state->ViewOutputs(backwards, 2, &error) &&
+          Contains(error, "ascending"));
+    RigExecFrameView held = state->ViewOutputs(selected, 2);
+    for (int k = 0; k < 8; ++k) {
+        frame(40.0f + float(k));
+        gAllocations = 0;
+        gCountAllocations = k > 2;
+        RigExecFrameView next = state->ViewOutputs(selected, 2);
+        held = std::move(next);
+        gCountAllocations = false;
+        if (k > 2)
+            CHECK(gAllocations.load() == 0);
+    }
+    CHECK(x(held.View(outs[0])) == 47.0f);
+    CHECK(state->FrameBlockCount() == 2);
+    std::vector<RigExecFrameView> kept;
+    for (int k = 0; k < 4; ++k) {
+        kept.push_back(state->ViewOutputs(selected, 2));
+        frame(50.0f + float(k));
+    }
+    CHECK(state->FrameBlockCount() >= 5);
+    CHECK(x(kept[0].View(outs[0])) == 47.0f &&
+          x(kept[3].View(outs[2])) == 54.0f);
+    kept.clear();
+    held.Reset();
+    frame(60.0f);
+    CHECK(state->FrameBlockCount() == 1);
+    CHECK(state->PublishedArenaCount() <= 6);
+}
+
 // After the first frames a ranged rig allocates nothing more in this
 // module, inline and on worker threads.
 void
@@ -4294,6 +4377,7 @@ RunTests()
     TestPinnedGroupRerun();
     TestPublishHostFrame();
     TestPinnedReserve();
+    TestViewOutputs();
     TestHostBatches();
     TestFrameView();
     TestFourPayloadLists();

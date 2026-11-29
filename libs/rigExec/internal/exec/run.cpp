@@ -90,6 +90,35 @@ RigExecPublishedSet::Add(RigExecPublishedPool &pool)
     return *pool.arenas.back();
 }
 
+RigExecFrameBlock &
+RigExecPublishedSet::TakeBlock()
+{
+    for (const std::unique_ptr<RigExecFrameBlock> &block : blocks) {
+        if (block->free.load(std::memory_order_acquire)) {
+            block->free.store(false, std::memory_order_relaxed);
+            return *block;
+        }
+    }
+    blocks.push_back(std::make_unique<RigExecFrameBlock>());
+    blocks.back()->free.store(false, std::memory_order_relaxed);
+    return *blocks.back();
+}
+
+void
+RigExecPublishedSet::TrimBlocks()
+{
+    bool spare = false;
+    for (size_t i = 0; i < blocks.size();) {
+        const bool unheld = blocks[i]->free.load(std::memory_order_acquire);
+        if (!unheld || !spare) {
+            spare = spare || unheld;
+            ++i;
+            continue;
+        }
+        blocks.erase(blocks.begin() + std::ptrdiff_t(i));
+    }
+}
+
 RigExecRun::~RigExecRun()
 {
     if (!program)
@@ -562,6 +591,7 @@ RigExecRun::PublishHostFrame(bool ok, const std::string &why)
 void
 RigExecRun::TrimPublished()
 {
+    published->TrimBlocks();
     for (RigExecPublishedPool &pool : published->pools) {
         const RigExecTypeDesc &t = TypeOf(pool.type);
         bool spare = false;
