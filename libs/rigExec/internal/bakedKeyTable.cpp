@@ -169,32 +169,34 @@ ClaimOutputs(const RigExecBakedProgramImpl &B, std::vector<Producer> *fin,
 }
 
 void
-Serve(const RigExecBakedProgramImpl &B, D domain,
+Serve(const std::vector<uint32_t> &last, bool base, D domain,
       const std::vector<SdfPath> &paths, const std::vector<int> &slots,
       RigExecBakedKeyTable *table)
 {
     const std::vector<RigExecBakedPublishedKey> &keys = table->Keys(domain);
-    std::vector<uint32_t> versions(keys.size(), kRigExecInvalidIndex);
+    std::vector<uint32_t> versions(keys.size(), 0);
     for (size_t k = 0; k < paths.size() && k < slots.size(); ++k) {
         const RigExecBakedPublishedKey *key = table->Find(domain, paths[k]);
-        if (key && size_t(slots[k]) < B.finLast.size())
-            versions[size_t(key - keys.data())] =
-                uint32_t(B.finLast[size_t(slots[k])]);
+        if (key && size_t(slots[k]) < last.size())
+            versions[size_t(key - keys.data())] = last[size_t(slots[k])];
     }
     std::vector<uint32_t> &at = table->at[size_t(domain)];
     at.assign(keys.size(), kRigExecInvalidIndex);
     for (size_t i = 0; i < keys.size(); ++i) {
-        if (!keys[i].HostValue())
-            continue;
-        if (versions[i] == kRigExecInvalidIndex)
-            return;
-        at[i] = uint32_t(table->hostVersions.size());
-        table->hostVersions.push_back(versions[i]);
+        if (keys[i].HostValue()) {
+            at[i] = uint32_t(table->hostReads.size());
+            table->hostReads.push_back({versions[i], base});
+        } else {
+            table->servedOutputs.push_back(RigExecOutputId{keys[i].output});
+        }
     }
-    std::vector<RigExecOutputId> outputs = table->servedOutputs;
-    for (const RigExecBakedPublishedKey &key : keys)
-        if (!key.HostValue())
-            outputs.push_back(RigExecOutputId{key.output});
+    table->served[size_t(domain)] = 1;
+}
+
+void
+Place(RigExecBakedKeyTable *table)
+{
+    std::vector<RigExecOutputId> &outputs = table->servedOutputs;
     std::sort(
         outputs.begin(), outputs.end(),
         [](RigExecOutputId a, RigExecOutputId b) { return a.index < b.index; });
@@ -203,18 +205,21 @@ Serve(const RigExecBakedProgramImpl &B, D domain,
                                   return a.index == b.index;
                               }),
                   outputs.end());
-    table->servedOutputs = std::move(outputs);
-    for (size_t i = 0; i < keys.size(); ++i) {
-        if (keys[i].HostValue())
+    for (size_t d = 0; d < RigExecFrameDomainCount; ++d) {
+        if (!table->served[d])
             continue;
-        const auto found = std::lower_bound(
-            table->servedOutputs.begin(), table->servedOutputs.end(),
-            keys[i].output, [](RigExecOutputId id, uint32_t index) {
-                return id.index < index;
-            });
-        at[i] = uint32_t(found - table->servedOutputs.begin());
+        const std::vector<RigExecBakedPublishedKey> &keys = table->domains[d];
+        for (size_t i = 0; i < keys.size(); ++i) {
+            if (keys[i].HostValue())
+                continue;
+            const auto found =
+                std::lower_bound(outputs.begin(), outputs.end(), keys[i].output,
+                                 [](RigExecOutputId id, uint32_t index) {
+                                     return id.index < index;
+                                 });
+            table->at[d][i] = uint32_t(found - outputs.begin());
+        }
     }
-    table->served[size_t(domain)] = 1;
 }
 
 } // namespace
@@ -332,7 +337,13 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
         solvers.push_back(HostKey(path));
     for (auto &keys : table->domains)
         Settle(&keys);
-    Serve(B, D::ControlFrame, B.controlPaths, B.controlSlots, table.get());
+    Serve(B.finLast, false, D::ControlFrame, B.controlPaths, B.controlSlots,
+          table.get());
+    Serve(B.baseLast, true, D::JointFrameBase, B.jointPaths, B.jointSlots,
+          table.get());
+    Serve(B.finLast, false, D::JointFrameFinal, B.jointPaths, B.jointSlots,
+          table.get());
+    Place(table.get());
     return table;
 }
 
@@ -396,9 +407,10 @@ RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
     if (!served->_table)
         return true;
     const RigExecBakedKeyTable &table = *served->_table;
-    served->_host.reserve(table.hostVersions.size());
-    for (const uint32_t version : table.hostVersions)
-        served->_host.push_back(B.fin[version]);
+    served->_host.reserve(table.hostReads.size());
+    for (const RigExecBakedHostRead &read : table.hostReads)
+        served->_host.push_back(read.base ? B.base[read.version]
+                                          : B.fin[read.version]);
     if (table.servedOutputs.empty())
         return true;
     if (!B.opState || !B.opState->run) {

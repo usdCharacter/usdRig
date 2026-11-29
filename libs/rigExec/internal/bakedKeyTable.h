@@ -31,13 +31,18 @@ struct RigExecBakedPublishedKey {
     }
 };
 
+struct RigExecBakedHostRead {
+    uint32_t version = 0;
+    bool base = false;
+};
+
 struct RigExecBakedKeyTable {
     std::array<std::vector<RigExecBakedPublishedKey>, RigExecFrameDomainCount>
         domains;
     std::array<char, RigExecFrameDomainCount> served{};
     std::array<std::vector<uint32_t>, RigExecFrameDomainCount> at;
     std::vector<RigExecOutputId> servedOutputs;
-    std::vector<uint32_t> hostVersions;
+    std::vector<RigExecBakedHostRead> hostReads;
 
     const std::vector<RigExecBakedPublishedKey> &
     Keys(RigExecFrameDomain domain) const

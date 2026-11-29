@@ -4815,22 +4815,11 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
             }
         }
         const bool jointsInOrder = B.jointPathsAscending;
-        pose->jointFramesBase.reserve(B.jointPublishOrder.size());
-        pose->jointFramesFinal.reserve(B.jointPublishOrder.size());
         pose->jointMatricesFinal.reserve(B.jointPublishOrder.size());
         for (const int index : B.jointPublishOrder) {
             const size_t k = size_t(index);
             const int slot = B.jointSlots[k];
-            RigExecBakedEmplace(&pose->jointFramesBase, jointsInOrder,
-                                B.jointPaths[k],
-                                B.base[size_t(B.baseLast[size_t(slot)])]);
-            RigExecBakedEmplace(&pose->jointFramesFinal, jointsInOrder,
-                                B.jointPaths[k],
-                                B.fin[size_t(B.finLast[size_t(slot)])]);
             if (B.jointMatrixPublished[k]) {
-                // A skipped key leaves the hint at the last one that landed,
-                // which is still the largest in the map: omitting entries
-                // keeps the sequence ascending.
                 RigExecBakedEmplace(&pose->jointMatricesFinal, jointsInOrder,
                                     B.jointPaths[k],
                                     B.finalMatrix[size_t(slot)]);

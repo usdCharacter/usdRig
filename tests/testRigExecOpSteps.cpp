@@ -2308,6 +2308,29 @@ TestKeyTable(const std::string &root)
             }
             CHECK(pose.controlFrames.empty() &&
                   frame.GetCount(D::ControlFrame) == B.controlPaths.size());
+            for (size_t k = 0; k < B.jointPaths.size(); ++k) {
+                const size_t slot = size_t(B.jointSlots[k]);
+                for (const bool base : {true, false}) {
+                    const D domain =
+                        base ? D::JointFrameBase : D::JointFrameFinal;
+                    RigExecPointFrame got;
+                    CHECK(frame.FindPointFrame(domain, B.jointPaths[k], &got));
+                    const RigExecPointFrame &want =
+                        base ? B.base[B.baseLast[slot]]
+                             : B.fin[B.finLast[slot]];
+                    bool same = got.flags == want.flags;
+                    for (size_t p = 0; p < 4; ++p)
+                        same = same && std::memcmp(got.points[p].data(),
+                                                   want.points[p].data(),
+                                                   3 * sizeof(double)) == 0;
+                    if (!same)
+                        std::printf("FAIL %s t=%g: served joint %s differs\n",
+                                    file, t, B.jointPaths[k].GetText());
+                    CHECK(same);
+                }
+            }
+            CHECK(pose.jointFramesBase.empty() &&
+                  pose.jointFramesFinal.empty());
             if (t == 1.0)
                 std::printf("controls %s: %zu, %zu from op outputs, %zu "
                             "outputs viewed\n",
