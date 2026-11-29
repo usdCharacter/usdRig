@@ -250,17 +250,16 @@ _RuntimeRevisionSteps(const fb::RigExecWireFile &file,
             }
             continue;
         }
-        const bool fuse = step.kind == fb::StepKind::RevisionFuse;
         int32_t revision = step.object;
         int part = 0;
-        if ((!fuse && !_GroupStep(file, step, &revision, &part)) ||
-            revision < 0 || size_t(revision) >= geometry.revisionIndex.size() ||
+        if (!_GroupStep(file, step, &revision, &part) || revision < 0 ||
+            size_t(revision) >= geometry.revisionIndex.size() ||
             !reader.GetStepRanForTesting(s)) {
             continue;
         }
         const auto &at = geometry.revisionIndex[size_t(revision)];
         steps.emplace(
-            fuse,
+            false,
             RigExecFormatPathText(file, geometry.chains[size_t(at.first)]
                                             .revisions[size_t(at.second)]
                                             .moverPath),
@@ -2696,8 +2695,7 @@ TestGroupChainRolesAndCutoff()
         if (!group)
             pairs.emplace_back(step.object, 0);
         for (const auto &[revision, part] : pairs) {
-            if ((!group && step.kind != fb::StepKind::RevisionFuse) ||
-                revision < 0 ||
+            if (!group || revision < 0 ||
                 size_t(revision) >= geometry.revisionIndex.size()) {
                 continue;
             }
@@ -2710,16 +2708,14 @@ TestGroupChainRolesAndCutoff()
             if (found == position.end()) {
                 continue;
             }
-            if (!group || mover == movers + "Dual")
+            if (mover == movers + "Dual")
                 continue;
             const bool want = found->second >= linearAt && part == 3;
             const bool ran = player->GetStepRanForTesting(s);
             CHECK(ran == want);
             if (ran != want) {
                 std::printf("%s: %s %s %d %s at frame 2\n", name, mover.c_str(),
-                            step.kind == fb::StepKind::RevisionFuse ? "fuse"
-                                                                    : "group",
-                            part, ran ? "ran" : "did not run");
+                            "group", part, ran ? "ran" : "did not run");
             }
             ++checked;
         }

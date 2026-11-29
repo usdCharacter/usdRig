@@ -9846,8 +9846,6 @@ const char *
 _StepKindName(fb::StepKind kind)
 {
     switch (kind) {
-    case fb::StepKind::RevisionFuse:
-        return "RevisionFuse";
     case fb::StepKind::ChainStatus:
         return "ChainStatus";
     case fb::StepKind::ChainInputs:
@@ -10067,22 +10065,6 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
             return false;
         *out = "op chain " + std::to_string(object);
         return true;
-    case fb::StepKind::RevisionFuse: {
-        if (!geometry || !_Has(geometry->revisionIndex, object)) {
-            return false;
-        }
-        const RigExecWireIntPair &entry =
-            geometry->revisionIndex[size_t(object)];
-        if (!_Has(geometry->chains, entry.first) ||
-            !_Has(geometry->chains[size_t(entry.first)].revisions,
-                  entry.second)) {
-            return false;
-        }
-        *out = text(geometry->chains[size_t(entry.first)]
-                        .revisions[size_t(entry.second)]
-                        .moverPath);
-        return true;
-    }
     case fb::StepKind::ChainStatus:
     case fb::StepKind::OpChainTail:
         if (!geometry || !_Has(geometry->chains, object)) {

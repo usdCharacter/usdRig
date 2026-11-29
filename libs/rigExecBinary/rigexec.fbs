@@ -110,7 +110,7 @@ enum SlotDomain : ubyte { Avars = 0, PoseBase, PoseFin, PosedM, FinalMatrix,
 /// RigExecBakedStepKind, in the same order; an ordinal with no name here is
 /// not a step kind.
 enum StepKind : ubyte {
-  RevisionFuse = 15, ChainStatus,
+  ChainStatus = 16,
   ChainInputs = 25,
   /// Format 36: File.op_graph's nodes as steps: one node that does not run
   /// in ranges, a range chain's head, and one (segment, vertex group) of

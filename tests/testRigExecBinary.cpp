@@ -2418,19 +2418,6 @@ TestRangeChainBake()
                                          uint32_t(id) - 1));
                 }
             }
-            if (step.kind == fb::StepKind::RevisionFuse && step.object == id) {
-                // Summaries depend on groups, never the preceding summary.
-                for (size_t k = 0; k < ranges; ++k) {
-                    CHECK(_DeclaresRead(step, fb::SlotDomain::RevisionOut,
-                                        uint32_t(revision.chunkBase + k)));
-                }
-                if (r > 0) {
-                    CHECK(!_DeclaresRead(step, fb::SlotDomain::RevisionDone,
-                                         uint32_t(id) - 1) &&
-                          !_DeclaresRead(step, fb::SlotDomain::ChainDirty,
-                                         uint32_t(id) - 1));
-                }
-            }
         }
     }
     CHECK(movers ==
@@ -3454,18 +3441,15 @@ TestGroupRolesBake()
            });
     refuse("a summary missing an aliased group", [&](fb::RigExecWireFile &f) {
         const size_t r = size_t(at.gated);
-        const int id = f.geometry->chainRevisionBegin[c] + int(r);
         for (size_t k = 0; k < groups; ++k) {
             if (written.count(int(k)))
                 continue;
             const uint32_t slot =
                 uint32_t(chain.revisions[size_t(entering[r][k])].chunkBase + k);
             for (auto &step : f.steps) {
-                // The revision's join, or its chain's tail.
-                if ((step.kind == fb::StepKind::RevisionFuse &&
-                     step.object == id) ||
-                    (step.kind == fb::StepKind::OpChainTail &&
-                     step.object == int32_t(c))) {
+                // The revision's join: its chain's tail.
+                if (step.kind == fb::StepKind::OpChainTail &&
+                    step.object == int32_t(c)) {
                     CHECK(
                         _DeclaresRead(step, fb::SlotDomain::RevisionOut, slot));
                     _DropRead(&step, fb::SlotDomain::RevisionOut, slot);

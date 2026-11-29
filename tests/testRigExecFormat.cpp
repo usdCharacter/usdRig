@@ -3250,9 +3250,6 @@ TestStepLabels()
     label("OpNode /Rig/Ctl base", [](RigExecWireFile &f) {
         _RegionStep(f, 0) = _SpaceStep(f, "ProviderMatrix", 21, 0);
     });
-    label("RevisionFuse /Rig/Mover", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::RevisionFuse;
-    });
     label("ChainStatus /Rig/Mesh.points", [](RigExecWireFile &f) {
         _RegionStep(f, 0).kind = StepKind::ChainStatus;
     });

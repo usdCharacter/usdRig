@@ -1,23 +1,12 @@
-// The revision-chain step bodies the baked program and .rigexec playback
-// share: ChainInputs, InfluenceFold, RevisionStatic, RevisionChunk,
-// RevisionFuse, ChainStatus and OpChainTail (an all-op chain's joins and
-// status in one step), plus the paired skip switch and
-// the chain helpers both front ends used to carry twice -- base-group
-// publication, group resolution, point-version resolution, partition
-// adoption, point-bit equality and the moved-points copy. One definition
-// per body, so a
-// second front end cannot drift into a different answer. Adapter binding
-// stays with each front end: the core classifies roles and reads Build
-// facts from its leaves, playback binds the partition and roles the file
-// recorded; neither front end keeps a second decision. ClassifyRevision,
-// GateDefault and GateRevision stay core-adapter Build functions and are
-// never ported here; the gate predicate itself is gate.h's, not this
-// header's. The weight-field overlay publication and the revisionsBuilt
-// counting stay adapter-local, as host.h records. Discardable probes stay
-// native.
+// The point-chain bodies the baked program and .rigexec playback share:
+// the op chain head's base prologue (RunChainInputsStep), the op chain
+// tail's revision joins and status sweep (RunOpChainTailStep), the paired
+// skip switch, and the chain helpers both front ends call -- base-group
+// publication, group resolution, point-version resolution and point-bit
+// equality. Adapter binding stays with each front end.
 //
-// Each host borrows compiled partitions and packet views for one scheduled
-// step; state publishes only through the graph-owned output slots.
+// Each host borrows compiled partitions for one scheduled step; state
+// publishes only through the graph-owned output slots.
 #ifndef RIGEXEC_EVAL_CORE_CHAIN_H
 #define RIGEXEC_EVAL_CORE_CHAIN_H
 
@@ -466,9 +455,8 @@ RunOpChainTailStep(Host &host, const StepRef &step)
     const size_t count = host.state().chainRevisionCount(chain);
     for (size_t r = 0; r < count; ++r) {
         const StepResult joined = RunRevisionFuseStep<Host>(
-            host, StepRef{uint32_t(StepKind::RevisionFuse),
-                          host.inputs().revisionObject(chain, r), kNoStepPart,
-                          step.slot});
+            host, StepRef{step.kind, host.inputs().revisionObject(chain, r),
+                          kNoStepPart, step.slot});
         if (joined.outcome == Outcome::Invalid) {
             return joined;
         }
