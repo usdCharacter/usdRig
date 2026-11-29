@@ -11,6 +11,7 @@
 #include "rigExecScene/weightProgram.h"
 #include "rigExecScene/geometrySceneTranslation.h"
 #include "rigExec/internal/bakedClusters.h"
+#include "rigExec/internal/bakedKeyTable.h"
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/api/frameReader.h"
 #include "rigExec/internal/compiledProgram.h"
@@ -1854,6 +1855,7 @@ struct RigExecBakedProgramImpl {
         /// swept from all steps, and a difference counted and TF_VERIFYed.
         bool verify = false;
         size_t mismatches = 0;
+        std::shared_ptr<const RigExecBakedKeyTable> keys;
     } epilogue;
 
     /// Per joint, whether this run's final frame earned a published matrix.
@@ -2829,8 +2831,9 @@ bool RigExecBakedLookUpCommit(const RigExecBakedProgramImpl &B,
                               const eval::OpLookup &lookup,
                               const RigExecTypeDesc &type, void *value,
                               std::string *error);
-/// Stores a PoseCommit node's frames in the versions its commit writes, or
-/// which of its candidates are present.
+const std::vector<uint32_t> *
+RigExecBakedCommitWrites(const RigExecBakedCommit &commit, uint8_t target,
+                         bool *base);
 bool RigExecBakedStoreCommit(RigExecBakedProgramImpl &B,
                              const eval::OpHostOutput &output,
                              const void *value, std::string *error);

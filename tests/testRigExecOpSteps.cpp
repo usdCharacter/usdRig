@@ -8,12 +8,15 @@
 #include "rigExec/api/evaluator.h"
 #include "rigExec/api/registry.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/poseFrameReader.h"
 #include "rigExec/api/runState.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/program/program.h"
 #include "rigExecBinary/format.h"
 #include "rigExecBuiltins/builtins.h"
 #include "rigExecEvalCore/opSteps.h"
+#include "rigExecRigTypes/rigTypes.h"
+#include "rigExecSchema/schemaNames.h"
 #include "rigExecRuntime/runtime.h"
 #include "rigExecOps/deform/matrixDeformOp.h"
 #include "rigExecOps/deform/pointOps.h"
@@ -32,6 +35,7 @@
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/prim.h"
+#include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
 
@@ -2193,6 +2197,100 @@ TestInjectedHalo()
 
 /// With --write FILE the baked file is also written to FILE; with
 /// --unregistered FILE only that file is opened, before any registry exists.
+void
+TestKeyTable(const std::string &root)
+{
+    using D = RigExecFrameDomain;
+    const TfToken rootType(SchemaTypeName::RigExecRoot);
+    for (const char *file :
+         {"examples/biped/Biped_anim.usda", "examples/11_VolumeWeights.usda",
+          "examples/03_IkFkBlendClamp.usda",
+          "tests/fixtures/volumeSkin/arm_3d.usda"}) {
+        const UsdStageRefPtr stage = UsdStage::Open(root + "/" + file);
+        CHECK(stage);
+        if (!stage)
+            continue;
+        SdfPath rig;
+        for (const UsdPrim &prim : stage->Traverse())
+            if (prim.GetTypeName() == rootType) {
+                rig = prim.GetPath();
+                break;
+            }
+        RigExecRigEvaluator evaluator(stage, rig);
+        std::vector<std::string> errors;
+        const bool compiled = !rig.IsEmpty() && evaluator.Compile(&errors) &&
+                              evaluator.GetBakedProgram();
+        CHECK(compiled);
+        if (!compiled)
+            continue;
+        const RigExecBakedProgramImpl &B =
+            RigExecBakedProgramAccess::StepGraph(*evaluator.GetBakedProgram());
+        size_t published = 0, mapped = 0;
+        for (const double t : {1.0, 2.0, 3.0}) {
+            const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(t));
+            CHECK(pose.valid && B.epilogue.keys);
+            if (!B.epilogue.keys)
+                break;
+            const RigExecBakedKeyTable &table = *B.epilogue.keys;
+            const RigExecPoseFrameReader frame(pose);
+            for (size_t d = 0; d < RigExecFrameDomainCount; ++d) {
+                const D domain = D(d);
+                if (domain == D::ReferenceProperty)
+                    continue;
+                for (size_t i = 0; i < frame.GetCount(domain); ++i) {
+                    ++published;
+                    const SdfPath &path = frame.GetPath(domain, i);
+                    const RigExecBakedPublishedKey *key =
+                        table.Find(domain, path);
+                    if (!key)
+                        std::printf("FAIL %s: no key for %s in domain %zu\n",
+                                    file, path.GetText(), d);
+                    CHECK(key);
+                    if (!key || key->HostValue() ||
+                        (domain != D::JointFrameBase &&
+                         domain != D::JointFrameFinal &&
+                         domain != D::ControlFrame))
+                        continue;
+                    ++mapped;
+                    RigExecValueRef ref;
+                    RigExecOutputId id;
+                    id.index = key->output;
+                    CHECK(RigExecResolveOutput(*B.opProgram->layout.program, id,
+                                               &ref));
+                    const void *value = B.opState->run->GetValue(ref);
+                    CHECK(value);
+                    if (!value)
+                        continue;
+                    const rigExecRig::PointFrame &op =
+                        key->element == kRigExecInvalidIndex
+                            ? *static_cast<const rigExecRig::PointFrame *>(
+                                  value)
+                            : (*static_cast<const rigExecStd::RigExecArray<
+                                   rigExecRig::PointFrame> *>(
+                                  value))[key->element];
+                    const RigExecPointFrame want =
+                        frame.GetPointFrame(domain, i);
+                    bool same = op.flags == want.flags;
+                    for (size_t p = 0; p < 4; ++p)
+                        for (size_t c = 0; c < 3; ++c) {
+                            const double got = op.points[p][c];
+                            const double expected = want.points[p][c];
+                            same = same && std::memcmp(&got, &expected,
+                                                       sizeof(double)) == 0;
+                        }
+                    if (!same)
+                        std::printf("FAIL %s t=%g: %s differs in domain %zu\n",
+                                    file, t, path.GetText(), d);
+                    CHECK(same);
+                }
+            }
+        }
+        std::printf("key table %s: %zu published, %zu from op outputs\n", file,
+                    published, mapped);
+        CHECK(published > 0 && mapped > 0);
+    }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2210,6 +2308,11 @@ main(int argc, char **argv)
     if (!RigExecEnsureBuiltinRegistry(&error)) {
         std::printf("registry: %s\n", error.c_str());
         return 1;
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--keys") == 0) {
+        TestKeyTable(argv[2]);
+        std::printf(failures ? "%d failure(s)\n" : "ok\n", failures);
+        return failures ? 1 : 0;
     }
     TestInjectedChain();
     TestRuntime(writeTo);

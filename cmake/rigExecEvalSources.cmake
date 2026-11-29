@@ -7,6 +7,7 @@ add_library(rigExecEval OBJECT
     libs/rigExec/internal/bakedGeometry.cpp
     libs/rigExec/internal/bakedHarmonics.cpp
     libs/rigExec/internal/bakedIkFkMatch.cpp
+    libs/rigExec/internal/bakedKeyTable.cpp
     libs/rigExec/internal/bakedPose.cpp
     libs/rigExec/internal/bakedProperties.cpp
     libs/rigExec/internal/bakedSpaces.cpp

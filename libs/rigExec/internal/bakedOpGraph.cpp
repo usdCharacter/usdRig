@@ -910,6 +910,7 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     B->opWorkspace.verifyReset =
         TfGetenvBool("RIGEXEC_VERIFY_EXECUTION_RESET", false);
     RigExecBakedIndexEpilogue(B);
+    B->epilogue.keys = RigExecBakedBuildKeyTable(*B);
     return true;
 }
 

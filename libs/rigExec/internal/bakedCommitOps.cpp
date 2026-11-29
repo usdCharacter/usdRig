@@ -317,6 +317,13 @@ RigExecBakedLookUpCommit(const RigExecBakedProgramImpl &B,
     return true;
 }
 
+const std::vector<uint32_t> *
+RigExecBakedCommitWrites(const RigExecBakedCommit &commit, uint8_t target,
+                         bool *base)
+{
+    return Writes(commit, target, base);
+}
+
 bool
 RigExecBakedStoreCommit(RigExecBakedProgramImpl &B,
                         const eval::OpHostOutput &output, const void *value,
