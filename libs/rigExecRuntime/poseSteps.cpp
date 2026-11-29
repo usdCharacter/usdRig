@@ -318,15 +318,6 @@ _RrLookUpInterpolator(const RrProgram *program, uint32_t object,
     return false;
 }
 
-bool
-_RrPutMatrix(const RigExecTypeDesc &type, void *value, const RrMat4d &matrix)
-{
-    if (type.size != 16 * sizeof(double))
-        return false;
-    std::memcpy(value, matrix._mtx, 16 * sizeof(double));
-    return true;
-}
-
 // Input \p read of auto clavicle \p object's node: a frame outside its
 // subtree or a scalar (LookUpClavicle's twin, bakedComposeOps.cpp).
 bool
@@ -457,32 +448,13 @@ _RrStoreComposeGroup(RrProgram *program, size_t step,
     return true;
 }
 
-// Input \p read of compose group \p object's RestCompose node
-// (RigExecBakedLookUpCompose's twin).
 bool
 _RrLookUpRest(const RrProgram *program, uint32_t object, eval::OpRestRead read,
               const RigExecTypeDesc &type, void *value)
 {
-    using R = eval::OpRestRead;
-    const RrPoseInputs inputs(program);
-    const size_t slot = size_t(program->poses->composeGroups[object].begin);
-    switch (read) {
-    case R::RestAvars:
-        return _RrFillList<double>(
-            type, value, 6, [&](size_t k) { return inputs.restAvar(slot, k); });
-    case R::RestSpace:
-        return _RrPutMatrix(
-            type, value, inputs.ladderSpace(slot, eval::kPoseLadderRestSpace));
-    case R::Intervening:
-        return _RrPutMatrix(type, value, inputs.interveningSpace(slot));
-    case R::ParentRest: {
-        const int parent = inputs.parent(slot);
-        RrMat4d rest;
-        return parent >= 0 && inputs.restRoundTrip(size_t(parent), &rest) &&
-               _RrPutMatrix(type, value, rest);
-    }
-    }
-    return false;
+    return eval::compose_lookups::LookUpRestInput<RrPoseMath>(
+        RrPoseInputs(program),
+        size_t(program->poses->composeGroups[object].begin), read, type, value);
 }
 
 // Output \p port of compose group \p object's RestCompose node into its
@@ -520,67 +492,14 @@ _RrStoreRest(RrProgram *program, uint32_t object, uint32_t port,
     return false;
 }
 
-// Input \p read of compose group \p object's LadderCompose node
-// (RigExecBakedLookUpCompose's twin).
 bool
 _RrLookUpLadder(const RrProgram *program, uint32_t object,
                 eval::OpLadderRead read, const RigExecTypeDesc &type,
                 void *value)
 {
-    using R = eval::OpLadderRead;
-    const RrPoseInputs inputs(program);
-    const size_t slot = size_t(program->poses->composeGroups[object].begin);
-    const int parent = inputs.parent(slot);
-    RrMat4d matrix;
-    switch (read) {
-    case R::Spaces: {
-        if (!type.resize || !type.data)
-            return false;
-        type.resize(value, 6);
-        auto *out = static_cast<double *>(type.data(value));
-        for (int c = 0; c < 6; ++c)
-            std::memcpy(out + 16 * c, inputs.ladderSpace(slot, c + 1)._mtx,
-                        16 * sizeof(double));
-        return true;
-    }
-    case R::Authored:
-        return _RrFillList<uint8_t>(type, value, 6, [&](size_t k) {
-            const int channel = int(k) + 1;
-            const bool defaultChannel =
-                channel == eval::kPoseLadderDefaultSpace ||
-                channel == eval::kPoseLadderParentDefaultSpace ||
-                channel == eval::kPoseLadderAvarDefaultSpace ||
-                channel == eval::kPoseLadderPosedDefaultSpace;
-            return uint8_t(
-                (defaultChannel && inputs.ladderChannelReady(slot, channel)) ||
-                inputs.ladderAuthoritative(slot, channel));
-        });
-    case R::ParentSpaceLeaf:
-        return _RrPutMatrix(type, value, inputs.ladderParentSpaceLeaf(slot));
-    case R::RotationSign: {
-        if (type.size != 3 * sizeof(double))
-            return false;
-        const RrVec3d sign = inputs.ladderRotationSign(slot);
-        const double v[3] = {sign[0], sign[1], sign[2]};
-        std::memcpy(value, v, sizeof(v));
-        return true;
-    }
-    case R::DefaultAvars:
-        return _RrFillList<double>(type, value, 6, [&](size_t k) {
-            return inputs.defaultAvar(slot, k);
-        });
-    case R::OwnRest:
-        return inputs.restRoundTrip(slot, &matrix) &&
-               _RrPutMatrix(type, value, matrix);
-    case R::ParentRest:
-        return parent >= 0 && inputs.restRoundTrip(size_t(parent), &matrix) &&
-               _RrPutMatrix(type, value, matrix);
-    case R::ParentDefault:
-        return parent >= 0 &&
-               inputs.defaultRoundTrip(size_t(parent), &matrix) &&
-               _RrPutMatrix(type, value, matrix);
-    }
-    return false;
+    return eval::compose_lookups::LookUpLadderInput<RrPoseMath>(
+        RrPoseInputs(program),
+        size_t(program->poses->composeGroups[object].begin), read, type, value);
 }
 
 // Output \p port of compose group \p object's LadderCompose node into its

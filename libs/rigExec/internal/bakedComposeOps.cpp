@@ -447,39 +447,11 @@ GroupSlot(const RigExecBakedProgramImpl &B, uint32_t object)
 }
 
 bool
-PutMatrix(const RigExecTypeDesc &type, void *value, const GfMatrix4d &matrix)
-{
-    if (type.size != 16 * sizeof(double))
-        return false;
-    std::memcpy(value, matrix.data(), 16 * sizeof(double));
-    return true;
-}
-
-/// Answers input \p read of compose group \p object's RestCompose node.
-bool
 LookUpRest(const RigExecBakedProgramImpl &B, uint32_t object,
            eval::OpRestRead read, const RigExecTypeDesc &type, void *value)
 {
-    using R = eval::OpRestRead;
-    const BakedPoseInputs inputs(&B);
-    const size_t slot = GroupSlot(B, object);
-    switch (read) {
-    case R::RestAvars:
-        return FillList<double>(
-            type, value, 6, [&](size_t k) { return inputs.restAvar(slot, k); });
-    case R::RestSpace:
-        return PutMatrix(type, value,
-                         inputs.ladderSpace(slot, eval::kPoseLadderRestSpace));
-    case R::Intervening:
-        return PutMatrix(type, value, inputs.interveningSpace(slot));
-    case R::ParentRest: {
-        const int parent = inputs.parent(slot);
-        GfMatrix4d rest;
-        return parent >= 0 && inputs.restRoundTrip(size_t(parent), &rest) &&
-               PutMatrix(type, value, rest);
-    }
-    }
-    return false;
+    return eval::compose_lookups::LookUpRestInput<BakedPoseMath>(
+        BakedPoseInputs(&B), GroupSlot(B, object), read, type, value);
 }
 
 /// The RestCompose node of compose group \p object: its slot's rest
@@ -563,53 +535,12 @@ StoreRest(RigExecBakedProgramImpl &B, uint32_t object, uint32_t port,
     return false;
 }
 
-/// Answers input \p read of compose group \p object's LadderCompose node.
 bool
 LookUpLadder(const RigExecBakedProgramImpl &B, uint32_t object,
              eval::OpLadderRead read, const RigExecTypeDesc &type, void *value)
 {
-    using R = eval::OpLadderRead;
-    const BakedPoseInputs inputs(&B);
-    const size_t slot = GroupSlot(B, object);
-    const int parent = inputs.parent(slot);
-    switch (read) {
-    case R::Spaces: {
-        if (!type.resize || !type.data)
-            return false;
-        type.resize(value, 6);
-        auto *out = static_cast<double *>(type.data(value));
-        for (int c = 0; c < 6; ++c)
-            std::memcpy(out + 16 * c, inputs.ladderSpace(slot, c + 1).data(),
-                        16 * sizeof(double));
-        return true;
-    }
-    case R::Authored:
-        return FillList<uint8_t>(type, value, 6, [&](size_t c) {
-            return uint8_t(RigExecBakedLadderAuthored(B, slot, int(c) + 1));
-        });
-    case R::ParentSpaceLeaf:
-        return PutMatrix(type, value, inputs.ladderParentSpaceLeaf(slot));
-    case R::RotationSign: {
-        if (type.size != 3 * sizeof(double))
-            return false;
-        const GfVec3d sign = inputs.ladderRotationSign(slot);
-        std::memcpy(value, sign.data(), 3 * sizeof(double));
-        return true;
-    }
-    case R::DefaultAvars:
-        return FillList<double>(type, value, 6, [&](size_t k) {
-            return inputs.defaultAvar(slot, k);
-        });
-    case R::OwnRest:
-        return PutMatrix(type, value, B.restRoundTrip[slot]);
-    case R::ParentRest:
-        return parent >= 0 &&
-               PutMatrix(type, value, B.restRoundTrip[size_t(parent)]);
-    case R::ParentDefault:
-        return parent >= 0 &&
-               PutMatrix(type, value, B.defaultRoundTrip[size_t(parent)]);
-    }
-    return false;
+    return eval::compose_lookups::LookUpLadderInput<BakedPoseMath>(
+        BakedPoseInputs(&B), GroupSlot(B, object), read, type, value);
 }
 
 /// The LadderCompose node of compose group \p object: its slot's ladder

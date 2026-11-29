@@ -578,6 +578,91 @@ LookUpSwitchInput(const Inputs &inputs, size_t sw, uint8_t read,
     return true;
 }
 
+template <class T, class At>
+bool
+Fill(const RigExecTypeDesc &type, void *value, size_t count, At &&at)
+{
+    if (!type.resize || !type.data)
+        return false;
+    type.resize(value, count);
+    T *out = static_cast<T *>(type.data(value));
+    for (size_t k = 0; k < count; ++k)
+        out[k] = at(k);
+    return true;
+}
+
+template <class Math, class Inputs>
+bool
+LookUpRestInput(const Inputs &inputs, size_t slot, OpRestRead read,
+                const RigExecTypeDesc &type, void *value)
+{
+    using R = OpRestRead;
+    typename Math::Mat4 m = Math::Identity4();
+    switch (read) {
+    case R::RestAvars:
+        return Fill<double>(type, value, 6,
+                            [&](size_t k) { return inputs.restAvar(slot, k); });
+    case R::RestSpace:
+        return Put(type, value,
+                   ToStd<Math>(inputs.ladderSpace(slot, kPoseLadderRestSpace)));
+    case R::Intervening:
+        return Put(type, value, ToStd<Math>(inputs.interveningSpace(slot)));
+    case R::ParentRest: {
+        const int parent = inputs.parent(slot);
+        return parent >= 0 && inputs.restRoundTrip(size_t(parent), &m) &&
+               Put(type, value, ToStd<Math>(m));
+    }
+    }
+    return false;
+}
+
+template <class Math, class Inputs>
+bool
+LookUpLadderInput(const Inputs &inputs, size_t slot, OpLadderRead read,
+                  const RigExecTypeDesc &type, void *value)
+{
+    using R = OpLadderRead;
+    const int parent = inputs.parent(slot);
+    typename Math::Mat4 m = Math::Identity4();
+    switch (read) {
+    case R::Spaces:
+        return Fill<rigExecStd::Mat4d>(type, value, 6, [&](size_t c) {
+            return ToStd<Math>(inputs.ladderSpace(slot, int(c) + 1));
+        });
+    case R::Authored:
+        return Fill<uint8_t>(type, value, 6, [&](size_t c) {
+            const int channel = int(c) + 1;
+            const bool defaultChannel =
+                channel == kPoseLadderDefaultSpace ||
+                channel == kPoseLadderParentDefaultSpace ||
+                channel == kPoseLadderAvarDefaultSpace ||
+                channel == kPoseLadderPosedDefaultSpace;
+            return uint8_t(
+                (defaultChannel && inputs.ladderChannelReady(slot, channel)) ||
+                inputs.ladderAuthoritative(slot, channel));
+        });
+    case R::ParentSpaceLeaf:
+        return Put(type, value,
+                   ToStd<Math>(inputs.ladderParentSpaceLeaf(slot)));
+    case R::RotationSign:
+        return Put(type, value, ToStd<Math>(inputs.ladderRotationSign(slot)));
+    case R::DefaultAvars:
+        return Fill<double>(type, value, 6, [&](size_t k) {
+            return inputs.defaultAvar(slot, k);
+        });
+    case R::OwnRest:
+        return inputs.restRoundTrip(slot, &m) &&
+               Put(type, value, ToStd<Math>(m));
+    case R::ParentRest:
+        return parent >= 0 && inputs.restRoundTrip(size_t(parent), &m) &&
+               Put(type, value, ToStd<Math>(m));
+    case R::ParentDefault:
+        return parent >= 0 && inputs.defaultRoundTrip(size_t(parent), &m) &&
+               Put(type, value, ToStd<Math>(m));
+    }
+    return false;
+}
+
 } // namespace compose_lookups
 
 namespace constraint_lookups {
