@@ -14,7 +14,7 @@ same facts.
 | `host.h` | the compile-time host binding (`Math`, `Inputs`, `State`) and the adapter mapping each front end keeps |
 | `envelope.h` | blend-envelope, matrix-kernel and sparse-walk orchestration over the shared memo |
 | `skin.h` | skin acceptance, dispatch, blend composition and layout build |
-| `chain.h` | `RunGeometryStep` and the revision chain steps, plus the paired skip switch |
+| `chain.h` | an op chain's base sampling (`RunChainInputsStep`), its tail join (`RunOpChainTailStep`) and the paired skip switch |
 | `gate.h` | the one group-gate predicate over explicit enabled, proof and packet facts |
 | `closure.h` | the step run framing and admission policy both dispatchers run around their routing switch |
 | `opSteps.h` | op node steps: their layout, lookups and stored outputs |
@@ -23,13 +23,13 @@ same facts.
 | `weights.h` | weight-field arithmetic the weight op kernels call |
 | `spaces.h` | space-expression arithmetic the space op kernels call |
 
-`RunGeometryStep` (in `chain.h`) is a template instantiated against a host
-that binds storage and math at compile time — nested `Math`, `Inputs` and
-`State`, with `inputs()`, `state()` and `ranges()`. It is not a vtable.
-Both front ends execute it: the baked program and RigExecRuntime
-(`RrRunGeometryStep`) each translate their record into a `StepRef` and keep
-no second CPU step switch; no engine-identity flag or serialized record
-selects between paths. Every other step is an op node (`opSteps.h`).
+The `chain.h` steps are templates instantiated against a host that binds
+storage and math at compile time — nested `Math`, `Inputs` and `State`, with
+`inputs()`, `state()` and `ranges()`. They are not a vtable. Both front ends
+run them from their op chain head and tail: the baked program and
+RigExecRuntime each translate their record into a `StepRef` and keep no
+second CPU step switch; no engine-identity flag or serialized record selects
+between paths. Every step is an op step (`opSteps.h`).
 
 Kind ordinals come from `rigExecBinary/rigexec.fbs`, which declares its
 `StepKind` as `RigExecBakedStepKind` in the same order; an ordinal the

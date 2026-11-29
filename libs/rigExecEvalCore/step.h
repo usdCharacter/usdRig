@@ -32,8 +32,8 @@ struct StepResult {
     int32_t detail;
 };
 
-// RunGeometryStep (chain.h) instantiates against a host's storage and math
-// binding; op nodes run through opSteps.h.
+// chain.h's op chain head and tail steps instantiate against a host's
+// storage and math binding; op nodes run through opSteps.h.
 
 } // namespace eval
 } // namespace rigExec

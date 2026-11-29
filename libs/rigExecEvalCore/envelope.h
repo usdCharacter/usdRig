@@ -173,19 +173,6 @@ SparseEnvelopeIsUsable(const EnvelopePacketView &v, size_t count)
     return true;
 }
 
-/// The ops whose kernel blends its envelope back over the entering points
-/// itself, so nothing else may blend them afterwards. \p op is a revision
-/// op ordinal (kinds.h's wire enum, the ordinals both fronts use).
-inline bool
-RevisionTakesSeparateBlend(int op, const EnvelopePacketView &w)
-{
-    return !(op == int(fb::RevisionOp::Matrix) ||
-             op == int(fb::RevisionOp::BlendShape) ||
-             op == int(fb::RevisionOp::RecomputeNormals) ||
-             op == int(fb::RevisionOp::RecomputeExtent) ||
-             (op == int(fb::RevisionOp::Wire) && EnvelopeIsSparseWalk(w)));
-}
-
 /// The exact envelope blend over the point range [begin, end): each point
 /// blends its candidate back toward the preceding revision through the
 /// endpoint-exact rule (rigExecMath/envelope.h). Independent elements: a
@@ -212,23 +199,6 @@ BlendEnvelopeAll(const T *preceding, const float *envelope, size_t count,
         runner, count, RigExecGeometryGrainSize, [&](size_t begin, size_t end) {
             BlendEnvelopeRange(preceding, envelope, begin, end, blended);
         });
-}
-
-/// The envelope resolved at the full \p count into \p scratch, exactly as
-/// the packet's own ResolveAll validates it. On success \p noteFloats moves
-/// it into the host's field and updates its content version; a failed
-/// resolve leaves the field unchanged either side.
-template <class Packet, class NoteFloats>
-bool
-ResolveEnvelopeInto(const Packet &weights, size_t count,
-                    std::vector<float> *field, std::vector<float> *scratch,
-                    const NoteFloats &noteFloats)
-{
-    const bool ok = weights.ResolveAll(count, scratch);
-    if (ok) {
-        noteFloats(field, scratch);
-    }
-    return ok;
 }
 
 /// The matrix kernel over the point range [begin, end): the weighted-matrix
@@ -311,28 +281,6 @@ ApplyMatrixKernelRange(bool radial, const typename Math::Mat4 &transform,
                 envelope ? double(envelope[i]) : 1.0));
         }
     }
-}
-
-/// The matrix kernel's validation over \p count points, the one definition
-/// the kernel runs first and an acceptance query decides by: a
-/// full-strength envelope, a sparse walk whose entries are usable, or a
-/// dense resolve. Given \p dense, the dense resolve writes into it
-/// (ResolveAll validates exactly as ResolvesAll does), so the kernel
-/// validates once.
-template <class Packet>
-bool
-MatrixKernelAccepts(const EnvelopePacketView &envelope, const Packet &weights,
-                    size_t count, std::vector<float> *dense)
-{
-    if (EnvelopeIsFullStrength(envelope)) {
-        return true;
-    }
-    if (EnvelopeIsSparseWalk(envelope)) {
-        return SparseEnvelopeIsUsable(envelope, count);
-    }
-    // A cardinality mismatch fails atomically.
-    return dense ? weights.ResolveAll(count, dense)
-                 : weights.ResolvesAll(count);
 }
 
 /// The sparse walk's entries [first, last) applied in place to \p data,
@@ -444,7 +392,7 @@ ApplyMatrixSparseWalk(
     }
 }
 
-/// The matrix kernel over \p count points once MatrixKernelAccepts took
+/// The matrix kernel over \p count points once its envelope check took
 /// \p envelope: the sparse walk over its entries, the full-strength range,
 /// or the dense range over \p dense (the resolved envelope), in that order
 /// and by these predicates only. Reads \p in and writes \p pts, which may
@@ -471,24 +419,6 @@ ApplyAcceptedMatrixKernel(const EnvelopePacketView &envelope,
     ApplyMatrixKernelRange<Math>(
         radial, transform, EnvelopeIsFullStrength(envelope) ? nullptr : dense,
         0, count, in, pts, useSimd);
-}
-
-/// The matrix kernel over the whole array: validation, then
-/// ApplyAcceptedMatrixKernel.
-template <class Math, class Packet>
-bool
-ApplyMatrixKernel(const EnvelopePacketView &envelope, const Packet &weights,
-                  bool radial, const typename Math::Mat4 &transform,
-                  std::vector<typename Math::Vec3f> *pts, bool useSimd)
-{
-    const size_t count = pts->size();
-    std::vector<float> dense;
-    if (!MatrixKernelAccepts(envelope, weights, count, &dense)) {
-        return false;
-    }
-    ApplyAcceptedMatrixKernel<Math>(envelope, dense.data(), radial, transform,
-                                    pts->data(), pts->data(), count, useSimd);
-    return true;
 }
 
 } // namespace eval

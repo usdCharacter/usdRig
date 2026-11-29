@@ -49,9 +49,6 @@ enum ChainStepDetail : int32_t {
     kChainDetailNone = kNoStepDetail,
     kChainDetailNoChain = 1,
     kChainDetailNoRevision = 2,
-    kChainDetailNoChunk = 3,
-    kChainDetailFold = 4,
-    kChainDetailChunk = 5,
     kChainDetailPointCount = 7
 };
 
@@ -70,7 +67,6 @@ inline constexpr int kChainOpSkin = int(fb::RevisionOp::Skin);
 
 /// Acceptance ordinals both front ends already spell
 /// (RigExecRevisionAcceptance and its playback twin).
-inline constexpr int kChainAcceptanceRefuses = 0;
 inline constexpr int kChainAcceptanceApplies = 1;
 inline constexpr int kChainAcceptanceDeferred = 2;
 
@@ -278,24 +274,6 @@ RevisionAppliesBody(bool packetValid, bool statusAllows, int acceptance)
     return packetValid && statusAllows && acceptance == kChainAcceptanceApplies;
 }
 
-/// Partition adoption, one definition over adapter-only inputs: the
-/// chunk keys stay Build's whatever the layout says, because each chunk
-/// step's reads were declared from its key, so a handle is adopted only
-/// when it has the arrays the keys were cut from. \p matches answers
-/// that for the candidate layout; \p adopt records it.
-template <class Matches, class Adopt>
-void
-AdoptPartitionBody(bool chunked, bool hasLayout, bool alreadyAdopted,
-                   Matches &&matches, Adopt &&adopt)
-{
-    if (!chunked || !hasLayout || alreadyAdopted) {
-        return;
-    }
-    if (matches()) {
-        adopt();
-    }
-}
-
 /// The candidate walk a declared point binding resolves by: the first
 /// candidate whose chain read a base -- the chain's published points
 /// for a final read, else that version. \p chainUsable, \p finalAnswer
@@ -393,139 +371,6 @@ RunChainInputsStep(Host &host, const StepRef &step)
     }
     *access.last = sampled;
     host.state().publishChainBaseGroups(chain, moved);
-    return {Outcome::Applied, kNoStepDetail};
-}
-
-/// InfluenceFold: resolve the declared influences, fold the transform
-/// forms, and prove the dual-quaternion palette safe. The fold's slot
-/// resolution stays adapter-local; the validity, form-fold and palette
-/// decisions are shared, in this order on both front ends.
-template <class Host>
-StepResult
-RunInfluenceFoldStep(Host &host, const StepRef &step)
-{
-    static_assert(IsBoundHost<Host>::value, "chain Host is not bound");
-    size_t chain = 0, revision = 0;
-    if (!host.inputs().revisionIndexForObject(step.object, &chain, &revision)) {
-        return {Outcome::Invalid, kChainDetailNoRevision};
-    }
-    if (!host.inputs().chainHasBase(chain)) {
-        return {Outcome::Held, kNoStepDetail};
-    }
-    bool changed = false;
-    if (!host.state().foldInfluences(chain, revision, &changed)) {
-        return {Outcome::Invalid, kChainDetailFold};
-    }
-    host.state().setInfluencesChanged(chain, revision, changed);
-    const bool skin = host.state().revisionIsSkin(chain, revision);
-    const bool valid =
-        !skin || host.state().skinTransformsUsable(chain, revision);
-    host.state().setInfluencesValid(chain, revision, valid);
-    const bool range = host.state().revisionIsRange(chain, revision);
-    const bool rangeDq =
-        skin && range && host.state().revisionIsDualQuat(chain, revision);
-    if (skin && valid && (rangeDq || !range)) {
-        host.state().foldTransformForms(chain, revision);
-    }
-    if (rangeDq && valid && host.state().skinPacketUsable(chain, revision)) {
-        host.state().setInfluencesValid(
-            chain, revision, host.state().dualQuatPaletteSafe(chain, revision));
-    }
-    return {Outcome::Applied, kNoStepDetail};
-}
-
-/// RevisionStatic: assemble the packet, publish its status, and decide
-/// whether the revision runs. The current-phase patch, the assembly's
-/// read binding, the status publication, the weight-field overlay and
-/// the revisionsBuilt counting stay adapter-local; the staging, the
-/// envelope resolve, the acceptance branches and the gate note are
-/// shared, in this order on both front ends.
-template <class Host>
-StepResult
-RunRevisionStaticStep(Host &host, const StepRef &step)
-{
-    static_assert(IsBoundHost<Host>::value, "chain Host is not bound");
-    size_t chain = 0, revision = 0;
-    if (!host.inputs().revisionIndexForObject(step.object, &chain, &revision)) {
-        return {Outcome::Invalid, kChainDetailNoRevision};
-    }
-    if (!host.inputs().chainHasBase(chain)) {
-        return {Outcome::Held, kNoStepDetail};
-    }
-    const bool skin = host.state().revisionIsSkin(chain, revision);
-    if (skin) {
-        host.state().adoptRevisionLayout(chain, revision);
-    }
-    if (!host.state().applyCurrentPhasePacket(chain, revision)) {
-        return {Outcome::Invalid, kChainDetailNoRevision};
-    }
-    host.state().assembleRevision(chain, revision);
-    host.state().publishAssembledStatus(chain, revision);
-    host.state().finishRevisionStaticHead(chain, revision);
-    const size_t count = host.state().chainBaseCount(chain);
-    host.state().sizeRevisionStaging(chain, revision, count);
-    host.state().setPrecedingCount(chain, revision, count);
-    const auto gateValid = [&] {
-        if (host.state().gateCheckApplies(chain, revision) &&
-            !host.state().groupGateHolds(chain, revision, count)) {
-            host.state().noteGateViolation(chain, revision);
-            host.state().setAcceptance(chain, revision,
-                                       kChainAcceptanceRefuses);
-            return false;
-        }
-        return true;
-    };
-    if (!skin) {
-        host.state().setAcceptance(
-            chain, revision,
-            host.state().revisionKernelAcceptance(chain, revision));
-        return {Outcome::Applied, kNoStepDetail};
-    }
-    const bool layoutUsable =
-        host.state().skinLayoutUsable(chain, revision, count);
-    host.state().setLayoutUsable(chain, revision, layoutUsable);
-    const EnvelopePacketView envelope =
-        host.state().envelopeView(chain, revision);
-    const bool full = EnvelopeIsFullStrength(envelope);
-    host.state().setFullStrength(chain, revision, full);
-    if (!full) {
-        host.state().resolveRevisionEnvelope(chain, revision, count);
-    }
-    host.state().setAcceptance(
-        chain, revision, host.state().skinRevisionAcceptance(chain, revision));
-    host.state().setDualQuatWeightsSafe(
-        chain, revision,
-        layoutUsable && host.state().dualQuatWeightsSafe(chain, revision));
-    host.state().setPartitionStale(
-        chain, revision,
-        host.state().revisionPartitionStale(chain, revision, count));
-    if (!gateValid()) {
-        return {Outcome::Rejected, kChainDetailNoRevision};
-    }
-    return {Outcome::Applied, kNoStepDetail};
-}
-
-/// RevisionChunk: apply the assigned interval: a revision's one ungrouped
-/// chunk through the adapter's staging; its window and device state stay
-/// adapter-local.
-template <class Host>
-StepResult
-RunRevisionChunkStep(Host &host, const StepRef &step)
-{
-    static_assert(IsBoundHost<Host>::value, "chain Host is not bound");
-    size_t chain = 0, revision = 0;
-    if (!host.inputs().revisionIndexForObject(step.object, &chain, &revision)) {
-        return {Outcome::Invalid, kChainDetailNoRevision};
-    }
-    if (!host.inputs().chainHasBase(chain)) {
-        return {Outcome::Held, kNoStepDetail};
-    }
-    if (step.part < 0) {
-        return {Outcome::Invalid, kChainDetailNoChunk};
-    }
-    if (!host.state().runSingleChunk(chain, revision, step.part)) {
-        return {Outcome::Invalid, kChainDetailChunk};
-    }
     return {Outcome::Applied, kNoStepDetail};
 }
 
@@ -925,55 +770,7 @@ RunSkipGeometryStep(Host &host, const StepRef &step)
         return;
     }
     default:
-        break;
-    }
-    size_t chain = 0, revision = 0;
-    if (!host.inputs().revisionIndexForObject(step.object, &chain, &revision)) {
         return;
-    }
-    switch (StepKind(step.kind)) {
-    case StepKind::InfluenceFold:
-        host.state().skipInfluenceFold(chain, revision);
-        return;
-    case StepKind::RevisionStatic:
-        host.state().skipRevisionStatic(chain, revision, step.object);
-        return;
-    case StepKind::RevisionChunk:
-        host.state().skipRevisionChunk(chain, revision, step.part);
-        return;
-    case StepKind::RevisionFuse:
-        host.state().skipRevisionFuse(chain, revision);
-        return;
-    default:
-        return;
-    }
-}
-
-/// The one geometry-step dispatch for the revision chain: ChainInputs,
-/// InfluenceFold, RevisionStatic, RevisionChunk, RevisionFuse,
-/// ChainStatus and OpChainTail. Every other kind answers Invalid here.
-template <class Host>
-StepResult
-RunGeometryStep(Host &host, const StepRef &step)
-{
-    static_assert(IsBoundHost<Host>::value, "chain Host is not bound");
-    switch (StepKind(step.kind)) {
-    case StepKind::ChainInputs:
-        return RunChainInputsStep<Host>(host, step);
-    case StepKind::InfluenceFold:
-        return RunInfluenceFoldStep<Host>(host, step);
-    case StepKind::RevisionStatic:
-        return RunRevisionStaticStep<Host>(host, step);
-    case StepKind::RevisionChunk:
-        return RunRevisionChunkStep<Host>(host, step);
-    case StepKind::RevisionFuse:
-        return RunRevisionFuseStep<Host>(host, step);
-    case StepKind::ChainStatus:
-        return RunChainStatusStep<Host>(host, step);
-    case StepKind::OpChainTail:
-        return RunOpChainTailStep<Host>(host, step);
-    default:
-        return {Outcome::Invalid, kNoStepDetail};
     }
 }
 

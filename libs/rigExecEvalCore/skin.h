@@ -243,35 +243,6 @@ SkinTransformsAreUsable(const typename Math::Mat4 *transforms, size_t count)
     return true;
 }
 
-/// The validation every chunk guard and the static decision share: the
-/// packet, its kind, the layout against the entering count, and the
-/// envelope resolve. One definition, over facts the adapter classified.
-inline bool
-SkinPacketIsUsable(bool valid, bool kindIsSkin, bool layoutUsable,
-                   bool envelopeOk)
-{
-    return valid && kindIsSkin && layoutUsable && envelopeOk;
-}
-
-/// Past a usable packet a linear blend cannot fail; a dual-quaternion
-/// blend can still be degenerate at a vertex, which a Range revision
-/// proves in its fold and a Whole one only by running.
-inline SkinAcceptanceResult
-SkinAcceptance(bool packetUsable, int method, bool rangeRole)
-{
-    if (!packetUsable) {
-        return SkinAcceptanceResult::Refuses;
-    }
-    if (method == kSkinMethodClassicLinear) {
-        return SkinAcceptanceResult::Applies;
-    }
-    if (method == kSkinMethodDualQuaternion) {
-        return rangeRole ? SkinAcceptanceResult::Applies
-                         : SkinAcceptanceResult::Deferred;
-    }
-    return SkinAcceptanceResult::Refuses;
-}
-
 /// The scalar linear blend of one point, spelled once in double:
 /// p' = (1 - sum_k w_k) p + sum_k w_k (T_k p), zero weights skipped, the
 /// complement held at the rest point. The SIMD form below accumulates in
@@ -459,56 +430,6 @@ SkinRange(const SkinPacketView &packet, bool fullStrength,
         }
     }
     return true;
-}
-
-/// Narrows and splits a folded table for the packet's method, once per
-/// run rather than once per range: the dual-quaternion palette, or the
-/// narrowed rows on the SIMD path; the other form is let go.
-template <class Math>
-void
-FoldSkinTransformForms(int method, const typename Math::Mat4 *influences,
-                       size_t count, bool useSimd, std::vector<float> *rows,
-                       std::vector<typename Math::ScaledDualQuat> *palette)
-{
-    RigExecFoldSkinMatricesKernel<typename Math::Vec3f, typename Math::Vec3d>(
-        method == kSkinMethodDualQuaternion, influences, count, useSimd, rows,
-        palette);
-}
-
-/// A layout built from its three authored arrays: its point count when
-/// the arrays form rows of the element size, and whether every entry
-/// validates (shape, index range, finite non-negative weights, at least
-/// one influence). The build both layout operations run; each adapter
-/// wraps the result in its own handle and keeps the handle for equal
-/// bits, which is binding and stays adapter-local.
-struct SkinLayoutBuild {
-    size_t pointCount = 0;
-    bool validated = false;
-};
-
-inline SkinLayoutBuild
-BuildSkinLayout(const int *indices, size_t indexCount, const float *weights,
-                size_t weightCount, int elementSize, size_t influenceCount)
-{
-    SkinLayoutBuild build;
-    if (elementSize >= 1 && indexCount == weightCount &&
-        indexCount % size_t(elementSize) == 0) {
-        build.pointCount = indexCount / size_t(elementSize);
-    }
-    if (elementSize < 1 || weightCount != indexCount ||
-        indexCount % size_t(elementSize) != 0 || influenceCount == 0) {
-        return build;
-    }
-    for (size_t i = 0; i < indexCount; ++i) {
-        if (indices[i] < 0 || size_t(indices[i]) >= influenceCount) {
-            return build;
-        }
-        if (!std::isfinite(weights[i]) || weights[i] < 0.0f) {
-            return build;
-        }
-    }
-    build.validated = true;
-    return build;
 }
 
 } // namespace eval
