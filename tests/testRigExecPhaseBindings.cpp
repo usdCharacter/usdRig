@@ -582,20 +582,14 @@ CheckSlabAssembleEdges(const std::string &where,
                     phasePrim));
         }
         const auto &chain = B.chains[size_t(cageChain)];
-        if (chain.opTail) {
-            // An all-op chain's version is read through its groups.
-            std::vector<RigExecBakedSlotRange> groups;
-            for (size_t g = 0; g + 1 < chain.groupBounds.size(); ++g)
-                RigExecBakedDeclareGroupRead(
-                    B, int(cageChain), size_t(candidate.version), g, &groups);
-            CHECK_AT(where, !groups.empty());
-            for (const RigExecBakedSlotRange &group : groups)
-                CHECK_AT(where, reads(group.domain, int(group.begin)));
-            continue;
-        }
-        CHECK_AT(where, reads(RigExecBakedSlotDomain::RevisionDone, revision));
-        CHECK_AT(where, reads(RigExecBakedSlotDomain::ChainDirty, revision));
-        CHECK_AT(where, follows(B.revisionFuseStep[size_t(revision)]));
+        // A chain's version is read through its groups.
+        std::vector<RigExecBakedSlotRange> groups;
+        for (size_t g = 0; g + 1 < chain.groupBounds.size(); ++g)
+            RigExecBakedDeclareGroupRead(B, int(cageChain),
+                                         size_t(candidate.version), g, &groups);
+        CHECK_AT(where, !groups.empty());
+        for (const RigExecBakedSlotRange &group : groups)
+            CHECK_AT(where, reads(group.domain, int(group.begin)));
     }
 }
 
@@ -990,7 +984,7 @@ TestPrecedingOwnChainFixture(const std::string &examples)
                 for (size_t g = 0; g + 1 < readerChain.groupBounds.size(); ++g)
                     RigExecBakedDeclareGroupRead(B, int(own->readerChain), 2, g,
                                                  &groups);
-                CHECK_AT(where, readerChain.opTail && !groups.empty());
+                CHECK_AT(where, !groups.empty());
                 const std::vector<RigExecBakedSlotRange> reads = assemble.reads;
                 assemble.reads.erase(
                     std::remove_if(assemble.reads.begin(), assemble.reads.end(),

@@ -499,7 +499,7 @@ RigExecBakedDeclareWeightField(Baked *program, RigExecBakedStep *step)
     if (field.form == Field::Form::Revision) {
         const auto [c, k] = program->revisionIndex[size_t(field.consumer)];
         const auto &chain = program->chains[size_t(c)];
-        if (k > 0 && chain.opTail &&
+        if (k > 0 &&
             RigExecBakedWeightFieldNodeReadsChain(*program, index, objects)) {
             // An op chain's own version: its groups, stored before the tail.
             for (size_t g = 0; g + 1 < chain.groupBounds.size(); ++g)
@@ -507,22 +507,7 @@ RigExecBakedDeclareWeightField(Baked *program, RigExecBakedStep *step)
                                              &step->reads);
             step->reads.push_back(
                 RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
-        } else if (k > 0 && RigExecBakedWeightFieldNodeReadsChain(
-                                *program, index, objects)) {
-            const int previous = field.consumer - 1;
-            step->reads.push_back(RigExecBakedOne(
-                RigExecBakedSlotDomain::RevisionDone, previous));
-            step->reads.push_back(
-                RigExecBakedOne(RigExecBakedSlotDomain::ChainDirty, previous));
-            for (int earlier = 0; earlier < k; ++earlier) {
-                const int revision =
-                    program->chainRevisionBegin[size_t(c)] + earlier;
-                step->reads.push_back(RigExecBakedOne(
-                    RigExecBakedSlotDomain::RevisionDone, revision));
-            }
-            step->reads.push_back(
-                RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
-        } else if (k == 0 && part == 0 && chain.opTail && !chain.opHeadInputs) {
+        } else if (k == 0 && part == 0 && !chain.opHeadInputs) {
             // The field's first node samples the all-op chain's base
             // (ChainInputs' body) ahead of the head that reads the field.
             step->reads.push_back(

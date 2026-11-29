@@ -793,10 +793,9 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
         for (size_t r = 0; r < chain.revisions.size(); ++r) {
             const RigExecBakedProgramImpl::GeomRevision &revision =
                 chain.revisions[r];
-            if (!revision.OpNodes()) {
-                previousOut = nullptr;
-                continue;
-            }
+            if (!revision.OpNodes())
+                return Fail(error, revision.moverPathText +
+                                       ": no operation runs this mover");
             const int id = B.chainRevisionBegin[c] + int(r);
             const bool writesAll = std::find(revision.groupWritten.begin(),
                                              revision.groupWritten.end(),

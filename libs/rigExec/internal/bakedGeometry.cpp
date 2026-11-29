@@ -764,19 +764,6 @@ DeclareMatrixReads(const RigExecBakedProgramImpl::GeomRevision &revision,
         });
 }
 
-/// Declares a read of point version \p version: the authored base for 0, and
-/// otherwise the RevisionDone and ChainDirty slots of revision
-/// first + version - 1, whose only writer is that revision's fuse. The buffer
-/// the version resolves to is not declared: whichever earlier chunk or fuse
-/// filled it precedes that fuse.
-void
-DeclarePointVersionRead(const RigExecBakedProgramImpl &B,
-                        RigExecBakedPointVersion version,
-                        std::vector<RigExecBakedSlotRange> *reads)
-{
-    RigExecBakedDeclarePointVersion(B, version.chain, version.version, reads);
-}
-
 /// Declares what \p binding can read: each candidate version, or the
 /// chain's published points for a final read. The tail is the resolved
 /// input, which is prologue state.
@@ -2270,22 +2257,6 @@ DeclareWrittenGroupReads(const RigExecBakedProgramImpl::GeomRevision &revision,
     }
 }
 
-/// Whether every revision of chain \p c runs as op chain members: an
-/// OpChainTail then joins its revisions and publishes its points, in place
-/// of the fuses and ChainStatus. A member reading a version of its own chain
-/// reads that version's group slots, which its op chains store before the
-/// tail runs.
-bool
-ChainRunsAsOps(const RigExecBakedProgramImpl &B, size_t c)
-{
-    const RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
-    for (const RigExecBakedProgramImpl::GeomRevision &revision :
-         chain.revisions)
-        if (!revision.OpNodes())
-            return false;
-    return !chain.revisions.empty();
-}
-
 } // namespace
 
 void
@@ -2310,34 +2281,19 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
         AssignChainRoles(&B, roleReads, &chain, BuildPointCount(B, chain));
         const size_t groups =
             chain.groupBounds.empty() ? 0 : chain.groupBounds.size() - 1;
-        const bool opTail = ChainRunsAsOps(B, c);
-        chain.opTail = opTail;
-        // An all-op chain's base is sampled by its first op chain's head,
-        // or by the first revision's Revision-form weight field, which that
-        // head reads (RigExecBakedDeclareWeightField).
+        // A chain's base is sampled by its first op chain's head, or by the
+        // first revision's Revision-form weight field, which that head reads
+        // (RigExecBakedDeclareWeightField).
         const RigExecBakedProgramImpl::GeomRevision *leading =
             chain.revisions.empty() ? nullptr : &chain.revisions[0];
         chain.opHeadInputs =
-            opTail &&
             !(leading && leading->weightField >= 0 &&
               B.weightFields[size_t(leading->weightField)].form ==
                   RigExecBakedProgramImpl::WeightField::Form::Revision);
-        if (!opTail) {
-            RigExecBakedStep &input =
-                AddGeometryStep(&B, RigExecBakedStepKind::ChainInputs, int(c));
-            input.maxDiagnostics = 0;
-            input.reads.push_back(
-                RigExecBakedOne(RigExecBakedSlotDomain::ChainInput, int(c)));
-            input.writes.push_back(
-                RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
-        }
         // Revision ids are handed out chain by chain, so one chain's
         // revisions are a contiguous RANGE: point version v of the chain is
-        // revision first + v - 1's, and the status sweep reads the whole
-        // chain as one declared range. The chunk ids inside them are
-        // contiguous for the same reason and at the same grain.
-        // Build preindexed every revision before WeightField capture;
-        // all readers and operations consume those same immutable ids.
+        // revision first + v - 1's. The group ids inside them are contiguous
+        // for the same reason and at the same grain.
         B.chainChunkBegin[c] = nextChunk;
         const int first = B.chainRevisionBegin[c];
         const int last = B.chainRevisionEnd[c];
@@ -2346,312 +2302,64 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
             RigExecBakedProgramImpl::GeomRevision &revision =
                 chain.revisions[r];
             const int id = first + int(r);
-            // The points entering this revision, which its chunks, its fuse
-            // and a current-phase assemble read.
-            const RigExecBakedPointVersion entering{int(c), int(r)};
-            const bool skin = revision.op == RigExecRevisionOp::Skin;
             revision.influences.assign(revision.influenceSlots.size(),
                                        GfMatrix4d(1.0));
-            // The table the PACKET carries for a skin revision, and never
-            // anything else: identity, sized to the influence count and
-            // written once, here.
-            // The packet is assembled before the matrices are folded, so it
-            // cannot carry them -- that is what lets a chunk start on its own
-            // joints without waiting for every joint of the rig. What the
-            // assembler does with the table is check its SHAPE and its
-            // elements' finiteness, and identities pass both; the real
-            // table's finite/affine check is the fold's, and the fuse ANDs it
-            // in exactly where the assembler's would have landed.
             revision.packetInfluences.assign(revision.influenceSlots.size(),
                                              GfMatrix4d(1.0));
             revision.joinSeen.clear();
             revision.rangeRefusals = 0;
-            if (revision.OpNodes()) {
-                revision.parameters = RigExecMoverParameters();
-                revision.parameters.enabled = true;
-                revision.parameters.valid = true;
-                revision.influencesValid = true;
-                revision.status = RigExecStatusForParameters(
-                    revision.parameters, std::string());
-                revision.acceptance = RigExecRevisionAcceptance::Applies;
-            }
-            const GeomRole role = revision.role;
-            // RevisionOut ids: a Range revision's G groups (an unwritten one
-            // has no writer and no reader); a Whole one's chunks, then the G
-            // groups its fuse publishes; a Legacy one's chunks.
-            const size_t own = revision.chunks.size();
-            const size_t published = role == GeomRole::Range   ? groups
-                                     : role == GeomRole::Whole ? own + groups
-                                                               : own;
+            revision.parameters = RigExecMoverParameters();
+            revision.parameters.enabled = true;
+            revision.parameters.valid = true;
+            revision.influencesValid = true;
+            revision.status =
+                RigExecStatusForParameters(revision.parameters, std::string());
+            revision.acceptance = RigExecRevisionAcceptance::Applies;
+            // RevisionOut ids: the G groups of the revision's op chain members
+            // (an unwritten one has no writer and no reader).
             revision.chunkBase = nextChunk;
-            nextChunk += int(published);
+            nextChunk += int(groups);
             B.revisionChunkBase.push_back(revision.chunkBase);
-            B.revisionChunkCount.push_back(int(published));
-            B.chunkRevision.insert(B.chunkRevision.end(), published, id);
-
-            // The fold comes FIRST for every operation but a skin, because
-            // every other operation's packet carries the matrix it was folded
-            // from. A skin revision's does not, so its fold comes after the
-            // assemble -- which is also where it learns the skinning method,
-            // and so which form of the table the chunks will want.
-            const auto addFold = [&] {
-                RigExecBakedStep &fold = AddGeometryStep(
-                    &B, RigExecBakedStepKind::InfluenceFold, id);
-                // The body gates folding on this chain's current base availability.
-                fold.reads.push_back(
-                    RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
-                DeclareMatrixReads(revision, &fold);
-                // The delta a geometry-domain constraint measured for this
-                // mover IS this revision's transform, so the fold waits for
-                // the constraint step that writes it.
-                if (revision.constraintDelta >= 0) {
-                    fold.reads.push_back(
-                        RigExecBakedOne(RigExecBakedSlotDomain::ConstraintDelta,
-                                        revision.constraintDelta));
-                }
-                // A pose-walk read phase reads the frame records its lists
-                // name, each written by one FrameMatrix step.
-                DeclareFrameRecordReads(revision, &fold.reads);
-                if (skin) {
-                    fold.reads.push_back(RigExecBakedOne(
-                        RigExecBakedSlotDomain::RevisionPacket, id));
-                }
-                fold.writes.push_back(RigExecBakedOne(
-                    RigExecBakedSlotDomain::RevisionTransforms, id));
-            };
+            B.revisionChunkCount.push_back(int(groups));
+            B.chunkRevision.insert(B.chunkRevision.end(), groups, id);
             if (revision.weightField >= 0)
                 RigExecBakedAddWeightFieldSteps(&B, revision.weightField,
                                                 false);
-            const auto addStatic = [&] {
-                RigExecBakedStep &assemble = AddGeometryStep(
-                    &B, RigExecBakedStepKind::RevisionStatic, id);
-                // One line per declared phase that resolved to nothing. The
-                // defaultWeight line moved to the fuse, which is the first
-                // step that knows both halves of "the packet is valid".
-                assemble.maxDiagnostics = revision.binding.phases.size();
-                if (!skin) {
-                    assemble.reads.push_back(RigExecBakedOne(
-                        RigExecBakedSlotDomain::RevisionTransforms, id));
-                }
-                assemble.reads.push_back(
-                    RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
-                if (revision.weightObject >= 0) {
-                    assemble.reads.push_back(
-                        RigExecBakedOne(RigExecBakedSlotDomain::WeightPacket,
-                                        revision.weightObject));
-                }
-                if (revision.weightField >= 0)
-                    assemble.reads.push_back(
-                        RigExecBakedOne(RigExecBakedSlotDomain::WeightField,
-                                        revision.weightField));
-                if (revision.weightCurrentPhase)
-                    assemble.maxDiagnostics += 1;
-                if (revision.driverFramesSolver >= 0) {
-                    assemble.reads.push_back(
-                        RigExecBakedOne(RigExecBakedSlotDomain::Aggregate,
-                                        revision.driverFramesSolver));
-                }
-                // A channel driven by a pose interpolator waits for the
-                // interpolator's step, which is the edge that makes a drag
-                // that cannot reach the driver leave this revision alone.
-                for (const RigExecBakedProgramImpl::GeomBlendChannel &channel :
-                     revision.blendChannels) {
-                    if (channel.poseWeight >= 0) {
-                        assemble.reads.push_back(
-                            RigExecBakedOne(RigExecBakedSlotDomain::PoseWeight,
-                                            channel.poseWeight));
-                    }
-                }
-                // The versions its phased inputs and blend samples are bound
-                // to. The AtPrim transform phase is the fold's read.
-                DeclareRevisionPointReads(B, revision, &assemble.reads);
-                assemble.writes.push_back(RigExecBakedOne(
-                    RigExecBakedSlotDomain::RevisionPacket, id));
-            };
-            if (revision.OpNodes()) {
-            } else if (skin) {
-                addStatic();
-                addFold();
-            } else {
-                addFold();
-                addStatic();
-            }
-            // A Range revision's group steps and a Whole keyed skin's
-            // speculative chunks are one per group and read group g of the
-            // entering version alone; every other chunk reads the version.
-            const bool perGroup = role == GeomRole::Range ||
-                                  (role == GeomRole::Whole && revision.chunked);
-            for (size_t k = 0;
-                 !revision.OpNodes() && k < revision.chunks.size(); ++k) {
-                if (role == GeomRole::Range && !revision.groupWritten[k]) {
-                    // A gated group: the entering group is this revision's.
-                    continue;
-                }
-                RigExecBakedStep &chunk = AddGeometryStep(
-                    &B, RigExecBakedStepKind::RevisionChunk, id, int(k));
-                chunk.reads.push_back(RigExecBakedOne(
-                    RigExecBakedSlotDomain::RevisionPacket, id));
-                chunk.reads.push_back(
-                    RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
-                if (role == GeomRole::Range && skin) {
-                    // The fold's validity, which the group step's decision
-                    // shares with the join.
-                    chunk.reads.push_back(RigExecBakedOne(
-                        RigExecBakedSlotDomain::RevisionTransforms, id));
-                }
-                if (revision.chunked) {
-                    // Waits only on its own influences; the fuse decides use.
-                    const RigExecBakedSlotDomain domain =
-                        RigExecBakedOwnMatrixDomain(revision);
-                    for (const int position : revision.chunks[k].key) {
-                        const int slot =
-                            revision.influenceSlots[size_t(position)];
-                        if (slot >= 0) {
-                            chunk.reads.push_back(
-                                RigExecBakedOne(domain, slot));
-                        }
-                    }
-                } else if (skin) {
-                    // One chunk is the whole array, so there is nothing to
-                    // speculate about: it skins against the folded table.
-                    chunk.reads.push_back(RigExecBakedOne(
-                        RigExecBakedSlotDomain::RevisionTransforms, id));
-                }
-                if (perGroup) {
-                    // The pipelining edge: group k of the entering version,
-                    // in its last writer's slot, and nothing of any join.
-                    RigExecBakedDeclareGroupRead(B, int(c), r, k, &chunk.reads);
-                    if (role == GeomRole::Range &&
-                        k < revision.haloGroups.size()) {
-                        for (const int h : revision.haloGroups[k]) {
-                            RigExecBakedDeclareGroupRead(
-                                B, int(c), r, size_t(h), &chunk.reads);
-                        }
-                    }
-                } else {
-                    // Which buffer holds the entering points is decided by
-                    // the previous fuse, so the read is that fuse's version.
-                    DeclarePointVersionRead(B, entering, &chunk.reads);
-                }
-                chunk.writes.push_back(
-                    RigExecBakedOne(RigExecBakedSlotDomain::RevisionOut,
-                                    revision.chunkBase + int(k)));
-            }
-            if (!opTail) {
-                RigExecBakedStep &fuse =
-                    AddGeometryStep(&B, RigExecBakedStepKind::RevisionFuse, id);
-                // The one the defaultWeight check can emit.
-                fuse.maxDiagnostics = 1;
-                fuse.reads.push_back(RigExecBakedOne(
-                    RigExecBakedSlotDomain::RevisionPacket, id));
-                // A smooth or delta mush op revision folds no transform.
-                if (revision.opMatrix || !revision.OpNodes())
-                    fuse.reads.push_back(RigExecBakedOne(
-                        RigExecBakedSlotDomain::RevisionTransforms, id));
-                fuse.reads.push_back(
-                    RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
-                if (revision.weightObject >= 0) {
-                    // The packet the MoverFailed arm consults. The assemble
-                    // declares it too and the fuse waits on the assemble
-                    // either way, so this changes no order. Every slot a
-                    // step touches must be declared by that step.
-                    fuse.reads.push_back(
-                        RigExecBakedOne(RigExecBakedSlotDomain::WeightPacket,
-                                        revision.weightObject));
-                }
-                // Range summaries read group metadata directly; no previous
-                // summary lies on the path to this revision's consumers.
-                if (role == GeomRole::Range) {
-                    DeclareWrittenGroupReads(revision, &fuse.reads);
-                } else {
-                    fuse.reads.push_back(RigExecBakedRange(
-                        RigExecBakedSlotDomain::RevisionOut, revision.chunkBase,
-                        revision.chunkBase + int(revision.chunks.size())));
-                }
-                if (role == GeomRole::Range) {
-                    for (size_t g = 0; g < groups; ++g) {
-                        if (!revision.groupWritten[g]) {
-                            RigExecBakedDeclareGroupRead(B, int(c), r, g,
-                                                         &fuse.reads);
-                        }
-                    }
-                } else {
-                    DeclarePointVersionRead(B, entering, &fuse.reads);
-                }
-                if (role == GeomRole::Whole) {
-                    // A Whole fuse publishes every group: an applied group
-                    // from its chunks, a refused one passed from the
-                    // entering group it reads here.
-                    for (size_t g = 0; g < groups; ++g) {
-                        RigExecBakedDeclareGroupRead(B, int(c), r, g,
-                                                     &fuse.reads);
-                    }
-                    fuse.writes.push_back(RigExecBakedRange(
-                        RigExecBakedSlotDomain::RevisionOut,
-                        revision.chunkBase + int(revision.chunks.size()),
-                        revision.chunkBase + int(revision.chunks.size()) +
-                            int(groups)));
-                }
-                fuse.writes.push_back(
-                    RigExecBakedOne(RigExecBakedSlotDomain::RevisionDone, id));
-                fuse.writes.push_back(
-                    RigExecBakedOne(RigExecBakedSlotDomain::ChainDirty, id));
-                B.revisionFuseStep[size_t(id)] = int(B.steps.size()) - 1;
-            }
         }
         B.chainChunkEnd[c] = nextChunk;
-        if (opTail) {
-            RigExecBakedStep &tail =
-                AddGeometryStep(&B, RigExecBakedStepKind::OpChainTail, int(c));
-            // A join line and a MoverFailed line per revision at most.
-            tail.maxDiagnostics = 2 * chain.revisions.size();
+        RigExecBakedStep &tail =
+            AddGeometryStep(&B, RigExecBakedStepKind::OpChainTail, int(c));
+        // A join line and a MoverFailed line per revision at most.
+        tail.maxDiagnostics = 2 * chain.revisions.size();
+        tail.reads.push_back(
+            RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
+        for (size_t r = 0; r < chain.revisions.size(); ++r) {
+            const RigExecBakedProgramImpl::GeomRevision &revision =
+                chain.revisions[r];
+            const int id = first + int(r);
             tail.reads.push_back(
-                RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
-            for (size_t r = 0; r < chain.revisions.size(); ++r) {
-                const RigExecBakedProgramImpl::GeomRevision &revision =
-                    chain.revisions[r];
-                const int id = first + int(r);
+                RigExecBakedOne(RigExecBakedSlotDomain::RevisionPacket, id));
+            if (revision.opMatrix)
                 tail.reads.push_back(RigExecBakedOne(
-                    RigExecBakedSlotDomain::RevisionPacket, id));
-                if (revision.opMatrix)
-                    tail.reads.push_back(RigExecBakedOne(
-                        RigExecBakedSlotDomain::RevisionTransforms, id));
-                if (revision.weightObject >= 0)
-                    tail.reads.push_back(
-                        RigExecBakedOne(RigExecBakedSlotDomain::WeightPacket,
-                                        revision.weightObject));
-                DeclareWrittenGroupReads(revision, &tail.reads);
-                for (size_t g = 0; g < groups; ++g)
-                    if (!revision.groupWritten[g])
-                        RigExecBakedDeclareGroupRead(B, int(c), r, g,
-                                                     &tail.reads);
-                B.revisionFuseStep[size_t(id)] = int(B.steps.size()) - 1;
-            }
-            if (last > first) {
-                tail.writes.push_back(RigExecBakedRange(
-                    RigExecBakedSlotDomain::RevisionDone, first, last));
-                tail.writes.push_back(RigExecBakedRange(
-                    RigExecBakedSlotDomain::ChainDirty, first, last));
-            }
-            tail.writes.push_back(
-                RigExecBakedOne(RigExecBakedSlotDomain::ChainPoints, int(c)));
-        } else {
-            RigExecBakedStep &status =
-                AddGeometryStep(&B, RigExecBakedStepKind::ChainStatus, int(c));
-            // One MoverFailed line per revision of the chain, which is the
-            // sweep's whole output.
-            status.maxDiagnostics = chain.revisions.size();
-            status.reads.push_back(
-                RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
-            // Every revision's published status; the last one's
-            // `currentSource` among them names version n, the final points.
-            if (last > first) {
-                status.reads.push_back(RigExecBakedRange(
-                    RigExecBakedSlotDomain::RevisionDone, first, last));
-            }
-            status.writes.push_back(
-                RigExecBakedOne(RigExecBakedSlotDomain::ChainPoints, int(c)));
+                    RigExecBakedSlotDomain::RevisionTransforms, id));
+            if (revision.weightObject >= 0)
+                tail.reads.push_back(
+                    RigExecBakedOne(RigExecBakedSlotDomain::WeightPacket,
+                                    revision.weightObject));
+            DeclareWrittenGroupReads(revision, &tail.reads);
+            for (size_t g = 0; g < groups; ++g)
+                if (!revision.groupWritten[g])
+                    RigExecBakedDeclareGroupRead(B, int(c), r, g, &tail.reads);
+            B.revisionFuseStep[size_t(id)] = int(B.steps.size()) - 1;
         }
+        if (last > first) {
+            tail.writes.push_back(RigExecBakedRange(
+                RigExecBakedSlotDomain::RevisionDone, first, last));
+            tail.writes.push_back(RigExecBakedRange(
+                RigExecBakedSlotDomain::ChainDirty, first, last));
+        }
+        tail.writes.push_back(
+            RigExecBakedOne(RigExecBakedSlotDomain::ChainPoints, int(c)));
         for (size_t d = 0; d < chain.derived.size(); ++d) {
             RigExecBakedProgramImpl::GeomChain::Derived &derived =
                 chain.derived[d];

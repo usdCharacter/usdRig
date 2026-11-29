@@ -1024,13 +1024,10 @@ struct RigExecBakedGeomChain {
         bool haveMatrix = false;
     };
     std::vector<Derived> derived;
-    /// Every revision runs as op chain members and the first revision has no
-    /// Revision-form weight field (Build state): the head of the op chain
-    /// holding that revision samples the base; otherwise that field does.
+    /// The first revision has no Revision-form weight field (Build state):
+    /// the head of the op chain holding that revision samples the base;
+    /// otherwise that field does.
     bool opHeadInputs = false;
-    /// An OpChainTail joins the revisions (Build state): a member reads a
-    /// version of its own chain through that version's group slots.
-    bool opTail = false;
     /// A GPU op chain (RigExecBakedSelectGpuChains): its head runs in the
     /// graph and its range steps wait for the boundary
     /// (RigExecBakedResolveGpuChains), which translates the members' inputs

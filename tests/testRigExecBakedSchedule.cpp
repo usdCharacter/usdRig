@@ -533,115 +533,6 @@ TestTheGraphDescribesTheProgram(const BuiltProgram &built, const char *name)
         std::printf("FAIL %s: %zu unordered read/write slot overlap(s)\n", name,
                     races);
     }
-    // (5) A step that reads a revision's OUTPUT buffer must also read that
-    // revision's RevisionDone slot. A chain's running points live in
-    // whichever buffer the last applied revision filled, and the fuse
-    // publishes that choice -- the `currentSource` indirection -- into
-    // RevisionDone. A step declaring the buffers alone is free to run before
-    // the fuse that decides which of them to read, so it reads the wrong
-    // one: deterministically wrong points, invisible in every serial order
-    // and immediate at one cluster per step. The rule is asserted here
-    // rather than left to the builder because the builder is the file the
-    // vertex partition rewrites, and a declaration dropped in that rewrite
-    // must fail a test rather than wait for someone to re-run the dumps at
-    // grain 0. A revision this step writes RevisionDone for is its own fuse
-    // deciding the indirection, and is excluded. Chain readers declare a
-    // point version, not buffers; this rule catches a buffer read that
-    // appears without its version read.
-    // RevisionOut is indexed by CHUNK and RevisionDone by REVISION, so the
-    // rule is stated over revisions and the buffer slots are mapped back to
-    // the revision that owns them: a chunk of revision r reading any earlier
-    // chunk's buffer is a step reading revision r' output, and it is r' whose
-    // fuse chose it.
-    const size_t revisions = B.revisionIndex.size();
-    std::vector<int> revisionOfChunk;
-    for (size_t revision = 0; revision < revisions; ++revision) {
-        const int base = B.revisionChunkBase[revision];
-        const int count = B.revisionChunkCount[revision];
-        if (size_t(base + count) > revisionOfChunk.size()) {
-            revisionOfChunk.resize(size_t(base + count), -1);
-        }
-        for (int k = 0; k < count; ++k) {
-            revisionOfChunk[size_t(base + k)] = int(revision);
-        }
-    }
-    auto mark = [revisions](std::vector<bool> *flags,
-                            const RigExecBakedSlotRange &range) {
-        for (size_t slot = range.begin; slot < range.end && slot < revisions;
-             ++slot) {
-            (*flags)[slot] = true;
-        }
-    };
-    auto markOut = [&revisionOfChunk](std::vector<bool> *flags,
-                                      const RigExecBakedSlotRange &range) {
-        for (size_t slot = range.begin;
-             slot < range.end && slot < revisionOfChunk.size(); ++slot) {
-            const int revision = revisionOfChunk[slot];
-            if (revision >= 0) {
-                (*flags)[size_t(revision)] = true;
-            }
-        }
-    };
-    std::vector<bool> readsOut(revisions), readsDone(revisions),
-        writesDone(revisions);
-    for (size_t index = 0; index < B.steps.size(); ++index) {
-        const RigExecBakedStep &step = B.steps[index];
-        readsOut.assign(revisions, false);
-        readsDone.assign(revisions, false);
-        writesDone.assign(revisions, false);
-        // In a range chain a group step reads group `part` of the entering
-        // version, and a Whole fuse every entering group, from the slot its
-        // last writer published, which never moves, and so needs no
-        // RevisionDone: those slots are exempt.
-        std::vector<int> groupSlots;
-        const RigExecBakedStepIdentity identity =
-            RigExecBakedIdentityOf(B, step);
-        if ((identity.kind == RigExecBakedStepKind::RevisionChunk ||
-             identity.kind == RigExecBakedStepKind::RevisionFuse) &&
-            identity.object >= 0 && size_t(identity.object) < revisions) {
-            const auto &[c, r] = B.revisionIndex[size_t(identity.object)];
-            const auto &revision = B.chains[size_t(c)].revisions[size_t(r)];
-            for (size_t g = 0; g < revision.enteringWriter.size(); ++g) {
-                const int writer = revision.enteringWriter[g];
-                if (writer >= 0) {
-                    groupSlots.push_back(RigExecBakedGroupSlot(
-                        B, B.chainRevisionBegin[size_t(c)] + writer, g));
-                }
-            }
-        }
-        for (const RigExecBakedSlotRange &read : step.reads) {
-            if (read.domain == RigExecBakedSlotDomain::RevisionOut) {
-                if (read.end == read.begin + 1 &&
-                    std::find(groupSlots.begin(), groupSlots.end(),
-                              int(read.begin)) != groupSlots.end()) {
-                    continue;
-                }
-                markOut(&readsOut, read);
-            } else if (read.domain == RigExecBakedSlotDomain::RevisionDone) {
-                mark(&readsDone, read);
-            }
-        }
-        for (const RigExecBakedSlotRange &write : step.writes) {
-            if (write.domain == RigExecBakedSlotDomain::RevisionDone) {
-                mark(&writesDone, write);
-            }
-        }
-        for (size_t revision = 0; revision < revisions; ++revision) {
-            // An op chain's groups are stored before its tail runs.
-            if (!readsOut[revision] || readsDone[revision] ||
-                writesDone[revision] ||
-                B.chains[size_t(B.revisionIndex[revision].first)].opTail) {
-                continue;
-            }
-            ++failures;
-            std::printf("FAIL %s: step %zu (%s) reads RevisionOut[%zu] "
-                        "without RevisionDone[%zu], so it may read the "
-                        "buffer before the fuse says which one holds the "
-                        "points\n",
-                        name, index, step.label.c_str(), revision, revision);
-        }
-    }
-
     // (6) An unsplit commit declares a READ of every candidate slot it
     // measures its delta against, and every commit declares the versions its
     // write-back carries. ComputeCommitDeltas takes B.fin[slot] as
@@ -3994,7 +3885,7 @@ TestEachChainReaderBindsOneVersion(const BuiltProgram &built, const char *name)
         const auto &revision = B.chains[size_t(c)].revisions[size_t(r)];
         const bool reader = step.kind != RigExecBakedStepKind::RevisionStatic;
         // A field over an op chain reads its entering version's groups.
-        if (fieldReader && B.chains[size_t(c)].opTail) {
+        if (fieldReader) {
             if (r == 0) {
                 // The first revision's field samples the base it reads.
                 const RigExecBakedSlotRange base =
@@ -8466,7 +8357,7 @@ TestASetAsideJoinFollowsTheBase()
     const RigExecBakedProgramImpl::GeomChain &chain = R.chains[0];
     CHECK(chain.groupBounds.size() == 5);
     // The set-aside blend is an op chain member: no legacy chain step.
-    CHECK(chain.opTail && chain.revisions[size_t(blend)].OpNodes());
+    CHECK(chain.revisions[size_t(blend)].OpNodes());
     for (const RigExecBakedStep &step : R.steps)
         CHECK(step.kind != RigExecBakedStepKind::ChainInputs &&
               step.kind != RigExecBakedStepKind::InfluenceFold &&

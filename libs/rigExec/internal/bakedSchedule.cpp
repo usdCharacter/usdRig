@@ -1557,9 +1557,8 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
                         // group.
                         const auto &chain = B.chains[size_t(candidate.chain)];
                         std::vector<RigExecBakedSlotRange> groups;
-                        for (size_t g = 0; !declared && chain.opTail &&
-                                           g + 1 < chain.groupBounds.size();
-                             ++g)
+                        for (size_t g = 0;
+                             !declared && g + 1 < chain.groupBounds.size(); ++g)
                             RigExecBakedDeclareGroupRead(
                                 B, candidate.chain, size_t(candidate.version),
                                 g, &groups);
@@ -1819,7 +1818,7 @@ ValidatePointVersions(const RigExecBakedProgramImpl &B, GraphViolations *out)
                                enteringRevision - 1);
         // An op chain's version is its groups' slots.
         const auto &geom = B.chains[size_t(chain)];
-        if (!declared && geom.opTail) {
+        if (!declared) {
             std::vector<RigExecBakedSlotRange> groups;
             for (size_t g = 0; g + 1 < geom.groupBounds.size(); ++g)
                 RigExecBakedDeclareGroupRead(B, chain, size_t(r), g, &groups);
@@ -3290,8 +3289,7 @@ RigExecBakedValidateHeadTier(const RigExecBakedProgramImpl &B,
                             " omits its entering base");
                     // An op chain's entering version is its groups' slots.
                     const auto &geom = B.chains[size_t(chain)];
-                    if (geom.opTail &&
-                        RigExecBakedWeightFieldNodeReadsChain(B, f, objects)) {
+                    if (RigExecBakedWeightFieldNodeReadsChain(B, f, objects)) {
                         std::vector<RigExecBakedSlotRange> groups;
                         for (size_t g = 0; g + 1 < geom.groupBounds.size(); ++g)
                             RigExecBakedDeclareGroupRead(B, chain, size_t(part),
@@ -3300,17 +3298,6 @@ RigExecBakedValidateHeadTier(const RigExecBakedProgramImpl &B,
                             if (!covers(read.domain, read.begin))
                                 add("WeightField step " + step.label +
                                     " omits an entering group");
-                    }
-                    for (int earlier = 0;
-                         earlier < part && !geom.opTail &&
-                         RigExecBakedWeightFieldNodeReadsChain(B, f, objects);
-                         ++earlier) {
-                        const int revision =
-                            B.chainRevisionBegin[size_t(chain)] + earlier;
-                        if (!covers(RigExecBakedSlotDomain::RevisionDone,
-                                    uint32_t(revision)))
-                            add("WeightField step " + step.label +
-                                " omits an entering completed revision");
                     }
                     if (B.chains[chain].revisions[part].weightField != f)
                         add("WeightField step " + step.label +
