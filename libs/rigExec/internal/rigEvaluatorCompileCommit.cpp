@@ -499,11 +499,6 @@ RigExecRigEvaluator::_CompilePublish(_CompileAttempt &attempt)
     _nativePhaseCheckpoints = std::move(newPhaseCheckpoints);
     _graphChains = std::move(newGraphChains);
     _graphDerivedChains = std::move(newGraphDerivedChains);
-    // The cache below is keyed by nothing but a path, so the compiled rig it
-    // belongs to has to be stated by emptying it when it ends: the base
-    // points a source holds are something a recompile can have changed.
-    _blendSampleShapes.Clear();
-    _rigState.blendSampleSourcesValid = false;
     // Derived results are keyed by target like the live graphs, and the
     // walk may read them from several tasks at once: every entry exists
     // before a generation starts, so no task ever inserts into the map.

@@ -312,10 +312,5 @@ RigExecRigEvaluator::GetCompiledRigRestFrameCount() const
             ++count;
     return count;
 }
-size_t
-RigExecRigEvaluator::GetBlendSampleCacheSize() const
-{
-    return _blendSampleShapes.GetSize();
-}
 
 } // namespace rigExec

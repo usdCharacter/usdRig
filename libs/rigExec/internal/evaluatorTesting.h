@@ -10,11 +10,6 @@
 namespace rigExec {
 
 struct RigExecEvaluatorTesting {
-    /// Blend sample shapes held by the dynamic walk's cache.
-    static size_t BlendSampleCacheSize(const RigExecRigEvaluator &e)
-    {
-        return e.GetBlendSampleCacheSize();
-    }
     /// History ticks run so far.
     static size_t HistoryTickCount(const RigExecRigEvaluator &e)
     {

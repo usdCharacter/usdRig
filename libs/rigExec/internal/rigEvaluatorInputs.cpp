@@ -20,8 +20,6 @@ namespace rigExec {
 
 TF_DEFINE_PRIVATE_TOKENS(
     _tokens,
-    ((offsets, BlendShapeText::offsets))
-    ((pointIndices, BlendShapeText::pointIndices))
     ((restSpace, SchemaAttrText::restSpace))
     ((restTx, SchemaAttrText::restTx))
     ((restTy, SchemaAttrText::restTy))
@@ -38,29 +36,6 @@ namespace {
 const TfToken _restPointsAttr(SchemaAttrText::rigExecRestPoints);
 const TfToken _poseSeedReadPhase("rigExecReadPhase");
 const TfToken _poseSeedInputElement("rigExecInputElement");
-
-// Whether any override in \p overrides could reach a cached blend sample
-// shape.
-// A shape is a function of exactly `offsets` and `pointIndices` on the
-// UsdSkelBlendShape a sparse sample names, so an avar drag -- which is what
-// every interactive override is -- cannot move one, and dropping 169
-// resolved correctives per mouse sample would re-read 26,276-point arrays
-// for nothing. A computation override names a computation this cannot
-// inspect, so it counts, which is the same conservative reading the skin
-// layout predicate makes.
-bool
-_OverridesReachBlendShapes(const std::vector<RigExecValueOverride> &overrides)
-{
-    const TfToken &offsets = _tokens->offsets;
-    const TfToken &pointIndices = _tokens->pointIndices;
-    for (const RigExecValueOverride &o : overrides) {
-        if (o.attribute.IsEmpty() || o.attribute == offsets ||
-            o.attribute == pointIndices) {
-            return true;
-        }
-    }
-    return false;
-}
 
 // What one notice reaches, in the terms the value caches ask it.
 // A notice names a composed change at every stage path that depends on the
@@ -367,9 +342,6 @@ RigExecRigEvaluator::_ClearValueCachesWholesale(bool avarValuesOnly)
         return;
     }
     _upstreamCounts.clear();
-    // Dropped as answers and kept as candidates (see the cache's Clear), so
-    // a re-read that finds the same arrays keeps the same pointer.
-    _blendSampleShapes.Clear();
 }
 
 void
@@ -441,39 +413,6 @@ RigExecRigEvaluator::_ClearValueCaches(const UsdNotice::ObjectsChanged &notice,
         it = reach.Reaches(it->first) ? _upstreamCounts.erase(it)
                                       : std::next(it);
     }
-    // A blend sample shape is read from the UsdSkelBlendShape its sample
-    // names and range-checked against the length of the points it is
-    // applied to, so it is dropped where the notice reaches the sample prim,
-    // the blend shape prim (by prefix) or those points -- one sample at a
-    // time, the rest keeping their pointers.
-    if (_blendSampleShapes.GetSize() > 0) {
-        if (!_rigState.blendSampleSourcesValid) {
-            _blendSampleSources.clear();
-            for (const auto &[target, revisions] : _graphChains) {
-                for (const _GraphRevision &revision : revisions) {
-                    for (const auto &[input, samples] :
-                         revision.binding.blendSamples) {
-                        for (const RigExecBlendSampleBinding &sample :
-                             samples) {
-                            if (!sample.blendShape.IsEmpty()) {
-                                _blendSampleSources.push_back(
-                                    {sample.sample,
-                                     sample.blendShape.GetPrimPath(), target});
-                            }
-                        }
-                    }
-                }
-            }
-            _rigState.blendSampleSourcesValid = true;
-        }
-        for (const _BlendSampleSource &source : _blendSampleSources) {
-            if (reach.ReachesPrim(source.sample) ||
-                reach.ReachesPrim(source.blendShape) ||
-                reach.Reaches(source.points)) {
-                _blendSampleShapes.Erase(source.sample);
-            }
-        }
-    }
 }
 
 void
@@ -484,15 +423,6 @@ RigExecRigEvaluator::SetInteractiveOverrides(
     _Notify([&](RigExecEvaluationObserver &observer) {
         observer.InteractiveOverridesChanging(*this, &overrides);
     });
-    // Asked of BOTH sets before either is dropped: an override being lifted
-    // off a sample's input moves the value the shape was read with just as
-    // much as one being placed on it. The predicates read keys alone, so
-    // the two sets also cover every entry of _valueInputs this moves (an
-    // upstream value under a lifted override re-emerges at a key the old
-    // set names).
-    const bool touchesShapes =
-        _OverridesReachBlendShapes(_interactiveOverrides) ||
-        _OverridesReachBlendShapes(overrides);
     _interactiveOverrides = std::move(overrides);
     _RebuildValueInputs();
     // The static-input cache is NOT dropped here. A manipulator calls this on
@@ -513,11 +443,6 @@ RigExecRigEvaluator::SetInteractiveOverrides(
     // _propertyChainBindings not dropped: overrides are applied before any
     // chain reads. Invalidated by a stage edit (_OnObjectsChanged) and by
     // recompile.
-    // A drag must not pay to rebuild the blend sample shapes: see
-    // _OverridesReachBlendShapes.
-    if (touchesShapes) {
-        _blendSampleShapes.Clear();
-    }
     // Nothing to invalidate: the program is asked to PLACE these at the top
     // of every generation (Evaluate), and it runs only for a set it can place
     // exactly. An override it cannot place -- one standing on a value folded
@@ -532,19 +457,12 @@ RigExecRigEvaluator::ClearInteractiveOverrides()
     _Notify([&](RigExecEvaluationObserver &observer) {
         observer.InteractiveOverridesChanging(*this, nullptr);
     });
-    const bool touchesShapes =
-        _OverridesReachBlendShapes(_interactiveOverrides);
     _interactiveOverrides.clear();
     _RebuildValueInputs();
     // Both halves of a drag treat the caches the same way. The static-input
     // cache is kept on the way out for the same reasons it is kept on the
     // way in (see SetInteractiveOverrides): it never holds an override, so
     // there is nothing of the drag's in it to forget.
-    // The same rule for the blend sample shapes: see
-    // _OverridesReachBlendShapes.
-    if (touchesShapes) {
-        _blendSampleShapes.Clear();
-    }
 }
 
 void
@@ -674,21 +592,6 @@ RigExecRigEvaluator::_SetUpstreamAdmitted(
     if (admitted == _upstreamAdmitted) {
         return;
     }
-    // The entries placed, moved or lifted. The skin layouts and blend
-    // shapes are read through the overlay these values ride, so the reach
-    // test an interactive change takes decides what they drop.
-    std::vector<RigExecValueOverride> moved;
-    for (const RigExecValueOverride &o : admitted) {
-        if (std::find(_upstreamAdmitted.begin(), _upstreamAdmitted.end(), o) ==
-            _upstreamAdmitted.end()) {
-            moved.push_back(o);
-        }
-    }
-    for (const RigExecValueOverride &o : _upstreamAdmitted) {
-        if (std::find(admitted.begin(), admitted.end(), o) == admitted.end()) {
-            moved.push_back(o);
-        }
-    }
     _upstreamAdmitted = std::move(admitted);
     _RebuildValueInputs();
     // The chain bases answer from the upstream values alone; a base placed,
@@ -696,9 +599,6 @@ RigExecRigEvaluator::_SetUpstreamAdmitted(
     _upstreamValues.clear();
     for (const RigExecValueOverride &o : _upstreamAdmitted) {
         _upstreamValues[o.prim.AppendProperty(o.attribute)] = o.value;
-    }
-    if (_OverridesReachBlendShapes(moved)) {
-        _blendSampleShapes.Clear();
     }
 }
 

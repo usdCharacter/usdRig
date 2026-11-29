@@ -351,8 +351,7 @@ _OracleBlendShapeMover(const rigExec::RigExecMoverOracleContext &ctx)
             if (sparseTargets.size() == 1) {
                 // The oracle is a SCALAR REFERENCE, so it reads the
                 // blend shape straight off the stage and expands it
-                // to a full moved-points array. Oracle bypasses
-                // RigExecBlendSampleCache to detect stale layouts.
+                // to a full moved-points array.
                 rigExec::RigExecBlendSampleLayout layout;
                 rigExec::RigExecResolveBlendSampleLayout(
                     stage, sparseTargets[0], basePoints.size(), &layout);

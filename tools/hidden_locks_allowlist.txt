@@ -150,16 +150,6 @@ libs/rigExec/internal/inputReplay.cpp | env | if (const auto *capture = std::get
 libs/rigExec/internal/inputReplayValues.cpp | token-text | v = TfToken(x);
 
 libs/rigExec/internal/moverGraph.cpp | env | const bool _simdEnabled = TfGetenvBool("RIGEXEC_ENABLE_SIMD", true);
-libs/rigExec/internal/moverGraph.cpp | lock | std::lock_guard<std::mutex> lock(_mutex);
-libs/rigExec/internal/moverGraph.cpp | lock | std::lock_guard<std::mutex> lock(_mutex);
-
-libs/rigExec/internal/moverGraphCaches.h | lock | std::lock_guard<std::mutex> lock(_mutex);
-libs/rigExec/internal/moverGraphCaches.h | lock | std::lock_guard<std::mutex> lock(_mutex);
-libs/rigExec/internal/moverGraphCaches.h | lock | mutable std::mutex _mutex;
-libs/rigExec/internal/moverGraphCaches.h | lock | std::lock_guard<std::mutex> lock(_mutex);
-libs/rigExec/internal/moverGraphCaches.h | lock | std::lock_guard<std::mutex> lock(_mutex);
-libs/rigExec/internal/moverGraphCaches.h | lock | std::lock_guard<std::mutex> lock(_mutex);
-libs/rigExec/internal/moverGraphCaches.h | lock | mutable std::mutex _mutex;
 
 libs/rigExec/internal/movers/moverRegistry.cpp | token-text | return name ? TfToken(name) : TfToken();
 libs/rigExec/internal/movers/moverRegistry.cpp | token-text | registration.schemaType = TfToken(schemaType);

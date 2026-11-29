@@ -442,8 +442,7 @@ TestAnInputsMethodEditOnASkinMover()
 const SdfPath kBlendTarget("/Asset/Geom/Face.points");
 
 // A four-point mesh and a blend shape mover with two channels, each with one
-// SPARSE sample -- a rigExec:blendShape naming a UsdSkelBlendShape -- so both
-// shapes are cached by sample prim.
+// SPARSE sample: a rigExec:blendShape naming a UsdSkelBlendShape.
 UsdStageRefPtr
 MakeBlendRig()
 {

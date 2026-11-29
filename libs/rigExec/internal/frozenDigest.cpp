@@ -267,8 +267,7 @@ RigExecFrozenPurityAudit()
          "revisions' equal lattice binds at one immutable instance "
          "(RigExecBakedShareLatticeBinds), and a bind over the budget is "
          "streamed rather than retained"},
-        {"RigExecStaticInputCache / RigExecBlendSampleCache OBJECTS",
-         RigExecFrozenPurity::LiveOnly,
+        {"RigExecStaticInputCache OBJECTS", RigExecFrozenPurity::LiveOnly,
          "single-threaded or notice-invalidated live state (THREAD rule); "
          "workers use sampled values and held bindings, never the caches"},
         {"calibration/timing frame counters (program framesSeen fields)",

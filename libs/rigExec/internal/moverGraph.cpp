@@ -580,32 +580,6 @@ _RecordedToken(const UsdPrim &prim, const TfToken &name,
 
 } // namespace
 
-std::shared_ptr<const RigExecBlendSampleLayout>
-RigExecBlendSampleCache::Resolve(
-    const SdfPath &sample,
-    const std::function<bool(RigExecBlendSampleLayout *)> &build)
-{
-    // Held across the build as well as the lookup: concurrent chain tasks
-    // would otherwise insert into the same map at once.
-    std::lock_guard<std::mutex> lock(_mutex);
-    const auto found = _entries.find(sample);
-    if (found != _entries.end()) {
-        // Including a remembered refusal, which is a null entry.
-        return found->second;
-    }
-    auto built = std::make_shared<RigExecBlendSampleLayout>();
-    if (!build(built.get())) {
-        _entries.emplace(sample, nullptr);
-        return nullptr;
-    }
-    const auto candidate = _candidates.find(sample);
-    if (candidate != _candidates.end() && candidate->second &&
-        *candidate->second == *built) {
-        return _entries.emplace(sample, candidate->second).first->second;
-    }
-    return _entries.emplace(sample, std::move(built)).first->second;
-}
-
 RigExecRevisionBinding
 RigExecResolveRevisionBinding(const UsdPrim &moverPrim, const SdfPath &target,
                               const std::map<SdfPath, SdfPath> &frameChainHeads)

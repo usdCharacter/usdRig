@@ -1449,27 +1449,9 @@ private:
         std::map<SdfPath, std::set<SdfPath>> *checkpoints,
         _CompileFailure *failure);
 
-    /// Per-compiled rig blend sample shapes, keyed by the RigExecBlendSample prim.
-    /// Compiled rig state; a notice drops a shape only
-    /// where it reaches the sample, its blend shape or the points its
-    /// layout was checked against (_BlendSampleSources).
-    RigExecBlendSampleCache _blendSampleShapes;
-    /// What each cached blend sample shape was read from: the sample prim,
-    /// the UsdSkelBlendShape prim it names, and the points property of the
-    /// chain it is applied to, whose length the layout was range-checked
-    /// against. Derived from _graphChains, so it is rebuilt lazily after
-    /// every commit (_rigState.blendSampleSourcesValid).
-    struct _BlendSampleSource {
-        SdfPath sample;
-        SdfPath blendShape;
-        SdfPath points;
-    };
-    std::vector<_BlendSampleSource> _blendSampleSources;
-
     /// Drops what \p notice could have made stale in the value caches that
     /// outlive a generation -- the static inputs, the property chain
-    /// bindings, the skin layouts, the blend sample shapes and the live
-    /// graphs' pushed base points -- and nothing else.
+    /// bindings and the live graphs' pushed base points -- and nothing else.
     void _ClearValueCaches(const UsdNotice::ObjectsChanged &notice,
                            bool avarValuesOnly);
     /// Records \p notice in the value-edit log (GetValueEditsSince), or
@@ -1905,8 +1887,6 @@ private:
         /// Consumed by the owning-thread compiled rig settle before the graph
         /// reads captured rest facts. A failed refresh leaves it set.
         bool restFramesStale = false;
-        /// Whether _blendSampleSources describes the standing chains.
-        bool blendSampleSourcesValid = false;
         /// The last notice's disposition and patched paths. Written by the
         /// notice handler on its own thread; read by the registry's notice
         /// adapter on the same thread (USD delivers notices synchronously),
@@ -1928,9 +1908,7 @@ private:
     RigExecProfiler _profiler;
     bool _opTimingEnabled = false;
 
-    // Cache occupancy and the history tick count; read by tests through
-    // RigExecEvaluatorTesting.
-    size_t GetBlendSampleCacheSize() const;
+    // The history tick count; read by tests through RigExecEvaluatorTesting.
     size_t GetHistoryTickCountForTesting() const;
 
     friend class RigExecBakedProgram;
