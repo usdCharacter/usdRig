@@ -133,7 +133,8 @@ get_target_property(installedQuadraticOpsResources testQuadraticOps
 add_executable(testRigExecInstalledOpPluginScene ../testRigExecOpPluginScene.cpp)
 target_compile_features(testRigExecInstalledOpPluginScene PRIVATE cxx_std_17)
 target_link_libraries(testRigExecInstalledOpPluginScene PRIVATE
-    rigExec::rigExec rigExec::rigExecScene rigExec::rigExecBuiltins plug usd)
+    rigExec::rigExec rigExec::rigExecScene rigExec::rigExecBuiltins
+    rigExec::rigExecBake rigExec::rigExecRuntime plug usd)
 add_dependencies(testRigExecInstalledOpPluginScene testQuadraticOps)
 add_test(NAME testRigExecInstalledOpPluginScene
     COMMAND testRigExecInstalledOpPluginScene
