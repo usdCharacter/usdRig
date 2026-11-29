@@ -118,7 +118,6 @@ RigExecRigEvaluator::_CompileRig(std::vector<std::string> *errors)
 
     static constexpr size_t kMaxSkippedOperations = 64;
 
-    const std::map<SdfPath, std::string> committedSkips = _skippedOperations;
     _skippedOperations.clear();
     std::vector<std::string> attempt;
     for (;;) {
@@ -135,15 +134,7 @@ RigExecRigEvaluator::_CompileRig(std::vector<std::string> *errors)
             [this](const SdfPath &path) { return _IsSkippedOperation(path); });
         if (culprits.empty() || repeat ||
             _skippedOperations.size() >= kMaxSkippedOperations) {
-            // The rig fails as a whole, and the
-            // program it had -- with the operations IT had set aside --
-            // keeps running. What was set aside on the way is said first:
-            // a rig whose only operation is broken fails with "publishes
-            // no outputs" once that operation is gone, and that line alone
-            // would hide the reason.
             if (errors) {
-                // Once per reason: a cycle sets aside every member
-                // for the one error.
                 std::set<std::string> said;
                 for (const auto &[path, reason] : _skippedOperations) {
                     if (said.insert(reason).second) {
@@ -152,7 +143,7 @@ RigExecRigEvaluator::_CompileRig(std::vector<std::string> *errors)
                 }
                 errors->insert(errors->end(), attempt.begin(), attempt.end());
             }
-            _skippedOperations = committedSkips;
+            _skippedOperations.clear();
             return false;
         }
         for (const SdfPath &culprit : culprits) {
@@ -179,8 +170,6 @@ RigExecRigEvaluator::_CompileRigAttempt(std::vector<std::string> *errors,
 {
     RIGEXEC_PROFILE_SCOPE_CAT(_profiler, "Compile", "compile");
     const uint64_t compileSerial = _stageEditSerial;
-    // Exec preparation may load Python plugins on a worker. Release the GIL
-    // through dispatcher destruction too, since early returns still join tasks.
     TF_PY_ALLOW_THREADS_IN_SCOPE();
     _CompileAttempt attempt(*this, errors, failure, compileSerial);
     _CompileRetireProgram(attempt);
@@ -222,8 +211,6 @@ RigExecRigEvaluator::_CompileRigAttempt(std::vector<std::string> *errors,
     _CompileSolverDag(attempt);
     blocks.Close();
     attempt.StampCompileRegion("Compile.DiscoverValidate");
-    blocks.Next("SolverSchedule.ReplacementRequests");
-    _CompileArmInvalidation(attempt);
     blocks.Next("SolverSchedule.VolumeWeights");
     _CompileVolumeWeights(attempt);
     blocks.Next("SolverSchedule.PoseConstraints");
@@ -312,8 +299,7 @@ RigExecRigEvaluator::_CompileAttempt::Fail(const std::string &message,
     if (errors) {
         errors->push_back(message);
     }
-    if (invalidateCompiledRig)
-        invalidateCompiledRig();
+    evaluator._rigState.Transition(_CompiledRigState::Edge::Invalidated);
     return false;
 }
 
@@ -377,16 +363,7 @@ RigExecRigEvaluator::_CompileAttempt::StackOrdinalOf(const SdfPath &path) const
 void
 RigExecRigEvaluator::_CompileRetireProgram(_CompileAttempt &attempt)
 {
-    // The program describes the compiled rig this call is about to replace, so
-    // it stops being the rig's program here: a Compile that fails and restores
-    // the previous compiled rig returns before the rebuild at the tail, this
-    // local goes out of scope, and the rig is left dynamic -- slower and never
-    // wrong. Retired rather than destroyed, because its persistent GEOMETRY
-    // state (which node ran with which packet) is not about the compiled rig:
-    // the rebuild below reconnects whichever nodes survive.
     attempt.retiringBakedProgram = std::move(_bakedProgram);
-    // A new compiled rig is a new question: whatever refused the last one said
-    // nothing about this one, and whatever made its program bail neither.
     _programState.Transition(_ProgramState::Edge::CompileBegan);
 
     // The committed footprint answers for the committed digest, and this
@@ -461,9 +438,6 @@ RigExecRigEvaluator::_CompileDiscoverOutputs(_CompileAttempt &attempt)
         return attempt.Fail("Rig is instance-proxy/prototype hosted: " +
                             _rigPath.GetString());
     }
-    // Phase A: validation into locals. Nothing below mutates evaluator
-    // state until every check passes, so a failed structural edit keeps
-    // the previous compiled rig publishable.
     auto &newJointPaths = attempt.newJointPaths;
     newJointPaths = _DiscoverJointOutputs(_stage, _rigPath, _skippedOperations);
     // A rig with no joints is legal: a mover writes an exact target, and a
@@ -816,19 +790,6 @@ RigExecRigEvaluator::_CompileCheckOutputs(_CompileAttempt &attempt)
         }
     }
     return true;
-}
-
-void
-RigExecRigEvaluator::_CompileArmInvalidation(_CompileAttempt &attempt)
-{
-    auto &invalidateCompiledRig = attempt.invalidateCompiledRig;
-    // Prepare replacement requests while retaining the previous requests and
-    // their shared compiler context. The stock network handles changed USD
-    // bindings incrementally; no whole execution-system replacement is needed.
-
-    invalidateCompiledRig = [&]() {
-        _rigState.Transition(_CompiledRigState::Edge::Invalidated);
-    };
 }
 
 bool

@@ -1211,6 +1211,139 @@ TestAFrozenJobThatFlipsARoleDeclines()
     CHECK(evaluator.GetBakedProgramBuildCount() == builds + 1);
 }
 
+static const char *kHarmonicsFixture = R"USDA(#usda 1.0
+(
+    startTimeCode = 1
+    endTimeCode = 8
+)
+
+def Scope "Asset"
+{
+    def RigExecRoot "Rig"
+    {
+        def RigExecControl "Pad"
+        {
+            double avars:tx.timeSamples = { 1: 0, 3: 4, 8: 4 }
+
+            def RigExecControl "Tip"
+            {
+                matrix4d rest:space = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 2, 0, 1) )
+            }
+        }
+
+        def RigExecHarmonicsConstraint "Jiggle" (
+            prepend apiSchemas = ["RigExecMoverAPI"]
+        )
+        {
+            rel rigExec:moves = </Asset/Rig/Pad/Tip>
+            uniform double rigExec:waves = 2
+            uniform double rigExec:waveLength = 3
+            double inputs:amplitude = 1
+            double inputs:decay = 3
+        }
+    }
+}
+)USDA";
+
+static bool
+_HasLine(const RigExecRigPose &pose, const char *text)
+{
+    return std::any_of(pose.diagnostics.begin(), pose.diagnostics.end(),
+                       [text](const std::string &line) {
+                           return line.find(text) != std::string::npos;
+                       });
+}
+
+static void
+_PrintDiagnostics(const char *label, const RigExecRigPose &pose)
+{
+    std::printf("%s: valid=%d\n", label, int(pose.valid));
+    for (const std::string &line : pose.diagnostics)
+        std::printf("  %s\n", line.c_str());
+}
+
+static void
+TestAFailedCompileServesNothingAndRecovers()
+{
+    const SdfPath rig("/Asset/Rig");
+    const UsdTimeCode time(1.0);
+    const UsdStageRefPtr stage = _RangeSkinStage();
+    if (!stage) {
+        return;
+    }
+    RigExecRigEvaluator evaluator(stage, rig);
+    std::vector<std::string> errors;
+    CHECK(evaluator.Compile(&errors));
+    const RigExecRigPose good = evaluator.Evaluate(time);
+    CHECK(good.valid && !good.movedProperties.empty());
+    const auto recovered = [&](const char *label) {
+        const RigExecRigPose pose = evaluator.Evaluate(time);
+        _PrintDiagnostics(label, pose);
+        CHECK(pose.valid && pose.movedProperties == good.movedProperties);
+        CHECK(evaluator.GetBakedProgram() != nullptr);
+    };
+    const auto refused = [&](const char *label, const char *reason) {
+        for (const UsdTimeCode at : {time, UsdTimeCode(2.0)}) {
+            const RigExecRigPose pose = evaluator.Evaluate(at);
+            _PrintDiagnostics(label, pose);
+            CHECK(!pose.valid && pose.movedProperties.empty());
+            CHECK(_HasLine(pose, reason));
+            CHECK(evaluator.GetBakedProgram() == nullptr);
+        }
+    };
+
+    UsdPrim mesh = stage->GetPrimAtPath(SdfPath("/Asset/Geom/Skin"));
+    mesh.SetTypeName(TfToken("Points"));
+    mesh.CreateAttribute(TfToken("normals"), SdfValueTypeNames->Normal3fArray)
+        .Set(VtVec3fArray(8, GfVec3f(0, 0, 1)));
+    refused("normals on points", "authored normals on non-mesh points target");
+    mesh.RemoveProperty(TfToken("normals"));
+    mesh.SetTypeName(TfToken("Mesh"));
+    recovered("normals removed");
+
+    for (const char *path :
+         {"/Asset/Rig/A", "/Asset/Rig/B", "/Asset/Rig/Movers"})
+        stage->GetPrimAtPath(SdfPath(path)).SetActive(false);
+    refused("no outputs", "Rig publishes no outputs");
+    errors.clear();
+    CHECK(!evaluator.Compile(&errors));
+    refused("no outputs after Compile", "Rig publishes no outputs");
+    for (const char *path :
+         {"/Asset/Rig/A", "/Asset/Rig/B", "/Asset/Rig/Movers"})
+        stage->GetPrimAtPath(SdfPath(path)).SetActive(true);
+    recovered("outputs restored");
+
+    const UsdStageRefPtr harmonics = UsdStage::CreateInMemory();
+    CHECK(harmonics->GetRootLayer()->ImportFromString(kHarmonicsFixture));
+    RigExecRigEvaluator ringing(harmonics, rig);
+    errors.clear();
+    CHECK(ringing.Compile(&errors));
+    for (const auto &error : errors)
+        std::printf("harmonics compile: %s\n", error.c_str());
+    std::vector<RigExecRigPose> before;
+    for (double frame = 1; frame <= 5; ++frame)
+        before.push_back(ringing.Evaluate(UsdTimeCode(frame)));
+    CHECK(before.back().valid);
+    _PrintDiagnostics("harmonics", before.back());
+    const UsdAttribute waves = harmonics->GetAttributeAtPath(
+        SdfPath("/Asset/Rig/Jiggle.rigExec:waves"));
+    CHECK(waves.Set(0.0));
+    for (double frame = 1; frame <= 2; ++frame) {
+        const RigExecRigPose pose = ringing.Evaluate(UsdTimeCode(frame));
+        _PrintDiagnostics("harmonics refused", pose);
+        CHECK(!pose.valid && pose.movedProperties.empty());
+        CHECK(_HasLine(pose, "harmonics constraint window is invalid"));
+    }
+    CHECK(waves.Set(2.0));
+    for (double frame = 1; frame <= 5; ++frame) {
+        const RigExecRigPose pose = ringing.Evaluate(UsdTimeCode(frame));
+        if (frame == 5)
+            _PrintDiagnostics("harmonics repaired", pose);
+        CHECK(pose.valid && pose.movedProperties ==
+                                before[size_t(frame - 1)].movedProperties);
+    }
+}
+
 int
 main()
 {
@@ -1225,6 +1358,7 @@ main()
     TestReleasedDragsFollowTheReauthoredSpline();
     TestRoleFlipsRebuildOnce();
     TestAFrozenJobThatFlipsARoleDeclines();
+    TestAFailedCompileServesNothingAndRecovers();
     std::printf("testRigExecInteractive: %d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

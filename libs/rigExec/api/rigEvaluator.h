@@ -869,7 +869,6 @@ private:
     bool _CompileCheckOutputs(_CompileAttempt &attempt);
     bool _CompileBindSolverJoints(_CompileAttempt &attempt);
     void _CompileSolverDag(_CompileAttempt &attempt);
-    void _CompileArmInvalidation(_CompileAttempt &attempt);
     void _CompileVolumeWeights(_CompileAttempt &attempt);
     bool _CompilePoseConstraints(_CompileAttempt &attempt);
     bool _CompilePropertyChains(_CompileAttempt &attempt);

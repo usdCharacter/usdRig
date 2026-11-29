@@ -82,7 +82,6 @@ struct RigExecRigEvaluator::_CompileAttempt {
     // block spans two phases, and on destruction so an early return
     // cannot leave one open.
     RigExecProfilePhases compileBlocks;
-    std::function<void()> invalidateCompiledRig;
 
     // _CompileDiscoverOutputs
     UsdPrim rig;
