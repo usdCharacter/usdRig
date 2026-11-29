@@ -160,7 +160,6 @@ _EmptyArray(InputTag tag)
 {
     fb::RigExecWireValue value;
     value.tag = tag;
-    value.arraySource = fb::ArraySource::Pool;
     value.array = 0;
     return value;
 }

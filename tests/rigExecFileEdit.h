@@ -370,15 +370,12 @@ RigExecTestAddValue(rigExec::fb::RigExecWireFile *file,
     return uint32_t(file->values.size() - 1);
 }
 
-// An array value of \p tag: \p id in the source \p source names.
+// An array value of \p tag: pool entry \p id.
 static rigExec::fb::RigExecWireValue
-RigExecTestArrayValue(
-    rigExec::fb::InputTag tag, uint32_t id,
-    rigExec::fb::ArraySource source = rigExec::fb::ArraySource::Pool)
+RigExecTestArrayValue(rigExec::fb::InputTag tag, uint32_t id)
 {
     rigExec::fb::RigExecWireValue value;
     value.tag = tag;
-    value.arraySource = source;
     value.array = id;
     return value;
 }

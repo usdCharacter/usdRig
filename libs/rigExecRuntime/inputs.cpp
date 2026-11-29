@@ -876,9 +876,6 @@ RrInputsOpen(RrProgram *program, const RigExecWireFile *file,
     // The float2 and float3 pool entries an array value names, converted
     // once; the other pools are read in place.
     for (const fb::RigExecWireValue &value : file->values) {
-        if (value.arraySource != RigExecWireArraySource::Pool) {
-            continue;
-        }
         const uint32_t id = value.array;
         if (value.tag == RigExecWireInputTag::Vec2fArray &&
             !state.vec2Pool.count(id)) {
@@ -920,9 +917,7 @@ RrInputsOpen(RrProgram *program, const RigExecWireFile *file,
         RrArraySlot entry;
         entry.tag = slot.type();
         const fb::RigExecWireValue &value = file->values[slot.value()];
-        if (value.arraySource == RigExecWireArraySource::Pool) {
-            entry.defaultVector = _RrPoolVector(state, entry.tag, value.array);
-        }
+        entry.defaultVector = _RrPoolVector(state, entry.tag, value.array);
         state.arrayOf[s] = int32_t(state.arrays.size());
         state.arrays.push_back(std::move(entry));
     }

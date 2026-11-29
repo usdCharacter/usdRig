@@ -2745,7 +2745,6 @@ _BinaryCompareDomainGeometry(
             CHECK(chain.haveBase &&
                   _BinarySlotName(file, uint32_t(wire.baseSlot)) ==
                       chain.target.GetString() &&
-                  value.arraySource == rigExec::fb::ArraySource::Pool &&
                   value.array == wire.base);
             if (_binaryStats) {
                 ++_binaryStats->arrayBases;

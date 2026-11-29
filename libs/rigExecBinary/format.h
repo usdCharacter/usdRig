@@ -480,7 +480,6 @@ using RigExecWireStepKind = fb::StepKind;
 using RigExecWireSlotDomain = fb::SlotDomain;
 using RigExecWireSlotKind = fb::SlotKind;
 using RigExecWireInputTag = fb::InputTag;
-using RigExecWireArraySource = fb::ArraySource;
 using RigExecWireReadMode = fb::ReadMode;
 using RigExecWireExternalDeclaredInput = fb::RigExecWireExternalDeclaredInput;
 using RigExecWireInputReadFlags = fb::InputReadFlags;

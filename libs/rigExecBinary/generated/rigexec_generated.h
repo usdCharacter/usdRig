@@ -753,44 +753,6 @@ inline const char *EnumNamePropertyCandidateKind(PropertyCandidateKind e) {
   return EnumNamesPropertyCandidateKind()[index];
 }
 
-/// Where an array Value's elements live.
-enum class ArraySource : uint8_t {
-  /// The pool its tag names, at `array` (0 = the empty array).
-  Pool = 0,
-  /// The dense indices of the stored topology of revision `array`, a flat
-  /// revision id as the revision's steps name it.
-  SkinIndices = 1,
-  /// The dense weights of that topology.
-  SkinWeights = 2,
-  MIN = Pool,
-  MAX = SkinWeights
-};
-
-inline const ArraySource (&EnumValuesArraySource())[3] {
-  static const ArraySource values[] = {
-    ArraySource::Pool,
-    ArraySource::SkinIndices,
-    ArraySource::SkinWeights
-  };
-  return values;
-}
-
-inline const char * const *EnumNamesArraySource() {
-  static const char * const names[4] = {
-    "Pool",
-    "SkinIndices",
-    "SkinWeights",
-    nullptr
-  };
-  return names;
-}
-
-inline const char *EnumNameArraySource(ArraySource e) {
-  if (::flatbuffers::IsOutRange(e, ArraySource::Pool, ArraySource::SkinWeights)) return "";
-  const size_t index = static_cast<size_t>(e);
-  return EnumNamesArraySource()[index];
-}
-
 /// How an Input resolves its walk.
 enum class ReadMode : uint8_t {
   /// RigExecBakedRead: an override number set reads the long way; else a
@@ -3012,7 +2974,6 @@ struct RigExecWireValue : public ::flatbuffers::NativeTable {
   std::unique_ptr<::rigExec::RigExecWireVec3d> vec3d{};
   std::unique_ptr<::rigExec::RigExecWireVec3f> vec3f{};
   std::unique_ptr<::rigExec::RigExecWireVec3i> vec3i{};
-  rigExec::fb::ArraySource arraySource = rigExec::fb::ArraySource::Pool;
   uint32_t array = 0;
   RigExecWireValue() = default;
   RigExecWireValue(const RigExecWireValue &o);
@@ -3035,8 +2996,7 @@ struct Value FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_VEC3D = 10,
     VT_VEC3F = 12,
     VT_VEC3I = 14,
-    VT_ARRAYSOURCE = 16,
-    VT_ARRAY = 18
+    VT_ARRAY = 16
   };
   rigExec::fb::InputTag tag() const {
     return static_cast<rigExec::fb::InputTag>(GetField<uint8_t>(VT_TAG, 0));
@@ -3061,11 +3021,8 @@ struct Value FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const rigExec::fb::Vec3i *vec3i() const {
     return GetStruct<const rigExec::fb::Vec3i *>(VT_VEC3I);
   }
-  /// Array tags only: where the elements live, and the pool id or flat
-  /// revision id there. A scalar leaves both at their defaults.
-  rigExec::fb::ArraySource arraySource() const {
-    return static_cast<rigExec::fb::ArraySource>(GetField<uint8_t>(VT_ARRAYSOURCE, 0));
-  }
+  /// Array tags only: the pool id of the elements in the pool its tag
+  /// names (0 = the empty array); 0 on a scalar.
   uint32_t array() const {
     return GetField<uint32_t>(VT_ARRAY, 0);
   }
@@ -3078,7 +3035,6 @@ struct Value FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<rigExec::fb::Vec3d>(verifier, VT_VEC3D, 8) &&
            VerifyField<rigExec::fb::Vec3f>(verifier, VT_VEC3F, 4) &&
            VerifyField<rigExec::fb::Vec3i>(verifier, VT_VEC3I, 4) &&
-           VerifyField<uint8_t>(verifier, VT_ARRAYSOURCE, 1) &&
            VerifyField<uint32_t>(verifier, VT_ARRAY, 4) &&
            verifier.EndTable();
   }
@@ -3109,9 +3065,6 @@ struct ValueBuilder {
   void add_vec3i(const rigExec::fb::Vec3i *vec3i) {
     fbb_.AddStruct(Value::VT_VEC3I, vec3i);
   }
-  void add_arraySource(rigExec::fb::ArraySource arraySource) {
-    fbb_.AddElement<uint8_t>(Value::VT_ARRAYSOURCE, static_cast<uint8_t>(arraySource), 0);
-  }
   void add_array(uint32_t array) {
     fbb_.AddElement<uint32_t>(Value::VT_ARRAY, array, 0);
   }
@@ -3134,7 +3087,6 @@ inline ::flatbuffers::Offset<Value> CreateValue(
     const rigExec::fb::Vec3d *vec3d = nullptr,
     const rigExec::fb::Vec3f *vec3f = nullptr,
     const rigExec::fb::Vec3i *vec3i = nullptr,
-    rigExec::fb::ArraySource arraySource = rigExec::fb::ArraySource::Pool,
     uint32_t array = 0) {
   ValueBuilder builder_(_fbb);
   builder_.add_bits(bits);
@@ -3143,7 +3095,6 @@ inline ::flatbuffers::Offset<Value> CreateValue(
   builder_.add_vec3f(vec3f);
   builder_.add_vec3d(vec3d);
   builder_.add_matrix(matrix);
-  builder_.add_arraySource(arraySource);
   builder_.add_tag(tag);
   return builder_.Finish();
 }
@@ -21090,7 +21041,6 @@ inline RigExecWireValue::RigExecWireValue(const RigExecWireValue &o)
         vec3d((o.vec3d) ? new ::rigExec::RigExecWireVec3d(*o.vec3d) : nullptr),
         vec3f((o.vec3f) ? new ::rigExec::RigExecWireVec3f(*o.vec3f) : nullptr),
         vec3i((o.vec3i) ? new ::rigExec::RigExecWireVec3i(*o.vec3i) : nullptr),
-        arraySource(o.arraySource),
         array(o.array) {
 }
 
@@ -21101,7 +21051,6 @@ inline RigExecWireValue &RigExecWireValue::operator=(RigExecWireValue o) FLATBUF
   std::swap(vec3d, o.vec3d);
   std::swap(vec3f, o.vec3f);
   std::swap(vec3i, o.vec3i);
-  std::swap(arraySource, o.arraySource);
   std::swap(array, o.array);
   return *this;
 }
@@ -21121,7 +21070,6 @@ inline void Value::UnPackTo(RigExecWireValue *_o, const ::flatbuffers::resolver_
   { auto _e = vec3d(); if (_e) _o->vec3d = std::unique_ptr<::rigExec::RigExecWireVec3d>(new ::rigExec::RigExecWireVec3d(::flatbuffers::UnPackVec3d(*_e))); }
   { auto _e = vec3f(); if (_e) _o->vec3f = std::unique_ptr<::rigExec::RigExecWireVec3f>(new ::rigExec::RigExecWireVec3f(::flatbuffers::UnPackVec3f(*_e))); }
   { auto _e = vec3i(); if (_e) _o->vec3i = std::unique_ptr<::rigExec::RigExecWireVec3i>(new ::rigExec::RigExecWireVec3i(::flatbuffers::UnPackVec3i(*_e))); }
-  { auto _e = arraySource(); _o->arraySource = _e; }
   { auto _e = array(); _o->array = _e; }
 }
 
@@ -21139,7 +21087,6 @@ inline ::flatbuffers::Offset<Value> Value::Pack(::flatbuffers::FlatBufferBuilder
   auto _vec3d = rigExec::fb::Vec3d{}; if (_o->vec3d) _vec3d = ::flatbuffers::Pack(*_o->vec3d);
   auto _vec3f = rigExec::fb::Vec3f{}; if (_o->vec3f) _vec3f = ::flatbuffers::Pack(*_o->vec3f);
   auto _vec3i = rigExec::fb::Vec3i{}; if (_o->vec3i) _vec3i = ::flatbuffers::Pack(*_o->vec3i);
-  auto _arraySource = _o->arraySource;
   auto _array = _o->array;
   return rigExec::fb::CreateValue(
       _fbb,
@@ -21149,7 +21096,6 @@ inline ::flatbuffers::Offset<Value> Value::Pack(::flatbuffers::FlatBufferBuilder
       _o->vec3d ? &_vec3d : nullptr,
       _o->vec3f ? &_vec3f : nullptr,
       _o->vec3i ? &_vec3i : nullptr,
-      _arraySource,
       _array);
 }
 
@@ -26985,21 +26931,6 @@ inline const ::flatbuffers::TypeTable *PropertyCandidateKindTypeTable() {
   return &tt;
 }
 
-inline const ::flatbuffers::TypeTable *ArraySourceTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::ArraySourceTypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 3, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
 inline const ::flatbuffers::TypeTable *ReadModeTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_UCHAR, 0, 0 },
@@ -27818,7 +27749,6 @@ inline const ::flatbuffers::TypeTable *ValueTypeTable() {
     { ::flatbuffers::ET_SEQUENCE, 0, 2 },
     { ::flatbuffers::ET_SEQUENCE, 0, 3 },
     { ::flatbuffers::ET_SEQUENCE, 0, 4 },
-    { ::flatbuffers::ET_UCHAR, 0, 5 },
     { ::flatbuffers::ET_UINT, 0, -1 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
@@ -27826,11 +27756,10 @@ inline const ::flatbuffers::TypeTable *ValueTypeTable() {
     rigExec::fb::Matrix4dTypeTable,
     rigExec::fb::Vec3dTypeTable,
     rigExec::fb::Vec3fTypeTable,
-    rigExec::fb::Vec3iTypeTable,
-    rigExec::fb::ArraySourceTypeTable
+    rigExec::fb::Vec3iTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 8, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 7, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }

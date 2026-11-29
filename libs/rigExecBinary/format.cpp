@@ -2735,9 +2735,6 @@ private:
         if (value.bits != 0) {
             return _Bad(where + ": bits or members on an array value");
         }
-        if (value.arraySource != fb::ArraySource::Pool) {
-            return _Bad(where + ": array source out of range");
-        }
         return _Pool(value.array, _PoolSize(value.tag), where, "array");
     }
 
@@ -7840,8 +7837,7 @@ private:
                 return _Bad(at + ": " + slot +
                             " is not the chain target's input");
             }
-            if (value.arraySource != fb::ArraySource::Pool ||
-                value.array != chain.base) {
+            if (value.array != chain.base) {
                 return _Bad(at + ": " + slot +
                             "'s default is not the chain's base");
             }
@@ -8321,11 +8317,6 @@ private:
                     !_SlotIs(slot, w.path, attribute)) {
                     return _Bad(_At(row, field) + ": slot " + _N(size_t(slot)) +
                                 " is not the object's " + attribute + " input");
-                }
-                if (slot != -1 &&
-                    _DefaultOf(slot).arraySource != fb::ArraySource::Pool) {
-                    return _Bad(_At(row, field) +
-                                ": its default is not a pool array");
                 }
             }
             for (const auto &entry :

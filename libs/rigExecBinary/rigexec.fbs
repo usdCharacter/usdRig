@@ -49,16 +49,6 @@ enum InputTag : ubyte { Double = 0, Float = 1, Bool = 2, Int = 3,
 
 enum PropertyCandidateKind : ubyte { SlotOnly=0, ChainFinal=1, PhasedRecord=2 }
 
-/// Where an array Value's elements live.
-enum ArraySource : ubyte {
-  /// The pool its tag names, at `array` (0 = the empty array).
-  Pool = 0,
-  /// The dense indices of the stored topology of revision `array`, a flat
-  /// revision id as the revision's steps name it.
-  SkinIndices = 1,
-  /// The dense weights of that topology.
-  SkinWeights = 2
-}
 
 /// How an Input resolves its walk.
 enum ReadMode : ubyte {
@@ -299,9 +289,8 @@ table Value {
   vec3f: Vec3f;
   /// Private exact integer-vector leaf transport.
   vec3i: Vec3i;
-  /// Array tags only: where the elements live, and the pool id or flat
-  /// revision id there. A scalar leaves both at their defaults.
-  array_source: ArraySource = Pool;
+  /// Array tags only: the pool id of the elements in the pool its tag
+  /// names (0 = the empty array); 0 on a scalar.
   array: uint;
 }
 table IntArray { v: [int]; }

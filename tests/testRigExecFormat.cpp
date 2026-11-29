@@ -3413,25 +3413,22 @@ _ArrayFile()
     }
 
     f.values.resize(_vArrayCount);
-    const auto array = [&](uint32_t id, InputTag tag, fb::ArraySource source,
-                           uint32_t at) {
+    const auto array = [&](uint32_t id, InputTag tag, uint32_t at) {
         f.values[id].tag = tag;
-        f.values[id].arraySource = source;
         f.values[id].array = at;
     };
-    using Source = fb::ArraySource;
-    array(_vSkinIndices, InputTag::IntArray, Source::Pool, 1);
-    array(_vSkinWeights, InputTag::FloatArray, Source::Pool, 1);
-    array(_vPoints, InputTag::Vec3fArray, Source::Pool, 1);
-    array(_vFloats, InputTag::FloatArray, Source::Pool, 1);
-    array(_vInts, InputTag::IntArray, Source::Pool, 1);
-    array(_vDoubles, InputTag::DoubleArray, Source::Pool, 1);
-    array(_vVec2fs, InputTag::Vec2fArray, Source::Pool, 1);
-    array(_vNoInts, InputTag::IntArray, Source::Pool, 0);
-    array(_vNoFloats, InputTag::FloatArray, Source::Pool, 0);
-    array(_vNoDoubles, InputTag::DoubleArray, Source::Pool, 0);
-    array(_vNoVec2fs, InputTag::Vec2fArray, Source::Pool, 0);
-    array(_vNoVec3fs, InputTag::Vec3fArray, Source::Pool, 0);
+    array(_vSkinIndices, InputTag::IntArray, 1);
+    array(_vSkinWeights, InputTag::FloatArray, 1);
+    array(_vPoints, InputTag::Vec3fArray, 1);
+    array(_vFloats, InputTag::FloatArray, 1);
+    array(_vInts, InputTag::IntArray, 1);
+    array(_vDoubles, InputTag::DoubleArray, 1);
+    array(_vVec2fs, InputTag::Vec2fArray, 1);
+    array(_vNoInts, InputTag::IntArray, 0);
+    array(_vNoFloats, InputTag::FloatArray, 0);
+    array(_vNoDoubles, InputTag::DoubleArray, 0);
+    array(_vNoVec2fs, InputTag::Vec2fArray, 0);
+    array(_vNoVec3fs, InputTag::Vec3fArray, 0);
 
     const uint8_t has = uint8_t(fb::InputSlotFlags::HasValue);
     const auto slot = [&](uint32_t path, uint32_t value, InputTag tag) {
@@ -3515,7 +3512,6 @@ TestArrayInputs()
         CHECK(o->values.size() == size_t(_vArrayCount));
         for (size_t i = _vCount; i < o->values.size(); ++i) {
             CHECK(o->values[i].tag == file.values[i].tag &&
-                  o->values[i].arraySource == file.values[i].arraySource &&
                   o->values[i].array == file.values[i].array &&
                   o->values[i].bits == 0);
         }
@@ -3577,7 +3573,6 @@ TestArrayInputs()
             ++refused;
         };
     using F = RigExecWireFile;
-    using Source = fb::ArraySource;
     const auto has = uint8_t(fb::InputSlotFlags::HasValue);
     const auto at = [](uint32_t value) { return std::to_string(value); };
     const std::string revision = "geometry.chains[0].revisions[0]";
@@ -3598,9 +3593,6 @@ TestArrayInputs()
                f.values[_vDoubles].vec3f =
                    std::make_unique<RigExecWireVec3f>(_V3f(0));
            });
-    expect("an array source past the enum",
-           "values[" + at(_vInts) + "]: array source out of range",
-           [](F &f) { f.values[_vInts].arraySource = Source(3); });
     for (const uint32_t id :
          {uint32_t(_vInts), uint32_t(_vFloats), uint32_t(_vDoubles),
           uint32_t(_vVec2fs), uint32_t(_vPoints)}) {
@@ -3811,7 +3803,7 @@ TestArrayInputs()
     std::printf("array inputs: the array file round-trips bit for bit; %d "
                 "array rule violations refused with their messages\n",
                 refused);
-    CHECK(refused == 42);
+    CHECK(refused == 41);
 }
 
 /// Offsets a test builds by hand in place of what Pack would write.
