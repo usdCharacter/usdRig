@@ -399,8 +399,7 @@ StepsOutsideLive(const RigExecBakedProgramImpl &B, const FrozenJob &job,
     for (const RigExecOpTraceEntry &entry : job.report.region) {
         if (B.steps[entry.step].isHead)
             continue;
-        if (!clusters.count(entry.cluster) &&
-            !B.cones.alwaysSteps.Test(int(entry.step))) {
+        if (!clusters.count(entry.cluster)) {
             ++outside;
         }
     }
@@ -414,14 +413,12 @@ StepsOutsideLive(const RigExecBakedProgramImpl &B, const FrozenJob &job,
     return outside;
 }
 
-// The region steps a job ran beyond the always-dirty steps.
 std::set<size_t>
 WorkSteps(const RigExecBakedProgramImpl &B, const FrozenJob &job)
 {
     std::set<size_t> work;
     for (const RigExecOpTraceEntry &entry : job.report.region) {
-        if (entry.step < B.steps.size() && !B.steps[entry.step].isHead &&
-            !B.cones.alwaysSteps.Test(int(entry.step))) {
+        if (entry.step < B.steps.size() && !B.steps[entry.step].isHead) {
             work.insert(entry.step);
         }
     }
@@ -1008,9 +1005,6 @@ TestAStandingValueCostsNothing()
     if (!program)
         return;
     const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(*program);
-    CHECK(std::all_of(B.cones.alwaysSteps.words.begin(),
-                      B.cones.alwaysSteps.words.end(),
-                      [](uint64_t w) { return w == 0; }));
     const UsdTimeCode time(1);
     const VtValue rotation(30.0), space(Translate(1, 0, 10));
     const std::vector<RigExecValueOverride> inputs = {

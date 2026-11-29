@@ -55,7 +55,6 @@ MinimalFile()
     file.constants = std::make_unique<RigExecWireConstants>();
     file.clustering = std::make_unique<RigExecWireClustering>();
     file.cones = std::make_unique<RigExecWireCones>();
-    file.cones->always = std::make_unique<RigExecWireClusterSet>();
     file.cones->poseClusters = std::make_unique<RigExecWireClusterSet>();
     file.pose = std::make_unique<RigExecWireDomainPose>();
     file.pose->requiredStageFramesAdmission =

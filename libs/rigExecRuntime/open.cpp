@@ -417,8 +417,7 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     // Retained producer lookup metadata must match the admitted program.
     const RigExecWireCones &cones = *file.cones;
     const size_t words = (clusters + 63) / 64;
-    if (cones.always->words.size() != words ||
-        cones.poseClusters->words.size() != words ||
+    if (cones.poseClusters->words.size() != words ||
         cones.avarCluster.size() != slots ||
         cones.chainBaseClusters.size() != geometry.chains.size() ||
         cones.revisionClusters.size() != revisions ||

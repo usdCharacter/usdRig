@@ -1162,9 +1162,6 @@ struct RigExecBakedCones {
     {
         return cone ? *cone : kRigExecBakedNoCones;
     }
-    /// Clusters holding a step that reads outside the graph at a point the
-    /// graph cannot order. Dirty every run.
-    RigExecBakedClusterSet always;
     /// Clusters holding any step that is not a geometry step. The FIRST run
     /// of a program is dirty here and in the geometry clusters of the
     /// revisions a rebuild did not carry, rather than everywhere.
@@ -1222,9 +1219,7 @@ struct RigExecBakedCones {
     // answer. Every entry below is the step-grain twin of the entry of the
     // same name above. Invariant: step and cluster tables list the same seeds.
 
-    /// Steps that read outside the graph (dirty every run), and steps that
-    /// are not geometry steps (dirty on a program's first run).
-    RigExecBakedClusterSet alwaysSteps, poseSteps;
+    RigExecBakedClusterSet poseSteps;
     /// Provider slot -> the compose step that reads its avars, or -1.
     std::vector<int> avarStep;
     /// Provider slot -> the OTHER compose steps that declare a read of its

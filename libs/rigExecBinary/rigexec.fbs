@@ -454,7 +454,6 @@ table Clustering {
 table ClusterSet { clusters: uint; words: [ulong]; }
 /// Dirty-source lookup tables; graph closures are computed on demand.
 table Cones {
-  always: ClusterSet (required);
   pose_clusters: ClusterSet (required);
   avar_cluster: [int];
   chain_base_clusters: [IntList] (native_inline);

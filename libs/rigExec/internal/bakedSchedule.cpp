@@ -1913,7 +1913,6 @@ RigExecBakedBuildCones(RigExecBakedProgramImpl *program)
     // Filled here and published once at the end: from then on the table is
     // immutable, and program copies and the affected index share it.
     std::vector<RigExecBakedClusterSet> closures(count);
-    cones.always.Resize(count);
     cones.poseClusters.Resize(count);
     for (size_t c = 0; c < count; ++c) {
         if (count > 8192)
@@ -1921,7 +1920,6 @@ RigExecBakedBuildCones(RigExecBakedProgramImpl *program)
         else
             closures[c].Resize(count);
     }
-    cones.alwaysSteps.Resize(stepCount);
     cones.poseSteps.Resize(stepCount);
 
     // Cone reports mirror the compiled graph. They do not classify or

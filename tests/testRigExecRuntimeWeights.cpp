@@ -1065,7 +1065,6 @@ _SynthCompileGraph(fb::RigExecWireFile *file, std::string *error,
         s.words.assign((s.clusters + 63) / 64, 0);
         return s;
     };
-    cones.always = std::make_unique<fb::RigExecWireClusterSet>(set());
     cones.poseClusters = std::make_unique<fb::RigExecWireClusterSet>(set());
     cones.avarCluster.assign(file->slotMeta->paths.size(), -1);
     cones.chainBaseClusters.resize(file->geometry->chains.size());

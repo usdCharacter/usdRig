@@ -74,14 +74,6 @@ public:
     RigExecOutputAffectedIndex &
     operator=(const RigExecOutputAffectedIndex &) = delete;
 
-    /// Snapshots \p program's closures for \p compiledRigSignature: the forward cone
-    /// of every cluster, the always-dirty set, the varying/override cluster
-    /// closures, and the control->seed map for every cone-source family --
-    /// provider slots (path -> its compose cluster), patchable and varying
-    /// avar property paths, chains, solvers, revisions, native sources,
-    /// delta bases, and constraint arrays -- plus the control universe the
-    /// family walk yields. Replaces any previous build, including explicit
-    /// MapControl entries, and zeroes the walk counter.
     void Build(const RigExecBakedProgramImpl &program,
                uint64_t compiledRigSignature);
     /// Clears on an empty view.
@@ -154,15 +146,6 @@ public:
     /// it. Out of range answers an empty set.
     const RigExecBakedClusterSet &ConeOf(int cluster) const;
 
-    /// Clusters holding a step that reads outside the graph: dirty on any
-    /// run whose time moved, whatever the sources say.
-    const RigExecBakedClusterSet &Always() const
-    {
-        return _always;
-    }
-
-    /// The forward closure of every varying step's cluster: what a moved
-    /// time dirties beside Always (the executor's time rule).
     const RigExecBakedClusterSet &Varying() const
     {
         return _varying;
@@ -195,7 +178,6 @@ private:
     /// Non-null exactly when _clusterCount is not 0; its size is then
     /// _clusterCount.
     std::shared_ptr<const std::vector<RigExecBakedClusterSet>> _cones;
-    RigExecBakedClusterSet _always;
     RigExecBakedClusterSet _varying;
     RigExecBakedClusterSet _override;
     RigExecBakedClusterSet _empty;

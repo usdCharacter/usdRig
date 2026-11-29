@@ -1854,20 +1854,13 @@ TestADragReturnedToItsValueExecutesNothing(const std::string &stagePath,
                 E.GetBakedClusterCount());
 }
 
-/// The clusters a run may touch when \p dirty is what moved.
-///
-/// The bound a drag is asserted against, computed from the graph the program
-/// actually holds rather than from a number: the forward closure of the
-/// clusters a change can start, plus the clusters that read outside the
-/// graph and are therefore dirty every run. A run that stays inside it
-/// touched nothing the change could not reach.
 size_t
 ConeBound(const RigExecBakedProgramImpl &B, const std::vector<int> &dirty)
 {
     const size_t clusters = B.clustering.clusters.size();
     RigExecBakedClusterSet closed;
     closed.Resize(clusters);
-    RigExecBakedClusterSet seeds = B.cones.always;
+    RigExecBakedClusterSet seeds;
     seeds.Resize(clusters);
     for (const int cluster : dirty) {
         if (cluster >= 0) {
@@ -1898,18 +1891,12 @@ ConeBound(const RigExecBakedProgramImpl &B, const std::vector<int> &dirty)
     return closed.Count();
 }
 
-/// The steps a run may touch when \p dirty (step indices) is what moved.
-///
-/// ConeBound's twin at the grain a live run closes at: the forward step
-/// closure of the seeds, plus the steps that read outside the graph and the
-/// steps a standing override names.
 RigExecBakedClusterSet
 StepConeBound(const RigExecBakedProgramImpl &B, const std::vector<int> &dirty)
 {
     const size_t steps = B.steps.size();
     RigExecBakedClusterSet seeds;
     seeds.Resize(steps);
-    seeds.Union(B.cones.alwaysSteps);
     for (const int index : dirty) {
         seeds.Set(index);
     }

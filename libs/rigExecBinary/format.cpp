@@ -6319,8 +6319,7 @@ private:
     {
         const fb::RigExecWireCones &c = *_f.cones;
         const std::string row = "cones";
-        if (!_ClusterSet(c.always.get(), "cones.always") ||
-            !_ClusterSet(c.poseClusters.get(), "cones.pose_clusters")) {
+        if (!_ClusterSet(c.poseClusters.get(), "cones.pose_clusters")) {
             return false;
         }
         // Ordinary producer metadata names a real cluster. An explicitly

@@ -94,9 +94,7 @@ _HeadPropertyFile()
     f.clustering->clusterOf = {0, 0};
     fb::RigExecWireClusterSet set;
     set.clusters = 1;
-    set.words = {1};
     set.words = {0};
-    *f.cones->always = set;
     *f.cones->poseClusters = set;
 
     fb::RigExecWirePathRead row;
@@ -252,8 +250,6 @@ _HeadComposeFile()
     set.clusters = 1;
     set.words = {1};
     *f.cones->poseClusters = set;
-    set.words = {0};
-    *f.cones->always = set;
     f.cones->avarCluster = {0, 0};
     _DeclareFixtureStageFrames(f);
     return f;

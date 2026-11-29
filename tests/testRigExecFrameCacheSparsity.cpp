@@ -79,9 +79,8 @@ MakeInputs(UsdTimeCode time,
 //   5 (no edges)
 // cone[0]={0,1,2,3,4} cone[1]={1,3,4} cone[2]={2,3,4} cone[3]={3,4}
 // cone[4]={4} cone[5]={5}
-// With \p alwaysDirty, the always-dirty set is {4}.
 RigExecBakedProgramImpl
-MakeDiamond(bool alwaysDirty)
+MakeDiamond(bool varyingTail)
 {
     RigExecBakedProgramImpl program{};
     program.clustering.clusters.resize(6);
@@ -95,8 +94,10 @@ MakeDiamond(bool alwaysDirty)
     edge(2, 3);
     edge(3, 4);
     RigExecBakedBuildCones(&program);
-    if (alwaysDirty)
-        program.cones.always.Set(4);
+    if (varyingTail) {
+        program.clustering.clusterOf = {4};
+        program.cones.varyingSteps = {0};
+    }
     return program;
 }
 
@@ -223,7 +224,7 @@ TestOutputAffectedIndex()
     CHECK(SetIs(index.ConeOf(4), {4}));
     CHECK(SetIs(index.ConeOf(5), {5}));
     CHECK(index.ConeOf(6).Count() == 0);
-    CHECK(index.Always().Count() == 0);
+    CHECK(index.Varying().Count() == 0);
     CHECK(index.AllClusters().Count() == 6);
 
     index.MapControl("/Ctl/A", {1});
@@ -774,16 +775,13 @@ TestVaryingRevisionLeavesMissSparseReuse()
                                       noOverrides));
 }
 
-// At a moved time the always-dirty steps re-run even when every compared
-// source agrees (§7's time rule, cross-frame); at a standing time the same
-// request is a hit.
 void
 TestPlanTimeRule()
 {
     const auto program = MakeDiamond(true);
     RigExecOutputAffectedIndex index;
     index.Build(program, 7);
-    CHECK(SetIs(index.Always(), {4}));
+    CHECK(SetIs(index.Varying(), {4}));
     const auto cached = MakeRetained(7, 6, UsdTimeCode(1.0), {{"/Ctl/A", 1.0}});
     CHECK(RigExecCanReuseRetainedPose(index, cached, 7, cached.inputs, {}));
     const auto later = MakeInputs(UsdTimeCode(2.0), {{"/Ctl/A", 1.0}});

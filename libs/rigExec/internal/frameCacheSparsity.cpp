@@ -370,7 +370,6 @@ RigExecCanReuseRetainedPose(const RigExecOutputAffectedIndex &index,
     auto dirty = index.AffectedByControls(
         RigExecChangedControls(cached, requested, overrides));
     if (requested.time != cached.inputs.time) {
-        dirty.Union(index.Always());
         dirty.Union(index.Varying());
     }
     if (!overrides.empty())

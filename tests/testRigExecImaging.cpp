@@ -6952,9 +6952,6 @@ _CheckUpstreamCone(const _UpstreamImaging &imaging,
     }
     const RigExecBakedProgramImpl &B =
         rigExec::RigExecBakedProgramAccess::StepGraph(*program);
-    for (size_t i = 0; i < B.steps.size(); ++i) {
-        CHECK(!B.cones.alwaysSteps.Test(int(i)));
-    }
     const std::vector<RigExecOpTraceEntry> region = evaluator->GetLastOpTrace();
     const std::vector<RigExecOpTraceEntry> head = ExecutedHeads(B);
     const std::set<size_t> regionClosure =
@@ -7514,10 +7511,6 @@ TestTheRuntimeUpstreamCone(const std::string &fixture)
     }
     CHECK(!nativeHeads.empty());
     CHECK(exportedHeads == nativeHeads);
-    // The actual static fixture owes no volatile ordinary work.
-    CHECK(std::all_of(file->cones->always->words.begin(),
-                      file->cones->always->words.end(),
-                      [](uint64_t word) { return word == 0; }));
     const auto binary =
         std::filesystem::temp_directory_path() /
         ("rigexec-d2-" +

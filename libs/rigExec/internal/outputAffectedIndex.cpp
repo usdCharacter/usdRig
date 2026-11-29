@@ -60,8 +60,6 @@ RigExecOutputAffectedIndex::Build(const RigExecBakedProgramImpl &program,
     }
     _cones = program.cones.cone;
     const std::vector<RigExecBakedClusterSet> &cones = *_cones;
-    _always = program.cones.always;
-    _always.words.resize((_clusterCount + 63) / 64, 0);
     _empty.Resize(_clusterCount);
     _varying.Resize(_clusterCount);
     _override.Resize(_clusterCount);
@@ -244,7 +242,6 @@ RigExecOutputAffectedIndex::Clear()
     _clusterCount = 0;
     _compiledRigSignature = 0;
     _cones.reset();
-    _always = RigExecBakedClusterSet();
     _varying = RigExecBakedClusterSet();
     _override = RigExecBakedClusterSet();
     _empty = RigExecBakedClusterSet();

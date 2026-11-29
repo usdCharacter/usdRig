@@ -1412,8 +1412,6 @@ _BinaryCompareCones(const rigExec::RigExecBakedProgramImpl &program,
                     const rigExec::fb::RigExecWireCones &cones)
 {
     const size_t clusters = program.clustering.clusters.size();
-    _BinaryCompareClusterSet(program.cones.always, cones.always.get(),
-                             clusters);
     _BinaryCompareClusterSet(program.cones.poseClusters,
                              cones.poseClusters.get(), clusters);
     _BinaryCheckEqual(program.cones.avarCluster, cones.avarCluster);

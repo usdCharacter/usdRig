@@ -324,7 +324,6 @@ _MinimalFile()
     f.constants = std::make_unique<fb::RigExecWireConstants>();
     f.clustering = std::make_unique<fb::RigExecWireClustering>();
     f.cones = std::make_unique<fb::RigExecWireCones>();
-    f.cones->always = std::make_unique<fb::RigExecWireClusterSet>();
     f.cones->poseClusters = std::make_unique<fb::RigExecWireClusterSet>();
     f.pose = std::make_unique<fb::RigExecWireDomainPose>();
     f.pose->requiredStageFramesAdmission =
@@ -894,8 +893,6 @@ _RichFileBody()
     f.clustering->grainUs = _SD(4);
     f.clustering->serialCost = _SD(5);
     f.clustering->criticalPathCost = _SD(0);
-    f.cones->always->clusters = 1;
-    f.cones->always->words = {0};
     f.cones->poseClusters->clusters = 1;
     f.cones->poseClusters->words = {1};
     f.cones->avarCluster = {0};
@@ -2042,8 +2039,8 @@ TestValidationSmoke()
            [](F &f) { _RegionStep(f, 0).cluster = 1; });
     expect("cone list cluster", "chain_base_clusters[0]",
            [](F &f) { f.cones->chainBaseClusters[0].v = {1}; });
-    expect("cluster set words", "cones.always",
-           [](F &f) { f.cones->always->words = {0, 0}; });
+    expect("cluster set words", "cones.pose_clusters",
+           [](F &f) { f.cones->poseClusters->words = {0, 0}; });
     // Every slot's avars and every revision that has steps have a cluster.
     expect("avar cluster none",
            "missing active Avars producer without an excluded value",
@@ -2214,7 +2211,6 @@ _GraphFile()
     f.clustering->clusters[0].succs = {1};
     f.clustering->clusters[1].members = {2, 3};
     f.clustering->clusters[1].preds = {0};
-    f.cones->always->clusters = 2;
     f.cones->poseClusters->clusters = 2;
     f.cones->poseClusters->words = {3};
     _DeclareFixtureStageFrames(f);

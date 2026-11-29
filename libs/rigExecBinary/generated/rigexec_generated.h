@@ -5737,7 +5737,6 @@ inline ::flatbuffers::Offset<ClusterSet> CreateClusterSetDirect(
 
 struct RigExecWireCones : public ::flatbuffers::NativeTable {
   typedef Cones TableType;
-  std::unique_ptr<rigExec::fb::RigExecWireClusterSet> always{};
   std::unique_ptr<rigExec::fb::RigExecWireClusterSet> poseClusters{};
   std::vector<int32_t> avarCluster{};
   std::vector<rigExec::fb::RigExecWireIntList> chainBaseClusters{};
@@ -5760,18 +5759,14 @@ struct Cones FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     return ConesTypeTable();
   }
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_ALWAYS = 4,
-    VT_POSECLUSTERS = 6,
-    VT_AVARCLUSTER = 8,
-    VT_CHAINBASECLUSTERS = 10,
-    VT_REVISIONCLUSTERS = 12,
-    VT_REVISIONSTATICCLUSTER = 14,
-    VT_VARYINGSTEPS = 16,
-    VT_OVERRIDESTEPS = 18
+    VT_POSECLUSTERS = 4,
+    VT_AVARCLUSTER = 6,
+    VT_CHAINBASECLUSTERS = 8,
+    VT_REVISIONCLUSTERS = 10,
+    VT_REVISIONSTATICCLUSTER = 12,
+    VT_VARYINGSTEPS = 14,
+    VT_OVERRIDESTEPS = 16
   };
-  const rigExec::fb::ClusterSet *always() const {
-    return GetPointer<const rigExec::fb::ClusterSet *>(VT_ALWAYS);
-  }
   const rigExec::fb::ClusterSet *poseClusters() const {
     return GetPointer<const rigExec::fb::ClusterSet *>(VT_POSECLUSTERS);
   }
@@ -5796,8 +5791,6 @@ struct Cones FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyOffsetRequired(verifier, VT_ALWAYS) &&
-           verifier.VerifyTable(always()) &&
            VerifyOffsetRequired(verifier, VT_POSECLUSTERS) &&
            verifier.VerifyTable(poseClusters()) &&
            VerifyOffset(verifier, VT_AVARCLUSTER) &&
@@ -5825,9 +5818,6 @@ struct ConesBuilder {
   typedef Cones Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_always(::flatbuffers::Offset<rigExec::fb::ClusterSet> always) {
-    fbb_.AddOffset(Cones::VT_ALWAYS, always);
-  }
   void add_poseClusters(::flatbuffers::Offset<rigExec::fb::ClusterSet> poseClusters) {
     fbb_.AddOffset(Cones::VT_POSECLUSTERS, poseClusters);
   }
@@ -5856,7 +5846,6 @@ struct ConesBuilder {
   ::flatbuffers::Offset<Cones> Finish() {
     const auto end = fbb_.EndTable(start_);
     auto o = ::flatbuffers::Offset<Cones>(end);
-    fbb_.Required(o, Cones::VT_ALWAYS);
     fbb_.Required(o, Cones::VT_POSECLUSTERS);
     return o;
   }
@@ -5864,7 +5853,6 @@ struct ConesBuilder {
 
 inline ::flatbuffers::Offset<Cones> CreateCones(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<rigExec::fb::ClusterSet> always = 0,
     ::flatbuffers::Offset<rigExec::fb::ClusterSet> poseClusters = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> avarCluster = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::IntList>>> chainBaseClusters = 0,
@@ -5880,7 +5868,6 @@ inline ::flatbuffers::Offset<Cones> CreateCones(
   builder_.add_chainBaseClusters(chainBaseClusters);
   builder_.add_avarCluster(avarCluster);
   builder_.add_poseClusters(poseClusters);
-  builder_.add_always(always);
   return builder_.Finish();
 }
 
@@ -5891,7 +5878,6 @@ struct Cones::Traits {
 
 inline ::flatbuffers::Offset<Cones> CreateConesDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<rigExec::fb::ClusterSet> always = 0,
     ::flatbuffers::Offset<rigExec::fb::ClusterSet> poseClusters = 0,
     const std::vector<int32_t> *avarCluster = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::IntList>> *chainBaseClusters = nullptr,
@@ -5907,7 +5893,6 @@ inline ::flatbuffers::Offset<Cones> CreateConesDirect(
   auto overrideSteps__ = overrideSteps ? _fbb.CreateVector<int32_t>(*overrideSteps) : 0;
   return rigExec::fb::CreateCones(
       _fbb,
-      always,
       poseClusters,
       avarCluster__,
       chainBaseClusters__,
@@ -21775,8 +21760,7 @@ inline ::flatbuffers::Offset<ClusterSet> ClusterSet::Pack(::flatbuffers::FlatBuf
 }
 
 inline RigExecWireCones::RigExecWireCones(const RigExecWireCones &o)
-      : always((o.always) ? new rigExec::fb::RigExecWireClusterSet(*o.always) : nullptr),
-        poseClusters((o.poseClusters) ? new rigExec::fb::RigExecWireClusterSet(*o.poseClusters) : nullptr),
+      : poseClusters((o.poseClusters) ? new rigExec::fb::RigExecWireClusterSet(*o.poseClusters) : nullptr),
         avarCluster(o.avarCluster),
         chainBaseClusters(o.chainBaseClusters),
         revisionClusters(o.revisionClusters),
@@ -21786,7 +21770,6 @@ inline RigExecWireCones::RigExecWireCones(const RigExecWireCones &o)
 }
 
 inline RigExecWireCones &RigExecWireCones::operator=(RigExecWireCones o) FLATBUFFERS_NOEXCEPT {
-  std::swap(always, o.always);
   std::swap(poseClusters, o.poseClusters);
   std::swap(avarCluster, o.avarCluster);
   std::swap(chainBaseClusters, o.chainBaseClusters);
@@ -21806,7 +21789,6 @@ inline RigExecWireCones *Cones::UnPack(const ::flatbuffers::resolver_function_t 
 inline void Cones::UnPackTo(RigExecWireCones *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
-  { auto _e = always(); if (_e) { if(_o->always) { _e->UnPackTo(_o->always.get(), _resolver); } else { _o->always = std::unique_ptr<rigExec::fb::RigExecWireClusterSet>(_e->UnPack(_resolver)); } } else if (_o->always) { _o->always.reset(); } }
   { auto _e = poseClusters(); if (_e) { if(_o->poseClusters) { _e->UnPackTo(_o->poseClusters.get(), _resolver); } else { _o->poseClusters = std::unique_ptr<rigExec::fb::RigExecWireClusterSet>(_e->UnPack(_resolver)); } } else if (_o->poseClusters) { _o->poseClusters.reset(); } }
   { auto _e = avarCluster(); if (_e) { _o->avarCluster.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->avarCluster[_i] = _e->Get(_i); } } else { _o->avarCluster.resize(0); } }
   { auto _e = chainBaseClusters(); if (_e) { _o->chainBaseClusters.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->chainBaseClusters[_i] = *std::unique_ptr<rigExec::fb::RigExecWireIntList>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->chainBaseClusters.resize(0); } }
@@ -21824,7 +21806,6 @@ inline ::flatbuffers::Offset<Cones> Cones::Pack(::flatbuffers::FlatBufferBuilder
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireCones* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _always = _o->always ? CreateClusterSet(_fbb, _o->always.get(), _rehasher) : 0;
   auto _poseClusters = _o->poseClusters ? CreateClusterSet(_fbb, _o->poseClusters.get(), _rehasher) : 0;
   auto _avarCluster = _o->avarCluster.size() ? _fbb.CreateVector(_o->avarCluster) : 0;
   auto _chainBaseClusters = _o->chainBaseClusters.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::IntList>> (_o->chainBaseClusters.size(), [](size_t i, _VectorArgs *__va) { return CreateIntList(*__va->__fbb, &(__va->__o->chainBaseClusters[i]), __va->__rehasher); }, &_va ) : 0;
@@ -21834,7 +21815,6 @@ inline ::flatbuffers::Offset<Cones> Cones::Pack(::flatbuffers::FlatBufferBuilder
   auto _overrideSteps = _o->overrideSteps.size() ? _fbb.CreateVector(_o->overrideSteps) : 0;
   return rigExec::fb::CreateCones(
       _fbb,
-      _always,
       _poseClusters,
       _avarCluster,
       _chainBaseClusters,
@@ -27963,7 +27943,6 @@ inline const ::flatbuffers::TypeTable *ClusterSetTypeTable() {
 inline const ::flatbuffers::TypeTable *ConesTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_SEQUENCE, 0, 0 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 0 },
     { ::flatbuffers::ET_INT, 1, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 1 },
@@ -27976,7 +27955,7 @@ inline const ::flatbuffers::TypeTable *ConesTypeTable() {
     rigExec::fb::IntListTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 8, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 7, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }

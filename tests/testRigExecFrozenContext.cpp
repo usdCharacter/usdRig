@@ -3222,13 +3222,11 @@ def Xform "Asset"
     if (!program) {
         return;
     }
-    // The guide has distinct Base and Final placement producers; neither
-    // reads outside the graph or belongs to an always-running cluster.
     const RigExecBakedProgramImpl &B =
         rigExec::RigExecBakedProgramAccess::StepGraph(*program);
     const std::vector<int> placements = VolumePlacementsClusters(B);
     for (const int placement : placements) {
-        CHECK(placement >= 0 && !B.cones.always.Test(placement));
+        CHECK(placement >= 0);
     }
     const auto guideSlot = B.index.find(guide);
     CHECK(guideSlot != B.index.end());

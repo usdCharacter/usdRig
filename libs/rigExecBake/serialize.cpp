@@ -581,8 +581,6 @@ void
 _FileFill::_Cones(fb::RigExecWireCones *cones)
 {
     const uint32_t clusters = uint32_t(_program.clustering.clusters.size());
-    cones->always = std::make_unique<fb::RigExecWireClusterSet>(
-        _FbClusterSet(_program.cones.always, clusters));
     cones->poseClusters = std::make_unique<fb::RigExecWireClusterSet>(
         _FbClusterSet(_program.cones.poseClusters, clusters));
     cones->avarCluster = _ToI32s(_program.cones.avarCluster);
