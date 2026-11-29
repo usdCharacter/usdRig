@@ -179,6 +179,8 @@ public:
     bool Find(RigExecFrameDomain domain, const SdfPath &path,
               size_t *index) const;
     RigExecPointFrame PointFrame(RigExecFrameDomain domain, size_t index) const;
+    bool HoldsView() const;
+    RigExecServedFrames Held() const;
 
 private:
     friend struct RigExecServedAccess;
@@ -186,6 +188,7 @@ private:
     std::shared_ptr<const RigExecBakedKeyTable> _table;
     RigExecFrameView _view;
     std::vector<RigExecPointFrame> _host;
+    std::vector<RigExecPointFrame> _held;
 };
 
 /// One evaluated generation of a rig.

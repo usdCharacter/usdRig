@@ -276,9 +276,12 @@ public:
     virtual bool GetMovedValue(size_t index, double *value) const = 0;
     virtual bool GetMovedValue(size_t index, GfMatrix4d *value) const = 0;
     virtual bool GetMovedValue(size_t index, VtDoubleArray *value) const = 0;
-
-    /// ReferenceProperty.
     virtual VtValue GetReferenceValue(size_t index) const = 0;
+
+    virtual std::shared_ptr<const RigExecFrameReader> Detached() const
+    {
+        return nullptr;
+    }
 
     bool Has(RigExecFrameDomain domain, const SdfPath &path) const
     {
@@ -432,6 +435,14 @@ public:
     VtValue GetReferenceValue(size_t index) const override
     {
         return _frame->GetReferenceValue(index);
+    }
+    RigExecSharedFrame Detached() const override
+    {
+        RigExecSharedFrame inner = _frame->Detached();
+        if (!inner)
+            return nullptr;
+        return std::make_shared<RigExecRetimedFrameReader>(std::move(inner),
+                                                           _time);
     }
 
 private:

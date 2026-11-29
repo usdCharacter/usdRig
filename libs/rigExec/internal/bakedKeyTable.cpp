@@ -209,6 +209,8 @@ Place(RigExecBakedKeyTable *table)
         if (!table->served[d])
             continue;
         const std::vector<RigExecBakedPublishedKey> &keys = table->domains[d];
+        table->heldStart[d] = table->heldCount;
+        table->heldCount += uint32_t(keys.size());
         for (size_t i = 0; i < keys.size(); ++i) {
             if (keys[i].HostValue())
                 continue;
@@ -379,6 +381,8 @@ RigExecServedFrames::Find(RigExecFrameDomain domain, const SdfPath &path,
 RigExecPointFrame
 RigExecServedFrames::PointFrame(RigExecFrameDomain domain, size_t index) const
 {
+    if (!_held.empty())
+        return _held[_table->heldStart[size_t(domain)] + index];
     const RigExecBakedPublishedKey &key = _table->Keys(domain)[index];
     const uint32_t at = _table->at[size_t(domain)][index];
     if (key.HostValue())
@@ -398,12 +402,37 @@ RigExecServedFrames::PointFrame(RigExecFrameDomain domain, size_t index) const
 }
 
 bool
+RigExecServedFrames::HoldsView() const
+{
+    return bool(_view);
+}
+
+RigExecServedFrames
+RigExecServedFrames::Held() const
+{
+    RigExecServedFrames held;
+    held._table = _table;
+    if (!_table)
+        return held;
+    held._held.reserve(_table->heldCount);
+    for (size_t d = 0; d < RigExecFrameDomainCount; ++d) {
+        if (!_table->served[d])
+            continue;
+        const RigExecFrameDomain domain = RigExecFrameDomain(d);
+        for (size_t i = 0, n = _table->Keys(domain).size(); i < n; ++i)
+            held._held.push_back(PointFrame(domain, i));
+    }
+    return held;
+}
+
+bool
 RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
                            RigExecServedFrames *served, std::string *error)
 {
     served->_table = B.epilogue.keys;
     served->_view.Reset();
     served->_host.clear();
+    served->_held.clear();
     if (!served->_table)
         return true;
     const RigExecBakedKeyTable &table = *served->_table;

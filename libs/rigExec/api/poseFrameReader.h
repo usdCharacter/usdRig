@@ -55,7 +55,7 @@ private:
 
     bool _Served(RigExecFrameDomain domain) const
     {
-        return _pose && _pose->served.Serves(domain);
+        return _served && _served->Serves(domain);
     }
 
     const VtValue &_Moved(size_t index) const
@@ -75,21 +75,25 @@ private:
     }
 
 public:
-    /// Borrows \p pose, which must outlive the reader.
     explicit RigExecPoseFrameReader(const RigExecRigPose &pose)
-        : _domains(pose), _pose(&pose), _time(pose.time)
+        : _domains(pose), _pose(&pose), _served(&pose.served), _time(pose.time)
     {
     }
 
-    /// Shares ownership of \p pose, which must not be null.
     explicit RigExecPoseFrameReader(std::shared_ptr<const RigExecRigPose> pose)
         : _owned(std::move(pose)), _domains(*_owned), _pose(_owned.get()),
+          _served(&_owned->served), _time(_owned->time)
+    {
+    }
+
+    RigExecPoseFrameReader(std::shared_ptr<const RigExecRigPose> pose,
+                           RigExecServedFrames served)
+        : _owned(std::move(pose)), _domains(*_owned), _pose(_owned.get()),
+          _ownServed(std::move(served)), _served(&_ownServed),
           _time(_owned->time)
     {
     }
 
-    /// Borrows \p domains, which must outlive the reader, as an invalid
-    /// generation at \p time with no diagnostics.
     RigExecPoseFrameReader(const RigExecFrameDomains &domains, UsdTimeCode time)
         : _domains(domains), _time(time)
     {
@@ -98,10 +102,17 @@ public:
     RigExecPoseFrameReader(const RigExecPoseFrameReader &) = delete;
     RigExecPoseFrameReader &operator=(const RigExecPoseFrameReader &) = delete;
 
-    /// The pose the reader was made from; not for a reader of bare domains.
     const RigExecRigPose &GetPose() const
     {
         return *_pose;
+    }
+
+    RigExecSharedFrame Detached() const override
+    {
+        if (!_owned || !_served || !_served->HoldsView())
+            return nullptr;
+        return std::make_shared<RigExecPoseFrameReader>(_owned,
+                                                        _served->Held());
     }
 
     bool IsValid() const override
@@ -136,7 +147,7 @@ public:
     size_t GetCount(RigExecFrameDomain domain) const override
     {
         if (_Served(domain))
-            return _pose->served.Count(domain);
+            return _served->Count(domain);
         return _Visit(domain,
                       [](const auto &entries) { return entries.size(); });
     }
@@ -145,7 +156,7 @@ public:
                            size_t index) const override
     {
         if (_Served(domain))
-            return _pose->served.Path(domain, index);
+            return _served->Path(domain, index);
         return _Visit(domain, [&](const auto &map) -> const SdfPath & {
             return _Entry(map, domain, index).first;
         });
@@ -155,7 +166,7 @@ public:
                    size_t *index) const override
     {
         if (_Served(domain))
-            return _pose->served.Find(domain, path, index);
+            return _served->Find(domain, path, index);
         return _Visit(domain, [&](const auto &entries) {
             const auto found = entries.find(path);
             if (found == entries.end())
@@ -169,7 +180,7 @@ public:
                                     size_t index) const override
     {
         if (_Served(domain))
-            return _pose->served.PointFrame(domain, index);
+            return _served->PointFrame(domain, index);
         switch (domain) {
         case RigExecFrameDomain::JointFrameBase:
             return _Entry(_domains.jointFramesBase, domain, index).second;
@@ -273,17 +284,19 @@ public:
 private:
     std::shared_ptr<const RigExecRigPose> _owned;
     const RigExecFrameDomains &_domains;
-    /// Null for bare domains.
     const RigExecRigPose *_pose = nullptr;
+    RigExecServedFrames _ownServed;
+    const RigExecServedFrames *_served = nullptr;
     UsdTimeCode _time;
 };
 
-/// Shares \p pose as an immutable generation.
 inline RigExecSharedFrame
 RigExecShareFrame(RigExecRigPose pose)
 {
+    RigExecServedFrames served = std::move(pose.served);
     return std::make_shared<RigExecPoseFrameReader>(
-        std::make_shared<const RigExecRigPose>(std::move(pose)));
+        std::make_shared<const RigExecRigPose>(std::move(pose)),
+        std::move(served));
 }
 
 } // namespace rigExec

@@ -43,6 +43,8 @@ struct RigExecBakedKeyTable {
     std::array<std::vector<uint32_t>, RigExecFrameDomainCount> at;
     std::vector<RigExecOutputId> servedOutputs;
     std::vector<RigExecBakedHostRead> hostReads;
+    std::array<uint32_t, RigExecFrameDomainCount> heldStart{};
+    uint32_t heldCount = 0;
 
     const std::vector<RigExecBakedPublishedKey> &
     Keys(RigExecFrameDomain domain) const

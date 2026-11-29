@@ -6,6 +6,7 @@
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/api/compile.h"
 #include "rigExec/api/evaluator.h"
+#include "rigExec/api/frameCache.h"
 #include "rigExec/api/registry.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/api/poseFrameReader.h"
@@ -2225,7 +2226,8 @@ TestKeyTable(const std::string &root)
             continue;
         const RigExecBakedProgramImpl &B =
             RigExecBakedProgramAccess::StepGraph(*evaluator.GetBakedProgram());
-        size_t published = 0, mapped = 0;
+        size_t published = 0, mapped = 0, firstArenas = 0;
+        RigExecFrameCache cache;
         for (const double t : {1.0, 2.0, 3.0}) {
             const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(t));
             CHECK(pose.valid && B.epilogue.keys);
@@ -2331,6 +2333,44 @@ TestKeyTable(const std::string &root)
             }
             CHECK(pose.jointFramesBase.empty() &&
                   pose.jointFramesFinal.empty());
+            RigExecFrameCacheKey cacheKey;
+            cacheKey.compiledRigSignature = 1;
+            cacheKey.controlDigest = uint64_t(t);
+            CHECK(cache.Publish(cacheKey, UsdTimeCode(t),
+                                RigExecShareFrame(pose)));
+            RigExecSharedFrame kept;
+            CHECK(cache.Lookup(cacheKey, &kept) && kept);
+            if (kept) {
+                CHECK(!kept->Detached());
+                for (const D domain :
+                     {D::ControlFrame, D::JointFrameBase, D::JointFrameFinal}) {
+                    CHECK(kept->GetCount(domain) == frame.GetCount(domain));
+                    for (size_t i = 0; i < frame.GetCount(domain) &&
+                                       i < kept->GetCount(domain);
+                         ++i) {
+                        const RigExecPointFrame a =
+                            frame.GetPointFrame(domain, i);
+                        const RigExecPointFrame b =
+                            kept->GetPointFrame(domain, i);
+                        bool same =
+                            a.flags == b.flags && kept->GetPath(domain, i) ==
+                                                      frame.GetPath(domain, i);
+                        for (size_t p = 0; p < 4; ++p)
+                            same = same && std::memcmp(a.points[p].data(),
+                                                       b.points[p].data(),
+                                                       3 * sizeof(double)) == 0;
+                        if (!same)
+                            std::printf("FAIL %s t=%g: cached %s differs\n",
+                                        file, t,
+                                        frame.GetPath(domain, i).GetText());
+                        CHECK(same);
+                    }
+                }
+            }
+            const size_t arenas = B.opState->run->PublishedArenaCount();
+            if (t == 1.0)
+                firstArenas = arenas;
+            CHECK(arenas == firstArenas);
             if (t == 1.0)
                 std::printf("controls %s: %zu, %zu from op outputs, %zu "
                             "outputs viewed\n",

@@ -1329,11 +1329,11 @@ RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
                            std::shared_ptr<const void> retained,
                            const RigExecEntryProvenance *provenance)
 {
-    // Everything that allocates or measures happens before the lock; under
-    // it the entry is only linked in.
     if (!frame || !frame->IsValid()) {
         return false;
     }
+    if (RigExecSharedFrame detached = frame->Detached())
+        frame = std::move(detached);
     if (retainedBytes > 0 && !retained) {
         return false;
     }
