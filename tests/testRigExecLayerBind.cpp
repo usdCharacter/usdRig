@@ -28,6 +28,9 @@ static int failures = 0;
     } while (0)
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 namespace {
 const SdfPath kRig("/Char/Rig");
@@ -155,15 +158,15 @@ LayerBind()
     for (int t = 0; t <= 4; ++t) {
         const RigExecRigPose pose = rig.Evaluate(UsdTimeCode(t));
         CHECK(pose.valid);
-        const auto revised = pose.providerXforms.find(head);
-        const auto base = pose.providerBaseXforms.find(head);
-        const auto bone = pose.jointMatricesFinal.find(kBone);
-        CHECK(revised != pose.providerXforms.end() &&
-              base != pose.providerBaseXforms.end() &&
-              bone != pose.jointMatricesFinal.end());
-        if (revised == pose.providerXforms.end() ||
-            base == pose.providerBaseXforms.end() ||
-            bone == pose.jointMatricesFinal.end())
+        const auto revised = ReadFrame(pose).providerXforms.find(head);
+        const auto base = ReadFrame(pose).providerBaseXforms.find(head);
+        const auto bone = ReadFrame(pose).jointMatricesFinal.find(kBone);
+        CHECK(revised != ReadFrame(pose).providerXforms.end() &&
+              base != ReadFrame(pose).providerBaseXforms.end() &&
+              bone != ReadFrame(pose).jointMatricesFinal.end());
+        if (revised == ReadFrame(pose).providerXforms.end() ||
+            base == ReadFrame(pose).providerBaseXforms.end() ||
+            bone == ReadFrame(pose).jointMatricesFinal.end())
             continue;
         const GfVec3d world = revised->second.Transform(marker);
         Near(world[0], expected[t][0], 1e-9, "layer bind x", t);
@@ -192,9 +195,9 @@ LayerBind()
     CHECK(Compiles(flatRig));
     for (int t = 0; t <= 4; ++t) {
         const RigExecRigPose pose = flatRig.Evaluate(UsdTimeCode(t));
-        const auto revised = pose.providerXforms.find(head);
-        CHECK(revised != pose.providerXforms.end());
-        if (revised == pose.providerXforms.end())
+        const auto revised = ReadFrame(pose).providerXforms.find(head);
+        CHECK(revised != ReadFrame(pose).providerXforms.end());
+        if (revised == ReadFrame(pose).providerXforms.end())
             continue;
         const GfVec3d world =
             revised->second.Transform(GfVec3d(GfVec3f(0.5f, -0.1f, 0)));

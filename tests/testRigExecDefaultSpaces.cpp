@@ -14,6 +14,8 @@
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
 
+#include "rigExecFrameRead.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -25,6 +27,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 static int failures = 0;
 #define CHECK(condition)                                                       \
     do {                                                                       \
@@ -63,9 +66,10 @@ ControlFrame(RigExecRigEvaluator &evaluator, const SdfPath &path,
              UsdTimeCode time)
 {
     const RigExecRigPose pose = evaluator.Evaluate(time);
-    const auto it = pose.controlFrames.find(path);
-    CHECK(it != pose.controlFrames.end());
-    return it != pose.controlFrames.end() ? it->second : RigExecPointFrame();
+    const auto it = ReadFrame(pose).controlFrames.find(path);
+    CHECK(it != ReadFrame(pose).controlFrames.end());
+    return it != ReadFrame(pose).controlFrames.end() ? it->second
+                                                     : RigExecPointFrame();
 }
 
 static std::vector<RigExecPointFrame>
@@ -74,10 +78,11 @@ SolverFrames(RigExecRigEvaluator &evaluator, const SdfPath &path,
 {
     const RigExecRigPose pose = evaluator.Evaluate(time);
     CHECK(pose.valid);
-    const auto it = pose.solverFrames.find(path);
-    CHECK(it != pose.solverFrames.end());
-    return it != pose.solverFrames.end() ? it->second
-                                         : std::vector<RigExecPointFrame>();
+    const auto it = ReadFrame(pose).solverFrames.find(path);
+    CHECK(it != ReadFrame(pose).solverFrames.end());
+    return it != ReadFrame(pose).solverFrames.end()
+               ? it->second
+               : std::vector<RigExecPointFrame>();
 }
 
 static std::unique_ptr<RigExecRigEvaluator>

@@ -45,6 +45,9 @@ static int failures = 0;
 
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 namespace {
 
@@ -191,8 +194,8 @@ SetAvar(const UsdStageRefPtr &stage, const SdfPath &control, const char *name,
 double
 Published(const RigExecRigPose &pose, const SdfPath &weight)
 {
-    const auto found = pose.movedProperties.find(weight);
-    if (found == pose.movedProperties.end() ||
+    const auto found = ReadFrame(pose).movedProperties.find(weight);
+    if (found == ReadFrame(pose).movedProperties.end() ||
         !found->second.IsHolding<float>()) {
         return std::numeric_limits<double>::quiet_NaN();
     }
@@ -544,10 +547,10 @@ TestMlMover()
                     GfVec3f(rig.offsets[k][e] * float(w));
             }
         }
-        const auto found = pose.movedProperties.find(points);
-        CHECK(found != pose.movedProperties.end() &&
+        const auto found = ReadFrame(pose).movedProperties.find(points);
+        CHECK(found != ReadFrame(pose).movedProperties.end() &&
               found->second.IsHolding<VtVec3fArray>());
-        if (found != pose.movedProperties.end() &&
+        if (found != ReadFrame(pose).movedProperties.end() &&
             found->second.IsHolding<VtVec3fArray>()) {
             const VtVec3fArray &moved =
                 found->second.UncheckedGet<VtVec3fArray>();
@@ -568,8 +571,8 @@ TestMlMover()
     const RigExecRigPose half = evaluator.Evaluate(UsdTimeCode(2.0));
     CHECK(Published(half, rig.outputs[0]) == Published(full, rig.outputs[0]));
     const auto pointsOf = [&](const RigExecRigPose &pose) {
-        const auto found = pose.movedProperties.find(points);
-        return found == pose.movedProperties.end()
+        const auto found = ReadFrame(pose).movedProperties.find(points);
+        return found == ReadFrame(pose).movedProperties.end()
                    ? VtVec3fArray()
                    : found->second.Get<VtVec3fArray>();
     };
@@ -750,11 +753,11 @@ TestAnimatedMaps()
             }
             CHECK(Published(pose, meshPrimvars[m]) == got);
         }
-        const auto found = pose.movedProperties.find(
+        const auto found = ReadFrame(pose).movedProperties.find(
             kMapsMesh.AppendProperty(TfToken("points")));
-        CHECK(found != pose.movedProperties.end() &&
+        CHECK(found != ReadFrame(pose).movedProperties.end() &&
               found->second.IsHolding<VtVec3fArray>());
-        if (found != pose.movedProperties.end() &&
+        if (found != ReadFrame(pose).movedProperties.end() &&
             found->second.IsHolding<VtVec3fArray>()) {
             const VtVec3fArray &moved =
                 found->second.UncheckedGet<VtVec3fArray>();

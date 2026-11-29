@@ -4,13 +4,8 @@
 // Then a rig whose movers sample a pinned catmullRom path: the evaluator
 // publishes the kernel's bits; a baked binary plays them along the
 // timeline; a points set on the binary (the game's moving window) plays
-// what the same points authored in the session layer publish; an
-// interactive override on the points previews them; a stage edit of the
-// points re-evaluates; and compile refuses a path mover whose relationship
-// names no supported curve, which skips it with the reason. Every run is
-// audited for step bodies that read the stage or the overlay, and frozen
-// jobs (the worker's snapshot) publish what the live program publishes.
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
 
 #include "rigExec/api/cancellation.h"
 #include "rigExec/api/bakedProgram.h"
@@ -37,6 +32,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 PXR_NAMESPACE_USING_DIRECTIVE
 
 static int failures = 0;
@@ -320,8 +316,8 @@ Expected(const UsdStageRefPtr &stage, double time, const VtVec3fArray &points)
 float
 PoseValue(const RigExecRigPose &pose, const std::string &path)
 {
-    const auto found = pose.movedProperties.find(SdfPath(path));
-    if (found == pose.movedProperties.end()) {
+    const auto found = ReadFrame(pose).movedProperties.find(SdfPath(path));
+    if (found == ReadFrame(pose).movedProperties.end()) {
         return NAN;
     }
     if (found->second.IsHolding<double>()) {
@@ -369,7 +365,7 @@ void
 CheckReader(const char *what, const RigExecRuntimeReader &reader,
             const RigExecRigPose &pose)
 {
-    for (const auto &[path, value] : pose.movedProperties) {
+    for (const auto &[path, value] : ReadFrame(pose).movedProperties) {
         if (!value.IsHolding<double>() && !value.IsHolding<float>()) {
             continue;
         }
@@ -436,7 +432,7 @@ CheckFrozen(const char *what, RigExecRigEvaluator *evaluator, double time,
         return;
     }
     std::map<std::string, float> expected;
-    for (const auto &[path, value] : live.movedProperties) {
+    for (const auto &[path, value] : ReadFrame(live).movedProperties) {
         if (value.IsHolding<double>() || value.IsHolding<float>()) {
             expected[path.GetString()] = PoseValue(live, path.GetString());
         }

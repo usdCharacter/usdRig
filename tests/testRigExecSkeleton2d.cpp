@@ -38,6 +38,9 @@ static int failures = 0;
     } while (0)
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 namespace {
 
@@ -301,9 +304,9 @@ Frame2
 FrameOf(const RigExecRigPose &pose, const std::string &bone)
 {
     Frame2 f;
-    const auto found = pose.jointFramesFinal.find(Bone(bone));
-    CHECK(found != pose.jointFramesFinal.end());
-    if (found == pose.jointFramesFinal.end())
+    const auto found = ReadFrame(pose).jointFramesFinal.find(Bone(bone));
+    CHECK(found != ReadFrame(pose).jointFramesFinal.end());
+    if (found == ReadFrame(pose).jointFramesFinal.end())
         return f;
     const auto &p = found->second.points;
     f.x = p[0][0];
@@ -320,9 +323,9 @@ FrameOf(const RigExecRigPose &pose, const std::string &bone)
 GfVec3d
 Mapped(const RigExecRigPose &pose, const std::string &bone, double x, double y)
 {
-    const auto found = pose.jointMatricesFinal.find(Bone(bone));
-    CHECK(found != pose.jointMatricesFinal.end());
-    if (found == pose.jointMatricesFinal.end())
+    const auto found = ReadFrame(pose).jointMatricesFinal.find(Bone(bone));
+    CHECK(found != ReadFrame(pose).jointMatricesFinal.end());
+    if (found == ReadFrame(pose).jointMatricesFinal.end())
         return GfVec3d(NAN);
     return found->second.Transform(GfVec3d(x, y, 0));
 }
@@ -1859,13 +1862,13 @@ StartFrame()
     const RigExecRigPose one = At(rig, 1);
     const auto origin = [&](const RigExecRigPose &pose,
                             const std::string &bone) {
-        return pose.jointFramesFinal.at(Bone(bone)).points[0];
+        return ReadFrame(pose).jointFramesFinal.at(Bone(bone)).points[0];
     };
     const GfVec3d b1 = origin(one, "B");
     Near(b1[0], 1, 1e-12, "start frame B x");
     Near(b1[1], 2, 1e-12, "start frame B y");
     Near(b1[2], 4, 1e-12, "start frame B z");
-    const auto &a1 = one.jointFramesFinal.at(Bone("A")).points;
+    const auto a1 = ReadFrame(one).jointFramesFinal.at(Bone("A")).points;
     Near(a1[1][2] - a1[0][2], 1, 1e-12,
          "start frame A turns about the plane's Z");
     // 2: the head follows the driver 10 along X; the bones follow it.
@@ -1873,12 +1876,10 @@ StartFrame()
     Near(b2[0], 11, 1e-9, "start frame follows x");
     Near(b2[1], 2, 1e-9, "start frame follows y");
     Near(b2[2], 4, 1e-9, "start frame follows z");
-    // 3: the head turns 90 about the rig's Y with the driver: the bones turn
-    // with their plane, and stay in it.
     const RigExecRigPose three = At(rig, 3);
-    const auto &head3 =
-        three.jointFramesFinal.at(SdfPath("/Char/Rig/Head")).points;
-    const auto &b3 = three.jointFramesFinal.at(Bone("B")).points;
+    const auto head3 =
+        ReadFrame(three).jointFramesFinal.at(SdfPath("/Char/Rig/Head")).points;
+    const auto b3 = ReadFrame(three).jointFramesFinal.at(Bone("B")).points;
     const GfVec3d planeZ = head3[3] - head3[0];
     Near(GfDot(b3[0] - head3[0], planeZ), 0, 1e-9,
          "start frame keeps B in the plane");
@@ -1929,7 +1930,7 @@ StartFrame()
     auto derived = Stage(nested);
     RigExecRigEvaluator derivedRig(derived, kRig);
     CHECK(Compiles(derivedRig));
-    const GfVec3d d2 = derivedRig.Evaluate(UsdTimeCode(2))
+    const GfVec3d d2 = ReadFrame(derivedRig.Evaluate(UsdTimeCode(2)))
                            .jointFramesFinal.at(Bone("B"))
                            .points[0];
     Near(d2[0], 11, 1e-9, "derived start frame x");

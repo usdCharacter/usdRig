@@ -5,6 +5,7 @@
 // world(target) * world(asset)^-1. Native, frozen and .rigexec playback
 // publish the same values under the ancestor.
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/api/cancellation.h"
 #include "rigExec/api/frameCache.h"
@@ -33,6 +34,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace {
@@ -294,14 +296,20 @@ struct Deviation {
                                    const std::string &where) {
             Matrix(x, y, where);
         };
-        Maps(a.jointFramesBase, b.jointFramesBase, "jointBase", frame);
-        Maps(a.jointFramesFinal, b.jointFramesFinal, "jointFinal", frame);
-        Maps(a.jointMatricesFinal, b.jointMatricesFinal, "jointMatrix", matrix);
-        Maps(a.controlFrames, b.controlFrames, "control", frame);
-        Maps(a.providerXforms, b.providerXforms, "provider", matrix);
-        Maps(a.providerBaseXforms, b.providerBaseXforms, "providerBase",
-             matrix);
-        Maps(a.movedProperties, b.movedProperties, "property",
+        Maps(ReadFrame(a).jointFramesBase, ReadFrame(b).jointFramesBase,
+             "jointBase", frame);
+        Maps(ReadFrame(a).jointFramesFinal, ReadFrame(b).jointFramesFinal,
+             "jointFinal", frame);
+        Maps(ReadFrame(a).jointMatricesFinal, ReadFrame(b).jointMatricesFinal,
+             "jointMatrix", matrix);
+        Maps(ReadFrame(a).controlFrames, ReadFrame(b).controlFrames, "control",
+             frame);
+        Maps(ReadFrame(a).providerXforms, ReadFrame(b).providerXforms,
+             "provider", matrix);
+        Maps(ReadFrame(a).providerBaseXforms, ReadFrame(b).providerBaseXforms,
+             "providerBase", matrix);
+        Maps(ReadFrame(a).movedProperties, ReadFrame(b).movedProperties,
+             "property",
              [this](const VtValue &x, const VtValue &y,
                     const std::string &where) { Value(x, y, where); });
     }

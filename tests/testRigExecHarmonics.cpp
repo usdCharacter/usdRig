@@ -3,6 +3,7 @@
 // sequential evaluation agreeing bit for bit, the drag reading the authored
 // history, the measuring space, the envelope, and the history memo.
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
 #include "rigExec/api/frameCache.h"
 #include "rigExec/api/frozenContext.h"
 #include "rigExec/api/rigEvaluator.h"
@@ -22,6 +23,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 namespace {
 
@@ -155,8 +157,8 @@ MakeStage(const std::string &jiggleBody = std::string())
 GfVec3d
 TipAt(const RigExecRigPose &pose)
 {
-    const auto found = pose.controlFrames.find(kTip);
-    if (found == pose.controlFrames.end())
+    const auto found = ReadFrame(pose).controlFrames.find(kTip);
+    if (found == ReadFrame(pose).controlFrames.end())
         return GfVec3d(std::nan(""));
     return found->second.Origin();
 }

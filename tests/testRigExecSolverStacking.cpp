@@ -26,6 +26,7 @@
 #include "rigExecOpTrace.h"
 #include "rigExecGraphDependencyCheck.h"
 #include "rigExecPoseCompare.h"
+#include "rigExecFrameRead.h"
 
 #include "rigExec/api/cancellation.h"
 #include "rigExec/api/bakedProgram.h"
@@ -55,6 +56,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -458,9 +460,10 @@ bool
 SameJoint(const RigExecRigPose &a, const RigExecRigPose &b,
           const SdfPath &joint)
 {
-    const auto ia = a.jointFramesFinal.find(joint);
-    const auto ib = b.jointFramesFinal.find(joint);
-    if (ia == a.jointFramesFinal.end() || ib == b.jointFramesFinal.end()) {
+    const auto ia = ReadFrame(a).jointFramesFinal.find(joint);
+    const auto ib = ReadFrame(b).jointFramesFinal.find(joint);
+    if (ia == ReadFrame(a).jointFramesFinal.end() ||
+        ib == ReadFrame(b).jointFramesFinal.end()) {
         return false;
     }
     return SameFrame(ia->second, ib->second);
@@ -569,8 +572,8 @@ Mentions(const std::vector<std::string> &lines, const char *needle)
 bool
 ProbePoint(const RigExecRigPose &pose, GfVec3f *out)
 {
-    const auto it = pose.movedProperties.find(kProbePoints);
-    if (it == pose.movedProperties.end() ||
+    const auto it = ReadFrame(pose).movedProperties.find(kProbePoints);
+    if (it == ReadFrame(pose).movedProperties.end() ||
         !it->second.IsHolding<VtVec3fArray>()) {
         return false;
     }
@@ -1069,11 +1072,9 @@ TestLastWriterWins()
                 CHECK(SameJoint(stacked, ik, joint));
             }
         }
-        // Both solvers evaluated: one of them being inert would make the
-        // comparisons above pass for the wrong reason.
 
-        CHECK(stacked.solverFrames.count(kLegFk) == 1);
-        CHECK(stacked.solverFrames.count(kLegIk) == 1);
+        CHECK(ReadFrame(stacked).solverFrames.count(kLegFk) == 1);
+        CHECK(ReadFrame(stacked).solverFrames.count(kLegIk) == 1);
     }
     // ... and the two solutions genuinely differ, or neither this case nor
     // the reorder below proves anything.
@@ -1648,10 +1649,9 @@ TestConstraintBelowASolverFeedsIt()
     if (!a.valid || !b.valid)
         return;
 
-    // The knee is the IK's answer, not the constraint's target (0, 10, 2)...
-    const auto knee = a.jointFramesFinal.find(kKnee);
-    CHECK(knee != a.jointFramesFinal.end());
-    if (knee != a.jointFramesFinal.end()) {
+    const auto knee = ReadFrame(a).jointFramesFinal.find(kKnee);
+    CHECK(knee != ReadFrame(a).jointFramesFinal.end());
+    if (knee != ReadFrame(a).jointFramesFinal.end()) {
         CHECK(!Near(knee->second.Origin(), GfVec3d(4, 10, 2), 1e-4));
     }
     // ... and it is NOT the answer the same IK gives with no constraint
@@ -1688,9 +1688,9 @@ TestConstraintAboveASolverRevisesIt()
         Evaluate("constraint above", stage, 5.0, &errors);
     if (!pose.valid)
         return;
-    const auto knee = pose.jointFramesFinal.find(kKnee);
-    CHECK(knee != pose.jointFramesFinal.end());
-    if (knee != pose.jointFramesFinal.end()) {
+    const auto knee = ReadFrame(pose).jointFramesFinal.find(kKnee);
+    CHECK(knee != ReadFrame(pose).jointFramesFinal.end());
+    if (knee != ReadFrame(pose).jointFramesFinal.end()) {
         CHECK(Near(knee->second.Origin(), GfVec3d(4, 10, 2), 1e-4));
     }
     // One writer, one constraint above it: nothing is reported.
@@ -1920,11 +1920,11 @@ TestSolverCheckpointsBake(const std::string &examplesDir)
             .AppendChild(TfToken(name));
     };
     const auto points = [](const RigExecRigPose &pose, const char *name) {
-        const auto it =
-            pose.movedProperties.find(SdfPath("/CheckpointAsset/Geom")
-                                          .AppendChild(TfToken(name))
-                                          .AppendProperty(TfToken("points")));
-        return it != pose.movedProperties.end() &&
+        const auto it = ReadFrame(pose).movedProperties.find(
+            SdfPath("/CheckpointAsset/Geom")
+                .AppendChild(TfToken(name))
+                .AppendProperty(TfToken("points")));
+        return it != ReadFrame(pose).movedProperties.end() &&
                        it->second.IsHolding<VtVec3fArray>()
                    ? it->second.UncheckedGet<VtVec3fArray>()
                    : VtVec3fArray();
@@ -2676,12 +2676,12 @@ TestSolverInputReadPhaseFollowsAConstraintAbove()
         Evaluate("final read phase", declared, 1.0, nullptr);
     if (!before.valid || !after.valid)
         return;
-    const auto hipBefore = before.jointFramesFinal.find(kHip);
-    const auto hipAfter = after.jointFramesFinal.find(kHip);
-    CHECK(hipBefore != before.jointFramesFinal.end());
-    CHECK(hipAfter != after.jointFramesFinal.end());
-    if (hipBefore == before.jointFramesFinal.end() ||
-        hipAfter == after.jointFramesFinal.end()) {
+    const auto hipBefore = ReadFrame(before).jointFramesFinal.find(kHip);
+    const auto hipAfter = ReadFrame(after).jointFramesFinal.find(kHip);
+    CHECK(hipBefore != ReadFrame(before).jointFramesFinal.end());
+    CHECK(hipAfter != ReadFrame(after).jointFramesFinal.end());
+    if (hipBefore == ReadFrame(before).jointFramesFinal.end() ||
+        hipAfter == ReadFrame(after).jointFramesFinal.end()) {
         return;
     }
     // The hierarchy: the chain read the control before it was moved.
@@ -2791,14 +2791,14 @@ TestConstraintReadsAConstraintInStackOrder()
                 Evaluate(what.c_str(), stage, 1.0, nullptr);
             if (!pose.valid)
                 continue;
-            const auto ctl =
-                pose.controlFrames.find(SdfPath("/Asset/Rig/Controls/Ctl"));
-            const auto out =
-                pose.controlFrames.find(SdfPath("/Asset/Rig/Controls/OutB"));
-            CHECK(ctl != pose.controlFrames.end());
-            CHECK(out != pose.controlFrames.end());
-            if (ctl == pose.controlFrames.end() ||
-                out == pose.controlFrames.end()) {
+            const auto ctl = ReadFrame(pose).controlFrames.find(
+                SdfPath("/Asset/Rig/Controls/Ctl"));
+            const auto out = ReadFrame(pose).controlFrames.find(
+                SdfPath("/Asset/Rig/Controls/OutB"));
+            CHECK(ctl != ReadFrame(pose).controlFrames.end());
+            CHECK(out != ReadFrame(pose).controlFrames.end());
+            if (ctl == ReadFrame(pose).controlFrames.end() ||
+                out == ReadFrame(pose).controlFrames.end()) {
                 continue;
             }
             // A writes Ctl last either way.
@@ -2933,10 +2933,10 @@ TestConstraintReadsUnderASolvedJoint()
                 Evaluate(what.c_str(), stage, 1.0, nullptr);
             if (!pose.valid)
                 continue;
-            const auto out =
-                pose.controlFrames.find(SdfPath("/Asset/Rig/Controls/OutB"));
-            CHECK(out != pose.controlFrames.end());
-            if (out == pose.controlFrames.end())
+            const auto out = ReadFrame(pose).controlFrames.find(
+                SdfPath("/Asset/Rig/Controls/OutB"));
+            CHECK(out != ReadFrame(pose).controlFrames.end());
+            if (out == ReadFrame(pose).controlFrames.end())
                 continue;
             // The FK chain puts the Knee at its control, (4, 1, 0); A then
             // moves the Hip from (0, 8, 0) to (10, 0, 0), or the Knee to
@@ -3146,25 +3146,24 @@ TestIndependentConstraintsShareALevel()
         CHECK(pose.valid);
         for (const char *side : {"L", "R"}) {
             const std::string s(side);
-            const auto knee = pose.jointFramesFinal.find(
+            const auto knee = ReadFrame(pose).jointFramesFinal.find(
                 SdfPath("/Asset/Rig/Joints/" + s + "Hip/Knee"));
-            const auto tipFrame = pose.controlFrames.find(
+            const auto tipFrame = ReadFrame(pose).controlFrames.find(
                 SdfPath("/Asset/Rig/Controls/" + s + "Tip"));
-            CHECK(knee != pose.jointFramesFinal.end());
-            CHECK(tipFrame != pose.controlFrames.end());
-            if (knee == pose.jointFramesFinal.end() ||
-                tipFrame == pose.controlFrames.end()) {
+            CHECK(knee != ReadFrame(pose).jointFramesFinal.end());
+            CHECK(tipFrame != ReadFrame(pose).controlFrames.end());
+            if (knee == ReadFrame(pose).jointFramesFinal.end() ||
+                tipFrame == ReadFrame(pose).controlFrames.end()) {
                 continue;
             }
             CHECK(Near(tipFrame->second.Origin(), knee->second.Origin(), 1e-6));
         }
-        // The limbs curl differently, so each tip found its own knee.
-        const auto lTipFrame =
-            pose.controlFrames.find(SdfPath("/Asset/Rig/Controls/LTip"));
-        const auto rTipFrame =
-            pose.controlFrames.find(SdfPath("/Asset/Rig/Controls/RTip"));
-        if (lTipFrame != pose.controlFrames.end() &&
-            rTipFrame != pose.controlFrames.end()) {
+        const auto lTipFrame = ReadFrame(pose).controlFrames.find(
+            SdfPath("/Asset/Rig/Controls/LTip"));
+        const auto rTipFrame = ReadFrame(pose).controlFrames.find(
+            SdfPath("/Asset/Rig/Controls/RTip"));
+        if (lTipFrame != ReadFrame(pose).controlFrames.end() &&
+            rTipFrame != ReadFrame(pose).controlFrames.end()) {
             CHECK(!Near(lTipFrame->second.Origin(), rTipFrame->second.Origin(),
                         1e-3));
         }

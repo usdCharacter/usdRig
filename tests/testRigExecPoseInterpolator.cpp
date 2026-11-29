@@ -48,6 +48,8 @@
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
 
+#include "rigExecFrameRead.h"
+
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -55,6 +57,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 // A broken operation is set aside with a warning instead of failing the rig
 // (RigExecRigEvaluator::_CompileRig): the rest compiles and evaluates.
@@ -250,8 +253,8 @@ CompileOrReport(RigExecRigEvaluator *evaluator)
 double
 Weight(const RigExecRigPose &pose, const char *name)
 {
-    const auto found = pose.movedProperties.find(PoseWeight(name));
-    if (found == pose.movedProperties.end() ||
+    const auto found = ReadFrame(pose).movedProperties.find(PoseWeight(name));
+    if (found == ReadFrame(pose).movedProperties.end() ||
         !found->second.IsHolding<float>()) {
         return std::numeric_limits<double>::quiet_NaN();
     }
@@ -282,8 +285,8 @@ CheckWeights(const RigExecRigPose &pose, double neutral, double forward,
 double
 MeshDisplacement(const RigExecRigPose &pose)
 {
-    const auto found = pose.movedProperties.find(kMesh);
-    if (found == pose.movedProperties.end() ||
+    const auto found = ReadFrame(pose).movedProperties.find(kMesh);
+    if (found == ReadFrame(pose).movedProperties.end() ||
         !found->second.IsHolding<VtVec3fArray>()) {
         return std::numeric_limits<double>::quiet_NaN();
     }

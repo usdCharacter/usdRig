@@ -13,6 +13,7 @@
 // candidate solvers instead of running the suite.
 #include "rigExecExampleFixtures.h"
 #include "rigExecPoseCompare.h"
+#include "rigExecFrameRead.h"
 
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedProgramImpl.h"
@@ -43,6 +44,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -186,10 +188,9 @@ CheckDrag(const char *what, const MakeStage &make, const SdfPath &prim,
     const RigExecRigPose freedB = baked.Evaluate(UsdTimeCode(2.0));
     rigExecTest::ComparePose(&failures, std::string(what) + " released", freedA,
                              freedB);
-    // The drag has to MOVE something, or the comparison above is two
-    // identical generations agreeing about nothing.
-    if (heldA.solverFrames == settledA.solverFrames &&
-        heldA.jointFramesFinal == settledA.jointFramesFinal) {
+    if (ReadFrame(heldA).solverFrames == ReadFrame(settledA).solverFrames &&
+        ReadFrame(heldA).jointFramesFinal ==
+            ReadFrame(settledA).jointFramesFinal) {
         ++failures;
         std::printf("FAIL %s: the drag moved nothing on the dynamic path\n",
                     what);
@@ -904,9 +905,10 @@ CheckSampleCountDragRecompiles()
     }
     const SdfPath ribbon("/Asset/Rig/Solvers/SpineRibbon");
     const auto frames = [&](const RigExecRigPose &pose) {
-        const auto found = pose.solverFrames.find(ribbon);
-        return found == pose.solverFrames.end() ? size_t(0)
-                                                : found->second.size();
+        const auto found = ReadFrame(pose).solverFrames.find(ribbon);
+        return found == ReadFrame(pose).solverFrames.end()
+                   ? size_t(0)
+                   : found->second.size();
     };
     const RigExecRigPose settled = rig.Evaluate(UsdTimeCode(2.0));
     const size_t builds = rig.GetBakedProgramBuildCount();
@@ -1013,7 +1015,7 @@ CheckRibbonPointsCreatedAfterTheBake()
                     "program's\n",
                     what);
     }
-    if (b.jointFramesFinal == before.jointFramesFinal) {
+    if (ReadFrame(b).jointFramesFinal == ReadFrame(before).jointFramesFinal) {
         ++failures;
         std::printf("FAIL %s: the new curve moved nothing\n", what);
     }
@@ -1083,9 +1085,7 @@ CheckRibbonPointsEdit(const char *what, bool editDefault)
                     "program's\n",
                     what);
     }
-    // And the edit has to have MOVED something, or nothing above followed
-    // anything.
-    if (b.jointFramesFinal == before.jointFramesFinal) {
+    if (ReadFrame(b).jointFramesFinal == ReadFrame(before).jointFramesFinal) {
         ++failures;
         std::printf("FAIL %s: the edit moved nothing\n", what);
     }
@@ -1245,9 +1245,10 @@ void
 RequireJointMoved(const char *what, const RigExecRigPose &a,
                   const RigExecRigPose &b, const SdfPath &joint)
 {
-    const auto x = a.jointFramesFinal.find(joint);
-    const auto y = b.jointFramesFinal.find(joint);
-    if (x == a.jointFramesFinal.end() || y == b.jointFramesFinal.end() ||
+    const auto x = ReadFrame(a).jointFramesFinal.find(joint);
+    const auto y = ReadFrame(b).jointFramesFinal.find(joint);
+    if (x == ReadFrame(a).jointFramesFinal.end() ||
+        y == ReadFrame(b).jointFramesFinal.end() ||
         rigExecTest::SameFrame(x->second, y->second)) {
         ++failures;
         std::printf("FAIL %s: the space rest move did not move %s on the "

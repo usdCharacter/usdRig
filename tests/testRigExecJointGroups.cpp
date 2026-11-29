@@ -28,6 +28,9 @@ static int failures = 0;
     } while (0)
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 namespace {
 
@@ -191,9 +194,9 @@ Frame2
 FrameOf(const RigExecRigPose &pose, const std::string &joint)
 {
     Frame2 f;
-    const auto found = pose.jointFramesFinal.find(Joint(joint));
-    CHECK(found != pose.jointFramesFinal.end());
-    if (found == pose.jointFramesFinal.end())
+    const auto found = ReadFrame(pose).jointFramesFinal.find(Joint(joint));
+    CHECK(found != ReadFrame(pose).jointFramesFinal.end());
+    if (found == ReadFrame(pose).jointFramesFinal.end())
         return f;
     const auto &p = found->second.points;
     f.x = p[0][0];

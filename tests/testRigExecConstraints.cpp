@@ -5,6 +5,7 @@
 #include "rigExecGraphDependencyCheck.h"
 #include "rigExecRuntimeDrive.h"
 #include "rigExecStoredSolve.h"
+#include "rigExecFrameRead.h"
 #include "rigExec/api/frozenContext.h"
 #include "rigExecSampler/runtimePoseProjection.h"
 #include "rigExec/api/poseFrameReader.h"
@@ -41,6 +42,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 // A broken operation is set aside with a warning instead of failing the rig
 // (RigExecRigEvaluator::_CompileRig): the rest compiles and evaluates.
@@ -95,9 +97,9 @@ PublishedSolve(RigExecRigEvaluator &evaluator, const UsdStageRefPtr &stage,
                              &stored));
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(pose.valid);
-    const auto it = pose.solverFrames.find(solver);
-    CHECK(it != pose.solverFrames.end());
-    if (it == pose.solverFrames.end())
+    const auto it = ReadFrame(pose).solverFrames.find(solver);
+    CHECK(it != ReadFrame(pose).solverFrames.end());
+    if (it == ReadFrame(pose).solverFrames.end())
         return stored;
     CHECK(std::equal(it->second.begin(), it->second.end(),
                      stored.frames.begin(), stored.frames.end(), SameFrame));
@@ -427,9 +429,10 @@ TestEvaluatorSemantics()
     CHECK(pose.valid);
 
     const auto matrixFor = [&](const char *path) {
-        const auto it = pose.providerXforms.find(SdfPath(path));
-        CHECK(it != pose.providerXforms.end());
-        return it != pose.providerXforms.end() ? it->second : GfMatrix4d(1.0);
+        const auto it = ReadFrame(pose).providerXforms.find(SdfPath(path));
+        CHECK(it != ReadFrame(pose).providerXforms.end());
+        return it != ReadFrame(pose).providerXforms.end() ? it->second
+                                                          : GfMatrix4d(1.0);
     };
 
     const GfMatrix4d positioned = matrixFor("/Asset/Targets/Position");
@@ -460,9 +463,9 @@ TestEvaluatorSemantics()
                GfVec3d(0, 0, 1)));
 
     const SdfPath endPath("/Asset/Rig/Joints/Root/Mid/End");
-    const auto end = pose.jointFramesFinal.find(endPath);
-    CHECK(end != pose.jointFramesFinal.end());
-    if (end != pose.jointFramesFinal.end()) {
+    const auto end = ReadFrame(pose).jointFramesFinal.find(endPath);
+    CHECK(end != ReadFrame(pose).jointFramesFinal.end());
+    if (end != ReadFrame(pose).jointFramesFinal.end()) {
         CHECK(Near(end->second.Origin(), GfVec3d(3, 2, 0), 2e-4));
     }
 
@@ -475,9 +478,9 @@ TestEvaluatorSemantics()
     const RigExecRigPose half = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(half.valid);
     const auto halfPosition =
-        half.providerXforms.find(SdfPath("/Asset/Targets/Position"));
-    CHECK(halfPosition != half.providerXforms.end());
-    if (halfPosition != half.providerXforms.end()) {
+        ReadFrame(half).providerXforms.find(SdfPath("/Asset/Targets/Position"));
+    CHECK(halfPosition != ReadFrame(half).providerXforms.end());
+    if (halfPosition != ReadFrame(half).providerXforms.end()) {
         CHECK(Near(halfPosition->second.ExtractTranslation(),
                    GfVec3d(2.25, 5.25, 5)));
     }
@@ -494,10 +497,10 @@ TestEvaluatorSemantics()
                            return diagnostic.find("sourceWeights") !=
                                   std::string::npos;
                        }));
-    const auto dormantPosition =
-        dormant.providerXforms.find(SdfPath("/Asset/Targets/Position"));
-    CHECK(dormantPosition != dormant.providerXforms.end());
-    if (dormantPosition != dormant.providerXforms.end()) {
+    const auto dormantPosition = ReadFrame(dormant).providerXforms.find(
+        SdfPath("/Asset/Targets/Position"));
+    CHECK(dormantPosition != ReadFrame(dormant).providerXforms.end());
+    if (dormantPosition != ReadFrame(dormant).providerXforms.end()) {
         CHECK(Near(dormantPosition->second.ExtractTranslation(),
                    GfVec3d(1, 1, 5)));
     }
@@ -524,14 +527,14 @@ TestEvaluatorSemantics()
     const RigExecRigPose atTwo = evaluator.Evaluate(UsdTimeCode(2.0));
     CHECK(atOne.valid);
     CHECK(atTwo.valid);
-    const auto oneAt =
-        atOne.providerXforms.find(SdfPath("/Asset/Targets/Position"));
-    const auto twoAt =
-        atTwo.providerXforms.find(SdfPath("/Asset/Targets/Position"));
-    CHECK(oneAt != atOne.providerXforms.end());
-    CHECK(twoAt != atTwo.providerXforms.end());
-    if (oneAt != atOne.providerXforms.end() &&
-        twoAt != atTwo.providerXforms.end()) {
+    const auto oneAt = ReadFrame(atOne).providerXforms.find(
+        SdfPath("/Asset/Targets/Position"));
+    const auto twoAt = ReadFrame(atTwo).providerXforms.find(
+        SdfPath("/Asset/Targets/Position"));
+    CHECK(oneAt != ReadFrame(atOne).providerXforms.end());
+    CHECK(twoAt != ReadFrame(atTwo).providerXforms.end());
+    if (oneAt != ReadFrame(atOne).providerXforms.end() &&
+        twoAt != ReadFrame(atTwo).providerXforms.end()) {
         CHECK(!Near(oneAt->second.ExtractTranslation(),
                     twoAt->second.ExtractTranslation()));
     }
@@ -548,10 +551,10 @@ TestEvaluatorSemantics()
     position.GetAttribute(TfToken("inputs:enabled")).Set(false);
     const RigExecRigPose disabled = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(disabled.valid);
-    const auto disabledPosition =
-        disabled.providerXforms.find(SdfPath("/Asset/Targets/Position"));
-    CHECK(disabledPosition != disabled.providerXforms.end());
-    if (disabledPosition != disabled.providerXforms.end()) {
+    const auto disabledPosition = ReadFrame(disabled).providerXforms.find(
+        SdfPath("/Asset/Targets/Position"));
+    CHECK(disabledPosition != ReadFrame(disabled).providerXforms.end());
+    if (disabledPosition != ReadFrame(disabled).providerXforms.end()) {
         CHECK(Near(disabledPosition->second.ExtractTranslation(),
                    GfVec3d(1, 1, 5)));
     }
@@ -671,7 +674,7 @@ TestDynamicWeightDenseBaseFormulaAndParity()
             CHECK(Near(GfVec3d(actual[i]), GfVec3d(expected[i])));
         }
     };
-    checkResult(pose.movedProperties);
+    checkResult(ReadFrame(pose).movedProperties);
 }
 
 // SingleChainIK writes a complete joint chain as one atomic operation. Its
@@ -750,15 +753,18 @@ TestSingleChainIkUniversalWeightObject()
     const RigExecRigPose objectHalf = evaluate(0.0f, true);
     size_t changedJoints = 0;
     for (const SdfPath &jointPath : jointPaths) {
-        const auto zero = scalarZero.jointFramesFinal.find(jointPath);
-        const auto expected = scalarHalf.jointFramesFinal.find(jointPath);
-        const auto actual = objectHalf.jointFramesFinal.find(jointPath);
-        CHECK(zero != scalarZero.jointFramesFinal.end());
-        CHECK(expected != scalarHalf.jointFramesFinal.end());
-        CHECK(actual != objectHalf.jointFramesFinal.end());
-        if (zero == scalarZero.jointFramesFinal.end() ||
-            expected == scalarHalf.jointFramesFinal.end() ||
-            actual == objectHalf.jointFramesFinal.end()) {
+        const auto zero =
+            ReadFrame(scalarZero).jointFramesFinal.find(jointPath);
+        const auto expected =
+            ReadFrame(scalarHalf).jointFramesFinal.find(jointPath);
+        const auto actual =
+            ReadFrame(objectHalf).jointFramesFinal.find(jointPath);
+        CHECK(zero != ReadFrame(scalarZero).jointFramesFinal.end());
+        CHECK(expected != ReadFrame(scalarHalf).jointFramesFinal.end());
+        CHECK(actual != ReadFrame(objectHalf).jointFramesFinal.end());
+        if (zero == ReadFrame(scalarZero).jointFramesFinal.end() ||
+            expected == ReadFrame(scalarHalf).jointFramesFinal.end() ||
+            actual == ReadFrame(objectHalf).jointFramesFinal.end()) {
             continue;
         }
         bool changed = false;
@@ -841,9 +847,10 @@ TestConstraintCompositionAndHierarchy()
     CHECK(evaluator.Compile(&errors));
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(pose.valid);
-    const auto target = pose.providerXforms.find(SdfPath("/Asset/Target"));
-    CHECK(target != pose.providerXforms.end());
-    if (target != pose.providerXforms.end()) {
+    const auto target =
+        ReadFrame(pose).providerXforms.find(SdfPath("/Asset/Target"));
+    CHECK(target != ReadFrame(pose).providerXforms.end());
+    if (target != ReadFrame(pose).providerXforms.end()) {
         CHECK(Near(target->second.ExtractTranslation(), GfVec3d(15, 0, 0)));
     }
 
@@ -865,9 +872,9 @@ TestConstraintCompositionAndHierarchy()
 
     CHECK(evaluator.Compile(&errors));
     const RigExecRigPose hierarchy = evaluator.Evaluate(UsdTimeCode::Default());
-    const auto childFrame = hierarchy.jointFramesFinal.find(child);
-    CHECK(childFrame != hierarchy.jointFramesFinal.end());
-    if (childFrame != hierarchy.jointFramesFinal.end()) {
+    const auto childFrame = ReadFrame(hierarchy).jointFramesFinal.find(child);
+    CHECK(childFrame != ReadFrame(hierarchy).jointFramesFinal.end());
+    if (childFrame != ReadFrame(hierarchy).jointFramesFinal.end()) {
         CHECK(Near(childFrame->second.Origin(), GfVec3d(7, 0, 0)));
     }
 }
@@ -933,7 +940,8 @@ TestReverseSiblingPostOrder()
     const size_t naturalDigest = evaluator.GetCompiledRigSignature();
     const RigExecRigPose natural = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(natural.valid);
-    CHECK(Near(natural.providerXforms.at(SdfPath("/Asset/Target"))
+    CHECK(Near(ReadFrame(natural)
+                   .providerXforms.at(SdfPath("/Asset/Target"))
                    .ExtractTranslation(),
                GfVec3d(50, 0, 0)));
 
@@ -958,7 +966,8 @@ TestReverseSiblingPostOrder()
     CHECK(evaluator.GetCompiledRigSignature() != naturalDigest);
     const RigExecRigPose reordered = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(reordered.valid);
-    CHECK(Near(reordered.providerXforms.at(SdfPath("/Asset/Target"))
+    CHECK(Near(ReadFrame(reordered)
+                   .providerXforms.at(SdfPath("/Asset/Target"))
                    .ExtractTranslation(),
                GfVec3d(10, 0, 0)));
 }
@@ -985,9 +994,9 @@ TestModeAndFailureContracts()
         CHECK(evaluator.Compile(&errors));
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
         const auto aimed =
-            pose.providerXforms.find(SdfPath("/Asset/Targets/Aim"));
-        CHECK(aimed != pose.providerXforms.end());
-        if (aimed != pose.providerXforms.end()) {
+            ReadFrame(pose).providerXforms.find(SdfPath("/Asset/Targets/Aim"));
+        CHECK(aimed != ReadFrame(pose).providerXforms.end());
+        if (aimed != ReadFrame(pose).providerXforms.end()) {
             CHECK(Near(
                 aimed->second.TransformDir(GfVec3d(1, 0, 0)).GetNormalized(),
                 GfVec3d(-2, 0, 10).GetNormalized()));
@@ -1032,9 +1041,9 @@ TestModeAndFailureContracts()
         CHECK(pose.valid);
         CHECK(HasDiagnostic(pose, "degenerate frame") == (mode == 3));
         const auto aimed =
-            pose.providerXforms.find(SdfPath("/Asset/Targets/Aim"));
-        CHECK(aimed != pose.providerXforms.end());
-        if (aimed == pose.providerXforms.end())
+            ReadFrame(pose).providerXforms.find(SdfPath("/Asset/Targets/Aim"));
+        CHECK(aimed != ReadFrame(pose).providerXforms.end());
+        if (aimed == ReadFrame(pose).providerXforms.end())
             continue;
         if (mode == 2)
             entering = aimed->second;
@@ -1069,10 +1078,10 @@ TestModeAndFailureContracts()
         std::vector<std::string> errors;
         CHECK(evaluator.Compile(&errors));
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
-        const auto end = pose.jointFramesFinal.find(
+        const auto end = ReadFrame(pose).jointFramesFinal.find(
             SdfPath("/Asset/Rig/Joints/Root/Mid/End"));
-        CHECK(end != pose.jointFramesFinal.end());
-        if (end != pose.jointFramesFinal.end()) {
+        CHECK(end != ReadFrame(pose).jointFramesFinal.end());
+        if (end != ReadFrame(pose).jointFramesFinal.end()) {
             CHECK(Near(end->second.Origin(), GfVec3d(3, 2, 0), 2e-4));
         }
     }
@@ -1113,9 +1122,9 @@ TestModeAndFailureContracts()
         std::vector<std::string> errors;
         CHECK(evaluator.Compile(&errors));
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(1));
-        const auto solvedEnd = pose.jointFramesFinal.find(end);
-        CHECK(solvedEnd != pose.jointFramesFinal.end());
-        if (solvedEnd != pose.jointFramesFinal.end()) {
+        const auto solvedEnd = ReadFrame(pose).jointFramesFinal.find(end);
+        CHECK(solvedEnd != ReadFrame(pose).jointFramesFinal.end());
+        if (solvedEnd != ReadFrame(pose).jointFramesFinal.end()) {
             const double expectedX =
                 std::string(evaluationMode) == "neverTS" ? 2.0 : 3.0;
             CHECK(Near(solvedEnd->second.Origin(), GfVec3d(expectedX, 0, 0),
@@ -1182,9 +1191,9 @@ TestModeAndFailureContracts()
         std::vector<std::string> errors;
         CHECK(evaluator.Compile(&errors));
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(1));
-        const auto solvedEnd = pose.jointFramesFinal.find(end);
-        CHECK(solvedEnd != pose.jointFramesFinal.end());
-        if (solvedEnd != pose.jointFramesFinal.end()) {
+        const auto solvedEnd = ReadFrame(pose).jointFramesFinal.find(end);
+        CHECK(solvedEnd != ReadFrame(pose).jointFramesFinal.end());
+        if (solvedEnd != ReadFrame(pose).jointFramesFinal.end()) {
             const double expectedX = animatedScale ? 3.0 : 2.0;
             CHECK(Near(solvedEnd->second.Origin(), GfVec3d(expectedX, 0, 0),
                        2e-4));
@@ -1205,10 +1214,10 @@ TestModeAndFailureContracts()
         std::vector<std::string> errors;
         CHECK(evaluator.Compile(&errors));
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
-        const auto parentXform =
-            pose.providerXforms.find(SdfPath("/Asset/Targets/Parent"));
-        CHECK(parentXform != pose.providerXforms.end());
-        if (parentXform != pose.providerXforms.end()) {
+        const auto parentXform = ReadFrame(pose).providerXforms.find(
+            SdfPath("/Asset/Targets/Parent"));
+        CHECK(parentXform != ReadFrame(pose).providerXforms.end());
+        if (parentXform != ReadFrame(pose).providerXforms.end()) {
             CHECK(Near(parentXform->second.TransformDir(GfVec3d(1, 0, 0))
                            .GetNormalized(),
                        GfVec3d(-1, 0, 0)));
@@ -1288,16 +1297,13 @@ TestXformableTargetsCompile()
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid);
         const auto revised =
-            pose.providerXforms.find(SdfPath("/Asset/Geom/Target"));
-        CHECK(revised != pose.providerXforms.end());
-        if (revised != pose.providerXforms.end()) {
-            // The source is a 90-degree Y rotation, so the revised x axis
-            // must point down -z.
+            ReadFrame(pose).providerXforms.find(SdfPath("/Asset/Geom/Target"));
+        CHECK(revised != ReadFrame(pose).providerXforms.end());
+        if (revised != ReadFrame(pose).providerXforms.end()) {
             CHECK(Near(revised->second.TransformDir(GfVec3d(1, 0, 0)),
                        GfVec3d(0, 0, -1)));
         }
-        // A transform-domain constraint writes no points.
-        CHECK(pose.movedProperties.empty());
+        CHECK(ReadFrame(pose).movedProperties.empty());
     }
 }
 
@@ -1414,9 +1420,9 @@ TestMeshAndXformTargetsAgree()
         CHECK(evaluator.Compile(&errors));
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
         const auto revised =
-            pose.providerXforms.find(SdfPath("/Asset/Geom/Target"));
-        CHECK(revised != pose.providerXforms.end());
-        if (revised != pose.providerXforms.end()) {
+            ReadFrame(pose).providerXforms.find(SdfPath("/Asset/Geom/Target"));
+        CHECK(revised != ReadFrame(pose).providerXforms.end());
+        if (revised != ReadFrame(pose).providerXforms.end()) {
             (std::string(targetType) == "Mesh" ? meshResult : xformResult) =
                 revised->second;
         }
@@ -1456,10 +1462,9 @@ TestResetSourceIsAssetRelative()
     CHECK(evaluator.Compile(&errors));
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
     const auto revised =
-        pose.providerXforms.find(SdfPath("/Asset/Geom/Target"));
-    CHECK(revised != pose.providerXforms.end());
-    if (revised != pose.providerXforms.end()) {
-        // World Y 90 divided by the asset's Y 30 leaves Y 60.
+        ReadFrame(pose).providerXforms.find(SdfPath("/Asset/Geom/Target"));
+    CHECK(revised != ReadFrame(pose).providerXforms.end());
+    if (revised != ReadFrame(pose).providerXforms.end()) {
         const double radians = GfDegreesToRadians(60.0);
         CHECK(Near(revised->second.TransformDir(GfVec3d(1, 0, 0)),
                    GfVec3d(std::cos(radians), 0, -std::sin(radians))));
@@ -1648,9 +1653,10 @@ TestLegacyWeightSpellingIsRejected()
         std::vector<std::string> errs;
         CHECK(e.Compile(&errs));
         const RigExecRigPose pose = e.Evaluate(UsdTimeCode::Default());
-        const auto it = pose.providerXforms.find(SdfPath("/Asset/Target"));
-        CHECK(it != pose.providerXforms.end());
-        if (it != pose.providerXforms.end()) {
+        const auto it =
+            ReadFrame(pose).providerXforms.find(SdfPath("/Asset/Target"));
+        CHECK(it != ReadFrame(pose).providerXforms.end());
+        if (it != ReadFrame(pose).providerXforms.end()) {
             CHECK(Near(it->second.ExtractTranslation(),
                        GfVec3d(10.0 * envelope, 0, 0)));
         }
@@ -1721,9 +1727,9 @@ TestGeometryDomainTargetCompiles()
         xformEvaluator.Evaluate(UsdTimeCode::Default());
     CHECK(xformPose.valid);
     const auto xformResult =
-        xformPose.providerXforms.find(SdfPath("/Asset/Target"));
-    CHECK(xformResult != xformPose.providerXforms.end());
-    if (xformResult != xformPose.providerXforms.end()) {
+        ReadFrame(xformPose).providerXforms.find(SdfPath("/Asset/Target"));
+    CHECK(xformResult != ReadFrame(xformPose).providerXforms.end());
+    if (xformResult != ReadFrame(xformPose).providerXforms.end()) {
         CHECK(Near(xformResult->second.ExtractTranslation(), GfVec3d(5, 0, 0)));
     }
 }
@@ -1790,9 +1796,9 @@ TestGeometryConstraintDenseEnvelopeSupersedesScalar()
 
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(pose.valid);
-    const auto it = pose.movedProperties.find(target);
-    CHECK(it != pose.movedProperties.end());
-    if (it == pose.movedProperties.end()) {
+    const auto it = ReadFrame(pose).movedProperties.find(target);
+    CHECK(it != ReadFrame(pose).movedProperties.end());
+    if (it == ReadFrame(pose).movedProperties.end()) {
         return;
     }
     CHECK(it->second.IsHolding<VtVec3fArray>());
@@ -1806,8 +1812,8 @@ TestGeometryConstraintDenseEnvelopeSupersedesScalar()
     for (size_t i = 0; i < moved.size() && i < expected.size(); ++i) {
         CHECK(Near(GfVec3d(moved[i]), GfVec3d(expected[i])));
     }
-    CHECK(pose.movedPropertiesCpu.find(target) ==
-          pose.movedPropertiesCpu.end());
+    CHECK(ReadFrame(pose).movedPropertiesCpu.find(target) ==
+          ReadFrame(pose).movedPropertiesCpu.end());
 }
 
 // A geometry-domain constraint writes only its own per-mover delta, which
@@ -1869,10 +1875,9 @@ TestGeometryConstraintsOnOneTargetShareALevel()
                         !rigExecTest::HasDependencyPath(graph, first, second));
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid);
-        // Both translations reach M; only one reaches N.
         const auto moved = [&pose](const SdfPath &target) {
-            const auto it = pose.movedProperties.find(target);
-            return it != pose.movedProperties.end() &&
+            const auto it = ReadFrame(pose).movedProperties.find(target);
+            return it != ReadFrame(pose).movedProperties.end() &&
                            it->second.IsHolding<VtVec3fArray>()
                        ? it->second.UncheckedGet<VtVec3fArray>()
                        : VtVec3fArray();
@@ -1945,9 +1950,10 @@ TestTransformAndGeometrySpellingsAgree()
                     evaluator.Evaluate(UsdTimeCode::Default());
                 CHECK(pose.valid);
                 if (geometry) {
-                    const auto it = pose.movedProperties.find(pointsPath);
-                    CHECK(it != pose.movedProperties.end());
-                    if (it != pose.movedProperties.end()) {
+                    const auto it =
+                        ReadFrame(pose).movedProperties.find(pointsPath);
+                    CHECK(it != ReadFrame(pose).movedProperties.end());
+                    if (it != ReadFrame(pose).movedProperties.end()) {
                         const VtVec3fArray moved =
                             it->second.Get<VtVec3fArray>();
                         for (const GfVec3f &p : moved) {
@@ -1956,10 +1962,10 @@ TestTransformAndGeometrySpellingsAgree()
                         }
                     }
                 } else {
-                    const auto it =
-                        pose.providerXforms.find(SdfPath("/Asset/Geom/M"));
-                    CHECK(it != pose.providerXforms.end());
-                    if (it != pose.providerXforms.end()) {
+                    const auto it = ReadFrame(pose).providerXforms.find(
+                        SdfPath("/Asset/Geom/M"));
+                    CHECK(it != ReadFrame(pose).providerXforms.end());
+                    if (it != ReadFrame(pose).providerXforms.end()) {
                         for (const GfVec3f &p : rest) {
                             viaTransform.push_back(
                                 it->second.TransformAffine(GfVec3d(p)));
@@ -2012,9 +2018,9 @@ TestGeometryEnvelopeIsChordLerp()
     CHECK(evaluator.Compile(&errors));
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(pose.valid);
-    const auto it = pose.movedProperties.find(pointsPath);
-    CHECK(it != pose.movedProperties.end());
-    if (it == pose.movedProperties.end()) {
+    const auto it = ReadFrame(pose).movedProperties.find(pointsPath);
+    CHECK(it != ReadFrame(pose).movedProperties.end());
+    if (it == ReadFrame(pose).movedProperties.end()) {
         return;
     }
     const VtVec3fArray moved = it->second.Get<VtVec3fArray>();
@@ -2027,9 +2033,7 @@ TestGeometryEnvelopeIsChordLerp()
     CHECK(Near(GfVec3d(moved[0]), GfVec3d(0.5, 0, -0.5), 1e-4));
     CHECK(Near(GfVec3d(moved[1]), GfVec3d(1.5, 0, 1.5), 1e-4));
 
-    // The constraint now participates in the ordinary point revision graph,
-    // with a scalar application oracle and the same envelope contract.
-    CHECK(pose.movedPropertiesCpu.count(pointsPath) == 1);
+    CHECK(ReadFrame(pose).movedPropertiesCpu.count(pointsPath) == 1);
     CHECK(pose.referenceAgreements == 1);
     CHECK(pose.referenceMismatches == 0);
 }
@@ -2115,8 +2119,9 @@ TestDomainsOnOnePrimDoNotCompete()
         CHECK(evaluator.Compile(&errors));
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid);
-        CHECK(pose.providerXforms.count(SdfPath("/Asset/Geom/M")) == 1);
-        CHECK(pose.movedProperties.count(
+        CHECK(ReadFrame(pose).providerXforms.count(SdfPath("/Asset/Geom/M")) ==
+              1);
+        CHECK(ReadFrame(pose).movedProperties.count(
                   SdfPath("/Asset/Geom/M").AppendProperty(TfToken("points"))) ==
               1);
     }
@@ -2176,9 +2181,10 @@ TestUnwiringOneMoverLeavesTheRestRunning()
         std::vector<std::string> errors;
         CHECK(evaluator.Compile(&errors));
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
-        const auto it = pose.providerXforms.find(SdfPath("/Asset/Target"));
-        CHECK(it != pose.providerXforms.end());
-        if (it != pose.providerXforms.end()) {
+        const auto it =
+            ReadFrame(pose).providerXforms.find(SdfPath("/Asset/Target"));
+        CHECK(it != ReadFrame(pose).providerXforms.end());
+        if (it != ReadFrame(pose).providerXforms.end()) {
             CHECK(Near(it->second.ExtractTranslation(), GfVec3d(7, 0, 0)));
             CHECK(Near(it->second.TransformDir(GfVec3d(1, 0, 0)),
                        GfVec3d(0, 0, -1)));
@@ -2194,9 +2200,10 @@ TestUnwiringOneMoverLeavesTheRestRunning()
         CHECK(evaluator.Compile(&errors));
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid);
-        const auto it = pose.providerXforms.find(SdfPath("/Asset/Target"));
-        CHECK(it != pose.providerXforms.end());
-        if (it != pose.providerXforms.end()) {
+        const auto it =
+            ReadFrame(pose).providerXforms.find(SdfPath("/Asset/Target"));
+        CHECK(it != ReadFrame(pose).providerXforms.end());
+        if (it != ReadFrame(pose).providerXforms.end()) {
             CHECK(Near(it->second.ExtractTranslation(), GfVec3d(7, 0, 0)));
             // ...and the unwired one contributes nothing.
             CHECK(Near(it->second.TransformDir(GfVec3d(1, 0, 0)),
@@ -2218,9 +2225,10 @@ TestUnwiringOneMoverLeavesTheRestRunning()
         CHECK(evaluator.Compile(&errors));
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid);
-        const auto it = pose.providerXforms.find(SdfPath("/Asset/Target"));
-        CHECK(it != pose.providerXforms.end());
-        if (it != pose.providerXforms.end()) {
+        const auto it =
+            ReadFrame(pose).providerXforms.find(SdfPath("/Asset/Target"));
+        CHECK(it != ReadFrame(pose).providerXforms.end());
+        if (it != ReadFrame(pose).providerXforms.end()) {
             CHECK(Near(it->second.TransformDir(GfVec3d(1, 0, 0)),
                        GfVec3d(0, 0, -1)));
             CHECK(Near(it->second.ExtractTranslation(), GfVec3d(0, 0, 0)));
@@ -2268,10 +2276,9 @@ TestInvalidContractsFailClosed()
                 return error.find("no moves targets") != std::string::npos &&
                        error.find("inert") != std::string::npos;
             }));
-        // Inert means it publishes nothing.
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
-        CHECK(pose.providerXforms.empty());
-        CHECK(pose.movedProperties.empty());
+        CHECK(ReadFrame(pose).providerXforms.empty());
+        CHECK(ReadFrame(pose).movedProperties.empty());
     }
 
     // A rig that found NO mover prims at all is still the misconfiguration
@@ -2388,11 +2395,12 @@ TestSolverBindsJointsUnderAnyScope()
     const auto wristOrigin = [&](UsdTimeCode time) {
         const RigExecRigPose pose = evaluator.Evaluate(time);
         CHECK(pose.valid);
-        const auto it = pose.jointFramesFinal.find(
+        const auto it = ReadFrame(pose).jointFramesFinal.find(
             SdfPath("/Asset/Rig/Joints/Shoulder/Elbow/Wrist"));
-        CHECK(it != pose.jointFramesFinal.end());
-        return it != pose.jointFramesFinal.end() ? it->second.Origin()
-                                                 : GfVec3d(0);
+        CHECK(it != ReadFrame(pose).jointFramesFinal.end());
+        return it != ReadFrame(pose).jointFramesFinal.end()
+                   ? it->second.Origin()
+                   : GfVec3d(0);
     };
     // Rest: the wrist sits exactly on the effector rest at (5, 0, 0).
     CHECK(Near(wristOrigin(UsdTimeCode::Default()), GfVec3d(5, 0, 0)));
@@ -2554,10 +2562,11 @@ TestTwoBoneIkImpliedLengths(bool throughBlend)
         const RigExecRigPose pose = evaluator.Evaluate(time);
         CHECK(pose.valid);
         for (int i = 0; i < 3; ++i) {
-            const auto it = pose.jointFramesFinal.find(joints[i]);
-            CHECK(it != pose.jointFramesFinal.end());
-            out[i] = it != pose.jointFramesFinal.end() ? it->second.Origin()
-                                                       : GfVec3d(0);
+            const auto it = ReadFrame(pose).jointFramesFinal.find(joints[i]);
+            CHECK(it != ReadFrame(pose).jointFramesFinal.end());
+            out[i] = it != ReadFrame(pose).jointFramesFinal.end()
+                         ? it->second.Origin()
+                         : GfVec3d(0);
         }
         return pose;
     };
@@ -2887,15 +2896,17 @@ TestDeepSolverDependencySchedule()
         CHECK(SolveOpsRan(evaluator) == size_t(depth));
 
         CHECK(evaluator.GetCompiledRigSignature() == compiledRig);
-        const auto joint = pose.jointFramesFinal.find(previousJoint);
-        CHECK(joint != pose.jointFramesFinal.end());
-        if (joint != pose.jointFramesFinal.end()) {
+        const auto joint = ReadFrame(pose).jointFramesFinal.find(previousJoint);
+        CHECK(joint != ReadFrame(pose).jointFramesFinal.end());
+        if (joint != ReadFrame(pose).jointFramesFinal.end()) {
             CHECK(Near(joint->second.Origin(),
                        GfVec3d(sourceX + inheritedOffset, 0, 0)));
         }
-        const auto guide = pose.solverFrames.find(finalSolver);
-        CHECK(guide != pose.solverFrames.end() && guide->second.size() == 1);
-        if (guide != pose.solverFrames.end() && guide->second.size() == 1) {
+        const auto guide = ReadFrame(pose).solverFrames.find(finalSolver);
+        CHECK(guide != ReadFrame(pose).solverFrames.end() &&
+              guide->second.size() == 1);
+        if (guide != ReadFrame(pose).solverFrames.end() &&
+            guide->second.size() == 1) {
             CHECK(Near(guide->second[0].Origin(),
                        GfVec3d(sourceX + inheritedOffset, 0, 0)));
         }
@@ -2914,9 +2925,9 @@ TestDeepSolverDependencySchedule()
     CHECK(tail.valid);
     CHECK(SolveOpsRan(evaluator) == size_t(depth - 47));
     CHECK(evaluator.GetCompiledRigSignature() == compiledRig);
-    const auto tailJoint = tail.jointFramesFinal.find(previousJoint);
-    CHECK(tailJoint != tail.jointFramesFinal.end());
-    if (tailJoint != tail.jointFramesFinal.end()) {
+    const auto tailJoint = ReadFrame(tail).jointFramesFinal.find(previousJoint);
+    CHECK(tailJoint != ReadFrame(tail).jointFramesFinal.end());
+    if (tailJoint != ReadFrame(tail).jointFramesFinal.end()) {
         CHECK(Near(tailJoint->second.Origin(),
                    GfVec3d(-3 + inheritedOffset + 1, 0, 0)));
     }
@@ -2940,9 +2951,10 @@ TestDeepSolverDependencySchedule()
     CHECK(evaluator.GetCompiledRigSignature() != compiledRig);
 
     const auto rewiredJoint =
-        afterRewire.jointFramesFinal.find(SdfPath("/Asset/Rig/Joints/J47"));
-    CHECK(rewiredJoint != afterRewire.jointFramesFinal.end());
-    if (rewiredJoint != afterRewire.jointFramesFinal.end()) {
+        ReadFrame(afterRewire)
+            .jointFramesFinal.find(SdfPath("/Asset/Rig/Joints/J47"));
+    CHECK(rewiredJoint != ReadFrame(afterRewire).jointFramesFinal.end());
+    if (rewiredJoint != ReadFrame(afterRewire).jointFramesFinal.end()) {
         CHECK(Near(rewiredJoint->second.Origin(), GfVec3d(-3, 0, 0)));
     }
 
@@ -3027,9 +3039,9 @@ TestSolverTransitiveConnectionInvalidation()
     const auto evaluate = [&](double expected) {
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid);
-        const auto end = pose.jointFramesFinal.find(joints[2]);
-        CHECK(end != pose.jointFramesFinal.end());
-        if (end != pose.jointFramesFinal.end()) {
+        const auto end = ReadFrame(pose).jointFramesFinal.find(joints[2]);
+        CHECK(end != ReadFrame(pose).jointFramesFinal.end());
+        if (end != ReadFrame(pose).jointFramesFinal.end()) {
             CHECK(Near(end->second.Origin(), GfVec3d(expected, 0, 0)));
         }
         return pose;
@@ -3157,9 +3169,9 @@ TestConstraintSolverDependencySchedule()
         CHECK(pose.valid);
         CHECK(SolveOpsRan(evaluator) == solverCount);
         for (const SdfPath &path : {endJoint.GetPath(), finalJoint.GetPath()}) {
-            const auto frame = pose.jointFramesFinal.find(path);
-            CHECK(frame != pose.jointFramesFinal.end());
-            if (frame != pose.jointFramesFinal.end()) {
+            const auto frame = ReadFrame(pose).jointFramesFinal.find(path);
+            CHECK(frame != ReadFrame(pose).jointFramesFinal.end());
+            if (frame != ReadFrame(pose).jointFramesFinal.end()) {
                 CHECK(Near(frame->second.Origin(), GfVec3d(expected, 0, 0)));
             }
         }
@@ -3246,12 +3258,13 @@ TestConstrainedSolverInputAncestor()
     const auto pose = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(pose.valid);
     if (pose.valid) {
-        CHECK(Near(pose.controlFrames.at(goal.GetPath()).Origin(),
+        CHECK(Near(ReadFrame(pose).controlFrames.at(goal.GetPath()).Origin(),
                    GfVec3d(6, 0, 0)));
-        CHECK(Near(pose.jointFramesFinal.at(joints[0]).Origin(), GfVec3d(0)));
-        CHECK(Near(pose.jointFramesFinal.at(joints[2]).Origin(),
+        CHECK(Near(ReadFrame(pose).jointFramesFinal.at(joints[0]).Origin(),
+                   GfVec3d(0)));
+        CHECK(Near(ReadFrame(pose).jointFramesFinal.at(joints[2]).Origin(),
                    GfVec3d(6, 0, 0)));
-        CHECK(Near(pose.jointFramesBase.at(joints[2]).Origin(),
+        CHECK(Near(ReadFrame(pose).jointFramesBase.at(joints[2]).Origin(),
                    GfVec3d(6, 0, 0)));
     }
 }
@@ -3335,16 +3348,16 @@ TestSolverOwnedJointBlocksNamespacePropagation()
         if (!pose.valid)
             return;
         const auto joints = [&](const SdfPath &path) {
-            const auto frame = pose.jointFramesFinal.find(path);
-            CHECK(frame != pose.jointFramesFinal.end());
-            return frame == pose.jointFramesFinal.end()
+            const auto frame = ReadFrame(pose).jointFramesFinal.find(path);
+            CHECK(frame != ReadFrame(pose).jointFramesFinal.end());
+            return frame == ReadFrame(pose).jointFramesFinal.end()
                        ? GfVec3d(std::numeric_limits<double>::quiet_NaN())
                        : frame->second.Origin();
         };
         const auto controls = [&](const SdfPath &path) {
-            const auto frame = pose.controlFrames.find(path);
-            CHECK(frame != pose.controlFrames.end());
-            return frame == pose.controlFrames.end()
+            const auto frame = ReadFrame(pose).controlFrames.find(path);
+            CHECK(frame != ReadFrame(pose).controlFrames.end());
+            return frame == ReadFrame(pose).controlFrames.end()
                        ? GfVec3d(std::numeric_limits<double>::quiet_NaN())
                        : frame->second.Origin();
         };
@@ -3407,37 +3420,41 @@ TestConnectedParentSpaceSolverInputs()
         CHECK(pose.valid);
         CHECK(SolveOpsRan(evaluator) == evaluations);
         if (pose.valid) {
-            CHECK(Near(pose.controlFrames.at(goal.GetPath()).Origin(),
+            CHECK(
+                Near(ReadFrame(pose).controlFrames.at(goal.GetPath()).Origin(),
+                     GfVec3d(expected, 0, 0)));
+            CHECK(Near(ReadFrame(pose).jointFramesFinal.at(joints[2]).Origin(),
                        GfVec3d(expected, 0, 0)));
-            CHECK(Near(pose.jointFramesFinal.at(joints[2]).Origin(),
-                       GfVec3d(expected, 0, 0)));
-            // Both phases of a connected provider carry its descendants.
-            CHECK(Near(pose.jointFramesBase.at(rider.GetPath()).Origin(),
-                       GfVec3d(riderBase, 0, 0)));
-            CHECK(Near(pose.jointFramesFinal.at(rider.GetPath()).Origin(),
-                       pose.controlFrames.at(bridge.GetPath()).Origin() +
-                           GfVec3d(1, 0, 0)));
-            // Held sits one unit further out and is carried by the same
-            // write, with its own constraint owning only the final phase.
-            CHECK(Near(pose.jointFramesBase.at(held.GetPath()).Origin(),
-                       GfVec3d(riderBase + 1, 0, 0)));
-            CHECK(Near(pose.jointFramesFinal.at(held.GetPath()).Origin(),
-                       GfVec3d(9, 0, 0)));
-            // ... and neither may cross an ownership boundary: Owner keeps
-            // the frame its own solver wrote, in both phases.
-            CHECK(Near(pose.jointFramesBase.at(owner.GetPath()).Origin(),
-                       GfVec3d(7, 0, 0)));
-            CHECK(Near(pose.jointFramesFinal.at(owner.GetPath()).Origin(),
-                       GfVec3d(7, 0, 0)));
+            CHECK(Near(
+                ReadFrame(pose).jointFramesBase.at(rider.GetPath()).Origin(),
+                GfVec3d(riderBase, 0, 0)));
+            CHECK(Near(
+                ReadFrame(pose).jointFramesFinal.at(rider.GetPath()).Origin(),
+                ReadFrame(pose).controlFrames.at(bridge.GetPath()).Origin() +
+                    GfVec3d(1, 0, 0)));
+            CHECK(Near(
+                ReadFrame(pose).jointFramesBase.at(held.GetPath()).Origin(),
+                GfVec3d(riderBase + 1, 0, 0)));
+            CHECK(Near(
+                ReadFrame(pose).jointFramesFinal.at(held.GetPath()).Origin(),
+                GfVec3d(9, 0, 0)));
+            CHECK(Near(
+                ReadFrame(pose).jointFramesBase.at(owner.GetPath()).Origin(),
+                GfVec3d(7, 0, 0)));
+            CHECK(Near(
+                ReadFrame(pose).jointFramesFinal.at(owner.GetPath()).Origin(),
+                GfVec3d(7, 0, 0)));
         }
         return pose;
     };
     const auto first = check(7, 4, 5);
     if (first.valid) {
-        CHECK(Near(first.jointFramesBase.at(source.GetPath()).Origin(),
-                   GfVec3d(4, 0, 0)));
-        CHECK(Near(first.jointFramesFinal.at(source.GetPath()).Origin(),
-                   GfVec3d(5, 0, 0)));
+        CHECK(
+            Near(ReadFrame(first).jointFramesBase.at(source.GetPath()).Origin(),
+                 GfVec3d(4, 0, 0)));
+        CHECK(Near(
+            ReadFrame(first).jointFramesFinal.at(source.GetPath()).Origin(),
+            GfVec3d(5, 0, 0)));
     }
     check(7, 0, 5);
     goal.GetAttribute(TfToken("rest:tx")).Set(3.0);
@@ -3558,10 +3575,11 @@ TestConnectedAncestorRefreshIgnoresUnrelatedReaders()
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid);
         const auto origin = [&pose](const UsdPrim &prim) {
-            const auto it = pose.controlFrames.find(prim.GetPath());
-            CHECK(it != pose.controlFrames.end());
-            return it != pose.controlFrames.end() ? it->second.Origin()
-                                                  : GfVec3d(-1e9);
+            const auto it = ReadFrame(pose).controlFrames.find(prim.GetPath());
+            CHECK(it != ReadFrame(pose).controlFrames.end());
+            return it != ReadFrame(pose).controlFrames.end()
+                       ? it->second.Origin()
+                       : GfVec3d(-1e9);
         };
         return std::make_pair(origin(t), origin(t2));
     };
@@ -3638,17 +3656,20 @@ TestConnectedRefreshAfterInterveningWrite()
             {{bridgeB.GetPath(), TfToken(), TfToken("avars:ty"), VtValue(x)}});
         const auto pose = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid);
-        CHECK(Near(pose.providerXforms.at(SdfPath("/Asset/RecordedA"))
+        CHECK(Near(ReadFrame(pose)
+                       .providerXforms.at(SdfPath("/Asset/RecordedA"))
                        .ExtractTranslation(),
                    GfVec3d(4, 0, 0)));
-        CHECK(Near(pose.providerXforms.at(SdfPath("/Asset/RecordedB"))
+        CHECK(Near(ReadFrame(pose)
+                       .providerXforms.at(SdfPath("/Asset/RecordedB"))
                        .ExtractTranslation(),
                    GfVec3d(x, x, 0)));
     }
     evaluator.ClearInteractiveOverrides();
     const auto released = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(released.valid);
-    CHECK(Near(released.providerXforms.at(SdfPath("/Asset/RecordedB"))
+    CHECK(Near(ReadFrame(released)
+                   .providerXforms.at(SdfPath("/Asset/RecordedB"))
                    .ExtractTranslation(),
                GfVec3d(7, 0, 0)));
 }
@@ -3696,10 +3717,12 @@ TestConnectedInteractiveBranches()
             {{source, TfToken(), channel, VtValue(value)}});
         const auto pose = evaluator.Evaluate(UsdTimeCode(0));
         CHECK(pose.valid);
-        CHECK(Near(pose.providerXforms.at(SdfPath("/Asset/RecordedA"))
+        CHECK(Near(ReadFrame(pose)
+                       .providerXforms.at(SdfPath("/Asset/RecordedA"))
                        .ExtractTranslation(),
                    a));
-        CHECK(Near(pose.providerXforms.at(SdfPath("/Asset/RecordedB"))
+        CHECK(Near(ReadFrame(pose)
+                       .providerXforms.at(SdfPath("/Asset/RecordedB"))
                        .ExtractTranslation(),
                    b));
     };
@@ -3714,10 +3737,12 @@ TestConnectedInteractiveBranches()
     evaluator.ClearInteractiveOverrides();
     const auto rest = evaluator.Evaluate(UsdTimeCode(0));
     CHECK(rest.valid);
-    CHECK(Near(rest.providerXforms.at(SdfPath("/Asset/RecordedA"))
+    CHECK(Near(ReadFrame(rest)
+                   .providerXforms.at(SdfPath("/Asset/RecordedA"))
                    .ExtractTranslation(),
                GfVec3d(2, 0, 0)));
-    CHECK(Near(rest.providerXforms.at(SdfPath("/Asset/RecordedB"))
+    CHECK(Near(ReadFrame(rest)
+                   .providerXforms.at(SdfPath("/Asset/RecordedB"))
                    .ExtractTranslation(),
                GfVec3d(5, 0, 0)));
 }
@@ -3747,8 +3772,8 @@ TestSolverGuidesGate()
     CHECK(evaluator.GetSolverGuidesEnabled());
     const auto guided = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(guided.valid);
-    const auto guidedFrames = guided.solverFrames.find(solverPath);
-    CHECK(guidedFrames != guided.solverFrames.end() &&
+    const auto guidedFrames = ReadFrame(guided).solverFrames.find(solverPath);
+    CHECK(guidedFrames != ReadFrame(guided).solverFrames.end() &&
           guidedFrames->second.size() == 1);
 
     // Headless consumers skip the whole guide request; everything else in
@@ -3757,12 +3782,13 @@ TestSolverGuidesGate()
     CHECK(!evaluator.GetSolverGuidesEnabled());
     const auto unguided = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(unguided.valid);
-    CHECK(unguided.solverFrames.empty());
-    CHECK(unguided.jointFramesFinal.size() == guided.jointFramesFinal.size());
-    for (const auto &[path, frame] : guided.jointFramesFinal) {
-        const auto it = unguided.jointFramesFinal.find(path);
-        CHECK(it != unguided.jointFramesFinal.end());
-        if (it != unguided.jointFramesFinal.end()) {
+    CHECK(ReadFrame(unguided).solverFrames.empty());
+    CHECK(ReadFrame(unguided).jointFramesFinal.size() ==
+          ReadFrame(guided).jointFramesFinal.size());
+    for (const auto &[path, frame] : ReadFrame(guided).jointFramesFinal) {
+        const auto it = ReadFrame(unguided).jointFramesFinal.find(path);
+        CHECK(it != ReadFrame(unguided).jointFramesFinal.end());
+        if (it != ReadFrame(unguided).jointFramesFinal.end()) {
             CHECK(Near(it->second.Origin(), frame.Origin()));
         }
     }
@@ -3771,10 +3797,11 @@ TestSolverGuidesGate()
     evaluator.SetSolverGuidesEnabled(true);
     const auto reguided = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(reguided.valid);
-    const auto reguidedFrames = reguided.solverFrames.find(solverPath);
-    CHECK(reguidedFrames != reguided.solverFrames.end() &&
+    const auto reguidedFrames =
+        ReadFrame(reguided).solverFrames.find(solverPath);
+    CHECK(reguidedFrames != ReadFrame(reguided).solverFrames.end() &&
           reguidedFrames->second.size() == guidedFrames->second.size());
-    if (reguidedFrames != reguided.solverFrames.end() &&
+    if (reguidedFrames != ReadFrame(reguided).solverFrames.end() &&
         reguidedFrames->second.size() == guidedFrames->second.size()) {
         for (size_t i = 0; i < guidedFrames->second.size(); ++i) {
             CHECK(Near(reguidedFrames->second[i].Origin(),
@@ -4447,13 +4474,15 @@ TestSplineIkEvaluatorBinding()
     for (const std::string &d : pose.diagnostics) {
         std::printf("  diagnostic: %s\n", d.c_str());
     }
-    const auto solverFrames = pose.solverFrames.find(s.solver.GetPath());
-    CHECK(solverFrames != pose.solverFrames.end() &&
+    const auto solverFrames =
+        ReadFrame(pose).solverFrames.find(s.solver.GetPath());
+    CHECK(solverFrames != ReadFrame(pose).solverFrames.end() &&
           solverFrames->second.size() == 7);
     for (size_t i = 0; i < 7; ++i) {
-        const auto it = pose.jointFramesFinal.find(s.joints[i].GetPath());
-        CHECK(it != pose.jointFramesFinal.end());
-        if (it == pose.jointFramesFinal.end()) {
+        const auto it =
+            ReadFrame(pose).jointFramesFinal.find(s.joints[i].GetPath());
+        CHECK(it != ReadFrame(pose).jointFramesFinal.end());
+        if (it == ReadFrame(pose).jointFramesFinal.end()) {
             continue;
         }
         const RigExecPointFrame &f = it->second;
@@ -4464,10 +4493,10 @@ TestSplineIkEvaluatorBinding()
         CHECK(std::abs(SplineIkHandle(f, 2) - expected) < 1e-9);
         CHECK(std::abs(SplineIkHandle(f, 3) - expected) < 1e-9);
     }
-    // The joint matrix carries the same (1, s, s): its Y row is half length.
-    const auto m = pose.jointMatricesFinal.find(s.joints[3].GetPath());
-    CHECK(m != pose.jointMatricesFinal.end());
-    if (m != pose.jointMatricesFinal.end()) {
+    const auto m =
+        ReadFrame(pose).jointMatricesFinal.find(s.joints[3].GetPath());
+    CHECK(m != ReadFrame(pose).jointMatricesFinal.end());
+    if (m != ReadFrame(pose).jointMatricesFinal.end()) {
         const GfVec3d xRow(m->second[0][0], m->second[0][1], m->second[0][2]);
         const GfVec3d yRow(m->second[1][0], m->second[1][1], m->second[1][2]);
         const GfVec3d zRow(m->second[2][0], m->second[2][1], m->second[2][2]);
@@ -4483,9 +4512,10 @@ TestSplineIkEvaluatorBinding()
     const RigExecRigPose atRest = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(atRest.valid);
     CHECK(evaluator.GetCompiledRigSignature() == compiledRig);
-    const auto tip = atRest.jointFramesFinal.find(s.joints[6].GetPath());
-    CHECK(tip != atRest.jointFramesFinal.end());
-    if (tip != atRest.jointFramesFinal.end()) {
+    const auto tip =
+        ReadFrame(atRest).jointFramesFinal.find(s.joints[6].GetPath());
+    CHECK(tip != ReadFrame(atRest).jointFramesFinal.end());
+    if (tip != ReadFrame(atRest).jointFramesFinal.end()) {
         CHECK(Near(tip->second.Origin(), GfVec3d(6, 0, 0), 1e-9));
         CHECK(std::abs(SplineIkHandle(tip->second, 2) - 1.0) < 1e-9);
     }
@@ -4513,10 +4543,10 @@ TestSplineIkEvaluatorBinding()
             permuted.Evaluate(UsdTimeCode::Default());
         CHECK(remapped.valid);
         for (size_t i = 0; i < 7; ++i) {
-            const auto it =
-                remapped.jointFramesFinal.find(p.joints[i].GetPath());
-            CHECK(it != remapped.jointFramesFinal.end());
-            if (it != remapped.jointFramesFinal.end()) {
+            const auto it = ReadFrame(remapped).jointFramesFinal.find(
+                p.joints[i].GetPath());
+            CHECK(it != ReadFrame(remapped).jointFramesFinal.end());
+            if (it != ReadFrame(remapped).jointFramesFinal.end()) {
                 CHECK(Near(it->second.Origin(), GfVec3d(1.5 * i, 0, 0), 1e-9));
             }
         }
@@ -4572,12 +4602,9 @@ TestSingleChainIkOwnInputsMoveOverTimeAndUnderDrag()
 {
     const SdfPath ikPath("/Asset/Rig/Movers/IK");
     const SdfPath midPath("/Asset/Rig/Joints/Root/Mid");
-    // The MIDDLE joint, because the pole and the twist turn the chain about
-    // the root-to-effector axis without moving either end of it: an end-joint
-    // check would pass with the pole ignored entirely.
     const auto mid = [&midPath](const RigExecRigPose &pose, GfVec3d *out) {
-        const auto found = pose.jointFramesFinal.find(midPath);
-        if (found == pose.jointFramesFinal.end()) {
+        const auto found = ReadFrame(pose).jointFramesFinal.find(midPath);
+        if (found == ReadFrame(pose).jointFramesFinal.end()) {
             return false;
         }
         *out = found->second.Origin();
@@ -4714,9 +4741,9 @@ TestSingleChainIkPreserveOrientationBaked()
         CHECK(evaluator.Compile());
         const RigExecRigPose native = evaluator.Evaluate(UsdTimeCode(1));
         CHECK(native.valid);
-        const auto mid = native.jointFramesFinal.find(midPath);
-        CHECK(mid != native.jointFramesFinal.end());
-        if (mid != native.jointFramesFinal.end()) {
+        const auto mid = ReadFrame(native).jointFramesFinal.find(midPath);
+        CHECK(mid != ReadFrame(native).jointFramesFinal.end());
+        if (mid != ReadFrame(native).jointFramesFinal.end()) {
             GfMatrix4d m(1.0);
             RigExecPointsToMatrix(RigExecIdentityLandmarks(),
                                   mid->second.points, &m);
@@ -4779,9 +4806,9 @@ TestSingleChainIkComputedStretch()
                      std::string("final"));
     const auto check = [&](const RigExecRigPose &pose, double reach) {
         CHECK(pose.valid);
-        const auto end = pose.jointFramesFinal.find(endPath);
-        CHECK(end != pose.jointFramesFinal.end());
-        if (end != pose.jointFramesFinal.end()) {
+        const auto end = ReadFrame(pose).jointFramesFinal.find(endPath);
+        CHECK(end != ReadFrame(pose).jointFramesFinal.end());
+        if (end != ReadFrame(pose).jointFramesFinal.end()) {
             const auto actual = end->second.Origin();
             if (!Near(actual, GfVec3d(reach, 0, 0)))
                 std::printf("stretch reach: expected %g, got (%g, %g, %g)\n",
@@ -4879,9 +4906,9 @@ struct ConstraintsSourcePlayback {
         stage->GetRootLayer()->ExportToString(&before);
         const auto native = evaluator.Evaluate(time);
         CHECK(native.valid);
-        const auto found = native.jointFramesFinal.find(target);
-        CHECK(found != native.jointFramesFinal.end());
-        if (found != native.jointFramesFinal.end())
+        const auto found = ReadFrame(native).jointFramesFinal.find(target);
+        CHECK(found != ReadFrame(native).jointFramesFinal.end());
+        if (found != ReadFrame(native).jointFramesFinal.end())
             CHECK(Near(found->second.Origin(), GfVec3d(expected, 0, 0)));
         if (held)
             CHECK(evaluator.GetLastOpTrace().empty());
@@ -4967,12 +4994,12 @@ TestInvalidSingleChainPlayback()
     const RigExecRigPose native = evaluator.Evaluate(UsdTimeCode(1));
     CHECK(native.valid);
     const SdfPath end("/Asset/Rig/Joints/Root/Mid/End");
-    const auto base = native.jointFramesBase.find(end);
-    const auto final = native.jointFramesFinal.find(end);
-    CHECK(base != native.jointFramesBase.end());
-    CHECK(final != native.jointFramesFinal.end());
-    if (base != native.jointFramesBase.end() &&
-        final != native.jointFramesFinal.end()) {
+    const auto base = ReadFrame(native).jointFramesBase.find(end);
+    const auto final = ReadFrame(native).jointFramesFinal.find(end);
+    CHECK(base != ReadFrame(native).jointFramesBase.end());
+    CHECK(final != ReadFrame(native).jointFramesFinal.end());
+    if (base != ReadFrame(native).jointFramesBase.end() &&
+        final != ReadFrame(native).jointFramesFinal.end()) {
         CHECK(base->second == final->second);
     }
     std::string why;
@@ -5238,9 +5265,9 @@ TestDirectStaticNumericSources()
                 const auto native = evaluator.Evaluate(UsdTimeCode(1));
                 CHECK(native.valid);
                 const auto targetFrame =
-                    native.jointFramesFinal.find(target.GetPath());
-                CHECK(targetFrame != native.jointFramesFinal.end());
-                if (targetFrame != native.jointFramesFinal.end())
+                    ReadFrame(native).jointFramesFinal.find(target.GetPath());
+                CHECK(targetFrame != ReadFrame(native).jointFramesFinal.end());
+                if (targetFrame != ReadFrame(native).jointFramesFinal.end())
                     CHECK(Near(targetFrame->second.Origin(),
                                GfVec3d(expected, 0, 0)));
                 RigExecFrameInputs inputs;
@@ -5320,9 +5347,10 @@ TestDirectStaticNumericSources()
     sampled.Check(evaluator, stage, target.GetPath(), 10, false);
     const auto defaults = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(defaults.valid);
-    const auto defaultTarget = defaults.jointFramesFinal.find(target.GetPath());
-    CHECK(defaultTarget != defaults.jointFramesFinal.end());
-    if (defaultTarget != defaults.jointFramesFinal.end())
+    const auto defaultTarget =
+        ReadFrame(defaults).jointFramesFinal.find(target.GetPath());
+    CHECK(defaultTarget != ReadFrame(defaults).jointFramesFinal.end());
+    if (defaultTarget != ReadFrame(defaults).jointFramesFinal.end())
         CHECK(Near(defaultTarget->second.Origin(), GfVec3d(3, 0, 0)));
     std::string defaultError;
     RigExecFrameInputs defaultInputs;
@@ -5481,10 +5509,10 @@ TestAuthoredPosedSpaceBakesAndAnimatedOneFollows()
         }
     }
     const RigExecRigPose pose = still.Evaluate(UsdTimeCode::Default());
-    const auto posed =
-        pose.jointFramesFinal.find(SdfPath("/Asset/Rig/Joints/Root/Child"));
-    CHECK(posed != pose.jointFramesFinal.end());
-    if (posed != pose.jointFramesFinal.end()) {
+    const auto posed = ReadFrame(pose).jointFramesFinal.find(
+        SdfPath("/Asset/Rig/Joints/Root/Child"));
+    CHECK(posed != ReadFrame(pose).jointFramesFinal.end());
+    if (posed != ReadFrame(pose).jointFramesFinal.end()) {
         CHECK(Near(posed->second.Origin(), GfVec3d(2, 0, 0)));
     }
 
@@ -5505,10 +5533,10 @@ TestAuthoredPosedSpaceBakesAndAnimatedOneFollows()
           std::make_pair(1.0, 1.0)}) {
         const RigExecRigPose moved = animated.Evaluate(UsdTimeCode(frame));
         CHECK(moved.valid);
-        const auto child = moved.jointFramesFinal.find(
+        const auto child = ReadFrame(moved).jointFramesFinal.find(
             SdfPath("/Asset/Rig/Joints/Root/Child"));
-        CHECK(child != moved.jointFramesFinal.end());
-        if (child != moved.jointFramesFinal.end()) {
+        CHECK(child != ReadFrame(moved).jointFramesFinal.end());
+        if (child != ReadFrame(moved).jointFramesFinal.end()) {
             CHECK(Near(child->second.Origin(), GfVec3d(x, 0, 0)));
         }
     }
@@ -5605,9 +5633,10 @@ TestCompileRecoveryIgnoresOperationSpelling()
         CHECK(evaluator.GetSkippedOperations().count(broken.GetPath()) == 1);
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid);
-        const auto target = pose.providerXforms.find(SdfPath("/Asset/Target"));
-        CHECK(target != pose.providerXforms.end());
-        if (target != pose.providerXforms.end()) {
+        const auto target =
+            ReadFrame(pose).providerXforms.find(SdfPath("/Asset/Target"));
+        CHECK(target != ReadFrame(pose).providerXforms.end());
+        if (target != ReadFrame(pose).providerXforms.end()) {
             CHECK(Near(target->second.ExtractTranslation(), GfVec3d(7, 0, 0)));
         }
     }
@@ -5748,24 +5777,32 @@ SameValueBits(const VtValue &a, const VtValue &b, const char *what)
     return a == b;
 }
 
-// Two publications of one frame: the ordered diagnostics and validity
-// exactly, every moved property and every base, final and control frame bit
-// for bit with any NaN equal to any NaN. Prints the first difference.
-static bool
-SamePublishedBits(const RigExecRigPose &a, const RigExecRigPose &b)
+static std::vector<std::string>
+DiagnosticsOf(const RigExecFrameReader &frame)
 {
-    if (a.valid != b.valid || a.diagnostics != b.diagnostics) {
+    std::vector<std::string> lines;
+    for (size_t i = 0; i < frame.GetDiagnosticCount(); ++i)
+        lines.push_back(frame.GetDiagnostic(i));
+    return lines;
+}
+
+static bool
+SamePublishedBits(const RigExecFrameReader &a, const RigExecFrameReader &b)
+{
+    if (a.IsValid() != b.IsValid() || DiagnosticsOf(a) != DiagnosticsOf(b)) {
         std::printf("    validity or diagnostics differ\n");
         return false;
     }
-    if (a.movedProperties.size() != b.movedProperties.size()) {
+    if (ReadFrame(a).movedProperties.size() !=
+        ReadFrame(b).movedProperties.size()) {
         std::printf("    %zu vs %zu moved properties\n",
-                    a.movedProperties.size(), b.movedProperties.size());
+                    ReadFrame(a).movedProperties.size(),
+                    ReadFrame(b).movedProperties.size());
         return false;
     }
-    for (const auto &[path, value] : a.movedProperties) {
-        const auto found = b.movedProperties.find(path);
-        if (found == b.movedProperties.end() ||
+    for (const auto &[path, value] : ReadFrame(a).movedProperties) {
+        const auto found = ReadFrame(b).movedProperties.find(path);
+        if (found == ReadFrame(b).movedProperties.end() ||
             !SameValueBits(value, found->second, path.GetText())) {
             std::printf("    moved property %s differs\n", path.GetText());
             return false;
@@ -5788,16 +5825,17 @@ SamePublishedBits(const RigExecRigPose &a, const RigExecRigPose &b)
         }
         return true;
     };
-    return sameFrames("base frame", a.jointFramesBase, b.jointFramesBase) &&
-           sameFrames("final frame", a.jointFramesFinal, b.jointFramesFinal) &&
-           sameFrames("control frame", a.controlFrames, b.controlFrames);
+    return sameFrames("base frame", ReadFrame(a).jointFramesBase,
+                      ReadFrame(b).jointFramesBase) &&
+           sameFrames("final frame", ReadFrame(a).jointFramesFinal,
+                      ReadFrame(b).jointFramesFinal) &&
+           sameFrames("control frame", ReadFrame(a).controlFrames,
+                      ReadFrame(b).controlFrames);
 }
 
-// One frame of \p rig in the native evaluator, a frozen job and the
-// .rigexec runtime baked at that frame.
 struct EveryEvaluatorPose {
     bool ok = false;
-    RigExecRigPose native, frozen, runtime;
+    RigExecSharedFrame native, frozen, runtime;
 };
 
 static EveryEvaluatorPose
@@ -5814,7 +5852,7 @@ EvaluateEveryEvaluator(const UsdStageRefPtr &stage, const SdfPath &rig,
         ++failures;
         return out;
     }
-    out.native = evaluator.Evaluate(UsdTimeCode(time));
+    out.native = RigExecShareFrame(evaluator.Evaluate(UsdTimeCode(time)));
     std::shared_ptr<const RigExecFrozenProgram> frozen;
     RigExecFrameInputs inputs;
     if (!RigExecFreezeProgram(evaluator, &frozen, &error) || !frozen ||
@@ -5833,8 +5871,8 @@ EvaluateEveryEvaluator(const UsdStageRefPtr &stage, const SdfPath &rig,
     if (evaluator.GetPublishWeightFields())
         context.flags |= kRigExecFrozenPublishWeightFields;
     context.frozen = frozen.get();
-    out.frozen = RigExecEvaluateFrozen(context, inputs,
-                                       RigExecMakeProductionStepRunner());
+    out.frozen = RigExecShareFrame(RigExecEvaluateFrozen(
+        context, inputs, RigExecMakeProductionStepRunner()));
     std::vector<uint8_t> bytes;
     RigExecTestPlayer player;
     RigExecSharedFrame runtime;
@@ -5847,8 +5885,7 @@ EvaluateEveryEvaluator(const UsdStageRefPtr &stage, const SdfPath &rig,
         ++failures;
         return out;
     }
-    out.runtime =
-        static_cast<const RigExecPoseFrameReader &>(*runtime).GetPose();
+    out.runtime = runtime;
     out.ok = true;
     return out;
 }
@@ -5912,21 +5949,23 @@ TestNonFiniteMatchesAreRefused()
                                     "avars:rz"};
     const auto agree = [](const std::string &label,
                           const EveryEvaluatorPose &played) {
-        const bool frozen = SamePublishedBits(played.native, played.frozen);
-        const bool runtime = SamePublishedBits(played.native, played.runtime);
+        const bool frozen = SamePublishedBits(*played.native, *played.frozen);
+        const bool runtime = SamePublishedBits(*played.native, *played.runtime);
         if (!frozen || !runtime) {
             std::printf("FAIL %s: native and %s publish differently\n",
                         label.c_str(), frozen ? "runtime" : "frozen");
-            for (const auto *pose :
+            for (const RigExecSharedFrame *pose :
                  {&played.native, &played.frozen, &played.runtime})
-                for (const std::string &line : pose->diagnostics)
+                for (const std::string &line : DiagnosticsOf(**pose))
                     std::printf("    %s\n", line.c_str());
             ++failures;
         }
     };
-    const auto names = [](const RigExecRigPose &pose, const std::string &text) {
+    const auto names = [](const RigExecFrameReader &pose,
+                          const std::string &text) {
+        const std::vector<std::string> lines = DiagnosticsOf(pose);
         return std::any_of(
-            pose.diagnostics.begin(), pose.diagnostics.end(),
+            lines.begin(), lines.end(),
             [&](const std::string &line) { return line == text; });
     };
 
@@ -5950,8 +5989,8 @@ TestNonFiniteMatchesAreRefused()
         const std::string label =
             "finite space match at " + std::to_string(int(time));
         agree(label, played);
-        CHECK(played.native.movedProperties.count(matchValues) == 1);
-        CHECK(!names(played.native, refusal));
+        CHECK(ReadFrame(played.native).movedProperties.count(matchValues) == 1);
+        CHECK(!names(*played.native, refusal));
     }
     int spaceRefusals = 0;
     for (const double poison : poisons) {
@@ -5972,10 +6011,11 @@ TestNonFiniteMatchesAreRefused()
                                           control + "." + channel + " = " +
                                           std::to_string(poison);
                 agree(label, played);
-                for (const auto *pose :
+                for (const RigExecSharedFrame *pose :
                      {&played.native, &played.frozen, &played.runtime}) {
-                    CHECK(pose->movedProperties.count(matchValues) == 0);
-                    CHECK(names(*pose, refusal));
+                    CHECK(ReadFrame(**pose).movedProperties.count(
+                              matchValues) == 0);
+                    CHECK(names(**pose, refusal));
                 }
                 ++spaceRefusals;
             }
@@ -5992,7 +6032,7 @@ TestNonFiniteMatchesAreRefused()
         if (!played.ok)
             continue;
         agree("finite IK/FK match at " + std::to_string(int(time)), played);
-        CHECK(played.native.movedProperties.count(ikValues) == 1);
+        CHECK(ReadFrame(played.native).movedProperties.count(ikValues) == 1);
     }
     int limbRefusals = 0;
     for (const double poison : poisons) {
@@ -6015,16 +6055,20 @@ TestNonFiniteMatchesAreRefused()
                                           control + "." + channel + " = " +
                                           std::to_string(poison);
                 agree(label, played);
-                for (const auto *pose :
+                for (const RigExecSharedFrame *pose :
                      {&played.native, &played.frozen, &played.runtime}) {
-                    CHECK(pose->movedProperties.count(ikValues) == 0 &&
-                          pose->movedProperties.count(fkValues) == 0);
-                    CHECK(std::any_of(
-                        pose->diagnostics.begin(), pose->diagnostics.end(),
-                        [](const std::string &line) {
-                            return line.rfind("/Asset/Rig/Movers/Match ", 0) ==
-                                   0;
-                        }));
+                    CHECK(ReadFrame(**pose).movedProperties.count(ikValues) ==
+                              0 &&
+                          ReadFrame(**pose).movedProperties.count(fkValues) ==
+                              0);
+                    const std::vector<std::string> lines =
+                        DiagnosticsOf(**pose);
+                    CHECK(std::any_of(lines.begin(), lines.end(),
+                                      [](const std::string &line) {
+                                          return line.rfind(
+                                                     "/Asset/Rig/Movers/Match ",
+                                                     0) == 0;
+                                      }));
                 }
                 ++limbRefusals;
             }

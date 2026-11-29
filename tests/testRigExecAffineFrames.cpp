@@ -18,6 +18,9 @@ PXR_NAMESPACE_USING_DIRECTIVE
     } while (false)
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 static GfMatrix4d
 Translate(double x, double y = 0, double z = 0)
 {
@@ -359,11 +362,13 @@ Case()
                                   &why))
         throw std::runtime_error("frozen: " + why);
     for (int i = 0; i < 6; ++i)
-        Near(pose.jointFramesFinal
+        Near(ReadFrame(pose)
+                 .jointFramesFinal
                  .at(SdfPath(std::string("/Rig/Joints/") + labels[i]))
                  .Origin(),
              expected[i]);
-    auto moved = pose.movedProperties.at(points.GetPointsAttr().GetPath())
+    auto moved = ReadFrame(pose)
+                     .movedProperties.at(points.GetPointsAttr().GetPath())
                      .Get<VtVec3fArray>();
     Near(GfVec3d(moved[0]), GfVec3d(.5, 0, 0));
     Near(GfVec3d(moved[1]), GfVec3d(1.5, 1, 0));
@@ -371,7 +376,8 @@ Case()
     CHECK(source.GetAttribute(TfToken("avars:tx")).Set(3.0));
     pose = evaluator.Evaluate(UsdTimeCode(1));
     CHECK(pose.valid);
-    moved = pose.movedProperties.at(points.GetPointsAttr().GetPath())
+    moved = ReadFrame(pose)
+                .movedProperties.at(points.GetPointsAttr().GetPath())
                 .Get<VtVec3fArray>();
     Near(GfVec3d(moved[0]), GfVec3d(.75, 0, 0));
     Near(GfVec3d(moved[1]), GfVec3d(2.25, 1, 0));
