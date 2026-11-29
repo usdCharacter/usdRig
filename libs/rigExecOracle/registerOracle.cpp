@@ -17,7 +17,7 @@ std::unique_ptr<RigExecGoldenSuiteObserver>
 RigExecOracleCreateGolden(const SdfPath &);
 bool RigExecOracleEncodeGoldenValue(const VtValue &, std::string *,
                                     std::string *);
-bool RigExecOracleEncodeGoldenPose(const RigExecRigPose &,
+bool RigExecOracleEncodeGoldenPose(const RigExecFrameReader &,
                                    std::vector<RigExecGoldenValue> *,
                                    std::string *, bool);
 std::string RigExecOracleGoldenDouble(double);
@@ -25,7 +25,7 @@ std::string RigExecOracleGoldenEscape(const std::string &);
 uint64_t RigExecOracleGoldenDigest(const std::string &);
 std::string RigExecOracleGoldenHex(uint64_t);
 std::string RigExecOracleGoldenVisit(const std::string &, size_t,
-                                     const RigExecRigPose &,
+                                     const RigExecFrameReader &,
                                      const std::vector<RigExecGoldenValue> &,
                                      bool);
 bool RigExecOracleCompareGolden(const std::string &, const std::string &,

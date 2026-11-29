@@ -517,21 +517,23 @@ _VerifyOutputs(const rigExec::RigExecRigPose &native,
                const rigExec::RigExecRuntimeReader &reader,
                std::vector<std::string> *diffs)
 {
-    rigExec::RigExecRigPose runtime;
     std::string error;
-    if (!rigExec::RigExecProjectRuntimePose(reader, native.time, true, &runtime,
-                                            &error)) {
+    const rigExec::RigExecSharedFrame runtime =
+        rigExec::RigExecProjectRuntimeFrame(reader, native.time, true, &error);
+    if (!runtime) {
         _VerifyPush(diffs, error);
         return;
     }
+    const rigExec::RigExecPoseFrameReader expectedFrame(native);
     std::vector<rigExec::RigExecGoldenValue> expected, actual;
-    if (!rigExec::RigExecEncodeGoldenPose(native, &expected, &error) ||
-        !rigExec::RigExecEncodeGoldenPose(runtime, &actual, &error)) {
+    if (!rigExec::RigExecEncodeGoldenPose(expectedFrame, &expected, &error) ||
+        !rigExec::RigExecEncodeGoldenPose(*runtime, &actual, &error)) {
         _VerifyPush(diffs, error);
         return;
     }
-    const auto a = rigExec::RigExecGoldenVisit("verify", 0, native, expected);
-    const auto b = rigExec::RigExecGoldenVisit("verify", 0, runtime, actual);
+    const auto a =
+        rigExec::RigExecGoldenVisit("verify", 0, expectedFrame, expected);
+    const auto b = rigExec::RigExecGoldenVisit("verify", 0, *runtime, actual);
     if (!rigExec::RigExecCompareGolden(a, b, &error))
         _VerifyPush(diffs, error);
 }
@@ -1274,9 +1276,9 @@ RunGoldenProtocol(const UsdStageRefPtr &stage, const SdfPath &rigPath,
     const auto visit = [&](rigExec::RigExecRigEvaluator &source,
                            const std::string &leg, size_t ordinal,
                            UsdTimeCode time) {
-        rigExec::RigExecRigPose pose;
+        rigExec::RigExecSharedFrame frame;
         if (backend == "native")
-            pose = EvaluateChecked(source, time);
+            frame = rigExec::RigExecShareFrame(EvaluateChecked(source, time));
         else if (backend == "runtime") {
             std::string error;
             if (!runtimeReader) {
@@ -1328,8 +1330,10 @@ RunGoldenProtocol(const UsdStageRefPtr &stage, const SdfPath &rigPath,
                 }
             }
             const bool valid = runtimeReader->Execute(&error);
-            if (!valid || !rigExec::RigExecProjectRuntimePose(
-                              *runtimeReader, time, valid, &pose, &error)) {
+            if (valid)
+                frame = rigExec::RigExecProjectRuntimeFrame(
+                    *runtimeReader, time, valid, &error);
+            if (!frame) {
                 std::printf("golden runtime execute: %s\n", error.c_str());
                 return false;
             }
@@ -1375,19 +1379,19 @@ RunGoldenProtocol(const UsdStageRefPtr &stage, const SdfPath &rigPath,
                             rigExec::kRigExecFrozenPublishWeightFields;
             context.frozen = frozen.get();
             context.workspace = workspace.get();
-            pose = rigExec::RigExecEvaluateFrozen(
-                context, inputs, rigExec::RigExecMakeProductionStepRunner());
+            frame = rigExec::RigExecShareFrame(rigExec::RigExecEvaluateFrozen(
+                context, inputs, rigExec::RigExecMakeProductionStepRunner()));
         }
         std::vector<rigExec::RigExecGoldenValue> values;
         std::string error;
-        if (!rigExec::RigExecEncodeGoldenPose(pose, &values, &error)) {
+        if (!rigExec::RigExecEncodeGoldenPose(*frame, &values, &error)) {
             std::printf("golden: %s\n", error.c_str());
             return false;
         }
         bytes +=
-            rigExec::RigExecGoldenVisit(leg, ordinal, pose, values, compact);
+            rigExec::RigExecGoldenVisit(leg, ordinal, *frame, values, compact);
         ++visits;
-        if (!rigExec::RigExecPoseFrameReader(pose).IsValid()) {
+        if (!frame->IsValid()) {
             std::printf("golden: invalid visit %s[%zu]\n", leg.c_str(),
                         ordinal);
             return false;

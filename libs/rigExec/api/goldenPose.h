@@ -1,6 +1,7 @@
 #ifndef RIGEXEC_GOLDEN_POSE_H
 #define RIGEXEC_GOLDEN_POSE_H
 
+#include "rigExec/api/frameReader.h"
 #include "rigExec/api/rigEvaluator.h"
 #include <cstdint>
 #include <string>
@@ -22,7 +23,7 @@ bool RigExecEncodeGoldenValue(const VtValue &value, std::string *encoded,
 
 /// Encode published values and ordered diagnostics, excluding work counters.
 /// Unknown VtValue types fail rather than becoming a printable approximation.
-bool RigExecEncodeGoldenPose(const RigExecRigPose &pose,
+bool RigExecEncodeGoldenPose(const RigExecFrameReader &frame,
                              std::vector<RigExecGoldenValue> *values,
                              std::string *error = nullptr,
                              bool includeOracle = false);
@@ -35,7 +36,7 @@ std::string RigExecGoldenHex(uint64_t value);
 
 /// Write one explicit protocol visit, with no hidden warmup or benchmark.
 std::string RigExecGoldenVisit(const std::string &leg, size_t ordinal,
-                               const RigExecRigPose &pose,
+                               const RigExecFrameReader &frame,
                                const std::vector<RigExecGoldenValue> &values,
                                bool digestDomains = false);
 

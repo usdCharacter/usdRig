@@ -4,6 +4,7 @@
 // Passive, shared CURRENT/ORIGINAL observation. No numerical inputs or state
 // are changed here. In particular, actual refused pose/time remains intact.
 #include "rigExec/api/goldenPose.h"
+#include "rigExec/api/poseFrameReader.h"
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -204,15 +205,16 @@ public:
         auto &node = heldProgramGolden::Index().nodes.at(_id);
         if (!node.built || node.closed)
             heldProgramGolden::Fail("held Run before Build/after close");
+        const RigExecPoseFrameReader frame(pose);
         std::vector<RigExecGoldenValue> values;
         std::string error;
-        if (!RigExecEncodeGoldenPose(pose, &values, &error))
+        if (!RigExecEncodeGoldenPose(frame, &values, &error))
             heldProgramGolden::Fail(error);
         _bytes += "run " + std::to_string(node.runs) + " requested-time " +
                   heldProgramGolden::Time(requested) + " returned " +
                   (okay ? "1" : "0") + " bail " + RigExecGoldenEscape(bail) +
                   "\n";
-        _bytes += RigExecGoldenVisit("held-program", node.runs, pose, values,
+        _bytes += RigExecGoldenVisit("held-program", node.runs, frame, values,
                                      !heldProgramGolden::Index().raw);
         ++node.runs;
     }

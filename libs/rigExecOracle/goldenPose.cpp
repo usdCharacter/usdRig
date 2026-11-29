@@ -289,64 +289,72 @@ RigExecOracleGoldenEscape(const std::string &value)
 }
 
 bool
-RigExecOracleEncodeGoldenPose(const RigExecRigPose &pose,
+RigExecOracleEncodeGoldenPose(const RigExecFrameReader &frame,
                               std::vector<RigExecGoldenValue> *values,
                               std::string *error, bool includeOracle)
 {
+    using D = RigExecFrameDomain;
     if (!values) {
         if (error)
             *error = "null golden output";
         return false;
     }
     std::vector<RigExecGoldenValue> result;
-    result.push_back({"valid", "", pose.valid ? "1" : "0"});
-    const auto frames = [&](const auto &map, const char *domain) {
-        for (const auto &entry : map)
+    result.push_back({"valid", "", frame.IsValid() ? "1" : "0"});
+    const auto frames = [&](D domain, const char *name) {
+        for (size_t i = 0, n = frame.GetCount(domain); i < n; ++i)
+            result.push_back({name, frame.GetPath(domain, i).GetString(),
+                              FrameBits(frame.GetPointFrame(domain, i))});
+    };
+    const auto matrices = [&](D domain, const char *name) {
+        for (size_t i = 0, n = frame.GetCount(domain); i < n; ++i)
             result.push_back(
-                {domain, entry.first.GetString(), FrameBits(entry.second)});
+                {name, frame.GetPath(domain, i).GetString(),
+                 "matrix4d " + MatrixBits(frame.GetMatrix(domain, i))});
     };
-    const auto matrices = [&](const auto &map, const char *domain) {
-        for (const auto &entry : map)
-            result.push_back({domain, entry.first.GetString(),
-                              "matrix4d " + MatrixBits(entry.second)});
-    };
-    frames(pose.jointFramesBase, "jointFramesBase");
-    frames(pose.jointFramesFinal, "jointFramesFinal");
-    matrices(pose.jointMatricesFinal, "jointMatricesFinal");
-    frames(pose.controlFrames, "controlFrames");
-    matrices(pose.providerXforms, "providerXforms");
-    matrices(pose.providerBaseXforms, "providerBaseXforms");
-    for (const auto &entry : pose.solverFrames)
-        result.push_back(
-            {"solverFrames", entry.first.GetString(),
-             ArrayBits(entry.second, "frame", [](const RigExecPointFrame &v) {
-                 return FrameBits(v);
-             })});
-    const auto properties = [&](const auto &map, const char *domain) {
-        for (const auto &entry : map) {
+    frames(D::JointFrameBase, "jointFramesBase");
+    frames(D::JointFrameFinal, "jointFramesFinal");
+    matrices(D::JointMatrix, "jointMatricesFinal");
+    frames(D::ControlFrame, "controlFrames");
+    matrices(D::ProviderTransform, "providerXforms");
+    matrices(D::ProviderBaseTransform, "providerBaseXforms");
+    for (size_t i = 0, n = frame.GetCount(D::SolverFrames); i < n; ++i)
+        result.push_back({"solverFrames",
+                          frame.GetPath(D::SolverFrames, i).GetString(),
+                          ArrayBits(frame.GetSolverFrames(i), "frame",
+                                    [](const RigExecPointFrame &v) {
+                                        return FrameBits(v);
+                                    })});
+    const auto properties = [&](D domain, const char *name) {
+        for (size_t i = 0, n = frame.GetCount(domain); i < n; ++i) {
             std::string encoded;
-            if (!ValueBits(entry.second, &encoded, error))
+            const VtValue value = domain == D::MovedProperty
+                                      ? frame.GetMovedValue(i)
+                                      : frame.GetReferenceValue(i);
+            if (!ValueBits(value, &encoded, error))
                 return false;
-            result.push_back(
-                {domain, entry.first.GetString(), std::move(encoded)});
+            result.push_back({name, frame.GetPath(domain, i).GetString(),
+                              std::move(encoded)});
         }
         return true;
     };
-    if (!properties(pose.movedProperties, "movedProperties") ||
+    if (!properties(D::MovedProperty, "movedProperties") ||
         (includeOracle &&
-         !properties(pose.movedPropertiesCpu, "movedPropertiesCpu")))
+         !properties(D::ReferenceProperty, "movedPropertiesCpu")))
         return false;
-    for (const auto &entry : pose.weightFields) {
-        const auto &field = entry.second;
-        result.push_back({"weightFields", entry.first.GetString(),
-                          RigExecOracleGoldenEscape(field.target.GetString()) +
+    for (size_t i = 0, n = frame.GetCount(D::WeightField); i < n; ++i) {
+        result.push_back({"weightFields",
+                          frame.GetPath(D::WeightField, i).GetString(),
+                          RigExecOracleGoldenEscape(
+                              frame.GetWeightFieldTarget(i).GetString()) +
                               " " +
-                              ArrayBits(field.weights, "float",
+                              ArrayBits(frame.GetWeightFieldWeights(i), "float",
                                         [](float v) { return Bits(v); })});
     }
-    matrices(pose.weightFrames, "weightFrames");
+    matrices(D::WeightFrame, "weightFrames");
     size_t diagnosticIndex = 0;
-    for (const std::string &diagnostic : pose.diagnostics) {
+    for (size_t i = 0, n = frame.GetDiagnosticCount(); i < n; ++i) {
+        const std::string &diagnostic = frame.GetDiagnostic(i);
         if (IsRetiredWorkSummary(diagnostic))
             continue;
         result.push_back({"diagnostics", std::to_string(diagnosticIndex++),
@@ -358,16 +366,16 @@ RigExecOracleEncodeGoldenPose(const RigExecRigPose &pose,
 
 std::string
 RigExecOracleGoldenVisit(const std::string &leg, size_t ordinal,
-                         const RigExecRigPose &pose,
+                         const RigExecFrameReader &frame,
                          const std::vector<RigExecGoldenValue> &values,
                          bool digestDomains)
 {
+    const UsdTimeCode time = frame.GetTime();
     std::string result =
         "visit " + RigExecOracleGoldenEscape(leg) + " " +
         std::to_string(ordinal) + " time=" +
-        (pose.time.IsDefault()
-             ? "default"
-             : RigExecOracleGoldenDouble(pose.time.GetValue())) +
+        (time.IsDefault() ? "default"
+                          : RigExecOracleGoldenDouble(time.GetValue())) +
         "\n";
     std::map<std::string, std::pair<size_t, std::string>> domains;
     for (const auto &value : values) {

@@ -1,5 +1,6 @@
 #include "rigExec/api/goldenPose.h"
 #include "rigExec/api/goldenSuite.h"
+#include "rigExec/api/poseFrameReader.h"
 #if defined(RIGEXEC_EXPLICIT_ORACLE_REGISTRATION) ||                           \
     defined(RIGEXEC_TEST_ORACLE_RECOVERY)
 #include "rigExecOracle/registerOracle.h"
@@ -72,9 +73,10 @@ CheckGolden(bool available)
     CHECK(!result && Missing(error) && encoded == "untouched");
     CHECK(!RigExecEncodeGoldenValue(VtValue(1.0), &encoded));
     RigExecRigPose pose;
+    const RigExecPoseFrameReader frame(pose);
     std::vector<RigExecGoldenValue> values{{"keep", "key", "value"}};
     error.clear();
-    CHECK(!RigExecEncodeGoldenPose(pose, &values, &error) && Missing(error));
+    CHECK(!RigExecEncodeGoldenPose(frame, &values, &error) && Missing(error));
     CHECK(values.size() == 1 && values[0].domain == "keep");
     error.clear();
     CHECK(!RigExecCompareGolden("same", "same", &error) && Missing(error));
@@ -83,7 +85,8 @@ CheckGolden(bool available)
     CHECK(ThrowsMissing([] { RigExecGoldenEscape("value"); }));
     CHECK(ThrowsMissing([] { RigExecGoldenDigest("value"); }));
     CHECK(ThrowsMissing([] { RigExecGoldenHex(1); }));
-    CHECK(ThrowsMissing([&] { RigExecGoldenVisit("visit", 0, pose, values); }));
+    CHECK(
+        ThrowsMissing([&] { RigExecGoldenVisit("visit", 0, frame, values); }));
     return true;
 }
 

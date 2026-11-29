@@ -34,7 +34,7 @@ struct RigExecOracleHooks {
     void (*finalizeGolden)() = nullptr;
     bool (*encodeValue)(const VtValue &, std::string *,
                         std::string *) = nullptr;
-    bool (*encodePose)(const RigExecRigPose &,
+    bool (*encodePose)(const RigExecFrameReader &,
                        std::vector<RigExecGoldenValue> *, std::string *,
                        bool) = nullptr;
     std::string (*goldenDouble)(double) = nullptr;
@@ -42,7 +42,7 @@ struct RigExecOracleHooks {
     uint64_t (*goldenDigest)(const std::string &) = nullptr;
     std::string (*goldenHex)(uint64_t) = nullptr;
     std::string (*goldenVisit)(const std::string &, size_t,
-                               const RigExecRigPose &,
+                               const RigExecFrameReader &,
                                const std::vector<RigExecGoldenValue> &,
                                bool) = nullptr;
     bool (*compareGolden)(const std::string &, const std::string &,

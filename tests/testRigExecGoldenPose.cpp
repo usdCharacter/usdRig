@@ -1,4 +1,5 @@
 #include "rigExec/api/goldenPose.h"
+#include "rigExec/api/poseFrameReader.h"
 #include "pxr/base/vt/array.h"
 
 #include <cmath>
@@ -31,11 +32,12 @@ Encode(const RigExecRigPose &pose, std::string *text, bool compact = false)
 {
     std::vector<RigExecGoldenValue> values;
     std::string error;
-    if (!RigExecEncodeGoldenPose(pose, &values, &error)) {
+    const RigExecPoseFrameReader frame(pose);
+    if (!RigExecEncodeGoldenPose(frame, &values, &error)) {
         std::cerr << error << '\n';
         return false;
     }
-    *text = RigExecGoldenVisit("first", 0, pose, values, compact);
+    *text = RigExecGoldenVisit("first", 0, frame, values, compact);
     return true;
 }
 } // namespace
@@ -124,7 +126,8 @@ main()
     pose.movedProperties[SdfPath("/Rig/Unsupported.value")] =
         VtValue(VtStringArray{"value"});
     std::vector<RigExecGoldenValue> values;
-    CHECK(!RigExecEncodeGoldenPose(pose, &values, &error));
+    CHECK(!RigExecEncodeGoldenPose(RigExecPoseFrameReader(pose), &values,
+                                   &error));
     CHECK(error.find("unsupported golden value type") != std::string::npos);
     CHECK(RigExecCompareGolden("same\n", "same\n"));
     CHECK(!RigExecCompareGolden("prefix", "prefix\n", &error));

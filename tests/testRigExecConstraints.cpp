@@ -7,6 +7,7 @@
 #include "rigExecStoredSolve.h"
 #include "rigExec/api/frozenContext.h"
 #include "rigExecSampler/runtimePoseProjection.h"
+#include "rigExec/api/poseFrameReader.h"
 #include "rigExecRuntime/stageArrayInputs.h"
 
 #include "rigExec/api/rigEvaluator.h"
@@ -4733,13 +4734,14 @@ TestSingleChainIkPreserveOrientationBaked()
             std::printf("preserve orientation: %s\n", error.c_str());
             continue;
         }
-        RigExecRigPose runtime;
-        CHECK(RigExecProjectRuntimePose(player.Reader(), UsdTimeCode(1), true,
-                                        &runtime, &error));
+        const RigExecSharedFrame runtime = RigExecProjectRuntimeFrame(
+            player.Reader(), UsdTimeCode(1), true, &error);
+        CHECK(runtime);
         int failures = 0;
-        rigExecTest::CompareEveryMap(
-            &failures, preserve ? "preserve runtime" : "aimX runtime", native,
-            runtime);
+        if (runtime)
+            rigExecTest::CompareEveryMap(
+                &failures, preserve ? "preserve runtime" : "aimX runtime",
+                RigExecPoseFrameReader(native), *runtime);
         CHECK(failures == 0);
     }
     // The two modes orient the mid joint differently.
@@ -4919,11 +4921,13 @@ struct ConstraintsSourcePlayback {
             std::printf("source playback: %s\n", error.c_str());
             return;
         }
-        RigExecRigPose runtime;
-        CHECK(RigExecProjectRuntimePose(player.Reader(), time, true, &runtime,
-                                        &error));
-        rigExecTest::CompareEveryMap(&failures, "source runtime", native,
-                                     runtime);
+        const RigExecSharedFrame runtime =
+            RigExecProjectRuntimeFrame(player.Reader(), time, true, &error);
+        CHECK(runtime);
+        if (runtime)
+            rigExecTest::CompareEveryMap(&failures, "source runtime",
+                                         RigExecPoseFrameReader(native),
+                                         *runtime);
         if (held)
             CHECK(player->GetLastRunTraceForTesting().empty());
         stage->GetRootLayer()->ExportToString(&after);
@@ -5279,13 +5283,15 @@ TestDirectStaticNumericSources()
     playback.player->ResetInputs();
     std::string resetError;
     CHECK(playback.player->Execute(&resetError));
-    RigExecRigPose resetPose;
-    CHECK(RigExecProjectRuntimePose(playback.player.Reader(), UsdTimeCode(1),
-                                    true, &resetPose, &resetError));
-    const auto resetTarget = resetPose.jointFramesFinal.find(target.GetPath());
-    CHECK(resetTarget != resetPose.jointFramesFinal.end());
-    if (resetTarget != resetPose.jointFramesFinal.end())
-        CHECK(Near(resetTarget->second.Origin(), GfVec3d(3, 0, 0)));
+    const RigExecSharedFrame resetFrame = RigExecProjectRuntimeFrame(
+        playback.player.Reader(), UsdTimeCode(1), true, &resetError);
+    RigExecPointFrame resetTarget;
+    CHECK(resetFrame &&
+          resetFrame->FindPointFrame(RigExecFrameDomain::JointFrameFinal,
+                                     target.GetPath(), &resetTarget));
+    if (resetFrame &&
+        resetFrame->Has(RigExecFrameDomain::JointFrameFinal, target.GetPath()))
+        CHECK(Near(resetTarget.Origin(), GfVec3d(3, 0, 0)));
     playback.Check(evaluator, stage, target.GetPath(), 1, true);
     rest.Set(2.0);
     check(3, true);
@@ -5333,12 +5339,13 @@ TestDirectStaticNumericSources()
     CHECK(defaultSampler.Apply(UsdTimeCode::Default(), &sampled.player.Reader(),
                                &defaultError));
     CHECK(sampled.player->Execute(&defaultError));
-    RigExecRigPose defaultRuntime;
-    CHECK(RigExecProjectRuntimePose(sampled.player.Reader(),
-                                    UsdTimeCode::Default(), true,
-                                    &defaultRuntime, &defaultError));
-    rigExecTest::CompareEveryMap(&failures, "Default runtime source", defaults,
-                                 defaultRuntime);
+    const RigExecSharedFrame defaultRuntime = RigExecProjectRuntimeFrame(
+        sampled.player.Reader(), UsdTimeCode::Default(), true, &defaultError);
+    CHECK(defaultRuntime);
+    if (defaultRuntime)
+        rigExecTest::CompareEveryMap(&failures, "Default runtime source",
+                                     RigExecPoseFrameReader(defaults),
+                                     *defaultRuntime);
 }
 
 static void
@@ -5407,11 +5414,12 @@ TestDirectStaticRotationSignSource()
     playback.player->ResetInputs();
     std::string error;
     CHECK(playback.player->Execute(&error));
-    RigExecRigPose reset;
-    CHECK(RigExecProjectRuntimePose(playback.player.Reader(), UsdTimeCode(1),
-                                    true, &reset, &error));
-    rigExecTest::CompareEveryMap(&failures, "canonical sign reset", canonical,
-                                 reset);
+    const RigExecSharedFrame reset = RigExecProjectRuntimeFrame(
+        playback.player.Reader(), UsdTimeCode(1), true, &error);
+    CHECK(reset);
+    if (reset)
+        rigExecTest::CompareEveryMap(&failures, "canonical sign reset",
+                                     RigExecPoseFrameReader(canonical), *reset);
     playback.Check(evaluator, stage, target.GetPath(), -2, true);
     CHECK(sign.Set(GfVec3d(1, 1, -1)));
     check(2, true);
@@ -5829,14 +5837,18 @@ EvaluateEveryEvaluator(const UsdStageRefPtr &stage, const SdfPath &rig,
                                        RigExecMakeProductionStepRunner());
     std::vector<uint8_t> bytes;
     RigExecTestPlayer player;
-    if (!RigExecTestBakeAt(evaluator, time, &bytes, &error) ||
-        !player.Open(bytes, stage, &error) || !player.Play(time, &error) ||
-        !RigExecProjectRuntimePose(player.Reader(), UsdTimeCode(time), true,
-                                   &out.runtime, &error)) {
+    RigExecSharedFrame runtime;
+    if (RigExecTestBakeAt(evaluator, time, &bytes, &error) &&
+        player.Open(bytes, stage, &error) && player.Play(time, &error))
+        runtime = RigExecProjectRuntimeFrame(player.Reader(), UsdTimeCode(time),
+                                             true, &error);
+    if (!runtime) {
         std::printf("FAIL every evaluator: runtime: %s\n", error.c_str());
         ++failures;
         return out;
     }
+    out.runtime =
+        static_cast<const RigExecPoseFrameReader &>(*runtime).GetPose();
     out.ok = true;
     return out;
 }

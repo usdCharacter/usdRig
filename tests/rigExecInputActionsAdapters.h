@@ -3,6 +3,7 @@
 
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/api/goldenPose.h"
+#include "rigExec/api/poseFrameReader.h"
 #include "rigExec/internal/inputReplay.h"
 #include "rigExec/api/rigEvaluator.h"
 #include <cstdio>
@@ -36,11 +37,16 @@ RigExecInputActionsRunProgram(rigExec::RigExecBakedProgram &program,
     const auto native = owner.Evaluate(time);
     std::vector<rigExec::RigExecGoldenValue> programValues, nativeValues;
     std::string error;
+    const rigExec::RigExecRigPose empty;
+    const rigExec::RigExecPoseFrameReader programFrame(pose ? *pose : empty);
+    const rigExec::RigExecPoseFrameReader nativeFrame(native);
     if (!pose || !native.valid ||
-        !rigExec::RigExecEncodeGoldenPose(*pose, &programValues, &error) ||
-        !rigExec::RigExecEncodeGoldenPose(native, &nativeValues, &error) ||
-        rigExec::RigExecGoldenVisit("equivalent", 0, *pose, programValues) !=
-            rigExec::RigExecGoldenVisit("equivalent", 0, native,
+        !rigExec::RigExecEncodeGoldenPose(programFrame, &programValues,
+                                          &error) ||
+        !rigExec::RigExecEncodeGoldenPose(nativeFrame, &nativeValues, &error) ||
+        rigExec::RigExecGoldenVisit("equivalent", 0, programFrame,
+                                    programValues) !=
+            rigExec::RigExecGoldenVisit("equivalent", 0, nativeFrame,
                                         nativeValues)) {
         std::fprintf(stderr,
                      "direct program/native input-adapter comparison failed "

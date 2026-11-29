@@ -99,12 +99,13 @@ RigExecEncodeGoldenValue(const VtValue &value, std::string *encoded,
 }
 
 bool
-RigExecEncodeGoldenPose(const RigExecRigPose &pose,
+RigExecEncodeGoldenPose(const RigExecFrameReader &frame,
                         std::vector<RigExecGoldenValue> *values,
                         std::string *error, bool includeOracle)
 {
     const auto encode = RigExecOracleInstalledHooks().encodePose;
-    return encode ? encode(pose, values, error, includeOracle) : Missing(error);
+    return encode ? encode(frame, values, error, includeOracle)
+                  : Missing(error);
 }
 
 std::string
@@ -136,12 +137,12 @@ RigExecGoldenHex(uint64_t value)
 
 std::string
 RigExecGoldenVisit(const std::string &leg, size_t ordinal,
-                   const RigExecRigPose &pose,
+                   const RigExecFrameReader &frame,
                    const std::vector<RigExecGoldenValue> &values,
                    bool digestDomains)
 {
     return Hook(RigExecOracleInstalledHooks().goldenVisit,
-                "golden pose")(leg, ordinal, pose, values, digestDomains);
+                "golden pose")(leg, ordinal, frame, values, digestDomains);
 }
 
 bool

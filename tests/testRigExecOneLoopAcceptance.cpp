@@ -1068,13 +1068,15 @@ TestSetAsideRigPlaysFromItsBake(const std::string &fixturesDir,
         CHECK(live.valid);
         rigExecTest::ComparePose(&failures, std::string("frozen ") + what, live,
                                  EvaluateFrozen(E, time));
-        RigExecRigPose played;
         const bool ran = RigExecTestDrive(reader.get(), &sampler, time, &error);
         CHECK(ran);
-        CHECK(RigExecProjectRuntimePose(*reader, UsdTimeCode(time), ran,
-                                        &played, &error));
-        rigExecTest::CompareEveryMap(&failures, std::string("played ") + what,
-                                     live, played);
+        const RigExecSharedFrame played =
+            RigExecProjectRuntimeFrame(*reader, UsdTimeCode(time), ran, &error);
+        CHECK(played);
+        if (played)
+            rigExecTest::CompareEveryMap(&failures,
+                                         std::string("played ") + what,
+                                         RigExecPoseFrameReader(live), *played);
         const auto found = live.movedProperties.find(normals);
         return found == live.movedProperties.end()
                    ? VtVec3fArray()

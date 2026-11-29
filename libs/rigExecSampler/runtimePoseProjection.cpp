@@ -1,4 +1,5 @@
 #include "runtimePoseProjection.h"
+#include "rigExec/api/poseFrameReader.h"
 #include "rigExecSchema/schemaNames.h"
 #include "pxr/base/vt/array.h"
 #include "pxr/base/vt/types.h"
@@ -39,15 +40,10 @@ Add(Map *map, const std::string &path, Value &&value, std::string *error)
 }
 } // namespace
 
-bool
-RigExecProjectRuntimePose(const RigExecRuntimeReader &reader, UsdTimeCode time,
-                          bool valid, RigExecRigPose *pose, std::string *error)
+RigExecSharedFrame
+RigExecProjectRuntimeFrame(const RigExecRuntimeReader &reader, UsdTimeCode time,
+                           bool valid, std::string *error)
 {
-    if (!pose) {
-        if (error)
-            *error = "null runtime pose output";
-        return false;
-    }
     RigExecRigPose result;
     result.time = time;
     result.valid = valid;
@@ -57,23 +53,23 @@ RigExecProjectRuntimePose(const RigExecRuntimeReader &reader, UsdTimeCode time,
                      Frame(provider.base), error) ||
                 !Add(&result.jointFramesFinal, provider.path,
                      Frame(provider.final), error))
-                return false;
+                return nullptr;
         }
         if (provider.publicationRole & 2)
             if (!Add(&result.controlFrames, provider.path,
                      Frame(provider.final), error))
-                return false;
+                return nullptr;
     }
     for (const auto &joint : reader.GetJointMatrices())
         if (!Add(&result.jointMatricesFinal, joint.path, Matrix(joint.matrix),
                  error))
-            return false;
+            return nullptr;
     for (const auto &provider : reader.GetProviderXforms()) {
         if (!Add(&result.providerXforms, provider.path, Matrix(provider.matrix),
                  error) ||
             !Add(&result.providerBaseXforms, provider.path,
                  Matrix(provider.base), error))
-            return false;
+            return nullptr;
     }
     for (const auto &solver : reader.GetSolverFramePublications()) {
         std::vector<RigExecPointFrame> frames;
@@ -81,7 +77,7 @@ RigExecProjectRuntimePose(const RigExecRuntimeReader &reader, UsdTimeCode time,
         for (const auto &frame : solver.frames)
             frames.push_back(Frame(frame));
         if (!Add(&result.solverFrames, solver.path, std::move(frames), error))
-            return false;
+            return nullptr;
     }
     for (const auto &property : reader.GetPropertyValues()) {
         VtValue value;
@@ -103,11 +99,11 @@ RigExecProjectRuntimePose(const RigExecRuntimeReader &reader, UsdTimeCode time,
         default:
             if (error)
                 *error = "unknown runtime property type";
-            return false;
+            return nullptr;
         }
         if (!Add(&result.movedProperties, property.path, std::move(value),
                  error))
-            return false;
+            return nullptr;
     }
     for (const auto &property : reader.GetPoints()) {
         VtVec3fArray points(property.points.size());
@@ -116,12 +112,12 @@ RigExecProjectRuntimePose(const RigExecRuntimeReader &reader, UsdTimeCode time,
                 points[index][axis] = property.points[index][axis];
         if (!Add(&result.movedProperties, property.path,
                  VtValue(std::move(points)), error))
-            return false;
+            return nullptr;
     }
     for (const auto &property : reader.GetMatrixPrimvars())
         if (!Add(&result.movedProperties, property.path,
                  VtValue(Matrix(property.matrix)), error))
-            return false;
+            return nullptr;
     for (const auto &match : reader.GetIkFkMatches()) {
         if (!Add(&result.movedProperties,
                  match.path + "." + SchemaAttrText::outputsIkValues,
@@ -133,7 +129,7 @@ RigExecProjectRuntimePose(const RigExecRuntimeReader &reader, UsdTimeCode time,
                  VtValue(VtDoubleArray(match.fkValues.begin(),
                                        match.fkValues.end())),
                  error))
-            return false;
+            return nullptr;
     }
     for (const auto &match : reader.GetSpaceMatches()) {
         if (!Add(&result.movedProperties,
@@ -141,7 +137,7 @@ RigExecProjectRuntimePose(const RigExecRuntimeReader &reader, UsdTimeCode time,
                  VtValue(
                      VtDoubleArray(match.values.begin(), match.values.end())),
                  error))
-            return false;
+            return nullptr;
     }
     for (const auto &field : reader.GetWeightFields()) {
         RigExecResolvedWeightField value;
@@ -150,14 +146,13 @@ RigExecProjectRuntimePose(const RigExecRuntimeReader &reader, UsdTimeCode time,
         std::copy(field.weights.begin(), field.weights.end(),
                   value.weights.begin());
         if (!Add(&result.weightFields, field.path, std::move(value), error))
-            return false;
+            return nullptr;
     }
     for (const auto &field : reader.GetWeightFrames())
         if (!Add(&result.weightFrames, field.path, Matrix(field.matrix), error))
-            return false;
+            return nullptr;
     result.diagnostics = reader.GetDiagnostics();
     result.executedOpCount = size_t(reader.GetCounters().executedOpCount);
-    *pose = std::move(result);
-    return true;
+    return RigExecShareFrame(std::move(result));
 }
 } // namespace rigExec
