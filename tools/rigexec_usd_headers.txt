@@ -14,6 +14,7 @@ rigExec/api/moverRegistry.h
 rigExec/api/poseFrameReader.h
 rigExec/api/programView.h
 rigExec/api/rigEvaluator.h
+rigExec/api/rigEvaluatorHostInputs.h
 rigExec/api/sceneDispatch.h
 rigExec/api/types.h
 rigExec/internal/gpuDeformTranslation.h

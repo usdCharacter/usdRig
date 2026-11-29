@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <set>
+#include <string_view>
 
 namespace rigExec {
 
@@ -417,6 +418,237 @@ std::string
 RigExecRuntimeReader::GetTokenText(uint32_t token) const
 {
     return _program->TextOrEmpty(token);
+}
+
+static_assert(uint8_t(RigExecHostValueKind::Vec3i) ==
+                      uint8_t(RrInputTag::Vec3i) &&
+                  uint8_t(RigExecHostValueKind::BoolArray) ==
+                      uint8_t(RrInputTag::BoolArray) &&
+                  uint8_t(RigExecHostValueKind::Token) ==
+                      uint8_t(RrInputTag::Token),
+              "host value kinds number as the file's input tags");
+
+const RigExecRuntimeReader::_HostInputs &
+RigExecRuntimeReader::_GetHostInputs() const
+{
+    if (_hostInputs)
+        return *_hostInputs;
+    auto table = std::make_unique<_HostInputs>();
+    const RrInputState &state = _program->inputState;
+    const auto &inputs = state.file->inputs;
+    std::vector<char> providerFed(inputs.size(), 0);
+    for (const auto &info :
+         RigExecRuntimeStageArrayInputs::EnumerateProviderValues(*this))
+        providerFed[info.slot] = 1;
+    const auto describe = [&](size_t slot) {
+        RigExecHostInputInfo info;
+        info.name = _program->TextOrEmpty(inputs[slot].name());
+        info.kind = RigExecHostValueKind(uint8_t(inputs[slot].type()));
+        info.animated = (inputs[slot].flags() &
+                         uint8_t(RigExecWireInputSlotFlags::Animated)) != 0;
+        const bool array = RigExecHostValueKindIsArray(info.kind);
+        info.fed = (!array && slot < state.inputInfo.size() && info.animated) ||
+                   providerFed[slot] ||
+                   RigExecRuntimeStageArrayInputs::CanSample(*this, slot) ||
+                   RigExecRuntimeStageArrayInputs::CanSampleToken(*this, slot);
+        info.tellsBlocked =
+            RigExecRuntimeStageArrayInputs::CanSampleProviderValue(*this, slot);
+        return info;
+    };
+    for (size_t slot = 0; slot < inputs.size(); ++slot) {
+        RigExecHostInputInfo info = describe(slot);
+        if (slot >= state.inputInfo.size() && !info.fed)
+            continue;
+        table->infos.push_back(std::move(info));
+        table->slots.push_back(slot);
+    }
+    _hostInputs = std::move(table);
+    return *_hostInputs;
+}
+
+size_t
+RigExecRuntimeReader::GetHostInputCount() const
+{
+    return _GetHostInputs().infos.size();
+}
+
+const RigExecHostInputInfo &
+RigExecRuntimeReader::GetHostInputInfo(size_t input) const
+{
+    const auto &infos = _GetHostInputs().infos;
+    return input < infos.size() ? infos[input] : _noHostInput;
+}
+
+bool
+RigExecRuntimeReader::FindHostInput(std::string_view name, size_t *input) const
+{
+    const auto &infos = _GetHostInputs().infos;
+    for (size_t i = 0; i < infos.size(); ++i) {
+        if (infos[i].name == name) {
+            if (input)
+                *input = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool
+RigExecRuntimeReader::GetHostInputsTime(double *time) const
+{
+    if (time)
+        *time = GetBakeTime();
+    return true;
+}
+
+namespace {
+
+bool
+_HostFail(std::string *error, std::string why)
+{
+    if (error)
+        *error = std::move(why);
+    return false;
+}
+
+void
+_HostScalar(const RigExecHostValue &value, RrInputValue *out)
+{
+    const auto *d = static_cast<const double *>(value.data);
+    const auto *f = static_cast<const float *>(value.data);
+    const auto *i = static_cast<const int32_t *>(value.data);
+    out->tag = RrInputTag(uint8_t(value.kind));
+    switch (value.kind) {
+    case RigExecHostValueKind::Double:
+        out->f64 = d[0];
+        break;
+    case RigExecHostValueKind::Float:
+        out->f32 = f[0];
+        break;
+    case RigExecHostValueKind::Bool:
+        out->boolean = *static_cast<const uint8_t *>(value.data) != 0;
+        break;
+    case RigExecHostValueKind::Int:
+        out->i32 = i[0];
+        break;
+    case RigExecHostValueKind::Matrix4d:
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c)
+                out->matrix[r][c] = d[r * 4 + c];
+        break;
+    case RigExecHostValueKind::Vec3d:
+        out->vec = RrVec3d(d[0], d[1], d[2]);
+        break;
+    case RigExecHostValueKind::Vec3f:
+        out->vec3f = RrVec3f(f[0], f[1], f[2]);
+        break;
+    case RigExecHostValueKind::Vec3i:
+        out->vec3i = RrVec3i(i[0], i[1], i[2]);
+        break;
+    default:
+        break;
+    }
+}
+
+} // namespace
+
+bool
+RigExecRuntimeReader::SetHostInput(size_t input, const RigExecHostValue &value,
+                                   std::string *error)
+{
+    const _HostInputs &table = _GetHostInputs();
+    if (input >= table.infos.size())
+        return _HostFail(error, "no host input " + std::to_string(input));
+    const RigExecHostInputInfo &info = table.infos[input];
+    const size_t slot = table.slots[input];
+    if (value.kind != info.kind)
+        return _HostFail(
+            error, info.name + ": a " + RigExecHostValueKindName(value.kind) +
+                       " value for a " + RigExecHostValueKindName(info.kind) +
+                       " input");
+    const bool array = RigExecHostValueKindIsArray(info.kind);
+    if (!value.data && (!array || value.count > 0))
+        return _HostFail(error, info.name + ": the value has no data");
+    using Stage = RigExecRuntimeStageArrayInputs;
+    bool set = false;
+    if (info.kind == RigExecHostValueKind::Token) {
+        const std::string text(
+            *static_cast<const std::string_view *>(value.data));
+        set = Stage::CanSampleToken(*this, slot)
+                  ? Stage::SetTokenSample(*this, slot, text, error)
+                  : SetInputToken(info.name, text, error);
+    } else if (info.kind == RigExecHostValueKind::TokenArray) {
+        if (!Stage::CanSample(*this, slot))
+            return _HostFail(error, info.name +
+                                        ": only a stage sample sets a token[]");
+        const auto *views = static_cast<const std::string_view *>(value.data);
+        std::vector<std::string> texts(views, views + value.count);
+        set = Stage::SetTokenArraySample(*this, slot, texts, error);
+    } else if (array) {
+        const RigExecRuntimeArray elements{RrInputTag(uint8_t(info.kind)),
+                                           value.data, value.count};
+        set = Stage::CanSample(*this, slot)
+                  ? Stage::SetSample(*this, slot, elements, error)
+                  : SetInputArrayAt(slot, elements, error);
+    } else {
+        RrInputValue held = _noValue;
+        _HostScalar(value, &held);
+        set = Stage::CanSampleProviderValue(*this, slot)
+                  ? Stage::SetScalarSample(*this, slot, held, error)
+                  : SetSampledInputAt(slot, held, error);
+    }
+    if (set && info.tellsBlocked)
+        return Stage::SetSampleBlocked(*this, slot, false, error);
+    return set;
+}
+
+bool
+RigExecRuntimeReader::ClearHostInput(size_t input, bool blocked,
+                                     std::string *error)
+{
+    const _HostInputs &table = _GetHostInputs();
+    if (input >= table.infos.size())
+        return _HostFail(error, "no host input " + std::to_string(input));
+    const RigExecHostInputInfo &info = table.infos[input];
+    const size_t slot = table.slots[input];
+    using Stage = RigExecRuntimeStageArrayInputs;
+    bool cleared = false;
+    if (info.kind == RigExecHostValueKind::Token &&
+        Stage::CanSampleToken(*this, slot)) {
+        cleared = Stage::ClearTokenSample(*this, slot, error);
+    } else if (RigExecHostValueKindIsArray(info.kind)) {
+        if (!Stage::CanSample(*this, slot))
+            return ResetHostInput(input, error);
+        cleared = Stage::ClearSample(*this, slot, error);
+    } else {
+        cleared = Stage::CanSampleProviderValue(*this, slot)
+                      ? Stage::ClearScalarSample(*this, slot, error)
+                      : ClearInputAt(slot, error);
+    }
+    if (cleared && info.tellsBlocked)
+        return Stage::SetSampleBlocked(*this, slot, blocked, error);
+    return cleared;
+}
+
+bool
+RigExecRuntimeReader::ResetHostInput(size_t input, std::string *error)
+{
+    const _HostInputs &table = _GetHostInputs();
+    if (input >= table.infos.size())
+        return _HostFail(error, "no host input " + std::to_string(input));
+    if (table.slots[input] >= GetInputCount())
+        return _HostFail(error, table.infos[input].name +
+                                    ": a stage-fed input keeps no default "
+                                    "to restore");
+    RrInputsReset(_program.get(), table.slots[input]);
+    return true;
+}
+
+void
+RigExecRuntimeReader::CommitHostInputs(bool timeMoved)
+{
+    if (timeMoved)
+        TouchAnimatedInputs();
 }
 
 std::string

@@ -331,8 +331,8 @@ RigExecBakedPlayback::_LiftUpstream(const _UpstreamKey &key, UsdTimeCode time,
         return _reader->ResetInput(key.name, error);
     }
     return _sampler->DidSampleInput(key.index) ||
-           RigExecSampleInputAt(key.attribute, key.index, key.name, key.tag,
-                                time, _reader.get(), error);
+           RigExecSampleInputAt(key.attribute, key.index, time, _reader.get(),
+                                error);
 }
 
 bool

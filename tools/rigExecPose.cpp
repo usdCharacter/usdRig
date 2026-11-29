@@ -1310,8 +1310,7 @@ RunGoldenProtocol(const UsdStageRefPtr &stage, const SdfPath &rigPath,
                 const auto upstream = runtimeUpstream.find(path);
                 if (upstream == runtimeUpstream.end()) {
                     if (!rigExec::RigExecSampleInputAt(
-                            stage->GetAttributeAtPath(path), index,
-                            path.GetString(), info.type, time,
+                            stage->GetAttributeAtPath(path), index, time,
                             runtimeReader.get(), &error)) {
                         std::printf("golden runtime restore: %s\n",
                                     error.c_str());

@@ -23,6 +23,7 @@
 #ifndef RIGEXEC_RUNTIME_H
 #define RIGEXEC_RUNTIME_H
 
+#include "rigExec/api/hostInputs.h"
 #include "rigExec/api/registry.h"
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecRuntime/values.h"
@@ -239,9 +240,9 @@ struct RigExecRuntimeCounters {
 // getters publish its outputs. A fresh reader executes its defaults, which
 // reproduce the rig at the bake time. Any failure returns false with a
 // reason; the reader keeps its last good state.
-class RigExecRuntimeReader {
+class RigExecRuntimeReader : public RigExecHostInputs {
 public:
-    ~RigExecRuntimeReader();
+    ~RigExecRuntimeReader() override;
 
     RigExecRuntimeReader(const RigExecRuntimeReader &) = delete;
     RigExecRuntimeReader &operator=(const RigExecRuntimeReader &) = delete;
@@ -355,6 +356,25 @@ public:
     // The text of Token value \p token: a token the file holds, or text
     // SetInputToken interned; empty for an unknown id.
     std::string GetTokenText(uint32_t token) const;
+
+    // Host inputs (rigExec/api/hostInputs.h): the listed inputs, at their
+    // GetInputInfo index, then the file's other inputs a stage source feeds
+    // (sampled arrays, tokens and provider values). A set is the stage's
+    // value at the sampled time (SetSampledInputAt for a scalar, a sample of
+    // any count for a sampled array); an array input no stage sample feeds
+    // takes an authored set (SetInputArrayAt). The values hold at the bake
+    // time until a push; CommitHostInputs with the time moved is
+    // TouchAnimatedInputs.
+    size_t GetHostInputCount() const override;
+    const RigExecHostInputInfo &GetHostInputInfo(size_t input) const override;
+    bool FindHostInput(std::string_view name, size_t *input) const override;
+    bool GetHostInputsTime(double *time) const override;
+    bool SetHostInput(size_t input, const RigExecHostValue &value,
+                      std::string *error) override;
+    bool ClearHostInput(size_t input, bool blocked,
+                        std::string *error) override;
+    bool ResetHostInput(size_t input, std::string *error) override;
+    void CommitHostInputs(bool timeMoved) override;
 
     // Replays the cluster DAG over the inputs. False naming the first
     // failing step; until the next Execute that succeeds, every output
@@ -577,6 +597,16 @@ private:
     RigExecRuntimeReader();
     // GetInputReach, or GetAlwaysReach for index size_t(-1).
     bool _Reach(size_t index, RigExecRuntimeInputReach *reach) const;
+
+    // The host inputs, built at the first host call: each one's info and
+    // the file input slot it sets.
+    struct _HostInputs {
+        std::vector<RigExecHostInputInfo> infos;
+        std::vector<size_t> slots;
+    };
+    const _HostInputs &_GetHostInputs() const;
+    mutable std::unique_ptr<_HostInputs> _hostInputs;
+    RigExecHostInputInfo _noHostInput;
 
     std::unique_ptr<RrProgram> _program;
 

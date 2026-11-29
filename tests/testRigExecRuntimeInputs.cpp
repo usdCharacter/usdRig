@@ -30,6 +30,7 @@
 // provider inputs plays what one reading every input plays, and follows a
 // Default edit or new keys after NoteStageChanged.
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/rigEvaluatorHostInputs.h"
 #include "rigExecBake/bake.h"
 #include "rigExecBake/staticReport.h"
 #include "rigExecRuntime/runtime.h"
@@ -2205,12 +2206,13 @@ _TestStaticProviderInputsAreReadOnce(const UsdStageRefPtr &stage,
     skip.sampler.SetStaticInputSkip(true);
     unnoted.sampler.SetStaticInputSkip(true);
     // The bound inputs the file does not mark Animated: provider values
-    // read from their source, static at the bake.
+    // read from their source, static at the bake, by host input index.
     std::vector<RigExecStageArrayInputInfo> statics;
-    for (const RigExecStageArrayInputInfo &info :
+    for (RigExecStageArrayInputInfo info :
          RigExecRuntimeStageArrayInputs::EnumerateProviderValues(
              *skip.reader)) {
         if (!info.animated) {
+            CHECK(skip.reader->FindHostInput(info.name, &info.slot));
             statics.push_back(info);
         }
     }
@@ -2500,6 +2502,127 @@ _TestAPrunedBakeKeepsABlockedAnimatedAvar(const std::string &examples)
                 label.c_str(), lost, listedPruned.size() + lost, lostStatic);
 }
 
+// One host pushes an animated avar's value through the host input
+// interface into the native evaluator and into the binary: both play the
+// pushed value bit for bit at a time whose stage value differs. The binary
+// takes the rest of its inputs from the stage sampler, a source writing
+// through the same interface; the native evaluator feeds none, as it reads
+// its stage itself.
+static void
+_TestHostInputsFeedBothEvaluators(const std::string &examples)
+{
+    const UsdStageRefPtr stage = _Open(examples + "/biped/Biped_anim.usda");
+    if (!stage) {
+        return;
+    }
+    const SdfPath rig = _FindRig(stage);
+    UsdAttribute avar;
+    for (const UsdPrim &prim : stage->Traverse()) {
+        if (avar) {
+            break;
+        }
+        if (!prim.GetPath().HasPrefix(rig) ||
+            prim.GetTypeName() != TfToken("RigExecControl")) {
+            continue;
+        }
+        for (const UsdAttribute &attribute : prim.GetAttributes()) {
+            if (attribute.GetName().GetString().rfind("avars:", 0) == 0 &&
+                attribute.GetTypeName().GetType() == TfType::Find<double>() &&
+                attribute.ValueMightBeTimeVarying()) {
+                avar = attribute;
+                break;
+            }
+        }
+    }
+    CHECK(avar);
+    if (!avar) {
+        return;
+    }
+    const std::string label = "host inputs, " + avar.GetPath().GetString();
+    std::vector<uint8_t> bytes;
+    if (!_BakeArrays(label, stage, rig, 1.0, &bytes)) {
+        return;
+    }
+    std::string error;
+    std::unique_ptr<RigExecRuntimeReader> reader =
+        RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
+    CHECK(reader);
+    if (!reader) {
+        std::printf("%s: open: %s\n", label.c_str(), error.c_str());
+        return;
+    }
+    std::vector<RigExecHostInputInfo> listed;
+    for (size_t i = 0; i < reader->GetInputCount(); ++i) {
+        CHECK(reader->GetHostInputInfo(i).name == reader->GetInputInfo(i).name);
+        listed.push_back(reader->GetHostInputInfo(i));
+    }
+    // Its first Evaluate compiles, so its pose carries the compile
+    // warnings the bake recorded, as the reader's diagnostics do.
+    RigExecRigEvaluator evaluator(stage, rig);
+    RigExecRigEvaluatorHostInputs native(evaluator, listed);
+    for (size_t i = 0; i < native.GetHostInputCount(); ++i) {
+        CHECK(!native.GetHostInputInfo(i).fed);
+    }
+    double held = 0.0;
+    CHECK(!native.GetHostInputsTime(&held));
+    CHECK(reader->GetHostInputsTime(&held) && held == 1.0);
+
+    const double frame = 2.0;
+    double stageValue = 0.0;
+    CHECK(avar.Get(&stageValue, UsdTimeCode(frame)));
+    const double pushed = stageValue + 0.5;
+    const std::string name = avar.GetPath().GetString();
+    // The host: one push, whichever evaluator is behind the interface.
+    const auto push = [&](RigExecHostInputs &inputs) {
+        size_t input = 0;
+        std::string why;
+        const bool found = inputs.FindHostInput(name, &input);
+        const bool set =
+            found &&
+            inputs.SetHostInput(
+                input,
+                RigExecHostValue{RigExecHostValueKind::Double, &pushed, 1},
+                &why);
+        inputs.CommitHostInputs(false);
+        if (!set) {
+            std::printf("%s: push: %s\n", label.c_str(), why.c_str());
+        }
+        return set;
+    };
+    RigExecInputSampler sampler;
+    CHECK(sampler.Bind(stage, *reader, &error));
+    CHECK(sampler.GetWarnings().empty());
+    CHECK(sampler.Apply(UsdTimeCode(frame), reader.get(), &error));
+    CHECK(push(*reader));
+    CHECK(reader->Execute(&error));
+    CHECK(push(native));
+    const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(frame));
+    CHECK(pose.valid);
+    std::vector<std::string> diffs;
+    const bool same = RigExecCompareRuntimeRun(pose, *reader, &diffs);
+    for (const std::string &line : diffs) {
+        std::printf("%s: %s\n", label.c_str(), line.c_str());
+    }
+    CHECK(same);
+    RigExecRigEvaluator plain(stage, rig);
+    const RigExecRigPose unpushed = plain.Evaluate(UsdTimeCode(frame));
+    std::vector<std::string> ignored;
+    const bool moved = !RigExecCompareRuntimeRun(unpushed, *reader, &ignored);
+    CHECK(moved);
+    CHECK(evaluator.GetUpstreamInputPaths() ==
+          std::vector<SdfPath>{avar.GetPath()});
+    // A reset lifts the push: the native evaluator reads its stage again.
+    size_t input = 0;
+    CHECK(native.FindHostInput(name, &input) &&
+          native.ResetHostInput(input, &error));
+    native.CommitHostInputs(false);
+    CHECK(evaluator.GetUpstreamInputPaths().empty());
+    CHECK(!native.ClearHostInput(input, false, &error));
+    std::printf("%s at %g: pushed %g (stage %g) into both evaluators: %s, %s\n",
+                label.c_str(), frame, pushed, stageValue,
+                same ? "same" : "DIFFERENT", moved ? "moved" : "NOT moved");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2749,6 +2872,7 @@ main(int argc, char **argv)
         }
     }
     _TestAPrunedBakeKeepsABlockedAnimatedAvar(examples);
+    _TestHostInputsFeedBothEvaluators(examples);
     if (failures == 0) {
         std::printf("testRigExecRuntimeInputs: all tests passed\n");
         return 0;

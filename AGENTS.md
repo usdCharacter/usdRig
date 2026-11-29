@@ -97,8 +97,10 @@ starting its workflow, and keep this list current when adding or changing skills
   GLSL that the Storm ExtComputation shares. It links `rigExec` publicly and
   `garch` privately; imaging and the Python module link it privately. Its
   tests run the CPU path alone when no GPU device is available.
-- `libs/rigExecSampler`: copies stage values into runtime inputs. This is
-  the USD boundary in front of playback.
+- `libs/rigExecSampler`: copies stage values into host inputs
+  (`rigExec/api/hostInputs.h`, the USD-free push interface the runtime
+  reader and the native adapter `rigEvaluatorHostInputs.h` implement).
+  This is the USD boundary in front of playback.
 - `libs/rigExecPlayback`: the background scheduler that warms the frame
   cache: its worker threads, the warm-job queue, the generation and per-time
   fences, and the publish fence (`RigExecPublishFence`). Built as

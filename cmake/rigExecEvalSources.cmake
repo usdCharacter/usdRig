@@ -44,6 +44,7 @@ add_library(rigExecEval OBJECT
     libs/rigExec/internal/movers/pathOperation.cpp
     libs/rigExec/internal/rigEvaluatorGeometry.cpp
     libs/rigExec/internal/rigEvaluatorInputs.cpp
+    libs/rigExec/internal/rigEvaluatorHostInputs.cpp
     libs/rigExec/internal/rigEvaluatorPose.cpp
     libs/rigExec/internal/rigEvaluatorProperties.cpp
     libs/rigExec/internal/rigEvaluatorWindows.cpp
