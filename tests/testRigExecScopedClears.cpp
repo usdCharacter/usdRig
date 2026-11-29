@@ -36,6 +36,8 @@
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
 
+#include "rigExecFrameRead.h"
+
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -45,6 +47,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -156,8 +159,8 @@ ChainPartsRan(const RigExecRigEvaluator &evaluator, const SdfPath &target)
 float
 FloatAt(const RigExecRigPose &pose, const SdfPath &path)
 {
-    const auto found = pose.movedProperties.find(path);
-    if (found == pose.movedProperties.end() ||
+    const auto found = ReadFrame(pose).movedProperties.find(path);
+    if (found == ReadFrame(pose).movedProperties.end() ||
         !found->second.IsHolding<float>()) {
         return std::nanf("");
     }
@@ -381,8 +384,8 @@ MakeSkinnedRig()
 VtVec3fArray
 Deformed(const RigExecRigPose &pose, const SdfPath &target)
 {
-    const auto found = pose.movedProperties.find(target);
-    return found == pose.movedProperties.end()
+    const auto found = ReadFrame(pose).movedProperties.find(target);
+    return found == ReadFrame(pose).movedProperties.end()
                ? VtVec3fArray()
                : found->second.Get<VtVec3fArray>();
 }

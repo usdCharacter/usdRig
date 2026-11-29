@@ -27,6 +27,8 @@
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
 
+#include "rigExecFrameRead.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -38,6 +40,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -570,13 +573,15 @@ CompareWithReference(const std::string &where, const RigExecRigPose &baked,
             }
         }
     };
-    frames(reference.jointFramesFinal, baked.jointFramesFinal, "final frame");
-    frames(reference.jointFramesBase, baked.jointFramesBase, "base frame");
-    CHECK(reference.jointMatricesFinal.size() ==
-          baked.jointMatricesFinal.size());
-    for (const auto &[path, matrix] : reference.jointMatricesFinal) {
-        const auto found = baked.jointMatricesFinal.find(path);
-        if (found == baked.jointMatricesFinal.end() ||
+    frames(ReadFrame(reference).jointFramesFinal,
+           ReadFrame(baked).jointFramesFinal, "final frame");
+    frames(ReadFrame(reference).jointFramesBase,
+           ReadFrame(baked).jointFramesBase, "base frame");
+    CHECK(ReadFrame(reference).jointMatricesFinal.size() ==
+          ReadFrame(baked).jointMatricesFinal.size());
+    for (const auto &[path, matrix] : ReadFrame(reference).jointMatricesFinal) {
+        const auto found = ReadFrame(baked).jointMatricesFinal.find(path);
+        if (found == ReadFrame(baked).jointMatricesFinal.end() ||
             !Bits(found->second, matrix)) {
             ++failures;
             std::printf("FAIL %s: final matrix of %s differs from the "
@@ -802,18 +807,19 @@ TestARestOnlyMoveSkipsTheCompose()
         for (const size_t s : matrices) {
             CHECK(RegionRan(B, s));
         }
-        const auto before = last.jointMatricesFinal.find(leafPath);
-        const auto after = pose.jointMatricesFinal.find(leafPath);
-        CHECK(before != last.jointMatricesFinal.end() &&
-              after != pose.jointMatricesFinal.end());
-        if (before != last.jointMatricesFinal.end() &&
-            after != pose.jointMatricesFinal.end()) {
+        const auto before = ReadFrame(last).jointMatricesFinal.find(leafPath);
+        const auto after = ReadFrame(pose).jointMatricesFinal.find(leafPath);
+        CHECK(before != ReadFrame(last).jointMatricesFinal.end() &&
+              after != ReadFrame(pose).jointMatricesFinal.end());
+        if (before != ReadFrame(last).jointMatricesFinal.end() &&
+            after != ReadFrame(pose).jointMatricesFinal.end()) {
             CHECK(before->second != after->second);
         }
-        const auto frameBefore = last.jointFramesFinal.find(leafPath);
-        const auto frameAfter = pose.jointFramesFinal.find(leafPath);
-        if (frameBefore != last.jointFramesFinal.end() &&
-            frameAfter != pose.jointFramesFinal.end()) {
+        const auto frameBefore =
+            ReadFrame(last).jointFramesFinal.find(leafPath);
+        const auto frameAfter = ReadFrame(pose).jointFramesFinal.find(leafPath);
+        if (frameBefore != ReadFrame(last).jointFramesFinal.end() &&
+            frameAfter != ReadFrame(pose).jointFramesFinal.end()) {
             CHECK(Bits(frameBefore->second.points, frameAfter->second.points));
         }
         last = pose;

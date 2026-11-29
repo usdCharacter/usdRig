@@ -56,6 +56,9 @@ static int failures = 0;
 
 #include "rigExecFileEdit.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 namespace {
 
@@ -450,9 +453,9 @@ TestPrecedingWeight(const std::string &fixturesDir)
     const auto fieldAt = [&E, &volume](double frame) {
         const RigExecRigPose pose = E.Evaluate(UsdTimeCode(frame));
         CHECK(pose.valid);
-        const auto it = pose.weightFields.find(volume);
-        CHECK(it != pose.weightFields.end());
-        return it != pose.weightFields.end()
+        const auto it = ReadFrame(pose).weightFields.find(volume);
+        CHECK(it != ReadFrame(pose).weightFields.end());
+        return it != ReadFrame(pose).weightFields.end()
                    ? std::vector<float>(it->second.weights.cbegin(),
                                         it->second.weights.cend())
                    : std::vector<float>{};
@@ -1025,12 +1028,13 @@ TestSetAsideCycleParity(const std::string &fixturesDir)
         if (played)
             rigExecTest::CompareEveryMap(&failures, "played " + what,
                                          RigExecPoseFrameReader(live), *played);
-        CHECK(live.movedProperties.count(
+        CHECK(ReadFrame(live).movedProperties.count(
             SdfPath("/S9Asset/Rig/Channels.rawSelected")));
-        CHECK(!live.solverFrames.empty() && !live.solverFrames.count(ribbon));
-        CHECK(!live.movedProperties.count(curve));
-        const auto joint = live.jointMatricesFinal.find(ribbonA);
-        CHECK(joint != live.jointMatricesFinal.end() &&
+        CHECK(!ReadFrame(live).solverFrames.empty() &&
+              !ReadFrame(live).solverFrames.count(ribbon));
+        CHECK(!ReadFrame(live).movedProperties.count(curve));
+        const auto joint = ReadFrame(live).jointMatricesFinal.find(ribbonA);
+        CHECK(joint != ReadFrame(live).jointMatricesFinal.end() &&
               std::isnan(joint->second[3][0]));
     };
     compare(2, false);
@@ -1082,7 +1086,8 @@ TestElementReadsBake(const std::string &fixturesDir)
                   TfToken("avars:ty"), VtValue(lift)}});
             const RigExecRigPose live = E.Evaluate(UsdTimeCode(time));
             E.ClearInteractiveOverrides();
-            CHECK(live.valid && live.movedProperties.count(selected));
+            CHECK(live.valid &&
+                  ReadFrame(live).movedProperties.count(selected));
             bool ran = sampler.Apply(UsdTimeCode(time), reader.get(), &error) &&
                        reader->SetInput("/S9Asset/Rig/Controls/Lift.avars:ty",
                                         lift, &error) &&
@@ -1222,8 +1227,8 @@ TestSetAsideRigPlaysFromItsBake(const std::string &fixturesDir,
             rigExecTest::CompareEveryMap(&failures,
                                          std::string("played ") + what,
                                          RigExecPoseFrameReader(live), *played);
-        const auto found = live.movedProperties.find(normals);
-        return found == live.movedProperties.end()
+        const auto found = ReadFrame(live).movedProperties.find(normals);
+        return found == ReadFrame(live).movedProperties.end()
                    ? VtVec3fArray()
                    : found->second.Get<VtVec3fArray>();
     };

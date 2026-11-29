@@ -11,12 +11,15 @@
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/relationship.h"
 
+#include "rigExecFrameRead.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <limits>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 static int failures = 0;
 #define CHECK(condition)                                                       \
     do {                                                                       \
@@ -69,22 +72,23 @@ TestPersistentChains()
     const size_t compiledRig = evaluator.GetCompiledRigSignature();
     auto checkPose = [&](const RigExecRigPose &pose, float expectedX) {
         CHECK(pose.valid);
-        const auto found = pose.movedProperties.find(target);
-        CHECK(found != pose.movedProperties.end());
-        if (found == pose.movedProperties.end())
+        const auto found = ReadFrame(pose).movedProperties.find(target);
+        CHECK(found != ReadFrame(pose).movedProperties.end());
+        if (found == ReadFrame(pose).movedProperties.end())
             return;
         const auto points = found->second.Get<VtVec3fArray>();
         CHECK(points.size() == 1);
         if (!points.empty())
             CHECK(std::abs(points[0][0] - expectedX) < 1e-4f);
         const auto extent =
-            pose.movedProperties.at(SdfPath("/Asset/Shape.extent"))
+            ReadFrame(pose)
+                .movedProperties.at(SdfPath("/Asset/Shape.extent"))
                 .Get<VtVec3fArray>();
         CHECK(extent.size() == 2);
         if (extent.size() == 2)
             CHECK(std::abs(extent[1][0] - expectedX) < 1e-4f);
         const auto side =
-            pose.movedProperties.at(sideTarget).Get<VtVec3fArray>();
+            ReadFrame(pose).movedProperties.at(sideTarget).Get<VtVec3fArray>();
         CHECK(side.size() == 1 && side[0] == GfVec3f(0, 2, 0));
     };
     auto pose = evaluator.Evaluate(UsdTimeCode::Default());
@@ -184,7 +188,8 @@ TestStructuralSplices()
         return p;
     };
     auto x = [&](const RigExecRigPose &p) {
-        return p.movedProperties.at(target).Get<VtVec3fArray>()[0][0];
+        return ReadFrame(p).movedProperties.at(target).Get<VtVec3fArray>()[0]
+                                                                          [0];
     };
     auto pose = pull();
     CHECK(x(pose) == count);
@@ -216,7 +221,8 @@ TestStructuralSplices()
     pose = pull();
     CHECK(x(pose) == count);
 
-    CHECK(pose.movedProperties.at(side).Get<VtVec3fArray>()[0][0] == 1);
+    CHECK(ReadFrame(pose).movedProperties.at(side).Get<VtVec3fArray>()[0][0] ==
+          1);
 }
 
 static void
@@ -279,8 +285,9 @@ TestBlendSampleReadPhases()
                 std::printf("%s\n", s.c_str());
             return;
         }
-        CHECK(pose.movedProperties.at(target).Get<VtVec3fArray>()[0] ==
-              expected);
+        CHECK(
+            ReadFrame(pose).movedProperties.at(target).Get<VtVec3fArray>()[0] ==
+            expected);
         CHECK(pose.referenceMismatches == 0);
     };
     check(GfVec3f(10, 0, 0), false);
@@ -323,7 +330,8 @@ TestBlendSampleReadPhases()
     CHECK(skipped.count(scope.GetPath().AppendChild(TfToken("Late"))) == 0);
     const auto cycleHeld = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(cycleHeld.valid);
-    CHECK(cycleHeld.movedProperties == cyclic.movedProperties);
+    CHECK(ReadFrame(cycleHeld).movedProperties ==
+          ReadFrame(cyclic).movedProperties);
     CHECK(evaluator.GetSkippedOperations() == skipped);
     std::string afterCycle;
     CHECK(stage->GetRootLayer()->ExportToString(&afterCycle));
@@ -341,10 +349,11 @@ TestBlendSampleReadPhases()
     channel.GetAttribute(TfToken("inputs:weight")).Set(0.5f);
     const auto fanout = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(fanout.valid);
-    CHECK(fanout.movedProperties.at(target).Get<VtVec3fArray>()[0] ==
+    CHECK(ReadFrame(fanout).movedProperties.at(target).Get<VtVec3fArray>()[0] ==
           GfVec3f(7, 1.5f, 0));
-    CHECK(fanout.movedProperties.at(secondTarget).Get<VtVec3fArray>()[0] ==
-          GfVec3f(57, 1.5f, 0));
+    CHECK(ReadFrame(fanout)
+              .movedProperties.at(secondTarget)
+              .Get<VtVec3fArray>()[0] == GfVec3f(57, 1.5f, 0));
 
     CHECK(fanout.referenceMismatches == 0);
 }
@@ -403,7 +412,9 @@ TestBlendSurfaceFrames()
         const auto pose = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid && pose.referenceMismatches == 0);
         if (pose.valid)
-            CHECK((pose.movedProperties.at(target).Get<VtVec3fArray>()[0] -
+            CHECK((ReadFrame(pose)
+                       .movedProperties.at(target)
+                       .Get<VtVec3fArray>()[0] -
                    expected)
                       .GetLength() < 1e-5f);
         return pose;
@@ -464,10 +475,10 @@ TestGeometryConstraintsCompose()
         const auto pose = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid && pose.referenceMismatches == 0);
         if (pose.valid)
-            CHECK(
-                std::abs(
-                    pose.movedProperties.at(target).Get<VtVec3fArray>()[0][0] -
-                    expected) < 1e-5f);
+            CHECK(std::abs(ReadFrame(pose)
+                               .movedProperties.at(target)
+                               .Get<VtVec3fArray>()[0][0] -
+                           expected) < 1e-5f);
         else
             for (const auto &d : pose.diagnostics)
                 std::printf("%s\n", d.c_str());
@@ -539,18 +550,19 @@ TestAnimatedPointCounts()
     for (double time : {2.0, 1.0, 2.0}) {
         pose = evaluator.Evaluate(UsdTimeCode(time));
         CHECK(evaluator.GetCompiledRigSignature() == compiledRig);
-        const auto found =
-            pose.movedProperties.find(SdfPath("/Asset/Changing.points"));
+        const auto found = ReadFrame(pose).movedProperties.find(
+            SdfPath("/Asset/Changing.points"));
         if (time == 2.0) {
-            CHECK(!pose.valid && found == pose.movedProperties.end());
+            CHECK(!pose.valid &&
+                  found == ReadFrame(pose).movedProperties.end());
             CHECK(std::find(pose.diagnostics.begin(), pose.diagnostics.end(),
                             "/Asset/Changing.points: the base has 2 point(s), "
                             "but the compiled rig cut its vertex groups from "
                             "1") != pose.diagnostics.end());
             continue;
         }
-        CHECK(pose.valid && found != pose.movedProperties.end());
-        if (found == pose.movedProperties.end())
+        CHECK(pose.valid && found != ReadFrame(pose).movedProperties.end());
+        if (found == ReadFrame(pose).movedProperties.end())
             continue;
         const auto result = found->second.Get<VtVec3fArray>();
         CHECK(result.size() == 1 && result.front()[0] == 2.0f);
@@ -654,8 +666,8 @@ TestInteractiveOverrides()
     CHECK(errors.empty());
 
     auto dialValue = [&](const RigExecRigPose &pose, float *out) {
-        const auto it = pose.movedProperties.find(dial);
-        if (it == pose.movedProperties.end() ||
+        const auto it = ReadFrame(pose).movedProperties.find(dial);
+        if (it == ReadFrame(pose).movedProperties.end() ||
             !it->second.IsHolding<float>()) {
             return false;
         }
@@ -663,8 +675,8 @@ TestInteractiveOverrides()
         return true;
     };
     auto pointX = [&](const RigExecRigPose &pose, float *out) {
-        const auto it = pose.movedProperties.find(shapePoints);
-        if (it == pose.movedProperties.end()) {
+        const auto it = ReadFrame(pose).movedProperties.find(shapePoints);
+        if (it == ReadFrame(pose).movedProperties.end()) {
             return false;
         }
         const VtVec3fArray points = it->second.Get<VtVec3fArray>();
@@ -828,8 +840,8 @@ TestReleasedDragsFollowTheReauthoredSpline()
     CHECK(errors.empty());
 
     auto pointX = [&](const RigExecRigPose &pose, float *out) {
-        const auto it = pose.movedProperties.find(shapePoints);
-        if (it == pose.movedProperties.end()) {
+        const auto it = ReadFrame(pose).movedProperties.find(shapePoints);
+        if (it == ReadFrame(pose).movedProperties.end()) {
             return false;
         }
         const VtVec3fArray points = it->second.Get<VtVec3fArray>();
@@ -972,13 +984,14 @@ struct _ScopedEnv {
 static bool
 _SamePublished(const RigExecRigPose &a, const RigExecRigPose &b)
 {
-    if (a.valid != b.valid || a.movedProperties != b.movedProperties ||
+    if (a.valid != b.valid ||
+        ReadFrame(a).movedProperties != ReadFrame(b).movedProperties ||
         a.diagnostics != b.diagnostics ||
-        a.weightFields.size() != b.weightFields.size()) {
+        ReadFrame(a).weightFields.size() != ReadFrame(b).weightFields.size()) {
         return false;
     }
-    auto at = b.weightFields.begin();
-    for (const auto &[path, field] : a.weightFields) {
+    auto at = ReadFrame(b).weightFields.begin();
+    for (const auto &[path, field] : ReadFrame(a).weightFields) {
         if (path != at->first || field.target != at->second.target ||
             field.weights != at->second.weights) {
             return false;
@@ -1021,8 +1034,9 @@ TestRoleFlipsRebuildOnce()
     }
     std::vector<std::string> errors;
     const auto points = [&target](const RigExecRigPose &pose) {
-        const auto found = pose.movedProperties.find(target);
-        return found == pose.movedProperties.end() ? VtValue() : found->second;
+        const auto found = ReadFrame(pose).movedProperties.find(target);
+        return found == ReadFrame(pose).movedProperties.end() ? VtValue()
+                                                              : found->second;
     };
 
     // The references: authored, and built with the override standing,
@@ -1192,7 +1206,8 @@ TestAFrozenJobThatFlipsARoleDeclines()
     CHECK(evaluator.GetBakedProgramBuildCount() == builds);
     evaluator.SetInteractiveOverrides(flipped);
     const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(2.0));
-    CHECK(live.valid && live.movedProperties != liveSame.movedProperties);
+    CHECK(live.valid && ReadFrame(live).movedProperties !=
+                            ReadFrame(liveSame).movedProperties);
     CHECK(evaluator.GetBakedProgramBuildCount() == builds + 1);
 }
 

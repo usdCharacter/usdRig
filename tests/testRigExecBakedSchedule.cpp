@@ -64,6 +64,7 @@
 #include "pxr/usd/usd/stage.h"
 
 #include "rigExecPoseCompare.h"
+#include "rigExecFrameRead.h"
 
 #include <algorithm>
 #include <array>
@@ -79,6 +80,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -1256,9 +1258,9 @@ TestARejectedSkinPacketPassesThroughLikeTheDynamicPath(
     // Rejected means the preceding points pass through, so the mesh is no
     // longer where the skin put it.
     size_t moved = 0;
-    for (const auto &[target, points] : clean.movedProperties) {
-        const auto found = rejected.movedProperties.find(target);
-        if (found != rejected.movedProperties.end() &&
+    for (const auto &[target, points] : ReadFrame(clean).movedProperties) {
+        const auto found = ReadFrame(rejected).movedProperties.find(target);
+        if (found != ReadFrame(rejected).movedProperties.end() &&
             found->second != points) {
             ++moved;
         }
@@ -1346,9 +1348,10 @@ TestADualQuaternionSkinChunksLikeTheDynamicPath(const std::string &stagePath)
     // And it really did skin the other way, rather than agree about points
     // the override never reached.
     size_t moved = 0;
-    for (const auto &[target, pointsLinear] : linear.movedProperties) {
-        const auto found = dual.movedProperties.find(target);
-        if (found != dual.movedProperties.end() &&
+    for (const auto &[target, pointsLinear] :
+         ReadFrame(linear).movedProperties) {
+        const auto found = ReadFrame(dual).movedProperties.find(target);
+        if (found != ReadFrame(dual).movedProperties.end() &&
             found->second != pointsLinear) {
             ++moved;
         }
@@ -5916,8 +5919,8 @@ TestTheWeightOverlayIsReusedByVersion()
     CHECK(pose.comparisonMismatches == 0);
     CHECK(field(1.0f) && revision.weightValuesVersion == version + 2);
     const auto published =
-        pose.weightFields.find(SdfPath("/Asset/Rig/Weights/W"));
-    CHECK(published != pose.weightFields.end() &&
+        ReadFrame(pose).weightFields.find(SdfPath("/Asset/Rig/Weights/W"));
+    CHECK(published != ReadFrame(pose).weightFields.end() &&
           published->second.weights.size() == 3);
     CHECK(B.packetVersionMismatches == 0);
 }
@@ -5969,8 +5972,8 @@ TestADefaultOnlyMoveResolvesTheWeightField()
     }
     CHECK(field(0.75f) && revision.weightValuesVersion == version + 1);
     const auto published =
-        pose.weightFields.find(SdfPath("/Asset/Rig/Weights/W"));
-    CHECK(published != pose.weightFields.end() &&
+        ReadFrame(pose).weightFields.find(SdfPath("/Asset/Rig/Weights/W"));
+    CHECK(published != ReadFrame(pose).weightFields.end() &&
           std::vector<float>(published->second.weights.cbegin(),
                              published->second.weights.cend()) ==
               std::vector<float>({1.0f, 1.0f, 0.75f}));
@@ -6157,9 +6160,10 @@ TestTheWeightFieldIsSharedNotCopied()
     }
     const SdfPath weight("/Asset/Rig/Weights/W");
     const auto published = [&](const RigExecRigPose &pose) {
-        const auto found = pose.weightFields.find(weight);
-        return found == pose.weightFields.end() ? VtFloatArray()
-                                                : found->second.weights;
+        const auto found = ReadFrame(pose).weightFields.find(weight);
+        return found == ReadFrame(pose).weightFields.end()
+                   ? VtFloatArray()
+                   : found->second.weights;
     };
     RigExecRigPose one, two, again, four;
     CHECK(built.program->Run(UsdTimeCode(1.0), &one));
@@ -7527,9 +7531,9 @@ ReportMovedPropertyDifferences(double frame, const RigExecRigPose &ranged,
         }
         return floats;
     };
-    for (const auto &entry : ranged.movedProperties) {
-        const auto found = whole.movedProperties.find(entry.first);
-        if (found == whole.movedProperties.end()) {
+    for (const auto &entry : ReadFrame(ranged).movedProperties) {
+        const auto found = ReadFrame(whole).movedProperties.find(entry.first);
+        if (found == ReadFrame(whole).movedProperties.end()) {
             std::printf("FAIL   frame %g: %s is published by the ranged "
                         "build only\n",
                         frame, entry.first.GetText());
@@ -7556,8 +7560,8 @@ ReportMovedPropertyDifferences(double frame, const RigExecRigPose &ranged,
             }
         }
     }
-    for (const auto &entry : whole.movedProperties) {
-        if (!ranged.movedProperties.count(entry.first)) {
+    for (const auto &entry : ReadFrame(whole).movedProperties) {
+        if (!ReadFrame(ranged).movedProperties.count(entry.first)) {
             std::printf("FAIL   frame %g: %s is published by the whole "
                         "build only\n",
                         frame, entry.first.GetText());
@@ -7624,9 +7628,11 @@ TestWholeReadersGatherAfterRangeRevisions()
                         frame);
         }
         CHECK(EveryVersionAgrees(R, W));
-        CHECK(rangedPose.movedProperties.count(picked) == 1);
-        CHECK(rangedPose.movedProperties == wholePose.movedProperties);
-        if (rangedPose.movedProperties != wholePose.movedProperties) {
+        CHECK(ReadFrame(rangedPose).movedProperties.count(picked) == 1);
+        CHECK(ReadFrame(rangedPose).movedProperties ==
+              ReadFrame(wholePose).movedProperties);
+        if (ReadFrame(rangedPose).movedProperties !=
+            ReadFrame(wholePose).movedProperties) {
             ReportMovedPropertyDifferences(frame, rangedPose, wholePose);
         }
         CHECK(rangedPose.diagnostics == wholePose.diagnostics);

@@ -3,6 +3,7 @@
 #include "rigExec/internal/parallel.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecGraphDependencyCheck.h"
+#include "rigExecFrameRead.h"
 
 #include "pxr/base/gf/range3f.h"
 #include "pxr/base/plug/registry.h"
@@ -18,6 +19,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 static int failures = 0;
 #define CHECK(condition)                                                       \
@@ -158,8 +160,8 @@ CompileOrReport(RigExecRigEvaluator *evaluator, const char *what,
 VtVec3fArray
 MovedPoints(const RigExecRigPose &pose, size_t mesh)
 {
-    const auto found = pose.movedProperties.find(TargetPath(mesh));
-    if (found == pose.movedProperties.end()) {
+    const auto found = ReadFrame(pose).movedProperties.find(TargetPath(mesh));
+    if (found == ReadFrame(pose).movedProperties.end()) {
         return VtVec3fArray();
     }
     return found->second.Get<VtVec3fArray>();
@@ -324,7 +326,8 @@ TestRepeatedWalksAreIdentical()
         const RigExecRigPose again = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(again.valid);
         CHECK(again.diagnostics == first.diagnostics);
-        CHECK(again.movedProperties.size() == first.movedProperties.size());
+        CHECK(ReadFrame(again).movedProperties.size() ==
+              ReadFrame(first).movedProperties.size());
         CHECK(again.executedOpCount == first.executedOpCount);
         CHECK(evaluator.GetOpGraph().size() == graphNodes);
         for (size_t mesh = 0; mesh < 6; ++mesh) {
@@ -447,13 +450,12 @@ TestWeightObjectsInAParallelLevel()
 
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(pose.valid);
-    // Both fields published, one per chain, and to the right chain.
-    CHECK(pose.weightFields.size() == 2);
+    CHECK(ReadFrame(pose).weightFields.size() == 2);
     for (size_t mesh : halved) {
-        const auto field = pose.weightFields.find(
+        const auto field = ReadFrame(pose).weightFields.find(
             SdfPath(TfStringPrintf("/Asset/Rig/Weights/Half_%zu", mesh)));
-        CHECK(field != pose.weightFields.end());
-        if (field != pose.weightFields.end()) {
+        CHECK(field != ReadFrame(pose).weightFields.end());
+        if (field != ReadFrame(pose).weightFields.end()) {
             CHECK(field->second.target == TargetPath(mesh));
             CHECK(field->second.weights.size() == kPointCount);
         }

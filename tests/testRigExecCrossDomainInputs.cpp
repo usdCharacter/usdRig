@@ -9,6 +9,8 @@
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/sdf/layer.h"
+
+#include "rigExecFrameRead.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -16,6 +18,7 @@
 
 PXR_NAMESPACE_USING_DIRECTIVE
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 namespace {
 int failures = 0;
 #define CHECK(condition)                                                       \
@@ -51,9 +54,9 @@ Ready(const RigExecRigPose &pose)
 GfVec3f
 Vector(const RigExecRigPose &pose, const SdfPath &path)
 {
-    const auto found = pose.movedProperties.find(path);
-    CHECK(found != pose.movedProperties.end());
-    if (found == pose.movedProperties.end())
+    const auto found = ReadFrame(pose).movedProperties.find(path);
+    CHECK(found != ReadFrame(pose).movedProperties.end());
+    if (found == ReadFrame(pose).movedProperties.end())
         return GfVec3f(-999);
     CHECK(found->second.IsHolding<GfVec3f>());
     return found->second.IsHolding<GfVec3f>()
@@ -97,19 +100,19 @@ ReadVersions(const std::string &fixture)
           GfVec3f(1, 2, 0));
     CHECK(Vector(pose, SdfPath("/S9Asset/Rig/Channels.preceding")) ==
           GfVec3f(1, 0, 0));
-    const auto matrix =
-        pose.movedProperties.find(SdfPath("/S9Asset/Rig/Channels.pose"));
-    CHECK(matrix != pose.movedProperties.end());
-    if (matrix != pose.movedProperties.end()) {
+    const auto matrix = ReadFrame(pose).movedProperties.find(
+        SdfPath("/S9Asset/Rig/Channels.pose"));
+    CHECK(matrix != ReadFrame(pose).movedProperties.end());
+    if (matrix != ReadFrame(pose).movedProperties.end()) {
         CHECK(matrix->second.IsHolding<GfMatrix4d>());
         if (matrix->second.IsHolding<GfMatrix4d>())
             CHECK(matrix->second.UncheckedGet<GfMatrix4d>()
                       .ExtractTranslation() == GfVec3d(0, 2, 0));
     }
-    const auto frames =
-        pose.solverFrames.find(SdfPath("/S9Asset/Rig/Solvers/Ribbon"));
-    CHECK(frames != pose.solverFrames.end());
-    if (frames != pose.solverFrames.end()) {
+    const auto frames = ReadFrame(pose).solverFrames.find(
+        SdfPath("/S9Asset/Rig/Solvers/Ribbon"));
+    CHECK(frames != ReadFrame(pose).solverFrames.end());
+    if (frames != ReadFrame(pose).solverFrames.end()) {
         CHECK(frames->second.size() == 2);
         if (!frames->second.empty())
             CHECK(frames->second.front().Origin()[1] == 2);
@@ -124,9 +127,9 @@ ReadVersions(const std::string &fixture)
     const auto forward = mixed.Evaluate(UsdTimeCode(6));
     if (!Ready(forward))
         return;
-    CHECK(forward.movedProperties.count(
+    CHECK(ReadFrame(forward).movedProperties.count(
               SdfPath("/CrossAsset/Geom/Arm.points")) == 1);
-    CHECK(forward.weightFields.count(
+    CHECK(ReadFrame(forward).weightFields.count(
               SdfPath("/CrossAsset/Rig/Joints/Finger/FingerVolume")) == 1);
 }
 
@@ -243,9 +246,9 @@ PropertyPhaseAuthority()
     // The converted Base/AtPrim record must dominate that target's Final edge.
     const auto number = [&](const RigExecRigPose &pose,
                             const UsdAttribute &attr, double expected) {
-        const auto found = pose.movedProperties.find(attr.GetPath());
-        CHECK(found != pose.movedProperties.end());
-        if (found == pose.movedProperties.end())
+        const auto found = ReadFrame(pose).movedProperties.find(attr.GetPath());
+        CHECK(found != ReadFrame(pose).movedProperties.end());
+        if (found == ReadFrame(pose).movedProperties.end())
             return;
         CHECK(found->second.IsHolding<double>());
         if (found->second.IsHolding<double>())
@@ -274,7 +277,7 @@ PropertyPhaseAuthority()
         return;
     CHECK(evaluator.GetSkippedOperations().size() == 1);
     CHECK(evaluator.GetSkippedOperations().count(cycle.GetPath()) == 1);
-    CHECK(excluded.movedProperties.count(own.GetPath()) == 0);
+    CHECK(ReadFrame(excluded).movedProperties.count(own.GetPath()) == 0);
     number(excluded, base, 3.0);
     number(excluded, checkpoint, 6.0);
     const auto program = evaluator.GetBakedProgram();
@@ -303,7 +306,7 @@ PropertyPhaseAuthority()
         return;
     number(held, base, 3.0);
     number(held, checkpoint, 6.0);
-    CHECK(held.movedProperties.count(own.GetPath()) == 0);
+    CHECK(ReadFrame(held).movedProperties.count(own.GetPath()) == 0);
     CHECK(evaluator.GetLastOpTrace().empty());
     std::string after;
     CHECK(stage->GetRootLayer()->ExportToString(&after));
@@ -330,9 +333,10 @@ PropertyPhaseAuthority()
     if (!Ready(incomingPose))
         return;
     CHECK(incomingEvaluator.GetSkippedOperations().empty());
-    const auto answer = incomingPose.movedProperties.find(argument.GetPath());
-    CHECK(answer != incomingPose.movedProperties.end());
-    if (answer != incomingPose.movedProperties.end()) {
+    const auto answer =
+        ReadFrame(incomingPose).movedProperties.find(argument.GetPath());
+    CHECK(answer != ReadFrame(incomingPose).movedProperties.end());
+    if (answer != ReadFrame(incomingPose).movedProperties.end()) {
         CHECK(answer->second.IsHolding<float>());
         if (answer->second.IsHolding<float>())
             CHECK(answer->second.UncheckedGet<float>() == 8.0f);
@@ -378,9 +382,10 @@ ForwardScalarAndOverride()
         const auto pose = evaluator.Evaluate(UsdTimeCode(1));
         if (!Ready(pose))
             return;
-        const auto found = pose.movedProperties.find(early.GetPath());
-        CHECK(found != pose.movedProperties.end());
-        if (found != pose.movedProperties.end()) {
+        const auto found =
+            ReadFrame(pose).movedProperties.find(early.GetPath());
+        CHECK(found != ReadFrame(pose).movedProperties.end());
+        if (found != ReadFrame(pose).movedProperties.end()) {
             CHECK(found->second.IsHolding<double>());
             if (found->second.IsHolding<double>())
                 CHECK(found->second.UncheckedGet<double>() == expected);
@@ -414,7 +419,8 @@ ForwardScalarAndOverride()
     const auto targetHeld = evaluator.Evaluate(UsdTimeCode(1));
     CHECK(Ready(targetReference));
     CHECK(Ready(targetHeld));
-    CHECK(targetReference.movedProperties == targetHeld.movedProperties);
+    CHECK(ReadFrame(targetReference).movedProperties ==
+          ReadFrame(targetHeld).movedProperties);
     CHECK(targetReference.diagnostics == targetHeld.diagnostics);
     evaluator.ClearInteractiveOverrides();
     read(6.0);
@@ -422,7 +428,8 @@ ForwardScalarAndOverride()
     const auto releasedHeld = evaluator.Evaluate(UsdTimeCode(1));
     CHECK(Ready(releasedReference));
     CHECK(Ready(releasedHeld));
-    CHECK(releasedReference.movedProperties == releasedHeld.movedProperties);
+    CHECK(ReadFrame(releasedReference).movedProperties ==
+          ReadFrame(releasedHeld).movedProperties);
     CHECK(releasedReference.diagnostics == releasedHeld.diagnostics);
 }
 

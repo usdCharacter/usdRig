@@ -19,6 +19,7 @@
 #include "rigExecMath/providerMatrixKernel.h"
 #include "rigExecAuthoring/rigBuilder.h"
 #include "rigExecExampleFixtures.h"
+#include "rigExecFrameRead.h"
 
 #include "pxr/base/arch/env.h"
 #include "pxr/base/gf/matrix3d.h"
@@ -60,6 +61,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -1175,8 +1177,10 @@ RoutedCase(const Fixture &f, const SdfPath &property, const VtValue &dragged,
     CHECK(attribute.Set(dragged));
     pose = RunChecked(evaluator.get(), {}, t, name + ", edited");
     if (std::string(what) == "wire dropoff")
-        CHECK(before.movedProperties.at(SdfPath("/Asset/WireMesh.points")) !=
-              pose.movedProperties.at(SdfPath("/Asset/WireMesh.points")));
+        CHECK(ReadFrame(before).movedProperties.at(
+                  SdfPath("/Asset/WireMesh.points")) !=
+              ReadFrame(pose).movedProperties.at(
+                  SdfPath("/Asset/WireMesh.points")));
     CHECK(evaluator->GetBakedProgramBuildCount() == builds);
     CHECK(PoseMismatches(FreshPose(stage, f.rig, t), pose, name + ", edited") ==
           0);
@@ -2200,9 +2204,10 @@ RoutedPathLeafCases(const std::string &examples)
             const auto drag = DragTo(stage, property, 0.5);
             RigExecRigPose pose =
                 RunChecked(evaluator.get(), drag, t, "skin weight, drag");
-            CHECK(
-                before.movedProperties.at(SdfPath("/Asset/SkinMesh.points")) !=
-                pose.movedProperties.at(SdfPath("/Asset/SkinMesh.points")));
+            CHECK(ReadFrame(before).movedProperties.at(
+                      SdfPath("/Asset/SkinMesh.points")) !=
+                  ReadFrame(pose).movedProperties.at(
+                      SdfPath("/Asset/SkinMesh.points")));
             CHECK(PoseMismatches(FreshOverridePose(stage, rig, t, drag), pose,
                                  "skin weight, drag") == 0);
             pose = RunChecked(evaluator.get(), {}, t, "skin weight, released");
@@ -2417,7 +2422,8 @@ RoutedDeformerCases(const std::string &examples)
             CHECK(dial.Set(edited));
             const RigExecRigPose pose =
                 RunChecked(evaluator.get(), {}, t, "shader dial, edited");
-            CHECK(before.movedProperties != pose.movedProperties);
+            CHECK(ReadFrame(before).movedProperties !=
+                  ReadFrame(pose).movedProperties);
             CHECK(evaluator->GetBakedProgramBuildCount() == builds);
             CHECK(PoseMismatches(FreshPose(stage, dialRig, t), pose,
                                  "shader dial, edited") == 0);
@@ -2446,12 +2452,11 @@ RoutedDeformerCases(const std::string &examples)
     const RigExecRigPose cageNext =
         RunChecked(evaluator.get(), {}, UsdTimeCode(t.GetValue() + 1.0),
                    "lattice cage, next frame");
-    // The posed cage moved between the frames, so the strip's points did.
     const SdfPath slab("/LatticeAsset/Geom/Slab.points");
-    const auto slabBefore = cageBefore.movedProperties.find(slab);
-    const auto slabNext = cageNext.movedProperties.find(slab);
-    CHECK(slabBefore != cageBefore.movedProperties.end() &&
-          slabNext != cageNext.movedProperties.end() &&
+    const auto slabBefore = ReadFrame(cageBefore).movedProperties.find(slab);
+    const auto slabNext = ReadFrame(cageNext).movedProperties.find(slab);
+    CHECK(slabBefore != ReadFrame(cageBefore).movedProperties.end() &&
+          slabNext != ReadFrame(cageNext).movedProperties.end() &&
           slabBefore->second.IsHolding<VtVec3fArray>() &&
           slabNext->second.IsHolding<VtVec3fArray>() &&
           slabBefore->second != slabNext->second);
@@ -3360,9 +3365,10 @@ TestConstraintArraysAreCompiledRigState()
         return read == kRebuilt || read == channels();
     };
     const auto midOf = [&mid](const RigExecRigPose &pose) {
-        const auto found = pose.jointFramesFinal.find(mid);
-        return found != pose.jointFramesFinal.end() ? found->second.Origin()
-                                                    : GfVec3d(0);
+        const auto found = ReadFrame(pose).jointFramesFinal.find(mid);
+        return found != ReadFrame(pose).jointFramesFinal.end()
+                   ? found->second.Origin()
+                   : GfVec3d(0);
     };
     // The frozen plain sampler's array samples against reads made now:
     // present exactly where the attribute is, with the value, hasValue and
@@ -3713,8 +3719,8 @@ TestTwinLatticesAgree()
                                                       kTwinLattices));
     auto evaluator = MakeEvaluator(stage, rig);
     const auto pointsAt = [](const RigExecRigPose &pose, const SdfPath &path) {
-        const auto found = pose.movedProperties.find(path);
-        return found != pose.movedProperties.end() &&
+        const auto found = ReadFrame(pose).movedProperties.find(path);
+        return found != ReadFrame(pose).movedProperties.end() &&
                        found->second.IsHolding<VtVec3fArray>()
                    ? found->second.UncheckedGet<VtVec3fArray>()
                    : VtVec3fArray();
@@ -4625,11 +4631,12 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
     const uint32_t movedOp = M ? opOf(*M) : none;
     CHECK(M && movedOp < M->opExecution.ran.size() &&
           M->opExecution.ran[movedOp]);
-    const auto was = placed.controlFrames.find(target.GetPath());
-    const auto now = moved.controlFrames.find(target.GetPath());
-    CHECK(was != placed.controlFrames.end() &&
-          now != moved.controlFrames.end());
-    if (was != placed.controlFrames.end() && now != moved.controlFrames.end()) {
+    const auto was = ReadFrame(placed).controlFrames.find(target.GetPath());
+    const auto now = ReadFrame(moved).controlFrames.find(target.GetPath());
+    CHECK(was != ReadFrame(placed).controlFrames.end() &&
+          now != ReadFrame(moved).controlFrames.end());
+    if (was != ReadFrame(placed).controlFrames.end() &&
+        now != ReadFrame(moved).controlFrames.end()) {
         CHECK(was->second.Origin() != now->second.Origin());
     }
     CHECK(PoseMismatches(FreshPose(stage, rig, UsdTimeCode(1)), moved,

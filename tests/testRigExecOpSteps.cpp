@@ -34,6 +34,7 @@
 
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
 
 #include <cstdio>
 #include <cstring>
@@ -44,6 +45,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -360,8 +362,9 @@ Reference(const RigExecBakedProgramImpl &B, const RigExecRigPose &pose)
                 sizeof(matrix));
     std::memcpy(&offset, Offset().data(), sizeof(offset));
     const float one = 1.0f, half = 0.5f;
-    const VtVec3fArray &points =
-        pose.movedProperties.at(SdfPath("/Asset/Shape.points"))
+    const VtVec3fArray points =
+        ReadFrame(pose)
+            .movedProperties.at(SdfPath("/Asset/Shape.points"))
             .UncheckedGet<VtVec3fArray>();
     const rigExecStd::RigExecArray<rigExecStd::Vec3f> in(
         reinterpret_cast<const rigExecStd::Vec3f *>(points.cdata()),
@@ -1508,9 +1511,9 @@ TestInjectedGates()
         return result;
     };
     const auto shape = [](const RigExecRigPose &pose) {
-        const auto found =
-            pose.movedProperties.find(SdfPath("/Asset/Shape.points"));
-        return found != pose.movedProperties.end() &&
+        const auto found = ReadFrame(pose).movedProperties.find(
+            SdfPath("/Asset/Shape.points"));
+        return found != ReadFrame(pose).movedProperties.end() &&
                        found->second.IsHolding<VtVec3fArray>()
                    ? found->second.UncheckedGet<VtVec3fArray>()
                    : VtVec3fArray();
@@ -1647,9 +1650,9 @@ TestMatrixOps(const char *writeTo)
                                 moved->Size());
     };
     const auto shape = [](const RigExecRigPose &pose) {
-        const auto found =
-            pose.movedProperties.find(SdfPath("/Asset/Shape.points"));
-        return found != pose.movedProperties.end() &&
+        const auto found = ReadFrame(pose).movedProperties.find(
+            SdfPath("/Asset/Shape.points"));
+        return found != ReadFrame(pose).movedProperties.end() &&
                        found->second.IsHolding<VtVec3fArray>()
                    ? found->second.UncheckedGet<VtVec3fArray>()
                    : VtVec3fArray();

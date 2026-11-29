@@ -2,6 +2,7 @@
 // provider arithmetic and exact pose comparator coverage.
 #include "rigExecFrameRecordCheck.h"
 #include "rigExecPoseCompare.h"
+#include "rigExecFrameRead.h"
 
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedProgramImpl.h"
@@ -30,6 +31,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -74,9 +76,9 @@ CompareMaps(const char *what, const std::string &where, const Map &reference,
 static RigExecPointFrame
 JointFrame(const RigExecRigPose &pose, const SdfPath &joint)
 {
-    const auto found = pose.jointFramesFinal.find(joint);
-    return found == pose.jointFramesFinal.end() ? RigExecPointFrame()
-                                                : found->second;
+    const auto found = ReadFrame(pose).jointFramesFinal.find(joint);
+    return found == ReadFrame(pose).jointFramesFinal.end() ? RigExecPointFrame()
+                                                           : found->second;
 }
 
 static SdfPath
@@ -140,11 +142,10 @@ TestAnEditAfterTheBakeIsFollowed(const std::string &examplesDir)
     const RigExecRigPose reference = referenceRig.Evaluate(UsdTimeCode(1.0));
 
     CompareMaps("final joint frame after an edit", "Biped.usda",
-                reference.jointFramesFinal, after.jointFramesFinal, SameFrame);
-    // And the edit actually moved something, so the comparison above is not
-    // passing because nothing happened.
+                ReadFrame(reference).jointFramesFinal,
+                ReadFrame(after).jointFramesFinal, SameFrame);
     bool moved = false;
-    for (const auto &[path, frame] : after.jointFramesFinal) {
+    for (const auto &[path, frame] : ReadFrame(after).jointFramesFinal) {
         if (!SameFrame(frame, JointFrame(before, path))) {
             moved = true;
             break;
@@ -220,21 +221,19 @@ TestASolverInputEditIsRoutedAfterADeferredCompile(
     const RigExecRigPose first = rig.Evaluate(UsdTimeCode(1.0));
     CHECK(first.valid);
     CompareMaps("final joint frame, edit before the index", "Biped.usda",
-                reference(1.5, 0.0).jointFramesFinal, first.jointFramesFinal,
-                SameFrame);
+                ReadFrame(reference(1.5, 0.0)).jointFramesFinal,
+                ReadFrame(first).jointFramesFinal, SameFrame);
 
     CHECK(
         stage->GetPrimAtPath(ankle).GetAttribute(restTx).Set(ankleRest + 1.0));
     const RigExecRigPose second = rig.Evaluate(UsdTimeCode(1.0));
     CHECK(second.valid);
     CompareMaps("final joint frame, edit after the index", "Biped.usda",
-                reference(1.5, 1.0).jointFramesFinal, second.jointFramesFinal,
-                SameFrame);
-    // Both edits moved something, so neither comparison passes because
-    // nothing happened.
+                ReadFrame(reference(1.5, 1.0)).jointFramesFinal,
+                ReadFrame(second).jointFramesFinal, SameFrame);
     const auto movedFrom = [](const RigExecRigPose &a,
                               const RigExecRigPose &b) {
-        for (const auto &[path, frame] : b.jointFramesFinal) {
+        for (const auto &[path, frame] : ReadFrame(b).jointFramesFinal) {
             if (!SameFrame(frame, JointFrame(a, path)))
                 return true;
         }
@@ -284,10 +283,10 @@ TestAnInteractiveOverrideAfterTheBakeIsFollowed(const std::string &examplesDir)
     const RigExecRigPose reference = referenceRig.Evaluate(UsdTimeCode(1.0));
 
     CompareMaps("final joint frame under an override", "Biped.usda",
-                reference.jointFramesFinal, dragged.jointFramesFinal,
-                SameFrame);
+                ReadFrame(reference).jointFramesFinal,
+                ReadFrame(dragged).jointFramesFinal, SameFrame);
     bool moved = false;
-    for (const auto &[path, frame] : dragged.jointFramesFinal) {
+    for (const auto &[path, frame] : ReadFrame(dragged).jointFramesFinal) {
         if (!SameFrame(frame, JointFrame(before, path))) {
             moved = true;
             break;
@@ -299,7 +298,8 @@ TestAnInteractiveOverrideAfterTheBakeIsFollowed(const std::string &examplesDir)
     rig.ClearInteractiveOverrides();
     const RigExecRigPose released = rig.Evaluate(UsdTimeCode(1.0));
     CompareMaps("final joint frame after release", "Biped.usda",
-                before.jointFramesFinal, released.jointFramesFinal, SameFrame);
+                ReadFrame(before).jointFramesFinal,
+                ReadFrame(released).jointFramesFinal, SameFrame);
 }
 
 // Invalidation: the index, and the two answers it has to give.
@@ -394,9 +394,9 @@ TestEditAfterTheBake(const std::string &examplesDir, const char *stageName,
             continue;
         CompareEveryMap(where + " frame " + std::to_string(int(frame)),
                         reference, baked);
-        for (const auto &[path, frames] : baked.jointFramesFinal) {
-            const auto found = before.jointFramesFinal.find(path);
-            if (found == before.jointFramesFinal.end() ||
+        for (const auto &[path, frames] : ReadFrame(baked).jointFramesFinal) {
+            const auto found = ReadFrame(before).jointFramesFinal.find(path);
+            if (found == ReadFrame(before).jointFramesFinal.end() ||
                 !SameFrame(frames, found->second)) {
                 moved = true;
             }
@@ -725,18 +725,16 @@ TestAnOverrideOnAConstraintWeightIsFollowed(const std::string &examplesDir)
     CompareEveryMap("a constraint weight override on Biped.usda", reference,
                     dragged);
 
-    // The constraint may drive a control rather than a joint, so both
-    // domains count: what matters is that the override reached the walk.
     bool moved = false;
-    for (const auto &[path, frame] : dragged.jointFramesFinal) {
+    for (const auto &[path, frame] : ReadFrame(dragged).jointFramesFinal) {
         if (!SameFrame(frame, JointFrame(before, path))) {
             moved = true;
             break;
         }
     }
-    for (const auto &[path, frame] : dragged.controlFrames) {
-        const auto found = before.controlFrames.find(path);
-        if (found == before.controlFrames.end() ||
+    for (const auto &[path, frame] : ReadFrame(dragged).controlFrames) {
+        const auto found = ReadFrame(before).controlFrames.find(path);
+        if (found == ReadFrame(before).controlFrames.end() ||
             !SameFrame(frame, found->second)) {
             moved = true;
             break;
@@ -961,10 +959,8 @@ TestAnOverrideOnAConnectionSourceIsFollowed(const std::string &examplesDir)
     CompareEveryMap("an override on a shared envelope, on Biped_anim.usda",
                     reference, dragged);
 
-    // And it is a drag that DOES something, so an override silently dropped
-    // on both paths could not pass this.
     size_t moved = 0;
-    for (const auto &[path, frame] : dragged.jointFramesFinal) {
+    for (const auto &[path, frame] : ReadFrame(dragged).jointFramesFinal) {
         if (!SameFrame(frame, JointFrame(before, path)))
             ++moved;
     }
@@ -1214,8 +1210,8 @@ TestPoseComparatorIsExact(const std::string &examplesDir)
     CHECK(rig.Compile(&errors));
     const RigExecRigPose reference = rig.Evaluate(UsdTimeCode(1.0));
     CHECK(reference.valid);
-    CHECK(!reference.jointMatricesFinal.empty());
-    if (reference.jointMatricesFinal.empty())
+    CHECK(!ReadFrame(reference).jointMatricesFinal.empty());
+    if (ReadFrame(reference).jointMatricesFinal.empty())
         return;
 
     // A copy with ONE number moved: everything else -- the diagnostics and
@@ -1491,10 +1487,10 @@ ReadPhaseMatchesLiteral(const char *what, const UsdStageRefPtr &stage,
     for (double frame = 1; frame <= 4; ++frame) {
         const RigExecRigPose baked = rig.Evaluate(UsdTimeCode(frame));
         CHECK(baked.valid);
-        CHECK(!baked.movedProperties.empty());
-        const auto it =
-            baked.movedProperties.find(SdfPath("/Asset/Geom/Slab.points"));
-        if (it != baked.movedProperties.end() &&
+        CHECK(!ReadFrame(baked).movedProperties.empty());
+        const auto it = ReadFrame(baked).movedProperties.find(
+            SdfPath("/Asset/Geom/Slab.points"));
+        if (it != ReadFrame(baked).movedProperties.end() &&
             it->second.IsHolding<VtVec3fArray>()) {
             moved = it->second.UncheckedGet<VtVec3fArray>();
             CHECK(moved == expected);
@@ -1697,10 +1693,12 @@ RotationSignTip(const UsdStageRefPtr &stage)
     CHECK(rig.Compile());
     const RigExecRigPose pose = rig.Evaluate(UsdTimeCode(1.0));
     CHECK(pose.valid);
-    const auto tip = pose.jointFramesFinal.find(SdfPath("/Asset/Rig/Arm/Tip"));
-    CHECK(tip != pose.jointFramesFinal.end());
-    return tip == pose.jointFramesFinal.end() ? GfVec3d(0)
-                                              : tip->second.points[0];
+    const auto tip =
+        ReadFrame(pose).jointFramesFinal.find(SdfPath("/Asset/Rig/Arm/Tip"));
+    CHECK(tip != ReadFrame(pose).jointFramesFinal.end());
+    return tip == ReadFrame(pose).jointFramesFinal.end()
+               ? GfVec3d(0)
+               : tip->second.points[0];
 }
 
 static void
@@ -1759,9 +1757,9 @@ TestRotationSignEditsAndAnimation()
     const auto expected =
         RotationSignTip(MakeARotationSignRig(plain, GfVec3d(-30, -20, 40)));
     const auto tip =
-        changed.jointFramesFinal.find(SdfPath("/Asset/Rig/Arm/Tip"));
-    CHECK(tip != changed.jointFramesFinal.end());
-    if (tip != changed.jointFramesFinal.end())
+        ReadFrame(changed).jointFramesFinal.find(SdfPath("/Asset/Rig/Arm/Tip"));
+    CHECK(tip != ReadFrame(changed).jointFramesFinal.end());
+    if (tip != ReadFrame(changed).jointFramesFinal.end())
         CHECK((tip->second.points[0] - expected).GetLength() < 1e-12);
     // An unavailable direct static sign selects the original caller fallback,
     // never the previously sampled mirrored value.
@@ -1771,9 +1769,9 @@ TestRotationSignEditsAndAnimation()
     const auto cleared = rig.Evaluate(UsdTimeCode(1));
     CHECK(cleared.valid);
     const auto clearedTip =
-        cleared.jointFramesFinal.find(SdfPath("/Asset/Rig/Arm/Tip"));
-    CHECK(clearedTip != cleared.jointFramesFinal.end());
-    if (clearedTip != cleared.jointFramesFinal.end())
+        ReadFrame(cleared).jointFramesFinal.find(SdfPath("/Asset/Rig/Arm/Tip"));
+    CHECK(clearedTip != ReadFrame(cleared).jointFramesFinal.end());
+    if (clearedTip != ReadFrame(cleared).jointFramesFinal.end())
         CHECK((clearedTip->second.points[0] - unsignedExpected).GetLength() <
               1e-12);
     CHECK(rig.GetBakedProgramBuildCount() == builds);
@@ -1781,19 +1779,19 @@ TestRotationSignEditsAndAnimation()
     const auto blocked = rig.Evaluate(UsdTimeCode(1));
     CHECK(blocked.valid);
     const auto blockedTip =
-        blocked.jointFramesFinal.find(SdfPath("/Asset/Rig/Arm/Tip"));
-    CHECK(blockedTip != blocked.jointFramesFinal.end());
-    if (blockedTip != blocked.jointFramesFinal.end())
+        ReadFrame(blocked).jointFramesFinal.find(SdfPath("/Asset/Rig/Arm/Tip"));
+    CHECK(blockedTip != ReadFrame(blocked).jointFramesFinal.end());
+    if (blockedTip != ReadFrame(blocked).jointFramesFinal.end())
         CHECK((blockedTip->second.points[0] - unsignedExpected).GetLength() <
               1e-12);
     CHECK(rig.GetBakedProgramBuildCount() == builds);
     CHECK(sign.Set(mirrored));
     const auto restored = rig.Evaluate(UsdTimeCode(1));
     CHECK(restored.valid);
-    const auto restoredTip =
-        restored.jointFramesFinal.find(SdfPath("/Asset/Rig/Arm/Tip"));
-    CHECK(restoredTip != restored.jointFramesFinal.end());
-    if (restoredTip != restored.jointFramesFinal.end())
+    const auto restoredTip = ReadFrame(restored).jointFramesFinal.find(
+        SdfPath("/Asset/Rig/Arm/Tip"));
+    CHECK(restoredTip != ReadFrame(restored).jointFramesFinal.end());
+    if (restoredTip != ReadFrame(restored).jointFramesFinal.end())
         CHECK((restoredTip->second.points[0] - expected).GetLength() < 1e-12);
     CHECK(rig.GetBakedProgramBuildCount() == builds);
     CHECK(sign.Clear());
@@ -1804,10 +1802,10 @@ TestRotationSignEditsAndAnimation()
         CHECK(pose.valid);
         const auto wanted = RotationSignTip(MakeARotationSignRig(
             plain, frame == 1 ? rotation : GfVec3d(-30, -20, 40)));
-        const auto found =
-            pose.jointFramesFinal.find(SdfPath("/Asset/Rig/Arm/Tip"));
-        CHECK(found != pose.jointFramesFinal.end());
-        if (found != pose.jointFramesFinal.end())
+        const auto found = ReadFrame(pose).jointFramesFinal.find(
+            SdfPath("/Asset/Rig/Arm/Tip"));
+        CHECK(found != ReadFrame(pose).jointFramesFinal.end());
+        if (found != ReadFrame(pose).jointFramesFinal.end())
             CHECK((found->second.points[0] - wanted).GetLength() < 1e-12);
     }
 }
@@ -1823,10 +1821,10 @@ TestAnInterveningXformAboveAProvider()
     CHECK(rig.IsBakeable());
     const auto pose = rig.Evaluate(UsdTimeCode(1));
     CHECK(pose.valid);
-    const auto found =
-        pose.jointFramesFinal.find(SdfPath("/Asset/Rig/Group/Arm/Tip"));
-    CHECK(found != pose.jointFramesFinal.end());
-    if (found != pose.jointFramesFinal.end())
+    const auto found = ReadFrame(pose).jointFramesFinal.find(
+        SdfPath("/Asset/Rig/Group/Arm/Tip"));
+    CHECK(found != ReadFrame(pose).jointFramesFinal.end());
+    if (found != ReadFrame(pose).jointFramesFinal.end())
         CHECK(GfIsClose(found->second.points[0], GfVec3d(2, 3, 1), 1e-9));
 }
 
@@ -1841,11 +1839,11 @@ TestAnAnimatedXformAboveAProvider()
         for (const double frame : {1.0, 2.0, 3.0}) {
             const auto pose = rig.Evaluate(UsdTimeCode(frame));
             CHECK(pose.valid);
-            const auto found =
-                pose.jointFramesFinal.find(SdfPath("/Asset/Rig/Group/Arm/Tip"));
-            CHECK(found != pose.jointFramesFinal.end());
+            const auto found = ReadFrame(pose).jointFramesFinal.find(
+                SdfPath("/Asset/Rig/Group/Arm/Tip"));
+            CHECK(found != ReadFrame(pose).jointFramesFinal.end());
             const double y = identity ? 0 : 3 + 1.5 * (frame - 1);
-            if (found != pose.jointFramesFinal.end())
+            if (found != ReadFrame(pose).jointFramesFinal.end())
                 CHECK(
                     GfIsClose(found->second.points[0], GfVec3d(2, y, 1), 1e-9));
         }
@@ -1882,42 +1880,36 @@ TestInterveningXformUsesOneRest()
     if (!a.valid || !b.valid)
         return;
 
-    // 1. The published FRAMES follow the grouping Xform: the correction is
-    //    what put them in the group's space.
     const SdfPath tipPath("/Asset/Rig/Group/Arm/Tip");
-    const auto tipA = a.jointFramesFinal.find(tipPath);
-    const auto tipB = b.jointFramesFinal.find(tipPath);
-    CHECK(tipA != a.jointFramesFinal.end());
-    CHECK(tipB != b.jointFramesFinal.end());
-    if (tipA == a.jointFramesFinal.end() || tipB == b.jointFramesFinal.end()) {
+    const auto tipA = ReadFrame(a).jointFramesFinal.find(tipPath);
+    const auto tipB = ReadFrame(b).jointFramesFinal.find(tipPath);
+    CHECK(tipA != ReadFrame(a).jointFramesFinal.end());
+    CHECK(tipB != ReadFrame(b).jointFramesFinal.end());
+    if (tipA == ReadFrame(a).jointFramesFinal.end() ||
+        tipB == ReadFrame(b).jointFramesFinal.end()) {
         return;
     }
     CHECK(std::abs((tipA->second.points[0][1] - tipB->second.points[0][1]) -
                    3.0) < 1e-9);
 
-    // 2. The published MATRIX does not. Rest and pose are corrected
-    //    together, so X cancels out of the rest-to-pose map -- translate
-    //    (2, 0, 1) either way.
-    const auto matrixA = a.jointMatricesFinal.find(tipPath);
-    const auto matrixB = b.jointMatricesFinal.find(tipPath);
-    CHECK(matrixA != a.jointMatricesFinal.end());
-    CHECK(matrixB != b.jointMatricesFinal.end());
-    if (matrixA != a.jointMatricesFinal.end() &&
-        matrixB != b.jointMatricesFinal.end()) {
+    const auto matrixA = ReadFrame(a).jointMatricesFinal.find(tipPath);
+    const auto matrixB = ReadFrame(b).jointMatricesFinal.find(tipPath);
+    CHECK(matrixA != ReadFrame(a).jointMatricesFinal.end());
+    CHECK(matrixB != ReadFrame(b).jointMatricesFinal.end());
+    if (matrixA != ReadFrame(a).jointMatricesFinal.end() &&
+        matrixB != ReadFrame(b).jointMatricesFinal.end()) {
         CHECK(matrixA->second == matrixB->second);
         CHECK(GfIsClose(matrixA->second.ExtractTranslation(), GfVec3d(2, 0, 1),
                         1e-9));
     }
 
-    // D5 uses the same corrected rest for BASE geometry and joint matrices.
-    // The grouping translation cancels in both rest-to-pose maps.
     const SdfPath target("/Asset/Geom/M.points");
-    const auto pointsA = a.movedProperties.find(target);
-    const auto pointsB = b.movedProperties.find(target);
-    CHECK(pointsA != a.movedProperties.end());
-    CHECK(pointsB != b.movedProperties.end());
-    if (pointsA == a.movedProperties.end() ||
-        pointsB == b.movedProperties.end()) {
+    const auto pointsA = ReadFrame(a).movedProperties.find(target);
+    const auto pointsB = ReadFrame(b).movedProperties.find(target);
+    CHECK(pointsA != ReadFrame(a).movedProperties.end());
+    CHECK(pointsB != ReadFrame(b).movedProperties.end());
+    if (pointsA == ReadFrame(a).movedProperties.end() ||
+        pointsB == ReadFrame(b).movedProperties.end()) {
         return;
     }
     const VtVec3fArray movedWith = pointsA->second.Get<VtVec3fArray>();
@@ -1956,14 +1948,15 @@ TestConnectedSpaceReadsTheRawAttribute()
     CHECK(stage->GetRootLayer()->ExportToString(&before));
     const auto pose = rig.Evaluate(UsdTimeCode(1));
     CHECK(pose.valid);
-    const auto bone = pose.jointFramesFinal.find(SdfPath("/Asset/Rig/Bone"));
-    CHECK(bone != pose.jointFramesFinal.end());
-    if (bone != pose.jointFramesFinal.end())
+    const auto bone =
+        ReadFrame(pose).jointFramesFinal.find(SdfPath("/Asset/Rig/Bone"));
+    CHECK(bone != ReadFrame(pose).jointFramesFinal.end());
+    if (bone != ReadFrame(pose).jointFramesFinal.end())
         CHECK(GfIsClose(bone->second.points[0], GfVec3d(5, 0, 0), 1e-12));
-    const auto found =
-        pose.movedProperties.find(SdfPath("/Asset/Geom/Slab.points"));
-    CHECK(found != pose.movedProperties.end());
-    if (found != pose.movedProperties.end()) {
+    const auto found = ReadFrame(pose).movedProperties.find(
+        SdfPath("/Asset/Geom/Slab.points"));
+    CHECK(found != ReadFrame(pose).movedProperties.end());
+    if (found != ReadFrame(pose).movedProperties.end()) {
         CHECK(found->second.IsHolding<VtVec3fArray>());
         if (found->second.IsHolding<VtVec3fArray>())
             CHECK((found->second.UncheckedGet<VtVec3fArray>() ==
@@ -1993,10 +1986,10 @@ TestConstrainedVolumePlacementsAreDistinct()
         CHECK(rig.IsBakeable());
         const auto pose = rig.Evaluate(UsdTimeCode(1));
         CHECK(pose.valid);
-        const auto found =
-            pose.movedProperties.find(SdfPath("/Asset/Geom/Slab.points"));
-        CHECK(found != pose.movedProperties.end());
-        if (found == pose.movedProperties.end() ||
+        const auto found = ReadFrame(pose).movedProperties.find(
+            SdfPath("/Asset/Geom/Slab.points"));
+        CHECK(found != ReadFrame(pose).movedProperties.end());
+        if (found == ReadFrame(pose).movedProperties.end() ||
             !found->second.IsHolding<VtVec3fArray>())
             continue;
         const VtVec3fArray expected =

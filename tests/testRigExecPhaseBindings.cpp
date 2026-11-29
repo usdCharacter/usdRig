@@ -7,6 +7,7 @@
 // argv[1] = path to the examples directory.
 #include "rigExec/internal/inputReplay.h"
 #include "rigExecFrameRecordCheck.h"
+#include "rigExecFrameRead.h"
 
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/bakedSchedule.h"
@@ -34,6 +35,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 PXR_NAMESPACE_USING_DIRECTIVE
 
 static int failures = 0;
@@ -323,9 +325,9 @@ SerialSchedule()
 VtVec3fArray
 Moved(const RigExecRigPose &pose, const SdfPath &target)
 {
-    const auto it = pose.movedProperties.find(target);
-    CHECK(it != pose.movedProperties.end());
-    if (it == pose.movedProperties.end() ||
+    const auto it = ReadFrame(pose).movedProperties.find(target);
+    CHECK(it != ReadFrame(pose).movedProperties.end());
+    if (it == ReadFrame(pose).movedProperties.end() ||
         !it->second.IsHolding<VtVec3fArray>()) {
         return VtVec3fArray();
     }
@@ -1006,10 +1008,9 @@ TestPrecedingOwnChainFixture(const std::string &examples)
             if (!pose.valid) {
                 continue;
             }
-            // The one point chain, compared and published as the oracle's.
             CHECK_AT(where, pose.referenceAgreements == 1);
-            const auto cpu = pose.movedPropertiesCpu.find(box);
-            CHECK_AT(where, cpu != pose.movedPropertiesCpu.end() &&
+            const auto cpu = ReadFrame(pose).movedPropertiesCpu.find(box);
+            CHECK_AT(where, cpu != ReadFrame(pose).movedPropertiesCpu.end() &&
                                 cpu->second == VtValue(Moved(pose, box)));
             oracleAnswers[phase].push_back(Moved(pose, box));
         }

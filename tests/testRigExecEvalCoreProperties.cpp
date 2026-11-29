@@ -94,6 +94,9 @@ static int failures = 0;
 
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 static std::string _GetEnv(const char *name);
 static void _SetEnv(const char *name, const std::string &value);
@@ -202,7 +205,7 @@ static _PointBytes
 _PosePointBytes(const RigExecRigPose &pose)
 {
     _PointBytes out;
-    for (const auto &[path, value] : pose.movedProperties) {
+    for (const auto &[path, value] : ReadFrame(pose).movedProperties) {
         if (value.IsHolding<VtVec3fArray>()) {
             const auto &points = value.UncheckedGet<VtVec3fArray>();
             auto &bytes =
@@ -225,12 +228,13 @@ static bool
 _SamePoseBytes(const RigExecRigPose &a, const RigExecRigPose &b)
 {
     if (!a.valid || !b.valid ||
-        a.jointMatricesFinal.size() != b.jointMatricesFinal.size()) {
+        ReadFrame(a).jointMatricesFinal.size() !=
+            ReadFrame(b).jointMatricesFinal.size()) {
         return false;
     }
-    for (const auto &[path, matrix] : a.jointMatricesFinal) {
-        const auto found = b.jointMatricesFinal.find(path);
-        if (found == b.jointMatricesFinal.end() ||
+    for (const auto &[path, matrix] : ReadFrame(a).jointMatricesFinal) {
+        const auto found = ReadFrame(b).jointMatricesFinal.find(path);
+        if (found == ReadFrame(b).jointMatricesFinal.end() ||
             std::memcmp(&matrix, &found->second, sizeof(GfMatrix4d)) != 0) {
             return false;
         }

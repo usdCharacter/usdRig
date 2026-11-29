@@ -18,12 +18,15 @@
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/stage.h"
 
+#include "rigExecFrameRead.h"
+
 #include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 static int failures = 0;
 
@@ -314,10 +317,9 @@ TestPropertyMoverDoesNotWriteBack(const std::string &examplesDir)
         const RigExecRigPose pose = evaluator.Evaluate(t);
         CHECK(pose.valid);
 
-        // The rig published the clamped value...
-        const auto it = pose.movedProperties.find(gainPath);
-        CHECK(it != pose.movedProperties.end());
-        if (it != pose.movedProperties.end()) {
+        const auto it = ReadFrame(pose).movedProperties.find(gainPath);
+        CHECK(it != ReadFrame(pose).movedProperties.end());
+        if (it != ReadFrame(pose).movedProperties.end()) {
             CHECK(std::abs(it->second.Get<float>() - 1.0f) < 1e-6f);
         }
 

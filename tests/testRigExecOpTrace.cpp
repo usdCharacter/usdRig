@@ -39,6 +39,7 @@
 #include "pxr/usd/usd/stage.h"
 
 #include "rigExecOpTrace.h"
+#include "rigExecFrameRead.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -50,6 +51,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -695,8 +697,9 @@ TestInvalidTargetStillExecutesUnrelatedOperations(
     given.executedOpCount = callerExecutedOpCount;
     CHECK(!program->Run(UsdTimeCode(1024.0), &given));
     CHECK(program->GetLastBail() == RigExecBakedBail::StageFrames);
-    CHECK(!given.valid && given.jointMatricesFinal.empty());
-    CHECK(given.providerXforms.empty() && given.providerBaseXforms.empty());
+    CHECK(!given.valid && ReadFrame(given).jointMatricesFinal.empty());
+    CHECK(ReadFrame(given).providerXforms.empty() &&
+          ReadFrame(given).providerBaseXforms.empty());
     const auto trace = program->GetLastOpTrace();
     CHECK(!trace.empty());
     CHECK(std::any_of(trace.begin(), trace.end(),

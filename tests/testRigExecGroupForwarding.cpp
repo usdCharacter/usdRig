@@ -61,6 +61,9 @@ static int failures = 0;
     } while (0)
 
 #include "rigExecFileEdit.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 namespace {
 
@@ -622,7 +625,7 @@ TestTwoGroupGate()
         // Weights reaching a group the revision does not write stop the
         // frame with an error, live and frozen alike.
         if (index == 5) {
-            CHECK(!pose.valid && pose.movedProperties.empty());
+            CHECK(!pose.valid && ReadFrame(pose).movedProperties.empty());
             const std::string &first =
                 pose.diagnostics.empty() ? std::string() : pose.diagnostics[0];
             CHECK(first.rfind("/Asset/Rig/Movers/Gated: node ", 0) == 0 &&
@@ -633,9 +636,9 @@ TestTwoGroupGate()
             continue;
         }
         CHECK(pose.valid);
-        const auto found = pose.movedProperties.find(chain.target);
-        CHECK(found != pose.movedProperties.end());
-        if (found == pose.movedProperties.end())
+        const auto found = ReadFrame(pose).movedProperties.find(chain.target);
+        CHECK(found != ReadFrame(pose).movedProperties.end());
+        if (found == ReadFrame(pose).movedProperties.end())
             continue;
         const auto &points = found->second.Get<VtVec3fArray>();
         CHECK(points[1] == GfVec3f(2, 0, 0));

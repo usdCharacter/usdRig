@@ -6,9 +6,12 @@
 #include "pxr/usd/usd/schemaRegistry.h"
 #include "pxr/usd/usd/primDefinition.h"
 #include "pxr/usd/usd/stage.h"
+
+#include "rigExecFrameRead.h"
 #include <cstdio>
 #include <string>
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 PXR_NAMESPACE_USING_DIRECTIVE
 static int failures = 0;
 #define CHECK(x)                                                               \
@@ -86,19 +89,21 @@ CheckAuthoredValues(const RigExecRigPose &pose, double controlX = 3,
 {
     CHECK(pose.valid);
     CHECK(pose.referenceAgreements > 0 && pose.referenceMismatches == 0);
-    const auto control = pose.controlFrames.find(SdfPath("/Asset/Rig/Root"));
-    const auto joint = pose.jointFramesFinal.find(SdfPath("/Asset/Rig/Bone"));
-    CHECK(control != pose.controlFrames.end() &&
-          joint != pose.jointFramesFinal.end());
-    if (control != pose.controlFrames.end())
+    const auto control =
+        ReadFrame(pose).controlFrames.find(SdfPath("/Asset/Rig/Root"));
+    const auto joint =
+        ReadFrame(pose).jointFramesFinal.find(SdfPath("/Asset/Rig/Bone"));
+    CHECK(control != ReadFrame(pose).controlFrames.end() &&
+          joint != ReadFrame(pose).jointFramesFinal.end());
+    if (control != ReadFrame(pose).controlFrames.end())
         CHECK(control->second.Origin() == GfVec3d(controlX, 0, 0));
-    if (joint != pose.jointFramesFinal.end())
+    if (joint != ReadFrame(pose).jointFramesFinal.end())
         CHECK(joint->second.Origin() == GfVec3d(0, boneY, 0));
-    const auto value =
-        pose.movedProperties.find(SdfPath("/Asset/Geom/Slab.points"));
-    CHECK(value != pose.movedProperties.end() &&
+    const auto value = ReadFrame(pose).movedProperties.find(
+        SdfPath("/Asset/Geom/Slab.points"));
+    CHECK(value != ReadFrame(pose).movedProperties.end() &&
           value->second.IsHolding<VtVec3fArray>());
-    if (value != pose.movedProperties.end() &&
+    if (value != ReadFrame(pose).movedProperties.end() &&
         value->second.IsHolding<VtVec3fArray>()) {
         const auto &points = value->second.UncheckedGet<VtVec3fArray>();
         CHECK(points.size() == 3);

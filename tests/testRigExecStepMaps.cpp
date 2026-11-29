@@ -61,6 +61,9 @@ static int failures = 0;
 
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 namespace {
 
@@ -776,8 +779,8 @@ MakeStage(const Options &options = Options())
 double
 Published(const RigExecRigPose &pose, const SdfPath &path)
 {
-    const auto found = pose.movedProperties.find(path);
-    if (found == pose.movedProperties.end())
+    const auto found = ReadFrame(pose).movedProperties.find(path);
+    if (found == ReadFrame(pose).movedProperties.end())
         return std::nan("");
     const VtValue &v = found->second;
     if (v.IsHolding<float>())
@@ -790,9 +793,9 @@ Published(const RigExecRigPose &pose, const SdfPath &path)
 GfVec3f
 StrokePoint(const RigExecRigPose &pose, size_t index)
 {
-    const auto found =
-        pose.movedProperties.find(kStroke.AppendProperty(TfToken("points")));
-    if (found == pose.movedProperties.end() ||
+    const auto found = ReadFrame(pose).movedProperties.find(
+        kStroke.AppendProperty(TfToken("points")));
+    if (found == ReadFrame(pose).movedProperties.end() ||
         !found->second.IsHolding<VtVec3fArray>()) {
         return GfVec3f(std::nanf(""));
     }
@@ -1546,9 +1549,10 @@ TestChannels()
     // Rotated frame: C's frame turns to 50 degrees.
     {
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(10.0));
-        const auto found = pose.controlFrames.find(SdfPath(Control("C")));
-        CHECK(found != pose.controlFrames.end());
-        if (found != pose.controlFrames.end()) {
+        const auto found =
+            ReadFrame(pose).controlFrames.find(SdfPath(Control("C")));
+        CHECK(found != ReadFrame(pose).controlFrames.end());
+        if (found != ReadFrame(pose).controlFrames.end()) {
             const GfVec3d x = found->second.X() - found->second.Origin();
             const double angle =
                 std::atan2(x[1], x[0]) * 180.0 / 3.14159265358979323846;

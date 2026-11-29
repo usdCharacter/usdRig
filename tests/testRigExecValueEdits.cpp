@@ -32,6 +32,8 @@
 #include "pxr/usd/usd/prim.h"
 #include "pxr/usd/usd/stage.h"
 
+#include "rigExecFrameRead.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -40,6 +42,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -574,13 +577,13 @@ TestARetargetedWalkRebuildsBeforeItsUpstreamEdit(const std::string &examplesDir)
     CHECK(evaluator.GetBakedProgramBuildCount() == builds + 1);
     CheckSamePose("retargeted walk", FreshPose(stage, kAimRig, time),
                   retargeted);
-    // What the weight read: drv:b as authored, not the clamp's 0.5.
-    const auto weightRead = retargeted.movedProperties.find(
-        kAim.AppendProperty(TfToken("inputs:defaultWeight")));
+    const auto weightRead = ReadFrame(retargeted)
+                                .movedProperties.find(kAim.AppendProperty(
+                                    TfToken("inputs:defaultWeight")));
     float authoredB = 0.0f;
     CHECK(stage->GetAttributeAtPath(driverB).Get(&authoredB, time));
     CHECK(authoredB > 0.5f);
-    CHECK(weightRead != retargeted.movedProperties.end() &&
+    CHECK(weightRead != ReadFrame(retargeted).movedProperties.end() &&
           weightRead->second.IsHolding<float>() &&
           weightRead->second.UncheckedGet<float>() == authoredB);
     CHECK(evaluator.Evaluate(time).valid);
