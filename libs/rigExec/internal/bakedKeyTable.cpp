@@ -100,7 +100,8 @@ Settle(std::vector<RigExecBakedPublishedKey> *keys)
 void
 ClaimOutputs(const RigExecBakedProgramImpl &B, std::vector<Producer> *fin,
              std::vector<Producer> *base, std::vector<Producer> *solvers,
-             std::vector<Producer> *placements)
+             std::vector<Producer> *placements,
+             std::vector<Producer> *finalMatrices)
 {
     if (!B.opProgram || !B.opProgram->layout.program)
         return;
@@ -157,6 +158,9 @@ ClaimOutputs(const RigExecBakedProgramImpl &B, std::vector<Producer> *fin,
         case T::VolumePlacement:
             Claim(placements, h.object, output, kRigExecInvalidIndex);
             break;
+        case T::ProviderFinalMatrix:
+            Claim(finalMatrices, h.object, output, kRigExecInvalidIndex);
+            break;
         case T::RefreshCarryBase:
         case T::RefreshCarryFinal: {
             if (h.object >= B.providerRefreshes.size())
@@ -209,16 +213,24 @@ MatrixDomain(D domain)
 }
 
 void
-ServeMatrices(const std::vector<uint32_t> &slots, D domain,
+ServeMatrices(std::vector<std::pair<SdfPath, uint32_t>> slots, D domain,
               RigExecBakedKeyTable *table)
 {
+    std::stable_sort(
+        slots.begin(), slots.end(),
+        [](const auto &a, const auto &b) { return a.first < b.first; });
     const std::vector<RigExecBakedPublishedKey> &keys = table->Keys(domain);
     std::vector<uint32_t> &at = table->at[size_t(domain)];
     at.assign(keys.size(), kRigExecInvalidIndex);
     for (size_t i = 0; i < keys.size(); ++i) {
         if (keys[i].HostValue()) {
+            const auto found =
+                std::lower_bound(slots.begin(), slots.end(), keys[i].path,
+                                 [](const auto &entry, const SdfPath &path) {
+                                     return entry.first < path;
+                                 });
             at[i] = uint32_t(table->hostMatrices.size());
-            table->hostMatrices.push_back({domain, slots[i]});
+            table->hostMatrices.push_back({domain, found->second});
         } else {
             table->servedOutputs.push_back(RigExecOutputId{keys[i].output});
         }
@@ -303,8 +315,9 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
 {
     auto table = std::make_shared<RigExecBakedKeyTable>();
     std::vector<Producer> fin(B.fin.size()), base(B.base.size()),
-        solverProducers(B.solvers.size()), placements(B.paths.size());
-    ClaimOutputs(B, &fin, &base, &solverProducers, &placements);
+        solverProducers(B.solvers.size()), placements(B.paths.size()),
+        finalMatrices(B.finalMatrix.size());
+    ClaimOutputs(B, &fin, &base, &solverProducers, &placements, &finalMatrices);
     for (const int slot : B.xformSlots) {
         Hold(&fin, size_t(slot));
         Hold(&base, size_t(slot));
@@ -321,6 +334,8 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
             Hold(&solverProducers, value.slot);
         else if (value.domain == uint32_t(RigExecBakedSlotDomain::WeightFrames))
             Hold(&placements, value.slot);
+        else if (value.domain == uint32_t(RigExecBakedSlotDomain::FinalMatrix))
+            Hold(&finalMatrices, value.slot);
     }
     std::vector<char> presented(B.paths.size(), 0);
     const auto present = [&](int slot) {
@@ -364,18 +379,19 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
                     B.weightObjects[size_t(revision.weightObject)].path));
     }
     auto &placed = table->domains[size_t(D::WeightFrame)];
-    std::vector<uint32_t> placedSlots;
+    std::vector<std::pair<SdfPath, uint32_t>> placedSlots;
     for (size_t i = 0; i < B.placedVolumes.size() && i < B.paths.size() &&
                        i < B.volumePlacement.size();
          ++i)
         if (B.placedVolumes[i]) {
             placed.push_back(VersionKey(B.paths[i], placements, i));
-            placedSlots.push_back(uint32_t(i));
+            placedSlots.emplace_back(B.paths[i], uint32_t(i));
         }
 
     auto &jointBase = table->domains[size_t(D::JointFrameBase)];
     auto &jointFinal = table->domains[size_t(D::JointFrameFinal)];
     auto &jointMatrix = table->domains[size_t(D::JointMatrix)];
+    std::vector<std::pair<SdfPath, uint32_t>> jointMatrixSlots;
     for (size_t k = 0; k < B.jointPaths.size() && k < B.jointSlots.size();
          ++k) {
         const size_t slot = size_t(B.jointSlots[k]);
@@ -384,7 +400,8 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
         jointBase.push_back(
             VersionKey(B.jointPaths[k], base, B.baseLast[slot]));
         jointFinal.push_back(VersionKey(B.jointPaths[k], fin, B.finLast[slot]));
-        jointMatrix.push_back(HostKey(B.jointPaths[k]));
+        jointMatrix.push_back(VersionKey(B.jointPaths[k], finalMatrices, slot));
+        jointMatrixSlots.emplace_back(B.jointPaths[k], uint32_t(slot));
     }
     auto &controls = table->domains[size_t(D::ControlFrame)];
     for (size_t k = 0; k < B.controlPaths.size() && k < B.controlSlots.size();
@@ -432,7 +449,8 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
     Serve(B.finLast, false, D::JointFrameFinal, B.jointPaths, B.jointSlots,
           table.get());
     ServeSolvers(B, table.get());
-    ServeMatrices(placedSlots, D::WeightFrame, table.get());
+    ServeMatrices(std::move(placedSlots), D::WeightFrame, table.get());
+    ServeMatrices(std::move(jointMatrixSlots), D::JointMatrix, table.get());
     Place(table.get());
     return table;
 }
@@ -448,13 +466,26 @@ RigExecServedFrames::Count(RigExecFrameDomain domain) const
 {
     if (domain == D::SolverFrames && _solversOff)
         return 0;
+    if (domain == D::JointMatrix)
+        return _table->Keys(domain).size() - _omittedJoints.size();
     return _table->Keys(domain).size();
+}
+
+size_t
+RigExecServedFrames::_KeyIndex(RigExecFrameDomain domain, size_t index) const
+{
+    if (domain != D::JointMatrix)
+        return index;
+    for (const uint32_t omitted : _omittedJoints)
+        if (omitted <= index)
+            ++index;
+    return index;
 }
 
 const SdfPath &
 RigExecServedFrames::Path(RigExecFrameDomain domain, size_t index) const
 {
-    return _table->Keys(domain)[index].path;
+    return _table->Keys(domain)[_KeyIndex(domain, index)].path;
 }
 
 bool
@@ -467,6 +498,13 @@ RigExecServedFrames::Find(RigExecFrameDomain domain, const SdfPath &path,
     if (!key)
         return false;
     *index = size_t(key - _table->Keys(domain).data());
+    if (domain == D::JointMatrix) {
+        const auto after = std::lower_bound(
+            _omittedJoints.begin(), _omittedJoints.end(), uint32_t(*index));
+        if (after != _omittedJoints.end() && *after == *index)
+            return false;
+        *index -= size_t(after - _omittedJoints.begin());
+    }
     return true;
 }
 
@@ -531,6 +569,12 @@ RigExecServedFrames::SolverFrame(size_t index, size_t frame) const
 GfMatrix4d
 RigExecServedFrames::Matrix(RigExecFrameDomain domain, size_t index) const
 {
+    return _MatrixAt(domain, _KeyIndex(domain, index));
+}
+
+GfMatrix4d
+RigExecServedFrames::_MatrixAt(RigExecFrameDomain domain, size_t index) const
+{
     if (_detached)
         return _heldMatrices[_table->heldStart[size_t(domain)] + index];
     const RigExecBakedPublishedKey &key = _table->Keys(domain)[index];
@@ -564,12 +608,13 @@ RigExecServedFrames::Held() const
         const RigExecFrameDomain domain = RigExecFrameDomain(d);
         for (size_t i = 0, n = _table->Keys(domain).size(); i < n; ++i) {
             if (MatrixDomain(domain))
-                held._heldMatrices.push_back(Matrix(domain, i));
+                held._heldMatrices.push_back(_MatrixAt(domain, i));
             else
                 held._held.push_back(PointFrame(domain, i));
         }
     }
     held._solversOff = _solversOff;
+    held._omittedJoints = _omittedJoints;
     if (_table->served[size_t(D::SolverFrames)] && !_solversOff) {
         const size_t solvers = _table->Keys(D::SolverFrames).size();
         held._heldSolverStart.reserve(solvers + 1);
@@ -598,6 +643,7 @@ RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
     served->_hostMatrices.clear();
     served->_heldMatrices.clear();
     served->_detached = false;
+    served->_omittedJoints.clear();
     served->_solversOff = !B.solverGuidesEnabled || !*B.solverGuidesEnabled;
     if (!served->_table)
         return true;
@@ -608,7 +654,22 @@ RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
                                           : B.fin[read.version]);
     served->_hostMatrices.reserve(table.hostMatrices.size());
     for (const RigExecBakedHostMatrix &host : table.hostMatrices)
-        served->_hostMatrices.push_back(B.volumePlacement[host.slot]);
+        served->_hostMatrices.push_back(host.domain == D::JointMatrix
+                                            ? B.finalMatrix[host.slot]
+                                            : B.volumePlacement[host.slot]);
+    for (size_t k = 0;
+         k < B.jointMatrixPublished.size() && k < B.jointPaths.size(); ++k) {
+        if (B.jointMatrixPublished[k])
+            continue;
+        if (const RigExecBakedPublishedKey *key =
+                table.Find(D::JointMatrix, B.jointPaths[k]))
+            served->_omittedJoints.push_back(
+                uint32_t(key - table.Keys(D::JointMatrix).data()));
+    }
+    std::sort(served->_omittedJoints.begin(), served->_omittedJoints.end());
+    served->_omittedJoints.erase(std::unique(served->_omittedJoints.begin(),
+                                             served->_omittedJoints.end()),
+                                 served->_omittedJoints.end());
     if (!served->_solversOff)
         for (const uint32_t solver : table.hostSolvers)
             served->_hostSolvers.push_back(B.aggregates[solver].frames);

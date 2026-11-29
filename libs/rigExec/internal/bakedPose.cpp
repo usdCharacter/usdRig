@@ -4794,35 +4794,17 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
 
     {
         RIGEXEC_PROFILE_SCOPE_CAT(*B.profiler, "BakedPublish", "baked");
-        // The first pass decides, in the publication list's own order, which
-        // joints publish a matrix and which say why they do not; the second
-        // fills the sorted domains in PATH order, so every key appends.
         for (size_t k = 0; k < B.jointPaths.size(); ++k) {
             const int slot = B.jointSlots[k];
             const RigExecPointFrame &finalFrame =
                 B.fin[size_t(B.finLast[size_t(slot)])];
-            // The point frame is the status bearer; publishing an identity
-            // matrix for a degenerate frame would let a matrix-only consumer
-            // deform with a plausible-but-wrong transform.
             if (finalFrame.IsValid() && !finalFrame.IsDegenerate()) {
-
                 B.jointMatrixPublished[k] = 1;
             } else {
                 B.jointMatrixPublished[k] = 0;
                 pose->diagnostics.push_back(
                     "joint " + (*B.pathTexts)[size_t(slot)] +
                     " has a degenerate final frame; matrix omitted");
-            }
-        }
-        const bool jointsInOrder = B.jointPathsAscending;
-        pose->jointMatricesFinal.reserve(B.jointPublishOrder.size());
-        for (const int index : B.jointPublishOrder) {
-            const size_t k = size_t(index);
-            const int slot = B.jointSlots[k];
-            if (B.jointMatrixPublished[k]) {
-                RigExecBakedEmplace(&pose->jointMatricesFinal, jointsInOrder,
-                                    B.jointPaths[k],
-                                    B.finalMatrix[size_t(slot)]);
             }
         }
         std::string why;

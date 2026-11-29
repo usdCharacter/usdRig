@@ -1214,12 +1214,19 @@ TestPoseComparatorIsExact(const std::string &examplesDir)
     if (ReadFrame(reference).jointMatricesFinal.empty())
         return;
 
-    // A copy with ONE number moved: everything else -- the diagnostics and
-    // the work counters the comparator also compares -- has to stay equal,
-    // or the count below stops being about the perturbation.
     RigExecRigPose perturbed = reference;
     perturbed.comparisonMismatches = 0;
-    perturbed.jointMatricesFinal.begin()->second[3][1] += 1e-9;
+    bool moved = false;
+    for (auto &[path, value] : perturbed.movedProperties) {
+        if (moved || !value.IsHolding<VtVec3fArray>() ||
+            value.UncheckedGet<VtVec3fArray>().empty())
+            continue;
+        VtVec3fArray points = value.UncheckedGet<VtVec3fArray>();
+        points[0][0] = std::nextafter(points[0][0], 1e30f);
+        value = VtValue(points);
+        moved = true;
+    }
+    CHECK(moved);
     RigExecRigPose out;
     RigExecComparePoses(reference, perturbed, &out);
     CHECK(out.comparisonMismatches == 1);

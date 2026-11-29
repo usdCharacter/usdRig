@@ -188,6 +188,9 @@ public:
 private:
     friend struct RigExecServedAccess;
 
+    size_t _KeyIndex(RigExecFrameDomain domain, size_t index) const;
+    GfMatrix4d _MatrixAt(RigExecFrameDomain domain, size_t index) const;
+
     std::shared_ptr<const RigExecBakedKeyTable> _table;
     RigExecFrameView _view;
     std::vector<RigExecPointFrame> _host;
@@ -197,6 +200,7 @@ private:
     std::vector<uint32_t> _heldSolverStart;
     std::vector<GfMatrix4d> _hostMatrices;
     std::vector<GfMatrix4d> _heldMatrices;
+    std::vector<uint32_t> _omittedJoints;
     bool _solversOff = false;
     bool _detached = false;
 };

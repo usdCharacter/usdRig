@@ -2227,7 +2227,7 @@ TestKeyTable(const std::string &root)
         const RigExecBakedProgramImpl &B =
             RigExecBakedProgramAccess::StepGraph(*evaluator.GetBakedProgram());
         size_t published = 0, mapped = 0, firstArenas = 0, solversServed = 0,
-               placementsServed = 0;
+               placementsServed = 0, matricesServed = 0;
         RigExecFrameCache cache;
         for (const double t : {1.0, 2.0, 3.0}) {
             const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(t));
@@ -2362,6 +2362,31 @@ TestKeyTable(const std::string &root)
                                 file, t, path.GetText());
                 CHECK(same);
             }
+            size_t matricesPublished = 0;
+            for (size_t k = 0; k < B.jointPaths.size(); ++k) {
+                const size_t slot = size_t(B.jointSlots[k]);
+                GfMatrix4d got(1.0);
+                const bool found =
+                    frame.FindMatrix(D::JointMatrix, B.jointPaths[k], &got);
+                CHECK(found == (B.jointMatrixPublished[k] != 0));
+                if (!found)
+                    continue;
+                ++matricesPublished;
+                const bool same =
+                    std::memcmp(got.data(), B.finalMatrix[slot].data(),
+                                sizeof(GfMatrix4d)) == 0;
+                if (!same)
+                    std::printf(
+                        "FAIL %s t=%g: served joint matrix %s differs\n", file,
+                        t, B.jointPaths[k].GetText());
+                CHECK(same);
+                const RigExecBakedPublishedKey *matrixKey =
+                    table.Find(D::JointMatrix, B.jointPaths[k]);
+                if (matrixKey && !matrixKey->HostValue())
+                    ++matricesServed;
+            }
+            CHECK(frame.GetCount(D::JointMatrix) == matricesPublished);
+            CHECK(pose.jointMatricesFinal.empty());
             for (size_t i = 0; i < frame.GetCount(D::WeightFrame); ++i) {
                 const SdfPath &path = frame.GetPath(D::WeightFrame, i);
                 size_t slot = B.paths.size();
@@ -2414,14 +2439,17 @@ TestKeyTable(const std::string &root)
                     }
                     CHECK(same);
                 }
-                CHECK(kept->GetCount(D::WeightFrame) ==
-                      frame.GetCount(D::WeightFrame));
-                for (size_t i = 0; i < frame.GetCount(D::WeightFrame) &&
-                                   i < kept->GetCount(D::WeightFrame);
-                     ++i) {
-                    const GfMatrix4d a = frame.GetMatrix(D::WeightFrame, i);
-                    const GfMatrix4d b = kept->GetMatrix(D::WeightFrame, i);
-                    CHECK(std::memcmp(a.data(), b.data(), sizeof(a)) == 0);
+                for (const D domain : {D::WeightFrame, D::JointMatrix}) {
+                    CHECK(kept->GetCount(domain) == frame.GetCount(domain));
+                    for (size_t i = 0; i < frame.GetCount(domain) &&
+                                       i < kept->GetCount(domain);
+                         ++i) {
+                        const GfMatrix4d a = frame.GetMatrix(domain, i);
+                        const GfMatrix4d b = kept->GetMatrix(domain, i);
+                        CHECK(kept->GetPath(domain, i) ==
+                                  frame.GetPath(domain, i) &&
+                              std::memcmp(a.data(), b.data(), sizeof(a)) == 0);
+                    }
                 }
                 for (const D domain :
                      {D::ControlFrame, D::JointFrameBase, D::JointFrameFinal}) {
@@ -2459,9 +2487,70 @@ TestKeyTable(const std::string &root)
                             table.servedOutputs.size());
         }
         std::printf("key table %s: %zu published, %zu from op outputs, %zu "
-                    "solver frames served, %zu weight frames served\n",
-                    file, published, mapped, solversServed, placementsServed);
+                    "solver frames served, %zu weight frames served, %zu joint "
+                    "matrices served\n",
+                    file, published, mapped, solversServed, placementsServed,
+                    matricesServed);
         CHECK(published > 0 && mapped > 0);
+        if (std::strstr(file, "Biped_anim") == nullptr ||
+            B.controlPaths.empty())
+            continue;
+        std::vector<RigExecValueOverride> zero;
+        for (const SdfPath &collapsed : B.controlPaths)
+            for (const char *avar : {"avars:sx", "avars:sy"}) {
+                RigExecValueOverride o;
+                o.prim = collapsed;
+                o.attribute = TfToken(avar);
+                o.value = VtValue(0.0);
+                zero.push_back(o);
+            }
+        evaluator.SetInteractiveOverrides(zero);
+        const RigExecRigPose flat = evaluator.Evaluate(UsdTimeCode(1.0));
+        evaluator.ClearInteractiveOverrides();
+        CHECK(flat.valid);
+        const RigExecPoseFrameReader flatFrame(flat);
+        std::vector<SdfPath> kept;
+        size_t omitted = 0;
+        for (size_t k = 0; k < B.jointPaths.size(); ++k) {
+            GfMatrix4d got(1.0);
+            const bool found =
+                flatFrame.FindMatrix(D::JointMatrix, B.jointPaths[k], &got);
+            CHECK(found == (B.jointMatrixPublished[k] != 0));
+            if (!found) {
+                ++omitted;
+                continue;
+            }
+            kept.push_back(B.jointPaths[k]);
+            CHECK(std::memcmp(got.data(),
+                              B.finalMatrix[size_t(B.jointSlots[k])].data(),
+                              sizeof(GfMatrix4d)) == 0);
+        }
+        std::sort(kept.begin(), kept.end());
+        CHECK(flatFrame.GetCount(D::JointMatrix) == kept.size());
+        for (size_t i = 0;
+             i < kept.size() && i < flatFrame.GetCount(D::JointMatrix); ++i)
+            CHECK(flatFrame.GetPath(D::JointMatrix, i) == kept[i]);
+        RigExecFrameCacheKey flatKey;
+        flatKey.compiledRigSignature = 2;
+        RigExecSharedFrame flatKept;
+        CHECK(
+            cache.Publish(flatKey, UsdTimeCode(1.0), RigExecShareFrame(flat)) &&
+            cache.Lookup(flatKey, &flatKept) && flatKept);
+        if (flatKept) {
+            CHECK(flatKept->GetCount(D::JointMatrix) == kept.size());
+            for (size_t i = 0;
+                 i < kept.size() && i < flatKept->GetCount(D::JointMatrix);
+                 ++i) {
+                const GfMatrix4d a = flatFrame.GetMatrix(D::JointMatrix, i);
+                const GfMatrix4d b = flatKept->GetMatrix(D::JointMatrix, i);
+                CHECK(flatKept->GetPath(D::JointMatrix, i) == kept[i] &&
+                      std::memcmp(a.data(), b.data(), sizeof(a)) == 0);
+            }
+        }
+        std::printf("collapsed controls: %zu joint matrices omitted, %zu "
+                    "kept\n",
+                    omitted, kept.size());
+        CHECK(omitted > 0);
     }
 }
 
