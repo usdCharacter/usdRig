@@ -1369,18 +1369,6 @@ struct RigExecBakedCommit {
 /// non-Staged, non-Skipped outcome in pair order decides the commit.
 using RigExecBakedPropagateOutcome = RigExecPosePropagateOutcome;
 
-/// A revision's place in its chain (Build state). Build classifies each
-/// revision and refuses one that is not Range: no op runs a Legacy or Whole
-/// revision.
-enum class RigExecBakedRevisionRole : uint8_t {
-    /// Not in a range-pipelined chain.
-    Legacy,
-    /// One op chain member step per written group and a join.
-    Range,
-    /// Decided whole outside an op member.
-    Whole,
-};
-
 /// The most vertex groups one range chain is cut into when
 /// RIGEXEC_BAKED_GROUP_CAP is unset; Live and Export alike.
 inline constexpr size_t RigExecBakedDefaultGroupCap = 32;

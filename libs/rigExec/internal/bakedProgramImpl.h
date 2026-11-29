@@ -724,13 +724,6 @@ struct RigExecBakedGeomRevision {
     bool deviceOnDevice = false;
     /// The chain's resultVersion the boundary last published.
     uint64_t deviceResultVersion = ~uint64_t(0);
-    /// Range-pipelined (Build state): `chunks` are the chain's partition
-    /// (chunked false, keys empty); range step k writes range k of
-    /// `output`, which always holds this revision's full version, so
-    /// `currentSource` is the revision itself; the fuse is a join that
-    /// publishes RevisionDone from the range versions without reading
-    /// points.
-    bool rangeRole = false;
     /// A Range matrix (Build state): op nodes compute it, a MoverTransform
     /// its transform and a MatrixDeform range chain its groups, so it has no
     /// fold, static or chunk steps. Its weightBlend is pinned to
@@ -798,8 +791,6 @@ struct RigExecBakedGeomRevision {
     /// passes the base through like an excluded fuse, `currentSource`
     /// -1, and its join publishes that version.
     bool rangeSetAside = false;
-    /// Build's classification; a built program holds only Range revisions.
-    RigExecBakedRevisionRole role = RigExecBakedRevisionRole::Legacy;
     /// Per chain group (size G), whether this revision publishes it (a
     /// gated group is not).
     std::vector<char> groupWritten;

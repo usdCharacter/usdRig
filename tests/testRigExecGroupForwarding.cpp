@@ -136,7 +136,6 @@ bool
 WalksSparse(const Program &B, const Revision &revision)
 {
     return revision.op == RigExecRevisionOp::Matrix &&
-           revision.role == RigExecBakedRevisionRole::Range &&
            revision.weightObject >= 0 &&
            size_t(revision.weightObject) < B.weightObjects.size() &&
            !B.weightObjects[size_t(revision.weightObject)].indices.empty();
@@ -1070,7 +1069,7 @@ TestDualQuatChunks()
     if (r < 0)
         return;
     const auto &revision = chain.revisions[size_t(r)];
-    CHECK(revision.role == RigExecBakedRevisionRole::Range && revision.opSkin);
+    CHECK(revision.opSkin);
     RigExecRigEvaluator bakeEvaluator(stage, SdfPath(kRig));
     RigExecTestPlayer player;
     std::vector<uint8_t> bytes;
@@ -1193,7 +1192,7 @@ TestTheBipedArmEditForwards(const std::string &examplesDir)
     CHECK(bodySkin >= 0);
     if (bodySkin >= 0) {
         const auto &skin = chain.revisions[size_t(bodySkin)];
-        CHECK(skin.role == RigExecBakedRevisionRole::Range && skin.opSkin);
+        CHECK(skin.opSkin);
         CHECK(skin.chunks.size() + 1 == chain.groupBounds.size());
     }
     const int bodyBlend = FindRevision(chain, "body_geo_shapes");

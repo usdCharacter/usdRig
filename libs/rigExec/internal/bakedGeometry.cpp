@@ -815,7 +815,6 @@ ChainGroupCount(const RigExecBakedProgramImpl &B, size_t points)
     return groups;
 }
 
-using GeomRole = RigExecBakedRevisionRole;
 using RolePin = RigExecBakedRolePin;
 
 /// What Build's role classification reads, the way the geometry prologue
@@ -1096,12 +1095,7 @@ KeySkinGroups(RigExecBakedProgramImpl::GeomRevision *revision,
     return true;
 }
 
-/// The role \p revision of an eligible chain takes, from what Build reads,
-/// with the pins it rests on. A role a usable method or space leaf
-/// chose by value is pinned, whichever it chose; a Range skin also pins that
-/// no override or upstream value reaches its layout topology. Export adds
-/// the Range skin's reads to \p pinned.
-GeomRole
+bool
 ClassifyRevision(const RoleReads &reads,
                  RigExecBakedProgramImpl::GeomRevision *revision,
                  std::vector<SdfPath> *pinned)
@@ -1117,32 +1111,25 @@ ClassifyRevision(const RoleReads &reads,
     };
     switch (revision->op) {
     case RigExecRevisionOp::Matrix:
-        return GeomRole::Range;
+        return true;
     case RigExecRevisionOp::Wire:
-        // A driver curve read through a phase runs whole.
-        return revision->binding.phases.empty() ? GeomRole::Range
-                                                : GeomRole::Whole;
+        return revision->binding.phases.empty();
     case RigExecRevisionOp::Lattice: {
-        // Only the Bernstein evaluation splits by vertex group; a regular
-        // grid, or an evaluation that can move, runs whole. A file records
-        // a usable evaluation as a constant, as a Range skin's method.
         const int evaluation = leaves.decl.Role(Role::LatticeEvaluation);
         if (!reads.Usable(leaves, evaluation)) {
-            return GeomRole::Whole;
+            return false;
         }
         const TfToken value = reads.Token(leaves, evaluation);
         pinToken(evaluation, value);
         if (value != _tokens->legacyLattice) {
-            return GeomRole::Whole;
+            return false;
         }
-        // Its op takes the divisions Build reads; divisions that can move,
-        // or a cage read through a phase, run it whole.
         const int divisions = leaves.decl.Role(Role::Divisions);
         if (!revision->binding.phases.empty() || divisions < 0 ||
             size_t(divisions) >= leaves.hops.size() ||
             !reads.Usable(leaves, divisions) ||
             reads.Reaches(leaves.hops[size_t(divisions)])) {
-            return GeomRole::Whole;
+            return false;
         }
         RolePin pin;
         pin.kind = RolePin::Kind::NoLayoutOverride;
@@ -1152,30 +1139,23 @@ ClassifyRevision(const RoleReads &reads,
             pinned->push_back(leaves.decl.keys[size_t(evaluation)].path);
             pinned->push_back(leaves.decl.keys[size_t(divisions)].path);
         }
-        return GeomRole::Range;
+        return true;
     }
     case RigExecRevisionOp::BlendShape: {
-        // rigExec:deltaSpace never enters the file, so Export pins it as
-        // Live does. A target read through a phase runs whole.
         const int space = leaves.decl.Role(Role::DeltaSpace);
         if (!reads.Pinnable(leaves, space) ||
             !revision->binding.phases.empty()) {
-            return GeomRole::Whole;
+            return false;
         }
         for (const auto &channel : revision->blendChannels)
             for (const auto &sample : channel.samples)
                 if (sample.pointBinding.id >= 0)
-                    return GeomRole::Whole;
+                    return false;
         const TfToken value = reads.Token(leaves, space);
         pinToken(space, value);
-        return value == _tokens->targetSpace ? GeomRole::Range
-                                             : GeomRole::Whole;
+        return value == _tokens->targetSpace;
     }
     case RigExecRevisionOp::Skin: {
-        // The keys of a Range skin rest on a layout and method Build pins.
-        // A layout that can move, a layout override or upstream value
-        // standing at Build, or a method that can move is read each frame
-        // by a whole member.
         const int method = leaves.decl.Role(Role::SkinningMethod);
         const int jointIndices = leaves.decl.Role(Role::JointIndices);
         const int size = leaves.decl.Role(Role::ElementSize);
@@ -1183,13 +1163,13 @@ ClassifyRevision(const RoleReads &reads,
         if (!revision->skinTopologyFixed ||
             !RigExecSkinLayoutTopologyIsFixed(revision->moverPrim) ||
             !reads.Usable(leaves, method)) {
-            return GeomRole::Whole;
+            return false;
         }
         for (const int k : {jointIndices, size, jointWeights}) {
             if (k < 0 || size_t(k) >= leaves.hops.size() ||
                 reads.Reaches(leaves.hops[size_t(k)]) ||
                 !reads.Usable(leaves, k)) {
-                return GeomRole::Whole;
+                return false;
             }
         }
         const TfToken value = reads.Token(leaves, method);
@@ -1199,14 +1179,14 @@ ClassifyRevision(const RoleReads &reads,
         if (!ReadSkinLayoutAtBuild(*revision, &indices, &elementSize)) {
             revision->opSkinError = "rigExec:jointIndices does not hold "
                                     "rigExec:elementSize entries per point";
-            return GeomRole::Whole;
+            return false;
         }
         if (value != _tokens->classicLinear &&
             value != _tokens->dualQuaternion) {
             revision->opSkinError = "rigExec:skinningMethod '" +
                                     value.GetString() +
                                     "' is not classicLinear or dualQuaternion";
-            return GeomRole::Whole;
+            return false;
         }
         for (const int k : {jointIndices, size, jointWeights}) {
             RolePin pin;
@@ -1219,18 +1199,16 @@ ClassifyRevision(const RoleReads &reads,
                 pinned->push_back(leaves.decl.keys[size_t(k)].path);
             }
         }
-        return GeomRole::Range;
+        return true;
     }
     case RigExecRevisionOp::Smooth: {
-        // Its group steps read the groups its edge neighbours lie in, cut
-        // from the topology Build reads; a topology that can move runs whole.
         const int counts = leaves.decl.Role(Role::TopologyCounts);
         const int indices = leaves.decl.Role(Role::TopologyIndices);
         for (const int k : {counts, indices}) {
             if (k < 0 || size_t(k) >= leaves.hops.size() ||
                 !reads.Usable(leaves, k) ||
                 reads.Reaches(leaves.hops[size_t(k)])) {
-                return GeomRole::Whole;
+                return false;
             }
         }
         for (const int k : {counts, indices}) {
@@ -1242,15 +1220,11 @@ ClassifyRevision(const RoleReads &reads,
                 pinned->push_back(leaves.decl.keys[size_t(k)].path);
             }
         }
-        return GeomRole::Range;
+        return true;
     }
     case RigExecRevisionOp::DeltaMush: {
-        // Its group steps read the region its smoothing reaches, cut from
-        // the topology, the explicit edges and the iteration count Build
-        // reads; any of them that can move, or rest points read through a
-        // phase, runs it whole.
         if (!revision->binding.phases.empty()) {
-            return GeomRole::Whole;
+            return false;
         }
         const std::array<int, 4> keys = {
             leaves.decl.Role(Role::TopologyCounts),
@@ -1264,7 +1238,7 @@ ClassifyRevision(const RoleReads &reads,
             if (k < 0 || size_t(k) >= leaves.hops.size() ||
                 !reads.Usable(leaves, k) ||
                 reads.Reaches(leaves.hops[size_t(k)])) {
-                return GeomRole::Whole;
+                return false;
             }
         }
         for (const int k : keys) {
@@ -1279,23 +1253,20 @@ ClassifyRevision(const RoleReads &reads,
                 pinned->push_back(leaves.decl.keys[size_t(k)].path);
             }
         }
-        return GeomRole::Range;
+        return true;
     }
     default:
-        return GeomRole::Whole;
+        return false;
     }
 }
 
-/// Whether \p revision's Range role rests on NoLayoutOverride pins of both
-/// its topology counts and indices; RigExecBakedRolesStand rebuilds when
-/// one fails, so its kernel memo may key that topology by point count.
 bool
 TopologyPinned(const RigExecBakedProgramImpl::GeomRevision &revision)
 {
     using Role = RigExecRevisionLeafRole;
     const int counts = revision.leaves.decl.Role(Role::TopologyCounts);
     const int indices = revision.leaves.decl.Role(Role::TopologyIndices);
-    if (!revision.rangeRole || counts < 0 || indices < 0) {
+    if (counts < 0 || indices < 0) {
         return false;
     }
     bool countsPinned = false, indicesPinned = false;
@@ -1732,36 +1703,6 @@ KeyBlendChannels(const RoleReads &reads,
     }
 }
 
-/// Whether \p revision runs as op chain members in every chain shape: an
-/// External one only when its mover's op plugin binds it.
-bool
-RevisionRunsAsOps(const RigExecBakedProgramImpl &B,
-                  const RigExecBakedProgramImpl::GeomRevision &revision)
-{
-    const RigExecRevisionOp op = revision.op;
-    return op == RigExecRevisionOp::Matrix || op == RigExecRevisionOp::Smooth ||
-           op == RigExecRevisionOp::BlendShape ||
-           op == RigExecRevisionOp::Skin ||
-           op == RigExecRevisionOp::DeltaMush ||
-           op == RigExecRevisionOp::Lattice || op == RigExecRevisionOp::Wire ||
-           op == RigExecRevisionOp::SurfaceProject ||
-           op == RigExecRevisionOp::Ribbon ||
-           op == RigExecRevisionOp::VolumeCorrect ||
-           op == RigExecRevisionOp::Wrinkle ||
-           op == RigExecRevisionOp::EmitGuidePoints ||
-           (op == RigExecRevisionOp::External &&
-            RigExecDispatchBindsExternalOp(revision.binding));
-}
-
-/// Gives every revision of \p chain its role, groups, gates, pins and
-/// chunks. A chain is range-pipelined when chunking would split
-/// it, it holds two or more groups and one of its revisions takes the Range
-/// role, or when one of its revisions runs as op nodes, over one group when
-/// chunking would not split it; every other chain keeps its Legacy chunks.
-/// The skinning methods and
-/// delta spaces of a split chain are compiled rig keys: an authored edit to one
-/// rebuilds, so only an override or upstream value flips a role within the compiled rig.
-/// A one-group chain pins nothing.
 void
 AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                  RigExecBakedProgramImpl::GeomChain *chain, size_t points)
@@ -1769,11 +1710,6 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
     RigExecBakedProgramImpl &B = *program;
     const size_t cut = ChainGroupCount(B, points);
     const bool split = cut >= 2;
-    const bool eligible =
-        split || std::any_of(chain->revisions.begin(), chain->revisions.end(),
-                             [&B](const auto &revision) {
-                                 return RevisionRunsAsOps(B, revision);
-                             });
     const size_t groups = split ? cut : 1;
     chain->groupBounds.clear();
     chain->groupPointCount = 0;
@@ -1781,13 +1717,9 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
     chain->baseGroups.clear();
     chain->resultIds.clear();
     chain->spareIds.clear();
-    std::vector<GeomRole> candidate(chain->revisions.size(), GeomRole::Legacy);
     std::vector<std::vector<SdfPath>> pinned(chain->revisions.size());
-    bool anyRange = false;
     for (size_t r = 0; r < chain->revisions.size(); ++r) {
         RigExecBakedProgramImpl::GeomRevision &revision = chain->revisions[r];
-        revision.role = GeomRole::Legacy;
-        revision.rangeRole = false;
         revision.opMatrix = false;
         revision.opSmooth = false;
         revision.opSmoothCounts = VtIntArray();
@@ -1818,26 +1750,11 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         revision.pins.clear();
         revision.surfaceCache.PinTopology(false);
         PartitionAtBuild(&revision);
-        if (!eligible) {
-            continue;
-        }
-        const bool opSkin = revision.op == RigExecRevisionOp::Skin &&
-                            RevisionRunsAsOps(B, revision);
-        if (!split && !opSkin) {
-            // One vertex group: no halo, partition or gate to pin. Op-capable
-            // revisions other than a skin run as whole members reading every
-            // input each frame, the rest as Whole revisions.
-            candidate[r] = RevisionRunsAsOps(B, revision) ? GeomRole::Range
-                                                          : GeomRole::Whole;
-            revision.opWhole = RevisionRunsAsOps(B, revision) &&
-                               revision.op != RigExecRevisionOp::Matrix &&
+        if (!split && revision.op != RigExecRevisionOp::Skin) {
+            revision.opWhole = revision.op != RigExecRevisionOp::Matrix &&
                                revision.op != RigExecRevisionOp::BlendShape;
-            anyRange = anyRange || candidate[r] == GeomRole::Range;
             continue;
         }
-        // What cuts a halo (a smooth's topology; a delta mush's topology,
-        // edges and iteration count) is a compiled rig key: an authored edit
-        // rebuilds.
         const bool smooth = revision.op == RigExecRevisionOp::Smooth;
         const bool mush = revision.op == RigExecRevisionOp::DeltaMush;
         const bool surface = revision.op == RigExecRevisionOp::SurfaceProject;
@@ -1877,20 +1794,13 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                           .keys[size_t(revision.leaves.decl.scalarBegin)]
                           .path);
         }
-        candidate[r] = ClassifyRevision(reads, &revision, &pinned[r]);
-        if (candidate[r] == GeomRole::Whole && RevisionRunsAsOps(B, revision)) {
-            // Its op member runs whole, reading per frame what the
-            // classification could not pin.
+        if (!ClassifyRevision(reads, &revision, &pinned[r])) {
             revision.pins.clear();
             pinned[r].clear();
             revision.opWhole = true;
-            candidate[r] = GeomRole::Range;
         }
-        anyRange = anyRange || candidate[r] == GeomRole::Range;
     }
-    if (!anyRange) {
-        // Legacy. A skin or blend that a usable leaf made Whole keeps its
-        // LeafToken pin, so a flip to Range rebuilds into a range chain.
+    if (chain->revisions.empty()) {
         return;
     }
     chain->groupPointCount = points;
@@ -1904,28 +1814,24 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
     std::vector<int> lastWriter(groups, -1);
     for (size_t r = 0; r < chain->revisions.size(); ++r) {
         RigExecBakedProgramImpl::GeomRevision &revision = chain->revisions[r];
-        revision.role = candidate[r];
-        revision.rangeRole = revision.role == GeomRole::Range;
         revision.groupWritten.assign(groups, 1);
         const bool skin = revision.op == RigExecRevisionOp::Skin;
-        if (revision.rangeRole && skin && !revision.opWhole &&
+        if (skin && !revision.opWhole &&
             !KeySkinGroups(&revision, chain->groupBounds)) {
             // Unreachable: the classification read the same layout.
             revision.opWhole = true;
             revision.pins.clear();
             pinned[r].clear();
         }
-        if (revision.rangeRole && skin && revision.opWhole) {
+        if (skin && revision.opWhole) {
             revision.opSkin = true;
-        } else if (revision.rangeRole && skin) {
+        } else if (skin) {
             using Role = RigExecRevisionLeafRole;
             const RigExecBakedPathLeaves &leaves = revision.leaves;
             revision.opSkin = true;
             revision.opSkinDualQuat =
                 reads.Token(leaves, leaves.decl.Role(Role::SkinningMethod)) ==
                 _tokens->dualQuaternion;
-            // The layout the keys were cut from, which the file checks them
-            // against.
             const VtFloatArray weights =
                 reads.Floats(leaves, leaves.decl.Role(Role::JointWeights));
             auto layout = std::make_shared<RigExecSkinTopology>();
@@ -1944,120 +1850,109 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         revision.opBlendError.clear();
         revision.opBlendSamples.clear();
         revision.blendChannelGroups.clear();
-        if (revision.rangeRole && revision.op == RigExecRevisionOp::BlendShape)
+        if (revision.op == RigExecRevisionOp::BlendShape)
             KeyBlendChannels(reads, *chain, points, &revision, &pinned[r],
                              !split);
         revision.surfaceCache.PinTopology(TopologyPinned(revision));
-        if (revision.rangeRole) {
-            if (!skin || revision.opWhole) {
-                revision.chunks.assign(groups,
-                                       RigExecBakedProgramImpl::GeomChunk());
-                for (size_t g = 0; g < groups; ++g) {
-                    revision.chunks[g].begin = chain->groupBounds[g];
-                    revision.chunks[g].end = chain->groupBounds[g + 1];
-                }
-                revision.chunked = false;
-                revision.partitionIndices = VtIntArray();
+        if (!skin || revision.opWhole) {
+            revision.chunks.assign(groups,
+                                   RigExecBakedProgramImpl::GeomChunk());
+            for (size_t g = 0; g < groups; ++g) {
+                revision.chunks[g].begin = chain->groupBounds[g];
+                revision.chunks[g].end = chain->groupBounds[g + 1];
             }
-            if (revision.blendChunked) {
-                for (size_t c = 0; c < revision.blendChannelGroups.size(); ++c)
-                    for (const uint32_t g : revision.blendChannelGroups[c])
-                        revision.chunks[g].key.push_back(int(c));
-            }
-            // A plugin mover's op writes every group.
-            revision.opExternal =
-                revision.op == RigExecRevisionOp::External && revision.opWhole;
-            if (revision.opExternal) {
-                const RigExecBakedPathLeaves &leaves = revision.leaves;
-                const size_t declared = revision.binding.externalInputs.size();
-                revision.opExternalPinnable.assign(declared, VtValue());
-                revision.opExternalSampled.assign(declared, VtValue());
-                for (size_t i = 0;
-                     i < declared && leaves.decl.externalBegin >= 0; ++i) {
-                    const int k = leaves.decl.externalBegin + int(i);
-                    if (reads.Usable(leaves, k))
-                        revision.opExternalSampled[i] = reads.Value(leaves, k);
-                    if (reads.Usable(leaves, k) &&
-                        size_t(k) < leaves.hops.size() &&
-                        !reads.Reaches(leaves.hops[size_t(k)]))
-                        revision.opExternalPinnable[i] = reads.Value(leaves, k);
-                }
-            }
-            std::vector<char> written;
-            if (split && !revision.opExternal &&
-                !(revision.blendChunked && revision.opWhole) &&
-                !(skin && revision.opWhole) &&
-                GateRevision(reads, *chain, &revision, &written, &pinned[r])) {
-                revision.groupWritten = std::move(written);
-            }
-            revision.opMatrix =
-                OpMatrixHolds(reads, &revision, &pinned[r], !split);
-            revision.opSmooth = revision.op == RigExecRevisionOp::Smooth;
-            if (revision.opSmooth && !revision.opWhole) {
-                using Role = RigExecRevisionLeafRole;
-                revision.opSmoothCounts =
-                    reads.Ints(revision.leaves,
-                               revision.leaves.decl.Role(Role::TopologyCounts));
-                revision.opSmoothIndices = reads.Ints(
-                    revision.leaves,
-                    revision.leaves.decl.Role(Role::TopologyIndices));
-            }
-            revision.opMush = revision.op == RigExecRevisionOp::DeltaMush;
-            if (revision.opMush && !revision.opWhole) {
-                using Role = RigExecRevisionLeafRole;
-                const RigExecBakedPathLeaves &leaves = revision.leaves;
-                revision.opMushCounts =
-                    reads.Ints(leaves, leaves.decl.Role(Role::TopologyCounts));
-                revision.opMushIndices =
-                    reads.Ints(leaves, leaves.decl.Role(Role::TopologyIndices));
-                revision.opMushEdges =
-                    reads.Ints(leaves, leaves.decl.Role(Role::MushEdges));
-                revision.opMushIterations =
-                    reads.Int(leaves, leaves.decl.scalarBegin, 10);
-            }
-            if (revision.op == RigExecRevisionOp::SurfaceProject) {
-                using Role = RigExecRevisionLeafRole;
-                const RigExecBakedPathLeaves &leaves = revision.leaves;
-                const int keys[3] = {leaves.decl.Role(Role::TopologyCounts),
-                                     leaves.decl.Role(Role::TopologyIndices),
-                                     leaves.decl.Role(Role::SnapTriangles)};
-                revision.opSurfaceTopologyFixed = true;
-                for (const int k : keys) {
-                    if (k < 0)
-                        continue;
-                    if (!reads.Pinnable(leaves, k))
-                        revision.opSurfaceTopologyFixed = false;
-                    else
-                        pinned[r].push_back(leaves.decl.keys[size_t(k)].path);
-                }
-                revision.opSurfaceCounts = reads.Ints(leaves, keys[0]);
-                revision.opSurfaceIndices = reads.Ints(leaves, keys[1]);
-                revision.opSurfaceTriangles = reads.Ints(leaves, keys[2]);
-            }
-            revision.opLattice = revision.op == RigExecRevisionOp::Lattice;
-            if (revision.opLattice && !revision.opWhole) {
-                using Role = RigExecRevisionLeafRole;
-                const GfVec3i divisions = reads.Vec3i(
-                    revision.leaves, revision.leaves.decl.Role(Role::Divisions),
-                    RigExecMoverParameters().divisions);
-                revision.opLatticeDivisions = {divisions[0], divisions[1],
-                                               divisions[2]};
-            }
-            revision.opWire = revision.op == RigExecRevisionOp::Wire;
-            if (revision.op == RigExecRevisionOp::Smooth && !revision.opWhole) {
-                BuildSmoothHalo(reads, *chain, &revision, points);
-            } else if (revision.op == RigExecRevisionOp::DeltaMush &&
-                       !revision.opWhole) {
-                BuildMushHalo(reads, *chain, &revision, points);
-            }
-            B.exportPinnedPaths.insert(pinned[r].begin(), pinned[r].end());
-        } else {
-            // A Whole one-chunk revision: PartitionAtBuild's single chunk,
-            // which a skin's whole fuse runs unkeyed.
-            revision.chunks.assign(1, RigExecBakedProgramImpl::GeomChunk());
             revision.chunked = false;
             revision.partitionIndices = VtIntArray();
         }
+        if (revision.blendChunked) {
+            for (size_t c = 0; c < revision.blendChannelGroups.size(); ++c)
+                for (const uint32_t g : revision.blendChannelGroups[c])
+                    revision.chunks[g].key.push_back(int(c));
+        }
+        revision.opExternal =
+            revision.op == RigExecRevisionOp::External && revision.opWhole;
+        if (revision.opExternal) {
+            const RigExecBakedPathLeaves &leaves = revision.leaves;
+            const size_t declared = revision.binding.externalInputs.size();
+            revision.opExternalPinnable.assign(declared, VtValue());
+            revision.opExternalSampled.assign(declared, VtValue());
+            for (size_t i = 0; i < declared && leaves.decl.externalBegin >= 0;
+                 ++i) {
+                const int k = leaves.decl.externalBegin + int(i);
+                if (reads.Usable(leaves, k))
+                    revision.opExternalSampled[i] = reads.Value(leaves, k);
+                if (reads.Usable(leaves, k) && size_t(k) < leaves.hops.size() &&
+                    !reads.Reaches(leaves.hops[size_t(k)]))
+                    revision.opExternalPinnable[i] = reads.Value(leaves, k);
+            }
+        }
+        std::vector<char> written;
+        if (split && !revision.opExternal &&
+            !(revision.blendChunked && revision.opWhole) &&
+            !(skin && revision.opWhole) &&
+            GateRevision(reads, *chain, &revision, &written, &pinned[r])) {
+            revision.groupWritten = std::move(written);
+        }
+        revision.opMatrix = OpMatrixHolds(reads, &revision, &pinned[r], !split);
+        revision.opSmooth = revision.op == RigExecRevisionOp::Smooth;
+        if (revision.opSmooth && !revision.opWhole) {
+            using Role = RigExecRevisionLeafRole;
+            revision.opSmoothCounts =
+                reads.Ints(revision.leaves,
+                           revision.leaves.decl.Role(Role::TopologyCounts));
+            revision.opSmoothIndices =
+                reads.Ints(revision.leaves,
+                           revision.leaves.decl.Role(Role::TopologyIndices));
+        }
+        revision.opMush = revision.op == RigExecRevisionOp::DeltaMush;
+        if (revision.opMush && !revision.opWhole) {
+            using Role = RigExecRevisionLeafRole;
+            const RigExecBakedPathLeaves &leaves = revision.leaves;
+            revision.opMushCounts =
+                reads.Ints(leaves, leaves.decl.Role(Role::TopologyCounts));
+            revision.opMushIndices =
+                reads.Ints(leaves, leaves.decl.Role(Role::TopologyIndices));
+            revision.opMushEdges =
+                reads.Ints(leaves, leaves.decl.Role(Role::MushEdges));
+            revision.opMushIterations =
+                reads.Int(leaves, leaves.decl.scalarBegin, 10);
+        }
+        if (revision.op == RigExecRevisionOp::SurfaceProject) {
+            using Role = RigExecRevisionLeafRole;
+            const RigExecBakedPathLeaves &leaves = revision.leaves;
+            const int keys[3] = {leaves.decl.Role(Role::TopologyCounts),
+                                 leaves.decl.Role(Role::TopologyIndices),
+                                 leaves.decl.Role(Role::SnapTriangles)};
+            revision.opSurfaceTopologyFixed = true;
+            for (const int k : keys) {
+                if (k < 0)
+                    continue;
+                if (!reads.Pinnable(leaves, k))
+                    revision.opSurfaceTopologyFixed = false;
+                else
+                    pinned[r].push_back(leaves.decl.keys[size_t(k)].path);
+            }
+            revision.opSurfaceCounts = reads.Ints(leaves, keys[0]);
+            revision.opSurfaceIndices = reads.Ints(leaves, keys[1]);
+            revision.opSurfaceTriangles = reads.Ints(leaves, keys[2]);
+        }
+        revision.opLattice = revision.op == RigExecRevisionOp::Lattice;
+        if (revision.opLattice && !revision.opWhole) {
+            using Role = RigExecRevisionLeafRole;
+            const GfVec3i divisions = reads.Vec3i(
+                revision.leaves, revision.leaves.decl.Role(Role::Divisions),
+                RigExecMoverParameters().divisions);
+            revision.opLatticeDivisions = {divisions[0], divisions[1],
+                                           divisions[2]};
+        }
+        revision.opWire = revision.op == RigExecRevisionOp::Wire;
+        if (revision.op == RigExecRevisionOp::Smooth && !revision.opWhole) {
+            BuildSmoothHalo(reads, *chain, &revision, points);
+        } else if (revision.op == RigExecRevisionOp::DeltaMush &&
+                   !revision.opWhole) {
+            BuildMushHalo(reads, *chain, &revision, points);
+        }
+        B.exportPinnedPaths.insert(pinned[r].begin(), pinned[r].end());
         revision.enteringWriter = lastWriter;
         revision.groups.assign(groups, RigExecGroupState<GfVec3f>());
         revision.groupIds.assign(groups, RigExecGroupSource());
@@ -2066,8 +1961,6 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
                 continue;
             }
             lastWriter[g] = int(r);
-            // The two buffers its writer alternates between, sized to the
-            // group here, on the owning thread, so a run allocates nothing.
             const size_t size =
                 size_t(chain->groupBounds[g + 1] - chain->groupBounds[g]);
             for (auto &own : revision.groups[g].own) {
@@ -2979,7 +2872,7 @@ struct BakedChainState {
     bool revisionRangeNotAside(size_t chain, size_t revision)
     {
         const Revision &rev = revisionAt(chain, revision);
-        return rev.rangeRole && !rev.rangeSetAside;
+        return !rev.rangeSetAside;
     }
     void setRevisionSource(size_t chain, size_t revision, int source)
     {
@@ -5812,12 +5705,6 @@ RigExecBakedResetRevisionOut(RigExecBakedProgramImpl &B, uint32_t slot)
         const auto &owner = B.chains[size_t(chain)];
         auto &revision = B.chains[size_t(chain)].revisions[size_t(part)];
         const size_t at = size_t(slot - uint32_t(first));
-        if (!revision.rangeRole)
-            return;
-        // A set-aside group makes the revision pass the base through: every
-        // reader of a version past it resolves to the base groups
-        // (RigExecBakedGroupAt), never to this slot. The slot itself holds
-        // the base group, refused; its join publishes the base ids.
         if (at < revision.groups.size()) {
             revision.groups[at].ok = false;
             PassSetAsideBaseGroup(owner, at, &revision.groups[at]);

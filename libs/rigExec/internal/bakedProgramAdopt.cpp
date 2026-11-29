@@ -183,7 +183,7 @@ RigExecBakedProgram::AdoptGeometryStateFrom(RigExecBakedProgram &previous)
             // A grouped revision's run is its groups: kept only with the
             // same role and written groups over the same bounds, else cold.
             const bool carryGroups =
-                i < divergence && sameBounds && revision.role == source.role &&
+                i < divergence && sameBounds &&
                 revision.groupWritten == source.groupWritten;
             adopt(&revision, &source,
                   /* keepRun = */ i < divergence && (!grouped || carryGroups));
@@ -209,12 +209,7 @@ RigExecBakedProgram::AdoptGeometryStateFrom(RigExecBakedProgram &previous)
                 revision.deltasVersion = source.deltasVersion;
                 carried.push_back(&revision);
             }
-            // A range-pipelined revision's own buffer holds its version,
-            // whatever the outgoing node's indirection named; its first run
-            // republishes every range.
-            if (revision.rangeRole) {
-                revision.currentSource = int(i);
-            }
+            revision.currentSource = int(i);
             retained.erase(node);
         }
         // Each carried id to this program's slot of the same writer; an id

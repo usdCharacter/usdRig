@@ -1074,8 +1074,7 @@ TestRoleFlipsRebuildOnce()
                 }
             }
         }
-        CHECK(skin && skin->role == RigExecBakedRevisionRole::Range &&
-              !skin->pins.empty());
+        CHECK(skin && !skin->pins.empty());
         CHECK(bounds == 5);
     }
     const size_t builds = evaluator.GetBakedProgramBuildCount();

@@ -3328,7 +3328,6 @@ TestGroupRolesBake()
     // reach each, the matrix mover unkeyed on the groups its weight names.
     for (const int r : {at.blend, at.gated}) {
         const fb::RigExecWireRevision &revision = chain.revisions[size_t(r)];
-        CHECK(native[size_t(r)].role == RigExecBakedRevisionRole::Range);
         CHECK(RigExecFormatIsRangeRevision(revision));
         CHECK(!RigExecFormatIsKeyedRevision(revision));
         CHECK(onBounds(revision));
@@ -3351,7 +3350,6 @@ TestGroupRolesBake()
 
     // The Range skin: its chunks the groups, keyed.
     const fb::RigExecWireRevision &linear = chain.revisions[size_t(at.linear)];
-    CHECK(native[size_t(at.linear)].role == RigExecBakedRevisionRole::Range);
     CHECK(linear.op == uint8_t(fb::RevisionOp::Skin));
     CHECK(RigExecFormatIsRangeRevision(linear));
     CHECK(RigExecFormatIsKeyedRevision(linear));
@@ -3361,7 +3359,6 @@ TestGroupRolesBake()
 
     // DQ publishes the same keyed Range groups as linear skinning.
     const fb::RigExecWireRevision &dual = chain.revisions[size_t(at.dual)];
-    CHECK(native[size_t(at.dual)].role == RigExecBakedRevisionRole::Range);
     CHECK(dual.op == uint8_t(fb::RevisionOp::Skin));
     CHECK(RigExecFormatIsRangeRevision(dual));
     CHECK(RigExecFormatIsKeyedRevision(dual));

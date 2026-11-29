@@ -851,9 +851,7 @@ TestTheVertexPartitionCoversEveryVertexOnce(const std::string &stagePath,
             // and every chunk produced its range.
             CHECK(!revision.partitionStale);
             for (size_t g = 0; g < revision.chunks.size(); ++g) {
-                CHECK(revision.role == RigExecBakedRevisionRole::Range
-                          ? revision.groups[g].ok
-                          : revision.chunks[g].ok);
+                CHECK(revision.groups[g].ok);
             }
             // (1) The ranges are contiguous, ascending and cover exactly
             // [0, pointCount).
@@ -4289,7 +4287,6 @@ TestARangeChainIsCutIntoRanges(const BuiltProgram &built, const char *name)
     }
     using D = RigExecBakedSlotDomain;
     using K = RigExecBakedStepKind;
-    using Role = RigExecBakedRevisionRole;
     const RigExecBakedProgramImpl &B =
         rigExec::RigExecBakedProgramAccess::StepGraph(*built.program);
     CHECK(B.groupVertexTarget == 1024 && B.groupCap == 32 && B.groupGates);
@@ -4321,8 +4318,7 @@ TestARangeChainIsCutIntoRanges(const BuiltProgram &built, const char *name)
             chain.revisions[r];
         const int id = first + int(r);
         CHECK(revision.op == RigExecRevisionOp::Matrix);
-        CHECK(revision.role == Role::Range && revision.rangeRole &&
-              !revision.chunked);
+        CHECK(!revision.chunked);
         // A Matrix revision's role rests on nothing a run can flip; its
         // blend arm pins rigExec:weightBlend, so an authored edit rebuilds.
         CHECK(revision.pins.size() == 1);
@@ -4672,7 +4668,6 @@ TestARangeChainCutsOffUnmovedRanges()
     }
     using D = RigExecBakedSlotDomain;
     using K = RigExecBakedStepKind;
-    using Role = RigExecBakedRevisionRole;
     const RigExecBakedProgramImpl &B =
         rigExec::RigExecBakedProgramAccess::StepGraph(*built.program);
     CHECK(B.chains.size() == 1 && B.chains[0].revisions.size() == 3);
@@ -4692,7 +4687,6 @@ TestARangeChainCutsOffUnmovedRanges()
     const int first = B.chainRevisionBegin[0];
     for (size_t r = 0; r < 3; ++r) {
         const auto &revision = chain.revisions[r];
-        CHECK(revision.role == Role::Range && revision.rangeRole);
         CHECK(revision.groups.size() == groups &&
               revision.groupWritten.size() == groups);
         if (revision.groupWritten.size() != groups) {
@@ -4835,9 +4829,7 @@ TestRangeJoinsKeepTheLineOrder()
     if (zeta < 0 || alpha <= zeta) {
         return;
     }
-    for (const auto &revision : R.chains[0].revisions) {
-        CHECK(revision.rangeRole);
-    }
+    CHECK(!R.chains[0].groupBounds.empty());
     const std::string zetaLine = "MoverFailed /Asset/Rig/Movers/Zeta: "
                                  "inputs:defaultWeight must be finite";
     const std::string alphaLine = "MoverFailed /Asset/Rig/Movers/Alpha: "
@@ -5128,7 +5120,6 @@ bool
 GroupChainHasItsRoles(const RigExecBakedProgramImpl &B, bool gates,
                       const char *what)
 {
-    using Role = RigExecBakedRevisionRole;
     const int before = failures;
     CHECK(B.chains.size() == 1 && B.chains[0].revisions.size() == 6);
     if (B.chains.size() != 1 || B.chains[0].revisions.size() != 6) {
@@ -5140,7 +5131,6 @@ GroupChainHasItsRoles(const RigExecBakedProgramImpl &B, bool gates,
         CHECK(RangeChainPosition(B, kGroupChainMovers[r]) == int(r));
         const auto &revision = chain.revisions[r];
         const bool dual = r == 4;
-        CHECK(revision.role == Role::Range);
         CHECK(revision.groups.size() == 10 &&
               revision.groupWritten.size() == 10);
         if (dual) {
@@ -5406,8 +5396,7 @@ TestASmoothGroupReadsItsHalo()
         }
         const RigExecBakedProgramImpl::GeomRevision &smooth =
             chain.revisions[1];
-        CHECK(smooth.op == RigExecRevisionOp::Smooth &&
-              smooth.role == RigExecBakedRevisionRole::Range);
+        CHECK(smooth.op == RigExecRevisionOp::Smooth);
         CHECK(smooth.haloGroups.size() == 10);
         for (size_t g = 0; g < smooth.haloGroups.size(); ++g) {
             std::vector<int> want;
@@ -5507,8 +5496,7 @@ TestADeltaMushGroupReadsItsRegion()
             continue;
         }
         const RigExecBakedProgramImpl::GeomRevision &mush = chain.revisions[1];
-        CHECK(mush.op == RigExecRevisionOp::DeltaMush &&
-              mush.role == RigExecBakedRevisionRole::Range);
+        CHECK(mush.op == RigExecRevisionOp::DeltaMush);
         CHECK(mush.haloGroups.size() == 10);
         for (size_t g = 0; g < mush.haloGroups.size(); ++g) {
             const std::vector<int> &halo = mush.haloGroups[g];
@@ -6407,7 +6395,7 @@ TestARangeSkinAgreesWithTheJudge()
         return;
     }
     auto &skin = R.chains[0].revisions[0];
-    CHECK(skin.op == RigExecRevisionOp::Skin && skin.rangeRole);
+    CHECK(skin.op == RigExecRevisionOp::Skin);
     CHECK(R.chains[0].groupBounds.size() == 5);
     for (const double frame : {1.0, 2.0, 3.0, 2.0, 1.0, 3.0}) {
         RigExecRigPose pose, wholePose;
@@ -6755,7 +6743,6 @@ TestARangeChainGetsItsRolesAndGates()
 {
     using D = RigExecBakedSlotDomain;
     using K = RigExecBakedStepKind;
-    using Role = RigExecBakedRevisionRole;
     using Pin = RigExecBakedRolePin::Kind;
     const BuiltProgram built = BuildGroupStage(GroupStageOptions());
     CHECK(built.program != nullptr);
@@ -6785,8 +6772,6 @@ TestARangeChainGetsItsRolesAndGates()
     }
     const auto &revisions = chain->revisions;
     for (const int r : {f, g0, g1, l1, l2, dq, bt}) {
-        CHECK(revisions[size_t(r)].role == Role::Range &&
-              revisions[size_t(r)].rangeRole);
         CHECK(B.revisionChunkCount[size_t(first + r)] == 10);
     }
     const std::vector<int> all = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
@@ -6930,7 +6915,6 @@ TestARangeChainGetsItsRolesAndGates()
 void
 TestARoleFollowsTheValueBuildReads()
 {
-    using Role = RigExecBakedRevisionRole;
     using Pin = RigExecBakedRolePin::Kind;
     const auto revision =
         [](const BuiltProgram &built,
@@ -6949,8 +6933,8 @@ TestARoleFollowsTheValueBuildReads()
         const BuiltProgram built = BuildGroupStage(options);
         const auto *blend = revision(built, "BS");
         // A whole op member carrying its deltas on the surface frames.
-        CHECK(blend && blend->role == Role::Range && blend->opWhole &&
-              blend->opBlendSurfaceFrame && blend->blendChunked &&
+        CHECK(blend && blend->opWhole && blend->opBlendSurfaceFrame &&
+              blend->blendChunked &&
               HasPin(*blend, Pin::LeafToken, "surfaceFrame"));
     }
     {
@@ -6958,8 +6942,7 @@ TestARoleFollowsTheValueBuildReads()
         options.animatedMethod = true;
         const BuiltProgram built = BuildGroupStage(options);
         const auto *skin = revision(built, "L1");
-        CHECK(skin && skin->role == Role::Range && skin->opWhole &&
-              skin->pins.empty());
+        CHECK(skin && skin->opWhole && skin->pins.empty());
     }
     const char *l1 = "/Asset/Rig/Movers/L1";
     {
@@ -6968,12 +6951,11 @@ TestARoleFollowsTheValueBuildReads()
             {GroupOverride(l1, "rigExec:skinningMethod",
                            VtValue(TfToken("dualQuaternion")))});
         const auto *skin = revision(built, "L1");
-        CHECK(skin && skin->role == Role::Range &&
-              HasPin(*skin, Pin::LeafToken, "dualQuaternion") &&
+        CHECK(skin && HasPin(*skin, Pin::LeafToken, "dualQuaternion") &&
               HasPin(*skin, Pin::NoLayoutOverride));
         // The other linear skin is untouched.
         const auto *other = revision(built, "L2");
-        CHECK(other && other->role == Role::Range);
+        CHECK(other);
     }
     {
         VtIntArray repainted(10000, 0);
@@ -6981,7 +6963,7 @@ TestARoleFollowsTheValueBuildReads()
             GroupStageOptions(),
             {GroupOverride(l1, "rigExec:jointIndices", VtValue(repainted))});
         const auto *skin = revision(built, "L1");
-        CHECK(skin && skin->role == Role::Range && skin->opWhole);
+        CHECK(skin && skin->opWhole);
     }
     {
         // Admitted by an Evaluate, then read by the next Build.
@@ -6997,8 +6979,7 @@ TestARoleFollowsTheValueBuildReads()
         built.program =
             RigExecBakedProgram::Build(built.evaluator.get(), &reasons);
         const auto *skin = revision(built, "L1");
-        CHECK(skin && skin->role == Role::Range &&
-              HasPin(*skin, Pin::LeafToken, "dualQuaternion"));
+        CHECK(skin && HasPin(*skin, Pin::LeafToken, "dualQuaternion"));
         CHECK(built.program &&
               rigExec::RigExecBakedProgramAccess::StepGraph(*built.program)
                       .upstream.count(SdfPath(
@@ -7075,7 +7056,6 @@ TestTheRolesStandWhileTheirPinsHold()
 void
 TestExportModeBakesOnlyConstants()
 {
-    using Role = RigExecBakedRevisionRole;
     const BuiltProgram live = BuildGroupStage(GroupStageOptions());
     const BuiltProgram exported =
         BuildGroupStage(GroupStageOptions(), {}, RigExecBakedRoleMode::Export);
@@ -7100,7 +7080,6 @@ TestExportModeBakesOnlyConstants()
     for (size_t r = 0; r < liveChain->revisions.size(); ++r) {
         CHECK(liveChain->revisions[r].moverPath ==
               exportChain->revisions[r].moverPath);
-        CHECK(liveChain->revisions[r].role == exportChain->revisions[r].role);
         CHECK(liveChain->revisions[r].groupWritten ==
               exportChain->revisions[r].groupWritten);
     }
@@ -7151,7 +7130,7 @@ TestExportModeBakesOnlyConstants()
         if (l1 >= 0 && l2 >= 0) {
             CHECK(chain->revisions[size_t(l1)].opWhole &&
                   chain->revisions[size_t(l1)].pins.empty());
-            CHECK(chain->revisions[size_t(l2)].role == Role::Range);
+            CHECK(!chain->revisions[size_t(l2)].opWhole);
         }
         const std::set<SdfPath> &pinned = kept.program->GetExportPinnedPaths();
         CHECK(pinned.count(method) == 0 &&
@@ -7625,9 +7604,7 @@ TestWholeReadersGatherAfterRangeRevisions()
     // Raise reads its target through a phase, which its op member looks
     // up at the head.
     for (size_t r = 0; shaped && r < 3; ++r) {
-        shaped =
-            ChainPositionOf(R, movers[r]) == int(r) &&
-            R.chains[0].revisions[r].role == RigExecBakedRevisionRole::Range;
+        shaped = ChainPositionOf(R, movers[r]) == int(r);
     }
     CHECK(shaped);
     if (!shaped) {

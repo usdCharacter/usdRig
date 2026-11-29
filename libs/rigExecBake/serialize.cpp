@@ -1448,9 +1448,7 @@ _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
         out->chunks[k].key.assign(chunk.key.begin(), chunk.key.end());
     }
     out->chunkBase = int32_t(revision.chunkBase);
-    // A Range skin's chunks are the chain's groups with their influence
-    // keys (RigExecFormatIsKeyedRevision).
-    out->rangeRole = revision.rangeRole;
+    out->rangeRole = !derived;
     out->wholeRole = revision.opWhole;
     out->weightObject = int32_t(revision.weightObject);
     out->weightOperationDomain = revision.weightOperationDomain;

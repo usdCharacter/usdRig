@@ -5873,7 +5873,7 @@ TestRangeChainWarmsBitIdentical()
          rigExec::RigExecBakedProgramAccess::StepGraph(*program).chains) {
         for (const auto &revision : chain.revisions) {
             ranged +=
-                revision.rangeRole && chain.groupBounds.size() >= 3 &&
+                chain.groupBounds.size() >= 3 &&
                         revision.chunks.size() == chain.groupBounds.size() - 1
                     ? 1
                     : 0;
