@@ -374,10 +374,6 @@ RigExecPoseWireDrivers(const std::vector<GfMatrix4d> &table, size_t t, size_t s,
     }
 }
 
-/// Whether a wire applies its envelope itself: a valid sparse field with a
-/// zero default, where only the named points are worth evaluating.
-bool RigExecWireTakesSparseEnvelope(const RigExecWeightPacket &w);
-
 /// RIGEXEC_ENABLE_SIMD (default true), read once when the library loads.
 /// The kernels below take the choice as \p useSimd, so a step body passes
 /// its program's copy and reads neither the environment nor a static; every
@@ -389,77 +385,7 @@ bool RigExecSimdEnabled();
 /// first on a worker.
 void RigExecRevisionKernelTouchTokens();
 
-/// Applies the matrix operation of \p p to \p pts in place, returning false
-/// when the packet fails atomically (the envelope does not resolve to the
-/// point count).
-///
-/// The envelope is resolved and applied INSIDE the kernel, unlike the
-/// point3f[] ops: the weighted-matrix rule folds the weight into the movement
-/// (p' = q + w (T q - q)) rather than blending a finished result.
-bool RigExecApplyMatrixKernel(const RigExecMoverParameters &p,
-                              std::vector<GfVec3f> *pts, bool useSimd);
-
-/// Applies the skin operation of \p p to \p pts in place, returning false
-/// when the packet fails atomically (cardinality mismatch, unknown method).
-///
-/// The envelope is NOT applied here: the caller blends the result against the
-/// preceding revision, because that is where the "apply once" rule lives.
-bool RigExecApplySkinKernel(const RigExecMoverParameters &p,
-                            std::vector<GfVec3f> *pts, bool useSimd);
-/// One vertex range of the matrix operation, against an envelope the caller
-/// already resolved at the FULL point count.
-///
-/// Peer of the skin range form below and there for the same reason: the
-/// envelope resolves atomically over the whole array (a cardinality mismatch
-/// fails the application before any point is written), so it cannot be
-/// resolved per range -- a chunked caller resolves it once and hands the same
-/// array to every range, indexed absolutely.
-void RigExecApplyMatrixKernelRange(const RigExecMoverParameters &p,
-                                   const float *envelope, size_t begin,
-                                   size_t end, GfVec3f *pts, bool useSimd);
-
-/// The same blend over the WHOLE array, split across threads the way
-/// RigExecRunRevisionKernel splits it.
-///
-/// One definition of "which threshold and which grain the blend uses", so a
-/// caller that owns the blend itself -- the baked program's revision step,
-/// which resolved the envelope in an earlier step -- cannot end up threading
-/// it differently from the mover-graph node beside it. Values are unaffected
-/// either way: the blend reads and writes index i and nothing else.
-void RigExecBlendEnvelopeAll(const GfVec3f *preceding, const float *envelope,
-                             size_t count, GfVec3f *blended);
-
-/// One influence split into a stretch and a unit dual quaternion; the
-/// dual-quaternion skinning path blends these rather than the matrices.
-/// Named here only as a pointer, so its Gf instantiation stays out of every
-/// translation unit that assembles a packet.
-template <class Point, class Double> struct RigExecScaledDualQuatKernelT;
-
-/// The influence tables one skin range reads.
-///
-/// The matrices themselves, plus the two forms the kernels want them in: the
-/// float rows the SIMD linear-blend path loads and the split the
-/// dual-quaternion path blends. Both are pure per-matrix functions of
-/// `transforms`, so a caller that skins several ranges against one table
-/// builds them once and hands them to every range; null means "derive it
-/// here", which is what the full-range kernel passes.
-struct RigExecSkinTransformsView {
-    const GfMatrix4d *transforms = nullptr;
-    size_t transformCount = 0;
-    /// transformCount * RigExecSkinRowStride floats, or null.
-    const float *rows = nullptr;
-    /// transformCount + 1 entries (the last one the weight complement's
-    /// identity), or null.
-    const RigExecScaledDualQuatKernelT<GfVec3f, GfVec3d> *palette = nullptr;
-    size_t paletteSize = 0;
-};
-
-/// The view of \p p's own influence table, which is what an unchunked caller
-/// skins against.
-RigExecSkinTransformsView
-RigExecSkinTransformsOf(const RigExecMoverParameters &p);
-
-/// The half of RigExecApplySkinKernel's whole-array validation that does NOT
+/// The half of a skin packet's whole-array validation that does NOT
 /// depend on the influence matrices: the element shape, the index range and
 /// the weights, against \p pointCount points.
 ///
@@ -472,58 +398,6 @@ bool RigExecSkinLayoutIsUsable(const RigExecMoverParameters &p,
 
 /// The other half: every influence matrix finite and affine.
 bool RigExecSkinTransformsAreUsable(const GfMatrix4d *transforms, size_t count);
-
-/// One vertex range of the skin operation of \p p, against \p transforms,
-/// written in place over [\p begin, \p end) of \p pts.
-///
-/// The per-vertex body, and nothing else: NO validation -- the caller has
-/// done it, whole-array, because every check the skin kernel makes is a
-/// statement about the whole array -- and NO WorkParallelForN, so a range is
-/// unconditionally serial and a caller that already split the work does not
-/// split it again. Returns false only for a method neither kernel owns.
-///
-/// This is the ONE definition of the per-vertex skin body: the full-range
-/// RigExecApplySkinKernel validates and then calls this inside its own
-/// parallel loop, so a chunked caller and an unchunked one cannot deform a
-/// vertex differently.
-bool RigExecApplySkinKernelRange(const RigExecMoverParameters &p,
-                                 const RigExecSkinTransformsView &transforms,
-                                 size_t begin, size_t end,
-                                 std::vector<GfVec3f> *pts, bool useSimd);
-
-/// RigExecApplySkinKernel against an influence table other than the packet's
-/// own, for a caller that folds the matrices outside the packet.
-bool RigExecApplySkinKernelWithTransforms(
-    const RigExecMoverParameters &p,
-    const RigExecSkinTransformsView &transforms, std::vector<GfVec3f> *pts,
-    bool useSimd);
-
-/// Applies the blend-shape operation of \p p to \p pts in place, returning
-/// false when the packet fails atomically (the deltas or the envelope do not
-/// resolve to the point count, or the surface-frame transport fails).
-///
-/// The envelope is resolved and applied INSIDE the kernel, like the matrix
-/// kernel and unlike the point3f[] ops: the deltas are added to the preceding
-/// revision and blended back against it in one pass.
-bool RigExecApplyBlendShapeKernel(
-    const RigExecMoverParameters &p, std::vector<GfVec3f> *pts,
-    RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache = nullptr);
-
-/// Recomputes the derived property \p op maintains -- vertex normals or an
-/// extent -- from \p p and blends it over \p pts in place, returning false
-/// when the packet fails atomically (nothing computed, or a cardinality the
-/// authored property cannot hold).
-///
-/// The envelope is resolved and applied INSIDE the kernel, as for the matrix
-/// and blend-shape kernels.
-bool RigExecApplyDerivedKernel(RigExecRevisionOp op,
-                               const RigExecMoverParameters &p,
-                               std::vector<GfVec3f> *pts);
-/// Borrow authored output without first copying it; failed calls leave result intact.
-bool RigExecApplyDerivedKernel(RigExecRevisionOp op,
-                               const RigExecMoverParameters &p,
-                               const GfVec3f *authored, size_t authoredCount,
-                               std::vector<GfVec3f> *result);
 
 /// Sets \p binding's recomputed-normals layout from the winning normals
 /// attribute \p target (primvars:normals over normals on a mesh): one value
@@ -542,44 +416,6 @@ bool RigExecResolveNormalsLayout(const SdfPath &target,
 void RigExecAttachNormalsTopology(RigExecRevisionBinding *binding,
                                   size_t pointCount, const VtIntArray &counts,
                                   const VtIntArray &indices);
-
-/// Runs one revision of \p op over \p pts in place, envelope included: the
-/// packet check, the full-strength fast path, the operation's kernel and
-/// the "apply once" blend against the preceding revision. Returns false when
-/// the revision must pass its preceding value through unchanged.
-///
-/// ONE definition of "apply once", called by the mover-graph revision node --
-/// which is then only scratch-collect / call / write-back -- and by the baked
-/// geometry loop. Two hand-written wrappers would have to agree about which
-/// operations blend and which fold the envelope into their own arithmetic.
-/// \p wireBasis is the caller's own memo for a sparse-envelope wire; null
-/// builds the basis for this call only.
-bool RigExecRunRevisionKernel(
-    RigExecRevisionOp op, const RigExecMoverParameters &p,
-    std::vector<GfVec3f> *pts, bool useSimd, RigExecWireBasisCache *wireBasis,
-    RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *cache = nullptr);
-
-namespace geometryDetail {
-/// Internal owned staging only: failure may modify output; the caller must
-/// discard it and retain the preceding published version. Never borrowed points.
-/// \p envelope, when given, is the separate-blend envelope its caller already
-/// resolved from the packet over the points' count; null resolves it here.
-bool RunDiscardableRevisionKernel(RigExecRevisionOp,
-                                  const RigExecMoverParameters &,
-                                  std::vector<GfVec3f> *, bool,
-                                  RigExecWireBasisCache *,
-                                  RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *,
-                                  const std::vector<float> *envelope = nullptr);
-/// The same revision out of place: reads the \p count entering points at
-/// \p in, which must not alias \p out, and writes the result to \p out.
-bool RunDiscardableRevisionKernel(RigExecRevisionOp,
-                                  const RigExecMoverParameters &,
-                                  const GfVec3f *in, size_t count,
-                                  std::vector<GfVec3f> *out, bool,
-                                  RigExecWireBasisCache *,
-                                  RigExecSurfaceKernelCache<GfVec3f, GfVec3d> *,
-                                  const std::vector<float> *envelope = nullptr);
-} // namespace geometryDetail
 
 /// Whether \p envelope makes the "apply once" blend the identity, so the
 /// copy of the preceding revision, the resolved envelope array and the blend
@@ -609,8 +445,7 @@ enum class RigExecRevisionAcceptance : uint8_t {
     Deferred = 2,
 };
 
-/// The skinning arithmetic \p p names, which RigExecApplySkinKernelRange
-/// dispatches on. Unknown fails the application; a dual-quaternion blend can
+/// The skinning arithmetic \p p names. Unknown fails the application; a dual-quaternion blend can
 /// still fail at a vertex, a linear blend cannot.
 enum class RigExecSkinMethod : uint8_t {
     Unknown,
@@ -619,30 +454,9 @@ enum class RigExecSkinMethod : uint8_t {
 };
 RigExecSkinMethod RigExecSkinMethodOf(const RigExecMoverParameters &p);
 
-/// Whether \p op blends its result back over the entering points afterwards
-/// (RigExecRunRevisionKernel's "apply once") rather than folding the
-/// envelope \p w into its own arithmetic.
-bool RigExecRevisionTakesSeparateBlend(RigExecRevisionOp op,
-                                       const RigExecWeightPacket &w);
-
-/// RigExecRunRevisionKernel's answer over \p count entering points, from the
-/// validation the matrix, blend-shape, wire and lattice kernels run first
-/// (one definition each, shared with the kernel) and, for a wire or a
-/// lattice that blends separately, its envelope. A regular-grid lattice and
-/// every other operation is Deferred once its packet passes; a skin's
-/// answer is the baked program's,
-/// from the halves RevisionStatic and the fold hold. \p envelopeResolves,
-/// when given, is a wire's `p.weights.ResolvesAll(count)` already answered
-/// by a resolve of the envelope at \p count, so it is not validated a second
-/// time; a lattice validates its envelope here.
-RigExecRevisionAcceptance
-RigExecRevisionKernelAcceptance(RigExecRevisionOp op,
-                                const RigExecMoverParameters &p, size_t count,
-                                const bool *envelopeResolves = nullptr);
-
 /// Whether \p p's packet keeps every point whose resolved envelope weight is
 /// <= 0 at its entering bytes: a valid sparse envelope with a zero default
-/// (RigExecWireTakesSparseEnvelope) on Matrix, Wire, Lattice, a classicLinear
+/// on Matrix, Wire, Lattice, a classicLinear
 /// Skin or a target-space BlendShape. The kernel half of a group gate.
 bool RigExecRevisionGateHolds(RigExecRevisionOp op,
                               const RigExecMoverParameters &p);

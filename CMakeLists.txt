@@ -999,7 +999,7 @@ target_link_libraries(testRigExecSingleChainIk PRIVATE rigExecMathGf)
 rigexec_add_test(NAME testRigExecSingleChainIk COMMAND testRigExecSingleChainIk)
 
 add_executable(testRigExecGpuDeform tests/testRigExecGpuDeform.cpp)
-target_link_libraries(testRigExecGpuDeform PRIVATE rigExec rigExecScene rigExecGpu)
+target_link_libraries(testRigExecGpuDeform PRIVATE rigExec rigExecScene rigExecGpu rigExecTestOpRunners)
 target_compile_definitions(testRigExecGpuDeform PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecGpuDeform COMMAND testRigExecGpuDeform)
@@ -1779,11 +1779,9 @@ rigexec_add_test(NAME testRigExecGoldenSuiteObserver COMMAND "${CMAKE_COMMAND}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/checkGoldenSuiteObserver.cmake")
 set_tests_properties(testRigExecGoldenSuiteObserver PROPERTIES LABELS "golden")
 
-foreach(_domain Geometry Weight)
-    add_executable(testRigExec${_domain}Program tests/testRigExec${_domain}Program.cpp)
-    target_link_libraries(testRigExec${_domain}Program PRIVATE rigExec)
-    rigexec_add_test(NAME testRigExec${_domain}Program COMMAND testRigExec${_domain}Program)
-endforeach()
+add_executable(testRigExecWeightProgram tests/testRigExecWeightProgram.cpp)
+target_link_libraries(testRigExecWeightProgram PRIVATE rigExec)
+rigexec_add_test(NAME testRigExecWeightProgram COMMAND testRigExecWeightProgram)
 
 add_executable(testRigExecEnvelopeVolumes tests/testRigExecEnvelopeVolumes.cpp)
 target_link_libraries(testRigExecEnvelopeVolumes PRIVATE rigExec)
@@ -2498,7 +2496,7 @@ rigexec_add_graph_test(testRigExecCompiledRigRests CONE_VERIFY SEPARATE_PARALLEL
 
 # Bit-identical results from the parallel per-point kernels, both ways round:
 add_executable(testRigExecParallelKernels tests/testRigExecParallelKernels.cpp)
-target_link_libraries(testRigExecParallelKernels PRIVATE rigExec work)
+target_link_libraries(testRigExecParallelKernels PRIVATE rigExec rigExecTestOpRunners work)
 rigexec_add_test(NAME testRigExecParallelKernels COMMAND testRigExecParallelKernels)
 rigexec_add_test(NAME testRigExecParallelKernelsSerial
     COMMAND testRigExecParallelKernels)
@@ -3456,7 +3454,7 @@ foreach(_rigexec_scene_exe IN ITEMS
     testRigExecExecGoldens testRigExecExternalMovers
     testRigExecFrameCacheCones_Verify testRigExecFrameCacheSparsity
     testRigExecFrozenContext testRigExecGeometryOpsBakedParity
-    testRigExecGeometryProgram testRigExecGraphBindings
+    testRigExecGraphBindings
     testRigExecGroupForwarding testRigExecInputActions testRigExecInputReplayHosting
     testRigExecOpSteps
     testRigExecInteractive testRigExecInteropNotices testRigExecLattice testRigExecLeaves

@@ -13,6 +13,7 @@
 #include "rigExec/internal/moverGraph.h"
 #include "rigExec/api/types.h"
 #include "rigExecGpu/gpuDeformExecutor.h"
+#include "opRunners/geometryOpRunner.h"
 #include "rigExecMath/gpuDeformProgram.h"
 
 #include "pxr/base/gf/matrix4d.h"
@@ -281,8 +282,11 @@ Compare(const std::vector<Revision> &revisions,
     std::vector<RigExecGpuRevisionInput> inputs;
     for (const Revision &r : revisions) {
         std::vector<GfVec3f> before = cpu;
-        const bool applied =
-            RigExecRunRevisionKernel(r.op, r.packet, &cpu, false, nullptr);
+        RigExecGeometryOpRunner runner;
+        const bool applied = RigExecRunGeometryOp(
+            r.op, r.packet,
+            r.op == RigExecRevisionOp::BlendShape ? &r.channels : nullptr,
+            std::vector<GfVec3f>(kPoints, GfVec3f(0)), runner, cpu);
         if (!applied)
             cpu = before;
         CHECK(applied == expectApplies);
@@ -824,6 +828,11 @@ TimeBodySizedChain(RigExecGpuDeformExecutor *executor)
 int
 main()
 {
+    std::string loadError;
+    if (!RigExecLoadGeometryOpCore(&loadError)) {
+        std::fprintf(stderr, "%s\n", loadError.c_str());
+        return 1;
+    }
     // testRigExecGpuDeformStartupThrow runs this same program with the
     // start forced to throw: every concurrent caller must still settle on
     // the terminal failed state with null, and a never-started device must

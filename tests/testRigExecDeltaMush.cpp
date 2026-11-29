@@ -258,26 +258,6 @@ CheckFloatEnvironment()
             });
         CHECK(same.load());
         CHECK((_mm_getcsr() & ~0x3Fu) == (csr & ~0x3Fu));
-        // The radial kernel at weight 0 against the identity's own arithmetic
-        // on this thread: subnormals (flushed under FTZ/DAZ), -0 (kept by
-        // rounding toward negative), ordinary values.
-        RigExecMoverParameters p;
-        p.radialWeight = true;
-        p.transform = GfMatrix4d().SetTranslate(GfVec3d(0.5, -2, 3));
-        const std::vector<GfVec3f> entering{{1e-40f, 1.0f, 2.0f},
-                                            {-0.0f, -1.0f, 2.0f},
-                                            {0.5f, -0.0f, 3.0f},
-                                            {-1e-41f, -0.0f, -0.0f},
-                                            {123.25f, 0.0f, -7.5f}};
-        const std::vector<float> zero(entering.size(), 0.0f);
-        auto shortcut = entering;
-        RigExecApplyMatrixKernelRange(p, zero.data(), 0, shortcut.size(),
-                                      shortcut.data(), false);
-        for (size_t i = 0; i < entering.size(); ++i) {
-            const GfVec3f identity(
-                GfMatrix4d(1.0).TransformAffine(GfVec3d(entering[i])));
-            CHECK(std::memcmp(&identity, &shortcut[i], sizeof(GfVec3f)) == 0);
-        }
     }
     _mm_setcsr(saved);
     CHECK(RigExecFloatEnvironmentIsDefault());

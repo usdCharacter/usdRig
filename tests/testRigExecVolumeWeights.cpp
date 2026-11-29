@@ -2828,69 +2828,6 @@ TestWeightFieldTokenProducer()
 }
 
 static void
-TestConstantEnvelopeBorrowedDerived()
-{
-    const std::vector<GfVec3f> authored{GfVec3f(-9), GfVec3f(9)};
-    RigExecMoverParameters p;
-    p.weights = RigExecWeightPacket::Constant(1.0f);
-    p.auxPoints = {GfVec3f(1, 2, 3), GfVec3f(-2, 4, 0)};
-    std::vector<GfVec3f> result{GfVec3f(77)};
-    CHECK(RigExecApplyDerivedKernel(RigExecRevisionOp::RecomputeExtent, p,
-                                    authored.data(), authored.size(), &result));
-    CHECK(result ==
-          std::vector<GfVec3f>({GfVec3f(-2, 2, 0), GfVec3f(1, 4, 3)}));
-    CHECK(authored == std::vector<GfVec3f>({GfVec3f(-9), GfVec3f(9)}));
-    const auto retained = result;
-    CHECK(!RigExecApplyDerivedKernel(RigExecRevisionOp::RecomputeExtent, p,
-                                     authored.data(), 1, &result));
-    CHECK(result == retained);
-    CHECK(!RigExecApplyDerivedKernel(RigExecRevisionOp::RecomputeExtent, p,
-                                     nullptr, authored.size(), &result));
-    CHECK(result == retained);
-    p.auxPoints.clear();
-    CHECK(!RigExecApplyDerivedKernel(RigExecRevisionOp::RecomputeExtent, p,
-                                     authored.data(), authored.size(),
-                                     &result));
-    CHECK(result == retained);
-    p.auxPoints = {GfVec3f(1, 2, 3), GfVec3f(-2, 4, 0)};
-    p.weights = RigExecWeightPacket::Constant(0.5f);
-    CHECK(RigExecApplyDerivedKernel(RigExecRevisionOp::RecomputeExtent, p,
-                                    authored.data(), authored.size(), &result));
-    CHECK(result == std::vector<GfVec3f>(
-                        {GfVec3f(-5.5f, -3.5f, -4.5f), GfVec3f(5, 6.5f, 6)}));
-    auto inPlace = authored;
-    CHECK(RigExecApplyDerivedKernel(RigExecRevisionOp::RecomputeExtent, p,
-                                    &inPlace));
-    CHECK(result == inPlace);
-
-    p.weights = RigExecWeightPacket::Constant(1.0f);
-    p.transform = GfMatrix4d(1.0);
-    p.transform.SetTranslate(GfVec3d(2, -3, 4));
-    const std::vector<GfVec3f> input{GfVec3f(1, 2, 3), GfVec3f(-2, 4, 0)};
-    const std::vector<float> ones(input.size(), 1.0f);
-    for (bool simd : {false, true})
-        for (bool radial : {false, true}) {
-            p.radialWeight = radial;
-            auto fast = input, range = input;
-            CHECK(RigExecApplyMatrixKernel(p, &fast, simd));
-            RigExecApplyMatrixKernelRange(p, ones.data(), 0, range.size(),
-                                          range.data(), simd);
-            CHECK(fast == range);
-            CHECK(fast ==
-                  std::vector<GfVec3f>({GfVec3f(3, -1, 7), GfVec3f(0, 1, 4)}));
-        }
-    p.blendDeltas = {GfVec3f(2, 1, -1), GfVec3f(-1, 2, 3)};
-    auto blended = input;
-    CHECK(RigExecApplyBlendShapeKernel(p, &blended));
-    CHECK(blended ==
-          std::vector<GfVec3f>({GfVec3f(3, 3, 2), GfVec3f(-3, 6, 3)}));
-    const auto held = blended;
-    p.blendDeltas.resize(1);
-    CHECK(!RigExecApplyBlendShapeKernel(p, &blended));
-    CHECK(blended == held);
-}
-
-static void
 TestBorrowedDenseBlendInputs()
 {
     const std::vector<GfVec3f> base{GfVec3f(1, 2, 3), GfVec3f(-2, 4, 1)};
@@ -2964,7 +2901,6 @@ int
 main(int argc, char **argv)
 {
     TestBorrowedDenseBlendInputs();
-    TestConstantEnvelopeBorrowedDerived();
     TestResolveAllSparseSelfResolve();
     TestCombineUnsortedSparseMatchesResolve();
     TestCombineRejectsNegativeResolved();

@@ -8,7 +8,7 @@ falls inside its arc -- toward the axis. On a blink the axis is the
 eyeball's centre, so a linear blend walks the lid straight into the eye.
 
 That is what shipped. The radial flag was authored on 105 face clusters
-and honoured by the dense kernel, but `RigExecApplyMatrixKernel` has a
+and honoured by the dense kernel, but the matrix kernel has a
 sparse fast path -- a painted cluster names a few hundred of a body's
 26276 points, so resolving a dense envelope is nearly all waste -- and
 that path applied the linear blend unconditionally. Every painted

@@ -14,7 +14,7 @@
 // (and the small one deliberately smaller), because a threshold that is never
 // crossed in a test is a threshold that is never tested.
 #include "rigExec/internal/moverGraph.h"
-#include "rigExecRevisionProgramTest.h"
+#include "opRunners/geometryOpRunner.h"
 #include "rigExec/internal/parallel.h"
 #include "rigExec/api/types.h"
 
@@ -196,14 +196,12 @@ Identical(const VtVec3fArray &a, const VtVec3fArray &b, const char *what)
 VtVec3fArray
 RunSkin(const VtVec3fArray &base, const RigExecMoverParameters &params)
 {
-    rigExecTest::RevisionProgram graph;
-    const rigExecTest::RevisionValue source =
-        graph.AddPointSource(kTarget, base);
-    const rigExecTest::RevisionValue head =
-        graph.AddRevision(RigExecRevisionOp::Skin, source, params, OkStatus());
-    const VtVec3fArray out = graph.Evaluate(head);
-    CHECK(graph.GetRevisionStatus(head).state == "ok");
-    return out;
+    RigExecGeometryOpRunner runner;
+    std::vector<GfVec3f> points(base.cbegin(), base.cend());
+    std::string error;
+    CHECK(RigExecRunGeometryOp(RigExecRevisionOp::Skin, params, nullptr, points,
+                               runner, points, &error));
+    return VtVec3fArray(points.begin(), points.end());
 }
 
 // The dense envelope is what the parallel blend runs on: a constant packet at
@@ -289,6 +287,11 @@ TestSerialAndParallelAgree()
 int
 main()
 {
+    std::string loadError;
+    if (!RigExecLoadGeometryOpCore(&loadError)) {
+        std::printf("%s\n", loadError.c_str());
+        return 1;
+    }
 
     // Below the threshold, just above it, and far above it.
     TestSkinMatchesTheScalarReference(RigExecGeometryParallelThreshold / 2, 4,
