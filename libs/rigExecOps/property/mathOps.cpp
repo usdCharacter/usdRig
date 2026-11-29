@@ -1,6 +1,7 @@
 #include "rigExecOps/property/mathOps.h"
 
 #include "rigExec/api/opFields.h"
+#include "rigExecOps/authoring.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecSchema/schemaNames.h"
 
@@ -494,9 +495,9 @@ const rigExec::RigExecPropertyInfo kVec3fOperation =
 const rigExec::RigExecPropertyInfo kMatrixOperation = TokenProperty(
     names::rigExecOperation, &kMultiplyOp, kMatrixOperations, nullptr);
 
-const rigExec::RigExecPropertyInfo kComponentProperty = TokenProperty(
-    names::rigExecPathComponent, &kComponentX, kPathComponents,
-    R"(What the path operation returns. x, y and z are the sampled
+const rigExec::RigExecPropertyInfo kComponentProperty =
+    TokenProperty(names::rigExecPathComponent, &kComponentX, kPathComponents,
+                  R"(What the path operation returns. x, y and z are the sampled
 point plus rigExec:pathOffset carried by the heading. heading is the
 planar tangent's yaw about +Y in degrees (the rotation taking local
 +Z to the tangent) plus rigExec:pathHeadingOffset, wrapped to
@@ -510,12 +511,12 @@ XZ plane -- ground distance, with the points' y carried as a height,
 so a walk's stride does not change over terrain.)");
 
 const rigExec::RigExecPropertyInfo kOffsetProperty = [] {
-    rigExec::RigExecPropertyInfo info = Property(
-        names::rigExecPathOffset, &kZero,
-        R"(A local (x, z) offset from the sampled point, rotated by the
+    rigExec::RigExecPropertyInfo info =
+        Property(names::rigExecPathOffset, &kZero,
+                 R"(A local (x, z) offset from the sampled point, rotated by the
 heading, for x and z: where a frame that travels along the path
 carries a point (a foot's landing spot, say).)",
-        true);
+                 true);
     info.authoredType = "float2";
     return info;
 }();
@@ -563,6 +564,8 @@ const rigExec::RigExecPropertyInfo kVec3fMax =
 const rigExec::RigExecPropertyInfo kMatrixValue =
     Property(names::inputsValue, &kIdentity, nullptr);
 
+const rigExec::RigExecSchemaPlugInfo kFloatPlugInfo[] = {
+    {authoring::kNodeGraphIcon, "icons/float_math_mover.png"}};
 const rigExec::RigExecSchemaInfo kFloatSchema{
     rigExec::SchemaTypeName::RigExecFloatMathMover,
     R"(Statically typed add, multiply, clamp, remap, blend, curve,
@@ -593,8 +596,14 @@ path samples the curve rigExec:path names at arc length (incoming -
 inputs:value), clamped to the curve, and returns rigExec:pathComponent
 of it. inputs:value is the distance the curve's first point stands at,
 so a moving window of points keeps one distance clock.)",
-    kTyped, rigExec::RigExecSchemaMode::Generated};
+    kTyped,
+    rigExec::RigExecSchemaMode::Generated,
+    "FloatMathMover",
+    kFloatPlugInfo,
+    1};
 
+const rigExec::RigExecSchemaPlugInfo kVec3fPlugInfo[] = {
+    {authoring::kNodeGraphIcon, "icons/vec3f_math_mover.png"}};
 const rigExec::RigExecSchemaInfo kVec3fSchema{
     rigExec::SchemaTypeName::RigExecVec3fMathMover,
     R"(Statically typed add, multiply, clamp, remap, or blend over an
@@ -603,8 +612,14 @@ exact float3, vector3f, point3f, normal3f or color3f property target.
 Every operation is component-wise, which is why the bounds are float3
 rather than float. Remap and common MoverAPI-envelope semantics match
 RigExecFloatMathMover.)",
-    kTyped, rigExec::RigExecSchemaMode::Generated};
+    kTyped,
+    rigExec::RigExecSchemaMode::Generated,
+    "Vec3fMathMover",
+    kVec3fPlugInfo,
+    1};
 
+const rigExec::RigExecSchemaPlugInfo kMatrixPlugInfo[] = {
+    {authoring::kNodeGraphIcon, "icons/matrix_math_mover.png"}};
 const rigExec::RigExecSchemaInfo kMatrixSchema{
     rigExec::SchemaTypeName::RigExecMatrixMathMover,
     R"(Statically typed multiply or blend over an exact matrix4d
@@ -614,7 +629,11 @@ RigExecMatrixMover.
 multiply post-multiplies (inputs:value applied AFTER the incoming
 matrix, in GfMatrix4d's row-vector convention); blend replaces. The common
 MoverAPI envelope mixes component-wise and is exact at both endpoints.)",
-    kTyped, rigExec::RigExecSchemaMode::Generated};
+    kTyped,
+    rigExec::RigExecSchemaMode::Generated,
+    "MatrixMathMover",
+    kMatrixPlugInfo,
+    1};
 
 /// One math op's fields, in saved order (MathField). Every op has the path
 /// fields; only the scalar ops author them.

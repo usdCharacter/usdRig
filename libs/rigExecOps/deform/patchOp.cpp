@@ -282,6 +282,8 @@ const rigExec::RigExecPropertyInfo kContactUpper = authoring::Uniform(
     R"(The partner of each rigExec:uvContactLower index: the UV point that
 point never rises above. As long as rigExec:uvContactLower.)");
 
+const rigExec::RigExecSchemaPlugInfo kPatchPlugInfo[] = {
+    {authoring::kNodeGraphIcon, "icons/surface_mover.png"}};
 const rigExec::RigExecSchemaInfo kPatchSchema{
     types::RigExecPatchMover,
     R"(Evaluates a UsdGeomNurbsPatch at normalized UV parameters read from a
@@ -295,7 +297,11 @@ together. Contact pairs then keep paired points from crossing in v, so
 two curves on one patch -- upper and lower lips, upper and lower lids --
 press together rather than pass through each other under any mix of
 shapes.)",
-    authoring::kTyped, rigExec::RigExecSchemaMode::Generated};
+    authoring::kTyped,
+    rigExec::RigExecSchemaMode::Generated,
+    "PatchMover",
+    kPatchPlugInfo,
+    1};
 
 const rigExec::RigExecPortDesc kPorts[] = {
     {&PatchPoints(), &rigExecStd::Vec3fArray(),

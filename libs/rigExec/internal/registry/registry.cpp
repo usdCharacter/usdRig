@@ -164,9 +164,13 @@ private:
     void _CheckFields(const std::string &op, const RigExecOpDesc &d,
                       bool payload);
     void _CheckAuthoring(const std::string &op, const RigExecOpDesc &d);
-    void _CheckProperty(const std::string &where,
+    void _CheckAuthored(const std::string &where,
                         const RigExecPropertyInfo &info,
-                        const RigExecTypeHandle *type, uint64_t limit);
+                        const RigExecTypeHandle *type, uint32_t fixedCount,
+                        uint64_t limit);
+    void _CheckProperty(const std::string &where,
+                        const RigExecPropertyInfo &info, RigExecColumnKind kind,
+                        uint32_t columns, uint64_t limit);
     void _Error(std::string message)
     {
         _errors.push_back(std::move(message));
@@ -646,9 +650,59 @@ RigExecRegistryBuilder::_CheckFields(const std::string &op,
 }
 
 void
-RigExecRegistryBuilder::_CheckProperty(const std::string &where,
+RigExecRegistryBuilder::_CheckAuthored(const std::string &where,
                                        const RigExecPropertyInfo &info,
                                        const RigExecTypeHandle *type,
+                                       uint32_t fixedCount, uint64_t limit)
+{
+    const auto found = _typeIndex.find(type);
+    const RigExecTypeDesc *t =
+        found == _typeIndex.end() ? nullptr : _typeEntries[found->second].desc;
+    const bool leaf = t && !t->element && !t->fieldCount;
+    const RigExecColumnKind kind =
+        leaf ? t->columnKind : RigExecColumnKind::None;
+    const uint32_t columns = leaf ? t->columnCount : 0;
+    if (info.componentCount && !info.components)
+        _Error(where + " counts components it does not list");
+    if (info.components) {
+        if ((info.schemaName && *info.schemaName) || info.fallback ||
+            info.tokens || info.tupleWidth)
+            _Error(where + " names a property as well as its components");
+        // A port: one value of several columns; a Fixed field: fixedCount
+        // values of one column.
+        const size_t scalars = fixedCount ? (columns == 1 ? fixedCount : 0)
+                                          : (columns > 1 ? columns : 0);
+        if (kind == RigExecColumnKind::None || info.componentCount != scalars)
+            _Error(where + " has " + std::to_string(info.componentCount) +
+                   " components but its value is not as many scalars");
+        for (size_t i = 0; i < info.componentCount; ++i) {
+            const RigExecPropertyInfo &component = info.components[i];
+            const std::string at = where + " component " + std::to_string(i);
+            if (component.components || component.componentCount ||
+                component.tupleWidth)
+                _Error(at + " has components of its own");
+            if (component.binding != RigExecPropertyBinding::Value)
+                _Error(at + " is bound other than by value");
+            _CheckProperty(at, component, kind, 1, limit);
+        }
+        return;
+    }
+    if (info.tupleWidth) {
+        if (info.tupleWidth != fixedCount || columns != 1)
+            _Error(where + " is authored as a tuple but is no Fixed field of "
+                           "as many one-column values");
+        if (!info.authoredType)
+            _Error(where + " is authored as a tuple of no type");
+        if (info.tokens)
+            _Error(where + " is authored as a tuple of tokens");
+    }
+    _CheckProperty(where, info, kind, columns, limit);
+}
+
+void
+RigExecRegistryBuilder::_CheckProperty(const std::string &where,
+                                       const RigExecPropertyInfo &info,
+                                       RigExecColumnKind kind, uint32_t columns,
                                        uint64_t limit)
 {
     if (!info.schemaName || !*info.schemaName)
@@ -657,14 +711,10 @@ RigExecRegistryBuilder::_CheckProperty(const std::string &where,
         _Error(where + " counts tokens it does not list");
     if (!info.tokens)
         return;
-    const auto found = _typeIndex.find(type);
-    const RigExecTypeDesc *t =
-        found == _typeIndex.end() ? nullptr : _typeEntries[found->second].desc;
-    const bool integer = t && !t->element && t->columnCount == 1 &&
-                         (t->columnKind == RigExecColumnKind::UInt8 ||
-                          t->columnKind == RigExecColumnKind::Int32 ||
-                          t->columnKind == RigExecColumnKind::UInt32 ||
-                          t->columnKind == RigExecColumnKind::UInt64);
+    const bool integer = columns == 1 && (kind == RigExecColumnKind::UInt8 ||
+                                          kind == RigExecColumnKind::Int32 ||
+                                          kind == RigExecColumnKind::UInt32 ||
+                                          kind == RigExecColumnKind::UInt64);
     if (!integer)
         _Error(where + " is authored as a token but is no one-value integer");
     if (limit != UINT64_MAX && info.tokenCount > limit + 1)
@@ -680,9 +730,25 @@ RigExecRegistryBuilder::_CheckAuthoring(const std::string &op,
     if (d.schema && !internal &&
         (!d.schema->className || !*d.schema->className))
         _Error("op " + op + ": its schema names no class");
+    if (d.schema) {
+        const RigExecSchemaInfo &s = *d.schema;
+        if (s.extraPlugInfoCount && !s.extraPlugInfo)
+            _Error("op " + op +
+                   ": its schema counts plugInfo entries it does "
+                   "not list");
+        if (internal &&
+            ((s.customClassName && *s.customClassName) || s.extraPlugInfoCount))
+            _Error("op " + op + ": its schema is Internal but has customData");
+        for (size_t i = 0; s.extraPlugInfo && i < s.extraPlugInfoCount; ++i)
+            if (!s.extraPlugInfo[i].key || !*s.extraPlugInfo[i].key ||
+                !s.extraPlugInfo[i].value)
+                _Error("op " + op + ": its schema's plugInfo entry " +
+                       std::to_string(i) + " lacks a key or a value");
+    }
     const auto check = [&](const std::string &where,
                            const RigExecPropertyInfo *info,
-                           const RigExecTypeHandle *type, uint64_t limit) {
+                           const RigExecTypeHandle *type, uint32_t fixedCount,
+                           uint64_t limit) {
         if (!info)
             return;
         if (!d.schema)
@@ -690,7 +756,7 @@ RigExecRegistryBuilder::_CheckAuthoring(const std::string &op,
         else if (internal)
             _Error(where + " is authored but its op is Internal");
         else
-            _CheckProperty(where, *info, type, limit);
+            _CheckAuthored(where, *info, type, fixedCount, limit);
     };
     const auto connectionList = [](const RigExecPropertyInfo *info) {
         return info && info->binding == RigExecPropertyBinding::ConnectionList;
@@ -698,7 +764,7 @@ RigExecRegistryBuilder::_CheckAuthoring(const std::string &op,
     for (size_t p = 0; p < d.portCount; ++p) {
         const RigExecPortDesc &port = d.ports[p];
         const std::string where = "op " + op + ": port " + Text(port.name);
-        check(where, port.authoring, port.type, UINT64_MAX);
+        check(where, port.authoring, port.type, 0, UINT64_MAX);
         if (connectionList(port.authoring) && !(port.flags & kRigExecPortArray))
             _Error(where + " is authored from a connection list but is no "
                            "list input");
@@ -707,7 +773,9 @@ RigExecRegistryBuilder::_CheckAuthoring(const std::string &op,
         const RigExecFieldDesc &field = d.payloadFields[f];
         const std::string where =
             "op " + op + ": payload field " + Text(field.name);
-        check(where, field.authoring, field.type, field.limit);
+        check(where, field.authoring, field.type,
+              field.extent == RigExecFieldExtent::Fixed ? field.count : 0,
+              field.limit);
         if (connectionList(field.authoring))
             _Error(where + " is authored from a connection list but is no "
                            "list input");

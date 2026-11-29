@@ -19,7 +19,8 @@ status is 0 whenever a report was produced.
 Every op must declare a mode (Generated, HandAuthored or Internal).
 Diff output: per op whose schema is Generated, every difference between the
 class the op describes and the class in the schema (presence, type, uniform,
-fallback, allowed tokens, documentation, base); per HandAuthored op, the
+fallback, allowed tokens, documentation, base, customData className and
+extraPlugInfo); per HandAuthored op, the
 same for the properties it declares. Ops that declare one class must
 describe it alike (see disagreements). Internal and undeclared ops are
 skipped. The exit status is 1 on any difference.
@@ -322,6 +323,21 @@ def _metadata(text):
     m = re.search(r"\binherits\s*=\s*</?([A-Za-z0-9_]+)>", text)
     if m:
         out["base"] = m.group(1)
+    m = re.search(r"\bcustomData\s*=\s*\{", text)
+    if m:
+        start = m.end() - 1
+        custom = text[start + 1:_closing(text, start) - 1]
+        plug = re.search(r"\bdictionary\s+extraPlugInfo\s*=\s*\{", custom)
+        entries = {}
+        if plug:
+            p_start = plug.end() - 1
+            p_end = _closing(custom, p_start)
+            entries = dict(re.findall(r'\bstring\s+(\w+)\s*=\s*"([^"]*)"',
+                                      custom[p_start + 1:p_end - 1]))
+            custom = custom[:plug.start()] + custom[p_end:]
+        name = re.search(r'\bstring\s+className\s*=\s*"([^"]*)"', custom)
+        out["className"] = name.group(1) if name else None
+        out["extraPlugInfo"] = entries
     return out
 
 
@@ -402,7 +418,10 @@ def parse_schema_full(text):
                 j = k
             props[pm.group(3)] = prop
         classes[m.group(1)] = {"base": meta.get("base"),
-                               "doc": meta.get("doc"), "props": props}
+                               "doc": meta.get("doc"),
+                               "className": meta.get("className"),
+                               "extraPlugInfo": meta.get("extraPlugInfo", {}),
+                               "props": props}
     return classes
 
 
@@ -493,6 +512,10 @@ def disagreements(ops):
             if a["mode"] == "generated":
                 if not same_doc(a["doc"], b["doc"]):
                     out.append("%s: class doc differs" % where)
+                for k in ("customClassName", "extraPlugInfo"):
+                    if (a.get(k) or None) != (b.get(k) or None):
+                        out.append("%s: %s %r, %r" % (where, k, a.get(k),
+                                                      b.get(k)))
                 if (a["base"] or None) != (b["base"] or None):
                     out.append("%s: base %s, %s" % (where, a["base"],
                                                     b["base"]))
@@ -534,6 +557,14 @@ def diff(ops, classes):
                                                         cls["base"]))
                 if not same_doc(schema["doc"], cls["doc"]):
                     found.append("class doc differs")
+                if (schema.get("customClassName") or None) != \
+                        cls["className"]:
+                    found.append("customData className %s, schema %s" % (
+                        schema.get("customClassName"), cls["className"]))
+                if (schema.get("extraPlugInfo") or {}) != \
+                        cls["extraPlugInfo"]:
+                    found.append("extraPlugInfo %s, schema %s" % (
+                        schema.get("extraPlugInfo"), cls["extraPlugInfo"]))
                 for prop in sorted(set(theirs) - set(mine)):
                     found.append("%s: in the schema, not declared" % prop)
             else:
@@ -571,6 +602,12 @@ class "Typed" { }
 class "Thing" (
     doc = "A thing."
     inherits = </Typed>
+    customData = {
+        dictionary extraPlugInfo = {
+            string nodeGraphIcon = "thing.png"
+        }
+        string className = "Thing"
+    }
 )
 {
     uniform token rigExec:mode = "a" (allowedTokens = ["a", "b"])
@@ -584,10 +621,12 @@ class "Thing" (
                 "tokens": list(tokens), "doc": doc, "sources": [],
                 "errors": []}
 
-    def op(name, props, mode="generated", doc="A thing.", base="Typed"):
+    def op(name, props, mode="generated", doc="A thing.", base="Typed",
+           icon="thing.png"):
         return {"op": name, "version": 1, "properties": props,
                 "schema": {"className": "Thing", "doc": doc, "base": base,
-                           "mode": mode}}
+                           "mode": mode, "customClassName": "Thing",
+                           "extraPlugInfo": {"nodeGraphIcon": icon}}}
 
     mode = prop("rigExec:mode", "token", '"a"', True, ("a", "b"))
     x = prop("inputs:x", "float", "1")
@@ -609,6 +648,11 @@ class "Thing" (
         ("subset", [op("A", [x], "handAuthored"),
                     op("B", [mode], "handAuthored")], None),
         ("missing", [op("A", [mode])], "inputs:x: in the schema"),
+        ("plugInfo", [op("A", [mode, x], icon="other.png")],
+         "extraPlugInfo {'nodeGraphIcon': 'other.png'}"),
+        ("plugInfoShared", [op("A", [mode, x]),
+                            op("B", [mode, x], icon="other.png")],
+         "ops A and B: extraPlugInfo"),
     ]
     failed = 0
     for name, ops, expect in cases:

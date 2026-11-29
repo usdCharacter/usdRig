@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Writes the single-layer schema usdGenSchema reads: schema.usda with its
 generatedOps.usda sublayer folded in. usdGenSchema generates only the classes
-of the layer it is given, so each `over "Name"` in schema.usda that names a
-generated class becomes that class, keeping the over's metadata (the
-customData usdGenSchema needs); a generated class without an over is
-appended. Run by bin/gen_schema.sh and bin/gen_schema.bat; pxr is not
-imported.
+of the layer it is given, so the generated classes, which carry their own
+customData, are appended to schema.usda's. Run by bin/gen_schema.sh and
+bin/gen_schema.bat; pxr is not imported.
 
 Usage: compose_schema.py SCHEMA OUT
 """
@@ -23,47 +21,32 @@ OVER = re.compile(r'^over\s+"(\w+)"\s*', re.M)
 
 
 def blocks(text, pattern):
-    """name -> (start, metadata end, end, metadata text) for each spec."""
+    """name -> (start, end) for each spec."""
     out = {}
     for m in pattern.finditer(text):
-        i, meta = m.end(), ""
+        i = m.end()
         if text[i] == "(":
-            j = _closing(text, i)
-            meta, i = text[i + 1:j - 1], j
+            i = _closing(text, i)
         end = _closing(text, text.index("{", i))
         if m.group(1) in out:
             raise ValueError("%s is defined twice" % m.group(1))
-        out[m.group(1)] = (m.start(), i, end, meta)
+        out[m.group(1)] = (m.start(), end)
     return out
 
 
 def compose(schema_text, generated_text):
     generated = blocks(generated_text, CLASS)
-    hand = blocks(schema_text, CLASS)
-    both = sorted(set(generated) & set(hand))
+    both = sorted(set(generated) & set(blocks(schema_text, CLASS)))
     if both:
-        raise ValueError("schema.usda defines generated class %s; keep only "
-                         "an over of it there" % both[0])
-    overs = blocks(schema_text, OVER)
-    out, last = [], 0
-    for name, (start, _, end, meta) in sorted(overs.items(),
-                                             key=lambda item: item[1][0]):
-        if name not in generated:
-            continue
-        g_start, g_meta_end, g_end, g_meta = generated[name]
-        lines = g_meta.split("\n")
-        at = 1 + next((k for k, line in enumerate(lines[1:])
-                       if line.strip().startswith("inherits")), -1)
-        lines[at + 1:at + 1] = [meta.strip("\n")]
-        head = generated_text[g_start:generated_text.index("(", g_start)]
-        out.append(schema_text[last:start])
-        out.append(head + "(" + "\n".join(lines) + ")" +
-                   generated_text[g_meta_end:g_end])
-        last = end
-    out.append(schema_text[last:])
-    text = "".join(out)
-    for name in sorted(set(generated) - set(overs)):
-        start, _, end, _ = generated[name]
+        raise ValueError("schema.usda defines generated class %s" % both[0])
+    both = sorted(set(generated) & set(blocks(schema_text, OVER)))
+    if both:
+        raise ValueError("schema.usda keeps an over of generated class %s; "
+                         "its op's schema info carries the customData" %
+                         both[0])
+    text = schema_text
+    for name in sorted(generated):
+        start, end = generated[name]
         text = text.rstrip("\n") + "\n\n" + generated_text[start:end] + "\n"
     composed, count = SUBLAYER.subn("", text, count=1)
     if not count:

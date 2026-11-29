@@ -861,17 +861,25 @@ The (axis+1, axis+2) convention is shared with the guide drawing code,
 so U and V mean the same pair of directions everywhere: for the default
 planeAxis = y they are Z and X.)");
 
+const rigExec::RigExecSchemaPlugInfo kStaticPlugInfo[] = {
+    {authoring::kNodeGraphIcon, "icons/static_weight.png"}};
 const rigExec::RigExecSchemaInfo kStaticSchema{
     types::RigExecStaticWeight,
     R"(Time-invariant constant, dense, or sparse authored weight field; every
 target element resolves to an explicit value or rigExec:defaultWeight.)",
-    types::RigExecWeightObject, rigExec::RigExecSchemaMode::Generated};
+    types::RigExecWeightObject,
+    rigExec::RigExecSchemaMode::Generated,
+    "StaticWeight",
+    kStaticPlugInfo,
+    1};
 const rigExec::RigExecSchemaInfo kDynamicSchema{
     types::RigExecDynamicWeight, nullptr, types::RigExecWeightObject,
     rigExec::RigExecSchemaMode::HandAuthored};
 const rigExec::RigExecSchemaInfo kCombineSchema{
     types::RigExecCombineWeight, nullptr, types::RigExecWeightObject,
     rigExec::RigExecSchemaMode::HandAuthored};
+const rigExec::RigExecSchemaPlugInfo kPlanePlugInfo[] = {
+    {authoring::kNodeGraphIcon, "icons/plane_weight.png"}};
 const rigExec::RigExecSchemaInfo kPlaneSchema{
     types::RigExecPlaneWeight,
     R"(Gradient across a plane: d is the SIGNED local coordinate along
@@ -887,7 +895,11 @@ The plane is infinite by default. rigExec:planeBounds = `bounded` clips
 it to the rectangle inputs:extentU x inputs:extentV, which is the
 difference between "everything above this height" and "this patch of the
 surface".)",
-    types::RigExecVolumeWeight, rigExec::RigExecSchemaMode::Generated};
+    types::RigExecVolumeWeight,
+    rigExec::RigExecSchemaMode::Generated,
+    "PlaneWeight",
+    kPlanePlugInfo,
+    1};
 
 #define RIGEXEC_FIELD_PORT_DESCS(Op)                                           \
     {&Op##Points(), &rigExecStd::Vec3fArray(), kRigExecPortInput, "points"},   \

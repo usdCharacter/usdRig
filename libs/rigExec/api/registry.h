@@ -29,7 +29,7 @@ inline constexpr uint32_t kRigExecInvalidIndex = 0xffffffffu;
 /// Version of the descriptor structs below. Each library records the version
 /// it was built with, and Initialize rejects one built with another. Raise
 /// it whenever a descriptor's layout changes.
-inline constexpr uint32_t kRigExecRegistryAbiVersion = 14;
+inline constexpr uint32_t kRigExecRegistryAbiVersion = 15;
 
 /// Refers to one registered data type. A type library defines one per type
 /// with RIGEXEC_DEFINE_TYPE_HANDLE, and Initialize gives it its index; read
@@ -270,7 +270,7 @@ enum class RigExecPropertyRole : uint8_t { None, Point, Normal, Vector, Color };
 /// fingerprint does not include it.
 struct RigExecPropertyInfo {
     /// With its namespace: rigExec:, inputs:, avars:, rest: or guide:.
-    /// Payload fields that name one property are its components, in field
+    /// Payload fields that name one property make up its value, in field
     /// order.
     const char *schemaName = "";
     const char *doc = nullptr;
@@ -289,6 +289,18 @@ struct RigExecPropertyInfo {
     /// registered type's, such as "float" for a double port. Null uses the
     /// registered type's.
     const char *authoredType = nullptr;
+    /// In place of naming one property: the properties that make up the
+    /// value, one per column in order, such as three float properties for
+    /// a Vec3f port or three tokens for a Fixed(3) payload field. The port
+    /// or field then names no property itself: schemaName stays empty and
+    /// fallback and tokens null. A component's fallback is one value of the
+    /// column's scalar; its authoredType defaults to that scalar's.
+    const RigExecPropertyInfo *components = nullptr;
+    size_t componentCount = 0;
+    /// For a Fixed payload field of this many values of a one-column type:
+    /// they are authored as one tuple property of authoredType, such as
+    /// "int3", and fallback points to that many values. 0 for none.
+    uint32_t tupleWidth = 0;
 };
 
 /// One input or output of an op.
@@ -693,6 +705,12 @@ enum class RigExecSchemaMode : uint8_t {
     Internal,
 };
 
+/// One string entry of a schema class's extraPlugInfo.
+struct RigExecSchemaPlugInfo {
+    const char *key = "";
+    const char *value = "";
+};
+
 /// The schema class an op is authored with.
 struct RigExecSchemaInfo {
     /// Empty for an Internal op.
@@ -701,6 +719,11 @@ struct RigExecSchemaInfo {
     /// The class it inherits, such as "Typed"; null for none.
     const char *base = nullptr;
     RigExecSchemaMode mode = RigExecSchemaMode::HandAuthored;
+    /// The class's customData for usdGenSchema: its className and the
+    /// entries it adds to the type's plugInfo. Null and none for neither.
+    const char *customClassName = nullptr;
+    const RigExecSchemaPlugInfo *extraPlugInfo = nullptr;
+    size_t extraPlugInfoCount = 0;
 };
 
 /// Describes one op: its name and version, its ports, how it runs, where

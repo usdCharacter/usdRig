@@ -1964,17 +1964,6 @@ class RigExecAutoClavicle "RigExecAutoClavicle" (
     )
 }
 
-over "RigExecFloatMathMover" (
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/float_math_mover.png"
-        }
-        string className = "FloatMathMover"
-    }
-)
-{
-}
-
 ################################################################
 # Weight objects
 ################################################################
@@ -2009,17 +1998,6 @@ class "RigExecWeightObject" (
     uniform token rigExec:rangePolicy = "strict" (
         allowedTokens = ["strict", "clamp"]
     )
-}
-
-over "RigExecStaticWeight" (
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/static_weight.png"
-        }
-        string className = "StaticWeight"
-    }
-)
-{
 }
 
 class RigExecDynamicWeight "RigExecDynamicWeight" (
@@ -2294,17 +2272,6 @@ class RigExecSphereWeight "RigExecSphereWeight" (
     )
 }
 
-over "RigExecPlaneWeight" (
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/plane_weight.png"
-        }
-        string className = "PlaneWeight"
-    }
-)
-{
-}
-
 class RigExecCurveWeight "RigExecCurveWeight" (
     inherits = </RigExecVolumeWeight>
     customData = {
@@ -2525,17 +2492,6 @@ class RigExecMatrixMover "RigExecMatrixMover" (
         by r(1 - cos(theta/2)), which is a tenth of the radius at a 56
         degree sweep."""
     )
-}
-
-over "RigExecSkinMover" (
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/skin_mover.png"
-        }
-        string className = "SkinMover"
-    }
-)
-{
 }
 
 class RigExecBlendShapeMover "RigExecBlendShapeMover" (
@@ -3316,28 +3272,6 @@ class RigExecCurveMover "RigExecCurveMover" (
 
 }
 
-over "RigExecVec3fMathMover" (
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/vec3f_math_mover.png"
-        }
-        string className = "Vec3fMathMover"
-    }
-)
-{
-}
-
-over "RigExecMatrixMathMover" (
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/matrix_math_mover.png"
-        }
-        string className = "MatrixMathMover"
-    }
-)
-{
-}
-
 class RigExecLatticeMover "RigExecLatticeMover" (
     inherits = </Typed>
     customData = {
@@ -3424,23 +3358,6 @@ class RigExecSurfaceMover "RigExecSurfaceMover" (
     rel rigExec:frames (
         doc = "Optional surface and target rest-to-pose providers: none, or exactly these two in that order, applied after their local-to-common matrices. A checkpoint read phase is a compile error."
     )
-}
-
-over "RigExecSurfaceBindingMover" (
-    customData = { string className = "SurfaceBindingMover" }
-)
-{
-}
-
-over "RigExecPatchMover" (
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/surface_mover.png"
-        }
-        string className = "PatchMover"
-    }
-)
-{
 }
 
 class RigExecSurfaceProjector "RigExecSurfaceProjector" (
@@ -3630,12 +3547,6 @@ class RigExecDeltaMushMover "RigExecDeltaMushMover" (
     rel rigExec:frame (
         doc = "Optional single rest-to-pose frame provider composed after computationToTarget, read at its base or final phase; a checkpoint is a compile error."
     )
-}
-
-over "RigExecWrinkleMover" (
-    customData = { string className = "WrinkleMover" }
-)
-{
 }
 
 class RigExecClothBinding "RigExecClothBinding" (
@@ -3847,28 +3758,6 @@ class RigExecClothMover "RigExecClothMover" (
     float inputs:friction = 0.3 (
         doc = "Fraction of tangential motion a collider contact removes, in [0,1]."
     )
-}
-
-over "RigExecSmoothMover" (
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/smooth_mover.png"
-        }
-        string className = "SmoothMover"
-    }
-)
-{
-}
-
-over "RigExecVolumeCorrectMover" (
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/volume_correct_mover.png"
-        }
-        string className = "VolumeCorrectMover"
-    }
-)
-{
 }
 
 ################################################################

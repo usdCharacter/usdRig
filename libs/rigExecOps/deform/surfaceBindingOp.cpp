@@ -242,7 +242,8 @@ settings it reads rigExec:surface, rigExec:mask and rigExec:frames;
 rigExec:mode, rigExec:snapMode, rigExec:offset, rigExec:triangles,
 rigExec:pointSpace, rigExec:surfaceMatrix and rigExec:targetMatrix are
 not read.)",
-    types::RigExecSurfaceMover, rigExec::RigExecSchemaMode::Generated};
+    types::RigExecSurfaceMover, rigExec::RigExecSchemaMode::Generated,
+    "SurfaceBindingMover"};
 
 const rigExec::RigExecFieldDesc kFields[] = {
     Authored(Flag("limit"), kSurfaceMode),

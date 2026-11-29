@@ -421,6 +421,8 @@ using rigExec::kRigExecPortOptional;
 using rigExec::kRigExecPortOutput;
 constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
 
+const rigExec::RigExecSchemaPlugInfo kSmoothPlugInfo[] = {
+    {authoring::kNodeGraphIcon, "icons/smooth_mover.png"}};
 const rigExec::RigExecSchemaInfo kSmoothSchema{
     rigExec::SchemaTypeName::RigExecSmoothMover,
     R"(Moves exactly one exact native UsdGeomPointBased points property through
@@ -428,8 +430,14 @@ one iteration of uniform-weight Laplacian smoothing with fixed edge
 adjacency taken from the destination's standard topology. The common
 MoverAPI envelope blends the full Laplacian step over the incoming
 points; an authored inputs:strength is a compile error.)",
-    authoring::kTyped, rigExec::RigExecSchemaMode::Generated};
+    authoring::kTyped,
+    rigExec::RigExecSchemaMode::Generated,
+    "SmoothMover",
+    kSmoothPlugInfo,
+    1};
 
+const rigExec::RigExecSchemaPlugInfo kVolumePlugInfo[] = {
+    {authoring::kNodeGraphIcon, "icons/volume_correct_mover.png"}};
 const rigExec::RigExecSchemaInfo kVolumeSchema{
     rigExec::SchemaTypeName::RigExecVolumeCorrectMover,
     R"(Moves exactly one exact native UsdGeomPointBased points property by
@@ -437,7 +445,11 @@ uniform centroid scaling toward the axis-aligned bound volume of the
 target's authored base points. The common MoverAPI envelope blends full
 bound-volume restoration over the incoming points; an authored
 inputs:strength is a compile error.)",
-    authoring::kTyped, rigExec::RigExecSchemaMode::Generated};
+    authoring::kTyped,
+    rigExec::RigExecSchemaMode::Generated,
+    "VolumeCorrectMover",
+    kVolumePlugInfo,
+    1};
 
 const rigExec::RigExecPortDesc kSmoothPorts[] = {
     {&SmoothPoints(), &rigExecStd::Vec3fArray(),

@@ -58,9 +58,10 @@ RegisterBad(RigExecOpRegistrar &registrar)
 }
 
 // Authoring metadata the registry refuses: an Internal op with an authored
-// port, a float port authored as a token, a schema without a class, an
-// authored port on an op without a schema, and a connection list feeding a
-// port that is no list.
+// port and customData, a float port authored as a token, a schema without a
+// class, an authored port on an op without a schema, a connection list
+// feeding a port that is no list, components that do not make up the port's
+// value, and a port authored as a tuple.
 RIGEXEC_DEFINE_OP_HANDLE(InternalAuthoredOp)
 RIGEXEC_DEFINE_PORT_HANDLE(InternalAuthoredPort)
 RIGEXEC_DEFINE_OP_HANDLE(TokenFloatOp)
@@ -69,6 +70,9 @@ RIGEXEC_DEFINE_OP_HANDLE(SchemalessOp)
 RIGEXEC_DEFINE_PORT_HANDLE(SchemalessPort)
 RIGEXEC_DEFINE_OP_HANDLE(ListlessOp)
 RIGEXEC_DEFINE_PORT_HANDLE(ListlessPort)
+RIGEXEC_DEFINE_OP_HANDLE(ComponentsOp)
+RIGEXEC_DEFINE_PORT_HANDLE(ComponentsPort)
+RIGEXEC_DEFINE_PORT_HANDLE(TuplePort)
 
 void
 RegisterBadAuthoring(RigExecOpRegistrar &registrar)
@@ -95,7 +99,34 @@ RegisterBadAuthoring(RigExecOpRegistrar &registrar)
     static const RigExecSchemaInfo handAuthored{
         "Thing", nullptr, nullptr, RigExecSchemaMode::HandAuthored};
     static const RigExecSchemaInfo internal{
-        "", "Built by the compiler.", nullptr, RigExecSchemaMode::Internal};
+        "", "Built by the compiler.", nullptr, RigExecSchemaMode::Internal,
+        "Internal"};
+    static const RigExecPropertyInfo parts[] = {
+        [] {
+            RigExecPropertyInfo info;
+            info.schemaName = "inputs:a";
+            return info;
+        }(),
+        [] {
+            RigExecPropertyInfo info;
+            info.schemaName = "rigExec:b";
+            info.binding = RigExecPropertyBinding::Connection;
+            return info;
+        }(),
+    };
+    static const RigExecPropertyInfo composed = [] {
+        RigExecPropertyInfo info;
+        info.components = parts;
+        info.componentCount = 2;
+        return info;
+    }();
+    static const RigExecPropertyInfo tuple = [] {
+        RigExecPropertyInfo info;
+        info.schemaName = "inputs:t";
+        info.authoredType = "float3";
+        info.tupleWidth = 3;
+        return info;
+    }();
     static const RigExecSchemaInfo classless{"", nullptr, nullptr,
                                              RigExecSchemaMode::Generated};
     static const RigExecPortDesc internalPorts[] = {
@@ -156,7 +187,25 @@ RegisterBadAuthoring(RigExecOpRegistrar &registrar)
     registrar.Add(InternalAuthoredOp(), internalDesc);
     registrar.Add(TokenFloatOp(), tokenDesc);
     registrar.Add(SchemalessOp(), schemalessDesc);
+    static const RigExecPortDesc componentsPorts[] = {
+        {&ComponentsPort(), &fakeTypes::Float(), kRigExecPortInput, "in",
+         RigExecOutputBound::None, nullptr, nullptr, kRigExecInvalidIndex, 1,
+         &composed},
+        {&TuplePort(), &fakeTypes::Float(), kRigExecPortInput, "tuple",
+         RigExecOutputBound::None, nullptr, nullptr, kRigExecInvalidIndex, 1,
+         &tuple}};
+    static const RigExecOpDesc componentsDesc = [] {
+        RigExecOpDesc d;
+        d.nameSpace = "test";
+        d.name = "Components";
+        d.ports = componentsPorts;
+        d.portCount = 2;
+        d.run = &NoRun;
+        d.schema = &handAuthored;
+        return d;
+    }();
     registrar.Add(ListlessOp(), listlessDesc);
+    registrar.Add(ComponentsOp(), componentsDesc);
 }
 
 // An op whose output claims to be an array.
@@ -531,6 +580,14 @@ TestValidateErrors(const RigExecRegistryInit &good)
                                "declares no schema"));
         CHECK(Mentions(errors, "Listless: port in is authored from a "
                                "connection list but is no list input"));
+        CHECK(Mentions(errors, "InternalAuthored: its schema is Internal but "
+                               "has customData"));
+        CHECK(Mentions(errors, "Components: port in has 2 components but its "
+                               "value is not as many scalars"));
+        CHECK(Mentions(errors, "port in component 1 is bound other than by "
+                               "value"));
+        CHECK(Mentions(errors, "Components: port tuple is authored as a tuple "
+                               "but is no Fixed field"));
     }
     {
         RigExecTypeLibraryDesc old = *good.typeLibraries.front();

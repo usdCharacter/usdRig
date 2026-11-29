@@ -9,6 +9,12 @@
 
 class RigExecFloatMathMover "RigExecFloatMathMover" (
     inherits = </Typed>
+    customData = {
+        dictionary extraPlugInfo = {
+            string nodeGraphIcon = "icons/float_math_mover.png"
+        }
+        string className = "FloatMathMover"
+    }
     doc = """Statically typed add, multiply, clamp, remap, blend, curve,
     quantize, or path over one exact float property target, or a double one
     such as a control's avar, which the mover computes in float.
@@ -99,6 +105,12 @@ class RigExecFloatMathMover "RigExecFloatMathMover" (
 
 class RigExecMatrixMathMover "RigExecMatrixMathMover" (
     inherits = </Typed>
+    customData = {
+        dictionary extraPlugInfo = {
+            string nodeGraphIcon = "icons/matrix_math_mover.png"
+        }
+        string className = "MatrixMathMover"
+    }
     doc = """Statically typed multiply or blend over an exact matrix4d
     property target. Distinct from the point-moving
     RigExecMatrixMover.
@@ -117,6 +129,12 @@ class RigExecMatrixMathMover "RigExecMatrixMathMover" (
 
 class RigExecPatchMover "RigExecPatchMover" (
     inherits = </Typed>
+    customData = {
+        dictionary extraPlugInfo = {
+            string nodeGraphIcon = "icons/surface_mover.png"
+        }
+        string className = "PatchMover"
+    }
     doc = """Evaluates a UsdGeomNurbsPatch at normalized UV parameters read from a
     point-based UV input prim and writes an exact native UsdGeomPointBased
     points property. rigExec:patch, rigExec:uvPoints and rigExec:uvShapes
@@ -174,6 +192,12 @@ class RigExecPatchMover "RigExecPatchMover" (
 
 class RigExecPlaneWeight "RigExecPlaneWeight" (
     inherits = </RigExecVolumeWeight>
+    customData = {
+        dictionary extraPlugInfo = {
+            string nodeGraphIcon = "icons/plane_weight.png"
+        }
+        string className = "PlaneWeight"
+    }
     doc = """Gradient across a plane: d is the SIGNED local coordinate along
     rigExec:planeAxis.
 
@@ -245,6 +269,12 @@ class RigExecPlaneWeight "RigExecPlaneWeight" (
 
 class RigExecSkinMover "RigExecSkinMover" (
     inherits = </Typed>
+    customData = {
+        dictionary extraPlugInfo = {
+            string nodeGraphIcon = "icons/skin_mover.png"
+        }
+        string className = "SkinMover"
+    }
     doc = """Multi-influence skinning of an exact native point3f[] points property in
     ONE pass: every influence's matrix is gathered per point and blended by
     that point's authored weights, then the result is mixed with the common
@@ -297,6 +327,12 @@ class RigExecSkinMover "RigExecSkinMover" (
 
 class RigExecSmoothMover "RigExecSmoothMover" (
     inherits = </Typed>
+    customData = {
+        dictionary extraPlugInfo = {
+            string nodeGraphIcon = "icons/smooth_mover.png"
+        }
+        string className = "SmoothMover"
+    }
     doc = """Moves exactly one exact native UsdGeomPointBased points property through
     one iteration of uniform-weight Laplacian smoothing with fixed edge
     adjacency taken from the destination's standard topology. The common
@@ -308,6 +344,12 @@ class RigExecSmoothMover "RigExecSmoothMover" (
 
 class RigExecStaticWeight "RigExecStaticWeight" (
     inherits = </RigExecWeightObject>
+    customData = {
+        dictionary extraPlugInfo = {
+            string nodeGraphIcon = "icons/static_weight.png"
+        }
+        string className = "StaticWeight"
+    }
     doc = """Time-invariant constant, dense, or sparse authored weight field; every
     target element resolves to an explicit value or rigExec:defaultWeight."""
 )
@@ -321,6 +363,9 @@ class RigExecStaticWeight "RigExecStaticWeight" (
 
 class RigExecSurfaceBindingMover "RigExecSurfaceBindingMover" (
     inherits = </RigExecSurfaceMover>
+    customData = {
+        string className = "SurfaceBindingMover"
+    }
     doc = """Persistent generalized barycentric attachments. Each affected vertex
     blends one or more bindings. Offsets are vectors in the current
     surface's tangent, bitangent, normal frame. Polygon bindings and
@@ -394,6 +439,12 @@ class RigExecSurfaceBindingMover "RigExecSurfaceBindingMover" (
 
 class RigExecVec3fMathMover "RigExecVec3fMathMover" (
     inherits = </Typed>
+    customData = {
+        dictionary extraPlugInfo = {
+            string nodeGraphIcon = "icons/vec3f_math_mover.png"
+        }
+        string className = "Vec3fMathMover"
+    }
     doc = """Statically typed add, multiply, clamp, remap, or blend over an
     exact float3, vector3f, point3f, normal3f or color3f property target.
 
@@ -415,6 +466,12 @@ class RigExecVec3fMathMover "RigExecVec3fMathMover" (
 
 class RigExecVolumeCorrectMover "RigExecVolumeCorrectMover" (
     inherits = </Typed>
+    customData = {
+        dictionary extraPlugInfo = {
+            string nodeGraphIcon = "icons/volume_correct_mover.png"
+        }
+        string className = "VolumeCorrectMover"
+    }
     doc = """Moves exactly one exact native UsdGeomPointBased points property by
     uniform centroid scaling toward the axis-aligned bound volume of the
     target's authored base points. The common MoverAPI envelope blends full
@@ -426,6 +483,9 @@ class RigExecVolumeCorrectMover "RigExecVolumeCorrectMover" (
 
 class RigExecWrinkleMover "RigExecWrinkleMover" (
     inherits = </Typed>
+    customData = {
+        string className = "WrinkleMover"
+    }
     doc = """Adds automatic quasistatic wrinkles to one native mesh points property.
     Reference lengths and a deterministic fold guide define target edge
     vectors. Iterative projection adjusts the incoming shape in three

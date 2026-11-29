@@ -17,8 +17,11 @@
 //     }
 // ClassName is the op's RigExecSchemaInfo class, or the op name with its
 // first letter upper-cased. A port or field with authoring metadata is
-// written as the property it is authored with; payload fields that name one
-// property are written once, and a list payload field as an array. Any other port's USD type is its registered
+// written as the property it is authored with, one with components as one
+// property per component, and a Fixed field with a tuple width as one tuple
+// property; payload fields that name one property are written once, and a
+// list payload field as an array. Ports that name one property must
+// describe it alike. Any other port's USD type is its registered
 // value type mapped by name (see UsdTypeOf); an array-flagged input, or an
 // array value type, is "T[]". A value type without a USD counterpart is
 // written as "<registryType>" in angle brackets.
@@ -29,9 +32,9 @@
 //
 // --usda writes libs/rigExecSchema/generatedOps.usda: one class per schema
 // class whose ops are Generated, sorted by name, with its properties sorted
-// by name. schema.usda sublayers it and keeps, in an over of the same name,
-// the customData usdGenSchema needs. Ops that declare one class must
-// describe it alike; a disagreement fails with the class named.
+// by name, with the customData (className, extraPlugInfo) its schema info
+// gives; schema.usda sublayers it. Ops that declare one class must describe
+// it alike; a disagreement fails with the class named.
 #include "rigExec/api/registry.h"
 
 #include <algorithm>
@@ -212,18 +215,17 @@ ScalarText(RigExecColumnKind kind, const std::byte *data, size_t index,
     return "?";
 }
 
-/// One leaf value (no element or member types) as usda text: a scalar, a
-/// tuple, or a matrix's rows.
+/// \p n scalars of \p kind as usda text: a scalar, a tuple, or a matrix's
+/// rows.
 bool
-LeafText(const RigExecTypeDesc &type, const std::byte *data,
-         const std::string &usd, std::string *out)
+TupleText(RigExecColumnKind kind, size_t n, const std::byte *data,
+          const std::string &usd, std::string *out)
 {
-    const size_t n = type.columnCount;
-    if (type.columnKind == RigExecColumnKind::None || !n)
+    if (kind == RigExecColumnKind::None || !n)
         return false;
     const bool boolean = usd.rfind("bool", 0) == 0;
     if (n == 1) {
-        *out = ScalarText(type.columnKind, data, 0, boolean);
+        *out = ScalarText(kind, data, 0, boolean);
         return true;
     }
     size_t rows = 0;
@@ -235,16 +237,24 @@ LeafText(const RigExecTypeDesc &type, const std::byte *data,
             text += r ? ", (" : " (";
             for (size_t c = 0; c < rows; ++c)
                 text += (c ? ", " : "") +
-                        ScalarText(type.columnKind, data, r * rows + c, false);
+                        ScalarText(kind, data, r * rows + c, false);
             text += ")";
         }
         *out = text + " )";
         return true;
     }
     for (size_t i = 0; i < n; ++i)
-        text += (i ? ", " : "") + ScalarText(type.columnKind, data, i, boolean);
+        text += (i ? ", " : "") + ScalarText(kind, data, i, boolean);
     *out = text + ")";
     return true;
+}
+
+/// One leaf value (no element or member types) as usda text.
+bool
+LeafText(const RigExecTypeDesc &type, const std::byte *data,
+         const std::string &usd, std::string *out)
+{
+    return TupleText(type.columnKind, type.columnCount, data, usd, out);
 }
 
 /// A value of registered type \p typeIndex as usda text; false when the type
@@ -371,6 +381,100 @@ ListTypeOf(const RigExecRegistry &registry, uint32_t elementIndex)
     return kRigExecInvalidIndex;
 }
 
+/// The USD type of one scalar of \p kind.
+const char *
+ScalarUsd(RigExecColumnKind kind)
+{
+    switch (kind) {
+    case RigExecColumnKind::UInt8:
+        return "uchar";
+    case RigExecColumnKind::Int32:
+        return "int";
+    case RigExecColumnKind::UInt32:
+        return "uint";
+    case RigExecColumnKind::UInt64:
+        return "uint64";
+    case RigExecColumnKind::Float32:
+        return "float";
+    case RigExecColumnKind::Float64:
+        return "double";
+    case RigExecColumnKind::None:
+        break;
+    }
+    return "?";
+}
+
+bool
+SameText(const char *a, const char *b)
+{
+    return a == b || (a && b && std::strcmp(a, b) == 0);
+}
+
+/// Adds \p p to \p out, or when a property of its name is there, its
+/// sources to that one, which \p p must describe alike.
+void
+Merge(std::vector<Property> &out, Property p)
+{
+    auto same = std::find_if(out.begin(), out.end(), [&](const Property &q) {
+        return q.name == p.name;
+    });
+    if (same == out.end()) {
+        out.push_back(std::move(p));
+        return;
+    }
+    same->sources.insert(same->sources.end(), p.sources.begin(),
+                         p.sources.end());
+    same->errors.insert(same->errors.end(), p.errors.begin(), p.errors.end());
+    if (same->type != p.type || same->uniform != p.uniform ||
+        same->hasFallback != p.hasFallback || same->fallback != p.fallback ||
+        same->tokens != p.tokens || !SameText(same->doc, p.doc) ||
+        !SameText(same->binding, p.binding))
+        same->errors.push_back(p.name +
+                               ": its sources describe it differently");
+}
+
+/// The properties \p info's components name, each one scalar of \p kind.
+void
+AddComponents(const RigExecPropertyInfo &info, RigExecColumnKind kind,
+              const std::string &source, std::vector<Property> &out)
+{
+    for (size_t c = 0; c < info.componentCount; ++c) {
+        const RigExecPropertyInfo &component = info.components[c];
+        Property p;
+        p.name = component.schemaName;
+        p.type = component.authoredType ? component.authoredType
+                 : component.tokens     ? "token"
+                                        : ScalarUsd(kind);
+        p.uniform = component.uniform;
+        p.doc = component.doc;
+        p.binding = BindingText(component.binding);
+        p.sources.push_back(source + "[" + std::to_string(c) + "]");
+        for (size_t t = 0; component.tokens && t < component.tokenCount; ++t)
+            if (component.tokens[t])
+                p.tokens.push_back(component.tokens[t]);
+        if (component.fallback) {
+            const auto *data =
+                static_cast<const std::byte *>(component.fallback);
+            std::string text;
+            bool ok = TupleText(kind, 1, data, p.type, &text);
+            if (ok && component.tokens) {
+                const unsigned long long v = std::strtoull(
+                    ScalarText(kind, data, 0, false).c_str(), nullptr, 10);
+                ok = v < component.tokenCount && component.tokens[v];
+                if (ok)
+                    text = "\"" + std::string(component.tokens[v]) + "\"";
+            }
+            if (ok) {
+                p.hasFallback = true;
+                p.fallback = text;
+            } else {
+                p.errors.push_back(p.name + ": fallback cannot be written");
+            }
+        }
+        Merge(out, std::move(p));
+    }
+}
+
 std::vector<Property>
 AuthoredProperties(const RigExecRegistry &registry,
                    const RigExecRegisteredOp &op)
@@ -381,19 +485,52 @@ AuthoredProperties(const RigExecRegistry &registry,
         const RigExecPortDesc &port = desc.ports[i];
         if (!port.authoring)
             continue;
+        const std::string source = std::string("port ") + port.name;
+        if (port.authoring->components) {
+            AddComponents(*port.authoring,
+                          registry.TypeAt(op.portTypes[i]).desc->columnKind,
+                          source, out);
+            continue;
+        }
         const bool list = port.flags & kRigExecPortArray;
         Property p;
         p.name = port.authoring->schemaName;
         p.type = AuthoredType(registry, op.portTypes[i], list, *port.authoring);
-        p.sources.push_back(std::string("port ") + port.name);
+        p.sources.push_back(source);
         Describe(registry, op.portTypes[i], list, *port.authoring, p);
-        out.push_back(std::move(p));
+        Merge(out, std::move(p));
     }
     for (size_t i = 0; i < desc.payloadFieldCount; ++i) {
         const RigExecFieldDesc &field = desc.payloadFields[i];
         if (!field.authoring)
             continue;
-        const std::string name = field.authoring->schemaName;
+        const RigExecPropertyInfo &info = *field.authoring;
+        const std::string source = std::string("field ") + field.name;
+        const RigExecColumnKind kind =
+            registry.TypeAt(op.payloadFieldTypes[i]).desc->columnKind;
+        if (info.components) {
+            AddComponents(info, kind, source, out);
+            continue;
+        }
+        if (info.tupleWidth) {
+            Property p;
+            p.name = info.schemaName;
+            p.type = info.authoredType;
+            p.uniform = info.uniform;
+            p.doc = info.doc;
+            p.binding = BindingText(info.binding);
+            p.sources.push_back(source);
+            p.hasFallback =
+                info.fallback &&
+                TupleText(kind, info.tupleWidth,
+                          static_cast<const std::byte *>(info.fallback), p.type,
+                          &p.fallback);
+            if (info.fallback && !p.hasFallback)
+                p.errors.push_back(p.name + ": fallback cannot be written");
+            Merge(out, std::move(p));
+            continue;
+        }
+        const std::string name = info.schemaName;
         auto same =
             std::find_if(out.begin(), out.end(),
                          [&](const Property &p) { return p.name == name; });
@@ -406,10 +543,9 @@ AuthoredProperties(const RigExecRegistry &registry,
             one.errors.push_back(name + ": no array type lists the field");
             type = op.payloadFieldTypes[i];
         }
-        Describe(registry, type, false, *field.authoring, one);
-        const std::string source = std::string("field ") + field.name;
+        Describe(registry, type, false, info, one);
         if (same == out.end()) {
-            one.type = AuthoredType(registry, type, false, *field.authoring);
+            one.type = AuthoredType(registry, type, false, info);
             one.sources.push_back(source);
             out.push_back(std::move(one));
             continue;
@@ -606,6 +742,16 @@ JsonList(const std::vector<std::string> &items)
 }
 
 std::string
+JsonPlugInfo(const RigExecSchemaInfo &schema)
+{
+    std::string out = "{";
+    for (size_t i = 0; i < schema.extraPlugInfoCount; ++i)
+        out += (i ? ", " : "") + JsonText(schema.extraPlugInfo[i].key) + ": " +
+               JsonText(schema.extraPlugInfo[i].value);
+    return out + "}";
+}
+
+std::string
 JsonOp(const RigExecRegisteredOp &op, const std::vector<Property> &authored)
 {
     const RigExecOpDesc &desc = *op.desc;
@@ -613,11 +759,14 @@ JsonOp(const RigExecRegisteredOp &op, const std::vector<Property> &authored)
                       JsonText(std::string(desc.nameSpace) + ":" + desc.name) +
                       ", \"version\": " + std::to_string(desc.version);
     if (desc.schema)
-        out += ", \"schema\": {\"className\": " +
-               JsonText(desc.schema->className) +
-               ", \"doc\": " + JsonText(desc.schema->doc) +
-               ", \"base\": " + JsonText(desc.schema->base) +
-               ", \"mode\": " + JsonText(ModeText(desc.schema)) + "}";
+        out +=
+            ", \"schema\": {\"className\": " +
+            JsonText(desc.schema->className) +
+            ", \"doc\": " + JsonText(desc.schema->doc) +
+            ", \"base\": " + JsonText(desc.schema->base) +
+            ", \"mode\": " + JsonText(ModeText(desc.schema)) +
+            ", \"customClassName\": " + JsonText(desc.schema->customClassName) +
+            ", \"extraPlugInfo\": " + JsonPlugInfo(*desc.schema) + "}";
     else
         out += ", \"schema\": null";
     out += ", \"properties\": [";
@@ -683,6 +832,21 @@ UsdaClass(const RigExecSchemaInfo &schema, std::vector<Property> properties)
     std::string out = "class " + name + " \"" + name + "\" (\n";
     if (schema.base)
         out += "    inherits = </" + std::string(schema.base) + ">\n";
+    if (schema.customClassName || schema.extraPlugInfoCount) {
+        out += "    customData = {\n";
+        if (schema.extraPlugInfoCount) {
+            out += "        dictionary extraPlugInfo = {\n";
+            for (size_t i = 0; i < schema.extraPlugInfoCount; ++i)
+                out += "            string " +
+                       std::string(schema.extraPlugInfo[i].key) + " = \"" +
+                       schema.extraPlugInfo[i].value + "\"\n";
+            out += "        }\n";
+        }
+        if (schema.customClassName)
+            out += "        string className = \"" +
+                   std::string(schema.customClassName) + "\"\n";
+        out += "    }\n";
+    }
     if (schema.doc)
         out += "    doc = \"\"\"" + Indented(schema.doc, "    ") + "\"\"\"\n";
     out += ")\n{\n";

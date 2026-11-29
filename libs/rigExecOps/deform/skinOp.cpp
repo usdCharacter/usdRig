@@ -633,6 +633,8 @@ const rigExec::RigExecPropertyInfo kElementSizeProperty = authoring::Uniform(
 const rigExec::RigExecPropertyInfo kSkinningMethod =
     authoring::Tokens(names::rigExecSkinningMethod, &kClassicLinear, kMethods);
 
+const rigExec::RigExecSchemaPlugInfo kSkinPlugInfo[] = {
+    {authoring::kNodeGraphIcon, "icons/skin_mover.png"}};
 const rigExec::RigExecSchemaInfo kSkinSchema{
     types::RigExecSkinMover,
     R"(Multi-influence skinning of an exact native point3f[] points property in
@@ -657,7 +659,11 @@ its volume instead of candy-wrapping) and their scale and shear linearly
 in each joint's pre-rotation frame, so squash-and-stretch survives; the
 same weight shortfall enters that blend as an identity influence, so a
 partially weighted point is likewise held toward rest.)",
-    authoring::kTyped, rigExec::RigExecSchemaMode::Generated};
+    authoring::kTyped,
+    rigExec::RigExecSchemaMode::Generated,
+    "SkinMover",
+    kSkinPlugInfo,
+    1};
 
 const rigExec::RigExecFieldDesc kFields[] = {
     Authored(Enum("method", SkinMethod::DualQuaternion), kSkinningMethod),

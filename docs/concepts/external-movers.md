@@ -382,16 +382,25 @@ A host without OpenUSD passes its op libraries to
 
 An op may describe the schema class it is authored with:
 `RigExecOpDesc::schema` (`RigExecSchemaInfo`: class name, documentation,
-base class and mode) and, per port and payload field, `authoring`
+base class, mode, and the customData usdGenSchema reads: `customClassName`
+and `extraPlugInfo` entries) and, per port and payload field, `authoring`
 (`RigExecPropertyInfo`: the property name with its namespace, documentation,
 fallback value, the tokens an integer is authored as, how it binds, its USD
 role, `uniform`, and the USD type when it is not the registered type's).
-Payload fields that name one property are its components. A port or field
+Payload fields that name one property make up its value in field order, and
+ports that name one property must describe it alike. A port or field may
+instead list `components`: one property per column of its value, such as
+`inputs:scaleX`, `inputs:scaleY` and `inputs:scaleZ` for a `Vec3f` port,
+or one token per value of a `Fixed` field. A `Fixed` field with a
+`tupleWidth` equal to its count is authored as one tuple property of
+`authoredType` (`int3` for three `Int` values). A port or field
 without `authoring` is fed by the compiler. The registry refuses `authoring`
-on an op without schema info or on an `Internal` op, and a `ConnectionList`
-binding on anything but a list input port. A list payload field is authored as
-an array, and its fallback is a value of the registered array type of its
-element. The mode says where the class
+on an op without schema info or on an `Internal` op, customData on an
+`Internal` op, a `ConnectionList` binding on anything but a list input
+port, components that are not as many as the scalars of the value, and a
+tuple width on anything but a `Fixed` field of that count. A list payload
+field is authored as an array, and its fallback is a value of the registered
+array type of its element. The mode says where the class
 comes from: `Generated` from this metadata, `HandAuthored` in
 [schema.usda](../../libs/rigExecSchema/schema.usda), or `Internal` for an op
 the compiler builds with no class of its own. The metadata never changes how a
@@ -424,8 +433,8 @@ whenever both programs run and a report is produced, whatever it shows.
 
 With `--diff`, the script checks every `Generated` op against its class in
 schema.usda, property by property: presence on either side, type, `uniform`,
-fallback, allowed tokens and documentation, and the class's base and
-documentation. A `HandAuthored` op is checked only for the properties it
+fallback, allowed tokens and documentation, and the class's base,
+documentation and customData. A `HandAuthored` op is checked only for the properties it
 declares, and may leave their documentation to the schema; `Internal` ops
 are skipped, and an op without schema info is itself a difference. Ops that
 declare one class must describe it alike, since the class is written once:
@@ -439,16 +448,15 @@ synthetic ops.
 `rigExecGenSchema --usda` writes the `Generated` classes, one per class
 and sorted by name, to
 [generatedOps.usda](../../libs/rigExecSchema/generatedOps.usda), which is
-checked in and which schema.usda sublayers. schema.usda keeps an `over` of
-each generated class holding the customData usdGenSchema needs (`className`,
-`extraPlugInfo`); `tools/compose_schema.py` folds the generated classes into
-those overs, because usdGenSchema generates only the classes of the layer it
-reads, and `bin/gen_schema.sh` / `bin\gen_schema.bat` run it before
-usdGenSchema. After an op's authoring metadata changes, build
+checked in and which schema.usda sublayers. Each generated class carries the
+customData usdGenSchema needs (`className`, `extraPlugInfo`) from its schema
+info. `tools/compose_schema.py` appends the generated classes to schema.usda's,
+because usdGenSchema generates only the classes of the layer it reads, and
+`bin/gen_schema.sh` / `bin\gen_schema.bat` run it before usdGenSchema. After an op's authoring metadata changes, build
 `rigExecRegenerateOpsSchema`, run the schema generation and review both
 diffs. `testRigExecSchemaDrift` (`schema_report.py --drift`) fails when
 generatedOps.usda is not what the registry writes, or when schema.usda also
-defines a generated class.
+defines a generated class or keeps an `over` of one.
 
 ## Discovery and supported evaluation
 

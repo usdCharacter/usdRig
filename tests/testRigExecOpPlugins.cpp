@@ -236,7 +236,8 @@ main(int argc, char **argv)
         PlugRegistry::GetInstance().RegisterPlugins(resources);
         Good();
     } else if (mode == "abi") {
-        RegisterBroken(scratch + "/abi", library, 999,
+        RegisterBroken(scratch + "/abi", library,
+                       int(kRigExecRegistryAbiVersion) - 1,
                        "testOffsetOps_RigExecOpLibrary");
         Refused("registry ABI");
     } else if (mode == "symbol") {
