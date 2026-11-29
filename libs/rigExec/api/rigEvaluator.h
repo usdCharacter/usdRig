@@ -181,6 +181,7 @@ public:
     RigExecPointFrame PointFrame(RigExecFrameDomain domain, size_t index) const;
     size_t SolverFrameCount(size_t index) const;
     RigExecPointFrame SolverFrame(size_t index, size_t frame) const;
+    GfMatrix4d Matrix(RigExecFrameDomain domain, size_t index) const;
     bool HoldsView() const;
     RigExecServedFrames Held() const;
 
@@ -194,7 +195,10 @@ private:
     std::vector<std::vector<RigExecPointFrame>> _hostSolvers;
     std::vector<RigExecPointFrame> _heldSolverFrames;
     std::vector<uint32_t> _heldSolverStart;
+    std::vector<GfMatrix4d> _hostMatrices;
+    std::vector<GfMatrix4d> _heldMatrices;
     bool _solversOff = false;
+    bool _detached = false;
 };
 
 /// One evaluated generation of a rig.

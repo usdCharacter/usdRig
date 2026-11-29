@@ -3807,13 +3807,6 @@ bool RigExecBakedResolvePoints(const RigExecBakedProgramImpl &program,
 /// geometry half.
 void RigExecBakedBuildWeightSteps(RigExecBakedProgramImpl *program);
 
-/// Replaces \p frames (pose.weightFrames) with one entry per placedVolumes
-/// slot, from volumePlacement: the dynamic walk's key set, for live and
-/// frozen runs alike, whichever placement steps this run's closure held.
-void
-RigExecBakedPublishVolumePlacements(const RigExecBakedProgramImpl &program,
-                                    RigExecFrameEntries<GfMatrix4d> *frames);
-
 // Build-only declaration sink; resolved reads are never persistent step state.
 struct RigExecBakedDependencySink {
     RigExecBakedStep *step;

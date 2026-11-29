@@ -36,6 +36,11 @@ struct RigExecBakedHostRead {
     bool base = false;
 };
 
+struct RigExecBakedHostMatrix {
+    RigExecFrameDomain domain = RigExecFrameDomain::WeightFrame;
+    uint32_t slot = 0;
+};
+
 struct RigExecBakedKeyTable {
     std::array<std::vector<RigExecBakedPublishedKey>, RigExecFrameDomainCount>
         domains;
@@ -44,8 +49,10 @@ struct RigExecBakedKeyTable {
     std::vector<RigExecOutputId> servedOutputs;
     std::vector<RigExecBakedHostRead> hostReads;
     std::vector<uint32_t> hostSolvers;
+    std::vector<RigExecBakedHostMatrix> hostMatrices;
     std::array<uint32_t, RigExecFrameDomainCount> heldStart{};
     uint32_t heldCount = 0;
+    uint32_t heldMatrixCount = 0;
 
     const std::vector<RigExecBakedPublishedKey> &
     Keys(RigExecFrameDomain domain) const

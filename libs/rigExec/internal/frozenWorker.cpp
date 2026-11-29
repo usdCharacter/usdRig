@@ -960,9 +960,6 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
     if (!RigExecBakedPublishPose(&B, &working)) {
         return false;
     }
-    // Live's key set (placedVolumes). A placement step the closure skipped
-    // kept the clone's placement; its inputs are unchanged.
-    RigExecBakedPublishVolumePlacements(B, &working.weightFrames);
     std::vector<std::string> boundaryLines;
     if (!RigExecBakedResolveGpuChains(&B, time, &boundaryLines)) {
         RigExecRigPose failed;

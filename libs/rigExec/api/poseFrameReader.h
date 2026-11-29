@@ -195,6 +195,8 @@ public:
 
     GfMatrix4d GetMatrix(RigExecFrameDomain domain, size_t index) const override
     {
+        if (_Served(domain))
+            return _served->Matrix(domain, index);
         switch (domain) {
         case RigExecFrameDomain::JointMatrix:
             return _Entry(_domains.jointMatricesFinal, domain, index).second;

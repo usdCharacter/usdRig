@@ -1136,23 +1136,6 @@ RigExecBakedStoreVolumePlacement(RigExecBakedProgramImpl &B,
     return true;
 }
 
-void
-RigExecBakedPublishVolumePlacements(const RigExecBakedProgramImpl &program,
-                                    RigExecFrameEntries<GfMatrix4d> *frames)
-{
-    frames->clear();
-    const std::vector<char> &slots = program.placedVolumes;
-    for (size_t i = 0; i < slots.size() && i < program.paths.size() &&
-                       i < program.volumePlacement.size();
-         ++i) {
-        if (slots[i]) {
-            // Slots are in path order, so each entry lands at the end.
-            frames->emplace_hint(frames->end(), program.paths[i],
-                                 program.volumePlacement[i]);
-        }
-    }
-}
-
 } // namespace rigExec
 
 namespace rigExec {

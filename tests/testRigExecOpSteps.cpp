@@ -2226,7 +2226,8 @@ TestKeyTable(const std::string &root)
             continue;
         const RigExecBakedProgramImpl &B =
             RigExecBakedProgramAccess::StepGraph(*evaluator.GetBakedProgram());
-        size_t published = 0, mapped = 0, firstArenas = 0, solversServed = 0;
+        size_t published = 0, mapped = 0, firstArenas = 0, solversServed = 0,
+               placementsServed = 0;
         RigExecFrameCache cache;
         for (const double t : {1.0, 2.0, 3.0}) {
             const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(t));
@@ -2361,6 +2362,30 @@ TestKeyTable(const std::string &root)
                                 file, t, path.GetText());
                 CHECK(same);
             }
+            for (size_t i = 0; i < frame.GetCount(D::WeightFrame); ++i) {
+                const SdfPath &path = frame.GetPath(D::WeightFrame, i);
+                size_t slot = B.paths.size();
+                for (size_t s = 0; s < B.paths.size(); ++s)
+                    if (B.paths[s] == path)
+                        slot = s;
+                CHECK(slot < B.volumePlacement.size());
+                if (slot >= B.volumePlacement.size())
+                    continue;
+                const GfMatrix4d got = frame.GetMatrix(D::WeightFrame, i);
+                const bool same =
+                    std::memcmp(got.data(), B.volumePlacement[slot].data(),
+                                sizeof(GfMatrix4d)) == 0;
+                if (!same)
+                    std::printf("FAIL %s t=%g: served weight frame %s "
+                                "differs\n",
+                                file, t, path.GetText());
+                CHECK(same);
+                const RigExecBakedPublishedKey *placedKey =
+                    table.Find(D::WeightFrame, path);
+                if (placedKey && !placedKey->HostValue())
+                    ++placementsServed;
+            }
+            CHECK(pose.weightFrames.empty());
             RigExecFrameCacheKey cacheKey;
             cacheKey.compiledRigSignature = 1;
             cacheKey.controlDigest = uint64_t(t);
@@ -2388,6 +2413,15 @@ TestKeyTable(const std::string &root)
                                                        3 * sizeof(double)) == 0;
                     }
                     CHECK(same);
+                }
+                CHECK(kept->GetCount(D::WeightFrame) ==
+                      frame.GetCount(D::WeightFrame));
+                for (size_t i = 0; i < frame.GetCount(D::WeightFrame) &&
+                                   i < kept->GetCount(D::WeightFrame);
+                     ++i) {
+                    const GfMatrix4d a = frame.GetMatrix(D::WeightFrame, i);
+                    const GfMatrix4d b = kept->GetMatrix(D::WeightFrame, i);
+                    CHECK(std::memcmp(a.data(), b.data(), sizeof(a)) == 0);
                 }
                 for (const D domain :
                      {D::ControlFrame, D::JointFrameBase, D::JointFrameFinal}) {
@@ -2425,8 +2459,8 @@ TestKeyTable(const std::string &root)
                             table.servedOutputs.size());
         }
         std::printf("key table %s: %zu published, %zu from op outputs, %zu "
-                    "solver frames served\n",
-                    file, published, mapped, solversServed);
+                    "solver frames served, %zu weight frames served\n",
+                    file, published, mapped, solversServed, placementsServed);
         CHECK(published > 0 && mapped > 0);
     }
 }

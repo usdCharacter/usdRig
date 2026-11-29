@@ -660,13 +660,8 @@ RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
         pose->valid = false;
         return false;
     }
-    // Where every volume the walk places ended up: each slot's placement is
-    // as its own VolumePlacement op node left it. A slot whose node the cone
-    // skipped kept a placement whose final frame did not move, so it is
-    // this generation's.
     {
         RIGEXEC_PROFILE_SCOPE_CAT(*B.profiler, "BakedPublishGeometry", "baked");
-        RigExecBakedPublishVolumePlacements(B, &pose->weightFrames);
         if (!RigExecBakedResolveGpuChains(&B, time, &pose->diagnostics)) {
             _lastBail = RigExecBakedBail::Step;
             pose->valid = false;
