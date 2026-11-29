@@ -4138,56 +4138,11 @@ private:
         for (size_t c = 0; c < _f.geometry->chains.size(); ++c) {
             const auto &chain = _f.geometry->chains[c];
             const auto check = [&](const fb::RigExecWireRevision &rev,
-                                   const std::string &row, size_t revision,
-                                   bool derived) {
-                int ordinary = -1;
-                const auto &indices = derived ? _f.geometry->derivedIndex
-                                              : _f.geometry->revisionIndex;
-                for (size_t i = 0; i < indices.size(); ++i)
-                    if (indices[i].first == int32_t(c) &&
-                        indices[i].second == int32_t(revision)) {
-                        ordinary = int(i);
-                        break;
-                    }
-                for (const auto *sites : {&rev.leafSites}) {
-                    std::vector<size_t> owners;
-                    for (size_t step = 0; step < _f.steps.size(); ++step) {
-                        const auto &body = _f.steps[step];
-                        if (!derived &&
-                            body.kind == fb::StepKind::RevisionStatic &&
-                            body.object == ordinary)
-                            owners.push_back(step);
-                    }
-                    for (size_t k = 0; k < sites->size(); ++k) {
-                        const auto &site = (*sites)[k];
-                        if (!validate(site, row + ".leaf_sites[" + _N(k) + "]"))
-                            return false;
-                        std::vector<size_t> siteOwners = owners;
-                        std::vector<int32_t> versions;
-                        if (site.exactVersion >= 0)
-                            versions.push_back(site.exactVersion);
-                        if (site.bodyWalk)
-                            for (const auto *segment :
-                                 {&site.bodyWalk->propertyCandidates,
-                                  &site.bodyWalk->doubleCandidates})
-                                for (const auto &candidate : *segment)
-                                    if (candidate.version >= 0)
-                                        versions.push_back(candidate.version);
-                        if (site.bodyWalk)
-                            for (size_t owner : siteOwners)
-                                if (!_RequireCandidateReads(owner,
-                                                            *site.bodyWalk))
-                                    return false;
-                        for (size_t owner : siteOwners)
-                            for (int32_t version : versions)
-                                if (!_Declares(owner,
-                                               fb::SlotDomain::PropertyResult,
-                                               uint32_t(version)))
-                                    return _Bad(_StepName(owner) +
-                                                ": owning leaf omitted exact "
-                                                "PropertyResult dependency");
-                    }
-                }
+                                   const std::string &row) {
+                for (size_t k = 0; k < rev.leafSites.size(); ++k)
+                    if (!validate(rev.leafSites[k],
+                                  row + ".leaf_sites[" + _N(k) + "]"))
+                        return false;
                 // Sparse normalization consumes the shape's raw Default opinions,
                 // not the serialized normalized layout or a produced point version.
                 std::map<std::string,
@@ -4200,7 +4155,6 @@ private:
                     if (!sparseSites.emplace(path, &site).second)
                         repeatedSparseSites.insert(path);
                 }
-                bool haveSparse = false;
                 for (const auto &channel : rev.blendChannels)
                     for (const auto &sample : channel.samples) {
                         if (!sample.blendShape) {
@@ -4209,7 +4163,6 @@ private:
                                                   "sparse shape fact");
                             continue;
                         }
-                        haveSparse = true;
                         if (!_PathId(sample.blendShape, _Prim, row,
                                      "blend_shape"))
                             return false;
@@ -4272,31 +4225,16 @@ private:
                             !requireSparse("pointIndices", InputTag::IntArray))
                             return false;
                     }
-                if (haveSparse)
-                    for (size_t step = 0; step < _f.steps.size(); ++step) {
-                        const auto &body = _f.steps[step];
-                        if (!derived &&
-                            body.kind == fb::StepKind::RevisionStatic &&
-                            body.object == ordinary &&
-                            !_Declares(step, fb::SlotDomain::ChainBase,
-                                       uint32_t(c)))
-                            return _Bad(_StepName(step) +
-                                        ": sparse blend layout omitted raw "
-                                        "chain cardinality read");
-                    }
                 return true;
             };
             for (size_t r = 0; r < chain.revisions.size(); ++r)
-                if (!check(chain.revisions[r],
-                           "geometry.chain[" + _N(c) + "].revision[" + _N(r) +
-                               "]",
-                           r, false))
+                if (!check(chain.revisions[r], "geometry.chain[" + _N(c) +
+                                                   "].revision[" + _N(r) + "]"))
                     return false;
             for (size_t r = 0; r < chain.derived.size(); ++r)
                 if (!check(*chain.derived[r].revision,
                            "geometry.chain[" + _N(c) + "].derived[" + _N(r) +
-                               "]",
-                           r, true))
+                               "]"))
                     return false;
         }
         return true;
@@ -5658,10 +5596,6 @@ private:
         using D = fb::SlotDomain;
         using K = fb::StepKind;
         const auto &g = *_f.geometry;
-        std::set<uint64_t> tails;
-        for (const auto &step : _f.steps)
-            if (step.kind == K::OpChainTail)
-                tails.insert(uint64_t(step.object));
         for (size_t i = 0; i < _f.steps.size(); ++i) {
             const auto &step = _f.steps[i];
             const auto read = [&](D domain, uint32_t slot) {
@@ -5671,16 +5605,9 @@ private:
                 std::vector<std::pair<D, uint64_t>> groups;
                 if (version == 0)
                     read(D::ChainBase, chain);
-                else if (tails.count(chain) &&
-                         _GroupReads(chain, version, &groups)) {
+                else if (_GroupReads(chain, version, &groups))
                     for (const auto &[domain, slot] : groups)
                         read(domain, uint32_t(slot));
-                } else {
-                    const uint32_t revision =
-                        uint32_t(g.chainRevisionBegin[chain]) + version - 1;
-                    read(D::RevisionDone, revision);
-                    read(D::ChainDirty, revision);
-                }
             };
             if (_PacketObjectOf(step) >= 0 &&
                 _Has(g.weightObjects, _PacketObjectOf(step))) {
@@ -5706,20 +5633,10 @@ private:
                     read(D::ChainBase, uint32_t(index.first));
                     // An op chain's own version is read through its groups.
                     if (index.second > 0 &&
-                        tails.count(uint64_t(index.first)) &&
                         _GroupReads(uint64_t(index.first),
-                                    uint32_t(index.second), &groups)) {
+                                    uint32_t(index.second), &groups))
                         for (const auto &[domain, slot] : groups)
                             read(domain, uint32_t(slot));
-                    } else if (index.second > 0) {
-                        read(D::ChainDirty, uint32_t(field.consumer) - 1);
-                        for (int32_t k = 0; k < index.second; ++k)
-                            read(
-                                D::RevisionDone,
-                                uint32_t(
-                                    g.chainRevisionBegin[size_t(index.first)]) +
-                                    uint32_t(k));
-                    }
                 }
                 for (int32_t slot : field.volumes)
                     read(field.placementPhase ==
@@ -5753,14 +5670,6 @@ private:
                         read(D::WeightField, uint32_t(constraint.weightField));
                 }
             }
-            if (step.kind == K::ChainStatus && _Has(g.chains, step.object)) {
-                const size_t chain = size_t(step.object);
-                read(D::ChainBase, uint32_t(chain));
-                for (int32_t revision = g.chainRevisionBegin[chain];
-                     revision < g.chainRevisionEnd[chain]; ++revision)
-                    read(D::RevisionDone, uint32_t(revision));
-                continue;
-            }
             // An op chain's tail: every revision's join, which reads its
             // packet, its transforms when it folds them, its weight packet
             // and the groups it writes, then the status sweep.
@@ -5786,174 +5695,6 @@ private:
                                          uint32_t(k));
                 }
                 continue;
-            }
-            const bool regular = step.kind == K::InfluenceFold ||
-                                 step.kind == K::RevisionStatic ||
-                                 step.kind == K::RevisionChunk ||
-                                 step.kind == K::RevisionFuse;
-            if (!regular)
-                continue;
-            const auto &indices = g.revisionIndex;
-            if (!_Has(indices, step.object))
-                continue;
-            const auto &index = indices[size_t(step.object)];
-            const auto &chain = g.chains[size_t(index.first)];
-            const auto &revision = chain.revisions[size_t(index.second)];
-            const uint32_t id = uint32_t(step.object),
-                           c = uint32_t(index.first);
-            const bool skin = revision.op == uint8_t(fb::RevisionOp::Skin);
-            read(D::ChainBase, c);
-            if (step.kind == K::InfluenceFold) {
-                const D own =
-                    revision.finalPhase ? D::FinalMatrix : D::BaseMatrix;
-                for (int32_t slot :
-                     {revision.transformSlot, revision.transformSpaceSlot,
-                      revision.carrySpaceSlot})
-                    if (slot >= 0)
-                        read(own, uint32_t(slot));
-                for (int32_t slot : revision.influenceSlots)
-                    if (slot >= 0)
-                        read(own, uint32_t(slot));
-            }
-            if (step.kind == K::InfluenceFold) {
-                if (revision.constraintDelta >= 0)
-                    read(D::ConstraintDelta,
-                         uint32_t(revision.constraintDelta));
-                if (skin)
-                    read(D::RevisionPacket, id);
-            } else if (step.kind == K::RevisionStatic) {
-                if (!skin)
-                    read(D::RevisionTransforms, id);
-                if (revision.weightObject >= 0)
-                    read(D::WeightPacket, uint32_t(revision.weightObject));
-                if (revision.weightField >= 0)
-                    read(D::WeightField, uint32_t(revision.weightField));
-                if (revision.driverFramesSolver >= 0)
-                    read(D::Aggregate, uint32_t(revision.driverFramesSolver));
-                for (const auto &channel : revision.blendChannels)
-                    if (channel.poseWeight >= 0)
-                        read(D::PoseWeight, uint32_t(channel.poseWeight));
-            } else if (!_groupWritten[c].empty()) {
-                // A chain with groups (format 20), as _RangeSteps holds the
-                // declarations: a group step reads group `part` of the
-                // entering version; a join its written parts; a Whole fuse
-                // its chunks and every group of the entering version.
-                const size_t r = size_t(index.second);
-                const auto group = [&](size_t k) {
-                    const int w = _groupEntering[c][r][k];
-                    if (w < 0)
-                        return;
-                    const auto &writer = chain.revisions[size_t(w)];
-                    read(D::RevisionOut,
-                         uint32_t(writer.chunkBase) + uint32_t(k) +
-                             uint32_t(RigExecFormatIsRangeRevision(writer)
-                                          ? 0
-                                          : writer.chunks.size()));
-                };
-                const bool range = RigExecFormatIsRangeRevision(revision);
-                const bool keyed = RigExecFormatIsKeyedRevision(revision);
-                read(D::RevisionPacket, id);
-                if (step.kind == K::RevisionChunk) {
-                    if (!_Has(revision.chunks, step.part))
-                        continue;
-                    if (!range && !keyed) {
-                        point(c, uint32_t(r));
-                        if (skin)
-                            read(D::RevisionTransforms, id);
-                        continue;
-                    }
-                    group(size_t(step.part));
-                    // A Range Smooth or DeltaMush also reads the other groups
-                    // it declares.
-                    if (range &&
-                        (revision.op == uint8_t(fb::RevisionOp::Smooth) ||
-                         revision.op == uint8_t(fb::RevisionOp::DeltaMush)))
-                        for (const fb::SlotRange &declared : step.reads) {
-                            if (declared.domain() != D::RevisionOut)
-                                continue;
-                            for (size_t h = 0; h < _groupEntering[c][r].size();
-                                 ++h) {
-                                const int w = _groupEntering[c][r][h];
-                                if (w < 0 || h == size_t(step.part))
-                                    continue;
-                                const auto &writer = chain.revisions[size_t(w)];
-                                const uint64_t slot =
-                                    uint64_t(writer.chunkBase) + h +
-                                    (RigExecFormatIsRangeRevision(writer)
-                                         ? 0
-                                         : writer.chunks.size());
-                                if (slot >= declared.begin() &&
-                                    slot < declared.end())
-                                    group(h);
-                            }
-                        }
-                    if (range && skin)
-                        read(D::RevisionTransforms, id);
-                    if (keyed) {
-                        const D own = revision.finalPhase ? D::FinalMatrix
-                                                          : D::BaseMatrix;
-                        for (int32_t position :
-                             revision.chunks[size_t(step.part)].key)
-                            if (_Has(revision.influenceSlots, position) &&
-                                revision.influenceSlots[size_t(position)] >= 0)
-                                read(own,
-                                     uint32_t(revision.influenceSlots[size_t(
-                                         position)]));
-                    }
-                    continue;
-                }
-                // A Range smooth, delta mush, lattice, skin or sparse blend
-                // shape runs as an op node and folds no transform.
-                if (!range ||
-                    (revision.op != uint8_t(fb::RevisionOp::Smooth) &&
-                     revision.op != uint8_t(fb::RevisionOp::DeltaMush) &&
-                     revision.op != uint8_t(fb::RevisionOp::Lattice) &&
-                     revision.op != uint8_t(fb::RevisionOp::Skin) &&
-                     !RigExecFormatIsChunkBlend(revision) &&
-                     !revision.wholeRole))
-                    read(D::RevisionTransforms, id);
-                point(c, uint32_t(r));
-                if (revision.weightObject >= 0)
-                    read(D::WeightPacket, uint32_t(revision.weightObject));
-                const std::vector<char> &written = _groupWritten[c][r];
-                if (range) {
-                    for (size_t k = 0; k < written.size(); ++k)
-                        if (written[k])
-                            read(D::RevisionOut,
-                                 uint32_t(revision.chunkBase) + uint32_t(k));
-                    continue;
-                }
-                for (size_t k = 0; k < revision.chunks.size(); ++k)
-                    read(D::RevisionOut,
-                         uint32_t(revision.chunkBase) + uint32_t(k));
-                for (size_t k = 0; k < written.size(); ++k)
-                    group(k);
-            } else if (step.kind == K::RevisionChunk) {
-                read(D::RevisionPacket, id);
-                point(c, uint32_t(index.second));
-                if (RigExecFormatIsKeyedRevision(revision) &&
-                    _Has(revision.chunks, step.part)) {
-                    const D own =
-                        revision.finalPhase ? D::FinalMatrix : D::BaseMatrix;
-                    for (int32_t position :
-                         revision.chunks[size_t(step.part)].key)
-                        if (_Has(revision.influenceSlots, position) &&
-                            revision.influenceSlots[size_t(position)] >= 0)
-                            read(
-                                own,
-                                uint32_t(
-                                    revision.influenceSlots[size_t(position)]));
-                } else if (skin)
-                    read(D::RevisionTransforms, id);
-            } else {
-                read(D::RevisionPacket, id);
-                read(D::RevisionTransforms, id);
-                point(c, uint32_t(index.second));
-                if (revision.weightObject >= 0)
-                    read(D::WeightPacket, uint32_t(revision.weightObject));
-                for (size_t k = 0; k < revision.chunks.size(); ++k)
-                    read(D::RevisionOut,
-                         uint32_t(revision.chunkBase) + uint32_t(k));
             }
         }
     }
@@ -6591,52 +6332,6 @@ private:
                             return false;
                     }
                 }
-            }
-            const fb::RigExecWireRevision *bodyRevision = nullptr;
-            if ((step.kind == fb::StepKind::RevisionStatic ||
-                 step.kind == fb::StepKind::RevisionChunk ||
-                 step.kind == fb::StepKind::RevisionFuse) &&
-                _Has(_f.geometry->revisionIndex, step.object)) {
-                const auto &index =
-                    _f.geometry->revisionIndex[size_t(step.object)];
-                bodyRevision = &_f.geometry->chains[size_t(index.first)]
-                                    .revisions[size_t(index.second)];
-            }
-            if (bodyRevision && RigExecFormatIsKeyedRevision(*bodyRevision) &&
-                step.kind == fb::StepKind::RevisionChunk) {
-                if (!_Has(bodyRevision->chunks, step.part))
-                    return _Bad(_StepName(i) + ": chunk part out of range");
-                const auto domain = bodyRevision->finalPhase
-                                        ? fb::SlotDomain::FinalMatrix
-                                        : fb::SlotDomain::BaseMatrix;
-                std::set<uint32_t> expected, actual;
-                for (const int position :
-                     bodyRevision->chunks[size_t(step.part)].key) {
-                    if (!_Has(bodyRevision->influenceSlots, position))
-                        return _Bad(_StepName(i) +
-                                    ": chunk influence out of range");
-                    const int slot =
-                        bodyRevision->influenceSlots[size_t(position)];
-                    if (slot >= 0)
-                        expected.insert(uint32_t(slot));
-                }
-                for (const auto &range : step.reads) {
-                    if (range.domain() != fb::SlotDomain::BaseMatrix &&
-                        range.domain() != fb::SlotDomain::FinalMatrix &&
-                        range.domain() != fb::SlotDomain::FrameMatrix)
-                        continue;
-                    if (range.domain() != domain)
-                        return _Bad(_StepName(i) +
-                                    ": chunk matrix reads differ from its "
-                                    "influence key");
-                    for (uint32_t slot = range.begin(); slot < range.end();
-                         ++slot)
-                        actual.insert(slot);
-                }
-                if (actual != expected)
-                    return _Bad(
-                        _StepName(i) +
-                        ": chunk matrix reads differ from its influence key");
             }
             if (step.kind == fb::StepKind::OpNode && _f.opGraph &&
                 _Has(_f.opGraph->nodes, step.object) &&
@@ -7960,231 +7655,15 @@ private:
         return _PathReads(g) && _RangeSteps() && _GroupConstants();
     }
 
-    /// The steps of every chain with groups (format 20) declare what their
-    /// bodies read and write, as the program's ValidatePointVersions holds
-    /// them. Group k of the version entering revision r is the RevisionOut
-    /// slot of the last earlier revision that writes k (a Range one's
-    /// chunk_base + k, a Whole one's chunk_base + chunks + k), else the
-    /// chain base (RigExecFormatGroupWriters). Every step reads its packet
-    /// and the chain base. A Range revision's group step for part k, at
-    /// most one per part, reads group k of its entering version and no
-    /// other RevisionOut, a Range Skin's also its transforms, and never
-    /// that version's RevisionDone or ChainDirty; its join reads its
-    /// transforms, its weight packet when it has one, the slots of its
-    /// written parts and none other of its own, and the entering version
-    /// (which keeps the joins in chain order), and writes no RevisionOut. A
-    /// Whole keyed skin has one chunk step per part, each reading group k
-    /// of its entering version and no other RevisionOut; any other Whole
-    /// revision has one step per chunk, each reading the entering version
-    /// (a skin also its transforms). A Whole fuse reads its transforms, its
-    /// weight packet when it has one, its chunks, the entering version and
-    /// group k of it for every k, and writes every group it publishes.
+    /// An op chain's tail joins every revision of its chain: it declares
+    /// each group a revision writes or passes on. Group k of the version
+    /// entering revision r is the RevisionOut slot of the last earlier
+    /// revision that writes k, else the chain base
+    /// (RigExecFormatGroupWriters).
     bool _RangeSteps()
     {
         using D = fb::SlotDomain;
         const fb::RigExecWireDomainGeometry &g = *_f.geometry;
-        // RevisionChunk steps per (revision id, part) of chains with groups.
-        std::map<std::pair<uint64_t, int64_t>, size_t> chunkSteps;
-        for (size_t i = 0; i < _f.steps.size(); ++i) {
-            const fb::RigExecWireStep &step = _f.steps[i];
-            const bool chunk = step.kind == fb::StepKind::RevisionChunk;
-            if ((!chunk && step.kind != fb::StepKind::RevisionFuse) ||
-                !_Has(g.revisionIndex, step.object)) {
-                continue;
-            }
-            const RigExecWireIntPair &at = g.revisionIndex[size_t(step.object)];
-            const size_t c = size_t(at.first);
-            const size_t r = size_t(at.second);
-            const std::vector<std::vector<char>> &written = _groupWritten[c];
-            if (written.empty()) {
-                continue;
-            }
-            const size_t groups = written[r].size();
-            const fb::RigExecWireChain &chain = g.chains[c];
-            const fb::RigExecWireRevision &revision = chain.revisions[r];
-            const bool range = RigExecFormatIsRangeRevision(revision);
-            const bool keyed = RigExecFormatIsKeyedRevision(revision);
-            const bool skin = revision.op == uint8_t(fb::RevisionOp::Skin);
-            const uint64_t id = uint64_t(step.object);
-            const std::string name = _StepName(i);
-            const auto need = [&](D domain, uint64_t slot) {
-                return _Declares(i, domain, slot) ||
-                       _Bad(
-                           name + " does not declare " +
-                           rigExecStepGraphDetail::DomainName(uint8_t(domain)) +
-                           "[" + _N(slot) + "]");
-            };
-            // Group k as revision w of the chain publishes it.
-            const auto groupSlot = [&](size_t w, size_t k) {
-                const fb::RigExecWireRevision &writer = chain.revisions[w];
-                return uint64_t(int64_t(writer.chunkBase) +
-                                int64_t(RigExecFormatIsRangeRevision(writer)
-                                            ? 0
-                                            : writer.chunks.size()) +
-                                int64_t(k));
-            };
-            // Group k of the version entering this revision: false for the
-            // chain base, else true with its slot.
-            const auto enteringSlot = [&](size_t k, uint64_t *slot) {
-                const int w = _groupEntering[c][r][k];
-                if (w >= 0) {
-                    *slot = groupSlot(size_t(w), k);
-                }
-                return w >= 0;
-            };
-            const auto needVersion = [&]() {
-                return r == 0 || (need(D::RevisionDone, id - 1) &&
-                                  need(D::ChainDirty, id - 1));
-            };
-            const auto readsVersion = [&]() {
-                return r > 0 && (_Declares(i, D::RevisionDone, id - 1) ||
-                                 _Declares(i, D::ChainDirty, id - 1));
-            };
-            if (!need(D::RevisionPacket, id) ||
-                !need(D::ChainBase, uint64_t(c))) {
-                return false;
-            }
-            if (chunk) {
-                if (!_Has(revision.chunks, step.part)) {
-                    return _Bad(name + (range ? ": range part " : ": part ") +
-                                std::to_string(step.part) + " of " +
-                                _N(revision.chunks.size()));
-                }
-                if (++chunkSteps[{id, int64_t(step.part)}] > 1) {
-                    return _Bad(name + ": a second step for part " +
-                                std::to_string(step.part));
-                }
-                if (!range && !keyed) {
-                    if (!needVersion() ||
-                        (skin && !need(D::RevisionTransforms, id))) {
-                        return false;
-                    }
-                    continue;
-                }
-                // A group step: group `part` of the entering version, and
-                // no other RevisionOut slot -- except a Range Smooth's or
-                // DeltaMush's, which also reads other groups of that version
-                // (its halo).
-                const size_t k = size_t(step.part);
-                uint64_t want = 0;
-                const bool slotted = enteringSlot(k, &want);
-                if (slotted && !need(D::RevisionOut, want)) {
-                    return false;
-                }
-                const bool halo =
-                    range &&
-                    (revision.op == uint8_t(fb::RevisionOp::Smooth) ||
-                     revision.op == uint8_t(fb::RevisionOp::DeltaMush));
-                const auto entering = [&](uint64_t slot) {
-                    for (size_t h = 0; halo && h < groups; ++h) {
-                        uint64_t other = 0;
-                        if (h != k && enteringSlot(h, &other) &&
-                            other == slot) {
-                            return true;
-                        }
-                    }
-                    return false;
-                };
-                for (const fb::SlotRange &read : step.reads) {
-                    if (read.domain() != D::RevisionOut ||
-                        read.begin() >= read.end()) {
-                        continue;
-                    }
-                    const uint64_t span = read.end() - read.begin();
-                    for (uint64_t s = read.begin(); s < read.end(); ++s) {
-                        if ((slotted && s == want) ||
-                            (span <= groups && entering(s))) {
-                            continue;
-                        }
-                        return _Bad(name + " reads RevisionOut[" + _N(s) +
-                                    "], which is not group " + _N(k) +
-                                    (halo ? " or another group" : "") +
-                                    " of the version entering it");
-                    }
-                }
-                if (range && skin && !need(D::RevisionTransforms, id)) {
-                    return false;
-                }
-                if (range && readsVersion()) {
-                    return _Bad(name + " declares point version " + _N(r) +
-                                " of chain " + _N(c) +
-                                ", which a range-pipelined range step does "
-                                "not read");
-                }
-                continue;
-            }
-            // The fuse: a Range revision's join, or a Whole revision's.
-            if (((!range ||
-                  (revision.op != uint8_t(fb::RevisionOp::Smooth) &&
-                   revision.op != uint8_t(fb::RevisionOp::DeltaMush) &&
-                   revision.op != uint8_t(fb::RevisionOp::Lattice) &&
-                   revision.op != uint8_t(fb::RevisionOp::Wire) &&
-                   revision.op != uint8_t(fb::RevisionOp::External) &&
-                   revision.op != uint8_t(fb::RevisionOp::Skin) &&
-                   !RigExecFormatIsChunkBlend(revision) &&
-                   !revision.wholeRole)) &&
-                 !need(D::RevisionTransforms, id)) ||
-                (revision.weightObject >= 0 &&
-                 !need(D::WeightPacket, uint64_t(revision.weightObject))) ||
-                (!range && !needVersion())) {
-                return false;
-            }
-            const uint64_t base = uint64_t(int64_t(revision.chunkBase));
-            if (range) {
-                for (size_t k = 0; k < groups; ++k) {
-                    if (written[r][k] && !need(D::RevisionOut, base + k)) {
-                        return false;
-                    }
-                    uint64_t aliased = 0;
-                    if (!written[r][k] && enteringSlot(k, &aliased) &&
-                        !need(D::RevisionOut, aliased)) {
-                        return false;
-                    }
-                    if (!written[r][k] &&
-                        _Declares(i, D::RevisionOut, base + k)) {
-                        return _Bad(name + " reads RevisionOut[" +
-                                    _N(base + k) + "] of part " + _N(k) +
-                                    ", which no step writes");
-                    }
-                }
-                for (const fb::SlotRange &write : step.writes) {
-                    if (write.domain() == D::RevisionOut &&
-                        write.begin() < write.end()) {
-                        return _Bad(name + " writes RevisionOut[" +
-                                    _N(write.begin()) +
-                                    "], but a join publishes no points");
-                    }
-                }
-                continue;
-            }
-            const size_t chunks = revision.chunks.size();
-            for (size_t k = 0; k < chunks; ++k) {
-                if (!need(D::RevisionOut, base + k)) {
-                    return false;
-                }
-            }
-            for (size_t k = 0; k < groups; ++k) {
-                uint64_t slot = 0;
-                if (enteringSlot(k, &slot) && !need(D::RevisionOut, slot)) {
-                    return false;
-                }
-                const uint64_t published = base + chunks + k;
-                const bool writes =
-                    std::any_of(step.writes.begin(), step.writes.end(),
-                                [&](const fb::SlotRange &write) {
-                                    return write.domain() == D::RevisionOut &&
-                                           write.begin() <= published &&
-                                           published < write.end();
-                                });
-                if (!writes) {
-                    return _Bad(name + " does not write RevisionOut[" +
-                                _N(published) + "], group " + _N(k) +
-                                " of the version it publishes");
-                }
-            }
-        }
-        // An op chain's tail joins every revision of its chain: it declares
-        // each group a revision writes or passes on.
         for (size_t i = 0; i < _f.steps.size(); ++i) {
             const fb::RigExecWireStep &step = _f.steps[i];
             if (step.kind != fb::StepKind::OpChainTail ||
@@ -8215,29 +7694,6 @@ private:
                         return _Bad(_StepName(i) +
                                     " does not declare RevisionOut[" +
                                     _N(slot) + "]");
-                }
-            }
-        }
-        // Every part of a Whole revision has its chunk step; a Range
-        // revision's missing parts are its gated groups (_GroupConstants).
-        for (size_t c = 0; c < _chains; ++c) {
-            const fb::RigExecWireChain &chain = g.chains[c];
-            if (_groupWritten[c].empty()) {
-                continue;
-            }
-            for (size_t r = 0; r < chain.revisions.size(); ++r) {
-                const fb::RigExecWireRevision &revision = chain.revisions[r];
-                if (RigExecFormatIsRangeRevision(revision)) {
-                    continue;
-                }
-                const uint64_t id = uint64_t(g.chainRevisionBegin[c]) + r;
-                for (size_t k = 0; k < revision.chunks.size(); ++k) {
-                    if (!chunkSteps.count({id, int64_t(k)})) {
-                        return _Bad("geometry.chains[" + _N(c) +
-                                    "].revisions[" + _N(r) +
-                                    "]: no RevisionChunk step for part " +
-                                    _N(k) + " of a Whole revision");
-                    }
                 }
             }
         }
@@ -8968,26 +8424,9 @@ private:
                 }
                 std::sort(key.begin(), key.end());
                 key.erase(std::unique(key.begin(), key.end()), key.end());
-                if (key != chunk.key) {
-                    std::string owner = row;
-                    for (size_t step = 0; step < _f.steps.size(); ++step) {
-                        const auto &read = _f.steps[step];
-                        if (read.kind != fb::StepKind::RevisionChunk ||
-                            !_Has(_f.geometry->revisionIndex, read.object) ||
-                            read.part != int(&chunk - r.chunks.data()))
-                            continue;
-                        const auto &index =
-                            _f.geometry->revisionIndex[size_t(read.object)];
-                        if (&_f.geometry->chains[size_t(index.first)]
-                                 .revisions[size_t(index.second)] == &r) {
-                            owner = _StepName(step);
-                            break;
-                        }
-                    }
+                if (key != chunk.key)
                     return _Bad(
-                        owner +
-                        ": chunk key differs from its partition layout");
-                }
+                        row + ": chunk key differs from its partition layout");
             }
         }
         return true;
@@ -9600,9 +9039,8 @@ private:
     /// pass, then every other step, each in index order): each frame
     /// record's one FrameMatrix step, which writes that record's slot of
     /// FrameMatrix and nothing else, while no other step writes the domain;
-    /// each commit's first and last step; and the first InfluenceFold and
-    /// RevisionStatic step of each revision and Derived step of each
-    /// derived target.
+    /// each commit's first and last step; and the op chain head of each
+    /// revision.
     bool _PhaseSteps()
     {
         const fb::RigExecWireDomainPose &p = *_f.pose;
@@ -9623,7 +9061,6 @@ private:
         _recordStep.assign(records, -1);
         _commitFirst.assign(p.commits.size(), -1);
         _commitLast.assign(p.commits.size(), -1);
-        _foldStep.assign(_revisions, -1);
         _staticStep.assign(_revisions, -1);
         for (const size_t i : _played) {
             const fb::RigExecWireStep &step = _f.steps[i];
@@ -9667,16 +9104,6 @@ private:
                 w >= 0 && _Has(_commitLast, w)) {
                 first(&_commitFirst, int32_t(w));
                 _commitLast[size_t(w)] = int64_t(i);
-            }
-            switch (step.kind) {
-            case fb::StepKind::InfluenceFold:
-                first(&_foldStep, step.object);
-                break;
-            case fb::StepKind::RevisionStatic:
-                first(&_staticStep, step.object);
-                break;
-            default:
-                break;
             }
         }
         // An op chain's head reads its member revisions' phased points.
@@ -9879,9 +9306,7 @@ private:
     }
 
     /// The phase tables of every revision, main ones then derived ones,
-    /// chain-major as their ids; then that every step reading them
-    /// declares what it reads: an InfluenceFold its revision's frame
-    /// records and a RevisionStatic its revision's point versions.
+    /// chain-major as their ids.
     bool _RevisionPhases()
     {
         const fb::RigExecWireDomainGeometry &g = *_f.geometry;
@@ -9889,9 +9314,9 @@ private:
         for (size_t c = 0; c < _chains; ++c) {
             const fb::RigExecWireChain &chain = g.chains[c];
             for (size_t r = 0; r < chain.revisions.size(); ++r, ++id) {
-                if (!_RevisionTables(chain.revisions[r], _foldStep[id],
-                                     _staticStep[id], "InfluenceFold",
-                                     "RevisionStatic", {c, r, false})) {
+                if (!_RevisionTables(chain.revisions[r], _staticStep[id],
+                                     _staticStep[id], "OpChainHead",
+                                     "OpChainHead", {c, r, false})) {
                     return false;
                 }
             }
@@ -9904,27 +9329,6 @@ private:
                                      "Derived", "Derived", {c, d, true})) {
                     return false;
                 }
-            }
-        }
-        for (size_t i = 0; i < _steps; ++i) {
-            const fb::RigExecWireStep &step = _f.steps[i];
-            const bool fold = step.kind == fb::StepKind::InfluenceFold;
-            const bool reads = step.kind == fb::StepKind::RevisionStatic;
-            const fb::RigExecWireRevision *revision = nullptr;
-            if ((fold || reads) && _Has(g.revisionIndex, step.object)) {
-                const RigExecWireIntPair &at =
-                    g.revisionIndex[size_t(step.object)];
-                revision =
-                    &g.chains[size_t(at.first)].revisions[size_t(at.second)];
-            }
-            if (!revision) {
-                continue;
-            }
-            if (fold && !_DeclaresRecords(i, *revision)) {
-                return false;
-            }
-            if (reads && !_DeclaresVersions(i, *revision)) {
-                return false;
             }
         }
         return true;
@@ -10125,35 +9529,6 @@ private:
         return true;
     }
 
-    /// Step \p step folds \p r: it declares FrameMatrix for every record
-    /// \p r's lists hold.
-    bool _DeclaresRecords(size_t step, const fb::RigExecWireRevision &r)
-    {
-        const auto declared = [&](uint32_t k) {
-            return _BodyRead(step, fb::SlotDomain::FrameMatrix, k) ||
-                   _Bad(_StepName(step) + " does not declare FrameMatrix[" +
-                        _N(k) + "]");
-        };
-        for (const uint32_t k : r.transformRecords) {
-            if (!declared(k)) {
-                return false;
-            }
-        }
-        for (const fb::RigExecWireUintList &list : r.influenceRecords) {
-            for (const uint32_t k : list.v) {
-                if (!declared(k)) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    /// Step \p step reads \p r's point bindings: it declares every
-    /// candidate's version -- the chain's published points (ChainPoints)
-    /// for a final read, its base (ChainBase) for version 0, else the
-    /// RevisionDone and ChainDirty slots of the revision whose fuse left
-    /// that version.
     /// The slots version \p version of chain \p c is read through, group by
     /// group: each group's last writer's RevisionOut slot, or the chain
     /// base, as an op chain member reads its own chain's version. False for
@@ -10198,54 +9573,6 @@ private:
         for (const auto &[domain, slot] : slots)
             if (!_BodyRead(step, domain, slot))
                 return false;
-        return true;
-    }
-
-    bool _DeclaresVersions(size_t step, const fb::RigExecWireRevision &r)
-    {
-        const auto declared = [&](const RigExecWirePointsBinding &binding) {
-            const auto need = [&](fb::SlotDomain domain, uint64_t slot) {
-                return _BodyRead(step, domain, slot) ||
-                       _Bad(
-                           _StepName(step) + " does not declare " +
-                           rigExecStepGraphDetail::DomainName(uint8_t(domain)) +
-                           "[" + _N(slot) + "] for " +
-                           RigExecFormatPathText(_f, binding.inputPath));
-            };
-            for (const fb::PointVersion &candidate : binding.candidates) {
-                const uint64_t c = uint64_t(candidate.chain());
-                if (binding.finalRead) {
-                    if (!need(fb::SlotDomain::ChainPoints, c)) {
-                        return false;
-                    }
-                } else if (candidate.version() == 0) {
-                    if (!need(fb::SlotDomain::ChainBase, c)) {
-                        return false;
-                    }
-                } else if (!_DeclaresGroups(step, c, candidate.version())) {
-                    const uint64_t revision =
-                        uint64_t(_f.geometry->chainRevisionBegin[c]) +
-                        uint64_t(candidate.version()) - 1;
-                    if (!need(fb::SlotDomain::RevisionDone, revision) ||
-                        !need(fb::SlotDomain::ChainDirty, revision)) {
-                        return false;
-                    }
-                }
-            }
-            return true;
-        };
-        for (const RigExecWirePointsBinding &binding : r.pointBindings) {
-            if (!declared(binding)) {
-                return false;
-            }
-        }
-        for (const fb::RigExecWireBlendChannel &channel : r.blendChannels) {
-            for (const fb::RigExecWireBlendSample &sample : channel.samples) {
-                if (sample.pointBinding && !declared(*sample.pointBinding)) {
-                    return false;
-                }
-            }
-        }
         return true;
     }
 
@@ -10591,7 +9918,6 @@ private:
     std::vector<int64_t> _recordStep;
     std::vector<int64_t> _commitFirst;
     std::vector<int64_t> _commitLast;
-    std::vector<int64_t> _foldStep;
     std::vector<int64_t> _staticStep;
 };
 
@@ -10642,22 +9968,11 @@ RigExecFormatGroupWriters(const fb::RigExecWireFile &file, size_t chain,
             (*written)[r].assign(groups, 1);
         }
     }
-    // A Range revision writes the parts its RevisionChunk steps name; the
-    // chain's revisions take flat ids from its chain_revision_begin. Range-
-    // checked, so an unvalidated file only yields fewer written parts.
+    // The chain's revisions take flat ids from its chain_revision_begin.
+    // Range-checked, so an unvalidated file only yields fewer written parts.
     if (chain < g.chainRevisionBegin.size() &&
         g.chainRevisionBegin[chain] >= 0) {
         const int64_t first = g.chainRevisionBegin[chain];
-        for (const fb::RigExecWireStep &step : file.steps) {
-            const int64_t r = int64_t(step.object) - first;
-            if (step.kind != fb::StepKind::RevisionChunk || r < 0 ||
-                uint64_t(r) >= count || step.part < 0 ||
-                uint64_t(step.part) >= groups ||
-                !RigExecFormatIsRangeRevision(revisions[size_t(r)])) {
-                continue;
-            }
-            (*written)[size_t(r)][size_t(step.part)] = 1;
-        }
         // A range chain member stores the groups its writes name into the
         // revision its ChainGroup host output names.
         const fb::RigExecWireOpGraph *graph = file.opGraph.get();
