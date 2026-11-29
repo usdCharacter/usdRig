@@ -63,6 +63,12 @@ struct RigExecNodeDesc {
 };
 
 size_t RigExecProgramNodeCount(const RigExecProgram &program);
+/// How many batches \p program has, and the nodes of batch \p batch in the
+/// order its op runs them. A program compiled without
+/// RigExecCompileOptions::hostBatches has one node per batch.
+size_t RigExecProgramBatchCount(const RigExecProgram &program);
+bool RigExecProgramBatchAt(const RigExecProgram &program, size_t batch,
+                           std::vector<RigExecNodeId> *nodes);
 bool RigExecProgramNodeAt(const RigExecProgram &program, size_t node,
                           RigExecNodeDesc *desc);
 
@@ -140,6 +146,14 @@ public:
                               const RigExecOpGroups *groups,
                               std::string *error = nullptr);
     bool RunNode(RigExecNodeId node, std::string *error = nullptr);
+    /// Runs the nodes of batch \p batch (RigExecProgramBatchAt) whose
+    /// entry in \p active is not zero, every one when \p active is null,
+    /// as one call of its op: one step in place of a RunNode per node. It
+    /// runs no node that runs in ranges. A node that fails names itself in
+    /// \p failed. Nodes of one batch never run in steps that overlap.
+    bool RunBatch(size_t batch, const char *active = nullptr,
+                  std::string *error = nullptr,
+                  RigExecNodeId *failed = nullptr);
     /// Hands windowed node \p node, which runs next, the host's window:
     /// its earlier frames, where to keep this frame's capture, and whether
     /// it only captures or defers its solve (rigExecGraph/windowHistory.h).

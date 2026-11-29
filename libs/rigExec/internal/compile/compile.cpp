@@ -59,6 +59,9 @@ struct CompileState {
     std::vector<std::vector<uint32_t>> elements;
     /// Per node: the length of the longest chain of nodes it depends on.
     std::vector<uint32_t> level;
+    /// Per node: the level range chains are cut by; for a host's schedule,
+    /// its node index, else level.
+    std::vector<uint32_t> chainLevel;
 
     const RigExecOpDesc &OpDesc(uint32_t node) const
     {
@@ -285,6 +288,12 @@ OrderNodes(CompileState &s)
     if (!program.graph.cycles.empty())
         return Fail(s.error, CycleText(s, program.graph));
     s.level.assign(s.nodeCount, 0);
+    for (const RigExecCompiledOp &op : program.graph.ops)
+        for (const uint32_t predecessor : op.predecessors)
+            s.level[op.originalIndex] = std::max(
+                s.level[op.originalIndex],
+                s.level[program.graph.ops[predecessor].originalIndex] + 1);
+    s.chainLevel = s.level;
     if (program.hostOrder) {
         for (const RigExecCompiledOp &op : program.graph.ops) {
             const uint32_t n = op.originalIndex;
@@ -297,15 +306,11 @@ OrderNodes(CompileState &s)
                                 s.registry, s.data,
                                 program.graph.ops[predecessor].originalIndex) +
                             ", which was added after it");
-            s.level[n] = n;
+            s.chainLevel[n] = n;
         }
-        return true;
+        if (!program.hostBatches)
+            s.level = s.chainLevel;
     }
-    for (const RigExecCompiledOp &op : program.graph.ops)
-        for (const uint32_t predecessor : op.predecessors)
-            s.level[op.originalIndex] = std::max(
-                s.level[op.originalIndex],
-                s.level[program.graph.ops[predecessor].originalIndex] + 1);
     return true;
 }
 
@@ -349,9 +354,15 @@ SettleWindows(CompileState &s)
 
 /// Groups nodes into batches by level, then op, then the compiled graph's
 /// canonical order, splitting a batch at \p limit nodes (0 for no limit).
+/// Host batches keep a node that runs in ranges or is not Pure alone.
 void
 BuildBatches(CompileState &s, size_t limit)
 {
+    const auto alone = [&](uint32_t n) {
+        const RigExecOpDesc &d = s.OpDesc(n);
+        return s.program.hostBatches &&
+               (d.range.run || d.threading != RigExecOpThreading::Pure);
+    };
     RigExecProgram &program = s.program;
     const std::vector<uint32_t> &level = s.level;
     std::vector<uint32_t> order(s.nodeCount);
@@ -376,7 +387,8 @@ BuildBatches(CompileState &s, size_t limit)
         const bool sameLevel =
             batch && level[program.batchNodes[batch->firstNode]] == level[n];
         if (!batch || !sameLevel || batch->op != op ||
-            (limit && batch->nodeCount >= limit)) {
+            (limit && batch->nodeCount >= limit) || alone(n) ||
+            alone(program.batchNodes[batch->firstNode])) {
             const RigExecOpDesc &d = *s.registry.OpAt(op).desc;
             program.batches.push_back(
                 {op, i, 0, d.threading != RigExecOpThreading::Pure});
@@ -730,10 +742,10 @@ FormRangeChains(CompileState &s)
             chainOf[from] != kRigExecInvalidIndex &&
             members[chainOf[from]].back() == from) {
             chain = chainOf[from];
-            const uint32_t headLevel = s.level[members[chain].front()];
+            const uint32_t headLevel = s.chainLevel[members[chain].front()];
             for (const uint32_t predecessor : op.predecessors) {
                 const uint32_t p = graph.ops[predecessor].originalIndex;
-                if (chainOf[p] != chain && s.level[p] >= headLevel)
+                if (chainOf[p] != chain && s.chainLevel[p] >= headLevel)
                     chain = kRigExecInvalidIndex;
             }
             joined.clear();
@@ -1076,6 +1088,7 @@ RigExecCompile(const RigExecRigDesc &desc, const RigExecCompileOptions &options,
     program->rangeGrain = options.rangeGrain;
     program->rangeThreshold = options.rangeThreshold;
     program->hostOrder = options.hostOrder;
+    program->hostBatches = options.hostOrder && options.hostBatches;
 
     CompileState s{registry, data, *program, error};
     s.nodeCount = uint32_t(data.nodes.size());

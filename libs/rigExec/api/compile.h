@@ -38,6 +38,12 @@ struct RigExecCompileOptions {
     /// keeps history (a Windowed op) reads the window its host lends it
     /// (RigExecRunState::LendWindow).
     bool hostOrder = false;
+    /// With hostOrder: the Pure nodes of one op that do not depend on one
+    /// another and do not run in ranges share a batch, up to maxBatchNodes,
+    /// which the host runs as one step (RigExecRunState::RunBatch); every
+    /// other node is a batch of its own. Such a program runs only in a
+    /// host's schedule. Results are those of running each node alone.
+    bool hostBatches = false;
 };
 
 /// The compiled program, shared by any number of evaluators; it never

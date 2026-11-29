@@ -284,6 +284,7 @@ RigExecRun::Bind(const RigExecProgram &p, const RigExecInputChannel &input,
     checkElements.assign(p.portSlots.size(), 0);
     checkInputs.assign(p.portSlots.size(), nullptr);
     failed.assign(p.batches.size(), 0);
+    failedNodes.assign(p.batches.size(), kRigExecInvalidIndex);
     errors.assign(p.batches.size(), std::string());
     active.assign(p.batchNodes.size(), 0);
     batchActive.assign(p.batches.size(), 0);
@@ -670,6 +671,7 @@ RigExecRun::_Fail(uint32_t b, uint32_t instance, const std::string &error)
     if (w != kRigExecInvalidIndex)
         windows[w].capture->reset();
     failed[b] = 1;
+    failedNodes[b] = n;
     errors[b] = "node " + std::to_string(n) + " (" +
                 (d.nameSpace ? d.nameSpace : "") + ":" +
                 (d.name ? d.name : "") + ") failed" +
@@ -1256,6 +1258,11 @@ bool
 RigExecRun::Run(bool historyTick, RigExecTaskSystem *tasks, std::string *error)
 {
     const RigExecProgram &p = *program;
+    if (p.hostBatches) {
+        if (error)
+            *error = "the program's batches run only in a host's schedule";
+        return false;
+    }
     if (channel->front != boundFront) {
         boundFront = channel->front;
         for (uint32_t i = 0; i < p.inputSlots.size(); ++i)
@@ -1450,10 +1457,57 @@ RigExecRun::RunNode(uint32_t node, std::string *error)
     }
     if (!_HostStep(node, error))
         return false;
-    const uint32_t b = p.positionBatch[p.batchPosition[node]];
+    const uint32_t at = p.batchPosition[node];
+    const uint32_t b = p.positionBatch[at];
+    for (uint32_t i = p.batches[b].firstNode;
+         i < p.batches[b].firstNode + p.batches[b].nodeCount; ++i)
+        active[i] = i == at;
     _RunBatch(b);
     if (!failed[b])
         return true;
+    if (error)
+        *error = errors[b];
+    return false;
+}
+
+bool
+RigExecRun::RunBatch(size_t b, const char *mask, std::string *error,
+                     RigExecNodeId *failedNode)
+{
+    const RigExecProgram &p = *program;
+    if (!p.hostOrder || b >= p.batches.size() ||
+        OpOf(p.batches[b].op).range.run) {
+        if (error)
+            *error = b >= p.batches.size() ? "no batch " + std::to_string(b)
+                     : !p.hostOrder
+                         ? std::string("the program was not compiled for a "
+                                       "host's schedule")
+                         : "batch " + std::to_string(b) +
+                               " runs in ranges, through its chains";
+        return false;
+    }
+    const RigExecProgramBatch &batch = p.batches[b];
+    bool any = false;
+    for (uint32_t k = 0; k < batch.nodeCount; ++k) {
+        const uint32_t at = batch.firstNode + k;
+        if (mask && !mask[k]) {
+            active[at] = 0;
+            continue;
+        }
+        if (!_HostStep(p.batchNodes[at], error)) {
+            if (failedNode)
+                *failedNode = p.batchNodes[at];
+            return false;
+        }
+        any = true;
+    }
+    if (!any)
+        return true;
+    _RunBatch(uint32_t(b));
+    if (!failed[b])
+        return true;
+    if (failedNode)
+        *failedNode = failedNodes[b];
     if (error)
         *error = errors[b];
     return false;

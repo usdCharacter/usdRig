@@ -116,8 +116,10 @@ struct RigExecRun {
     std::vector<size_t> checkKeys;
     std::vector<size_t> checkElements;
     std::vector<const void *> checkInputs;
-    /// Per batch: whether it failed this frame and why.
+    /// Per batch: whether it failed this frame, the node that failed and
+    /// why.
     std::vector<uint8_t> failed;
+    std::vector<uint32_t> failedNodes;
     std::vector<std::string> errors;
     /// This frame's tasks by task level, as the task system takes them:
     /// each program level's batches that do not run in ranges, owner-thread
@@ -246,6 +248,8 @@ struct RigExecRun {
     bool PointInputHaloGroups(uint32_t input, const RigExecOpGroups *groups,
                               std::string *error);
     bool RunNode(uint32_t node, std::string *error);
+    bool RunBatch(size_t batch, const char *active, std::string *error,
+                  RigExecNodeId *failed);
     bool LendWindow(uint32_t node, const RigExecWindowRun &lent,
                     std::string *error);
     bool RunChainHead(uint32_t chain, const int *bounds, uint32_t groups,

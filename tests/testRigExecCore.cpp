@@ -3550,6 +3550,106 @@ TestValidateFailureInvalidatesOutputs()
     CHECK(value && *value == 3.0f);
 }
 
+// A host's batches: the Pure nodes of one op at one level run as one call
+// per batch, at any batch size, with the bits of running each node alone;
+// a masked node keeps its value, a failing node names itself, and the
+// program runs only in a host's schedule.
+void
+TestHostBatches()
+{
+    RigExecRigDescBuilder b;
+    std::vector<RigExecNodeId> first, second, third;
+    std::vector<RigExecInputId> inputs;
+    for (size_t i = 0; i < 5; ++i) {
+        first.push_back(b.AddOp(Tally()));
+        inputs.push_back(b.BindInput(first.back(), TallyIn()));
+    }
+    for (size_t i = 0; i < 5; ++i) {
+        second.push_back(b.AddOp(Check()));
+        b.Connect(first[i], TallyOut(), second.back(), CheckIn());
+    }
+    for (size_t i = 0; i < 5; ++i) {
+        third.push_back(b.AddOp(Tally()));
+        b.Connect(second[i], CheckOut(), third.back(), TallyIn());
+    }
+    std::string error;
+    auto desc = b.Build(&error);
+    CHECK(desc);
+    if (!desc)
+        return;
+    const auto valueOf = [](const RigExecProgram &program,
+                            const RigExecRunState &state, RigExecNodeId node,
+                            const RigExecPortHandle &out) {
+        RigExecValueRef ref;
+        CHECK(RigExecResolveNodeOutput(program, node, out, &ref));
+        const auto *v = static_cast<const Vec3 *>(state.GetValue(ref));
+        return v ? *v : Vec3{-9.0f, -9.0f, -9.0f};
+    };
+    std::vector<Vec3> held;
+    for (size_t i = 0; i < 5; ++i)
+        held.push_back(Vec3{float(i) + 0.25f, 1.0f, 2.0f});
+    RigExecCompileOptions alone;
+    alone.hostOrder = true;
+    auto single = RigExecCompile(*desc, alone, &error);
+    CHECK(single && RigExecProgramBatchCount(*single) == 15);
+    if (!single)
+        return;
+    auto reference = RigExecRunState::Create(single);
+    for (size_t i = 0; i < 5; ++i)
+        CHECK(reference->PointInput(inputs[i], &held[i]));
+    for (RigExecNodeId n = 0; n < 15; ++n)
+        CHECK(reference->RunNode(n, &error));
+    for (const size_t limit : kBatchSizes) {
+        RigExecCompileOptions options;
+        options.hostOrder = true;
+        options.hostBatches = true;
+        options.maxBatchNodes = limit;
+        auto program = RigExecCompile(*desc, options, &error);
+        CHECK(program);
+        if (!program)
+            continue;
+        const size_t per = limit ? (5 + limit - 1) / limit : 1;
+        const size_t batches = RigExecProgramBatchCount(*program);
+        CHECK(batches == 3 * per);
+        auto state = RigExecRunState::Create(program);
+        for (size_t i = 0; i < 5; ++i)
+            CHECK(state->PointInput(inputs[i], &held[i]));
+        tallyCalls = 0;
+        for (size_t batch = 0; batch < batches; ++batch)
+            CHECK(state->RunBatch(batch, nullptr, &error));
+        CHECK(tallyCalls.load() == 2 * per);
+        for (size_t i = 0; i < 5; ++i) {
+            CHECK(Same(valueOf(*program, *state, first[i], TallyOut()),
+                       valueOf(*single, *reference, first[i], TallyOut())));
+            CHECK(Same(valueOf(*program, *state, second[i], CheckOut()),
+                       valueOf(*single, *reference, second[i], CheckOut())));
+            CHECK(Same(valueOf(*program, *state, third[i], TallyOut()),
+                       valueOf(*single, *reference, third[i], TallyOut())));
+        }
+        std::vector<RigExecNodeId> nodes;
+        CHECK(RigExecProgramBatchAt(*program, 0, &nodes) && !nodes.empty());
+        if (nodes.empty())
+            continue;
+        const Vec3 before = valueOf(*program, *state, nodes[0], TallyOut());
+        held[nodes[0]].x += 10.0f;
+        std::vector<char> mask(nodes.size(), 1);
+        mask[0] = 0;
+        CHECK(state->RunBatch(0, mask.data(), &error));
+        CHECK(Same(valueOf(*program, *state, nodes[0], TallyOut()), before));
+        held[nodes[0]].x -= 10.0f;
+        held[4].x = -1.0f;
+        RigExecNodeId failedNode = kRigExecInvalidIndex;
+        bool failedRun = false;
+        for (size_t batch = 0; batch < batches && !failedRun; ++batch)
+            failedRun = !state->RunBatch(batch, nullptr, &error, &failedNode);
+        CHECK(failedRun && failedNode == second[4] &&
+              Contains(error, "negative x -1"));
+        held[4].x = 4.25f;
+        CHECK(!state->Evaluate(&error));
+        CHECK(Contains(error, "host's schedule"));
+    }
+}
+
 // A host-ordered program run in a host's schedule: each chain's head, then
 // each segment group by group, in segment order, gives the evaluator's
 // bits for any grouping, reading inputs in place; values are numbered for
@@ -3989,6 +4089,7 @@ RunTests()
     TestValidateAndErrors();
     TestValidateFailureInvalidatesOutputs();
     TestHostSchedule();
+    TestHostBatches();
     TestFrameView();
     TestFourPayloadLists();
     TestNestedRun();

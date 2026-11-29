@@ -134,6 +134,13 @@ RigExecRunState::RunNode(RigExecNodeId node, std::string *error)
 }
 
 bool
+RigExecRunState::RunBatch(size_t batch, const char *active, std::string *error,
+                          RigExecNodeId *failed)
+{
+    return _data->run.RunBatch(batch, active, error, failed);
+}
+
+bool
 RigExecRunState::LendWindow(RigExecNodeId node, const RigExecWindowRun &lent,
                             std::string *error)
 {
@@ -307,6 +314,24 @@ RigExecProgramNodeAt(const RigExecProgram &program, size_t node,
         desc->lists[list->port - n.firstPort].assign(
             program.listSlots.begin() + list->firstSlot,
             program.listSlots.begin() + list->firstSlot + list->count);
+    return true;
+}
+
+size_t
+RigExecProgramBatchCount(const RigExecProgram &program)
+{
+    return program.batches.size();
+}
+
+bool
+RigExecProgramBatchAt(const RigExecProgram &program, size_t batch,
+                      std::vector<RigExecNodeId> *nodes)
+{
+    if (batch >= program.batches.size() || !nodes)
+        return false;
+    const RigExecProgramBatch &b = program.batches[batch];
+    nodes->assign(program.batchNodes.begin() + b.firstNode,
+                  program.batchNodes.begin() + b.firstNode + b.nodeCount);
     return true;
 }
 
