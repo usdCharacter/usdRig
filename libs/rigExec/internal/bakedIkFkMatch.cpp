@@ -5,6 +5,7 @@
 // the program's tables into it and writes its answers back.
 
 #include "rigExecSchema/schemaNames.h"
+#include "rigExec/internal/bakedKeyTable.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/frameExtraction.h"
 #include "rigExec/api/rigEvaluator.h"
@@ -73,37 +74,37 @@ RigExecBakedPresentIkFkMatches(const RigExecBakedProgramImpl &B,
         }
         if (!c.matchShownMask)
             continue;
-        // Each shown control, and every control under it carried by its
-        // revision.
         GfMatrix4d delta[5];
         bool deltaOk[5] = {false, false, false, false, false};
         for (size_t k = 0; k < 5; ++k) {
             if (!(c.matchShownMask & (1u << k)))
                 continue;
-            const auto found =
-                pose->controlFrames.find(B.paths[size_t(c.sources[5 + k])]);
-            if (found == pose->controlFrames.end())
+            RigExecPointFrame *found = RigExecServedAccess::Host(
+                pose->served, RigExecFrameDomain::ControlFrame,
+                B.paths[size_t(c.sources[5 + k])]);
+            if (!found)
                 continue;
             GfMatrix4d before, after;
             deltaOk[k] = RigExecPointsToMatrix(RigExecIdentityLandmarks(),
-                                               found->second.points, &before) &&
+                                               found->points, &before) &&
                          RigExecPointsToMatrix(RigExecIdentityLandmarks(),
                                                c.matchShown[k].points, &after);
             if (deltaOk[k])
                 delta[k] = before.GetInverse() * after;
-            found->second = c.matchShown[k];
+            *found = c.matchShown[k];
         }
         for (const auto &[slot, rides] : c.matchRiders) {
             if (!deltaOk[size_t(rides)])
                 continue;
-            const auto found = pose->controlFrames.find(B.paths[size_t(slot)]);
-            if (found == pose->controlFrames.end())
+            RigExecPointFrame *found = RigExecServedAccess::Host(
+                pose->served, RigExecFrameDomain::ControlFrame,
+                B.paths[size_t(slot)]);
+            if (!found)
                 continue;
             GfMatrix4d frame;
-            if (RigExecPointsToMatrix(RigExecIdentityLandmarks(),
-                                      found->second.points, &frame)) {
-                found->second =
-                    RigExecFrameFromMatrix(frame * delta[size_t(rides)]);
+            if (RigExecPointsToMatrix(RigExecIdentityLandmarks(), found->points,
+                                      &frame)) {
+                *found = RigExecFrameFromMatrix(frame * delta[size_t(rides)]);
             }
         }
     }

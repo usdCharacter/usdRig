@@ -9,6 +9,7 @@
 #include "rigExec/api/compile.h"
 #include "rigExec/api/evaluator.h"
 #include "rigExec/api/frozenContext.h"
+#include "rigExec/api/poseFrameReader.h"
 #include "rigExec/api/programView.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecSchema/schemaTokens.h"
@@ -243,7 +244,9 @@ TestSeal()
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(1.0));
     CHECK(pose.valid);
     CHECK(pose.diagnostics.empty());
-    CHECK(pose.controlFrames.count(SdfPath("/View/Rig/Joint")) > 0);
+    RigExecPointFrame joint;
+    CHECK(RigExecPoseFrameReader(pose).FindPointFrame(
+        RigExecFrameDomain::ControlFrame, SdfPath("/View/Rig/Joint"), &joint));
     const auto dialed =
         pose.movedProperties.find(SdfPath("/View/Channels.dial"));
     const bool dialedFound = dialed != pose.movedProperties.end();

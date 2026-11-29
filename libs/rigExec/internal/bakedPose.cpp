@@ -9,6 +9,7 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/bakedSlotDomains.h"
 #include "rigExec/internal/bakedExecCrossCheckRows.h"
+#include "rigExec/internal/bakedKeyTable.h"
 #include "bakedProgramImpl.h"
 #include "bakedExecCrossCheckRows.h"
 #include "poseEvalHost.h"
@@ -4817,7 +4818,6 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
         pose->jointFramesBase.reserve(B.jointPublishOrder.size());
         pose->jointFramesFinal.reserve(B.jointPublishOrder.size());
         pose->jointMatricesFinal.reserve(B.jointPublishOrder.size());
-        pose->controlFrames.reserve(B.controlPublishOrder.size());
         for (const int index : B.jointPublishOrder) {
             const size_t k = size_t(index);
             const int slot = B.jointSlots[k];
@@ -4836,18 +4836,11 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
                                     B.finalMatrix[size_t(slot)]);
             }
         }
-        // Most controls are animator inputs and publish their base frame; a
-        // control a constraint names publishes the revised one. Both are the
-        // LAST version of the same slot here, because the walk wrote the
-        // revision into a version of it.
-        for (const int index : B.controlPublishOrder) {
-            const size_t k = size_t(index);
-            RigExecBakedEmplace(
-                &pose->controlFrames, B.controlPathsAscending,
-                B.controlPaths[k],
-                B.fin[size_t(B.finLast[size_t(B.controlSlots[k])])]);
+        std::string why;
+        if (!RigExecServedAccess::Serve(B, &pose->served, &why)) {
+            pose->diagnostics.push_back("published frames: " + why);
+            return false;
         }
-        // IK/FK matches: their values, and the half they present.
         RigExecBakedPresentIkFkMatches(B, pose);
         RigExecBakedPresentSpaceMatches(B, pose);
     }

@@ -1,3 +1,4 @@
+#include "rigExec/api/poseFrameReader.h"
 #include "rigExec/api/rigEvaluator.h"
 #ifdef RIGEXEC_EXPLICIT_SCENE_REGISTRATION
 #include "rigExecScene/registerScene.h"
@@ -72,9 +73,11 @@ def RigExecRoot "Rig"
     const auto pose = evaluator.Evaluate(UsdTimeCode::Default());
     if (!pose.valid)
         return Fail("Linked scene library did not evaluate", pose.diagnostics);
-    const auto control = pose.controlFrames.find(SdfPath("/Rig/Input"));
-    if (control == pose.controlFrames.end() ||
-        control->second.points[0][0] != 3.0)
+    RigExecPointFrame control;
+    if (!RigExecPoseFrameReader(pose).FindPointFrame(
+            RigExecFrameDomain::ControlFrame, SdfPath("/Rig/Input"),
+            &control) ||
+        control.points[0][0] != 3.0)
         return Fail("Scene evaluation lost the authored control input");
 #else
     if (compiled || !HasMissingScene(errors))

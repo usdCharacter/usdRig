@@ -53,6 +53,11 @@ private:
         return entries(index);
     }
 
+    bool _Served(RigExecFrameDomain domain) const
+    {
+        return _pose && _pose->served.Serves(domain);
+    }
+
     const VtValue &_Moved(size_t index) const
     {
         return _Entry(_domains.movedProperties,
@@ -130,6 +135,8 @@ public:
 
     size_t GetCount(RigExecFrameDomain domain) const override
     {
+        if (_Served(domain))
+            return _pose->served.Count(domain);
         return _Visit(domain,
                       [](const auto &entries) { return entries.size(); });
     }
@@ -137,6 +144,8 @@ public:
     const SdfPath &GetPath(RigExecFrameDomain domain,
                            size_t index) const override
     {
+        if (_Served(domain))
+            return _pose->served.Path(domain, index);
         return _Visit(domain, [&](const auto &map) -> const SdfPath & {
             return _Entry(map, domain, index).first;
         });
@@ -145,6 +154,8 @@ public:
     bool FindIndex(RigExecFrameDomain domain, const SdfPath &path,
                    size_t *index) const override
     {
+        if (_Served(domain))
+            return _pose->served.Find(domain, path, index);
         return _Visit(domain, [&](const auto &entries) {
             const auto found = entries.find(path);
             if (found == entries.end())
@@ -157,6 +168,8 @@ public:
     RigExecPointFrame GetPointFrame(RigExecFrameDomain domain,
                                     size_t index) const override
     {
+        if (_Served(domain))
+            return _pose->served.PointFrame(domain, index);
         switch (domain) {
         case RigExecFrameDomain::JointFrameBase:
             return _Entry(_domains.jointFramesBase, domain, index).second;

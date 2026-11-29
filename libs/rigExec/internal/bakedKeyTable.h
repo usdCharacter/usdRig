@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 PXR_NAMESPACE_USING_DIRECTIVE
@@ -17,6 +18,7 @@ PXR_NAMESPACE_USING_DIRECTIVE
 namespace rigExec {
 
 struct RigExecBakedProgramImpl;
+class RigExecServedFrames;
 
 struct RigExecBakedPublishedKey {
     SdfPath path;
@@ -32,6 +34,10 @@ struct RigExecBakedPublishedKey {
 struct RigExecBakedKeyTable {
     std::array<std::vector<RigExecBakedPublishedKey>, RigExecFrameDomainCount>
         domains;
+    std::array<char, RigExecFrameDomainCount> served{};
+    std::array<std::vector<uint32_t>, RigExecFrameDomainCount> at;
+    std::vector<RigExecOutputId> servedOutputs;
+    std::vector<uint32_t> hostVersions;
 
     const std::vector<RigExecBakedPublishedKey> &
     Keys(RigExecFrameDomain domain) const
@@ -44,6 +50,14 @@ struct RigExecBakedKeyTable {
 
 std::shared_ptr<const RigExecBakedKeyTable>
 RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &program);
+
+struct RigExecServedAccess {
+    static bool Serve(const RigExecBakedProgramImpl &program,
+                      RigExecServedFrames *served, std::string *error);
+    static RigExecPointFrame *Host(RigExecServedFrames &served,
+                                   RigExecFrameDomain domain,
+                                   const SdfPath &path);
+};
 
 } // namespace rigExec
 

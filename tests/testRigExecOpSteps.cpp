@@ -2284,6 +2284,35 @@ TestKeyTable(const std::string &root)
                     CHECK(same);
                 }
             }
+            size_t served = 0;
+            for (size_t k = 0; k < B.controlPaths.size(); ++k) {
+                const RigExecBakedPublishedKey *key =
+                    table.Find(D::ControlFrame, B.controlPaths[k]);
+                RigExecPointFrame got;
+                CHECK(key && frame.FindPointFrame(D::ControlFrame,
+                                                  B.controlPaths[k], &got));
+                if (!key || key->HostValue())
+                    continue;
+                ++served;
+                const RigExecPointFrame &want =
+                    B.fin[B.finLast[size_t(B.controlSlots[k])]];
+                bool same = got.flags == want.flags;
+                for (size_t p = 0; p < 4; ++p)
+                    same = same && std::memcmp(got.points[p].data(),
+                                               want.points[p].data(),
+                                               3 * sizeof(double)) == 0;
+                if (!same)
+                    std::printf("FAIL %s t=%g: served control %s differs\n",
+                                file, t, B.controlPaths[k].GetText());
+                CHECK(same);
+            }
+            CHECK(pose.controlFrames.empty() &&
+                  frame.GetCount(D::ControlFrame) == B.controlPaths.size());
+            if (t == 1.0)
+                std::printf("controls %s: %zu, %zu from op outputs, %zu "
+                            "outputs viewed\n",
+                            file, B.controlPaths.size(), served,
+                            table.servedOutputs.size());
         }
         std::printf("key table %s: %zu published, %zu from op outputs\n", file,
                     published, mapped);

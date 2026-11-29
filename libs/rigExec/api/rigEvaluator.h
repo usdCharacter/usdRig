@@ -5,6 +5,7 @@
 
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/api/frameReader.h"
+#include "rigExec/api/frameView.h"
 #include "rigExec/internal/liveOperationGraph.h"
 #include "rigExec/internal/moverGraphCaches.h"
 #include "rigExec/internal/moverGraphTypes.h"
@@ -168,6 +169,25 @@ struct RigExecFrameDomains {
     RigExecFrameEntries<GfMatrix4d> weightFrames;
 };
 
+struct RigExecBakedKeyTable;
+
+class RigExecServedFrames {
+public:
+    bool Serves(RigExecFrameDomain domain) const;
+    size_t Count(RigExecFrameDomain domain) const;
+    const SdfPath &Path(RigExecFrameDomain domain, size_t index) const;
+    bool Find(RigExecFrameDomain domain, const SdfPath &path,
+              size_t *index) const;
+    RigExecPointFrame PointFrame(RigExecFrameDomain domain, size_t index) const;
+
+private:
+    friend struct RigExecServedAccess;
+
+    std::shared_ptr<const RigExecBakedKeyTable> _table;
+    RigExecFrameView _view;
+    std::vector<RigExecPointFrame> _host;
+};
+
 /// One evaluated generation of a rig.
 struct RigExecRigPose : RigExecFrameDomains {
     UsdTimeCode time = UsdTimeCode::Default();
@@ -192,6 +212,8 @@ struct RigExecRigPose : RigExecFrameDomains {
 
     /// Operation bodies actually executed by the common graph this generation.
     size_t executedOpCount = 0;
+
+    RigExecServedFrames served;
 };
 
 /// One provider, as the pose walk currently holds it: the frame it was

@@ -1,7 +1,10 @@
 #include "rigExec/internal/bakedKeyTable.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/poseEvalHost.h"
+#include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/program/program.h"
 #include "rigExecEvalCore/opSteps.h"
+#include "rigExecRigTypes/rigTypes.h"
 #include "rigExecSchema/schemaNames.h"
 
 #include "pxr/base/tf/staticTokens.h"
@@ -165,6 +168,55 @@ ClaimOutputs(const RigExecBakedProgramImpl &B, std::vector<Producer> *fin,
     }
 }
 
+void
+Serve(const RigExecBakedProgramImpl &B, D domain,
+      const std::vector<SdfPath> &paths, const std::vector<int> &slots,
+      RigExecBakedKeyTable *table)
+{
+    const std::vector<RigExecBakedPublishedKey> &keys = table->Keys(domain);
+    std::vector<uint32_t> versions(keys.size(), kRigExecInvalidIndex);
+    for (size_t k = 0; k < paths.size() && k < slots.size(); ++k) {
+        const RigExecBakedPublishedKey *key = table->Find(domain, paths[k]);
+        if (key && size_t(slots[k]) < B.finLast.size())
+            versions[size_t(key - keys.data())] =
+                uint32_t(B.finLast[size_t(slots[k])]);
+    }
+    std::vector<uint32_t> &at = table->at[size_t(domain)];
+    at.assign(keys.size(), kRigExecInvalidIndex);
+    for (size_t i = 0; i < keys.size(); ++i) {
+        if (!keys[i].HostValue())
+            continue;
+        if (versions[i] == kRigExecInvalidIndex)
+            return;
+        at[i] = uint32_t(table->hostVersions.size());
+        table->hostVersions.push_back(versions[i]);
+    }
+    std::vector<RigExecOutputId> outputs = table->servedOutputs;
+    for (const RigExecBakedPublishedKey &key : keys)
+        if (!key.HostValue())
+            outputs.push_back(RigExecOutputId{key.output});
+    std::sort(
+        outputs.begin(), outputs.end(),
+        [](RigExecOutputId a, RigExecOutputId b) { return a.index < b.index; });
+    outputs.erase(std::unique(outputs.begin(), outputs.end(),
+                              [](RigExecOutputId a, RigExecOutputId b) {
+                                  return a.index == b.index;
+                              }),
+                  outputs.end());
+    table->servedOutputs = std::move(outputs);
+    for (size_t i = 0; i < keys.size(); ++i) {
+        if (keys[i].HostValue())
+            continue;
+        const auto found = std::lower_bound(
+            table->servedOutputs.begin(), table->servedOutputs.end(),
+            keys[i].output, [](RigExecOutputId id, uint32_t index) {
+                return id.index < index;
+            });
+        at[i] = uint32_t(found - table->servedOutputs.begin());
+    }
+    table->served[size_t(domain)] = 1;
+}
+
 } // namespace
 
 const RigExecBakedPublishedKey *
@@ -280,7 +332,96 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
         solvers.push_back(HostKey(path));
     for (auto &keys : table->domains)
         Settle(&keys);
+    Serve(B, D::ControlFrame, B.controlPaths, B.controlSlots, table.get());
     return table;
+}
+
+bool
+RigExecServedFrames::Serves(RigExecFrameDomain domain) const
+{
+    return _table && _table->served[size_t(domain)];
+}
+
+size_t
+RigExecServedFrames::Count(RigExecFrameDomain domain) const
+{
+    return _table->Keys(domain).size();
+}
+
+const SdfPath &
+RigExecServedFrames::Path(RigExecFrameDomain domain, size_t index) const
+{
+    return _table->Keys(domain)[index].path;
+}
+
+bool
+RigExecServedFrames::Find(RigExecFrameDomain domain, const SdfPath &path,
+                          size_t *index) const
+{
+    const RigExecBakedPublishedKey *key = _table->Find(domain, path);
+    if (!key)
+        return false;
+    *index = size_t(key - _table->Keys(domain).data());
+    return true;
+}
+
+RigExecPointFrame
+RigExecServedFrames::PointFrame(RigExecFrameDomain domain, size_t index) const
+{
+    const RigExecBakedPublishedKey &key = _table->Keys(domain)[index];
+    const uint32_t at = _table->at[size_t(domain)][index];
+    if (key.HostValue())
+        return _host[at];
+    const void *value = _view.DataAt(at);
+    const rigExecRig::PointFrame &frame =
+        key.element == kRigExecInvalidIndex
+            ? *static_cast<const rigExecRig::PointFrame *>(value)
+            : (*static_cast<
+                  const rigExecStd::RigExecArray<rigExecRig::PointFrame> *>(
+                  value))[key.element];
+    std::array<GfVec3d, 4> points;
+    for (size_t i = 0; i < 4; ++i)
+        points[i] =
+            GfVec3d(frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+    return BakedPoseMath::MakeFrame(points, frame.flags);
+}
+
+bool
+RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
+                           RigExecServedFrames *served, std::string *error)
+{
+    served->_table = B.epilogue.keys;
+    served->_view.Reset();
+    served->_host.clear();
+    if (!served->_table)
+        return true;
+    const RigExecBakedKeyTable &table = *served->_table;
+    served->_host.reserve(table.hostVersions.size());
+    for (const uint32_t version : table.hostVersions)
+        served->_host.push_back(B.fin[version]);
+    if (table.servedOutputs.empty())
+        return true;
+    if (!B.opState || !B.opState->run) {
+        if (error)
+            *error = "no op run to view published frames from";
+        return false;
+    }
+    served->_view = B.opState->run->ViewOutputs(
+        table.servedOutputs.data(), table.servedOutputs.size(), error);
+    return bool(served->_view);
+}
+
+RigExecPointFrame *
+RigExecServedAccess::Host(RigExecServedFrames &served,
+                          RigExecFrameDomain domain, const SdfPath &path)
+{
+    if (!served.Serves(domain))
+        return nullptr;
+    size_t index = 0;
+    if (!served.Find(domain, path, &index) ||
+        !served._table->Keys(domain)[index].HostValue())
+        return nullptr;
+    return &served._host[served._table->at[size_t(domain)][index]];
 }
 
 } // namespace rigExec
