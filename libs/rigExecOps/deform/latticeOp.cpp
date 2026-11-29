@@ -428,17 +428,55 @@ Values(const void *payload, rigExec::RigExecFieldValues &out)
     SetFlag(out, kWhole, p.whole);
 }
 
+namespace names = rigExec::SchemaAttrText;
+using authoring::Authored;
+
+const int32_t kDivisionsFallback[] = {2, 2, 2};
+const float kOriginFallback[] = {-0.5f, -0.5f, -0.5f};
+const float kSpacingFallback[] = {1.0f, 1.0f, 1.0f};
+const float kStrengthFallback = 1.0f;
+const RigExecArray<float> kNoMask;
+const uint8_t kLegacy = 0;
+const int32_t kLocalSpace = 0;
+const Mat4d kIdentity = Mat4d(1.0);
+const char *const kEvaluations[] = {"legacy", "regularGrid"};
+const char *const kPointSpaces[] = {"local", "common"};
+
+const rigExec::RigExecPropertyInfo kDivisionsProperty =
+    authoring::Tuple(names::rigExecDivisions, kDivisionsFallback, "int3", 3);
+const rigExec::RigExecPropertyInfo kEvaluationProperty =
+    authoring::Tokens(names::rigExecEvaluation, &kLegacy, kEvaluations);
+const rigExec::RigExecPropertyInfo kOriginProperty =
+    authoring::Tuple(names::rigExecOrigin, kOriginFallback, "float3", 3);
+const rigExec::RigExecPropertyInfo kSpacingProperty =
+    authoring::Tuple(names::rigExecSpacing, kSpacingFallback, "float3", 3);
+const rigExec::RigExecPropertyInfo kStrengthProperty =
+    authoring::Property(names::rigExecStrength, &kStrengthFallback);
+const rigExec::RigExecPropertyInfo kMaskProperty =
+    authoring::Property(names::rigExecMask, &kNoMask);
+const rigExec::RigExecPropertyInfo kCageProperty =
+    authoring::Relationship(names::rigExecCage);
+const rigExec::RigExecPropertyInfo kPointSpaceProperty =
+    authoring::Tokens(names::rigExecPointSpace, &kLocalSpace, kPointSpaces);
+const rigExec::RigExecPropertyInfo kCageMatrixProperty =
+    authoring::Property(names::rigExecCageMatrix, &kIdentity);
+const rigExec::RigExecPropertyInfo kTargetMatrixProperty =
+    authoring::Property(names::rigExecTargetMatrix, &kIdentity);
+
 const rigExec::RigExecFieldDesc kFields[] = {
-    Fixed(Value("divisions", rigExecStd::IntType()), 3),
-    Flag("regularGrid"),
+    Authored(Fixed(Value("divisions", rigExecStd::IntType()), 3),
+             kDivisionsProperty),
+    Authored(Flag("regularGrid"), kEvaluationProperty),
     Fixed(
         Enum("interpolation", rigExec::RigExecLatticeInterpolation::CatmullRom),
         3),
-    Fixed(Value("origin", rigExecStd::FloatType()), 3),
-    Fixed(Value("spacing", rigExecStd::FloatType()), 3),
-    Value("strength", rigExecStd::FloatType()),
+    Authored(Fixed(Value("origin", rigExecStd::FloatType()), 3),
+             kOriginProperty),
+    Authored(Fixed(Value("spacing", rigExecStd::FloatType()), 3),
+             kSpacingProperty),
+    Authored(Value("strength", rigExecStd::FloatType()), kStrengthProperty),
     Count("maskCount"),
-    Items("mask", rigExecStd::FloatType(), kMaskCount),
+    Authored(Items("mask", rigExecStd::FloatType(), kMaskCount), kMaskProperty),
     Flag("whole"),
 };
 
@@ -455,9 +493,12 @@ const rigExec::RigExecPortDesc kPorts[] = {
     {&LatticePoints(), &rigExecStd::Vec3fArray(),
      kRigExecPortInput | rigExec::kRigExecPortPointwise, "points"},
     {&LatticeRestPoints(), &rigExecStd::Vec3fArray(), kOptional, "restPoints"},
-    {&LatticeRestCage(), &rigExecStd::Vec3fArray(), kOptional, "restCage"},
-    {&LatticePosedCage(), &rigExecStd::Vec3fArray(), kRigExecPortInput,
-     "posedCage"},
+    Authored(
+        {&LatticeRestCage(), &rigExecStd::Vec3fArray(), kOptional, "restCage"},
+        kCageProperty),
+    Authored({&LatticePosedCage(), &rigExecStd::Vec3fArray(), kRigExecPortInput,
+              "posedCage"},
+             kCageProperty),
     {&LatticeTargetToLattice(), &rigExecStd::Mat4dType(), kOptional,
      "targetToLattice"},
     {&LatticeLatticeToTarget(), &rigExecStd::Mat4dType(), kOptional,
@@ -482,10 +523,15 @@ const rigExec::RigExecPortDesc kPorts[] = {
     {&LatticeSpacing(), &rigExecStd::FloatArray(), kOptional, "spacing"},
     {&LatticeStrength(), &rigExecStd::FloatType(), kOptional, "strength"},
     {&LatticeMask(), &rigExecStd::FloatArray(), kOptional, "mask"},
-    {&LatticeCageMatrix(), &rigExecStd::Mat4dType(), kOptional, "cageMatrix"},
-    {&LatticeTargetMatrix(), &rigExecStd::Mat4dType(), kOptional,
-     "targetMatrix"},
-    {&LatticePointSpace(), &rigExecStd::IntType(), kOptional, "pointSpace"},
+    Authored({&LatticeCageMatrix(), &rigExecStd::Mat4dType(), kOptional,
+              "cageMatrix"},
+             kCageMatrixProperty),
+    Authored({&LatticeTargetMatrix(), &rigExecStd::Mat4dType(), kOptional,
+              "targetMatrix"},
+             kTargetMatrixProperty),
+    Authored(
+        {&LatticePointSpace(), &rigExecStd::IntType(), kOptional, "pointSpace"},
+        kPointSpaceProperty),
     {&LatticeCageFrame(), &rigExecStd::Mat4dType(), kOptional, "cageFrame"},
     {&LatticeTargetFrame(), &rigExecStd::Mat4dType(), kOptional, "targetFrame"},
 };

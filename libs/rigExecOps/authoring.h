@@ -76,6 +76,18 @@ Components(const rigExec::RigExecPropertyInfo (&components)[N])
     return info;
 }
 
+/// A Fixed payload field of \p width values authored as one tuple
+/// property of \p authoredType; \p fallback points to \p width values.
+inline rigExec::RigExecPropertyInfo
+Tuple(const char *schemaName, const void *fallback, const char *authoredType,
+      uint32_t width, const char *doc = nullptr)
+{
+    rigExec::RigExecPropertyInfo info = Property(schemaName, fallback, doc);
+    info.authoredType = authoredType;
+    info.tupleWidth = width;
+    return info;
+}
+
 inline rigExec::RigExecPropertyInfo
 WithRole(rigExec::RigExecPropertyInfo info, rigExec::RigExecPropertyRole role)
 {
