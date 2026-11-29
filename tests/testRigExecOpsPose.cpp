@@ -213,13 +213,15 @@ TestSpaceCheckpoint()
     CHECK(std::abs(expected._mtx[3][1] - 9.0) < 1e-9);
     Mat4d moving = anchor;
     std::string steadyError;
-    CHECK(opAllocationCount::SteadyFrameAllocations(
-              SpaceCheckpoint(), &p, ins, values, SpaceCheckpointOut(), 9,
-              [&](int frame) {
-                  moving = Translate(0, 2 + 0.5 * frame, 0);
-                  return &moving;
-              },
-              &steadyError) == 0);
+    CHECK(opAllocationCount::AtMost(
+        opAllocationCount::SteadyFrameAllocations(
+            SpaceCheckpoint(), &p, ins, values, SpaceCheckpointOut(), 9,
+            [&](int frame) {
+                moving = Translate(0, 2 + 0.5 * frame, 0);
+                return &moving;
+            },
+            &steadyError),
+        0));
 
     Mat4d collapsed = Math::Identity4();
     collapsed._mtx[0][0] = std::nan("");
@@ -746,8 +748,8 @@ TestHarmonicsSteady()
             return &moving;
         },
         &error);
-    CHECK(made <= 2);
-    if (made > 2)
+    CHECK(opAllocationCount::AtMost(made, 2));
+    if (!opAllocationCount::AtMost(made, 2))
         std::printf("harmonics steady frame: %zu allocations %s\n", made,
                     error.c_str());
 }

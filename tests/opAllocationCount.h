@@ -31,6 +31,20 @@ Allocate(size_t size)
     throw std::bad_alloc();
 }
 
+/// MSVC's checked iterators (_ITERATOR_DEBUG_LEVEL above 0, its Debug
+/// default) allocate a proxy for each std container built, so a count is
+/// the code's own only at level 0. \p made, a SteadyFrameAllocations
+/// result, is at most \p most, or the count is not exact and it ran.
+inline bool
+AtMost(size_t made, size_t most)
+{
+#if defined(_ITERATOR_DEBUG_LEVEL) && _ITERATOR_DEBUG_LEVEL > 0
+    return made != SIZE_MAX;
+#else
+    return made <= most;
+#endif
+}
+
 /// The allocations \p run makes.
 template <class Fn>
 size_t
