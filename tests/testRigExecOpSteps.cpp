@@ -25,6 +25,8 @@
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/setenv.h"
 #include "pxr/base/vt/array.h"
+#include "pxr/base/work/dispatcher.h"
+#include "pxr/base/work/threadLimits.h"
 #include "pxr/usd/sdf/path.h"
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/attribute.h"
@@ -38,6 +40,8 @@
 
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
+#include <functional>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -762,6 +766,236 @@ TestFailingNode()
     std::printf("failing node: %s", reported.c_str());
     CHECK(compiled && reported.find("MatrixDeform") != std::string::npos &&
           reported.find("envelope") != std::string::npos);
+    RigExecBakedProgramTesting::SetOpInjector(nullptr);
+}
+
+GfMatrix4d
+Overflowing()
+{
+    GfMatrix4d m(1.0);
+    m.SetScale(GfVec3d(1e300, 1e300, 1e300));
+    return m;
+}
+
+std::string
+MatrixMathFailure(const std::vector<std::string> &lines, size_t *count)
+{
+    std::string found;
+    *count = 0;
+    for (const std::string &line : lines) {
+        const size_t end = line.find("MatrixMath) failed");
+        if (end == std::string::npos)
+            continue;
+        ++*count;
+        found = line.substr(line.rfind("node ", end));
+    }
+    return found;
+}
+
+rigExecStd::Mat4d
+MatrixMathReference(const GfMatrix4d &in, const GfMatrix4d &value)
+{
+    using namespace rigExecOps;
+    RigExecRigDescBuilder b;
+    MathPayload math;
+    math.op = RigExecPropertyOp::Multiply;
+    const RigExecNodeId node = b.AddOp(MatrixMath(), &math);
+    const RigExecInputId inId = b.BindInput(node, MatrixIn());
+    const RigExecInputId valueId = b.BindInput(node, MatrixValue());
+    const RigExecInputId weightId = b.BindInput(node, MatrixWeight());
+    const RigExecOutputId out = b.BindOutput(node, MatrixOut());
+    std::string why;
+    auto evaluator = RigExecEvaluator::Create(RigExecCompile(*b.Build(&why)));
+    rigExecStd::Mat4d a, v, result;
+    std::memcpy(&a, in.data(), sizeof(a));
+    std::memcpy(&v, value.data(), sizeof(v));
+    const float one = 1.0f;
+    evaluator->SetInput(inId, &a);
+    evaluator->SetInput(valueId, &v);
+    evaluator->SetInput(weightId, &one);
+    std::string error;
+    if (evaluator->Evaluate(&error))
+        std::memcpy(&result, evaluator->GetOutput(out), sizeof(result));
+    else
+        std::printf("reference: %s\n", error.c_str());
+    return result;
+}
+
+void
+TestFailingBatchMember()
+{
+    using namespace rigExecOps;
+    std::vector<RigExecNodeId> nodes;
+    RigExecBakedProgramTesting::SetOpInjector(
+        [&](const RigExecBakedProgramImpl &B, RigExecBakedOpInjection *out) {
+            const int slot = SlotOf(B, kMoving);
+            if (slot < 0)
+                return false;
+            nodes.clear();
+            for (int k = 0; k < 5; ++k) {
+                MathPayload math;
+                math.op = RigExecPropertyOp::Multiply;
+                const RigExecNodeId node =
+                    out->builder->AddOp(MatrixMath(), &math);
+                nodes.push_back(node);
+                out->builder->BindInput(node, MatrixIn());
+                out->builder->BindInput(node, MatrixValue());
+                out->builder->BindInput(node, MatrixWeight());
+                out->hostInputs.push_back({node, MatrixIn().Index(),
+                                           eval::OpHostSource::BaseMatrix,
+                                           uint32_t(slot)});
+                out->constants.push_back(
+                    {node, MatrixValue().Index(),
+                     VtValue(k == 2 || k == 4 ? Overflowing() : Offset())});
+                out->constants.push_back(
+                    {node, MatrixWeight().Index(), VtValue(1.0f)});
+            }
+            return true;
+        });
+    const UsdStageRefPtr stage = MakeGatedStage(0.5f, 0.0f, 1.0);
+    UsdAttribute tx = stage->GetPrimAtPath(SdfPath(kMoving))
+                          .GetAttribute(TfToken("avars:tx"));
+    CHECK(tx);
+    tx.Set(1.0, UsdTimeCode(1.0));
+    tx.Set(1e10, UsdTimeCode(2.0));
+    tx.Set(2.0, UsdTimeCode(3.0));
+    const double kGood = 1.0, kBad = 2.0, kRecovered = 3.0;
+    const unsigned restore = WorkGetConcurrencyLimit();
+    std::string expected;
+    for (const unsigned cap : {1u, 3u, 64u})
+        for (const bool parallel : {false, true}) {
+            const std::string what = "cap " + std::to_string(cap) +
+                                     (parallel ? " parallel" : " serial");
+            TfSetenv("RIGEXEC_BAKED_BATCH_NODES", std::to_string(cap));
+            WorkSetConcurrencyLimit(parallel ? WorkGetPhysicalConcurrencyLimit()
+                                             : 1);
+            RigExecRigEvaluator evaluator(stage, SdfPath(kRig));
+            std::vector<std::string> errors;
+            const bool compiled = evaluator.Compile(&errors);
+            CHECK(compiled && nodes.size() == 5);
+            if (!compiled || nodes.size() != 5)
+                break;
+            const RigExecRigPose good = evaluator.Evaluate(UsdTimeCode(kGood));
+            size_t count = 0;
+            CHECK(good.valid);
+            CHECK(MatrixMathFailure(good.diagnostics, &count).empty());
+            CHECK(evaluator.GetBakedProgram());
+            if (!evaluator.GetBakedProgram())
+                break;
+            const RigExecBakedProgramImpl &B =
+                RigExecBakedProgramAccess::StepGraph(
+                    *evaluator.GetBakedProgram());
+            std::vector<int> stepOf(nodes.size(), -1);
+            for (size_t i = 0; i < B.steps.size(); ++i)
+                for (size_t k = 0; k < nodes.size(); ++k)
+                    if (B.steps[i].kind == RigExecBakedStepKind::OpNode &&
+                        B.steps[i].object == int(nodes[k]))
+                        stepOf[k] = int(i);
+            size_t largest = 0;
+            for (const RigExecOpCluster &cluster : B.opGraph.clusters) {
+                if (!cluster.batch)
+                    continue;
+                size_t ours = 0;
+                for (const uint32_t c : cluster.members)
+                    ours += std::find(stepOf.begin(), stepOf.end(),
+                                      int(B.opGraph.ops[c].originalIndex)) !=
+                            stepOf.end();
+                largest = std::max(largest, ours);
+            }
+            CHECK(largest == (cap == 1 ? 0 : cap == 3 ? 3 : 5));
+            const auto output = [&](size_t k) {
+                RigExecValueRef ref;
+                ref.value = B.opProgram->layout.nodes[nodes[k]]
+                                .values[MatrixOut().Index()];
+                rigExecStd::Mat4d m;
+                std::memcpy(&m, B.opState->run->GetValue(ref), sizeof(m));
+                return m;
+            };
+            const auto same = [](const rigExecStd::Mat4d &a,
+                                 const rigExecStd::Mat4d &b) {
+                return std::memcmp(&a, &b, sizeof(a)) == 0;
+            };
+
+            const RigExecRigPose bad = evaluator.Evaluate(UsdTimeCode(kBad));
+            CHECK(!bad.valid);
+            const std::string native =
+                MatrixMathFailure(bad.diagnostics, &count);
+            CHECK(count == 1);
+            const std::string lowest = "node " + std::to_string(nodes[2]) + " ";
+            CHECK(native.rfind(lowest, 0) == 0 &&
+                  native.find("non-finite") != std::string::npos);
+            if (expected.empty())
+                expected = native;
+            if (native != expected)
+                std::printf("FAIL %s native: %s\n", what.c_str(),
+                            native.c_str());
+            CHECK(native == expected);
+            const GfMatrix4d in = B.baseMatrix[size_t(SlotOf(B, kMoving))];
+            for (size_t k = 0; k < 2; ++k) {
+                CHECK(stepOf[k] >= 0 &&
+                      size_t(stepOf[k]) < B.opExecution.ran.size() &&
+                      B.opExecution.ran[size_t(stepOf[k])]);
+                CHECK(same(output(k), MatrixMathReference(in, Offset())));
+            }
+            CHECK(B.steps[size_t(stepOf[2])].diagnostics.size() == 1);
+
+            const RigExecRigPose recovered =
+                evaluator.Evaluate(UsdTimeCode(kRecovered));
+            CHECK(recovered.valid);
+            CHECK(MatrixMathFailure(recovered.diagnostics, &count).empty());
+            const GfMatrix4d moved = B.baseMatrix[size_t(SlotOf(B, kMoving))];
+            for (size_t k = 0; k < nodes.size(); ++k)
+                CHECK(same(output(k),
+                           MatrixMathReference(moved, k == 2 || k == 4
+                                                          ? Overflowing()
+                                                          : Offset())));
+
+            CHECK(Frozen(evaluator, UsdTimeCode(kGood)).valid);
+            const RigExecRigPose frozenBad =
+                Frozen(evaluator, UsdTimeCode(kBad));
+            CHECK(!frozenBad.valid);
+            const std::string frozen =
+                MatrixMathFailure(frozenBad.diagnostics, &count);
+            if (frozen != expected)
+                std::printf("FAIL %s frozen: %s\n", what.c_str(),
+                            frozen.c_str());
+            CHECK(count == 1 && frozen == expected);
+            CHECK(Frozen(evaluator, UsdTimeCode(kRecovered)).valid);
+
+            std::vector<uint8_t> bytes;
+            std::string error;
+            RigExecTestPlayer player;
+            const bool opened =
+                RigExecTestBakeAt(evaluator, kGood, &bytes, &error) &&
+                player.Open(bytes, stage, &error);
+            if (!opened)
+                std::printf("%s bake or open: %s\n", what.c_str(),
+                            error.c_str());
+            CHECK(opened);
+            if (!opened)
+                continue;
+            WorkDispatcher dispatcher;
+            if (parallel)
+                player->SetTaskDispatch(
+                    [&](std::function<void()> task) {
+                        dispatcher.Run(std::move(task));
+                    },
+                    [&] { dispatcher.Wait(); });
+            CHECK(player.Play(kGood, &error));
+            CHECK(!player.Play(kBad, &error));
+            const std::string runtime =
+                MatrixMathFailure(player.Reader().GetDiagnostics(), &count);
+            if (runtime != expected)
+                std::printf("FAIL %s runtime: %s (%s)\n", what.c_str(),
+                            runtime.c_str(), error.c_str());
+            CHECK(count == 1 && runtime == expected);
+            CHECK(player.Play(kRecovered, &error));
+            CHECK(MatrixMathFailure(player.Reader().GetDiagnostics(), &count)
+                      .empty());
+        }
+    std::printf("failing batch member: %s\n", expected.c_str());
+    WorkSetConcurrencyLimit(restore);
+    TfUnsetenv("RIGEXEC_BAKED_BATCH_NODES");
     RigExecBakedProgramTesting::SetOpInjector(nullptr);
 }
 
@@ -1967,6 +2201,7 @@ main(int argc, char **argv)
     TestInjectedChain();
     TestRuntime(writeTo);
     TestFailingNode();
+    TestFailingBatchMember();
     TestHostLookupsAndGroupOutputs();
     TestHaloVersionsAndLists();
     TestInjectedHalo();
