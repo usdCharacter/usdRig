@@ -1138,7 +1138,7 @@ RigExecBakedStoreVolumePlacement(RigExecBakedProgramImpl &B,
 
 void
 RigExecBakedPublishVolumePlacements(const RigExecBakedProgramImpl &program,
-                                    std::map<SdfPath, GfMatrix4d> *frames)
+                                    RigExecFrameEntries<GfMatrix4d> *frames)
 {
     frames->clear();
     const std::vector<char> &slots = program.placedVolumes;

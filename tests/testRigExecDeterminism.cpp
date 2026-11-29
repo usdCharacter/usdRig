@@ -90,7 +90,7 @@ FindRig(const UsdStageRefPtr &stage)
     return SdfPath();
 }
 
-using Frames = std::vector<std::map<SdfPath, VtValue>>;
+using Frames = std::vector<RigExecFrameEntries<VtValue>>;
 
 bool
 Run(const UsdStageRefPtr &stage, const SdfPath &rig,

@@ -1362,7 +1362,7 @@ RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
     entry->lastUse.store(_clock.fetch_add(1, std::memory_order_relaxed),
                          std::memory_order_relaxed);
     // Any entry this call displaces is moved here and destroyed only after
-    // the shard lock closes: a biped pose is hundreds of KB of maps, and the
+    // the shard lock closes: a biped pose is hundreds of KB, and the
     // lock rule keeps that teardown off the critical section.
     std::shared_ptr<_Entry> retired;
     {

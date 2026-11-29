@@ -13,8 +13,11 @@
 #include "pxr/usd/sdf/path.h"
 #include "pxr/usd/usd/timeCode.h"
 
+#include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -41,6 +44,177 @@ enum class RigExecFrameDomain {
 };
 
 inline constexpr size_t RigExecFrameDomainCount = 11;
+
+/// One keyed domain of a generation: entries ascending by path, one per
+/// path, in one contiguous block. Reads follow std::map's, so a domain
+/// enumerates in the order a std::map<SdfPath, T> would. Writes keep the
+/// order; appending past the last path costs no search.
+template <class T> class RigExecFrameEntries {
+public:
+    using key_type = SdfPath;
+    using mapped_type = T;
+    using value_type = std::pair<SdfPath, T>;
+    using size_type = size_t;
+    using iterator = typename std::vector<value_type>::iterator;
+    using const_iterator = typename std::vector<value_type>::const_iterator;
+
+    size_t size() const
+    {
+        return _entries.size();
+    }
+    bool empty() const
+    {
+        return _entries.empty();
+    }
+    iterator begin()
+    {
+        return _entries.begin();
+    }
+    iterator end()
+    {
+        return _entries.end();
+    }
+    const_iterator begin() const
+    {
+        return _entries.begin();
+    }
+    const_iterator end() const
+    {
+        return _entries.end();
+    }
+    const_iterator cbegin() const
+    {
+        return _entries.cbegin();
+    }
+    const_iterator cend() const
+    {
+        return _entries.cend();
+    }
+    const value_type &operator()(size_t index) const
+    {
+        return _entries[index];
+    }
+
+    const_iterator find(const SdfPath &path) const
+    {
+        const const_iterator at = _LowerBound(path);
+        return at != _entries.end() && at->first == path ? at : _entries.end();
+    }
+    iterator find(const SdfPath &path)
+    {
+        const iterator at = _LowerBound(path);
+        return at != _entries.end() && at->first == path ? at : _entries.end();
+    }
+    size_t count(const SdfPath &path) const
+    {
+        return find(path) == end() ? 0 : 1;
+    }
+    /// Throws std::out_of_range, as std::map::at does, for a missing path.
+    const T &at(const SdfPath &path) const
+    {
+        const const_iterator found = find(path);
+        if (found == end())
+            throw std::out_of_range("RigExecFrameEntries::at");
+        return found->second;
+    }
+    T &at(const SdfPath &path)
+    {
+        const iterator found = find(path);
+        if (found == end())
+            throw std::out_of_range("RigExecFrameEntries::at");
+        return found->second;
+    }
+
+    T &operator[](const SdfPath &path)
+    {
+        return _Place(path).first->second;
+    }
+    template <class V>
+    std::pair<iterator, bool> emplace(const SdfPath &path, V &&value)
+    {
+        std::pair<iterator, bool> placed = _Place(path);
+        if (placed.second)
+            placed.first->second = std::forward<V>(value);
+        return placed;
+    }
+    template <class V>
+    iterator emplace_hint(const_iterator, const SdfPath &path, V &&value)
+    {
+        return emplace(path, std::forward<V>(value)).first;
+    }
+    std::pair<iterator, bool> insert(const value_type &entry)
+    {
+        return emplace(entry.first, entry.second);
+    }
+    template <class V>
+    std::pair<iterator, bool> insert_or_assign(const SdfPath &path, V &&value)
+    {
+        std::pair<iterator, bool> placed = _Place(path);
+        placed.first->second = std::forward<V>(value);
+        return placed;
+    }
+    size_t erase(const SdfPath &path)
+    {
+        const iterator found = find(path);
+        if (found == end())
+            return 0;
+        _entries.erase(found);
+        return 1;
+    }
+    iterator erase(const_iterator at)
+    {
+        return _entries.erase(at);
+    }
+    void clear()
+    {
+        _entries.clear();
+    }
+    void reserve(size_t count)
+    {
+        _entries.reserve(count);
+    }
+
+    bool operator==(const RigExecFrameEntries &other) const
+    {
+        return _entries == other._entries;
+    }
+    bool operator!=(const RigExecFrameEntries &other) const
+    {
+        return !(*this == other);
+    }
+
+private:
+    const_iterator _LowerBound(const SdfPath &path) const
+    {
+        return std::lower_bound(
+            _entries.begin(), _entries.end(), path,
+            [](const value_type &entry, const SdfPath &key) {
+                return entry.first < key;
+            });
+    }
+    iterator _LowerBound(const SdfPath &path)
+    {
+        return std::lower_bound(
+            _entries.begin(), _entries.end(), path,
+            [](const value_type &entry, const SdfPath &key) {
+                return entry.first < key;
+            });
+    }
+    /// The entry for \p path, made with a default value when absent.
+    std::pair<iterator, bool> _Place(const SdfPath &path)
+    {
+        if (_entries.empty() || _entries.back().first < path) {
+            _entries.emplace_back(path, T());
+            return {std::prev(_entries.end()), true};
+        }
+        const iterator at = _LowerBound(path);
+        if (at != _entries.end() && at->first == path)
+            return {at, false};
+        return {_entries.emplace(at, path, T()), true};
+    }
+
+    std::vector<value_type> _entries;
+};
 
 /// The type a moved property's value holds.
 enum class RigExecMovedValueKind {

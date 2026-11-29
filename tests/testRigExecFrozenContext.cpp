@@ -2273,7 +2273,7 @@ PlacedVolumeSlots(const RigExecBakedProgramImpl &B)
 }
 
 static std::set<SdfPath>
-KeysOf(const std::map<SdfPath, GfMatrix4d> &frames)
+KeysOf(const RigExecFrameEntries<GfMatrix4d> &frames)
 {
     std::set<SdfPath> keys;
     for (const auto &[path, frame] : frames) {
@@ -2299,8 +2299,8 @@ VolumePlacementsClusters(const RigExecBakedProgramImpl &B)
 // Frozen weightFrames must equal live's, keys and bits.
 static void
 CheckWeightFramesEqual(const char *what, const char *path,
-                       const std::map<SdfPath, GfMatrix4d> &live,
-                       const std::map<SdfPath, GfMatrix4d> &frozen)
+                       const RigExecFrameEntries<GfMatrix4d> &live,
+                       const RigExecFrameEntries<GfMatrix4d> &frozen)
 {
     if (frozen == live) {
         return;

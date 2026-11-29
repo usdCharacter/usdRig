@@ -169,7 +169,7 @@ _ComparePacket(const fb::RigExecWireFile &file,
 
 static bool
 _CompareWeightFrames(const std::vector<RigExecRuntimeWeightFrame> &actual,
-                     const std::map<SdfPath, GfMatrix4d> &baked, double frame)
+                     const RigExecFrameEntries<GfMatrix4d> &baked, double frame)
 {
     bool ok = true;
     if (actual.size() != baked.size()) {

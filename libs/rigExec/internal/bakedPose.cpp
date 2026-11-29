@@ -4768,6 +4768,8 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
     // between the fallback-joint lines above and the joint publication's
     // "degenerate final frame" lines below: diagnostics are compared in order,
     // so the position of this loop is part of the answer.
+    pose->providerXforms.reserve(B.xformSlots.size());
+    pose->providerBaseXforms.reserve(B.xformSlots.size());
     for (size_t k = 0; k < B.xformSlots.size(); ++k) {
         const size_t slot = size_t(B.xformSlots[k]);
         const RigExecPointFrame &frame = B.fin[size_t(B.finLast[slot])];
@@ -4791,16 +4793,9 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
 
     {
         RIGEXEC_PROFILE_SCOPE_CAT(*B.profiler, "BakedPublish", "baked");
-        // A frame publishes its keys into five ordered maps. The two
-        // passes below split that walk in half: the first decides, in the
-        // publication list's own order, which joints publish a matrix and
-        // which say why they do not -- the order those lines have always
-        // been in -- and the second fills the maps in PATH order, where
-        // every key belongs immediately past the one before it and a hint at
-        // the map's end makes the insertion one comparison.
-        // Deciding first also settles the bail: a frame that cannot publish
-        // returns before a single key is inserted, never with the maps half
-        // filled. The caller drops the pose either way.
+        // The first pass decides, in the publication list's own order, which
+        // joints publish a matrix and which say why they do not; the second
+        // fills the sorted domains in PATH order, so every key appends.
         for (size_t k = 0; k < B.jointPaths.size(); ++k) {
             const int slot = B.jointSlots[k];
             const RigExecPointFrame &finalFrame =
@@ -4819,6 +4814,10 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
             }
         }
         const bool jointsInOrder = B.jointPathsAscending;
+        pose->jointFramesBase.reserve(B.jointPublishOrder.size());
+        pose->jointFramesFinal.reserve(B.jointPublishOrder.size());
+        pose->jointMatricesFinal.reserve(B.jointPublishOrder.size());
+        pose->controlFrames.reserve(B.controlPublishOrder.size());
         for (const int index : B.jointPublishOrder) {
             const size_t k = size_t(index);
             const int slot = B.jointSlots[k];
@@ -4858,6 +4857,7 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
     // runtime toggle, rather than cached in a step: either half of the toggle
     // can move without the compiled rig moving.
     if (*B.solverGuidesEnabled) {
+        pose->solverFrames.reserve(B.solverPublishOrder.size());
         for (const int index : B.solverPublishOrder) {
             const auto &[solverPath, si] = B.solverArrays[size_t(index)];
             if (!aliveSolver[size_t(si)])
@@ -4874,6 +4874,8 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
 
     // Property-domain results, in the same map as the point chains: a
     // consumer tells them apart by the type the VtValue holds.
+    pose->movedProperties.reserve(B.propertyResults.size() +
+                                  B.poseWeightPaths.size());
     // propertyResults is itself an ordered map and movedProperties is empty
     // until here, so this walk is always ascending -- no flag to consult.
     for (const auto &[target, value] : B.propertyResults) {

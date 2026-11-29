@@ -4,6 +4,7 @@
 #define RIGEXEC_RIG_EVALUATOR_H
 
 #include "rigExec/api/bakedProgram.h"
+#include "rigExec/api/frameReader.h"
 #include "rigExec/internal/liveOperationGraph.h"
 #include "rigExec/internal/moverGraphCaches.h"
 #include "rigExec/internal/moverGraphTypes.h"
@@ -89,18 +90,15 @@ struct RigExecResolvedWeightField {
     VtFloatArray weights; ///< one per logical element
 };
 
-/// One evaluated generation of a rig.
-struct RigExecRigPose {
-    UsdTimeCode time = UsdTimeCode::Default();
-    bool valid = false;
-
+/// The keyed result domains of one evaluated generation.
+struct RigExecFrameDomains {
     /// Joint path -> frame straight from the exec solver network (base,
     /// before pose-domain movers).
-    std::map<SdfPath, RigExecPointFrame> jointFramesBase;
+    RigExecFrameEntries<RigExecPointFrame> jointFramesBase;
     /// Joint path -> frame after hierarchy-ordered pose movers (final).
-    std::map<SdfPath, RigExecPointFrame> jointFramesFinal;
+    RigExecFrameEntries<RigExecPointFrame> jointFramesFinal;
     /// Joint path -> final rest->pose affine map (target-local).
-    std::map<SdfPath, GfMatrix4d> jointMatricesFinal;
+    RigExecFrameEntries<GfMatrix4d> jointMatricesFinal;
 
     /// Control path -> posed frame, ASSET-space like the joint frames.
     ///
@@ -109,7 +107,7 @@ struct RigExecRigPose {
     /// revised frame is published instead, matching FBX's ability to
     /// constrain any transform object. Consumed by the imaging bridge to
     /// place synthesized control guides.
-    std::map<SdfPath, RigExecPointFrame> controlFrames;
+    RigExecFrameEntries<RigExecPointFrame> controlFrames;
 
     /// Transform provider -> revised ASSET-SPACE matrix for the prim.
     ///
@@ -123,7 +121,7 @@ struct RigExecRigPose {
     /// authored rest:space plus avars and carry no stage placement, so this
     /// is the space they all share; solving against a target in any other
     /// space subtracts mismatched origins.
-    std::map<SdfPath, GfMatrix4d> providerXforms;
+    RigExecFrameEntries<GfMatrix4d> providerXforms;
 
     /// Transform provider -> the ASSET-SPACE matrix the revision was
     /// computed from.
@@ -133,11 +131,11 @@ struct RigExecRigPose {
     /// notion of a prim's world transform need not equal the stage's (a
     /// native-instancing prototype resolves to prototype-common space).
     /// Keyed identically, so a lookup that finds one finds the other.
-    std::map<SdfPath, GfMatrix4d> providerBaseXforms;
+    RigExecFrameEntries<GfMatrix4d> providerBaseXforms;
 
     /// Aggregate solver path -> posed frame elements straight from the
     /// solver's computePointFrameArray (guide drawing and inspection).
-    std::map<SdfPath, std::vector<RigExecPointFrame>> solverFrames;
+    RigExecFrameEntries<std::vector<RigExecPointFrame>> solverFrames;
 
     /// Exact property path -> final computed native value, in the
     /// property's own type.
@@ -152,16 +150,12 @@ struct RigExecRigPose {
     ///
     /// movedProperties, providerXforms, jointFramesFinal are peer outputs; a
     /// rig may publish any combination of them.
-    std::map<SdfPath, VtValue> movedProperties;
+    RigExecFrameEntries<VtValue> movedProperties;
 
     /// CPU reference-kernel results for the same chains, filled only when
     /// RigExecRigEvaluator::cpuReference is set (scalar-reference
     /// parity).
-    std::map<SdfPath, VtValue> movedPropertiesCpu;
-
-    /// The rig's named op node outputs (point arrays op nodes computed), as
-    /// VtVec3fArray.
-    std::map<std::string, VtValue> opOutputs;
+    RigExecFrameEntries<VtValue> movedPropertiesCpu;
 
     /// Resolved weight field of every weight object a mover consumed this
     /// generation, keyed by the weight object's prim path.
@@ -172,7 +166,7 @@ struct RigExecRigPose {
     /// infer it from where the geometry ends up. Filled from the packets
     /// the movers already resolved, so it costs a copy and no extra
     /// evaluation.
-    std::map<SdfPath, RigExecResolvedWeightField> weightFields;
+    RigExecFrameEntries<RigExecResolvedWeightField> weightFields;
 
     /// Volumetric weight object path -> the ASSET-SPACE placement matrix
     /// this generation resolved for it, for every volume reachable in
@@ -184,7 +178,17 @@ struct RigExecRigPose {
     /// field was measured in. It is the volume's own computeMatrix result;
     /// draw with it rather than composing posed:space, rest offsets, avars and
     /// rotation order again.
-    std::map<SdfPath, GfMatrix4d> weightFrames;
+    RigExecFrameEntries<GfMatrix4d> weightFrames;
+};
+
+/// One evaluated generation of a rig.
+struct RigExecRigPose : RigExecFrameDomains {
+    UsdTimeCode time = UsdTimeCode::Default();
+    bool valid = false;
+
+    /// The rig's named op node outputs (point arrays op nodes computed), as
+    /// VtVec3fArray.
+    std::map<std::string, VtValue> opOutputs;
 
     /// Pass-through, failure, and unimplemented-operation reports
     /// (disabled/failed movers pass through with diagnostics).

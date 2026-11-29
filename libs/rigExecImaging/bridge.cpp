@@ -228,9 +228,7 @@ RigExecImagingBridge::AppendAuthoredGuides(UsdTimeCode time,
     if (!root)
         return;
     InvalidateGuideCaches();
-    // Scratch inputs for the shared drawing helpers, never a valid rig pose.
-    RigExecRigPose authored;
-    authored.time = time;
+    RigExecFrameDomains authored;
     const RigExecPointFrame identity;
     for (const UsdPrim &prim : UsdPrimRange(root)) {
         const TfToken type = prim.GetTypeName();
@@ -263,7 +261,7 @@ RigExecImagingBridge::AppendAuthoredGuides(UsdTimeCode time,
                                 _evaluator->GetCompiledRigSignature(),
                                 _evaluator->GetMoverOrder(),
                                 _interactiveOverrides, _weightOverlay);
-    const RigExecPoseFrameReader reader(authored);
+    const RigExecPoseFrameReader reader(authored, time);
     _guides->_FillGuides(call, reader, snapshot);
     _guides->_FillControlGuides(call, reader, snapshot);
     _guides->_FillVolumeGuides(call, reader, snapshot);

@@ -1707,11 +1707,11 @@ TestOverlayValueChangeDirtiesDisplayColor()
 // placement node left behind is covered by testRigExecVolumeWeights
 // TestTheOracleReadsTheProgramsPlacements. Returns the walk's last
 // weightFrames.
-static std::map<SdfPath, GfMatrix4d>
+static RigExecFrameEntries<GfMatrix4d>
 CheckBakedWeightFramesMatchTheWalk(const UsdStageRefPtr &stage,
                                    const std::string &label)
 {
-    std::map<SdfPath, GfMatrix4d> last;
+    RigExecFrameEntries<GfMatrix4d> last;
     SdfPath rigPath;
     for (const UsdPrim &prim : stage->Traverse()) {
         if (prim.GetTypeName() == TfToken("RigExecRoot")) {
@@ -1812,7 +1812,7 @@ TestUntappedVolumeSourceBakesWithTheWalksKeys(const std::string &examplesDir)
     }
     sweep.GetRelationship(TfToken("rigExec:sources")).SetTargets({outsidePath});
 
-    const std::map<SdfPath, GfMatrix4d> walkFrames =
+    const RigExecFrameEntries<GfMatrix4d> walkFrames =
         CheckBakedWeightFramesMatchTheWalk(stage, path + " (untapped source)");
     CHECK(!walkFrames.count(outsidePath));
 

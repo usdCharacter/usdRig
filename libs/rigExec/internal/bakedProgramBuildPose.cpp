@@ -263,7 +263,7 @@ RigExecBakedProgram::_BuildPublication(_BuildAttempt &build)
         }
         B.solverArrays.emplace_back(solverPath, it->second);
     }
-    // Sorted once, here, so the epilogue can fill each published map from
+    // Sorted once, here, so the epilogue can fill each published domain from
     // its end instead of searching it for every key. The lists themselves
     // are NOT in path order -- the biped's 252 joints and 74 controls both
     // arrive in binding order -- so the permutation is the whole point.

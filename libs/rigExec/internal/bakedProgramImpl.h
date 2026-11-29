@@ -12,6 +12,7 @@
 #include "rigExecScene/geometrySceneTranslation.h"
 #include "rigExec/internal/bakedClusters.h"
 #include "rigExec/api/bakedProgram.h"
+#include "rigExec/api/frameReader.h"
 #include "rigExec/internal/compiledProgram.h"
 #include "rigExecScene/autoClavicleGraph.h"
 #include "rigExec/internal/frameExtraction.h"
@@ -1834,16 +1835,14 @@ struct RigExecBakedProgramImpl {
     std::vector<int> controlSlots;
     std::vector<SdfPath> controlPaths;
     std::vector<std::pair<SdfPath, int>> solverArrays; // guide publication
-    /// The order to fill the published maps in: the publication list's
+    /// The order to fill the published domains in: the publication list's
     /// indices, sorted by path.
     ///
-    /// A frame publishes its keys into five ordered maps. Filled in path
-    /// order, each key belongs immediately past the one before it,
-    /// so a hint at the map's end makes the insertion one comparison. The
+    /// Filled in path order, each key of a sorted domain appends. The
     /// order is a PERMUTATION and not the list itself, because the lists
     /// arrive from the evaluator in binding order, which is not path order
     /// in general. Everything the walk ORDER is observable through (the degenerate
-    /// frame diagnostics) stays in the list's own order; only the map
+    /// frame diagnostics) stays in the list's own order; only the domain
     /// filling moves.
     std::vector<int> jointPublishOrder;
     std::vector<int> controlPublishOrder;
@@ -3869,8 +3868,9 @@ void RigExecBakedBuildWeightSteps(RigExecBakedProgramImpl *program);
 /// Replaces \p frames (pose.weightFrames) with one entry per placedVolumes
 /// slot, from volumePlacement: the dynamic walk's key set, for live and
 /// frozen runs alike, whichever placement steps this run's closure held.
-void RigExecBakedPublishVolumePlacements(const RigExecBakedProgramImpl &program,
-                                         std::map<SdfPath, GfMatrix4d> *frames);
+void
+RigExecBakedPublishVolumePlacements(const RigExecBakedProgramImpl &program,
+                                    RigExecFrameEntries<GfMatrix4d> *frames);
 
 // Build-only declaration sink; resolved reads are never persistent step state.
 struct RigExecBakedDependencySink {
