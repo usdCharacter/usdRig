@@ -427,7 +427,7 @@ def BuildReader(stage, prim, readFrame, time, weights, restSpace,
 
     `readFrame(path)` returns a published asset-space matrix or None.
     `restSpace(prim, time)` is the orthonormal asset-space rest frame --
-    gizmoMath.RestSpace in the panel, which replicates the evaluator's
+    gizmoFrames.RestSpace in the panel, which replicates the evaluator's
     computeRestFrame. `weights` maps pose prim paths to the published
     weight.
     """

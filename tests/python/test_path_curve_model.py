@@ -27,7 +27,8 @@ rigexec_test_env.SetupPluginTest()
 from pxr import Gf, Sdf, Usd, UsdGeom, Vt  # noqa: E402
 
 import gizmoDrag  # noqa: E402
-import gizmoMath  # noqa: E402
+import gizmoFrames  # noqa: E402
+import gizmoTargets  # noqa: E402
 import gizmoPreview  # noqa: E402
 import gizmoScreen  # noqa: E402
 import gizmoSettings  # noqa: E402
@@ -112,7 +113,7 @@ def _Stage(parent=None):
     return stage
 
 
-def _Target(stage, mode=gizmoMath.WRITE_ANIMATION, time=FRAME):
+def _Target(stage, mode=gizmoTargets.WRITE_ANIMATION, time=FRAME):
     return pathCurveModel.MakeTarget(stage, stage.GetPrimAtPath(PATH), time,
                                      mode)
 
@@ -156,7 +157,7 @@ def TestFindPathCurves():
     for path in (RIG + "/Other", "/Loose/Curve", RIG + "/Controls/Root"):
         _Check(pathCurveModel.MakeTarget(
             stage, stage.GetPrimAtPath(path), FRAME,
-            gizmoMath.WRITE_ANIMATION) is None,
+            gizmoTargets.WRITE_ANIMATION) is None,
             "%s is no path curve" % path)
 
     # Once no path mover samples it, a refresh refuses, so the controller
@@ -176,16 +177,16 @@ def TestFindPathCurves():
 
 def TestWriteMode():
     stage = _Stage()
-    _Check(_Target(stage).writer.mode == gizmoMath.WRITE_DEFAULT,
+    _Check(_Target(stage).writer.mode == gizmoTargets.WRITE_DEFAULT,
            "unkeyed points take their default under Animation")
-    _Check(_Target(stage, gizmoMath.WRITE_DEFAULT).writer.mode ==
-           gizmoMath.WRITE_DEFAULT, "and under Default")
+    _Check(_Target(stage, gizmoTargets.WRITE_DEFAULT).writer.mode ==
+           gizmoTargets.WRITE_DEFAULT, "and under Default")
     attr = stage.GetAttributeAtPath(POINTS)
     attr.Set(_Points(AUTHORED), Usd.TimeCode(1))
-    _Check(_Target(stage).writer.mode == gizmoMath.WRITE_ANIMATION,
+    _Check(_Target(stage).writer.mode == gizmoTargets.WRITE_ANIMATION,
            "keyed points take a key under Animation")
-    _Check(_Target(stage, gizmoMath.WRITE_DEFAULT).writer.mode ==
-           gizmoMath.WRITE_DEFAULT, "and their default under Default")
+    _Check(_Target(stage, gizmoTargets.WRITE_DEFAULT).writer.mode ==
+           gizmoTargets.WRITE_DEFAULT, "and their default under Default")
 
 
 def TestHandles():
@@ -312,7 +313,7 @@ def TestReleaseAuthorsTheDefault():
     _Check(attr.Get() == dragged and attr.GetNumTimeSamples() == 0,
            "as the default, no key: %s" % attr.GetTimeSamples())
     _Check(not target.writer.Warnings(), "with nothing outranking it")
-    _Check(POINTS not in gizmoMath.PreviewValues(stage),
+    _Check(POINTS not in gizmoFrames.PreviewValues(stage),
            "and no longer previewed")
     _Check(edit is not None and edit.label == "Path point 1",
            "one undo entry for the drag")
@@ -340,7 +341,7 @@ def TestKeyedPointsTakeAKey():
            "holding the dragged points")
 
     # Under Default the writer authors the default and says it is hidden.
-    target = _Target(stage, gizmoMath.WRITE_DEFAULT)
+    target = _Target(stage, gizmoTargets.WRITE_DEFAULT)
     _Drag(target, 3, (5.0, 5.0))
     target.writer.CommitToStage()
     _Check(any("outranked" in w for w in target.writer.Warnings()),
@@ -397,7 +398,7 @@ def TestPreviewCarriesThePoints():
                                     for c in p],
                "x, y, z per point: %s" % sink.samples[-1])
         gizmoPreview.End(stage=stage)
-        _Check(POINTS not in gizmoMath.PreviewValues(stage),
+        _Check(POINTS not in gizmoFrames.PreviewValues(stage),
                "the end drops the previewed points")
         # An abort drops the values; the stage still holds the authored ones.
         target.writer.Clear()
@@ -406,7 +407,7 @@ def TestPreviewCarriesThePoints():
                "an abandoned drag rereads the authored points")
     finally:
         gizmoPreview.SetSink(None)
-        gizmoMath.SetPreviewValues({})
+        gizmoFrames.SetPreviewValues({})
 
 
 def TestNoGrabMovesNothing():
@@ -434,7 +435,7 @@ def main():
         try:
             fn()
         finally:
-            gizmoMath.SetPreviewValues({})
+            gizmoFrames.SetPreviewValues({})
         print("  ok: %s" % name)
     print("PATH_CURVE_MODEL_OK (%d groups)" % len(groups))
     return 0

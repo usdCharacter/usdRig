@@ -16,7 +16,7 @@ if not any(importlib.util.find_spec(binding) for binding in ('PySide6', 'PySide2
     raise SystemExit(77)
 from pxr import Sdf, Usd
 from pxr.Usdviewq.qt import QtCore, QtWidgets, QtActionWidgets
-import gizmoMath
+import gizmoTargets
 import gizmoPreview
 import gizmoUI
 import rigExecUndo
@@ -32,7 +32,7 @@ class Sink:
     def End(self, publish=True): self.ends.append(publish); return True
 
 
-class Writer(gizmoMath.Writer):
+class Writer(gizmoTargets.Writer):
     def __init__(self, stage, mode):
         super().__init__(stage, Usd.TimeCode(1), mode)
         self.commits = []
@@ -68,11 +68,11 @@ class Controller(gizmoUI.GizmoController):
             qMainWindow=self.window, dataModel=types.SimpleNamespace(stage=stage),
             selectedPrims=[], prim=None, UpdateViewport=lambda: None)
         self.undoStack = rigExecUndo.UndoStack()
-        self._drag = self._releasedEdit = self._committing = self._target = None
+        self._gesture = self._MakeGestureModel()
+        self._target = None
         self._frame = Usd.TimeCode(1)
         self._view = self.overlay = self._rubber = None
         self._releaseHover = None
-        self._marqueeAt = None
         self._controlPicking = None; self._viewDestroyed = False
         self._snapGeom = {}; self._solverPosed = types.SimpleNamespace(Clear=lambda: None)
         self._warnings = []; self._hoverRigStage = None
@@ -98,8 +98,8 @@ class Controller(gizmoUI.GizmoController):
     def HandleHotkey(self, *args): return False
     def Status(self): return ''
     def Tool(self): return gizmoUI.TOOL_TRANSLATE
-    def Channels(self): return gizmoMath.CHANNELS_POSE
-    def WriteMode(self): return gizmoMath.WRITE_DEFAULT
+    def Channels(self): return gizmoTargets.CHANNELS_POSE
+    def WriteMode(self): return gizmoTargets.WRITE_DEFAULT
 
 
 class DeferredRelease(unittest.TestCase):
@@ -114,7 +114,7 @@ class DeferredRelease(unittest.TestCase):
         self.controller.Detach()
         self.controller.window.close()
         APP.processEvents()
-    def release(self, value=2., mode=gizmoMath.WRITE_DEFAULT):
+    def release(self, value=2., mode=gizmoTargets.WRITE_DEFAULT):
         writer = Writer(self.stage, mode)
         recorder = rigExecUndo.EditRecorder(self.stage, [self.attr.GetPath()]); recorder.Begin()
         writer.Set(self.attr, value)
@@ -122,7 +122,7 @@ class DeferredRelease(unittest.TestCase):
                                        label='Control', prim=self.attr.GetPrim())
         drag = types.SimpleNamespace(target=target, recorder=recorder, tool=gizmoUI.TOOL_TRANSLATE)
         self.controller._target = target
-        self.controller._drag = drag
+        self.controller._gesture.drag = drag
         gizmoPreview.Push(writer.Pending(), session=self.controller.usdviewApi, stage=self.stage)
         self.controller._EndDrag()
         return writer, drag
@@ -167,7 +167,7 @@ class DeferredRelease(unittest.TestCase):
         self.assertEqual(self.attr.Get(), 2.)
         APP.processEvents(); self.assertEqual(len(writer.commits), 1)
     def test_frame_change_preserves_original_author_time(self):
-        writer, drag = self.release(mode=gizmoMath.WRITE_ANIMATION)
+        writer, drag = self.release(mode=gizmoTargets.WRITE_ANIMATION)
         self.controller._target = None
         self.controller._onFrameChanged(2.)
         self.assertEqual(writer.time, Usd.TimeCode(1))

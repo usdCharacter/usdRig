@@ -18,7 +18,6 @@ rigexec_test_env.SetupPluginTest()
 
 from pxr import Gf  # noqa: E402
 
-import gizmoMath  # noqa: E402
 import gizmoRotation  # noqa: E402
 
 
@@ -42,11 +41,6 @@ def _Rot(axis, deg):
     return m
 
 
-def TestFacadeAliases():
-    for name in ("ROTATION_ORDERS", "RotationFromEuler", "DecomposeEuler",
-                 "SolveWorldRotation", "GimbalAxes"):
-        _Check(getattr(gizmoMath, name) is getattr(gizmoRotation, name),
-               "gizmoMath.%s is the rotation owner's" % name)
 
 
 def TestEulerRoundTripAllOrders():
@@ -125,7 +119,6 @@ def TestSolveWorldRotation():
 
 def main():
     groups = [
-        ("facade aliases", TestFacadeAliases),
         ("euler round trip, all orders", TestEulerRoundTripAllOrders),
         ("gimbal axes are nontrivial", TestGimbalAxesAreNontrivial),
         ("world rotation solve", TestSolveWorldRotation),

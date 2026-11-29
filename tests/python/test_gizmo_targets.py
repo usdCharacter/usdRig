@@ -5,9 +5,7 @@ Headless test for plugin/rigExecUsdview/gizmoTargets.py.
 Usage: test_gizmo_targets.py [<generated schema resources dir>]
 
 Exercises the targets owner directly: a group transform delta over an
-in-memory stage, a time sample authored through the writer, and the
-facade aliases (SetAnimated/AnimatedWrites resolve to the same objects
-from gizmoMath and gizmoTargets).
+in-memory stage, a time sample authored through the writer.
 """
 import sys
 
@@ -20,7 +18,6 @@ rigexec_test_env.SetupPluginTest()
 from pxr import Gf, Plug, Usd, UsdGeom  # noqa: E402
 
 import gizmoFrames  # noqa: E402
-import gizmoMath  # noqa: E402
 import gizmoTargets  # noqa: E402
 
 
@@ -69,17 +66,6 @@ def _WorldOrigin(stage, prim, time):
     return (frames.posed * frames.assetToWorld).ExtractTranslation()
 
 
-def TestFacadeAliases():
-    # The rv-gizmo-ui contract names first: the gesture state may import
-    # these from either module, and both resolve to the same objects.
-    for name in ("SetAnimated", "AnimatedWrites", "Writer", "MakeTarget",
-                 "MakeGroupTarget", "GroupTarget", "RigPoseTarget",
-                 "RigPivotTarget", "XformPoseTarget", "XformPivotTarget",
-                 "WRITE_ANIMATION", "WRITE_DEFAULT", "CHANNELS_POSE",
-                 "CHANNELS_PIVOT", "GROUP_PIVOT_CENTER", "GROUP_PIVOT_LEAD",
-                 "GROUP_PIVOT_INDIVIDUAL"):
-        _Check(getattr(gizmoMath, name) is getattr(gizmoTargets, name),
-               "gizmoMath.%s is the targets owner's" % name)
 
 
 def TestGroupTransformDelta():
@@ -140,7 +126,6 @@ def TestWriterAuthorsTimeSample():
 def main():
     _RegisterSchema()
     groups = [
-        ("facade aliases", TestFacadeAliases),
         ("group transform delta", TestGroupTransformDelta),
         ("writer authors a time sample", TestWriterAuthorsTimeSample),
     ]

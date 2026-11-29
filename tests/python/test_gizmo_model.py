@@ -9,7 +9,8 @@ rigexec_test_env.SetupPluginTest()
 
 from pxr import Gf, Sdf, Usd
 
-import gizmoMath
+import gizmoFrames
+import gizmoTargets
 import gizmoModel
 import gizmoScreen
 import gizmoSettings
@@ -25,8 +26,8 @@ class GizmoModelTest(unittest.TestCase):
                       for name in ('z', 'a')]
         for attr in self.attrs:
             attr.Set(0.)
-        self.writer = gizmoMath.Writer(self.stage, Usd.TimeCode.Default(),
-                                       gizmoMath.WRITE_DEFAULT)
+        self.writer = gizmoTargets.Writer(self.stage, Usd.TimeCode.Default(),
+                                       gizmoTargets.WRITE_DEFAULT)
         self.stack = rigExecUndo.UndoStack()
         self.events = []
         self.model = gizmoModel.GizmoModel(
@@ -83,7 +84,7 @@ class GizmoModelTest(unittest.TestCase):
         self.model.Cancel()
         self.assertEqual(self.events[-1], ('end', True))
         self.assertFalse(self.writer.HasPending())
-        self.assertFalse(gizmoMath.PreviewValues(self.stage))
+        self.assertFalse(gizmoFrames.PreviewValues(self.stage))
         self.assertFalse(self.stack.CanUndo())
         self.assertEqual([a.Get() for a in self.attrs], [0., 0.])
         self.assertIsNone(self.model.drag)
@@ -97,12 +98,12 @@ class GizmoModelTest(unittest.TestCase):
         token = self.model.Release()
         self.assertIs(self.model.releasedEdit, token)
         self.assertFalse(self.stack.CanUndo())
-        self.assertTrue(gizmoMath.PreviewValues(self.stage))
+        self.assertTrue(gizmoFrames.PreviewValues(self.stage))
         self.model.Commit()
         self.model.Commit()
         self.assertEqual(self.events[-3:],
                          [('end', False), ('write', 'z'), ('write', 'a')])
-        self.assertFalse(gizmoMath.PreviewValues(self.stage))
+        self.assertFalse(gizmoFrames.PreviewValues(self.stage))
         self.assertEqual([a.Get() for a in self.attrs], first)
         self.model.Begin(self.tool, self.target, self.handle, token.press,
                          token.camera, token.viewport, self.settings)

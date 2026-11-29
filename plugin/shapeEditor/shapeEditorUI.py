@@ -754,8 +754,8 @@ class ShapeEditorPanel(QtWidgets.QDialog):
             view.SetReaders([])
             return
         try:
-            import gizmoMath
-            restSpace = gizmoMath.RestSpace
+            import gizmoFrames
+            restSpace = gizmoFrames.RestSpace
         except Exception as error:
             self._vizInfo.setText("no rest frames: %s" % error)
             return

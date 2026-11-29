@@ -19,7 +19,8 @@ rigexec_test_env.SetupPluginTest()
 
 from pxr import Gf, Sdf, Usd, UsdGeom, Vt  # noqa: E402
 
-import gizmoMath  # noqa: E402
+import gizmoFrames  # noqa: E402
+import gizmoTargets  # noqa: E402
 import gizmoPreview  # noqa: E402
 
 
@@ -127,7 +128,7 @@ def TestEndStopsPreviewing():
         _Check(gizmoPreview.End(), "End reached the sink")
         _Check(sink.ends == 1, "the sink was told once")
         _Check(not gizmoPreview.IsPreviewing(), "and the preview is over")
-        _Check(gizmoMath.PreviewValues() == {},
+        _Check(gizmoFrames.PreviewValues() == {},
                "the frame maths is reading the stage again")
         # Idempotent: an abort and a commit both arrive here, and neither knows
         # what the other did. A second End has nothing begun to drop, so it
@@ -184,15 +185,15 @@ def TestNoSinkStillWorks():
     gizmoPreview.SetSink(None)
     stage = _Stage()
     prim = stage.DefinePrim("/Asset/Rig/Ctl", "RigExecControl")
-    writer = gizmoMath.Writer(stage, Usd.TimeCode.Default(),
-                              gizmoMath.WRITE_DEFAULT)
+    writer = gizmoTargets.Writer(stage, Usd.TimeCode.Default(),
+                              gizmoTargets.WRITE_DEFAULT)
     attr = prim.GetAttribute("avars:tx")
     writer.Set(attr, 4.0)
     _Check(not gizmoPreview.Push(writer.Pending()),
            "no sink, nothing pushed")
     # ... and the value is still the one every read sees, because the Writer
     # publishes it for the frame maths itself.
-    _Check(gizmoMath.ScalarAvar(prim, "avars:tx", Usd.TimeCode.Default(),
+    _Check(gizmoFrames.ScalarAvar(prim, "avars:tx", Usd.TimeCode.Default(),
                                 0.0) == 4.0,
            "the uncommitted value is what the gizmo reads")
     _Check(attr.Get() != 4.0, "while the stage still holds the authored one")
@@ -210,27 +211,27 @@ def TestWriterFeedsTheFrameMaths():
     prim = stage.DefinePrim("/Asset/Rig/Ctl", "RigExecControl")
     time = Usd.TimeCode.Default()
     prim.GetAttribute("avars:tx").Set(1.0)
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    _Check(gizmoMath.ScalarAvar(prim, "avars:tx", time, 0.0) == 1.0,
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    _Check(gizmoFrames.ScalarAvar(prim, "avars:tx", time, 0.0) == 1.0,
            "the authored value, before anything is collected")
     writer.Set(prim.GetAttribute("avars:tx"), 5.0)
-    _Check(gizmoMath.ScalarAvar(prim, "avars:tx", time, 0.0) == 5.0,
+    _Check(gizmoFrames.ScalarAvar(prim, "avars:tx", time, 0.0) == 5.0,
            "the collected value wins while it is uncommitted")
     _Check(prim.GetAttribute("avars:tx").Get(time) == 1.0,
            "and the stage is untouched")
     # An abandoned drag: the authored value is back with nothing to undo.
     writer.Clear()
-    _Check(gizmoMath.ScalarAvar(prim, "avars:tx", time, 0.0) == 1.0,
+    _Check(gizmoFrames.ScalarAvar(prim, "avars:tx", time, 0.0) == 1.0,
            "a cleared drag leaves the authored value reading through")
     # A committed one: the stage holds it, and the preview no longer shadows
     # it -- if it did, a later edit to the same attribute would be invisible.
     writer.Set(prim.GetAttribute("avars:tx"), 6.0)
     writer.CommitToStage()
-    _Check(gizmoMath.PreviewValues() == {},
+    _Check(gizmoFrames.PreviewValues() == {},
            "the commit stopped previewing what it authored")
     _Check(prim.GetAttribute("avars:tx").Get(time) == 6.0, "and it landed")
     prim.GetAttribute("avars:tx").Set(7.0)
-    _Check(gizmoMath.ScalarAvar(prim, "avars:tx", time, 0.0) == 7.0,
+    _Check(gizmoFrames.ScalarAvar(prim, "avars:tx", time, 0.0) == 7.0,
            "a later authored edit is not shadowed by a stale preview")
 
 
@@ -250,9 +251,9 @@ def TestXformOpsPreviewThroughTheVectors():
     api.SetTranslate(Gf.Vec3d(1, 0, 0))
     api.SetRotate(Gf.Vec3f(0, 0, 0))
     api.SetScale(Gf.Vec3f(1, 1, 1))
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeTarget(
-        stage, xform.GetPrim(), gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, xform.GetPrim(), gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is not None, reason)
     target.BeginDrag()
     start = target.GizmoMatrix().ExtractTranslation()
@@ -300,9 +301,9 @@ def TestGroupPushesOneSamplePerMove():
     # Two prims x one Vec3d translate op = six doubles in one sample.
     sink = _FakeSink(expected=6)
     gizmoPreview.SetSink(sink)
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    group, reason = gizmoMath.MakeGroupTarget(
-        stage, prims, gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    group, reason = gizmoTargets.MakeGroupTarget(
+        stage, prims, gizmoTargets.CHANNELS_POSE, writer)
     _Check(group is not None, reason)
     group.BeginDrag()
     group.ApplyTranslate(Gf.Vec3d(0, 2, 0))
@@ -475,7 +476,7 @@ def main():
             # Module-level preview state must not leak between cases; a stale
             # entry would shadow the next test's stage reads.
             gizmoPreview.SetSink(None)
-            gizmoMath.SetPreviewValues({})
+            gizmoFrames.SetPreviewValues({})
         print("  ok: %s" % name)
     print("GIZMO_PREVIEW_OK (%d groups)" % 11)
     return 0

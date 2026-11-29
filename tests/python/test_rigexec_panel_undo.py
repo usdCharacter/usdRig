@@ -27,7 +27,7 @@ rigexec_test_env.SetupPluginTest()
 from pxr import Plug, Usd  # noqa: E402
 
 import rigExecUndo  # noqa: E402
-import volumeWeightUI  # noqa: E402
+import volumeWeightModel  # noqa: E402
 
 
 def _Check(condition, message):
@@ -62,9 +62,9 @@ def TestVolumeWeightSetAtTimeRecords():
     attr.Set(1.0)
 
     undo = rigExecUndo.UndoStack()
-    volumeWeightUI.SetUndoStack(undo)
+    volumeWeightModel.SetUndoStack(undo)
     try:
-        volumeWeightUI.SetVisibleAtTime(attr, 7.0, Usd.TimeCode.Default())
+        volumeWeightModel.SetVisibleAtTime(attr, 7.0, Usd.TimeCode.Default())
         _Check(undo.CanUndo(), "a volume weight write pushed an entry")
         _Check(attr.Get() == 7.0, "and it took effect")
         undo.Undo()
@@ -73,7 +73,7 @@ def TestVolumeWeightSetAtTimeRecords():
         undo.Redo()
         _Check(attr.Get() == 7.0, "redo reapplied it")
     finally:
-        volumeWeightUI.SetUndoStack(None)
+        volumeWeightModel.SetUndoStack(None)
 
 
 def TestVolumeWeightWritesFoldIntoOneEntry():
@@ -81,12 +81,12 @@ def TestVolumeWeightWritesFoldIntoOneEntry():
     stage = _Stage()
     prim = stage.DefinePrim("/Rig/Weights/Sphere", "RigExecSphereWeight")
     undo = rigExecUndo.UndoStack()
-    volumeWeightUI.SetUndoStack(undo)
+    volumeWeightModel.SetUndoStack(undo)
     try:
-        with volumeWeightUI.Recording(stage, [prim.GetPath()], "Many"):
+        with volumeWeightModel.Recording(stage, [prim.GetPath()], "Many"):
             for name, value in (("inputs:falloffMax", 3.0),
                                 ("avars:tx", 1.0), ("avars:ty", 2.0)):
-                volumeWeightUI.SetVisibleAtTime(
+                volumeWeightModel.SetVisibleAtTime(
                     prim.GetAttribute(name), value, Usd.TimeCode.Default())
         _Check(undo.CanUndo(), "the outer scope pushed an entry")
         undo.Undo()
@@ -96,37 +96,37 @@ def TestVolumeWeightWritesFoldIntoOneEntry():
                and not prim.GetAttribute("inputs:falloffMax").HasAuthoredValue(),
                "and one undo took all of them away")
     finally:
-        volumeWeightUI.SetUndoStack(None)
+        volumeWeightModel.SetUndoStack(None)
 
 
 def TestVolumeWeightParentPathCreatesNothing():
     """The scope has to name the Weights scope before it exists."""
     stage = _Stage()
-    path, existed = volumeWeightUI.ChooseWeightParentPath(stage, [])
+    path, existed = volumeWeightModel.ChooseWeightParentPath(stage, [])
     _Check(str(path) == "/Rig/Weights",
            "the weights scope goes under the rig, got %s" % path)
     _Check(not existed, "and it is not there yet")
     _Check(not stage.GetPrimAtPath(path),
            "asking where it goes must not create it")
 
-    made = volumeWeightUI.ChooseWeightParentPrim(stage, [])
+    made = volumeWeightModel.ChooseWeightParentPrim(stage, [])
     _Check(made and made.GetPath() == path,
            "and creating it puts it exactly there")
-    again, existed = volumeWeightUI.ChooseWeightParentPath(stage, [])
+    again, existed = volumeWeightModel.ChooseWeightParentPath(stage, [])
     _Check(again == path and existed, "the second answer says it exists")
 
 
 def TestVolumeWeightCreateIsOneUndo():
     stage = _Stage()
     undo = rigExecUndo.UndoStack()
-    volumeWeightUI.SetUndoStack(undo)
+    volumeWeightModel.SetUndoStack(undo)
     try:
-        parentPath, parentExisted = volumeWeightUI.ChooseWeightParentPath(
+        parentPath, parentExisted = volumeWeightModel.ChooseWeightParentPath(
             stage, [])
         newPath = parentPath.AppendChild("SphereWeight")
         paths = [newPath] + ([] if parentExisted else [parentPath])
-        with volumeWeightUI.Recording(stage, paths, "Create"):
-            volumeWeightUI.CreateVolumeWeightPrim(
+        with volumeWeightModel.Recording(stage, paths, "Create"):
+            volumeWeightModel.CreateVolumeWeightPrim(
                 stage, "RigExecSphereWeight", [], Usd.TimeCode.Default())
         _Check(bool(stage.GetPrimAtPath(newPath)),
                "the weight was created at %s" % newPath)
@@ -139,15 +139,15 @@ def TestVolumeWeightCreateIsOneUndo():
         _Check(bool(stage.GetPrimAtPath(newPath)),
                "redo brought the weight back")
     finally:
-        volumeWeightUI.SetUndoStack(None)
+        volumeWeightModel.SetUndoStack(None)
 
 
 def TestPanelsAreQuietWithoutAStack():
     """Every panel still authors when nothing is recording."""
     stage = _Stage()
-    volumeWeightUI.SetUndoStack(None)
+    volumeWeightModel.SetUndoStack(None)
     prim = stage.DefinePrim("/Rig/Weights/Sphere", "RigExecSphereWeight")
-    volumeWeightUI.SetVisibleAtTime(prim.GetAttribute("inputs:falloffMax"),
+    volumeWeightModel.SetVisibleAtTime(prim.GetAttribute("inputs:falloffMax"),
                                     2.0, Usd.TimeCode.Default())
     _Check(prim.GetAttribute("inputs:falloffMax").Get() == 2.0,
            "the volume weight panel works with no undo stack")

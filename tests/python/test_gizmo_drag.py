@@ -10,7 +10,7 @@ down -Z into an 800x600 viewport, conformed so pixels are square -- so
 (400, 300).
 
 What is asserted is the DECISION, not the arithmetic gizmoScreen and
-gizmoMath already test: which Target entry point a handle writes
+gizmoTargets already test: which Target entry point a handle writes
 through, which axes it names, that a ring keeps counting past 180, that
 the ball composes its steps, that J arrives at the target as the right
 `snapStep` keyword while the WORLD snaps (X grid, point, edge, surface)
@@ -34,7 +34,7 @@ from pxr import Gf, Usd, UsdGeom  # noqa: E402
 import gizmoDrag as gd  # noqa: E402
 import gizmoScreen as gs  # noqa: E402
 import gizmoSettings as gset  # noqa: E402
-import gizmoMath as gm  # noqa: E402
+import gizmoTargets  # noqa: E402
 import gizmoSnap as snap  # noqa: E402
 
 VIEWPORT = (0, 0, 800, 600)
@@ -68,7 +68,7 @@ class FakeTarget(object):
 
     Every Apply* records its keyword arguments as well as its
     positionals, because the relative-snapping contract IS those keywords
-    now: gizmoMath quantises the channel values, and all this module has
+    now: gizmoTargets quantises the channel values, and all this module has
     to get right for J is which step reaches it. The world snaps instead
     arrive as plain world deltas with no step, which the recorded delta
     shows.
@@ -92,9 +92,6 @@ class FakeTarget(object):
         return Gf.Matrix4d(1.0)
 
     def RotationState(self):
-        # The base class carries this (gizmoMath.py:850-855), so the
-        # double does too; DragState reads it once at the press for
-        # Rotate's absolute grid.
         return ("xyz", [0.0, 0.0, 0.0])
 
     def ApplyTranslate(self, worldDelta, *, snapStep=None,
@@ -674,9 +671,9 @@ def TestGridWorldNotChannels():
     child = UsdGeom.Xform.Define(stage, "/P/Child")
     UsdGeom.XformCommonAPI(child).SetTranslate(Gf.Vec3d(1.4, 0, 0))
     time = Usd.TimeCode.Default()
-    writer = gm.Writer(stage, time, gm.WRITE_DEFAULT)
-    target, reason = gm.MakeTarget(stage, child.GetPrim(),
-                                   gm.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(stage, child.GetPrim(),
+                                   gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is not None, "xform target: %s" % reason)
     target.BeginDrag()
     matrix = target.GizmoMatrix()
@@ -690,7 +687,7 @@ def TestGridWorldNotChannels():
                          camera, VIEWPORT)
     settings = _Settings(gs.TOOL_TRANSLATE)
     gd.ApplyDrag(state, current, settings, holdGrid=True, gridSize=1.0)
-    # A drag collects; a release authors (gizmoMath.Writer). The stage is read
+    # A drag collects; a release authors (gizmoTargets.Writer). The stage is read
     # below, so this is the release.
     writer.CommitToStage()
     cache = UsdGeom.XformCache(time)
@@ -1070,7 +1067,7 @@ def TestGlobalVersusLocalAxes():
     X arrow on world +X and Local on the prim's own +X, which on a prim
     rotated 40 degrees about Z is a different direction, a different
     world delta, and a different set of channel values. Driven through a
-    real gizmoMath target rather than the FakeTarget above, because what
+    real gizmoTargets target rather than the FakeTarget above, because what
     is being asserted is the round trip -- orientation in, channels out.
 
     Measured on examples/biped/Biped.usda through the same path, dragging
@@ -1091,9 +1088,9 @@ def TestGlobalVersusLocalAxes():
         api.SetTranslate(Gf.Vec3d(0, 0, 0))
         api.SetRotate(Gf.Vec3f(0, 0, 40.0))
         api.SetScale(Gf.Vec3f(1, 1, 1))
-        writer = gm.Writer(stage, time, gm.WRITE_DEFAULT)
-        target, reason = gm.MakeTarget(stage, xform.GetPrim(),
-                                       gm.CHANNELS_POSE, writer)
+        writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+        target, reason = gizmoTargets.MakeTarget(stage, xform.GetPrim(),
+                                       gizmoTargets.CHANNELS_POSE, writer)
         _Check(target is not None, reason)
         orientation = (Gf.Matrix4d(1.0) if mode == "global"
                        else target.ObjectFrame())

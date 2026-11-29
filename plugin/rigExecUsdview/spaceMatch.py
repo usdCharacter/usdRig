@@ -17,7 +17,7 @@ the rig's.
 
 from pxr import Sdf
 
-import gizmoMath
+import gizmoTargets
 import ikfkMatch
 
 MATCH_VALUES = "spaces:matchValues"
@@ -108,14 +108,14 @@ def Plan(stage, control, spaceAttr, value, time, read=None):
 
 def Apply(stage, plan, time, mode, undoStack=None, label="Switch space"):
     """Author `plan` as one edit and one undo entry, landing the way a drag
-    does (`mode` is a gizmoMath write mode: keyed in animation mode)."""
+    does (`mode` is a gizmoTargets write mode: keyed in animation mode)."""
     scope = None
     if undoStack is not None:
         import rigExecUndo
         scope = rigExecUndo.SpecScope(stage, list(plan), undoStack, label)
         scope.__enter__()
     try:
-        writer = gizmoMath.Writer(stage, time, mode)
+        writer = gizmoTargets.Writer(stage, time, mode)
         for path, value in plan.items():
             attr = stage.GetAttributeAtPath(path)
             if attr:

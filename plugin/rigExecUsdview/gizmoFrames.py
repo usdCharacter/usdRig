@@ -75,16 +75,6 @@ _COMPUTED_SPACES = (DEFAULT_SPACE, AVAR_DEFAULT_SPACE, POSED_DEFAULT_SPACE,
                     PARENT_SPACE, PARENT_DEFAULT_SPACE)
 
 
-# The concrete RigExecVolumeWeight subclasses. Used only as the fallback
-# for ReadsScaleAvars and IsRigXformable when the schema plugin is not
-# registered and Tf cannot answer an IsA question.
-VOLUME_WEIGHT_TYPE_NAMES = (
-    "RigExecSphereWeight",
-    "RigExecPlaneWeight",
-    "RigExecCurveWeight",
-)
-
-
 # Avar values and their composition
 
 def NormalizeAvarScale(value):
@@ -136,12 +126,17 @@ def RotationSign(prim):
 
 # Rig frames (asset space)
 
+def SchemaType(name):
+    schemaType = Tf.Type.FindByName(name)
+    if schemaType.isUnknown:
+        raise RuntimeError(
+            "the RigExec schema plugin is not registered: %s is unknown"
+            % name)
+    return schemaType
+
+
 def IsRigXformable(prim):
-    xformable = Tf.Type.FindByName("RigExecXformable")
-    if xformable.isUnknown:
-        return prim.GetTypeName() in (
-            ("RigExecControl", "RigExecJoint") + VOLUME_WEIGHT_TYPE_NAMES)
-    return prim.IsA(xformable)
+    return prim.IsA(SchemaType("RigExecXformable"))
 
 
 def ReadsScaleAvars(prim):
@@ -155,10 +150,7 @@ def ReadsScaleAvars(prim):
     and everything parented under one -- a replica frame the evaluator
     disagrees with, so the gizmo would draw and edit in the wrong place.
     """
-    volume = Tf.Type.FindByName("RigExecVolumeWeight")
-    if volume.isUnknown:
-        return prim.GetTypeName() not in VOLUME_WEIGHT_TYPE_NAMES
-    return not prim.IsA(volume)
+    return not prim.IsA(SchemaType("RigExecVolumeWeight"))
 
 
 class _EvalContext(object):
@@ -1116,7 +1108,7 @@ def _RefuseBothModes(frames, message):
 # same prim path in two sessions' stages, only the reader whose stage it is
 # answers. Filed under the session's main window, and dropped with it.
 _publishedControlFrameReaders = sessionRegistry.SessionRegistry(
-    "gizmoMath published control frame readers")
+    "gizmoFrames published control frame readers")
 
 
 # A reader installed with no session: what a headless caller

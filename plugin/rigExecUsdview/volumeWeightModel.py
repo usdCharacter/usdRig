@@ -15,9 +15,6 @@
 # uniform-variability guard in SetAtTime, and Detach() so a rebuilt panel
 # can revoke its notice keys before Qt deletes the C++ widgets.
 #
-# SetAtTime and AttributeValueMayHaveChanged live here; the widgets and
-# Detach() stay in volumeWeightUI.py, which re-exports the names below.
-# Nothing in this file touches Qt.
 #
 import os
 import sys

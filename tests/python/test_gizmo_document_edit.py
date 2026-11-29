@@ -7,7 +7,7 @@ from test_gizmo_deferred_release import APP, Controller
 from pxr import Gf, Sdf, Usd, UsdGeom
 import editorExtension
 import gizmoDrag
-import gizmoMath
+import gizmoTargets
 import gizmoPreview
 import gizmoSettings
 import gizmoUI
@@ -70,10 +70,10 @@ class DocumentEditDrag(unittest.TestCase):
         controller._RigWrittenSets = lambda stage, root: (set(), {},
                                                           set(), {})
         controller._RigRoot = lambda target: None
-        writer = gizmoMath.Writer(self.stage, Usd.TimeCode.Default(),
-                                  gizmoMath.WRITE_DEFAULT)
-        target, reason = gizmoMath.MakeTarget(
-            self.stage, self.box, gizmoMath.CHANNELS_POSE, writer)
+        writer = gizmoTargets.Writer(self.stage, Usd.TimeCode.Default(),
+                                  gizmoTargets.WRITE_DEFAULT)
+        target, reason = gizmoTargets.MakeTarget(
+            self.stage, self.box, gizmoTargets.CHANNELS_POSE, writer)
         self.assertIsNotNone(target, reason)
         controller._target = target
         return controller

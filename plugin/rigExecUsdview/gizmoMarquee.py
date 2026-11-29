@@ -1,28 +1,16 @@
-#
-# RigExec usdview gizmo: native box (marquee) selection of controls.
-#
-# Drag a rectangle anywhere in the viewport and every RigExec control
-# whose EVALUATED origin falls inside it is selected. This is a property
-# of the viewport, not of a panel: it works with the Select tool and with
-# Move/Rotate/Scale, and it does not care whether TouchPose is loaded.
-#
-# Qt-free by design (the same banner rule gizmoMath and gizmoScreen carry):
-# everything here is arithmetic over a stage, a Gf.Camera and a rectangle,
-# so tests/python/test_gizmo_marquee.py can assert the exact control set a
-# band catches with no display. gizmoUI owns the Qt half -- the press,
-# the drag slop, the rubber band, and the write into dataModel.selection.
-#
 import sys
 import os
 
-from pxr import Gf, Tf, Usd, UsdGeom
+from pxr import Gf, Usd, UsdGeom
 
 try:
-    import gizmoMath
+    import gizmoFrames
+    import gizmoTargets
     import gizmoScreen
 except ImportError:                    # loader that did not add our dir
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import gizmoMath
+    import gizmoFrames
+    import gizmoTargets
     import gizmoScreen
 
 
@@ -80,19 +68,9 @@ def PastSlop(press, point, ratio=1.0):
 
 
 def IsControl(prim):
-    """True for a RigExecControl, schema registered or not.
-
-    The type-name fallback mirrors gizmoMath._IsRigTargetType: a session
-    without the schema plugin still has the type name in the layer, and
-    refusing to box-select there would make the feature look broken
-    rather than make it safe.
-    """
     if not prim or not prim.IsValid():
         return False
-    schemaType = Tf.Type.FindByName(CONTROL_TYPE_NAME)
-    if schemaType.isUnknown:
-        return str(prim.GetTypeName()) == CONTROL_TYPE_NAME
-    return prim.IsA(schemaType)
+    return prim.IsA(gizmoFrames.SchemaType(CONTROL_TYPE_NAME))
 
 
 def ControlPrims(stage):
@@ -104,7 +82,7 @@ def ControlPrims(stage):
 
 def _PosedPaths(prim, solverPosed, byRoot):
     """The rig-overwritten paths for this prim's rig root, memoised."""
-    root = gizmoMath.FindRigRoot(prim)
+    root = gizmoFrames.FindRigRoot(prim)
     key = root.GetPath() if root else None
     if key not in byRoot:
         if not root:
@@ -112,7 +90,7 @@ def _PosedPaths(prim, solverPosed, byRoot):
         elif solverPosed is not None:
             byRoot[key] = solverPosed.For(root)
         else:
-            byRoot[key] = gizmoMath.SolverPosedPaths(root)
+            byRoot[key] = gizmoFrames.SolverPosedPaths(root)
     return byRoot[key]
 
 
@@ -127,7 +105,7 @@ def Selectable(stage, solverPosed=None):
     RigExecParentConstraint targets plus the four *_params controls),
     measured against 126 controls in all.
 
-    `solverPosed` is an optional gizmoMath.SolverPosedCache, shared with
+    `solverPosed` is an optional gizmoFrames.SolverPosedCache, shared with
     the controller so a marquee reuses the rig walk the target build
     already paid for.
     """
@@ -153,7 +131,7 @@ def ScreenPositions(stage, camera, viewport, time, solverPosed=None):
     The projected point is the EVALUATED origin -- `frames.posed` carried
     to world by `frames.assetToWorld` -- never the authored rest. The two
     differ by up to 42 cm on the biped once an arm is posed (see
-    gizmoMath.SolverPosedPaths), and a band drawn around the hand that
+    gizmoFrames.SolverPosedPaths), and a band drawn around the hand that
     selected the rest-pose control would be indefensible.
 
     A control behind the eye projects to None and is simply absent, which
@@ -171,16 +149,16 @@ def ScreenPositions(stage, camera, viewport, time, solverPosed=None):
     # them: one lookup per control instead of recomposing each from its
     # avars on every release. Anything unpublished is composed below.
     remaining = []
-    if gizmoMath._HasPublishedControlFrameReader():
+    if gizmoFrames._HasPublishedControlFrameReader():
         xformCache = UsdGeom.XformCache(time)
         assetToWorld = {}
         for prim, posed in selectable:
-            published = gizmoMath._ReadPublishedControlFrame(
+            published = gizmoFrames._ReadPublishedControlFrame(
                 stage, prim.GetPath(), time)
             if published is None:
                 remaining.append((prim, posed))
                 continue
-            root = gizmoMath.FindRigRoot(prim)
+            root = gizmoFrames.FindRigRoot(prim)
             assetRoot = root.GetParent() if root else None
             key = assetRoot.GetPath() if assetRoot else None
             if key not in assetToWorld:
@@ -205,10 +183,10 @@ def ScreenPositions(stage, camera, viewport, time, solverPosed=None):
     # mouse release that ends the drag. Bound to THIS stage: another
     # session's stage never shares the memo, whatever its prim paths.
     frameCache = {}
-    with gizmoMath.MemoScope(stage):
+    with gizmoFrames.MemoScope(stage):
         for prim, posed in remaining:
             try:
-                frames = gizmoMath.ComputeRigFrames(stage, prim, time,
+                frames = gizmoFrames.ComputeRigFrames(stage, prim, time,
                                                     posed, frameCache)
             except Exception:
                 # A cyclic posed:space or a broken composition refuses one

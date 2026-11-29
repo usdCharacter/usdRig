@@ -165,14 +165,15 @@ def _AssertLiveRootAutoActivation():
 
     try:
         container._OnStageReplaced()
-        import gizmoMath
+        import gizmoFrames
+        import gizmoTargets
         keyed = stage.GetPrimAtPath("/World").CreateAttribute(
             "test:position", Sdf.ValueTypeNames.Double)
         sampled = stage.GetPrimAtPath("/World").CreateAttribute(
             "test:mode", Sdf.ValueTypeNames.Int)
         for frame, value in [(1, 0), (61, 2), (121, -1), (61, 3)]:
-            gizmoMath.SetAnimated(keyed, float(value), Usd.TimeCode(frame))
-            gizmoMath.SetAnimated(sampled, value, Usd.TimeCode(frame))
+            gizmoTargets.SetAnimated(keyed, float(value), Usd.TimeCode(frame))
+            gizmoTargets.SetAnimated(sampled, value, Usd.TimeCode(frame))
         knotTimes = list(keyed.GetSpline().GetKnots())
         if (len(knotTimes) != 3 or
                 any(abs(a - b) > 1e-9 for a, b in
@@ -592,7 +593,8 @@ def _AssertPathCurvePointDrag(appController, dll):
     """
     from pxr import Gf, UsdUtils, Vt
     from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
-    import gizmoMath
+    import gizmoFrames
+    import gizmoTargets
     import gizmoUI
     import pathCurveModel
 
@@ -688,7 +690,7 @@ def _AssertPathCurvePointDrag(appController, dll):
             Mouse(QtCore.QEvent.Type.MouseMove,
                   (start[0] + 12.0 * step, start[1] + 6.0 * step),
                   QtCore.Qt.NoButton, QtCore.Qt.LeftButton)
-        previewed = gizmoMath.PreviewValues(stage).get(pointsPath)
+        previewed = gizmoFrames.PreviewValues(stage).get(pointsPath)
         if previewed is None or previewed[2] == authored[2] or \
                 previewed[2][1] != authored[2][1]:
             raise AssertionError("the drag previews point2 moved in its "
@@ -708,7 +710,7 @@ def _AssertPathCurvePointDrag(appController, dll):
         if attr.Get() != previewed or attr.GetNumTimeSamples():
             raise AssertionError("the release authored the previewed "
                                  "points as the default: %s" % attr.Get())
-        if gizmoMath.PreviewValues(stage):
+        if gizmoFrames.PreviewValues(stage):
             raise AssertionError("the preview outlived the release")
         if not Gf.IsClose(Walker(), dragged, 1e-9):
             raise AssertionError("the committed rig is not the previewed "

@@ -26,7 +26,8 @@ import math
 
 from pxr import Sdf, Ts, Usd
 
-import gizmoMath
+import gizmoFrames
+import gizmoTargets
 import rigExecUndo
 
 
@@ -61,9 +62,9 @@ _CHANNEL_COLORS = {
 
 
 
-RIG_CHANNELS = (gizmoMath.AVAR_T + gizmoMath.AVAR_R + gizmoMath.AVAR_S
-                + (gizmoMath.AVAR_RSPIN,)
-                + gizmoMath.REST_T + gizmoMath.REST_R)
+RIG_CHANNELS = (gizmoFrames.AVAR_T + gizmoFrames.AVAR_R + gizmoFrames.AVAR_S
+                + (gizmoFrames.AVAR_RSPIN,)
+                + gizmoFrames.REST_T + gizmoFrames.REST_R)
 
 
 def CurveColor(attrName, index=0):
@@ -125,7 +126,7 @@ def IsCurveAttr(attr):
 
     Uniform attributes are rejected before the type test: `avars:
     rotationOrder` is a uniform token and would never animate, and
-    gizmoMath.SetAnimated:501-503 refuses it for the same reason.
+    gizmoTargets.SetAnimated:501-503 refuses it for the same reason.
     """
     if not attr or attr.GetVariability() == Sdf.VariabilityUniform:
         return False
@@ -179,8 +180,8 @@ def DiscoverCurves(stage, propPaths, primPaths):
         # volume weight schema simply does not declare avars:sx/sy/sz
         # (generatedSchema.usda:233-244), so the validity test below
         # drops the scale channels the evaluator would ignore anyway
-        # (gizmoMath.ReadsScaleAvars:182-197).
-        if gizmoMath.IsRigXformable(prim):
+        # (gizmoFrames.ReadsScaleAvars:182-197).
+        if gizmoFrames.IsRigXformable(prim):
             for name in RIG_CHANNELS:
                 attr = prim.GetAttribute(name)
                 if IsCurveAttr(attr):
@@ -260,7 +261,7 @@ def IsSampledCurve(attr):
     than a spline: its strongest value source. The editor draws such a
     curve from its samples and writes its edits back as samples
     (WriteSamples), so editing never turns a sampled channel into a
-    spline behind the artist's back -- the rule gizmoMath.SetAnimated
+    spline behind the artist's back -- the rule gizmoTargets.SetAnimated
     keeps for viewport keying.
     """
     if not attr:
@@ -310,7 +311,7 @@ def AuthorKnot(spline, time, value):
     sees at that frame without rewriting history. Use SetKeyPreValues
     to shape the arrival, ClearDualKnots to go back to single.
 
-    This is the one place new knots are born, so gizmoMath.SetAnimated
+    This is the one place new knots are born, so gizmoTargets.SetAnimated
     calls it too and a gizmo drag and a graph insert produce the same
     key.
     """
@@ -343,7 +344,7 @@ def SnapTime(time):
 
     Python's round() sends halves to even, which makes a slow drag stick
     unevenly -- 0.5 landing on 0 but 1.5 on 2 -- and the asymmetry is
-    visible on a frame grid. gizmoMath._SnapValue:559-575 rounds the same
+    visible on a frame grid. gizmoTargets._SnapValue:559-575 rounds the same
     way for the same reason.
     """
     value = float(time)

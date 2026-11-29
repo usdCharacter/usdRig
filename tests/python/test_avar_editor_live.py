@@ -3,7 +3,7 @@
 Headless test for the Avar Editor following a manipulator drag LIVE.
 
 A viewport gizmo drag authors nothing until release: every mouse sample
-lands in gizmoMath.Writer and goes to Hydra through gizmoPreview.Push,
+lands in gizmoTargets.Writer and goes to Hydra through gizmoPreview.Push,
 and gizmoUI._EndDrag commits the lot once. The editor has to show the
 number being dragged while it is dragged, from that same pending value,
 without anyone starting to author per sample. This drives the real
@@ -35,7 +35,7 @@ import avarDock  # noqa: E402
 import avarEditorModel  # noqa: E402
 import avarEditorUI  # noqa: E402
 import editorExtension  # noqa: E402
-import gizmoMath  # noqa: E402
+import gizmoTargets  # noqa: E402
 import gizmoPreview  # noqa: E402
 import rigExecUndo  # noqa: E402
 import sessionRegistry  # noqa: E402
@@ -135,7 +135,7 @@ def TestDragShowsPendingAndAuthorsOnRelease():
         # values, _EndDrag commits once. Nothing else is wired here on
         # purpose -- no sink, no controller -- so what is being tested is
         # the Writer, the preview channel and the panel, nothing more.
-        writer = gizmoMath.Writer(stage, frame, gizmoMath.WRITE_DEFAULT)
+        writer = gizmoTargets.Writer(stage, frame, gizmoTargets.WRITE_DEFAULT)
         for value in (1.0, 2.5, 2.5, 3.25):
             writer.Set(txAttr, value)
             gizmoPreview.Push(writer.Pending())
@@ -188,7 +188,7 @@ def TestAbortFallsBackToTheStage():
         rz = panel.Row("rz")
         rzAttr = rz.channel.attr
         frame = Usd.TimeCode.Default()
-        writer = gizmoMath.Writer(stage, frame, gizmoMath.WRITE_DEFAULT)
+        writer = gizmoTargets.Writer(stage, frame, gizmoTargets.WRITE_DEFAULT)
         writer.Set(rzAttr, 42.0)
         gizmoPreview.Push(writer.Pending())
         _Check(rz.field.text() == "42", "mid-drag shows 42, got %r"
@@ -214,7 +214,7 @@ def TestStageNoticeMidDragKeepsThePendingValue():
         tx = panel.Row("tx")
         ty = panel.Row("ty")
         frame = Usd.TimeCode.Default()
-        writer = gizmoMath.Writer(stage, frame, gizmoMath.WRITE_DEFAULT)
+        writer = gizmoTargets.Writer(stage, frame, gizmoTargets.WRITE_DEFAULT)
         writer.Set(tx.channel.attr, 7.0)
         gizmoPreview.Push(writer.Pending())
         # Something else edits the stage mid-drag (a script, another

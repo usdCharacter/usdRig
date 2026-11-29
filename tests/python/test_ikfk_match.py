@@ -317,8 +317,8 @@ def TestPresentedHalves(session, limbs):
     """The gizmo's view of what each match presents: the IK side (with the
     foot roll under it) on the FK value, the FK side on the IK value,
     nothing between."""
-    import gizmoMath
-    posed = gizmoMath.SolverPosedPaths(
+    import gizmoFrames
+    posed = gizmoFrames.SolverPosedPaths(
         session.stage.GetPrimAtPath("/Biped/Rig"))
     _Check(len(posed.matchHalves) == 4,
            "four match halves found (%d)" % len(posed.matchHalves))
@@ -337,7 +337,7 @@ def TestPresentedHalves(session, limbs):
             switch.Set(value, time)
             _Check(half.Presented(session.stage, time) == expected,
                    "switch %g presents the expected side" % value)
-            presenter = gizmoMath.PresentedBy(session.stage, leg.ikControl,
+            presenter = gizmoFrames.PresentedBy(session.stage, leg.ikControl,
                                               time, posed)
             _Check((presenter is half) == (expected is half.ikSide),
                    "PresentedBy agrees at switch %g" % value)

@@ -125,8 +125,8 @@ def TestSelectable(stage):
     # Every dropped one is a path the rig poses outright -- the same set
     # the gizmo refuses to build a target for.
     root = stage.GetPrimAtPath(Sdf.Path("/Biped/Rig"))
-    import gizmoMath
-    posed = set(str(p) for p in gizmoMath.SolverPosedPaths(root))
+    import gizmoFrames
+    posed = set(str(p) for p in gizmoFrames.SolverPosedPaths(root))
     _Check(dropped <= posed, "dropped controls the rig does not pose: %s"
            % sorted(dropped - posed))
 

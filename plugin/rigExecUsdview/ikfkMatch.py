@@ -31,7 +31,9 @@ import math
 
 from pxr import Gf, Sdf, Usd
 
-import gizmoMath
+import gizmoFrames
+import gizmoRotation
+import gizmoTargets
 import sessionRegistry
 
 MATCH = "RigExecIkFkMatchConstraint"
@@ -198,7 +200,7 @@ class MatchHalf(object):
     drawn on the joints; on the IK value the FK controls and every control
     under them are. Their avars still drive nothing until the switch
     changes, so a manipulator on one is drawn where it is shown
-    (gizmoMath._PreferPublishedFrame), and grabbing it switches the limb first.
+    (gizmoFrames._PreferPublishedFrame), and grabbing it switches the limb first.
     """
 
     def __init__(self, switch, ikValue, ikSide, fkSide):
@@ -404,7 +406,7 @@ class _Channels(object):
         self.prim = prim
         self.order = str(prim.GetAttribute("avars:rotationOrder").Get()
                          or "XYZ")
-        self.sign = gizmoMath.RotationSign(prim)
+        self.sign = gizmoFrames.RotationSign(prim)
         self.values = {}
         for name, fallback in _IDENTITY.items():
             attrPath = path.AppendProperty("avars:" + name)
@@ -420,7 +422,7 @@ class _Channels(object):
     def Matrix(self, values=None):
         v = dict(self.values, **(values or {}))
         rx, ry, rz = (v[r] * s for r, s in zip(_ROTATE, self.sign))
-        return gizmoMath.ComposeAvarMatrix(
+        return gizmoFrames.ComposeAvarMatrix(
             v["tx"], v["ty"], v["tz"], v["sx"], v["sy"], v["sz"],
             rx, ry, rz, v["rspin"] * self.sign[0], self.order)
 
@@ -436,15 +438,15 @@ class _Channels(object):
         linear.SetTranslateOnly(Gf.Vec3d(0.0))
         scale = Gf.Matrix4d(1.0)
         scale.SetScale(Gf.Vec3d(
-            gizmoMath.NormalizeAvarScale(self.values["sx"]),
-            gizmoMath.NormalizeAvarScale(self.values["sy"]),
-            gizmoMath.NormalizeAvarScale(self.values["sz"])))
+            gizmoFrames.NormalizeAvarScale(self.values["sx"]),
+            gizmoFrames.NormalizeAvarScale(self.values["sy"]),
+            gizmoFrames.NormalizeAvarScale(self.values["sz"])))
         spin = Gf.Matrix4d(1.0)
         if self.values["rspin"]:
             spin.SetRotate(Gf.Rotation(Gf.Vec3d(1, 0, 0),
                                        self.values["rspin"] * self.sign[0]))
         rotation = scale.GetInverse() * linear * spin.GetInverse()
-        effective = gizmoMath.DecomposeEuler(rotation, self.order,
+        effective = gizmoRotation.DecomposeEuler(rotation, self.order,
                                              hint=self.Effective())
         solved = {t: float(translate[i]) for i, t in enumerate(_TRANSLATE)}
         for r, angle, sign in zip(_ROTATE, effective, self.sign):
@@ -554,7 +556,7 @@ def SwitchLabel(done):
 
 def SwitchLimbs(stage, limbs, time, mode, undoStack=None, read=None):
     """Switch every limb in `limbs` to its other half, matched, authored as
-    ONE edit and one undo entry. `mode` is a gizmoMath write mode, so a
+    ONE edit and one undo entry. `mode` is a gizmoTargets write mode, so a
     switch lands the way a drag does (keyed in animation mode). Returns
     [(limb, toIk, channels)] for the limbs switched."""
     values, done = PlanSwitch(stage, limbs, time, read)
@@ -567,7 +569,7 @@ def SwitchLimbs(stage, limbs, time, mode, undoStack=None, read=None):
         scope = rigExecUndo.SpecScope(stage, list(values), undoStack, label)
         scope.__enter__()
     try:
-        writer = gizmoMath.Writer(stage, time, mode)
+        writer = gizmoTargets.Writer(stage, time, mode)
         for path, value in values.items():
             attr = stage.GetAttributeAtPath(path)
             if attr:

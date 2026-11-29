@@ -5,8 +5,7 @@ Headless test for plugin/rigExecUsdview/gizmoFrames.py.
 Usage: test_gizmo_frames.py [<generated schema resources dir>]
 
 Exercises the frames owner directly: rest/default/posed space conversion
-on an in-memory stage, and the facade aliases that keep every name
-importable from gizmoMath.
+on an in-memory stage.
 """
 import sys
 
@@ -19,7 +18,6 @@ rigexec_test_env.SetupPluginTest()
 from pxr import Gf, Plug, Sdf, Usd, UsdGeom  # noqa: E402
 
 import gizmoFrames  # noqa: E402
-import gizmoMath  # noqa: E402
 
 
 def _Check(condition, message):
@@ -73,13 +71,6 @@ def _ChainStage():
     return stage, parent, child
 
 
-def TestFacadeAliases():
-    for name in ("ComputeRigFrames", "RestSpace", "RestLocal", "AvarsMatrix",
-                 "FindRigRoot", "ScalarAvar", "RigFrames", "AVAR_T", "AVAR_R",
-                 "AVAR_S", "REST_T", "REST_R", "REST_SPACE", "POSED_SPACE",
-                 "DEFAULT_T", "DEFAULT_R", "DEFAULT_SPACE"):
-        _Check(getattr(gizmoMath, name) is getattr(gizmoFrames, name),
-               "gizmoMath.%s is the frames owner's" % name)
 
 
 def TestPosedVersusRest():
@@ -124,7 +115,6 @@ def TestIdentityAvarsLeaveRestAlone():
 def main():
     _RegisterSchema()
     groups = [
-        ("facade aliases", TestFacadeAliases),
         ("posed versus rest", TestPosedVersusRest),
         ("identity avars leave rest alone", TestIdentityAvarsLeaveRestAlone),
     ]

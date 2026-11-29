@@ -36,7 +36,8 @@ from pxr import Gf, Sdf, Usd  # noqa: E402
 from pxr.Usdviewq.qt import PySideModule, QtCore, QtGui, QtWidgets  # noqa: E402
 
 import avarDock  # noqa: E402
-import gizmoMath  # noqa: E402
+import gizmoFrames  # noqa: E402
+import gizmoTargets  # noqa: E402
 import gizmoPreview  # noqa: E402
 import gizmoUI  # noqa: E402
 import sessionRegistry  # noqa: E402
@@ -841,7 +842,7 @@ class _FilterController(QtCore.QObject):
         self._visible = True
         self._view = QtWidgets.QWidget(usdviewApi.qMainWindow)
         self._claimedKey = None
-        self._drag = None
+        self._gesture = SimpleNamespace(drag=None)
         self.toolbar = self
 
     def Sync(self):
@@ -1073,25 +1074,25 @@ def TestPublishedReadersPerSession():
     def _Reader(own, matrix):
         return lambda stage, p, time: matrix if stage == own else None
 
-    gizmoMath.SetPublishedControlFrameReader(_Reader(first, matrixA),
+    gizmoFrames.SetPublishedControlFrameReader(_Reader(first, matrixA),
                                              session=apiA)
-    gizmoMath.SetPublishedControlFrameReader(_Reader(second, matrixB),
+    gizmoFrames.SetPublishedControlFrameReader(_Reader(second, matrixB),
                                              session=apiB)
     try:
         time = Usd.TimeCode(1)
-        _Check(gizmoMath._ReadPublishedControlFrame(first, path, time)
+        _Check(gizmoFrames._ReadPublishedControlFrame(first, path, time)
                == matrixA, "A's stage reads A's published frame")
-        _Check(gizmoMath._ReadPublishedControlFrame(second, path, time)
+        _Check(gizmoFrames._ReadPublishedControlFrame(second, path, time)
                == matrixB, "B's stage, same path, reads B's")
         _Destroy(windowA)
-        _Check(gizmoMath._ReadPublishedControlFrame(first, path, time)
+        _Check(gizmoFrames._ReadPublishedControlFrame(first, path, time)
                is None, "A's reader went with A's window")
-        _Check(gizmoMath._ReadPublishedControlFrame(second, path, time)
+        _Check(gizmoFrames._ReadPublishedControlFrame(second, path, time)
                == matrixB, "B's did not")
     finally:
-        gizmoMath.SetPublishedControlFrameReader(None, session=apiB)
+        gizmoFrames.SetPublishedControlFrameReader(None, session=apiB)
         _Destroy(windowB)
-    _Check(not gizmoMath._HasPublishedControlFrameReader(),
+    _Check(not gizmoFrames._HasPublishedControlFrameReader(),
            "no readers left")
     print("  ok: published-frame readers are per session")
 
@@ -1125,12 +1126,12 @@ def TestPreviewPerSession():
     gizmoPreview.SetSink(sinkA, session=apiA)
     gizmoPreview.SetSink(sinkB, session=apiB)
     try:
-        writerA = gizmoMath.Writer(first, Usd.TimeCode(1),
-                                   gizmoMath.WRITE_ANIMATION)
+        writerA = gizmoTargets.Writer(first, Usd.TimeCode(1),
+                                   gizmoTargets.WRITE_ANIMATION)
         writerA.Set(attrA, 5.0)
-        _Check(gizmoMath._Previewed(attrA) == 5.0,
+        _Check(gizmoFrames._Previewed(attrA) == 5.0,
                "A's drag previews A's attribute")
-        _Check(gizmoMath._Previewed(attrB) is None,
+        _Check(gizmoFrames._Previewed(attrB) is None,
                "and NOT the same path in B's stage")
         _Check(gizmoPreview.Push(writerA.Pending(), session=apiA,
                                  stage=first),
@@ -1142,27 +1143,27 @@ def TestPreviewPerSession():
                "only A is previewing")
 
         # B previews the same path at the same time.
-        gizmoMath.SetPreviewValue(attrPath, 9.0, stage=second)
+        gizmoFrames.SetPreviewValue(attrPath, 9.0, stage=second)
         _Check(gizmoPreview.Push({attrPath: 9.0}, session=apiB,
                                  stage=second), "B previews too")
-        _Check(gizmoMath._Previewed(attrA) == 5.0 and
-               gizmoMath._Previewed(attrB) == 9.0,
+        _Check(gizmoFrames._Previewed(attrA) == 5.0 and
+               gizmoFrames._Previewed(attrB) == 9.0,
                "two stages, one path, two values")
 
         # B's End drops B's values and leaves A's drag alone.
         gizmoPreview.End(session=apiB, stage=second)
-        _Check(gizmoMath._Previewed(attrB) is None,
+        _Check(gizmoFrames._Previewed(attrB) is None,
                "B's end dropped B's value")
-        _Check(gizmoMath._Previewed(attrA) == 5.0,
+        _Check(gizmoFrames._Previewed(attrA) == 5.0,
                "and A's drag still holds its own")
         _Check(sinkB.ends == 1 and sinkA.ends == 0, "B's sink ended only")
         writerA.Clear()
         gizmoPreview.End(session=apiA, stage=first)
-        _Check(gizmoMath.PreviewValues() == {}, "everything is dropped")
+        _Check(gizmoFrames.PreviewValues() == {}, "everything is dropped")
     finally:
         gizmoPreview.SetSink(None, session=apiA)
         gizmoPreview.SetSink(None, session=apiB)
-        gizmoMath.SetPreviewValues({})
+        gizmoFrames.SetPreviewValues({})
         _Destroy(windowA)
         _Destroy(windowB)
     print("  ok: preview channels per session, values per stage")
@@ -1173,18 +1174,18 @@ def TestMemoScopePerStage():
     first, second = _TwinStages()
     primA = first.GetPrimAtPath("/Asset/Rig/Ctrl")
     primB = second.GetPrimAtPath("/Asset/Rig/Ctrl")
-    with gizmoMath.MemoScope(first) as scope:
-        _Check(gizmoMath._AmbientScope(primA) is scope,
+    with gizmoFrames.MemoScope(first) as scope:
+        _Check(gizmoFrames._AmbientScope(primA) is scope,
                "the scope serves its own stage")
-        _Check(gizmoMath._AmbientScope(primB) is None,
+        _Check(gizmoFrames._AmbientScope(primB) is None,
                "and not the same path in another stage")
-        ctxA = gizmoMath._Context(None, Usd.TimeCode(1), primA)
-        ctxB = gizmoMath._Context(None, Usd.TimeCode(1), primB)
+        ctxA = gizmoFrames._Context(None, Usd.TimeCode(1), primA)
+        ctxB = gizmoFrames._Context(None, Usd.TimeCode(1), primB)
         _Check(ctxA is not ctxB, "so B gets a context of its own")
-    with gizmoMath.MemoScope() as legacy:
-        _Check(gizmoMath._AmbientScope(primB) is legacy,
+    with gizmoFrames.MemoScope() as legacy:
+        _Check(gizmoFrames._AmbientScope(primB) is legacy,
                "a scope with no stage serves any call, as before")
-    _Check(gizmoMath._AmbientScope(primA) is None, "scopes close")
+    _Check(gizmoFrames._AmbientScope(primA) is None, "scopes close")
     print("  ok: memo scopes are bound to their stage")
 
 
@@ -1312,7 +1313,7 @@ def TestContainerEnsureAndRetire():
         controller.IsVisible = lambda: controller.visible
 
     with _ToolDoubles() as (probes, built), \
-            _Patched(gizmoMath, SetPublishedControlFrameReader=_FrameReader), \
+            _Patched(gizmoFrames, SetPublishedControlFrameReader=_FrameReader), \
             _Patched(ikfkMatch, SetPublishedValuesReader=_ValuesReader), \
             _Patched(gizmoPreview, SetSink=_Sink):
         _Check(_Ensures(containerA) == (None, None, None),
@@ -1672,7 +1673,7 @@ def TestContainerAdoptsReadyGizmo():
 
     try:
         with _ToolDoubles() as (_, built), \
-                _Patched(gizmoMath, SetPublishedControlFrameReader=_Track("frame")), \
+                _Patched(gizmoFrames, SetPublishedControlFrameReader=_Track("frame")), \
                 _Patched(ikfkMatch, SetPublishedValuesReader=_Track("values")), \
                 _Patched(gizmoPreview, SetSink=_Track("sink")):
             gizmo = gizmoUI.InstallViewportTools(api, undo, retries=0)

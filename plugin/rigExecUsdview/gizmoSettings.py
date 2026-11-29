@@ -15,11 +15,8 @@
 # a headless test cannot pay.
 #
 from gizmoScreen import TOOL_TRANSLATE, TOOL_ROTATE, TOOL_SCALE
-# The pivot tokens live with the maths that honours them, for the same
-# reason the tool tokens live in gizmoScreen: one spelling, and the
-# module that acts on a value owns it.
-from gizmoMath import (GROUP_PIVOT_CENTER, GROUP_PIVOT_LEAD,
-                       GROUP_PIVOT_INDIVIDUAL, GROUP_PIVOT_MODES)
+from gizmoTargets import (GROUP_PIVOT_CENTER, GROUP_PIVOT_LEAD,
+                          GROUP_PIVOT_INDIVIDUAL, GROUP_PIVOT_MODES)
 
 # gizmoUI re-exports this; it lives here because ToolDefaults and
 # OrientationChoices both have to answer for it.
@@ -296,8 +293,6 @@ def ToolDefaults(tool, owner=None):
         "preventNegativeScale": False,
         "preserveChildren": False,
         "snapMode": SNAP_OFF,
-        # The centre, always. A multi-selection turns about its middle
-        # until the artist says otherwise; see gizmoMath.GROUP_PIVOT_*.
         "groupPivot": GROUP_PIVOT_CENTER,
     }
     return ToolSettings(tool, owner, **values)

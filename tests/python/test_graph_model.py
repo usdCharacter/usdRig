@@ -19,7 +19,7 @@ rigexec_test_env.SetupPluginTest()
 from pxr import Plug, Sdf, Ts, Usd, UsdGeom  # noqa: E402
 
 import graphModel as gm  # noqa: E402
-import gizmoMath  # noqa: E402
+import gizmoTargets  # noqa: E402
 import rigExecUndo  # noqa: E402
 
 
@@ -199,12 +199,12 @@ def TestAuthorKnot():
     stage.SetEditTarget(stage.GetEditTargetForLocalLayer(
         stage.GetSessionLayer()))
     retimed = control.GetAttribute("avars:tz")
-    gizmoMath.SetAnimated(retimed, 2.0, Usd.TimeCode(61))
+    gizmoTargets.SetAnimated(retimed, 2.0, Usd.TimeCode(61))
     composed = retimed.GetSpline()
     keyTime = next(iter(composed.GetKnots()))
     gm.SetTangent(composed, keyTime, gm.SIDE_BOTH, 4.0, width=2.0)
     retimed.SetSpline(composed)
-    gizmoMath.SetAnimated(retimed, 3.0, Usd.TimeCode(61))
+    gizmoTargets.SetAnimated(retimed, 3.0, Usd.TimeCode(61))
     knots = list(retimed.GetSpline().GetKnots().values())
     _Check(len(knots) == 1 and _Close(knots[0].GetValue(), 3.0),
            "re-keying a time-mapped frame updates the existing knot")
@@ -247,8 +247,8 @@ def TestKeyOverWeakerSamples():
         stage.GetSessionLayer()))
     tz = prim.GetAttribute("avars:tz")
     mode = prim.GetAttribute("mode")
-    gizmoMath.SetAnimated(tz, 0.8, Usd.TimeCode(61))
-    gizmoMath.SetAnimated(mode, 8, Usd.TimeCode(61))
+    gizmoTargets.SetAnimated(tz, 0.8, Usd.TimeCode(61))
+    gizmoTargets.SetAnimated(mode, 8, Usd.TimeCode(61))
     for attr in (tz, mode):
         times = attr.GetTimeSamples()
         _Check(len(times) == 3 and
@@ -260,7 +260,7 @@ def TestKeyOverWeakerSamples():
            "the key lands and its neighbours interpolate to it")
     _Check(mode.Get(Usd.TimeCode(61)) == 8 and mode.Get(Usd.TimeCode(1)) == 0,
            "an unsplineable channel keeps its keys too")
-    gizmoMath.SetAnimated(tz, 0.5, Usd.TimeCode(91))
+    gizmoTargets.SetAnimated(tz, 0.5, Usd.TimeCode(91))
     _Check(len(tz.GetTimeSamples()) == 4 and
            _Close(tz.Get(Usd.TimeCode(91)), 0.5),
            "a new key time joins them")

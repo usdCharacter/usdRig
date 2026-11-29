@@ -104,15 +104,15 @@ def testUsdviewInputFunction(app):
     gesture.Cancel(); pump()
     assert opacity() == originalOpacity
     # Pick real rendered guides, including Storm's owner-path remapping.
-    import gizmoMath, gizmoScreen
+    import gizmoFrames, gizmoScreen
     controller = panel._viewportController
     view = controller.view
     camera, _ = view.resolveCamera()
     projection = gizmoScreen.ViewProjection(camera)
     viewport = view.computeWindowViewport()
     ratio = float(view.devicePixelRatioF())
-    frame = gizmoMath._ReadPublishedControlFrame(stage, weight.GetPath(), app._dataModel.currentFrame)
-    root = gizmoMath.FindRigRoot(weight).GetParent()
+    frame = gizmoFrames._ReadPublishedControlFrame(stage, weight.GetPath(), app._dataModel.currentFrame)
+    root = gizmoFrames.FindRigRoot(weight).GetParent()
     world = frame * UsdGeom.XformCache(app._dataModel.currentFrame).GetLocalToWorldTransform(root)
     for shift in (False, True):
         grabbed = False

@@ -965,7 +965,7 @@ class ControlMarkingMenu(QtCore.QObject):
                             for c in self._controls) if _IsControl(p)]
 
     def _WriteMode(self):
-        import gizmoMath
+        import gizmoTargets
         try:
             import gizmoUI
             controller = gizmoUI.GetController(self._api)
@@ -973,14 +973,14 @@ class ControlMarkingMenu(QtCore.QObject):
                 return controller.WriteMode()
         except Exception:
             pass
-        return gizmoMath.WRITE_ANIMATION
+        return gizmoTargets.WRITE_ANIMATION
 
     def _Write(self, values, mode, label):
         """Author {attribute: value} as one edit and one undo entry."""
-        import gizmoMath
+        import gizmoTargets
         import rigExecUndo
         stage = self.Stage()
-        writer = gizmoMath.Writer(stage, self.Time(), mode)
+        writer = gizmoTargets.Writer(stage, self.Time(), mode)
         for attr, value in values:
             writer.Set(attr, value)
         if not writer.HasPending():
@@ -1003,7 +1003,7 @@ class ControlMarkingMenu(QtCore.QObject):
     def _DoKeySelection(self, item):
         """A key on every posed channel of the controls, at this frame."""
         import avarEditorModel
-        import gizmoMath
+        import gizmoTargets
         time = self.Time()
         values = []
         for prim in self._Prims():
@@ -1012,7 +1012,7 @@ class ControlMarkingMenu(QtCore.QObject):
                 if isinstance(value, (int, float)) and \
                         not isinstance(value, bool):
                     values.append((attr, value))
-        count = self._Write(values, gizmoMath.WRITE_ANIMATION, "Key")
+        count = self._Write(values, gizmoTargets.WRITE_ANIMATION, "Key")
         self._Status("Keyed %d channels on %d controls" % (
             count, len(self._controls)))
 

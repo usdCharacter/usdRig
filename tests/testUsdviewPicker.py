@@ -281,7 +281,7 @@ def testUsdviewInputFunction(appController):
     # moves nothing: pose the left arm in FK, switch it, and the joints
     # stay put while the IK control and pole are written; one undo puts
     # every channel back.
-    import gizmoMath
+    import gizmoTargets
     import ikfkMatch
     limbs = ikfkMatch.FindLimbs(stage)
     arm = next(b for b in switches
@@ -313,7 +313,7 @@ def testUsdviewInputFunction(appController):
             limb.fkControls[1].AppendProperty("avars:rz"): -45.0,
             limb.fkControls[2].AppendProperty("avars:ry"): 15.0}
     for path, value in pose.items():
-        gizmoMath.SetAnimated(stage.GetAttributeAtPath(path), value, frame)
+        gizmoTargets.SetAnimated(stage.GetAttributeAtPath(path), value, frame)
     appController._processEvents()
     evaluate = ikfkMatch.Evaluator(stage, limb.rigRoot)
     ikChannels = [limb.ikControl.AppendProperty("avars:" + n)
@@ -368,7 +368,7 @@ def testUsdviewInputFunction(appController):
             right.switchPath: right.fkValue,
             right.fkControls[0].AppendProperty("avars:rz"): -25.0,
             right.fkControls[1].AppendProperty("avars:rz"): -50.0}.items():
-        gizmoMath.SetAnimated(stage.GetAttributeAtPath(path), value, frame)
+        gizmoTargets.SetAnimated(stage.GetAttributeAtPath(path), value, frame)
     appController._processEvents()
     rightJoints = [ikfkMatch.JointFrame(evaluate({}, frame), j)
                    for j in right.joints]
@@ -410,7 +410,7 @@ def testUsdviewInputFunction(appController):
     gizmo = gizmoUI.GetController()
     _Check(gizmo is not None, "the gizmo controller is installed")
     for path, value in pose.items():
-        gizmoMath.SetAnimated(stage.GetAttributeAtPath(path), value, frame)
+        gizmoTargets.SetAnimated(stage.GetAttributeAtPath(path), value, frame)
     appController._processEvents()
     jointsBefore = [ikfkMatch.JointFrame(evaluate({}, frame), j)
                     for j in limb.joints]
@@ -508,7 +508,7 @@ def testUsdviewInputFunction(appController):
     label = knob.value
     dial_time = panel._Frame()
     requested = 1.0 if was == "fk" else 0.0
-    gizmoMath.SetAnimated(attr, requested, dial_time)
+    gizmoTargets.SetAnimated(attr, requested, dial_time)
     appController._processEvents()
     RefreshPickerHandles()
     knob = CurrentButton(knob)
@@ -523,7 +523,7 @@ def testUsdviewInputFunction(appController):
            "and the switch label followed the rig: %r -> %r"
            % (label, knob.value))
     requested = 0.0 if was == "fk" else 1.0
-    gizmoMath.SetAnimated(attr, requested, dial_time)
+    gizmoTargets.SetAnimated(attr, requested, dial_time)
     appController._processEvents()
     RefreshPickerHandles()
     knob = CurrentButton(knob)
@@ -609,7 +609,7 @@ def testUsdviewInputFunction(appController):
             prim = stage.GetPrimAtPath(Sdf.Path(path).GetPrimPath())
             attr = prim.CreateAttribute(Sdf.Path(path).name,
                                         Sdf.ValueTypeNames.Double)
-        gizmoMath.SetAnimated(attr, value, now)
+        gizmoTargets.SetAnimated(attr, value, now)
     appController._processEvents()
     RefreshPickerHandles()
     space_button = CurrentButton(space_button)
