@@ -698,14 +698,14 @@ _SynthAvarNode(fb::RigExecWireFile *file, uint32_t slot)
     op->inputs.push_back(std::move(in));
     graph.nodes.push_back(std::move(op));
     auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
-    lookup->source = 40;
+    lookup->source = 27;
     lookup->object = slot;
     lookup->part = -1;
     graph.lookups.push_back(std::move(lookup));
     auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
     output->node = node;
     output->port = rigExecOps::AvarInputsOut().Index();
-    output->target = 40;
+    output->target = 25;
     output->object = slot;
     graph.hostOutputs.push_back(std::move(output));
     return node;

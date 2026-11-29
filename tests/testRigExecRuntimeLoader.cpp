@@ -656,7 +656,7 @@ _FindRecordStep(const fb::RigExecWireFile &file, int64_t record)
     if (!file.opGraph)
         return -1;
     for (const auto &output : file.opGraph->hostOutputs)
-        if (output && output->target == 22 && int64_t(output->object) == record)
+        if (output && output->target == 9 && int64_t(output->object) == record)
             return _FindStep(file, fb::StepKind::OpNode, int64_t(output->node));
     return -1;
 }
@@ -683,7 +683,7 @@ _CommitOf(const fb::RigExecWireFile &file, const fb::RigExecWireStep &step)
 {
     if (step.kind == fb::StepKind::OpNode && file.opGraph)
         for (const auto &output : file.opGraph->hostOutputs)
-            if (output && output->target == 30 &&
+            if (output && output->target == 17 &&
                 output->node == uint64_t(step.object))
                 return int64_t(output->object);
     return -1;

@@ -403,14 +403,14 @@ _AvarStep(RigExecWireFile &f, uint32_t slot)
     const uint32_t node = uint32_t(f.opGraph->nodes.size());
     f.opGraph->nodes.push_back(std::move(op));
     auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
-    lookup->source = 40;
+    lookup->source = 27;
     lookup->object = slot;
     lookup->part = -1;
     f.opGraph->lookups.push_back(std::move(lookup));
     auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
     output->node = node;
     output->port = 1;
-    output->target = 40;
+    output->target = 25;
     output->object = slot;
     f.opGraph->hostOutputs.push_back(std::move(output));
     fb::RigExecWireStep step;
@@ -444,7 +444,7 @@ _CheckpointStep(RigExecWireFile &f, uint32_t checkpoint)
         in->object = uint32_t(f.opGraph->lookups.size());
         op->inputs.push_back(std::move(in));
         auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
-        lookup->source = 41;
+        lookup->source = 28;
         lookup->object = checkpoint;
         lookup->part = -1;
         lookup->read = uint8_t(read);
@@ -455,7 +455,7 @@ _CheckpointStep(RigExecWireFile &f, uint32_t checkpoint)
     auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
     output->node = node;
     output->port = 10;
-    output->target = 41;
+    output->target = 26;
     output->object = checkpoint;
     f.opGraph->hostOutputs.push_back(std::move(output));
     fb::RigExecWireStep step;
@@ -464,8 +464,8 @@ _CheckpointStep(RigExecWireFile &f, uint32_t checkpoint)
     return step;
 }
 
-// A RestCompose op node of compose group \p group (lookups 43, its three
-// outputs into target 43), and the OpNode step that runs it.
+// A RestCompose op node of compose group \p group (RestInputs lookups, its
+// three outputs into target Rest), and the OpNode step that runs it.
 fb::RigExecWireStep
 _RestStep(RigExecWireFile &f, uint32_t group)
 {
@@ -493,7 +493,7 @@ _RestStep(RigExecWireFile &f, uint32_t group)
         in->object = uint32_t(f.opGraph->lookups.size());
         op->inputs.push_back(std::move(in));
         auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
-        lookup->source = 43;
+        lookup->source = 30;
         lookup->object = group;
         lookup->part = -1;
         lookup->read = uint8_t(read);
@@ -505,7 +505,7 @@ _RestStep(RigExecWireFile &f, uint32_t group)
         auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
         output->node = node;
         output->port = port;
-        output->target = 43;
+        output->target = 28;
         output->object = group;
         f.opGraph->hostOutputs.push_back(std::move(output));
     }
@@ -517,9 +517,9 @@ _RestStep(RigExecWireFile &f, uint32_t group)
     return step;
 }
 
-// A ComposeSlot op node of slot \p slot (lookups 45 on input ports equal to
-// their read, its base and posed matrix into targets 46 and 47), and the
-// OpNode step that runs it.
+// A ComposeSlot op node of slot \p slot (ComposeInputs lookups on input ports
+// equal to their read, its base and posed matrix into targets ComposeBase and
+// ComposePosed), and the OpNode step that runs it.
 fb::RigExecWireStep
 _ComposeStep(RigExecWireFile &f, uint32_t slot)
 {
@@ -548,7 +548,7 @@ _ComposeStep(RigExecWireFile &f, uint32_t slot)
         in->object = uint32_t(f.opGraph->lookups.size());
         op->inputs.push_back(std::move(in));
         auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
-        lookup->source = 45;
+        lookup->source = 32;
         lookup->object = slot;
         lookup->part = -1;
         lookup->read = uint8_t(read);
@@ -560,7 +560,7 @@ _ComposeStep(RigExecWireFile &f, uint32_t slot)
         auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
         output->node = node;
         output->port = port;
-        output->target = uint8_t(port == 10 ? 46 : 47);
+        output->target = uint8_t(port == 10 ? 31 : 32);
         output->object = slot;
         f.opGraph->hostOutputs.push_back(std::move(output));
     }
@@ -570,9 +570,9 @@ _ComposeStep(RigExecWireFile &f, uint32_t slot)
     return step;
 }
 
-// A LadderCompose op node of compose group \p group (lookups 44 on input
-// ports equal to their read, its nine outputs into target 44), and the
-// OpNode step that runs it.
+// A LadderCompose op node of compose group \p group (LadderInputs lookups on
+// input ports equal to their read, its nine outputs into target Ladder), and
+// the OpNode step that runs it.
 fb::RigExecWireStep
 _LadderStep(RigExecWireFile &f, uint32_t group)
 {
@@ -600,7 +600,7 @@ _LadderStep(RigExecWireFile &f, uint32_t group)
         in->object = uint32_t(f.opGraph->lookups.size());
         op->inputs.push_back(std::move(in));
         auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
-        lookup->source = 44;
+        lookup->source = 31;
         lookup->object = group;
         lookup->part = -1;
         lookup->read = uint8_t(read);
@@ -612,7 +612,7 @@ _LadderStep(RigExecWireFile &f, uint32_t group)
         auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
         output->node = node;
         output->port = port;
-        output->target = 44;
+        output->target = 29;
         output->object = group;
         f.opGraph->hostOutputs.push_back(std::move(output));
     }
@@ -632,7 +632,7 @@ _IsLadderStep(const RigExecWireFile &f, const fb::RigExecWireStep &step)
         return false;
     for (const auto &output : f.opGraph->hostOutputs)
         if (output && output->node == uint64_t(step.object) &&
-            output->target == 44)
+            output->target == 29)
             return true;
     return false;
 }
@@ -645,7 +645,7 @@ _IsRestStep(const RigExecWireFile &f, const fb::RigExecWireStep &step)
         return false;
     for (const auto &output : f.opGraph->hostOutputs)
         if (output && output->node == uint64_t(step.object) &&
-            output->target == 43)
+            output->target == 28)
             return true;
     return false;
 }
@@ -658,7 +658,7 @@ _IsAvarStep(const RigExecWireFile &f, const fb::RigExecWireStep &step)
         return false;
     for (const auto &output : f.opGraph->hostOutputs)
         if (output && output->node == uint64_t(step.object) &&
-            output->target == 40)
+            output->target == 25)
             return true;
     return false;
 }
@@ -717,7 +717,7 @@ _DeclareFixtureStageFrames(RigExecWireFile &f)
             for (const auto &output : f.opGraph->hostOutputs)
                 answer = answer ||
                          (output && output->node == uint64_t(step.object) &&
-                          output->target == 52);
+                          output->target == 37);
         const bool helper = field || answer;
         if (prep(step) || _IsAvarStep(f, step) ||
             (helper && ancestors.count(i)))
@@ -2702,7 +2702,7 @@ _SpaceStep(RigExecWireFile &f, const char *name, uint8_t target,
     op->op = uint32_t(f.manifest->coreOps.size() - 1);
     const uint32_t node = uint32_t(f.opGraph->nodes.size());
     f.opGraph->nodes.push_back(std::move(op));
-    const bool record = target == 22;
+    const bool record = target == 9;
     for (uint8_t t = target; t <= (record ? target + 1 : target); ++t) {
         auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
         output->node = node;
@@ -2784,7 +2784,7 @@ _CommitStep(RigExecWireFile &f, uint32_t commit)
     auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
     output->node = node;
     output->port = 9;
-    output->target = 30;
+    output->target = 17;
     output->object = commit;
     f.opGraph->hostOutputs.push_back(std::move(output));
     fb::RigExecWireStep step;
@@ -2913,7 +2913,7 @@ TestOpLookupOwners()
            [&](F &f) { look(f, place, 1, 0, 0); });
     expect("a rest frame on a placement node",
            "reads a rest frame of a slot its node does not store", [&](F &f) {
-               look(f, place, 20, 0, -1);
+               look(f, place, 12, 0, -1);
                for (fb::RigExecWireStep &step : f.steps)
                    if (step.kind == fb::StepKind::OpNode &&
                        step.object == int32_t(place))
@@ -2922,34 +2922,34 @@ TestOpLookupOwners()
            });
     expect("a commit gate on a placement node",
            "reads the gates of a commit its node's record does not name",
-           [&](F &f) { look(f, place, 21, 0, -1); });
+           [&](F &f) { look(f, place, 13, 0, -1); });
     expect("avar bindings on a placement node",
            "reads the avar bindings of a slot its node does not store",
-           [&](F &f) { look(f, place, 40, 0, -1); });
+           [&](F &f) { look(f, place, 27, 0, -1); });
     expect("a checkpoint the file does not hold",
            "a checkpoint inputs lookup reads no input",
-           [&](F &f) { look(f, place, 41, 0, -1); });
+           [&](F &f) { look(f, place, 28, 0, -1); });
     expect("pose interpolator inputs on a placement node",
            "reads the inputs of a pose interpolator its node does not store",
-           [&](F &f) { look(f, place, 42, 0, -1); });
+           [&](F &f) { look(f, place, 29, 0, -1); });
     expect("rest inputs on a placement node", "rest input",
-           [&](F &f) { look(f, place, 43, 0, -1); });
+           [&](F &f) { look(f, place, 30, 0, -1); });
     expect(
         "another slot's rest frame on a provider matrix node",
         "reads a rest frame of a slot its node does not store", [&](F &f) {
-            fb::RigExecWireStep matrix = _SpaceStep(f, "ProviderMatrix", 20, 1);
+            fb::RigExecWireStep matrix = _SpaceStep(f, "ProviderMatrix", 7, 1);
             matrix.writes = {fb::SlotRange(fb::SlotDomain::FinalMatrix, 1, 2)};
             matrix.reads = {
                 fb::SlotRange(fb::SlotDomain::Rest, 0, 1),
                 fb::SlotRange(fb::SlotDomain::RequiredStageFramesAdmission, 0,
                               1)};
-            look(f, uint32_t(matrix.object), 20, 0, -1);
+            look(f, uint32_t(matrix.object), 12, 0, -1);
             _AppendStep(f, std::move(matrix));
         });
     expect("a listed rest frame on a placement node",
            "reads a rest frame of a slot its node does not store", [&](F &f) {
                auto element = std::make_unique<fb::RigExecWireOpLookup>();
-               element->source = 20;
+               element->source = 12;
                element->object = 0;
                element->part = -1;
                const uint32_t at = uint32_t(f.opGraph->lookups.size());
@@ -2970,12 +2970,12 @@ TestOpLookupOwners()
             attribute.owner = "/Rig/Volume.value";
             attribute.output = 0;
             f.providerProgram->ops.push_back(std::move(attribute));
-            fb::RigExecWireStep answer = _SpaceStep(f, "ProviderSelect", 52, 0);
+            fb::RigExecWireStep answer = _SpaceStep(f, "ProviderSelect", 37, 0);
             answer.writes = {fb::SlotRange(fb::SlotDomain::SpaceValue, 0, 1)};
             answer.reads = {fb::SlotRange(
                 fb::SlotDomain::RequiredStageFramesAdmission, 0, 1)};
             _AppendStep(f, std::move(answer));
-            look(f, place, 25, 0, -1);
+            look(f, place, 17, 0, -1);
         });
     expect("a weight lookup on a placement node",
            "reads a weight its node does not build", [&](F &f) {
@@ -2984,7 +2984,7 @@ TestOpLookupOwners()
            });
     expect("a constraint lookup of a commit no constraint makes",
            "a constraint lookup reads nothing constraint 0 holds",
-           [&](F &f) { look(f, place, 32, 0, -1); });
+           [&](F &f) { look(f, place, 19, 0, -1); });
     const auto constraintWalk = [](F &f) {
         CHECK(f.pose);
         if (f.pose->commits.empty())
@@ -2995,22 +2995,22 @@ TestOpLookupOwners()
         f.pose->walkSteps[0].solverBatch = false;
         f.pose->walkSteps[0].index = 0;
     };
-    for (const uint8_t source : {32, 33, 34, 35, 36, 37, 39})
+    for (const uint8_t source : {19, 20, 21, 22, 23, 24, 26})
         expect("a constraint lookup on a placement node",
                "reads a constraint its node does not solve", [&](F &f) {
                    constraintWalk(f);
                    look(f, place, source, 0,
-                        source == 37 ? 1 : (source == 32 ? 0 : -1));
-                   f.opGraph->lookups.back()->read = source == 33   ? 20
-                                                     : source == 35 ? 30
+                        source == 24 ? 1 : (source == 19 ? 0 : -1));
+                   f.opGraph->lookups.back()->read = source == 20   ? 20
+                                                     : source == 22 ? 30
                                                                     : 0;
                });
-    for (const uint8_t target : {35, 36, 37})
+    for (const uint8_t target : {22, 23, 24})
         expect("a constraint output on a placement node",
                "node " + std::to_string(place) +
                    " stores into constraint 0, which it does not solve",
                [&](F &f) {
-                   if (target != 35)
+                   if (target != 22)
                        constraintWalk(f);
                    auto output =
                        std::make_unique<fb::RigExecWireOpHostOutput>();
@@ -3022,16 +3022,16 @@ TestOpLookupOwners()
                });
     expect("commit versions on a placement node",
            "reads a commit its node does not write back",
-           [&](F &f) { look(f, place, 30, 0, 0); });
+           [&](F &f) { look(f, place, 18, 0, 0); });
     expect("a solver input on a placement node",
            "reads a solver its node does not run",
-           [&](F &f) { look(f, place, 60, 0, 0); });
+           [&](F &f) { look(f, place, 35, 0, 0); });
     expect("a solver input of no solver",
            "a solver lookup reads nothing solver 1000000 holds",
-           [&](F &f) { look(f, place, 60, 1000000, 0); });
+           [&](F &f) { look(f, place, 35, 1000000, 0); });
     expect("a solver input past the solver reads",
            "a solver lookup reads nothing solver 0 holds",
-           [&](F &f) { look(f, place, 60, 0, 200); });
+           [&](F &f) { look(f, place, 35, 0, 200); });
     expect("an enabled state stored by a node storing no groups",
            "stores whether revision 0 is enabled, but not its groups",
            [&](F &f) {
@@ -3235,21 +3235,21 @@ TestStepLabels()
         };
     using fb::StepKind;
     label("OpNode /Rig/Ctl final", [](RigExecWireFile &f) {
-        _RegionStep(f, 0) = _SpaceStep(f, "ProviderMatrix", 20, 0);
+        _RegionStep(f, 0) = _SpaceStep(f, "ProviderMatrix", 7, 0);
     });
     label("OpNode /Rig/Ctl base", [](RigExecWireFile &f) {
-        _RegionStep(f, 0) = _SpaceStep(f, "ProviderMatrix", 21, 0);
+        _RegionStep(f, 0) = _SpaceStep(f, "ProviderMatrix", 8, 0);
     });
     // A frame record names its provider and the writer it records after;
     // an object past the records and a provider past the slots keep their
     // numbers.
     const auto record = [](RigExecWireFile &f) {
-        _RegionStep(f, 0) = _SpaceStep(f, "FrameMatrix", 22, 0);
+        _RegionStep(f, 0) = _SpaceStep(f, "FrameMatrix", 9, 0);
         f.pose->frameRecords = {fb::FrameRecord(0, 0, 0, -1, 1, _pMover)};
     };
     label("OpNode /Rig/Ctl after /Rig/Mover", record);
     label("OpNode slot 4 after /Rig/Mover", [](RigExecWireFile &f) {
-        _RegionStep(f, 0) = _SpaceStep(f, "FrameMatrix", 22, 0);
+        _RegionStep(f, 0) = _SpaceStep(f, "FrameMatrix", 9, 0);
         f.pose->frameRecords = {fb::FrameRecord(4, 0, -1, 0, 1, _pMover)};
     });
     std::printf("step labels: %zu checked\n", checked);
@@ -3297,7 +3297,7 @@ _RecordFile(bool solver = false)
     f.pose->frameRecords = {
         fb::FrameRecord(0, 0, solver ? -1 : 0, solver ? 0 : -1, 2, _pCtl)};
     _AddFixtureHeads(f);
-    _RegionStep(f, 2).object = _SpaceStep(f, "FrameMatrix", 22, 0).object;
+    _RegionStep(f, 2).object = _SpaceStep(f, "FrameMatrix", 9, 0).object;
     for (fb::RigExecWireStep &step : f.steps)
         if (step.kind == fb::StepKind::OpNode && step.object < 0)
             step.object = _CommitStep(f, 0).object;
@@ -4309,7 +4309,7 @@ TestSolverSemanticMetadataRefusals()
     dependency.port = "rigExec:controls";
     dependency.solver = 1;
     excluded.pose->solvers[0].relationshipRequirements = {dependency};
-    const fb::RigExecWireStep node = _SpaceStep(excluded, "FkChain", 60, 0);
+    const fb::RigExecWireStep node = _SpaceStep(excluded, "FkChain", 40, 0);
     auto &solve = _RegionStep(excluded, 0);
     solve.kind = node.kind;
     solve.object = node.object;
@@ -4841,7 +4841,7 @@ TestRequiredStageFrameSpaceBindings()
     expression.owner = "/Rig/Parent.rest:space";
     expression.output = 0;
     program.ops.push_back(std::move(expression));
-    fb::RigExecWireStep source = _SpaceStep(file, "ProviderSelect", 52, 0);
+    fb::RigExecWireStep source = _SpaceStep(file, "ProviderSelect", 37, 0);
     source.cluster = 0;
     source.succs = {1};
     source.writes = {fb::SlotRange(fb::SlotDomain::SpaceValue, 0, 1)};

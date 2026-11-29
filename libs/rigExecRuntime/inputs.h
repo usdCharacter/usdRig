@@ -392,8 +392,8 @@ RrReadsComposeLookup(const RigExecWireFile &file, size_t node)
     const auto &lookups = file.opGraph->lookups;
     for (const auto &input : file.opGraph->nodes[node]->inputs)
         if (input && input->host == 4 && input->object < lookups.size() &&
-            lookups[input->object] && lookups[input->object]->source >= 45 &&
-            lookups[input->object]->source <= 47)
+            lookups[input->object] && lookups[input->object]->source >= 32 &&
+            lookups[input->object]->source <= 34)
             return true;
     return false;
 }

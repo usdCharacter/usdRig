@@ -68,101 +68,101 @@ enum class OpLookupSource : uint8_t {
     /// no solution this frame leaves its points as they entered.
     Identity = 11,
     /// PointFrame: the rest frame of slot `object`.
-    RestFrame = 20,
+    RestFrame = 12,
     /// The record gates of pose commit `object`: `read` 0 its per-output
     /// presence (BoolArray), 1 whether it records after itself and 2
     /// whether it records every target (Bool); 3 whether it committed output
     /// `part` this run (Bool).
-    CommitRecordGate = 21,
+    CommitRecordGate = 13,
     /// PointFrame: provider refresh `object`'s re-evaluated base (`read` 0)
     /// or current (1) frame; a value missing this frame fails the lookup.
-    ProviderFrame = 22,
+    ProviderFrame = 14,
     /// Mat4d: the raw parent space of slot `object`, the identity where
     /// its leaf is blocked.
-    ProviderParentRaw = 23,
+    ProviderParentRaw = 15,
     /// A typed input list of provider operation `object`, filled from the
     /// provider values its inputs name; `read` is an
     /// eval::spaces::ProviderRead.
-    ProviderInputs = 24,
+    ProviderInputs = 16,
     /// BoolArray: one flag per candidate that can answer provider value
     /// producer `object` (eval::spaces::ProviderProducers numbering) this
     /// frame; `read` is an eval::spaces::ProviderCandidateRead.
-    ProviderCandidates = 25,
+    ProviderCandidates = 17,
     /// PointFrameList: the pose frames at the versions list `part`
     /// (OpCommitList) of commit `object` names.
-    CommitVersions = 30,
+    CommitVersions = 18,
     /// The sources of the constraint commit `object` commits: `part` -1
     /// all of them (PointFrameArray), else source `part`'s frame (`read`
     /// 0) or rest frame (`read` 1). A source that maps to no transform
     /// comes flagged degenerate; one that does not resolve is an error
     /// while the constraint is on and the source weighs anything.
-    ConstraintSources = 32,
+    ConstraintSources = 19,
     /// The per-source tables of constraint commit `object` (OpConstraintRead
     /// SourceWeights, TranslationOffsets or RotationOffsets).
-    ConstraintArrays = 33,
+    ConstraintArrays = 20,
     /// An input of constraint commit `object`'s mover (OpConstraintRead).
-    ConstraintLeaf = 34,
+    ConstraintLeaf = 21,
     /// Constraint commit `object`'s envelope (OpConstraintRead
     /// SolveWeight, DeltaWeight or Present), decided from its enabled flag
     /// and weight alone.
-    ConstraintEnvelope = 35,
+    ConstraintEnvelope = 22,
     /// Mat4d: the rigExec:space carry of constraint commit `object`.
-    ConstraintSpace = 36,
+    ConstraintSpace = 23,
     /// Vec3d: the world-up direction constraint commit `object`'s aim
     /// reads; zero where the aim does not read it or its object maps to no
     /// transform.
-    ConstraintWorldUp = 37,
+    ConstraintWorldUp = 24,
     /// An input of harmonics constraint commit `object` (OpHarmonicsRead).
-    HarmonicsInput = 38,
+    HarmonicsInput = 25,
     /// An input of single-chain IK constraint commit `object`
     /// (OpSingleChainIkRead).
-    SingleChainIkInput = 70,
+    SingleChainIkInput = 36,
     /// An input of IK/FK match constraint commit `object`
     /// (OpIkFkMatchRead).
-    IkFkMatchInput = 71,
+    IkFkMatchInput = 37,
     /// The authored transform of constraint commit `object`'s geometry
     /// target: `read` 0 the Mat4d, 1 whether it was read (Bool).
-    ConstraintDeltaBase = 39,
+    ConstraintDeltaBase = 26,
     /// DoubleArray: the values of provider slot `object`'s avar bindings,
     /// its varying ones then its constant ones, each in program order.
-    AvarBindings = 40,
+    AvarBindings = 27,
     /// Space checkpoint `object`'s recomposed slots, outermost first, as
     /// SpaceCheckpoint input `read` (OpCheckpointRead) reads them; Anchor
     /// its anchor's posed matrix.
-    CheckpointInputs = 41,
+    CheckpointInputs = 28,
     /// Pose interpolator `object`'s input `read` (OpInterpolatorRead):
     /// its leaves, or its drivers' last fin versions and rest frames.
-    InterpolatorInputs = 42,
+    InterpolatorInputs = 29,
     /// Compose group `object`'s slot's RestCompose input `read`
     /// (OpRestRead): its rest avars, rest space and intervening space as
     /// sampled, or its parent's rest round trip.
-    RestInputs = 43,
+    RestInputs = 30,
     /// Compose group `object`'s slot's LadderCompose input `read`
     /// (OpLadderRead): its ladder channels as sampled or answered, or the
     /// rest and default round trips composed before it.
-    LadderInputs = 44,
+    LadderInputs = 31,
     /// Slot `object`'s compose input `read` (OpComposeRead): its avars and
     /// ladder tables as composed this run, or its parent's posed matrix or
     /// default round trip.
-    ComposeInputs = 45,
+    ComposeInputs = 32,
     /// Space switch `object`'s input `read` (OpSwitchRead): its selected
     /// space and the frames of its parent, carry and sources.
-    SwitchInputs = 46,
+    SwitchInputs = 33,
     /// Auto clavicle `object`'s input `read` (OpClavicleRead): a frame it
     /// reads outside its own subtree, or one of its scalars.
-    ClavicleInputs = 47,
+    ClavicleInputs = 34,
     /// Solver `object`'s input `part` (OpSolverRead), from the pose
     /// versions it reads and the rests composed this run.
-    SolverInput = 60,
+    SolverInput = 35,
     /// An External revision `object`'s declared input: its leaf `part`,
     /// as the input type it feeds reads it (small values copied, arrays
     /// lent); a points array read through a phase is the phase's points.
-    ExternalInput = 80,
+    ExternalInput = 38,
     /// An array of the arrays lookups `object` .. `object` + `part` - 1
     /// answer, joined end to end.
-    Joined = 81,
+    Joined = 39,
     /// Derived target `object`'s input `read` (OpDerivedRead).
-    DerivedInput = 90,
+    DerivedInput = 40,
 };
 
 /// OpLookup::read of a DerivedInput lookup: the chain's published final
@@ -601,15 +601,15 @@ enum class OpRevisionRead : uint8_t {
     /// none), offset (Float), mask (FloatArray), surface and target
     /// matrices (Mat4d) and point space (Int: 0 local, 1 common, -1
     /// neither). Its faces and triangles are constants of the op graph.
-    SurfacePoints = 50,
-    SnapMode = 51,
-    SnapOffset = 52,
-    SnapMask = 53,
-    SurfaceMatrix = 55,
-    SurfaceTargetMatrix = 56,
-    SurfacePointSpace = 57,
+    SurfacePoints = 45,
+    SnapMode = 46,
+    SnapOffset = 47,
+    SnapMask = 48,
+    SurfaceMatrix = 49,
+    SurfaceTargetMatrix = 50,
+    SurfacePointSpace = 51,
     /// Vec2fArray: a ribbon's bind coordinates; its frames are DriverFrames.
-    RibbonBindCoords = 58,
+    RibbonBindCoords = 52,
     /// A wrinkle's twelve scalar settings (DoubleArray, in
     /// RigExecWrinkleSettings order: iterations, neighborDistance,
     /// restLengthScale, stretchStiffness, compressionStiffness,
@@ -617,21 +617,21 @@ enum class OpRevisionRead : uint8_t {
     /// tangentPlaneInset, wrinkleScale, smoothingIterations; flags 0 or 1),
     /// its inputs:topology (Int: 0 cloth, 1 surfaceStruts, -1 neither) and
     /// inputs:pinPoints (IntArray).
-    WrinkleSettings = 60,
-    WrinkleTopology = 61,
-    WrinklePinPoints = 62,
+    WrinkleSettings = 53,
+    WrinkleTopology = 54,
+    WrinklePinPoints = 55,
     /// PointFrameArray: the frames and rest landmarks of the solver aggregate
     /// an emit-guide-points or ribbon revision reads (rigExec:driverFrames).
-    DriverFrames = 63,
+    DriverFrames = 56,
     /// FloatArray: a whole skin's rigExec:jointWeights. The head compares
     /// it by content, so an unchanged array moves no plan.
-    SkinWeights = 71,
+    SkinWeights = 57,
     /// A whole skin's layout as this frame reads it: rigExec:jointIndices
     /// (IntArray), rigExec:elementSize (Int) and rigExec:skinningMethod
     /// (Int: 0 classicLinear, 1 dualQuaternion, -1 a token naming neither).
-    SkinIndices = 72,
-    SkinElementSize = 73,
-    SkinMethod = 74,
+    SkinIndices = 58,
+    SkinElementSize = 59,
+    SkinMethod = 60,
 };
 
 /// What an ExternalInput lookup answers, by the standard type of the input
@@ -790,97 +790,97 @@ enum class OpOutputTarget : uint8_t {
     /// the RevisionLeaf Enabled input of the node that stores its groups.
     RevisionEnabled = 6,
     /// Mat4d: the final and the base matrix of slot `object`.
-    ProviderFinalMatrix = 20,
-    ProviderBaseMatrix = 21,
+    ProviderFinalMatrix = 7,
+    ProviderBaseMatrix = 8,
     /// Frame record `object`'s matrix (Mat4d) and whether it is valid
     /// (Bool).
-    FrameMatrix = 22,
-    FrameMatrixValid = 23,
+    FrameMatrix = 9,
+    FrameMatrixValid = 10,
     /// Provider refresh `object`'s refreshed base and final frames
     /// (PointFrame) and its carried descendants' (PointFrameList).
-    RefreshBase = 24,
-    RefreshFinal = 25,
-    RefreshCarryBase = 26,
-    RefreshCarryFinal = 27,
+    RefreshBase = 11,
+    RefreshFinal = 12,
+    RefreshCarryBase = 13,
+    RefreshCarryFinal = 14,
     /// Provider operation `object`'s result into its provider value: a
     /// matrix (Mat4d) or a frame (PointFrame), published after its
     /// authority (Bool) and the input that left it unavailable (Int, -1
     /// when available) were stored.
-    ProviderValueMatrix = 28,
-    ProviderValueFrame = 29,
+    ProviderValueMatrix = 15,
+    ProviderValueFrame = 16,
     /// PointFrameList element i into the version commit `object` writes
     /// for its candidate or descendant i: final, then base.
-    CommitSlots = 30,
-    CommitDescendants = 31,
-    CommitBaseSlots = 32,
-    CommitBaseDescendants = 33,
+    CommitSlots = 17,
+    CommitDescendants = 18,
+    CommitBaseSlots = 19,
+    CommitBaseDescendants = 20,
     /// BoolArray: which candidates of commit `object` are present.
-    CommitPresent = 34,
+    CommitPresent = 21,
     /// PointFrame: the frame constraint commit `object`'s mover solved.
-    ConstraintCandidate = 35,
+    ConstraintCandidate = 22,
     /// Mat4d: the delta constraint commit `object` measured against its
     /// geometry target's authored transform.
-    ConstraintDelta = 36,
+    ConstraintDelta = 23,
     /// Bool: whether that delta could be measured; stored after it.
-    ConstraintDeltaMeasured = 37,
+    ConstraintDeltaMeasured = 24,
     /// PointFrameArray: solver `object`'s frames, published as its
     /// aggregate and as the outputs its commit reads.
-    SolverFrames = 60,
+    SolverFrames = 40,
     /// Bool: whether 2D skeleton solver `object` found every rest and
     /// parent space in its plane; 0 gives its node's step one line.
-    SolverPlanar = 61,
+    SolverPlanar = 41,
     /// Vec3fArray: derived target `object`'s recomputed normals or extent,
     /// into the slot its readers and publication read.
-    DerivedOut = 90,
+    DerivedOut = 47,
     /// UInt: what constraint commit `object`'s node made of its frames, as
     /// its kind's op reports it (Harmonics or SingleChainIk Status,
     /// IkFkMatch ShownMask).
-    ConstraintStatus = 70,
+    ConstraintStatus = 42,
     /// PointFrameArray: the chain single-chain IK constraint commit
     /// `object`'s node solved, stored after its status.
-    SingleChainIkFrames = 71,
+    SingleChainIkFrames = 43,
     /// DoubleArray: the values IK/FK match constraint commit `object`'s node
     /// matched, IK then FK; Mat4dArray: the controls it presents. Each is
     /// stored after its status.
-    IkFkMatchIkValues = 72,
-    IkFkMatchFkValues = 73,
-    IkFkMatchShown = 74,
+    IkFkMatchIkValues = 44,
+    IkFkMatchFkValues = 45,
+    IkFkMatchShown = 46,
     /// DoubleArray: an AvarInputs node's values into provider slot
     /// `object`'s bound avars, in ascending channel order.
-    Avars = 40,
+    Avars = 25,
     /// Mat4d: space checkpoint `object`'s switch frame.
-    SwitchFrame = 41,
+    SwitchFrame = 26,
     /// FloatArray: pose interpolator `object`'s weights in its solve's
     /// pose order; its other weight slots publish zero.
-    PoseWeights = 42,
+    PoseWeights = 27,
     /// A RestCompose node's output `port` (OpRestOutput) into compose group
     /// `object`'s slot: its rest matrix, rest frame or rest round trip.
-    Rest = 43,
+    Rest = 28,
     /// A LadderCompose node's output `port` (OpLadderOutput) into compose
     /// group `object`'s slot's ladder tables; the last one commits them.
-    Ladder = 44,
+    Ladder = 29,
     /// UInt: pose interpolator `object`'s RigExecPoseInterpolatorStatus;
     /// an unusable driver gives its node's step one line.
-    InterpolatorStatus = 45,
+    InterpolatorStatus = 30,
     /// PointFrame: slot `object`'s first pose, into its base and first fin
     /// version; Mat4d: its posed matrix.
-    ComposeBase = 46,
-    ComposePosed = 47,
+    ComposeBase = 31,
+    ComposePosed = 32,
     /// DoubleArray: the values space switch `object`'s match found; UInt:
     /// its RigExecSpaceMatchStatus, stored after them.
-    SpaceMatchValues = 48,
-    SpaceMatchStatus = 49,
+    SpaceMatchValues = 33,
+    SpaceMatchStatus = 34,
     /// Provider operation `object`'s authority and unavailable input,
     /// stored before its ProviderValueMatrix or ProviderValueFrame.
-    ProviderValueAuthority = 50,
-    ProviderValueUnavailable = 51,
+    ProviderValueAuthority = 35,
+    ProviderValueUnavailable = 36,
     /// Int: the candidate whose value answers provider value producer
     /// `object` (eval::spaces::ProviderProducers numbering), -1 when that
     /// candidate holds none; published after the answer's authority and
     /// blocked flag (Bool) were stored.
-    ProviderAnswer = 52,
-    ProviderAnswerAuthority = 53,
-    ProviderAnswerBlocked = 54,
+    ProviderAnswer = 37,
+    ProviderAnswerAuthority = 38,
+    ProviderAnswerBlocked = 39,
 };
 
 /// Whether an output of \p target is one the host stores through

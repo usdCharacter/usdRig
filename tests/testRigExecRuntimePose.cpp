@@ -370,7 +370,7 @@ _RunsRefresh(const fb::RigExecWireFile &f, const fb::RigExecWireStep &s,
         return false;
     for (const auto &output : f.opGraph->hostOutputs)
         if (output && output->node == uint64_t(s.object) &&
-            output->target == 24 && int64_t(output->object) == refresh)
+            output->target == 11 && int64_t(output->object) == refresh)
             return true;
     return false;
 }
@@ -5942,7 +5942,7 @@ TestRepeatedSetRunsNothing()
                 if (step >= 0 && size_t(step) < file->steps.size() &&
                     file->steps[size_t(step)].kind == row.readerKind &&
                     (!row.matrix ||
-                     _RunsComposeOp(*file, file->steps[size_t(step)], 43)) &&
+                     _RunsComposeOp(*file, file->steps[size_t(step)], 28)) &&
                     player->GetStepLabelForTesting(size_t(step)) ==
                         row.reader) {
                     return true;
@@ -6727,8 +6727,8 @@ def Xform "Asset"
     CHECK(moves(true, heldDefault));
     CHECK(moves(false, freeJoint));
     play(3.0);
-    CHECK(headRan(43, held.GetString()));
-    CHECK(headRan(44, heldDefault.GetString()));
+    CHECK(headRan(28, held.GetString()));
+    CHECK(headRan(29, heldDefault.GetString()));
     CHECK(!moves(false, held));
     CHECK(!moves(true, heldDefault));
     CHECK(moves(false, freeJoint));

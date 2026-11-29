@@ -1146,8 +1146,8 @@ TestHostLookupsAndGroupOutputs()
                         reason.c_str());
         CHECK(!laid && reason.find(expected) != std::string::npos);
     };
-    refused([](eval::OpStepLayout *bad) { bad->lookups[0].source = 12; },
-            "reads lookup source 12, which no host resolves");
+    refused([](eval::OpStepLayout *bad) { bad->lookups[0].source = 200; },
+            "reads lookup source 200, which no host resolves");
     refused(
         [&](eval::OpStepLayout *bad) {
             bad->hostInputs[1].source = eval::OpHostSource::Lookup;

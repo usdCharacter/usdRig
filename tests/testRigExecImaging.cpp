@@ -7590,7 +7590,7 @@ TestTheRuntimeUpstreamCone(const std::string &fixture)
                         for (const auto &output : file->opGraph->hostOutputs)
                             if (output &&
                                 output->node == uint64_t(step.object) &&
-                                output->target == 40)
+                                output->target == 25)
                                 return int64_t(output->object);
                         return int64_t(-1);
                     };
@@ -7682,7 +7682,7 @@ TestTheRuntimeUpstreamCone(const std::string &fixture)
                                                   (output &&
                                                    output->node ==
                                                        uint64_t(step.object) &&
-                                                   output->target == 52 &&
+                                                   output->target == 37 &&
                                                    output->object ==
                                                        file->providerProgram
                                                                ->ops.size() +

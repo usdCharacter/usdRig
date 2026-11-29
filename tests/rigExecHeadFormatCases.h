@@ -233,8 +233,8 @@ _HeadComposeFile()
     compose.writes = {fb::SlotRange(fb::SlotDomain::PoseFin, 1, 2),
                       fb::SlotRange(fb::SlotDomain::PoseBase, 1, 2)};
     auto &provider = f.steps[5];
-    provider = _SpaceStep(f, "ProviderMatrix", 20, 1);
-    _LookUp(f, provider, 0, 20, 1, -1);
+    provider = _SpaceStep(f, "ProviderMatrix", 7, 1);
+    _LookUp(f, provider, 0, 12, 1, -1);
     _LookUp(f, provider, 1, 1, 1, 0);
     _LookUp(f, provider, 2, 1, 1, 1);
     provider.preds = {2, 4};
@@ -358,7 +358,7 @@ _PoseBodyFile()
     f.pose->commits.push_back(std::move(commit));
     auto provider = std::move(f.steps[5]);
     auto &body = f.steps[5];
-    body = _SpaceStep(f, "SingleChainIk", 70, 0);
+    body = _SpaceStep(f, "SingleChainIk", 42, 0);
     body.cluster = 0;
     body.preds = {2, 4};
     body.succs = {6};

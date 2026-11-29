@@ -510,29 +510,29 @@ public:
         if (!nodes)
             return;
         for (const auto &output : file.opGraph->hostOutputs)
-            if (output && output->node < nodes && output->target == 52 &&
+            if (output && output->node < nodes && output->target == 37 &&
                 _answerOf[output->node] < 0)
                 _answerOf[output->node] = int64_t(output->object);
         for (const auto &output : file.opGraph->hostOutputs)
             if (output && output->node < nodes &&
-                (output->target == 28 || output->target == 29) &&
+                (output->target == 15 || output->target == 16) &&
                 _providerOpOf[output->node] < 0)
                 _providerOpOf[output->node] = int64_t(output->object);
         for (const auto &output : file.opGraph->hostOutputs)
-            if (output && output->node < nodes && output->target == 24 &&
+            if (output && output->node < nodes && output->target == 11 &&
                 _refreshOf[output->node] < 0)
                 _refreshOf[output->node] = int64_t(output->object);
         for (const auto &output : file.opGraph->hostOutputs)
             if (output && output->node < nodes &&
-                (output->target == 20 || output->target == 21) &&
+                (output->target == 7 || output->target == 8) &&
                 _providerSlotOf[output->node] < 0)
                 _providerSlotOf[output->node] = int64_t(output->object);
         for (const auto &output : file.opGraph->hostOutputs)
-            if (output && output->node < nodes && output->target == 22 &&
+            if (output && output->node < nodes && output->target == 9 &&
                 _frameRecordOf[output->node] < 0)
                 _frameRecordOf[output->node] = int64_t(output->object);
         for (const auto &output : file.opGraph->hostOutputs)
-            if (output && output->node < nodes && output->target == 30 &&
+            if (output && output->node < nodes && output->target == 17 &&
                 _commitNode[output->node] < 0)
                 _commitNode[output->node] = int64_t(output->object);
         for (const auto &output : file.opGraph->hostOutputs)
@@ -540,23 +540,23 @@ public:
                 _ConstraintTarget(output->target) &&
                 _constraintNode[output->node] < 0) {
                 _constraintNode[output->node] = int64_t(output->object);
-                if (output->target == 35 || output->target == 70)
+                if (output->target == 22 || output->target == 42)
                     _constraintSolve[output->node] = int64_t(output->object);
             }
         for (const auto &output : file.opGraph->hostOutputs)
-            if (output && output->node < nodes && output->target == 40 &&
+            if (output && output->node < nodes && output->target == 25 &&
                 _avarNode[output->node] < 0)
                 _avarNode[output->node] = int64_t(output->object);
         for (const auto &output : file.opGraph->hostOutputs)
-            if (output && output->node < nodes && output->target == 41 &&
+            if (output && output->node < nodes && output->target == 26 &&
                 _checkpointNode[output->node] < 0)
                 _checkpointNode[output->node] = int64_t(output->object);
         for (const auto &output : file.opGraph->hostOutputs)
-            if (output && output->node < nodes && output->target == 42 &&
+            if (output && output->node < nodes && output->target == 27 &&
                 _interpolatorNode[output->node] < 0)
                 _interpolatorNode[output->node] = int64_t(output->object);
         for (const auto &output : file.opGraph->hostOutputs)
-            if (output && output->node < nodes && output->target == 60 &&
+            if (output && output->node < nodes && output->target == 40 &&
                 _solveNode[output->node] < 0)
                 _solveNode[output->node] = _solverOf[output->node] =
                     int64_t(output->object);
@@ -568,15 +568,15 @@ public:
                         _solverOf[size_t(input->node)] < 0)
                         _solverOf[size_t(input->node)] = _solveNode[n];
         for (const auto &output : file.opGraph->hostOutputs)
-            if (output && output->node < nodes && output->target == 90 &&
+            if (output && output->node < nodes && output->target == 47 &&
                 _derivedNode[output->node] < 0)
                 _derivedNode[output->node] = int64_t(output->object);
         for (const auto &output : file.opGraph->hostOutputs)
-            if (output && output->node < nodes && output->target == 43 &&
+            if (output && output->node < nodes && output->target == 28 &&
                 _restNode[output->node] < 0)
                 _restNode[output->node] = int64_t(output->object);
         for (const auto &output : file.opGraph->hostOutputs)
-            if (output && output->node < nodes && output->target == 44 &&
+            if (output && output->node < nodes && output->target == 29 &&
                 _ladderNode[output->node] < 0)
                 _ladderNode[output->node] = int64_t(output->object);
         if (file.pose && file.slotMeta) {
@@ -587,7 +587,7 @@ public:
                     groupOf[size_t(begin)] = int64_t(g);
             }
             for (const auto &output : file.opGraph->hostOutputs)
-                if (output && output->node < nodes && output->target == 46 &&
+                if (output && output->node < nodes && output->target == 31 &&
                     output->object < groupOf.size())
                     _composeNode[output->node] = groupOf[output->object];
         }
@@ -701,17 +701,9 @@ private:
         for (const auto &output : _f.opGraph->hostOutputs) {
             if (!output)
                 return _Bad("op_graph.host_outputs: an entry is missing");
-            const bool commit = output->target >= 30 && output->target <= 34;
+            const bool commit = output->target >= 17 && output->target <= 21;
             const bool constraint = _ConstraintTarget(output->target);
-            if ((output->target > 6 && output->target < 20) ||
-                (output->target > 34 && !constraint && output->target != 40 &&
-                 output->target != 41 && output->target != 42 &&
-                 output->target != 43 && output->target != 44 &&
-                 output->target != 45 && output->target != 50 &&
-                 (output->target < 46 || output->target > 49) &&
-                 output->target != 51 && output->target != 60 &&
-                 output->target != 61 && output->target != 90 &&
-                 (output->target < 52 || output->target > 54)))
+            if (output->target > 47)
                 return _Bad("op_graph.host_outputs: unknown target " +
                             _N(output->target));
             if (output->node >= _f.opGraph->nodes.size())
@@ -721,15 +713,15 @@ private:
             if (constraint) {
                 if (!_ConstraintCommit(int64_t(output->object)) ||
                     _constraintNode[node] != int64_t(output->object) ||
-                    ((output->target == 36 || output->target == 37) &&
+                    ((output->target == 23 || output->target == 24) &&
                      _ConstraintAt(int64_t(output->object)).deltaBase < 0) ||
-                    (output->target == 70 &&
+                    (output->target == 42 &&
                      !_ConstraintAt(int64_t(output->object)).harmonics &&
                      !_ConstraintAt(int64_t(output->object)).singleChainIk &&
                      !_ConstraintAt(int64_t(output->object)).ikFkMatch) ||
-                    (output->target == 71 &&
+                    (output->target == 43 &&
                      !_ConstraintAt(int64_t(output->object)).singleChainIk) ||
-                    (output->target >= 72 && output->target <= 74 &&
+                    (output->target >= 44 && output->target <= 46 &&
                      !_ConstraintAt(int64_t(output->object)).ikFkMatch))
                     return _Bad("op_graph.host_outputs: node " + _N(node) +
                                 " stores into constraint " +
@@ -737,7 +729,7 @@ private:
                                 ", which it does not solve");
                 continue;
             }
-            if (output->target == 41) {
+            if (output->target == 26) {
                 bool reads = false;
                 if (_f.opGraph->nodes[node])
                     for (const auto &input : _f.opGraph->nodes[node]->inputs)
@@ -746,7 +738,7 @@ private:
                             (input && input->host == 4 &&
                              input->object < _f.opGraph->lookups.size() &&
                              _f.opGraph->lookups[input->object] &&
-                             _f.opGraph->lookups[input->object]->source == 41 &&
+                             _f.opGraph->lookups[input->object]->source == 28 &&
                              _f.opGraph->lookups[input->object]->object ==
                                  output->object);
                 if (!_f.pose ||
@@ -762,7 +754,7 @@ private:
                                 _N(output->object) + " is stored twice");
                 continue;
             }
-            if (output->target == 43) {
+            if (output->target == 28) {
                 bool reads = false;
                 if (_f.opGraph->nodes[node])
                     for (const auto &input : _f.opGraph->nodes[node]->inputs)
@@ -771,7 +763,7 @@ private:
                             (input && input->host == 4 &&
                              input->object < _f.opGraph->lookups.size() &&
                              _f.opGraph->lookups[input->object] &&
-                             _f.opGraph->lookups[input->object]->source == 43 &&
+                             _f.opGraph->lookups[input->object]->source == 30 &&
                              _f.opGraph->lookups[input->object]->object ==
                                  output->object);
                 if (!_f.pose ||
@@ -788,7 +780,7 @@ private:
                                 _N(output->object) + " is stored twice");
                 continue;
             }
-            if (output->target == 44) {
+            if (output->target == 29) {
                 bool reads = false;
                 if (_f.opGraph->nodes[node])
                     for (const auto &input : _f.opGraph->nodes[node]->inputs)
@@ -797,7 +789,7 @@ private:
                             (input && input->host == 4 &&
                              input->object < _f.opGraph->lookups.size() &&
                              _f.opGraph->lookups[input->object] &&
-                             _f.opGraph->lookups[input->object]->source == 44 &&
+                             _f.opGraph->lookups[input->object]->source == 31 &&
                              _f.opGraph->lookups[input->object]->object ==
                                  output->object);
                 if (!_f.pose ||
@@ -814,8 +806,8 @@ private:
                                 _N(output->object) + " is stored twice");
                 continue;
             }
-            if (output->target >= 46 && output->target <= 49) {
-                const bool match = output->target >= 48;
+            if (output->target >= 31 && output->target <= 34) {
+                const bool match = output->target >= 33;
                 if (!_f.pose ||
                     output->object >= (match ? _f.pose->spaceSwitches.size()
                                              : _f.slotMeta->parent.size()))
@@ -829,7 +821,7 @@ private:
                                 _N(output->object) + " is stored twice");
                 continue;
             }
-            if (output->target == 45) {
+            if (output->target == 30) {
                 if (!_f.pose ||
                     output->object >= _f.pose->poseInterpolators.size() ||
                     _interpolatorNode[node] != int64_t(output->object))
@@ -843,7 +835,7 @@ private:
                                 _N(output->object) + " is stored twice");
                 continue;
             }
-            if (output->target == 42) {
+            if (output->target == 27) {
                 bool reads = false;
                 if (_f.opGraph->nodes[node])
                     for (const auto &input : _f.opGraph->nodes[node]->inputs)
@@ -852,7 +844,7 @@ private:
                             (input && input->host == 4 &&
                              input->object < _f.opGraph->lookups.size() &&
                              _f.opGraph->lookups[input->object] &&
-                             _f.opGraph->lookups[input->object]->source == 42 &&
+                             _f.opGraph->lookups[input->object]->source == 29 &&
                              _f.opGraph->lookups[input->object]->object ==
                                  output->object);
                 if (!_f.pose ||
@@ -869,7 +861,7 @@ private:
                                 _N(output->object) + " are stored twice");
                 continue;
             }
-            if (output->target == 40) {
+            if (output->target == 25) {
                 bool reads = false;
                 if (_f.opGraph->nodes[node])
                     for (const auto &input : _f.opGraph->nodes[node]->inputs)
@@ -878,7 +870,7 @@ private:
                             (input && input->host == 4 &&
                              input->object < _f.opGraph->lookups.size() &&
                              _f.opGraph->lookups[input->object] &&
-                             _f.opGraph->lookups[input->object]->source == 40 &&
+                             _f.opGraph->lookups[input->object]->source == 27 &&
                              _f.opGraph->lookups[input->object]->object ==
                                  output->object);
                 if (output->object >= _slots || !reads ||
@@ -892,7 +884,7 @@ private:
                                 _N(output->object) + " are stored twice");
                 continue;
             }
-            if (output->target == 60) {
+            if (output->target == 40) {
                 if (!_f.pose ||
                     !_Has(_f.pose->solvers, int64_t(output->object)) ||
                     _solveNode[node] != int64_t(output->object) ||
@@ -904,7 +896,7 @@ private:
                                 "stores");
                 continue;
             }
-            if (output->target == 61) {
+            if (output->target == 41) {
                 if (!_f.pose ||
                     !_Has(_f.pose->solvers, int64_t(output->object)) ||
                     !_f.pose->solvers[size_t(output->object)].skeleton2d ||
@@ -916,7 +908,7 @@ private:
                                 "skeleton it solves or another node stores");
                 continue;
             }
-            if (output->target == 90) {
+            if (output->target == 47) {
                 if (!_f.geometry ||
                     !_Has(_f.geometry->derivedIndex, int64_t(output->object)) ||
                     _derivedNode[node] != int64_t(output->object) ||
@@ -935,7 +927,7 @@ private:
                                 ", which it does not write back");
                 continue;
             }
-            if (output->target >= 52) {
+            if (output->target >= 37) {
                 if (!_f.providerProgram ||
                     output->object >= _Producers().Count() ||
                     _answerOf[node] != int64_t(output->object) ||
@@ -958,7 +950,7 @@ private:
                                 _N(output->object) + " is stored twice");
                 continue;
             }
-            if (output->target >= 28) {
+            if (output->target >= 15) {
                 if (!_f.providerProgram ||
                     !_Has(_f.providerProgram->ops, output->object) ||
                     _f.providerProgram->ops[output->object].kind ==
@@ -979,7 +971,7 @@ private:
                                 _N(output->object) + " is stored twice");
                 continue;
             }
-            if (output->target >= 24) {
+            if (output->target >= 11) {
                 if (!_f.pose ||
                     !_Has(_f.pose->providerRefreshes, output->object) ||
                     _refreshOf[node] != int64_t(output->object))
@@ -988,8 +980,8 @@ private:
                                 "runs");
                 continue;
             }
-            if (output->target >= 20) {
-                const bool record = output->target >= 22;
+            if (output->target >= 7) {
+                const bool record = output->target >= 9;
                 if (record ? !_Has(_f.pose->frameRecords, output->object)
                            : output->object >= _slots)
                     return _Bad("op_graph.host_outputs: node " + _N(node) +
@@ -1003,7 +995,7 @@ private:
                     return _Bad("op_graph.host_outputs: node " + _N(node) +
                                 " stores a matrix beside another value");
                 uint8_t &seen = spaceStored[4 * size_t(output->object) +
-                                            size_t(output->target - 20)];
+                                            size_t(output->target - 7)];
                 if (seen++)
                     return _Bad("op_graph.host_outputs: target " +
                                 _N(output->target) + " of " +
@@ -1126,25 +1118,25 @@ private:
                 const int32_t part = lookup->part;
                 const uint8_t read = lookup->read;
                 const bool shaped =
-                    s == 38
+                    s == 25
                         ? part == -1 && read <= 5 &&
                               _ConstraintCommit(int64_t(lookup->object)) &&
                               _ConstraintAt(int64_t(lookup->object)).harmonics
-                    : s == 70
+                    : s == 36
                         ? part == -1 && read <= 5 &&
                               _ConstraintCommit(int64_t(lookup->object)) &&
                               _ConstraintAt(int64_t(lookup->object))
                                   .singleChainIk
-                    : s == 71
+                    : s == 37
                         ? part == -1 && read <= 24 &&
                               _ConstraintCommit(int64_t(lookup->object)) &&
                               _ConstraintAt(int64_t(lookup->object)).ikFkMatch
-                    : s == 32 ? (part < 0 ? read == 0 : read <= 1)
-                    : s == 33 ? part == -1 && read >= 20 && read <= 22
-                    : s == 34 ? part == -1 && read <= 16
-                    : s == 35 ? part == -1 && read >= 30 && read <= 32
-                    : s == 36 ? part == -1 && read == 0
-                    : s == 37 ? part >= 1 && part <= 4 && read == 0
+                    : s == 19 ? (part < 0 ? read == 0 : read <= 1)
+                    : s == 20 ? part == -1 && read >= 20 && read <= 22
+                    : s == 21 ? part == -1 && read <= 16
+                    : s == 22 ? part == -1 && read >= 30 && read <= 32
+                    : s == 23 ? part == -1 && read == 0
+                    : s == 24 ? part >= 1 && part <= 4 && read == 0
                               : part == -1 && read <= 1;
                 if (!_ConstraintCommit(int64_t(lookup->object)) || !shaped)
                     return _Bad("op_graph.lookups: a constraint lookup reads "
@@ -1152,7 +1144,7 @@ private:
                                 _N(lookup->object) + " holds");
                 continue;
             }
-            if (lookup && lookup->source == 60) {
+            if (lookup && lookup->source == 35) {
                 if (!_f.pose ||
                     !_Has(_f.pose->solvers, int64_t(lookup->object)) ||
                     lookup->part < 0 || lookup->part > 37 || lookup->read)
@@ -1161,7 +1153,7 @@ private:
                                 _N(lookup->object) + " holds");
                 continue;
             }
-            if (lookup && lookup->source == 30) {
+            if (lookup && lookup->source == 18) {
                 if (!_f.pose ||
                     !_Has(_f.pose->commits, int64_t(lookup->object)) ||
                     lookup->part < 0 || lookup->part > 6 || lookup->read)
@@ -1170,14 +1162,14 @@ private:
                                 _N(lookup->object) + " holds");
                 continue;
             }
-            if (lookup && lookup->source >= 45 && lookup->source <= 47) {
+            if (lookup && lookup->source >= 32 && lookup->source <= 34) {
                 const size_t count =
                     !_f.pose               ? 0
-                    : lookup->source == 45 ? _f.slotMeta->parent.size()
-                    : lookup->source == 46 ? _f.pose->spaceSwitches.size()
+                    : lookup->source == 32 ? _f.slotMeta->parent.size()
+                    : lookup->source == 33 ? _f.pose->spaceSwitches.size()
                                            : _f.pose->autoClavicles.size();
-                const uint8_t last = lookup->source == 45   ? 10
-                                     : lookup->source == 46 ? 8
+                const uint8_t last = lookup->source == 32   ? 10
+                                     : lookup->source == 33 ? 8
                                                             : 23;
                 if (lookup->object >= count || lookup->part != -1 ||
                     lookup->read > last)
@@ -1186,7 +1178,7 @@ private:
                                 _N(lookup->object) + " holds");
                 continue;
             }
-            if (lookup && lookup->source == 44) {
+            if (lookup && lookup->source == 31) {
                 if (!_f.pose ||
                     lookup->object >= _f.pose->composeGroups.size() ||
                     lookup->part != -1 || lookup->read > 7 ||
@@ -1200,7 +1192,7 @@ private:
                                 "reads no ladder input of a compose group");
                 continue;
             }
-            if (lookup && lookup->source == 90) {
+            if (lookup && lookup->source == 40) {
                 if (!_f.geometry ||
                     lookup->object >= _f.geometry->derivedIndex.size() ||
                     lookup->read > 14 ||
@@ -1211,7 +1203,7 @@ private:
                                 "reads no input of a derived target");
                 continue;
             }
-            if (lookup && lookup->source == 43) {
+            if (lookup && lookup->source == 30) {
                 if (!_f.pose ||
                     lookup->object >= _f.pose->composeGroups.size() ||
                     lookup->part != -1 || lookup->read > 3 ||
@@ -1225,7 +1217,7 @@ private:
                                 "reads no rest input of a compose group");
                 continue;
             }
-            if (lookup && lookup->source == 42) {
+            if (lookup && lookup->source == 29) {
                 if (!_f.pose ||
                     lookup->object >= _f.pose->poseInterpolators.size() ||
                     lookup->part != -1 || lookup->read > 10)
@@ -1233,7 +1225,7 @@ private:
                                 "lookup reads no input of a pose interpolator");
                 continue;
             }
-            if (lookup && lookup->source == 41) {
+            if (lookup && lookup->source == 28) {
                 if (!_f.pose ||
                     lookup->object >= _f.pose->spaceCheckpoints.size() ||
                     lookup->part != -1 || lookup->read > 9 ||
@@ -1243,7 +1235,7 @@ private:
                                 "reads no input of a space checkpoint");
                 continue;
             }
-            if (lookup && lookup->source == 40) {
+            if (lookup && lookup->source == 27) {
                 if (lookup->object >= _slots || lookup->part != -1 ||
                     lookup->read)
                     return _Bad("op_graph.lookups: an avar bindings lookup "
@@ -1283,14 +1275,14 @@ private:
                                 "reads no input of a field's weight object");
                 continue;
             }
-            if (lookup && lookup->source == 20) {
+            if (lookup && lookup->source == 12) {
                 if (lookup->object >= _slots || lookup->part != -1 ||
                     lookup->read)
                     return _Bad("op_graph.lookups: a rest frame lookup reads "
                                 "no slot");
                 continue;
             }
-            if (lookup && lookup->source == 21) {
+            if (lookup && lookup->source == 13) {
                 if (!_Has(_f.pose->commits, lookup->object) ||
                     (lookup->read == 3
                          ? !_Has(_f.pose->commits[lookup->object].slots,
@@ -1300,14 +1292,14 @@ private:
                                 "reads no gate of a commit");
                 continue;
             }
-            if (lookup && lookup->source == 22) {
+            if (lookup && lookup->source == 14) {
                 if (!_Has(_f.pose->providerRefreshes, lookup->object) ||
                     lookup->part != -1 || lookup->read > 1)
                     return _Bad("op_graph.lookups: a provider frame lookup "
                                 "reads no provider refresh");
                 continue;
             }
-            if (lookup && lookup->source == 25) {
+            if (lookup && lookup->source == 17) {
                 if (!_f.providerProgram ||
                     lookup->object >= _Producers().Count() ||
                     lookup->part != -1 || lookup->read > 2)
@@ -1316,7 +1308,7 @@ private:
                                 "producer");
                 continue;
             }
-            if (lookup && lookup->source == 24) {
+            if (lookup && lookup->source == 16) {
                 if (!_f.providerProgram ||
                     !_Has(_f.providerProgram->ops, lookup->object) ||
                     lookup->part != -1 || lookup->read > 19)
@@ -1324,7 +1316,7 @@ private:
                                 "reads no list of a provider operation");
                 continue;
             }
-            if (lookup && lookup->source == 23) {
+            if (lookup && lookup->source == 15) {
                 if (lookup->object >= _slots || lookup->part != -1 ||
                     lookup->read)
                     return _Bad("op_graph.lookups: a parent space lookup "
@@ -1334,8 +1326,7 @@ private:
             if (lookup && lookup->source == 10) {
                 if (!_f.geometry ||
                     lookup->object >= _f.geometry->revisionIndex.size() ||
-                    (lookup->read > 63 &&
-                     (lookup->read < 71 || lookup->read > 74)))
+                    lookup->read > 60)
                     return _Bad("op_graph.lookups: a revision lookup reads no "
                                 "input of a revision");
                 const auto &at = _f.geometry->revisionIndex[lookup->object];
@@ -1392,18 +1383,16 @@ private:
                     (lookup->read > 20 && lookup->read <= 30 && !lattice) ||
                     (lookup->read > 30 && lookup->read <= 34 && !sample) ||
                     (lookup->read > 34 && lookup->read <= 44 && !wire) ||
-                    (lookup->read > 44 && lookup->read < 50) ||
-                    (lookup->read >= 50 && lookup->read <= 57 && !surface) ||
-                    (lookup->read == 58 && !ribbon) || lookup->read == 59 ||
-                    (lookup->read >= 60 && lookup->read <= 62 && !wrinkle) ||
-                    (lookup->read == 63 && !guides && !ribbon) ||
-                    (lookup->read > 63 && lookup->read < 71) ||
-                    (lookup->read > 70 && op != uint8_t(fb::RevisionOp::Skin)))
+                    (lookup->read >= 45 && lookup->read <= 51 && !surface) ||
+                    (lookup->read == 52 && !ribbon) ||
+                    (lookup->read >= 53 && lookup->read <= 55 && !wrinkle) ||
+                    (lookup->read == 56 && !guides && !ribbon) ||
+                    (lookup->read > 56 && op != uint8_t(fb::RevisionOp::Skin)))
                     return _Bad("op_graph.lookups: a revision input lookup "
                                 "reads a revision of another operation");
                 continue;
             }
-            if (lookup && lookup->source == 80) {
+            if (lookup && lookup->source == 38) {
                 const auto &geometry = _f.geometry;
                 bool holds = false;
                 if (geometry && _Has(geometry->revisionIndex, lookup->object)) {
@@ -1428,7 +1417,7 @@ private:
             }
             if (lookup && lookup->source == 11)
                 continue;
-            if (lookup && lookup->source == 81) {
+            if (lookup && lookup->source == 39) {
                 if (lookup->part < 0 ||
                     uint64_t(lookup->object) + uint64_t(lookup->part) >
                         _f.opGraph->lookups.size())
@@ -1711,15 +1700,15 @@ private:
                             owns = owns || lookup.object ==
                                                (lookup.part ? carry.baseRead
                                                             : carry.finRead);
-                    } else if (lookup.source == 21) {
+                    } else if (lookup.source == 13) {
                         for (const auto &prior : r.priorConstraints)
                             owns =
                                 owns || (lookup.read == 3 &&
                                          lookup.object == prior.first &&
                                          lookup.part == int32_t(prior.second));
-                    } else if (lookup.source == 22) {
+                    } else if (lookup.source == 14) {
                         owns = int64_t(lookup.object) == refresh;
-                    } else if (lookup.source == 23) {
+                    } else if (lookup.source == 15) {
                         for (const auto &carry : r.carries)
                             owns =
                                 owns || std::find(carry.blockingSlots.begin(),
@@ -1732,16 +1721,16 @@ private:
                                    "does not");
                     continue;
                 }
-                if (lookup.source == 22 || lookup.source == 23)
+                if (lookup.source == 14 || lookup.source == 15)
                     return bad(" reads a refresh input on a node that "
                                "refreshes no provider");
-                if (lookup.source == 24) {
+                if (lookup.source == 16) {
                     if (_providerOpOf[n] != int64_t(lookup.object))
                         return bad(" reads the inputs of a provider operation "
                                    "its node does not run");
                     continue;
                 }
-                if (lookup.source == 25) {
+                if (lookup.source == 17) {
                     if (_answerOf[n] != int64_t(lookup.object))
                         return bad(" reads the candidates of a provider value "
                                    "its node does not answer");
@@ -1754,7 +1743,7 @@ private:
                             _Has(_f.pose->frameRecords, record)
                         ? &_f.pose->frameRecords[size_t(record)]
                         : nullptr;
-                if (lookup.source == 20) {
+                if (lookup.source == 12) {
                     if (_providerSlotOf[n] >= 0
                             ? object != _providerSlotOf[n]
                             : !frame || lookup.object != frame->slot())
@@ -1762,13 +1751,13 @@ private:
                                    "does not store");
                     continue;
                 }
-                if (lookup.source == 21) {
+                if (lookup.source == 13) {
                     if (!frame || lookup.object != frame->commit())
                         return bad(" reads the gates of a commit its node's "
                                    "record does not name");
                     continue;
                 }
-                if (lookup.source == 60) {
+                if (lookup.source == 35) {
                     if (_solverOf[n] != object)
                         return bad(" reads a solver its node does not run");
                     continue;
@@ -1800,7 +1789,7 @@ private:
                     continue;
                 }
                 if (_ConstraintLookup(lookup.source)) {
-                    const bool present = lookup.source == 35 &&
+                    const bool present = lookup.source == 22 &&
                                          lookup.read == 32 &&
                                          _commitNode[n] == object;
                     if (_constraintNode[n] != object && !present)
@@ -1858,31 +1847,31 @@ private:
                                    "its field's consumer");
                 } else if (lookup.source == 4 && _fieldNode[n] != object) {
                     return bad(" reads a field its node does not weigh");
-                } else if ((lookup.source == 10 || lookup.source == 80) &&
+                } else if ((lookup.source == 10 || lookup.source == 38) &&
                            stores[n] != object) {
                     return bad(" reads the inputs of a revision its node does "
                                "not store");
-                } else if (lookup.source == 30 && _commitNode[n] != object) {
+                } else if (lookup.source == 18 && _commitNode[n] != object) {
                     return bad(" reads a commit its node does not write "
                                "back");
-                } else if (lookup.source == 40 && _avarNode[n] != object) {
+                } else if (lookup.source == 27 && _avarNode[n] != object) {
                     return bad(" reads the avar bindings of a slot its node "
                                "does not store");
-                } else if (lookup.source == 41 &&
+                } else if (lookup.source == 28 &&
                            _checkpointNode[n] != object) {
                     return bad(" reads the inputs of a checkpoint its node "
                                "does not store");
-                } else if (lookup.source == 42 &&
+                } else if (lookup.source == 29 &&
                            _interpolatorNode[n] != object) {
                     return bad(" reads the inputs of a pose interpolator its "
                                "node does not store");
-                } else if (lookup.source == 90 && _derivedNode[n] != object) {
+                } else if (lookup.source == 40 && _derivedNode[n] != object) {
                     return bad(" reads the inputs of a derived target its "
                                "node does not store");
-                } else if (lookup.source == 43 && _restNode[n] != object) {
+                } else if (lookup.source == 30 && _restNode[n] != object) {
                     return bad(" reads the rest inputs of a compose group its "
                                "node does not store");
-                } else if (lookup.source == 44 && _ladderNode[n] != object) {
+                } else if (lookup.source == 31 && _ladderNode[n] != object) {
                     return bad(" reads the ladder inputs of a compose group "
                                "its node does not store");
                 }
@@ -3204,13 +3193,13 @@ private:
         const bool refresh = _RefreshOf(step) >= 0;
         std::set<std::pair<fb::SlotDomain, uint32_t>> stores;
         for (const auto &output : _f.opGraph->hostOutputs)
-            if (output && output->node == node && output->target >= 20 &&
-                output->target <= 23)
-                stores.emplace(
-                    output->target == 20   ? fb::SlotDomain::FinalMatrix
-                    : output->target == 21 ? fb::SlotDomain::BaseMatrix
-                                           : fb::SlotDomain::FrameMatrix,
-                    output->object);
+            if (output && output->node == node && output->target >= 7 &&
+                output->target <= 10)
+                stores.emplace(output->target == 7 ? fb::SlotDomain::FinalMatrix
+                               : output->target == 8
+                                   ? fb::SlotDomain::BaseMatrix
+                                   : fb::SlotDomain::FrameMatrix,
+                               output->object);
         if (stores.empty() && !refresh)
             return true;
         if (!refresh) {
@@ -3229,19 +3218,19 @@ private:
         }
         const auto declared = [&](const fb::RigExecWireOpLookup &lookup) {
             uint64_t object = lookup.object;
-            if (lookup.source == 22) {
+            if (lookup.source == 14) {
                 if (!_Has(_f.pose->providerRefreshes, lookup.object))
                     return true;
                 const auto &refresh = _f.pose->providerRefreshes[lookup.object];
                 object = lookup.read ? refresh.currentValue : refresh.baseValue;
             }
             const auto domain =
-                lookup.source == 21   ? fb::SlotDomain::CommitTable
-                : lookup.source == 22 ? fb::SlotDomain::SpaceValue
+                lookup.source == 13   ? fb::SlotDomain::CommitTable
+                : lookup.source == 14 ? fb::SlotDomain::SpaceValue
                 : lookup.part         ? fb::SlotDomain::PoseBase
                                       : fb::SlotDomain::PoseFin;
-            return !(lookup.source == 1 || lookup.source == 21 ||
-                     lookup.source == 22) ||
+            return !(lookup.source == 1 || lookup.source == 13 ||
+                     lookup.source == 14) ||
                    _Declares(i, domain, object) ||
                    _Bad(_StepName(i) + " looks up " +
                         fb::EnumNameSlotDomain(domain) + "[" + _N(object) +
@@ -6180,7 +6169,7 @@ private:
                         _Has(_f.opGraph->lookups, input->object) &&
                         _f.opGraph->lookups[size_t(input->object)] &&
                         _f.opGraph->lookups[size_t(input->object)]->source ==
-                            20 &&
+                            12 &&
                         !require(fb::SlotDomain::Rest,
                                  int(_f.opGraph->lookups[size_t(input->object)]
                                          ->object)))
@@ -9325,13 +9314,13 @@ private:
     /// result.
     static bool _ConstraintTarget(uint8_t target)
     {
-        return (target >= 35 && target <= 37) || (target >= 70 && target <= 74);
+        return (target >= 22 && target <= 24) || (target >= 42 && target <= 46);
     }
 
     /// Whether lookup source \p source reads a constraint commit's inputs.
     static bool _ConstraintLookup(uint8_t source)
     {
-        return (source >= 32 && source <= 39) || source == 70 || source == 71;
+        return (source >= 19 && source <= 26) || source == 36 || source == 37;
     }
 
     /// The constraint commit a constraint op step solves, or -1; with
@@ -9832,13 +9821,13 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
         for (const auto &output : file.opGraph->hostOutputs) {
             if (!output || output->node != uint64_t(object))
                 continue;
-            if ((output->target == 20 || output->target == 21) && meta &&
+            if ((output->target == 7 || output->target == 8) && meta &&
                 _Has(meta->paths, output->object)) {
                 *out = text(meta->paths[output->object]) +
-                       (output->target == 20 ? " final" : " base");
+                       (output->target == 7 ? " final" : " base");
                 return true;
             }
-            if (output->target == 52 && file.providerProgram) {
+            if (output->target == 37 && file.providerProgram) {
                 eval::spaces::ProviderProducers producers;
                 producers.operations = file.providerProgram->ops.size();
                 producers.sampled = file.providerProgram->sampled.size();
@@ -9864,7 +9853,7 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
                 *out = p.valueKeys[size_t(value)];
                 return true;
             }
-            if ((output->target == 28 || output->target == 29) &&
+            if ((output->target == 15 || output->target == 16) &&
                 file.providerProgram &&
                 _Has(file.providerProgram->ops, output->object) &&
                 _Has(file.providerProgram->valueKeys,
@@ -9873,12 +9862,12 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
                     file.providerProgram->ops[output->object].output)];
                 return true;
             }
-            if (output->target == 24 && pose &&
+            if (output->target == 11 && pose &&
                 _Has(pose->providerRefreshes, output->object)) {
                 *out = pose->providerRefreshes[size_t(output->object)].key;
                 return true;
             }
-            if (output->target == 22 && pose &&
+            if (output->target == 9 && pose &&
                 _Has(pose->frameRecords, output->object)) {
                 const fb::FrameRecord &record =
                     pose->frameRecords[size_t(output->object)];
@@ -9891,13 +9880,13 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
         }
         for (const auto &output : file.opGraph->hostOutputs)
             if (output && output->node == uint64_t(object) && meta &&
-                output->target == 46 && _Has(meta->paths, output->object)) {
+                output->target == 31 && _Has(meta->paths, output->object)) {
                 *out = text(meta->paths[output->object]);
                 return true;
             }
         for (const auto &output : file.opGraph->hostOutputs)
             if (output && output->node == uint64_t(object) &&
-                output->target == 44 && pose && meta &&
+                output->target == 29 && pose && meta &&
                 _Has(pose->composeGroups, output->object) &&
                 _Has(meta->paths,
                      pose->composeGroups[size_t(output->object)].begin)) {
@@ -9909,7 +9898,7 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
             }
         for (const auto &output : file.opGraph->hostOutputs)
             if (output && output->node == uint64_t(object) &&
-                output->target == 43 && pose && meta &&
+                output->target == 28 && pose && meta &&
                 _Has(pose->composeGroups, output->object) &&
                 _Has(meta->paths,
                      pose->composeGroups[size_t(output->object)].begin)) {
@@ -9921,7 +9910,7 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
             }
         for (const auto &output : file.opGraph->hostOutputs)
             if (output && output->node == uint64_t(object) &&
-                output->target == 42 && pose &&
+                output->target == 27 && pose &&
                 _Has(pose->poseInterpolators, output->object)) {
                 *out =
                     text(pose->poseInterpolators[size_t(output->object)].path);
@@ -9929,14 +9918,14 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
             }
         for (const auto &output : file.opGraph->hostOutputs)
             if (output && output->node == uint64_t(object) &&
-                output->target == 41 && pose &&
+                output->target == 26 && pose &&
                 _Has(pose->spaceCheckpoints, output->object)) {
                 *out = pose->spaceCheckpoints[size_t(output->object)].key;
                 return true;
             }
         for (const auto &output : file.opGraph->hostOutputs)
             if (output && output->node == uint64_t(object) &&
-                output->target == 40 && meta &&
+                output->target == 25 && meta &&
                 _Has(meta->paths, output->object)) {
                 *out = text(meta->paths[output->object]) + " avars";
                 return true;
@@ -9951,7 +9940,7 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
             }
         for (const auto &output : file.opGraph->hostOutputs)
             if (output && output->node == uint64_t(object) &&
-                output->target == 30 && pose &&
+                output->target == 17 && pose &&
                 _Has(pose->commits, output->object)) {
                 const std::string mover =
                     text(pose->commits[output->object].moverPath);
@@ -9961,7 +9950,7 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
             }
         for (const auto &output : file.opGraph->hostOutputs)
             if (output && output->node == uint64_t(object) &&
-                output->target == 60 && pose &&
+                output->target == 40 && pose &&
                 _Has(pose->solvers, output->object)) {
                 *out = text(pose->solvers[output->object].path);
                 return true;
@@ -9971,7 +9960,7 @@ _StepObject(const RigExecWireFile &file, const fb::RigExecWireStep &step,
                 if (input && input->host == 4 && pose &&
                     _Has(file.opGraph->lookups, input->object) &&
                     file.opGraph->lookups[input->object] &&
-                    file.opGraph->lookups[input->object]->source == 60 &&
+                    file.opGraph->lookups[input->object]->source == 35 &&
                     _Has(pose->solvers,
                          file.opGraph->lookups[input->object]->object)) {
                     *out = text(
