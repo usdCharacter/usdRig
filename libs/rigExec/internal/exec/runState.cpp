@@ -108,6 +108,20 @@ RigExecRunState::ViewFrame(std::string *error) const
     return RigExecViewAccess::Frame(_data->run, error);
 }
 
+void
+RigExecRunState::TrimPublished()
+{
+    _AssertOwner();
+    _data->run.TrimPublished();
+}
+
+size_t
+RigExecRunState::PublishedArenaCount() const
+{
+    _AssertOwner();
+    return _data->run.PublishedArenaCount();
+}
+
 std::unique_ptr<RigExecRunState>
 RigExecRunState::Clone() const
 {

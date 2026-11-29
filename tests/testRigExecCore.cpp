@@ -752,6 +752,44 @@ TestPins()
     CHECK(x(three) == 5.0f && three.Generation() == 5);
 }
 
+void
+TestTrimPublished()
+{
+    RigExecRigDescBuilder builder;
+    const RigExecNodeId check = builder.AddOp(Check());
+    const RigExecInputId in = builder.BindInput(check, CheckIn());
+    const RigExecOutputId out = builder.BindOutput(check, CheckOut());
+    std::shared_ptr<const RigExecProgram> program = Compile(builder);
+    CHECK(program);
+    if (!program)
+        return;
+    auto state = RigExecRunState::Create(program);
+    const auto frame = [&](float x) {
+        const Vec3 v{x, 0.0f, 0.0f};
+        RigExecInputWriter writer = state->BeginInputEdit();
+        CHECK(writer.Set(in, &v));
+        writer.Commit();
+        CHECK(state->Evaluate());
+    };
+    frame(1.0f);
+    CHECK(state->PublishedArenaCount() == 1);
+    std::vector<RigExecValueView> held;
+    for (int k = 2; k < 7; ++k) {
+        held.push_back(state->ViewOutput(out));
+        frame(float(k));
+    }
+    CHECK(state->PublishedArenaCount() == 6);
+    const RigExecValueView kept = held[2];
+    held.clear();
+    frame(7.0f);
+    CHECK(state->PublishedArenaCount() == 3);
+    CHECK(kept.As<Vec3>(fakeTypes::Vec3Type())->x == 3.0f);
+    const RigExecValueView now = state->ViewOutput(out);
+    frame(8.0f);
+    CHECK(now.As<Vec3>(fakeTypes::Vec3Type())->x == 7.0f);
+    CHECK(state->PublishedArenaCount() == 3);
+}
+
 // An evaluation reruns only the nodes an edit reaches through the compiled
 // readers, plus the windowed node and what it feeds; an order pair alone
 // reruns nothing. Results match running every node, bit for bit, and an
@@ -4126,6 +4164,7 @@ RunTests()
     TestStoreLayout();
     TestInputWriter();
     TestPins();
+    TestTrimPublished();
     TestDirtyPropagation();
     TestRunStates();
     TestRangeRegistryErrors();

@@ -539,6 +539,39 @@ RigExecRun::_PreparePool(RigExecPublishedPool &pool, bool carry)
 }
 
 void
+RigExecRun::TrimPublished()
+{
+    for (RigExecPublishedPool &pool : published->pools) {
+        const RigExecTypeDesc &t = TypeOf(pool.type);
+        bool spare = false;
+        for (uint32_t i = 0; i < pool.arenas.size();) {
+            const bool held =
+                i == pool.current ||
+                pool.arenas[i]->pins.load(std::memory_order_acquire) != 0;
+            if (held || !spare) {
+                spare = spare || !held;
+                ++i;
+                continue;
+            }
+            if (t.destroy)
+                t.destroy(pool.arenas[i]->storage.Data());
+            pool.arenas.erase(pool.arenas.begin() + i);
+            if (pool.current > i)
+                --pool.current;
+        }
+    }
+}
+
+size_t
+RigExecRun::PublishedArenaCount() const
+{
+    size_t count = 0;
+    for (const RigExecPublishedPool &pool : published->pools)
+        count += pool.arenas.size();
+    return count;
+}
+
+void
 RigExecRun::_Publish()
 {
     ++generation;
@@ -1309,6 +1342,7 @@ RigExecRun::Run(bool historyTick, RigExecTaskSystem *tasks, std::string *error)
     schedule.context = this;
     if (tasks ? tasks->Run(schedule) : RigExecRunTaskScheduleInline(schedule)) {
         _Publish();
+        TrimPublished();
         return true;
     }
     _CompleteChains();

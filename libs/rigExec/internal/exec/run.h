@@ -237,6 +237,8 @@ struct RigExecRun {
     /// False, with "no valid value: " and the failure in \p error, for an
     /// output the last, failed frame wrote.
     bool OutputValid(uint32_t slot, std::string *error) const;
+    void TrimPublished();
+    size_t PublishedArenaCount() const;
 
     /// A host's schedule (RigExecRunState, runState.h): \p input read from
     /// \p value, one node that does not run in ranges, a chain's head for
