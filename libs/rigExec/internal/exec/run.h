@@ -108,6 +108,11 @@ struct RigExecRun {
     /// a checked input's version. checkElements and checkInputs are what
     /// validate is handed, per port.
     std::vector<char> validated;
+    /// Per batchNodes entry: the ports of its op whose check key can move
+    /// once it is validated, checkPorts[checkStart[at], checkStart[at + 1]);
+    /// every other port's key is fixed by the program.
+    std::vector<uint32_t> checkStart;
+    std::vector<uint32_t> checkPorts;
     std::vector<size_t> checkKeys;
     std::vector<size_t> checkElements;
     std::vector<const void *> checkInputs;

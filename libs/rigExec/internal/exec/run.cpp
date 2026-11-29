@@ -251,6 +251,35 @@ RigExecRun::Bind(const RigExecProgram &p, const RigExecInputChannel &input,
         }
     }
     validated.assign(p.batchNodes.size(), 0);
+    checkStart.assign(p.batchNodes.size() + 1, 0);
+    checkPorts.clear();
+    for (const RigExecProgramBatch &batch : p.batches) {
+        const RigExecOpDesc &d = OpOf(batch.op);
+        for (uint32_t k = 0; k < batch.nodeCount; ++k) {
+            const uint32_t at = batch.firstNode + k;
+            const uint32_t first = batch.firstPort + k * uint32_t(d.portCount);
+            const uint32_t ports = d.validate ? uint32_t(d.portCount) : 0;
+            for (uint32_t port = 0; port < ports; ++port) {
+                const uint32_t flags = d.ports[port].flags;
+                const uint32_t slot = p.portSlots[first + port];
+                if (!(flags & kRigExecPortInput) ||
+                    (flags & kRigExecPortArray) || slot == kRigExecInvalidIndex)
+                    continue;
+                bool moves = false;
+                if (p.slots[slot].arena == RigExecArenaKind::Input) {
+                    moves = TypeOf(p.slots[slot].type).elements ||
+                            (flags & kRigExecPortChecked);
+                } else {
+                    const RigExecProgramBound &bound = p.bounds[slot];
+                    moves = bound.kind == RigExecOutputBound::Input &&
+                            bound.sourceCount == 1 && bound.count == 1;
+                }
+                if (moves)
+                    checkPorts.push_back(port);
+            }
+            checkStart[at + 1] = uint32_t(checkPorts.size());
+        }
+    }
     checkKeys.assign(2 * p.portSlots.size(), SIZE_MAX);
     checkElements.assign(p.portSlots.size(), 0);
     checkInputs.assign(p.portSlots.size(), nullptr);
@@ -1143,31 +1172,48 @@ RigExecRun::_ValidateNode(uint32_t b, uint32_t k, std::string *error)
         return true;
     const uint32_t at = batch.firstNode + k;
     const uint32_t first = batch.firstPort + k * d.portCount;
-    bool same = validated[at] != 0;
-    for (uint32_t port = 0; port < d.portCount; ++port) {
-        size_t elements = 0, version = 0;
+    const auto key = [&](uint32_t port, size_t *elements, size_t *version) {
         const uint32_t slot = p.portSlots[first + port];
         const uint32_t flags = d.ports[port].flags;
-        if (!(flags & kRigExecPortInput)) {
-            continue;
-        } else if (flags & kRigExecPortArray) {
-            elements =
+        *version = 0;
+        if (flags & kRigExecPortArray) {
+            *elements =
                 static_cast<const RigExecPortList *>(inputs[first + port])
                     ->count;
         } else if (slot == kRigExecInvalidIndex) {
-            elements = kRigExecPortUnfed;
+            *elements = kRigExecPortUnfed;
         } else if (p.slots[slot].arena == RigExecArenaKind::Input) {
             const RigExecTypeDesc &t = TypeOf(p.slots[slot].type);
-            elements = t.elements ? t.elements(inputs[first + port]) : 1;
+            *elements = t.elements ? t.elements(inputs[first + port]) : 1;
             if (flags & kRigExecPortChecked)
-                version =
+                *version =
                     size_t(channel->FrontVersion(p.slots[slot].arenaIndex));
         } else {
             const RigExecProgramBound &bound = p.bounds[slot];
             const bool exact = bound.kind == RigExecOutputBound::Input &&
                                bound.sourceCount == 1 && bound.count == 1;
-            elements = exact ? bounds[slot] : SIZE_MAX;
+            *elements = exact ? bounds[slot] : SIZE_MAX;
         }
+    };
+    if (validated[at]) {
+        bool moved = false;
+        for (uint32_t c = checkStart[at]; !moved && c < checkStart[at + 1];
+             ++c) {
+            const uint32_t port = checkPorts[c];
+            size_t elements = 0, version = 0;
+            key(port, &elements, &version);
+            moved = checkKeys[2 * (first + port)] != elements ||
+                    checkKeys[2 * (first + port) + 1] != version;
+        }
+        if (!moved)
+            return true;
+    }
+    bool same = validated[at] != 0;
+    for (uint32_t port = 0; port < d.portCount; ++port) {
+        size_t elements = 0, version = 0;
+        if (!(d.ports[port].flags & kRigExecPortInput))
+            continue;
+        key(port, &elements, &version);
         checkElements[first + port] = elements;
         same = same && checkKeys[2 * (first + port)] == elements &&
                checkKeys[2 * (first + port) + 1] == version;
