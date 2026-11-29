@@ -2010,8 +2010,9 @@ private:
 
     /// Every rule of one bound read: tag, mode and flags in range, the
     /// constant a value of the read's tag, the walk inside the slots and
-    /// typed for the read (a scalar read never walks an array slot, an
-    /// array read walks slots of its own tag), the pinned hop inside the
+    /// typed for the read (a scalar read walks an array slot only to take
+    /// one element a PointElement candidate selects, an array read walks
+    /// slots of its own tag), the pinned hop inside the
     /// walk and only where a Baked varying read takes it, override numbers
     /// only on Baked reads, a Raw read over one slot, and an array read Raw
     /// or Resolved, crossing no chain, with a pool constant. \p tag and
@@ -2139,6 +2140,26 @@ private:
         }
     }
 
+    /// Whether \p input, a Vec3f read, takes one element of the Vec3f
+    /// array in \p slot: a candidate on that slot answers through a
+    /// PointElement read of that slot's points.
+    bool _SelectsElement(const RigExecWireInput &input, uint32_t slot) const
+    {
+        if (input.tag != InputTag::Vec3f ||
+            _f.inputs[slot].type() != InputTag::Vec3fArray)
+            return false;
+        for (const auto &candidate : input.propertyCandidates)
+            if (candidate.slot == slot && candidate.crossDomain >= 0 &&
+                size_t(candidate.crossDomain) < _f.crossDomainReads.size()) {
+                const auto &cross =
+                    _f.crossDomainReads[size_t(candidate.crossDomain)];
+                if (cross.kind == fb::CrossDomainReadKind::PointElement &&
+                    cross.source == _f.inputs[slot].name())
+                    return true;
+            }
+        return false;
+    }
+
     bool _Read(const RigExecWireInput *input, int tag, unsigned modes,
                const std::string &row, const char *field, long index = -1)
     {
@@ -2192,7 +2213,8 @@ private:
                             _N(_f.inputs.size()) + " slots)");
             }
             const InputTag hop = _f.inputs[input->walk[k]].type();
-            if (!array && RigExecFormatIsArrayTag(hop)) {
+            if (!array && RigExecFormatIsArrayTag(hop) &&
+                !_SelectsElement(*input, input->walk[k])) {
                 return _Bad(where() + ".walk[" + _N(k) + "]: slot " +
                             _N(input->walk[k]) +
                             " is an array input, which a scalar read never "
@@ -5784,10 +5806,24 @@ private:
                             continue;
                         for (const auto *list : {&input->propertyCandidates,
                                                  &input->doubleCandidates})
-                            for (const auto &candidate : *list)
+                            for (const auto &candidate : *list) {
                                 if (!(_f.inputs[candidate.slot].type() >=
                                       InputTag::IntArray))
                                     expectedSlots.insert(candidate.slot);
+                                // An element of a sampled array keys on it.
+                                if (candidate.crossDomain >= 0 &&
+                                    size_t(candidate.crossDomain) <
+                                        _f.crossDomainReads.size()) {
+                                    const auto &cross =
+                                        _f.crossDomainReads[size_t(
+                                            candidate.crossDomain)];
+                                    if (cross.kind == fb::CrossDomainReadKind::
+                                                          PointElement &&
+                                        cross.rawSlot >= 0)
+                                        expectedSlots.insert(
+                                            uint32_t(cross.rawSlot));
+                                }
+                            }
                     }
                     // A path also memoizes its curve's points.
                     if (revision.op == fb::PropertyOp::Path &&

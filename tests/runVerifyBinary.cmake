@@ -15,7 +15,8 @@
 # whether the binary the bake was asked to write is on disk. Required -D
 # arguments: BAKE, CONFORMANCE, POSE, STAGE, FRAMES, OUT. Optional: TIME (the
 # first of FRAMES by default), CLASS (inputs or static; inputs by default),
-# DRAGS (comma-separated <prim>.<attr> list).
+# DRAGS (comma-separated <prim>.<attr> list), ROOT (the RigExecRoot's path
+# when the stage holds more than one; the first one by default).
 if (NOT DEFINED BAKE OR NOT DEFINED CONFORMANCE OR NOT DEFINED POSE OR NOT DEFINED STAGE
         OR NOT DEFINED FRAMES OR NOT DEFINED OUT)
     message(FATAL_ERROR "runVerifyBinary.cmake: BAKE, CONFORMANCE, POSE, STAGE, FRAMES "
@@ -35,6 +36,12 @@ elseif (CLASS STREQUAL "inputs")
 else()
     message(FATAL_ERROR "runVerifyBinary.cmake: CLASS is '${CLASS}', "
                         "expected inputs or static")
+endif()
+set(_rig_args)
+set(_root_arg)
+if (DEFINED ROOT AND NOT ROOT STREQUAL "")
+    set(_rig_args --rig "${ROOT}")
+    set(_root_arg "${ROOT}")
 endif()
 set(_drag_args)
 set(_drag_count 0)
@@ -74,8 +81,8 @@ endfunction()
 file(REMOVE "${OUT}")
 # Capture directly to per-fixture files so CI retains every subprocess ledger.
 execute_process(
-    COMMAND "${BAKE}" "${STAGE}" --time "${TIME}" --report-static
-            -o "${OUT}"
+    COMMAND "${BAKE}" "${STAGE}" ${_rig_args} --time "${TIME}"
+            --report-static -o "${OUT}"
     RESULT_VARIABLE _bake_rc
     OUTPUT_FILE "${OUT}.bake.stdout.log"
     ERROR_FILE "${OUT}.bake.stderr.log")
@@ -104,6 +111,7 @@ message(STATUS "class ${CLASS}: ${_static_sources} animated static "
                "source(s)")
 execute_process(
     COMMAND "${CONFORMANCE}" --conformance "${STAGE}" "${TIME}" "${CLASS}" "${OUT}"
+            ${_root_arg}
     RESULT_VARIABLE _conformance_rc
     OUTPUT_FILE "${OUT}.conformance.stdout.log"
     ERROR_FILE "${OUT}.conformance.stderr.log")
@@ -123,7 +131,7 @@ if (NOT _conformance_out MATCHES "binary conformance: .* failures=0")
         "\nstdout: ${_conformance_out}"
         "\nstderr: ${_conformance_err}")
 endif()
-set(_pose_command "${POSE}" "${STAGE}" --verify-binary "${OUT}"
+set(_pose_command "${POSE}" "${STAGE}" ${_rig_args} --verify-binary "${OUT}"
                   --frames "${_verify_frames}" ${_drag_args})
 execute_process(
     COMMAND ${_pose_command}

@@ -11018,6 +11018,8 @@ TestARevisionLessChainSamplesItsBase(const std::string &examplesDir)
             bake();
         if (!reader)
             return;
+        // The authored edit is at the time the sampler last read.
+        sampler.Invalidate();
         CHECK(sampler.Apply(UsdTimeCode(frame), reader.get(), &error));
         CHECK(reader->Execute(&error));
         size_t seen = 0;

@@ -636,11 +636,15 @@ _ChainSameAsHeld(const _ChainValue &value, const VtValue &held)
 /// Runs every chain over the slots' defaults into \p overlay (cleared
 /// first) and appends the chains' diagnostic lines. False when a chain
 /// needs an envelope and \p envelope is empty: that chain and everything
-/// after it are left out.
+/// after it are left out. A chain an operand reads into from another
+/// domain (a point element, a pose frame), or that reads such a chain, is
+/// left out too, its target and phased consumers named in \p crossFed:
+/// these slots alone cannot reproduce it.
 static bool
 _ComputedRunChains(const fb::RigExecWireFile &file,
                    const _ChainEnvelope &envelope, _ChainOverlay *overlay,
-                   std::vector<std::string> *diagnostics)
+                   std::vector<std::string> *diagnostics,
+                   std::set<std::string> *crossFed)
 {
     using Tag = _ChainValue::Tag;
     overlay->clear();
@@ -687,10 +691,39 @@ _ComputedRunChains(const fb::RigExecWireFile &file,
         if (!ordered)
             return false;
     }
+    std::vector<uint8_t> fed(file.propertyChains.size(), 0);
+    for (size_t c : order) {
+        for (const auto &revision : file.propertyChains[c].revisions)
+            for (const auto *read :
+                 {revision.enabled.get(), revision.defaultWeight.get(),
+                  revision.value.get(), revision.min.get(), revision.max.get()})
+                for (const auto *candidates :
+                     {&read->propertyCandidates, &read->doubleCandidates})
+                    for (const auto &candidate : *candidates) {
+                        fed[c] |=
+                            candidate.crossDomain >= 0 &&
+                            file.crossDomainReads[size_t(candidate.crossDomain)]
+                                    .kind !=
+                                fb::CrossDomainReadKind::PropertyResult;
+                        for (size_t other = 0;
+                             other < file.propertyChains.size(); ++other)
+                            fed[c] |= other != c && fed[other] &&
+                                      candidate.slot ==
+                                          file.propertyChains[other].target;
+                    }
+    }
     for (size_t c : order) {
         const fb::RigExecWirePropertyChain &chain = file.propertyChains[c];
         const fb::InputSlot &target = file.inputs[chain.target];
         const std::string targetText = _BinaryText(file, target.name());
+        if (fed[c]) {
+            crossFed->insert(targetText);
+            for (const auto &consumer : file.phasedConsumers)
+                if (consumer.chain == c)
+                    crossFed->insert(_BinaryText(
+                        file, file.inputs[consumer.consumer].name()));
+            continue;
+        }
         fb::InputTag baseTag = fb::InputTag::Float;
         Tag tag = Tag::Float;
         switch (chain.valueType) {
@@ -923,13 +956,16 @@ static size_t
 _BinaryCheckChains(const RigExecBakedProgramImpl &program,
                    const fb::RigExecWireFile &file,
                    const _ChainEnvelope &envelope, size_t *skipped,
-                   std::vector<std::string> *diagnostics, size_t *chainReads)
+                   std::vector<std::string> *diagnostics, size_t *chainReads,
+                   size_t *crossFedResults)
 {
     *skipped = 0;
     *chainReads = 0;
+    *crossFedResults = 0;
     _ChainOverlay overlay;
     std::vector<std::string> lines;
-    if (!_ComputedRunChains(file, envelope, &overlay, &lines)) {
+    std::set<std::string> crossFed;
+    if (!_ComputedRunChains(file, envelope, &overlay, &lines, &crossFed)) {
         *skipped = 1;
         return 0;
     }
@@ -940,9 +976,13 @@ _BinaryCheckChains(const RigExecBakedProgramImpl &program,
     for (const fb::InputSlot &slot : file.inputs) {
         nameIds[_BinaryText(file, slot.name())] = slot.name();
     }
-    CHECK(program.propertyResults.size() == overlay.size());
     size_t compared = 0;
+    for (const auto &entry : program.propertyResults)
+        *crossFedResults += crossFed.count(entry.first.GetString());
+    CHECK(program.propertyResults.size() == overlay.size() + *crossFedResults);
     for (const auto &entry : program.propertyResults) {
+        if (crossFed.count(entry.first.GetString()))
+            continue;
         const auto id = nameIds.find(entry.first.GetString());
         const auto found =
             id == nameIds.end() ? overlay.end() : overlay.find(id->second);
@@ -982,6 +1022,9 @@ _BinaryCheckChains(const RigExecBakedProgramImpl &program,
             return;
         }
         const fb::RigExecWireInput &read = *found->second;
+        for (const uint32_t slot : read.walk)
+            if (crossFed.count(_BinarySlotName(file, slot)))
+                return;
         auto expected = input.constant;
         program.resolvedInputs->GetAttribute(input.resolvedAttr, time,
                                              &expected);
@@ -1058,16 +1101,18 @@ _BinaryCheckInputs(const RigExecBakedProgramImpl &program,
                 file.geometry->pathReads.size());
     // The chains as the file states them reproduce every property result
     // and chain-crossing read of the run (chains that need an envelope are
-    // left to the tests that resolve one).
-    size_t skipped = 0, chainReads = 0;
+    // left to the tests that resolve one, and chains fed from another
+    // domain to the runtime's verify leg).
+    size_t skipped = 0, chainReads = 0, crossFed = 0;
     const size_t chainValues = _BinaryCheckChains(
-        program, file, nullptr, &skipped, nullptr, &chainReads);
+        program, file, nullptr, &skipped, nullptr, &chainReads, &crossFed);
     if (!file.propertyChains.empty()) {
         std::printf("  chains: %zu chain(s), %zu phased consumer(s), %zu "
                     "property result(s) and %zu chain read(s) reproduced "
-                    "bit for bit, %zu left to an envelope resolver\n",
+                    "bit for bit, %zu left to an envelope resolver, %zu "
+                    "result(s) fed from another domain\n",
                     file.propertyChains.size(), file.phasedConsumers.size(),
-                    chainValues, chainReads, skipped);
+                    chainValues, chainReads, skipped, crossFed);
     }
 }
 
@@ -2135,15 +2180,15 @@ TestComputedChainBake()
 
         // Every property result, with the envelopes resolved; a valid rig's
         // chains print no line.
-        size_t skipped = 0, chainReads = 0;
+        size_t skipped = 0, chainReads = 0, crossFed = 0;
         std::vector<std::string> lines;
         const size_t compared =
             _BinaryCheckChains(program, file, _ChainScalarEnvelopes(file),
-                               &skipped, &lines, &chainReads);
+                               &skipped, &lines, &chainReads, &crossFed);
         std::printf("  computed chains at %g: %zu value(s) and %zu chain "
                     "read(s) reproduced bit for bit\n",
                     time, compared, chainReads);
-        CHECK(skipped == 0);
+        CHECK(skipped == 0 && crossFed == 0);
         CHECK(compared == 10);
         CHECK(chainReads == 1);
         CHECK(lines.empty());
@@ -3812,14 +3857,15 @@ static int classGuardInputs = 0;
 static void
 TestBake(const std::string &fixture, const std::vector<double> &tableFrames,
          const char *animation, const std::filesystem::path &scratch,
-         const std::vector<uint8_t> *cliArtifact = nullptr)
+         const std::vector<uint8_t> *cliArtifact = nullptr,
+         const SdfPath &root = SdfPath())
 {
     const UsdStageRefPtr stage = UsdStage::Open(fixture);
     CHECK(stage);
     if (!stage) {
         return;
     }
-    const SdfPath rigPath = FindRig(stage);
+    const SdfPath rigPath = root.IsEmpty() ? FindRig(stage) : root;
     CHECK(!rigPath.IsEmpty());
     if (rigPath.IsEmpty()) {
         return;
@@ -4130,9 +4176,9 @@ main(int argc, char **argv)
     if (argc > 1 && std::string(argv[1]) == "--conformance") {
         // CLI artifact, one fresh independent bake, then every physical
         // owner/default/route assertion and the authored-compiled rig refusal.
-        if (argc != 6) {
-            std::fprintf(stderr,
-                         "usage: --conformance STAGE TIME CLASS ARTIFACT\n");
+        if (argc != 6 && argc != 7) {
+            std::fprintf(stderr, "usage: --conformance STAGE TIME CLASS "
+                                 "ARTIFACT [ROOT]\n");
             return 2;
         }
         double time = 0.0;
@@ -4155,7 +4201,8 @@ main(int argc, char **argv)
         const std::vector<uint8_t> artifact = Bytes(argv[5]);
         CHECK(!artifact.empty());
         if (!artifact.empty()) {
-            TestBake(argv[2], {time}, animation.c_str(), scratch, &artifact);
+            TestBake(argv[2], {time}, animation.c_str(), scratch, &artifact,
+                     argc == 7 ? SdfPath(argv[6]) : SdfPath());
         }
         CHECK(compareTried == 1 && compareRows == 1);
         CHECK(classGuardStatic + classGuardInputs == 1);

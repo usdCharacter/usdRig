@@ -1,5 +1,6 @@
 // Bind playback property parts to decoded reads and typed result slots.
 #include "rigExecRuntime/store.h"
+#include "rigExecRuntime/spaces.h"
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecEvalCore/propertyLookups.h"
 #include "rigExecMath/propertyMathKernel.h"
@@ -444,6 +445,39 @@ RrPropertyPublish(RrProgram *program)
     const std::vector<char> finished(
         program->inputState.file->propertyChains.size(), 1);
     RrPropertyPublishFinished(program, finished);
+}
+
+void
+RrPropertyInputLines(const RrProgram *program, size_t chain, size_t part,
+                     std::vector<std::string> *lines)
+{
+    const auto &file = *program->inputState.file;
+    if (chain >= file.propertyChains.size() || part == 0 ||
+        part > file.propertyChains[chain].revisions.size())
+        return;
+    const RigExecWirePropertyRevision &revision =
+        file.propertyChains[chain].revisions[part - 1];
+    for (const RigExecWireInput *input :
+         {revision.enabled.get(), revision.defaultWeight.get(),
+          revision.value.get(), revision.min.get(), revision.max.get()}) {
+        if (!input)
+            continue;
+        for (const auto *list :
+             {&input->propertyCandidates, &input->doubleCandidates})
+            for (const auto &candidate : *list) {
+                if (candidate.crossDomain < 0 ||
+                    size_t(candidate.crossDomain) >=
+                        program->file->crossDomainReads.size())
+                    continue;
+                RrWireValue value;
+                const auto &cross =
+                    program->file
+                        ->crossDomainReads[size_t(candidate.crossDomain)];
+                if (!cross.unavailable.empty() &&
+                    !RrReadCrossDomain(program, candidate.crossDomain, &value))
+                    lines->push_back(cross.unavailable);
+            }
+    }
 }
 
 bool

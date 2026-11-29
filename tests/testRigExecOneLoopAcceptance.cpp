@@ -985,9 +985,20 @@ TestSetAsideCycleParity(const std::string &fixturesDir)
     const RigExecValueOverride drag{SdfPath("/S9Asset/Rig/Controls/Lift"),
                                     TfToken(), TfToken("avars:ty"),
                                     VtValue(2.5)};
+    std::vector<uint8_t> bytes;
+    std::string error;
+    std::unique_ptr<RigExecRuntimeReader> reader;
+    RigExecInputSampler sampler;
+    if (RigExecTestBakeAt(E, 1, &bytes, &error))
+        reader = RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
+    if (!reader || !sampler.Bind(stage, *reader, &error)) {
+        ++failures;
+        std::printf("FAIL set-aside cycle: runtime refused: %s\n",
+                    error.c_str());
+        return;
+    }
     const auto compare = [&](double time, bool dragged) {
-        const std::string what = "set-aside cycle frozen at " +
-                                 TfStringify(time) +
+        const std::string what = "set-aside cycle at " + TfStringify(time) +
                                  (dragged ? " under a drag" : "");
         if (dragged)
             E.SetInteractiveOverrides({drag});
@@ -999,7 +1010,23 @@ TestSetAsideCycleParity(const std::string &fixturesDir)
         if (dragged)
             E.ClearInteractiveOverrides();
         CHECK(live.valid && frozen.valid);
-        rigExecTest::ComparePose(&failures, what, live, frozen);
+        rigExecTest::ComparePose(&failures, "frozen " + what, live, frozen);
+        // The element reads: of the set-aside chain (its typed fallback) and
+        // of the keyed array, which lacks the element at frame 4.
+        bool ran = sampler.Apply(UsdTimeCode(time), reader.get(), &error);
+        if (ran)
+            ran = reader->SetInput("/S9Asset/Rig/Controls/Lift.avars:ty",
+                                   dragged ? 2.5 : 2.0, &error) &&
+                  reader->Execute(&error);
+        CHECK(ran);
+        const RigExecSharedFrame played =
+            RigExecProjectRuntimeFrame(*reader, UsdTimeCode(time), ran, &error);
+        CHECK(played);
+        if (played)
+            rigExecTest::CompareEveryMap(&failures, "played " + what,
+                                         RigExecPoseFrameReader(live), *played);
+        CHECK(live.movedProperties.count(
+            SdfPath("/S9Asset/Rig/Channels.rawSelected")));
         CHECK(!live.solverFrames.empty() && !live.solverFrames.count(ribbon));
         CHECK(!live.movedProperties.count(curve));
         const auto joint = live.jointMatricesFinal.find(ribbonA);
@@ -1008,9 +1035,127 @@ TestSetAsideCycleParity(const std::string &fixturesDir)
     };
     compare(2, false);
     compare(3, false);
+    compare(4, false);
+    compare(5, false);
     compare(2, true);
-    std::printf("  (f) set-aside cycle: native and frozen agree, its own "
-                "outputs included\n");
+    compare(4, true);
+    std::printf("  (f) set-aside cycle: native, frozen and .rigexec agree, its "
+                "own outputs and element reads included\n");
+}
+
+// Property movers reading one element of a points array bake: the binary
+// plays what native evaluation publishes at every frame and under a drag of
+// the chain's driver. A Vec3f read that walks an array slot with no element
+// read of it, a memo that omits the sampled array an element is read from,
+// and a ribbon bound to anything but a Points read of its curve are refused.
+void
+TestElementReadsBake(const std::string &fixturesDir)
+{
+    const SdfPath rigPath("/S9Asset/Rig");
+    const UsdStageRefPtr stage =
+        UsdStage::Open(fixturesDir + "/oneloop_s9_reads.usda");
+    CHECK(stage);
+    if (!stage)
+        return;
+    RigExecRigEvaluator E(stage, rigPath);
+    E.SetSolverGuidesEnabled(true);
+    std::vector<std::string> errors;
+    CHECK(E.Compile(&errors));
+    std::vector<uint8_t> bytes;
+    std::string error;
+    std::unique_ptr<RigExecRuntimeReader> reader;
+    RigExecInputSampler sampler;
+    if (RigExecTestBakeAt(E, 3, &bytes, &error))
+        reader = RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
+    if (!reader || !sampler.Bind(stage, *reader, &error)) {
+        ++failures;
+        std::printf("FAIL element reads: runtime refused: %s\n", error.c_str());
+        return;
+    }
+    const SdfPath selected("/S9Asset/Rig/Channels.selected");
+    for (const double time : {1.0, 2.0, 3.0, 4.0, 5.0})
+        for (const double lift : {2.0, 3.25}) {
+            const std::string what = "element reads at " + TfStringify(time) +
+                                     " lift " + TfStringify(lift);
+            E.SetInteractiveOverrides(
+                {{SdfPath("/S9Asset/Rig/Controls/Lift"), TfToken(),
+                  TfToken("avars:ty"), VtValue(lift)}});
+            const RigExecRigPose live = E.Evaluate(UsdTimeCode(time));
+            E.ClearInteractiveOverrides();
+            CHECK(live.valid && live.movedProperties.count(selected));
+            bool ran = sampler.Apply(UsdTimeCode(time), reader.get(), &error) &&
+                       reader->SetInput("/S9Asset/Rig/Controls/Lift.avars:ty",
+                                        lift, &error) &&
+                       reader->Execute(&error);
+            CHECK(ran);
+            const RigExecSharedFrame played = RigExecProjectRuntimeFrame(
+                *reader, UsdTimeCode(time), ran, &error);
+            CHECK(played);
+            if (played)
+                rigExecTest::CompareEveryMap(&failures, "played " + what,
+                                             RigExecPoseFrameReader(live),
+                                             *played);
+        }
+    const auto file = RigExecTestUnpack(bytes);
+    CHECK(file);
+    if (!file)
+        return;
+    // The first element read of a sampled array, and the candidate naming it.
+    int rawElement = -1, chainElement = -1;
+    for (size_t k = 0; k < file->crossDomainReads.size(); ++k) {
+        const auto &read = file->crossDomainReads[k];
+        if (read.kind != fb::CrossDomainReadKind::PointElement)
+            continue;
+        if (read.rawSlot >= 0 && rawElement < 0)
+            rawElement = int(k);
+        if (read.rawSlot < 0 && chainElement < 0)
+            chainElement = int(k);
+    }
+    CHECK(rawElement >= 0 && chainElement >= 0);
+    if (rawElement < 0 || chainElement < 0)
+        return;
+    const auto refused = [&](const char *what, const char *expected,
+                             const auto &change) {
+        const auto edited = RigExecTestEdited(bytes, change);
+        std::string why;
+        const bool opened = RigExecRuntimeReader::Open(
+                                edited.data(), edited.size(), &why) != nullptr;
+        CHECK(!opened && why.find(expected) != std::string::npos);
+        if (opened || why.find(expected) == std::string::npos)
+            std::printf("  %s: %s\n", what, why.c_str());
+    };
+    refused("element read dropped", "which a scalar read never walks",
+            [&](fb::RigExecWireFile *f) {
+                for (auto &chain : f->propertyChains)
+                    for (auto &revision : chain.revisions)
+                        for (auto &candidate :
+                             revision.value->propertyCandidates)
+                            if (candidate.crossDomain == chainElement)
+                                candidate.crossDomain = -1;
+            });
+    refused("sampled array left out of the memo",
+            "property memo does not cover exactly",
+            [&](fb::RigExecWireFile *f) {
+                const uint32_t slot =
+                    uint32_t(f->crossDomainReads[size_t(rawElement)].rawSlot);
+                for (auto &step : f->steps) {
+                    auto &slots = step.headInputSlots;
+                    slots.erase(std::remove(slots.begin(), slots.end(), slot),
+                                slots.end());
+                }
+            });
+    refused("ribbon bound to an element read", "ribbon_points_read is not",
+            [&](fb::RigExecWireFile *f) {
+                bool bound = false;
+                for (auto &solver : f->pose->solvers)
+                    if (solver.ribbonPointsRead >= 0) {
+                        solver.ribbonPointsRead = chainElement;
+                        bound = true;
+                    }
+                CHECK(bound);
+            });
+    std::printf("  (g) element reads bake and play as native; malformed "
+                "element reads refused\n");
 }
 
 // A rig with a set-aside cycle bakes, and its .rigexec plays what native
@@ -1134,6 +1279,7 @@ main(int argc, char **argv)
     TestBackendKernelsAndBinaryCycle(fixturesDir);
     TestCycle(fixturesDir);
     TestSetAsideCycleParity(fixturesDir);
+    TestElementReadsBake(fixturesDir);
     TestSetAsideRigPlaysFromItsBake(fixturesDir, "oneloop_set_aside.usda");
     TestSetAsideRigPlaysFromItsBake(fixturesDir,
                                     "oneloop_set_aside_record.usda");

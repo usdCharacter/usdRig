@@ -1000,6 +1000,10 @@ bool RrPropertySizeScratch(RrProgram *program, std::string *error);
 bool RrLookUpProperty(const RrProgram *program, const eval::OpLookup &lookup,
                       const RigExecTypeDesc &type, void *out,
                       std::string *error);
+/// RigExecBakedPropertyInputLines: the unavailable-input lines of part
+/// \p part (1-based) of property chain \p chain, in walk order.
+void RrPropertyInputLines(const RrProgram *program, size_t chain, size_t part,
+                          std::vector<std::string> *lines);
 /// Stores a property op node's value in version \p version and in the
 /// phased records that read it; the base's store marks its chain valid.
 bool RrStorePropertyVersion(RrProgram *program, uint32_t version,

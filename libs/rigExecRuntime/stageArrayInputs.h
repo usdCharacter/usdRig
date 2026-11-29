@@ -94,6 +94,10 @@ RigExecStageArraySlots(const fb::RigExecWireFile &file)
         field(object.fieldSamplesSlot);
         field(object.fieldCurveSlot);
     }
+    for (const auto &read : file.crossDomainReads)
+        if (read.kind == fb::CrossDomainReadKind::PointElement ||
+            read.kind == fb::CrossDomainReadKind::Points)
+            field(read.rawSlot);
     for (int32_t slot : RigExecStageWeightFieldFallbackSlots(file))
         field(slot);
     std::vector<size_t> result;

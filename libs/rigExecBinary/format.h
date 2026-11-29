@@ -614,14 +614,15 @@ inline constexpr char RigExecFormatIdentifier[] = "REXB";
 
 /// Every rule a file must satisfy that the file alone can decide: path tree
 /// and pools, value and slot typing (array values' pools among them), every
-/// read's walk (no scalar read walks an array slot, an array read walks slots
-/// of its own tag), constant and override number, table shapes and indices,
-/// step and cone ranges, the op graph (its nodes, lookups, host outputs and
-/// range chains), chains with groups (their partitions and the reads and
-/// writes of their op steps), chain base, painted and oracle slots, path
-/// reads, property chains, each op's extended deformer settings and frame
-/// provider count, and the nested presentation (bounded like Open's buffer,
-/// then verified with its REXP identifier). False with a reason naming the
+/// read's walk (a scalar read walks an array slot only for one element a
+/// PointElement candidate selects, an array read walks slots of its own
+/// tag), constant and override number, table shapes and indices, step and
+/// cone ranges, the op graph (its nodes, lookups, host outputs and range
+/// chains), chains with groups (their partitions and the reads and writes
+/// of their op steps), chain base, painted and oracle slots, path reads,
+/// property chains, each op's extended deformer settings and frame provider
+/// count, and the nested presentation (bounded like Open's buffer, then
+/// verified with its REXP identifier). False with a reason naming the
 /// table, index and field.
 bool RigExecFormatValidate(const fb::RigExecWireFile &file, std::string *error);
 

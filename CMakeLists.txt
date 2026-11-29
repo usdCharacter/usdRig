@@ -1937,10 +1937,11 @@ rigexec_add_test(NAME testRigExecBinary COMMAND testRigExecBinary
 # authored in the session layer. CLASS is `inputs` (every animated source is an
 # input, so the binary follows the stage at every frame) or `static` (an
 # animated source is static data the binary holds at TIME, so it verifies at
-# TIME alone, plus the drags); see tests/exampleFixtures.cmake.
+# TIME alone, plus the drags); see tests/exampleFixtures.cmake. ROOT names
+# the RigExecRoot of a stage that holds more than one.
 function(rigexec_add_verify_binary_test)
     cmake_parse_arguments(A ""
-        "NAME;RIG;STAGE;FRAMES;TIME;CLASS;DRAGS"
+        "NAME;RIG;STAGE;FRAMES;TIME;CLASS;DRAGS;ROOT"
         "" ${ARGN})
     if (NOT DEFINED A_NAME OR NOT DEFINED A_FRAMES OR
             (NOT DEFINED A_RIG AND NOT DEFINED A_STAGE) OR
@@ -1961,7 +1962,7 @@ function(rigexec_add_verify_binary_test)
         set(A_STAGE "${CMAKE_CURRENT_SOURCE_DIR}/examples/${A_RIG}")
     endif()
     set(_options)
-    foreach(_option IN ITEMS TIME CLASS DRAGS)
+    foreach(_option IN ITEMS TIME CLASS DRAGS ROOT)
         if (DEFINED A_${_option})
             list(APPEND _options "-D${_option}=${A_${_option}}")
         endif()
@@ -2135,6 +2136,18 @@ rigexec_add_verify_binary_test(NAME preceding_own_chain
     STAGE "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/preceding_own_chain.usda"
     FRAMES 1,5,9 CLASS inputs
     DRAGS "/PrecedingAsset/Rig/Controls/LiftCtl.avars:ty")
+
+# Property movers reading one element of a points array: of a chain's
+# points at base, final, preceding and an AtPrim phase, and of a keyed
+# array whose frame 4 lacks the element. The cycle stage sets aside the
+# chain and its ribbon; the element reads fall back. ROOT names the rig
+# beside the sublayer's. Lift's drag moves the chain the reads select from.
+foreach(_element_fixture IN ITEMS oneloop_s9_reads oneloop_cross_cycle)
+    rigexec_add_verify_binary_test(NAME ${_element_fixture}
+        STAGE "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/${_element_fixture}.usda"
+        ROOT /S9Asset/Rig FRAMES 1,2,3,4,5 CLASS inputs
+        DRAGS "/S9Asset/Rig/Controls/Lift.avars:ty")
+endforeach()
 
 # The RigLogic docs examples, baked at their first frame. The ML mover's
 # drags move its frame driver and its mask; the maps' a map input and the
