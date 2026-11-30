@@ -2,7 +2,7 @@
 #define RIGEXEC_GRAPH_SOLVER_PROGRAM_H
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecMath/solvers.h"
-#include "rigExecMath/splineIk.h"
+#include "rigExec/api/gfSplineIk.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecMath/jointGroupKernel.h"
 #include "rigExec/api/gfMath.h"

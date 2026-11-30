@@ -19,7 +19,7 @@
 #include "rigExecMath/switchMathKernel.h"
 #include "rigExecOps/constraint/harmonicsOps.h"
 #include "rigExecOps/constraint/matchOps.h"
-#include "rigExecMath/splineIk.h"
+#include "rigExec/api/gfSplineIk.h"
 #include "rigExecScene/constraintProgram.h"
 #include "rigExecSchema/schemaNames.h"
 

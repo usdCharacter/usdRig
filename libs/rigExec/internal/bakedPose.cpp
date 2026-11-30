@@ -32,7 +32,7 @@
 #include "rigExecMath/geometryKernels.h"
 #include "rigExec/api/gfMath.h"
 #include "rigExecMath/solvers.h"
-#include "rigExecMath/splineIk.h"
+#include "rigExec/api/gfSplineIk.h"
 
 #include "pxr/base/gf/math.h"
 #include "pxr/base/gf/matrix3d.h"
