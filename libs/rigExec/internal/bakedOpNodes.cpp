@@ -2358,19 +2358,6 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
     B.revisionLeafHold.assign(layout.lookups.size(), VtValue());
     B.chainVersionGather.assign(layout.lookups.size(), {});
     op->outputs = injection.outputs;
-    for (const RigExecDescNode &node : desc->Data().nodes) {
-        const RigExecOpDesc &desc = *registry.OpAt(node.op).desc;
-        std::vector<uint8_t> bytes;
-        bool savable = true;
-        if (desc.payloadFieldCount)
-            RigExecEncodePayloadFields(desc, node.fields, bytes);
-        else if (node.hasPayload && desc.payload.encode)
-            desc.payload.encode(node.payload.Data(), bytes);
-        else
-            savable = !node.hasPayload && !desc.payload.size;
-        op->payloads.push_back(std::move(bytes));
-        op->savable.push_back(savable ? 1 : 0);
-    }
     for (const auto &[name, output] : op->outputs) {
         RigExecValueRef ref;
         const RigExecTypeDesc *type =
