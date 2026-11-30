@@ -136,8 +136,6 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     D.xformSlots = src.xformSlots;
     D.xformPrimsBySlot = src.xformPrimsBySlot;
     D.assetRoot = src.assetRoot;
-    D.xformBase = src.xformBase;
-    D.lastXformBase = src.lastXformBase;
     D.constraintArrays = src.constraintArrays;
     D.nativeSources = src.nativeSources;
     D.ladders = src.ladders;

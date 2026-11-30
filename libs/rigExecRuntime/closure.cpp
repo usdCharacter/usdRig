@@ -517,8 +517,13 @@ RrOpValue(const RrProgram *p, uint32_t domain, uint32_t slot, std::string *key)
              i < size_t(slot) * 11 + 11 && i < s.avars.size(); ++i)
             RigExecOpKeyAppend(key, s.avars[i]);
         for (size_t i = 0; i < p->slotMeta->xformSlots.size(); ++i)
-            if (p->slotMeta->xformSlots[i] == int32_t(slot))
-                RigExecOpKeyAppend(key, s.xformBase[i]);
+            if (p->slotMeta->xformSlots[i] == int32_t(slot)) {
+                RrPointFrame seed;
+                RrMat4d matrix;
+                RigExecOpKeyAppend(
+                    key, uint8_t(RrXformSeed(*p, i, &seed, &matrix) ? 1 : 0));
+                RigExecOpKeyAppend(key, matrix);
+            }
         break;
     case RigExecWireSlotDomain::PoseBase:
         RrOpFrame(key, s.base[slot]);

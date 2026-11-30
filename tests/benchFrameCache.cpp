@@ -342,7 +342,6 @@ MeasureArenaBytes(const RigExecBakedProgramImpl &B, const char *rig)
                                   VecBytes(B.finLast) + VecBytes(B.baseLast));
     line("rest->pose matrices",
          VecBytes(B.finalMatrix) + VecBytes(B.baseMatrix));
-    line("xform seeds", VecBytes(B.xformBase) + VecBytes(B.lastXformBase));
     line("pose weights", VecBytes(B.poseWeights));
 
     size_t propertyBytes = 0;

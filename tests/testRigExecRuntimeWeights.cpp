@@ -26,6 +26,8 @@
 #include "rigExec/api/registry.h"
 #include "rigExecOps/pose/poseOps.h"
 #include "rigExecOps/weight/weightOps.h"
+#include "rigExecRigTypes/rigTypes.h"
+#include "rigExecStdTypes/stdTypes.h"
 #include "rigExecMath/weightFieldKernel.h"
 #include "rigExecMath/dualQuatMath.h"
 #include "rigExecGraph/opValues.h"
@@ -647,6 +649,44 @@ _SynthOpEntry(fb::RigExecWireFile *file, const char *name)
     return uint32_t(ops.size() - 1);
 }
 
+static uint32_t
+_SynthTypeEntry(fb::RigExecWireFile *file, const RigExecTypeHandle &type)
+{
+    const RigExecTypeDesc &desc =
+        *RigExecRegistry::Get().TypeAt(type.Index()).desc;
+    auto &types = file->manifest->coreTypes;
+    for (size_t i = 0; i < types.size(); ++i)
+        if (types[i] && types[i]->nameSpace == desc.nameSpace &&
+            types[i]->name == desc.name)
+            return uint32_t(i);
+    auto entry = std::make_unique<fb::RigExecWireManifestEntry>();
+    entry->nameSpace = desc.nameSpace;
+    entry->name = desc.name;
+    entry->version = desc.major;
+    types.push_back(std::move(entry));
+    return uint32_t(types.size() - 1);
+}
+
+static void
+_SynthXformSeeds(fb::RigExecWireFile *file)
+{
+    if (!file->opGraph)
+        file->opGraph = std::make_unique<fb::RigExecWireOpGraph>();
+    auto &written = file->opGraph->writtenInputs;
+    written.clear();
+    for (size_t k = 0; k < file->slotMeta->xformSlots.size(); ++k)
+        for (uint8_t read = 0; read < 2; ++read) {
+            auto entry = std::make_unique<fb::RigExecWireOpWrittenInput>();
+            entry->kind = 2;
+            entry->object = uint32_t(k);
+            entry->read = read;
+            entry->type =
+                _SynthTypeEntry(file, read ? rigExecStd::Mat4dType()
+                                           : rigExecRig::PointFrameType());
+            written.push_back(std::move(entry));
+        }
+}
+
 // A VolumePlacement op node placing slot \p slot, its base placement when
 // \p base, from pose version \p slot (the slot's sampled Xform seed); its
 // node index.
@@ -888,6 +928,7 @@ _SynthCompileGraph(fb::RigExecWireFile *file, std::string *error,
     };
     file->pose->requiredStageFramesAdmission =
         std::make_unique<fb::RigExecWireRequiredStageFramesAdmission>();
+    _SynthXformSeeds(file);
     file->steps.clear();
     const auto add = [&](K kind, int object, int part,
                          const std::string &owner) {

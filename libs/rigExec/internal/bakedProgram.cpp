@@ -378,31 +378,30 @@ RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
             return true;
         }
         UsdGeomXformCache cache(time);
+        RigExecBakedStageInputEdit inputs(B);
+        bool written = true;
+        size_t captured = B.xformSlots.size();
         for (size_t k = 0; k < B.xformSlots.size(); ++k) {
             const size_t slot = size_t(B.xformSlots[k]);
             RigExecPointFrame frame;
             GfMatrix4d matrix(1.0);
             if (!E._FrameFromXformRelativeToAsset(
                     B.assetRoot, &cache, B.paths[slot], &frame, &matrix)) {
-                if (B.requiredStageFramesAdmission.admitted) {
-                    B.requiredStageFramesAdmission.admitted = false;
-                    B.requiredStageFramesAdmission.firstBadTarget = int32_t(k);
-                }
-                return false;
+                B.requiredStageFramesAdmission.admitted = false;
+                B.requiredStageFramesAdmission.firstBadTarget = int32_t(k);
+                captured = k;
+                break;
             }
-            B.xformBase[k] = matrix;
-            B.base[slot] = frame;
-            B.fin[slot] = frame;
+            written = inputs.XformSeed(k, frame, matrix) && written;
         }
-        RigExecBakedStageInputEdit inputs(B);
-        bool written = true;
-        for (size_t k = 0; k < B.deltaBasePaths.size(); ++k) {
+        const bool admitted = B.requiredStageFramesAdmission.admitted;
+        for (size_t k = 0; admitted && k < B.deltaBasePaths.size(); ++k) {
             GfMatrix4d matrix(1.0);
             const bool ok = E._FrameFromXformRelativeToAsset(
                 B.assetRoot, &cache, B.deltaBasePaths[k], nullptr, &matrix);
             written = inputs.DeltaBase(k, matrix, ok) && written;
         }
-        for (size_t k = 0; k < B.nativeSources.size(); ++k) {
+        for (size_t k = 0; admitted && k < B.nativeSources.size(); ++k) {
             RigExecPointFrame frame;
             const bool ok = E._FrameFromXformRelativeToAsset(
                 B.assetRoot, &cache, B.nativeSources[k].path, &frame, nullptr);
@@ -414,7 +413,16 @@ RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
             *inputError = "the stage frames could not be written as inputs";
             return false;
         }
-        return true;
+        for (size_t k = 0; k < captured; ++k) {
+            const size_t slot = size_t(B.xformSlots[k]);
+            GfMatrix4d matrix;
+            if (!RigExecBakedXformSeed(B, k, &B.base[slot], &matrix)) {
+                *inputError = "the stage frames could not be read as inputs";
+                return false;
+            }
+            B.fin[slot] = B.base[slot];
+        }
+        return admitted;
     };
 
     // Capture authored arrays only. Their owning Constraint validates and
@@ -716,7 +724,18 @@ RigExecBakedProgram::SampleStageFrameSeeds(UsdTimeCode time,
     // handles cross the source boundary.
     UsdGeomXformCache cache(time);
     RigExecStageFrameSeeds sampled;
-    sampled.xformBase = B.xformBase;
+    sampled.xformBase.reserve(B.xformSlots.size());
+    for (size_t k = 0; k < B.xformSlots.size(); ++k) {
+        RigExecPointFrame frame;
+        GfMatrix4d matrix;
+        if (!RigExecBakedXformSeed(B, k, &frame, &matrix)) {
+            if (error)
+                *error = "xform slot " + std::to_string(k) +
+                         " is no input of the op nodes";
+            return false;
+        }
+        sampled.xformBase.push_back(matrix);
+    }
     sampled.xformFrames.reserve(B.xformSlots.size());
     for (const int slot : B.xformSlots)
         sampled.xformFrames.push_back(B.base[size_t(slot)]);

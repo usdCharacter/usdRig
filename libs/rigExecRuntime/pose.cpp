@@ -238,28 +238,23 @@ RrPoseSizeScratch(RrProgram *program, std::string *error)
     return true;
 }
 
-void
+bool
 RrProloguePose(RrProgram *program)
 {
     RrStore &store = program->store;
-    RrPoseScratch *scratch = _RrScratch(program);
     const RigExecWireSlotMeta &meta = *program->slotMeta;
-    const RigExecWireDomainPose &poses = *program->poses;
-    const RrStatic &statics = program->statics;
-    const RrInputState &inputs = program->inputState;
-    // Xform-derived slots, seeded from the stage values the bake captured.
     const size_t captured =
         program->requiredStageFramesAdmission.admitted
             ? meta.xformSlots.size()
             : size_t(program->requiredStageFramesAdmission.firstBadTarget);
     for (size_t k = 0; k < captured; ++k) {
         const int slot = meta.xformSlots[k];
-        const RrMat4d matrix = _RrWireMatrix(statics.XformBase(k));
-        store.xformBase[k] = matrix;
-        const RrPointFrame frame = RrWireToFrame(poses.xformFrames[k]);
-        store.base[size_t(slot)] = frame;
-        store.fin[size_t(slot)] = frame;
+        RrMat4d matrix;
+        if (!RrXformSeed(*program, k, &store.base[size_t(slot)], &matrix))
+            return false;
+        store.fin[size_t(slot)] = store.base[size_t(slot)];
     }
+    return true;
 }
 
 } // namespace rigExec

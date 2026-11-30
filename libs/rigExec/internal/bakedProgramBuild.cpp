@@ -1154,8 +1154,6 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
     B.lastPosedAuthoredM = B.posedAuthoredM;
     B.lastRotOrder = B.rotOrder;
 
-    B.xformBase.assign(B.xformSlots.size(), GfMatrix4d(1.0));
-    B.lastXformBase.assign(B.xformSlots.size(), GfMatrix4d(1.0));
     B.xformMatrixPublished.assign(B.xformSlots.size(), 0);
     return true;
 }

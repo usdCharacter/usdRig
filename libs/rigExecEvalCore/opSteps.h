@@ -40,12 +40,14 @@ enum class OpHostSource : uint8_t {
 enum class OpWrittenKind : uint8_t {
     DeltaBase = 0,
     NativeSource = 1,
+    XformSeed = 2,
 };
 
 constexpr bool
 OpWrittenKindFree(uint8_t kind)
 {
-    return kind == uint8_t(OpWrittenKind::NativeSource);
+    return kind == uint8_t(OpWrittenKind::NativeSource) ||
+           kind == uint8_t(OpWrittenKind::XformSeed);
 }
 
 struct OpWrittenInput {

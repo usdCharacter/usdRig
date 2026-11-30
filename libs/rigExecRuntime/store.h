@@ -431,7 +431,6 @@ struct RrStore {
     std::vector<char> propertyPublished;
     std::vector<char> chainHaveBase, chainBaseDirty, lastHaveBase;
     std::vector<char> derivedHaveBase;
-    std::vector<RrMat4d> xformBase, lastXformBase;
     std::vector<RrMat4d> switchFrames;
     std::vector<RrMat4d> deltaValues;
     std::vector<char> deltaPresent;
@@ -1130,7 +1129,7 @@ bool RrRunPropertyChains(RrProgram *program,
 // Prologues, over this run's slots and RrProgram::statics.
 // Seeds captured xform, delta-base, and native-source frames. Always
 // completes: a refused stage-frame admission seeds only the admitted prefix.
-void RrProloguePose(RrProgram *program);
+bool RrProloguePose(RrProgram *program);
 bool RrPrologueGeometry(RrProgram *program,
                         std::vector<std::string> *poseDiagnostics,
                         std::string *error);

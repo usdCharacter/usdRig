@@ -711,8 +711,17 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
                                     deltaBases, &nodes->deltaBaseInputs,
                                     error) ||
         !eval::IndexOpWrittenInputs(layout, eval::OpWrittenKind::NativeSource,
-                                    2, natives, &nodes->nativeInputs, error))
+                                    2, natives, &nodes->nativeInputs, error) ||
+        !eval::IndexOpWrittenInputs(layout, eval::OpWrittenKind::XformSeed, 2,
+                                    p->slotMeta->xformSlots.size(),
+                                    &nodes->xformInputs, error))
         return false;
+    for (const std::vector<uint32_t> *table :
+         {&nodes->nativeInputs, &nodes->xformInputs})
+        for (const uint32_t w : *table)
+            if (w == kRigExecInvalidIndex)
+                return Fail(error, "a native source or xform slot is no "
+                                   "written input");
     if (!layout.writtenInputs.empty()) {
         const bool admitted = p->requiredStageFramesAdmission.admitted;
         RigExecInputWriter writer = nodes->state->run->BeginInputEdit();
@@ -749,6 +758,31 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
                 return Fail(error, "native source " + std::to_string(k) +
                                        " could not be written");
         }
+        const size_t captured =
+            admitted ? p->slotMeta->xformSlots.size()
+                     : size_t(p->requiredStageFramesAdmission.firstBadTarget);
+        for (size_t k = 0; k < p->slotMeta->xformSlots.size(); ++k) {
+            const RrPointFrame frame =
+                k < captured ? RrWireToFrame(p->poses->xformFrames[k])
+                             : RrPointFrame();
+            rigExecRig::PointFrame value;
+            for (size_t i = 0; i < 4; ++i)
+                value.points[i] = frame.points[i];
+            value.flags = frame.flags;
+            RrMat4d matrix(1.0);
+            if (k < captured) {
+                const RigExecWireMatrix4d &wire = p->statics.XformBase(k);
+                for (size_t r = 0; r < 4; ++r)
+                    for (size_t c = 0; c < 4; ++c)
+                        matrix[r][c] = wire[r * 4 + c];
+            }
+            if (!eval::WriteOpInput(layout, &writer, nodes->xformInputs[2 * k],
+                                    &value) ||
+                !eval::WriteOpInput(layout, &writer,
+                                    nodes->xformInputs[2 * k + 1], &matrix))
+                return Fail(error, "xform slot " + std::to_string(k) +
+                                       " could not be written");
+        }
         writer.Commit();
         nodes->state->run->AcquireInputs();
     }
@@ -777,6 +811,29 @@ RrNativeFrame(const RrProgram &p, size_t k, RrPointFrame *frame, bool *ok)
         frame->points[i] = value->points[i];
     frame->flags = value->flags;
     *ok = *flag != 0;
+    return true;
+}
+
+bool
+RrXformSeed(const RrProgram &p, size_t k, RrPointFrame *frame, RrMat4d *matrix)
+{
+    *frame = RrPointFrame();
+    *matrix = RrMat4d(1.0);
+    const RrOpNodes *nodes = p.opNodes.get();
+    if (!nodes || !nodes->state || !nodes->state->run ||
+        2 * k + 1 >= nodes->xformInputs.size())
+        return false;
+    const RigExecRunState &run = *nodes->state->run;
+    const auto *value = static_cast<const rigExecRig::PointFrame *>(
+        eval::OpWrittenValue(nodes->layout, run, nodes->xformInputs[2 * k]));
+    const auto *m = static_cast<const RrMat4d *>(eval::OpWrittenValue(
+        nodes->layout, run, nodes->xformInputs[2 * k + 1]));
+    if (!value || !m)
+        return false;
+    for (size_t i = 0; i < 4; ++i)
+        frame->points[i] = value->points[i];
+    frame->flags = value->flags;
+    *matrix = *m;
     return true;
 }
 

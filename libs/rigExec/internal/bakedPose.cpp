@@ -4749,8 +4749,17 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
                 " has an invalid final frame; transform omitted");
             continue;
         }
+        RigExecPointFrame seed;
+        GfMatrix4d matrix(1.0);
+        if (!RigExecBakedXformSeed(B, k, &seed, &matrix)) {
+            pose->diagnostics.push_back("constraint target " +
+                                        (*B.pathTexts)[slot] +
+                                        " has no stage frame input; transform "
+                                        "omitted");
+            continue;
+        }
         RigExecBakedEmplace(&pose->providerBaseXforms, true, B.paths[slot],
-                            B.xformBase[k]);
+                            matrix);
     }
 
     {

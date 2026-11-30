@@ -1043,7 +1043,7 @@ struct RigExecBakedOpProgram {
     std::vector<int> nodeRevision, chainRevision;
     std::vector<uint32_t> listReachOf;
     std::vector<std::vector<std::vector<uint32_t>>> listReach;
-    std::vector<uint32_t> deltaBaseInputs, nativeInputs;
+    std::vector<uint32_t> deltaBaseInputs, nativeInputs, xformInputs;
     std::shared_ptr<const RigExecRigDesc> desc;
     bool useSimd = true;
 };
@@ -1217,12 +1217,6 @@ struct RigExecBakedProgramImpl {
     /// The asset root every relative transform is measured against, which is
     /// the rig prim's parent (rigEvaluator.cpp's `assetRoot`).
     UsdPrim assetRoot;
-    /// Per entry of `xformSlots`: the relative transform this run read, and
-    /// the one the run before it read. The seed is a SOURCE -- it
-    /// reads outside the program and always runs -- so what makes its
-    /// readers dirty is the two compared by VALUE, never "the time moved".
-    /// It is also what `providerBaseXforms` publishes.
-    std::vector<GfMatrix4d> xformBase, lastXformBase;
 
     std::vector<ConstraintArrays> constraintArrays;
     /// Channels the prologue read since Build. Test observable.
@@ -3953,12 +3947,16 @@ bool RigExecBakedDeltaBase(const RigExecBakedProgramImpl &B, size_t k,
 
 bool RigExecBakedNativeFrame(const RigExecBakedProgramImpl &B, size_t k,
                              RigExecPointFrame *frame, bool *ok);
+bool RigExecBakedXformSeed(const RigExecBakedProgramImpl &B, size_t k,
+                           RigExecPointFrame *frame, GfMatrix4d *matrix);
 
 class RigExecBakedStageInputEdit {
 public:
     explicit RigExecBakedStageInputEdit(const RigExecBakedProgramImpl &B);
     bool DeltaBase(size_t k, const GfMatrix4d &matrix, bool ok);
     bool NativeSource(size_t k, const RigExecPointFrame &frame, bool ok);
+    bool XformSeed(size_t k, const RigExecPointFrame &frame,
+                   const GfMatrix4d &matrix);
     bool Commit();
 
 private:

@@ -431,26 +431,34 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
           size_t(admission.firstBadTarget) >= B.xformSlots.size())))
         return false;
     B.requiredStageFramesAdmission = admission;
-    for (size_t k = 0; k < B.xformSlots.size(); ++k) {
-        if (!admission.admitted && k >= size_t(admission.firstBadTarget))
-            break;
-        const size_t slot = size_t(B.xformSlots[k]);
-        B.xformBase[k] = inputs.stageSeeds.xformBase[k];
-        B.base[slot] = inputs.stageSeeds.xformFrames[k];
-        B.fin[slot] = inputs.stageSeeds.xformFrames[k];
-    }
-    if (admission.admitted) {
+    const size_t captured = admission.admitted
+                                ? B.xformSlots.size()
+                                : size_t(admission.firstBadTarget);
+    {
         RigExecBakedStageInputEdit edit(B);
-        for (size_t k = 0; k < B.deltaBasePaths.size(); ++k)
+        for (size_t k = 0; k < captured; ++k)
+            if (!edit.XformSeed(k, inputs.stageSeeds.xformFrames[k],
+                                inputs.stageSeeds.xformBase[k]))
+                return false;
+        for (size_t k = 0; admission.admitted && k < B.deltaBasePaths.size();
+             ++k)
             if (!edit.DeltaBase(k, inputs.stageSeeds.deltaBase[k],
                                 inputs.stageSeeds.deltaOk[k] != 0))
                 return false;
-        for (size_t k = 0; k < B.nativeSources.size(); ++k)
+        for (size_t k = 0; admission.admitted && k < B.nativeSources.size();
+             ++k)
             if (!edit.NativeSource(k, inputs.stageSeeds.nativeFrames[k],
                                    inputs.stageSeeds.nativeOk[k] != 0))
                 return false;
         if (!edit.Commit())
             return false;
+    }
+    for (size_t k = 0; k < captured; ++k) {
+        const size_t slot = size_t(B.xformSlots[k]);
+        GfMatrix4d matrix;
+        if (!RigExecBakedXformSeed(B, k, &B.base[slot], &matrix))
+            return false;
+        B.fin[slot] = B.base[slot];
     }
 
     // Raw operator arrays are sampled sources. The owning Constraint body

@@ -2985,7 +2985,7 @@ TestOpLookupOwners()
         f.pose->walkSteps[0].index = 0;
     };
     expect("a written input naming no delta base",
-           "names no delta base or native source", [&](F &f) {
+           "names no delta base, native source or xform slot", [&](F &f) {
                auto written = std::make_unique<fb::RigExecWireOpWrittenInput>();
                written->object = 99;
                f.opGraph->writtenInputs.push_back(std::move(written));

@@ -641,8 +641,6 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     store.lastHaveBase.assign(geometry.chains.size(), 0);
     store.derivedHaveBase.assign(geometry.derivedIndex.size(), 0);
     store.switchFrames.assign(poses.spaceCheckpoints.size(), identity);
-    store.xformBase.assign(file.slotMeta->xformSlots.size(), identity);
-    store.lastXformBase.assign(file.slotMeta->xformSlots.size(), identity);
     store.deltaValues.assign(geometry.deltaBasePaths.size(), identity);
     store.deltaPresent.assign(geometry.deltaBasePaths.size(), 0);
     store.revisionRan.assign(revisions, 0);
@@ -718,6 +716,9 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     }
     if (!RrOpenOpNodes(&program, error)) {
         return fail(error ? *error : std::string("op nodes failed to open"));
+    }
+    if (!program.opNodes && !file.slotMeta->xformSlots.empty()) {
+        return fail("xform slots without op nodes to hold their seeds");
     }
     // History ticks open their own program from these (ExecuteHistory).
     if (!program.windowedOps.empty()) {

@@ -2160,7 +2160,12 @@ _BinaryCompareDomainPose(const rigExec::RigExecBakedProgramImpl &program,
         }
     }
     // The relative transforms the run's prologue read.
-    _BinaryCompareMatrices(program.xformBase, pose.xformBase);
+    std::vector<GfMatrix4d> xformBases(program.xformSlots.size());
+    for (size_t k = 0; k < xformBases.size(); ++k) {
+        RigExecPointFrame seed;
+        CHECK(RigExecBakedXformSeed(program, k, &seed, &xformBases[k]));
+    }
+    _BinaryCompareMatrices(xformBases, pose.xformBase);
     CHECK(pose.overrideCount == program.overridden.size());
     _BinaryCompareFrameRecords(program, pose, file);
 }

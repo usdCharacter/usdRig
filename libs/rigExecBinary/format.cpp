@@ -1114,18 +1114,22 @@ private:
                                 _N(v) + " is never stored");
         for (size_t w = 0; w < _f.opGraph->writtenInputs.size(); ++w) {
             const auto &written = _f.opGraph->writtenInputs[w];
-            const size_t count = !written ? 0
-                                 : written->kind == 0 && _f.geometry
-                                     ? _f.geometry->deltaBasePaths.size()
-                                 : written->kind == 1 && _f.pose
-                                     ? _f.pose->nativeSources.size()
-                                     : 0;
+            const size_t count =
+                !written ? 0
+                : written->kind == 0 && _f.geometry
+                    ? _f.geometry->deltaBasePaths.size()
+                : written->kind == 1 && _f.pose ? _f.pose->nativeSources.size()
+                : written->kind == 2            ? _f.slotMeta->xformSlots.size()
+                                                : 0;
             if (!written || written->read > 1 || written->object >= count)
                 return _Bad("op_graph.written_inputs[" + _N(w) +
-                            "] names no delta base or native source");
-            if (written->kind == 1) {
+                            "] names no delta base, native source or xform "
+                            "slot");
+            if (written->kind != 0) {
                 const auto &types = _f.manifest->coreTypes;
-                const char *name = written->read ? "Bool" : "PointFrame";
+                const char *name = !written->read       ? "PointFrame"
+                                   : written->kind == 1 ? "Bool"
+                                                        : "Mat4d";
                 const char *space = written->read ? "std" : "rig";
                 if (written->type >= types.size() || !types[written->type] ||
                     types[written->type]->name != name ||

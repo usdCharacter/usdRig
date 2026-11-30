@@ -628,9 +628,14 @@ RigExecBakeCaptureStatics(
 
     // Transforms the prologue read off the stage.
     pose.xformBase.clear();
-    pose.xformBase.reserve(program.xformBase.size());
-    for (const GfMatrix4d &m : program.xformBase) {
-        pose.xformBase.push_back(_ToMatrix(m));
+    pose.xformBase.reserve(program.xformSlots.size());
+    for (size_t k = 0; k < program.xformSlots.size(); ++k) {
+        RigExecPointFrame frame;
+        GfMatrix4d matrix;
+        if (!RigExecBakedXformSeed(program, k, &frame, &matrix))
+            return fail("xform slot " + std::to_string(k) +
+                        " is no input of the op nodes");
+        pose.xformBase.push_back(_ToMatrix(matrix));
     }
     pose.xformFrames.clear();
     pose.xformFrames.reserve(program.xformSlots.size());

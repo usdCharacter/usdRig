@@ -1146,7 +1146,11 @@ RigExecRuntimeReader::_RunHistoryTick(std::string *error)
     store.runTrace.clear();
     RrInputsApplyTouched(&program);
     std::vector<std::string> diagnostics;
-    RrProloguePose(&program);
+    if (!RrProloguePose(&program)) {
+        if (error)
+            *error = "the xform slots are no inputs of the op nodes";
+        return false;
+    }
     store.historyTick = true;
     const bool ran = RrPrologueGeometry(&program, &diagnostics, error) &&
                      RrRunSteps(&program, false, error);
@@ -1200,7 +1204,10 @@ RigExecRuntimeReader::_Execute(std::string *error)
     RrInputsApplyTouched(&program);
 
     std::vector<std::string> poseDiagnostics;
-    RrProloguePose(&program);
+    if (!RrProloguePose(&program)) {
+        *error = "the xform slots are no inputs of the op nodes";
+        return false;
+    }
     if (!RrPrologueGeometry(&program, &poseDiagnostics, error))
         return false;
     const bool ran = RrRunSteps(&program, false, error);
