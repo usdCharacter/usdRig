@@ -47,12 +47,12 @@ using namespace rigExec;
 
 static int failures = 0;
 
-#define CHECK(cond)                                                        \
-    do {                                                                   \
-        if (!(cond)) {                                                     \
-            ++failures;                                                    \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);    \
-        }                                                                  \
+#define CHECK(cond)                                                            \
+    do {                                                                       \
+        if (!(cond)) {                                                         \
+            ++failures;                                                        \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);        \
+        }                                                                      \
     } while (0)
 
 // A minimal JSON value
@@ -66,74 +66,97 @@ struct Json {
     // Prefixed: an unscoped enumerator named `Number` would collide with
     // the accessor of the same name below, and MSVC reports that as a
     // term that does not evaluate to a function.
-    enum Kind { KindNull, KindBool, KindNumber, KindString, KindArray,
-                KindObject } kind = KindNull;
+    enum Kind {
+        KindNull,
+        KindBool,
+        KindNumber,
+        KindString,
+        KindArray,
+        KindObject
+    } kind = KindNull;
     bool boolean = false;
     double number = 0.0;
     std::string text;
     std::vector<JsonPtr> items;
     std::map<std::string, JsonPtr> fields;
 
-    bool Has(const std::string &key) const {
+    bool Has(const std::string &key) const
+    {
         return fields.find(key) != fields.end();
     }
-    const JsonPtr &At(const std::string &key) const {
+    const JsonPtr &At(const std::string &key) const
+    {
         static const JsonPtr empty;
         auto it = fields.find(key);
         return it == fields.end() ? empty : it->second;
     }
-    double Number(const std::string &key, double fallback = 0.0) const {
+    double Number(const std::string &key, double fallback = 0.0) const
+    {
         const JsonPtr &value = At(key);
         return value && value->kind == KindNumber ? value->number : fallback;
     }
-    bool Bool(const std::string &key, bool fallback = false) const {
+    bool Bool(const std::string &key, bool fallback = false) const
+    {
         const JsonPtr &value = At(key);
         return value && value->kind == KindBool ? value->boolean : fallback;
     }
-    std::string Text(const std::string &key) const {
+    std::string Text(const std::string &key) const
+    {
         const JsonPtr &value = At(key);
-        return value && value->kind == KindString ? value->text
-                                                  : std::string();
+        return value && value->kind == KindString ? value->text : std::string();
     }
 };
 
 class JsonParser {
 public:
-    explicit JsonParser(const std::string &source)
-        : _source(source), _at(0) {}
+    explicit JsonParser(const std::string &source) : _source(source), _at(0)
+    {
+    }
 
-    JsonPtr Parse() {
+    JsonPtr Parse()
+    {
         JsonPtr value = _Value();
         _Space();
         return value;
     }
-    bool Ok() const { return _error.empty(); }
-    const std::string &Error() const { return _error; }
+    bool Ok() const
+    {
+        return _error.empty();
+    }
+    const std::string &Error() const
+    {
+        return _error;
+    }
 
 private:
-    void _Space() {
+    void _Space()
+    {
         while (_at < _source.size() &&
                (_source[_at] == ' ' || _source[_at] == '\t' ||
                 _source[_at] == '\n' || _source[_at] == '\r')) {
             ++_at;
         }
     }
-    void _Fail(const char *what) {
+    void _Fail(const char *what)
+    {
         if (_error.empty()) {
             std::ostringstream out;
             out << what << " at byte " << _at;
             _error = out.str();
         }
     }
-    JsonPtr _Value() {
+    JsonPtr _Value()
+    {
         _Space();
         if (_at >= _source.size()) {
             _Fail("unexpected end");
             return nullptr;
         }
         const char c = _source[_at];
-        if (c == '{') return _Object();
-        if (c == '[') return _Array();
+        if (c == '{')
+            return _Object();
+        if (c == '[')
+            return _Array();
         if (c == '"') {
             JsonPtr node = std::make_shared<Json>();
             node->kind = Json::KindString;
@@ -166,30 +189,47 @@ private:
         _at += static_cast<size_t>(end - begin);
         return node;
     }
-    std::string _String() {
-        ++_at;  // the opening quote
+    std::string _String()
+    {
+        ++_at; // the opening quote
         std::string out;
         while (_at < _source.size() && _source[_at] != '"') {
             if (_source[_at] == '\\' && _at + 1 < _source.size()) {
                 ++_at;
                 const char c = _source[_at++];
                 switch (c) {
-                case 'n': out.push_back('\n'); break;
-                case 't': out.push_back('\t'); break;
-                case 'r': out.push_back('\r'); break;
-                case 'b': out.push_back('\b'); break;
-                case 'f': out.push_back('\f'); break;
-                case 'u': _at += 4; out.push_back('?'); break;
-                default: out.push_back(c); break;
+                case 'n':
+                    out.push_back('\n');
+                    break;
+                case 't':
+                    out.push_back('\t');
+                    break;
+                case 'r':
+                    out.push_back('\r');
+                    break;
+                case 'b':
+                    out.push_back('\b');
+                    break;
+                case 'f':
+                    out.push_back('\f');
+                    break;
+                case 'u':
+                    _at += 4;
+                    out.push_back('?');
+                    break;
+                default:
+                    out.push_back(c);
+                    break;
                 }
                 continue;
             }
             out.push_back(_source[_at++]);
         }
-        ++_at;  // the closing quote
+        ++_at; // the closing quote
         return out;
     }
-    JsonPtr _Array() {
+    JsonPtr _Array()
+    {
         JsonPtr node = std::make_shared<Json>();
         node->kind = Json::KindArray;
         ++_at;
@@ -200,7 +240,8 @@ private:
         }
         while (_at < _source.size()) {
             JsonPtr item = _Value();
-            if (!Ok()) return node;
+            if (!Ok())
+                return node;
             node->items.push_back(item);
             _Space();
             if (_at < _source.size() && _source[_at] == ',') {
@@ -217,7 +258,8 @@ private:
         _Fail("unterminated array");
         return node;
     }
-    JsonPtr _Object() {
+    JsonPtr _Object()
+    {
         JsonPtr node = std::make_shared<Json>();
         node->kind = Json::KindObject;
         ++_at;
@@ -240,7 +282,8 @@ private:
             }
             ++_at;
             JsonPtr value = _Value();
-            if (!Ok()) return node;
+            if (!Ok())
+                return node;
             node->fields[key] = value;
             _Space();
             if (_at < _source.size() && _source[_at] == ',') {
@@ -275,22 +318,22 @@ Doubles(const JsonPtr &node)
     out.reserve(node->items.size());
     for (const JsonPtr &item : node->items) {
         out.push_back(item && item->kind == Json::KindNumber ? item->number
-                                                         : 0.0);
+                                                             : 0.0);
     }
     return out;
 }
 
-std::vector<GfVec3d>
+std::vector<RrVec3d>
 Vectors(const JsonPtr &node)
 {
-    std::vector<GfVec3d> out;
+    std::vector<RrVec3d> out;
     if (!node || node->kind != Json::KindArray) {
         return out;
     }
     out.reserve(node->items.size());
     for (const JsonPtr &item : node->items) {
         const std::vector<double> values = Doubles(item);
-        out.push_back(GfVec3d(values.size() > 0 ? values[0] : 0.0,
+        out.push_back(RrVec3d(values.size() > 0 ? values[0] : 0.0,
                               values.size() > 1 ? values[1] : 0.0,
                               values.size() > 2 ? values[2] : 0.0));
     }
@@ -320,7 +363,7 @@ Bools(const JsonPtr &node)
     }
     for (const JsonPtr &item : node->items) {
         out.push_back(item && item->kind == Json::KindBool ? item->boolean
-                                                       : false);
+                                                           : false);
     }
     return out;
 }
@@ -380,7 +423,8 @@ Agrees(double found, double expected, double tolerance = kTolerance)
 struct Worst {
     double value = 0.0;
     std::string where;
-    void Note(double delta, const std::string &what) {
+    void Note(double delta, const std::string &what)
+    {
         if (delta > value) {
             value = delta;
             where = what;
@@ -448,8 +492,8 @@ TestKernelsAndMetric()
     // fixture pins keep their own enum values and arithmetic.
     CHECK(Agrees(RigExecRbfEvalKernel(RigExecRbfKernel::Exponential, 1.0, 2.0),
                  std::exp(-1.0), 0.0));
-    CHECK(Agrees(RigExecRbfEvalKernel(RigExecRbfKernel::Cubic, 1.0, 2.0),
-                 0.875, 0.0));
+    CHECK(Agrees(RigExecRbfEvalKernel(RigExecRbfKernel::Cubic, 1.0, 2.0), 0.875,
+                 0.0));
     CHECK(Agrees(RigExecRbfEvalKernel(RigExecRbfKernel::Quintic, 1.0, 2.0),
                  1.0 - 1.0 / 32.0, 0.0));
     CHECK(Agrees(RigExecRbfEvalKernel(RigExecRbfKernel::Cubic, 3.0, 2.0), 0.0,
@@ -467,15 +511,13 @@ TestKernelsAndMetric()
     }
     // Right-angled triangle when both channels are on.
     {
-        const double d = RigExecRbfCombine(0.6, 0.3, 0.008, 0.004, true,
-                                           true);
+        const double d = RigExecRbfCombine(0.6, 0.3, 0.008, 0.004, true, true);
         CHECK(Agrees(d, std::sqrt(2.0 * 2.0 + 2.0 * 2.0), 1e-15));
     }
     // No width and not sitting on the pose is infinite, and both kernels
     // take that to zero without a branch.
     {
-        const double d =
-            RigExecRbfCombine(0.5, 0.0, 0.0, 0.001, true, true);
+        const double d = RigExecRbfCombine(0.5, 0.0, 0.0, 0.001, true, true);
         CHECK(std::isinf(d));
         CHECK(RigExecRbfGaussian(d, 1.0) == 0.0);
         CHECK(RigExecRbfLinear(d, 1.0) == 0.0);
@@ -485,12 +527,12 @@ TestKernelsAndMetric()
 
     // Euler <-> quaternion round trip, and the unit-norm the whole metric
     // assumes.
-    for (const GfVec3d &euler : {GfVec3d(0.3, -0.7, 1.1),
-                                 GfVec3d(0.0, 0.0, 0.0),
-                                 GfVec3d(-2.5, 0.4, 0.9)}) {
-        const GfQuatd q = RigExecRbfQuaternionFromEuler(euler);
+    for (const RrVec3d &euler :
+         {RrVec3d(0.3, -0.7, 1.1), RrVec3d(0.0, 0.0, 0.0),
+          RrVec3d(-2.5, 0.4, 0.9)}) {
+        const RrQuatd q = RigExecRbfQuaternionFromEuler(euler);
         CHECK(Agrees(q.GetLength(), 1.0, 1e-14));
-        const GfVec3d back = RigExecRbfEulerFromQuaternion(q);
+        const RrVec3d back = RigExecRbfEulerFromQuaternion(q);
         CHECK((back - euler).GetLength() < 1e-12);
         CHECK(Agrees(RigExecRbfAngleBetween(q, q), 0.0, 1e-7));
     }
@@ -498,35 +540,28 @@ TestKernelsAndMetric()
     // Swing/twist: a pure twist about the axis has identity swing, and a
     // pure swing perpendicular to it has identity twist.
     {
-        const GfVec3d axis(0.0, 1.0, 0.0);
-        GfQuatd swing, twist;
-        RigExecRbfSwingTwist(RigExecRbfQuaternionFromEuler(
-                                 GfVec3d(0.0, 1.1, 0.0)),
-                             axis, &swing, &twist);
-        CHECK(Agrees(RigExecRbfAngleBetween(swing, GfQuatd(1.0)), 0.0,
-                     1e-7));
-        CHECK(Agrees(RigExecRbfAngleBetween(twist, GfQuatd(1.0)), 1.1,
-                     1e-12));
-        RigExecRbfSwingTwist(RigExecRbfQuaternionFromEuler(
-                                 GfVec3d(0.8, 0.0, 0.0)),
-                             axis, &swing, &twist);
-        CHECK(Agrees(RigExecRbfAngleBetween(twist, GfQuatd(1.0)), 0.0,
-                     1e-7));
-        CHECK(Agrees(RigExecRbfAngleBetween(swing, GfQuatd(1.0)), 0.8,
-                     1e-12));
+        const RrVec3d axis(0.0, 1.0, 0.0);
+        RrQuatd swing, twist;
+        RigExecRbfSwingTwist(
+            RigExecRbfQuaternionFromEuler(RrVec3d(0.0, 1.1, 0.0)), axis, &swing,
+            &twist);
+        CHECK(Agrees(RigExecRbfAngleBetween(swing, RrQuatd(1.0)), 0.0, 1e-7));
+        CHECK(Agrees(RigExecRbfAngleBetween(twist, RrQuatd(1.0)), 1.1, 1e-12));
+        RigExecRbfSwingTwist(
+            RigExecRbfQuaternionFromEuler(RrVec3d(0.8, 0.0, 0.0)), axis, &swing,
+            &twist);
+        CHECK(Agrees(RigExecRbfAngleBetween(twist, RrQuatd(1.0)), 0.0, 1e-7));
+        CHECK(Agrees(RigExecRbfAngleBetween(swing, RrQuatd(1.0)), 0.8, 1e-12));
     }
 
     // The angle takes the SHORT way round the double cover. Without the
     // |dot| a pose more than a half turn away measures as though it were
     // close, which is the whole point of the reference implementation.
     {
-        const GfQuatd a = RigExecRbfQuaternionFromEuler(GfVec3d(0.0, 0.0,
-                                                                0.0));
-        const GfQuatd b = RigExecRbfQuaternionFromEuler(
-            GfVec3d(0.0, 0.0, 3.0));
+        const RrQuatd a = RigExecRbfQuaternionFromEuler(RrVec3d(0.0, 0.0, 0.0));
+        const RrQuatd b = RigExecRbfQuaternionFromEuler(RrVec3d(0.0, 0.0, 3.0));
         const double direct = RigExecRbfAngleBetween(a, b);
-        const GfQuatd negated =
-            GfQuatd(-b.GetReal(), -b.GetImaginary());
+        const RrQuatd negated = RrQuatd(-b.GetReal(), -b.GetImaginary());
         CHECK(Agrees(RigExecRbfAngleBetween(a, negated), direct, 1e-12));
         CHECK(direct <= 3.141592653589794);
     }
@@ -560,8 +595,8 @@ CheckSamples(const Json &record, const RigExecRbfSolver &solver,
         std::printf("FAIL %s: no samples in the fixture\n", label.c_str());
         return;
     }
-    const std::vector<GfVec3d> rotations = Vectors(samples->At("rotations"));
-    const std::vector<GfVec3d> translations =
+    const std::vector<RrVec3d> rotations = Vectors(samples->At("rotations"));
+    const std::vector<RrVec3d> translations =
         Vectors(samples->At("translations"));
     const std::vector<std::vector<double>> expected =
         Rows(samples->At("weights"));
@@ -580,7 +615,7 @@ CheckSamples(const Json &record, const RigExecRbfSolver &solver,
     const double tolerance =
         solver.GetRegularizedSingular() ? kSingularTolerance : kTolerance;
     for (size_t i = 0; i < rotations.size() && i < expected.size(); ++i) {
-        const GfVec3d *translation =
+        const RrVec3d *translation =
             solver.GetTranslations().empty() ? nullptr : &translations[i];
 
         // Always evaluate the UNCLAMPED weights first: the fixture's
@@ -589,8 +624,7 @@ CheckSamples(const Json &record, const RigExecRbfSolver &solver,
         solver.Evaluate(rotations[i], translation, &found, true);
         std::ostringstream what;
         what << label << " sample " << i;
-        CompareRow(found, expected[i], what.str(), worst, &reported,
-                   tolerance);
+        CompareRow(found, expected[i], what.str(), worst, &reported, tolerance);
 
         for (double value : found) {
             if (value < -1.0e-9) {
@@ -626,8 +660,8 @@ CheckSamples(const Json &record, const RigExecRbfSolver &solver,
             solver.Evaluate(rotations[i], translation, &found, false);
             std::ostringstream clampWhat;
             clampWhat << label << " clamped sample " << i;
-            CompareRow(found, clamped[i], clampWhat.str(), worst,
-                       &reported, tolerance);
+            CompareRow(found, clamped[i], clampWhat.str(), worst, &reported,
+                       tolerance);
         }
     }
 }
@@ -660,7 +694,7 @@ TestCases(const Json &fixture, Worst *worst, int *refusedSeen,
         desc.poseTypes = PoseTypes(record.At("pose_types"));
         const std::vector<double> axis = Doubles(record.At("twist_axis"));
         if (axis.size() == 3) {
-            desc.twistAxis = GfVec3d(axis[0], axis[1], axis[2]);
+            desc.twistAxis = RrVec3d(axis[0], axis[1], axis[2]);
         }
         desc.regularization = record.Number("regularization");
         desc.normalize = record.Bool("normalize", true);
@@ -754,7 +788,7 @@ TestInterpolators(const Json &fixture, Worst *worst, int *refusedSeen,
         desc.poseTypes = PoseTypes(record.At("pose_types"));
         const std::vector<double> axis = Doubles(record.At("twist_axis"));
         if (axis.size() == 3) {
-            desc.twistAxis = GfVec3d(axis[0], axis[1], axis[2]);
+            desc.twistAxis = RrVec3d(axis[0], axis[1], axis[2]);
         }
         desc.regularization = record.Number("regularization");
         desc.enableRotation = record.Bool("enable_rotation", true);
@@ -775,14 +809,13 @@ TestInterpolators(const Json &fixture, Worst *worst, int *refusedSeen,
                 !Agrees(report.translationWidth,
                         fit->Number("translation_width"), 1e-12)) {
                 ++failures;
-                std::printf(
-                    "FAIL %s fit: width %.17g/%.17g, translation "
-                    "%.17g/%.17g, per-pose %d/%d\n",
-                    name.c_str(), report.width, fit->Number("width"),
-                    report.translationWidth,
-                    fit->Number("translation_width"),
-                    static_cast<int>(report.perPose),
-                    static_cast<int>(fit->Bool("per_pose")));
+                std::printf("FAIL %s fit: width %.17g/%.17g, translation "
+                            "%.17g/%.17g, per-pose %d/%d\n",
+                            name.c_str(), report.width, fit->Number("width"),
+                            report.translationWidth,
+                            fit->Number("translation_width"),
+                            static_cast<int>(report.perPose),
+                            static_cast<int>(fit->Bool("per_pose")));
             }
             CHECK(Agrees(report.coverage, fit->Number("coverage"), 1e-9));
             CHECK(Agrees(report.overshoot, fit->Number("overshoot"), 1e-9));
@@ -815,8 +848,8 @@ TestInterpolators(const Json &fixture, Worst *worst, int *refusedSeen,
              r < solver.GetWeights().size() && r < expected.size(); ++r) {
             std::ostringstream what;
             what << name << " weights row " << r;
-            CompareRow(solver.GetWeights()[r], expected[r], what.str(),
-                       worst, &reported);
+            CompareRow(solver.GetWeights()[r], expected[r], what.str(), worst,
+                       &reported);
         }
 
         CheckSamples(record, solver, name, worst, refusedSeen, negativeSeen);
@@ -824,14 +857,12 @@ TestInterpolators(const Json &fixture, Worst *worst, int *refusedSeen,
     std::printf("   %zu poses across them\n", poses);
 }
 
-}  // namespace
-
+} // namespace
 
 int
 main(int argc, char **argv)
 {
-    std::string path = argc > 1 ? argv[1]
-                                : std::string(RIGEXEC_RBF_FIXTURE);
+    std::string path = argc > 1 ? argv[1] : std::string(RIGEXEC_RBF_FIXTURE);
 
     std::ifstream file(path.c_str(), std::ios::binary);
     if (!file) {
@@ -858,8 +889,7 @@ main(int argc, char **argv)
     // printed which one it had.
     std::printf("testRigExecRbf: binary %s\n", argv[0]);
     std::printf("testRigExecRbf: fixture %s (%zu bytes), oracle %s\n",
-                path.c_str(), source.size(),
-                root->Text("oracle").c_str());
+                path.c_str(), source.size(), root->Text("oracle").c_str());
 
     TestKernelsAndMetric();
 
@@ -873,10 +903,10 @@ main(int argc, char **argv)
     // fixture that quietly stopped exercising one of them would leave this
     // file green while testing nothing, so the counts are asserted rather
     // than printed.
-    CHECK(refusedSeen > 0);        // |sum| < 1e-6 leaves the weights alone
-    CHECK(negativeSeen > 0);       // negatives fall out of the inverse
-    CHECK(perPose > 0);            // asymmetric matrix, transposed inverse
-    CHECK(translationDriven > 0);  // the face's translation channel
+    CHECK(refusedSeen > 0);       // |sum| < 1e-6 leaves the weights alone
+    CHECK(negativeSeen > 0);      // negatives fall out of the inverse
+    CHECK(perPose > 0);           // asymmetric matrix, transposed inverse
+    CHECK(translationDriven > 0); // the face's translation channel
 
     std::printf("   worst disagreement %.3g (tolerance %.1g)%s%s\n",
                 worst.value, kTolerance, worst.where.empty() ? "" : " at ",

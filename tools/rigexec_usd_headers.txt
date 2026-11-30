@@ -36,7 +36,6 @@ rigExec/internal/weightPackets.h
 rigExec/internal/weightReference.h
 rigExecMath/dualQuat.h
 rigExecMath/geometryKernels.h
-rigExecMath/rbf.h
 rigExecMath/simdKernels.h
 rigExecMath/solvers.h
 rigExecMath/weightFields.h

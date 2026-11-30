@@ -177,10 +177,11 @@ RigExecBindAutoClavicle(const RigExecSceneDescriptors &scene,
                           ? RigExecRbfKernel::Linear
                           : RigExecRbfKernel::Gaussian;
         desc.regularization = regularization;
-        desc.twistAxis = GfVec3d(1, 0, 0);
+        desc.twistAxis = RrVec3d(1, 0, 0);
         for (size_t i = 0; i < rotations.size(); ++i) {
-            desc.poses.push_back(RigExecRbfEulerFromQuaternion(GfQuatd(
-                rotations[i].GetReal(), GfVec3d(rotations[i].GetImaginary()))));
+            desc.poses.push_back(RigExecRbfEulerFromQuaternion(
+                RigExecToRr(GfQuatd(rotations[i].GetReal(),
+                                    GfVec3d(rotations[i].GetImaginary())))));
             desc.falloffs.push_back(double(falloffs[i]));
             desc.poseTypes.push_back(RigExecRbfPoseType::Swing);
         }
@@ -192,7 +193,7 @@ RigExecBindAutoClavicle(const RigExecSceneDescriptors &scene,
         c.normalize = desc.normalize;
         const auto &radii = solver.GetRadii();
         for (size_t i = 0; i < rotations.size(); ++i) {
-            GfQuatd swing, twist;
+            RrQuatd swing, twist;
             RigExecRbfSwingTwist(
                 RigExecRbfQuaternionFromEuler(solver.GetPoses()[i]),
                 desc.twistAxis, &swing, &twist);

@@ -2469,13 +2469,13 @@ ProbePoseInterpolator(const B &b, size_t index, const RigExecBakedStep &step)
         payload.methodCoefficients = table.coefficients;
     } else {
         const RigExecRbfSolver &solver = interp.solver;
-        for (const GfVec3d &p : solver.GetPoses())
-            payload.rbfPoses.push_back(OpVector(p));
-        for (const GfVec3d &t : solver.GetTranslations())
-            payload.rbfTranslations.push_back(OpVector(t));
+        for (const RrVec3d &p : solver.GetPoses())
+            payload.rbfPoses.push_back(p);
+        for (const RrVec3d &t : solver.GetTranslations())
+            payload.rbfTranslations.push_back(t);
         for (const RigExecRbfPoseType type : solver.GetPoseTypes())
             payload.rbfPoseTypes.push_back(uint32_t(type));
-        payload.rbfTwistAxis = OpVector(solver.GetTwistAxis());
+        payload.rbfTwistAxis = solver.GetTwistAxis();
         payload.rbfKernel = uint32_t(solver.GetKernel());
         payload.rbfRadius = solver.GetRadius();
         payload.rbfTranslationRadius = solver.GetTranslationRadius();
