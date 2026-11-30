@@ -16,7 +16,7 @@
 #include "rigExec/internal/bakedTrace.h"
 #include "rigExec/internal/frameExtraction.h"
 #include "rigExec/api/frozenContext.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecMath/spaceMatchKernel.h"
 #include "rigExecMath/splineIk.h"
 

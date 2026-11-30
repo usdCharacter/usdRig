@@ -3,7 +3,7 @@
 #include "playback.h"
 #include "rigExecRuntime/runtime.h"
 #include "rigExecSampler/inputSampler.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedSchedule.h"
 #include "rigExec/api/moverRegistry.h"

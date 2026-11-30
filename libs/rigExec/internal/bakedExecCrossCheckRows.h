@@ -2,7 +2,7 @@
 #define RIGEXEC_BAKED_EXEC_CROSS_CHECK_ROWS_H
 
 #include "rigExec/internal/bakedExecCrossCheck.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include <memory>
 
 namespace rigExec {

@@ -7,7 +7,7 @@
 #ifndef RIGEXEC_SOLVER_KERNELS_H
 #define RIGEXEC_SOLVER_KERNELS_H
 
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 
 #include "pxr/base/gf/vec3d.h"
 #include "pxr/base/gf/vec3f.h"

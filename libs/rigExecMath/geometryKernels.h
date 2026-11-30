@@ -29,6 +29,8 @@
 #include "rigExecMath/ribbonFramesKernel.h"
 #include "rigExecMath/surfaceProjectorKernel.h"
 
+PXR_NAMESPACE_USING_DIRECTIVE
+
 namespace rigExec {
 
 /// The concrete delta-mush rest state the evaluator caches: GfVec3f points,

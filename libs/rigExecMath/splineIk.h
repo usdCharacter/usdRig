@@ -86,6 +86,8 @@ PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace rigExec {
 
+using RigExecPointFrame = RigExecPointFrameT<GfVec3d>;
+
 /// Length tolerance below which a curve, chain, segment, or handle is
 /// considered collapsed. Inputs are character-scale (centimetres), so an
 /// absolute tolerance is appropriate, matching RigExecFrameEpsilon's scale.

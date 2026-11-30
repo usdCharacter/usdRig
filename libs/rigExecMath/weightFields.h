@@ -22,6 +22,8 @@
 #include <cstddef>
 #include <vector>
 
+PXR_NAMESPACE_USING_DIRECTIVE
+
 namespace rigExec {
 
 /// Named analytic falloff profiles, baked to a lookup table so the hot

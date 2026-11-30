@@ -30,7 +30,7 @@
 #include "rigExec/api/types.h"
 
 #include "rigExecMath/geometryKernels.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecMath/solvers.h"
 #include "rigExecMath/splineIk.h"
 

@@ -5,7 +5,7 @@
 // _BakeFalloffLut: compile's own falloff table, so fields match evaluation.
 #include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExec/internal/weightPackets.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecScene/authoredRestSpace.h"
 #include "rigExecScene/setupTransform.h"
 

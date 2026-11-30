@@ -29,7 +29,7 @@
 #include "rigExecMath/weightFieldKernel.h"
 #include "rigExecMath/dualQuatMath.h"
 #include "rigExecGraph/opValues.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecMath/weightFields.h"
 #include "rigExecRuntime/runtime.h"
 #include "rigExecRuntime/store.h"

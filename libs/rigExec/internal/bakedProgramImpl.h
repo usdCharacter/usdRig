@@ -44,7 +44,7 @@
 #include "rigExecMath/dualQuat.h"
 #include "rigExecMath/harmonicsKernel.h"
 #include "rigExecMath/pointBlocks.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecMath/propertyMath.h"
 #include "rigExecMath/rbf.h"
 #include "rigExecMath/singleChainIk.h"

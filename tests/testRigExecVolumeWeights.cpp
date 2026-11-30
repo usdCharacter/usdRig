@@ -18,7 +18,7 @@
 #include "rigExec/internal/weightPackets.h"
 #include "rigExec/internal/frameExtraction.h"
 #include "rigExec/api/frozenContext.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecPoseCompare.h"
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"

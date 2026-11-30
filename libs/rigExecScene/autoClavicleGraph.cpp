@@ -4,7 +4,7 @@
 #include "rigExec/internal/frameExtraction.h"
 #include "rigExec/internal/pathText.h"
 #include "rigExecMath/rbf.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "pxr/base/gf/quatf.h"
 #include "pxr/base/vt/types.h"
 #include "pxr/base/tf/staticTokens.h"

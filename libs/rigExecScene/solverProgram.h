@@ -5,7 +5,7 @@
 #include "rigExecMath/splineIk.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecMath/jointGroupKernel.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "pxr/base/gf/math.h"
 namespace rigExec {
 // Defined in rigExec/api/types.h; held and passed by pointer here.

@@ -4,7 +4,7 @@
 
 #include "rigExec/internal/frameExtraction.h"
 
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecMath/weightFieldKernel.h"
 
 #include "pxr/base/tf/staticTokens.h"

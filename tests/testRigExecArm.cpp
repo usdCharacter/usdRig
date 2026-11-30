@@ -13,7 +13,7 @@
 #include "rigExecFrameRead.h"
 #include "rigExec/api/types.h"
 #include "rigExecMath/avarScale.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecMath/geometryKernels.h"
 #include "rigExecMath/solvers.h"
 

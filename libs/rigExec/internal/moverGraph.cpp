@@ -21,7 +21,7 @@
 #include "rigExecMath/normalsLayoutKernel.h"
 #include "rigExecMath/ribbonKernel.h"
 #include "rigExecMath/pointBlocks.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecMath/simdKernels.h"
 #include "rigExecMath/solvers.h"
 

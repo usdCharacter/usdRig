@@ -2,7 +2,7 @@
 #ifndef RIGEXEC_TYPES_H
 #define RIGEXEC_TYPES_H
 
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec2f.h"

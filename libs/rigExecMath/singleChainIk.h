@@ -8,14 +8,21 @@
 
 #include "pointFrame.h"
 
+#include "pxr/pxr.h"
+#include "pxr/base/gf/vec3d.h"
+
 #include <vector>
+
+PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace rigExec {
 
+using RigExecPointFrame = RigExecPointFrameT<GfVec3d>;
+
 /// FBX-compatible solver modes.
 enum class RigExecSingleChainIkMode {
-    RotatePlane,  ///< constrain the solved chain to the pole-defined plane
-    SingleChain,  ///< orient the solve plane from the effector; ignore pole/twist
+    RotatePlane, ///< constrain the solved chain to the pole-defined plane
+    SingleChain, ///< orient the solve plane from the effector; ignore pole/twist
 };
 
 /// Parameters for RigExecSolveSingleChainIk.
@@ -67,11 +74,11 @@ struct RigExecSingleChainIkParams {
 /// flagged; an empty input necessarily returns empty. As with the other
 /// constraint kernels, finite weight <= 0 is an exact early pass-through and
 /// does not inspect dormant chain, effector, pole, or twist inputs.
-std::vector<RigExecPointFrame> RigExecSolveSingleChainIk(
-    const std::vector<RigExecPointFrame> &currentFrames,
-    const RigExecPointFrame &effectorFrame,
-    const RigExecSingleChainIkParams &params = {});
+std::vector<RigExecPointFrame>
+RigExecSolveSingleChainIk(const std::vector<RigExecPointFrame> &currentFrames,
+                          const RigExecPointFrame &effectorFrame,
+                          const RigExecSingleChainIkParams &params = {});
 
-}  // namespace rigExec
+} // namespace rigExec
 
-#endif  // RIGEXEC_MATH_SINGLE_CHAIN_IK_H
+#endif // RIGEXEC_MATH_SINGLE_CHAIN_IK_H

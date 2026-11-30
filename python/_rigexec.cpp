@@ -25,7 +25,7 @@
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/evaluatorTesting.h"
 #include "rigExecGpu/gpuDeformExecutor.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecMath/rbf.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecMath/geometryKernels.h"

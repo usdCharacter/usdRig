@@ -15,6 +15,8 @@
 
 namespace rigExec {
 
+using RigExecPointFrame = RigExecPointFrameT<GfVec3d>;
+
 /// One FK chain element: a control's rest/pose landmark sets and the
 /// index of its parent within the chain (-1 for the chain root).
 ///
