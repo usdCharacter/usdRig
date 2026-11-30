@@ -118,7 +118,7 @@ Run(const UsdStageRefPtr &stage, const SdfPath &rig,
     return true;
 }
 
-const unsigned kBatchSizes[] = {1u, 3u, 0u};
+const unsigned kBatchSizes[] = {1u, 3u, 64u};
 
 void
 SetBatchSize(unsigned size)

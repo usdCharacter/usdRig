@@ -413,10 +413,6 @@ _CheckRunBoth(const _Case &testCase)
     }
 }
 
-// Byte-identical results across valid partitionings: the chunk/group
-// caps, the fine grain (one step per cluster) and the serial schedule
-// each repartition the same rig; neither front end may publish a
-// different byte for any of them.
 static void
 _CheckPartitioning(const _Case &testCase, bool checkWitness)
 {
@@ -431,6 +427,10 @@ _CheckPartitioning(const _Case &testCase, bool checkWitness)
         {"chunked", {{"RIGEXEC_BAKED_GROUP_VERTS", "8"}}},
         {"fine grain", {{"RIGEXEC_BAKED_GRAIN_US", "0"}}},
         {"serial", {{"RIGEXEC_BAKED_SCHEDULE", "serial"}}},
+        {"batched", {{"RIGEXEC_BAKED_BATCH_NODES", "64"}}},
+        {"batched fine grain",
+         {{"RIGEXEC_BAKED_BATCH_NODES", "64"},
+          {"RIGEXEC_BAKED_GRAIN_US", "0"}}},
     };
     std::vector<RigExecRigPose> baselinePoses;
     std::vector<std::vector<RigExecRuntimePoints>> baselinePlayed;

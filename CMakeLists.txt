@@ -1854,7 +1854,7 @@ rigexec_add_test(NAME testRigExecRuntimeAutoClavicle COMMAND testRigExecRuntimeP
 rigexec_add_test(NAME testRigExecRuntimePoseFineClusters COMMAND testRigExecRuntimePose
     "${CMAKE_CURRENT_SOURCE_DIR}/examples")
 set_tests_properties(testRigExecRuntimePoseFineClusters PROPERTIES
-    ENVIRONMENT "RIGEXEC_BAKED_GRAIN_US=0")
+    ENVIRONMENT "RIGEXEC_BAKED_GRAIN_US=0;RIGEXEC_BAKED_BATCH_NODES=64")
 
 add_executable(testRigExecRuntimeWeights tests/testRigExecRuntimeWeights.cpp)
 target_link_libraries(testRigExecRuntimeWeights PRIVATE rigExecRuntime rigExecBake rigExecSampler
@@ -1873,7 +1873,7 @@ rigexec_add_test(NAME testRigExecRuntimeWeights COMMAND testRigExecRuntimeWeight
 rigexec_add_test(NAME testRigExecRuntimeWeightsFineClusters
     COMMAND testRigExecRuntimeWeights "${CMAKE_CURRENT_SOURCE_DIR}/examples")
 set_tests_properties(testRigExecRuntimeWeightsFineClusters PROPERTIES
-    ENVIRONMENT "RIGEXEC_BAKED_GRAIN_US=0")
+    ENVIRONMENT "RIGEXEC_BAKED_GRAIN_US=0;RIGEXEC_BAKED_BATCH_NODES=64")
 
 add_executable(testRigExecRuntimeGeometry tests/testRigExecRuntimeGeometry.cpp)
 target_link_libraries(testRigExecRuntimeGeometry PRIVATE rigExecRuntime rigExecBake rigExecSampler)
@@ -1889,7 +1889,7 @@ rigexec_add_test(NAME testRigExecRuntimeGeometry COMMAND testRigExecRuntimeGeome
 rigexec_add_test(NAME testRigExecRuntimeGeometryFineClusters
     COMMAND testRigExecRuntimeGeometry "${CMAKE_CURRENT_SOURCE_DIR}/examples")
 set_tests_properties(testRigExecRuntimeGeometryFineClusters PROPERTIES
-    ENVIRONMENT "RIGEXEC_BAKED_GRAIN_US=0")
+    ENVIRONMENT "RIGEXEC_BAKED_GRAIN_US=0;RIGEXEC_BAKED_BATCH_NODES=64")
 
 add_executable(testRigExecRuntimeInputs tests/testRigExecRuntimeInputs.cpp)
 target_link_libraries(testRigExecRuntimeInputs PRIVATE
@@ -2215,6 +2215,8 @@ target_link_libraries(testRigExecBakedSchedule PRIVATE rigExec)
 target_compile_definitions(testRigExecBakedSchedule PRIVATE ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecBakedSchedule COMMAND testRigExecBakedSchedule
     "${CMAKE_CURRENT_SOURCE_DIR}/examples")
+set_tests_properties(testRigExecBakedSchedule PROPERTIES
+    ENVIRONMENT "RIGEXEC_BAKED_BATCH_NODES=64")
 foreach(_schedule serial parallel)
     rigexec_add_test(NAME testRigExecBakedScheduleCones_${_schedule}
         COMMAND testRigExecBakedSchedule
@@ -2223,8 +2225,8 @@ foreach(_schedule serial parallel)
         ENVIRONMENT "RIGEXEC_BAKED_VERIFY_CONES=1"
         FAIL_REGULAR_EXPRESSION "comparison mismatch")
     set_property(TEST testRigExecBakedScheduleCones_${_schedule} APPEND
-        PROPERTY ENVIRONMENT "RIGEXEC_BAKED_SCHEDULE=${_schedule}")
-    # And at grain zero, one step per cluster (see CONE_VERIFY above).
+        PROPERTY ENVIRONMENT "RIGEXEC_BAKED_SCHEDULE=${_schedule}"
+        "RIGEXEC_BAKED_BATCH_NODES=64")
     rigexec_add_test(NAME testRigExecBakedScheduleCones_grain0_${_schedule}
         COMMAND testRigExecBakedSchedule
         "${CMAKE_CURRENT_SOURCE_DIR}/examples")
@@ -2256,9 +2258,9 @@ foreach(_schedule serial parallel)
     set_tests_properties(testRigExecOpTrace_${_schedule} PROPERTIES
         ENVIRONMENT "RIGEXEC_BAKED_SCHEDULE=${_schedule}")
     set_property(TEST testRigExecOpTrace_${_schedule} APPEND
-        PROPERTY ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1")
+        PROPERTY ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1"
+        "RIGEXEC_BAKED_BATCH_NODES=64")
 endforeach()
-# Calibration alone measures: op accumulators fill without STEP_TIMING.
 rigexec_add_test(NAME testRigExecOpTrace_calibrate
     COMMAND testRigExecOpTrace "${CMAKE_CURRENT_SOURCE_DIR}/examples")
 set_tests_properties(testRigExecOpTrace_calibrate PROPERTIES
@@ -2383,11 +2385,11 @@ rigexec_add_test(NAME testRigExecImaging COMMAND testRigExecImaging
 rigexec_add_test(NAME testRigExecImagingFineClusters COMMAND testRigExecImaging
     "${CMAKE_CURRENT_SOURCE_DIR}/examples")
 set_tests_properties(testRigExecImagingFineClusters PROPERTIES
-    ENVIRONMENT "RIGEXEC_BAKED_GRAIN_US=0")
+    ENVIRONMENT "RIGEXEC_BAKED_GRAIN_US=0;RIGEXEC_BAKED_BATCH_NODES=64")
 rigexec_add_test(NAME testRigExecImagingFineClustersReference COMMAND testRigExecImaging
     "${CMAKE_CURRENT_SOURCE_DIR}/examples")
 set_tests_properties(testRigExecImagingFineClustersReference PROPERTIES
-    ENVIRONMENT "RIGEXEC_BAKED_GRAIN_US=0;RIGEXEC_ENABLE_PARALLEL_EVAL=0")
+    ENVIRONMENT "RIGEXEC_BAKED_GRAIN_US=0;RIGEXEC_ENABLE_PARALLEL_EVAL=0;RIGEXEC_BAKED_BATCH_NODES=64")
 
 add_executable(testRigExecImagingRender tests/testRigExecImagingRender.cpp)
 target_link_libraries(testRigExecImagingRender PRIVATE

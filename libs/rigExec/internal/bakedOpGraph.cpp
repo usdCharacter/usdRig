@@ -23,7 +23,7 @@
 namespace rigExec {
 namespace {
 
-constexpr int kDefaultBatchNodes = int(eval::kOpBatchStepNodes);
+constexpr int kDefaultBatchNodes = 1;
 
 bool
 IsShadowed(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
