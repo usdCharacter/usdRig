@@ -53,6 +53,7 @@ struct RigExecFrameBlock {
 };
 
 struct RigExecPublishedSet {
+    RigExecAlignedBuffer firstArenas;
     std::vector<RigExecPublishedPool> pools;
     std::vector<uint8_t> written, crowded;
     std::vector<std::unique_ptr<RigExecFrameBlock>> blocks;
@@ -62,7 +63,8 @@ struct RigExecPublishedSet {
     RigExecPublishedSet &operator=(const RigExecPublishedSet &) = delete;
     ~RigExecPublishedSet();
 
-    RigExecPublishedArena &Add(RigExecPublishedPool &pool);
+    RigExecPublishedArena &Add(RigExecPublishedPool &pool,
+                               std::byte *place = nullptr);
     RigExecFrameBlock &TakeBlock();
     void TrimBlocks();
 };

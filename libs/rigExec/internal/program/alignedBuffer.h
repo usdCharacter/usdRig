@@ -21,6 +21,12 @@ public:
         _data = _storage.get() + ((kAlign - raw % kAlign) % kAlign);
         std::memset(_data, 0, size);
     }
+    void Borrow(std::byte *data, size_t size)
+    {
+        _storage.reset();
+        _size = size;
+        _data = data;
+    }
     std::byte *Data() const
     {
         return _data;

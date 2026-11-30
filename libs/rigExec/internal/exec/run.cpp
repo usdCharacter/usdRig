@@ -77,11 +77,14 @@ RigExecPublishedSet::~RigExecPublishedSet()
 }
 
 RigExecPublishedArena &
-RigExecPublishedSet::Add(RigExecPublishedPool &pool)
+RigExecPublishedSet::Add(RigExecPublishedPool &pool, std::byte *place)
 {
     const RigExecTypeDesc &t = TypeOf(pool.type);
     auto arena = std::make_unique<RigExecPublishedArena>();
-    arena->storage.Allocate(t.size);
+    if (place)
+        arena->storage.Borrow(place, t.size);
+    else
+        arena->storage.Allocate(t.size);
     if (t.construct)
         t.construct(arena->storage.Data());
     if (t.reserve && pool.reserved)
@@ -226,12 +229,20 @@ RigExecRun::Bind(const RigExecProgram &p, const RigExecInputChannel &input,
     published->pools.resize(p.publishedSlots.size());
     published->written.assign(p.publishedSlots.size(), 0);
     published->crowded.assign(p.publishedSlots.size(), 0);
+    std::vector<size_t> places(p.publishedSlots.size());
+    size_t end = 0;
     for (size_t i = 0; i < p.publishedSlots.size(); ++i) {
         RigExecPublishedPool &pool = published->pools[i];
         pool.slot = p.publishedSlots[i];
         pool.type = p.slots[pool.slot].type;
-        published->Add(pool);
+        const RigExecTypeDesc &t = TypeOf(pool.type);
+        places[i] = RigExecPlaceValue(end, t.size, t.align);
+        end = places[i] + t.size;
     }
+    published->firstArenas.Allocate(end);
+    for (size_t i = 0; i < p.publishedSlots.size(); ++i)
+        published->Add(published->pools[i],
+                       published->firstArenas.Data() + places[i]);
     inputs.assign(p.portSlots.size(), nullptr);
     outputs.assign(p.portSlots.size(), nullptr);
     listItems.assign(p.listSlots.size(), nullptr);
