@@ -33,10 +33,13 @@ starting its workflow, and keep this list current when adding or changing skills
 
 - `libs/rigExecMath`: numerical kernels. Keep math independent of stage access.
   The `rigExecMath` target is header-only and links no OpenUSD library. The
-  kernels still written against Gf (the `.cpp` files and the headers that
-  include `pxr/`) build the `rigExecMathGf` archive, which links `arch`,
-  `tf`, `gf` and `vt`; `rigExec`, the scene library, authoring, and the
-  oracle library link it privately. The header-only `*Kernel.h` files here
+  compiled kernels written on the engine's math types build the USD-free
+  `rigExecMathKernels` archive. The two still written against Gf
+  (`geometryKernels` and `dualQuat`) build the `rigExecMathGf` archive,
+  which links `rigExecMathKernels` publicly and `arch`, `tf`, `gf` and
+  `vt`; `rigExec`, the scene library, authoring, and the oracle library
+  link it privately. Gf callers convert at the call through
+  `rigExec/api/gfMath.h` and the per-family `rigExec/api/gf*.h` headers. The header-only `*Kernel.h` files here
   (pose, provider, and blend-layout arithmetic among them) also compile into
   the USD-free runtime; keep them free of `pxr/` and `rigExecGraph` includes.
   `runtimeMath.h`, `dualQuatMath.h` and `affineMath.h` are the engine's own

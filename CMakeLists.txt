@@ -121,21 +121,28 @@ target_include_directories(rigExecMath INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
 
-if (RIGEXEC_WITH_USD)
-# rigExecMathGf: the point-frame and solver kernels written against Gf.
-add_library(rigExecMathGf STATIC
+add_library(rigExecMathKernels STATIC
     libs/rigExecMath/pointFrame.cpp
     libs/rigExecMath/solvers.cpp
     libs/rigExecMath/singleChainIk.cpp
     libs/rigExecMath/propertyMath.cpp
-    libs/rigExecMath/geometryKernels.cpp
     libs/rigExecMath/weightFields.cpp
     libs/rigExecMath/simdKernels.cpp
-    libs/rigExecMath/dualQuat.cpp
     libs/rigExecMath/splineIk.cpp
     libs/rigExecMath/rbf.cpp
 )
-target_link_libraries(rigExecMathGf PUBLIC rigExecMath arch tf gf vt)
+target_link_libraries(rigExecMathKernels PUBLIC rigExecMath)
+set_target_properties(rigExecMathKernels PROPERTIES
+    POSITION_INDEPENDENT_CODE ON)
+
+if (RIGEXEC_WITH_USD)
+# rigExecMathGf: the geometry and dual-quaternion kernels written against Gf.
+add_library(rigExecMathGf STATIC
+    libs/rigExecMath/geometryKernels.cpp
+    libs/rigExecMath/dualQuat.cpp
+)
+target_link_libraries(rigExecMathGf PUBLIC rigExecMath rigExecMathKernels
+    arch tf gf vt)
 set_target_properties(rigExecMathGf PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # Keep value-codec template instantiations private to its archive. Only the
@@ -3533,7 +3540,8 @@ rigexec_apply_exact_fp_flags_to_directory_targets()
 include(CMakePackageConfigHelpers)
 
 set(RIGEXEC_INSTALL_TARGETS
-    rigExecLzma rigExecGraph rigExecEvalCore rigExecMath rigExecMathGf rigExec
+    rigExecLzma rigExecGraph rigExecEvalCore rigExecMath rigExecMathKernels
+    rigExecMathGf rigExec
     rigExecScene
     rigExecOracle rigExecAuthoring rigExecImaging rigExecGpu
     rigExecFlatBuffers rigExecBinary rigExecBake rigExecRuntime rigExecSampler
