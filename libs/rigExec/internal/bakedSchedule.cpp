@@ -325,13 +325,12 @@ RigExecBakedExpectedStageFramesAdmissionReads(
     const RigExecBakedProgramImpl &program)
 {
     const auto *B = &program;
-    // Genuine compiler-emitted value edges, never vector order or extra
-    // scheduler dependencies. Only pure mixed-role helpers may inherit prep.
-    std::map<uint64_t, std::vector<size_t>> writers;
+    std::vector<std::pair<uint64_t, size_t>> writers;
     for (size_t i = 0; i < B->steps.size(); ++i)
         for (const auto &r : B->steps[i].writes)
             for (uint32_t slot = r.begin; slot < r.end; ++slot)
-                writers[(uint64_t(r.domain) << 32) | slot].push_back(i);
+                writers.emplace_back((uint64_t(r.domain) << 32) | slot, i);
+    std::sort(writers.begin(), writers.end());
     std::vector<char> ancestry(B->steps.size(), 0);
     std::vector<size_t> pending;
     for (size_t i = 0; i < B->steps.size(); ++i)
@@ -344,13 +343,13 @@ RigExecBakedExpectedStageFramesAdmissionReads(
         pending.pop_back();
         for (const auto &r : B->steps[i].reads)
             for (uint32_t slot = r.begin; slot < r.end; ++slot) {
-                const auto at = writers.find((uint64_t(r.domain) << 32) | slot);
-                if (at == writers.end())
-                    continue;
-                for (const size_t producer : at->second)
-                    if (!ancestry[producer]) {
-                        ancestry[producer] = 1;
-                        pending.push_back(producer);
+                const uint64_t key = (uint64_t(r.domain) << 32) | slot;
+                for (auto at = std::lower_bound(writers.begin(), writers.end(),
+                                                std::make_pair(key, size_t(0)));
+                     at != writers.end() && at->first == key; ++at)
+                    if (!ancestry[at->second]) {
+                        ancestry[at->second] = 1;
+                        pending.push_back(at->second);
                     }
             }
     }

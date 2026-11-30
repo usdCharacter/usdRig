@@ -1398,6 +1398,11 @@ RigExecBakedBuildSpaceSteps(RigExecBakedProgramImpl *program)
         step->maxDiagnostics = 1;
     };
     B.providerLeafChains.assign(B.providerProgram.sampled.size(), -1);
+    B.steps.reserve(B.steps.size() + B.providerProgram.sampled.size() +
+                    B.providerProgram.routedInputs.size() +
+                    B.providerProgram.externalInputs.size() +
+                    B.providerProgram.ops.size() +
+                    B.providerFrameInputs.size());
     for (size_t k = 0; k < B.providerProgram.sampled.size(); ++k) {
         const auto &input = B.providerProgram.sampled[k];
         RigExecBakedStep step;
