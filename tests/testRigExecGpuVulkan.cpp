@@ -1,6 +1,7 @@
 #include "rigExecGpuDevice/deviceKernels.h"
 #include "rigExecGpuDevice/deviceRunner.h"
 #include "rigExecGpuDevice/vulkanDevice.h"
+#include "rigExecMath/clothKernel.h"
 #include "rigExecMath/gpuDeformProgram.h"
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecOps/deform/matrixDeformDevice.h"
@@ -568,8 +569,7 @@ TestContract(RigExecGpuDevice &device)
     CHECK(caps.bindingOffsetAlignment > 0 &&
           caps.bindingOffsetAlignment <= 256);
     CHECK(caps.maxBindings >= rigExecOps::kMatrixDeviceBindingCount);
-    CHECK(caps.maxUniformBytes >=
-          sizeof(rigExecOps::MatrixDeformDeviceUniforms));
+    CHECK(caps.maxUniformBytes >= sizeof(RigExecGpuClothUniforms));
     CHECK(!caps.hostExact);
     std::string error;
     const RigExecGpuKernel kernel =
@@ -663,6 +663,198 @@ TestContract(RigExecGpuDevice &device)
     CHECK(!device.Wait(never, &error));
 }
 
+struct Mesh {
+    std::vector<float> points;
+    std::vector<int> counts, indices;
+    size_t Size() const
+    {
+        return points.size() / 3;
+    }
+};
+
+Mesh
+Curtain(int n, float size, float top)
+{
+    Mesh m;
+    for (int r = 0; r < n; ++r)
+        for (int c = 0; c < n; ++c)
+            m.points.insert(m.points.end(),
+                            {-size / 2 + size * float(c) / float(n - 1),
+                             top - size * float(r) / float(n - 1), 0.0f});
+    for (int r = 0; r + 1 < n; ++r)
+        for (int c = 0; c + 1 < n; ++c) {
+            const int a = r * n + c;
+            m.counts.push_back(4);
+            m.indices.insert(m.indices.end(), {a, a + 1, a + n + 1, a + n});
+        }
+    return m;
+}
+
+Mesh
+Sphere(float radius, int rings, int segments)
+{
+    Mesh m;
+    m.points.insert(m.points.end(), {0.0f, radius, 0.0f});
+    for (int r = 1; r < rings; ++r) {
+        const float phi = 3.14159265f * float(r) / float(rings);
+        for (int s = 0; s < segments; ++s) {
+            const float theta = 6.2831853f * float(s) / float(segments);
+            m.points.insert(m.points.end(),
+                            {radius * std::sin(phi) * std::cos(theta),
+                             radius * std::cos(phi),
+                             radius * std::sin(phi) * std::sin(theta)});
+        }
+    }
+    m.points.insert(m.points.end(), {0.0f, -radius, 0.0f});
+    const int south = int(m.Size()) - 1;
+    const auto ring = [segments](int r, int s) {
+        return 1 + (r - 1) * segments + (s % segments);
+    };
+    for (int s = 0; s < segments; ++s) {
+        m.counts.push_back(3);
+        m.indices.insert(m.indices.end(), {0, ring(1, s + 1), ring(1, s)});
+    }
+    for (int r = 1; r + 1 < rings; ++r)
+        for (int s = 0; s < segments; ++s) {
+            m.counts.push_back(4);
+            m.indices.insert(m.indices.end(),
+                             {ring(r, s), ring(r, s + 1), ring(r + 1, s + 1),
+                              ring(r + 1, s)});
+        }
+    for (int s = 0; s < segments; ++s) {
+        m.counts.push_back(3);
+        m.indices.insert(m.indices.end(),
+                         {south, ring(rings - 1, s), ring(rings - 1, s + 1)});
+    }
+    return m;
+}
+
+void
+ClothFree(RigExecGpuDeviceRunner &runner, int ticks, int substeps, int n)
+{
+    const Mesh curtain = Curtain(n, 20.0f, 40.0f);
+    std::vector<float> pins(curtain.Size(), 0.0f);
+    for (int c = 0; c < n; ++c)
+        pins[size_t(c)] = 1.0f;
+    RigExecClothSettings settings;
+    settings.substeps = substeps;
+    RigExecClothMesh mesh;
+    std::string why;
+    CHECK(RigExecBuildClothMesh(
+        curtain.Size(), curtain.counts.data(), curtain.counts.size(),
+        curtain.indices.data(), curtain.indices.size(), false,
+        curtain.points.data(), pins.data(), settings, &mesh, &why));
+    RigExecClothColliders colliders;
+    std::vector<std::vector<float>> entering(size_t(ticks), curtain.points);
+    std::vector<RigExecClothTick> window(static_cast<size_t>(ticks));
+    for (int k = 0; k < ticks; ++k) {
+        for (size_t i = 0; i < curtain.Size(); ++i)
+            entering[size_t(k)][3 * i] += 2.0f * float(k);
+        window[size_t(k)].entering = entering[size_t(k)].data();
+    }
+    std::vector<float> cpu(3 * mesh.pointCount), gpu(3 * mesh.pointCount);
+    RigExecClothWorkspace ws;
+    CHECK(RigExecSolveCloth(mesh, colliders, settings, window.data(),
+                            window.size(), 1.0 / 24.0, &ws, cpu.data(), &why));
+    std::vector<RigExecGpuClothJob> jobs(1);
+    jobs[0].key =
+        1000 + uint64_t(ticks * 100 + substeps) + uint64_t(n) * 100000;
+    jobs[0].compiledRigSerial = 1;
+    jobs[0].mesh = &mesh;
+    jobs[0].colliders = &colliders;
+    jobs[0].settings = settings;
+    jobs[0].ticks = window.data();
+    jobs[0].tickCount = window.size();
+    jobs[0].out = gpu.data();
+    CHECK(runner.RunCloth(&jobs) && jobs[0].ok);
+    float worst = 0.0f;
+    for (size_t i = 0; i < cpu.size(); ++i)
+        worst = std::max(worst, std::fabs(cpu[i] - gpu[i]));
+    std::printf("cloth: free curtain %d x %d, %d ticks x %d substeps: Vulkan "
+                "vs CPU %.3g\n",
+                n, n, ticks, substeps, worst);
+    CHECK(worst < 1e-3f);
+}
+
+void
+ClothSweep(RigExecGpuDeviceRunner &runner, int n, float radius, int rings)
+{
+    const float size = 60.0f;
+    const Mesh curtain = Curtain(n, size, 40.0f);
+    std::vector<float> pins(curtain.Size(), 0.0f);
+    for (int c = 0; c < n; ++c)
+        pins[size_t(c)] = 1.0f;
+    RigExecClothSettings settings;
+    RigExecClothMesh mesh;
+    std::string why;
+    CHECK(RigExecBuildClothMesh(
+        curtain.Size(), curtain.counts.data(), curtain.counts.size(),
+        curtain.indices.data(), curtain.indices.size(), false,
+        curtain.points.data(), pins.data(), settings, &mesh, &why));
+    const Mesh sphere = Sphere(radius, rings, 2 * rings);
+    RigExecClothColliders colliders;
+    CHECK(RigExecAppendClothCollider(
+        sphere.Size(), sphere.counts.data(), sphere.counts.size(),
+        sphere.indices.data(), sphere.indices.size(), false, &colliders));
+    const size_t ticks = size_t(settings.windowFrames) + 1;
+    std::vector<std::vector<float>> spheres(ticks);
+    std::vector<RigExecClothTick> window(ticks);
+    const float centerY = 20.0f;
+    for (size_t k = 0; k < ticks; ++k) {
+        const float z = -30.0f + 45.0f * float(k) / float(ticks - 1);
+        spheres[k] = sphere.points;
+        for (size_t i = 0; i < sphere.Size(); ++i) {
+            spheres[k][3 * i + 1] += centerY;
+            spheres[k][3 * i + 2] += z;
+        }
+        window[k].entering = curtain.points.data();
+        window[k].colliders = spheres[k].data();
+        window[k].parameters.damping = 0.1f;
+    }
+    std::vector<float> cpu(3 * mesh.pointCount), gpu(3 * mesh.pointCount);
+    RigExecClothWorkspace ws;
+    CHECK(RigExecSolveCloth(mesh, colliders, settings, window.data(),
+                            window.size(), 1.0 / 24.0, &ws, cpu.data(), &why));
+    std::vector<RigExecGpuClothJob> jobs(1);
+    RigExecGpuClothJob &job = jobs[0];
+    job.key = uint64_t(n);
+    job.compiledRigSerial = 1;
+    job.mesh = &mesh;
+    job.colliders = &colliders;
+    job.settings = settings;
+    job.frameSeconds = 1.0 / 24.0;
+    job.ticks = window.data();
+    job.tickCount = window.size();
+    job.out = gpu.data();
+    CHECK(runner.RunCloth(&jobs));
+    CHECK(job.ok);
+    CHECK(runner.RunCloth(&jobs));
+    CHECK(job.ok);
+    float worst = 0.0f, inside = 0.0f;
+    double mean = 0.0;
+    const float cz = -30.0f + 45.0f;
+    for (size_t i = 0; i < mesh.pointCount; ++i) {
+        float d2 = 0.0f;
+        for (int a = 0; a < 3; ++a) {
+            const float d = gpu[3 * i + size_t(a)] - cpu[3 * i + size_t(a)];
+            d2 += d * d;
+        }
+        worst = std::max(worst, std::sqrt(d2));
+        mean += std::sqrt(double(d2)) / double(mesh.pointCount);
+        const float dx = gpu[3 * i], dy = gpu[3 * i + 1] - centerY,
+                    dz = gpu[3 * i + 2] - cz;
+        inside =
+            std::max(inside, radius - std::sqrt(dx * dx + dy * dy + dz * dz));
+    }
+    std::printf("cloth: sweep %d x %d, sphere %zu triangles: Vulkan vs CPU "
+                "%.3g (mean %.3g), deepest inside %.3g\n",
+                n, n, colliders.triangles.size() / 3, worst, mean, inside);
+    const float spacing = size / float(n - 1);
+    CHECK(mean < 0.02 * spacing);
+    CHECK(worst < 0.5f * spacing);
+    CHECK(inside < 0.2f * radius);
+}
+
 } // namespace
 
 int
@@ -678,6 +870,7 @@ main()
             TestRoundedChain(*reference, "reference device", true);
             TestDegenerate(*reference);
             TestManyChains(*reference);
+            CHECK(!reference->HasCloth());
         }
     }
     std::string description;
@@ -704,6 +897,13 @@ main()
         TestRoundedChain(*runner, "Vulkan", false);
         TestDegenerate(*runner);
         TestManyChains(*runner);
+        CHECK(runner->HasCloth());
+        if (runner->HasCloth()) {
+            ClothFree(*runner, 3, 2, 6);
+            ClothFree(*runner, 6, 4, 9);
+            ClothSweep(*runner, 24, 12.0f, 12);
+            CHECK(runner->ClothSolveCount() == 4);
+        }
     }
     if (g_failures) {
         std::printf("%d failure(s)\n", g_failures);

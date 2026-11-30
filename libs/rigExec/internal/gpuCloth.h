@@ -12,32 +12,13 @@
 
 #include "rigExecGraph/windowHistory.h"
 #include "rigExecMath/clothKernel.h"
+#include "rigExecMath/gpuClothJob.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 namespace rigExec {
-
-/// One cloth's window for a device run.
-struct RigExecGpuClothJob {
-    /// The caller's stable name for the cloth, which keys its buffers.
-    uint64_t key = 0;
-    /// Moves whenever the mesh or the colliders do (it keys their upload).
-    uint64_t compiledRigSerial = 0;
-    const RigExecClothMesh *mesh = nullptr;
-    const RigExecClothColliders *colliders = nullptr;
-    RigExecClothSettings settings;
-    double frameSeconds = 1.0 / 24.0;
-    /// The window, oldest first; at least two ticks, each usable
-    /// (RigExecClothWindowUsable).
-    const RigExecClothTick *ticks = nullptr;
-    size_t tickCount = 0;
-    /// mesh->pointCount xyz triples, written by the run.
-    float *out = nullptr;
-    /// Set by the run: the window was solved and every point is finite.
-    bool ok = false;
-};
 
 /// Runs device jobs synchronously. False when the device failed; each job's
 /// `ok` says how its cloth fared.

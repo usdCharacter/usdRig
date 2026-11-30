@@ -247,11 +247,14 @@ if (RIGEXEC_WITH_VULKAN)
     rigexec_compile_spirv("${_rigexec_gpu_generated}/gpuDeform.spv.inc"
         "${_rigexec_gpu_shaders}/gpuDeform.comp"
         DEPENDS "${_rigexec_gpu_shaders}/gpuDeformBody.glsl")
+    rigexec_compile_spirv("${_rigexec_gpu_generated}/cloth.spv.inc"
+        "${_rigexec_gpu_shaders}/cloth.glsl" DEFINES RX_VULKAN)
     rigexec_compile_spirv("${_rigexec_gpu_generated}/matrixDeform.spv.inc"
         "${_rigexec_gpu_shaders}/matrixDeform.comp")
     target_sources(rigExecGpuDevice PRIVATE
         libs/rigExecGpuDevice/vulkanDevice.cpp
         "${_rigexec_gpu_generated}/gpuDeform.spv.inc"
+        "${_rigexec_gpu_generated}/cloth.spv.inc"
         "${_rigexec_gpu_generated}/matrixDeform.spv.inc")
     target_compile_definitions(rigExecGpuDevice PRIVATE RIGEXEC_GPU_WITH_VULKAN)
     target_link_libraries(rigExecGpuDevice PRIVATE Vulkan::Headers)
@@ -429,6 +432,8 @@ target_link_libraries(rigExecGpu PUBLIC rigExec tf gf)
 target_link_libraries(rigExecGpu PRIVATE garch)
 rigexec_embed_text("${_rigexec_gpu_shaders}/gpuDeformBody.glsl"
     "${_rigexec_gpu_generated}/gpuDeformBody.glsl.h" kRigExecGpuDeformBodyText)
+rigexec_embed_text("${_rigexec_gpu_shaders}/cloth.glsl"
+    "${_rigexec_gpu_generated}/cloth.glsl.h" kRigExecGpuClothText)
 target_include_directories(rigExecGpu PRIVATE "${_rigexec_gpu_generated}")
 endif()  # RIGEXEC_WITH_USD
 include(cmake/WindowsArchiveLinks.cmake)

@@ -116,7 +116,8 @@ device (lavapipe), with one compute queue.
   the thread that created it. `RigExecGpuDeviceRunner`
   ([deviceRunner.h](../../libs/rigExecGpuDevice/deviceRunner.h)) owns a
   worker thread that creates a device from a factory and runs deform jobs
-  (`RigExecGpuDeformJob`) there, like the OpenGL executor; callers wait on
+  (`RigExecGpuDeformJob`) and cloth windows (`RigExecGpuClothJob`)
+  there, like the OpenGL executor; callers wait on
   a queue at the publication boundary. No lock is taken inside a kernel or
   a command.
 - **Mapping.** A buffer is device-local memory, zeroed by the next
@@ -133,8 +134,13 @@ device (lavapipe), with one compute queue.
   same GLSL body the OpenGL executor and the Storm ExtComputation compile
   (`gpuDeformBody.glsl`, embedded into `rigExecGpu` as text at
   configure time). Its host code is the program's float CPU judge, so the
-  same runner also runs on the reference device. MatrixDeform has SPIR-V
-  too and needs `shaderFloat64` for its double uniform block.
+  same runner also runs on the reference device. The cloth kernel is
+  `cloth.glsl`, one file the OpenGL executor compiles as it is and
+  `glslc` compiles with `RX_VULKAN` defined (push constants in place of
+  plain uniforms); it runs the CPU solve's passes in its order, one dispatch
+  each. Cloth has no host code, so it runs on the Vulkan device only.
+  MatrixDeform has SPIR-V too and needs `shaderFloat64` for its double
+  uniform block.
 
 ### Precision
 
@@ -148,6 +154,7 @@ their CPU code bit for bit:
 | MatrixDeform | reference device (the op's SSE kernel) | bit-identical |
 | Deform program: Matrix, SkinLinear, Blend, Wire | float judge | bit-identical |
 | Deform program: MatrixRadial, SkinDualQuat | float judge | tolerance (sin, cos, sqrt, divide are not correctly rounded) |
+| Cloth | `RigExecSolveCloth` | float rounding, as the OpenGL kernel (divide, sqrt, pow) |
 
 The OpenGL executor was never bit-identical to its judge: its compiler may
 fuse, and `testRigExecGpuDeform` holds it to a tolerance. The float judge

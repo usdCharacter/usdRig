@@ -2,6 +2,7 @@
 #define RIGEXEC_GPU_DEVICE_DEVICE_RUNNER_H
 
 #include "rigExec/api/gpuDevice.h"
+#include "rigExecMath/gpuClothJob.h"
 #include "rigExecMath/gpuDeformProgram.h"
 
 #include <cstddef>
@@ -25,8 +26,11 @@ public:
     RigExecGpuDeviceRunner &operator=(const RigExecGpuDeviceRunner &) = delete;
 
     bool Run(std::vector<RigExecGpuDeformJob> *jobs);
+    bool RunCloth(std::vector<RigExecGpuClothJob> *jobs);
     void Release(uint64_t key);
 
+    bool HasCloth() const;
+    size_t ClothSolveCount() const;
     const std::string &Description() const;
     RigExecGpuCapabilities Capabilities() const;
     std::string LastError();

@@ -14,23 +14,35 @@ constexpr RigExecGpuAccess kDeformAccess[kRigExecGpuDeformBindingCount] = {
     RigExecGpuAccess::Read,     RigExecGpuAccess::Read, RigExecGpuAccess::Write,
     RigExecGpuAccess::ReadWrite};
 
+constexpr RigExecGpuAccess kClothAccess[kRigExecGpuClothBindingCount] = {
+    RigExecGpuAccess::Read,      RigExecGpuAccess::Read, RigExecGpuAccess::Read,
+    RigExecGpuAccess::Read,      RigExecGpuAccess::Read, RigExecGpuAccess::Read,
+    RigExecGpuAccess::ReadWrite, RigExecGpuAccess::Write};
+
 #ifdef RIGEXEC_GPU_WITH_VULKAN
 const uint32_t kDeformSpirv[] = {
 #include "gpuDeform.spv.inc"
+};
+const uint32_t kClothSpirv[] = {
+#include "cloth.spv.inc"
 };
 const uint32_t kMatrixDeformSpirv[] = {
 #include "matrixDeform.spv.inc"
 };
 const RigExecGpuKernelCode kDeformCode = {RigExecGpuBackend::Vulkan,
                                           kDeformSpirv, sizeof(kDeformSpirv)};
+const RigExecGpuKernelCode kClothCode = {RigExecGpuBackend::Vulkan, kClothSpirv,
+                                         sizeof(kClothSpirv)};
 const RigExecGpuKernelCode kMatrixDeformCode = {
     RigExecGpuBackend::Vulkan, kMatrixDeformSpirv, sizeof(kMatrixDeformSpirv)};
 constexpr uint32_t kVulkanCodeCount = 1;
 constexpr const RigExecGpuKernelCode *kDeformCodeAt = &kDeformCode;
+constexpr const RigExecGpuKernelCode *kClothCodeAt = &kClothCode;
 constexpr const RigExecGpuKernelCode *kMatrixDeformCodeAt = &kMatrixDeformCode;
 #else
 constexpr uint32_t kVulkanCodeCount = 0;
 constexpr const RigExecGpuKernelCode *kDeformCodeAt = nullptr;
+constexpr const RigExecGpuKernelCode *kClothCodeAt = nullptr;
 constexpr const RigExecGpuKernelCode *kMatrixDeformCodeAt = nullptr;
 #endif
 
@@ -80,6 +92,20 @@ RigExecGpuDeformProgramKernel()
     desc.code = kDeformCodeAt;
     desc.codeCount = kVulkanCodeCount;
     desc.debugName = "GpuDeformProgram";
+    return desc;
+}
+
+RigExecGpuKernelDesc
+RigExecGpuClothKernel()
+{
+    RigExecGpuKernelDesc desc;
+    desc.access = kClothAccess;
+    desc.bindingCount = kRigExecGpuClothBindingCount;
+    desc.uniformBytes = sizeof(RigExecGpuClothUniforms);
+    desc.workgroupSize = kRigExecGpuClothWorkgroupSize;
+    desc.code = kClothCodeAt;
+    desc.codeCount = kVulkanCodeCount;
+    desc.debugName = "GpuCloth";
     return desc;
 }
 
