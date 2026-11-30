@@ -13,6 +13,7 @@
 #include "rigExec/internal/moverGraph.h"
 #include "rigExec/api/types.h"
 #include "rigExecGpu/gpuDeformExecutor.h"
+#include "rigExecGpu/vulkanRunner.h"
 #include "opRunners/geometryOpRunner.h"
 #include "rigExecMath/gpuDeformProgram.h"
 
@@ -598,7 +599,7 @@ BodyChain(const RigExecRigEvaluator &evaluator)
 // runs in the graph and its members on the device at the boundary, or, with
 // no device, as op bodies there, bit for bit the CPU's.
 void
-TestSkinOpChainOnDevice(RigExecGpuDeformExecutor *executor)
+TestSkinOpChainOnDevice(bool device, void (*registerRunner)(), const char *name)
 {
     UsdStageRefPtr stage = MakeSkinRig();
     RigExecRigEvaluator cpu(stage, kSkinRig);
@@ -636,11 +637,10 @@ TestSkinOpChainOnDevice(RigExecGpuDeformExecutor *executor)
         CHECK(chain && chain->gpuTranslated && chain->gpuLastSerial == 0);
     }
 
-    RigExecGpuRegisterDeformRunner();
+    registerRunner();
     float worst = 0.0f;
     for (int t = 1; t <= 4; ++t) {
         const VtVec3fArray a = BodyOf(cpu.Evaluate(UsdTimeCode(t)));
-        // Another frame first, so frame t deforms again on the device.
         const RigExecRigPose deformed = readback.Evaluate(UsdTimeCode(t + 0.5));
         const VtVec3fArray b = BodyOf(readback.Evaluate(UsdTimeCode(t)));
         const VtVec3fArray c = BodyOf(shader.Evaluate(UsdTimeCode(t)));
@@ -652,12 +652,13 @@ TestSkinOpChainOnDevice(RigExecGpuDeformExecutor *executor)
                 worst = std::max({worst, std::fabs(a[i][axis] - b[i][axis]),
                                   std::fabs(a[i][axis] - c[i][axis])});
         const RigExecBakedProgramImpl::GeomChain *chain = BodyChain(readback);
-        if (executor)
+        if (device)
             CHECK(chain && chain->gpuLastSerial != 0);
         else
             CHECK(a == b);
     }
-    std::printf("op skin chain: device and program vs CPU ops %.3g\n", worst);
+    std::printf("op skin chain (%s): device and program vs CPU ops %.3g\n",
+                name, worst);
     CHECK(worst <= kTolerance);
 }
 
@@ -859,7 +860,17 @@ main()
         std::printf("GPU device unavailable: CPU judge only\n");
     }
     PlugRegistry::GetInstance().RegisterPlugins(RIGEXEC_SCHEMA_RESOURCE_DIR);
-    TestSkinOpChainOnDevice(RigExecGpuDeformExecutor::Get());
+    TestSkinOpChainOnDevice(RigExecGpuDeformExecutor::Get() != nullptr,
+                            &RigExecGpuRegisterDeformRunner, "OpenGL");
+    std::string vulkan;
+    if (RigExecGpuVulkanAvailable(&vulkan)) {
+        std::printf("Vulkan device: %s\n", vulkan.c_str());
+        TestSkinOpChainOnDevice(true, &RigExecGpuRegisterVulkanDeformRunner,
+                                "Vulkan");
+        RigExecGpuRegisterDeformRunner();
+    } else {
+        std::printf("no Vulkan device: the Vulkan runner is not checked\n");
+    }
     TestUncoveredChainsRunOnCpu();
     Report("matrix full strength",
            CompareOne(RigExecRevisionOp::Matrix,

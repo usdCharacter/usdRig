@@ -417,8 +417,9 @@ exceptions are accepted:
 - An explicit `.release()` is allowed only into a named receiving owner or a
   documented process-lifetime contract, with a brief comment where it is not
   obvious: the mover-registry snapshot, the structural-verify exit-hook
-  counts, the golden-suite node adopted by the intrusive list, the GPU
-  executor, and test paths that deliberately keep an evaluator open. Do not
+  counts, the golden-suite node adopted by the intrusive list, the OpenGL
+  executor and the Vulkan device runner of `rigExecGpu`, and test paths
+  that deliberately keep an evaluator open. Do not
   replace such a lifetime with a destructing static: that brings in a
   shutdown-order failure.
 - Generated FlatBuffers headers under `libs/rigExecBinary/generated`,

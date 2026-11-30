@@ -9,6 +9,7 @@
 #include "rigExec/internal/gpuCloth.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecGpu/gpuDeformExecutor.h"
+#include "rigExecGpu/vulkanRunner.h"
 #include "rigExecMath/clothKernel.h"
 
 #include "pxr/base/plug/registry.h"
@@ -298,30 +299,30 @@ CompareFree(RigExecGpuDeformExecutor *executor, int ticks, int substeps,
 // The live rig: its cloth solves on the device at the publication boundary
 // unless RIGEXEC_GPU_CLOTH=0, and the two agree to float rounding.
 void
-CompareRig(RigExecGpuDeformExecutor *executor)
+CompareRig(bool onDevice, void (*registerRunner)(), size_t (*solves)(),
+           const char *name)
 {
-    RigExecGpuRegisterClothRunner();
+    registerRunner();
     UsdStageRefPtr stage = MakeStage();
     SetEnv("RIGEXEC_GPU_CLOTH", "0");
     RigExecRigEvaluator cpu(stage, kRig);
     CHECK(cpu.Compile());
     SetEnv("RIGEXEC_GPU_CLOTH", nullptr);
-    // By default a cloth this small stays on the CPU: no device solve.
     {
         RigExecRigEvaluator small(stage, kRig);
         CHECK(small.Compile());
-        const size_t before = executor ? executor->ClothSolveCount() : 0;
+        const size_t before = onDevice ? solves() : 0;
         const Points a = PointsOf(cpu.Evaluate(UsdTimeCode(13)), kCurtain);
         const Points b = PointsOf(small.Evaluate(UsdTimeCode(13)), kCurtain);
         CHECK(SameBits(a, b));
-        if (executor)
-            CHECK(executor->ClothSolveCount() == before);
+        if (onDevice)
+            CHECK(solves() == before);
     }
     SetEnv("RIGEXEC_GPU_CLOTH_MIN_POINTS", "0");
     RigExecRigEvaluator device(stage, kRig);
     CHECK(device.Compile());
     SetEnv("RIGEXEC_GPU_CLOTH_MIN_POINTS", nullptr);
-    const size_t before = executor ? executor->ClothSolveCount() : 0;
+    const size_t before = onDevice ? solves() : 0;
     float worst = 0.0f;
     for (int t : {6, 13, 20, 27, 34}) {
         const Points a = PointsOf(cpu.Evaluate(UsdTimeCode(t)), kCurtain);
@@ -329,7 +330,6 @@ CompareRig(RigExecGpuDeformExecutor *executor)
         CHECK(!a.empty() && a.size() == b.size());
         worst = std::max(worst, Furthest(a, b));
     }
-    // A drag solves again at the boundary.
     RigExecValueOverride drag;
     drag.prim = kRoot;
     drag.attribute = TfToken("avars:tx");
@@ -339,12 +339,10 @@ CompareRig(RigExecGpuDeformExecutor *executor)
     worst = std::max(
         worst, Furthest(PointsOf(cpu.Evaluate(UsdTimeCode(14)), kCurtain),
                         PointsOf(device.Evaluate(UsdTimeCode(14)), kCurtain)));
-    std::printf("rig: device vs CPU %.3g\n", worst);
+    std::printf("rig (%s): device vs CPU %.3g\n", name, worst);
     CHECK(worst < 0.05f * kSpacing);
-    if (executor) {
-        // Every evaluation of the device rig went to the GPU.
-        CHECK(executor->ClothSolveCount() >= before + 6);
-    }
+    if (onDevice)
+        CHECK(solves() >= before + 6);
     auto profile = stage->DefinePrim(kCloth.AppendChild(TfToken("Damping")),
                                      TfToken("RigExecClothConstraintSet"));
     profile.CreateAttribute(TfToken("rigExec:kind"), SdfValueTypeNames->Token)
@@ -368,13 +366,22 @@ CompareRig(RigExecGpuDeformExecutor *executor)
     CHECK(reference.Compile());
     SetEnv("RIGEXEC_GPU_CLOTH", nullptr);
     SetEnv("RIGEXEC_GPU_CLOTH_MIN_POINTS", nullptr);
-    const size_t count = executor ? executor->ClothSolveCount() : 0;
+    const size_t count = onDevice ? solves() : 0;
     const auto actual = profiled.Evaluate(UsdTimeCode(13));
     const auto expected = reference.Evaluate(UsdTimeCode(13));
     CHECK(actual.valid && expected.valid);
     CHECK(SameBits(PointsOf(actual, kCurtain), PointsOf(expected, kCurtain)));
-    if (executor)
-        CHECK(executor->ClothSolveCount() == count);
+    if (onDevice)
+        CHECK(solves() == count);
+}
+
+size_t
+RegisteredClothSolves()
+{
+    if (RigExecGpuVulkanSelected())
+        return RigExecGpuVulkanClothSolveCount();
+    RigExecGpuDeformExecutor *executor = RigExecGpuDeformExecutor::Get();
+    return executor ? executor->ClothSolveCount() : 0;
 }
 
 } // namespace
@@ -396,7 +403,19 @@ main()
     CompareSweep(executor, 24, 12.0f, 12, true);
     CompareSweep(executor, 48, 12.0f, 24, true);
     CompareSweep(executor, 96, 14.0f, 48, true);
-    CompareRig(executor);
+    CompareRig(RigExecGpuVulkanSelected() ? RigExecGpuVulkanAvailable(nullptr)
+                                          : executor != nullptr,
+               &RigExecGpuRegisterClothRunner, &RegisteredClothSolves,
+               "registered");
+    std::string vulkan;
+    if (RigExecGpuVulkanAvailable(&vulkan)) {
+        std::printf("Vulkan device: %s\n", vulkan.c_str());
+        CompareRig(true, &RigExecGpuRegisterVulkanClothRunner,
+                   &RigExecGpuVulkanClothSolveCount, "Vulkan");
+        RigExecGpuRegisterClothRunner();
+    } else {
+        std::printf("no Vulkan device: the Vulkan runner is not checked\n");
+    }
     if (failures) {
         std::printf("%d FAILURE(S)\n", failures);
         return 1;

@@ -4,6 +4,7 @@
 #include "rigExecGpu/clothShader.h"
 #include "rigExecGpu/glContext.h"
 #include "rigExecGpu/gpuDeformShader.h"
+#include "rigExecGpu/vulkanRunner.h"
 
 #include "pxr/base/tf/diagnostic.h"
 #include "pxr/base/tf/getenv.h"
@@ -864,8 +865,26 @@ _ReleaseOnDevice(uint64_t key)
 } // namespace
 
 void
+RigExecGpuRegisterVulkanDeformRunner()
+{
+    RigExecSetGpuDeviceReleaser(&RigExecGpuVulkanRelease);
+    RigExecSetGpuDeformRunner(&RigExecGpuVulkanRunDeform);
+}
+
+void
+RigExecGpuRegisterVulkanClothRunner()
+{
+    RigExecSetGpuDeviceReleaser(&RigExecGpuVulkanRelease);
+    RigExecSetGpuClothRunner(&RigExecGpuVulkanRunCloth);
+}
+
+void
 RigExecGpuRegisterDeformRunner()
 {
+    if (RigExecGpuVulkanSelected()) {
+        RigExecGpuRegisterVulkanDeformRunner();
+        return;
+    }
     RigExecSetGpuDeviceReleaser(&_ReleaseOnDevice);
     RigExecSetGpuDeformRunner(&_RunOnDevice);
 }
@@ -873,6 +892,10 @@ RigExecGpuRegisterDeformRunner()
 void
 RigExecGpuRegisterClothRunner()
 {
+    if (RigExecGpuVulkanSelected()) {
+        RigExecGpuRegisterVulkanClothRunner();
+        return;
+    }
     RigExecSetGpuDeviceReleaser(&_ReleaseOnDevice);
     RigExecSetGpuClothRunner(&_RunClothOnDevice);
 }

@@ -424,12 +424,13 @@ add_library(rigExecGpu SHARED
     libs/rigExecGpu/glContext.cpp
     libs/rigExecGpu/gpuDeformExecutor.cpp
     libs/rigExecGpu/gpuDeformShader.cpp
-    libs/rigExecGpu/clothShader.cpp)
+    libs/rigExecGpu/clothShader.cpp
+    libs/rigExecGpu/vulkanRunner.cpp)
 target_include_directories(rigExecGpu PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
 target_link_libraries(rigExecGpu PUBLIC rigExec tf gf)
-target_link_libraries(rigExecGpu PRIVATE garch)
+target_link_libraries(rigExecGpu PRIVATE garch rigExecGpuDevice)
 rigexec_embed_text("${_rigexec_gpu_shaders}/gpuDeformBody.glsl"
     "${_rigexec_gpu_generated}/gpuDeformBody.glsl.h" kRigExecGpuDeformBodyText)
 rigexec_embed_text("${_rigexec_gpu_shaders}/cloth.glsl"

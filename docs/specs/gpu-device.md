@@ -5,9 +5,13 @@ interface GPU-capable RigExec ops will run on. A host implements it on its
 backend, the way it implements `RigExecTaskSystem` on its thread pool. It is
 USD-free and names no graphics API. It has a CPU reference device, which
 judges every backend, and a Vulkan device
-([vulkanDevice.h](../../libs/rigExecGpuDevice/vulkanDevice.h)). Evaluation
-does not reach either yet: the GPU deform mode below still runs on the
-OpenGL executor.
+([vulkanDevice.h](../../libs/rigExecGpuDevice/vulkanDevice.h)). The GPU
+deform mode and device cloth below run on the OpenGL executor unless
+`RIGEXEC_GPU_BACKEND=vulkan` is set when a host registers its runners
+(`RigExecGpuRegisterDeformRunner`, `RigExecGpuRegisterClothRunner`); then
+the readback deform jobs and cloth windows go to the Vulkan device runner
+([vulkanRunner.h](../../libs/rigExecGpu/vulkanRunner.h)). Shader mode is a
+publication Storm runs, so it is the same under either backend.
 
 ## Today's GPU path
 
