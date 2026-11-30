@@ -40,13 +40,13 @@
 from pxr import Vt
 
 try:
-    import gizmoMath
+    import gizmoFrames
     import sessionRegistry
 except ImportError:                    # loader that did not add our dir
     import os
     import sys
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import gizmoMath
+    import gizmoFrames
     import sessionRegistry
 
 
@@ -98,13 +98,6 @@ class PreviewChannel(object):
     def Push(self, pending, stage=None):
         """See the module-level Push."""
         self._NoteStage(stage)
-        # gizmoMath already holds these: Writer.Set put them in the preview
-        # map as it collected them, so the handles and the frame maths are
-        # reading them before this is called. What is left to do is tell
-        # Hydra -- and the listeners, who are told whether or not there is a
-        # Hydra to tell: a session with no sink (headless, or no
-        # rigExecImaging) still has a drag in flight, and the editor's
-        # fields should say so even when the viewport cannot.
         if not pending:
             return False
         _Notify(pending)
@@ -138,11 +131,11 @@ class PreviewChannel(object):
     def End(self, stage=None, publish=True):
         """See the module-level End."""
         if self._keyless and stage is None and not self._stages:
-            gizmoMath.SetPreviewValues({})
+            gizmoFrames.SetPreviewValues({})
         else:
             self._NoteStage(stage)
             for known in self._stages:
-                gizmoMath.SetPreviewValues({}, stage=known)
+                gizmoFrames.SetPreviewValues({}, stage=known)
         self._stages = []
         declared = bool(self._declared)
         self._declared = ()
@@ -299,7 +292,7 @@ def Push(pending, session=None, stage=None):
     Tells `session`'s Hydra what the artist is doing; `stage` is the stage
     the values belong to, so End() can drop exactly them. The gizmo's own
     handles are already following it -- Writer.Set publishes each value
-    into gizmoMath's preview map as it collects it -- so this call is what
+    into gizmoFrames' preview map as it collects it -- so this call is what
     puts the same values in front of the renderer. Returns True when the
     sink took them.
     """
@@ -330,7 +323,7 @@ def End(session=None, stage=None, publish=True):
     channel = Channel(session)
     if channel is None:
         if stage is not None:
-            gizmoMath.SetPreviewValues({}, stage=stage)
+            gizmoFrames.SetPreviewValues({}, stage=stage)
         _Notify(None)
         return False
     return channel.End(stage, publish)

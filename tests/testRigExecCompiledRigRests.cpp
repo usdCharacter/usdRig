@@ -20,9 +20,9 @@
 // joint's rest frame and its posed frame together and comparing the two
 // halves against each other proves nothing.
 // argv[1] = path to the examples directory.
-#include "rigExec/inputReplay.h"
-#include "rigExec/rigEvaluator.h"
-#include "rigExec/bakedProgramImpl.h"
+#include "rigExec/internal/inputReplay.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/bakedProgramImpl.h"
 
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/getenv.h"
@@ -35,6 +35,8 @@
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
 
+#include "rigExecFrameRead.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -43,6 +45,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -137,15 +140,16 @@ ComparePoses(const std::string &where, const RigExecRigPose &reference,
                         what, subjectMap.size(), referenceMap.size());
         }
     };
-    compare(reference.jointFramesBase, subject.jointFramesBase,
-            "base joint frame", sameFrame);
-    compare(reference.jointFramesFinal, subject.jointFramesFinal,
-            "final joint frame", sameFrame);
-    compare(reference.jointMatricesFinal, subject.jointMatricesFinal,
-            "joint matrix",
+    compare(ReadFrame(reference).jointFramesBase,
+            ReadFrame(subject).jointFramesBase, "base joint frame", sameFrame);
+    compare(ReadFrame(reference).jointFramesFinal,
+            ReadFrame(subject).jointFramesFinal, "final joint frame",
+            sameFrame);
+    compare(ReadFrame(reference).jointMatricesFinal,
+            ReadFrame(subject).jointMatricesFinal, "joint matrix",
             [](const GfMatrix4d &a, const GfMatrix4d &b) { return a == b; });
-    compare(reference.movedProperties, subject.movedProperties,
-            "moved property",
+    compare(ReadFrame(reference).movedProperties,
+            ReadFrame(subject).movedProperties, "moved property",
             [](const VtValue &a, const VtValue &b) { return a == b; });
 }
 
@@ -224,8 +228,7 @@ TestAnOrdinaryRigHoldsItsRests(const std::string &examplesDir)
     if (poses.empty())
         return;
     CHECK(compiledRigRests > 0);
-    // Providers, not joints: controls seed the same request.
-    CHECK(compiledRigRests >= poses.front().jointFramesBase.size());
+    CHECK(compiledRigRests >= ReadFrame(poses.front()).jointFramesBase.size());
 }
 
 // A time-sampled rest channel. The compiled rig must decline -- asserted on the
@@ -397,12 +400,14 @@ TestAConnectedRestSpaceIsPulledPerFrame(const std::string &examplesDir)
     CHECK(untouched.size() == kFrames.size());
     if (untouched.size() == kFrames.size()) {
         const SdfPath child = kJoint.AppendChild(TfToken("Seg3"));
-        const auto moved = reference[0].jointMatricesFinal.find(child);
-        const auto still = untouched[0].jointMatricesFinal.find(child);
-        CHECK(moved != reference[0].jointMatricesFinal.end());
-        CHECK(still != untouched[0].jointMatricesFinal.end());
-        if (moved != reference[0].jointMatricesFinal.end() &&
-            still != untouched[0].jointMatricesFinal.end()) {
+        const auto moved =
+            ReadFrame(reference[0]).jointMatricesFinal.find(child);
+        const auto still =
+            ReadFrame(untouched[0]).jointMatricesFinal.find(child);
+        CHECK(moved != ReadFrame(reference[0]).jointMatricesFinal.end());
+        CHECK(still != ReadFrame(untouched[0]).jointMatricesFinal.end());
+        if (moved != ReadFrame(reference[0]).jointMatricesFinal.end() &&
+            still != ReadFrame(untouched[0]).jointMatricesFinal.end()) {
             CHECK(moved->second != still->second);
         }
     }
@@ -457,13 +462,16 @@ TestARestSpaceConnectedToAComputedSpaceHasAProducer(
             if (initial.size() < kFrames.size())
                 initial.push_back(actual);
             if (x == 7.0) {
-                const auto changed = actual.jointMatricesFinal.find(kJoint);
+                const auto changed =
+                    ReadFrame(actual).jointMatricesFinal.find(kJoint);
                 const auto unchanged =
-                    initial[frame].jointMatricesFinal.find(kJoint);
-                CHECK(changed != actual.jointMatricesFinal.end() &&
-                      unchanged != initial[frame].jointMatricesFinal.end());
-                if (changed != actual.jointMatricesFinal.end() &&
-                    unchanged != initial[frame].jointMatricesFinal.end())
+                    ReadFrame(initial[frame]).jointMatricesFinal.find(kJoint);
+                CHECK(changed != ReadFrame(actual).jointMatricesFinal.end() &&
+                      unchanged !=
+                          ReadFrame(initial[frame]).jointMatricesFinal.end());
+                if (changed != ReadFrame(actual).jointMatricesFinal.end() &&
+                    unchanged !=
+                        ReadFrame(initial[frame]).jointMatricesFinal.end())
                     CHECK(changed->second != unchanged->second);
             } else if (initial.size() == kFrames.size())
                 ComparePoses("computed rest recovery", initial[frame], actual);
@@ -491,12 +499,13 @@ TestARestSpaceConnectedToAComputedSpaceHasAProducer(
     };
     bool produced = false;
     for (size_t rest = 0; rest < B.steps.size(); ++rest)
-        if (B.steps[rest].kind == RigExecBakedStepKind::RestCompose &&
+        if (RigExecBakedIdentityOf(B, B.steps[rest]).kind ==
+                RigExecBakedOpOriginKind::RestCompose &&
             contains(B.steps[rest].writes, RigExecBakedSlotDomain::Rest,
                      uint32_t(slot->second)))
             for (size_t sourceOp = 0; sourceOp < B.steps.size(); ++sourceOp)
-                if (B.steps[sourceOp].kind ==
-                    RigExecBakedStepKind::SpaceExpression)
+                if (RigExecBakedIdentityOf(B, B.steps[sourceOp]).kind ==
+                    RigExecBakedOpOriginKind::SpaceExpression)
                     for (const auto &write : B.steps[sourceOp].writes)
                         if (write.domain == RigExecBakedSlotDomain::SpaceValue)
                             for (uint32_t value = write.begin;
@@ -571,9 +580,9 @@ TestARestThatMovesAloneStillRecomposes(const std::string &examplesDir)
           std::make_pair(3.0, 6.0), std::make_pair(1.0, 1.0)}) {
         const RigExecRigPose pose = rig.Evaluate(UsdTimeCode(frame));
         CHECK(pose.valid);
-        const auto found = pose.jointFramesFinal.find(childPath);
-        CHECK(found != pose.jointFramesFinal.end());
-        if (found != pose.jointFramesFinal.end()) {
+        const auto found = ReadFrame(pose).jointFramesFinal.find(childPath);
+        CHECK(found != ReadFrame(pose).jointFramesFinal.end());
+        if (found != ReadFrame(pose).jointFramesFinal.end()) {
             const double origin = found->second.Origin()[0];
             CHECK(GfIsClose(origin, x, 1e-9));
             if (!GfIsClose(origin, x, 1e-9)) {
@@ -637,8 +646,8 @@ TestAPropertyChainOnARestRefusesTheCompiledRigPath(
     if (reference.size() == subject.size()) {
         for (size_t i = 0; i < subject.size(); ++i) {
             CHECK(reference[i].valid && subject[i].valid);
-            CHECK(reference[i].jointMatricesFinal ==
-                  subject[i].jointMatricesFinal);
+            CHECK(ReadFrame(reference[i]).jointMatricesFinal ==
+                  ReadFrame(subject[i]).jointMatricesFinal);
         }
     }
     // The same own revision must win on a connected head, without changing
@@ -700,7 +709,8 @@ TestAPropertyChainOnARestRefusesTheCompiledRigPath(
                 authored.Evaluate(UsdTimeCode(kFrames[frame]));
             const auto actual = rig.Evaluate(UsdTimeCode(kFrames[frame]));
             CHECK(expected.valid && actual.valid);
-            CHECK(expected.jointMatricesFinal == actual.jointMatricesFinal);
+            CHECK(ReadFrame(expected).jointMatricesFinal ==
+                  ReadFrame(actual).jointMatricesFinal);
             CHECK(rig.GetCompiledRigSignature() == digest);
             GfMatrix4d unchanged(1.0);
             CHECK(driver.Get(&unchanged));
@@ -708,11 +718,11 @@ TestAPropertyChainOnARestRefusesTheCompiledRigPath(
             if (initial.size() < kFrames.size())
                 initial.push_back(actual);
             else if (x == 7.0)
-                CHECK(actual.jointMatricesFinal !=
-                      initial[frame].jointMatricesFinal);
+                CHECK(ReadFrame(actual).jointMatricesFinal !=
+                      ReadFrame(initial[frame]).jointMatricesFinal);
             else if (x == 3.0)
-                CHECK(actual.jointMatricesFinal ==
-                      initial[frame].jointMatricesFinal);
+                CHECK(ReadFrame(actual).jointMatricesFinal ==
+                      ReadFrame(initial[frame]).jointMatricesFinal);
         }
     }
 }
@@ -819,13 +829,12 @@ TestAnOverrideElsewhereLeavesTheRestsAlone(const std::string &examplesDir)
                               TfToken(), TfToken("avars:rz"), VtValue(12.0)}});
     const RigExecRigPose dragged = rig.Evaluate(UsdTimeCode(kFrames[1]));
     CHECK(dragged.valid);
-    // The rests are unmoved, so the base frames are unmoved where no pose
-    // reached them, and the drag still did something.
-    CHECK(dragged.jointFramesFinal.size() == before.jointFramesFinal.size());
+    CHECK(ReadFrame(dragged).jointFramesFinal.size() ==
+          ReadFrame(before).jointFramesFinal.size());
     bool moved = false;
-    for (const auto &[path, frame] : dragged.jointFramesFinal) {
-        const auto found = before.jointFramesFinal.find(path);
-        if (found == before.jointFramesFinal.end() ||
+    for (const auto &[path, frame] : ReadFrame(dragged).jointFramesFinal) {
+        const auto found = ReadFrame(before).jointFramesFinal.find(path);
+        if (found == ReadFrame(before).jointFramesFinal.end() ||
             found->second.points != frame.points) {
             moved = true;
         }
@@ -1014,12 +1023,11 @@ CheckARestValueEditAfterCompile(const std::string &examplesDir,
     }
     CHECK(rig.GetCompiledRigSignature() == digest);
 
-    // And the edit moved the rig, or both halves could agree on the pose
-    // the compiled rig had before it.
     bool moved = false;
-    for (const auto &[path, matrix] : oracleReference[0].jointMatricesFinal) {
-        const auto found = before[0].jointMatricesFinal.find(path);
-        if (found == before[0].jointMatricesFinal.end() ||
+    for (const auto &[path, matrix] :
+         ReadFrame(oracleReference[0]).jointMatricesFinal) {
+        const auto found = ReadFrame(before[0]).jointMatricesFinal.find(path);
+        if (found == ReadFrame(before[0]).jointMatricesFinal.end() ||
             found->second != matrix) {
             moved = true;
         }
@@ -1099,9 +1107,10 @@ CheckARestValueEditUnderTheParityCheck(const std::string &examplesDir,
     CHECK(rig.GetCompiledRigRestFrameCount() == compiledRigRests);
 
     bool moved = false;
-    for (const auto &[path, matrix] : reference[0].jointMatricesFinal) {
-        const auto found = before[0].jointMatricesFinal.find(path);
-        if (found == before[0].jointMatricesFinal.end() ||
+    for (const auto &[path, matrix] :
+         ReadFrame(reference[0]).jointMatricesFinal) {
+        const auto found = ReadFrame(before[0]).jointMatricesFinal.find(path);
+        if (found == ReadFrame(before[0]).jointMatricesFinal.end() ||
             found->second != matrix) {
             moved = true;
         }

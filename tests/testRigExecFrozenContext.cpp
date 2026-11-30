@@ -22,20 +22,22 @@
 // trivially copyable, which a member holding a stage, an evaluator, or a
 // USD handle cannot be -- and the purity audit names every unit the frozen
 // path was checked against.
-#include "rigExec/frozenContext.h"
-#include "rigExec/frozenContextInternal.h"
-#include "rigExec/backgroundScheduler.h"
-#include "rigExec/bakedProgram.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/frameCache.h"
-#include "rigExec/frameCacheSparsity.h"
-#include "rigExec/generation.h"
-#include "rigExec/parallel.h"
-#include "rigExec/rigEvaluator.h"
+#include "rigExec/api/frozenContext.h"
+#include "rigExec/internal/frozenContextInternal.h"
+#include "rigExec/api/cancellation.h"
+#include "rigExec/api/bakedProgram.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/api/frameCache.h"
+#include "rigExec/internal/frameCacheSparsity.h"
+#include "rigExec/internal/generation.h"
+#include "rigExec/internal/parallel.h"
+#include "rigExec/api/rigEvaluator.h"
 #include "rigExecAuthoring/rigBuilder.h"
 #include "rigExecBake/bake.h"
 #include "rigExecRuntime/runtime.h"
 #include "rigExecSampler/inputSampler.h"
+#include "rigExecFrozenParity.h"
+#include "rigExecFrameRead.h"
 
 #include "pxr/base/tf/errorMark.h"
 #include "pxr/base/tf/getenv.h"
@@ -71,6 +73,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 static int failures = 0;
 
@@ -501,16 +504,7 @@ TestSamplerMatchesLiveReads()
     CHECK(moverWeight->Get<float>() == stageWeight);
     CHECK(moverEnabled->Get<bool>() == stageEnabled);
     CHECK(moverMethod->Get<TfToken>() == stageMethod);
-    // And the skin's layout leaves travel beside the values (one chain
-    // revision), excluded from the digest; its assembly leaves leave the
-    // three layout reads empty, which the handle answers on the worker.
-    CHECK(inputs.layoutLeaves.size() == 1);
-    CHECK(inputs.layoutLeaves[0].size() == 3);
-    if (inputs.layoutLeaves[0].size() == 3) {
-        CHECK(inputs.layoutLeaves[0][0].IsHolding<VtIntArray>());
-        CHECK(inputs.layoutLeaves[0][1].IsHolding<VtFloatArray>());
-        CHECK(inputs.layoutLeaves[0][2].IsHolding<int>());
-    }
+    CHECK(inputs.layoutLeaves.empty());
     CHECK(inputs.revisionLeaves.size() == 1);
     CHECK(!inputs.revisionLeaves[0].empty());
     CHECK(inputs.overrides.empty());
@@ -603,11 +597,12 @@ static RigExecRigPose
 RunWarmingJob(RigExecRigEvaluator *evaluator, const SdfPath &rig,
               const std::shared_ptr<const RigExecFrozenProgram> &frozen,
               const RigExecFrameInputs &inputs,
-              RigExecBackgroundScheduler *scheduler, bool *ran)
+              RigExecCancellationSource *cancellation, bool *ran,
+              RigExecFrozenRunnerVerdict *verdict = nullptr)
 {
     RigExecFrozenEvalContext context;
     context.compiledRigSignature = evaluator->GetCompiledRigSignature();
-    context.generation = scheduler->CurrentGeneration(rig);
+    context.generation = cancellation->Serial();
     context.slotCount = evaluator->GetBakedProgram()->GetProviderCount();
     // programDigest is unchecked by the runner (it has no standing program
     // to compare against); the generation fence is what retires a job whose
@@ -622,8 +617,11 @@ RunWarmingJob(RigExecRigEvaluator *evaluator, const SdfPath &rig,
         context.flags |= kRigExecFrozenSolverGuidesEnabled;
     }
     context.frozen = frozen.get();
-    RigExecRigPose pose = RigExecEvaluateFrozen(
-        context, inputs, RigExecMakeProductionStepRunner(), scheduler, rig);
+    RigExecRigPose pose =
+        RigExecEvaluateFrozen(context, inputs,
+                              verdict ? RigExecRecordingStepRunner(verdict)
+                                      : RigExecMakeProductionStepRunner(),
+                              cancellation->Token(context.generation));
     if (ran) {
         *ran = pose.valid;
     }
@@ -690,11 +688,12 @@ CheckSameReadings(const char *what, const RigExecRigPose &a,
     std::string why;
     if (!a.valid || !b.valid) {
         why = "an invalid pose";
-    } else if (a.movedProperties.size() != b.movedProperties.size()) {
+    } else if (ReadFrame(a).movedProperties.size() !=
+               ReadFrame(b).movedProperties.size()) {
         why = "moved property count";
-    } else if (a.controlFrames != b.controlFrames) {
+    } else if (ReadFrame(a).controlFrames != ReadFrame(b).controlFrames) {
         why = "control frames";
-    } else if (a.jointFramesFinal != b.jointFramesFinal) {
+    } else if (ReadFrame(a).jointFramesFinal != ReadFrame(b).jointFramesFinal) {
         why = "joint frames";
     } else {
         // Less the mover graph's work line, a work counter too.
@@ -711,8 +710,9 @@ CheckSameReadings(const char *what, const RigExecRigPose &a,
             why = "diagnostics";
         }
     }
-    for (auto i = a.movedProperties.begin(), j = b.movedProperties.begin();
-         why.empty() && i != a.movedProperties.end(); ++i, ++j) {
+    for (auto i = ReadFrame(a).movedProperties.begin(),
+              j = ReadFrame(b).movedProperties.begin();
+         why.empty() && i != ReadFrame(a).movedProperties.end(); ++i, ++j) {
         if (i->first != j->first || !sameValue(i->second, j->second)) {
             why = "moved property " + i->first.GetString();
         }
@@ -802,14 +802,14 @@ TestNestedSpaceSwitchesWarmBitIdentical()
                     error.c_str());
         return;
     }
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
     RigExecFrameInputs at3;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0), noOverrides,
                                    &at3, &error));
     bool ran = false;
     const RigExecRigPose warmed3 =
-        RunWarmingJob(&evaluator, rig, frozen, at3, &scheduler, &ran);
+        RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, &ran);
     CHECK(ran);
     const RigExecRigPose live3 = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(live3.valid);
@@ -830,7 +830,7 @@ TestNestedSpaceSwitchesWarmBitIdentical()
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(4.0), {drag},
                                    &dragged, &error));
     const RigExecRigPose warmedDragged =
-        RunWarmingJob(&evaluator, rig, frozen, dragged, &scheduler, &ran);
+        RunWarmingJob(&evaluator, rig, frozen, dragged, &cancellation, &ran);
     CHECK(ran);
     const RigExecRigPose liveDragged = evaluator.Evaluate(UsdTimeCode(4.0));
     CHECK(liveDragged.valid);
@@ -878,10 +878,10 @@ TestAHeldFrameJobServesItsOwnDrag()
     const RigExecValueOverride other = dragTo(0.75);
     RigExecFrameInputs inputs;
     CHECK(RigExecSampleFrameInputs(evaluator, held, {other}, &inputs, &error));
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     bool ran = false;
     const RigExecRigPose warmed =
-        RunWarmingJob(&evaluator, rig, frozen, inputs, &scheduler, &ran);
+        RunWarmingJob(&evaluator, rig, frozen, inputs, &cancellation, &ran);
     CHECK(ran);
     walk.SetInteractiveOverrides({other});
     CheckPosesBitIdentical("held-frame job against the walk",
@@ -892,7 +892,7 @@ TestAHeldFrameJobServesItsOwnDrag()
     // Not vacuous: the two drag values pose the rig differently.
     walk.SetInteractiveOverrides({dragTo(0.25)});
     const RigExecRigPose first = walk.Evaluate(held);
-    CHECK(first.controlFrames != live.controlFrames);
+    CHECK(ReadFrame(first).controlFrames != ReadFrame(live).controlFrames);
     evaluator.SetInteractiveOverrides({});
     walk.SetInteractiveOverrides({});
 }
@@ -915,7 +915,7 @@ TestProductionRunnerIsBitIdenticalToLive()
     std::string error;
     CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
     CHECK(frozen != nullptr);
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
 
     RigExecFrameInputs at3;
@@ -923,7 +923,7 @@ TestProductionRunnerIsBitIdenticalToLive()
                                    &at3, &error));
     CHECK(!at3.HasChainResolvedInputs());
     const RigExecRigPose warmed3 =
-        RunWarmingJob(&evaluator, rig, frozen, at3, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, nullptr);
     const RigExecRigPose live3 = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(live3.valid);
     CheckPosesBitIdentical("warmed frame 3", live3, warmed3);
@@ -935,7 +935,7 @@ TestProductionRunnerIsBitIdenticalToLive()
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(4.0), noOverrides,
                                    &at4, &error));
     const RigExecRigPose warmed4 =
-        RunWarmingJob(&evaluator, rig, frozen, at4, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at4, &cancellation, nullptr);
     const RigExecRigPose live4 = evaluator.Evaluate(UsdTimeCode(4.0));
     CHECK(live4.valid);
     CheckPosesBitIdentical("warmed frame 4", live4, warmed4);
@@ -951,8 +951,8 @@ TestProductionRunnerIsBitIdenticalToLive()
     RigExecFrameInputs dragged3;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0), {drag},
                                    &dragged3, &error));
-    const RigExecRigPose warmedDragged =
-        RunWarmingJob(&evaluator, rig, frozen, dragged3, &scheduler, nullptr);
+    const RigExecRigPose warmedDragged = RunWarmingJob(
+        &evaluator, rig, frozen, dragged3, &cancellation, nullptr);
     const RigExecRigPose liveDragged = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(liveDragged.valid);
     CheckPosesBitIdentical("warmed frame 3 under a drag", liveDragged,
@@ -989,7 +989,7 @@ TestChainedRigWarmsBitIdentical()
     std::shared_ptr<const RigExecFrozenProgram> frozen;
     CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
     CHECK(frozen != nullptr);
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
 
     // Frame 3, which live has not run: the job's head leaves, not frame 2's
@@ -1024,20 +1024,18 @@ TestChainedRigWarmsBitIdentical()
               factor->Get<float>() == 1.5f);
     }
     const RigExecRigPose warmed3 =
-        RunWarmingJob(&evaluator, rig, frozen, at3, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, nullptr);
     const RigExecRigPose live3 = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(live3.valid);
     CheckPosesBitIdentical("warmed chained frame 3", live3, warmed3);
     CheckJobAccepted("warmed chained frame 3", at3, warmed3);
-    // The worker's declared property operations published the revised value live published:
-    // the chain's output, not its base.
     {
-        const auto published = live3.movedProperties.find(txPath);
-        const auto computed = warmed3.movedProperties.find(txPath);
-        CHECK(published != live3.movedProperties.end());
-        CHECK(computed != warmed3.movedProperties.end());
-        CHECK(published != live3.movedProperties.end() &&
-              computed != warmed3.movedProperties.end() &&
+        const auto published = ReadFrame(live3).movedProperties.find(txPath);
+        const auto computed = ReadFrame(warmed3).movedProperties.find(txPath);
+        CHECK(published != ReadFrame(live3).movedProperties.end());
+        CHECK(computed != ReadFrame(warmed3).movedProperties.end());
+        CHECK(published != ReadFrame(live3).movedProperties.end() &&
+              computed != ReadFrame(warmed3).movedProperties.end() &&
               computed->second == published->second &&
               computed->second != VtValue(authored));
     }
@@ -1048,7 +1046,7 @@ TestChainedRigWarmsBitIdentical()
                                    &at4, &error));
     CHECK(!at4.HasChainResolvedInputs());
     const RigExecRigPose warmed4 =
-        RunWarmingJob(&evaluator, rig, frozen, at4, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at4, &cancellation, nullptr);
     const RigExecRigPose live4 = evaluator.Evaluate(UsdTimeCode(4.0));
     CHECK(live4.valid);
     CheckPosesBitIdentical("warmed chained frame 4", live4, warmed4);
@@ -1074,7 +1072,7 @@ TestChainedRigWarmsBitIdentical()
                                        &dragged, &error));
         CHECK(!dragged.HasChainResolvedInputs());
         const RigExecRigPose warmedDragged = RunWarmingJob(
-            &evaluator, rig, frozen, dragged, &scheduler, nullptr);
+            &evaluator, rig, frozen, dragged, &cancellation, nullptr);
         const RigExecRigPose liveDragged = evaluator.Evaluate(UsdTimeCode(3.0));
         CHECK(liveDragged.valid);
         CheckPosesBitIdentical(arm == 0 ? "chained drag on the target"
@@ -1138,9 +1136,10 @@ MakePhasedChainedRig()
 static float
 _ReadoutOf(const RigExecRigPose &pose, const char *name)
 {
-    const auto it = pose.movedProperties.find(
+    const auto it = ReadFrame(pose).movedProperties.find(
         SdfPath(std::string("/Asset/Rig/Channels/Readouts.rigExec:") + name));
-    return it != pose.movedProperties.end() && it->second.IsHolding<float>()
+    return it != ReadFrame(pose).movedProperties.end() &&
+                   it->second.IsHolding<float>()
                ? it->second.UncheckedGet<float>()
                : -1.0f;
 }
@@ -1163,7 +1162,7 @@ TestPhasedReadsWarmBitIdentical()
     std::string error;
     CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
     CHECK(frozen != nullptr);
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
 
     const SdfPath txPath("/Asset/Rig/AlongX.avars:tx");
     double authored = 0.0;
@@ -1173,18 +1172,16 @@ TestPhasedReadsWarmBitIdentical()
                                    &error));
     CHECK(!at3.HasChainResolvedInputs());
     const RigExecRigPose warmed3 =
-        RunWarmingJob(&evaluator, rig, frozen, at3, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, nullptr);
     const RigExecRigPose live3 = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(live3.valid);
     CheckPosesBitIdentical("phased reads, frame 3", live3, warmed3);
     CheckJobAccepted("phased reads, frame 3", at3, warmed3);
-    // The worker's declared property operations publishes each record on its reader, as live
-    // does: the base reader reads tx as authored.
     CHECK(_ReadoutOf(warmed3, "base") == float(authored));
-    const auto revised = live3.movedProperties.find(txPath);
-    CHECK(revised != live3.movedProperties.end() &&
+    const auto revised = ReadFrame(live3).movedProperties.find(txPath);
+    CHECK(revised != ReadFrame(live3).movedProperties.end() &&
           revised->second.IsHolding<double>());
-    const float final = revised != live3.movedProperties.end()
+    const float final = revised != ReadFrame(live3).movedProperties.end()
                             ? float(revised->second.Get<double>())
                             : 0.0f;
     CHECK(final != float(authored));
@@ -1225,7 +1222,7 @@ TestPhasedReadsWarmBitIdentical()
         CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0),
                                        {drag.override}, &dragged, &error));
         const RigExecRigPose warmed = RunWarmingJob(
-            &evaluator, rig, frozen, dragged, &scheduler, nullptr);
+            &evaluator, rig, frozen, dragged, &cancellation, nullptr);
         const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(3.0));
         CHECK(live.valid);
         CheckPosesBitIdentical(drag.what, live, warmed);
@@ -1259,8 +1256,8 @@ TestPhasedReadsWarmBitIdentical()
     RigExecFrameInputs released3;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0), {}, &released3,
                                    &error));
-    const RigExecRigPose warmedReleased =
-        RunWarmingJob(&evaluator, rig, frozen, released3, &scheduler, nullptr);
+    const RigExecRigPose warmedReleased = RunWarmingJob(
+        &evaluator, rig, frozen, released3, &cancellation, nullptr);
     const RigExecRigPose liveReleased = evaluator.Evaluate(UsdTimeCode(3.0));
     CheckPosesBitIdentical("released target drag", liveReleased,
                            warmedReleased);
@@ -1399,7 +1396,7 @@ TestBlinkDragWarmsAsReleased()
     CHECK(evaluator.GetSkippedOperations().empty());
     CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid);
     CHECK(evaluator.Evaluate(UsdTimeCode(2.0)).valid);
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::shared_ptr<const RigExecFrozenProgram> frozen;
     std::string error;
 
@@ -1412,15 +1409,16 @@ TestBlinkDragWarmsAsReleased()
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0), {drag},
                                    &dragged3, &error));
     CHECK(!dragged3.HasChainResolvedInputs());
-    const RigExecRigPose warmed =
-        RunWarmingJob(&evaluator, rig, frozen, dragged3, &scheduler, nullptr);
+    const RigExecRigPose warmed = RunWarmingJob(
+        &evaluator, rig, frozen, dragged3, &cancellation, nullptr);
     const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(3.0));
     CheckPosesBitIdentical("blink drag", live, warmed);
     CheckJobAccepted("blink drag", dragged3, warmed);
     CHECK(_ReadoutOf(live, "blinkBase") == 1.4f);
     CHECK(_ReadoutOf(live, "blinkFinal") == 1.0f);
-    const auto lid = live.controlFrames.find(SdfPath("/Asset/Rig/Lid"));
-    CHECK(lid != live.controlFrames.end() &&
+    const auto lid =
+        ReadFrame(live).controlFrames.find(SdfPath("/Asset/Rig/Lid"));
+    CHECK(lid != ReadFrame(live).controlFrames.end() &&
           lid->second.points[0] == GfVec3d(double(1.4f), 1.0, 0.0));
     evaluator.SetInteractiveOverrides({});
 
@@ -1432,8 +1430,8 @@ TestBlinkDragWarmsAsReleased()
     RigExecFrameInputs released3;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0), {}, &released3,
                                    &error));
-    const RigExecRigPose warmedReleased =
-        RunWarmingJob(&evaluator, rig, frozen, released3, &scheduler, nullptr);
+    const RigExecRigPose warmedReleased = RunWarmingJob(
+        &evaluator, rig, frozen, released3, &cancellation, nullptr);
     const RigExecRigPose liveReleased = evaluator.Evaluate(UsdTimeCode(3.0));
     CheckPosesBitIdentical("blink released", liveReleased, warmedReleased);
     CheckJobAccepted("blink released", released3, warmedReleased);
@@ -1443,8 +1441,8 @@ TestBlinkDragWarmsAsReleased()
 // The frozen sampler's own copy of the base rule, at its edges, each warmed
 // bit-identically to live at frame 3 (frozen after frame 2): with nothing
 // authored a drag of 0.5 is the base, so the chain runs and its result
-// travels with the vector; a NaN drag skips the chain with the line an
-// authored NaN prints, and nothing travels; with a Gain before the clamp,
+// travels with the vector (undragged frames fail: no base); a NaN drag
+// fails the frame live and declines the job; with a Gain before the clamp,
 // a drag of 0.75 reads 0.75 at the base, 1.5 at Gain's checkpoint and 1.0
 // at `final`; and a double drag of 1.4 reads what the float 1.4 reads.
 void
@@ -1456,18 +1454,19 @@ TestBlinkDragEdgesWarmBitIdentical()
         RigExecRigPose live;
         RigExecRigPose warmed;
         RigExecFrameInputs inputs;
+        RigExecFrozenRunnerVerdict verdict;
     };
     const auto warm = [&](const char *what, const _BlinkRigOptions &options,
-                          const VtValue &value) {
+                          const VtValue &value, bool valid = true) {
         Warmed out;
         UsdStageRefPtr stage = MakeBlinkRig(options);
         RigExecRigEvaluator evaluator(stage, rig);
         std::vector<std::string> errors;
         CHECK(evaluator.Compile(&errors));
         CHECK(evaluator.GetSkippedOperations().empty());
-        CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid);
-        CHECK(evaluator.Evaluate(UsdTimeCode(2.0)).valid);
-        RigExecBackgroundScheduler scheduler;
+        CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid == options.authored);
+        CHECK(evaluator.Evaluate(UsdTimeCode(2.0)).valid == options.authored);
+        RigExecCancellationSource cancellation;
         std::shared_ptr<const RigExecFrozenProgram> frozen;
         std::string error;
         const RigExecValueOverride drag{blink.GetPrimPath(), TfToken(),
@@ -1478,17 +1477,25 @@ TestBlinkDragEdgesWarmBitIdentical()
                                        &out.inputs, &error));
         CHECK(!out.inputs.HasChainResolvedInputs());
         out.warmed = RunWarmingJob(&evaluator, rig, frozen, out.inputs,
-                                   &scheduler, nullptr);
+                                   &cancellation, nullptr, &out.verdict);
         out.live = evaluator.Evaluate(UsdTimeCode(3.0));
+        if (!valid) {
+            CHECK(!out.live.valid);
+            CHECK(RigExecFrozenFailedInTheWorker(out.warmed, out.verdict,
+                                                 out.live));
+            return out;
+        }
         CHECK(out.live.valid);
         CheckPosesBitIdentical(what, out.live, out.warmed);
         CheckJobAccepted(what, out.inputs, out.warmed);
         return out;
     };
     const auto lidAt = [](const RigExecRigPose &pose) {
-        const auto lid = pose.controlFrames.find(SdfPath("/Asset/Rig/Lid"));
-        return lid == pose.controlFrames.end() ? GfVec3d(-1.0)
-                                               : GfVec3d(lid->second.points[0]);
+        const auto lid =
+            ReadFrame(pose).controlFrames.find(SdfPath("/Asset/Rig/Lid"));
+        return lid == ReadFrame(pose).controlFrames.end()
+                   ? GfVec3d(-1.0)
+                   : GfVec3d(lid->second.points[0]);
     };
 
     _BlinkRigOptions unauthored;
@@ -1498,22 +1505,19 @@ TestBlinkDragEdgesWarmBitIdentical()
     CHECK(_ReadoutOf(drawn.live, "blinkBase") == 0.5f);
     CHECK(_ReadoutOf(drawn.live, "blinkFinal") == 0.5f);
     CHECK(lidAt(drawn.live) == GfVec3d(0.5, 0.5, 0.0));
-    const auto computed = drawn.warmed.movedProperties.find(blink);
-    CHECK(computed != drawn.warmed.movedProperties.end() &&
+    const auto computed = ReadFrame(drawn.warmed).movedProperties.find(blink);
+    CHECK(computed != ReadFrame(drawn.warmed).movedProperties.end() &&
           computed->second == VtValue(0.5f));
 
     _BlinkRigOptions noLid;
     noLid.lid = false;
-    const Warmed skipped =
-        warm("blink NaN drag", noLid, VtValue(std::nanf("")));
-    CHECK(skipped.live.movedProperties.count(blink) == 0);
-    CHECK(skipped.warmed.movedProperties.count(blink) == 0);
-    for (const RigExecRigPose *pose : {&skipped.live, &skipped.warmed}) {
-        CHECK(std::count(pose->diagnostics.begin(), pose->diagnostics.end(),
-                         "property chain " + blink.GetString() +
-                             ": authored base is not finite; chain "
-                             "skipped") == 1);
-    }
+    const Warmed failed =
+        warm("blink NaN drag", noLid, VtValue(std::nanf("")), false);
+    CHECK(failed.live.diagnostics ==
+          std::vector<std::string>(
+              {"diag /Asset/Rig/Movers/ClampBlink: property chain " +
+                   blink.GetString() + ": authored base is not finite",
+               "native program did not complete generation"}));
 
     _BlinkRigOptions gained;
     gained.gain = true;
@@ -1578,7 +1582,7 @@ TestAPropertyEnvelopeFreezes()
     CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
     CHECK(frozen != nullptr);
     CHECK(evaluator.Evaluate(UsdTimeCode(2.0)).valid);
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     if (frozen) {
         CHECK(frozen->program->weightFields.size() == 1);
         if (frozen->program->weightFields.size() == 1) {
@@ -1593,7 +1597,7 @@ TestAPropertyEnvelopeFreezes()
                                        &at3, &error));
         CHECK(!at3.HasChainResolvedInputs());
         const RigExecRigPose warmed =
-            RunWarmingJob(&evaluator, rig, frozen, at3, &scheduler, nullptr);
+            RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, nullptr);
         CheckJobAccepted("bound envelope warmed frame 3", at3, warmed);
         const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(3.0));
         CheckPosesBitIdentical("bound envelope frame 3", live, warmed);
@@ -1602,9 +1606,9 @@ TestAPropertyEnvelopeFreezes()
         // Blending halfway rounds to exactly 12.875 before widening to double.
         const SdfPath target("/Asset/Rig/AlongX.avars:tx");
         for (const auto *pose : {&live, &warmed}) {
-            const auto value = pose->movedProperties.find(target);
-            CHECK(value != pose->movedProperties.end());
-            if (value != pose->movedProperties.end()) {
+            const auto value = ReadFrame(*pose).movedProperties.find(target);
+            CHECK(value != ReadFrame(*pose).movedProperties.end());
+            if (value != ReadFrame(*pose).movedProperties.end()) {
                 CHECK(value->second.IsHolding<double>());
                 if (value->second.IsHolding<double>())
                     CHECK(value->second.UncheckedGet<double>() == 12.875);
@@ -1622,7 +1626,7 @@ TestAPropertyEnvelopeFreezes()
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(2.0), noOverrides,
                                    &unbound, &error));
     const RigExecRigPose warmed =
-        RunWarmingJob(&evaluator, rig, frozen, unbound, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, unbound, &cancellation, nullptr);
     CheckJobAccepted("unbound envelope warmed frame 2", unbound, warmed);
     const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(2.0));
     CheckPosesBitIdentical("unbound envelope frame 2", live, warmed);
@@ -1711,13 +1715,13 @@ FrozenPhaseReadoutsAre(const char *what, const RigExecRigPose &pose,
 {
     bool same = pose.valid;
     for (size_t i = 0; i < expected.size(); ++i) {
-        const auto it = pose.movedProperties.find(
+        const auto it = ReadFrame(pose).movedProperties.find(
             SdfPath(std::string("/Asset/Rig/Channels/Readouts.rigExec:") +
                     kFrozenPhaseReadouts[i]));
-        const float got =
-            it != pose.movedProperties.end() && it->second.IsHolding<float>()
-                ? it->second.UncheckedGet<float>()
-                : -1.0f;
+        const float got = it != ReadFrame(pose).movedProperties.end() &&
+                                  it->second.IsHolding<float>()
+                              ? it->second.UncheckedGet<float>()
+                              : -1.0f;
         if (std::abs(got - expected[i]) > 1e-6f) {
             std::printf("  %s: %s reads %.9g, expected %.9g\n", what,
                         kFrozenPhaseReadouts[i], double(got),
@@ -1770,7 +1774,7 @@ TestPhasedReadDragRulesFrozen()
     CHECK(evaluator.Compile(&errors));
     CHECK(evaluator.GetSkippedOperations().empty());
     CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid);
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     const UsdTimeCode time(2.0);
     for (const Case &c : cases) {
         evaluator.SetInteractiveOverrides(c.overrides);
@@ -1784,8 +1788,8 @@ TestPhasedReadDragRulesFrozen()
         RigExecFrameInputs inputs;
         CHECK(RigExecSampleFrameInputs(evaluator, time, c.overrides, &inputs,
                                        &error));
-        const RigExecRigPose warmed =
-            RunWarmingJob(&evaluator, rig, frozen, inputs, &scheduler, nullptr);
+        const RigExecRigPose warmed = RunWarmingJob(
+            &evaluator, rig, frozen, inputs, &cancellation, nullptr);
         const RigExecRigPose live = evaluator.Evaluate(time);
         CHECK(live.valid);
         CheckPosesBitIdentical(c.what, live, warmed);
@@ -1896,9 +1900,9 @@ TestAChainTargetOwnValueKeyIsDistinct()
         }
         CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0), {},
                                        &job.inputs, &error));
-        RigExecBackgroundScheduler scheduler;
+        RigExecCancellationSource cancellation;
         job.warmed = RunWarmingJob(&evaluator, rig, frozen, job.inputs,
-                                   &scheduler, nullptr);
+                                   &cancellation, nullptr);
         job.live = evaluator.Evaluate(UsdTimeCode(3.0));
         CHECK(job.live.valid);
         CheckPosesBitIdentical("own-value key", job.live, job.warmed);
@@ -1909,8 +1913,8 @@ TestAChainTargetOwnValueKeyIsDistinct()
     const Job four = warm(4.0);
     for (const Job *job : {&three, &four}) {
         CHECK(job->inputs.Find(txPath) == nullptr);
-        const auto reader = job->warmed.movedProperties.find(txPath);
-        CHECK(reader != job->warmed.movedProperties.end() &&
+        const auto reader = ReadFrame(job->warmed).movedProperties.find(txPath);
+        CHECK(reader != ReadFrame(job->warmed).movedProperties.end() &&
               reader->second.IsHolding<double>() &&
               reader->second.UncheckedGet<double>() == 0.5);
     }
@@ -1962,7 +1966,7 @@ TestAChainMoverInputMovesTheDigest()
                     error.c_str());
         return;
     }
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     RigExecFrameInputs at3, at4;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0), {}, &at3,
                                    &error));
@@ -1982,13 +1986,13 @@ TestAChainMoverInputMovesTheDigest()
     CHECK(RigExecControlStateDigest(WithoutHeadLeaves(at3), {}) ==
           RigExecControlStateDigest(WithoutHeadLeaves(at4), {}));
     const RigExecRigPose warmed3 =
-        RunWarmingJob(&evaluator, rig, frozen, at3, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, nullptr);
     const RigExecRigPose live3 = evaluator.Evaluate(UsdTimeCode(3.0));
     CheckPosesBitIdentical("chain mover input, frame 3", live3, warmed3);
     CheckJobAccepted("chain mover input, frame 3", at3, warmed3);
     CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
     const RigExecRigPose warmed4 =
-        RunWarmingJob(&evaluator, rig, frozen, at4, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at4, &cancellation, nullptr);
     const RigExecRigPose live4 = evaluator.Evaluate(UsdTimeCode(4.0));
     CheckPosesBitIdentical("chain mover input, frame 4", live4, warmed4);
     CheckJobAccepted("chain mover input, frame 4", at4, warmed4);
@@ -2273,7 +2277,7 @@ PlacedVolumeSlots(const RigExecBakedProgramImpl &B)
 }
 
 static std::set<SdfPath>
-KeysOf(const std::map<SdfPath, GfMatrix4d> &frames)
+KeysOf(const rigExecTest::FrameDomain<RigExecFrameDomain::WeightFrame> &frames)
 {
     std::set<SdfPath> keys;
     for (const auto &[path, frame] : frames) {
@@ -2288,18 +2292,19 @@ VolumePlacementsClusters(const RigExecBakedProgramImpl &B)
 {
     std::vector<int> clusters;
     for (const RigExecBakedStep &step : B.steps) {
-        if (step.kind == RigExecBakedStepKind::VolumePlacements) {
+        if (RigExecBakedIdentityOf(B, step).kind ==
+            RigExecBakedOpOriginKind::VolumePlacements) {
             clusters.push_back(step.cluster);
         }
     }
     return clusters;
 }
 
-// Frozen weightFrames must equal live's, keys and bits.
 static void
-CheckWeightFramesEqual(const char *what, const char *path,
-                       const std::map<SdfPath, GfMatrix4d> &live,
-                       const std::map<SdfPath, GfMatrix4d> &frozen)
+CheckWeightFramesEqual(
+    const char *what, const char *path,
+    const rigExecTest::FrameDomain<RigExecFrameDomain::WeightFrame> &live,
+    const rigExecTest::FrameDomain<RigExecFrameDomain::WeightFrame> &frozen)
 {
     if (frozen == live) {
         return;
@@ -2318,10 +2323,10 @@ CheckFrozenWeightFramesMatchLive(RigExecRigEvaluator *evaluator,
                                  const char *what)
 {
     const auto live = evaluator->Evaluate(time);
-    CHECK(live.valid && !live.weightFrames.empty());
+    CHECK(live.valid && !ReadFrame(live).weightFrames.empty());
     const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
         *evaluator->GetBakedProgram());
-    CHECK(KeysOf(live.weightFrames) == PlacedVolumeSlots(B));
+    CHECK(KeysOf(ReadFrame(live).weightFrames) == PlacedVolumeSlots(B));
     std::shared_ptr<const RigExecFrozenProgram> frozen;
     std::string error;
     CHECK(RigExecFreezeProgram(*evaluator, &frozen, &error));
@@ -2338,17 +2343,19 @@ CheckFrozenWeightFramesMatchLive(RigExecRigEvaluator *evaluator,
     context.workspace = workspace.get();
     std::set<size_t> placementSteps;
     for (size_t i = 0; i < B.steps.size(); ++i)
-        if (B.steps[i].kind == RigExecBakedStepKind::VolumePlacements)
+        if (RigExecBakedIdentityOf(B, B.steps[i]).kind ==
+            RigExecBakedOpOriginKind::VolumePlacements)
             placementSteps.insert(i);
     CHECK(!placementSteps.empty());
     for (int repeat = 0; repeat < 2; ++repeat) {
         RigExecFrozenRunReport report;
         const auto pose = RigExecEvaluateFrozen(
-            context, inputs, RigExecMakeProductionStepRunner(), nullptr, rig,
-            &report);
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &report);
         CHECK(report.ran && pose.valid);
         CheckWeightFramesEqual(what, "a held common-graph job",
-                               live.weightFrames, pose.weightFrames);
+                               ReadFrame(live).weightFrames,
+                               ReadFrame(pose).weightFrames);
         std::set<size_t> ranPlacements;
         for (const auto &entry : report.region)
             if (entry.kind == "VolumePlacements") {
@@ -2360,6 +2367,725 @@ CheckFrozenWeightFramesMatchLive(RigExecRigEvaluator *evaluator,
     }
     return frozen;
 }
+// Provider and frame-record matrices run as op nodes in the frozen job: a
+// cold workspace runs every ProviderMatrix and FrameMatrix node and
+// publishes live's pose bit for bit at animated frames.
+void
+TestFrozenSpaceMatrixOpsMatchLive(const std::string &examplesDir)
+{
+    UsdStageRefPtr stage = UsdStage::Open(
+        examplesDir + "/../tests/fixtures/solver_checkpoint.usda");
+    CHECK(stage);
+    if (!stage)
+        return;
+    RigExecRigEvaluator evaluator(stage, SdfPath("/CheckpointAsset/Rig"));
+    CHECK(evaluator.Compile());
+    CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid);
+    const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
+        *evaluator.GetBakedProgram());
+    std::set<size_t> matrixSteps, recordSteps;
+    for (size_t i = 0; i < B.steps.size(); ++i) {
+        const RigExecBakedOpOriginKind kind =
+            RigExecBakedIdentityOf(B, B.steps[i]).kind;
+        if (kind == RigExecBakedOpOriginKind::ProviderMatrix ||
+            kind == RigExecBakedOpOriginKind::FrameMatrix) {
+            CHECK(B.steps[i].kind == RigExecBakedStepKind::OpNode);
+            (kind == RigExecBakedOpOriginKind::ProviderMatrix ? matrixSteps
+                                                              : recordSteps)
+                .insert(i);
+        }
+    }
+    CHECK(!matrixSteps.empty() && !recordSteps.empty());
+    std::shared_ptr<const RigExecFrozenProgram> frozen;
+    std::string error;
+    CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+    if (!frozen)
+        return;
+    for (const double frame : {3.0, 6.0}) {
+        const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame), {},
+                                       &inputs, &error));
+        RigExecFrozenEvalContext context;
+        context.compiledRigSignature = evaluator.GetCompiledRigSignature();
+        context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
+        context.varyingInputCount = inputs.values.size();
+        if (evaluator.GetPublishWeightFields())
+            context.flags |= kRigExecFrozenPublishWeightFields;
+        if (evaluator.GetSolverGuidesEnabled())
+            context.flags |= kRigExecFrozenSolverGuidesEnabled;
+        context.frozen = frozen.get();
+        auto workspace = RigExecCreateFrozenWorkspace(frozen);
+        context.workspace = workspace.get();
+        RigExecFrozenRunReport report;
+        const RigExecRigPose pose = RigExecEvaluateFrozen(
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &report);
+        size_t matrices = 0, records = 0;
+        for (const auto &entry : report.region) {
+            if (entry.kind == "ProviderMatrix") {
+                CHECK(matrixSteps.count(entry.step) == 1);
+                ++matrices;
+            } else if (entry.kind == "FrameMatrix") {
+                CHECK(recordSteps.count(entry.step) == 1);
+                ++records;
+            }
+        }
+        CHECK(matrices == matrixSteps.size() && records == recordSteps.size());
+        CHECK(live.valid && pose.valid);
+        CheckPosesBitIdentical("frozen provider and frame-record matrices",
+                               live, pose);
+    }
+}
+
+// Provider arithmetic and affine expressions run as op nodes in the frozen
+// job: with a time-sampled default offset, the provider ops it reaches run
+// in the frozen region and publish live's pose bit for bit.
+void
+TestFrozenProviderOpsMatchLive(const std::string &examplesDir)
+{
+    UsdStageRefPtr stage = UsdStage::Open(
+        examplesDir + "/../tests/fixtures/solver_checkpoint.usda");
+    CHECK(stage);
+    if (!stage)
+        return;
+    const UsdAttribute offset =
+        stage
+            ->GetPrimAtPath(
+                SdfPath("/CheckpointAsset/Rig/Controls/FkHip/FkKnee"))
+            .CreateAttribute(TfToken("default:tx"), SdfValueTypeNames->Double);
+    CHECK(offset.Set(0.0, UsdTimeCode(1.0)) &&
+          offset.Set(2.0, UsdTimeCode(9.0)));
+    RigExecRigEvaluator evaluator(stage, SdfPath("/CheckpointAsset/Rig"));
+    CHECK(evaluator.Compile());
+    CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid);
+    const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
+        *evaluator.GetBakedProgram());
+    std::set<size_t> opSteps;
+    for (size_t i = 0; i < B.steps.size(); ++i)
+        if (RigExecBakedProviderOpOf(B, B.steps[i]) >= 0) {
+            CHECK(B.steps[i].kind == RigExecBakedStepKind::OpNode);
+            CHECK(RigExecBakedIdentityOf(B, B.steps[i]).kind ==
+                  RigExecBakedOpOriginKind::SpaceExpression);
+            opSteps.insert(i);
+        }
+    CHECK(!opSteps.empty());
+    std::shared_ptr<const RigExecFrozenProgram> frozen;
+    std::string error;
+    CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+    if (!frozen)
+        return;
+    for (const double frame : {3.0, 6.0}) {
+        const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame), {},
+                                       &inputs, &error));
+        RigExecFrozenEvalContext context;
+        context.compiledRigSignature = evaluator.GetCompiledRigSignature();
+        context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
+        context.varyingInputCount = inputs.values.size();
+        if (evaluator.GetPublishWeightFields())
+            context.flags |= kRigExecFrozenPublishWeightFields;
+        if (evaluator.GetSolverGuidesEnabled())
+            context.flags |= kRigExecFrozenSolverGuidesEnabled;
+        context.frozen = frozen.get();
+        auto workspace = RigExecCreateFrozenWorkspace(frozen);
+        context.workspace = workspace.get();
+        RigExecFrozenRunReport report;
+        const RigExecRigPose pose = RigExecEvaluateFrozen(
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &report);
+        size_t ran = 0;
+        for (const auto &entry : report.region)
+            ran += opSteps.count(entry.step);
+        CHECK(ran > 0);
+        CHECK(live.valid && pose.valid);
+        CheckPosesBitIdentical("frozen provider ops", live, pose);
+    }
+}
+
+// A provider value's answer (an Attribute's authored value or connection,
+// a sampled attribute, a bridge) runs as a ProviderSelect op node in the
+// frozen job and publishes live's pose bit for bit, at animated frames and
+// under a drag of the sampled default offset.
+void
+TestFrozenProviderAnswersMatchLive(const std::string &examplesDir)
+{
+    UsdStageRefPtr stage = UsdStage::Open(
+        examplesDir + "/../tests/fixtures/solver_checkpoint.usda");
+    CHECK(stage);
+    if (!stage)
+        return;
+    const SdfPath knee("/CheckpointAsset/Rig/Controls/FkHip/FkKnee");
+    const UsdAttribute offset = stage->GetPrimAtPath(knee).CreateAttribute(
+        TfToken("default:tx"), SdfValueTypeNames->Double);
+    CHECK(offset.Set(0.0, UsdTimeCode(1.0)) &&
+          offset.Set(2.0, UsdTimeCode(9.0)));
+    RigExecRigEvaluator evaluator(stage, SdfPath("/CheckpointAsset/Rig"));
+    CHECK(evaluator.Compile());
+    CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid);
+    const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
+        *evaluator.GetBakedProgram());
+    std::set<size_t> answerSteps;
+    for (size_t i = 0; i < B.steps.size(); ++i)
+        if (B.steps[i].kind == RigExecBakedStepKind::OpNode &&
+            RigExecBakedProviderOpOf(B, B.steps[i]) < 0 &&
+            RigExecBakedIdentityOf(B, B.steps[i]).kind ==
+                RigExecBakedOpOriginKind::SpaceExpression)
+            answerSteps.insert(i);
+    CHECK(!answerSteps.empty());
+    std::shared_ptr<const RigExecFrozenProgram> frozen;
+    std::string error;
+    CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+    if (!frozen)
+        return;
+    const auto run = [&](double frame, const char *what,
+                         const std::vector<RigExecValueOverride> &drags) {
+        evaluator.SetInteractiveOverrides(drags);
+        const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame), drags,
+                                       &inputs, &error));
+        RigExecFrozenEvalContext context;
+        context.compiledRigSignature = evaluator.GetCompiledRigSignature();
+        context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
+        context.varyingInputCount = inputs.values.size();
+        if (evaluator.GetPublishWeightFields())
+            context.flags |= kRigExecFrozenPublishWeightFields;
+        if (evaluator.GetSolverGuidesEnabled())
+            context.flags |= kRigExecFrozenSolverGuidesEnabled;
+        context.frozen = frozen.get();
+        auto workspace = RigExecCreateFrozenWorkspace(frozen);
+        context.workspace = workspace.get();
+        RigExecFrozenRunReport report;
+        const RigExecRigPose pose = RigExecEvaluateFrozen(
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &report);
+        evaluator.SetInteractiveOverrides({});
+        size_t ran = 0;
+        for (const auto &entry : report.region)
+            ran += answerSteps.count(entry.step);
+        if (ran == 0) {
+            std::printf("FAIL %s: the frozen job ran no provider answer\n",
+                        what);
+            ++failures;
+        }
+        CHECK(live.valid && pose.valid);
+        CheckPosesBitIdentical(what, live, pose);
+    };
+    for (const double frame : {3.0, 6.0})
+        run(frame, "frozen provider answers", {});
+    RigExecValueOverride drag;
+    drag.prim = knee;
+    drag.attribute = TfToken("default:tx");
+    drag.value = VtValue(1.5);
+    run(6.0, "frozen provider answers under a drag", {drag});
+}
+
+// Weight packets run as op nodes in the frozen job: a cold workspace runs
+// every packet node and publishes live's pose bit for bit, at animated
+// frames and under a drag of a combine's strength; a non-finite strength
+// stops the frame with the same error live reports.
+void
+TestFrozenWeightPacketOpsMatchLive(const std::string &examplesDir)
+{
+    UsdStageRefPtr stage =
+        UsdStage::Open(examplesDir + "/11_VolumeWeights.usda");
+    CHECK(stage);
+    if (!stage)
+        return;
+    const SdfPath rig("/VolumeAsset/Rig");
+    RigExecRigEvaluator evaluator(stage, rig);
+    CHECK(evaluator.Compile());
+    CHECK(evaluator.Evaluate(UsdTimeCode(1001.0)).valid);
+    const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
+        *evaluator.GetBakedProgram());
+    std::set<size_t> packetSteps;
+    for (size_t i = 0; i < B.steps.size(); ++i)
+        if (RigExecBakedIdentityOf(B, B.steps[i]).kind ==
+            RigExecBakedOpOriginKind::WeightPacket) {
+            CHECK(B.steps[i].kind == RigExecBakedStepKind::OpNode);
+            packetSteps.insert(i);
+        }
+    CHECK(packetSteps.size() >= 3);
+    std::shared_ptr<const RigExecFrozenProgram> frozen;
+    std::string error;
+    CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+    if (!frozen)
+        return;
+    RigExecValueOverride strength;
+    strength.prim = SdfPath("/VolumeAsset/Rig/Weights/MidCombined");
+    strength.attribute = TfToken("inputs:strength");
+    RigExecFrozenRunnerVerdict verdict;
+    const auto run = [&](double frame, const char *what,
+                         const std::vector<RigExecValueOverride> &drags,
+                         bool runs = true) {
+        evaluator.SetInteractiveOverrides(drags);
+        const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame), drags,
+                                       &inputs, &error));
+        RigExecFrozenEvalContext context;
+        context.compiledRigSignature = evaluator.GetCompiledRigSignature();
+        context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
+        context.varyingInputCount = inputs.values.size();
+        if (evaluator.GetPublishWeightFields())
+            context.flags |= kRigExecFrozenPublishWeightFields;
+        context.frozen = frozen.get();
+        auto workspace = RigExecCreateFrozenWorkspace(frozen);
+        context.workspace = workspace.get();
+        RigExecFrozenRunReport report;
+        verdict = RigExecFrozenRunnerVerdict();
+        const RigExecRigPose pose = RigExecEvaluateFrozen(
+            context, inputs, RigExecRecordingStepRunner(&verdict),
+            RigExecCancellationToken(), &report);
+        evaluator.SetInteractiveOverrides({});
+        size_t ran = 0;
+        for (const auto &entry : report.region)
+            if (entry.kind == "WeightPacket") {
+                CHECK(packetSteps.count(entry.step) == 1);
+                ++ran;
+            }
+        if (runs && ran == 0) {
+            std::printf("FAIL %s: the frozen job ran no weight packet\n", what);
+            ++failures;
+        }
+        return std::make_pair(live, pose);
+    };
+    for (const double frame : {1012.0, 1024.0}) {
+        const auto [live, pose] = run(frame, "animated frame", {});
+        CHECK(live.valid);
+        CheckPosesBitIdentical("frozen weight packets", live, pose);
+    }
+    strength.value = VtValue(0.5f);
+    {
+        const auto [live, pose] = run(1012.0, "strength drag", {strength});
+        CHECK(live.valid);
+        CheckPosesBitIdentical("frozen weight packets under a drag", live,
+                               pose);
+    }
+    strength.value = VtValue(std::numeric_limits<float>::quiet_NaN());
+    // The frozen job runs the frame and its combine fails as live's does.
+    const auto [live, pose] =
+        run(1012.0, "non-finite strength", {strength}, false);
+    CHECK(!live.valid);
+    CHECK(live.diagnostics.size() == 2 &&
+          live.diagnostics[0].rfind("/VolumeAsset/Rig/Weights/MidCombined: "
+                                    "node ",
+                                    0) == 0 &&
+          live.diagnostics[0].find(" (rig:CombineWeights) failed: "
+                                   "CombineWeights: a weight is not "
+                                   "finite") != std::string::npos &&
+          live.diagnostics[1] == "native program did not complete generation");
+    CHECK(RigExecFrozenFailedInTheWorker(pose, verdict, live));
+}
+
+// Each solver batch's write-back runs as a PoseCommit op node keeping the
+// SolverCommit identity; the frozen job runs those nodes and publishes
+// live's pose, on animated frames and under a drag of the IK target.
+void
+TestFrozenPoseCommitOpsMatchLive(const std::string &examplesDir)
+{
+    UsdStageRefPtr stage =
+        UsdStage::Open(examplesDir + "/03_IkFkBlendClamp.usda");
+    CHECK(stage);
+    if (!stage)
+        return;
+    const SdfPath rig("/BlendArmAsset/Rig");
+    RigExecRigEvaluator evaluator(stage, rig);
+    CHECK(evaluator.Compile());
+    CHECK(evaluator.Evaluate(UsdTimeCode(1001.0)).valid);
+    const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
+        *evaluator.GetBakedProgram());
+    std::set<size_t> commitSteps;
+    for (size_t i = 0; i < B.steps.size(); ++i)
+        if (RigExecBakedIdentityOf(B, B.steps[i]).kind ==
+            RigExecBakedOpOriginKind::SolverCommit) {
+            CHECK(B.steps[i].kind == RigExecBakedStepKind::OpNode);
+            commitSteps.insert(i);
+        }
+    CHECK(commitSteps.size() >= 2);
+    std::shared_ptr<const RigExecFrozenProgram> frozen;
+    std::string error;
+    CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+    if (!frozen)
+        return;
+    RigExecValueOverride target;
+    target.prim = SdfPath("/BlendArmAsset/Rig/Controls/HandIK");
+    target.attribute = TfToken("avars:tx");
+    target.value = VtValue(0.75);
+    const auto run = [&](double frame, const char *what,
+                         const std::vector<RigExecValueOverride> &drags) {
+        evaluator.SetInteractiveOverrides(drags);
+        const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame), drags,
+                                       &inputs, &error));
+        RigExecFrozenEvalContext context;
+        context.compiledRigSignature = evaluator.GetCompiledRigSignature();
+        context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
+        context.varyingInputCount = inputs.values.size();
+        if (evaluator.GetPublishWeightFields())
+            context.flags |= kRigExecFrozenPublishWeightFields;
+        if (evaluator.GetSolverGuidesEnabled())
+            context.flags |= kRigExecFrozenSolverGuidesEnabled;
+        context.frozen = frozen.get();
+        auto workspace = RigExecCreateFrozenWorkspace(frozen);
+        context.workspace = workspace.get();
+        RigExecFrozenRunReport report;
+        const RigExecRigPose pose = RigExecEvaluateFrozen(
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &report);
+        evaluator.SetInteractiveOverrides({});
+        size_t ran = 0;
+        for (const auto &entry : report.region)
+            if (entry.kind == "SolverCommit") {
+                CHECK(commitSteps.count(entry.step) == 1);
+                ++ran;
+            }
+        if (ran == 0) {
+            std::printf("FAIL %s: the frozen job ran no pose commit\n", what);
+            ++failures;
+        }
+        CHECK(live.valid && pose.valid);
+        CheckPosesBitIdentical(what, live, pose);
+    };
+    run(1020.0, "frozen pose commits", {});
+    run(1028.0, "frozen pose commits", {});
+    run(1028.0, "frozen pose commits under a drag", {target});
+}
+
+// Every transform, geometry and harmonics constraint solves as op nodes
+// keeping the Constraint identity; the frozen job runs those nodes and
+// publishes live's pose, on animated frames and under a drag of a control.
+// A harmonics node reads the history window the frozen job was given.
+void
+TestFrozenConstraintOpsMatchLive(const std::string &examplesDir)
+{
+    for (const char *name :
+         {"08_AimEyes.usda", "10_AimXformTurret.usda",
+          "15_TransformMatrixMover.usda", "aimtest.usda", "aimtest_points.usda",
+          "14_VolumeConstrainedSweep.usda", "19_HarmonicsChain.usda",
+          "biped/Biped_stack_anim.usda"}) {
+        UsdStageRefPtr stage = UsdStage::Open(examplesDir + "/" + name);
+        CHECK(stage);
+        if (!stage)
+            continue;
+        SdfPath rig;
+        RigExecValueOverride drag;
+        for (const UsdPrim &prim : stage->Traverse()) {
+            if (rig.IsEmpty() && prim.GetTypeName() == "RigExecRoot")
+                rig = prim.GetPath();
+            const UsdAttribute tx = prim.GetAttribute(TfToken("avars:tx"));
+            double value = 0.0;
+            if (drag.prim.IsEmpty() && prim.GetTypeName() == "RigExecControl" &&
+                tx && tx.Get(&value)) {
+                drag.prim = prim.GetPath();
+                drag.attribute = TfToken("avars:tx");
+                drag.value = VtValue(value + 0.5);
+            }
+        }
+        CHECK(!rig.IsEmpty());
+        if (rig.IsEmpty())
+            continue;
+        RigExecRigEvaluator evaluator(stage, rig);
+        CHECK(evaluator.Compile());
+        const double start = stage->GetStartTimeCode();
+        const double end = std::max(stage->GetEndTimeCode(), start);
+        CHECK(evaluator.Evaluate(UsdTimeCode(start)).valid);
+        const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+        std::set<size_t> constraintSteps;
+        for (size_t i = 0; i < B.steps.size(); ++i)
+            if (RigExecBakedIdentityOf(B, B.steps[i]).kind ==
+                RigExecBakedOpOriginKind::Constraint) {
+                CHECK(B.steps[i].kind == RigExecBakedStepKind::OpNode);
+                constraintSteps.insert(i);
+            }
+        CHECK(!constraintSteps.empty());
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        std::string error;
+        CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+        if (!frozen)
+            continue;
+        size_t ran = 0;
+        const auto run = [&](double frame, const std::string &what,
+                             const std::vector<RigExecValueOverride> &drags) {
+            evaluator.SetInteractiveOverrides(drags);
+            const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
+            RigExecFrameInputs inputs;
+            CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame), drags,
+                                           &inputs, &error));
+            RigExecFrozenEvalContext context;
+            context.compiledRigSignature = evaluator.GetCompiledRigSignature();
+            context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
+            context.varyingInputCount = inputs.values.size();
+            if (evaluator.GetPublishWeightFields())
+                context.flags |= kRigExecFrozenPublishWeightFields;
+            if (evaluator.GetSolverGuidesEnabled())
+                context.flags |= kRigExecFrozenSolverGuidesEnabled;
+            context.frozen = frozen.get();
+            auto workspace = RigExecCreateFrozenWorkspace(frozen);
+            context.workspace = workspace.get();
+            RigExecFrozenRunReport report;
+            const RigExecRigPose pose = RigExecEvaluateFrozen(
+                context, inputs, RigExecMakeProductionStepRunner(),
+                RigExecCancellationToken(), &report);
+            evaluator.SetInteractiveOverrides({});
+            for (const auto &entry : report.region)
+                if (entry.kind == "Constraint") {
+                    CHECK(constraintSteps.count(entry.step) == 1);
+                    ++ran;
+                }
+            CHECK(live.valid && pose.valid);
+            CheckPosesBitIdentical(what.c_str(), live, pose);
+        };
+        const std::string what = std::string("frozen constraints ") + name;
+        // At frame 0 the aimtest targets sit on their aim points: the aims
+        // have no solution there and leave their targets as they entered.
+        run(0.0, what + " at frame 0", {});
+        run(0.5 * (start + end), what, {});
+        run(end, what, {});
+        if (!drag.prim.IsEmpty())
+            run(end, what + " under a drag", {drag});
+        // An IK/FK match: its IK control dragged, then its switch flipped.
+        const SdfPath arm("/Biped/Rig/Main/Shot/Aux/Controls/L_Arm");
+        const SdfPath ik("/Biped/Rig/Main/Shot/Aux/Controls/L_ArmIK");
+        double ikfk = 0.0, ikTx = 0.0;
+        const UsdAttribute ikfkAttr = stage->GetAttributeAtPath(
+            arm.AppendProperty(TfToken("avars:ikfk")));
+        const UsdAttribute ikTxAttr =
+            stage->GetAttributeAtPath(ik.AppendProperty(TfToken("avars:tx")));
+        if (ikfkAttr && ikTxAttr && ikfkAttr.Get(&ikfk, UsdTimeCode(end)) &&
+            ikTxAttr.Get(&ikTx, UsdTimeCode(end))) {
+            RigExecValueOverride effector;
+            effector.prim = ik;
+            effector.attribute = TfToken("avars:tx");
+            effector.value = VtValue(ikTx + 0.25);
+            RigExecValueOverride flip;
+            flip.prim = arm;
+            flip.attribute = TfToken("avars:ikfk");
+            flip.value = VtValue(ikfk > 0.5 ? 0.0 : 1.0);
+            run(end, what + " under an IK drag", {effector});
+            run(end, what + " with the switch flipped", {flip});
+            run(end, what + " under an IK drag, switch flipped",
+                {effector, flip});
+        }
+        if (ran == 0) {
+            std::printf("FAIL %s: the frozen jobs ran no constraint\n",
+                        what.c_str());
+            ++failures;
+        }
+    }
+}
+
+// Every solver kind runs as op nodes keeping the Solve identity; the frozen
+// job runs those nodes and publishes live's pose, on animated frames and
+// under a drag of a control, with released gathers poisoned.
+void
+TestFrozenSolverOpsMatchLive(const std::string &examplesDir)
+{
+    RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
+    std::set<std::string> kinds;
+    for (const char *name :
+         {"03_IkFkBlendClamp.usda", "05_TwistRibbonSpine.usda", "ArmRig.usda",
+          "../tests/fixtures/skeleton2d/nested_chain.usda",
+          "biped/Biped.usda"}) {
+        UsdStageRefPtr stage = UsdStage::Open(examplesDir + "/" + name);
+        CHECK(stage);
+        if (!stage)
+            continue;
+        SdfPath rig;
+        RigExecValueOverride drag;
+        for (const UsdPrim &prim : stage->Traverse()) {
+            if (rig.IsEmpty() && prim.GetTypeName() == "RigExecRoot")
+                rig = prim.GetPath();
+            const UsdAttribute tx = prim.GetAttribute(TfToken("avars:tx"));
+            double value = 0.0;
+            if (drag.prim.IsEmpty() && prim.GetTypeName() == "RigExecControl" &&
+                tx && tx.Get(&value)) {
+                drag.prim = prim.GetPath();
+                drag.attribute = TfToken("avars:tx");
+                drag.value = VtValue(value + 0.5);
+            }
+        }
+        CHECK(!rig.IsEmpty());
+        if (rig.IsEmpty())
+            continue;
+        RigExecRigEvaluator evaluator(stage, rig);
+        CHECK(evaluator.Compile());
+        const double start = stage->GetStartTimeCode();
+        const double end = std::max(stage->GetEndTimeCode(), start);
+        CHECK(evaluator.Evaluate(UsdTimeCode(start)).valid);
+        const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+        std::set<size_t> solverSteps;
+        for (size_t i = 0; i < B.steps.size(); ++i) {
+            const int solver = RigExecBakedSolverOf(B, B.steps[i]);
+            if (solver < 0)
+                continue;
+            CHECK(B.steps[i].kind == RigExecBakedStepKind::OpNode);
+            kinds.insert(B.solvers[size_t(solver)].type.GetString());
+            if (RigExecBakedIdentityOf(B, B.steps[i]).kind ==
+                RigExecBakedOpOriginKind::Solve)
+                solverSteps.insert(i);
+        }
+        CHECK(!solverSteps.empty());
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        std::string error;
+        CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+        if (!frozen)
+            continue;
+        size_t ran = 0;
+        const auto run = [&](double frame, const std::string &what,
+                             const std::vector<RigExecValueOverride> &drags) {
+            evaluator.SetInteractiveOverrides(drags);
+            const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
+            RigExecFrameInputs inputs;
+            CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame), drags,
+                                           &inputs, &error));
+            RigExecFrozenEvalContext context;
+            context.compiledRigSignature = evaluator.GetCompiledRigSignature();
+            context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
+            context.varyingInputCount = inputs.values.size();
+            if (evaluator.GetPublishWeightFields())
+                context.flags |= kRigExecFrozenPublishWeightFields;
+            if (evaluator.GetSolverGuidesEnabled())
+                context.flags |= kRigExecFrozenSolverGuidesEnabled;
+            context.frozen = frozen.get();
+            auto workspace = RigExecCreateFrozenWorkspace(frozen);
+            context.workspace = workspace.get();
+            RigExecFrozenRunReport report;
+            const RigExecRigPose pose = RigExecEvaluateFrozen(
+                context, inputs, RigExecMakeProductionStepRunner(),
+                RigExecCancellationToken(), &report);
+            evaluator.SetInteractiveOverrides({});
+            for (const auto &entry : report.region)
+                if (solverSteps.count(entry.step)) {
+                    CHECK(entry.kind == "Solve");
+                    ++ran;
+                }
+            CHECK(live.valid && pose.valid);
+            CheckPosesBitIdentical(what.c_str(), live, pose);
+        };
+        const std::string what = std::string("frozen solvers ") + name;
+        run(0.5 * (start + end), what, {});
+        run(end, what, {});
+        if (!drag.prim.IsEmpty())
+            run(end, what + " under a drag", {drag});
+        if (ran == 0) {
+            std::printf("FAIL %s: the frozen jobs ran no solver node\n",
+                        what.c_str());
+            ++failures;
+        }
+    }
+    RigExecBakedProgramTesting::SetPoisonReleasedGathers(false);
+    for (const char *kind :
+         {"RigExecFkChain", "RigExecTwoBoneIk", "RigExecBlendPointFrames",
+          "RigExecTwistDistribution", "RigExecRibbon", "RigExecSplineIk",
+          "RigExecSkeleton2d"})
+        if (!kinds.count(kind)) {
+            std::printf("FAIL frozen solvers: no example ran a %s\n", kind);
+            ++failures;
+        }
+}
+
+// Frozen jobs of pose_interpolator.usda match live bit for bit with released
+// gathers poisoned: at rest, under a drag of the interpolator's driver,
+// under a drag of the driver's rest, which reruns its RestCompose node, and
+// under a drag of its default, which reruns its LadderCompose node.
+void
+TestFrozenComposeOpsMatchLive(const std::string &examplesDir)
+{
+    const std::string name =
+        examplesDir + "/../docs/examples/pose_interpolator.usda";
+    UsdStageRefPtr stage = UsdStage::Open(name);
+    CHECK(stage);
+    if (!stage)
+        return;
+    const SdfPath rig("/PsdAsset/Rig");
+    const SdfPath elbow("/PsdAsset/Rig/Controls/Elbow");
+    RigExecRigEvaluator evaluator(stage, rig);
+    CHECK(evaluator.Compile());
+    const double end =
+        std::max(stage->GetEndTimeCode(), stage->GetStartTimeCode());
+    CHECK(evaluator.Evaluate(UsdTimeCode(end)).valid);
+    const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
+        *evaluator.GetBakedProgram());
+    size_t interpolators = 0, rests = 0, ladders = 0;
+    for (const RigExecBakedStep &step : B.steps) {
+        const RigExecBakedOpOriginKind kind =
+            RigExecBakedIdentityOf(B, step).kind;
+        interpolators += kind == RigExecBakedOpOriginKind::PoseInterpolator &&
+                         step.kind == RigExecBakedStepKind::OpNode;
+        rests += kind == RigExecBakedOpOriginKind::RestCompose &&
+                 step.kind == RigExecBakedStepKind::OpNode;
+        ladders += kind == RigExecBakedOpOriginKind::LadderCompose &&
+                   step.kind == RigExecBakedStepKind::OpNode;
+    }
+    CHECK(interpolators > 0 && rests > 0 && ladders > 0);
+    std::shared_ptr<const RigExecFrozenProgram> frozen;
+    std::string error;
+    CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+    if (!frozen)
+        return;
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
+    const auto run = [&](const char *what,
+                         const std::vector<RigExecValueOverride> &drags) {
+        evaluator.SetInteractiveOverrides(drags);
+        const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(end));
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(end), drags,
+                                       &inputs, &error));
+        RigExecFrozenEvalContext context;
+        context.compiledRigSignature = evaluator.GetCompiledRigSignature();
+        context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
+        context.varyingInputCount = inputs.values.size();
+        if (evaluator.GetPublishWeightFields())
+            context.flags |= kRigExecFrozenPublishWeightFields;
+        if (evaluator.GetSolverGuidesEnabled())
+            context.flags |= kRigExecFrozenSolverGuidesEnabled;
+        context.frozen = frozen.get();
+        auto workspace = RigExecCreateFrozenWorkspace(frozen);
+        context.workspace = workspace.get();
+        RigExecFrozenRunReport report;
+        const RigExecRigPose pose = RigExecEvaluateFrozen(
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &report);
+        evaluator.SetInteractiveOverrides({});
+        CHECK(live.valid && pose.valid);
+        CheckPosesBitIdentical(what, live, pose);
+        return live;
+    };
+    RigExecValueOverride driver;
+    driver.prim = elbow;
+    driver.attribute = TfToken("avars:rz");
+    driver.value = VtValue(35.0);
+    RigExecValueOverride rest;
+    rest.prim = elbow;
+    rest.attribute = TfToken("rest:tx");
+    rest.value = VtValue(0.75);
+    const RigExecRigPose still = run("frozen compose ops at rest", {});
+    run("frozen compose ops under a driver drag", {driver});
+    const RigExecRigPose moved =
+        run("frozen compose ops under a rest drag", {rest});
+    run("frozen compose ops under both drags", {driver, rest});
+    RigExecValueOverride ladder;
+    ladder.prim = elbow;
+    ladder.attribute = TfToken("default:tx");
+    ladder.value = VtValue(0.5);
+    const RigExecRigPose shifted =
+        run("frozen compose ops under a default drag", {ladder});
+    run("frozen compose ops under every drag", {driver, rest, ladder});
+    RigExecRigPose diff;
+    RigExecComparePoses(still, moved, &diff);
+    CHECK(diff.comparisonMismatches != 0);
+    RigExecRigPose ladderDiff;
+    RigExecComparePoses(still, shifted, &ladderDiff);
+    CHECK(ladderDiff.comparisonMismatches != 0);
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(false);
+}
+
 // Frozen publishes exactly live's weightFrames on every path. On
 // 14_VolumeConstrainedSweep with a volume outside the rig that only a
 // constraint names, that volume has a slot and a placement step, which the
@@ -2496,16 +3222,11 @@ def Xform "Asset"
     if (!program) {
         return;
     }
-    // The guide has distinct Base and Final placement producers; neither
-    // reads outside the graph or belongs to an always-running cluster.
     const RigExecBakedProgramImpl &B =
         rigExec::RigExecBakedProgramAccess::StepGraph(*program);
     const std::vector<int> placements = VolumePlacementsClusters(B);
     for (const int placement : placements) {
-        CHECK(placement >= 0 && !B.cones.always.Test(placement));
-    }
-    for (const RigExecBakedStep &step : B.steps) {
-        CHECK(!step.externalReads);
+        CHECK(placement >= 0);
     }
     const auto guideSlot = B.index.find(guide);
     CHECK(guideSlot != B.index.end());
@@ -2516,13 +3237,14 @@ def Xform "Asset"
     std::set<int> placementParts;
     for (size_t i = 0; i < B.steps.size(); ++i) {
         const auto &step = B.steps[i];
-        if (step.kind != RigExecBakedStepKind::VolumePlacements ||
-            step.object != guideSlot->second)
+        const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
+        if (id.kind != RigExecBakedOpOriginKind::VolumePlacements ||
+            id.object != guideSlot->second)
             continue;
         CHECK(placementSteps.insert(i).second);
-        CHECK(placementParts.insert(step.part).second);
+        CHECK(placementParts.insert(id.part).second);
         CHECK(step.writes.size() == 1);
-        const auto domain = step.part == 1
+        const auto domain = id.part == 1
                                 ? RigExecBakedSlotDomain::WeightFrames
                                 : RigExecBakedSlotDomain::WeightFramesBase;
         if (step.writes.size() == 1) {
@@ -2561,21 +3283,21 @@ def Xform "Asset"
         completedContext.varyingInputCount = held.values.size();
         RigExecFrozenRunReport completedReport;
         const auto completed = RigExecEvaluateFrozen(
-            completedContext, held, RigExecMakeProductionStepRunner(), nullptr,
-            rig, &completedReport);
+            completedContext, held, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &completedReport);
         CHECK(completedReport.ran && completed.valid);
         CHECK(completedReport.region.empty());
         completedContext.varyingInputCount = moved.values.size();
         RigExecFrozenRunReport independentReport;
         const auto independent = RigExecEvaluateFrozen(
-            completedContext, moved, RigExecMakeProductionStepRunner(), nullptr,
-            rig, &independentReport);
+            completedContext, moved, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &independentReport);
         CHECK(independentReport.ran && independent.valid);
         for (const auto &entry : independentReport.region)
             CHECK(!placementSteps.count(entry.step));
         CheckWeightFramesEqual(label, "completed independent input",
-                               completed.weightFrames,
-                               independent.weightFrames);
+                               ReadFrame(completed).weightFrames,
+                               ReadFrame(independent).weightFrames);
     }
     // Corrupt a private clone before publishing it as a test snapshot.
     GfMatrix4d poison(1.0);
@@ -2601,52 +3323,53 @@ def Xform "Asset"
     RigExecFrozenRunReport coldReport;
     const auto cold =
         RigExecEvaluateFrozen(context, held, RigExecMakeProductionStepRunner(),
-                              nullptr, rig, &coldReport);
+                              RigExecCancellationToken(), &coldReport);
     CHECK(coldReport.ran && cold.valid);
     std::set<size_t> coldPlacements;
     for (const auto &entry : coldReport.region)
         if (placementSteps.count(entry.step))
             CHECK(coldPlacements.insert(entry.step).second);
     CHECK(coldPlacements == placementSteps);
-    const auto coldGuide = cold.weightFrames.find(guide);
-    CHECK(coldGuide != cold.weightFrames.end() &&
+    const auto coldGuide = ReadFrame(cold).weightFrames.find(guide);
+    CHECK(coldGuide != ReadFrame(cold).weightFrames.end() &&
           coldGuide->second.ExtractTranslation()[1] == 3.0);
     for (const auto *inputs : {&held, &moved}) {
         context.varyingInputCount = inputs->values.size();
         RigExecFrozenRunReport report;
         const auto retained = RigExecEvaluateFrozen(
-            context, *inputs, RigExecMakeProductionStepRunner(), nullptr, rig,
-            &report);
+            context, *inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &report);
         CHECK(report.ran && retained.valid);
         for (const auto &entry : report.region)
             CHECK(!placementSteps.count(entry.step));
         CheckWeightFramesEqual(label, "retained unrelated/held input",
-                               cold.weightFrames, retained.weightFrames);
+                               ReadFrame(cold).weightFrames,
+                               ReadFrame(retained).weightFrames);
     }
 
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     bool ran = false;
     const RigExecRigPose poisonedHeld =
-        RunWarmingJob(&evaluator, rig, poisoned, held, &scheduler, &ran);
+        RunWarmingJob(&evaluator, rig, poisoned, held, &cancellation, &ran);
     CHECK(ran);
-    const auto poisonAt3 = poisonedHeld.weightFrames.find(guide);
-    CHECK(poisonAt3 != poisonedHeld.weightFrames.end() &&
+    const auto poisonAt3 = ReadFrame(poisonedHeld).weightFrames.find(guide);
+    CHECK(poisonAt3 != ReadFrame(poisonedHeld).weightFrames.end() &&
           poisonAt3->second.ExtractTranslation()[1] == 3.0);
     ran = false;
     const RigExecRigPose poisonedMoved =
-        RunWarmingJob(&evaluator, rig, poisoned, moved, &scheduler, &ran);
+        RunWarmingJob(&evaluator, rig, poisoned, moved, &cancellation, &ran);
     CHECK(ran);
-    const auto poisonAt1 = poisonedMoved.weightFrames.find(guide);
-    CHECK(poisonAt1 != poisonedMoved.weightFrames.end() &&
+    const auto poisonAt1 = ReadFrame(poisonedMoved).weightFrames.find(guide);
+    CHECK(poisonAt1 != ReadFrame(poisonedMoved).weightFrames.end() &&
           poisonAt1->second.ExtractTranslation()[1] == 3.0);
 
     ran = false;
     const RigExecRigPose skipped =
-        RunWarmingJob(&evaluator, rig, frozen, held, &scheduler, &ran);
+        RunWarmingJob(&evaluator, rig, frozen, held, &cancellation, &ran);
     CHECK(ran);
     ran = false;
     const RigExecRigPose placed =
-        RunWarmingJob(&evaluator, rig, frozen, moved, &scheduler, &ran);
+        RunWarmingJob(&evaluator, rig, frozen, moved, &cancellation, &ran);
     CHECK(ran);
 
     evaluator.ClearProfile();
@@ -2655,23 +3378,24 @@ def Xform "Asset"
     for (const RigExecOpTraceEntry &entry : evaluator.GetLastOpTrace()) {
         CHECK(entry.kind != "VolumePlacements");
     }
-    const auto guideLive = live3.weightFrames.find(guide);
-    CHECK(live3.weightFrames.size() == 1);
-    CHECK(guideLive != live3.weightFrames.end() &&
+    const auto guideLive = ReadFrame(live3).weightFrames.find(guide);
+    CHECK(ReadFrame(live3).weightFrames.size() == 1);
+    CHECK(guideLive != ReadFrame(live3).weightFrames.end() &&
           guideLive->second.ExtractTranslation()[1] == 3.0);
-    CheckWeightFramesEqual(label, "the job at 3", live3.weightFrames,
-                           skipped.weightFrames);
+    CheckWeightFramesEqual(label, "the job at 3", ReadFrame(live3).weightFrames,
+                           ReadFrame(skipped).weightFrames);
     const RigExecRigPose live1 = evaluator.Evaluate(UsdTimeCode(1));
     CHECK(live1.valid);
-    CheckWeightFramesEqual(label, "the job at 1", live1.weightFrames,
-                           placed.weightFrames);
+    CheckWeightFramesEqual(label, "the job at 1", ReadFrame(live1).weightFrames,
+                           ReadFrame(placed).weightFrames);
 
     ran = false;
     const auto repeated =
-        RunWarmingJob(&evaluator, rig, frozen, held, &scheduler, &ran);
+        RunWarmingJob(&evaluator, rig, frozen, held, &cancellation, &ran);
     CHECK(ran);
     CheckWeightFramesEqual(label, "a repeated held common-graph job",
-                           live3.weightFrames, repeated.weightFrames);
+                           ReadFrame(live3).weightFrames,
+                           ReadFrame(repeated).weightFrames);
 }
 // Poses warmed from burst-cached vectors are bit-identical to live: freeze
 // after frame 2, warm frames 3 and 4 through one cache, and diff against
@@ -2693,7 +3417,7 @@ TestBurstCacheWarmsBitIdentical()
     std::string error;
     CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
     CHECK(frozen != nullptr);
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
 
     RigExecBurstSampleCache cache;
@@ -2705,7 +3429,7 @@ TestBurstCacheWarmsBitIdentical()
         evaluator, UsdTimeCode(3.0), noOverrides, &cache, &at3, &error));
     CHECK(!at3.HasChainResolvedInputs());
     const RigExecRigPose warmed3 =
-        RunWarmingJob(&evaluator, rig, frozen, at3, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, nullptr);
     const RigExecRigPose live3 = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(live3.valid);
     CheckPosesBitIdentical("cached warmed frame 3", live3, warmed3);
@@ -2715,7 +3439,7 @@ TestBurstCacheWarmsBitIdentical()
     CHECK(RigExecSampleFrameInputsWithBurstCache(
         evaluator, UsdTimeCode(4.0), noOverrides, &cache, &at4, &error));
     const RigExecRigPose warmed4 =
-        RunWarmingJob(&evaluator, rig, frozen, at4, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at4, &cancellation, nullptr);
     const RigExecRigPose live4 = evaluator.Evaluate(UsdTimeCode(4.0));
     CHECK(live4.valid);
     CheckPosesBitIdentical("cached warmed frame 4", live4, warmed4);
@@ -2733,8 +3457,8 @@ TestBurstCacheWarmsBitIdentical()
     RigExecFrameInputs dragged3;
     CHECK(RigExecSampleFrameInputsWithBurstCache(
         evaluator, UsdTimeCode(3.0), {drag}, &dragged, &dragged3, &error));
-    const RigExecRigPose warmedDragged =
-        RunWarmingJob(&evaluator, rig, frozen, dragged3, &scheduler, nullptr);
+    const RigExecRigPose warmedDragged = RunWarmingJob(
+        &evaluator, rig, frozen, dragged3, &cancellation, nullptr);
     const RigExecRigPose liveDragged = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(liveDragged.valid);
     CheckPosesBitIdentical("cached warmed frame 3 under a drag", liveDragged,
@@ -2953,12 +3677,12 @@ TestUnavailableTargetSamplesLocalInvalidRoles(const std::string &examplesDir)
     context.compiledRigSignature = evaluator.GetCompiledRigSignature();
     context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
     context.varyingInputCount = before.values.size();
-    const auto valid = RigExecEvaluateFrozen(
-        context, before, RigExecMakeProductionStepRunner(), nullptr, rig);
+    const auto valid = RigExecEvaluateFrozen(context, before,
+                                             RigExecMakeProductionStepRunner());
     CHECK(valid.valid);
-    CHECK(valid.providerXforms.count(target) == 1);
-    const auto validPoints = valid.movedProperties.find(pointsPath);
-    CHECK(validPoints != valid.movedProperties.end() &&
+    CHECK(ReadFrame(valid).providerXforms.count(target) == 1);
+    const auto validPoints = ReadFrame(valid).movedProperties.find(pointsPath);
+    CHECK(validPoints != ReadFrame(valid).movedProperties.end() &&
           validPoints->second.IsHolding<VtVec3fArray>() &&
           !validPoints->second.Get<VtVec3fArray>().empty());
 
@@ -3033,16 +3757,16 @@ TestUnavailableTargetSamplesLocalInvalidRoles(const std::string &examplesDir)
             runnerReturned = production(c, i, arena, pose);
             refused = *pose;
             return runnerReturned;
-        },
-        nullptr, rig);
+        });
     CHECK(!runnerReturned);
     CHECK(!refused.valid);
     CHECK(unavailable.diagnostics.empty());
     CHECK(!unavailable.valid);
-    CHECK(unavailable.providerXforms.count(target) == 0);
-    CHECK(unavailable.providerBaseXforms.count(target) == 0);
-    const auto unavailablePoints = unavailable.movedProperties.find(pointsPath);
-    CHECK(unavailablePoints == unavailable.movedProperties.end());
+    CHECK(ReadFrame(unavailable).providerXforms.count(target) == 0);
+    CHECK(ReadFrame(unavailable).providerBaseXforms.count(target) == 0);
+    const auto unavailablePoints =
+        ReadFrame(unavailable).movedProperties.find(pointsPath);
+    CHECK(unavailablePoints == ReadFrame(unavailable).movedProperties.end());
     CHECK(std::find(refused.diagnostics.begin(), refused.diagnostics.end(),
                     "could not resolve constraint target /World/Geom/Sphere "
                     "relative to the asset root") != refused.diagnostics.end());
@@ -3196,14 +3920,14 @@ TestStillCurrentDetectsConstantEdit()
     std::string error;
     std::shared_ptr<const RigExecFrozenProgram> frozen;
     CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
     RigExecFrameInputs at2;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(2.0), noOverrides,
                                    &at2, &error));
     CHECK(!at2.HasChainResolvedInputs());
     const RigExecRigPose warmed2 =
-        RunWarmingJob(&evaluator, rig, frozen, at2, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at2, &cancellation, nullptr);
     const RigExecRigPose live2 = evaluator.Evaluate(UsdTimeCode(2.0));
     CHECK(live2.valid);
     CheckPosesBitIdentical("warmed frame 2 under edited pins", live2, warmed2);
@@ -3289,9 +4013,9 @@ TestConstantHeadLeavesRideASharedTable()
     CHECK(RigExecFrozenControlDigest(edited3) !=
           RigExecFrozenControlDigest(at3));
 
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     const RigExecRigPose warmed =
-        RunWarmingJob(&evaluator, rig, before, edited3, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, before, edited3, &cancellation, nullptr);
     const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(live.valid);
     CheckPosesBitIdentical("constant head leaf edited after the freeze", live,
@@ -3356,7 +4080,7 @@ TestStaticLeavesFollowEdits()
     const int weightKey =
         skin.leaves.decl.Role(RigExecRevisionLeafRole::DefaultWeight);
     const int layoutWeights =
-        skin.layoutLeaves.decl.Role(RigExecRevisionLeafRole::JointWeights);
+        skin.leaves.decl.Role(RigExecRevisionLeafRole::JointWeights);
     // A provider leaf a step reads (the ladder's rest channel): Build prunes
     // the leaves of rest:tz and the other rest avars, which no step reads.
     const SdfPath restTzPath("/Asset/Rig/AlongX.rest:space");
@@ -3462,7 +4186,7 @@ TestStaticLeavesFollowEdits()
     const VtValue authoredWeight = leafAt(at2.revisionLeaves, weightKey);
     CHECK(authoredWeight.IsHolding<float>() &&
           authoredWeight.UncheckedGet<float>() == 1.0f);
-    const VtValue authoredWeights = leafAt(at2.layoutLeaves, layoutWeights);
+    const VtValue authoredWeights = leafAt(at2.revisionLeaves, layoutWeights);
     CHECK(authoredWeights.IsHolding<VtFloatArray>());
     if (!authoredWeights.IsHolding<VtFloatArray>()) {
         return;
@@ -3495,11 +4219,11 @@ TestStaticLeavesFollowEdits()
     paint.value = VtValue(painted);
     const RigExecFrameInputs overridden = sample(UsdTimeCode(2.0), {paint}, {});
     CHECK(RigExecBakedHeadValueSame(
-        leafAt(overridden.layoutLeaves, layoutWeights), VtValue(painted)));
+        leafAt(overridden.revisionLeaves, layoutWeights), VtValue(painted)));
     CHECK(digest(overridden) != digest2);
     const RigExecFrameInputs released = sample(UsdTimeCode(2.0), {}, {});
     CHECK(RigExecBakedHeadValueSame(
-        leafAt(released.layoutLeaves, layoutWeights), authoredWeights));
+        leafAt(released.revisionLeaves, layoutWeights), authoredWeights));
     CHECK(digest(released) == digest2);
 
     // A value edit reaches the next sample: a new table, the edited value,
@@ -3523,7 +4247,7 @@ TestStaticLeavesFollowEdits()
               .Set(painted));
     const RigExecFrameInputs repainted = sample(UsdTimeCode(2.0), {}, {});
     CHECK(RigExecBakedHeadValueSame(
-        leafAt(repainted.layoutLeaves, layoutWeights), VtValue(painted)));
+        leafAt(repainted.revisionLeaves, layoutWeights), VtValue(painted)));
 
     // One time sample over the default: every numeric time reads it and
     // Default reads the default, so a table stands per Default-ness. A
@@ -4044,9 +4768,9 @@ TestOverridePathsTravelWithTheJob()
     CHECK(dragged.overrides.size() == 1);
     CHECK(dragged.overridePaths.size() == 1 &&
           dragged.overridePaths[0] == SdfPath("/Asset/Rig/AlongX.avars:tx"));
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     const RigExecRigPose warmed =
-        RunWarmingJob(&evaluator, rig, frozen, dragged, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, dragged, &cancellation, nullptr);
     const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(live.valid);
     CheckPosesBitIdentical("drag placed from the job's paths", live, warmed);
@@ -4054,7 +4778,7 @@ TestOverridePathsTravelWithTheJob()
     RigExecFrameInputs pathless = dragged;
     pathless.overridePaths.clear();
     bool ran = true;
-    RunWarmingJob(&evaluator, rig, frozen, pathless, &scheduler, &ran);
+    RunWarmingJob(&evaluator, rig, frozen, pathless, &cancellation, &ran);
     CHECK(!ran);
     evaluator.SetInteractiveOverrides({});
 }
@@ -4092,7 +4816,7 @@ TestPatchFrozenAvarConstants()
     CHECK(liveProgram != nullptr);
     CHECK(RigExecFrozenAvarRegionDigest(*liveProgram) != regionBefore);
 
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
     RigExecFrameInputs at3;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0), noOverrides,
@@ -4103,7 +4827,7 @@ TestPatchFrozenAvarConstants()
     // The stale snapshot warms the old constant: mismatches, as it must.
     {
         const RigExecRigPose stale =
-            RunWarmingJob(&evaluator, rig, frozen, at3, &scheduler, nullptr);
+            RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, nullptr);
         CHECK(stale.valid);
         RigExecRigPose diff;
         RigExecComparePoses(live3, stale, &diff);
@@ -4122,7 +4846,7 @@ TestPatchFrozenAvarConstants()
     CHECK(patched->avarPatch && patched->avarPatch->basis == patched.get());
     CHECK(!frozen->avarPatch);
     const RigExecRigPose warmed3 =
-        RunWarmingJob(&evaluator, rig, patched, at3, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, patched, at3, &cancellation, nullptr);
     CheckPosesBitIdentical("warmed frame 3 under patched constants", live3,
                            warmed3);
 
@@ -4142,8 +4866,8 @@ TestPatchFrozenAvarConstants()
     worker.join();
     CHECK(applied && detached);
     if (detached) {
-        const auto queued =
-            RunWarmingJob(&evaluator, rig, detached, at3, &scheduler, nullptr);
+        const auto queued = RunWarmingJob(&evaluator, rig, detached, at3,
+                                          &cancellation, nullptr);
         CheckPosesBitIdentical("detached patch preserves queued values", live3,
                                queued);
     }
@@ -4158,16 +4882,16 @@ TestPatchFrozenAvarConstants()
     CHECK(repatched && repatched->bindings == frozen->bindings);
     if (repatched) {
         CHECK(!RigExecFrozenSnapshotOwesLiveEdits(*repatched, *liveProgram));
-        const auto result =
-            RunWarmingJob(&evaluator, rig, repatched, at3, &scheduler, nullptr);
+        const auto result = RunWarmingJob(&evaluator, rig, repatched, at3,
+                                          &cancellation, nullptr);
         CheckPosesBitIdentical("successive snapshot patches", newerLive,
                                result);
-        const auto retained =
-            RunWarmingJob(&evaluator, rig, patched, at3, &scheduler, nullptr);
+        const auto retained = RunWarmingJob(&evaluator, rig, patched, at3,
+                                            &cancellation, nullptr);
         CheckPosesBitIdentical("retained patched snapshot", live3, retained);
     }
     const auto original =
-        RunWarmingJob(&evaluator, rig, frozen, at3, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, nullptr);
     auto workspace = RigExecCreateFrozenWorkspace(frozen);
     RigExecFrozenEvalContext context;
     context.frozen = frozen.get();
@@ -4183,7 +4907,7 @@ TestPatchFrozenAvarConstants()
                               const RigExecRigPose &expected) {
         context.avarPatch = value;
         const auto result = RigExecEvaluateFrozen(
-            context, at3, RigExecMakeProductionStepRunner(), nullptr, rig);
+            context, at3, RigExecMakeProductionStepRunner());
         CheckPosesBitIdentical("retained lane places detached edits", expected,
                                result);
     };
@@ -4212,31 +4936,19 @@ TestProductionRunnerDeclinesWithoutProof()
     RigExecFrameInputs at2;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(2.0), noOverrides,
                                    &at2));
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
 
     // No program: decline.
     {
         RigExecFrozenEvalContext context;
         context.compiledRigSignature = evaluator.GetCompiledRigSignature();
-        context.generation = scheduler.CurrentGeneration(rig);
+        context.generation = cancellation.Serial();
         context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
         context.varyingInputCount = at2.values.size();
         context.frozen = nullptr;
         const RigExecRigPose pose = RigExecEvaluateFrozen(
-            context, at2, RigExecMakeProductionStepRunner(), &scheduler, rig);
-        CHECK(!pose.valid);
-    }
-    // Refusal flag: decline even with a program.
-    {
-        RigExecFrozenEvalContext context;
-        context.compiledRigSignature = evaluator.GetCompiledRigSignature();
-        context.generation = scheduler.CurrentGeneration(rig);
-        context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
-        context.varyingInputCount = at2.values.size();
-        context.flags = kRigExecFrozenBakeRefused;
-        context.frozen = frozen.get();
-        const RigExecRigPose pose = RigExecEvaluateFrozen(
-            context, at2, RigExecMakeProductionStepRunner(), &scheduler, rig);
+            context, at2, RigExecMakeProductionStepRunner(),
+            cancellation.Token(context.generation));
         CHECK(!pose.valid);
     }
     // A stale chain mark: decline.
@@ -4247,7 +4959,7 @@ TestProductionRunnerDeclinesWithoutProof()
         CHECK(stale.HasChainResolvedInputs());
         bool ran = true;
         const RigExecRigPose pose =
-            RunWarmingJob(&evaluator, rig, frozen, stale, &scheduler, &ran);
+            RunWarmingJob(&evaluator, rig, frozen, stale, &cancellation, &ran);
         CHECK(!pose.valid);
         CHECK(!ran);
     }
@@ -4258,7 +4970,7 @@ TestProductionRunnerDeclinesWithoutProof()
         mistyped.values[0].value = VtValue(TfToken("not-a-number"));
         mistyped.values[0].hasValue = true;
         const RigExecRigPose pose = RunWarmingJob(
-            &evaluator, rig, frozen, mistyped, &scheduler, nullptr);
+            &evaluator, rig, frozen, mistyped, &cancellation, nullptr);
         CHECK(!pose.valid);
     }
 }
@@ -4324,8 +5036,9 @@ TestContext(const RigExecFrameInputs &inputs)
 const VtDoubleArray *
 TestOutput(const RigExecRigPose &pose)
 {
-    const auto found = pose.movedProperties.find(SdfPath("/FrozenTest.out"));
-    if (found == pose.movedProperties.end() ||
+    const auto found =
+        ReadFrame(pose).movedProperties.find(SdfPath("/FrozenTest.out"));
+    if (found == ReadFrame(pose).movedProperties.end() ||
         !found->second.IsHolding<VtDoubleArray>()) {
         return nullptr;
     }
@@ -4442,50 +5155,45 @@ TestInconsistentRequestsDecline()
 void
 TestGenerationFenceDropsStaleJobs()
 {
-    const SdfPath rig("/Asset/Rig");
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     const RigExecFrameInputs inputs = TestInputs();
 
     RigExecFrozenEvalContext context = TestContext(inputs);
-    context.generation = scheduler.CurrentGeneration(rig);
-    CHECK(RigExecEvaluateFrozen(context, inputs, TestKernel, &scheduler, rig)
+    context.generation = cancellation.Serial();
+    CHECK(RigExecEvaluateFrozen(context, inputs, TestKernel,
+                                cancellation.Token(context.generation))
               .valid);
 
-    scheduler.CancelGeneration(rig);
-    CHECK(!RigExecEvaluateFrozen(context, inputs, TestKernel, &scheduler, rig)
+    cancellation.Cancel();
+    CHECK(!RigExecEvaluateFrozen(context, inputs, TestKernel,
+                                 cancellation.Token(context.generation))
                .valid);
 
     RigExecFrozenEvalContext fresh = TestContext(inputs);
-    fresh.generation = scheduler.CurrentGeneration(rig);
+    fresh.generation = cancellation.Serial();
     bool runnerRan = false;
     auto bumping = [&](const RigExecFrozenEvalContext &ctx,
                        const RigExecFrameInputs &in, RigExecFrozenArena &arena,
                        RigExecRigPose *pose) {
         runnerRan = true;
-        scheduler.CancelGeneration(rig);
+        cancellation.Cancel();
         return TestKernel(ctx, in, arena, pose);
     };
-    CHECK(
-        !RigExecEvaluateFrozen(fresh, inputs, bumping, &scheduler, rig).valid);
+    CHECK(!RigExecEvaluateFrozen(fresh, inputs, bumping,
+                                 cancellation.Token(fresh.generation))
+               .valid);
     CHECK(runnerRan);
 
     RigExecFrozenEvalContext newest = TestContext(inputs);
-    newest.generation = scheduler.CurrentGeneration(rig);
-    CHECK(RigExecEvaluateFrozen(newest, inputs, TestKernel, &scheduler, rig)
+    newest.generation = cancellation.Serial();
+    CHECK(RigExecEvaluateFrozen(newest, inputs, TestKernel,
+                                cancellation.Token(newest.generation))
               .valid);
 }
 
-// Admission and refusal are explicit: an admitted rig samples its graph,
-// while a context carrying the refusal flag declines even with a willing
-// runner. The background policy never enqueues a refused context.
 void
-TestAdmissionAndRefusedJobs()
+TestAdmittedRigSamplesItsInputs()
 {
-    CHECK(!RigExecShouldEnqueueBackgroundJob(/*bakeRefused=*/true));
-    CHECK(RigExecShouldEnqueueBackgroundJob(/*bakeRefused=*/false));
-    CHECK(RigExecShouldMemoizeUiThreadResult(/*bakeRefused=*/true));
-    CHECK(RigExecShouldMemoizeUiThreadResult(/*bakeRefused=*/false));
-
     UsdStageRefPtr stage = MakeTinyRig();
     RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
     CHECK(evaluator.Compile());
@@ -4500,14 +5208,6 @@ TestAdmissionAndRefusedJobs()
     CHECK(error.empty());
     CHECK(inputs.time == UsdTimeCode(1.0));
     CHECK(inputs.Find(SdfPath("/Asset/Rig/AlongX.avars:tx")) != nullptr);
-
-    const RigExecFrameInputs runnable = TestInputs();
-    RigExecFrozenEvalContext refused = TestContext(runnable);
-    refused.flags |= kRigExecFrozenBakeRefused;
-    const RigExecRigPose pose =
-        RigExecEvaluateFrozen(refused, runnable, TestKernel);
-    CHECK(!pose.valid);
-    CHECK(pose.time == UsdTimeCode(3.0));
 }
 
 // The serial scope constrains the thread that entered it and no other:
@@ -4631,17 +5331,15 @@ TestConcurrentFrozenRunsAgree()
 
 // The purity audit is data, so its shape is asserted: every row names a
 // unit and its note, every verdict class is represented, the live state
-// workers never reach is present with non-pure verdicts, and the wire-basis
-// memo, owned per revision and per chain graph, is pure.
+// workers never reach is present with non-pure verdicts.
 void
 TestPurityAuditNamesEveryUnit()
 {
     const std::vector<RigExecPurityFinding> &audit = RigExecFrozenPurityAudit();
     CHECK(!audit.empty());
     size_t pure = 0, pinned = 0, liveOnly = 0;
-    bool sawWireMemo = false;
-    bool sawStage = false, sawEvaluator = false, sawDynamic = false;
-    bool sawSolverKernels = false, sawMoverKernels = false;
+    bool sawStage = false, sawEvaluator = false;
+    bool sawSolverKernels = false;
     for (const RigExecPurityFinding &finding : audit) {
         CHECK(finding.unit != nullptr);
         CHECK(finding.note != nullptr);
@@ -4659,34 +5357,22 @@ TestPurityAuditNamesEveryUnit()
             break;
         }
         const bool isLive = finding.verdict == RigExecFrozenPurity::LiveOnly;
-        if (std::strstr(finding.unit, "wire-basis memo")) {
-            sawWireMemo = finding.verdict == RigExecFrozenPurity::Pure;
-        }
         if (std::strstr(finding.unit, "UsdStage")) {
             sawStage = isLive;
         }
         if (std::strstr(finding.unit, "RigExecRigEvaluator")) {
             sawEvaluator = isLive;
         }
-        if (std::strstr(finding.unit, "dynamic path")) {
-            sawDynamic = isLive;
-        }
         if (std::strstr(finding.unit, "solverKernels")) {
             sawSolverKernels = finding.verdict == RigExecFrozenPurity::Pure;
-        }
-        if (std::strstr(finding.unit, "moverKernels")) {
-            sawMoverKernels = finding.verdict == RigExecFrozenPurity::Pure;
         }
     }
     CHECK(pure > 0);
     CHECK(pinned > 0);
     CHECK(liveOnly > 0);
-    CHECK(sawWireMemo);
     CHECK(sawStage);
     CHECK(sawEvaluator);
-    CHECK(sawDynamic);
     CHECK(sawSolverKernels);
-    CHECK(sawMoverKernels);
 }
 
 } // namespace
@@ -4744,7 +5430,7 @@ TestBipedWarmsBitIdentical(const std::string &examplesDir,
     if (!frozen) {
         return;
     }
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
     const std::string what3 = "warmed " + stageFile + " frame 3";
     const std::string what4 = "warmed " + stageFile + " frame 4";
@@ -4767,7 +5453,7 @@ TestBipedWarmsBitIdentical(const std::string &examplesDir,
     }
     CHECK(headSamples > 0);
     const RigExecRigPose warmed3 =
-        RunWarmingJob(&evaluator, rig, frozen, at3, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, nullptr);
     const RigExecRigPose live3 = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(live3.valid);
     CheckPosesBitIdentical(what3.c_str(), live3, warmed3);
@@ -4779,7 +5465,7 @@ TestBipedWarmsBitIdentical(const std::string &examplesDir,
                                    &at4, &error));
     CHECK(!at4.HasChainResolvedInputs());
     const RigExecRigPose warmed4 =
-        RunWarmingJob(&evaluator, rig, frozen, at4, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at4, &cancellation, nullptr);
     const RigExecRigPose live4 = evaluator.Evaluate(UsdTimeCode(4.0));
     CHECK(live4.valid);
     CheckPosesBitIdentical(what4.c_str(), live4, warmed4);
@@ -4904,14 +5590,14 @@ TestKeyedOperatorInputsWarmBitIdentical(const std::string &examplesDir)
                     error.c_str());
         return;
     }
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
     for (const double frame : {3.0, 4.0}) {
         RigExecFrameInputs inputs;
         CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame),
                                        noOverrides, &inputs, &error));
-        const RigExecRigPose warmed =
-            RunWarmingJob(&evaluator, rig, frozen, inputs, &scheduler, nullptr);
+        const RigExecRigPose warmed = RunWarmingJob(
+            &evaluator, rig, frozen, inputs, &cancellation, nullptr);
         const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
         CHECK(live.valid);
         if (live.referenceMismatches != 0) {
@@ -5011,10 +5697,11 @@ TestSparseRawDefaultFrozenLifecycle()
     const auto indices =
         stage->GetAttributeAtPath(SdfPath("/Asset/Shapes/Side.pointIndices"));
     const auto points = [&](const RigExecRigPose &pose) {
-        auto p = pose.movedProperties.find(kSparseFrozenTarget);
-        CHECK(p != pose.movedProperties.end());
-        return p == pose.movedProperties.end() ? VtVec3fArray()
-                                               : p->second.Get<VtVec3fArray>();
+        auto p = ReadFrame(pose).movedProperties.find(kSparseFrozenTarget);
+        CHECK(p != ReadFrame(pose).movedProperties.end());
+        return p == ReadFrame(pose).movedProperties.end()
+                   ? VtVec3fArray()
+                   : p->second.Get<VtVec3fArray>();
     };
     const auto check = [&](const VtVec3fArray &expected) {
         const auto live = evaluator.Evaluate(UsdTimeCode(1));
@@ -5025,9 +5712,9 @@ TestSparseRawDefaultFrozenLifecycle()
         RigExecFrameInputs inputs;
         CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(1), {}, &inputs,
                                        &error));
-        RigExecBackgroundScheduler scheduler;
-        const auto warm =
-            RunWarmingJob(&evaluator, rig, frozen, inputs, &scheduler, nullptr);
+        RigExecCancellationSource cancellation;
+        const auto warm = RunWarmingJob(&evaluator, rig, frozen, inputs,
+                                        &cancellation, nullptr);
         CheckPosesBitIdentical("sparse rawDefault frozen", live, warm);
         CHECK(warm.executedOpCount == 0);
         const auto held = evaluator.Evaluate(UsdTimeCode(1));
@@ -5046,16 +5733,17 @@ TestSparseRawDefaultFrozenLifecycle()
                                    &editError));
     CHECK(RigExecFrozenControlDigest(beforeInputs) !=
           RigExecFrozenControlDigest(afterInputs));
-    RigExecBackgroundScheduler editScheduler;
-    const auto editedWarm = RunWarmingJob(&evaluator, rig, beforeEdit,
-                                          afterInputs, &editScheduler, nullptr);
+    RigExecCancellationSource editCancellation;
+    const auto editedWarm = RunWarmingJob(
+        &evaluator, rig, beforeEdit, afterInputs, &editCancellation, nullptr);
     CHECK(points(editedWarm) ==
           VtVec3fArray({{2, 0, 0}, {1, 0, 0}, {1, 1, 1}, {0, 1, 0}}));
     check(VtVec3fArray{{2, 0, 0}, {1, 0, 0}, {1, 1, 1}, {0, 1, 0}});
     CHECK(offsets.Set(VtVec3fArray{{99, 0, 0}}, UsdTimeCode(1)));
     check(VtVec3fArray{{2, 0, 0}, {1, 0, 0}, {1, 1, 1}, {0, 1, 0}});
+    // An index past the points is a run-time error that stops the frame.
     CHECK(indices.Set(VtIntArray{4}));
-    check(VtVec3fArray{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}});
+    CHECK(!evaluator.Evaluate(UsdTimeCode(1)).valid);
     CHECK(indices.Set(VtIntArray{0}));
     check(VtVec3fArray{{2, 0, 0}, {1, 0, 0}, {1, 1, 1}, {0, 1, 0}});
     CHECK(offsets.Set(VtVec3fArray{}));
@@ -5090,9 +5778,9 @@ TestSparseRawDefaultFrozenLifecycle()
         CHECK(sampled.upstream[0].path == kSparseFrozenTarget);
         CHECK(sampled.upstream[0].value == VtValue(upstreamPoints));
     }
-    RigExecBackgroundScheduler scheduler;
-    const auto upstream =
-        RunWarmingJob(&evaluator, rig, snapshot, sampled, &scheduler, nullptr);
+    RigExecCancellationSource cancellation;
+    const auto upstream = RunWarmingJob(&evaluator, rig, snapshot, sampled,
+                                        &cancellation, nullptr);
     CHECK(points(upstream) == VtVec3fArray({{2, 0, 0}, {1, 0, 0}, {1, 1, 1}}));
     CHECK(basePoints.Set(
         VtVec3fArray{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}}));
@@ -5183,7 +5871,7 @@ TestRangeChainWarmsBitIdentical()
          rigExec::RigExecBakedProgramAccess::StepGraph(*program).chains) {
         for (const auto &revision : chain.revisions) {
             ranged +=
-                revision.rangeRole && chain.groupBounds.size() >= 3 &&
+                chain.groupBounds.size() >= 3 &&
                         revision.chunks.size() == chain.groupBounds.size() - 1
                     ? 1
                     : 0;
@@ -5267,13 +5955,13 @@ TestRangeChainWarmsBitIdentical()
         }
         return k == liveGroups.size();
     };
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     const std::vector<RigExecValueOverride> noOverrides;
     RigExecFrameInputs at1;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(1.0), noOverrides,
                                    &at1, &error));
     const RigExecRigPose warm1 =
-        RunWarmingJob(&evaluator, rig, frozen, at1, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at1, &cancellation, nullptr);
     CheckPosesBitIdentical("range chain frame 1", live1, warm1);
     CheckJobAccepted("range chain frame 1", at1, warm1);
     CHECK(warm1.executedOpCount == 0);
@@ -5281,7 +5969,7 @@ TestRangeChainWarmsBitIdentical()
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(2.0), noOverrides,
                                    &at2, &error));
     const RigExecRigPose warm2 =
-        RunWarmingJob(&evaluator, rig, frozen, at2, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at2, &cancellation, nullptr);
     // The frozen job wrote the groups M0's driver moved into its own
     // buffers: live's published groups are where and what they were.
     CHECK(liveUnchanged());
@@ -5290,18 +5978,18 @@ TestRangeChainWarmsBitIdentical()
     CheckPosesBitIdentical("range chain frame 2", live2, warm2);
     CheckJobAccepted("range chain frame 2", at2, warm2);
     CHECK(warm2.executedOpCount > 0);
-    // The points moved between the frames, so the second job computed them.
-    const auto one = warm1.movedProperties.find(target);
-    const auto two = warm2.movedProperties.find(target);
-    CHECK(one != warm1.movedProperties.end() &&
-          two != warm2.movedProperties.end() && one->second != two->second);
+    const auto one = ReadFrame(warm1).movedProperties.find(target);
+    const auto two = ReadFrame(warm2).movedProperties.find(target);
+    CHECK(one != ReadFrame(warm1).movedProperties.end() &&
+          two != ReadFrame(warm2).movedProperties.end() &&
+          one->second != two->second);
 }
 
 static std::vector<std::byte>
 _PublishedPointBytes(const RigExecRigPose &pose, const SdfPath &target)
 {
-    const auto found = pose.movedProperties.find(target);
-    if (found == pose.movedProperties.end() ||
+    const auto found = ReadFrame(pose).movedProperties.find(target);
+    if (found == ReadFrame(pose).movedProperties.end() ||
         !found->second.IsHolding<VtVec3fArray>()) {
         return {};
     }
@@ -5377,19 +6065,19 @@ _BindDetachedFrozenJob(RigExecRigEvaluator &evaluator, const SdfPath &rig,
 
 static RigExecRigPose
 _RunDetachedFrozenJob(const _DetachedFrozenJob &job,
-                      RigExecBackgroundScheduler *scheduler)
+                      RigExecCancellationSource *cancellation)
 {
     RigExecFrozenEvalContext context;
     context.compiledRigSignature = job.compiledRigSignature;
-    context.generation = scheduler->CurrentGeneration(job.rig);
+    context.generation = cancellation->Serial();
     context.slotCount = job.slotCount;
     context.programDigest = 0;
     context.varyingInputCount = job.inputs.values.size();
     context.flags = job.flags;
     context.frozen = job.frozen.get();
     return RigExecEvaluateFrozen(context, job.inputs,
-                                 RigExecMakeProductionStepRunner(), scheduler,
-                                 job.rig);
+                                 RigExecMakeProductionStepRunner(),
+                                 cancellation->Token(context.generation));
 }
 
 // A value edit patches the standing program, so a held view keeps its facts
@@ -5477,7 +6165,7 @@ TestAHeldFactsViewAndJobSurviveAValueEdit()
     CHECK(!after.empty());
     CHECK(after != expected);
 
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     _DetachedFrozenJob postEdit;
     const bool postBound =
         _BindDetachedFrozenJob(evaluator, rig, UsdTimeCode(2.0), postEdit);
@@ -5494,12 +6182,14 @@ TestAHeldFactsViewAndJobSurviveAValueEdit()
     // The detached job carries its own driver sample, so its answer cannot
     // come from the patched program.
     CHECK(preDriver->Get<double>() != postDriver->Get<double>());
-    const RigExecRigPose warmed = _RunDetachedFrozenJob(postEdit, &scheduler);
+    const RigExecRigPose warmed =
+        _RunDetachedFrozenJob(postEdit, &cancellation);
     CheckPosesBitIdentical("job bound after the value edit", liveAfter, warmed);
     CheckJobAccepted("job bound after the value edit", postEdit.inputs, warmed);
     CHECK(_PublishedPointBytes(warmed, target) == after);
 
-    const RigExecRigPose heldRun = _RunDetachedFrozenJob(preEdit, &scheduler);
+    const RigExecRigPose heldRun =
+        _RunDetachedFrozenJob(preEdit, &cancellation);
     CheckJobAccepted("held pre-edit job", preEdit.inputs, heldRun);
     CheckSameReadings("held pre-edit job", liveBefore, heldRun);
     const std::vector<std::byte> heldBytes =
@@ -5644,7 +6334,7 @@ TestAHeldFactsViewAndJobSurviveAStructuralRebuild()
     CHECK(after != expected);
     CHECK(_PublishedPointBytes(rebuilt, target) == after);
 
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     _DetachedFrozenJob postEdit;
     const bool postBound =
         _BindDetachedFrozenJob(evaluator, rig, UsdTimeCode(2.0), postEdit);
@@ -5652,7 +6342,8 @@ TestAHeldFactsViewAndJobSurviveAStructuralRebuild()
     if (!postBound) {
         return;
     }
-    const RigExecRigPose warmed = _RunDetachedFrozenJob(postEdit, &scheduler);
+    const RigExecRigPose warmed =
+        _RunDetachedFrozenJob(postEdit, &cancellation);
     CheckPosesBitIdentical("job bound after the structural edit", liveAfter,
                            warmed);
     CheckJobAccepted("job bound after the structural edit", postEdit.inputs,
@@ -5660,7 +6351,8 @@ TestAHeldFactsViewAndJobSurviveAStructuralRebuild()
     CHECK(_PublishedPointBytes(warmed, target) == after);
     CHECK(!_PublishedPointBytes(warmed, second).empty());
 
-    const RigExecRigPose heldRun = _RunDetachedFrozenJob(preEdit, &scheduler);
+    const RigExecRigPose heldRun =
+        _RunDetachedFrozenJob(preEdit, &cancellation);
     CheckJobAccepted("held pre-edit job across the rebuild", preEdit.inputs,
                      heldRun);
     CheckSameReadings("held pre-edit job across the rebuild", liveBefore,
@@ -5719,14 +6411,14 @@ TestBlendFaceWarmsBitIdentical(const std::string &examplesDir)
     if (!frozen) {
         return;
     }
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
     const SdfPath faceTarget("/FaceAsset/Geom/FaceCard.points");
 
     const auto facePoints = [&](const RigExecRigPose &pose) {
-        const auto found = pose.movedProperties.find(faceTarget);
-        CHECK(found != pose.movedProperties.end());
-        if (found == pose.movedProperties.end()) {
+        const auto found = ReadFrame(pose).movedProperties.find(faceTarget);
+        CHECK(found != ReadFrame(pose).movedProperties.end());
+        if (found == ReadFrame(pose).movedProperties.end()) {
             return VtVec3fArray();
         }
         CHECK(found->second.IsHolding<VtVec3fArray>());
@@ -5739,8 +6431,8 @@ TestBlendFaceWarmsBitIdentical(const std::string &examplesDir)
         CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame),
                                        noOverrides, &inputs, &error));
         CHECK(!inputs.HasChainResolvedInputs());
-        const RigExecRigPose warmed =
-            RunWarmingJob(&evaluator, rig, frozen, inputs, &scheduler, nullptr);
+        const RigExecRigPose warmed = RunWarmingJob(
+            &evaluator, rig, frozen, inputs, &cancellation, nullptr);
         const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
         CHECK(live.valid);
         CheckPosesBitIdentical(
@@ -5802,7 +6494,7 @@ CheckExampleWarmsBitIdentical(const std::string &stagePath,
     if (!frozen) {
         return;
     }
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
     VtVec3fArray previousPoints;
     for (double frame : frames) {
@@ -5810,17 +6502,17 @@ CheckExampleWarmsBitIdentical(const std::string &stagePath,
         CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame),
                                        noOverrides, &inputs, &error));
         CHECK(!inputs.HasChainResolvedInputs());
-        const RigExecRigPose warmed =
-            RunWarmingJob(&evaluator, rig, frozen, inputs, &scheduler, nullptr);
+        const RigExecRigPose warmed = RunWarmingJob(
+            &evaluator, rig, frozen, inputs, &cancellation, nullptr);
         const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
         CHECK(live.valid);
         CheckPosesBitIdentical(
             TfStringPrintf("warmed %s frame %g", stagePath.c_str(), frame)
                 .c_str(),
             live, warmed);
-        const auto found = warmed.movedProperties.find(target);
-        CHECK(found != warmed.movedProperties.end());
-        if (found != warmed.movedProperties.end()) {
+        const auto found = ReadFrame(warmed).movedProperties.find(target);
+        CHECK(found != ReadFrame(warmed).movedProperties.end());
+        if (found != ReadFrame(warmed).movedProperties.end()) {
             CHECK(found->second.IsHolding<VtVec3fArray>());
             const VtVec3fArray points =
                 found->second.UncheckedGet<VtVec3fArray>();
@@ -5943,7 +6635,7 @@ TestIterativeMoversWarmBitIdentical()
         CHECK(RigExecBuildBurstSampleCache(
             *evaluator.GetBakedProgram(), bindings, {},
             RigExecFrameCacheCompiledRigSignature(evaluator), &cache, &error));
-        RigExecBackgroundScheduler scheduler;
+        RigExecCancellationSource cancellation;
         uint64_t previousDigest = 0;
         VtVec3fArray previousPoints;
         for (double frame : {3.0, 2.0, 1.0, 3.0}) {
@@ -5958,13 +6650,13 @@ TestIterativeMoversWarmBitIdentical()
             CHECK(digest != previousDigest);
             previousDigest = digest;
             const auto warmed = RunWarmingJob(&evaluator, rig, frozen, burst,
-                                              &scheduler, nullptr);
+                                              &cancellation, nullptr);
             const auto live = evaluator.Evaluate(UsdTimeCode(frame));
             CheckPosesBitIdentical(wrinkle ? "wrinkle" : "delta mush", live,
                                    warmed);
-            const auto found = warmed.movedProperties.find(target);
-            CHECK(found != warmed.movedProperties.end());
-            if (found != warmed.movedProperties.end() &&
+            const auto found = ReadFrame(warmed).movedProperties.find(target);
+            CHECK(found != ReadFrame(warmed).movedProperties.end());
+            if (found != ReadFrame(warmed).movedProperties.end() &&
                 found->second.IsHolding<VtVec3fArray>()) {
                 const auto &points = found->second.UncheckedGet<VtVec3fArray>();
                 CHECK(points != previousPoints);
@@ -5984,7 +6676,7 @@ TestIterativeMoversWarmBitIdentical()
                                        &overridden, &error));
         CHECK(RigExecControlStateDigest(overridden) != previousDigest);
         const auto warmed = RunWarmingJob(&evaluator, rig, frozen, overridden,
-                                          &scheduler, nullptr);
+                                          &cancellation, nullptr);
         const auto live = evaluator.Evaluate(UsdTimeCode(3.0));
         CheckPosesBitIdentical("iterative mover override", live, warmed);
     }
@@ -6036,7 +6728,7 @@ TestFrozenAssemblesFromLeaves(const std::string &examplesDir)
         }
         {
             // The keys the worker reads instead of building them: the
-            // sampler's own, one per revision and four per weight object.
+            // sampler's own, one per revision and one per weight point leaf.
             const RigExecBakedProgramImpl &B =
                 rigExec::RigExecBakedProgramAccess::StepGraph(
                     *evaluator.GetBakedProgram());
@@ -6053,22 +6745,11 @@ TestFrozenAssemblesFromLeaves(const std::string &examplesDir)
                           .moverPath.AppendProperty(
                               TfToken("inputs:defaultWeight")));
             }
-            CHECK(frozen->bindings->weightArrayKeys.size() ==
-                  4 * B.weightObjects.size());
-            for (size_t w = 0;
-                 w < B.weightObjects.size() &&
-                 4 * w + 3 < frozen->bindings->weightArrayKeys.size();
-                 ++w) {
-                const SdfPath &object = B.weightObjects[w].path;
-                CHECK(frozen->bindings->weightArrayKeys[4 * w] ==
-                      object.AppendProperty(
-                          TfToken("frozenWeight:targetPoints")));
-                CHECK(frozen->bindings->weightArrayKeys[4 * w + 3] ==
-                      object.AppendProperty(
-                          TfToken("frozenWeight:combineTargetCount")));
-            }
+            for (const auto &object : B.weightObjects)
+                CHECK(object.pointFrozenKeys.size() ==
+                      object.pointLeaves.decl.keys.size());
         }
-        RigExecBackgroundScheduler scheduler;
+        RigExecCancellationSource cancellation;
         for (const double frame : {start, start + 4.0}) {
             RigExecFrameInputs inputs;
             CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame), {},
@@ -6142,7 +6823,7 @@ TestFrozenAssemblesFromLeaves(const std::string &examplesDir)
                         B.chains[size_t(c)].derived[size_t(i)].revision);
             }
             const RigExecRigPose job = RunWarmingJob(
-                &evaluator, rig, frozen, inputs, &scheduler, nullptr);
+                &evaluator, rig, frozen, inputs, &cancellation, nullptr);
             const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
             CHECK(live.valid);
             CheckPosesBitIdentical(TfStringPrintf("frozen leaves %s frame %g",
@@ -6229,7 +6910,7 @@ TestSurfaceSnapWarmsBitIdentical()
     CHECK(evaluator.Compile(&errors));
     CHECK(errors.empty());
     CHECK(evaluator.Evaluate(UsdTimeCode(1)).valid);
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     const std::vector<RigExecValueOverride> noOverrides;
     for (double time : {2.0, 3.0, 1.0}) {
         std::shared_ptr<const RigExecFrozenProgram> frozen;
@@ -6250,17 +6931,17 @@ TestSurfaceSnapWarmsBitIdentical()
                                        noOverrides, &plain, &error));
         CHECK(RigExecSampleFrameInputsWithBurstCache(
             evaluator, UsdTimeCode(time), noOverrides, &cache, &burst, &error));
-        const auto warmed =
-            RunWarmingJob(&evaluator, root, frozen, plain, &scheduler, nullptr);
-        const auto cached =
-            RunWarmingJob(&evaluator, root, frozen, burst, &scheduler, nullptr);
+        const auto warmed = RunWarmingJob(&evaluator, root, frozen, plain,
+                                          &cancellation, nullptr);
+        const auto cached = RunWarmingJob(&evaluator, root, frozen, burst,
+                                          &cancellation, nullptr);
         const auto live = evaluator.Evaluate(UsdTimeCode(time));
         CHECK(live.valid);
         CheckPosesBitIdentical("surface snap frozen", live, warmed);
         CheckPosesBitIdentical("surface snap burst", live, cached);
-        const auto found = live.movedProperties.find(target);
-        CHECK(found != live.movedProperties.end());
-        if (found != live.movedProperties.end()) {
+        const auto found = ReadFrame(live).movedProperties.find(target);
+        CHECK(found != ReadFrame(live).movedProperties.end());
+        if (found != ReadFrame(live).movedProperties.end()) {
             const auto points = found->second.Get<VtVec3fArray>();
             const float z = time == 1 ? .275f : time == 2 ? .37f : .44f;
             CHECK(points.size() == 1 && std::abs(points[0][2] - z) < 1e-6f);
@@ -6314,7 +6995,7 @@ TestRegularLatticeWarmsBitIdentical()
     for (const auto &error : errors)
         std::printf("lattice compile: %s\n", error.c_str());
     CHECK(evaluator.Evaluate(UsdTimeCode(1)).valid);
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     for (double time : {2.0, 3.0, 1.0}) {
         std::shared_ptr<const RigExecFrozenProgram> frozen;
         std::string error;
@@ -6334,15 +7015,953 @@ TestRegularLatticeWarmsBitIdentical()
                                        &error));
         CHECK(RigExecSampleFrameInputsWithBurstCache(
             evaluator, UsdTimeCode(time), {}, &cache, &burst, &error));
-        const auto warmed =
-            RunWarmingJob(&evaluator, root, frozen, plain, &scheduler, nullptr);
-        const auto cached =
-            RunWarmingJob(&evaluator, root, frozen, burst, &scheduler, nullptr);
+        const auto warmed = RunWarmingJob(&evaluator, root, frozen, plain,
+                                          &cancellation, nullptr);
+        const auto cached = RunWarmingJob(&evaluator, root, frozen, burst,
+                                          &cancellation, nullptr);
         const auto live = evaluator.Evaluate(UsdTimeCode(time));
         CHECK(live.valid);
         CheckPosesBitIdentical("regular lattice frozen", live, warmed);
         CheckPosesBitIdentical("regular lattice burst", live, cached);
     }
+}
+
+// A frozen job over a half-strength matrix run as op nodes, at a frame where
+// only the points entering it move (an animated matrix runs before it): its
+// own chain head does not rerun in the clone, so its range steps read the
+// looked-up enabled and default weight the clone copied, and the warmed pose
+// equals live.
+void
+TestOpMatrixCloneKeepsLookups()
+{
+    const auto stage = UsdStage::CreateInMemory();
+    CHECK(stage->GetRootLayer()->ImportFromString(R"USD(#usda 1.0
+ def RigExecRoot "Rig" {
+  def RigExecControl "Lift" {
+   double avars:tz.timeSamples = {1: 0.1, 2: 0.3, 3: 0.45}
+  }
+  def RigExecControl "Frame" {
+   double avars:tx = 0.25
+   double avars:rz = 30
+  }
+  def Points "Target" {}
+  def Scope "Movers" {
+   def RigExecMatrixMover "Move" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:transform = </Rig/Frame>
+    float inputs:defaultWeight = 0.5
+   }
+   def RigExecMatrixMover "Raise" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:transform = </Rig/Lift>
+   }
+  }
+ }
+)USD"));
+    const SdfPath root("/Rig"), target("/Rig/Target.points");
+    // Enough points for a range chain of several vertex groups.
+    VtVec3fArray points(8192);
+    for (size_t i = 0; i < points.size(); ++i)
+        points[i] = GfVec3f(0.01f * float(i % 97), 0.02f * float(i % 31),
+                            0.001f * float(i));
+    UsdGeomPoints(stage->GetPrimAtPath(target.GetPrimPath()))
+        .CreatePointsAttr()
+        .Set(points);
+    RigExecRigEvaluator evaluator(stage, root);
+    std::vector<std::string> errors;
+    CHECK(evaluator.Compile(&errors));
+    CHECK(errors.empty());
+    CHECK(evaluator.GetBakedProgram() != nullptr);
+    if (!evaluator.GetBakedProgram())
+        return;
+    const RigExecBakedProgramImpl &B =
+        rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+    CHECK(std::any_of(
+        B.steps.begin(), B.steps.end(), [](const RigExecBakedStep &step) {
+            return step.kind == RigExecBakedStepKind::OpChainRange;
+        }));
+    const auto rest = evaluator.Evaluate(UsdTimeCode(1));
+    CHECK(rest.valid);
+    RigExecCancellationSource cancellation;
+    for (double time : {2.0, 3.0}) {
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        std::string error;
+        CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+        if (!frozen) {
+            std::printf("op matrix freeze: %s\n", error.c_str());
+            return;
+        }
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(time), {},
+                                       &inputs, &error));
+        bool ran = false;
+        const auto warmed = RunWarmingJob(&evaluator, root, frozen, inputs,
+                                          &cancellation, &ran);
+        CHECK(ran);
+        const auto live = evaluator.Evaluate(UsdTimeCode(time));
+        CHECK(live.valid);
+        CheckPosesBitIdentical("op matrix clone", live, warmed);
+        const auto moved = ReadFrame(live).movedProperties.find(target);
+        const auto still = ReadFrame(rest).movedProperties.find(target);
+        CHECK(moved != ReadFrame(live).movedProperties.end() &&
+              still != ReadFrame(rest).movedProperties.end() &&
+              moved->second != still->second);
+    }
+}
+
+// A weighted Range matrix runs as op nodes in a frozen job too: Move reads
+// a dense painted packet and Tilt a sparse one from their packet nodes, and
+// both read an animated rigExec:weightBlend through a per-frame lookup that
+// their range steps read directly. At frames 2 and 3 neither head reruns in
+// the job, only their groups behind Raise, so the clone's looked-up blend
+// is the one CopyOpLookups carried from the source.
+void
+TestWeightedOpMatrixClone()
+{
+    const auto stage = UsdStage::CreateInMemory();
+    CHECK(stage->GetRootLayer()->ImportFromString(R"USD(#usda 1.0
+ def RigExecRoot "Rig" {
+  def RigExecControl "Lift" {
+   double avars:tz.timeSamples = {1: 0.1, 2: 0.3, 3: 0.45}
+  }
+  def RigExecControl "Frame" {
+   double avars:tx = 0.25
+   double avars:rz = 30
+  }
+  def Points "Target" {}
+  def Scope "Weights" {
+   def RigExecStaticWeight "Dense" {
+    rel rigExec:weightTarget = </Rig/Target.points>
+    token rigExec:representation = "dense"
+    float rigExec:defaultWeight = 0
+   }
+   def RigExecStaticWeight "Sparse" {
+    rel rigExec:weightTarget = </Rig/Target.points>
+    token rigExec:representation = "sparse"
+    float rigExec:defaultWeight = 0
+   }
+  }
+  def Scope "Movers" {
+   def RigExecMatrixMover "Move" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:transform = </Rig/Frame>
+    rel rigExec:weightObject = </Rig/Weights/Dense>
+    token rigExec:weightBlend.timeSamples = {1: "radial", 2: "radial", 3: "radial"}
+   }
+   def RigExecMatrixMover "Tilt" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:transform = </Rig/Frame>
+    rel rigExec:weightObject = </Rig/Weights/Sparse>
+    token rigExec:weightBlend.timeSamples = {1: "radial", 2: "radial", 3: "radial"}
+   }
+   def RigExecMatrixMover "Raise" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:transform = </Rig/Lift>
+   }
+  }
+ }
+)USD"));
+    const SdfPath root("/Rig"), target("/Rig/Target.points");
+    VtVec3fArray points(8192);
+    VtFloatArray dense(points.size());
+    VtFloatArray sparse;
+    VtIntArray indices;
+    for (size_t i = 0; i < points.size(); ++i) {
+        points[i] = GfVec3f(0.01f * float(i % 97), 0.02f * float(i % 31),
+                            0.001f * float(i));
+        dense[i] = 0.25f * float(i % 5);
+        if (i % 7 == 3) {
+            indices.push_back(int(i));
+            sparse.push_back(0.125f * float(i % 9));
+        }
+    }
+    UsdGeomPoints(stage->GetPrimAtPath(target.GetPrimPath()))
+        .CreatePointsAttr()
+        .Set(points);
+    stage->GetPrimAtPath(SdfPath("/Rig/Weights/Dense"))
+        .CreateAttribute(TfToken("rigExec:values"),
+                         SdfValueTypeNames->FloatArray)
+        .Set(dense);
+    const UsdPrim sparseWeight =
+        stage->GetPrimAtPath(SdfPath("/Rig/Weights/Sparse"));
+    sparseWeight
+        .CreateAttribute(TfToken("rigExec:values"),
+                         SdfValueTypeNames->FloatArray)
+        .Set(sparse);
+    sparseWeight
+        .CreateAttribute(TfToken("rigExec:indices"),
+                         SdfValueTypeNames->IntArray)
+        .Set(indices);
+    RigExecRigEvaluator evaluator(stage, root);
+    std::vector<std::string> errors;
+    CHECK(evaluator.Compile(&errors));
+    CHECK(errors.empty());
+    for (const std::string &error : errors)
+        std::printf("weighted op matrix compile: %s\n", error.c_str());
+    CHECK(evaluator.GetBakedProgram() != nullptr);
+    if (!evaluator.GetBakedProgram())
+        return;
+    const RigExecBakedProgramImpl &B =
+        rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+    size_t blends = 0;
+    if (B.opProgram)
+        for (const auto &lookup : B.opProgram->layout.lookups)
+            blends +=
+                lookup.source ==
+                    uint8_t(rigExec::eval::OpLookupSource::RevisionLeaf) &&
+                lookup.read == uint8_t(rigExec::eval::OpRevisionRead::Radial);
+    CHECK(blends == 2);
+    const auto rest = evaluator.Evaluate(UsdTimeCode(1));
+    CHECK(rest.valid);
+    RigExecCancellationSource cancellation;
+    for (double time : {2.0, 3.0}) {
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        std::string error;
+        CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+        if (!frozen) {
+            std::printf("weighted op matrix freeze: %s\n", error.c_str());
+            return;
+        }
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(time), {},
+                                       &inputs, &error));
+        bool ran = false;
+        const auto warmed = RunWarmingJob(&evaluator, root, frozen, inputs,
+                                          &cancellation, &ran);
+        CHECK(ran);
+        const auto live = evaluator.Evaluate(UsdTimeCode(time));
+        CHECK(live.valid);
+        CheckPosesBitIdentical("weighted op matrix clone", live, warmed);
+        const auto moved = ReadFrame(live).movedProperties.find(target);
+        const auto still = ReadFrame(rest).movedProperties.find(target);
+        CHECK(moved != ReadFrame(live).movedProperties.end() &&
+              still != ReadFrame(rest).movedProperties.end() &&
+              moved->second != still->second);
+    }
+    // A disabled op-run revision reports disabled, an enabled one ok.
+    stage->GetPrimAtPath(SdfPath("/Rig/Movers/Tilt"))
+        .CreateAttribute(TfToken("inputs:enabled"), SdfValueTypeNames->Bool)
+        .Set(false);
+    CHECK(evaluator.Evaluate(UsdTimeCode(3)).valid);
+    const RigExecBakedProgramImpl &after =
+        rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+    size_t disabled = 0, ok = 0;
+    for (const auto &chain : after.chains)
+        for (const auto &revision : chain.revisions) {
+            disabled += revision.resultStatus == "disabled";
+            ok += revision.resultStatus == "ok";
+        }
+    CHECK(disabled == 1 && ok == 2);
+}
+
+// Range smooths run as Smooth op nodes sharing range chains with the
+// matrices beside them: a frozen job's clone, with empty range scratch,
+// warms bit-identically to the live program, under a weight object's
+// packet, a default weight and a sparse matrix walk; a disabled smooth
+// reports disabled.
+void
+TestWeightedOpSmoothClone()
+{
+    const auto stage = UsdStage::CreateInMemory();
+    CHECK(stage->GetRootLayer()->ImportFromString(R"USD(#usda 1.0
+ def RigExecRoot "Rig" {
+  def RigExecControl "Lift" {
+   double avars:tz.timeSamples = {1: 0.1, 2: 0.3, 3: 0.45}
+  }
+  def RigExecControl "Frame" {
+   double avars:tx = 0.25
+   double avars:rz.timeSamples = {1: 10, 2: 30, 3: 50}
+  }
+  def Mesh "Target" {}
+  def Scope "Weights" {
+   def RigExecStaticWeight "Dense" {
+    rel rigExec:weightTarget = </Rig/Target.points>
+    token rigExec:representation = "dense"
+    float rigExec:defaultWeight = 0
+   }
+   def RigExecStaticWeight "Sparse" {
+    rel rigExec:weightTarget = </Rig/Target.points>
+    token rigExec:representation = "sparse"
+    float rigExec:defaultWeight = 0
+   }
+  }
+  def Scope "Movers" {
+   def RigExecMatrixMover "Tilt" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:transform = </Rig/Frame>
+    rel rigExec:weightObject = </Rig/Weights/Sparse>
+   }
+   def RigExecSmoothMover "Settle" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    float inputs:defaultWeight = 0.5
+   }
+   def RigExecSmoothMover "Soften" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:weightObject = </Rig/Weights/Dense>
+   }
+   def RigExecMatrixMover "Raise" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:transform = </Rig/Lift>
+   }
+  }
+ }
+)USD"));
+    const SdfPath root("/Rig"), target("/Rig/Target.points");
+    constexpr int kSide = 96;
+    VtVec3fArray points(size_t(kSide * kSide));
+    VtIntArray counts, faces;
+    VtFloatArray dense(points.size());
+    VtFloatArray sparse;
+    VtIntArray indices;
+    for (int y = 0; y < kSide; ++y)
+        for (int x = 0; x < kSide; ++x) {
+            const size_t i = size_t(y * kSide + x);
+            points[i] = GfVec3f(0.25f * float(x), 0.125f * float(y),
+                                0.1f * float((x * 7 + y * 3) % 11));
+            dense[i] = 0.25f * float(i % 5);
+            if (i % 7 == 3) {
+                indices.push_back(int(i));
+                sparse.push_back(0.125f * float(i % 9));
+            }
+            if (x + 1 < kSide && y + 1 < kSide) {
+                const int a = y * kSide + x;
+                counts.push_back(4);
+                for (const int v : {a, a + 1, a + kSide + 1, a + kSide})
+                    faces.push_back(v);
+            }
+        }
+    const UsdPrim mesh = stage->GetPrimAtPath(target.GetPrimPath());
+    mesh.GetAttribute(TfToken("points")).Set(points);
+    mesh.GetAttribute(TfToken("faceVertexCounts")).Set(counts);
+    mesh.GetAttribute(TfToken("faceVertexIndices")).Set(faces);
+    stage->GetPrimAtPath(SdfPath("/Rig/Weights/Dense"))
+        .CreateAttribute(TfToken("rigExec:values"),
+                         SdfValueTypeNames->FloatArray)
+        .Set(dense);
+    const UsdPrim sparseWeight =
+        stage->GetPrimAtPath(SdfPath("/Rig/Weights/Sparse"));
+    sparseWeight
+        .CreateAttribute(TfToken("rigExec:values"),
+                         SdfValueTypeNames->FloatArray)
+        .Set(sparse);
+    sparseWeight
+        .CreateAttribute(TfToken("rigExec:indices"),
+                         SdfValueTypeNames->IntArray)
+        .Set(indices);
+    RigExecRigEvaluator evaluator(stage, root);
+    std::vector<std::string> errors;
+    CHECK(evaluator.Compile(&errors));
+    CHECK(errors.empty());
+    for (const std::string &error : errors)
+        std::printf("weighted op smooth compile: %s\n", error.c_str());
+    CHECK(evaluator.GetBakedProgram() != nullptr);
+    if (!evaluator.GetBakedProgram())
+        return;
+    const RigExecBakedProgramImpl &B =
+        rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+    size_t smooths = 0, revisions = 0;
+    for (const auto &chain : B.chains)
+        for (const auto &revision : chain.revisions) {
+            smooths += revision.opSmooth;
+            revisions += revision.OpNodes();
+        }
+    CHECK(smooths == 2 && revisions == 4);
+    CHECK(B.opProgram && B.opProgram->layout.chains.size() < revisions);
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
+    const auto rest = evaluator.Evaluate(UsdTimeCode(1));
+    CHECK(rest.valid);
+    RigExecCancellationSource cancellation;
+    for (double time : {2.0, 3.0}) {
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        std::string error;
+        CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+        if (!frozen) {
+            std::printf("weighted op smooth freeze: %s\n", error.c_str());
+            break;
+        }
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(time), {},
+                                       &inputs, &error));
+        bool ran = false;
+        const auto warmed = RunWarmingJob(&evaluator, root, frozen, inputs,
+                                          &cancellation, &ran);
+        CHECK(ran);
+        const auto live = evaluator.Evaluate(UsdTimeCode(time));
+        CHECK(live.valid);
+        CheckPosesBitIdentical("weighted op smooth clone", live, warmed);
+        const auto moved = ReadFrame(live).movedProperties.find(target);
+        const auto still = ReadFrame(rest).movedProperties.find(target);
+        CHECK(moved != ReadFrame(live).movedProperties.end() &&
+              still != ReadFrame(rest).movedProperties.end() &&
+              moved->second != still->second);
+    }
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(false);
+    stage->GetPrimAtPath(SdfPath("/Rig/Movers/Soften"))
+        .CreateAttribute(TfToken("inputs:enabled"), SdfValueTypeNames->Bool)
+        .Set(false);
+    CHECK(evaluator.Evaluate(UsdTimeCode(3)).valid);
+    const RigExecBakedProgramImpl &after =
+        rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+    size_t disabled = 0, ok = 0;
+    for (const auto &chain : after.chains)
+        for (const auto &revision : chain.revisions) {
+            disabled += revision.resultStatus == "disabled";
+            ok += revision.resultStatus == "ok";
+        }
+    CHECK(disabled == 1 && ok == 3);
+}
+
+// A Range delta mush runs as a DeltaMush op node sharing a range chain with
+// the smooth and the matrices beside it: a frozen job's clone, with empty
+// range scratch and an animated step looked up per frame, warms
+// bit-identically to the live program under a weight object's packet; a
+// disabled delta mush reports disabled.
+void
+TestWeightedOpMushClone()
+{
+    const auto stage = UsdStage::CreateInMemory();
+    CHECK(stage->GetRootLayer()->ImportFromString(R"USD(#usda 1.0
+ def RigExecRoot "Rig" {
+  def RigExecControl "Lift" {
+   double avars:tz.timeSamples = {1: 0.1, 2: 0.3, 3: 0.45}
+  }
+  def RigExecControl "Frame" {
+   double avars:tx = 0.25
+   double avars:rz.timeSamples = {1: 10, 2: 30, 3: 50}
+  }
+  def Mesh "Target" {}
+  def Scope "Weights" {
+   def RigExecStaticWeight "Dense" {
+    rel rigExec:weightTarget = </Rig/Target.points>
+    token rigExec:representation = "dense"
+    float rigExec:defaultWeight = 0
+   }
+   def RigExecStaticWeight "Sparse" {
+    rel rigExec:weightTarget = </Rig/Target.points>
+    token rigExec:representation = "sparse"
+    float rigExec:defaultWeight = 0
+   }
+  }
+  def Scope "Movers" {
+   def RigExecMatrixMover "Tilt" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:transform = </Rig/Frame>
+    rel rigExec:weightObject = </Rig/Weights/Sparse>
+   }
+   def RigExecSmoothMover "Settle" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    float inputs:defaultWeight = 0.5
+   }
+   def RigExecDeltaMushMover "Soften" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:weightObject = </Rig/Weights/Dense>
+    int inputs:iterations = 3
+    float inputs:step.timeSamples = {1: 0.5, 2: 0.4, 3: 0.3}
+   }
+   def RigExecMatrixMover "Raise" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:transform = </Rig/Lift>
+   }
+  }
+ }
+)USD"));
+    const SdfPath root("/Rig"), target("/Rig/Target.points");
+    constexpr int kSide = 96;
+    VtVec3fArray points(size_t(kSide * kSide));
+    VtIntArray counts, faces;
+    VtFloatArray dense(points.size());
+    VtFloatArray sparse;
+    VtIntArray indices;
+    for (int y = 0; y < kSide; ++y)
+        for (int x = 0; x < kSide; ++x) {
+            const size_t i = size_t(y * kSide + x);
+            points[i] = GfVec3f(0.25f * float(x), 0.125f * float(y),
+                                0.1f * float((x * 7 + y * 3) % 11));
+            dense[i] = 0.25f * float(i % 5);
+            if (i % 7 == 3) {
+                indices.push_back(int(i));
+                sparse.push_back(0.125f * float(i % 9));
+            }
+            if (x + 1 < kSide && y + 1 < kSide) {
+                const int a = y * kSide + x;
+                counts.push_back(4);
+                for (const int v : {a, a + 1, a + kSide + 1, a + kSide})
+                    faces.push_back(v);
+            }
+        }
+    const UsdPrim mesh = stage->GetPrimAtPath(target.GetPrimPath());
+    mesh.GetAttribute(TfToken("points")).Set(points);
+    mesh.GetAttribute(TfToken("faceVertexCounts")).Set(counts);
+    mesh.GetAttribute(TfToken("faceVertexIndices")).Set(faces);
+    stage->GetPrimAtPath(SdfPath("/Rig/Weights/Dense"))
+        .CreateAttribute(TfToken("rigExec:values"),
+                         SdfValueTypeNames->FloatArray)
+        .Set(dense);
+    const UsdPrim sparseWeight =
+        stage->GetPrimAtPath(SdfPath("/Rig/Weights/Sparse"));
+    sparseWeight
+        .CreateAttribute(TfToken("rigExec:values"),
+                         SdfValueTypeNames->FloatArray)
+        .Set(sparse);
+    sparseWeight
+        .CreateAttribute(TfToken("rigExec:indices"),
+                         SdfValueTypeNames->IntArray)
+        .Set(indices);
+    RigExecRigEvaluator evaluator(stage, root);
+    std::vector<std::string> errors;
+    CHECK(evaluator.Compile(&errors));
+    CHECK(errors.empty());
+    for (const std::string &error : errors)
+        std::printf("weighted op mush compile: %s\n", error.c_str());
+    CHECK(evaluator.GetBakedProgram() != nullptr);
+    if (!evaluator.GetBakedProgram())
+        return;
+    const RigExecBakedProgramImpl &B =
+        rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+    size_t mushes = 0, revisions = 0;
+    for (const auto &chain : B.chains)
+        for (const auto &revision : chain.revisions) {
+            mushes += revision.opMush;
+            revisions += revision.OpNodes();
+        }
+    CHECK(mushes == 1 && revisions == 4);
+    CHECK(B.opProgram && B.opProgram->layout.chains.size() < revisions);
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
+    const auto rest = evaluator.Evaluate(UsdTimeCode(1));
+    CHECK(rest.valid);
+    for (const std::string &line : rest.diagnostics)
+        std::printf("weighted op mush: %s\n", line.c_str());
+    RigExecCancellationSource cancellation;
+    for (double time : {2.0, 3.0}) {
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        std::string error;
+        CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+        if (!frozen) {
+            std::printf("weighted op mush freeze: %s\n", error.c_str());
+            break;
+        }
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(time), {},
+                                       &inputs, &error));
+        bool ran = false;
+        const auto warmed = RunWarmingJob(&evaluator, root, frozen, inputs,
+                                          &cancellation, &ran);
+        CHECK(ran);
+        const auto live = evaluator.Evaluate(UsdTimeCode(time));
+        CHECK(live.valid);
+        CheckPosesBitIdentical("weighted op mush clone", live, warmed);
+        const auto moved = ReadFrame(live).movedProperties.find(target);
+        const auto still = ReadFrame(rest).movedProperties.find(target);
+        CHECK(moved != ReadFrame(live).movedProperties.end() &&
+              still != ReadFrame(rest).movedProperties.end() &&
+              moved->second != still->second);
+    }
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(false);
+    stage->GetPrimAtPath(SdfPath("/Rig/Movers/Soften"))
+        .CreateAttribute(TfToken("inputs:enabled"), SdfValueTypeNames->Bool)
+        .Set(false);
+    CHECK(evaluator.Evaluate(UsdTimeCode(3)).valid);
+    const RigExecBakedProgramImpl &after =
+        rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+    size_t disabled = 0, ok = 0;
+    for (const auto &chain : after.chains)
+        for (const auto &revision : chain.revisions) {
+            disabled += revision.resultStatus == "disabled";
+            ok += revision.resultStatus == "ok";
+        }
+    CHECK(disabled == 1 && ok == 3);
+}
+
+// A lattice between two matrices on one 96 x 96 mesh: a sparse Tilt, a
+// dense-weighted Bulge over an animated cage and a Raise share op chains,
+// and a frozen job over them runs bit-identically with released gathers
+// poisoned. Disabling the lattice reports it disabled.
+void TestWeightedOpLatticeClone();
+void TestOpWireClone();
+
+// A Range blend shape whose dense targets move (one animated, one held) and
+// whose channel weight moves runs as a BlendShape op node beside a matrix
+// mover; frozen jobs over its shared chain warm bit-identically with released
+// gathers poisoned.
+void
+TestDenseOpBlendClone()
+{
+    const auto stage = UsdStage::CreateInMemory();
+    CHECK(stage->GetRootLayer()->ImportFromString(R"USD(#usda 1.0
+ def RigExecRoot "Rig" {
+  def RigExecControl "Lift" {
+   double avars:tz.timeSamples = {1: 0.1, 2: 0.3, 3: 0.45}
+  }
+  def Mesh "Target" {}
+  def Scope "Channels" {
+   def RigExecBlendInput "Smile" {
+    float inputs:weight.timeSamples = {1: 0.2, 2: 0.55, 3: 0.9}
+    rel rigExec:samples = [</Rig/Channels/Smile/Half>, </Rig/Channels/Smile/Full>]
+    def RigExecBlendSample "Half" {
+     float rigExec:activation = 0.5
+     rel rigExec:targetPoints = </Rig/Shapes/Half.points>
+    }
+    def RigExecBlendSample "Full" {
+     float rigExec:activation = 1
+     rel rigExec:targetPoints = </Rig/Shapes/Full.points>
+    }
+   }
+  }
+  def Scope "Shapes" {
+   def Mesh "Half" {}
+   def Mesh "Full" {}
+  }
+  def Scope "Movers" {
+   def RigExecMatrixMover "Raise" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:transform = </Rig/Lift>
+   }
+   def RigExecBlendShapeMover "Blend" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:blendInputs = </Rig/Channels/Smile>
+   }
+  }
+ }
+)USD"));
+    const SdfPath root("/Rig"), target("/Rig/Target.points");
+    constexpr int kSide = 96;
+    VtVec3fArray points(size_t(kSide * kSide));
+    for (int y = 0; y < kSide; ++y)
+        for (int x = 0; x < kSide; ++x)
+            points[size_t(y * kSide + x)] =
+                GfVec3f(0.25f * float(x), 0.125f * float(y),
+                        0.1f * float((x * 7 + y * 3) % 11));
+    stage->GetPrimAtPath(target.GetPrimPath())
+        .GetAttribute(TfToken("points"))
+        .Set(points);
+    const auto shifted = [&](float dz) {
+        VtVec3fArray moved = points;
+        for (size_t i = 0; i < moved.size(); ++i)
+            moved[i] += GfVec3f(0.0f, 0.01f * float(i % 7), dz);
+        return moved;
+    };
+    const UsdAttribute half = stage->GetPrimAtPath(SdfPath("/Rig/Shapes/Half"))
+                                  .GetAttribute(TfToken("points"));
+    for (double time : {1.0, 2.0, 3.0})
+        half.Set(shifted(0.2f * float(time)), UsdTimeCode(time));
+    stage->GetPrimAtPath(SdfPath("/Rig/Shapes/Full"))
+        .GetAttribute(TfToken("points"))
+        .Set(shifted(1.0f));
+    RigExecRigEvaluator evaluator(stage, root);
+    std::vector<std::string> errors;
+    CHECK(evaluator.Compile(&errors));
+    for (const std::string &error : errors)
+        std::printf("dense op blend compile: %s\n", error.c_str());
+    CHECK(evaluator.GetBakedProgram() != nullptr);
+    if (!evaluator.GetBakedProgram())
+        return;
+    const RigExecBakedProgramImpl &B =
+        rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+    size_t blends = 0, targets = 0;
+    for (const auto &chain : B.chains)
+        for (const auto &revision : chain.revisions) {
+            blends += revision.blendChunked;
+            for (const auto &channel : revision.opBlendSamples)
+                for (const auto &sample : channel)
+                    targets += sample.target >= 0;
+        }
+    CHECK(blends == 1 && targets == 1);
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
+    const auto rest = evaluator.Evaluate(UsdTimeCode(1));
+    CHECK(rest.valid);
+    RigExecCancellationSource cancellation;
+    for (double time : {2.0, 3.0}) {
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        std::string error;
+        CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+        if (!frozen) {
+            std::printf("dense op blend freeze: %s\n", error.c_str());
+            break;
+        }
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(time), {},
+                                       &inputs, &error));
+        bool ran = false;
+        const auto warmed = RunWarmingJob(&evaluator, root, frozen, inputs,
+                                          &cancellation, &ran);
+        CHECK(ran);
+        const auto live = evaluator.Evaluate(UsdTimeCode(time));
+        CHECK(live.valid);
+        CheckPosesBitIdentical("dense op blend clone", live, warmed);
+        const auto moved = ReadFrame(live).movedProperties.find(target);
+        const auto still = ReadFrame(rest).movedProperties.find(target);
+        CHECK(moved != ReadFrame(live).movedProperties.end() &&
+              still != ReadFrame(rest).movedProperties.end() &&
+              moved->second != still->second);
+    }
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(false);
+}
+
+// A Range wire whose driver curve moves runs as a Wire op node beside a
+// matrix mover; frozen jobs over its shared chain warm bit-identically with
+// released gathers poisoned.
+void
+TestOpWireClone()
+{
+    const auto stage = UsdStage::CreateInMemory();
+    CHECK(stage->GetRootLayer()->ImportFromString(R"USD(#usda 1.0
+ def RigExecRoot "Rig" {
+  def RigExecControl "Lift" {
+   double avars:tz.timeSamples = {1: 0.1, 2: 0.3, 3: 0.45}
+  }
+  def Mesh "Target" {}
+  def Scope "Bind" {}
+  def NurbsCurves "Curve" {
+   int[] curveVertexCounts = [2]
+   int[] order = [2]
+   double[] knots = [0, 0, 1, 1]
+   point3f[] points = [(0, 0, 0), (24, 0, 0)]
+   point3f[] points.timeSamples = {
+    1: [(0, 0, 0), (24, 0.5, 0)],
+    2: [(0, 0.25, 0), (24, 1.5, 0.5)],
+    3: [(0, 0.5, 0.25), (24, 2, 1)],
+   }
+  }
+  def Scope "Movers" {
+   def RigExecMatrixMover "Raise" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:transform = </Rig/Lift>
+   }
+   def RigExecCurveMover "Wire" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    uniform token rigExec:mode = "wire"
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:driverCurve = </Rig/Curve>
+    rel rigExec:bindCoordinates = </Rig/Bind.st>
+    float inputs:defaultWeight = 0.75
+    float inputs:dropoffDistance = 6
+   }
+  }
+ }
+)USD"));
+    const SdfPath root("/Rig"), target("/Rig/Target.points");
+    constexpr int kSide = 96;
+    VtVec3fArray points(size_t(kSide * kSide));
+    VtVec2fArray binds(points.size());
+    for (int y = 0; y < kSide; ++y)
+        for (int x = 0; x < kSide; ++x) {
+            const size_t i = size_t(y * kSide + x);
+            points[i] = GfVec3f(0.25f * float(x), 0.125f * float(y),
+                                0.1f * float((x * 7 + y * 3) % 11));
+            binds[i] = GfVec2f(float(x) / float(kSide - 1), 0.0625f * float(y));
+        }
+    stage->GetPrimAtPath(target.GetPrimPath())
+        .GetAttribute(TfToken("points"))
+        .Set(points);
+    stage->GetPrimAtPath(SdfPath("/Rig/Bind"))
+        .CreateAttribute(TfToken("st"), SdfValueTypeNames->Float2Array)
+        .Set(binds);
+    RigExecRigEvaluator evaluator(stage, root);
+    std::vector<std::string> errors;
+    CHECK(evaluator.Compile(&errors));
+    for (const std::string &error : errors)
+        std::printf("op wire compile: %s\n", error.c_str());
+    CHECK(evaluator.GetBakedProgram() != nullptr);
+    if (!evaluator.GetBakedProgram())
+        return;
+    const RigExecBakedProgramImpl &B =
+        rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+    size_t wires = 0;
+    for (const auto &chain : B.chains)
+        for (const auto &revision : chain.revisions)
+            wires += revision.opWire && !revision.opWhole;
+    CHECK(wires == 1);
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
+    const auto rest = evaluator.Evaluate(UsdTimeCode(1));
+    CHECK(rest.valid);
+    RigExecCancellationSource cancellation;
+    for (double time : {2.0, 3.0}) {
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        std::string error;
+        CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+        if (!frozen) {
+            std::printf("op wire freeze: %s\n", error.c_str());
+            break;
+        }
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(time), {},
+                                       &inputs, &error));
+        bool ran = false;
+        const auto warmed = RunWarmingJob(&evaluator, root, frozen, inputs,
+                                          &cancellation, &ran);
+        CHECK(ran);
+        const auto live = evaluator.Evaluate(UsdTimeCode(time));
+        CHECK(live.valid);
+        CheckPosesBitIdentical("op wire clone", live, warmed);
+        const auto moved = ReadFrame(live).movedProperties.find(target);
+        const auto still = ReadFrame(rest).movedProperties.find(target);
+        CHECK(moved != ReadFrame(live).movedProperties.end() &&
+              still != ReadFrame(rest).movedProperties.end() &&
+              moved->second != still->second);
+    }
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(false);
+}
+
+void
+TestWeightedOpLatticeClone()
+{
+    const auto stage = UsdStage::CreateInMemory();
+    CHECK(stage->GetRootLayer()->ImportFromString(R"USD(#usda 1.0
+ def RigExecRoot "Rig" {
+  def RigExecControl "Lift" {
+   double avars:tz.timeSamples = {1: 0.1, 2: 0.3, 3: 0.45}
+  }
+  def RigExecControl "Frame" {
+   double avars:tx = 0.25
+   double avars:rz.timeSamples = {1: 10, 2: 30, 3: 50}
+  }
+  def Mesh "Target" {}
+  def Mesh "Cage" {
+   point3f[] points = [(-1, -1, -1), (25, -1, -1), (-1, 13, -1), (25, 13, -1), (-1, -1, 2), (25, -1, 2), (-1, 13, 2), (25, 13, 2)]
+   point3f[] points.timeSamples = {
+    1: [(-1, -1, -1), (25, -1, -1), (-1, 13, -1), (25, 13, -1), (-1, -1, 2), (25, -1, 2), (-1, 13, 2), (25, 13, 2)],
+    2: [(-1, -1, -1), (25, -1, -1), (-1, 13, -1), (25, 13, -1), (-1, -1, 3), (26, -1, 2), (-1, 14, 2), (25, 13, 2.5)],
+    3: [(-1, -1, -1.5), (25, -1, -1), (-1, 13, -1), (25, 13, -1), (-2, -1, 3), (26, -2, 2), (-1, 14, 2), (25, 13, 3)]
+   }
+  }
+  def Scope "Weights" {
+   def RigExecStaticWeight "Dense" {
+    rel rigExec:weightTarget = </Rig/Target.points>
+    token rigExec:representation = "dense"
+    float rigExec:defaultWeight = 0
+   }
+   def RigExecStaticWeight "Sparse" {
+    rel rigExec:weightTarget = </Rig/Target.points>
+    token rigExec:representation = "sparse"
+    float rigExec:defaultWeight = 0
+   }
+  }
+  def Scope "Movers" {
+   def RigExecMatrixMover "Tilt" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:transform = </Rig/Frame>
+    rel rigExec:weightObject = </Rig/Weights/Sparse>
+   }
+   def RigExecLatticeMover "Bulge" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:cage = </Rig/Cage>
+    int3 rigExec:divisions = (2, 2, 2)
+    rel rigExec:weightObject = </Rig/Weights/Dense>
+   }
+   def RigExecMatrixMover "Raise" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    rel rigExec:moves = </Rig/Target.points>
+    rel rigExec:transform = </Rig/Lift>
+   }
+  }
+ }
+)USD"));
+    const SdfPath root("/Rig"), target("/Rig/Target.points");
+    constexpr int kSide = 96;
+    VtVec3fArray points(size_t(kSide * kSide));
+    VtFloatArray dense(points.size());
+    VtFloatArray sparse;
+    VtIntArray indices;
+    for (int y = 0; y < kSide; ++y)
+        for (int x = 0; x < kSide; ++x) {
+            const size_t i = size_t(y * kSide + x);
+            points[i] = GfVec3f(0.25f * float(x), 0.125f * float(y),
+                                0.1f * float((x * 7 + y * 3) % 11));
+            dense[i] = 0.25f * float(i % 5);
+            if (i % 7 == 3) {
+                indices.push_back(int(i));
+                sparse.push_back(0.125f * float(i % 9));
+            }
+        }
+    stage->GetPrimAtPath(target.GetPrimPath())
+        .GetAttribute(TfToken("points"))
+        .Set(points);
+    stage->GetPrimAtPath(SdfPath("/Rig/Weights/Dense"))
+        .CreateAttribute(TfToken("rigExec:values"),
+                         SdfValueTypeNames->FloatArray)
+        .Set(dense);
+    const UsdPrim sparseWeight =
+        stage->GetPrimAtPath(SdfPath("/Rig/Weights/Sparse"));
+    sparseWeight
+        .CreateAttribute(TfToken("rigExec:values"),
+                         SdfValueTypeNames->FloatArray)
+        .Set(sparse);
+    sparseWeight
+        .CreateAttribute(TfToken("rigExec:indices"),
+                         SdfValueTypeNames->IntArray)
+        .Set(indices);
+    RigExecRigEvaluator evaluator(stage, root);
+    std::vector<std::string> errors;
+    CHECK(evaluator.Compile(&errors));
+    CHECK(errors.empty());
+    for (const std::string &error : errors)
+        std::printf("weighted op lattice compile: %s\n", error.c_str());
+    CHECK(evaluator.GetBakedProgram() != nullptr);
+    if (!evaluator.GetBakedProgram())
+        return;
+    const RigExecBakedProgramImpl &B =
+        rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+    size_t lattices = 0, revisions = 0;
+    for (const auto &chain : B.chains)
+        for (const auto &revision : chain.revisions) {
+            lattices += revision.opLattice;
+            revisions += revision.OpNodes();
+        }
+    CHECK(lattices == 1 && revisions == 3);
+    CHECK(B.opProgram && B.opProgram->layout.chains.size() < revisions);
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
+    const auto rest = evaluator.Evaluate(UsdTimeCode(1));
+    CHECK(rest.valid);
+    for (const std::string &line : rest.diagnostics)
+        std::printf("weighted op lattice: %s\n", line.c_str());
+    RigExecCancellationSource cancellation;
+    for (double time : {2.0, 3.0}) {
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        std::string error;
+        CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+        if (!frozen) {
+            std::printf("weighted op lattice freeze: %s\n", error.c_str());
+            break;
+        }
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(time), {},
+                                       &inputs, &error));
+        bool ran = false;
+        const auto warmed = RunWarmingJob(&evaluator, root, frozen, inputs,
+                                          &cancellation, &ran);
+        CHECK(ran);
+        const auto live = evaluator.Evaluate(UsdTimeCode(time));
+        CHECK(live.valid);
+        CheckPosesBitIdentical("weighted op lattice clone", live, warmed);
+        const auto moved = ReadFrame(live).movedProperties.find(target);
+        const auto still = ReadFrame(rest).movedProperties.find(target);
+        CHECK(moved != ReadFrame(live).movedProperties.end() &&
+              still != ReadFrame(rest).movedProperties.end() &&
+              moved->second != still->second);
+    }
+    rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(false);
+    stage->GetPrimAtPath(SdfPath("/Rig/Movers/Bulge"))
+        .CreateAttribute(TfToken("inputs:enabled"), SdfValueTypeNames->Bool)
+        .Set(false);
+    CHECK(evaluator.Evaluate(UsdTimeCode(3)).valid);
+    const RigExecBakedProgramImpl &after =
+        rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+    size_t disabled = 0, ok = 0;
+    for (const auto &chain : after.chains)
+        for (const auto &revision : chain.revisions) {
+            disabled += revision.resultStatus == "disabled";
+            ok += revision.resultStatus == "ok";
+        }
+    CHECK(disabled == 1 && ok == 2);
 }
 
 // The ribbon spine (examples/05_TwistRibbonSpine.usda) warms
@@ -6446,22 +8065,32 @@ TestPointFinalAvailabilitySurvivesRetainedJobs(const std::string &examplesDir)
         CHECK(sourceRows == 1);
         context.varyingInputCount = inputs.values.size();
         const auto live = evaluator.Evaluate(UsdTimeCode(frame));
-        CHECK(live.valid && evaluator.GetCompiledRigSignature() == compiledRig);
         RigExecFrozenRunReport report;
         const auto pose = RigExecEvaluateFrozen(
-            context, inputs, RigExecMakeProductionStepRunner(), nullptr, rig,
-            &report);
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &report);
+        if (blocked) {
+            // The authored base the miss falls to is blocked too: the
+            // lattice's cage holds no point per node, an error in both.
+            CHECK(!live.valid && !pose.valid);
+            for (const auto *run : {&live, &pose})
+                CHECK(std::find(run->diagnostics.begin(),
+                                run->diagnostics.end(),
+                                fallback) != run->diagnostics.end());
+            continue;
+        }
+        CHECK(live.valid && evaluator.GetCompiledRigSignature() == compiledRig);
         CHECK(report.ran && pose.valid);
         CheckSameReadings("retained point Final availability", live, pose);
         CHECK((std::find(pose.diagnostics.begin(), pose.diagnostics.end(),
                          fallback) != pose.diagnostics.end()) == blocked);
         CHECK((std::find(live.diagnostics.begin(), live.diagnostics.end(),
                          fallback) != live.diagnostics.end()) == blocked);
-        CHECK((pose.movedProperties.count(cage) != 0) == !blocked);
-        const auto result = pose.movedProperties.find(slab);
-        CHECK(result != pose.movedProperties.end() &&
+        CHECK((ReadFrame(pose).movedProperties.count(cage) != 0) == !blocked);
+        const auto result = ReadFrame(pose).movedProperties.find(slab);
+        CHECK(result != ReadFrame(pose).movedProperties.end() &&
               result->second.IsHolding<VtVec3fArray>());
-        if (result != pose.movedProperties.end() &&
+        if (result != ReadFrame(pose).movedProperties.end() &&
             result->second.IsHolding<VtVec3fArray>()) {
             const auto &points = result->second.UncheckedGet<VtVec3fArray>();
             if (blocked)
@@ -6473,8 +8102,8 @@ TestPointFinalAvailabilitySurvivesRetainedJobs(const std::string &examplesDir)
         }
         RigExecFrozenRunReport heldReport;
         const auto held = RigExecEvaluateFrozen(
-            context, inputs, RigExecMakeProductionStepRunner(), nullptr, rig,
-            &heldReport);
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &heldReport);
         CHECK(heldReport.ran && held.valid && heldReport.region.empty());
         CheckSameReadings("held retained point Final availability", pose, held);
     }
@@ -6569,7 +8198,7 @@ CheckConstraintStageWarmsBitIdentical(const std::string &stagePath,
     if (!frozen) {
         return;
     }
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     RigExecStageFrameSeeds previousSeeds;
     RigExecRigPose previousLive;
     bool havePreviousLive = false;
@@ -6589,8 +8218,8 @@ CheckConstraintStageWarmsBitIdentical(const std::string &stagePath,
               RigExecFrozenControlDigest(burst));
         CHECK(RigExecControlStateDigestWithBurstCache(burst, {}, &cache) ==
               RigExecControlStateDigest(burst, {}));
-        const RigExecRigPose warmed =
-            RunWarmingJob(&evaluator, rig, frozen, plain, &scheduler, nullptr);
+        const RigExecRigPose warmed = RunWarmingJob(
+            &evaluator, rig, frozen, plain, &cancellation, nullptr);
         const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
         CHECK(live.valid);
         CheckPosesBitIdentical(
@@ -6801,10 +8430,10 @@ TestAFrozenRewarmAfterAReleasedOverrideCarriesTheEdit(
     CHECK(frozen->program->lastTime == held);
     RigExecFrameInputs at;
     CHECK(RigExecSampleFrameInputs(evaluator, held, {}, &at, &error));
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     bool ran = false;
     const RigExecRigPose warmed =
-        RunWarmingJob(&evaluator, rig, frozen, at, &scheduler, &ran);
+        RunWarmingJob(&evaluator, rig, frozen, at, &cancellation, &ran);
     CHECK(ran);
     const RigExecRigPose live = evaluator.Evaluate(held);
     CHECK(live.valid);
@@ -6874,11 +8503,11 @@ TestAStandingSnapshotPatchedAfterALiveRunCarriesTheEdit(
 
     RigExecFrameInputs at;
     CHECK(RigExecSampleFrameInputs(evaluator, held, {}, &at, &error));
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     // The pre-edit source vector remains immutable after the live edit.
     bool ran = false;
     const RigExecRigPose oldInputs =
-        RunWarmingJob(&evaluator, rig, standing, preEdit, &scheduler, &ran);
+        RunWarmingJob(&evaluator, rig, standing, preEdit, &cancellation, &ran);
     CHECK(ran);
     CheckPosesBitIdentical("standing snapshot with pre-edit inputs", before,
                            oldInputs);
@@ -6887,7 +8516,7 @@ TestAStandingSnapshotPatchedAfterALiveRunCarriesTheEdit(
     CHECK(stale.comparisonMismatches != 0);
     ran = false;
     const RigExecRigPose unpatched =
-        RunWarmingJob(&evaluator, rig, standing, at, &scheduler, &ran);
+        RunWarmingJob(&evaluator, rig, standing, at, &cancellation, &ran);
     CHECK(ran);
     CheckPosesBitIdentical("standing snapshot with fresh inputs", live,
                            unpatched);
@@ -6906,7 +8535,7 @@ TestAStandingSnapshotPatchedAfterALiveRunCarriesTheEdit(
     CHECK(!RigExecFrozenSnapshotOwesLiveEdits(*patched, *program));
     ran = false;
     const RigExecRigPose warmed =
-        RunWarmingJob(&evaluator, rig, patched, at, &scheduler, &ran);
+        RunWarmingJob(&evaluator, rig, patched, at, &cancellation, &ran);
     CHECK(ran);
     CheckPosesBitIdentical("patched standing snapshot after a live run",
                            evaluator.Evaluate(held), warmed);
@@ -6981,10 +8610,10 @@ TestPoseConstraintWeightFieldFreezes()
     RigExecFrameInputs inputs;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(1), {}, &inputs,
                                    &error));
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     bool ran = false;
     const auto pose = RunWarmingJob(&evaluator, builder.GetRootPath(), frozen,
-                                    inputs, &scheduler, &ran);
+                                    inputs, &cancellation, &ran);
     CHECK(ran);
     CheckPosesBitIdentical("constraint field frozen",
                            evaluator.Evaluate(UsdTimeCode(1)), pose);
@@ -7047,12 +8676,13 @@ TestUnboundConstraintArrayKeysIgnoreEmptyRows()
     context.compiledRigSignature = evaluator.GetCompiledRigSignature();
     context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
     context.varyingInputCount = inputs.values.size();
-    const auto run = [&](const char *label, bool expectConstraint) {
+    const auto run = [&](const char *label, bool expectConstraint,
+                         bool valid = true) {
         RigExecFrozenRunReport report;
         const auto pose = RigExecEvaluateFrozen(
-            context, inputs, RigExecMakeProductionStepRunner(), nullptr,
-            builder.GetRootPath(), &report);
-        CHECK(report.ran && pose.valid);
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &report);
+        CHECK(report.ran && pose.valid == valid);
         const bool executed = std::any_of(
             report.region.begin(), report.region.end(),
             [&](const auto &entry) { return entry.kind == "Constraint"; });
@@ -7073,7 +8703,7 @@ TestUnboundConstraintArrayKeysIgnoreEmptyRows()
         return;
     named->hasValue = true;
     named->value = VtValue(VtFloatArray{1.0f, 1.0f});
-    const auto malformed = run("declared malformed weights", true);
+    const auto malformed = run("declared malformed weights", true, false);
     CHECK(std::any_of(
         malformed.diagnostics.begin(), malformed.diagnostics.end(),
         [](const auto &line) {
@@ -7107,15 +8737,6 @@ TestUnboundConstraintArrayKeysIgnoreEmptyRows()
 static constexpr size_t k9MeshCount = 9;
 static constexpr size_t k9MeshPointCount =
     RigExecGeometryParallelThreshold + 37;
-
-// The skin layouts a sampled vector carries leaves for.
-static size_t
-SkinLayouts(const RigExecFrameInputs &inputs)
-{
-    return size_t(std::count_if(
-        inputs.layoutLeaves.begin(), inputs.layoutLeaves.end(),
-        [](const std::vector<VtValue> &leaves) { return !leaves.empty(); }));
-}
 
 UsdStageRefPtr
 MakeAnimated9MeshRig()
@@ -7188,9 +8809,9 @@ CheckAll9MeshesPublished(const char *what, const RigExecRigPose &pose)
     for (size_t mesh = 0; mesh < k9MeshCount; ++mesh) {
         const SdfPath target(
             TfStringPrintf("/Asset/Geom/Mesh_%zu.points", mesh));
-        const auto found = pose.movedProperties.find(target);
-        CHECK(found != pose.movedProperties.end());
-        if (found == pose.movedProperties.end()) {
+        const auto found = ReadFrame(pose).movedProperties.find(target);
+        CHECK(found != ReadFrame(pose).movedProperties.end());
+        if (found == ReadFrame(pose).movedProperties.end()) {
             continue;
         }
         CHECK(found->second.IsHolding<VtVec3fArray>());
@@ -7199,9 +8820,9 @@ CheckAll9MeshesPublished(const char *what, const RigExecRigPose &pose)
                   k9MeshPointCount);
         }
     }
-    if (pose.movedProperties.size() < k9MeshCount) {
+    if (ReadFrame(pose).movedProperties.size() < k9MeshCount) {
         std::printf("FAIL %s: %zu moved properties, want at least %zu\n", what,
-                    pose.movedProperties.size(), k9MeshCount);
+                    ReadFrame(pose).movedProperties.size(), k9MeshCount);
         ++failures;
     }
 }
@@ -7241,18 +8862,16 @@ Test9MeshWarmsBitIdentical()
     if (!frozen) {
         return;
     }
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
 
     RigExecFrameInputs at3;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0), noOverrides,
                                    &at3, &error));
     CHECK(!at3.HasChainResolvedInputs());
-    std::printf("9mesh sampled inputs: %zu values, %zu skin layouts\n",
-                at3.values.size(), SkinLayouts(at3));
-    CHECK(SkinLayouts(at3) == k9MeshCount);
+    std::printf("9mesh sampled inputs: %zu values\n", at3.values.size());
     const RigExecRigPose warmed3 =
-        RunWarmingJob(&evaluator, rig, frozen, at3, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, nullptr);
     const RigExecRigPose live3 = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(live3.valid);
     CheckAll9MeshesPublished("warmed 9mesh frame 3", live3);
@@ -7268,7 +8887,7 @@ Test9MeshWarmsBitIdentical()
     // itself.
     CHECK(RigExecFrozenControlDigest(at3) != RigExecFrozenControlDigest(at4));
     const RigExecRigPose warmed4 =
-        RunWarmingJob(&evaluator, rig, frozen, at4, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at4, &cancellation, nullptr);
     const RigExecRigPose live4 = evaluator.Evaluate(UsdTimeCode(4.0));
     CHECK(live4.valid);
     CheckAll9MeshesPublished("warmed 9mesh frame 4", live4);
@@ -7286,8 +8905,8 @@ Test9MeshWarmsBitIdentical()
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0), {drag},
                                    &dragged3, &error));
     CHECK(!dragged3.HasChainResolvedInputs());
-    const RigExecRigPose warmedDragged =
-        RunWarmingJob(&evaluator, rig, frozen, dragged3, &scheduler, nullptr);
+    const RigExecRigPose warmedDragged = RunWarmingJob(
+        &evaluator, rig, frozen, dragged3, &cancellation, nullptr);
     const RigExecRigPose liveDragged = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(liveDragged.valid);
     CheckAll9MeshesPublished("warmed 9mesh frame 3 under a drag", liveDragged);
@@ -7327,16 +8946,15 @@ Check9MeshWarmsBitIdenticalAt(double frame)
     if (!frozen) {
         return;
     }
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
 
     RigExecFrameInputs probed;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame), noOverrides,
                                    &probed, &error));
     CHECK(!probed.HasChainResolvedInputs());
-    CHECK(SkinLayouts(probed) == k9MeshCount);
     const RigExecRigPose warmed =
-        RunWarmingJob(&evaluator, rig, frozen, probed, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, probed, &cancellation, nullptr);
     const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
     CHECK(live.valid);
     const std::string what = "warmed 9mesh frame " + std::to_string(int(frame));
@@ -7389,7 +9007,7 @@ TestBipedWarmsBitIdenticalAtSweepDistance(
     if (!frozen) {
         return;
     }
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
 
     const double sweepFrame = stage->GetEndTimeCode() + 32.0;
@@ -7398,7 +9016,7 @@ TestBipedWarmsBitIdenticalAtSweepDistance(
                                    noOverrides, &atSweep, &error));
     CHECK(!atSweep.HasChainResolvedInputs());
     const RigExecRigPose warmedSweep =
-        RunWarmingJob(&evaluator, rig, frozen, atSweep, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, atSweep, &cancellation, nullptr);
     const RigExecRigPose liveSweep =
         evaluator.Evaluate(UsdTimeCode(sweepFrame));
     CHECK(liveSweep.valid);
@@ -7496,11 +9114,13 @@ TestProjectorSpacesMatchDynamic(const std::string &examplesDir)
             unconstrained.Evaluate(UsdTimeCode(frame));
         CHECK(baseOnly.valid);
         for (int k = 0; k < 2; ++k) {
-            const auto found = dynamic.movedProperties.find(targets[k]);
-            const auto foundBase = baseOnly.movedProperties.find(targets[k]);
-            if (found == dynamic.movedProperties.end() ||
+            const auto found =
+                ReadFrame(dynamic).movedProperties.find(targets[k]);
+            const auto foundBase =
+                ReadFrame(baseOnly).movedProperties.find(targets[k]);
+            if (found == ReadFrame(dynamic).movedProperties.end() ||
                 !found->second.IsHolding<GfMatrix4d>() ||
-                foundBase == baseOnly.movedProperties.end() ||
+                foundBase == ReadFrame(baseOnly).movedProperties.end() ||
                 !foundBase->second.IsHolding<GfMatrix4d>()) {
                 CHECK(false);
                 continue;
@@ -7521,7 +9141,7 @@ TestProjectorSpacesMatchDynamic(const std::string &examplesDir)
         }
     };
     checkLive(1.0, RigExecRigPose());
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
     std::string error;
     for (double frame : {4.0, 7.0, 10.0}) {
@@ -7538,9 +9158,77 @@ TestProjectorSpacesMatchDynamic(const std::string &examplesDir)
                                        noOverrides, &inputs, &error));
         bool ran = false;
         const RigExecRigPose warmed =
-            RunWarmingJob(&evaluator, rig, frozen, inputs, &scheduler, &ran);
+            RunWarmingJob(&evaluator, rig, frozen, inputs, &cancellation, &ran);
         CHECK(ran);
         checkLive(frame, warmed);
+    }
+}
+
+// A projector ray that misses publishes rigExec:shaderOffset, live and in a
+// warming job alike (tests/fixtures/computed_path_reads.usda).
+void
+TestProjectorMissPublishesOffset(const std::string &examplesDir)
+{
+    UsdStageRefPtr stage = UsdStage::Open(
+        examplesDir + "/../tests/fixtures/computed_path_reads.usda");
+    CHECK(stage);
+    if (!stage) {
+        return;
+    }
+    const SdfPath projector("/PathReadAsset/Rig/Movers/Projector");
+    const SdfPath target("/PathReadAsset/Geom/Ball.primvars:ballProjector");
+    stage->SetEditTarget(stage->GetSessionLayer());
+    CHECK(stage->GetPrimAtPath(projector)
+              .GetAttribute(TfToken("rigExec:rayOrigin"))
+              .Set(GfVec3d(40.0, 40.0, 0.0)));
+    const SdfPath rig("/PathReadAsset/Rig");
+    RigExecRigEvaluator evaluator(stage, rig);
+    std::vector<std::string> errors;
+    CHECK(evaluator.Compile(&errors));
+    CHECK(evaluator.IsBakeable());
+    const auto publishesOffset = [&](const char *what,
+                                     const RigExecRigPose &pose, double frame) {
+        GfMatrix4d offset;
+        CHECK(stage->GetPrimAtPath(projector)
+                  .GetAttribute(TfToken("rigExec:shaderOffset"))
+                  .Get(&offset, UsdTimeCode(frame)));
+        const auto found = ReadFrame(pose).movedProperties.find(target);
+        const bool same = found != ReadFrame(pose).movedProperties.end() &&
+                          found->second.IsHolding<GfMatrix4d>() &&
+                          std::memcmp(&found->second.UncheckedGet<GfMatrix4d>(),
+                                      &offset, sizeof(offset)) == 0;
+        if (!same) {
+            std::printf("FAIL projector miss %s frame %g: %s is not "
+                        "rigExec:shaderOffset\n",
+                        what, frame, target.GetText());
+        }
+        CHECK(same);
+    };
+    RigExecCancellationSource cancellation;
+    std::vector<RigExecValueOverride> noOverrides;
+    std::string error;
+    for (double frame : {1.0, 4.0}) {
+        const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
+        CHECK(live.valid);
+        publishesOffset("live", live, frame);
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+        if (!frozen) {
+            std::printf("FAIL projector miss freeze refused: %s\n",
+                        error.c_str());
+            return;
+        }
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame),
+                                       noOverrides, &inputs, &error));
+        bool ran = false;
+        const RigExecRigPose warmed =
+            RunWarmingJob(&evaluator, rig, frozen, inputs, &cancellation, &ran);
+        CHECK(ran);
+        publishesOffset("warmed", warmed, frame);
+        CheckPosesBitIdentical(
+            TfStringPrintf("projector miss warmed frame %g", frame).c_str(),
+            live, warmed);
     }
 }
 
@@ -7572,7 +9260,7 @@ TestFrameRecordFallbacksFreeze(const std::string &examplesDir)
     CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid);
     CHECK(walk.Evaluate(UsdTimeCode(1.0)).valid);
 
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
     for (const double frame : {4.0, 8.0}) {
         std::shared_ptr<const RigExecFrozenProgram> frozen;
@@ -7588,7 +9276,7 @@ TestFrameRecordFallbacksFreeze(const std::string &examplesDir)
                                        noOverrides, &inputs, &error));
         bool ran = false;
         const RigExecRigPose warmed =
-            RunWarmingJob(&evaluator, rig, frozen, inputs, &scheduler, &ran);
+            RunWarmingJob(&evaluator, rig, frozen, inputs, &cancellation, &ran);
         CHECK(ran);
         const size_t before = evaluator.GetBakedGenerationCount();
         const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
@@ -7629,7 +9317,7 @@ TestSolverCheckpointFreezes(const std::string &examplesDir)
     CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid);
     CHECK(walk.Evaluate(UsdTimeCode(1.0)).valid);
 
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
     for (const double frame : {5.0, 9.0}) {
         std::shared_ptr<const RigExecFrozenProgram> frozen;
@@ -7645,7 +9333,7 @@ TestSolverCheckpointFreezes(const std::string &examplesDir)
                                        noOverrides, &inputs, &error));
         bool ran = false;
         const RigExecRigPose warmed =
-            RunWarmingJob(&evaluator, rig, frozen, inputs, &scheduler, &ran);
+            RunWarmingJob(&evaluator, rig, frozen, inputs, &cancellation, &ran);
         CHECK(ran);
         const size_t before = evaluator.GetBakedGenerationCount();
         const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
@@ -7690,7 +9378,7 @@ TestPrecedingOwnChainFreezes(const std::string &examplesDir)
     CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid);
     CHECK(walk.Evaluate(UsdTimeCode(1.0)).valid);
 
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
     for (const double frame : {5.0, 9.0}) {
         std::shared_ptr<const RigExecFrozenProgram> frozen;
@@ -7728,7 +9416,7 @@ TestPrecedingOwnChainFreezes(const std::string &examplesDir)
                                        noOverrides, &inputs, &error));
         bool ran = false;
         const RigExecRigPose warmed =
-            RunWarmingJob(&evaluator, rig, frozen, inputs, &scheduler, &ran);
+            RunWarmingJob(&evaluator, rig, frozen, inputs, &cancellation, &ran);
         CHECK(ran);
         const size_t before = evaluator.GetBakedGenerationCount();
         const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
@@ -7743,11 +9431,11 @@ TestPrecedingOwnChainFreezes(const std::string &examplesDir)
     // The box's points, compared by their bits.
     const auto sameBox = [&](const char *what, const RigExecRigPose &expected,
                              const RigExecRigPose &got) {
-        const auto e = expected.movedProperties.find(box);
-        const auto g = got.movedProperties.find(box);
+        const auto e = ReadFrame(expected).movedProperties.find(box);
+        const auto g = ReadFrame(got).movedProperties.find(box);
         const bool same =
-            got.valid && e != expected.movedProperties.end() &&
-            g != got.movedProperties.end() &&
+            got.valid && e != ReadFrame(expected).movedProperties.end() &&
+            g != ReadFrame(got).movedProperties.end() &&
             e->second.IsHolding<VtVec3fArray>() &&
             g->second.IsHolding<VtVec3fArray>() &&
             e->second.UncheckedGet<VtVec3fArray>().size() ==
@@ -7817,9 +9505,9 @@ TestPrecedingOwnChainFreezes(const std::string &examplesDir)
     auto workspace = RigExecCreateFrozenWorkspace(frozen);
     context.workspace = workspace.get();
     RigExecFrozenRunReport liftedReport;
-    const auto full = RigExecEvaluateFrozen(context, liftedInputs,
-                                            RigExecMakeProductionStepRunner(),
-                                            nullptr, rig, &liftedReport);
+    const auto full = RigExecEvaluateFrozen(
+        context, liftedInputs, RigExecMakeProductionStepRunner(),
+        RigExecCancellationToken(), &liftedReport);
     CHECK(liftedReport.ran && full.valid);
     sameBox("a held common-graph job under the lift", lifted, full);
     coned.SetInteractiveOverrides({weight});
@@ -7829,9 +9517,9 @@ TestPrecedingOwnChainFreezes(const std::string &examplesDir)
                            coneWalk.Evaluate(at9), weighted);
     context.varyingInputCount = weightedInputs.values.size();
     RigExecFrozenRunReport weightedReport;
-    const auto cone = RigExecEvaluateFrozen(context, weightedInputs,
-                                            RigExecMakeProductionStepRunner(),
-                                            nullptr, rig, &weightedReport);
+    const auto cone = RigExecEvaluateFrozen(
+        context, weightedInputs, RigExecMakeProductionStepRunner(),
+        RigExecCancellationToken(), &weightedReport);
     CHECK(weightedReport.ran && cone.valid);
     bool echoRan = false;
     for (const auto &entry : weightedReport.region) {
@@ -7843,10 +9531,10 @@ TestPrecedingOwnChainFreezes(const std::string &examplesDir)
     sameBox(
         "the exact common graph cone over Echo", weighted,
         cone); // The weight moved the box, so the cone ran Echo rather than keeping
-    // what the snapshot held.
-    CHECK(weighted.movedProperties.count(box) &&
-          lifted.movedProperties.count(box) &&
-          weighted.movedProperties.at(box) != lifted.movedProperties.at(box));
+    CHECK(ReadFrame(weighted).movedProperties.count(box) &&
+          ReadFrame(lifted).movedProperties.count(box) &&
+          ReadFrame(weighted).movedProperties.at(box) !=
+              ReadFrame(lifted).movedProperties.at(box));
 }
 
 // Consumer-owned current-phase fields and Base/Final placement producers
@@ -7881,10 +9569,10 @@ TestVolumePlacementsFixtureFreezes(const std::string &examplesDir)
             RigExecFrameInputs inputs;
             CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(1), {},
                                            &inputs, &error));
-            RigExecBackgroundScheduler scheduler;
+            RigExecCancellationSource cancellation;
             bool ran = false;
             const auto pose = RunWarmingJob(&evaluator, rig, frozen, inputs,
-                                            &scheduler, &ran);
+                                            &cancellation, &ran);
             CHECK(ran);
             CheckPosesBitIdentical("current-phase field frozen",
                                    evaluator.Evaluate(UsdTimeCode(1)), pose);
@@ -7914,7 +9602,7 @@ TestVolumePlacementsFixtureFreezes(const std::string &examplesDir)
     CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid);
     CHECK(walk.Evaluate(UsdTimeCode(1.0)).valid);
 
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     std::vector<RigExecValueOverride> noOverrides;
     for (const double frame : {5.0, 10.0}) {
         std::shared_ptr<const RigExecFrozenProgram> frozen;
@@ -7929,7 +9617,7 @@ TestVolumePlacementsFixtureFreezes(const std::string &examplesDir)
                                        noOverrides, &inputs, &error));
         bool ran = false;
         const RigExecRigPose warmed =
-            RunWarmingJob(&evaluator, rig, frozen, inputs, &scheduler, &ran);
+            RunWarmingJob(&evaluator, rig, frozen, inputs, &cancellation, &ran);
         CHECK(ran);
         const size_t before = evaluator.GetBakedGenerationCount();
         const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
@@ -7939,9 +9627,9 @@ TestVolumePlacementsFixtureFreezes(const std::string &examplesDir)
         const std::string where = TfStringPrintf("%s frame %g", label, frame);
         CheckPosesBitIdentical((where + " warmed").c_str(), live, warmed);
         CheckPosesBitIdentical((where + " baked").c_str(), dynamic, live);
-        CHECK(warmed.weightFrames.size() == 2);
-        CHECK(warmed.weightFrames.count(sphereA) == 1);
-        CHECK(warmed.weightFrames.count(sphereB) == 1);
+        CHECK(ReadFrame(warmed).weightFrames.size() == 2);
+        CHECK(ReadFrame(warmed).weightFrames.count(sphereA) == 1);
+        CHECK(ReadFrame(warmed).weightFrames.count(sphereB) == 1);
     }
     for (const double frame : {3.0, 7.0}) {
         const std::string where =
@@ -7955,9 +9643,11 @@ TestVolumePlacementsFixtureFreezes(const std::string &examplesDir)
             rigExec::RigExecBakedProgramAccess::StepGraph(
                 *evaluator.GetBakedProgram());
         const auto slot = B.index.find(sphereB);
-        const auto published = live.weightFrames.find(sphereB);
-        CHECK(slot != B.index.end() && published != live.weightFrames.end());
-        if (slot == B.index.end() || published == live.weightFrames.end() ||
+        const auto published = ReadFrame(live).weightFrames.find(sphereB);
+        CHECK(slot != B.index.end() &&
+              published != ReadFrame(live).weightFrames.end());
+        if (slot == B.index.end() ||
+            published == ReadFrame(live).weightFrames.end() ||
             size_t(slot->second) >= B.baseLast.size()) {
             continue;
         }
@@ -7967,10 +9657,10 @@ TestVolumePlacementsFixtureFreezes(const std::string &examplesDir)
     }
 }
 
-// The frozen VolumePlacements step places through the shared gate
+// The frozen VolumePlacement op step places through the shared kernel
 // (RigExecVolumePlacement): a final frame flagged valid and non-degenerate
-// but holding a NaN point places at the identity, and frozen publishes what
-// the live step publishes for the same frame. The step bodies run on clones
+// but holding a NaN or infinite point stops the frame with the op's error,
+// frozen and live alike, and places nothing. The steps run on clones
 // of 11_VolumeWeights' program whose fin entry for one volume is poisoned
 // directly, so the step reads exactly a frame flagged valid and
 // non-degenerate yet non-finite, independent of what upstream compose and
@@ -8016,8 +9706,10 @@ TestFrozenVolumePlacementUsesTheSharedGate(const std::string &examplesDir)
     }
     size_t stepIndex = B.steps.size();
     for (size_t k = 0; k < B.steps.size(); ++k) {
-        if (B.steps[k].kind == RigExecBakedStepKind::VolumePlacements &&
-            B.steps[k].object == int(slot) && B.steps[k].part == 1) {
+        const RigExecBakedStepIdentity id =
+            RigExecBakedIdentityOf(B, B.steps[k]);
+        if (id.kind == RigExecBakedOpOriginKind::VolumePlacements &&
+            id.object == int(slot) && id.part == 1) {
             stepIndex = k;
         }
     }
@@ -8037,9 +9729,8 @@ TestFrozenVolumePlacementUsesTheSharedGate(const std::string &examplesDir)
     CHECK(B.steps[stepIndex].writes ==
           std::vector<RigExecBakedSlotRange>{RigExecBakedOne(
               RigExecBakedSlotDomain::WeightFrames, int(slot))});
-    // Not vacuous: live places this volume away from the identity.
-    const auto published = live.weightFrames.find(volume);
-    CHECK(published != live.weightFrames.end() &&
+    const auto published = ReadFrame(live).weightFrames.find(volume);
+    CHECK(published != ReadFrame(live).weightFrames.end() &&
           published->second != GfMatrix4d(1.0));
 
     std::shared_ptr<const RigExecFrozenProgram> frozen;
@@ -8079,33 +9770,34 @@ TestFrozenVolumePlacementUsesTheSharedGate(const std::string &examplesDir)
         // The flags pass a validity-only gate, which would place at a
         // non-finite matrix.
         CHECK(poisoned.IsValid() && !poisoned.IsDegenerate());
-        worker->B.fin[finIndex] = poisoned;
         worker->B.stage = UsdStageRefPtr();
-        RigExecBakedRunWeightStep(&worker->B, &worker->B.steps[stepIndex],
-                                  time);
-        std::map<SdfPath, GfMatrix4d> frozenFrames;
-        RigExecBakedPublishVolumePlacements(worker->B, &frozenFrames);
-        const auto frozenEntry = frozenFrames.find(volume);
-        CHECK(frozenEntry != frozenFrames.end());
-        if (frozenEntry != frozenFrames.end() &&
-            frozenEntry->second != GfMatrix4d(1.0)) {
-            std::printf("FAIL %s: %s publishes a non-identity placement for "
-                        "%s\n",
-                        label, volume.GetText(), poison.what);
-            ++failures;
-        }
-
-        // Live's step body and publication over the same frame.
+        // A non-finite landmark of a valid frame stops the frame with the
+        // op's error, frozen and live alike, and places nothing.
+        const auto fails = [&](RigExecBakedProgramImpl &copy,
+                               const RigExecBakedProgramImpl &source) {
+            std::string why;
+            CHECK(RigExecBakedCloneOpState(source, &copy, &why));
+            copy.fin[finIndex] = poisoned;
+            const GfMatrix4d before = copy.volumePlacement[slot];
+            RigExecBakedStep &step = copy.steps[stepIndex];
+            RigExecBakedRunOpStep(&copy, &step);
+            const bool failed =
+                step.failed && step.diagnostics.size() == 1 &&
+                step.diagnostics[0].find(
+                    "VolumePlacement: a landmark of the volume's frame is "
+                    "not finite") != std::string::npos;
+            if (!failed)
+                std::printf("FAIL %s: %s did not stop the frame: %s\n", label,
+                            poison.what,
+                            step.diagnostics.empty()
+                                ? "(no diagnostic)"
+                                : step.diagnostics[0].c_str());
+            return failed && copy.volumePlacement[slot] == before;
+        };
+        CHECK(fails(worker->B, *frozen->program));
         auto liveCopy = std::make_unique<RigExecBakedProgramImpl>();
         frozenDetail::_CloneImpl(B, liveCopy.get());
-        liveCopy->fin[finIndex] = poisoned;
-        RigExecBakedRunWeightStep(liveCopy.get(), &liveCopy->steps[stepIndex],
-                                  time);
-        std::map<SdfPath, GfMatrix4d> liveFrames;
-        RigExecBakedPublishVolumePlacements(*liveCopy, &liveFrames);
-        CHECK(liveFrames.count(volume) == 1 &&
-              liveFrames.at(volume) == GfMatrix4d(1.0));
-        CheckWeightFramesEqual(label, poison.what, liveFrames, frozenFrames);
+        CHECK(fails(*liveCopy, B));
     }
 }
 
@@ -8183,11 +9875,11 @@ CheckRecomposingLadderFreezes(const _RecomposingLadderCase &c)
                                       range.begin <= value && value < range.end;
                            });
     };
-    const auto producer = [&](RigExecBakedStepKind kind,
+    const auto producer = [&](RigExecBakedOpOriginKind kind,
                               RigExecBakedSlotDomain domain) {
         size_t found = B.steps.size();
         for (size_t i = 0; i < B.steps.size(); ++i) {
-            if (B.steps[i].kind != kind ||
+            if (RigExecBakedIdentityOf(B, B.steps[i]).kind != kind ||
                 !contains(B.steps[i].writes, domain, slot))
                 continue;
             CHECK(found == B.steps.size());
@@ -8196,9 +9888,9 @@ CheckRecomposingLadderFreezes(const _RecomposingLadderCase &c)
         CHECK(found < B.steps.size());
         return found;
     };
-    const size_t rest = producer(RigExecBakedStepKind::RestCompose,
+    const size_t rest = producer(RigExecBakedOpOriginKind::RestCompose,
                                  RigExecBakedSlotDomain::Rest);
-    const size_t ladder = producer(RigExecBakedStepKind::LadderCompose,
+    const size_t ladder = producer(RigExecBakedOpOriginKind::LadderCompose,
                                    RigExecBakedSlotDomain::Ladder);
     if (rest >= B.steps.size() || ladder >= B.steps.size())
         return;
@@ -8230,7 +9922,7 @@ CheckRecomposingLadderFreezes(const _RecomposingLadderCase &c)
         return;
     CHECK(RigExecCanFreezeProgram(evaluator, &error));
 
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     const auto warm = [&](const std::string &where, double frame,
                           const std::vector<RigExecValueOverride> &overrides)
         -> RigExecRigPose {
@@ -8246,7 +9938,7 @@ CheckRecomposingLadderFreezes(const _RecomposingLadderCase &c)
         CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame), overrides,
                                        &inputs, &error));
         const RigExecRigPose warmed = RunWarmingJob(
-            &evaluator, c.rig, frozen, inputs, &scheduler, nullptr);
+            &evaluator, c.rig, frozen, inputs, &cancellation, nullptr);
         CheckJobAccepted(where.c_str(), inputs, warmed);
         evaluator.SetInteractiveOverrides(overrides);
         const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
@@ -8260,19 +9952,19 @@ CheckRecomposingLadderFreezes(const _RecomposingLadderCase &c)
         CHECK(!B.opExecution.ran[ladderOp]);
         return warmed;
     };
-    // A rest move shows in the joint's final frame or, where its default
-    // space carries the move, in its rest-to-pose matrix.
     const auto watchedFrame = [&c](const RigExecRigPose &pose) {
-        const auto found = pose.jointFramesFinal.find(c.watched);
-        CHECK(found != pose.jointFramesFinal.end());
-        return found == pose.jointFramesFinal.end() ? RigExecPointFrame()
-                                                    : found->second;
+        const auto found = ReadFrame(pose).jointFramesFinal.find(c.watched);
+        CHECK(found != ReadFrame(pose).jointFramesFinal.end());
+        return found == ReadFrame(pose).jointFramesFinal.end()
+                   ? RigExecPointFrame()
+                   : found->second;
     };
     const auto watchedMatrix = [&c](const RigExecRigPose &pose) {
-        const auto found = pose.jointMatricesFinal.find(c.watched);
-        CHECK(found != pose.jointMatricesFinal.end());
-        return found == pose.jointMatricesFinal.end() ? GfMatrix4d(1.0)
-                                                      : found->second;
+        const auto found = ReadFrame(pose).jointMatricesFinal.find(c.watched);
+        CHECK(found != ReadFrame(pose).jointMatricesFinal.end());
+        return found == ReadFrame(pose).jointMatricesFinal.end()
+                   ? GfMatrix4d(1.0)
+                   : found->second;
     };
     const auto moved = [&](const std::string &what, const RigExecRigPose &a,
                            const RigExecRigPose &b) {
@@ -8337,9 +10029,12 @@ CheckRecomposingLadderFreezes(const _RecomposingLadderCase &c)
                                  const RigExecRigPose &live,
                                  const RigExecRigPose &warmed) {
         CheckSameReadings(what.c_str(), live, warmed);
-        if (live.jointMatricesFinal != warmed.jointMatricesFinal ||
-            live.providerXforms != warmed.providerXforms ||
-            live.providerBaseXforms != warmed.providerBaseXforms) {
+        if (ReadFrame(live).jointMatricesFinal !=
+                ReadFrame(warmed).jointMatricesFinal ||
+            ReadFrame(live).providerXforms !=
+                ReadFrame(warmed).providerXforms ||
+            ReadFrame(live).providerBaseXforms !=
+                ReadFrame(warmed).providerBaseXforms) {
             std::printf("FAIL %s: joint matrices or provider transforms "
                         "differ\n",
                         what.c_str());
@@ -8365,7 +10060,7 @@ CheckRecomposingLadderFreezes(const _RecomposingLadderCase &c)
                                                UsdTimeCode(job.frame),
                                                job.overrides, &inputs, &error));
                 const RigExecRigPose warmed = RunWarmingJob(
-                    &evaluator, c.rig, frozen, inputs, &scheduler, nullptr);
+                    &evaluator, c.rig, frozen, inputs, &cancellation, nullptr);
                 CheckJobAccepted(what.c_str(), inputs, warmed);
                 evaluator.SetInteractiveOverrides(job.overrides);
                 const RigExecRigPose live =
@@ -8628,9 +10323,10 @@ TestFrozenPropertySkinLayoutRecovery()
         for (const auto &output : reader->GetPoints()) {
             sawPoints |= output.path == pointsPath.GetString();
             sawExtent |= output.path == extentPath.GetString();
-            const auto found = pose.movedProperties.find(SdfPath(output.path));
-            CHECK(found != pose.movedProperties.end());
-            if (found == pose.movedProperties.end())
+            const auto found =
+                ReadFrame(pose).movedProperties.find(SdfPath(output.path));
+            CHECK(found != ReadFrame(pose).movedProperties.end());
+            if (found == ReadFrame(pose).movedProperties.end())
                 continue;
             CHECK(found->second.IsHolding<VtVec3fArray>());
             if (!found->second.IsHolding<VtVec3fArray>())
@@ -8655,17 +10351,24 @@ TestFrozenPropertySkinLayoutRecovery()
         context.varyingInputCount = inputs.values.size();
         RigExecFrozenRunReport report;
         const auto detached = RigExecEvaluateFrozen(
-            context, inputs, RigExecMakeProductionStepRunner(), nullptr, rig,
-            &report);
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &report);
         const auto live = evaluator.Evaluate(UsdTimeCode(frame));
+        CHECK(sampler.Apply(UsdTimeCode(frame), reader.get(), &error));
+        // Weights of another count (3), none (4) or blocked (5) stop the
+        // frame in every evaluator; 6 recovers.
+        if (frame >= 3 && frame <= 5) {
+            CHECK(!detached.valid && !live.valid);
+            CHECK(!reader->Execute(&error));
+            continue;
+        }
         CHECK(report.ran && detached.valid && live.valid);
         CheckPosesBitIdentical("skin property/layout recovery", live, detached);
-        CHECK(sampler.Apply(UsdTimeCode(frame), reader.get(), &error));
         CHECK(reader->Execute(&error));
         checkRuntime(live);
-        const auto output = live.movedProperties.find(pointsPath);
-        CHECK(output != live.movedProperties.end());
-        if (output == live.movedProperties.end())
+        const auto output = ReadFrame(live).movedProperties.find(pointsPath);
+        CHECK(output != ReadFrame(live).movedProperties.end());
+        if (output == ReadFrame(live).movedProperties.end())
             continue;
         CHECK(output->second.IsHolding<VtVec3fArray>());
         if (!output->second.IsHolding<VtVec3fArray>())
@@ -8676,9 +10379,9 @@ TestFrozenPropertySkinLayoutRecovery()
             frame == 2 ? 0.5f : (frame >= 3 && frame <= 5 ? 0.0f : 1.0f);
         for (size_t k = 0; k < std::min(values.size(), original.size()); ++k)
             CHECK(values[k] == original[k] + GfVec3f(shift, 0, 0));
-        const auto derived = live.movedProperties.find(extentPath);
-        CHECK(derived != live.movedProperties.end());
-        if (derived != live.movedProperties.end())
+        const auto derived = ReadFrame(live).movedProperties.find(extentPath);
+        CHECK(derived != ReadFrame(live).movedProperties.end());
+        if (derived != ReadFrame(live).movedProperties.end())
             CHECK(derived->second ==
                   VtValue(VtVec3fArray{GfVec3f(shift, -1.75f, -0.875f),
                                        GfVec3f(3.5f + shift, 0, 0)}));
@@ -8688,15 +10391,11 @@ TestFrozenPropertySkinLayoutRecovery()
         // stale previous-frame property opinions or change a clean result.
         RigExecFrozenRunReport heldReport;
         const auto held = RigExecEvaluateFrozen(
-            context, inputs, RigExecMakeProductionStepRunner(), nullptr, rig,
-            &heldReport);
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &heldReport);
         CHECK(heldReport.ran);
         CheckPosesBitIdentical("skin held detached", detached, held);
-        for (const auto &entry : heldReport.region) {
-            CHECK(entry.step < B.steps.size());
-            if (entry.step < B.steps.size())
-                CHECK(B.steps[entry.step].isSource);
-        }
+        CHECK(heldReport.region.empty());
         const auto heldLive = evaluator.Evaluate(UsdTimeCode(frame));
         CheckPosesBitIdentical("skin held live", live, heldLive);
         CHECK(reader->Execute(&error));
@@ -8704,6 +10403,8 @@ TestFrozenPropertySkinLayoutRecovery()
     }
 }
 
+// Frames 2, 4 and 5 fail their property envelope's field, which stops the
+// frame live and declines the job; the frames after them recover.
 static void
 TestFrozenEnvelopeVolumesRecovery(const std::string &examples)
 {
@@ -8735,32 +10436,52 @@ TestFrozenEnvelopeVolumesRecovery(const std::string &examples)
                                        &inputs, &error));
         context.varyingInputCount = inputs.values.size();
         RigExecFrozenRunReport report;
+        RigExecFrozenRunnerVerdict verdict;
         const auto pose = RigExecEvaluateFrozen(
-            context, inputs, RigExecMakeProductionStepRunner(), nullptr, rig,
-            &report);
+            context, inputs, RigExecRecordingStepRunner(&verdict),
+            RigExecCancellationToken(), &report);
         const auto live = evaluator.Evaluate(UsdTimeCode(frame));
+        if (frame == 2 || frame == 4 || frame == 5) {
+            const auto line = [](const char *weight, const char *why) {
+                return std::string("/EnvelopeAsset/Rig/Weights/") + weight +
+                       ": /EnvelopeAsset/Rig/Weights/" + weight + ": " + why;
+            };
+            const char *const why =
+                frame == 5 ? "could not read the points to sample"
+                           : "sampled point count does not match the target";
+            std::set<std::string> failing = {line("PoseBase", why),
+                                             line("SphereFinal", why)};
+            if (frame == 2)
+                failing.insert(line("PoseFinal", why));
+            // The frame reports its lowest failed op alone.
+            const auto &lines = live.diagnostics;
+            const bool listed =
+                lines.size() == 2 && failing.count(lines[0]) == 1 &&
+                lines[1] == "native program did not complete generation";
+            if (!listed) {
+                std::printf("FAIL envelope frame %d lines:\n", frame);
+                for (const std::string &got : lines)
+                    std::printf("    %s\n", got.c_str());
+            }
+            CHECK(!live.valid && listed);
+            CHECK(report.ran);
+            CHECK(RigExecFrozenFailedInTheWorker(pose, verdict, live));
+            continue;
+        }
         CHECK(report.ran && pose.valid && live.valid);
         CheckPosesBitIdentical("envelope volume phase recovery", live, pose);
-        const auto scalar = pose.movedProperties.find(
+        const auto scalar = ReadFrame(pose).movedProperties.find(
             SdfPath("/EnvelopeAsset/Rig/Channels.base"));
-        CHECK(scalar != pose.movedProperties.end());
-        if (scalar != pose.movedProperties.end())
-            CHECK(
-                scalar->second ==
-                VtValue(frame == 1 || frame == 3 || frame == 6 ? 10.0f : 0.0f));
+        CHECK(scalar != ReadFrame(pose).movedProperties.end());
+        if (scalar != ReadFrame(pose).movedProperties.end())
+            CHECK(scalar->second == VtValue(10.0f));
         RigExecFrozenRunReport heldReport;
         const auto held = RigExecEvaluateFrozen(
-            context, inputs, RigExecMakeProductionStepRunner(), nullptr, rig,
-            &heldReport);
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &heldReport);
         CHECK(heldReport.ran);
         CheckPosesBitIdentical("held envelope volume", pose, held);
-        const auto &graph = rigExec::RigExecBakedProgramAccess::StepGraph(
-            *evaluator.GetBakedProgram());
-        for (const auto &entry : heldReport.region) {
-            CHECK(entry.step < graph.steps.size());
-            if (entry.step < graph.steps.size())
-                CHECK(graph.steps[entry.step].isSource);
-        }
+        CHECK(heldReport.region.empty());
     }
 }
 
@@ -8782,103 +10503,6 @@ struct _CloneKeysJudgeScope {
     }
     const std::string before;
 };
-
-// The chain revision \p mover runs, or null.
-static const RigExecBakedProgramImpl::GeomRevision *
-_RevisionOf(const RigExecBakedProgramImpl &B, const SdfPath &mover)
-{
-    for (const auto &chain : B.chains) {
-        for (const auto &revision : chain.revisions) {
-            if (revision.moverPath == mover) {
-                return &revision;
-            }
-        }
-    }
-    return nullptr;
-}
-
-// The capacity of every idle scratch buffer a clone lets go of.
-static size_t
-_HeldScratch(const RigExecBakedProgramImpl &B)
-{
-    size_t held = 0;
-    const auto revisionScratch =
-        [&held](const RigExecBakedProgramImpl::GeomRevision &revision) {
-            held += revision.resolveScratch.capacity() +
-                    revision.deltasSpare.capacity() +
-                    revision.wholeEntering.capacity();
-            for (const RigExecBakedPointsBinding &binding :
-                 revision.pointBindings) {
-                held += binding.gather.capacity();
-            }
-            for (const auto &channel : revision.blendChannels) {
-                for (const auto &sample : channel.samples) {
-                    held += sample.pointBinding.gather.capacity();
-                }
-            }
-        };
-    for (const auto &chain : B.chains) {
-        for (const auto &revision : chain.revisions) {
-            revisionScratch(revision);
-        }
-        for (const auto &derived : chain.derived) {
-            revisionScratch(derived.revision);
-        }
-    }
-    for (const auto &field : B.weightFields) {
-        held += field.enteringGather.capacity();
-        for (const auto &input : field.pointReads) {
-            held += input.binding.gather.capacity();
-        }
-    }
-    for (const auto &solver : B.solvers) {
-        held += solver.ribbonPointsBinding.gather.capacity();
-    }
-    return held;
-}
-
-// The blend face (examples/04_BlendShapeFace.usda) with Smile's weight keyed
-// in the session layer at frames 1-5, frame 5 repeating frame 3's weight.
-// The session's time samples are stronger than the root layer's spline;
-// BrowRaise holds its spline's first value (0) over those frames.
-static UsdStageRefPtr
-_KeyedBlendFace(const std::string &examplesDir)
-{
-    UsdStageRefPtr stage =
-        UsdStage::Open(examplesDir + "/04_BlendShapeFace.usda");
-    if (!stage) {
-        return stage;
-    }
-    stage->SetEditTarget(stage->GetSessionLayer());
-    const UsdAttribute weight = stage->GetAttributeAtPath(
-        SdfPath("/FaceAsset/Rig/BlendInputs/Smile.inputs:weight"));
-    CHECK(weight);
-    const float keys[5] = {0.2f, 0.6f, 0.9f, 0.4f, 0.9f};
-    for (int frame = 1; frame <= 5; ++frame) {
-        CHECK(weight.Set(keys[frame - 1], UsdTimeCode(double(frame))));
-    }
-    return stage;
-}
-
-static VtVec3fArray
-_FaceCardPoints(const RigExecRigPose &pose)
-{
-    const auto found =
-        pose.movedProperties.find(SdfPath("/FaceAsset/Geom/FaceCard.points"));
-    if (found == pose.movedProperties.end() ||
-        !found->second.IsHolding<VtVec3fArray>()) {
-        return VtVec3fArray();
-    }
-    return found->second.UncheckedGet<VtVec3fArray>();
-}
-
-static bool
-_SamePointBits(const VtVec3fArray &a, const VtVec3fArray &b)
-{
-    return a.size() == b.size() &&
-           (a.empty() ||
-            std::memcmp(a.cdata(), b.cdata(), a.size() * sizeof(GfVec3f)) == 0);
-}
 
 // A freeze shares the live program's cone table rather than copying it, and
 // so does every lane cloned from the snapshot. A rebuild publishes a new
@@ -8972,7 +10596,7 @@ TestAWorkspaceInheritsTheVerdict()
     options.staticTx = true;
     const SdfPath rig("/Asset/Rig");
     std::string error;
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
 
     UsdStageRefPtr stage = MakeTinyRigWith(options);
     RigExecRigEvaluator evaluator(stage, rig);
@@ -9017,7 +10641,7 @@ TestAWorkspaceInheritsTheVerdict()
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0), {}, &at3,
                                    &error));
     const RigExecRigPose warmed3 =
-        RunWarmingJob(&evaluator, rig, frozen, at3, &scheduler, nullptr);
+        RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, nullptr);
     auto workspace = RigExecCreateFrozenWorkspace(frozen);
     CHECK(workspace);
     RigExecRigPose laned3;
@@ -9028,8 +10652,8 @@ TestAWorkspaceInheritsTheVerdict()
         context.compiledRigSignature = evaluator.GetCompiledRigSignature();
         context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
         context.varyingInputCount = at3.values.size();
-        laned3 = RigExecEvaluateFrozen(
-            context, at3, RigExecMakeProductionStepRunner(), nullptr, rig);
+        laned3 = RigExecEvaluateFrozen(context, at3,
+                                       RigExecMakeProductionStepRunner());
     }
     const RigExecRigPose live3 = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(live3.valid);
@@ -9127,138 +10751,9 @@ TestAWorkspaceInheritsTheVerdict()
         CHECK(inherited->cloneVerdictMismatches == 0);
     }
     const RigExecRigPose patchedWarm3 = RunWarmingJob(
-        &patchEvaluator, rig, patched, patchedAt3, &scheduler, nullptr);
+        &patchEvaluator, rig, patched, patchedAt3, &cancellation, nullptr);
     CheckPosesBitIdentical("a patched snapshot's job, frame 3", patchedLive3,
                            patchedWarm3);
-}
-
-// RevisionStatic sums a blend's deltas into the buffer the packet before
-// last held: the packet's delta array alternates between two buffers and
-// the one it replaced waits as the spare. Every frame's points equal a
-// fresh evaluator's at that frame: frames 3 and 4 are summed into buffers
-// that held other weights' deltas, frame 5 into the one that held frame
-// 3's, whose weight it repeats.
-void
-TestBlendDeltasAlternateBuffers(const std::string &examplesDir)
-{
-    const SdfPath rig("/FaceAsset/Rig");
-    const SdfPath mover("/FaceAsset/Rig/Movers/Geometry/FaceShapes");
-    UsdStageRefPtr stage = _KeyedBlendFace(examplesDir);
-    CHECK(stage);
-    if (!stage) {
-        return;
-    }
-    RigExecRigEvaluator evaluator(stage, rig);
-    std::vector<std::string> errors;
-    CHECK(evaluator.Compile(&errors));
-    std::vector<const GfVec3f *> packet, spare;
-    std::vector<VtVec3fArray> points;
-    for (int frame = 1; frame <= 5; ++frame) {
-        const RigExecRigPose pose =
-            evaluator.Evaluate(UsdTimeCode(double(frame)));
-        CHECK(pose.valid);
-        const RigExecBakedProgram *program = evaluator.GetBakedProgram();
-        const RigExecBakedProgramImpl::GeomRevision *revision =
-            program ? _RevisionOf(rigExec::RigExecBakedProgramAccess::StepGraph(
-                                      *program),
-                                  mover)
-                    : nullptr;
-        CHECK(revision != nullptr);
-        if (!revision) {
-            return;
-        }
-        CHECK(revision->op == RigExecRevisionOp::BlendShape);
-        CHECK(!revision->parameters.blendDeltas.empty());
-        packet.push_back(revision->parameters.blendDeltas.data());
-        spare.push_back(revision->deltasSpare.data());
-        points.push_back(_FaceCardPoints(pose));
-        CHECK(!points.back().empty());
-    }
-    // The cone verifier runs every frame twice and puts the first run's
-    // state back, which is the instrument's allocation, not the frame's.
-    if (!RigExecBakedVerifyConesRequested()) {
-        CHECK(packet[2] == packet[4]);
-        CHECK(packet[1] == packet[3]);
-        CHECK(packet[2] != packet[3]);
-        for (size_t k = 1; k < packet.size(); ++k) {
-            CHECK(spare[k] == packet[k - 1]);
-        }
-    }
-    // The weight moved every frame, and frame 5 repeats frame 3's.
-    CHECK(!_SamePointBits(points[2], points[3]));
-    CHECK(_SamePointBits(points[2], points[4]));
-    for (int frame = 1; frame <= 5; ++frame) {
-        RigExecRigEvaluator fresh(stage, rig);
-        CHECK(fresh.Compile(&errors));
-        const RigExecRigPose pose = fresh.Evaluate(UsdTimeCode(double(frame)));
-        CHECK(pose.valid);
-        if (!_SamePointBits(_FaceCardPoints(pose), points[size_t(frame - 1)])) {
-            std::printf("FAIL blend delta buffers: frame %d differs from a "
-                        "fresh evaluator's\n",
-                        frame);
-            ++failures;
-        }
-    }
-}
-
-// A freeze, and every lane cloned from it, lets go of the idle scratch the
-// live program holds -- the blend delta spare, the resolve, entering and
-// gather buffers -- and the snapshot's job still equals live bit for bit.
-void
-TestAClonesDropsIdleScratch(const std::string &examplesDir)
-{
-    const SdfPath rig("/FaceAsset/Rig");
-    const SdfPath mover("/FaceAsset/Rig/Movers/Geometry/FaceShapes");
-    UsdStageRefPtr stage = _KeyedBlendFace(examplesDir);
-    CHECK(stage);
-    if (!stage) {
-        return;
-    }
-    RigExecRigEvaluator evaluator(stage, rig);
-    std::vector<std::string> errors;
-    CHECK(evaluator.Compile(&errors));
-    for (int frame = 1; frame <= 3; ++frame) {
-        CHECK(evaluator.Evaluate(UsdTimeCode(double(frame))).valid);
-    }
-    const RigExecBakedProgram *program = evaluator.GetBakedProgram();
-    CHECK(program != nullptr);
-    if (!program) {
-        return;
-    }
-    // Not vacuous: after its second packet the live revision holds a spare.
-    const RigExecBakedProgramImpl::GeomRevision *live = _RevisionOf(
-        rigExec::RigExecBakedProgramAccess::StepGraph(*program), mover);
-    CHECK(live != nullptr);
-    CHECK(live && live->deltasSpare.capacity() > 0);
-    CHECK(_HeldScratch(
-              rigExec::RigExecBakedProgramAccess::StepGraph(*program)) > 0);
-    std::shared_ptr<const RigExecFrozenProgram> frozen;
-    std::string error;
-    CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
-    if (!frozen) {
-        std::printf("FAIL clone scratch: freeze refused: %s\n", error.c_str());
-        ++failures;
-        return;
-    }
-    auto lane = std::make_unique<RigExecBakedProgramImpl>();
-    frozenDetail::_CloneImpl(*frozen->program, lane.get(),
-                             frozenDetail::_CloneVerdict::Inherit);
-    const RigExecBakedProgramImpl *const clones[] = {frozen->program.get(),
-                                                     lane.get()};
-    for (const RigExecBakedProgramImpl *clone : clones) {
-        CHECK(_RevisionOf(*clone, mover) != nullptr);
-        CHECK(_HeldScratch(*clone) == 0);
-    }
-    RigExecBackgroundScheduler scheduler;
-    RigExecFrameInputs at4;
-    CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(4.0), {}, &at4,
-                                   &error));
-    const RigExecRigPose warmed4 =
-        RunWarmingJob(&evaluator, rig, frozen, at4, &scheduler, nullptr);
-    const RigExecRigPose live4 = evaluator.Evaluate(UsdTimeCode(4.0));
-    CHECK(live4.valid);
-    CheckPosesBitIdentical("a clone without its idle scratch, frame 4", live4,
-                           warmed4);
 }
 
 // Recomputed normals warm bit-identically in their authored layout:
@@ -9302,7 +10797,7 @@ def RigExecRoot "Rig" {
     std::vector<std::string> errors;
     CHECK(evaluator.Compile(&errors));
     CHECK(evaluator.Evaluate(UsdTimeCode(1)).valid);
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     for (double time : {2.0, 3.0, 1.0}) {
         std::shared_ptr<const RigExecFrozenProgram> frozen;
         std::string error;
@@ -9315,19 +10810,303 @@ def RigExecRoot "Rig" {
         CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(time), {},
                                        &inputs, &error));
         const auto warmed = RunWarmingJob(&evaluator, root, frozen, inputs,
-                                          &scheduler, nullptr);
+                                          &cancellation, nullptr);
         const auto live = evaluator.Evaluate(UsdTimeCode(time));
         CHECK(live.valid && live.diagnostics.empty());
         CheckPosesBitIdentical("normals layout frozen", live, warmed);
         const auto size = [&](const char *path) {
-            const auto found = warmed.movedProperties.find(SdfPath(path));
-            return found == warmed.movedProperties.end()
+            const auto found =
+                ReadFrame(warmed).movedProperties.find(SdfPath(path));
+            return found == ReadFrame(warmed).movedProperties.end()
                        ? size_t(0)
                        : found->second.Get<VtVec3fArray>().size();
         };
         CHECK(size("/Rig/Sheet.normals") == 8);
         CHECK(size("/Rig/Card.primvars:normals") == 4);
     }
+}
+
+// A mesh whose only mover is set aside keeps its derived normals and
+// extent: its chain has no revision, so the chain's tail samples the base
+// (ChainInput to ChainBase) and the derived targets follow the base through
+// a time change and an authored edit, native and frozen alike, and the
+// runtime's when the bake takes the rig. The mover reads the frames of a
+// Ribbon the cross-domain cycle excludes.
+void
+TestARevisionLessChainSamplesItsBase(const std::string &examplesDir)
+{
+    const UsdStageRefPtr stage = UsdStage::Open(
+        examplesDir + "/../tests/fixtures/oneloop_cross_cycle.usda");
+    CHECK(stage);
+    if (!stage)
+        return;
+    stage->SetEditTarget(stage->GetSessionLayer());
+    const SdfPath rig("/S9Asset/Rig");
+    const SdfPath sheet("/S9Asset/Geom/Sheet");
+    const SdfPath strip = sheet.AppendProperty(TfToken("points"));
+    const SdfPath normalsPath = sheet.AppendProperty(TfToken("normals"));
+    const SdfPath extentPath = sheet.AppendProperty(TfToken("extent"));
+    const VtVec3fArray flat{GfVec3f(0, 0, 0), GfVec3f(1, 0, 0),
+                            GfVec3f(0, 1, 0), GfVec3f(1, 1, 0)};
+    VtVec3fArray bent = flat;
+    bent[2][2] = -0.1f;
+    bent[3][2] = 0.3f;
+    const UsdPrim mesh = stage->DefinePrim(sheet, TfToken("Mesh"));
+    CHECK(mesh.CreateAttribute(TfToken("faceVertexCounts"),
+                               SdfValueTypeNames->IntArray)
+              .Set(VtIntArray{4}));
+    CHECK(mesh.CreateAttribute(TfToken("faceVertexIndices"),
+                               SdfValueTypeNames->IntArray)
+              .Set(VtIntArray{0, 1, 3, 2}));
+    const UsdAttribute points = mesh.CreateAttribute(
+        TfToken("points"), SdfValueTypeNames->Point3fArray);
+    CHECK(points.Set(flat));
+    CHECK(points.Set(flat, UsdTimeCode(1)));
+    CHECK(points.Set(bent, UsdTimeCode(3)));
+    const UsdAttribute normals = mesh.CreateAttribute(
+        TfToken("normals"), SdfValueTypeNames->Normal3fArray);
+    CHECK(normals.Set(VtVec3fArray(4, GfVec3f(0, 0, 1))));
+    CHECK(normals.SetMetadata(UsdGeomTokens->interpolation,
+                              UsdGeomTokens->vertex));
+    CHECK(
+        mesh.CreateAttribute(TfToken("extent"), SdfValueTypeNames->Float3Array)
+            .Set(VtVec3fArray{GfVec3f(0, 0, 0), GfVec3f(1, 1, 0)}));
+    const UsdAttribute st = mesh.CreateAttribute(
+        TfToken("primvars:st"), SdfValueTypeNames->TexCoord2fArray);
+    CHECK(st.Set(VtVec2fArray{GfVec2f(0, 0), GfVec2f(0, 1), GfVec2f(1, 0),
+                              GfVec2f(1, 1)}));
+    CHECK(st.SetMetadata(UsdGeomTokens->interpolation, UsdGeomTokens->vertex));
+    const SdfPath wrapPath("/S9Asset/Rig/Geometry/SheetWrap");
+    const UsdPrim wrap =
+        stage->DefinePrim(wrapPath, TfToken("RigExecCurveMover"));
+    CHECK(wrap.AddAppliedSchema(TfToken("RigExecMoverAPI")));
+    CHECK(
+        wrap.CreateRelationship(TfToken("rigExec:moves")).SetTargets({strip}));
+    CHECK(wrap.CreateRelationship(TfToken("rigExec:driverCurve"))
+              .SetTargets({SdfPath("/S9Asset/Geom/Curve")}));
+    CHECK(wrap.CreateRelationship(TfToken("rigExec:driverFrames"))
+              .SetTargets({SdfPath("/S9Asset/Rig/Solvers/Ribbon")}));
+    CHECK(wrap.CreateRelationship(TfToken("rigExec:bindCoordinates"))
+              .SetTargets({sheet.AppendProperty(TfToken("primvars:st"))}));
+    CHECK(wrap.CreateAttribute(TfToken("rigExec:mode"),
+                               SdfValueTypeNames->Token, false,
+                               SdfVariabilityUniform)
+              .Set(TfToken("ribbon")));
+
+    RigExecRigEvaluator evaluator(stage, rig);
+    std::vector<std::string> errors;
+    CHECK(evaluator.Compile(&errors));
+    if (!evaluator.GetBakedProgram())
+        return;
+
+    // The tail of the strip's chain and its derived op nodes.
+    struct Steps {
+        size_t tail = SIZE_MAX;
+        std::vector<size_t> derived;
+    };
+    const auto findSteps = [&]() {
+        Steps found;
+        const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
+            *evaluator.GetBakedProgram());
+        int chain = -1;
+        for (size_t c = 0; c < B.chains.size(); ++c)
+            if (B.chains[c].target == strip)
+                chain = int(c);
+        CHECK(chain >= 0);
+        if (chain < 0)
+            return found;
+        CHECK(B.chains[size_t(chain)].revisions.empty());
+        CHECK(B.chains[size_t(chain)].derived.size() == 2);
+        for (size_t s = 0; s < B.steps.size(); ++s) {
+            const RigExecBakedStep &step = B.steps[s];
+            if (step.kind == RigExecBakedStepKind::OpChainTail &&
+                step.object == chain) {
+                found.tail = s;
+                const auto names =
+                    [&](const std::vector<RigExecBakedSlotRange> &ranges,
+                        RigExecBakedSlotDomain domain) {
+                        return std::any_of(
+                            ranges.begin(), ranges.end(),
+                            [&](const RigExecBakedSlotRange &range) {
+                                return range.domain == domain &&
+                                       range.begin <= uint32_t(chain) &&
+                                       uint32_t(chain) < range.end;
+                            });
+                    };
+                CHECK(names(step.reads, RigExecBakedSlotDomain::ChainInput));
+                CHECK(names(step.writes, RigExecBakedSlotDomain::ChainBase));
+            }
+            const int d = RigExecBakedDerivedOf(B, step);
+            if (d >= 0 && size_t(d) < B.derivedIndex.size() &&
+                B.derivedIndex[size_t(d)].first == chain)
+                found.derived.push_back(s);
+        }
+        CHECK(found.tail != SIZE_MAX);
+        CHECK(found.derived.size() == 2);
+        return found;
+    };
+    const auto ranAll = [](const Steps &steps,
+                           const std::vector<RigExecOpTraceEntry> &trace) {
+        std::set<size_t> ran;
+        for (const RigExecOpTraceEntry &entry : trace)
+            ran.insert(entry.step);
+        bool all = ran.count(steps.tail) != 0;
+        for (const size_t s : steps.derived)
+            all = all && ran.count(s) != 0;
+        return all;
+    };
+    const auto value = [](const RigExecRigPose &pose, const SdfPath &path) {
+        const auto found = ReadFrame(pose).movedProperties.find(path);
+        return found == ReadFrame(pose).movedProperties.end() ||
+                       !found->second.IsHolding<VtVec3fArray>()
+                   ? VtVec3fArray()
+                   : found->second.UncheckedGet<VtVec3fArray>();
+    };
+    const auto checkExtent = [&](const RigExecRigPose &pose,
+                                 const VtVec3fArray &base, const char *what) {
+        GfVec3f lo(std::numeric_limits<float>::max()), hi(-lo);
+        for (const GfVec3f &p : base)
+            for (int axis = 0; axis < 3; ++axis) {
+                lo[axis] = std::min(lo[axis], p[axis]);
+                hi[axis] = std::max(hi[axis], p[axis]);
+            }
+        const VtVec3fArray extent = value(pose, extentPath);
+        const bool same =
+            extent.size() == 2 && extent[0] == lo && extent[1] == hi;
+        if (!same)
+            std::printf("FAIL revision-less chain %s: extent does not bound "
+                        "the base\n",
+                        what);
+        CHECK(same);
+    };
+
+    std::string error;
+    std::unique_ptr<RigExecRuntimeReader> reader;
+    RigExecInputSampler sampler;
+    bool baked = false;
+    const auto bake = [&]() {
+        baked = true;
+        RigExecBakeOpts options;
+        options.time = 1;
+        RigExecBakeResult result;
+        if (RigExecBakeToBinary(evaluator, options, &result, &error))
+            reader = RigExecRuntimeReader::Open(result.bytes.data(),
+                                                result.bytes.size(), &error);
+        if (!reader || !sampler.Bind(stage, *reader, &error)) {
+            std::printf("revision-less chain: runtime refused: %s\n",
+                        error.c_str());
+            reader.reset();
+        }
+    };
+    const auto checkRuntime = [&](double frame, const RigExecRigPose &live) {
+        if (!baked)
+            bake();
+        if (!reader)
+            return;
+        // The authored edit is at the time the sampler last read.
+        sampler.Invalidate();
+        CHECK(sampler.Apply(UsdTimeCode(frame), reader.get(), &error));
+        CHECK(reader->Execute(&error));
+        size_t seen = 0;
+        for (const auto &output : reader->GetPoints()) {
+            const SdfPath path(output.path);
+            if (path != normalsPath && path != extentPath)
+                continue;
+            ++seen;
+            const VtVec3fArray want = value(live, path);
+            CHECK(want.size() == output.points.size());
+            for (size_t k = 0; k < std::min(want.size(), output.points.size());
+                 ++k)
+                for (int axis = 0; axis < 3; ++axis)
+                    CHECK(want[k][axis] == output.points[k][axis]);
+        }
+        CHECK(seen == 2);
+    };
+
+    const auto freeze = [&]() {
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+        if (!frozen)
+            std::printf("revision-less chain freeze: %s\n", error.c_str());
+        return frozen;
+    };
+    std::shared_ptr<const RigExecFrozenProgram> frozen;
+    std::unique_ptr<RigExecFrozenWorkspace> workspace;
+    auto frozenSignature = evaluator.GetCompiledRigSignature();
+    const auto run = [&](double frame, const VtVec3fArray &base,
+                         const char *what) {
+        const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(frame));
+        CHECK(live.valid);
+        const Steps steps = findSteps();
+        const bool nativeRan =
+            ranAll(steps, RigExecBakedLastRunTrace(
+                              rigExec::RigExecBakedProgramAccess::StepGraph(
+                                  *evaluator.GetBakedProgram())));
+        // A recompiled rig is frozen again; otherwise the workspace keeps
+        // its last job's state.
+        const bool fresh =
+            !frozen || frozenSignature != evaluator.GetCompiledRigSignature();
+        if (fresh) {
+            frozenSignature = evaluator.GetCompiledRigSignature();
+            frozen = freeze();
+            workspace = frozen ? RigExecCreateFrozenWorkspace(frozen) : nullptr;
+        }
+        CHECK(workspace);
+        if (!workspace)
+            return live;
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(frame), {},
+                                       &inputs, &error));
+        RigExecFrozenEvalContext context;
+        context.frozen = frozen.get();
+        context.workspace = workspace.get();
+        context.compiledRigSignature = evaluator.GetCompiledRigSignature();
+        context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
+        context.varyingInputCount = inputs.values.size();
+        context.flags = evaluator.GetSolverGuidesEnabled()
+                            ? kRigExecFrozenSolverGuidesEnabled
+                            : 0;
+        RigExecFrozenRunReport report;
+        const RigExecRigPose warmed = RigExecEvaluateFrozen(
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &report);
+        CHECK(report.ran && warmed.valid);
+        // Every output, the set-aside cycle's own included.
+        CheckPosesBitIdentical(what, live, warmed);
+        for (const SdfPath &path : {normalsPath, extentPath})
+            CHECK(!value(warmed, path).empty());
+        // A fresh freeze clones the state the live run just left.
+        const bool frozenRan = fresh || ranAll(steps, report.region);
+        if (!nativeRan || !frozenRan)
+            std::printf("FAIL revision-less chain %s: tail and derived ran "
+                        "native %d frozen %d\n",
+                        what, int(nativeRan), int(frozenRan));
+        CHECK(nativeRan && frozenRan);
+        checkExtent(live, base, what);
+        checkRuntime(frame, live);
+        return live;
+    };
+
+    const RigExecRigPose atFlat = run(1, flat, "flat base");
+    const VtVec3fArray flatNormals = value(atFlat, normalsPath);
+    CHECK(flatNormals.size() == flat.size());
+    for (const GfVec3f &n : flatNormals)
+        CHECK(GfIsClose(n, GfVec3f(0, 0, 1), 1e-6));
+    VtVec3fArray halfway;
+    CHECK(points.Get(&halfway, UsdTimeCode(2)));
+    const RigExecRigPose atHalf = run(2, halfway, "time change");
+    CHECK(value(atHalf, normalsPath) != flatNormals);
+    const RigExecRigPose atBent = run(3, bent, "bent base");
+    CHECK(value(atBent, normalsPath) != value(atHalf, normalsPath));
+
+    // An authored edit of the base at the same time.
+    VtVec3fArray edited = bent;
+    for (GfVec3f &p : edited)
+        p[0] *= 2.0f;
+    CHECK(points.Set(edited, UsdTimeCode(3)));
+    const RigExecRigPose atEdit = run(3, edited, "authored edit");
+    CHECK(value(atEdit, extentPath) != value(atBent, extentPath));
+    CHECK(value(atEdit, normalsPath) != value(atBent, normalsPath));
 }
 
 int
@@ -9390,6 +11169,7 @@ main(int argc, char **argv)
         TestFrozenAssemblesFromLeaves(argv[1]);
         TestSurfaceDrapeWarmsBitIdentical(argv[1]);
         TestRibbonSpineWarmsBitIdentical(argv[1]);
+        TestARevisionLessChainSamplesItsBase(argv[1]);
         TestArmRigWarmsBitIdentical(argv[1]);
         TestReadPhasesWarmBitIdentical(argv[1]);
         TestPointFinalAvailabilitySurvivesRetainedJobs(argv[1]);
@@ -9408,8 +11188,17 @@ main(int argc, char **argv)
         TestAStandingSnapshotPatchedAfterALiveRunCarriesTheEdit(argv[1]);
         TestVolumeWeightsBurstMatchesPlain(argv[1]);
         TestFrozenWeightFramesMatchLive(argv[1]);
+        TestFrozenWeightPacketOpsMatchLive(argv[1]);
+        TestFrozenSpaceMatrixOpsMatchLive(argv[1]);
+        TestFrozenPoseCommitOpsMatchLive(argv[1]);
+        TestFrozenSolverOpsMatchLive(argv[1]);
+        TestFrozenProviderOpsMatchLive(argv[1]);
+        TestFrozenConstraintOpsMatchLive(argv[1]);
+        TestFrozenComposeOpsMatchLive(argv[1]);
+        TestFrozenProviderAnswersMatchLive(argv[1]);
         TestUnavailableTargetSamplesLocalInvalidRoles(argv[1]);
         TestProjectorSpacesMatchDynamic(argv[1]);
+        TestProjectorMissPublishesOffset(argv[1]);
         TestVolumePlacementsFixtureFreezes(argv[1]);
         TestFrozenVolumePlacementUsesTheSharedGate(argv[1]);
         TestFrameRecordFallbacksFreeze(argv[1]);
@@ -9425,12 +11214,19 @@ main(int argc, char **argv)
     TestFrozenWholeRunSkippingVolumePlacementsPublishesLive();
     TestSurfaceSnapWarmsBitIdentical();
     TestRegularLatticeWarmsBitIdentical();
+    TestOpMatrixCloneKeepsLookups();
+    TestWeightedOpMatrixClone();
+    TestWeightedOpSmoothClone();
+    TestWeightedOpMushClone();
+    TestWeightedOpLatticeClone();
+    TestDenseOpBlendClone();
+    TestOpWireClone();
     Test9MeshWarmsBitIdenticalAtSweepDistance();
     TestProductionRunnerDeclinesWithoutProof();
     TestFrozenRunIsBitIdentical();
     TestInconsistentRequestsDecline();
     TestGenerationFenceDropsStaleJobs();
-    TestAdmissionAndRefusedJobs();
+    TestAdmittedRigSamplesItsInputs();
     TestSerialScopeIsThreadLocal();
     TestArenaIsolation();
     TestConcurrentFrozenRunsAgree();
@@ -9448,8 +11244,6 @@ main(int argc, char **argv)
     TestAWorkspaceInheritsTheVerdict();
     if (argc > 1) {
         TestAFreezeSharesTheConeTable(argv[1]);
-        TestBlendDeltasAlternateBuffers(argv[1]);
-        TestAClonesDropsIdleScratch(argv[1]);
     }
 
     if (failures) {

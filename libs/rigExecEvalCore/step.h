@@ -26,14 +26,20 @@ struct StepRef {
 /// path.
 enum class Outcome { Applied, Held, Rejected, Invalid };
 
+enum class RevisionAcceptance : uint8_t {
+    Refuses = 0,
+    Applies = 1,
+    Deferred = 2,
+};
+
 /// `detail` is the reason the adapter already holds, zero when there is none.
 struct StepResult {
     Outcome outcome;
     int32_t detail;
 };
 
-// RunGeometryStep and RunValueStep come from the family and chain headers
-// that instantiate them against a host's storage and math binding.
+// chain.h's op chain head and tail steps instantiate against a host's
+// storage and math binding; op nodes run through opSteps.h.
 
 } // namespace eval
 } // namespace rigExec

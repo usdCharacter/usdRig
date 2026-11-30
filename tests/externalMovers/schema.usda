@@ -4,8 +4,8 @@
 )
 over "GLOBAL" (
     customData = {
-        string libraryName = "testExternalMoverSchema"
-        string libraryPath = "testExternalMoverSchema"
+        string libraryName = "testQuadraticOpsSchema"
+        string libraryPath = "testQuadraticOpsSchema"
         string libraryPrefix = "External"
         bool skipCodeGeneration = true
     }

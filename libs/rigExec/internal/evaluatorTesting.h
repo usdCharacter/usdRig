@@ -1,0 +1,22 @@
+#ifndef RIGEXEC_EVALUATOR_TESTING_H
+#define RIGEXEC_EVALUATOR_TESTING_H
+
+// Evaluator state that only tests read. Not part of the facade.
+
+#include "rigExec/api/rigEvaluator.h"
+
+#include <cstddef>
+
+namespace rigExec {
+
+struct RigExecEvaluatorTesting {
+    /// History ticks run so far.
+    static size_t HistoryTickCount(const RigExecRigEvaluator &e)
+    {
+        return e.GetHistoryTickCountForTesting();
+    }
+};
+
+} // namespace rigExec
+
+#endif

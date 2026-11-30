@@ -109,7 +109,7 @@ confirming more than that.
 | `thirdparty/lzma` | Igor Pavlov | public domain — no SPDX id | `thirdparty/lzma/DOC/lzma-sdk.txt`, provenance in `thirdparty/lzma/NOTICE.md` | 26.04 |
 | OpenRigLogic ports | Epic Games, Inc. | MIT | quoted in the installed `THIRD_PARTY_NOTICES.md`; no separate text file, no header in the three port files | `9ca65ac08b64a1ea5f0d79466e64706b3ac524ba` |
 | Squarebit Eye shader | Squarebit LLC (Squarebit Studios) | Squarebit Eye EULA | URL only, [squarebitstudios.com/squarebit-eye/eula](https://www.squarebitstudios.com/squarebit-eye/eula) | — |
-| `libs/rigExecRuntime/runtimeMath.h` | Pixar | TOST-1.0 | header notice, upstream license link | — |
+| `libs/rigExecMath/runtimeMath.h` | Pixar | TOST-1.0 | header notice, upstream license link | — |
 | `plugin/rigExecUsdview/volumeWeightUI.py` | Pixar | OpenUSD terms | existing header notice | — |
 
 A public citation is not a license. The methods in
@@ -161,7 +161,7 @@ No separate installed file exists for the Epic MIT text: it travels inside the
 installed notice. The Squarebit EULA is not installed and not checked in, and
 the two prose references below are deliberately left out.
 
-**Tutorial archives.** Legal text sits at the archive root and under the
+**Tutorial archive.** Legal text sits at the archive root and under the
 source-relative paths the notice links to.
 `docs/examples/usdview_rolling_ball.zip` holds 14 legal members: root
 `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, the source-relative copies of
@@ -176,11 +176,9 @@ Two boundaries are recorded rather than inferred: the shipped
 `tools/license_manifest.json` copy is a provenance snapshot checked for
 presence and shape only, and a member whose entry records a stale exception is
 checked to still differ from its source, so a refreshed archive sends the
-record back for a refresh. Add-on-bound members are compared once
-`--addon-root` supplies their tree. A notice is validated where it
-sits: the links in a copy that travels under an archive root, such as
-`godot_rigExec/THIRD_PARTY_NOTICES.md`, must each reach a member of that
-directory.
+record back for a refresh. A notice is validated where it sits: the links
+in a copy that travels under a directory of the archive must each reach a
+member of that directory.
 
 **USDZ examples.** `examples/biped/Biped.usdz` and
 `examples/2d/rubberhose/rubberhose.usdz` carry no legal member at all today:
@@ -198,7 +196,7 @@ and are not vendored as such:
 
 The checker also names [tools/check_licenses.py](../../tools/check_licenses.py)
 as a source-only tool reference: it is installed with the binaries, but it is
-a tool, not a legal text, and it is not a member of the tutorial archives.
+a tool, not a legal text, and it is not a member of the tutorial archive.
 Each of these is recorded under `prose_references` so a missing archive
 member is not silently read as a missing license.
 
@@ -211,7 +209,6 @@ python3 tools/check_licenses.py                 # audit the checkout
 python3 tools/check_licenses.py --install /path/to/rigexec-install
 python3 tools/check_licenses.py --archive docs/examples/usdview_rolling_ball.zip
 python3 tools/check_licenses.py --self-test     # synthetic fixtures, no checkout needed
-python3 tools/check_licenses.py --addon-root ../godot_rigExec
 ```
 
 `--install` accepts a normal prefix, a DESTDIR staging tree and a relocated
@@ -239,14 +236,5 @@ one agree.
 
 ## What is still unverified here
 
-- The Godot tutorial archive is packaged from a sibling checkout at
-  `../godot_rigExec` that this repository does not track. Of its 27 mapped
-  legal members, 18 are packed and 9 are recorded only: seven come from that
-  add-on tree and two are texts this checkout supplies, so none of them can
-  be written until the archive is rebuilt. Its copies of
-  `NOTICE` and `THIRD_PARTY_NOTICES.md` predate the current files. Without an
-  authorized add-on checkout there is no way to rebuild or validate that
-  archive in this checkout, so those members stay recorded as stale or
-  add-on-bound and the packer run for it is **not** a passing check here.
 - The Squarebit Eye EULA exists only as a URL; no text is checked in, and the
   biped USDZ carries none.

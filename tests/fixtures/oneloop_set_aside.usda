@@ -1,0 +1,73 @@
+#usda 1.0
+(
+    doc = "A geometry-to-Ribbon-pose-to-geometry cycle every evaluator sets aside, with no other reads. The Sheet's only mover reads the set-aside Ribbon's frames, so its chain has no revision and samples its base for its derived normals and extent."
+    defaultPrim = "Asset"
+)
+def Xform "Asset"
+{
+    def RigExecRoot "Rig"
+    {
+        def Scope "Joints"
+        {
+            def RigExecJoint "RibbonA"
+            {
+                matrix4d rest:space = ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))
+            }
+            def RigExecJoint "RibbonB"
+            {
+                matrix4d rest:space = ((1,0,0,0),(0,1,0,0),(0,0,1,0),(2,0,0,1))
+            }
+        }
+        def Scope "Solvers"
+        {
+            def RigExecRibbon "Ribbon"
+            {
+                rel rigExec:driverCurve = </Asset/Geom/Curve> (rigExecReadPhase = "final")
+                rel rigExec:joints = [</Asset/Rig/Joints/RibbonA>, </Asset/Rig/Joints/RibbonB>]
+                uniform int rigExec:sampleCount = 2
+            }
+        }
+        def Scope "Geometry"
+        {
+            def RigExecMatrixMover "Lift" (prepend apiSchemas = ["RigExecMoverAPI"])
+            {
+                rel rigExec:moves = </Asset/Geom/Curve.points>
+                rel rigExec:transform = </Asset/Rig/Joints/RibbonA> (rigExecReadPhase = "final")
+            }
+            def RigExecCurveMover "SheetWrap" (prepend apiSchemas = ["RigExecMoverAPI"])
+            {
+                rel rigExec:moves = </Asset/Geom/Sheet.points>
+                rel rigExec:driverCurve = </Asset/Geom/Curve>
+                rel rigExec:driverFrames = </Asset/Rig/Solvers/Ribbon>
+                rel rigExec:bindCoordinates = </Asset/Geom/Sheet.primvars:st>
+                uniform token rigExec:mode = "ribbon"
+            }
+        }
+    }
+    def Scope "Geom"
+    {
+        def BasisCurves "Curve"
+        {
+            point3f[] points = [(0,0,0),(1,0,0),(2,0,0)]
+            point3f[] points.timeSamples = {
+                1: [(0,0,0),(1,0,0),(2,0,0)],
+                3: [(0,0,0),(1,0.5,0),(2,1,0)],
+            }
+            int[] curveVertexCounts = [3]
+            uniform token type = "linear"
+            uniform token wrap = "nonperiodic"
+        }
+        def Mesh "Sheet"
+        {
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 3, 2]
+            point3f[] points.timeSamples = {
+                1: [(0,0,0),(1,0,0),(0,1,0),(1,1,0)],
+                3: [(0,0,0),(1,0,0),(0,1,-0.1),(1,1,0.3)],
+            }
+            normal3f[] normals = [(0,0,1),(0,0,1),(0,0,1),(0,0,1)] (interpolation = "vertex")
+            float3[] extent = [(0,0,0),(1,1,0)]
+            texCoord2f[] primvars:st = [(0,0),(0,1),(1,0),(1,1)] (interpolation = "vertex")
+        }
+    }
+}

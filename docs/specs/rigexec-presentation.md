@@ -67,7 +67,5 @@ emissive inputs read the same `UsdUVTexture`. Its controls come from
 `rigExec:exposedAvars` and `rigExec:publicName` on `RigExecControl` prims.
 
 The [rolling-ball bake source](../examples/tutorial_rolling_ball_free.usda)
-demonstrates a self-contained asset. That example's platform binaries and
-external addon source have their own dependency and licensing requirements.
-Use source builds for other platforms and verify assets with the matching
-runtime version before deployment.
+demonstrates a self-contained asset. Verify assets with the matching runtime
+version before deployment.

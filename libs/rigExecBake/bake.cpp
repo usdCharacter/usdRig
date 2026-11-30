@@ -1,14 +1,17 @@
 // .rigexec baking.
 #include "rigExecBake/bake.h"
 #include "rigExecBake/computedCapture.h"
+#include "rigExecBake/opGraph.h"
 #include "rigExecBake/pathTable.h"
 #include "rigExecBake/revisionReads.h"
 #include "rigExecBake/serialize.h"
 #include "rigExecBake/staticCapture.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/movers/moverRegistry.h"
-#include "rigExec/rigEvaluator.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/api/moverRegistry.h"
+#include "rigExec/api/poseFrameReader.h"
+#include "rigExec/api/rigEvaluator.h"
 #include "rigExecBinary/format.h"
+#include "rigExecBinary/manifest.h"
 #include "rigExecBinary/generated/presentation_generated.h"
 
 #include "pxr/base/vt/array.h"
@@ -36,167 +39,6 @@ _FormatDouble(double value, char *buffer, size_t size)
     std::snprintf(buffer, size, "%.17g", value);
     return std::string(buffer);
 }
-
-// The plugin movers' half of the file: each plugin revision's compiled data bytes
-// and the frame bytes it encoded in the bake's run.
-class _ExternalExport {
-public:
-    // Lists the program's plugin revisions after the run, when the program
-    // certainly stands; refuses one whose plugin cannot encode.
-    bool List(const RigExecBakedProgramImpl &program, std::string *error)
-    {
-        for (size_t c = 0; c < program.chains.size(); ++c) {
-            const auto &revisions = program.chains[c].revisions;
-            for (size_t r = 0; r < revisions.size(); ++r) {
-                const auto &revision = revisions[r];
-                if (revision.op != RigExecRevisionOp::External) {
-                    continue;
-                }
-                const TfToken type = revision.moverPrim.GetTypeName();
-                const RigExecMoverHandler *handler =
-                    RigExecFindMoverHandler(type);
-                if (!handler || !handler->encodeExternal) {
-                    *error = "cannot export external mover " +
-                             revision.moverPath.GetString() + ": " +
-                             type.GetString() +
-                             " provides no .rigexec encoding";
-                    return false;
-                }
-                _Entry entry;
-                entry.chain = uint32_t(c);
-                entry.revision = uint32_t(r);
-                entry.handler = handler;
-                _entries.push_back(std::move(entry));
-            }
-        }
-        return true;
-    }
-
-    // Encodes every plugin revision's payload as the run just left it. A
-    // revision with no payload -- its assembly failed -- holds no frame,
-    // and playback fails it the same way.
-    bool Capture(const RigExecBakedProgramImpl &program, double time,
-                 std::string *error)
-    {
-        for (_Entry &entry : _entries) {
-            const auto &revision =
-                program.chains[entry.chain].revisions[entry.revision];
-            const RigExecMoverParameters &parameters = revision.parameters;
-            if (entry.handler->encodeExternalCompiledData &&
-                !entry.handler->encodeExternalCompiledData(
-                    revision.binding, &entry.compiledRig)) {
-                *error = "external mover " + revision.moverPath.GetString() +
-                         " could not encode its immutable compiled rig";
-                return false;
-            }
-            if (!parameters.valid || parameters.externalData.IsEmpty()) {
-                continue;
-            }
-            char number[32];
-            std::vector<uint8_t> sampledCompiledRig;
-            auto *compiledRig = entry.handler->encodeExternalCompiledData
-                                    ? &sampledCompiledRig
-                                    : &entry.compiledRig;
-            if (!entry.handler->encodeExternal(parameters.externalData,
-                                               revision.binding, compiledRig,
-                                               &entry.frame)) {
-                *error = "external mover " + revision.moverPath.GetString() +
-                         " could not encode its payload at time " +
-                         _FormatDouble(time, number, sizeof(number));
-                return false;
-            }
-            entry.valid = true;
-        }
-        return true;
-    }
-
-    // The file's entries, in the same order: each plugin revision's type,
-    // its compiled rig, the frame bytes of the bake's run (none when its assembly
-    // failed there), and per declared phase the points authored at
-    // \p time, 0 when nothing is read.
-    void Fill(const RigExecBakedProgramImpl &program, double time,
-              const RigExecBakeInputs &inputs, RigExecBakePathTable *paths,
-              RigExecBakePools *pools,
-              std::vector<fb::RigExecWireExternalMover> *out) const
-    {
-        out->clear();
-        for (const _Entry &entry : _entries) {
-            const auto &revision =
-                program.chains[entry.chain].revisions[entry.revision];
-            fb::RigExecWireExternalMover mover;
-            mover.chain = entry.chain;
-            mover.revision = entry.revision;
-            mover.type = paths->Token(revision.moverPrim.GetTypeName());
-            const auto declarations =
-                inputs.externalInputs.find({entry.chain, entry.revision});
-            if (declarations != inputs.externalInputs.end()) {
-                mover.declaredInputs = declarations->second.reads;
-                for (size_t k = 0; k < mover.declaredInputs.size(); ++k) {
-                    auto &row = mover.declaredInputs[k];
-                    const auto &fallback = declarations->second.fallbacks[k];
-                    if (!RigExecFormatIsArrayTag(row.read->tag))
-                        continue;
-                    fb::RigExecWireValue value;
-                    value.tag = row.read->tag;
-                    if (fallback.IsHolding<VtIntArray>()) {
-                        const auto &v = fallback.UncheckedGet<VtIntArray>();
-                        value.array = pools->Ints(v.cdata(), v.size());
-                    } else if (fallback.IsHolding<VtFloatArray>()) {
-                        const auto &v = fallback.UncheckedGet<VtFloatArray>();
-                        value.array = pools->Floats(v.cdata(), v.size());
-                    } else if (fallback.IsHolding<VtDoubleArray>()) {
-                        const auto &v = fallback.UncheckedGet<VtDoubleArray>();
-                        value.array = pools->Doubles(v.cdata(), v.size());
-                    } else if (fallback.IsHolding<VtVec2fArray>()) {
-                        const auto &v = fallback.UncheckedGet<VtVec2fArray>();
-                        value.array = pools->Vec2fs(
-                            v.empty() ? nullptr : v.cdata()->data(), v.size());
-                    } else if (fallback.IsHolding<VtVec3fArray>()) {
-                        const auto &v = fallback.UncheckedGet<VtVec3fArray>();
-                        value.array = pools->Vec3fs(
-                            v.empty() ? nullptr : v.cdata()->data(), v.size());
-                    }
-                    row.read->constant = pools->Value(value);
-                }
-            }
-            mover.v2FrameValid = entry.valid;
-            mover.epoch = entry.compiledRig;
-            if (entry.valid) {
-                mover.v2Frame = entry.frame;
-            }
-            mover.phasedFallback.reserve(revision.binding.phases.size());
-            for (const auto &phase : revision.binding.phases) {
-                const UsdAttribute attribute =
-                    program.stage->GetAttributeAtPath(phase.first);
-                VtVec3fArray points;
-                uint32_t id = 0;
-                if (attribute && attribute.Get(&points, UsdTimeCode(time))) {
-                    std::vector<float> xyz;
-                    xyz.reserve(points.size() * 3);
-                    for (const GfVec3f &p : points) {
-                        xyz.push_back(p[0]);
-                        xyz.push_back(p[1]);
-                        xyz.push_back(p[2]);
-                    }
-                    id = pools->Vec3fs(xyz.data(), points.size());
-                }
-                mover.phasedFallback.push_back(id);
-            }
-            out->push_back(std::move(mover));
-        }
-    }
-
-private:
-    struct _Entry {
-        uint32_t chain = 0;
-        uint32_t revision = 0;
-        const RigExecMoverHandler *handler = nullptr;
-        std::vector<uint8_t> compiledRig;
-        std::vector<uint8_t> frame;
-        bool valid = false;
-    };
-    std::vector<_Entry> _entries;
-};
 
 // Adds to \p paths the input each control of \p bytes names, when \p bytes
 // is a REXP buffer that verifies; adds nothing otherwise, and
@@ -335,17 +177,9 @@ RigExecBakeToBinary(RigExecRigEvaluator &evaluator, const RigExecBakeOpts &opts,
         return Fail("the program rebuilt during the bake run at time " +
                     _FormatDouble(bakeTime, number, sizeof(number)));
     }
-    if (!pose.valid) {
+    if (!RigExecPoseFrameReader(pose).IsValid()) {
         return Fail("invalid generation at time " +
                     _FormatDouble(bakeTime, number, sizeof(number)));
-    }
-    _ExternalExport external;
-    if (!external.List(rigExec::RigExecBakedProgramAccess::StepGraph(*standing),
-                       &why) ||
-        !external.Capture(
-            rigExec::RigExecBakedProgramAccess::StepGraph(*standing), bakeTime,
-            &why)) {
-        return Fail(why);
     }
     // The IsBakeable gate above is necessary but not sufficient: an
     // within the compiled rig refusal the reasons do not name -- an override the program
@@ -360,7 +194,7 @@ RigExecBakeToBinary(RigExecRigEvaluator &evaluator, const RigExecBakeOpts &opts,
 
     // The input list, from the standing program: the slots every read
     // takes, with their values at the bake time as the defaults, every read
-    // in its table field, and the facts the oracle needs. Facts of an
+    // in its table field, and the facts the weight field needs. Facts of an
     // animated attribute hold their value at the bake time, which
     // RigExecBakeStaticReport names. Paths and tokens intern in the order
     // this visits them, then the tables', so two bakes write the same ids.
@@ -402,9 +236,10 @@ RigExecBakeToBinary(RigExecRigEvaluator &evaluator, const RigExecBakeOpts &opts,
                                    enumerated, &paths, &pools, &file, &why)) {
         return Fail("cannot build the .rigexec file: " + why);
     }
-    external.Fill(program, bakeTime, inputs.GetInputs(), &paths, &pools,
-                  &file.externalMovers);
     file.formatVersion = RigExecFormatVersion;
+    file.manifest = RigExecManifestBuild(RigExecManifestCurrent());
+    if (!RigExecBakeOpGraph(program, &file, &why))
+        return Fail("cannot build the .rigexec file: " + why);
     file.rig = paths.Path(evaluator.GetRigPath());
     file.bakeTime = bakeTime;
     file.compileDiagnostics = compileErrors;

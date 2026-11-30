@@ -388,7 +388,7 @@ def TestPeerChannels(stage):
 
 def TestPendingValue(stage):
     """A drag in flight is what the editor shows; the stage is untouched."""
-    import gizmoMath
+    import gizmoTargets
     prim = stage.GetPrimAtPath("/Rig/Controls/Static")
     by = {c.name: c for c in model.DiscoverChannels(prim, stage)[0]}
     ikfk = by["avars:ikfk"]
@@ -397,7 +397,7 @@ def TestPendingValue(stage):
     _Check(ikfk.Value(frame) == 0.0, "so Value is the stage's")
 
     # The gizmo's own collector: Set() records and previews, nothing lands.
-    writer = gizmoMath.Writer(stage, frame, gizmoMath.WRITE_DEFAULT)
+    writer = gizmoTargets.Writer(stage, frame, gizmoTargets.WRITE_DEFAULT)
     writer.Set(ikfk.attr, 0.75)
     _Check(ikfk.PendingValue() == 0.75, "the collected value is pending")
     _Check(ikfk.Value(frame) == 0.75, "and Value prefers it")

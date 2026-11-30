@@ -10,6 +10,7 @@
     the composed rig namespace orders movers that write the same target.
     """
     subLayers = [
+        @./generatedOps.usda@,
         @usd/schema.usda@,
         @usdGeom/schema.usda@
     ]
@@ -128,7 +129,7 @@ class RigExecRoot "RigExecRoot" (
         Uniform because it is a decision about the whole rig -- which
         source answers it -- and not a channel an animator keys. Setting
         it can change how fast a frame arrives and not what the frame is:
-        the binary preserves the compiled scene program's published-value contract, and
+        the binary preserves the compiled rig's published-value contract, and
         a host that cannot open the file it names evaluates live and says
         so, rather than rendering a rig it did not evaluate."""
     )
@@ -1963,93 +1964,6 @@ class RigExecAutoClavicle "RigExecAutoClavicle" (
     )
 }
 
-class RigExecFloatMathMover "RigExecFloatMathMover" (
-    inherits = </Typed>
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/float_math_mover.png"
-        }
-        string className = "FloatMathMover"
-    }
-    doc = """Statically typed add, multiply, clamp, remap, blend, curve,
-    quantize, or path over one exact float property target, or a double one
-    such as a control's avar, which the mover computes in float.
-
-    The revision is r = op(incoming), then the common MoverAPI envelope mixes
-    it back over the incoming value. Zero is a pass-through and one applies
-    the operation outright -- the same rule every mover follows.
-
-    add and multiply apply inputs:value, clamp reads inputs:min and
-    inputs:max, and blend returns inputs:value, so the envelope mixes toward
-    it.
-
-    remap normalizes from [inputs:min, inputs:max] to [0, 1] and does NOT
-    clamp; compose a clamp mover after it to bound the result.
-
-    curve maps the incoming value through inputs:keys, piecewise linear
-    between keys (a cubic Hermite when inputs:tangents is authored) and
-    extrapolated linearly past the first and last key.
-
-    quantize rounds the incoming value down to inputs:min + k * inputs:value
-    for the largest integer k that does not exceed it: a stair of step
-    inputs:value through inputs:min. A step that is not positive passes the
-    value through.
-
-    path samples the curve rigExec:path names at arc length (incoming -
-    inputs:value), clamped to the curve, and returns rigExec:pathComponent
-    of it. inputs:value is the distance the curve's first point stands at,
-    so a moving window of points keeps one distance clock."""
-)
-{
-    uniform token rigExec:operation = "clamp" (
-        allowedTokens = ["add", "multiply", "clamp", "remap", "blend", "curve",
-                         "quantize", "path"]
-    )
-    float inputs:value = 0
-    float inputs:min = 0
-    float inputs:max = 1
-    float2[] inputs:keys = [] (
-        doc = """(input, output) keys for the curve operation, strictly
-        increasing in input. One key is a constant output."""
-    )
-    float2[] inputs:tangents = [] (
-        doc = """Optional (in slope, out slope) per key for the curve
-        operation. Empty is piecewise linear, extrapolated along the end
-        segments; authored, the curve is a cubic Hermite through the keys,
-        extrapolated along the first in slope and the last out slope."""
-    )
-    rel rigExec:path (
-        doc = """The path operation's curve: exactly one UsdGeomBasisCurves
-        prim holding one curve, linear or cubic (bezier, bspline or
-        catmullRom), nonperiodic or pinned. Its points are read as authored,
-        in the rig's space, and are an input a baked program can set."""
-    )
-    uniform token rigExec:pathComponent = "x" (
-        allowedTokens = ["x", "y", "z", "heading", "end"]
-        doc = """What the path operation returns. x, y and z are the sampled
-        point plus rigExec:pathOffset carried by the heading. heading is the
-        planar tangent's yaw about +Y in degrees (the rotation taking local
-        +Z to the tangent) plus rigExec:pathHeadingOffset, wrapped to
-        (-180, 180]. end is inputs:value plus the curve's whole length."""
-    )
-    uniform float2 rigExec:pathOffset = (0, 0) (
-        doc = """A local (x, z) offset from the sampled point, rotated by the
-        heading, for x and z: where a frame that travels along the path
-        carries a point (a foot's landing spot, say)."""
-    )
-    uniform float rigExec:pathHeadingOffset = 0 (
-        doc = """Degrees added to the tangent's heading, for heading and for
-        the rotation of rigExec:pathOffset."""
-    )
-    uniform token rigExec:pathMeasure = "length" (
-        allowedTokens = ["length", "planar"]
-        doc = """How the path operation measures distance along the curve:
-        its arc length, or (planar) the arc length of its projection on the
-        XZ plane -- ground distance, with the points' y carried as a height,
-        so a walk's stride does not change over terrain."""
-    )
-}
-
 ################################################################
 # Weight objects
 ################################################################
@@ -2084,24 +1998,6 @@ class "RigExecWeightObject" (
     uniform token rigExec:rangePolicy = "strict" (
         allowedTokens = ["strict", "clamp"]
     )
-}
-
-class RigExecStaticWeight "RigExecStaticWeight" (
-    inherits = </RigExecWeightObject>
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/static_weight.png"
-        }
-        string className = "StaticWeight"
-    }
-    doc = """Time-invariant constant, dense, or sparse authored weight field;
-    every target element resolves to an explicit value or
-    rigExec:defaultWeight."""
-)
-{
-    uniform float[] rigExec:values = []
-    uniform int[] rigExec:indices = []
-    uniform float rigExec:defaultWeight = 0
 }
 
 class RigExecDynamicWeight "RigExecDynamicWeight" (
@@ -2331,162 +2227,6 @@ class "RigExecVolumeWeight" (
     float guide:displayOpacity = 0.35
 }
 
-class RigExecSphereWeight "RigExecSphereWeight" (
-    inherits = </RigExecVolumeWeight>
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/sphere_weight.png"
-        }
-        string className = "SphereWeight"
-    }
-    doc = """Radial falloff about the volume's placed origin:
-    d = |(px/sx, py/sy, pz/sz)| in rigid volume-local space, so
-    inputs:falloffMin/falloffMax are the inner and outer radii and
-    inputs:scaleX/Y/Z make the iso-surfaces ellipsoidal. The
-    scaleXPos/YPos/ZPos and scaleXNeg/YNeg/ZNeg inputs multiply the shared
-    scale on each local half-axis independently, keeping the origin fixed."""
-)
-{
-    float inputs:scaleX = 1 (
-        doc = """Per-axis divisor applied to the local coordinate before
-        the radial distance, so the iso-surfaces are ellipsoids. Three
-        separate floats rather than a vec3, per the Ir alignment. A
-        non-positive or non-finite value on any axis is rejected and the
-        packet is invalid, rather than silently collapsing the volume."""
-    )
-    float inputs:scaleY = 1
-    float inputs:scaleZ = 1
-    float inputs:scaleXPos = 1 (
-        doc = "Positive, finite multiplier of the shared axis scale on the positive local X half-axis."
-    )
-    float inputs:scaleYPos = 1 (
-        doc = "Positive, finite multiplier of the shared axis scale on the positive local Y half-axis."
-    )
-    float inputs:scaleZPos = 1 (
-        doc = "Positive, finite multiplier of the shared axis scale on the positive local Z half-axis."
-    )
-    float inputs:scaleXNeg = 1 (
-        doc = "Positive, finite multiplier of the shared axis scale on the negative local X half-axis."
-    )
-    float inputs:scaleYNeg = 1 (
-        doc = "Positive, finite multiplier of the shared axis scale on the negative local Y half-axis."
-    )
-    float inputs:scaleZNeg = 1 (
-        doc = "Positive, finite multiplier of the shared axis scale on the negative local Z half-axis."
-    )
-}
-
-class RigExecPlaneWeight "RigExecPlaneWeight" (
-    inherits = </RigExecVolumeWeight>
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/plane_weight.png"
-        }
-        string className = "PlaneWeight"
-    }
-    doc = """Gradient across a plane: d is the SIGNED local coordinate
-    along rigExec:planeAxis.
-
-    Signed rather than absolute so a falloffMin/falloffMax pair
-    straddling zero authors a gradient ACROSS the plane -- the useful
-    planar-falloff behaviour -- rather than a band mirrored on both sides
-    of it. An author who wants the mirrored band places the plane at the
-    band's centre with falloffMin = 0, or composes two planes with
-    `min`.
-
-    The plane is infinite by default. rigExec:planeBounds = `bounded`
-    clips it to the rectangle inputs:extentU x inputs:extentV, which is
-    the difference between "everything above this height" and "this
-    patch of the surface"."""
-)
-{
-    uniform token rigExec:planeAxis = "y" (
-        allowedTokens = ["x", "y", "z"]
-        doc = """Local axis the signed distance is measured along. Y by
-        default, matching the planar-shape convention the control guides
-        already use (circle and box are drawn in the local XZ plane with
-        normal +Y)."""
-    )
-    uniform token rigExec:planeBounds = "unbounded" (
-        allowedTokens = ["unbounded", "bounded"]
-        doc = """Whether the field extends forever across the plane, or
-        stops at the inputs:extentU x inputs:extentV rectangle.
-
-        `unbounded` is the default because it is the behaviour a
-        half-space falloff wants. `bounded` zeroes the field outside the
-        rectangle -- HARD, with no edge ramp, so the region is exactly the
-        drawn one.
-        Softening the border is composition's job: multiply the bounded
-        plane by a sphere or a second plane and the edge gets whatever
-        falloff that volume has.
-
-        Structural rather than animatable: it selects which field
-        function runs, so it is hashed into the compiled rig digest
-        alongside rigExec:planeAxis. The extents themselves are ordinary
-        per-frame floats."""
-    )
-    float inputs:extentU = 1 (
-        doc = """Half-extent of the bounded rectangle along the first
-        IN-PLANE axis, U = (planeAxis + 1) % 3.
-
-        Separate from the falloff band on purpose, and the separation is
-        the whole point: falloffMin/falloffMax are distances ALONG the
-        axis and say where the gradient starts and stops, while the
-        extents are the size ACROSS it and say how far the sheet reaches.
-        They are different directions and different quantities. Deriving
-        one from the other -- sizing the drawn square from the band --
-        makes scrubbing the falloff appear to resize the plane, and leaves
-        no way at all to say "this
-        influence ends at the edge of this patch".
-
-        The extents size the drawn guide whether or not the field is
-        bounded, so an unbounded plane still gets a square an artist can
-        aim; only rigExec:planeBounds decides whether that square is a
-        boundary or a label. A non-positive or non-finite extent is
-        rejected when bounded (there is no such rectangle), exactly as
-        inputs:scaleX/Y/Z is on the other shapes."""
-    )
-    float inputs:extentV = 1 (
-        doc = """Half-extent along the second in-plane axis,
-        V = (planeAxis + 2) % 3. See inputs:extentU.
-
-        The (axis+1, axis+2) convention is shared with the guide drawing
-        code, so U and V mean the same pair of directions everywhere:
-        for the default planeAxis = y they are Z and X."""
-    )
-}
-
-class RigExecCurveWeight "RigExecCurveWeight" (
-    inherits = </RigExecVolumeWeight>
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/curve_weight.png"
-        }
-        string className = "CurveWeight"
-    }
-    doc = """Tubular falloff about a curve: d is the distance to the
-    nearest point on the polyline through the target curve's points,
-    measured in rigid volume-local space after inputs:scaleX/Y/Z.
-
-    The polyline through the control points is deliberate rather than a
-    basis evaluation: a weight field wants a stable, cheap, monotone
-    distance, and the control polygon bounds the curve it hulls, so the
-    field never reaches somewhere the drawn guide does not."""
-)
-{
-    rel rigExec:curve (
-        doc = """Exactly one native points source for the curve -- a
-        UsdGeomBasisCurves prim or an exact point3f[] property. Its
-        points are read in the same space as the weighted domain's, so
-        both are carried into volume-local space together."""
-    )
-    float inputs:scaleX = 1 (
-        doc = "Per-axis divisor making the tube elliptical; see RigExecSphereWeight."
-    )
-    float inputs:scaleY = 1
-    float inputs:scaleZ = 1
-}
-
 class RigExecCombineWeight "RigExecCombineWeight" (
     inherits = </RigExecWeightObject>
     customData = {
@@ -2675,61 +2415,6 @@ class RigExecMatrixMover "RigExecMatrixMover" (
         lid about an eyeball drives it INTO the eyeball at mid weight --
         by r(1 - cos(theta/2)), which is a tenth of the radius at a 56
         degree sweep."""
-    )
-}
-
-class RigExecSkinMover "RigExecSkinMover" (
-    inherits = </Typed>
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/skin_mover.png"
-        }
-        string className = "SkinMover"
-    }
-    doc = """Multi-influence skinning of an exact native point3f[] points
-    property in ONE pass: every influence's matrix is gathered per point and
-    blended by that point's authored weights, then the result is mixed with
-    the common MoverAPI envelope.
-
-    RigExecMatrixMover applies one influence per mover, sequentially, each
-    from the PRECEDING revision. That is exact for a point with a single
-    influence and diverges from a skinCluster everywhere weights blend, so a
-    skinned character needs this mover: the same jointIndices / jointWeights
-    layout UsdSkel uses, with the influence list in rigExec:influences
-    standing in for UsdSkel's joint order.
-
-    classicLinear: p' = p + sum_i w_i (T_i p - p) = (1 - sum_i w_i) p +
-    sum_i w_i T_i p. With weights that sum to one this is exactly linear blend
-    skinning; a shortfall keeps the rest point in proportion, so a partially
-    weighted point stays put rather than collapsing toward the origin.
-    dualQuaternion blends the influences' rigid motions as dual quaternions
-    (shortest arc, one normalisation, so a twisted joint keeps its volume
-    instead of candy-wrapping) and their scale and shear linearly in each
-    joint's pre-rotation frame, so squash-and-stretch survives; the same
-    weight shortfall enters that blend as an identity influence, so a
-    partially weighted point is likewise held toward rest."""
-)
-{
-    rel rigExec:influences (
-        doc = """Ordered GfMatrix4d providers (computeMatrix), one per
-        influence. rigExec:jointIndices index this list. Named influences,
-        not joints: rigExec:joints is a solver's output claim, and this mover
-        only reads."""
-    )
-    int[] rigExec:jointIndices = [] (
-        doc = """Per-point influence indices into rigExec:influences,
-        rigExec:elementSize entries per point in point order (UsdSkel's
-        primvars:skel:jointIndices layout)."""
-    )
-    float[] rigExec:jointWeights = [] (
-        doc = """Per-point influence weights parallel to rigExec:jointIndices.
-        Finite and non-negative; not renormalized."""
-    )
-    uniform int rigExec:elementSize = 1 (
-        doc = "Influences per point."
-    )
-    uniform token rigExec:skinningMethod = "classicLinear" (
-        allowedTokens = ["classicLinear", "dualQuaternion"]
     )
 }
 
@@ -3511,53 +3196,6 @@ class RigExecCurveMover "RigExecCurveMover" (
 
 }
 
-class RigExecVec3fMathMover "RigExecVec3fMathMover" (
-    inherits = </Typed>
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/vec3f_math_mover.png"
-        }
-        string className = "Vec3fMathMover"
-    }
-    doc = """Statically typed add, multiply, clamp, remap, or blend over an
-    exact float3, vector3f, point3f, normal3f or color3f property target.
-
-    Every operation is component-wise, which is why the bounds are float3
-    rather than float. Remap and common MoverAPI-envelope semantics match
-    RigExecFloatMathMover."""
-)
-{
-    uniform token rigExec:operation = "add" (
-        allowedTokens = ["add", "multiply", "clamp", "remap", "blend"]
-    )
-    float3 inputs:value = (0, 0, 0)
-    float3 inputs:min = (0, 0, 0)
-    float3 inputs:max = (1, 1, 1)
-}
-
-class RigExecMatrixMathMover "RigExecMatrixMathMover" (
-    inherits = </Typed>
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/matrix_math_mover.png"
-        }
-        string className = "MatrixMathMover"
-    }
-    doc = """Statically typed multiply or blend over an exact matrix4d
-    property target. Distinct from the point-moving
-    RigExecMatrixMover.
-
-    multiply post-multiplies (inputs:value applied AFTER the incoming
-    matrix, in GfMatrix4d's row-vector convention); blend replaces. The common
-    MoverAPI envelope mixes component-wise and is exact at both endpoints."""
-)
-{
-    uniform token rigExec:operation = "multiply" (
-        allowedTokens = ["multiply", "blend"]
-    )
-    matrix4d inputs:value = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
-}
-
 class RigExecLatticeMover "RigExecLatticeMover" (
     inherits = </Typed>
     customData = {
@@ -3643,114 +3281,6 @@ class RigExecSurfaceMover "RigExecSurfaceMover" (
     matrix4d rigExec:targetMatrix = ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))
     rel rigExec:frames (
         doc = "Optional surface and target rest-to-pose providers: none, or exactly these two in that order, applied after their local-to-common matrices. A checkpoint read phase is a compile error."
-    )
-}
-
-class RigExecSurfaceBindingMover "RigExecSurfaceBindingMover" (
-    inherits = </RigExecSurfaceMover>
-    customData = { string className = "SurfaceBindingMover" }
-    doc = """Persistent generalized barycentric attachments. Each affected vertex
-    blends one or more bindings. Offsets are vectors in the current surface's
-    tangent, bitangent, normal frame. Polygon bindings and optional limit
-    position/derivative stencils are immutable authored attributes; evaluation
-    rebinds nothing and reads the driver points at the rigExec:surface read
-    phase. Of the inherited RigExecSurfaceMover settings it reads
-    rigExec:surface, rigExec:mask and rigExec:frames; rigExec:mode,
-    rigExec:snapMode, rigExec:offset, rigExec:triangles, rigExec:pointSpace,
-    rigExec:surfaceMatrix and rigExec:targetMatrix are not read."""
-)
-{
-    int[] rigExec:vertices = []
-    int[] rigExec:vertexOffsets = [0]
-    int[] rigExec:polygonOffsets = [0]
-    int[] rigExec:pointIndices = []
-    float[] rigExec:barycentricWeights = []
-    vector3f[] rigExec:offsets = []
-    float[] rigExec:bindingWeights = []
-    float rigExec:deltaMultiplier = 1 (
-        doc = "Finite signed scale applied only to transported binding offsets; zero attaches to the surface and one preserves the offsets."
-    )
-    float[] rigExec:deltaMultipliers = [] (
-        doc = "Optional finite signed offset multipliers indexed by target vertex; empty supplies one at every vertex."
-    )
-    float[] rigExec:mask = []
-    float rigExec:strength = 1
-    uniform token rigExec:surfaceMode = "polygon" (
-        allowedTokens = ["polygon", "limit"]
-    )
-    uniform token rigExec:normalMode = "geometric" (
-        allowedTokens = ["geometric", "smooth"]
-    )
-    int[] rigExec:limitOffsets = [0]
-    int[] rigExec:limitIndices = []
-    float[] rigExec:limitWeights = []
-    float[] rigExec:limitDuWeights = []
-    float[] rigExec:limitDvWeights = []
-    rel rigExec:frames (
-        doc = "Optional surface and target rest-to-pose providers: none, or exactly these two in that order, composed after rigExec:surfaceRestMatrix and rigExec:targetRestMatrix."
-    )
-    matrix4d rigExec:surfaceRestMatrix = ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))
-    matrix4d rigExec:targetRestMatrix = ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))
-    matrix4d rigExec:surfaceToBinding = ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))
-}
-
-class RigExecPatchMover "RigExecPatchMover" (
-    inherits = </Typed>
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/surface_mover.png"
-        }
-        string className = "PatchMover"
-    }
-    doc = """Evaluates a UsdGeomNurbsPatch at normalized UV parameters read from
-    a point-based UV input prim and writes an exact native UsdGeomPointBased
-    points property. rigExec:patch, rigExec:uvPoints and rigExec:uvShapes
-    honor rigExecReadPhase metadata, so controllers can deform the patch or
-    drive the UV input points through earlier movers. Weighted UV shapes mix into the UV
-    points before the patch is evaluated, so avars such as smile, frown or
-    mouthOpen can slide the attachment across the surface together. Contact
-    pairs then keep paired points from crossing in v, so two curves on one
-    patch -- upper and lower lips, upper and lower lids -- press together
-    rather than pass through each other under any mix of shapes."""
-)
-{
-    rel rigExec:patch (
-        doc = "Native UsdGeomNurbsPatch prim supplying the NURBS surface."
-    )
-    rel rigExec:uvPoints (
-        doc = """Native UsdGeomPointBased prim or points property whose XY
-        coordinates supply normalized (u, v) parameters on the patch: the
-        neutral the UV shapes are measured from. It holds one point per
-        target point, or a single point every target point shares. A
-        parameter is clamped to [0, 1] on an open patch axis and wrapped on
-        a closed or periodic one."""
-    )
-    rel rigExec:uvShapes (
-        doc = """Ordered UV shapes: native UsdGeomPointBased prims or points
-        properties, each with as many points as rigExec:uvPoints. Shapes add
-        to the neutral, uv = neutral + sum_k w_k (shape_k - neutral), with
-        w_k the k-th entry of inputs:uvWeights."""
-    )
-    float[] inputs:uvWeights = [] (
-        doc = """One weight per rigExec:uvShapes target, by index. Connect it
-        to one float or double source per shape, in shape order -- a
-        control's avars, typically -- and connection k is the weight of
-        shape k. With no connection the authored array is the weights; an
-        empty array leaves every shape at zero."""
-    )
-    uniform int[] rigExec:uvContactLower = [] (
-        doc = """UV point indices that never stand above their partners in
-        rigExec:uvContactUpper, by index, after the UV shapes mix. A pair
-        that would cross meets at the midpoint of its two v values; u is
-        left alone. Pair one column of a lower curve with the same column
-        of an upper curve, sharing u in the neutral and in every shape, and
-        the two curves touch but never cross. Each point belongs to at most
-        one pair."""
-    )
-    uniform int[] rigExec:uvContactUpper = [] (
-        doc = """The partner of each rigExec:uvContactLower index: the UV
-        point that point never rises above. As long as
-        rigExec:uvContactLower."""
     )
 }
 
@@ -3940,75 +3470,6 @@ class RigExecDeltaMushMover "RigExecDeltaMushMover" (
     )
     rel rigExec:frame (
         doc = "Optional single rest-to-pose frame provider composed after computationToTarget, read at its base or final phase; a checkpoint is a compile error."
-    )
-}
-
-class RigExecWrinkleMover "RigExecWrinkleMover" (
-    inherits = </Typed>
-    customData = { string className = "WrinkleMover" }
-    doc = """Adds automatic quasistatic wrinkles to one native mesh points
-    property. Reference lengths and a deterministic fold guide define target
-    edge vectors. Iterative projection adjusts the incoming shape in three
-    dimensions, subject to attachment bounds, pins, and optional local
-    tangent-plane collisions. The guide follows smooth compression without
-    previous-frame state, so playback and seeking agree. The common mover
-    envelope blends the result once."""
-)
-{
-    uniform point3f[] inputs:restPoints = [] (
-        doc = """Static, unconnected reference points in target mesh local space,
-        with the same ordering and count as the target. Empty uses the target's
-        authored base points at the evaluation time, before its mover chain."""
-    )
-    int inputs:iterations = 80 (
-        doc = "Constraint solver iteration count in [0,1000]. Zero passes through."
-    )
-    uniform token inputs:topology = "cloth" (
-        allowedTokens = ["cloth", "surfaceStruts"]
-        doc = """Static, unconnected constraint topology. Both modes use
-        triangulated surface edges. Cloth adds weak across-triangle bend
-        links; surfaceStruts replaces these with weak links at exactly
-        neighborDistance hops through triangulated edge adjacency."""
-    )
-    int inputs:neighborDistance = 2 (
-        doc = "Exact triangulated-edge graph distance for surfaceStruts, in [1,8]."
-    )
-    float inputs:restLengthScale = 1 (
-        doc = "Finite positive scale on reference constraint lengths."
-    )
-    float inputs:stretchStiffness = 1 (
-        doc = "Correction strength for structural links stretched in the incoming pose, finite and in [0,1]."
-    )
-    float inputs:compressionStiffness = 1 (
-        doc = "Correction strength for structural links compressed in the incoming pose, finite and in [0,1]."
-    )
-    float inputs:bendStiffness = 0.1 (
-        doc = "Bend-link and surface-strut correction strength, finite and in [0,1]."
-    )
-    float inputs:maxDisplacement = 0.2 (
-        doc = """Finite nonnegative attachment radius around each incoming point
-        in mesh local units. The final displacement remains inside this radius,
-        including after wrinkleScale and displacement smoothing."""
-    )
-    bool inputs:pinBorders = true (
-        doc = "Keep vertices incident to a boundary edge at their incoming position."
-    )
-    uniform int[] inputs:pinPoints = [] (
-        doc = "Static, unconnected, unique nonnegative indices of additional pinned vertices."
-    )
-    bool inputs:tangentPlaneCollisions = true (
-        doc = """Prevent inward movement through each incoming vertex's local
-        tangent plane, offset inward by tangentPlaneInset. This is a local
-        surface approximation; there is no external or self-collision solve."""
-    )
-    float inputs:tangentPlaneInset = 0 (
-        doc = "Finite nonnegative inward tangent-plane offset in mesh local units."
-    )
-    float inputs:wrinkleScale = 1 (
-        doc = "Finite nonnegative scale on solved displacement, still bounded by maxDisplacement."
-    )
-    int inputs:smoothingIterations = 0 (
-        doc = "Displacement-field averaging passes in [0,100]; not rest-detail transport."
     )
 }
 
@@ -4221,41 +3682,6 @@ class RigExecClothMover "RigExecClothMover" (
     float inputs:friction = 0.3 (
         doc = "Fraction of tangential motion a collider contact removes, in [0,1]."
     )
-}
-
-class RigExecSmoothMover "RigExecSmoothMover" (
-    inherits = </Typed>
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/smooth_mover.png"
-        }
-        string className = "SmoothMover"
-    }
-    doc = """Moves exactly one exact native UsdGeomPointBased points
-    property through one iteration of uniform-weight Laplacian smoothing
-    with fixed edge adjacency taken from the destination's standard
-    topology. The common MoverAPI envelope blends the full Laplacian step
-    over the incoming points; an authored inputs:strength is a compile
-    error."""
-)
-{
-}
-
-class RigExecVolumeCorrectMover "RigExecVolumeCorrectMover" (
-    inherits = </Typed>
-    customData = {
-        dictionary extraPlugInfo = {
-            string nodeGraphIcon = "icons/volume_correct_mover.png"
-        }
-        string className = "VolumeCorrectMover"
-    }
-    doc = """Moves exactly one exact native UsdGeomPointBased points
-    property by uniform centroid scaling toward the axis-aligned bound
-    volume of the target's authored base points. The common MoverAPI
-    envelope blends full bound-volume restoration over the incoming
-    points; an authored inputs:strength is a compile error."""
-)
-{
 }
 
 ################################################################
@@ -4654,7 +4080,9 @@ class RigExecLayeredSkinMover "RigExecLayeredSkinMover" (
     int[] rigExec:jointIndices = []
     float[] rigExec:jointWeights = []
     uniform int rigExec:elementSize = 1
-    uniform token rigExec:skinningMethod = "classicLinear"
+    uniform token rigExec:skinningMethod = "classicLinear" (
+        allowedTokens = ["classicLinear", "dualQuaternion"]
+    )
     float[] inputs:mask = []
     uniform bool inputs:useBaseInput = false
     uniform bool inputs:transformInput = false

@@ -277,7 +277,7 @@ def TestNothingIsAuthored():
 
 def TestTheManipulatorAgreesWithThePose():
     """
-    gizmoMath reimplements the rest composition in Python so the
+    gizmoFrames reimplements the rest composition in Python so the
     manipulator can draw a pivot without evaluating the rig, and it
     walked past an intervening Xform for exactly the same reason exec
     did. If the two disagree, the gizmo draws and drags a joint at the
@@ -287,7 +287,7 @@ def TestTheManipulatorAgreesWithThePose():
     Compared against the POSED frame, which on a rig with no solver and
     no avars is the rest frame: the binding publishes no rest accessor.
     """
-    import gizmoMath
+    import gizmoFrames
 
     for translate, rotate in (((10, 0, 0), None),
                               ((0, 0, 0), 90.0),
@@ -308,7 +308,7 @@ def TestTheManipulatorAgreesWithThePose():
             prim = stage.GetPrimAtPath(
                 "/Asset/Rig/Mid/Joints/Root"
                 + ("" if name == "Root" else "/Child"))
-            rest = gizmoMath.RestSpace(prim, Usd.TimeCode(1.0))
+            rest = gizmoFrames.RestSpace(prim, Usd.TimeCode(1.0))
             origin = Gf.Vec3d(*[rest[3][i] for i in range(3)])
             _Check(_Close(origin, posed[name], 1e-9),
                    "%s: the manipulator says %s, the pose says %s "
@@ -318,10 +318,10 @@ def TestTheManipulatorAgreesWithThePose():
 
 def TestTheManipulatorIsUnchangedWithoutOne():
     """The fast path, on the gizmo side: no Xform, no difference."""
-    import gizmoMath
+    import gizmoFrames
     stage, rigPath = _Stage()
     prim = stage.GetPrimAtPath(rigPath + "/Joints/Root")
-    rest = gizmoMath.RestSpace(prim, Usd.TimeCode(1.0))
+    rest = gizmoFrames.RestSpace(prim, Usd.TimeCode(1.0))
     origin = Gf.Vec3d(*[rest[3][i] for i in range(3)])
     _Check(_Close(origin, Gf.Vec3d(0, 2, 0)),
            "the manipulator still reads the authored rest: %s" % (origin,))

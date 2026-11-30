@@ -1,14 +1,17 @@
 // Canonical one-loop acceptance over actual native operations, production
 // translation and backend runners. Fixtures are the supported oneloop_* scenes.
-#include "rigExec/bakedProgram.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/bakedSchedule.h"
-#include "rigExec/bakedTrace.h"
-#include "rigExec/frozenContext.h"
+#include "rigExec/api/bakedProgram.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/bakedSchedule.h"
+#include "rigExec/internal/bakedTrace.h"
+#include "rigExec/internal/weightField.h"
+#include "rigExec/api/frozenContext.h"
 #include "rigExecBake/bake.h"
 #include "rigExecBinary/format.h"
 #include "rigExecRuntime/runtime.h"
-#include "rigExec/rigEvaluator.h"
+#include "rigExecSampler/inputSampler.h"
+#include "rigExecSampler/runtimePoseProjection.h"
+#include "rigExec/api/rigEvaluator.h"
 
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/getenv.h"
@@ -53,6 +56,9 @@ static int failures = 0;
 
 #include "rigExecFileEdit.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 namespace {
 
@@ -159,14 +165,16 @@ CrossDomainChain
 FindChain(const std::vector<RigExecOpGraphNode> &graph)
 {
     CrossDomainChain c;
-    c.property = OneStep(graph, "PropertyRevision", "/ClampBlendWeight");
-    c.precedingField = OneStep(graph, "WeightField", "/FingerVolume");
+    c.property = OneStep(graph, "OpNode", "/ClampBlendWeight");
+    c.precedingField = OneStep(graph, "OpNode", "/FingerVolume");
     c.blendSolve = OneStep(graph, "Solve", "/IKFKBlend");
     c.constraint = OneStep(graph, "Constraint", "/FingerToWrist");
     c.fingerSolve = OneStep(graph, "Solve", "/FingerFK");
     c.armFkSolve = OneStep(graph, "Solve", "/ArmFK");
     c.armIkSolve = OneStep(graph, "Solve", "/ArmIK");
-    c.skinFuse = OneStep(graph, "RevisionFuse", "/ArmSmooth/ArmSkin");
+    // The skin and the smooth run as op chain members of one chain: each
+    // publishes its points from its range step, which the field reads.
+    c.skinFuse = OneStep(graph, "OpChainRange", "/ArmSmooth/ArmSkin");
     size_t basePlacements = 0;
     for (const auto &node : graph)
         if (node.kind == "VolumePlacements" &&
@@ -183,13 +191,13 @@ FindChain(const std::vector<RigExecOpGraphNode> &graph)
     // The smooth's own steps: the label is a prefix of the skin's, so take
     // the one that is not the skin's.
     for (const size_t step :
-         rigExecTest::FindOpGraphSteps(graph, "RevisionStatic", "/ArmSmooth")) {
+         rigExecTest::FindOpGraphSteps(graph, "OpChainHead", "/ArmSmooth")) {
         if (graph[step].label.find("/ArmSkin") == std::string::npos) {
             c.smoothStatic = step;
         }
     }
     for (const size_t step :
-         rigExecTest::FindOpGraphSteps(graph, "RevisionFuse", "/ArmSmooth")) {
+         rigExecTest::FindOpGraphSteps(graph, "OpChainRange", "/ArmSmooth")) {
         if (graph[step].label.find("/ArmSkin") == std::string::npos) {
             c.smoothFuse = step;
         }
@@ -285,8 +293,9 @@ TestTwoLimbs(const std::string &fixturesDir)
     const auto graph = E.GetOpGraph();
     const size_t aSolve = OneStep(graph, "Solve", "/LimbAFK");
     const size_t bSolve = OneStep(graph, "Solve", "/LimbBIK");
-    const size_t aSkin = OneStep(graph, "RevisionFuse", "/MeshASkin");
-    const size_t bSkin = OneStep(graph, "RevisionFuse", "/MeshBSkin");
+    // A skin's group step: its head reads no influence.
+    const size_t aSkin = OneStep(graph, "OpChainRange", "/MeshASkin");
+    const size_t bSkin = OneStep(graph, "OpChainRange", "/MeshBSkin");
     if (aSolve == SIZE_MAX || bSolve == SIZE_MAX || aSkin == SIZE_MAX ||
         bSkin == SIZE_MAX)
         return;
@@ -400,8 +409,8 @@ TestPrecedingWeight(const std::string &fixturesDir)
                     c.precedingField) != graph[c.smoothStatic].preds.end());
     CHECK(rigExecTest::Precedes(trace, c.skinFuse, c.precedingField));
     CHECK(rigExecTest::Precedes(trace, c.precedingField, c.smoothStatic));
-    const auto &bound =
-        B.weightFields[size_t(B.steps[c.precedingField].object)];
+    const auto &bound = B.weightFields[size_t(
+        rigExec::RigExecBakedWeightFieldOf(B, B.steps[c.precedingField]))];
     CHECK(bound.form == RigExecBakedProgramImpl::WeightField::Form::Revision);
     CHECK(bound.placementPhase ==
           RigExecBakedProgramImpl::WeightField::PlacementPhase::Base);
@@ -415,27 +424,23 @@ TestPrecedingWeight(const std::string &fixturesDir)
                                       uint32_t(slot) <= range.last;
                            });
     };
-    // RevisionDone publishes the completed currentSource-resolved points;
-    // RevisionOut names a chunk's staging range. Every earlier completion
-    // and the base are required because a revision can pass through its input.
+    // The entering points are the skin's: the base, and the vertex groups
+    // the skin's range step publishes.
     CHECK(readsSlot("ChainBase", chain));
-    for (int earlier = 0; earlier < revision; ++earlier)
-        CHECK(readsSlot("RevisionDone",
-                        B.chainRevisionBegin[size_t(chain)] + earlier));
-    CHECK(readsSlot("ChainDirty", bound.consumer - 1));
     CHECK(!bound.volumes.empty());
     for (int slot : bound.volumes)
         CHECK(readsSlot("WeightFramesBase", slot));
-    CHECK(std::any_of(graph[c.skinFuse].writes.begin(),
-                      graph[c.skinFuse].writes.end(), [&](const auto &range) {
-                          return range.domain == "RevisionDone" &&
-                                 uint32_t(bound.consumer - 1) >= range.first &&
-                                 uint32_t(bound.consumer - 1) <= range.last;
-                      }));
-    const auto &preceding =
-        B.chains[size_t(chain)].revisions[size_t(revision - 1)];
-    CHECK(!preceding.output.empty());
-    CHECK(bound.count == preceding.output.size());
+    bool groupsRead = false;
+    for (const auto &range : graph[c.skinFuse].writes)
+        if (range.domain == "RevisionOut")
+            for (uint32_t slot = range.first; slot <= range.last; ++slot) {
+                CHECK(readsSlot("RevisionOut", int(slot)));
+                groupsRead = true;
+            }
+    CHECK(groupsRead);
+    // The chain runs as an op chain: its points live in vertex groups.
+    CHECK(B.chains[size_t(chain)].groupPointCount > 0);
+    CHECK(bound.count == B.chains[size_t(chain)].groupPointCount);
     std::set<size_t> completed;
     for (const auto &entry : trace)
         CHECK(completed.insert(entry.step).second);
@@ -448,9 +453,9 @@ TestPrecedingWeight(const std::string &fixturesDir)
     const auto fieldAt = [&E, &volume](double frame) {
         const RigExecRigPose pose = E.Evaluate(UsdTimeCode(frame));
         CHECK(pose.valid);
-        const auto it = pose.weightFields.find(volume);
-        CHECK(it != pose.weightFields.end());
-        return it != pose.weightFields.end()
+        const auto it = ReadFrame(pose).weightFields.find(volume);
+        CHECK(it != ReadFrame(pose).weightFields.end());
+        return it != ReadFrame(pose).weightFields.end()
                    ? std::vector<float>(it->second.weights.cbegin(),
                                         it->second.weights.cend())
                    : std::vector<float>{};
@@ -566,8 +571,17 @@ TestSkipEffects(const std::string &fixturesDir)
     for (uint32_t c = 0; c < B.opGraph.ops.size(); ++c) {
         CHECK(B.opExecution.ran[c]);
         const auto &step = B.steps[B.opGraph.ops[c].originalIndex];
-        const bool effect = RigExecBakedIsGeometryStep(step.kind) ||
-                            step.kind == RigExecBakedStepKind::PropertyRevision;
+        const bool samplesBase =
+            RigExecBakedIsOpStep(step.kind) &&
+            std::any_of(step.writes.begin(), step.writes.end(),
+                        [](const RigExecBakedSlotRange &write) {
+                            return write.domain ==
+                                   RigExecBakedSlotDomain::ChainBase;
+                        });
+        const bool effect =
+            step.kind == RigExecBakedStepKind::OpChainTail || samplesBase ||
+            RigExecBakedDerivedOf(B, step) >= 0 ||
+            RigExecBakedPropertyPartOf(B, step, nullptr, nullptr);
         const bool found =
             std::binary_search(effects.begin(), effects.end(), c);
         CHECK(found == effect);
@@ -640,34 +654,10 @@ TestBackendKernelsAndBinaryCycle(const std::string &fixturesDir)
             size_t kernels = 0;
             for (size_t i = 0; i < B.steps.size(); ++i) {
                 CHECK(counts[i] <= 1);
-                if (B.steps[i].kind == RigExecBakedStepKind::RevisionChunk) {
+                if (B.steps[i].kind == RigExecBakedStepKind::OpChainRange &&
+                    RigExecBakedRevisionOfOpStep(B, B.steps[i]) >= 0) {
                     ++kernels;
                     CHECK(counts[i] == 1);
-                    const auto identity =
-                        B.revisionIndex[size_t(B.steps[i].object)];
-                    const auto &revision =
-                        B.chains[size_t(identity.first)]
-                            .revisions[size_t(identity.second)];
-                    if (revision.chunked &&
-                        !revision.partitionProducerSets.empty()) {
-                        std::vector<std::pair<uint8_t, int>> reads;
-                        const auto own = RigExecBakedOwnMatrixDomain(revision);
-                        for (const auto &range : B.steps[i].reads)
-                            if (range.domain == own)
-                                for (int slot = range.begin; slot < range.end;
-                                     ++slot)
-                                    reads.emplace_back(uint8_t(own), slot);
-                        std::sort(reads.begin(), reads.end());
-                        reads.erase(std::unique(reads.begin(), reads.end()),
-                                    reads.end());
-                        CHECK(size_t(B.steps[i].part) <
-                              revision.partitionProducerSets.size());
-                        if (size_t(B.steps[i].part) <
-                            revision.partitionProducerSets.size())
-                            CHECK(reads ==
-                                  revision.partitionProducerSets[size_t(
-                                      B.steps[i].part)]);
-                    }
                 }
             }
             CHECK(kernels >= 2);
@@ -691,8 +681,8 @@ TestBackendKernelsAndBinaryCycle(const std::string &fixturesDir)
         context.frozen = frozen.get();
         RigExecFrozenRunReport report;
         const auto pose = RigExecEvaluateFrozen(
-            context, inputs, RigExecMakeProductionStepRunner(), nullptr,
-            kCrossRig, &report);
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &report);
         CHECK(pose.valid && report.ran);
         checkNative(report.region);
         const auto liveAt6 = E.Evaluate(UsdTimeCode(6));
@@ -724,7 +714,7 @@ TestBackendKernelsAndBinaryCycle(const std::string &fixturesDir)
     size_t runtimeKernels = 0;
     for (size_t i = 0; i < file->steps.size(); ++i) {
         CHECK(runtimeCounts[i] <= 1);
-        if (file->steps[i].kind == fb::StepKind::RevisionChunk) {
+        if (file->steps[i].kind == fb::StepKind::OpChainRange) {
             ++runtimeKernels;
             CHECK(runtimeCounts[i] == 1);
         }
@@ -809,7 +799,8 @@ TestCycle(const std::string &fixturesDir)
                                    }));
                 const auto commitPrefix =
                     ribbon.GetString() + "/category:" +
-                    std::to_string(int(RigExecBakedStepKind::SolverCommit)) +
+                    std::to_string(
+                        int(RigExecBakedOpOriginKind::SolverCommit)) +
                     "/stack:";
                 commitNamed |=
                     member.compare(0, commitPrefix.size(), commitPrefix) == 0;
@@ -817,15 +808,17 @@ TestCycle(const std::string &fixturesDir)
             }
             if (found == B.excludedSteps.end())
                 continue;
-            if (found->kind == RigExecBakedStepKind::Solve)
-                solveNamed |= B.solvers[size_t(found->object)].path == ribbon;
-            if (found->kind == RigExecBakedStepKind::RevisionFuse) {
-                const auto index = B.revisionIndex[size_t(found->object)];
-                geometryNamed |= B.chains[size_t(index.first)]
-                                     .revisions[size_t(index.second)]
-                                     .moverPath == lift;
-            }
-            if (found->kind == RigExecBakedStepKind::SolverCommit)
+            if (const int solver = RigExecBakedSolverOf(B, *found);
+                solver >= 0 && RigExecBakedIdentityOf(B, *found).kind ==
+                                   RigExecBakedOpOriginKind::Solve)
+                solveNamed |= B.solvers[size_t(solver)].path == ribbon;
+            if (found->kind == RigExecBakedStepKind::OpChainTail &&
+                found->object >= 0)
+                for (const auto &revision :
+                     B.chains[size_t(found->object)].revisions)
+                    geometryNamed |= revision.moverPath == lift;
+            if (RigExecBakedIdentityOf(B, *found).kind ==
+                RigExecBakedOpOriginKind::SolverCommit)
                 commitNamed |= found->label == ribbon.GetString();
         }
     }
@@ -836,23 +829,18 @@ TestCycle(const std::string &fixturesDir)
                 return live.kind == step.kind && live.object == step.object &&
                        live.part == step.part;
             }));
-        if (step.kind == RigExecBakedStepKind::Solve)
-            CHECK(B.aggregates[size_t(step.object)].frames.empty());
-        if (step.kind == RigExecBakedStepKind::RevisionFuse) {
-            const auto index = B.revisionIndex[size_t(step.object)];
-            const auto &revision =
-                B.chains[size_t(index.first)].revisions[size_t(index.second)];
-            CHECK(revision.output.empty());
-        }
+        if (const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
+            id.kind == RigExecBakedOpOriginKind::Solve)
+            CHECK(B.aggregates[size_t(id.object)].frames.empty());
     }
     Report("(f) acyclic remainder",
            rigExecTest::CheckOpGraphIsAcyclic(E.GetOpGraph()));
     CHECK(
         rigExecTest::FindOpGraphSteps(E.GetOpGraph(), "Solve", "/Solvers/Lift")
             .size() == 1);
-    CHECK(rigExecTest::FindOpGraphSteps(E.GetOpGraph(), "PropertyRevision",
-                                        "/RawSelected")
-              .size() == 1);
+    CHECK(
+        rigExecTest::FindOpGraphSteps(E.GetOpGraph(), "OpNode", "/RawSelected")
+            .size() == 1);
     bool diagnosed = false;
     for (const auto &line : pose.diagnostics)
         diagnosed |= line.find("cycle") != std::string::npos;
@@ -861,8 +849,9 @@ TestCycle(const std::string &fixturesDir)
     CHECK(diagnosed);
     CHECK(E.Evaluate(UsdTimeCode(3)).valid);
     for (const auto &step : B.excludedSteps)
-        if (step.kind == RigExecBakedStepKind::Solve)
-            CHECK(B.aggregates[size_t(step.object)].frames.empty());
+        if (const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
+            id.kind == RigExecBakedOpOriginKind::Solve)
+            CHECK(B.aggregates[size_t(id.object)].frames.empty());
     std::printf("  (f) complete cross-domain SCC named and excluded; "
                 "independent work runs\n");
     {
@@ -912,9 +901,13 @@ TestCycle(const std::string &fixturesDir)
         const SdfPath lift("/S9Asset/Rig/Geometry/Lift");
         CHECK(E.GetSkippedOperations().count(withdrawn) == 1);
         bool laterIdentity = false;
-        for (const auto &step : B.excludedSteps)
-            if (step.kind == RigExecBakedStepKind::RevisionFuse) {
-                const auto index = B.revisionIndex[size_t(step.object)];
+        for (const auto &step : B.excludedSteps) {
+            if (step.kind != RigExecBakedStepKind::OpChainHead)
+                continue;
+            std::vector<int> members;
+            RigExecBakedOpStepRevisions(B, step, &members);
+            for (const int id : members) {
+                const auto index = B.revisionIndex[size_t(id)];
                 const auto &revision = B.chains[size_t(index.first)]
                                            .revisions[size_t(index.second)];
                 if (revision.moverPath == lift) {
@@ -925,6 +918,7 @@ TestCycle(const std::string &fixturesDir)
                     laterIdentity = true;
                 }
             }
+        }
         CHECK(laterIdentity);
         for (const auto &chain : B.chains)
             for (const auto &revision : chain.revisions)
@@ -935,10 +929,325 @@ TestCycle(const std::string &fixturesDir)
                   .size() == 1);
         CHECK(E.Evaluate(UsdTimeCode(3)).valid);
         for (const auto &step : B.excludedSteps)
-            if (step.kind == RigExecBakedStepKind::Solve)
-                CHECK(B.aggregates[size_t(step.object)].frames.empty());
+            if (const RigExecBakedStepIdentity id =
+                    RigExecBakedIdentityOf(B, step);
+                id.kind == RigExecBakedOpOriginKind::Solve)
+                CHECK(B.aggregates[size_t(id.object)].frames.empty());
     }
 }
+// A rig's pose as frozen evaluation publishes it at \p time, guides and
+// weight fields as \p E publishes them.
+RigExecRigPose
+EvaluateFrozen(RigExecRigEvaluator &E, double time,
+               const std::vector<RigExecValueOverride> &overrides = {})
+{
+    std::shared_ptr<const RigExecFrozenProgram> frozen;
+    RigExecFrameInputs inputs;
+    std::string error;
+    if (!RigExecFreezeProgram(E, &frozen, &error) ||
+        !RigExecSampleFrameInputs(E, UsdTimeCode(time), overrides, &inputs,
+                                  &error)) {
+        ++failures;
+        std::printf("FAIL frozen evaluation: %s\n", error.c_str());
+        return RigExecRigPose();
+    }
+    RigExecFrozenEvalContext context;
+    context.compiledRigSignature = E.GetCompiledRigSignature();
+    context.slotCount = E.GetBakedProgram()->GetProviderCount();
+    context.varyingInputCount = inputs.values.size();
+    context.flags =
+        (E.GetPublishWeightFields() ? kRigExecFrozenPublishWeightFields : 0) |
+        (E.GetSolverGuidesEnabled() ? kRigExecFrozenSolverGuidesEnabled : 0);
+    context.frozen = frozen.get();
+    return RigExecEvaluateFrozen(context, inputs,
+                                 RigExecMakeProductionStepRunner());
+}
+
+// A set-aside cycle publishes one defined result in native and frozen
+// evaluation: its solver no guide, its joints the set-aside matrix, its
+// point chain nothing.
+void
+TestSetAsideCycleParity(const std::string &fixturesDir)
+{
+    const SdfPath rigPath("/S9Asset/Rig");
+    const UsdStageRefPtr stage =
+        UsdStage::Open(fixturesDir + "/oneloop_cross_cycle.usda");
+    CHECK(stage);
+    if (!stage)
+        return;
+    RigExecRigEvaluator E(stage, rigPath);
+    E.SetSolverGuidesEnabled(true);
+    std::vector<std::string> errors;
+    CHECK(E.Compile(&errors));
+    CHECK(E.GetBakedProgram());
+    if (!E.GetBakedProgram())
+        return;
+    const SdfPath ribbon("/S9Asset/Rig/Solvers/Ribbon");
+    const SdfPath ribbonA("/S9Asset/Rig/Joints/RibbonA");
+    const SdfPath curve("/S9Asset/Geom/Curve.points");
+    const RigExecValueOverride drag{SdfPath("/S9Asset/Rig/Controls/Lift"),
+                                    TfToken(), TfToken("avars:ty"),
+                                    VtValue(2.5)};
+    std::vector<uint8_t> bytes;
+    std::string error;
+    std::unique_ptr<RigExecRuntimeReader> reader;
+    RigExecInputSampler sampler;
+    if (RigExecTestBakeAt(E, 1, &bytes, &error))
+        reader = RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
+    if (!reader || !sampler.Bind(stage, *reader, &error)) {
+        ++failures;
+        std::printf("FAIL set-aside cycle: runtime refused: %s\n",
+                    error.c_str());
+        return;
+    }
+    const auto compare = [&](double time, bool dragged) {
+        const std::string what = "set-aside cycle at " + TfStringify(time) +
+                                 (dragged ? " under a drag" : "");
+        if (dragged)
+            E.SetInteractiveOverrides({drag});
+        const RigExecRigPose live = E.Evaluate(UsdTimeCode(time));
+        const RigExecRigPose frozen =
+            EvaluateFrozen(E, time,
+                           dragged ? std::vector<RigExecValueOverride>{drag}
+                                   : std::vector<RigExecValueOverride>{});
+        if (dragged)
+            E.ClearInteractiveOverrides();
+        CHECK(live.valid && frozen.valid);
+        rigExecTest::ComparePose(&failures, "frozen " + what, live, frozen);
+        // The element reads: of the set-aside chain (its typed fallback) and
+        // of the keyed array, which lacks the element at frame 4.
+        bool ran = sampler.Apply(UsdTimeCode(time), reader.get(), &error);
+        if (ran)
+            ran = reader->SetInput("/S9Asset/Rig/Controls/Lift.avars:ty",
+                                   dragged ? 2.5 : 2.0, &error) &&
+                  reader->Execute(&error);
+        CHECK(ran);
+        const RigExecSharedFrame played =
+            RigExecProjectRuntimeFrame(*reader, UsdTimeCode(time), ran, &error);
+        CHECK(played);
+        if (played)
+            rigExecTest::CompareEveryMap(&failures, "played " + what,
+                                         RigExecPoseFrameReader(live), *played);
+        CHECK(ReadFrame(live).movedProperties.count(
+            SdfPath("/S9Asset/Rig/Channels.rawSelected")));
+        CHECK(!ReadFrame(live).solverFrames.empty() &&
+              !ReadFrame(live).solverFrames.count(ribbon));
+        CHECK(!ReadFrame(live).movedProperties.count(curve));
+        const auto joint = ReadFrame(live).jointMatricesFinal.find(ribbonA);
+        CHECK(joint != ReadFrame(live).jointMatricesFinal.end() &&
+              std::isnan(joint->second[3][0]));
+    };
+    compare(2, false);
+    compare(3, false);
+    compare(4, false);
+    compare(5, false);
+    compare(2, true);
+    compare(4, true);
+    std::printf("  (f) set-aside cycle: native, frozen and .rigexec agree, its "
+                "own outputs and element reads included\n");
+}
+
+// Property movers reading one element of a points array bake: the binary
+// plays what native evaluation publishes at every frame and under a drag of
+// the chain's driver. A Vec3f read that walks an array slot with no element
+// read of it, a memo that omits the sampled array an element is read from,
+// and a ribbon bound to anything but a Points read of its curve are refused.
+void
+TestElementReadsBake(const std::string &fixturesDir)
+{
+    const SdfPath rigPath("/S9Asset/Rig");
+    const UsdStageRefPtr stage =
+        UsdStage::Open(fixturesDir + "/oneloop_s9_reads.usda");
+    CHECK(stage);
+    if (!stage)
+        return;
+    RigExecRigEvaluator E(stage, rigPath);
+    E.SetSolverGuidesEnabled(true);
+    std::vector<std::string> errors;
+    CHECK(E.Compile(&errors));
+    std::vector<uint8_t> bytes;
+    std::string error;
+    std::unique_ptr<RigExecRuntimeReader> reader;
+    RigExecInputSampler sampler;
+    if (RigExecTestBakeAt(E, 3, &bytes, &error))
+        reader = RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
+    if (!reader || !sampler.Bind(stage, *reader, &error)) {
+        ++failures;
+        std::printf("FAIL element reads: runtime refused: %s\n", error.c_str());
+        return;
+    }
+    const SdfPath selected("/S9Asset/Rig/Channels.selected");
+    for (const double time : {1.0, 2.0, 3.0, 4.0, 5.0})
+        for (const double lift : {2.0, 3.25}) {
+            const std::string what = "element reads at " + TfStringify(time) +
+                                     " lift " + TfStringify(lift);
+            E.SetInteractiveOverrides(
+                {{SdfPath("/S9Asset/Rig/Controls/Lift"), TfToken(),
+                  TfToken("avars:ty"), VtValue(lift)}});
+            const RigExecRigPose live = E.Evaluate(UsdTimeCode(time));
+            E.ClearInteractiveOverrides();
+            CHECK(live.valid &&
+                  ReadFrame(live).movedProperties.count(selected));
+            bool ran = sampler.Apply(UsdTimeCode(time), reader.get(), &error) &&
+                       reader->SetInput("/S9Asset/Rig/Controls/Lift.avars:ty",
+                                        lift, &error) &&
+                       reader->Execute(&error);
+            CHECK(ran);
+            const RigExecSharedFrame played = RigExecProjectRuntimeFrame(
+                *reader, UsdTimeCode(time), ran, &error);
+            CHECK(played);
+            if (played)
+                rigExecTest::CompareEveryMap(&failures, "played " + what,
+                                             RigExecPoseFrameReader(live),
+                                             *played);
+        }
+    const auto file = RigExecTestUnpack(bytes);
+    CHECK(file);
+    if (!file)
+        return;
+    // The first element read of a sampled array, and the candidate naming it.
+    int rawElement = -1, chainElement = -1;
+    for (size_t k = 0; k < file->crossDomainReads.size(); ++k) {
+        const auto &read = file->crossDomainReads[k];
+        if (read.kind != fb::CrossDomainReadKind::PointElement)
+            continue;
+        if (read.rawSlot >= 0 && rawElement < 0)
+            rawElement = int(k);
+        if (read.rawSlot < 0 && chainElement < 0)
+            chainElement = int(k);
+    }
+    CHECK(rawElement >= 0 && chainElement >= 0);
+    if (rawElement < 0 || chainElement < 0)
+        return;
+    const auto refused = [&](const char *what, const char *expected,
+                             const auto &change) {
+        const auto edited = RigExecTestEdited(bytes, change);
+        std::string why;
+        const bool opened = RigExecRuntimeReader::Open(
+                                edited.data(), edited.size(), &why) != nullptr;
+        CHECK(!opened && why.find(expected) != std::string::npos);
+        if (opened || why.find(expected) == std::string::npos)
+            std::printf("  %s: %s\n", what, why.c_str());
+    };
+    refused("element read dropped", "which a scalar read never walks",
+            [&](fb::RigExecWireFile *f) {
+                for (auto &chain : f->propertyChains)
+                    for (auto &revision : chain.revisions)
+                        for (auto &candidate :
+                             revision.value->propertyCandidates)
+                            if (candidate.crossDomain == chainElement)
+                                candidate.crossDomain = -1;
+            });
+    refused("sampled array left out of the memo",
+            "property memo does not cover exactly",
+            [&](fb::RigExecWireFile *f) {
+                const uint32_t slot =
+                    uint32_t(f->crossDomainReads[size_t(rawElement)].rawSlot);
+                for (auto &step : f->steps) {
+                    auto &slots = step.headInputSlots;
+                    slots.erase(std::remove(slots.begin(), slots.end(), slot),
+                                slots.end());
+                }
+            });
+    refused("ribbon bound to an element read", "ribbon_points_read is not",
+            [&](fb::RigExecWireFile *f) {
+                bool bound = false;
+                for (auto &solver : f->pose->solvers)
+                    if (solver.ribbonPointsRead >= 0) {
+                        solver.ribbonPointsRead = chainElement;
+                        bound = true;
+                    }
+                CHECK(bound);
+            });
+    std::printf("  (g) element reads bake and play as native; malformed "
+                "element reads refused\n");
+}
+
+// A rig with a set-aside cycle bakes, and its .rigexec plays what native
+// and frozen evaluation publish, bit for bit, the cycle's own outputs and
+// the revision-less chain's derived targets included, through an edit of
+// that chain's base. In \p fixture a frame record may be a cycle member.
+void
+TestSetAsideRigPlaysFromItsBake(const std::string &fixturesDir,
+                                const char *fixture)
+{
+    const SdfPath rigPath("/Asset/Rig");
+    const UsdStageRefPtr stage = UsdStage::Open(fixturesDir + "/" + fixture);
+    CHECK(stage);
+    if (!stage)
+        return;
+    stage->SetEditTarget(stage->GetSessionLayer());
+    RigExecRigEvaluator E(stage, rigPath);
+    E.SetSolverGuidesEnabled(true);
+    std::vector<std::string> errors;
+    CHECK(E.Compile(&errors));
+    CHECK(E.GetBakedProgram());
+    if (!E.GetBakedProgram())
+        return;
+    const SdfPath sheet("/Asset/Geom/Sheet.points");
+    const SdfPath normals("/Asset/Geom/Sheet.normals");
+    {
+        const auto &B =
+            rigExec::RigExecBakedProgramAccess::StepGraph(*E.GetBakedProgram());
+        CHECK(!B.excludedSteps.empty());
+        // A frame record of a withdrawn commit is withdrawn with it.
+        for (const auto &key : B.cycleExclusionProof.keys)
+            CHECK(key.find("/category:" +
+                           std::to_string(
+                               int(RigExecBakedOpOriginKind::FrameMatrix)) +
+                           "/") == std::string::npos);
+        bool revisionLess = false;
+        for (const auto &chain : B.chains)
+            revisionLess |= chain.target == sheet && chain.revisions.empty() &&
+                            chain.derived.size() == 2;
+        CHECK(revisionLess);
+    }
+    std::vector<uint8_t> bytes;
+    std::string error;
+    std::unique_ptr<RigExecRuntimeReader> reader;
+    RigExecInputSampler sampler;
+    if (RigExecTestBakeAt(E, 1, &bytes, &error))
+        reader = RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
+    if (!reader || !sampler.Bind(stage, *reader, &error)) {
+        ++failures;
+        std::printf("FAIL set-aside rig: runtime refused: %s\n", error.c_str());
+        return;
+    }
+    const auto compare = [&](double time, const char *what) {
+        const RigExecRigPose live = E.Evaluate(UsdTimeCode(time));
+        CHECK(live.valid);
+        rigExecTest::ComparePose(&failures, std::string("frozen ") + what, live,
+                                 EvaluateFrozen(E, time));
+        const bool ran = RigExecTestDrive(reader.get(), &sampler, time, &error);
+        CHECK(ran);
+        const RigExecSharedFrame played =
+            RigExecProjectRuntimeFrame(*reader, UsdTimeCode(time), ran, &error);
+        CHECK(played);
+        if (played)
+            rigExecTest::CompareEveryMap(&failures,
+                                         std::string("played ") + what,
+                                         RigExecPoseFrameReader(live), *played);
+        const auto found = ReadFrame(live).movedProperties.find(normals);
+        return found == ReadFrame(live).movedProperties.end()
+                   ? VtVec3fArray()
+                   : found->second.Get<VtVec3fArray>();
+    };
+    compare(1, "at 1");
+    compare(2, "at 2");
+    const VtVec3fArray bent = compare(3, "at 3");
+    VtVec3fArray edited;
+    const UsdAttribute points = stage->GetAttributeAtPath(sheet);
+    CHECK(points.Get(&edited, UsdTimeCode(3)));
+    for (GfVec3f &p : edited)
+        p[1] *= 2.0f;
+    CHECK(points.Set(edited, UsdTimeCode(3)));
+    compare(2, "at 2 after a base edit");
+    const VtVec3fArray moved = compare(3, "after a base edit");
+    CHECK(!moved.empty() && moved != bent);
+    std::printf("  (f) set-aside rig %s: native, frozen and .rigexec agree\n",
+                fixture);
+}
+
 std::string
 SchemaResourceDir(const std::string &fixturesDir)
 {
@@ -974,6 +1283,11 @@ main(int argc, char **argv)
     TestSkipEffects(fixturesDir);
     TestBackendKernelsAndBinaryCycle(fixturesDir);
     TestCycle(fixturesDir);
+    TestSetAsideCycleParity(fixturesDir);
+    TestElementReadsBake(fixturesDir);
+    TestSetAsideRigPlaysFromItsBake(fixturesDir, "oneloop_set_aside.usda");
+    TestSetAsideRigPlaysFromItsBake(fixturesDir,
+                                    "oneloop_set_aside_record.usda");
     if (failures) {
         std::printf("%d FAILURE(S)\n", failures);
         return 1;

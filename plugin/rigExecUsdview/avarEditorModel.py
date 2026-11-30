@@ -1,24 +1,3 @@
-#
-# RigExec usdview plugin: the Avar Editor's model.
-#
-# Everything the Avar Editor decides that does not need a widget: which
-# attributes on a prim are avar channels, what kind each one is (so a
-# rotation gets degrees and a 0..1 float gets a slider), what "reset"
-# means for it, and how an edit lands on the stage -- as a key at the
-# current frame or as the default -- inside one undo entry.
-#
-# Deliberately Qt-free, the same rule layerOpinionsModel and gizmoMath
-# follow, so tests/python/test_avar_editor_model.py can exercise every
-# rule against an in-memory stage. avarEditorUI.py is the Qt shell.
-#
-# Channels are discovered by NAME PREFIX, not from a list: the schema
-# gives every RigExecXformable `avars:tx/ty/tz`, `avars:rx/ry/rz`,
-# `avars:rspin`, `avars:sx/sy/sz`, `avars:rotationOrder` and
-# `avars:unitScaleFactor`, but a rig is free to author its own -- the
-# biped's `avars:ikfk` is a custom float on each limb root that the
-# limb's RigExecBlendPointFrames reads as its weight -- and those have to
-# show up without anyone editing this file.
-#
 import math
 import os
 import sys
@@ -27,11 +6,13 @@ import weakref
 from pxr import Sdf, Tf, Usd, UsdGeom
 
 try:
-    import gizmoMath
+    import gizmoFrames
+    import gizmoTargets
     import rigExecUndo
 except ImportError:                    # loader that did not add our dir
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import gizmoMath
+    import gizmoFrames
+    import gizmoTargets
     import rigExecUndo
 
 
@@ -63,10 +44,8 @@ def RigPrefixOf(name):
     return None
 
 
-# Where an edit lands. The tokens are gizmoMath's so the Avar Editor and
-# the viewport gizmo mean the same thing by "Animation" and "Default".
-WRITE_ANIMATION = gizmoMath.WRITE_ANIMATION
-WRITE_DEFAULT = gizmoMath.WRITE_DEFAULT
+WRITE_ANIMATION = gizmoTargets.WRITE_ANIMATION
+WRITE_DEFAULT = gizmoTargets.WRITE_DEFAULT
 
 # Channel kinds, in the order the panel lists them.
 KIND_TRANSLATE = "translate"
@@ -364,7 +343,7 @@ class Channel(object):
         None when nothing is in flight.
 
         A gizmo drag authors nothing until release: each sample lands in
-        gizmoMath's preview map (Writer.Set, gizmoMath.py) and Hydra is
+        gizmoFrames' preview map (gizmoTargets.Writer.Set) and Hydra is
         fed from there. That map is therefore the ONE place the number
         the artist is looking at lives before the stage has it, and the
         editor reads it from the same place the handles do rather than
@@ -373,7 +352,7 @@ class Channel(object):
         attr = self.attr
         if not attr:
             return None
-        return gizmoMath.PreviewValues().get(attr.GetPath())
+        return gizmoFrames.PreviewValues().get(attr.GetPath())
 
     def Value(self, time):
         """
@@ -459,10 +438,7 @@ class Channel(object):
             if not math.isfinite(v):
                 raise ValueError("%s: %r is not finite" % (self.name, value))
             if self.kind == KIND_SCALE:
-                # The evaluator floors tiny scales (gizmoMath's
-                # NormalizeAvarScale, mirroring avarScale.h); write what
-                # will be shown rather than a value the rig will not use.
-                v = gizmoMath.NormalizeAvarScale(v)
+                v = gizmoFrames.NormalizeAvarScale(v)
             return v
         if self.family == VALUE_INT:
             return int(value)
@@ -739,7 +715,7 @@ def PlanWrite(channel, value, time, mode):
     happen now; `writes` are callables for ApplyPlans; `warning` is None,
     a string, or a callable read after the writes.
 
-    WRITE_ANIMATION keys the current frame through gizmoMath.SetAnimated
+    WRITE_ANIMATION keys the current frame through gizmoTargets.SetAnimated
     (a spline knot, or a time sample on a channel that already has
     them), after promoting a weaker layer's keys into the edit target
     (see PromoteAnimationToEditTarget). WRITE_DEFAULT authors the
@@ -763,7 +739,7 @@ def PlanWrite(channel, value, time, mode):
 
 def _AnimatedPlan(attr, value, time):
     promotion = [] if time.IsDefault() else _PromotionWrites(attr)
-    return promotion + gizmoMath.AnimatedWrites(
+    return promotion + gizmoTargets.AnimatedWrites(
         attr, value, time, adopt=not promotion)
 
 

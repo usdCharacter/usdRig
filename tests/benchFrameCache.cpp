@@ -34,9 +34,9 @@
 //   * Frame cost is min-of-5 pass means over 40 animated frames each, with
 //     the minimum clusters-run across the 200 frames proving every timed
 //     frame ran the whole program rather than an empty cone.
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/parallel.h"
-#include "rigExec/rigEvaluator.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/parallel.h"
+#include "rigExec/api/rigEvaluator.h"
 #include "rigExecMath/pointFrame.h"
 
 #include "pxr/base/gf/matrix4d.h"
@@ -59,6 +59,8 @@
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usd/timeCode.h"
 
+#include "rigExecFrameRead.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -67,6 +69,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -192,61 +195,63 @@ MeasurePoseBytes(const RigExecRigPose &pose, const char *rig)
     std::printf("[%s] pose bytes (payload; path strings interned/excluded):\n",
                 rig);
     line("jointFramesBase",
-         keyBytes(pose.jointFramesBase.size()) +
-             pose.jointFramesBase.size() * sizeof(RigExecPointFrame),
-         pose.jointFramesBase.size());
+         keyBytes(ReadFrame(pose).jointFramesBase.size()) +
+             ReadFrame(pose).jointFramesBase.size() * sizeof(RigExecPointFrame),
+         ReadFrame(pose).jointFramesBase.size());
     line("jointFramesFinal",
-         keyBytes(pose.jointFramesFinal.size()) +
-             pose.jointFramesFinal.size() * sizeof(RigExecPointFrame),
-         pose.jointFramesFinal.size());
+         keyBytes(ReadFrame(pose).jointFramesFinal.size()) +
+             ReadFrame(pose).jointFramesFinal.size() *
+                 sizeof(RigExecPointFrame),
+         ReadFrame(pose).jointFramesFinal.size());
     line("jointMatricesFinal",
-         keyBytes(pose.jointMatricesFinal.size()) +
-             pose.jointMatricesFinal.size() * sizeof(GfMatrix4d),
-         pose.jointMatricesFinal.size());
+         keyBytes(ReadFrame(pose).jointMatricesFinal.size()) +
+             ReadFrame(pose).jointMatricesFinal.size() * sizeof(GfMatrix4d),
+         ReadFrame(pose).jointMatricesFinal.size());
     line("controlFrames",
-         keyBytes(pose.controlFrames.size()) +
-             pose.controlFrames.size() * sizeof(RigExecPointFrame),
-         pose.controlFrames.size());
+         keyBytes(ReadFrame(pose).controlFrames.size()) +
+             ReadFrame(pose).controlFrames.size() * sizeof(RigExecPointFrame),
+         ReadFrame(pose).controlFrames.size());
     line("providerXforms",
-         keyBytes(pose.providerXforms.size()) +
-             pose.providerXforms.size() * sizeof(GfMatrix4d),
-         pose.providerXforms.size());
+         keyBytes(ReadFrame(pose).providerXforms.size()) +
+             ReadFrame(pose).providerXforms.size() * sizeof(GfMatrix4d),
+         ReadFrame(pose).providerXforms.size());
     line("providerBaseXforms",
-         keyBytes(pose.providerBaseXforms.size()) +
-             pose.providerBaseXforms.size() * sizeof(GfMatrix4d),
-         pose.providerBaseXforms.size());
+         keyBytes(ReadFrame(pose).providerBaseXforms.size()) +
+             ReadFrame(pose).providerBaseXforms.size() * sizeof(GfMatrix4d),
+         ReadFrame(pose).providerBaseXforms.size());
 
-    size_t solverBytes = keyBytes(pose.solverFrames.size());
-    for (const auto &[path, frames] : pose.solverFrames) {
+    size_t solverBytes = keyBytes(ReadFrame(pose).solverFrames.size());
+    for (const auto &[path, frames] : ReadFrame(pose).solverFrames) {
         (void)path;
         solverBytes += VecBytes(frames);
     }
-    line("solverFrames", solverBytes, pose.solverFrames.size());
+    line("solverFrames", solverBytes, ReadFrame(pose).solverFrames.size());
 
-    size_t movedBytes = keyBytes(pose.movedProperties.size());
-    for (const auto &[path, value] : pose.movedProperties) {
+    size_t movedBytes = keyBytes(ReadFrame(pose).movedProperties.size());
+    for (const auto &[path, value] : ReadFrame(pose).movedProperties) {
         (void)path;
         movedBytes += VtValueBytes(value, &unknownTypes, &unknownNames);
     }
-    line("movedProperties", movedBytes, pose.movedProperties.size());
+    line("movedProperties", movedBytes, ReadFrame(pose).movedProperties.size());
 
-    size_t cpuBytes = keyBytes(pose.movedPropertiesCpu.size());
-    for (const auto &[path, value] : pose.movedPropertiesCpu) {
+    size_t cpuBytes = keyBytes(ReadFrame(pose).movedPropertiesCpu.size());
+    for (const auto &[path, value] : ReadFrame(pose).movedPropertiesCpu) {
         (void)path;
         cpuBytes += VtValueBytes(value, &unknownTypes, &unknownNames);
     }
-    line("movedPropertiesCpu", cpuBytes, pose.movedPropertiesCpu.size());
+    line("movedPropertiesCpu", cpuBytes,
+         ReadFrame(pose).movedPropertiesCpu.size());
 
-    size_t fieldBytes = keyBytes(pose.weightFields.size());
-    for (const auto &[path, field] : pose.weightFields) {
+    size_t fieldBytes = keyBytes(ReadFrame(pose).weightFields.size());
+    for (const auto &[path, field] : ReadFrame(pose).weightFields) {
         (void)path;
         fieldBytes += sizeof(SdfPath) + field.weights.size() * sizeof(float);
     }
-    line("weightFields", fieldBytes, pose.weightFields.size());
+    line("weightFields", fieldBytes, ReadFrame(pose).weightFields.size());
     line("weightFrames",
-         keyBytes(pose.weightFrames.size()) +
-             pose.weightFrames.size() * sizeof(GfMatrix4d),
-         pose.weightFrames.size());
+         keyBytes(ReadFrame(pose).weightFrames.size()) +
+             ReadFrame(pose).weightFrames.size() * sizeof(GfMatrix4d),
+         ReadFrame(pose).weightFrames.size());
 
     size_t diagBytes = 0;
     for (const std::string &d : pose.diagnostics) {
@@ -363,10 +368,9 @@ MeasureArenaBytes(const RigExecBakedProgramImpl &B, const char *rig)
     for (const RigExecBakedProgramImpl::Solver &solver : B.solvers) {
         solverBytes +=
             VecBytes(solver.outFrames) + VecBytes(solver.outPresent) +
-            VecBytes(solver.outPosition) +
-            VecBytes(solver.kernelWorkspace.fkElements) +
-            VecBytes(solver.controlReads) + VecBytes(solver.fallbackSlots) +
-            VecBytes(solver.ribbonPoints) + VecBytes(solver.lastRibbonPoints);
+            VecBytes(solver.outPosition) + VecBytes(solver.controlReads) +
+            VecBytes(solver.fallbackSlots) + VecBytes(solver.ribbonPoints) +
+            VecBytes(solver.lastRibbonPoints);
         // The rest description is rebuilt per frame only for a solver whose
         // rests can move within the compiled rig; otherwise it is compiled rig state.
         if (solver.restsVary || solver.hasLiveRest) {

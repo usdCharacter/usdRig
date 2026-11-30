@@ -4,8 +4,8 @@
 #include "rigExecBake/computedCapture.h"
 #include "rigExecBake/pathTable.h"
 #include "rigExecBake/staticCapture.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/rigEvaluator.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/api/rigEvaluator.h"
 #include "rigExecScene/providerRecordExport.h"
 
 #include <algorithm>
@@ -26,30 +26,10 @@ namespace {
     static_assert(uint8_t(RigExecBakedStepKind::name) ==                       \
                       uint8_t(RigExecWireStepKind::name),                      \
                   "wire step order drifted")
-_RIGEXEC_BAKE_PIN_STEP(ComposeSubtree);
-_RIGEXEC_BAKE_PIN_STEP(Solve);
-_RIGEXEC_BAKE_PIN_STEP(SolverCommit);
-_RIGEXEC_BAKE_PIN_STEP(Constraint);
-_RIGEXEC_BAKE_PIN_STEP(CommitDelta);
-_RIGEXEC_BAKE_PIN_STEP(PropagateChunk);
-_RIGEXEC_BAKE_PIN_STEP(CommitApply);
-_RIGEXEC_BAKE_PIN_STEP(ProviderMatrix);
-_RIGEXEC_BAKE_PIN_STEP(SnapshotFinals);
-_RIGEXEC_BAKE_PIN_STEP(PoseInterpolator);
-_RIGEXEC_BAKE_PIN_STEP(VolumePlacements);
-_RIGEXEC_BAKE_PIN_STEP(WeightPacket);
-_RIGEXEC_BAKE_PIN_STEP(InfluenceFold);
-_RIGEXEC_BAKE_PIN_STEP(RevisionStatic);
-_RIGEXEC_BAKE_PIN_STEP(RevisionChunk);
-_RIGEXEC_BAKE_PIN_STEP(RevisionFuse);
-_RIGEXEC_BAKE_PIN_STEP(ChainStatus);
-_RIGEXEC_BAKE_PIN_STEP(Derived);
-_RIGEXEC_BAKE_PIN_STEP(FrameMatrix);
-_RIGEXEC_BAKE_PIN_STEP(PropertyRevision);
-_RIGEXEC_BAKE_PIN_STEP(RestCompose);
-_RIGEXEC_BAKE_PIN_STEP(LadderCompose);
-_RIGEXEC_BAKE_PIN_STEP(SkinTopology);
-_RIGEXEC_BAKE_PIN_STEP(ProviderRefresh);
+_RIGEXEC_BAKE_PIN_STEP(OpNode);
+_RIGEXEC_BAKE_PIN_STEP(OpChainHead);
+_RIGEXEC_BAKE_PIN_STEP(OpChainRange);
+_RIGEXEC_BAKE_PIN_STEP(OpChainTail);
 #undef _RIGEXEC_BAKE_PIN_STEP
 
 #define _RIGEXEC_BAKE_PIN_DOMAIN(name)                                         \
@@ -66,8 +46,6 @@ _RIGEXEC_BAKE_PIN_DOMAIN(Aggregate);
 _RIGEXEC_BAKE_PIN_DOMAIN(SolverPoints);
 _RIGEXEC_BAKE_PIN_DOMAIN(Candidates);
 _RIGEXEC_BAKE_PIN_DOMAIN(CommitTable);
-_RIGEXEC_BAKE_PIN_DOMAIN(CommitDelta);
-_RIGEXEC_BAKE_PIN_DOMAIN(CommitStaging);
 _RIGEXEC_BAKE_PIN_DOMAIN(ConstraintDelta);
 _RIGEXEC_BAKE_PIN_DOMAIN(PropertyResult);
 _RIGEXEC_BAKE_PIN_DOMAIN(ChainBase);
@@ -81,15 +59,15 @@ _RIGEXEC_BAKE_PIN_DOMAIN(DerivedOut);
 _RIGEXEC_BAKE_PIN_DOMAIN(WeightPacket);
 _RIGEXEC_BAKE_PIN_DOMAIN(WeightFrames);
 _RIGEXEC_BAKE_PIN_DOMAIN(PoseWeight);
-_RIGEXEC_BAKE_PIN_DOMAIN(Snapshots);
 _RIGEXEC_BAKE_PIN_DOMAIN(FrameMatrix);
 _RIGEXEC_BAKE_PIN_DOMAIN(Rest);
 _RIGEXEC_BAKE_PIN_DOMAIN(Ladder);
-_RIGEXEC_BAKE_PIN_DOMAIN(SkinTopology);
+_RIGEXEC_BAKE_PIN_DOMAIN(OpValue);
+_RIGEXEC_BAKE_PIN_DOMAIN(OpGroupValue);
 #undef _RIGEXEC_BAKE_PIN_DOMAIN
 // The program's last enumerators are the wire's: a program kind or domain
 // appended without its wire value fails the build here.
-static_assert(uint8_t(RigExecBakedStepKind::ProviderRefresh) ==
+static_assert(uint8_t(RigExecBakedStepKind::OpChainTail) ==
                   uint8_t(RigExecWireStepKind::MAX),
               "the wire step kinds end before the program's");
 static_assert(RigExecBakedSlotDomainCount ==
@@ -156,28 +134,6 @@ static_assert(uint8_t(RigExecScaleBlend::Log) == 0 &&
 static_assert(uint8_t(RigExecSingleChainIkMode::RotatePlane) == 0 &&
                   uint8_t(RigExecSingleChainIkMode::SingleChain) == 1,
               "wire IK-mode order drifted");
-static_assert(uint8_t(RigExecSplineIkRestLength::Curve) == 0 &&
-                  uint8_t(RigExecSplineIkRestLength::Chain) == 1,
-              "wire spline rest-length order drifted");
-static_assert(uint8_t(RigExecRbfKernel::Gaussian) == 0 &&
-                  uint8_t(RigExecRbfKernel::Linear) == 1 &&
-                  uint8_t(RigExecRbfKernel::Exponential) == 2 &&
-                  uint8_t(RigExecRbfKernel::Cubic) == 3 &&
-                  uint8_t(RigExecRbfKernel::Quintic) == 4,
-              "wire RBF kernel order drifted");
-static_assert(uint8_t(RigExecRbfSolverType::Interpolative) ==
-                      uint8_t(fb::RbfSolverType::Interpolative) &&
-                  uint8_t(RigExecRbfDistanceMethod::TwistAngle) ==
-                      uint8_t(fb::RbfDistanceMethod::TwistAngle) &&
-                  uint8_t(RigExecRbfWeightFunction::Quintic) ==
-                      uint8_t(fb::RbfWeightFunction::Quintic) &&
-                  uint8_t(RigExecRbfNormalizeMethod::Always) ==
-                      uint8_t(fb::RbfNormalizeMethod::Always),
-              "wire RBF method order drifted");
-static_assert(uint8_t(RigExecRbfPoseType::Whole) == 0 &&
-                  uint8_t(RigExecRbfPoseType::Swing) == 1 &&
-                  uint8_t(RigExecRbfPoseType::Twist) == 2,
-              "wire RBF pose-type order drifted");
 
 RigExecWireVec3f
 _ToVec3f(const GfVec3f &v)
@@ -341,9 +297,6 @@ private:
     void _Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
                    size_t chain, size_t index, bool derived,
                    fb::RigExecWireRevision *out);
-    std::unique_ptr<fb::RigExecWireSkinTopology>
-    _Topology(const RigExecSkinTopology &topology,
-              const RigExecBakedProgramImpl::GeomRevision &revision);
     void _Inputs(fb::RigExecWireFile *file);
 
     const RigExecBakedProgramImpl &_program;
@@ -362,8 +315,6 @@ private:
     std::map<std::tuple<uint32_t, uint32_t, bool, uint32_t, uint32_t>,
              const fb::RigExecWireInput *>
         _blendPoints;
-    std::map<std::pair<uint32_t, uint32_t>, const RigExecBakeLayoutSlots *>
-        _layoutSlots;
 };
 
 bool
@@ -402,13 +353,6 @@ _FileFill::_Index()
         if (!_blendPoints.emplace(key, &entry.read).second) {
             return _Fail("the inputs hold two points reads for one blend "
                          "sample");
-        }
-    }
-    for (const RigExecBakeLayoutSlots &entry : _inputs.layoutSlots) {
-        if (!_layoutSlots
-                 .emplace(std::make_pair(entry.chain, entry.revision), &entry)
-                 .second) {
-            return _Fail("the inputs hold two layouts for one revision");
         }
     }
     if (_inputs.chainBaseSlots.size() != _program.chains.size()) {
@@ -593,7 +537,6 @@ _FileFill::_Steps(std::vector<fb::RigExecWireStep> *steps)
         out.writes = _FbRanges(step.writes);
         out.preds = _ToI32s(step.preds);
         out.succs = _ToI32s(step.succs);
-        out.isSource = step.isSource;
         out.isHead = step.isHead;
         const size_t index = steps->size();
         if (index < _inputs.headInputSlots.size())
@@ -604,7 +547,6 @@ _FileFill::_Steps(std::vector<fb::RigExecWireStep> *steps)
         out.headAlwaysRuns = step.alwaysRuns;
         for (const auto &[version, record] : step.shadowedReads)
             out.shadowedReads.emplace_back(int32_t(version), int32_t(record));
-        out.externalReads = step.externalReads;
         out.varyingInputs = step.varyingInputs;
         out.overrideInputs = _ToI32s(step.overrideInputs);
         out.cluster = int32_t(step.cluster);
@@ -639,8 +581,6 @@ void
 _FileFill::_Cones(fb::RigExecWireCones *cones)
 {
     const uint32_t clusters = uint32_t(_program.clustering.clusters.size());
-    cones->always = std::make_unique<fb::RigExecWireClusterSet>(
-        _FbClusterSet(_program.cones.always, clusters));
     cones->poseClusters = std::make_unique<fb::RigExecWireClusterSet>(
         _FbClusterSet(_program.cones.poseClusters, clusters));
     cones->avarCluster = _ToI32s(_program.cones.avarCluster);
@@ -679,17 +619,10 @@ _FileFill::_Solver(size_t index, fb::RigExecWireSolver *out)
     }
     out->restsVary = solver.restsVary;
     out->restOverrides = _ToI32s(solver.restOverrides);
-    out->splineRestWeights = solver.splineRestWeights;
-    out->splineRestMode = uint8_t(solver.splineRestMode);
     out->degenerate = solver.degenerate;
     out->controls = _ToI32s(solver.controls);
     out->parentRelative = solver.parentRelative;
-    out->controlRests.reserve(solver.controlRests.size());
-    for (const std::array<GfVec3d, 4> &set : solver.controlRests) {
-        out->controlRests.push_back(_ToLandmarks(set));
-    }
     out->start = int32_t(solver.start);
-    out->startRest = _ToLandmarks(solver.startRest);
     out->startRead = solver.startRead;
     out->root = int32_t(solver.root);
     out->mid = int32_t(solver.mid);
@@ -699,11 +632,6 @@ _FileFill::_Solver(size_t index, fb::RigExecWireSolver *out)
     for (size_t k = 0; k < 3; ++k) {
         out->ikRests.push_back(_ToLandmarks(solver.ikRests[k]));
     }
-    out->ikParams.upperLength = solver.ikParams.upperLength;
-    out->ikParams.lowerLength = solver.ikParams.lowerLength;
-    out->ikParams.stretch = solver.ikParams.stretch;
-    out->ikParams.softness = solver.ikParams.softness;
-    out->ikParams.preferredBendRadians = solver.ikParams.preferredBendRadians;
     // The registered fields, numbered as the collection numbers them.
     out->bend = read(0);
     out->upperOffset = read(1);
@@ -728,10 +656,7 @@ _FileFill::_Solver(size_t index, fb::RigExecWireSolver *out)
     out->softDistancePolicy = solver.ikParams.softDistancePolicy;
     out->ikScaleSegments = solver.ikParams.scaleSegments;
     out->scaleCalibration = solver.ikParams.limb.scaleCalibration;
-    out->upperLengthBase = solver.upperLengthBase;
-    out->lowerLengthBase = solver.lowerLengthBase;
     out->spaceSlot = int32_t(solver.spaceSlot);
-    out->spaceRest = _ToLandmarks(solver.spaceRest);
     out->spaceRead = uint32_t(std::max(solver.spaceRead, 0));
     out->inA = int32_t(solver.inA);
     out->inB = int32_t(solver.inB);
@@ -746,21 +671,6 @@ _FileFill::_Solver(size_t index, fb::RigExecWireSolver *out)
     }
     out->scaleMode = uint8_t(solver.scaleMode);
     out->blendRotationRejected = solver.blendRotationRejected;
-    auto rest = std::make_unique<fb::RigExecWireSplineIkRest>();
-    for (size_t i = 0; i < 4; ++i) {
-        rest->cvs[i] = _ToVec3d(solver.splineRest.cvs[i]);
-    }
-    rest->rootControl = _ToFrame(solver.splineRest.rootControl);
-    rest->midControl = _ToFrame(solver.splineRest.midControl);
-    rest->endControl = _ToFrame(solver.splineRest.endControl);
-    rest->joints.reserve(solver.splineRest.joints.size());
-    for (const RigExecPointFrame &joint : solver.splineRest.joints) {
-        rest->joints.push_back(_ToFrame(joint));
-    }
-    rest->segmentLengths = solver.splineRest.segmentLengths;
-    rest->restArcLength = solver.splineRest.restArcLength;
-    rest->volumeWeights = solver.splineRest.volumeWeights;
-    out->splineRest = std::move(rest);
     out->splineParams.preserveVolume = solver.splineParams.preserveVolume;
     out->splineParams.midFollowWeight = solver.splineParams.midFollowWeight;
     out->splineParams.roll = solver.splineParams.roll;
@@ -773,14 +683,8 @@ _FileFill::_Solver(size_t index, fb::RigExecWireSolver *out)
     }
     out->splineCount = uint64_t(solver.splineCount);
     out->splineParamsVary = solver.splineParamsVary;
-    out->twistStartRest = _ToLandmarks(solver.twistStartRest);
-    out->twistEndRest = _ToLandmarks(solver.twistEndRest);
-    out->twistWeights = solver.twistWeights;
     out->ribbonPointsPath = _Path(solver.ribbonPointsPath);
-    out->ribbonRestPoints.reserve(solver.ribbonRestPoints.size());
-    for (const GfVec3f &p : solver.ribbonRestPoints) {
-        out->ribbonRestPoints.push_back(_ToVec3f(p));
-    }
+    out->ribbonPointsRead = int32_t(solver.ribbonPointsRead);
     // The constant; the static capture puts a varying driver's run points
     // here instead.
     out->ribbonConstantPoints.reserve(solver.ribbonConstantPoints.size());
@@ -925,8 +829,6 @@ _FileFill::_Constraint(size_t index, fb::RigExecWireConstraint *out)
     out->twistDegrees = read(20);
     out->stretch = read(21);
     out->order = uint8_t(constraint.order);
-    out->aimAxisFallback = _ToVec3d(constraint.aimAxisFallback);
-    out->aimVectorAuthored = constraint.aimVectorAuthored;
     out->preserveInputUp = constraint.preserveInputUp;
     out->worldUpType = _Tok(constraint.worldUpType);
     out->sceneUp = _ToVec3d(constraint.sceneUp);
@@ -943,7 +845,10 @@ _FileFill::_Constraint(size_t index, fb::RigExecWireConstraint *out)
         (constraint.worldUpRotationOnly
              ? RigExecWireConstraintWorldUpRotationOnly
              : 0) |
-        (constraint.radialBlend ? RigExecWireConstraintRadialBlend : 0));
+        (constraint.radialBlend ? RigExecWireConstraintRadialBlend : 0) |
+        (constraint.singleChainIk && constraint.preserveJointOrientation
+             ? RigExecWireConstraintPreserveJointOrientation
+             : 0));
     out->singleChainIk = constraint.singleChainIk;
     out->ikMode = uint8_t(constraint.ikMode);
     out->poleModeObject = constraint.poleModeObject;
@@ -1050,112 +955,23 @@ _FileFill::_Pose(fb::RigExecWireDomainPose *pose)
         out.weightEnd = int32_t(interp.weightEnd);
         out.poseSlots = _ToI32s(interp.poseSlots);
         out.disabledSlots = _ToI32s(interp.disabledSlots);
-        const RigExecRbfSolver &solver = interp.solver;
-        auto rbf = std::make_unique<fb::RigExecWireRbf>();
-        rbf->poses.reserve(solver.GetPoses().size());
-        for (const GfVec3d &p : solver.GetPoses()) {
-            rbf->poses.push_back(_ToVec3d(p));
-        }
-        rbf->translations.reserve(solver.GetTranslations().size());
-        for (const GfVec3d &t : solver.GetTranslations()) {
-            rbf->translations.push_back(_ToVec3d(t));
-        }
-        rbf->poseTypes.reserve(solver.GetPoseTypes().size());
-        for (RigExecRbfPoseType type : solver.GetPoseTypes()) {
-            rbf->poseTypes.push_back(uint8_t(type));
-        }
-        rbf->twistAxis = _ToVec3d(solver.GetTwistAxis());
-        rbf->kernel = uint8_t(solver.GetKernel());
-        rbf->radius = solver.GetRadius();
-        rbf->translationRadius = solver.GetTranslationRadius();
-        rbf->radii = solver.GetRadii();
-        rbf->translationRadii = solver.GetTranslationRadii();
-        rbf->regularization = solver.GetRegularization();
-        rbf->normalize = solver.GetNormalize();
-        rbf->enableRotation = solver.GetEnableRotation();
-        rbf->enableTranslation = solver.GetEnableTranslation();
-        rbf->regularizedSingular = solver.GetRegularizedSingular();
-        rbf->weights.resize(solver.GetWeights().size());
-        for (size_t k = 0; k < solver.GetWeights().size(); ++k) {
-            rbf->weights[k].v = solver.GetWeights()[k];
-        }
-        out.solver = std::move(rbf);
         out.enableTranslation = interp.enableTranslation;
         for (size_t k = 0; k < interp.valueInputs.size(); ++k) {
             out.valueInputs.push_back(
                 _RegisteredValue(_Family::Interpolator, i, 1 + k));
         }
-        if (interp.rigLogicSolve) {
-            const RigExecRbfMethodTable &table = interp.method;
-            auto method = std::make_unique<fb::RigExecWireRbfMethod>();
-            method->solverType = uint8_t(table.solverType);
-            method->distanceMethod = uint8_t(table.distanceMethod);
-            method->weightFunction = uint8_t(table.weightFunction);
-            method->normalizeMethod = uint8_t(table.normalizeMethod);
-            method->twistAxis = uint8_t(table.twistAxis);
-            method->rawCount = uint32_t(table.rawCount);
-            method->targetCount = uint32_t(table.targetCount);
-            method->radius = table.radius;
-            method->weightThreshold = table.weightThreshold;
-            method->targets = table.targets;
-            method->distanceTargets = table.distanceTargets;
-            method->targetScales = table.targetScales;
-            method->coefficients = table.coefficients;
-            out.method = std::move(method);
+        out.solve = interp.mapsSolve && interp.maps    ? 3
+                    : interp.mlSolve && interp.network ? 2
+                    : interp.rigLogicSolve             ? 1
+                                                       : 0;
+        if (out.solve == 1 || out.solve == 2) {
             out.extraDriverSlots = _ToI32s(interp.extraDriverSlots);
             out.extraParentSlots = _ToI32s(interp.extraParentSlots);
         }
-        if (interp.mlSolve && interp.network) {
-            const RigExecMlNetwork &net = *interp.network;
-            auto network = std::make_unique<fb::RigExecWireMlNetwork>();
-            network->inputCount = uint32_t(net.inputCount);
-            for (const RigExecMlLayer &layer : net.layers) {
-                network->layerSizes.push_back(int32_t(layer.outputCount));
-                network->layerActivations.push_back(uint8_t(layer.activation));
-                network->layerAlphas.push_back(layer.alpha);
-            }
-            const size_t biasBegin =
-                net.layers.empty() ? 0 : net.layers.front().biasOffset;
-            network->weights.assign(net.parameters.begin(),
-                                    net.parameters.begin() + biasBegin);
-            network->biases.assign(net.parameters.begin() + biasBegin,
-                                   net.parameters.end());
-            network->inputMean = net.inputMean;
-            network->inputScale = net.inputScale;
-            network->outputDefaults = net.defaults;
-            out.network = std::move(network);
-            out.extraDriverSlots = _ToI32s(interp.extraDriverSlots);
-            out.extraParentSlots = _ToI32s(interp.extraParentSlots);
+        if (out.solve == 2)
             out.mask = _Registered(_Family::Interpolator, i,
                                    1 + interp.valueInputs.size());
-        }
-        if (interp.mapsSolve && interp.maps) {
-            const RigExecAnimatedMapsTable &table = *interp.maps;
-            auto maps = std::make_unique<fb::RigExecWireAnimatedMaps>();
-            maps->inputCount = uint32_t(table.inputCount);
-            for (const RigExecConditionalRow &row : table.rows) {
-                maps->rowInputs.push_back(int32_t(row.input));
-                maps->rowFrom.push_back(row.from);
-                maps->rowTo.push_back(row.to);
-                maps->rowSlope.push_back(row.slope);
-                maps->rowCut.push_back(row.cut);
-            }
-            for (size_t begin : table.mapBegin) {
-                maps->mapBegin.push_back(uint32_t(begin));
-            }
-            // One byte per map only when some map is unclamped
-            // (rigExec:clampOutput false), so an all-clamped node writes
-            // the bytes it wrote before the field existed.
-            bool anyUnclamped = false;
-            for (size_t m = 0; m < table.MapCount(); ++m) {
-                anyUnclamped = anyUnclamped || !table.Clamps(m);
-            }
-            if (anyUnclamped) {
-                for (size_t m = 0; m < table.MapCount(); ++m) {
-                    maps->mapUnclamped.push_back(table.Clamps(m) ? 0 : 1);
-                }
-            }
-            out.maps = std::move(maps);
+        if (out.solve == 3) {
             out.primvarSlots = _ToI32s(interp.primvarSlots);
             out.primvarSources = _ToI32s(interp.primvarSources);
         }
@@ -1229,8 +1045,6 @@ _FileFill::_Pose(fb::RigExecWireDomainPose *pose)
                                        int32_t(pair.second));
         }
         out.closestPos = _ToI32s(commit.closestPos);
-        out.split = commit.split;
-        out.stagingBase = int32_t(commit.stagingBase);
         out.sources.reserve(commit.sources.size());
         for (const RigExecConstraintSource &source : commit.sources) {
             RigExecWireConstraintSource wire;
@@ -1446,33 +1260,14 @@ _FileFill::_Pose(fb::RigExecWireDomainPose *pose)
     }
 }
 
-std::unique_ptr<fb::RigExecWireSkinTopology>
-_FileFill::_Topology(const RigExecSkinTopology &topology,
-                     const RigExecBakedProgramImpl::GeomRevision &revision)
-{
-    auto out = std::make_unique<fb::RigExecWireSkinTopology>();
-    std::string why;
-    // A layout the sparse form cannot hold is stored raw, so playback reads
-    // the arrays the evaluators read.
-    if (!RigExecFormatTopology(
-            topology.indices, topology.weights, int32_t(topology.elementSize),
-            uint64_t(topology.pointCount), uint64_t(topology.influenceCount),
-            topology.validated, out.get(), &why)) {
-        _Fail("skin mover " + revision.moverPath.GetString() +
-              ": its joint layout cannot be written (" + why + ")");
-        return nullptr;
-    }
-    return out;
-}
-
 void
 _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
                      size_t chain, size_t index, bool derived,
                      fb::RigExecWireRevision *out)
 {
-    const auto fillSites = [&](bool layout, auto *destination) {
-        const auto found = _inputs.leafSites.find(
-            {uint32_t(chain), uint32_t(index), derived, layout});
+    const auto fillSites = [&](auto *destination) {
+        const auto found =
+            _inputs.leafSites.find({uint32_t(chain), uint32_t(index), derived});
         if (found == _inputs.leafSites.end())
             return;
         *destination = found->second.reads;
@@ -1506,8 +1301,7 @@ _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
                 row.bodyWalk->constant = row.read->constant;
         }
     };
-    fillSites(false, &out->leafSites);
-    fillSites(true, &out->layoutLeafSites);
+    fillSites(&out->leafSites);
     out->moverPath = _Path(revision.moverPath);
     out->target = _Path(revision.target);
     out->moverPrim =
@@ -1644,19 +1438,6 @@ _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
     out->constraintDelta = int32_t(revision.constraintDelta);
     out->driverFramesSolver = int32_t(revision.driverFramesSolver);
     out->finalPhase = revision.finalPhase;
-    out->skinTopologyFixed = revision.skinTopologyFixed;
-    if (!derived) {
-        const auto layout =
-            _layoutSlots.find(std::make_pair(uint32_t(chain), uint32_t(index)));
-        if (layout != _layoutSlots.end()) {
-            out->jointIndicesSlot = int32_t(layout->second->indices);
-            out->jointWeightsSlot = int32_t(layout->second->weights);
-        }
-    }
-    out->packetInfluences.reserve(revision.packetInfluences.size());
-    for (const GfMatrix4d &m : revision.packetInfluences) {
-        out->packetInfluences.push_back(_ToMatrix(m));
-    }
     out->chunks.resize(revision.chunks.size());
     for (size_t k = 0; k < revision.chunks.size(); ++k) {
         const RigExecBakedProgramImpl::GeomChunk &chunk = revision.chunks[k];
@@ -1665,43 +1446,13 @@ _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
         out->chunks[k].key.assign(chunk.key.begin(), chunk.key.end());
     }
     out->chunkBase = int32_t(revision.chunkBase);
-    // The partition is stored once when it is the topology itself (the
-    // same shared layout, not an equal one).
-    out->partitionSameAsTopology =
-        revision.partitionTopology &&
-        revision.partitionTopology == revision.topology;
-    if (revision.partitionTopology && !out->partitionSameAsTopology) {
-        out->partitionTopology =
-            _Topology(*revision.partitionTopology, revision);
-    }
-    out->partitionElementSize = int32_t(revision.partitionElementSize);
-    out->partitionIndexCount = uint64_t(revision.partitionIndexCount);
-    out->partitionPointCount = uint64_t(revision.partitionPointCount);
-    // A Range skin is unchunked in the file, its chunks the chain's groups
-    // with their influence keys (RigExecFormatIsKeyedRevision).
-    out->chunked =
-        revision.chunked && revision.role != RigExecBakedRevisionRole::Range;
-    out->partitionCandidates = uint64_t(revision.partitionCandidates);
-    out->partitionProducerMin = int32_t(revision.partitionProducerMin);
-    out->partitionProducerMax = int32_t(revision.partitionProducerMax);
-    out->partitionDistinctReads = uint64_t(revision.partitionDistinctReads);
-    for (const auto &set : revision.partitionProducerSets) {
-        fb::RigExecWirePartitionProducerSet row;
-        for (const auto &value : set)
-            row.values.emplace_back(fb::SlotDomain(value.first),
-                                    uint32_t(value.second),
-                                    uint32_t(value.second) + 1);
-        out->partitionProducerSets.push_back(std::move(row));
-    }
+    out->rangeRole = !derived;
+    out->wholeRole = revision.opWhole;
     out->weightObject = int32_t(revision.weightObject);
     out->weightOperationDomain = revision.weightOperationDomain;
     out->weightFieldTarget = _Path(revision.weightFieldTarget);
     out->weightCurrentPhase = revision.weightCurrentPhase;
     out->weightField = revision.weightField;
-    if (revision.topology) {
-        out->topology = _Topology(*revision.topology, revision);
-    }
-    out->topologyResolved = revision.topologyResolved;
     // The phase tables, in the program's order: frame records the fold
     // reads (an AtPrim transform phase only), and one point binding per
     // binding.phases entry.
@@ -1721,8 +1472,6 @@ _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
     for (const RigExecBakedPointsBinding &binding : revision.pointBindings) {
         out->pointBindings.push_back(_PointsBinding(binding));
     }
-    // RevisionStatic reads a main revision's inputs:defaultWeight; a
-    // derived one weighs 1 and holds none.
     if (!derived) {
         const auto read = _defaultWeightReads.find(
             std::make_pair(uint32_t(chain), uint32_t(index)));
@@ -1779,7 +1528,7 @@ _FileFill::_Geometry(fb::RigExecWireDomainGeometry *geometry)
     geometry->chainChunkBegin = _ToI32s(program.chainChunkBegin);
     geometry->chainChunkEnd = _ToI32s(program.chainChunkEnd);
     // The step-backed objects in the program's order, then the envelope-
-    // only ones, each with its reads and oracle facts as collected.
+    // only ones, each with its reads and field facts as collected.
     geometry->weightObjects = _inputs.weightObjects;
     geometry->weightFields = _inputs.weightFields;
     for (size_t f = 0; f < geometry->weightFields.size(); ++f) {

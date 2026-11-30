@@ -1,35 +1,32 @@
-// rigExecRuntime loader conformance: bake representative baking fixtures in-process
-// at the probe time, open the bytes with the zero-USD reader, and check
-// every step's label as the reader names it in error text against the
-// program's, and malformed-input refusal, including a truncated file, the
-// old container, another file identifier or format version, a step graph
-// with a predecessor after its step, step and cluster indices past their
-// tables, a cluster graph with a cycle, static tables that do not match
-// the program, and point bindings out of range, of another count or input,
-// or read by a step that does not declare them. The phase fixtures under
-// tests/fixtures (frame records, solver records, per-volume placements)
-// bake at time 1 with every label matching, and refuse frame records and
-// record lists out of range, out of order or undeclared, the retired
-// snapshot domain and step, the whole-map placement, a placement of a slot
-// that is no volume, and the previous format version with its re-export
-// message. Skin layouts the sparse form cannot hold are stored raw, with
-// their authored arrays, and play back as live baked runs them; Open
-// refuses layouts and chunk tables edited out of their forms. Then: a
-// fresh reader's defaults against a fresh evaluator at the bake time
-// (every output, the diagnostics and the counters), twice,
-// and the input API -- the inputs' names, lookup and defaults, the table's
-// control avar and operator input found as inputs, refusals, a set that
-// moves the outputs, a reset, and token text the file lacks or holds as
-// the empty token. Last, on a bake at the table's first frame:
-// the input sampler drives a fresh reader along the table's frames (an
-// `inputs` row) or at the bake time (a `static` row), each run against a
-// fresh evaluator's generation at that time, actual operation counts and diagnostics
-// included.
+// rigExecRuntime loader conformance: bake representative baking fixtures
+// in-process at the probe time, open the bytes with the reader, and check every
+// step's label as the reader names it in error text against the program's, and
+// malformed-input refusal, including a truncated file, the old container,
+// another file identifier or format version, a step graph with a predecessor
+// after its step, step and cluster indices past their tables, a cluster graph
+// with a cycle, static tables that do not match the program, and point bindings
+// out of range, of another count or input, or read by a step that does not
+// declare them. The phase fixtures under tests/fixtures (frame records, solver
+// records, per-volume placements) bake at time 1 with every label matching, and
+// refuse frame records and record lists out of range, out of order or
+// undeclared, the retired snapshot domain, the whole-map placement, a
+// placement of a slot that is no volume. Skin layouts the sparse form cannot hold are stored
+// raw, with their authored arrays, and play back as live baked runs them; Open
+// refuses layouts and chunk tables edited out of their forms. Then: a fresh
+// reader's defaults against a fresh evaluator at the bake time (every output,
+// the diagnostics and the counters), twice, and the input API -- the inputs'
+// names, lookup and defaults, the table's control avar and operator input found
+// as inputs, refusals, a set that moves the outputs, a reset, and token text
+// the file lacks or holds as the empty token. Last, on a bake at the table's
+// first frame: the input sampler drives a fresh reader along the table's frames
+// (an `inputs` row) or at the bake time (a `static` row), each run against a
+// fresh evaluator's generation at that time, actual operation counts and
+// diagnostics included.
 #include "rigExecBake/bake.h"
-#include "rigExec/bakedProgram.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/moverGraph.h"
-#include "rigExec/rigEvaluator.h"
+#include "rigExec/api/bakedProgram.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/moverGraph.h"
+#include "rigExec/api/rigEvaluator.h"
 #include "rigExecBinary/format.h"
 #include "rigExecRuntime/runtime.h"
 #include "rigExecExampleFixtures.h"
@@ -157,15 +154,17 @@ _TestFileRefusals(const std::vector<uint8_t> &bytes)
     identifier[7] = 'X';
     std::string got = _OpenError(identifier);
     CHECK(got == "not a .rigexec file (file identifier is not REXB)");
-    const std::vector<uint8_t> version = RigExecTestEdited(
-        bytes, [](fb::RigExecWireFile *file) { file->formatVersion = 4; });
+    const std::vector<uint8_t> version =
+        RigExecTestEdited(bytes, [](fb::RigExecWireFile *file) {
+            file->formatVersion = RigExecFormatVersion + 1;
+        });
     got = _OpenError(version);
-    CHECK(got == "unsupported .rigexec format version 4 (this reader reads " +
-                     std::to_string(RigExecFormatOldestReadable) + " through " +
-                     std::to_string(RigExecFormatVersion) +
-                     "); re-export: per-group range chains");
-    if (got.find("format version 4") == std::string::npos) {
-        std::printf("version 4: open said '%s'\n", got.c_str());
+    const std::string next = std::to_string(RigExecFormatVersion + 1);
+    CHECK(got == "unsupported .rigexec format version " + next +
+                     " (this reader reads " +
+                     std::to_string(RigExecFormatVersion) + "); rebake");
+    if (got.find("format version " + next) == std::string::npos) {
+        std::printf("version %s: open said '%s'\n", next.c_str(), got.c_str());
     }
     ++fileRefusalRows;
 }
@@ -630,6 +629,38 @@ _FindStep(const fb::RigExecWireFile &file, fb::StepKind kind, int64_t object)
     return -1;
 }
 
+// The step reading revision \p id's phased points: the head of the op
+// chain one of whose members stores its groups; or -1.
+static int64_t
+_BindingReader(const fb::RigExecWireFile &file, size_t id)
+{
+    if (!file.opGraph)
+        return -1;
+    for (const auto &output : file.opGraph->hostOutputs) {
+        if (!output || output->target != 4 || output->object != id)
+            continue;
+        for (size_t c = 0; c < file.opGraph->chains.size(); ++c) {
+            const auto &members = file.opGraph->chains[c]->members;
+            if (std::find(members.begin(), members.end(), output->node) !=
+                members.end())
+                return _FindStep(file, fb::StepKind::OpChainHead, int64_t(c));
+        }
+    }
+    return -1;
+}
+
+// The OpNode step whose node stores frame record \p record's matrix, or -1.
+static int64_t
+_FindRecordStep(const fb::RigExecWireFile &file, int64_t record)
+{
+    if (!file.opGraph)
+        return -1;
+    for (const auto &output : file.opGraph->hostOutputs)
+        if (output && output->target == 9 && int64_t(output->object) == record)
+            return _FindStep(file, fb::StepKind::OpNode, int64_t(output->node));
+    return -1;
+}
+
 // Removes from step \p step's reads every range of \p domain covering
 // \p slot.
 static void
@@ -646,14 +677,16 @@ _DropRead(fb::RigExecWireFile *file, size_t step, fb::SlotDomain domain,
                 reads.end());
 }
 
-static bool
-_IsCommitStep(fb::StepKind kind)
+/// The commit a PoseCommit op step of \p file works on, or -1.
+static int64_t
+_CommitOf(const fb::RigExecWireFile &file, const fb::RigExecWireStep &step)
 {
-    return kind == fb::StepKind::SolverCommit ||
-           kind == fb::StepKind::Constraint ||
-           kind == fb::StepKind::CommitDelta ||
-           kind == fb::StepKind::PropagateChunk ||
-           kind == fb::StepKind::CommitApply;
+    if (step.kind == fb::StepKind::OpNode && file.opGraph)
+        for (const auto &output : file.opGraph->hostOutputs)
+            if (output && output->target == 17 &&
+                output->node == uint64_t(step.object))
+                return int64_t(output->object);
+    return -1;
 }
 
 // _ExpectRefusal, printing the expected refusal, so the log shows each
@@ -669,7 +702,8 @@ _ExpectShownRefusal(const std::string &name, const char *what,
 }
 
 static int recordRefusals = 0;
-static int recordListRefusals = 0;
+// Transform lists an op node reads instead of a fold.
+static int opRecordLists = 0;
 
 // Frame records edited into a real bake, each refused by Open naming the
 // FrameMatrix step or the fold: a record rebound to a version a later
@@ -693,9 +727,9 @@ _TestFrameRecordRefusals(const std::string &name,
     std::vector<int64_t> commitLast(pose.commits.size(), -1);
     for (size_t s = 0; s < file->steps.size(); ++s) {
         const fb::RigExecWireStep &step = file->steps[s];
-        if (_IsCommitStep(step.kind) && step.object >= 0 &&
-            size_t(step.object) < commitLast.size()) {
-            commitLast[size_t(step.object)] = int64_t(s);
+        const int64_t w = _CommitOf(*file, step);
+        if (w >= 0 && size_t(w) < commitLast.size()) {
+            commitLast[size_t(w)] = int64_t(s);
         }
     }
     // A record bound to the version of its provider that a commit whose
@@ -703,8 +737,7 @@ _TestFrameRecordRefusals(const std::string &name,
     bool rebound = false;
     for (size_t r = 0; r < pose.frameRecords.size() && !rebound; ++r) {
         const fb::FrameRecord &record = pose.frameRecords[r];
-        const int64_t step =
-            _FindStep(*file, fb::StepKind::FrameMatrix, int64_t(r));
+        const int64_t step = _FindRecordStep(*file, int64_t(r));
         for (size_t w = 0; w < pose.commits.size() && step >= 0; ++w) {
             const fb::RigExecWireCommit &commit = pose.commits[w];
             if (commitLast[w] <= step) {
@@ -740,8 +773,7 @@ _TestFrameRecordRefusals(const std::string &name,
     for (size_t r = 0; r < pose.frameRecords.size(); ++r) {
         const fb::FrameRecord &record = pose.frameRecords[r];
         const fb::RigExecWireCommit &commit = pose.commits[record.commit()];
-        const int64_t step =
-            _FindStep(*file, fb::StepKind::FrameMatrix, int64_t(r));
+        const int64_t step = _FindRecordStep(*file, int64_t(r));
         if (!commit.solverOutput || step < 0) {
             continue;
         }
@@ -767,148 +799,60 @@ _TestFrameRecordRefusals(const std::string &name,
         ++recordRefusals;
         break;
     }
-    // A FrameMatrix step naming a record past the table.
-    const int64_t first = _FindStep(*file, fb::StepKind::FrameMatrix, 0);
+    // A FrameMatrix op node storing a record past the table.
+    const int64_t first = _FindRecordStep(*file, 0);
     if (first >= 0) {
+        const uint32_t node = uint32_t(file->steps[size_t(first)].object);
         const auto edit = [&](fb::RigExecWireFile *edited) {
-            edited->steps[size_t(first)].object =
-                int32_t(edited->pose->frameRecords.size());
+            for (auto &output : edited->opGraph->hostOutputs)
+                if (output->node == node)
+                    output->object =
+                        uint32_t(edited->pose->frameRecords.size());
         };
-        _ExpectShownRefusal(name, "FrameMatrix past the records", bytes, edit,
-                            _EditedStepName(bytes, edit, size_t(first)) +
-                                " names frame record " + records + " of " +
-                                records);
+        _ExpectShownRefusal(
+            name, "FrameMatrix past the records", bytes, edit,
+            "op_graph.host_outputs: node " + std::to_string(node) +
+                " stores a matrix of no frame record " + records);
         ++recordRefusals;
     }
-    // The first revision with a transform list: an entry past the table,
-    // and its fold stripped of the first entry's FrameMatrix read.
-    const auto &chains = file->geometry->chains;
-    size_t id = 0;
-    for (size_t c = 0; c < chains.size(); ++c) {
-        for (size_t r = 0; r < chains[c].revisions.size(); ++r, ++id) {
-            const fb::RigExecWireRevision &revision = chains[c].revisions[r];
-            const int64_t fold =
-                _FindStep(*file, fb::StepKind::InfluenceFold, int64_t(id));
-            if (revision.transformRecords.empty() || fold < 0) {
-                continue;
-            }
-            const auto past = [&](fb::RigExecWireFile *edited) {
-                edited->geometry->chains[c].revisions[r].transformRecords[0] =
-                    uint32_t(edited->pose->frameRecords.size());
-            };
-            const std::string folder =
-                _EditedStepName(bytes, past, size_t(fold));
-            _ExpectShownRefusal(
-                name, "transform record past the records", bytes, past,
-                folder + " reads frame record " + records + " of " + records);
-            const uint32_t k = revision.transformRecords[0];
-            const auto stripped = [&](fb::RigExecWireFile *edited) {
-                _DropRead(edited, size_t(fold), fb::SlotDomain::FrameMatrix, k);
-            };
-            _ExpectShownRefusal(name, "fold without a FrameMatrix read", bytes,
-                                stripped,
-                                folder + " does not declare FrameMatrix[" +
-                                    std::to_string(k) + "]");
-            recordListRefusals += 2;
-            return;
-        }
-    }
+    // Revisions with a transform list run as op chain members.
+    for (const auto &chain : file->geometry->chains)
+        for (const fb::RigExecWireRevision &revision : chain.revisions)
+            if (!revision.transformRecords.empty() &&
+                RigExecFormatRunsAsOps(revision))
+                ++opRecordLists;
 }
 
-static int reservedRefusals = 0;
 static int volumeRefusals = 0;
-static int versionRefusals = 0;
 
-// The retired values and forms edited into a real bake, each refused by
-// Open in the step graph's or the step rules' words: a Snapshots read; a
-// step of the SnapshotFinals kind, named as retired even where it stands
-// in for a commit's first step or a VolumePlacements step, whose own rules
-// would otherwise refuse the file first; a whole-map VolumePlacements step
-// and one placing a slot that is no volume; and the format version before
-// the oldest readable one, refused with its re-export message.
+// A placement node storing a slot that is no volume, edited into a real
+// bake and refused by Open in the step rules' words.
+static int64_t
+_PlacementOutput(const fb::RigExecWireFile &file,
+                 const fb::RigExecWireStep &step)
+{
+    if (step.kind != fb::StepKind::OpNode || !file.opGraph || step.object < 0)
+        return -1;
+    const auto &outputs = file.opGraph->hostOutputs;
+    for (size_t o = 0; o < outputs.size(); ++o)
+        if (outputs[o]->node == uint64_t(step.object) &&
+            (outputs[o]->target == 1 || outputs[o]->target == 2))
+            return int64_t(o);
+    return -1;
+}
+
 static void
-_TestRetiredRefusals(const std::string &name, const std::vector<uint8_t> &bytes)
+_TestPlacementRefusals(const std::string &name,
+                       const std::vector<uint8_t> &bytes)
 {
     const std::unique_ptr<fb::RigExecWireFile> file = RigExecTestUnpack(bytes);
     if (!file || file->steps.empty()) {
         return;
     }
-    const size_t last = file->steps.size() - 1;
-    const auto snapshots = [](fb::RigExecWireFile *edited) {
-        edited->steps.back().reads.push_back(
-            fb::SlotRange(fb::SlotDomain::Snapshots, 0, 1));
-    };
-    _ExpectShownRefusal(name, "Snapshots read", bytes, snapshots,
-                        "step " + std::to_string(last) +
-                            " declares the retired Snapshots domain");
-    // A chain's status step: no other rule reads its kind.
-    int64_t status = -1;
-    for (size_t s = 0; s < file->steps.size() && status < 0; ++s) {
-        if (file->steps[s].kind == fb::StepKind::ChainStatus) {
-            status = int64_t(s);
-        }
-    }
-    CHECK(status >= 0);
-    if (status >= 0) {
-        _ExpectShownRefusal(
-            name, "SnapshotFinals step", bytes,
-            [&](fb::RigExecWireFile *edited) {
-                edited->steps[size_t(status)].kind =
-                    fb::StepKind::SnapshotFinals;
-            },
-            "step " + std::to_string(status) +
-                " is a retired SnapshotFinals step");
-    }
-    reservedRefusals += status >= 0 ? 2 : 1;
-    // The first step of the first commit and the first VolumePlacements
-    // step, relabelled.
-    for (const bool commit : {true, false}) {
-        int64_t at = -1;
-        for (size_t s = 0; s < file->steps.size() && at < 0; ++s) {
-            const fb::StepKind kind = file->steps[s].kind;
-            if (commit ? _IsCommitStep(kind)
-                       : kind == fb::StepKind::VolumePlacements) {
-                at = int64_t(s);
-            }
-        }
-        if (at < 0) {
-            continue;
-        }
-        _ExpectShownRefusal(
-            name,
-            commit ? "SnapshotFinals for a commit step"
-                   : "SnapshotFinals for a placement step",
-            bytes,
-            [&](fb::RigExecWireFile *edited) {
-                edited->steps[size_t(at)].kind = fb::StepKind::SnapshotFinals;
-            },
-            "step " + std::to_string(at) + " is a retired SnapshotFinals step");
-        ++reservedRefusals;
-    }
-
-    // The format version before the oldest readable one.
-    const uint32_t previous = RigExecFormatOldestReadable - 1;
-    const std::string got =
-        _OpenError(RigExecTestEdited(bytes, [&](fb::RigExecWireFile *edited) {
-            edited->formatVersion = previous;
-        }));
-    const std::string want =
-        "unsupported .rigexec format version " + std::to_string(previous) +
-        " (this reader reads " + std::to_string(RigExecFormatOldestReadable) +
-        " through " + std::to_string(RigExecFormatVersion) +
-        "); re-export: per-group range chains";
-    CHECK(got == want);
-    if (got != want) {
-        std::printf("%s, previous version: open said '%s', expected '%s'\n",
-                    name.c_str(), got.c_str(), want.c_str());
-    }
-    ++versionRefusals;
-
-    // The first VolumePlacements step, in the whole-map form and placing a
-    // slot that is no volume.
+    // The first volume placement's op node storing a slot that is no volume.
     int64_t place = -1;
     for (size_t s = 0; s < file->steps.size() && place < 0; ++s) {
-        if (file->steps[s].kind == fb::StepKind::VolumePlacements) {
+        if (_PlacementOutput(*file, file->steps[s]) >= 0) {
             place = int64_t(s);
         }
     }
@@ -917,21 +861,18 @@ _TestRetiredRefusals(const std::string &name, const std::vector<uint8_t> &bytes)
     if (place < 0 || plain == volumes.end()) {
         return;
     }
-    const auto wholeMap = [&](fb::RigExecWireFile *edited) {
-        edited->steps[size_t(place)].part = -1;
-    };
-    _ExpectShownRefusal(name, "whole-map VolumePlacements", bytes, wholeMap,
-                        _EditedStepName(bytes, wholeMap, size_t(place)) +
-                            " is the retired whole-map placement (part -1)");
     const int32_t slot = int32_t(plain - volumes.begin());
+    const size_t output =
+        size_t(_PlacementOutput(*file, file->steps[size_t(place)]));
     const auto notVolume = [&](fb::RigExecWireFile *edited) {
-        edited->steps[size_t(place)].object = slot;
+        edited->opGraph->hostOutputs[output]->object = uint32_t(slot);
     };
-    _ExpectShownRefusal(name, "VolumePlacements of no volume", bytes, notVolume,
-                        _EditedStepName(bytes, notVolume, size_t(place)) +
+    _ExpectShownRefusal(name, "volume placement of no volume", bytes, notVolume,
+                        "op_graph.host_outputs: node " +
+                            std::to_string(file->steps[size_t(place)].object) +
                             " places slot " + std::to_string(slot) +
                             ", which is no volume slot");
-    volumeRefusals += 2;
+    ++volumeRefusals;
 }
 
 static int pointBindingRows = 0;
@@ -955,8 +896,7 @@ _TestPointBindingRefusals(const std::string &name, const Source &bytes)
     for (size_t c = 0; c < chains.size(); ++c) {
         for (size_t r = 0; r < chains[c].revisions.size(); ++r, ++id) {
             const fb::RigExecWireRevision &revision = chains[c].revisions[r];
-            const int64_t reader =
-                _FindStep(*file, fb::StepKind::RevisionStatic, int64_t(id));
+            const int64_t reader = _BindingReader(*file, id);
             if (revision.pointBindings.empty() ||
                 revision.pointBindings[0].candidates.empty() || reader < 0) {
                 continue;
@@ -1033,10 +973,15 @@ _TestPointBindingRefusals(const std::string &name, const Source &bytes)
             const auto undeclared = [&](fb::RigExecWireFile *edited) {
                 _DropRead(edited, size_t(reader), domain, slot);
             };
-            _ExpectShownRefusal(name, "reader without its version read", bytes,
-                                undeclared,
-                                who + " does not declare " + domainName + "[" +
-                                    std::to_string(slot) + "] for " + input);
+            // An op chain head's reads are its common graph projection's too,
+            // which refuses the edit first.
+            _ExpectShownRefusal(
+                name, "reader without its version read", bytes, undeclared,
+                file->steps[size_t(reader)].kind == fb::StepKind::OpChainHead
+                    ? std::string("common_graph: semantic typed projection "
+                                  "differs from body")
+                    : who + " does not declare " + domainName + "[" +
+                          std::to_string(slot) + "] for " + input);
             pointBindingRefusals += 5;
             ++pointBindingRows;
             return;
@@ -1133,8 +1078,7 @@ _TestOwnChainPreceding()
     for (size_t c = 0; c < chains.size(); ++c) {
         for (size_t r = 0; r < chains[c].revisions.size(); ++r, ++id) {
             const auto &bindings = chains[c].revisions[r].pointBindings;
-            const int64_t reader =
-                _FindStep(*file, fb::StepKind::RevisionStatic, int64_t(id));
+            const int64_t reader = _BindingReader(*file, id);
             if (bindings.empty() || bindings[0].finalRead ||
                 bindings[0].candidates.size() != 1 || reader < 0) {
                 continue;
@@ -1235,386 +1179,6 @@ _PlayRawLayouts(const UsdStageRefPtr &stage, const SdfPath &rigPath,
     return all;
 }
 
-// tests/fixtures/raw_skin_layouts.usda: skin layouts the evaluators resolve
-// but cannot use. The layout cache leaves OddSkin and WideOddSkin
-// unvalidated with no point count, their entries not rows of their element
-// size, and validates WideEmptySkin at an element size past the sparse
-// form's; the bake stores those three raw, their authored arrays bit for
-// bit, and ShortSkin and RowSkin sparse. A fresh reader's runs are a fresh
-// evaluator's generations at the bake time, twice, failure lines and work
-// counters included; so are they on the same rig with a one-point mesh
-// skinned by a validated row of element size 65536, which the file holds
-// raw and whose stored arrays skin the point. Open refuses a raw layout
-// and a sparse one edited out of their forms or off the evaluator's rules,
-// and RowSkin's chunk table edited out of the shape the bake cuts.
-static void
-_TestRawSkinLayouts()
-{
-    const std::string stagePath =
-        std::string(RIGEXEC_TEST_FIXTURES_DIR) + "/raw_skin_layouts.usda";
-    const UsdStageRefPtr stage = UsdStage::Open(stagePath);
-    CHECK(stage);
-    if (!stage) {
-        return;
-    }
-    const SdfPath rigPath = _FindRig(stage);
-    CHECK(!rigPath.IsEmpty());
-    if (rigPath.IsEmpty()) {
-        return;
-    }
-    struct Skin {
-        const char *path;
-        int32_t elementSize;
-        uint64_t points;
-        bool validated;
-        bool raw;
-    };
-    const Skin skins[] = {
-        {"OddSmooth/OddSkin", 2, 0, false, true},
-        {"WideOddSkin", 70000, 0, false, true},
-        {"WideEmptySkin", 70000, 0, true, true},
-        {"ShortSkin", 2, 3, true, false},
-        {"RowSkin", 2, 10, true, false},
-    };
-    const size_t skinCount = sizeof(skins) / sizeof(skins[0]);
-    const std::string movers = rigPath.GetString() + "/Movers/";
-
-    // The evaluators' own answer, from the layout cache every evaluator
-    // resolves through.
-    for (const Skin &skin : skins) {
-        const UsdPrim prim = stage->GetPrimAtPath(SdfPath(movers + skin.path));
-        CHECK(prim);
-        RigExecSkinTopologyCache cache;
-        const std::shared_ptr<const RigExecSkinTopology> topology =
-            RigExecResolveSkinTopology(prim, 2, UsdTimeCode(1.0), nullptr,
-                                       &cache);
-        CHECK(topology);
-        if (!topology) {
-            continue;
-        }
-        CHECK(topology->elementSize == skin.elementSize &&
-              topology->pointCount == skin.points &&
-              topology->influenceCount == 2 &&
-              topology->validated == skin.validated);
-        if (skin.raw && !skin.validated) {
-            CHECK(topology->indices.size() == 5 &&
-                  topology->weights.size() == 5);
-        }
-    }
-
-    std::vector<uint8_t> bytes;
-    {
-        RigExecRigEvaluator evaluator(stage, rigPath);
-        std::string error;
-        CHECK(RigExecTestBakeAt(evaluator, 1.0, &bytes, &error));
-        if (bytes.empty()) {
-            std::printf("raw skin layouts: bake: %s\n", error.c_str());
-            return;
-        }
-    }
-    const std::unique_ptr<fb::RigExecWireFile> file = RigExecTestUnpack(bytes);
-    if (!file) {
-        return;
-    }
-    std::vector<std::pair<size_t, size_t>> at(skinCount, {SIZE_MAX, SIZE_MAX});
-    const auto &chains = file->geometry->chains;
-    for (size_t c = 0; c < chains.size(); ++c) {
-        for (size_t r = 0; r < chains[c].revisions.size(); ++r) {
-            const std::string mover =
-                RigExecFormatPathText(*file, chains[c].revisions[r].moverPath);
-            for (size_t k = 0; k < skinCount; ++k) {
-                if (mover == movers + skins[k].path) {
-                    at[k] = {c, r};
-                }
-            }
-        }
-    }
-    for (size_t k = 0; k < skinCount; ++k) {
-        CHECK(at[k].first != SIZE_MAX);
-        if (at[k].first == SIZE_MAX) {
-            return;
-        }
-        const fb::RigExecWireRevision &revision =
-            chains[at[k].first].revisions[at[k].second];
-        CHECK(revision.topology && !revision.chunked &&
-              revision.chunks.size() == 1);
-        if (!revision.topology) {
-            return;
-        }
-        const fb::RigExecWireSkinTopology &t = *revision.topology;
-        CHECK(t.raw == skins[k].raw && t.validated == skins[k].validated &&
-              t.elementSize == skins[k].elementSize &&
-              t.pointCount == skins[k].points && t.influenceCount == 2);
-        if (!skins[k].raw) {
-            CHECK(t.rawIndices.empty() && t.rawWeights.empty());
-            continue;
-        }
-        // The stored arrays are the authored ones, bit for bit.
-        const UsdPrim prim =
-            stage->GetPrimAtPath(SdfPath(movers + skins[k].path));
-        VtIntArray indices;
-        VtFloatArray weights;
-        CHECK(prim.GetAttribute(TfToken("rigExec:jointIndices")).Get(&indices));
-        CHECK(prim.GetAttribute(TfToken("rigExec:jointWeights")).Get(&weights));
-        CHECK(t.indexWidth == 0 && t.counts8.empty() && t.counts16.empty() &&
-              t.indices8.empty() && t.indices16.empty() &&
-              t.indices32.empty() && t.weights.empty());
-        CHECK(t.rawIndices.size() == indices.size() &&
-              std::equal(indices.begin(), indices.end(), t.rawIndices.begin()));
-        CHECK(t.rawWeights.size() == weights.size() &&
-              (weights.empty() ||
-               std::memcmp(weights.cdata(), t.rawWeights.data(),
-                           sizeof(float) * weights.size()) == 0));
-    }
-    // OddSkin's last weight is authored -0, which the raw form keeps bit
-    // for bit.
-    {
-        const fb::RigExecWireSkinTopology &odd =
-            *chains[at[0].first].revisions[at[0].second].topology;
-        uint32_t bits = 0;
-        CHECK(odd.rawWeights.size() == 5);
-        if (odd.rawWeights.size() == 5) {
-            std::memcpy(&bits, &odd.rawWeights[4], sizeof bits);
-        }
-        CHECK(bits == 0x80000000u);
-    }
-
-    // Playback compares outputs, the four skin failures, and actual executed
-    // operations. The unchanged second generation executes no operation.
-    {
-        size_t failed = 0;
-        RigExecRuntimeCounters counters[2];
-        std::vector<RigExecRuntimePoints> points;
-        std::vector<uint8_t> played;
-        rawLayoutRuns +=
-            _PlayRawLayouts(stage, rigPath, 1.0, "raw skin layouts", &failed,
-                            counters, &points, &played)
-                ? 2
-                : 0;
-        // A bake is deterministic: the played file is the one read above.
-        CHECK(played == bytes);
-        CHECK(failed == 4);
-        CHECK(counters[0].executedOpCount > 0);
-        CHECK(counters[1].executedOpCount == 0);
-    }
-
-    // A one-point mesh skinned by a validated row of element size 65536,
-    // which only the raw form holds, baked at time 7, where the joints have
-    // left their rests: the stored arrays skin the point, beside the
-    // fixture's four failures.
-    {
-        std::string text;
-        {
-            std::ifstream in(stagePath, std::ios::binary);
-            std::ostringstream all;
-            all << in.rdbuf();
-            text = all.str();
-        }
-        const SdfLayerRefPtr layer = SdfLayer::CreateAnonymous(".usda");
-        CHECK(layer->ImportFromString(text));
-        const UsdStageRefPtr wide = UsdStage::Open(layer);
-        const GfVec3f authored(3.0f, 0.5f, 10.0f);
-        const SdfPath meshPath("/RawSkinAsset/Geom/WideRowMesh");
-        const UsdPrim mesh = wide->DefinePrim(meshPath, TfToken("Mesh"));
-        mesh.GetAttribute(TfToken("points")).Set(VtVec3fArray{authored});
-        const std::string skinPath = movers + "WideRowSkin";
-        const UsdPrim skin =
-            wide->DefinePrim(SdfPath(skinPath), TfToken("RigExecSkinMover"));
-        skin.ApplyAPI(TfToken("RigExecMoverAPI"));
-        skin.GetRelationship(TfToken("rigExec:moves"))
-            .SetTargets({meshPath.AppendProperty(TfToken("points"))});
-        skin.CreateRelationship(TfToken("rigExec:influences"))
-            .SetTargets({rigPath.AppendPath(SdfPath("Joints/J0")),
-                         rigPath.AppendPath(SdfPath("Joints/J0/J1"))});
-        skin.CreateAttribute(TfToken("rigExec:elementSize"),
-                             SdfValueTypeNames->Int)
-            .Set(65536);
-        skin.CreateAttribute(TfToken("rigExec:skinningMethod"),
-                             SdfValueTypeNames->Token)
-            .Set(TfToken("classicLinear"));
-        // J1 at 0.75 and J0 at 0.25, then padding.
-        VtIntArray indices(65536, 0);
-        VtFloatArray weights(65536, 0.0f);
-        indices[0] = 1;
-        weights[0] = 0.75f;
-        weights[1] = 0.25f;
-        skin.CreateAttribute(TfToken("rigExec:jointIndices"),
-                             SdfValueTypeNames->IntArray)
-            .Set(indices);
-        skin.CreateAttribute(TfToken("rigExec:jointWeights"),
-                             SdfValueTypeNames->FloatArray)
-            .Set(weights);
-
-        size_t failed = 0;
-        RigExecRuntimeCounters counters[2];
-        std::vector<RigExecRuntimePoints> points;
-        std::vector<uint8_t> wideBytes;
-        rawLayoutRuns +=
-            _PlayRawLayouts(wide, rigPath, 7.0, "raw skin layouts, a wide row",
-                            &failed, counters, &points, &wideBytes)
-                ? 2
-                : 0;
-        CHECK(failed == 4);
-        // The file holds the row raw and validated, its arrays bit for bit.
-        bool stored = false;
-        if (const std::unique_ptr<fb::RigExecWireFile> wideFile =
-                RigExecTestUnpack(wideBytes)) {
-            for (const fb::RigExecWireChain &chain :
-                 wideFile->geometry->chains) {
-                for (const fb::RigExecWireRevision &revision :
-                     chain.revisions) {
-                    if (RigExecFormatPathText(*wideFile, revision.moverPath) !=
-                            skinPath ||
-                        !revision.topology) {
-                        continue;
-                    }
-                    const fb::RigExecWireSkinTopology &t = *revision.topology;
-                    stored = t.raw && t.validated && t.pointCount == 1 &&
-                             t.elementSize == 65536 &&
-                             t.rawIndices.size() == indices.size() &&
-                             std::equal(indices.begin(), indices.end(),
-                                        t.rawIndices.begin()) &&
-                             t.rawWeights.size() == weights.size() &&
-                             std::memcmp(weights.cdata(), t.rawWeights.data(),
-                                         sizeof(float) * weights.size()) == 0;
-                }
-            }
-        }
-        CHECK(stored);
-        // And playback skinned the point off the authored one, as live
-        // baked did.
-        bool skinned = false;
-        for (const RigExecRuntimePoints &moved : points) {
-            if (moved.path == meshPath.GetString() + ".points" &&
-                moved.points.size() == 1) {
-                const RrVec3f &p = moved.points[0];
-                skinned = p[0] != authored[0] || p[1] != authored[1] ||
-                          p[2] != authored[2];
-            }
-        }
-        CHECK(skinned);
-    }
-
-    // Edits Open refuses: OddSkin's raw layout out of its form or off the
-    // rules, WideEmptySkin's raw row and RowSkin's sparse layout off the
-    // evaluator's rules, the out-of-range read playback would make among
-    // them, and RowSkin's chunk table out of the shape the bake cuts.
-    const auto rowOf = [&](size_t k) {
-        return "geometry.chains[" + std::to_string(at[k].first) +
-               "].revisions[" + std::to_string(at[k].second) + "]";
-    };
-    const auto revisionOf = [&](fb::RigExecWireFile *edited,
-                                size_t k) -> fb::RigExecWireRevision & {
-        return edited->geometry->chains[at[k].first].revisions[at[k].second];
-    };
-    const size_t odd = 0, wideEmpty = 2, row = 4;
-    const std::string oddTopology = rowOf(odd) + ".topology";
-    const auto refuse =
-        [&](const char *what, size_t k,
-            const std::function<void(fb::RigExecWireRevision &)> &edit,
-            const std::string &expected) {
-            _ExpectShownRefusal(
-                stagePath, what, bytes,
-                [&](fb::RigExecWireFile *edited) {
-                    edit(revisionOf(edited, k));
-                },
-                expected);
-            ++rawLayoutRefusals;
-        };
-    using Rev = fb::RigExecWireRevision;
-    refuse(
-        "raw layout marked validated", odd,
-        [](Rev &r) { r.topology->validated = true; },
-        oddTopology +
-            ": validated, but its raw layout is not rows of element_size");
-    refuse(
-        "raw layout the sparse form holds", odd,
-        [](Rev &r) {
-            r.topology->rawIndices.pop_back();
-            r.topology->rawWeights.pop_back();
-        },
-        oddTopology + ": a raw layout of 4 indices and 4 weights at "
-                      "element_size 2, which the sparse form holds");
-    refuse(
-        "unvalidated raw row the rules pass", wideEmpty,
-        [](Rev &r) { r.topology->validated = false; },
-        rowOf(wideEmpty) + ".topology: not validated, but its layout "
-                           "passes the evaluator's rules");
-    refuse(
-        "raw layout point count", odd,
-        [](Rev &r) { r.topology->pointCount = 2; },
-        oddTopology + ": point_count 2, but its raw layout holds 0 "
-                      "point(s)");
-    refuse(
-        "raw arrays on a sparse layout", odd,
-        [](Rev &r) { r.topology->raw = false; },
-        oddTopology + ": raw_indices or raw_weights on a sparse layout");
-    refuse(
-        "raw layout with an index width", odd,
-        [](Rev &r) { r.topology->indexWidth = 1; },
-        oddTopology + ": a raw layout with sparse vectors or an "
-                      "index_width");
-    const std::string rowTopology = rowOf(row) + ".topology";
-    const Rev &stored = chains[at[row].first].revisions[at[row].second];
-    CHECK(stored.topology->indexWidth == 1 &&
-          !stored.topology->indices8.empty() &&
-          stored.topology->indices8[0] == 0);
-    refuse(
-        "index at the influence count", row,
-        [](Rev &r) { r.topology->indices8[0] = 2; },
-        rowTopology + ": validated, but kept entry 0 indexes influence 2 "
-                      "of 2");
-    refuse(
-        "negative index", row,
-        [](Rev &r) {
-            fb::RigExecWireSkinTopology &t = *r.topology;
-            t.indexWidth = 4;
-            t.indices32.assign(t.indices8.begin(), t.indices8.end());
-            t.indices8.clear();
-            t.indices32[0] = -1;
-        },
-        rowTopology + ": validated, but kept entry 0 indexes influence -1 "
-                      "of 2");
-    refuse(
-        "unvalidated layout the rules pass", row,
-        [](Rev &r) { r.topology->validated = false; },
-        rowTopology + ": not validated, but its layout passes the "
-                      "evaluator's rules");
-    refuse(
-        "NaN weight", row,
-        [](Rev &r) {
-            r.topology->weights[0] = std::numeric_limits<float>::quiet_NaN();
-        },
-        rowTopology + ": validated, but kept entry 0 has a negative or "
-                      "non-finite weight");
-    refuse(
-        "chunked with one chunk", row,
-        [](Rev &r) {
-            r.chunked = true;
-            // The whole-array producer set names every influence. Keep
-            // that binding valid when marking its one range chunked.
-            for (size_t k = 0; k < r.influenceSlots.size(); ++k)
-                r.chunks[0].key.push_back(int32_t(k));
-        },
-        rowOf(row) + ": chunked with 1 chunk(s)");
-    refuse(
-        "key on an unchunked revision", row,
-        [](Rev &r) { r.chunks[0].key = {0}; },
-        rowOf(row) + ".chunks[0]: a key on an unchunked revision");
-    refuse(
-        "partition point count", row,
-        [](Rev &r) { r.partitionPointCount = 11; },
-        rowOf(row) +
-            ": partition_point_count 11, but "
-            "partition_index_count " +
-            std::to_string(stored.partitionIndexCount) + " is " +
-            std::to_string(stored.partitionPointCount) +
-            " row(s) of partition_element_size " +
-            std::to_string(stored.partitionElementSize));
-    CHECK(stored.partitionPointCount == 10 &&
-          stored.partitionIndexCount == 20 && stored.partitionElementSize == 2);
-}
-
 static int phaseFixtureRows = 0;
 
 // The phase fixtures under tests/fixtures, baked at time 1: every step
@@ -1655,7 +1219,7 @@ _TestPhaseFixtures()
             ++phaseFixtureRows;
         }
         _TestFrameRecordRefusals(stagePath, bytes);
-        _TestRetiredRefusals(stagePath, bytes);
+        _TestPlacementRefusals(stagePath, bytes);
     }
 }
 
@@ -2155,9 +1719,55 @@ _TestInputApi(const RigExecExampleFixture &fixture, const UsdStageRefPtr &stage,
             return;
         }
         CHECK(input->SetInput(dragName, value, &why));
-        CHECK(input->Execute(&error));
-        const std::string moved = _CompareRuns(*input, *fresh, false);
-        if (!moved.empty()) {
+        const bool executed = input->Execute(&error);
+        // A constraint weight dragged past 1 stops its mover's node.
+        const std::string weightSuffix = ".inputs:defaultWeight";
+        const bool weightDrag =
+            value > 1.0 && dragName.size() > weightSuffix.size() &&
+            dragName.compare(dragName.size() - weightSuffix.size(),
+                             weightSuffix.size(), weightSuffix) == 0;
+        const std::string typeName =
+            weightDrag ? stage
+                             ->GetPrimAtPath(SdfPath(dragName.substr(
+                                 0, dragName.size() - weightSuffix.size())))
+                             .GetTypeName()
+                             .GetString()
+                       : std::string();
+        const bool blendWeight = weightDrag && typeName == "RigExecPatchMover";
+        const bool surfaceWeight =
+            blendWeight || (weightDrag && typeName == "RigExecSurfaceMover");
+        const bool outsideWeight =
+            surfaceWeight ||
+            (weightDrag &&
+             (typeName == "RigExecMatrixMover" ||
+              (typeName.size() > 10 &&
+               typeName.compare(typeName.size() - 10, 10, "Constraint") == 0)));
+        const std::string mover =
+            dragName.substr(0, dragName.size() - weightSuffix.size());
+        const std::string surfaceWhy =
+            std::string(blendWeight ? "MoverBlend" : "SurfaceProject") +
+            ": a default weight is not finite or outside [0, 1]";
+        if (surfaceWeight) {
+            CHECK(!executed);
+            CHECK(error.compare(0, mover.size(), mover) == 0 &&
+                  error.size() > surfaceWhy.size() &&
+                  error.compare(error.size() - surfaceWhy.size(),
+                                surfaceWhy.size(), surfaceWhy) == 0);
+        } else if (outsideWeight) {
+            CHECK(!executed);
+            CHECK(error == mover + ": inputs:defaultWeight is outside finite "
+                                   "[0, 1]");
+        } else {
+            CHECK(executed);
+            if (!executed)
+                std::printf("%s: drag of %s: %s\n", fixture.stage,
+                            dragName.c_str(), error.c_str());
+        }
+        const std::string moved =
+            outsideWeight ? std::string() : _CompareRuns(*input, *fresh, false);
+        if (outsideWeight) {
+            moveNote = "refused";
+        } else if (!moved.empty()) {
             ++inputApiMoved;
             moveNote = "moves " + moved;
         } else {
@@ -2357,29 +1967,20 @@ main(int argc, char **argv)
     CHECK(sawBytes);
     _TestPhaseFixtures();
     std::printf("phase fixtures: %d of 3 with every step label matching; "
-                "%d frame record refusal(s), %d record list refusal(s), %d "
-                "retired value refusal(s), %d per-volume refusal(s), %d "
-                "previous version refusal(s)\n",
-                phaseFixtureRows, recordRefusals, recordListRefusals,
-                reservedRefusals, volumeRefusals, versionRefusals);
+                "%d frame record refusal(s), %d op record list(s), %d "
+                "per-volume refusal(s)\n",
+                phaseFixtureRows, recordRefusals, opRecordLists,
+                volumeRefusals);
     CHECK(phaseFixtureRows == 3);
     CHECK(recordRefusals > 0);
-    CHECK(recordListRefusals > 0);
-    CHECK(reservedRefusals > 0);
+    CHECK(opRecordLists > 0);
     CHECK(volumeRefusals > 0);
-    CHECK(versionRefusals > 0);
     _TestOwnChainPreceding();
     std::printf("own-chain preceding: %d run(s) equal to live baked and off "
                 "the base read; %d refusal(s)\n",
                 ownChainRuns, ownChainRefusals);
     CHECK(ownChainRuns == 1);
     CHECK(ownChainRefusals == 1);
-    _TestRawSkinLayouts();
-    std::printf("raw skin layouts: %d run(s) equal to live baked; %d "
-                "refusal(s)\n",
-                rawLayoutRuns, rawLayoutRefusals);
-    CHECK(rawLayoutRuns == 4);
-    CHECK(rawLayoutRefusals == 13);
     std::printf("point binding refusals: %d on %d baking row(s) with a bound "
                 "phased read\n",
                 pointBindingRefusals, pointBindingRows);

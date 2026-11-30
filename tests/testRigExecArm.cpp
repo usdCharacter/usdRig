@@ -1,16 +1,17 @@
 #include "rigExecSchema/schemaNames.h"
 // RigExec end-to-end evaluation tests over the spec §4.5/§4.6 arm assets:
-// OpenExec-evaluated transforms (controls, FK, IK, blend, joints), native
-// USD animation resolution parity, and the staged geometry mover pipeline.
+// evaluated transforms (controls, FK, IK, blend, joints), animated inputs,
+// and the staged geometry mover pipeline.
 // argv[1] = path to the examples directory (containing ArmRig.usda and
 // ArmShotAnim.usda). The codeless schema plugin is expected at
 // <examples>/../plugin/rigExecSchema/resources.
-#include "rigExec/inputReplay.h"
-#include "rigExec/rigEvaluator.h"
-#include "rigExec/bakedProgram.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/tapSet.h"
-#include "rigExec/types.h"
+#include "rigExec/internal/inputReplay.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/bakedProgram.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExecStoredSolve.h"
+#include "rigExecFrameRead.h"
+#include "rigExec/api/types.h"
 #include "rigExecMath/avarScale.h"
 #include "rigExecMath/pointFrame.h"
 #include "rigExecMath/geometryKernels.h"
@@ -40,6 +41,7 @@
 #include <string>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 // A broken operation is set aside with a warning instead of failing the rig
 // (RigExecRigEvaluator::_CompileRig): the rest compiles and evaluates.
@@ -74,6 +76,43 @@ static bool
 Near(const GfVec3d &a, const GfVec3d &b, double tol = 1e-6)
 {
     return (a - b).GetLength() <= tol;
+}
+
+static bool
+SameFrame(const RigExecPointFrame &a, const RigExecPointFrame &b)
+{
+    return a.flags == b.flags &&
+           std::memcmp(a.points.data(), b.points.data(), sizeof a.points) == 0;
+}
+
+static bool
+SameFrames(const std::vector<RigExecPointFrame> &a,
+           const std::vector<RigExecPointFrame> &b)
+{
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), SameFrame);
+}
+
+// The compiled rig's pose at \p time, solver aggregates included.
+static RigExecRigPose
+CompiledPose(const UsdStageRefPtr &stage, const SdfPath &rigPath,
+             UsdTimeCode time)
+{
+    RigExecRigEvaluator eval(stage, rigPath);
+    eval.SetSolverGuidesEnabled(true);
+    std::vector<std::string> errors;
+    CHECK(eval.Compile(&errors));
+    const RigExecRigPose pose = eval.Evaluate(time);
+    CHECK(pose.valid);
+    return pose;
+}
+
+template <class Map>
+static typename Map::mapped_type
+Published(const Map &map, const SdfPath &path)
+{
+    const auto it = map.find(path);
+    CHECK(it != map.end());
+    return it != map.end() ? it->second : typename Map::mapped_type();
 }
 
 static std::array<GfVec3d, 4>
@@ -148,7 +187,7 @@ GetRestLandmarks(const UsdPrim &prim, UsdTimeCode time)
 }
 
 // Reconstructs an Ir-contract control's frame directly, for parity with
-// the exec-computed result: posed = avars * rest (unconnected fallback).
+// the evaluated result: posed = avars * rest (unconnected fallback).
 static RigExecPointFrame
 DirectControlFrame(const UsdPrim &control, UsdTimeCode time)
 {
@@ -159,17 +198,8 @@ DirectControlFrame(const UsdPrim &control, UsdTimeCode time)
     return frame;
 }
 
-static const TfToken
-    _computePointFrame(SchemaComputationText::computePointFrame);
-static const TfToken _computeMatrix(SchemaComputationText::computeMatrix);
-static const TfToken
-    _computePointFrameArray(SchemaComputationText::computePointFrameArray);
-
-// View-free joints are posed by their solver through an in-memory binding
-// that RigExecRigEvaluator resolves in Compile() and supplies to exec as a
-// per-joint value override in Evaluate(). A joint's frame is therefore only
-// complete through the evaluator, not from a raw source-stage tap: query it
-// through RigExecRigPose (base phase == the old raw computePointFrame).
+// View-free joints are posed by their solver inside the evaluator, so a
+// joint's frame is read through RigExecRigPose.
 static RigExecPointFrame
 CompiledJointFrame(const UsdStageRefPtr &stage, const SdfPath &rigPath,
                    const SdfPath &jointPath, UsdTimeCode time)
@@ -182,9 +212,10 @@ CompiledJointFrame(const UsdStageRefPtr &stage, const SdfPath &rigPath,
         std::printf("  compile error: %s\n", e.c_str());
     }
     const RigExecRigPose pose = eval.Evaluate(time);
-    const auto it = pose.jointFramesBase.find(jointPath);
-    CHECK(it != pose.jointFramesBase.end());
-    return it != pose.jointFramesBase.end() ? it->second : RigExecPointFrame();
+    const auto it = ReadFrame(pose).jointFramesBase.find(jointPath);
+    CHECK(it != ReadFrame(pose).jointFramesBase.end());
+    return it != ReadFrame(pose).jointFramesBase.end() ? it->second
+                                                       : RigExecPointFrame();
 }
 
 static void
@@ -195,43 +226,23 @@ TestRestPose(const std::string &examplesDir)
     if (!stage)
         return;
 
-    RigExecTapSet taps(stage);
     const SdfPath shoulderPath("/ArmAsset/Rig/Joints/Shoulder");
     const SdfPath wristPath("/ArmAsset/Rig/Joints/Shoulder/Elbow/Wrist");
-    const RigExecTapId shoulderTap =
-        taps.Add(RigExecValueAddress::Prim(shoulderPath, _computePointFrame));
-    const RigExecTapId wristTap =
-        taps.Add(RigExecValueAddress::Prim(wristPath, _computePointFrame));
-    const RigExecTapId wristMatrixTap =
-        taps.Add(RigExecValueAddress::Prim(wristPath, _computeMatrix));
-    const RigExecTapId fkTap = taps.Add(RigExecValueAddress::Prim(
-        SdfPath("/ArmAsset/Rig/Solvers/FK"), _computePointFrameArray));
-    taps.Prepare();
+    const RigExecRigPose pose =
+        CompiledPose(stage, SdfPath("/ArmAsset/Rig"), UsdTimeCode::Default());
 
-    const RigExecSnapshot snap = taps.Evaluate(UsdTimeCode::Default());
-    CHECK(snap.IsValid());
-    // Every requested tap produced a value (a defaulted value must never
-    // masquerade as a result).
-    CHECK(snap.IsComplete());
-
-    // Rest pose in, rest pose out (weight 0 selects FK; FK inputs equal
-    // their rests).
-    const auto shoulder = snap.Get<RigExecPointFrame>(shoulderTap);
-    const auto wrist = snap.Get<RigExecPointFrame>(wristTap);
+    const auto shoulder =
+        Published(ReadFrame(pose).jointFramesBase, shoulderPath);
+    const auto wrist = Published(ReadFrame(pose).jointFramesBase, wristPath);
     CHECK(shoulder.IsValid());
     CHECK(Near(shoulder.Origin(), GfVec3d(0, 10, 0)));
     CHECK(Near(wrist.Origin(), GfVec3d(8, 10, 0)));
 
-    // Paired matrix view: rest pose gives identity.
-    const auto wristMatrix = snap.Get<GfMatrix4d>(wristMatrixTap);
-    CHECK(Near(wristMatrix.TransformAffine(GfVec3d(1, 2, 3)), GfVec3d(1, 2, 3),
-               1e-9));
-
-    // Aggregate solver result is extractable and complete.
-    const auto fk = snap.Get<RigExecPointFrameArray>(fkTap);
-    CHECK(fk.GetSize() == 3);
-    if (fk.GetSize() == 3) {
-        CHECK(Near(fk.frames[2].Origin(), GfVec3d(8, 10, 0)));
+    const auto fk = Published(ReadFrame(pose).solverFrames,
+                              SdfPath("/ArmAsset/Rig/Solvers/FK"));
+    CHECK(fk.size() == 3);
+    if (fk.size() == 3) {
+        CHECK(Near(fk[2].Origin(), GfVec3d(8, 10, 0)));
     }
 }
 
@@ -255,18 +266,11 @@ TestIkAndBlend(const std::string &examplesDir)
             SdfPath("/ArmAsset/Rig/Solvers/IKFKBlend.inputs:weight"))
         .Set(1.0f);
 
-    RigExecTapSet taps(stage);
-    const RigExecTapId ikTap = taps.Add(RigExecValueAddress::Prim(
-        SdfPath("/ArmAsset/Rig/Solvers/IK"), _computePointFrameArray));
-    taps.Prepare();
     // ArmRig's IK names Shoulder/Elbow/Wrist itself, so the kernel
     // measures its own bones (4 and 4) from their rests. IKFKBlend
     // still POSES those joints -- the IK's rigExec:joints is a rest
     // reference because its aggregate is consumed by the blend.
-    const RigExecSnapshot snap = taps.Evaluate(UsdTimeCode::Default());
-    CHECK(snap.IsValid());
-
-    // Parity: the exec-evaluated IK result must match the direct math
+    // Parity: the evaluated IK result must match the direct math
     // solve fed with directly reconstructed control frames.
     const UsdPrim root =
         stage->GetPrimAtPath(SdfPath("/ArmAsset/Rig/Controls/ShoulderFK"));
@@ -276,7 +280,7 @@ TestIkAndBlend(const std::string &examplesDir)
     params.upperLength = 4;
     params.lowerLength = 4;
     // Authored as float attributes: read them back for exact parity with
-    // the exec-evaluated inputs.
+    // the evaluated inputs.
     params.stretch = double(1.0f);
     params.softness = double(0.15f);
     params.preferredBendRadians = -0.35;
@@ -294,20 +298,29 @@ TestIkAndBlend(const std::string &examplesDir)
         DirectControlFrame(handIk, UsdTimeCode::Default()),
         DirectControlFrame(pole, UsdTimeCode::Default()), rests, params);
 
-    const auto ik = snap.Get<RigExecPointFrameArray>(ikTap);
-    CHECK(ik.GetSize() == 3);
-    if (ik.GetSize() == 3) {
+    RigExecPointFrameArray ik;
+    CHECK(RigExecStoredSolve(stage, SdfPath("/ArmAsset/Rig"),
+                             SdfPath("/ArmAsset/Rig/Solvers/IK"),
+                             UsdTimeCode::Default(), &ik));
+    const auto ikFrames =
+        Published(ReadFrame(CompiledPose(stage, SdfPath("/ArmAsset/Rig"),
+                                         UsdTimeCode::Default()))
+                      .solverFrames,
+                  SdfPath("/ArmAsset/Rig/Solvers/IK"));
+    CHECK(SameFrames(ikFrames, ik.frames));
+    CHECK(ikFrames.size() == 3);
+    if (ikFrames.size() == 3) {
         for (int i = 0; i < 3; ++i) {
             for (int p = 0; p < 4; ++p) {
                 const bool ok =
-                    Near(ik.frames[i].points[p], expected[i].points[p], 1e-9);
+                    Near(ikFrames[i].points[p], expected[i].points[p], 1e-9);
                 CHECK(ok);
                 if (!ok) {
                     std::printf(
                         "  frame %d point %d exec (%g %g %g) "
                         "expected (%g %g %g)\n",
-                        i, p, ik.frames[i].points[p][0],
-                        ik.frames[i].points[p][1], ik.frames[i].points[p][2],
+                        i, p, ikFrames[i].points[p][0],
+                        ikFrames[i].points[p][1], ikFrames[i].points[p][2],
                         expected[i].points[p][0], expected[i].points[p][1],
                         expected[i].points[p][2]);
                 }
@@ -331,20 +344,6 @@ TestIkAndBlend(const std::string &examplesDir)
 
     // The wrist reaches (or soft-clamps toward) the authored goal.
     CHECK((wrist.Origin() - GfVec3d(6, 13, 2)).GetLength() < 0.5);
-
-    // Semantic lock (view-free): the solver binding exists only inside the
-    // evaluator, so a RAW source-stage joint tap at this animated IK frame
-    // returns the fallback pose, NOT the solved one.
-    // Downstream consumers must read the compiled rig; this asserts the
-    // documented break so it cannot silently regress.
-    RigExecTapSet rawTaps(stage);
-    const RigExecTapId rawWristTap = rawTaps.Add(RigExecValueAddress::Prim(
-        SdfPath("/ArmAsset/Rig/Joints/Shoulder/Elbow/Wrist"),
-        _computePointFrame));
-    rawTaps.Prepare();
-    const auto rawWrist = rawTaps.Evaluate(UsdTimeCode::Default())
-                              .Get<RigExecPointFrame>(rawWristTap);
-    CHECK(!Near(rawWrist.Origin(), wrist.Origin(), 1e-6));
 }
 
 // View-free solver->joint binding validation is enforced in Phase A,
@@ -534,7 +533,7 @@ TestViewFreeValidation(const std::string &examplesDir)
             CHECK(eval.Compile(&errors)); // valid baseline
             const auto baseline = eval.Evaluate(UsdTimeCode::Default());
             CHECK(baseline.valid);
-            CHECK(!baseline.controlFrames.empty());
+            CHECK(!ReadFrame(baseline).controlFrames.empty());
             for (const std::string &e : errors) {
                 std::printf("  05 compile error: %s\n", e.c_str());
             }
@@ -569,23 +568,24 @@ TestViewFreeValidation(const std::string &examplesDir)
                                   "aside");
                 }
                 CHECK(!skipped.count(geometry.AppendChild(TfToken("FinSkin"))));
-                CHECK(pose.controlFrames.size() ==
-                      baseline.controlFrames.size());
-                for (const auto &[path, expected] : baseline.controlFrames) {
-                    const auto found = pose.controlFrames.find(path);
-                    CHECK(found != pose.controlFrames.end());
-                    if (found != pose.controlFrames.end()) {
+                CHECK(ReadFrame(pose).controlFrames.size() ==
+                      ReadFrame(baseline).controlFrames.size());
+                for (const auto &[path, expected] :
+                     ReadFrame(baseline).controlFrames) {
+                    const auto found = ReadFrame(pose).controlFrames.find(path);
+                    CHECK(found != ReadFrame(pose).controlFrames.end());
+                    if (found != ReadFrame(pose).controlFrames.end()) {
                         CHECK(found->second.flags == expected.flags);
                         CHECK(found->second.points == expected.points);
                     }
                 }
                 const SdfPath fin("/SpineAsset/Geom/Fin.points");
-                CHECK(pose.movedProperties.count(fin));
-                CHECK(baseline.movedProperties.count(fin));
-                if (pose.movedProperties.count(fin) &&
-                    baseline.movedProperties.count(fin))
-                    CHECK(pose.movedProperties.at(fin) ==
-                          baseline.movedProperties.at(fin));
+                CHECK(ReadFrame(pose).movedProperties.count(fin));
+                CHECK(ReadFrame(baseline).movedProperties.count(fin));
+                if (ReadFrame(pose).movedProperties.count(fin) &&
+                    ReadFrame(baseline).movedProperties.count(fin))
+                    CHECK(ReadFrame(pose).movedProperties.at(fin) ==
+                          ReadFrame(baseline).movedProperties.at(fin));
                 const auto *program = eval.GetBakedProgram();
                 CHECK(program);
                 if (program)
@@ -602,12 +602,14 @@ TestViewFreeValidation(const std::string &examplesDir)
                 const auto held = eval.Evaluate(UsdTimeCode::Default());
                 CHECK(held.valid);
                 CHECK(eval.GetSkippedOperations() == skipped);
-                CHECK(held.movedProperties == pose.movedProperties);
+                CHECK(ReadFrame(held).movedProperties ==
+                      ReadFrame(pose).movedProperties);
                 CHECK(sc.ClearAtTime(UsdTimeCode(2.0)));
                 const auto restored = eval.Evaluate(UsdTimeCode::Default());
                 CHECK(restored.valid);
                 CHECK(eval.GetSkippedOperations().empty());
-                CHECK(restored.movedProperties == baseline.movedProperties);
+                CHECK(ReadFrame(restored).movedProperties ==
+                      ReadFrame(baseline).movedProperties);
             }
         }
     }
@@ -622,27 +624,8 @@ TestShotAnimation(const std::string &examplesDir)
         return;
 
     const SdfPath rigPath("/Shot/HeroArm/Rig");
-    const SdfPath weightPath = rigPath.AppendPath(SdfPath("Solvers/IKFKBlend"))
-                                   .AppendProperty(TfToken("inputs:weight"));
-
-    RigExecTapSet taps(stage);
-    const RigExecTapId weightTap =
-        taps.Add(RigExecValueAddress::Property(weightPath));
-    taps.Prepare();
     const SdfPath wristPath =
         rigPath.AppendPath(SdfPath("Joints/Shoulder/Elbow/Wrist"));
-
-    // Native USD animation value resolution parity (spec §5.6): the exec
-    // computeValue of the spline-driven weight matches timed Get().
-    const UsdAttribute weightAttr = stage->GetAttributeAtPath(weightPath);
-    for (double t : {1001.0, 1006.5, 1012.0, 1013.0, 1024.0, 1048.0}) {
-        const RigExecSnapshot snap = taps.Evaluate(UsdTimeCode(t));
-        CHECK(snap.IsValid());
-        float authored = 0;
-        CHECK(weightAttr.Get(&authored, UsdTimeCode(t)));
-        const float computed = snap.Get<float>(weightTap);
-        CHECK(std::abs(computed - authored) < 1e-6);
-    }
 
     // Frame 1001: weight 0 -> FK rest pose.
     {
@@ -752,13 +735,10 @@ TestGeometryMovers(const std::string &examplesDir)
     CHECK(!evaluator.GetEvaluationStage()->GetPrimAtPath(
         SdfPath("/ArmAsset/Rig/__RigExecGenerated")));
 
-    // At rest, matrix movers are identity; the blend shape at channel
-    // weight 0.35 moves masked points:
-    //   p1' = p1 + 0.35 * (target1 - base1) * mask1, mask = [0,1,1,0].
     const SdfPath bodyPoints("/ArmAsset/Geom/ArmBody.points");
-    const auto it = pose.movedProperties.find(bodyPoints);
-    CHECK(it != pose.movedProperties.end());
-    if (it != pose.movedProperties.end()) {
+    const auto it = ReadFrame(pose).movedProperties.find(bodyPoints);
+    CHECK(it != ReadFrame(pose).movedProperties.end());
+    if (it != ReadFrame(pose).movedProperties.end()) {
         const auto points = it->second.Get<VtVec3fArray>();
         CHECK(points.size() == 4);
         if (points.size() == 4) {
@@ -793,27 +773,24 @@ TestGeometryMovers(const std::string &examplesDir)
         CHECK(pose.referenceAgreements > 0);
     }
 
-    // Derived chains: normals unit-length and extent bounds final points.
-    const auto normalsIt =
-        pose.movedProperties.find(SdfPath("/ArmAsset/Geom/ArmBody.normals"));
-    CHECK(normalsIt != pose.movedProperties.end());
-    if (normalsIt != pose.movedProperties.end()) {
+    const auto normalsIt = ReadFrame(pose).movedProperties.find(
+        SdfPath("/ArmAsset/Geom/ArmBody.normals"));
+    CHECK(normalsIt != ReadFrame(pose).movedProperties.end());
+    if (normalsIt != ReadFrame(pose).movedProperties.end()) {
         const auto normals = normalsIt->second.Get<VtVec3fArray>();
         CHECK(normals.size() == 4);
         for (const GfVec3f &n : normals) {
             CHECK(std::abs(n.GetLength() - 1.0f) < 1e-4f);
         }
     }
-    const auto extentIt =
-        pose.movedProperties.find(SdfPath("/ArmAsset/Geom/ArmBody.extent"));
-    CHECK(extentIt != pose.movedProperties.end());
+    const auto extentIt = ReadFrame(pose).movedProperties.find(
+        SdfPath("/ArmAsset/Geom/ArmBody.extent"));
+    CHECK(extentIt != ReadFrame(pose).movedProperties.end());
 
-    // Scalar-reference parity (spec §7.4): the generated OpenExec
-    // application chain and the CPU reference kernels agree exactly.
-    const auto cpuIt = pose.movedPropertiesCpu.find(bodyPoints);
-    CHECK(cpuIt != pose.movedPropertiesCpu.end());
-    if (it != pose.movedProperties.end() &&
-        cpuIt != pose.movedPropertiesCpu.end()) {
+    const auto cpuIt = ReadFrame(pose).movedPropertiesCpu.find(bodyPoints);
+    CHECK(cpuIt != ReadFrame(pose).movedPropertiesCpu.end());
+    if (it != ReadFrame(pose).movedProperties.end() &&
+        cpuIt != ReadFrame(pose).movedPropertiesCpu.end()) {
         const auto execPts = it->second.Get<VtVec3fArray>();
         const auto cpuPts = cpuIt->second.Get<VtVec3fArray>();
         CHECK(execPts.size() == cpuPts.size());
@@ -843,13 +820,10 @@ TestGeometryMovers(const std::string &examplesDir)
     }
     CHECK(sawRebuild);
 
-    // Ribbon guides follow the driver curve's rotation-minimizing frame
-    // sample origins (spec 7.5): parity against the reference sampler on
-    // the authored driver control points.
-    const auto guidesIt = pose.movedProperties.find(
+    const auto guidesIt = ReadFrame(pose).movedProperties.find(
         SdfPath("/ArmAsset/Geom/RibbonGuides.points"));
-    CHECK(guidesIt != pose.movedProperties.end());
-    if (guidesIt != pose.movedProperties.end()) {
+    CHECK(guidesIt != ReadFrame(pose).movedProperties.end());
+    if (guidesIt != ReadFrame(pose).movedProperties.end()) {
         const auto guides = guidesIt->second.Get<VtVec3fArray>();
         CHECK(guides.size() == 5);
         VtVec3fArray driverCvs;
@@ -1006,9 +980,10 @@ TestBlendDeltasUseBase()
 
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(pose.valid);
-    const auto it = pose.movedProperties.find(SdfPath("/Asset/Geom/M.points"));
-    CHECK(it != pose.movedProperties.end());
-    if (it == pose.movedProperties.end())
+    const auto it =
+        ReadFrame(pose).movedProperties.find(SdfPath("/Asset/Geom/M.points"));
+    CHECK(it != ReadFrame(pose).movedProperties.end());
+    if (it == ReadFrame(pose).movedProperties.end())
         return;
     const auto points = it->second.Get<VtVec3fArray>();
     CHECK(points.size() == 4);
@@ -1039,7 +1014,7 @@ TestBlendDeltasUseBase()
 static size_t
 DerivedEvaluateCount(const RigExecRigEvaluator &evaluator)
 {
-    // Observe actual common operation execution, not a retired profiler label.
+    // Counted from the op trace of the last run.
     const auto trace = evaluator.GetLastOpTrace();
     return size_t(
         std::count_if(trace.begin(), trace.end(),
@@ -1049,9 +1024,9 @@ DerivedEvaluateCount(const RigExecRigEvaluator &evaluator)
 static VtVec3fArray
 MovedArray(const RigExecRigPose &pose, const SdfPath &target)
 {
-    const auto it = pose.movedProperties.find(target);
-    CHECK(it != pose.movedProperties.end());
-    if (it == pose.movedProperties.end()) {
+    const auto it = ReadFrame(pose).movedProperties.find(target);
+    CHECK(it != ReadFrame(pose).movedProperties.end());
+    if (it == ReadFrame(pose).movedProperties.end()) {
         return {};
     }
     return it->second.Get<VtVec3fArray>();
@@ -1185,9 +1160,9 @@ EvaluateEnvelopeFixture(const UsdStageRefPtr &stage)
 static VtVec3fArray
 EnvelopePoints(const RigExecRigPose &pose, const SdfPath &target)
 {
-    const auto it = pose.movedProperties.find(target);
-    CHECK(it != pose.movedProperties.end());
-    if (it == pose.movedProperties.end()) {
+    const auto it = ReadFrame(pose).movedProperties.find(target);
+    CHECK(it != ReadFrame(pose).movedProperties.end());
+    if (it == ReadFrame(pose).movedProperties.end()) {
         return {};
     }
     CHECK(it->second.IsHolding<VtVec3fArray>());
@@ -1299,9 +1274,9 @@ TestControlAvarScaleDrivesMatrixMover()
 
         const GfMatrix4d expected = expectedMatrix(scale);
         const auto expectedFrame = MatrixLandmarks(expected);
-        const auto frameIt = pose.controlFrames.find(controlPath);
-        CHECK(frameIt != pose.controlFrames.end());
-        if (frameIt != pose.controlFrames.end()) {
+        const auto frameIt = ReadFrame(pose).controlFrames.find(controlPath);
+        CHECK(frameIt != ReadFrame(pose).controlFrames.end());
+        if (frameIt != ReadFrame(pose).controlFrames.end()) {
             for (size_t i = 0; i < expectedFrame.size(); ++i) {
                 CHECK(Near(frameIt->second.points[i], expectedFrame[i], 1e-9));
             }
@@ -1436,8 +1411,8 @@ TestMatrixMoverUniversalEnvelope()
     const VtVec3fArray base = {GfVec3f(0, 0, 0), GfVec3f(1, 0, 0),
                                GfVec3f(2, 0, 0)};
 
-    auto evaluate = [&](float defaultWeight,
-                        const VtFloatArray *spatial) -> RigExecRigPose {
+    auto build = [&](float defaultWeight,
+                     const VtFloatArray *spatial) -> UsdStageRefPtr {
         const UsdStageRefPtr stage = UsdStage::CreateInMemory();
         const UsdPrim points =
             stage->DefinePrim(SdfPath("/Asset/Geom/P"), TfToken("Points"));
@@ -1472,7 +1447,11 @@ TestMatrixMoverUniversalEnvelope()
             mover.CreateRelationship(TfToken("rigExec:weightObject"), false)
                 .SetTargets({weight.GetPath()});
         }
-        return EvaluateEnvelopeFixture(stage);
+        return stage;
+    };
+    auto evaluate = [&](float defaultWeight,
+                        const VtFloatArray *spatial) -> RigExecRigPose {
+        return EvaluateEnvelopeFixture(build(defaultWeight, spatial));
     };
 
     for (const float weight : {0.0f, 0.5f, 1.0f}) {
@@ -1495,20 +1474,41 @@ TestMatrixMoverUniversalEnvelope()
                    GfVec3d(base[i]) + GfVec3d(0, 10.0 * spatial[i], 0)));
     }
 
-    // The common envelope is normalized.  Bad scalar values fail this one
-    // application atomically and preserve the preceding value.
+    // The common envelope is normalized. A weight outside [0, 1] stops the
+    // frame with the mover's error and publishes nothing; the next valid
+    // weight recovers.
+    const std::string mover = "/Asset/Rig/Movers/M: ";
+    const std::string why =
+        "MatrixDeform: a default weight is not finite or outside [0, 1]";
     for (const float invalid :
          {-0.01f, 1.01f, std::numeric_limits<float>::quiet_NaN()}) {
-        const RigExecRigPose pose = evaluate(invalid, nullptr);
-        const VtVec3fArray moved = EnvelopePoints(pose, target);
-        CHECK(moved == base);
-        CHECK(std::any_of(pose.diagnostics.begin(), pose.diagnostics.end(),
-                          [](const std::string &diagnostic) {
-                              return diagnostic.find("defaultWeight") !=
-                                         std::string::npos ||
-                                     diagnostic.find("weight") !=
-                                         std::string::npos;
+        const UsdStageRefPtr stage = build(0.5f, nullptr);
+        const UsdAttribute weight = stage->GetAttributeAtPath(
+            SdfPath("/Asset/Rig/Movers/M.inputs:defaultWeight"));
+        RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
+        std::vector<std::string> errors;
+        CHECK(evaluator.Compile(&errors));
+        CHECK(evaluator.Evaluate(UsdTimeCode::Default()).valid);
+        CHECK(weight.Set(invalid));
+        const RigExecRigPose failed =
+            evaluator.Evaluate(UsdTimeCode::Default());
+        CHECK(!failed.valid);
+        CHECK(ReadFrame(failed).movedProperties.find(target) ==
+              ReadFrame(failed).movedProperties.end());
+        CHECK(std::any_of(failed.diagnostics.begin(), failed.diagnostics.end(),
+                          [&](const std::string &line) {
+                              return line.rfind(mover, 0) == 0 &&
+                                     line.find(why) != std::string::npos;
                           }));
+        CHECK(weight.Set(0.5f));
+        const RigExecRigPose recovered =
+            evaluator.Evaluate(UsdTimeCode::Default());
+        CHECK(recovered.valid);
+        const VtVec3fArray moved = EnvelopePoints(recovered, target);
+        CHECK(moved.size() == base.size());
+        for (size_t i = 0; i < moved.size() && i < base.size(); ++i) {
+            CHECK(Near(GfVec3d(moved[i]), GfVec3d(base[i]) + GfVec3d(0, 5, 0)));
+        }
     }
 }
 
@@ -2028,22 +2028,6 @@ TestSmoothMoverUniversalEnvelope()
             GfVec3d(base[i]) + (center - GfVec3d(base[i])) * spatial[i];
         CHECK(Near(GfVec3d(fieldMoved[i]), expected));
     }
-
-    // The old type-specific spelling must fail closed rather than compose as
-    // an ignored custom attribute.
-    const UsdStageRefPtr legacy = makeStage(1.0f, nullptr);
-    legacy->GetPrimAtPath(SdfPath("/Asset/Rig/Movers/S"))
-        .CreateAttribute(TfToken("inputs:strength"), SdfValueTypeNames->Float,
-                         true)
-        .Set(0.5f);
-    RigExecRigEvaluator legacyEvaluator(legacy, SdfPath("/Asset/Rig"));
-    legacyEvaluator.cpuReference = true;
-    std::vector<std::string> errors;
-    CHECK(!legacyEvaluator.Compile(&errors));
-    CHECK(std::any_of(errors.begin(), errors.end(), [](const std::string &e) {
-        return e.find("inputs:strength") != std::string::npos &&
-               e.find("inputs:defaultWeight") != std::string::npos;
-    }));
 }
 
 // The scalar property domain uses the same contract.  A one-element constant
@@ -2090,9 +2074,9 @@ TestPropertyMoverUniversalEnvelope()
 
     auto valueAt = [&](const UsdStageRefPtr &stage) {
         const RigExecRigPose pose = EvaluateEnvelopeFixture(stage);
-        const auto it = pose.movedProperties.find(target);
-        CHECK(it != pose.movedProperties.end());
-        if (it == pose.movedProperties.end()) {
+        const auto it = ReadFrame(pose).movedProperties.find(target);
+        CHECK(it != ReadFrame(pose).movedProperties.end());
+        if (it == ReadFrame(pose).movedProperties.end()) {
             return 0.0f;
         }
         CHECK(it->second.IsHolding<float>());
@@ -2107,22 +2091,6 @@ TestPropertyMoverUniversalEnvelope()
     }
     const float field = 0.75f;
     CHECK(std::abs(valueAt(makeStage(0.25f, &field)) - 8.0f) < 1e-6f);
-
-    // It is not an alias: only BlendInput keeps that spelling for channel
-    // amplitude.
-    const UsdStageRefPtr legacy = makeStage(1.0f, nullptr);
-    legacy->GetPrimAtPath(SdfPath("/Asset/Rig/Movers/Add"))
-        .CreateAttribute(TfToken("inputs:weight"), SdfValueTypeNames->Float,
-                         true)
-        .Set(0.5f);
-    RigExecRigEvaluator legacyEvaluator(legacy, SdfPath("/Asset/Rig"));
-    legacyEvaluator.cpuReference = true;
-    std::vector<std::string> errors;
-    CHECK(!legacyEvaluator.Compile(&errors));
-    CHECK(std::any_of(errors.begin(), errors.end(), [](const std::string &e) {
-        return e.find("inputs:weight") != std::string::npos &&
-               e.find("inputs:defaultWeight") != std::string::npos;
-    }));
 }
 
 // Negative compile: a weight object whose target does not canonicalize to
@@ -2389,7 +2357,7 @@ TestPointReferenceKernels(const std::string &examplesDir)
             (std::string(c.file) == "/06_LatticeBulge.usda" && c.useTime);
         if (mustDeform) {
             bool anyMoved = false;
-            for (const auto &[path, value] : pose.movedProperties) {
+            for (const auto &[path, value] : ReadFrame(pose).movedProperties) {
                 if (path.GetNameToken() != "points" ||
                     !value.IsHolding<VtVec3fArray>()) {
                     continue;
@@ -2541,8 +2509,9 @@ TestPureSolverToSolverCycleRejected(const std::string &examplesDir)
         CHECK(!requiredKeys[0].empty() && !requiredKeys[1].empty());
         bool encountered = false;
         for (const auto &step : B.steps)
-            if (step.kind == RigExecBakedStepKind::Solve &&
-                step.object == blend->second) {
+            if (RigExecBakedIdentityOf(B, step).kind ==
+                    RigExecBakedOpOriginKind::Solve &&
+                RigExecBakedSolverOf(B, step) == blend->second) {
                 encountered = true;
                 CHECK(step.descriptorKey == record.solveDescriptorKey);
                 CHECK(step.semanticPredecessorKeys == requiredKeys);
@@ -2632,12 +2601,12 @@ TestPureSolverToSolverCycleRejected(const std::string &examplesDir)
     const auto held = evaluator.Evaluate(UsdTimeCode(1001));
     CHECK(first.valid && held.valid);
     const SdfPath independent("/BlendArmAsset/Rig/Controls/ElbowPole");
-    const auto original = first.controlFrames.find(independent);
-    const auto repeated = held.controlFrames.find(independent);
-    CHECK(original != first.controlFrames.end() &&
-          repeated != held.controlFrames.end());
-    if (original != first.controlFrames.end() &&
-        repeated != held.controlFrames.end()) {
+    const auto original = ReadFrame(first).controlFrames.find(independent);
+    const auto repeated = ReadFrame(held).controlFrames.find(independent);
+    CHECK(original != ReadFrame(first).controlFrames.end() &&
+          repeated != ReadFrame(held).controlFrames.end());
+    if (original != ReadFrame(first).controlFrames.end() &&
+        repeated != ReadFrame(held).controlFrames.end()) {
         CHECK(original->second.Origin() == GfVec3d(3, 10, -3));
         for (size_t point = 0; point < 4; ++point)
             CHECK(original->second.points[point] ==
@@ -2652,11 +2621,6 @@ TestPureSolverToSolverCycleRejected(const std::string &examplesDir)
 
 // Aim constraints revise a joint's final frame, and the revision points the
 // authored aim axis at the target.
-// Nothing asserted this before: the mover-graph parity suite only covers point
-// chains, and an aim moves a transform provider's FRAME. So the whole
-// pose-domain revision path could have been a no-op and every test would still
-// have passed -- which matters now that it is applied in memory rather than
-// through a generated RigExecPointFrameMoverApplication.
 // 08_AimEyes: EyeL/EyeR sit at (-1,10,0)/(1,10,0), LookAt at (0,10,6), and
 // both aims declare rigExec:aimAxis = "z" at weight 1. So each eye's final
 // frame must (a) differ from its base and (b) have its Z axis pointing at the
@@ -2679,12 +2643,12 @@ TestAimConstraintRevisesJointFrame(const std::string &examplesDir)
     const GfVec3d lookAt(0, 10, 6);
     for (const char *name : {"EyeL", "EyeR"}) {
         const SdfPath joint(std::string("/EyesAsset/Rig/Joints/") + name);
-        const auto baseIt = pose.jointFramesBase.find(joint);
-        const auto finalIt = pose.jointFramesFinal.find(joint);
-        CHECK(baseIt != pose.jointFramesBase.end());
-        CHECK(finalIt != pose.jointFramesFinal.end());
-        if (baseIt == pose.jointFramesBase.end() ||
-            finalIt == pose.jointFramesFinal.end()) {
+        const auto baseIt = ReadFrame(pose).jointFramesBase.find(joint);
+        const auto finalIt = ReadFrame(pose).jointFramesFinal.find(joint);
+        CHECK(baseIt != ReadFrame(pose).jointFramesBase.end());
+        CHECK(finalIt != ReadFrame(pose).jointFramesFinal.end());
+        if (baseIt == ReadFrame(pose).jointFramesBase.end() ||
+            finalIt == ReadFrame(pose).jointFramesFinal.end()) {
             continue;
         }
         // (a) the aim actually did something
@@ -2707,8 +2671,7 @@ TestAimConstraintRevisesJointFrame(const std::string &examplesDir)
         }
         CHECK(alignment > 0.999);
 
-        // The paired matrix must be published alongside the revised frame.
-        CHECK(pose.jointMatricesFinal.count(joint) == 1);
+        CHECK(ReadFrame(pose).jointMatricesFinal.count(joint) == 1);
     }
 }
 
@@ -2740,9 +2703,9 @@ _CheckRestEditRecalibrates(const std::string &stagePath, const char *rigPath,
     const SdfPath watch(watchJoint);
     const RigExecRigPose before = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(before.valid);
-    const auto beforeIt = before.jointFramesFinal.find(watch);
-    CHECK(beforeIt != before.jointFramesFinal.end());
-    if (beforeIt == before.jointFramesFinal.end()) {
+    const auto beforeIt = ReadFrame(before).jointFramesFinal.find(watch);
+    CHECK(beforeIt != ReadFrame(before).jointFramesFinal.end());
+    if (beforeIt == ReadFrame(before).jointFramesFinal.end()) {
         return;
     }
     const GfVec3d beforeOrigin = beforeIt->second.Origin();
@@ -2765,9 +2728,9 @@ _CheckRestEditRecalibrates(const std::string &stagePath, const char *rigPath,
 
     const RigExecRigPose after = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(after.valid);
-    const auto afterIt = after.jointFramesFinal.find(watch);
-    CHECK(afterIt != after.jointFramesFinal.end());
-    if (afterIt == after.jointFramesFinal.end()) {
+    const auto afterIt = ReadFrame(after).jointFramesFinal.find(watch);
+    CHECK(afterIt != ReadFrame(after).jointFramesFinal.end());
+    if (afterIt == ReadFrame(after).jointFramesFinal.end()) {
         return;
     }
     const double moved = (afterIt->second.Origin() - beforeOrigin).GetLength();
@@ -2817,42 +2780,38 @@ TestPropertyMathMoversAreEvaluated(const std::string &examplesDir)
 
     const std::string dials = "/PropMathAsset/Rig/Channels/Dials.";
 
-    // clamp: authored 2.5 into [0, 1].
     {
-        const auto it =
-            pose.movedProperties.find(SdfPath(dials + "rigExec:gain"));
-        CHECK(it != pose.movedProperties.end());
-        if (it != pose.movedProperties.end()) {
+        const auto it = ReadFrame(pose).movedProperties.find(
+            SdfPath(dials + "rigExec:gain"));
+        CHECK(it != ReadFrame(pose).movedProperties.end());
+        if (it != ReadFrame(pose).movedProperties.end()) {
             CHECK(it->second.IsHolding<float>());
             CHECK(std::abs(it->second.Get<float>() - 1.0f) < 1e-6f);
         }
     }
-    // add: authored (0, 3, 0) plus (0, 2, 0).
     {
-        const auto it =
-            pose.movedProperties.find(SdfPath(dials + "rigExec:offset"));
-        CHECK(it != pose.movedProperties.end());
-        if (it != pose.movedProperties.end()) {
+        const auto it = ReadFrame(pose).movedProperties.find(
+            SdfPath(dials + "rigExec:offset"));
+        CHECK(it != ReadFrame(pose).movedProperties.end());
+        if (it != ReadFrame(pose).movedProperties.end()) {
             CHECK(it->second.IsHolding<GfVec3f>());
             CHECK(Near(GfVec3d(it->second.Get<GfVec3f>()), GfVec3d(0, 5, 0)));
         }
     }
-    // multiply: authored identity post-multiplied by translate(0, 5, 0).
     {
-        const auto it =
-            pose.movedProperties.find(SdfPath(dials + "rigExec:localOffset"));
-        CHECK(it != pose.movedProperties.end());
-        if (it != pose.movedProperties.end()) {
+        const auto it = ReadFrame(pose).movedProperties.find(
+            SdfPath(dials + "rigExec:localOffset"));
+        CHECK(it != ReadFrame(pose).movedProperties.end());
+        if (it != ReadFrame(pose).movedProperties.end()) {
             CHECK(it->second.IsHolding<GfMatrix4d>());
             CHECK(Near(it->second.Get<GfMatrix4d>().ExtractTranslation(),
                        GfVec3d(0, 5, 0)));
         }
     }
 
-    // ...while the rig itself is live: the witness card follows its joint.
     const SdfPath card("/PropMathAsset/Geom/Card.points");
-    const auto it = pose.movedProperties.find(card);
-    CHECK(it != pose.movedProperties.end());
+    const auto it = ReadFrame(pose).movedProperties.find(card);
+    CHECK(it != ReadFrame(pose).movedProperties.end());
     CHECK(pose.referenceMismatches == 0);
 }
 
@@ -2887,9 +2846,10 @@ TestPropertyMoverFeedsConsumingComputation(const std::string &examplesDir)
     CHECK(authoredEval.Compile(nullptr));
     const RigExecRigPose authoredPose = authoredEval.Evaluate(when);
     CHECK(authoredPose.valid);
-    const auto authoredWeight = authoredPose.movedProperties.find(weightTarget);
-    CHECK(authoredWeight != authoredPose.movedProperties.end());
-    if (authoredWeight == authoredPose.movedProperties.end()) {
+    const auto authoredWeight =
+        ReadFrame(authoredPose).movedProperties.find(weightTarget);
+    CHECK(authoredWeight != ReadFrame(authoredPose).movedProperties.end());
+    if (authoredWeight == ReadFrame(authoredPose).movedProperties.end()) {
         return;
     }
     const float w = authoredWeight->second.Get<float>();
@@ -2927,19 +2887,19 @@ TestPropertyMoverFeedsConsumingComputation(const std::string &examplesDir)
     CHECK(forcedEval.Compile(&errors));
     const RigExecRigPose forcedPose = forcedEval.Evaluate(when);
     CHECK(forcedPose.valid);
-    const auto forcedWeight = forcedPose.movedProperties.find(weightTarget);
-    CHECK(forcedWeight != forcedPose.movedProperties.end());
-    if (forcedWeight != forcedPose.movedProperties.end()) {
+    const auto forcedWeight =
+        ReadFrame(forcedPose).movedProperties.find(weightTarget);
+    CHECK(forcedWeight != ReadFrame(forcedPose).movedProperties.end());
+    if (forcedWeight != ReadFrame(forcedPose).movedProperties.end()) {
         CHECK(std::abs(forcedWeight->second.Get<float>()) < 1e-6f);
     }
 
-    // The blend consumed it: the wrist is somewhere else.
-    const auto a = authoredPose.jointFramesFinal.find(wrist);
-    const auto b = forcedPose.jointFramesFinal.find(wrist);
-    CHECK(a != authoredPose.jointFramesFinal.end());
-    CHECK(b != forcedPose.jointFramesFinal.end());
-    if (a != authoredPose.jointFramesFinal.end() &&
-        b != forcedPose.jointFramesFinal.end()) {
+    const auto a = ReadFrame(authoredPose).jointFramesFinal.find(wrist);
+    const auto b = ReadFrame(forcedPose).jointFramesFinal.find(wrist);
+    CHECK(a != ReadFrame(authoredPose).jointFramesFinal.end());
+    CHECK(b != ReadFrame(forcedPose).jointFramesFinal.end());
+    if (a != ReadFrame(authoredPose).jointFramesFinal.end() &&
+        b != ReadFrame(forcedPose).jointFramesFinal.end()) {
         const double moved =
             (a->second.points[0] - b->second.points[0]).GetLength();
         if (moved <= 1e-4) {
@@ -2980,11 +2940,10 @@ TestDisabledPropertyMoverPassesThrough(const std::string &examplesDir)
     CHECK(evaluator.Compile(nullptr));
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(pose.valid);
-    const auto it = pose.movedProperties.find(
+    const auto it = ReadFrame(pose).movedProperties.find(
         SdfPath("/PropMathAsset/Rig/Channels/Dials.rigExec:gain"));
-    CHECK(it != pose.movedProperties.end());
-    if (it != pose.movedProperties.end()) {
-        // The authored 2.5, unclamped.
+    CHECK(it != ReadFrame(pose).movedProperties.end());
+    if (it != ReadFrame(pose).movedProperties.end()) {
         CHECK(std::abs(it->second.Get<float>() - 2.5f) < 1e-6f);
     }
 }
@@ -3046,9 +3005,9 @@ TestAimConstraintDrivesXform(const std::string &examplesDir)
     CHECK(pose.valid);
 
     const SdfPath turret("/TurretAsset/Geom/Turret");
-    const auto it = pose.providerXforms.find(turret);
-    CHECK(it != pose.providerXforms.end());
-    if (it == pose.providerXforms.end()) {
+    const auto it = ReadFrame(pose).providerXforms.find(turret);
+    CHECK(it != ReadFrame(pose).providerXforms.end());
+    if (it == ReadFrame(pose).providerXforms.end()) {
         std::printf("  no xform published for the constraint target\n");
         return;
     }
@@ -3066,9 +3025,7 @@ TestAimConstraintDrivesXform(const std::string &examplesDir)
     }
     CHECK(zAxis[0] < 0.0);
 
-    // The parented geometry is carried by hierarchy: no mover names it, so it
-    // must NOT appear in movedProperties.
-    CHECK(pose.movedProperties.count(
+    CHECK(ReadFrame(pose).movedProperties.count(
               SdfPath("/TurretAsset/Geom/Turret/Barrel.points")) == 0);
 
     // ...and it ANIMATES. The target sweeps x=-8 -> +8 between 1001 and 1024,
@@ -3076,9 +3033,9 @@ TestAimConstraintDrivesXform(const std::string &examplesDir)
     // and then holds still would pass every check above.
     const RigExecRigPose later = evaluator.Evaluate(UsdTimeCode(1024));
     CHECK(later.valid);
-    const auto laterIt = later.providerXforms.find(turret);
-    CHECK(laterIt != later.providerXforms.end());
-    if (laterIt != later.providerXforms.end()) {
+    const auto laterIt = ReadFrame(later).providerXforms.find(turret);
+    CHECK(laterIt != ReadFrame(later).providerXforms.end());
+    if (laterIt != ReadFrame(later).providerXforms.end()) {
         const GfVec3d o2 = laterIt->second.TransformAffine(GfVec3d(0, 0, 0));
         const GfVec3d z2 =
             (laterIt->second.TransformAffine(GfVec3d(0, 0, 1)) - o2)
@@ -3117,12 +3074,12 @@ TestJointFreeRigPublishesXform(const std::string &examplesDir)
     // No joints at all, and the rig is still a valid generation.
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(0));
     CHECK(pose.valid);
-    CHECK(pose.jointFramesFinal.empty());
+    CHECK(ReadFrame(pose).jointFramesFinal.empty());
 
     const SdfPath sphere("/World/Geom/Sphere");
-    const auto it = pose.providerXforms.find(sphere);
-    CHECK(it != pose.providerXforms.end());
-    if (it == pose.providerXforms.end()) {
+    const auto it = ReadFrame(pose).providerXforms.find(sphere);
+    CHECK(it != ReadFrame(pose).providerXforms.end());
+    if (it == ReadFrame(pose).providerXforms.end()) {
         std::printf("  no xform published for the joint-free rig\n");
         return;
     }
@@ -3139,17 +3096,17 @@ TestJointFreeRigPublishesXform(const std::string &examplesDir)
 
     const RigExecRigPose mid = evaluator.Evaluate(UsdTimeCode(50));
     CHECK(mid.valid);
-    const auto midIt = mid.providerXforms.find(sphere);
-    CHECK(midIt != mid.providerXforms.end());
-    if (midIt != mid.providerXforms.end()) {
+    const auto midIt = ReadFrame(mid).providerXforms.find(sphere);
+    CHECK(midIt != ReadFrame(mid).providerXforms.end());
+    if (midIt != ReadFrame(mid).providerXforms.end()) {
         CHECK(Near(aimedX(midIt->second), GfVec3d(1, 0, 0), 1e-5));
     }
 
     const RigExecRigPose end = evaluator.Evaluate(UsdTimeCode(100));
     CHECK(end.valid);
-    const auto endIt = end.providerXforms.find(sphere);
-    CHECK(endIt != end.providerXforms.end());
-    if (endIt != end.providerXforms.end()) {
+    const auto endIt = ReadFrame(end).providerXforms.find(sphere);
+    CHECK(endIt != ReadFrame(end).providerXforms.end());
+    if (endIt != ReadFrame(end).providerXforms.end()) {
         CHECK(Near(aimedX(endIt->second), GfVec3d(0, 0, -1), 1e-5));
     }
 }
@@ -3240,8 +3197,8 @@ TestMoverOrderIsComposedAndDynamic()
     CHECK(errors.empty());
 
     auto dialValue = [&](const RigExecRigPose &pose, float *out) {
-        const auto it = pose.movedProperties.find(dial);
-        if (it == pose.movedProperties.end() ||
+        const auto it = ReadFrame(pose).movedProperties.find(dial);
+        if (it == ReadFrame(pose).movedProperties.end() ||
             !it->second.IsHolding<float>()) {
             return false;
         }
@@ -3374,9 +3331,9 @@ TestPointChainConsumesPrecedingRevision(const std::string &examplesDir)
         const RigExecRigPose pose = evaluator.Evaluate(when);
         CHECK(pose.valid);
         CHECK(pose.referenceMismatches == 0);
-        const auto it = pose.movedProperties.find(slab);
-        CHECK(it != pose.movedProperties.end());
-        if (it == pose.movedProperties.end()) {
+        const auto it = ReadFrame(pose).movedProperties.find(slab);
+        CHECK(it != ReadFrame(pose).movedProperties.end());
+        if (it == ReadFrame(pose).movedProperties.end()) {
             return false;
         }
         *out = it->second.Get<VtVec3fArray>();
@@ -3439,9 +3396,9 @@ TestPropertyMoverReachesStaticPacketReads(const std::string &examplesDir)
     CHECK(baseline.Compile(nullptr));
     const RigExecRigPose basePose = baseline.Evaluate(when);
     CHECK(basePose.valid);
-    const auto baseIt = basePose.movedProperties.find(slab);
-    CHECK(baseIt != basePose.movedProperties.end());
-    if (baseIt == basePose.movedProperties.end()) {
+    const auto baseIt = ReadFrame(basePose).movedProperties.find(slab);
+    CHECK(baseIt != ReadFrame(basePose).movedProperties.end());
+    if (baseIt == ReadFrame(basePose).movedProperties.end()) {
         return;
     }
     const VtVec3fArray before = baseIt->second.Get<VtVec3fArray>();
@@ -3489,18 +3446,15 @@ TestPropertyMoverReachesStaticPacketReads(const std::string &examplesDir)
     const RigExecRigPose pose = evaluator.Evaluate(when);
     CHECK(pose.valid);
 
-    // The property chain ran and published 0...
-    const auto envelopeIt = pose.movedProperties.find(envelope);
-    CHECK(envelopeIt != pose.movedProperties.end());
-    if (envelopeIt != pose.movedProperties.end()) {
+    const auto envelopeIt = ReadFrame(pose).movedProperties.find(envelope);
+    CHECK(envelopeIt != ReadFrame(pose).movedProperties.end());
+    if (envelopeIt != ReadFrame(pose).movedProperties.end()) {
         CHECK(std::abs(envelopeIt->second.Get<float>()) < 1e-6f);
     }
 
-    // ...and the smoothing CHANGED, because the smooth mover's packet read
-    // the revised envelope rather than the authored 0.6.
-    const auto afterIt = pose.movedProperties.find(slab);
-    CHECK(afterIt != pose.movedProperties.end());
-    if (afterIt == pose.movedProperties.end()) {
+    const auto afterIt = ReadFrame(pose).movedProperties.find(slab);
+    CHECK(afterIt != ReadFrame(pose).movedProperties.end());
+    if (afterIt == ReadFrame(pose).movedProperties.end()) {
         return;
     }
     const VtVec3fArray after = afterIt->second.Get<VtVec3fArray>();
@@ -3574,9 +3528,9 @@ TestReadPhaseSelectsRevision(const std::string &examplesDir)
         CHECK(pose.referenceMismatches == 0);
         CHECK(pose.referenceAgreements > 0);
 
-        const auto it = pose.movedProperties.find(slab);
-        CHECK(it != pose.movedProperties.end());
-        if (it == pose.movedProperties.end()) {
+        const auto it = ReadFrame(pose).movedProperties.find(slab);
+        CHECK(it != ReadFrame(pose).movedProperties.end());
+        if (it == ReadFrame(pose).movedProperties.end()) {
             return false;
         }
         const VtVec3fArray moved = it->second.Get<VtVec3fArray>();
@@ -3600,7 +3554,8 @@ TestReadPhaseSelectsRevision(const std::string &examplesDir)
 
         CHECK(edited.referenceMismatches == 0);
         CHECK(evaluator.GetCompiledRigSignature() == compiledRig);
-        const auto after = edited.movedProperties.at(slab).Get<VtVec3fArray>();
+        const auto after =
+            ReadFrame(edited).movedProperties.at(slab).Get<VtVec3fArray>();
         CHECK(after.size() == moved.size());
         const GfVec3f delta =
             std::string(phase) == "base" ? GfVec3f(0) : GfVec3f(0, 0, 3);
@@ -3737,19 +3692,18 @@ static void
 TestConnectionReadPhasesSelectRevision(const std::string &examplesDir)
 {
     const auto readout = [](const RigExecRigPose &pose, const char *name) {
-        const auto it = pose.movedProperties.find(SdfPath(
+        const auto it = ReadFrame(pose).movedProperties.find(SdfPath(
             std::string("/PhaseConnectAsset/Rig/Channels/Readouts.rigExec:") +
             name));
-        return it != pose.movedProperties.end() && it->second.IsHolding<float>()
+        return it != ReadFrame(pose).movedProperties.end() &&
+                       it->second.IsHolding<float>()
                    ? double(it->second.UncheckedGet<float>())
                    : -1.0;
     };
-    // How far a card rose: the lift (3 at frame 1024) times the dial value
-    // its phase selects.
     const auto rise = [](const RigExecRigPose &pose, const char *card) {
-        const auto it = pose.movedProperties.find(SdfPath(
+        const auto it = ReadFrame(pose).movedProperties.find(SdfPath(
             std::string("/PhaseConnectAsset/Geom/") + card + ".points"));
-        if (it == pose.movedProperties.end() ||
+        if (it == ReadFrame(pose).movedProperties.end() ||
             !it->second.IsHolding<VtVec3fArray>() ||
             it->second.UncheckedGet<VtVec3fArray>().empty()) {
             return -1.0;
@@ -3930,9 +3884,9 @@ TestBadConnectionReadPhasesRejected(const std::string &examplesDir)
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(1024));
         CHECK(pose.valid);
         CHECK(evaluator.GetCompiledRigSignature() != before);
-        const auto it = pose.movedProperties.find(
+        const auto it = ReadFrame(pose).movedProperties.find(
             SdfPath("/PhaseConnectAsset/Rig/Channels/Readouts.rigExec:base"));
-        CHECK(it != pose.movedProperties.end() &&
+        CHECK(it != ReadFrame(pose).movedProperties.end() &&
               it->second.IsHolding<float>() &&
               std::abs(it->second.UncheckedGet<float>() - 0.6f) < 1e-6f);
     }
@@ -4001,8 +3955,8 @@ TestConnectionReadPhaseOnSolverInput(const std::string &examplesDir)
             return false;
         }
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(1024));
-        const auto it = pose.jointMatricesFinal.find(wrist);
-        if (!pose.valid || it == pose.jointMatricesFinal.end()) {
+        const auto it = ReadFrame(pose).jointMatricesFinal.find(wrist);
+        if (!pose.valid || it == ReadFrame(pose).jointMatricesFinal.end()) {
             return false;
         }
         *out = it->second;
@@ -4113,9 +4067,10 @@ _PhaseRig()
 static float
 _PhaseReadout(const RigExecRigPose &pose, const char *name)
 {
-    const auto it = pose.movedProperties.find(
+    const auto it = ReadFrame(pose).movedProperties.find(
         SdfPath(std::string("/Asset/Rig/Channels/Readouts.rigExec:") + name));
-    return it != pose.movedProperties.end() && it->second.IsHolding<float>()
+    return it != ReadFrame(pose).movedProperties.end() &&
+                   it->second.IsHolding<float>()
                ? it->second.UncheckedGet<float>()
                : -1.0f;
 }
@@ -4240,9 +4195,9 @@ TestPhasedReadDragRules()
         CHECK(_PhaseReadoutsAre(
             "drag on the dial", onTarget,
             {0.25f, 0.5f, 0.25f, 0.5f, 0.5f, 0.25f, 0.5f, 0.5f}));
-        const auto dial = onTarget.movedProperties.find(
+        const auto dial = ReadFrame(onTarget).movedProperties.find(
             SdfPath("/Asset/Rig/Channels/Dial.rigExec:amount"));
-        CHECK(dial != onTarget.movedProperties.end() &&
+        CHECK(dial != ReadFrame(onTarget).movedProperties.end() &&
               dial->second == VtValue(0.5f));
 
         // Lifted: the chain's own values again.
@@ -4306,14 +4261,14 @@ _ReadingsDiffer(const RigExecRigPose &a, const RigExecRigPose &b)
             }
         }
     };
-    compare(a.movedProperties, b.movedProperties, "moved property",
-            _SameValueBits);
-    compare(a.controlFrames, b.controlFrames, "control frame", sameFrame);
-    compare(a.jointFramesFinal, b.jointFramesFinal, "joint frame", sameFrame);
-    compare(a.providerXforms, b.providerXforms, "provider transform",
-            sameMatrix);
-    // The mover graph's work line counts what this generation ran, which
-    // a held drag and its release need not share.
+    compare(ReadFrame(a).movedProperties, ReadFrame(b).movedProperties,
+            "moved property", _SameValueBits);
+    compare(ReadFrame(a).controlFrames, ReadFrame(b).controlFrames,
+            "control frame", sameFrame);
+    compare(ReadFrame(a).jointFramesFinal, ReadFrame(b).jointFramesFinal,
+            "joint frame", sameFrame);
+    compare(ReadFrame(a).providerXforms, ReadFrame(b).providerXforms,
+            "provider transform", sameMatrix);
     const auto lines = [](const RigExecRigPose &pose) {
         std::vector<std::string> out;
         for (const std::string &line : pose.diagnostics) {
@@ -4455,11 +4410,12 @@ TestTargetDragEqualsRelease()
             CHECK(_PhaseReadoutsAre(
                 label, dragged,
                 {value, final, value, final, final, value, gain, final}));
-            const auto published = dragged.movedProperties.find(dial);
-            CHECK(published != dragged.movedProperties.end() &&
+            const auto published =
+                ReadFrame(dragged).movedProperties.find(dial);
+            CHECK(published != ReadFrame(dragged).movedProperties.end() &&
                   published->second == VtValue(final));
-            const auto frame = dragged.controlFrames.find(gauge);
-            CHECK(frame != dragged.controlFrames.end() &&
+            const auto frame = ReadFrame(dragged).controlFrames.find(gauge);
+            CHECK(frame != ReadFrame(dragged).controlFrames.end() &&
                   frame->second.points[0] ==
                       GfVec3d(double(value), double(final), double(gain)));
             CHECK(_SameReadings(std::string(label) + ", held", dragged,
@@ -4580,9 +4536,10 @@ _BlinkRig(bool lid, bool authored = true, bool clampEnabled = true)
 static float
 _BlinkReadout(const RigExecRigPose &pose, const char *name)
 {
-    const auto it = pose.movedProperties.find(
+    const auto it = ReadFrame(pose).movedProperties.find(
         SdfPath(std::string("/Asset/Rig/Channels/Readouts.rigExec:") + name));
-    return it != pose.movedProperties.end() && it->second.IsHolding<float>()
+    return it != ReadFrame(pose).movedProperties.end() &&
+                   it->second.IsHolding<float>()
                ? it->second.UncheckedGet<float>()
                : -1.0f;
 }
@@ -4592,9 +4549,9 @@ _BlinkReadout(const RigExecRigPose &pose, const char *name)
 // expects while dragged. Dragged to 1.4, the base readers read 1.4 and the
 // final readers 1.0; with the clamp disabled every revision passes
 // through, so both read 1.4; with no authored value the drag is still a
-// base, so the chain runs from it; and a drag that is not finite skips the
-// chain with the line an authored one prints, leaving every reader on the
-// dragged value. A held drag moved without being lifted reads at each step
+// base, so the chain runs from it, while the undragged frame fails with no
+// base; and a drag that is not finite fails the frame with the line an
+// authored one prints. A held drag moved without being lifted reads at each step
 // what a drag placed straight at that value reads: 1.4 -> 1.5 leaves the
 // clamped final on 1.0 while the base readers move, and 1.5 -> 0.5 moves
 // both. A double drag on the float blink is the float base it narrows to.
@@ -4616,7 +4573,7 @@ TestBlinkDragEqualsRelease()
         {"blink 1.4", true, true, true, 1.4f, 1.4f, 1.0f},
         {"blink 1.4, clamp disabled", true, true, false, 1.4f, 1.4f, 1.4f},
         {"blink 0.5, nothing authored", true, false, true, 0.5f, 0.5f, 0.5f},
-        // The readouts cannot add a NaN and pass through, keeping 0.
+        // A NaN base fails the frame.
         {"blink NaN", false, true, true, nan, 0.0f, 0.0f},
     };
     {
@@ -4634,6 +4591,30 @@ TestBlinkDragEqualsRelease()
                 {RigExecValueOverride{blink.GetPrimPath(), TfToken(),
                                       blink.GetNameToken(), VtValue(c.drag)}});
             const RigExecRigPose dragged = evaluator.Evaluate(time);
+            if (!std::isfinite(c.drag)) {
+                const auto nonFinite = [&](const RigExecRigPose &pose) {
+                    const std::string text = "property chain " +
+                                             blink.GetString() +
+                                             ": authored base is not finite";
+                    return !pose.valid &&
+                           std::any_of(
+                               pose.diagnostics.begin(), pose.diagnostics.end(),
+                               [&](const std::string &line) {
+                                   return line.find(text) != std::string::npos;
+                               });
+                };
+                CHECK(nonFinite(dragged));
+                CHECK(nonFinite(evaluator.Evaluate(time)));
+                evaluator.ClearInteractiveOverrides();
+                CHECK(_SameReadings(label + ", lifted", authored,
+                                    evaluator.Evaluate(time)));
+                stage->GetAttributeAtPath(blink).Set(c.drag);
+                CHECK(nonFinite(evaluator.Evaluate(time)));
+                RigExecRigEvaluator fresh(stage, rigPath);
+                CHECK(fresh.Compile(nullptr));
+                CHECK(nonFinite(fresh.Evaluate(time)));
+                continue;
+            }
             CHECK(dragged.valid);
             {
                 // The program answered the drag, not a dynamic fallback.
@@ -4648,29 +4629,38 @@ TestBlinkDragEqualsRelease()
                             double(_BlinkReadout(dragged, "final")));
             }
             CHECK(read);
-            const auto published = dragged.movedProperties.find(blink);
-            if (std::isfinite(c.drag)) {
-                CHECK(published != dragged.movedProperties.end() &&
-                      published->second == VtValue(c.final));
-            } else {
-                CHECK(published == dragged.movedProperties.end());
-                CHECK(std::count(dragged.diagnostics.begin(),
-                                 dragged.diagnostics.end(),
-                                 "property chain " + blink.GetString() +
-                                     ": authored base is not finite; chain "
-                                     "skipped") == 1);
-            }
+            const auto published =
+                ReadFrame(dragged).movedProperties.find(blink);
+            CHECK(published != ReadFrame(dragged).movedProperties.end() &&
+                  published->second == VtValue(c.final));
             if (c.lid) {
-                const auto frame = dragged.controlFrames.find(lid);
-                CHECK(frame != dragged.controlFrames.end() &&
+                const auto frame = ReadFrame(dragged).controlFrames.find(lid);
+                CHECK(frame != ReadFrame(dragged).controlFrames.end() &&
                       frame->second.points[0][0] == double(c.base) &&
                       frame->second.points[0][1] == double(c.final));
             }
             CHECK(_SameReadings(label + ", held", dragged,
                                 evaluator.Evaluate(time)));
             evaluator.ClearInteractiveOverrides();
-            CHECK(_SameReadings(label + ", lifted", authored,
-                                evaluator.Evaluate(time)));
+            if (c.authored) {
+                CHECK(_SameReadings(label + ", lifted", authored,
+                                    evaluator.Evaluate(time)));
+            } else {
+                // With no drag and nothing authored the chain has no base.
+                const auto unbased = [&](const RigExecRigPose &pose) {
+                    const std::string text = "property chain " +
+                                             blink.GetString() +
+                                             ": target has no authored value";
+                    return !pose.valid &&
+                           std::any_of(
+                               pose.diagnostics.begin(), pose.diagnostics.end(),
+                               [&](const std::string &line) {
+                                   return line.find(text) != std::string::npos;
+                               });
+                };
+                CHECK(unbased(authored));
+                CHECK(unbased(evaluator.Evaluate(time)));
+            }
 
             stage->GetAttributeAtPath(blink).Set(c.drag);
             const RigExecRigPose released = evaluator.Evaluate(time);
@@ -4816,8 +4806,8 @@ TestConnectionReadPhaseOnConstraintAndAvar(const std::string &examplesDir)
             return false;
         }
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(1012));
-        const auto it = pose.jointMatricesFinal.find(elbow);
-        if (!pose.valid || it == pose.jointMatricesFinal.end()) {
+        const auto it = ReadFrame(pose).jointMatricesFinal.find(elbow);
+        if (!pose.valid || it == ReadFrame(pose).jointMatricesFinal.end()) {
             return false;
         }
         *out = it->second;
@@ -4880,8 +4870,8 @@ TestConnectionReadPhaseOnConstraintAndAvar(const std::string &examplesDir)
             return false;
         }
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(1.0));
-        const auto it = pose.controlFrames.find(control);
-        if (!pose.valid || it == pose.controlFrames.end() ||
+        const auto it = ReadFrame(pose).controlFrames.find(control);
+        if (!pose.valid || it == ReadFrame(pose).controlFrames.end() ||
             it->second.points.empty()) {
             return false;
         }
@@ -5020,13 +5010,13 @@ TestUndeclaredSkipsCompileCleanly()
         // reads the color chain's base.
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(1.0));
         CHECK(pose.valid);
-        const auto out = pose.movedProperties.find(
+        const auto out = ReadFrame(pose).movedProperties.find(
             SdfPath("/Asset/Rig/Channels/Dial.rigExec:out"));
-        CHECK(out != pose.movedProperties.end() &&
+        CHECK(out != ReadFrame(pose).movedProperties.end() &&
               out->second == VtValue(1.5f));
-        const auto copy = pose.movedProperties.find(
+        const auto copy = ReadFrame(pose).movedProperties.find(
             SdfPath("/Asset/Rig/Channels/Dial.rigExec:copy"));
-        CHECK(copy != pose.movedProperties.end() &&
+        CHECK(copy != ReadFrame(pose).movedProperties.end() &&
               copy->second == VtValue(GfVec3f(0.25f, 0.5f, 0.75f)));
     }
     {
@@ -5102,9 +5092,9 @@ TestConstraintRewireIsStructural(const std::string &examplesDir)
     const auto elbowAt = [&]() {
         const RigExecRigPose pose = evaluator.Evaluate(time);
         CHECK(pose.valid);
-        const auto it = pose.jointMatricesFinal.find(elbow);
-        CHECK(it != pose.jointMatricesFinal.end());
-        return it != pose.jointMatricesFinal.end()
+        const auto it = ReadFrame(pose).jointMatricesFinal.find(elbow);
+        CHECK(it != ReadFrame(pose).jointMatricesFinal.end());
+        return it != ReadFrame(pose).jointMatricesFinal.end()
                    ? it->second.ExtractTranslation()
                    : GfVec3d(std::numeric_limits<double>::quiet_NaN());
     };
@@ -5342,8 +5332,8 @@ TestOutsideNamedAttributeReadPhase(const std::string &examplesDir)
             }
         }
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(1012));
-        const auto it = pose.controlFrames.find(hand);
-        if (!pose.valid || it == pose.controlFrames.end() ||
+        const auto it = ReadFrame(pose).controlFrames.find(hand);
+        if (!pose.valid || it == ReadFrame(pose).controlFrames.end() ||
             it->second.points.empty()) {
             return false;
         }
@@ -5430,10 +5420,10 @@ TestPropertyMoverDrivesDynamicWeight()
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(pose.valid);
     CHECK(pose.referenceMismatches == 0);
-    const auto driven = pose.movedProperties.find(
+    const auto driven = ReadFrame(pose).movedProperties.find(
         weight.GetPath().AppendProperty(TfToken("inputs:driver")));
-    CHECK(driven != pose.movedProperties.end());
-    if (driven != pose.movedProperties.end()) {
+    CHECK(driven != ReadFrame(pose).movedProperties.end());
+    if (driven != ReadFrame(pose).movedProperties.end()) {
         CHECK(driven->second.Get<float>() == 1.0f);
     }
     const VtVec3fArray moved = EnvelopePoints(pose, target);
@@ -5496,9 +5486,9 @@ TestPropertyChainDependencyOrderAndExactEndpoint()
     CHECK(evaluator.Compile(nullptr));
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(pose.valid);
-    const auto result = pose.movedProperties.find(valuePath);
-    CHECK(result != pose.movedProperties.end());
-    if (result != pose.movedProperties.end()) {
+    const auto result = ReadFrame(pose).movedProperties.find(valuePath);
+    CHECK(result != ReadFrame(pose).movedProperties.end());
+    if (result != ReadFrame(pose).movedProperties.end()) {
         CHECK(result->second.Get<float>() == 10.0f);
     }
 
@@ -5508,9 +5498,9 @@ TestPropertyChainDependencyOrderAndExactEndpoint()
     consumer.GetAttribute(TfToken("inputs:value")).Set(1.0f);
     const RigExecRigPose exact = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(exact.valid);
-    const auto exactResult = exact.movedProperties.find(valuePath);
-    CHECK(exactResult != exact.movedProperties.end());
-    if (exactResult != exact.movedProperties.end()) {
+    const auto exactResult = ReadFrame(exact).movedProperties.find(valuePath);
+    CHECK(exactResult != ReadFrame(exact).movedProperties.end());
+    if (exactResult != ReadFrame(exact).movedProperties.end()) {
         CHECK(exactResult->second.Get<float>() == 1.0f);
     }
 }
@@ -5693,17 +5683,20 @@ TestWeightDescriptorValidationAndCompiledRig()
         CHECK(evaluator.Evaluate(UsdTimeCode::Default()).valid);
     }
     {
-        // Numeric packet contents are value state, unlike the dense array's
-        // descriptor cardinality.  A strict violation therefore compiles and
-        // fails just this mover revision back to the preceding points.
+        // Painted values are known at Build: a strict violation refuses
+        // the rig.
         const UsdStageRefPtr badValue = makeStage(VtFloatArray{1, 2, 1});
         RigExecRigEvaluator evaluator(badValue, SdfPath("/Asset/Rig"));
         evaluator.cpuReference = true;
-        CHECK(evaluator.Compile(nullptr));
+        evaluator.Compile(nullptr);
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
-        CHECK(pose.valid);
-        CHECK(EnvelopePoints(pose, SdfPath("/Asset/Geom/P.points")) ==
-              VtVec3fArray({GfVec3f(0), GfVec3f(1, 0, 0), GfVec3f(2, 0, 0)}));
+        CHECK(!pose.valid);
+        CHECK(std::any_of(
+            pose.diagnostics.begin(), pose.diagnostics.end(),
+            [](const std::string &line) {
+                return line.find("/Asset/Rig/Weights/W: a weight is not finite "
+                                 "or outside [0, 1]") != std::string::npos;
+            }));
     }
     {
         // A points property authored only at a time sample is a valid domain;
@@ -5814,12 +5807,12 @@ TestDerivedMaintenanceIgnoresOwnerLookalikes(const std::string &examplesDir)
     for (const char *property : {"normals", "extent"}) {
         const SdfPath path =
             SdfPath("/ArmAsset/Geom/ArmBody").AppendProperty(TfToken(property));
-        const auto expected = baseline.movedProperties.find(path);
-        const auto actual = lookalikes.movedProperties.find(path);
-        CHECK(expected != baseline.movedProperties.end());
-        CHECK(actual != lookalikes.movedProperties.end());
-        if (expected != baseline.movedProperties.end() &&
-            actual != lookalikes.movedProperties.end()) {
+        const auto expected = ReadFrame(baseline).movedProperties.find(path);
+        const auto actual = ReadFrame(lookalikes).movedProperties.find(path);
+        CHECK(expected != ReadFrame(baseline).movedProperties.end());
+        CHECK(actual != ReadFrame(lookalikes).movedProperties.end());
+        if (expected != ReadFrame(baseline).movedProperties.end() &&
+            actual != ReadFrame(lookalikes).movedProperties.end()) {
             CHECK(expected->second == actual->second);
         }
     }

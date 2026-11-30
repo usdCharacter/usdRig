@@ -22,7 +22,7 @@ except ImportError:                                       # PySide2
 
 try:
     import editorExtension
-    import gizmoMath
+    import gizmoFrames
     import gizmoPreview
     import graphCanvas
     import graphEditorModel
@@ -35,7 +35,7 @@ try:
 except ImportError:                    # loader that did not add our dir
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import editorExtension
-    import gizmoMath
+    import gizmoFrames
     import gizmoPreview
     import graphCanvas
     import graphEditorModel
@@ -1092,7 +1092,7 @@ class GraphEditorPanel(QtWidgets.QWidget):
         return self._model.AbortGesture()
 
     def _PreviewPush(self, pending, stage):
-        gizmoMath.SetPreviewValues(pending, stage=stage)
+        gizmoFrames.SetPreviewValues(pending, stage=stage)
         gizmoPreview.Push(pending, session=self.usdviewApi, stage=stage)
         self.usdviewApi.UpdateViewport()
 

@@ -4,10 +4,10 @@
 #include "rigExecRuntime/runtime.h"
 #include "rigExecSampler/inputSampler.h"
 #include "rigExecMath/pointFrame.h"
-#include "rigExec/bakedProgram.h"
-#include "rigExec/bakedSchedule.h"
-#include "rigExec/movers/moverRegistry.h"
-#include "rigExec/parallel.h"
+#include "rigExec/api/bakedProgram.h"
+#include "rigExec/internal/bakedSchedule.h"
+#include "rigExec/api/moverRegistry.h"
+#include "rigExec/internal/parallel.h"
 
 #include "pxr/base/tf/getenv.h"
 #include "pxr/base/tf/staticTokens.h"
@@ -188,27 +188,8 @@ RigExecBakedPlayback::Open(const std::string &resolvedPath, std::string *error)
         }
         return false;
     }
-    // Plugin movers play through the kernel their plugin registered. One
-    // with none loaded here passes its points through: said once here, and
-    // in the diagnostics of every frame it does.
-    for (const std::string &type : reader->GetExternalMoverTypes()) {
-        const RigExecMoverHandler *handler =
-            RigExecFindMoverHandler(TfToken(type));
-        std::string why;
-        if (!handler || !handler->runtimeKernel.IsSet()) {
-            TF_WARN("rigExec: %s holds %s movers and no loaded plugin "
-                    "provides their playback kernel; they pass their "
-                    "points through",
-                    resolvedPath.c_str(), type.c_str());
-        } else if (!reader->SetExternalKernel(type, handler->runtimeKernel,
-                                              &why)) {
-            TF_WARN("rigExec: %s: %s; those movers pass their points "
-                    "through",
-                    resolvedPath.c_str(), why.c_str());
-        }
-    }
-    // The inputs bind once the kernels are in: a binary baked from this
-    // stage resolves every one, so a miss is said once, here.
+    // A binary baked from this stage resolves every input, so a miss is
+    // said once, here.
     RigExecInputSampler sampler;
     if (!sampler.Bind(_stage, *reader, &why)) {
         if (error) {
@@ -350,8 +331,8 @@ RigExecBakedPlayback::_LiftUpstream(const _UpstreamKey &key, UsdTimeCode time,
         return _reader->ResetInput(key.name, error);
     }
     return _sampler->DidSampleInput(key.index) ||
-           RigExecSampleInputAt(key.attribute, key.index, key.name, key.tag,
-                                time, _reader.get(), error);
+           RigExecSampleInputAt(key.attribute, key.index, time, _reader.get(),
+                                error);
 }
 
 bool
@@ -439,8 +420,8 @@ RigExecBakedPlayback::EvaluateAndPublishResult(UsdTimeCode time)
     }
     if (ran && _dispatchExecute && !RigExecFrozenSerialActive()) {
         // The dispatcher lives for this Execute only, in its own arena; the
-        // reader forgets it before it goes. A frozen serial scope keeps
-        // the reader serial, as it keeps the native schedule.
+        // reader forgets it before it goes. A frozen serial scope keeps the
+        // reader serial.
         pxr::WorkWithScopedParallelism([&] {
             pxr::WorkDispatcher dispatcher;
             _reader->SetTaskDispatch(

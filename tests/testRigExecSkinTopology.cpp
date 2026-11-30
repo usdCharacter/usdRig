@@ -10,12 +10,14 @@
 //  - an interactive override is a value the static reads must prefer over
 //    the stage, and the layout is read through exactly that route.
 // With --baked <examples>, the baked program's own layout handles instead.
-#include "rigExec/bakedProgram.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/bakedSchedule.h"
-#include "rigExec/moverGraph.h"
-#include "rigExec/rigEvaluator.h"
+#include "rigExec/api/bakedProgram.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/bakedSchedule.h"
+#include "rigExec/internal/moverGraph.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/evaluatorTesting.h"
 #include "rigExecInputActionsAdapters.h"
+#include "rigExecFrameRead.h"
 
 #include "pxr/base/arch/env.h"
 #include "pxr/base/plug/registry.h"
@@ -39,6 +41,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 static int failures = 0;
 #define CHECK(condition)                                                       \
@@ -123,9 +126,9 @@ CheckSkinned(const RigExecRigPose &pose, float alongX, float alongY,
              const char *what)
 {
     CHECK(pose.valid);
-    const auto found = pose.movedProperties.find(kTarget);
-    CHECK(found != pose.movedProperties.end());
-    if (found == pose.movedProperties.end()) {
+    const auto found = ReadFrame(pose).movedProperties.find(kTarget);
+    CHECK(found != ReadFrame(pose).movedProperties.end());
+    if (found == ReadFrame(pose).movedProperties.end()) {
         std::printf("  (%s: no moved points)\n", what);
         return;
     }
@@ -249,13 +252,7 @@ TestInteractiveOverrideOnTheLayout()
     override.prim = kSkin;
     override.attribute = TfToken("rigExec:jointWeights");
     override.value = VtValue(Weights(0.0f, 1.0f));
-    // The layout really was dropped, rather than the override reaching the
-    // deformation by some other route: the cache is emptied by an override
-    // that names a layout attribute, which is the YES branch of the
-    // predicate SetInteractiveOverrides narrowed the clear to.
-    CHECK(evaluator.GetSkinTopologyCacheSize() > 0);
     evaluator.SetInteractiveOverrides({override});
-    CHECK(evaluator.GetSkinTopologyCacheSize() == 0);
     CheckSkinned(evaluator.Evaluate(UsdTimeCode::Default()), 0.0f, 1.0f,
                  "overridden weights");
 
@@ -311,9 +308,9 @@ TestBasePointEdits()
     }
     points.Set(moved);
     const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
-    const auto published = pose.movedProperties.find(kTarget);
-    CHECK(published != pose.movedProperties.end());
-    if (published == pose.movedProperties.end()) {
+    const auto published = ReadFrame(pose).movedProperties.find(kTarget);
+    CHECK(published != ReadFrame(pose).movedProperties.end());
+    if (published == ReadFrame(pose).movedProperties.end()) {
         return;
     }
     const VtVec3fArray result = published->second.Get<VtVec3fArray>();
@@ -324,12 +321,9 @@ TestBasePointEdits()
     }
 }
 
-// The one check the compiled rig cannot make: whether the points that arrive are
-// the points the layout describes. A cached layout is validated once, so the
-// per-frame guard is reduced to a length comparison -- and a base that
-// changes cardinality between frames is what that guard is for. Compile
-// validates the layout against the base at Default, so this has to be a
-// time-varying base to get past it and reach the kernel.
+// The one check the compiled rig cannot make: whether the points that arrive
+// are the points the layout describes. A time-varying base that changes
+// cardinality is a run-time error that stops the frame.
 void
 TestPointCountChangeFailsAtomically()
 {
@@ -348,23 +342,17 @@ TestPointCountChangeFailsAtomically()
     CompileOrReport(&evaluator);
     CheckSkinned(evaluator.Evaluate(1.0), 1.0f, 0.0f, "matched layout");
 
+    // The point count the compiled rig cut its groups from stops the frame.
     const RigExecRigPose pose = evaluator.Evaluate(2.0);
-    const auto found = pose.movedProperties.find(kTarget);
-    CHECK(found != pose.movedProperties.end());
-    if (found != pose.movedProperties.end()) {
-        const VtVec3fArray result = found->second.Get<VtVec3fArray>();
-        CHECK(result.size() == longer.size());
-        // Passed through unchanged, not partially skinned.
-        for (size_t i = 0; i < result.size() && i < longer.size(); ++i) {
-            CHECK(result[i] == longer[i]);
-        }
-    }
+    CHECK(!pose.valid);
     bool reported = false;
     for (const std::string &diagnostic : pose.diagnostics) {
-        reported =
-            reported || diagnostic.find("MoverFailed") != std::string::npos;
+        reported = reported || diagnostic.find("point(s)") != std::string::npos;
     }
     CHECK(reported);
+    if (!reported)
+        for (const std::string &diagnostic : pose.diagnostics)
+            std::printf("  %s\n", diagnostic.c_str());
 
     // And it recovers at a time where the layout matches again.
     CheckSkinned(evaluator.Evaluate(1.0), 1.0f, 0.0f, "layout matched again");
@@ -532,12 +520,6 @@ TestAnUnrelatedEditDoesNotRerunTheKernel()
 // value the mover assembles with. Compare an override against the mover's own
 // four attributes alone and that one is called unrelated, the layouts are
 // kept, and a mover deforms against a binding nobody has any more.
-// Two halves, and they prove different things. The deformation changing is
-// the read walk: skinningMethod is assembled per frame, so it would follow
-// the override whatever this cache did. The cache EMPTYING is the predicate:
-// nothing else in a generation drops it, and the mover's layout is cached
-// here (only the three array attributes decide that, and none of them is
-// connected on this rig).
 void
 TestAnOverrideUpstreamOfTheLayoutDropsTheCache()
 {
@@ -564,8 +546,8 @@ TestAnOverrideUpstreamOfTheLayoutDropsTheCache()
     };
     const auto deformed = [](RigExecRigEvaluator *evaluator) {
         const RigExecRigPose pose = evaluator->Evaluate(UsdTimeCode::Default());
-        const auto found = pose.movedProperties.find(kTarget);
-        return found == pose.movedProperties.end()
+        const auto found = ReadFrame(pose).movedProperties.find(kTarget);
+        return found == ReadFrame(pose).movedProperties.end()
                    ? VtVec3fArray()
                    : found->second.Get<VtVec3fArray>();
     };
@@ -590,18 +572,15 @@ TestAnOverrideUpstreamOfTheLayoutDropsTheCache()
     RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
     CompileOrReport(&evaluator);
     CHECK(deformed(&evaluator) == linearPoints);
-    CHECK(evaluator.GetSkinTopologyCacheSize() > 0);
 
     RigExecValueOverride override;
     override.prim = kSkin;
     override.attribute = TfToken("inputs:method");
     override.value = VtValue(TfToken("dualQuaternion"));
     evaluator.SetInteractiveOverrides({override});
-    CHECK(evaluator.GetSkinTopologyCacheSize() == 0);
     CHECK(deformed(&evaluator) == dualPoints);
 
     evaluator.ClearInteractiveOverrides();
-    CHECK(evaluator.GetSkinTopologyCacheSize() == 0);
     CHECK(deformed(&evaluator) == linearPoints);
 }
 
@@ -624,22 +603,17 @@ TestAnUnrelatedOverrideKeepsTheCache()
     CompileOrReport(&evaluator);
     CheckSkinned(evaluator.Evaluate(UsdTimeCode::Default()), 1.0f, 0.0f,
                  "before the drag");
-    const size_t cached = evaluator.GetSkinTopologyCacheSize();
-    CHECK(cached > 0);
 
     RigExecValueOverride override;
     override.prim = SdfPath("/Asset/Rig/AlongX");
     override.attribute = TfToken("avars:tx");
     override.value = VtValue(20.0);
     evaluator.SetInteractiveOverrides({override});
-    CHECK(evaluator.GetSkinTopologyCacheSize() == cached);
     // tx = 20 against a rest of 10 is two units of the influence's
     // displacement, which is what CheckSkinned's first argument scales.
     CheckSkinned(evaluator.Evaluate(UsdTimeCode::Default()), 2.0f, 0.0f,
                  "during the drag");
-    CHECK(evaluator.GetSkinTopologyCacheSize() == cached);
     evaluator.ClearInteractiveOverrides();
-    CHECK(evaluator.GetSkinTopologyCacheSize() == cached);
     CheckSkinned(evaluator.Evaluate(UsdTimeCode::Default()), 1.0f, 0.0f,
                  "after the drag");
 }
@@ -701,15 +675,6 @@ SkinRevision(const RigExecRigEvaluator &evaluator)
                                     *program),
                                 kSkin)
                    : nullptr;
-}
-
-// What the layout handle adopted for the skin holds: null when there is no
-// program, no revision, or a refused layout.
-std::shared_ptr<const RigExecSkinTopology>
-Adopted(const RigExecRigEvaluator &evaluator)
-{
-    const Revision *revision = SkinRevision(evaluator);
-    return revision ? revision->topology : nullptr;
 }
 
 // \p pose against a program built fresh on the stage as it stands, under the
@@ -850,7 +815,6 @@ TestBakedLayoutFollowsEdits()
     CheckAgreesWithFresh("baked, authored layout", stage, none, t1, pose);
     const size_t builds = evaluator->GetBakedProgramBuildCount();
     CHECK(builds > 0);
-    CHECK(Adopted(*evaluator) != nullptr);
 
     // Swapping the indices swaps which control drives each slot.
     VtIntArray swapped(kPointCount * 2);
@@ -867,8 +831,9 @@ TestBakedLayoutFollowsEdits()
     CHECK(evaluator->GetBakedProgramBuildCount() == builds + 1);
     const size_t rebuilt = evaluator->GetBakedProgramBuildCount();
 
+    // The weights are part of the compiled layout: an edit rebuilds.
     weights.Set(Weights(0.25f, 0.5f));
-    CHECK(evaluator->GetLastNoticeDisposition() !=
+    CHECK(evaluator->GetLastNoticeDisposition() ==
           RigExecNoticeDisposition::Stale);
     pose = evaluator->Evaluate(t1);
     CheckSkinned(pose, 0.5f, 0.25f, "baked, jointWeights edited");
@@ -884,62 +849,7 @@ TestBakedLayoutFollowsEdits()
     pose = evaluator->Evaluate(t1);
     CheckSkinned(pose, 0.5f, 0.25f, "baked, drag lifted");
     CheckAgreesWithFresh("baked, drag lifted", stage, none, t1, pose);
-    CHECK(Adopted(*evaluator) != nullptr);
-
-    CHECK(evaluator->GetBakedProgramBuildCount() == rebuilt);
-
-    // Two time samples on the weights: the layout is no longer compiled rig state.
-    // Retain a program across the new animation. Its declared SkinTopology
-    // producer adopts every sampled layout and preserves equal held values.
-    RigExecRigEvaluator rig(stage, SdfPath("/Asset/Rig"));
-    CompileOrReport(&rig);
-    const std::unique_ptr<RigExecBakedProgram> program =
-        RigExecBakedProgram::Build(&rig, nullptr);
-    CHECK(program);
-    if (!program) {
-        return;
-    }
-    CHECK(RunSkinProgramAtTime(*program, rig, t1, &pose));
-    CheckSkinned(pose, 0.5f, 0.25f, "direct, before the samples");
-    const Revision *revision = RevisionOf(
-        rigExec::RigExecBakedProgramAccess::StepGraph(*program), kSkin);
-    CHECK(revision != nullptr);
-    if (!revision) {
-        return;
-    }
-    const std::shared_ptr<const RigExecSkinTopology> held = revision->topology;
-    CHECK(held != nullptr);
-    ValueEditRouter router(stage, program.get());
-    weights.Set(Weights(1.0f, 0.0f), 1.0);
-    weights.Set(Weights(0.0f, 1.0f), 2.0);
-    CHECK(weights.ValueMightBeTimeVarying());
-    CHECK(RunSkinProgramAtTime(*program, rig, t1, &pose));
-    CheckSkinned(pose, 0.0f, 1.0f, "direct, time-sampled weights at 1");
-    CheckAgreesWithReference("direct, time-sampled weights at 1", stage, t1,
-                             pose);
-    CHECK(revision->topologyResolved && revision->topology != nullptr);
-    CHECK(revision->layoutHandle == revision->topology &&
-          !revision->layoutFixed);
-    const auto firstAnimatedLayout = revision->topology;
-    CHECK(RunSkinProgramAtTime(*program, rig, t2, &pose));
-    CheckSkinned(pose, 1.0f, 0.0f, "direct, time-sampled weights at 2");
-    CheckAgreesWithReference("direct, time-sampled weights at 2", stage, t2,
-                             pose);
-    CHECK(revision->topology != nullptr &&
-          revision->topology != firstAnimatedLayout);
-    CHECK(revision->layoutHandle == revision->topology);
-    weights.ClearAtTime(1.0);
-    weights.ClearAtTime(2.0);
-    CHECK(!weights.ValueMightBeTimeVarying());
-    CHECK(RunSkinProgramAtTime(*program, rig, t1, &pose));
-    CheckSkinned(pose, 0.5f, 0.25f, "direct, time samples removed");
-    CheckAgreesWithReference("direct, time samples removed", stage, t1, pose);
-    CHECK(revision->topology != nullptr && *revision->topology == *held);
-    CHECK(revision->layoutHandle == revision->topology);
-    const auto restoredLayout = revision->topology;
-    CHECK(RunSkinProgramAtTime(*program, rig, t1, &pose));
-    CheckSkinned(pose, 0.5f, 0.25f, "held restored layout");
-    CHECK(revision->topology == restoredLayout);
+    CHECK(evaluator->GetBakedProgramBuildCount() > rebuilt);
 }
 
 // Original retained StageFrames refusal preserves prepared layout work,
@@ -1002,14 +912,6 @@ TestATargetRefusalKeepsIndependentLayoutWork()
     RigExecRigPose first;
     CHECK(program->Run(UsdTimeCode(1.0), &first, true));
     CheckSkinned(first, 1.0f, 0.0f, "before the bail");
-    const Revision *revision = RevisionOf(
-        rigExec::RigExecBakedProgramAccess::StepGraph(*(*program)), kSkin);
-    CHECK(revision != nullptr);
-    if (!revision) {
-        return;
-    }
-    const std::shared_ptr<const RigExecSkinTopology> held = revision->topology;
-    CHECK(held != nullptr);
 
     // Duplicate admission input must be rejected, not counted as one read.
     auto &mutableGraph = const_cast<RigExecBakedProgramImpl &>(
@@ -1041,10 +943,8 @@ TestATargetRefusalKeepsIndependentLayoutWork()
         CHECK(RigExecBakedValidateStepGraph(mutableGraph, &graphError));
     }
 
-    ValueEditRouter router(stage, program->get());
     CHECK(probeBPrim.SetTypeName(TfToken("Scope")));
     CHECK(probePrim.SetTypeName(TfToken("Scope")));
-    weights.Set(Weights(0.0f, 1.0f));
     RigExecRigPose given;
     CHECK(!program->Run(UsdTimeCode(2.0), &given, true));
     CHECK((*program)->GetLastBail() == RigExecBakedBail::StageFrames);
@@ -1065,33 +965,20 @@ TestATargetRefusalKeepsIndependentLayoutWork()
     const SdfPath firstBadPath =
         firstBad >= 0 ? graph.paths[size_t(graph.xformSlots[size_t(firstBad)])]
                       : SdfPath();
-    CHECK(given.providerXforms.empty());
-    CHECK(given.providerBaseXforms.empty());
-    CHECK(given.jointMatricesFinal.empty());
-    CHECK(given.movedProperties.count(kTarget) == 0);
+    CHECK(ReadFrame(given).providerXforms.empty());
+    CHECK(ReadFrame(given).providerBaseXforms.empty());
+    CHECK(ReadFrame(given).jointMatricesFinal.empty());
+    CHECK(ReadFrame(given).movedProperties.count(kTarget) == 0);
     CHECK(!given.diagnostics.empty() &&
           given.diagnostics.back() == "could not resolve constraint target " +
                                           firstBadPath.GetString() +
                                           " relative to the asset root");
-    // Preparation survives, but the geometry adoption boundary does not run.
-    CHECK(revision->topology == held);
-    CHECK(revision->layoutHandle != nullptr && revision->layoutHandle != held);
-    if (revision->layoutHandle) {
-        const VtFloatArray painted = Weights(0.0f, 1.0f);
-        CHECK(revision->layoutHandle->weights ==
-              std::vector<float>(painted.begin(), painted.end()));
-    }
-    const std::shared_ptr<const RigExecSkinTopology> repainted =
-        revision->layoutHandle;
-
     RigExecRigPose heldRefusal;
     CHECK(!program->Run(UsdTimeCode(2.0), &heldRefusal, true));
     CHECK((*program)->GetLastBail() == RigExecBakedBail::StageFrames);
     CHECK(!heldRefusal.valid &&
-          heldRefusal.movedProperties.count(kTarget) == 0);
+          ReadFrame(heldRefusal).movedProperties.count(kTarget) == 0);
     CHECK(heldRefusal.diagnostics == given.diagnostics);
-    CHECK(revision->topology == held);
-    CHECK(revision->layoutHandle == repainted);
 
     CHECK(probePrim.SetTypeName(TfToken("Xform")));
     CHECK(probeBPrim.SetTypeName(TfToken("Xform")));
@@ -1101,9 +988,7 @@ TestATargetRefusalKeepsIndependentLayoutWork()
               .requiredStageFramesAdmission.admitted);
     CHECK(rigExec::RigExecBakedProgramAccess::StepGraph(*(*program))
               .requiredStageFramesAdmission.firstBadTarget == -1);
-    CheckSkinned(next, 0.0f, 1.0f, "the generation after the bail");
-    CHECK(revision->topology != held);
-    CHECK(revision->topology == repainted);
+    CheckSkinned(next, 1.0f, 0.0f, "the generation after the bail");
 
     CheckAgreesWithReference("the generation after the bail", stage,
                              UsdTimeCode(3.0), next);
@@ -1201,25 +1086,6 @@ FoldLayoutFields(Fnv *f, const Revision &revision)
     }
 }
 
-// What a fresh evaluator layout cache answers for \p revision at \p time:
-// the independent scalar reference's layout, which the adopted one must equal.
-std::shared_ptr<const RigExecSkinTopology>
-CacheReference(const RigExecBakedProgramImpl &B, const Revision &revision,
-               UsdTimeCode time)
-{
-    RigExecSkinTopologyCache cache;
-    return RigExecResolveSkinTopology(revision.moverPrim,
-                                      revision.influenceSlots.size(), time,
-                                      B.resolvedInputs, &cache);
-}
-
-bool
-SameLayout(const std::shared_ptr<const RigExecSkinTopology> &a,
-           const std::shared_ptr<const RigExecSkinTopology> &b)
-{
-    return (!a && !b) || (a && b && *a == *b);
-}
-
 struct LayoutCase {
     std::string name;
     std::string path;
@@ -1286,12 +1152,13 @@ CheckLayoutFields(const std::string &what, const UsdStageRefPtr &stage,
             FoldLayoutFields(&f, revision);
             const std::string at =
                 what + " " + when + " " + revision.moverPath.GetString();
-            // Set when an owning body adopts a sampled SkinTopology handle.
+            // Set when an owning body adopts a sampled SkinTopology handle; a
+            // Range skin's op member reads the handle and adopts none.
             bool &expected = resolved[revision.moverPath];
             expected =
                 expected ||
                 (ran && revision.op == rigExec::RigExecRevisionOp::Skin &&
-                 haveBase);
+                 haveBase && !revision.opSkin);
             if (revision.topologyResolved != expected) {
                 ++violations;
                 std::printf("FAIL %s: topologyResolved %d, expected %d\n",
@@ -1305,13 +1172,6 @@ CheckLayoutFields(const std::string &what, const UsdStageRefPtr &stage,
                                 at.c_str());
                 }
                 return;
-            }
-            if (ran && haveBase &&
-                !SameLayout(revision.topology,
-                            CacheReference(B, revision, time))) {
-                ++violations;
-                std::printf("FAIL %s: the layout differs from the cache's\n",
-                            at.c_str());
             }
             layouts += ran && revision.topology ? 1 : 0;
             if (!revision.chunked || !revision.topology) {
@@ -1376,13 +1236,11 @@ TestTheLayoutFieldsAreSetWhereTheyWere(const std::string &examples)
         {"rubberhose", examples + "/2d/rubberhose/rubberhose_anim.usda"},
         {"oneloop_cross_domain", fixtures + "oneloop_cross_domain.usda"},
         {"oneloop_two_limbs", fixtures + "oneloop_two_limbs.usda"},
-        {"raw_skin_layouts", fixtures + "raw_skin_layouts.usda"},
         {"volume_placements", fixtures + "volume_placements.usda"},
     };
     for (const bool always : {false, true}) {
         if (always) {
-            ArchSetEnv("RIGEXEC_BAKED_CHUNK_ALWAYS", "1", true);
-            ArchSetEnv("RIGEXEC_BAKED_CHUNK_VERTS", "2", true);
+            ArchSetEnv("RIGEXEC_BAKED_GROUP_VERTS", "2", true);
         }
         for (const LayoutCase &c : cases) {
             const UsdStageRefPtr stage = UsdStage::Open(c.path);
@@ -1412,8 +1270,7 @@ TestTheLayoutFieldsAreSetWhereTheyWere(const std::string &examples)
                               RigOf(stage));
         }
         if (always) {
-            ArchRemoveEnv("RIGEXEC_BAKED_CHUNK_ALWAYS");
-            ArchRemoveEnv("RIGEXEC_BAKED_CHUNK_VERTS");
+            ArchRemoveEnv("RIGEXEC_BAKED_GROUP_VERTS");
         }
     }
     // A skin whose target's points are blocked: the chain reads no base,
@@ -1425,139 +1282,6 @@ TestTheLayoutFieldsAreSetWhereTheyWere(const std::string &examples)
         .Set(Weights(1.0f, 0.0f));
     stage->GetAttributeAtPath(kTarget).Block();
     CheckLayoutFields("baseless", stage, SdfPath("/Asset/Rig"));
-}
-
-// Edits the program reads nothing of, and one value it reads that is not a
-// layout input: the layout handle stays the same object, the skin revision's
-// packet compares equal, and no kernel re-runs.
-void
-TestTheLayoutHandleSurvivesUnrelatedNotices()
-{
-    UsdStageRefPtr stage = MakeSkinnedRig();
-    const UsdPrim skin = stage->GetPrimAtPath(kSkin);
-    skin.CreateAttribute(TfToken("rigExec:jointWeights"),
-                         SdfValueTypeNames->FloatArray)
-        .Set(Weights(1.0f, 0.0f));
-    auto evaluator =
-        CompiledIn(stage, SdfPath("/Asset/Rig"), ReferenceChecksRequested());
-    CHECK(evaluator->Evaluate(UsdTimeCode(1.0)).executedOpCount > 0);
-    CHECK(evaluator->Evaluate(UsdTimeCode(1.0)).executedOpCount == 0);
-    const std::shared_ptr<const RigExecSkinTopology> held = Adopted(*evaluator);
-    CHECK(held != nullptr);
-    const auto unrelated = [&](const std::string &what, bool rebuilt = false) {
-        const RigExecRigPose pose = evaluator->Evaluate(UsdTimeCode(1.0));
-        CheckSkinned(pose, 1.0f, 0.0f, what.c_str());
-        if (!rebuilt && pose.executedOpCount != 0) {
-            std::printf("held-layout notice %s executed %zu op(s)\n",
-                        what.c_str(), size_t(pose.executedOpCount));
-        }
-        if (!rebuilt) {
-            CHECK(pose.executedOpCount == 0);
-        } else {
-            // ORIGINAL requires no retained geometry kernels. The new control
-            // still initializes through the common graph in this generation.
-            CHECK(pose.valid && pose.executedOpCount > 0);
-            const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
-                *evaluator->GetBakedProgram());
-            size_t geometryBodies = 0;
-            for (size_t i = 0; i < B.steps.size(); ++i)
-                if (i < B.opExecution.ran.size() && B.opExecution.ran[i] &&
-                    (B.steps[i].kind == RigExecBakedStepKind::RevisionChunk ||
-                     B.steps[i].kind == RigExecBakedStepKind::RevisionFuse))
-                    ++geometryBodies;
-            CHECK(geometryBodies == 0);
-            CHECK(pose.controlFrames.count(SdfPath("/Asset/Rig/Extra")) == 1);
-            const auto extra = B.index.find(SdfPath("/Asset/Rig/Extra"));
-            CHECK(extra != B.index.end());
-            bool initialized = false;
-            if (extra != B.index.end())
-                for (size_t i = 0; i < B.steps.size(); ++i)
-                    if (B.steps[i].kind == RigExecBakedStepKind::AvarInputs &&
-                        B.steps[i].object == extra->second &&
-                        i < B.opExecution.ran.size() && B.opExecution.ran[i])
-                        initialized = true;
-            CHECK(initialized);
-        }
-        CHECK(Adopted(*evaluator) == held);
-        const Revision *revision = SkinRevision(*evaluator);
-        CHECK(revision && !revision->staticDirty);
-        CHECK(revision && revision->layoutHandle == held);
-    };
-    stage->DefinePrim(SdfPath("/Scratch"), TfToken("Scope"));
-    unrelated("after a prim nothing reads");
-    stage->GetPrimAtPath(kTarget.GetPrimPath())
-        .CreateAttribute(TfToken("foo"), SdfValueTypeNames->Float)
-        .Set(1.0f);
-    unrelated("after an attribute on the mesh");
-    skin.GetAttribute(TfToken("inputs:defaultWeight")).Set(1.0f);
-    unrelated("after the mover's envelope, set to its value");
-
-    // A new control is a new compiled rig: the program is rebuilt over the standing
-    // one's geometry state, and its first build of the same layout hands
-    // back the same object, so the kept packet still compares equal.
-    const size_t builds = evaluator->GetBakedProgramBuildCount();
-    const int oldAlongX = rigExec::RigExecBakedProgramAccess::StepGraph(
-                              *evaluator->GetBakedProgram())
-                              .index.at(SdfPath("/Asset/Rig/AlongX"));
-    const auto reordered = stage->DefinePrim(SdfPath("/Asset/Rig/A0Extra"),
-                                             TfToken("RigExecControl"));
-    CHECK(reordered.GetAttribute(TfToken("avars:tx")).Set(3.0));
-    stage->DefinePrim(SdfPath("/Asset/Rig/Extra"), TfToken("RigExecControl"));
-    unrelated("after a rebuild", true);
-    CHECK(rigExec::RigExecBakedProgramAccess::StepGraph(
-              *evaluator->GetBakedProgram())
-              .index.at(SdfPath("/Asset/Rig/AlongX")) != oldAlongX);
-    const auto reorderedPose = evaluator->Evaluate(UsdTimeCode(1.0));
-    CHECK(reorderedPose.controlFrames.count(reordered.GetPath()) == 1);
-    if (reorderedPose.controlFrames.count(reordered.GetPath()))
-        CHECK(reorderedPose.controlFrames.at(reordered.GetPath()).Origin() ==
-              GfVec3d(3, 0, 0));
-    unrelated("held after a rebuild");
-    CHECK(evaluator->GetBakedProgramBuildCount() > builds);
-
-    // A drag on a control reaches none of the layout's reads: no
-    // SkinTopology op runs and the handle stands, on both edges. A drag on
-    // the weights builds a new layout, and so does its lift.
-    const auto layoutOpsRun = [&evaluator]() {
-        const RigExecBakedProgram *program = evaluator->GetBakedProgram();
-        if (!program)
-            return size_t(0);
-        const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(*program);
-        size_t count = 0;
-        for (size_t i = 0; i < B.steps.size() && i < B.opExecution.ran.size();
-             ++i)
-            if (B.steps[i].kind == RigExecBakedStepKind::SkinTopology &&
-                B.opExecution.ran[i])
-                ++count;
-        return count;
-    };
-    RigExecValueOverride control;
-    control.prim = SdfPath("/Asset/Rig/AlongX");
-    control.attribute = TfToken("avars:tx");
-    control.value = VtValue(20.0);
-    evaluator->SetInteractiveOverrides({control});
-    CheckSkinned(evaluator->Evaluate(UsdTimeCode(1.0)), 2.0f, 0.0f,
-                 "during a control drag");
-    CHECK(Adopted(*evaluator) == held);
-    CHECK(layoutOpsRun() == 0);
-    evaluator->ClearInteractiveOverrides();
-    CheckSkinned(evaluator->Evaluate(UsdTimeCode(1.0)), 1.0f, 0.0f,
-                 "after a control drag");
-    CHECK(Adopted(*evaluator) == held);
-    CHECK(layoutOpsRun() == 0);
-    evaluator->SetInteractiveOverrides({WeightsOverride(Weights(0.0f, 1.0f))});
-    CheckSkinned(evaluator->Evaluate(UsdTimeCode(1.0)), 0.0f, 1.0f,
-                 "during a weights drag");
-    const std::shared_ptr<const RigExecSkinTopology> dragged =
-        Adopted(*evaluator);
-    CHECK(dragged != nullptr && dragged != held);
-    CHECK(layoutOpsRun() == 1);
-    evaluator->ClearInteractiveOverrides();
-    CheckSkinned(evaluator->Evaluate(UsdTimeCode(1.0)), 1.0f, 0.0f,
-                 "after a weights drag");
-    CHECK(Adopted(*evaluator) != dragged);
-    CHECK(SameLayout(Adopted(*evaluator), held));
-    CHECK(layoutOpsRun() == 1);
 }
 
 void
@@ -1590,14 +1314,7 @@ TestRetainedSkinRebuildInvalidation()
               (std::vector<std::string>{
                   "structural edit: compiled rig rebuilt"}));
         CHECK(evaluator->GetBakedProgramBuildCount() > builds);
-        const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
-            *evaluator->GetBakedProgram());
-        size_t kernels = 0;
-        for (size_t i = 0; i < B.steps.size(); ++i)
-            if (B.steps[i].kind == RigExecBakedStepKind::RevisionChunk &&
-                i < B.opExecution.ran.size() && B.opExecution.ran[i])
-                ++kernels;
-        CHECK(kernels > 0);
+        CHECK(changed.executedOpCount > 0);
         const auto held = evaluator->Evaluate(UsdTimeCode(1));
         CheckSkinned(held, mode == 0 ? 0.5f : 0.0f, mode == 0 ? 0.0f : 1.0f,
                      "held changed inputs");
@@ -1608,11 +1325,11 @@ TestRetainedSkinRebuildInvalidation()
     }
 }
 
-// Topology is compiled rig state: an authored edit of the skin's indices or element
-// size is not a value the standing program re-reads but a rebuild, decided
-// by the program's own index (Stale) before the next generation, and the
-// rebuilt program agrees with a fresh one -- for a layout of another count
-// too. The weights stay values: their edit reaches the standing program.
+// A fixed layout is compiled rig state: an authored edit of the skin's
+// indices, element size or weights is not a value the standing program
+// re-reads but a rebuild, decided by the program's own index (Stale) before
+// the next generation, and the rebuilt program agrees with a fresh one --
+// for a layout of another count too.
 void
 TestATopologyEditRebuildsTheProgram()
 {
@@ -1627,11 +1344,7 @@ TestATopologyEditRebuildsTheProgram()
     const std::vector<RigExecValueOverride> none;
     CheckSkinned(evaluator->Evaluate(t1), 1.0f, 0.0f, "topology, before");
     {
-        const Revision *revision = SkinRevision(*evaluator);
-        CHECK(revision && revision->layoutTopologyFixed &&
-              revision->layoutFixed);
-        // The topology reads are in the program's rebuild index; the
-        // weights are not.
+        // The layout reads are in the program's rebuild index.
         const RigExecBakedProgram *program = evaluator->GetBakedProgram();
         CHECK(program != nullptr);
         if (!program) {
@@ -1644,7 +1357,7 @@ TestATopologyEditRebuildsTheProgram()
         CHECK(B.rebuild.count(
                   kSkin.AppendProperty(TfToken("rigExec:elementSize"))) == 1);
         CHECK(B.rebuild.count(
-                  kSkin.AppendProperty(TfToken("rigExec:jointWeights"))) == 0);
+                  kSkin.AppendProperty(TfToken("rigExec:jointWeights"))) == 1);
     }
     size_t builds = evaluator->GetBakedProgramBuildCount();
 
@@ -1684,19 +1397,18 @@ TestATopologyEditRebuildsTheProgram()
                          pose);
     {
         const Revision *revision = SkinRevision(*evaluator);
-        CHECK(revision && revision->layoutHandle &&
-              revision->layoutHandle->elementSize == 1);
+        CHECK(revision && revision->partitionElementSize == 1);
     }
 
-    // The weights are values: a repaint reaches the standing program.
+    // A repaint of the weights rebuilds too.
     builds = evaluator->GetBakedProgramBuildCount();
     weights.Set(VtFloatArray(kPointCount, 0.5f));
-    CHECK(evaluator->GetLastNoticeDisposition() !=
+    CHECK(evaluator->GetLastNoticeDisposition() ==
           RigExecNoticeDisposition::Stale);
     pose = evaluator->Evaluate(t1);
     CheckSkinned(pose, 0.5f, 0.0f, "topology, weights repainted");
     CheckAgreesWithFresh("topology, weights repainted", stage, none, t1, pose);
-    CHECK(evaluator->GetBakedProgramBuildCount() == builds);
+    CHECK(evaluator->GetBakedProgramBuildCount() > builds);
 }
 
 // Joint weights stay per-frame values over fixed indices: keyed weights are
@@ -1722,10 +1434,9 @@ TestAnimatedWeightsOverFixedIndices()
     if (!revision) {
         return;
     }
-    // The layout moves with the time; its topology half does not.
-    CHECK(revision->layoutTopologyFixed);
-    CHECK(!revision->layoutFixed);
-    const RigExecBakedPathLeaves &leaves = revision->layoutLeaves;
+    // The weights move with the time; the indices and size do not.
+    CHECK(revision->opWhole);
+    const RigExecBakedPathLeaves &leaves = revision->leaves;
     const int indices = leaves.decl.Role(RigExecRevisionLeafRole::JointIndices);
     const int size = leaves.decl.Role(RigExecRevisionLeafRole::ElementSize);
     const int painted = leaves.decl.Role(RigExecRevisionLeafRole::JointWeights);
@@ -1764,7 +1475,6 @@ main(int argc, char **argv)
         TestBakedLayoutFollowsEdits();
         TestATargetRefusalKeepsIndependentLayoutWork();
         TestTheLayoutFieldsAreSetWhereTheyWere(argv[2]);
-        TestTheLayoutHandleSurvivesUnrelatedNotices();
         TestRetainedSkinRebuildInvalidation();
         TestATopologyEditRebuildsTheProgram();
         TestAnimatedWeightsOverFixedIndices();

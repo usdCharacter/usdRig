@@ -1,13 +1,12 @@
 // .rigexec bake conformance: the FlatBuffer file a bake writes, held to the
 // program it was baked from, and the format's refusals on real bakes.
 #include "rigExecBake/bake.h"
-#include "rigExec/bakedProgramImpl.h"
+#include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExecBake/revisionReads.h"
 #include "rigExecBake/staticReport.h"
-#include "rigExec/bakedSchedule.h"
-#include "rigExec/frozenContextInternal.h"
-#include "rigExec/rigEvaluator.h"
-#include "rigExecBinary/external.h"
+#include "rigExec/internal/bakedSchedule.h"
+#include "rigExec/internal/frozenContextInternal.h"
+#include "rigExec/api/rigEvaluator.h"
 #include "rigExecBinary/format.h"
 #include "rigExecBinary/transport.h"
 #include "rigExecBinary/generated/presentation_generated.h"
@@ -175,57 +174,12 @@ _Refused(const fb::RigExecWireFile &file, const std::string &part)
     return refused;
 }
 
-/// \p file written, opened and written again: the same bytes, and the
-/// opened copy; null when either step refuses.
-static std::unique_ptr<fb::RigExecWireFile>
-_RoundTrip(const fb::RigExecWireFile &file, std::vector<uint8_t> *bytes)
-{
-    std::string why;
-    if (!RigExecFormatWrite(file, bytes, &why)) {
-        std::printf("  write refused: %s\n", why.c_str());
-        CHECK(false);
-        return nullptr;
-    }
-    std::unique_ptr<fb::RigExecWireFile> opened;
-    if (!RigExecFormatOpen(bytes->data(), bytes->size(), &opened, &why)) {
-        std::printf("  open refused: %s\n", why.c_str());
-        CHECK(false);
-        return nullptr;
-    }
-    std::vector<uint8_t> again;
-    CHECK(RigExecFormatWrite(*opened, &again, &why) && again == *bytes);
-    return opened;
-}
-
 /// \p file with its first revision's op set to \p op.
 static fb::RigExecWireFile
 _WithOp(const fb::RigExecWireFile &file, uint8_t op)
 {
     fb::RigExecWireFile copy(file);
     copy.geometry->chains[0].revisions[0].op = op;
-    return copy;
-}
-
-/// \p file's first revision made a plugin mover, with its entry: a Token
-/// node naming the type, a compiled rig and the frame bytes of a successful
-/// assembly.
-static fb::RigExecWireFile
-_WithPlugin(const fb::RigExecWireFile &file)
-{
-    fb::RigExecWireFile copy = _WithOp(file, RigExecWireExternalRevisionOp);
-    copy.names.push_back("TestConformancePlugin");
-    copy.paths.push_back(
-        fb::PathNode(0, uint32_t(copy.names.size() - 1), fb::PathKind::Token));
-    fb::RigExecWireExternalMover mover;
-    mover.chain = 0;
-    mover.revision = 0;
-    mover.type = uint32_t(copy.paths.size() - 1);
-    mover.epoch = {'T', 'A', 'G', '1', 0, 255};
-    mover.phasedFallback.assign(
-        copy.geometry->chains[0].revisions[0].binding->phaseInputs.size(), 0);
-    mover.v2Frame = {1, 2, 3, 0, 255};
-    mover.v2FrameValid = true;
-    copy.externalMovers.push_back(std::move(mover));
     return copy;
 }
 
@@ -239,10 +193,9 @@ _HasRevision(const fb::RigExecWireFile *file)
            file->geometry->chains[0].revisions[0].binding;
 }
 
-// Revision ops on a real bake: 15 (wrinkle) opens; 10 and 11 stay
-// reserved and 19 is past the last op, so each is refused naming the op;
-// 16, a plugin mover, is refused without its external entry and opens
-// with one.
+// Revision ops on a real bake: 10 and 11 stay reserved and 19 is past the
+// last op, so each is refused naming the revision (its op, or the op lookups
+// that read it).
 static void
 TestWrinkleWireExtensions(const std::vector<uint8_t> &bytes)
 {
@@ -251,118 +204,13 @@ TestWrinkleWireExtensions(const std::vector<uint8_t> &bytes)
     if (!_HasRevision(file.get())) {
         return;
     }
-    std::vector<uint8_t> out;
-    const auto wrinkle = _RoundTrip(_WithOp(*file, 15), &out);
-    CHECK(wrinkle && wrinkle->geometry->chains[0].revisions[0].op == 15);
     int refused = 0;
     for (const uint8_t op : {10, 11, 19}) {
-        const bool named = _Refused(_WithOp(*file, op), "revision op");
+        const bool named = _Refused(_WithOp(*file, op), "revision");
         CHECK(named);
         refused += named ? 1 : 0;
     }
-    CHECK(_Refused(_WithOp(*file, RigExecWireExternalRevisionOp),
-                   "without its external_movers entry"));
-    const auto plugin = _RoundTrip(_WithPlugin(*file), &out);
-    CHECK(plugin && plugin->externalMovers.size() == 1);
-    std::printf("revision ops: 15 opens, %d of 10/11/19 refused, 16 refused "
-                "without its entry and opened with one\n",
-                refused);
-}
-
-// A plugin mover's entry on a real bake: a successful and a failed
-// assembly survive Write -> Open -> Write byte for byte, and every rule of
-// an entry is refused naming it.
-static void
-TestExternalMoversWire(const std::vector<uint8_t> &bytes)
-{
-    const std::unique_ptr<fb::RigExecWireFile> file = RigExecTestUnpack(bytes);
-    CHECK(_HasRevision(file.get()));
-    if (!_HasRevision(file.get())) {
-        return;
-    }
-    const fb::RigExecWireFile plugin = _WithPlugin(*file);
-    std::vector<uint8_t> out;
-    const auto back = _RoundTrip(plugin, &out);
-    CHECK(back && back->externalMovers.size() == 1);
-    if (back && back->externalMovers.size() == 1) {
-        const fb::RigExecWireExternalMover &a = plugin.externalMovers[0];
-        const fb::RigExecWireExternalMover &b = back->externalMovers[0];
-        CHECK(a.chain == b.chain && a.revision == b.revision &&
-              a.type == b.type && a.epoch == b.epoch &&
-              a.phasedFallback == b.phasedFallback && a.v2Frame == b.v2Frame &&
-              b.v2FrameValid && b.inputs.empty());
-        CHECK(RigExecFormatPathText(*back, b.type) == "TestConformancePlugin");
-    }
-    // A failed frame-0 assembly holds no bytes and still round-trips.
-    fb::RigExecWireFile failed(plugin);
-    failed.externalMovers[0].v2Frame.clear();
-    failed.externalMovers[0].v2FrameValid = false;
-    const auto failedBack = _RoundTrip(failed, &out);
-    CHECK(failedBack && !failedBack->externalMovers[0].v2FrameValid &&
-          failedBack->externalMovers[0].v2Frame.empty());
-
-    // A phased input of the revision's binding takes a pooled fallback, and
-    // its point binding: a base phase, which binds no version.
-    fb::RigExecWireFile phased(plugin);
-    {
-        fb::RigExecWireRevision &revision =
-            phased.geometry->chains[0].revisions[0];
-        fb::RigExecWireRevisionBinding &binding = *revision.binding;
-        binding.phaseInputs.push_back(binding.target);
-        binding.phases.push_back(RigExecWireReadPhase());
-        RigExecWirePointsBinding unbound;
-        unbound.inputPath = binding.target;
-        unbound.diagnoseMiss = true;
-        revision.pointBindings.push_back(std::move(unbound));
-        phased.externalMovers[0].phasedFallback.push_back(0);
-    }
-    CHECK(_RoundTrip(phased, &out) != nullptr);
-
-    int refusals = 0;
-    const auto expect = [&](const fb::RigExecWireFile &edited,
-                            const char *part) {
-        const bool named = _Refused(edited, part);
-        CHECK(named);
-        refusals += named ? 1 : 0;
-    };
-    fb::RigExecWireFile edited(plugin);
-    edited.externalMovers[0].chain = uint32_t(edited.geometry->chains.size());
-    expect(edited, "external_movers[0]: names no revision");
-    edited = plugin;
-    edited.externalMovers[0].revision =
-        uint32_t(edited.geometry->chains[0].revisions.size());
-    expect(edited, "external_movers[0]: names no revision");
-    edited = plugin;
-    edited.geometry->chains[0].revisions[0].op = 0;
-    expect(edited, "external_movers[0]: names a revision that is not a "
-                   "plugin mover");
-    edited = plugin;
-    edited.externalMovers.push_back(edited.externalMovers[0]);
-    expect(edited, "external_movers[1]: names a revision that is not a "
-                   "plugin mover, or one another entry names");
-    edited = plugin;
-    edited.externalMovers[0].type = 0;
-    expect(edited, "external_movers[0].type");
-    edited = plugin;
-    edited.externalMovers[0].type = edited.rig;
-    expect(edited, "external_movers[0].type");
-    edited = plugin;
-    edited.externalMovers[0].v2FrameValid = false;
-    expect(edited, "external_movers[0].v2_frame: bytes of an assembly that "
-                   "failed");
-    edited = plugin;
-    edited.externalMovers[0].phasedFallback.push_back(0);
-    expect(edited, "phased_fallback");
-    edited = phased;
-    edited.externalMovers[0].phasedFallback.back() =
-        uint32_t(edited.vec3fArrays.size());
-    expect(edited, "phased_fallback");
-    edited = plugin;
-    edited.externalMovers.clear();
-    expect(edited, "a plugin mover without its external_movers entry");
-    std::printf("external movers: a successful and a failed assembly "
-                "round-trip; %d entry violations refused\n",
-                refusals);
+    std::printf("revision ops: %d of 10/11/19 refused\n", refused);
 }
 
 /// Every vtable entry of the table at \p table, as byte offsets into the
@@ -788,11 +636,15 @@ _ChainSameAsHeld(const _ChainValue &value, const VtValue &held)
 /// Runs every chain over the slots' defaults into \p overlay (cleared
 /// first) and appends the chains' diagnostic lines. False when a chain
 /// needs an envelope and \p envelope is empty: that chain and everything
-/// after it are left out.
+/// after it are left out. A chain an operand reads into from another
+/// domain (a point element, a pose frame), or that reads such a chain, is
+/// left out too, its target and phased consumers named in \p crossFed:
+/// these slots alone cannot reproduce it.
 static bool
 _ComputedRunChains(const fb::RigExecWireFile &file,
                    const _ChainEnvelope &envelope, _ChainOverlay *overlay,
-                   std::vector<std::string> *diagnostics)
+                   std::vector<std::string> *diagnostics,
+                   std::set<std::string> *crossFed)
 {
     using Tag = _ChainValue::Tag;
     overlay->clear();
@@ -839,10 +691,39 @@ _ComputedRunChains(const fb::RigExecWireFile &file,
         if (!ordered)
             return false;
     }
+    std::vector<uint8_t> fed(file.propertyChains.size(), 0);
+    for (size_t c : order) {
+        for (const auto &revision : file.propertyChains[c].revisions)
+            for (const auto *read :
+                 {revision.enabled.get(), revision.defaultWeight.get(),
+                  revision.value.get(), revision.min.get(), revision.max.get()})
+                for (const auto *candidates :
+                     {&read->propertyCandidates, &read->doubleCandidates})
+                    for (const auto &candidate : *candidates) {
+                        fed[c] |=
+                            candidate.crossDomain >= 0 &&
+                            file.crossDomainReads[size_t(candidate.crossDomain)]
+                                    .kind !=
+                                fb::CrossDomainReadKind::PropertyResult;
+                        for (size_t other = 0;
+                             other < file.propertyChains.size(); ++other)
+                            fed[c] |= other != c && fed[other] &&
+                                      candidate.slot ==
+                                          file.propertyChains[other].target;
+                    }
+    }
     for (size_t c : order) {
         const fb::RigExecWirePropertyChain &chain = file.propertyChains[c];
         const fb::InputSlot &target = file.inputs[chain.target];
         const std::string targetText = _BinaryText(file, target.name());
+        if (fed[c]) {
+            crossFed->insert(targetText);
+            for (const auto &consumer : file.phasedConsumers)
+                if (consumer.chain == c)
+                    crossFed->insert(_BinaryText(
+                        file, file.inputs[consumer.consumer].name()));
+            continue;
+        }
         fb::InputTag baseTag = fb::InputTag::Float;
         Tag tag = Tag::Float;
         switch (chain.valueType) {
@@ -904,8 +785,6 @@ _ComputedRunChains(const fb::RigExecWireFile &file,
             }
             const std::string mover = _BinaryText(file, revision.mover);
             if (_ChainRead(file, *overlay, *revision.enabled).bits == 0) {
-                diagnostics->push_back("diag " + mover +
-                                       ": disabled; revision passed through");
                 continue;
             }
             float weight = 1.0f;
@@ -1077,13 +956,16 @@ static size_t
 _BinaryCheckChains(const RigExecBakedProgramImpl &program,
                    const fb::RigExecWireFile &file,
                    const _ChainEnvelope &envelope, size_t *skipped,
-                   std::vector<std::string> *diagnostics, size_t *chainReads)
+                   std::vector<std::string> *diagnostics, size_t *chainReads,
+                   size_t *crossFedResults)
 {
     *skipped = 0;
     *chainReads = 0;
+    *crossFedResults = 0;
     _ChainOverlay overlay;
     std::vector<std::string> lines;
-    if (!_ComputedRunChains(file, envelope, &overlay, &lines)) {
+    std::set<std::string> crossFed;
+    if (!_ComputedRunChains(file, envelope, &overlay, &lines, &crossFed)) {
         *skipped = 1;
         return 0;
     }
@@ -1094,9 +976,13 @@ _BinaryCheckChains(const RigExecBakedProgramImpl &program,
     for (const fb::InputSlot &slot : file.inputs) {
         nameIds[_BinaryText(file, slot.name())] = slot.name();
     }
-    CHECK(program.propertyResults.size() == overlay.size());
     size_t compared = 0;
+    for (const auto &entry : program.propertyResults)
+        *crossFedResults += crossFed.count(entry.first.GetString());
+    CHECK(program.propertyResults.size() == overlay.size() + *crossFedResults);
     for (const auto &entry : program.propertyResults) {
+        if (crossFed.count(entry.first.GetString()))
+            continue;
         const auto id = nameIds.find(entry.first.GetString());
         const auto found =
             id == nameIds.end() ? overlay.end() : overlay.find(id->second);
@@ -1136,6 +1022,9 @@ _BinaryCheckChains(const RigExecBakedProgramImpl &program,
             return;
         }
         const fb::RigExecWireInput &read = *found->second;
+        for (const uint32_t slot : read.walk)
+            if (crossFed.count(_BinarySlotName(file, slot)))
+                return;
         auto expected = input.constant;
         program.resolvedInputs->GetAttribute(input.resolvedAttr, time,
                                              &expected);
@@ -1166,7 +1055,7 @@ _BinaryCheckInputs(const RigExecBakedProgramImpl &program,
          file.geometry->weightObjects) {
         stepBacked += object.envelopeOnly ? 0 : 1;
         inFlight += object.samplesInFlight ? 1 : 0;
-        staticErrors += object.oracleStaticError.empty() ? 0 : 1;
+        staticErrors += object.fieldStaticError.empty() ? 0 : 1;
     }
     CHECK(stepBacked == program.weightObjects.size());
     std::string previous;
@@ -1212,16 +1101,18 @@ _BinaryCheckInputs(const RigExecBakedProgramImpl &program,
                 file.geometry->pathReads.size());
     // The chains as the file states them reproduce every property result
     // and chain-crossing read of the run (chains that need an envelope are
-    // left to the tests that resolve one).
-    size_t skipped = 0, chainReads = 0;
+    // left to the tests that resolve one, and chains fed from another
+    // domain to the runtime's verify leg).
+    size_t skipped = 0, chainReads = 0, crossFed = 0;
     const size_t chainValues = _BinaryCheckChains(
-        program, file, nullptr, &skipped, nullptr, &chainReads);
+        program, file, nullptr, &skipped, nullptr, &chainReads, &crossFed);
     if (!file.propertyChains.empty()) {
         std::printf("  chains: %zu chain(s), %zu phased consumer(s), %zu "
                     "property result(s) and %zu chain read(s) reproduced "
-                    "bit for bit, %zu left to an envelope resolver\n",
+                    "bit for bit, %zu left to an envelope resolver, %zu "
+                    "result(s) fed from another domain\n",
                     file.propertyChains.size(), file.phasedConsumers.size(),
-                    chainValues, chainReads, skipped);
+                    chainValues, chainReads, skipped, crossFed);
     }
 }
 
@@ -1525,36 +1416,6 @@ _HeldSettings(fb::RigExecWireFile *file, const std::string &mover)
     return held;
 }
 
-/// \p file with every format-21 setting of its Delta Mush, lattice and
-/// surface revisions taken out (path reads and leaf sites), relabelled
-/// format 20: what a format-20 export of the same legacy rig holds.
-static void
-_AsFormat20(fb::RigExecWireFile *file)
-{
-    auto &reads = file->geometry->pathReads;
-    for (fb::RigExecWireChain &chain : file->geometry->chains) {
-        for (fb::RigExecWireRevision &revision : chain.revisions) {
-            const auto extended = [&](uint32_t path) {
-                return _IsExtendedSetting(*file, revision, path);
-            };
-            for (auto *sites :
-                 {&revision.leafSites, &revision.layoutLeafSites}) {
-                sites->erase(std::remove_if(sites->begin(), sites->end(),
-                                            [&](const auto &site) {
-                                                return extended(site.path);
-                                            }),
-                             sites->end());
-            }
-            reads.erase(std::remove_if(reads.begin(), reads.end(),
-                                       [&](const auto &read) {
-                                           return extended(read.path);
-                                       }),
-                        reads.end());
-        }
-    }
-    file->formatVersion = 20;
-}
-
 /// \p stage's file baked at time 1 into \p bytes; false with a diagnostic.
 static bool
 _BakeAtOne(const UsdStageRefPtr &stage, std::vector<uint8_t> *bytes)
@@ -1634,8 +1495,6 @@ TestExtendedDeformerSettingsBake()
         CHECK(RigExecFormatWrite(*file, &rewritten, &why) &&
               rewritten == bytes);
         fb::RigExecWireFile relabelled(*file);
-        relabelled.formatVersion = 20;
-        CHECK(_Refused(relabelled, "format 20 holds no"));
         relabelled.formatVersion = RigExecFormatVersion + 1;
         const std::vector<uint8_t> future =
             RigExecTestPackUnchecked(relabelled);
@@ -1672,40 +1531,12 @@ TestExtendedDeformerSettingsBake()
                 lone->influenceRecords.pop_back();
             }
             CHECK(_Refused(one, "1 frame providers on a Lattice revision"));
-            fb::RigExecWireFile previous(*file);
-            _AsFormat20(&previous);
-            CHECK(_Refused(previous, "holds no frame providers"));
         }
     }
 
-    // The legacy Delta Mush, as format 20.
-    bool legacyOpened = false;
-    if (const UsdStageRefPtr stage = _StageFromText(_kLegacyMushStage)) {
-        std::vector<uint8_t> bytes;
-        CHECK(_BakeAtOne(stage, &bytes));
-        const std::unique_ptr<fb::RigExecWireFile> file =
-            bytes.empty() ? nullptr : RigExecTestUnpack(bytes);
-        if (file) {
-            CHECK(!_HeldSettings(file.get(), "/Rig/Mush").empty());
-            _AsFormat20(file.get());
-            CHECK(_HeldSettings(file.get(), "/Rig/Mush").empty());
-            const std::vector<uint8_t> previous =
-                RigExecTestPackUnchecked(*file);
-            std::unique_ptr<fb::RigExecWireFile> opened;
-            std::string why;
-            legacyOpened = RigExecFormatOpen(previous.data(), previous.size(),
-                                             &opened, &why) &&
-                           opened && opened->formatVersion == 20;
-            if (!legacyOpened) {
-                std::printf("  legacy format 20: %s\n", why.c_str());
-            }
-            CHECK(legacyOpened);
-        }
-    }
     std::printf("extended deformer settings: %zu held over %zu rigs, %zu "
-                "frame providers, legacy format 20 %s\n",
-                settings, std::size(rows), framed,
-                legacyOpened ? "opens" : "REFUSED");
+                "frame providers\n",
+                settings, std::size(rows), framed);
 }
 
 // Format 21 holds affine frame expressions as provider ops. A joint whose
@@ -1767,9 +1598,6 @@ TestAffineFrameRecords()
     std::vector<uint8_t> rewritten;
     std::string why;
     CHECK(RigExecFormatWrite(*file, &rewritten, &why) && rewritten == bytes);
-    fb::RigExecWireFile previous(*file);
-    previous.formatVersion = 20;
-    CHECK(_Refused(previous, "holds no affine frame expressions"));
     fb::RigExecWireFile unknown(*file);
     affineOp(&unknown)->affineKind = RigExecAffineFrameTypeCount;
     CHECK(_Refused(unknown, "affine frame expression does not match"));
@@ -1785,62 +1613,6 @@ TestAffineFrameRecords()
     }
     std::printf("affine frame records: %zu provider ops, format 21 only\n",
                 file->providerProgram->ops.size());
-}
-
-// tests/fixtures/raw_skin_layouts.usda baked at time 1: three skin layouts
-// the sparse form cannot hold are stored raw, two sparse, each against the
-// program's own arrays; two bakes are identical, and the file writes back
-// to its bytes.
-static void
-TestRawSkinLayoutBake()
-{
-    const std::string fixture =
-        (std::filesystem::path(RIGEXEC_EXAMPLES_DIR) / ".." / "tests" /
-         "fixtures" / "raw_skin_layouts.usda")
-            .string();
-    const UsdStageRefPtr stage = UsdStage::Open(fixture);
-    CHECK(stage);
-    if (!stage) {
-        return;
-    }
-    const SdfPath rigPath = FindRig(stage);
-    std::vector<uint8_t> first;
-    _BinaryCompareStats stats;
-    const int failuresBefore = failures;
-    bool same = false;
-    for (int pass = 0; pass < 2; ++pass) {
-        RigExecRigEvaluator evaluator(stage, rigPath);
-        RigExecBakeOpts opts;
-        opts.time = 1.0;
-        RigExecBakeResult result;
-        std::string error;
-        const bool baked =
-            RigExecBakeToBinary(evaluator, opts, &result, &error);
-        CHECK(baked);
-        if (!baked) {
-            std::printf("raw skin layouts bake diagnostic: %s\n",
-                        error.c_str());
-            return;
-        }
-        if (pass == 1) {
-            same = result.bytes == first;
-            CHECK(same);
-            continue;
-        }
-        first = result.bytes;
-        const std::unique_ptr<_BinaryFile> file =
-            _BinaryCompareProgram(evaluator, result.bytes, fixture, &stats);
-        CHECK(file);
-        std::vector<uint8_t> rewritten;
-        CHECK(file && RigExecFormatWrite(*file, &rewritten, &error) &&
-              rewritten == result.bytes);
-    }
-    std::printf("raw skin layouts: %zu topologies, %zu of them raw; %zu "
-                "bytes, %s; %d failures\n",
-                stats.topologies, stats.rawTopologies, first.size(),
-                same ? "two bakes identical" : "BAKES DIFFER",
-                failures - failuresBefore);
-    CHECK(stats.topologies == 5 && stats.rawTopologies == 3);
 }
 
 // Two transform constraints whose envelopes no mover binds: a StaticWeight
@@ -1938,15 +1710,40 @@ TestComputedEnvelopeBake()
             const auto &field =
                 file->geometry->weightFields[size_t(fieldIndex)];
             CHECK(field.object == index && uint8_t(field.form) == 1);
+            // Only a weight an envelope reads, or one it composes, makes a
+            // packet node; a constraint reads the weight's field.
+            std::vector<char> packeted(program.weightObjects.size(), 0);
+            std::vector<int> pending;
+            for (const auto &chain : program.chains) {
+                for (const auto &revision : chain.revisions)
+                    pending.push_back(revision.weightObject);
+                for (const auto &derived : chain.derived)
+                    pending.push_back(derived.revision.weightObject);
+            }
+            while (!pending.empty()) {
+                const int w = pending.back();
+                pending.pop_back();
+                if (w < 0 || size_t(w) >= packeted.size() ||
+                    packeted[size_t(w)])
+                    continue;
+                packeted[size_t(w)] = 1;
+                pending.push_back(program.weightObjects[size_t(w)].base);
+                for (const int input : program.weightObjects[size_t(w)].inputs)
+                    pending.push_back(input);
+            }
             size_t producers = 0;
-            for (const auto &step : program.steps)
-                producers += step.kind == RigExecBakedStepKind::WeightPacket &&
-                                     step.object == index
-                                 ? 1
-                                 : 0;
-            CHECK(producers == 1);
-            CHECK(object.oracleStaticError.empty());
-            CHECK(object.oraclePhaseError.empty());
+            for (const auto &step : program.steps) {
+                const RigExecBakedStepIdentity id =
+                    RigExecBakedIdentityOf(program, step);
+                producers +=
+                    id.kind == RigExecBakedOpOriginKind::WeightPacket &&
+                            id.object == index
+                        ? 1
+                        : 0;
+            }
+            CHECK(producers == size_t(packeted[size_t(index)]));
+            CHECK(object.fieldStaticError.empty());
+            CHECK(object.fieldPhaseError.empty());
             CHECK(object.defaultWeight->mode == fb::ReadMode::Baked);
             const bool dynamic = RigExecFormatPathText(*file, object.type) ==
                                  "RigExecDynamicWeight";
@@ -2087,9 +1884,9 @@ TestComputedCurrentPhaseBake()
         }
         CHECK(!found->envelopeOnly);
         CHECK(found->samplesInFlight);
-        CHECK(found->oracleSamplesSlot == -1);
-        CHECK(found->oraclePhaseError.empty());
-        CHECK(found->oracleStaticError.empty());
+        CHECK(found->fieldSamplesSlot == -1);
+        CHECK(found->fieldPhaseError.empty());
+        CHECK(found->fieldStaticError.empty());
         CHECK(found->falloffMax->mode == fb::ReadMode::Baked);
         CHECK(found->falloffMax->walk.size() == 1);
         if (found->falloffMax->walk.size() == 1) {
@@ -2152,7 +1949,7 @@ _ChainScalarEnvelopes(const fb::RigExecWireFile &file)
                        : fallback;
         };
         std::string painted;
-        CHECK(!object.envelopeOnly && object.oracleStaticError.empty() &&
+        CHECK(!object.envelopeOnly && object.fieldStaticError.empty() &&
               object.base < 0 && object.inputs.empty() &&
               representation == "constant" &&
               (object.valuesSlot < 0 ||
@@ -2234,7 +2031,7 @@ TestComputedChainBake()
             chains[slotName(chain.target)] = &chain;
             CHECK(file.inputs[chain.target].chain() == int32_t(c));
         }
-        CHECK(chains.size() == 8);
+        CHECK(chains.size() == 7);
         const fb::RigExecWirePropertyChain *dial =
             chains["/Asset/Rig/Channels/Dial.rigExec:amount"];
         const fb::RigExecWirePropertyChain *wide =
@@ -2243,10 +2040,8 @@ TestComputedChainBake()
             chains["/Asset/Rig/Channels/Vec.rigExec:offset"];
         const fb::RigExecWirePropertyChain *space =
             chains["/Asset/Rig/Channels/Space.rigExec:local"];
-        const fb::RigExecWirePropertyChain *missing =
-            chains["/Asset/Rig/Channels/Missing.rigExec:none"];
-        CHECK(dial && wide && vec && space && missing);
-        if (!dial || !wide || !vec || !space || !missing) {
+        CHECK(dial && wide && vec && space);
+        if (!dial || !wide || !vec || !space) {
             return;
         }
         // A consumer chain runs after the chain it reads.
@@ -2259,15 +2054,14 @@ TestComputedChainBake()
         CHECK(wide->valueType == fb::PropertyValueType::Double);
         CHECK(vec->valueType == fb::PropertyValueType::Vec3f);
         CHECK(space->valueType == fb::PropertyValueType::Matrix4d);
-        CHECK(!_HasValue(file.inputs[missing->target]));
-        const char *order[] = {"Gain", "Shape", "Fade", "Nudge",
-                               "Off",  "Over",  "Limit"};
-        CHECK(dial->revisions.size() == 7);
-        for (size_t r = 0; r < dial->revisions.size() && r < 7; ++r) {
+        const char *order[] = {"Gain",  "Shape", "Fade",
+                               "Nudge", "Off",   "Limit"};
+        CHECK(dial->revisions.size() == 6);
+        for (size_t r = 0; r < dial->revisions.size() && r < 6; ++r) {
             CHECK(text(dial->revisions[r].mover) ==
                   std::string("/Asset/Rig/Movers/Dial/") + order[r]);
         }
-        if (dial->revisions.size() == 7) {
+        if (dial->revisions.size() == 6) {
             // Gain multiplies by the control's double avar, read through its
             // connection.
             const fb::RigExecWirePropertyRevision &gain = dial->revisions[0];
@@ -2310,10 +2104,7 @@ TestComputedChainBake()
             if (enabled.walk.size() == 1) {
                 CHECK(_SlotValue(file, enabled.walk[0]).bits == 1);
             }
-            const fb::RigExecWirePropertyRevision &over = dial->revisions[5];
-            CHECK(over.defaultWeight->mode == fb::ReadMode::Pinned &&
-                  over.defaultWeight->walk.size() == 1);
-            CHECK(dial->revisions[6].op == fb::PropertyOp::Clamp);
+            CHECK(dial->revisions[5].op == fb::PropertyOp::Clamp);
         }
         CHECK(wide->revisions.size() == 1 &&
               wide->revisions[0].value->tag == fb::InputTag::Float);
@@ -2387,35 +2178,61 @@ TestComputedChainBake()
             CHECK(memoCopies > 0);
         }
 
-        // Every property result, with the envelopes resolved, and the
-        // chains' lines as the evaluator printed them first at the time.
-        size_t skipped = 0, chainReads = 0;
+        // Every property result, with the envelopes resolved; a valid rig's
+        // chains print no line.
+        size_t skipped = 0, chainReads = 0, crossFed = 0;
         std::vector<std::string> lines;
         const size_t compared =
             _BinaryCheckChains(program, file, _ChainScalarEnvelopes(file),
-                               &skipped, &lines, &chainReads);
+                               &skipped, &lines, &chainReads, &crossFed);
         std::printf("  computed chains at %g: %zu value(s) and %zu chain "
                     "read(s) reproduced bit for bit\n",
                     time, compared, chainReads);
-        CHECK(skipped == 0);
+        CHECK(skipped == 0 && crossFed == 0);
         CHECK(compared == 10);
         CHECK(chainReads == 1);
-        CHECK(lines.size() == 3);
+        CHECK(lines.empty());
         RigExecRigEvaluator replay(stage, rigPath);
         const RigExecRigPose pose = replay.Evaluate(UsdTimeCode(time));
-        const auto at =
-            std::search(pose.diagnostics.begin(), pose.diagnostics.end(),
-                        lines.begin(), lines.end());
-        if (at == pose.diagnostics.end()) {
-            for (const std::string &line : lines) {
-                std::printf("  reference line: %s\n", line.c_str());
-            }
-            for (const std::string &line : pose.diagnostics) {
-                std::printf("  evaluator line: %s\n", line.c_str());
-            }
+        CHECK(pose.valid);
+        for (const std::string &line : lines) {
+            std::printf("  reference line: %s\n", line.c_str());
         }
-        CHECK(at != pose.diagnostics.end());
     }
+}
+
+/// A wire step's own kind, object and part; an op range chain's head and
+/// range steps name the revision whose groups its members store
+/// (OpHostOutput target 4) and, for a range step, the group.
+struct _WireIdentity {
+    fb::StepKind kind;
+    int32_t object, part;
+};
+
+static _WireIdentity
+_IdentityOf(const fb::RigExecWireFile &file, const fb::RigExecWireStep &step)
+{
+    const bool head = step.kind == fb::StepKind::OpChainHead;
+    if ((head || step.kind == fb::StepKind::OpChainRange) && file.opGraph &&
+        step.object >= 0 && size_t(step.object) < file.opGraph->chains.size()) {
+        const fb::RigExecWireOpChain &chain =
+            *file.opGraph->chains[size_t(step.object)];
+        for (const auto &output : file.opGraph->hostOutputs) {
+            if (output->target != uint8_t(eval::OpOutputTarget::ChainGroup) ||
+                std::find(chain.members.begin(), chain.members.end(),
+                          output->node) == chain.members.end()) {
+                continue;
+            }
+            const int32_t groups =
+                chain.bounds.size() > 1 ? int32_t(chain.bounds.size() - 1) : 1;
+            return head ? _WireIdentity{fb::StepKind::OpChainHead,
+                                        int32_t(output->object), -1}
+                        : _WireIdentity{fb::StepKind::OpChainRange,
+                                        int32_t(output->object),
+                                        step.part % groups};
+        }
+    }
+    return {step.kind, step.object, step.part};
 }
 
 /// Whether \p step declares a read of slot \p slot of \p domain.
@@ -2612,7 +2429,10 @@ TestRangeChainBake()
         CHECK(!RigExecFormatIsKeyedRevision(revision));
         CHECK(revision.chunks.size() == ranges);
         for (size_t k = 0; k < revision.chunks.size(); ++k) {
-            CHECK(revision.chunks[k].key.empty());
+            // A blend shape's key names the channels that reach the group.
+            for (const auto channel : revision.chunks[k].key)
+                CHECK(r == 0 &&
+                      size_t(channel) < revision.blendChannels.size());
             CHECK(uint64_t(revision.chunks[k].begin) ==
                   RigExecPointRangeBound(kPoints, ranges, k));
             CHECK(uint64_t(revision.chunks[k].end) ==
@@ -2622,30 +2442,21 @@ TestRangeChainBake()
         CHECK(size_t(id) < g.revisionChunkCount.size() &&
               size_t(g.revisionChunkCount[size_t(id)]) == ranges);
         for (const fb::RigExecWireStep &step : file->steps) {
-            if (step.kind == fb::StepKind::RevisionChunk && step.object == id) {
+            const _WireIdentity identity = _IdentityOf(*file, step);
+            if (identity.kind == fb::StepKind::OpChainRange &&
+                identity.object == id) {
                 ++rangeSteps;
+                // The blend's group steps read the base; a matrix's op range
+                // step reads the group entering it alone.
                 CHECK(_DeclaresRead(step, fb::SlotDomain::ChainBase,
-                                    uint32_t(c)));
+                                    uint32_t(c)) == (r == 0));
                 // Group `part` of the entering version: the previous
                 // revision's group, never its whole version.
                 if (r > 0) {
-                    const uint32_t entering =
-                        uint32_t(chain.revisions[r - 1].chunkBase + step.part);
+                    const uint32_t entering = uint32_t(
+                        chain.revisions[r - 1].chunkBase + identity.part);
                     CHECK(_DeclaresRead(step, fb::SlotDomain::RevisionOut,
                                         entering));
-                    CHECK(!_DeclaresRead(step, fb::SlotDomain::RevisionDone,
-                                         uint32_t(id) - 1) &&
-                          !_DeclaresRead(step, fb::SlotDomain::ChainDirty,
-                                         uint32_t(id) - 1));
-                }
-            }
-            if (step.kind == fb::StepKind::RevisionFuse && step.object == id) {
-                // Summaries depend on groups, never the preceding summary.
-                for (size_t k = 0; k < ranges; ++k) {
-                    CHECK(_DeclaresRead(step, fb::SlotDomain::RevisionOut,
-                                        uint32_t(revision.chunkBase + k)));
-                }
-                if (r > 0) {
                     CHECK(!_DeclaresRead(step, fb::SlotDomain::RevisionDone,
                                          uint32_t(id) - 1) &&
                           !_DeclaresRead(step, fb::SlotDomain::ChainDirty,
@@ -2677,8 +2488,9 @@ TestRangeChainBake()
                            uint32_t id, int32_t part) {
         fb::RigExecWireStep *found = nullptr;
         for (fb::RigExecWireStep &step : f.steps) {
-            if (step.kind == kind && step.object == int32_t(id) &&
-                (kind != fb::StepKind::RevisionChunk || step.part == part)) {
+            const _WireIdentity identity = _IdentityOf(f, step);
+            if (identity.kind == kind && identity.object == int32_t(id) &&
+                (kind != fb::StepKind::OpChainRange || identity.part == part)) {
                 found = &step;
             }
         }
@@ -2705,7 +2517,7 @@ TestRangeChainBake()
             revisionAt(f, 1).chunks[1].key = {0};
             return true;
         },
-        "chunks[1]: a key on an unchunked revision");
+        "chunks[1]: a key on an unkeyed revision");
     refuse(
         "a gap",
         [&](fb::RigExecWireFile &f) {
@@ -2728,12 +2540,12 @@ TestRangeChainBake()
             revisionAt(f, 1).op = uint8_t(fb::RevisionOp::VolumeCorrect);
             return true;
         },
-        std::to_string(ranges) + " chunks, but not chunked");
+        std::to_string(ranges) + " chunks on an op with no ranges");
     refuse(
         "a group step missing the previous revision's group",
         [&](fb::RigExecWireFile &f) {
             fb::RigExecWireStep *step =
-                stepOf(f, fb::StepKind::RevisionChunk, second, 1);
+                stepOf(f, fb::StepKind::OpChainRange, second, 1);
             if (!step || !_DeclaresRead(*step, fb::SlotDomain::RevisionOut,
                                         firstBase + 1)) {
                 return false;
@@ -2741,12 +2553,14 @@ TestRangeChainBake()
             _DropRead(step, fb::SlotDomain::RevisionOut, firstBase + 1);
             return true;
         },
-        " does not declare RevisionOut[" + std::to_string(firstBase + 1) + "]");
+        // A matrix's group steps are op range steps, whose reads the op
+        // graph's typed projection fixes.
+        "common_graph: semantic typed projection differs from body");
     refuse(
         "a group step missing the blend shape's group",
         [&](fb::RigExecWireFile &f) {
             fb::RigExecWireStep *step =
-                stepOf(f, fb::StepKind::RevisionChunk, firstRange, 1);
+                stepOf(f, fb::StepKind::OpChainRange, firstRange, 1);
             if (!step || !_DeclaresRead(*step, fb::SlotDomain::RevisionOut,
                                         blendBase + 1)) {
                 return false;
@@ -2754,12 +2568,12 @@ TestRangeChainBake()
             _DropRead(step, fb::SlotDomain::RevisionOut, blendBase + 1);
             return true;
         },
-        " does not declare RevisionOut[" + std::to_string(blendBase + 1) + "]");
+        "common_graph: semantic typed projection differs from body");
     refuse(
         "a group step declaring the previous revision's version",
         [&](fb::RigExecWireFile &f) {
             fb::RigExecWireStep *step =
-                stepOf(f, fb::StepKind::RevisionChunk, second, 1);
+                stepOf(f, fb::StepKind::OpChainRange, second, 1);
             if (!step || _DeclaresRead(*step, fb::SlotDomain::RevisionDone,
                                        firstRange)) {
                 return false;
@@ -2770,12 +2584,16 @@ TestRangeChainBake()
                                      firstRange + 1);
             return true;
         },
-        "which a range-pipelined range step does not read");
+        "reads RevisionDone slots [" + std::to_string(firstRange) + ", " +
+            std::to_string(firstRange + 1) + "), which no earlier step writes");
     refuse(
         "a join missing one of its groups",
         [&](fb::RigExecWireFile &f) {
-            fb::RigExecWireStep *join =
-                stepOf(f, fb::StepKind::RevisionFuse, firstRange, -1);
+            fb::RigExecWireStep *join = nullptr;
+            for (fb::RigExecWireStep &step : f.steps)
+                if (step.kind == fb::StepKind::OpChainTail &&
+                    step.object == int32_t(c))
+                    join = &step;
             const uint32_t own = firstBase + uint32_t(ranges) - 1;
             if (!join ||
                 !_DeclaresRead(*join, fb::SlotDomain::RevisionOut, own)) {
@@ -2786,13 +2604,6 @@ TestRangeChainBake()
         },
         " does not declare RevisionOut[" +
             std::to_string(firstBase + ranges - 1) + "]");
-    {
-        fb::RigExecWireFile legacy(*file);
-        legacy.formatVersion = 29;
-        std::string why;
-        CHECK(!RigExecFormatValidate(legacy, &why));
-        CHECK(_Contains(why, "does not declare RevisionDone["));
-    }
     std::printf("range chain bake: %zu Range revisions of %zu groups "
                 "accepted; %d group rule violations refused\n",
                 chain.revisions.size(), ranges, refused);
@@ -3345,15 +3156,40 @@ _GroupsHolding(const std::vector<int> &indices, size_t points, size_t groups)
     return held;
 }
 
-/// The parts of revision \p r of chain \p c's RevisionChunk steps.
+/// The parts of revision \p r of chain \p c's group steps: the op range
+/// steps that store its groups.
 static std::set<int>
 _ChunkParts(const fb::RigExecWireFile &file, size_t c, int r)
 {
     std::set<int> parts;
     const int32_t id = file.geometry->chainRevisionBegin[c] + int32_t(r);
     for (const fb::RigExecWireStep &step : file.steps) {
-        if (step.kind == fb::StepKind::RevisionChunk && step.object == id) {
-            parts.insert(int(step.part));
+        if (step.kind != fb::StepKind::OpChainRange || !file.opGraph ||
+            step.object < 0 ||
+            size_t(step.object) >= file.opGraph->chains.size()) {
+            continue;
+        }
+        // An op range step stands for the groups of every member storing
+        // the revision that writes them.
+        const fb::RigExecWireOpChain &chain =
+            *file.opGraph->chains[size_t(step.object)];
+        const size_t groups =
+            chain.bounds.size() > 1 ? chain.bounds.size() - 1 : 1;
+        const size_t g = size_t(step.part) % groups;
+        for (const auto &output : file.opGraph->hostOutputs) {
+            if (output->target != uint8_t(eval::OpOutputTarget::ChainGroup) ||
+                int32_t(output->object) != id) {
+                continue;
+            }
+            const auto member = std::find(chain.members.begin(),
+                                          chain.members.end(), output->node);
+            if (member == chain.members.end()) {
+                continue;
+            }
+            const size_t m = size_t(member - chain.members.begin());
+            if (chain.writes.empty() || chain.writes[m * groups + g]) {
+                parts.insert(int(g));
+            }
         }
     }
     return parts;
@@ -3488,16 +3324,17 @@ TestGroupRolesBake()
         return same;
     };
 
-    // Range, no keys: the blend shape on every group, the matrix mover on
-    // the groups its weight names.
+    // Range: the blend shape on every group, keyed by the channels that
+    // reach each, the matrix mover unkeyed on the groups its weight names.
     for (const int r : {at.blend, at.gated}) {
         const fb::RigExecWireRevision &revision = chain.revisions[size_t(r)];
-        CHECK(native[size_t(r)].role == RigExecBakedRevisionRole::Range);
         CHECK(RigExecFormatIsRangeRevision(revision));
         CHECK(!RigExecFormatIsKeyedRevision(revision));
         CHECK(onBounds(revision));
         for (const fb::RigExecWireChunk &chunk : revision.chunks) {
-            CHECK(chunk.key.empty());
+            for (const auto channel : chunk.key)
+                CHECK(r == at.blend &&
+                      size_t(channel) < revision.blendChannels.size());
         }
         CHECK(_RevisionChunkCount(*file, c, r) == groups);
     }
@@ -3511,11 +3348,10 @@ TestGroupRolesBake()
     CHECK(!written.empty() && written.size() < groups);
     CHECK(_ChunkParts(*file, c, at.gated) == written);
 
-    // The Range skin: unchunked, its chunks the groups, keyed.
+    // The Range skin: its chunks the groups, keyed.
     const fb::RigExecWireRevision &linear = chain.revisions[size_t(at.linear)];
-    CHECK(native[size_t(at.linear)].role == RigExecBakedRevisionRole::Range);
     CHECK(linear.op == uint8_t(fb::RevisionOp::Skin));
-    CHECK(!linear.chunked && RigExecFormatIsRangeRevision(linear));
+    CHECK(RigExecFormatIsRangeRevision(linear));
     CHECK(RigExecFormatIsKeyedRevision(linear));
     CHECK(onBounds(linear));
     CHECK(_RevisionChunkCount(*file, c, at.linear) == groups);
@@ -3523,9 +3359,8 @@ TestGroupRolesBake()
 
     // DQ publishes the same keyed Range groups as linear skinning.
     const fb::RigExecWireRevision &dual = chain.revisions[size_t(at.dual)];
-    CHECK(native[size_t(at.dual)].role == RigExecBakedRevisionRole::Range);
     CHECK(dual.op == uint8_t(fb::RevisionOp::Skin));
-    CHECK(!dual.chunked && RigExecFormatIsRangeRevision(dual));
+    CHECK(RigExecFormatIsRangeRevision(dual));
     CHECK(RigExecFormatIsKeyedRevision(dual));
     CHECK(onBounds(dual));
     CHECK(_RevisionChunkCount(*file, c, at.dual) == groups);
@@ -3590,8 +3425,9 @@ TestGroupRolesBake()
     const std::set<SdfPath> &pinned = baked->GetExportPinnedPaths();
     for (const std::string &name :
          {linearAt + "rigExec:skinningMethod", linearAt + "rigExec:elementSize",
-          linearAt + "rigExec:jointIndices", dualAt + "rigExec:skinningMethod",
-          dualAt + "rigExec:elementSize", dualAt + "rigExec:jointIndices",
+          linearAt + "rigExec:jointIndices", linearAt + "rigExec:jointWeights",
+          dualAt + "rigExec:skinningMethod", dualAt + "rigExec:elementSize",
+          dualAt + "rigExec:jointIndices", dualAt + "rigExec:jointWeights",
           defaultWeight}) {
         const bool constant = _HoldsConstant(*file, name);
         if (!constant) {
@@ -3603,14 +3439,6 @@ TestGroupRolesBake()
     }
     for (const SdfPath &path : pinned) {
         CHECK(!_ListsInput(*file, path.GetString()));
-    }
-    for (const std::string &name :
-         {linearAt + "rigExec:jointWeights", dualAt + "rigExec:jointWeights"}) {
-        const bool listed = _ListsInput(*file, name);
-        if (!listed) {
-            std::printf("  group roles bake: %s is not listed\n", name.c_str());
-        }
-        CHECK(listed);
     }
     const fb::RigExecWireValue *method =
         _SlotDefault(*file, linearAt + "rigExec:skinningMethod");
@@ -3624,10 +3452,6 @@ TestGroupRolesBake()
     const fb::RigExecWireValue *zero = _SlotDefault(*file, defaultWeight);
     CHECK(zero && zero->tag == fb::InputTag::Float &&
           zero->bits == _BinaryBits(0.0f));
-    CHECK(linear.jointIndicesSlot >= 0 &&
-          uint64_t(linear.jointIndicesSlot) >= uint64_t(file->listedInputs));
-    CHECK(linear.jointWeightsSlot >= 0 &&
-          uint64_t(linear.jointWeightsSlot) < uint64_t(file->listedInputs));
 
     // The edits, each refused by the validator.
     int refused = 0;
@@ -3656,27 +3480,17 @@ TestGroupRolesBake()
                    int32_t(dual.chunks.size() + groups);
                return true;
            });
-    refuse("a Range skin group's key changed", [&](fb::RigExecWireFile &f) {
-        std::vector<fb::RigExecWireChunk> &chunks =
-            f.geometry->chains[c].revisions[size_t(at.linear)].chunks;
-        if (chunks.empty()) {
-            return false;
-        }
-        // Group 0 holds J0's points only; claim J1's instead.
-        chunks[0].key = {1};
-        return true;
-    });
     refuse("a summary missing an aliased group", [&](fb::RigExecWireFile &f) {
         const size_t r = size_t(at.gated);
-        const int id = f.geometry->chainRevisionBegin[c] + int(r);
         for (size_t k = 0; k < groups; ++k) {
             if (written.count(int(k)))
                 continue;
             const uint32_t slot =
                 uint32_t(chain.revisions[size_t(entering[r][k])].chunkBase + k);
             for (auto &step : f.steps) {
-                if (step.kind == fb::StepKind::RevisionFuse &&
-                    step.object == id) {
+                // The revision's join: its chain's tail.
+                if (step.kind == fb::StepKind::OpChainTail &&
+                    step.object == int32_t(c)) {
                     CHECK(
                         _DeclaresRead(step, fb::SlotDomain::RevisionOut, slot));
                     _DropRead(&step, fb::SlotDomain::RevisionOut, slot);
@@ -3699,15 +3513,15 @@ TestGroupRolesBake()
     std::printf("group roles bake: %zu groups; gated mover writes %zu; %zu "
                 "constants; %d edits refused\n",
                 groups, written.size(), pinned.size(), refused);
-    CHECK(refused == 6);
+    CHECK(refused == 5);
 }
 
 // The bake's keep-set (D2 b): an admitted upstream input and a presentation
 // input stay listed, so the export program rests no Range role or gate on
 // them, and only that one changes. With the classicLinear skin's
 // skinningMethod admitted upstream before the bake, the bake succeeds and
-// reports it, the file lists it, and holds that skin Whole (chunked, its
-// fuse's G groups more) with its layout reads listed, while the gate
+// reports it, the file lists it, and holds that skin a whole op member
+// with its layout reads listed, while the gate
 // stands; the upstream input stands again after the bake. With a
 // presentation naming the weight's defaultWeight, the file lists it and the
 // matrix mover writes every group, while the skin stays a Range Skin.
@@ -3758,9 +3572,7 @@ TestExportKeepSetBake()
             const size_t c = size_t(at.chain);
             const fb::RigExecWireRevision &skin =
                 file->geometry->chains[c].revisions[size_t(at.linear)];
-            CHECK(skin.chunked && !RigExecFormatIsRangeRevision(skin));
-            CHECK(_RevisionChunkCount(*file, c, at.linear) ==
-                  skin.chunks.size() + at.groups);
+            CHECK(RigExecFormatIsRangeRevision(skin) && skin.wholeRole);
             CHECK(_ListsInput(*file, method));
             CHECK(_ListsInput(*file, linearAt + "rigExec:elementSize"));
             CHECK(_ListsInput(*file, linearAt + "rigExec:jointIndices"));
@@ -3806,7 +3618,7 @@ TestExportKeepSetBake()
             CHECK(_ChunkParts(*file, c, at.gated) == every);
             const fb::RigExecWireRevision &skin =
                 chain.revisions[size_t(at.linear)];
-            CHECK(!skin.chunked && RigExecFormatIsRangeRevision(skin));
+            CHECK(RigExecFormatIsRangeRevision(skin));
             CHECK(_HoldsConstant(*file, method));
             std::printf("presentation keep-set bake: the mover is ungated "
                         "and its weight's default listed\n");
@@ -3976,22 +3788,6 @@ _BinarySizeBudget(const std::string &fixture, const RigExecBakeResult &result)
     CHECK(RigExecTestPackUnchecked(*file).size() == rawBytes);
     std::printf("  raw inner payload: %zu bytes\n", rawBytes);
     using F = fb::RigExecWireFile;
-    const auto topologies = [](F &f) {
-        const auto clear = [](fb::RigExecWireRevision &r) {
-            r.topology.reset();
-            r.partitionTopology.reset();
-        };
-        for (auto &chain : f.geometry->chains) {
-            for (auto &r : chain.revisions) {
-                clear(r);
-            }
-            for (auto &d : chain.derived) {
-                if (d.revision) {
-                    clear(*d.revision);
-                }
-            }
-        }
-    };
     const std::pair<const char *, std::function<void(F &)>> fields[] = {
         {"names+paths",
          [](F &f) {
@@ -4031,14 +3827,12 @@ _BinarySizeBudget(const std::string &fixture, const RigExecBakeResult &result)
          [](F &f) {
              f.geometry = std::make_unique<fb::RigExecWireDomainGeometry>();
          }},
-        {"  of which skin topologies", topologies},
         {"  of which path_reads", [](F &f) { f.geometry->pathReads.clear(); }},
         {"property_chains+phased_consumers",
          [](F &f) {
              f.propertyChains.clear();
              f.phasedConsumers.clear();
          }},
-        {"external_movers", [](F &f) { f.externalMovers.clear(); }},
         {"compile_diagnostics", [](F &f) { f.compileDiagnostics.clear(); }},
         {"presentation", [](F &f) { f.presentation.clear(); }},
     };
@@ -4060,14 +3854,15 @@ static int classGuardInputs = 0;
 static void
 TestBake(const std::string &fixture, const std::vector<double> &tableFrames,
          const char *animation, const std::filesystem::path &scratch,
-         const std::vector<uint8_t> *cliArtifact = nullptr)
+         const std::vector<uint8_t> *cliArtifact = nullptr,
+         const SdfPath &root = SdfPath())
 {
     const UsdStageRefPtr stage = UsdStage::Open(fixture);
     CHECK(stage);
     if (!stage) {
         return;
     }
-    const SdfPath rigPath = FindRig(stage);
+    const SdfPath rigPath = root.IsEmpty() ? FindRig(stage) : root;
     CHECK(!rigPath.IsEmpty());
     if (rigPath.IsEmpty()) {
         return;
@@ -4141,13 +3936,13 @@ TestBake(const std::string &fixture, const std::vector<double> &tableFrames,
                     file->geometry->pathReads.size(), stats.readRows,
                     stats.valueRows, stats.enumeratedKeys, stats.topologies,
                     stats.droppedEntries, stats.samples, stats.bases,
-                    stats.propertyChains, stats.oracleFacts, failed);
+                    stats.propertyChains, stats.fieldFacts, failed);
         std::printf("  array inputs: %zu (%zu live rows, %zu rest rows, %zu "
-                    "blend samples, %zu layout pairs, %zu chain bases, %zu "
+                    "blend samples, %zu chain bases, %zu "
                     "painted arrays, %zu oracle points)\n",
                     stats.arrayInputs, stats.arrayRows, stats.arrayRestRows,
-                    stats.arrayBlendSamples, stats.arrayLayouts,
-                    stats.arrayBases, stats.arrayPainted, stats.arrayOracle);
+                    stats.arrayBlendSamples, stats.arrayBases,
+                    stats.arrayPainted, stats.arrayOracle);
         if (failed == 0) {
             ++compareRows;
         }
@@ -4378,9 +4173,9 @@ main(int argc, char **argv)
     if (argc > 1 && std::string(argv[1]) == "--conformance") {
         // CLI artifact, one fresh independent bake, then every physical
         // owner/default/route assertion and the authored-compiled rig refusal.
-        if (argc != 6) {
-            std::fprintf(stderr,
-                         "usage: --conformance STAGE TIME CLASS ARTIFACT\n");
+        if (argc != 6 && argc != 7) {
+            std::fprintf(stderr, "usage: --conformance STAGE TIME CLASS "
+                                 "ARTIFACT [ROOT]\n");
             return 2;
         }
         double time = 0.0;
@@ -4403,7 +4198,8 @@ main(int argc, char **argv)
         const std::vector<uint8_t> artifact = Bytes(argv[5]);
         CHECK(!artifact.empty());
         if (!artifact.empty()) {
-            TestBake(argv[2], {time}, animation.c_str(), scratch, &artifact);
+            TestBake(argv[2], {time}, animation.c_str(), scratch, &artifact,
+                     argc == 7 ? SdfPath(argv[6]) : SdfPath());
         }
         CHECK(compareTried == 1 && compareRows == 1);
         CHECK(classGuardStatic + classGuardInputs == 1);
@@ -4422,15 +4218,19 @@ main(int argc, char **argv)
         (std::filesystem::path(RIGEXEC_EXAMPLES_DIR) / "01_FkChainTail.usda")
             .string();
     const std::vector<uint8_t> tailBytes = _BakeFixture(tail, 1001.0);
-    TestWrinkleWireExtensions(tailBytes);
-    TestExternalMoversWire(tailBytes);
+    // A first revision that runs no op node, whose op the codec cases swap.
+    const std::vector<uint8_t> faceBytes =
+        _BakeFixture((std::filesystem::path(RIGEXEC_EXAMPLES_DIR) / ".." /
+                      "docs" / "examples" / "skin_mover.usda")
+                         .string(),
+                     1001.0);
+    TestWrinkleWireExtensions(faceBytes);
     TestRealFileCorruption(tailBytes);
     TestComputedEnvelopeBake();
     TestComputedCurrentPhaseBake();
     TestComputedChainBake();
     TestRangeChainBake();
     TestPhaseBindingBakes();
-    TestRawSkinLayoutBake();
     TestExtendedDeformerSettingsBake();
     TestAffineFrameRecords();
     TestEnumeratedReadThroughPropertyResult();

@@ -8,10 +8,11 @@
 // closures under test are never hand-drawn -- and the capture-index test
 // builds a REAL baked program over a REAL in-memory rig and routes REAL
 // stage notices through it.
-#include "rigExec/frameCacheSparsity.h"
-#include "rigExec/bakedSchedule.h"
-#include "rigExec/frozenContext.h"
-#include "rigExec/frozenProgram.h"
+#include "rigExec/internal/frameCacheSparsity.h"
+#include "rigExec/internal/bakedSchedule.h"
+#include "rigExec/api/frozenContext.h"
+#include "rigExec/api/poseFrameReader.h"
+#include "rigExec/internal/frozenProgram.h"
 
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/notice.h"
@@ -72,33 +73,14 @@ MakeInputs(UsdTimeCode time,
     return inputs;
 }
 
-// An explicit external-read descriptor represents the synthetic time-dependent
-// source. Real weight envelopes use declared producers in the common graph.
-void
-AddVolatileReadStep(RigExecBakedProgramImpl *program, int cluster)
-{
-    program->walkSteps.emplace_back();
-    program->walkSteps.back().index = int(program->constraints.size());
-    program->constraints.emplace_back();
-    program->constraints.back().weightObject = SdfPath("/Weights/Envelope");
-    RigExecBakedStep step;
-    step.kind = RigExecBakedStepKind::Constraint;
-    step.object = int(program->walkSteps.size() - 1);
-    step.cluster = cluster;
-    step.externalReads = true;
-    program->steps.push_back(std::move(step));
-}
-
 // Diamond plus tail plus isolate, closed by the real BuildCones:
 //   0 -> 1 -> 3 -> 4
 //   0 -> 2 -> 3
 //   5 (no edges)
 // cone[0]={0,1,2,3,4} cone[1]={1,3,4} cone[2]={2,3,4} cone[3]={3,4}
 // cone[4]={4} cone[5]={5}
-// With \p alwaysStep, one step reading outside the graph sits in cluster 4,
-// so the always-dirty set is {4}.
 RigExecBakedProgramImpl
-MakeDiamond(bool alwaysStep)
+MakeDiamond(bool varyingTail)
 {
     RigExecBakedProgramImpl program{};
     program.clustering.clusters.resize(6);
@@ -111,10 +93,11 @@ MakeDiamond(bool alwaysStep)
     edge(1, 3);
     edge(2, 3);
     edge(3, 4);
-    if (alwaysStep) {
-        AddVolatileReadStep(&program, 4);
-    }
     RigExecBakedBuildCones(&program);
+    if (varyingTail) {
+        program.clustering.clusterOf = {4};
+        program.cones.varyingSteps = {0};
+    }
     return program;
 }
 
@@ -241,7 +224,7 @@ TestOutputAffectedIndex()
     CHECK(SetIs(index.ConeOf(4), {4}));
     CHECK(SetIs(index.ConeOf(5), {5}));
     CHECK(index.ConeOf(6).Count() == 0);
-    CHECK(index.Always().Count() == 0);
+    CHECK(index.Varying().Count() == 0);
     CHECK(index.AllClusters().Count() == 6);
 
     index.MapControl("/Ctl/A", {1});
@@ -357,7 +340,6 @@ TestLadderLeafUsesUnifiedCone()
     program.leafOfOverride = {0};
     program.leafRefs.resize(1);
     RigExecBakedStep reader;
-    reader.kind = RigExecBakedStepKind::RestCompose;
     reader.cluster = 1;
     reader.bindingLeaves = {0};
     program.steps.push_back(std::move(reader));
@@ -793,16 +775,13 @@ TestVaryingRevisionLeavesMissSparseReuse()
                                       noOverrides));
 }
 
-// At a moved time the always-dirty steps re-run even when every compared
-// source agrees (§7's time rule, cross-frame); at a standing time the same
-// request is a hit.
 void
 TestPlanTimeRule()
 {
     const auto program = MakeDiamond(true);
     RigExecOutputAffectedIndex index;
     index.Build(program, 7);
-    CHECK(SetIs(index.Always(), {4}));
+    CHECK(SetIs(index.Varying(), {4}));
     const auto cached = MakeRetained(7, 6, UsdTimeCode(1.0), {{"/Ctl/A", 1.0}});
     CHECK(RigExecCanReuseRetainedPose(index, cached, 7, cached.inputs, {}));
     const auto later = MakeInputs(UsdTimeCode(2.0), {{"/Ctl/A", 1.0}});
@@ -830,8 +809,8 @@ void
 TestRetainedPublishAndCompiledRigEviction()
 {
     RigExecFrameCache cache;
-    const RigExecRigPose pose = MakePose(1.0, 4);
-    const size_t poseBytes = RigExecFrameCachePoseBytes(pose);
+    const RigExecSharedFrame pose = RigExecShareFrame(MakePose(1.0, 4));
+    const size_t poseBytes = RigExecFrameBytes(*pose);
     CHECK(poseBytes > 0);
 
     auto retained = std::make_shared<RigExecRetainedFrameState>(
@@ -843,16 +822,16 @@ TestRetainedPublishAndCompiledRigEviction()
     CHECK(cache.Publish(key, UsdTimeCode(1.0), pose, retainedBytes, retained));
     CHECK(cache.Stats().bytes == poseBytes + retainedBytes);
 
-    RigExecRigPose served;
+    RigExecSharedFrame served;
     std::shared_ptr<const void> handle;
     CHECK(cache.Lookup(key, &served, &handle));
-    CHECK(served.jointFramesFinal == pose.jointFramesFinal);
+    CHECK(served == pose);
     CHECK(handle == retained);
 
     // The plain Lookup still serves the pose alone.
-    RigExecRigPose plain;
+    RigExecSharedFrame plain;
     CHECK(cache.Lookup(key, &plain));
-    CHECK(plain.jointFramesFinal == pose.jointFramesFinal);
+    CHECK(plain == pose);
 
     // A pose-only entry serves a null handle.
     const RigExecFrameCacheKey poseOnly{7, 12};
@@ -863,8 +842,8 @@ TestRetainedPublishAndCompiledRigEviction()
 
     // Bytes without a handle are declined, like an invalid pose.
     CHECK(!cache.Publish({7, 13}, UsdTimeCode(1.0), pose, 64, nullptr));
-    RigExecRigPose invalid;
-    CHECK(!cache.Publish({7, 13}, UsdTimeCode(1.0), invalid, 64, retained));
+    CHECK(!cache.Publish({7, 13}, UsdTimeCode(1.0),
+                         RigExecShareFrame(RigExecRigPose()), 64, retained));
     // Oversized retained entries are dropped, never partially stored.
     CHECK(!cache.Publish({7, 13}, UsdTimeCode(1.0), pose, cache.GetByteCap(),
                          retained));
@@ -1082,7 +1061,7 @@ TestCaptureIndexCompiledRigInvalidation()
 
     RigExecFrameCache cache;
     RigExecTaskListCache memo;
-    const RigExecRigPose pose = MakePose(3.0, 2);
+    const RigExecSharedFrame pose = RigExecShareFrame(MakePose(3.0, 2));
     CHECK(cache.Publish({compiledRig, 1}, UsdTimeCode(1.0), pose));
     CHECK(cache.Publish({compiledRig, 2}, UsdTimeCode(2.0), pose));
     CHECK(cache.Publish({compiledRig + 1, 1}, UsdTimeCode(1.0), pose));
@@ -1110,7 +1089,7 @@ TestCaptureIndexCompiledRigInvalidation()
     CHECK(listener.notices > 0);
     CHECK(!listener.oracleHit);
     CHECK(!listener.routedHit);
-    RigExecRigPose served;
+    RigExecSharedFrame served;
     CHECK(cache.Lookup({compiledRig, 1}, &served));
     CHECK(cache.Lookup({compiledRig, 2}, &served));
     CHECK(cache.Stats().entryCount == 3);
@@ -1405,8 +1384,8 @@ TestRecomposedVersionSeedsSparseReuse()
         const RigExecRigPose live = evaluator.Evaluate(time);
         RigExecFrozenRunReport report;
         const RigExecRigPose pose = RigExecEvaluateFrozen(
-            context, inputs, RigExecMakeProductionStepRunner(), nullptr, rig,
-            &report);
+            context, inputs, RigExecMakeProductionStepRunner(),
+            RigExecCancellationToken(), &report);
         CHECK(live.valid && pose.valid && report.ran);
         RigExecRigPose diff;
         RigExecComparePoses(live, pose, &diff);

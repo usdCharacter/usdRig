@@ -16,7 +16,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "docs"))
@@ -28,7 +28,6 @@ from legal_members import (archive_member_name, legal_member_status,  # noqa: E4
 import check_licenses  # noqa: E402
 
 MANIFEST = json.loads((ROOT / "tools" / "license_manifest.json").read_text(encoding="utf-8"))
-ADDON_NAME = "godot_rigExec"
 
 
 def _link(link: Path, target: Path, *, directory: bool = False) -> None:
@@ -62,7 +61,7 @@ class MemberNameRules(unittest.TestCase):
 
     def test_source_relative_names_are_accepted(self):
         for name in ("LICENSE", "thirdparty/lzma/DOC/lzma-sdk.txt",
-                     "godot_rigExec/addons/rigexec/LICENSE",
+                     "plugin/usdNoodles/LICENSE.txt",
                      "tools/license_manifest.json"):
             self.assertEqual(archive_member_name(name), name)
 
@@ -71,27 +70,6 @@ class SourceBinding(unittest.TestCase):
     def test_repo_relative_source_resolves_inside_the_checkout(self):
         path = resolve_legal_source("LICENSE", "LICENSE")
         self.assertEqual(path, (ROOT / "LICENSE").resolve())
-
-    def test_addon_source_needs_the_explicit_root(self):
-        source = f"../{ADDON_NAME}/LICENSE"
-        with self.assertRaises(ValueError):
-            resolve_legal_source("godot_rigExec/LICENSE", source)
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / ADDON_NAME
-            root.mkdir()
-            (root / "LICENSE").write_text("MIT", encoding="utf-8")
-            self.assertEqual(resolve_legal_source("godot_rigExec/LICENSE", source, root),
-                             (root / "LICENSE").resolve())
-
-    def test_addon_source_cannot_leave_the_root_or_name_another_checkout(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / ADDON_NAME
-            root.mkdir()
-            for source in (f"../{ADDON_NAME}/../elsewhere/LICENSE",
-                           "../other_checkout/LICENSE",
-                           f"../{ADDON_NAME}"):
-                with self.assertRaises(ValueError, msg=source):
-                    resolve_legal_source("member", source, root)
 
     def test_prose_and_url_sources_refuse_to_pack_bytes(self):
         for source in ("the riglogic port notes", "https://openusd.org/license", ""):
@@ -114,10 +92,10 @@ class Containment(unittest.TestCase):
     def test_a_link_may_not_carry_a_repository_source_outside_the_checkout(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = _guarded_checkout(Path(tmp) / "checkout")
-            for source in ("ESCAPE", "out/LICENSE"):
+            for source in ("ESCAPE", "out/LICENSE", "../elsewhere/LICENSE"):
                 with self.assertRaises(ValueError, msg=source):
-                    resolve_legal_source("member", source, None, base)
-            self.assertEqual(resolve_legal_source("member", "licenses/LICENSE", None, base),
+                    resolve_legal_source("member", source, base)
+            self.assertEqual(resolve_legal_source("member", "licenses/LICENSE", base),
                              (base / "licenses" / "LICENSE").resolve())
 
     def test_a_linked_root_and_an_internal_link_are_accepted(self):
@@ -126,35 +104,12 @@ class Containment(unittest.TestCase):
             linked_root = Path(tmp) / "linked-checkout"
             _link(linked_root, base, directory=True)
             for root in (base, linked_root):
-                self.assertEqual(resolve_legal_source("member", "licenses/INNER", None, root),
+                self.assertEqual(resolve_legal_source("member", "licenses/INNER", root),
                                  (base / "licenses" / "LICENSE").resolve())
-                self.assertEqual(resolve_legal_source("member", "licenses/LICENSE", None, root),
+                self.assertEqual(resolve_legal_source("member", "licenses/LICENSE", root),
                                  (base / "licenses" / "LICENSE").resolve())
                 with self.assertRaises(ValueError, msg=str(root)):
-                    resolve_legal_source("member", "out/LICENSE", None, root)
-
-    def test_a_link_may_not_carry_an_addon_source_outside_the_addon_root(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = _guarded_checkout(Path(tmp) / ADDON_NAME)
-            _link(root / "licenses" / "ESCAPED", root.parent / "elsewhere" / "LICENSE")
-            for source in (f"../{ADDON_NAME}/ESCAPE", f"../{ADDON_NAME}/out/LICENSE",
-                           f"../{ADDON_NAME}/licenses/ESCAPED"):
-                with self.assertRaises(ValueError, msg=source):
-                    resolve_legal_source("member", source, root)
-            self.assertEqual(
-                resolve_legal_source("member", f"../{ADDON_NAME}/licenses/INNER", root),
-                (root / "licenses" / "LICENSE").resolve())
-
-    def test_a_linked_addon_root_keeps_the_name_it_was_supplied_with(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            real = Path(tmp) / "actual-addon-checkout"
-            real.mkdir()
-            (real / "LICENSE").write_text("MIT\n", encoding="utf-8")
-            link = Path(tmp) / ADDON_NAME
-            _link(link, real, directory=True)
-            self.assertEqual(resolve_legal_source("member", f"../{ADDON_NAME}/LICENSE", link),
-                             (real / "LICENSE").resolve())
-
+                    resolve_legal_source("member", "out/LICENSE", root)
 
 class BytePreservation(unittest.TestCase):
     def test_line_ending_only_difference_keeps_the_archived_bytes(self):
@@ -219,7 +174,7 @@ class ManifestContract(unittest.TestCase):
                       [e["member"] for e in MANIFEST["distribution"]["usdview_zip"]["legal_members"]])
 
     def test_distribution_links_and_sources_resolve(self):
-        errors, _ = check_licenses.validate(MANIFEST, ROOT, None, partition=False)
+        errors, _ = check_licenses.validate(MANIFEST, ROOT, partition=False)
         self.assertEqual(errors, [])
 
     def test_checker_rejects_a_bad_member_and_a_bad_required_text(self):
@@ -252,8 +207,6 @@ class ManifestContract(unittest.TestCase):
 
     def test_every_notice_link_maps_to_a_shipped_legal_text(self):
         prose = {ref["path"] for ref in MANIFEST["prose_references"]}
-        godot = {entry["member"] for entry in
-                 MANIFEST["distribution"]["godot_zip"]["legal_members"]}
         install = {entry["destination"] for entry in
                    MANIFEST["distribution"]["cmake_install"]["legal_files"]}
         notice = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
@@ -261,55 +214,14 @@ class ManifestContract(unittest.TestCase):
                  for target in re.findall(r"\]\(([^)]+)\)", notice)
                  if not target.startswith(("http://", "https://"))]
         self.assertTrue(links)
-        self.assertEqual([target for target in links
-                          if target not in prose and f"godot_rigExec/{target}" not in godot],
-                         [], "a notice link with no mapped member in the godot archive")
         for target in links:
             if target not in prose:
                 self.assertIn(f"share/rigExec/{target}", install, msg=target)
 
     def test_archives_hold_the_mapped_members_and_bytes(self):
-        errors, notes = check_licenses.check_archives(MANIFEST, ROOT, None)
+        errors, notes = check_licenses.check_archives(MANIFEST, ROOT)
         self.assertEqual(errors, [])
-        self.assertTrue(notes)  # add-on-bound texts are recorded but not packed
-
-    def test_a_shipped_mirror_of_a_legal_text_is_a_note_not_an_error(self):
-        archive = ROOT / "docs/examples/godot_rolling_ball.zip"
-        errors, stats, notes = check_licenses.check_archive(MANIFEST, archive, ROOT,
-                                                           None)
-        self.assertEqual(errors, [])
-        with zipfile.ZipFile(archive) as handle:
-            members = handle.namelist()
-            texts = {name: handle.read(name) for name in members}
-        mapped = {entry["member"] for entry in
-                  MANIFEST["distribution"]["godot_zip"]["legal_members"]
-                  if entry["member"] in members}
-        mirrors = [name for name in members
-                   if name not in mapped and check_licenses.mirror_of(name, mapped)]
-        self.assertTrue(mirrors)
-        self.assertEqual(stats["mirrored_legal"], len(mirrors))
-        for name in mirrors:
-            original = check_licenses.mirror_of(name, mapped)
-            self.assertEqual(check_licenses.normalize_line_endings(texts[name]),
-                            check_licenses.normalize_line_endings(texts[original]))
-            self.assertTrue(any(name in note for note in notes if "mirror" in note))
-
-    def test_a_differing_copy_of_a_legal_text_is_an_error(self):
-        with zipfile.ZipFile(ROOT / "docs/examples/godot_rolling_ball.zip") as handle:
-            members = handle.namelist()
-            texts = {name: handle.read(name) for name in members}
-        name = next(n for n in members
-                    if n.endswith("THIRD_PARTY_NOTICES.md") and "demo" in n)
-        broken = json.loads(json.dumps(MANIFEST))
-        broken["distribution"]["godot_zip"]["legal_members"].append(
-            {"member": name, "source": "THIRD_PARTY_NOTICES.md", "status": "current"})
-        temp = Path(tempfile.mktemp(suffix="demo.zip"))
-        with zipfile.ZipFile(temp, "w") as handle:
-            handle.writestr(name, texts[name] + b"\nand a line the source lacks\n")
-        errors = check_licenses.compare_legal_members(broken, temp.name, [{
-            "member": name, "source": "THIRD_PARTY_NOTICES.md", "status": "current"}],
-            [name], temp, None, ROOT)
-        self.assertTrue(any("differs from its source" in error for error in errors))
+        self.assertTrue(notes)  # prose references the notice links are not packed
 
     def test_a_corrupted_alias_copy_in_a_shipped_archive_is_an_error(self):
         """A mapped member is compared whatever its status prose records: the
@@ -329,33 +241,19 @@ class ManifestContract(unittest.TestCase):
                         handle.writestr(name, b"CORRUPTED LICENSE TEXT\n"
                                         if name == member else data)
                 errors, _stats, _notes = check_licenses.check_archive(MANIFEST, temp,
-                                                                      ROOT, None)
+                                                                      ROOT)
                 self.assertIn(member, " ".join(errors),
                               f"{member} escaped the byte comparison")
 
     def test_a_recorded_stale_member_is_a_recorded_difference(self):
         """A stale record is an honored exception: the archived text must
         still differ from its source, and an archive refreshed back to its
-        source makes the record itself the error. Any stale member the
-        godot archive still records is re-checked live; the exception is
-        also exercised on synthetic copies so the rule survives a refresh."""
-        stale = [entry for entry
-                 in MANIFEST["distribution"]["godot_zip"]["legal_members"]
-                 if "stale" in entry.get("status", "").lower()]
-        with zipfile.ZipFile(ROOT / "docs/examples/godot_rolling_ball.zip") as handle:
-            texts = {name: handle.read(name) for name in handle.namelist()}
-        for entry in stale:
-            source = resolve_legal_source(entry["member"], entry["source"], None, ROOT)
-            self.assertTrue(source.is_file(), entry["source"])
-            self.assertNotEqual(
-                check_licenses.normalize_line_endings(texts[entry["member"]]),
-                check_licenses.normalize_line_endings(source.read_bytes()),
-                f"{entry['member']} matches its source: refresh the record")
-        member, source = ("godot_rigExec/LICENSE-flatbuffers",
+        source makes the record itself the error."""
+        member, source = ("thirdparty/flatbuffers/LICENSE",
                           "thirdparty/flatbuffers/LICENSE")
-        source_path = resolve_legal_source(member, source, None, ROOT)
+        source_path = resolve_legal_source(member, source, ROOT)
         with tempfile.TemporaryDirectory() as tmp:
-            temp = Path(tmp) / "godot_rolling_ball.zip"
+            temp = Path(tmp) / "usdview_rolling_ball.zip"
             for differing, expect_error in ((True, False), (False, True)):
                 with zipfile.ZipFile(temp, "w") as handle:
                     handle.writestr(member, source_path.read_bytes() + b"\ndrift\n"
@@ -363,7 +261,7 @@ class ManifestContract(unittest.TestCase):
                 errors = check_licenses.compare_legal_members(
                     MANIFEST, temp.name,
                     [{"member": member, "source": source, "status": "STALE: synthetic"}],
-                    [member], temp, None, ROOT)
+                    [member], temp, ROOT)
                 if expect_error:
                     self.assertTrue(any("recorded stale but now matches" in error
                                         for error in errors),
@@ -382,7 +280,7 @@ class ManifestContract(unittest.TestCase):
                           if r["archive"] == "docs/examples/usdview_rolling_ball.zip")
             self.assertNotEqual(record[field], 999)
             record[field] = 999
-            errors, _notes = check_licenses.check_archives(broken, ROOT, None)
+            errors, _notes = check_licenses.check_archives(broken, ROOT)
             self.assertTrue(any("records 999" in error for error in errors),
                             f"{field} is not checked for a repository-relative record")
 
@@ -566,43 +464,14 @@ class InstalledConsumer(unittest.TestCase):
         paths = check_licenses.install_paths(
             'install(FILES docs/legal_members.py RENAME legal_members.py\n'
             '        DESTINATION "share/rigExec/tools")\n'
-            'install(FILES docs/examples/godot_rolling_ball.zip\n'
+            'install(FILES docs/examples/usdview_rolling_ball.zip\n'
             '        DESTINATION "share/rigExec/docs")')
-        self.assertEqual(sorted(paths), ["docs/examples/godot_rolling_ball.zip",
+        self.assertEqual(sorted(paths), ["docs/examples/usdview_rolling_ball.zip",
                                         "docs/legal_members.py"])
         self.assertEqual(
             check_licenses.installed_path("docs/legal_members.py",
                                          *paths["docs/legal_members.py"][0]),
             "share/rigExec/tools/legal_members.py")
-
-
-class Composition(unittest.TestCase):
-    """The godot packer reads its add-on-bound texts through the add-on root it
-    is given, so every bound source must resolve inside that root and a link
-    that leaves it must be refused."""
-
-    def test_godot_addon_sources_resolve_in_the_authorized_root(self):
-        bound = [entry for entry in MANIFEST["distribution"]["godot_zip"]["legal_members"]
-                 if entry["source"].startswith("../")]
-        self.assertTrue(bound)
-        with tempfile.TemporaryDirectory() as tmp:
-            addon = Path(tmp) / ADDON_NAME
-            inside = {}
-            for entry in bound:
-                relative = PurePosixPath(entry["source"].split("/", 2)[2])
-                inside[entry["member"]] = relative
-                target = addon / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text("MIT\n", encoding="utf-8")
-            for entry in bound:
-                self.assertEqual(resolve_legal_source(entry["member"], entry["source"], addon),
-                                 (addon / inside[entry["member"]]).resolve())
-            outside = Path(tmp) / "elsewhere"
-            outside.mkdir()
-            (outside / "LICENSE.md").write_text("not ours\n", encoding="utf-8")
-            _link(addon / "leaky", outside, directory=True)
-            with self.assertRaises(ValueError):
-                resolve_legal_source("member", f"../{ADDON_NAME}/leaky/LICENSE.md", addon)
 
 
 class ProductionAudit(unittest.TestCase):
@@ -614,14 +483,14 @@ class ProductionAudit(unittest.TestCase):
                   if family["id"] == "stated-mit-headers"]
         self.assertTrue(stated and stated[0]["spdx"] == "MIT")
         stated[0]["spdx"] = "GPL-3.0"
-        errors, _ = check_licenses.validate(broken, ROOT, None, partition=False)
+        errors, _ = check_licenses.validate(broken, ROOT, partition=False)
         self.assertTrue(any("contradicts" in error and "GPL-3.0" in error
                             for error in errors), errors)
         broken = json.loads(json.dumps(MANIFEST))
         for family in broken["families"]:
             if family.get("holder"):
                 family["holder"] = "Squiggle Labs"
-        errors, _ = check_licenses.validate(broken, ROOT, None, partition=False)
+        errors, _ = check_licenses.validate(broken, ROOT, partition=False)
         self.assertTrue(any("holder replacement" in error for error in errors), errors)
 
 

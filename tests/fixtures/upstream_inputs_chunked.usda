@@ -3,8 +3,8 @@
     doc = """The chunked variant of upstream_inputs.usda
     (testRigExecUpstreamInputs): MeshASkin binds one influence per vertex,
     LimbA0 on the first half of MeshA's vertices and LimbA1 on the second,
-    so a forced chunking (RIGEXEC_BAKED_CHUNK_ALWAYS=1,
-    RIGEXEC_BAKED_CHUNK_VERTS=5) cuts chunks keyed {LimbA0} and {LimbA1}.
+    so a forced cut into vertex groups (RIGEXEC_BAKED_GROUP_VERTS=5) cuts
+    groups keyed {LimbA0} and {LimbA1}.
     Everything else is upstream_inputs.usda's."""
     defaultPrim = "LimbsAsset"
     endTimeCode = 12

@@ -1,4 +1,4 @@
-// Assertions over the baked program's op trace (rigExec/bakedTrace.h).
+// Assertions over the baked program's op trace (rigExec/internal/bakedTrace.h).
 // A trace lists the steps one run executed with their 1-based completion
 // sequence numbers; a graph lists every step with its predecessors and
 // successors. These helpers answer "did X finish before Y" and "does the
@@ -7,7 +7,7 @@
 #ifndef RIGEXEC_TESTS_OP_TRACE_H
 #define RIGEXEC_TESTS_OP_TRACE_H
 
-#include "rigExec/bakedTrace.h"
+#include "rigExec/internal/bakedTrace.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -56,8 +56,10 @@ Precedes(const std::vector<rigExec::RigExecOpTraceEntry> &trace, size_t a,
 {
     uint32_t seqA = 0, seqB = 0;
     for (const rigExec::RigExecOpTraceEntry &entry : trace) {
-        if (entry.step == a) seqA = entry.seq;
-        if (entry.step == b) seqB = entry.seq;
+        if (entry.step == a)
+            seqA = entry.seq;
+        if (entry.step == b)
+            seqB = entry.seq;
     }
     return seqA != 0 && seqB != 0 && seqA < seqB;
 }
@@ -65,8 +67,7 @@ Precedes(const std::vector<rigExec::RigExecOpTraceEntry> &trace, size_t a,
 /// The 1-based completion sequence of program step \p step in \p trace, 0
 /// when it did not run.
 inline uint32_t
-TraceSeqOf(const std::vector<rigExec::RigExecOpTraceEntry> &trace,
-           size_t step)
+TraceSeqOf(const std::vector<rigExec::RigExecOpTraceEntry> &trace, size_t step)
 {
     for (const rigExec::RigExecOpTraceEntry &entry : trace) {
         if (entry.step == step) {
@@ -145,76 +146,6 @@ OpGraphBackwardCone(const std::vector<rigExec::RigExecOpGraphNode> &graph,
     return reached;
 }
 
-/// The cluster-grain form of OpGraphForwardCone: every step a cluster
-/// executor makes wait on the seeds, the seeds included. A cluster runs its
-/// members back to back in program order once all of its predecessors are
-/// done, so
-///   - a cluster entered through an edge from another cluster waits as a
-///     whole: every member shares its readiness;
-///   - within a seed's own cluster only the members after the seed wait;
-///     earlier members share the seed's readiness and run before it.
-/// Steps flagged in \p sources (RigExecBakedStep::isSource, one entry per
-/// step, or empty for none) run in the source pass ahead of every cluster
-/// and never wait. Unclustered steps (-1) stand alone.
-inline std::vector<char>
-OpGraphClusterForwardCone(const std::vector<rigExec::RigExecOpGraphNode> &graph,
-                          const std::vector<size_t> &seeds,
-                          const std::vector<char> &sources = {})
-{
-    // Cluster ids are non-negative; an unclustered step gets its own key.
-    const auto key = [&graph](size_t step) -> long long {
-        return graph[step].cluster >= 0 ? graph[step].cluster
-                                        : -1 - static_cast<long long>(step);
-    };
-    const auto isSource = [&sources](size_t step) {
-        return step < sources.size() && sources[step];
-    };
-    // Members in program order, which is the order a cluster runs them.
-    std::map<long long, std::vector<size_t>> members;
-    std::vector<size_t> position(graph.size(), 0);
-    for (size_t index = 0; index < graph.size(); ++index) {
-        std::vector<size_t> &list = members[key(index)];
-        position[index] = list.size();
-        list.push_back(index);
-    }
-    // Per cluster, the first member position already marked as waiting.
-    std::map<long long, size_t> waitingFrom;
-    std::vector<char> reached(graph.size(), 0);
-    std::vector<size_t> stack;
-    const auto reach = [&](long long cluster, size_t from) {
-        const std::vector<size_t> &list = members[cluster];
-        const auto it = waitingFrom.find(cluster);
-        const size_t end = it == waitingFrom.end() ? list.size() : it->second;
-        if (from >= end) {
-            return;
-        }
-        waitingFrom[cluster] = from;
-        for (size_t p = from; p < end; ++p) {
-            if (!isSource(list[p])) {
-                reached[list[p]] = 1;
-                stack.push_back(list[p]);
-            }
-        }
-    };
-    for (const size_t seed : seeds) {
-        if (seed < graph.size() && !isSource(seed)) {
-            reach(key(seed), position[seed]);
-        }
-    }
-    while (!stack.empty()) {
-        const size_t index = stack.back();
-        stack.pop_back();
-        for (const size_t succ : graph[index].succs) {
-            // A successor in the same cluster follows `index` in member
-            // order and is marked already.
-            if (succ < graph.size() && key(succ) != key(index)) {
-                reach(key(succ), 0);
-            }
-        }
-    }
-    return reached;
-}
-
 /// Every way \p trace fails to be a valid completion order over \p graph:
 /// a step listed twice or outside the graph, nonpositive, repeated or
 /// out-of-graph completion numbers, and an executed predecessor that did not finish before its
@@ -259,12 +190,12 @@ CheckTraceRespectsEdges(const std::vector<rigExec::RigExecOpTraceEntry> &trace,
                 continue;
             }
             if (seqOf[pred] >= seqOf[node.step]) {
-                violations.push_back(
-                    "edge " + std::to_string(pred) + " -> " +
-                    std::to_string(node.step) + " (" + graph[pred].label +
-                    " -> " + node.label + ") finished out of order: seq " +
-                    std::to_string(seqOf[pred]) + " >= " +
-                    std::to_string(seqOf[node.step]));
+                violations.push_back("edge " + std::to_string(pred) + " -> " +
+                                     std::to_string(node.step) + " (" +
+                                     graph[pred].label + " -> " + node.label +
+                                     ") finished out of order: seq " +
+                                     std::to_string(seqOf[pred]) +
+                                     " >= " + std::to_string(seqOf[node.step]));
             }
         }
     }
@@ -277,7 +208,7 @@ inline std::vector<std::string>
 CheckOpGraphIsAcyclic(const std::vector<rigExec::RigExecOpGraphNode> &graph)
 {
     std::vector<std::string> violations;
-    std::map<std::pair<size_t, size_t>, int> edges;  // +1 pred, +2 succ
+    std::map<std::pair<size_t, size_t>, int> edges; // +1 pred, +2 succ
     for (size_t index = 0; index < graph.size(); ++index) {
         const rigExec::RigExecOpGraphNode &node = graph[index];
         if (node.step != index) {
@@ -305,10 +236,10 @@ CheckOpGraphIsAcyclic(const std::vector<rigExec::RigExecOpGraphNode> &graph)
     }
     for (const auto &[edge, sides] : edges) {
         if (sides != 3) {
-            violations.push_back(
-                "edge " + std::to_string(edge.first) + " -> " +
-                std::to_string(edge.second) + " is listed only as a " +
-                (sides == 1 ? "pred" : "succ"));
+            violations.push_back("edge " + std::to_string(edge.first) + " -> " +
+                                 std::to_string(edge.second) +
+                                 " is listed only as a " +
+                                 (sides == 1 ? "pred" : "succ"));
         }
     }
     // Kahn over the pred lists.
@@ -344,6 +275,6 @@ CheckOpGraphIsAcyclic(const std::vector<rigExec::RigExecOpGraphNode> &graph)
     return violations;
 }
 
-}  // namespace rigExecTest
+} // namespace rigExecTest
 
-#endif  // RIGEXEC_TESTS_OP_TRACE_H
+#endif // RIGEXEC_TESTS_OP_TRACE_H

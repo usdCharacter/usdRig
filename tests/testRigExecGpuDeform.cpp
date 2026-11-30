@@ -7,15 +7,26 @@
 // layout, and that a refused packet passes its points through. Where a GPU
 // device is available the same frames run through the compute executor,
 // which must agree with the CPU judge to float rounding.
-#include "rigExec/gpuDeformTranslation.h"
-#include "rigExec/moverGraph.h"
-#include "rigExec/types.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/gpuDeformTranslation.h"
+#include "rigExec/internal/moverGraph.h"
+#include "rigExec/api/types.h"
 #include "rigExecGpu/gpuDeformExecutor.h"
+#include "opRunners/geometryOpRunner.h"
 #include "rigExecMath/gpuDeformProgram.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/rotation.h"
 #include "pxr/base/gf/vec3f.h"
+#include "pxr/base/plug/registry.h"
+#include "pxr/usd/sdf/types.h"
+#include "pxr/usd/usd/attribute.h"
+#include "pxr/usd/usd/prim.h"
+#include "pxr/usd/usd/relationship.h"
+#include "pxr/usd/usd/stage.h"
+
+#include "rigExecFrameRead.h"
 
 #include <algorithm>
 #include <atomic>
@@ -30,6 +41,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 PXR_NAMESPACE_USING_DIRECTIVE
 
 static int g_failures = 0;
@@ -273,8 +285,11 @@ Compare(const std::vector<Revision> &revisions,
     std::vector<RigExecGpuRevisionInput> inputs;
     for (const Revision &r : revisions) {
         std::vector<GfVec3f> before = cpu;
-        const bool applied =
-            RigExecRunRevisionKernel(r.op, r.packet, &cpu, false, nullptr);
+        RigExecGeometryOpRunner runner;
+        const bool applied = RigExecRunGeometryOp(
+            r.op, r.packet,
+            r.op == RigExecRevisionOp::BlendShape ? &r.channels : nullptr,
+            std::vector<GfVec3f>(kPoints, GfVec3f(0)), runner, cpu);
         if (!applied)
             cpu = before;
         CHECK(applied == expectApplies);
@@ -402,6 +417,298 @@ CheckExecutorStartup(bool requireNull)
 
 /// A body-sized chain on the device: 26,276 points through correctives,
 /// fifty clusters and a dual-quaternion skin, timed per run.
+
+void
+SetEnv(const char *name, const char *value)
+{
+#if defined(_WIN32)
+    _putenv_s(name, value ? value : "");
+#else
+    if (value)
+        setenv(name, value, 1);
+    else
+        unsetenv(name);
+#endif
+}
+
+constexpr size_t kBodyPoints = 12000;
+const SdfPath kSkinRig("/Asset/Rig");
+const SdfPath kBodyPointsPath("/Asset/Geom/Body.points");
+
+// A mesh moved by sparse blend shapes and skinned twice, linear then dual
+// quaternion, by two animated controls: a chain of op members cut into
+// vertex groups.
+UsdStageRefPtr
+MakeSkinRig()
+{
+    UsdStageRefPtr stage = UsdStage::CreateInMemory();
+    stage->DefinePrim(SdfPath("/Asset"), TfToken("Scope"));
+    stage->DefinePrim(kSkinRig, TfToken("RigExecRoot"));
+    const UsdPrim alongX = stage->DefinePrim(SdfPath("/Asset/Rig/AlongX"),
+                                             TfToken("RigExecControl"));
+    const UsdPrim alongY = stage->DefinePrim(SdfPath("/Asset/Rig/AlongY"),
+                                             TfToken("RigExecControl"));
+    UsdAttribute tx = alongX.GetAttribute(TfToken("avars:tx"));
+    UsdAttribute ty = alongY.GetAttribute(TfToken("avars:ty"));
+    for (int t = 1; t <= 4; ++t) {
+        tx.Set(10.0 + 0.7 * double(t), UsdTimeCode(double(t)));
+        ty.Set(-20.0 + 1.3 * double(t), UsdTimeCode(double(t)));
+    }
+    const UsdPrim mesh =
+        stage->DefinePrim(kBodyPointsPath.GetPrimPath(), TfToken("Mesh"));
+    VtVec3fArray points(kBodyPoints);
+    VtIntArray indices(kBodyPoints * 2);
+    VtFloatArray weights(kBodyPoints * 2);
+    for (size_t i = 0; i < kBodyPoints; ++i) {
+        points[i] = GfVec3f(float(i % 100) * 0.5f - 25.0f,
+                            float(i / 100) * 0.4f - 24.0f, float(i % 7) * 1.5f);
+        indices[i * 2] = 0;
+        indices[i * 2 + 1] = 1;
+        weights[i * 2] = float(i % 100) / 99.0f;
+        weights[i * 2 + 1] = 1.0f - weights[i * 2];
+    }
+    mesh.GetAttribute(TfToken("points")).Set(points);
+    // Two channels of sparse targets, one with an in-between.
+    const auto shape = [&](const char *name, float lift, size_t from) {
+        const UsdPrim prim =
+            stage->DefinePrim(SdfPath(std::string("/Asset/Targets/") + name),
+                              TfToken("BlendShape"));
+        VtVec3fArray offsets;
+        VtIntArray at;
+        for (size_t i = from; i < kBodyPoints; i += 3) {
+            at.push_back(int(i));
+            offsets.push_back(GfVec3f(0.1f, lift, -0.05f * float(i % 5)));
+        }
+        prim.CreateAttribute(TfToken("offsets"),
+                             SdfValueTypeNames->Vector3fArray, false)
+            .Set(offsets);
+        prim.CreateAttribute(TfToken("pointIndices"),
+                             SdfValueTypeNames->IntArray, false)
+            .Set(at);
+        return prim.GetPath();
+    };
+    const auto input = [&](const char *name,
+                           std::vector<std::pair<float, SdfPath>> samples,
+                           double scale) {
+        const SdfPath path =
+            SdfPath("/Asset/Rig/BlendInputs").AppendChild(TfToken(name));
+        const UsdPrim prim =
+            stage->DefinePrim(path, TfToken("RigExecBlendInput"));
+        UsdAttribute weight = prim.CreateAttribute(TfToken("inputs:weight"),
+                                                   SdfValueTypeNames->Float);
+        for (int t = 1; t <= 4; ++t)
+            weight.Set(float(scale * t), UsdTimeCode(double(t)));
+        SdfPathVector paths;
+        int n = 0;
+        for (const auto &[activation, target] : samples) {
+            const UsdPrim sample = stage->DefinePrim(
+                path.AppendChild(TfToken("K" + std::to_string(n++))),
+                TfToken("RigExecBlendSample"));
+            sample
+                .CreateAttribute(TfToken("rigExec:activation"),
+                                 SdfValueTypeNames->Float)
+                .Set(activation);
+            sample.CreateRelationship(TfToken("rigExec:blendShape"))
+                .SetTargets({target});
+            paths.push_back(sample.GetPath());
+        }
+        prim.CreateRelationship(TfToken("rigExec:samples")).SetTargets(paths);
+        return path;
+    };
+    const SdfPath smile = input(
+        "Smile",
+        {{0.5f, shape("SmileHalf", 0.5f, 0)}, {1.0f, shape("Smile", 1.2f, 0)}},
+        0.2);
+    const SdfPath brow = input("Brow", {{1.0f, shape("Brow", -0.7f, 1)}}, 0.15);
+    const UsdPrim blend = stage->DefinePrim(SdfPath("/Asset/Rig/Blend"),
+                                            TfToken("RigExecBlendShapeMover"));
+    blend.ApplyAPI(TfToken("RigExecMoverAPI"));
+    blend.CreateRelationship(TfToken("rigExec:moves"))
+        .SetTargets({kBodyPointsPath});
+    blend.CreateRelationship(TfToken("rigExec:blendInputs"))
+        .SetTargets({smile, brow});
+    blend
+        .CreateAttribute(TfToken("inputs:defaultWeight"),
+                         SdfValueTypeNames->Float)
+        .Set(1.0f);
+    int k = 0;
+    for (const char *method : {"classicLinear", "dualQuaternion"}) {
+        const UsdPrim skin =
+            stage->DefinePrim(SdfPath("/Asset/Rig/Skin_" + std::to_string(k++)),
+                              TfToken("RigExecSkinMover"));
+        skin.ApplyAPI(TfToken("RigExecMoverAPI"));
+        skin.GetRelationship(TfToken("rigExec:moves"))
+            .SetTargets({kBodyPointsPath});
+        skin.GetAttribute(TfToken("inputs:defaultWeight")).Set(1.0f);
+        skin.CreateRelationship(TfToken("rigExec:influences"))
+            .SetTargets({alongX.GetPath(), alongY.GetPath()});
+        skin.CreateAttribute(TfToken("rigExec:elementSize"),
+                             SdfValueTypeNames->Int)
+            .Set(2);
+        skin.CreateAttribute(TfToken("rigExec:jointIndices"),
+                             SdfValueTypeNames->IntArray)
+            .Set(indices);
+        skin.CreateAttribute(TfToken("rigExec:jointWeights"),
+                             SdfValueTypeNames->FloatArray)
+            .Set(weights);
+        skin.CreateAttribute(TfToken("rigExec:skinningMethod"),
+                             SdfValueTypeNames->Token)
+            .Set(TfToken(method));
+    }
+    return stage;
+}
+
+VtVec3fArray
+BodyOf(const RigExecRigPose &pose)
+{
+    const auto found = ReadFrame(pose).movedProperties.find(kBodyPointsPath);
+    if (!pose.valid || found == ReadFrame(pose).movedProperties.end())
+        return VtVec3fArray();
+    if (found->second.IsHolding<VtVec3fArray>())
+        return found->second.UncheckedGet<VtVec3fArray>();
+    if (!found->second.IsHolding<RigExecGpuDeformPublication>())
+        return VtVec3fArray();
+    // A program in place of the points: what the CPU judge makes of it.
+    const auto &program =
+        found->second.UncheckedGet<RigExecGpuDeformPublication>();
+    VtVec3fArray points = program.base;
+    if (!program.layout || !program.frame)
+        return VtVec3fArray();
+    const RigExecGpuDeformFrame frame{program.layout, *program.frame};
+    RigExecRunGpuDeformProgram(frame, reinterpret_cast<float *>(points.data()),
+                               0, points.size());
+    return points;
+}
+
+const RigExecBakedProgramImpl::GeomChain *
+BodyChain(const RigExecRigEvaluator &evaluator)
+{
+    const RigExecBakedProgram *program = evaluator.GetBakedProgram();
+    if (!program)
+        return nullptr;
+    const RigExecBakedProgramImpl &B =
+        RigExecBakedProgramAccess::StepGraph(*program);
+    for (const auto &chain : B.chains)
+        if (chain.target == kBodyPointsPath)
+            return &chain;
+    return nullptr;
+}
+
+// A chain of op skins and blends on the GPU: it runs no legacy chain step; its head
+// runs in the graph and its members on the device at the boundary, or, with
+// no device, as op bodies there, bit for bit the CPU's.
+void
+TestSkinOpChainOnDevice(RigExecGpuDeformExecutor *executor)
+{
+    UsdStageRefPtr stage = MakeSkinRig();
+    RigExecRigEvaluator cpu(stage, kSkinRig);
+    CHECK(cpu.Compile());
+    SetEnv("RIGEXEC_GPU_DEFORM", "readback");
+    RigExecRigEvaluator readback(stage, kSkinRig);
+    CHECK(readback.Compile());
+    SetEnv("RIGEXEC_GPU_DEFORM", "shader");
+    RigExecRigEvaluator shader(stage, kSkinRig);
+    shader.SetAcceptsGpuDeformPublications(true);
+    CHECK(shader.Compile());
+    SetEnv("RIGEXEC_GPU_DEFORM", nullptr);
+    if (!readback.GetBakedProgram() || !shader.GetBakedProgram()) {
+        CHECK(false);
+        return;
+    }
+    for (const RigExecRigEvaluator *evaluator : {&readback, &shader}) {
+        const RigExecBakedProgramImpl &B =
+            RigExecBakedProgramAccess::StepGraph(*evaluator->GetBakedProgram());
+        size_t ranges = 0;
+        for (const RigExecBakedStep &step : B.steps) {
+            ranges += step.kind == RigExecBakedStepKind::OpChainRange;
+        }
+        CHECK(ranges >= 2);
+        const RigExecBakedProgramImpl::GeomChain *chain = BodyChain(*evaluator);
+        CHECK(chain && chain->gpu);
+    }
+
+    RigExecSetGpuDeformRunner(nullptr);
+    for (int t = 1; t <= 4; ++t) {
+        const VtVec3fArray a = BodyOf(cpu.Evaluate(UsdTimeCode(t)));
+        const VtVec3fArray b = BodyOf(readback.Evaluate(UsdTimeCode(t)));
+        CHECK(a.size() == kBodyPoints && a == b);
+        const RigExecBakedProgramImpl::GeomChain *chain = BodyChain(readback);
+        CHECK(chain && chain->gpuTranslated && chain->gpuLastSerial == 0);
+    }
+
+    RigExecGpuRegisterDeformRunner();
+    float worst = 0.0f;
+    for (int t = 1; t <= 4; ++t) {
+        const VtVec3fArray a = BodyOf(cpu.Evaluate(UsdTimeCode(t)));
+        // Another frame first, so frame t deforms again on the device.
+        const RigExecRigPose deformed = readback.Evaluate(UsdTimeCode(t + 0.5));
+        const VtVec3fArray b = BodyOf(readback.Evaluate(UsdTimeCode(t)));
+        const VtVec3fArray c = BodyOf(shader.Evaluate(UsdTimeCode(t)));
+        CHECK(deformed.valid);
+        CHECK(a.size() == kBodyPoints && b.size() == a.size() &&
+              c.size() == a.size());
+        for (size_t i = 0; i < a.size() && i < b.size() && i < c.size(); ++i)
+            for (int axis = 0; axis < 3; ++axis)
+                worst = std::max({worst, std::fabs(a[i][axis] - b[i][axis]),
+                                  std::fabs(a[i][axis] - c[i][axis])});
+        const RigExecBakedProgramImpl::GeomChain *chain = BodyChain(readback);
+        if (executor)
+            CHECK(chain && chain->gpuLastSerial != 0);
+        else
+            CHECK(a == b);
+    }
+    std::printf("op skin chain: device and program vs CPU ops %.3g\n", worst);
+    CHECK(worst <= kTolerance);
+}
+
+std::vector<RigExecBakedStepKind>
+StepKinds(const RigExecRigEvaluator &evaluator)
+{
+    std::vector<RigExecBakedStepKind> kinds;
+    if (const RigExecBakedProgram *program = evaluator.GetBakedProgram())
+        for (const RigExecBakedStep &step :
+             RigExecBakedProgramAccess::StepGraph(*program).steps)
+            kinds.push_back(step.kind);
+    std::sort(kinds.begin(), kinds.end());
+    return kinds;
+}
+
+// A chain the device program does not cover -- one vertex group, or a skin
+// whose layout can move -- is built in GPU mode exactly as without it and runs
+// on the CPU, bit for bit.
+void
+TestUncoveredChainsRunOnCpu()
+{
+    for (const bool animatedLayout : {false, true}) {
+        UsdStageRefPtr stage = MakeSkinRig();
+        if (animatedLayout) {
+            UsdAttribute indices =
+                stage->GetPrimAtPath(SdfPath("/Asset/Rig/Skin_0"))
+                    .GetAttribute(TfToken("rigExec:jointIndices"));
+            VtIntArray values;
+            indices.Get(&values);
+            indices.Set(values, UsdTimeCode(1.0));
+            indices.Set(values, UsdTimeCode(4.0));
+        }
+        SetEnv("RIGEXEC_BAKED_GROUP_CAP", animatedLayout ? nullptr : "1");
+        RigExecRigEvaluator cpu(stage, kSkinRig);
+        CHECK(cpu.Compile());
+        SetEnv("RIGEXEC_GPU_DEFORM", "readback");
+        RigExecRigEvaluator readback(stage, kSkinRig);
+        CHECK(readback.Compile());
+        SetEnv("RIGEXEC_GPU_DEFORM", nullptr);
+        SetEnv("RIGEXEC_BAKED_GROUP_CAP", nullptr);
+        const RigExecBakedProgramImpl::GeomChain *chain = BodyChain(readback);
+        CHECK(chain && !chain->gpu);
+        CHECK(!StepKinds(cpu).empty() && StepKinds(cpu) == StepKinds(readback));
+        for (int t = 1; t <= 4; ++t) {
+            const VtVec3fArray a = BodyOf(cpu.Evaluate(UsdTimeCode(t)));
+            const VtVec3fArray b = BodyOf(readback.Evaluate(UsdTimeCode(t)));
+            CHECK(a.size() == kBodyPoints && a == b);
+        }
+    }
+}
+
 void
 TimeBodySizedChain(RigExecGpuDeformExecutor *executor)
 {
@@ -518,6 +825,11 @@ TimeBodySizedChain(RigExecGpuDeformExecutor *executor)
 int
 main()
 {
+    std::string loadError;
+    if (!RigExecLoadGeometryOpCore(&loadError)) {
+        std::fprintf(stderr, "%s\n", loadError.c_str());
+        return 1;
+    }
     // testRigExecGpuDeformStartupThrow runs this same program with the
     // start forced to throw: every concurrent caller must still settle on
     // the terminal failed state with null, and a never-started device must
@@ -546,6 +858,9 @@ main()
     } else {
         std::printf("GPU device unavailable: CPU judge only\n");
     }
+    PlugRegistry::GetInstance().RegisterPlugins(RIGEXEC_SCHEMA_RESOURCE_DIR);
+    TestSkinOpChainOnDevice(RigExecGpuDeformExecutor::Get());
+    TestUncoveredChainsRunOnCpu();
     Report("matrix full strength",
            CompareOne(RigExecRevisionOp::Matrix,
                       MatrixPacket(FullStrength(), false)));

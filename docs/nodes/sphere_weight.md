@@ -475,13 +475,11 @@ separate floats rather than a vec3, per the Ir alignment. A
 non-positive or non-finite value on any axis is rejected and the
 packet is invalid, rather than silently collapsing the volume.
 
-#### `inputs:scaleY`
+#### `inputs:scaleXNeg`
 
 *Type:* `float`. *Default:* `1`.
 
-#### `inputs:scaleZ`
-
-*Type:* `float`. *Default:* `1`.
+Positive, finite multiplier of the shared axis scale on the negative local X half-axis.
 
 #### `inputs:scaleXPos`
 
@@ -489,23 +487,9 @@ packet is invalid, rather than silently collapsing the volume.
 
 Positive, finite multiplier of the shared axis scale on the positive local X half-axis.
 
-#### `inputs:scaleYPos`
+#### `inputs:scaleY`
 
 *Type:* `float`. *Default:* `1`.
-
-Positive, finite multiplier of the shared axis scale on the positive local Y half-axis.
-
-#### `inputs:scaleZPos`
-
-*Type:* `float`. *Default:* `1`.
-
-Positive, finite multiplier of the shared axis scale on the positive local Z half-axis.
-
-#### `inputs:scaleXNeg`
-
-*Type:* `float`. *Default:* `1`.
-
-Positive, finite multiplier of the shared axis scale on the negative local X half-axis.
 
 #### `inputs:scaleYNeg`
 
@@ -513,11 +497,27 @@ Positive, finite multiplier of the shared axis scale on the negative local X hal
 
 Positive, finite multiplier of the shared axis scale on the negative local Y half-axis.
 
+#### `inputs:scaleYPos`
+
+*Type:* `float`. *Default:* `1`.
+
+Positive, finite multiplier of the shared axis scale on the positive local Y half-axis.
+
+#### `inputs:scaleZ`
+
+*Type:* `float`. *Default:* `1`.
+
 #### `inputs:scaleZNeg`
 
 *Type:* `float`. *Default:* `1`.
 
 Positive, finite multiplier of the shared axis scale on the negative local Z half-axis.
+
+#### `inputs:scaleZPos`
+
+*Type:* `float`. *Default:* `1`.
+
+Positive, finite multiplier of the shared axis scale on the positive local Z half-axis.
 
 ## Example
 

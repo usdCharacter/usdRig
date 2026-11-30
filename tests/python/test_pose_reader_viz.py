@@ -34,7 +34,7 @@ for _extra in (os.path.join(_ROOT, "plugin", "shapeEditor"),):
 
 from pxr import Gf, Plug, Sdf, Usd  # noqa: E402
 
-import gizmoMath  # noqa: E402
+import gizmoFrames  # noqa: E402
 import poseReaderModel as viz  # noqa: E402
 import shapeEditorModel  # noqa: E402
 
@@ -77,7 +77,7 @@ def _Readers(stage, pose):
     interps = shapeEditorModel.Discover(stage)
     shapeEditorModel.ReadWeights(interps, pose)
     return viz.Build(stage, interps, _Frames(pose), Usd.TimeCode.Default(),
-                     gizmoMath.RestSpace)
+                     gizmoFrames.RestSpace)
 
 
 def TestDefaults():
@@ -193,7 +193,7 @@ def _SyntheticRig(rx, ry, rz):
     interp.CreateRelationship("rigExec:driver").SetTargets(
         [driver.GetPath()])
     interp.GetAttribute("rigExec:kernel").Set("linear")
-    target = gizmoMath.ComposeAvarMatrix(0, 0, 0, 1, 1, 1, rx, ry, rz, 0,
+    target = gizmoFrames.ComposeAvarMatrix(0, 0, 0, 1, 1, 1, rx, ry, rz, 0,
                                          "XYZ").ExtractRotationQuat()
     for name, quat in (("neutral", Gf.Quatf(1.0)),
                        ("bent", Gf.Quatf(target))):
@@ -215,7 +215,7 @@ def TestQuaternionConvention():
     interps = shapeEditorModel.Discover(stage, "/Asset/Rig")
     shapeEditorModel.ReadWeights(interps, pose)
     readers = viz.Build(stage, interps, _Frames(pose), Usd.TimeCode.Default(),
-                        gizmoMath.RestSpace)
+                        gizmoFrames.RestSpace)
     _Check(len(readers) == 1 and readers[0].kind == "rotation",
            "the synthetic reader resolves as rotation")
     if not readers:

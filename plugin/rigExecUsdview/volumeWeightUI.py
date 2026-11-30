@@ -13,11 +13,6 @@
 # uniform-variability guard in SetAtTime, and Detach() so a rebuilt panel
 # can revoke its notice keys before Qt deletes the C++ widgets.
 #
-# SetAtTime and AttributeValueMayHaveChanged moved to
-# volumeWeightModel.py with the rest of the authoring; the names
-# re-exported below are the model's, kept here so existing importers
-# keep working.
-#
 import os
 import sys
 
@@ -32,46 +27,6 @@ except ImportError:                    # loader that did not add our dir
     import sessionRegistry
     import volumeWeightModel
 
-VOLUME_WEIGHT_TYPE_NAMES = volumeWeightModel.VOLUME_WEIGHT_TYPE_NAMES
-PLACED_WEIGHT_TYPE_NAMES = volumeWeightModel.PLACED_WEIGHT_TYPE_NAMES
-WEIGHT_OBJECT_TYPE_NAMES = volumeWeightModel.WEIGHT_OBJECT_TYPE_NAMES
-SPLINE_PROFILE_NAMES = volumeWeightModel.SPLINE_PROFILE_NAMES
-_MakeKnot = volumeWeightModel._MakeKnot
-_MakeProfileSpline = volumeWeightModel._MakeProfileSpline
-SetUndoStack = volumeWeightModel.SetUndoStack
-Recording = volumeWeightModel.Recording
-_Scope = volumeWeightModel._Scope
-_AttributeScope = volumeWeightModel._AttributeScope
-SetAtTime = volumeWeightModel.SetAtTime
-_SetAtTime = volumeWeightModel._SetAtTime
-SetVisibleAtTime = volumeWeightModel.SetVisibleAtTime
-_SetVisibleAtTime = volumeWeightModel._SetVisibleAtTime
-AttributeValueMayHaveChanged = volumeWeightModel.AttributeValueMayHaveChanged
-EnsureDefaultSpline = volumeWeightModel.EnsureDefaultSpline
-GetSplineKnotPoints = volumeWeightModel.GetSplineKnotPoints
-InsertSplineKnot = volumeWeightModel.InsertSplineKnot
-MoveSplineKnot = volumeWeightModel.MoveSplineKnot
-DeleteSplineKnot = volumeWeightModel.DeleteSplineKnot
-FindRigPrim = volumeWeightModel.FindRigPrim
-FindWeightsScopeAncestor = volumeWeightModel.FindWeightsScopeAncestor
-ChooseWeightParentPath = volumeWeightModel.ChooseWeightParentPath
-ChooseWeightParentPrim = volumeWeightModel.ChooseWeightParentPrim
-MakeUniquePrimName = volumeWeightModel.MakeUniquePrimName
-DefaultPrimNameForType = volumeWeightModel.DefaultPrimNameForType
-FindPointsPropertyPath = volumeWeightModel.FindPointsPropertyPath
-ComputeCentreAndSize = volumeWeightModel.ComputeCentreAndSize
-GetWeightTargetPrim = volumeWeightModel.GetWeightTargetPrim
-ComputeScrubScale = volumeWeightModel.ComputeScrubScale
-SetPlacementFromPoint = volumeWeightModel.SetPlacementFromPoint
-SeedFalloffForSize = volumeWeightModel.SeedFalloffForSize
-CreateVolumeWeightPrim = volumeWeightModel.CreateVolumeWeightPrim
-SnapWeightToPrim = volumeWeightModel.SnapWeightToPrim
-GetInputWeightPaths = volumeWeightModel.GetInputWeightPaths
-SetInputWeightPaths = volumeWeightModel.SetInputWeightPaths
-AddInputWeightPaths = volumeWeightModel.AddInputWeightPaths
-RemoveInputWeightPaths = volumeWeightModel.RemoveInputWeightPaths
-IsVolumeWeightPrim = volumeWeightModel.IsVolumeWeightPrim
-IsWeightObjectPrim = volumeWeightModel.IsWeightObjectPrim
 
 
 # Qt widgets
@@ -183,7 +138,7 @@ class WeightGesture:
         self._scheduled = False
         if self.closed or self.api.dataModel.stage != self.stage:
             return
-        import gizmoMath
+        import gizmoFrames
         values = {}
         for path, value in self.pending.items():
             if isinstance(value, Ts.Spline):
@@ -192,7 +147,7 @@ class WeightGesture:
                     [float(value.Eval(i / 256.0)) for i in range(257)])
             else:
                 values[path] = value
-        gizmoMath.SetPreviewValues(values, stage=self.stage)
+        gizmoFrames.SetPreviewValues(values, stage=self.stage)
         self.preview.Push(values, session=self.api, stage=self.stage)
         self.api.UpdateViewport()
 
@@ -224,7 +179,7 @@ class WeightGesture:
             try:
                 paths = list({p.GetPrimPath() for p in pending})
                 with Usd.EditContext(self.stage, self.target):
-                    with Recording(self.stage, paths, "Edit weight"):
+                    with volumeWeightModel.Recording(self.stage, paths, "Edit weight"):
                         for path, value in pending.items():
                             attr = self.stage.GetAttributeAtPath(path)
                             if not attr:
@@ -234,7 +189,7 @@ class WeightGesture:
                                     attr.SetSpline(value)
                                     authored = True
                             elif attr.Get(self.time) != value:
-                                SetVisibleAtTime(attr, value, self.time)
+                                volumeWeightModel.SetVisibleAtTime(attr, value, self.time)
                                 authored = True
             finally:
                 if owned and not authored:
@@ -426,7 +381,7 @@ class AttributeValueWidget(QtWidgets.QLineEdit):
             self.setText(self._cachedText)
             return
         try:
-            SetVisibleAtTime(self._usdAttribute, newValue, currentTime)
+            volumeWeightModel.SetVisibleAtTime(self._usdAttribute, newValue, currentTime)
         except Exception as err:
             Tf.Warn("Failed to set <%s> to value: %s : %s"
                     % (self._usdAttribute.GetPath(), newValue, err))
@@ -460,7 +415,7 @@ class AttributeValueWidget(QtWidgets.QLineEdit):
         """
         Handler for Usd's ObjectsChanged notice: re-read and redisplay.
         """
-        if not AttributeValueMayHaveChanged(
+        if not volumeWeightModel.AttributeValueMayHaveChanged(
                 self._usdAttribute.GetPath(), notice):
             return
 
@@ -608,7 +563,7 @@ class AttributeValueSelectWidget(QtWidgets.QComboBox):
         currentTime = self._usdviewApi.dataModel.currentFrame
 
         try:
-            SetAtTime(self._usdAttribute, newValue, currentTime)
+            volumeWeightModel.SetAtTime(self._usdAttribute, newValue, currentTime)
         except Exception as err:
             Tf.Warn("Failed to set <%s> to value: %s : %s"
                     % (self._usdAttribute.GetPath(), newValue, err))
@@ -621,7 +576,7 @@ class AttributeValueSelectWidget(QtWidgets.QComboBox):
         Re-read the attribute and update the selected item, blocking
         signals for the same reason as _onCurrentFrameChanged.
         """
-        if not AttributeValueMayHaveChanged(
+        if not volumeWeightModel.AttributeValueMayHaveChanged(
                 self._usdAttribute.GetPath(), notice):
             return
         value = self._usdAttribute.Get(
@@ -683,7 +638,7 @@ class ReadPhaseSelectWidget(QtWidgets.QComboBox):
             return
         path = self._relationship.GetPath()
         try:
-            with Recording(self._relationship.GetStage(),
+            with volumeWeightModel.Recording(self._relationship.GetStage(),
                            [path.GetPrimPath()],
                            "Set read phase %s" % path.name):
                 if phase == "base":
@@ -696,7 +651,7 @@ class ReadPhaseSelectWidget(QtWidgets.QComboBox):
             self._Refresh()
 
     def _onObjectsChanged(self, notice, stage):
-        if AttributeValueMayHaveChanged(self._relationship.GetPath(),
+        if volumeWeightModel.AttributeValueMayHaveChanged(self._relationship.GetPath(),
                                         notice):
             self._Refresh()
 
@@ -800,7 +755,7 @@ class AttributeValueSliderWidget(QtWidgets.QWidget):
         self._edit._authorValue(self._SliderToValue(position))
 
     def _onObjectsChanged(self, notice, stage):
-        if not AttributeValueMayHaveChanged(
+        if not volumeWeightModel.AttributeValueMayHaveChanged(
                 self._usdAttribute.GetPath(), notice):
             return
         value = self._usdAttribute.Get(
@@ -904,7 +859,7 @@ class FalloffCurveWidget(QtWidgets.QWidget):
         """
         if self._usdAttribute is None:
             return
-        if AttributeValueMayHaveChanged(
+        if volumeWeightModel.AttributeValueMayHaveChanged(
                 self._usdAttribute.GetPath(), notice):
             self.update()
 
@@ -930,7 +885,7 @@ class FalloffCurveWidget(QtWidgets.QWidget):
         return (min(max(x, 0.0), 1.0), min(max(y, 0.0), 1.0))
 
     def _KnotPoints(self):
-        return GetSplineKnotPoints(self._edit or self._usdAttribute)
+        return volumeWeightModel.GetSplineKnotPoints(self._edit or self._usdAttribute)
 
     def _HitKnot(self, rect, position):
         """
@@ -1013,8 +968,8 @@ class FalloffCurveWidget(QtWidgets.QWidget):
 
         spline = (self._edit or self._usdAttribute).GetSpline()
         knots = self._KnotPoints()
-        if self._profile in SPLINE_PROFILE_NAMES:
-            spline = _MakeProfileSpline(self._profile)
+        if self._profile in volumeWeightModel.SPLINE_PROFILE_NAMES:
+            spline = volumeWeightModel._MakeProfileSpline(self._profile)
             knots = [(float(t), float(spline.GetKnot(t).GetValue()))
                      for t in spline.GetKnots()]
         if not spline or not knots:
@@ -1083,7 +1038,7 @@ class FalloffCurveWidget(QtWidgets.QWidget):
 
         if event.button() == QtCore.Qt.RightButton:
             if knotX is not None:
-                if not DeleteSplineKnot(self._edit, knotX):
+                if not volumeWeightModel.DeleteSplineKnot(self._edit, knotX):
                     Tf.Warn("Refusing to delete: a falloff curve needs at "
                             "least two knots.")
                 self.update()
@@ -1104,7 +1059,7 @@ class FalloffCurveWidget(QtWidgets.QWidget):
             return
 
         x, y = self._ToUnit(rect, position)
-        self._dragKnotX = InsertSplineKnot(self._edit, x, y)
+        self._dragKnotX = volumeWeightModel.InsertSplineKnot(self._edit, x, y)
         self._gesture.Update(self._usdAttribute, self._edit.GetSpline())
         self.update()
 
@@ -1114,7 +1069,7 @@ class FalloffCurveWidget(QtWidgets.QWidget):
 
         rect = self._PlotRect()
         x, y = self._ToUnit(rect, _EventPos(event))
-        newX = MoveSplineKnot(self._edit, self._dragKnotX, x, y)
+        newX = volumeWeightModel.MoveSplineKnot(self._edit, self._dragKnotX, x, y)
         if newX is not None:
             self._dragKnotX = newX
             self._gesture.Update(self._usdAttribute, self._edit.GetSpline())
@@ -1126,7 +1081,7 @@ class FalloffCurveWidget(QtWidgets.QWidget):
         if self._usdAttribute is not None:
             rect = self._PlotRect()
             x, y = self._ToUnit(rect, _EventPos(event))
-            MoveSplineKnot(self._edit, self._dragKnotX, x, y)
+            volumeWeightModel.MoveSplineKnot(self._edit, self._dragKnotX, x, y)
         self._dragKnotX = None
         self._CommitEdit()
         self.update()
@@ -1140,7 +1095,7 @@ class FalloffCurveWidget(QtWidgets.QWidget):
         if knotX is None:
             self._CancelEdit()
             return
-        if not DeleteSplineKnot(self._edit, knotX):
+        if not volumeWeightModel.DeleteSplineKnot(self._edit, knotX):
             Tf.Warn("Refusing to delete: a falloff curve needs at least "
                     "two knots.")
         self._dragKnotX = None
@@ -1294,8 +1249,8 @@ class VolumeWeightPanel(QtWidgets.QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         group.setLayout(layout)
 
-        for typeName in VOLUME_WEIGHT_TYPE_NAMES:
-            label = DefaultPrimNameForType(typeName).replace("Weight", "")
+        for typeName in volumeWeightModel.VOLUME_WEIGHT_TYPE_NAMES:
+            label = volumeWeightModel.DefaultPrimNameForType(typeName).replace("Weight", "")
             button = QtWidgets.QPushButton(label)
             button.setToolTip("Create a %s" % typeName)
             button.clicked.connect(
@@ -1357,7 +1312,7 @@ class VolumeWeightPanel(QtWidgets.QWidget):
         presetRow = QtWidgets.QHBoxLayout()
         presetRow.addWidget(QtWidgets.QLabel("Preset:"))
         self._presetButtons = []
-        for profile in SPLINE_PROFILE_NAMES:
+        for profile in volumeWeightModel.SPLINE_PROFILE_NAMES:
             button = QtWidgets.QPushButton(profile)
             button.setToolTip(
                 "Overwrite rigExec:falloffCurve with the %s shape and "
@@ -1504,7 +1459,7 @@ class VolumeWeightPanel(QtWidgets.QWidget):
         if self._usdviewApi.dataModel.stage is None:
             return None
         for prim in self._usdviewApi.selectedPrims:
-            if IsVolumeWeightPrim(prim):
+            if volumeWeightModel.IsVolumeWeightPrim(prim):
                 return prim
         return None
 
@@ -1523,7 +1478,7 @@ class VolumeWeightPanel(QtWidgets.QWidget):
             return []
         if self._weightCache is None:
             self._weightCache = [prim for prim in stage.TraverseAll()
-                                 if IsWeightObjectPrim(prim)]
+                                 if volumeWeightModel.IsWeightObjectPrim(prim)]
         return self._weightCache
 
     def _onStageReplaced(self):
@@ -1591,7 +1546,7 @@ class VolumeWeightPanel(QtWidgets.QWidget):
             return
         self._builtSelection = key
         self._currentPrim = prim
-        self._scrubScale = (ComputeScrubScale(prim, self._usdviewApi.frame)
+        self._scrubScale = (volumeWeightModel.ComputeScrubScale(prim, self._usdviewApi.frame)
                             if prim else 1.0)
 
         _ClearLayout(self._parametersLayout)
@@ -1741,7 +1696,7 @@ class VolumeWeightPanel(QtWidgets.QWidget):
         self._parametersLayout.addRow("Surface", targetLabel)
 
     def _PopulatePlacement(self, prim):
-        placed = prim.GetTypeName() in PLACED_WEIGHT_TYPE_NAMES
+        placed = prim.GetTypeName() in volumeWeightModel.PLACED_WEIGHT_TYPE_NAMES
         self._placementGroup.setEnabled(placed)
         if not placed:
             return
@@ -1800,7 +1755,7 @@ class VolumeWeightPanel(QtWidgets.QWidget):
             self._combineModeLayout, prim, "rigExec:combineMode",
             "combineMode")
 
-        for path in GetInputWeightPaths(prim):
+        for path in volumeWeightModel.GetInputWeightPaths(prim):
             self._inputWeightsList.addItem(str(path))
 
     # -- actions ------------------------------------------------------
@@ -1816,18 +1771,18 @@ class VolumeWeightPanel(QtWidgets.QWidget):
         # that scope into being. An absent snapshot is what makes undo
         # remove them again.
         selected = list(self._usdviewApi.selectedPrims)
-        parentPath, parentExisted = ChooseWeightParentPath(stage, selected)
+        parentPath, parentExisted = volumeWeightModel.ChooseWeightParentPath(stage, selected)
         parentPrim = stage.GetPrimAtPath(parentPath)
-        name = (MakeUniquePrimName(parentPrim,
-                                   DefaultPrimNameForType(typeName))
-                if parentPrim else DefaultPrimNameForType(typeName))
+        name = (volumeWeightModel.MakeUniquePrimName(parentPrim,
+                                   volumeWeightModel.DefaultPrimNameForType(typeName))
+                if parentPrim else volumeWeightModel.DefaultPrimNameForType(typeName))
         paths = [parentPath.AppendChild(name)]
         if not parentExisted:
             paths.append(parentPath)
 
         try:
-            with Recording(stage, paths, "Create %s" % name):
-                prim = CreateVolumeWeightPrim(
+            with volumeWeightModel.Recording(stage, paths, "Create %s" % name):
+                prim = volumeWeightModel.CreateVolumeWeightPrim(
                     stage, typeName, selected, self._usdviewApi.frame)
         except Exception as err:
             Tf.Warn("Failed to create %s: %s" % (typeName, err))
@@ -1855,9 +1810,9 @@ class VolumeWeightPanel(QtWidgets.QWidget):
                     "volume weight.")
             return
 
-        with Recording(prim.GetStage(), [prim.GetPath()],
+        with volumeWeightModel.Recording(prim.GetStage(), [prim.GetPath()],
                        "Snap %s" % prim.GetName()):
-            SnapWeightToPrim(prim, source, self._usdviewApi.frame)
+            volumeWeightModel.SnapWeightToPrim(prim, source, self._usdviewApi.frame)
         self._RebuildForSelection(force=True)
 
     def _onPreset(self, profile):
@@ -1873,10 +1828,10 @@ class VolumeWeightPanel(QtWidgets.QWidget):
         # one undo entry: leaving the curve behind with the profile
         # reverted, or the other way round, is the trap the comment
         # below is about.
-        with Recording(prim.GetStage(), [prim.GetPath()],
+        with volumeWeightModel.Recording(prim.GetStage(), [prim.GetPath()],
                        "%s falloff" % profile):
             try:
-                EnsureDefaultSpline(attr, profile, force=True)
+                volumeWeightModel.EnsureDefaultSpline(attr, profile, force=True)
             except Exception as err:
                 Tf.Warn("Failed to author %s spline on <%s>: %s"
                         % (profile, attr.GetPath(), err))
@@ -1900,14 +1855,14 @@ class VolumeWeightPanel(QtWidgets.QWidget):
             return
 
         paths = [p.GetPath() for p in self._usdviewApi.selectedPrims
-                 if IsWeightObjectPrim(p) and p.GetPath() != prim.GetPath()]
+                 if volumeWeightModel.IsWeightObjectPrim(p) and p.GetPath() != prim.GetPath()]
         if not paths:
             Tf.Warn("Select one or more weight objects to add.")
             return
 
-        with Recording(prim.GetStage(), [prim.GetPath()],
+        with volumeWeightModel.Recording(prim.GetStage(), [prim.GetPath()],
                        "Add input weights"):
-            AddInputWeightPaths(prim, paths)
+            volumeWeightModel.AddInputWeightPaths(prim, paths)
         self._RebuildForSelection(force=True)
 
     def _onRemoveInputWeights(self):
@@ -1920,9 +1875,9 @@ class VolumeWeightPanel(QtWidgets.QWidget):
         if not paths:
             return
 
-        with Recording(prim.GetStage(), [prim.GetPath()],
+        with volumeWeightModel.Recording(prim.GetStage(), [prim.GetPath()],
                        "Remove input weights"):
-            RemoveInputWeightPaths(prim, paths)
+            volumeWeightModel.RemoveInputWeightPaths(prim, paths)
         self._RebuildForSelection(force=True)
 
     # -- viewport overlay ---------------------------------------------
@@ -2004,7 +1959,7 @@ def OpenVolumeWeightPanel(usdviewApi, setWeightOverlay=None,
     Command-plugin entry point: shows the single panel instance.
     """
     if undoStack is not None:
-        SetUndoStack(undoStack)
+        volumeWeightModel.SetUndoStack(undoStack)
     panel = VolumeWeightPanel.GetInstance(
         usdviewApi, setWeightOverlay, hasWeightOverlay)
     panel.show()

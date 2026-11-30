@@ -71,7 +71,6 @@ desktop.ini
 /docs/superpowers/
 /examples/2d/bust_v2a/
 /examples/2d/bust_v2b/
-/docs/build_godot_walkthrough_media.py
 *.prompt.txt
 *.prompt.md
 *_capture_manifest.json

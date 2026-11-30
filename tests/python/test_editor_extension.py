@@ -496,16 +496,25 @@ def TestDelegation():
     _Check(released == [(event, 7), (event, 5)],
            "both releases reach _ReleaseHold: %r" % (released,))
 
+    class _Marquee(object):
+        def __init__(self, at):
+            self.marqueeAt = at
+
+        def ClearMarquee(self):
+            log.append("clear")
+            self.marqueeAt = None
+
     log = []
     standIn = types.SimpleNamespace(
-        _drag=object(), _marqueeAt=(1, 2), _marqueeBand="b", _marqueeWas=(3,),
+        _gesture=_Marquee((1, 2)),
         IsDragging=lambda: True,
         _AbortDrag=lambda: log.append("abort"),
         _HideBand=lambda: log.append("hide"))
     Gizmo.CancelGesture(standIn)
-    _Check(log == ["abort", "hide"], "CancelGesture aborts then hides: %r" % log)
-    _Check(standIn._marqueeAt is None and standIn._marqueeBand is None
-           and standIn._marqueeWas == (), "CancelGesture clears the marquee")
+    _Check(log == ["abort", "clear", "hide"],
+           "CancelGesture aborts, clears, then hides: %r" % log)
+    _Check(standIn._gesture.marqueeAt is None,
+           "CancelGesture clears the marquee")
 
     log = []
     standIn.IsDragging = lambda: False
@@ -514,12 +523,12 @@ def TestDelegation():
 
     log = []
     standIn = types.SimpleNamespace(
-        _marqueeAt=(1, 2), _marqueeBand=None, _marqueeWas=(),
+        _gesture=_Marquee((1, 2)),
         IsDragging=lambda: False,
         _AbortDrag=lambda: log.append("abort"),
         _HideBand=lambda: log.append("hide"))
     Gizmo.CancelGesture(standIn)
-    _Check(log == ["hide"] and standIn._marqueeAt is None,
+    _Check(log == ["clear", "hide"] and standIn._gesture.marqueeAt is None,
            "a pending marquee alone is dropped without an abort: %r" % log)
 
     # ControlMarkingMenu.OpenForClicking

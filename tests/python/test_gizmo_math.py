@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 """
-Headless test for plugin/rigExecUsdview/gizmoMath.py.
+Headless test for plugin/rigExecUsdview/gizmoFrames.py, gizmoRotation.py
+and gizmoTargets.py.
 
 Usage: test_gizmo_math.py [<generated schema resources dir>]
 
@@ -26,7 +27,9 @@ rigexec_test_env.SetupPluginTest()
 
 from pxr import Gf, Plug, Sdf, Tf, Ts, Usd, UsdGeom  # noqa: E402
 
-import gizmoMath  # noqa: E402
+import gizmoFrames  # noqa: E402
+import gizmoRotation  # noqa: E402
+import gizmoTargets  # noqa: E402
 
 
 def _Check(condition, message):
@@ -108,48 +111,48 @@ def _NativeModule():
 
 def TestEulerRoundTrip():
     rng = random.Random(7)
-    for order in gizmoMath.ROTATION_ORDERS:
+    for order in gizmoRotation.ROTATION_ORDERS:
         for _ in range(60):
             angles = [rng.uniform(-170.0, 170.0) for _ in range(3)]
-            m = gizmoMath.RotationFromEuler(order, *angles)
-            back = gizmoMath.DecomposeEuler(m, order, hint=angles)
+            m = gizmoRotation.RotationFromEuler(order, *angles)
+            back = gizmoRotation.DecomposeEuler(m, order, hint=angles)
             _Check(all(_Close(a, b, 1e-6) for a, b in zip(angles, back)),
                    "%s: %s -> %s" % (order, angles, back))
-            m2 = gizmoMath.RotationFromEuler(order, *back)
+            m2 = gizmoRotation.RotationFromEuler(order, *back)
             _Check(_MatClose(m, m2), "%s matrix round trip" % order)
     # No hint: the matrix still round-trips (angles may differ).
-    m = gizmoMath.RotationFromEuler("ZXY", 200.0, 30.0, -100.0)
-    back = gizmoMath.DecomposeEuler(m, "ZXY")
-    _Check(_MatClose(m, gizmoMath.RotationFromEuler("ZXY", *back)),
+    m = gizmoRotation.RotationFromEuler("ZXY", 200.0, 30.0, -100.0)
+    back = gizmoRotation.DecomposeEuler(m, "ZXY")
+    _Check(_MatClose(m, gizmoRotation.RotationFromEuler("ZXY", *back)),
            "hintless decomposition reproduces the matrix")
     # Gimbal lock: beta = +-90 keeps the hint's alpha and still matches.
     for beta in (90.0, -90.0):
-        m = gizmoMath.RotationFromEuler("XYZ", 25.0, beta, 40.0)
-        back = gizmoMath.DecomposeEuler(m, "XYZ", hint=(25.0, beta, 40.0))
-        _Check(_MatClose(m, gizmoMath.RotationFromEuler("XYZ", *back), 1e-5),
+        m = gizmoRotation.RotationFromEuler("XYZ", 25.0, beta, 40.0)
+        back = gizmoRotation.DecomposeEuler(m, "XYZ", hint=(25.0, beta, 40.0))
+        _Check(_MatClose(m, gizmoRotation.RotationFromEuler("XYZ", *back), 1e-5),
                "gimbal lock %s -> %s" % (beta, back))
     # The convention matches _ComposeAvars: XYZ is Rx * Ry * Rz (row-vector).
-    m = gizmoMath.RotationFromEuler("XYZ", 10.0, 20.0, 30.0)
+    m = gizmoRotation.RotationFromEuler("XYZ", 10.0, 20.0, 30.0)
     ref = _Rot(Gf.Vec3d(1, 0, 0), 10.0) * _Rot(Gf.Vec3d(0, 1, 0), 20.0) \
         * _Rot(Gf.Vec3d(0, 0, 1), 30.0)
     _Check(_MatClose(m, ref), "row-vector order Rx*Ry*Rz")
 
 
 def TestComposeAvarMatrix():
-    m = gizmoMath.ComposeAvarMatrix(1, 2, 3, 2, 2, 2, 0, 0, 90, 0, "XYZ")
+    m = gizmoFrames.ComposeAvarMatrix(1, 2, 3, 2, 2, 2, 0, 0, 90, 0, "XYZ")
     # Gf's Python bindings have no Vec3d * Matrix4d: Transform() is the
     # row-vector point product (v * m with the homogeneous divide).
     p = m.Transform(Gf.Vec3d(1, 0, 0))
     # scale 2 -> (2,0,0); rotate 90 about Z -> (0,2,0); translate -> (1,4,3)
     _Check(all(_Close(p[i], e, 1e-9) for i, e in enumerate((1, 4, 3))),
            "S*R*T order: %s" % p)
-    _Check(gizmoMath.NormalizeAvarScale(0.0) == 1e-4, "zero scale floors")
-    _Check(gizmoMath.NormalizeAvarScale(-1e-9) == -1e-4, "signed floor")
-    _Check(math.copysign(1.0, gizmoMath.NormalizeAvarScale(-0.0)) < 0,
+    _Check(gizmoFrames.NormalizeAvarScale(0.0) == 1e-4, "zero scale floors")
+    _Check(gizmoFrames.NormalizeAvarScale(-1e-9) == -1e-4, "signed floor")
+    _Check(math.copysign(1.0, gizmoFrames.NormalizeAvarScale(-0.0)) < 0,
            "-0.0 keeps its sign")
-    _Check(gizmoMath.NormalizeAvarScale(float("nan")) == 1.0, "nan -> 1")
-    _Check(gizmoMath.NormalizeAvarScale(3.0) == 3.0, "ordinary passes")
-    spin = gizmoMath.ComposeAvarMatrix(0, 0, 0, 1, 1, 1, 0, 0, 0, 90, "XYZ")
+    _Check(gizmoFrames.NormalizeAvarScale(float("nan")) == 1.0, "nan -> 1")
+    _Check(gizmoFrames.NormalizeAvarScale(3.0) == 3.0, "ordinary passes")
+    spin = gizmoFrames.ComposeAvarMatrix(0, 0, 0, 1, 1, 1, 0, 0, 0, 90, "XYZ")
     q = spin.TransformDir(Gf.Vec3d(0, 1, 0))
     _Check(_Close(q[2], 1.0, 1e-9), "rspin rotates about local +X")
 
@@ -181,20 +184,20 @@ def _ChainStage():
 def TestRigFramesReplica():
     stage, parent, child = _ChainStage()
     t = Usd.TimeCode.Default()
-    pf = gizmoMath.ComputeRigFrames(stage, parent, t)
-    cf = gizmoMath.ComputeRigFrames(stage, child, t)
+    pf = gizmoFrames.ComputeRigFrames(stage, parent, t)
+    cf = gizmoFrames.ComputeRigFrames(stage, child, t)
     _Check(pf.reason == "" and cf.reason == "", "chain is editable")
     _Check(pf.rigRoot.GetPath() == Sdf.Path("/Asset/Rig"), "root found")
     # Parent: posed = avars * rest (no ancestor xformable).
-    expectedRest = gizmoMath.RestSpace(parent, t)
+    expectedRest = gizmoFrames.RestSpace(parent, t)
     _Check(_MatClose(pf.rest, expectedRest), "parent rest")
     _Check(_MatClose(pf.P, expectedRest), "parent P == rest")
-    _Check(_MatClose(pf.posed, gizmoMath.AvarsMatrix(parent, t) * pf.rest),
+    _Check(_MatClose(pf.posed, gizmoFrames.AvarsMatrix(parent, t) * pf.rest),
            "parent posed = avars * rest")
     # Child: world = avars * rest * parentRest^-1 * parentPosed.
     expectedP = cf.rest * pf.rest.GetInverse() * pf.posed
     _Check(_MatClose(cf.P, expectedP), "child P")
-    _Check(_MatClose(cf.posed, gizmoMath.AvarsMatrix(child, t) * expectedP),
+    _Check(_MatClose(cf.posed, gizmoFrames.AvarsMatrix(child, t) * expectedP),
            "child posed")
     _Check(_Close(cf.assetToWorld[3][0], 100.0), "asset placement")
     _Check(pf.rest.GetOrthonormalized(False) == pf.rest
@@ -229,7 +232,7 @@ def TestDefaultSpacesAndUnits():
         rig.compile()
 
     def check_native():
-        frames = gizmoMath.ComputeRigFrames(stage, child, time)
+        frames = gizmoFrames.ComputeRigFrames(stage, child, time)
         _Check(frames.reason == "", frames.reason)
         if rig:
             matrix = Gf.Matrix4d(*rig.evaluate(-1.0).control_frame(
@@ -257,12 +260,12 @@ def TestDefaultSpacesAndUnits():
     source.Set(_Rot(Gf.Vec3d(0, 0, 1), 33.0))
     check_native()
 
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
     for units in (2.5, -0.5):
         child.GetAttribute("avars:unitScaleFactor").Set(units)
         before = check_native()
-        target, reason = gizmoMath.MakeTarget(
-            stage, child, gizmoMath.CHANNELS_POSE, writer)
+        target, reason = gizmoTargets.MakeTarget(
+            stage, child, gizmoTargets.CHANNELS_POSE, writer)
         _Check(target is not None, reason)
         origin = (before.posed * before.assetToWorld).ExtractTranslation()
         delta = Gf.Vec3d(0.7, -1.3, 2.1)
@@ -271,13 +274,13 @@ def TestDefaultSpacesAndUnits():
         moved = (after.posed * after.assetToWorld).ExtractTranslation()
         _Check((moved - origin - delta).GetLength() < 1e-6,
                "unit-scaled world translation preserves the requested delta")
-    pivot, reason = gizmoMath.MakeTarget(
-        stage, child, gizmoMath.CHANNELS_PIVOT, writer)
+    pivot, reason = gizmoTargets.MakeTarget(
+        stage, child, gizmoTargets.CHANNELS_PIVOT, writer)
     _Check(pivot is None and "independently of rest" in reason,
            "explicit default-space pivot edits identify the authoritative source")
     child.GetAttribute("avars:unitScaleFactor").Set(0.0)
-    target, reason = gizmoMath.MakeTarget(
-        stage, child, gizmoMath.CHANNELS_POSE, writer)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, child, gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is None and "unit scale" in reason,
            "zero unit scale cannot be inverted for a translation drag")
     # A matrix connection can expose a solver-owned frame from a different
@@ -289,16 +292,16 @@ def TestDefaultSpacesAndUnits():
     goal = stage.DefinePrim("/Asset/Rig/Goal", "RigExecControl")
     goal.GetAttribute("parent:space").SetConnections(
         [relay.GetAttribute("parent:space").GetPath()])
-    target, reason = gizmoMath.MakeTarget(
-        stage, goal, gizmoMath.CHANNELS_POSE, writer)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, goal, gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is None and "space source" in reason and "solver" in reason,
            "connected solver-space origin must not use an unsolved replica")
     # A directly selected parent matrix removes namespace pose inheritance.
     replacement = Gf.Matrix4d(1.0)
     replacement.SetTranslateOnly(Gf.Vec3d(10, 2, 0))
     relay.GetAttribute("parent:space").Set(replacement)
-    target, reason = gizmoMath.MakeTarget(
-        stage, relay, gizmoMath.CHANNELS_POSE, writer)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, relay, gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is not None and reason == "",
            "explicit parent space remains editable below a solver-owned joint")
 
@@ -322,12 +325,12 @@ def TestVolumeWeightScale():
     sphere.GetAttribute("avars:rz").Set(25.0)
     sphere.CreateAttribute("avars:sx", Sdf.ValueTypeNames.Double).Set(3.0)
 
-    _Check(gizmoMath.IsRigXformable(sphere), "a volume weight is xformable")
-    _Check(not gizmoMath.ReadsScaleAvars(sphere),
+    _Check(gizmoFrames.IsRigXformable(sphere), "a volume weight is xformable")
+    _Check(not gizmoFrames.ReadsScaleAvars(sphere),
            "a volume weight must not read scale avars")
-    _Check(gizmoMath.ReadsScaleAvars(parent), "a control reads scale avars")
+    _Check(gizmoFrames.ReadsScaleAvars(parent), "a control reads scale avars")
 
-    sf = gizmoMath.ComputeRigFrames(stage, sphere, t)
+    sf = gizmoFrames.ComputeRigFrames(stage, sphere, t)
 
     def _AxisLengths(m):
         return [Gf.Vec3d(m[r][0], m[r][1], m[r][2]).GetLength()
@@ -339,7 +342,7 @@ def TestVolumeWeightScale():
                "the placement" % (r, length))
     # An xformable parented under a volume weight inherits the rigid frame.
     under = stage.DefinePrim("/Asset/Rig/Weights/Blob/J", "RigExecJoint")
-    uf = gizmoMath.ComputeRigFrames(stage, under, t)
+    uf = gizmoFrames.ComputeRigFrames(stage, under, t)
     for r, length in enumerate(_AxisLengths(uf.parentPosed)):
         _Check(_Close(length, 1.0, 1e-9),
                "parentPosed axis %d has length %s under a volume weight"
@@ -364,24 +367,24 @@ def TestRigFramesReasons():
     solver = stage.DefinePrim("/Asset/Rig/Solvers/Fk", "RigExecFkChain")
     joint = stage.DefinePrim("/Asset/Rig/Joints/J", "RigExecJoint")
     solver.GetRelationship("rigExec:joints").SetTargets([joint.GetPath()])
-    jf = gizmoMath.ComputeRigFrames(stage, joint, t)
+    jf = gizmoFrames.ComputeRigFrames(stage, joint, t)
     _Check("solver" in jf.reason, "solver-posed joint refused: %r"
            % jf.reason)
     childJoint = stage.DefinePrim("/Asset/Rig/Joints/J/K", "RigExecJoint")
-    kf = gizmoMath.ComputeRigFrames(stage, childJoint, t)
+    kf = gizmoFrames.ComputeRigFrames(stage, childJoint, t)
     _Check(kf.reason != "", "child of a solver-posed joint is refused")
     posed = child.GetAttribute("posed:space")
     posed.Set(Gf.Matrix4d(2.0))
-    _Check("posed:space" in gizmoMath.ComputeRigFrames(stage, child, t).reason,
+    _Check("posed:space" in gizmoFrames.ComputeRigFrames(stage, child, t).reason,
            "authored posed:space refused")
     posed.Set(Gf.Matrix4d(1.0))
-    _Check(gizmoMath.ComputeRigFrames(stage, child, t).reason == "",
+    _Check(gizmoFrames.ComputeRigFrames(stage, child, t).reason == "",
            "identity posed:space is fine")
     posed.AddConnection(parent.GetAttribute("posed:space").GetPath())
-    _Check("connected" in gizmoMath.ComputeRigFrames(stage, child, t).reason,
+    _Check("connected" in gizmoFrames.ComputeRigFrames(stage, child, t).reason,
            "connected posed:space refused")
     loose = stage.DefinePrim("/Loose", "RigExecControl")
-    _Check("RigExecRoot" in gizmoMath.ComputeRigFrames(stage, loose, t).reason,
+    _Check("RigExecRoot" in gizmoFrames.ComputeRigFrames(stage, loose, t).reason,
            "control outside a rig refused")
 
 
@@ -397,8 +400,8 @@ def TestWriter():
     """
     stage, parent, child = _ChainStage()
     attr = child.GetAttribute("avars:tx")
-    anim = gizmoMath.Writer(stage, Usd.TimeCode(1001.0),
-                            gizmoMath.WRITE_ANIMATION)
+    anim = gizmoTargets.Writer(stage, Usd.TimeCode(1001.0),
+                            gizmoTargets.WRITE_ANIMATION)
 
     # Collecting. Nothing is authored -- not a knot, not a sample, not a
     # default -- and the value is held where the preview channel reads it.
@@ -452,8 +455,8 @@ def TestWriter():
     _Check(anim.CommitToStage() == [] and ty.Get() != 7.0,
            "a cleared drag authors nothing")
 
-    default = gizmoMath.Writer(stage, Usd.TimeCode(1001.0),
-                               gizmoMath.WRITE_DEFAULT)
+    default = gizmoTargets.Writer(stage, Usd.TimeCode(1001.0),
+                               gizmoTargets.WRITE_DEFAULT)
     default.Set(attr, 9.0)
     # The warning belongs to authoring, not to collecting: it says what the
     # artist will see, and until the value is authored there is nothing to see.
@@ -483,7 +486,7 @@ def _Drag(target, fn):
     One complete gesture: press, apply, release.
 
     The release is what authors. A drag COLLECTS its values and hands them to
-    Hydra (gizmoMath.Writer), so a test that stopped after fn() would be
+    Hydra (gizmoTargets.Writer), so a test that stopped after fn() would be
     asserting against the pre-drag stage -- the values are real from the
     artist's point of view all through the drag, and real on the stage from
     here.
@@ -497,12 +500,12 @@ def _Drag(target, fn):
 def TestRigPoseTarget():
     stage, parent, child = _ChainStage()
     time = Usd.TimeCode.Default()
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeTarget(
-        stage, child, gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, child, gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is not None and reason == "", "child is a target")
     _Check(target.kind == "rig-pose" and target.supportsScale, "kind")
-    before = gizmoMath.ComputeRigFrames(stage, child, time)
+    before = gizmoFrames.ComputeRigFrames(stage, child, time)
     gizmo = target.GizmoMatrix()
     origin = gizmo.ExtractTranslation()
     expectedOrigin = (before.posed * before.assetToWorld).ExtractTranslation()
@@ -511,7 +514,7 @@ def TestRigPoseTarget():
     # Translate by a world delta: the world origin moves by exactly that.
     delta = Gf.Vec3d(0.7, -1.3, 2.1)
     _Drag(target, lambda: target.ApplyTranslate(delta))
-    after = gizmoMath.ComputeRigFrames(stage, child, time)
+    after = gizmoFrames.ComputeRigFrames(stage, child, time)
     moved = (after.posed * after.assetToWorld).ExtractTranslation()
     _Check(all(_Close(moved[i], expectedOrigin[i] + delta[i], 1e-6)
                for i in range(3)), "world translate maps onto avars:t")
@@ -520,10 +523,10 @@ def TestRigPoseTarget():
            "pose mode never touches rest")
     # Rotate about world Z by 30: the world linear part rotates by Rz(30).
     target.Refresh()
-    base = gizmoMath.ComputeRigFrames(stage, child, time)
+    base = gizmoFrames.ComputeRigFrames(stage, child, time)
     baseWorld = (base.posed * base.assetToWorld).GetOrthonormalized(False)
     _Drag(target, lambda: target.ApplyRotate(Gf.Vec3d(0, 0, 1), 30.0))
-    rotated = gizmoMath.ComputeRigFrames(stage, child, time)
+    rotated = gizmoFrames.ComputeRigFrames(stage, child, time)
     rotWorld = (rotated.posed * rotated.assetToWorld)\
         .GetOrthonormalized(False)
     expected = baseWorld * _Rot(Gf.Vec3d(0, 0, 1), 30.0)
@@ -555,25 +558,25 @@ def TestRigPoseTarget():
     joint = stage.DefinePrim("/Asset/Rig/Joints/J", "RigExecJoint")
     solver = stage.DefinePrim("/Asset/Rig/Solvers/Fk", "RigExecFkChain")
     solver.GetRelationship("rigExec:joints").SetTargets([joint.GetPath()])
-    refused, reason = gizmoMath.MakeTarget(
-        stage, joint, gizmoMath.CHANNELS_POSE, writer)
+    refused, reason = gizmoTargets.MakeTarget(
+        stage, joint, gizmoTargets.CHANNELS_POSE, writer)
     _Check(refused is None and "solver" in reason, "solver-posed refused")
     # A volume weight is a RigExecXformable but has its own panel and no
     # scale avars, so the gizmo declines it by concrete type (spec 1.3).
     blob = stage.DefinePrim("/Asset/Rig/Weights/Blob", "RigExecSphereWeight")
-    refused, reason = gizmoMath.MakeTarget(
-        stage, blob, gizmoMath.CHANNELS_POSE, writer)
+    refused, reason = gizmoTargets.MakeTarget(
+        stage, blob, gizmoTargets.CHANNELS_POSE, writer)
     _Check(refused is None and "volume weight" in reason,
            "volume weight refused: %r" % reason)
     free = stage.DefinePrim("/Asset/Rig/Joints/Free", "RigExecJoint")
-    accepted, reason = gizmoMath.MakeTarget(
-        stage, free, gizmoMath.CHANNELS_POSE, writer)
+    accepted, reason = gizmoTargets.MakeTarget(
+        stage, free, gizmoTargets.CHANNELS_POSE, writer)
     _Check(accepted is not None and accepted.kind == "rig-pose",
            "an unwired joint is a target: %r" % reason)
     child.GetAttribute("avars:rz").AddConnection(
         parent.GetAttribute("avars:rz").GetPath())
-    refused, reason = gizmoMath.MakeTarget(
-        stage, child, gizmoMath.CHANNELS_POSE, writer)
+    refused, reason = gizmoTargets.MakeTarget(
+        stage, child, gizmoTargets.CHANNELS_POSE, writer)
     _Check(refused is None and "avars:rz" in reason,
            "connected avar refused: %r" % reason)
 
@@ -588,30 +591,30 @@ def TestRotationSignMirrorsTheDrag():
     stage, parent, child = _ChainStage()
     time = Usd.TimeCode.Default()
     child.GetAttribute("avars:rx").Set(0.0)
-    plain = gizmoMath.ComputeRigFrames(stage, child, time)
+    plain = gizmoFrames.ComputeRigFrames(stage, child, time)
 
     sign = Gf.Vec3d(-1, 1, -1)
     child.GetAttribute("avars:rotationSign").Set(sign)
-    _Check(gizmoMath.RotationSign(child) == (-1.0, 1.0, -1.0),
+    _Check(gizmoFrames.RotationSign(child) == (-1.0, 1.0, -1.0),
            "the sign reads back as a triple of +/-1")
     # A magnitude is not a sign, and zero is not an erased axis.
     child.GetAttribute("avars:rotationSign").Set(Gf.Vec3d(-4, 0, -0.5))
-    _Check(gizmoMath.RotationSign(child) == (-1.0, 1.0, -1.0),
+    _Check(gizmoFrames.RotationSign(child) == (-1.0, 1.0, -1.0),
            "a magnitude is discarded and zero selects +1")
     child.GetAttribute("avars:rotationSign").Set(sign)
 
     # The posed frame: signed avars are the unsigned frame at the negated
     # angles, and the sign alone moves nothing.
-    _Check(_MatClose(gizmoMath.ComputeRigFrames(stage, child, time).posed,
+    _Check(_MatClose(gizmoFrames.ComputeRigFrames(stage, child, time).posed,
                      plain.posed, 1e-12),
            "declaring a sign does not move a control at rest")
     child.GetAttribute("avars:rx").Set(25.0)
     child.GetAttribute("avars:rz").Set(10.0)
-    signed = gizmoMath.ComputeRigFrames(stage, child, time).posed
+    signed = gizmoFrames.ComputeRigFrames(stage, child, time).posed
     child.GetAttribute("avars:rotationSign").Set(Gf.Vec3d(1, 1, 1))
     child.GetAttribute("avars:rx").Set(-25.0)
     child.GetAttribute("avars:rz").Set(-10.0)
-    _Check(_MatClose(gizmoMath.ComputeRigFrames(stage, child, time).posed,
+    _Check(_MatClose(gizmoFrames.ComputeRigFrames(stage, child, time).posed,
                      signed, 1e-12),
            "a signed avar composes as the negated unsigned avar")
 
@@ -620,14 +623,14 @@ def TestRotationSignMirrorsTheDrag():
     child.GetAttribute("avars:rotationSign").Set(sign)
     child.GetAttribute("avars:rx").Set(0.0)
     child.GetAttribute("avars:rz").Set(0.0)
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeTarget(
-        stage, child, gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, child, gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is not None and reason == "", "signed child is a target")
-    base = gizmoMath.ComputeRigFrames(stage, child, time)
+    base = gizmoFrames.ComputeRigFrames(stage, child, time)
     baseWorld = (base.posed * base.assetToWorld).GetOrthonormalized(False)
     _Drag(target, lambda: target.ApplyRotate(Gf.Vec3d(0, 0, 1), 30.0))
-    rotated = gizmoMath.ComputeRigFrames(stage, child, time)
+    rotated = gizmoFrames.ComputeRigFrames(stage, child, time)
     rotWorld = (rotated.posed * rotated.assetToWorld)        .GetOrthonormalized(False)
     expected = baseWorld * _Rot(Gf.Vec3d(0, 0, 1), 30.0)
     expected.SetTranslateOnly(rotWorld.ExtractTranslation())
@@ -650,13 +653,13 @@ def TestRotationSignMirrorsTheDrag():
 def TestRigPivotTarget():
     stage, parent, child = _ChainStage()
     time = Usd.TimeCode.Default()
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeTarget(
-        stage, child, gizmoMath.CHANNELS_PIVOT, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, child, gizmoTargets.CHANNELS_PIVOT, writer)
     _Check(target is not None and target.kind == "rig-pivot", reason)
     _Check(target.supportsTranslate and target.supportsRotate
            and not target.supportsScale, "pivot: no scale")
-    before = gizmoMath.ComputeRigFrames(stage, child, time)
+    before = gizmoFrames.ComputeRigFrames(stage, child, time)
     # Parent-relative rest: the pivot frame is the local rest carried into
     # the parent's REST frame (not its pose, which is what keeps the pivot
     # still under an animated ancestor).
@@ -665,21 +668,21 @@ def TestRigPivotTarget():
     origin = target.GizmoMatrix().ExtractTranslation()
     _Check(all(_Close(origin[i], expectedOrigin[i]) for i in range(3)),
            "pivot gizmo sits at the rest frame origin")
-    avarsBefore = [child.GetAttribute(n).Get() for n in gizmoMath.AVAR_T]
+    avarsBefore = [child.GetAttribute(n).Get() for n in gizmoFrames.AVAR_T]
     delta = Gf.Vec3d(1.0, 2.0, -0.5)
     _Drag(target, lambda: target.ApplyTranslate(delta))
-    after = gizmoMath.ComputeRigFrames(stage, child, time)
+    after = gizmoFrames.ComputeRigFrames(stage, child, time)
     moved = (after.restLocal * after.Qrest * after.parentRest
              * after.assetToWorld).ExtractTranslation()
     _Check(all(_Close(moved[i], expectedOrigin[i] + delta[i], 1e-6)
                for i in range(3)), "pivot translate maps onto rest:t")
-    _Check([child.GetAttribute(n).Get() for n in gizmoMath.AVAR_T]
+    _Check([child.GetAttribute(n).Get() for n in gizmoFrames.AVAR_T]
            == avarsBefore, "pivot mode never touches avars")
     target.Refresh()
     base = (after.restLocal * after.Qrest * after.parentRest
             * after.assetToWorld).GetOrthonormalized(False)
     _Drag(target, lambda: target.ApplyRotate(Gf.Vec3d(1, 0, 0), -20.0))
-    rotated = gizmoMath.ComputeRigFrames(stage, child, time)
+    rotated = gizmoFrames.ComputeRigFrames(stage, child, time)
     rotWorld = (rotated.restLocal * rotated.Qrest * rotated.parentRest
                 * rotated.assetToWorld).GetOrthonormalized(False)
     expected = base * _Rot(Gf.Vec3d(1, 0, 0), -20.0)
@@ -698,21 +701,21 @@ def TestPivotUnderSolver():
     """
     stage, parent, child = _ChainStage()
     time = Usd.TimeCode.Default()
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
     solver = stage.DefinePrim("/Asset/Rig/Solvers/Ik", "RigExecTwoBoneIk")
     solver.GetRelationship("rigExec:joints").SetTargets([child.GetPath()])
 
-    refused, reason = gizmoMath.MakeTarget(
-        stage, child, gizmoMath.CHANNELS_POSE, writer)
+    refused, reason = gizmoTargets.MakeTarget(
+        stage, child, gizmoTargets.CHANNELS_POSE, writer)
     _Check(refused is None and "solver" in reason,
            "pose stays refused on a solver-posed joint: %r" % reason)
 
-    target, reason = gizmoMath.MakeTarget(
-        stage, child, gizmoMath.CHANNELS_PIVOT, writer)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, child, gizmoTargets.CHANNELS_PIVOT, writer)
     _Check(target is not None and target.kind == "rig-pivot",
            "pivot is offered on a solver-posed joint: %r" % reason)
 
-    frames = gizmoMath.ComputeRigFrames(stage, child, time)
+    frames = gizmoFrames.ComputeRigFrames(stage, child, time)
     restWorld = frames.rest * frames.assetToWorld
     posedWorld = frames.restLocal * frames.Q * frames.assetToWorld
     _Check(not _MatClose(restWorld, posedWorld, 1e-6),
@@ -726,7 +729,7 @@ def TestPivotUnderSolver():
 
     delta = Gf.Vec3d(1.0, 2.0, -0.5)
     _Drag(target, lambda: target.ApplyTranslate(delta))
-    moved = (gizmoMath.ComputeRigFrames(stage, child, time).rest
+    moved = (gizmoFrames.ComputeRigFrames(stage, child, time).rest
              * frames.assetToWorld).ExtractTranslation()
     _Check(all(_Close(moved[i], expected[i] + delta[i], 1e-6)
                for i in range(3)),
@@ -781,28 +784,28 @@ def TestPivotBelowSolverPosedJoint():
     """
     stage, joints = _SolverChainStage()
     time = Usd.TimeCode.Default()
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    cache = gizmoMath.SolverPosedCache()
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    cache = gizmoFrames.SolverPosedCache()
 
     origins = []
     for joint in joints:
-        refused, reason = gizmoMath.MakeTarget(
-            stage, joint, gizmoMath.CHANNELS_POSE, writer, cache)
+        refused, reason = gizmoTargets.MakeTarget(
+            stage, joint, gizmoTargets.CHANNELS_POSE, writer, cache)
         _Check(refused is None and "solver" in reason,
                "%s: pose stays refused under the solver: %r"
                % (joint.GetName(), reason))
 
-        target, reason = gizmoMath.MakeTarget(
-            stage, joint, gizmoMath.CHANNELS_PIVOT, writer, cache)
+        target, reason = gizmoTargets.MakeTarget(
+            stage, joint, gizmoTargets.CHANNELS_PIVOT, writer, cache)
         _Check(target is not None and target.kind == "rig-pivot",
                "%s: pivot is offered below a solver-posed joint: %r"
                % (joint.GetName(), reason))
 
-        frames = gizmoMath.ComputeRigFrames(stage, joint, time)
+        frames = gizmoFrames.ComputeRigFrames(stage, joint, time)
         _Check(frames.pivotReason == "",
                "%s: nothing blocks the pivot: %r"
                % (joint.GetName(), frames.pivotReason))
-        expected = (gizmoMath.RestSpace(joint, time)
+        expected = (gizmoFrames.RestSpace(joint, time)
                     * frames.assetToWorld).ExtractTranslation()
         origin = target.GizmoMatrix().ExtractTranslation()
         _Check(all(_Close(origin[i], expected[i]) for i in range(3)),
@@ -816,13 +819,13 @@ def TestPivotBelowSolverPosedJoint():
            "the three rest frames are distinct: %s" % (origins,))
 
     mid = joints[1]
-    target, reason = gizmoMath.MakeTarget(
-        stage, mid, gizmoMath.CHANNELS_PIVOT, writer, cache)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, mid, gizmoTargets.CHANNELS_PIVOT, writer, cache)
     _Check(target is not None, reason)
     delta = Gf.Vec3d(1.0, 2.0, -0.5)
     _Drag(target, lambda: target.ApplyTranslate(delta))
-    moved = (gizmoMath.RestSpace(mid, time)
-             * gizmoMath.ComputeRigFrames(stage, mid, time).assetToWorld
+    moved = (gizmoFrames.RestSpace(mid, time)
+             * gizmoFrames.ComputeRigFrames(stage, mid, time).assetToWorld
              ).ExtractTranslation()
     _Check(all(_Close(moved[i], origins[1][i] + delta[i], 1e-6)
                for i in range(3)),
@@ -888,9 +891,9 @@ def TestPivotDrivesIkSolve():
     before = _Solved()
     time = Usd.TimeCode.Default()
     midPrim = stage.GetPrimAtPath(Sdf.Path(str(mid.path)))
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeTarget(
-        stage, midPrim, gizmoMath.CHANNELS_PIVOT, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, midPrim, gizmoTargets.CHANNELS_PIVOT, writer)
     _Check(target is not None and target.kind == "rig-pivot",
            "the mid joint offers a pivot: %r" % reason)
     _Check(target.Advisory() == "",
@@ -936,12 +939,12 @@ def TestIkLengthAdvisoryIsGone():
     """
     stage, parent, child = _ChainStage()
     time = Usd.TimeCode.Default()
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
     solver = stage.DefinePrim("/Asset/Rig/Solvers/Ik", "RigExecTwoBoneIk")
     solver.GetRelationship("rigExec:joints").SetTargets([child.GetPath()])
 
-    target, reason = gizmoMath.MakeTarget(
-        stage, child, gizmoMath.CHANNELS_PIVOT, writer)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, child, gizmoTargets.CHANNELS_PIVOT, writer)
     _Check(target is not None, reason)
     _Check(target.Advisory() == "",
            "lengths measure the rests: no advisory, got %r"
@@ -958,8 +961,8 @@ def TestIkLengthAdvisoryIsGone():
            % target.Advisory())
 
     # A pose target never carried it either: a rest-channel concern.
-    poseTarget, _ = gizmoMath.MakeTarget(
-        stage, parent, gizmoMath.CHANNELS_POSE, writer)
+    poseTarget, _ = gizmoTargets.MakeTarget(
+        stage, parent, gizmoTargets.CHANNELS_POSE, writer)
     _Check(poseTarget is not None and poseTarget.Advisory() == "",
            "an unbound control has nothing to advise about")
 
@@ -974,9 +977,9 @@ def TestXformTargets():
     api.SetRotate(Gf.Vec3f(0, 0, 45))
     api.SetPivot(Gf.Vec3f(0, 2, 0))
     time = Usd.TimeCode.Default()
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeTarget(
-        stage, box.GetPrim(), gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, box.GetPrim(), gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is not None and target.kind == "xform-pose", reason)
     cache = UsdGeom.XformCache(time)
     expected = cache.GetLocalToWorldTransform(box.GetPrim())\
@@ -1025,8 +1028,8 @@ def TestXformTargets():
     _Drag(target, lambda: target.ApplyScale(None, 2.0))
     _Check(api.GetXformVectors(time)[2] == Gf.Vec3f(2, 2, 2), "scale")
     # Pivot target moves only the pivot, in parent space.
-    pivotTarget, reason = gizmoMath.MakeTarget(
-        stage, box.GetPrim(), gizmoMath.CHANNELS_PIVOT, writer)
+    pivotTarget, reason = gizmoTargets.MakeTarget(
+        stage, box.GetPrim(), gizmoTargets.CHANNELS_PIVOT, writer)
     _Check(pivotTarget is not None and pivotTarget.kind == "xform-pivot",
            reason)
     _Check(pivotTarget.supportsTranslate and not pivotTarget.supportsRotate
@@ -1045,12 +1048,12 @@ def TestXformTargets():
     # Incompatible op stacks are refused with a reason.
     odd = UsdGeom.Xform.Define(stage, "/Odd")
     odd.AddTransformOp().Set(Gf.Matrix4d(1.0))
-    refused, reason = gizmoMath.MakeTarget(
-        stage, odd.GetPrim(), gizmoMath.CHANNELS_POSE, writer)
+    refused, reason = gizmoTargets.MakeTarget(
+        stage, odd.GetPrim(), gizmoTargets.CHANNELS_POSE, writer)
     _Check(refused is None and "XformCommonAPI" in reason, reason)
     scope = stage.DefinePrim("/Scope", "Scope")
-    refused, reason = gizmoMath.MakeTarget(
-        stage, scope, gizmoMath.CHANNELS_POSE, writer)
+    refused, reason = gizmoTargets.MakeTarget(
+        stage, scope, gizmoTargets.CHANNELS_POSE, writer)
     _Check(refused is None and reason != "", "non-xformable refused")
 
 
@@ -1074,21 +1077,21 @@ def TestGimbalAndFrames():
     """
     stage, parent, child = _ChainStage()
     time = Usd.TimeCode.Default()
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
     # Non-zero angles on all three channels, plus a non-zero avars:rspin:
     # the spin sits BETWEEN the Euler product and P, so a ring axis that
     # ignored it would turn the wrong channels.
     child.GetAttribute("avars:ry").Set(-35.0)
     child.GetAttribute("avars:rz").Set(50.0)
     child.GetAttribute("avars:rspin").Set(15.0)
-    target, reason = gizmoMath.MakeTarget(
-        stage, child, gizmoMath.CHANNELS_POSE, writer)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, child, gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is not None, reason)
     order, angles = target.RotationState()
     _Check(order == "ZYX", "rotation order comes from the avar: %s" % order)
     _Check(all(_Close(a, b) for a, b in zip(angles, (20.0, -35.0, 50.0))),
            "rotation state angles: %s" % (angles,))
-    frames = gizmoMath.ComputeRigFrames(stage, child, time)
+    frames = gizmoFrames.ComputeRigFrames(stage, child, time)
     origin = target.GizmoMatrix().ExtractTranslation()
     _Check(_MatClose(target.ObjectFrame(), target.GizmoMatrix()),
            "ObjectFrame is the gizmo matrix")
@@ -1113,7 +1116,7 @@ def TestGimbalAndFrames():
     for j in range(3):
         target.Refresh()
         order, base = target.RotationState()
-        axes = gizmoMath.GimbalAxes(order, base[0], base[1], base[2],
+        axes = gizmoRotation.GimbalAxes(order, base[0], base[1], base[2],
                                     target.GimbalFrame())
         _Check(_Close(Gf.Vec3d(axes[j]).GetLength(), 1.0),
                "ring axis %d is a unit vector" % j)
@@ -1130,7 +1133,7 @@ def TestGimbalAndFrames():
     for j in range(3):
         target.Refresh()
         order, base = target.RotationState()
-        axes = gizmoMath.GimbalAxes(order, base[0], base[1], base[2],
+        axes = gizmoRotation.GimbalAxes(order, base[0], base[1], base[2],
                                     target.GimbalFrame())
         _Drag(target, lambda: target.ApplyRotate(axes[j], 10.0))
         after = target.RotationState()[1]
@@ -1142,9 +1145,9 @@ def TestGimbalAndFrames():
     # Pivot mode: XYZ rest angles, expressed in Qrest. Unlike Q it does
     # NOT ride on the parent's avars -- rest:t/r are authored against
     # rest:space alone -- so the scale change above cannot move it.
-    frames = gizmoMath.ComputeRigFrames(stage, child, time)
-    pivot, reason = gizmoMath.MakeTarget(
-        stage, child, gizmoMath.CHANNELS_PIVOT, writer)
+    frames = gizmoFrames.ComputeRigFrames(stage, child, time)
+    pivot, reason = gizmoTargets.MakeTarget(
+        stage, child, gizmoTargets.CHANNELS_PIVOT, writer)
     _Check(pivot is not None, reason)
     pivotOrder, pivotAngles = pivot.RotationState()
     _Check(pivotOrder == "XYZ" and _Close(pivotAngles[1], 45.0),
@@ -1163,8 +1166,8 @@ def TestGimbalAndFrames():
     spin.AddRotateZOp().Set(90.0)
     box = UsdGeom.Xform.Define(stage, "/Asset/Spin/Box")
     UsdGeom.XformCommonAPI(box).SetRotate(Gf.Vec3f(10, 20, 30))
-    xTarget, reason = gizmoMath.MakeTarget(
-        stage, box.GetPrim(), gizmoMath.CHANNELS_POSE, writer)
+    xTarget, reason = gizmoTargets.MakeTarget(
+        stage, box.GetPrim(), gizmoTargets.CHANNELS_POSE, writer)
     _Check(xTarget is not None, reason)
     xOrder, xAngles = xTarget.RotationState()
     _Check(xOrder == "XYZ" and _Close(xAngles[2], 30.0, 1e-4),
@@ -1179,7 +1182,7 @@ def TestGimbalAndFrames():
     for j in range(3):
         xTarget.Refresh()
         xOrder, base = xTarget.RotationState()
-        axes = gizmoMath.GimbalAxes(xOrder, base[0], base[1], base[2],
+        axes = gizmoRotation.GimbalAxes(xOrder, base[0], base[1], base[2],
                                     xTarget.GimbalFrame())
         _Drag(xTarget, lambda: xTarget.ApplyRotate(axes[j], -7.0))
         after = xTarget.RotationState()[1]
@@ -1197,8 +1200,8 @@ def TestGimbalAndFrames():
            and _Close(after[2], base[2], 1e-4),
            "the xform gimbal ring moves one rotate component: %s -> %s"
            % (base, after))
-    xPivot, reason = gizmoMath.MakeTarget(
-        stage, box.GetPrim(), gizmoMath.CHANNELS_PIVOT, writer)
+    xPivot, reason = gizmoTargets.MakeTarget(
+        stage, box.GetPrim(), gizmoTargets.CHANNELS_PIVOT, writer)
     _Check(xPivot is not None and xPivot.RotationState() is None,
            "the xform pivot has no rotation channels")
     # The xform pivot has no rotation channels, so Gimbal mode is a
@@ -1225,11 +1228,11 @@ def TestRigPivotPreservesChildren():
                 Gf.Vec3d(0, 0, 1), 25.0))):
         stage, parent, child = _ChainStage()
         time = Usd.TimeCode.Default()
-        childRestBefore = gizmoMath.RestSpace(child, time)
+        childRestBefore = gizmoFrames.RestSpace(child, time)
 
-        writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-        target, reason = gizmoMath.MakeTarget(
-            stage, parent, gizmoMath.CHANNELS_PIVOT, writer)
+        writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+        target, reason = gizmoTargets.MakeTarget(
+            stage, parent, gizmoTargets.CHANNELS_PIVOT, writer)
         _Check(target is not None, reason)
         _Check(target.supportsPreserveChildren,
                "a rig pivot supports Preserve Children")
@@ -1242,7 +1245,7 @@ def TestRigPivotPreservesChildren():
 
         _Drag(target, lambda: drag(target))
 
-        childRestAfter = gizmoMath.RestSpace(child, time)
+        childRestAfter = gizmoFrames.RestSpace(child, time)
         _Check(_MatClose(childRestAfter, childRestBefore, 1e-6),
                "%s: the child's world rest moved:\n%s\n%s"
                % (describe, childRestAfter, childRestBefore))
@@ -1252,15 +1255,15 @@ def TestRigPivotCarriesChildrenWhenOff():
     """Without Preserve Children the subtree follows -- the new default."""
     stage, parent, child = _ChainStage()
     time = Usd.TimeCode.Default()
-    before = gizmoMath.RestSpace(child, time).ExtractTranslation()
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeTarget(
-        stage, parent, gizmoMath.CHANNELS_PIVOT, writer)
+    before = gizmoFrames.RestSpace(child, time).ExtractTranslation()
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, parent, gizmoTargets.CHANNELS_PIVOT, writer)
     _Check(target is not None, reason)
     target.SetPreserveChildren(False)
     delta = Gf.Vec3d(1.0, 2.0, -0.5)
     _Drag(target, lambda: target.ApplyTranslate(delta))
-    after = gizmoMath.RestSpace(child, time).ExtractTranslation()
+    after = gizmoFrames.RestSpace(child, time).ExtractTranslation()
     moved = Gf.Vec3d(after) - Gf.Vec3d(before)
     _Check(all(_Close(moved[i], delta[i], 1e-6) for i in range(3)),
            "the child should follow the parent by %s, moved %s"
@@ -1285,9 +1288,9 @@ def TestPreserveChildren():
     offsetApi.SetTranslate(Gf.Vec3d(0, 0, 1))
     offsetApi.SetPivot(Gf.Vec3f(0, 1, 0))
     time = Usd.TimeCode.Default()
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeTarget(
-        stage, parent.GetPrim(), gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, parent.GetPrim(), gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is not None and target.supportsPreserveChildren,
            "a plain xform supports Preserve Children: %s" % reason)
     _Check(not target.preserveChildren, "Preserve Children defaults to off")
@@ -1328,9 +1331,9 @@ def TestPreserveChildren():
            "off: no child channels in the undo set")
     # Rig prims and the xform pivot refuse, with a reason.
     rigStage, rigParent, rigChild = _ChainStage()
-    rigWriter = gizmoMath.Writer(rigStage, time, gizmoMath.WRITE_DEFAULT)
-    rigTarget, reason = gizmoMath.MakeTarget(
-        rigStage, rigChild, gizmoMath.CHANNELS_POSE, rigWriter)
+    rigWriter = gizmoTargets.Writer(rigStage, time, gizmoTargets.WRITE_DEFAULT)
+    rigTarget, reason = gizmoTargets.MakeTarget(
+        rigStage, rigChild, gizmoTargets.CHANNELS_POSE, rigWriter)
     _Check(rigTarget is not None, reason)
     _Check(not rigTarget.supportsPreserveChildren
            and "rig" in rigTarget.preserveChildrenReason,
@@ -1338,8 +1341,8 @@ def TestPreserveChildren():
     rigTarget.SetPreserveChildren(True)
     _Check(not rigTarget.preserveChildren,
            "the refusal cannot be overridden")
-    pivotTarget, reason = gizmoMath.MakeTarget(
-        stage, parent.GetPrim(), gizmoMath.CHANNELS_PIVOT, writer)
+    pivotTarget, reason = gizmoTargets.MakeTarget(
+        stage, parent.GetPrim(), gizmoTargets.CHANNELS_PIVOT, writer)
     _Check(pivotTarget is not None, reason)
     _Check(not pivotTarget.supportsPreserveChildren
            and pivotTarget.preserveChildrenReason != "",
@@ -1360,8 +1363,8 @@ def TestPreserveChildren():
     _Check(ctl.IsA(UsdGeom.Xformable)
            and bool(UsdGeom.XformCommonAPI(ctl)),
            "a RigExecControl looks like a compensable xformable")
-    grpTarget, reason = gizmoMath.MakeTarget(
-        rigStage, grp.GetPrim(), gizmoMath.CHANNELS_POSE, rigWriter)
+    grpTarget, reason = gizmoTargets.MakeTarget(
+        rigStage, grp.GetPrim(), gizmoTargets.CHANNELS_POSE, rigWriter)
     _Check(grpTarget is not None and grpTarget.supportsPreserveChildren,
            "an Xform group inside a rig is still an xform target: %s"
            % reason)
@@ -1409,9 +1412,9 @@ def TestSnapAndPlanarScale():
     """
     stage, ctl = _AxisAlignedRigStage()
     time = Usd.TimeCode.Default()
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeTarget(
-        stage, ctl, gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, ctl, gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is not None, reason)
     channel = target.ChannelFrame()
     _Check(all(_Close(channel[r][c], 1.0 if r == c else 0.0)
@@ -1423,14 +1426,14 @@ def TestSnapAndPlanarScale():
            and _Close(ctl.GetAttribute("avars:ty").Get(), 0.2),
            "no snapStep leaves the delta alone")
     # Relative snap (the conventional J hold) quantises the DELTA.
-    for name in gizmoMath.AVAR_T:
+    for name in gizmoFrames.AVAR_T:
         ctl.GetAttribute(name).Set(0.0)
     _Drag(target, lambda: target.ApplyTranslate(
         Gf.Vec3d(0.7, 0.2, 0.0), snapStep=0.5))
     _Check(_Close(ctl.GetAttribute("avars:tx").Get(), 0.5)
            and _Close(ctl.GetAttribute("avars:ty").Get(), 0.0),
            "relative step snap quantises the channel delta: %s"
-           % [ctl.GetAttribute(n).Get() for n in gizmoMath.AVAR_T])
+           % [ctl.GetAttribute(n).Get() for n in gizmoFrames.AVAR_T])
     # Absolute snap (the conventional X grid hold) quantises the RESULT, which is
     # what makes it different: the same delta is swallowed by relative.
     ctl.GetAttribute("avars:tx").Set(1.3)
@@ -1450,31 +1453,31 @@ def TestSnapAndPlanarScale():
     _Check(_Close(ctl.GetAttribute("avars:sx").Get(), 1.5)
            and _Close(ctl.GetAttribute("avars:sy").Get(), 1.0),
            "scale step snap: %s"
-           % [ctl.GetAttribute(n).Get() for n in gizmoMath.AVAR_S])
-    for name in gizmoMath.AVAR_S:
+           % [ctl.GetAttribute(n).Get() for n in gizmoFrames.AVAR_S])
+    for name in gizmoFrames.AVAR_S:
         ctl.GetAttribute(name).Set(1.0)
     _Drag(target, lambda: target.ApplyScale((0, 1), 3.0))
     _Check(_Close(ctl.GetAttribute("avars:sx").Get(), 3.0)
            and _Close(ctl.GetAttribute("avars:sy").Get(), 3.0)
            and _Close(ctl.GetAttribute("avars:sz").Get(), 1.0),
            "the XY planar handle scales exactly two channels: %s"
-           % [ctl.GetAttribute(n).Get() for n in gizmoMath.AVAR_S])
+           % [ctl.GetAttribute(n).Get() for n in gizmoFrames.AVAR_S])
     _Drag(target, lambda: target.ApplyScale([1, 2], 0.5))
     _Check(_Close(ctl.GetAttribute("avars:sx").Get(), 3.0)
            and _Close(ctl.GetAttribute("avars:sy").Get(), 1.5)
            and _Close(ctl.GetAttribute("avars:sz").Get(), 0.5),
            "a list of axes works too: %s"
-           % [ctl.GetAttribute(n).Get() for n in gizmoMath.AVAR_S])
+           % [ctl.GetAttribute(n).Get() for n in gizmoFrames.AVAR_S])
     # Any iterable of ints, not a list of blessed classes: the
     # controller hands over whatever its handle description carries.
-    for name in gizmoMath.AVAR_S:
+    for name in gizmoFrames.AVAR_S:
         ctl.GetAttribute(name).Set(1.0)
     _Drag(target, lambda: target.ApplyScale((i for i in (0, 2)), 5.0))
     _Check(_Close(ctl.GetAttribute("avars:sx").Get(), 5.0)
            and _Close(ctl.GetAttribute("avars:sy").Get(), 1.0)
            and _Close(ctl.GetAttribute("avars:sz").Get(), 5.0),
            "a generator of axes works: %s"
-           % [ctl.GetAttribute(n).Get() for n in gizmoMath.AVAR_S])
+           % [ctl.GetAttribute(n).Get() for n in gizmoFrames.AVAR_S])
 
     class _PlaneAxes(object):
         """A sequence-like handle description, as the controller has."""
@@ -1488,16 +1491,16 @@ def TestSnapAndPlanarScale():
         def __getitem__(self, index):
             return self._axes[index]
 
-    for name in gizmoMath.AVAR_S:
+    for name in gizmoFrames.AVAR_S:
         ctl.GetAttribute(name).Set(1.0)
     _Drag(target, lambda: target.ApplyScale(_PlaneAxes(1, 2), 7.0))
     _Check(_Close(ctl.GetAttribute("avars:sx").Get(), 1.0)
            and _Close(ctl.GetAttribute("avars:sy").Get(), 7.0)
            and _Close(ctl.GetAttribute("avars:sz").Get(), 7.0),
            "a sequence-like object works: %s"
-           % [ctl.GetAttribute(n).Get() for n in gizmoMath.AVAR_S])
-    _Check(gizmoMath._ScaleAxes(2) == (2,)
-           and gizmoMath._ScaleAxes(None) == (0, 1, 2),
+           % [ctl.GetAttribute(n).Get() for n in gizmoFrames.AVAR_S])
+    _Check(gizmoTargets._ScaleAxes(2) == (2,)
+           and gizmoTargets._ScaleAxes(None) == (0, 1, 2),
            "an int is still one axis and None is still all three")
     # The snap knobs are keyword-only: positionally, the third argument
     # to ApplyTranslate would be snapAbsolute, and a mix-up would turn
@@ -1532,10 +1535,10 @@ def TestSnapAndPlanarScale():
     _Check(_Close(ctl.GetAttribute("avars:rx").Get(), 30.0)
            and _Close(ctl.GetAttribute("avars:rz").Get(), 30.0, 1e-6),
            "gimbal ring step snap: %s"
-           % [ctl.GetAttribute(n).Get() for n in gizmoMath.AVAR_R])
+           % [ctl.GetAttribute(n).Get() for n in gizmoFrames.AVAR_R])
     # Pivot mode snaps its own channels.
-    pivotTarget, reason = gizmoMath.MakeTarget(
-        stage, ctl, gizmoMath.CHANNELS_PIVOT, writer)
+    pivotTarget, reason = gizmoTargets.MakeTarget(
+        stage, ctl, gizmoTargets.CHANNELS_PIVOT, writer)
     _Check(pivotTarget is not None, reason)
     _Drag(pivotTarget, lambda: pivotTarget.ApplyTranslate(
         Gf.Vec3d(0.7, 0.0, 0.0), snapStep=0.5))
@@ -1549,8 +1552,8 @@ def TestSnapAndPlanarScale():
     # The same two knobs on the plain xform targets.
     box = UsdGeom.Xform.Define(stage, "/Asset/Box")
     api = UsdGeom.XformCommonAPI(box)
-    xTarget, reason = gizmoMath.MakeTarget(
-        stage, box.GetPrim(), gizmoMath.CHANNELS_POSE, writer)
+    xTarget, reason = gizmoTargets.MakeTarget(
+        stage, box.GetPrim(), gizmoTargets.CHANNELS_POSE, writer)
     _Check(xTarget is not None, reason)
     _Drag(xTarget, lambda: xTarget.ApplyScale((0, 2), 4.0))
     _Check(api.GetXformVectors(time)[2] == Gf.Vec3f(4, 1, 4),
@@ -1568,8 +1571,8 @@ def TestSnapAndPlanarScale():
                                                snapStep=15.0))
     _Check(_Close(api.GetXformVectors(time)[1][2], 30.0, 1e-4),
            "xform rotate step snap: %s" % (api.GetXformVectors(time)[1],))
-    xPivot, reason = gizmoMath.MakeTarget(
-        stage, box.GetPrim(), gizmoMath.CHANNELS_PIVOT, writer)
+    xPivot, reason = gizmoTargets.MakeTarget(
+        stage, box.GetPrim(), gizmoTargets.CHANNELS_PIVOT, writer)
     _Check(xPivot is not None, reason)
     _Drag(xPivot, lambda: xPivot.ApplyTranslate(
         Gf.Vec3d(0.0, 0.7, 0.0), snapStep=0.5))
@@ -1604,9 +1607,9 @@ def TestXformOpNoise():
     # usdview edits the session layer; keep the prim and its ops in
     # different layers, as they are in the app.
     stage.SetEditTarget(stage.GetSessionLayer())
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeTarget(
-        stage, prim, gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, prim, gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is not None, reason)
 
     def _TranslateDrag():
@@ -1647,8 +1650,8 @@ def TestXformOpNoise():
            "a rotate drag adds the rotate op alone: %s"
            % sorted(prim.GetAuthoredPropertyNames()))
     # The pivot op appears only when pivot mode writes it.
-    pivotTarget, reason = gizmoMath.MakeTarget(
-        stage, prim, gizmoMath.CHANNELS_PIVOT, writer)
+    pivotTarget, reason = gizmoTargets.MakeTarget(
+        stage, prim, gizmoTargets.CHANNELS_PIVOT, writer)
     _Check(pivotTarget is not None, reason)
     _Drag(pivotTarget, lambda: pivotTarget.ApplyTranslate(Gf.Vec3d(0, 1, 0)))
     _Check("xformOp:translate:pivot" in prim.GetAuthoredPropertyNames(),
@@ -1694,7 +1697,7 @@ def TestXformLocalMatrix():
     p = Gf.Vec3f(0.5, -1.0, 2.0)
     r = Gf.Vec3f(10.0, 20.0, 30.0)
     s = Gf.Vec3f(2.0, 3.0, 4.0)
-    for name in gizmoMath.ROTATION_ORDERS:
+    for name in gizmoRotation.ROTATION_ORDERS:
         order = getattr(UsdGeom.XformCommonAPI, "RotationOrder" + name)
         xform = UsdGeom.Xform.Define(stage, "/X" + name)
         api = UsdGeom.XformCommonAPI(xform.GetPrim())
@@ -1702,7 +1705,7 @@ def TestXformLocalMatrix():
         api.SetPivot(p)
         api.SetRotate(r, order)
         api.SetScale(s)
-        _Check(_MatClose(gizmoMath._XformCommonMatrix(t, p, r, s, name),
+        _Check(_MatClose(gizmoTargets._XformCommonMatrix(t, p, r, s, name),
                          xform.GetLocalTransformation(time), 1e-6),
                "%s: composed local matrix must equal USD's" % name)
     # A zero pivot is the common case and must collapse to plain TRS.
@@ -1712,7 +1715,7 @@ def TestXformLocalMatrix():
     zeroApi.SetRotate(r)
     zeroApi.SetScale(s)
     _Check(_MatClose(
-        gizmoMath._XformCommonMatrix(t, Gf.Vec3f(0, 0, 0), r, s, "XYZ"),
+        gizmoTargets._XformCommonMatrix(t, Gf.Vec3f(0, 0, 0), r, s, "XYZ"),
         zero.GetLocalTransformation(time), 1e-6), "zero pivot")
 
 
@@ -1739,9 +1742,9 @@ def TestOneNoticePerDrag():
     """
     stage, parent, child = _ChainStage()
     time = Usd.TimeCode.Default()
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeTarget(
-        stage, child, gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, child, gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is not None, reason)
     target.BeginDrag()
     counter = _NoticeCounter(stage)
@@ -1789,9 +1792,9 @@ def TestOneNoticePerDrag():
         kids.append(kid)
     cache = UsdGeom.XformCache(time)
     before = [cache.GetLocalToWorldTransform(k.GetPrim()) for k in kids]
-    xwriter = gizmoMath.Writer(xstage, time, gizmoMath.WRITE_DEFAULT)
-    xtarget, reason = gizmoMath.MakeTarget(
-        xstage, group.GetPrim(), gizmoMath.CHANNELS_POSE, xwriter)
+    xwriter = gizmoTargets.Writer(xstage, time, gizmoTargets.WRITE_DEFAULT)
+    xtarget, reason = gizmoTargets.MakeTarget(
+        xstage, group.GetPrim(), gizmoTargets.CHANNELS_POSE, xwriter)
     _Check(xtarget is not None, reason)
     xtarget.SetPreserveChildren(True)
     _Check(xtarget.preserveChildren, "Preserve Children is on")
@@ -1829,8 +1832,8 @@ def TestOneNoticePerDrag():
     # The assertion is written to say exactly that rather than to pin a magic
     # number.
     bare = UsdGeom.Xform.Define(xstage, "/Bare")
-    bareTarget, reason = gizmoMath.MakeTarget(
-        xstage, bare.GetPrim(), gizmoMath.CHANNELS_POSE, xwriter)
+    bareTarget, reason = gizmoTargets.MakeTarget(
+        xstage, bare.GetPrim(), gizmoTargets.CHANNELS_POSE, xwriter)
     _Check(bareTarget is not None, reason)
     bareTarget.BeginDrag()
     counter = _NoticeCounter(xstage)
@@ -1885,9 +1888,9 @@ def TestResetXformStack():
     kidApi.SetScale(Gf.Vec3f(1, 1, 1))
     cache = UsdGeom.XformCache(time)
     before = cache.GetLocalToWorldTransform(kid.GetPrim())
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeTarget(
-        stage, prim.GetPrim(), gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, prim.GetPrim(), gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is not None, reason)
     _Check(_MatClose(target.GizmoMatrix(),
                      cache.GetLocalToWorldTransform(prim.GetPrim())
@@ -1964,9 +1967,9 @@ def TestReferencedPrimDrag():
            "the referenced prims have no root-layer spec")
     cache = UsdGeom.XformCache(time)
     before = cache.GetLocalToWorldTransform(kid)
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeTarget(
-        stage, group, gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, group, gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is not None, reason)
     target.SetPreserveChildren(True)
     target.AttributePaths()
@@ -2006,40 +2009,40 @@ def TestNoticeFilter():
     ctl = Sdf.Path("/Asset/Rig/Controls/Parent/Child")
     root = Sdf.Path("/Asset/Rig")
     none = []
-    _Check(gizmoMath.NoticeAffectsTarget(none, none, None, None),
+    _Check(gizmoFrames.NoticeAffectsTarget(none, none, None, None),
            "no target: every notice is relevant, it may create one")
-    _Check(not gizmoMath.NoticeAffectsTarget(none, none, ctl, root),
+    _Check(not gizmoFrames.NoticeAffectsTarget(none, none, ctl, root),
            "an empty notice affects nothing")
-    _Check(gizmoMath.NoticeAffectsTarget(
+    _Check(gizmoFrames.NoticeAffectsTarget(
         none, [ctl.AppendProperty("avars:tx")], ctl, root),
            "a property of the target prim is the target moving")
-    _Check(gizmoMath.NoticeAffectsTarget(
+    _Check(gizmoFrames.NoticeAffectsTarget(
         none, [Sdf.Path("/Asset/Rig/Controls/Parent.avars:tx")], ctl, root),
            "an ancestor's avar carries the target")
-    _Check(gizmoMath.NoticeAffectsTarget(
+    _Check(gizmoFrames.NoticeAffectsTarget(
         [Sdf.Path("/Asset")], none, ctl, root),
            "the asset root is an ancestor too")
-    _Check(gizmoMath.NoticeAffectsTarget(
+    _Check(gizmoFrames.NoticeAffectsTarget(
         none, [Sdf.Path("/Asset/Rig/Solvers/Ik.rigExec:joints")], ctl, root),
            "anything under the rig root can pose a rig target")
-    _Check(not gizmoMath.NoticeAffectsTarget(
+    _Check(not gizmoFrames.NoticeAffectsTarget(
         none, [Sdf.Path("/Asset/Rig2/Ctl.avars:tx")], ctl, root),
            "another rig does not")
-    _Check(not gizmoMath.NoticeAffectsTarget(
+    _Check(not gizmoFrames.NoticeAffectsTarget(
         none, [Sdf.Path("/Asset/Geo/Mesh.points")], ctl, root),
            "and neither does an unrelated prim")
     # An xform target has no rig root: only its own ancestors count, and
     # a descendant (a compensated child) does not move the gizmo.
     box = Sdf.Path("/World/Group/Box")
-    _Check(gizmoMath.NoticeAffectsTarget(
+    _Check(gizmoFrames.NoticeAffectsTarget(
         none, [Sdf.Path("/World/Group.xformOp:translate")], box, None),
            "an xform follows its ancestors")
-    _Check(not gizmoMath.NoticeAffectsTarget(
+    _Check(not gizmoFrames.NoticeAffectsTarget(
         none, [Sdf.Path("/World/Group/Box/Kid.xformOp:translate")],
         box, None), "but not its children")
 
     stage, parent, child = _ChainStage()
-    cache = gizmoMath.SolverPosedCache()
+    cache = gizmoFrames.SolverPosedCache()
     rigRoot = stage.GetPrimAtPath(root)
     _Check(cache.For(rigRoot) == set(), "no solver in the plain chain")
     _Check(cache.For(None) == set(), "and no root answers empty")
@@ -2060,10 +2063,10 @@ def TestNoticeFilter():
     _Check(cache._byRoot == {}, "Clear drops everything (stage replaced)")
     # A rig target handed the cache reads through it, and answers the
     # rig root path the filter needs.
-    writer = gizmoMath.Writer(stage, Usd.TimeCode.Default(),
-                              gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeTarget(
-        stage, parent, gizmoMath.CHANNELS_POSE, writer, cache)
+    writer = gizmoTargets.Writer(stage, Usd.TimeCode.Default(),
+                              gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeTarget(
+        stage, parent, gizmoTargets.CHANNELS_POSE, writer, cache)
     _Check(target is not None, reason)
     _Check(target.RigRootPath() == root,
            "a rig target reports its root: %s" % target.RigRootPath())
@@ -2112,9 +2115,9 @@ def TestSolverCacheRetarget():
     stage, parent, child = _ChainStage()
     root = Sdf.Path("/Asset/Rig")
     rigRoot = stage.GetPrimAtPath(root)
-    cache = gizmoMath.SolverPosedCache()
+    cache = gizmoFrames.SolverPosedCache()
     solver = stage.DefinePrim("/Asset/Rig/Ik", "RigExecSingleChainIk")
-    rel = solver.CreateRelationship(gizmoMath.SOLVER_JOINTS_REL)
+    rel = solver.CreateRelationship(gizmoFrames.SOLVER_JOINTS_REL)
     listener = _CacheListener(stage, cache)
     try:
         rel.SetTargets([child.GetPath()])
@@ -2198,19 +2201,19 @@ def _GroupStage():
 
 
 def _GroupOrigin(stage, prim, time):
-    frames = gizmoMath.ComputeRigFrames(stage, prim, time)
+    frames = gizmoFrames.ComputeRigFrames(stage, prim, time)
     return (frames.posed * frames.assetToWorld).ExtractTranslation()
 
 
 def _GroupWorld(stage, prim, time):
-    frames = gizmoMath.ComputeRigFrames(stage, prim, time)
+    frames = gizmoFrames.ComputeRigFrames(stage, prim, time)
     return (frames.posed * frames.assetToWorld).GetOrthonormalized(False)
 
 
 def _Group(stage, prims, time, channels=None):
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    target, reason = gizmoMath.MakeGroupTarget(
-        stage, prims, channels or gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    target, reason = gizmoTargets.MakeGroupTarget(
+        stage, prims, channels or gizmoTargets.CHANNELS_POSE, writer)
     _Check(target is not None, "group refused: %s" % reason)
     return target, writer
 
@@ -2235,9 +2238,9 @@ def TestGroupPivotAndFrame():
     gizmo = group.GizmoMatrix()
     _Check(all(_Close(gizmo.ExtractTranslation()[i], centroid[i], 1e-9)
                for i in range(3)), "the gizmo sits on the pivot")
-    lead, _ = gizmoMath.MakeTarget(stage, side, gizmoMath.CHANNELS_POSE,
-                                   gizmoMath.Writer(stage, time,
-                                                    gizmoMath.WRITE_DEFAULT))
+    lead, _ = gizmoTargets.MakeTarget(stage, side, gizmoTargets.CHANNELS_POSE,
+                                   gizmoTargets.Writer(stage, time,
+                                                    gizmoTargets.WRITE_DEFAULT))
     leadRotation = lead.GizmoMatrix().GetOrthonormalized(False)
     _Check(all(_Close(gizmo[r][c], leadRotation[r][c], 1e-9)
                for r in range(3) for c in range(3)),
@@ -2306,7 +2309,7 @@ def TestGroupTranslate():
     _Check(all(_Close(_GroupOrigin(stage, root, time)[i], untouched[i], 1e-9)
                for i in range(3)), "an unselected control did not move")
     # The carried member's own channels were never written.
-    for name in gizmoMath.AVAR_T:
+    for name in gizmoFrames.AVAR_T:
         _Check(not tip.GetAttribute(name).HasAuthoredValue(),
                "the carried control authored nothing: %s" % name)
     # Every member's channels are in ONE undo list, de-duplicated.
@@ -2330,8 +2333,8 @@ def TestGroupTranslateIsNotAvailableInWorldUnits():
     group.BeginDrag()
     group.ApplyTranslate(Gf.Vec3d(0, 0, 5))
     writer.CommitToStage()
-    midValues = [mid.GetAttribute(n).Get(time) for n in gizmoMath.AVAR_T]
-    sideValues = [side.GetAttribute(n).Get(time) for n in gizmoMath.AVAR_T]
+    midValues = [mid.GetAttribute(n).Get(time) for n in gizmoFrames.AVAR_T]
+    sideValues = [side.GetAttribute(n).Get(time) for n in gizmoFrames.AVAR_T]
     _Check(max(abs(midValues[i] - sideValues[i]) for i in range(3)) > 1.0,
            "different spaces, different channel values: %s vs %s"
            % (midValues, sideValues))
@@ -2395,7 +2398,7 @@ def TestGroupRotateOnlyMemberIsReported():
     group.members[1].supportsTranslate = False
     group.BeginDrag()
     before = _GroupOrigin(stage, side, time)
-    channels = [side.GetAttribute(n).Get(time) for n in gizmoMath.AVAR_T]
+    channels = [side.GetAttribute(n).Get(time) for n in gizmoFrames.AVAR_T]
     group.ApplyRotate(Gf.Vec3d(0, 0, 1), 30.0)
     writer.CommitToStage()
     after = _GroupOrigin(stage, side, time)
@@ -2403,7 +2406,7 @@ def TestGroupRotateOnlyMemberIsReported():
            "the rotate-only member turned in place")
     _Check("cannot translate" in group.Advisory(),
            "and the status line says so: %r" % group.Advisory())
-    for name, value in zip(gizmoMath.AVAR_T, channels):
+    for name, value in zip(gizmoFrames.AVAR_T, channels):
         now = side.GetAttribute(name).Get(time)
         _Check((value is None and now is None)
                or _Close(now or 0.0, value or 0.0, 1e-12),
@@ -2429,7 +2432,7 @@ def TestGroupScale():
         _Check(all(_Close(after[i], predicted[i], 1e-9) for i in range(3)),
                "%s scaled about the pivot: %s vs %s"
                % (name, after, predicted))
-        for channel in gizmoMath.AVAR_S:
+        for channel in gizmoFrames.AVAR_S:
             _Check(_Close(prim.GetAttribute(channel).Get(time), 2.0, 1e-9),
                    "%s.%s doubled" % (name, channel))
 
@@ -2467,7 +2470,7 @@ def TestGroupSkipsWhatTheRigOverwrites():
     """
     stage, root, mid, tip, side, driven = _GroupStage()
     time = Usd.TimeCode.Default()
-    solverPosed = gizmoMath.SolverPosedPaths(
+    solverPosed = gizmoFrames.SolverPosedPaths(
         stage.GetPrimAtPath("/Asset/Rig"))
     _Check(driven.GetPath() in solverPosed,
            "the stage really does overwrite it: %s" % solverPosed)
@@ -2488,13 +2491,13 @@ def TestGroupSkipsWhatTheRigOverwrites():
     after = _GroupOrigin(stage, driven, time)
     _Check(all(_Close(after[i], before[i], 1e-9) for i in range(3)),
            "the refused control did not move")
-    for name in gizmoMath.AVAR_T + gizmoMath.AVAR_R:
+    for name in gizmoFrames.AVAR_T + gizmoFrames.AVAR_R:
         _Check(not driven.GetAttribute(name).HasAuthoredValue(),
                "nothing was authored onto %s.%s" % (driven.GetName(), name))
     # A selection of nothing BUT refusals still answers with the reason.
-    refused, reason = gizmoMath.MakeGroupTarget(
-        stage, [driven], gizmoMath.CHANNELS_POSE,
-        gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT))
+    refused, reason = gizmoTargets.MakeGroupTarget(
+        stage, [driven], gizmoTargets.CHANNELS_POSE,
+        gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT))
     _Check(refused is None and "overwriting mover" in reason,
            "an all-refused selection reports the lead's reason: %r" % reason)
 
@@ -2520,7 +2523,7 @@ def TestGroupCarriesOnPoseProviders():
     """
     stage, root, mid, tip, side, _ = _GroupStage()
     time = Usd.TimeCode.Default()
-    providers = gizmoMath.PoseProviderPaths(tip, time)
+    providers = gizmoFrames.PoseProviderPaths(tip, time)
     _Check(mid.GetPath() in providers and root.GetPath() in providers,
            "the namespace chain carries the tip: %s" % providers)
     _Check(Sdf.Path("/Asset") in providers,
@@ -2530,7 +2533,7 @@ def TestGroupCarriesOnPoseProviders():
     # has to follow it or it would hand a carried control its own delta.
     side.GetAttribute("parent:space").AddConnection(
         mid.GetAttribute("parent:space").GetPath())
-    providers = gizmoMath.PoseProviderPaths(side, time)
+    providers = gizmoFrames.PoseProviderPaths(side, time)
     _Check(mid.GetPath() in providers,
            "a connected parent:space is followed: %s" % providers)
 
@@ -2575,7 +2578,7 @@ def TestGroupPivotModes():
 
     # -- the default: about the centre, and the centre does not move.
     _stage, prims, before, _bw, after, pivot = _GroupRotateRun(
-        gizmoMath.GROUP_PIVOT_CENTER)
+        gizmoTargets.GROUP_PIVOT_CENTER)
     _Check(all(_Close(pivot[i], _Centroid3(before)[i], 1e-9)
                for i in range(3)),
            "the default pivot IS the centroid: %s vs %s"
@@ -2592,7 +2595,7 @@ def TestGroupPivotModes():
 
     # -- lead: the last-selected control is the one that stays put.
     _stage, prims, before, _bw, after, pivot = _GroupRotateRun(
-        gizmoMath.GROUP_PIVOT_LEAD)
+        gizmoTargets.GROUP_PIVOT_LEAD)
     _Check(all(_Close(pivot[i], before[2][i], 1e-9) for i in range(3)),
            "the lead pivot is the LAST selected control's origin")
     _Check((after[2] - before[2]).GetLength() < 1e-9,
@@ -2603,7 +2606,7 @@ def TestGroupPivotModes():
 
     # -- individual origins: everyone turns, no DRIVER moves.
     _stage, prims, before, _bw, after, _pivot = _GroupRotateRun(
-        gizmoMath.GROUP_PIVOT_INDIVIDUAL)
+        gizmoTargets.GROUP_PIVOT_INDIVIDUAL)
     _Check((after[0] - before[0]).GetLength() < 1e-9
            and (after[2] - before[2]).GetLength() < 1e-9,
            "each driver turned about its own origin and stayed there")
@@ -2639,7 +2642,7 @@ def TestGroupIndividualMoveAlongOwnAxes():
         after = [Gf.Vec3d(_GroupOrigin(stage, p, time)) for p in prims]
         return world, before, after, leadX.GetNormalized() * distance
 
-    world, before, after, delta = run(gizmoMath.GROUP_PIVOT_INDIVIDUAL)
+    world, before, after, delta = run(gizmoTargets.GROUP_PIVOT_INDIVIDUAL)
     for i, name in enumerate(("Mid", "Side")):
         ownX = Gf.Vec3d(world[i][0][0], world[i][0][1],
                         world[i][0][2]).GetNormalized()
@@ -2650,7 +2653,7 @@ def TestGroupIndividualMoveAlongOwnAxes():
     _Check(((after[0] - before[0]) - delta).GetLength() > 0.5,
            "and Mid did NOT just take the lead's world delta")
 
-    world, before, after, delta = run(gizmoMath.GROUP_PIVOT_CENTER)
+    world, before, after, delta = run(gizmoTargets.GROUP_PIVOT_CENTER)
     for i, name in enumerate(("Mid", "Side")):
         _Check(((after[i] - before[i]) - delta).GetLength() < 1e-6,
                "Centre moves %s by the one world delta: %s vs %s"
@@ -2663,7 +2666,7 @@ def TestGroupPivotModeFallsBackToTheCentre():
     time = Usd.TimeCode.Default()
     group, _writer = _Group(stage, [mid, side], time)
     group.SetPivotMode("a mode from a future version")
-    _Check(group.pivotMode == gizmoMath.GROUP_PIVOT_CENTER,
+    _Check(group.pivotMode == gizmoTargets.GROUP_PIVOT_CENTER,
            "an unknown pivot mode is the centre: %r" % group.pivotMode)
 
 
@@ -2683,7 +2686,7 @@ def TestGroupRotateTurnsEveryoneWhateverThePivot():
     ring CURLS the finger instead of swinging it rigidly.
     """
     time = Usd.TimeCode.Default()
-    for mode in (gizmoMath.GROUP_PIVOT_CENTER, gizmoMath.GROUP_PIVOT_LEAD):
+    for mode in (gizmoTargets.GROUP_PIVOT_CENTER, gizmoTargets.GROUP_PIVOT_LEAD):
         stage, prims, _b, beforeWorld, _a, _p = _GroupRotateRun(mode)
         for prim, start in zip(prims, beforeWorld):
             turn = (start.GetInverse()
@@ -2692,7 +2695,7 @@ def TestGroupRotateTurnsEveryoneWhateverThePivot():
                    "%s turned %.6f degrees in %s mode"
                    % (prim.GetName(), turn.GetAngle(), mode))
     stage, prims, _b, beforeWorld, _a, _p = _GroupRotateRun(
-        gizmoMath.GROUP_PIVOT_INDIVIDUAL)
+        gizmoTargets.GROUP_PIVOT_INDIVIDUAL)
     expected = {"Mid": 30.0, "Tip": 60.0, "Side": 30.0}
     for prim, start in zip(prims, beforeWorld):
         turn = (start.GetInverse()
@@ -2761,7 +2764,7 @@ def TestGroupRemainderSolve():
         return stage, prims, before, origins, pivot, wrote
 
     # -- rigid: one member writes, all three land -------------------
-    for mode in (gizmoMath.GROUP_PIVOT_CENTER, gizmoMath.GROUP_PIVOT_LEAD):
+    for mode in (gizmoTargets.GROUP_PIVOT_CENTER, gizmoTargets.GROUP_PIVOT_LEAD):
         stage, prims, before, origins, pivot, wrote = Run(mode)
         time = Usd.TimeCode.Default()
         _Check(tuple(sorted(str(p) for p in wrote))
@@ -2784,7 +2787,7 @@ def TestGroupRemainderSolve():
 
     # -- individual: every member writes ----------------------------
     stage, prims, before, origins, pivot, wrote = Run(
-        gizmoMath.GROUP_PIVOT_INDIVIDUAL)
+        gizmoTargets.GROUP_PIVOT_INDIVIDUAL)
     time = Usd.TimeCode.Default()
     _Check(len(wrote) == 3,
            "Individual Origins reaches every selected control, nested or "
@@ -2931,11 +2934,11 @@ def TestGroupOnBiped():
         return stage
 
     def Origin(stage, prim):
-        frames = gizmoMath.ComputeRigFrames(stage, prim, time)
+        frames = gizmoFrames.ComputeRigFrames(stage, prim, time)
         return (frames.posed * frames.assetToWorld).ExtractTranslation()
 
     def World(stage, prim):
-        frames = gizmoMath.ComputeRigFrames(stage, prim, time)
+        frames = gizmoFrames.ComputeRigFrames(stage, prim, time)
         return (frames.posed
                 * frames.assetToWorld).GetOrthonormalized(False)
 
@@ -2946,9 +2949,9 @@ def TestGroupOnBiped():
     before = [Origin(stage, p) for p in selected]
     beforeWitness = [Origin(stage, stage.GetPrimAtPath(p))
                      for p in witnesses]
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    group, reason = gizmoMath.MakeGroupTarget(
-        stage, selected, gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    group, reason = gizmoTargets.MakeGroupTarget(
+        stage, selected, gizmoTargets.CHANNELS_POSE, writer)
     _Check(group is not None and group.label == "4 controls", reason)
     group.BeginDrag()
     # Only the topmost of the FK chain drives; the other two ride on it.
@@ -2977,9 +2980,9 @@ def TestGroupOnBiped():
                 for p in (shoulder, elbow, wrist, spine)]
     before = [Origin(stage, p) for p in selected]
     beforeWorld = [World(stage, p) for p in selected]
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    group, _reason = gizmoMath.MakeGroupTarget(
-        stage, selected, gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    group, _reason = gizmoTargets.MakeGroupTarget(
+        stage, selected, gizmoTargets.CHANNELS_POSE, writer)
     group.BeginDrag()
     pivot = Gf.Vec3d(group.Pivot())
     centroid = (Gf.Vec3d(before[0]) + Gf.Vec3d(before[1])
@@ -3006,9 +3009,9 @@ def TestGroupOnBiped():
     selected = [stage.GetPrimAtPath(p)
                 for p in (shoulder, fingerHelper, spine)]
     before = [Origin(stage, p) for p in selected]
-    writer = gizmoMath.Writer(stage, time, gizmoMath.WRITE_DEFAULT)
-    group, _reason = gizmoMath.MakeGroupTarget(
-        stage, selected, gizmoMath.CHANNELS_POSE, writer)
+    writer = gizmoTargets.Writer(stage, time, gizmoTargets.WRITE_DEFAULT)
+    group, _reason = gizmoTargets.MakeGroupTarget(
+        stage, selected, gizmoTargets.CHANNELS_POSE, writer)
     _Check([m.prim.GetName() for m in group.members]
            == ["L_UpArm", "M_BodyGimbal"],
            "the parent-constrained follow helper is not a member: %s"
@@ -3023,7 +3026,7 @@ def TestGroupOnBiped():
     session = stage.GetSessionLayer()
     _Check(not any(session.GetAttributeAtPath(
         selected[1].GetPath().AppendProperty(n))
-        for n in gizmoMath.AVAR_T + gizmoMath.AVAR_R),
+        for n in gizmoFrames.AVAR_T + gizmoFrames.AVAR_R),
         "and nothing was authored onto it")
 
 def TestSpaceSwitchTargetsAreClaimed():
@@ -3085,7 +3088,7 @@ def TestSpaceSwitchTargetsAreClaimed():
     _Check(len(targets) >= 13,
            "the biped has its space switches: %d" % len(targets))
 
-    posed = gizmoMath.SolverPosedPaths(rigRoot)
+    posed = gizmoFrames.SolverPosedPaths(rigRoot)
     missing = [str(t) for t in targets if t not in posed]
     _Check(not missing,
            "SolverPosedPaths claims every space-switch target; missing %s"
@@ -3093,7 +3096,7 @@ def TestSpaceSwitchTargetsAreClaimed():
 
     rig = rigexec.Rig(stage, "/Biped/Rig")
     rig.cpu_reference = True
-    writer = gizmoMath.Writer(stage, 0, gizmoMath.WRITE_DEFAULT)
+    writer = gizmoTargets.Writer(stage, 0, gizmoTargets.WRITE_DEFAULT)
 
     def Set(spec, value):
         prim = stage.GetPrimAtPath(spec.split(".")[0])
@@ -3122,8 +3125,8 @@ def TestSpaceSwitchTargetsAreClaimed():
     # The keyless reader, which is the one SetPublishedControlFrameReader
     # installs without a session (see sessionRegistry): this test runs
     # outside usdview and has no session to file one under.
-    previous = gizmoMath._keylessControlFrameReader
-    gizmoMath.SetPublishedControlFrameReader(Reader)
+    previous = gizmoFrames._keylessControlFrameReader
+    gizmoFrames.SetPublishedControlFrameReader(Reader)
     try:
         for index in (0.0, 1.0):
             for spec in set(targets.values()):
@@ -3152,7 +3155,7 @@ def TestSpaceSwitchTargetsAreClaimed():
                 want = live.get(str(target))
                 if want is None:
                     continue
-                frames = gizmoMath.ComputeRigFrames(
+                frames = gizmoFrames.ComputeRigFrames(
                     stage, stage.GetPrimAtPath(target), 0, posed)
                 gap = (Gf.Vec3d(want.ExtractTranslation())
                        - Gf.Vec3d(frames.posed.ExtractTranslation())
@@ -3175,8 +3178,8 @@ def TestSpaceSwitchTargetsAreClaimed():
             refused = []
             for target in targets:
                 prim = stage.GetPrimAtPath(target)
-                made, reason = gizmoMath.MakeTarget(
-                    stage, prim, gizmoMath.CHANNELS_POSE, writer)
+                made, reason = gizmoTargets.MakeTarget(
+                    stage, prim, gizmoTargets.CHANNELS_POSE, writer)
                 if made is None:
                     refused.append("%s (%s)" % (target.name, reason))
             _Check(not refused,
@@ -3184,7 +3187,7 @@ def TestSpaceSwitchTargetsAreClaimed():
                    "manipulator: %s"
                    % (index, len(refused), "; ".join(refused[:4])))
     finally:
-        gizmoMath.SetPublishedControlFrameReader(previous)
+        gizmoFrames.SetPublishedControlFrameReader(previous)
 
 
 def TestSplitChannelSpaces():
@@ -3195,7 +3198,7 @@ def TestSplitChannelSpaces():
     translation = stage.DefinePrim('/Rig/Translation', 'RigExecControl')
     control.GetRelationship('rigExec:channelSpaces').SetTargets([rotation.GetPath(), translation.GetPath()])
     control.GetAttribute('posed:space').SetConnections(['/Rig/Compute.outputs:matrix'])
-    for name in gizmoMath.AVAR_T + gizmoMath.AVAR_R:
+    for name in gizmoFrames.AVAR_T + gizmoFrames.AVAR_R:
         control.GetAttribute(name).Set(0.0)
     control.GetAttribute('avars:sx').Set(1.0)
     control.GetAttribute('avars:sy').Set(1.0)
@@ -3203,22 +3206,22 @@ def TestSplitChannelSpaces():
     spaces = {control.GetPath(): Gf.Matrix4d(1),
               rotation.GetPath(): _Rot(Gf.Vec3d(0,0,1), 35),
               translation.GetPath(): Gf.Matrix4d(1).SetScale(Gf.Vec3d(2,3,4))}
-    old = gizmoMath._keylessControlFrameReader
-    gizmoMath.SetPublishedControlFrameReader(lambda st, path, time: spaces.get(path) if st == stage else None)
+    old = gizmoFrames._keylessControlFrameReader
+    gizmoFrames.SetPublishedControlFrameReader(lambda st, path, time: spaces.get(path) if st == stage else None)
     try:
-        writer = gizmoMath.Writer(stage, Usd.TimeCode.Default(), gizmoMath.WRITE_DEFAULT)
-        target, reason = gizmoMath.MakeTarget(stage, control, gizmoMath.CHANNELS_POSE, writer)
+        writer = gizmoTargets.Writer(stage, Usd.TimeCode.Default(), gizmoTargets.WRITE_DEFAULT)
+        target, reason = gizmoTargets.MakeTarget(stage, control, gizmoTargets.CHANNELS_POSE, writer)
         _Check(target is not None, reason)
         target.BeginDrag()
         target.ApplyTranslate(Gf.Vec3d(2,6,12))
         writer.CommitToStage()
-        for name, expected in zip(gizmoMath.AVAR_T, (1,2,3)):
+        for name, expected in zip(gizmoFrames.AVAR_T, (1,2,3)):
             _Check(_Close(control.GetAttribute(name).Get(), expected), 'translation used rotation basis')
         target.BeginDrag()
         target.ApplyRotate(Gf.Vec3d(1,0,0), 15)
         writer.CommitToStage()
-        angles = [control.GetAttribute(name).Get() for name in gizmoMath.AVAR_R]
-        actual = gizmoMath.RotationFromEuler('XYZ', *angles) * spaces[rotation.GetPath()]
+        angles = [control.GetAttribute(name).Get() for name in gizmoFrames.AVAR_R]
+        actual = gizmoRotation.RotationFromEuler('XYZ', *angles) * spaces[rotation.GetPath()]
         expected = spaces[rotation.GetPath()] * _Rot(Gf.Vec3d(1,0,0), 15)
         _Check(_MatClose(actual, expected), 'rotation used translation basis')
         control.GetAttribute('rigExec:translationEnabled').Set(False)
@@ -3227,10 +3230,10 @@ def TestSplitChannelSpaces():
         # Malformed / missing publication must never authorize editing an
         # arbitrary connected frame, nor fall back to an identity basis.
         del spaces[translation.GetPath()]
-        refused, reason = gizmoMath.MakeTarget(stage, control, gizmoMath.CHANNELS_POSE, writer)
+        refused, reason = gizmoTargets.MakeTarget(stage, control, gizmoTargets.CHANNELS_POSE, writer)
         _Check(refused is None and bool(reason), 'missing published basis accepted')
     finally:
-        gizmoMath.SetPublishedControlFrameReader(old)
+        gizmoFrames.SetPublishedControlFrameReader(old)
 
 
 def main():

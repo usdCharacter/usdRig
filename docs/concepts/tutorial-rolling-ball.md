@@ -284,7 +284,4 @@ If Tab does nothing, click inside Noodles and try again.
 
 For more detail, see [Control](../nodes/control.md),
 [Matrix Mover](../nodes/matrix_mover.md), and
-[Float Math Mover](../nodes/float_math_mover.md). The separate
-[Godot and baked rigs tutorial](tutorial-godot-baked-rig.md) uses a more
-complex ball rig with joints and independent rotation controls for changing
-travel direction; its finished source is a different example from this lesson.
+[Float Math Mover](../nodes/float_math_mover.md).

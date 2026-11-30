@@ -322,7 +322,8 @@ def _TestGroupSelection(d, controller, stage, session, frame):
     all three about their centroid and Individual leaves every one of
     them exactly where it was.
     """
-    import gizmoMath
+    import gizmoFrames
+    import gizmoTargets
     import gizmoSettings
     import gizmoUI
 
@@ -331,7 +332,7 @@ def _TestGroupSelection(d, controller, stage, session, frame):
         # transform is composed by the evaluator from the avars above
         # it, and the USD xform cache knows nothing about that. _World
         # above is for the plain xform cases.
-        frames = gizmoMath.ComputeRigFrames(
+        frames = gizmoFrames.ComputeRigFrames(
             stage, stage.GetPrimAtPath(path), frame)
         return frames.posed * frames.assetToWorld
 
@@ -345,7 +346,7 @@ def _TestGroupSelection(d, controller, stage, session, frame):
 
     def Authored(path):
         return [session.GetAttributeAtPath(Sdf.Path(path + "." + n))
-                is not None for n in gizmoMath.AVAR_R]
+                is not None for n in gizmoFrames.AVAR_R]
 
     def Centroid(points):
         return (points[0] + points[1] + points[2]) / 3.0
@@ -372,7 +373,7 @@ def _TestGroupSelection(d, controller, stage, session, frame):
 
     # -- a real ring drag, in each pivot mode --------------------------
     results = {}
-    for mode in gizmoMath.GROUP_PIVOT_MODES:
+    for mode in gizmoTargets.GROUP_PIVOT_MODES:
         d.SelectMany(GROUP)
         controller.SetTool(gizmoUI.TOOL_ROTATE)
         controller.SetGroupPivot(mode)
@@ -411,16 +412,16 @@ def _TestGroupSelection(d, controller, stage, session, frame):
                    "%s: one Undo put %s back" % (mode, path))
 
     # -- and the modes differ in the way they are supposed to ----------
-    before, after, _turns = results[gizmoMath.GROUP_PIVOT_CENTER]
+    before, after, _turns = results[gizmoTargets.GROUP_PIVOT_CENTER]
     drift = Centroid(after) - Centroid(before)
     _Check(drift.GetLength() < 1e-6,
            "Centre: the centroid does not move (%s)" % (drift,))
     _Check(max((a - b).GetLength() for a, b in zip(after, before)) > 1e-3,
            "Centre: but the controls orbit it")
-    before, after, _turns = results[gizmoMath.GROUP_PIVOT_INDIVIDUAL]
+    before, after, _turns = results[gizmoTargets.GROUP_PIVOT_INDIVIDUAL]
     _Check(max((a - b).GetLength() for a, b in zip(after, before)) < 1e-6,
            "Individual Origins: nobody moves; each turns in place")
-    before, after, _turns = results[gizmoMath.GROUP_PIVOT_LEAD]
+    before, after, _turns = results[gizmoTargets.GROUP_PIVOT_LEAD]
     _Check((after[-1] - before[-1]).GetLength() < 1e-6,
            "Last Selected: the lead stays put")
     _Check((after[0] - before[0]).GetLength() > 1e-3,
@@ -444,7 +445,7 @@ def _TestGroupSelection(d, controller, stage, session, frame):
     d.Pump()
     _Check((Origin(SOLVED_JOINT) - jointBefore).GetLength() < 1e-9,
            "the refused prim did not move")
-    for name in gizmoMath.AVAR_R + gizmoMath.AVAR_T:
+    for name in gizmoFrames.AVAR_R + gizmoFrames.AVAR_T:
         _Check(session.GetAttributeAtPath(
             Sdf.Path(SOLVED_JOINT + "." + name)) is None,
             "and nothing was authored onto its %s" % name)
@@ -454,7 +455,7 @@ def _TestGroupSelection(d, controller, stage, session, frame):
     # -- the toolbar button is the same setting, and cycles ------------
     bar = controller.toolbar
     controller.SetTool(gizmoUI.TOOL_ROTATE)
-    controller.SetGroupPivot(gizmoMath.GROUP_PIVOT_CENTER)
+    controller.SetGroupPivot(gizmoTargets.GROUP_PIVOT_CENTER)
     d.Pump()
     _Check(bar._groupAction.isEnabled(),
            "Rotate offers a group pivot")
@@ -462,15 +463,15 @@ def _TestGroupSelection(d, controller, stage, session, frame):
            "the default is not highlighted")
     bar._groupAction.trigger()
     d.Pump()
-    _Check(controller.GroupPivot() == gizmoMath.GROUP_PIVOT_LEAD
+    _Check(controller.GroupPivot() == gizmoTargets.GROUP_PIVOT_LEAD
            and bar._groupAction.isChecked(),
            "one click cycles to %r" % controller.GroupPivot())
-    _Check(controller.Target().pivotMode == gizmoMath.GROUP_PIVOT_LEAD,
+    _Check(controller.Target().pivotMode == gizmoTargets.GROUP_PIVOT_LEAD,
            "and reaches the live target")
     bar._groupAction.trigger()
     bar._groupAction.trigger()
     d.Pump()
-    _Check(controller.GroupPivot() == gizmoMath.GROUP_PIVOT_CENTER,
+    _Check(controller.GroupPivot() == gizmoTargets.GROUP_PIVOT_CENTER,
            "three clicks wrap: %r" % controller.GroupPivot())
     # Bare P is the hover picker's: it toggles that (and back again,
     # leaving the user's saved layout as it was), not the pivot.
@@ -490,12 +491,12 @@ def _TestGroupSelection(d, controller, stage, session, frame):
             settings.remove(pickerHoverUI._SETTINGS_KEY)
         else:
             settings.setValue(pickerHoverUI._SETTINGS_KEY, saved)
-    _Check(controller.GroupPivot() == gizmoMath.GROUP_PIVOT_CENTER,
+    _Check(controller.GroupPivot() == gizmoTargets.GROUP_PIVOT_CENTER,
            "bare P leaves the pivot alone: %r" % controller.GroupPivot())
     d.Key(d.QtCore.Qt.Key_P, d.QtCore.Qt.ShiftModifier)
-    _Check(controller.GroupPivot() == gizmoMath.GROUP_PIVOT_LEAD,
+    _Check(controller.GroupPivot() == gizmoTargets.GROUP_PIVOT_LEAD,
            "Shift+P is the keyboard twin: %r" % controller.GroupPivot())
-    controller.SetGroupPivot(gizmoMath.GROUP_PIVOT_CENTER)
+    controller.SetGroupPivot(gizmoTargets.GROUP_PIVOT_CENTER)
     controller.SetTool(gizmoUI.TOOL_TRANSLATE)
     d.Pump()
     # Move offers Centre and Individual Origins (each control along its own
@@ -505,12 +506,12 @@ def _TestGroupSelection(d, controller, stage, session, frame):
            "Move offers a group pivot: centre or individual origins")
     bar._groupAction.trigger()
     d.Pump()
-    _Check(controller.GroupPivot() == gizmoMath.GROUP_PIVOT_INDIVIDUAL,
+    _Check(controller.GroupPivot() == gizmoTargets.GROUP_PIVOT_INDIVIDUAL,
            "Move cycles from the centre to individual origins: %r"
            % controller.GroupPivot())
     bar._groupAction.trigger()
     d.Pump()
-    _Check(controller.GroupPivot() == gizmoMath.GROUP_PIVOT_CENTER,
+    _Check(controller.GroupPivot() == gizmoTargets.GROUP_PIVOT_CENTER,
            "and back to the centre, skipping Last Selected: %r"
            % controller.GroupPivot())
 
@@ -567,7 +568,8 @@ def _TestPreviewThenCommit(d, controller, stage, session, frame):
     writes -- which is the difference between authoring an unfinished gesture
     hundreds of times and authoring the result of it once.
     """
-    import gizmoMath
+    import gizmoFrames
+    import gizmoTargets
     import gizmoUI
 
     prim = d.Select(CONTROL)
@@ -605,7 +607,7 @@ def _TestPreviewThenCommit(d, controller, stage, session, frame):
            % (before, tx.Get(frame)))
     # The value IS real everywhere the artist can see it: the preview channel
     # holds it, and the manipulator is drawn from it.
-    pending = gizmoMath.PreviewValues()
+    pending = gizmoFrames.PreviewValues()
     _Check(specPath in pending,
            "the dragged channel is in the preview: %s"
            % sorted(str(p) for p in pending))
@@ -622,7 +624,7 @@ def _TestPreviewThenCommit(d, controller, stage, session, frame):
            "the release authored the channel into the edit target layer")
     _Check(abs(tx.Get(frame) - before) > 1e-6,
            "and the value moved: %s -> %s" % (before, tx.Get(frame)))
-    _Check(gizmoMath.PreviewValues() == {},
+    _Check(gizmoFrames.PreviewValues() == {},
            "the preview is over; the stage is the authority again")
     _Check(controller.undoStack.CanUndo(),
            "the whole drag is one undo entry")
@@ -636,7 +638,7 @@ def _TestPreviewThenCommit(d, controller, stage, session, frame):
                buttons=d.QtCore.Qt.LeftButton)
     d.Key(d.QtCore.Qt.Key_Escape)
     _Check(not controller.IsDragging(), "Escape ended the drag")
-    _Check(gizmoMath.PreviewValues() == {},
+    _Check(gizmoFrames.PreviewValues() == {},
            "an aborted drag stops previewing")
     _Check(abs(tx.Get(frame) - after) < 1e-9,
            "and leaves the committed value exactly as it was: %s vs %s"
@@ -650,7 +652,8 @@ def _TestPreviewThenCommit(d, controller, stage, session, frame):
 
 
 def testUsdviewInputFunction(appController):
-    import gizmoMath
+    import gizmoFrames
+    import gizmoTargets
     import gizmoSettings
     import gizmoUI
 
@@ -790,9 +793,9 @@ def testUsdviewInputFunction(appController):
     positions = controller.HandleScreenPositions()
     _Check("center" in positions, "the move manipulator has a centre handle")
     c = positions["center"][0]
-    beforeT = _Values(prim, gizmoMath.AVAR_T, frame)
+    beforeT = _Values(prim, gizmoFrames.AVAR_T, frame)
     d.Drag(c, (c[0] + 30, c[1] - 30))
-    afterT = _Values(prim, gizmoMath.AVAR_T, frame)
+    afterT = _Values(prim, gizmoFrames.AVAR_T, frame)
     _Check(len(_Changed(beforeT, afterT)) >= 2,
            "the centre drag moved the control in the camera plane, which "
            "is oblique to every axis, so at least two avars change: "
@@ -801,7 +804,7 @@ def testUsdviewInputFunction(appController):
     d.Pump()
 
     # --- 3. Default mode writes the default and warns --------------------
-    controller.SetWriteMode(gizmoMath.WRITE_DEFAULT)
+    controller.SetWriteMode(gizmoTargets.WRITE_DEFAULT)
     d.Pump()
     d.DragAxis("x")
     spec = session.GetAttributeAtPath(Sdf.Path(CONTROL + ".avars:tx"))
@@ -813,16 +816,16 @@ def testUsdviewInputFunction(appController):
            "%r" % controller.Status())
     controller.Undo()
     d.Pump()
-    controller.SetWriteMode(gizmoMath.WRITE_ANIMATION)
+    controller.SetWriteMode(gizmoTargets.WRITE_ANIMATION)
     d.Pump()
 
     # --- 4. Rotate and scale ---------------------------------------------
     controller.SetTool(gizmoUI.TOOL_ROTATE)
     d.Pump()
     _Check(controller.Target() is not None, controller.Reason())
-    rBefore = _Values(prim, gizmoMath.AVAR_R, frame)
+    rBefore = _Values(prim, gizmoFrames.AVAR_R, frame)
     d.DragRing("z")
-    rAfter = _Values(prim, gizmoMath.AVAR_R, frame)
+    rAfter = _Values(prim, gizmoFrames.AVAR_R, frame)
     _Check(_Changed(rBefore, rAfter),
            "the ring drag changed a rotation avar: %s -> %s"
            % (rBefore, rAfter))
@@ -838,7 +841,7 @@ def testUsdviewInputFunction(appController):
     d.Pump()
 
     # --- 5. Pivot mode edits rest:*, never avars -------------------------
-    controller.SetChannels(gizmoMath.CHANNELS_PIVOT)
+    controller.SetChannels(gizmoTargets.CHANNELS_PIVOT)
     controller.SetTool(gizmoUI.TOOL_TRANSLATE)
     d.Pump()
     _Check(controller.Target() is not None, controller.Reason())
@@ -869,7 +872,7 @@ def testUsdviewInputFunction(appController):
     _Check(session.GetAttributeAtPath(Sdf.Path(CONTROL + ".rest:tx"))
            is None, "the undo removed the rest:tx spec the pivot drag "
            "created, the same way it does for an avar")
-    controller.SetChannels(gizmoMath.CHANNELS_POSE)
+    controller.SetChannels(gizmoTargets.CHANNELS_POSE)
     d.Pump()
 
     # --- 6. A plain Xform edits its xformOps ------------------------------
@@ -902,8 +905,8 @@ def testUsdviewInputFunction(appController):
     # --- 6b. manipulator parity: planar handle, middle-drag, step snap, view
     #         ring, gimbal, free rotate, scale ratio, hotkeys ------------
     prim = d.Select(CONTROL)
-    controller.SetChannels(gizmoMath.CHANNELS_POSE)
-    controller.SetWriteMode(gizmoMath.WRITE_ANIMATION)
+    controller.SetChannels(gizmoTargets.CHANNELS_POSE)
+    controller.SetWriteMode(gizmoTargets.WRITE_ANIMATION)
     controller.SetTool(gizmoUI.TOOL_TRANSLATE)
     d.Pump()
     positions = controller.HandleScreenPositions()
@@ -914,9 +917,9 @@ def testUsdviewInputFunction(appController):
     _Check(len(corners) == 4, "a planar handle reports its four corners")
     cx = sum(p[0] for p in corners) / 4.0
     cy = sum(p[1] for p in corners) / 4.0
-    beforeT = _Values(prim, gizmoMath.AVAR_T, frame)
+    beforeT = _Values(prim, gizmoFrames.AVAR_T, frame)
     d.Drag((cx, cy), (cx + 25, cy - 25))
-    afterT = _Values(prim, gizmoMath.AVAR_T, frame)
+    afterT = _Values(prim, gizmoFrames.AVAR_T, frame)
     changed = _Changed(beforeT, afterT)
     _Check(changed and 2 not in changed,
            "the XY planar drag moved the control in X and Y only: %s -> %s"
@@ -934,7 +937,7 @@ def testUsdviewInputFunction(appController):
            % d.HandleAt(mid))
     d.Drag(mid, (mid[0] + 25, mid[1] - 25),
            button=d.QtCore.Qt.MiddleButton)
-    movedT = _Values(prim, gizmoMath.AVAR_T, frame)
+    movedT = _Values(prim, gizmoFrames.AVAR_T, frame)
     movedBy = _Changed(afterT, movedT)
     _Check(movedBy and 2 not in movedBy,
            "the middle drag repeated the XY handle away from it: %s -> %s"
@@ -953,9 +956,9 @@ def testUsdviewInputFunction(appController):
     a, b = d.AxisPoints("x")
     grab = _Lerp(a, b, 0.5)
     away = (grab[0] + 40, grab[1] - 30)
-    beforeT = _Values(prim, gizmoMath.AVAR_T, frame)
+    beforeT = _Values(prim, gizmoFrames.AVAR_T, frame)
     d.Drag(grab, away)
-    plainMoved = _Changed(beforeT, _Values(prim, gizmoMath.AVAR_T, frame))
+    plainMoved = _Changed(beforeT, _Values(prim, gizmoFrames.AVAR_T, frame))
     _Check(plainMoved == [0],
            "without Ctrl the same drag moves along X only: %s" % plainMoved)
     controller.Undo()
@@ -967,11 +970,11 @@ def testUsdviewInputFunction(appController):
                buttons=d.QtCore.Qt.LeftButton,
                modifiers=d.QtCore.Qt.ControlModifier)
     d.Release(away)
-    ctrlMoved = _Changed(beforeT, _Values(prim, gizmoMath.AVAR_T, frame))
+    ctrlMoved = _Changed(beforeT, _Values(prim, gizmoFrames.AVAR_T, frame))
     _Check(ctrlMoved and 0 not in ctrlMoved,
            "Ctrl + the X arrow moves in the YZ plane instead: X is "
            "unchanged and Y or Z moved, got %s (%s -> %s)"
-           % (ctrlMoved, beforeT, _Values(prim, gizmoMath.AVAR_T, frame)))
+           % (ctrlMoved, beforeT, _Values(prim, gizmoFrames.AVAR_T, frame)))
     controller.Undo()
     d.Pump()
 
@@ -1016,7 +1019,7 @@ def testUsdviewInputFunction(appController):
     _Check({"x", "y", "z", "view", "free"} <= set(positions),
            "the rotate manipulator has the conventional three rings, the view ring "
            "and the free-rotate ball: %s" % sorted(positions))
-    rBefore = _Values(prim, gizmoMath.AVAR_R, frame)
+    rBefore = _Values(prim, gizmoFrames.AVAR_R, frame)
     ring = positions["view"]
     d.Press(ring[0])
     _Check(controller.IsDragging(), "the view ring started a drag")
@@ -1029,7 +1032,7 @@ def testUsdviewInputFunction(appController):
            "the status shows the rotation amount while dragging: %r"
            % controller.Status())
     d.Release(ring[len(ring) // 4])
-    _Check(_Changed(rBefore, _Values(prim, gizmoMath.AVAR_R, frame)),
+    _Check(_Changed(rBefore, _Values(prim, gizmoFrames.AVAR_R, frame)),
            "the view ring rotated the control")
     controller.Undo()
     d.Pump()
@@ -1037,9 +1040,9 @@ def testUsdviewInputFunction(appController):
     controller.settings.For(gizmoUI.TOOL_ROTATE).orientation = \
         gizmoSettings.ORIENT_GIMBAL
     d.Pump()
-    rBefore = _Values(prim, gizmoMath.AVAR_R, frame)
+    rBefore = _Values(prim, gizmoFrames.AVAR_R, frame)
     d.DragRing("z", 6)
-    rAfter = _Values(prim, gizmoMath.AVAR_R, frame)
+    rAfter = _Values(prim, gizmoFrames.AVAR_R, frame)
     _Check(_Changed(rBefore, rAfter) == [2],
            "the gimbal Z ring changes avars:rz alone: %s -> %s"
            % (rBefore, rAfter))
@@ -1048,10 +1051,10 @@ def testUsdviewInputFunction(appController):
         gizmoSettings.ORIENT_OBJECT
     d.Pump()
 
-    rBefore = _Values(prim, gizmoMath.AVAR_R, frame)
+    rBefore = _Values(prim, gizmoFrames.AVAR_R, frame)
     freeStart = d.FreeRotatePoint()
     d.Drag(freeStart, (freeStart[0] + 40, freeStart[1] + 12))
-    _Check(_Changed(rBefore, _Values(prim, gizmoMath.AVAR_R, frame)),
+    _Check(_Changed(rBefore, _Values(prim, gizmoFrames.AVAR_R, frame)),
            "free rotate (the virtual trackball) rotated the control")
     controller.Undo()
     d.Pump()
@@ -1085,10 +1088,10 @@ def testUsdviewInputFunction(appController):
     d.Key(d.QtCore.Qt.Key_R)
     _Check(controller.Tool() == gizmoUI.TOOL_SCALE, "R selects Scale")
     d.Key(d.QtCore.Qt.Key_D)
-    _Check(controller.Channels() == gizmoMath.CHANNELS_PIVOT,
+    _Check(controller.Channels() == gizmoTargets.CHANNELS_PIVOT,
            "D toggles Edit Pivot on")
     d.Key(d.QtCore.Qt.Key_D)
-    _Check(controller.Channels() == gizmoMath.CHANNELS_POSE,
+    _Check(controller.Channels() == gizmoTargets.CHANNELS_POSE,
            "D toggles Edit Pivot off")
     size = controller.settings.manipulatorSize
     d.Key(d.QtCore.Qt.Key_Plus)
@@ -1116,18 +1119,19 @@ def testUsdviewInputFunction(appController):
     # drag in progress authors nothing (see _TestPreviewThenCommit), so the
     # value the artist is looking at lives in the preview channel until they
     # let go. The stage value moving here would mean the preview had leaked.
-    import gizmoMath
+    import gizmoFrames
+    import gizmoTargets
     _Check(controller.IsDragging(), "the drag is live")
-    _Check(Sdf.Path(CONTROL + ".avars:tx") in gizmoMath.PreviewValues(),
+    _Check(Sdf.Path(CONTROL + ".avars:tx") in gizmoFrames.PreviewValues(),
            "and has moved, in the preview: %s"
-           % sorted(str(p) for p in gizmoMath.PreviewValues()))
+           % sorted(str(p) for p in gizmoFrames.PreviewValues()))
     _Check(abs(tx.Get(frame) - v0) < 1e-12,
            "with the stage still holding the committed value")
     d.Key(d.QtCore.Qt.Key_Escape)
     _Check(not controller.IsDragging(), "Escape ended the drag")
     _Check(abs(tx.Get(frame) - v0) < 1e-9,
            "Escape left avars:tx at %s: %s" % (v0, tx.Get(frame)))
-    _Check(gizmoMath.PreviewValues() == {},
+    _Check(gizmoFrames.PreviewValues() == {},
            "and stopped previewing")
     _Check(not controller.undoStack.CanUndo(),
            "an aborted drag pushed nothing onto the undo stack")

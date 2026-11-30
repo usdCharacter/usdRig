@@ -3,7 +3,7 @@ import ctypes
 import math
 from pxr import Gf, UsdGeom
 from pxr.Usdviewq.qt import QtCore, QtWidgets
-import gizmoMath
+import gizmoFrames
 import gizmoScreen
 import gizmoUI
 
@@ -176,7 +176,7 @@ class WeightViewportController(QtCore.QObject):
         return self.Begin(event)
 
     def Begin(self, event):
-        from volumeWeightUI import PLACED_WEIGHT_TYPE_NAMES
+        from volumeWeightModel import PLACED_WEIGHT_TYPE_NAMES
         pos = event.position() if hasattr(event, "position") else event.pos()
         ratio = float(self.view.devicePixelRatioF())
         inside, frustum = self.view.computePickFrustum(pos.x()*ratio, pos.y()*ratio)
@@ -192,10 +192,10 @@ class WeightViewportController(QtCore.QObject):
         if not prim or prim.GetTypeName() not in PLACED_WEIGHT_TYPE_NAMES:
             return False
         time = self.api.dataModel.currentFrame
-        frame = gizmoMath._ReadPublishedControlFrame(self.api.stage, prim.GetPath(), time)
+        frame = gizmoFrames._ReadPublishedControlFrame(self.api.stage, prim.GetPath(), time)
         if frame is None:
             return False
-        root = gizmoMath.FindRigRoot(prim).GetParent()
+        root = gizmoFrames.FindRigRoot(prim).GetParent()
         asset = UsdGeom.XformCache(time).GetLocalToWorldTransform(root)
         world = frame * asset
         local = world.GetInverse().Transform(Gf.Vec3d(hit.hitPoint))

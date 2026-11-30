@@ -12,6 +12,7 @@ from collections import OrderedDict
 
 from pxr import Gf, Sdf, Tf, UsdGeom
 
+import gizmoFrames
 from gizmoFrames import (
     AVAR_ORDER, AVAR_R, AVAR_RSPIN, AVAR_S, AVAR_T, AvarsMatrix,
     ComputeRigFrames, FindRigRoot, IsRigXformable, NormalizeAvarScale,
@@ -1231,16 +1232,8 @@ RIG_TARGET_TYPE_NAMES = ("RigExecControl", "RigExecJoint")
 
 
 def _IsRigTargetType(prim):
-    for name in RIG_TARGET_TYPE_NAMES:
-        schemaType = Tf.Type.FindByName(name)
-        if schemaType.isUnknown:
-            # No schema plugin registered: fall back to the type name,
-            # matching IsRigXformable's own fallback.
-            if prim.GetTypeName() == name:
-                return True
-        elif prim.IsA(schemaType):
-            return True
-    return False
+    return any(prim.IsA(gizmoFrames.SchemaType(name))
+               for name in RIG_TARGET_TYPE_NAMES)
 
 
 def MakeTarget(stage, prim, channels, writer, solverPosed=None,
@@ -1521,7 +1514,7 @@ class GroupTarget(Target):
 
         The cache is built FRESH here every time and kept by nobody: the
         frames it holds are composed from the preview values of one
-        sample (gizmoMath._previewValues), and reusing it across samples
+        sample (gizmoFrames._previewValues), and reusing it across samples
         would redraw the manipulator on the previous sample's pose.
         """
         cache = {} if frameCache is None else frameCache
@@ -1768,7 +1761,7 @@ class GroupTarget(Target):
     def ApplyRotate(self, worldAxis, degrees, *, snapStep=None):
         """
         Turn the selection by the same world rotation, about whatever
-        the group pivot mode says (gizmoMath.GROUP_PIVOT_*).
+        the group pivot mode says (gizmoTargets.GROUP_PIVOT_*).
 
         Centre and Last Selected are RIGID motions of the whole
         selection about one point, so every member's intended motion is

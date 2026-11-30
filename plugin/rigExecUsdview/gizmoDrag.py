@@ -1,30 +1,3 @@
-#
-# RigExec usdview gizmo: what one drag MEANS.
-#
-# Qt-free, and split out of gizmoUI.py for exactly that reason. The rules
-# in here are the manipulation half of design spec 8.2-8.4 -- Ctrl+axis
-# moves in the perpendicular plane, a ring keeps counting past 180, the
-# ball is a trackball composed from the drag base, a gimbal ring is one
-# Euler channel, planar scale is two axes, J snaps the step and X snaps
-# the grid -- and every one of them is a rule a reviewer should be able
-# to check without launching usdview. gizmoUI.py is now only the Qt shell
-# that turns mouse events into ApplyDrag() calls.
-#
-# The layering below this file is unchanged: gizmoScreen answers "what
-# did the mouse mean in screen space", gizmoMath's Target answers "what
-# does that world delta do to the channels". This module is the join,
-# and it holds no state of its own beyond the DragState it is handed.
-#
-# RELATIVE snapping is the target's job, not this module's. # steps are steps of the CHANNEL values -- a move lands tx on a whole
-# number, a scale lands sx on one -- and only the target knows those
-# values and the frame they live in. So J and the Step Snap option
-# travel as the `snapStep` keyword on Apply*, and nothing here rounds
-# a world delta for them. The WORLD snaps (X grid, point, edge
-# and surface: snapping design 4.2-4.4) are decided here instead, as
-# plain world deltas through gizmoSnap. The exceptions are
-# _DisplayAngle below, which is a readout, not a decision, and the
-# Rotate absolute grid, which re-bases one Euler channel here.
-#
 import math
 
 from pxr import Gf
@@ -101,11 +74,6 @@ class DragState(object):
         self.lastPickPoint = None
         self.rigWritten = frozenset()
         self.rigWrittenByTarget = frozenset()
-        # The Euler base for Rotate's absolute grid: RotationState()
-        # reads LIVE from the stage (gizmoMath.py:850-855), so only the
-        # press-time read is the pre-drag value; mid-drag would return
-        # what the drag already wrote. getattr because not every double
-        # carries it.
         self.rotationBase = None
         try:
             _read = getattr(target, "RotationState", None)
@@ -150,7 +118,7 @@ def _DisplayAngle(angle, step):
     The target does the snapping now and returns nothing, but the
     overlay still has to draw a wedge that ends where the object ended.
     gizmoScreen.SnapRelative rounds halves away from zero, which is the
-    rule gizmoMath._SnapValue documents and uses, so the two agree.
+    rule gizmoTargets._SnapValue documents and uses, so the two agree.
     """
     return gizmoScreen.SnapRelative(angle, step) if step else angle
 
@@ -514,14 +482,6 @@ def _Rotate(state, settings, holdSnap, snapMode):
         downgraded = True
     if mode == gizmoSettings.SNAP_GRID:
         if state.gimbal and handle.kind == "ring":
-            # Rotate's grid is degrees on the dragged gimbal channel
-            # (snapping design 1.8, 4.3): the LANDED channel lands on a
-            # multiple of stepSize, so the delta is recomputed from the
-            # press-time base: rotationBase is read once at the press
-            # because RotationState() is live (gizmoMath.py:850-855).
-            # state.angle is set from the
-            # absolute result, not _DisplayAngle, or the wedge and the
-            # deg readout disagree with what was written.
             angle = RingAngle(state)
             base = None
             try:

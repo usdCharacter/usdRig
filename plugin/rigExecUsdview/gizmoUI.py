@@ -13,7 +13,9 @@ try:
     import gizmoModel
     import gizmoWidgets
     import gizmoMarquee
-    import gizmoMath
+    import gizmoFrames
+    import gizmoRotation
+    import gizmoTargets
     import gizmoScreen
     import gizmoSettings
     import gizmoSnap
@@ -29,7 +31,9 @@ except ImportError:                    # loader that did not add our dir
     import gizmoModel
     import gizmoWidgets
     import gizmoMarquee
-    import gizmoMath
+    import gizmoFrames
+    import gizmoRotation
+    import gizmoTargets
     import gizmoScreen
     import gizmoSettings
     import gizmoSnap
@@ -75,23 +79,6 @@ class GizmoController(QtCore.QObject):
             previewRepublish=partial(gizmoPreview.Republish, session=api),
             documentEdit=lambda: editorExtension.DocumentEdit(api))
 
-    def _GestureField(name):
-        # Compatibility for hosts that seed drag state on a bare controller.
-        def get(self):
-            return getattr(self._gesture, name)
-
-        def set(self, value):
-            if not hasattr(self, "_gesture"):
-                self._gesture = self._MakeGestureModel()
-            setattr(self._gesture, name, value)
-
-        return property(get, set)
-
-    _drag = _GestureField("drag")
-    _releasedEdit = _GestureField("releasedEdit")
-    _committing = _GestureField("committing")
-    del _GestureField
-
     def __init__(self, usdviewApi, undoStack, parent=None,
                  openGraphEditor=None, installFilters=True):
         super(GizmoController, self).__init__(parent)
@@ -110,8 +97,8 @@ class GizmoController(QtCore.QObject):
         self.settings = gizmoSettings.GizmoSettings()
 
         self._tool = TOOL_SELECT
-        self._channels = gizmoMath.CHANNELS_POSE
-        self._writeMode = gizmoMath.WRITE_ANIMATION
+        self._channels = gizmoTargets.CHANNELS_POSE
+        self._writeMode = gizmoTargets.WRITE_ANIMATION
         self._target = None
         self._reason = "no stage"
         # The selection the current target was built from, lead last, so
@@ -151,7 +138,7 @@ class GizmoController(QtCore.QObject):
         self._rebuilding = False
         self._panel = None
         self._noticeKey = None
-        self._solverPosed = gizmoMath.SolverPosedCache()
+        self._solverPosed = gizmoFrames.SolverPosedCache()
         self._rubber = None
         self._frame = usdviewApi.frame
 
@@ -410,7 +397,7 @@ class GizmoController(QtCore.QObject):
             gizmoSettings.NextToggleOrientation(self.Orientation()))
 
     def GroupPivot(self):
-        """The ACTIVE TOOL's group pivot token (gizmoMath.GROUP_PIVOT_*)."""
+        """The ACTIVE TOOL's group pivot token (gizmoTargets.GROUP_PIVOT_*)."""
         return self.settings.For(self._tool).groupPivot
 
     def SetGroupPivot(self, mode):
@@ -483,7 +470,7 @@ class GizmoController(QtCore.QObject):
         return self._handles
 
     def IsDragging(self):
-        return self._drag is not None
+        return self._gesture.drag is not None
 
     def SelectedHandleName(self):
         return self._selected
@@ -493,7 +480,7 @@ class GizmoController(QtCore.QObject):
 
     def DragAngle(self):
         """Degrees swept so far by a rotate drag; 0 when not rotating."""
-        return self._drag.angle if self._drag is not None else 0.0
+        return self._gesture.drag.angle if self._gesture.drag is not None else 0.0
 
     def IsVisible(self):
         return self._visible
@@ -553,15 +540,8 @@ class GizmoController(QtCore.QObject):
         """Abort a drag and drop a pending marquee."""
         if self.IsDragging():
             self._AbortDrag()
-        gesture = getattr(self, "_gesture", None)
-        if gesture is not None:
-            if gesture.marqueeAt is not None:
-                gesture.ClearMarquee()
-                self._HideBand()
-        elif self._marqueeAt is not None:
-            # Keep the unbound delegation hook usable by legacy hosts.
-            self._marqueeAt = self._marqueeBand = None
-            self._marqueeWas = ()
+        if self._gesture.marqueeAt is not None:
+            self._gesture.ClearMarquee()
             self._HideBand()
 
     def ClearHolds(self):
@@ -588,7 +568,7 @@ class GizmoController(QtCore.QObject):
     # -- target and handles ---------------------------------------------
 
     def _Writer(self):
-        return gizmoMath.Writer(self.usdviewApi.stage, self._frame,
+        return gizmoTargets.Writer(self.usdviewApi.stage, self._frame,
                                 self._writeMode)
 
     def _FocusPrim(self):
@@ -617,7 +597,7 @@ class GizmoController(QtCore.QObject):
         """
         Everything the gizmo will manipulate, LEAD LAST.
 
-        Lead last because that is what gizmoMath.MakeGroupTarget takes,
+        Lead last because that is what gizmoTargets.MakeGroupTarget takes,
         and because the LAST-picked control is what orients the group
         frame and answers to the Last Selected pivot -- the editor
         convention.
@@ -676,7 +656,7 @@ class GizmoController(QtCore.QObject):
         rebuild the handles and the status line.
 
         One selected prim gives the single target it always did; several
-        give a gizmoMath.GroupTarget over all of them, pivoted on their
+        give a gizmoTargets.GroupTarget over all of them, pivoted on their
         centroid and oriented like the lead. The two paths are kept
         apart deliberately -- a single selection must not start paying
         for a group -- and they meet again at the Target interface, so
@@ -705,7 +685,7 @@ class GizmoController(QtCore.QObject):
             # values to Hydra in a single UpdatePreview per mouse sample
             # (gizmoPreview.Push takes writer.Pending()) and author them
             # in a single change block on release.
-            self._target, self._reason = gizmoMath.MakeGroupTarget(
+            self._target, self._reason = gizmoTargets.MakeGroupTarget(
                 stage, prims, self._channels, self._Writer(),
                 self._solverPosed)
         else:
@@ -714,7 +694,7 @@ class GizmoController(QtCore.QObject):
                 stage, prim, self._frame, self._writeMode)
             self._reason = ""
             if self._target is None:
-                self._target, self._reason = gizmoMath.MakeTarget(
+                self._target, self._reason = gizmoTargets.MakeTarget(
                     stage, prim, self._channels, self._Writer(),
                     self._solverPosed)
         self._targetPaths = tuple(p.GetPath() for p in prims)
@@ -753,7 +733,7 @@ class GizmoController(QtCore.QObject):
     def _PrimeGroupPivot(self):
         """
         Tell a group target what to turn about (Tool Settings > Group
-        Pivot; gizmoMath.GROUP_PIVOT_*).
+        Pivot; gizmoTargets.GROUP_PIVOT_*).
 
         Set here rather than read inside the maths so the answer cannot
         change under a live drag: BeginDrag() captures the pivot once,
@@ -785,7 +765,7 @@ class GizmoController(QtCore.QObject):
             if state is not None:
                 order, angles = state
                 return (target.ObjectFrame(),
-                        gizmoMath.GimbalAxes(order, angles[0], angles[1],
+                        gizmoRotation.GimbalAxes(order, angles[0], angles[1],
                                              angles[2],
                                              target.GimbalFrame()))
             choice = gizmoSettings.ORIENT_OBJECT
@@ -917,7 +897,7 @@ class GizmoController(QtCore.QObject):
         or None. Drawn from the PRESS-TIME handle, which is the ring the
         cursor is actually on -- see _Drag.
         """
-        drag = self._drag
+        drag = self._gesture.drag
         if drag is None or drag.tool != TOOL_ROTATE:
             return None
         if drag.handle.kind not in ("ring", "view"):
@@ -936,8 +916,8 @@ class GizmoController(QtCore.QObject):
         published through Handles(): the Select tool asserts
         HandleScreenPositions() == {}.
         """
-        if self._drag is not None:
-            return self._drag.snap
+        if self._gesture.drag is not None:
+            return self._gesture.drag.snap
         return self._hoverSnap
 
     def SnapMarker(self):
@@ -1000,13 +980,13 @@ class GizmoController(QtCore.QObject):
         pixel from SnapMarker, not the pick-time one it carries.
         """
         start = None
-        if self._drag is not None and self._drag.handle is not None:
+        if self._gesture.drag is not None and self._gesture.drag.handle is not None:
             # The press-time handle's centre is frozen (gizmoDrag.py:
             # 63-68) while _RebuildHandles reprojects the live pivot
             # every Translate move, so read the LIVE handle -- the
             # same lookup the hover branch below already does.
-            live = self._Handle(self._drag.handle.name) \
-                or self._drag.handle
+            live = self._Handle(self._gesture.drag.handle.name) \
+                or self._gesture.drag.handle
             start = getattr(live, "center", None)
         elif self._hover is not None:
             handle = self._Handle(self._hover)
@@ -1094,7 +1074,7 @@ class GizmoController(QtCore.QObject):
         dragged gimbal channel ("grid: 15 deg"), never the Move
         world-grid wording.
         """
-        drag = self._drag
+        drag = self._gesture.drag
         if drag is not None:
             mode, reason = self._gesture.snapMode, self._gesture.snapReason
             detail = getattr(drag, "snapReason", "") or ""
@@ -1145,9 +1125,9 @@ class GizmoController(QtCore.QObject):
         if not self._ToolSupported(target):
             return "%s is unavailable for %s (%s)" % (
                 verb, target.label, target.kind)
-        if self._drag is not None and self._drag.tool == TOOL_ROTATE:
+        if self._gesture.drag is not None and self._gesture.drag.tool == TOOL_ROTATE:
             return "%s %s  %.1f deg%s" % (verb, target.label,
-                                          self._drag.angle,
+                                          self._gesture.drag.angle,
                                           self._SnapClause())
         # The target's writer decides: a path curve's unkeyed points take
         # their default whatever the toolbar says.
@@ -1155,9 +1135,9 @@ class GizmoController(QtCore.QObject):
                             self._writeMode)
         text = "%s %s%s  [%s / %s]%s" % (
             verb, target.label, self._GroupPivotClause(target),
-            "Pivot" if self._channels == gizmoMath.CHANNELS_PIVOT
+            "Pivot" if self._channels == gizmoTargets.CHANNELS_PIVOT
             else "Pose",
-            "Default" if writeMode == gizmoMath.WRITE_DEFAULT
+            "Default" if writeMode == gizmoTargets.WRITE_DEFAULT
             else "Animation",
             self._SnapClause())
         skipped = self.SkippedChildren()
@@ -1187,7 +1167,7 @@ class GizmoController(QtCore.QObject):
         NON-default is exactly the thing an artist forgets they set.
         """
         mode = getattr(target, "pivotMode", None)
-        if mode is None or mode == gizmoMath.GROUP_PIVOT_CENTER:
+        if mode is None or mode == gizmoTargets.GROUP_PIVOT_CENTER:
             return ""
         if not gizmoSettings.GroupPivotChoices(self._tool):
             return ""
@@ -1220,14 +1200,14 @@ class GizmoController(QtCore.QObject):
         # overwrites from its own base, and the release would push over
         # the redo branch -- the earlier edit lost from history with its
         # effect half applied.
-        if self._drag is not None or not self.undoStack.Undo():
+        if self._gesture.drag is not None or not self.undoStack.Undo():
             return False
         self._AfterUndoRedo()
         return True
 
     def Redo(self):
         self.FlushReleasedEdit()
-        if self._drag is not None or not self.undoStack.Redo():
+        if self._gesture.drag is not None or not self.undoStack.Redo():
             return False
         self._AfterUndoRedo()
         return True
@@ -1238,7 +1218,7 @@ class GizmoController(QtCore.QObject):
 
         The Avar Editor previews a slider drag through the same Hydra
         channel a drag here uses, and puts the same values in
-        gizmoMath's preview map, but nothing on the stage changes, so the
+        gizmoFrames' preview map, but nothing on the stage changes, so the
         stage-notice refresh never fires. The panel calls this per sample
         instead. The cheap per-sample refresh is used for the target the
         slider is moving (its parent frames cannot change); anything else
@@ -1246,7 +1226,7 @@ class GizmoController(QtCore.QObject):
         in flight, which already refreshes on every mouse move.
         """
         self.FlushReleasedEdit()
-        if self._drag is not None:
+        if self._gesture.drag is not None:
             return
         if self._target is None:
             # Nothing to redraw here, but the viewport still has to repaint:
@@ -1427,7 +1407,7 @@ class GizmoController(QtCore.QObject):
         # Inside a drag the target is already being refreshed by the
         # drag itself, and re-resolving it here would throw away the
         # base values every Apply* is computed from.
-        if self._drag is not None:
+        if self._gesture.drag is not None:
             return
         # Both kinds: a new or cleared joints relationship resyncs, but
         # RE-targeting an existing one is info-only (SolverPosedCache).
@@ -1444,7 +1424,7 @@ class GizmoController(QtCore.QObject):
             return
         # Any member answers for the group: they share a rig root, and a
         # notice that moved one of them moved the pivot.
-        if not any(gizmoMath.NoticeAffectsTarget(
+        if not any(gizmoFrames.NoticeAffectsTarget(
                 resynced, changed, path, target.RigRootPath())
                 for path in self._TargetPrimPaths(target)):
             return
@@ -1582,8 +1562,8 @@ class GizmoController(QtCore.QObject):
         return False
 
     def _OnMove(self, event):
-        if self._drag is not None:
-            self._drag.ctrl = bool(
+        if self._gesture.drag is not None:
+            self._gesture.drag.ctrl = bool(
                 event.modifiers() & QtCore.Qt.ControlModifier)
             self._UpdateDrag(self._Position(event))
             return True
@@ -1626,7 +1606,7 @@ class GizmoController(QtCore.QObject):
         re-picks instead of redrawing a stale marker. toolbar.Sync()
         only when the candidate actually changed.
         """
-        if self._drag is not None:
+        if self._gesture.drag is not None:
             return
         mode = self.SnapMode()
         if mode in (gizmoSettings.SNAP_OFF, gizmoSettings.SNAP_GRID) \
@@ -1661,7 +1641,7 @@ class GizmoController(QtCore.QObject):
             self.toolbar.Sync()
 
     def _OnRelease(self, event):
-        if self._drag is None:
+        if self._gesture.drag is None:
             if self._gesture.marqueeAt is not None \
                     and event.button() == QtCore.Qt.LeftButton:
                 self._EndMarquee()
@@ -2003,7 +1983,7 @@ class GizmoController(QtCore.QObject):
             # Auto-repeat only: the block above took the real one,
             # and _ReleaseHold ignores repeats anyway.
             return False
-        if self._drag is not None and key in self._DRAG_KEYS:
+        if self._gesture.drag is not None and key in self._DRAG_KEYS:
             return self._Claim(event, self._Act(kind, key, self._DragKey))
         if event.modifiers() & (QtCore.Qt.ControlModifier
                                 | QtCore.Qt.AltModifier
@@ -2117,9 +2097,9 @@ class GizmoController(QtCore.QObject):
             return self.CycleGroupPivot()
         if key in self._PIVOT_KEYS:
             self.SetChannels(
-                gizmoMath.CHANNELS_POSE
-                if self._channels == gizmoMath.CHANNELS_PIVOT
-                else gizmoMath.CHANNELS_PIVOT)
+                gizmoTargets.CHANNELS_POSE
+                if self._channels == gizmoTargets.CHANNELS_PIVOT
+                else gizmoTargets.CHANNELS_PIVOT)
             return True
         if key in (QtCore.Qt.Key_C, QtCore.Qt.Key_V):
             # usdview binds both -- C is Auto Compute Clipping
@@ -2151,17 +2131,17 @@ class GizmoController(QtCore.QObject):
         if key == QtCore.Qt.Key_J and self._holdSnap:
             self._holdSnap = False
             self._ReapplyDrag()
-            return self._drag is not None
+            return self._gesture.drag is not None
         if key == QtCore.Qt.Key_X and self._holdGrid:
             self._holdGrid = False
             self._ReapplyDrag()
-            return self._drag is not None
+            return self._gesture.drag is not None
         if key == QtCore.Qt.Key_C and self._holdEdge:
             self._holdEdge = False
             self._ReapplyDrag()
             self._RefreshHoverSnap()
             self.toolbar.Sync()
-            return self._drag is not None
+            return self._gesture.drag is not None
         if key == QtCore.Qt.Key_B and self._holdPreserve:
             self._holdPreserve = False
             self._PrimePreserveChildren()
@@ -2171,13 +2151,13 @@ class GizmoController(QtCore.QObject):
             self._ReapplyDrag()
             self._RefreshHoverSnap()
             self.toolbar.Sync()
-            return self._drag is not None
+            return self._gesture.drag is not None
         return False
 
     def _ReapplyDrag(self):
         """Re-run the live drag so a held modifier takes effect at once."""
-        if self._drag is not None:
-            self._UpdateDrag(self._drag.current)
+        if self._gesture.drag is not None:
+            self._UpdateDrag(self._gesture.drag.current)
 
     # -- snap pick and resolver -----------------------------------------
 
@@ -2369,8 +2349,8 @@ class GizmoController(QtCore.QObject):
         under the target's rig root, but only when that root is not
         None -- xform targets have none, and Sdf.Path.HasPrefix(None)
         raises, so this guards the way
-        gizmoMath.NoticeAffectsTarget already does
-        (gizmoMath.py:342); RigExec-typed prims (the guides
+        gizmoFrames.NoticeAffectsTarget already does
+       ; RigExec-typed prims (the guides
         showGuides=False cannot drop -- controls keep purpose
         "default"); rig-deformed prims for Point/Edge, and
         own-rig-deformed ones for Surface. WHY a miss happened lands
@@ -2378,14 +2358,14 @@ class GizmoController(QtCore.QObject):
         clause.
         """
         stage = self.usdviewApi.stage
-        if self._drag is not None:
-            target = self._drag.target
-            rigWritten = self._drag.rigWritten
-            rigWrittenByTarget = self._drag.rigWrittenByTarget
-            allWritten = self._drag.allRigWritten
-            allByTarget = self._drag.allRigWrittenByTarget
-            camera = self._drag.camera
-            viewport = self._drag.viewport
+        if self._gesture.drag is not None:
+            target = self._gesture.drag.target
+            rigWritten = self._gesture.drag.rigWritten
+            rigWrittenByTarget = self._gesture.drag.rigWrittenByTarget
+            allWritten = self._gesture.drag.allRigWritten
+            allByTarget = self._gesture.drag.allRigWrittenByTarget
+            camera = self._gesture.drag.camera
+            viewport = self._gesture.drag.viewport
             noteSink = "_lastSnapNote"
         else:
             target = self._target
@@ -2476,7 +2456,7 @@ class GizmoController(QtCore.QObject):
 
         XformCache, not ComputeRigFrames: the latter composes frames
         from rest/avars only and drops the prim's own xformOps, and it
-        takes a path SET, not the cache (gizmoMath.py:445, 465).
+        takes a path SET, not the cache.
         Rig-deformed prims never reach here -- the resolver rejects
         them first, since their authored array is not what Hydra
         draws.
@@ -2789,8 +2769,8 @@ class GizmoController(QtCore.QObject):
         time = self._frame
         halves = []
         for prim in prims:
-            posed = self._solverPosed.For(gizmoMath.FindRigRoot(prim))
-            half = gizmoMath.PresentedBy(stage, prim.GetPath(), time, posed)
+            posed = self._solverPosed.For(gizmoFrames.FindRigRoot(prim))
+            half = gizmoFrames.PresentedBy(stage, prim.GetPath(), time, posed)
             if half is not None and half not in halves:
                 halves.append(half)
         if not halves:

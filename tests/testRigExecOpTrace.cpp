@@ -18,13 +18,13 @@
 //     calibration keeps it, the step timing table reports it on its own
 //     line, and a clear zeroes exactly the steps a run stamped.
 // argv[1] = path to the examples directory.
-#include "rigExec/bakedProgram.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/bakedSchedule.h"
-#include "rigExec/bakedTrace.h"
-#include "rigExec/parallel.h"
-#include "rigExec/rigEvaluator.h"
-#include "rigExec/valueAddress.h"
+#include "rigExec/api/bakedProgram.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/bakedSchedule.h"
+#include "rigExec/internal/bakedTrace.h"
+#include "rigExec/internal/parallel.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/valueAddress.h"
 
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/getenv.h"
@@ -39,6 +39,7 @@
 #include "pxr/usd/usd/stage.h"
 
 #include "rigExecOpTrace.h"
+#include "rigExecFrameRead.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -50,6 +51,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -695,8 +697,9 @@ TestInvalidTargetStillExecutesUnrelatedOperations(
     given.executedOpCount = callerExecutedOpCount;
     CHECK(!program->Run(UsdTimeCode(1024.0), &given));
     CHECK(program->GetLastBail() == RigExecBakedBail::StageFrames);
-    CHECK(!given.valid && given.jointMatricesFinal.empty());
-    CHECK(given.providerXforms.empty() && given.providerBaseXforms.empty());
+    CHECK(!given.valid && ReadFrame(given).jointMatricesFinal.empty());
+    CHECK(ReadFrame(given).providerXforms.empty() &&
+          ReadFrame(given).providerBaseXforms.empty());
     const auto trace = program->GetLastOpTrace();
     CHECK(!trace.empty());
     CHECK(std::any_of(trace.begin(), trace.end(),
@@ -833,9 +836,9 @@ TestTheHelpersReadTheTrace()
     trace[0].label = "Solve /A";
     trace[1].step = 2;
     trace[1].seq = 2;
-    trace[1].kind = "RevisionFuse";
+    trace[1].kind = "OpChainTail";
     trace[1].domain = "geometry";
-    trace[1].label = "RevisionFuse /B";
+    trace[1].label = "OpChainTail /B";
     trace[2].step = 7;
     trace[2].seq = 3;
     trace[2].kind = "Solve";

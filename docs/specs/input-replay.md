@@ -152,7 +152,7 @@ refused. Original native replay validates those boundaries without running
 current comparison code. These boundaries establish native caller chronology;
 they do not claim an original frozen/runtime numerical judge.
 
-The SkinTopology harness's direct successful program runs have an explicit
+The `testRigExecSkinTopology` suite's direct successful program runs have an explicit
 adapter (`tests/rigExecInputActionsAdapters.h`): the actual run is followed by
 a real owning native Evaluate with the same authored inputs, options and time;
 exact publication bytes must agree. Original replay independently judges that

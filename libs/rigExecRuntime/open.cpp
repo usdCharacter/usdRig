@@ -12,7 +12,6 @@
 // reads the environment.
 // Cross-references that do not close are Open errors naming the table.
 #include "rigExecRuntime/runtime.h"
-#include "rigExecRuntime/moverCatalog.h"
 
 #include "rigExecRuntime/store.h"
 #include "rigExecRuntime/spaces.h"
@@ -153,42 +152,7 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
         }
     }
 
-    // Plugin movers: one playback state per entry, keyed by the revision
-    // it names; every op-16 revision has its entry.
     const RigExecWireDomainGeometry &geometry = *file.geometry;
-    for (const RigExecWireExternalMover &entry : file.externalMovers) {
-        const auto &chains = geometry.chains;
-        if (size_t(entry.chain) >= chains.size() ||
-            size_t(entry.revision) >= chains[entry.chain].revisions.size() ||
-            chains[entry.chain].revisions[entry.revision].op !=
-                uint8_t(RigExecWireExternalRevisionOp)) {
-            return fail("an external mover entry names no plugin revision");
-        }
-        RrProgram::ExternalRevision state;
-        state.type = program.TextOrEmpty(entry.type);
-        if (state.type.empty()) {
-            return fail("an external mover names no type");
-        }
-        if (!program.externalIndex
-                 .emplace(std::make_pair(entry.chain, entry.revision),
-                          program.externals.size())
-                 .second) {
-            return fail("an external mover entry is duplicated");
-        }
-        program.externals.push_back(std::move(state));
-    }
-    for (size_t c = 0; c < geometry.chains.size(); ++c) {
-        const auto &revisions = geometry.chains[c].revisions;
-        for (size_t r = 0; r < revisions.size(); ++r) {
-            if (revisions[r].op == uint8_t(RigExecWireExternalRevisionOp) &&
-                !program.externalIndex.count(
-                    std::make_pair(uint32_t(c), uint32_t(r)))) {
-                return fail("a plugin revision carries no external mover "
-                            "entry");
-            }
-        }
-    }
-
     const size_t slots = file.slotMeta->paths.size();
     const size_t clusters = file.clustering->clusters.size();
     const size_t revisions = geometry.revisionIndex.size();
@@ -453,8 +417,7 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     // Retained producer lookup metadata must match the admitted program.
     const RigExecWireCones &cones = *file.cones;
     const size_t words = (clusters + 63) / 64;
-    if (cones.always->words.size() != words ||
-        cones.poseClusters->words.size() != words ||
+    if (cones.poseClusters->words.size() != words ||
         cones.avarCluster.size() != slots ||
         cones.chainBaseClusters.size() != geometry.chains.size() ||
         cones.revisionClusters.size() != revisions ||
@@ -469,7 +432,9 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
         std::all_of(cones.avarCluster.begin(), cones.avarCluster.end(),
                     clusterInRange) &&
         std::all_of(cones.revisionStaticCluster.begin(),
-                    cones.revisionStaticCluster.end(), clusterInRange);
+                    cones.revisionStaticCluster.end(), [&](int32_t cluster) {
+                        return cluster == -1 || clusterInRange(cluster);
+                    });
     for (const std::vector<fb::RigExecWireIntList> *lists :
          {&cones.chainBaseClusters, &cones.revisionClusters}) {
         for (const fb::RigExecWireIntList &list : *lists) {
@@ -490,36 +455,62 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
         const auto &step = file.steps[i];
         if (step.isHead)
             continue;
-        if (step.kind == RigExecWireStepKind::ComposeSubtree) {
-            const auto &group = poses.composeGroups[size_t(step.object)];
-            for (int slot = group.begin; slot < group.end; ++slot)
-                program.avarReaderSteps[size_t(slot)].push_back(int32_t(i));
-        }
+        const bool compose = step.kind == RigExecWireStepKind::OpNode &&
+                             step.object >= 0 &&
+                             RrReadsComposeLookup(file, size_t(step.object));
         for (const auto &read : step.reads) {
-            if (step.kind == RigExecWireStepKind::ComposeSubtree &&
-                read.domain() == RigExecWireSlotDomain::Avars) {
+            if (compose && read.domain() == RigExecWireSlotDomain::Avars) {
                 for (uint32_t slot = read.begin() / 11;
                      slot < (uint64_t(read.end()) + 10) / 11 && slot < slots;
                      ++slot)
-                    if (int(slot) <
-                            poses.composeGroups[size_t(step.object)].begin ||
-                        int(slot) >=
-                            poses.composeGroups[size_t(step.object)].end)
-                        program.avarReaderSteps[slot].push_back(int32_t(i));
+                    program.avarReaderSteps[slot].push_back(int32_t(i));
             }
             if (read.domain() == RigExecWireSlotDomain::ChainBase) {
                 for (uint32_t c = read.begin(); c < read.end(); ++c)
                     program.chainBaseSteps[c].push_back(int32_t(i));
             }
         }
+        if (step.kind == RigExecWireStepKind::OpNode ||
+            step.kind == RigExecWireStepKind::OpChainHead ||
+            step.kind == RigExecWireStepKind::OpChainRange) {
+            // An op step standing in for a revision's static, fold or chunk
+            // writes its packet, its transforms or its groups.
+            const auto &geo = *file.geometry;
+            for (const auto &write : step.writes) {
+                const auto domain = write.domain();
+                for (uint32_t s = write.begin(); s < write.end(); ++s) {
+                    int64_t revision = -1;
+                    if (domain == RigExecWireSlotDomain::RevisionPacket ||
+                        domain == RigExecWireSlotDomain::RevisionTransforms) {
+                        revision = s;
+                    } else if (domain == RigExecWireSlotDomain::RevisionOut) {
+                        for (size_t r = 0; r < geo.revisionChunkBase.size();
+                             ++r)
+                            if (geo.revisionChunkBase[r] >= 0 &&
+                                s >= uint32_t(geo.revisionChunkBase[r]) &&
+                                s - uint32_t(geo.revisionChunkBase[r]) <
+                                    uint32_t(geo.revisionChunkCount[r]))
+                                revision = int64_t(r);
+                    }
+                    if (revision < 0 ||
+                        size_t(revision) >= program.revisionSteps.size())
+                        continue;
+                    if (domain == RigExecWireSlotDomain::RevisionPacket)
+                        program.revisionStaticStep[size_t(revision)] =
+                            int32_t(i);
+                    auto &steps = program.revisionSteps[size_t(revision)];
+                    if (steps.empty() || steps.back() != int32_t(i))
+                        steps.push_back(int32_t(i));
+                }
+            }
+        }
         switch (step.kind) {
-        case RigExecWireStepKind::RevisionStatic:
-            program.revisionStaticStep[size_t(step.object)] = int32_t(i);
-            [[fallthrough]];
-        case RigExecWireStepKind::InfluenceFold:
-        case RigExecWireStepKind::RevisionChunk:
-        case RigExecWireStepKind::RevisionFuse:
-            program.revisionSteps[size_t(step.object)].push_back(int32_t(i));
+        case RigExecWireStepKind::OpChainTail:
+            for (int32_t id =
+                     file.geometry->chainRevisionBegin[size_t(step.object)];
+                 id < file.geometry->chainRevisionEnd[size_t(step.object)];
+                 ++id)
+                program.revisionSteps[size_t(id)].push_back(int32_t(i));
             break;
         default:
             break;
@@ -541,7 +532,7 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
                     excluded = true;
             }
         if (!excluded)
-            return fail("a revision has no RevisionStatic step or explicit "
+            return fail("a revision has no packet-writing step or explicit "
                         "excluded packet");
     }
     for (int index : cones.varyingSteps) {
@@ -659,7 +650,6 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     store.deltaValues.assign(geometry.deltaBasePaths.size(), identity);
     store.deltaPresent.assign(geometry.deltaBasePaths.size(), 0);
     store.revisionRan.assign(revisions, 0);
-    store.revisionStaticDirty.assign(revisions, 0);
     store.revisionPublish.assign(revisions, RrRevisionPublish());
     for (size_t r = 0; r < revisions; ++r) {
         const auto &entry = geometry.revisionIndex[r];
@@ -730,146 +720,15 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
         return fail(error ? *error
                           : std::string("common graph initialization failed"));
     }
-    // Unavailable compiled data retains the existing missing-kernel behavior.
-    // Module declarations generate this catalog; the engine names no mover.
-    size_t moverCount = 0;
-    const auto *factories = RrBuiltinMovers(&moverCount);
-    std::vector<RigExecMoverDefinition> movers;
-    movers.reserve(moverCount);
-    for (size_t i = 0; i < moverCount; ++i)
-        movers.push_back(factories[i]());
-    std::string registrationError;
-    self->InstallMoverDefinitions(movers.data(), movers.size(),
-                                  &registrationError);
+    if (!RrOpenOpNodes(&program, error)) {
+        return fail(error ? *error : std::string("op nodes failed to open"));
+    }
     // History ticks open their own program from these (ExecuteHistory).
     if (!program.windowedOps.empty()) {
         self->_historyBytes =
             std::make_shared<const std::vector<uint8_t>>(bytes, bytes + size);
     }
     return self;
-}
-
-std::unique_ptr<RigExecRuntimeReader>
-RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
-                           const RigExecMoverDefinition *movers,
-                           size_t moverCount, std::string *error)
-{
-    auto reader = Open(bytes, size, error);
-    if (reader && !reader->InstallMoverDefinitions(movers, moverCount, error))
-        return nullptr;
-    return reader;
-}
-
-bool
-RigExecRuntimeReader::InstallMoverDefinitions(
-    const RigExecMoverDefinition *movers, size_t count, std::string *error)
-{
-    const auto fail = [error](const std::string &why) {
-        if (error)
-            *error = why;
-        return false;
-    };
-    if (count && !movers)
-        return fail("missing mover definitions");
-    std::set<std::string> names;
-    for (size_t i = 0; i < count; ++i) {
-        const auto &mover = movers[i];
-        if (!mover.schemaType || !*mover.schemaType || !mover.kernel.IsSet() ||
-            ((mover.kernel.captureWindow != nullptr) !=
-             (mover.kernel.applyWindow != nullptr)))
-            return fail("incomplete mover definition");
-        if (!names.insert(mover.schemaType).second)
-            return fail(std::string("duplicate mover definition: ") +
-                        mover.schemaType);
-    }
-    const auto required = GetExternalMoverTypes();
-    bool ok = true;
-    for (size_t i = 0; i < count; ++i) {
-        if (std::find(required.begin(), required.end(), movers[i].schemaType) ==
-            required.end())
-            continue;
-        std::string why;
-        if (!SetExternalKernel(movers[i].schemaType, movers[i].kernel, &why)) {
-            if (ok && error)
-                *error = std::move(why);
-            ok = false;
-        }
-    }
-    return ok;
-}
-
-std::vector<std::string>
-RigExecRuntimeReader::GetExternalMoverTypes() const
-{
-    std::set<std::string> types;
-    for (const RrProgram::ExternalRevision &state : _program->externals) {
-        types.insert(state.type);
-    }
-    return std::vector<std::string>(types.begin(), types.end());
-}
-
-bool
-RigExecRuntimeReader::SetExternalKernel(const std::string &type,
-                                        const RigExecExternalKernel &kernel,
-                                        std::string *error)
-{
-    const auto fail = [error](const std::string &why) {
-        if (error) {
-            *error = why;
-        }
-        return false;
-    };
-    if (!kernel.IsSet()) {
-        return fail("a playback kernel needs prepare and apply");
-    }
-    bool found = false;
-    bool prepared = true;
-    std::string why;
-    for (size_t k = 0; k < _program->externals.size(); ++k) {
-        RrProgram::ExternalRevision &state = _program->externals[k];
-        if (state.type != type) {
-            continue;
-        }
-        found = true;
-        const std::vector<uint8_t> &compiledRig =
-            _program->file->externalMovers[k].epoch;
-        std::string reason;
-        auto preparedState =
-            kernel.prepare(compiledRig.data(), compiledRig.size(), &reason);
-        state.kernel = kernel;
-        state.state = std::move(preparedState);
-        ++state.version;
-        // Captures are opaque to the host and belong to this registration.
-        for (const uint32_t w : state.windows) {
-            _program->store.windowCaptures[w].reset();
-            _program->store.windowRings[w].clear();
-            _program->store.windowRingChanged[w] = 1;
-        }
-        if (!state.state) {
-            state.kernel = RigExecExternalKernel();
-            if (prepared) {
-                why = type + " could not prepare its compiled rig data" +
-                      (reason.empty() ? std::string() : ": " + reason);
-            }
-            prepared = false;
-        }
-    }
-    if (!found) {
-        return fail("the file holds no " + type + " mover");
-    }
-    return prepared || fail(why);
-}
-
-std::vector<std::string>
-RigExecRuntimeReader::GetMissingExternalKernels() const
-{
-    std::set<std::string> types;
-    for (const RrProgram::ExternalRevision &state : _program->externals) {
-        if (!state.state) {
-            types.insert(state.type);
-        }
-    }
-    return std::vector<std::string>(types.begin(), types.end());
 }
 
 std::vector<RigExecRuntimeProviderFrames>
@@ -934,8 +793,9 @@ RigExecRuntimeReader::GetSolverFramePublications() const
     const auto &meta = *_program->slotMeta;
     std::vector<char> aliveSolver(_program->poses->solvers.size(), 0);
     for (const RigExecWireStep &step : *_program->steps)
-        if (step.kind == RigExecWireStepKind::Solve)
-            aliveSolver[size_t(step.object)] = 1;
+        if (const int64_t solver = RrSolveOf(_program.get(), step);
+            solver >= 0 && size_t(solver) < aliveSolver.size())
+            aliveSolver[size_t(solver)] = 1;
     for (int index : meta.solverPublishOrder) {
         if (!aliveSolver[size_t(meta.solverArrayElements[size_t(index)])])
             continue;

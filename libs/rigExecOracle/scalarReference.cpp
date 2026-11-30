@@ -1,7 +1,7 @@
 #include "rigExecSchema/schemaNames.h"
-#include "rigExec/scalarReference.h"
-#include "rigExec/rigEvaluatorInternal.h"
-#include "rigExec/rigEvaluatorConstraints.h"
+#include "rigExec/internal/scalarReference.h"
+#include "rigExec/internal/rigEvaluatorInternal.h"
+#include "rigExec/internal/rigEvaluatorConstraints.h"
 #include "rigExecMath/envelope.h"
 #include <algorithm>
 #include <cmath>
@@ -33,7 +33,7 @@ RigExecScalarChainReference(
 {
     // The oracle resolves a read phase ITSELF, from the authored metadata,
     // and reads the same recorded snapshots. That keeps it independent of
-    // RigExecResolveRevisionBinding and RigExecAssembleParameters -- which is
+    // RigExecResolveRevisionBinding and the ops' packet reads -- which is
     // what makes parity a real check -- while sharing the authored INTENT,
     // which it must, or the two paths are evaluating different rigs.
 

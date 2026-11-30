@@ -4,11 +4,12 @@
 // Included by tests/testRigExecBinary.cpp AFTER its CHECK macro: every
 // comparison below reports through it. Numbers compare bit for bit: the bake
 // copies values and the file preserves bits, with no arithmetic between.
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/frozenContextInternal.h"
-#include "rigExec/rigEvaluator.h"
-#include "rigExec/rigEvaluatorInternal.h"
-#include "rigExec/moverGraph.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/weightField.h"
+#include "rigExec/internal/frozenContextInternal.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/rigEvaluatorInternal.h"
+#include "rigExec/internal/moverGraph.h"
 #include "rigExecBake/revisionReads.h"
 #include "rigExecBinary/format.h"
 #include "rigExecRuntime/stageArrayInputs.h"
@@ -164,7 +165,6 @@ _BinaryArrayBytes(const _BinaryFile &file,
                   std::string *bytes)
 {
     using Tag = rigExec::fb::InputTag;
-    using Source = rigExec::fb::ArraySource;
     bytes->clear();
     const auto take = [bytes](const void *data, size_t size) {
         if (size > 0) {
@@ -172,36 +172,6 @@ _BinaryArrayBytes(const _BinaryFile &file,
         }
         return true;
     };
-    if (value.arraySource != Source::Pool) {
-        if ((value.arraySource != Source::SkinIndices ||
-             value.tag != Tag::IntArray) &&
-            (value.arraySource != Source::SkinWeights ||
-             value.tag != Tag::FloatArray))
-            return false;
-        if (!file.geometry ||
-            value.array >= file.geometry->revisionIndex.size()) {
-            return false;
-        }
-        const auto &at = file.geometry->revisionIndex[value.array];
-        if (at.first < 0 || size_t(at.first) >= file.geometry->chains.size() ||
-            at.second < 0 ||
-            size_t(at.second) >=
-                file.geometry->chains[size_t(at.first)].revisions.size())
-            return false;
-        const rigExec::fb::RigExecWireRevision &revision =
-            file.geometry->chains[size_t(at.first)]
-                .revisions[size_t(at.second)];
-        if (!revision.topology) {
-            return false;
-        }
-        std::vector<int32_t> indices;
-        std::vector<float> weights;
-        rigExec::RigExecFormatExpandTopology(*revision.topology, &indices,
-                                             &weights);
-        return value.arraySource == Source::SkinIndices
-                   ? take(indices.data(), indices.size() * sizeof(int32_t))
-                   : take(weights.data(), weights.size() * sizeof(float));
-    }
     const uint32_t id = value.array;
     switch (value.tag) {
     case Tag::IntArray:
@@ -406,7 +376,7 @@ struct _BinaryCompareStats {
     size_t defaults = 0;
     size_t overrideNumbers = 0;
     size_t propertyChains = 0;
-    size_t oracleFacts = 0;
+    size_t fieldFacts = 0;
     size_t frameRecords = 0;
     size_t recordLists = 0;
     size_t pointBindings = 0;
@@ -421,7 +391,6 @@ struct _BinaryCompareStats {
     size_t arrayRows = 0;
     size_t arrayRestRows = 0;
     size_t arrayBlendSamples = 0;
-    size_t arrayLayouts = 0;
     size_t arrayBases = 0;
     size_t arrayPainted = 0;
     size_t arrayOracle = 0;
@@ -1249,14 +1218,15 @@ _BinaryCompareHeadMemo(const rigExec::RigExecBakedProgramImpl &program,
                 expected.insert(p.GetString());
         }
     };
-    if (live.kind == rigExec::RigExecBakedStepKind::WeightPacket)
-        painted(live.object);
-    if (live.kind == rigExec::RigExecBakedStepKind::WeightField) {
-        CHECK(live.object >= 0 &&
-              size_t(live.object) < program.weightFields.size());
-        if (live.object >= 0 &&
-            size_t(live.object) < program.weightFields.size())
-            for (int object : program.weightFields[size_t(live.object)].objects)
+    const rigExec::RigExecBakedStepIdentity identity =
+        rigExec::RigExecBakedIdentityOf(program, live);
+    if (identity.kind == rigExec::RigExecBakedOpOriginKind::WeightPacket)
+        painted(identity.object);
+    if (const int field = rigExec::RigExecBakedWeightFieldOf(program, live);
+        field >= 0) {
+        CHECK(size_t(field) < program.weightFields.size());
+        if (size_t(field) < program.weightFields.size())
+            for (int object : program.weightFields[size_t(field)].objects)
                 painted(object);
     }
     for (uint32_t id : live.leaves) {
@@ -1277,22 +1247,8 @@ _BinaryCompareHeadMemo(const rigExec::RigExecBakedProgramImpl &program,
             }
         }
     }
-    if (live.kind == rigExec::RigExecBakedStepKind::SkinTopology) {
-        const auto *revision =
-            rigExec::RigExecBakedLayoutRevision(program, size_t(live.object));
-        CHECK(revision);
-        if (revision) {
-            for (const auto &key : revision->layoutLeaves.decl.keys) {
-                if (program.stage->GetAttributeAtPath(key.path)) {
-                    expected.insert(key.path.GetString());
-                }
-            }
-        }
-    }
     size_t at = 0;
     for (uint32_t id : live.bindingLeaves) {
-        if (live.kind == rigExec::RigExecBakedStepKind::SkinTopology)
-            continue;
         if (id >= program.leafRefs.size()) {
             const size_t index = size_t(id) - program.leafRefs.size();
             CHECK(index < program.pathLeafRefs.size());
@@ -1305,7 +1261,7 @@ _BinaryCompareHeadMemo(const rigExec::RigExecBakedProgramImpl &program,
             if (!leaves || ref.key >= leaves->decl.keys.size())
                 continue;
             const auto &key = leaves->decl.keys[ref.key];
-            if (ref.owner == rigExec::RigExecBakedPathLeafOwner::WeightOracle) {
+            if (ref.owner == rigExec::RigExecBakedPathLeafOwner::WeightField) {
                 const auto a = program.stage->GetAttributeAtPath(key.path);
                 if (a)
                     expected.insert(key.path.GetString());
@@ -1369,7 +1325,6 @@ _BinaryCompareSteps(const rigExec::RigExecBakedProgramImpl &program,
         _BinaryCompareRanges(live.writes, wire.writes);
         _BinaryCheckEqual(live.preds, wire.preds);
         _BinaryCheckEqual(live.succs, wire.succs);
-        CHECK(live.isSource == wire.isSource);
         CHECK(live.isHead == wire.isHead);
         _BinaryCompareHeadMemo(program, live, wire, file, inventory);
         CHECK(live.shadowedReads.size() == wire.shadowedReads.size());
@@ -1381,7 +1336,6 @@ _BinaryCompareSteps(const rigExec::RigExecBakedProgramImpl &program,
             CHECK(int64_t(live.shadowedReads[k].second) ==
                   int64_t(wire.shadowedReads[k].second));
         }
-        CHECK(live.externalReads == wire.externalReads);
         CHECK(live.varyingInputs == wire.varyingInputs);
         _BinaryCheckEqual(live.overrideInputs, wire.overrideInputs);
         CHECK(int64_t(live.cluster) == int64_t(wire.cluster));
@@ -1458,8 +1412,6 @@ _BinaryCompareCones(const rigExec::RigExecBakedProgramImpl &program,
                     const rigExec::fb::RigExecWireCones &cones)
 {
     const size_t clusters = program.clustering.clusters.size();
-    _BinaryCompareClusterSet(program.cones.always, cones.always.get(),
-                             clusters);
     _BinaryCompareClusterSet(program.cones.poseClusters,
                              cones.poseClusters.get(), clusters);
     _BinaryCheckEqual(program.cones.avarCluster, cones.avarCluster);
@@ -1474,143 +1426,31 @@ _BinaryCompareCones(const rigExec::RigExecBakedProgramImpl &program,
 
 // -- The pose tables -------------------------------------------------------
 
-void
-_BinaryCompareRbf(const rigExec::RigExecRbfSolver &live,
-                  const rigExec::fb::RigExecWireRbf *wire)
-{
-    CHECK(wire);
-    if (!wire) {
-        return;
-    }
-    CHECK(live.GetPoses().size() == wire->poses.size());
-    for (size_t i = 0; i < wire->poses.size() && i < live.GetPoses().size();
-         ++i) {
-        _BinaryCheckVec(live.GetPoses()[i], wire->poses[i]);
-    }
-    CHECK(live.GetTranslations().size() == wire->translations.size());
-    for (size_t i = 0;
-         i < wire->translations.size() && i < live.GetTranslations().size();
-         ++i) {
-        _BinaryCheckVec(live.GetTranslations()[i], wire->translations[i]);
-    }
-    CHECK(live.GetPoseTypes().size() == wire->poseTypes.size());
-    for (size_t i = 0;
-         i < wire->poseTypes.size() && i < live.GetPoseTypes().size(); ++i) {
-        CHECK(uint8_t(live.GetPoseTypes()[i]) == wire->poseTypes[i]);
-    }
-    _BinaryCheckVec(live.GetTwistAxis(), wire->twistAxis);
-    CHECK(uint8_t(live.GetKernel()) == wire->kernel);
-    CHECK(_BinaryEq(live.GetRadius(), wire->radius));
-    CHECK(_BinaryEq(live.GetTranslationRadius(), wire->translationRadius));
-    _BinaryCheckEqual(live.GetRadii(), wire->radii);
-    _BinaryCheckEqual(live.GetTranslationRadii(), wire->translationRadii);
-    CHECK(_BinaryEq(live.GetRegularization(), wire->regularization));
-    CHECK(live.GetNormalize() == wire->normalize);
-    CHECK(live.GetEnableRotation() == wire->enableRotation);
-    CHECK(live.GetEnableTranslation() == wire->enableTranslation);
-    CHECK(live.GetRegularizedSingular() == wire->regularizedSingular);
-    CHECK(live.GetWeights().size() == wire->weights.size());
-    for (size_t i = 0; i < wire->weights.size() && i < live.GetWeights().size();
-         ++i) {
-        _BinaryCheckEqual(live.GetWeights()[i], wire->weights[i].v);
-    }
-}
-
-/// A pose interpolator row's RigLogic solve kinds against the program: the
-/// RBF method's solved constants, the ML network and its mask, the animated
-/// maps' rows and primvar slots, and the frame drivers after the first.
+/// A pose interpolator row's solve kind against the program, and the
+/// frame drivers after the first, the ML mask and the animated maps'
+/// primvar slots it carries.
 void
 _BinaryCompareRigLogic(
     const rigExec::RigExecBakedProgramImpl::PoseInterpolator &live,
     const rigExec::fb::RigExecWirePoseInterpolator &wire,
     const _BinaryFile &file)
 {
-    _BinaryCheckEqual(live.extraDriverSlots, wire.extraDriverSlots);
-    _BinaryCheckEqual(live.extraParentSlots, wire.extraParentSlots);
-    _BinaryCheckEqual(live.primvarSlots, wire.primvarSlots);
-    _BinaryCheckEqual(live.primvarSources, wire.primvarSources);
-    CHECK(live.rigLogicSolve == bool(wire.method));
-    if (live.rigLogicSolve && wire.method) {
-        const rigExec::RigExecRbfMethodTable &table = live.method;
-        const rigExec::fb::RigExecWireRbfMethod &method = *wire.method;
-        CHECK(uint8_t(table.solverType) == method.solverType);
-        CHECK(uint8_t(table.distanceMethod) == method.distanceMethod);
-        CHECK(uint8_t(table.weightFunction) == method.weightFunction);
-        CHECK(uint8_t(table.normalizeMethod) == method.normalizeMethod);
-        CHECK(_BinaryEq(table.twistAxis, method.twistAxis));
-        CHECK(_BinaryEq(table.rawCount, method.rawCount));
-        CHECK(_BinaryEq(table.targetCount, method.targetCount));
-        CHECK(_BinaryEq(table.radius, method.radius));
-        CHECK(_BinaryEq(table.weightThreshold, method.weightThreshold));
-        _BinaryCheckEqual(table.targets, method.targets);
-        _BinaryCheckEqual(table.distanceTargets, method.distanceTargets);
-        _BinaryCheckEqual(table.targetScales, method.targetScales);
-        _BinaryCheckEqual(table.coefficients, method.coefficients);
+    const uint8_t solve = live.mapsSolve && live.maps    ? 3
+                          : live.mlSolve && live.network ? 2
+                          : live.rigLogicSolve           ? 1
+                                                         : 0;
+    CHECK(wire.solve == solve);
+    if (solve == 1 || solve == 2) {
+        _BinaryCheckEqual(live.extraDriverSlots, wire.extraDriverSlots);
+        _BinaryCheckEqual(live.extraParentSlots, wire.extraParentSlots);
     }
-    const bool ml = live.mlSolve && live.network;
-    CHECK(ml == bool(wire.network));
-    CHECK(ml == bool(wire.mask));
-    if (ml && wire.network) {
-        const rigExec::RigExecMlNetwork &net = *live.network;
-        const rigExec::fb::RigExecWireMlNetwork &network = *wire.network;
-        CHECK(_BinaryEq(net.inputCount, network.inputCount));
-        CHECK(net.layers.size() == network.layerSizes.size() &&
-              net.layers.size() == network.layerActivations.size() &&
-              net.layers.size() == network.layerAlphas.size());
-        for (size_t l = 0;
-             l < net.layers.size() && l < network.layerSizes.size() &&
-             l < network.layerActivations.size() &&
-             l < network.layerAlphas.size();
-             ++l) {
-            CHECK(_BinaryEq(net.layers[l].outputCount, network.layerSizes[l]));
-            CHECK(uint8_t(net.layers[l].activation) ==
-                  network.layerActivations[l]);
-            CHECK(_BinaryEq(net.layers[l].alpha, network.layerAlphas[l]));
-        }
-        std::vector<float> parameters = network.weights;
-        parameters.insert(parameters.end(), network.biases.begin(),
-                          network.biases.end());
-        _BinaryCheckEqual(net.parameters, parameters);
-        _BinaryCheckEqual(net.inputMean, network.inputMean);
-        _BinaryCheckEqual(net.inputScale, network.inputScale);
-        _BinaryCheckEqual(net.defaults, network.outputDefaults);
+    if (solve == 3) {
+        _BinaryCheckEqual(live.primvarSlots, wire.primvarSlots);
+        _BinaryCheckEqual(live.primvarSources, wire.primvarSources);
     }
-    if (ml && wire.mask) {
+    CHECK((solve == 2) == bool(wire.mask));
+    if (solve == 2 && wire.mask) {
         _BinaryCompareInput(live.mask, wire.mask, file);
-    }
-    const bool maps = live.mapsSolve && live.maps;
-    CHECK(maps == bool(wire.maps));
-    if (maps && wire.maps) {
-        const rigExec::RigExecAnimatedMapsTable &table = *live.maps;
-        const rigExec::fb::RigExecWireAnimatedMaps &wireMaps = *wire.maps;
-        CHECK(_BinaryEq(table.inputCount, wireMaps.inputCount));
-        const size_t rows = table.rows.size();
-        CHECK(
-            rows == wireMaps.rowInputs.size() &&
-            rows == wireMaps.rowFrom.size() && rows == wireMaps.rowTo.size() &&
-            rows == wireMaps.rowSlope.size() && rows == wireMaps.rowCut.size());
-        for (size_t r = 0;
-             r < rows && r < wireMaps.rowInputs.size() &&
-             r < wireMaps.rowFrom.size() && r < wireMaps.rowTo.size() &&
-             r < wireMaps.rowSlope.size() && r < wireMaps.rowCut.size();
-             ++r) {
-            CHECK(_BinaryEq(table.rows[r].input, wireMaps.rowInputs[r]));
-            CHECK(_BinaryEq(table.rows[r].from, wireMaps.rowFrom[r]));
-            CHECK(_BinaryEq(table.rows[r].to, wireMaps.rowTo[r]));
-            CHECK(_BinaryEq(table.rows[r].slope, wireMaps.rowSlope[r]));
-            CHECK(_BinaryEq(table.rows[r].cut, wireMaps.rowCut[r]));
-        }
-        _BinaryCheckEqual(table.mapBegin, wireMaps.mapBegin);
-        // map_unclamped: absent when every map clamps, else one byte each.
-        bool anyUnclamped = false;
-        for (size_t m = 0; m < table.MapCount(); ++m) {
-            anyUnclamped = anyUnclamped || !table.Clamps(m);
-        }
-        CHECK(wireMaps.mapUnclamped.size() ==
-              (anyUnclamped ? table.MapCount() : 0));
-        for (size_t m = 0; m < wireMaps.mapUnclamped.size(); ++m) {
-            CHECK(wireMaps.mapUnclamped[m] == (table.Clamps(m) ? 0 : 1));
-        }
     }
 }
 
@@ -1644,18 +1484,10 @@ _BinaryCompareSolver(const rigExec::RigExecBakedProgramImpl::Solver &live,
     }
     CHECK(live.restsVary == wire.restsVary);
     _BinaryCheckEqual(live.restOverrides, wire.restOverrides);
-    _BinaryCheckEqual(live.splineRestWeights, wire.splineRestWeights);
-    CHECK(uint8_t(live.splineRestMode) == wire.splineRestMode);
     CHECK(live.degenerate == wire.degenerate);
     _BinaryCheckEqual(live.controls, wire.controls);
     CHECK(live.parentRelative == wire.parentRelative);
-    CHECK(live.controlRests.size() == wire.controlRests.size());
-    for (size_t i = 0;
-         i < wire.controlRests.size() && i < live.controlRests.size(); ++i) {
-        _BinaryCompareLandmarkSet(live.controlRests[i], wire.controlRests[i]);
-    }
     CHECK(int64_t(live.start) == int64_t(wire.start));
-    _BinaryCompareLandmarkSet(live.startRest, wire.startRest);
     CHECK(live.startRead == wire.startRead);
     CHECK(int64_t(live.root) == int64_t(wire.root));
     CHECK(int64_t(live.mid) == int64_t(wire.mid));
@@ -1665,22 +1497,13 @@ _BinaryCompareSolver(const rigExec::RigExecBakedProgramImpl::Solver &live,
     for (size_t k = 0; k < 3 && k < wire.ikRests.size(); ++k) {
         _BinaryCompareLandmarkSet(live.ikRests[k], wire.ikRests[k]);
     }
-    CHECK(_BinaryEq(live.ikParams.upperLength, wire.ikParams.upperLength));
-    CHECK(_BinaryEq(live.ikParams.lowerLength, wire.ikParams.lowerLength));
-    CHECK(_BinaryEq(live.ikParams.stretch, wire.ikParams.stretch));
-    CHECK(_BinaryEq(live.ikParams.softness, wire.ikParams.softness));
-    CHECK(_BinaryEq(live.ikParams.preferredBendRadians,
-                    wire.ikParams.preferredBendRadians));
     _BinaryCompareInput(live.bend, wire.bend, file);
     _BinaryCompareInput(live.upperOffset, wire.upperOffset, file);
     _BinaryCompareInput(live.lowerOffset, wire.lowerOffset, file);
     _BinaryCompareInput(live.stretch, wire.stretch, file);
     _BinaryCompareInput(live.softness, wire.softness, file);
-    CHECK(_BinaryEq(live.upperLengthBase, wire.upperLengthBase));
-    CHECK(_BinaryEq(live.lowerLengthBase, wire.lowerLengthBase));
     _BinaryCompareInput(live.ikSpace, wire.ikSpace, file);
     CHECK(int64_t(live.spaceSlot) == int64_t(wire.spaceSlot));
-    _BinaryCompareLandmarkSet(live.spaceRest, wire.spaceRest);
     CHECK(wire.spaceRead == uint32_t(std::max(live.spaceRead, 0)));
     CHECK(int64_t(live.inA) == int64_t(wire.inA));
     CHECK(int64_t(live.inB) == int64_t(wire.inB));
@@ -1698,22 +1521,6 @@ _BinaryCompareSolver(const rigExec::RigExecBakedProgramImpl::Solver &live,
     _BinaryCompareInput(live.blendWeight, wire.blendWeight, file);
     CHECK(uint8_t(live.scaleMode) == wire.scaleMode);
     CHECK(live.blendRotationRejected == wire.blendRotationRejected);
-    CHECK(wire.splineRest);
-    if (wire.splineRest) {
-        const rigExec::fb::RigExecWireSplineIkRest &rest = *wire.splineRest;
-        _BinaryCompareLandmarkSet(live.splineRest.cvs, rest.cvs);
-        _BinaryCheckFrame(live.splineRest.rootControl, rest.rootControl);
-        _BinaryCheckFrame(live.splineRest.midControl, rest.midControl);
-        _BinaryCheckFrame(live.splineRest.endControl, rest.endControl);
-        CHECK(live.splineRest.joints.size() == rest.joints.size());
-        for (size_t i = 0;
-             i < rest.joints.size() && i < live.splineRest.joints.size(); ++i) {
-            _BinaryCheckFrame(live.splineRest.joints[i], rest.joints[i]);
-        }
-        _BinaryCheckEqual(live.splineRest.segmentLengths, rest.segmentLengths);
-        CHECK(_BinaryEq(live.splineRest.restArcLength, rest.restArcLength));
-        _BinaryCheckEqual(live.splineRest.volumeWeights, rest.volumeWeights);
-    }
     CHECK(_BinaryEq(live.splineParams.preserveVolume,
                     wire.splineParams.preserveVolume));
     CHECK(_BinaryEq(live.splineParams.midFollowWeight,
@@ -1737,13 +1544,9 @@ _BinaryCompareSolver(const rigExec::RigExecBakedProgramImpl::Solver &live,
     _BinaryCompareInput(live.twist, wire.twist, file);
     _BinaryCompareInput(live.minLengthRatio, wire.minLengthRatio, file);
     CHECK(live.splineParamsVary == wire.splineParamsVary);
-    _BinaryCompareLandmarkSet(live.twistStartRest, wire.twistStartRest);
-    _BinaryCompareLandmarkSet(live.twistEndRest, wire.twistEndRest);
-    _BinaryCheckEqual(live.twistWeights, wire.twistWeights);
     _BinaryCompareInput(live.twistTurns, wire.twistTurns, file);
     CHECK(live.ribbonPointsPath.GetString() ==
           _BinaryText(file, wire.ribbonPointsPath));
-    CHECK(_BinarySamePoints(live.ribbonRestPoints, wire.ribbonRestPoints));
     // Static at the bake time: a varying driver's points as the run read
     // them, else the compiled rig constant.
     CHECK(_BinarySamePoints(live.ribbonPointsVarying
@@ -1818,8 +1621,6 @@ _BinaryCompareConstraint(
     _BinaryCompareInput(live.upVector, wire.upVector, file);
     _BinaryCompareInput(live.rotationOffset, wire.rotationOffset, file);
     _BinaryCompareInput(live.worldUpVector, wire.worldUpVector, file);
-    _BinaryCheckVec(live.aimAxisFallback, wire.aimAxisFallback);
-    CHECK(live.aimVectorAuthored == wire.aimVectorAuthored);
     CHECK(live.preserveInputUp == wire.preserveInputUp);
     CHECK(live.worldUpType.GetString() == _BinaryText(file, wire.worldUpType));
     _BinaryCheckVec(live.sceneUp, wire.sceneUp);
@@ -1943,8 +1744,6 @@ _BinaryCompareCommit(const rigExec::RigExecBakedCommit &live,
               int64_t(wire.propagate[i].second));
     }
     _BinaryCheckEqual(live.closestPos, wire.closestPos);
-    CHECK(live.split == wire.split);
-    CHECK(int64_t(live.stagingBase) == int64_t(wire.stagingBase));
     CHECK(live.sources.size() == wire.sources.size());
     for (size_t i = 0; i < wire.sources.size() && i < live.sources.size();
          ++i) {
@@ -2180,7 +1979,6 @@ _BinaryCompareDomainPose(const rigExec::RigExecBakedProgramImpl &program,
         CHECK(int64_t(live.weightEnd) == int64_t(wire.weightEnd));
         _BinaryCheckEqual(live.poseSlots, wire.poseSlots);
         _BinaryCheckEqual(live.disabledSlots, wire.disabledSlots);
-        _BinaryCompareRbf(live.solver, wire.solver.get());
         CHECK(live.enableTranslation == wire.enableTranslation);
         CHECK(live.valueInputs.size() == wire.valueInputs.size());
         for (size_t k = 0;
@@ -2476,69 +2274,6 @@ _BinaryCompareBinding(const rigExec::RigExecRevisionBinding &live,
     _BinaryComparePhase(live.transformPhase, wire.transformPhase, file);
 }
 
-/// The entries the sparse form leaves out of \p live: each row's trailing
-/// run of (index 0, weight +0.0f), which its padding restores.
-size_t
-_BinaryTrailingPadding(const rigExec::RigExecSkinTopology &live)
-{
-    const size_t width = live.elementSize > 0 ? size_t(live.elementSize) : 0;
-    size_t dropped = 0;
-    for (size_t p = 0; width && (p + 1) * width <= live.indices.size() &&
-                       (p + 1) * width <= live.weights.size();
-         ++p) {
-        for (size_t e = (p + 1) * width; e-- > p * width;) {
-            uint32_t bits = 0;
-            std::memcpy(&bits, &live.weights[e], sizeof bits);
-            if (live.indices[e] != 0 || bits != 0) {
-                break;
-            }
-            ++dropped;
-        }
-    }
-    return dropped;
-}
-
-/// A stored topology against the program's dense one, with the same shape
-/// facts: in the sparse form, which holds exactly the layouts that are
-/// rows of an element size in [0, 65535] (none at 0), and in the raw form,
-/// which holds every other layout, its expansion is the program's arrays,
-/// bit for bit.
-void
-_BinaryCompareTopology(const rigExec::RigExecSkinTopology &live,
-                       const rigExec::fb::RigExecWireSkinTopology *wire)
-{
-    CHECK(wire);
-    if (!wire) {
-        return;
-    }
-    const size_t n = live.indices.size();
-    const bool sparseHolds =
-        live.elementSize >= 0 && live.elementSize <= 65535 &&
-        n == live.weights.size() &&
-        (live.elementSize == 0 ? n == 0 : n % size_t(live.elementSize) == 0);
-    CHECK(wire->raw == !sparseHolds);
-    const size_t dropped = wire->raw ? 0 : _BinaryTrailingPadding(live);
-    std::vector<int32_t> wantIndices, gotIndices;
-    std::vector<float> wantWeights, gotWeights;
-    wantIndices.assign(live.indices.begin(), live.indices.end());
-    wantWeights.assign(live.weights.begin(), live.weights.end());
-    rigExec::RigExecFormatExpandTopology(*wire, &gotIndices, &gotWeights);
-    CHECK(wantIndices == gotIndices);
-    CHECK(wantWeights.size() == gotWeights.size() &&
-          (wantWeights.empty() ||
-           std::memcmp(wantWeights.data(), gotWeights.data(),
-                       wantWeights.size() * sizeof(float)) == 0));
-    CHECK(int64_t(live.elementSize) == int64_t(wire->elementSize));
-    CHECK(uint64_t(live.pointCount) == wire->pointCount);
-    CHECK(uint64_t(live.influenceCount) == wire->influenceCount);
-    CHECK(live.validated == wire->validated);
-    if (_binaryStats) {
-        ++_binaryStats->topologies;
-        _binaryStats->rawTopologies += wire->raw ? 1 : 0;
-        _binaryStats->droppedEntries += dropped;
-    }
-}
-
 void
 _BinaryCompareAttribute(const UsdAttribute &live, uint32_t path, bool valid,
                         const _BinaryFile &file)
@@ -2564,7 +2299,7 @@ _BinaryCompareRevision(
     _BinaryCompareBinding(live.binding, wire.binding.get(), file);
     CHECK(live.weightField == wire.weightField);
     _BinaryCompareLeafSites(live.leaves, wire.leafSites, file);
-    _BinaryCompareLeafSites(live.layoutLeaves, wire.layoutLeafSites, file);
+    CHECK(wire.layoutLeafSites.empty());
     CHECK(live.blendChannels.size() == wire.blendChannels.size());
     for (size_t i = 0;
          i < wire.blendChannels.size() && i < live.blendChannels.size(); ++i) {
@@ -2689,43 +2424,6 @@ _BinaryCompareRevision(
     CHECK(int64_t(live.constraintDelta) == int64_t(wire.constraintDelta));
     CHECK(int64_t(live.driverFramesSolver) == int64_t(wire.driverFramesSolver));
     CHECK(live.finalPhase == wire.finalPhase);
-    CHECK(live.skinTopologyFixed == wire.skinTopologyFixed);
-    // A fixed main skin's layout arrays are its inputs, defaulting to its
-    // stored layout's expansion.
-    {
-        const bool fixedSkin = !derived && live.skinTopologyFixed &&
-                               live.op == rigExec::RigExecRevisionOp::Skin;
-        const std::string mover = live.moverPath.GetString();
-        const bool listed = wire.jointIndicesSlot >= 0;
-        CHECK(listed == (wire.jointWeightsSlot >= 0));
-        if (listed) {
-            CHECK(fixedSkin);
-            CHECK(_BinarySlotName(file, uint32_t(wire.jointIndicesSlot)) ==
-                      mover + ".rigExec:jointIndices" &&
-                  _BinarySlotName(file, uint32_t(wire.jointWeightsSlot)) ==
-                      mover + ".rigExec:jointWeights");
-            if (live.topologyResolved && live.topology) {
-                std::string indices, weights;
-                CHECK(_BinarySlotBytes(file, wire.jointIndicesSlot, &indices) &&
-                      indices == _BinaryBytesOf(live.topology->indices));
-                CHECK(_BinarySlotBytes(file, wire.jointWeightsSlot, &weights) &&
-                      weights == _BinaryBytesOf(live.topology->weights));
-                CHECK(file.values[file.inputs[size_t(wire.jointIndicesSlot)]
-                                      .value()]
-                          .arraySource != rigExec::fb::ArraySource::Pool);
-            }
-            if (_binaryStats) {
-                ++_binaryStats->arrayLayouts;
-            }
-        } else if (fixedSkin && live.moverPrim) {
-            CHECK(!_BinaryHoldsArray(live.moverPrim.GetAttribute(
-                                         TfToken("rigExec:jointIndices")),
-                                     rigExec::fb::InputTag::IntArray) ||
-                  !_BinaryHoldsArray(live.moverPrim.GetAttribute(
-                                         TfToken("rigExec:jointWeights")),
-                                     rigExec::fb::InputTag::FloatArray));
-        }
-    }
     // The frame records an AtPrim transform phase folds, and the versions
     // each phased input is bound to, in binding.phases order.
     _BinaryCheckEqual(live.transformRecords, wire.transformRecords);
@@ -2746,7 +2444,6 @@ _BinaryCompareRevision(
                                      live.influenceRecords.size();
         _binaryStats->pointBindings += wire.pointBindings.size();
     }
-    _BinaryCompareMatrices(live.packetInfluences, wire.packetInfluences);
     CHECK(live.chunks.size() == wire.chunks.size());
     for (size_t i = 0; i < wire.chunks.size() && i < live.chunks.size(); ++i) {
         CHECK(int64_t(live.chunks[i].begin) == int64_t(wire.chunks[i].begin));
@@ -2754,58 +2451,11 @@ _BinaryCompareRevision(
         _BinaryCheckEqual(live.chunks[i].key, wire.chunks[i].key);
     }
     CHECK(int64_t(live.chunkBase) == int64_t(wire.chunkBase));
-    // A partition cut from the topology itself is stored once.
-    const bool same =
-        live.partitionTopology && live.partitionTopology == live.topology;
-    CHECK(same == wire.partitionSameAsTopology);
-    if (same) {
-        CHECK(!wire.partitionTopology);
-    } else {
-        CHECK(bool(live.partitionTopology) == bool(wire.partitionTopology));
-        if (live.partitionTopology) {
-            _BinaryCompareTopology(*live.partitionTopology,
-                                   wire.partitionTopology.get());
-        }
-    }
-    CHECK(int64_t(live.partitionElementSize) ==
-          int64_t(wire.partitionElementSize));
-    CHECK(uint64_t(live.partitionIndexCount) == wire.partitionIndexCount);
-    CHECK(uint64_t(live.partitionPointCount) == wire.partitionPointCount);
-    // A Range skin's keyed chunks are unchunked in the file.
-    CHECK((live.chunked &&
-           live.role != rigExec::RigExecBakedRevisionRole::Range) ==
-          wire.chunked);
-    CHECK(uint64_t(live.partitionCandidates) == wire.partitionCandidates);
-    CHECK(int64_t(live.partitionProducerMin) ==
-          int64_t(wire.partitionProducerMin));
-    CHECK(int64_t(live.partitionProducerMax) ==
-          int64_t(wire.partitionProducerMax));
-    CHECK(uint64_t(live.partitionDistinctReads) == wire.partitionDistinctReads);
-    CHECK(live.partitionProducerSets.size() ==
-          wire.partitionProducerSets.size());
-    for (size_t set = 0; set < live.partitionProducerSets.size() &&
-                         set < wire.partitionProducerSets.size();
-         ++set) {
-        const auto &native = live.partitionProducerSets[set];
-        const auto &stored = wire.partitionProducerSets[set].values;
-        CHECK(native.size() == stored.size());
-        for (size_t key = 0; key < native.size() && key < stored.size();
-             ++key) {
-            CHECK(native[key].first == uint8_t(stored[key].domain()));
-            CHECK(native[key].second == int(stored[key].begin()));
-            CHECK(stored[key].end() == stored[key].begin() + 1);
-        }
-    }
     CHECK(int64_t(live.weightObject) == int64_t(wire.weightObject));
     CHECK(live.weightOperationDomain == wire.weightOperationDomain);
     CHECK(live.weightFieldTarget.GetString() ==
           _BinaryText(file, wire.weightFieldTarget));
     CHECK(live.weightCurrentPhase == wire.weightCurrentPhase);
-    CHECK(bool(live.topology) == bool(wire.topology));
-    if (live.topology) {
-        _BinaryCompareTopology(*live.topology, wire.topology.get());
-    }
-    CHECK(live.topologyResolved == wire.topologyResolved);
     // A main revision reads its inputs:defaultWeight; a derived one holds
     // none.
     if (derived) {
@@ -2894,7 +2544,7 @@ _BinaryCompareWeightObject(
     _BinaryCompareInput(live.extentV, wire.extentV, file);
     CHECK(live.planeAxis.GetString() == _BinaryText(file, wire.planeAxis));
     CHECK(live.planeBounds.GetString() == _BinaryText(file, wire.planeBounds));
-    if (wire.oracleSamplesSlot >= 0) {
+    if (wire.fieldSamplesSlot >= 0) {
         SdfPathVector targets;
         const auto prim = stage->GetPrimAtPath(live.path);
         if (const auto rel =
@@ -2940,7 +2590,7 @@ _BinaryCompareWeightObject(
 /// constraint's envelope, a property revision's envelope, a current-phase
 /// revision's field, and every base and input of one it resolves.
 std::vector<char>
-_BinaryOracleResolved(const _BinaryFile &file)
+_BinaryWeightFieldResolved(const _BinaryFile &file)
 {
     const size_t n = file.geometry ? file.geometry->weightObjects.size() : 0;
     std::vector<char> resolved(n, 0);
@@ -2983,14 +2633,14 @@ _BinaryOracleResolved(const _BinaryFile &file)
 }
 
 void
-_BinaryCompareOracleFacts(const rigExec::RigExecRigEvaluator &evaluator,
-                          const rigExec::fb::RigExecWireWeightObject &wire,
-                          double t, bool resolved, const _BinaryFile &file)
+_BinaryCompareWeightFieldFacts(const rigExec::RigExecRigEvaluator &evaluator,
+                               const rigExec::fb::RigExecWireWeightObject &wire,
+                               double t, bool resolved, const _BinaryFile &file)
 {
     const SdfPath path(_BinaryText(file, wire.path));
-    rigExec::RigExecWeightOracleFacts facts;
-    rigExec::RigExecBakedDescribeWeightOracle(evaluator, path, UsdTimeCode(t),
-                                              &facts);
+    rigExec::RigExecWeightFieldFacts facts;
+    rigExec::RigExecBakedDescribeWeightFieldFacts(evaluator, path,
+                                                  UsdTimeCode(t), &facts);
     CHECK(facts.samplesInFlight == wire.samplesInFlight);
     // The points the oracle samples, and a curve weight's curve, are
     // inputs holding the facts' points. An entry the runtime's oracle
@@ -2998,15 +2648,16 @@ _BinaryCompareOracleFacts(const rigExec::RigExecRigEvaluator &evaluator,
     // samples points it reads, and its curve wherever it reads a non-empty
     // one; any other entry names neither.
     const bool reached = resolved && facts.phaseError.empty();
-    CHECK(wire.oracleSamplesSlot < 0 || (reached && !facts.samplesInFlight));
+    CHECK(wire.fieldSamplesSlot < 0 || (reached && !facts.samplesInFlight));
     const auto present = [&](int32_t slot) {
         return slot >= 0 && size_t(slot) < file.inputs.size() &&
                (file.inputs[size_t(slot)].flags() &
                 uint8_t(rigExec::fb::InputSlotFlags::HasValue)) != 0;
     };
-    int32_t samplesSlot = wire.oracleSamplesSlot;
+    int32_t samplesSlot = wire.fieldSamplesSlot;
     if (!present(samplesSlot)) {
-        const auto fallback = rigExec::RigExecStageOracleFallbackSlots(file);
+        const auto fallback =
+            rigExec::RigExecStageWeightFieldFallbackSlots(file);
         const size_t object =
             size_t(&wire - file.geometry->weightObjects.data());
         if (object < fallback.size())
@@ -3014,35 +2665,35 @@ _BinaryCompareOracleFacts(const rigExec::RigExecRigEvaluator &evaluator,
     }
     CHECK((reached && !facts.samplesInFlight && facts.haveSamples) ==
           present(samplesSlot));
-    CHECK(wire.oracleCurveSlot < 0 ||
+    CHECK(wire.fieldCurveSlot < 0 ||
           (reached && _BinaryText(file, wire.type) == "RigExecCurveWeight"));
-    CHECK(!(reached && facts.haveCurve) || wire.oracleCurveSlot >= 0);
+    CHECK(!(reached && facts.haveCurve) || wire.fieldCurveSlot >= 0);
     std::string bytes;
     if (present(samplesSlot)) {
         CHECK(_BinarySlotBytes(file, samplesSlot, &bytes) &&
               bytes == _BinaryBytesOf(facts.samples));
     }
-    if (wire.oracleCurveSlot >= 0) {
-        CHECK(_BinarySlotBytes(file, wire.oracleCurveSlot, &bytes) &&
+    if (wire.fieldCurveSlot >= 0) {
+        CHECK(_BinarySlotBytes(file, wire.fieldCurveSlot, &bytes) &&
               bytes == (facts.haveCurve ? _BinaryBytesOf(facts.curve)
                                         : std::string()));
     }
     if (_binaryStats) {
-        _binaryStats->arrayOracle += (wire.oracleSamplesSlot >= 0 ? 1 : 0) +
-                                     (wire.oracleCurveSlot >= 0 ? 1 : 0);
+        _binaryStats->arrayOracle += (wire.fieldSamplesSlot >= 0 ? 1 : 0) +
+                                     (wire.fieldCurveSlot >= 0 ? 1 : 0);
     }
     if (_BinaryText(file, wire.type) == "RigExecPlaneWeight") {
         CHECK(facts.planeAxis.GetString() ==
-              _BinaryText(file, wire.oraclePlaneAxis));
+              _BinaryText(file, wire.fieldPlaneAxis));
         CHECK(facts.planeBounds.GetString() ==
-              _BinaryText(file, wire.oraclePlaneBounds));
+              _BinaryText(file, wire.fieldPlaneBounds));
     } else {
-        CHECK(wire.oraclePlaneAxis == 0 && wire.oraclePlaneBounds == 0);
+        CHECK(wire.fieldPlaneAxis == 0 && wire.fieldPlaneBounds == 0);
     }
-    CHECK(facts.phaseError == wire.oraclePhaseError);
-    CHECK(facts.staticError == wire.oracleStaticError);
+    CHECK(facts.phaseError == wire.fieldPhaseError);
+    CHECK(facts.staticError == wire.fieldStaticError);
     if (_binaryStats) {
-        ++_binaryStats->oracleFacts;
+        ++_binaryStats->fieldFacts;
     }
 }
 
@@ -3082,7 +2733,6 @@ _BinaryCompareDomainGeometry(
             CHECK(chain.haveBase &&
                   _BinarySlotName(file, uint32_t(wire.baseSlot)) ==
                       chain.target.GetString() &&
-                  value.arraySource == rigExec::fb::ArraySource::Pool &&
                   value.array == wire.base);
             if (_binaryStats) {
                 ++_binaryStats->arrayBases;
@@ -3153,7 +2803,7 @@ _BinaryCompareDomainGeometry(
     // used only by scalar/frame envelopes. Each consuming field has its own
     // oracle-origin reads and immutable publication context.
     CHECK(geometry.weightObjects.size() == program.weightObjects.size());
-    const std::vector<char> resolved = _BinaryOracleResolved(file);
+    const std::vector<char> resolved = _BinaryWeightFieldResolved(file);
     for (size_t i = 0; i < geometry.weightObjects.size(); ++i) {
         const rigExec::fb::RigExecWireWeightObject &wire =
             geometry.weightObjects[i];
@@ -3166,9 +2816,9 @@ _BinaryCompareDomainGeometry(
             _binaryStats->arrayPainted += (wire.valuesSlot >= 0 ? 1 : 0) +
                                           (wire.indicesSlot >= 0 ? 1 : 0);
         }
-        _BinaryCompareOracleFacts(evaluator, wire, file.bakeTime,
-                                  i < resolved.size() && resolved[i] != 0,
-                                  file);
+        _BinaryCompareWeightFieldFacts(evaluator, wire, file.bakeTime,
+                                       i < resolved.size() && resolved[i] != 0,
+                                       file);
     }
     CHECK(geometry.weightFields.size() == program.weightFields.size());
     for (size_t f = 0;
@@ -3946,16 +3596,6 @@ _BinaryForEachRead(const _BinaryFile &file,
             }
         }
     }
-    for (const auto &mover : file.externalMovers) {
-        for (const auto &read : mover.inputs) {
-            visit(read);
-        }
-        if (includeHeadMemo)
-            for (const auto &site : mover.declaredInputs) {
-                one(site.read);
-                one(site.bodyWalk);
-            }
-    }
     if (includeHeadMemo && file.providerProgram) {
         for (const auto &leaf : file.providerProgram->sampled)
             one(leaf.interveningRead);
@@ -4125,22 +3765,17 @@ _BinaryArrayOwners(const rigExec::RigExecRigEvaluator &evaluator,
         if (chain.baseQuery.IsValid() &&
             chain.baseQuery.Get(&points, UsdTimeCode(file.bakeTime)))
             add(chain.baseQuery.GetAttribute().GetPath(), true, "chain base");
-        for (const auto &revision : chain.revisions) {
+        for (const auto &revision : chain.revisions)
             keys(revision.leaves, "revision " + revision.moverPath.GetString());
-            keys(revision.layoutLeaves,
-                 "skin layout " + revision.moverPath.GetString());
-        }
         for (const auto &derived : chain.derived) {
             keys(derived.revision.leaves,
                  "derived " + derived.target.GetString());
-            keys(derived.revision.layoutLeaves,
-                 "derived layout " + derived.target.GetString());
             if (!derived.matrixTarget && derived.baseQuery.IsValid())
                 add(derived.baseQuery.GetAttribute().GetPath(), true,
                     "derived base");
         }
     }
-    std::set<uint32_t> oracleRefs;
+    std::set<uint32_t> fieldRefs;
     for (const auto &step : program.steps)
         for (uint32_t id : step.bindingLeaves) {
             if (id < program.leafRefs.size())
@@ -4149,10 +3784,10 @@ _BinaryArrayOwners(const rigExec::RigExecRigEvaluator &evaluator,
             CHECK(index < program.pathLeafRefs.size());
             if (index < program.pathLeafRefs.size() &&
                 program.pathLeafRefs[index].owner ==
-                    rigExec::RigExecBakedPathLeafOwner::WeightOracle)
-                oracleRefs.insert(uint32_t(index));
+                    rigExec::RigExecBakedPathLeafOwner::WeightField)
+                fieldRefs.insert(uint32_t(index));
         }
-    for (uint32_t index : oracleRefs) {
+    for (uint32_t index : fieldRefs) {
         const auto &ref = program.pathLeafRefs[index];
         const auto *leaves = rigExec::RigExecBakedPathLeavesOf(program, ref);
         CHECK(leaves && ref.key < leaves->decl.keys.size());
@@ -4162,9 +3797,9 @@ _BinaryArrayOwners(const rigExec::RigExecRigEvaluator &evaluator,
                 "oracle raw declaration");
         }
     }
-    std::set<int> oracleObjects;
+    std::set<int> fieldObjects;
     for (const auto &field : program.weightFields)
-        oracleObjects.insert(field.objects.begin(), field.objects.end());
+        fieldObjects.insert(field.objects.begin(), field.objects.end());
     for (size_t index = 0; index < program.weightObjects.size(); ++index) {
         const auto &object = program.weightObjects[index];
         keys(object.pointLeaves, "packet points " + object.path.GetString());
@@ -4172,9 +3807,9 @@ _BinaryArrayOwners(const rigExec::RigExecRigEvaluator &evaluator,
             add(object.path.AppendProperty(TfToken(name)), false,
                 "painted " + object.path.GetString());
         // The reference oracle canonicalizes singleton prim targets to .points.
-        const auto &facts = object.oracleFacts;
+        const auto &facts = object.fieldFacts;
         const auto prim = program.stage->GetPrimAtPath(object.path);
-        if (oracleObjects.count(int(index)) && facts.phaseError.empty() &&
+        if (fieldObjects.count(int(index)) && facts.phaseError.empty() &&
             (object.type == "RigExecSphereWeight" ||
              object.type == "RigExecPlaneWeight" ||
              object.type == "RigExecCurveWeight")) {
@@ -4496,49 +4131,6 @@ _BinaryCompareProgram(rigExec::RigExecRigEvaluator &evaluator,
             CHECK(_BinarySlotName(file, uint32_t(wire.rawSlot)) ==
                   program.headLeaves[size_t(live.rawLeaf)].path.GetString());
     }
-    if (file.geometry)
-        for (const auto &external : file.externalMovers) {
-            CHECK(external.chain < program.chains.size() &&
-                  external.chain < file.geometry->chains.size());
-            if (external.chain >= program.chains.size() ||
-                external.chain >= file.geometry->chains.size())
-                continue;
-            const auto &chain = program.chains[external.chain];
-            const auto &wireChain = file.geometry->chains[external.chain];
-            CHECK(external.revision < chain.revisions.size() &&
-                  external.revision < wireChain.revisions.size());
-            if (external.revision >= chain.revisions.size() ||
-                external.revision >= wireChain.revisions.size())
-                continue;
-            const auto &native = chain.revisions[external.revision];
-            const auto &revision = wireChain.revisions[external.revision];
-            CHECK(external.declaredInputs.size() ==
-                  native.binding.externalInputs.size());
-            const int begin = native.leaves.decl.externalBegin;
-            CHECK(begin >= 0);
-            if (begin < 0)
-                continue;
-            for (size_t i = 0; i < external.declaredInputs.size(); ++i) {
-                CHECK(size_t(begin) + i < revision.leafSites.size());
-                if (size_t(begin) + i >= revision.leafSites.size())
-                    continue;
-                const auto &a = external.declaredInputs[i];
-                const auto &b = revision.leafSites[size_t(begin) + i];
-                CHECK(a.path == b.path && a.time == b.time &&
-                      a.flavour == b.flavour &&
-                      a.fallbackHasValue == b.fallbackHasValue);
-                CHECK(a.exactVersion == b.exactVersion &&
-                      a.exactRecord == b.exactRecord &&
-                      a.exactValueType == b.exactValueType &&
-                      a.allowFloatToDouble == b.allowFloatToDouble);
-                CHECK(a.read && b.read);
-                if (a.read && b.read)
-                    CHECK(_BinarySameRead(*a.read, *b.read));
-                CHECK(bool(a.bodyWalk) == bool(b.bodyWalk));
-                if (a.bodyWalk && b.bodyWalk)
-                    CHECK(_BinarySameRead(*a.bodyWalk, *b.bodyWalk));
-            }
-        }
     _BinaryComparePathReads(program, file, fixture);
     _BinaryComparePropertyChains(evaluator, program, file);
     _BinaryCheckOverrides(program, file);

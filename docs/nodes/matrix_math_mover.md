@@ -99,15 +99,15 @@ every application of the atomic mover.
 
 ### Node parameters
 
+#### `inputs:value`
+
+*Type:* `matrix4d`. *Default:* `( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )`.
+
 #### `rigExec:operation`
 
 *Type:* `uniform token`. *Default:* `"multiply"`.
 
 Valid values: `multiply`, `blend`.
-
-#### `inputs:value`
-
-*Type:* `matrix4d`. *Default:* `( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )`.
 
 ## Example
 

@@ -22,7 +22,7 @@ from pxr.Usdviewq.qt import QtCore, QtGui, QtWidgets
 if __name__ != "__main__":
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import avarEditorModel
-import gizmoMath
+import gizmoTargets
 import ikfkMatch
 import pickerModel
 import pickerScene
@@ -553,7 +553,7 @@ class PickerPanel(QtWidgets.QDialog):
         # alone, and every edit below still works -- just unrecorded.
         self._undo = undoStack
         # A switch shown through the preview channel and not yet authored:
-        # (stage, gizmoMath.Writer, undo label). See _PreviewThenCommit.
+        # (stage, gizmoTargets.Writer, undo label). See _PreviewThenCommit.
         self._pendingCommit = None
         # Every picker on the stage, one outer tab each, and the one
         # whose tab is showing. `_picker` is the ACTIVE picker, which is
@@ -1387,7 +1387,7 @@ class PickerPanel(QtWidgets.QDialog):
                 return controller.WriteMode()
         except Exception:
             pass
-        return gizmoMath.WRITE_ANIMATION
+        return gizmoTargets.WRITE_ANIMATION
 
     def _ChooseValue(self, button, labels, at):
         """A menu of the named spaces, returning the label picked."""
@@ -1485,7 +1485,7 @@ class PickerPanel(QtWidgets.QDialog):
         # Never two in flight: an earlier switch lands before this one is
         # planned against it.
         self._CommitPending()
-        writer = gizmoMath.Writer(stage, time, mode)
+        writer = gizmoTargets.Writer(stage, time, mode)
         for path, value in values.items():
             attr = stage.GetAttributeAtPath(Sdf.Path(str(path)))
             if attr:

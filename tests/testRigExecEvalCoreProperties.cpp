@@ -25,9 +25,12 @@
 // parity snapshot (examples/19_HarmonicsChain.usda at the snapshot's
 // frames 1060 and 1064), a synthetic classicLinear skin at elementSize
 // 10, and a synthetic matrix mover under dense and sparse envelopes.
-#include "rigExec/bakedProgram.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/rigEvaluator.h"
+#include "rigExec/api/bakedProgram.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/runState.h"
+#include "rigExecMath/pointBlocks.h"
+#include "rigExecStdTypes/stdTypes.h"
 #include "rigExecSchema/schemaTokens.h"
 #include "rigExecExampleFixtures.h"
 
@@ -45,7 +48,6 @@
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usd/timeCode.h"
 #include "pxr/usd/usdGeom/tokens.h"
-#include "pxr/usd/usdSkel/tokens.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -59,6 +61,7 @@
 using namespace rigExec;
 PXR_NAMESPACE_USING_DIRECTIVE
 
+static const TfToken _classicLinear(SchemaValueText::classicLinear);
 static const TfToken _dense(SchemaValueText::dense);
 static const TfToken _inputsDefaultWeight(SchemaAttrText::inputsDefaultWeight);
 static const TfToken
@@ -91,6 +94,9 @@ static int failures = 0;
 
 #include "rigExecFrozenParity.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 static std::string _GetEnv(const char *name);
 static void _SetEnv(const char *name, const std::string &value);
@@ -199,7 +205,7 @@ static _PointBytes
 _PosePointBytes(const RigExecRigPose &pose)
 {
     _PointBytes out;
-    for (const auto &[path, value] : pose.movedProperties) {
+    for (const auto &[path, value] : ReadFrame(pose).movedProperties) {
         if (value.IsHolding<VtVec3fArray>()) {
             const auto &points = value.UncheckedGet<VtVec3fArray>();
             auto &bytes =
@@ -222,12 +228,13 @@ static bool
 _SamePoseBytes(const RigExecRigPose &a, const RigExecRigPose &b)
 {
     if (!a.valid || !b.valid ||
-        a.jointMatricesFinal.size() != b.jointMatricesFinal.size()) {
+        ReadFrame(a).jointMatricesFinal.size() !=
+            ReadFrame(b).jointMatricesFinal.size()) {
         return false;
     }
-    for (const auto &[path, matrix] : a.jointMatricesFinal) {
-        const auto found = b.jointMatricesFinal.find(path);
-        if (found == b.jointMatricesFinal.end() ||
+    for (const auto &[path, matrix] : ReadFrame(a).jointMatricesFinal) {
+        const auto found = ReadFrame(b).jointMatricesFinal.find(path);
+        if (found == ReadFrame(b).jointMatricesFinal.end() ||
             std::memcmp(&matrix, &found->second, sizeof(GfMatrix4d)) != 0) {
             return false;
         }
@@ -307,6 +314,7 @@ _BakeAndOpen(const _Case &testCase, RigExecTestPlayer *player,
 }
 
 struct _RunWitness {
+    size_t nativeChains = 0;
     size_t nativeGroups = 0;
     size_t nativeClusters = 0;
     size_t runtimeClusters = 0;
@@ -351,10 +359,31 @@ _RunBoth(const _Case &testCase, std::vector<RigExecRigPose> *poses,
                 player.Reader().GetClosedClusterCountForTesting();
             for (const auto &chain : graph.chains) {
                 witness->nativeGroups += chain.baseGroups.size();
-                for (const auto &revision : chain.revisions) {
-                    for (const auto &group : revision.groups) {
-                        witness->sparseEntries +=
-                            group.walk.computed + group.walk.reused;
+            }
+            witness->nativeChains += graph.chains.size();
+            // A Range matrix walks its sparse weights in its MatrixDeform's
+            // range scratch, one walk memo per group.
+            using Memo = RigExecSparseWalkMemo<rigExecStd::Vec3f>;
+            if (graph.opProgram && graph.opState && graph.opState->run) {
+                const auto &chains = graph.opProgram->chainRevision;
+                for (size_t c = 0; c < chains.size(); ++c) {
+                    RigExecChainDesc desc;
+                    if (chains[c] < 0 ||
+                        !RigExecProgramChainAt(*graph.opProgram->layout.program,
+                                               c, &desc) ||
+                        desc.members.empty()) {
+                        continue;
+                    }
+                    const size_t groups =
+                        graph.opProgram->layout.chains[c].Groups();
+                    for (size_t g = 0; g < groups; ++g) {
+                        const auto *memo = static_cast<const Memo *>(
+                            graph.opState->run->GetRangeScratch(desc.members[0],
+                                                                uint32_t(g)));
+                        if (memo) {
+                            witness->sparseEntries +=
+                                memo->computed + memo->reused;
+                        }
                     }
                 }
             }
@@ -384,14 +413,9 @@ _CheckRunBoth(const _Case &testCase)
     }
 }
 
-// Byte-identical results across valid partitionings: the chunk/group
-// caps, the fine grain (one step per cluster) and the serial schedule
-// each repartition the same rig; neither front end may publish a
-// different byte for any of them.
 static void
 _CheckPartitioning(const _Case &testCase, bool checkWitness)
 {
-    const _ScopedEnv chunkTarget("RIGEXEC_BAKED_CHUNK_VERTS", "1024");
     const _ScopedEnv grain("RIGEXEC_BAKED_GRAIN_US", "1000");
     const _ScopedEnv schedule("RIGEXEC_BAKED_SCHEDULE", "parallel");
     struct Config {
@@ -400,11 +424,13 @@ _CheckPartitioning(const _Case &testCase, bool checkWitness)
     };
     const std::vector<Config> configs = {
         {"default", {}},
-        {"chunked",
-         {{"RIGEXEC_BAKED_CHUNK_VERTS", "16"},
-          {"RIGEXEC_BAKED_GROUP_VERTS", "8"}}},
+        {"chunked", {{"RIGEXEC_BAKED_GROUP_VERTS", "8"}}},
         {"fine grain", {{"RIGEXEC_BAKED_GRAIN_US", "0"}}},
         {"serial", {{"RIGEXEC_BAKED_SCHEDULE", "serial"}}},
+        {"batched", {{"RIGEXEC_BAKED_BATCH_NODES", "64"}}},
+        {"batched fine grain",
+         {{"RIGEXEC_BAKED_BATCH_NODES", "64"},
+          {"RIGEXEC_BAKED_GRAIN_US", "0"}}},
     };
     std::vector<RigExecRigPose> baselinePoses;
     std::vector<std::vector<RigExecRuntimePoints>> baselinePlayed;
@@ -436,8 +462,10 @@ _CheckPartitioning(const _Case &testCase, bool checkWitness)
             continue;
         }
         if (checkWitness && i == 1) {
-            CHECK(baseline.nativeGroups == 0);
-            CHECK(witness.nativeGroups > 1);
+            // An op chain holds its points in one group unless the caps
+            // cut it into more.
+            CHECK(baseline.nativeGroups <= baseline.nativeChains);
+            CHECK(witness.nativeGroups > witness.nativeChains);
         }
         if (checkWitness && i == 2) {
             CHECK(witness.nativeClusters > baseline.nativeClusters);
@@ -668,7 +696,7 @@ _ClassicLinearSkinStage()
     skin.CreateRelationship(_rigExecInfluences).SetTargets(joints);
     skin.CreateAttribute(_rigExecElementSize, SdfValueTypeNames->Int).Set(10);
     skin.CreateAttribute(_rigExecSkinningMethod, SdfValueTypeNames->Token)
-        .Set(UsdSkelTokens->classicLinear);
+        .Set(_classicLinear);
     VtIntArray indices(kPoints * 10, 0);
     VtFloatArray weights(kPoints * 10, 0.0f);
     for (size_t i = 0; i < kPoints; ++i) {
@@ -767,7 +795,6 @@ _CheckDenseSparseEquivalence()
                          .AppendProperty(SchemaAttr::avarsTx)};
     std::vector<RigExecRigPose> densePoses, sparsePoses;
     std::vector<std::vector<RigExecRuntimePoints>> densePlayed, sparsePlayed;
-    const _ScopedEnv chunkTarget("RIGEXEC_BAKED_CHUNK_VERTS", "16");
     const _ScopedEnv groupTarget("RIGEXEC_BAKED_GROUP_VERTS", "8");
     _RunWitness denseWitness, sparseWitness;
     std::string error;

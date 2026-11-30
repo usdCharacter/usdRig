@@ -4,22 +4,25 @@
 // admission under edits, lifts and held frames, alongside numerical and
 // body-purity checks. Every registered example participates.
 // argv[1] = path to the examples directory.
-#include "rigExec/inputReplay.h"
-#include "rigExec/bakedOpValues.h"
-#include "rigExec/bakedProgram.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/bodyPurity.h"
-#include "rigExec/frozenContextInternal.h"
-#include "rigExec/rigEvaluator.h"
+#include "rigExec/internal/inputReplay.h"
+#include "rigExec/internal/bakedOpValues.h"
+#include "rigExec/api/bakedProgram.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/bodyPurity.h"
+#include "rigExec/internal/frozenContextInternal.h"
+#include "rigExec/api/rigEvaluator.h"
 #include "rigExecBake/bake.h"
 #include "rigExecBake/revisionReads.h"
 #include "rigExecBinary/format.h"
 #include "rigExecBinary/generated/rigexec_generated.h"
 #include "rigExecMath/latticeKernel.h"
+#include "rigExecMath/providerMatrixKernel.h"
 #include "rigExecAuthoring/rigBuilder.h"
 #include "rigExecExampleFixtures.h"
+#include "rigExecFrameRead.h"
 
 #include "pxr/base/arch/env.h"
+#include "pxr/base/gf/matrix3d.h"
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec2f.h"
 #include "pxr/base/gf/vec3d.h"
@@ -58,6 +61,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -309,6 +313,12 @@ RunChecked(RigExecRigEvaluator *evaluator,
     const size_t generations = evaluator->GetBakedGenerationCount();
     const RigExecRigPose pose = evaluator->Evaluate(time);
     CHECK(pose.valid);
+    if (!pose.valid || pose.comparisonMismatches != 0) {
+        for (size_t i = 0; i < pose.diagnostics.size() && i < 8; ++i) {
+            std::printf("    %s: %s\n", what.c_str(),
+                        pose.diagnostics[i].c_str());
+        }
+    }
     CHECK(pose.comparisonMismatches == 0);
     CHECK(evaluator->GetBakedGenerationCount() == generations + 1);
     const size_t mismatches = LeafMismatches(*evaluator, overrides, time, what);
@@ -318,6 +328,136 @@ RunChecked(RigExecRigEvaluator *evaluator,
     }
     CHECK(mismatches == 0);
     return pose;
+}
+
+// The weight drags that put their packet out of its contract, each with
+// the error its packet stops the frame with. Every other drag must run.
+const std::map<std::string, std::string> invalidWeightDrags = {
+    {"/BlendArmAsset/Rig/Weights/WristW.rigExec:defaultWeight",
+     "StaticWeights: a dense packet's default weight is not 0"},
+    {"/PropMathAsset/Rig/Weights/CardW.rigExec:defaultWeight",
+     "StaticWeights: a weight is not finite or outside [0, 1]"},
+    {"/ReadPhaseAsset/Rig/Weights/CageW.rigExec:defaultWeight",
+     "StaticWeights: a weight is not finite or outside [0, 1]"},
+    {"/SpineAsset/Rig/Weights/FinW.rigExec:defaultWeight",
+     "StaticWeights: a weight is not finite or outside [0, 1]"},
+};
+
+std::map<std::string, size_t> invalidWeightDragsSeen;
+
+// The drags that reach a matrix mover's default weight through a connection
+// and carry it outside [0, 1]: the mover whose MatrixDeform stops the frame.
+const std::map<std::string, std::string> invalidReachedWeightDrags = {
+    {"/PhaseConnectAsset/Rig/Movers/Dial/Gain.inputs:value",
+     "/PhaseConnectAsset/Rig/Movers/Cards/GainCard"},
+};
+
+// Whether \p drag is listed in invalidWeightDrags; if so, checks that
+// \p pose stopped at the dragged weight's packet with exactly its error.
+bool
+CheckInvalidWeightDrag(const RigExecRigPose &pose,
+                       const std::vector<RigExecValueOverride> &drag)
+{
+    if (drag.empty())
+        return false;
+    const SdfPath dragged =
+        drag.front().prim.AppendProperty(drag.front().attribute);
+    // A constraint's weight dragged outside [0, 1] stops its mover's node.
+    const VtValue &value = drag.front().value;
+    const double weight =
+        value.IsHolding<float>()    ? double(value.UncheckedGet<float>())
+        : value.IsHolding<double>() ? value.UncheckedGet<double>()
+                                    : 0.5;
+    if (drag.front().attribute == TfToken("inputs:defaultWeight") &&
+        !(weight >= 0.0 && weight <= 1.0) && !pose.valid) {
+        ++invalidWeightDragsSeen[dragged.GetString()];
+        // A mover run as an op node stops at that node with its op's error.
+        const std::string mover = dragged.GetPrimPath().GetString();
+        const std::string opSuffix =
+            ": a default weight is not finite or outside [0, 1]";
+        const std::string &first =
+            pose.diagnostics.empty() ? mover : pose.diagnostics[0];
+        const bool atOpNode =
+            first.compare(0, mover.size() + 7, mover + ": node ") == 0 &&
+            first.find(") failed: ") != std::string::npos &&
+            first.size() > opSuffix.size() &&
+            first.compare(first.size() - opSuffix.size(), opSuffix.size(),
+                          opSuffix) == 0;
+        const bool failed =
+            pose.diagnostics.size() == 2 &&
+            (first ==
+                 mover + ": inputs:defaultWeight is outside finite [0, 1]" ||
+             atOpNode) &&
+            pose.diagnostics[1] == "native program did not complete generation";
+        if (!failed) {
+            std::printf("FAIL %s: the drag did not stop at its constraint\n",
+                        dragged.GetText());
+            for (const std::string &line : pose.diagnostics)
+                std::printf("    %s\n", line.c_str());
+        }
+        CHECK(failed);
+        return true;
+    }
+    const auto reached = invalidReachedWeightDrags.find(dragged.GetString());
+    if (reached != invalidReachedWeightDrags.end() && !pose.valid) {
+        const std::string prefix = reached->second + ": node ";
+        const std::string suffix =
+            " (rig:MatrixDeform) failed: MatrixDeform: a default weight is not "
+            "finite or outside [0, 1]";
+        const std::string &line =
+            pose.diagnostics.empty() ? std::string() : pose.diagnostics[0];
+        const bool failed =
+            pose.diagnostics.size() == 2 && line.rfind(prefix, 0) == 0 &&
+            line.size() > suffix.size() &&
+            line.compare(line.size() - suffix.size(), suffix.size(), suffix) ==
+                0 &&
+            pose.diagnostics[1] == "native program did not complete generation";
+        if (!failed)
+            std::printf("FAIL %s: the drag did not stop at %s\n",
+                        dragged.GetText(), reached->second.c_str());
+        CHECK(failed);
+        return true;
+    }
+    const auto found = invalidWeightDrags.find(dragged.GetString());
+    if (found == invalidWeightDrags.end())
+        return false;
+    ++invalidWeightDragsSeen[found->first];
+    const std::string prefix = dragged.GetPrimPath().GetString() + ": node ";
+    const std::string suffix = " (rig:StaticWeights) failed: " + found->second;
+    const bool failed =
+        !pose.valid && pose.diagnostics.size() == 2 &&
+        pose.diagnostics[0].rfind(prefix, 0) == 0 &&
+        pose.diagnostics[0].size() > suffix.size() &&
+        pose.diagnostics[0].compare(pose.diagnostics[0].size() - suffix.size(),
+                                    suffix.size(), suffix) == 0 &&
+        pose.diagnostics[1] == "native program did not complete generation";
+    if (!failed)
+        std::printf("FAIL %s: the drag did not stop at its packet with "
+                    "'%s'\n",
+                    dragged.GetText(), found->second.c_str());
+    CHECK(failed);
+    return true;
+}
+
+void
+RunCheckedOrFailsAtItsPacket(RigExecRigEvaluator *evaluator,
+                             const std::vector<RigExecValueOverride> &drag,
+                             UsdTimeCode time, const std::string &what)
+{
+    evaluator->SetInteractiveOverrides(drag);
+    const size_t generations = evaluator->GetBakedGenerationCount();
+    const RigExecRigPose pose = evaluator->Evaluate(time);
+    if (CheckInvalidWeightDrag(pose, drag))
+        return;
+    CHECK(pose.valid);
+    CHECK(pose.comparisonMismatches == 0);
+    CHECK(evaluator->GetBakedGenerationCount() == generations + 1);
+    const size_t mismatches = LeafMismatches(*evaluator, drag, time, what);
+    if (mismatches) {
+        std::printf("FAIL %s: %zu leaf/read mismatch(es)\n", what.c_str(),
+                    mismatches);
+    }
+    CHECK(mismatches == 0);
 }
 
 template <class T>
@@ -503,8 +643,8 @@ def Xform "Asset"
             )
             {
                 double avars:rz.timeSamples = {
-                    1: 0.2,
-                    10: 0.4,
+                    1: 0.1,
+                    10: 0.2,
                 }
                 matrix4d rest:space = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
             }
@@ -655,28 +795,15 @@ ReaderWalkMismatches(const RigExecRigEvaluator &evaluator,
 void
 TestProviderMatrixFallbackAdmission()
 {
-    RigExecBakedProgramImpl program;
     const RigExecPointFrame identity;
-    const auto landmarks = identity.points;
-    program.restFrames = {identity};
-    program.restPts = {landmarks};
-    program.base = {identity};
-    program.fin = {identity};
-    program.baseLast = {0};
-    program.finLast = {0};
-    program.baseMatrix = {GfMatrix4d(1.0)};
-    program.finalMatrix = {GfMatrix4d(1.0)};
-    program.jointSlots = {0};
-    RigExecBakedStep step;
-    step.kind = RigExecBakedStepKind::ProviderMatrix;
-    step.object = 0;
-    step.part = 1;
+    RigExecPointFrame rest = identity;
+    using Frame = RigExecProviderFrameT<GfVec3d>;
+    const auto view = [](const RigExecPointFrame &frame) {
+        return Frame{frame.points, frame.IsValid(), frame.IsDegenerate()};
+    };
     const auto run = [&](const RigExecPointFrame &final) {
-        program.fin[0] = final;
-        // Poison the previous output to check publication, including recovery.
-        program.finalMatrix[0] = GfMatrix4d(7.0);
-        RigExecBakedRunPoseStep(&program, &step, UsdTimeCode(1.0));
-        return program.finalMatrix[0];
+        return RigExecProviderFinalMatrixT<GfMatrix3d, GfVec3d, GfMatrix4d>(
+            view(rest), view(final), view(identity), true);
     };
     RigExecPointFrame translated = identity;
     for (auto &point : translated.points)
@@ -697,17 +824,17 @@ TestProviderMatrixFallbackAdmission()
     }
     // A degenerate rest does not reject a still-usable final fallback. Keep
     // the captured reference basis and Base, as the seeded-provider path does.
-    program.restFrames[0].flags |= RigExecPointFrameDegenerate;
+    rest.flags |= RigExecPointFrameDegenerate;
     CHECK(run(translated) == expected);
-    program.restFrames[0] = identity;
+    rest = identity;
     CHECK(run(translated) == expected);
 }
 
 // The walk resolver against the read it restates, over every reader walk
 // (chain-routed bindings and path leaves read through the resolved inputs)
 // of every fixture, at three frames: with no override, under a drag on a
-// chain target the walks meet and on a NaN there (which skips the chain,
-// leaving the override standing at its target), and lifted. The in-memory
+// chain target the walks meet, on a NaN there (which fails the frame with
+// the chain's error), and lifted. The in-memory
 // rig adds a float read of a double chain target.
 void
 TestWalkResolverEqualsGetAttribute(const std::string &examples)
@@ -725,7 +852,7 @@ TestWalkResolverEqualsGetAttribute(const std::string &examples)
         stages.emplace_back("float at double", stage);
         rigs.push_back(SdfPath("/Asset/Rig"));
     }
-    size_t checked = 0, doubleTails = 0, skipped = 0;
+    size_t checked = 0, doubleTails = 0, nanFailures = 0;
     for (size_t i = 0; i < stages.size(); ++i) {
         const std::string &name = stages[i].first;
         const UsdStageRefPtr &stage = stages[i].second;
@@ -751,23 +878,38 @@ TestWalkResolverEqualsGetAttribute(const std::string &examples)
         }
         for (const UsdTimeCode t : Frames(stage)) {
             std::vector<std::vector<RigExecValueOverride>> cases = {{}};
+            size_t nanCase = SIZE_MAX;
             if (!target.IsEmpty()) {
                 cases.push_back(DragBy(stage, target, t, 0.25));
                 const UsdAttribute a = stage->GetAttributeAtPath(target);
+                nanCase = cases.size();
                 if (a.GetTypeName() == SdfValueTypeNames->Double) {
                     cases.push_back({DragOf(target, std::nan(""))});
                 } else if (a.GetTypeName() == SdfValueTypeNames->Float) {
                     cases.push_back({DragOf(target, std::nanf(""))});
-                }
+                } else
+                    nanCase = SIZE_MAX;
                 cases.push_back({});
             }
             for (size_t c = 0; c < cases.size(); ++c) {
                 evaluator->SetInteractiveOverrides(cases[c]);
                 const RigExecRigPose pose = evaluator->Evaluate(t);
-                CHECK(pose.valid);
-                for (const char valid : program->chainValid) {
-                    skipped += valid ? 0 : 1;
+                if (c == nanCase) {
+                    CHECK(!pose.valid);
+                    CHECK(std::any_of(
+                        pose.diagnostics.begin(), pose.diagnostics.end(),
+                        [&](const std::string &line) {
+                            return line.find("property chain " +
+                                             target.GetString() +
+                                             ": authored base is not "
+                                             "finite") != std::string::npos;
+                        }));
+                    ++nanFailures;
+                    continue;
                 }
+                if (CheckInvalidWeightDrag(pose, cases[c]))
+                    continue;
+                CHECK(pose.valid);
                 const std::string what = "walk resolver " + name + " at " +
                                          Text(t.GetValue()) + " case " +
                                          std::to_string(c);
@@ -777,11 +919,11 @@ TestWalkResolverEqualsGetAttribute(const std::string &examples)
         }
     }
     std::printf("walk resolver: %zu walk read(s) checked, %zu float walk(s) "
-                "of a double hop, %zu skipped chain(s) seen\n",
-                checked, doubleTails, skipped);
+                "of a double hop, %zu NaN drag(s) failed their frame\n",
+                checked, doubleTails, nanFailures);
     CHECK(checked > 0);
     CHECK(doubleTails > 0);
-    CHECK(skipped > 0);
+    CHECK(nanFailures > 0);
 }
 
 // For every visited binding, after every run, the leaf is the read: with no
@@ -815,9 +957,13 @@ CheckBodyLeavesEqualTheFunnel(const Fixture &f, const UsdStageRefPtr &stage,
             if (drag.empty()) {
                 return;
             }
-            RunChecked(evaluator, drag, t,
-                       name + " " + kind + " " + path.GetString() + " at " +
-                           Text(t.GetValue()));
+            const std::string what = name + " " + kind + " " +
+                                     path.GetString() + " at " +
+                                     Text(t.GetValue());
+            if (std::string(kind) == "weight object")
+                RunCheckedOrFailsAtItsPacket(evaluator, drag, t, what);
+            else
+                RunChecked(evaluator, drag, t, what);
         }
         RunChecked(evaluator, {}, frames.back(),
                    name + " lifted " + kind + " " + path.GetString());
@@ -1031,8 +1177,10 @@ RoutedCase(const Fixture &f, const SdfPath &property, const VtValue &dragged,
     CHECK(attribute.Set(dragged));
     pose = RunChecked(evaluator.get(), {}, t, name + ", edited");
     if (std::string(what) == "wire dropoff")
-        CHECK(before.movedProperties.at(SdfPath("/Asset/WireMesh.points")) !=
-              pose.movedProperties.at(SdfPath("/Asset/WireMesh.points")));
+        CHECK(ReadFrame(before).movedProperties.at(
+                  SdfPath("/Asset/WireMesh.points")) !=
+              ReadFrame(pose).movedProperties.at(
+                  SdfPath("/Asset/WireMesh.points")));
     CHECK(evaluator->GetBakedProgramBuildCount() == builds);
     CHECK(PoseMismatches(FreshPose(stage, f.rig, t), pose, name + ", edited") ==
           0);
@@ -1320,6 +1468,11 @@ TestBindingFixtureInputs(const std::string &examples)
         CheckAHeldLeafIsNotResampled(f, evaluator.get(), t);
         CheckBodyLeavesEqualTheFunnel(f, stage, evaluator.get());
     }
+    // Each fixture drags its weight at three frames.
+    for (const char *weight :
+         {"/BlendArmAsset/Rig/Weights/WristW.rigExec:defaultWeight",
+          "/PropMathAsset/Rig/Weights/CardW.rigExec:defaultWeight"})
+        CHECK(invalidWeightDragsSeen[weight] == 3);
 }
 
 uint64_t
@@ -1433,30 +1586,6 @@ TestAnAvarPatchExportsThePatchedBinding(const std::string &examples)
 // ---------------------------------------------------------------------------
 // Path leaves (revision packets and weight-object gathers).
 
-// The resolved inputs as the prologue placed them, from the program's after
-// a run: the epilogue publishes the pose weights into them, so those paths
-// go back to the chain result, else the override, else nothing.
-RigExecResolvedInputs
-PrologueInputs(const RigExecBakedProgramImpl &B,
-               const std::vector<RigExecValueOverride> &overrides)
-{
-    RigExecResolvedInputs R = *B.resolvedInputs;
-    for (const SdfPath &path : B.poseWeightPaths) {
-        R.ClearProperty(path);
-        for (const RigExecValueOverride &o : overrides) {
-            if (!o.attribute.IsEmpty() &&
-                o.prim.AppendProperty(o.attribute) == path) {
-                R.SetProperty(path, o.value);
-            }
-        }
-        const auto found = B.propertyResults.find(path);
-        if (found != B.propertyResults.end()) {
-            R.SetProperty(path, found->second);
-        }
-    }
-    return R;
-}
-
 SdfPath
 RootOf(const UsdStageRefPtr &stage)
 {
@@ -1569,32 +1698,6 @@ GeometryFixtures(const std::string &examples)
     };
 }
 
-// The shadow assembly after the last run, held empty.
-size_t
-ShadowChecked(const RigExecRigEvaluator &evaluator,
-              const std::vector<RigExecValueOverride> &overrides,
-              UsdTimeCode time, const std::string &what)
-{
-    const RigExecBakedProgram *program = evaluator.GetBakedProgram();
-    CHECK(program);
-    if (!program) {
-        return 0;
-    }
-    size_t compared = 0;
-    const std::vector<std::string> report =
-        RigExecBakedProgramTesting::ShadowAssembly(
-            *program,
-            PrologueInputs(
-                rigExec::RigExecBakedProgramAccess::StepGraph(*program),
-                overrides),
-            time, {}, &compared);
-    for (size_t i = 0; i < report.size() && i < 6; ++i) {
-        std::printf("FAIL %s: %s\n", what.c_str(), report[i].c_str());
-    }
-    CHECK(report.empty());
-    return compared;
-}
-
 // A float drag on \p property, typed as the attribute is.
 std::vector<RigExecValueOverride>
 DragTo(const UsdStageRefPtr &stage, const SdfPath &property, double value)
@@ -1654,28 +1757,22 @@ UpstreamNumberedHop(const RigExecBakedProgramImpl &B)
     return SdfPath();
 }
 
-// For every covered revision of every geometry fixture, after every run,
-// the packet assembled from the leaves the prologue sampled equals the one
-// RigExecAssembleParameters assembles off the stage through the same
-// resolved inputs, packet, status and lines: with no override at frames 1,
-// 4 and 9, under a drag on a control avar, and under an override on a mover
-// input (a defaultWeight, and a blend channel's weight where there is one).
+// Each geometry fixture's runs, with no override at two frames, under a
+// drag on a control avar and under an override on a mover input (a
+// defaultWeight, and a blend channel's weight where there is one), match a
+// fresh evaluator's.
 void
-CheckPureAssemblyEqualsTheStageAssembler(const GeometryFixture &f,
-                                         const UsdStageRefPtr &stage,
-                                         const SdfPath &rig,
-                                         RigExecRigEvaluator *evaluator,
-                                         size_t coldCompared,
-                                         std::set<RigExecRevisionOp> &reached)
+CheckOverrideRunsMatchFreshPoses(const GeometryFixture &f,
+                                 const UsdStageRefPtr &stage,
+                                 const SdfPath &rig,
+                                 RigExecRigEvaluator *evaluator)
 {
     const double start = stage->GetStartTimeCode();
     const std::string name = f.name;
-    size_t compared = coldCompared;
     for (const double offset : {3.0, 8.0}) {
         const UsdTimeCode t(start + offset);
         const std::string what = name + " at " + Text(t.GetValue());
         RunChecked(evaluator, {}, t, what);
-        compared = std::max(compared, ShadowChecked(*evaluator, {}, t, what));
     }
     const RigExecBakedProgramImpl *B = Program(*evaluator);
     CHECK(B);
@@ -1728,35 +1825,14 @@ CheckPureAssemblyEqualsTheStageAssembler(const GeometryFixture &f,
         }
         const std::string what = name + " " + c.label;
         const RigExecRigPose pose = RunChecked(evaluator, c.overrides, t, what);
-        ShadowChecked(*evaluator, c.overrides, t, what);
         CHECK(PoseMismatches(FreshOverridePose(stage, rig, t, c.overrides),
                              pose, what) == 0);
         if (c.lift) {
             RunChecked(evaluator, {}, t, what + ", lifted");
-            ShadowChecked(*evaluator, {}, t, what + ", lifted");
         }
     }
-    std::printf("shadow %s: %zu covered revision(s), %zu override "
-                "case(s), upstream hop %s\n",
-                f.name, compared, cases.size(),
-                hop.IsEmpty() ? "-" : hop.GetText());
-    // The operations the shadow compared on this fixture.
-    for (const auto &chain : Program(*evaluator)->chains) {
-        if (!chain.haveBase) {
-            continue;
-        }
-        for (const auto &revision : chain.revisions) {
-            if (revision.leaves.decl.assembles) {
-                reached.insert(revision.op);
-            }
-        }
-        for (const auto &derived : chain.derived) {
-            if (derived.revision.leaves.decl.assembles &&
-                (derived.matrixTarget || derived.haveBase)) {
-                reached.insert(derived.revision.op);
-            }
-        }
-    }
+    std::printf("overrides %s: %zu case(s), upstream hop %s\n", f.name,
+                cases.size(), hop.IsEmpty() ? "-" : hop.GetText());
 }
 
 // A mover's `inputs:defaultWeight` connected to a control's avar on a rig
@@ -1792,6 +1868,12 @@ TestADragUpstreamOfAMoverInputReachesItsLeaf(const std::string &examples)
         }
         CHECK(stage->GetAttributeAtPath(input).SetConnections({avar}));
         const UsdTimeCode t(stage->GetStartTimeCode() + 3.0);
+        // A default weight outside [0, 1] stops the frame: keep the avar,
+        // and both drags of it, inside that range.
+        const UsdAttribute driver = stage->GetAttributeAtPath(avar);
+        CHECK(driver.GetTypeName().GetType() == TfType::Find<float>()
+                  ? driver.Set(0.25f, t)
+                  : driver.Set(0.25, t));
         auto evaluator = MakeEvaluator(stage, rig);
         RunChecked(evaluator.get(), {}, t, "upstream, before");
         CHECK(!Program(*evaluator)->hasPropertyChains);
@@ -1800,65 +1882,16 @@ TestADragUpstreamOfAMoverInputReachesItsLeaf(const std::string &examples)
             const std::string what = "upstream " + Text(delta);
             const RigExecRigPose pose =
                 RunChecked(evaluator.get(), drag, t, what);
-            CHECK(ShadowChecked(*evaluator, drag, t, what) > 0);
             CHECK(PoseMismatches(FreshOverridePose(stage, rig, t, drag), pose,
                                  what) == 0);
         }
         RunChecked(evaluator.get(), {}, t, "upstream, lifted");
-        ShadowChecked(*evaluator, {}, t, "upstream, lifted");
         std::printf("upstream %s: %s connected to %s\n", f.name,
                     input.GetText(), avar.GetText());
         return;
     }
     std::printf("FAIL no chainless fixture with a mover input and an avar\n");
     CHECK(false);
-}
-
-// A declaration with `inputs:defaultWeight` left out: the shadow names the
-// read the leaf assembly could not answer, and the packet it then built.
-void
-TestAnUndeclaredReadIsNamed(const std::string &examples)
-{
-    UsdStageRefPtr stage = UsdStage::Open(examples + "/06_LatticeBulge.usda");
-    CHECK(stage);
-    if (!stage) {
-        return;
-    }
-    const SdfPath rig = RootOf(stage);
-    auto evaluator = MakeEvaluator(stage, rig);
-    const UsdTimeCode t(stage->GetStartTimeCode() + 3.0);
-    RunChecked(evaluator.get(), {}, t, "undeclared, before");
-    const SdfPath weight = LeafDefaultWeight(stage, *Program(*evaluator));
-    CHECK(!weight.IsEmpty());
-    if (weight.IsEmpty()) {
-        return;
-    }
-    const std::vector<RigExecValueOverride> drag = DragTo(stage, weight, 0.37);
-    RunChecked(evaluator.get(), drag, t, "undeclared, override");
-    const SdfPath mover = weight.GetPrimPath();
-    size_t compared = 0;
-    const std::vector<std::string> report =
-        RigExecBakedProgramTesting::ShadowAssembly(
-            *evaluator->GetBakedProgram(),
-            PrologueInputs(*Program(*evaluator), drag), t,
-            [&mover](const SdfPath &path, RigExecRevisionLeafDecl *decl) {
-                if (path == mover) {
-                    decl->roles[size_t(
-                        RigExecRevisionLeafRole::DefaultWeight)] = -1;
-                }
-            },
-            &compared);
-    bool named = false, differs = false;
-    for (const std::string &line : report) {
-        std::printf("undeclared: %s\n", line.c_str());
-        named = named || (line.find(mover.GetString()) != std::string::npos &&
-                          line.find("undeclared read inputs:defaultWeight") !=
-                              std::string::npos);
-        differs = differs ||
-                  line.find("packets differ (weights") != std::string::npos;
-    }
-    CHECK(named);
-    CHECK(differs);
 }
 
 // Every key the exporter's enumeration emits for a covered revision is a
@@ -2041,43 +2074,52 @@ TestRevisionLeavesCoverTheExporterEnumeration(const std::string &examples)
             }
         }
         size_t scalars = 0, unlisted = 0;
-        const auto listedCheck = [&](const RigExecBakedPathLeaves &leaves) {
-            for (size_t k = 0; k < leaves.decl.keys.size(); ++k) {
-                const RigExecRevisionLeafKey &key = leaves.decl.keys[k];
-                const bool resolved =
-                    key.flavour == RigExecRevisionLeafFlavour::Resolved ||
-                    key.flavour == RigExecRevisionLeafFlavour::ResolvedOnly;
-                const bool scalar =
-                    key.type == RigExecRevisionLeafType::Bool ||
-                    key.type == RigExecRevisionLeafType::Int ||
-                    key.type == RigExecRevisionLeafType::Float ||
-                    key.type == RigExecRevisionLeafType::Token;
-                // An authored rest value (the wrinkle's topology token) is
-                // read at Default, and the exporter lists no slot for one.
-                const bool atTime = key.time == RigExecRevisionLeafTime::AtTime;
-                if (!resolved || !scalar || !atTime ||
-                    !stage->GetAttributeAtPath(key.path)) {
-                    continue;
-                }
-                ++scalars;
-                if (!listed.count(key.path)) {
-                    if (unlisted < 6) {
-                        std::printf("FAIL %s: %s is no listed input\n", f.name,
-                                    key.path.GetText());
+        // A pinned leaf is a compiled rig constant: the file lists no slot.
+        const auto listedCheck =
+            [&](const RigExecBakedPathLeaves &leaves,
+                const std::vector<RigExecBakedRolePin> &pins) {
+                for (size_t k = 0; k < leaves.decl.keys.size(); ++k) {
+                    if (std::any_of(pins.begin(), pins.end(),
+                                    [k](const RigExecBakedRolePin &pin) {
+                                        return pin.leaf == int(k);
+                                    }))
+                        continue;
+                    const RigExecRevisionLeafKey &key = leaves.decl.keys[k];
+                    const bool resolved =
+                        key.flavour == RigExecRevisionLeafFlavour::Resolved ||
+                        key.flavour == RigExecRevisionLeafFlavour::ResolvedOnly;
+                    const bool scalar =
+                        key.type == RigExecRevisionLeafType::Bool ||
+                        key.type == RigExecRevisionLeafType::Int ||
+                        key.type == RigExecRevisionLeafType::Float ||
+                        key.type == RigExecRevisionLeafType::Token;
+                    // An authored rest value (the wrinkle's topology token) is
+                    // read at Default, and the exporter lists no slot for one.
+                    const bool atTime =
+                        key.time == RigExecRevisionLeafTime::AtTime;
+                    if (!resolved || !scalar || !atTime ||
+                        !stage->GetAttributeAtPath(key.path)) {
+                        continue;
                     }
-                    ++unlisted;
+                    ++scalars;
+                    if (!listed.count(key.path)) {
+                        if (unlisted < 6) {
+                            std::printf("FAIL %s: %s is no listed input\n",
+                                        f.name, key.path.GetText());
+                        }
+                        ++unlisted;
+                    }
                 }
-            }
-        };
+            };
         const RigExecBakedProgramImpl &E = *Program(*evaluator);
         for (const auto &chain : E.chains) {
             for (const auto &revision : chain.revisions) {
                 if (revision.leaves.decl.assembles) {
-                    listedCheck(revision.leaves);
+                    listedCheck(revision.leaves, revision.pins);
                 }
             }
             for (const auto &derived : chain.derived) {
-                listedCheck(derived.revision.leaves);
+                listedCheck(derived.revision.leaves, derived.revision.pins);
             }
         }
         CHECK(unlisted == 0);
@@ -2112,7 +2154,6 @@ RoutedSmoothScrubCase(const std::string &examples)
         const auto drag = DragTo(stage, input, value);
         const std::string what = "smooth scrub " + Text(value);
         const RigExecRigPose pose = RunChecked(evaluator.get(), drag, t, what);
-        ShadowChecked(*evaluator, drag, t, what);
         CHECK(PoseMismatches(FreshOverridePose(stage, rig, t, drag), pose,
                              what) == 0);
     }
@@ -2163,10 +2204,10 @@ RoutedPathLeafCases(const std::string &examples)
             const auto drag = DragTo(stage, property, 0.5);
             RigExecRigPose pose =
                 RunChecked(evaluator.get(), drag, t, "skin weight, drag");
-            ShadowChecked(*evaluator, drag, t, "skin weight, drag");
-            CHECK(
-                before.movedProperties.at(SdfPath("/Asset/SkinMesh.points")) !=
-                pose.movedProperties.at(SdfPath("/Asset/SkinMesh.points")));
+            CHECK(ReadFrame(before).movedProperties.at(
+                      SdfPath("/Asset/SkinMesh.points")) !=
+                  ReadFrame(pose).movedProperties.at(
+                      SdfPath("/Asset/SkinMesh.points")));
             CHECK(PoseMismatches(FreshOverridePose(stage, rig, t, drag), pose,
                                  "skin weight, drag") == 0);
             pose = RunChecked(evaluator.get(), {}, t, "skin weight, released");
@@ -2175,7 +2216,6 @@ RoutedPathLeafCases(const std::string &examples)
             const size_t builds = evaluator->GetBakedProgramBuildCount();
             CHECK(attribute.Set(0.5f));
             pose = RunChecked(evaluator.get(), {}, t, "skin weight, edited");
-            ShadowChecked(*evaluator, {}, t, "skin weight, edited");
             CHECK(evaluator->GetBakedProgramBuildCount() == builds);
             CHECK(PoseMismatches(FreshPose(stage, rig, t), pose,
                                  "skin weight, edited") == 0);
@@ -2203,7 +2243,6 @@ RoutedPathLeafCases(const std::string &examples)
         CHECK(values.Set(painted));
         const RigExecRigPose pose =
             RunChecked(evaluator.get(), {}, t, "painted, edited");
-        ShadowChecked(*evaluator, {}, t, "painted, edited");
         CHECK(PoseMismatches(FreshPose(stage, rig, t), pose,
                              "painted, edited") == 0);
         std::printf("routed painted weights: disposition %d\n",
@@ -2270,7 +2309,6 @@ RoutedDeformerCases(const std::string &examples)
         CHECK(dial.Set(0.75));
         const RigExecRigPose pose =
             RunChecked(evaluator.get(), {}, t, "unread dial, edited");
-        ShadowChecked(*evaluator, {}, t, "unread dial, edited");
         CHECK(evaluator->GetBakedProgramBuildCount() == builds);
         CHECK(PoseMismatches(FreshPose(stage, f.rig, t), pose,
                              "unread dial, edited") == 0);
@@ -2306,7 +2344,6 @@ RoutedDeformerCases(const std::string &examples)
             CHECK(avar.Set(0.45));
             const RigExecRigPose pose =
                 RunChecked(evaluator.get(), {}, t, "avar dial, edited");
-            ShadowChecked(*evaluator, {}, t, "avar dial, edited");
             CHECK(evaluator->GetBakedProgramBuildCount() == builds);
             CHECK(PoseMismatches(FreshPose(stage, rig, t), pose,
                                  "avar dial, edited") == 0);
@@ -2385,8 +2422,8 @@ RoutedDeformerCases(const std::string &examples)
             CHECK(dial.Set(edited));
             const RigExecRigPose pose =
                 RunChecked(evaluator.get(), {}, t, "shader dial, edited");
-            ShadowChecked(*evaluator, {}, t, "shader dial, edited");
-            CHECK(before.movedProperties != pose.movedProperties);
+            CHECK(ReadFrame(before).movedProperties !=
+                  ReadFrame(pose).movedProperties);
             CHECK(evaluator->GetBakedProgramBuildCount() == builds);
             CHECK(PoseMismatches(FreshPose(stage, dialRig, t), pose,
                                  "shader dial, edited") == 0);
@@ -2412,23 +2449,14 @@ RoutedDeformerCases(const std::string &examples)
         return;
     }
     const SdfPath cage = lattice->binding.cagePoints;
-    // The bind's Bernstein factors are the revision's own compiled rig data: a
-    // frame that moves only the posed cage reuses them.
-    const size_t binds = lattice->surfaceCache.LatticeBuilds();
-    CHECK(binds > 0);
     const RigExecRigPose cageNext =
         RunChecked(evaluator.get(), {}, UsdTimeCode(t.GetValue() + 1.0),
                    "lattice cage, next frame");
-    const RigExecBakedProgramImpl::GeomRevision *nextFrame =
-        FirstRevisionOf(*evaluator, RigExecRevisionOp::Lattice);
-    CHECK(nextFrame && nextFrame->surfaceCache.LatticeBuilds() == binds);
-    // The posed cage moved between the frames, so the strip's points did:
-    // the lattice ran at t+1, through the bind it kept.
     const SdfPath slab("/LatticeAsset/Geom/Slab.points");
-    const auto slabBefore = cageBefore.movedProperties.find(slab);
-    const auto slabNext = cageNext.movedProperties.find(slab);
-    CHECK(slabBefore != cageBefore.movedProperties.end() &&
-          slabNext != cageNext.movedProperties.end() &&
+    const auto slabBefore = ReadFrame(cageBefore).movedProperties.find(slab);
+    const auto slabNext = ReadFrame(cageNext).movedProperties.find(slab);
+    CHECK(slabBefore != ReadFrame(cageBefore).movedProperties.end() &&
+          slabNext != ReadFrame(cageNext).movedProperties.end() &&
           slabBefore->second.IsHolding<VtVec3fArray>() &&
           slabNext->second.IsHolding<VtVec3fArray>() &&
           slabBefore->second != slabNext->second);
@@ -2443,11 +2471,6 @@ RoutedDeformerCases(const std::string &examples)
     CHECK(attribute.Set(moved));
     const RigExecRigPose pose =
         RunChecked(evaluator.get(), {}, t, "lattice cage, edited");
-    // A new bind cage moves the bound the factors were taken in.
-    const RigExecBakedProgramImpl::GeomRevision *edited =
-        FirstRevisionOf(*evaluator, RigExecRevisionOp::Lattice);
-    CHECK(edited && edited->surfaceCache.LatticeBuilds() > binds);
-    ShadowChecked(*evaluator, {}, t, "lattice cage, edited");
     CHECK(evaluator->GetBakedProgramBuildCount() == builds);
     CHECK(PoseMismatches(FreshPose(stage, rig, t), pose,
                          "lattice cage, edited") == 0);
@@ -2480,11 +2503,9 @@ CheckAHeldPathLeafIsNotResampled(const GeometryFixture &f,
                 B->pathLeafRefs.size(), static_cast<unsigned long long>(first));
 }
 
-// Preserve the cold assembly check before measuring the held sample decision.
 void
 TestGeometryFixtureInputs(const std::string &examples)
 {
-    std::set<RigExecRevisionOp> reached;
     // Finite assembly/read-site representatives. Each selected fixture keeps
     // its complete cold, held, sampled and override/fresh-reference history.
     const std::set<std::string> representatives = {"01",
@@ -2519,31 +2540,10 @@ TestGeometryFixtureInputs(const std::string &examples)
         auto evaluator = MakeEvaluator(stage, rig);
         const UsdTimeCode t(stage->GetStartTimeCode());
         RunChecked(evaluator.get(), {}, t, std::string(f.name) + " first");
-        const size_t coldCompared =
-            ShadowChecked(*evaluator, {}, t,
-                          std::string(f.name) + " at " + Text(t.GetValue()));
         CheckAHeldPathLeafIsNotResampled(f, evaluator.get(), t);
-        CheckPureAssemblyEqualsTheStageAssembler(f, stage, rig, evaluator.get(),
-                                                 coldCompared, reached);
+        CheckOverrideRunsMatchFreshPoses(f, stage, rig, evaluator.get());
     }
     CHECK(selectedFixtures == representatives.size());
-    // Every operation the leaves assemble is held to the stage assembler on
-    // some fixture (an external mover's payload in testRigExecExternalMovers).
-    for (const RigExecRevisionOp op :
-         {RigExecRevisionOp::Matrix, RigExecRevisionOp::Skin,
-          RigExecRevisionOp::BlendShape, RigExecRevisionOp::VolumeCorrect,
-          RigExecRevisionOp::Smooth, RigExecRevisionOp::Lattice,
-          RigExecRevisionOp::SurfaceProject, RigExecRevisionOp::Ribbon,
-          RigExecRevisionOp::Wire, RigExecRevisionOp::EmitGuidePoints,
-          RigExecRevisionOp::RecomputeNormals,
-          RigExecRevisionOp::RecomputeExtent, RigExecRevisionOp::DeltaMush,
-          RigExecRevisionOp::Wrinkle, RigExecRevisionOp::SurfaceProjector,
-          RigExecRevisionOp::ShaderDials}) {
-        if (!reached.count(op)) {
-            std::printf("FAIL shadow: no fixture reached op %d\n", int(op));
-        }
-        CHECK(reached.count(op) == 1);
-    }
 }
 
 // Build's settings reach a frozen clone (frozenDetail::_CloneImpl): the
@@ -2564,8 +2564,8 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     if (!row) {
         return;
     }
-    ArchSetEnv("RIGEXEC_BAKED_CHUNK_VERTS", "7", /*overwrite=*/true);
-    ArchSetEnv("RIGEXEC_BAKED_MAX_CHUNKS", "3", /*overwrite=*/true);
+    ArchSetEnv("RIGEXEC_BAKED_GROUP_VERTS", "7", /*overwrite=*/true);
+    ArchSetEnv("RIGEXEC_BAKED_GROUP_CAP", "3", /*overwrite=*/true);
     ArchSetEnv("RIGEXEC_PURITY_AUDIT", "1", /*overwrite=*/true);
     UsdStageRefPtr stage = UsdStage::Open(examples + "/" + row->stage);
     CHECK(stage);
@@ -2574,8 +2574,8 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
         evaluator = MakeEvaluator(stage, RootOf(stage));
         evaluator->Evaluate(UsdTimeCode(stage->GetStartTimeCode()));
     }
-    ArchRemoveEnv("RIGEXEC_BAKED_CHUNK_VERTS");
-    ArchRemoveEnv("RIGEXEC_BAKED_MAX_CHUNKS");
+    ArchRemoveEnv("RIGEXEC_BAKED_GROUP_VERTS");
+    ArchRemoveEnv("RIGEXEC_BAKED_GROUP_CAP");
     ArchRemoveEnv("RIGEXEC_PURITY_AUDIT");
     const RigExecBakedProgramImpl *B =
         evaluator ? Program(*evaluator) : nullptr;
@@ -2583,8 +2583,8 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     if (!B) {
         return;
     }
-    CHECK(B->chunkVertexTarget == 7);
-    CHECK(B->chunkCap == 3);
+    CHECK(B->groupVertexTarget == 7);
+    CHECK(B->groupCap == 3);
     CHECK(B->purityAudit);
     // The other settings away from their defaults, and every stamp and
     // counter non-zero, on the source; nothing runs it again.
@@ -2608,8 +2608,8 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     source->leafVisits = 29;
     source->sourceWatchVisits = 31;
     auto clone = std::make_unique<RigExecBakedProgramImpl>();
-    clone->chunkVertexTarget = 1;
-    clone->chunkCap = 1;
+    clone->groupVertexTarget = 1;
+    clone->groupCap = 1;
     clone->useSimd = !B->useSimd;
     clone->purityAudit = false;
     clone->purityViolations.count.store(5);
@@ -2631,8 +2631,8 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     clone->leafVisits = 1;
     clone->sourceWatchVisits = 1;
     frozenDetail::_CloneImpl(*B, clone.get());
-    CHECK(clone->chunkVertexTarget == B->chunkVertexTarget);
-    CHECK(clone->chunkCap == B->chunkCap);
+    CHECK(clone->groupVertexTarget == B->groupVertexTarget);
+    CHECK(clone->groupCap == B->groupCap);
     CHECK(clone->useSimd == B->useSimd);
     CHECK(clone->purityAudit);
     CHECK(clone->purityViolations.count.load() == 0);
@@ -2856,7 +2856,12 @@ TestNoBodyReadsTheStage(const std::string &examples)
             evaluator->SetInteractiveOverrides(drag);
             const size_t generations = evaluator->GetBakedGenerationCount();
             const RigExecRigPose pose = evaluator->Evaluate(t);
-            CHECK(pose.valid);
+            if (!CheckInvalidWeightDrag(pose, drag) && !pose.valid) {
+                ++failures;
+                std::printf("FAIL %s %s at %g: the pose is invalid: %s\n",
+                            f.name.c_str(), what.c_str(), t.GetValue(),
+                            TfStringJoin(pose.diagnostics, "; ").c_str());
+            }
             ++fixtureRuns;
             if (evaluator->GetBakedGenerationCount() == generations + 1) {
                 ++fixtureBaked;
@@ -2937,6 +2942,10 @@ TestNoBodyReadsTheStage(const std::string &examples)
     }
     // The volatile scope is exercised: some fixture reaches the oracle.
     CHECK(!volatileRigs.empty());
+    for (const char *weight :
+         {"/ReadPhaseAsset/Rig/Weights/CageW.rigExec:defaultWeight",
+          "/SpineAsset/Rig/Weights/FinW.rigExec:defaultWeight"})
+        CHECK(invalidWeightDragsSeen[weight] > 0);
 }
 
 // A cubic wire over ten points whose envelope is sparse with a zero
@@ -2974,97 +2983,6 @@ WireMesh()
         mesh.emplace_back(0.3f * float(i), 0.1f, -0.2f * float(i));
     }
     return mesh;
-}
-
-// The wire-basis memo is owned, not shared (RigExecWireBasisCache): through
-// a cache the kernel answers bit-for-bit what it answers building the basis
-// for one call; a repeat builds nothing; a moved bind table rebuilds and
-// answers the fresh build; a copy, as a frozen clone takes, shares what was
-// built; the map stays under its cap; and caches on separate threads, which
-// share nothing, agree with the reference.
-void
-TestTheWireBasisMemoIsOwned()
-{
-    const RigExecMoverParameters p = SparseWirePacket();
-    CHECK(RigExecWireTakesSparseEnvelope(p.weights));
-    std::vector<GfVec3f> reference = WireMesh();
-    CHECK(RigExecRunRevisionKernel(RigExecRevisionOp::Wire, p, &reference, true,
-                                   nullptr));
-    CHECK(reference != WireMesh());
-
-    RigExecWireBasisCache cache;
-    for (int run = 0; run < 3; ++run) {
-        std::vector<GfVec3f> points = WireMesh();
-        CHECK(RigExecRunRevisionKernel(RigExecRevisionOp::Wire, p, &points,
-                                       true, &cache));
-        CHECK(points == reference);
-    }
-    CHECK(cache.BuildCount() == 1);
-    CHECK(cache.Size() == 1);
-
-    RigExecWireBasisCache copy = cache;
-    {
-        std::vector<GfVec3f> points = WireMesh();
-        CHECK(RigExecRunRevisionKernel(RigExecRevisionOp::Wire, p, &points,
-                                       true, &copy));
-        CHECK(points == reference);
-        CHECK(copy.BuildCount() == 1);
-    }
-
-    RigExecMoverParameters moved = p;
-    moved.wireBindCoords[3] = GfVec2f(0.6f, 0.05f);
-    std::vector<GfVec3f> movedReference = WireMesh();
-    CHECK(RigExecRunRevisionKernel(RigExecRevisionOp::Wire, moved,
-                                   &movedReference, true, nullptr));
-    CHECK(movedReference != reference);
-    {
-        std::vector<GfVec3f> points = WireMesh();
-        CHECK(RigExecRunRevisionKernel(RigExecRevisionOp::Wire, moved, &points,
-                                       true, &cache));
-        CHECK(points == movedReference);
-        CHECK(cache.BuildCount() == 2);
-    }
-    // The copy still holds only what it shared: the original's rebuild did
-    // not reach it.
-    CHECK(copy.Size() == 1);
-
-    for (size_t k = 0; k < RigExecWireBasisCache::kCapacity + 5; ++k) {
-        RigExecMoverParameters edited = p;
-        edited.dropoffDistance = 2.0 + 0.01 * double(k + 1);
-        std::vector<GfVec3f> points = WireMesh();
-        CHECK(RigExecRunRevisionKernel(RigExecRevisionOp::Wire, edited, &points,
-                                       true, &cache));
-        CHECK(cache.Size() <= RigExecWireBasisCache::kCapacity);
-    }
-    {
-        std::vector<GfVec3f> points = WireMesh();
-        CHECK(RigExecRunRevisionKernel(RigExecRevisionOp::Wire, p, &points,
-                                       true, &cache));
-        CHECK(points == reference);
-    }
-
-    std::atomic<int> mismatches(0);
-    std::vector<std::thread> workers;
-    for (int t = 0; t < 4; ++t) {
-        workers.emplace_back([&]() {
-            RigExecWireBasisCache own;
-            for (int run = 0; run < 50; ++run) {
-                std::vector<GfVec3f> points = WireMesh();
-                if (!RigExecRunRevisionKernel(RigExecRevisionOp::Wire, p,
-                                              &points, true, &own) ||
-                    points != reference) {
-                    ++mismatches;
-                }
-            }
-            if (own.BuildCount() != 1) {
-                ++mismatches;
-            }
-        });
-    }
-    for (std::thread &worker : workers) {
-        worker.join();
-    }
-    CHECK(mismatches.load() == 0);
 }
 
 } // namespace
@@ -3447,9 +3365,10 @@ TestConstraintArraysAreCompiledRigState()
         return read == kRebuilt || read == channels();
     };
     const auto midOf = [&mid](const RigExecRigPose &pose) {
-        const auto found = pose.jointFramesFinal.find(mid);
-        return found != pose.jointFramesFinal.end() ? found->second.Origin()
-                                                    : GfVec3d(0);
+        const auto found = ReadFrame(pose).jointFramesFinal.find(mid);
+        return found != ReadFrame(pose).jointFramesFinal.end()
+                   ? found->second.Origin()
+                   : GfVec3d(0);
     };
     // The frozen plain sampler's array samples against reads made now:
     // present exactly where the attribute is, with the value, hasValue and
@@ -3785,14 +3704,10 @@ def Xform "LatticeAsset"
 }
 )usda";
 
-// Equal lattice binds share one basis. Each revision builds its own on its
-// first frame; once that run joins, the program hands both one immutable
-// bind, which answers what a fresh program's own binds do, so a snapshot
-// frozen right after the first frame holds one bind too. A divisions edit
-// rebuilds the program, and the new revisions share their new bind the
-// same way.
+// Two equal lattices deform their equal strips equally, frame to frame and
+// after a divisions edit, which rebuilds the program.
 void
-TestEqualLatticeBindsShareOneBasis()
+TestTwinLatticesAgree()
 {
     const SdfPath rig("/LatticeAsset/Rig");
     const SdfPath moverA("/LatticeAsset/Rig/Movers/DeformA");
@@ -3803,95 +3718,25 @@ TestEqualLatticeBindsShareOneBasis()
     CHECK(rigExec::RigExecInputReplayImportFromString(stage->GetRootLayer(),
                                                       kTwinLattices));
     auto evaluator = MakeEvaluator(stage, rig);
-    using Revision = RigExecBakedProgramImpl::GeomRevision;
-    // \p B's lattice revision of the mover at \p path.
-    const auto revisionIn = [](const RigExecBakedProgramImpl *B,
-                               const SdfPath &path) -> const Revision * {
-        if (!B) {
-            return nullptr;
-        }
-        for (const auto &chain : B->chains) {
-            for (const Revision &revision : chain.revisions) {
-                if (revision.op == RigExecRevisionOp::Lattice &&
-                    revision.moverPath == path) {
-                    return &revision;
-                }
-            }
-        }
-        return nullptr;
-    };
-    // The standing program's.
-    const auto revisionOf = [&](const SdfPath &path) {
-        return revisionIn(Program(*evaluator), path);
-    };
     const auto pointsAt = [](const RigExecRigPose &pose, const SdfPath &path) {
-        const auto found = pose.movedProperties.find(path);
-        return found != pose.movedProperties.end() &&
+        const auto found = ReadFrame(pose).movedProperties.find(path);
+        return found != ReadFrame(pose).movedProperties.end() &&
                        found->second.IsHolding<VtVec3fArray>()
                    ? found->second.UncheckedGet<VtVec3fArray>()
                    : VtVec3fArray();
     };
-    // \p B's two revisions hold one bind at \p divisions, each having
-    // built once.
-    const auto shareOneIn = [&](const RigExecBakedProgramImpl *B,
-                                const GfVec3i &divisions,
-                                const std::string &what) {
-        const Revision *a = revisionIn(B, moverA);
-        const Revision *b = revisionIn(B, moverB);
-        CHECK(a && b);
-        if (!a || !b) {
-            return;
-        }
-        const auto &bind = a->surfaceCache.RetainedLatticeBind();
-        const bool shared =
-            bind && bind == b->surfaceCache.RetainedLatticeBind();
-        if (!shared) {
-            std::printf("FAIL %s: the lattice binds are not shared\n",
-                        what.c_str());
-        }
-        CHECK(shared);
-        CHECK(a->surfaceCache.LatticeBuilds() == 1 &&
-              b->surfaceCache.LatticeBuilds() == 1);
-        CHECK(bind && bind->divisions[0] == divisions[0] &&
-              bind->divisions[1] == divisions[1] &&
-              bind->divisions[2] == divisions[2]);
-    };
-    const auto shareOne = [&](const GfVec3i &divisions,
-                              const std::string &what) {
-        shareOneIn(Program(*evaluator), divisions, what);
-    };
     const RigExecRigPose first =
         RunChecked(evaluator.get(), {}, UsdTimeCode(1013), "twin, first");
-    // Shared once the first frame joined, before anything copies the
-    // program: a snapshot frozen now copies the one bind.
-    shareOne(GfVec3i(2, 2, 3), "twin, first");
-    {
-        std::shared_ptr<const RigExecFrozenProgram> frozen;
-        std::string error;
-        CHECK(RigExecFreezeProgram(*evaluator, &frozen, &error));
-        if (frozen) {
-            shareOneIn(frozen->program.get(), GfVec3i(2, 2, 3),
-                       "twin, frozen after the first frame");
-        } else {
-            std::printf("FAIL twin: freeze refused: %s\n", error.c_str());
-        }
-    }
+    CHECK(!pointsAt(first, slabA).empty() &&
+          pointsAt(first, slabA) == pointsAt(first, slabB));
     const RigExecRigPose next =
         RunChecked(evaluator.get(), {}, UsdTimeCode(1014), "twin, next");
-    shareOne(GfVec3i(2, 2, 3), "twin, next");
-    // The cage moved, so both strips ran through the shared bind.
     const VtVec3fArray movedA = pointsAt(next, slabA);
     CHECK(!movedA.empty() && movedA != pointsAt(first, slabA));
     CHECK(movedA == pointsAt(next, slabB));
     CHECK(PoseMismatches(FreshPose(stage, rig, UsdTimeCode(1014)), next,
                          "twin, next") == 0);
-    ShadowChecked(*evaluator, {}, UsdTimeCode(1014), "twin, next");
-    const Revision *before = revisionOf(moverA);
-    const std::shared_ptr<const RigExecLatticeBind<GfVec3f>> previous =
-        before ? before->surfaceCache.RetainedLatticeBind() : nullptr;
 
-    // The divisions are topology: their edit rebuilds the program, whose
-    // revisions build their binds again and share the new one.
     const size_t builds = evaluator->GetBakedProgramBuildCount();
     {
         SdfChangeBlock block;
@@ -3905,15 +3750,10 @@ TestEqualLatticeBindsShareOneBasis()
     CHECK(evaluator->GetBakedProgramBuildCount() > builds);
     const RigExecRigPose rebuilt = RunChecked(
         evaluator.get(), {}, UsdTimeCode(1015), "twin, rebuilt next");
-    shareOne(GfVec3i(2, 3, 2), "twin, rebuilt next");
-    const Revision *after = revisionOf(moverA);
-    CHECK(previous && after &&
-          after->surfaceCache.RetainedLatticeBind() != previous);
     CHECK(!pointsAt(rebuilt, slabA).empty() &&
           pointsAt(rebuilt, slabA) == pointsAt(rebuilt, slabB));
     CHECK(PoseMismatches(FreshPose(stage, rig, UsdTimeCode(1015)), rebuilt,
                          "twin, rebuilt next") == 0);
-    ShadowChecked(*evaluator, {}, UsdTimeCode(1015), "twin, rebuilt next");
 }
 
 // Ops whose source key reads state: the keys a full source pass builds.
@@ -4026,7 +3866,7 @@ TestSparseSourceKeys(const std::string &examples)
     CHECK(step(2, "new program stamp") == keyed);
     CHECK(step(2, "held after the stamp") == held);
     if (RigExecBakedProgramImpl *M = mutableProgram()) {
-        M->everRan = false;
+        M->runState = RigExecBakedRunState::Cold;
         M->opAdapter.everRan = false;
     }
     CHECK(step(2, "failed run's reset") == keyed);
@@ -4166,8 +4006,8 @@ TestAFrozenCloneKeepsSparseSourceKeys(const std::string &examples)
             context.workspace = lane;
             RigExecFrozenRunReport report;
             const RigExecRigPose pose = RigExecEvaluateFrozen(
-                context, inputs, RigExecMakeProductionStepRunner(), nullptr,
-                f.rig, &report);
+                context, inputs, RigExecMakeProductionStepRunner(),
+                RigExecCancellationToken(), &report);
             CHECK(pose.valid && report.ran);
             if (report.sourceKeyMismatches) {
                 std::printf("FAIL %s: %zu kept source key(s) moved\n",
@@ -4281,8 +4121,8 @@ WatchFrozenJob(const RigExecRigEvaluator &evaluator,
     context.frozen = snapshot.get();
     context.workspace = lane;
     return RigExecEvaluateFrozen(context, inputs,
-                                 RigExecMakeProductionStepRunner(), nullptr,
-                                 rig, report);
+                                 RigExecMakeProductionStepRunner(),
+                                 RigExecCancellationToken(), report);
 }
 
 // The sparse source watch compares only what can have moved, and its
@@ -4650,7 +4490,8 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
             }
             const RigExecBakedStep &s =
                 B->steps[B->opGraph.ops[c].originalIndex];
-            if (s.kind != RigExecBakedStepKind::Constraint) {
+            if (RigExecBakedIdentityOf(*B, s).kind !=
+                RigExecBakedOpOriginKind::Constraint) {
                 continue;
             }
             const bool keeps = RigExecBakedConstraintSourceTracked(*B, s);
@@ -4751,12 +4592,14 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
     const auto opOf = [&](const RigExecBakedProgramImpl &P) {
         for (uint32_t c = 0; c < P.opGraph.ops.size(); ++c) {
             const RigExecBakedStep &s = P.steps[P.opGraph.ops[c].originalIndex];
-            if (s.kind != RigExecBakedStepKind::Constraint || s.object < 0 ||
-                size_t(s.object) >= P.walkSteps.size() ||
-                P.walkSteps[size_t(s.object)].solverBatch) {
+            const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(P, s);
+            if (id.kind != RigExecBakedOpOriginKind::Constraint ||
+                id.part >= 0 || id.object < 0 ||
+                size_t(id.object) >= P.walkSteps.size() ||
+                P.walkSteps[size_t(id.object)].solverBatch) {
                 continue;
             }
-            const int k = P.walkSteps[size_t(s.object)].index;
+            const int k = P.walkSteps[size_t(id.object)].index;
             if (k >= 0 && size_t(k) < P.constraints.size() &&
                 P.constraints[size_t(k)].path == follow.GetPath()) {
                 return c;
@@ -4788,11 +4631,12 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
     const uint32_t movedOp = M ? opOf(*M) : none;
     CHECK(M && movedOp < M->opExecution.ran.size() &&
           M->opExecution.ran[movedOp]);
-    const auto was = placed.controlFrames.find(target.GetPath());
-    const auto now = moved.controlFrames.find(target.GetPath());
-    CHECK(was != placed.controlFrames.end() &&
-          now != moved.controlFrames.end());
-    if (was != placed.controlFrames.end() && now != moved.controlFrames.end()) {
+    const auto was = ReadFrame(placed).controlFrames.find(target.GetPath());
+    const auto now = ReadFrame(moved).controlFrames.find(target.GetPath());
+    CHECK(was != ReadFrame(placed).controlFrames.end() &&
+          now != ReadFrame(moved).controlFrames.end());
+    if (was != ReadFrame(placed).controlFrames.end() &&
+        now != ReadFrame(moved).controlFrames.end()) {
         CHECK(was->second.Origin() != now->second.Origin());
     }
     CHECK(PoseMismatches(FreshPose(stage, rig, UsdTimeCode(1)), moved,
@@ -5247,7 +5091,7 @@ TestTheChangedListsClearTheFlags(const std::string &examples)
     // A forced run (a failed run's reset) under a placed upstream value,
     // then a sparse run under a moved one.
     evaluator->SetUpstreamInputs({DragOf(control, 30.0)});
-    B->everRan = false;
+    B->runState = RigExecBakedRunState::Cold;
     B->opAdapter.everRan = false;
     plainRun(1010, "changed lists, forced");
     B = program();
@@ -5369,15 +5213,13 @@ main(int argc, char **argv)
     TestAnAvarPatchExportsThePatchedBinding(examples);
     TestGeometryFixtureInputs(examples);
     TestADragUpstreamOfAMoverInputReachesItsLeaf(examples);
-    TestAnUndeclaredReadIsNamed(examples);
     TestRevisionLeavesCoverTheExporterEnumeration(examples);
     TestTheBodyMarkCountsReadsUnderIt();
     TestAFrozenCloneKeepsTheBuildSettings(examples);
-    TestTheWireBasisMemoIsOwned();
     TestNoBodyReadsTheStage(examples);
     TestSparseProviderLeaves(examples);
     TestConstraintArraysAreCompiledRigState();
-    TestEqualLatticeBindsShareOneBasis();
+    TestTwinLatticesAgree();
     TestSparseSourceKeys(examples);
     TestAFrozenCloneKeepsSparseSourceKeys(examples);
     TestTheSparseWatchVisitsWhatMoved(examples);

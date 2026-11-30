@@ -108,15 +108,16 @@
 #include "rigExecImaging/bridge.h"
 #include "rigExecImaging/registry.h"
 #include "rigExecBake/bake.h"
-#include "rigExec/backgroundScheduler.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/rigEvaluator.h"
-#include "rigExec/frameCache.h"
-#include "rigExec/frameCacheSparsity.h"
-#include "rigExec/frozenContext.h"
-#include "rigExec/generation.h"
-#include "rigExec/outputAffectedIndex.h"
-#include "rigExec/rigEvaluator.h"
+#include "rigExecPlayback/backgroundScheduler.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/frameCache.h"
+#include "rigExec/internal/frameCacheSparsity.h"
+#include "rigExec/api/frozenContext.h"
+#include "rigExec/api/poseFrameReader.h"
+#include "rigExec/internal/generation.h"
+#include "rigExec/internal/outputAffectedIndex.h"
+#include "rigExec/api/rigEvaluator.h"
 
 #include "pxr/base/ts/knot.h"
 #include "pxr/base/ts/spline.h"
@@ -1148,16 +1149,17 @@ TestBackgroundCompletionFence()
     RigExecWarmFrameIndex index;
     const RigExecFrameGeneration generation = scheduler.CurrentGeneration(rig);
 
-    RigExecRigPose pose;
-    pose.valid = true;
-    pose.diagnostics.push_back("completion");
+    RigExecRigPose completion;
+    completion.valid = true;
+    completion.diagnostics.push_back("completion");
+    const RigExecSharedFrame pose = RigExecShareFrame(std::move(completion));
     const RigExecFrameCacheKey key{7, 11};
     CHECK(RigExecPublishBackgroundCompletion(
         cache, key, UsdTimeCode(3.0), pose, generation, &scheduler, rig,
         RigExecWarmFenceToken(0), nullptr, 0, nullptr, &index));
-    RigExecRigPose served;
+    RigExecSharedFrame served;
     CHECK(cache->Lookup(key, &served));
-    CHECK(served.valid);
+    CHECK(served == pose);
     RigExecFrameCacheKey indexed;
     CHECK(index.FindCachedKey(rig, 3.0, generation, key.compiledRigSignature,
                               &indexed));
@@ -1184,8 +1186,8 @@ TestBackgroundCompletionFence()
     CHECK(indexed == stale);
 
     // Invalid poses and null caches never publish, with or without a fence.
-    RigExecRigPose invalid;
-    CHECK(!invalid.valid);
+    const RigExecSharedFrame invalid = RigExecShareFrame(RigExecRigPose());
+    CHECK(!invalid->IsValid());
     const RigExecFrameCacheKey bad{7, 13};
     CHECK(!RigExecPublishBackgroundCompletion(
         cache, bad, UsdTimeCode(5.0), invalid, fresh, &scheduler, rig,
@@ -2718,7 +2720,7 @@ TestFrameCacheEvictionCallbackReportsDrops()
         pose.valid = true;
         pose.time = UsdTimeCode(time);
         const RigExecFrameCacheKey key{compiledRig, control};
-        CHECK(cache.Publish(key, UsdTimeCode(time), pose));
+        CHECK(cache.Publish(key, UsdTimeCode(time), RigExecShareFrame(pose)));
     };
     publish(7, 1, 1.0);
     publish(7, 2, 2.0);
@@ -3380,12 +3382,12 @@ TestStackFullRangeCursorWarmsEveryFrame(const std::string &examplesDir)
     const std::vector<double> spots = {frames[frames.size() / 4],
                                        frames[frames.size() / 2],
                                        frames[3 * frames.size() / 4]};
-    std::map<double, std::shared_ptr<RigExecRigPose>> backgroundPoses;
+    std::map<double, RigExecSharedFrame> backgroundPoses;
     struct PublicationCell {
         std::atomic<uint8_t> state{0}; // one claim; release-ready after payload
         std::atomic<size_t> count{0};
         RigExecFrameCacheKey key{0, 0};
-        std::shared_ptr<RigExecRigPose> pose;
+        RigExecSharedFrame pose;
         bool exact = false;
         bool encoded = false;
         bool spot = false;
@@ -3417,7 +3419,7 @@ TestStackFullRangeCursorWarmsEveryFrame(const std::string &examplesDir)
     registry->SetWarmPublishObserverForTesting(
         [&](const SdfPath &publishedRig, UsdTimeCode time,
             const RigExecFrameCacheKey &key, RigExecFrameGeneration token,
-            const RigExecRigPose &result,
+            const RigExecSharedFrame &result,
             const std::shared_ptr<RigExecFrameCache> &cache) {
             if (!time.IsNumeric()) {
                 publicationFailure.store(true, std::memory_order_relaxed);
@@ -3439,21 +3441,23 @@ TestStackFullRangeCursorWarmsEveryFrame(const std::string &examplesDir)
                 publicationFailure.store(true, std::memory_order_relaxed);
                 return;
             }
-            RigExecRigPose served, comparison;
+            RigExecSharedFrame served;
+            std::vector<std::string> differences;
             const bool found = cache && cache->Lookup(key, &served);
-            if (found)
-                RigExecComparePoses(result, served, &comparison);
+            const size_t mismatches =
+                found ? RigExecCompareFrames(*result, *served, &differences)
+                      : 0;
             const bool exact = publishedRig == rig && time.IsNumeric() &&
-                               token == generation && result.valid && found &&
-                               served.valid && result.time == time &&
-                               served.time == time &&
-                               comparison.comparisonMismatches == 0 &&
+                               token == generation && result->IsValid() &&
+                               found && served->IsValid() &&
+                               result->GetTime() == time &&
+                               served->GetTime() == time && mismatches == 0 &&
                                std::binary_search(frames.begin(), frames.end(),
                                                   time.GetValue());
             const bool spot = std::find(spots.begin(), spots.end(),
                                         time.GetValue()) != spots.end();
             if (spot)
-                cell.pose = std::make_shared<RigExecRigPose>(result);
+                cell.pose = result;
             const bool encoded = !spot || static_cast<bool>(cell.pose);
             cell.key = key;
             cell.spot = spot;
@@ -3596,11 +3600,11 @@ TestStackFullRangeCursorWarmsEveryFrame(const std::string &examplesDir)
         if (bridge && backgroundPoses.count(frame) == 1) {
             auto &evaluator =
                 const_cast<RigExecRigEvaluator &>(bridge->GetEvaluator());
-            RigExecRigPose comparison;
-            RigExecComparePoses(*backgroundPoses[frame],
-                                evaluator.Evaluate(UsdTimeCode(frame)),
-                                &comparison);
-            CHECK(comparison.comparisonMismatches == 0);
+            std::vector<std::string> differences;
+            CHECK(RigExecCompareFrames(*backgroundPoses[frame],
+                                       *RigExecShareFrame(evaluator.Evaluate(
+                                           UsdTimeCode(frame))),
+                                       &differences) == 0);
         }
         if (!_SameGeometry(warmed[frame], live)) {
             std::printf("warmed-vs-live differs at frame %g\n", frame);
@@ -3867,11 +3871,11 @@ TestCarryOverRekeysCleanEntries()
         }
     }
     CHECK(foundKey);
-    RigExecRigPose pose;
+    RigExecSharedFrame pose;
     std::shared_ptr<const void> retained;
     size_t bytes = 0;
     CHECK(cache->Lookup(oldKey, &pose, &retained, &bytes));
-    CHECK(pose.valid && retained);
+    CHECK(pose->IsValid() && retained);
     RigExecEntryProvenance honest;
     CHECK(cache->LookupProvenance(oldKey, &honest));
     CHECK(!honest.clusters.empty());
@@ -3917,7 +3921,7 @@ TestCarryOverRekeysCleanEntries()
     CHECK(foundKey);
     CHECK(newKey.compiledRigSignature == oldKey.compiledRigSignature);
     CHECK(newKey.controlDigest != oldKey.controlDigest);
-    RigExecRigPose evicted;
+    RigExecSharedFrame evicted;
     CHECK(!cache->Lookup(oldKey, &evicted));
     RigExecFreshProof proof;
     CHECK(bridge->GetFreshProof(UsdTimeCode(1.0), &proof));
@@ -5316,18 +5320,17 @@ TestTimeSampledSkinWeightsKeyFramesApart()
         CHECK(RigExecControlStateDigestWithBurstCache(burstInputs, none,
                                                       &burst) == digest);
         digests.push_back(digest);
-        // The one skin's row is listed and is key material.
-        CHECK(plain.varyingLayoutRows == std::vector<uint32_t>{0});
-        CHECK(plain.varyingRevisionLeaves.empty());
-        CHECK(burstInputs.varyingLayoutRows == plain.varyingLayoutRows);
+        // The one skin's weights leaf is listed and is key material.
+        CHECK(!plain.varyingRevisionLeaves.empty());
+        CHECK(burstInputs.varyingRevisionLeaves == plain.varyingRevisionLeaves);
     }
     CHECK(digests.size() == 3 && digests[0] != digests[1] &&
           digests[0] != digests[2] && digests[1] != digests[2]);
 
-    // A fixed layout lists nothing and keys exactly as before: its row is
-    // not key material (it reads one value at every time).
+    // A fixed layout lists nothing and keys exactly as before: its leaves
+    // are not key material (they read one value at every time).
     const auto perturbedLayoutDigest = [&](RigExecFrameInputs inputs) {
-        for (std::vector<VtValue> &row : inputs.layoutLeaves) {
+        for (std::vector<VtValue> &row : inputs.revisionLeaves) {
             for (VtValue &value : row) {
                 if (value.IsHolding<VtFloatArray>()) {
                     VtFloatArray weights = value.UncheckedGet<VtFloatArray>();
@@ -5352,16 +5355,13 @@ TestTimeSampledSkinWeightsKeyFramesApart()
     RigExecFrameInputs fixedInputs;
     CHECK(RigExecSampleFrameInputs(fixed, UsdTimeCode(2.0), none, &fixedInputs,
                                    &error));
-    CHECK(fixedInputs.layoutLeaves.size() == 1 &&
-          !fixedInputs.layoutLeaves[0].empty());
-    CHECK(fixedInputs.varyingLayoutRows.empty());
     CHECK(fixedInputs.varyingRevisionLeaves.empty());
     CHECK(perturbedLayoutDigest(fixedInputs) ==
           RigExecControlStateDigest(fixedInputs, none));
 
     // A notice the program cannot route (prim metadata on the skin) moves
     // the program stamp; fixedness, asked again before the next run, still
-    // holds, so the row stays unlisted and the key stands.
+    // holds, so the leaves stay unlisted and the key stands.
     fixedStage->GetPrimAtPath(SdfPath("/Asset/Rig/Movers/Skin_0"))
         .SetDocumentation("weights painted once");
     CHECK(fixed.GetLastNoticeDisposition() ==
@@ -5369,20 +5369,16 @@ TestTimeSampledSkinWeightsKeyFramesApart()
     RigExecFrameInputs bumpedInputs;
     CHECK(RigExecSampleFrameInputs(fixed, UsdTimeCode(2.0), none, &bumpedInputs,
                                    &error));
-    CHECK(bumpedInputs.varyingLayoutRows.empty());
+    CHECK(bumpedInputs.varyingRevisionLeaves.empty());
     CHECK(RigExecControlStateDigest(bumpedInputs, none) ==
           RigExecControlStateDigest(fixedInputs, none));
 }
 
 // D1 across an in-session edit that makes a fixed layout time-varying.
-// Under static controls frames 1-3 share one key, and the program asks
-// layout fixedness again only on its next run: every lookup or warm job
-// sampled before that run must already key the layout as varying, or the
-// notice path's playhead re-evaluation hits the pre-edit entry and so does
-// every later visit. Routed (the samples alone: Edited, which marks the
-// layout's reads) and stamp-bumped (the same samples and prim metadata in
-// one change block: StampBumped, which marks nothing), every capture after
-// the edit equals the cache-off session's.
+// Under static controls frames 1-3 share one key; the layout was pinned at
+// Build, so the samples (alone, or with prim metadata in one change block)
+// rebuild the program, and every capture after the edit equals the
+// cache-off session's.
 void
 TestInSessionWeightSamplesKeyFramesApart()
 {
@@ -5414,9 +5410,9 @@ TestInSessionWeightSamplesKeyFramesApart()
             RigExecImagingBridge *bridge = registry->GetBridge(rig);
             CHECK(bridge != nullptr);
             if (bridge) {
+                // The layout was pinned at Build: samples on it rebuild.
                 CHECK(bridge->GetEvaluator().GetLastNoticeDisposition() ==
-                      (bumped ? RigExecNoticeDisposition::StampBumped
-                              : RigExecNoticeDisposition::Edited));
+                      RigExecNoticeDisposition::Stale);
             }
             // The playhead the notice path re-evaluated, then each visit.
             out->push_back(_CaptureGeometry(registry->GetStore()->Get()));
@@ -5946,6 +5942,20 @@ TestQueryNeverRunsTheSparseRekeyLane()
     }
 }
 
+// Cuts a tiny rig's chains into vertex groups, so its skins run as the op
+// chains a GPU device takes; restores the prior settings when it ends.
+struct _DeviceSizedGroups {
+    const std::string group = TfGetenv("RIGEXEC_BAKED_GROUP_VERTS");
+    _DeviceSizedGroups()
+    {
+        SetEnv("RIGEXEC_BAKED_GROUP_VERTS", "4");
+    }
+    ~_DeviceSizedGroups()
+    {
+        SetEnv("RIGEXEC_BAKED_GROUP_VERTS", group.c_str());
+    }
+};
+
 // GPU HISTORY. The deform publication history (_gpuDeformLast) feeds the
 // velocities the renderer reads: `previousFrame` names the frame the
 // history last recorded. A non-publishing query must not touch it: the
@@ -5963,6 +5973,7 @@ TestQuerySnapshotLeavesGpuDeformHistoryAlone()
     }
     const std::string priorGpu = TfGetenv("RIGEXEC_GPU_DEFORM");
     SetEnv("RIGEXEC_GPU_DEFORM", "shader");
+    const _DeviceSizedGroups groups;
     const SdfPath mesh("/Asset/Geom/Mesh_0");
     VtFloatArray controlFrame3, controlPrevious3, replayFrame3, replayPrevious3;
 
@@ -6123,6 +6134,7 @@ TestGpuDeformStaticEvictionKeepsPublicationTables()
     std::fflush(stdout);
     const std::string priorGpu = TfGetenv("RIGEXEC_GPU_DEFORM");
     SetEnv("RIGEXEC_GPU_DEFORM", "shader");
+    const _DeviceSizedGroups groups;
 
     // One chain more than the cache holds before it clears, so the eviction
     // runs while this very generation is built.

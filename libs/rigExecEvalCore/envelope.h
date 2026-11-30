@@ -2,8 +2,7 @@
 // the eligibility predicates, the exact blend over a point range, the
 // envelope resolve, and the matrix kernel's dense range, sparse walk and
 // whole-array dispatch. One definition per rule, so a second front end
-// cannot drift into a different answer (docs/specs/eval-core-parity.md,
-// envelope-sparse-lift). WHERE a predicate is consulted stays with each
+// cannot drift into a different answer. WHERE a predicate is consulted stays with each
 // front end: the core gate and the playback gate keep their own call sites
 // until the operator decides the sparse-envelope row.
 //
@@ -43,11 +42,71 @@
 #include "rigExecEvalCore/kinds.h"
 #include "rigExecEvalCore/weights.h"
 #include "rigExecMath/envelope.h"
+#include "rigExecMath/matrixKernel.h"
 #include "rigExecMath/pointBlocks.h"
 #include "rigExecMath/rangeRunner.h"
 
 namespace rigExec {
 namespace eval {
+
+/// The Math trait over rigExecMath's matrix kernels (matrixKernel.h) for a
+/// float point V, its double twin D and a double 4x4 M: the one arithmetic
+/// of the matrix bodies below for every front end. The radial identity
+/// shortcut is off; a host that knows its float environment is the default
+/// one may derive and turn it on.
+template <class V, class D, class M> struct MatrixKernelMath {
+    using Vec3f = V;
+    using Vec3d = D;
+    using Mat4 = M;
+    using PartialDecomposition = RigExecPartialDecompositionOf<D>;
+    static V ToFloat(const D &v)
+    {
+        return matrixDetail::Narrow<V>(v);
+    }
+    static D ToDouble(const V &v)
+    {
+        return matrixDetail::Wide<D>(v);
+    }
+    static double Clamp(double v, double lo, double hi)
+    {
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+    static M Identity()
+    {
+        return M(1.0);
+    }
+    static const unsigned char *TransformBytes(const M &t)
+    {
+        return reinterpret_cast<const unsigned char *>(&t);
+    }
+    static PartialDecomposition DecomposePartialTransform(const M &t)
+    {
+        return RigExecDecomposePartialTransformKernel<D>(t);
+    }
+    static M ApplyPartialDecomposition(const PartialDecomposition &d,
+                                       double weight)
+    {
+        return RigExecApplyPartialDecompositionKernel<M>(d, weight);
+    }
+    static D ApplyWeightedMatrix(const D &point, const M &t, double weight)
+    {
+        return RigExecWeightedMatrixPoint(point, t, weight);
+    }
+    static void ApplyWeightedMatrixSimd(const V *in, V *out,
+                                        const float *weights, size_t count,
+                                        const M &t)
+    {
+        if (weights)
+            RigExecApplyWeightedMatrixSimdKernel<V, D>(in, out, weights, count,
+                                                       t);
+        else
+            RigExecApplyWeightedMatrixSimdKernel<V, D>(in, out, 1.0f, count, t);
+    }
+    static bool FloatEnvironmentIsDefault()
+    {
+        return false;
+    }
+};
 
 /// A compiled revision's envelope as the predicates read it: the codes a
 /// host adapter classified once from its packet, and the packet's arrays
@@ -114,64 +173,6 @@ SparseEnvelopeIsUsable(const EnvelopePacketView &v, size_t count)
     return true;
 }
 
-/// The ops whose kernel blends its envelope back over the entering points
-/// itself, so nothing else may blend them afterwards. \p op is a revision
-/// op ordinal (kinds.h's wire enum, the ordinals both fronts use).
-inline bool
-RevisionTakesSeparateBlend(int op, const EnvelopePacketView &w)
-{
-    return !(op == int(fb::RevisionOp::Matrix) ||
-             op == int(fb::RevisionOp::BlendShape) ||
-             op == int(fb::RevisionOp::RecomputeNormals) ||
-             op == int(fb::RevisionOp::RecomputeExtent) ||
-             (op == int(fb::RevisionOp::Wire) && EnvelopeIsSparseWalk(w)));
-}
-
-/// The exact envelope blend over the point range [begin, end): each point
-/// blends its candidate back toward the preceding revision through the
-/// endpoint-exact rule (rigExecMath/envelope.h). Independent elements: a
-/// slice of the range is the same answer however it is split.
-template <class T>
-void
-BlendEnvelopeRange(const T *preceding, const float *envelope, size_t begin,
-                   size_t end, T *blended)
-{
-    for (size_t i = begin; i < end; ++i) {
-        blended[i] =
-            RigExecBlendEnvelope(preceding[i], blended[i], envelope[i]);
-    }
-}
-
-/// The blend over all \p count points, spread through the host's \p runner
-/// when it passes one; the serial loop is the runner's answer.
-template <class T>
-void
-BlendEnvelopeAll(const T *preceding, const float *envelope, size_t count,
-                 T *blended, const RigExecRangeRunner *runner = nullptr)
-{
-    RigExecRunRanges(
-        runner, count, RigExecGeometryGrainSize, [&](size_t begin, size_t end) {
-            BlendEnvelopeRange(preceding, envelope, begin, end, blended);
-        });
-}
-
-/// The envelope resolved at the full \p count into \p scratch, exactly as
-/// the packet's own ResolveAll validates it. On success \p noteFloats moves
-/// it into the host's field and updates its content version; a failed
-/// resolve leaves the field unchanged either side.
-template <class Packet, class NoteFloats>
-bool
-ResolveEnvelopeInto(const Packet &weights, size_t count,
-                    std::vector<float> *field, std::vector<float> *scratch,
-                    const NoteFloats &noteFloats)
-{
-    const bool ok = weights.ResolveAll(count, scratch);
-    if (ok) {
-        noteFloats(field, scratch);
-    }
-    return ok;
-}
-
 /// The matrix kernel over the point range [begin, end): the weighted-matrix
 /// rule p' = q + w (T q - q), the envelope read per point, or full weight
 /// when it is null. Reads \p in and writes \p pts, which may be the same
@@ -226,7 +227,7 @@ ApplyMatrixKernelRange(bool radial, const typename Math::Mat4 &transform,
                 // unchanged, except that the "+ 0" of the translation row
                 // turns -0 into +0. Non-finite points take the transform
                 // (an infinity times 0 is NaN).
-                const Vec3f &q = pts[i];
+                const Vec3f &q = in[i];
                 if (std::isfinite(q[0]) && std::isfinite(q[1]) &&
                     std::isfinite(q[2])) {
                     pts[i] = Vec3f(q[0] == 0.0f ? 0.0f : q[0],
@@ -252,28 +253,6 @@ ApplyMatrixKernelRange(bool radial, const typename Math::Mat4 &transform,
                 envelope ? double(envelope[i]) : 1.0));
         }
     }
-}
-
-/// The matrix kernel's validation over \p count points, the one definition
-/// the kernel runs first and an acceptance query decides by: a
-/// full-strength envelope, a sparse walk whose entries are usable, or a
-/// dense resolve. Given \p dense, the dense resolve writes into it
-/// (ResolveAll validates exactly as ResolvesAll does), so the kernel
-/// validates once.
-template <class Packet>
-bool
-MatrixKernelAccepts(const EnvelopePacketView &envelope, const Packet &weights,
-                    size_t count, std::vector<float> *dense)
-{
-    if (EnvelopeIsFullStrength(envelope)) {
-        return true;
-    }
-    if (EnvelopeIsSparseWalk(envelope)) {
-        return SparseEnvelopeIsUsable(envelope, count);
-    }
-    // A cardinality mismatch fails atomically.
-    return dense ? weights.ResolveAll(count, dense)
-                 : weights.ResolvesAll(count);
 }
 
 /// The sparse walk's entries [first, last) applied in place to \p data,
@@ -385,36 +364,33 @@ ApplyMatrixSparseWalk(
     }
 }
 
-/// The matrix kernel over the whole array: validation, then the sparse walk
-/// over the entries, the full-strength range, or the dense range, in that
-/// order and by these predicates only.
-template <class Math, class Packet>
-bool
-ApplyMatrixKernel(const EnvelopePacketView &envelope, const Packet &weights,
-                  bool radial, const typename Math::Mat4 &transform,
-                  std::vector<typename Math::Vec3f> *pts, bool useSimd)
+/// The matrix kernel over \p count points once its envelope check took
+/// \p envelope: the sparse walk over its entries, the full-strength range,
+/// or the dense range over \p dense (the resolved envelope), in that order
+/// and by these predicates only. Reads \p in and writes \p pts, which may
+/// be the same array.
+template <class Math>
+void
+ApplyAcceptedMatrixKernel(const EnvelopePacketView &envelope,
+                          const float *dense, bool radial,
+                          const typename Math::Mat4 &transform,
+                          const typename Math::Vec3f *in,
+                          typename Math::Vec3f *pts, size_t count, bool useSimd)
 {
-    const size_t count = pts->size();
-    std::vector<float> dense;
-    if (!MatrixKernelAccepts(envelope, weights, count, &dense)) {
-        return false;
-    }
     if (EnvelopeIsSparseWalk(envelope)) {
+        if (in != pts && count) {
+            std::memcpy(pts, in, count * sizeof(*in));
+        }
         if (transform == Math::Identity()) {
-            return true; // at rest every weighted point maps to itself
+            return; // at rest every weighted point maps to itself
         }
         ApplyMatrixSparseWalk<Math>(radial, transform, envelope, 0,
-                                    envelope.indexCount, pts->data());
-        return true;
+                                    envelope.indexCount, pts);
+        return;
     }
-    if (EnvelopeIsFullStrength(envelope)) {
-        ApplyMatrixKernelRange<Math>(radial, transform, nullptr, 0, count,
-                                     pts->data(), pts->data(), useSimd);
-        return true;
-    }
-    ApplyMatrixKernelRange<Math>(radial, transform, dense.data(), 0, count,
-                                 pts->data(), pts->data(), useSimd);
-    return true;
+    ApplyMatrixKernelRange<Math>(
+        radial, transform, EnvelopeIsFullStrength(envelope) ? nullptr : dense,
+        0, count, in, pts, useSimd);
 }
 
 } // namespace eval

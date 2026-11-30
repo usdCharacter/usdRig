@@ -1,7 +1,8 @@
 #include "rigExecSchema/schemaNames.h"
 #include "profilerApi.h"
-#include "rigExec/rigEvaluator.h"
-#include "rigExec/parallel.h"
+#include "rigExec/api/poseFrameReader.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/parallel.h"
 #include "pxr/base/js/json.h"
 #include "pxr/base/js/value.h"
 #include "pxr/usd/usdUtils/stageCache.h"
@@ -11,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <numeric>
 #include <set>
 #include <stdexcept>
@@ -59,12 +61,17 @@ PrivateStage(const UsdStageRefPtr &source)
     return stage;
 }
 void
+Check(const RigExecFrameReader &frame)
+{
+    if (!frame.IsValid())
+        throw std::runtime_error(frame.GetDiagnosticCount() == 0
+                                     ? "invalid evaluated pose"
+                                     : frame.GetDiagnostic(0));
+}
+void
 Check(const RigExecRigPose &pose)
 {
-    if (!pose.valid)
-        throw std::runtime_error(pose.diagnostics.empty()
-                                     ? "invalid evaluated pose"
-                                     : pose.diagnostics.front());
+    Check(RigExecPoseFrameReader(pose));
 }
 JsObject
 Percentiles(std::vector<double> times)
@@ -190,8 +197,9 @@ Report(const UsdStageRefPtr &source, const char *rootPath, int samples,
                      {"scopes", JsValue(Scopes(evaluator.GetProfiler(), true))},
                      {"threads", JsValue(Threads(evaluator.GetProfiler()))}};
     evaluator.SetProfilingEnabled(false);
-    auto first = evaluator.Evaluate(UsdTimeCode(0));
-    Check(first);
+    const auto first = std::make_shared<const RigExecRigPose>(
+        evaluator.Evaluate(UsdTimeCode(0)));
+    Check(*first);
     const auto graph = evaluator.GetOpGraph();
     std::map<size_t, size_t> depths, remaining;
     std::map<size_t, std::vector<size_t>> successors;
@@ -260,7 +268,7 @@ Report(const UsdStageRefPtr &source, const char *rootPath, int samples,
          JsValue(JsObject{{"control", JsValue(attr.GetPrimPath().GetString())},
                           {"avar", JsValue(attr.GetName().GetString())}})}};
     JsObject costs;
-    RigExecRigPose last = first;
+    std::shared_ptr<const RigExecRigPose> last = first;
     for (const char *workload : {"replay", "drag", "author"}) {
         evaluator.SetProfilingEnabled(false);
         evaluator.ClearInteractiveOverrides();
@@ -274,8 +282,9 @@ Report(const UsdStageRefPtr &source, const char *rootPath, int samples,
                      !attr.Set(Value(attr, number), UsdTimeCode(0)))
                 throw std::runtime_error(
                     "could not author measurement channel");
-            last = evaluator.Evaluate(UsdTimeCode(0));
-            Check(last);
+            last = std::make_shared<const RigExecRigPose>(
+                evaluator.Evaluate(UsdTimeCode(0)));
+            Check(*last);
         };
         for (int i = 0; i < 5; ++i)
             step(i);
@@ -295,12 +304,20 @@ Report(const UsdStageRefPtr &source, const char *rootPath, int samples,
     evaluator.SetProfilingEnabled(false);
     evaluator.ClearInteractiveOverrides();
     bool geometryChanged = false;
-    for (const auto &[path, value] : last.movedProperties)
+    const RigExecPoseFrameReader lastFrame(last);
+    const RigExecPoseFrameReader firstFrame(first);
+    for (size_t moved = 0;
+         moved < lastFrame.GetCount(RigExecFrameDomain::MovedProperty);
+         ++moved) {
+        const SdfPath &path =
+            lastFrame.GetPath(RigExecFrameDomain::MovedProperty, moved);
         if (path.GetNameToken() == TfToken("points")) {
-            const auto found = first.movedProperties.find(path);
-            if (found != first.movedProperties.end() && value != found->second)
+            VtValue found;
+            if (firstFrame.FindMovedValue(path, &found) &&
+                lastFrame.GetMovedValue(moved) != found)
                 geometryChanged = true;
         }
+    }
     result["geometry_changed"] = JsValue(geometryChanged);
     result["cost"] = JsValue(costs);
     return result;

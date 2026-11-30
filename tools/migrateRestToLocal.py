@@ -18,7 +18,7 @@ rest:space -- so one routine covers assets authoring rest:space matrices
 and assets authoring rest:t/rest:r scalars alike. The result is written
 back into whichever spelling the prim already uses.
 
-The compose and decompose come from the usdview gizmo's gizmoMath, which
+The compose and decompose come from the usdview gizmo's gizmoFrames and gizmoRotation, which
 mirrors _ComposeAvars and is covered by testGizmoMath. Reimplementing
 them here would be a second thing to keep in step with the evaluator.
 
@@ -32,7 +32,8 @@ from pxr import Gf, Sdf, Usd
 sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "plugin", "rigExecUsdview"))
-import gizmoMath  # noqa: E402
+import gizmoFrames  # noqa: E402
+import gizmoRotation  # noqa: E402
 
 RIG_VERSION_ATTR = "rigExec:restFrameVersion"
 RIG_VERSION = 2
@@ -78,7 +79,7 @@ def _MatrixAttr(prim, name):
 
 def _Scalars(prim):
     """compose(rest:t, rest:r) -- XYZ, no scale, no spin."""
-    return gizmoMath.ComposeAvarMatrix(
+    return gizmoFrames.ComposeAvarMatrix(
         _Scalar(prim, _REST_T[0]), _Scalar(prim, _REST_T[1]),
         _Scalar(prim, _REST_T[2]), 1.0, 1.0, 1.0,
         _Scalar(prim, _REST_R[0]), _Scalar(prim, _REST_R[1]),
@@ -160,7 +161,7 @@ def _WriteRest(prim, local):
         return
 
     translation = local.ExtractTranslation()
-    rotation = gizmoMath.DecomposeEuler(local, "XYZ")
+    rotation = gizmoRotation.DecomposeEuler(local, "XYZ")
     for name, value in zip(_REST_T, translation):
         attr = prim.GetAttribute(name) or prim.CreateAttribute(
             name, Sdf.ValueTypeNames.Double)

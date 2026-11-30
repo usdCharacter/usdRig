@@ -15,13 +15,13 @@
 // an explicit off is honored and the commit half says it enqueued nothing)
 // and RIGEXEC_ENABLE_PARALLEL_EVAL (the process default).
 #include "rigExecImaging/registry.h"
-#include "rigExec/backgroundScheduler.h"
-#include "rigExec/bakedProgram.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/frameCache.h"
-#include "rigExec/frozenContext.h"
-#include "rigExec/moverGraph.h"
-#include "rigExec/rigEvaluator.h"
+#include "rigExecPlayback/backgroundScheduler.h"
+#include "rigExec/api/bakedProgram.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/api/frameCache.h"
+#include "rigExec/api/frozenContext.h"
+#include "rigExec/internal/moverGraph.h"
+#include "rigExec/api/rigEvaluator.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec2f.h"
@@ -406,7 +406,6 @@ main(int argc, char **argv)
                     "%zu bytes; unresolved: %zu values %zu bytes\n",
                     staticCount, staticBytes, varyingCount, varyingBytes,
                     unresolvedCount, unresolvedBytes);
-        std::printf("  layoutLeaves: %zu\n", sampled.layoutLeaves.size());
     }
 
     // The mouse-up simulation: an edit plus the release flush's commit, at

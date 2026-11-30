@@ -17,31 +17,31 @@ static std::function<void()> _sPublishFenceProbe;
 bool
 RigExecPublishBackgroundCompletion(
     const std::shared_ptr<RigExecFrameCache> &cache,
-    const RigExecFrameCacheKey &key, UsdTimeCode time,
-    const RigExecRigPose &pose, RigExecFrameGeneration generation,
+    const RigExecFrameCacheKey &key, UsdTimeCode time, RigExecSharedFrame frame,
+    RigExecFrameGeneration generation,
     const RigExecBackgroundScheduler *scheduler, const SdfPath &rig)
 {
     return RigExecPublishBackgroundCompletion(
-        cache, key, time, pose, generation, scheduler, rig,
+        cache, key, time, std::move(frame), generation, scheduler, rig,
         RigExecWarmFenceToken(0), nullptr, 0, nullptr);
 }
 
 bool
 RigExecPublishBackgroundCompletion(
     const std::shared_ptr<RigExecFrameCache> &cache,
-    const RigExecFrameCacheKey &key, UsdTimeCode time,
-    const RigExecRigPose &pose, RigExecFrameGeneration generation,
+    const RigExecFrameCacheKey &key, UsdTimeCode time, RigExecSharedFrame frame,
+    RigExecFrameGeneration generation,
     const RigExecBackgroundScheduler *scheduler, const SdfPath &rig,
     RigExecWarmFenceToken fenceToken, std::shared_ptr<const void> retained,
     size_t retainedBytes, const RigExecEntryProvenance *provenance,
     RigExecWarmFrameIndex *warmIndex)
 {
-    if (!cache || !pose.valid) {
+    if (!cache || !frame || !frame->IsValid()) {
         return false;
     }
     const auto publish = [&] {
-        const bool stored = cache->Publish(key, time, pose, retainedBytes,
-                                           retained, provenance);
+        const bool stored = cache->Publish(key, time, std::move(frame),
+                                           retainedBytes, retained, provenance);
         if (stored && warmIndex && time.IsNumeric()) {
             warmIndex->NoteCompleted(rig, time.GetValue(), key, generation);
         }
@@ -54,8 +54,8 @@ RigExecPublishBackgroundCompletion(
     // 3.3): the fenced clear holds the same mutex across bump + purge +
     // clear + reset, so no clear can land between the check and the store.
     // Lock order: fence, then scheduler, cache shards or warm index.
-    std::lock_guard<std::mutex> fenceLock(scheduler->FenceMutex());
-    if (!scheduler->IsWarmRequestCurrent(rig, generation, time, fenceToken)) {
+    const RigExecPublishFence fence(scheduler);
+    if (!fence.Current(rig, generation, time, fenceToken)) {
         return false;
     }
     if (_sPublishFenceProbe) {

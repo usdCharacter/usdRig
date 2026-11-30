@@ -4,6 +4,7 @@
 #include "rigExecRuntime/labels.h"
 #include "rigExecRuntime/store.h"
 #include "opGraph.h"
+#include "opNodes.h"
 #include "poseInternal.h"
 #include "spaces.h"
 
@@ -19,23 +20,12 @@ namespace rigExec {
 namespace {
 
 // Host registration is a runtime input, absent from the serialized domains.
-constexpr uint32_t _externalKernelDomain = std::numeric_limits<uint32_t>::max();
 
+// A point chain's step outside its op chains: its tail.
 bool
-_RrIsGeometryKind(RigExecWireStepKind kind)
+_RrIsChainStep(RigExecWireStepKind kind)
 {
-    switch (kind) {
-    case RigExecWireStepKind::InfluenceFold:
-    case RigExecWireStepKind::RevisionStatic:
-    case RigExecWireStepKind::RevisionChunk:
-    case RigExecWireStepKind::RevisionFuse:
-    case RigExecWireStepKind::ChainStatus:
-    case RigExecWireStepKind::Derived:
-    case RigExecWireStepKind::ChainInputs:
-        return true;
-    default:
-        return false;
-    }
+    return kind == RigExecWireStepKind::OpChainTail;
 }
 
 // A boolean environment knob as Open reads its others (RrGeoGetenvBool):
@@ -64,25 +54,27 @@ _RrGetenvBool(const char *name, bool fallback)
     return fallback;
 }
 
-bool
-_RrIsWeightKind(RigExecWireStepKind kind)
-{
-    return kind == RigExecWireStepKind::WeightField ||
-           kind == RigExecWireStepKind::WeightPacket ||
-           kind == RigExecWireStepKind::VolumePlacements;
-}
-
 // The skip callback changes state only through MarkSkipped, whose counters
-// only geometry bodies set, and RrSkipGeometryStep; other skips are no-ops.
+// only chain steps and op chain prologues set, RrSkipChainStep and the
+// prologue's skip; other skips are no-ops.
 void
 _RrIndexSkipEffects(RrProgram *p)
 {
     auto &skipEffects = p->store.opAdapter.skipEffects;
     skipEffects.clear();
-    for (uint32_t c = 0; c < p->opGraph.ops.size(); ++c)
-        if (_RrIsGeometryKind(
-                (*p->steps)[p->opGraph.ops[c].originalIndex].kind))
+    for (uint32_t c = 0; c < p->opGraph.ops.size(); ++c) {
+        const auto &step = (*p->steps)[p->opGraph.ops[c].originalIndex];
+        const bool prologue =
+            (step.kind == RigExecWireStepKind::OpChainHead ||
+             step.kind == RigExecWireStepKind::OpNode ||
+             step.kind == RigExecWireStepKind::OpChainTail) &&
+            std::any_of(
+                step.writes.begin(), step.writes.end(), [](const auto &write) {
+                    return write.domain() == RigExecWireSlotDomain::ChainBase;
+                });
+        if (_RrIsChainStep(step.kind) || prologue || RrDerivedOf(p, step) >= 0)
             skipEffects.push_back(c);
+    }
 }
 
 // The leaves RrOpValue keys from input slots alone, by the slots it reads
@@ -235,10 +227,7 @@ _RrInputMemo(const RrProgram *program, const RigExecWireStep &step,
 {
     const auto &state = program->inputState;
     // Geometry and weight inputs key array elements by content version.
-    const bool versioned =
-        !contentArrays &&
-        (_RrIsGeometryKind(step.kind) || _RrIsWeightKind(step.kind) ||
-         step.kind == RigExecWireStepKind::SkinTopology);
+    const bool versioned = !contentArrays && _RrIsChainStep(step.kind);
     const auto appendSlot = [&](uint32_t slot) {
         _RrRawSlotMemo(program, int(slot), key, versioned);
     };
@@ -246,8 +235,8 @@ _RrInputMemo(const RrProgram *program, const RigExecWireStep &step,
         appendSlot(slot);
     for (const auto &read : step.headInputReads)
         RrSourceReadMemo(program, read, key, versioned);
-    if (step.kind == RigExecWireStepKind::AvarInputs) {
-        const auto range = RrAvarReadRange(state, step.object);
+    if (const int64_t avar = RrAvarSlotOf(state, step); avar >= 0) {
+        const auto range = RrAvarReadRange(state, avar);
         for (uint32_t i = range.first; i < range.second; ++i) {
             const auto &binding = program->registeredReads[state.avarReads[i]];
             const auto &read = *binding.read;
@@ -276,11 +265,10 @@ _RrInputMemo(const RrProgram *program, const RigExecWireStep &step,
 // The gates of every input read in _RrInputMemo; a step with none memoizes
 // the empty key. Mirrors RigExecBakedOpInputKeyIsConstant.
 bool
-_RrInputMemoIsConstant(const RigExecWireStep &step)
+_RrInputMemoIsConstant(const RrInputState &state, const RigExecWireStep &step)
 {
-    return step.kind != RigExecWireStepKind::AvarInputs &&
-           step.headInputSlots.empty() && step.headInputReads.empty() &&
-           step.overrideInputs.empty();
+    return RrAvarSlotOf(state, step) < 0 && step.headInputSlots.empty() &&
+           step.headInputReads.empty() && step.overrideInputs.empty();
 }
 // Indexes the input slots each keyed step's source memo (_RrInputMemo,
 // RrSourceReadMemo) reads. Everything else a memo reads (file values, the
@@ -318,8 +306,8 @@ _RrIndexSourceSlots(RrProgram *p)
             read(slot, c);
         for (const auto &r : step.headInputReads)
             input(r, c);
-        if (step.kind == RigExecWireStepKind::AvarInputs) {
-            const auto range = RrAvarReadRange(inputs, step.object);
+        if (const int64_t avar = RrAvarSlotOf(inputs, step); avar >= 0) {
+            const auto range = RrAvarReadRange(inputs, avar);
             for (uint32_t i = range.first; i < range.second; ++i)
                 input(*p->registeredReads[inputs.avarReads[i]].read, c);
         }
@@ -443,22 +431,6 @@ RrResetExcludedValue(RrProgram *p, uint32_t domain, uint32_t slot)
         std::fill(c.frames.begin(), c.frames.end(), invalid);
         break;
     }
-    case D::CommitDelta:
-        std::fill(s.commits[slot].deltaOk.begin(),
-                  s.commits[slot].deltaOk.end(), char(0));
-        break;
-    case D::CommitStaging:
-        for (size_t c = 0; c < p->poses->commits.size(); ++c) {
-            const auto base = p->poses->commits[c].stagingBase;
-            if (base < 0 || slot < uint32_t(base) ||
-                uint64_t(slot) - uint32_t(base) >= s.commits[c].staged.size())
-                continue;
-            const auto k = slot - uint32_t(base);
-            s.commits[c].staged[k] = invalid;
-            s.commits[c].outcome[k] = 2;
-            break;
-        }
-        break;
     case D::ConstraintDelta:
         s.deltaPresent[slot] = 0;
         s.deltaValues[slot] = identity;
@@ -536,10 +508,6 @@ RrResetExcludedValue(RrProgram *p, uint32_t domain, uint32_t slot)
 void
 RrOpValue(const RrProgram *p, uint32_t domain, uint32_t slot, std::string *key)
 {
-    if (domain == _externalKernelDomain) {
-        RigExecOpKeyAppend(key, p->externals[slot].version);
-        return;
-    }
     const auto d = RigExecWireSlotDomain(domain);
     const auto &s = p->store;
     const auto *pose = static_cast<const RrPoseScratch *>(p->pose.get());
@@ -570,6 +538,10 @@ RrOpValue(const RrProgram *p, uint32_t domain, uint32_t slot, std::string *key)
     case RigExecWireSlotDomain::SwitchFrame:
         RigExecOpKeyAppend(key, s.switchFrames[slot]);
         break;
+    case RigExecWireSlotDomain::OpValue:
+    case RigExecWireSlotDomain::OpGroupValue:
+        RigExecOpKeyAppend(key, RrOpValueVersion(p, domain, slot));
+        break;
     case RigExecWireSlotDomain::RequiredStageFramesAdmission:
         RigExecOpKeyAppend(key,
                            uint8_t(p->requiredStageFramesAdmission.admitted));
@@ -597,22 +569,6 @@ RrOpValue(const RrProgram *p, uint32_t domain, uint32_t slot, std::string *key)
         }
         break;
     }
-    case RigExecWireSlotDomain::CommitDelta:
-        RrOpArray(key, s.commits[slot].deltas);
-        RrOpArray(key, s.commits[slot].deltaOk);
-        break;
-    case RigExecWireSlotDomain::CommitStaging:
-        for (size_t c = 0; c < p->poses->commits.size(); ++c) {
-            const auto &wire = p->poses->commits[c];
-            if (slot < uint32_t(wire.stagingBase) ||
-                slot >= uint32_t(wire.stagingBase) + wire.propagate.size())
-                continue;
-            const auto k = slot - uint32_t(wire.stagingBase);
-            RrOpFrame(key, s.commits[c].staged[k]);
-            RigExecOpKeyAppend(key, s.commits[c].outcome[k]);
-            break;
-        }
-        break;
     case RigExecWireSlotDomain::ConstraintDelta:
         RigExecOpKeyAppend(key, s.deltaPresent[slot]);
         RigExecOpKeyAppend(key, s.deltaValues[slot]);
@@ -725,34 +681,17 @@ RrRunOpBody(RrProgram *p, size_t i, std::string *error)
                 });
         },
         [&] {
-            if (step.kind == RigExecWireStepKind::PropertyRevision) {
-                auto &lines = s.headLines[i];
-                lines.clear();
-                return RrRunPropertyPart(p, size_t(step.object),
-                                         size_t(step.part), &lines);
-            }
-            if (step.kind == RigExecWireStepKind::RestCompose ||
-                step.kind == RigExecWireStepKind::LadderCompose) {
-                RrRunRestHead(p, size_t(step.object),
-                              step.kind == RigExecWireStepKind::LadderCompose);
-                return true;
-            }
-            if (step.kind == RigExecWireStepKind::SkinTopology) {
-                RrRunTopologyHead(p, size_t(step.object));
-                return true;
-            }
-            if (step.kind == RigExecWireStepKind::SpaceExpression)
-                return RrRunSpaceExpression(p, step, error);
-            if (_RrIsWeightKind(step.kind))
-                return RrRunWeightStep(p, i, error);
-            if (_RrIsGeometryKind(step.kind))
-                return RrRunGeometryStep(p, i, error);
-            return RrRunPoseStep(p, i, error);
+            if (step.kind == RigExecWireStepKind::OpNode ||
+                step.kind == RigExecWireStepKind::OpChainHead ||
+                step.kind == RigExecWireStepKind::OpChainRange)
+                return RrRunOpStep(p, i, error);
+            if (_RrIsChainStep(step.kind))
+                return RrRunChainStep(p, i, error);
+            if (error)
+                *error = "step " + std::to_string(i) + " has no body";
+            return false;
         },
-        [&] {
-            if (step.kind == RigExecWireStepKind::PropertyRevision && error)
-                *error = "step " + RrStepLabel(*p, i) + " has no property part";
-        });
+        [] {});
     return ran != eval::StepRun::Failed;
 }
 } // namespace
@@ -767,12 +706,6 @@ RrOpValueKey(const RrProgram *p, uint32_t domain, uint32_t slot,
 bool
 RrPublishSmallValue(const RrProgram *p, RigExecOpValueState *value)
 {
-    if (value->domain == _externalKernelDomain) {
-        const uint64_t version = p->externals[value->slot].version;
-        RigExecOpPublishKeyBytes(
-            value, reinterpret_cast<const char *>(&version), sizeof(version));
-        return true;
-    }
     const auto &s = p->store;
     const uint32_t slot = value->slot;
     // RrOpValue's fields in its order, each as its object bytes. The
@@ -841,25 +774,6 @@ RrPublishSmallValue(const RrProgram *p, RigExecOpValueState *value)
     case D::FrameMatrix:
         keyed = flagged(s.frameMatrixValid, s.frameMatrix);
         break;
-    case D::CommitStaging:
-        if (!p->poses)
-            break;
-        // The first commit owning the slot decides, as RrOpValue's walk does.
-        for (size_t c = 0; c < p->poses->commits.size(); ++c) {
-            const auto &wire = p->poses->commits[c];
-            if (slot < uint32_t(wire.stagingBase) ||
-                slot >= uint32_t(wire.stagingBase) + wire.propagate.size())
-                continue;
-            const auto k = slot - uint32_t(wire.stagingBase);
-            if (c < s.commits.size() && k < s.commits[c].staged.size() &&
-                k < s.commits[c].outcome.size()) {
-                frame(s.commits[c].staged[k]);
-                key.Append(s.commits[c].outcome[k]);
-                keyed = true;
-            }
-            break;
-        }
-        break;
     case D::SpaceValue: {
         // Error text, strings and vectors key by length: they go through
         // the key.
@@ -915,20 +829,19 @@ RrCompileCommonGraph(RrProgram *p, std::string *error)
             return false;
         };
         for (const auto &step : *p->steps) {
-            if (step.kind != RigExecWireStepKind::Solve) {
+            const int64_t owner = RrSolveOf(p, step);
+            if (owner < 0) {
                 if (!step.semanticPredecessorKeys.empty())
                     return invalid(
                         "semantic prerequisites require a Solve body");
                 continue;
             }
             if (step.semanticPredecessorKeys.empty() &&
-                (!p->poses || step.object < 0 ||
-                 size_t(step.object) >= p->poses->solvers.size()))
+                (!p->poses || size_t(owner) >= p->poses->solvers.size()))
                 continue;
-            if (!p->poses || step.object < 0 ||
-                size_t(step.object) >= p->poses->solvers.size())
+            if (!p->poses || size_t(owner) >= p->poses->solvers.size())
                 return invalid("semantic solver owner has no record");
-            const auto &solver = p->poses->solvers[size_t(step.object)];
+            const auto &solver = p->poses->solvers[size_t(owner)];
             if (solver.relationshipRequirements.empty() &&
                 solver.solveDescriptorKey.empty() &&
                 step.semanticPredecessorKeys.empty())
@@ -1000,8 +913,7 @@ RrCompileCommonGraph(RrProgram *p, std::string *error)
                                             source.solveDescriptorKey;
                                  });
                 if (found == p->steps->end() ||
-                    found->kind != RigExecWireStepKind::Solve ||
-                    found->object != requirement.solver)
+                    RrSolveOf(p, *found) != requirement.solver)
                     return invalid(
                         "semantic source key names no matching Solve body");
                 keys.push_back(source.solveDescriptorKey);
@@ -1132,14 +1044,13 @@ RrCompileCommonGraph(RrProgram *p, std::string *error)
             }
         const auto &body = (*p->steps)[op.originalIndex];
         std::vector<std::string> requiredKeys;
-        if (body.kind == RigExecWireStepKind::Solve) {
-            if (!p->poses || body.object < 0 ||
-                size_t(body.object) >= p->poses->solvers.size()) {
+        if (const int64_t owner = RrSolveOf(p, body); owner >= 0) {
+            if (!p->poses || size_t(owner) >= p->poses->solvers.size()) {
                 if (error)
                     *error = "semantic solver owner has no record";
                 return false;
             }
-            const auto &solver = p->poses->solvers[size_t(body.object)];
+            const auto &solver = p->poses->solvers[size_t(owner)];
             for (const auto &requirement : solver.relationshipRequirements) {
                 if (requirement.solver < 0 ||
                     size_t(requirement.solver) >= p->poses->solvers.size()) {
@@ -1153,9 +1064,8 @@ RrCompileCommonGraph(RrProgram *p, std::string *error)
                 const auto found = byKey.find(source.solveDescriptorKey);
                 if (found != byKey.end()) {
                     const auto &sourceOp = wire.ops[found->second];
-                    if (sourceOp.kind != uint32_t(RigExecWireStepKind::Solve) ||
-                        sourceOp.originalIndex >= p->steps->size() ||
-                        (*p->steps)[sourceOp.originalIndex].object !=
+                    if (sourceOp.originalIndex >= p->steps->size() ||
+                        RrSolveOf(p, (*p->steps)[sourceOp.originalIndex]) !=
                             requirement.solver) {
                         if (error)
                             *error =
@@ -1209,7 +1119,7 @@ RrCompileCommonGraph(RrProgram *p, std::string *error)
         };
         if (projection(op.descriptor.reads) != declaration(body.reads) ||
             projection(op.descriptor.writes) != declaration(body.writes) ||
-            op.descriptor.volatileInput != body.externalReads) {
+            op.descriptor.volatileInput) {
             if (error)
                 *error =
                     "common operation values differ from its body declarations";
@@ -1261,6 +1171,7 @@ RrCompileCommonGraph(RrProgram *p, std::string *error)
     for (const auto &row : wire.clusters)
         graph.clusters.push_back(
             {row.members, row.predecessors, row.successors});
+    RigExecMarkBatchClusters(&graph);
     if (!RigExecValidateOpClusters(graph, error))
         return false;
     RigExecCompiledGraph checked;
@@ -1287,38 +1198,6 @@ RrCompileCommonGraph(RrProgram *p, std::string *error)
     }
     // The checked compile has these exact canonical ops and descriptors.
     graph.volatileOps = checked.volatileOps;
-    if (!p->externals.empty()) {
-        // Only RevisionStatic consumes registration. Its packet publishes the
-        // version through the existing revision and downstream dependencies.
-        const RigExecValueId firstKernel = state.values.size();
-        for (size_t k = 0; k < p->externals.size(); ++k) {
-            state.leaves.push_back(state.values.size());
-            state.values.push_back({_externalKernelDomain, uint32_t(k)});
-        }
-        for (size_t c = 0; c < graph.ops.size(); ++c) {
-            const auto &body = (*p->steps)[graph.ops[c].originalIndex];
-            if (body.kind != RigExecWireStepKind::RevisionStatic)
-                continue;
-            const auto &revision =
-                p->file->geometry->revisionIndex[size_t(body.object)];
-            const auto found = p->externalIndex.find(
-                {uint32_t(revision.first), uint32_t(revision.second)});
-            if (found != p->externalIndex.end())
-                descriptors[c].reads.push_back(firstKernel + found->second);
-        }
-        RigExecCompiledGraph registered;
-        if (!RigExecCompileOpGraph(descriptors, state.leaves,
-                                   RigExecCyclePolicy::Reject, &registered,
-                                   error))
-            return false;
-        // New leaves introduce no producer edges; retain the file's clustering
-        // and excluded-cycle reports for these same canonical operations.
-        registered.clusters = std::move(graph.clusters);
-        registered.opClusters = std::move(graph.opClusters);
-        registered.cycles = std::move(graph.cycles);
-        registered.cycleMembers = std::move(graph.cycleMembers);
-        graph = std::move(registered);
-    }
     state.compiled = true;
     p->opGraph = std::move(graph);
     p->store.opAdapter = std::move(state);
@@ -1332,8 +1211,7 @@ RrCompileOpGraph(RrProgram *p, std::string *error)
     if (!RrCompileCommonGraph(p, error))
         return false;
     // The windowed operations: canonical ops, inner ops and the history-tick
-    // mask, settled from the common graph exactly as the native program
-    // settles them.
+    // mask, settled from the common graph.
     p->windowedOps.clear();
     if (p->file)
         for (const auto &row : p->file->windowedOps) {
@@ -1368,22 +1246,6 @@ RrCompileOpGraph(RrProgram *p, std::string *error)
             p->windowedOps[w].inner = std::move(layout.inner[w]);
             p->windowedOps[w].feedsWindow = layout.feedsWindow[w] != 0;
         }
-        for (auto &external : p->externals)
-            external.windows.clear();
-        for (size_t w = 0; w < p->windowedOps.size(); ++w) {
-            const int32_t step = p->windowedOps[w].step;
-            if (step < 0 || size_t(step) >= p->steps->size())
-                continue;
-            const auto &body = (*p->steps)[size_t(step)];
-            if (body.kind != RigExecWireStepKind::RevisionChunk)
-                continue;
-            const auto &revision =
-                p->geometry->revisionIndex[size_t(body.object)];
-            const auto found = p->externalIndex.find(
-                {uint32_t(revision.first), uint32_t(revision.second)});
-            if (found != p->externalIndex.end())
-                p->externals[found->second].windows.push_back(uint32_t(w));
-        }
         p->store.windowCaptures.assign(p->windowedOps.size(),
                                        RigExecWindowPacketPtr());
         p->store.windowRings.assign(p->windowedOps.size(), RigExecWindowRing());
@@ -1400,7 +1262,8 @@ RrCompileOpGraph(RrProgram *p, std::string *error)
     p->store.sourceAlways.clear();
     for (uint32_t c = 0; c < p->opGraph.ops.size(); ++c) {
         const auto &step = (*p->steps)[p->opGraph.ops[c].originalIndex];
-        state.constantSource[c] = _RrInputMemoIsConstant(step) ? 1 : 0;
+        state.constantSource[c] =
+            _RrInputMemoIsConstant(p->inputState, step) ? 1 : 0;
         if (!state.constantSource[c] || step.headAlwaysRuns)
             state.sourceVisits.push_back(c);
         if (step.headAlwaysRuns)
@@ -1693,9 +1556,8 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
         s.everRan = false;
         return false;
     }
-    // A windowed op whose history ring moved runs: the ring is a leaf its
-    // body reads. A ring rebuilt with the same packets did not move, as the
-    // native placement compares (RigExecBakedPlaceWindowRings).
+    // A windowed op whose history ring moved runs: the ring is a leaf its body
+    // reads. A ring rebuilt with the same packets did not move.
     for (size_t w = 0;
          w < p->windowedOps.size() && w < s.windowRingChanged.size(); ++w) {
         const uint32_t c = p->windowedOps[w].op;
@@ -1737,40 +1599,48 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
         covered.clear();
         auto &coveredTyped = state.coveredTypedInputs[c];
         coveredTyped.clear();
-        const bool scalarConsumer =
-            step.kind == RigExecWireStepKind::PropertyRevision ||
-            step.kind == RigExecWireStepKind::AvarInputs ||
-            step.kind == RigExecWireStepKind::ComposeSubtree;
+        size_t propertyChain = 0, propertyPart = 0;
+        const bool propertyStep =
+            RrPropertyPartOf(p, step, &propertyChain, &propertyPart);
+        const bool scalarConsumer = propertyStep ||
+                                    RrAvarSlotOf(p->inputState, step) >= 0 ||
+                                    RrComposeStep(p->inputState, step);
         const bool exact = RrEffectiveInputMemo(
             p, i, &scratch, &covered, scalarConsumer ? &coveredTyped : nullptr);
         std::sort(covered.begin(), covered.end());
         std::sort(coveredTyped.begin(), coveredTyped.end());
+        const bool providerOp = RrProviderOpOf(p, step) >= 0;
+        using Producer = eval::spaces::ProviderProducer;
+        Producer answerPart = Producer::Operation;
+        size_t answerRow = 0;
+        const int64_t answer = RrProviderAnswerOf(p, step);
+        const bool answers =
+            answer >= 0 && RrProviderProducers(p).Of(uint64_t(answer),
+                                                     &answerPart, &answerRow);
         for (auto id : p->opGraph.ops[c].descriptor.reads) {
             const auto &value = state.values[size_t(id)];
-            if (exact && step.kind == RigExecWireStepKind::WeightField)
-                continue;
-            if (exact && step.kind == RigExecWireStepKind::ProviderRefresh &&
+            if (exact && RrRefreshOf(p, step) >= 0 &&
                 value.domain == uint32_t(RigExecWireSlotDomain::SpaceLeaf))
                 continue;
             const bool incoming =
-                step.kind == RigExecWireStepKind::PropertyRevision &&
-                step.part > 0 &&
+                propertyStep && propertyPart > 1 &&
                 value.domain ==
                     uint32_t(RigExecWireSlotDomain::PropertyResult) &&
                 value.slot ==
-                    uint32_t(p->file->propertyChains[size_t(step.object)]
-                                 .versionBase) +
-                        uint32_t(step.part - 1);
+                    uint32_t(
+                        p->file->propertyChains[propertyChain].versionBase) +
+                        uint32_t(propertyPart - 1);
             if (exact && !incoming &&
                 std::binary_search(coveredTyped.begin(), coveredTyped.end(),
                                    std::make_pair(value.domain, value.slot)))
                 continue;
-            if (exact && step.kind == RigExecWireStepKind::SpaceExpression &&
-                ((step.part == 0 &&
-                  value.domain ==
-                      uint32_t(RigExecWireSlotDomain::SpaceValue)) ||
-                 (step.part == 2 &&
-                  value.domain == uint32_t(RigExecWireSlotDomain::SpaceLeaf))))
+            if (exact &&
+                ((answers && answerPart == Producer::Operation) ||
+                 providerOp) &&
+                value.domain == uint32_t(RigExecWireSlotDomain::SpaceValue))
+                continue;
+            if (exact && answers && answerPart == Producer::Sampled &&
+                value.domain == uint32_t(RigExecWireSlotDomain::SpaceLeaf))
                 continue;
             if (!incoming &&
                 value.domain ==
@@ -1794,19 +1664,9 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
         s.opErrors.assign(p->opGraph.ops.size(), std::string());
         s.opFailed.assign(p->opGraph.ops.size(), 0);
     }
-    // What the caller's error held: a body starts from it, as it did when
-    // every body wrote the caller's one string.
     const std::string callerError = error ? *error : std::string();
-    callbacks.run = [&](uint32_t c) {
+    const auto publishOp = [&](uint32_t c) {
         const auto i = p->opGraph.ops[c].originalIndex;
-        auto &bodyError = s.opErrors[c];
-        bodyError = callerError;
-        const bool ran = RrRunOpBody(p, i, &bodyError);
-        s.opFailed[c] = ran ? 0 : 1;
-        if (!ran)
-            return false;
-        // ChainDirty's key is its revision's RevisionDone key. Writes run in
-        // (domain, slot) order, so the fuse has built that key already.
         const RigExecOpValueState *done = nullptr;
         // A windowed op's values also key by its ring (windowHistory.h).
         const int32_t window =
@@ -1838,17 +1698,46 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
             if (v.domain == uint32_t(RigExecWireSlotDomain::WeightField))
                 s.weightFieldChanged[v.slot] = v.changed;
         }
+    };
+    callbacks.run = [&](uint32_t c) {
+        const auto i = p->opGraph.ops[c].originalIndex;
+        auto &bodyError = s.opErrors[c];
+        bodyError = callerError;
+        const bool ran = RrRunOpBody(p, i, &bodyError);
+        s.opFailed[c] = ran ? 0 : 1;
+        if (!ran)
+            return false;
+        publishOp(c);
+        return true;
+    };
+    callbacks.runBatch = [&](const uint32_t *ops, size_t count) {
+        size_t steps[eval::kOpBatchStepNodes];
+        if (count > eval::kOpBatchStepNodes)
+            return false;
+        for (size_t k = 0; k < count; ++k)
+            steps[k] = p->opGraph.ops[ops[k]].originalIndex;
+        if (!RrRunOpBatch(p, steps, count))
+            return false;
+        for (size_t k = 0; k < count; ++k) {
+            s.opErrors[ops[k]] = callerError;
+            s.opFailed[ops[k]] = 0;
+            publishOp(ops[k]);
+        }
         return true;
     };
     callbacks.skip = [&](uint32_t c) {
         const auto i = p->opGraph.ops[c].originalIndex;
         eval::SkipScheduledStep(s.stepOutputs[i], [&] {
-            if (_RrIsGeometryKind((*p->steps)[i].kind))
-                RrSkipGeometryStep(p, i);
+            if (_RrIsChainStep((*p->steps)[i].kind))
+                RrSkipChainStep(p, i);
+            if ((*p->steps)[i].kind == RigExecWireStepKind::OpChainHead ||
+                (*p->steps)[i].kind == RigExecWireStepKind::OpNode ||
+                (*p->steps)[i].kind == RigExecWireStepKind::OpChainTail)
+                RrRunOpChainPrologue(p, i, true, nullptr);
         });
     };
     callbacks.skipEffects = &state.skipEffects;
-    if (s.dispatch && s.wait && p->parallelSafe) {
+    if (s.dispatch && s.wait) {
         callbacks.dispatch = [&](std::function<void()> task) {
             s.dispatch(std::move(task));
         };
@@ -1880,21 +1769,20 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
     // of cluster counts the distinct clusters. The version checks follow it
     // too, so a serial run reports the first mismatch it reported while
     // running. A failed body published nothing; the failure reported is the
-    // canonically first (a serial run stops at its one).
+    // lowest failed op (RigExecOpExecution::firstFailed).
     size_t closedClusters = 0;
     uint32_t lastCluster = UINT32_MAX;
-    int64_t failedOp = -1;
+    const int64_t failedOp = s.opExecution.firstFailed < s.opFailed.size()
+                                 ? int64_t(s.opExecution.firstFailed)
+                                 : -1;
     for (const int32_t entry : trace) {
         const uint32_t c = uint32_t(entry);
         if (p->opGraph.opClusters[c] != lastCluster) {
             lastCluster = p->opGraph.opClusters[c];
             ++closedClusters;
         }
-        if (s.opFailed[c]) {
-            if (failedOp < 0 || int64_t(c) < failedOp)
-                failedOp = int64_t(c);
+        if (s.opFailed[c])
             continue;
-        }
         for (auto id : p->opGraph.ops[c].descriptor.writes) {
             verifyChain(id);
             verifyPacket(id);
@@ -1909,6 +1797,11 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
             if (error->empty())
                 *error = graphError;
         }
+        s.failureLines.clear();
+        if (failedOp >= 0 && !s.opErrors[size_t(failedOp)].empty())
+            s.failureLines.push_back(s.opErrors[size_t(failedOp)]);
+        else if (!graphError.empty())
+            s.failureLines.push_back(graphError);
         for (const int32_t entry : trace)
             if (s.opFailed[size_t(entry)]) {
                 s.opFailed[size_t(entry)] = 0;

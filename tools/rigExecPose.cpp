@@ -1,16 +1,16 @@
 // rigExecPose evaluates the compiled native program and preserves exact pose/golden output.
-// Optional --cpu-reference checks point chains; --exec-crosscheck verifies builtin rows.
+// Optional --cpu-reference checks point chains.
 #include "rigExecSchema/schemaNames.h"
-#include "rigExec/frozenContext.h"
+#include "rigExec/api/frozenContext.h"
 #include "rigExecSampler/runtimePoseProjection.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/frameExtraction.h"
-#include "rigExec/goldenPose.h"
-#include "rigExec/inputReplay.h"
-#include "rigExec/bakedExecCrossCheckRows.h"
-#include "rigExec/frozenContextInternal.h"
-#include "rigExec/rigEvaluator.h"
-#include "rigExec/types.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/frameExtraction.h"
+#include "rigExec/api/goldenPose.h"
+#include "rigExec/api/poseFrameReader.h"
+#include "rigExec/internal/inputReplay.h"
+#include "rigExec/internal/frozenContextInternal.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/types.h"
 #include "rigExecMath/pointFrame.h"
 #include "rigExecRuntime/runtime.h"
 #include "rigExecSampler/inputSampler.h"
@@ -51,85 +51,36 @@
 PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace {
-bool gCpuReference = false, gExecCrossCheck = false;
-struct CheckVisitState {
-    uint64_t serial = 0;
-    const rigExec::RigExecBakedProgram *program = nullptr;
-};
-std::map<const rigExec::RigExecRigEvaluator *, CheckVisitState> checkVisits;
+bool gCpuReference = false;
 rigExec::RigExecRigPose
 EvaluateChecked(rigExec::RigExecRigEvaluator &evaluator, UsdTimeCode time)
 {
     evaluator.cpuReference = gCpuReference;
-    if (gExecCrossCheck) {
-        auto &state = checkVisits[&evaluator];
-        if (!evaluator.GetBakedProgram() ||
-            (state.program && state.serial != evaluator.GetStageEditSerial())) {
-            std::vector<std::string> errors;
-            if (!evaluator.Compile(&errors)) {
-                rigExec::RigExecRigPose failed;
-                failed.time = time;
-                failed.diagnostics = std::move(errors);
-                return failed;
-            }
-        }
-        const auto *program = evaluator.GetBakedProgram();
-        std::string error;
-        if (!program ||
-            (!rigExec::RigExecBakedProgramTesting::ExecCrossCheckRows(
-                 *program) &&
-             !rigExec::RigExecBakedProgramTesting::EnableExecCrossCheck(
-                 *program, &error))) {
-            rigExec::RigExecRigPose failed;
-            failed.time = time;
-            failed.diagnostics.push_back(
-                "exec crosscheck preparation failed: " + error);
-            return failed;
-        }
-        state = {evaluator.GetStageEditSerial(), program};
-    }
     auto pose = evaluator.Evaluate(time);
-    if (gExecCrossCheck) {
-        const auto *program = evaluator.GetBakedProgram();
-        const auto rows =
-            program ? rigExec::RigExecBakedProgramTesting::ExecCrossCheckRows(
-                          *program)
-                    : nullptr;
-        if (!rows) {
-            pose.valid = false;
-            pose.diagnostics.push_back(
-                "exec crosscheck rows unavailable after generation");
-        } else {
-            const auto report = rows->Evaluate(time);
-            pose.diagnostics.insert(pose.diagnostics.end(),
-                                    report.diagnostics.begin(),
-                                    report.diagnostics.end());
-            // A skipOnly row has no public equivalent by construction: only a
-            // checkable row going unchecked fails, never an external-only set.
-            if (!report.Passed() ||
-                (std::any_of(rows->Descriptors().begin(),
-                             rows->Descriptors().end(),
-                             [](const auto &d) { return !d.skipOnly; }) &&
-                 !report.checked)) {
-                pose.valid = false;
-                pose.diagnostics.push_back(
-                    "exec crosscheck failed or checked no declared rows");
-            }
+    if (!gCpuReference)
+        return pose;
+    bool unchecked = false;
+    {
+        const rigExec::RigExecPoseFrameReader frame(pose);
+        if (frame.IsValid()) {
+            const auto *program = evaluator.GetBakedProgram();
+            size_t expected = 0;
+            if (program)
+                for (const auto &chain :
+                     rigExec::RigExecBakedProgramAccess::StepGraph(*program)
+                         .chains)
+                    if (chain.haveBase && chain.haveResult)
+                        ++expected;
+            const rigExec::RigExecFrameCounters counters = frame.GetCounters();
+            unchecked =
+                counters.referenceAgreements + counters.referenceMismatches !=
+                expected;
         }
     }
-    if (gCpuReference && pose.valid) {
-        const auto *program = evaluator.GetBakedProgram();
-        size_t expected = 0;
-        if (program)
-            for (const auto &chain :
-                 rigExec::RigExecBakedProgramAccess::StepGraph(*program).chains)
-                if (chain.haveBase && chain.haveResult)
-                    ++expected;
-        if (pose.referenceAgreements + pose.referenceMismatches != expected) {
-            pose.valid = false;
-            pose.diagnostics.push_back(
-                "scalar reference did not check every published point chain");
-        }
+    if (unchecked) {
+        pose.valid = false;
+        pose.diagnostics.push_back(
+            "scalar reference did not check every published point chain");
     }
     return pose;
 }
@@ -255,70 +206,76 @@ FormatValue(const VtValue &value)
 }
 
 void
-WritePoseDump(FILE *out, const rigExec::RigExecRigPose &pose, double frame)
+WritePoseDump(FILE *out, const rigExec::RigExecFrameReader &pose, double frame)
 {
+    using rigExec::RigExecFrameDomain;
     std::fprintf(out, "frame %s valid=%d\n", FormatD(frame).c_str(),
-                 int(pose.valid));
-    for (const auto &[path, f] : pose.jointFramesBase) {
-        std::fprintf(out, "jointFramesBase %s%s\n", path.GetText(),
-                     FormatFrame(f).c_str());
-    }
-    for (const auto &[path, f] : pose.jointFramesFinal) {
-        std::fprintf(out, "jointFramesFinal %s%s\n", path.GetText(),
-                     FormatFrame(f).c_str());
-    }
-    for (const auto &[path, m] : pose.jointMatricesFinal) {
-        std::fprintf(out, "jointMatricesFinal %s%s\n", path.GetText(),
-                     FormatMatrix(m).c_str());
-    }
-    for (const auto &[path, f] : pose.controlFrames) {
-        std::fprintf(out, "controlFrames %s%s\n", path.GetText(),
-                     FormatFrame(f).c_str());
-    }
-    for (const auto &[path, m] : pose.providerXforms) {
-        std::fprintf(out, "providerXforms %s%s\n", path.GetText(),
-                     FormatMatrix(m).c_str());
-    }
-    for (const auto &[path, m] : pose.providerBaseXforms) {
-        std::fprintf(out, "providerBaseXforms %s%s\n", path.GetText(),
-                     FormatMatrix(m).c_str());
-    }
-    for (const auto &[path, frames] : pose.solverFrames) {
-        std::fprintf(out, "solverFrames %s [%zu]\n", path.GetText(),
-                     frames.size());
-        for (const rigExec::RigExecPointFrame &f : frames) {
+                 int(pose.IsValid()));
+    const auto frames = [&](RigExecFrameDomain domain, const char *label) {
+        for (size_t i = 0; i < pose.GetCount(domain); ++i)
+            std::fprintf(out, "%s %s%s\n", label,
+                         pose.GetPath(domain, i).GetText(),
+                         FormatFrame(pose.GetPointFrame(domain, i)).c_str());
+    };
+    const auto matrices = [&](RigExecFrameDomain domain, const char *label) {
+        for (size_t i = 0; i < pose.GetCount(domain); ++i)
+            std::fprintf(out, "%s %s%s\n", label,
+                         pose.GetPath(domain, i).GetText(),
+                         FormatMatrix(pose.GetMatrix(domain, i)).c_str());
+    };
+    frames(RigExecFrameDomain::JointFrameBase, "jointFramesBase");
+    frames(RigExecFrameDomain::JointFrameFinal, "jointFramesFinal");
+    matrices(RigExecFrameDomain::JointMatrix, "jointMatricesFinal");
+    frames(RigExecFrameDomain::ControlFrame, "controlFrames");
+    matrices(RigExecFrameDomain::ProviderTransform, "providerXforms");
+    matrices(RigExecFrameDomain::ProviderBaseTransform, "providerBaseXforms");
+    for (size_t i = 0; i < pose.GetCount(RigExecFrameDomain::SolverFrames);
+         ++i) {
+        const auto solverFrames = pose.CopySolverFrames(i);
+        std::fprintf(
+            out, "solverFrames %s [%zu]\n",
+            pose.GetPath(RigExecFrameDomain::SolverFrames, i).GetText(),
+            solverFrames.size());
+        for (const rigExec::RigExecPointFrame &f : solverFrames) {
             std::fprintf(out, "  %s\n", FormatFrame(f).c_str());
         }
     }
-    for (const auto &[path, value] : pose.movedProperties) {
-        std::fprintf(out, "movedProperties %s %s\n", path.GetText(),
-                     FormatValue(value).c_str());
+    for (size_t i = 0; i < pose.GetCount(RigExecFrameDomain::MovedProperty);
+         ++i) {
+        std::fprintf(
+            out, "movedProperties %s %s\n",
+            pose.GetPath(RigExecFrameDomain::MovedProperty, i).GetText(),
+            FormatValue(pose.GetMovedValue(i)).c_str());
     }
-    for (const auto &[path, value] : pose.movedPropertiesCpu) {
-        std::fprintf(out, "movedPropertiesCpu %s %s\n", path.GetText(),
-                     FormatValue(value).c_str());
+    for (size_t i = 0; i < pose.GetCount(RigExecFrameDomain::ReferenceProperty);
+         ++i) {
+        std::fprintf(
+            out, "movedPropertiesCpu %s %s\n",
+            pose.GetPath(RigExecFrameDomain::ReferenceProperty, i).GetText(),
+            FormatValue(pose.GetReferenceValue(i)).c_str());
     }
-    for (const auto &[path, field] : pose.weightFields) {
-        std::string line =
-            TfStringPrintf("weightFields %s target=%s [%zu]", path.GetText(),
-                           field.target.GetText(), field.weights.size());
-        for (float w : field.weights) {
+    for (size_t i = 0; i < pose.GetCount(RigExecFrameDomain::WeightField);
+         ++i) {
+        const VtFloatArray weights = pose.GetWeightFieldWeights(i);
+        std::string line = TfStringPrintf(
+            "weightFields %s target=%s [%zu]",
+            pose.GetPath(RigExecFrameDomain::WeightField, i).GetText(),
+            pose.GetWeightFieldTarget(i).GetText(), weights.size());
+        for (float w : weights) {
             line += " " + FormatF(w);
         }
         std::fprintf(out, "%s\n", line.c_str());
     }
-    for (const auto &[path, m] : pose.weightFrames) {
-        std::fprintf(out, "weightFrames %s%s\n", path.GetText(),
-                     FormatMatrix(m).c_str());
+    matrices(RigExecFrameDomain::WeightFrame, "weightFrames");
+    for (size_t i = 0; i < pose.GetDiagnosticCount(); ++i) {
+        std::fprintf(out, "diagnostic %s\n", pose.GetDiagnostic(i).c_str());
     }
-    for (const std::string &d : pose.diagnostics) {
-        std::fprintf(out, "diagnostic %s\n", d.c_str());
-    }
+    const rigExec::RigExecFrameCounters counters = pose.GetCounters();
     std::fprintf(out,
                  "counters referenceMismatches=%zu referenceAgreements=%zu "
                  "comparisonMismatches=%zu executedOpCount=%zu\n",
-                 pose.referenceMismatches, pose.referenceAgreements,
-                 pose.comparisonMismatches, pose.executedOpCount);
+                 counters.referenceMismatches, counters.referenceAgreements,
+                 counters.comparisonMismatches, counters.executedOpCount);
 }
 
 // A moved property is only interesting as a change: printing 1864 points
@@ -381,13 +338,18 @@ ReportPoints(const std::string &label, const VtValue &value,
 // joint order, and writes them out as a neutral USD layer.
 class JointExport {
 public:
-    void Add(const rigExec::RigExecRigPose &pose, double frame)
+    void Add(const rigExec::RigExecFrameReader &pose, double frame)
     {
+        const auto joints = rigExec::RigExecFrameDomain::JointFrameFinal;
+        const size_t count = pose.GetCount(joints);
         std::vector<GfMatrix4d> row;
-        row.reserve(pose.jointFramesFinal.size());
+        row.reserve(count);
         std::vector<SdfPath> order;
-        order.reserve(pose.jointFramesFinal.size());
-        for (const auto &[path, frameValue] : pose.jointFramesFinal) {
+        order.reserve(count);
+        for (size_t i = 0; i < count; ++i) {
+            const SdfPath &path = pose.GetPath(joints, i);
+            const rigExec::RigExecPointFrame frameValue =
+                pose.GetPointFrame(joints, i);
             GfMatrix4d matrix(1.0);
             // The same construction the imaging bridge uses for guides: the
             // affine map that carries the identity landmarks onto the posed
@@ -555,29 +517,33 @@ _VerifyOutputs(const rigExec::RigExecRigPose &native,
                const rigExec::RigExecRuntimeReader &reader,
                std::vector<std::string> *diffs)
 {
-    rigExec::RigExecRigPose runtime;
     std::string error;
-    if (!rigExec::RigExecProjectRuntimePose(reader, native.time, true, &runtime,
-                                            &error)) {
+    const rigExec::RigExecSharedFrame runtime =
+        rigExec::RigExecProjectRuntimeFrame(reader, native.time, true, &error);
+    if (!runtime) {
         _VerifyPush(diffs, error);
         return;
     }
+    const rigExec::RigExecPoseFrameReader expectedFrame(native);
     std::vector<rigExec::RigExecGoldenValue> expected, actual;
-    if (!rigExec::RigExecEncodeGoldenPose(native, &expected, &error) ||
-        !rigExec::RigExecEncodeGoldenPose(runtime, &actual, &error)) {
+    if (!rigExec::RigExecEncodeGoldenPose(expectedFrame, &expected, &error) ||
+        !rigExec::RigExecEncodeGoldenPose(*runtime, &actual, &error)) {
         _VerifyPush(diffs, error);
         return;
     }
-    const auto a = rigExec::RigExecGoldenVisit("verify", 0, native, expected);
-    const auto b = rigExec::RigExecGoldenVisit("verify", 0, runtime, actual);
+    const auto a =
+        rigExec::RigExecGoldenVisit("verify", 0, expectedFrame, expected);
+    const auto b = rigExec::RigExecGoldenVisit("verify", 0, *runtime, actual);
     if (!rigExec::RigExecCompareGolden(a, b, &error))
         _VerifyPush(diffs, error);
 }
 
 bool
-_InvalidLeg(const rigExec::RigExecRigPose &pose)
+_InvalidLeg(const rigExec::RigExecFrameReader &pose)
 {
-    return !pose.valid || pose.referenceMismatches || pose.comparisonMismatches;
+    const rigExec::RigExecFrameCounters counters = pose.GetCounters();
+    return !pose.IsValid() || counters.referenceMismatches ||
+           counters.comparisonMismatches;
 }
 
 // An input value as FormatValue prints the stage's: type, then value.
@@ -910,14 +876,17 @@ RunVerifyBinary(const UsdStageRefPtr &stage, const SdfPath &rigPath,
     // attached to the first run the runtime completes, restoring exactly
     // the no-precompile flow.
     bool seedAttached = errors.empty();
-    const auto expectedPose = [&](const rigExec::RigExecRigPose &pose) {
-        rigExec::RigExecRigPose expected = pose;
-        if (!seedAttached) {
-            seedAttached = true;
-            expected.diagnostics.insert(expected.diagnostics.begin(),
-                                        errors.begin(), errors.end());
+    const auto verifyExpected = [&](const rigExec::RigExecRigPose &pose,
+                                    std::vector<std::string> *diffs) {
+        if (seedAttached) {
+            _VerifyOutputs(pose, *reader, diffs);
+            return;
         }
-        return expected;
+        seedAttached = true;
+        rigExec::RigExecRigPose expected = pose;
+        expected.diagnostics.insert(expected.diagnostics.begin(),
+                                    errors.begin(), errors.end());
+        _VerifyOutputs(expected, *reader, diffs);
     };
 
     // The defaults: a fresh reader's run is the bake time's generation, in
@@ -927,7 +896,7 @@ RunVerifyBinary(const UsdStageRefPtr &stage, const SdfPath &rigPath,
     {
         const rigExec::RigExecRigPose pose =
             EvaluateChecked(evaluator, UsdTimeCode(bakeTime));
-        if (_InvalidLeg(pose)) {
+        if (_InvalidLeg(rigExec::RigExecPoseFrameReader(pose))) {
             std::printf("  defaults t=%g: native leg INVALID "
                         "(native generation or requested checks failed)\n",
                         bakeTime);
@@ -937,7 +906,7 @@ RunVerifyBinary(const UsdStageRefPtr &stage, const SdfPath &rigPath,
             status = 1;
         } else {
             std::vector<std::string> diffs;
-            _VerifyOutputs(expectedPose(pose), *reader, &diffs);
+            verifyExpected(pose, &diffs);
 
             if (diffs.empty()) {
                 std::printf("  defaults t=%g: runtime==native (%zu joints, "
@@ -960,14 +929,15 @@ RunVerifyBinary(const UsdStageRefPtr &stage, const SdfPath &rigPath,
         }
     }
 
-    // Every frame: the stage's values of the binary's Animated inputs at
-    // t, then the run, against the native evaluator's generation at t.
+    // Every frame: the stage's values of the binary's Animated inputs at t,
+    // then the run, compared with the evaluator's generation at t.
     size_t matched = 0;
     _SampledCheck sampled;
     for (UsdTimeCode frame : frames) {
         const double t = frame.GetValue();
         const rigExec::RigExecRigPose pose = EvaluateChecked(evaluator, frame);
-        if (_InvalidLeg(pose)) {
+        const rigExec::RigExecPoseFrameReader poseFrame(pose);
+        if (_InvalidLeg(poseFrame)) {
             std::printf("\n  frame %g: native leg INVALID "
                         "(native generation or requested checks failed)\n",
                         t);
@@ -982,7 +952,7 @@ RunVerifyBinary(const UsdStageRefPtr &stage, const SdfPath &rigPath,
             continue;
         }
         std::vector<std::string> diffs;
-        _VerifyOutputs(expectedPose(pose), *reader, &diffs);
+        verifyExpected(pose, &diffs);
 
         const _SampledCheck frameSampled =
             _VerifySampledInputs(evaluator, *reader, frame, &diffs);
@@ -1009,10 +979,10 @@ RunVerifyBinary(const UsdStageRefPtr &stage, const SdfPath &rigPath,
             status = 1;
         }
         if (poseDump) {
-            WritePoseDump(poseDump, pose, t);
+            WritePoseDump(poseDump, poseFrame, t);
         }
         if (!jointsOut.empty()) {
-            jointExport.Add(pose, t);
+            jointExport.Add(poseFrame, t);
         }
     }
     if (poseDump) {
@@ -1040,6 +1010,7 @@ RunVerifyBinary(const UsdStageRefPtr &stage, const SdfPath &rigPath,
     const UsdTimeCode dragTime(bakeTime);
     size_t dragsMatched = 0;
     size_t dragsTried = 0;
+    size_t dragsBothFailed = 0;
     if (!dragInputs.empty() &&
         (!prefill(bakeTime, &error) ||
          !sampler.Apply(dragTime, reader.get(), &error))) {
@@ -1129,6 +1100,9 @@ RunVerifyBinary(const UsdStageRefPtr &stage, const SdfPath &rigPath,
                     pose = EvaluateChecked(reference, dragTime);
                 }
             }
+            const rigExec::RigExecPoseFrameReader poseFrame(pose);
+            const rigExec::RigExecFrameCounters counters =
+                poseFrame.GetCounters();
             std::vector<std::string> diffs;
             std::string sourceAfter, sessionAfterDrag;
             if (!capturedLayers ||
@@ -1146,16 +1120,44 @@ RunVerifyBinary(const UsdStageRefPtr &stage, const SdfPath &rigPath,
                 _VerifyPush(&diffs,
                             "the native upstream channel refused the value");
             }
-            if (_InvalidLeg(pose)) {
+            bool bothFailed = false;
+            if (!poseFrame.IsValid() && !counters.referenceMismatches &&
+                !counters.comparisonMismatches && !windowed) {
+                // A drag both evaluators refuse with the same error matches.
+                std::string runtimeError;
+                if (reader->SetInput(name, value, &runtimeError) &&
+                    !reader->Execute(&runtimeError)) {
+                    for (size_t d = 0;
+                         !bothFailed && d < poseFrame.GetDiagnosticCount(); ++d)
+                        bothFailed = poseFrame.GetDiagnostic(d) == runtimeError;
+                }
+                if (bothFailed) {
+                    ++dragsBothFailed;
+                    std::printf("  drag %s = %.17g: both fail: %s\n",
+                                name.c_str(), value, runtimeError.c_str());
+                } else {
+                    _VerifyPush(&diffs, "native leg failed; runtime " +
+                                            (runtimeError.empty()
+                                                 ? std::string("ran")
+                                                 : "failed: " + runtimeError));
+                    for (size_t d = 0; d < poseFrame.GetDiagnosticCount(); ++d)
+                        _VerifyPush(
+                            &diffs,
+                            "  " + poseFrame.GetDiagnostic(d).substr(0, 200));
+                }
+            } else if (_InvalidLeg(poseFrame)) {
                 _VerifyPush(&diffs,
                             TfStringPrintf(
                                 "native leg INVALID (valid=%d, %zu reference "
                                 "mismatch(es), %zu comparison "
                                 "mismatch(es))",
-                                int(pose.valid), pose.referenceMismatches,
-                                pose.comparisonMismatches));
-                for (const std::string &line : pose.diagnostics) {
-                    _VerifyPush(&diffs, "  " + line.substr(0, 200));
+                                int(poseFrame.IsValid()),
+                                counters.referenceMismatches,
+                                counters.comparisonMismatches));
+                for (size_t d = 0; d < poseFrame.GetDiagnosticCount(); ++d) {
+                    _VerifyPush(&diffs,
+                                "  " +
+                                    poseFrame.GetDiagnostic(d).substr(0, 200));
                 }
             } else if (windowed &&
                        !_ReplayHeldHistory(reader.get(), &sampler, name, value,
@@ -1170,7 +1172,9 @@ RunVerifyBinary(const UsdStageRefPtr &stage, const SdfPath &rigPath,
             // The reference edits only its isolated session; the original
             // session is unchanged, as the exact guards above require.
             reader->ResetInput(name, nullptr);
-            if (diffs.empty()) {
+            if (diffs.empty() && bothFailed) {
+                ++dragsMatched;
+            } else if (diffs.empty()) {
                 ++dragsMatched;
                 std::printf(
                     "  drag %s = %.17g: runtime==native exact published pose\n",
@@ -1185,8 +1189,10 @@ RunVerifyBinary(const UsdStageRefPtr &stage, const SdfPath &rigPath,
             }
         }
     }
-    std::printf("  verify-binary: %zu of %zu drag(s) match\n", dragsMatched,
-                dragsTried);
+    std::printf(
+        "  verify-binary: %zu of %zu drag(s) match, %zu of them failing "
+        "identically in both\n",
+        dragsMatched, dragsTried, dragsBothFailed);
     return status;
 }
 
@@ -1209,20 +1215,15 @@ RunGoldenProtocol(const UsdStageRefPtr &stage, const SdfPath &rigPath,
         std::printf("golden: unknown backend %s\n", backend.c_str());
         return 2;
     }
-    if (backend == "frozen" && gExecCrossCheck) {
-        std::printf("golden: --exec-crosscheck currently requires "
-                    "--golden-backend native\n");
-        return 2;
-    }
     std::vector<uint8_t> runtimeBytes;
     if (backend == "runtime") {
         if (programPath.empty()) {
             std::printf("golden: runtime backend requires --golden-program\n");
             return 2;
         }
-        if (gExecCrossCheck || gCpuReference) {
-            std::printf("golden: runtime backend does not support native "
-                        "reference or exec-row checks\n");
+        if (gCpuReference) {
+            std::printf("golden: runtime backend does not support the native "
+                        "reference check\n");
             return 2;
         }
         for (const auto &action : actions)
@@ -1275,9 +1276,9 @@ RunGoldenProtocol(const UsdStageRefPtr &stage, const SdfPath &rigPath,
     const auto visit = [&](rigExec::RigExecRigEvaluator &source,
                            const std::string &leg, size_t ordinal,
                            UsdTimeCode time) {
-        rigExec::RigExecRigPose pose;
+        rigExec::RigExecSharedFrame frame;
         if (backend == "native")
-            pose = EvaluateChecked(source, time);
+            frame = rigExec::RigExecShareFrame(EvaluateChecked(source, time));
         else if (backend == "runtime") {
             std::string error;
             if (!runtimeReader) {
@@ -1311,8 +1312,7 @@ RunGoldenProtocol(const UsdStageRefPtr &stage, const SdfPath &rigPath,
                 const auto upstream = runtimeUpstream.find(path);
                 if (upstream == runtimeUpstream.end()) {
                     if (!rigExec::RigExecSampleInputAt(
-                            stage->GetAttributeAtPath(path), index,
-                            path.GetString(), info.type, time,
+                            stage->GetAttributeAtPath(path), index, time,
                             runtimeReader.get(), &error)) {
                         std::printf("golden runtime restore: %s\n",
                                     error.c_str());
@@ -1330,8 +1330,10 @@ RunGoldenProtocol(const UsdStageRefPtr &stage, const SdfPath &rigPath,
                 }
             }
             const bool valid = runtimeReader->Execute(&error);
-            if (!valid || !rigExec::RigExecProjectRuntimePose(
-                              *runtimeReader, time, valid, &pose, &error)) {
+            if (valid)
+                frame = rigExec::RigExecProjectRuntimeFrame(
+                    *runtimeReader, time, valid, &error);
+            if (!frame) {
                 std::printf("golden runtime execute: %s\n", error.c_str());
                 return false;
             }
@@ -1377,20 +1379,19 @@ RunGoldenProtocol(const UsdStageRefPtr &stage, const SdfPath &rigPath,
                             rigExec::kRigExecFrozenPublishWeightFields;
             context.frozen = frozen.get();
             context.workspace = workspace.get();
-            pose = rigExec::RigExecEvaluateFrozen(
-                context, inputs, rigExec::RigExecMakeProductionStepRunner(),
-                nullptr, rigPath);
+            frame = rigExec::RigExecShareFrame(rigExec::RigExecEvaluateFrozen(
+                context, inputs, rigExec::RigExecMakeProductionStepRunner()));
         }
         std::vector<rigExec::RigExecGoldenValue> values;
         std::string error;
-        if (!rigExec::RigExecEncodeGoldenPose(pose, &values, &error)) {
+        if (!rigExec::RigExecEncodeGoldenPose(*frame, &values, &error)) {
             std::printf("golden: %s\n", error.c_str());
             return false;
         }
         bytes +=
-            rigExec::RigExecGoldenVisit(leg, ordinal, pose, values, compact);
+            rigExec::RigExecGoldenVisit(leg, ordinal, *frame, values, compact);
         ++visits;
-        if (!pose.valid) {
+        if (!frame->IsValid()) {
             std::printf("golden: invalid visit %s[%zu]\n", leg.c_str(),
                         ordinal);
             return false;
@@ -1507,8 +1508,8 @@ RunGoldenProtocol(const UsdStageRefPtr &stage, const SdfPath &rigPath,
 
 } // namespace
 
-int
-main(int argc, char **argv)
+static int
+RunPose(int argc, char **argv)
 {
     if (argc < 2) {
         std::printf("usage: rigExecPose <stage> [--rig <primPath>] "
@@ -1518,7 +1519,7 @@ main(int argc, char **argv)
                     "[--golden-out file|--golden-check file] "
                     "[--golden-compact] [--golden-backend "
                     "native|frozen|runtime] [--golden-program file.rigexec] "
-                    "[--cpu-reference] [--exec-crosscheck] "
+                    "[--cpu-reference] "
                     "[--guides] "
                     "[--drag <prim> <attr> <steps>] "
                     "[--verify-binary <file.rigexec> --frames a,b,c "
@@ -1535,7 +1536,7 @@ main(int argc, char **argv)
     std::vector<GoldenAction> goldenActions;
     std::string profileOut;
     std::string verifyBinary;
-    bool cpuReference = false, execCrossCheck = false;
+    bool cpuReference = false;
     std::vector<UsdTimeCode> frames;
     std::vector<std::string> dragInputs;
     std::string dragPrim, dragAttr;
@@ -1558,8 +1559,6 @@ main(int argc, char **argv)
             solverGuides = true;
         } else if (arg == "--cpu-reference") {
             cpuReference = true;
-        } else if (arg == "--exec-crosscheck") {
-            execCrossCheck = true;
         } else if (arg == "--joints-out" && i + 1 < argc) {
             jointsOut = argv[++i];
         } else if (arg == "--pose-out" && i + 1 < argc) {
@@ -1669,7 +1668,6 @@ main(int argc, char **argv)
         evaluator.SetProfilingEnabled(true);
     }
     gCpuReference = cpuReference;
-    gExecCrossCheck = execCrossCheck;
     evaluator.cpuReference = cpuReference;
     std::vector<std::string> errors;
     const bool compiled = evaluator.Compile(&errors);
@@ -1682,19 +1680,14 @@ main(int argc, char **argv)
     if (!compiled)
         return 1;
     int status = 0;
-    if (execCrossCheck && evaluator.GetBakedProgram()) {
-        std::string error;
-        if (!rigExec::RigExecBakedProgramTesting::EnableExecCrossCheck(
-                *evaluator.GetBakedProgram(), &error)) {
-            std::printf("  exec crosscheck preparation failed: %s\n",
-                        error.c_str());
-            return 1;
-        }
-        checkVisits[&evaluator] = {evaluator.GetStageEditSerial(),
-                                   evaluator.GetBakedProgram()};
-    }
     if (!evaluator.GetBakedProgram()) {
         std::printf("  native program unavailable\n");
+        const rigExec::RigExecRigPose refused =
+            evaluator.Evaluate(UsdTimeCode::Default());
+        const rigExec::RigExecPoseFrameReader refusedFrame(refused);
+        for (size_t i = 0; i < refusedFrame.GetDiagnosticCount(); ++i)
+            std::printf("    refused: %s\n",
+                        refusedFrame.GetDiagnostic(i).c_str());
         return 1;
     }
     if (showTargets) {
@@ -1764,8 +1757,7 @@ main(int argc, char **argv)
             for (UsdTimeCode frame : frames) {
                 const rigExec::RigExecRigPose pose =
                     EvaluateChecked(evaluator, frame);
-                if (!pose.valid || pose.referenceMismatches ||
-                    pose.comparisonMismatches) {
+                if (_InvalidLeg(rigExec::RigExecPoseFrameReader(pose))) {
                     status = 1;
                 }
             }
@@ -1788,37 +1780,48 @@ main(int argc, char **argv)
         }
     }
     for (UsdTimeCode frame : frames) {
-        const rigExec::RigExecRigPose pose = EvaluateChecked(evaluator, frame);
+        const rigExec::RigExecRigPose evaluated =
+            EvaluateChecked(evaluator, frame);
+        const rigExec::RigExecPoseFrameReader pose(evaluated);
         if (!jointsOut.empty()) {
             jointExport.Add(pose, frame.GetValue());
         }
         if (poseDump) {
             WritePoseDump(poseDump, pose, frame.GetValue());
         }
+        const rigExec::RigExecFrameCounters counters = pose.GetCounters();
+        const size_t movedCount =
+            pose.GetCount(rigExec::RigExecFrameDomain::MovedProperty);
         std::printf("\n  frame %g: %s (%zu moved properties, %zu reference "
                     "agreements / %zu mismatches, %zu executed ops)\n",
-                    frame.GetValue(), pose.valid ? "valid" : "INVALID",
-                    pose.movedProperties.size(), pose.referenceAgreements,
-                    pose.referenceMismatches, pose.executedOpCount);
-        if (!pose.valid || pose.referenceMismatches ||
-            pose.comparisonMismatches) {
+                    frame.GetValue(), pose.IsValid() ? "valid" : "INVALID",
+                    movedCount, counters.referenceAgreements,
+                    counters.referenceMismatches, counters.executedOpCount);
+        if (_InvalidLeg(pose)) {
             status = 1;
         }
-        for (const std::string &diagnostic : pose.diagnostics) {
-            std::printf("    diagnostic: %s\n", diagnostic.c_str());
+        for (size_t i = 0; i < pose.GetDiagnosticCount(); ++i) {
+            std::printf("    diagnostic: %s\n", pose.GetDiagnostic(i).c_str());
         }
         if (showJoints) {
-            for (const auto &[path, frameValue] : pose.jointFramesFinal) {
-                std::printf("    %-46s %s%s\n", path.GetText(),
+            const auto joints = rigExec::RigExecFrameDomain::JointFrameFinal;
+            for (size_t i = 0; i < pose.GetCount(joints); ++i) {
+                const rigExec::RigExecPointFrame frameValue =
+                    pose.GetPointFrame(joints, i);
+                std::printf("    %-46s %s%s\n",
+                            pose.GetPath(joints, i).GetText(),
                             FormatVec(frameValue.points[0]).c_str(),
                             frameValue.IsValid() ? "" : "  INVALID");
             }
-            for (const auto &[path, matrix] : pose.providerXforms) {
+            const auto xforms = rigExec::RigExecFrameDomain::ProviderTransform;
+            for (size_t i = 0; i < pose.GetCount(xforms); ++i) {
+                const GfMatrix4d matrix = pose.GetMatrix(xforms, i);
                 // The basis, not just the origin. A constraint's whole job is
                 // usually orientation -- the default preserve set pins the
                 // origin -- so a translation-only report is blank exactly
                 // where the interesting answer is.
-                std::printf("    xform %-40s t%s\n", path.GetText(),
+                std::printf("    xform %-40s t%s\n",
+                            pose.GetPath(xforms, i).GetText(),
                             FormatVec(matrix.ExtractTranslation()).c_str());
                 std::printf("      x%s y%s z%s\n",
                             FormatVec(matrix.GetRow3(0)).c_str(),
@@ -1826,7 +1829,9 @@ main(int argc, char **argv)
                             FormatVec(matrix.GetRow3(2)).c_str());
             }
         }
-        for (const auto &[path, value] : pose.movedProperties) {
+        for (size_t i = 0; i < movedCount; ++i) {
+            const SdfPath &path =
+                pose.GetPath(rigExec::RigExecFrameDomain::MovedProperty, i);
             if (rest.find(path) == rest.end()) {
                 VtValue authored;
                 if (const UsdAttribute attribute =
@@ -1837,7 +1842,7 @@ main(int argc, char **argv)
                                  ? authored.UncheckedGet<VtVec3fArray>()
                                  : VtVec3fArray();
             }
-            ReportPoints(path.GetString(), value, rest[path]);
+            ReportPoints(path.GetString(), pose.GetMovedValue(i), rest[path]);
         }
     }
 
@@ -1889,14 +1894,13 @@ main(int argc, char **argv)
                 evaluator.SetInteractiveOverrides(
                     {rigExec::RigExecValueOverride{dragPath, TfToken(),
                                                    TfToken(dragAttr), value}});
-                const rigExec::RigExecRigPose pose =
+                const rigExec::RigExecRigPose evaluated =
                     EvaluateChecked(evaluator, dragFrame);
                 stepUs.push_back(std::chrono::duration<double>(
                                      std::chrono::steady_clock::now() - began)
                                      .count() *
                                  1e6);
-                if (!pose.valid || pose.referenceMismatches ||
-                    pose.comparisonMismatches) {
+                if (_InvalidLeg(rigExec::RigExecPoseFrameReader(evaluated))) {
                     status = 1;
                 }
             }
@@ -1957,5 +1961,15 @@ main(int argc, char **argv)
             }
         }
     }
+    return status;
+}
+
+int
+main(int argc, char **argv)
+{
+    const int status = RunPose(argc, argv);
+    // The Windows C runtime flushes stdio only after ExitProcess has ended
+    // every other thread; flush while they still run.
+    std::fflush(nullptr);
     return status;
 }

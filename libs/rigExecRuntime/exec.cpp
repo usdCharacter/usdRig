@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <set>
+#include <string_view>
 
 namespace rigExec {
 
@@ -419,6 +420,237 @@ RigExecRuntimeReader::GetTokenText(uint32_t token) const
     return _program->TextOrEmpty(token);
 }
 
+static_assert(uint8_t(RigExecHostValueKind::Vec3i) ==
+                      uint8_t(RrInputTag::Vec3i) &&
+                  uint8_t(RigExecHostValueKind::BoolArray) ==
+                      uint8_t(RrInputTag::BoolArray) &&
+                  uint8_t(RigExecHostValueKind::Token) ==
+                      uint8_t(RrInputTag::Token),
+              "host value kinds number as the file's input tags");
+
+const RigExecRuntimeReader::_HostInputs &
+RigExecRuntimeReader::_GetHostInputs() const
+{
+    if (_hostInputs)
+        return *_hostInputs;
+    auto table = std::make_unique<_HostInputs>();
+    const RrInputState &state = _program->inputState;
+    const auto &inputs = state.file->inputs;
+    std::vector<char> providerFed(inputs.size(), 0);
+    for (const auto &info :
+         RigExecRuntimeStageArrayInputs::EnumerateProviderValues(*this))
+        providerFed[info.slot] = 1;
+    const auto describe = [&](size_t slot) {
+        RigExecHostInputInfo info;
+        info.name = _program->TextOrEmpty(inputs[slot].name());
+        info.kind = RigExecHostValueKind(uint8_t(inputs[slot].type()));
+        info.animated = (inputs[slot].flags() &
+                         uint8_t(RigExecWireInputSlotFlags::Animated)) != 0;
+        const bool array = RigExecHostValueKindIsArray(info.kind);
+        info.fed = (!array && slot < state.inputInfo.size() && info.animated) ||
+                   providerFed[slot] ||
+                   RigExecRuntimeStageArrayInputs::CanSample(*this, slot) ||
+                   RigExecRuntimeStageArrayInputs::CanSampleToken(*this, slot);
+        info.tellsBlocked =
+            RigExecRuntimeStageArrayInputs::CanSampleProviderValue(*this, slot);
+        return info;
+    };
+    for (size_t slot = 0; slot < inputs.size(); ++slot) {
+        RigExecHostInputInfo info = describe(slot);
+        if (slot >= state.inputInfo.size() && !info.fed)
+            continue;
+        table->infos.push_back(std::move(info));
+        table->slots.push_back(slot);
+    }
+    _hostInputs = std::move(table);
+    return *_hostInputs;
+}
+
+size_t
+RigExecRuntimeReader::GetHostInputCount() const
+{
+    return _GetHostInputs().infos.size();
+}
+
+const RigExecHostInputInfo &
+RigExecRuntimeReader::GetHostInputInfo(size_t input) const
+{
+    const auto &infos = _GetHostInputs().infos;
+    return input < infos.size() ? infos[input] : _noHostInput;
+}
+
+bool
+RigExecRuntimeReader::FindHostInput(std::string_view name, size_t *input) const
+{
+    const auto &infos = _GetHostInputs().infos;
+    for (size_t i = 0; i < infos.size(); ++i) {
+        if (infos[i].name == name) {
+            if (input)
+                *input = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool
+RigExecRuntimeReader::GetHostInputsTime(double *time) const
+{
+    if (time)
+        *time = GetBakeTime();
+    return true;
+}
+
+namespace {
+
+bool
+_HostFail(std::string *error, std::string why)
+{
+    if (error)
+        *error = std::move(why);
+    return false;
+}
+
+void
+_HostScalar(const RigExecHostValue &value, RrInputValue *out)
+{
+    const auto *d = static_cast<const double *>(value.data);
+    const auto *f = static_cast<const float *>(value.data);
+    const auto *i = static_cast<const int32_t *>(value.data);
+    out->tag = RrInputTag(uint8_t(value.kind));
+    switch (value.kind) {
+    case RigExecHostValueKind::Double:
+        out->f64 = d[0];
+        break;
+    case RigExecHostValueKind::Float:
+        out->f32 = f[0];
+        break;
+    case RigExecHostValueKind::Bool:
+        out->boolean = *static_cast<const uint8_t *>(value.data) != 0;
+        break;
+    case RigExecHostValueKind::Int:
+        out->i32 = i[0];
+        break;
+    case RigExecHostValueKind::Matrix4d:
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c)
+                out->matrix[r][c] = d[r * 4 + c];
+        break;
+    case RigExecHostValueKind::Vec3d:
+        out->vec = RrVec3d(d[0], d[1], d[2]);
+        break;
+    case RigExecHostValueKind::Vec3f:
+        out->vec3f = RrVec3f(f[0], f[1], f[2]);
+        break;
+    case RigExecHostValueKind::Vec3i:
+        out->vec3i = RrVec3i(i[0], i[1], i[2]);
+        break;
+    default:
+        break;
+    }
+}
+
+} // namespace
+
+bool
+RigExecRuntimeReader::SetHostInput(size_t input, const RigExecHostValue &value,
+                                   std::string *error)
+{
+    const _HostInputs &table = _GetHostInputs();
+    if (input >= table.infos.size())
+        return _HostFail(error, "no host input " + std::to_string(input));
+    const RigExecHostInputInfo &info = table.infos[input];
+    const size_t slot = table.slots[input];
+    if (value.kind != info.kind)
+        return _HostFail(
+            error, info.name + ": a " + RigExecHostValueKindName(value.kind) +
+                       " value for a " + RigExecHostValueKindName(info.kind) +
+                       " input");
+    const bool array = RigExecHostValueKindIsArray(info.kind);
+    if (!value.data && (!array || value.count > 0))
+        return _HostFail(error, info.name + ": the value has no data");
+    using Stage = RigExecRuntimeStageArrayInputs;
+    bool set = false;
+    if (info.kind == RigExecHostValueKind::Token) {
+        const std::string text(
+            *static_cast<const std::string_view *>(value.data));
+        set = Stage::CanSampleToken(*this, slot)
+                  ? Stage::SetTokenSample(*this, slot, text, error)
+                  : SetInputToken(info.name, text, error);
+    } else if (info.kind == RigExecHostValueKind::TokenArray) {
+        if (!Stage::CanSample(*this, slot))
+            return _HostFail(error, info.name +
+                                        ": only a stage sample sets a token[]");
+        const auto *views = static_cast<const std::string_view *>(value.data);
+        std::vector<std::string> texts(views, views + value.count);
+        set = Stage::SetTokenArraySample(*this, slot, texts, error);
+    } else if (array) {
+        const RigExecRuntimeArray elements{RrInputTag(uint8_t(info.kind)),
+                                           value.data, value.count};
+        set = Stage::CanSample(*this, slot)
+                  ? Stage::SetSample(*this, slot, elements, error)
+                  : SetInputArrayAt(slot, elements, error);
+    } else {
+        RrInputValue held = _noValue;
+        _HostScalar(value, &held);
+        set = Stage::CanSampleProviderValue(*this, slot)
+                  ? Stage::SetScalarSample(*this, slot, held, error)
+                  : SetSampledInputAt(slot, held, error);
+    }
+    if (set && info.tellsBlocked)
+        return Stage::SetSampleBlocked(*this, slot, false, error);
+    return set;
+}
+
+bool
+RigExecRuntimeReader::ClearHostInput(size_t input, bool blocked,
+                                     std::string *error)
+{
+    const _HostInputs &table = _GetHostInputs();
+    if (input >= table.infos.size())
+        return _HostFail(error, "no host input " + std::to_string(input));
+    const RigExecHostInputInfo &info = table.infos[input];
+    const size_t slot = table.slots[input];
+    using Stage = RigExecRuntimeStageArrayInputs;
+    bool cleared = false;
+    if (info.kind == RigExecHostValueKind::Token &&
+        Stage::CanSampleToken(*this, slot)) {
+        cleared = Stage::ClearTokenSample(*this, slot, error);
+    } else if (RigExecHostValueKindIsArray(info.kind)) {
+        if (!Stage::CanSample(*this, slot))
+            return ResetHostInput(input, error);
+        cleared = Stage::ClearSample(*this, slot, error);
+    } else {
+        cleared = Stage::CanSampleProviderValue(*this, slot)
+                      ? Stage::ClearScalarSample(*this, slot, error)
+                      : ClearInputAt(slot, error);
+    }
+    if (cleared && info.tellsBlocked)
+        return Stage::SetSampleBlocked(*this, slot, blocked, error);
+    return cleared;
+}
+
+bool
+RigExecRuntimeReader::ResetHostInput(size_t input, std::string *error)
+{
+    const _HostInputs &table = _GetHostInputs();
+    if (input >= table.infos.size())
+        return _HostFail(error, "no host input " + std::to_string(input));
+    if (table.slots[input] >= GetInputCount())
+        return _HostFail(error, table.infos[input].name +
+                                    ": a stage-fed input keeps no default "
+                                    "to restore");
+    RrInputsReset(_program.get(), table.slots[input]);
+    return true;
+}
+
+void
+RigExecRuntimeReader::CommitHostInputs(bool timeMoved)
+{
+    if (timeMoved)
+        TouchAnimatedInputs();
+}
+
 std::string
 RigExecRuntimeReader::GetStepLabelForTesting(size_t step) const
 {
@@ -434,12 +666,6 @@ size_t
 RigExecRuntimeReader::GetClosedClusterCountForTesting() const
 {
     return _program->store.lastClosedClusters;
-}
-
-bool
-RigExecRuntimeReader::GetParallelSafeForTesting() const
-{
-    return _program->parallelSafe;
 }
 
 void
@@ -485,35 +711,12 @@ RigExecRuntimeReader::GetSimdEnabledForTesting() const
 }
 
 bool
-RigExecRuntimeReader::GetPartitionStaleForTesting(
-    const std::string &moverPath) const
-{
-    return RrGeometryPartitionStaleForTesting(_program.get(), moverPath);
-}
-
-bool
-RigExecRuntimeReader::GetRevisionDecisionForTesting(
-    const std::string &moverPath, int *acceptance, bool *chunksOk) const
-{
-    return acceptance && chunksOk &&
-           RrGeometryRevisionDecisionForTesting(_program.get(), moverPath,
-                                                acceptance, chunksOk);
-}
-
-bool
 RigExecRuntimeReader::GetRangeRoleForTesting(const std::string &moverPath,
                                              bool *rangeRole,
                                              bool *ownSource) const
 {
     return RrGeometryRangeRoleForTesting(_program.get(), moverPath, rangeRole,
                                          ownSource);
-}
-
-bool
-RigExecRuntimeReader::GetSkinLayoutIsOpenForTesting(
-    const std::string &moverPath) const
-{
-    return RrGeometrySkinLayoutIsOpenForTesting(_program.get(), moverPath);
 }
 
 bool
@@ -612,12 +815,13 @@ RigExecRuntimeReader::_Reach(size_t index,
         if (step.object < 0)
             continue;
         const size_t object = size_t(step.object);
-        if (step.kind == RigExecWireStepKind::ChainStatus && p.geometry &&
+        if (step.kind == RigExecWireStepKind::OpChainTail && p.geometry &&
             object < p.geometry->chains.size()) {
             points.insert(p.TextOrEmpty(p.geometry->chains[object].target));
-        } else if (step.kind == RigExecWireStepKind::Derived && p.geometry &&
-                   object < p.geometry->derivedIndex.size()) {
-            const auto &entry = p.geometry->derivedIndex[object];
+        } else if (const int64_t d = RrDerivedOf(&p, step);
+                   d >= 0 && p.geometry &&
+                   size_t(d) < p.geometry->derivedIndex.size()) {
+            const auto &entry = p.geometry->derivedIndex[size_t(d)];
             const std::string target =
                 p.TextOrEmpty(p.geometry->chains[size_t(entry.first)]
                                   .derived[size_t(entry.second)]
@@ -625,11 +829,13 @@ RigExecRuntimeReader::_Reach(size_t index,
             // A derived mesh publishes points or a matrix by what it ran.
             points.insert(target);
             matrices.insert(target);
-        } else if (step.kind == RigExecWireStepKind::Constraint && p.poses &&
-                   object < p.poses->walkSteps.size()) {
+        } else if (step.kind == RigExecWireStepKind::OpNode && p.opNodes &&
+                   p.poses && object < p.opNodes->constraint.size() &&
+                   p.opNodes->constraint[object] < p.poses->walkSteps.size()) {
             // An IK/FK match presents its five controls, and every control
             // riding them, elsewhere than their final frames.
-            const int walk = p.poses->walkSteps[object].index;
+            const int walk =
+                p.poses->walkSteps[p.opNodes->constraint[object]].index;
             if (walk < 0 || size_t(walk) >= p.poses->constraints.size())
                 continue;
             const RigExecWireConstraint &c = p.poses->constraints[size_t(walk)];
@@ -732,6 +938,8 @@ std::vector<RigExecRuntimePropertyValue>
 RigExecRuntimeReader::GetPropertyValues() const
 {
     std::vector<RigExecRuntimePropertyValue> out;
+    if (_failed)
+        return out;
     out.reserve(_program->store.propertyResults.size());
     for (const auto &entry : _program->store.propertyResults) {
         out.push_back({_program->TextOrEmpty(entry.first), entry.second});
@@ -745,7 +953,7 @@ RigExecRuntimeReader::GetScalarPrimvars() const
 {
     std::vector<RigExecRuntimeScalarPrimvar> out;
     const RigExecWireFile *file = _program->inputState.file;
-    if (!file) {
+    if (!file || _failed) {
         return out;
     }
     out.reserve(file->scalarPrimvarChains.size());
@@ -777,7 +985,8 @@ RigExecRuntimeReader::GetIkFkMatches() const
     std::vector<RigExecRuntimeIkFkMatch> out;
     const auto &constraints = _program->poses->constraints;
     const RrStore &store = _program->store;
-    for (size_t i = 0; i < constraints.size() && i < store.matchValid.size();
+    for (size_t i = 0;
+         !_failed && i < constraints.size() && i < store.matchValid.size();
          ++i) {
         if (!constraints[i].ikFkMatch || !store.matchValid[i])
             continue;
@@ -797,7 +1006,8 @@ RigExecRuntimeReader::GetSpaceMatches() const
     const auto &switches = _program->poses->spaceSwitches;
     const RrStore &store = _program->store;
     const RigExecWireSlotMeta &meta = *_program->slotMeta;
-    for (size_t i = 0; i < switches.size() && i < store.spaceMatchValid.size();
+    for (size_t i = 0;
+         !_failed && i < switches.size() && i < store.spaceMatchValid.size();
          ++i) {
         const int slot = switches[i].slot;
         if (!store.spaceMatchValid[i] || slot < 0 ||
@@ -914,13 +1124,6 @@ RigExecRuntimeReader::ExecuteHistory(std::string *error)
         _history->_historyBytes.reset();
     }
     RrProgram &tick = *_history->_program;
-    // The kernels installed here; their prepared states are immutable.
-    for (size_t k = 0;
-         k < program.externals.size() && k < tick.externals.size(); ++k) {
-        tick.externals[k].kernel = program.externals[k].kernel;
-        tick.externals[k].state = program.externals[k].state;
-        tick.externals[k].version = program.externals[k].version;
-    }
     RrInputsCopyCurrent(program, &tick);
     tick.store.windowRings = program.store.windowRings;
     std::fill(tick.store.windowRingChanged.begin(),
@@ -958,6 +1161,37 @@ RigExecRuntimeReader::_RunHistoryTick(std::string *error)
 bool
 RigExecRuntimeReader::Execute(std::string *error)
 {
+    std::string failure;
+    std::string *why = error ? error : &failure;
+    _program->store.failureLines.clear();
+    _failed = false;
+    const bool ran = _Execute(why);
+    if (!ran && !_failed)
+        _Invalidate(*why);
+    _failed = !ran;
+    return ran;
+}
+
+void
+RigExecRuntimeReader::_Invalidate(const std::string &error)
+{
+    RrStore &store = _program->store;
+    _jointMatrices.clear();
+    _points.clear();
+    _matrixPrimvars.clear();
+    _weightFrames.clear();
+    _weightFields.clear();
+    _providerXforms.clear();
+    _diagnostics.clear();
+    _diagnostics.swap(store.failureLines);
+    if (_diagnostics.empty() && !error.empty())
+        _diagnostics.push_back(error);
+    _counters = RigExecRuntimeCounters();
+}
+
+bool
+RigExecRuntimeReader::_Execute(std::string *error)
+{
     RrProgram &program = *_program;
     RrStore &store = program.store;
     store.runTrace.clear();
@@ -979,15 +1213,13 @@ RigExecRuntimeReader::Execute(std::string *error)
     if (!program.requiredStageFramesAdmission.admitted) {
         std::vector<size_t> propertySteps;
         for (size_t i = 0; i < program.steps->size(); ++i)
-            if ((*program.steps)[i].kind ==
-                RigExecWireStepKind::PropertyRevision)
+            if (RrPropertyPartOf(&program, (*program.steps)[i], nullptr,
+                                 nullptr))
                 propertySteps.push_back(i);
         std::sort(propertySteps.begin(), propertySteps.end(),
                   [&](size_t a, size_t b) {
-                      const auto &left = (*program.steps)[a];
-                      const auto &right = (*program.steps)[b];
-                      return std::make_pair(left.object, left.part) <
-                             std::make_pair(right.object, right.part);
+                      return (*program.steps)[a].object <
+                             (*program.steps)[b].object;
                   });
         for (size_t i : propertySteps) {
             poseDiagnostics.insert(poseDiagnostics.end(),
@@ -1011,6 +1243,7 @@ RigExecRuntimeReader::Execute(std::string *error)
         _diagnostics = std::move(poseDiagnostics);
         _counters = RigExecRuntimeCounters();
         _counters.executedOpCount = store.opExecution.executed;
+        _failed = true;
         if (error)
             *error = refusal;
         return false;
@@ -1046,27 +1279,10 @@ RigExecRuntimeReader::Execute(std::string *error)
     RigExecRuntimeCounters counters;
     counters.executedOpCount = store.opExecution.executed;
 
-    // A plugin mover this runtime has no kernel for is a no-op, said on
-    // every frame it is one, beside the lines of the step it sat in.
-    for (const auto &[slot, index] : program.externalIndex) {
-        const RrProgram::ExternalRevision &state = program.externals[index];
-        if (state.state) {
-            continue;
-        }
-        const RigExecWireRevision &wire =
-            program.geometry->chains[slot.first].revisions[slot.second];
-        poseDiagnostics.push_back(
-            "warning: " + program.TextOrEmpty(wire.moverPath) + " is a " +
-            state.type +
-            ", which this runtime has no kernel for; its "
-            "points pass through");
-    }
-
     // The compile notices a fresh evaluator seeds its first generation
     // with (inert movers, purpose warnings): file order, ahead of
     // every program line, exactly once. Drained here, on the success
-    // path only, so a failed Execute keeps both the seed and the
-    // previous frame.
+    // path only, so the first good Execute publishes them.
     if (!program.compileDiagnostics.empty()) {
         poseDiagnostics.insert(poseDiagnostics.begin(),
                                program.compileDiagnostics.begin(),
@@ -1074,10 +1290,9 @@ RigExecRuntimeReader::Execute(std::string *error)
         program.compileDiagnostics.clear();
     }
 
-    // Assemble the outputs only here, at the one exit that published:
-    // a failure anywhere above keeps the previous frame. Every output stages
-    // its rows before any is committed, so a throw while staging publishes
-    // none of this frame.
+    // Assemble the outputs only here, at the one exit that published. Every
+    // output stages its rows before any is committed, so a throw while
+    // staging publishes none of this frame.
     const auto entries = [](const auto &map) {
         return [&map](auto visit) {
             for (const auto &entry : map)

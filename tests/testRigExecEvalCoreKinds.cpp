@@ -1,12 +1,12 @@
 // Witness that EvalCore's step kinds are the ordinals the baked program and
-// the wire schema already agree on: same numbers, same spellings, same
-// reserved ordinal.
-#include "rigExec/bakedProgramImpl.h"
+// the wire schema already agree on: same numbers, same spellings.
+#include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExecEvalCore/kinds.h"
 #include "rigExecEvalCore/step.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <cstddef>
 
 using namespace rigExec;
@@ -23,29 +23,26 @@ int failures = 0;
 void
 CheckOrdinals()
 {
-    CHECK(eval::StepKindCount == 29);
+    CHECK(eval::StepKindCount == 4);
+    // Every ordinal is spelled as the baked kind of the same ordinal.
     for (size_t i = 0; i < eval::StepKindCount; ++i) {
-        eval::StepKind kind = static_cast<eval::StepKind>(i);
-        RigExecBakedStepKind baked = static_cast<RigExecBakedStepKind>(i);
-        CHECK(static_cast<uint8_t>(kind) == static_cast<uint8_t>(baked));
+        const auto kind = static_cast<eval::StepKind>(i);
         CHECK(std::strcmp(eval::StepKindName(kind),
-                          RigExecBakedStepKindName(baked)) == 0);
+                          RigExecBakedStepKindName(
+                              static_cast<RigExecBakedStepKind>(i))) == 0);
     }
-    CHECK(eval::IsReservedStepKind(eval::StepKind::SnapshotFinals));
-    CHECK(!eval::IsReservedStepKind(eval::StepKind::ComposeSubtree));
     CHECK(eval::StepKindName(
               static_cast<eval::StepKind>(eval::StepKindCount))[0] == '\0');
-    CHECK(static_cast<uint8_t>(eval::StepKind::ChainInputs) == 25);
-    CHECK(static_cast<uint8_t>(eval::StepKind::AvarInputs) == 26);
-    CHECK(static_cast<uint8_t>(eval::StepKind::ProviderRefresh) == 28);
+    CHECK(static_cast<uint8_t>(eval::StepKind::OpNode) == 0);
+    CHECK(static_cast<uint8_t>(eval::StepKind::OpChainTail) == 3);
 }
 
 void
 CheckStepShape()
 {
-    eval::StepRef step{static_cast<uint32_t>(eval::StepKind::Solve), 3, 1, 7};
+    eval::StepRef step{static_cast<uint32_t>(eval::StepKind::OpNode), 3, 1, 7};
     eval::StepResult result{eval::Outcome::Held, 0};
-    CHECK(step.kind == static_cast<uint32_t>(eval::StepKind::Solve));
+    CHECK(step.kind == static_cast<uint32_t>(eval::StepKind::OpNode));
     CHECK(result.outcome == eval::Outcome::Held);
     CHECK(result.detail == 0);
 }

@@ -62,7 +62,7 @@ struct IsBoundHost<
 //            pointBlocks.h (Point is the geometry's point type, Double its
 //            affine double counterpart): RigExecGfAffineMath and
 //            RigExecAffineFrameInputsT over Gf, the RrMat4d/RrVec3d mirror in
-//            rigExecRuntime/affineMath.h over the runtime types. Matrices
+//            rigExecMath/affineMath.h over the runtime types. Matrices
 //            stay row-vector, as in affineFrameKernel.h. Whole operation
 //            bodies do not live here, and no host method hides one.
 //
@@ -88,9 +88,7 @@ struct IsBoundHost<
 //            Range and Whole give the same bits however the slices fall;
 //            order-dependent sums stay outside the runner.
 
-// StepRef::kind is a StepKind ordinal from kinds.h, never a new opcode; the
-// reserved SnapshotFinals ordinal (8) stays refused by the wire reader, and
-// the slot domain Snapshots (25) stays as the schema declares it.
+// StepRef::kind is a StepKind ordinal from kinds.h, never a new opcode.
 // StepRef::slot binds the graph output the step already writes.
 //
 // An outcome is the step's own decision, mapped by the adapter:
@@ -100,25 +98,6 @@ struct IsBoundHost<
 //             already had - never a malformed file;
 //   Invalid   the existing diagnostic path, and never read as success.
 // `detail` is the reason the adapter already holds, zero when there is none.
-
-// What the two adapters keep, so a lift changes the body and not the front
-// end:
-//
-//   RigExecBakedRunGeometryStep(RigExecBakedProgramImpl *, RigExecBakedStep *,
-//   UsdTimeCode) keeps its void API, samples time on the owning thread before
-//   handing CPU work to RunGeometryStep, and keeps its prologue, its skip
-//   counters, its GPU selection and the deferred Derived step at the
-//   publication boundary (RigExecBakedResolveGpuChains).
-//
-//   RrRunGeometryStep(RrProgram *, size_t, std::string *) keeps its null,
-//   index and table checks, its labeled errors (RrGeoStepLabel) and its bool
-//   result. Playback binds the partition the file recorded; it never
-//   recomputes one from its own settings.
-//
-// After a lift, neither wrapper holds a second CPU step switch: the kind,
-// object, part and output translate once into a StepRef, and one body runs.
-// RigExecBakedSkipGeometryStep and RrSkipGeometryStep stay the adapter's
-// skip entry points and publish nothing fabricated.
 
 } // namespace eval
 } // namespace rigExec

@@ -132,7 +132,7 @@ def testUsdviewInputFunction(appController):
 
     controller.eventFilter(view, _Mouse(QtCore.QEvent.MouseButtonPress,
                                         x0, y0))
-    _Check(controller._marqueeAt is not None,
+    _Check(controller._gesture.marqueeAt is not None,
            "the press armed a marquee")
 
     steps = 4
@@ -140,9 +140,9 @@ def testUsdviewInputFunction(appController):
         mx = x0 + (x1 - x0) * i / float(steps)
         my = y0 + (y1 - y0) * i / float(steps)
         controller.eventFilter(view, _Mouse(QtCore.QEvent.MouseMove, mx, my))
-    _Check(controller._marqueeBand is not None,
+    _Check(controller._gesture.marqueeBand is not None,
            "dragging past the slop built a band, got %r"
-           % (controller._marqueeBand,))
+           % (controller._gesture.marqueeBand,))
 
     controller.eventFilter(view, _Mouse(QtCore.QEvent.MouseButtonRelease,
                                         x1, y1, buttons=QtCore.Qt.NoButton))
@@ -151,10 +151,10 @@ def testUsdviewInputFunction(appController):
     dragged = _Selected(appController)
     _Check(dragged,
            "the DRAG selected something: the band was %r, the direct call "
-           "caught %d" % (controller._marqueeBand, len(got)))
+           "caught %d" % (controller._gesture.marqueeBand, len(got)))
     _Check(len(dragged) > 50,
            "and it caught most of the rig, got %d" % len(dragged))
-    _Check(controller._marqueeAt is None and controller._marqueeBand is None,
+    _Check(controller._gesture.marqueeAt is None and controller._gesture.marqueeBand is None,
            "and the release cleared the marquee state")
 
     # --- 5. the modes ---------------------------------------------------

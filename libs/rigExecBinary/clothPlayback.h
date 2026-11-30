@@ -1,10 +1,9 @@
-// RigExecClothMover's compiled rig, per-tick packet and windowed solve, shared by
-// the native mover (libs/rigExec/movers/clothMover.cpp) and the zero-USD
-// runtime, which installs RigExecClothPlaybackKernel for the type itself, so
-// a .rigexec cloth plays wherever the runtime runs. Header-only and
-// USD-free: both sides build the same compiled rig, pack the same packets and run
-// the same solve (rigExecMath/clothKernel.h), so their points agree bit for
-// bit.
+// RigExecClothMover's compiled rig, per-tick packet and windowed solve, shared
+// by the native mover (libs/rigExec/internal/movers/clothMover.cpp), which
+// builds the compiled rig, and the Cloth op (rigExecOps/deform/clothOp.h),
+// which every evaluator runs. Header-only: the op packs the same packets and
+// runs the same solve (rigExecMath/clothKernel.h) everywhere, so their points
+// agree bit for bit.
 //
 // The compiled rig is what a compile fixes: the cloth's topology, rest points and
 // pins, the solver settings, the time between frames, and each collider's
@@ -14,7 +13,6 @@
 #define RIGEXEC_BINARY_CLOTH_PLAYBACK_H
 
 #include "rigExecSchema/schemaNames.h"
-#include "rigExecBinary/external.h"
 #include "rigExecGraph/windowHistory.h"
 #include "rigExecMath/clothKernel.h"
 
@@ -27,7 +25,7 @@
 
 namespace rigExec {
 
-/// The schema type a runtime installs RigExecClothPlaybackKernel for. An array
+/// The cloth mover's schema type. An array
 /// reference, so the spelling's extent stays part of its type: sizeof, array
 /// reference deduction and std::size all report it.
 inline constexpr std::size_t kClothMoverTypeExtent =
@@ -466,6 +464,34 @@ RigExecClothPacket(const RigExecClothCompiledData &compiledRig,
     return true;
 }
 
+/// What a windowed cloth records for one tick: the \p enteringCount
+/// entering points, then each of the \p colliderCount colliders' points in
+/// order, and the RigExecClothParameterCount \p parameters widened to
+/// double. The counts are not checked here: a tick of another shape ends
+/// the history at RigExecClothTicksFromPackets.
+inline void
+RigExecClothCapturePacket(const float *entering, size_t enteringCount,
+                          const float *const *colliders,
+                          const size_t *colliderCounts, size_t colliderCount,
+                          const float *parameters, RigExecWindowPacket *packet)
+{
+    size_t total = 3 * enteringCount;
+    for (size_t k = 0; k < colliderCount; ++k)
+        total += 3 * colliderCounts[k];
+    packet->points.resize(total);
+    float *at = packet->points.data();
+    if (enteringCount)
+        std::memcpy(at, entering, 3 * enteringCount * sizeof(float));
+    at += 3 * enteringCount;
+    for (size_t k = 0; k < colliderCount; ++k) {
+        if (colliderCounts[k])
+            std::memcpy(at, colliders[k],
+                        3 * colliderCounts[k] * sizeof(float));
+        at += 3 * colliderCounts[k];
+    }
+    packet->scalars.assign(parameters, parameters + RigExecClothParameterCount);
+}
+
 /// The window a solve reads from packets \p ticks (oldest first, the last
 /// the current frame, each a RigExecClothPacket): a null tick or one of
 /// another shape ends the history before it, at most
@@ -546,153 +572,6 @@ RigExecClothSolvePackets(const RigExecClothPrepared &prepared,
     return RigExecSolveCloth(prepared.mesh, prepared.colliders,
                              compiledRig.settings, window.data(), window.size(),
                              compiledRig.frameSeconds, &workspace, out, why);
-}
-
-namespace cloth_playback_detail {
-
-// The playback kernel's state: the prepared compiled rig, and whether it came from
-// a format-25 (RCL1) file, whose declared inputs sit at their format-25
-// slots (RigExecClothInputSlot).
-struct State {
-    RigExecClothPrepared prepared;
-    bool legacy = false;
-};
-
-// inputs:damping's schema fallback in format 25.
-constexpr float kLegacyDamping = 0.1f;
-
-inline std::shared_ptr<const void>
-Prepare(const uint8_t *compiledRig, size_t size, std::string *error)
-{
-    RigExecClothCompiledData decoded;
-    auto state = std::make_shared<State>();
-    if (!RigExecDecodeClothCompiledData(compiledRig, size, &decoded, error,
-                                        &state->legacy))
-        return nullptr;
-    if (!RigExecPrepareCloth(decoded, &state->prepared, error))
-        return nullptr;
-    return state;
-}
-
-inline const float *
-ScalarFloat(const RigExecExternalInputValue *inputs, size_t count, size_t k,
-            float *scratch)
-{
-    if (k >= count || !inputs[k].hasValue || !inputs[k].data)
-        return nullptr;
-    if (inputs[k].type == uint8_t(RigExecExternalInputType::Float)) {
-        std::memcpy(scratch, inputs[k].data, sizeof(float));
-        return scratch;
-    }
-    if (inputs[k].type == uint8_t(RigExecExternalInputType::Double)) {
-        double d;
-        std::memcpy(&d, inputs[k].data, sizeof(double));
-        *scratch = float(d);
-        return scratch;
-    }
-    return nullptr;
-}
-
-// The packet from playback's arguments: the parameters and each collider's
-// points from the declared inputs, a phased collider from its evaluated
-// points.
-inline bool
-Capture(const void *state, const RigExecExternalPhasedPoints *phased,
-        size_t phasedCount, const RigExecExternalInputValue *inputs,
-        size_t inputCount, const float *xyz, size_t pointCount,
-        RigExecWindowPacket *packet)
-{
-    if (!state || !packet)
-        return false;
-    const auto &held = *static_cast<const State *>(state);
-    const RigExecClothCompiledData &compiledRig = held.prepared.compiledRig;
-    const auto slot = [&](size_t k) {
-        return RigExecClothInputSlot(k, held.legacy);
-    };
-    RigExecClothParameters p;
-    if (held.legacy)
-        p.damping = kLegacyDamping;
-    float v = 0.0f;
-    const auto scalar = [&](size_t k, float *out) {
-        const float *got = ScalarFloat(inputs, inputCount, slot(k), &v);
-        if (got)
-            *out = *got;
-    };
-    scalar(RigExecClothStretchCompliance, &p.stretchCompliance);
-    scalar(RigExecClothBendCompliance, &p.bendCompliance);
-    scalar(RigExecClothDamping, &p.damping);
-    scalar(RigExecClothAttract, &p.attract);
-    scalar(RigExecClothThickness, &p.thickness);
-    scalar(RigExecClothCollisionDepth, &p.collisionDepth);
-    scalar(RigExecClothFriction, &p.friction);
-    const size_t gravity = slot(RigExecClothGravity);
-    if (gravity < inputCount && inputs[gravity].hasValue &&
-        inputs[gravity].type == uint8_t(RigExecExternalInputType::Vec3f) &&
-        inputs[gravity].data) {
-        std::memcpy(p.gravity, inputs[gravity].data, 3 * sizeof(float));
-    }
-    std::vector<const float *> colliders(compiledRig.colliders.size(), nullptr);
-    std::vector<size_t> counts(compiledRig.colliders.size(), 0);
-    for (size_t k = 0; k < compiledRig.colliders.size(); ++k) {
-        const std::string &path = compiledRig.colliders[k].path;
-        for (size_t j = 0; j < phasedCount; ++j) {
-            if (phased[j].path && phased[j].xyz && path == phased[j].path) {
-                colliders[k] = phased[j].xyz;
-                counts[k] = phased[j].count;
-            }
-        }
-        const size_t at =
-            slot(RigExecClothFirstCollider) + k * RigExecClothInputsPerCollider;
-        if (!colliders[k] && at < inputCount && inputs[at].hasValue &&
-            inputs[at].type == uint8_t(RigExecExternalInputType::Vec3fArray)) {
-            colliders[k] = static_cast<const float *>(inputs[at].data);
-            counts[k] = inputs[at].count;
-        }
-    }
-    return RigExecClothPacket(compiledRig, xyz, pointCount, colliders, counts,
-                              p, packet);
-}
-
-inline bool
-ApplyWindow(const void *state, const RigExecWindowPacket *const *ticks,
-            size_t tickCount, float *xyz, size_t pointCount)
-{
-    if (!state)
-        return false;
-    const auto &prepared = static_cast<const State *>(state)->prepared;
-    if (pointCount != prepared.compiledRig.pointCount)
-        return false;
-    std::vector<float> out(3 * pointCount);
-    std::string why;
-    if (!RigExecClothSolvePackets(prepared, ticks, tickCount, out.data(), &why))
-        return false;
-    std::memcpy(xyz, out.data(), out.size() * sizeof(float));
-    return true;
-}
-
-// A cloth never runs outside a window; apply alone solves one tick, which
-// is its entering points.
-inline bool
-Apply(const void *, const uint8_t *, size_t,
-      const RigExecExternalPhasedPoints *, size_t,
-      const RigExecExternalInputValue *, size_t, float *, size_t)
-{
-    return true;
-}
-
-} // namespace cloth_playback_detail
-
-/// The cloth mover's playback kernel. A value, so no static initializer
-/// stands between a reader and it.
-inline RigExecExternalKernel
-RigExecClothPlaybackKernel()
-{
-    RigExecExternalKernel kernel;
-    kernel.prepare = &cloth_playback_detail::Prepare;
-    kernel.apply = &cloth_playback_detail::Apply;
-    kernel.captureWindow = &cloth_playback_detail::Capture;
-    kernel.applyWindow = &cloth_playback_detail::ApplyWindow;
-    return kernel;
 }
 
 } // namespace rigExec

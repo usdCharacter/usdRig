@@ -819,11 +819,12 @@ class RigExecUsdviewContainer(PluginContainer):
     def _BindViewportTools(self):
         if getattr(self, "_viewportBound", False):
             return
-        import gizmoMath
+        import gizmoFrames
+        import gizmoTargets
         import gizmoPreview
         import ikfkMatch
 
-        gizmoMath.SetPublishedControlFrameReader(
+        gizmoFrames.SetPublishedControlFrameReader(
             self._ReadPublishedControlFrame, session=self._api)
         ikfkMatch.SetPublishedValuesReader(self._ReadPublishedValues, session=self._api)
         gizmoPreview.SetSink(self._PreviewSink(), session=self._api)
@@ -904,8 +905,6 @@ class RigExecUsdviewContainer(PluginContainer):
         return self._ReadPublishedControlFrame(stage, path, time)
 
     def _ReadPublishedControlFrame(self, stage, path, time):
-        # Answers for THIS session's stage only; gizmoMath asks every
-        # session's reader and takes the one that answers.
         if not self._active or self._lib is None or stage != self._cachedStage:
             return None
         read = getattr(self._lib, "RigExecImaging_GetControlFrameAssetSpace", None)
@@ -1021,7 +1020,8 @@ class RigExecUsdviewContainer(PluginContainer):
         if stage is None:
             return []
         ikfkMatch, known = self._IkFkLimbs(stage)
-        import gizmoMath
+        import gizmoFrames
+        import gizmoTargets
         chosen = list(limbs or [])
         if not chosen:
             for prim in api.dataModel.selection.getPrims():
@@ -1031,7 +1031,7 @@ class RigExecUsdviewContainer(PluginContainer):
         if not chosen:
             return []
         time = self._IkFkTime(api)
-        mode = gizmoMath.WRITE_ANIMATION
+        mode = gizmoTargets.WRITE_ANIMATION
         try:
             import gizmoUI
             controller = gizmoUI.GetController(api)

@@ -21,17 +21,18 @@
 // is a layer opinion, and authoring it the way a rigger does is the only way
 // the test exercises what a rigger would hit.
 // argv[1] = path to the examples directory (for the schema plugin).
-#include "rigExec/inputReplay.h"
+#include "rigExec/internal/inputReplay.h"
 #include "rigExecFrameRecordCheck.h"
 #include "rigExecOpTrace.h"
 #include "rigExecGraphDependencyCheck.h"
 #include "rigExecPoseCompare.h"
+#include "rigExecFrameRead.h"
 
-#include "rigExec/backgroundScheduler.h"
-#include "rigExec/bakedProgram.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/frozenContext.h"
-#include "rigExec/rigEvaluator.h"
+#include "rigExec/api/cancellation.h"
+#include "rigExec/api/bakedProgram.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/api/frozenContext.h"
+#include "rigExec/api/rigEvaluator.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec3f.h"
@@ -55,6 +56,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -89,9 +91,7 @@ struct RigSpec {
     bool ik = true;
     bool fk = true;
     /// Author the IK's root/effector/pole controls. False leaves it bound to
-    /// the joints and wired to nothing, so it publishes an empty aggregate
-    /// and every joint it names falls back -- the shape the per-joint verdict
-    /// below is about.
+    /// the joints and wired to nothing, which Build refuses.
     bool ikWired = true;
     /// A SECOND FK chain over the same three joints, so the stack is three
     /// deep rather than two.
@@ -460,9 +460,10 @@ bool
 SameJoint(const RigExecRigPose &a, const RigExecRigPose &b,
           const SdfPath &joint)
 {
-    const auto ia = a.jointFramesFinal.find(joint);
-    const auto ib = b.jointFramesFinal.find(joint);
-    if (ia == a.jointFramesFinal.end() || ib == b.jointFramesFinal.end()) {
+    const auto ia = ReadFrame(a).jointFramesFinal.find(joint);
+    const auto ib = ReadFrame(b).jointFramesFinal.find(joint);
+    if (ia == ReadFrame(a).jointFramesFinal.end() ||
+        ib == ReadFrame(b).jointFramesFinal.end()) {
         return false;
     }
     return SameFrame(ia->second, ib->second);
@@ -571,8 +572,8 @@ Mentions(const std::vector<std::string> &lines, const char *needle)
 bool
 ProbePoint(const RigExecRigPose &pose, GfVec3f *out)
 {
-    const auto it = pose.movedProperties.find(kProbePoints);
-    if (it == pose.movedProperties.end() ||
+    const auto it = ReadFrame(pose).movedProperties.find(kProbePoints);
+    if (it == ReadFrame(pose).movedProperties.end() ||
         !it->second.IsHolding<VtVec3fArray>()) {
         return false;
     }
@@ -888,10 +889,10 @@ WarmFrozen(const std::string &what, RigExecRigEvaluator *evaluator,
                     error.c_str());
         return RigExecRigPose();
     }
-    RigExecBackgroundScheduler scheduler;
+    RigExecCancellationSource cancellation;
     RigExecFrozenEvalContext context;
     context.compiledRigSignature = evaluator->GetCompiledRigSignature();
-    context.generation = scheduler.CurrentGeneration(rig);
+    context.generation = cancellation.Serial();
     context.slotCount = evaluator->GetBakedProgram()->GetProviderCount();
     context.programDigest = 0;
     context.varyingInputCount = inputs.values.size();
@@ -903,8 +904,9 @@ WarmFrozen(const std::string &what, RigExecRigEvaluator *evaluator,
         context.flags |= kRigExecFrozenSolverGuidesEnabled;
     }
     context.frozen = frozen.get();
-    return RigExecEvaluateFrozen(
-        context, inputs, RigExecMakeProductionStepRunner(), &scheduler, rig);
+    return RigExecEvaluateFrozen(context, inputs,
+                                 RigExecMakeProductionStepRunner(),
+                                 cancellation.Token(context.generation));
 }
 
 /// One checkpoint rig run through live and frozen canonical programs.
@@ -1070,11 +1072,9 @@ TestLastWriterWins()
                 CHECK(SameJoint(stacked, ik, joint));
             }
         }
-        // Both solvers evaluated: one of them being inert would make the
-        // comparisons above pass for the wrong reason.
 
-        CHECK(stacked.solverFrames.count(kLegFk) == 1);
-        CHECK(stacked.solverFrames.count(kLegIk) == 1);
+        CHECK(ReadFrame(stacked).solverFrames.count(kLegFk) == 1);
+        CHECK(ReadFrame(stacked).solverFrames.count(kLegIk) == 1);
     }
     // ... and the two solutions genuinely differ, or neither this case nor
     // the reorder below proves anything.
@@ -1330,19 +1330,21 @@ TestDataFlowOutranksTheNamespace()
 
 /// The per-joint verdict when a writer publishes nothing, on BOTH paths.
 ///
-/// An unwired TwoBoneIk publishes an empty aggregate, so every joint it names
-/// "published no element". The joint is not left at rest -- the other writer
-/// already wrote it -- so the message has to say which frame it kept, and the
-/// dynamic and baked paths have to say it in the same words or the parity
-/// comparator, which compares diagnostics verbatim, is comparing nothing.
+/// An FK chain one of whose controls is no pose provider shortens, so the
+/// ankle it binds "published no element". The joint is not left at rest --
+/// the IK writes it too -- so the message has to say which frame it kept,
+/// and the dynamic and baked paths have to say it in the same words or the
+/// parity comparator, which compares diagnostics verbatim, is comparing
+/// nothing. An unwired IK no longer publishes nothing: Build refuses it.
 void
-TestFallbackVerdictUnderStack(bool ikLast)
+TestFallbackVerdictUnderStack(bool fkLast)
 {
-    const char *what = ikLast ? "unwired ik last" : "unwired ik first";
+    const char *what = fkLast ? "short fk last" : "short fk first";
     RigSpec spec = Stacked();
-    spec.ikWired = false;
-    if (!ikLast) {
-        // Composed order FK, IK -> reversed -> the IK writes FIRST.
+    spec.fkControls = "</Asset/Rig/Controls/FkHip>, </Asset/Rig/Joints>, "
+                      "</Asset/Rig/Controls/FkHip/FkKnee/FkAnkle>";
+    if (fkLast) {
+        // Composed order FK, IK -> reversed -> the FK writes LAST.
         spec.solverOrder = {"LegFK", "LegIK"};
     }
 
@@ -1380,9 +1382,9 @@ TestFallbackVerdictUnderStack(bool ikLast)
         // the joint kept -- never "fell back to its rest chain", which is
         // what it would say if the other writer had not run.
         CHECK(Mentions(a.diagnostics,
-                       "solver /Asset/Rig/Solvers/LegIK published no element"));
+                       "solver /Asset/Rig/Solvers/LegFK published no element"));
         CHECK(Mentions(a.diagnostics,
-                       "the joint keeps the frame /Asset/Rig/Solvers/LegFK "
+                       "the joint keeps the frame /Asset/Rig/Solvers/LegIK "
                        "left"));
         CHECK(!Mentions(a.diagnostics, "fell back to its rest chain"));
         // Identical on both canonical evaluators, line for line.
@@ -1400,6 +1402,23 @@ TestFallbackVerdictUnderStack(bool ikLast)
         rigExecTest::ComparePose(
             &failures, std::string(what) + " t=" + std::to_string(time), a, b);
     }
+}
+
+/// An IK wired to no controls is refused at Build: its required root,
+/// effector and pole are unbound.
+void
+TestUnwiredIkIsRefused()
+{
+    RigSpec spec = Stacked();
+    spec.ikWired = false;
+    RigExecRigEvaluator rig(MakeStage(spec), kRigPath);
+    std::vector<std::string> errors;
+    CHECK(rig.Compile(&errors));
+    const RigExecRigPose pose = rig.Evaluate(UsdTimeCode(1.0));
+    CHECK(!pose.valid &&
+          Mentions(pose.diagnostics,
+                   "two-bone IK needs root, effector and pole controls that "
+                   "are pose providers: /Asset/Rig/Solvers/LegIK"));
 }
 
 /// A pose constraint on a stacked joint observes the TOP of the stack.
@@ -1630,10 +1649,9 @@ TestConstraintBelowASolverFeedsIt()
     if (!a.valid || !b.valid)
         return;
 
-    // The knee is the IK's answer, not the constraint's target (0, 10, 2)...
-    const auto knee = a.jointFramesFinal.find(kKnee);
-    CHECK(knee != a.jointFramesFinal.end());
-    if (knee != a.jointFramesFinal.end()) {
+    const auto knee = ReadFrame(a).jointFramesFinal.find(kKnee);
+    CHECK(knee != ReadFrame(a).jointFramesFinal.end());
+    if (knee != ReadFrame(a).jointFramesFinal.end()) {
         CHECK(!Near(knee->second.Origin(), GfVec3d(4, 10, 2), 1e-4));
     }
     // ... and it is NOT the answer the same IK gives with no constraint
@@ -1670,9 +1688,9 @@ TestConstraintAboveASolverRevisesIt()
         Evaluate("constraint above", stage, 5.0, &errors);
     if (!pose.valid)
         return;
-    const auto knee = pose.jointFramesFinal.find(kKnee);
-    CHECK(knee != pose.jointFramesFinal.end());
-    if (knee != pose.jointFramesFinal.end()) {
+    const auto knee = ReadFrame(pose).jointFramesFinal.find(kKnee);
+    CHECK(knee != ReadFrame(pose).jointFramesFinal.end());
+    if (knee != ReadFrame(pose).jointFramesFinal.end()) {
         CHECK(Near(knee->second.Origin(), GfVec3d(4, 10, 2), 1e-4));
     }
     // One writer, one constraint above it: nothing is reported.
@@ -1902,11 +1920,11 @@ TestSolverCheckpointsBake(const std::string &examplesDir)
             .AppendChild(TfToken(name));
     };
     const auto points = [](const RigExecRigPose &pose, const char *name) {
-        const auto it =
-            pose.movedProperties.find(SdfPath("/CheckpointAsset/Geom")
-                                          .AppendChild(TfToken(name))
-                                          .AppendProperty(TfToken("points")));
-        return it != pose.movedProperties.end() &&
+        const auto it = ReadFrame(pose).movedProperties.find(
+            SdfPath("/CheckpointAsset/Geom")
+                .AppendChild(TfToken(name))
+                .AppendProperty(TfToken("points")));
+        return it != ReadFrame(pose).movedProperties.end() &&
                        it->second.IsHolding<VtVec3fArray>()
                    ? it->second.UncheckedGet<VtVec3fArray>()
                    : VtVec3fArray();
@@ -2025,10 +2043,12 @@ TestSolverCheckpointsBake(const std::string &examplesDir)
         const auto ranRecords = [&B]() {
             std::vector<SdfPath> ran;
             for (size_t id = 0; id < B.steps.size(); ++id) {
-                const auto &step = B.steps[id];
-                if (step.kind == RigExecBakedStepKind::FrameMatrix &&
+                const RigExecBakedStepIdentity identity =
+                    RigExecBakedIdentityOf(B, B.steps[id]);
+                if (identity.kind == RigExecBakedOpOriginKind::FrameMatrix &&
                     id < B.opExecution.ran.size() && B.opExecution.ran[id]) {
-                    ran.push_back(B.frameRecords[size_t(step.object)].mover);
+                    ran.push_back(
+                        B.frameRecords[size_t(identity.object)].mover);
                 }
             }
             std::sort(ran.begin(), ran.end());
@@ -2036,11 +2056,14 @@ TestSolverCheckpointsBake(const std::string &examplesDir)
         };
         const auto foldRan = [&B](const SdfPath &mover) {
             for (size_t id = 0; id < B.steps.size(); ++id) {
-                const auto &step = B.steps[id];
-                if (step.kind != RigExecBakedStepKind::InfluenceFold) {
+                const int revision =
+                    B.steps[id].kind == RigExecBakedStepKind::OpNode
+                        ? RigExecBakedRevisionOfOpStep(B, B.steps[id])
+                        : -1;
+                if (revision < 0) {
                     continue;
                 }
-                const auto [c, r] = B.revisionIndex[size_t(step.object)];
+                const auto [c, r] = B.revisionIndex[size_t(revision)];
                 if (B.chains[size_t(c)].revisions[size_t(r)].moverPath ==
                     mover) {
                     return id < B.opExecution.ran.size() &&
@@ -2653,12 +2676,12 @@ TestSolverInputReadPhaseFollowsAConstraintAbove()
         Evaluate("final read phase", declared, 1.0, nullptr);
     if (!before.valid || !after.valid)
         return;
-    const auto hipBefore = before.jointFramesFinal.find(kHip);
-    const auto hipAfter = after.jointFramesFinal.find(kHip);
-    CHECK(hipBefore != before.jointFramesFinal.end());
-    CHECK(hipAfter != after.jointFramesFinal.end());
-    if (hipBefore == before.jointFramesFinal.end() ||
-        hipAfter == after.jointFramesFinal.end()) {
+    const auto hipBefore = ReadFrame(before).jointFramesFinal.find(kHip);
+    const auto hipAfter = ReadFrame(after).jointFramesFinal.find(kHip);
+    CHECK(hipBefore != ReadFrame(before).jointFramesFinal.end());
+    CHECK(hipAfter != ReadFrame(after).jointFramesFinal.end());
+    if (hipBefore == ReadFrame(before).jointFramesFinal.end() ||
+        hipAfter == ReadFrame(after).jointFramesFinal.end()) {
         return;
     }
     // The hierarchy: the chain read the control before it was moved.
@@ -2768,14 +2791,14 @@ TestConstraintReadsAConstraintInStackOrder()
                 Evaluate(what.c_str(), stage, 1.0, nullptr);
             if (!pose.valid)
                 continue;
-            const auto ctl =
-                pose.controlFrames.find(SdfPath("/Asset/Rig/Controls/Ctl"));
-            const auto out =
-                pose.controlFrames.find(SdfPath("/Asset/Rig/Controls/OutB"));
-            CHECK(ctl != pose.controlFrames.end());
-            CHECK(out != pose.controlFrames.end());
-            if (ctl == pose.controlFrames.end() ||
-                out == pose.controlFrames.end()) {
+            const auto ctl = ReadFrame(pose).controlFrames.find(
+                SdfPath("/Asset/Rig/Controls/Ctl"));
+            const auto out = ReadFrame(pose).controlFrames.find(
+                SdfPath("/Asset/Rig/Controls/OutB"));
+            CHECK(ctl != ReadFrame(pose).controlFrames.end());
+            CHECK(out != ReadFrame(pose).controlFrames.end());
+            if (ctl == ReadFrame(pose).controlFrames.end() ||
+                out == ReadFrame(pose).controlFrames.end()) {
                 continue;
             }
             // A writes Ctl last either way.
@@ -2910,10 +2933,10 @@ TestConstraintReadsUnderASolvedJoint()
                 Evaluate(what.c_str(), stage, 1.0, nullptr);
             if (!pose.valid)
                 continue;
-            const auto out =
-                pose.controlFrames.find(SdfPath("/Asset/Rig/Controls/OutB"));
-            CHECK(out != pose.controlFrames.end());
-            if (out == pose.controlFrames.end())
+            const auto out = ReadFrame(pose).controlFrames.find(
+                SdfPath("/Asset/Rig/Controls/OutB"));
+            CHECK(out != ReadFrame(pose).controlFrames.end());
+            if (out == ReadFrame(pose).controlFrames.end())
                 continue;
             // The FK chain puts the Knee at its control, (4, 1, 0); A then
             // moves the Hip from (0, 8, 0) to (10, 0, 0), or the Knee to
@@ -3123,25 +3146,24 @@ TestIndependentConstraintsShareALevel()
         CHECK(pose.valid);
         for (const char *side : {"L", "R"}) {
             const std::string s(side);
-            const auto knee = pose.jointFramesFinal.find(
+            const auto knee = ReadFrame(pose).jointFramesFinal.find(
                 SdfPath("/Asset/Rig/Joints/" + s + "Hip/Knee"));
-            const auto tipFrame = pose.controlFrames.find(
+            const auto tipFrame = ReadFrame(pose).controlFrames.find(
                 SdfPath("/Asset/Rig/Controls/" + s + "Tip"));
-            CHECK(knee != pose.jointFramesFinal.end());
-            CHECK(tipFrame != pose.controlFrames.end());
-            if (knee == pose.jointFramesFinal.end() ||
-                tipFrame == pose.controlFrames.end()) {
+            CHECK(knee != ReadFrame(pose).jointFramesFinal.end());
+            CHECK(tipFrame != ReadFrame(pose).controlFrames.end());
+            if (knee == ReadFrame(pose).jointFramesFinal.end() ||
+                tipFrame == ReadFrame(pose).controlFrames.end()) {
                 continue;
             }
             CHECK(Near(tipFrame->second.Origin(), knee->second.Origin(), 1e-6));
         }
-        // The limbs curl differently, so each tip found its own knee.
-        const auto lTipFrame =
-            pose.controlFrames.find(SdfPath("/Asset/Rig/Controls/LTip"));
-        const auto rTipFrame =
-            pose.controlFrames.find(SdfPath("/Asset/Rig/Controls/RTip"));
-        if (lTipFrame != pose.controlFrames.end() &&
-            rTipFrame != pose.controlFrames.end()) {
+        const auto lTipFrame = ReadFrame(pose).controlFrames.find(
+            SdfPath("/Asset/Rig/Controls/LTip"));
+        const auto rTipFrame = ReadFrame(pose).controlFrames.find(
+            SdfPath("/Asset/Rig/Controls/RTip"));
+        if (lTipFrame != ReadFrame(pose).controlFrames.end() &&
+            rTipFrame != ReadFrame(pose).controlFrames.end()) {
             CHECK(!Near(lTipFrame->second.Origin(), rTipFrame->second.Origin(),
                         1e-3));
         }
@@ -3270,6 +3292,7 @@ main(int argc, char **argv)
     TestDuplicateJointOnOneSolverIsUnauthorable();
     TestFallbackVerdictUnderStack(false);
     TestFallbackVerdictUnderStack(true);
+    TestUnwiredIkIsRefused();
     TestConstraintObservesTopOfStack();
     TestPartialSubsetsAgreeOnOneOrder();
     TestConstraintMediatedOrderIsRespected();

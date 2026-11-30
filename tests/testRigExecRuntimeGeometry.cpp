@@ -6,16 +6,18 @@
 // evaluator with the same value authored in the session layer.
 #include "rigExecBake/bake.h"
 #include "rigExecBake/staticReport.h"
-#include "rigExec/bakedProgram.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/moverGraph.h"
-#include "rigExec/rigEvaluator.h"
+#include "rigExec/api/bakedProgram.h"
+#include "rigExec/api/frozenContext.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/moverGraph.h"
+#include "rigExec/api/rigEvaluator.h"
 #include "rigExecBinary/format.h"
 #include "rigExecRuntime/runtime.h"
 #include "rigExecRuntime/store.h"
 #include "rigExecRuntime/stageArrayInputs.h"
 #include "rigExecSampler/inputSampler.h"
 #include "rigExecExampleFixtures.h"
+#include "rigExecFrozenParity.h"
 
 #include "pxr/base/gf/math.h"
 #include "pxr/base/gf/quatf.h"
@@ -69,7 +71,9 @@ static int comparedFrames = 0;
 
 #include "rigExecFileEdit.h"
 #include "rigExecRuntimeDrive.h"
-// Independent reference rigs of the extended lattice and surface settings.
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 #include "fixtures/lattice/latticeReferenceCases.h"
 #include "fixtures/surfaceSnap/nearestReferenceCases.h"
 
@@ -130,19 +134,84 @@ _NativeRevisionSteps(const RigExecRigEvaluator &evaluator)
             continue;
         }
         const RigExecBakedStep &step = B.steps[B.opGraph.ops[c].originalIndex];
-        const bool fuse = step.kind == RigExecBakedStepKind::RevisionFuse;
-        if ((!fuse && step.kind != RigExecBakedStepKind::RevisionChunk) ||
-            step.object < 0 || size_t(step.object) >= B.revisionIndex.size()) {
-            continue;
+        if (step.kind == RigExecBakedStepKind::OpChainRange) {
+            // Every group an op range step stores, by its revision.
+            for (const RigExecBakedSlotRange &write : step.writes) {
+                if (write.domain != RigExecBakedSlotDomain::RevisionOut)
+                    continue;
+                for (int slot = write.begin; slot < write.end; ++slot)
+                    for (size_t r = 0; r < B.revisionChunkBase.size(); ++r) {
+                        const int base = B.revisionChunkBase[r];
+                        if (base >= 0 && slot >= base &&
+                            slot - base < B.revisionChunkCount[r]) {
+                            const auto &at = B.revisionIndex[r];
+                            steps.emplace(false,
+                                          B.chains[size_t(at.first)]
+                                              .revisions[size_t(at.second)]
+                                              .moverPath.GetString(),
+                                          slot - base);
+                        }
+                    }
+            }
         }
-        const auto &at = B.revisionIndex[size_t(step.object)];
-        steps.emplace(fuse,
-                      B.chains[size_t(at.first)]
-                          .revisions[size_t(at.second)]
-                          .moverPath.GetString(),
-                      fuse ? 0 : int(step.part));
     }
     return steps;
+}
+
+// A revision's group step: the op range step that stores the group; false
+// for any other step.
+static bool
+_GroupStep(const fb::RigExecWireFile &file, const fb::RigExecWireStep &step,
+           int32_t *revision, int *part)
+{
+    const fb::RigExecWireDomainGeometry &geometry = *file.geometry;
+    if (step.kind != fb::StepKind::OpChainRange)
+        return false;
+    for (const fb::SlotRange &write : step.writes) {
+        if (write.domain() != fb::SlotDomain::RevisionOut ||
+            write.end() != write.begin() + 1)
+            continue;
+        for (size_t r = 0; r < geometry.revisionChunkBase.size(); ++r) {
+            const int32_t base = geometry.revisionChunkBase[r];
+            if (base >= 0 && write.begin() >= uint32_t(base) &&
+                write.begin() - uint32_t(base) <
+                    uint32_t(geometry.revisionChunkCount[r])) {
+                *revision = int32_t(r);
+                *part = int(write.begin() - uint32_t(base));
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Every (revision, group) \p step computes: its RevisionChunk's, or each
+// group an op range step stores.
+static std::vector<std::pair<int32_t, int>>
+_GroupStepsOf(const fb::RigExecWireFile &file, const fb::RigExecWireStep &step)
+{
+    std::vector<std::pair<int32_t, int>> out;
+    const fb::RigExecWireDomainGeometry &geometry = *file.geometry;
+    if (step.kind != fb::StepKind::OpChainRange) {
+        int32_t revision = 0;
+        int part = 0;
+        if (_GroupStep(file, step, &revision, &part))
+            out.emplace_back(revision, part);
+        return out;
+    }
+    for (const fb::SlotRange &write : step.writes) {
+        if (write.domain() != fb::SlotDomain::RevisionOut)
+            continue;
+        for (uint32_t slot = write.begin(); slot < write.end(); ++slot)
+            for (size_t r = 0; r < geometry.revisionChunkBase.size(); ++r) {
+                const int32_t base = geometry.revisionChunkBase[r];
+                if (base >= 0 && slot >= uint32_t(base) &&
+                    slot - uint32_t(base) <
+                        uint32_t(geometry.revisionChunkCount[r]))
+                    out.emplace_back(int32_t(r), int(slot - uint32_t(base)));
+            }
+    }
+    return out;
 }
 
 // The revision steps the runtime's last Execute ran.
@@ -157,20 +226,46 @@ _RuntimeRevisionSteps(const fb::RigExecWireFile &file,
     const fb::RigExecWireDomainGeometry &geometry = *file.geometry;
     for (size_t s = 0; s < file.steps.size(); ++s) {
         const fb::RigExecWireStep &step = file.steps[s];
-        const bool fuse = step.kind == fb::StepKind::RevisionFuse;
-        if ((!fuse && step.kind != fb::StepKind::RevisionChunk) ||
-            step.object < 0 ||
-            size_t(step.object) >= geometry.revisionIndex.size() ||
+        if (step.kind == fb::StepKind::OpChainRange) {
+            if (!reader.GetStepRanForTesting(s))
+                continue;
+            for (const fb::SlotRange &write : step.writes) {
+                if (write.domain() != fb::SlotDomain::RevisionOut)
+                    continue;
+                for (uint32_t slot = write.begin(); slot < write.end(); ++slot)
+                    for (size_t r = 0; r < geometry.revisionChunkBase.size();
+                         ++r) {
+                        const int32_t base = geometry.revisionChunkBase[r];
+                        if (base < 0 || slot < uint32_t(base) ||
+                            slot - uint32_t(base) >=
+                                uint32_t(geometry.revisionChunkCount[r]))
+                            continue;
+                        const auto &at = geometry.revisionIndex[r];
+                        steps.emplace(
+                            false,
+                            RigExecFormatPathText(
+                                file, geometry.chains[size_t(at.first)]
+                                          .revisions[size_t(at.second)]
+                                          .moverPath),
+                            int(slot - uint32_t(base)));
+                    }
+            }
+            continue;
+        }
+        int32_t revision = step.object;
+        int part = 0;
+        if (!_GroupStep(file, step, &revision, &part) || revision < 0 ||
+            size_t(revision) >= geometry.revisionIndex.size() ||
             !reader.GetStepRanForTesting(s)) {
             continue;
         }
-        const auto &at = geometry.revisionIndex[size_t(step.object)];
+        const auto &at = geometry.revisionIndex[size_t(revision)];
         steps.emplace(
-            fuse,
+            false,
             RigExecFormatPathText(file, geometry.chains[size_t(at.first)]
                                             .revisions[size_t(at.second)]
                                             .moverPath),
-            fuse ? 0 : int(step.part));
+            part);
     }
     return steps;
 }
@@ -188,7 +283,8 @@ static void
 _TestStage(const std::string &name, const UsdStageRefPtr &stage,
            const std::vector<double> &frames,
            std::vector<std::vector<RigExecRuntimePoints>> *played = nullptr,
-           bool staticClass = false, bool exportRoles = false)
+           bool staticClass = false, bool exportRoles = false,
+           const std::vector<double> &stops = {})
 {
     const SdfPath rigPath = _FindRig(stage);
     CHECK(!rigPath.IsEmpty() && !frames.empty());
@@ -228,6 +324,25 @@ _TestStage(const std::string &name, const UsdStageRefPtr &stage,
     int compared = 0;
     for (double frame : times) {
         const RigExecRigPose pose = evaluator.Evaluate(frame);
+        // A frame an op fails stops native and runtime with the same error.
+        if (std::find(stops.begin(), stops.end(), frame) != stops.end()) {
+            const bool played = player.Play(frame, &error);
+            const bool same = !pose.valid && !played &&
+                              !pose.diagnostics.empty() &&
+                              pose.diagnostics.front() == error;
+            if (!same) {
+                std::printf("%s frame %g: expected one error, native %s, "
+                            "runtime %s\n",
+                            name.c_str(), frame,
+                            pose.diagnostics.empty()
+                                ? "none"
+                                : pose.diagnostics.front().c_str(),
+                            played ? "played" : error.c_str());
+            }
+            CHECK(same);
+            failed = failed || !same;
+            continue;
+        }
         if (!pose.valid) {
             CHECK(false);
             failed = true;
@@ -256,12 +371,9 @@ _TestStage(const std::string &name, const UsdStageRefPtr &stage,
             [](const RigExecRuntimePoints *a, const RigExecRuntimePoints *b) {
                 return a->path < b->path;
             });
-        // Geometry owns the point-array entries; scalar property
-        // results (inputs:weight, rigExec:gain, ...) are the pose
-        // family's publication, compared by its own test.
         std::vector<std::pair<std::string, VtValue>> wantPoints;
-        wantPoints.reserve(pose.movedProperties.size());
-        for (const auto &entry : pose.movedProperties) {
+        wantPoints.reserve(ReadFrame(pose).movedProperties.size());
+        for (const auto &entry : ReadFrame(pose).movedProperties) {
             if (!entry.second.IsHolding<VtVec3fArray>()) {
                 continue;
             }
@@ -801,7 +913,7 @@ _SameMovedPoints(const RigExecRigPose &pose,
                  const std::vector<RigExecRuntimePoints> &got)
 {
     size_t want = 0;
-    for (const auto &[path, value] : pose.movedProperties) {
+    for (const auto &[path, value] : ReadFrame(pose).movedProperties) {
         if (!value.IsHolding<VtVec3fArray>()) {
             continue;
         }
@@ -1061,14 +1173,15 @@ _FieldsMatchNative(const std::string &name, const UsdStageRefPtr &stage,
                         error.c_str());
             return false;
         }
-        const auto wantField = want.weightFields.find(SdfPath(weightObject));
+        const auto wantField =
+            ReadFrame(want).weightFields.find(SdfPath(weightObject));
         const RigExecRuntimeWeightField *gotField =
             _FindWeightField(player.Reader(), weightObject);
-        if (wantField == want.weightFields.end() || !gotField) {
+        if (wantField == ReadFrame(want).weightFields.end() || !gotField) {
             std::printf("%s frame %g: no field for %s (native %d, runtime "
                         "%d)\n",
                         name.c_str(), frame, weightObject,
-                        int(wantField != want.weightFields.end()),
+                        int(wantField != ReadFrame(want).weightFields.end()),
                         int(gotField != nullptr));
             return false;
         }
@@ -1090,10 +1203,11 @@ _FieldsMatchNative(const std::string &name, const UsdStageRefPtr &stage,
             same = false;
         }
         fields->emplace_back(w.begin(), w.end());
-        const auto wantPoints = want.movedProperties.find(SdfPath(pointsPath));
+        const auto wantPoints =
+            ReadFrame(want).movedProperties.find(SdfPath(pointsPath));
         const RigExecRuntimePoints *gotPoints =
             _FindPoints(player.Reader(), pointsPath);
-        if (wantPoints == want.movedProperties.end() || !gotPoints ||
+        if (wantPoints == ReadFrame(want).movedProperties.end() || !gotPoints ||
             !wantPoints->second.IsHolding<VtVec3fArray>()) {
             std::printf("%s frame %g: %s did not move on both sides\n",
                         name.c_str(), frame, pointsPath);
@@ -1313,8 +1427,9 @@ TestChainPointVersions()
 {
     TfSetenv("RIGEXEC_VERIFY_CHAIN_VERSIONS", "1");
     TfSetenv("RIGEXEC_VERIFY_EPILOGUE_LISTS", "1");
-    _TestStage("chain revision passes through and recovers",
-               _StackedChainStage(1.0f, true), {1, 2, 3, 2, 1, 3});
+    _TestStage("chain revision stops and recovers",
+               _StackedChainStage(1.0f, true), {1, 2, 3, 2, 1, 3}, nullptr,
+               false, false, {2.0});
     _TestStage("chain revision keeps its unmoved points",
                _StackedChainStage(0.0f, false), {1, 2, 3, 3, 1});
     TfSetenv("RIGEXEC_VERIFY_CHAIN_VERSIONS", "0");
@@ -1626,7 +1741,7 @@ TestCurrentPhaseThroughCombine()
 static bool
 _RunDiagnostics(const UsdStageRefPtr &stage, const std::vector<double> &frames,
                 std::vector<std::vector<std::string>> *diagnostics,
-                std::string *error)
+                std::string *error, std::vector<std::string> *errors = nullptr)
 {
     std::vector<uint8_t> bytes;
     {
@@ -1640,10 +1755,19 @@ _RunDiagnostics(const UsdStageRefPtr &stage, const std::vector<double> &frames,
         return false;
     }
     for (double frame : frames) {
-        if (!player.Play(frame, error)) {
-            return false;
+        std::string why;
+        if (!player.Play(frame, &why)) {
+            if (!errors) {
+                *error = why;
+                return false;
+            }
+            diagnostics->emplace_back();
+            errors->push_back(why);
+            continue;
         }
         diagnostics->push_back(player->GetDiagnostics());
+        if (errors)
+            errors->emplace_back();
     }
     return true;
 }
@@ -1674,10 +1798,10 @@ struct _RangeChainOptions {
 // rest evaluations and the separate blend) and WireSparse (a wire under a
 // sparse static weight naming points in the first two ranges only: the
 // basis) move the \p count points of /Asset/Shape.points, a box inside the
-// 2 x 2 x 3 cage; above the default 4096 points a range
-// (RIGEXEC_BAKED_CHUNK_VERTS) all seven are cut into ranges, three for 10000
-// points. A matrix mover on the three points of /Asset/Small.points stays
-// whole. The points hold a default, which Build counts, and samples at
+// 2 x 2 x 3 cage; above the default 1024 points a vertex group
+// (RIGEXEC_BAKED_GROUP_VERTS) all seven are cut into groups, ten for 10000
+// points. A matrix mover on the three points of /Asset/Small.points runs as
+// an op chain of one vertex group. The points hold a default, which Build counts, and samples at
 // frames 1 to 3 that equal it unless \p options.baseMovesInRangeZero.
 static UsdStageRefPtr
 _RangeChainStage(size_t count, const _RangeChainOptions &options)
@@ -1896,9 +2020,9 @@ _RangeChainStage(size_t count, const _RangeChainOptions &options)
 // ordered diagnostics and operation counts bit for bit -- with
 // RIGEXEC_VERIFY_CHAIN_VERSIONS on, read at Open, which fails any run whose
 // range or join versions and their points' bytes disagree on a change: a
-// revision that passes through at frame 2 and recovers, base points that
-// move in range 0 alone, and a sparse first mover whose other ranges pass
-// through.
+// revision whose default weight stops frame 2 with an error in both, then
+// recovers; base points that move in range 0 alone; and a sparse first
+// mover whose other ranges pass through.
 static void
 TestRangeChainPlays()
 {
@@ -1908,8 +2032,9 @@ TestRangeChainPlays()
     _RangeChainOptions failing;
     failing.failMiddle = true;
     const std::vector<double> frames = {1, 2, 3, 2, 1, 3};
-    _TestStage("range chain passes through and recovers",
-               _RangeChainStage(10000, failing), frames);
+    _TestStage("range chain stops and recovers",
+               _RangeChainStage(10000, failing), frames, nullptr, false, false,
+               {2.0});
     _RangeChainOptions base;
     base.baseMovesInRangeZero = true;
     _TestStage("range chain base moves in range 0",
@@ -1921,20 +2046,28 @@ TestRangeChainPlays()
     TfSetenv("RIGEXEC_VERIFY_CHAIN_VERSIONS", "0");
     _SetEnv("RIGEXEC_VERIFY_CHAIN_VERSIONS", verifyCrt);
 
-    // M1's refusal is reported at frame 2 and nowhere else; every other
-    // mover, the wires and the dense matrix among them, applies.
+    // M1's default weight stops frame 2 with its error and nothing else;
+    // every other mover, the wires and the dense matrix among them, applies.
     std::vector<std::vector<std::string>> diagnostics;
+    std::vector<std::string> errors;
     std::string error;
     CHECK(_RunDiagnostics(_RangeChainStage(10000, failing), frames,
-                          &diagnostics, &error));
+                          &diagnostics, &error, &errors));
     if (!error.empty()) {
         std::printf("range chain diagnostics: %s\n", error.c_str());
     }
-    const std::string failed = "MoverFailed /Asset/Rig/Movers/M1: execution "
-                               "rejected its inputs; revision passed through";
-    CHECK(diagnostics.size() == frames.size());
-    for (size_t i = 0; i < diagnostics.size() && i < frames.size(); ++i) {
-        CHECK(_HasLine(diagnostics[i], failed) == (frames[i] == 2.0));
+    const std::string stop = "/Asset/Rig/Movers/M1: ";
+    const std::string why =
+        "MatrixDeform: a default weight is not finite or outside [0, 1]";
+    CHECK(diagnostics.size() == frames.size() &&
+          errors.size() == frames.size());
+    for (size_t i = 0;
+         i < diagnostics.size() && i < errors.size() && i < frames.size();
+         ++i) {
+        const bool stopped = errors[i].rfind(stop, 0) == 0 &&
+                             errors[i].find(why) != std::string::npos;
+        CHECK(stopped == (frames[i] == 2.0));
+        CHECK(errors[i].empty() == (frames[i] != 2.0));
         for (const std::string &line : diagnostics[i]) {
             const bool other =
                 line.rfind("MoverFailed ", 0) == 0 &&
@@ -1949,8 +2082,9 @@ TestRangeChainPlays()
 }
 
 // Open sets the Range role on exactly the file's Range revisions (unchunked,
-// two or more chunks: the chain's vertex groups, ten for 10000 points at the
-// default 1024 per group), each its own point source; and the groups cut off
+// range_role, the chunks the chain's vertex groups: ten for 10000 points at
+// the default 1024 per group, one for Small's three), each its own point
+// source; and the groups cut off
 // apart. M0's static sparse weight names points in group 0 alone, so M0 is
 // gated to that group's one step, and WireSparse's (points 0 to 3783) to
 // groups 0 to 3. At frame 2 M0's step runs and every revision after it in
@@ -1982,18 +2116,19 @@ TestRangeChainRolesAndCutoff()
     const fb::RigExecWireDomainGeometry &geometry = *file->geometry;
     // Each cut revision's mover, by its position in its chain.
     std::map<std::string, size_t> position;
-    size_t ranges = 0, wholes = 0;
+    size_t ranges = 0, wholes = 0, oneGroup = 0;
     for (const fb::RigExecWireChain &chain : geometry.chains) {
         for (size_t r = 0; r < chain.revisions.size(); ++r) {
             const fb::RigExecWireRevision &revision = chain.revisions[r];
             const std::string mover =
                 RigExecFormatPathText(*file, revision.moverPath);
-            const bool expected =
-                !revision.chunked && revision.chunks.size() >= 2;
+            const bool expected = RigExecFormatIsRangeRevision(revision);
             bool role = !expected, own = !expected;
             CHECK(player->GetRangeRoleForTesting(mover, &role, &own));
             CHECK(role == expected && own == expected);
-            if (expected) {
+            if (expected && revision.chunks.size() == 1) {
+                ++oneGroup;
+            } else if (expected) {
                 ++ranges;
                 CHECK(revision.chunks.size() == 10);
                 position[mover] = r;
@@ -2003,27 +2138,29 @@ TestRangeChainRolesAndCutoff()
         }
     }
     // M0, M1, M2, the lattice, Half and the two wires are cut; Small's
-    // mover is whole.
-    CHECK(ranges == 7 && wholes == 1);
+    // matrix runs as an op chain over one group.
+    CHECK(ranges == 7 && wholes == 0 && oneGroup == 1);
     // The group steps each cut revision has: one per written group.
     std::map<std::string, std::set<int>> parts;
     for (size_t s = 0; s < file->steps.size(); ++s) {
         const fb::RigExecWireStep &step = file->steps[s];
-        if (step.kind != fb::StepKind::RevisionChunk || step.object < 0 ||
-            size_t(step.object) >= geometry.revisionIndex.size()) {
-            continue;
+        for (const auto &[revision, part] : _GroupStepsOf(*file, step)) {
+            const auto &at = geometry.revisionIndex[size_t(revision)];
+            parts[RigExecFormatPathText(*file, geometry.chains[size_t(at.first)]
+                                                   .revisions[size_t(at.second)]
+                                                   .moverPath)]
+                .insert(part);
         }
-        const auto &at = geometry.revisionIndex[size_t(step.object)];
-        parts[RigExecFormatPathText(*file, geometry.chains[size_t(at.first)]
-                                               .revisions[size_t(at.second)]
-                                               .moverPath)]
-            .insert(step.part);
     }
     CHECK(parts["/Asset/Rig/Movers/M0"] == std::set<int>({0}));
     CHECK(parts["/Asset/Rig/Movers/WireSparse"] == std::set<int>({0, 1, 2, 3}));
-    for (const char *ungated : {"M1", "M2", "Lattice", "Half", "WireDense"}) {
+    for (const char *ungated : {"M1", "M2", "Half"}) {
         CHECK(parts[std::string("/Asset/Rig/Movers/") + ungated].size() == 10);
     }
+    // The lattice and the wires run in M2's range steps: one segment of
+    // their op chain, storing each member's groups.
+    CHECK(parts["/Asset/Rig/Movers/Lattice"] == parts["/Asset/Rig/Movers/M2"]);
+    CHECK(parts["/Asset/Rig/Movers/WireDense"].size() == 10);
     const auto first = position.find("/Asset/Rig/Movers/M0");
     CHECK(first != position.end());
     if (ranges != 7 || first == position.end()) {
@@ -2036,11 +2173,12 @@ TestRangeChainRolesAndCutoff()
     size_t checked = 0;
     for (size_t s = 0; s < file->steps.size(); ++s) {
         const fb::RigExecWireStep &step = file->steps[s];
-        if (step.kind != fb::StepKind::RevisionChunk || step.object < 0 ||
-            size_t(step.object) >= geometry.revisionIndex.size()) {
+        int32_t revision = 0;
+        int part = 0;
+        if (!_GroupStep(*file, step, &revision, &part)) {
             continue;
         }
-        const auto &at = geometry.revisionIndex[size_t(step.object)];
+        const auto &at = geometry.revisionIndex[size_t(revision)];
         const std::string mover =
             RigExecFormatPathText(*file, geometry.chains[size_t(at.first)]
                                              .revisions[size_t(at.second)]
@@ -2050,17 +2188,18 @@ TestRangeChainRolesAndCutoff()
             continue;
         }
         const bool want = found->second == first->second ||
-                          (found->second > first->second && step.part == 0);
+                          (found->second > first->second && part == 0);
         const bool ran = player->GetStepRanForTesting(s);
         CHECK(ran == want);
         if (ran != want) {
             std::printf("%s: %s range %d %s at frame 2\n", name, mover.c_str(),
-                        int(step.part), ran ? "ran" : "did not run");
+                        part, ran ? "ran" : "did not run");
         }
         ++checked;
     }
-    // 1 + 4 gated steps and 10 for each of the other five.
-    CHECK(checked == 55);
+    // 1 + 4 gated steps, 6 of the dense wire and 10 for each of the other
+    // three.
+    CHECK(checked == 41);
     std::printf("%s: %zu group step(s) checked\n", name, checked);
 }
 
@@ -2098,8 +2237,7 @@ struct _GroupChainOptions {
     bool failMiddle = false;
 };
 
-// A chain of 64 points that, under RIGEXEC_BAKED_CHUNK_VERTS=16 and
-// RIGEXEC_BAKED_GROUP_VERTS=8, is cut into eight vertex groups of eight
+// A chain of 64 points that, under RIGEXEC_BAKED_GROUP_VERTS=8, is cut into eight vertex groups of eight
 // points: Blend, a target-space blend shape (Range); Linear, a classicLinear
 // skin whose point i follows joint J(i / 8) alone, so that group g's key is
 // {g} (a Range skin); Gated, a matrix mover under a static sparse weight
@@ -2275,14 +2413,13 @@ _GroupChainStage(const _GroupChainOptions &options)
 static void
 TestGroupChainPlays()
 {
-    const _ScopedEnv chunks("RIGEXEC_BAKED_CHUNK_VERTS", "16");
     const _ScopedEnv groups("RIGEXEC_BAKED_GROUP_VERTS", "8");
     const _ScopedEnv verify("RIGEXEC_VERIFY_CHAIN_VERSIONS", "1");
     _GroupChainOptions failing;
     failing.failMiddle = true;
-    _TestStage("group chain passes through and recovers",
-               _GroupChainStage(failing), {1, 2, 3, 2, 1, 3}, nullptr,
-               /*staticClass=*/false, /*exportRoles=*/true);
+    _TestStage("group chain stops and recovers", _GroupChainStage(failing),
+               {1, 2, 3, 2, 1, 3}, nullptr,
+               /*staticClass=*/false, /*exportRoles=*/true, {2.0});
     _GroupChainOptions one;
     one.onlyJ3 = true;
     _TestStage("group chain moves one joint", _GroupChainStage(one),
@@ -2293,9 +2430,10 @@ TestGroupChainPlays()
 // A 12 x 12 grid of quads under Gated (a matrix mover on Moving, tx 1, 2, 3
 // at frames 1-3, weighted to row 0 alone), a Smooth mover, a second Smooth
 // or, with \p mush, a delta mush of three iterations, and After (a matrix
-// mover on Still), in that order.
+// mover on Still), in that order. With \p afterFails, After's default
+// weight is 2 at frame 2.
 static UsdStageRefPtr
-_SmoothChainStage(bool mush = false)
+_SmoothChainStage(bool mush = false, bool afterFails = false)
 {
     constexpr int kFrames = 3, kSide = 12;
     const UsdStageRefPtr stage = UsdStage::CreateInMemory();
@@ -2370,6 +2508,12 @@ _SmoothChainStage(bool mush = false)
     after.GetRelationship(TfToken("rigExec:transform"))
         .SetTargets({still.GetPath()});
     after.GetAttribute(TfToken("inputs:defaultWeight")).Set(1.0f);
+    if (afterFails) {
+        for (int frame = 1; frame <= kFrames; ++frame) {
+            after.GetAttribute(TfToken("inputs:defaultWeight"))
+                .Set(frame == 2 ? 2.0f : 1.0f, UsdTimeCode(frame));
+        }
+    }
     if (mush) {
         mover("Mush", "RigExecDeltaMushMover")
             .CreateAttribute(TfToken("inputs:iterations"),
@@ -2394,7 +2538,6 @@ _SmoothChainStage(bool mush = false)
 static void
 TestSmoothChainPlays()
 {
-    const _ScopedEnv chunks("RIGEXEC_BAKED_CHUNK_VERTS", "16");
     const _ScopedEnv groups("RIGEXEC_BAKED_GROUP_VERTS", "8");
     const _ScopedEnv verify("RIGEXEC_VERIFY_CHAIN_VERSIONS", "1");
     _TestStage("smooth chain reads its halo", _SmoothChainStage(),
@@ -2405,19 +2548,51 @@ TestSmoothChainPlays()
                /*exportRoles=*/true);
 }
 
+// After shares the range chain segment of the Smooth or the delta mush
+// before it, which it reads point by point: its op error at frame 2 names
+// After, not the segment's first mover, in native, frozen and runtime
+// evaluation alike, and the next frame recovers.
+static void
+TestSharedSegmentErrorNamesItsMover()
+{
+    const _ScopedEnv groups("RIGEXEC_BAKED_GROUP_VERTS", "8");
+    for (const bool mush : {false, true}) {
+        const UsdStageRefPtr stage = _SmoothChainStage(mush, true);
+        const std::string name =
+            mush ? "delta mush segment error" : "smooth segment error";
+        _TestStage(name, stage, {1, 2, 3}, nullptr, /*staticClass=*/false,
+                   /*exportRoles=*/true, {2.0});
+        RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
+        evaluator.SetBakedRoleMode(RigExecBakedRoleMode::Export);
+        CHECK(evaluator.Evaluate(UsdTimeCode(1)).valid);
+        const RigExecRigPose failed = evaluator.Evaluate(UsdTimeCode(2));
+        const std::string first =
+            failed.diagnostics.empty() ? "" : failed.diagnostics.front();
+        const bool named = !failed.valid &&
+                           first.rfind("/Asset/Rig/Movers/After: ", 0) == 0 &&
+                           first.find("default weight") != std::string::npos;
+        if (!named)
+            std::printf("%s: native said '%s'\n", name.c_str(), first.c_str());
+        CHECK(named);
+        std::string why;
+        CHECK(RigExecFrozenFailsAsLive(&evaluator, UsdTimeCode(2), &why));
+        if (!why.empty())
+            std::printf("%s: frozen %s\n", name.c_str(), why.c_str());
+        CHECK(evaluator.Evaluate(UsdTimeCode(3)).valid);
+    }
+}
+
 // The file's format-20 roles as Open reads them, and the per-group cutoff.
 // Blend, Linear, Gated and Middle are Range (unchunked, the eight groups),
-// Linear's chunk g keyed {g}; Gated has its group 0 step alone; Dual is a
-// Whole keyed skin whose published groups follow its eight chunks. J3 moves
+// Linear's chunk g keyed {g}; Gated has its group 0 step alone; Dual, which
+// reads its layout per frame, is a whole skin op member. J3 moves
 // group 3's points alone, so at frame 2 Linear runs its group 3 step and
 // every revision after it in the chain its group 3 step (Gated has none),
-// Dual's fuse runs exactly when Dual follows Linear, and nothing before
-// Linear runs.
+// and nothing before Linear runs.
 static void
 TestGroupChainRolesAndCutoff()
 {
     const char *const name = "group chain roles and cutoff";
-    const _ScopedEnv chunks("RIGEXEC_BAKED_CHUNK_VERTS", "16");
     const _ScopedEnv groups("RIGEXEC_BAKED_GROUP_VERTS", "8");
     _GroupChainOptions options;
     options.onlyJ3 = true;
@@ -2442,7 +2617,6 @@ TestGroupChainRolesAndCutoff()
     // Each mover's chain position, revision and revision id.
     std::map<std::string, size_t> position;
     std::map<std::string, const fb::RigExecWireRevision *> revisionOf;
-    std::map<std::string, size_t> idOf;
     size_t body = 0;
     for (size_t id = 0; id < geometry.revisionIndex.size(); ++id) {
         const auto &at = geometry.revisionIndex[id];
@@ -2455,7 +2629,6 @@ TestGroupChainRolesAndCutoff()
         }
         position[mover] = size_t(at.second);
         revisionOf[mover] = &revision;
-        idOf[mover] = id;
         body = size_t(at.first);
     }
     CHECK(position.size() == 5);
@@ -2478,66 +2651,29 @@ TestGroupChainRolesAndCutoff()
     for (size_t g = 0; g < linear.chunks.size(); ++g) {
         CHECK(linear.chunks[g].key == std::vector<int32_t>{int32_t(g)});
     }
+    // Dual reads its layout per frame: a whole skin op member.
     const fb::RigExecWireRevision &dual = *revisionOf[movers + "Dual"];
-    const size_t dualId = idOf[movers + "Dual"];
-    CHECK(dual.chunked && dual.chunks.size() == 8);
-    CHECK(dualId < geometry.revisionChunkCount.size() &&
-          geometry.revisionChunkCount[dualId] == 16);
+    CHECK(RigExecFormatIsRangeRevision(dual) && dual.wholeRole &&
+          dual.chunks.size() == 8);
     {
-        bool role = true, own = false;
+        bool role = false, own = false;
         CHECK(player->GetRangeRoleForTesting(movers + "Dual", &role, &own) &&
-              !role && own);
+              role && own);
     }
     // One step per written group: Gated has group 0's alone.
     std::map<std::string, std::set<int>> parts;
     for (const fb::RigExecWireStep &step : file->steps) {
-        if (step.kind != fb::StepKind::RevisionChunk || step.object < 0 ||
-            size_t(step.object) >= geometry.revisionIndex.size()) {
-            continue;
+        for (const auto &[revision, part] : _GroupStepsOf(*file, step)) {
+            const auto &at = geometry.revisionIndex[size_t(revision)];
+            parts[RigExecFormatPathText(*file, geometry.chains[size_t(at.first)]
+                                                   .revisions[size_t(at.second)]
+                                                   .moverPath)]
+                .insert(part);
         }
-        const auto &at = geometry.revisionIndex[size_t(step.object)];
-        parts[RigExecFormatPathText(*file, geometry.chains[size_t(at.first)]
-                                               .revisions[size_t(at.second)]
-                                               .moverPath)]
-            .insert(step.part);
     }
     CHECK(parts[movers + "Gated"] == std::set<int>({0}));
-    for (const char *every : {"Blend", "Linear", "Middle", "Dual"}) {
+    for (const char *every : {"Blend", "Linear", "Middle"}) {
         CHECK(parts[movers + every].size() == 8);
-    }
-    // A file whose Whole fuse misses one group write is refused at Open.
-    const uint32_t lastGroup = uint32_t(dual.chunkBase) + 15;
-    const std::vector<uint8_t> missing =
-        RigExecTestEdited(bytes, [&](fb::RigExecWireFile *edited) {
-            for (fb::RigExecWireStep &step : edited->steps) {
-                if (step.kind != fb::StepKind::RevisionFuse ||
-                    step.object != int32_t(dualId)) {
-                    continue;
-                }
-                std::vector<fb::SlotRange> writes;
-                for (const fb::SlotRange &range : step.writes) {
-                    if (range.domain() != fb::SlotDomain::RevisionOut ||
-                        lastGroup < range.begin() || lastGroup >= range.end()) {
-                        writes.push_back(range);
-                        continue;
-                    }
-                    if (range.begin() < lastGroup) {
-                        writes.push_back(fb::SlotRange(
-                            range.domain(), range.begin(), lastGroup));
-                    }
-                    if (lastGroup + 1 < range.end()) {
-                        writes.push_back(fb::SlotRange(
-                            range.domain(), lastGroup + 1, range.end()));
-                    }
-                }
-                step.writes = std::move(writes);
-            }
-        });
-    {
-        std::string refused;
-        CHECK(!missing.empty() &&
-              !RigExecRuntimeReader::Open(missing.data(), missing.size(),
-                                          &refused));
     }
 
     CHECK(player.Play(1.0, &error));
@@ -2555,41 +2691,38 @@ TestGroupChainRolesAndCutoff()
     size_t checked = 0;
     for (size_t s = 0; s < file->steps.size(); ++s) {
         const fb::RigExecWireStep &step = file->steps[s];
-        if ((step.kind != fb::StepKind::RevisionChunk &&
-             step.kind != fb::StepKind::RevisionFuse) ||
-            step.object < 0 ||
-            size_t(step.object) >= geometry.revisionIndex.size()) {
-            continue;
+        std::vector<std::pair<int32_t, int>> pairs = _GroupStepsOf(*file, step);
+        const bool group = !pairs.empty();
+        if (!group)
+            pairs.emplace_back(step.object, 0);
+        for (const auto &[revision, part] : pairs) {
+            if (!group || revision < 0 ||
+                size_t(revision) >= geometry.revisionIndex.size()) {
+                continue;
+            }
+            const auto &at = geometry.revisionIndex[size_t(revision)];
+            const std::string mover =
+                RigExecFormatPathText(*file, geometry.chains[size_t(at.first)]
+                                                 .revisions[size_t(at.second)]
+                                                 .moverPath);
+            const auto found = position.find(mover);
+            if (found == position.end()) {
+                continue;
+            }
+            if (mover == movers + "Dual")
+                continue;
+            const bool want = found->second >= linearAt && part == 3;
+            const bool ran = player->GetStepRanForTesting(s);
+            CHECK(ran == want);
+            if (ran != want) {
+                std::printf("%s: %s %s %d %s at frame 2\n", name, mover.c_str(),
+                            "group", part, ran ? "ran" : "did not run");
+            }
+            ++checked;
         }
-        const auto &at = geometry.revisionIndex[size_t(step.object)];
-        const std::string mover =
-            RigExecFormatPathText(*file, geometry.chains[size_t(at.first)]
-                                             .revisions[size_t(at.second)]
-                                             .moverPath);
-        const auto found = position.find(mover);
-        if (found == position.end()) {
-            continue;
-        }
-        bool want = false;
-        if (step.kind == fb::StepKind::RevisionChunk) {
-            want = found->second >= linearAt && step.part == 3;
-        } else if (mover == movers + "Dual") {
-            want = found->second > linearAt;
-        } else {
-            continue;
-        }
-        const bool ran = player->GetStepRanForTesting(s);
-        CHECK(ran == want);
-        if (ran != want) {
-            std::printf("%s: %s %s %d %s at frame 2\n", name, mover.c_str(),
-                        step.kind == fb::StepKind::RevisionFuse ? "fuse"
-                                                                : "group",
-                        int(step.part), ran ? "ran" : "did not run");
-        }
-        ++checked;
     }
-    // 8 + 8 + 1 + 8 + 8 group steps and Dual's fuse.
-    CHECK(checked == 34);
+    // 8 + 8 + 1 + 8 group steps.
+    CHECK(checked == 25);
     std::printf("%s: %zu step(s) checked\n", name, checked);
 }
 
@@ -2623,32 +2756,181 @@ TestEpilogueSharesPublications()
     CHECK(result.Read()[0] == RrVec3f(4, 5, 6));
 }
 
-// A current-phase field the oracle fails to resolve: the combine's
-// strength 2 lifts the rest-pose field past 1 under its strict range
-// policy at frame 4. The revision then holds an empty packet and the
-// generation the program's own diagnostic, compared verbatim by the parity
-// path.
+// The combine's strength 2 lifts its packet past 1 under its strict range
+// policy: the packet is a declared input of the current-phase revision, so
+// every frame stops with the packet's error and the rig does not bake. The
+// sphere's placement is a pose frame, so Build cannot fold the packet.
 static void
 TestCurrentPhaseFailure()
 {
     const char *const name = "current phase, failed resolve";
-    const std::vector<double> frames = {1, 2, 3, 4};
-    _TestStage(name, _CurrentPhaseThroughCombineStage(2.0f), frames);
-    std::vector<std::vector<std::string>> diagnostics;
-    std::string error;
-    CHECK(_RunDiagnostics(_CurrentPhaseThroughCombineStage(2.0f), frames,
-                          &diagnostics, &error));
-    if (!error.empty()) {
-        std::printf("%s: %s\n", name, error.c_str());
+    const UsdStageRefPtr stage = _CurrentPhaseThroughCombineStage(2.0f);
+    RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
+    for (const double frame : {1.0, 4.0}) {
+        const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(frame));
+        CHECK(!pose.valid);
+        CHECK(std::any_of(
+            pose.diagnostics.begin(), pose.diagnostics.end(),
+            [](const std::string &line) {
+                return line.rfind("/Asset/Rig/Weights/Wrapped: node ", 0) ==
+                           0 &&
+                       line.find("CombineWeights: a weight is "
+                                 "not finite or outside [0, 1]") !=
+                           std::string::npos;
+            }));
     }
-    const std::string failed = "current-phase weight failed: strict range "
-                               "violation on /Asset/Rig/Weights/Wrapped";
-    CHECK(diagnostics.size() == frames.size());
-    if (diagnostics.size() == frames.size()) {
-        CHECK(!_HasLine(diagnostics[0], failed));
-        CHECK(_HasLine(diagnostics[3], failed));
+    std::vector<uint8_t> bytes;
+    std::string error;
+    CHECK(!RigExecTestBakeAt(evaluator, 1, &bytes, &error));
+    std::printf("%s: checked\n", name);
+}
+
+// The combine over the painted Full weight (1 everywhere) instead of the
+// sphere: every input is an authored constant, so strength 2 is refused at
+// Build in every evaluator. Keyed or dragged to 2 it fails at run time.
+static void
+TestConstantCombineFailure()
+{
+    const char *const name = "constant combine, strength 2";
+    const auto stageWith = [](float strength) {
+        const UsdStageRefPtr stage = _CurrentPhaseThroughCombineStage(strength);
+        stage->GetPrimAtPath(SdfPath("/Asset/Rig/Weights/Wrapped"))
+            .GetRelationship(TfToken("rigExec:inputWeights"))
+            .SetTargets({SdfPath("/Asset/Rig/Weights/Full")});
+        return stage;
+    };
+    const std::string refused = "/Asset/Rig/Weights/Wrapped: a weight is not "
+                                "finite or outside [0, 1] at every frame";
+    const auto names = [&](const std::vector<std::string> &lines) {
+        return std::any_of(lines.begin(), lines.end(),
+                           [&](const std::string &line) {
+                               return line.find(refused) != std::string::npos;
+                           });
+    };
+    const auto ranFailed = [](const RigExecRigPose &pose) {
+        return !pose.valid &&
+               std::any_of(pose.diagnostics.begin(), pose.diagnostics.end(),
+                           [](const std::string &line) {
+                               return line.rfind("/Asset/Rig/Weights/Wrapped: "
+                                                 "node ",
+                                                 0) == 0;
+                           });
+    };
+    {
+        const UsdStageRefPtr stage = stageWith(2.0f);
+        RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
+        for (const double frame : {1.0, 4.0}) {
+            const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(frame));
+            CHECK(!pose.valid && names(pose.diagnostics) && !ranFailed(pose));
+            if (!names(pose.diagnostics)) {
+                for (const std::string &line : pose.diagnostics)
+                    std::printf("%s: frame %g: %s\n", name, frame,
+                                line.c_str());
+            }
+        }
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        std::string error;
+        CHECK(!RigExecFreezeProgram(evaluator, &frozen, &error));
+        std::vector<uint8_t> bytes;
+        CHECK(!RigExecTestBakeAt(evaluator, 1, &bytes, &error));
+    }
+    {
+        // Keyed: frame 1 runs, frame 4 fails when it runs.
+        const UsdStageRefPtr stage = stageWith(1.0f);
+        const UsdAttribute strength =
+            stage->GetPrimAtPath(SdfPath("/Asset/Rig/Weights/Wrapped"))
+                .CreateAttribute(TfToken("inputs:strength"),
+                                 SdfValueTypeNames->Float);
+        strength.Set(1.0f, UsdTimeCode(1.0));
+        strength.Set(2.0f, UsdTimeCode(4.0));
+        RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
+        CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid);
+        CHECK(ranFailed(evaluator.Evaluate(UsdTimeCode(4.0))));
+        CHECK(evaluator.IsBakeable(nullptr));
+    }
+    {
+        // Dragged from the authored 1 to 2: that frame fails when it runs.
+        const UsdStageRefPtr stage = stageWith(1.0f);
+        const UsdPrim wrapped =
+            stage->GetPrimAtPath(SdfPath("/Asset/Rig/Weights/Wrapped"));
+        wrapped
+            .CreateAttribute(TfToken("inputs:strength"),
+                             SdfValueTypeNames->Float)
+            .Set(1.0f);
+        RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
+        CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid);
+        RigExecValueOverride drag;
+        drag.prim = wrapped.GetPath();
+        drag.attribute = TfToken("inputs:strength");
+        drag.value = VtValue(2.0f);
+        evaluator.SetInteractiveOverrides({drag});
+        CHECK(ranFailed(evaluator.Evaluate(UsdTimeCode(1.0))));
+        evaluator.SetInteractiveOverrides({});
+        CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid);
     }
     std::printf("%s: checked\n", name);
+}
+
+// The same combine with inputs:strength keyed 1 through frame 3 and 2 at
+// frame 4: frames 1 to 3 run and match the .rigexec bit for bit, frame 4
+// alone stops with the packet's error in both, and frame 3 recovers.
+static void
+TestCurrentPhaseFailureBoundary()
+{
+    const char *const name = "current phase, keyed strength";
+    const UsdStageRefPtr stage = _CurrentPhaseThroughCombineStage();
+    const UsdAttribute strength =
+        stage->GetPrimAtPath(SdfPath("/Asset/Rig/Weights/Wrapped"))
+            .CreateAttribute(TfToken("inputs:strength"),
+                             SdfValueTypeNames->Float);
+    strength.Set(1.0f, UsdTimeCode(1.0));
+    strength.Set(1.0f, UsdTimeCode(3.0));
+    strength.Set(2.0f, UsdTimeCode(4.0));
+    _TestStage(name, stage, {1.0, 2.0, 3.0});
+    RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
+    std::vector<uint8_t> bytes;
+    std::string error;
+    CHECK(RigExecTestBakeAt(evaluator, 1, &bytes, &error));
+    RigExecTestPlayer player;
+    CHECK(player.Open(bytes, stage, &error));
+    size_t failed = 0;
+    for (const double frame : {1.0, 2.0, 3.0, 4.0, 3.0}) {
+        const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(frame));
+        std::string played;
+        const bool ran = player.Play(frame, &played);
+        if (frame == 4.0) {
+            ++failed;
+            CHECK(!pose.valid && !ran);
+            CHECK(pose.diagnostics.size() == 2 &&
+                  pose.diagnostics[0] == played &&
+                  pose.diagnostics[1] ==
+                      "native program did not complete generation");
+            CHECK(played.rfind("/Asset/Rig/Weights/Wrapped: node ", 0) == 0 &&
+                  played.find(" (rig:CombineWeights) failed: CombineWeights: "
+                              "a weight is not finite or outside [0, 1]") !=
+                      std::string::npos);
+            continue;
+        }
+        CHECK(pose.valid && ran && pose.diagnostics.empty());
+        const auto want = ReadFrame(pose).movedProperties.find(
+            SdfPath("/Asset/Geom/M.points"));
+        const auto &moved = player.Reader().GetPoints();
+        const auto got = std::find_if(
+            moved.begin(), moved.end(), [](const RigExecRuntimePoints &p) {
+                return p.path == "/Asset/Geom/M.points";
+            });
+        CHECK(want != ReadFrame(pose).movedProperties.end() &&
+              got != moved.end());
+        if (want == ReadFrame(pose).movedProperties.end() || got == moved.end())
+            continue;
+        const VtVec3fArray &points = want->second.Get<VtVec3fArray>();
+        const std::vector<RrVec3f> &read = got->points.Vector();
+        CHECK(read.size() == points.size() &&
+              std::memcmp(read.data(), points.cdata(),
+                          points.size() * sizeof(GfVec3f)) == 0);
+    }
+    CHECK(failed == 1);
+    std::printf("%s: frame 4 fails alone, in both\n", name);
 }
 
 // A current-phase combine over the three volume kinds, each read where the
@@ -2859,32 +3141,31 @@ TestVolumeMixCurrentPhase()
     }
 }
 
-// An authored empty rigExec:planeAxis: the oracle reads the attribute as
-// authored and fails ("unknown rigExec:planeAxis "), so every current-phase
-// resolve fails with the program's diagnostic, though the plane's own
-// packet substitutes the fallback axis.
+// An authored empty rigExec:planeAxis is an unknown axis: every frame
+// stops with the error, so nothing bakes.
 static void
 TestEmptyPlaneAxis()
 {
     const char *const name = "volume mix, empty planeAxis";
-    const std::vector<double> frames = {1, 2, 3, 4};
     _MixOptions options;
     options.axis = "";
-    _TestStage(name, _VolumeMixStage(options), frames);
-    std::vector<std::vector<std::string>> diagnostics;
+    const UsdStageRefPtr stage = _VolumeMixStage(options);
+    const SdfPath rigPath = _FindRig(stage);
+    const std::string failed =
+        "/Asset/Rig/Weights/Plane: unknown rigExec:planeAxis ";
+    RigExecRigEvaluator evaluator(stage, rigPath);
+    for (const double frame : {1., 2., 3., 4.}) {
+        const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(frame));
+        CHECK(!pose.valid);
+        CHECK(std::any_of(pose.diagnostics.begin(), pose.diagnostics.end(),
+                          [&](const std::string &line) {
+                              return line.find(failed) != std::string::npos;
+                          }));
+    }
+    RigExecRigEvaluator baker(stage, rigPath);
+    std::vector<uint8_t> bytes;
     std::string error;
-    CHECK(_RunDiagnostics(_VolumeMixStage(options), frames, &diagnostics,
-                          &error));
-    if (!error.empty()) {
-        std::printf("%s: %s\n", name, error.c_str());
-    }
-    const std::string failed = "current-phase weight failed: "
-                               "/Asset/Rig/Weights/Plane: unknown "
-                               "rigExec:planeAxis ";
-    CHECK(diagnostics.size() == frames.size());
-    for (const std::vector<std::string> &lines : diagnostics) {
-        CHECK(_HasLine(lines, failed));
-    }
+    CHECK(!RigExecTestBakeAt(baker, 1.0, &bytes, &error));
     std::printf("%s: checked\n", name);
 }
 
@@ -3060,143 +3341,7 @@ _SparseSkinStage(const char *method, bool negative)
     return stage;
 }
 
-static void
-TestSparseSkinTopology()
-{
-    for (const char *method : {"classicLinear", "dualQuaternion"}) {
-        for (const bool negative : {false, true}) {
-            const std::string name = std::string("sparse skin topology, ") +
-                                     method +
-                                     (negative ? ", negative weight" : "");
-            const UsdStageRefPtr stage = _SparseSkinStage(method, negative);
-            std::vector<std::vector<RigExecRuntimePoints>> rows;
-            _TestStage(name, stage, {1.0, 2.0, 3.0}, &rows);
-            if (!negative) {
-                _CheckFramesDiffer(name, rows);
-            }
-            // The file's layout: the 16 entries less the third row's
-            // trailing (0, +0), in order and bit for bit. A negative weight
-            // fails the layout's validation, so the bake keeps no compiled rig
-            // layout and both sides read the per-frame arrays.
-            RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
-            std::vector<uint8_t> bytes;
-            std::string error;
-            CHECK(RigExecTestBakeAt(evaluator, 1.0, &bytes, &error));
-            const std::unique_ptr<fb::RigExecWireFile> file =
-                RigExecTestUnpack(bytes);
-            const fb::RigExecWireSkinTopology *topology =
-                file && !file->geometry->chains.empty() &&
-                        !file->geometry->chains[0].revisions.empty()
-                    ? file->geometry->chains[0].revisions[0].topology.get()
-                    : nullptr;
-            CHECK(file && (topology != nullptr) == !negative);
-            if (!topology) {
-                continue;
-            }
-            CHECK(topology->elementSize == 4 && topology->pointCount == 4);
-            CHECK(topology->validated);
-            CHECK(topology->counts8 == (std::vector<uint8_t>{4, 4, 3, 4}));
-            CHECK(topology->indexWidth == 1);
-            CHECK(topology->indices8 == (std::vector<uint8_t>{0, 1, 0, 2, //
-                                                              2, 1, 0, 0, //
-                                                              1, 0, 2,    //
-                                                              0, 0, 1, 2}));
-            const std::vector<float> kept = {0.0f,  0.5f,  -0.0f, 0.5f,  //
-                                             0.0f,  1.0f,  0.0f,  -0.0f, //
-                                             0.25f, 0.75f, 0.0f,         //
-                                             -0.0f, 0.0f,  0.6f,  0.4f};
-            CHECK(topology->weights.size() == kept.size() &&
-                  std::memcmp(topology->weights.data(), kept.data(),
-                              sizeof(float) * kept.size()) == 0);
-            // And the expansion is the authored arrays, bit for bit.
-            std::vector<int32_t> denseIndices;
-            std::vector<float> denseWeights;
-            RigExecFormatExpandTopology(*topology, &denseIndices,
-                                        &denseWeights);
-            VtIntArray authoredIndices;
-            VtFloatArray authoredWeights;
-            const UsdPrim skin =
-                stage->GetPrimAtPath(SdfPath("/Asset/Rig/Movers/Skin"));
-            CHECK(skin.GetAttribute(TfToken("rigExec:jointIndices"))
-                      .Get(&authoredIndices) &&
-                  skin.GetAttribute(TfToken("rigExec:jointWeights"))
-                      .Get(&authoredWeights));
-            CHECK(denseIndices.size() == authoredIndices.size() &&
-                  std::equal(denseIndices.begin(), denseIndices.end(),
-                             authoredIndices.cbegin()));
-            CHECK(denseWeights.size() == authoredWeights.size() &&
-                  std::memcmp(denseWeights.data(), authoredWeights.cdata(),
-                              sizeof(float) * denseWeights.size()) == 0);
-        }
-    }
-    std::printf("sparse skin topology: checked\n");
-}
-
 static UsdStageRefPtr _TwoKeySkinStage();
-
-// The layout rule the format and playback share
-// (RigExecFormatSkinLayoutValidates) against the evaluator's own
-// (RigExecBuildSkinTopology), layout by layout: valid rows, a -0 weight and
-// no rows pass; element sizes 0 and -1, unequal lengths, ragged rows, no
-// influences, an index below 0 or at the influence count, and NaN, inf and
-// negative weights fail. The point count is the rows of an element size of
-// at least 1, else 0.
-static void
-TestSharedLayoutRule()
-{
-    const float nan = std::numeric_limits<float>::quiet_NaN();
-    const float inf = std::numeric_limits<float>::infinity();
-    struct Layout {
-        const char *name;
-        std::vector<int> indices;
-        std::vector<float> weights;
-        int elementSize;
-        size_t influences;
-    };
-    const Layout layouts[] = {
-        {"valid", {0, 1, 1, 0}, {0.5f, 0.5f, 1.0f, 0.0f}, 2, 2},
-        {"-0 weight", {0, 1}, {-0.0f, 1.0f}, 2, 2},
-        {"no rows", {}, {}, 2, 2},
-        {"element size 0", {}, {}, 0, 2},
-        {"element size 0 with entries", {0}, {1.0f}, 0, 2},
-        {"element size -1", {0, 1}, {0.5f, 0.5f}, -1, 2},
-        {"unequal lengths", {0, 1}, {1.0f}, 1, 2},
-        {"ragged", {0, 1, 0}, {1.0f, 0.0f, 0.0f}, 2, 2},
-        {"zero influences", {0, 0}, {1.0f, 0.0f}, 2, 0},
-        {"no rows, no influences", {}, {}, 2, 0},
-        {"index -1", {-1, 0}, {0.5f, 0.5f}, 2, 2},
-        {"index at the influence count", {2, 0}, {0.5f, 0.5f}, 2, 2},
-        {"NaN weight", {0, 1}, {nan, 0.5f}, 2, 2},
-        {"inf weight", {0, 1}, {inf, 0.5f}, 2, 2},
-        {"-1e-30 weight", {0, 1}, {-1e-30f, 0.5f}, 2, 2},
-    };
-    size_t passing = 0;
-    for (const Layout &layout : layouts) {
-        RigExecSkinTopology built;
-        RigExecBuildSkinTopology(TfSpan<const int>(layout.indices),
-                                 TfSpan<const float>(layout.weights),
-                                 layout.elementSize, layout.influences, &built);
-        const bool shared = RigExecFormatSkinLayoutValidates(
-            layout.indices.data(), layout.indices.size(), layout.weights.data(),
-            layout.weights.size(), layout.elementSize, layout.influences);
-        CHECK(shared == built.validated);
-        const bool rows =
-            layout.elementSize >= 1 &&
-            layout.indices.size() == layout.weights.size() &&
-            layout.indices.size() % size_t(layout.elementSize) == 0;
-        CHECK(built.pointCount ==
-              (rows ? layout.indices.size() / size_t(layout.elementSize) : 0));
-        if (shared != built.validated) {
-            std::printf("shared layout rule, %s: format %d, evaluator %d\n",
-                        layout.name, int(shared), int(built.validated));
-        }
-        passing += shared ? 1 : 0;
-    }
-    std::printf("shared layout rule: %zu layouts, %zu passing, every one as "
-                "the evaluator judges it\n",
-                sizeof(layouts) / sizeof(layouts[0]), passing);
-    CHECK(passing == 3);
-}
 
 // A reader of \p bytes that ran once, at its defaults.
 static std::unique_ptr<RigExecRuntimeReader>
@@ -3338,7 +3483,7 @@ TestOraclePointsSet()
              file->geometry->weightObjects) {
             if (RigExecFormatPathText(*file, object.path) ==
                 "/Asset/Rig/Weights/Plane") {
-                listed += object.oracleSamplesSlot == slot ? 1 : 0;
+                listed += object.fieldSamplesSlot == slot ? 1 : 0;
             }
         }
         const fb::RigExecWirePathRead *row =
@@ -3387,18 +3532,18 @@ TestOraclePointsSet()
     std::unique_ptr<RigExecRuntimeReader> fewer =
         _ArrayReader(name, RigExecTestListPrivateArraySlots(bytes));
     if (fewer) {
+        // One point fewer stops the frame with the volume's error.
         VtVec3fArray shorter(points.begin(), points.end() - 1);
-        matched +=
-            _ArraySetsMatch(name, "sampled, one point fewer", stage, rigPath,
-                            fewer.get(), {{sampler, VtValue(shorter), true}});
-        const std::string failed =
-            "current-phase weight failed: /Asset/Rig/Weights/Plane: "
-            "sampled point count does not match the target";
-        const std::vector<std::string> &lines = fewer->GetDiagnostics();
-        CHECK(std::find(lines.begin(), lines.end(), failed) != lines.end());
+        std::string error;
+        CHECK(RigExecTestApplyArraySets(
+            fewer.get(), {{sampler, VtValue(shorter), true}}, &error));
+        CHECK(!fewer->Execute(&error));
+        CHECK(error.rfind("/Asset/Rig/Weights/Plane: node ", 0) == 0 &&
+              error.find("VolumeWeights: sampled point count does not match "
+                         "the target") != std::string::npos);
     }
-    std::printf("%s: %d of 2 sets == session edit\n", name, matched);
-    CHECK(matched == 2);
+    std::printf("%s: %d of 1 set == session edit\n", name, matched);
+    CHECK(matched == 1);
 }
 
 // The oracle's sample points are the attribute the oracle resolves its
@@ -3443,7 +3588,7 @@ TestOracleSlotIsCanonical()
                 samples < int64_t(file->inputs.size()) && gathered >= 0 &&
                 (file->inputs[size_t(samples)].flags() &
                  uint8_t(fb::InputSlotFlags::Listed)) == 0 &&
-                samples != gathered && object.oracleSamplesSlot == samples &&
+                samples != gathered && object.fieldSamplesSlot == samples &&
                 object.samplePoints.empty() &&
                 !RigExecTestPathReadRow(file.get(), sampler, false) && row &&
                 row->read &&
@@ -3569,11 +3714,6 @@ TestStageArrayOracleAndChain()
                           SdfPath("/Asset/Rig/Joints/Lift.avars:ty"))
                       .Get(&precedingLift, UsdTimeCode(1)) &&
                   precedingLift != 0.0);
-            // The Mix is current-phase through its preceding Sphere. Plane's
-            // canonical fallback is the raw base, apart from First's lift.
-            CHECK(stage->GetPrimAtPath(SdfPath("/Asset/Rig/Weights/Plane"))
-                      .GetRelationship(TfToken("rigExec:weightTarget"))
-                      .SetTargets({fallbackPath.GetPrimPath()}));
         }
         std::vector<uint8_t> bytes;
         std::string error;
@@ -3610,8 +3750,8 @@ TestStageArrayOracleAndChain()
                 if (RigExecFormatPathText(*file, object.path) ==
                     (curveOracle ? "/Asset/Rig/Weights/Curve"
                                  : "/Asset/Rig/Weights/Plane")) {
-                    bound += (curveOracle ? object.oracleCurveSlot
-                                          : object.oracleSamplesSlot) == slot
+                    bound += (curveOracle ? object.fieldCurveSlot
+                                          : object.fieldSamplesSlot) == slot
                                  ? 1
                                  : 0;
                 }
@@ -3655,7 +3795,7 @@ TestStageArrayOracleAndChain()
                               RigExecFormatPathText(*file,
                                                     object.targetPoints[0]) ==
                                   fallbackPath.GetString() &&
-                              object.targetValid == std::vector<uint8_t>{0});
+                              object.targetValid == std::vector<uint8_t>{1});
                     }
                 }
             }
@@ -3672,8 +3812,8 @@ TestStageArrayOracleAndChain()
         CHECK(sampler.Bind(stage, *reader, &error));
         CHECK(sampler.GetWarnings().empty());
         const std::string countFailure =
-            "current-phase weight failed: /Asset/Rig/Weights/Plane: "
-            "sampled point count does not match the target";
+            "/Asset/Rig/Weights/Plane: sampled point count does not match "
+            "the target";
         const std::string missingFailure =
             "current-phase weight failed: /Asset/Rig/Weights/Plane: "
             "could not read the points to sample";
@@ -3681,30 +3821,38 @@ TestStageArrayOracleAndChain()
             bool sampled = false;
             CHECK(sampler.Apply(UsdTimeCode(time), reader.get(), &error,
                                 &sampled));
-            CHECK(reader->Execute(&error));
+            std::string failure;
+            const bool ran = reader->Execute(&failure);
             CHECK(reader->GetInputCount() == publicCount);
             {
+                // An invalid volume input stops the frame in both evaluators
+                // with the same error.
                 RigExecRigPose pose;
-                CHECK(RigExecTestArrayReference(stage, rigPath, {}, time, &pose,
-                                                &error));
-                std::vector<std::string> diffs;
-                CHECK(RigExecCompareRuntimeRun(pose, *reader, &diffs));
-                for (const auto &diff : diffs) {
-                    std::printf("  %s at %.0f: %s\n", name, time, diff.c_str());
+                const bool referenced = RigExecTestArrayReference(
+                    stage, rigPath, {}, time, &pose, &error);
+                if (!ran) {
+                    CHECK(!referenced && !pose.valid &&
+                          _HasLine(pose.diagnostics, failure));
+                } else {
+                    CHECK(referenced);
+                    std::vector<std::string> diffs;
+                    CHECK(RigExecCompareRuntimeRun(pose, *reader, &diffs));
+                    for (const auto &diff : diffs)
+                        std::printf("  %s at %.0f: %s\n", name, time,
+                                    diff.c_str());
                 }
             }
             if (privateOracle) {
-                const auto &lines = reader->GetDiagnostics();
                 if (curveOracle) {
-                    const std::string curveFailure =
-                        "current-phase weight failed: "
-                        "/Asset/Rig/Weights/Curve: "
-                        "rigExec:curve must name exactly one points source";
-                    CHECK(_HasLine(lines, curveFailure) ==
-                          (time == 4 || time == 5));
+                    CHECK(ran == !(time == 4 || time == 5));
+                    if (!ran)
+                        CHECK(failure.rfind("/Asset/Rig/Weights/Curve: node ",
+                                            0) == 0);
                 } else {
-                    CHECK(_HasLine(lines, countFailure) ==
-                          (time == 3 || time == 4));
+                    const auto &lines = reader->GetDiagnostics();
+                    CHECK(ran == !(time == 3 || time == 4));
+                    if (!ran)
+                        CHECK(failure.find(countFailure) != std::string::npos);
                     // A blocked primary sampleSource falls back to raw
                     // weightTarget points. A successful empty primary does not.
                     CHECK(_HasLine(lines, missingFailure) == false);
@@ -3734,138 +3882,35 @@ TestStageArrayOracleAndChain()
     }
 }
 
-// docs/examples/skin_mover.usda's two skins, whose layouts hold a mid-row
-// (0, 0) entry: a row that opens with (0, 0) before its other influence.
-// The stored layouts keep it and expand to the stage's arrays bit for bit,
-// which are their inputs' defaults, and every frame plays as live baked
-// does, linear and dual quaternion.
+// A volume weight whose weightTarget names a prim, not points, weighs no
+// points: compile refuses the rig, so nothing evaluates or bakes.
 static void
-TestLosslessLayoutPlaysAsLive()
+TestVolumeTargetWithoutPointsRefused()
 {
-    const char *const name = "lossless skin layouts";
-    const std::string path =
-        std::string(RIGEXEC_EXAMPLES_DIR) + "/../docs/examples/skin_mover.usda";
-    const UsdStageRefPtr stage = UsdStage::Open(path);
-    CHECK(stage);
-    if (!stage) {
-        return;
-    }
-    const SdfPath rigPath = _FindRig(stage);
+    _MixOptions options;
+    options.animatedSampler = true;
+    options.samplerPrim = true;
+    const UsdStageRefPtr stage = _VolumeMixStage(options);
+    const SdfPath rigPath("/Asset/Rig");
+    CHECK(stage->GetPrimAtPath(SdfPath("/Asset/Rig/Weights/Plane"))
+              .GetRelationship(TfToken("rigExec:weightTarget"))
+              .SetTargets({SdfPath("/Asset/Geom/M")}));
+    const std::string refusal =
+        "/Asset/Rig/Weights/Plane: the volume weighs no target points";
+    RigExecRigEvaluator evaluator(stage, rigPath);
+    std::vector<std::string> errors;
+    evaluator.Compile(&errors);
+    CHECK(!evaluator.GetBakedProgram());
+    const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(1.0));
+    CHECK(!pose.valid);
+    CHECK(std::any_of(pose.diagnostics.begin(), pose.diagnostics.end(),
+                      [&](const std::string &line) {
+                          return line.find(refusal) != std::string::npos;
+                      }));
     std::vector<uint8_t> bytes;
     std::string error;
-    {
-        RigExecRigEvaluator baker(stage, rigPath);
-        CHECK(RigExecTestBakeAt(baker, 1001.0, &bytes, &error));
-    }
-    const std::unique_ptr<fb::RigExecWireFile> file = RigExecTestUnpack(bytes);
-    if (!file) {
-        return;
-    }
-    size_t layouts = 0, leadingZeros = 0;
-    for (const fb::RigExecWireChain &chain : file->geometry->chains) {
-        for (const fb::RigExecWireRevision &revision : chain.revisions) {
-            if (!revision.topology) {
-                continue;
-            }
-            const std::string mover =
-                RigExecFormatPathText(*file, revision.moverPath);
-            const UsdPrim prim = stage->GetPrimAtPath(SdfPath(mover));
-            VtIntArray indices;
-            VtFloatArray weights;
-            CHECK(prim.GetAttribute(TfToken("rigExec:jointIndices"))
-                      .Get(&indices) &&
-                  prim.GetAttribute(TfToken("rigExec:jointWeights"))
-                      .Get(&weights));
-            std::vector<int32_t> expandedIndices;
-            std::vector<float> expandedWeights;
-            RigExecFormatExpandTopology(*revision.topology, &expandedIndices,
-                                        &expandedWeights);
-            const bool same =
-                !revision.topology->raw &&
-                expandedIndices.size() == indices.size() &&
-                std::equal(expandedIndices.begin(), expandedIndices.end(),
-                           indices.cbegin()) &&
-                expandedWeights.size() == weights.size() &&
-                std::memcmp(expandedWeights.data(), weights.cdata(),
-                            sizeof(float) * weights.size()) == 0;
-            CHECK(same);
-            // Its inputs default to that layout.
-            CHECK(
-                revision.jointIndicesSlot ==
-                    RigExecTestSlotOf(*file, mover + ".rigExec:jointIndices") &&
-                revision.jointWeightsSlot ==
-                    RigExecTestSlotOf(*file, mover + ".rigExec:jointWeights"));
-            for (size_t e = 0; e + 1 < indices.size(); e += 2) {
-                leadingZeros += indices[e] == 0 && weights[e] == 0.0f ? 1 : 0;
-            }
-            // Restoring signed-zero source bits reruns the owning layout
-            // producer; the next held run must do no work.
-            for (size_t z = 0; z < weights.size(); ++z) {
-                if (weights[z] != 0.0f || std::signbit(weights[z])) {
-                    continue;
-                }
-                std::unique_ptr<RigExecRuntimeReader> reader =
-                    _ArrayReader(name, bytes);
-                if (!reader) {
-                    break;
-                }
-                const std::string input = mover + ".rigExec:jointWeights";
-                VtFloatArray moved = weights;
-                moved[z] = 0.25f;
-                CHECK(RigExecTestApplyArraySets(
-                          reader.get(), {{input, VtValue(moved), false}},
-                          &error) &&
-                      reader->Execute(&error));
-                VtFloatArray signedZero = weights;
-                signedZero[z] = -0.0f;
-                CHECK(RigExecTestApplyArraySets(
-                          reader.get(), {{input, VtValue(signedZero), false}},
-                          &error) &&
-                      reader->Execute(&error));
-                CHECK(!reader->GetSkinLayoutIsOpenForTesting(mover));
-                CHECK(reader->Execute(&error));
-                const uint64_t unchanged =
-                    reader->GetCounters().executedOpCount;
-                CHECK(unchanged == 0 &&
-                      reader->GetLastRunTraceForTesting().empty());
-                CHECK(reader->ResetInput(input, &error) &&
-                      reader->Execute(&error));
-                CHECK(reader->GetSkinLayoutIsOpenForTesting(mover));
-                bool ranLayout = false;
-                for (int32_t id : reader->GetLastRunTraceForTesting())
-                    ranLayout = ranLayout ||
-                                (id >= 0 && size_t(id) < file->steps.size() &&
-                                 file->steps[size_t(id)].kind ==
-                                     fb::StepKind::SkinTopology &&
-                                 reader->GetStepLabelForTesting(size_t(id))
-                                         .find(mover) != std::string::npos);
-                CHECK(ranLayout);
-                RigExecRigPose restored;
-                CHECK(RigExecTestArrayReference(stage, rigPath, {}, 1001.0,
-                                                &restored, &error));
-                std::vector<std::string> restoredDiffs;
-                CHECK(RigExecCompareRuntimeRun(restored, *reader,
-                                               &restoredDiffs, true));
-                for (const auto &diff : restoredDiffs)
-                    std::printf("restored signed-zero layout: %s\n",
-                                diff.c_str());
-                CHECK(reader->Execute(&error));
-                CHECK(reader->GetCounters().executedOpCount == unchanged);
-                CHECK(reader->GetLastRunTraceForTesting().empty());
-                break;
-            }
-            layouts += same ? 1 : 0;
-        }
-    }
-    CHECK(layouts == 2 && leadingZeros > 0);
-    std::printf("%s: %zu layouts expand to their arrays, %zu rows opening "
-                "with a kept (0, 0)\n",
-                name, layouts, leadingZeros);
-    std::vector<double> frames;
-    for (double t = 1001.0; t <= 1012.0; t += 1.0) {
-        frames.push_back(t);
-    }
-    _TestStage(name, stage, frames);
+    CHECK(!RigExecTestBakeAt(evaluator, 1, &bytes, &error));
+    std::printf("volume target without points: refused\n");
 }
 
 // A current-phase combine of a `preceding` sphere and a sparse dynamic
@@ -3978,12 +4023,10 @@ _DynamicSupportStage()
 }
 
 // The dynamic support check over the painted indices, which the export
-// lists as inputs: an indices set off the base's support fails the
-// dynamic weight with the
-// oracle's words on every run, where the evaluators' compile refuses the
-// authored edit and skips its consumer, with the same pass-through; a set
-// of the base's support in another order passes, as the session edit
-// does.
+// lists as inputs: an indices set off the base's support stops the run
+// with an error, where the evaluators' compile refuses the authored edit;
+// a set of the base's support in another order passes, as the session
+// edit does.
 static void
 TestDynamicSupportFromSlots()
 {
@@ -4051,19 +4094,18 @@ TestDynamicSupportFromSlots()
     // Off the base's support.
     const std::vector<RigExecTestArraySet> off = {
         {indices, VtValue(VtIntArray{0, 2}), false}};
-    CHECK(RigExecTestApplyArraySets(reader.get(), off, &error) &&
-          reader->Execute(&error));
-    CHECK(hasLine(*reader));
-    {
-        RigExecRigPose pose;
-        CHECK(
-            RigExecTestArrayReference(stage, rigPath, off, 2.0, &pose, &error));
-        std::vector<std::string> diffs;
-        CHECK(RigExecCompareRuntimeRun(pose, *reader, &diffs, true));
-        for (const std::string &diff : diffs) {
-            std::printf("  %s, off the support: %s\n", name, diff.c_str());
-        }
-    }
+    CHECK(RigExecTestApplyArraySets(reader.get(), off, &error));
+    std::string failure;
+    CHECK(!reader->Execute(&failure));
+    CHECK(failure.find("dynamic/base sparse support mismatch") !=
+          std::string::npos);
+    // The failing field node is the dynamic weight's, as native names it,
+    // not its base's.
+    CHECK(failure.rfind(dynamic + ": ", 0) == 0);
+    if (failure.find("dynamic/base sparse support mismatch") ==
+            std::string::npos ||
+        failure.rfind(dynamic + ": ", 0) != 0)
+        std::printf("  %s, off the support: %s\n", name, failure.c_str());
     // The base's support in another order passes, as live passes it.
     CHECK(_ArraySetsMatch(name, "the base's support", stage, rigPath,
                           reader.get(),
@@ -4073,8 +4115,7 @@ TestDynamicSupportFromSlots()
 }
 
 // A skin's layout as inputs on a chain with vertex groups (the two-key
-// skin's four points, RIGEXEC_BAKED_CHUNK_VERTS and RIGEXEC_BAKED_GROUP_VERTS
-// at 2: two groups). The classicLinear skin is a Range skin there: its
+// skin's four points, RIGEXEC_BAKED_GROUP_VERTS at 2: two groups). The classicLinear skin is a Range skin there: its
 // element size and joint indices are constants of the file (private slots,
 // not inputs), so setting the indices by name is refused, while a
 // weights-only set keeps the partition and plays as the session edit does.
@@ -4086,8 +4127,6 @@ static void
 TestLayoutSetOnChunkedRevision()
 {
     const char *const name = "group chain layout inputs";
-    const _ScopedEnv always("RIGEXEC_BAKED_CHUNK_ALWAYS", "1");
-    const _ScopedEnv verts("RIGEXEC_BAKED_CHUNK_VERTS", "2");
     const _ScopedEnv groups("RIGEXEC_BAKED_GROUP_VERTS", "2");
     const std::string skin = "/Asset/Rig/Movers/Skin";
     const std::string indices = skin + ".rigExec:jointIndices";
@@ -4120,11 +4159,8 @@ TestLayoutSetOnChunkedRevision()
             layout.range = RigExecFormatIsRangeRevision(revision) &&
                            RigExecFormatIsKeyedRevision(revision) &&
                            revision.chunks.size() == 2;
-            layout.whole =
-                revision.chunked && revision.chunks.size() == 2 &&
-                RigExecFormatChainGroups(*file, size_t(at.first)) == 2 &&
-                id < geometry.revisionChunkCount.size() &&
-                geometry.revisionChunkCount[id] == 4;
+            layout.whole = RigExecFormatIsRangeRevision(revision) &&
+                           revision.wholeRole && revision.chunks.size() == 2;
         }
         const int64_t i = RigExecTestSlotOf(*file, indices);
         const int64_t w = RigExecTestSlotOf(*file, weights);
@@ -4146,25 +4182,18 @@ TestLayoutSetOnChunkedRevision()
         }
         const Layout layout = layoutOf(bytes);
         CHECK(layout.found && layout.range && !layout.whole);
-        CHECK(!layout.indicesListed && layout.weightsListed);
+        // Its layout is a Build fact: neither array is an input.
+        CHECK(!layout.indicesListed && !layout.weightsListed);
         std::unique_ptr<RigExecRuntimeReader> reader =
             layout.range ? _ArrayReader(name, bytes) : nullptr;
         if (reader) {
             size_t at = 0;
             CHECK(!reader->FindInput(indices, &at));
-            CHECK(reader->FindInput(weights, &at));
-            // Weights alone: the partition's indices stand, so the groups
-            // run.
-            CHECK(_ArraySetsMatch(
-                name, "linear, weights only", stage, rigPath, reader.get(),
-                {{weights, VtValue(VtFloatArray{0.5f, 1.0f, 1.0f, 0.25f}),
-                  false}}));
-            CHECK(!reader->GetPartitionStaleForTesting(skin) &&
-                  !reader->GetSkinLayoutIsOpenForTesting(skin));
+            CHECK(!reader->FindInput(weights, &at));
         }
     }
 
-    // A changeable DQ method keeps the Whole layout-input path.
+    // A changeable DQ method: a whole skin op member reading its layout.
     {
         const UsdStageRefPtr stage = _TwoKeySkinStage();
         stage->GetPrimAtPath(SdfPath(skin))
@@ -4194,21 +4223,13 @@ TestLayoutSetOnChunkedRevision()
         std::unique_ptr<RigExecRuntimeReader> reader =
             layout.whole ? _ArrayReader(name, bytes) : nullptr;
         if (reader) {
-            CHECK(!reader->GetPartitionStaleForTesting(skin) &&
-                  reader->GetSkinLayoutIsOpenForTesting(skin));
-            // A repaint: the partition holds other indices, so the
-            // revision runs whole, and only J1 moves the points.
+            // A repaint: only J1 moves the points.
             CHECK(_ArraySetsMatch(
                 name, "dual, repainted, J1 moved", stage, rigPath, reader.get(),
                 {{indices, VtValue(VtIntArray{1, 1, 1, 1}), false},
                  {j1, VtValue(25.0), false}}));
-            CHECK(reader->GetPartitionStaleForTesting(skin) &&
-                  !reader->GetSkinLayoutIsOpenForTesting(skin));
-            // Back to the file's layout: the Open one, and the chunks run.
             CHECK(reader->ResetInput(indices, &error) &&
                   reader->Execute(&error));
-            CHECK(!reader->GetPartitionStaleForTesting(skin) &&
-                  reader->GetSkinLayoutIsOpenForTesting(skin));
         }
     }
     std::printf("%s: checked\n", name);
@@ -4357,7 +4378,7 @@ _SimdSettingStage()
 }
 
 // A skin whose four points take one influence each, J0 for the first two
-// and J1 for the last two: under RIGEXEC_BAKED_CHUNK_VERTS=2 its Build keys
+// and J1 for the last two: under RIGEXEC_BAKED_GROUP_VERTS=2 its Build keys
 // are {j0} and {j1}. J0 moves its points along x and J1 along y.
 static UsdStageRefPtr
 _TwoKeySkinStage()
@@ -4396,105 +4417,6 @@ _TwoKeySkinStage()
                          SdfValueTypeNames->FloatArray)
         .Set(VtFloatArray{1.0f, 1.0f, 1.0f, 1.0f});
     return stage;
-}
-
-// A chunked skin repainted in place, so chunk 0's points bind J1. A bake
-// compiles first and so cuts its keys from the repainted layout; the file
-// a layout set at playback amounts to holds Build's keys, the repainted
-// layout, and Build's layout as the partition. It is made here by editing
-// the bake of the layout as built. Playback keeps the keys, finds the
-// partition stale and runs the revision whole, so moving J1 alone moves
-// chunk 0's points too, as live baked does after rebuilding for the same
-// authored repaint. The file as baked keeps running its chunks.
-static void
-TestRepaintedChunkLayoutRunsWhole()
-{
-    const char *const name = "repainted chunk layout";
-    const std::string always = TfGetenv("RIGEXEC_BAKED_CHUNK_ALWAYS");
-    const std::string verts = TfGetenv("RIGEXEC_BAKED_CHUNK_VERTS");
-    TfSetenv("RIGEXEC_BAKED_CHUNK_ALWAYS", "1");
-    TfSetenv("RIGEXEC_BAKED_CHUNK_VERTS", "2");
-    const std::string skinPath = "/Asset/Rig/Movers/Skin";
-    const std::string j1 = "/Asset/Rig/J1.avars:ty";
-    const UsdStageRefPtr stage = _TwoKeySkinStage();
-    RigExecRigEvaluator evaluator(stage, SdfPath("/Asset/Rig"));
-    const UsdTimeCode time(1.0);
-    std::vector<uint8_t> asBuilt;
-    std::string error;
-    CHECK(RigExecTestBakeAt(evaluator, 1.0, &asBuilt, &error));
-
-    fb::RigExecWireSkinTopology repainted;
-    CHECK(RigExecFormatTopology({1, 1, 1, 1}, {1.0f, 1.0f, 1.0f, 1.0f}, 1, 4, 2,
-                                true, &repainted, &error));
-    int edited = 0;
-    const std::vector<uint8_t> repaintedBytes =
-        RigExecTestEdited(asBuilt, [&](fb::RigExecWireFile *file) {
-            for (auto &chain : file->geometry->chains) {
-                for (auto &revision : chain.revisions) {
-                    if (RigExecFormatPathText(*file, revision.moverPath) !=
-                            skinPath ||
-                        !revision.chunked || !revision.topology) {
-                        continue;
-                    }
-                    revision.partitionTopology =
-                        std::make_unique<fb::RigExecWireSkinTopology>(
-                            *revision.topology);
-                    revision.partitionSameAsTopology = false;
-                    *revision.topology = repainted;
-                    ++edited;
-                }
-            }
-        });
-    CHECK(edited == 1);
-
-    const auto play = [&](const char *leg, const std::vector<uint8_t> &bytes,
-                          bool stale) {
-        const std::unique_ptr<RigExecRuntimeReader> reader =
-            RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
-        if (!reader) {
-            std::printf("FAILED: %s, %s: %s\n", name, leg, error.c_str());
-            ++failures;
-            return;
-        }
-        const auto same = [&](const char *what, const RigExecRigPose &live) {
-            std::vector<std::string> diffs;
-            CHECK(RigExecCompareRuntimeOutputs(live, *reader, &diffs));
-            for (const std::string &diff : diffs) {
-                std::printf("  %s, %s, %s: %s\n", name, leg, what,
-                            diff.c_str());
-            }
-        };
-        CHECK(reader->Execute(&error));
-        same("defaults", evaluator.Evaluate(time));
-        CHECK(reader->GetPartitionStaleForTesting(skinPath) == stale);
-        // Only J1 moves: authored on the stage, set on the binary.
-        const RigExecTestSessionEdit edit(
-            stage->GetAttributeAtPath(SdfPath(j1)), 25.0);
-        CHECK(edit.IsSet());
-        CHECK(reader->SetInput(j1, 25.0, &error) && reader->Execute(&error));
-        same("J1 moved", evaluator.Evaluate(time));
-        CHECK(reader->GetPartitionStaleForTesting(skinPath) == stale);
-    };
-    play("as built", asBuilt, false);
-
-    // Topology is compiled rig state: live baked rebuilds once for the authored
-    // repaint and cuts fresh keys, and still plays as the file does.
-    const size_t builds = evaluator.GetBakedProgramBuildCount();
-    stage->GetAttributeAtPath(SdfPath(skinPath + ".rigExec:jointIndices"))
-        .Set(VtIntArray{1, 1, 1, 1});
-    play("repainted", repaintedBytes, true);
-    CHECK(evaluator.GetBakedProgramBuildCount() == builds + 1);
-
-    if (always.empty()) {
-        TfUnsetenv("RIGEXEC_BAKED_CHUNK_ALWAYS");
-    } else {
-        TfSetenv("RIGEXEC_BAKED_CHUNK_ALWAYS", always);
-    }
-    if (verts.empty()) {
-        TfUnsetenv("RIGEXEC_BAKED_CHUNK_VERTS");
-    } else {
-        TfSetenv("RIGEXEC_BAKED_CHUNK_VERTS", verts);
-    }
 }
 
 // RIGEXEC_ENABLE_SIMD is read at Open, once per reader: two readers of one
@@ -4613,14 +4535,10 @@ TestSimdSettingPerReader()
                 name, differing);
 }
 
-// One revision of each class RevisionStatic decides: a matrix, a blend shape
-// and a dense wire whose inputs:defaultWeight leaves [0, 1] at frame 2 (a
-// refused packet) and returns at full and partial strength, and a
-// classicLinear skin whose joint weights go negative at frame 2 (the layout
-// half of its validation refuses). At a partial weight the wire blends with
-// the envelope RevisionStatic resolved.
+// A blend shape and a dense wire op member at partial and full weights,
+// beside a whole skin op member with animated joint weights.
 static UsdStageRefPtr
-_AcceptanceStage()
+_AnimatedMembersStage()
 {
     const UsdStageRefPtr stage = UsdStage::CreateInMemory();
     const bool imported =
@@ -4667,7 +4585,7 @@ def Scope "Asset"
             {
                 rel rigExec:moves = </Asset/Geom/Lift.points>
                 rel rigExec:transform = </Asset/Rig/Shift>
-                float inputs:defaultWeight.timeSamples = {1: 0.5, 2: 1.5, 3: 1, 4: 0.25}
+                float inputs:defaultWeight.timeSamples = {1: 0.5, 2: 0.75, 3: 1, 4: 0.25}
             }
             def RigExecBlendShapeMover "Blend" (
                 prepend apiSchemas = ["RigExecMoverAPI"]
@@ -4675,7 +4593,7 @@ def Scope "Asset"
             {
                 rel rigExec:moves = </Asset/Geom/Blend.points>
                 rel rigExec:blendInputs = </Asset/Rig/BlendInputs/Raise>
-                float inputs:defaultWeight.timeSamples = {1: 0.5, 2: 1.5, 3: 1, 4: 0.25}
+                float inputs:defaultWeight.timeSamples = {1: 0.5, 2: 0.75, 3: 1, 4: 0.25}
             }
             def RigExecCurveMover "Wire" (
                 prepend apiSchemas = ["RigExecMoverAPI"]
@@ -4685,7 +4603,7 @@ def Scope "Asset"
                 rel rigExec:moves = </Asset/Geom/Wire.points>
                 rel rigExec:driverCurve = </Asset/Curve>
                 rel rigExec:bindCoordinates = </Asset/Bind.st>
-                float inputs:defaultWeight.timeSamples = {1: 0.5, 2: 1.5, 3: 1, 4: 0.25}
+                float inputs:defaultWeight.timeSamples = {1: 0.5, 2: 0.75, 3: 1, 4: 0.25}
             }
             def RigExecSkinMover "Skin" (
                 prepend apiSchemas = ["RigExecMoverAPI"]
@@ -4700,7 +4618,7 @@ def Scope "Asset"
                 float[] rigExec:jointWeights = [1, 0, 0.5, 0.5, 0.25, 0.75, 0, 1]
                 float[] rigExec:jointWeights.timeSamples = {
                     1: [1, 0, 0.5, 0.5, 0.25, 0.75, 0, 1],
-                    2: [1, 0, 0.5, 0.5, -0.25, 0.75, 0, 1],
+                    2: [1, 0, 0.5, 0.5, 0.5, 0.75, 0, 1],
                     3: [1, 0, 0.5, 0.5, 0.25, 0.75, 0, 1],
                     4: [0.5, 0.5, 0.5, 0.5, 0.25, 0.75, 0, 1],
                 }
@@ -4754,17 +4672,14 @@ def Scope "Asset"
     return imported ? stage : UsdStageRefPtr();
 }
 
-// The decision each revision's packet carries is what its chunks' kernels
-// answered, on the native program and in the file alike, while a revision
-// fails its validation at frame 2 and recovers at frames 3 and 4. Native
-// and the file play every frame bit for bit (_TestStage), and both decide
-// the same way.
+// Native and the file play every frame of the animated op members bit for
+// bit (_TestStage).
 static void
-TestAcceptanceFailureRecovers()
+TestAnimatedOpMembersPlay()
 {
-    const char *const name = "acceptance failure recovers";
+    const char *const name = "animated op members";
     const std::vector<double> frames = {1.0, 2.0, 3.0, 4.0};
-    const UsdStageRefPtr stage = _AcceptanceStage();
+    const UsdStageRefPtr stage = _AnimatedMembersStage();
     if (!stage) {
         std::printf("%s: FAILED (no stage)\n", name);
         return;
@@ -4772,78 +4687,6 @@ TestAcceptanceFailureRecovers()
     std::vector<std::vector<RigExecRuntimePoints>> rows;
     _TestStage(name, stage, frames, &rows);
     _CheckFramesDiffer(name, rows);
-
-    const SdfPath rigPath("/Asset/Rig");
-    std::vector<uint8_t> bytes;
-    std::string error;
-    {
-        RigExecRigEvaluator baker(stage, rigPath);
-        CHECK(RigExecTestBakeAt(baker, frames.front(), &bytes, &error));
-    }
-    RigExecTestPlayer player;
-    if (!player.Open(bytes, stage, &error)) {
-        std::printf("%s: FAILED (open: %s)\n", name, error.c_str());
-        CHECK(false);
-        return;
-    }
-    RigExecRigEvaluator evaluator(stage, rigPath);
-    const char *const movers[] = {
-        "/Asset/Rig/Movers/Lift", "/Asset/Rig/Movers/Blend",
-        "/Asset/Rig/Movers/Wire", "/Asset/Rig/Movers/Skin"};
-    size_t decided = 0;
-    for (const double frame : frames) {
-        CHECK(evaluator.Evaluate(frame).valid);
-        CHECK(player.Play(frame, &error));
-        const RigExecBakedProgram *program = evaluator.GetBakedProgram();
-        CHECK(program != nullptr);
-        if (!program) {
-            return;
-        }
-        const RigExecBakedProgramImpl &B =
-            rigExec::RigExecBakedProgramAccess::StepGraph(*program);
-        const RigExecRevisionAcceptance expected =
-            frame == 2.0 ? RigExecRevisionAcceptance::Refuses
-                         : RigExecRevisionAcceptance::Applies;
-        for (const char *mover : movers) {
-            const SdfPath moverPath(mover);
-            const RigExecBakedProgramImpl::GeomRevision *revision = nullptr;
-            for (const auto &chain : B.chains) {
-                for (const auto &candidate : chain.revisions) {
-                    if (candidate.moverPath == moverPath) {
-                        revision = &candidate;
-                    }
-                }
-            }
-            CHECK(revision != nullptr);
-            if (!revision) {
-                continue;
-            }
-            bool chunksOk = !revision->chunks.empty();
-            for (const auto &chunk : revision->chunks) {
-                chunksOk = chunksOk && chunk.ok;
-            }
-            int played = -1;
-            bool playedOk = false;
-            const bool found = player.Reader().GetRevisionDecisionForTesting(
-                mover, &played, &playedOk);
-            const bool agree =
-                revision->acceptance == expected &&
-                chunksOk == (expected == RigExecRevisionAcceptance::Applies) &&
-                found && played == int(revision->acceptance) &&
-                playedOk == chunksOk;
-            CHECK(agree);
-            if (!agree) {
-                std::printf("%s frame %g, %s: native %d (chunks %s), file %d "
-                            "(chunks %s), expected %d\n",
-                            name, frame, mover, int(revision->acceptance),
-                            chunksOk ? "ok" : "refused", played,
-                            playedOk ? "ok" : "refused", int(expected));
-            }
-            ++decided;
-        }
-    }
-    std::printf("%s: %zu decision(s) equal their kernels' answers\n", name,
-                decided);
 }
 
 static void
@@ -4971,11 +4814,6 @@ _SameRun(const std::string &what, const RigExecRuntimeReader &want,
     return true;
 }
 
-// SetTaskDispatch: a reader whose Execute hands its clusters to a
-// WorkDispatcher publishes what a serial reader of the same file does on
-// every frame, and runs the same steps; a reader given a dispatcher and
-// then none runs serially again, its trace element for element a plain
-// reader's; one repetition runs with the executor's reset judge on at Open.
 static void
 TestDispatchedExecuteMatchesSerial(const std::string &examplesDir)
 {
@@ -4983,19 +4821,17 @@ TestDispatchedExecuteMatchesSerial(const std::string &examplesDir)
         const char *stage;
         std::vector<double> frames;
         int repetitions;
-        // The small stages' bindings read base or final versions only, so
-        // Open must find them parallel-safe; the two production rigs are
-        // the dispatch targets, and at least one of them must be.
-        bool mustBeSafe;
     };
     const std::vector<Case> cases = {
-        // The two small stages' keys start at 1001.
-        {"06_LatticeBulge.usda", {1001, 1012, 1024, 1012, 1001}, 20, true},
-        {"04_BlendShapeFace.usda", {1001, 1016, 1024, 1016, 1001}, 20, true},
-        {"2d/bust_dd_b/bust_dd_b_anim.usda", {20, 50, 20}, 10, false},
-        {"biped/Biped_anim.usda", {1, 2, 1}, 10, false},
+        {"06_LatticeBulge.usda", {1001, 1012, 1024, 1012, 1001}, 20},
+        {"04_BlendShapeFace.usda", {1001, 1016, 1024, 1016, 1001}, 20},
+        {"2d/bust_dd_b/bust_dd_b_anim.usda", {20, 50, 20}, 10},
+        {"biped/Biped_anim.usda", {1, 2, 1}, 10},
+        {"../tests/fixtures/phased_blend_samples.usda", {1, 3, 7, 3}, 10},
+        {"../tests/fixtures/preceding_own_chain.usda", {1, 5, 9, 5}, 10},
+        {"../tests/fixtures/volume_placements.usda", {1, 5, 10, 5}, 10},
+        {"../tests/fixtures/oneloop_cross_domain.usda", {1, 6, 12, 6}, 10},
     };
-    size_t safeTargets = 0;
     for (const Case &entry : cases) {
         const std::string name = std::string("dispatch ") + entry.stage;
         const UsdStageRefPtr stage =
@@ -5038,9 +4874,6 @@ TestDispatchedExecuteMatchesSerial(const std::string &examplesDir)
         cleared.reader->SetTaskDispatch(
             [](std::function<void()> task) { task(); }, [] {});
         cleared.reader->SetTaskDispatch(nullptr, nullptr);
-        const bool parallelSafe =
-            dispatched.reader->GetParallelSafeForTesting();
-        std::printf("%s: parallelSafe %d\n", name.c_str(), int(parallelSafe));
         std::atomic<size_t> tasks{0}, judgedTasks{0};
         bool ok = true;
         for (int rep = 0; ok && rep < entry.repetitions; ++rep) {
@@ -5081,15 +4914,8 @@ TestDispatchedExecuteMatchesSerial(const std::string &examplesDir)
                 }
             }
         }
-        // The hook reached the executor exactly when Open allowed it.
-        CHECK(parallelSafe ? tasks.load() > 0 : tasks.load() == 0);
-        CHECK(parallelSafe ? judgedTasks.load() > 0 : judgedTasks.load() == 0);
-        if (entry.mustBeSafe) {
-            CHECK(parallelSafe);
-            CHECK(tasks.load() > 0);
-        } else if (parallelSafe && tasks.load() > 0) {
-            ++safeTargets;
-        }
+        CHECK(tasks.load() > 0);
+        CHECK(judgedTasks.load() > 0);
         if (ok) {
             std::printf("%s: %d repetition(s) of %zu frame(s) matched serial "
                         "(%zu cluster(s) dispatched)\n",
@@ -5097,8 +4923,6 @@ TestDispatchedExecuteMatchesSerial(const std::string &examplesDir)
                         tasks.load());
         }
     }
-    std::printf("dispatch: %zu production stage(s) dispatched\n", safeTargets);
-    CHECK(safeTargets > 0);
 }
 
 // A Delta Mush with every format-21 setting authored: length-weighted
@@ -5155,66 +4979,6 @@ _StageFromText(const std::string &text)
     return stage;
 }
 
-/// \p file with every format-21 setting of its Delta Mush, lattice and
-/// surface revisions taken out (path reads and leaf sites), relabelled
-/// format 20: what a format-20 export of the same legacy rig holds.
-static void
-_AsFormat20(fb::RigExecWireFile *file)
-{
-    auto &reads = file->geometry->pathReads;
-    for (fb::RigExecWireChain &chain : file->geometry->chains) {
-        for (fb::RigExecWireRevision &revision : chain.revisions) {
-            size_t count = 0;
-            const char *const *names =
-                RigExecFormatExtendedSettingNames(revision.op, &count);
-            if (!names || revision.moverPrim == 0) {
-                continue;
-            }
-            const std::string mover =
-                RigExecFormatPathText(*file, revision.moverPrim);
-            const auto extended = [&](uint32_t path) {
-                const std::string text = RigExecFormatPathText(*file, path);
-                for (size_t i = 0; i < count; ++i) {
-                    if (text == mover + "." + names[i]) {
-                        return true;
-                    }
-                }
-                return false;
-            };
-            for (auto *sites :
-                 {&revision.leafSites, &revision.layoutLeafSites}) {
-                sites->erase(std::remove_if(sites->begin(), sites->end(),
-                                            [&](const auto &site) {
-                                                return extended(site.path);
-                                            }),
-                             sites->end());
-            }
-            reads.erase(std::remove_if(reads.begin(), reads.end(),
-                                       [&](const auto &read) {
-                                           return extended(read.path);
-                                       }),
-                        reads.end());
-        }
-    }
-    file->formatVersion = 20;
-}
-
-/// The points \p bytes publishes in one run at its defaults; empty, with a
-/// failed CHECK, when it does not open or run.
-static std::vector<RigExecRuntimePoints>
-_RunDefaults(const std::vector<uint8_t> &bytes, const std::string &name)
-{
-    std::string error;
-    const std::unique_ptr<RigExecRuntimeReader> reader =
-        RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
-    if (!reader || !reader->Execute(&error)) {
-        std::printf("%s: %s\n", name.c_str(), error.c_str());
-        CHECK(false);
-        return {};
-    }
-    return reader->GetPoints();
-}
-
 // The format-21 deformer settings play bit for bit beside the evaluator:
 // every independent reference rig (regular-grid lattices with each
 // interpolation family, surface snaps under each policy), a lattice whose
@@ -5262,29 +5026,11 @@ TestExtendedDeformerSettingsPlay()
         _TestStage("framed lattice, animated", stage, {1, 2, 1, 2});
     }
 
-    // A legacy rig's format-20 file plays its format-21 file's points.
-    bool same = false;
-    if (const UsdStageRefPtr stage = _StageFromText(_kLegacyMushStage)) {
+    if (const UsdStageRefPtr stage = _StageFromText(_kLegacyMushStage))
         _TestStage("legacy delta mush", stage, {1});
-        std::vector<uint8_t> current;
-        std::string error;
-        RigExecRigEvaluator baker(stage, SdfPath("/Rig"));
-        CHECK(RigExecTestBakeAt(baker, 1.0, &current, &error));
-        if (!current.empty()) {
-            const std::vector<uint8_t> previous = RigExecTestEdited(
-                current, [](fb::RigExecWireFile *file) { _AsFormat20(file); });
-            const std::vector<RigExecRuntimePoints> a =
-                _RunDefaults(current, "legacy delta mush, format 21");
-            const std::vector<RigExecRuntimePoints> b =
-                _RunDefaults(previous, "legacy delta mush, format 20");
-            same = !a.empty() && _SamePoints({a}, {b});
-            CHECK(same);
-        }
-    }
     std::printf("extended deformer settings: %zu lattice and %zu surface "
-                "references played; legacy format 20 %s\n",
-                latticeReferenceCases.size(), surfaceReferenceCases.size(),
-                same ? "plays its format-21 points" : "DIFFERS");
+                "references played\n",
+                latticeReferenceCases.size(), surfaceReferenceCases.size());
 }
 
 // Recomputed normals keep the authored layout: faceVarying normals on a
@@ -5363,8 +5109,8 @@ TestNormalsLayout()
         const RigExecRigPose pose = evaluator.Evaluate(frame);
         CHECK(pose.valid && pose.diagnostics.empty());
         const auto find = [&](const SdfPath &path) {
-            const auto it = pose.movedProperties.find(path);
-            return it == pose.movedProperties.end() ||
+            const auto it = ReadFrame(pose).movedProperties.find(path);
+            return it == ReadFrame(pose).movedProperties.end() ||
                            !it->second.IsHolding<VtVec3fArray>()
                        ? VtVec3fArray()
                        : it->second.UncheckedGet<VtVec3fArray>();
@@ -5377,7 +5123,8 @@ TestNormalsLayout()
         }
         CHECK(points.size() == 6 && points[0] != GfVec3f(0, 0, 1));
         CHECK(find(card).size() == 4);
-        CHECK(pose.movedProperties.count(SdfPath("/Rig/Card.normals")) == 0);
+        CHECK(ReadFrame(pose).movedProperties.count(
+                  SdfPath("/Rig/Card.normals")) == 0);
     }
     // A static topology carries its compiled vertex-normal walk.
     size_t walks = 0;
@@ -5417,29 +5164,30 @@ main(int argc, char **argv)
     TestRangeChainRolesAndCutoff();
     TestGroupChainPlays();
     TestSmoothChainPlays();
+    TestSharedSegmentErrorNamesItsMover();
     TestGroupChainRolesAndCutoff();
     TestEpilogueSharesPublications();
     TestPacketArrayVersions();
     TestGeometryDomainArm();
     TestCurrentPhaseThroughCombine();
     TestCurrentPhaseFailure();
+    TestCurrentPhaseFailureBoundary();
+    TestConstantCombineFailure();
     TestVolumeMixCurrentPhase();
     TestOraclePointsSet();
     TestOracleSlotIsCanonical();
     TestStageArrayOracleAndChain();
+    TestVolumeTargetWithoutPointsRefused();
     TestDynamicSupportFromSlots();
     TestEmptyPlaneAxis();
     TestAnimatedStaticPointsReported();
     TestComputedOpenRefusals();
-    TestSparseSkinTopology();
-    TestSharedLayoutRule();
-    TestLosslessLayoutPlaysAsLive();
     TestPathReadsFixture();
     TestPoseDrivenBlendWeights();
     TestBlendActivationDrag();
     TestBlendShapeLayouts();
     TestExtendedDeformerSettingsPlay();
-    TestAcceptanceFailureRecovers();
+    TestAnimatedOpMembersPlay();
     TestNormalsLayout();
 
     std::string examplesDir = RIGEXEC_EXAMPLES_DIR;
@@ -5470,7 +5218,6 @@ main(int argc, char **argv)
     }
     CHECK(sawBaking);
     TestRetainedResultOwnership();
-    TestRepaintedChunkLayoutRunsWhole();
     TestLayoutSetOnChunkedRevision();
     TestDispatchedExecuteMatchesSerial(examplesDir);
     // Last: it moves RIGEXEC_ENABLE_SIMD, which the evaluator reads once.

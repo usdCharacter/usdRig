@@ -9,7 +9,7 @@
 # path's heading turns in -- as an ordinary gizmo edit of the one points
 # attribute: gizmoDrag maps the mouse through the handle's plane, the whole
 # array goes to Hydra through gizmoPreview so the rig follows while the
-# mouse is down, and gizmoMath.Writer authors it on release under the
+# mouse is down, and gizmoTargets.Writer authors it on release under the
 # drag's undo recorder.
 #
 # Qt-free: which curves are paths, where their handles are, and what a drag
@@ -23,11 +23,13 @@ from collections import OrderedDict
 from pxr import Gf, UsdGeom, Vt
 
 try:
-    import gizmoMath
+    import gizmoFrames
+    import gizmoTargets
     import gizmoScreen
 except ImportError:                    # loader that did not add our dir
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import gizmoMath
+    import gizmoFrames
+    import gizmoTargets
     import gizmoScreen
 
 PATH_MOVER_TYPE = "RigExecFloatMathMover"
@@ -69,7 +71,7 @@ def FindPathCurves(stage):
     if not stage:
         return curves
     for prim in stage.Traverse():
-        if not IsPathMover(prim) or gizmoMath.FindRigRoot(prim) is None:
+        if not IsPathMover(prim) or gizmoFrames.FindRigRoot(prim) is None:
             continue
         relationship = prim.GetRelationship(PATH_REL)
         if not relationship:
@@ -84,12 +86,12 @@ def FindPathCurves(stage):
 def WriteMode(attr, requested):
     """
     How a drag of `attr`'s points authors: their default, unless the points
-    are keyed -- then `requested` (the toolbar's mode), which gizmoMath.Writer
+    are keyed -- then `requested` (the toolbar's mode), which gizmoTargets.Writer
     applies to keyed points as to any keyed attribute.
     """
     if attr and attr.GetNumTimeSamples() > 0:
         return requested
-    return gizmoMath.WRITE_DEFAULT
+    return gizmoTargets.WRITE_DEFAULT
 
 
 def HorizontalNormal(localToWorld):
@@ -151,7 +153,7 @@ def ControlPointHandles(points, localToWorld, camera, viewport, pixelRatio):
     return handles
 
 
-class PathCurveTarget(gizmoMath.Target):
+class PathCurveTarget(gizmoTargets.Target):
     """
     A path curve's control points as one gizmo target: Move only, one point
     per drag (Grab names it), the whole points array written through the
@@ -167,7 +169,7 @@ class PathCurveTarget(gizmoMath.Target):
         super(PathCurveTarget, self).__init__(stage, prim, writer)
         self.movers = list(movers)
         self.attr = UsdGeom.BasisCurves(prim).GetPointsAttr()
-        root = gizmoMath.FindRigRoot(self.movers[0]) if self.movers else None
+        root = gizmoFrames.FindRigRoot(self.movers[0]) if self.movers else None
         self._rigRoot = root.GetPath() if root is not None else None
         self._requestedMode = requestedMode or writer.mode
         self._curveName = prim.GetName()
@@ -189,7 +191,7 @@ class PathCurveTarget(gizmoMath.Target):
                 NamesCurve(mover, path) for mover in self.movers):
             raise ValueError("%s is no longer a path mover's curve"
                              % self._curveName)
-        value = gizmoMath.PreviewValues(self.stage).get(self.attr.GetPath())
+        value = gizmoFrames.PreviewValues(self.stage).get(self.attr.GetPath())
         if value is None:
             value = self.attr.Get(self.time)
         self.points = (Vt.Vec3fArray(value) if value is not None
@@ -261,5 +263,5 @@ def MakeTarget(stage, prim, time, writeMode):
     if not movers:
         return None
     attr = UsdGeom.BasisCurves(prim).GetPointsAttr()
-    writer = gizmoMath.Writer(stage, time, WriteMode(attr, writeMode))
+    writer = gizmoTargets.Writer(stage, time, WriteMode(attr, writeMode))
     return PathCurveTarget(stage, prim, writer, movers, writeMode)

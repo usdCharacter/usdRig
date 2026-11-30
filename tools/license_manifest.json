@@ -27,20 +27,12 @@
         "archive": "docs/examples/usdview_rolling_ball.zip",
         "members": 25,
         "legal_members": 14,
-        "refresh_note": "repacked on this boundary: NOTICE and THIRD_PARTY_NOTICES.md now name volumeWeightModel.py alongside volumeWeightUI.py, and tools/license_manifest.json was refreshed with them; members and payload digest are otherwise those of the last repack, which gained the root LICENSE, NOTICE and THIRD_PARTY_NOTICES.md, the source-relative copies and tools/license_manifest.json, and was refreshed again when the owner recorded the art families as MIT",
+        "refresh_note": "repacked on this boundary: THIRD_PARTY_NOTICES.md and its THIRD_PARTY_NOTICES-usdRig.md alias no longer name a checker option for add-on archives, README.txt no longer points at a second bake tutorial, and tools/license_manifest.json was refreshed; members and payload digest are unchanged",
         "blob_before_repack": "0b6b85d3c383fab0c7524c24027ffddb92a0ffad",
         "payload_members": 9,
         "payload_digest": "d1078b784f090d4ca81815f397cc3f8e81fd869e3a78f8b880a73e49a0bd6c80",
         "self_reference_note": "the repacked archive carries tools/license_manifest.json, so the manifest cannot record a blob of an archive that contains it; the payload digest is the stable record and it is unchanged on this boundary",
         "legal_members_mapped": 14
-      },
-      {
-        "archive": "docs/examples/godot_rolling_ball.zip",
-        "blob": "aa86f604665d9a368388271d431fc82edb71f342",
-        "members": 94,
-        "legal_members": 27,
-        "refresh_note": "repacked with the single-directory SConstruct from docs/godot_example/SConstruct in this checkout, which names each compiled object by its whole source filename, so a mesh.cpp, a mesh.cxx beside it and a mesh.scalar.cxx reach three distinct targets, and reads its manifest set from the data directory the installed SDK's own rigExecConfig.cmake declares wherever the configured RIGEXEC_INSTALL_CMAKEDIR placed that package file. No sibling godot_rigExec checkout was present, so the add-on payload was re-read from the previous pack's own members, and the godot-cpp text the manifest names as ../godot_rigExec/thirdparty/godot-cpp/LICENSE.md was read from the member that carries it (godot_rigExec/LICENSE-godot-cpp), not invented. Only SConstruct and package_manifest.json changed; the other 92 members are byte-identical to the previous pack including both prebuilt Windows DLLs, and all 27 mapped legal members match their recorded sources. The recorded blob is this packed archive's; the manifest snapshot inside it is one pack behind, the same self-reference the usdview entry records.",
-        "legal_members_mapped": 27
       },
       {
         "archive": "examples/biped/Biped.usdz",
@@ -72,7 +64,7 @@
   "precedence": {
     "rule": "A path belongs to the family with the lowest precedence number whose globs match it, after that family's carve_outs are applied. Ties are impossible because each family's glob set is disjoint by carve-out. A path matching nothing falls to the precedence-6 fallback.",
     "verification": "The 29 families below partition the 1816 files of the audited inventory exactly once: 1816 assigned, 0 unassigned, 0 double-assigned, 0 in fallback-unclassified. Verify with tools/check_licenses.py, which re-derives the partition from the checkout.",
-    "byte_identity_note": "Legal texts shipped inside the checked-in archives are CRLF-normalized copies of their repository sources. They match the source after CRLF -> LF normalization, except the two THIRD_PARTY_NOTICES copies, which are content-stale (see distribution.gaps)."
+    "byte_identity_note": "Legal texts shipped inside the checked-in archive are CRLF-normalized copies of their repository sources. They match the source after CRLF -> LF normalization."
   },
   "families": [
     {
@@ -140,7 +132,7 @@
       "precedence": 1,
       "category": "derived",
       "globs": [
-        "libs/rigExecRuntime/runtimeMath.h"
+        "libs/rigExecMath/runtimeMath.h"
       ],
       "carve_outs": [],
       "spdx": "TOST-1.0",
@@ -162,8 +154,7 @@
       "generator": null,
       "exception_scope": "Only this file's Gf-derived subset keeps TOST terms; the rest of libs/rigExecRuntime is MIT.",
       "destinations": {
-        "cmake_install": "installed as a rigExecRuntime header; the TOST text ships separately as share/rigExec/licenses/OpenUSD-LICENSE.txt",
-        "godot_zip": "godot_rigExec/addons/rigexec/LICENSE-OpenUSD.txt and godot_rigExec/LICENSE-OpenUSD cover the runtime headers built into the shipped DLLs"
+        "cmake_install": "installed as a rigExecRuntime header; the TOST text ships separately as share/rigExec/licenses/OpenUSD-LICENSE.txt"
       },
       "matched_files": 1
     },
@@ -313,7 +304,7 @@
       "holder_status": "established; the TOST text is the OpenUSD license, the noodles MIT text and the OFL text sit beside it",
       "provenance": [
         "CMakeLists installs plugin/usdNoodles/LICENSE.txt as share/rigExec/licenses/OpenUSD-LICENSE.txt",
-        "docs/package_usdview_ball.py and docs/package_godot_example.py embed the same file as LICENSE-OpenUSD",
+        "docs/package_usdview_ball.py embeds the same file as LICENSE-OpenUSD",
         "the upstream noodles repository's NOTICE.txt and LICENSE-usdNoodles.txt are not vendored here; plugin/usdNoodles ships exactly LICENSE.txt, NOODLES_LICENSE.txt and THIRD_PARTY_LICENSES.txt, and the glob list names only files present in this tree so an existence check cannot read an absent upstream filename as staleness"
       ],
       "required_texts": [
@@ -357,7 +348,6 @@
       "destinations": {
         "cmake_install": "thirdparty/flatbuffers/include/flatbuffers headers installed; LICENSE installed as share/rigExec/licenses/FlatBuffers-LICENSE.txt",
         "usdview_zip": "none",
-        "godot_zip": "godot_rigExec/LICENSE-flatbuffers, godot_rigExec/addons/rigexec/LICENSE-flatbuffers.txt, godot_rigExec/demo/addons/rigexec/LICENSE-flatbuffers.txt, godot_rigExec/tools/thirdparty/flatbuffers/LICENSE",
         "generated_output": "libs/rigExecBinary/generated headers are flatc output and inherit Apache-2.0 header provenance (see generated-flatbuffers-headers)"
       },
       "matched_files": 18
@@ -388,8 +378,7 @@
       "generator": null,
       "exception_scope": "The local scalar-dispatch patch is project work inside a public-domain base; the patch notice lives in thirdparty/lzma/NOTICE.md.",
       "destinations": {
-        "cmake_install": "share/rigExec/licenses/LZMA-SDK-NOTICE.md and share/rigExec/licenses/LZMA-SDK-LICENSE.txt",
-        "godot_zip": "godot_rigExec/LICENSE-LZMA-SDK, godot_rigExec/NOTICE-LZMA-SDK.md, godot_rigExec/addons/rigexec/LICENSE-LZMA-SDK.txt, godot_rigExec/demo/addons/rigexec/LICENSE-LZMA-SDK.txt, godot_rigExec/addons/rigexec/NOTICE-LZMA-SDK.md, godot_rigExec/demo/addons/rigexec/NOTICE-LZMA-SDK.md"
+        "cmake_install": "share/rigExec/licenses/LZMA-SDK-NOTICE.md and share/rigExec/licenses/LZMA-SDK-LICENSE.txt"
       },
       "matched_files": 17
     },
@@ -528,7 +517,7 @@
       ],
       "carve_outs": [
         {
-          "glob": "libs/rigExecRuntime/runtimeMath.h",
+          "glob": "libs/rigExecMath/runtimeMath.h",
           "handled_by": "openusd-derived-runtime-math"
         },
         {
@@ -695,7 +684,6 @@
         ".gitignore",
         "mkdocs.yml",
         "docs/requirements.txt",
-        "docs/godot_example/**",
         "skills/**",
         "packaging/**"
       ],
@@ -706,8 +694,7 @@
       "provenance": [
         "CMakeLists pins the FlatBuffers and LZMA install notices and comments on the vendored Apache-2.0 headers",
         "the root .clang-format is adapted from OpenUSD's conventions per AGENTS.md; that is a derivation of style rules, not of licensed code, and clang-format 18.1.8 is an external tool",
-        "tools/license_manifest.json and tools/check_licenses.py are project-authored records and checks, not third-party material",
-        "docs/godot_example/SConstruct is the packer-owned build script the Godot example archive ships; it reads the SDK's flag fragment and manifests rather than copying flags or file lists"
+        "tools/license_manifest.json and tools/check_licenses.py are project-authored records and checks, not third-party material"
       ],
       "required_texts": [
         {
@@ -940,9 +927,9 @@
       "holder": "Nick Burkard",
       "holder_status": "stated by the root license; the owner confirmed project authorship of these assets on PR #49 (2026-11-14)",
       "provenance": [
-        "128 files: 52 doc example stages, 2 archives, docs/examples/textures/basketball.png, 41 gif animation captures plus 21 rolling-ball jpg frames and a tutorial mp4, 7 screenshot pngs, docs/assets/logo.svg, docs/assets/stylesheets/extra.css, docs/imaging-execution-architecture.svg",
+        "127 files: 52 doc example stages, 1 archive, docs/examples/textures/basketball.png, 41 gif animation captures plus 21 rolling-ball jpg frames and a tutorial mp4, 7 screenshot pngs, docs/assets/logo.svg, docs/assets/stylesheets/extra.css, docs/imaging-execution-architecture.svg",
         "the grant for these assets rests on the owner statement, not on an independent chain of title (see owner_questions copyright-holder)",
-        "the two archives embed license texts and third-party runtime code (see distribution mapping)",
+        "the archive embeds license texts (see distribution mapping)",
         "owner statement: PR #49 review comment by n-burk (2026-11-14): 'all files should be MIT. Assume art is unique and under MIT'"
       ],
       "required_texts": [
@@ -950,8 +937,8 @@
           "path": "LICENSE"
         }
       ],
-      "generator": "docs/package_usdview_ball.py and docs/package_godot_example.py produce the two archives; the gifs and screenshots are captures of the product",
-      "exception_scope": "Project captures, screenshots and tutorial stages under the root MIT. The two archives embed third-party license texts mapped under distribution.",
+      "generator": "docs/package_usdview_ball.py produces the archive; the gifs and screenshots are captures of the product",
+      "exception_scope": "Project captures, screenshots and tutorial stages under the root MIT. The archive embeds third-party license texts mapped under distribution.",
       "matched_files": 128
     },
     {
@@ -1224,196 +1211,6 @@
       "other_members": "docs/examples/tutorial_rolling_ball.usda, docs/examples/tutorial_rolling_ball_free.usda, docs/examples/textures/basketball.png, icons/control.png, icons/fk_chain.png, icons/float_math_mover.png, icons/joint.png, icons/matrix_mover.png, icons/static_weight.png, manifest.json, README.txt",
       "gap": "the bundled icons and the basketball texture travel in the archive with no per-asset note; the root LICENSE and NOTICE members cover them"
     },
-    "godot_zip": {
-      "archive": "docs/examples/godot_rolling_ball.zip",
-      "generator": "docs/package_godot_example.py",
-      "source_root": "a sibling checkout at ../godot_rigExec that is not tracked in this repository; the packer resolves every add-on-bound source inside it and rejects one that leaves that root",
-      "canonical_contract": "the root legal texts and the vendored texts named by THIRD_PARTY_NOTICES.md travel with the add-on under their source-relative paths. The packer writes exactly the legal_members list below; the checked-in archive was repacked with those entries, and the shipped SConstruct comes from docs/godot_example/SConstruct in this checkout rather than the add-on tree.",
-      "legal_members": [
-        {
-          "member": "godot_rigExec/LICENSE",
-          "source": "../godot_rigExec/LICENSE",
-          "spdx": "MIT",
-          "status": "add-on checkout text; the packer reads it from the supplied root, it is not checked in here"
-        },
-        {
-          "member": "godot_rigExec/addons/rigexec/LICENSE",
-          "source": "../godot_rigExec/addons/rigexec/LICENSE",
-          "spdx": "MIT",
-          "status": "add-on copy of the same MIT terms"
-        },
-        {
-          "member": "godot_rigExec/demo/addons/rigexec/LICENSE",
-          "source": "../godot_rigExec/addons/rigexec/LICENSE",
-          "spdx": "MIT",
-          "status": "the demo subtree is a duplicate of the addon tree written from the same source"
-        },
-        {
-          "member": "godot_rigExec/LICENSE-usdRig",
-          "source": "LICENSE",
-          "spdx": "MIT",
-          "status": "byte-identical after CRLF normalization"
-        },
-        {
-          "member": "godot_rigExec/NOTICE-usdRig",
-          "source": "NOTICE",
-          "spdx": "MIT",
-          "status": "byte-identical after CRLF normalization"
-        },
-        {
-          "member": "godot_rigExec/LICENSE-OpenUSD",
-          "source": "plugin/usdNoodles/LICENSE.txt",
-          "spdx": "TOST-1.0",
-          "status": "byte-identical after CRLF normalization"
-        },
-        {
-          "member": "godot_rigExec/LICENSE-flatbuffers",
-          "source": "thirdparty/flatbuffers/LICENSE",
-          "spdx": "Apache-2.0",
-          "status": "byte-identical after CRLF normalization"
-        },
-        {
-          "member": "godot_rigExec/LICENSE-LZMA-SDK",
-          "source": "thirdparty/lzma/DOC/lzma-sdk.txt",
-          "spdx": null,
-          "status": "byte-identical after CRLF normalization"
-        },
-        {
-          "member": "godot_rigExec/NOTICE-LZMA-SDK.md",
-          "source": "thirdparty/lzma/NOTICE.md",
-          "spdx": null,
-          "status": "byte-identical after CRLF normalization"
-        },
-        {
-          "member": "godot_rigExec/LICENSE-godot-cpp",
-          "source": "../godot_rigExec/thirdparty/godot-cpp/LICENSE.md",
-          "spdx": "MIT",
-          "holder": "Godot Engine contributors (2017-present)",
-          "status": "text shipped, source not shipped"
-        },
-        {
-          "member": "godot_rigExec/THIRD_PARTY_NOTICES-usdRig.md",
-          "source": "THIRD_PARTY_NOTICES.md",
-          "spdx": null,
-          "status": "byte-identical after CRLF normalization"
-        },
-        {
-          "member": "godot_rigExec/addons/rigexec/LICENSE-OpenUSD.txt",
-          "source": "../godot_rigExec/addons/rigexec/LICENSE-OpenUSD.txt",
-          "spdx": "TOST-1.0",
-          "status": "add-on copy of the godot-cpp OpenUSD terms; no repository source exists for it"
-        },
-        {
-          "member": "godot_rigExec/addons/rigexec/LICENSE-flatbuffers.txt",
-          "source": "thirdparty/flatbuffers/LICENSE",
-          "spdx": "Apache-2.0",
-          "status": "byte-identical after CRLF normalization"
-        },
-        {
-          "member": "godot_rigExec/addons/rigexec/LICENSE-godot-cpp.md",
-          "source": "../godot_rigExec/addons/rigexec/LICENSE-godot-cpp.md",
-          "spdx": "MIT",
-          "status": "add-on copy of the godot-cpp MIT text"
-        },
-        {
-          "member": "godot_rigExec/addons/rigexec/LICENSE-LZMA-SDK.txt",
-          "source": "thirdparty/lzma/DOC/lzma-sdk.txt",
-          "spdx": null,
-          "status": "byte-identical after CRLF normalization"
-        },
-        {
-          "member": "godot_rigExec/addons/rigexec/NOTICE-LZMA-SDK.md",
-          "source": "thirdparty/lzma/NOTICE.md",
-          "spdx": null,
-          "status": "byte-identical after CRLF normalization"
-        },
-        {
-          "member": "godot_rigExec/addons/rigexec/THIRD_PARTY_NOTICES.md",
-          "source": "../godot_rigExec/addons/rigexec/THIRD_PARTY_NOTICES.md",
-          "spdx": null,
-          "status": "add-on notice covering OpenUSD Gf math, FlatBuffers, godot-cpp and LZMA for the shipped DLLs"
-        },
-        {
-          "member": "godot_rigExec/tools/thirdparty/flatbuffers/LICENSE",
-          "source": "thirdparty/flatbuffers/LICENSE",
-          "spdx": "Apache-2.0",
-          "status": "accompanies the vendored FlatBuffers Python runtime in the archive"
-        },
-        {
-          "member": "godot_rigExec/NOTICE",
-          "source": "NOTICE",
-          "spdx": "MIT",
-          "status": "canonical root name; shipped by the repacked archive"
-        },
-        {
-          "member": "godot_rigExec/THIRD_PARTY_NOTICES.md",
-          "source": "THIRD_PARTY_NOTICES.md",
-          "spdx": null,
-          "status": "canonical root name; shipped by the repacked archive"
-        },
-        {
-          "member": "godot_rigExec/thirdparty/flatbuffers/LICENSE",
-          "source": "thirdparty/flatbuffers/LICENSE",
-          "spdx": "Apache-2.0",
-          "status": "source-relative vendored text; shipped by the repacked archive"
-        },
-        {
-          "member": "godot_rigExec/thirdparty/lzma/NOTICE.md",
-          "source": "thirdparty/lzma/NOTICE.md",
-          "spdx": null,
-          "status": "source-relative vendored text; shipped by the repacked archive"
-        },
-        {
-          "member": "godot_rigExec/thirdparty/lzma/DOC/lzma-sdk.txt",
-          "source": "thirdparty/lzma/DOC/lzma-sdk.txt",
-          "spdx": null,
-          "status": "source-relative vendored text; shipped by the repacked archive"
-        },
-        {
-          "member": "godot_rigExec/plugin/usdNoodles/LICENSE.txt",
-          "source": "plugin/usdNoodles/LICENSE.txt",
-          "spdx": "TOST-1.0",
-          "status": "source-relative vendored text; shipped by the repacked archive"
-        },
-        {
-          "member": "godot_rigExec/plugin/usdNoodles/NOODLES_LICENSE.txt",
-          "source": "plugin/usdNoodles/NOODLES_LICENSE.txt",
-          "spdx": "MIT",
-          "status": "source-relative copy so the link in the canonical notice resolves; shipped by the repacked archive"
-        },
-        {
-          "member": "godot_rigExec/plugin/usdNoodles/THIRD_PARTY_LICENSES.txt",
-          "source": "plugin/usdNoodles/THIRD_PARTY_LICENSES.txt",
-          "spdx": "OFL-1.1",
-          "status": "source-relative copy so the link in the canonical notice resolves; shipped by the repacked archive"
-        },
-        {
-          "member": "godot_rigExec/tools/license_manifest.json",
-          "source": "tools/license_manifest.json",
-          "spdx": null,
-          "status": "snapshot of this manifest shipped inside the archive; presence and shape only are checked"
-        }
-      ],
-      "prose_members": [
-        {
-          "path": "docs/references.md",
-          "kind": "source-only prose reference",
-          "note": "cited by THIRD_PARTY_NOTICES.md; not a legal text, so it is not packed"
-        },
-        {
-          "path": "docs/concepts/riglogic.md",
-          "kind": "source-only prose reference",
-          "note": "cited by THIRD_PARTY_NOTICES.md; not a legal text, so it is not packed"
-        }
-      ],
-      "gaps": [
-        "godot_rigExec/demo/addons/rigexec repeats the same five license files as addons/rigexec: 24 legal members for 6 distinct licenses",
-        "two prebuilt Windows DLLs (librigexec.windows.template_debug.x86_64.dll and template_release) ship with no build provenance record: no commit, no hash, no toolchain stamp",
-        "the archive cannot be regenerated from this checkout: docs/package_godot_example.py reads ../godot_rigExec, which is not part of the repository",
-        "no Epic, Poppins or Squarebit terms appear in this archive because none of that code is in the addon build",
-        "the archive also vendors the FlatBuffers Python runtime (10 .py files under godot_rigExec/tools/thirdparty/flatbuffers/python, Apache-2.0, LICENSE present) and ships four prebuilt Windows DLL members (debug and release, duplicated in addons/ and demo/)"
-      ]
-    },
     "usdz": {
       "archives": [
         {
@@ -1505,12 +1302,10 @@
   },
   "gaps": [
     "Biped.usdz embeds the Squarebit Eye shader with no accompanying notice member.",
-    "docs/examples/godot_rolling_ball.zip still carries a THIRD_PARTY_NOTICES copy older than the repository file: it uses third_party/lzma paths and omits the Epic OpenRigLogic section. The usdview archive's copy was refreshed on this boundary; the Godot one cannot be, because its add-on source checkout is not in this repository.",
     "Archive legal texts are CRLF-encoded while the repository sources are LF; comparison must normalize line endings.",
     "The Epic OpenRigLogic MIT text has no separate file: it is quoted in THIRD_PARTY_NOTICES.md, which CMake installs, while the three port files carry no attribution header and no license text of their own.",
     "The Poppins OFL text lives only in plugin/usdNoodles/THIRD_PARTY_LICENSES.txt; CMake installs that file under share/rigExec/plugin/usdNoodles/ so the notice link resolves, but it has no renamed alias under share/rigExec/licenses.",
     "45 icons/ images and 28 plugin/rigExecUsdview/icons/ images are installed into schema and usdview resources with no license notice beside them; the root MIT covers them, but an installed consumer sees no grant.",
-    "docs/examples/godot_rolling_ball.zip is generated from an untracked sibling checkout, so a fresh clone cannot reproduce it or verify its contents against the manifest.",
     "tests/fixtures/rigLogicReference.inc contains reference values produced by upstream Epic code, with no per-file attribution."
   ],
   "owner_questions": [
@@ -1563,21 +1358,9 @@
       "resolved": true
     },
     {
-      "id": "godot-addon-checkout",
-      "ask": "The Godot tutorial archive is packaged from ../godot_rigExec, which is not in this repository. Should the addon sources be vendored, or should the manifest pin a commit hash and archive SHA256 so the shipped zip is verifiable?",
-      "blocks": "distribution.godot_zip",
-      "resolved": false
-    },
-    {
       "id": "squarebit-eula-text",
       "ask": "The Squarebit Eye EULA exists only as a URL. Should its text be checked in next to examples/biped/shaders/sbe_eye.glslfx, and must it be included in Biped.usdz and any installed artifact that carries the shader?",
       "blocks": "squarebit-eye-shader",
-      "resolved": false
-    },
-    {
-      "id": "stale-archive-notices",
-      "ask": "Both archives were packaged before the third_party -> thirdparty rename and before the Epic section was added. Re-run the packers and commit the regenerated archives, or record the expected staleness in the manifest?",
-      "blocks": "distribution.usdview_zip, distribution.godot_zip",
       "resolved": false
     }
   ],
@@ -1601,7 +1384,7 @@
     {
       "path": "tools/check_licenses.py",
       "kind": "source-only tool reference",
-      "why": "The notice names the checker that produced this manifest. It is installed with the binaries but is not a member of the tutorial archives, so the link resolves only in the source checkout or an install prefix.",
+      "why": "The notice names the checker that produced this manifest. It is installed with the binaries but is not a member of the tutorial archive, so the link resolves only in the source checkout or an install prefix.",
       "shipped_in": [
         "source checkout",
         "install prefix"
@@ -1609,18 +1392,17 @@
     }
   ],
   "checker_rules": {
-    "path_form": "Every path in this manifest is repository-relative, has no leading slash, and contains no '..' segment. An add-on source is the exception: it starts with '../' and names the add-on checkout passed explicitly to the packer.",
-    "source-form": "A distribution legal_members source is either a repository-relative path or '../<add-on-name>/...'. A source that is prose, such as 'addon checkout copy', is a manifest error: the packer refuses to write bytes for it rather than guessing a file. The authorized root and the joined source are both resolved before containment is checked, so a root the platform spells through a link stays authorized and a link that leaves it is refused.",
-    "addon-binding": "An add-on source resolves only inside the add-on root supplied at run time (docs/package_godot_example.py --addon-root). A source that leaves that root, directly or through a link inside it, is rejected before any file is read.",
-    "link-resolution": "Every relative link in THIRD_PARTY_NOTICES.md must name a file that exists in the checkout, and must reach a member of the install prefix or of the archive that carries that notice, unless the link target is listed in prose_references. In an archive a copy of the notice is checked where it sits: a notice under an archive root (godot_rigExec/THIRD_PARTY_NOTICES.md) resolves its links against that directory, so every text the notice links must be mapped as a member under it.",
+    "path_form": "Every path in this manifest is repository-relative, has no leading slash, and contains no '..' segment.",
+    "source-form": "A distribution legal_members source is a repository-relative path. A source that is prose, such as 'checkout copy', is a manifest error: the packer refuses to write bytes for it rather than guessing a file. The authorized root and the joined source are both resolved before containment is checked, so a root the platform spells through a link stays authorized and a link that leaves it is refused.",
+    "link-resolution": "Every relative link in THIRD_PARTY_NOTICES.md must name a file that exists in the checkout, and must reach a member of the install prefix or of the archive that carries that notice, unless the link target is listed in prose_references. In an archive a copy of the notice is checked where it sits: a notice under a directory of the archive resolves its links against that directory, so every text the notice links must be mapped as a member under it.",
     "self-reference": "tools/license_manifest.json is a provenance record, not a licensed text. A checker may read it, but it never hashes it as part of a legal-text digest and never compares a copy of itself inside an archive against the manifest: the manifest's own bytes change whenever the inventory is refreshed.",
-    "existence": "Each required_texts path entry, every path in inventory_boundary.archive_members_inventory and every source path in distribution legal_files and distribution legal_members must exist at the recorded boundary; zero matches for any non-fallback family glob or glob in a family's carve_outs is a manifest error. Add-on-bound sources are checked only when the add-on checkout is supplied.",
+    "existence": "Each required_texts path entry, every path in inventory_boundary.archive_members_inventory and every source path in distribution legal_files and distribution legal_members must exist at the recorded boundary; zero matches for any non-fallback family glob or glob in a family's carve_outs is a manifest error.",
     "partition": "Families must be disjoint. For each file of the audited inventory, take the lowest-precedence family whose globs match and whose carve_outs do not exclude it; the result must cover that tree exactly once. The audited inventory is what git tracks, because the audit certifies the repository as it can be committed: a staged file is in it, while a dependency a CI job stages or builds inside the checkout, a build archive it downloads into the checkout root, and any other untracked file are outside it, and the checker names the untracked files that sit among the tracked tree.",
     "source-header": "A license header that contradicts the family the manifest put the file in - a different SPDX id, a different holder, a holder inside an unresolved family or inside generated output - is an error for an owner to resolve, never something the checker repairs. A missing header is not a violation.",
     "no-auto-bless": "A family with category unresolved must never be reported as licensed, and its SPDX must stay null until an owner answer is recorded here.",
     "binary-scan": "Marker scanning must not run on binary payloads without decoding, or it reports false positives (see totals.false_positive_note).",
     "generated-origin": "Generated families are audited through their generator and inputs; the absence of a license header in a generated file is not a violation.",
-    "archive-identity": "Compare every archive legal member whose source resolves here, after normalizing CRLF to LF: a status string never opts a member out of the comparison, and content drift is flagged while a line-ending difference is not. The recorded boundaries are the shipped manifest snapshot, checked for presence and shape only, and a member whose entry records a stale exception, which is checked to still differ from its source. An add-on-bound member is compared when the add-on root is supplied, and is reported unverifiable when it is not.",
+    "archive-identity": "Compare every archive legal member whose source resolves here, after normalizing CRLF to LF: a status string never opts a member out of the comparison, and content drift is flagged while a line-ending difference is not. The recorded boundaries are the shipped manifest snapshot, checked for presence and shape only, and a member whose entry records a stale exception, which is checked to still differ from its source.",
     "required-text-form": "Every required_texts entry is an object with exactly one of path, url or prose. A bare string is a manifest error: a path entry is checked for existence in the tree, a url entry is an upstream text that is deliberately not vendored and is never checked against the filesystem, and a prose entry names documentation that is explicitly a source-only reference and is never expected in an install prefix or an archive."
   },
   "count_scope": "Every count is measured on the audited inventory, the files git tracks: the 1803 tracked files of base_commit plus tools/license_manifest.json and tools/check_licenses.py (original-build-and-tooling), docs/legal_members.py and docs/concepts/licensing.md (original-documentation) and tests/testRigExecLegalPackaging.py (original-test-suites). Each family's matched_files is measured on that same tree."

@@ -21,7 +21,15 @@ rem sibling path is not found at all.
 set "_RIGEXEC_MOVER_ARGS="
 if defined RIGEXEC_MOVER_PLUGIN_DIRS set _RIGEXEC_MOVER_ARGS="-DRIGEXEC_MOVER_PLUGIN_DIRS=%RIGEXEC_MOVER_PLUGIN_DIRS%"
 set "_RIGEXEC_CCACHE_ARGS=-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+rem RIGEXEC_FAST_BUILD=1 compiles through a ccache shared by sibling
+rem worktrees (needs ccache on PATH); 0 switches a build directory back.
+if "%RIGEXEC_FAST_BUILD%"=="1" (
+    set "_RIGEXEC_CCACHE_ARGS=%_RIGEXEC_CCACHE_ARGS% -DRIGEXEC_FAST_BUILD=ON"
+    goto :rigexec_configure
+)
+if "%RIGEXEC_FAST_BUILD%"=="0" set "_RIGEXEC_CCACHE_ARGS=%_RIGEXEC_CCACHE_ARGS% -DRIGEXEC_FAST_BUILD=OFF"
 where ccache >nul 2>&1 && set "_RIGEXEC_CCACHE_ARGS=%_RIGEXEC_CCACHE_ARGS% -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
+:rigexec_configure
 cmake -S "%RIG%" -B "%_RIGEXEC_BUILD%" -G Ninja ^
       -DCMAKE_BUILD_TYPE=Release ^
       -DUSD_INSTALL_DIR="%USD%" ^

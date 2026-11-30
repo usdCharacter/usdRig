@@ -34,17 +34,7 @@ _RrHoldsOutput(const RrStore &store, size_t i)
 bool
 _RrPublishedGeometryKind(RigExecWireStepKind kind)
 {
-    switch (kind) {
-    case RigExecWireStepKind::InfluenceFold:
-    case RigExecWireStepKind::RevisionStatic:
-    case RigExecWireStepKind::RevisionChunk:
-    case RigExecWireStepKind::RevisionFuse:
-    case RigExecWireStepKind::ChainStatus:
-    case RigExecWireStepKind::Derived:
-        return true;
-    default:
-        return false;
-    }
+    return kind == RigExecWireStepKind::OpChainTail;
 }
 
 size_t
@@ -62,12 +52,15 @@ _RrEpilogueLists(const RrProgram &program, std::vector<char> *aliveSolver,
     geometrySteps->clear();
     for (uint32_t i = 0; i < steps.size(); ++i) {
         const RigExecWireStepKind kind = steps[i].kind;
-        if (kind == RigExecWireStepKind::Solve && steps[i].object >= 0 &&
-            size_t(steps[i].object) < aliveSolver->size())
-            (*aliveSolver)[size_t(steps[i].object)] = 1;
-        if (kind == RigExecWireStepKind::RevisionStatic ||
-            kind == RigExecWireStepKind::ChainStatus ||
-            kind == RigExecWireStepKind::Derived)
+        if (const int64_t solver = RrSolveOf(&program, steps[i]);
+            solver >= 0 && size_t(solver) < aliveSolver->size())
+            (*aliveSolver)[size_t(solver)] = 1;
+        if (kind == RigExecWireStepKind::OpChainTail ||
+            RrDerivedOf(&program, steps[i]) >= 0 ||
+            (kind == RigExecWireStepKind::OpChainHead &&
+             std::find(program.revisionStaticStep.begin(),
+                       program.revisionStaticStep.end(),
+                       int32_t(i)) != program.revisionStaticStep.end()))
             geometrySteps->push_back(i);
     }
 }
@@ -100,13 +93,12 @@ _RrAppendBlock(const RrProgram &program, RrStepLines block, const Visit &visit,
         // independently of the canonical execution graph's interleaving.
         std::vector<size_t> property;
         visit([&](size_t i) {
-            if (steps[i].kind == RigExecWireStepKind::PropertyRevision &&
+            if (RrPropertyPartOf(&program, steps[i], nullptr, nullptr) &&
                 _RrHoldsOutput(store, i))
                 property.push_back(i);
         });
         std::sort(property.begin(), property.end(), [&](size_t a, size_t b) {
-            return std::make_pair(steps[a].object, steps[a].part) <
-                   std::make_pair(steps[b].object, steps[b].part);
+            return steps[a].object < steps[b].object;
         });
         for (size_t i : property) {
             diagnostics(i);
@@ -119,38 +111,24 @@ _RrAppendBlock(const RrProgram &program, RrStepLines block, const Visit &visit,
     case RrStepLines::Walk:
         visit([&](size_t i) {
             const RigExecWireStepKind kind = steps[i].kind;
-            if (kind != RigExecWireStepKind::PropertyRevision &&
-                kind != RigExecWireStepKind::PoseInterpolator &&
+            if (!RrPropertyPartOf(&program, steps[i], nullptr, nullptr) &&
+                RrInterpolatorOf(program.inputState, steps[i]) < 0 &&
                 !_RrPublishedGeometryKind(kind))
                 diagnostics(i);
         });
         return;
     case RrStepLines::Interpolator:
         visit([&](size_t i) {
-            if (steps[i].kind == RigExecWireStepKind::PoseInterpolator)
+            if (RrInterpolatorOf(program.inputState, steps[i]) >= 0)
                 diagnostics(i);
         });
         return;
-    case RrStepLines::Geometry: {
-        std::vector<size_t> summaries;
+    case RrStepLines::Geometry:
         visit([&](size_t i) {
-            if (steps[i].kind == RigExecWireStepKind::RevisionFuse &&
-                !store.stepOutputs[i].diagnostics.empty())
-                summaries.push_back(i);
-        });
-        std::sort(summaries.begin(), summaries.end(), [&](size_t a, size_t b) {
-            return steps[a].object < steps[b].object;
-        });
-        size_t next = 0;
-        visit([&](size_t i) {
-            if (steps[i].kind == RigExecWireStepKind::RevisionFuse &&
-                !store.stepOutputs[i].diagnostics.empty())
-                diagnostics(summaries[next++]);
-            else if (_RrPublishedGeometryKind(steps[i].kind))
+            if (_RrPublishedGeometryKind(steps[i].kind))
                 diagnostics(i);
         });
         return;
-    }
     }
 }
 
@@ -305,11 +283,9 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
                        program->TextOrEmpty(kept->second) + " left"));
     }
 
-    // Plain Xformables a constraint targets, in slot order.
     for (size_t k = 0; k < meta.xformSlots.size(); ++k) {
         const size_t slot = size_t(meta.xformSlots[k]);
-        const RrPointFrame &frame = store.fin[size_t(store.finLast[slot])];
-        if (!RrFrameUsable(frame)) {
+        if (!RrFrameUsable(store.fin[size_t(store.finLast[slot])])) {
             store.providerXforms.erase(meta.paths[slot]);
             store.providerBaseXforms.erase(meta.paths[slot]);
             poseDiagnostics->push_back(
@@ -317,15 +293,8 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
                 " has an invalid final frame; transform omitted");
             continue;
         }
-        RrMat4d revised;
-        revised.SetIdentity();
-        if (RrPointsToMatrix(RrIdentityLandmarks(), frame.points, &revised)) {
-            store.providerXforms[meta.paths[slot]] = revised;
-            store.providerBaseXforms[meta.paths[slot]] = store.xformBase[k];
-        } else {
-            store.providerXforms.erase(meta.paths[slot]);
-            store.providerBaseXforms.erase(meta.paths[slot]);
-        }
+        store.providerXforms[meta.paths[slot]] = store.finalMatrix[slot];
+        store.providerBaseXforms[meta.paths[slot]] = store.xformBase[k];
     }
 
     // Joint publication, decided first so a frame that cannot publish
@@ -436,36 +405,38 @@ RrPublishGeometry(RrProgram *program, std::vector<std::string> *poseDiagnostics)
     // shows only where two steps name one key, and the later step's stands.
     for (const uint32_t index : program->epilogue.geometrySteps) {
         const RigExecWireStep &step = steps[index];
-        if (step.kind == RigExecWireStepKind::RevisionStatic) {
-            const auto &entry = geo.revisionIndex[size_t(step.object)];
-            const size_t chain = size_t(entry.first);
-            if (!store.chainPublish[chain].haveBase) {
-                continue;
-            }
-            const RrRevisionPublish &publish =
-                store.revisionPublish[size_t(step.object)];
-            if (!publish.weightFieldPublished) {
-                continue;
-            }
-            const RigExecWireRevision &wire =
-                geo.chains[chain].revisions[size_t(entry.second)];
-            RrWeightFieldPublish field;
-            field.target = publish.weightFieldTarget;
-            field.weights = publish.weightField;
-            store.weightFields[geo.weightObjects[size_t(wire.weightObject)]
-                                   .path] = std::move(field);
-        } else if (step.kind == RigExecWireStepKind::ChainStatus) {
+        if (step.kind == RigExecWireStepKind::OpChainHead) {
+            const auto publishField = [&](size_t object) {
+                const auto &entry = geo.revisionIndex[object];
+                const size_t chain = size_t(entry.first);
+                const RrRevisionPublish &publish =
+                    store.revisionPublish[object];
+                if (!store.chainPublish[chain].haveBase ||
+                    !publish.weightFieldPublished)
+                    return;
+                const RigExecWireRevision &wire =
+                    geo.chains[chain].revisions[size_t(entry.second)];
+                RrWeightFieldPublish field;
+                field.target = publish.weightFieldTarget;
+                field.weights = publish.weightField;
+                store.weightFields[geo.weightObjects[size_t(wire.weightObject)]
+                                       .path] = std::move(field);
+            };
+            for (size_t object = 0; object < program->revisionStaticStep.size();
+                 ++object)
+                if (program->revisionStaticStep[object] == int32_t(index))
+                    publishField(object);
+        } else if (step.kind == RigExecWireStepKind::OpChainTail) {
             const size_t chain = size_t(step.object);
             if (!store.chainPublish[chain].haveBase) {
                 continue;
             }
             store.movedProperties[store.chainPublish[chain].target] =
                 store.chainPublish[chain].result;
-        } else if (step.kind == RigExecWireStepKind::Derived) {
-            const auto &entry = geo.derivedIndex[size_t(step.object)];
+        } else if (const int64_t d = RrDerivedOf(program, step); d >= 0) {
+            const auto &entry = geo.derivedIndex[size_t(d)];
             const size_t chain = size_t(entry.first);
-            const RrDerivedPublish &derived =
-                store.derivedPublish[size_t(step.object)];
+            const RrDerivedPublish &derived = store.derivedPublish[size_t(d)];
             if (store.chainPublish[chain].haveBase && derived.haveBase) {
                 if (!derived.matrixTarget) {
                     store.movedProperties[derived.target] = derived.result;

@@ -29,7 +29,7 @@ class OwnCommit(unittest.TestCase):
         self.controller._hoverRigStage = self.stage
         self.controller._snapGeom = {self.prim.GetPath(): object()}
         self.controller._DropSnapGeom = lambda *args: self.events.append('snap')
-        self.controller._committing = (self.target, {self.attr.GetPath(): 2.})
+        self.controller._gesture.committing = (self.target, {self.attr.GetPath(): 2.})
         def notice(n, sender):
             self.notices.append((list(n.GetResyncedPaths()),
                 [(p, list(n.GetChangedFields(p))) for p in n.GetChangedInfoOnlyPaths()]))
@@ -38,7 +38,7 @@ class OwnCommit(unittest.TestCase):
         self.key = Tf.Notice.Register(Usd.Notice.ObjectsChanged, self.callback, self.stage)
     def tearDown(self):
         self.key.Revoke()
-        self.controller._committing = None
+        self.controller._gesture.committing = None
         self.controller.Detach()
         self.controller.window.close()
         APP.processEvents()

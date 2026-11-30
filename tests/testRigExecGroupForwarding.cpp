@@ -8,12 +8,14 @@
 // program, a frame-cache worker and the binary runtime, and on the biped,
 // where an arm edit moves shoulder-corrective points that share index
 // ranges with the face clusters.
-#include "rigExec/bakedProgram.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/rigEvaluator.h"
-#include "rigExec/valueAddress.h"
+#include "rigExec/api/bakedProgram.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/valueAddress.h"
 #include "rigExecMath/pointBlocks.h"
 #include "rigExecEvalCore/gate.h"
+#include "rigExec/api/runState.h"
+#include "rigExecStdTypes/stdTypes.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec3f.h"
@@ -35,6 +37,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <limits>
 #include <memory>
@@ -58,12 +61,16 @@ static int failures = 0;
     } while (0)
 
 #include "rigExecFileEdit.h"
+#include "rigExecFrameRead.h"
+
+using rigExecTest::ReadFrame;
 
 namespace {
 
 using Program = RigExecBakedProgramImpl;
 using Chain = Program::GeomChain;
 using Revision = Program::GeomRevision;
+using Memo = RigExecSparseWalkMemo<rigExecStd::Vec3f>;
 
 void
 CheckCompiledGroupProof()
@@ -129,10 +136,29 @@ bool
 WalksSparse(const Program &B, const Revision &revision)
 {
     return revision.op == RigExecRevisionOp::Matrix &&
-           revision.role == RigExecBakedRevisionRole::Range &&
            revision.weightObject >= 0 &&
            size_t(revision.weightObject) < B.weightObjects.size() &&
            !B.weightObjects[size_t(revision.weightObject)].indices.empty();
+}
+
+/// The walk memo the MatrixDeform node standing in for revision \p id keeps
+/// for group \p g (its range scratch); null when there is none.
+const Memo *
+WalkOf(const Program &B, int id, size_t g)
+{
+    if (!B.opProgram || !B.opState || !B.opState->run)
+        return nullptr;
+    const std::vector<int> &chains = B.opProgram->chainRevision;
+    for (size_t c = 0; c < chains.size(); ++c) {
+        RigExecChainDesc desc;
+        if (chains[c] != id ||
+            !RigExecProgramChainAt(*B.opProgram->layout.program, c, &desc) ||
+            desc.members.empty())
+            continue;
+        return static_cast<const Memo *>(
+            B.opState->run->GetRangeScratch(desc.members[0], uint32_t(g)));
+    }
+    return nullptr;
 }
 
 /// The chain index of the last revision before \p r that writes group \p g,
@@ -150,34 +176,38 @@ EnteringWriter(const Chain &chain, size_t r, size_t g)
 }
 
 /// What a chain published, copied: every group of every revision and of the
-/// base, each revision's walk inputs, and whether each group's walk memo
-/// held recorded entries.
+/// base, and each group's walk memo: the walk inputs it last saw and whether
+/// it held recorded entries.
 struct Snapshot {
     std::vector<std::vector<std::vector<GfVec3f>>> groups;
     std::vector<std::vector<char>> recorded;
+    std::vector<std::vector<std::vector<unsigned char>>> params;
     std::vector<std::vector<GfVec3f>> base;
-    std::vector<GfMatrix4d> transforms;
-    std::vector<char> radial;
 
     static std::vector<GfVec3f> Copy(const RigExecPointsRef<GfVec3f> &ref)
     {
         return ref.data ? std::vector<GfVec3f>(ref.data, ref.data + ref.count)
                         : std::vector<GfVec3f>();
     }
-    explicit Snapshot(const Chain &chain)
+    Snapshot(const Program &B, int c)
     {
+        const Chain &chain = B.chains[size_t(c)];
         for (const auto &state : chain.baseGroups) {
             base.push_back(Copy(state.published));
         }
-        for (const Revision &revision : chain.revisions) {
+        for (size_t r = 0; r < chain.revisions.size(); ++r) {
+            const Revision &revision = chain.revisions[r];
             groups.emplace_back();
             recorded.emplace_back();
-            for (const auto &state : revision.groups) {
-                groups.back().push_back(Copy(state.published));
-                recorded.back().push_back(state.walk.indices.empty() ? 0 : 1);
+            params.emplace_back();
+            for (size_t g = 0; g < revision.groups.size(); ++g) {
+                groups.back().push_back(Copy(revision.groups[g].published));
+                const Memo *walk =
+                    WalkOf(B, B.chainRevisionBegin[size_t(c)] + int(r), g);
+                recorded.back().push_back(walk && !walk->indices.empty());
+                params.back().push_back(walk ? walk->params
+                                             : std::vector<unsigned char>());
             }
-            transforms.push_back(revision.parameters.transform);
-            radial.push_back(revision.parameters.radialWeight ? 1 : 0);
         }
     }
     const std::vector<GfVec3f> &Entering(const Chain &chain, size_t r,
@@ -188,7 +218,8 @@ struct Snapshot {
     }
 };
 
-/// The steps of \p kind the last run executed, as (revision id, part).
+/// The op steps of \p kind a revision names that the last run executed, as
+/// (revision id, vertex group; -1 for a head).
 std::set<std::pair<int, int>>
 RanSteps(const Program &B, RigExecBakedStepKind kind)
 {
@@ -199,8 +230,12 @@ RanSteps(const Program &B, RigExecBakedStepKind kind)
             continue;
         }
         const RigExecBakedStep &step = B.steps[B.opGraph.ops[c].originalIndex];
-        if (step.kind == kind) {
-            ran.emplace(step.object, step.part);
+        int group = -1;
+        const int id = step.kind == kind
+                           ? RigExecBakedRevisionOfOpStep(B, step, &group)
+                           : -1;
+        if (id >= 0) {
+            ran.emplace(id, group);
         }
     }
     return ran;
@@ -237,7 +272,7 @@ CheckWalks(const Program &B, int c, const Snapshot &before,
     const Chain &chain = B.chains[size_t(c)];
     const int first = B.chainRevisionBegin[size_t(c)];
     const std::set<std::pair<int, int>> ran =
-        RanSteps(B, RigExecBakedStepKind::RevisionChunk);
+        RanSteps(B, RigExecBakedStepKind::OpChainRange);
     for (size_t r = 0; r < chain.revisions.size(); ++r) {
         const Revision &revision = chain.revisions[r];
         if (!WalksSparse(B, revision) ||
@@ -246,15 +281,17 @@ CheckWalks(const Program &B, int c, const Snapshot &before,
         }
         const std::vector<int> &indices =
             B.weightObjects[size_t(revision.weightObject)].indices;
-        const bool paramsMoved =
-            std::memcmp(&before.transforms[r], &revision.parameters.transform,
-                        sizeof(GfMatrix4d)) != 0 ||
-            (before.radial[r] != 0) != revision.parameters.radialWeight;
         for (size_t g = 0; g < revision.groups.size(); ++g) {
             if (!ran.count({first + int(r), int(g)})) {
                 continue;
             }
             const auto &state = revision.groups[g];
+            const Memo *walk = WalkOf(B, first + int(r), g);
+            CHECK(walk);
+            if (!walk) {
+                continue;
+            }
+            const bool paramsMoved = before.params[r][g] != walk->params;
             const int begin = chain.groupBounds[g];
             const int end = chain.groupBounds[g + 1];
             const int writer = EnteringWriter(chain, r, g);
@@ -265,6 +302,10 @@ CheckWalks(const Program &B, int c, const Snapshot &before,
             const std::vector<GfVec3f> &enteringBefore =
                 before.Entering(chain, r, g);
             const std::vector<GfVec3f> &ownBefore = before.groups[r][g];
+            // An op chain member before the chain's last keeps its groups
+            // inside the chain and publishes none.
+            if (state.published.count == 0 && ownBefore.empty())
+                continue;
             bool sized = entering.count == size_t(end - begin) &&
                          state.published.count == entering.count &&
                          enteringBefore.size() == entering.count;
@@ -272,9 +313,9 @@ CheckWalks(const Program &B, int c, const Snapshot &before,
             if (!sized) {
                 continue;
             }
-            if (state.ownPublished < 0) {
-                // Passed through whole (an identity transform): no walk.
-                CHECK(state.walk.computed == 0 && state.walk.reused == 0);
+            if (walk->computed == 0 && walk->reused == 0) {
+                // An identity transform: passed through whole, no walk.
+                CHECK(state.ownPublished < 0);
                 continue;
             }
             size_t entries = 0, moved = 0, wrongForward = 0, wrongReuse = 0;
@@ -302,24 +343,23 @@ CheckWalks(const Program &B, int c, const Snapshot &before,
             }
             const bool reusing = !paramsMoved && before.recorded[r][g];
             const size_t expected = reusing ? moved : entries;
-            const bool ok =
-                state.walk.computed == expected &&
-                state.walk.computed + state.walk.reused == entries &&
-                state.walk.indices.empty() == paramsMoved &&
-                wrongForward == 0 && wrongReuse == 0;
+            const bool ok = walk->computed == expected &&
+                            walk->computed + walk->reused == entries &&
+                            walk->indices.empty() == paramsMoved &&
+                            wrongForward == 0 && wrongReuse == 0;
             if (!ok) {
                 std::printf("  %s: %s group %zu computed %u and reused %u of "
                             "%zu entries, expected %zu computed; %zu point(s) "
                             "not forwarded, %zu reused result(s) moved\n",
                             what, revision.moverPath.GetText(), g,
-                            state.walk.computed, state.walk.reused, entries,
-                            expected, wrongForward, wrongReuse);
+                            walk->computed, walk->reused, entries, expected,
+                            wrongForward, wrongReuse);
             }
             CHECK(ok);
             ++totals.steps;
-            totals.forwards += state.walk.computed == 0 ? 1 : 0;
-            totals.computed += state.walk.computed;
-            totals.reused += state.walk.reused;
+            totals.forwards += walk->computed == 0 ? 1 : 0;
+            totals.computed += walk->computed;
+            totals.reused += walk->reused;
         }
     }
     return totals;
@@ -497,13 +537,11 @@ void
 TestTwoGroupGate()
 {
     TfSetenv("RIGEXEC_BAKED_GROUP_VERTS", "4");
-    TfSetenv("RIGEXEC_BAKED_CHUNK_VERTS", "4");
     const UsdStageRefPtr stage = MakeGatedStage(0.5f, 0.0f, 1.0, 8);
     RigExecRigEvaluator evaluator(stage, SdfPath(kRig));
     std::vector<std::string> errors;
     const bool compiled = evaluator.Compile(&errors);
     TfUnsetenv("RIGEXEC_BAKED_GROUP_VERTS");
-    TfUnsetenv("RIGEXEC_BAKED_CHUNK_VERTS");
     CHECK(compiled);
     if (!compiled) {
         return;
@@ -536,11 +574,9 @@ TestTwoGroupGate()
     std::vector<uint8_t> bytes;
     RigExecTestPlayer player;
     TfSetenv("RIGEXEC_BAKED_GROUP_VERTS", "4");
-    TfSetenv("RIGEXEC_BAKED_CHUNK_VERTS", "4");
     RigExecRigEvaluator bakeEvaluator(stage, SdfPath(kRig));
     const bool exported = RigExecTestBakeAt(bakeEvaluator, 1, &bytes, &error);
     TfUnsetenv("RIGEXEC_BAKED_GROUP_VERTS");
-    TfUnsetenv("RIGEXEC_BAKED_CHUNK_VERTS");
     const bool opened = exported && player.Open(bytes, stage, &error);
     CHECK(opened);
     if (!opened) {
@@ -582,19 +618,29 @@ TestTwoGroupGate()
         evaluator.GetBakedProgram()->RequestFullRun();
         const UsdTimeCode time(index + 1);
         const auto pose = evaluator.Evaluate(time);
-        CHECK(pose.valid);
         CHECK(&rigExec::RigExecBakedProgramAccess::StepGraph(
                   *evaluator.GetBakedProgram()) == &program);
         CHECK(revision.groupWritten == std::vector<char>({1, 0}));
-        const bool refused = std::any_of(
-            pose.diagnostics.begin(), pose.diagnostics.end(),
-            [](const std::string &line) {
-                return line.find("MoverFailed /Asset/Rig/Movers/Gated:") == 0;
-            });
-        CHECK(refused == (index == 5));
-        const auto &points =
-            pose.movedProperties.at(chain.target).Get<VtVec3fArray>();
-        CHECK(points[1] == GfVec3f(index == 1 ? 2 : 1, 0, 0));
+        // Weights reaching a group the revision does not write stop the
+        // frame with an error, live and frozen alike.
+        if (index == 5) {
+            CHECK(!pose.valid && ReadFrame(pose).movedProperties.empty());
+            const std::string &first =
+                pose.diagnostics.empty() ? std::string() : pose.diagnostics[0];
+            CHECK(first.rfind("/Asset/Rig/Movers/Gated: node ", 0) == 0 &&
+                  first.find("(rig:MatrixDeform) failed: MatrixDeform: the "
+                             "weights reach a vertex group the revision does "
+                             "not write") != std::string::npos);
+            CHECK(RigExecFrozenFailsAsLive(&evaluator, time, &error));
+            continue;
+        }
+        CHECK(pose.valid);
+        const auto found = ReadFrame(pose).movedProperties.find(chain.target);
+        CHECK(found != ReadFrame(pose).movedProperties.end());
+        if (found == ReadFrame(pose).movedProperties.end())
+            continue;
+        const auto &points = found->second.Get<VtVec3fArray>();
+        CHECK(points[1] == GfVec3f(2, 0, 0));
         CHECK(points[5] == GfVec3f(5, 0, 0));
         CHECK(
             RigExecFrozenMatchesLive(&evaluator, SdfPath(kRig), time, &error));
@@ -609,12 +655,9 @@ TestAGatedChainForwards()
     const GatedValues start;
     const UsdStageRefPtr stage =
         MakeGatedStage(start.raise, start.lift, start.moving);
-    // The judge reruns every range revision whole after each run.
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "1");
     RigExecRigEvaluator evaluator(stage, SdfPath(kRig));
     std::vector<std::string> errors;
     const bool compiled = evaluator.Compile(&errors);
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "0");
     CHECK(compiled);
     if (!compiled) {
         for (const std::string &line : errors) {
@@ -626,7 +669,6 @@ TestAGatedChainForwards()
     CHECK(evaluator.Evaluate(time).valid);
     const Program &B = rigExec::RigExecBakedProgramAccess::StepGraph(
         *evaluator.GetBakedProgram());
-    CHECK(B.verifyRangeChains);
     const int c = FindChain(B, target);
     CHECK(c >= 0);
     if (c < 0) {
@@ -641,8 +683,14 @@ TestAGatedChainForwards()
         return;
     }
     const Revision &mover = chain.revisions[size_t(gated)];
-    CHECK(WalksSparse(B, mover) && mover.parameters.radialWeight);
-    CHECK(!(mover.parameters.transform == GfMatrix4d(1.0)));
+    // Its walks run the radial arm at a moved transform.
+    const Memo *walk = WalkOf(B, B.chainRevisionBegin[size_t(c)] + gated, 0);
+    const GfMatrix4d identity(1.0);
+    CHECK(WalksSparse(B, mover) && walk &&
+          walk->params.size() == 1 + sizeof(GfMatrix4d) &&
+          walk->params[0] == 1 &&
+          std::memcmp(walk->params.data() + 1, identity.data(),
+                      sizeof(GfMatrix4d)) != 0);
     // Gated to the three groups holding its support: 50, 100 and 50 entries.
     for (size_t g = 0; g < mover.groupWritten.size(); ++g) {
         CHECK(bool(mover.groupWritten[g]) == (g < 3));
@@ -689,7 +737,7 @@ TestAGatedChainForwards()
     };
     for (const Step &step : steps) {
         const GatedValues &v = step.values;
-        const Snapshot before(chain);
+        const Snapshot before(B, c);
         evaluator.SetInteractiveOverrides(
             {Override(kRaise, "inputs:weight", VtValue(v.raise)),
              Override(kLift, "inputs:weight", VtValue(v.lift)),
@@ -697,7 +745,7 @@ TestAGatedChainForwards()
         const RigExecRigPose pose = evaluator.Evaluate(time);
         CHECK(pose.valid);
         const std::set<std::pair<int, int>> ran =
-            RanSteps(B, RigExecBakedStepKind::RevisionChunk);
+            RanSteps(B, RigExecBakedStepKind::OpChainRange);
         for (size_t g = 0; g < 10; ++g) {
             const bool expected =
                 std::find(step.groups.begin(), step.groups.end(), int(g)) !=
@@ -711,7 +759,6 @@ TestAGatedChainForwards()
                         totals.computed, step.computed);
         }
         CHECK(totals.computed == step.computed);
-        CHECK(B.rangeVerifyMismatches == 0);
 
         // A cold evaluator over the same values authored.
         const UsdStageRefPtr authored =
@@ -837,11 +884,9 @@ TestSparseBlendChunks()
             .GetRelationship(TfToken("rigExec:samples"))
             .SetTargets({sample.GetPath(), half.GetPath()});
     }
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "1");
     RigExecRigEvaluator evaluator(stage, SdfPath(kRig));
     std::vector<std::string> errors;
     const bool compiled = evaluator.Compile(&errors);
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "0");
     for (const auto &error : errors)
         std::printf("  sparse compile: %s\n", error.c_str());
     CHECK(compiled);
@@ -917,13 +962,13 @@ TestSparseBlendChunks()
             {Override(kLift, "inputs:weight", VtValue(weight))});
         const auto pose = evaluator.Evaluate(UsdTimeCode(1));
         CHECK(pose.valid);
-        const auto ran = RanSteps(B, RigExecBakedStepKind::RevisionChunk);
+        const auto ran = RanSteps(B, RigExecBakedStepKind::OpChainRange);
         CHECK(ran.count({id, 1}));
         for (size_t g = 0; g < 10; ++g)
             if (g != 1)
                 CHECK(!ran.count({id, int(g)}));
-        CHECK(!RanFor(RanSteps(B, RigExecBakedStepKind::RevisionStatic), id));
-        CHECK(B.rangeVerifyMismatches == 0);
+        // The head looks the weights up; only the reached group reruns.
+        CHECK(RanFor(RanSteps(B, RigExecBakedStepKind::OpChainHead), id));
         if (baked) {
             if (!std::isfinite(weight)) {
                 CHECK(!player.Hold(std::string(kLift) + ".inputs:weight",
@@ -1005,11 +1050,9 @@ TestDualQuatChunks()
                 SdfPath(std::string(kRaise) + ".inputs:weight"))
             .Set(0.1f * t, UsdTimeCode(t));
     }
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "1");
     RigExecRigEvaluator evaluator(stage, SdfPath(kRig));
     std::vector<std::string> errors;
     const bool compiled = evaluator.Compile(&errors);
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "0");
     CHECK(compiled);
     if (!compiled)
         return;
@@ -1026,18 +1069,7 @@ TestDualQuatChunks()
     if (r < 0)
         return;
     const auto &revision = chain.revisions[size_t(r)];
-    CHECK(revision.role == RigExecBakedRevisionRole::Range);
-    const int id = B.chainRevisionBegin[size_t(c)] + r;
-    for (const auto &step : B.steps) {
-        if (step.object < id || step.object > id + 1 ||
-            (step.kind != RigExecBakedStepKind::RevisionChunk &&
-             step.kind != RigExecBakedStepKind::RevisionFuse))
-            continue;
-        for (const auto &read : step.reads) {
-            CHECK(read.domain != RigExecBakedSlotDomain::RevisionDone);
-            CHECK(read.domain != RigExecBakedSlotDomain::ChainDirty);
-        }
-    }
+    CHECK(revision.opSkin);
     RigExecRigEvaluator bakeEvaluator(stage, SdfPath(kRig));
     RigExecTestPlayer player;
     std::vector<uint8_t> bytes;
@@ -1047,19 +1079,25 @@ TestDualQuatChunks()
     if (!baked)
         std::printf("  DQ bake: %s\n", error.c_str());
     CHECK(baked);
+    // The overdriven weights blend a degenerate dual quaternion at the
+    // opposed angles of frames 2 and 4: the skin passes its points through.
     for (int t : {1, 2, 3, 4, 5, 2, 1}) {
-        const VtValue ws(t == 3 ? VtFloatArray(kPoints * 2, 0.5f) : overdriven);
-        evaluator.SetInteractiveOverrides(
-            {Override("/Asset/Rig/Movers/Dual", "rigExec:jointWeights", ws)});
         const auto pose = evaluator.Evaluate(UsdTimeCode(t));
         CHECK(pose.valid);
-        CHECK(revision.influencesValid == (t != 2 && t != 4));
-        CHECK(revision.dqWeightsSafe == (t == 3));
-        CHECK(revision.rangeRefusals == 0 && B.rangeVerifyMismatches == 0);
+        CHECK(revision.opSkin);
+        std::vector<GfVec3f> enteringScratch, leftScratch;
+        const GfVec3f *entering = nullptr, *left = nullptr;
+        size_t enteringCount = 0, leftCount = 0;
+        rigExec::RigExecBakedVersionPoints(chain, size_t(r), &enteringScratch,
+                                           &entering, &enteringCount);
+        rigExec::RigExecBakedVersionPoints(chain, size_t(r) + 1, &leftScratch,
+                                           &left, &leftCount);
+        const bool passed =
+            enteringCount == leftCount &&
+            std::memcmp(entering, left, leftCount * sizeof(GfVec3f)) == 0;
+        if (t == 2 || t == 4)
+            CHECK(passed);
         if (baked) {
-            CHECK(player->SetInputArray(
-                "/Asset/Rig/Movers/Dual.rigExec:jointWeights",
-                RigExecTestArrayView(ws), &error));
             CHECK(player.Play(t, &error));
             std::vector<std::string> diffs;
             CHECK(RigExecCompareRuntimeOutputs(pose, player.Reader(), &diffs));
@@ -1067,13 +1105,15 @@ TestDualQuatChunks()
                 std::printf("  DQ runtime: %s\n", diff.c_str());
         }
     }
-    evaluator.ClearInteractiveOverrides();
     for (int t : {1, 2, 3}) {
-        CHECK(RigExecFrozenMatchesLive(&evaluator, SdfPath(kRig),
-                                       UsdTimeCode(t), &error));
+        const bool matches = RigExecFrozenMatchesLive(&evaluator, SdfPath(kRig),
+                                                      UsdTimeCode(t), &error);
+        CHECK(matches);
+        if (!matches)
+            std::printf("  DQ frozen at %d: %s\n", t, error.c_str());
     }
-    std::printf(
-        "  DQ Range chunks preserve whole-revision refusal and recovery\n");
+    std::printf("  DQ Range skin passes a degenerate blend through and "
+                "recovers\n");
 }
 
 // --- The biped ---------------------------------------------------------------
@@ -1130,11 +1170,9 @@ TestTheBipedArmEditForwards(const std::string &examplesDir)
         CHECK(stage->GetPrimAtPath(SdfPath(path)));
     }
     const UsdTimeCode time = UsdTimeCode::Default();
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "1");
     RigExecRigEvaluator evaluator(stage, SdfPath(kBipedRig));
     std::vector<std::string> errors;
     const bool compiled = evaluator.Compile(&errors);
-    TfSetenv("RIGEXEC_VERIFY_RANGE_CHAINS", "0");
     CHECK(compiled);
     if (!compiled) {
         return;
@@ -1154,21 +1192,8 @@ TestTheBipedArmEditForwards(const std::string &examplesDir)
     CHECK(bodySkin >= 0);
     if (bodySkin >= 0) {
         const auto &skin = chain.revisions[size_t(bodySkin)];
-        CHECK(skin.role == RigExecBakedRevisionRole::Range &&
-              skin.dqWeightsSafe);
+        CHECK(skin.opSkin);
         CHECK(skin.chunks.size() + 1 == chain.groupBounds.size());
-    }
-    for (const auto &step : B.steps) {
-        if (step.kind != RigExecBakedStepKind::RevisionFuse || step.object < 0)
-            continue;
-        const auto [ci, ri] = B.revisionIndex[size_t(step.object)];
-        if (ci != c ||
-            chain.revisions[size_t(ri)].role != RigExecBakedRevisionRole::Range)
-            continue;
-        for (const auto &read : step.reads) {
-            CHECK(read.domain != RigExecBakedSlotDomain::RevisionDone);
-            CHECK(read.domain != RigExecBakedSlotDomain::ChainDirty);
-        }
     }
     const int bodyBlend = FindRevision(chain, "body_geo_shapes");
     CHECK(bodyBlend >= 0);
@@ -1180,16 +1205,8 @@ TestTheBipedArmEditForwards(const std::string &examplesDir)
             smallest = std::min(smallest, chunk.key.size());
             largest = std::max(largest, chunk.key.size());
         }
-        const int id = B.chainRevisionBegin[size_t(c)] + bodyBlend;
-        for (const auto &step : B.steps) {
-            if (step.kind != RigExecBakedStepKind::RevisionStatic ||
-                step.object != id)
-                continue;
-            for (const auto &read : step.reads)
-                CHECK(read.domain != RigExecBakedSlotDomain::PoseWeight);
-        }
         std::printf("  biped body blend: %zu channels, %zu groups, %zu..%zu "
-                    "channels per group; no static pose-weight reads\n",
+                    "channels per group\n",
                     blend.blendChannels.size(), blend.chunks.size(), smallest,
                     largest);
     }
@@ -1202,17 +1219,16 @@ TestTheBipedArmEditForwards(const std::string &examplesDir)
     const int first = B.chainRevisionBegin[size_t(c)];
     // Whether the focus mover's own packet was reassembled by the last run.
     const auto reassembled = [&] {
-        return RanFor(RanSteps(B, RigExecBakedStepKind::RevisionStatic),
+        return RanFor(RanSteps(B, RigExecBakedStepKind::OpChainHead),
                       first + r);
     };
     const auto edit = [&](const std::vector<RigExecValueOverride> &overrides,
                           Snapshot *before) {
-        *before = Snapshot(chain);
+        *before = Snapshot(B, c);
         evaluator.SetInteractiveOverrides(overrides);
         CHECK(evaluator.Evaluate(time).valid);
-        CHECK(B.rangeVerifyMismatches == 0);
     };
-    Snapshot before(chain);
+    Snapshot before(B, c);
 
     // An arm-only edit, warmed: the first step records the walks it reruns.
     // The cheek cluster's own inputs stand; the groups it reruns enter with
@@ -1278,6 +1294,196 @@ TestTheBipedArmEditForwards(const std::string &examplesDir)
                 "its own\n");
 }
 
+// --- Per-joint skin matrices ---------------------------------------------------
+
+const char *const kIndexMid =
+    "/Biped/Rig/Main/Shot/Aux/Controls/index_001_l_bind_fk_follow/L_IndexMeta/"
+    "L_IndexBase/L_IndexMid";
+
+/// The SkinJoint node steps and the skins' range steps (step indices) the
+/// predicate says ran; the groups those joints reach by the compiled reach;
+/// and how many SkinJoint nodes the program holds.
+struct SkinRun {
+    std::set<size_t> joints, groups, reached;
+    size_t jointNodes = 0;
+};
+
+SkinRun
+SkinRunOf(const Program &B, const std::function<bool(size_t)> &ran)
+{
+    SkinRun run;
+    if (!B.opProgram)
+        return run;
+    const RigExecBakedOpProgram &op = *B.opProgram;
+    const eval::OpStepLayout &layout = op.layout;
+    const auto named = [&](uint32_t n, const char *name) {
+        return n < layout.nodes.size() &&
+               std::strcmp(layout.nodes[n].op->name, name) == 0;
+    };
+    std::set<uint32_t> ranJoints;
+    for (size_t s = 0; s < B.steps.size(); ++s) {
+        const RigExecBakedStep &step = B.steps[s];
+        if (step.kind == RigExecBakedStepKind::OpNode &&
+            named(uint32_t(step.object), "SkinJoint")) {
+            ++run.jointNodes;
+            if (ran(s)) {
+                run.joints.insert(s);
+                ranJoints.insert(uint32_t(step.object));
+            }
+        }
+    }
+    for (size_t s = 0; s < B.steps.size(); ++s) {
+        const RigExecBakedStep &step = B.steps[s];
+        if (step.kind != RigExecBakedStepKind::OpChainRange)
+            continue;
+        const size_t c = size_t(step.object);
+        const uint32_t groups = layout.chains[c].Groups();
+        const uint32_t g = uint32_t(step.part) % groups;
+        bool skin = false, reached = false;
+        for (const uint32_t n : layout.chainDescs[c].members) {
+            if (!named(n, "Skin"))
+                continue;
+            skin = true;
+            const uint32_t at = op.listReachOf[n];
+            const RigExecNodeDesc &d = layout.nodes[n];
+            size_t port = 0;
+            while (port + 1 < d.lists.size() &&
+                   std::strcmp(d.op->ports[port].name, "joints") != 0)
+                ++port;
+            const auto &list = d.lists[port];
+            const auto &reach = op.listReach[at];
+            const auto reaches = [&](uint32_t e) {
+                return e < list.size() &&
+                       ranJoints.count(layout.producerOf[list[e]]) != 0;
+            };
+            if (reach.empty())
+                for (uint32_t e = 0; e < list.size(); ++e)
+                    reached = reached || reaches(e);
+            else if (g < reach.size())
+                for (const uint32_t e : reach[g])
+                    reached = reached || reaches(e);
+        }
+        if (!skin)
+            continue;
+        if (ran(s))
+            run.groups.insert(s);
+        if (reached)
+            run.reached.insert(s);
+    }
+    return run;
+}
+
+/// A finger drag reruns that finger's SkinJoint nodes and exactly the
+/// vertex groups their compiled edges reach, in native, frozen and runtime
+/// evaluation; the frame after it, with nothing moved, runs none.
+void
+TestAFingerDragRunsItsJoints(const std::string &examplesDir)
+{
+    const std::string stagePath = examplesDir + "/biped/Biped.usda";
+    const UsdStageRefPtr stage = UsdStage::Open(stagePath);
+    CHECK(stage && stage->GetPrimAtPath(SdfPath(kIndexMid)));
+    if (!stage)
+        return;
+    const UsdTimeCode time(1);
+    RigExecRigEvaluator evaluator(stage, SdfPath(kBipedRig));
+    std::vector<std::string> errors;
+    const bool compiled = evaluator.Compile(&errors);
+    CHECK(compiled);
+    if (!compiled)
+        return;
+    CHECK(evaluator.Evaluate(time).valid);
+    CHECK(evaluator.Evaluate(time).valid);
+    const Program &B = rigExec::RigExecBakedProgramAccess::StepGraph(
+        *evaluator.GetBakedProgram());
+    std::vector<size_t> canonicalOf(B.steps.size(), SIZE_MAX);
+    for (size_t c = 0; c < B.opGraph.ops.size(); ++c)
+        if (B.opGraph.ops[c].originalIndex < B.steps.size())
+            canonicalOf[B.opGraph.ops[c].originalIndex] = c;
+    const auto native = [&](size_t s) {
+        const size_t c = canonicalOf[s];
+        return c < B.opExecution.ran.size() && B.opExecution.ran[c] != 0;
+    };
+    const SkinRun idle = SkinRunOf(B, native);
+    CHECK(idle.jointNodes > 0 && idle.joints.empty() && idle.groups.empty());
+
+    std::shared_ptr<const RigExecFrozenProgram> frozen;
+    std::string error;
+    CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
+
+    const std::vector<RigExecValueOverride> overrides = {
+        Override(kIndexMid, "avars:rz", VtValue(20.0))};
+    evaluator.SetInteractiveOverrides(overrides);
+    CHECK(evaluator.Evaluate(time).valid);
+    const SkinRun drag = SkinRunOf(B, native);
+    CHECK(!drag.joints.empty() && drag.joints.size() <= 8);
+    CHECK(drag.joints.size() * 8 < drag.jointNodes);
+    CHECK(!drag.groups.empty() && drag.groups == drag.reached);
+    std::printf("  finger drag: %zu of %zu skin joint nodes, %zu skin group "
+                "step(s) ran, each one a moved joint reaches\n",
+                drag.joints.size(), drag.jointNodes, drag.groups.size());
+    CHECK(evaluator.Evaluate(time).valid);
+    const SkinRun still = SkinRunOf(B, native);
+    CHECK(still.joints.empty() && still.groups.empty());
+
+    // Frozen: a job from the frozen state with the finger dragged runs the
+    // same joints and groups; the next job, with nothing moved, none.
+    if (frozen) {
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(evaluator, time, overrides, &inputs,
+                                       &error));
+        auto workspace = RigExecCreateFrozenWorkspace(frozen);
+        RigExecFrozenEvalContext context;
+        context.frozen = frozen.get();
+        context.workspace = workspace.get();
+        context.compiledRigSignature = evaluator.GetCompiledRigSignature();
+        context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
+        context.varyingInputCount = inputs.values.size();
+        for (const bool moved : {true, false}) {
+            RigExecFrozenRunReport report;
+            const RigExecRigPose pose = RigExecEvaluateFrozen(
+                context, inputs, RigExecMakeProductionStepRunner(),
+                RigExecCancellationToken(), &report);
+            CHECK(report.ran && pose.valid);
+            std::set<size_t> ran;
+            for (const RigExecOpTraceEntry &entry : report.region)
+                if (entry.step < B.opGraph.ops.size())
+                    ran.insert(B.opGraph.ops[entry.step].originalIndex);
+            const SkinRun job =
+                SkinRunOf(B, [&](size_t s) { return ran.count(s) != 0; });
+            if (moved) {
+                CHECK(job.joints == drag.joints && job.groups == drag.groups);
+            } else {
+                CHECK(job.joints.empty() && job.groups.empty());
+            }
+        }
+    }
+
+    // Runtime: the same steps of the baked file.
+    RigExecRigEvaluator bakeEvaluator(stage, SdfPath(kBipedRig));
+    RigExecTestPlayer player;
+    std::vector<uint8_t> bytes;
+    const bool baked = RigExecTestBakeAt(bakeEvaluator, 1, &bytes, &error) &&
+                       player.Open(bytes, stage, &error);
+    if (!baked)
+        std::printf("  finger bake: %s\n", error.c_str());
+    CHECK(baked);
+    if (!baked)
+        return;
+    CHECK(player.Play(1, &error) && player.Play(1, &error));
+    const auto runtime = [&](size_t s) {
+        return player->GetStepRanForTesting(s);
+    };
+    CHECK(player.Hold(std::string(kIndexMid) + ".avars:rz", 20.0, &error));
+    CHECK(player.Play(1, &error));
+    const SkinRun played = SkinRunOf(B, runtime);
+    CHECK(played.joints == drag.joints && played.groups == drag.groups);
+    CHECK(player.Play(2, &error));
+    CHECK(player.Play(2, &error));
+    const SkinRun held = SkinRunOf(B, runtime);
+    CHECK(held.joints.empty() && held.groups.empty());
+    std::printf("  frozen and runtime run the same joints and groups\n");
+}
+
 } // namespace
 
 int
@@ -1300,6 +1506,7 @@ main(int argc, char **argv)
     TestSparseBlendChunks();
     TestDualQuatChunks();
     TestTheBipedArmEditForwards(argv[1]);
+    TestAFingerDragRunsItsJoints(argv[1]);
     if (failures) {
         std::printf("testRigExecGroupForwarding: %d failure(s)\n", failures);
         return 1;

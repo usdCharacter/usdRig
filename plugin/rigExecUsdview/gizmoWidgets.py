@@ -15,14 +15,14 @@ except ImportError:                                       # PySide2
 
 try:
     import gizmoIcons
-    import gizmoMath
+    import gizmoTargets
     import gizmoScreen
     import gizmoSettings
     import sessionRegistry
 except ImportError:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import gizmoIcons
-    import gizmoMath
+    import gizmoTargets
     import gizmoScreen
     import gizmoSettings
     import sessionRegistry
@@ -530,16 +530,16 @@ class ViewportToolbar(QtWidgets.QToolBar):
         group = QtActionWidgets.QActionGroup(self)
         group.setExclusive(True)
         tips = {
-            gizmoMath.CHANNELS_POSE:
+            gizmoTargets.CHANNELS_POSE:
                 "Pose: edit the animation channels (avars for a rig "
                 "prim, the xformOps for a plain xform).",
-            gizmoMath.CHANNELS_PIVOT:
+            gizmoTargets.CHANNELS_PIVOT:
                 "Pivot (D / Insert): edit the rest offset a rig prim's "
                 "avars ride on, or a plain xform's pivot.",
         }
         for channels, label, glyph in (
-                (gizmoMath.CHANNELS_POSE, "Pose", "pose"),
-                (gizmoMath.CHANNELS_PIVOT, "Pivot", "pivot")):
+                (gizmoTargets.CHANNELS_POSE, "Pose", "pose"),
+                (gizmoTargets.CHANNELS_PIVOT, "Pivot", "pivot")):
             self._channelActions[channels] = self._AddChecked(
                 group, label, tips[channels],
                 channels == self._controller.Channels(),
@@ -553,17 +553,17 @@ class ViewportToolbar(QtWidgets.QToolBar):
         group = QtActionWidgets.QActionGroup(self)
         group.setExclusive(True)
         tips = {
-            gizmoMath.WRITE_ANIMATION:
+            gizmoTargets.WRITE_ANIMATION:
                 "Animation: author at the current frame (a spline knot, "
                 "or a time sample where one already exists).",
-            gizmoMath.WRITE_DEFAULT:
+            gizmoTargets.WRITE_DEFAULT:
                 "Default: author the attribute's default value. A "
                 "spline or time samples outrank it; the status label "
                 "warns when that happens.",
         }
         for mode, label, glyph in (
-                (gizmoMath.WRITE_ANIMATION, "Animation", "animation"),
-                (gizmoMath.WRITE_DEFAULT, "Default", "default")):
+                (gizmoTargets.WRITE_ANIMATION, "Animation", "animation"),
+                (gizmoTargets.WRITE_DEFAULT, "Default", "default")):
             self._writeActions[mode] = self._AddChecked(
                 group, label, tips[mode], mode == self._controller.WriteMode(),
                 lambda checked=False, m=mode: self._onWrite(m),
@@ -649,9 +649,9 @@ class ViewportToolbar(QtWidgets.QToolBar):
         self._SyncGroupPivot()
 
     _GROUP_GLYPHS = {
-        gizmoMath.GROUP_PIVOT_CENTER: "groupCentre",
-        gizmoMath.GROUP_PIVOT_LEAD: "groupLead",
-        gizmoMath.GROUP_PIVOT_INDIVIDUAL: "groupEach",
+        gizmoTargets.GROUP_PIVOT_CENTER: "groupCentre",
+        gizmoTargets.GROUP_PIVOT_LEAD: "groupLead",
+        gizmoTargets.GROUP_PIVOT_INDIVIDUAL: "groupEach",
     }
 
     def _SyncGroupPivot(self):
@@ -677,7 +677,7 @@ class ViewportToolbar(QtWidgets.QToolBar):
         mode = controller.settings.For(tool).groupPivot
         self._groupAction.setEnabled(bool(choices))
         self._groupAction.setChecked(
-            bool(choices) and mode != gizmoMath.GROUP_PIVOT_CENTER)
+            bool(choices) and mode != gizmoTargets.GROUP_PIVOT_CENTER)
         self._groupAction.setText(
             "Group Pivot: %s" % gizmoSettings.GroupPivotLabel(mode))
         self._groupAction.setIcon(gizmoIcons.Icon(
@@ -689,10 +689,10 @@ class ViewportToolbar(QtWidgets.QToolBar):
             return
         if tool == TOOL_TRANSLATE:
             meaning = {
-                gizmoMath.GROUP_PIVOT_CENTER:
+                gizmoTargets.GROUP_PIVOT_CENTER:
                     "move together by the same distance in the same "
                     "direction",
-                gizmoMath.GROUP_PIVOT_INDIVIDUAL:
+                gizmoTargets.GROUP_PIVOT_INDIVIDUAL:
                     "each move the same distance along its OWN axes",
             }.get(mode, "move together")
             target = controller.Target()
@@ -707,11 +707,11 @@ class ViewportToolbar(QtWidgets.QToolBar):
                 % (gizmoSettings.GroupPivotLabel(mode), meaning, active))
             return
         meaning = {
-            gizmoMath.GROUP_PIVOT_CENTER:
+            gizmoTargets.GROUP_PIVOT_CENTER:
                 "about the CENTRE of the selection",
-            gizmoMath.GROUP_PIVOT_LEAD:
+            gizmoTargets.GROUP_PIVOT_LEAD:
                 "about the LAST-SELECTED control, which stays put",
-            gizmoMath.GROUP_PIVOT_INDIVIDUAL:
+            gizmoTargets.GROUP_PIVOT_INDIVIDUAL:
                 "each about its OWN origin -- a chain curls instead of "
                 "swinging",
         }[mode]

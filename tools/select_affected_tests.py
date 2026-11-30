@@ -13,9 +13,10 @@ Limitations are printed with --explain. Schedule/cone variants that
 rigexec_add_graph_test() adds are synthesized. Tests registered from
 example-fixture lists are named but not expanded (those lists live in
 tests/exampleFixtures.cmake). A test whose command is `cmake -P script.cmake`
-has no executable: changing that script, or a module listed for it in
-SCRIPT_TEST_CONTRIBUTORS, selects the test by name and the producer target
-it consumes instead of every executable. Selection follows PUBLIC and
+has no executable: changing that script, a CMake file it references, or an
+input of the producer target it consumes selects the test by name and that
+producer target instead of every executable; a module the root list
+include()s selects every executable as well. Selection follows PUBLIC and
 INTERFACE links. A PRIVATE dependency does not pull in the dependents of the
 library that links it. An OBJECT library is the exception: its sources
 are compiled into every target that composes it (by a link at any
@@ -29,7 +30,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import ntpath
 import os
 import re
 import sys
@@ -50,11 +50,11 @@ LAYER_CMAKE = (
     "cmake/rigExecVerifySources.cmake",
 )
 
-# Imported OpenUSD/OpenExec targets. A test that reaches one of these
+# Imported OpenUSD targets. A test that reaches one of these
 # cannot be built or run without the USD prefix.
 PXR_LIBS = {
-    "arch", "tf", "gf", "vt", "sdf", "ts", "usd", "usdGeom", "usdSkel",
-    "plug", "work", "exec", "execUsd", "ef", "vdf", "esf", "hd",
+    "arch", "tf", "gf", "vt", "sdf", "ts", "usd", "usdGeom",
+    "plug", "work", "hd",
     "usdImaging", "usdUtils", "hio", "sdr", "js", "garch", "glf", "hf",
     "hdSt", "hgi", "trace",
 }
@@ -62,33 +62,111 @@ PXR_LIBS = {
 # Project libraries whose PUBLIC interface does not pull pxr, from the
 # target_link_libraries edges in CMakeLists.txt. Recomputed after parse
 # when the file says otherwise.
-USD_FREE_SEEDS = {"rigExecGraph", "rigExecBinary", "rigExecRuntime", "rigExecLzma", "rigExecFlatBuffers"}
+USD_FREE_SEEDS = {"rigExecGraph", "rigExecOpCore", "rigExecBinary", "rigExecRuntime",
+                  "rigExecLzma", "rigExecFlatBuffers"}
 
-# Script tests (add_test ... COMMAND cmake -P script.cmake) have no
-# executable, so the link graph never selects them; their -P script is an
-# edge parsed from the add_test itself. These module dependencies are the
-# others: keep in sync with the include()s and fixture usage of the
-# scripts they name.
-_SCRIPT_TEST_CONTRIBUTOR_DEFS = {
-    "cmake/exportManifests.cmake": [
-        "testRigExecInstallStaging", "testRigExecExactFpFragment"],
-    "cmake/manifestRelocate.cmake": [
-        "testRigExecInstallStaging", "testRigExecExactFpFragment"],
-    "cmake/installManifests.cmake": ["testRigExecInstallStaging"],
-    "cmake/verifyManifests.cmake": ["testRigExecInstallStaging"],
-    "tests/installStaging/CMakeLists.txt": ["testRigExecInstallStaging"],
-}
-# select() looks contributors up by os.path.normpath(changed path); the keys
-# carry the same normalization, so a Windows backslash lookup hits them.
-SCRIPT_TEST_CONTRIBUTORS = {
-    os.path.normpath(rel): names
-    for rel, names in _SCRIPT_TEST_CONTRIBUTOR_DEFS.items()
-}
-# Targets that regenerate the staged inputs the script tests consume.
 SCRIPT_TEST_BUILD_TARGETS = {
     "testRigExecInstallStaging": ["rigexecSdkManifests"],
     "testRigExecExactFpFragment": ["rigexecSdkManifests"],
 }
+
+
+_PATH_REF = re.compile(
+    r"\$\{(SOURCE_DIR|SOURCE_ROOT|CMAKE_SOURCE_DIR|CMAKE_CURRENT_SOURCE_DIR|"
+    r"CMAKE_CURRENT_LIST_DIR|CMAKE_CURRENT_FUNCTION_LIST_DIR)\}/([A-Za-z0-9_.\-/]+)")
+_OWNER_DIR_VARS = {"CMAKE_CURRENT_LIST_DIR", "CMAKE_CURRENT_FUNCTION_LIST_DIR"}
+_INCLUDE = re.compile(r"^[ \t]*include\([ \t]*(\"?)([^)\s\"]+)\1[ \t]*\)", re.M)
+
+
+def _repo_cmake_text(rel: str) -> str:
+    path = os.path.join(ROOT, rel)
+    if not os.path.isfile(path):
+        return ""
+    with open(path, "r", encoding="utf-8") as fh:
+        return strip_comments(fh.read())
+
+
+def _resolve_cmake_ref(var: str, tail: str, owner_rel: str) -> str:
+    base = os.path.dirname(owner_rel) if var in _OWNER_DIR_VARS else ""
+    rel = os.path.normpath(os.path.join(base, tail))
+    if os.path.isfile(os.path.join(ROOT, rel)):
+        return rel
+    listfile = os.path.normpath(os.path.join(rel, "CMakeLists.txt"))
+    if os.path.isfile(os.path.join(ROOT, listfile)):
+        return listfile
+    return ""
+
+
+def _cmake_refs(text: str, owner_rel: str) -> set[str]:
+    refs = set()
+    for var, tail in _PATH_REF.findall(text):
+        ref = _resolve_cmake_ref(var, tail, owner_rel)
+        if ref and ref != "CMakeLists.txt":
+            refs.add(ref)
+    return refs
+
+
+def cmake_file_closure(roots: set[str]) -> set[str]:
+    seen = set()
+    stack = list(roots)
+    while stack:
+        rel = stack.pop()
+        if not rel.endswith(".cmake"):
+            continue
+        for ref in _cmake_refs(_repo_cmake_text(rel), rel):
+            if ref not in seen:
+                seen.add(ref)
+                stack.append(ref)
+    return seen
+
+
+def custom_target_inputs(target: str) -> set[str]:
+    candidates = ["CMakeLists.txt"] + sorted(
+        os.path.join("cmake", fn)
+        for fn in os.listdir(os.path.join(ROOT, "cmake"))
+        if fn.endswith(".cmake"))
+    declares = re.compile(r"add_custom_target\(\s*" + re.escape(target) + r"\b")
+    found = set()
+    for rel in candidates:
+        rel = os.path.normpath(rel)
+        text = _repo_cmake_text(rel)
+        if not declares.search(text):
+            continue
+        for name, args in iter_commands(text):
+            if name == "add_custom_command":
+                found |= _cmake_refs(" ".join(args), rel)
+    return found | cmake_file_closure(found)
+
+
+def configure_modules() -> set[str]:
+    seen = set()
+    stack = ["CMakeLists.txt"]
+    while stack:
+        rel = stack.pop()
+        for _, arg in _INCLUDE.findall(_repo_cmake_text(rel)):
+            match = _PATH_REF.fullmatch(arg)
+            ref = (_resolve_cmake_ref(match.group(1), match.group(2), rel)
+                   if match else _resolve_cmake_ref("", arg, rel))
+            if ref and ref not in seen:
+                seen.add(ref)
+                stack.append(ref)
+    return seen
+
+
+def script_test_contributors(tests: list[dict]) -> dict:
+    contributors = defaultdict(list)
+    for test in tests:
+        script = test.get("script")
+        if not script:
+            continue
+        refs = cmake_file_closure({script})
+        for target in SCRIPT_TEST_BUILD_TARGETS.get(test["name"], []):
+            refs |= custom_target_inputs(target)
+        refs.discard(script)
+        for ref in sorted(refs):
+            if test["name"] not in contributors[ref]:
+                contributors[ref].append(test["name"])
+    return contributors
 
 
 def parse_cmake_files() -> dict:
@@ -148,10 +226,15 @@ def split_args(body: str) -> list[str]:
     cur = []
     depth = 0
     in_str = False
+    escaped = False
     for c in body:
         if in_str:
             cur.append(c)
-            if c == '"':
+            if escaped:
+                escaped = False
+            elif c == "\\":
+                escaped = True
+            elif c == '"':
                 in_str = False
             continue
         if c == '"':
@@ -200,7 +283,9 @@ def iter_commands(text: str):
         while k < n:
             c = text[k]
             if in_str:
-                if c == '"':
+                if c == "\\":
+                    k += 1
+                elif c == '"':
                     in_str = False
             elif c == '"':
                 in_str = True
@@ -311,6 +396,17 @@ def parse(cmake_text: str) -> dict:
     executables = {}  # name -> {sources, links, link_vis}
     tests = []  # {name, command, executable}
 
+    source_vars = {}  # variable -> library whose SOURCES it was read from
+
+    def borrowed_sources(args: list[str]) -> list[str]:
+        """Sources of the libraries whose SOURCES a ${var} argument holds."""
+        borrowed = []
+        for arg in args:
+            m = re.fullmatch(r"\$\{([A-Za-z0-9_]+)\}", arg)
+            if m and source_vars.get(m.group(1)) in libraries:
+                borrowed.extend(libraries[source_vars[m.group(1)]]["sources"])
+        return borrowed
+
     current_kind = None
     for name, args in iter_commands(text):
         if name == "add_library" and args:
@@ -321,12 +417,31 @@ def parse(cmake_text: str) -> dict:
                 kind = rest[0]
                 rest = rest[1:]
             sources = [a for a in rest if not a.startswith("$")]
+            sources += borrowed_sources(rest)
             objects = object_refs(rest)
             libraries[lib] = {"kind": kind, "sources": sources, "objects": objects,
                               "links": [], "link_vis": {}}
+        elif name == "rigexec_add_op_library" and args:
+            # A STATIC op library over its SOURCES, linking the op core and
+            # its USES_TYPE_LIBRARIES publicly.
+            fields = defaultdict(list)
+            field = None
+            for arg in args[1:]:
+                if arg in {"SOURCES", "USES_TYPE_LIBRARIES"}:
+                    field = arg
+                elif field:
+                    fields[field].append(arg)
+            links = ["rigExecOpCore"] + fields["USES_TYPE_LIBRARIES"]
+            libraries[args[0]] = {
+                "kind": "STATIC", "sources": fields["SOURCES"], "objects": [],
+                "links": links, "link_vis": {l: "PUBLIC" for l in links}}
+        elif name == "get_target_property" and len(args) == 3 \
+                and args[2] == "SOURCES":
+            source_vars[args[0]] = args[1]
         elif name == "add_executable" and args:
             exe = args[0]
             sources = [a for a in args[1:] if not a.startswith("$")]
+            sources += borrowed_sources(args[1:])
             objects = object_refs(args[1:])
             executables[exe] = {"sources": sources, "objects": objects,
                                 "links": [], "link_vis": {}}
@@ -369,7 +484,7 @@ def parse(cmake_text: str) -> dict:
             if bucket is not None:
                 bucket["links"].extend(named)
                 bucket["link_vis"].update(visibility)
-        elif name == "add_test":
+        elif name in ("add_test", "rigexec_add_test"):
             if "NAME" in args and "COMMAND" in args:
                 tname = args[args.index("NAME") + 1]
                 command = args[args.index("COMMAND") + 1 :]
@@ -501,6 +616,8 @@ def build_index(model: dict) -> dict:
         "exe_closure": exe_closure,
         "tests_by_exe": tests_by_exe,
         "tests_by_script": tests_by_script,
+        "script_contributors": script_test_contributors(model["tests"]),
+        "configure_modules": configure_modules(),
         "lib_edges": lib_edges,
         "public_edges": public_edges,
     }
@@ -511,7 +628,7 @@ def usd_free_exes(model: dict, index: dict) -> list[str]:
     for exe, reached in index["exe_closure"].items():
         pxr = [lib for lib in reached if lib in PXR_LIBS or lib.startswith("usd")]
         project = [lib for lib in reached if lib in model["libraries"]]
-        # rigExecMath's link line carries gf/vt/tf/arch. Catch that via closure.
+        # rigExecMathGf's link line carries gf/vt/tf/arch. Catch that via closure.
         if pxr:
             continue
         if any(lib not in USD_FREE_SEEDS and lib in model["libraries"] for lib in project):
@@ -586,10 +703,10 @@ def select(paths: list[str], model: dict, index: dict, follow_headers: bool) -> 
             script_tests.add(name)
             reasons["script"].append(rel + " (-P script of " + name + ")")
             script_hit = True
-        for name in SCRIPT_TEST_CONTRIBUTORS.get(rel, []):
+        for name in index["script_contributors"].get(rel, []):
             script_tests.add(name)
             reasons["script"].append(rel + " (consumed by " + name + ")")
-            script_hit = True
+            script_hit = rel not in index["configure_modules"]
         if script_hit:
             continue
         if rel.startswith("libs" + os.sep) or rel.startswith("tests" + os.sep):
@@ -624,7 +741,7 @@ def select(paths: list[str], model: dict, index: dict, follow_headers: bool) -> 
         elif rel.endswith("CMakeLists.txt") or rel.startswith("cmake" + os.sep):
             libs.add("*")
             reasons["*"].append(rel)
-        elif "schema.usda" in rel:
+        elif "schema.usda" in rel or rel.endswith("generatedOps.usda"):
             libs.add("rigExec")
             reasons["rigExec"].append(rel + " (schema; consumers are the USD evaluator)")
 
@@ -702,11 +819,13 @@ def ctest_regex(names: list[str]) -> str:
 
 # Labels cmake/TestLabels.cmake writes from an executable's own link line.
 PROJECT_LIBS = {
-    "rigExec", "rigExecCompile", "rigExecEval", "rigExecSchedule",
-    "rigExecVerify",
+    "rigExec", "rigExecOpCore", "rigExecCompile", "rigExecEval",
+    "rigExecSchedule", "rigExecVerify",
     "rigExecScene", "rigExecOracle", "rigExecRuntime", "rigExecMath",
+    "rigExecMathGf",
     "rigExecGraph", "rigExecBinary", "rigExecBake", "rigExecImaging",
-    "rigExecAuthoring", "rigExecStandalone", "rigExecSampler", "rigExecLzma",
+    "rigExecAuthoring", "rigExecSampler", "rigExecLzma",
+    "rigExecPlayback",
 }
 
 
@@ -778,6 +897,13 @@ target_link_libraries(selPrivParent PRIVATE selPrivDep)
 add_executable(testSelPriv tests/testSelPriv.cpp)
 target_link_libraries(testSelPriv PRIVATE selPrivParent)
 add_test(NAME testSelPriv COMMAND testSelPriv)
+rigexec_add_op_library(selOps SOURCES libs/sel/op_alpha.cpp
+    USES_TYPE_LIBRARIES selTypes)
+get_target_property(_sel_ops selOps SOURCES)
+add_library(selBuiltins SHARED libs/sel/builtins.cpp ${_sel_ops})
+add_executable(testSelOps tests/testSelOps.cpp)
+target_link_libraries(testSelOps PRIVATE selBuiltins)
+add_test(NAME testSelOps COMMAND testSelOps)
 add_test(NAME testSelScript COMMAND ${CMAKE_COMMAND} -DSCRATCH_DIR=x
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/checkSelScript.cmake")
 """
@@ -839,6 +965,11 @@ IMAGING_TESTS = [
     "testRigExecStepMapsChannels_serial",
     "testRigExecTouchPose",
     "testRigExecUpstreamInputs",
+    "testRigExecUpstreamInputsCones_grain0_parallel",
+    "testRigExecUpstreamInputsCones_grain0_serial",
+    "testRigExecUpstreamInputsCones_parallel",
+    "testRigExecUpstreamInputsCones_serial",
+    "testRigExecUpstreamInputsGraph_serial",
     "testRigExecWeightOverlay",
 ]
 
@@ -881,10 +1012,21 @@ def self_test() -> int:
     check("private SHARED dependency selects no test",
           res["direct_tests"], [])
 
+    # (c2) An op library's source selects the tests of the module that
+    # compiles its SOURCES, read through get_target_property.
+    res = select(["libs/sel/op_alpha.cpp"], model, index, False)
+    check("op library source selects the composing module's tests",
+          res["direct_tests"], ["testSelOps"])
+
     # (d) The real repository: every moved imaging domain source still
     # resolves to the pre-split 15-executable / 18-test inventory.
     real_model = parse_cmake_files()
     real_index = build_index(real_model)
+    res = select(["libs/rigExecOps/deform/matrixDeformOp.cpp"], real_model,
+                 real_index, False)
+    parity = ["testRigExecBakedOpParity", "testRigExecBakedOpParityScalar"]
+    check("a built-in op source selects the baked-vs-op probes",
+          [t for t in parity if t in res["direct_tests"]], parity)
     for src in IMAGING_SOURCES:
         res = select([src], real_model, real_index, False)
         check(f"{src} selects the imaging executables",
@@ -897,17 +1039,14 @@ def self_test() -> int:
     check("the imaging sources together select the imaging tests",
           res["direct_tests"], IMAGING_TESTS)
 
-    # (e) Script tests (add_test ... cmake -P script.cmake) have no
-    # executable: the -P script itself and the modules listed in
-    # SCRIPT_TEST_CONTRIBUTORS select the test by name, plus the producer
-    # target that regenerates its staged inputs.
     res = select(["tests/checkSelScript.cmake"], model, index, False)
     check("a -P script selects its script test",
           res["direct_tests"], ["testSelScript"])
     res = select(["cmake/exportManifests.cmake"], real_model, real_index, False)
     check("exportManifests.cmake selects the manifest script tests",
           res["direct_tests"],
-          ["testRigExecExactFpFragment", "testRigExecInstallStaging"])
+          ["testRigExecExactFpFragment", "testRigExecInstallStaging",
+           "testRigExecSdkInstallSpaces"])
     check("exportManifests.cmake names the manifest producer target",
           res["build_targets"], ["rigexecSdkManifests"])
     res = select(["tests/checkInstallStaging.cmake"], real_model, real_index, False)
@@ -921,24 +1060,29 @@ def self_test() -> int:
           res["direct_tests"], ["testRigExecInstallStaging"])
     res = select(["cmake/installManifests.cmake"], real_model, real_index, False)
     check("installManifests.cmake selects the staging test",
-          res["direct_tests"], ["testRigExecInstallStaging"])
+          [t for t in res["direct_tests"] if t == "testRigExecInstallStaging"],
+          ["testRigExecInstallStaging"])
+    check("installManifests.cmake, a configure module, selects every executable",
+          res["direct_executables"], sorted(real_model["executables"]))
     res = select(["cmake/verifyManifests.cmake"], real_model, real_index, False)
-    check("verifyManifests.cmake selects the staging test",
-          res["direct_tests"], ["testRigExecInstallStaging"])
-    res = select(["cmake/manifestRelocate.cmake"], real_model, real_index, False)
-    check("manifestRelocate.cmake selects both manifest tests",
+    check("verifyManifests.cmake selects the install tests",
           res["direct_tests"],
-          ["testRigExecExactFpFragment", "testRigExecInstallStaging"])
+          ["testRigExecInstallStaging", "testRigExecSdkInstallSpaces"])
+    res = select(["cmake/manifestRelocate.cmake"], real_model, real_index, False)
+    check("manifestRelocate.cmake selects the manifest script tests",
+          res["direct_tests"],
+          ["testRigExecExactFpFragment", "testRigExecInstallStaging",
+           "testRigExecSdkInstallSpaces"])
 
     # (f) A selection mixing an executable test with script tests must
     # not emit a label tier: -L AND -R would exclude both script tests.
     res = select(["cmake/exportManifests.cmake",
                   "tests/testRigExecCompiledProgram.cpp"],
                  real_model, real_index, False)
-    check("the mixed pair selects all three tests",
+    check("the mixed pair selects the program and manifest tests",
           res["direct_tests"],
           ["testRigExecCompiledProgram", "testRigExecExactFpFragment",
-           "testRigExecInstallStaging"])
+           "testRigExecInstallStaging", "testRigExecSdkInstallSpaces"])
     mixed_label = ctest_label(real_model, real_index, res)
     if mixed_label:
         failures.append("mixed script selection emits no label tier")
@@ -954,26 +1098,16 @@ def self_test() -> int:
     else:
         print("  ok   executable-only selection keeps its label tier")
 
-    # (g) The contributor keys are normalized by os.path.normpath, the same
-    # normalization select() applies to the changed path. Pin that contract
-    # for the current platform and simulate Windows normalization for both
-    # sides, where the lookup key arrives with backslash separators.
+    contributors = real_index["script_contributors"]
     check("contributor keys match the lookup normalization",
-          sorted(SCRIPT_TEST_CONTRIBUTORS),
-          sorted(os.path.normpath(k) for k in _SCRIPT_TEST_CONTRIBUTOR_DEFS))
-    win_map = {
-        ntpath.normpath(rel): names
-        for rel, names in _SCRIPT_TEST_CONTRIBUTOR_DEFS.items()
-    }
-    check("Windows path semantics keep every contributor distinct",
-          sorted(win_map),
-          sorted(ntpath.normpath(k) for k in _SCRIPT_TEST_CONTRIBUTOR_DEFS))
-    check("exporter selects both manifest tests (Windows separators)",
-          win_map.get(ntpath.normpath("cmake\\exportManifests.cmake"), []),
-          ["testRigExecInstallStaging", "testRigExecExactFpFragment"])
-    check("fixture selects only the staging test (Windows separators)",
-          win_map.get(
-              ntpath.normpath("tests\\installStaging\\CMakeLists.txt"), []),
+          sorted(contributors), sorted(os.path.normpath(k) for k in contributors))
+    check("exporter selects the manifest tests (native separators)",
+          contributors.get(os.path.join("cmake", "exportManifests.cmake"), []),
+          ["testRigExecInstallStaging", "testRigExecExactFpFragment",
+           "testRigExecSdkInstallSpaces"])
+    check("fixture selects only the staging test (native separators)",
+          contributors.get(
+              os.path.join("tests", "installStaging", "CMakeLists.txt"), []),
           ["testRigExecInstallStaging"])
     for name in ("testRigExecInstallStaging", "testRigExecExactFpFragment"):
         check(f"{name} names the manifest producer target",

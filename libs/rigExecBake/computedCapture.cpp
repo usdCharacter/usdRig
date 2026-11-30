@@ -5,12 +5,13 @@
 #include "rigExecBake/pathTable.h"
 #include "rigExecBake/staticCapture.h"
 #include "rigExecBinary/format.h"
-#include "rigExec/bakedProgram.h"
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/frozenContextInternal.h"
-#include "rigExec/moverGraph.h"
-#include "rigExec/rigEvaluator.h"
-#include "rigExec/rigEvaluatorInternal.h"
+#include "rigExec/api/bakedProgram.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/frozenContextInternal.h"
+#include "rigExec/internal/moverGraph.h"
+#include "rigExec/internal/weightField.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExecScene/skeleton2dTranslation.h"
 
 #include "pxr/base/gf/matrix4d.h"
@@ -159,7 +160,6 @@ _EmptyArray(InputTag tag)
 {
     fb::RigExecWireValue value;
     value.tag = tag;
-    value.arraySource = fb::ArraySource::Pool;
     value.array = 0;
     return value;
 }
@@ -584,9 +584,9 @@ struct RigExecBakeComputedCapture::_State {
         return true;
     }
 
-    bool OracleRead(const RigExecBakedReaderWalk &read,
-                    const std::vector<int> &available, float fallback,
-                    fb::RigExecWireInput *out, std::string *error)
+    bool WeightScalarRead(const RigExecBakedReaderWalk &read,
+                          const std::vector<int> &available, float fallback,
+                          fb::RigExecWireInput *out, std::string *error)
     {
         *out = fb::RigExecWireInput();
         out->tag = InputTag::Float;
@@ -595,7 +595,7 @@ struct RigExecBakeComputedCapture::_State {
         const auto capture = [&](const auto &hops, auto *candidates) {
             for (const auto &hop : hops) {
                 RigExecWirePropertyInputCandidate candidate;
-                if (!Slot(hop.path, "weight field oracle", &candidate.slot,
+                if (!Slot(hop.path, "weight field scalar", &candidate.slot,
                           error))
                     return false;
                 candidate.raw = hop.leaf >= 0;
@@ -640,7 +640,7 @@ struct RigExecBakeComputedCapture::_State {
         return true;
     }
 
-    // Oracle/path reads use GetAttribute's published overlay, not a
+    // Weight-field/path reads use GetAttribute's published overlay, not a
     // patchable binding's phased walk. Freeze that traversal independently;
     // runtime gates its version candidates by this generation's publication.
     bool ResolvedCandidates(const UsdAttribute &head, fb::RigExecWireInput *out,
@@ -788,7 +788,7 @@ struct RigExecBakeComputedCapture::_State {
     }
 
     /// RigExecResolvedInputs::GetAttribute from \p head, typed and falling
-    /// back as \p fallback: the oracle's _ResolvedRead, and every assembly
+    /// back as \p fallback: the weight field's resolved read, and every assembly
     /// read that resolves through the generation's inputs.
     bool Resolved(const UsdAttribute &head,
                   const fb::RigExecWireValue &fallback,
@@ -806,7 +806,7 @@ struct RigExecBakeComputedCapture::_State {
                ResolvedCandidates(head, out, error);
     }
 
-    /// An envelope read, as the oracle's _ResolvedRead resolves it.
+    /// An envelope read, as the weight field's resolved read resolves it.
     bool Resolved(const UsdAttribute &head, float fallback,
                   fb::RigExecWireInput *out, std::string *error)
     {
@@ -946,8 +946,8 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
         C.weightObjects.push_back(std::move(wire));
     }
 
-    // The envelope-only objects, read as the oracle reads them. A scalar
-    // object reads none of the volume fields; they carry the oracle's
+    // The envelope-only objects, read as the weight field reads them. A scalar
+    // object reads none of the volume fields; they carry the field's
     // fallbacks over an empty walk so every entry has one shape.
     for (const RigExecBakedEnvelopeObject &object : envelopes) {
         fb::RigExecWireWeightObject wire = _NewWeightObject();
@@ -992,12 +992,12 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
         C.weightObjects.push_back(std::move(wire));
     }
 
-    // The oracle facts, for every entry; the points it samples are input
+    // The field facts, for every entry; the points it samples are input
     // slots, listed with the other array reads below.
     std::vector<SdfPath> objectPaths(C.weightObjects.size());
     std::vector<TfToken> objectTypes(C.weightObjects.size());
     std::vector<SdfPath> timeVarying(C.weightObjects.size());
-    std::vector<RigExecWeightOracleFacts> oracleFacts(C.weightObjects.size());
+    std::vector<RigExecWeightFieldFacts> fieldFacts(C.weightObjects.size());
     for (size_t i = 0; i < C.weightObjects.size(); ++i) {
         const bool stepBacked = i < B.weightObjects.size();
         const SdfPath &path = stepBacked
@@ -1006,23 +1006,25 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
         const TfToken &type = stepBacked
                                   ? B.weightObjects[i].type
                                   : envelopes[i - B.weightObjects.size()].type;
-        RigExecWeightOracleFacts &facts = oracleFacts[i];
-        RigExecBakedDescribeWeightOracle(evaluator, path, S.bakeTime, &facts);
+        RigExecWeightFieldFacts &facts = fieldFacts[i];
+        RigExecBakedDescribeWeightFieldFacts(evaluator, path, S.bakeTime,
+                                             &facts);
         fb::RigExecWireWeightObject &wire = C.weightObjects[i];
         wire.samplesInFlight = facts.samplesInFlight;
         if (type == TfToken(SchemaTypeName::RigExecPlaneWeight)) {
-            wire.oraclePlaneAxis = token(facts.planeAxis);
-            wire.oraclePlaneBounds = token(facts.planeBounds);
+            wire.fieldPlaneAxis = token(facts.planeAxis);
+            wire.fieldPlaneBounds = token(facts.planeBounds);
             const auto prim = B.stage->GetPrimAtPath(path);
             for (const auto &entry :
                  {std::make_pair(SchemaAttrText::rigExecPlaneAxis,
-                                 &wire.oraclePlaneAxisSlot),
+                                 &wire.fieldPlaneAxisSlot),
                   std::make_pair(SchemaAttrText::rigExecPlaneBounds,
-                                 &wire.oraclePlaneBoundsSlot)}) {
+                                 &wire.fieldPlaneBoundsSlot)}) {
                 const auto attr = prim.GetAttribute(TfToken(entry.first));
                 if (attr) {
                     uint32_t slot = 0;
-                    if (!S.Slot(attr.GetPath(), "oracle token", &slot, &why)) {
+                    if (!S.Slot(attr.GetPath(), "weight field token", &slot,
+                                &why)) {
                         Fail(why);
                         return;
                     }
@@ -1031,8 +1033,8 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
                 }
             }
         }
-        wire.oraclePhaseError = facts.phaseError;
-        wire.oracleStaticError = facts.staticError;
+        wire.fieldPhaseError = facts.phaseError;
+        wire.fieldStaticError = facts.staticError;
         objectPaths[i] = path;
         objectTypes[i] = type;
         timeVarying[i] = facts.timeVarying;
@@ -1155,8 +1157,8 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
                 member == 0 || member == 3 || member == 5 || member == 6 ? 0.0f
                                                                          : 1.0f;
             fb::RigExecWireInput read;
-            if (!S.OracleRead(field.scalarReads[r], field.availableChains,
-                              fallback, &read, &why)) {
+            if (!S.WeightScalarRead(field.scalarReads[r], field.availableChains,
+                                    fallback, &read, &why)) {
                 Fail(why);
                 return;
             }
@@ -1556,11 +1558,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
         }
     }
 
-    // The geometry assembly's own reads: every blend channel's weight (a
-    // pose-driven channel reads it only when a value is published at the
-    // weight itself) and its samples' activations, a revision's
-    // inputs:defaultWeight (RevisionStatic), and the scalar mover inputs the
-    // assemblers read through their connections, keyed by the head's path.
     {
         const TfToken defaultWeightName(SchemaAttrText::inputsDefaultWeight);
         const auto blendReads =
@@ -1834,21 +1831,21 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
 
     // The array reads, as RigExecBakeListArrayReads chooses them: a slot
     // per attribute they reach, and the site each binds. An entry the
-    // oracle resolves names the points it samples unless its read phases
+    // weight field resolves names the points it samples unless its read phases
     // fail it first.
     std::vector<RigExecBakeArrayObject> arrayObjects(C.weightObjects.size());
     for (size_t i = 0; i < C.weightObjects.size(); ++i) {
         RigExecBakeArrayObject &object = arrayObjects[i];
         object.path = objectPaths[i];
         object.type = objectTypes[i];
-        object.oracle = resolved[i] && oracleFacts[i].phaseError.empty();
-        object.samplesInFlight = oracleFacts[i].samplesInFlight;
-        if (object.oracle && !object.samplesInFlight &&
+        object.fieldResolves = resolved[i] && fieldFacts[i].phaseError.empty();
+        object.samplesInFlight = fieldFacts[i].samplesInFlight;
+        if (object.fieldResolves && !object.samplesInFlight &&
             (object.type == TfToken(SchemaTypeName::RigExecSphereWeight) ||
              object.type == TfToken(SchemaTypeName::RigExecPlaneWeight) ||
              object.type == TfToken(SchemaTypeName::RigExecCurveWeight))) {
             // Preserve full raw relationship cardinality. Prim targets are
-            // oracle-only: packets ignore them, as their native gather does.
+            // field-only: packets ignore them.
             SdfPathVector targets;
             const auto prim = B.stage->GetPrimAtPath(object.path);
             if (const auto rel = prim.GetRelationship(
@@ -1886,9 +1883,8 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
         arrayLive.insert(slot);
     }
     std::map<std::pair<uint32_t, bool>, size_t> rowAt;
-    std::map<std::pair<uint32_t, uint32_t>, size_t> layoutAt;
     C.chainBaseSlots.assign(B.chains.size(), -1);
-    std::vector<int32_t> oracleFallbackSlots(C.weightObjects.size(), -1);
+    std::vector<int32_t> fieldFallbackSlots(C.weightObjects.size(), -1);
     for (const RigExecBakeArrayRead &read : arrayReads) {
         fb::RigExecWireInput input;
         input.tag = read.tag;
@@ -1950,24 +1946,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
             C.blendPoints.push_back(std::move(entry));
             break;
         }
-        case RigExecBakeArrayConsumer::Layout: {
-            const auto at =
-                layoutAt.emplace(std::make_pair(read.chain, read.revision),
-                                 C.layoutSlots.size());
-            if (at.second) {
-                RigExecBakeLayoutSlots slots;
-                slots.chain = read.chain;
-                slots.revision = read.revision;
-                C.layoutSlots.push_back(slots);
-            }
-            RigExecBakeLayoutSlots &slots = C.layoutSlots[at.first->second];
-            (read.indices ? slots.indices : slots.weights) = head;
-            RigExecBakeArraySlot &slot = arraySlots[head];
-            slot.layoutChain = int32_t(read.chain);
-            slot.layoutRevision = int32_t(read.revision);
-            slot.layoutIndices = read.indices;
-            break;
-        }
         case RigExecBakeArrayConsumer::ChainBase:
             C.chainBaseSlots[read.chain] = int32_t(head);
             arraySlots[head].chain = int32_t(read.chain);
@@ -1978,18 +1956,18 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
                     int32_t(head);
             }
             break;
-        case RigExecBakeArrayConsumer::OracleSamples:
+        case RigExecBakeArrayConsumer::FieldSamples:
             if (object) {
-                object->oracleSamplesSlot = int32_t(head);
+                object->fieldSamplesSlot = int32_t(head);
             }
             break;
-        case RigExecBakeArrayConsumer::OracleFallback:
+        case RigExecBakeArrayConsumer::FieldFallback:
             if (object)
-                oracleFallbackSlots[read.object] = int32_t(head);
+                fieldFallbackSlots[read.object] = int32_t(head);
             break;
-        case RigExecBakeArrayConsumer::OracleCurve:
+        case RigExecBakeArrayConsumer::FieldCurve:
             if (object) {
-                object->oracleCurveSlot = int32_t(head);
+                object->fieldCurveSlot = int32_t(head);
             }
             break;
         }
@@ -2179,8 +2157,8 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
     };
     const auto captureOwner = [&](const RigExecBakedPathLeaves &leaves,
                                   uint32_t chain, uint32_t revision,
-                                  bool derived, bool layout) {
-        auto &owner = C.leafSites[{chain, revision, derived, layout}];
+                                  bool derived) {
+        auto &owner = C.leafSites[{chain, revision, derived}];
         for (size_t k = 0; k < leaves.decl.keys.size(); ++k) {
             fb::RigExecWireExternalDeclaredInput row;
             if (!captureLeafSite(leaves, k, &row))
@@ -2193,43 +2171,15 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
     for (size_t c = 0; c < B.chains.size(); ++c) {
         for (size_t r = 0; r < B.chains[c].revisions.size(); ++r) {
             const auto &rev = B.chains[c].revisions[r];
-            if (!captureOwner(rev.leaves, uint32_t(c), uint32_t(r), false,
-                              false) ||
-                !captureOwner(rev.layoutLeaves, uint32_t(c), uint32_t(r), false,
-                              true))
+            if (!captureOwner(rev.leaves, uint32_t(c), uint32_t(r), false))
                 return;
         }
         for (size_t r = 0; r < B.chains[c].derived.size(); ++r) {
             const auto &rev = B.chains[c].derived[r].revision;
-            if (!captureOwner(rev.leaves, uint32_t(c), uint32_t(r), true,
-                              false) ||
-                !captureOwner(rev.layoutLeaves, uint32_t(c), uint32_t(r), true,
-                              true))
+            if (!captureOwner(rev.leaves, uint32_t(c), uint32_t(r), true))
                 return;
         }
     }
-    for (size_t c = 0; c < B.chains.size(); ++c)
-        for (size_t r = 0; r < B.chains[c].revisions.size(); ++r) {
-            const auto &revision = B.chains[c].revisions[r];
-            if (revision.binding.externalInputs.empty())
-                continue;
-            auto &captured = C.externalInputs[{uint32_t(c), uint32_t(r)}];
-            for (size_t i = 0; i < revision.binding.externalInputs.size();
-                 ++i) {
-                const auto &key = revision.binding.externalInputs[i];
-                fb::RigExecWireExternalDeclaredInput row;
-                const int begin = revision.leaves.decl.externalBegin;
-                if (begin < 0 ||
-                    size_t(begin) + i >= revision.leaves.decl.keys.size()) {
-                    Fail("external declaration has no owning native leaf site");
-                    return;
-                }
-                if (!captureLeafSite(revision.leaves, size_t(begin) + i, &row))
-                    return;
-                captured.reads.push_back(std::move(row));
-                captured.fallbacks.push_back(key.fallback);
-            }
-        }
     C.derivedBaseSlots.assign(B.derivedIndex.size(), -1);
     for (size_t k = 0; k < B.derivedIndex.size(); ++k) {
         const auto &index = B.derivedIndex[k];
@@ -2359,10 +2309,12 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
                 if (slot >= 0)
                     slots.push_back(uint32_t(slot));
         };
-        if (step.kind == RigExecBakedStepKind::WeightPacket)
-            paintedSlots(step.object);
-        else if (step.kind == RigExecBakedStepKind::WeightField)
-            for (int object : B.weightFields[size_t(step.object)].objects)
+        const RigExecBakedStepIdentity identity =
+            RigExecBakedIdentityOf(B, step);
+        if (identity.kind == RigExecBakedOpOriginKind::WeightPacket)
+            paintedSlots(identity.object);
+        else if (const int f = RigExecBakedWeightFieldOf(B, step); f >= 0)
+            for (int object : B.weightFields[size_t(f)].objects)
                 paintedSlots(object);
         for (const auto leafId : step.leaves) {
             const auto &leaf = B.headLeaves[leafId];
@@ -2413,10 +2365,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
         for (const auto ordinal : selectedOccurrences)
             memoConvert[ordinal](bindingReads);
         for (const auto leaf : step.bindingLeaves) {
-            // Topology heads already capture their exact raw layout slots
-            // below. Native path IDs must not add a second read form.
-            if (step.kind == RigExecBakedStepKind::SkinTopology)
-                continue;
             if (leaf >= B.leafRefs.size()) {
                 const size_t pathLeaf = size_t(leaf) - B.leafRefs.size();
                 if (pathLeaf >= B.pathLeafRefs.size()) {
@@ -2433,9 +2381,9 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
                 fb::RigExecWireExternalDeclaredInput sample;
                 if (!captureLeafSite(*leaves, ref.key, &sample))
                     return;
-                // Raw oracle arrays/tokens retain direct slot sampling. Ordinary
+                // Raw field arrays/tokens retain direct slot sampling. Ordinary
                 // leaves retain their complete raw connection traversal instead.
-                if (ref.owner == RigExecBakedPathLeafOwner::WeightOracle) {
+                if (ref.owner == RigExecBakedPathLeafOwner::WeightField) {
                     for (uint32_t slot : sample.read->walk)
                         slots.push_back(slot);
                 } else {
@@ -2469,23 +2417,12 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
             Fail(why);
             return;
         }
-        if (step.kind == RigExecBakedStepKind::SkinTopology) {
-            const auto *revision =
-                RigExecBakedLayoutRevision(B, size_t(step.object));
-            if (revision) {
-                for (const auto &key : revision->layoutLeaves.decl.keys) {
-                    const auto found = S.slotIds.find(key.path);
-                    if (found != S.slotIds.end())
-                        slots.push_back(found->second);
-                }
-            }
-        }
         std::sort(slots.begin(), slots.end());
         slots.erase(std::unique(slots.begin(), slots.end()), slots.end());
     }
     {
         // The painted arrays are stored once, in their inputs, whose
-        // defaults (read at Default) are what Build folded; the oracle's
+        // defaults (read at Default) are what Build folded; the field's
         // points are its inputs' values at the time, as the facts hold them.
         const auto painted = [&](int32_t slot, const auto &folded) {
             using Element = typename std::decay_t<decltype(folded)>::value_type;
@@ -2524,32 +2461,32 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
                      " are not its arrays at Default");
                 return;
             }
-            const RigExecWeightOracleFacts &facts = oracleFacts[i];
-            const bool samples = arrayObjects[i].oracle &&
+            const RigExecWeightFieldFacts &facts = fieldFacts[i];
+            const bool samples = arrayObjects[i].fieldResolves &&
                                  !facts.samplesInFlight && facts.haveSamples;
             const auto present = [&](int32_t slot) {
                 VtVec3fArray held;
                 return slot >= 0 &&
                        S.slots[size_t(slot)].Get(&held, S.bakeTime);
             };
-            int32_t sampleSlot = wire.oracleSamplesSlot;
+            int32_t sampleSlot = wire.fieldSamplesSlot;
             if (!present(sampleSlot))
-                sampleSlot = oracleFallbackSlots[i];
+                sampleSlot = fieldFallbackSlots[i];
             if (samples != present(sampleSlot) ||
                 (samples && !points(sampleSlot, facts.samples))) {
-                Fail("the oracle's sample points of " + path +
+                Fail("the weight field's sample points of " + path +
                      " are not its input's");
                 return;
             }
-            const bool curve = arrayObjects[i].oracle && facts.haveCurve;
+            const bool curve = arrayObjects[i].fieldResolves && facts.haveCurve;
             VtVec3fArray curveValue;
-            const bool haveCurve = wire.oracleCurveSlot >= 0 &&
-                                   S.slots[size_t(wire.oracleCurveSlot)].Get(
+            const bool haveCurve = wire.fieldCurveSlot >= 0 &&
+                                   S.slots[size_t(wire.fieldCurveSlot)].Get(
                                        &curveValue, S.bakeTime) &&
                                    !curveValue.empty();
             if (curve != haveCurve ||
-                (curve && !points(wire.oracleCurveSlot, facts.curve))) {
-                Fail("the oracle's curve points of " + path +
+                (curve && !points(wire.fieldCurveSlot, facts.curve))) {
+                Fail("the weight field's curve points of " + path +
                      " are not its input's");
                 return;
             }
@@ -2557,7 +2494,7 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
             // base's on every run over their indices inputs: the facts'
             // error stands only where those inputs at their defaults would
             // not report it.
-            if (wire.oracleStaticError == support + path &&
+            if (wire.fieldStaticError == support + path &&
                 wire.indicesSlot >= 0 && wire.base >= 0 &&
                 size_t(wire.base) < C.weightObjects.size()) {
                 const int32_t baseSlot =
@@ -2572,7 +2509,7 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
                 if (!mine.empty() &&
                     std::set<int>(mine.begin(), mine.end()) !=
                         std::set<int>(theirs.begin(), theirs.end())) {
-                    wire.oracleStaticError.clear();
+                    wire.fieldStaticError.clear();
                 }
             }
         }
@@ -2677,12 +2614,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
     for (auto &reads : C.headInputReads)
         for (auto &read : reads)
             remapWalk(read);
-    for (auto &entry : C.externalInputs)
-        for (auto &row : entry.second.reads) {
-            remapWalk(*row.read);
-            if (row.bodyWalk)
-                remapWalk(*row.bodyWalk);
-        }
     for (auto &entry : C.leafSites)
         for (auto &row : entry.second.reads) {
             remapWalk(*row.read);
@@ -2745,10 +2676,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
     for (RigExecBakeBlendPointsRead &entry : C.blendPoints) {
         remapWalk(entry.read);
     }
-    for (RigExecBakeLayoutSlots &slots : C.layoutSlots) {
-        slots.indices = remap[slots.indices];
-        slots.weights = remap[slots.weights];
-    }
     const auto remapField = [&](int32_t *slot) {
         if (*slot >= 0) {
             *slot = int32_t(remap[size_t(*slot)]);
@@ -2760,10 +2687,10 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
     for (fb::RigExecWireWeightObject &object : C.weightObjects) {
         remapField(&object.valuesSlot);
         remapField(&object.indicesSlot);
-        remapField(&object.oracleSamplesSlot);
-        remapField(&object.oracleCurveSlot);
-        remapField(&object.oraclePlaneAxisSlot);
-        remapField(&object.oraclePlaneBoundsSlot);
+        remapField(&object.fieldSamplesSlot);
+        remapField(&object.fieldCurveSlot);
+        remapField(&object.fieldPlaneAxisSlot);
+        remapField(&object.fieldPlaneBoundsSlot);
     }
     for (const auto &[id, slot] : arraySlots) {
         RigExecBakeArraySlot entry = slot;

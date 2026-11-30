@@ -14,7 +14,7 @@ import cacheStripModel
 import rigexec
 import rigExecUndo
 import rigExecUsdview
-import volumeWeightUI
+import volumeWeightModel
 
 
 _RIG = "/Rig"
@@ -150,7 +150,7 @@ def testUsdviewInputFunction(appController):
                 assert attribute, "Missing input %s" % name
                 snapshot = rigExecUndo.AttributeSnapshot.Capture(
                     session, attribute.GetPath())
-                volumeWeightUI.SetAtTime(attribute, value, at)
+                volumeWeightModel.SetAtTime(attribute, value, at)
                 assertDirtyDisplay(name, structural=(name == "topology"))
                 waitCached(name)
                 verifyReplay(name)

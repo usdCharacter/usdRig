@@ -25,6 +25,8 @@ _SCHEMA_RESOURCES = os.path.normpath(
 
 sys.path.insert(0, _PLUGIN_DIR)
 
+import volumeWeightModel  # noqa: E402
+
 from pxr import Gf, Plug, Sdf, Ts, Usd, UsdGeom
 
 
@@ -96,8 +98,8 @@ def TestPrimCreation(ui):
     stage, meshPrim = _MakeStage()
 
     created = {}
-    for typeName in ui.VOLUME_WEIGHT_TYPE_NAMES:
-        prim = ui.CreateVolumeWeightPrim(
+    for typeName in volumeWeightModel.VOLUME_WEIGHT_TYPE_NAMES:
+        prim = volumeWeightModel.CreateVolumeWeightPrim(
             stage, typeName, [meshPrim], Usd.TimeCode.Default())
         _Check(bool(prim), "%s was not created" % typeName)
         _Check(prim.GetTypeName() == typeName,
@@ -121,11 +123,11 @@ def TestPrimCreation(ui):
           % len(created))
 
     # Rule: unique naming.
-    again = ui.CreateVolumeWeightPrim(
+    again = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecSphereWeight", [meshPrim], Usd.TimeCode.Default())
     _Check(again.GetName() == "SphereWeight1",
            "second sphere weight is named %s" % again.GetName())
-    third = ui.CreateVolumeWeightPrim(
+    third = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecSphereWeight", [meshPrim], Usd.TimeCode.Default())
     _Check(third.GetName() == "SphereWeight2",
            "third sphere weight is named %s" % third.GetName())
@@ -137,7 +139,7 @@ def TestPrimCreation(ui):
     # -4..4 / -2..2 / -2..2, so the centre is the origin; shift the mesh
     # and check the placement follows.
     UsdGeom.Xformable(meshPrim).AddTranslateOp().Set(Gf.Vec3d(10.0, 5.0, 1.0))
-    moved = ui.CreateVolumeWeightPrim(
+    moved = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecSphereWeight", [meshPrim], Usd.TimeCode.Default())
     placement = tuple(moved.GetAttribute("avars:t%s" % axis).Get()
                       for axis in "xyz")
@@ -180,7 +182,7 @@ def TestPrimCreation(ui):
 
     # Rule: a selected RigExecJoint wins as the parent scope.
     joint = stage.GetPrimAtPath("/Asset/Rig/Joints/Shoulder")
-    onJoint = ui.CreateVolumeWeightPrim(
+    onJoint = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecSphereWeight", [joint, meshPrim],
         Usd.TimeCode.Default())
     _Check(onJoint.GetPath().GetParentPath() == joint.GetPath(),
@@ -188,7 +190,7 @@ def TestPrimCreation(ui):
     print("  selected joint used as parent: %s" % onJoint.GetPath())
 
     # Rule: a prim already inside a Weights scope reuses that scope.
-    inScope = ui.CreateVolumeWeightPrim(
+    inScope = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecPlaneWeight", [created["RigExecSphereWeight"]],
         Usd.TimeCode.Default())
     _Check(str(inScope.GetPath()).startswith("/Asset/Rig/Weights/"),
@@ -209,17 +211,17 @@ def TestPrimCreation(ui):
 
 def TestWeightTargetAuthoring(ui):
     stage, meshPrim = _MakeStage()
-    prim = ui.CreateVolumeWeightPrim(
+    prim = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecSphereWeight", [], Usd.TimeCode.Default())
 
     targets = prim.GetRelationship("rigExec:weightTarget").GetTargets()
     _Check(targets == [],
            "weightTarget bound with nothing selected: %s" % targets)
 
-    pointsPath = ui.FindPointsPropertyPath(meshPrim)
+    pointsPath = volumeWeightModel.FindPointsPropertyPath(meshPrim)
     _Check(pointsPath == Sdf.Path("/Asset/Geom/Body.points"),
            "FindPointsPropertyPath returned %s" % pointsPath)
-    _Check(ui.FindPointsPropertyPath(prim) is None,
+    _Check(volumeWeightModel.FindPointsPropertyPath(prim) is None,
            "FindPointsPropertyPath accepted a non point-based prim")
 
     prim.GetRelationship("rigExec:weightTarget").SetTargets([pointsPath])
@@ -230,7 +232,7 @@ def TestWeightTargetAuthoring(ui):
 
     # Two point-based prims selected is ambiguous, so nothing is bound.
     other = UsdGeom.Mesh.Define(stage, "/Asset/Geom/Head").GetPrim()
-    ambiguous = ui.CreateVolumeWeightPrim(
+    ambiguous = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecSphereWeight", [meshPrim, other],
         Usd.TimeCode.Default())
     targets = ambiguous.GetRelationship("rigExec:weightTarget").GetTargets()
@@ -241,7 +243,7 @@ def TestWeightTargetAuthoring(ui):
 
 def TestDefaultSplines(ui):
     stage, meshPrim = _MakeStage()
-    prim = ui.CreateVolumeWeightPrim(
+    prim = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecSphereWeight", [meshPrim], Usd.TimeCode.Default())
     attr = prim.GetAttribute("rigExec:falloffCurve")
     _Check(bool(attr), "no rigExec:falloffCurve attribute")
@@ -249,12 +251,12 @@ def TestDefaultSplines(ui):
     samples = (0.0, 0.25, 0.5, 0.75, 1.0)
     values = {}
 
-    for profile in ui.SPLINE_PROFILE_NAMES:
-        spline = ui.EnsureDefaultSpline(attr, profile, force=True)
+    for profile in volumeWeightModel.SPLINE_PROFILE_NAMES:
+        spline = volumeWeightModel.EnsureDefaultSpline(attr, profile, force=True)
         _Check(bool(spline), "%s authored no spline" % profile)
         _Check(attr.HasSpline(),
                "%s did not land on the attribute" % profile)
-        knots = ui.GetSplineKnotPoints(attr)
+        knots = volumeWeightModel.GetSplineKnotPoints(attr)
         _Check(len(knots) == 2,
                "%s authored %d knots, expected 2" % (profile, len(knots)))
         evaluated = [float(spline.Eval(x)) for x in samples]
@@ -309,7 +311,7 @@ def TestDefaultSplines(ui):
     for x, value in zip(samples, values["constant"]):
         _Check(_Close(value, 1.0),
                "constant(%s) = %s, expected 1.0" % (x, value))
-    constantKnots = ui.GetSplineKnotPoints(attr)
+    constantKnots = volumeWeightModel.GetSplineKnotPoints(attr)
     heldSpline = attr.GetSpline()
     for time in heldSpline.GetKnots():
         knot = heldSpline.GetKnot(time)
@@ -319,15 +321,15 @@ def TestDefaultSplines(ui):
 
     # EnsureDefaultSpline without force must not stomp an existing
     # curve.
-    ui.EnsureDefaultSpline(attr, "linear", force=True)
-    ui.EnsureDefaultSpline(attr, "constant", force=False)
+    volumeWeightModel.EnsureDefaultSpline(attr, "linear", force=True)
+    volumeWeightModel.EnsureDefaultSpline(attr, "constant", force=False)
     preserved = [round(float(attr.GetSpline().Eval(x)), 4) for x in samples]
     _Check(preserved == [0.0, 0.25, 0.5, 0.75, 1.0],
            "force=False overwrote the existing spline: %s" % preserved)
     print("  force=False preserves an authored spline: %s" % preserved)
 
     # And the authored scene description really is a spline.
-    ui.EnsureDefaultSpline(attr, "smooth", force=True)
+    volumeWeightModel.EnsureDefaultSpline(attr, "smooth", force=True)
     authored = stage.GetRootLayer().ExportToString()
     _Check("rigExec:falloffCurve.spline" in authored,
            "no spline in the exported layer:\n%s" % authored)
@@ -337,19 +339,19 @@ def TestDefaultSplines(ui):
 
 def TestKnotRoundTrip(ui):
     stage, meshPrim = _MakeStage()
-    prim = ui.CreateVolumeWeightPrim(
+    prim = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecSphereWeight", [meshPrim], Usd.TimeCode.Default())
     attr = prim.GetAttribute("rigExec:falloffCurve")
-    ui.EnsureDefaultSpline(attr, "linear", force=True)
+    volumeWeightModel.EnsureDefaultSpline(attr, "linear", force=True)
 
-    _Check(ui.GetSplineKnotPoints(attr) == [(0.0, 0.0), (1.0, 1.0)],
+    _Check(volumeWeightModel.GetSplineKnotPoints(attr) == [(0.0, 0.0), (1.0, 1.0)],
            "linear did not start at the diagonal: %s"
-           % ui.GetSplineKnotPoints(attr))
+           % volumeWeightModel.GetSplineKnotPoints(attr))
 
     # Insert.
-    x = ui.InsertSplineKnot(attr, 0.5, 0.9)
+    x = volumeWeightModel.InsertSplineKnot(attr, 0.5, 0.9)
     _Check(_Close(x, 0.5), "insert returned %s" % x)
-    knots = ui.GetSplineKnotPoints(attr)
+    knots = volumeWeightModel.GetSplineKnotPoints(attr)
     _Check(len(knots) == 3, "insert produced %d knots" % len(knots))
     _Check(_Close(knots[1][0], 0.5) and _Close(knots[1][1], 0.9),
            "inserted knot is %s" % (knots[1],))
@@ -358,20 +360,20 @@ def TestKnotRoundTrip(ui):
     print("  insert: %s" % (knots,))
 
     # Insert clamps into the unit square.
-    clamped = ui.InsertSplineKnot(attr, 1.7, -0.4)
+    clamped = volumeWeightModel.InsertSplineKnot(attr, 1.7, -0.4)
     _Check(_Close(clamped, 1.0),
            "insert past the right edge landed at %s" % clamped)
-    _Check(_Close(ui.GetSplineKnotPoints(attr)[-1][1], 0.0),
+    _Check(_Close(volumeWeightModel.GetSplineKnotPoints(attr)[-1][1], 0.0),
            "insert below the floor was not clamped: %s"
-           % (ui.GetSplineKnotPoints(attr)[-1],))
+           % (volumeWeightModel.GetSplineKnotPoints(attr)[-1],))
     # Put the endpoint back where linear had it.
-    ui.MoveSplineKnot(attr, 1.0, 1.0, 1.0)
+    volumeWeightModel.MoveSplineKnot(attr, 1.0, 1.0, 1.0)
     print("  insert clamps out-of-range coordinates into [0, 1]")
 
     # Move an interior knot.
-    moved = ui.MoveSplineKnot(attr, 0.5, 0.3, 0.2)
+    moved = volumeWeightModel.MoveSplineKnot(attr, 0.5, 0.3, 0.2)
     _Check(_Close(moved, 0.3), "move returned %s" % moved)
-    knots = ui.GetSplineKnotPoints(attr)
+    knots = volumeWeightModel.GetSplineKnotPoints(attr)
     _Check(_Close(knots[1][0], 0.3) and _Close(knots[1][1], 0.2),
            "moved knot is %s" % (knots[1],))
     _Check(_Close(attr.GetSpline().Eval(0.3), 0.2),
@@ -379,19 +381,19 @@ def TestKnotRoundTrip(ui):
     print("  move: %s" % (knots,))
 
     # Move clamps into the unit square.
-    ui.MoveSplineKnot(attr, 0.3, -2.0, 5.0)
-    knots = ui.GetSplineKnotPoints(attr)
+    volumeWeightModel.MoveSplineKnot(attr, 0.3, -2.0, 5.0)
+    knots = volumeWeightModel.GetSplineKnotPoints(attr)
     _Check(_Close(knots[0][0], 0.0) and _Close(knots[1][1], 1.0),
            "move did not clamp: %s" % (knots,))
-    ui.MoveSplineKnot(attr, knots[1][0], 0.4, 0.6)
+    volumeWeightModel.MoveSplineKnot(attr, knots[1][0], 0.4, 0.6)
     print("  move clamps out-of-range coordinates into [0, 1]")
 
     # The first and last knots keep their x.
-    knots = ui.GetSplineKnotPoints(attr)
+    knots = volumeWeightModel.GetSplineKnotPoints(attr)
     firstX, lastX = knots[0][0], knots[-1][0]
-    ui.MoveSplineKnot(attr, firstX, 0.42, 0.3)
-    ui.MoveSplineKnot(attr, lastX, 0.58, 0.7)
-    knots = ui.GetSplineKnotPoints(attr)
+    volumeWeightModel.MoveSplineKnot(attr, firstX, 0.42, 0.3)
+    volumeWeightModel.MoveSplineKnot(attr, lastX, 0.58, 0.7)
+    knots = volumeWeightModel.GetSplineKnotPoints(attr)
     _Check(_Close(knots[0][0], 0.0) and _Close(knots[-1][0], 1.0),
            "endpoint x moved off 0/1: %s" % (knots,))
     _Check(_Close(knots[0][1], 0.3) and _Close(knots[-1][1], 0.7),
@@ -399,75 +401,75 @@ def TestKnotRoundTrip(ui):
     print("  endpoints pinned in x, free in y: %s" % (knots,))
 
     # Moving a knot that does not exist is a no-op, not a crash.
-    _Check(ui.MoveSplineKnot(attr, 0.123456, 0.5, 0.5) is None,
+    _Check(volumeWeightModel.MoveSplineKnot(attr, 0.123456, 0.5, 0.5) is None,
            "move of a nonexistent knot did not return None")
 
     # Delete.
-    interiorX = ui.GetSplineKnotPoints(attr)[1][0]
-    _Check(ui.DeleteSplineKnot(attr, interiorX),
+    interiorX = volumeWeightModel.GetSplineKnotPoints(attr)[1][0]
+    _Check(volumeWeightModel.DeleteSplineKnot(attr, interiorX),
            "delete of the interior knot failed")
-    knots = ui.GetSplineKnotPoints(attr)
+    knots = volumeWeightModel.GetSplineKnotPoints(attr)
     _Check(len(knots) == 2, "delete left %d knots" % len(knots))
     print("  delete: %s" % (knots,))
 
     # And the floor: two knots is the minimum.
-    _Check(not ui.DeleteSplineKnot(attr, knots[0][0]),
+    _Check(not volumeWeightModel.DeleteSplineKnot(attr, knots[0][0]),
            "delete went below two knots")
-    _Check(len(ui.GetSplineKnotPoints(attr)) == 2,
+    _Check(len(volumeWeightModel.GetSplineKnotPoints(attr)) == 2,
            "the refused delete still removed a knot")
     print("  delete refused at the two-knot floor")
 
 
 def TestCombineInputs(ui):
     stage, meshPrim = _MakeStage()
-    sphere = ui.CreateVolumeWeightPrim(
+    sphere = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecSphereWeight", [meshPrim], Usd.TimeCode.Default())
-    plane = ui.CreateVolumeWeightPrim(
+    plane = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecPlaneWeight", [meshPrim], Usd.TimeCode.Default())
-    combine = ui.CreateVolumeWeightPrim(
+    combine = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecCombineWeight", [meshPrim], Usd.TimeCode.Default())
 
-    _Check(ui.GetInputWeightPaths(combine) == [],
+    _Check(volumeWeightModel.GetInputWeightPaths(combine) == [],
            "a new combine weight already has inputs")
 
-    added = ui.AddInputWeightPaths(
+    added = volumeWeightModel.AddInputWeightPaths(
         combine, [sphere.GetPath(), plane.GetPath()])
     _Check(added == 2, "added %d input weights, expected 2" % added)
-    paths = ui.GetInputWeightPaths(combine)
+    paths = volumeWeightModel.GetInputWeightPaths(combine)
     _Check(paths == [sphere.GetPath(), plane.GetPath()],
            "input weights are %s" % paths)
     print("  inputWeights: %s" % [str(p) for p in paths])
 
     # Duplicates and self-reference are refused.
-    added = ui.AddInputWeightPaths(
+    added = volumeWeightModel.AddInputWeightPaths(
         combine, [sphere.GetPath(), combine.GetPath()])
     _Check(added == 0, "duplicate/self add appended %d" % added)
-    _Check(ui.GetInputWeightPaths(combine) == paths,
+    _Check(volumeWeightModel.GetInputWeightPaths(combine) == paths,
            "duplicate/self add changed the list")
     print("  duplicate and self-reference adds refused")
 
-    removed = ui.RemoveInputWeightPaths(combine, [sphere.GetPath()])
+    removed = volumeWeightModel.RemoveInputWeightPaths(combine, [sphere.GetPath()])
     _Check(removed == 1, "removed %d, expected 1" % removed)
-    _Check(ui.GetInputWeightPaths(combine) == [plane.GetPath()],
-           "after removal: %s" % ui.GetInputWeightPaths(combine))
+    _Check(volumeWeightModel.GetInputWeightPaths(combine) == [plane.GetPath()],
+           "after removal: %s" % volumeWeightModel.GetInputWeightPaths(combine))
     print("  removal leaves: %s"
-          % [str(p) for p in ui.GetInputWeightPaths(combine)])
+          % [str(p) for p in volumeWeightModel.GetInputWeightPaths(combine)])
 
-    _Check(ui.IsWeightObjectPrim(sphere) and ui.IsWeightObjectPrim(combine),
+    _Check(volumeWeightModel.IsWeightObjectPrim(sphere) and volumeWeightModel.IsWeightObjectPrim(combine),
            "IsWeightObjectPrim rejected a weight object")
-    _Check(not ui.IsWeightObjectPrim(meshPrim),
+    _Check(not volumeWeightModel.IsWeightObjectPrim(meshPrim),
            "IsWeightObjectPrim accepted a mesh")
-    _Check(ui.IsVolumeWeightPrim(plane) and not
-           ui.IsVolumeWeightPrim(meshPrim),
+    _Check(volumeWeightModel.IsVolumeWeightPrim(plane) and not
+           volumeWeightModel.IsVolumeWeightPrim(meshPrim),
            "IsVolumeWeightPrim misclassified")
 
 
 def TestSnapAndEditTarget(ui):
     stage, meshPrim = _MakeStage()
-    sphere = ui.CreateVolumeWeightPrim(
+    sphere = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecSphereWeight", [], Usd.TimeCode.Default())
 
-    centre = ui.SnapWeightToPrim(sphere, meshPrim, Usd.TimeCode.Default())
+    centre = volumeWeightModel.SnapWeightToPrim(sphere, meshPrim, Usd.TimeCode.Default())
     _Check(centre is not None, "snap returned None")
     placement = tuple(sphere.GetAttribute("avars:t%s" % axis).Get()
                       for axis in "xyz")
@@ -475,9 +477,9 @@ def TestSnapAndEditTarget(ui):
            "snap put the weight at %s" % (placement,))
     print("  snap to /Asset/Geom/Body centre: %s" % (placement,))
 
-    combine = ui.CreateVolumeWeightPrim(
+    combine = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecCombineWeight", [], Usd.TimeCode.Default())
-    _Check(ui.SnapWeightToPrim(combine, meshPrim) is None,
+    _Check(volumeWeightModel.SnapWeightToPrim(combine, meshPrim) is None,
            "snap accepted a combine weight, which has no placement")
     print("  snap refuses RigExecCombineWeight")
 
@@ -485,9 +487,9 @@ def TestSnapAndEditTarget(ui):
     # everything must land in whatever layer the stage's edit target
     # names. Prove it by pointing the edit target at the session layer.
     stage.SetEditTarget(Usd.EditTarget(stage.GetSessionLayer()))
-    sessionWeight = ui.CreateVolumeWeightPrim(
+    sessionWeight = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecPlaneWeight", [meshPrim], Usd.TimeCode.Default())
-    ui.EnsureDefaultSpline(
+    volumeWeightModel.EnsureDefaultSpline(
         sessionWeight.GetAttribute("rigExec:falloffCurve"), "smooth",
         force=True)
 
@@ -504,7 +506,7 @@ def TestSnapAndEditTarget(ui):
 
 def TestSetAtTimeUniformGuard(ui):
     stage, meshPrim = _MakeStage()
-    prim = ui.CreateVolumeWeightPrim(
+    prim = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecPlaneWeight", [meshPrim], Usd.TimeCode.Default())
 
     # rigExec:planeAxis is a uniform token: authoring it at a numeric
@@ -513,7 +515,7 @@ def TestSetAtTimeUniformGuard(ui):
     axisAttr = prim.GetAttribute("rigExec:planeAxis")
     _Check(axisAttr.GetVariability() == Sdf.VariabilityUniform,
            "rigExec:planeAxis is not uniform")
-    ui.SetAtTime(axisAttr, "z", Usd.TimeCode(12.0))
+    volumeWeightModel.SetAtTime(axisAttr, "z", Usd.TimeCode(12.0))
     _Check(axisAttr.Get() == "z",
            "uniform token authored as %s" % axisAttr.Get())
     _Check(axisAttr.GetNumTimeSamples() == 0,
@@ -524,7 +526,7 @@ def TestSetAtTimeUniformGuard(ui):
 
     # A varying float at a numeric frame becomes a spline knot.
     strengthAttr = prim.GetAttribute("inputs:strength")
-    ui.SetAtTime(strengthAttr, 0.25, Usd.TimeCode(7.0))
+    volumeWeightModel.SetAtTime(strengthAttr, 0.25, Usd.TimeCode(7.0))
     _Check(strengthAttr.HasSpline(),
            "inputs:strength did not become a spline")
     _Check(_Close(strengthAttr.Get(Usd.TimeCode(7.0)), 0.25),
@@ -534,10 +536,10 @@ def TestSetAtTimeUniformGuard(ui):
           "strength@7 = %s" % strengthAttr.Get(Usd.TimeCode(7.0)))
 
     # And at the default time it is a plain default, not a knot.
-    other = ui.CreateVolumeWeightPrim(
+    other = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecSphereWeight", [meshPrim], Usd.TimeCode.Default())
     invertAttr = other.GetAttribute("inputs:invert")
-    ui.SetAtTime(invertAttr, 0.75, Usd.TimeCode.Default())
+    volumeWeightModel.SetAtTime(invertAttr, 0.75, Usd.TimeCode.Default())
     _Check(not invertAttr.HasSpline(),
            "default-time authoring created a spline")
     _Check(_Close(invertAttr.Get(), 0.75),
@@ -561,7 +563,7 @@ def TestAuthoringAtUsdviewsRealFrame(ui):
     """
     frame = Usd.TimeCode(0.0)
     stage, meshPrim = _MakeStage()
-    sphere = ui.CreateVolumeWeightPrim(
+    sphere = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecSphereWeight", [], frame)
 
     tx = sphere.GetAttribute("avars:tx")
@@ -573,13 +575,13 @@ def TestAuthoringAtUsdviewsRealFrame(ui):
     print("  creation at frame 0 writes plain defaults, not knots")
 
     # Now the artist scrubs, which is what AttributeValueWidget does.
-    ui.SetAtTime(tx, 99.0, frame)
+    volumeWeightModel.SetAtTime(tx, 99.0, frame)
     _Check(tx.HasSpline(), "the scrub did not produce a spline")
     _Check(_Close(tx.Get(frame), 99.0),
            "avars:tx after the scrub is %s" % tx.Get(frame))
 
     # ...and then presses Snap. It must actually move the volume.
-    centre = ui.SnapWeightToPrim(sphere, meshPrim, frame)
+    centre = volumeWeightModel.SnapWeightToPrim(sphere, meshPrim, frame)
     _Check(centre is not None, "snap returned None")
     resolved = tuple(sphere.GetAttribute("avars:t%s" % axis).Get(frame)
                      for axis in "xyz")
@@ -590,8 +592,8 @@ def TestAuthoringAtUsdviewsRealFrame(ui):
 
     # Same hazard on the falloff band.
     falloffMax = sphere.GetAttribute("inputs:falloffMax")
-    ui.SetAtTime(falloffMax, 42.0, frame)
-    ui.SeedFalloffForSize(sphere, 8.0, frame)
+    volumeWeightModel.SetAtTime(falloffMax, 42.0, frame)
+    volumeWeightModel.SeedFalloffForSize(sphere, 8.0, frame)
     _Check(_Close(falloffMax.Get(frame), 2.0),
            "reseeding the falloff at frame 0 resolved to %s, expected 2.0"
            % falloffMax.Get(frame))
@@ -600,9 +602,9 @@ def TestAuthoringAtUsdviewsRealFrame(ui):
 
     # SetVisibleAtTime leaves an untouched attribute as a plain default
     # rather than promoting it to a one-knot animation curve.
-    clean = ui.CreateVolumeWeightPrim(
+    clean = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecPlaneWeight", [], frame)
-    ui.SetVisibleAtTime(clean.GetAttribute("avars:ty"), 3.0, frame)
+    volumeWeightModel.SetVisibleAtTime(clean.GetAttribute("avars:ty"), 3.0, frame)
     _Check(not clean.GetAttribute("avars:ty").HasSpline(),
            "SetVisibleAtTime promoted a clean default to a spline")
     _Check(_Close(clean.GetAttribute("avars:ty").Get(frame), 3.0),
@@ -634,18 +636,18 @@ def TestScrubScale(ui):
     stage.DefinePrim("/Asset/Rig", "RigExecRoot")
     meshPrim = mesh.GetPrim()
 
-    bound = ui.CreateVolumeWeightPrim(
+    bound = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecSphereWeight", [meshPrim], frame)
 
-    target = ui.GetWeightTargetPrim(bound)
+    target = volumeWeightModel.GetWeightTargetPrim(bound)
     _Check(target is not None and target.GetPath() == meshPrim.GetPath(),
            "GetWeightTargetPrim returned %s" % target)
 
-    ownSize = ui.ComputeCentreAndSize(bound, frame)[1]
+    ownSize = volumeWeightModel.ComputeCentreAndSize(bound, frame)[1]
     _Check(ownSize > 0.0,
            "the weight prim produced a non-positive own size %s" % ownSize)
 
-    scale = ui.ComputeScrubScale(bound, frame)
+    scale = volumeWeightModel.ComputeScrubScale(bound, frame)
     _Check(_Close(scale, 80.0),
            "ComputeScrubScale gave %s, expected the target's 80.0" % scale)
     print("  scrub scale follows the weightTarget: %s (own bound %s)"
@@ -656,14 +658,14 @@ def TestScrubScale(ui):
     # An unbound weight must degrade gracefully to its own guide/fallback
     # size, not raise. The exact number depends on whether this process loaded
     # the build plugin's compute-extent callback or source-only resources.
-    unbound = ui.CreateVolumeWeightPrim(
+    unbound = volumeWeightModel.CreateVolumeWeightPrim(
         stage, "RigExecSphereWeight", [], frame)
-    _Check(ui.GetWeightTargetPrim(unbound) is None,
+    _Check(volumeWeightModel.GetWeightTargetPrim(unbound) is None,
            "an unbound weight reported a target prim")
-    unboundOwnSize = ui.ComputeCentreAndSize(unbound, frame)[1]
-    _Check(_Close(ui.ComputeScrubScale(unbound, frame), unboundOwnSize),
+    unboundOwnSize = volumeWeightModel.ComputeCentreAndSize(unbound, frame)[1]
+    _Check(_Close(volumeWeightModel.ComputeScrubScale(unbound, frame), unboundOwnSize),
            "unbound scrub scale is %s, own guide/fallback size is %s"
-           % (ui.ComputeScrubScale(unbound, frame), unboundOwnSize))
+           % (volumeWeightModel.ComputeScrubScale(unbound, frame), unboundOwnSize))
     print("  unbound weight falls back to its own size %s without raising"
           % unboundOwnSize)
 

@@ -6,9 +6,9 @@
 // THE PROGRAM -- a rig that quietly declined would otherwise compare the
 // dynamic path with itself and pass having proved nothing.
 // argv[1] = the examples directory, argv[2] = the ribbon probe layer.
-#include "rigExec/rigEvaluator.h"
-#include "rigExec/types.h"
-#include "rigExec/movers/moverRegistry.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/types.h"
+#include "rigExec/api/moverRegistry.h"
 
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/vt/value.h"
@@ -18,12 +18,15 @@
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
 
+#include "rigExecFrameRead.h"
+
 #include <cstdio>
 #include <memory>
 #include <string>
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -50,7 +53,6 @@ namespace {
 int
 TestBoundFrameOracleInputs()
 {
-    RigExecLoadComputations();
     const auto *handler = RigExecFindMoverHandler(TfToken("RigExecCurveMover"));
     CHECK_ORACLE(handler && handler->oracle);
     const SdfPath mover("/Rig/Guides"), owner("/Rig/Spline"),
@@ -389,8 +391,8 @@ RunParity(const std::string &where, const UsdStageRefPtr &stage,
                 std::printf("    %s\n", diagnostic.c_str());
             }
         }
-        const auto moved = pose.movedProperties.find(watch);
-        if (moved == pose.movedProperties.end()) {
+        const auto moved = ReadFrame(pose).movedProperties.find(watch);
+        if (moved == ReadFrame(pose).movedProperties.end()) {
             ++failures;
             std::printf("FAIL %s: nothing published on %s at %g\n",
                         where.c_str(), watch.GetText(), frame.GetValue());

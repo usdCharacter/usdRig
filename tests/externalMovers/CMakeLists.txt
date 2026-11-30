@@ -6,12 +6,14 @@ if(NOT TARGET rigExec::rigExec)
     find_package(rigExec CONFIG REQUIRED)
 endif()
 
-rigexec_add_mover(testExternalMover NO_INSTALL
-    PLUGIN_ROOT "${CMAKE_BINARY_DIR}/test-plugins"
-    DEFINITION kernel.h
-    TYPE rigExec::TestQuadraticDefinition
-    KERNEL kernel.cpp
-    USD_ADAPTER mover.cpp
-    FACTORY RigExecQuadraticUsdAdapter
+# A plugin mover: its USD adapter binds the mover and declares its inputs,
+# its op runs the kernel as a whole range member, and its binder turns the
+# mover's declared inputs into the op's.
+rigexec_add_op_plugin(testQuadraticOps NO_INSTALL BINDERS
+    PLUGIN_ROOT "${CMAKE_BINARY_DIR}/test-op-plugins"
+    SOURCES quadraticOps.cpp kernel.cpp
     SCHEMA schema.usda
-    SCHEMA_TYPE ExternalQuadraticMover)
+    SCHEMA_TYPE ExternalQuadraticMover
+    USD_ADAPTER mover.cpp
+    FACTORY RigExecQuadraticUsdAdapter)
+target_include_directories(testQuadraticOps PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

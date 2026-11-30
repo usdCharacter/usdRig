@@ -5,16 +5,18 @@
 // Held runs retain prior answers without executing clean reader bodies.
 //
 // argv[1] = path to the examples directory.
-#include "rigExec/inputReplay.h"
+#include "rigExec/internal/inputReplay.h"
 #include "rigExecFrameRecordCheck.h"
+#include "rigExecFrameRead.h"
 
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/bakedSchedule.h"
-#include "rigExec/bakedTrace.h"
-#include "rigExec/rigEvaluator.h"
-#include "rigExec/scalarReferenceAdapter.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/bakedSchedule.h"
+#include "rigExec/internal/bakedTrace.h"
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/scalarReferenceAdapter.h"
 
 #include "pxr/base/plug/registry.h"
+#include "pxr/base/tf/errorMark.h"
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/sdf/primSpec.h"
@@ -33,6 +35,7 @@
 #include <vector>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 PXR_NAMESPACE_USING_DIRECTIVE
 
 static int failures = 0;
@@ -97,18 +100,25 @@ Bindings(const RigExecBakedProgramImpl &B)
             }
         }
     };
-    const auto readerStep = [&B](RigExecBakedStepKind kind, size_t chain,
-                                 size_t index) {
+    const auto readerStep = [&B](bool derived, size_t chain, size_t index) {
+        std::vector<int> members;
         for (size_t s = 0; s < B.steps.size(); ++s) {
             const RigExecBakedStep &step = B.steps[s];
-            if (step.kind != kind || step.object < 0) {
+            // An op chain's head reads its member revisions' inputs.
+            if (!derived && step.kind == RigExecBakedStepKind::OpChainHead) {
+                RigExecBakedOpStepRevisions(B, step, &members);
+                if (std::find(members.begin(), members.end(),
+                              B.chainRevisionBegin[chain] + int(index)) !=
+                    members.end())
+                    return int(s);
                 continue;
             }
-            const auto [c, i] = kind == RigExecBakedStepKind::Derived
-                                    ? B.derivedIndex[size_t(step.object)]
-                                    : B.revisionIndex[size_t(step.object)];
-            if (size_t(c) == chain && size_t(i) == index) {
-                return int(s);
+            if (derived) {
+                const int d = RigExecBakedDerivedOf(B, step);
+                if (d >= 0 &&
+                    size_t(B.derivedIndex[size_t(d)].first) == chain &&
+                    size_t(B.derivedIndex[size_t(d)].second) == index)
+                    return int(s);
             }
         }
         return -1;
@@ -116,12 +126,12 @@ Bindings(const RigExecBakedProgramImpl &B)
     for (size_t c = 0; c < B.chains.size(); ++c) {
         for (size_t r = 0; r < B.chains[c].revisions.size(); ++r) {
             add(B.chains[c].revisions[r], B.chains[c].target, c, false,
-                readerStep(RigExecBakedStepKind::RevisionStatic, c, r));
+                readerStep(false, c, r));
         }
         for (size_t d = 0; d < B.chains[c].derived.size(); ++d) {
             const auto &derived = B.chains[c].derived[d];
             add(derived.revision, derived.target, c, true,
-                readerStep(RigExecBakedStepKind::Derived, c, d));
+                readerStep(true, c, d));
         }
     }
     return out;
@@ -315,9 +325,9 @@ SerialSchedule()
 VtVec3fArray
 Moved(const RigExecRigPose &pose, const SdfPath &target)
 {
-    const auto it = pose.movedProperties.find(target);
-    CHECK(it != pose.movedProperties.end());
-    if (it == pose.movedProperties.end() ||
+    const auto it = ReadFrame(pose).movedProperties.find(target);
+    CHECK(it != ReadFrame(pose).movedProperties.end());
+    if (it == ReadFrame(pose).movedProperties.end() ||
         !it->second.IsHolding<VtVec3fArray>()) {
         return VtVec3fArray();
     }
@@ -498,10 +508,13 @@ CheckSlabAssembleEdges(const std::string &where,
     int status = -1;
     for (size_t s = 0; s < B.steps.size(); ++s) {
         const RigExecBakedStep &step = B.steps[s];
-        if (step.kind == RigExecBakedStepKind::RevisionStatic &&
-            step.object == slabRevision) {
+        std::vector<int> members;
+        if (step.kind == RigExecBakedStepKind::OpChainHead)
+            RigExecBakedOpStepRevisions(B, step, &members);
+        if (std::find(members.begin(), members.end(), slabRevision) !=
+            members.end()) {
             assemble = int(s);
-        } else if (step.kind == RigExecBakedStepKind::ChainStatus &&
+        } else if (step.kind == RigExecBakedStepKind::OpChainTail &&
                    step.object == cageChain) {
             status = int(s);
         }
@@ -530,9 +543,6 @@ CheckSlabAssembleEdges(const std::string &where,
         return std::binary_search(step.preds.begin(), step.preds.end(),
                                   producer);
     };
-    for (const RigExecBakedSlotRange &range : step.reads) {
-        CHECK_AT(where, range.domain != RigExecBakedSlotDomain::Snapshots);
-    }
     for (size_t k = 0; k < binding.candidates.size(); ++k) {
         const RigExecBakedPointVersion &candidate = binding.candidates[k];
         CHECK_AT(where, candidate.chain == cageChain);
@@ -557,9 +567,15 @@ CheckSlabAssembleEdges(const std::string &where,
                 B.chains[size_t(c)].revisions[size_t(r)].moverPath.HasPrefix(
                     phasePrim));
         }
-        CHECK_AT(where, reads(RigExecBakedSlotDomain::RevisionDone, revision));
-        CHECK_AT(where, reads(RigExecBakedSlotDomain::ChainDirty, revision));
-        CHECK_AT(where, follows(B.revisionFuseStep[size_t(revision)]));
+        const auto &chain = B.chains[size_t(cageChain)];
+        // A chain's version is read through its groups.
+        std::vector<RigExecBakedSlotRange> groups;
+        for (size_t g = 0; g + 1 < chain.groupBounds.size(); ++g)
+            RigExecBakedDeclareGroupRead(B, int(cageChain),
+                                         size_t(candidate.version), g, &groups);
+        CHECK_AT(where, !groups.empty());
+        for (const RigExecBakedSlotRange &group : groups)
+            CHECK_AT(where, reads(group.domain, int(group.begin)));
     }
 }
 
@@ -935,27 +951,36 @@ TestPrecedingOwnChainFixture(const std::string &examples)
             }
             // The validator holds the assemble to that read: Echo's weight
             // field is not current-phase, so only the binding names
-            // version 2, and dropping its RevisionDone read is refused.
+            // version 2, and dropping its group reads is refused.
             RigExecBakedProgramImpl &B = const_cast<RigExecBakedProgramImpl &>(
                 rigExec::RigExecBakedProgramAccess::StepGraph(*program));
             CHECK_AT(where, own->step >= 0);
             if (own->step >= 0 && own->binding->candidates.size() == 1) {
                 RigExecBakedStep &assemble = B.steps[size_t(own->step)];
+                // Echo, a whole lattice member, heads an op chain of its own.
                 CHECK_AT(where,
-                         assemble.kind == RigExecBakedStepKind::RevisionStatic);
-                const auto &[chain, r] =
-                    B.revisionIndex[size_t(assemble.object)];
-                CHECK_AT(where, !B.chains[size_t(chain)]
-                                     .revisions[size_t(r)]
-                                     .weightCurrentPhase);
-                const RigExecBakedSlotRange done =
-                    RigExecBakedOne(RigExecBakedSlotDomain::RevisionDone,
-                                    B.chainRevisionBegin[own->readerChain] + 1);
+                         assemble.kind == RigExecBakedStepKind::OpChainHead);
+                for (const auto &revision :
+                     B.chains[own->readerChain].revisions)
+                    if (revision.moverPath == own->reader)
+                        CHECK_AT(where, !revision.weightCurrentPhase);
+                // An all-op chain's own version 2 is read group by group.
+                std::vector<RigExecBakedSlotRange> groups;
+                const auto &readerChain = B.chains[own->readerChain];
+                for (size_t g = 0; g + 1 < readerChain.groupBounds.size(); ++g)
+                    RigExecBakedDeclareGroupRead(B, int(own->readerChain), 2, g,
+                                                 &groups);
+                CHECK_AT(where, !groups.empty());
                 const std::vector<RigExecBakedSlotRange> reads = assemble.reads;
-                assemble.reads.erase(std::remove(assemble.reads.begin(),
-                                                 assemble.reads.end(), done),
-                                     assemble.reads.end());
-                CHECK_AT(where, assemble.reads.size() + 1 == reads.size());
+                assemble.reads.erase(
+                    std::remove_if(assemble.reads.begin(), assemble.reads.end(),
+                                   [&](const RigExecBakedSlotRange &read) {
+                                       return std::find(groups.begin(),
+                                                        groups.end(),
+                                                        read) != groups.end();
+                                   }),
+                    assemble.reads.end());
+                CHECK_AT(where, assemble.reads.size() < reads.size());
                 std::string error;
                 CHECK_AT(where, !RigExecBakedValidateStepGraph(B, &error));
                 const std::string expected = "binds point version 2 of chain " +
@@ -983,10 +1008,9 @@ TestPrecedingOwnChainFixture(const std::string &examples)
             if (!pose.valid) {
                 continue;
             }
-            // The one point chain, compared and published as the oracle's.
             CHECK_AT(where, pose.referenceAgreements == 1);
-            const auto cpu = pose.movedPropertiesCpu.find(box);
-            CHECK_AT(where, cpu != pose.movedPropertiesCpu.end() &&
+            const auto cpu = ReadFrame(pose).movedPropertiesCpu.find(box);
+            CHECK_AT(where, cpu != ReadFrame(pose).movedPropertiesCpu.end() &&
                                 cpu->second == VtValue(Moved(pose, box)));
             oracleAnswers[phase].push_back(Moved(pose, box));
         }
@@ -1028,58 +1052,46 @@ TestAChainWithoutABaseFallsThrough(const std::string &examples)
     const std::string line = "diag " + kSlabLattice.GetString() +
                              ": read phase 'final' for " + kCage.GetString() +
                              " resolved to nothing; read the authored base";
-    const std::string nativeFailure =
-        "MoverFailed " + kSlabLattice.GetString() +
-        ": execution rejected its inputs; revision passed through";
-    const std::string oracleOnly = "MoverFailed " + kSlabLattice.GetString() +
-                                   ": lattice cage/divisions mismatch";
+    // The authored base the miss falls to is blocked too: the lattice's
+    // cage holds no point per node, an error that stops the frame in both.
+    const std::string failure = kSlabLattice.GetString() + ": ";
     for (const double frame : {1001.0, 1002.0, 1003.0}) {
         const std::string where = "blocked cage at " + std::to_string(frame);
+        const bool blocked = frame == 1002.0;
+        if (blocked) {
+            for (RigExecRigEvaluator *evaluator :
+                 {baked.get(), reference.get()}) {
+                // The miss line and the failure both fit the head's count.
+                TfErrorMark mark;
+                const RigExecRigPose pose =
+                    evaluator->Evaluate(UsdTimeCode(frame));
+                CHECK_AT(where, mark.IsClean());
+                CHECK_AT(where, !pose.valid);
+                CHECK_AT(where, Mentions(pose.diagnostics, line));
+                CHECK_AT(where, std::any_of(pose.diagnostics.begin(),
+                                            pose.diagnostics.end(),
+                                            [&](const std::string &text) {
+                                                return text.rfind(failure, 0) ==
+                                                           0 &&
+                                                       text.find("cage") !=
+                                                           std::string::npos;
+                                            }));
+            }
+            continue;
+        }
         Tally tally;
         const RigExecRigPose pose =
             EvaluateCaptured(where, baked.get(), UsdTimeCode(frame), &tally);
         const RigExecRigPose walk = reference->Evaluate(UsdTimeCode(frame));
         CHECK_AT(where, walk.valid);
-        const bool blocked = frame == 1002.0;
-        CHECK_AT(where, Mentions(pose.diagnostics, line) == blocked);
-        CHECK_AT(where, Mentions(walk.diagnostics, line) == blocked);
+        CHECK_AT(where, !Mentions(pose.diagnostics, line));
+        CHECK_AT(where, !Mentions(walk.diagnostics, line));
         CHECK_AT(where, Moved(pose, kSlab) == Moved(walk, kSlab));
         CHECK_AT(where, pose.referenceMismatches == 0 &&
                             walk.referenceMismatches == 0);
-        CHECK_AT(where, Mentions(pose.diagnostics, nativeFailure) == blocked);
-        CHECK_AT(where, Mentions(walk.diagnostics, nativeFailure) == blocked);
-        CHECK_AT(where, !Mentions(pose.diagnostics, oracleOnly));
-        CHECK_AT(where, !Mentions(walk.diagnostics, oracleOnly));
-        CHECK_AT(where, baked->GetBakedProgram() != nullptr);
-        if (blocked && baked->GetBakedProgram()) {
-            auto &B = const_cast<RigExecBakedProgramImpl &>(
-                rigExec::RigExecBakedProgramAccess::StepGraph(
-                    *baked->GetBakedProgram()));
-            const auto chain = std::find_if(
-                B.chains.begin(), B.chains.end(),
-                [](const auto &item) { return item.target == kSlab; });
-            CHECK_AT(where, chain != B.chains.end());
-            CHECK_AT(where, chain != B.chains.end() && !chain->result.empty());
-            if (chain != B.chains.end() && !chain->result.empty()) {
-                const GfVec3f saved = chain->result[0];
-                chain->result[0] = GfVec3f(1234, 5678, 9012);
-                RigExecRigPose mismatch;
-                mismatch.diagnostics = pose.diagnostics;
-                const bool agreed = RigExecBakedRunScalarReference(
-                    &B, UsdTimeCode(frame), &mismatch);
-                chain->result[0] = saved;
-                CHECK_AT(where, !agreed && mismatch.referenceMismatches > 0);
-                CHECK_AT(where, Mentions(mismatch.diagnostics, nativeFailure));
-                CHECK_AT(where, Mentions(mismatch.diagnostics, oracleOnly));
-                CHECK_AT(where,
-                         Mentions(mismatch.diagnostics,
-                                  "cpu reference parity: value mismatch on " +
-                                      kSlab.GetString()));
-            }
-        }
         if (SerialSchedule()) {
             CHECK_AT(where, tally.read == 1);
-            CHECK_AT(where, tally.tails == (blocked ? 1u : 0u));
+            CHECK_AT(where, tally.tails == 0u);
         }
     }
 }
@@ -1333,19 +1345,18 @@ CheckFrameRecordSteps(const std::string &where,
     std::vector<int> commitLast(B.commits.size(), -1);
     for (size_t s = 0; s < B.steps.size(); ++s) {
         const RigExecBakedStep &step = B.steps[s];
-        switch (step.kind) {
-        case RigExecBakedStepKind::SolverCommit:
-        case RigExecBakedStepKind::Constraint:
-        case RigExecBakedStepKind::CommitDelta:
-        case RigExecBakedStepKind::PropagateChunk:
-        case RigExecBakedStepKind::CommitApply:
-            commitLast[size_t(step.object)] = int(s);
+        const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
+        switch (id.kind) {
+        case RigExecBakedOpOriginKind::SolverCommit:
+        case RigExecBakedOpOriginKind::Constraint:
+        case RigExecBakedOpOriginKind::CommitApply:
+            commitLast[size_t(id.object)] = int(s);
             break;
-        case RigExecBakedStepKind::FrameMatrix:
-            CHECK_AT(where, size_t(step.object) < stepOf.size());
-            if (size_t(step.object) < stepOf.size()) {
-                CHECK_AT(where, stepOf[size_t(step.object)] < 0);
-                stepOf[size_t(step.object)] = int(s);
+        case RigExecBakedOpOriginKind::FrameMatrix:
+            CHECK_AT(where, size_t(id.object) < stepOf.size());
+            if (size_t(id.object) < stepOf.size()) {
+                CHECK_AT(where, stepOf[size_t(id.object)] < 0);
+                stepOf[size_t(id.object)] = int(s);
             }
             break;
         default:
@@ -1392,10 +1403,13 @@ CheckFrameRecordSteps(const std::string &where,
     int fold = -1;
     for (size_t s = 0; s < B.steps.size(); ++s) {
         const RigExecBakedStep &step = B.steps[s];
-        if (step.kind == RigExecBakedStepKind::InfluenceFold &&
-            B.chains[size_t(B.revisionIndex[size_t(step.object)].first)]
-                    .revisions[size_t(
-                        B.revisionIndex[size_t(step.object)].second)]
+        // A matrix's fold is its MoverTransform op node.
+        const int id = step.kind == RigExecBakedStepKind::OpNode
+                           ? RigExecBakedRevisionOfOpStep(B, step)
+                           : -1;
+        if (id >= 0 &&
+            B.chains[size_t(B.revisionIndex[size_t(id)].first)]
+                    .revisions[size_t(B.revisionIndex[size_t(id)].second)]
                     .moverPath == reader) {
             fold = int(s);
         }
@@ -1419,7 +1433,7 @@ CheckFrameRecordSteps(const std::string &where,
 
 /// Which steps the last generation ran, held to the cone: exactly the
 /// FrameMatrix steps of the records whose constraint is in \p movers, and
-/// the InfluenceFold of \p folded, when named.
+/// the op node of \p folded's revision, when named.
 void
 CheckRecordStepsRan(const std::string &where,
                     const RigExecRigEvaluator &evaluator,
@@ -1433,15 +1447,19 @@ CheckRecordStepsRan(const std::string &where,
     const RigExecBakedProgramImpl &B =
         rigExec::RigExecBakedProgramAccess::StepGraph(*program);
     const auto moverOf = [&B](const RigExecBakedStep &step) {
-        const auto [c, r] = B.revisionIndex[size_t(step.object)];
+        const auto [c, r] =
+            B.revisionIndex[size_t(RigExecBakedRevisionOfOpStep(B, step))];
         return B.chains[size_t(c)].revisions[size_t(r)].moverPath;
     };
     size_t frameSteps = 0;
     bool foldRan = false;
     for (const RigExecBakedStep &step : B.steps) {
-        if (step.kind == RigExecBakedStepKind::FrameMatrix) {
+        if (RigExecBakedIdentityOf(B, step).kind ==
+            RigExecBakedOpOriginKind::FrameMatrix) {
             ++frameSteps;
-            const SdfPath &mover = B.frameRecords[size_t(step.object)].mover;
+            const SdfPath &mover =
+                B.frameRecords[size_t(RigExecBakedIdentityOf(B, step).object)]
+                    .mover;
             const bool expected =
                 std::find(movers.begin(), movers.end(), mover) != movers.end();
             CHECK_AT(
@@ -1449,8 +1467,8 @@ CheckRecordStepsRan(const std::string &where,
                 ((size_t(&step - B.steps.data()) < B.opExecution.ran.size() &&
                   B.opExecution.ran[size_t(&step - B.steps.data())])) ==
                     expected);
-        } else if (*folded &&
-                   step.kind == RigExecBakedStepKind::InfluenceFold &&
+        } else if (*folded && step.kind == RigExecBakedStepKind::OpNode &&
+                   RigExecBakedRevisionOfOpStep(B, step) >= 0 &&
                    moverOf(step) == RecordReader(folded)) {
             foldRan =
                 (size_t(&step - B.steps.data()) < B.opExecution.ran.size() &&
@@ -1699,8 +1717,9 @@ TestTheFoldReadsItsRecords(const std::string &examples)
     CHECK_AT(where, error.find("without declaring it") != std::string::npos);
     int reboundStep = -1;
     for (size_t s = 0; s < B.steps.size(); ++s)
-        if (B.steps[s].kind == RigExecBakedStepKind::FrameMatrix &&
-            B.steps[s].object == 2)
+        if (RigExecBakedIdentityOf(B, B.steps[s]).kind ==
+                RigExecBakedOpOriginKind::FrameMatrix &&
+            RigExecBakedIdentityOf(B, B.steps[s]).object == 2)
             reboundStep = int(s);
     CHECK_AT(where, reboundStep >= 0);
     if (reboundStep < 0) {
@@ -1720,6 +1739,20 @@ TestTheFoldReadsItsRecords(const std::string &examples)
             ++replaced;
         }
     CHECK_AT(where, replaced == 1);
+    // The record's op node reads its version through a lookup.
+    eval::OpLookup *frameLookup = nullptr;
+    if (B.opProgram) {
+        auto &layout = const_cast<eval::OpStepLayout &>(B.opProgram->layout);
+        for (const auto &input : layout.hostInputs)
+            if (input.node == uint32_t(declared.object) &&
+                input.source == eval::OpHostSource::Lookup &&
+                layout.lookups[input.object].source ==
+                    uint8_t(eval::OpLookupSource::PoseVersion))
+                frameLookup = &layout.lookups[input.object];
+    }
+    CHECK_AT(where, frameLookup && frameLookup->object == bound);
+    if (frameLookup)
+        frameLookup->object = reboundVersion;
     size_t producers = 0;
     std::vector<std::pair<int, std::vector<int>>> originalSuccessors;
     struct SavedClusterEdges {
@@ -1804,6 +1837,8 @@ TestTheFoldReadsItsRecords(const std::string &examples)
     }
 
     B.frameRecords[2].version = bound;
+    if (frameLookup)
+        frameLookup->object = bound;
     declared.reads = originalReads;
     declared.preds = originalPreds;
     for (const auto &saved : originalClusterEdges) {
@@ -1944,8 +1979,9 @@ TestAPhasedRigSkipsOnRepeat(const std::string &examples)
             SdfPath("/ReadPhaseAsset/Rig/Joints").AppendChild(TfToken(joint));
         for (size_t s = 0; s < B.steps.size(); ++s) {
             const RigExecBakedStep &step = B.steps[s];
-            if (step.kind == RigExecBakedStepKind::ProviderMatrix &&
-                B.paths[size_t(step.object)] == path) {
+            const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
+            if (id.kind == RigExecBakedOpOriginKind::ProviderMatrix &&
+                B.paths[size_t(id.object)] == path) {
                 out.push_back(int(s));
             }
         }
@@ -1970,8 +2006,8 @@ TestAPhasedRigSkipsOnRepeat(const std::string &examples)
             count +=
                 (size_t(&step - B.steps.data()) < B.opExecution.ran.size() &&
                  B.opExecution.ran[size_t(&step - B.steps.data())]) &&
-                        std::string(RigExecBakedStepDomainName(step.kind)) ==
-                            "pose"
+                        std::string(RigExecBakedStepDomainName(
+                            RigExecBakedOriginKindOf(step.kind))) == "pose"
                     ? 1
                     : 0;
         }
@@ -2049,11 +2085,12 @@ TestSolverCheckpointSteps(const std::string &examples)
     int recordStep = -1;
     int commitStep = -1;
     for (size_t s = 0; s < B.steps.size(); ++s) {
-        const RigExecBakedStep &step = B.steps[s];
-        if (step.kind == RigExecBakedStepKind::FrameMatrix &&
-            B.frameRecords[size_t(step.object)].mover == legFk) {
+        const RigExecBakedStepIdentity id =
+            RigExecBakedIdentityOf(B, B.steps[s]);
+        if (id.kind == RigExecBakedOpOriginKind::FrameMatrix &&
+            B.frameRecords[size_t(id.object)].mover == legFk) {
             recordStep = int(s);
-            const auto &record = B.frameRecords[size_t(step.object)];
+            const auto &record = B.frameRecords[size_t(id.object)];
             CHECK_AT(where,
                      B.paths[size_t(record.slot)] ==
                          SdfPath("/CheckpointAsset/Rig/Joints/Hip/Knee"));
@@ -2078,14 +2115,16 @@ TestSolverCheckpointSteps(const std::string &examples)
     if (recordStep < 0) {
         return;
     }
-    const int commit =
-        B.frameRecords[size_t(B.steps[size_t(recordStep)].object)].commit;
+    const RigExecBakedStepIdentity record =
+        RigExecBakedIdentityOf(B, B.steps[size_t(recordStep)]);
+    const int commit = B.frameRecords[size_t(record.object)].commit;
     CHECK_AT(where, B.commits[size_t(commit)].solverOutput);
     for (size_t s = 0; s < B.steps.size(); ++s) {
         const RigExecBakedStep &step = B.steps[s];
-        if (step.object == commit &&
-            (step.kind == RigExecBakedStepKind::SolverCommit ||
-             step.kind == RigExecBakedStepKind::CommitApply)) {
+        const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
+        if (id.object == commit &&
+            (id.kind == RigExecBakedOpOriginKind::SolverCommit ||
+             id.kind == RigExecBakedOpOriginKind::CommitApply)) {
             commitStep = int(s);
         }
     }

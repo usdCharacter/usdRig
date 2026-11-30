@@ -27,6 +27,30 @@ jobs:
       - name: Scan parallel-lane sources
         run: python3 tools/check_hidden_locks.py
 
+  internal-includes:
+    name: no new rigExec internal includes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout usdRig
+        uses: actions/checkout@v4
+
+      - name: Scan includes of rigExec/internal
+        run: python3 tools/check_internal_includes.py
+
+  test-links:
+    name: tests link what they include
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout usdRig
+        uses: actions/checkout@v4
+
+      - name: Check FlatBuffers include paths and rigExecMathGf links
+        run: |
+          python3 tools/check_test_links.py --self-test
+          python3 tools/check_test_links.py
+
   allocations:
     name: no new bare new
     runs-on: ubuntu-24.04
@@ -38,14 +62,26 @@ jobs:
       - name: Scan owned sources for bare allocation
         run: python3 tools/check_allocations.py
 
+  pxr-libraries:
+    name: no dropped OpenUSD libraries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout usdRig
+        uses: actions/checkout@v4
+
+      - name: Scan links, includes and imports
+        run: |
+          python3 tools/check_pxr_libraries.py --self-test
+          python3 tools/check_pxr_libraries.py
+
   # --------------------------------------------------------------------------
   # Offline audit of the checkout's legal layer: the manifest must partition
   # the tracked tree exactly once, every legal text it names must exist and be
-  # current, the install map must match CMake's legal install entries, and both
-  # shipped tutorial archives must carry their mapped members. Stdlib-only and
-  # offline (git ls-files plus the checked-in archives), so it needs no OpenUSD
-  # prefix and no build tree. Add-on-bound sources are notes until an
-  # --addon-root is supplied; a tree with no git reports the partition as
+  # current, the install map must match CMake's legal install entries, and the
+  # shipped tutorial archive must carry its mapped members. Stdlib-only and
+  # offline (git ls-files plus the checked-in archive), so it needs no OpenUSD
+  # prefix and no build tree; a tree with no git reports the partition as
   # unverifiable rather than passing.
   # --------------------------------------------------------------------------
   licenses:
@@ -63,7 +99,7 @@ jobs:
     name: runtime compiles without OpenUSD
     runs-on: ubuntu-24.04
     needs: build-release
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: Checkout usdRig
         uses: actions/checkout@v4
@@ -96,7 +132,7 @@ jobs:
           mkdir -p build-c runtime-probe-c/headers
           cp build/runtimeSources.txt build/runtimeIncludes.txt \
              build/evalCoreSources.txt build/evalCoreIncludes.txt \
-             build/exactFpFlags.txt build-c/
+             build/opCoreSources.txt build/exactFpFlags.txt build-c/
           printf '%s\n' '#ifndef RIGEXEC_MANIFEST_C_PROBE_H' \
             '#define RIGEXEC_MANIFEST_C_PROBE_H 4271' '#endif' \
             > runtime-probe-c/headers/rigExecManifestCProbe.h
@@ -130,7 +166,7 @@ jobs:
           mkdir -p runtime-build-alt
           mv build/runtimeSources.txt build/runtimeIncludes.txt \
              build/evalCoreSources.txt build/evalCoreIncludes.txt \
-             build/exactFpFlags.txt runtime-build-alt/
+             build/opCoreSources.txt build/exactFpFlags.txt runtime-build-alt/
           bin/check_runtime_usd_free.sh runtime-build-alt
 
   # --------------------------------------------------------------------------
@@ -140,6 +176,50 @@ jobs:
   # invocation changes so two prefixes from the same commit with different
   # options never alias.
   # --------------------------------------------------------------------------
+  engine-no-usd:
+    name: engine builds without OpenUSD
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout usdRig
+        uses: actions/checkout@v4
+
+      - name: Install a compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends g++ ninja-build
+
+      # No OpenUSD prefix and no OpenGL: configure must succeed without them.
+      - name: Configure with RIGEXEC_WITH_USD=OFF
+        run: |
+          cmake -S . -B build-engine -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DRIGEXEC_WITH_USD=OFF -DUSD_INSTALL_DIR="${RUNNER_TEMP}/no-usd"
+
+      - name: Build
+        run: cmake --build build-engine
+
+      - name: Every registered C++ test is usd-free
+        run: |
+          ctest --test-dir build-engine -N -L usd-free | tail -1 > usd-free.txt
+          ctest --test-dir build-engine -N -L 'rigExec' | tail -1 > labelled.txt
+          cat usd-free.txt labelled.txt
+          cmp usd-free.txt labelled.txt
+
+      - name: Run the usd-free tests
+        run: ctest --test-dir build-engine -L usd-free --output-on-failure -j 4
+
+      - name: Install and consume the engine-only package
+        run: |
+          cmake --install build-engine --prefix "${RUNNER_TEMP}/engine-install"
+          if grep -l 'pxr' "${RUNNER_TEMP}/engine-install/lib/cmake/rigExec/rigExecTargets"*.cmake; then
+            echo "the engine-only export names an OpenUSD target"; exit 1
+          fi
+          cmake -S tests/installedEngine -B build-consumer -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${RUNNER_TEMP}/engine-install"
+          cmake --build build-consumer
+          ctest --test-dir build-consumer --output-on-failure
+
   openusd:
     name: OpenUSD v26.08
     runs-on: ubuntu-24.04
@@ -214,7 +294,7 @@ jobs:
           for lib in \
             libusd_usd.so libusd_tf.so libusd_sdf.so libusd_gf.so \
             libusd_arch.so libusd_vt.so libusd_plug.so libusd_work.so \
-            libusd_usdGeom.so libusd_usdSkel.so libusd_usdUtils.so \
+            libusd_usdGeom.so libusd_usdUtils.so \
             libusd_usdImaging.so libusd_hd.so \
             libusd_exec.so libusd_execUsd.so libusd_ef.so \
             libusd_vdf.so libusd_esf.so libusd_esfUsd.so
@@ -431,7 +511,7 @@ jobs:
         run: |
           export USD="${GITHUB_WORKSPACE}/usd-install"
           source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecMoverPlugins"
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           "${GITHUB_WORKSPACE}/build/rigExecPose" \
             "${GITHUB_WORKSPACE}/examples/rigexec_flat.usda" \
             --frames 0,50,100 --joints
@@ -448,13 +528,20 @@ jobs:
 
   # --------------------------------------------------------------------------
   # Full configured CTest suite, including cone verification and example
-  # parity. Name and label filters are reserved for local focused runs.
+  # parity, in three shards: shard k runs tests k, k+3, k+6, ... in
+  # registration order (ctest -I), so together they run every test once, plus
+  # the FIXTURES_SETUP tests a shard's tests require. Name and label filters
+  # are reserved for local focused runs.
   # --------------------------------------------------------------------------
-  ctest-cpp:
-    name: ctest (full suite)
+  ctest-cpp-shard:
+    name: ctest (full suite, shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
     needs: build-release
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - name: Checkout usdRig
         uses: actions/checkout@v4
@@ -484,23 +571,84 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libgl1-mesa-dev xorg-dev
 
-      - name: Run full CTest suite
+      - name: Run CTest shard
         run: |
           export USD="${GITHUB_WORKSPACE}/usd-install"
           source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecMoverPlugins"
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           ctest --test-dir build \
+            -I ${{ matrix.shard }},,3 \
             -j"$(nproc)" \
             --output-on-failure --no-tests=error
+
+      # Re-records this shard's exec-row goldens from the production evaluator
+      # into build/execRows, the set a deliberate row change checks in for
+      # this configuration (tests/fixtures/README.md).
+      - name: Record exec-row goldens
+        if: ${{ !cancelled() }}
+        run: |
+          export USD="${GITHUB_WORKSPACE}/usd-install"
+          source bin/_env.sh
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
+          touch build/execRows.stamp
+          RIGEXEC_RECORD_EXEC_ROWS=1 ctest --test-dir build \
+            -I ${{ matrix.shard }},,3 -R '^testRigExecExecGoldens_' \
+            -j"$(nproc)" --output-on-failure
+          mkdir -p build/execRows
+          find tests/fixtures/execRows -name '*.golden' \
+            -newer build/execRows.stamp -exec cp {} build/execRows/ \;
+
+      - name: Upload exec cross-check rows
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: exec-rows-linux-shard${{ matrix.shard }}
+          path: build/execRows/
+          retention-days: 5
 
       - name: Upload CTest logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ctest-linux
+          name: ctest-linux-shard${{ matrix.shard }}
           path: |
             build/Testing/Temporary/
             build/verify-binary/*.log
+
+  # The shards' verdict under the suite's single check name, and their exec
+  # cross-check rows merged into the one exec-rows-linux artifact.
+  ctest-cpp:
+    name: ctest (full suite)
+    runs-on: ubuntu-24.04
+    needs: [build-release, ctest-cpp-shard]
+    if: ${{ !cancelled() && needs.build-release.result == 'success' }}
+    timeout-minutes: 10
+    steps:
+      - name: Download exec cross-check rows
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: exec-rows-linux-shard*
+          path: execRows
+          merge-multiple: true
+
+      - name: Exec cross-check rows configuration
+        run: |
+          mkdir -p execRows
+          find execRows -name '*.golden' | wc -l
+          cat /dev/null execRows/*.golden 2>/dev/null |
+            grep -o 'reference=[^ ]*' | sort -u || true
+
+      - name: Upload exec cross-check rows
+        uses: actions/upload-artifact@v4
+        with:
+          name: exec-rows-linux
+          path: execRows/
+          if-no-files-found: warn
+
+      - name: CTest shards passed
+        if: always()
+        run: test "${{ needs.ctest-cpp-shard.result }}" = success
 
   # --------------------------------------------------------------------------
   # The usdNoodles scenario suite (plugin/usdNoodles/testenv) plus the four
@@ -606,7 +754,7 @@ jobs:
           export USD="${GITHUB_WORKSPACE}/usd-install"
           export VENV="${GITHUB_WORKSPACE}/noodles-venv"
           source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecMoverPlugins"
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           ctest --test-dir build -R '^testUsdNoodles$' \
             --output-on-failure --no-tests=error
 
@@ -619,7 +767,7 @@ jobs:
           export USD="${GITHUB_WORKSPACE}/usd-install"
           export VENV="${GITHUB_WORKSPACE}/noodles-venv"
           source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecMoverPlugins"
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           export LIBGL_ALWAYS_SOFTWARE=1
           status=0
           for driver in rename values icons touch; do
@@ -737,7 +885,7 @@ jobs:
           export USD="${GITHUB_WORKSPACE}/usd-install"
           export VENV="${GITHUB_WORKSPACE}/assistant-venv"
           source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecMoverPlugins"
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           export LIBGL_ALWAYS_SOFTWARE=1
           log=assistant-driver.log
           rc=0
@@ -808,11 +956,11 @@ jobs:
           P="${GITHUB_WORKSPACE}/usdrig-install"
           for f in \
             "$P/lib/librigExec.so" \
+            "$P/lib/librigExecOpCore.so" \
             "$P/lib/librigExecScene.so" \
             "$P/lib/librigExecOracle.so" \
             "$P/lib/librigExecImaging.so" \
             "$P/lib/python/usdRigViewMenu.py" \
-            "$P/lib/librigExecStandalone.so" \
             "$P/lib/librigExecAuthoring.so" \
             "$P/lib/usd/rigExecSchema/resources/plugInfo.json" \
             "$P/lib/usd/rigExecSchema/resources/generatedSchema.usda" \
@@ -824,12 +972,13 @@ jobs:
             "$P/share/rigExec/runtimeIncludes.txt" \
             "$P/share/rigExec/evalCoreSources.txt" \
             "$P/share/rigExec/evalCoreIncludes.txt" \
-            "$P/include/rigExec/rigEvaluator.h"
+            "$P/share/rigExec/opCoreSources.txt" \
+            "$P/include/rigExec/api/rigEvaluator.h"
           do
             test -e "$f" || { echo "missing: $f"; exit 1; }
           done
-          test -e "$P/lib/librigExecMath.a" || test -e "$P/lib/librigExecMath.so" \
-            || { echo "missing: $P/lib/librigExecMath.{a,so}"; exit 1; }
+          test -e "$P/lib/librigExecMathGf.a" || test -e "$P/lib/librigExecMathGf.so" \
+            || { echo "missing: $P/lib/librigExecMathGf.{a,so}"; exit 1; }
 
       - name: Install into a DESTDIR staging tree
         run: |
@@ -841,7 +990,7 @@ jobs:
             runtimeIncludes.txt \
             evalCoreSources.txt \
             evalCoreIncludes.txt \
-            runtime-generated/moverCatalog.cpp
+            opCoreSources.txt
           do
             test -e "$S/$f" || { echo "missing from staging tree: $S/$f"; exit 1; }
           done
@@ -852,9 +1001,8 @@ jobs:
 
       # RIGEXEC_INSTALL_CMAKEDIR and RIGEXEC_INSTALL_DATADIR move the package
       # file and the manifest set together. Install a second prefix with both
-      # spelled differently: the consumer's SConstruct must reach the manifests
-      # through the package file wherever it sits, not through the default
-      # lib/cmake/rigExec location.
+      # spelled differently and require the package file and every manifest
+      # where the configured directories put them.
       - name: Install with a non-default package and data layout
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -870,21 +1018,13 @@ jobs:
                    "sdk data/runtimeIncludes.txt" \
                    "sdk data/evalCoreSources.txt" \
                    "sdk data/evalCoreIncludes.txt" \
-                   "sdk data/runtime-generated/moverCatalog.cpp"
+                   "sdk data/opCoreSources.txt"
           do
             test -f "$A/$f" || { echo "missing from the alt layout: $A/$f"; exit 1; }
           done
           test ! -e "$A/lib/cmake/rigExec/rigExecConfig.cmake" \
             || { echo "the configured cmake directory was ignored"; exit 1; }
           python3 tools/check_licenses.py --install "$A"
-          tar -C "$A" -cf usdrig-sdk-alt.tar "cmake/rigExec-alt" "sdk data"
-
-      - name: Upload the non-default-layout SDK data
-        uses: actions/upload-artifact@v4
-        with:
-          name: usdrig-sdk-alt.tar
-          path: usdrig-sdk-alt.tar
-          retention-days: 5
 
       - name: Validate installed plugInfo.json files (python3)
         run: |
@@ -976,9 +1116,9 @@ jobs:
           /tmp/cm326/bin/ctest --test-dir build-326 -R 'testRigExec(InstallStaging|ExactFpFragment)' --output-on-failure
       # The relocated-consumer job rebuilds from these installed files alone:
       # the share/rigExec manifests with their runtime-generated payload, the
-      # exact-FP flags fragment the SConstruct reads, and the package file that
-      # names the data directory. No build tree, no generated objects, no
-      # producer path travels with them.
+      # exact-FP flags fragment, and the package file that names the data
+      # directory. No build tree, no generated objects, no producer path travels
+      # with them.
       - name: Pack installed SDK data for the relocated consumer
         run: |
           tar -C "${GITHUB_WORKSPACE}/usdrig-install" -cf usdrig-sdk-data.tar \
@@ -998,23 +1138,14 @@ jobs:
   # install-check above. It checks out the same commit under a different
   # directory name, asserts the producer's checkout, build and prefix paths
   # hold nothing here, and downloads no build artifact. The USD-free shell
-  # check runs against the relocated manifest directory, and against a copy
-  # whose manifest adds a .cxx unit; then the actual tutorial archive builds
-  # both Godot template configurations in one output tree against the
-  # relocated SDK, and the in-place SCons path is enumerated against a
-  # configured build with no SDK. The SCons manifest contract is checked at
-  # parse level: an incomplete manifest set is refused instead of completed
-  # from a build tree, a non-default data directory comes from the SDK's own
-  # package file, and so does a non-default package-file location, which the
-  # install writes under the configured cmake directory, and a .cxx unit in a
-  # manifest reaches the object list. Every
-  # object-path assertion reads actual SCons outputs; nothing here reimplements
-  # the SConstruct mapping.
+  # check runs against the relocated manifest directory, against copies whose
+  # manifests add .cxx and .c units, and against copies carrying a
+  # producer-absolute entry, which it must refuse.
   # --------------------------------------------------------------------------
   relocated-consumer:
     name: relocated SDK consumer (clean checkout)
     runs-on: ubuntu-24.04
-    needs: [install-check, openusd]
+    needs: install-check
     timeout-minutes: 120
     steps:
       - name: Checkout usdRig under a different directory name
@@ -1025,38 +1156,17 @@ jobs:
       - name: Install consumer tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends g++ ninja-build libgl1-mesa-dev xorg-dev
-          python3 -m pip install --break-system-packages scons
+          sudo apt-get install -y --no-install-recommends g++
 
       - name: Download installed SDK data only
         uses: actions/download-artifact@v4
         with:
           name: usdrig-sdk-data.tar
 
-      # The same install with RIGEXEC_INSTALL_CMAKEDIR and RIGEXEC_INSTALL_DATADIR
-      # spelled differently: the package file is not under lib/cmake/rigExec here.
-      - name: Download the non-default-layout SDK data
-        uses: actions/download-artifact@v4
-        with:
-          name: usdrig-sdk-alt.tar
-
-      # Third-party dependency for the in-place configure leg below, the same
-      # prefix every other job uses -- not a usdRig build artifact.
-      - name: Download OpenUSD prefix (in-place configure only)
-        uses: actions/download-artifact@v4
-        with:
-          name: usd-install.tar
-
-      - name: Extract SDK data and OpenUSD prefix
+      - name: Extract SDK data
         run: |
-          mkdir -p sdk-relocated sdk-alt usd-install
+          mkdir -p sdk-relocated
           tar -C sdk-relocated -xf usdrig-sdk-data.tar
-          tar -C sdk-alt -xf usdrig-sdk-alt.tar
-          tar -C usd-install -xf usd-install.tar
-          test -f sdk-alt/cmake/rigExec-alt/rigExecConfig.cmake \
-            || { echo "the alt layout has no package file where it was installed"; exit 1; }
-          test ! -e sdk-alt/lib/cmake/rigExec \
-            || { echo "the alt layout still carries the default package directory"; exit 1; }
 
       - name: Assert a clean room with no producer path
         run: |
@@ -1077,6 +1187,7 @@ jobs:
             sdk-relocated/share/rigExec/evalCoreSources.txt \
             sdk-relocated/share/rigExec/runtimeIncludes.txt \
             sdk-relocated/share/rigExec/evalCoreIncludes.txt \
+            sdk-relocated/share/rigExec/opCoreSources.txt \
             sdk-relocated/share/rigExec/exactFpFlags.txt \
             sdk-relocated/lib/cmake/rigExec/rigexec_flags.cmake \
             sdk-relocated/lib/cmake/rigExec/rigExecConfig.cmake
@@ -1084,9 +1195,9 @@ jobs:
             test -f "$f" || { echo "SDK transfer is missing $f"; exit 1; }
           done
 
-      # The SConstruct resolves the SDK's data directory out of the installed
-      # package file, the same spelling CMake's packaging writes. Read it the
-      # way the consumer does and require all five files there.
+      # A consumer resolves the SDK's data directory out of the installed
+      # package file, the same spelling CMake's packaging writes. Read it that
+      # way and require all six files there.
       - name: Resolve the data directory the installed SDK declares
         run: |
           python3 - "$GITHUB_WORKSPACE/sdk-relocated" <<'PY'
@@ -1101,7 +1212,7 @@ jobs:
           print("rigExec_DATA_DIR -> " + resolved)
           missing = [name for name in ("runtimeSources.txt", "evalCoreSources.txt",
                                        "runtimeIncludes.txt", "evalCoreIncludes.txt",
-                                       "exactFpFlags.txt")
+                                       "opCoreSources.txt", "exactFpFlags.txt")
                      if not os.path.isfile(os.path.join(resolved, name))]
           if missing:
               sys.exit("the declared data directory holds no " + ", ".join(missing))
@@ -1113,8 +1224,8 @@ jobs:
             --sdk "$GITHUB_WORKSPACE/sdk-relocated/share/rigExec" --list-objects \
             | tee "$GITHUB_WORKSPACE/sdk-objects.txt"
 
-      # The exporter keeps every compiled translation-unit final suffix (CMake,
-      # this check and the SConstruct share one case-sensitive list), so an
+      # The exporter keeps every compiled translation-unit final suffix (CMake
+      # and this check share one case-sensitive list), so an
       # installed manifest may name .cxx units: a multi-dot mesh.scalar.cxx and
       # a mesh.cpp / mesh.cxx pair in one directory. Each must resolve under the
       # manifest directory, compile, and add exactly one distinct object.
@@ -1251,462 +1362,12 @@ jobs:
           grep -F "installed entries are relative" bad-sdk-pch.log >/dev/null \
             || { echo "the failure did not state the relative-path rule"; exit 1; }
 
-      - name: Unpack the tutorial archive and fetch pinned godot-cpp
-        run: |
-          python3 -m zipfile -e consumer-src/docs/examples/godot_rolling_ball.zip tutorial-sdk
-          python3 -m zipfile -e consumer-src/docs/examples/godot_rolling_ball.zip tutorial-inplace
-          pin="$(grep -o 'godot-cpp checkout [0-9a-f]\{40\}' \
-            consumer-src/docs/concepts/tutorial-godot-baked-rig.md | head -n 1 | awk '{print $3}')"
-          test -n "$pin" || { echo "the tutorial names no pinned godot-cpp revision"; exit 1; }
-          echo "godot-cpp pin from the tutorial: $pin"
-          git clone https://github.com/godotengine/godot-cpp.git \
-            tutorial-sdk/godot_rigExec/thirdparty/godot-cpp
-          git -C tutorial-sdk/godot_rigExec/thirdparty/godot-cpp checkout "$pin"
-          git -C tutorial-sdk/godot_rigExec/thirdparty/godot-cpp submodule update --init --recursive
-          mkdir -p tutorial-inplace/godot_rigExec/thirdparty
-          cp -r tutorial-sdk/godot_rigExec/thirdparty/godot-cpp \
-            tutorial-inplace/godot_rigExec/thirdparty/godot-cpp
-
-      # api_version=4.7 is what the tutorial's own demo/setup_rolling.py --build
-      # passes; the pinned godot-cpp refuses to configure without it.
-      - name: Build template_debug against the relocated SDK
-        run: |
-          cd tutorial-sdk/godot_rigExec
-          scons -j"$(nproc)" platform=linux target=template_debug api_version=4.7 \
-            "sdk_root=$GITHUB_WORKSPACE/sdk-relocated" \
-            "usdrig_root=$GITHUB_WORKSPACE/consumer-src" \
-            2>&1 | tee "$GITHUB_WORKSPACE/scons-debug.log"
-          test "${PIPESTATUS[0]}" -eq 0
-          find build/obj -type f | sort | xargs sha256sum > "$GITHUB_WORKSPACE/debug-object-hashes.txt"
-
-      - name: Build template_release in the same tree without cleaning
-        run: |
-          cd tutorial-sdk/godot_rigExec
-          scons -j"$(nproc)" platform=linux target=template_release api_version=4.7 \
-            "sdk_root=$GITHUB_WORKSPACE/sdk-relocated" \
-            "usdrig_root=$GITHUB_WORKSPACE/consumer-src" \
-            2>&1 | tee "$GITHUB_WORKSPACE/scons-release.log"
-          test "${PIPESTATUS[0]}" -eq 0
-
-      - name: Verify both configurations share no object target
-        run: |
-          python3 - "$GITHUB_WORKSPACE/tutorial-sdk/godot_rigExec" \
-            "$GITHUB_WORKSPACE/sdk-relocated/share/rigExec" \
-            "$GITHUB_WORKSPACE/consumer-src" \
-            "$GITHUB_WORKSPACE/debug-object-hashes.txt" <<'PY'
-          import hashlib, os, sys
-
-          tutorial, manifest_dir, checkout, hashes_path = sys.argv[1:5]
-          failures = []
-
-
-          def check(cond, msg):
-              print(("ok:   " if cond else "FAIL:  ") + msg)
-              if not cond:
-                  failures.append(msg)
-
-
-          def no_ext(path):
-              return os.path.splitext(path)[0]
-
-
-          # Both link products, found by the target= names this job passed to SCons.
-          bindir = os.path.join(tutorial, "addons", "rigexec", "bin")
-          libs = sorted(os.listdir(bindir))
-          debug_libs = [n for n in libs if "template_debug" in n and n.endswith(".so")]
-          release_libs = [n for n in libs if "template_release" in n and n.endswith(".so")]
-          check(bool(debug_libs), "template_debug link product present (%s)" % debug_libs)
-          check(bool(release_libs), "template_release link product present (%s)" % release_libs)
-
-
-          def suffix_of(name):
-              stem = name[len("librigexec"):] if name.startswith("librigexec") else name
-              return stem[: -len(".so")].lstrip(".")
-
-
-          obj = os.path.join(tutorial, "build", "obj")
-          debug_root = os.path.join(obj, suffix_of(debug_libs[0])) if debug_libs else None
-          release_root = os.path.join(obj, suffix_of(release_libs[0])) if release_libs else None
-          check(debug_root is not None and os.path.isdir(debug_root),
-                "debug object root exists (%s)" % debug_root)
-          check(release_root is not None and os.path.isdir(release_root),
-                "release object root exists (%s)" % release_root)
-          check(debug_root != release_root,
-                "distinct configuration roots (%s vs %s)" % (debug_root, release_root))
-
-
-          def actuals(root):
-              found = set()
-              for dirpath, _, filenames in os.walk(root):
-                  for name in filenames:
-                      found.add(os.path.relpath(os.path.join(dirpath, name), root).replace(os.sep, "/"))
-              return found
-
-
-          debug = actuals(debug_root) if debug_root and os.path.isdir(debug_root) else set()
-          release = actuals(release_root) if release_root and os.path.isdir(release_root) else set()
-          check(bool(debug) and bool(release),
-                "both configurations produced objects (%d debug, %d release)"
-                % (len(debug), len(release)))
-
-          # Disjointness compares full tree-relative targets: the per-config
-          # keys repeat by design, the configuration roots must not.
-          debug_full = {"build/obj/" + suffix_of(debug_libs[0]) + "/" + p for p in debug} \
-              if debug_libs else set()
-          release_full = {"build/obj/" + suffix_of(release_libs[0]) + "/" + p for p in release} \
-              if release_libs else set()
-          shared = sorted(debug_full & release_full)
-          check(not shared, "no shared normalized object target (%d shared%s)"
-                % (len(shared), (": " + ", ".join(shared[:5])) if shared else ""))
-          shared_stems = sorted({no_ext(p) for p in debug_full} & {no_ext(p) for p in release_full})
-          check(not shared_stems, "no shared object stem across configurations (%d shared)"
-                % len(shared_stems))
-
-          # The debug tree recorded between the builds must still be there, byte-identical.
-          persisted = True
-          recorded = 0
-          with open(hashes_path, encoding="utf-8") as handle:
-              for line in handle:
-                  line = line.strip()
-                  if not line:
-                      continue
-                  recorded += 1
-                  digest, _, rel = line.partition(" ")
-                  rel = rel.strip()
-                  full = os.path.join(tutorial, rel)
-                  if not os.path.isfile(full):
-                      print("missing after the release build: " + rel)
-                      persisted = False
-                      continue
-                  with open(full, "rb") as blob:
-                      if hashlib.sha256(blob.read()).hexdigest() != digest.strip():
-                          print("changed by the release build: " + rel)
-                          persisted = False
-          check(recorded > 0, "debug hash list recorded %d objects" % recorded)
-          check(persisted, "debug objects still present and unchanged after the release build")
-
-          def object_key(path, config_suffix):
-              # godot-cpp names every object <key><config suffix>.o (.obj on MSVC);
-              # with no template target its config suffix is the ".os" fallback.
-              for tagged in [c + ext for c in ("." + config_suffix, ".os")
-                            for ext in (".o", ".obj")]:
-                  if path.endswith(tagged):
-                      return path[: -len(tagged)]
-              return no_ext(path)
-
-
-          # Named evidence: both generated TUs, under the generated/ key, in both builds.
-          # Expected keys follow the object-key contract stated in
-          # docs/godot_example/SConstruct and are asserted here against the
-          # actual files SCons produced.
-          for needle in ("ClothMoverKernel", "moverCatalog"):
-              in_debug = sorted(p for p in debug if needle in p)
-              in_release = sorted(p for p in release if needle in p)
-              check(bool(in_debug) and bool(in_release),
-                    "%s objects in both configs (debug: %s; release: %s)"
-                    % (needle, in_debug, in_release))
-              check(all(p.startswith("generated/") for p in in_debug + in_release),
-                    "%s objects key under generated/" % needle)
-
-          # Every manifest TU resolves to an actual object in both configurations.
-          sources = []
-          for name in ("runtimeSources.txt", "evalCoreSources.txt"):
-              with open(os.path.join(manifest_dir, name), encoding="utf-8") as handle:
-                  sources.extend(line.strip() for line in handle if line.strip())
-          sources = [e for e in sources
-                     if e.endswith((".c", ".cc", ".cxx", ".cpp", ".c++"))]
-          config_suffix = {"debug": suffix_of(debug_libs[0]) if debug_libs else "",
-                           "release": suffix_of(release_libs[0]) if release_libs else ""}
-          missing = []
-          for entry in sources:
-              first, _, rest = entry.partition("/")
-              if first == "runtime-generated":
-                  key = "generated/" + rest
-              else:
-                  key = "checkout/" + entry
-              for label, actual in (("debug", debug), ("release", release)):
-                  if not any(object_key(p, config_suffix[label]) == key for p in actual):
-                      missing.append("%s: %s (%s)" % (label, entry, key))
-          check(bool(sources), "%d manifest TUs to cover" % len(sources))
-          check(not missing, "every manifest TU has an object in both configs%s"
-                % (": " + ", ".join(missing[:6]) if missing else ""))
-
-          # Object-key hygiene on every actual target: no drive, absolute segment or '..'.
-          bad = [p for p in debug | release
-                 if p.startswith("/") or ".." in p.split("/") or p.split("/")[0].endswith(":")]
-          check(not bad, "object keys carry no drive, absolute segment or '..'%s"
-                % (": " + ", ".join(bad[:5]) if bad else ""))
-
-          if failures:
-              print("\n%d failure(s)" % len(failures))
-              sys.exit(1)
-          print("\nrelocated SDK leg verified: %d debug + %d release objects"
-                % (len(debug), len(release)))
-          PY
-
-      - name: Configure the relocated checkout for the in-place leg
-        run: |
-          cmake -S consumer-src -B consumer-src/build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DUSD_INSTALL_DIR="${GITHUB_WORKSPACE}/usd-install" \
-            -DCMAKE_PREFIX_PATH="${GITHUB_WORKSPACE}/usd-install" \
-            -DRIGEXEC_BUILD_PYTHON=OFF \
-            -DRIGEXEC_BUILD_USDNOODLES=OFF \
-            -DRIGEXEC_BUILD_TESTS=OFF
-          cmake --build consumer-src/build --target rigExecRuntime --parallel "$(nproc)"
-
-      # Automatic in-place discovery: no sdk_root is passed, so the default
-      # probe location holds no manifest set and the configured build tree wins.
-      # --tree=all asks SCons itself for the target DAG it computed, with
-      # --dry-run so nothing is compiled; the listing below is checked for
-      # the targets SCons named.
-      - name: Enumerate in-place SCons targets for both configurations
-        run: |
-          test ! -e tutorial-inplace/usd-install \
-            || { echo "the default SDK location holds an SDK; in-place discovery is not being tested"; exit 1; }
-          cd tutorial-inplace/godot_rigExec
-          scons -Q --tree=all --dry-run platform=linux target=template_debug api_version=4.7 \
-            "usdrig_root=$GITHUB_WORKSPACE/consumer-src" \
-            > "$GITHUB_WORKSPACE/inplace-debug-targets.txt" 2>&1
-          scons -Q --tree=all --dry-run platform=linux target=template_release api_version=4.7 \
-            "usdrig_root=$GITHUB_WORKSPACE/consumer-src" \
-            > "$GITHUB_WORKSPACE/inplace-release-targets.txt" 2>&1
-          grep -F "(build mode)" "$GITHUB_WORKSPACE/inplace-debug-targets.txt" >/dev/null \
-            || { echo "in-place discovery did not take the build tree"
-                 head -n 20 "$GITHUB_WORKSPACE/inplace-debug-targets.txt"; exit 1; }
-
-      - name: Verify the in-place enumeration shares no target
-        run: |
-          python3 - "$GITHUB_WORKSPACE/inplace-debug-targets.txt" \
-            "$GITHUB_WORKSPACE/inplace-release-targets.txt" <<'PY'
-          import re, sys
-
-          debug_listing, release_listing = sys.argv[1:3]
-          failures = []
-
-
-          def check(cond, msg):
-              print(("ok:   " if cond else "FAIL:  ") + msg)
-              if not cond:
-                  failures.append(msg)
-
-
-          def enumerated(path):
-              found = set()
-              with open(path, encoding="utf-8") as handle:
-                  for line in handle:
-                      for token in re.findall(r"(?:\./)?build/obj/\S+", line):
-                          found.add(token.lstrip("./").rstrip("',\";)"))
-              return found
-
-
-          debug = enumerated(debug_listing)
-          release = enumerated(release_listing)
-          check(bool(debug) and bool(release),
-                "both configurations enumerate object targets (%d debug, %d release)"
-                % (len(debug), len(release)))
-
-          shared = sorted(debug & release)
-          check(not shared, "no shared enumerated target (%d shared%s)"
-                % (len(shared), (": " + ", ".join(shared[:5])) if shared else ""))
-
-          debug_roots = {p.split("/")[2] for p in debug if len(p.split("/")) > 2}
-          release_roots = {p.split("/")[2] for p in release if len(p.split("/")) > 2}
-          check(len(debug_roots) == 1 and len(release_roots) == 1 and debug_roots != release_roots,
-                "distinct configuration roots (%s vs %s)"
-                % (sorted(debug_roots), sorted(release_roots)))
-
-          for needle in ("ClothMoverKernel", "moverCatalog"):
-              in_debug = sorted(p for p in debug if needle in p)
-              in_release = sorted(p for p in release if needle in p)
-              check(bool(in_debug) and bool(in_release),
-                    "%s enumerated in both configs (debug: %s; release: %s)"
-                    % (needle, in_debug, in_release))
-
-          bad = [p for p in debug | release
-                 if p.startswith("/") or ".." in p.split("/") or p.split("/")[0].endswith(":")]
-          check(not bad, "enumerated keys carry no drive, absolute segment or '..'")
-
-          if failures:
-              print("\n%d failure(s)" % len(failures))
-              sys.exit(1)
-          print("\nin-place enumeration verified: %d debug + %d release targets"
-                % (len(debug), len(release)))
-          PY
-
-      # One directory supplies the whole set. Here the checkout is configured,
-      # so a usdRig build tree holds a complete manifest set: an SDK prefix or
-      # manifest_dir missing one of the five files must be refused by name,
-      # never completed from the build tree, which would pair one root's
-      # sources with the other's flags and produce a library that drifts.
-      - name: Reject a manifest set missing one file
-        run: |
-          cp -r sdk-relocated sdk-partial
-          rm "sdk-partial/share/rigExec/exactFpFlags.txt"
-          cd tutorial-sdk/godot_rigExec
-          for source in "sdk_root=$GITHUB_WORKSPACE/sdk-partial" \
-                        "manifest_dir=$GITHUB_WORKSPACE/sdk-partial/share/rigExec"; do
-            if scons -Q --tree=all --dry-run platform=linux target=template_debug \
-                api_version=4.7 "$source" \
-                "usdrig_root=$GITHUB_WORKSPACE/consumer-src" \
-                > "$GITHUB_WORKSPACE/partial-sdk.log" 2>&1
-            then
-              echo "an incomplete manifest set built ($source)"; exit 1
-            fi
-            grep -F "missing exactFpFlags.txt" "$GITHUB_WORKSPACE/partial-sdk.log" >/dev/null \
-              || { echo "the failure did not name the missing manifest ($source)"
-                   cat "$GITHUB_WORKSPACE/partial-sdk.log"; exit 1; }
-            if grep -F "build/obj" "$GITHUB_WORKSPACE/partial-sdk.log" >/dev/null; then
-              echo "the incomplete set still enumerated build-tree objects ($source)"
-              exit 1
-            fi
-          done
-
-      # An SDK installed to a non-default data layout names that layout in its
-      # own package file. sdk_root must follow it, and must stay in installed-
-      # SDK mode here even though consumer-src/build now holds a complete
-      # in-place manifest set -- the fallback the tutorial used to take.
-      - name: Follow the data directory the installed SDK declares
-        run: |
-          cp -r sdk-relocated sdk-weird
-          mv sdk-weird/share/rigExec "sdk-weird/share/rigExec data"
-          sed -i 's|rigExec_DATA_DIR "${PACKAGE_PREFIX_DIR}/share/rigExec")|rigExec_DATA_DIR "${PACKAGE_PREFIX_DIR}/share/rigExec data")|' \
-            sdk-weird/lib/cmake/rigExec/rigExecConfig.cmake
-          grep -F 'rigExec_DATA_DIR "${PACKAGE_PREFIX_DIR}/share/rigExec data")' \
-            sdk-weird/lib/cmake/rigExec/rigExecConfig.cmake >/dev/null \
-            || { echo "the SDK package file was not rewritten"; exit 1; }
-          cd tutorial-inplace/godot_rigExec
-          scons -Q --tree=all --dry-run platform=linux target=template_debug \
-            api_version=4.7 "sdk_root=$GITHUB_WORKSPACE/sdk-weird" \
-            "usdrig_root=$GITHUB_WORKSPACE/consumer-src" \
-            > "$GITHUB_WORKSPACE/weird-layout-targets.txt" 2>&1
-          grep -F "manifests: $GITHUB_WORKSPACE/sdk-weird/share/rigExec data (sdk mode)" \
-            "$GITHUB_WORKSPACE/weird-layout-targets.txt" >/dev/null \
-            || { echo "SCons did not take the data directory the SDK declares"
-                 cat "$GITHUB_WORKSPACE/weird-layout-targets.txt"; exit 1; }
-          grep -F "generated/moverCatalog" "$GITHUB_WORKSPACE/weird-layout-targets.txt" >/dev/null \
-            || { echo "the non-default set enumerated no generated object"
-                 exit 1; }
-
-      # The package file itself moves with RIGEXEC_INSTALL_CMAKEDIR, so this
-      # SDK prefix has no lib/cmake/rigExec at all: the default location finds
-      # nothing, and the SConstruct must locate the package file where the
-      # install put it instead of falling back to the configured build tree
-      # beside it.
-      - name: Follow the package file a configured cmake directory installs
-        run: |
-          cd tutorial-inplace/godot_rigExec
-          scons -Q --tree=all --dry-run platform=linux target=template_debug \
-            api_version=4.7 "sdk_root=$GITHUB_WORKSPACE/sdk-alt" \
-            "usdrig_root=$GITHUB_WORKSPACE/consumer-src" \
-            > "$GITHUB_WORKSPACE/alt-layout-targets.txt" 2>&1
-          grep -F "manifests: $GITHUB_WORKSPACE/sdk-alt/sdk data (sdk mode)" \
-            "$GITHUB_WORKSPACE/alt-layout-targets.txt" >/dev/null \
-            || { echo "SCons did not find the package file where the SDK installed it"
-                 cat "$GITHUB_WORKSPACE/alt-layout-targets.txt"; exit 1; }
-          grep -F "generated/moverCatalog" "$GITHUB_WORKSPACE/alt-layout-targets.txt" >/dev/null \
-            || { echo "the alt-layout set enumerated no generated object"
-                 exit 1; }
-
-      # One case-sensitive final-suffix policy covers the exporter, this
-      # consumer and the shell check. A multi-dot unit (mesh.scalar.cxx) and a
-      # mesh.cpp / mesh.cxx pair in ONE directory must each reach the target
-      # list, keyed under its own grammar root with its full source filename,
-      # so no two units ever share an object target. No sdk_root is passed: the
-      # configured build tree supplies the manifests here.
-      - name: Enumerate a build-tree manifest that names multi-dot and same-stem units
-        run: |
-          probe='#include "rigExecGraph/opGraph.h"\nstatic int RigExecManifestProbe(){ return 0; }\n'
-          mkdir -p consumer-src/runtime-probe
-          for unit in manifest_probe.cxx mesh.cpp mesh.cxx mesh.scalar.cxx; do
-            printf "$probe" > "consumer-src/build/runtime-generated/$unit"
-            sed -i "1i runtime-generated/$unit" consumer-src/build/runtimeSources.txt
-          done
-          for unit in mesh.cpp mesh.cxx mesh.scalar.cxx; do
-            printf "$probe" > "consumer-src/runtime-probe/$unit"
-            sed -i "1i runtime-probe/$unit" consumer-src/build/runtimeSources.txt
-          done
-          cd tutorial-inplace/godot_rigExec
-          scons -Q --tree=all --dry-run platform=linux target=template_release \
-            api_version=4.7 "usdrig_root=$GITHUB_WORKSPACE/consumer-src" \
-            > "$GITHUB_WORKSPACE/cxx-probe-targets.txt" 2>&1
-          python3 - "$GITHUB_WORKSPACE/cxx-probe-targets.txt" <<'PY'
-          import re, sys
-
-          keys = [
-              "generated/manifest_probe.cxx", "generated/mesh.cpp", "generated/mesh.cxx",
-              "generated/mesh.scalar.cxx", "checkout/runtime-probe/mesh.cpp",
-              "checkout/runtime-probe/mesh.cxx", "checkout/runtime-probe/mesh.scalar.cxx",
-          ]
-          with open(sys.argv[1], encoding="utf-8") as handle:
-              listing = handle.read()
-          targets = {token.lstrip("./").rstrip("',\";)")
-                     for token in re.findall(r"(?:\./)?build/obj/\S+", listing)}
-          failures = []
-          for key in keys:
-              hits = sorted(t for t in targets if key in t and t.endswith((".o", ".os")))
-              print(("ok:   " if len(hits) == 1 else "FAIL:  ") + key + " -> " + str(hits))
-              if len(hits) != 1:
-                  failures.append(key)
-          mesh_all = sorted(t for t in targets if "mesh" in t)
-          print("mesh object targets: " + ", ".join(mesh_all))
-          if len(set(mesh_all)) != 6:
-              failures.append("six distinct mesh object targets, got %d" % len(set(mesh_all)))
-          if failures:
-              print("\n%d failure(s)" % len(failures))
-              sys.exit(1)
-          print("\nmulti-dot and same-stem units reached %d distinct object targets" % len(set(mesh_all)))
-          PY
-
-      # An explicitly selected SDK is authoritative. Its package descriptor may
-      # name a data directory that is not there; with a fully configured build
-      # tree beside it, the build must still stop rather than swap roots.
-      - name: Reject an explicit SDK whose descriptor names an absent data directory
-        run: |
-          cp -r sdk-relocated sdk-ghost
-          sed -i 's|rigExec_DATA_DIR "${PACKAGE_PREFIX_DIR}/share/rigExec")|rigExec_DATA_DIR "${PACKAGE_PREFIX_DIR}/share/absent-layout")|' \
-            sdk-ghost/lib/cmake/rigExec/rigExecConfig.cmake
-          grep -F 'rigExec_DATA_DIR "${PACKAGE_PREFIX_DIR}/share/absent-layout")' \
-            sdk-ghost/lib/cmake/rigExec/rigExecConfig.cmake >/dev/null \
-            || { echo "the SDK package file was not rewritten"; exit 1; }
-          test -f sdk-ghost/share/rigExec/runtimeSources.txt \
-            || { echo "the ghost SDK lost its real data directory"; exit 1; }
-          for name in runtimeSources evalCoreSources runtimeIncludes evalCoreIncludes; do
-            test -f "consumer-src/build/$name.txt" \
-              || { echo "the build tree holds no $name.txt"; exit 1; }
-          done
-          cd tutorial-inplace/godot_rigExec
-          if scons -Q --tree=all --dry-run platform=linux target=template_debug \
-              api_version=4.7 "sdk_root=$GITHUB_WORKSPACE/sdk-ghost" \
-              "usdrig_root=$GITHUB_WORKSPACE/consumer-src" \
-              > "$GITHUB_WORKSPACE/ghost-sdk.log" 2>&1
-          then
-            echo "an SDK whose descriptor names an absent data directory built from the build tree"
-            exit 1
-          fi
-          grep -F "share/absent-layout" "$GITHUB_WORKSPACE/ghost-sdk.log" >/dev/null \
-            || { echo "the failure did not name the data directory the descriptor declares"
-                 cat "$GITHUB_WORKSPACE/ghost-sdk.log"; exit 1; }
-          if grep -F "build/obj" "$GITHUB_WORKSPACE/ghost-sdk.log" >/dev/null; then
-            echo "the rejected SDK still enumerated build-tree objects"
-            exit 1
-          fi
-          echo "explicit SDK with an absent data directory refused the build tree"
-
       - name: Upload consumer logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: relocated-consumer-logs
           path: |
-            scons-debug.log
-            scons-release.log
-            debug-object-hashes.txt
-            inplace-debug-targets.txt
-            inplace-release-targets.txt
-            partial-sdk.log
-            weird-layout-targets.txt
-            cxx-probe-targets.txt
             sdk-objects.txt
             sdk-cxx-objects.txt
 
@@ -1795,7 +1456,7 @@ jobs:
           if errorlevel 1 exit /b 1
           set "USD=%GITHUB_WORKSPACE%\usd-install"
           call bin\_env.bat
-          set "PXR_PLUGINPATH_NAME=%GITHUB_WORKSPACE%\build\usd\rigExecSchema\resources;%GITHUB_WORKSPACE%\build\usd\rigExecImaging\resources;%GITHUB_WORKSPACE%\build\usd\rigExecMoverPlugins"
+          set "PXR_PLUGINPATH_NAME=%GITHUB_WORKSPACE%\build\usd\rigExecSchema\resources;%GITHUB_WORKSPACE%\build\usd\rigExecImaging\resources;%GITHUB_WORKSPACE%\build\usd\rigExecOpPlugins"
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSD_INSTALL_DIR="%USD%" -DCMAKE_PREFIX_PATH="%USD%" -DRIGEXEC_BUILD_PYTHON=OFF -DRIGEXEC_BUILD_USDNOODLES=OFF
           if errorlevel 1 exit /b 1
           cmake --build build --parallel ${{ matrix.jobs }} -- -k 0
@@ -1816,7 +1477,7 @@ jobs:
         run: |
           export USD="$GITHUB_WORKSPACE/usd-install"
           source bin/_env.sh
-          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecMoverPlugins"
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DUSD_INSTALL_DIR="$USD" -DCMAKE_PREFIX_PATH="$USD" \
             -DRIGEXEC_BUILD_PYTHON=OFF -DRIGEXEC_BUILD_USDNOODLES=OFF
@@ -1830,6 +1491,28 @@ jobs:
           cmake --build installed-scene-build --parallel 2
           ctest --test-dir installed-scene-build --output-on-failure
 
+      - name: Record exec-row goldens
+        if: ${{ runner.os == 'macOS' && !cancelled() }}
+        shell: bash
+        run: |
+          export USD="$GITHUB_WORKSPACE/usd-install"
+          source bin/_env.sh
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
+          touch build/execRows.stamp
+          RIGEXEC_RECORD_EXEC_ROWS=1 ctest --test-dir build \
+            -R '^testRigExecExecGoldens_' \
+            --parallel ${{ matrix.jobs }} --output-on-failure
+          mkdir -p build/execRows
+          find tests/fixtures/execRows -name '*.golden' \
+            -newer build/execRows.stamp -exec cp {} build/execRows/ \;
+
+      - name: Upload exec cross-check rows
+        if: ${{ runner.os == 'macOS' && !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: exec-rows-macos
+          path: build/execRows/
+
       - name: Upload build and test logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -1841,3 +1524,4 @@ jobs:
             build/CMakeFiles/CMakeConfigureLog.yaml
             installed-scene-build/Testing/Temporary/
             usd-build/**/log.txt
+

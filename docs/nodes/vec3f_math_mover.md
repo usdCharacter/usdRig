@@ -112,23 +112,23 @@ every application of the atomic mover.
 
 ### Node parameters
 
-#### `rigExec:operation`
+#### `inputs:max`
 
-*Type:* `uniform token`. *Default:* `"add"`.
-
-Valid values: `add`, `multiply`, `clamp`, `remap`, `blend`.
-
-#### `inputs:value`
-
-*Type:* `float3`. *Default:* `(0, 0, 0)`.
+*Type:* `float3`. *Default:* `(1, 1, 1)`.
 
 #### `inputs:min`
 
 *Type:* `float3`. *Default:* `(0, 0, 0)`.
 
-#### `inputs:max`
+#### `inputs:value`
 
-*Type:* `float3`. *Default:* `(1, 1, 1)`.
+*Type:* `float3`. *Default:* `(0, 0, 0)`.
+
+#### `rigExec:operation`
+
+*Type:* `uniform token`. *Default:* `"add"`.
+
+Valid values: `add`, `multiply`, `clamp`, `remap`, `blend`.
 
 ## Example
 

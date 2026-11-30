@@ -1,30 +1,29 @@
-// testRigExecFormat: the single-FlatBuffer .rigexec format on hand-built
-// files. Write -> Open -> Write is byte-identical and keeps every stored bit
-// (signed zeros, NaN payloads, denormals) of every floating-point field
-// kind, value, pool and struct; Open refuses short buffers, the old
-// container, a wrong file identifier, buffers the verifier rejects and
-// other format versions, and buffers whose objects are shared or overlap,
-// takes bytes at any address and keeps none of them, refuses every
-// truncated tail and the named defects, and survives every single-byte
-// flip, vtable flips and many random multi-byte corruptions; writing is
-// deterministic; the validator refuses a smoke set of rule violations, a
-// step or cluster graph playback could not walk, the retired snapshot
-// step and domain, space switches out of resolution order, VolumePlacements
-// steps that do not place one volume each, a failed plugin assembly
-// holding frame bytes, and a presentation without its identifier, orders
-// listed inputs as their composed texts, and handles a path tree 100000
-// prims deep; step labels match the program's; sparse skin topologies
-// encode losslessly and expand back to the layout bit for bit, every layout
-// the sparse form cannot hold is stored raw and verbatim, and the validated
-// flag holds to the evaluator's rules in both directions, in either form;
-// chunk tables hold to the shape the bake cuts, a chain with groups'
-// (format 20: Range and Whole revisions, gates and the private constants
-// they rest on) among them; array inputs (slots of each
-// array tag, their pool and layout defaults, the reads bound to them, and
-// the chain base, layout, painted and oracle slots) round-trip bit for bit,
-// and each rule of theirs refuses its violation with its exact message.
-// USD-free, like the format.
+// testRigExecFormat: the single-FlatBuffer .rigexec format on hand-built files.
+// Write -> Open -> Write is byte-identical and keeps every stored bit (signed
+// zeros, NaN payloads, denormals) of every floating-point field kind, value,
+// pool and struct; Open refuses short buffers, the old container, a wrong file
+// identifier, buffers the verifier rejects and other format versions, and
+// buffers whose objects are shared or overlap, takes bytes at any address and
+// keeps none of them, refuses every truncated tail and the named defects, and
+// survives every single-byte flip, vtable flips and many random multi-byte
+// corruptions; writing is deterministic; the validator refuses a smoke set of
+// rule violations, a step or cluster graph playback could not walk, the retired
+// snapshot domain, space switches out of resolution order,
+// VolumePlacement op steps that do not place one volume each, a failed plugin
+// assembly holding frame bytes, and a presentation without its identifier,
+// orders listed inputs as their composed texts, and handles a path tree 100000
+// prims deep; step labels match the program's; sparse skin topologies encode
+// losslessly and expand back to the layout bit for bit, every layout the sparse
+// form cannot hold is stored raw and verbatim, and the validated flag holds to
+// the evaluator's rules in both directions, in either form; chunk tables hold
+// to the shape the bake cuts, a chain with groups' (format 20: Range and Whole
+// revisions, gates and the private constants they rest on) among them; array
+// inputs (slots of each array tag, their pool and layout defaults, the reads
+// bound to them, and the chain base, layout, painted and oracle slots)
+// round-trip bit for bit, and each rule of theirs refuses its violation with
+// its exact message.
 #include "rigExecBinary/format.h"
+#include "rigExecBinary/manifest.h"
 #include "rigExecBinary/stepGraph.h"
 #include "rigExecBinary/transport.h"
 #include "rigExecGraph/providerRecords.h"
@@ -306,6 +305,7 @@ _MinimalFile()
 {
     RigExecWireFile f;
     f.formatVersion = RigExecFormatVersion;
+    f.manifest = RigExecManifestBuild(RigExecManifestCurrent());
     f.names = {"", "Rig"};
     f.paths = {fb::PathNode(0, 0, PathKind::None),
                fb::PathNode(0, 1, PathKind::Prim)};
@@ -324,7 +324,6 @@ _MinimalFile()
     f.constants = std::make_unique<fb::RigExecWireConstants>();
     f.clustering = std::make_unique<fb::RigExecWireClustering>();
     f.cones = std::make_unique<fb::RigExecWireCones>();
-    f.cones->always = std::make_unique<fb::RigExecWireClusterSet>();
     f.cones->poseClusters = std::make_unique<fb::RigExecWireClusterSet>();
     f.pose = std::make_unique<fb::RigExecWireDomainPose>();
     f.pose->requiredStageFramesAdmission =
@@ -334,20 +333,349 @@ _MinimalFile()
     return f;
 }
 
+// Fixture authoring only: each property revision as one op node, the
+// first reading its chain's base through a lookup, every node storing its
+// version. The validator does not resolve the op, so one entry stands in.
+void
+_AddPropertyOpGraph(RigExecWireFile &f)
+{
+    f.opGraph = std::make_unique<fb::RigExecWireOpGraph>();
+    f.manifest->coreOps.clear();
+    auto entry = std::make_unique<fb::RigExecWireManifestEntry>();
+    entry->nameSpace = "rig";
+    entry->name = "FloatMath";
+    entry->version = 1;
+    f.manifest->coreOps.push_back(std::move(entry));
+    constexpr uint32_t kIn = 0, kOut = 6;
+    const auto store = [&](uint32_t node, uint32_t port, uint32_t version) {
+        auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
+        output->node = node;
+        output->port = port;
+        output->object = version;
+        f.opGraph->hostOutputs.push_back(std::move(output));
+    };
+    uint32_t node = 0;
+    for (uint32_t c = 0; c < f.propertyChains.size(); ++c) {
+        const auto &chain = f.propertyChains[c];
+        for (uint32_t r = 0; r < chain.revisions.size(); ++r, ++node) {
+            auto op = std::make_unique<fb::RigExecWireOpNode>();
+            auto in = std::make_unique<fb::RigExecWireOpNodeInput>();
+            in->port = kIn;
+            if (r == 0) {
+                in->host = 4;
+                in->object = uint32_t(f.opGraph->lookups.size());
+                auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
+                lookup->object = c;
+                f.opGraph->lookups.push_back(std::move(lookup));
+                store(node, kIn, chain.versionBase);
+            } else {
+                in->node = int32_t(node - 1);
+                in->output = kOut;
+            }
+            op->inputs.push_back(std::move(in));
+            store(node, kOut, chain.versionBase + r + 1);
+            f.opGraph->nodes.push_back(std::move(op));
+        }
+    }
+}
+
+// Fixture authoring only: an AvarInputs op node reading slot \p slot's
+// bindings and storing its avars, and the OpNode step that runs it, writing
+// them.
+fb::RigExecWireStep
+_AvarStep(RigExecWireFile &f, uint32_t slot)
+{
+    if (!f.opGraph)
+        f.opGraph = std::make_unique<fb::RigExecWireOpGraph>();
+    auto entry = std::make_unique<fb::RigExecWireManifestEntry>();
+    entry->nameSpace = "rig";
+    entry->name = "AvarInputs";
+    entry->version = 1;
+    f.manifest->coreOps.push_back(std::move(entry));
+    auto op = std::make_unique<fb::RigExecWireOpNode>();
+    op->op = uint32_t(f.manifest->coreOps.size() - 1);
+    auto in = std::make_unique<fb::RigExecWireOpNodeInput>();
+    in->port = 0;
+    in->host = 4;
+    in->object = uint32_t(f.opGraph->lookups.size());
+    op->inputs.push_back(std::move(in));
+    const uint32_t node = uint32_t(f.opGraph->nodes.size());
+    f.opGraph->nodes.push_back(std::move(op));
+    auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
+    lookup->source = 27;
+    lookup->object = slot;
+    lookup->part = -1;
+    f.opGraph->lookups.push_back(std::move(lookup));
+    auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
+    output->node = node;
+    output->port = 1;
+    output->target = 25;
+    output->object = slot;
+    f.opGraph->hostOutputs.push_back(std::move(output));
+    fb::RigExecWireStep step;
+    step.kind = fb::StepKind::OpNode;
+    step.object = int32_t(node);
+    step.writes = {fb::SlotRange(fb::SlotDomain::Avars, slot, slot + 1)};
+    return step;
+}
+
+// Fixture authoring only: a SpaceCheckpoint op node reading checkpoint
+// \p checkpoint's inputs and storing its switch frame, and the OpNode step
+// that runs it, writing it.
+fb::RigExecWireStep
+_CheckpointStep(RigExecWireFile &f, uint32_t checkpoint)
+{
+    if (!f.opGraph)
+        f.opGraph = std::make_unique<fb::RigExecWireOpGraph>();
+    auto entry = std::make_unique<fb::RigExecWireManifestEntry>();
+    entry->nameSpace = "rig";
+    entry->name = "SpaceCheckpoint";
+    entry->version = 1;
+    f.manifest->coreOps.push_back(std::move(entry));
+    auto op = std::make_unique<fb::RigExecWireOpNode>();
+    op->op = uint32_t(f.manifest->coreOps.size() - 1);
+    const uint32_t reads =
+        f.pose->spaceCheckpoints[checkpoint].anchor >= 0 ? 10 : 9;
+    for (uint32_t read = 0; read < reads; ++read) {
+        auto in = std::make_unique<fb::RigExecWireOpNodeInput>();
+        in->port = read;
+        in->host = 4;
+        in->object = uint32_t(f.opGraph->lookups.size());
+        op->inputs.push_back(std::move(in));
+        auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
+        lookup->source = 28;
+        lookup->object = checkpoint;
+        lookup->part = -1;
+        lookup->read = uint8_t(read);
+        f.opGraph->lookups.push_back(std::move(lookup));
+    }
+    const uint32_t node = uint32_t(f.opGraph->nodes.size());
+    f.opGraph->nodes.push_back(std::move(op));
+    auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
+    output->node = node;
+    output->port = 10;
+    output->target = 26;
+    output->object = checkpoint;
+    f.opGraph->hostOutputs.push_back(std::move(output));
+    fb::RigExecWireStep step;
+    step.kind = fb::StepKind::OpNode;
+    step.object = int32_t(node);
+    return step;
+}
+
+// A RestCompose op node of compose group \p group (RestInputs lookups, its
+// three outputs into target Rest), and the OpNode step that runs it.
+fb::RigExecWireStep
+_RestStep(RigExecWireFile &f, uint32_t group)
+{
+    if (!f.opGraph)
+        f.opGraph = std::make_unique<fb::RigExecWireOpGraph>();
+    uint32_t entry = 0;
+    while (entry < f.manifest->coreOps.size() &&
+           f.manifest->coreOps[entry]->name != "RestCompose")
+        ++entry;
+    if (entry == f.manifest->coreOps.size()) {
+        auto added = std::make_unique<fb::RigExecWireManifestEntry>();
+        added->nameSpace = "rig";
+        added->name = "RestCompose";
+        added->version = 1;
+        f.manifest->coreOps.push_back(std::move(added));
+    }
+    auto op = std::make_unique<fb::RigExecWireOpNode>();
+    op->op = entry;
+    const int32_t slot = f.pose->composeGroups[group].begin;
+    const uint32_t reads = f.slotMeta->parent[size_t(slot)] >= 0 ? 4 : 3;
+    for (uint32_t read = 0; read < reads; ++read) {
+        auto in = std::make_unique<fb::RigExecWireOpNodeInput>();
+        in->port = read;
+        in->host = 4;
+        in->object = uint32_t(f.opGraph->lookups.size());
+        op->inputs.push_back(std::move(in));
+        auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
+        lookup->source = 30;
+        lookup->object = group;
+        lookup->part = -1;
+        lookup->read = uint8_t(read);
+        f.opGraph->lookups.push_back(std::move(lookup));
+    }
+    const uint32_t node = uint32_t(f.opGraph->nodes.size());
+    f.opGraph->nodes.push_back(std::move(op));
+    for (uint32_t port = 4; port <= 6; ++port) {
+        auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
+        output->node = node;
+        output->port = port;
+        output->target = 28;
+        output->object = group;
+        f.opGraph->hostOutputs.push_back(std::move(output));
+    }
+    fb::RigExecWireStep step;
+    step.kind = fb::StepKind::OpNode;
+    step.object = int32_t(node);
+    step.part = -1;
+    step.isHead = true;
+    return step;
+}
+
+// A ComposeSlot op node of slot \p slot (ComposeInputs lookups on input ports
+// equal to their read, its base and posed matrix into targets ComposeBase and
+// ComposePosed), and the OpNode step that runs it.
+fb::RigExecWireStep
+_ComposeStep(RigExecWireFile &f, uint32_t slot)
+{
+    if (!f.opGraph)
+        f.opGraph = std::make_unique<fb::RigExecWireOpGraph>();
+    uint32_t entry = 0;
+    while (entry < f.manifest->coreOps.size() &&
+           f.manifest->coreOps[entry]->name != "ComposeSlot")
+        ++entry;
+    if (entry == f.manifest->coreOps.size()) {
+        auto added = std::make_unique<fb::RigExecWireManifestEntry>();
+        added->nameSpace = "rig";
+        added->name = "ComposeSlot";
+        added->version = 1;
+        f.manifest->coreOps.push_back(std::move(added));
+    }
+    auto op = std::make_unique<fb::RigExecWireOpNode>();
+    op->op = entry;
+    const uint32_t reads =
+        slot < f.slotMeta->parent.size() && f.slotMeta->parent[slot] >= 0 ? 10
+                                                                          : 9;
+    for (uint32_t read = 0; read < reads; ++read) {
+        auto in = std::make_unique<fb::RigExecWireOpNodeInput>();
+        in->port = read;
+        in->host = 4;
+        in->object = uint32_t(f.opGraph->lookups.size());
+        op->inputs.push_back(std::move(in));
+        auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
+        lookup->source = 32;
+        lookup->object = slot;
+        lookup->part = -1;
+        lookup->read = uint8_t(read);
+        f.opGraph->lookups.push_back(std::move(lookup));
+    }
+    const uint32_t node = uint32_t(f.opGraph->nodes.size());
+    f.opGraph->nodes.push_back(std::move(op));
+    for (uint32_t port = 10; port <= 11; ++port) {
+        auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
+        output->node = node;
+        output->port = port;
+        output->target = uint8_t(port == 10 ? 31 : 32);
+        output->object = slot;
+        f.opGraph->hostOutputs.push_back(std::move(output));
+    }
+    fb::RigExecWireStep step;
+    step.kind = fb::StepKind::OpNode;
+    step.object = int32_t(node);
+    return step;
+}
+
+// A LadderCompose op node of compose group \p group (LadderInputs lookups on
+// input ports equal to their read, its nine outputs into target Ladder), and
+// the OpNode step that runs it.
+fb::RigExecWireStep
+_LadderStep(RigExecWireFile &f, uint32_t group)
+{
+    if (!f.opGraph)
+        f.opGraph = std::make_unique<fb::RigExecWireOpGraph>();
+    uint32_t entry = 0;
+    while (entry < f.manifest->coreOps.size() &&
+           f.manifest->coreOps[entry]->name != "LadderCompose")
+        ++entry;
+    if (entry == f.manifest->coreOps.size()) {
+        auto added = std::make_unique<fb::RigExecWireManifestEntry>();
+        added->nameSpace = "rig";
+        added->name = "LadderCompose";
+        added->version = 1;
+        f.manifest->coreOps.push_back(std::move(added));
+    }
+    auto op = std::make_unique<fb::RigExecWireOpNode>();
+    op->op = entry;
+    const int32_t slot = f.pose->composeGroups[group].begin;
+    const uint32_t reads = f.slotMeta->parent[size_t(slot)] >= 0 ? 8 : 6;
+    for (uint32_t read = 0; read < reads; ++read) {
+        auto in = std::make_unique<fb::RigExecWireOpNodeInput>();
+        in->port = read;
+        in->host = 4;
+        in->object = uint32_t(f.opGraph->lookups.size());
+        op->inputs.push_back(std::move(in));
+        auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
+        lookup->source = 31;
+        lookup->object = group;
+        lookup->part = -1;
+        lookup->read = uint8_t(read);
+        f.opGraph->lookups.push_back(std::move(lookup));
+    }
+    const uint32_t node = uint32_t(f.opGraph->nodes.size());
+    f.opGraph->nodes.push_back(std::move(op));
+    for (uint32_t port = 8; port <= 16; ++port) {
+        auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
+        output->node = node;
+        output->port = port;
+        output->target = 29;
+        output->object = group;
+        f.opGraph->hostOutputs.push_back(std::move(output));
+    }
+    fb::RigExecWireStep step;
+    step.kind = fb::StepKind::OpNode;
+    step.object = int32_t(node);
+    step.part = -1;
+    step.isHead = true;
+    return step;
+}
+
+// Whether \p step runs a LadderCompose op node.
+bool
+_IsLadderStep(const RigExecWireFile &f, const fb::RigExecWireStep &step)
+{
+    if (step.kind != fb::StepKind::OpNode || !f.opGraph)
+        return false;
+    for (const auto &output : f.opGraph->hostOutputs)
+        if (output && output->node == uint64_t(step.object) &&
+            output->target == 29)
+            return true;
+    return false;
+}
+
+// Whether \p step runs a RestCompose op node.
+bool
+_IsRestStep(const RigExecWireFile &f, const fb::RigExecWireStep &step)
+{
+    if (step.kind != fb::StepKind::OpNode || !f.opGraph)
+        return false;
+    for (const auto &output : f.opGraph->hostOutputs)
+        if (output && output->node == uint64_t(step.object) &&
+            output->target == 28)
+            return true;
+    return false;
+}
+
+// Whether \p step runs an AvarInputs op node.
+bool
+_IsAvarStep(const RigExecWireFile &f, const fb::RigExecWireStep &step)
+{
+    if (step.kind != fb::StepKind::OpNode || !f.opGraph)
+        return false;
+    for (const auto &output : f.opGraph->hostOutputs)
+        if (output && output->node == uint64_t(step.object) &&
+            output->target == 25)
+            return true;
+    return false;
+}
+
 // Fixture authoring only: declare the new source role before malformed copies are made.
 void
 _DeclareFixtureStageFrames(RigExecWireFile &f)
 {
     using D = fb::SlotDomain;
     using K = fb::StepKind;
-    const auto prep = [](K kind) {
-        return kind == K::PropertyRevision || kind == K::RestCompose ||
-               kind == K::LadderCompose || kind == K::SkinTopology;
+    const auto prep = [&f](const RigExecWireStep &step) {
+        return RigExecFormatPropertyPart(f, step, nullptr, nullptr) ||
+               _IsRestStep(f, step) || _IsLadderStep(f, step);
     };
     std::map<std::pair<D, uint32_t>, std::vector<size_t>> producers;
     std::vector<size_t> pending;
     for (size_t i = 0; i < f.steps.size(); ++i) {
-        if (prep(f.steps[i].kind))
+        if (prep(f.steps[i]))
             pending.push_back(i);
         for (const auto &range : f.steps[i].writes)
             for (uint32_t slot = range.begin(); slot < range.end(); ++slot)
@@ -376,10 +704,22 @@ _DeclareFixtureStageFrames(RigExecWireFile &f)
                                       D::RequiredStageFramesAdmission;
                            }),
             step.reads.end());
-        const bool helper =
-            step.kind == K::WeightField || step.kind == K::SpaceExpression;
-        if (prep(step.kind) || step.kind == K::AvarInputs ||
-            step.kind == K::SnapshotFinals || (helper && ancestors.count(i)))
+        bool field = false;
+        if (step.kind == K::OpNode && f.opGraph && step.object >= 0 &&
+            size_t(step.object) < f.opGraph->nodes.size())
+            for (const auto &input : f.opGraph->nodes[step.object]->inputs)
+                field =
+                    field || (input->host == 4 &&
+                              f.opGraph->lookups[input->object]->source == 4);
+        bool answer = false;
+        if (step.kind == K::OpNode && f.opGraph)
+            for (const auto &output : f.opGraph->hostOutputs)
+                answer = answer ||
+                         (output && output->node == uint64_t(step.object) &&
+                          output->target == 37);
+        const bool helper = field || answer;
+        if (prep(step) || _IsAvarStep(f, step) ||
+            (helper && ancestors.count(i)))
             continue;
         if (std::none_of(
                 step.reads.begin(), step.reads.end(), [](const auto &range) {
@@ -534,9 +874,10 @@ _RichFileBody()
     c.rotationSign = {5};
 
     // One step in one cluster.
+    // Its compose node is added with the fixture heads.
     fb::RigExecWireStep step;
-    step.kind = fb::StepKind::ComposeSubtree;
-    step.object = 0;
+    step.kind = fb::StepKind::OpNode;
+    step.object = -2;
     step.cluster = 0;
     step.reads = {fb::SlotRange(fb::SlotDomain::Avars, 0, 1)};
     step.writes = {fb::SlotRange(fb::SlotDomain::PoseFin, 0, 1)};
@@ -552,8 +893,6 @@ _RichFileBody()
     f.clustering->grainUs = _SD(4);
     f.clustering->serialCost = _SD(5);
     f.clustering->criticalPathCost = _SD(0);
-    f.cones->always->clusters = 1;
-    f.cones->always->words = {0};
     f.cones->poseClusters->clusters = 1;
     f.cones->poseClusters->words = {1};
     f.cones->avarCluster = {0};
@@ -598,50 +937,21 @@ _RichFileBody()
     interp.path = _pCtl;
     interp.enabled = _In(InputTag::Bool);
     interp.valueInputs.push_back(_InValue(InputTag::Double));
-    interp.solver = std::make_unique<fb::RigExecWireRbf>();
-    interp.solver->poses = {_V3d(0), _V3d(1)};
-    interp.solver->translations = {_V3d(2)};
-    interp.solver->poseTypes = {0, 2};
-    interp.solver->twistAxis = _V3d(3);
-    interp.solver->radius = _SD(1);
-    interp.solver->translationRadius = _SD(2);
-    interp.solver->radii = _Ds(2, 3);
-    interp.solver->translationRadii = _Ds(2, 4);
-    interp.solver->regularization = _SD(5);
-    interp.solver->weights.resize(2);
-    interp.solver->weights[0].v = _Ds(2, 0);
-    interp.solver->weights[1].v = _Ds(2, 2);
     pose.poseInterpolators.push_back(std::move(interp));
 
     fb::RigExecWireSolver solver;
     solver.path = _pCtl;
     solver.type = _pTokenXyz;
     solver.jointRests = {_L(0)};
-    solver.splineRestWeights = _Ds(3);
-    solver.controlRests = {_L(1)};
-    solver.startRest = _L(2);
     solver.ikRests = {_L(3), _L(4), _L(5)};
-    solver.ikParams = {_SD(0), _SD(1), _SD(2), _SD(3), _SD(4)};
     solver.bend = _In(InputTag::Double);
     solver.upperOffset = _In(InputTag::Double);
     solver.lowerOffset = _In(InputTag::Double);
     solver.stretch = _In(InputTag::Float);
     solver.softness = _In(InputTag::Float);
-    solver.upperLengthBase = _SD(1);
-    solver.lowerLengthBase = _SD(2);
     solver.ikSpace = _In(InputTag::Matrix4d);
     solver.spaceSlot = 0;
-    solver.spaceRest = _L(0);
     solver.blendWeight = _In(InputTag::Float);
-    solver.splineRest = std::make_unique<fb::RigExecWireSplineIkRest>();
-    solver.splineRest->cvs = _L(1);
-    solver.splineRest->rootControl = _Frame(0);
-    solver.splineRest->midControl = _Frame(1);
-    solver.splineRest->endControl = _Frame(2);
-    solver.splineRest->joints = {_Frame(3)};
-    solver.splineRest->segmentLengths = _Ds(2, 4);
-    solver.splineRest->restArcLength = _SD(3);
-    solver.splineRest->volumeWeights = _Ds(2, 5);
     solver.splineParams.preserveVolume = _SD(0);
     solver.splineParams.midFollowWeight = _SD(1);
     solver.splineParams.roll = _SD(2);
@@ -654,11 +964,7 @@ _RichFileBody()
     solver.roll = _In(InputTag::Double);
     solver.twist = _In(InputTag::Double);
     solver.minLengthRatio = _In(InputTag::Double);
-    solver.twistStartRest = _L(3);
-    solver.twistEndRest = _L(4);
-    solver.twistWeights = _Ds(2, 1);
     solver.twistTurns = _In(InputTag::Double);
-    solver.ribbonRestPoints = {_V3f(0)};
     solver.ribbonConstantPoints = {_V3f(1), _V3f(2)};
     solver.ribbonSampleCount = _In(InputTag::Int);
     solver.outputs = {{0, 1}};
@@ -667,7 +973,7 @@ _RichFileBody()
     fb::RigExecWireConstraint constraint;
     constraint.path = _pCtl;
     constraint.type = _pTokenXyz;
-    constraint.target = 0;
+    constraint.target = -1;
     constraint.enabled = _In(InputTag::Bool);
     constraint.defaultWeight = _In(InputTag::Float);
     constraint.offset = _In(InputTag::Vec3d);
@@ -682,9 +988,12 @@ _RichFileBody()
     constraint.upVector = _In(InputTag::Vec3d);
     constraint.rotationOffset = _In(InputTag::Vec3d);
     constraint.worldUpVector = _In(InputTag::Vec3d);
-    constraint.aimAxisFallback = _V3d(1);
     constraint.sceneUp = _V3d(4);
-    constraint.flags = uint8_t(fb::ConstraintFlags::ANY);
+    // A single-chain IK with no target, with every flag but preserve joint
+    // orientation.
+    constraint.singleChainIk = true;
+    constraint.flags = uint8_t(fb::ConstraintFlags::ANY) &
+                       ~RigExecWireConstraintPreserveJointOrientation;
     constraint.arrays = 0;
     constraint.poleVector = _In(InputTag::Vec3d);
     constraint.twistDegrees = _In(InputTag::Double);
@@ -769,17 +1078,8 @@ _RichFileBody()
     sample.activationRead = _In(InputTag::Float, ReadMode::Resolved, {1});
     channel.samples.push_back(std::move(sample));
     revision.blendChannels.push_back(std::move(channel));
-    revision.packetInfluences = {_M(2)};
     revision.meshWorldInverse = _M(3);
     revision.weightObject = 0;
-    revision.topology = std::make_unique<fb::RigExecWireSkinTopology>();
-    revision.topology->elementSize = 2;
-    revision.topology->pointCount = 2;
-    revision.topology->counts8 = {1, 2};
-    revision.topology->indexWidth = 1;
-    revision.topology->indices8 = {3, 0, 1};
-    revision.topology->weights = _Fs(3);
-    revision.partitionSameAsTopology = true;
     revision.defaultWeight = _In(InputTag::Float, ReadMode::Resolved, {2});
     fb::RigExecWireChain chain;
     chain.target = _pMeshPoints;
@@ -816,7 +1116,7 @@ _RichFileBody()
           &weight.extentU, &weight.extentV}) {
         *read = _In(InputTag::Float);
     }
-    weight.oracleStaticError = "static note";
+    weight.fieldStaticError = "static note";
     g.weightObjects.push_back(std::move(weight));
     g.falloffPaths = {_pWeight};
     g.falloffLuts.resize(1);
@@ -897,8 +1197,8 @@ _RegionBegin(const RigExecWireFile &f)
 {
     size_t n = 0;
     while (n < f.steps.size() &&
-           (f.steps[n].isHead || f.steps[n].kind == fb::StepKind::AvarInputs ||
-            f.steps[n].kind == fb::StepKind::ChainInputs))
+           (f.steps[n].isHead || _IsAvarStep(f, f.steps[n]) ||
+            f.steps[n].kind == fb::StepKind::OpChainTail))
         ++n;
     return n;
 }
@@ -956,21 +1256,14 @@ _AddFixtureHeads(RigExecWireFile &f)
     // The rich fixture has exactly one float chain and one record.
     f.propertyChains[0].versionBase = 0;
     f.phasedConsumers[0].version = 2;
-    fb::RigExecWireStep base;
-    base.kind = fb::StepKind::PropertyRevision;
-    base.object = 0;
-    base.part = 0;
-    base.isHead = true;
-    base.headInputSlots = {2};
-    base.writes = {fb::SlotRange(fb::SlotDomain::PropertyResult, 0, 1)};
-    heads.push_back(base);
-    fb::RigExecWireStep revision = base;
-    revision.part = 1;
-    revision.headInputSlots = {};
-    revision.reads = {fb::SlotRange(fb::SlotDomain::PropertyResult, 0, 1)};
-    revision.writes = {fb::SlotRange(fb::SlotDomain::PropertyResult, 1, 3)};
-    revision.preds = {0};
-    heads[0].succs = {1};
+    _AddPropertyOpGraph(f);
+    fb::RigExecWireStep revision;
+    revision.kind = fb::StepKind::OpNode;
+    revision.object = 0;
+    revision.part = -1;
+    revision.isHead = true;
+    revision.headInputSlots = {2};
+    revision.writes = {fb::SlotRange(fb::SlotDomain::PropertyResult, 0, 3)};
     for (auto *read : {f.propertyChains[0].revisions[0].defaultWeight.get(),
                        f.propertyChains[0].revisions[0].value.get()}) {
         for (uint32_t slot : read->walk) {
@@ -983,16 +1276,10 @@ _AddFixtureHeads(RigExecWireFile &f)
     heads.push_back(revision);
     if (!f.pose->composeGroups.empty()) {
         const auto &group = f.pose->composeGroups[0];
-        fb::RigExecWireStep rest;
-        rest.isHead = true;
-        rest.kind = fb::StepKind::RestCompose;
-        rest.object = 0;
-        rest.part = 0;
+        fb::RigExecWireStep rest = _RestStep(f, 0);
         rest.writes = {
             fb::SlotRange(fb::SlotDomain::Rest, group.begin, group.end)};
-        fb::RigExecWireStep ladder = rest;
-        ladder.kind = fb::StepKind::LadderCompose;
-        ladder.part = 1;
+        fb::RigExecWireStep ladder = _LadderStep(f, 0);
         ladder.reads = rest.writes;
         ladder.writes = {
             fb::SlotRange(fb::SlotDomain::Ladder, group.begin, group.end)};
@@ -1021,34 +1308,29 @@ _AddFixtureHeads(RigExecWireFile &f)
         for (const auto &read : ladder.headInputReads)
             ladder.headVaryingLeaves |=
                 bool(read.flags & uint16_t(fb::InputReadFlags::Varying));
-        rest.succs = {3};
-        ladder.preds = {2};
+        rest.succs = {2};
+        ladder.preds = {1};
         heads.push_back(std::move(rest));
         heads.push_back(std::move(ladder));
         for (auto &step : f.steps) {
-            if (step.kind == fb::StepKind::ComposeSubtree)
-                step.reads.push_back(fb::SlotRange(fb::SlotDomain::Ladder,
-                                                   group.begin, group.end));
-            if (step.kind == fb::StepKind::Constraint ||
-                step.kind == fb::StepKind::FrameMatrix)
-                step.reads.push_back(fb::SlotRange(fb::SlotDomain::Rest, 0, 1));
+            if (step.kind != fb::StepKind::OpNode || step.object != -2)
+                continue;
+            step.object = _ComposeStep(f, uint32_t(group.begin)).object;
+            step.reads.push_back(
+                fb::SlotRange(fb::SlotDomain::Ladder, group.begin, group.end));
         }
     }
     // Actual raw avar producers precede fixture region consumers.
     for (size_t slot = 0; slot < f.slotMeta->paths.size(); ++slot) {
         if (f.slotMeta->slotKind[slot] != fb::SlotKind::FirstFramePose)
             continue;
-        fb::RigExecWireStep avars;
-        avars.kind = fb::StepKind::AvarInputs;
-        avars.object = int32_t(slot);
-        avars.writes = {fb::SlotRange(fb::SlotDomain::Avars, uint32_t(slot),
-                                      uint32_t(slot + 1))};
-        heads.push_back(std::move(avars));
+        heads.push_back(_AvarStep(f, uint32_t(slot)));
     }
-    // ChainBase is produced from the actual sampled ChainInput source.
+    // ChainBase is produced from the actual sampled ChainInput source, as
+    // the tail of a chain with no revision samples it.
     for (size_t chain = 0; chain < f.geometry->chains.size(); ++chain) {
         fb::RigExecWireStep input;
-        input.kind = fb::StepKind::ChainInputs;
+        input.kind = fb::StepKind::OpChainTail;
         input.object = int32_t(chain);
         input.reads = {fb::SlotRange(fb::SlotDomain::ChainInput,
                                      uint32_t(chain), uint32_t(chain + 1))};
@@ -1109,50 +1391,6 @@ _AddFixtureHeads(RigExecWireFile &f)
     crossing(f.geometry->pathReads[3].read.get());
 }
 
-// A fixed skin layout is an explicit head producer even in fixture-only
-// exports. Called while constructing the valid fixture, before mutations.
-void
-_AddFixtureTopologyHead(RigExecWireFile &f)
-{
-    const size_t h = _RegionBegin(f);
-    for (auto &step : f.steps) {
-        for (auto &id : step.preds)
-            if (id >= int32_t(h))
-                ++id;
-        for (auto &id : step.succs)
-            if (id >= int32_t(h))
-                ++id;
-    }
-    for (auto &cluster : f.clustering->clusters)
-        for (auto &id : cluster.members)
-            if (id >= int32_t(h))
-                ++id;
-    for (auto &id : f.cones->varyingSteps)
-        if (id >= int32_t(h))
-            ++id;
-    for (auto &id : f.cones->overrideSteps)
-        if (id >= int32_t(h))
-            ++id;
-    fb::RigExecWireStep topology;
-    topology.isHead = true;
-    topology.kind = fb::StepKind::SkinTopology;
-    topology.object = 0;
-    topology.part = 0;
-    topology.cluster = 0;
-    topology.writes = {fb::SlotRange(fb::SlotDomain::SkinTopology, 0, 1)};
-    const auto &body = f.geometry->chains[0].revisions[0];
-    for (int32_t slot : {body.jointIndicesSlot, body.jointWeightsSlot})
-        if (slot >= 0)
-            topology.headInputSlots.push_back(uint32_t(slot));
-    std::sort(topology.headInputSlots.begin(), topology.headInputSlots.end());
-    f.steps.insert(f.steps.begin() + std::ptrdiff_t(h), topology);
-    f.clustering->clusterOf.insert(
-        f.clustering->clusterOf.begin() + std::ptrdiff_t(h), 0);
-    auto &members = f.clustering->clusters[0].members;
-    members.insert(std::lower_bound(members.begin(), members.end(), int32_t(h)),
-                   int32_t(h));
-}
-
 RigExecWireFile
 _RichFile()
 {
@@ -1162,26 +1400,9 @@ _RichFile()
     return f;
 }
 
-/// Makes the rich file's revision a plugin mover, with its entry and the
-/// frame bytes of a successful assembly.
+/// Appends a second revision to the rich file's chain, a plugin mover.
 void
-_AddPlugin(RigExecWireFile &file)
-{
-    file.geometry->chains[0].revisions[0].op =
-        uint8_t(fb::RevisionOp::External);
-    fb::RigExecWireExternalMover mover;
-    mover.type = _pTokenPlugin;
-    mover.epoch = {1, 2, 3};
-    mover.inputs.push_back(_InValue(InputTag::Float, ReadMode::Baked));
-    mover.v2Frame = {0, 0xff, 7, 0x80};
-    mover.v2FrameValid = true;
-    file.externalMovers.push_back(std::move(mover));
-}
-
-/// Appends a second revision to the rich file's chain, a plugin mover
-/// whose assembly failed: its entry holds no frame bytes.
-void
-_AddFailedPlugin(RigExecWireFile &file)
+_AddPluginRevision(RigExecWireFile &file)
 {
     fb::RigExecWireDomainGeometry &g = *file.geometry;
     fb::RigExecWireRevision revision;
@@ -1204,12 +1425,6 @@ _AddFailedPlugin(RigExecWireFile &file)
     g.revisionChunkCount.push_back(0);
     file.cones->revisionClusters.resize(2);
     file.cones->revisionStaticCluster.push_back(0);
-    fb::RigExecWireExternalMover mover;
-    mover.revision = 1;
-    mover.type = _pTokenPlugin;
-    mover.epoch = {9};
-    mover.v2FrameValid = false;
-    file.externalMovers.push_back(std::move(mover));
 }
 
 bool
@@ -1332,23 +1547,8 @@ TestBitExactness()
     CHECK(_Same(o->clustering->serialCost, file.clustering->serialCost));
     CHECK(_Same(o->clustering->criticalPathCost,
                 file.clustering->criticalPathCost));
-    const fb::RigExecWireRbf &rbf = *o->pose->poseInterpolators[0].solver;
-    const fb::RigExecWireRbf &rbf0 = *file.pose->poseInterpolators[0].solver;
-    CHECK(_Same(rbf.radius, rbf0.radius));
-    CHECK(_Same(rbf.translationRadius, rbf0.translationRadius));
-    CHECK(_Same(rbf.regularization, rbf0.regularization));
-    CHECK(_Same(rbf.radii, rbf0.radii));
-    CHECK(_Same(rbf.translationRadii, rbf0.translationRadii));
-    CHECK(_Same(rbf.poses, rbf0.poses));
-    CHECK(_Same(rbf.translations, rbf0.translations));
-    CHECK(_Same(rbf.twistAxis, rbf0.twistAxis));
-    CHECK(rbf.weights.size() == 2 &&
-          _Same(rbf.weights[1].v, rbf0.weights[1].v));
     const fb::RigExecWireSolver &s = o->pose->solvers[0];
     const fb::RigExecWireSolver &s0 = file.pose->solvers[0];
-    CHECK(_Same(s.upperLengthBase, s0.upperLengthBase));
-    CHECK(_Same(s.lowerLengthBase, s0.lowerLengthBase));
-    CHECK(_Same(s.splineRest->restArcLength, s0.splineRest->restArcLength));
     const auto &samples =
         o->geometry->chains[0].revisions[0].blendChannels[0].samples;
     const auto &samples0 =
@@ -1365,12 +1565,6 @@ TestBitExactness()
 
     // Structs.
     CHECK(_Same(s.ikRests, s0.ikRests));
-    CHECK(_Same(s.ikParams.upperLength, s0.ikParams.upperLength) &&
-          _Same(s.ikParams.lowerLength, s0.ikParams.lowerLength) &&
-          _Same(s.ikParams.stretch, s0.ikParams.stretch) &&
-          _Same(s.ikParams.softness, s0.ikParams.softness) &&
-          _Same(s.ikParams.preferredBendRadians,
-                s0.ikParams.preferredBendRadians));
     CHECK(
         _Same(s.splineParams.preserveVolume, s0.splineParams.preserveVolume) &&
         _Same(s.splineParams.midFollowWeight,
@@ -1379,17 +1573,7 @@ TestBitExactness()
         _Same(s.splineParams.twist, s0.splineParams.twist) &&
         _Same(s.splineParams.minLengthRatio, s0.splineParams.minLengthRatio) &&
         s.splineParams.aimRootTangent);
-    CHECK(_Same(s.splineRest->cvs, s0.splineRest->cvs));
-    CHECK(_Same(s.splineRest->rootControl, s0.splineRest->rootControl));
-    CHECK(_Same(s.splineRest->joints, s0.splineRest->joints));
-    CHECK(_Same(s.splineRest->segmentLengths, s0.splineRest->segmentLengths));
-    CHECK(_Same(s.splineRest->volumeWeights, s0.splineRest->volumeWeights));
-    CHECK(_Same(s.startRest, s0.startRest));
-    CHECK(_Same(s.spaceRest, s0.spaceRest));
     CHECK(s.spaceSlot == 0);
-    CHECK(_Same(s.twistStartRest, s0.twistStartRest));
-    CHECK(_Same(s.twistWeights, s0.twistWeights));
-    CHECK(_Same(s.splineRestWeights, s0.splineRestWeights));
     CHECK(_Same(s.ribbonConstantPoints, s0.ribbonConstantPoints));
     CHECK(_Same(s.jointRests, s0.jointRests));
     CHECK(s.outputs == s0.outputs);
@@ -1405,9 +1589,8 @@ TestBitExactness()
     CHECK(_Same(c.avarConstants, c0.avarConstants));
     CHECK(c.rotationSign == c0.rotationSign);
     const fb::RigExecWireConstraint &k = o->pose->constraints[0];
-    CHECK(_Same(k.aimAxisFallback, file.pose->constraints[0].aimAxisFallback));
     CHECK(_Same(k.sceneUp, file.pose->constraints[0].sceneUp));
-    CHECK(k.flags == uint8_t(fb::ConstraintFlags::ANY));
+    CHECK(k.flags == file.pose->constraints[0].flags);
     const fb::RigExecWireConstraintArrays &a = o->pose->constraintArrays[0];
     const fb::RigExecWireConstraintArrays &a0 = file.pose->constraintArrays[0];
     CHECK(_Same(a.weights, a0.weights) &&
@@ -1438,18 +1621,13 @@ TestBitExactness()
           sw.spaceRead->context == -1 && sw.spaceRead->recompose.empty());
     const fb::RigExecWireRevision &r = o->geometry->chains[0].revisions[0];
     const fb::RigExecWireRevision &r0 = file.geometry->chains[0].revisions[0];
-    CHECK(_Same(r.packetInfluences, r0.packetInfluences));
     CHECK(_Same(r.meshWorldInverse, r0.meshWorldInverse));
     CHECK(r.binding->transformPhase.kind == 1 &&
           r.binding->transformPhase.prim == _pMesh);
-    CHECK(r.topology && _Same(r.topology->weights, r0.topology->weights) &&
-          r.topology->indices8 == r0.topology->indices8 &&
-          r.topology->counts8 == r0.topology->counts8);
-    CHECK(r.partitionSameAsTopology && !r.partitionTopology);
     CHECK(_Same(o->geometry->deltaBaseMatrix, file.geometry->deltaBaseMatrix));
     const fb::RigExecWireWeightObject &w = o->geometry->weightObjects[0];
     CHECK(_Same(w.falloffCurve, file.geometry->weightObjects[0].falloffCurve));
-    CHECK(w.oracleStaticError == "static note");
+    CHECK(w.fieldStaticError == "static note");
     CHECK(
         _Same(o->geometry->falloffLuts[0].v, file.geometry->falloffLuts[0].v));
     const fb::RigExecWirePropertyRevision &pr =
@@ -1563,62 +1741,22 @@ TestOpenRefusals()
     wildRoot[3] = 0x0f;
     CHECK(!_Open(wildRoot, &why) && _Contains(why, "malformed"));
 
-    static_assert(RigExecFormatVersion == 32 &&
-                      RigExecFormatOldestReadable == 20,
-                  "format 22 adds the IK/FK match, format 23 the property "
-                  "movers' quantize and path operations, format 24 "
-                  "RigLogic's solves, format 25 windowed operations, "
-                  "format 26 the cloth's material model (RCL3) and format "
-                  "27 volume falloff sample inputs, format 28 Range "
-                  "Smooth revisions, format 29 sparse blend channel keys, "
-                  "format 30 Range DQ and independent summaries and format 31 "
-                  "the 2D skeleton, unclamped animated map and scalar primvar "
-                  "records, format 32 the recomputed normals layout; per-group "
-                  "range chains pin the oldest readable "
-                  "format at 20");
-    // Every format before 20, 19 among them, requires re-export: a chain
-    // with groups' records (gated parts, Whole revisions' published groups,
-    // Range skins, private constants) mean something else to an older
-    // reader. Future versions require a supported exporter. Format 20 opens
-    // (it holds no extended deformer settings) but is never written.
+    // Open reads one format version; any other asks for a rebake.
     RigExecWireFile versioned = _RichFile();
-    size_t reexports = 0, rebakes = 0;
-    for (uint32_t version = 0; version <= RigExecFormatVersion + 1; ++version) {
-        if (RigExecFormatReads(version))
-            continue;
+    for (const uint32_t version :
+         {RigExecFormatVersion - 1, RigExecFormatVersion + 1}) {
         _context = "open refusals: version " + std::to_string(version);
         versioned.formatVersion = version;
         const std::string expected =
             "unsupported .rigexec format version " + std::to_string(version) +
-            " (this reader reads 20 through " +
-            std::to_string(RigExecFormatVersion) + "); " +
-            (version < 20 ? "re-export: per-group range chains" : "rebake");
+            " (this reader reads " + std::to_string(RigExecFormatVersion) +
+            "); rebake";
         CHECK(!_Open(_PackUnchecked(versioned), &why) && why == expected);
-        ++(version < 20 ? reexports : rebakes);
-    }
-    CHECK(reexports == 20 && rebakes == 1);
-    _context = "open refusals: version 20";
-    versioned.formatVersion = 20;
-    const auto previous = _Open(_PackUnchecked(versioned), &why);
-    CHECK(previous && previous->formatVersion == 20);
-    std::vector<uint8_t> unwritten = {1, 2, 3};
-    CHECK(!_Write(versioned, &unwritten, &why) && unwritten.empty() &&
-          _Contains(why, "format_version is 20; a writer writes " +
-                             std::to_string(RigExecFormatVersion)));
-    for (uint32_t older = 21; older < RigExecFormatVersion; ++older) {
-        _context = "open refusals: version " + std::to_string(older);
-        versioned.formatVersion = older;
-        const auto opened = _Open(_PackUnchecked(versioned), &why);
-        CHECK(opened && opened->formatVersion == older);
     }
     _context = "open refusals";
     versioned.formatVersion = RigExecFormatVersion;
     std::vector<uint8_t> current;
     CHECK(_Write(versioned, &current) && _Open(current, &why) != nullptr);
-    std::printf("format versions: 0 through %u refused with a re-export, "
-                "%u with a rebake; %u opens; %u writes and opens\n",
-                RigExecFormatOldestReadable - 1, RigExecFormatVersion + 1,
-                RigExecFormatOldestReadable, RigExecFormatVersion);
 
     // A verified buffer that breaks a rule.
     RigExecWireFile broken = _RichFile();
@@ -1815,10 +1953,6 @@ TestValidationSmoke()
     });
     expect("constant tag", "constant",
            [](F &f) { f.pose->solvers[0].roll->constant = _vFloatNaN; });
-    expect("raw walk", "Raw", [](F &f) {
-        _AddPlugin(f);
-        f.externalMovers[0].inputs[0].mode = ReadMode::Raw;
-    });
     // Override numbers and field types.
     expect("override uncovered", "override_count",
            [](F &f) { f.pose->overrideCount = 2; });
@@ -1905,24 +2039,31 @@ TestValidationSmoke()
            [](F &f) { _RegionStep(f, 0).cluster = 1; });
     expect("cone list cluster", "chain_base_clusters[0]",
            [](F &f) { f.cones->chainBaseClusters[0].v = {1}; });
-    expect("cluster set words", "cones.always",
-           [](F &f) { f.cones->always->words = {0, 0}; });
-    // Every slot's avars and every revision's static step have a cluster.
+    expect("cluster set words", "cones.pose_clusters",
+           [](F &f) { f.cones->poseClusters->words = {0, 0}; });
+    // Every slot's avars and every revision that has steps have a cluster.
     expect("avar cluster none",
            "missing active Avars producer without an excluded value",
            [](F &f) { f.cones->avarCluster = {-1}; });
     expect("revision static cluster none",
-           "cones.revision_static_cluster[0]: -1 out of range",
-           [](F &f) { f.cones->revisionStaticCluster = {-1}; });
+           "cones.revision_static_cluster[0]: missing for a revision that "
+           "has steps",
+           [](F &f) {
+               f.cones->revisionStaticCluster = {-1};
+               f.cones->revisionClusters[0].v = {0};
+           });
     // Solvers and interpolators.
     expect("ik rests", "ik_rests",
            [](F &f) { f.pose->solvers[0].ikRests.pop_back(); });
-    expect("rbf weights", "weights[0]", [](F &f) {
-        f.pose->poseInterpolators[0].solver->weights[0].v.pop_back();
-    });
     // Constraints.
     expect("envelope without weight object", "weight_object_index",
            [](F &f) { f.pose->constraints[0].weightObjectIndex = 0; });
+    expect("preserve orientation off SingleChainIK",
+           "preserve joint orientation", [](F &f) {
+               f.pose->constraints[0].singleChainIk = false;
+               f.pose->constraints[0].flags |=
+                   RigExecWireConstraintPreserveJointOrientation;
+           });
     // Space switches.
     expect("switch filters", "filters",
            [](F &f) { f.pose->spaceSwitches[0].filters = {0, 1}; });
@@ -1957,9 +2098,7 @@ TestValidationSmoke()
     expect("array weights", "weights",
            [](F &f) { f.pose->constraintArrays[0].weights.pop_back(); });
     // Revisions and the dense indices.
-    expect("reserved op", "reserved",
-           [](F &f) { f.geometry->chains[0].revisions[0].op = 10; });
-    expect("unknown op", "reserved or unknown",
+    expect("unknown op", "is unknown",
            [](F &f) { f.geometry->chains[0].revisions[0].op = 19; });
     expect("revision index", "revision_index",
            [](F &f) { f.geometry->revisionIndex[0].second = 1; });
@@ -1967,36 +2106,6 @@ TestValidationSmoke()
         f.geometry->chains[0].derived[0].revision->defaultWeight =
             _In(InputTag::Float, ReadMode::Resolved);
     });
-    // Sparse skin topology.
-    expect("topology sum", "kept entries", [](F &f) {
-        f.geometry->chains[0].revisions[0].topology->counts8 = {2, 2};
-    });
-    expect("index width", "index_width", [](F &f) {
-        f.geometry->chains[0].revisions[0].topology->indexWidth = 3;
-    });
-    expect("partition identity", "partition_same_as_topology", [](F &f) {
-        f.geometry->chains[0].revisions[0].partitionTopology =
-            std::make_unique<fb::RigExecWireSkinTopology>();
-    });
-    expect("validated index range",
-           "topology: validated, but kept entry 0 indexes influence 3 of 3",
-           [](F &f) {
-               fb::RigExecWireSkinTopology &t =
-                   *f.geometry->chains[0].revisions[0].topology;
-               t.validated = true;
-               t.influenceCount = 3;
-           });
-    expect("raw arrays on a sparse layout", "raw_indices or raw_weights",
-           [](F &f) {
-               f.geometry->chains[0].revisions[0].topology->rawWeights = {1.0f};
-           });
-    expect("chunked with one chunk",
-           "partition producer summary differs from exact natural sets",
-           [](F &f) {
-               f.geometry->chains[0].revisions[0].chunked = true;
-               f.geometry->chains[0].revisions[0].chunks.resize(1);
-               f.geometry->revisionChunkCount = {1};
-           });
     // Weight objects.
     expect("weight dependency out of range", "base", [](F &f) {
         f.geometry->weightObjects[0].base =
@@ -2032,7 +2141,7 @@ TestValidationSmoke()
         f.propertyChains[0].revisions[0].op = fb::PropertyOp::Add;
     });
     // Plugin movers.
-    expect("plugin mover without entry", "external_movers", [](F &f) {
+    expect("plugin mover without op nodes", "runs as no op node", [](F &f) {
         f.geometry->chains[0].revisions[0].op =
             uint8_t(fb::RevisionOp::External);
     });
@@ -2041,22 +2150,10 @@ TestValidationSmoke()
            [](F &f) { f.presentation.assign(16, 0); });
     std::printf("validation smoke: %d rule violations refused\n", cases);
 
-    // And a plugin mover with its entry is accepted.
-    _context = "validation: plugin mover";
-    RigExecWireFile plugin = _RichFile();
-    _AddPlugin(plugin);
-    std::string why;
-    CHECK(RigExecFormatValidate(plugin, &why));
-    if (!why.empty()) {
-        std::printf("  %s\n", why.c_str());
-    }
-    plugin.externalMovers.push_back(plugin.externalMovers[0]);
-    CHECK(!RigExecFormatValidate(plugin, &why) &&
-          _Contains(why, "external_movers[1]"));
-
     // A dense blend layout (offsets for every point, no indices) and an
     // applied sparse one inside its points are accepted.
     _context = "validation: blend layouts";
+    std::string why;
     for (const bool dense : {true, false}) {
         RigExecWireFile layouts = _RichFile();
         fb::RigExecWireBlendSample &sample = layouts.geometry->chains[0]
@@ -2114,7 +2211,6 @@ _GraphFile()
     f.clustering->clusters[0].succs = {1};
     f.clustering->clusters[1].members = {2, 3};
     f.clustering->clusters[1].preds = {0};
-    f.cones->always->clusters = 2;
     f.cones->poseClusters->clusters = 2;
     f.cones->poseClusters->words = {3};
     _DeclareFixtureStageFrames(f);
@@ -2208,11 +2304,6 @@ TestStepGraph()
            "step 1 names successor 3, which does not name it as a "
            "predecessor",
            [](F &f) { _RegionStep(f, 1).succs = {2, 3}; });
-    expect("source flag does not permit a later predecessor",
-           "step 1 depends on later step 2", [](F &f) {
-               _RegionStep(f, 1).isSource = true;
-               _RegionStep(f, 1).preds = {2};
-           });
     // Indices past their tables, refused before they are followed.
     expect("pred past the steps",
            "step 3 names predecessor 4, which is no step",
@@ -2288,16 +2379,6 @@ TestStepGraph()
                _RegionStep(f, 3).reads.push_back(
                    fb::SlotRange(fb::SlotDomain::Aggregate, 0, 1));
            });
-    // A source flag does not manufacture a missing typed producer.
-    expect("source flag does not manufacture a producer",
-           "step 2 reads PosedM slots [2, 3), which no earlier step writes",
-           [](F &f) {
-               _RegionStep(f, 1).succs.clear();
-               _RegionStep(f, 2).preds.clear();
-               _RegionStep(f, 2).isSource = true;
-               _RegionStep(f, 2).reads = {
-                   fb::SlotRange(fb::SlotDomain::PosedM, 2, 3)};
-           });
     // The domains a run holds before any step writes them need no producer.
     {
         _context = "step graph: unproduced source reads";
@@ -2313,30 +2394,6 @@ TestStepGraph()
             std::printf("  source reads refused: %s\n", why.c_str());
         }
     }
-    // The reserved values: the retired snapshot store is no source any
-    // more, and neither its domain nor its step may appear at all.
-    const auto finals = [](F &f) {
-        _RegionStep(f, 2).kind = fb::StepKind::SnapshotFinals;
-    };
-    expect("Snapshots read", "step 3 declares the retired Snapshots domain",
-           [](F &f) {
-               _RegionStep(f, 3).reads.push_back(
-                   fb::SlotRange(fb::SlotDomain::Snapshots, 0, 3));
-           });
-    expect("Snapshots write", "step 1 declares the retired Snapshots domain",
-           [](F &f) {
-               _RegionStep(f, 1).writes.push_back(
-                   fb::SlotRange(fb::SlotDomain::Snapshots, 0, 1));
-           });
-    expect("empty Snapshots range",
-           "step 0 declares the retired Snapshots domain", [](F &f) {
-               _RegionStep(f, 0).reads.push_back(
-                   fb::SlotRange(fb::SlotDomain::Snapshots, 0, 0));
-           });
-    expect("SnapshotFinals step", "step 2 is a retired SnapshotFinals step",
-           finals);
-    expectOpen("SnapshotFinals step", "step 2 is a retired SnapshotFinals step",
-               finals);
     std::printf("step graph: %d violations refused\n", cases);
 }
 
@@ -2363,86 +2420,6 @@ TestPresentationIdentifier()
               _Contains(why, "invalid .rigexec") &&
               _Contains(why, "presentation"));
     }
-}
-
-/// A plugin mover whose assembly succeeded and one whose assembly failed
-/// survive Write -> Open; a failed one that still holds frame bytes is
-/// refused by the validator, Write and Open.
-void
-TestExternalMovers()
-{
-    _context = "external movers";
-    RigExecWireFile file = _RichFile();
-    _AddPlugin(file);
-    _AddFailedPlugin(file);
-    std::string why;
-    CHECK(RigExecFormatValidate(file, &why));
-    if (!why.empty()) {
-        std::printf("  plugin file refused: %s\n", why.c_str());
-    }
-    std::vector<uint8_t> bytes;
-    CHECK(_Write(file, &bytes));
-    const auto o = _Open(bytes, &why);
-    CHECK(o && o->externalMovers.size() == 2);
-    if (o && o->externalMovers.size() == 2) {
-        const fb::RigExecWireExternalMover &done = o->externalMovers[0];
-        const fb::RigExecWireExternalMover &failed = o->externalMovers[1];
-        CHECK(done.v2FrameValid &&
-              done.v2Frame == std::vector<uint8_t>({0, 0xff, 7, 0x80}) &&
-              done.epoch == std::vector<uint8_t>({1, 2, 3}));
-        CHECK(!failed.v2FrameValid && failed.v2Frame.empty() &&
-              failed.revision == 1 &&
-              failed.epoch == std::vector<uint8_t>({9}));
-        std::vector<uint8_t> again;
-        CHECK(_Write(*o, &again) && again == bytes);
-    }
-
-    // A successful assembly may encode no frame bytes at all.
-    RigExecWireFile empty = _Copy(file);
-    empty.externalMovers[0].v2Frame.clear();
-    CHECK(RigExecFormatValidate(empty, &why));
-
-    // Missing optional raw properties carry a typed literal fallback, with
-    // no source slot or connection traversal.
-    auto optional = file;
-    for (const auto tag : {InputTag::Float, InputTag::IntArray}) {
-        fb::RigExecWireExternalDeclaredInput declaration;
-        declaration.path = optional.inputs[0].name();
-        declaration.flavour = fb::ExternalInputFlavour::Raw;
-        declaration.time = fb::ExternalInputTime::AtDefault;
-        declaration.fallbackHasValue = true;
-        RigExecWireValue fallback;
-        fallback.tag = tag;
-        fallback.array = 0;
-        declaration.read = std::make_unique<RigExecWireInput>();
-        declaration.read->tag = tag;
-        declaration.read->sampleTime = 1;
-        declaration.read->mode =
-            tag == InputTag::Float ? ReadMode::Pinned : ReadMode::Resolved;
-        declaration.read->constant = uint32_t(optional.values.size());
-        optional.values.push_back(fallback);
-        optional.externalMovers[0].declaredInputs.push_back(declaration);
-    }
-    CHECK(_Write(optional, &bytes, &why));
-    CHECK(_Open(bytes, &why));
-    auto traversing = optional;
-    auto &read = *traversing.externalMovers[0].declaredInputs.back().read;
-    read.walk = {0};
-    CHECK(!RigExecFormatValidate(traversing, &why));
-
-    const std::string stale =
-        "external_movers[1].v2_frame: bytes of an assembly that failed "
-        "(v2_frame_valid is false)";
-    RigExecWireFile holding = _Copy(file);
-    holding.externalMovers[1].v2Frame = {1};
-    CHECK(!RigExecFormatValidate(holding, &why) && why == stale);
-    std::vector<uint8_t> refused = {1};
-    CHECK(!_Write(holding, &refused, &why) && refused.empty() &&
-          why == "invalid .rigexec: " + stale);
-    CHECK(!_Open(_PackUnchecked(holding), &why) &&
-          why == "invalid .rigexec: " + stale);
-    std::printf("external movers: a successful and a failed assembly "
-                "round-trip; a failed one holding frame bytes is refused\n");
 }
 
 /// Appends \p count provider slots under /Rig to \p f, with their slot
@@ -2631,8 +2608,9 @@ TestSwitchOrder()
 }
 
 /// The rich file with slot 0 a volume and slot 1 (/Rig/Slot0) not, and the
-/// volume's VolumePlacements step after the compose: step 1, part 1,
-/// reading PoseFin[0] and writing WeightFrames[0], in cluster 0.
+/// volume's two VolumePlacement op nodes after the compose: step 1 runs node
+/// 0, reading PoseFin[0] through lookup 0 and storing WeightFrames[0]; step 2
+/// node 1, the base placement, in cluster 0.
 RigExecWireFile
 _VolumeFile()
 {
@@ -2640,17 +2618,46 @@ _VolumeFile()
     _AddSlots(f, 1);
     f.constants->noScaleAvars = {1, 0};
     f.pose->commits[0].slotWrites[0] = uint32_t(f.slotMeta->paths.size());
+    if (!f.opGraph)
+        f.opGraph = std::make_unique<fb::RigExecWireOpGraph>();
+    const uint32_t first = uint32_t(f.opGraph->nodes.size());
+    auto entry = std::make_unique<fb::RigExecWireManifestEntry>();
+    entry->nameSpace = "rig";
+    entry->name = "VolumePlacement";
+    entry->version = 1;
+    f.manifest->coreOps.push_back(std::move(entry));
+    for (uint32_t base = 0; base < 2; ++base) {
+        auto op = std::make_unique<fb::RigExecWireOpNode>();
+        op->op = uint32_t(f.manifest->coreOps.size() - 1);
+        auto in = std::make_unique<fb::RigExecWireOpNodeInput>();
+        in->port = 0;
+        in->host = 4;
+        in->object = uint32_t(f.opGraph->lookups.size());
+        op->inputs.push_back(std::move(in));
+        f.opGraph->nodes.push_back(std::move(op));
+        auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
+        lookup->source = 1;
+        lookup->object = 0;
+        lookup->part = int32_t(base);
+        f.opGraph->lookups.push_back(std::move(lookup));
+        auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
+        output->node = first + base;
+        output->port = 1;
+        output->target = uint8_t(1 + base);
+        output->object = 0;
+        f.opGraph->hostOutputs.push_back(std::move(output));
+    }
     fb::RigExecWireStep place;
-    place.kind = fb::StepKind::VolumePlacements;
-    place.object = 0;
-    place.part = 1;
+    place.kind = fb::StepKind::OpNode;
+    place.object = int32_t(first);
+    place.part = -1;
     place.cluster = 0;
     place.reads = {fb::SlotRange(fb::SlotDomain::PoseFin, 0, 1)};
     place.writes = {fb::SlotRange(fb::SlotDomain::WeightFrames, 0, 1)};
     place.preds = _RegionIds(f, {0});
     _RegionStep(f, 0).succs = _RegionIds(f, {1});
     fb::RigExecWireStep base = place;
-    base.part = 2;
+    base.object = int32_t(first + 1);
     base.reads = {fb::SlotRange(fb::SlotDomain::PoseBase, 0, 1)};
     base.writes = {fb::SlotRange(fb::SlotDomain::WeightFramesBase, 0, 1)};
     _RegionStep(f, 0).writes.push_back(
@@ -2666,6 +2673,158 @@ _VolumeFile()
     return f;
 }
 
+/// An op node of \p name storing host output target \p target (port
+/// \p port) of \p object, and, for a frame record's matrix, its valid byte
+/// too; the OpNode step that runs it, writing nothing yet.
+fb::RigExecWireStep
+_SpaceStep(RigExecWireFile &f, const char *name, uint8_t target,
+           uint32_t object)
+{
+    if (!f.opGraph)
+        f.opGraph = std::make_unique<fb::RigExecWireOpGraph>();
+    auto entry = std::make_unique<fb::RigExecWireManifestEntry>();
+    entry->nameSpace = "rig";
+    entry->name = name;
+    entry->version = 1;
+    f.manifest->coreOps.push_back(std::move(entry));
+    auto op = std::make_unique<fb::RigExecWireOpNode>();
+    op->op = uint32_t(f.manifest->coreOps.size() - 1);
+    const uint32_t node = uint32_t(f.opGraph->nodes.size());
+    f.opGraph->nodes.push_back(std::move(op));
+    const bool record = target == 9;
+    for (uint8_t t = target; t <= (record ? target + 1 : target); ++t) {
+        auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
+        output->node = node;
+        output->port = record ? 5u + uint32_t(t - target) : 3u;
+        output->target = t;
+        output->object = object;
+        f.opGraph->hostOutputs.push_back(std::move(output));
+    }
+    fb::RigExecWireStep step;
+    step.kind = fb::StepKind::OpNode;
+    step.object = int32_t(node);
+    return step;
+}
+
+/// Feeds port \p port of op step \p step's node from a new lookup.
+void
+_LookUp(RigExecWireFile &f, const fb::RigExecWireStep &step, uint32_t port,
+        uint8_t source, uint32_t object, int32_t part, uint8_t read = 0)
+{
+    auto input = std::make_unique<fb::RigExecWireOpNodeInput>();
+    input->port = port;
+    input->host = 4;
+    input->object = uint32_t(f.opGraph->lookups.size());
+    f.opGraph->nodes[size_t(step.object)]->inputs.push_back(std::move(input));
+    auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
+    lookup->source = source;
+    lookup->object = object;
+    lookup->part = part;
+    lookup->read = read;
+    f.opGraph->lookups.push_back(std::move(lookup));
+}
+
+/// A StaticWeights op node storing the packet of weight object \p object,
+/// and the OpNode step that runs it writing that packet alone.
+fb::RigExecWireStep
+_PacketStep(RigExecWireFile &f, uint32_t object)
+{
+    if (!f.opGraph)
+        f.opGraph = std::make_unique<fb::RigExecWireOpGraph>();
+    auto entry = std::make_unique<fb::RigExecWireManifestEntry>();
+    entry->nameSpace = "rig";
+    entry->name = "StaticWeights";
+    entry->version = 1;
+    f.manifest->coreOps.push_back(std::move(entry));
+    auto op = std::make_unique<fb::RigExecWireOpNode>();
+    op->op = uint32_t(f.manifest->coreOps.size() - 1);
+    const uint32_t node = uint32_t(f.opGraph->nodes.size());
+    f.opGraph->nodes.push_back(std::move(op));
+    auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
+    output->node = node;
+    output->port = 3;
+    output->target = 3;
+    output->object = object;
+    f.opGraph->hostOutputs.push_back(std::move(output));
+    fb::RigExecWireStep step;
+    step.kind = fb::StepKind::OpNode;
+    step.object = int32_t(node);
+    step.writes = {
+        fb::SlotRange(fb::SlotDomain::WeightPacket, object, object + 1)};
+    return step;
+}
+
+/// A PoseCommit op node writing commit \p commit back, its candidates stored
+/// through a CommitSlots host output, and the OpNode step that runs it.
+fb::RigExecWireStep
+_CommitStep(RigExecWireFile &f, uint32_t commit)
+{
+    if (!f.opGraph)
+        f.opGraph = std::make_unique<fb::RigExecWireOpGraph>();
+    auto entry = std::make_unique<fb::RigExecWireManifestEntry>();
+    entry->nameSpace = "rig";
+    entry->name = "PoseCommit";
+    entry->version = 1;
+    f.manifest->coreOps.push_back(std::move(entry));
+    auto op = std::make_unique<fb::RigExecWireOpNode>();
+    op->op = uint32_t(f.manifest->coreOps.size() - 1);
+    const uint32_t node = uint32_t(f.opGraph->nodes.size());
+    f.opGraph->nodes.push_back(std::move(op));
+    auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
+    output->node = node;
+    output->port = 9;
+    output->target = 17;
+    output->object = commit;
+    f.opGraph->hostOutputs.push_back(std::move(output));
+    fb::RigExecWireStep step;
+    step.kind = fb::StepKind::OpNode;
+    step.object = int32_t(node);
+    return step;
+}
+
+/// A StaticWeightField op node weighing weight object \p object for weight
+/// field \p field, its values read through a WeightFieldInputs lookup and
+/// its weights stored as the field's, and the OpNode step that runs it
+/// writing those weights alone.
+fb::RigExecWireStep
+_FieldStep(RigExecWireFile &f, uint32_t field, int32_t object)
+{
+    if (!f.opGraph)
+        f.opGraph = std::make_unique<fb::RigExecWireOpGraph>();
+    auto entry = std::make_unique<fb::RigExecWireManifestEntry>();
+    entry->nameSpace = "rig";
+    entry->name = "StaticWeightField";
+    entry->version = 1;
+    f.manifest->coreOps.push_back(std::move(entry));
+    auto op = std::make_unique<fb::RigExecWireOpNode>();
+    op->op = uint32_t(f.manifest->coreOps.size() - 1);
+    auto input = std::make_unique<fb::RigExecWireOpNodeInput>();
+    input->port = 0;
+    input->host = 4;
+    input->object = uint32_t(f.opGraph->lookups.size());
+    op->inputs.push_back(std::move(input));
+    auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
+    lookup->source = 4;
+    lookup->object = field;
+    lookup->part = object;
+    lookup->read = 27;
+    f.opGraph->lookups.push_back(std::move(lookup));
+    const uint32_t node = uint32_t(f.opGraph->nodes.size());
+    f.opGraph->nodes.push_back(std::move(op));
+    auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
+    output->node = node;
+    output->port = 4;
+    output->target = 5;
+    output->object = field;
+    f.opGraph->hostOutputs.push_back(std::move(output));
+    fb::RigExecWireStep step;
+    step.kind = fb::StepKind::OpNode;
+    step.object = int32_t(node);
+    step.writes = {
+        fb::SlotRange(fb::SlotDomain::WeightField, field, field + 1)};
+    return step;
+}
+
 /// Appends \p step to \p f in cluster 0, with no edges.
 void
 _AppendStep(RigExecWireFile &f, fb::RigExecWireStep step)
@@ -2678,9 +2837,226 @@ _AppendStep(RigExecWireFile &f, fb::RigExecWireStep step)
     f.steps.push_back(std::move(step));
 }
 
-/// One VolumePlacements step per volume slot, each placing its own slot
-/// alone: the per-volume form is accepted and round-trips; the whole-map
-/// form, a step of a slot that is no volume, a write other than its own
+/// Each op node's lookups read only what the node runs for: a pose
+/// version lookup past the pools on a node that places nothing, a second
+/// pose version lookup on a placement node and a weight lookup on a node
+/// that builds no packet are refused at validation.
+void
+TestOpLookupOwners()
+{
+    using F = RigExecWireFile;
+    std::string why;
+    int cases = 0;
+    const auto expect = [&](const char *name, const std::string &text,
+                            const std::function<void(F &)> &mutate) {
+        _context = std::string("op lookup owners: ") + name;
+        ++cases;
+        F file = _VolumeFile();
+        mutate(file);
+        why.clear();
+        const bool ok = RigExecFormatValidate(file, &why);
+        CHECK(!ok && why.find(text) != std::string::npos);
+        if (ok || why.find(text) == std::string::npos)
+            std::printf("  got '%s', expected '%s'\n",
+                        ok ? "(accepted)" : why.c_str(), text.c_str());
+    };
+    const auto look = [](F &f, uint32_t node, uint8_t source, uint32_t object,
+                         int32_t part) {
+        auto lookup = std::make_unique<fb::RigExecWireOpLookup>();
+        lookup->source = source;
+        lookup->object = object;
+        lookup->part = part;
+        auto input = std::make_unique<fb::RigExecWireOpNodeInput>();
+        input->port = 1;
+        input->host = 4;
+        input->object = uint32_t(f.opGraph->lookups.size());
+        f.opGraph->lookups.push_back(std::move(lookup));
+        f.opGraph->nodes[node]->inputs.push_back(std::move(input));
+    };
+    {
+        _context = "op lookup owners: the volume file";
+        const F valid = _VolumeFile();
+        CHECK(RigExecFormatValidate(valid, &why));
+    }
+    const uint32_t place = uint32_t(_VolumeFile().opGraph->nodes.size() - 2);
+    const auto packetStep = [](F &f) {
+        fb::RigExecWireStep step = _PacketStep(f, 0);
+        step.reads = {
+            fb::SlotRange(fb::SlotDomain::RequiredStageFramesAdmission, 0, 1)};
+        return step;
+    };
+    expect("a pose version past the pools on a packet node",
+           "reads no pose frame of the program", [&](F &f) {
+               fb::RigExecWireStep packet = packetStep(f);
+               look(f, uint32_t(packet.object), 1, 1000000, 0);
+               _AppendStep(f, std::move(packet));
+           });
+    expect("an undeclared pose frame on a packet node",
+           "reads a pose frame its node's step does not read", [&](F &f) {
+               fb::RigExecWireStep packet = packetStep(f);
+               look(f, uint32_t(packet.object), 1, 0, 0);
+               _AppendStep(f, std::move(packet));
+           });
+    expect("a second pose version on a placement node",
+           "places a volume from 2 pose version lookups",
+           [&](F &f) { look(f, place, 1, 0, 0); });
+    expect("a rest frame on a placement node",
+           "reads a rest frame of a slot its node does not store", [&](F &f) {
+               look(f, place, 12, 0, -1);
+               for (fb::RigExecWireStep &step : f.steps)
+                   if (step.kind == fb::StepKind::OpNode &&
+                       step.object == int32_t(place))
+                       step.reads.push_back(
+                           fb::SlotRange(fb::SlotDomain::Rest, 0, 1));
+           });
+    expect("a commit gate on a placement node",
+           "reads the gates of a commit its node's record does not name",
+           [&](F &f) { look(f, place, 13, 0, -1); });
+    expect("avar bindings on a placement node",
+           "reads the avar bindings of a slot its node does not store",
+           [&](F &f) { look(f, place, 27, 0, -1); });
+    expect("a checkpoint the file does not hold",
+           "a checkpoint inputs lookup reads no input",
+           [&](F &f) { look(f, place, 28, 0, -1); });
+    expect("pose interpolator inputs on a placement node",
+           "reads the inputs of a pose interpolator its node does not store",
+           [&](F &f) { look(f, place, 29, 0, -1); });
+    expect("rest inputs on a placement node", "rest input",
+           [&](F &f) { look(f, place, 30, 0, -1); });
+    expect(
+        "another slot's rest frame on a provider matrix node",
+        "reads a rest frame of a slot its node does not store", [&](F &f) {
+            fb::RigExecWireStep matrix = _SpaceStep(f, "ProviderMatrix", 7, 1);
+            matrix.writes = {fb::SlotRange(fb::SlotDomain::FinalMatrix, 1, 2)};
+            matrix.reads = {
+                fb::SlotRange(fb::SlotDomain::Rest, 0, 1),
+                fb::SlotRange(fb::SlotDomain::RequiredStageFramesAdmission, 0,
+                              1)};
+            look(f, uint32_t(matrix.object), 12, 0, -1);
+            _AppendStep(f, std::move(matrix));
+        });
+    expect("a listed rest frame on a placement node",
+           "reads a rest frame of a slot its node does not store", [&](F &f) {
+               auto element = std::make_unique<fb::RigExecWireOpLookup>();
+               element->source = 12;
+               element->object = 0;
+               element->part = -1;
+               const uint32_t at = uint32_t(f.opGraph->lookups.size());
+               f.opGraph->lookups.push_back(std::move(element));
+               look(f, place, 5, at, 1);
+           });
+    expect(
+        "provider candidates on a placement node",
+        "reads the candidates of a provider value its node does not "
+        "answer",
+        [&](F &f) {
+            f.providerProgram =
+                std::make_unique<fb::RigExecWireProviderProgram>();
+            f.providerProgram->valueKeys = {"/Rig/Volume.value"};
+            f.providerProgram->defaults.resize(1);
+            fb::RigExecWireProviderOp attribute;
+            attribute.kind = uint32_t(RigExecProviderOpKind::Attribute);
+            attribute.owner = "/Rig/Volume.value";
+            attribute.output = 0;
+            f.providerProgram->ops.push_back(std::move(attribute));
+            fb::RigExecWireStep answer = _SpaceStep(f, "ProviderSelect", 37, 0);
+            answer.writes = {fb::SlotRange(fb::SlotDomain::SpaceValue, 0, 1)};
+            answer.reads = {fb::SlotRange(
+                fb::SlotDomain::RequiredStageFramesAdmission, 0, 1)};
+            _AppendStep(f, std::move(answer));
+            look(f, place, 17, 0, -1);
+        });
+    expect("a weight lookup on a placement node",
+           "reads a weight its node does not build", [&](F &f) {
+               _AppendStep(f, packetStep(f));
+               look(f, place, 2, 0, -1);
+           });
+    expect("a constraint lookup of a commit no constraint makes",
+           "a constraint lookup reads nothing constraint 0 holds",
+           [&](F &f) { look(f, place, 19, 0, -1); });
+    const auto constraintWalk = [](F &f) {
+        CHECK(f.pose);
+        if (f.pose->commits.empty())
+            f.pose->commits.emplace_back();
+        if (f.pose->walkSteps.empty())
+            f.pose->walkSteps.emplace_back();
+        CHECK(!f.pose->constraints.empty());
+        f.pose->walkSteps[0].solverBatch = false;
+        f.pose->walkSteps[0].index = 0;
+    };
+    for (const uint8_t source : {19, 20, 21, 22, 23, 24, 26})
+        expect("a constraint lookup on a placement node",
+               "reads a constraint its node does not solve", [&](F &f) {
+                   constraintWalk(f);
+                   look(f, place, source, 0,
+                        source == 24 ? 1 : (source == 19 ? 0 : -1));
+                   f.opGraph->lookups.back()->read = source == 20   ? 20
+                                                     : source == 22 ? 30
+                                                                    : 0;
+               });
+    for (const uint8_t target : {22, 23, 24})
+        expect("a constraint output on a placement node",
+               "node " + std::to_string(place) +
+                   " stores into constraint 0, which it does not solve",
+               [&](F &f) {
+                   if (target != 22)
+                       constraintWalk(f);
+                   auto output =
+                       std::make_unique<fb::RigExecWireOpHostOutput>();
+                   output->node = place;
+                   output->port = 1;
+                   output->target = target;
+                   output->object = 0;
+                   f.opGraph->hostOutputs.push_back(std::move(output));
+               });
+    expect("commit versions on a placement node",
+           "reads a commit its node does not write back",
+           [&](F &f) { look(f, place, 18, 0, 0); });
+    expect("a solver input on a placement node",
+           "reads a solver its node does not run",
+           [&](F &f) { look(f, place, 35, 0, 0); });
+    expect("a solver input of no solver",
+           "a solver lookup reads nothing solver 1000000 holds",
+           [&](F &f) { look(f, place, 35, 1000000, 0); });
+    expect("a solver input past the solver reads",
+           "a solver lookup reads nothing solver 0 holds",
+           [&](F &f) { look(f, place, 35, 0, 200); });
+    expect("an enabled state stored by a node storing no groups",
+           "stores whether revision 0 is enabled, but not its groups",
+           [&](F &f) {
+               auto output = std::make_unique<fb::RigExecWireOpHostOutput>();
+               output->node = place;
+               output->port = 1;
+               output->target = 6;
+               output->object = 0;
+               f.opGraph->hostOutputs.push_back(std::move(output));
+           });
+    {
+        // An unvalidated file may hold a null lookup: labelling its node's
+        // step reads no lookup through it.
+        _context = "op lookup owners: a null lookup labelled";
+        F f = _VolumeFile();
+        auto op = std::make_unique<fb::RigExecWireOpNode>();
+        auto input = std::make_unique<fb::RigExecWireOpNodeInput>();
+        input->host = 4;
+        input->object = uint32_t(f.opGraph->lookups.size());
+        op->inputs.push_back(std::move(input));
+        f.opGraph->lookups.push_back(nullptr);
+        fb::RigExecWireStep step;
+        step.kind = fb::StepKind::OpNode;
+        step.object = int32_t(f.opGraph->nodes.size());
+        f.opGraph->nodes.push_back(std::move(op));
+        _AppendStep(f, std::move(step));
+        CHECK(f.geometry != nullptr);
+        CHECK(RigExecFormatStepLabel(f, f.steps.size() - 1) ==
+              "OpNode op node " + std::to_string(f.opGraph->nodes.size() - 1));
+    }
+    std::printf("op lookup owners: %d foreign lookup(s) refused\n", cases);
+}
+
+/// One VolumePlacement op step per volume slot and phase, each placing its
+/// own slot alone: the form is accepted and round-trips; a node of a slot that is no volume, a pose lookup of no frame or of
+/// a version the step does not declare, a write other than its own
 /// WeightFrames slot, a second step of one volume, a volume with no step,
 /// another kind writing WeightFrames and a reader of a placement ahead of
 /// its step are refused, each naming the step.
@@ -2698,9 +3074,10 @@ TestVolumePlacementSteps()
     CHECK(_Write(valid, &bytes));
     const auto opened = _Open(bytes, &why);
     CHECK(opened && opened->steps.size() == _RegionBegin(*opened) + 3 &&
-          _RegionStep(*opened, 1).kind == fb::StepKind::VolumePlacements &&
-          _RegionStep(*opened, 1).object == 0 &&
-          _RegionStep(*opened, 1).part == 1);
+          _RegionStep(*opened, 1).kind == fb::StepKind::OpNode &&
+          _RegionStep(*opened, 1).object == _RegionStep(valid, 1).object &&
+          RigExecFormatStepLabel(*opened, _RegionBegin(*opened) + 2) ==
+              "OpNode /Rig/Ctl base");
     std::vector<uint8_t> again;
     CHECK(opened && _Write(*opened, &again) && again == bytes);
 
@@ -2719,93 +3096,77 @@ TestVolumePlacementSteps()
                         ok ? "(accepted)" : why.c_str(), text.c_str());
         }
     };
-    const auto wholeMap = [](F &f) { _RegionStep(f, 1).part = -1; };
-    const std::string retired = "step 1 (VolumePlacements every volume "
-                                "weight) is the retired whole-map placement "
-                                "(part -1)";
-    expect("whole-map form", retired, wholeMap);
-    {
-        _context = "volume placements open: whole-map form";
-        ++cases;
-        F file = _VolumeFile();
-        wholeMap(file);
-        CHECK(!_Open(_PackUnchecked(file), &why) &&
-              why == "invalid .rigexec: " + _RegionDiagnostic(file, retired));
-    }
-    expect("another part",
-           "step 1 (VolumePlacements every volume weight) has part 0, "
-           "which is no VolumePlacements form",
-           [](F &f) { _RegionStep(f, 1).part = 0; });
+    const std::string node = std::to_string(_RegionStep(valid, 1).object);
+    const size_t output = valid.opGraph->hostOutputs.size() - 2;
+    const size_t lookup = valid.opGraph->lookups.size() - 2;
     expect("no volume slot",
-           "step 1 (VolumePlacements /Rig/Slot0) places slot 1, which is no "
-           "volume slot",
-           [](F &f) {
-               _RegionStep(f, 1).object = 1;
-               _RegionStep(f, 1).reads = {
-                   fb::SlotRange(fb::SlotDomain::PoseFin, 1, 2)};
+           "op_graph.host_outputs: node " + node +
+               " places slot 1, which is no volume slot",
+           [&](F &f) {
+               f.opGraph->hostOutputs[output]->object = 1;
                _RegionStep(f, 1).writes = {
                    fb::SlotRange(fb::SlotDomain::WeightFrames, 1, 2)};
            });
     expect("slot past the slots",
-           "step 1 (VolumePlacements every volume weight) places slot 2, "
-           "which is no volume slot",
-           [](F &f) { _RegionStep(f, 1).object = 2; });
+           "op_graph.host_outputs: node " + node +
+               " places slot 2, which is no volume slot",
+           [&](F &f) { f.opGraph->hostOutputs[output]->object = 2; });
+    expect("a lookup of no fin or base frame",
+           "op_graph.lookups: a pose version lookup reads neither a fin nor "
+           "a base frame",
+           [&](F &f) { f.opGraph->lookups[lookup]->part = 2; });
+    expect("a lookup of an undeclared version",
+           "step 1 (OpNode /Rig/Ctl) looks up PoseFin[1], which it does not "
+           "read",
+           [&](F &f) { f.opGraph->lookups[lookup]->object = 1; });
     expect("another volume's slot",
-           "step 1 (VolumePlacements /Rig/Ctl) writes other than "
+           "step 1 (OpNode /Rig/Ctl) writes other than "
            "WeightFrames[0]",
            [](F &f) {
                _RegionStep(f, 1).writes = {
                    fb::SlotRange(fb::SlotDomain::WeightFrames, 1, 2)};
            });
     expect("more than its slot",
-           "step 1 (VolumePlacements /Rig/Ctl) writes other than "
+           "step 1 (OpNode /Rig/Ctl) writes other than "
            "WeightFrames[0]",
            [](F &f) {
                _RegionStep(f, 1).writes = {
                    fb::SlotRange(fb::SlotDomain::WeightFrames, 0, 2)};
            });
     expect("no write",
-           "step 1 (VolumePlacements /Rig/Ctl) writes other than "
+           "step 1 (OpNode /Rig/Ctl) writes other than "
            "WeightFrames[0]",
            [](F &f) { _RegionStep(f, 1).writes.clear(); });
     expect("a second step of one volume",
-           "step 3 (VolumePlacements /Rig/Ctl) places volume slot 0 again; "
-           "step 1 (VolumePlacements /Rig/Ctl) already does",
+           "step 3 (OpNode /Rig/Ctl) places volume slot 0 again; "
+           "step 1 (OpNode /Rig/Ctl) already does",
            [](F &f) { _AppendStep(f, _RegionStep(f, 1)); });
     expect("a volume with no step",
-           "volume slot 1 (/Rig/Slot0) has no VolumePlacements step",
+           "volume slot 1 (/Rig/Slot0) has no VolumePlacement op step",
            [](F &f) { f.constants->noScaleAvars[1] = 1; });
-    // A retired kind is named as one ahead of the WeightFrames rule its
-    // write would break.
-    expect("a placement step of the retired kind",
-           "step 1 is a retired SnapshotFinals step",
-           [](F &f) { _RegionStep(f, 1).kind = fb::StepKind::SnapshotFinals; });
     expect("a weight packet writing WeightFrames",
-           "step 3 (WeightPacket /Rig/W) writes WeightFrames, which only a "
-           "VolumePlacements step writes",
+           "step 3 (OpNode /Rig/W) writes other than the WeightPacket of "
+           "weight object 0",
            [](F &f) {
-               fb::RigExecWireStep packet;
-               packet.kind = fb::StepKind::WeightPacket;
-               packet.object = 0;
-               packet.writes = {
-                   fb::SlotRange(fb::SlotDomain::WeightPacket, 0, 1),
-                   fb::SlotRange(fb::SlotDomain::WeightFrames, 0, 1)};
+               fb::RigExecWireStep packet = _PacketStep(f, 0);
+               packet.writes.push_back(
+                   fb::SlotRange(fb::SlotDomain::WeightFrames, 0, 1));
                _AppendStep(f, std::move(packet));
            });
 
     // A reader of a volume's placement: after its step it reads what the
     // step wrote; ahead of it, the producer check refuses it.
-    fb::RigExecWireStep reader;
-    reader.kind = fb::StepKind::WeightPacket;
-    reader.object = 0;
-    reader.reads = {
-        fb::SlotRange(fb::SlotDomain::WeightFrames, 0, 1),
-        fb::SlotRange(fb::SlotDomain::RequiredStageFramesAdmission, 0, 1)};
-    reader.writes = {fb::SlotRange(fb::SlotDomain::WeightPacket, 0, 1)};
+    const auto reader = [](F &f) {
+        fb::RigExecWireStep step = _PacketStep(f, 0);
+        step.reads = {
+            fb::SlotRange(fb::SlotDomain::WeightFrames, 0, 1),
+            fb::SlotRange(fb::SlotDomain::RequiredStageFramesAdmission, 0, 1)};
+        return step;
+    };
     {
         _context = "volume placements: reader after its step";
         F file = _VolumeFile();
-        _AppendStep(file, reader);
+        _AppendStep(file, reader(file));
         why.clear();
         CHECK(RigExecFormatValidate(file, &why));
         if (!why.empty()) {
@@ -2816,7 +3177,7 @@ TestVolumePlacementSteps()
            "step 1 reads WeightFrames slots [0, 1), which no earlier step "
            "writes",
            [&reader](F &f) {
-               _AppendStep(f, reader);
+               _AppendStep(f, reader(f));
                // Swap the two last steps: the reader runs before the
                // placement it reads.
                std::swap(_RegionStep(f, 1), _RegionStep(f, 3));
@@ -2839,18 +3200,19 @@ TestStepLabels()
     // The rich file's compose step names a group the file does not hold.
     const RigExecWireFile rich = _RichFile();
     CHECK(RigExecFormatStepLabel(rich, _RegionBegin(rich)) ==
-          "ComposeSubtree /Rig/Ctl");
+          "OpNode /Rig/Ctl");
     CHECK(RigExecFormatStepLabel(rich, _RegionBegin(rich) + 1) ==
           std::to_string(_RegionBegin(rich) + 1));
     const RigExecWireFile volume = _VolumeFile();
     CHECK(RigExecFormatStepLabel(volume, _RegionBegin(volume) + 1) ==
-          "VolumePlacements /Rig/Ctl");
+          "OpNode /Rig/Ctl");
 
     size_t checked = 3;
     const auto label =
         [&](const char *want,
             const std::function<void(RigExecWireFile &)> &mutate) {
             RigExecWireFile file = _Copy(rich);
+            _RegionStep(file, 0).object = 0;
             mutate(file);
             const std::string got =
                 RigExecFormatStepLabel(file, _RegionBegin(file));
@@ -2861,77 +3223,22 @@ TestStepLabels()
             }
         };
     using fb::StepKind;
-    label("VolumePlacements every volume weight", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::VolumePlacements;
-        _RegionStep(f, 0).part = -1;
+    label("OpNode /Rig/Ctl final", [](RigExecWireFile &f) {
+        _RegionStep(f, 0) = _SpaceStep(f, "ProviderMatrix", 7, 0);
     });
-    const auto group = [](RigExecWireFile &f) {
-        f.pose->composeGroups.resize(1);
-        f.pose->composeGroups[0].begin = 0;
-        f.pose->composeGroups[0].end = 1;
-    };
-    label("ComposeSubtree /Rig/Ctl", group);
-    label("ComposeSubtree 7", [&group](RigExecWireFile &f) {
-        group(f);
-        _RegionStep(f, 0).object = 7;
-    });
-    label("Solve /Rig/Ctl",
-          [](RigExecWireFile &f) { _RegionStep(f, 0).kind = StepKind::Solve; });
-    label("Constraint /Rig/Ctl", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::Constraint;
-    });
-    label("CommitApply batch 0", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::CommitApply;
-        f.pose->commits[0].moverPath = 0;
-    });
-    label("ProviderMatrix /Rig/Ctl final", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::ProviderMatrix;
-        _RegionStep(f, 0).part = 1;
-    });
-    label("ProviderMatrix /Rig/Ctl base", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::ProviderMatrix;
-        _RegionStep(f, 0).part = 0;
-    });
-    label("SnapshotFinals every provider", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::SnapshotFinals;
-    });
-    label("PoseInterpolator /Rig/Ctl", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::PoseInterpolator;
-    });
-    label("WeightPacket /Rig/W", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::WeightPacket;
-    });
-    label("RevisionFuse /Rig/Mover", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::RevisionFuse;
-    });
-    label("ChainStatus /Rig/Mesh.points", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::ChainStatus;
-    });
-    label("Derived /Rig/Mesh.points", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::Derived;
-    });
-    label("InfluenceFold 3", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::InfluenceFold;
-        _RegionStep(f, 0).object = 3;
+    label("OpNode /Rig/Ctl base", [](RigExecWireFile &f) {
+        _RegionStep(f, 0) = _SpaceStep(f, "ProviderMatrix", 8, 0);
     });
     // A frame record names its provider and the writer it records after;
     // an object past the records and a provider past the slots keep their
     // numbers.
     const auto record = [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::FrameMatrix;
+        _RegionStep(f, 0) = _SpaceStep(f, "FrameMatrix", 9, 0);
         f.pose->frameRecords = {fb::FrameRecord(0, 0, 0, -1, 1, _pMover)};
     };
-    label("FrameMatrix /Rig/Ctl after /Rig/Mover", record);
-    label("FrameMatrix record 1", [&record](RigExecWireFile &f) {
-        record(f);
-        _RegionStep(f, 0).object = 1;
-    });
-    label("FrameMatrix record -1", [&record](RigExecWireFile &f) {
-        record(f);
-        _RegionStep(f, 0).object = -1;
-    });
-    label("FrameMatrix slot 4 after /Rig/Mover", [](RigExecWireFile &f) {
-        _RegionStep(f, 0).kind = StepKind::FrameMatrix;
+    label("OpNode /Rig/Ctl after /Rig/Mover", record);
+    label("OpNode slot 4 after /Rig/Mover", [](RigExecWireFile &f) {
+        _RegionStep(f, 0) = _SpaceStep(f, "FrameMatrix", 9, 0);
         f.pose->frameRecords = {fb::FrameRecord(4, 0, -1, 0, 1, _pMover)};
     });
     std::printf("step labels: %zu checked\n", checked);
@@ -2939,11 +3246,11 @@ TestStepLabels()
 
 /// The rich file with a second slot, /Rig/Slot0, both composed by step 0
 /// (compose group [0, 2), so PoseFin versions 0 and 1 are the composes);
-/// commit 0 writes slot 0's last version, 2, in step 1; and frame record 0
-/// of slot 0 after commit 0 reads version 2 in step 2, which declares
-/// PoseFin[0] and CommitTable[0] and writes FrameMatrix[0]. \p solver makes
-/// commit 0 a solver batch over both slots (versions 2 and 3), step 1 its
-/// SolverCommit, and the record a solver's at position 0.
+/// commit 0's PoseCommit op node writes slot 0's last version, 2, in step 1;
+/// and frame record 0 of slot 0 after commit 0 reads version 2 in step 2,
+/// which declares PoseFin[0] and CommitTable[0] and writes FrameMatrix[0].
+/// \p solver makes commit 0 a solver batch over both slots (versions 2 and
+/// 3) and the record a solver's at position 0.
 RigExecWireFile
 _RecordFile(bool solver = false)
 {
@@ -2964,16 +3271,14 @@ _RecordFile(bool solver = false)
     commit.slotWrites =
         solver ? std::vector<uint32_t>{2, 3} : std::vector<uint32_t>{2};
     fb::RigExecWireStep writer;
-    writer.kind =
-        solver ? fb::StepKind::SolverCommit : fb::StepKind::Constraint;
-    writer.object = 0;
+    writer.kind = fb::StepKind::OpNode;
+    writer.object = -1;
     writer.reads = {fb::SlotRange(fb::SlotDomain::PoseFin, 0, 1)};
     writer.writes = {fb::SlotRange(fb::SlotDomain::CommitTable, 0, 1),
                      fb::SlotRange(fb::SlotDomain::PoseFin, 2, solver ? 4 : 3)};
     _AppendStep(f, std::move(writer));
     fb::RigExecWireStep frame;
-    frame.kind = fb::StepKind::FrameMatrix;
-    frame.object = 0;
+    frame.kind = fb::StepKind::OpNode;
     frame.reads = {fb::SlotRange(fb::SlotDomain::PoseFin, 2, 3),
                    fb::SlotRange(fb::SlotDomain::CommitTable, 0, 1)};
     frame.writes = {fb::SlotRange(fb::SlotDomain::FrameMatrix, 0, 1)};
@@ -2981,681 +3286,15 @@ _RecordFile(bool solver = false)
     f.pose->frameRecords = {
         fb::FrameRecord(0, 0, solver ? -1 : 0, solver ? 0 : -1, 2, _pCtl)};
     _AddFixtureHeads(f);
+    _RegionStep(f, 2).object = _SpaceStep(f, "FrameMatrix", 9, 0).object;
+    for (fb::RigExecWireStep &step : f.steps)
+        if (step.kind == fb::StepKind::OpNode && step.object < 0)
+            step.object = _CommitStep(f, 0).object;
     _DeclareFixtureStageFrames(f);
     return f;
 }
 
-/// Removes step \p step from \p f, which has one cluster and no edges.
-void
-_DropStep(RigExecWireFile &f, size_t step)
-{
-    step += _RegionBegin(f);
-    f.steps.erase(f.steps.begin() + std::ptrdiff_t(step));
-    f.clustering->clusterOf.pop_back();
-    std::vector<int32_t> &members = f.clustering->clusters[0].members;
-    members.pop_back();
-}
-
-/// The record file with the rich revision's transform phase AtPrim at
-/// /Rig/Ctl, provider slot 0, record 0 listed for its transform and its one
-/// influence (slot 0); its phased input /Rig/Mesh.points and its blend
-/// sample both read chain 0's published points (Final). Step 3 folds
-/// revision 0, declaring FrameMatrix[0]; step 4, chain 0's status, writes
-/// ChainPoints[0]; step 5, the revision's RevisionStatic, declares it.
-RigExecWireFile
-_PhaseFile()
-{
-    RigExecWireFile f = _RecordFile();
-    fb::RigExecWireRevision &r = f.geometry->chains[0].revisions[0];
-    r.binding->transformPhase.kind = uint8_t(fb::ReadPhaseKind::AtPrim);
-    r.binding->transformPhase.prim = _pCtl;
-    r.transformSlot = 0;
-    r.transformRecords = {0};
-    r.influenceSlots = {0};
-    r.influenceRecords.resize(1);
-    r.influenceRecords[0].v = {0};
-    RigExecWireReadPhase final;
-    final.kind = uint8_t(fb::ReadPhaseKind::Final);
-    r.binding->phaseInputs = {_pMeshPoints};
-    r.binding->phases = {final};
-    RigExecWirePointsBinding published;
-    published.inputPath = _pMeshPoints;
-    published.phase = final;
-    published.candidates = {fb::PointVersion(0, 1)};
-    published.finalRead = true;
-    published.diagnoseMiss = true;
-    r.pointBindings = {published};
-    fb::RigExecWireBlendSample &sample = r.blendChannels[0].samples[0];
-    sample.pointsPath = _pMeshPoints;
-    sample.phase = final;
-    published.diagnoseMiss = false;
-    sample.pointBinding = std::make_unique<RigExecWirePointsBinding>(published);
-    fb::RigExecWireStep fold;
-    fold.kind = fb::StepKind::InfluenceFold;
-    fold.object = 0;
-    fold.reads = {fb::SlotRange(fb::SlotDomain::FrameMatrix, 0, 1)};
-    fold.writes = {fb::SlotRange(fb::SlotDomain::RevisionTransforms, 0, 1)};
-    _AppendStep(f, std::move(fold));
-    fb::RigExecWireStep status;
-    status.kind = fb::StepKind::ChainStatus;
-    status.object = 0;
-    status.reads = {fb::SlotRange(fb::SlotDomain::ChainBase, 0, 1)};
-    status.writes = {fb::SlotRange(fb::SlotDomain::ChainPoints, 0, 1)};
-    _AppendStep(f, std::move(status));
-    fb::RigExecWireStep reader;
-    reader.kind = fb::StepKind::RevisionStatic;
-    reader.object = 0;
-    reader.reads = {fb::SlotRange(fb::SlotDomain::RevisionTransforms, 0, 1),
-                    fb::SlotRange(fb::SlotDomain::ChainPoints, 0, 1)};
-    reader.writes = {fb::SlotRange(fb::SlotDomain::RevisionPacket, 0, 1)};
-    _AppendStep(f, std::move(reader));
-    _DeclareFixtureStageFrames(f);
-    return f;
-}
-
-bool
-_Same(const fb::FrameRecord &a, const fb::FrameRecord &b)
-{
-    return a.slot() == b.slot() && a.commit() == b.commit() &&
-           a.target() == b.target() && a.position() == b.position() &&
-           a.version() == b.version() && a.moverLabel() == b.moverLabel();
-}
-
-bool
-_Same(const RigExecWirePointsBinding &a, const RigExecWirePointsBinding &b)
-{
-    if (a.inputPath != b.inputPath || a.phase.kind != b.phase.kind ||
-        a.phase.prim != b.phase.prim || a.finalRead != b.finalRead ||
-        a.diagnoseMiss != b.diagnoseMiss ||
-        a.candidates.size() != b.candidates.size()) {
-        return false;
-    }
-    for (size_t k = 0; k < a.candidates.size(); ++k) {
-        if (a.candidates[k].chain() != b.candidates[k].chain() ||
-            a.candidates[k].version() != b.candidates[k].version()) {
-            return false;
-        }
-    }
-    return true;
-}
-
-/// Frame records, the record lists of an AtPrim transform phase and point
-/// bindings: a constraint's and a solver's record, a revision's lists, a
-/// phased input's and a blend sample's binding, a version read and a
-/// derived reader are accepted and survive Write -> Open -> Write field for
-/// field; each rule refuses its violation with its exact text, naming the
-/// step, ahead of the step graph's producer check.
-void
-TestPhaseTables()
-{
-    _context = "phase tables";
-    std::string why;
-    const auto accepted = [&](const char *name, const RigExecWireFile &file) {
-        _context = std::string("phase tables: ") + name;
-        const bool ok = RigExecFormatValidate(file, &why);
-        CHECK(ok);
-        if (!ok) {
-            std::printf("  %s refused: %s\n", name, why.c_str());
-        }
-        return ok;
-    };
-    const RigExecWireFile phase = _PhaseFile();
-    if (accepted("phase file", phase)) {
-        std::vector<uint8_t> bytes;
-        CHECK(_Write(phase, &bytes));
-        const auto o = _Open(bytes, &why);
-        CHECK(o != nullptr);
-        if (o) {
-            std::vector<uint8_t> again;
-            CHECK(_Write(*o, &again) && again == bytes);
-            CHECK(o->pose->frameRecords.size() == 1 &&
-                  _Same(o->pose->frameRecords[0], phase.pose->frameRecords[0]));
-            const fb::RigExecWireRevision &want =
-                phase.geometry->chains[0].revisions[0];
-            const fb::RigExecWireRevision &got =
-                o->geometry->chains[0].revisions[0];
-            CHECK(got.transformRecords == std::vector<uint32_t>({0}));
-            CHECK(got.influenceRecords.size() == 1 &&
-                  got.influenceRecords[0].v == std::vector<uint32_t>({0}));
-            CHECK(got.pointBindings.size() == 1 &&
-                  _Same(got.pointBindings[0], want.pointBindings[0]));
-            const auto &sample = got.blendChannels[0].samples[0];
-            CHECK(sample.pointBinding &&
-                  _Same(*sample.pointBinding,
-                        *want.blendChannels[0].samples[0].pointBinding));
-            CHECK(!o->geometry->chains[0]
-                       .derived[0]
-                       .revision->pointBindings.size());
-        }
-    }
-    const RigExecWireFile solver = _RecordFile(true);
-    if (accepted("solver record", solver)) {
-        std::vector<uint8_t> bytes;
-        const auto o = _Write(solver, &bytes) ? _Open(bytes, &why) : nullptr;
-        CHECK(o && o->pose->frameRecords.size() == 1 &&
-              _Same(o->pose->frameRecords[0], solver.pose->frameRecords[0]));
-    }
-
-    using F = RigExecWireFile;
-    // A record reading a version its commit read rather than wrote: the
-    // compose's, written before the record's step.
-    const auto composeVersion = [](F &f) {
-        f.pose->frameRecords[0] = fb::FrameRecord(0, 0, 0, -1, 0, _pCtl);
-        _RegionStep(f, 2).reads[0] =
-            fb::SlotRange(fb::SlotDomain::PoseFin, 0, 1);
-    };
-    {
-        F file = _RecordFile();
-        composeVersion(file);
-        accepted("record of a read version", file);
-    }
-    // A second commit, /Rig/Mover, writing slot 0's last version (2) in
-    // step 3, after the record's step; commit 0 writes version 4 before it.
-    const auto laterCommit = [](F &f) {
-        fb::RigExecWireCommit later;
-        later.moverPath = _pMover;
-        later.slots = {0};
-        later.slotWrites = {2};
-        f.pose->commits[0].slotWrites = {4};
-        _RegionStep(f, 1).writes[1] =
-            fb::SlotRange(fb::SlotDomain::PoseFin, 4, 5);
-        f.pose->constraints.push_back(f.pose->constraints[0]);
-        fb::RigExecWireWalkStep walk;
-        walk.index = 1;
-        f.pose->walkSteps.push_back(std::move(walk));
-        f.pose->commits.push_back(std::move(later));
-        fb::RigExecWireStep step;
-        step.kind = fb::StepKind::Constraint;
-        step.object = 1;
-        step.reads = {fb::SlotRange(fb::SlotDomain::PoseFin, 0, 1),
-                      fb::SlotRange(fb::SlotDomain::Rest, 0, 1)};
-        step.writes = {fb::SlotRange(fb::SlotDomain::CommitTable, 1, 2),
-                       fb::SlotRange(fb::SlotDomain::PoseFin, 2, 3)};
-        _AppendStep(f, std::move(step));
-        f.pose->frameRecords[0] = fb::FrameRecord(0, 0, 0, -1, 4, _pCtl);
-        _RegionStep(f, 2).reads[0] =
-            fb::SlotRange(fb::SlotDomain::PoseFin, 4, 5);
-        _DeclareFixtureStageFrames(f);
-    };
-    {
-        F file = _RecordFile();
-        laterCommit(file);
-        accepted("record before a later commit", file);
-    }
-    // A non-final version: the binding reads what revision 0's fuse, step
-    // 6, left (version 1), through RevisionDone[0] and ChainDirty[0].
-    const auto version = [](F &f) {
-        fb::RigExecWireRevision &r = f.geometry->chains[0].revisions[0];
-        RigExecWireReadPhase atPrim;
-        atPrim.kind = uint8_t(fb::ReadPhaseKind::AtPrim);
-        atPrim.prim = _pMover;
-        r.binding->phases = {atPrim};
-        r.pointBindings[0].phase = atPrim;
-        r.pointBindings[0].finalRead = false;
-        fb::RigExecWireStep fuse;
-        fuse.kind = fb::StepKind::RevisionFuse;
-        fuse.object = 0;
-        fuse.writes = {fb::SlotRange(fb::SlotDomain::RevisionDone, 0, 1),
-                       fb::SlotRange(fb::SlotDomain::ChainDirty, 0, 1)};
-        _AppendStep(f, std::move(fuse));
-        fb::RigExecWireStep reader = _RegionStep(f, 5);
-        reader.reads.push_back(
-            fb::SlotRange(fb::SlotDomain::RevisionDone, 0, 1));
-        reader.reads.push_back(fb::SlotRange(fb::SlotDomain::ChainDirty, 0, 1));
-        _DropStep(f, 5);
-        _AppendStep(f, std::move(reader));
-        _DeclareFixtureStageFrames(f);
-    };
-    {
-        F file = _PhaseFile();
-        version(file);
-        accepted("version read", file);
-    }
-    // A derived target reading its chain's published points.
-    const auto derivedReader = [](F &f) {
-        fb::RigExecWireRevision &d = *f.geometry->chains[0].derived[0].revision;
-        RigExecWireReadPhase final;
-        final.kind = uint8_t(fb::ReadPhaseKind::Final);
-        d.binding->phaseInputs = {_pMeshPoints};
-        d.binding->phases = {final};
-        RigExecWirePointsBinding published;
-        published.inputPath = _pMeshPoints;
-        published.phase = final;
-        published.candidates = {fb::PointVersion(0, 1)};
-        published.finalRead = true;
-        published.diagnoseMiss = true;
-        d.pointBindings = {published};
-        fb::RigExecWireStep step;
-        step.kind = fb::StepKind::Derived;
-        step.object = 0;
-        step.reads = {fb::SlotRange(fb::SlotDomain::ChainPoints, 0, 1)};
-        step.writes = {fb::SlotRange(fb::SlotDomain::DerivedOut, 0, 1)};
-        _AppendStep(f, std::move(step));
-        _DeclareFixtureStageFrames(f);
-    };
-    {
-        F file = _PhaseFile();
-        derivedReader(file);
-        accepted("derived reader", file);
-    }
-
-    int cases = 0;
-    const auto expect = [&](const char *name, const std::string &text,
-                            const std::function<F()> &make) {
-        _context = std::string("phase tables: ") + name;
-        ++cases;
-        const F file = make();
-        const bool ok = RigExecFormatValidate(file, &why);
-        CHECK(!ok && why == _RegionDiagnostic(file, text));
-        if (ok || why != _RegionDiagnostic(file, text)) {
-            std::printf("  got '%s', expected '%s'\n",
-                        ok ? "(accepted)" : why.c_str(), text.c_str());
-        }
-    };
-    const auto record = [](const std::function<void(F &)> &mutate,
-                           bool solverForm = false) {
-        return [mutate, solverForm] {
-            F f = _RecordFile(solverForm);
-            mutate(f);
-            return f;
-        };
-    };
-    const auto phased = [](const std::function<void(F &)> &mutate) {
-        return [mutate] {
-            F f = _PhaseFile();
-            mutate(f);
-            return f;
-        };
-    };
-    const std::string frame = "step 2 (FrameMatrix /Rig/Ctl after /Rig/Ctl)";
-    const std::string fold = "step 3 (InfluenceFold /Rig/Mover)";
-    const std::string reader = "step 5 (RevisionStatic /Rig/Mover)";
-
-    // The records and their FrameMatrix steps.
-    expect("version a later commit writes",
-           frame + " is bound to PoseFin version 2 of /Rig/Ctl, which step 3 "
-                   "(Constraint /Rig/Mover) writes at or after it",
-           record([&](F &f) {
-               laterCommit(f);
-               f.pose->frameRecords[0] = fb::FrameRecord(0, 0, 0, -1, 2, _pCtl);
-           }));
-    expect("version of another slot",
-           frame + " is bound to PoseFin version 1 of /Rig/Slot0, not of the "
-                   "provider it records",
-           record([](F &f) {
-               f.pose->frameRecords[0] = fb::FrameRecord(0, 0, 0, -1, 1, _pCtl);
-           }));
-    expect("version no step writes",
-           frame + " is bound to PoseFin version 3, which no step writes",
-           record([](F &f) {
-               f.pose->frameRecords[0] = fb::FrameRecord(0, 0, 0, -1, 3, _pCtl);
-           }));
-    expect("solver position of another slot",
-           frame + " reads position 1 of commit 0, which is not the provider "
-                   "it records",
-           record(
-               [](F &f) {
-                   f.pose->frameRecords[0] =
-                       fb::FrameRecord(0, 0, -1, 1, 2, _pCtl);
-               },
-               true));
-    expect("solver position past the slots",
-           frame + " reads position 2 of commit 0, which is not the provider "
-                   "it records",
-           record(
-               [](F &f) {
-                   f.pose->frameRecords[0] =
-                       fb::FrameRecord(0, 0, -1, 2, 2, _pCtl);
-               },
-               true));
-    expect("solver record with a target",
-           frame + " records commit 0, a solver's, at target 0; a solver's "
-                   "record has target -1",
-           record(
-               [](F &f) {
-                   f.pose->frameRecords[0] =
-                       fb::FrameRecord(0, 0, 0, 0, 2, _pCtl);
-               },
-               true));
-    expect("constraint record with a position",
-           frame + " records commit 0, a constraint's, at target 0 and "
-                   "position 0; a constraint's record has a target and "
-                   "position -1",
-           record([](F &f) {
-               f.pose->frameRecords[0] = fb::FrameRecord(0, 0, 0, 0, 2, _pCtl);
-           }));
-    expect("record with no step",
-           "frame record 0 of /Rig/Ctl after /Rig/Ctl has no FrameMatrix step",
-           record([](F &f) { _DropStep(f, 2); }));
-    expect("two steps for one record",
-           "step 3 (FrameMatrix /Rig/Ctl after /Rig/Ctl) evaluates the same "
-           "frame record as " +
-               frame,
-           record([](F &f) { _AppendStep(f, _RegionStep(f, 2)); }));
-    expect("object past the records",
-           "step 2 (FrameMatrix record 1) names frame record 1 of 1",
-           record([](F &f) { _RegionStep(f, 2).object = 1; }));
-    // A record's own fields out of range: named by its FrameMatrix step,
-    // and by the record's row only when no step evaluates it.
-    expect("record past the slots",
-           "step 2 (FrameMatrix slot 2 after /Rig/Ctl) names slot 2 of 2",
-           record([](F &f) {
-               f.pose->frameRecords[0] = fb::FrameRecord(2, 0, 0, -1, 2, _pCtl);
-           }));
-    expect("record commit past the commits",
-           frame + " names commit 5 of " +
-               std::to_string(_RecordFile(false).pose->commits.size()),
-           record([](F &f) {
-               f.pose->frameRecords[0] = fb::FrameRecord(0, 5, 0, -1, 2, _pCtl);
-           }));
-    expect("record version past the pool",
-           frame + " is bound to PoseFin version 4, which no step writes",
-           record([](F &f) {
-               f.pose->frameRecords[0] = fb::FrameRecord(0, 0, 0, -1, 4, _pCtl);
-               _RegionStep(f, 2).reads[0] =
-                   fb::SlotRange(fb::SlotDomain::PoseFin, 4, 5);
-           }));
-    expect("record mover label past the paths",
-           "step 2 (FrameMatrix /Rig/Ctl after ) names mover label path id "
-           "999 of " +
-               std::to_string(_RecordFile(false).paths.size()),
-           record([](F &f) {
-               f.pose->frameRecords[0] = fb::FrameRecord(0, 0, 0, -1, 2, 999);
-           }));
-    expect("record with no step past the slots",
-           "pose.frame_records[0].slot: 2 out of range (2)", record([](F &f) {
-               _DropStep(f, 2);
-               f.pose->frameRecords[0] = fb::FrameRecord(2, 0, 0, -1, 2, _pCtl);
-           }));
-    expect("no CommitTable read", frame + " does not declare CommitTable[0]",
-           record([](F &f) {
-               _RegionStep(f, 2).reads = {
-                   fb::SlotRange(fb::SlotDomain::PoseFin, 2, 3)};
-           }));
-    expect("no PoseFin read", frame + " does not declare PoseFin[2]",
-           record([](F &f) {
-               _RegionStep(f, 2).reads = {
-                   fb::SlotRange(fb::SlotDomain::CommitTable, 0, 1)};
-           }));
-    // Ahead of its commit: the version is the compose's, so only the
-    // commit's table is unwritten; with the commit's step gone, no step
-    // writes it. Either way the producer check would name an unproduced
-    // CommitTable read instead.
-    expect("ahead of its commit",
-           "step 1 (FrameMatrix /Rig/Ctl after /Rig/Ctl) reads the exit of "
-           "commit 0, which step 2 (Constraint /Rig/Ctl) writes at or after "
-           "it",
-           record([&](F &f) {
-               composeVersion(f);
-               std::swap(_RegionStep(f, 1), _RegionStep(f, 2));
-           }));
-    expect("commit with no step",
-           "step 1 (FrameMatrix /Rig/Ctl after /Rig/Ctl) reads the exit of "
-           "commit 0, which no step writes",
-           record([&](F &f) {
-               composeVersion(f);
-               _DropStep(f, 1);
-           }));
-    // A retired kind is named as one ahead of the frame-record rule a
-    // commit missing its first step would break.
-    expect("a commit step of the retired kind",
-           "step 1 is a retired SnapshotFinals step", record([](F &f) {
-               _RegionStep(f, 1).kind = fb::StepKind::SnapshotFinals;
-           }));
-    expect("another kind writing FrameMatrix",
-           "step 1 (Constraint /Rig/Ctl) writes FrameMatrix, which only a "
-           "FrameMatrix step writes",
-           record([](F &f) {
-               _RegionStep(f, 1).writes.push_back(
-                   fb::SlotRange(fb::SlotDomain::FrameMatrix, 0, 1));
-           }));
-    expect("FrameMatrix writing more than its record",
-           frame + " writes other than FrameMatrix[0]", record([](F &f) {
-               _RegionStep(f, 2).writes = {
-                   fb::SlotRange(fb::SlotDomain::FrameMatrix, 0, 2)};
-           }));
-    expect("two composes of one version",
-           "step 3 (ComposeSubtree /Rig/Ctl) writes PoseFin version 0, which "
-           "step 0 (ComposeSubtree /Rig/Ctl) writes too",
-           record([](F &f) {
-               fb::RigExecWireStep again = _RegionStep(f, 0);
-               again.overrideInputs.clear();
-               _AppendStep(f, std::move(again));
-           }));
-
-    // The record lists an AtPrim transform phase folds.
-    expect("transform record past the records",
-           fold + " reads frame record 1 of 1", phased([](F &f) {
-               f.geometry->chains[0].revisions[0].transformRecords = {1};
-           }));
-    expect("influence lists of another count",
-           fold + " holds 2 influence record lists for 1 influence slots",
-           phased([](F &f) {
-               f.geometry->chains[0].revisions[0].influenceRecords.resize(2);
-           }));
-    expect("record of another provider",
-           fold + " reads frame record 0 of /Rig/Ctl for its transform, "
-                  "whose provider is /Rig/Slot0",
-           phased([](F &f) {
-               f.geometry->chains[0].revisions[0].transformSlot = 1;
-           }));
-    expect("influence record of another provider",
-           fold + " reads frame record 0 of /Rig/Ctl for influence 0, whose "
-                  "provider is /Rig/Slot0",
-           phased([](F &f) {
-               f.geometry->chains[0].revisions[0].influenceSlots = {1};
-           }));
-    expect("records without an AtPrim phase",
-           fold + " holds frame records for a transform phase that is not "
-                  "AtPrim",
-           phased([](F &f) {
-               f.geometry->chains[0].revisions[0].binding->transformPhase.kind =
-                   uint8_t(fb::ReadPhaseKind::Preceding);
-           }));
-    expect("fold without its FrameMatrix read",
-           fold + " does not declare FrameMatrix[0]",
-           phased([](F &f) { _RegionStep(f, 3).reads.clear(); }));
-    expect("records with no fold",
-           "geometry.chains[0].revisions[0]: frame records with no "
-           "InfluenceFold step to read them",
-           phased([](F &f) {
-               _RegionStep(f, 3).kind = fb::StepKind::RevisionChunk;
-           }));
-
-    // Point bindings.
-    expect(
-        "candidate chain past the chains",
-        reader + " binds /Rig/Mesh.points to chain 1 of 1", phased([](F &f) {
-            f.geometry->chains[0].revisions[0].pointBindings[0].candidates = {
-                fb::PointVersion(1, 1)};
-        }));
-    expect(
-        "candidate version past the revisions",
-        reader + " binds /Rig/Mesh.points to version 2 of chain 0, past "
-                 "its last version 1",
-        phased([](F &f) {
-            f.geometry->chains[0].revisions[0].pointBindings[0].candidates = {
-                fb::PointVersion(0, 2)};
-        }));
-    expect(
-        "negative candidate version",
-        reader + " binds /Rig/Mesh.points to version -1 of chain 0, which "
-                 "is no version",
-        phased([](F &f) {
-            f.geometry->chains[0].revisions[0].pointBindings[0].candidates = {
-                fb::PointVersion(0, -1)};
-        }));
-    expect(
-        "final read of an earlier version",
-        reader + " binds /Rig/Mesh.points as a final read of version 0 of "
-                 "chain 0, not its last version 1",
-        phased([](F &f) {
-            f.geometry->chains[0].revisions[0].pointBindings[0].candidates = {
-                fb::PointVersion(0, 0)};
-        }));
-    expect(
-        "final read of two candidates",
-        reader + " binds /Rig/Mesh.points as a final read of 2 "
-                 "candidates; a final read has one",
-        phased([](F &f) {
-            f.geometry->chains[0].revisions[0].pointBindings[0].candidates = {
-                fb::PointVersion(0, 1), fb::PointVersion(0, 1)};
-        }));
-    expect("bindings of another count",
-           reader + " holds 2 point bindings for 1 phased inputs",
-           phased([](F &f) {
-               auto &bindings =
-                   f.geometry->chains[0].revisions[0].pointBindings;
-               bindings.push_back(bindings[0]);
-           }));
-    expect("binding of another input",
-           reader + " binds /Rig/Ctl.tx for phased input 0, which is "
-                    "/Rig/Mesh.points",
-           phased([](F &f) {
-               f.geometry->chains[0].revisions[0].pointBindings[0].inputPath =
-                   _pCtlTx;
-           }));
-    expect("binding at another phase",
-           reader + " binds /Rig/Mesh.points at a phase other than the one "
-                    "it declares",
-           phased([](F &f) {
-               f.geometry->chains[0].revisions[0].pointBindings[0].phase.kind =
-                   uint8_t(fb::ReadPhaseKind::Preceding);
-           }));
-    expect("reader without its ChainPoints read",
-           reader + " does not declare ChainPoints[0] for /Rig/Mesh.points",
-           phased([](F &f) {
-               _RegionStep(f, 5).reads = {
-                   fb::SlotRange(fb::SlotDomain::RevisionTransforms, 0, 1)};
-           }));
-    expect("version reader without its ChainDirty read",
-           "step 6 (RevisionStatic /Rig/Mover) does not declare "
-           "ChainDirty[0] for /Rig/Mesh.points",
-           phased([&](F &f) {
-               version(f);
-               auto &reads = _RegionStep(f, 6).reads;
-               reads.erase(std::remove_if(reads.begin(), reads.end(),
-                                          [](const auto &range) {
-                                              return range.domain() ==
-                                                     fb::SlotDomain::ChainDirty;
-                                          }),
-                           reads.end());
-           }));
-    expect("derived reader without its ChainPoints read",
-           "step 6 (Derived /Rig/Mesh.points) does not declare ChainPoints[0] "
-           "for /Rig/Mesh.points",
-           phased([&](F &f) {
-               derivedReader(f);
-               _RegionStep(f, 6).reads.clear();
-           }));
-    expect("bindings with no reader",
-           "geometry.chains[0].revisions[0]: point bindings with no "
-           "RevisionStatic step to read them",
-           phased([](F &f) {
-               _RegionStep(f, 5).kind = fb::StepKind::RevisionChunk;
-           }));
-    // A blend sample's binding.
-    const std::string sample = "blend_channels[0].samples[0]";
-    expect("sample binding on a base-phase sample",
-           reader + " binds " + sample + ", which reads no phased points",
-           phased([](F &f) {
-               f.geometry->chains[0]
-                   .revisions[0]
-                   .blendChannels[0]
-                   .samples[0]
-                   .phase = RigExecWireReadPhase();
-           }));
-    expect("sample binding on a blend shape",
-           reader + " binds " + sample + ", which reads no phased points",
-           phased([](F &f) {
-               f.geometry->chains[0]
-                   .revisions[0]
-                   .blendChannels[0]
-                   .samples[0]
-                   .blendShape = _pMesh;
-           }));
-    expect("phased sample without its binding",
-           reader + " leaves " + sample +
-               " unbound, though it reads phased "
-               "points",
-           phased([](F &f) {
-               f.geometry->chains[0]
-                   .revisions[0]
-                   .blendChannels[0]
-                   .samples[0]
-                   .pointBinding.reset();
-           }));
-    expect("sample binding of another input",
-           reader + " binds " + sample +
-               " to /Rig/Ctl.tx, not to its points "
-               "/Rig/Mesh.points",
-           phased([](F &f) {
-               f.geometry->chains[0]
-                   .revisions[0]
-                   .blendChannels[0]
-                   .samples[0]
-                   .pointBinding->inputPath = _pCtlTx;
-           }));
-    expect("sample binding with a miss diagnostic",
-           reader + " binds " + sample +
-               " with a miss diagnostic, which a "
-               "blend sample never emits",
-           phased([](F &f) {
-               f.geometry->chains[0]
-                   .revisions[0]
-                   .blendChannels[0]
-                   .samples[0]
-                   .pointBinding->diagnoseMiss = true;
-           }));
-    expect("sample candidate past the revisions",
-           reader + " binds /Rig/Mesh.points to version 3 of chain 0, past "
-                    "its last version 1",
-           phased([](F &f) {
-               f.geometry->chains[0]
-                   .revisions[0]
-                   .blendChannels[0]
-                   .samples[0]
-                   .pointBinding->candidates = {fb::PointVersion(0, 3)};
-           }));
-
-    // Open refuses with the same words.
-    {
-        _context = "phase tables open: version a later commit writes";
-        ++cases;
-        F file = _RecordFile();
-        laterCommit(file);
-        file.pose->frameRecords[0] = fb::FrameRecord(0, 0, 0, -1, 2, _pCtl);
-        CHECK(
-            !_Open(_PackUnchecked(file), &why) &&
-            why ==
-                "invalid .rigexec: " +
-                    _RegionDiagnostic(
-                        file,
-                        frame +
-                            " is bound to PoseFin version 2 of /Rig/Ctl, which "
-                            "step 3 (Constraint /Rig/Mover) writes at or after "
-                            "it"));
-    }
-    std::printf("phase tables: records, lists and bindings accepted and "
-                "round-tripped, %d violations refused\n",
-                cases);
-}
-
-/// Every field of two skin layouts, weights bit for bit.
-bool
-_Same(const fb::RigExecWireSkinTopology &a,
-      const fb::RigExecWireSkinTopology &b)
-{
-    return a.elementSize == b.elementSize && a.pointCount == b.pointCount &&
-           a.influenceCount == b.influenceCount && a.validated == b.validated &&
-           a.counts8 == b.counts8 && a.counts16 == b.counts16 &&
-           a.indexWidth == b.indexWidth && a.indices8 == b.indices8 &&
-           a.indices16 == b.indices16 && a.indices32 == b.indices32 &&
-           _Same(a.weights, b.weights) && a.raw == b.raw &&
-           a.rawIndices == b.rawIndices && _Same(a.rawWeights, b.rawWeights);
-}
-
-/// The evaluator's layout rules (RigExecResolveSkinTopology), from their
+/// The evaluator's layout rules (RigExecBuildSkinTopology), from their
 /// definition: rows of an element size of at least 1, at least one
 /// influence, every index in [0, influenceCount) and every weight finite
 /// and not negative.
@@ -3675,1551 +3314,6 @@ _EvaluatorValidates(const std::vector<int32_t> &indices,
         }
     }
     return true;
-}
-
-/// Sparse skin topologies: lossless encoding of dense rows with interior
-/// zeros of either sign, negative weights and non-finite weights, each row
-/// up to its trailing (0, +0) run; the counts and index vectors at their
-/// size boundaries; refusal of layouts that are not rectangular; every
-/// encoded layout validates, survives Write -> Open and expands to the
-/// layout it was written from, bit for bit; a kept trailing (0, +0) entry
-/// is refused, and a kept trailing (0, -0), a mid-row (0, +0) and a
-/// (0, NaN) are accepted.
-void
-TestSparseTopology()
-{
-    _context = "sparse topology";
-    std::string why;
-    size_t encoded = 0, unvalidated = 0, passing = 0;
-
-    // Encodes \p indices x \p weights over 7 influences, validated as the
-    // evaluator would leave it, checks the encoding validates inside the
-    // rich file, survives Write -> Open, re-encodes identically from its
-    // expansion, and expands to the layout itself bit for bit. The same
-    // encoding with its validated flag flipped is refused.
-    const auto encode = [&](const std::string &label,
-                            const std::vector<int32_t> &indices,
-                            const std::vector<float> &weights,
-                            int32_t elementSize, uint64_t pointCount) {
-        _context = "sparse topology: " + label;
-        const bool validated =
-            _EvaluatorValidates(indices, weights, elementSize, 7);
-        fb::RigExecWireSkinTopology sparse;
-        const bool ok = RigExecFormatSparseTopology(indices, weights,
-                                                    elementSize, pointCount, 7,
-                                                    validated, &sparse, &why);
-        CHECK(ok);
-        if (!ok) {
-            std::printf("  refused: %s\n", why.c_str());
-            return sparse;
-        }
-        ++encoded;
-        CHECK(sparse.elementSize == elementSize &&
-              sparse.pointCount == pointCount && sparse.influenceCount == 7 &&
-              sparse.validated == validated && !sparse.raw &&
-              sparse.rawIndices.empty() && sparse.rawWeights.empty());
-        const std::vector<int32_t> &wantIndices = indices;
-        const std::vector<float> &wantWeights = weights;
-        std::vector<int32_t> gotIndices;
-        std::vector<float> gotWeights;
-        RigExecFormatExpandTopology(sparse, &gotIndices, &gotWeights);
-        CHECK(gotIndices == wantIndices && _Same(gotWeights, wantWeights));
-
-        fb::RigExecWireSkinTopology again;
-        CHECK(RigExecFormatSparseTopology(gotIndices, gotWeights, elementSize,
-                                          pointCount, 7, validated, &again,
-                                          &why) &&
-              _Same(again, sparse));
-        // The writer picks the sparse form for every layout it holds.
-        CHECK(RigExecFormatTopology(indices, weights, elementSize, pointCount,
-                                    7, validated, &again, &why) &&
-              _Same(again, sparse));
-
-        RigExecWireFile file = _RichFile();
-        file.geometry->chains[0].revisions[0].topology =
-            std::make_unique<fb::RigExecWireSkinTopology>(sparse);
-        why.clear();
-        CHECK(RigExecFormatValidate(file, &why));
-        if (!why.empty()) {
-            std::printf("  file refused: %s\n", why.c_str());
-        }
-        {
-            RigExecWireFile flipped = _RichFile();
-            flipped.geometry->chains[0].revisions[0].topology =
-                std::make_unique<fb::RigExecWireSkinTopology>(sparse);
-            flipped.geometry->chains[0].revisions[0].topology->validated =
-                !validated;
-            CHECK(
-                !RigExecFormatValidate(flipped, &why) &&
-                _Contains(why, std::string("geometry.chains[0].revisions[0]."
-                                           "topology: ") +
-                                   (validated ? "not validated, but its layout "
-                                                "passes the evaluator's rules"
-                                              : "validated")));
-            ++(validated ? passing : unvalidated);
-        }
-        std::vector<uint8_t> bytes;
-        std::unique_ptr<RigExecWireFile> o;
-        if (_Write(file, &bytes)) {
-            o = _Open(bytes, &why);
-        }
-        CHECK(o && o->geometry->chains[0].revisions[0].topology);
-        if (o && o->geometry->chains[0].revisions[0].topology) {
-            const fb::RigExecWireSkinTopology &read =
-                *o->geometry->chains[0].revisions[0].topology;
-            CHECK(_Same(read, sparse));
-            RigExecFormatExpandTopology(read, &gotIndices, &gotWeights);
-            CHECK(gotIndices == wantIndices && _Same(gotWeights, wantWeights));
-        }
-        return sparse;
-    };
-
-    // Each row keeps its entries up to its trailing (0, +0) run: interior
-    // (0, +0) and (0, -0) entries, a trailing (0, -0), a zero weight at
-    // another index, a negative weight, a denormal and a NaN payload at
-    // index 0 are kept, in order.
-    const float denormal = _F(0x00000001u), nan = _F(0x7fc12345u);
-    const std::vector<int32_t> indices = {2, 0, 3, 0, 0, //
-                                          0, 5, 0, 6, 0, //
-                                          0, 0, 0, 0, 0, //
-                                          1, 0, 0, 0, 0};
-    const std::vector<float> weights = {0.5f,  0.0f, -0.25f, -0.0f, denormal, //
-                                        0.0f,  0.0f, 1.0f,   -0.0f, nan,      //
-                                        -0.0f, 0.0f, -0.0f,  0.0f,  0.0f,     //
-                                        0.75f, 0.0f, 0.0f,   0.0f,  0.0f};
-    const fb::RigExecWireSkinTopology rows =
-        encode("interior zeros", indices, weights, 5, 4);
-    CHECK(rows.counts8 == std::vector<uint8_t>({5, 5, 3, 1}) &&
-          rows.counts16.empty());
-    CHECK(rows.indexWidth == 1 &&
-          rows.indices8 == std::vector<uint8_t>({2, 0, 3, 0, 0, //
-                                                 0, 5, 0, 6, 0, //
-                                                 0, 0, 0,       //
-                                                 1}) &&
-          rows.indices16.empty() && rows.indices32.empty());
-    CHECK(_Same(rows.weights,
-                std::vector<float>({0.5f, 0.0f, -0.25f, -0.0f, denormal, //
-                                    0.0f, 0.0f, 1.0f, -0.0f, nan,        //
-                                    -0.0f, 0.0f, -0.0f,                  //
-                                    0.75f})));
-    std::vector<int32_t> denseIndices;
-    std::vector<float> denseWeights;
-    RigExecFormatExpandTopology(rows, &denseIndices, &denseWeights);
-    _context = "sparse topology: interior zeros";
-    CHECK(denseIndices == indices && _Same(denseWeights, weights));
-
-    // The counts vector by element size.
-    for (const int32_t width : {255, 256}) {
-        std::vector<int32_t> full(static_cast<size_t>(width), 0);
-        for (int32_t e = 0; e < width; ++e) {
-            full[size_t(e)] = e % 200 + 1;
-        }
-        const fb::RigExecWireSkinTopology counted =
-            encode("element size " + std::to_string(width), full,
-                   std::vector<float>(size_t(width), 0.25f), width, 1);
-        CHECK(width == 255 ? counted.counts8 == std::vector<uint8_t>({255}) &&
-                                 counted.counts16.empty()
-                           : counted.counts16 == std::vector<uint16_t>({256}) &&
-                                 counted.counts8.empty());
-    }
-
-    // The index vector by the largest kept index, which a zero weight at
-    // that index still decides; any negative index takes 32 bits.
-    const std::pair<int32_t, uint8_t> widths[] = {
-        {255, 1}, {256, 2}, {65535, 2}, {65536, 4}};
-    for (const auto &[largest, width] : widths) {
-        const fb::RigExecWireSkinTopology wide =
-            encode("largest index " + std::to_string(largest),
-                   {1, largest, 0, 0}, {0.5f, 0.0f, 0.0f, 0.0f}, 2, 2);
-        CHECK(wide.indexWidth == width &&
-              wide.indices8.size() == (width == 1 ? 2u : 0u) &&
-              wide.indices16.size() == (width == 2 ? 2u : 0u) &&
-              wide.indices32.size() == (width == 4 ? 2u : 0u));
-    }
-    const fb::RigExecWireSkinTopology negative = encode(
-        "negative index", {3, -1, -2, 0}, {0.25f, 0.5f, 0.0f, 0.0f}, 2, 2);
-    CHECK(negative.indexWidth == 4 &&
-          negative.indices32 == std::vector<int32_t>({3, -1, -2}) &&
-          negative.indices8.empty() && negative.indices16.empty());
-
-    // Zero-width rows and no rows.
-    const fb::RigExecWireSkinTopology zeroWidth =
-        encode("element size 0", {}, {}, 0, 3);
-    CHECK(zeroWidth.counts8 == std::vector<uint8_t>({0, 0, 0}) &&
-          zeroWidth.weights.empty());
-    encode("no points", {}, {}, 4, 0);
-
-    // Layouts that are not point_count rows of element_size: refused with a
-    // reason, the output untouched.
-    const auto refuse = [&](const char *label,
-                            const std::vector<int32_t> &badIndices,
-                            const std::vector<float> &badWeights,
-                            int32_t elementSize, uint64_t pointCount,
-                            const char *part) {
-        _context = std::string("sparse topology refuses: ") + label;
-        fb::RigExecWireSkinTopology out;
-        out.elementSize = 12345;
-        CHECK(!RigExecFormatSparseTopology(badIndices, badWeights, elementSize,
-                                           pointCount, 0, false, &out, &why) &&
-              _Contains(why, part) && out.elementSize == 12345);
-    };
-    refuse("ragged rows", std::vector<int32_t>(7, 1),
-           std::vector<float>(7, 1.0f), 2, 3, "not 3 points of 2 entries");
-    refuse("weights short", std::vector<int32_t>(8, 1),
-           std::vector<float>(7, 1.0f), 2, 4, "not 4 points of 2 entries");
-    refuse("point count", std::vector<int32_t>(8, 1),
-           std::vector<float>(8, 1.0f), 2, 3, "not 3 points of 2 entries");
-    refuse("entries of zero width", {1}, {1.0f}, 0, 0,
-           "not 0 points of 0 entries");
-    refuse("negative element size", {}, {}, -1, 0, "element size -1");
-    refuse("element size past 65535", {}, {}, 65536, 0, "element size 65536");
-
-    // The validator refuses a hand-made row whose last kept entry is the
-    // (0, +0) the sparse form drops, at any index width, and accepts a
-    // trailing (0, -0) and (0, NaN), which the writer keeps, and a (0, +0)
-    // before another entry.
-    const auto handMade = [&](uint8_t width, std::vector<uint32_t> kept,
-                              float weight) {
-        fb::RigExecWireSkinTopology t;
-        t.elementSize = 2;
-        t.pointCount = 1;
-        t.counts8 = {2};
-        t.indexWidth = width;
-        for (const uint32_t index : kept) {
-            if (width == 1) {
-                t.indices8.push_back(uint8_t(index));
-            } else if (width == 2) {
-                t.indices16.push_back(uint16_t(index));
-            } else {
-                t.indices32.push_back(int32_t(index));
-            }
-        }
-        t.weights = kept[0] == 0 ? std::vector<float>{weight, 0.5f}
-                                 : std::vector<float>{0.5f, weight};
-        RigExecWireFile file = _RichFile();
-        file.geometry->chains[0].revisions[0].topology =
-            std::make_unique<fb::RigExecWireSkinTopology>(t);
-        return file;
-    };
-    size_t refusedTrailing = 0, acceptedZeros = 0;
-    for (const uint8_t width : {uint8_t(1), uint8_t(2), uint8_t(4)}) {
-        _context = "sparse topology: kept trailing (0, +0) at width " +
-                   std::to_string(width);
-        CHECK(!RigExecFormatValidate(handMade(width, {1, 0}, 0.0f), &why) &&
-              why == "geometry.chains[0].revisions[0].topology: point 0 "
-                     "keeps a trailing (0, +0) entry, which the sparse "
-                     "form drops");
-        ++refusedTrailing;
-        for (const float weight : {-0.0f, nan}) {
-            _context = "sparse topology: kept trailing (0, " +
-                       std::string(std::isnan(weight) ? "NaN" : "-0") +
-                       ") at width " + std::to_string(width);
-            CHECK(RigExecFormatValidate(handMade(width, {1, 0}, weight), &why));
-            ++acceptedZeros;
-        }
-        _context = "sparse topology: kept mid-row (0, +0) at width " +
-                   std::to_string(width);
-        CHECK(RigExecFormatValidate(handMade(width, {0, 1}, 0.0f), &why));
-        ++acceptedZeros;
-    }
-    std::printf("sparse topology: %zu layouts encoded losslessly, "
-                "validated and expanded, each refused with its validated "
-                "flag flipped (%zu the evaluator's rules fail, %zu they "
-                "pass); 6 malformed layouts and %zu kept trailing (0, +0) "
-                "entries refused, %zu kept (0, -0), (0, NaN) and mid-row "
-                "(0, +0) entries accepted\n",
-                encoded, unvalidated, passing, refusedTrailing, acceptedZeros);
-    CHECK(encoded == 10 && unvalidated == 9 && passing == 1 &&
-          refusedTrailing == 3 && acceptedZeros == 9);
-}
-
-/// Raw skin layouts: RigExecFormatTopology stores verbatim every layout the
-/// sparse form cannot hold -- indices and weights of different lengths,
-/// entries short of a whole row, entries at element size 0, a negative
-/// element size with and without entries, and an element size past 65535
-/// over a partial row, no entries and one row, the last both passing and
-/// failing the evaluator's rules -- with the evaluator's point count and
-/// validation. Each validates inside the rich file, survives Write -> Open
-/// bit for bit (a -0 and a NaN payload among the weights), expands to its
-/// own arrays and is refused with its validated flag flipped. The
-/// validator refuses each way a layout breaks its form or carries a
-/// validated flag the evaluator's rules would not give it, in either form
-/// and as a partition layout.
-void
-TestRawTopology()
-{
-    _context = "raw topology";
-    std::string why;
-    size_t stored = 0, unvalidated = 0, passing = 0;
-    const float nan = _F(0x7fc12345u);
-    const std::string row = "geometry.chains[0].revisions[0].topology";
-
-    // The point count the evaluator gives a layout, from its definition.
-    const auto pointsOf = [](const std::vector<int32_t> &indices,
-                             const std::vector<float> &weights,
-                             int32_t elementSize) -> uint64_t {
-        return elementSize >= 1 && indices.size() == weights.size() &&
-                       indices.size() % size_t(elementSize) == 0
-                   ? indices.size() / size_t(elementSize)
-                   : 0;
-    };
-    const auto store = [&](const std::string &label,
-                           const std::vector<int32_t> &indices,
-                           const std::vector<float> &weights,
-                           int32_t elementSize, uint64_t influences) {
-        _context = "raw topology: " + label;
-        const uint64_t points = pointsOf(indices, weights, elementSize);
-        const bool validated =
-            _EvaluatorValidates(indices, weights, elementSize, influences);
-        fb::RigExecWireSkinTopology raw;
-        const bool ok =
-            RigExecFormatTopology(indices, weights, elementSize, points,
-                                  influences, validated, &raw, &why);
-        CHECK(ok);
-        if (!ok) {
-            std::printf("  refused: %s\n", why.c_str());
-            return raw;
-        }
-        CHECK(raw.raw && raw.rawIndices == indices &&
-              _Same(raw.rawWeights, weights) &&
-              raw.elementSize == elementSize && raw.pointCount == points &&
-              raw.influenceCount == influences && raw.validated == validated);
-        CHECK(raw.indexWidth == 0 && raw.counts8.empty() &&
-              raw.counts16.empty() && raw.indices8.empty() &&
-              raw.indices16.empty() && raw.indices32.empty() &&
-              raw.weights.empty());
-        // The sparse form cannot hold it, which is why it is raw.
-        fb::RigExecWireSkinTopology sparse;
-        CHECK(!RigExecFormatSparseTopology(indices, weights, elementSize,
-                                           points, influences, validated,
-                                           &sparse, &why));
-        std::vector<int32_t> gotIndices;
-        std::vector<float> gotWeights;
-        RigExecFormatExpandTopology(raw, &gotIndices, &gotWeights);
-        CHECK(gotIndices == indices && _Same(gotWeights, weights));
-        fb::RigExecWireSkinTopology again;
-        CHECK(RigExecFormatTopology(gotIndices, gotWeights, elementSize, points,
-                                    influences, validated, &again, &why) &&
-              _Same(again, raw));
-        // A point count the evaluator would not give it is refused, the
-        // output untouched.
-        again.elementSize = 12345;
-        CHECK(!RigExecFormatTopology(indices, weights, elementSize, points + 1,
-                                     influences, validated, &again, &why) &&
-              _Contains(why, "hold " + std::to_string(points) +
-                                 " point(s), not " +
-                                 std::to_string(points + 1)) &&
-              again.elementSize == 12345);
-
-        RigExecWireFile file = _RichFile();
-        file.geometry->chains[0].revisions[0].topology =
-            std::make_unique<fb::RigExecWireSkinTopology>(raw);
-        why.clear();
-        CHECK(RigExecFormatValidate(file, &why));
-        if (!why.empty()) {
-            std::printf("  file refused: %s\n", why.c_str());
-        }
-        {
-            RigExecWireFile flipped = _RichFile();
-            flipped.geometry->chains[0].revisions[0].topology =
-                std::make_unique<fb::RigExecWireSkinTopology>(raw);
-            flipped.geometry->chains[0].revisions[0].topology->validated =
-                !validated;
-            CHECK(
-                !RigExecFormatValidate(flipped, &why) &&
-                _Contains(why, row + ": " +
-                                   (validated ? "not validated, but its layout "
-                                                "passes the evaluator's rules"
-                                              : "validated")));
-            ++(validated ? passing : unvalidated);
-        }
-        std::vector<uint8_t> bytes;
-        std::unique_ptr<RigExecWireFile> o;
-        if (_Write(file, &bytes, &why)) {
-            o = _Open(bytes, &why);
-        }
-        CHECK(o && o->geometry->chains[0].revisions[0].topology);
-        if (o && o->geometry->chains[0].revisions[0].topology) {
-            const fb::RigExecWireSkinTopology &read =
-                *o->geometry->chains[0].revisions[0].topology;
-            CHECK(_Same(read, raw));
-            RigExecFormatExpandTopology(read, &gotIndices, &gotWeights);
-            CHECK(gotIndices == indices && _Same(gotWeights, weights));
-            std::vector<uint8_t> rewritten;
-            CHECK(_Write(*o, &rewritten) && rewritten == bytes);
-        }
-        ++stored;
-        return raw;
-    };
-
-    const fb::RigExecWireSkinTopology odd = store(
-        "not rows", {1, 0, 0, 1, 0}, {0.5f, 0.0f, 1.0f, nan, -0.0f}, 2, 2);
-    store("weights short", {1, 0, 2}, {0.5f, -0.0f}, 1, 3);
-    store("entries at element size 0", {2}, {0.25f}, 0, 3);
-    store("negative element size", {0}, {1.0f}, -1, 1);
-    store("negative element size, no entries", {}, {}, -1, 1);
-    store("element size 70000, a partial row", {0, 1, 1, 0, 1},
-          {1.0f, 0.5f, 0.25f, 0.0f, 1.0f}, 70000, 2);
-    const fb::RigExecWireSkinTopology wideEmpty =
-        store("element size 65536, no entries", {}, {}, 65536, 2);
-    CHECK(wideEmpty.validated && wideEmpty.pointCount == 0);
-    std::vector<int32_t> wideIndices(70000, 1);
-    std::vector<float> wideWeights(70000, 0.5f);
-    wideWeights[0] = -0.0f;
-    const fb::RigExecWireSkinTopology wideRow = store(
-        "element size 70000, one row", wideIndices, wideWeights, 70000, 2);
-    CHECK(wideRow.validated && wideRow.pointCount == 1);
-    std::vector<int32_t> pastIndices = wideIndices;
-    pastIndices[0] = 2;
-    const fb::RigExecWireSkinTopology wideRowPast =
-        store("element size 70000, one row past the influences", pastIndices,
-              wideWeights, 70000, 2);
-    CHECK(!wideRowPast.validated && wideRowPast.pointCount == 1);
-    CHECK(!odd.validated && odd.pointCount == 0);
-
-    // Refusals, each with its exact message, on the rich file's topology,
-    // or on a partition layout beside it.
-    int refused = 0;
-    const auto refuse =
-        [&](const char *label, const fb::RigExecWireSkinTopology &t,
-            const std::string &expected, bool partition = false) {
-            _context = std::string("raw topology refuses: ") + label;
-            RigExecWireFile file = _RichFile();
-            fb::RigExecWireRevision &revision =
-                file.geometry->chains[0].revisions[0];
-            if (partition) {
-                revision.partitionSameAsTopology = false;
-                revision.partitionTopology =
-                    std::make_unique<fb::RigExecWireSkinTopology>(t);
-            } else {
-                revision.topology =
-                    std::make_unique<fb::RigExecWireSkinTopology>(t);
-            }
-            why.clear();
-            const bool ok = RigExecFormatValidate(file, &why);
-            CHECK(!ok && why == expected);
-            if (ok || why != expected) {
-                std::printf("  got '%s', expected '%s'\n",
-                            ok ? "(accepted)" : why.c_str(), expected.c_str());
-            }
-            // Open says the same through the bytes.
-            std::string opened;
-            CHECK(!_Open(_PackUnchecked(file), &opened) &&
-                  opened == "invalid .rigexec: " + expected);
-            ++refused;
-        };
-    const auto edited =
-        [](fb::RigExecWireSkinTopology t,
-           const std::function<void(fb::RigExecWireSkinTopology &)> &edit) {
-            edit(t);
-            return t;
-        };
-    using T = fb::RigExecWireSkinTopology;
-    const std::string sparseVectors =
-        row + ": a raw layout with sparse vectors or an index_width";
-    refuse("raw with counts", edited(odd, [](T &t) { t.counts8 = {1}; }),
-           sparseVectors);
-    refuse("raw with kept weights",
-           edited(odd, [](T &t) { t.weights = {0.5f}; }), sparseVectors);
-    refuse("raw with indices", edited(odd, [](T &t) { t.indices32 = {1}; }),
-           sparseVectors);
-    refuse("raw with an index width",
-           edited(odd, [](T &t) { t.indexWidth = 1; }), sparseVectors);
-    refuse("raw rows the sparse form holds",
-           edited(odd,
-                  [](T &t) {
-                      t.rawIndices.pop_back();
-                      t.rawWeights.pop_back();
-                  }),
-           row + ": a raw layout of 4 indices and 4 weights at element_size "
-                 "2, which the sparse form holds");
-    refuse("raw and empty at element size 0",
-           edited(odd,
-                  [](T &t) {
-                      t.elementSize = 0;
-                      t.rawIndices.clear();
-                      t.rawWeights.clear();
-                  }),
-           row + ": a raw layout of 0 indices and 0 weights at element_size "
-                 "0, which the sparse form holds");
-    refuse("raw point count", edited(odd, [](T &t) { t.pointCount = 2; }),
-           row + ": point_count 2, but its raw layout holds 0 point(s)");
-    refuse("raw rows, point count",
-           edited(wideRow, [](T &t) { t.pointCount = 2; }),
-           row + ": point_count 2, but its raw layout holds 1 point(s)");
-    refuse("raw validated, not rows",
-           edited(odd, [](T &t) { t.validated = true; }),
-           row + ": validated, but its raw layout is not rows of "
-                 "element_size");
-    refuse("raw validated without influences",
-           edited(wideEmpty, [](T &t) { t.influenceCount = 0; }),
-           row + ": validated with element_size 65536 and 0 influence(s)");
-    refuse("raw validated, index past the influences",
-           edited(wideRow, [](T &t) { t.rawIndices[69999] = 2; }),
-           row + ": validated, but raw entry 69999 indexes influence 2 of 2");
-    refuse("raw validated, negative index",
-           edited(wideRow, [](T &t) { t.rawIndices[3] = -1; }),
-           row + ": validated, but raw entry 3 indexes influence -1 of 2");
-    refuse("raw validated, NaN weight",
-           edited(wideRow, [nan](T &t) { t.rawWeights[5] = nan; }),
-           row + ": validated, but raw entry 5 has a negative or non-finite "
-                 "weight");
-    refuse("raw validated, negative weight",
-           edited(wideRow, [](T &t) { t.rawWeights[6] = -0.25f; }),
-           row + ": validated, but raw entry 6 has a negative or non-finite "
-                 "weight");
-    refuse("raw rows not validated, the rules pass",
-           edited(wideRow, [](T &t) { t.validated = false; }),
-           row + ": not validated, but its layout passes the evaluator's "
-                 "rules");
-
-    // The sparse form: no raw arrays, and validated exactly when the
-    // evaluator's rules pass.
-    fb::RigExecWireSkinTopology sparse;
-    CHECK(RigExecFormatSparseTopology({1, 2}, {0.5f, 0.5f}, 2, 1, 3, true,
-                                      &sparse, &why));
-    refuse("sparse with raw indices",
-           edited(sparse, [](T &t) { t.rawIndices = {1, 2}; }),
-           row + ": raw_indices or raw_weights on a sparse layout");
-    refuse("sparse with raw weights",
-           edited(sparse, [](T &t) { t.rawWeights = {0.5f}; }),
-           row + ": raw_indices or raw_weights on a sparse layout");
-    refuse("sparse validated at element size 0",
-           edited(sparse,
-                  [](T &t) {
-                      t.elementSize = 0;
-                      t.counts8 = {0};
-                      t.indices8.clear();
-                      t.weights.clear();
-                  }),
-           row + ": validated with element_size 0 and 3 influence(s)");
-    refuse("sparse validated without influences",
-           edited(sparse, [](T &t) { t.influenceCount = 0; }),
-           row + ": validated with element_size 2 and 0 influence(s)");
-    for (const uint8_t width : {uint8_t(1), uint8_t(2), uint8_t(4)}) {
-        const T past = edited(sparse, [width](T &t) {
-            t.indexWidth = width;
-            t.indices8.clear();
-            if (width == 1) {
-                t.indices8 = {1, 3};
-            } else if (width == 2) {
-                t.indices16 = {1, 3};
-            } else {
-                t.indices32 = {1, 3};
-            }
-        });
-        refuse(("sparse validated, index past the influences at width " +
-                std::to_string(width))
-                   .c_str(),
-               past,
-               row + ": validated, but kept entry 1 indexes influence 3 of "
-                     "3");
-    }
-    refuse("sparse validated, negative index",
-           edited(sparse,
-                  [](T &t) {
-                      t.indexWidth = 4;
-                      t.indices8.clear();
-                      t.indices32 = {1, -1};
-                  }),
-           row + ": validated, but kept entry 1 indexes influence -1 of 3");
-    refuse("sparse validated, NaN weight",
-           edited(sparse, [nan](T &t) { t.weights[1] = nan; }),
-           row + ": validated, but kept entry 1 has a negative or non-finite "
-                 "weight");
-    refuse("sparse validated, negative weight",
-           edited(sparse, [](T &t) { t.weights[0] = -0.5f; }),
-           row + ": validated, but kept entry 0 has a negative or non-finite "
-                 "weight");
-    refuse("sparse not validated, the rules pass",
-           edited(sparse, [](T &t) { t.validated = false; }),
-           row + ": not validated, but its layout passes the evaluator's "
-                 "rules");
-
-    // The same rules on a partition layout.
-    const std::string partition =
-        "geometry.chains[0].revisions[0].partition_topology";
-    refuse("partition raw validated, not rows",
-           edited(odd, [](T &t) { t.validated = true; }),
-           partition + ": validated, but its raw layout is not rows of "
-                       "element_size",
-           true);
-    refuse("partition sparse validated, index past the influences",
-           edited(sparse, [](T &t) { t.indices8 = {1, 3}; }),
-           partition + ": validated, but kept entry 1 indexes influence 3 "
-                       "of 3",
-           true);
-    refuse("partition sparse with raw weights",
-           edited(sparse, [](T &t) { t.rawWeights = {0.5f}; }),
-           partition + ": raw_indices or raw_weights on a sparse layout", true);
-    refuse("partition sparse not validated, the rules pass",
-           edited(sparse, [](T &t) { t.validated = false; }),
-           partition + ": not validated, but its layout passes the "
-                       "evaluator's rules",
-           true);
-    refuse("partition raw rows not validated, the rules pass",
-           edited(wideEmpty, [](T &t) { t.validated = false; }),
-           partition + ": not validated, but its layout passes the "
-                       "evaluator's rules",
-           true);
-
-    // A validated layout's -0 weight is a zero weight, which the rules
-    // admit, and a raw layout serves as a partition layout.
-    _context = "raw topology: accepted";
-    {
-        RigExecWireFile file = _RichFile();
-        fb::RigExecWireRevision &revision =
-            file.geometry->chains[0].revisions[0];
-        revision.topology = std::make_unique<T>(
-            edited(sparse, [](T &t) { t.weights[0] = -0.0f; }));
-        revision.partitionSameAsTopology = false;
-        revision.partitionTopology = std::make_unique<T>(odd);
-        why.clear();
-        CHECK(RigExecFormatValidate(file, &why));
-        if (!why.empty()) {
-            std::printf("  refused: %s\n", why.c_str());
-        }
-    }
-    std::printf("raw topology: %zu layouts stored raw, validated, "
-                "round-tripped and expanded bit for bit, each refused with "
-                "its validated flag flipped (%zu the evaluator's rules fail, "
-                "%zu they pass); %d layouts refused by the validator\n",
-                stored, unvalidated, passing, refused);
-    CHECK(stored == 9 && unvalidated == 7 && passing == 2 && refused == 31);
-}
-
-/// The vertex partition of a main revision: a chunked skin revision whose
-/// ranges tile its partition's points, keyed by ascending influence
-/// positions, over a partition layout of its element size and index count,
-/// is accepted, also over a raw partition layout; each way a table breaks
-/// the shape the bake cuts is refused with its exact message.
-void
-TestChunkTables()
-{
-    _context = "chunk tables";
-    std::string why;
-    const std::string row = "geometry.chains[0].revisions[0]";
-    // The rich revision cut into two chunks over its 2-point topology of
-    // element size 2.
-    const auto chunked = [] {
-        RigExecWireFile f = _RichFile();
-        fb::RigExecWireRevision &r = f.geometry->chains[0].revisions[0];
-        r.op = uint8_t(fb::RevisionOp::Skin);
-        r.skinTopologyFixed = true;
-        r.influenceSlots = {0, 0};
-        r.chunked = true;
-        r.chunks.resize(2);
-        r.chunks[0].begin = 0;
-        r.chunks[0].end = 1;
-        r.chunks[0].key = {0};
-        r.chunks[1].begin = 1;
-        r.chunks[1].end = 2;
-        r.chunks[1].key = {0, 1};
-        r.partitionElementSize = 2;
-        r.partitionIndexCount = 4;
-        r.partitionPointCount = 2;
-        r.partitionProducerMin = r.partitionProducerMax = 1;
-        r.partitionDistinctReads = 1;
-        r.partitionProducerSets.resize(2);
-        for (auto &set : r.partitionProducerSets)
-            set.values = {fb::SlotRange(r.finalPhase
-                                            ? fb::SlotDomain::FinalMatrix
-                                            : fb::SlotDomain::BaseMatrix,
-                                        0, 1)};
-        f.geometry->revisionChunkCount = {2};
-        _AddFixtureTopologyHead(f);
-        return f;
-    };
-    {
-        _context = "chunk tables: accepted";
-        const RigExecWireFile f = chunked();
-        why.clear();
-        CHECK(RigExecFormatValidate(f, &why));
-        if (!why.empty()) {
-            std::printf("  refused: %s\n", why.c_str());
-        }
-        std::vector<uint8_t> bytes;
-        CHECK(_Write(f, &bytes, &why) && _Open(bytes, &why) != nullptr);
-    }
-    {
-        // A raw partition layout of the partition's element size and
-        // index count: 5 entries at element size 2 hold 2 rows.
-        _context = "chunk tables: raw partition accepted";
-        RigExecWireFile f = chunked();
-        fb::RigExecWireRevision &r = f.geometry->chains[0].revisions[0];
-        fb::RigExecWireSkinTopology raw;
-        CHECK(RigExecFormatTopology({1, 0, 0, 1, 0},
-                                    {0.5f, 0.0f, 1.0f, 0.25f, -0.0f}, 2, 0, 2,
-                                    false, &raw, &why));
-        r.partitionSameAsTopology = false;
-        r.partitionTopology =
-            std::make_unique<fb::RigExecWireSkinTopology>(raw);
-        r.partitionIndexCount = 5;
-        r.chunks[0].key = {0, 1};
-        why.clear();
-        CHECK(RigExecFormatValidate(f, &why));
-        if (!why.empty()) {
-            std::printf("  refused: %s\n", why.c_str());
-        }
-    }
-
-    int refused = 0;
-    using F = RigExecWireFile;
-    using R = fb::RigExecWireRevision;
-    const auto refuse = [&](const char *label,
-                            const std::function<void(F &, R &)> &edit,
-                            const std::string &expected) {
-        _context = std::string("chunk tables refuse: ") + label;
-        F f = chunked();
-        edit(f, f.geometry->chains[0].revisions[0]);
-        auto &revision = f.geometry->chains[0].revisions[0];
-        revision.partitionProducerSets.resize(revision.chunks.size());
-        for (auto &set : revision.partitionProducerSets)
-            set.values = {fb::SlotRange(revision.finalPhase
-                                            ? fb::SlotDomain::FinalMatrix
-                                            : fb::SlotDomain::BaseMatrix,
-                                        0, 1)};
-        f.geometry->revisionChunkCount = {int32_t(revision.chunks.size())};
-        why.clear();
-        const bool ok = RigExecFormatValidate(f, &why);
-        CHECK(!ok && why == expected);
-        if (ok || why != expected) {
-            std::printf("  got '%s', expected '%s'\n",
-                        ok ? "(accepted)" : why.c_str(), expected.c_str());
-        }
-        ++refused;
-    };
-    refuse(
-        "one chunk",
-        [](F &, R &r) {
-            r.chunks.pop_back();
-            r.chunks[0].end = 2;
-        },
-        row + ": chunked with 1 chunk(s)");
-    refuse(
-        "a matrix revision",
-        [](F &, R &r) { r.op = uint8_t(fb::RevisionOp::Matrix); },
-        row + ": chunked, but not a skin whose layout the compiled rig fixes");
-    refuse(
-        "a layout the compiled rig does not fix",
-        [](F &, R &r) { r.skinTopologyFixed = false; },
-        row + ": chunked, but not a skin whose layout the compiled rig fixes");
-    // Unchunked with two ranges, a skin is a Range Skin (format 20), keyed
-    // like a chunked one: unkeyed ranges differ from its producer sets.
-    refuse(
-        "two chunks, unchunked",
-        [](F &f, R &r) {
-            r.chunked = false;
-            r.chunks[0].key.clear();
-            r.chunks[1].key.clear();
-            f.geometry->chainChunkEnd = {2};
-        },
-        row + ": partition producer set differs from actual influence "
-              "bindings");
-    refuse(
-        "a key on an unchunked revision",
-        [](F &, R &r) {
-            r.chunked = false;
-            r.chunks.pop_back();
-        },
-        row + ".chunks[0]: a key on an unchunked revision");
-    refuse(
-        "a gap", [](F &, R &r) { r.chunks[1].begin = 2; },
-        row + ".chunks[1]: vertex range [2, 2) does not continue the "
-              "partition at 1");
-    refuse(
-        "an overlap", [](F &, R &r) { r.chunks[1].begin = 0; },
-        row + ".chunks[1]: vertex range [0, 2) does not continue the "
-              "partition at 1");
-    refuse(
-        "a first range off 0", [](F &, R &r) { r.chunks[0].begin = 1; },
-        row + ".chunks[0]: vertex range [1, 1) does not continue the "
-              "partition at 0");
-    refuse(
-        "an end before its begin", [](F &, R &r) { r.chunks[0].end = -1; },
-        row + ".chunks[0]: vertex range [0, -1) ends before it begins");
-    refuse(
-        "the last range short", [](F &, R &r) { r.chunks[1].end = 1; },
-        row + ".chunks[1]: the last range ends at 1, not at the "
-              "partition's 2 point(s)");
-    refuse(
-        "a descending key", [](F &, R &r) { r.chunks[1].key = {1, 0}; },
-        row + ".chunks[1].key[1]: 0 is not an ascending influence "
-              "position below 2");
-    refuse(
-        "a repeated key", [](F &, R &r) { r.chunks[1].key = {1, 1}; },
-        row + ".chunks[1].key[1]: 1 is not an ascending influence "
-              "position below 2");
-    refuse(
-        "a key past the influences",
-        [](F &, R &r) { r.chunks[1].key = {0, 2}; },
-        row + ": partition producer influence position exceeds bindings");
-    refuse(
-        "a negative key", [](F &, R &r) { r.chunks[0].key = {-1}; },
-        row + ": partition producer influence position exceeds bindings");
-    refuse(
-        "a partition point count off by one",
-        [](F &, R &r) { r.partitionPointCount = 3; },
-        row + ": partition_point_count 3, but partition_index_count 4 is "
-              "2 row(s) of partition_element_size 2");
-    refuse(
-        "a partition point count at element size 0",
-        [](F &, R &r) { r.partitionElementSize = 0; },
-        row + ": partition_point_count 2, but partition_index_count 4 is 0 "
-              "row(s) of partition_element_size 0");
-    refuse(
-        "a partition point count on an unchunked revision",
-        [](F &, R &r) {
-            r.chunked = false;
-            r.chunks.assign(1, fb::RigExecWireChunk());
-            r.partitionPointCount = 1;
-        },
-        row + ": partition_point_count 1, but partition_index_count 4 is "
-              "2 row(s) of partition_element_size 2");
-    refuse(
-        "the partition's element size",
-        [](F &, R &r) {
-            r.partitionElementSize = 1;
-            r.partitionPointCount = 4;
-            r.chunks[1].end = 4;
-        },
-        row + ": the partition's element_size and index_count are not its "
-              "layout's");
-    refuse(
-        "the partition's index count",
-        [](F &, R &r) {
-            r.partitionIndexCount = 6;
-            r.partitionPointCount = 3;
-            r.chunks[1].end = 3;
-        },
-        row + ": the partition's element_size and index_count are not its "
-              "layout's");
-    refuse(
-        "a raw partition's index count",
-        [&why](F &, R &r) {
-            fb::RigExecWireSkinTopology raw;
-            RigExecFormatTopology({1, 0, 0, 1, 0},
-                                  {0.5f, 0.0f, 1.0f, 0.25f, -0.0f}, 2, 0, 2,
-                                  false, &raw, &why);
-            r.partitionSameAsTopology = false;
-            r.partitionTopology =
-                std::make_unique<fb::RigExecWireSkinTopology>(raw);
-        },
-        row + ": the partition's element_size and index_count are not its "
-              "layout's");
-    std::printf("chunk tables: a chunked skin revision accepted over a "
-                "sparse and a raw partition layout; %d chunk table "
-                "violations refused\n",
-                refused);
-    CHECK(refused == 20);
-}
-
-// ------------------------------------------------------ chains with groups
-
-// Path ids the group file adds to the rich file's; each is also the id of
-// its name.
-enum : uint32_t {
-    _pgStatic = 13,  // RigExecStaticWeight (token)
-    _pgSparse = 14,  // sparse (token)
-    _pgLinear = 15,  // classicLinear (token)
-    _pgDual = 16,    // dualQuaternion (token)
-    _pgMethod = 17,  // /Rig/Mover.rigExec:skinningMethod
-    _pgDefault = 18, // /Rig/W.rigExec:defaultWeight
-    _pgIndices = 19, // /Rig/W.rigExec:indices
-};
-
-// The private slots the group file appends after the rich file's three
-// listed ones, and the values it appends.
-enum : uint32_t {
-    _sgMethod = 3,
-    _sgDefault = 4,
-    _sgIndices = 5,
-};
-enum : uint32_t {
-    _vgLinear = _vCount,
-    _vgDual,
-    _vgZero,
-    _vgIndices,
-    _vgCount,
-};
-
-fb::SlotRange
-_GroupSlot(fb::SlotDomain domain, uint32_t slot)
-{
-    return fb::SlotRange(domain, slot, slot + 1);
-}
-
-fb::RigExecWireStep
-_GroupStep(fb::StepKind kind, int32_t object, int32_t part,
-           std::vector<fb::SlotRange> reads, std::vector<fb::SlotRange> writes)
-{
-    fb::RigExecWireStep step;
-    step.kind = kind;
-    step.object = object;
-    step.part = part;
-    step.reads = std::move(reads);
-    step.writes = std::move(writes);
-    return step;
-}
-
-/// A chain with groups (format 20): the rich revision as an \p op Range
-/// revision over the groups [0, 1), [1, 2), [2, 3) (a Skin: [0, 1),
-/// [1, 2) of its 2-point layout, with no influence, so every key is
-/// empty), with its fold, its packet, a group step for each part of
-/// \p parts (every part when empty) and its join, which reads the parts
-/// that have one. \p gate binds the revision to the weight object, made a
-/// static sparse weight whose default weight reads a private 0 and whose
-/// private indices are {0, 3} (3 is past the chain's points), and puts its
-/// WeightPacket step first. The file also holds a private
-/// rigExec:skinningMethod of the mover, classicLinear, read by a path
-/// read, and the tokens the edits below use.
-RigExecWireFile
-_GroupFile(fb::RevisionOp op, std::vector<size_t> parts = {}, bool gate = false)
-{
-    using D = fb::SlotDomain;
-    using K = fb::StepKind;
-    RigExecWireFile f = _RichFile();
-    for (const char *name : {"RigExecStaticWeight", "sparse", "classicLinear",
-                             "dualQuaternion", "rigExec:skinningMethod",
-                             "rigExec:defaultWeight", "rigExec:indices"}) {
-        f.names.push_back(name);
-    }
-    for (const uint32_t token : {_pgStatic, _pgSparse, _pgLinear, _pgDual}) {
-        f.paths.push_back(fb::PathNode(0, token, PathKind::Token));
-    }
-    f.paths.push_back(fb::PathNode(_pMover, _pgMethod, PathKind::Property));
-    f.paths.push_back(fb::PathNode(_pWeight, _pgDefault, PathKind::Property));
-    f.paths.push_back(fb::PathNode(_pWeight, _pgIndices, PathKind::Property));
-    f.values.resize(_vgCount);
-    f.values[_vgLinear].tag = InputTag::Token;
-    f.values[_vgLinear].bits = _pgLinear;
-    f.values[_vgDual].tag = InputTag::Token;
-    f.values[_vgDual].bits = _pgDual;
-    f.values[_vgZero].tag = InputTag::Float;
-    f.intArrays.emplace_back();
-    f.intArrays.back().v = {0, 3};
-    f.values[_vgIndices].tag = InputTag::IntArray;
-    f.values[_vgIndices].arraySource = fb::ArraySource::Pool;
-    f.values[_vgIndices].array = uint32_t(f.intArrays.size() - 1);
-    const uint8_t has = uint8_t(fb::InputSlotFlags::HasValue);
-    f.inputs.push_back(
-        fb::InputSlot(_pgMethod, _vgLinear, -1, -1, InputTag::Token, has));
-    f.inputs.push_back(
-        fb::InputSlot(_pgDefault, _vgZero, -1, -1, InputTag::Float, has));
-    f.inputs.push_back(
-        fb::InputSlot(_pgIndices, _vgIndices, -1, -1, InputTag::IntArray, has));
-    fb::RigExecWireDomainGeometry &g = *f.geometry;
-    fb::RigExecWirePathRead method;
-    method.path = _pgMethod;
-    method.read = _In(InputTag::Token, ReadMode::Resolved, {_sgMethod});
-    method.headFallback = true;
-    g.pathReads.push_back(std::move(method));
-
-    const bool skin = op == fb::RevisionOp::Skin;
-    const size_t groups = skin ? 2 : 3;
-    fb::RigExecWireRevision &r = g.chains[0].revisions[0];
-    r.op = uint8_t(op);
-    r.chunked = false;
-    r.weightObject = gate ? 0 : -1;
-    r.chunks.resize(groups);
-    for (size_t k = 0; k < groups; ++k) {
-        r.chunks[k].begin = int32_t(k);
-        r.chunks[k].end = int32_t(k + 1);
-    }
-    if (skin) {
-        r.skinTopologyFixed = true;
-        r.influenceSlots.clear();
-        r.partitionElementSize = 2;
-        r.partitionIndexCount = 4;
-        r.partitionPointCount = 2;
-        r.partitionProducerMin = r.partitionProducerMax = 0;
-        r.partitionDistinctReads = 1;
-        r.partitionProducerSets.resize(groups);
-        _AddFixtureTopologyHead(f);
-    }
-    g.revisionChunkCount = {int32_t(groups)};
-    g.chainChunkEnd = {int32_t(groups)};
-    if (gate) {
-        fb::RigExecWireWeightObject &w = g.weightObjects[0];
-        w.type = _pgStatic;
-        w.representation = _pgSparse;
-        w.defaultWeight = _In(InputTag::Float, ReadMode::Baked, {_sgDefault});
-        w.defaultWeight->constant = _vgZero;
-        w.indicesSlot = int32_t(_sgIndices);
-    }
-
-    if (parts.empty()) {
-        for (size_t k = 0; k < groups; ++k) {
-            parts.push_back(k);
-        }
-    }
-    // A skin's steps also read its layout.
-    const auto layout = [skin](std::vector<fb::SlotRange> reads) {
-        if (skin) {
-            reads.push_back(_GroupSlot(D::SkinTopology, 0));
-        }
-        return reads;
-    };
-    if (gate) {
-        _AppendStep(f, _GroupStep(K::WeightPacket, 0, -1, {},
-                                  {_GroupSlot(D::WeightPacket, 0)}));
-    }
-    _AppendStep(f, _GroupStep(K::InfluenceFold, 0, -1, {},
-                              {_GroupSlot(D::RevisionTransforms, 0)}));
-    _AppendStep(f, _GroupStep(K::RevisionStatic, 0, -1,
-                              layout({_GroupSlot(D::RevisionTransforms, 0)}),
-                              {_GroupSlot(D::RevisionPacket, 0)}));
-    std::vector<fb::SlotRange> join = {_GroupSlot(D::RevisionPacket, 0),
-                                       _GroupSlot(D::RevisionTransforms, 0),
-                                       _GroupSlot(D::ChainBase, 0)};
-    if (gate) {
-        join.push_back(_GroupSlot(D::WeightPacket, 0));
-    }
-    for (const size_t k : parts) {
-        std::vector<fb::SlotRange> reads = {_GroupSlot(D::RevisionPacket, 0),
-                                            _GroupSlot(D::ChainBase, 0)};
-        if (skin) {
-            reads.push_back(_GroupSlot(D::RevisionTransforms, 0));
-        }
-        _AppendStep(f, _GroupStep(K::RevisionChunk, 0, int32_t(k),
-                                  layout(std::move(reads)),
-                                  {_GroupSlot(D::RevisionOut, uint32_t(k))}));
-        join.push_back(_GroupSlot(D::RevisionOut, uint32_t(k)));
-    }
-    _AppendStep(f, _GroupStep(K::RevisionFuse, 0, -1, layout(std::move(join)),
-                              {_GroupSlot(D::RevisionDone, 0),
-                               _GroupSlot(D::ChainDirty, 0)}));
-    _DeclareFixtureStageFrames(f);
-    return f;
-}
-
-/// Appends to a Matrix group file of every part a second revision of its
-/// chain, a copy of the first, with its fold, packet, chunk steps and fuse:
-/// \p range keeps the groups (a Range revision whose step for part k reads
-/// group k of the first revision's slots); otherwise one whole chunk (a
-/// Whole revision whose chunk reads the entering version and whose fuse
-/// reads it, its chunk and every entering group, and publishes the chain's
-/// groups at RevisionOut [chunk_base + 1, + 3)).
-void
-_AddGroupRevision(RigExecWireFile &f, bool range)
-{
-    using D = fb::SlotDomain;
-    using K = fb::StepKind;
-    fb::RigExecWireDomainGeometry &g = *f.geometry;
-    fb::RigExecWireRevision added = g.chains[0].revisions[0];
-    const uint32_t groups = uint32_t(added.chunks.size());
-    const uint32_t base = groups;
-    if (!range) {
-        added.chunks.assign(1, fb::RigExecWireChunk());
-    }
-    added.chunkBase = int32_t(base);
-    const uint32_t owned = range ? groups : 1 + groups;
-    g.chains[0].revisions.push_back(std::move(added));
-    g.revisionIndex.push_back({0, 1});
-    g.chainRevisionEnd = {2};
-    g.revisionChunkBase = {0, int32_t(base)};
-    g.revisionChunkCount = {int32_t(groups), int32_t(owned)};
-    g.chainChunkEnd = {int32_t(base + owned)};
-    f.cones->revisionClusters.resize(2);
-    f.cones->revisionStaticCluster.push_back(0);
-
-    _AppendStep(f, _GroupStep(K::InfluenceFold, 1, -1, {},
-                              {_GroupSlot(D::RevisionTransforms, 1)}));
-    _AppendStep(f, _GroupStep(K::RevisionStatic, 1, -1,
-                              {_GroupSlot(D::RevisionTransforms, 1)},
-                              {_GroupSlot(D::RevisionPacket, 1)}));
-    std::vector<fb::SlotRange> fuse = {
-        _GroupSlot(D::RevisionPacket, 1), _GroupSlot(D::RevisionTransforms, 1),
-        _GroupSlot(D::ChainBase, 0), _GroupSlot(D::RevisionDone, 0),
-        _GroupSlot(D::ChainDirty, 0)};
-    if (range) {
-        for (uint32_t k = 0; k < groups; ++k) {
-            _AppendStep(f, _GroupStep(K::RevisionChunk, 1, int32_t(k),
-                                      {_GroupSlot(D::RevisionPacket, 1),
-                                       _GroupSlot(D::ChainBase, 0),
-                                       _GroupSlot(D::RevisionOut, k)},
-                                      {_GroupSlot(D::RevisionOut, base + k)}));
-            fuse.push_back(_GroupSlot(D::RevisionOut, base + k));
-        }
-        _AppendStep(f, _GroupStep(K::RevisionFuse, 1, -1, std::move(fuse),
-                                  {_GroupSlot(D::RevisionDone, 1),
-                                   _GroupSlot(D::ChainDirty, 1)}));
-    } else {
-        _AppendStep(f, _GroupStep(K::RevisionChunk, 1, 0,
-                                  {_GroupSlot(D::RevisionPacket, 1),
-                                   _GroupSlot(D::ChainBase, 0),
-                                   _GroupSlot(D::RevisionDone, 0),
-                                   _GroupSlot(D::ChainDirty, 0)},
-                                  {_GroupSlot(D::RevisionOut, base)}));
-        // Every entering group (the first revision's slots) and its chunk.
-        fuse.push_back(fb::SlotRange(D::RevisionOut, 0, base + 1));
-        _AppendStep(f, _GroupStep(K::RevisionFuse, 1, -1, std::move(fuse),
-                                  {_GroupSlot(D::RevisionDone, 1),
-                                   _GroupSlot(D::ChainDirty, 1),
-                                   fb::SlotRange(D::RevisionOut, base + 1,
-                                                 base + 1 + groups)}));
-    }
-    _DeclareFixtureStageFrames(f);
-}
-
-/// Chains with groups (format 20). The format's helpers name the Range
-/// revision shape (unchunked, two or more chunks), the Range ops (Matrix,
-/// Wire, Lattice, BlendShape, Skin), the keyed revisions (chunked, or a
-/// Range Skin), a chain's group count and its group writers (a Range
-/// revision writes the parts its steps name, a Whole one every group, each
-/// group entering from its last earlier writer). The group file is
-/// accepted and round-trips as each Range op, a Range Skin with its keys
-/// among them; so are a Whole revision after a Range one (owning
-/// chunks + groups RevisionOut ids), a second Range revision reading the
-/// first's groups, and a gated revision writing only the group its
-/// weight's indices touch. Each way a table, a step or a constant breaks
-/// that shape is refused with its exact message.
-void
-TestRangeChunkTables()
-{
-    _context = "group tables";
-    std::string why;
-    using F = RigExecWireFile;
-    using R = fb::RigExecWireRevision;
-    using D = fb::SlotDomain;
-    using K = fb::StepKind;
-    const std::string row = "geometry.chains[0].revisions[0]";
-
-    {
-        R r;
-        r.op = uint8_t(fb::RevisionOp::Matrix);
-        r.chunks.resize(1);
-        CHECK(!RigExecFormatIsRangeRevision(r) &&
-              !RigExecFormatIsKeyedRevision(r));
-        r.chunks.resize(2);
-        CHECK(RigExecFormatIsRangeRevision(r) &&
-              !RigExecFormatIsKeyedRevision(r));
-        r.op = uint8_t(fb::RevisionOp::Skin);
-        CHECK(RigExecFormatIsRangeRevision(r) &&
-              RigExecFormatIsKeyedRevision(r));
-        r.chunked = true;
-        CHECK(!RigExecFormatIsRangeRevision(r) &&
-              RigExecFormatIsKeyedRevision(r));
-        size_t rangeOps = 0;
-        for (unsigned op = 0; op <= unsigned(fb::RevisionOp::MAX); ++op) {
-            rangeOps += RigExecFormatIsRangeOp(uint8_t(op)) ? 1 : 0;
-        }
-        CHECK(rangeOps == 7 &&
-              RigExecFormatIsRangeOp(uint8_t(fb::RevisionOp::Smooth)) &&
-              RigExecFormatIsRangeOp(uint8_t(fb::RevisionOp::DeltaMush)) &&
-              RigExecFormatIsRangeOp(uint8_t(fb::RevisionOp::Matrix)) &&
-              RigExecFormatIsRangeOp(uint8_t(fb::RevisionOp::Wire)) &&
-              RigExecFormatIsRangeOp(uint8_t(fb::RevisionOp::Lattice)) &&
-              RigExecFormatIsRangeOp(uint8_t(fb::RevisionOp::BlendShape)) &&
-              RigExecFormatIsRangeOp(uint8_t(fb::RevisionOp::Skin)));
-    }
-
-    // The group writers of a Range revision of every part, a Range one
-    // writing only part 1 and a Whole one: each group enters from its last
-    // earlier writer. The tables need no valid file.
-    {
-        _context = "group tables: writers";
-        F f = _GroupFile(fb::RevisionOp::Matrix);
-        CHECK(RigExecFormatChainGroups(f, 0) == 3);
-        CHECK(RigExecFormatChainGroups(_RichFile(), 0) == 0);
-        R second = f.geometry->chains[0].revisions[0];
-        R whole = second;
-        whole.chunks.assign(1, fb::RigExecWireChunk());
-        f.geometry->chains[0].revisions.push_back(std::move(second));
-        f.geometry->chains[0].revisions.push_back(std::move(whole));
-        f.steps.push_back(_GroupStep(K::RevisionChunk, 1, 1, {}, {}));
-        std::vector<std::vector<char>> written;
-        std::vector<std::vector<int>> entering;
-        RigExecFormatGroupWriters(f, 0, &written, &entering);
-        CHECK(written == std::vector<std::vector<char>>(
-                             {{1, 1, 1}, {0, 1, 0}, {1, 1, 1}}));
-        CHECK(entering == std::vector<std::vector<int>>(
-                              {{-1, -1, -1}, {0, 0, 0}, {0, 1, 0}}));
-        RigExecFormatGroupWriters(_RichFile(), 0, &written, &entering);
-        CHECK(written.empty() && entering.empty());
-    }
-
-    const auto accept = [&](const std::string &label, const F &f) {
-        _context = "group tables: accepted " + label;
-        why.clear();
-        const bool valid = RigExecFormatValidate(f, &why);
-        CHECK(valid);
-        if (!valid) {
-            std::printf("  %s refused: %s\n", label.c_str(), why.c_str());
-        }
-        std::vector<uint8_t> bytes;
-        const bool written = valid && _Write(f, &bytes, &why);
-        auto opened = written ? _Open(bytes, &why) : nullptr;
-        CHECK(opened != nullptr);
-        return opened;
-    };
-    int accepted = 0;
-    for (const fb::RevisionOp op :
-         {fb::RevisionOp::Matrix, fb::RevisionOp::Wire, fb::RevisionOp::Lattice,
-          fb::RevisionOp::BlendShape, fb::RevisionOp::Skin}) {
-        const auto opened = accept(
-            std::string("as ") + fb::EnumNameRevisionOp(op), _GroupFile(op));
-        const bool skin = op == fb::RevisionOp::Skin;
-        if (opened) {
-            const R &r = opened->geometry->chains[0].revisions[0];
-            CHECK(RigExecFormatIsRangeRevision(r) &&
-                  RigExecFormatIsKeyedRevision(r) == skin &&
-                  r.chunks.size() == (skin ? 2u : 3u));
-            ++accepted;
-        }
-    }
-    {
-        F f = _GroupFile(fb::RevisionOp::Matrix);
-        _AddGroupRevision(f, false);
-        accepted += accept("with a Whole revision", f) ? 1 : 0;
-    }
-    {
-        F f = _GroupFile(fb::RevisionOp::Matrix);
-        _AddGroupRevision(f, true);
-        accepted += accept("with two Range revisions", f) ? 1 : 0;
-    }
-    accepted +=
-        accept("gated", _GroupFile(fb::RevisionOp::Matrix, {0}, true)) ? 1 : 0;
-    CHECK(accepted == 8);
-
-    // The steps of a file, named as the validator names them.
-    const auto stepName = [](const F &f, K kind, int32_t object, int32_t part) {
-        for (size_t i = 0; i < f.steps.size(); ++i) {
-            const fb::RigExecWireStep &step = f.steps[i];
-            if (step.kind == kind && step.object == object &&
-                (kind != K::RevisionChunk || step.part == part)) {
-                return "step " + std::to_string(i) + " (" +
-                       RigExecFormatStepLabel(f, i) + ")";
-            }
-        }
-        return std::string("no such step");
-    };
-    const auto stepOf = [](F &f, K kind, int32_t object,
-                           int32_t part) -> fb::RigExecWireStep & {
-        for (fb::RigExecWireStep &step : f.steps) {
-            if (step.kind == kind && step.object == object &&
-                (kind != K::RevisionChunk || step.part == part)) {
-                return step;
-            }
-        }
-        return f.steps.back();
-    };
-    const auto dropRead = [](fb::RigExecWireStep &step, D domain,
-                             uint32_t slot) {
-        std::vector<fb::SlotRange> kept;
-        for (const fb::SlotRange &read : step.reads) {
-            if (read.domain() != domain || slot < read.begin() ||
-                slot >= read.end()) {
-                kept.push_back(read);
-                continue;
-            }
-            if (read.begin() < slot) {
-                kept.push_back(fb::SlotRange(domain, read.begin(), slot));
-            }
-            if (slot + 1 < read.end()) {
-                kept.push_back(fb::SlotRange(domain, slot + 1, read.end()));
-            }
-        }
-        step.reads = std::move(kept);
-    };
-
-    int refused = 0;
-    const auto refuse =
-        [&](const char *label, const std::function<F()> &make,
-            const std::function<std::string(const F &)> &expected) {
-            _context = std::string("group tables refuse: ") + label;
-            const F f = make();
-            const std::string want = expected(f);
-            why.clear();
-            const bool ok = RigExecFormatValidate(f, &why);
-            CHECK(!ok && why == want);
-            if (ok || why != want) {
-                std::printf("  got '%s', expected '%s'\n",
-                            ok ? "(accepted)" : why.c_str(), want.c_str());
-            }
-            ++refused;
-        };
-    const auto text = [](const std::string &message) {
-        return [message](const F &) { return message; };
-    };
-    const auto matrix = [](const std::function<void(F &, R &)> &edit) {
-        return [edit] {
-            F f = _GroupFile(fb::RevisionOp::Matrix);
-            edit(f, f.geometry->chains[0].revisions[0]);
-            return f;
-        };
-    };
-
-    // The Range table, as format 19 held it.
-    refuse("a range-shaped volume correction", matrix([](F &, R &r) {
-               r.op = uint8_t(fb::RevisionOp::VolumeCorrect);
-           }),
-           text(row + ": 3 chunks, but not chunked"));
-    refuse("a range-shaped smooth revision in format 27",
-           matrix([](F &f, R &r) {
-               r.op = uint8_t(fb::RevisionOp::Smooth);
-               f.formatVersion = 27;
-           }),
-           text(row + ": 3 chunks, but not chunked"));
-    refuse("a key on a range", matrix([](F &, R &r) { r.chunks[1].key = {0}; }),
-           text(row + ".chunks[1]: a key on an unchunked revision"));
-    refuse("a gap", matrix([](F &, R &r) {
-               r.chunks[2].begin = 3;
-               r.chunks[2].end = 4;
-           }),
-           text(row + ".chunks[2]: point range [3, 4) is empty or does not "
-                      "continue the chain's point partition at 2"));
-    refuse("an empty range", matrix([](F &, R &r) {
-               r.chunks[1].end = 1;
-               r.chunks[2].begin = 1;
-           }),
-           text(row + ".chunks[1]: point range [1, 1) is empty or does not "
-                      "continue the chain's point partition at 1"));
-    refuse("a partition producer set", matrix([](F &, R &r) {
-               r.partitionProducerSets.resize(1);
-               r.partitionDistinctReads = 1;
-           }),
-           text(row + ": partition producer sets on a range-pipelined "
-                      "revision"));
-
-    // The counts: a Whole revision owns its chunks and one published
-    // group per group.
-    const auto whole = [](const std::function<void(F &)> &edit) {
-        return [edit] {
-            F f = _GroupFile(fb::RevisionOp::Matrix);
-            _AddGroupRevision(f, false);
-            edit(f);
-            return f;
-        };
-    };
-    refuse("a Whole revision owning only its chunks", whole([](F &f) {
-               f.geometry->revisionChunkCount[1] = 1;
-               f.geometry->chainChunkEnd = {4};
-           }),
-           text("geometry: revision_index or chunk tables disagree at "
-                "revision 1"));
-    refuse("a chain chunk range short of its ids",
-           whole([](F &f) { f.geometry->chainChunkEnd = {6}; }),
-           text("geometry: chain_chunk range of chain 0 does not hold its "
-                "revisions' 7 RevisionOut ids"));
-    refuse("a Whole fuse missing one group write", whole([&](F &f) {
-               stepOf(f, K::RevisionFuse, 1, -1).writes[2] =
-                   fb::SlotRange(D::RevisionOut, 4, 6);
-           }),
-           [&](const F &f) {
-               return stepName(f, K::RevisionFuse, 1, -1) +
-                      " does not write RevisionOut[6], group 2 of the "
-                      "version it publishes";
-           });
-    refuse("a Whole fuse missing an entering group", whole([&](F &f) {
-               dropRead(stepOf(f, K::RevisionFuse, 1, -1), D::RevisionOut, 1);
-           }),
-           [&](const F &f) {
-               return stepName(f, K::RevisionFuse, 1, -1) +
-                      " does not declare RevisionOut[1]";
-           });
-    refuse("a Whole revision without its chunk step", whole([&](F &f) {
-               stepOf(f, K::RevisionChunk, 1, 0).kind = K::RevisionStatic;
-           }),
-           text("geometry.chains[0].revisions[1]: no RevisionChunk step for "
-                "part 0 of a Whole revision"));
-
-    // Group steps and joins.
-    const auto twoRange = [](const std::function<void(F &)> &edit) {
-        return [edit] {
-            F f = _GroupFile(fb::RevisionOp::Matrix);
-            _AddGroupRevision(f, true);
-            edit(f);
-            return f;
-        };
-    };
-    refuse("a range step past the parts", matrix([](F &f, R &) {
-               _AppendStep(f, _GroupStep(K::RevisionChunk, 0, 3,
-                                         {_GroupSlot(D::RevisionPacket, 0),
-                                          _GroupSlot(D::ChainBase, 0)},
-                                         {}));
-           }),
-           [](const F &f) {
-               const size_t at = f.steps.size() - 1;
-               return "step " + std::to_string(at) + " (" +
-                      RigExecFormatStepLabel(f, at) + "): range part 3 of 3";
-           });
-    refuse("a group step reading the version entering it", twoRange([&](F &f) {
-               fb::RigExecWireStep &step = stepOf(f, K::RevisionChunk, 1, 1);
-               step.reads.push_back(_GroupSlot(D::RevisionDone, 0));
-               step.reads.push_back(_GroupSlot(D::ChainDirty, 0));
-           }),
-           [&](const F &f) {
-               return stepName(f, K::RevisionChunk, 1, 1) +
-                      " declares point version 1 of chain 0, which a "
-                      "range-pipelined range step does not read";
-           });
-    refuse("a group step missing its entering group", twoRange([&](F &f) {
-               dropRead(stepOf(f, K::RevisionChunk, 1, 1), D::RevisionOut, 1);
-           }),
-           [&](const F &f) {
-               return stepName(f, K::RevisionChunk, 1, 1) +
-                      " does not declare RevisionOut[1]";
-           });
-    refuse("a group step reading another group", twoRange([&](F &f) {
-               stepOf(f, K::RevisionChunk, 1, 1)
-                   .reads.push_back(_GroupSlot(D::RevisionOut, 2));
-           }),
-           [&](const F &f) {
-               return stepName(f, K::RevisionChunk, 1, 1) +
-                      " reads RevisionOut[2], which is not group 1 of the "
-                      "version entering it";
-           });
-    // With the first revision's part 1 gated, group 1 enters the second
-    // revision from the base, and slot 1 is written by nobody.
-    refuse(
-        "a group step reading the unwritten slot of a gated part",
-        [&] {
-            F f = _GroupFile(fb::RevisionOp::Matrix, {0, 2}, true);
-            _AddGroupRevision(f, true);
-            return f;
-        },
-        [&](const F &f) {
-            return stepName(f, K::RevisionChunk, 1, 1) +
-                   " reads RevisionOut[1], which is not group 1 of the "
-                   "version entering it";
-        });
-    refuse(
-        "a join reading an unwritten part",
-        [&] {
-            F f = _GroupFile(fb::RevisionOp::Matrix, {0, 2});
-            stepOf(f, K::RevisionFuse, 0, -1)
-                .reads.push_back(_GroupSlot(D::RevisionOut, 1));
-            return f;
-        },
-        [&](const F &f) {
-            return stepName(f, K::RevisionFuse, 0, -1) +
-                   " reads RevisionOut[1] of part 1, which no step "
-                   "writes";
-        });
-    refuse("a join writing a RevisionOut", matrix([&](F &f, R &) {
-               stepOf(f, K::RevisionFuse, 0, -1)
-                   .writes.push_back(_GroupSlot(D::RevisionOut, 0));
-           }),
-           [&](const F &f) {
-               return stepName(f, K::RevisionFuse, 0, -1) +
-                      " writes RevisionOut[0], but a join publishes no "
-                      "points";
-           });
-    refuse("a join missing one of its parts", matrix([&](F &f, R &) {
-               dropRead(stepOf(f, K::RevisionFuse, 0, -1), D::RevisionOut, 2);
-           }),
-           [&](const F &f) {
-               return stepName(f, K::RevisionFuse, 0, -1) +
-                      " does not declare RevisionOut[2]";
-           });
-    refuse("mismatched bounds", twoRange([](F &f) {
-               R &second = f.geometry->chains[0].revisions[1];
-               second.chunks[0].end = 2;
-               second.chunks[1].begin = 2;
-               second.chunks[1].end = 3;
-               second.chunks[2].begin = 3;
-               second.chunks[2].end = 4;
-           }),
-           text("geometry.chains[0].revisions[1]: its point ranges differ "
-                "from revisions[0]'s, the chain's partition"));
-
-    // Gates and constants.
-    const auto gated = [](const std::function<void(F &)> &edit) {
-        return [edit] {
-            F f = _GroupFile(fb::RevisionOp::Matrix, {0}, true);
-            edit(f);
-            return f;
-        };
-    };
-    const std::string writesOne = row + ": writes 1 of 3 groups";
-    refuse(
-        "a missing part with no gate weight",
-        [] { return _GroupFile(fb::RevisionOp::Matrix, {0, 2}); },
-        text(row + ": writes 2 of 3 groups, but has no weight object to "
-                   "gate on"));
-    refuse("an index in an unwritten part",
-           gated([](F &f) { f.intArrays.back().v = {0, 2}; }),
-           text(writesOne + ", but index 2 of weight object 0 lies in part "
-                            "2, which no step writes"));
-    refuse("a listed default weight", gated([](F &f) {
-               // The method and the default weight join the listed prefix,
-               // which stays sorted by path text.
-               const uint8_t listed = uint8_t(fb::InputSlotFlags::Listed) |
-                                      uint8_t(fb::InputSlotFlags::HasValue);
-               f.inputs[_sgMethod] = fb::InputSlot(_pgMethod, _vgLinear, -1, -1,
-                                                   InputTag::Token, listed);
-               f.inputs[_sgDefault] = fb::InputSlot(_pgDefault, _vgZero, -1, -1,
-                                                    InputTag::Float, listed);
-               f.listedInputs = 5;
-           }),
-           text(writesOne + ", but weight object 0's default weight is not "
-                            "one private, unanimated slot holding 0"));
-    refuse("an animated default weight", gated([](F &f) {
-               f.inputs[_sgDefault] =
-                   fb::InputSlot(_pgDefault, _vgZero, -1, -1, InputTag::Float,
-                                 uint8_t(fb::InputSlotFlags::Animated) |
-                                     uint8_t(fb::InputSlotFlags::HasValue));
-           }),
-           text(writesOne + ", but weight object 0's default weight is not "
-                            "one private, unanimated slot holding 0"));
-    refuse("a nonzero default weight", gated([](F &f) {
-               f.inputs[_sgDefault] = fb::InputSlot(
-                   _pgDefault, _vFloatDenormal, -1, -1, InputTag::Float,
-                   uint8_t(fb::InputSlotFlags::HasValue));
-           }),
-           text(writesOne + ", but weight object 0's default weight is not "
-                            "one private, unanimated slot holding 0"));
-    refuse("a dense gate weight", gated([](F &f) {
-               f.geometry->weightObjects[0].representation = _pgLinear;
-           }),
-           text(writesOne + ", but weight object 0 is not a static sparse "
-                            "weight"));
-
-    // A Range Skin: keys checked against its stored layout, a
-    // private classicLinear method.
-    const auto rangeSkin = [](const std::function<void(F &, R &)> &edit) {
-        return [edit] {
-            F f = _GroupFile(fb::RevisionOp::Skin);
-            edit(f, f.geometry->chains[0].revisions[0]);
-            return f;
-        };
-    };
-    refuse("a Range Skin key off its layout", rangeSkin([](F &, R &r) {
-               // Two bound influences: the layout keys the groups {0} and
-               // {0, 1}; group 1 claims {1}.
-               r.influenceSlots = {0, 0};
-               r.chunks[0].key = {0};
-               r.chunks[1].key = {1};
-               r.partitionProducerMin = r.partitionProducerMax = 1;
-               for (auto &set : r.partitionProducerSets) {
-                   set.values = {_GroupSlot(D::BaseMatrix, 0)};
-               }
-           }),
-           [&](const F &f) {
-               return stepName(f, K::RevisionChunk, 0, 1) +
-                      ": chunk key differs from its partition layout";
-           });
-    refuse("a listed method", rangeSkin([](F &f, R &) {
-               f.inputs[_sgMethod] =
-                   fb::InputSlot(_pgMethod, _vgLinear, -1, -1, InputTag::Token,
-                                 uint8_t(fb::InputSlotFlags::Listed) |
-                                     uint8_t(fb::InputSlotFlags::HasValue));
-               f.listedInputs = 4;
-           }),
-           text(row + ": a Range Skin's rigExec:skinningMethod is not one "
-                      "private, unanimated slot"));
-    refuse("a legacy Range dual-quaternion method", rangeSkin([](F &f, R &) {
-               f.formatVersion = 29;
-               f.inputs[_sgMethod] =
-                   fb::InputSlot(_pgMethod, _vgDual, -1, -1, InputTag::Token,
-                                 uint8_t(fb::InputSlotFlags::HasValue));
-           }),
-           text(row + ": unsupported Range Skin method 'dualQuaternion'"));
-    std::printf("group tables: %d chains with groups accepted; %d group "
-                "table, step and constant violations refused\n",
-                accepted, refused);
-    CHECK(refused == 29);
 }
 
 // ----------------------------------------------------------------- arrays
@@ -5269,7 +3363,7 @@ enum : uint32_t {
 };
 
 /// The rich file with an array input of each tag: revision 0 a fixed skin
-/// whose layout slots default to its stored layout, the chain's base slot,
+/// whose layout slots default to pool arrays, the chain's base slot,
 /// the weight object's painted and oracle slots, a blend sample's points
 /// read through a slot, and path reads bound to slots: a live Raw read, a
 /// rest Raw read holding its Default-time value, and a live Resolved read.
@@ -5292,25 +3386,22 @@ _ArrayFile()
     }
 
     f.values.resize(_vArrayCount);
-    const auto array = [&](uint32_t id, InputTag tag, fb::ArraySource source,
-                           uint32_t at) {
+    const auto array = [&](uint32_t id, InputTag tag, uint32_t at) {
         f.values[id].tag = tag;
-        f.values[id].arraySource = source;
         f.values[id].array = at;
     };
-    using Source = fb::ArraySource;
-    array(_vSkinIndices, InputTag::IntArray, Source::SkinIndices, 0);
-    array(_vSkinWeights, InputTag::FloatArray, Source::SkinWeights, 0);
-    array(_vPoints, InputTag::Vec3fArray, Source::Pool, 1);
-    array(_vFloats, InputTag::FloatArray, Source::Pool, 1);
-    array(_vInts, InputTag::IntArray, Source::Pool, 1);
-    array(_vDoubles, InputTag::DoubleArray, Source::Pool, 1);
-    array(_vVec2fs, InputTag::Vec2fArray, Source::Pool, 1);
-    array(_vNoInts, InputTag::IntArray, Source::Pool, 0);
-    array(_vNoFloats, InputTag::FloatArray, Source::Pool, 0);
-    array(_vNoDoubles, InputTag::DoubleArray, Source::Pool, 0);
-    array(_vNoVec2fs, InputTag::Vec2fArray, Source::Pool, 0);
-    array(_vNoVec3fs, InputTag::Vec3fArray, Source::Pool, 0);
+    array(_vSkinIndices, InputTag::IntArray, 1);
+    array(_vSkinWeights, InputTag::FloatArray, 1);
+    array(_vPoints, InputTag::Vec3fArray, 1);
+    array(_vFloats, InputTag::FloatArray, 1);
+    array(_vInts, InputTag::IntArray, 1);
+    array(_vDoubles, InputTag::DoubleArray, 1);
+    array(_vVec2fs, InputTag::Vec2fArray, 1);
+    array(_vNoInts, InputTag::IntArray, 0);
+    array(_vNoFloats, InputTag::FloatArray, 0);
+    array(_vNoDoubles, InputTag::DoubleArray, 0);
+    array(_vNoVec2fs, InputTag::Vec2fArray, 0);
+    array(_vNoVec3fs, InputTag::Vec3fArray, 0);
 
     const uint8_t has = uint8_t(fb::InputSlotFlags::HasValue);
     const auto slot = [&](uint32_t path, uint32_t value, InputTag tag) {
@@ -5331,10 +3422,6 @@ _ArrayFile()
     chain.baseSlot = int32_t(_sBase);
     fb::RigExecWireRevision &revision = chain.revisions[0];
     revision.op = uint8_t(fb::RevisionOp::Skin);
-    revision.skinTopologyFixed = true;
-    revision.topologyResolved = true;
-    revision.jointIndicesSlot = int32_t(_sJointIndices);
-    revision.jointWeightsSlot = int32_t(_sJointWeights);
     fb::RigExecWireBlendSample &sample = revision.blendChannels[0].samples[0];
     sample.pointsPath = _pSamples;
     sample.pointsRead =
@@ -5344,8 +3431,8 @@ _ArrayFile()
     fb::RigExecWireWeightObject &weight = g.weightObjects[0];
     weight.valuesSlot = int32_t(_sValues);
     weight.indicesSlot = int32_t(_sIndices);
-    weight.oracleSamplesSlot = int32_t(_sSamples);
-    weight.oracleCurveSlot = int32_t(_sCurve);
+    weight.fieldSamplesSlot = int32_t(_sSamples);
+    weight.fieldCurveSlot = int32_t(_sCurve);
 
     const auto read = [&](uint32_t path, bool rest, InputTag tag, ReadMode mode,
                           uint32_t at, uint32_t constant) {
@@ -5365,7 +3452,6 @@ _ArrayFile()
     g.pathReads.back().value->array = 1;
     g.pathReads.push_back(read(_pSt, false, InputTag::Vec2fArray,
                                ReadMode::Resolved, _sSt, _vNoVec2fs));
-    _AddFixtureTopologyHead(f);
     _DeclareFixtureStageFrames(f);
     return f;
 }
@@ -5397,22 +3483,16 @@ TestArrayInputs()
         CHECK(o->values.size() == size_t(_vArrayCount));
         for (size_t i = _vCount; i < o->values.size(); ++i) {
             CHECK(o->values[i].tag == file.values[i].tag &&
-                  o->values[i].arraySource == file.values[i].arraySource &&
                   o->values[i].array == file.values[i].array &&
                   o->values[i].bits == 0);
         }
-        CHECK(o->values[_vSkinWeights].arraySource ==
-                  fb::ArraySource::SkinWeights &&
-              o->values[_vPoints].array == 1);
+        CHECK(o->values[_vPoints].array == 1);
         CHECK(o->inputs.size() == 12 && o->listedInputs == 3 &&
               o->inputs[_sSt].type() == InputTag::Vec2fArray &&
               o->inputs[_sKnots].value() == _vDoubles);
         const fb::RigExecWireChain &chain = o->geometry->chains[0];
         const fb::RigExecWireRevision &r = chain.revisions[0];
-        CHECK(chain.baseSlot == int32_t(_sBase) &&
-              r.jointIndicesSlot == int32_t(_sJointIndices) &&
-              r.jointWeightsSlot == int32_t(_sJointWeights) &&
-              chain.derived[0].revision->jointIndicesSlot == -1);
+        CHECK(chain.baseSlot == int32_t(_sBase));
         const fb::RigExecWireBlendSample &sample =
             r.blendChannels[0].samples[0];
         CHECK(sample.pointsRead &&
@@ -5423,8 +3503,8 @@ TestArrayInputs()
         const fb::RigExecWireWeightObject &w = o->geometry->weightObjects[0];
         CHECK(w.valuesSlot == int32_t(_sValues) &&
               w.indicesSlot == int32_t(_sIndices) &&
-              w.oracleSamplesSlot == int32_t(_sSamples) &&
-              w.oracleCurveSlot == int32_t(_sCurve));
+              w.fieldSamplesSlot == int32_t(_sSamples) &&
+              w.fieldCurveSlot == int32_t(_sCurve));
         const auto &rows = o->geometry->pathReads;
         CHECK(rows.size() == 9);
         if (rows.size() == 9) {
@@ -5461,7 +3541,6 @@ TestArrayInputs()
             ++refused;
         };
     using F = RigExecWireFile;
-    using Source = fb::ArraySource;
     const auto has = uint8_t(fb::InputSlotFlags::HasValue);
     const auto at = [](uint32_t value) { return std::to_string(value); };
     const std::string revision = "geometry.chains[0].revisions[0]";
@@ -5470,11 +3549,8 @@ TestArrayInputs()
     const std::string weight = "geometry.weight_objects[0]";
 
     // Values.
-    expect("an array source on a scalar",
-           "values[8]: an array source on a scalar value",
-           [](F &f) { f.values[_vBool].arraySource = Source::SkinIndices; });
     expect("an array id on a scalar",
-           "values[8]: an array source on a scalar value",
+           "values[8]: an array pool id on a scalar value",
            [](F &f) { f.values[_vBool].array = 1; });
     expect("bits on an array",
            "values[" + at(_vDoubles) + "]: bits or members on an array value",
@@ -5485,9 +3561,6 @@ TestArrayInputs()
                f.values[_vDoubles].vec3f =
                    std::make_unique<RigExecWireVec3f>(_V3f(0));
            });
-    expect("an array source past the enum",
-           "values[" + at(_vInts) + "]: array source out of range",
-           [](F &f) { f.values[_vInts].arraySource = Source(3); });
     for (const uint32_t id :
          {uint32_t(_vInts), uint32_t(_vFloats), uint32_t(_vDoubles),
           uint32_t(_vVec2fs), uint32_t(_vPoints)}) {
@@ -5495,41 +3568,6 @@ TestArrayInputs()
                "values[" + at(id) + "].array: pool id 2 out of range (2)",
                [id](F &f) { f.values[id].array = 2; });
     }
-    expect("skin weights on an int array",
-           "values[" + at(_vSkinIndices) +
-               "]: a skin layout source on a int[] value",
-           [](F &f) {
-               f.values[_vSkinIndices].arraySource = Source::SkinWeights;
-           });
-    expect("skin indices on a float array",
-           "values[" + at(_vSkinWeights) +
-               "]: a skin layout source on a float[] value",
-           [](F &f) {
-               f.values[_vSkinWeights].arraySource = Source::SkinIndices;
-           });
-    expect("a layout past the revisions",
-           "values[" + at(_vSkinIndices) + "].array: 1 out of range (1)",
-           [](F &f) { f.values[_vSkinIndices].array = 1; });
-    expect("a layout of a revision the compiled rig does not fix",
-           "values[" + at(_vSkinIndices) +
-               "]: revision 0 stores no fixed layout",
-           [](F &f) {
-               fb::RigExecWireRevision &r = f.geometry->chains[0].revisions[0];
-               r.jointIndicesSlot = -1;
-               r.jointWeightsSlot = -1;
-               r.skinTopologyFixed = false;
-           });
-    expect("a layout of a revision with no stored layout",
-           "values[" + at(_vSkinIndices) +
-               "]: revision 0 stores no fixed layout",
-           [](F &f) {
-               fb::RigExecWireRevision &r = f.geometry->chains[0].revisions[0];
-               r.jointIndicesSlot = -1;
-               r.jointWeightsSlot = -1;
-               r.topology.reset();
-               r.partitionSameAsTopology = false;
-           });
-
     // Slots.
     expect("an array slot naming a chain",
            "inputs[" + at(_sKnots) +
@@ -5575,20 +3613,6 @@ TestArrayInputs()
            [](F &f) {
                f.geometry->pathReads[8].read->flags =
                    uint8_t(fb::InputReadFlags::ViaChain);
-           });
-    expect(
-        "an array read whose constant is a layout",
-        "geometry.path_reads[6].read: constant " + at(_vSkinWeights) +
-            " is not a pool array",
-        [](F &f) { f.geometry->pathReads[6].read->constant = _vSkinWeights; });
-    expect("an array read of a plugin mover",
-           "external_movers[0].inputs[0]: tag 9 is an array tag, which "
-           "this site does not read",
-           [](F &f) {
-               f = _RichFile();
-               _AddPlugin(f);
-               f.externalMovers[0].inputs[0] =
-                   _InValue(InputTag::FloatArray, ReadMode::Raw);
            });
     expect("a phased hop on an array slot",
            "phased_consumers[0].hops[1]: slot " + at(_sKnots) +
@@ -5678,70 +3702,6 @@ TestArrayInputs()
                "'s default is not the chain's base",
            [](F &f) { f.geometry->chains[0].base = 0; });
 
-    // Layout slots.
-    expect(
-        "one layout slot alone",
-        revision + ": joint_indices_slot and joint_weights_slot are set "
-                   "together",
-        [](F &f) { f.geometry->chains[0].revisions[0].jointWeightsSlot = -1; });
-    expect(
-        "layout slots on a derived revision",
-        "geometry.chains[0].derived[0].revision: layout slots on a "
-        "revision that is not a main skin whose layout the compiled rig fixes",
-        [](F &f) {
-            fb::RigExecWireRevision &r =
-                *f.geometry->chains[0].derived[0].revision;
-            r.jointIndicesSlot = int32_t(_sJointIndices);
-            r.jointWeightsSlot = int32_t(_sJointWeights);
-        });
-    expect("layout slots on a revision the compiled rig does not fix",
-           revision + ": layout slots on a revision that is not a main "
-                      "skin whose layout the compiled rig fixes",
-           [](F &f) {
-               f.geometry->chains[0].revisions[0].skinTopologyFixed = false;
-           });
-    expect("a layout slot of another tag",
-           revision + ".joint_indices_slot: slot " + at(_sValues) +
-               " is not a int[] input",
-           [](F &f) {
-               f.geometry->chains[0].revisions[0].jointIndicesSlot =
-                   int32_t(_sValues);
-           });
-    expect("a layout indices slot of another attribute",
-           revision + ".joint_indices_slot: slot " + at(_sIndices) +
-               " is not the mover's rigExec:jointIndices input",
-           [](F &f) {
-               f.geometry->chains[0].revisions[0].jointIndicesSlot =
-                   int32_t(_sIndices);
-           });
-    expect("a layout weights slot of another attribute",
-           revision + ".joint_weights_slot: slot " + at(_sValues) +
-               " is not the mover's rigExec:jointWeights input",
-           [](F &f) {
-               f.geometry->chains[0].revisions[0].jointWeightsSlot =
-                   int32_t(_sValues);
-           });
-    expect("a layout default naming another revision",
-           revision + ".joint_indices_slot: its default does not name this "
-                      "revision's layout",
-           [](F &f) {
-               _AddFailedPlugin(f);
-               f.values[_vSkinIndices].array = 1;
-           });
-    expect("a pool layout default beside a stored layout",
-           revision + ".joint_weights_slot: its default does not name this "
-                      "revision's layout",
-           [has](F &f) {
-               f.inputs[_sJointWeights] = fb::InputSlot(
-                   _pJointWeights, _vFloats, -1, -1, InputTag::FloatArray, has);
-           });
-    expect("a stored-layout default with no stored layout",
-           revision + ".joint_indices_slot: its default names a layout this "
-                      "revision does not store",
-           [](F &f) {
-               f.geometry->chains[0].revisions[0].topologyResolved = false;
-           });
-
     // Painted and oracle slots.
     expect("a values slot of another tag",
            weight + ".values_slot: slot " + at(_sIndices) +
@@ -5767,21 +3727,15 @@ TestArrayInputs()
                    int32_t(_sJointIndices);
            });
     expect("an oracle curve slot of another tag",
-           weight + ".oracle_curve_slot: slot " + at(_sValues) +
+           weight + ".field_curve_slot: slot " + at(_sValues) +
                " is not a float3[] input",
            [](F &f) {
-               f.geometry->weightObjects[0].oracleCurveSlot = int32_t(_sValues);
-           });
-    expect("a painted default that is a layout",
-           weight + ".indices_slot: its default is not a pool array",
-           [has](F &f) {
-               f.inputs[_sIndices] = fb::InputSlot(_pIndices, _vSkinIndices, -1,
-                                                   -1, InputTag::IntArray, has);
+               f.geometry->weightObjects[0].fieldCurveSlot = int32_t(_sValues);
            });
     std::printf("array inputs: the array file round-trips bit for bit; %d "
                 "array rule violations refused with their messages\n",
                 refused);
-    CHECK(refused == 55);
+    CHECK(refused == 36);
 }
 
 /// Offsets a test builds by hand in place of what Pack would write.
@@ -5836,6 +3790,7 @@ _PackMinimalWith(
     const auto tokenArrays = b.CreateVector(&tokens, 1);
     const auto bools = fb::CreateBoolArray(b, &f.boolArrays[0]);
     const auto boolArrays = b.CreateVector(&bools, 1);
+    const auto manifest = fb::CreateManifest(b, f.manifest.get());
     fb::FileBuilder file(b);
     file.add_commonGraph(commonGraph);
     file.add_vec3dArrays(vec3dArrays);
@@ -5858,6 +3813,7 @@ _PackMinimalWith(
     file.add_cones(cones);
     file.add_pose(pose);
     file.add_geometry(geometry);
+    file.add_manifest(manifest);
     fb::FinishFileBuffer(b, file.Finish());
     return std::vector<uint8_t>(b.GetBufferPointer(),
                                 b.GetBufferPointer() + b.GetSize());
@@ -6127,7 +4083,7 @@ _VtableBytes(const uint8_t *base, const uint8_t *table)
 /// The corruptions the format names, each made to the rich file and handed
 /// to Open (the identifier, the old container and other versions are
 /// TestOpenRefusals'): a truncated tail, refused at every length that
-/// cuts more than trailing padding; a reserved revision op, a walk past
+/// cuts more than trailing padding; an unknown revision op, a walk past
 /// the slots, a constant of another tag than its read, a cluster past the
 /// clusters in a cone list, a path node whose parent follows it, and
 /// topology counts that do not sum to the kept entries, each refused
@@ -6184,8 +4140,8 @@ TestCorruptionList()
         CHECK(named);
         ++cases;
     };
-    refused("op 10", "reserved",
-            [](F &f) { f.geometry->chains[0].revisions[0].op = 10; });
+    refused("unknown op", "is unknown",
+            [](F &f) { f.geometry->chains[0].revisions[0].op = 19; });
     refused("walk out of range", "walk[0]",
             [](F &f) { f.pose->solvers[0].bend->walk = {7}; });
     refused("constant tag", "constant",
@@ -6194,22 +4150,6 @@ TestCorruptionList()
             [](F &f) { f.cones->chainBaseClusters[0].v = {1}; });
     refused("parent after node", "malformed prim node",
             [](F &f) { f.paths[_pCtl] = fb::PathNode(5, 2, PathKind::Prim); });
-    refused("topology sum", "kept entries", [](F &f) {
-        f.geometry->chains[0].revisions[0].topology->counts8 = {2, 2};
-    });
-    refused("validated index range",
-            "topology: validated, but kept entry 0 indexes influence 3 of 3",
-            [](F &f) {
-                fb::RigExecWireSkinTopology &t =
-                    *f.geometry->chains[0].revisions[0].topology;
-                t.validated = true;
-                t.influenceCount = 3;
-            });
-    refused("raw arrays on a sparse layout", "raw_indices or raw_weights",
-            [](F &f) {
-                f.geometry->chains[0].revisions[0].topology->rawIndices = {0};
-            });
-
     _context = "corruption list: vtables";
     std::vector<uint64_t> aligned((bytes.size() + 7) / 8);
     std::memcpy(aligned.data(), bytes.data(), bytes.size());
@@ -6352,16 +4292,16 @@ TestSolverSemanticMetadataRefusals()
         solver.restSlots.clear();
         solver.solveDescriptorKey =
             RigExecFormatPathText(excluded, solver.path) +
-            "/category:" + std::to_string(int(fb::StepKind::Solve)) +
-            "/fixture";
+            "/category:1/fixture";
     }
     fb::RigExecWireSolverRelationshipRequirement dependency;
     dependency.port = "rigExec:controls";
     dependency.solver = 1;
     excluded.pose->solvers[0].relationshipRequirements = {dependency};
+    const fb::RigExecWireStep node = _SpaceStep(excluded, "FkChain", 40, 0);
     auto &solve = _RegionStep(excluded, 0);
-    solve.kind = fb::StepKind::Solve;
-    solve.object = 0;
+    solve.kind = node.kind;
+    solve.object = node.object;
     solve.descriptorKey = excluded.pose->solvers[0].solveDescriptorKey;
     solve.semanticPredecessorKeys = {
         excluded.pose->solvers[1].solveDescriptorKey};
@@ -6404,12 +4344,8 @@ TestSolverSemanticMetadataRefusals()
     reject(std::move(wrongOwner),
            "invalid or duplicate canonical Solve identity");
     auto wrongBody = _RichFile();
-    const auto body = std::find_if(
-        wrongBody.steps.begin(), wrongBody.steps.end(),
-        [](const auto &step) { return step.kind != fb::StepKind::Solve; });
-    CHECK(body != wrongBody.steps.end());
-    if (body != wrongBody.steps.end())
-        body->semanticPredecessorKeys = {"/Unrelated/category:1/solver"};
+    _RegionStep(wrongBody, 0).semanticPredecessorKeys = {
+        "/Unrelated/category:1/solver"};
     reject(std::move(wrongBody), "semantic prerequisites on a non-Solve body");
 }
 
@@ -6420,7 +4356,6 @@ _AttachSkeleton2d(fb::RigExecWireSolver *solver)
 {
     solver->jointRests.resize(2);
     solver->controls = {0};
-    solver->controlRests = {_L(1)};
     solver->controlReads = {0};
     auto table = std::make_unique<fb::RigExecWireSkeleton2d>();
     table->solveOrder = {0, 1};
@@ -6486,10 +4421,6 @@ TestSkeleton2dWireShapes()
         CHECK(!RigExecFormatValidate(bad, &error));
         CHECK(error.find(fragment) != std::string::npos);
     };
-    // A skeleton2d is refused in a file older than format 31.
-    RigExecWireFile older = file;
-    older.formatVersion = 30;
-    reject(std::move(older), "skeleton2d: in a format older than 31");
     // A bad range, space, tip, selector, candidate, member, enabled flag or
     // channel tag is refused.
     RigExecWireFile badBegin = file;
@@ -6548,15 +4479,6 @@ TestJointGroupWireShapes()
         CHECK(!RigExecFormatValidate(bad, &error));
         CHECK(error.find(fragment) != std::string::npos);
     };
-    // Joint groups are refused in a file older than format 31, each field
-    // on its own.
-    RigExecWireFile older = file;
-    older.formatVersion = 30;
-    reject(std::move(older), "joint_groups: in a format older than 31");
-    RigExecWireFile olderParents = _RichFile();
-    olderParents.formatVersion = 30;
-    olderParents.pose->solvers[0].jointGroupParents = {-1};
-    reject(std::move(olderParents), "joint_groups: in a format older than 31");
     // A range past the members, a member past the joints, a parent past
     // the joints, a parent cycle, or a missing selector is refused.
     RigExecWireFile longRange = file;
@@ -6585,15 +4507,8 @@ static void
 _AttachAnimatedMaps(fb::RigExecWirePoseInterpolator *interp)
 {
     interp->poseSlots = {0, 1};
-    auto maps = std::make_unique<fb::RigExecWireAnimatedMaps>();
-    maps->inputCount = 1;
-    maps->rowInputs = {0, 0, 0};
-    maps->rowFrom = {-1, 1, 0};
-    maps->rowTo = {1, 3, 1};
-    maps->rowSlope = {0, 0, 1};
-    maps->rowCut = {30, -0.5, 0};
-    maps->mapBegin = {0, 2, 3};
-    interp->maps = std::move(maps);
+    interp->weightEnd = 2;
+    interp->solve = 3;
 }
 
 void
@@ -6603,6 +4518,7 @@ TestAnimatedMapsWireShapes()
     std::string why;
     RigExecWireFile file = _RichFile();
     _AttachAnimatedMaps(&file.pose->poseInterpolators[0]);
+    file.pose->poseWeightPaths = {_pCtl, _pCtl};
     CHECK(RigExecFormatValidate(file, &why));
     if (!why.empty())
         std::printf("    %s\n", why.c_str());
@@ -6611,46 +4527,18 @@ TestAnimatedMapsWireShapes()
         CHECK(!RigExecFormatValidate(bad, &error));
         CHECK(error.find(fragment) != std::string::npos);
     };
-    // Every map clamped writes no map_unclamped: the field is absent from
-    // the buffer, so a bake without unclamped maps keeps its old bytes.
-    std::vector<uint8_t> clamped;
-    CHECK(_Write(file, &clamped));
-    if (!clamped.empty()) {
-        const fb::File *root = fb::GetFile(clamped.data());
-        const auto *interps =
-            root && root->pose() ? root->pose()->poseInterpolators() : nullptr;
-        CHECK(interps && interps->size() == 1 && interps->Get(0)->maps() &&
-              interps->Get(0)->maps()->mapUnclamped() == nullptr);
-    }
-    // One byte per map opens and round-trips.
-    RigExecWireFile unclamped = file;
-    unclamped.pose->poseInterpolators[0].maps->mapUnclamped = {1, 0};
-    CHECK(RigExecFormatValidate(unclamped, &why));
-    std::vector<uint8_t> bytes;
-    CHECK(_Write(unclamped, &bytes));
-    const auto opened = _Open(bytes, &why);
-    CHECK(opened && opened->pose->poseInterpolators[0].maps &&
-          opened->pose->poseInterpolators[0].maps->mapUnclamped ==
-              std::vector<uint8_t>({1, 0}));
-    // A size that is neither 0 nor the map count is refused.
-    RigExecWireFile shortFlags = file;
-    shortFlags.pose->poseInterpolators[0].maps->mapUnclamped = {1};
-    reject(std::move(shortFlags), "malformed animated maps");
-    RigExecWireFile longFlags = file;
-    longFlags.pose->poseInterpolators[0].maps->mapUnclamped = {0, 1, 0};
-    reject(std::move(longFlags), "malformed animated maps");
-    // A value above 1 is refused.
-    RigExecWireFile badValue = file;
-    badValue.pose->poseInterpolators[0].maps->mapUnclamped = {0, 2};
-    reject(std::move(badValue), "malformed animated maps");
-    // A non-empty field in a file older than format 31 is refused; the same
-    // file without it opens.
-    RigExecWireFile older = unclamped;
-    older.formatVersion = 30;
-    reject(std::move(older), "malformed animated maps");
-    RigExecWireFile olderClamped = file;
-    olderClamped.formatVersion = 30;
-    CHECK(RigExecFormatValidate(olderClamped, &why));
+    RigExecWireFile badSolve = file;
+    badSolve.pose->poseInterpolators[0].solve = 4;
+    reject(std::move(badSolve), "solve out of range");
+    RigExecWireFile primvars = file;
+    primvars.pose->poseInterpolators[0].primvarSlots = {1};
+    primvars.pose->poseInterpolators[0].primvarSources = {0};
+    CHECK(RigExecFormatValidate(primvars, &why));
+    primvars.pose->poseInterpolators[0].solve = 0;
+    reject(std::move(primvars), "belong to animated maps");
+    RigExecWireFile outside = file;
+    outside.pose->poseInterpolators[0].poseSlots = {0, 2};
+    reject(std::move(outside), "lie in its weight range");
 }
 
 void
@@ -6938,15 +4826,11 @@ TestRequiredStageFrameSpaceBindings()
     program.valueKeys = {"/Rig/Parent.rest:space"};
     program.defaults.resize(1);
     fb::RigExecWireProviderOp expression;
-    expression.kind = uint32_t(RigExecProviderOpKind::RestFrame);
+    expression.kind = uint32_t(RigExecProviderOpKind::Attribute);
     expression.owner = "/Rig/Parent.rest:space";
     expression.output = 0;
     program.ops.push_back(std::move(expression));
-    fb::RigExecWireStep source;
-    source.kind = fb::StepKind::SpaceExpression;
-    source.object = 0;
-    source.part = 0;
-    source.isSource = true;
+    fb::RigExecWireStep source = _SpaceStep(file, "ProviderSelect", 37, 0);
     source.cluster = 0;
     source.succs = {1};
     source.writes = {fb::SlotRange(fb::SlotDomain::SpaceValue, 0, 1)};
@@ -7094,15 +4978,10 @@ main()
     TestValidationSmoke();
     TestStepGraph();
     TestPresentationIdentifier();
-    TestExternalMovers();
     TestSwitchOrder();
     TestVolumePlacementSteps();
+    TestOpLookupOwners();
     TestStepLabels();
-    TestPhaseTables();
-    TestSparseTopology();
-    TestRawTopology();
-    TestChunkTables();
-    TestRangeChunkTables();
     TestArrayInputs();
     TestHeadFormatCases();
     TestHeadComposeFormatCases();
@@ -7110,8 +4989,6 @@ main()
     TestSpaceCheckpointDeclarations();
     TestHeadDoubleFormatCases();
     TestHeadEnvelopeFormatCases();
-    TestHeadChunkFormatCases();
-    TestHeadTopologyFormatCases();
     TestBoundedOpen();
     TestPathOrder();
     TestDeepPaths();

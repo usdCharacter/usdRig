@@ -11,10 +11,10 @@
 #include "sceneIndices.h"
 #include "snapshotStore.h"
 
-#include "rigExec/frameCache.h"
-#include "rigExec/frozenContext.h"
-#include "rigExec/outputAffectedIndex.h"
-#include "rigExec/rigEvaluator.h"
+#include "rigExec/api/frameCache.h"
+#include "rigExec/api/frozenContext.h"
+#include "rigExec/internal/outputAffectedIndex.h"
+#include "rigExec/api/rigEvaluator.h"
 
 #include "pxr/usd/usd/notice.h"
 
@@ -26,6 +26,7 @@
 namespace rigExec {
 
 class RigExecBridgeFrameCache;
+class RigExecFrameReader;
 class RigExecBridgeGuides;
 class RigExecBridgeSampling;
 class RigExecBridgeSnapshotBuilder;
@@ -370,11 +371,11 @@ public:
     }
 
 private:
-    /// Publishes \p pose -- live or cached, already stamped for \p time --
+    /// Publishes \p frame -- live or cached, already stamped for \p time --
     /// as one complete immutable generation: geometry, guides, the binding
     /// compiled rig when it moved, and the atomic snapshot swap. Shared by the hit
     /// path and the live path so the two cannot publish differently.
-    void _PublishPoseSnapshot(UsdTimeCode time, const RigExecRigPose &pose,
+    void _PublishPoseSnapshot(UsdTimeCode time, const RigExecFrameReader &frame,
                               PublishResult *result);
 
     /// Publishes a replacement compiled-rig binding into \p result when the

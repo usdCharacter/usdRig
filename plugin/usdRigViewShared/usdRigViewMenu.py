@@ -1,4 +1,4 @@
-"""Shared ranked insertion for the viewer's RigExec menu."""
+from pxr.Usdviewq.qt import QtWidgets
 
 _SUBMENU_RANKS = {"Viewport": 10, "General Editors": 20,
                   "Animation Editors": 30}
@@ -7,20 +7,19 @@ _COMMAND = "usdRigCommandPlugin"
 
 
 def _Rank(action):
-    submenu = action.menu()
-    if submenu is not None and submenu.title() in _SUBMENU_RANKS:
-        rank = _SUBMENU_RANKS[submenu.title()]
-        action.setProperty(_MENU_RANK, rank)
-        return rank
     return action.property(_MENU_RANK)
 
 
 def _OrderTopLevel(qMenu):
+    for child in qMenu.children():
+        if isinstance(child, QtWidgets.QMenu) and \
+                child.title() in _SUBMENU_RANKS:
+            child.menuAction().setProperty(_MENU_RANK,
+                                           _SUBMENU_RANKS[child.title()])
     actions = qMenu.actions()
     ranks = [_Rank(action) for action in actions]
     ranked = sorted((action for action, rank in zip(actions, ranks)
                      if rank is not None), key=_Rank)
-    # Keep unranked actions in their slots while sorting ranked siblings.
     slots = iter(ranked)
     ordered = [action if rank is None else next(slots)
                for action, rank in zip(actions, ranks)]
@@ -35,11 +34,6 @@ def _OrderTopLevel(qMenu):
 
 
 def AddToRigExecMenu(plugUIBuilder, submenu, commandPlugin, rank):
-    """Return the live command action in RigExec or its named submenu.
-
-    Use None for a direct child. Command ranks apply only on insertion;
-    ties keep insertion order.
-    """
     top = plugUIBuilder.findOrCreateMenu("RigExec")
     menu = top if submenu is None else top.findOrCreateSubmenu(submenu)
     qMenu = menu._qMenu

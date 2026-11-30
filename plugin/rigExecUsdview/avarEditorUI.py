@@ -395,18 +395,12 @@ class ChannelRow(QtCore.QObject):
             peerAttr = getattr(peer, "attr", None)
             if peerAttr:
                 pushes[peerAttr.GetPath()] = value
-        gizmoMath = _GizmoMathModule()
+        gizmoFrames = _GizmoFramesModule()
         previewStage = self._PreviewStage()
-        if gizmoMath is not None:
-            # The manipulators read uncommitted values from here, so a
-            # control's gizmo follows the slider too -- and every peer's
-            # gizmo with it.
-            #
-            # Into THIS STAGE's bucket, which is the one the release
-            # clears (gizmoPreview.End -> SetPreviewValues({}, stage=...)).
-            values = dict(gizmoMath.PreviewValues(previewStage))
+        if gizmoFrames is not None:
+            values = dict(gizmoFrames.PreviewValues(previewStage))
             values.update(pushes)
-            gizmoMath.SetPreviewValues(values, stage=previewStage)
+            gizmoFrames.SetPreviewValues(values, stage=previewStage)
         # The SINK may refuse -- headless, no rigExecImaging, or a sink
         # that could not begin -- and the viewport follow is the only part
         # that depends on it. The uncommitted values above are placed
@@ -415,7 +409,7 @@ class ChannelRow(QtCore.QObject):
         taken = bool(preview.Push(pushes))
         if taken:
             _FollowPreviewInViewport(api, path.GetPrimPath())
-        return gizmoMath is not None or taken
+        return gizmoFrames is not None or taken
 
     def _ShowValue(self, value):
         """Show `value` in the field without writing it.
@@ -433,13 +427,6 @@ class ChannelRow(QtCore.QObject):
         finally:
             self._updating = False
 
-    # -- a manipulator's drag: shown here, authored nowhere yet ----------
-    #
-    # The viewport gizmo collects each sample in gizmoMath's Writer and
-    # authors once on release (gizmoUI._UpdateDrag / _EndDrag). The panel
-    # hears every sample through gizmoPreview's listeners and hands each
-    # row its own value here; the row does not re-evaluate anything, it
-    # formats one number.
 
     def ShowPending(self, value):
         """Show a manipulator's uncommitted `value`. True if this row can."""
@@ -515,10 +502,10 @@ def _PreviewModule():
         return None
 
 
-def _GizmoMathModule():
+def _GizmoFramesModule():
     try:
-        import gizmoMath
-        return gizmoMath
+        import gizmoFrames
+        return gizmoFrames
     except ImportError:
         return None
 
@@ -736,7 +723,7 @@ class AvarEditorPanel(QtWidgets.QDialog,
     def _ListenToPreview(self):
         """Hear every sample of a manipulator drag, and its end.
 
-        The gizmo authors nothing until release (gizmoMath.Writer), so no
+        The gizmo authors nothing until release (gizmoTargets.Writer), so no
         stage notice arrives while it is dragged and the fields would sit
         on the pre-drag numbers. gizmoPreview.Push is the one call every
         sample makes on its way to Hydra, and its listener list is the

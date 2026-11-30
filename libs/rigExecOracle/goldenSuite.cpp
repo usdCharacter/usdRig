@@ -1,5 +1,6 @@
-#include "rigExec/goldenSuite.h"
-#include "rigExec/goldenPose.h"
+#include "rigExec/api/goldenSuite.h"
+#include "rigExec/api/goldenPose.h"
+#include "rigExec/api/poseFrameReader.h"
 
 #include <atomic>
 #include <cstdio>
@@ -252,13 +253,14 @@ public:
     }
     void Record(const RigExecRigPose &pose) override
     {
+        const RigExecPoseFrameReader frame(pose);
         std::vector<RigExecGoldenValue> values;
         std::string error;
-        if (!RigExecEncodeGoldenPose(pose, &values, &error))
+        if (!RigExecEncodeGoldenPose(frame, &values, &error))
             Fail(_ordinal, error);
         // Generation order and times are recorded in this evaluator's private
         // buffer. Independent evaluator interleavings do not affect the verdict.
-        _bytes += RigExecGoldenVisit("generation", _generation++, pose, values,
+        _bytes += RigExecGoldenVisit("generation", _generation++, frame, values,
                                      !configuration.rawValues);
     }
     ~RigExecGoldenSuiteRecorder() override

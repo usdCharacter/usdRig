@@ -1,9 +1,12 @@
 #!/bin/bash
 # bin/gen_schema.sh -- generate the codeless RigExec schema plugin from
-# schema.usda. The POSIX twin of gen_schema.bat.
+# schema.usda and the generatedOps.usda it sublayers. The POSIX twin of
+# gen_schema.bat.
 #
 # Writes into plugin/rigExecSchema/resources, which is CHECKED IN: run it only
-# after editing libs/rigExecSchema/schema.usda, and review the diff.
+# after editing libs/rigExecSchema/schema.usda or regenerating
+# generatedOps.usda (cmake --build build --target rigExecRegenerateOpsSchema),
+# and review the diff.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/_env.sh"
 
@@ -11,7 +14,11 @@ rigexec_require_python
 rigexec_require_usd "$USD/bin/usdGenSchema"
 
 cd "$RIG/libs/rigExecSchema"
-"$PY" "$USD/bin/usdGenSchema" schema.usda ../../plugin/rigExecSchema/resources
+# usdGenSchema generates only the classes of the layer it reads.
+composed="$(mktemp -d)"
+trap 'rm -rf "$composed"' EXIT
+"$PY" ../../tools/compose_schema.py schema.usda "$composed/schema.usda"
+"$PY" "$USD/bin/usdGenSchema" "$composed/schema.usda" ../../plugin/rigExecSchema/resources
 
 # Substitute the build-system placeholders for a codeless resource plugin. The
 # generated plugInfo names a LibraryPath that a codeless schema has no library

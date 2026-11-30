@@ -1,4 +1,4 @@
-// rigExecRuntime: zero-USD .rigexec playback.
+// rigExecRuntime: .rigexec playback.
 // Opens a baked .rigexec file (one FlatBuffer, rigExecBinary/format.h),
 // replays its cluster DAG over the inputs the caller sets, and publishes
 // joint matrices and deformed points -- no USD headers, no USD library. The
@@ -18,13 +18,14 @@
 // same atomic counter. It never waits on the dispatcher, only on ranges
 // already claimed, and the helpers join with Execute's wait. Successful
 // points match the serial loop, including NaN payloads.
-// The reader holds no locks: one reader per thread, or external synchronization.
+// The reader holds no locks: one reader per thread, or external
+// synchronization.
 #ifndef RIGEXEC_RUNTIME_H
 #define RIGEXEC_RUNTIME_H
 
-#include "rigExecBinary/external.h"
-#include "rigExecBinary/moverDefinition.h"
-#include "rigExecRuntime/runtimeMath.h"
+#include "rigExec/api/hostInputs.h"
+#include "rigExec/api/registry.h"
+#include "rigExecMath/runtimeMath.h"
 #include "rigExecRuntime/values.h"
 
 #include <cstddef>
@@ -217,6 +218,16 @@ struct RigExecRuntimePropertyValue {
     RrPropertyValue value;
 };
 
+// An op node output the file publishes by name (File.op_graph): its value
+// as the last Execute computed it, of registered type `type` (an index into
+// RigExecRegistry), or null before the first Execute and after one that
+// failed. The pointer stays valid until the next Execute.
+struct RigExecRuntimeOpOutput {
+    std::string name;
+    uint32_t type = kRigExecInvalidIndex;
+    const void *value = nullptr;
+};
+
 // The generation's actual kernel invocations in the shared executor.
 struct RigExecRuntimeCounters {
     uint64_t executedOpCount = 0;
@@ -229,9 +240,9 @@ struct RigExecRuntimeCounters {
 // getters publish its outputs. A fresh reader executes its defaults, which
 // reproduce the rig at the bake time. Any failure returns false with a
 // reason; the reader keeps its last good state.
-class RigExecRuntimeReader {
+class RigExecRuntimeReader : public RigExecHostInputs {
 public:
-    ~RigExecRuntimeReader();
+    ~RigExecRuntimeReader() override;
 
     RigExecRuntimeReader(const RigExecRuntimeReader &) = delete;
     RigExecRuntimeReader &operator=(const RigExecRuntimeReader &) = delete;
@@ -244,15 +255,21 @@ public:
     static std::unique_ptr<RigExecRuntimeReader>
     Open(const uint8_t *bytes, size_t size, std::string *error);
 
-    // Bind a host's USD-free modules at Open. Unused definitions are allowed;
-    // duplicate names, incomplete callbacks and failed preparation are errors.
-    // Module code must stay loaded for the reader's lifetime.
+    // A file with op nodes runs them through the op registry,
+    // which holds the type and op libraries the host built in. This Open
+    // registers \p opLibraries when the process has no registry yet;
+    // otherwise each of them must already be registered. Without a
+    // registry, Open refuses a file with op nodes.
     static std::unique_ptr<RigExecRuntimeReader>
     Open(const uint8_t *bytes, size_t size,
-         const RigExecMoverDefinition *movers, size_t moverCount,
-         std::string *error);
-    bool InstallMoverDefinitions(const RigExecMoverDefinition *movers,
-                                 size_t moverCount, std::string *error);
+         const RigExecRegistryInit &opLibraries, std::string *error);
+
+    // The op node outputs the file publishes, in file order.
+    size_t GetOpOutputCount() const;
+    // Output \p index; false past the count.
+    bool GetOpOutput(size_t index, RigExecRuntimeOpOutput *out) const;
+    // The index of the output published as \p name.
+    bool FindOpOutput(const std::string &name, size_t *index) const;
 
     // The inputs: every attribute a read of the rig walks, sorted by path.
     size_t GetInputCount() const;
@@ -340,9 +357,34 @@ public:
     // SetInputToken interned; empty for an unknown id.
     std::string GetTokenText(uint32_t token) const;
 
+    // Host inputs (rigExec/api/hostInputs.h): the listed inputs, at their
+    // GetInputInfo index, then the file's other inputs a stage source feeds
+    // (sampled arrays, tokens and provider values). A set is the stage's
+    // value at the sampled time (SetSampledInputAt for a scalar, a sample of
+    // any count for a sampled array); an array input no stage sample feeds
+    // takes an authored set (SetInputArrayAt). The values hold at the bake
+    // time until a push; CommitHostInputs with the time moved is
+    // TouchAnimatedInputs.
+    size_t GetHostInputCount() const override;
+    const RigExecHostInputInfo &GetHostInputInfo(size_t input) const override;
+    bool FindHostInput(std::string_view name, size_t *input) const override;
+    bool GetHostInputsTime(double *time) const override;
+    bool SetHostInput(size_t input, const RigExecHostValue &value,
+                      std::string *error) override;
+    bool ClearHostInput(size_t input, bool blocked,
+                        std::string *error) override;
+    bool ResetHostInput(size_t input, std::string *error) override;
+    void CommitHostInputs(bool timeMoved) override;
+
     // Replays the cluster DAG over the inputs. False naming the first
-    // failing step; outputs keep their previous values.
+    // failing step; until the next Execute that succeeds, every output
+    // getter answers nothing and GetDiagnostics holds this run's failure.
     bool Execute(std::string *error);
+    // False after an Execute that failed, until one succeeds.
+    bool IsValid() const
+    {
+        return !_failed;
+    }
 
     // Windowed operations (secondary motion, cloth) solve from the inputs
     // they captured at earlier ticks as well as the current one
@@ -377,26 +419,6 @@ public:
     void SetTaskDispatch(std::function<void(std::function<void()>)> dispatch,
                          std::function<void()> wait);
 
-    // Plugin movers: a file may hold movers an external library registered.
-    // Playback runs each through the kernel the host installs for its type
-    // (rigExecBinary/external.h). A type with no kernel passes its points
-    // through, and every Execute names it in the diagnostics.
-
-    // Every plugin mover type the file holds, sorted, each once.
-    std::vector<std::string> GetExternalMoverTypes() const;
-    // Installs \p kernel for \p type and prepares each of its revisions.
-    // Installation or replacement takes effect on the next Execute, including
-    // when no input values changed. Only dependent operations are invalidated.
-    // A replaced revision's own history packets are cleared.
-    // False with the reason when the file holds no such type or a
-    // revision's compiled data bytes do not prepare; those revisions keep passing
-    // their points through.
-    bool SetExternalKernel(const std::string &type,
-                           const RigExecExternalKernel &kernel,
-                           std::string *error);
-    // The plugin mover types with no prepared kernel, sorted.
-    std::vector<std::string> GetMissingExternalKernels() const;
-
     // Test-only family mask (bit 0 pose, 1 weights, 2 geometry, all set
     // by default). A masked family's steps are skipped.
 
@@ -407,9 +429,6 @@ public:
     // Test-only: how many clusters the last Execute's closure ran; the
     // source steps run outside it.
     size_t GetClosedClusterCountForTesting() const;
-    // Test-only: whether Open let Execute use a dispatcher
-    // (RrProgram::parallelSafe).
-    bool GetParallelSafeForTesting() const;
 
     // Test-only: how many leaves keyed from input slots alone (provider
     // leaves, constraint input arrays) the last Execute re-keyed; a run
@@ -426,27 +445,11 @@ public:
     // as RIGEXEC_ENABLE_SIMD said when this reader opened.
     bool GetSimdEnabledForTesting() const;
 
-    // Test-only: whether the last Execute found the partition of mover
-    // \p moverPath's chain revision stale, so that revision ran whole.
-    bool GetPartitionStaleForTesting(const std::string &moverPath) const;
-
-    // Test-only: mover \p moverPath's chain revision's apply-or-fail
-    // decision as the last Execute's RevisionStatic made it (0 refuses,
-    // 1 applies, 2 deferred), and whether every chunk of it reported ok.
-    // False when no chain revision moves for it.
-    bool GetRevisionDecisionForTesting(const std::string &moverPath,
-                                       int *acceptance, bool *chunksOk) const;
-
     // Test-only: whether mover \p moverPath's chain revision is
     // range-pipelined, as Open read it from the file, and whether it is its
     // own point source. False when no chain revision moves for it.
     bool GetRangeRoleForTesting(const std::string &moverPath, bool *rangeRole,
                                 bool *ownSource) const;
-
-    // Test-only: whether the last Execute's layout of mover \p moverPath's
-    // chain revision is the one Open expanded from the file, the same
-    // object.
-    bool GetSkinLayoutIsOpenForTesting(const std::string &moverPath) const;
 
     // Test-only: whether the last Execute ran step \p step: a source step
     // always; ordinary steps report exact closure selection. Heads report
@@ -592,6 +595,16 @@ private:
     // GetInputReach, or GetAlwaysReach for index size_t(-1).
     bool _Reach(size_t index, RigExecRuntimeInputReach *reach) const;
 
+    // The host inputs, built at the first host call: each one's info and
+    // the file input slot it sets.
+    struct _HostInputs {
+        std::vector<RigExecHostInputInfo> infos;
+        std::vector<size_t> slots;
+    };
+    const _HostInputs &_GetHostInputs() const;
+    mutable std::unique_ptr<_HostInputs> _hostInputs;
+    RigExecHostInputInfo _noHostInput;
+
     std::unique_ptr<RrProgram> _program;
 
     // History ticks run on a second program opened from the same bytes,
@@ -604,6 +617,8 @@ private:
     std::shared_ptr<const std::vector<uint8_t>> _historyBytes;
     std::unique_ptr<RigExecRuntimeReader> _history;
     bool _RunHistoryTick(std::string *error);
+    bool _Execute(std::string *error);
+    void _Invalidate(const std::string &error);
 
     // What the input getters answer past the count: a Double +0.0, every
     // other member zero.
@@ -624,15 +639,8 @@ private:
         _weightOrder, _providerOrder;
     std::vector<std::string> _diagnostics;
     RigExecRuntimeCounters _counters;
+    bool _failed = false;
 };
-
-// Serial and parallel skin on one synthetic mesh, including a NaN payload.
-// False when the bytes differ. The microsecond pointers receive the best of
-// three runs of a 26,276-point SIMD skin; null skips the timing write.
-bool RrGeoCompareSkinSplitForTesting(std::string *error, double *linearSerialUs,
-                                     double *linearParallelUs,
-                                     double *dualSerialUs,
-                                     double *dualParallelUs);
 
 } // namespace rigExec
 

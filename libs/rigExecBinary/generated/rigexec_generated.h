@@ -46,8 +46,6 @@ struct AncestorRead;
 
 struct ConstraintSource;
 
-struct TwoBoneIkParams;
-
 struct SplineIkParams;
 
 struct PropertyInputCandidate;
@@ -158,22 +156,6 @@ struct Ladder;
 struct LadderBuilder;
 struct RigExecWireLadder;
 
-struct Rbf;
-struct RbfBuilder;
-struct RigExecWireRbf;
-
-struct RbfMethod;
-struct RbfMethodBuilder;
-struct RigExecWireRbfMethod;
-
-struct MlNetwork;
-struct MlNetworkBuilder;
-struct RigExecWireMlNetwork;
-
-struct AnimatedMaps;
-struct AnimatedMapsBuilder;
-struct RigExecWireAnimatedMaps;
-
 struct PoseInterpolator;
 struct PoseInterpolatorBuilder;
 struct RigExecWirePoseInterpolator;
@@ -181,10 +163,6 @@ struct RigExecWirePoseInterpolator;
 struct Skeleton2d;
 struct Skeleton2dBuilder;
 struct RigExecWireSkeleton2d;
-
-struct SplineIkRest;
-struct SplineIkRestBuilder;
-struct RigExecWireSplineIkRest;
 
 struct SolverRelationshipRequirement;
 struct SolverRelationshipRequirementBuilder;
@@ -296,10 +274,6 @@ struct Chunk;
 struct ChunkBuilder;
 struct RigExecWireChunk;
 
-struct SkinTopology;
-struct SkinTopologyBuilder;
-struct RigExecWireSkinTopology;
-
 struct PathValue;
 struct PathValueBuilder;
 struct RigExecWirePathValue;
@@ -307,10 +281,6 @@ struct RigExecWirePathValue;
 struct PathRead;
 struct PathReadBuilder;
 struct RigExecWirePathRead;
-
-struct PartitionProducerSet;
-struct PartitionProducerSetBuilder;
-struct RigExecWirePartitionProducerSet;
 
 struct Revision;
 struct RevisionBuilder;
@@ -355,10 +325,6 @@ struct RigExecWirePhasedConsumer;
 struct ExternalDeclaredInput;
 struct ExternalDeclaredInputBuilder;
 struct RigExecWireExternalDeclaredInput;
-
-struct ExternalMover;
-struct ExternalMoverBuilder;
-struct RigExecWireExternalMover;
 
 struct CommonValueSpec;
 struct CommonValueSpecBuilder;
@@ -412,6 +378,42 @@ struct WindowedOp;
 struct WindowedOpBuilder;
 struct RigExecWireWindowedOp;
 
+struct ManifestEntry;
+struct ManifestEntryBuilder;
+struct RigExecWireManifestEntry;
+
+struct Manifest;
+struct ManifestBuilder;
+struct RigExecWireManifest;
+
+struct OpNodeInput;
+struct OpNodeInputBuilder;
+struct RigExecWireOpNodeInput;
+
+struct OpNode;
+struct OpNodeBuilder;
+struct RigExecWireOpNode;
+
+struct OpGraphOutput;
+struct OpGraphOutputBuilder;
+struct RigExecWireOpGraphOutput;
+
+struct OpChain;
+struct OpChainBuilder;
+struct RigExecWireOpChain;
+
+struct OpLookup;
+struct OpLookupBuilder;
+struct RigExecWireOpLookup;
+
+struct OpHostOutput;
+struct OpHostOutputBuilder;
+struct RigExecWireOpHostOutput;
+
+struct OpGraph;
+struct OpGraphBuilder;
+struct RigExecWireOpGraph;
+
 struct File;
 struct FileBuilder;
 struct RigExecWireFile;
@@ -443,8 +445,6 @@ inline const ::flatbuffers::TypeTable *ReadPhaseTypeTable();
 inline const ::flatbuffers::TypeTable *AncestorReadTypeTable();
 
 inline const ::flatbuffers::TypeTable *ConstraintSourceTypeTable();
-
-inline const ::flatbuffers::TypeTable *TwoBoneIkParamsTypeTable();
 
 inline const ::flatbuffers::TypeTable *SplineIkParamsTypeTable();
 
@@ -508,19 +508,9 @@ inline const ::flatbuffers::TypeTable *ConesTypeTable();
 
 inline const ::flatbuffers::TypeTable *LadderTypeTable();
 
-inline const ::flatbuffers::TypeTable *RbfTypeTable();
-
-inline const ::flatbuffers::TypeTable *RbfMethodTypeTable();
-
-inline const ::flatbuffers::TypeTable *MlNetworkTypeTable();
-
-inline const ::flatbuffers::TypeTable *AnimatedMapsTypeTable();
-
 inline const ::flatbuffers::TypeTable *PoseInterpolatorTypeTable();
 
 inline const ::flatbuffers::TypeTable *Skeleton2dTypeTable();
-
-inline const ::flatbuffers::TypeTable *SplineIkRestTypeTable();
 
 inline const ::flatbuffers::TypeTable *SolverRelationshipRequirementTypeTable();
 
@@ -578,13 +568,9 @@ inline const ::flatbuffers::TypeTable *BlendChannelTypeTable();
 
 inline const ::flatbuffers::TypeTable *ChunkTypeTable();
 
-inline const ::flatbuffers::TypeTable *SkinTopologyTypeTable();
-
 inline const ::flatbuffers::TypeTable *PathValueTypeTable();
 
 inline const ::flatbuffers::TypeTable *PathReadTypeTable();
-
-inline const ::flatbuffers::TypeTable *PartitionProducerSetTypeTable();
 
 inline const ::flatbuffers::TypeTable *RevisionTypeTable();
 
@@ -607,8 +593,6 @@ inline const ::flatbuffers::TypeTable *PropertyChainTypeTable();
 inline const ::flatbuffers::TypeTable *PhasedConsumerTypeTable();
 
 inline const ::flatbuffers::TypeTable *ExternalDeclaredInputTypeTable();
-
-inline const ::flatbuffers::TypeTable *ExternalMoverTypeTable();
 
 inline const ::flatbuffers::TypeTable *CommonValueSpecTypeTable();
 
@@ -635,6 +619,24 @@ inline const ::flatbuffers::TypeTable *ProviderRoutedInputTypeTable();
 inline const ::flatbuffers::TypeTable *ProviderProgramTypeTable();
 
 inline const ::flatbuffers::TypeTable *WindowedOpTypeTable();
+
+inline const ::flatbuffers::TypeTable *ManifestEntryTypeTable();
+
+inline const ::flatbuffers::TypeTable *ManifestTypeTable();
+
+inline const ::flatbuffers::TypeTable *OpNodeInputTypeTable();
+
+inline const ::flatbuffers::TypeTable *OpNodeTypeTable();
+
+inline const ::flatbuffers::TypeTable *OpGraphOutputTypeTable();
+
+inline const ::flatbuffers::TypeTable *OpChainTypeTable();
+
+inline const ::flatbuffers::TypeTable *OpLookupTypeTable();
+
+inline const ::flatbuffers::TypeTable *OpHostOutputTypeTable();
+
+inline const ::flatbuffers::TypeTable *OpGraphTypeTable();
 
 inline const ::flatbuffers::TypeTable *FileTypeTable();
 
@@ -749,44 +751,6 @@ inline const char *EnumNamePropertyCandidateKind(PropertyCandidateKind e) {
   if (::flatbuffers::IsOutRange(e, PropertyCandidateKind::SlotOnly, PropertyCandidateKind::PhasedRecord)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesPropertyCandidateKind()[index];
-}
-
-/// Where an array Value's elements live.
-enum class ArraySource : uint8_t {
-  /// The pool its tag names, at `array` (0 = the empty array).
-  Pool = 0,
-  /// The dense indices of the stored topology of revision `array`, a flat
-  /// revision id as the revision's steps name it.
-  SkinIndices = 1,
-  /// The dense weights of that topology.
-  SkinWeights = 2,
-  MIN = Pool,
-  MAX = SkinWeights
-};
-
-inline const ArraySource (&EnumValuesArraySource())[3] {
-  static const ArraySource values[] = {
-    ArraySource::Pool,
-    ArraySource::SkinIndices,
-    ArraySource::SkinWeights
-  };
-  return values;
-}
-
-inline const char * const *EnumNamesArraySource() {
-  static const char * const names[4] = {
-    "Pool",
-    "SkinIndices",
-    "SkinWeights",
-    nullptr
-  };
-  return names;
-}
-
-inline const char *EnumNameArraySource(ArraySource e) {
-  if (::flatbuffers::IsOutRange(e, ArraySource::Pool, ArraySource::SkinWeights)) return "";
-  const size_t index = static_cast<size_t>(e);
-  return EnumNamesArraySource()[index];
 }
 
 /// How an Input resolves its walk.
@@ -963,10 +927,10 @@ inline const char *EnumNamePathKind(PathKind e) {
   return EnumNamesPathKind()[index];
 }
 
-/// RigExecBakedSlotDomain, in the same order. Snapshots (25) is reserved:
-/// no step declares it, and Open refuses a file whose step does.
-/// FrameMatrix holds one frame record's matrix and valid byte, by index
-/// into pose.frame_records.
+/// RigExecBakedSlotDomain, by the same ordinals. FrameMatrix holds one frame record's matrix and
+/// valid byte, by index into pose.frame_records. OpValue is an op value or
+/// a range chain's plan, OpGroupValue one vertex group of an op value a
+/// range chain member writes.
 enum class SlotDomain : uint8_t {
   Avars = 0,
   PoseBase = 1,
@@ -978,40 +942,38 @@ enum class SlotDomain : uint8_t {
   SolverPoints = 7,
   Candidates = 8,
   CommitTable = 9,
-  CommitDelta = 10,
-  CommitStaging = 11,
-  ConstraintDelta = 12,
-  PropertyResult = 13,
-  ChainBase = 14,
-  RevisionPacket = 15,
-  RevisionTransforms = 16,
-  RevisionOut = 17,
-  RevisionDone = 18,
-  ChainDirty = 19,
-  ChainPoints = 20,
-  DerivedOut = 21,
-  WeightPacket = 22,
-  WeightFrames = 23,
-  PoseWeight = 24,
-  Snapshots = 25,
-  FrameMatrix = 26,
-  Rest = 27,
-  Ladder = 28,
-  SkinTopology = 29,
-  WeightField = 30,
-  WeightFramesBase = 31,
-  SpaceValue = 32,
-  SpaceLeaf = 33,
-  DerivedBase = 34,
-  ChainInput = 35,
-  ConstraintInputs = 36,
-  SwitchFrame = 37,
-  RequiredStageFramesAdmission = 38,
+  ConstraintDelta = 10,
+  PropertyResult = 11,
+  ChainBase = 12,
+  RevisionPacket = 13,
+  RevisionTransforms = 14,
+  RevisionOut = 15,
+  RevisionDone = 16,
+  ChainDirty = 17,
+  ChainPoints = 18,
+  DerivedOut = 19,
+  WeightPacket = 20,
+  WeightFrames = 21,
+  PoseWeight = 22,
+  FrameMatrix = 23,
+  Rest = 24,
+  Ladder = 25,
+  WeightField = 26,
+  WeightFramesBase = 27,
+  SpaceValue = 28,
+  SpaceLeaf = 29,
+  DerivedBase = 30,
+  ChainInput = 31,
+  ConstraintInputs = 32,
+  SwitchFrame = 33,
+  RequiredStageFramesAdmission = 34,
+  OpValue = 35,
+  OpGroupValue = 36,
   MIN = Avars,
-  MAX = RequiredStageFramesAdmission
+  MAX = OpGroupValue
 };
 
-inline const SlotDomain (&EnumValuesSlotDomain())[39] {
+inline const SlotDomain (&EnumValuesSlotDomain())[37] {
   static const SlotDomain values[] = {
     SlotDomain::Avars,
     SlotDomain::PoseBase,
@@ -1023,8 +985,6 @@ inline const SlotDomain (&EnumValuesSlotDomain())[39] {
     SlotDomain::SolverPoints,
     SlotDomain::Candidates,
     SlotDomain::CommitTable,
-    SlotDomain::CommitDelta,
-    SlotDomain::CommitStaging,
     SlotDomain::ConstraintDelta,
     SlotDomain::PropertyResult,
     SlotDomain::ChainBase,
@@ -1038,11 +998,9 @@ inline const SlotDomain (&EnumValuesSlotDomain())[39] {
     SlotDomain::WeightPacket,
     SlotDomain::WeightFrames,
     SlotDomain::PoseWeight,
-    SlotDomain::Snapshots,
     SlotDomain::FrameMatrix,
     SlotDomain::Rest,
     SlotDomain::Ladder,
-    SlotDomain::SkinTopology,
     SlotDomain::WeightField,
     SlotDomain::WeightFramesBase,
     SlotDomain::SpaceValue,
@@ -1051,13 +1009,15 @@ inline const SlotDomain (&EnumValuesSlotDomain())[39] {
     SlotDomain::ChainInput,
     SlotDomain::ConstraintInputs,
     SlotDomain::SwitchFrame,
-    SlotDomain::RequiredStageFramesAdmission
+    SlotDomain::RequiredStageFramesAdmission,
+    SlotDomain::OpValue,
+    SlotDomain::OpGroupValue
   };
   return values;
 }
 
 inline const char * const *EnumNamesSlotDomain() {
-  static const char * const names[40] = {
+  static const char * const names[38] = {
     "Avars",
     "PoseBase",
     "PoseFin",
@@ -1068,8 +1028,6 @@ inline const char * const *EnumNamesSlotDomain() {
     "SolverPoints",
     "Candidates",
     "CommitTable",
-    "CommitDelta",
-    "CommitStaging",
     "ConstraintDelta",
     "PropertyResult",
     "ChainBase",
@@ -1083,11 +1041,9 @@ inline const char * const *EnumNamesSlotDomain() {
     "WeightPacket",
     "WeightFrames",
     "PoseWeight",
-    "Snapshots",
     "FrameMatrix",
     "Rest",
     "Ladder",
-    "SkinTopology",
     "WeightField",
     "WeightFramesBase",
     "SpaceValue",
@@ -1097,126 +1053,58 @@ inline const char * const *EnumNamesSlotDomain() {
     "ConstraintInputs",
     "SwitchFrame",
     "RequiredStageFramesAdmission",
+    "OpValue",
+    "OpGroupValue",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameSlotDomain(SlotDomain e) {
-  if (::flatbuffers::IsOutRange(e, SlotDomain::Avars, SlotDomain::RequiredStageFramesAdmission)) return "";
+  if (::flatbuffers::IsOutRange(e, SlotDomain::Avars, SlotDomain::OpGroupValue)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesSlotDomain()[index];
 }
 
-/// RigExecBakedStepKind, in the same order. SnapshotFinals (8) is reserved:
-/// never written, and Open refuses a file that holds one.
+/// RigExecBakedStepKind, in the same order.
 enum class StepKind : uint8_t {
-  ComposeSubtree = 0,
-  Solve = 1,
-  SolverCommit = 2,
-  Constraint = 3,
-  CommitDelta = 4,
-  PropagateChunk = 5,
-  CommitApply = 6,
-  ProviderMatrix = 7,
-  SnapshotFinals = 8,
-  PoseInterpolator = 9,
-  VolumePlacements = 10,
-  WeightPacket = 11,
-  InfluenceFold = 12,
-  RevisionStatic = 13,
-  RevisionChunk = 14,
-  RevisionFuse = 15,
-  ChainStatus = 16,
-  Derived = 17,
-  FrameMatrix = 18,
-  PropertyRevision = 19,
-  RestCompose = 20,
-  LadderCompose = 21,
-  SkinTopology = 22,
-  WeightField = 23,
-  SpaceExpression = 24,
-  ChainInputs = 25,
-  AvarInputs = 26,
-  SpaceCheckpoint = 27,
-  ProviderRefresh = 28,
-  MIN = ComposeSubtree,
-  MAX = ProviderRefresh
+  /// File.op_graph's nodes as steps: one node that does not run in ranges,
+  /// a range chain's head, and one (segment, vertex group) of a range chain
+  /// (part = segment * groups + group).
+  OpNode = 0,
+  OpChainHead = 1,
+  OpChainRange = 2,
+  /// The epilogue of a point chain whose every revision runs as op chain
+  /// members (object: the chain): its revisions' joins and its points; for
+  /// a chain with no revision, also its base.
+  OpChainTail = 3,
+  MIN = OpNode,
+  MAX = OpChainTail
 };
 
-inline const StepKind (&EnumValuesStepKind())[29] {
+inline const StepKind (&EnumValuesStepKind())[4] {
   static const StepKind values[] = {
-    StepKind::ComposeSubtree,
-    StepKind::Solve,
-    StepKind::SolverCommit,
-    StepKind::Constraint,
-    StepKind::CommitDelta,
-    StepKind::PropagateChunk,
-    StepKind::CommitApply,
-    StepKind::ProviderMatrix,
-    StepKind::SnapshotFinals,
-    StepKind::PoseInterpolator,
-    StepKind::VolumePlacements,
-    StepKind::WeightPacket,
-    StepKind::InfluenceFold,
-    StepKind::RevisionStatic,
-    StepKind::RevisionChunk,
-    StepKind::RevisionFuse,
-    StepKind::ChainStatus,
-    StepKind::Derived,
-    StepKind::FrameMatrix,
-    StepKind::PropertyRevision,
-    StepKind::RestCompose,
-    StepKind::LadderCompose,
-    StepKind::SkinTopology,
-    StepKind::WeightField,
-    StepKind::SpaceExpression,
-    StepKind::ChainInputs,
-    StepKind::AvarInputs,
-    StepKind::SpaceCheckpoint,
-    StepKind::ProviderRefresh
+    StepKind::OpNode,
+    StepKind::OpChainHead,
+    StepKind::OpChainRange,
+    StepKind::OpChainTail
   };
   return values;
 }
 
 inline const char * const *EnumNamesStepKind() {
-  static const char * const names[30] = {
-    "ComposeSubtree",
-    "Solve",
-    "SolverCommit",
-    "Constraint",
-    "CommitDelta",
-    "PropagateChunk",
-    "CommitApply",
-    "ProviderMatrix",
-    "SnapshotFinals",
-    "PoseInterpolator",
-    "VolumePlacements",
-    "WeightPacket",
-    "InfluenceFold",
-    "RevisionStatic",
-    "RevisionChunk",
-    "RevisionFuse",
-    "ChainStatus",
-    "Derived",
-    "FrameMatrix",
-    "PropertyRevision",
-    "RestCompose",
-    "LadderCompose",
-    "SkinTopology",
-    "WeightField",
-    "SpaceExpression",
-    "ChainInputs",
-    "AvarInputs",
-    "SpaceCheckpoint",
-    "ProviderRefresh",
+  static const char * const names[5] = {
+    "OpNode",
+    "OpChainHead",
+    "OpChainRange",
+    "OpChainTail",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameStepKind(StepKind e) {
-  if (::flatbuffers::IsOutRange(e, StepKind::ComposeSubtree, StepKind::ProviderRefresh)) return "";
+  if (::flatbuffers::IsOutRange(e, StepKind::OpNode, StepKind::OpChainTail)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesStepKind()[index];
 }
@@ -1488,7 +1376,7 @@ inline const char *EnumNamePathComponent(PathComponent e) {
   return EnumNamesPathComponent()[index];
 }
 
-/// RigExecRevisionOp. 10 and 11 are reserved and refused.
+/// RigExecRevisionOp; 10 and 11 are not ops.
 enum class RevisionOp : uint8_t {
   Matrix = 0,
   Skin = 1,
@@ -1500,8 +1388,6 @@ enum class RevisionOp : uint8_t {
   Ribbon = 7,
   Wire = 8,
   EmitGuidePoints = 9,
-  Reserved10 = 10,
-  Reserved11 = 11,
   RecomputeNormals = 12,
   RecomputeExtent = 13,
   DeltaMush = 14,
@@ -1513,7 +1399,7 @@ enum class RevisionOp : uint8_t {
   MAX = ShaderDials
 };
 
-inline const RevisionOp (&EnumValuesRevisionOp())[19] {
+inline const RevisionOp (&EnumValuesRevisionOp())[17] {
   static const RevisionOp values[] = {
     RevisionOp::Matrix,
     RevisionOp::Skin,
@@ -1525,8 +1411,6 @@ inline const RevisionOp (&EnumValuesRevisionOp())[19] {
     RevisionOp::Ribbon,
     RevisionOp::Wire,
     RevisionOp::EmitGuidePoints,
-    RevisionOp::Reserved10,
-    RevisionOp::Reserved11,
     RevisionOp::RecomputeNormals,
     RevisionOp::RecomputeExtent,
     RevisionOp::DeltaMush,
@@ -1550,8 +1434,8 @@ inline const char * const *EnumNamesRevisionOp() {
     "Ribbon",
     "Wire",
     "EmitGuidePoints",
-    "Reserved10",
-    "Reserved11",
+    "",
+    "",
     "RecomputeNormals",
     "RecomputeExtent",
     "DeltaMush",
@@ -1712,250 +1596,6 @@ inline const char *EnumNameSingleChainIkMode(SingleChainIkMode e) {
   return EnumNamesSingleChainIkMode()[index];
 }
 
-/// RigExecSplineIkRestLength.
-enum class SplineIkRestLength : uint8_t {
-  Curve = 0,
-  Chain = 1,
-  MIN = Curve,
-  MAX = Chain
-};
-
-inline const SplineIkRestLength (&EnumValuesSplineIkRestLength())[2] {
-  static const SplineIkRestLength values[] = {
-    SplineIkRestLength::Curve,
-    SplineIkRestLength::Chain
-  };
-  return values;
-}
-
-inline const char * const *EnumNamesSplineIkRestLength() {
-  static const char * const names[3] = {
-    "Curve",
-    "Chain",
-    nullptr
-  };
-  return names;
-}
-
-inline const char *EnumNameSplineIkRestLength(SplineIkRestLength e) {
-  if (::flatbuffers::IsOutRange(e, SplineIkRestLength::Curve, SplineIkRestLength::Chain)) return "";
-  const size_t index = static_cast<size_t>(e);
-  return EnumNamesSplineIkRestLength()[index];
-}
-
-/// RigExecRbfKernel.
-enum class RbfKernel : uint8_t {
-  Gaussian = 0,
-  Linear = 1,
-  Exponential = 2,
-  Cubic = 3,
-  Quintic = 4,
-  MIN = Gaussian,
-  MAX = Quintic
-};
-
-inline const RbfKernel (&EnumValuesRbfKernel())[5] {
-  static const RbfKernel values[] = {
-    RbfKernel::Gaussian,
-    RbfKernel::Linear,
-    RbfKernel::Exponential,
-    RbfKernel::Cubic,
-    RbfKernel::Quintic
-  };
-  return values;
-}
-
-inline const char * const *EnumNamesRbfKernel() {
-  static const char * const names[6] = {
-    "Gaussian",
-    "Linear",
-    "Exponential",
-    "Cubic",
-    "Quintic",
-    nullptr
-  };
-  return names;
-}
-
-inline const char *EnumNameRbfKernel(RbfKernel e) {
-  if (::flatbuffers::IsOutRange(e, RbfKernel::Gaussian, RbfKernel::Quintic)) return "";
-  const size_t index = static_cast<size_t>(e);
-  return EnumNamesRbfKernel()[index];
-}
-
-/// RigExecRbfSolverType.
-enum class RbfSolverType : uint8_t {
-  Additive = 0,
-  Interpolative = 1,
-  MIN = Additive,
-  MAX = Interpolative
-};
-
-inline const RbfSolverType (&EnumValuesRbfSolverType())[2] {
-  static const RbfSolverType values[] = {
-    RbfSolverType::Additive,
-    RbfSolverType::Interpolative
-  };
-  return values;
-}
-
-inline const char * const *EnumNamesRbfSolverType() {
-  static const char * const names[3] = {
-    "Additive",
-    "Interpolative",
-    nullptr
-  };
-  return names;
-}
-
-inline const char *EnumNameRbfSolverType(RbfSolverType e) {
-  if (::flatbuffers::IsOutRange(e, RbfSolverType::Additive, RbfSolverType::Interpolative)) return "";
-  const size_t index = static_cast<size_t>(e);
-  return EnumNamesRbfSolverType()[index];
-}
-
-/// RigExecRbfDistanceMethod.
-enum class RbfDistanceMethod : uint8_t {
-  Euclidean = 0,
-  Quaternion = 1,
-  SwingAngle = 2,
-  TwistAngle = 3,
-  MIN = Euclidean,
-  MAX = TwistAngle
-};
-
-inline const RbfDistanceMethod (&EnumValuesRbfDistanceMethod())[4] {
-  static const RbfDistanceMethod values[] = {
-    RbfDistanceMethod::Euclidean,
-    RbfDistanceMethod::Quaternion,
-    RbfDistanceMethod::SwingAngle,
-    RbfDistanceMethod::TwistAngle
-  };
-  return values;
-}
-
-inline const char * const *EnumNamesRbfDistanceMethod() {
-  static const char * const names[5] = {
-    "Euclidean",
-    "Quaternion",
-    "SwingAngle",
-    "TwistAngle",
-    nullptr
-  };
-  return names;
-}
-
-inline const char *EnumNameRbfDistanceMethod(RbfDistanceMethod e) {
-  if (::flatbuffers::IsOutRange(e, RbfDistanceMethod::Euclidean, RbfDistanceMethod::TwistAngle)) return "";
-  const size_t index = static_cast<size_t>(e);
-  return EnumNamesRbfDistanceMethod()[index];
-}
-
-/// RigExecRbfWeightFunction.
-enum class RbfWeightFunction : uint8_t {
-  Gaussian = 0,
-  Exponential = 1,
-  Linear = 2,
-  Cubic = 3,
-  Quintic = 4,
-  MIN = Gaussian,
-  MAX = Quintic
-};
-
-inline const RbfWeightFunction (&EnumValuesRbfWeightFunction())[5] {
-  static const RbfWeightFunction values[] = {
-    RbfWeightFunction::Gaussian,
-    RbfWeightFunction::Exponential,
-    RbfWeightFunction::Linear,
-    RbfWeightFunction::Cubic,
-    RbfWeightFunction::Quintic
-  };
-  return values;
-}
-
-inline const char * const *EnumNamesRbfWeightFunction() {
-  static const char * const names[6] = {
-    "Gaussian",
-    "Exponential",
-    "Linear",
-    "Cubic",
-    "Quintic",
-    nullptr
-  };
-  return names;
-}
-
-inline const char *EnumNameRbfWeightFunction(RbfWeightFunction e) {
-  if (::flatbuffers::IsOutRange(e, RbfWeightFunction::Gaussian, RbfWeightFunction::Quintic)) return "";
-  const size_t index = static_cast<size_t>(e);
-  return EnumNamesRbfWeightFunction()[index];
-}
-
-/// RigExecRbfNormalizeMethod.
-enum class RbfNormalizeMethod : uint8_t {
-  OnlyAboveOne = 0,
-  Always = 1,
-  MIN = OnlyAboveOne,
-  MAX = Always
-};
-
-inline const RbfNormalizeMethod (&EnumValuesRbfNormalizeMethod())[2] {
-  static const RbfNormalizeMethod values[] = {
-    RbfNormalizeMethod::OnlyAboveOne,
-    RbfNormalizeMethod::Always
-  };
-  return values;
-}
-
-inline const char * const *EnumNamesRbfNormalizeMethod() {
-  static const char * const names[3] = {
-    "OnlyAboveOne",
-    "Always",
-    nullptr
-  };
-  return names;
-}
-
-inline const char *EnumNameRbfNormalizeMethod(RbfNormalizeMethod e) {
-  if (::flatbuffers::IsOutRange(e, RbfNormalizeMethod::OnlyAboveOne, RbfNormalizeMethod::Always)) return "";
-  const size_t index = static_cast<size_t>(e);
-  return EnumNamesRbfNormalizeMethod()[index];
-}
-
-/// RigExecRbfPoseType.
-enum class RbfPoseType : uint8_t {
-  Whole = 0,
-  Swing = 1,
-  Twist = 2,
-  MIN = Whole,
-  MAX = Twist
-};
-
-inline const RbfPoseType (&EnumValuesRbfPoseType())[3] {
-  static const RbfPoseType values[] = {
-    RbfPoseType::Whole,
-    RbfPoseType::Swing,
-    RbfPoseType::Twist
-  };
-  return values;
-}
-
-inline const char * const *EnumNamesRbfPoseType() {
-  static const char * const names[4] = {
-    "Whole",
-    "Swing",
-    "Twist",
-    nullptr
-  };
-  return names;
-}
-
-inline const char *EnumNameRbfPoseType(RbfPoseType e) {
-  if (::flatbuffers::IsOutRange(e, RbfPoseType::Whole, RbfPoseType::Twist)) return "";
-  const size_t index = static_cast<size_t>(e);
-  return EnumNamesRbfPoseType()[index];
-}
-
 /// RigExecRotationFilter.
 enum class RotationFilter : uint8_t {
   All = 0,
@@ -2001,33 +1641,41 @@ enum class ConstraintFlags : uint8_t {
   WorldUpRotationOnly = 2,
   /// rigExec:weightBlend = "radial" on a transform-domain matrix mover.
   RadialBlend = 4,
+  /// rigExec:orientationMode = "preserve" on a SingleChainIK constraint
+  /// (format 34).
+  PreserveJointOrientation = 8,
   NONE = 0,
-  ANY = 7
+  ANY = 15
 };
 FLATBUFFERS_DEFINE_BITMASK_OPERATORS(ConstraintFlags, uint8_t)
 
-inline const ConstraintFlags (&EnumValuesConstraintFlags())[3] {
+inline const ConstraintFlags (&EnumValuesConstraintFlags())[4] {
   static const ConstraintFlags values[] = {
     ConstraintFlags::BlendShear,
     ConstraintFlags::WorldUpRotationOnly,
-    ConstraintFlags::RadialBlend
+    ConstraintFlags::RadialBlend,
+    ConstraintFlags::PreserveJointOrientation
   };
   return values;
 }
 
 inline const char * const *EnumNamesConstraintFlags() {
-  static const char * const names[5] = {
+  static const char * const names[9] = {
     "BlendShear",
     "WorldUpRotationOnly",
     "",
     "RadialBlend",
+    "",
+    "",
+    "",
+    "PreserveJointOrientation",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameConstraintFlags(ConstraintFlags e) {
-  if (::flatbuffers::IsOutRange(e, ConstraintFlags::BlendShear, ConstraintFlags::RadialBlend)) return "";
+  if (::flatbuffers::IsOutRange(e, ConstraintFlags::BlendShear, ConstraintFlags::PreserveJointOrientation)) return "";
   const size_t index = static_cast<size_t>(e) - static_cast<size_t>(ConstraintFlags::BlendShear);
   return EnumNamesConstraintFlags()[index];
 }
@@ -2851,55 +2499,6 @@ struct ConstraintSource::Traits {
   using type = ConstraintSource;
 };
 
-FLATBUFFERS_MANUALLY_ALIGNED_STRUCT(8) TwoBoneIkParams FLATBUFFERS_FINAL_CLASS {
- private:
-  double upperLength_;
-  double lowerLength_;
-  double stretch_;
-  double softness_;
-  double preferredBendRadians_;
-
- public:
-  struct Traits;
-  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
-    return TwoBoneIkParamsTypeTable();
-  }
-  TwoBoneIkParams()
-      : upperLength_(0),
-        lowerLength_(0),
-        stretch_(0),
-        softness_(0),
-        preferredBendRadians_(0) {
-  }
-  TwoBoneIkParams(double _upperLength, double _lowerLength, double _stretch, double _softness, double _preferredBendRadians)
-      : upperLength_(::flatbuffers::EndianScalar(_upperLength)),
-        lowerLength_(::flatbuffers::EndianScalar(_lowerLength)),
-        stretch_(::flatbuffers::EndianScalar(_stretch)),
-        softness_(::flatbuffers::EndianScalar(_softness)),
-        preferredBendRadians_(::flatbuffers::EndianScalar(_preferredBendRadians)) {
-  }
-  double upperLength() const {
-    return ::flatbuffers::EndianScalar(upperLength_);
-  }
-  double lowerLength() const {
-    return ::flatbuffers::EndianScalar(lowerLength_);
-  }
-  double stretch() const {
-    return ::flatbuffers::EndianScalar(stretch_);
-  }
-  double softness() const {
-    return ::flatbuffers::EndianScalar(softness_);
-  }
-  double preferredBendRadians() const {
-    return ::flatbuffers::EndianScalar(preferredBendRadians_);
-  }
-};
-FLATBUFFERS_STRUCT_END(TwoBoneIkParams, 40);
-
-struct TwoBoneIkParams::Traits {
-  using type = TwoBoneIkParams;
-};
-
 FLATBUFFERS_MANUALLY_ALIGNED_STRUCT(8) SplineIkParams FLATBUFFERS_FINAL_CLASS {
  private:
   double preserveVolume_;
@@ -3091,8 +2690,7 @@ struct SlotRange::Traits {
 
 /// One provider frame as one writer of its stack (a constraint or a solver
 /// commit) left it, for an AtPrim read phase on rigExec:transform. Its
-/// FrameMatrix step (object = this record's index) writes the matrix and a
-/// valid byte on every run.
+/// FrameMatrix op step writes the matrix and a valid byte on every run.
 FLATBUFFERS_MANUALLY_ALIGNED_STRUCT(4) FrameRecord FLATBUFFERS_FINAL_CLASS {
  private:
   uint32_t slot_;
@@ -3350,7 +2948,6 @@ struct RigExecWireValue : public ::flatbuffers::NativeTable {
   std::unique_ptr<::rigExec::RigExecWireVec3d> vec3d{};
   std::unique_ptr<::rigExec::RigExecWireVec3f> vec3f{};
   std::unique_ptr<::rigExec::RigExecWireVec3i> vec3i{};
-  rigExec::fb::ArraySource arraySource = rigExec::fb::ArraySource::Pool;
   uint32_t array = 0;
   RigExecWireValue() = default;
   RigExecWireValue(const RigExecWireValue &o);
@@ -3373,8 +2970,7 @@ struct Value FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_VEC3D = 10,
     VT_VEC3F = 12,
     VT_VEC3I = 14,
-    VT_ARRAYSOURCE = 16,
-    VT_ARRAY = 18
+    VT_ARRAY = 16
   };
   rigExec::fb::InputTag tag() const {
     return static_cast<rigExec::fb::InputTag>(GetField<uint8_t>(VT_TAG, 0));
@@ -3399,11 +2995,8 @@ struct Value FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const rigExec::fb::Vec3i *vec3i() const {
     return GetStruct<const rigExec::fb::Vec3i *>(VT_VEC3I);
   }
-  /// Array tags only: where the elements live, and the pool id or flat
-  /// revision id there. A scalar leaves both at their defaults.
-  rigExec::fb::ArraySource arraySource() const {
-    return static_cast<rigExec::fb::ArraySource>(GetField<uint8_t>(VT_ARRAYSOURCE, 0));
-  }
+  /// Array tags only: the pool id of the elements in the pool its tag
+  /// names (0 = the empty array); 0 on a scalar.
   uint32_t array() const {
     return GetField<uint32_t>(VT_ARRAY, 0);
   }
@@ -3416,7 +3009,6 @@ struct Value FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<rigExec::fb::Vec3d>(verifier, VT_VEC3D, 8) &&
            VerifyField<rigExec::fb::Vec3f>(verifier, VT_VEC3F, 4) &&
            VerifyField<rigExec::fb::Vec3i>(verifier, VT_VEC3I, 4) &&
-           VerifyField<uint8_t>(verifier, VT_ARRAYSOURCE, 1) &&
            VerifyField<uint32_t>(verifier, VT_ARRAY, 4) &&
            verifier.EndTable();
   }
@@ -3447,9 +3039,6 @@ struct ValueBuilder {
   void add_vec3i(const rigExec::fb::Vec3i *vec3i) {
     fbb_.AddStruct(Value::VT_VEC3I, vec3i);
   }
-  void add_arraySource(rigExec::fb::ArraySource arraySource) {
-    fbb_.AddElement<uint8_t>(Value::VT_ARRAYSOURCE, static_cast<uint8_t>(arraySource), 0);
-  }
   void add_array(uint32_t array) {
     fbb_.AddElement<uint32_t>(Value::VT_ARRAY, array, 0);
   }
@@ -3472,7 +3061,6 @@ inline ::flatbuffers::Offset<Value> CreateValue(
     const rigExec::fb::Vec3d *vec3d = nullptr,
     const rigExec::fb::Vec3f *vec3f = nullptr,
     const rigExec::fb::Vec3i *vec3i = nullptr,
-    rigExec::fb::ArraySource arraySource = rigExec::fb::ArraySource::Pool,
     uint32_t array = 0) {
   ValueBuilder builder_(_fbb);
   builder_.add_bits(bits);
@@ -3481,7 +3069,6 @@ inline ::flatbuffers::Offset<Value> CreateValue(
   builder_.add_vec3f(vec3f);
   builder_.add_vec3d(vec3d);
   builder_.add_matrix(matrix);
-  builder_.add_arraySource(arraySource);
   builder_.add_tag(tag);
   return builder_.Finish();
 }
@@ -5432,21 +5019,19 @@ inline ::flatbuffers::Offset<Constants> CreateConstantsDirect(
 
 struct RigExecWireStep : public ::flatbuffers::NativeTable {
   typedef Step TableType;
-  rigExec::fb::StepKind kind = rigExec::fb::StepKind::ComposeSubtree;
+  rigExec::fb::StepKind kind = rigExec::fb::StepKind::OpNode;
   int32_t object = -1;
   int32_t part = -1;
   std::vector<rigExec::fb::SlotRange> reads{};
   std::vector<rigExec::fb::SlotRange> writes{};
   std::vector<int32_t> preds{};
   std::vector<int32_t> succs{};
-  bool isSource = false;
   bool isHead = false;
   std::vector<uint32_t> headInputSlots{};
   std::vector<rigExec::fb::RigExecWireInput> headInputReads{};
   bool headVaryingLeaves = false;
   bool headAlwaysRuns = false;
   std::vector<::rigExec::RigExecWireIntPair> shadowedReads{};
-  bool externalReads = false;
   bool varyingInputs = false;
   std::vector<int32_t> overrideInputs{};
   int32_t cluster = -1;
@@ -5475,37 +5060,32 @@ struct Step FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_WRITES = 12,
     VT_PREDS = 14,
     VT_SUCCS = 16,
-    VT_ISSOURCE = 18,
-    VT_ISHEAD = 20,
-    VT_HEADINPUTSLOTS = 22,
-    VT_HEADINPUTREADS = 24,
-    VT_HEADVARYINGLEAVES = 26,
-    VT_HEADALWAYSRUNS = 28,
-    VT_SHADOWEDREADS = 30,
-    VT_EXTERNALREADS = 32,
-    VT_VARYINGINPUTS = 34,
-    VT_OVERRIDEINPUTS = 38,
-    VT_CLUSTER = 40,
-    VT_LEVEL = 42,
-    VT_SIZEUNITS = 44,
-    VT_COST = 46,
-    VT_MAXDIAGNOSTICS = 48,
-    VT_DESCRIPTORKEY = 50,
-    VT_SEMANTICPREDECESSORKEYS = 52
+    VT_ISHEAD = 18,
+    VT_HEADINPUTSLOTS = 20,
+    VT_HEADINPUTREADS = 22,
+    VT_HEADVARYINGLEAVES = 24,
+    VT_HEADALWAYSRUNS = 26,
+    VT_SHADOWEDREADS = 28,
+    VT_VARYINGINPUTS = 30,
+    VT_OVERRIDEINPUTS = 32,
+    VT_CLUSTER = 34,
+    VT_LEVEL = 36,
+    VT_SIZEUNITS = 38,
+    VT_COST = 40,
+    VT_MAXDIAGNOSTICS = 42,
+    VT_DESCRIPTORKEY = 44,
+    VT_SEMANTICPREDECESSORKEYS = 46
   };
   rigExec::fb::StepKind kind() const {
     return static_cast<rigExec::fb::StepKind>(GetField<uint8_t>(VT_KIND, 0));
   }
   /// What the step works on, by kind: a compose group, a solver, a commit,
-  /// a provider slot (ProviderMatrix; VolumePlacements, the volume's slot),
-  /// a pose interpolator, a weight object, a revision id, a chain, a
-  /// derived id, or a pose.frame_records index (FrameMatrix).
+  /// a pose interpolator, a revision id, a chain, or a
+  /// derived id.
   int32_t object() const {
     return GetField<int32_t>(VT_OBJECT, -1);
   }
-  /// The part of it: a RevisionChunk's vertex chunk, a PropagateChunk's
-  /// pair chunk, a ProviderMatrix's phase (1 final, 0 base), 1 for the
-  /// per-volume VolumePlacements step; -1 where unused.
+  /// The part of it: a RevisionChunk's vertex chunk; -1 where unused.
   int32_t part() const {
     return GetField<int32_t>(VT_PART, -1);
   }
@@ -5520,9 +5100,6 @@ struct Step FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const ::flatbuffers::Vector<int32_t> *succs() const {
     return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_SUCCS);
-  }
-  bool isSource() const {
-    return GetField<uint8_t>(VT_ISSOURCE, 0) != 0;
   }
   bool isHead() const {
     return GetField<uint8_t>(VT_ISHEAD, 0) != 0;
@@ -5543,9 +5120,6 @@ struct Step FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   /// (PropertyResult version, phased-consumer index), for shadow gating.
   const ::flatbuffers::Vector<const rigExec::fb::IntPair *> *shadowedReads() const {
     return GetPointer<const ::flatbuffers::Vector<const rigExec::fb::IntPair *> *>(VT_SHADOWEDREADS);
-  }
-  bool externalReads() const {
-    return GetField<uint8_t>(VT_EXTERNALREADS, 0) != 0;
   }
   bool varyingInputs() const {
     return GetField<uint8_t>(VT_VARYINGINPUTS, 0) != 0;
@@ -5590,7 +5164,6 @@ struct Step FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyVector(preds()) &&
            VerifyOffset(verifier, VT_SUCCS) &&
            verifier.VerifyVector(succs()) &&
-           VerifyField<uint8_t>(verifier, VT_ISSOURCE, 1) &&
            VerifyField<uint8_t>(verifier, VT_ISHEAD, 1) &&
            VerifyOffset(verifier, VT_HEADINPUTSLOTS) &&
            verifier.VerifyVector(headInputSlots()) &&
@@ -5601,7 +5174,6 @@ struct Step FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint8_t>(verifier, VT_HEADALWAYSRUNS, 1) &&
            VerifyOffset(verifier, VT_SHADOWEDREADS) &&
            verifier.VerifyVector(shadowedReads()) &&
-           VerifyField<uint8_t>(verifier, VT_EXTERNALREADS, 1) &&
            VerifyField<uint8_t>(verifier, VT_VARYINGINPUTS, 1) &&
            VerifyOffset(verifier, VT_OVERRIDEINPUTS) &&
            verifier.VerifyVector(overrideInputs()) &&
@@ -5647,9 +5219,6 @@ struct StepBuilder {
   void add_succs(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> succs) {
     fbb_.AddOffset(Step::VT_SUCCS, succs);
   }
-  void add_isSource(bool isSource) {
-    fbb_.AddElement<uint8_t>(Step::VT_ISSOURCE, static_cast<uint8_t>(isSource), 0);
-  }
   void add_isHead(bool isHead) {
     fbb_.AddElement<uint8_t>(Step::VT_ISHEAD, static_cast<uint8_t>(isHead), 0);
   }
@@ -5667,9 +5236,6 @@ struct StepBuilder {
   }
   void add_shadowedReads(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::IntPair *>> shadowedReads) {
     fbb_.AddOffset(Step::VT_SHADOWEDREADS, shadowedReads);
-  }
-  void add_externalReads(bool externalReads) {
-    fbb_.AddElement<uint8_t>(Step::VT_EXTERNALREADS, static_cast<uint8_t>(externalReads), 0);
   }
   void add_varyingInputs(bool varyingInputs) {
     fbb_.AddElement<uint8_t>(Step::VT_VARYINGINPUTS, static_cast<uint8_t>(varyingInputs), 0);
@@ -5712,21 +5278,19 @@ struct StepBuilder {
 
 inline ::flatbuffers::Offset<Step> CreateStep(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    rigExec::fb::StepKind kind = rigExec::fb::StepKind::ComposeSubtree,
+    rigExec::fb::StepKind kind = rigExec::fb::StepKind::OpNode,
     int32_t object = -1,
     int32_t part = -1,
     ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::SlotRange *>> reads = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::SlotRange *>> writes = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> preds = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> succs = 0,
-    bool isSource = false,
     bool isHead = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> headInputSlots = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>>> headInputReads = 0,
     bool headVaryingLeaves = false,
     bool headAlwaysRuns = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::IntPair *>> shadowedReads = 0,
-    bool externalReads = false,
     bool varyingInputs = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> overrideInputs = 0,
     int32_t cluster = -1,
@@ -5755,11 +5319,9 @@ inline ::flatbuffers::Offset<Step> CreateStep(
   builder_.add_part(part);
   builder_.add_object(object);
   builder_.add_varyingInputs(varyingInputs);
-  builder_.add_externalReads(externalReads);
   builder_.add_headAlwaysRuns(headAlwaysRuns);
   builder_.add_headVaryingLeaves(headVaryingLeaves);
   builder_.add_isHead(isHead);
-  builder_.add_isSource(isSource);
   builder_.add_kind(kind);
   return builder_.Finish();
 }
@@ -5771,21 +5333,19 @@ struct Step::Traits {
 
 inline ::flatbuffers::Offset<Step> CreateStepDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    rigExec::fb::StepKind kind = rigExec::fb::StepKind::ComposeSubtree,
+    rigExec::fb::StepKind kind = rigExec::fb::StepKind::OpNode,
     int32_t object = -1,
     int32_t part = -1,
     const std::vector<rigExec::fb::SlotRange> *reads = nullptr,
     const std::vector<rigExec::fb::SlotRange> *writes = nullptr,
     const std::vector<int32_t> *preds = nullptr,
     const std::vector<int32_t> *succs = nullptr,
-    bool isSource = false,
     bool isHead = false,
     const std::vector<uint32_t> *headInputSlots = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::Input>> *headInputReads = nullptr,
     bool headVaryingLeaves = false,
     bool headAlwaysRuns = false,
     const std::vector<rigExec::fb::IntPair> *shadowedReads = nullptr,
-    bool externalReads = false,
     bool varyingInputs = false,
     const std::vector<int32_t> *overrideInputs = nullptr,
     int32_t cluster = -1,
@@ -5814,14 +5374,12 @@ inline ::flatbuffers::Offset<Step> CreateStepDirect(
       writes__,
       preds__,
       succs__,
-      isSource,
       isHead,
       headInputSlots__,
       headInputReads__,
       headVaryingLeaves,
       headAlwaysRuns,
       shadowedReads__,
-      externalReads,
       varyingInputs,
       overrideInputs__,
       cluster,
@@ -6179,7 +5737,6 @@ inline ::flatbuffers::Offset<ClusterSet> CreateClusterSetDirect(
 
 struct RigExecWireCones : public ::flatbuffers::NativeTable {
   typedef Cones TableType;
-  std::unique_ptr<rigExec::fb::RigExecWireClusterSet> always{};
   std::unique_ptr<rigExec::fb::RigExecWireClusterSet> poseClusters{};
   std::vector<int32_t> avarCluster{};
   std::vector<rigExec::fb::RigExecWireIntList> chainBaseClusters{};
@@ -6202,18 +5759,14 @@ struct Cones FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     return ConesTypeTable();
   }
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_ALWAYS = 4,
-    VT_POSECLUSTERS = 6,
-    VT_AVARCLUSTER = 8,
-    VT_CHAINBASECLUSTERS = 10,
-    VT_REVISIONCLUSTERS = 12,
-    VT_REVISIONSTATICCLUSTER = 14,
-    VT_VARYINGSTEPS = 16,
-    VT_OVERRIDESTEPS = 18
+    VT_POSECLUSTERS = 4,
+    VT_AVARCLUSTER = 6,
+    VT_CHAINBASECLUSTERS = 8,
+    VT_REVISIONCLUSTERS = 10,
+    VT_REVISIONSTATICCLUSTER = 12,
+    VT_VARYINGSTEPS = 14,
+    VT_OVERRIDESTEPS = 16
   };
-  const rigExec::fb::ClusterSet *always() const {
-    return GetPointer<const rigExec::fb::ClusterSet *>(VT_ALWAYS);
-  }
   const rigExec::fb::ClusterSet *poseClusters() const {
     return GetPointer<const rigExec::fb::ClusterSet *>(VT_POSECLUSTERS);
   }
@@ -6238,8 +5791,6 @@ struct Cones FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyOffsetRequired(verifier, VT_ALWAYS) &&
-           verifier.VerifyTable(always()) &&
            VerifyOffsetRequired(verifier, VT_POSECLUSTERS) &&
            verifier.VerifyTable(poseClusters()) &&
            VerifyOffset(verifier, VT_AVARCLUSTER) &&
@@ -6267,9 +5818,6 @@ struct ConesBuilder {
   typedef Cones Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_always(::flatbuffers::Offset<rigExec::fb::ClusterSet> always) {
-    fbb_.AddOffset(Cones::VT_ALWAYS, always);
-  }
   void add_poseClusters(::flatbuffers::Offset<rigExec::fb::ClusterSet> poseClusters) {
     fbb_.AddOffset(Cones::VT_POSECLUSTERS, poseClusters);
   }
@@ -6298,7 +5846,6 @@ struct ConesBuilder {
   ::flatbuffers::Offset<Cones> Finish() {
     const auto end = fbb_.EndTable(start_);
     auto o = ::flatbuffers::Offset<Cones>(end);
-    fbb_.Required(o, Cones::VT_ALWAYS);
     fbb_.Required(o, Cones::VT_POSECLUSTERS);
     return o;
   }
@@ -6306,7 +5853,6 @@ struct ConesBuilder {
 
 inline ::flatbuffers::Offset<Cones> CreateCones(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<rigExec::fb::ClusterSet> always = 0,
     ::flatbuffers::Offset<rigExec::fb::ClusterSet> poseClusters = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> avarCluster = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::IntList>>> chainBaseClusters = 0,
@@ -6322,7 +5868,6 @@ inline ::flatbuffers::Offset<Cones> CreateCones(
   builder_.add_chainBaseClusters(chainBaseClusters);
   builder_.add_avarCluster(avarCluster);
   builder_.add_poseClusters(poseClusters);
-  builder_.add_always(always);
   return builder_.Finish();
 }
 
@@ -6333,7 +5878,6 @@ struct Cones::Traits {
 
 inline ::flatbuffers::Offset<Cones> CreateConesDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<rigExec::fb::ClusterSet> always = 0,
     ::flatbuffers::Offset<rigExec::fb::ClusterSet> poseClusters = 0,
     const std::vector<int32_t> *avarCluster = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::IntList>> *chainBaseClusters = nullptr,
@@ -6349,7 +5893,6 @@ inline ::flatbuffers::Offset<Cones> CreateConesDirect(
   auto overrideSteps__ = overrideSteps ? _fbb.CreateVector<int32_t>(*overrideSteps) : 0;
   return rigExec::fb::CreateCones(
       _fbb,
-      always,
       poseClusters,
       avarCluster__,
       chainBaseClusters__,
@@ -6715,895 +6258,6 @@ inline ::flatbuffers::Offset<Ladder> CreateLadderDirect(
 
 ::flatbuffers::Offset<Ladder> CreateLadder(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireLadder *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
-struct RigExecWireRbf : public ::flatbuffers::NativeTable {
-  typedef Rbf TableType;
-  std::vector<::rigExec::RigExecWireVec3d> poses{};
-  std::vector<::rigExec::RigExecWireVec3d> translations{};
-  std::vector<uint8_t> poseTypes{};
-  ::rigExec::RigExecWireVec3d twistAxis{};
-  uint8_t kernel = 0;
-  double radius{};
-  double translationRadius{};
-  std::vector<double> radii{};
-  std::vector<double> translationRadii{};
-  double regularization{};
-  bool normalize = true;
-  bool enableRotation = true;
-  bool enableTranslation = false;
-  bool regularizedSingular = false;
-  std::vector<rigExec::fb::RigExecWireDoubleList> weights{};
-};
-
-/// A solved RBF table: the solved widths and inverted matrix travel
-/// explicitly (painted widths have no falloff vector that reproduces them).
-struct Rbf FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef RigExecWireRbf NativeTableType;
-  typedef RbfBuilder Builder;
-  struct Traits;
-  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
-    return RbfTypeTable();
-  }
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_POSES = 4,
-    VT_TRANSLATIONS = 6,
-    VT_POSETYPES = 8,
-    VT_TWISTAXIS = 10,
-    VT_KERNEL = 12,
-    VT_RADIUS = 14,
-    VT_TRANSLATIONRADIUS = 16,
-    VT_RADII = 18,
-    VT_TRANSLATIONRADII = 20,
-    VT_REGULARIZATION = 22,
-    VT_NORMALIZE = 24,
-    VT_ENABLEROTATION = 26,
-    VT_ENABLETRANSLATION = 28,
-    VT_REGULARIZEDSINGULAR = 30,
-    VT_WEIGHTS = 32
-  };
-  const ::flatbuffers::Vector<const rigExec::fb::Vec3d *> *poses() const {
-    return GetPointer<const ::flatbuffers::Vector<const rigExec::fb::Vec3d *> *>(VT_POSES);
-  }
-  const ::flatbuffers::Vector<const rigExec::fb::Vec3d *> *translations() const {
-    return GetPointer<const ::flatbuffers::Vector<const rigExec::fb::Vec3d *> *>(VT_TRANSLATIONS);
-  }
-  /// RbfPoseType per pose; empty measures whole rotations.
-  const ::flatbuffers::Vector<uint8_t> *poseTypes() const {
-    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_POSETYPES);
-  }
-  const rigExec::fb::Vec3d *twistAxis() const {
-    return GetStruct<const rigExec::fb::Vec3d *>(VT_TWISTAXIS);
-  }
-  /// RbfKernel.
-  uint8_t kernel() const {
-    return GetField<uint8_t>(VT_KERNEL, 0);
-  }
-  const rigExec::fb::F64 *radius() const {
-    return GetStruct<const rigExec::fb::F64 *>(VT_RADIUS);
-  }
-  const rigExec::fb::F64 *translationRadius() const {
-    return GetStruct<const rigExec::fb::F64 *>(VT_TRANSLATIONRADIUS);
-  }
-  const ::flatbuffers::Vector<double> *radii() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_RADII);
-  }
-  const ::flatbuffers::Vector<double> *translationRadii() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_TRANSLATIONRADII);
-  }
-  const rigExec::fb::F64 *regularization() const {
-    return GetStruct<const rigExec::fb::F64 *>(VT_REGULARIZATION);
-  }
-  bool normalize() const {
-    return GetField<uint8_t>(VT_NORMALIZE, 1) != 0;
-  }
-  bool enableRotation() const {
-    return GetField<uint8_t>(VT_ENABLEROTATION, 1) != 0;
-  }
-  bool enableTranslation() const {
-    return GetField<uint8_t>(VT_ENABLETRANSLATION, 0) != 0;
-  }
-  bool regularizedSingular() const {
-    return GetField<uint8_t>(VT_REGULARIZEDSINGULAR, 0) != 0;
-  }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::DoubleList>> *weights() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::DoubleList>> *>(VT_WEIGHTS);
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyOffset(verifier, VT_POSES) &&
-           verifier.VerifyVector(poses()) &&
-           VerifyOffset(verifier, VT_TRANSLATIONS) &&
-           verifier.VerifyVector(translations()) &&
-           VerifyOffset(verifier, VT_POSETYPES) &&
-           verifier.VerifyVector(poseTypes()) &&
-           VerifyField<rigExec::fb::Vec3d>(verifier, VT_TWISTAXIS, 8) &&
-           VerifyField<uint8_t>(verifier, VT_KERNEL, 1) &&
-           VerifyField<rigExec::fb::F64>(verifier, VT_RADIUS, 8) &&
-           VerifyField<rigExec::fb::F64>(verifier, VT_TRANSLATIONRADIUS, 8) &&
-           VerifyOffset(verifier, VT_RADII) &&
-           verifier.VerifyVector(radii()) &&
-           VerifyOffset(verifier, VT_TRANSLATIONRADII) &&
-           verifier.VerifyVector(translationRadii()) &&
-           VerifyField<rigExec::fb::F64>(verifier, VT_REGULARIZATION, 8) &&
-           VerifyField<uint8_t>(verifier, VT_NORMALIZE, 1) &&
-           VerifyField<uint8_t>(verifier, VT_ENABLEROTATION, 1) &&
-           VerifyField<uint8_t>(verifier, VT_ENABLETRANSLATION, 1) &&
-           VerifyField<uint8_t>(verifier, VT_REGULARIZEDSINGULAR, 1) &&
-           VerifyOffset(verifier, VT_WEIGHTS) &&
-           verifier.VerifyVector(weights()) &&
-           verifier.VerifyVectorOfTables(weights()) &&
-           verifier.EndTable();
-  }
-  RigExecWireRbf *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(RigExecWireRbf *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<Rbf> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireRbf* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct RbfBuilder {
-  typedef Rbf Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_poses(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Vec3d *>> poses) {
-    fbb_.AddOffset(Rbf::VT_POSES, poses);
-  }
-  void add_translations(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Vec3d *>> translations) {
-    fbb_.AddOffset(Rbf::VT_TRANSLATIONS, translations);
-  }
-  void add_poseTypes(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> poseTypes) {
-    fbb_.AddOffset(Rbf::VT_POSETYPES, poseTypes);
-  }
-  void add_twistAxis(const rigExec::fb::Vec3d *twistAxis) {
-    fbb_.AddStruct(Rbf::VT_TWISTAXIS, twistAxis);
-  }
-  void add_kernel(uint8_t kernel) {
-    fbb_.AddElement<uint8_t>(Rbf::VT_KERNEL, kernel, 0);
-  }
-  void add_radius(const rigExec::fb::F64 *radius) {
-    fbb_.AddStruct(Rbf::VT_RADIUS, radius);
-  }
-  void add_translationRadius(const rigExec::fb::F64 *translationRadius) {
-    fbb_.AddStruct(Rbf::VT_TRANSLATIONRADIUS, translationRadius);
-  }
-  void add_radii(::flatbuffers::Offset<::flatbuffers::Vector<double>> radii) {
-    fbb_.AddOffset(Rbf::VT_RADII, radii);
-  }
-  void add_translationRadii(::flatbuffers::Offset<::flatbuffers::Vector<double>> translationRadii) {
-    fbb_.AddOffset(Rbf::VT_TRANSLATIONRADII, translationRadii);
-  }
-  void add_regularization(const rigExec::fb::F64 *regularization) {
-    fbb_.AddStruct(Rbf::VT_REGULARIZATION, regularization);
-  }
-  void add_normalize(bool normalize) {
-    fbb_.AddElement<uint8_t>(Rbf::VT_NORMALIZE, static_cast<uint8_t>(normalize), 1);
-  }
-  void add_enableRotation(bool enableRotation) {
-    fbb_.AddElement<uint8_t>(Rbf::VT_ENABLEROTATION, static_cast<uint8_t>(enableRotation), 1);
-  }
-  void add_enableTranslation(bool enableTranslation) {
-    fbb_.AddElement<uint8_t>(Rbf::VT_ENABLETRANSLATION, static_cast<uint8_t>(enableTranslation), 0);
-  }
-  void add_regularizedSingular(bool regularizedSingular) {
-    fbb_.AddElement<uint8_t>(Rbf::VT_REGULARIZEDSINGULAR, static_cast<uint8_t>(regularizedSingular), 0);
-  }
-  void add_weights(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::DoubleList>>> weights) {
-    fbb_.AddOffset(Rbf::VT_WEIGHTS, weights);
-  }
-  explicit RbfBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<Rbf> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<Rbf>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<Rbf> CreateRbf(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Vec3d *>> poses = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Vec3d *>> translations = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> poseTypes = 0,
-    const rigExec::fb::Vec3d *twistAxis = nullptr,
-    uint8_t kernel = 0,
-    const rigExec::fb::F64 *radius = nullptr,
-    const rigExec::fb::F64 *translationRadius = nullptr,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> radii = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> translationRadii = 0,
-    const rigExec::fb::F64 *regularization = nullptr,
-    bool normalize = true,
-    bool enableRotation = true,
-    bool enableTranslation = false,
-    bool regularizedSingular = false,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::DoubleList>>> weights = 0) {
-  RbfBuilder builder_(_fbb);
-  builder_.add_weights(weights);
-  builder_.add_regularization(regularization);
-  builder_.add_translationRadii(translationRadii);
-  builder_.add_radii(radii);
-  builder_.add_translationRadius(translationRadius);
-  builder_.add_radius(radius);
-  builder_.add_twistAxis(twistAxis);
-  builder_.add_poseTypes(poseTypes);
-  builder_.add_translations(translations);
-  builder_.add_poses(poses);
-  builder_.add_regularizedSingular(regularizedSingular);
-  builder_.add_enableTranslation(enableTranslation);
-  builder_.add_enableRotation(enableRotation);
-  builder_.add_normalize(normalize);
-  builder_.add_kernel(kernel);
-  return builder_.Finish();
-}
-
-struct Rbf::Traits {
-  using type = Rbf;
-  static auto constexpr Create = CreateRbf;
-};
-
-inline ::flatbuffers::Offset<Rbf> CreateRbfDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    const std::vector<rigExec::fb::Vec3d> *poses = nullptr,
-    const std::vector<rigExec::fb::Vec3d> *translations = nullptr,
-    const std::vector<uint8_t> *poseTypes = nullptr,
-    const rigExec::fb::Vec3d *twistAxis = nullptr,
-    uint8_t kernel = 0,
-    const rigExec::fb::F64 *radius = nullptr,
-    const rigExec::fb::F64 *translationRadius = nullptr,
-    const std::vector<double> *radii = nullptr,
-    const std::vector<double> *translationRadii = nullptr,
-    const rigExec::fb::F64 *regularization = nullptr,
-    bool normalize = true,
-    bool enableRotation = true,
-    bool enableTranslation = false,
-    bool regularizedSingular = false,
-    const std::vector<::flatbuffers::Offset<rigExec::fb::DoubleList>> *weights = nullptr) {
-  auto poses__ = poses ? _fbb.CreateVectorOfStructs<rigExec::fb::Vec3d>(*poses) : 0;
-  auto translations__ = translations ? _fbb.CreateVectorOfStructs<rigExec::fb::Vec3d>(*translations) : 0;
-  auto poseTypes__ = poseTypes ? _fbb.CreateVector<uint8_t>(*poseTypes) : 0;
-  auto radii__ = radii ? _fbb.CreateVector<double>(*radii) : 0;
-  auto translationRadii__ = translationRadii ? _fbb.CreateVector<double>(*translationRadii) : 0;
-  auto weights__ = weights ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::DoubleList>>(*weights) : 0;
-  return rigExec::fb::CreateRbf(
-      _fbb,
-      poses__,
-      translations__,
-      poseTypes__,
-      twistAxis,
-      kernel,
-      radius,
-      translationRadius,
-      radii__,
-      translationRadii__,
-      regularization,
-      normalize,
-      enableRotation,
-      enableTranslation,
-      regularizedSingular,
-      weights__);
-}
-
-::flatbuffers::Offset<Rbf> CreateRbf(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireRbf *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
-struct RigExecWireRbfMethod : public ::flatbuffers::NativeTable {
-  typedef RbfMethod TableType;
-  uint8_t solverType = 0;
-  uint8_t distanceMethod = 0;
-  uint8_t weightFunction = 0;
-  uint8_t normalizeMethod = 0;
-  uint8_t twistAxis = 0;
-  uint32_t rawCount = 0;
-  uint32_t targetCount = 0;
-  double radius{};
-  double weightThreshold{};
-  std::vector<double> targets{};
-  std::vector<double> distanceTargets{};
-  std::vector<double> targetScales{};
-  std::vector<double> coefficients{};
-};
-
-/// RigLogic's solve (rigExec:solver additive or interpolative): the solved
-/// constants of RigExecRbfMethodTable, carried so no reader re-derives them.
-struct RbfMethod FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef RigExecWireRbfMethod NativeTableType;
-  typedef RbfMethodBuilder Builder;
-  struct Traits;
-  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
-    return RbfMethodTypeTable();
-  }
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_SOLVERTYPE = 4,
-    VT_DISTANCEMETHOD = 6,
-    VT_WEIGHTFUNCTION = 8,
-    VT_NORMALIZEMETHOD = 10,
-    VT_TWISTAXIS = 12,
-    VT_RAWCOUNT = 14,
-    VT_TARGETCOUNT = 16,
-    VT_RADIUS = 18,
-    VT_WEIGHTTHRESHOLD = 20,
-    VT_TARGETS = 22,
-    VT_DISTANCETARGETS = 24,
-    VT_TARGETSCALES = 26,
-    VT_COEFFICIENTS = 28
-  };
-  /// RbfSolverType.
-  uint8_t solverType() const {
-    return GetField<uint8_t>(VT_SOLVERTYPE, 0);
-  }
-  /// RbfDistanceMethod.
-  uint8_t distanceMethod() const {
-    return GetField<uint8_t>(VT_DISTANCEMETHOD, 0);
-  }
-  /// RbfWeightFunction.
-  uint8_t weightFunction() const {
-    return GetField<uint8_t>(VT_WEIGHTFUNCTION, 0);
-  }
-  /// RbfNormalizeMethod.
-  uint8_t normalizeMethod() const {
-    return GetField<uint8_t>(VT_NORMALIZEMETHOD, 0);
-  }
-  /// 0 X, 1 Y, 2 Z.
-  uint8_t twistAxis() const {
-    return GetField<uint8_t>(VT_TWISTAXIS, 0);
-  }
-  uint32_t rawCount() const {
-    return GetField<uint32_t>(VT_RAWCOUNT, 0);
-  }
-  uint32_t targetCount() const {
-    return GetField<uint32_t>(VT_TARGETCOUNT, 0);
-  }
-  /// The radius the kernels use, automatic radius already applied.
-  const rigExec::fb::F64 *radius() const {
-    return GetStruct<const rigExec::fb::F64 *>(VT_RADIUS);
-  }
-  const rigExec::fb::F64 *weightThreshold() const {
-    return GetStruct<const rigExec::fb::F64 *>(VT_WEIGHTTHRESHOLD);
-  }
-  /// target_count * raw_count, in the distance method's stored form.
-  const ::flatbuffers::Vector<double> *targets() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_TARGETS);
-  }
-  /// TwistAngle only: the targets in angle form; empty otherwise.
-  const ::flatbuffers::Vector<double> *distanceTargets() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_DISTANCETARGETS);
-  }
-  /// One per target.
-  const ::flatbuffers::Vector<double> *targetScales() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_TARGETSCALES);
-  }
-  /// Interpolative only: target_count^2, row-major; empty for additive.
-  const ::flatbuffers::Vector<double> *coefficients() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_COEFFICIENTS);
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyField<uint8_t>(verifier, VT_SOLVERTYPE, 1) &&
-           VerifyField<uint8_t>(verifier, VT_DISTANCEMETHOD, 1) &&
-           VerifyField<uint8_t>(verifier, VT_WEIGHTFUNCTION, 1) &&
-           VerifyField<uint8_t>(verifier, VT_NORMALIZEMETHOD, 1) &&
-           VerifyField<uint8_t>(verifier, VT_TWISTAXIS, 1) &&
-           VerifyField<uint32_t>(verifier, VT_RAWCOUNT, 4) &&
-           VerifyField<uint32_t>(verifier, VT_TARGETCOUNT, 4) &&
-           VerifyField<rigExec::fb::F64>(verifier, VT_RADIUS, 8) &&
-           VerifyField<rigExec::fb::F64>(verifier, VT_WEIGHTTHRESHOLD, 8) &&
-           VerifyOffset(verifier, VT_TARGETS) &&
-           verifier.VerifyVector(targets()) &&
-           VerifyOffset(verifier, VT_DISTANCETARGETS) &&
-           verifier.VerifyVector(distanceTargets()) &&
-           VerifyOffset(verifier, VT_TARGETSCALES) &&
-           verifier.VerifyVector(targetScales()) &&
-           VerifyOffset(verifier, VT_COEFFICIENTS) &&
-           verifier.VerifyVector(coefficients()) &&
-           verifier.EndTable();
-  }
-  RigExecWireRbfMethod *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(RigExecWireRbfMethod *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<RbfMethod> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireRbfMethod* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct RbfMethodBuilder {
-  typedef RbfMethod Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_solverType(uint8_t solverType) {
-    fbb_.AddElement<uint8_t>(RbfMethod::VT_SOLVERTYPE, solverType, 0);
-  }
-  void add_distanceMethod(uint8_t distanceMethod) {
-    fbb_.AddElement<uint8_t>(RbfMethod::VT_DISTANCEMETHOD, distanceMethod, 0);
-  }
-  void add_weightFunction(uint8_t weightFunction) {
-    fbb_.AddElement<uint8_t>(RbfMethod::VT_WEIGHTFUNCTION, weightFunction, 0);
-  }
-  void add_normalizeMethod(uint8_t normalizeMethod) {
-    fbb_.AddElement<uint8_t>(RbfMethod::VT_NORMALIZEMETHOD, normalizeMethod, 0);
-  }
-  void add_twistAxis(uint8_t twistAxis) {
-    fbb_.AddElement<uint8_t>(RbfMethod::VT_TWISTAXIS, twistAxis, 0);
-  }
-  void add_rawCount(uint32_t rawCount) {
-    fbb_.AddElement<uint32_t>(RbfMethod::VT_RAWCOUNT, rawCount, 0);
-  }
-  void add_targetCount(uint32_t targetCount) {
-    fbb_.AddElement<uint32_t>(RbfMethod::VT_TARGETCOUNT, targetCount, 0);
-  }
-  void add_radius(const rigExec::fb::F64 *radius) {
-    fbb_.AddStruct(RbfMethod::VT_RADIUS, radius);
-  }
-  void add_weightThreshold(const rigExec::fb::F64 *weightThreshold) {
-    fbb_.AddStruct(RbfMethod::VT_WEIGHTTHRESHOLD, weightThreshold);
-  }
-  void add_targets(::flatbuffers::Offset<::flatbuffers::Vector<double>> targets) {
-    fbb_.AddOffset(RbfMethod::VT_TARGETS, targets);
-  }
-  void add_distanceTargets(::flatbuffers::Offset<::flatbuffers::Vector<double>> distanceTargets) {
-    fbb_.AddOffset(RbfMethod::VT_DISTANCETARGETS, distanceTargets);
-  }
-  void add_targetScales(::flatbuffers::Offset<::flatbuffers::Vector<double>> targetScales) {
-    fbb_.AddOffset(RbfMethod::VT_TARGETSCALES, targetScales);
-  }
-  void add_coefficients(::flatbuffers::Offset<::flatbuffers::Vector<double>> coefficients) {
-    fbb_.AddOffset(RbfMethod::VT_COEFFICIENTS, coefficients);
-  }
-  explicit RbfMethodBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<RbfMethod> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<RbfMethod>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<RbfMethod> CreateRbfMethod(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint8_t solverType = 0,
-    uint8_t distanceMethod = 0,
-    uint8_t weightFunction = 0,
-    uint8_t normalizeMethod = 0,
-    uint8_t twistAxis = 0,
-    uint32_t rawCount = 0,
-    uint32_t targetCount = 0,
-    const rigExec::fb::F64 *radius = nullptr,
-    const rigExec::fb::F64 *weightThreshold = nullptr,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> targets = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> distanceTargets = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> targetScales = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> coefficients = 0) {
-  RbfMethodBuilder builder_(_fbb);
-  builder_.add_coefficients(coefficients);
-  builder_.add_targetScales(targetScales);
-  builder_.add_distanceTargets(distanceTargets);
-  builder_.add_targets(targets);
-  builder_.add_weightThreshold(weightThreshold);
-  builder_.add_radius(radius);
-  builder_.add_targetCount(targetCount);
-  builder_.add_rawCount(rawCount);
-  builder_.add_twistAxis(twistAxis);
-  builder_.add_normalizeMethod(normalizeMethod);
-  builder_.add_weightFunction(weightFunction);
-  builder_.add_distanceMethod(distanceMethod);
-  builder_.add_solverType(solverType);
-  return builder_.Finish();
-}
-
-struct RbfMethod::Traits {
-  using type = RbfMethod;
-  static auto constexpr Create = CreateRbfMethod;
-};
-
-inline ::flatbuffers::Offset<RbfMethod> CreateRbfMethodDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint8_t solverType = 0,
-    uint8_t distanceMethod = 0,
-    uint8_t weightFunction = 0,
-    uint8_t normalizeMethod = 0,
-    uint8_t twistAxis = 0,
-    uint32_t rawCount = 0,
-    uint32_t targetCount = 0,
-    const rigExec::fb::F64 *radius = nullptr,
-    const rigExec::fb::F64 *weightThreshold = nullptr,
-    const std::vector<double> *targets = nullptr,
-    const std::vector<double> *distanceTargets = nullptr,
-    const std::vector<double> *targetScales = nullptr,
-    const std::vector<double> *coefficients = nullptr) {
-  auto targets__ = targets ? _fbb.CreateVector<double>(*targets) : 0;
-  auto distanceTargets__ = distanceTargets ? _fbb.CreateVector<double>(*distanceTargets) : 0;
-  auto targetScales__ = targetScales ? _fbb.CreateVector<double>(*targetScales) : 0;
-  auto coefficients__ = coefficients ? _fbb.CreateVector<double>(*coefficients) : 0;
-  return rigExec::fb::CreateRbfMethod(
-      _fbb,
-      solverType,
-      distanceMethod,
-      weightFunction,
-      normalizeMethod,
-      twistAxis,
-      rawCount,
-      targetCount,
-      radius,
-      weightThreshold,
-      targets__,
-      distanceTargets__,
-      targetScales__,
-      coefficients__);
-}
-
-::flatbuffers::Offset<RbfMethod> CreateRbfMethod(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireRbfMethod *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
-struct RigExecWireMlNetwork : public ::flatbuffers::NativeTable {
-  typedef MlNetwork TableType;
-  uint32_t inputCount = 0;
-  std::vector<int32_t> layerSizes{};
-  std::vector<uint8_t> layerActivations{};
-  std::vector<double> layerAlphas{};
-  std::vector<float> weights{};
-  std::vector<float> biases{};
-  std::vector<float> inputMean{};
-  std::vector<float> inputScale{};
-  std::vector<float> outputDefaults{};
-};
-
-/// A RigExecMlMover's network (RigExecMlNetwork) as authored: layer widths,
-/// RigExecMlActivation codes and alphas, then every layer's weights and every
-/// layer's biases in layer order.
-struct MlNetwork FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef RigExecWireMlNetwork NativeTableType;
-  typedef MlNetworkBuilder Builder;
-  struct Traits;
-  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
-    return MlNetworkTypeTable();
-  }
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_INPUTCOUNT = 4,
-    VT_LAYERSIZES = 6,
-    VT_LAYERACTIVATIONS = 8,
-    VT_LAYERALPHAS = 10,
-    VT_WEIGHTS = 12,
-    VT_BIASES = 14,
-    VT_INPUTMEAN = 16,
-    VT_INPUTSCALE = 18,
-    VT_OUTPUTDEFAULTS = 20
-  };
-  uint32_t inputCount() const {
-    return GetField<uint32_t>(VT_INPUTCOUNT, 0);
-  }
-  const ::flatbuffers::Vector<int32_t> *layerSizes() const {
-    return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_LAYERSIZES);
-  }
-  const ::flatbuffers::Vector<uint8_t> *layerActivations() const {
-    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_LAYERACTIVATIONS);
-  }
-  const ::flatbuffers::Vector<double> *layerAlphas() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_LAYERALPHAS);
-  }
-  const ::flatbuffers::Vector<float> *weights() const {
-    return GetPointer<const ::flatbuffers::Vector<float> *>(VT_WEIGHTS);
-  }
-  const ::flatbuffers::Vector<float> *biases() const {
-    return GetPointer<const ::flatbuffers::Vector<float> *>(VT_BIASES);
-  }
-  const ::flatbuffers::Vector<float> *inputMean() const {
-    return GetPointer<const ::flatbuffers::Vector<float> *>(VT_INPUTMEAN);
-  }
-  const ::flatbuffers::Vector<float> *inputScale() const {
-    return GetPointer<const ::flatbuffers::Vector<float> *>(VT_INPUTSCALE);
-  }
-  const ::flatbuffers::Vector<float> *outputDefaults() const {
-    return GetPointer<const ::flatbuffers::Vector<float> *>(VT_OUTPUTDEFAULTS);
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyField<uint32_t>(verifier, VT_INPUTCOUNT, 4) &&
-           VerifyOffset(verifier, VT_LAYERSIZES) &&
-           verifier.VerifyVector(layerSizes()) &&
-           VerifyOffset(verifier, VT_LAYERACTIVATIONS) &&
-           verifier.VerifyVector(layerActivations()) &&
-           VerifyOffset(verifier, VT_LAYERALPHAS) &&
-           verifier.VerifyVector(layerAlphas()) &&
-           VerifyOffset(verifier, VT_WEIGHTS) &&
-           verifier.VerifyVector(weights()) &&
-           VerifyOffset(verifier, VT_BIASES) &&
-           verifier.VerifyVector(biases()) &&
-           VerifyOffset(verifier, VT_INPUTMEAN) &&
-           verifier.VerifyVector(inputMean()) &&
-           VerifyOffset(verifier, VT_INPUTSCALE) &&
-           verifier.VerifyVector(inputScale()) &&
-           VerifyOffset(verifier, VT_OUTPUTDEFAULTS) &&
-           verifier.VerifyVector(outputDefaults()) &&
-           verifier.EndTable();
-  }
-  RigExecWireMlNetwork *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(RigExecWireMlNetwork *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<MlNetwork> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireMlNetwork* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct MlNetworkBuilder {
-  typedef MlNetwork Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_inputCount(uint32_t inputCount) {
-    fbb_.AddElement<uint32_t>(MlNetwork::VT_INPUTCOUNT, inputCount, 0);
-  }
-  void add_layerSizes(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> layerSizes) {
-    fbb_.AddOffset(MlNetwork::VT_LAYERSIZES, layerSizes);
-  }
-  void add_layerActivations(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> layerActivations) {
-    fbb_.AddOffset(MlNetwork::VT_LAYERACTIVATIONS, layerActivations);
-  }
-  void add_layerAlphas(::flatbuffers::Offset<::flatbuffers::Vector<double>> layerAlphas) {
-    fbb_.AddOffset(MlNetwork::VT_LAYERALPHAS, layerAlphas);
-  }
-  void add_weights(::flatbuffers::Offset<::flatbuffers::Vector<float>> weights) {
-    fbb_.AddOffset(MlNetwork::VT_WEIGHTS, weights);
-  }
-  void add_biases(::flatbuffers::Offset<::flatbuffers::Vector<float>> biases) {
-    fbb_.AddOffset(MlNetwork::VT_BIASES, biases);
-  }
-  void add_inputMean(::flatbuffers::Offset<::flatbuffers::Vector<float>> inputMean) {
-    fbb_.AddOffset(MlNetwork::VT_INPUTMEAN, inputMean);
-  }
-  void add_inputScale(::flatbuffers::Offset<::flatbuffers::Vector<float>> inputScale) {
-    fbb_.AddOffset(MlNetwork::VT_INPUTSCALE, inputScale);
-  }
-  void add_outputDefaults(::flatbuffers::Offset<::flatbuffers::Vector<float>> outputDefaults) {
-    fbb_.AddOffset(MlNetwork::VT_OUTPUTDEFAULTS, outputDefaults);
-  }
-  explicit MlNetworkBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<MlNetwork> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<MlNetwork>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<MlNetwork> CreateMlNetwork(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint32_t inputCount = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> layerSizes = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> layerActivations = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> layerAlphas = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<float>> weights = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<float>> biases = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<float>> inputMean = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<float>> inputScale = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<float>> outputDefaults = 0) {
-  MlNetworkBuilder builder_(_fbb);
-  builder_.add_outputDefaults(outputDefaults);
-  builder_.add_inputScale(inputScale);
-  builder_.add_inputMean(inputMean);
-  builder_.add_biases(biases);
-  builder_.add_weights(weights);
-  builder_.add_layerAlphas(layerAlphas);
-  builder_.add_layerActivations(layerActivations);
-  builder_.add_layerSizes(layerSizes);
-  builder_.add_inputCount(inputCount);
-  return builder_.Finish();
-}
-
-struct MlNetwork::Traits {
-  using type = MlNetwork;
-  static auto constexpr Create = CreateMlNetwork;
-};
-
-inline ::flatbuffers::Offset<MlNetwork> CreateMlNetworkDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint32_t inputCount = 0,
-    const std::vector<int32_t> *layerSizes = nullptr,
-    const std::vector<uint8_t> *layerActivations = nullptr,
-    const std::vector<double> *layerAlphas = nullptr,
-    const std::vector<float> *weights = nullptr,
-    const std::vector<float> *biases = nullptr,
-    const std::vector<float> *inputMean = nullptr,
-    const std::vector<float> *inputScale = nullptr,
-    const std::vector<float> *outputDefaults = nullptr) {
-  auto layerSizes__ = layerSizes ? _fbb.CreateVector<int32_t>(*layerSizes) : 0;
-  auto layerActivations__ = layerActivations ? _fbb.CreateVector<uint8_t>(*layerActivations) : 0;
-  auto layerAlphas__ = layerAlphas ? _fbb.CreateVector<double>(*layerAlphas) : 0;
-  auto weights__ = weights ? _fbb.CreateVector<float>(*weights) : 0;
-  auto biases__ = biases ? _fbb.CreateVector<float>(*biases) : 0;
-  auto inputMean__ = inputMean ? _fbb.CreateVector<float>(*inputMean) : 0;
-  auto inputScale__ = inputScale ? _fbb.CreateVector<float>(*inputScale) : 0;
-  auto outputDefaults__ = outputDefaults ? _fbb.CreateVector<float>(*outputDefaults) : 0;
-  return rigExec::fb::CreateMlNetwork(
-      _fbb,
-      inputCount,
-      layerSizes__,
-      layerActivations__,
-      layerAlphas__,
-      weights__,
-      biases__,
-      inputMean__,
-      inputScale__,
-      outputDefaults__);
-}
-
-::flatbuffers::Offset<MlNetwork> CreateMlNetwork(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireMlNetwork *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
-struct RigExecWireAnimatedMaps : public ::flatbuffers::NativeTable {
-  typedef AnimatedMaps TableType;
-  uint32_t inputCount = 0;
-  std::vector<int32_t> rowInputs{};
-  std::vector<double> rowFrom{};
-  std::vector<double> rowTo{};
-  std::vector<double> rowSlope{};
-  std::vector<double> rowCut{};
-  std::vector<uint32_t> mapBegin{};
-  std::vector<uint8_t> mapUnclamped{};
-};
-
-/// A RigExecAnimatedMaps node's conditional tables
-/// (RigExecAnimatedMapsTable): every map's rows, map after map, reversed
-/// intervals already swapped.
-struct AnimatedMaps FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef RigExecWireAnimatedMaps NativeTableType;
-  typedef AnimatedMapsBuilder Builder;
-  struct Traits;
-  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
-    return AnimatedMapsTypeTable();
-  }
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_INPUTCOUNT = 4,
-    VT_ROWINPUTS = 6,
-    VT_ROWFROM = 8,
-    VT_ROWTO = 10,
-    VT_ROWSLOPE = 12,
-    VT_ROWCUT = 14,
-    VT_MAPBEGIN = 16,
-    VT_MAPUNCLAMPED = 18
-  };
-  uint32_t inputCount() const {
-    return GetField<uint32_t>(VT_INPUTCOUNT, 0);
-  }
-  const ::flatbuffers::Vector<int32_t> *rowInputs() const {
-    return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_ROWINPUTS);
-  }
-  const ::flatbuffers::Vector<double> *rowFrom() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_ROWFROM);
-  }
-  const ::flatbuffers::Vector<double> *rowTo() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_ROWTO);
-  }
-  const ::flatbuffers::Vector<double> *rowSlope() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_ROWSLOPE);
-  }
-  const ::flatbuffers::Vector<double> *rowCut() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_ROWCUT);
-  }
-  /// The map count plus one offsets into the rows.
-  const ::flatbuffers::Vector<uint32_t> *mapBegin() const {
-    return GetPointer<const ::flatbuffers::Vector<uint32_t> *>(VT_MAPBEGIN);
-  }
-  /// Format 31: one byte per map, 1 where rigExec:clampOutput is false;
-  /// absent: every map clamped.
-  const ::flatbuffers::Vector<uint8_t> *mapUnclamped() const {
-    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_MAPUNCLAMPED);
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyField<uint32_t>(verifier, VT_INPUTCOUNT, 4) &&
-           VerifyOffset(verifier, VT_ROWINPUTS) &&
-           verifier.VerifyVector(rowInputs()) &&
-           VerifyOffset(verifier, VT_ROWFROM) &&
-           verifier.VerifyVector(rowFrom()) &&
-           VerifyOffset(verifier, VT_ROWTO) &&
-           verifier.VerifyVector(rowTo()) &&
-           VerifyOffset(verifier, VT_ROWSLOPE) &&
-           verifier.VerifyVector(rowSlope()) &&
-           VerifyOffset(verifier, VT_ROWCUT) &&
-           verifier.VerifyVector(rowCut()) &&
-           VerifyOffset(verifier, VT_MAPBEGIN) &&
-           verifier.VerifyVector(mapBegin()) &&
-           VerifyOffset(verifier, VT_MAPUNCLAMPED) &&
-           verifier.VerifyVector(mapUnclamped()) &&
-           verifier.EndTable();
-  }
-  RigExecWireAnimatedMaps *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(RigExecWireAnimatedMaps *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<AnimatedMaps> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireAnimatedMaps* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct AnimatedMapsBuilder {
-  typedef AnimatedMaps Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_inputCount(uint32_t inputCount) {
-    fbb_.AddElement<uint32_t>(AnimatedMaps::VT_INPUTCOUNT, inputCount, 0);
-  }
-  void add_rowInputs(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> rowInputs) {
-    fbb_.AddOffset(AnimatedMaps::VT_ROWINPUTS, rowInputs);
-  }
-  void add_rowFrom(::flatbuffers::Offset<::flatbuffers::Vector<double>> rowFrom) {
-    fbb_.AddOffset(AnimatedMaps::VT_ROWFROM, rowFrom);
-  }
-  void add_rowTo(::flatbuffers::Offset<::flatbuffers::Vector<double>> rowTo) {
-    fbb_.AddOffset(AnimatedMaps::VT_ROWTO, rowTo);
-  }
-  void add_rowSlope(::flatbuffers::Offset<::flatbuffers::Vector<double>> rowSlope) {
-    fbb_.AddOffset(AnimatedMaps::VT_ROWSLOPE, rowSlope);
-  }
-  void add_rowCut(::flatbuffers::Offset<::flatbuffers::Vector<double>> rowCut) {
-    fbb_.AddOffset(AnimatedMaps::VT_ROWCUT, rowCut);
-  }
-  void add_mapBegin(::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> mapBegin) {
-    fbb_.AddOffset(AnimatedMaps::VT_MAPBEGIN, mapBegin);
-  }
-  void add_mapUnclamped(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> mapUnclamped) {
-    fbb_.AddOffset(AnimatedMaps::VT_MAPUNCLAMPED, mapUnclamped);
-  }
-  explicit AnimatedMapsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<AnimatedMaps> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<AnimatedMaps>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<AnimatedMaps> CreateAnimatedMaps(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint32_t inputCount = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> rowInputs = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> rowFrom = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> rowTo = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> rowSlope = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> rowCut = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> mapBegin = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> mapUnclamped = 0) {
-  AnimatedMapsBuilder builder_(_fbb);
-  builder_.add_mapUnclamped(mapUnclamped);
-  builder_.add_mapBegin(mapBegin);
-  builder_.add_rowCut(rowCut);
-  builder_.add_rowSlope(rowSlope);
-  builder_.add_rowTo(rowTo);
-  builder_.add_rowFrom(rowFrom);
-  builder_.add_rowInputs(rowInputs);
-  builder_.add_inputCount(inputCount);
-  return builder_.Finish();
-}
-
-struct AnimatedMaps::Traits {
-  using type = AnimatedMaps;
-  static auto constexpr Create = CreateAnimatedMaps;
-};
-
-inline ::flatbuffers::Offset<AnimatedMaps> CreateAnimatedMapsDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint32_t inputCount = 0,
-    const std::vector<int32_t> *rowInputs = nullptr,
-    const std::vector<double> *rowFrom = nullptr,
-    const std::vector<double> *rowTo = nullptr,
-    const std::vector<double> *rowSlope = nullptr,
-    const std::vector<double> *rowCut = nullptr,
-    const std::vector<uint32_t> *mapBegin = nullptr,
-    const std::vector<uint8_t> *mapUnclamped = nullptr) {
-  auto rowInputs__ = rowInputs ? _fbb.CreateVector<int32_t>(*rowInputs) : 0;
-  auto rowFrom__ = rowFrom ? _fbb.CreateVector<double>(*rowFrom) : 0;
-  auto rowTo__ = rowTo ? _fbb.CreateVector<double>(*rowTo) : 0;
-  auto rowSlope__ = rowSlope ? _fbb.CreateVector<double>(*rowSlope) : 0;
-  auto rowCut__ = rowCut ? _fbb.CreateVector<double>(*rowCut) : 0;
-  auto mapBegin__ = mapBegin ? _fbb.CreateVector<uint32_t>(*mapBegin) : 0;
-  auto mapUnclamped__ = mapUnclamped ? _fbb.CreateVector<uint8_t>(*mapUnclamped) : 0;
-  return rigExec::fb::CreateAnimatedMaps(
-      _fbb,
-      inputCount,
-      rowInputs__,
-      rowFrom__,
-      rowTo__,
-      rowSlope__,
-      rowCut__,
-      mapBegin__,
-      mapUnclamped__);
-}
-
-::flatbuffers::Offset<AnimatedMaps> CreateAnimatedMaps(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireAnimatedMaps *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
 struct RigExecWirePoseInterpolator : public ::flatbuffers::NativeTable {
   typedef PoseInterpolator TableType;
   uint32_t path = 0;
@@ -7615,17 +6269,14 @@ struct RigExecWirePoseInterpolator : public ::flatbuffers::NativeTable {
   int32_t weightEnd = 0;
   std::vector<int32_t> poseSlots{};
   std::vector<int32_t> disabledSlots{};
-  std::unique_ptr<rigExec::fb::RigExecWireRbf> solver{};
   bool enableTranslation = false;
   std::vector<rigExec::fb::RigExecWireInput> valueInputs{};
-  std::unique_ptr<rigExec::fb::RigExecWireRbfMethod> method{};
   std::vector<int32_t> extraDriverSlots{};
   std::vector<int32_t> extraParentSlots{};
-  std::unique_ptr<rigExec::fb::RigExecWireMlNetwork> network{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> mask{};
-  std::unique_ptr<rigExec::fb::RigExecWireAnimatedMaps> maps{};
   std::vector<int32_t> primvarSlots{};
   std::vector<int32_t> primvarSources{};
+  uint8_t solve = 0;
   RigExecWirePoseInterpolator() = default;
   RigExecWirePoseInterpolator(const RigExecWirePoseInterpolator &o);
   RigExecWirePoseInterpolator(RigExecWirePoseInterpolator&&) FLATBUFFERS_NOEXCEPT = default;
@@ -7649,17 +6300,14 @@ struct PoseInterpolator FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_WEIGHTEND = 16,
     VT_POSESLOTS = 18,
     VT_DISABLEDSLOTS = 20,
-    VT_SOLVER = 22,
-    VT_ENABLETRANSLATION = 24,
-    VT_VALUEINPUTS = 26,
-    VT_METHOD = 28,
-    VT_EXTRADRIVERSLOTS = 30,
-    VT_EXTRAPARENTSLOTS = 32,
-    VT_NETWORK = 34,
-    VT_MASK = 36,
-    VT_MAPS = 38,
-    VT_PRIMVARSLOTS = 40,
-    VT_PRIMVARSOURCES = 42
+    VT_ENABLETRANSLATION = 22,
+    VT_VALUEINPUTS = 24,
+    VT_EXTRADRIVERSLOTS = 26,
+    VT_EXTRAPARENTSLOTS = 28,
+    VT_MASK = 30,
+    VT_PRIMVARSLOTS = 32,
+    VT_PRIMVARSOURCES = 34,
+    VT_SOLVE = 36
   };
   uint32_t path() const {
     return GetField<uint32_t>(VT_PATH, 0);
@@ -7689,9 +6337,6 @@ struct PoseInterpolator FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<int32_t> *disabledSlots() const {
     return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_DISABLEDSLOTS);
   }
-  const rigExec::fb::Rbf *solver() const {
-    return GetPointer<const rigExec::fb::Rbf *>(VT_SOLVER);
-  }
   /// Whether the solve measures the driver's translation as well.
   bool enableTranslation() const {
     return GetField<uint8_t>(VT_ENABLETRANSLATION, 0) != 0;
@@ -7699,10 +6344,6 @@ struct PoseInterpolator FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   /// A numeric driver's dials, one per axis, at most three.
   const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>> *valueInputs() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>> *>(VT_VALUEINPUTS);
-  }
-  /// Present for a RigLogic solve, which replaces `solver`'s pose solve.
-  const rigExec::fb::RbfMethod *method() const {
-    return GetPointer<const rigExec::fb::RbfMethod *>(VT_METHOD);
   }
   /// A RigLogic solve's frame drivers after the first, and each one's
   /// measuring ancestor (-1 for none), parallel. Provider slots.
@@ -7712,19 +6353,9 @@ struct PoseInterpolator FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<int32_t> *extraParentSlots() const {
     return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_EXTRAPARENTSLOTS);
   }
-  /// Present for a RigExecMlMover, whose network replaces every solve: its
-  /// row is the frame drivers' rotations, then every value input.
-  const rigExec::fb::MlNetwork *network() const {
-    return GetPointer<const rigExec::fb::MlNetwork *>(VT_NETWORK);
-  }
   /// The ML mover's inputs:mask; registered after the value inputs.
   const rigExec::fb::Input *mask() const {
     return GetPointer<const rigExec::fb::Input *>(VT_MASK);
-  }
-  /// Present for a RigExecAnimatedMaps node: its value inputs are its
-  /// rows' inputs and pose_slots its maps' outputs:value.
-  const rigExec::fb::AnimatedMaps *maps() const {
-    return GetPointer<const rigExec::fb::AnimatedMaps *>(VT_MAPS);
   }
   /// Animated maps: pose weight slots republishing a map as a mesh
   /// primvar, and the map (an index into pose_slots) each one copies.
@@ -7733,6 +6364,13 @@ struct PoseInterpolator FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const ::flatbuffers::Vector<int32_t> *primvarSources() const {
     return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_PRIMVARSOURCES);
+  }
+  /// Format 56: the solve its op node runs: 0 an RBF over the driver's
+  /// frame or dials, 1 a RigLogic RBF method, 2 an ML network (reads
+  /// `mask`), 3 animated maps (its value inputs are the rows' inputs and
+  /// pose_slots its maps' outputs:value).
+  uint8_t solve() const {
+    return GetField<uint8_t>(VT_SOLVE, 0);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -7749,28 +6387,21 @@ struct PoseInterpolator FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyVector(poseSlots()) &&
            VerifyOffset(verifier, VT_DISABLEDSLOTS) &&
            verifier.VerifyVector(disabledSlots()) &&
-           VerifyOffsetRequired(verifier, VT_SOLVER) &&
-           verifier.VerifyTable(solver()) &&
            VerifyField<uint8_t>(verifier, VT_ENABLETRANSLATION, 1) &&
            VerifyOffset(verifier, VT_VALUEINPUTS) &&
            verifier.VerifyVector(valueInputs()) &&
            verifier.VerifyVectorOfTables(valueInputs()) &&
-           VerifyOffset(verifier, VT_METHOD) &&
-           verifier.VerifyTable(method()) &&
            VerifyOffset(verifier, VT_EXTRADRIVERSLOTS) &&
            verifier.VerifyVector(extraDriverSlots()) &&
            VerifyOffset(verifier, VT_EXTRAPARENTSLOTS) &&
            verifier.VerifyVector(extraParentSlots()) &&
-           VerifyOffset(verifier, VT_NETWORK) &&
-           verifier.VerifyTable(network()) &&
            VerifyOffset(verifier, VT_MASK) &&
            verifier.VerifyTable(mask()) &&
-           VerifyOffset(verifier, VT_MAPS) &&
-           verifier.VerifyTable(maps()) &&
            VerifyOffset(verifier, VT_PRIMVARSLOTS) &&
            verifier.VerifyVector(primvarSlots()) &&
            VerifyOffset(verifier, VT_PRIMVARSOURCES) &&
            verifier.VerifyVector(primvarSources()) &&
+           VerifyField<uint8_t>(verifier, VT_SOLVE, 1) &&
            verifier.EndTable();
   }
   RigExecWirePoseInterpolator *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -7809,17 +6440,11 @@ struct PoseInterpolatorBuilder {
   void add_disabledSlots(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> disabledSlots) {
     fbb_.AddOffset(PoseInterpolator::VT_DISABLEDSLOTS, disabledSlots);
   }
-  void add_solver(::flatbuffers::Offset<rigExec::fb::Rbf> solver) {
-    fbb_.AddOffset(PoseInterpolator::VT_SOLVER, solver);
-  }
   void add_enableTranslation(bool enableTranslation) {
     fbb_.AddElement<uint8_t>(PoseInterpolator::VT_ENABLETRANSLATION, static_cast<uint8_t>(enableTranslation), 0);
   }
   void add_valueInputs(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>>> valueInputs) {
     fbb_.AddOffset(PoseInterpolator::VT_VALUEINPUTS, valueInputs);
-  }
-  void add_method(::flatbuffers::Offset<rigExec::fb::RbfMethod> method) {
-    fbb_.AddOffset(PoseInterpolator::VT_METHOD, method);
   }
   void add_extraDriverSlots(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> extraDriverSlots) {
     fbb_.AddOffset(PoseInterpolator::VT_EXTRADRIVERSLOTS, extraDriverSlots);
@@ -7827,20 +6452,17 @@ struct PoseInterpolatorBuilder {
   void add_extraParentSlots(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> extraParentSlots) {
     fbb_.AddOffset(PoseInterpolator::VT_EXTRAPARENTSLOTS, extraParentSlots);
   }
-  void add_network(::flatbuffers::Offset<rigExec::fb::MlNetwork> network) {
-    fbb_.AddOffset(PoseInterpolator::VT_NETWORK, network);
-  }
   void add_mask(::flatbuffers::Offset<rigExec::fb::Input> mask) {
     fbb_.AddOffset(PoseInterpolator::VT_MASK, mask);
-  }
-  void add_maps(::flatbuffers::Offset<rigExec::fb::AnimatedMaps> maps) {
-    fbb_.AddOffset(PoseInterpolator::VT_MAPS, maps);
   }
   void add_primvarSlots(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> primvarSlots) {
     fbb_.AddOffset(PoseInterpolator::VT_PRIMVARSLOTS, primvarSlots);
   }
   void add_primvarSources(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> primvarSources) {
     fbb_.AddOffset(PoseInterpolator::VT_PRIMVARSOURCES, primvarSources);
+  }
+  void add_solve(uint8_t solve) {
+    fbb_.AddElement<uint8_t>(PoseInterpolator::VT_SOLVE, solve, 0);
   }
   explicit PoseInterpolatorBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -7850,7 +6472,6 @@ struct PoseInterpolatorBuilder {
     const auto end = fbb_.EndTable(start_);
     auto o = ::flatbuffers::Offset<PoseInterpolator>(end);
     fbb_.Required(o, PoseInterpolator::VT_ENABLED);
-    fbb_.Required(o, PoseInterpolator::VT_SOLVER);
     return o;
   }
 };
@@ -7866,28 +6487,21 @@ inline ::flatbuffers::Offset<PoseInterpolator> CreatePoseInterpolator(
     int32_t weightEnd = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> poseSlots = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> disabledSlots = 0,
-    ::flatbuffers::Offset<rigExec::fb::Rbf> solver = 0,
     bool enableTranslation = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>>> valueInputs = 0,
-    ::flatbuffers::Offset<rigExec::fb::RbfMethod> method = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> extraDriverSlots = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> extraParentSlots = 0,
-    ::flatbuffers::Offset<rigExec::fb::MlNetwork> network = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> mask = 0,
-    ::flatbuffers::Offset<rigExec::fb::AnimatedMaps> maps = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> primvarSlots = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> primvarSources = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> primvarSources = 0,
+    uint8_t solve = 0) {
   PoseInterpolatorBuilder builder_(_fbb);
   builder_.add_primvarSources(primvarSources);
   builder_.add_primvarSlots(primvarSlots);
-  builder_.add_maps(maps);
   builder_.add_mask(mask);
-  builder_.add_network(network);
   builder_.add_extraParentSlots(extraParentSlots);
   builder_.add_extraDriverSlots(extraDriverSlots);
-  builder_.add_method(method);
   builder_.add_valueInputs(valueInputs);
-  builder_.add_solver(solver);
   builder_.add_disabledSlots(disabledSlots);
   builder_.add_poseSlots(poseSlots);
   builder_.add_weightEnd(weightEnd);
@@ -7896,6 +6510,7 @@ inline ::flatbuffers::Offset<PoseInterpolator> CreatePoseInterpolator(
   builder_.add_parentSlot(parentSlot);
   builder_.add_driverSlot(driverSlot);
   builder_.add_path(path);
+  builder_.add_solve(solve);
   builder_.add_enableTranslation(enableTranslation);
   builder_.add_allowNegativeWeights(allowNegativeWeights);
   return builder_.Finish();
@@ -7917,17 +6532,14 @@ inline ::flatbuffers::Offset<PoseInterpolator> CreatePoseInterpolatorDirect(
     int32_t weightEnd = 0,
     const std::vector<int32_t> *poseSlots = nullptr,
     const std::vector<int32_t> *disabledSlots = nullptr,
-    ::flatbuffers::Offset<rigExec::fb::Rbf> solver = 0,
     bool enableTranslation = false,
     const std::vector<::flatbuffers::Offset<rigExec::fb::Input>> *valueInputs = nullptr,
-    ::flatbuffers::Offset<rigExec::fb::RbfMethod> method = 0,
     const std::vector<int32_t> *extraDriverSlots = nullptr,
     const std::vector<int32_t> *extraParentSlots = nullptr,
-    ::flatbuffers::Offset<rigExec::fb::MlNetwork> network = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> mask = 0,
-    ::flatbuffers::Offset<rigExec::fb::AnimatedMaps> maps = 0,
     const std::vector<int32_t> *primvarSlots = nullptr,
-    const std::vector<int32_t> *primvarSources = nullptr) {
+    const std::vector<int32_t> *primvarSources = nullptr,
+    uint8_t solve = 0) {
   auto poseSlots__ = poseSlots ? _fbb.CreateVector<int32_t>(*poseSlots) : 0;
   auto disabledSlots__ = disabledSlots ? _fbb.CreateVector<int32_t>(*disabledSlots) : 0;
   auto valueInputs__ = valueInputs ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Input>>(*valueInputs) : 0;
@@ -7946,17 +6558,14 @@ inline ::flatbuffers::Offset<PoseInterpolator> CreatePoseInterpolatorDirect(
       weightEnd,
       poseSlots__,
       disabledSlots__,
-      solver,
       enableTranslation,
       valueInputs__,
-      method,
       extraDriverSlots__,
       extraParentSlots__,
-      network,
       mask,
-      maps,
       primvarSlots__,
-      primvarSources__);
+      primvarSources__,
+      solve);
 }
 
 ::flatbuffers::Offset<PoseInterpolator> CreatePoseInterpolator(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWirePoseInterpolator *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -8373,173 +6982,6 @@ inline ::flatbuffers::Offset<Skeleton2d> CreateSkeleton2dDirect(
 
 ::flatbuffers::Offset<Skeleton2d> CreateSkeleton2d(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSkeleton2d *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
-struct RigExecWireSplineIkRest : public ::flatbuffers::NativeTable {
-  typedef SplineIkRest TableType;
-  ::rigExec::RigExecWireLandmarks cvs{};
-  ::rigExec::RigExecWireFrame rootControl{};
-  ::rigExec::RigExecWireFrame midControl{};
-  ::rigExec::RigExecWireFrame endControl{};
-  std::vector<::rigExec::RigExecWireFrame> joints{};
-  std::vector<double> segmentLengths{};
-  double restArcLength{};
-  std::vector<double> volumeWeights{};
-};
-
-struct SplineIkRest FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef RigExecWireSplineIkRest NativeTableType;
-  typedef SplineIkRestBuilder Builder;
-  struct Traits;
-  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
-    return SplineIkRestTypeTable();
-  }
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_CVS = 4,
-    VT_ROOTCONTROL = 6,
-    VT_MIDCONTROL = 8,
-    VT_ENDCONTROL = 10,
-    VT_JOINTS = 12,
-    VT_SEGMENTLENGTHS = 14,
-    VT_RESTARCLENGTH = 16,
-    VT_VOLUMEWEIGHTS = 18
-  };
-  const rigExec::fb::Landmarks *cvs() const {
-    return GetStruct<const rigExec::fb::Landmarks *>(VT_CVS);
-  }
-  const rigExec::fb::Frame *rootControl() const {
-    return GetStruct<const rigExec::fb::Frame *>(VT_ROOTCONTROL);
-  }
-  const rigExec::fb::Frame *midControl() const {
-    return GetStruct<const rigExec::fb::Frame *>(VT_MIDCONTROL);
-  }
-  const rigExec::fb::Frame *endControl() const {
-    return GetStruct<const rigExec::fb::Frame *>(VT_ENDCONTROL);
-  }
-  const ::flatbuffers::Vector<const rigExec::fb::Frame *> *joints() const {
-    return GetPointer<const ::flatbuffers::Vector<const rigExec::fb::Frame *> *>(VT_JOINTS);
-  }
-  const ::flatbuffers::Vector<double> *segmentLengths() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_SEGMENTLENGTHS);
-  }
-  const rigExec::fb::F64 *restArcLength() const {
-    return GetStruct<const rigExec::fb::F64 *>(VT_RESTARCLENGTH);
-  }
-  const ::flatbuffers::Vector<double> *volumeWeights() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_VOLUMEWEIGHTS);
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyField<rigExec::fb::Landmarks>(verifier, VT_CVS, 8) &&
-           VerifyField<rigExec::fb::Frame>(verifier, VT_ROOTCONTROL, 8) &&
-           VerifyField<rigExec::fb::Frame>(verifier, VT_MIDCONTROL, 8) &&
-           VerifyField<rigExec::fb::Frame>(verifier, VT_ENDCONTROL, 8) &&
-           VerifyOffset(verifier, VT_JOINTS) &&
-           verifier.VerifyVector(joints()) &&
-           VerifyOffset(verifier, VT_SEGMENTLENGTHS) &&
-           verifier.VerifyVector(segmentLengths()) &&
-           VerifyField<rigExec::fb::F64>(verifier, VT_RESTARCLENGTH, 8) &&
-           VerifyOffset(verifier, VT_VOLUMEWEIGHTS) &&
-           verifier.VerifyVector(volumeWeights()) &&
-           verifier.EndTable();
-  }
-  RigExecWireSplineIkRest *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(RigExecWireSplineIkRest *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<SplineIkRest> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSplineIkRest* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct SplineIkRestBuilder {
-  typedef SplineIkRest Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_cvs(const rigExec::fb::Landmarks *cvs) {
-    fbb_.AddStruct(SplineIkRest::VT_CVS, cvs);
-  }
-  void add_rootControl(const rigExec::fb::Frame *rootControl) {
-    fbb_.AddStruct(SplineIkRest::VT_ROOTCONTROL, rootControl);
-  }
-  void add_midControl(const rigExec::fb::Frame *midControl) {
-    fbb_.AddStruct(SplineIkRest::VT_MIDCONTROL, midControl);
-  }
-  void add_endControl(const rigExec::fb::Frame *endControl) {
-    fbb_.AddStruct(SplineIkRest::VT_ENDCONTROL, endControl);
-  }
-  void add_joints(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Frame *>> joints) {
-    fbb_.AddOffset(SplineIkRest::VT_JOINTS, joints);
-  }
-  void add_segmentLengths(::flatbuffers::Offset<::flatbuffers::Vector<double>> segmentLengths) {
-    fbb_.AddOffset(SplineIkRest::VT_SEGMENTLENGTHS, segmentLengths);
-  }
-  void add_restArcLength(const rigExec::fb::F64 *restArcLength) {
-    fbb_.AddStruct(SplineIkRest::VT_RESTARCLENGTH, restArcLength);
-  }
-  void add_volumeWeights(::flatbuffers::Offset<::flatbuffers::Vector<double>> volumeWeights) {
-    fbb_.AddOffset(SplineIkRest::VT_VOLUMEWEIGHTS, volumeWeights);
-  }
-  explicit SplineIkRestBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<SplineIkRest> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<SplineIkRest>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<SplineIkRest> CreateSplineIkRest(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    const rigExec::fb::Landmarks *cvs = nullptr,
-    const rigExec::fb::Frame *rootControl = nullptr,
-    const rigExec::fb::Frame *midControl = nullptr,
-    const rigExec::fb::Frame *endControl = nullptr,
-    ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Frame *>> joints = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> segmentLengths = 0,
-    const rigExec::fb::F64 *restArcLength = nullptr,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> volumeWeights = 0) {
-  SplineIkRestBuilder builder_(_fbb);
-  builder_.add_volumeWeights(volumeWeights);
-  builder_.add_restArcLength(restArcLength);
-  builder_.add_segmentLengths(segmentLengths);
-  builder_.add_joints(joints);
-  builder_.add_endControl(endControl);
-  builder_.add_midControl(midControl);
-  builder_.add_rootControl(rootControl);
-  builder_.add_cvs(cvs);
-  return builder_.Finish();
-}
-
-struct SplineIkRest::Traits {
-  using type = SplineIkRest;
-  static auto constexpr Create = CreateSplineIkRest;
-};
-
-inline ::flatbuffers::Offset<SplineIkRest> CreateSplineIkRestDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    const rigExec::fb::Landmarks *cvs = nullptr,
-    const rigExec::fb::Frame *rootControl = nullptr,
-    const rigExec::fb::Frame *midControl = nullptr,
-    const rigExec::fb::Frame *endControl = nullptr,
-    const std::vector<rigExec::fb::Frame> *joints = nullptr,
-    const std::vector<double> *segmentLengths = nullptr,
-    const rigExec::fb::F64 *restArcLength = nullptr,
-    const std::vector<double> *volumeWeights = nullptr) {
-  auto joints__ = joints ? _fbb.CreateVectorOfStructs<rigExec::fb::Frame>(*joints) : 0;
-  auto segmentLengths__ = segmentLengths ? _fbb.CreateVector<double>(*segmentLengths) : 0;
-  auto volumeWeights__ = volumeWeights ? _fbb.CreateVector<double>(*volumeWeights) : 0;
-  return rigExec::fb::CreateSplineIkRest(
-      _fbb,
-      cvs,
-      rootControl,
-      midControl,
-      endControl,
-      joints__,
-      segmentLengths__,
-      restArcLength,
-      volumeWeights__);
-}
-
-::flatbuffers::Offset<SplineIkRest> CreateSplineIkRest(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSplineIkRest *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
 struct RigExecWireSolverRelationshipRequirement : public ::flatbuffers::NativeTable {
   typedef SolverRelationshipRequirement TableType;
   std::string port{};
@@ -8724,38 +7166,29 @@ struct RigExecWireSolver : public ::flatbuffers::NativeTable {
   std::vector<::rigExec::RigExecWireLandmarks> jointRests{};
   bool restsVary = false;
   std::vector<int32_t> restOverrides{};
-  std::vector<double> splineRestWeights{};
-  uint8_t splineRestMode = 0;
   bool degenerate = false;
   std::vector<int32_t> controls{};
   bool parentRelative = false;
-  std::vector<::rigExec::RigExecWireLandmarks> controlRests{};
   int32_t start = -1;
-  ::rigExec::RigExecWireLandmarks startRest{};
   uint32_t startRead = 0;
   int32_t root = -1;
   int32_t mid = -1;
   int32_t end = -1;
   int32_t pole = -1;
   std::vector<::rigExec::RigExecWireLandmarks> ikRests{};
-  ::rigExec::RigExecWireTwoBoneIkParams ikParams{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> bend{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> upperOffset{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> lowerOffset{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> stretch{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> softness{};
-  double upperLengthBase{};
-  double lowerLengthBase{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> ikSpace{};
   int32_t spaceSlot = -1;
-  ::rigExec::RigExecWireLandmarks spaceRest{};
   uint32_t spaceRead = 0;
   int32_t inA = -1;
   int32_t inB = -1;
   std::unique_ptr<rigExec::fb::RigExecWireInput> blendWeight{};
   uint8_t scaleMode = 0;
   bool blendRotationRejected = false;
-  std::unique_ptr<rigExec::fb::RigExecWireSplineIkRest> splineRest{};
   ::rigExec::RigExecWireSplineIkParams splineParams{};
   std::vector<::rigExec::RigExecWireLandmarks> splineJointRests{};
   uint64_t splineCount = 0;
@@ -8765,12 +7198,8 @@ struct RigExecWireSolver : public ::flatbuffers::NativeTable {
   std::unique_ptr<rigExec::fb::RigExecWireInput> twist{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> minLengthRatio{};
   bool splineParamsVary = false;
-  ::rigExec::RigExecWireLandmarks twistStartRest{};
-  ::rigExec::RigExecWireLandmarks twistEndRest{};
-  std::vector<double> twistWeights{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> twistTurns{};
   uint32_t ribbonPointsPath = 0;
-  std::vector<::rigExec::RigExecWireVec3f> ribbonRestPoints{};
   std::vector<::rigExec::RigExecWireVec3f> ribbonConstantPoints{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> ribbonSampleCount{};
   std::vector<::rigExec::RigExecWireIntPair> outputs{};
@@ -8796,13 +7225,16 @@ struct RigExecWireSolver : public ::flatbuffers::NativeTable {
   std::vector<uint32_t> jointGroupMembers{};
   std::vector<rigExec::fb::RigExecWireInput> jointGroupSelectors{};
   std::vector<int32_t> jointGroupParents{};
+  int32_t ribbonPointsRead = -1;
   RigExecWireSolver() = default;
   RigExecWireSolver(const RigExecWireSolver &o);
   RigExecWireSolver(RigExecWireSolver&&) FLATBUFFERS_NOEXCEPT = default;
   RigExecWireSolver &operator=(RigExecWireSolver o) FLATBUFFERS_NOEXCEPT;
 };
 
-/// One solver's epoch description. *_read fields are fin versions.
+/// One solver's epoch description. *_read fields are fin versions. Its op
+/// nodes read their rests through lookups and keep their parameters in
+/// their payloads.
 struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef RigExecWireSolver NativeTableType;
   typedef SolverBuilder Builder;
@@ -8821,78 +7253,66 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_JOINTRESTS = 18,
     VT_RESTSVARY = 20,
     VT_RESTOVERRIDES = 22,
-    VT_SPLINERESTWEIGHTS = 24,
-    VT_SPLINERESTMODE = 26,
-    VT_DEGENERATE = 28,
-    VT_CONTROLS = 30,
-    VT_PARENTRELATIVE = 32,
-    VT_CONTROLRESTS = 34,
-    VT_START = 36,
-    VT_STARTREST = 38,
-    VT_STARTREAD = 40,
-    VT_ROOT = 42,
-    VT_MID = 44,
-    VT_END = 46,
-    VT_POLE = 48,
-    VT_IKRESTS = 50,
-    VT_IKPARAMS = 52,
-    VT_BEND = 54,
-    VT_UPPEROFFSET = 56,
-    VT_LOWEROFFSET = 58,
-    VT_STRETCH = 60,
-    VT_SOFTNESS = 62,
-    VT_UPPERLENGTHBASE = 64,
-    VT_LOWERLENGTHBASE = 66,
-    VT_IKSPACE = 68,
-    VT_SPACESLOT = 70,
-    VT_SPACEREST = 72,
-    VT_SPACEREAD = 74,
-    VT_INA = 76,
-    VT_INB = 78,
-    VT_BLENDWEIGHT = 80,
-    VT_SCALEMODE = 82,
-    VT_BLENDROTATIONREJECTED = 84,
-    VT_SPLINEREST = 86,
-    VT_SPLINEPARAMS = 88,
-    VT_SPLINEJOINTRESTS = 90,
-    VT_SPLINECOUNT = 92,
-    VT_PRESERVEVOLUME = 94,
-    VT_MIDFOLLOWWEIGHT = 96,
-    VT_ROLL = 98,
-    VT_TWIST = 100,
-    VT_MINLENGTHRATIO = 102,
-    VT_SPLINEPARAMSVARY = 104,
-    VT_TWISTSTARTREST = 106,
-    VT_TWISTENDREST = 108,
-    VT_TWISTWEIGHTS = 110,
-    VT_TWISTTURNS = 112,
-    VT_RIBBONPOINTSPATH = 114,
-    VT_RIBBONRESTPOINTS = 116,
-    VT_RIBBONCONSTANTPOINTS = 118,
-    VT_RIBBONSAMPLECOUNT = 120,
-    VT_OUTPUTS = 122,
-    VT_OUTPOSITION = 124,
-    VT_CONTROLREADS = 126,
-    VT_ROOTREAD = 128,
-    VT_MIDREAD = 130,
-    VT_ENDREAD = 132,
-    VT_POLEREAD = 134,
-    VT_RELATIONSHIPREQUIREMENTS = 136,
-    VT_SOLVEDESCRIPTORKEY = 138,
-    VT_SCALESEGMENTS = 140,
-    VT_SOFTDISTANCEPOLICY = 142,
-    VT_IKSCALESEGMENTS = 144,
-    VT_SCALECALIBRATION = 146,
-    VT_PIN = 148,
-    VT_UPPERSCALE = 150,
-    VT_LOWERSCALE = 152,
-    VT_SOFTDISTANCE = 154,
-    VT_LIMBTWIST = 156,
-    VT_SKELETON2D = 158,
-    VT_JOINTGROUPS = 160,
-    VT_JOINTGROUPMEMBERS = 162,
-    VT_JOINTGROUPSELECTORS = 164,
-    VT_JOINTGROUPPARENTS = 166
+    VT_DEGENERATE = 24,
+    VT_CONTROLS = 26,
+    VT_PARENTRELATIVE = 28,
+    VT_START = 30,
+    VT_STARTREAD = 32,
+    VT_ROOT = 34,
+    VT_MID = 36,
+    VT_END = 38,
+    VT_POLE = 40,
+    VT_IKRESTS = 42,
+    VT_BEND = 44,
+    VT_UPPEROFFSET = 46,
+    VT_LOWEROFFSET = 48,
+    VT_STRETCH = 50,
+    VT_SOFTNESS = 52,
+    VT_IKSPACE = 54,
+    VT_SPACESLOT = 56,
+    VT_SPACEREAD = 58,
+    VT_INA = 60,
+    VT_INB = 62,
+    VT_BLENDWEIGHT = 64,
+    VT_SCALEMODE = 66,
+    VT_BLENDROTATIONREJECTED = 68,
+    VT_SPLINEPARAMS = 70,
+    VT_SPLINEJOINTRESTS = 72,
+    VT_SPLINECOUNT = 74,
+    VT_PRESERVEVOLUME = 76,
+    VT_MIDFOLLOWWEIGHT = 78,
+    VT_ROLL = 80,
+    VT_TWIST = 82,
+    VT_MINLENGTHRATIO = 84,
+    VT_SPLINEPARAMSVARY = 86,
+    VT_TWISTTURNS = 88,
+    VT_RIBBONPOINTSPATH = 90,
+    VT_RIBBONCONSTANTPOINTS = 92,
+    VT_RIBBONSAMPLECOUNT = 94,
+    VT_OUTPUTS = 96,
+    VT_OUTPOSITION = 98,
+    VT_CONTROLREADS = 100,
+    VT_ROOTREAD = 102,
+    VT_MIDREAD = 104,
+    VT_ENDREAD = 106,
+    VT_POLEREAD = 108,
+    VT_RELATIONSHIPREQUIREMENTS = 110,
+    VT_SOLVEDESCRIPTORKEY = 112,
+    VT_SCALESEGMENTS = 114,
+    VT_SOFTDISTANCEPOLICY = 116,
+    VT_IKSCALESEGMENTS = 118,
+    VT_SCALECALIBRATION = 120,
+    VT_PIN = 122,
+    VT_UPPERSCALE = 124,
+    VT_LOWERSCALE = 126,
+    VT_SOFTDISTANCE = 128,
+    VT_LIMBTWIST = 130,
+    VT_SKELETON2D = 132,
+    VT_JOINTGROUPS = 134,
+    VT_JOINTGROUPMEMBERS = 136,
+    VT_JOINTGROUPSELECTORS = 138,
+    VT_JOINTGROUPPARENTS = 140,
+    VT_RIBBONPOINTSREAD = 142
   };
   uint32_t path() const {
     return GetField<uint32_t>(VT_PATH, 0);
@@ -8927,13 +7347,6 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<int32_t> *restOverrides() const {
     return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_RESTOVERRIDES);
   }
-  const ::flatbuffers::Vector<double> *splineRestWeights() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_SPLINERESTWEIGHTS);
-  }
-  /// SplineIkRestLength.
-  uint8_t splineRestMode() const {
-    return GetField<uint8_t>(VT_SPLINERESTMODE, 0);
-  }
   bool degenerate() const {
     return GetField<uint8_t>(VT_DEGENERATE, 0) != 0;
   }
@@ -8943,16 +7356,10 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool parentRelative() const {
     return GetField<uint8_t>(VT_PARENTRELATIVE, 0) != 0;
   }
-  const ::flatbuffers::Vector<const rigExec::fb::Landmarks *> *controlRests() const {
-    return GetPointer<const ::flatbuffers::Vector<const rigExec::fb::Landmarks *> *>(VT_CONTROLRESTS);
-  }
   /// rigExec:startFrame provider slot (-1: absolute), its rest landmarks
   /// and the bound fin version (FkChain, Skeleton2d).
   int32_t start() const {
     return GetField<int32_t>(VT_START, -1);
-  }
-  const rigExec::fb::Landmarks *startRest() const {
-    return GetStruct<const rigExec::fb::Landmarks *>(VT_STARTREST);
   }
   uint32_t startRead() const {
     return GetField<uint32_t>(VT_STARTREAD, 0);
@@ -8973,9 +7380,6 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<const rigExec::fb::Landmarks *> *ikRests() const {
     return GetPointer<const ::flatbuffers::Vector<const rigExec::fb::Landmarks *> *>(VT_IKRESTS);
   }
-  const rigExec::fb::TwoBoneIkParams *ikParams() const {
-    return GetStruct<const rigExec::fb::TwoBoneIkParams *>(VT_IKPARAMS);
-  }
   const rigExec::fb::Input *bend() const {
     return GetPointer<const rigExec::fb::Input *>(VT_BEND);
   }
@@ -8991,12 +7395,6 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const rigExec::fb::Input *softness() const {
     return GetPointer<const rigExec::fb::Input *>(VT_SOFTNESS);
   }
-  const rigExec::fb::F64 *upperLengthBase() const {
-    return GetStruct<const rigExec::fb::F64 *>(VT_UPPERLENGTHBASE);
-  }
-  const rigExec::fb::F64 *lowerLengthBase() const {
-    return GetStruct<const rigExec::fb::F64 *>(VT_LOWERLENGTHBASE);
-  }
   /// rigExec:spaceMatrix: the explicit factor of the space a TwoBoneIk
   /// measures its chain in.
   const rigExec::fb::Input *ikSpace() const {
@@ -9007,9 +7405,6 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   /// version.
   int32_t spaceSlot() const {
     return GetField<int32_t>(VT_SPACESLOT, -1);
-  }
-  const rigExec::fb::Landmarks *spaceRest() const {
-    return GetStruct<const rigExec::fb::Landmarks *>(VT_SPACEREST);
   }
   uint32_t spaceRead() const {
     return GetField<uint32_t>(VT_SPACEREAD, 0);
@@ -9029,9 +7424,6 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   bool blendRotationRejected() const {
     return GetField<uint8_t>(VT_BLENDROTATIONREJECTED, 0) != 0;
-  }
-  const rigExec::fb::SplineIkRest *splineRest() const {
-    return GetPointer<const rigExec::fb::SplineIkRest *>(VT_SPLINEREST);
   }
   const rigExec::fb::SplineIkParams *splineParams() const {
     return GetStruct<const rigExec::fb::SplineIkParams *>(VT_SPLINEPARAMS);
@@ -9060,23 +7452,11 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool splineParamsVary() const {
     return GetField<uint8_t>(VT_SPLINEPARAMSVARY, 0) != 0;
   }
-  const rigExec::fb::Landmarks *twistStartRest() const {
-    return GetStruct<const rigExec::fb::Landmarks *>(VT_TWISTSTARTREST);
-  }
-  const rigExec::fb::Landmarks *twistEndRest() const {
-    return GetStruct<const rigExec::fb::Landmarks *>(VT_TWISTENDREST);
-  }
-  const ::flatbuffers::Vector<double> *twistWeights() const {
-    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_TWISTWEIGHTS);
-  }
   const rigExec::fb::Input *twistTurns() const {
     return GetPointer<const rigExec::fb::Input *>(VT_TWISTTURNS);
   }
   uint32_t ribbonPointsPath() const {
     return GetField<uint32_t>(VT_RIBBONPOINTSPATH, 0);
-  }
-  const ::flatbuffers::Vector<const rigExec::fb::Vec3f *> *ribbonRestPoints() const {
-    return GetPointer<const ::flatbuffers::Vector<const rigExec::fb::Vec3f *> *>(VT_RIBBONRESTPOINTS);
   }
   /// The driver points at bake_time.
   const ::flatbuffers::Vector<const rigExec::fb::Vec3f *> *ribbonConstantPoints() const {
@@ -9163,6 +7543,11 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<int32_t> *jointGroupParents() const {
     return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_JOINTGROUPPARENTS);
   }
+  /// A ribbon whose driver curve a point chain moves: the Points
+  /// cross_domain_reads row its driver points resolve through, else -1.
+  int32_t ribbonPointsRead() const {
+    return GetField<int32_t>(VT_RIBBONPOINTSREAD, -1);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -9182,17 +7567,11 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint8_t>(verifier, VT_RESTSVARY, 1) &&
            VerifyOffset(verifier, VT_RESTOVERRIDES) &&
            verifier.VerifyVector(restOverrides()) &&
-           VerifyOffset(verifier, VT_SPLINERESTWEIGHTS) &&
-           verifier.VerifyVector(splineRestWeights()) &&
-           VerifyField<uint8_t>(verifier, VT_SPLINERESTMODE, 1) &&
            VerifyField<uint8_t>(verifier, VT_DEGENERATE, 1) &&
            VerifyOffset(verifier, VT_CONTROLS) &&
            verifier.VerifyVector(controls()) &&
            VerifyField<uint8_t>(verifier, VT_PARENTRELATIVE, 1) &&
-           VerifyOffset(verifier, VT_CONTROLRESTS) &&
-           verifier.VerifyVector(controlRests()) &&
            VerifyField<int32_t>(verifier, VT_START, 4) &&
-           VerifyField<rigExec::fb::Landmarks>(verifier, VT_STARTREST, 8) &&
            VerifyField<uint32_t>(verifier, VT_STARTREAD, 4) &&
            VerifyField<int32_t>(verifier, VT_ROOT, 4) &&
            VerifyField<int32_t>(verifier, VT_MID, 4) &&
@@ -9200,7 +7579,6 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<int32_t>(verifier, VT_POLE, 4) &&
            VerifyOffset(verifier, VT_IKRESTS) &&
            verifier.VerifyVector(ikRests()) &&
-           VerifyField<rigExec::fb::TwoBoneIkParams>(verifier, VT_IKPARAMS, 8) &&
            VerifyOffsetRequired(verifier, VT_BEND) &&
            verifier.VerifyTable(bend()) &&
            VerifyOffsetRequired(verifier, VT_UPPEROFFSET) &&
@@ -9211,12 +7589,9 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyTable(stretch()) &&
            VerifyOffsetRequired(verifier, VT_SOFTNESS) &&
            verifier.VerifyTable(softness()) &&
-           VerifyField<rigExec::fb::F64>(verifier, VT_UPPERLENGTHBASE, 8) &&
-           VerifyField<rigExec::fb::F64>(verifier, VT_LOWERLENGTHBASE, 8) &&
            VerifyOffsetRequired(verifier, VT_IKSPACE) &&
            verifier.VerifyTable(ikSpace()) &&
            VerifyField<int32_t>(verifier, VT_SPACESLOT, 4) &&
-           VerifyField<rigExec::fb::Landmarks>(verifier, VT_SPACEREST, 8) &&
            VerifyField<uint32_t>(verifier, VT_SPACEREAD, 4) &&
            VerifyField<int32_t>(verifier, VT_INA, 4) &&
            VerifyField<int32_t>(verifier, VT_INB, 4) &&
@@ -9224,8 +7599,6 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyTable(blendWeight()) &&
            VerifyField<uint8_t>(verifier, VT_SCALEMODE, 1) &&
            VerifyField<uint8_t>(verifier, VT_BLENDROTATIONREJECTED, 1) &&
-           VerifyOffsetRequired(verifier, VT_SPLINEREST) &&
-           verifier.VerifyTable(splineRest()) &&
            VerifyField<rigExec::fb::SplineIkParams>(verifier, VT_SPLINEPARAMS, 8) &&
            VerifyOffset(verifier, VT_SPLINEJOINTRESTS) &&
            verifier.VerifyVector(splineJointRests()) &&
@@ -9241,15 +7614,9 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffsetRequired(verifier, VT_MINLENGTHRATIO) &&
            verifier.VerifyTable(minLengthRatio()) &&
            VerifyField<uint8_t>(verifier, VT_SPLINEPARAMSVARY, 1) &&
-           VerifyField<rigExec::fb::Landmarks>(verifier, VT_TWISTSTARTREST, 8) &&
-           VerifyField<rigExec::fb::Landmarks>(verifier, VT_TWISTENDREST, 8) &&
-           VerifyOffset(verifier, VT_TWISTWEIGHTS) &&
-           verifier.VerifyVector(twistWeights()) &&
            VerifyOffsetRequired(verifier, VT_TWISTTURNS) &&
            verifier.VerifyTable(twistTurns()) &&
            VerifyField<uint32_t>(verifier, VT_RIBBONPOINTSPATH, 4) &&
-           VerifyOffset(verifier, VT_RIBBONRESTPOINTS) &&
-           verifier.VerifyVector(ribbonRestPoints()) &&
            VerifyOffset(verifier, VT_RIBBONCONSTANTPOINTS) &&
            verifier.VerifyVector(ribbonConstantPoints()) &&
            VerifyOffsetRequired(verifier, VT_RIBBONSAMPLECOUNT) &&
@@ -9295,6 +7662,7 @@ struct Solver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyVectorOfTables(jointGroupSelectors()) &&
            VerifyOffset(verifier, VT_JOINTGROUPPARENTS) &&
            verifier.VerifyVector(jointGroupParents()) &&
+           VerifyField<int32_t>(verifier, VT_RIBBONPOINTSREAD, 4) &&
            verifier.EndTable();
   }
   RigExecWireSolver *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -9336,12 +7704,6 @@ struct SolverBuilder {
   void add_restOverrides(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> restOverrides) {
     fbb_.AddOffset(Solver::VT_RESTOVERRIDES, restOverrides);
   }
-  void add_splineRestWeights(::flatbuffers::Offset<::flatbuffers::Vector<double>> splineRestWeights) {
-    fbb_.AddOffset(Solver::VT_SPLINERESTWEIGHTS, splineRestWeights);
-  }
-  void add_splineRestMode(uint8_t splineRestMode) {
-    fbb_.AddElement<uint8_t>(Solver::VT_SPLINERESTMODE, splineRestMode, 0);
-  }
   void add_degenerate(bool degenerate) {
     fbb_.AddElement<uint8_t>(Solver::VT_DEGENERATE, static_cast<uint8_t>(degenerate), 0);
   }
@@ -9351,14 +7713,8 @@ struct SolverBuilder {
   void add_parentRelative(bool parentRelative) {
     fbb_.AddElement<uint8_t>(Solver::VT_PARENTRELATIVE, static_cast<uint8_t>(parentRelative), 0);
   }
-  void add_controlRests(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Landmarks *>> controlRests) {
-    fbb_.AddOffset(Solver::VT_CONTROLRESTS, controlRests);
-  }
   void add_start(int32_t start) {
     fbb_.AddElement<int32_t>(Solver::VT_START, start, -1);
-  }
-  void add_startRest(const rigExec::fb::Landmarks *startRest) {
-    fbb_.AddStruct(Solver::VT_STARTREST, startRest);
   }
   void add_startRead(uint32_t startRead) {
     fbb_.AddElement<uint32_t>(Solver::VT_STARTREAD, startRead, 0);
@@ -9378,9 +7734,6 @@ struct SolverBuilder {
   void add_ikRests(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Landmarks *>> ikRests) {
     fbb_.AddOffset(Solver::VT_IKRESTS, ikRests);
   }
-  void add_ikParams(const rigExec::fb::TwoBoneIkParams *ikParams) {
-    fbb_.AddStruct(Solver::VT_IKPARAMS, ikParams);
-  }
   void add_bend(::flatbuffers::Offset<rigExec::fb::Input> bend) {
     fbb_.AddOffset(Solver::VT_BEND, bend);
   }
@@ -9396,20 +7749,11 @@ struct SolverBuilder {
   void add_softness(::flatbuffers::Offset<rigExec::fb::Input> softness) {
     fbb_.AddOffset(Solver::VT_SOFTNESS, softness);
   }
-  void add_upperLengthBase(const rigExec::fb::F64 *upperLengthBase) {
-    fbb_.AddStruct(Solver::VT_UPPERLENGTHBASE, upperLengthBase);
-  }
-  void add_lowerLengthBase(const rigExec::fb::F64 *lowerLengthBase) {
-    fbb_.AddStruct(Solver::VT_LOWERLENGTHBASE, lowerLengthBase);
-  }
   void add_ikSpace(::flatbuffers::Offset<rigExec::fb::Input> ikSpace) {
     fbb_.AddOffset(Solver::VT_IKSPACE, ikSpace);
   }
   void add_spaceSlot(int32_t spaceSlot) {
     fbb_.AddElement<int32_t>(Solver::VT_SPACESLOT, spaceSlot, -1);
-  }
-  void add_spaceRest(const rigExec::fb::Landmarks *spaceRest) {
-    fbb_.AddStruct(Solver::VT_SPACEREST, spaceRest);
   }
   void add_spaceRead(uint32_t spaceRead) {
     fbb_.AddElement<uint32_t>(Solver::VT_SPACEREAD, spaceRead, 0);
@@ -9428,9 +7772,6 @@ struct SolverBuilder {
   }
   void add_blendRotationRejected(bool blendRotationRejected) {
     fbb_.AddElement<uint8_t>(Solver::VT_BLENDROTATIONREJECTED, static_cast<uint8_t>(blendRotationRejected), 0);
-  }
-  void add_splineRest(::flatbuffers::Offset<rigExec::fb::SplineIkRest> splineRest) {
-    fbb_.AddOffset(Solver::VT_SPLINEREST, splineRest);
   }
   void add_splineParams(const rigExec::fb::SplineIkParams *splineParams) {
     fbb_.AddStruct(Solver::VT_SPLINEPARAMS, splineParams);
@@ -9459,23 +7800,11 @@ struct SolverBuilder {
   void add_splineParamsVary(bool splineParamsVary) {
     fbb_.AddElement<uint8_t>(Solver::VT_SPLINEPARAMSVARY, static_cast<uint8_t>(splineParamsVary), 0);
   }
-  void add_twistStartRest(const rigExec::fb::Landmarks *twistStartRest) {
-    fbb_.AddStruct(Solver::VT_TWISTSTARTREST, twistStartRest);
-  }
-  void add_twistEndRest(const rigExec::fb::Landmarks *twistEndRest) {
-    fbb_.AddStruct(Solver::VT_TWISTENDREST, twistEndRest);
-  }
-  void add_twistWeights(::flatbuffers::Offset<::flatbuffers::Vector<double>> twistWeights) {
-    fbb_.AddOffset(Solver::VT_TWISTWEIGHTS, twistWeights);
-  }
   void add_twistTurns(::flatbuffers::Offset<rigExec::fb::Input> twistTurns) {
     fbb_.AddOffset(Solver::VT_TWISTTURNS, twistTurns);
   }
   void add_ribbonPointsPath(uint32_t ribbonPointsPath) {
     fbb_.AddElement<uint32_t>(Solver::VT_RIBBONPOINTSPATH, ribbonPointsPath, 0);
-  }
-  void add_ribbonRestPoints(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Vec3f *>> ribbonRestPoints) {
-    fbb_.AddOffset(Solver::VT_RIBBONRESTPOINTS, ribbonRestPoints);
   }
   void add_ribbonConstantPoints(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Vec3f *>> ribbonConstantPoints) {
     fbb_.AddOffset(Solver::VT_RIBBONCONSTANTPOINTS, ribbonConstantPoints);
@@ -9552,6 +7881,9 @@ struct SolverBuilder {
   void add_jointGroupParents(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> jointGroupParents) {
     fbb_.AddOffset(Solver::VT_JOINTGROUPPARENTS, jointGroupParents);
   }
+  void add_ribbonPointsRead(int32_t ribbonPointsRead) {
+    fbb_.AddElement<int32_t>(Solver::VT_RIBBONPOINTSREAD, ribbonPointsRead, -1);
+  }
   explicit SolverBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -9566,7 +7898,6 @@ struct SolverBuilder {
     fbb_.Required(o, Solver::VT_SOFTNESS);
     fbb_.Required(o, Solver::VT_IKSPACE);
     fbb_.Required(o, Solver::VT_BLENDWEIGHT);
-    fbb_.Required(o, Solver::VT_SPLINEREST);
     fbb_.Required(o, Solver::VT_PRESERVEVOLUME);
     fbb_.Required(o, Solver::VT_MIDFOLLOWWEIGHT);
     fbb_.Required(o, Solver::VT_ROLL);
@@ -9590,38 +7921,29 @@ inline ::flatbuffers::Offset<Solver> CreateSolver(
     ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Landmarks *>> jointRests = 0,
     bool restsVary = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> restOverrides = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> splineRestWeights = 0,
-    uint8_t splineRestMode = 0,
     bool degenerate = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> controls = 0,
     bool parentRelative = false,
-    ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Landmarks *>> controlRests = 0,
     int32_t start = -1,
-    const rigExec::fb::Landmarks *startRest = nullptr,
     uint32_t startRead = 0,
     int32_t root = -1,
     int32_t mid = -1,
     int32_t end = -1,
     int32_t pole = -1,
     ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Landmarks *>> ikRests = 0,
-    const rigExec::fb::TwoBoneIkParams *ikParams = nullptr,
     ::flatbuffers::Offset<rigExec::fb::Input> bend = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> upperOffset = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> lowerOffset = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> stretch = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> softness = 0,
-    const rigExec::fb::F64 *upperLengthBase = nullptr,
-    const rigExec::fb::F64 *lowerLengthBase = nullptr,
     ::flatbuffers::Offset<rigExec::fb::Input> ikSpace = 0,
     int32_t spaceSlot = -1,
-    const rigExec::fb::Landmarks *spaceRest = nullptr,
     uint32_t spaceRead = 0,
     int32_t inA = -1,
     int32_t inB = -1,
     ::flatbuffers::Offset<rigExec::fb::Input> blendWeight = 0,
     uint8_t scaleMode = 0,
     bool blendRotationRejected = false,
-    ::flatbuffers::Offset<rigExec::fb::SplineIkRest> splineRest = 0,
     const rigExec::fb::SplineIkParams *splineParams = nullptr,
     ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Landmarks *>> splineJointRests = 0,
     uint64_t splineCount = 0,
@@ -9631,12 +7953,8 @@ inline ::flatbuffers::Offset<Solver> CreateSolver(
     ::flatbuffers::Offset<rigExec::fb::Input> twist = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> minLengthRatio = 0,
     bool splineParamsVary = false,
-    const rigExec::fb::Landmarks *twistStartRest = nullptr,
-    const rigExec::fb::Landmarks *twistEndRest = nullptr,
-    ::flatbuffers::Offset<::flatbuffers::Vector<double>> twistWeights = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> twistTurns = 0,
     uint32_t ribbonPointsPath = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Vec3f *>> ribbonRestPoints = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Vec3f *>> ribbonConstantPoints = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> ribbonSampleCount = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::IntPair *>> outputs = 0,
@@ -9661,9 +7979,11 @@ inline ::flatbuffers::Offset<Solver> CreateSolver(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::JointGroup>>> jointGroups = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> jointGroupMembers = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>>> jointGroupSelectors = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> jointGroupParents = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> jointGroupParents = 0,
+    int32_t ribbonPointsRead = -1) {
   SolverBuilder builder_(_fbb);
   builder_.add_splineCount(splineCount);
+  builder_.add_ribbonPointsRead(ribbonPointsRead);
   builder_.add_jointGroupParents(jointGroupParents);
   builder_.add_jointGroupSelectors(jointGroupSelectors);
   builder_.add_jointGroupMembers(jointGroupMembers);
@@ -9686,12 +8006,8 @@ inline ::flatbuffers::Offset<Solver> CreateSolver(
   builder_.add_outputs(outputs);
   builder_.add_ribbonSampleCount(ribbonSampleCount);
   builder_.add_ribbonConstantPoints(ribbonConstantPoints);
-  builder_.add_ribbonRestPoints(ribbonRestPoints);
   builder_.add_ribbonPointsPath(ribbonPointsPath);
   builder_.add_twistTurns(twistTurns);
-  builder_.add_twistWeights(twistWeights);
-  builder_.add_twistEndRest(twistEndRest);
-  builder_.add_twistStartRest(twistStartRest);
   builder_.add_minLengthRatio(minLengthRatio);
   builder_.add_twist(twist);
   builder_.add_roll(roll);
@@ -9699,33 +8015,25 @@ inline ::flatbuffers::Offset<Solver> CreateSolver(
   builder_.add_preserveVolume(preserveVolume);
   builder_.add_splineJointRests(splineJointRests);
   builder_.add_splineParams(splineParams);
-  builder_.add_splineRest(splineRest);
   builder_.add_blendWeight(blendWeight);
   builder_.add_inB(inB);
   builder_.add_inA(inA);
   builder_.add_spaceRead(spaceRead);
-  builder_.add_spaceRest(spaceRest);
   builder_.add_spaceSlot(spaceSlot);
   builder_.add_ikSpace(ikSpace);
-  builder_.add_lowerLengthBase(lowerLengthBase);
-  builder_.add_upperLengthBase(upperLengthBase);
   builder_.add_softness(softness);
   builder_.add_stretch(stretch);
   builder_.add_lowerOffset(lowerOffset);
   builder_.add_upperOffset(upperOffset);
   builder_.add_bend(bend);
-  builder_.add_ikParams(ikParams);
   builder_.add_ikRests(ikRests);
   builder_.add_pole(pole);
   builder_.add_end(end);
   builder_.add_mid(mid);
   builder_.add_root(root);
   builder_.add_startRead(startRead);
-  builder_.add_startRest(startRest);
   builder_.add_start(start);
-  builder_.add_controlRests(controlRests);
   builder_.add_controls(controls);
-  builder_.add_splineRestWeights(splineRestWeights);
   builder_.add_restOverrides(restOverrides);
   builder_.add_jointRests(jointRests);
   builder_.add_restReads(restReads);
@@ -9742,7 +8050,6 @@ inline ::flatbuffers::Offset<Solver> CreateSolver(
   builder_.add_scaleMode(scaleMode);
   builder_.add_parentRelative(parentRelative);
   builder_.add_degenerate(degenerate);
-  builder_.add_splineRestMode(splineRestMode);
   builder_.add_restsVary(restsVary);
   builder_.add_hasLiveRest(hasLiveRest);
   return builder_.Finish();
@@ -9765,38 +8072,29 @@ inline ::flatbuffers::Offset<Solver> CreateSolverDirect(
     const std::vector<rigExec::fb::Landmarks> *jointRests = nullptr,
     bool restsVary = false,
     const std::vector<int32_t> *restOverrides = nullptr,
-    const std::vector<double> *splineRestWeights = nullptr,
-    uint8_t splineRestMode = 0,
     bool degenerate = false,
     const std::vector<int32_t> *controls = nullptr,
     bool parentRelative = false,
-    const std::vector<rigExec::fb::Landmarks> *controlRests = nullptr,
     int32_t start = -1,
-    const rigExec::fb::Landmarks *startRest = nullptr,
     uint32_t startRead = 0,
     int32_t root = -1,
     int32_t mid = -1,
     int32_t end = -1,
     int32_t pole = -1,
     const std::vector<rigExec::fb::Landmarks> *ikRests = nullptr,
-    const rigExec::fb::TwoBoneIkParams *ikParams = nullptr,
     ::flatbuffers::Offset<rigExec::fb::Input> bend = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> upperOffset = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> lowerOffset = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> stretch = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> softness = 0,
-    const rigExec::fb::F64 *upperLengthBase = nullptr,
-    const rigExec::fb::F64 *lowerLengthBase = nullptr,
     ::flatbuffers::Offset<rigExec::fb::Input> ikSpace = 0,
     int32_t spaceSlot = -1,
-    const rigExec::fb::Landmarks *spaceRest = nullptr,
     uint32_t spaceRead = 0,
     int32_t inA = -1,
     int32_t inB = -1,
     ::flatbuffers::Offset<rigExec::fb::Input> blendWeight = 0,
     uint8_t scaleMode = 0,
     bool blendRotationRejected = false,
-    ::flatbuffers::Offset<rigExec::fb::SplineIkRest> splineRest = 0,
     const rigExec::fb::SplineIkParams *splineParams = nullptr,
     const std::vector<rigExec::fb::Landmarks> *splineJointRests = nullptr,
     uint64_t splineCount = 0,
@@ -9806,12 +8104,8 @@ inline ::flatbuffers::Offset<Solver> CreateSolverDirect(
     ::flatbuffers::Offset<rigExec::fb::Input> twist = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> minLengthRatio = 0,
     bool splineParamsVary = false,
-    const rigExec::fb::Landmarks *twistStartRest = nullptr,
-    const rigExec::fb::Landmarks *twistEndRest = nullptr,
-    const std::vector<double> *twistWeights = nullptr,
     ::flatbuffers::Offset<rigExec::fb::Input> twistTurns = 0,
     uint32_t ribbonPointsPath = 0,
-    const std::vector<rigExec::fb::Vec3f> *ribbonRestPoints = nullptr,
     const std::vector<rigExec::fb::Vec3f> *ribbonConstantPoints = nullptr,
     ::flatbuffers::Offset<rigExec::fb::Input> ribbonSampleCount = 0,
     const std::vector<rigExec::fb::IntPair> *outputs = nullptr,
@@ -9836,20 +8130,17 @@ inline ::flatbuffers::Offset<Solver> CreateSolverDirect(
     const std::vector<::flatbuffers::Offset<rigExec::fb::JointGroup>> *jointGroups = nullptr,
     const std::vector<uint32_t> *jointGroupMembers = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::Input>> *jointGroupSelectors = nullptr,
-    const std::vector<int32_t> *jointGroupParents = nullptr) {
+    const std::vector<int32_t> *jointGroupParents = nullptr,
+    int32_t ribbonPointsRead = -1) {
   auto restSlots__ = restSlots ? _fbb.CreateVector<int32_t>(*restSlots) : 0;
   auto restRefs__ = restRefs ? _fbb.CreateVectorOfStructs<rigExec::fb::IntPair>(*restRefs) : 0;
   auto restIsLive__ = restIsLive ? _fbb.CreateVector<uint8_t>(*restIsLive) : 0;
   auto restReads__ = restReads ? _fbb.CreateVector<uint32_t>(*restReads) : 0;
   auto jointRests__ = jointRests ? _fbb.CreateVectorOfStructs<rigExec::fb::Landmarks>(*jointRests) : 0;
   auto restOverrides__ = restOverrides ? _fbb.CreateVector<int32_t>(*restOverrides) : 0;
-  auto splineRestWeights__ = splineRestWeights ? _fbb.CreateVector<double>(*splineRestWeights) : 0;
   auto controls__ = controls ? _fbb.CreateVector<int32_t>(*controls) : 0;
-  auto controlRests__ = controlRests ? _fbb.CreateVectorOfStructs<rigExec::fb::Landmarks>(*controlRests) : 0;
   auto ikRests__ = ikRests ? _fbb.CreateVectorOfStructs<rigExec::fb::Landmarks>(*ikRests) : 0;
   auto splineJointRests__ = splineJointRests ? _fbb.CreateVectorOfStructs<rigExec::fb::Landmarks>(*splineJointRests) : 0;
-  auto twistWeights__ = twistWeights ? _fbb.CreateVector<double>(*twistWeights) : 0;
-  auto ribbonRestPoints__ = ribbonRestPoints ? _fbb.CreateVectorOfStructs<rigExec::fb::Vec3f>(*ribbonRestPoints) : 0;
   auto ribbonConstantPoints__ = ribbonConstantPoints ? _fbb.CreateVectorOfStructs<rigExec::fb::Vec3f>(*ribbonConstantPoints) : 0;
   auto outputs__ = outputs ? _fbb.CreateVectorOfStructs<rigExec::fb::IntPair>(*outputs) : 0;
   auto outPosition__ = outPosition ? _fbb.CreateVector<int32_t>(*outPosition) : 0;
@@ -9872,38 +8163,29 @@ inline ::flatbuffers::Offset<Solver> CreateSolverDirect(
       jointRests__,
       restsVary,
       restOverrides__,
-      splineRestWeights__,
-      splineRestMode,
       degenerate,
       controls__,
       parentRelative,
-      controlRests__,
       start,
-      startRest,
       startRead,
       root,
       mid,
       end,
       pole,
       ikRests__,
-      ikParams,
       bend,
       upperOffset,
       lowerOffset,
       stretch,
       softness,
-      upperLengthBase,
-      lowerLengthBase,
       ikSpace,
       spaceSlot,
-      spaceRest,
       spaceRead,
       inA,
       inB,
       blendWeight,
       scaleMode,
       blendRotationRejected,
-      splineRest,
       splineParams,
       splineJointRests__,
       splineCount,
@@ -9913,12 +8195,8 @@ inline ::flatbuffers::Offset<Solver> CreateSolverDirect(
       twist,
       minLengthRatio,
       splineParamsVary,
-      twistStartRest,
-      twistEndRest,
-      twistWeights__,
       twistTurns,
       ribbonPointsPath,
-      ribbonRestPoints__,
       ribbonConstantPoints__,
       ribbonSampleCount,
       outputs__,
@@ -9943,7 +8221,8 @@ inline ::flatbuffers::Offset<Solver> CreateSolverDirect(
       jointGroups__,
       jointGroupMembers__,
       jointGroupSelectors__,
-      jointGroupParents__);
+      jointGroupParents__,
+      ribbonPointsRead);
 }
 
 ::flatbuffers::Offset<Solver> CreateSolver(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSolver *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -9980,8 +8259,6 @@ struct RigExecWireConstraint : public ::flatbuffers::NativeTable {
   std::unique_ptr<rigExec::fb::RigExecWireInput> upVector{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> rotationOffset{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> worldUpVector{};
-  ::rigExec::RigExecWireVec3d aimAxisFallback{};
-  bool aimVectorAuthored = false;
   bool preserveInputUp = false;
   uint32_t worldUpType = 0;
   ::rigExec::RigExecWireVec3d sceneUp{};
@@ -10065,47 +8342,45 @@ struct Constraint FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_UPVECTOR = 58,
     VT_ROTATIONOFFSET = 60,
     VT_WORLDUPVECTOR = 62,
-    VT_AIMAXISFALLBACK = 64,
-    VT_AIMVECTORAUTHORED = 66,
-    VT_PRESERVEINPUTUP = 68,
-    VT_WORLDUPTYPE = 70,
-    VT_SCENEUP = 72,
-    VT_POINTSTARGET = 74,
-    VT_DELTABASEPATH = 76,
-    VT_DELTABASE = 78,
-    VT_WORLDUPOBJECT = 80,
-    VT_WORLDUPNATIVE = 82,
-    VT_WORLDUPPATH = 84,
-    VT_WORLDUPOBJECTNAMED = 86,
-    VT_SPACESLOT = 88,
-    VT_FLAGS = 90,
-    VT_SINGLECHAINIK = 92,
-    VT_IKMODE = 94,
-    VT_POLEMODEOBJECT = 96,
-    VT_USEANIMATEDTS = 98,
-    VT_IKRESTLIVE = 100,
-    VT_EFFECTOR = 102,
-    VT_EFFECTORNATIVE = 104,
-    VT_EFFECTORPATH = 106,
-    VT_POLEOBJECTS = 108,
-    VT_POLEOBJECTNATIVES = 110,
-    VT_POLEVECTOR = 112,
-    VT_TWISTDEGREES = 114,
-    VT_WEIGHTFIELD = 116,
-    VT_STRETCH = 118,
-    VT_IKFKMATCH = 120,
-    VT_MATCHSCALARS = 122,
-    VT_MATCHCONSTANTS = 124,
-    VT_MATCHSTRETCHLIMB = 126,
-    VT_MATCHPOLESWITCH = 128,
-    VT_MATCHPOLESOURCERIDES = 130,
-    VT_MATCHPOLEPARENTRIDES = 132,
-    VT_HARMONICS = 134,
-    VT_HARMONICSSCALARS = 136,
-    VT_HARMONICSCONSTANTS = 138,
-    VT_HARMONICSIGNOREFIRSTFRAME = 140,
-    VT_HARMONICSMATCHVELOCITY = 142,
-    VT_WINDOW = 144
+    VT_PRESERVEINPUTUP = 64,
+    VT_WORLDUPTYPE = 66,
+    VT_SCENEUP = 68,
+    VT_POINTSTARGET = 70,
+    VT_DELTABASEPATH = 72,
+    VT_DELTABASE = 74,
+    VT_WORLDUPOBJECT = 76,
+    VT_WORLDUPNATIVE = 78,
+    VT_WORLDUPPATH = 80,
+    VT_WORLDUPOBJECTNAMED = 82,
+    VT_SPACESLOT = 84,
+    VT_FLAGS = 86,
+    VT_SINGLECHAINIK = 88,
+    VT_IKMODE = 90,
+    VT_POLEMODEOBJECT = 92,
+    VT_USEANIMATEDTS = 94,
+    VT_IKRESTLIVE = 96,
+    VT_EFFECTOR = 98,
+    VT_EFFECTORNATIVE = 100,
+    VT_EFFECTORPATH = 102,
+    VT_POLEOBJECTS = 104,
+    VT_POLEOBJECTNATIVES = 106,
+    VT_POLEVECTOR = 108,
+    VT_TWISTDEGREES = 110,
+    VT_WEIGHTFIELD = 112,
+    VT_STRETCH = 114,
+    VT_IKFKMATCH = 116,
+    VT_MATCHSCALARS = 118,
+    VT_MATCHCONSTANTS = 120,
+    VT_MATCHSTRETCHLIMB = 122,
+    VT_MATCHPOLESWITCH = 124,
+    VT_MATCHPOLESOURCERIDES = 126,
+    VT_MATCHPOLEPARENTRIDES = 128,
+    VT_HARMONICS = 130,
+    VT_HARMONICSSCALARS = 132,
+    VT_HARMONICSCONSTANTS = 134,
+    VT_HARMONICSIGNOREFIRSTFRAME = 136,
+    VT_HARMONICSMATCHVELOCITY = 138,
+    VT_WINDOW = 140
   };
   uint32_t path() const {
     return GetField<uint32_t>(VT_PATH, 0);
@@ -10200,12 +8475,6 @@ struct Constraint FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const rigExec::fb::Input *worldUpVector() const {
     return GetPointer<const rigExec::fb::Input *>(VT_WORLDUPVECTOR);
-  }
-  const rigExec::fb::Vec3d *aimAxisFallback() const {
-    return GetStruct<const rigExec::fb::Vec3d *>(VT_AIMAXISFALLBACK);
-  }
-  bool aimVectorAuthored() const {
-    return GetField<uint8_t>(VT_AIMVECTORAUTHORED, 0) != 0;
   }
   bool preserveInputUp() const {
     return GetField<uint8_t>(VT_PRESERVEINPUTUP, 0) != 0;
@@ -10393,8 +8662,6 @@ struct Constraint FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyTable(rotationOffset()) &&
            VerifyOffsetRequired(verifier, VT_WORLDUPVECTOR) &&
            verifier.VerifyTable(worldUpVector()) &&
-           VerifyField<rigExec::fb::Vec3d>(verifier, VT_AIMAXISFALLBACK, 8) &&
-           VerifyField<uint8_t>(verifier, VT_AIMVECTORAUTHORED, 1) &&
            VerifyField<uint8_t>(verifier, VT_PRESERVEINPUTUP, 1) &&
            VerifyField<uint32_t>(verifier, VT_WORLDUPTYPE, 4) &&
            VerifyField<rigExec::fb::Vec3d>(verifier, VT_SCENEUP, 8) &&
@@ -10547,12 +8814,6 @@ struct ConstraintBuilder {
   }
   void add_worldUpVector(::flatbuffers::Offset<rigExec::fb::Input> worldUpVector) {
     fbb_.AddOffset(Constraint::VT_WORLDUPVECTOR, worldUpVector);
-  }
-  void add_aimAxisFallback(const rigExec::fb::Vec3d *aimAxisFallback) {
-    fbb_.AddStruct(Constraint::VT_AIMAXISFALLBACK, aimAxisFallback);
-  }
-  void add_aimVectorAuthored(bool aimVectorAuthored) {
-    fbb_.AddElement<uint8_t>(Constraint::VT_AIMVECTORAUTHORED, static_cast<uint8_t>(aimVectorAuthored), 0);
   }
   void add_preserveInputUp(bool preserveInputUp) {
     fbb_.AddElement<uint8_t>(Constraint::VT_PRESERVEINPUTUP, static_cast<uint8_t>(preserveInputUp), 0);
@@ -10735,8 +8996,6 @@ inline ::flatbuffers::Offset<Constraint> CreateConstraint(
     ::flatbuffers::Offset<rigExec::fb::Input> upVector = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> rotationOffset = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> worldUpVector = 0,
-    const rigExec::fb::Vec3d *aimAxisFallback = nullptr,
-    bool aimVectorAuthored = false,
     bool preserveInputUp = false,
     uint32_t worldUpType = 0,
     const rigExec::fb::Vec3d *sceneUp = nullptr,
@@ -10803,7 +9062,6 @@ inline ::flatbuffers::Offset<Constraint> CreateConstraint(
   builder_.add_pointsTarget(pointsTarget);
   builder_.add_sceneUp(sceneUp);
   builder_.add_worldUpType(worldUpType);
-  builder_.add_aimAxisFallback(aimAxisFallback);
   builder_.add_worldUpVector(worldUpVector);
   builder_.add_rotationOffset(rotationOffset);
   builder_.add_upVector(upVector);
@@ -10846,7 +9104,6 @@ inline ::flatbuffers::Offset<Constraint> CreateConstraint(
   builder_.add_flags(flags);
   builder_.add_worldUpObjectNamed(worldUpObjectNamed);
   builder_.add_preserveInputUp(preserveInputUp);
-  builder_.add_aimVectorAuthored(aimVectorAuthored);
   builder_.add_order(order);
   return builder_.Finish();
 }
@@ -10888,8 +9145,6 @@ inline ::flatbuffers::Offset<Constraint> CreateConstraintDirect(
     ::flatbuffers::Offset<rigExec::fb::Input> upVector = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> rotationOffset = 0,
     ::flatbuffers::Offset<rigExec::fb::Input> worldUpVector = 0,
-    const rigExec::fb::Vec3d *aimAxisFallback = nullptr,
-    bool aimVectorAuthored = false,
     bool preserveInputUp = false,
     uint32_t worldUpType = 0,
     const rigExec::fb::Vec3d *sceneUp = nullptr,
@@ -10973,8 +9228,6 @@ inline ::flatbuffers::Offset<Constraint> CreateConstraintDirect(
       upVector,
       rotationOffset,
       worldUpVector,
-      aimAxisFallback,
-      aimVectorAuthored,
       preserveInputUp,
       worldUpType,
       sceneUp,
@@ -11151,8 +9404,6 @@ struct RigExecWireCommit : public ::flatbuffers::NativeTable {
   std::vector<int32_t> slots{};
   std::vector<::rigExec::RigExecWireIntPair> propagate{};
   std::vector<int32_t> closestPos{};
-  bool split = false;
-  int32_t stagingBase = 0;
   std::vector<::rigExec::RigExecWireConstraintSource> sources{};
   std::vector<uint32_t> slotReads{};
   std::vector<uint32_t> slotWrites{};
@@ -11194,32 +9445,30 @@ struct Commit FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_SLOTS = 8,
     VT_PROPAGATE = 10,
     VT_CLOSESTPOS = 12,
-    VT_SPLIT = 14,
-    VT_STAGINGBASE = 16,
-    VT_SOURCES = 18,
-    VT_SLOTREADS = 20,
-    VT_SLOTWRITES = 22,
-    VT_SLOTBASEWRITES = 24,
-    VT_DESCENDANTREADS = 26,
-    VT_CLOSESTREADS = 28,
-    VT_DESCENDANTWRITES = 30,
-    VT_DESCENDANTBASEWRITES = 32,
-    VT_SLOTCARRY = 34,
-    VT_SLOTBASECARRY = 36,
-    VT_DESCENDANTCARRY = 38,
-    VT_DESCENDANTBASECARRY = 40,
-    VT_SOURCEREADS = 42,
-    VT_WORLDUPREAD = 44,
-    VT_TARGETREAD = 46,
-    VT_TARGETREADS = 48,
-    VT_EFFECTORREAD = 50,
-    VT_EFFECTORANCESTORS = 52,
-    VT_POLEREADS = 54,
-    VT_POLEANCESTORS = 56,
-    VT_RECORDAFTER = 58,
-    VT_RECORDEVERYTARGET = 60,
-    VT_SOURCEANCESTORS = 62,
-    VT_WORLDUPANCESTORS = 64
+    VT_SOURCES = 14,
+    VT_SLOTREADS = 16,
+    VT_SLOTWRITES = 18,
+    VT_SLOTBASEWRITES = 20,
+    VT_DESCENDANTREADS = 22,
+    VT_CLOSESTREADS = 24,
+    VT_DESCENDANTWRITES = 26,
+    VT_DESCENDANTBASEWRITES = 28,
+    VT_SLOTCARRY = 30,
+    VT_SLOTBASECARRY = 32,
+    VT_DESCENDANTCARRY = 34,
+    VT_DESCENDANTBASECARRY = 36,
+    VT_SOURCEREADS = 38,
+    VT_WORLDUPREAD = 40,
+    VT_TARGETREAD = 42,
+    VT_TARGETREADS = 44,
+    VT_EFFECTORREAD = 46,
+    VT_EFFECTORANCESTORS = 48,
+    VT_POLEREADS = 50,
+    VT_POLEANCESTORS = 52,
+    VT_RECORDAFTER = 54,
+    VT_RECORDEVERYTARGET = 56,
+    VT_SOURCEANCESTORS = 58,
+    VT_WORLDUPANCESTORS = 60
   };
   uint32_t moverPath() const {
     return GetField<uint32_t>(VT_MOVERPATH, 0);
@@ -11235,12 +9484,6 @@ struct Commit FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const ::flatbuffers::Vector<int32_t> *closestPos() const {
     return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_CLOSESTPOS);
-  }
-  bool split() const {
-    return GetField<uint8_t>(VT_SPLIT, 0) != 0;
-  }
-  int32_t stagingBase() const {
-    return GetField<int32_t>(VT_STAGINGBASE, 0);
   }
   const ::flatbuffers::Vector<const rigExec::fb::ConstraintSource *> *sources() const {
     return GetPointer<const ::flatbuffers::Vector<const rigExec::fb::ConstraintSource *> *>(VT_SOURCES);
@@ -11330,8 +9573,6 @@ struct Commit FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyVector(propagate()) &&
            VerifyOffset(verifier, VT_CLOSESTPOS) &&
            verifier.VerifyVector(closestPos()) &&
-           VerifyField<uint8_t>(verifier, VT_SPLIT, 1) &&
-           VerifyField<int32_t>(verifier, VT_STAGINGBASE, 4) &&
            VerifyOffset(verifier, VT_SOURCES) &&
            verifier.VerifyVector(sources()) &&
            VerifyOffset(verifier, VT_SLOTREADS) &&
@@ -11402,12 +9643,6 @@ struct CommitBuilder {
   }
   void add_closestPos(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> closestPos) {
     fbb_.AddOffset(Commit::VT_CLOSESTPOS, closestPos);
-  }
-  void add_split(bool split) {
-    fbb_.AddElement<uint8_t>(Commit::VT_SPLIT, static_cast<uint8_t>(split), 0);
-  }
-  void add_stagingBase(int32_t stagingBase) {
-    fbb_.AddElement<int32_t>(Commit::VT_STAGINGBASE, stagingBase, 0);
   }
   void add_sources(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::ConstraintSource *>> sources) {
     fbb_.AddOffset(Commit::VT_SOURCES, sources);
@@ -11499,8 +9734,6 @@ inline ::flatbuffers::Offset<Commit> CreateCommit(
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> slots = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::IntPair *>> propagate = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> closestPos = 0,
-    bool split = false,
-    int32_t stagingBase = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::ConstraintSource *>> sources = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> slotReads = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> slotWrites = 0,
@@ -11548,14 +9781,12 @@ inline ::flatbuffers::Offset<Commit> CreateCommit(
   builder_.add_slotWrites(slotWrites);
   builder_.add_slotReads(slotReads);
   builder_.add_sources(sources);
-  builder_.add_stagingBase(stagingBase);
   builder_.add_closestPos(closestPos);
   builder_.add_propagate(propagate);
   builder_.add_slots(slots);
   builder_.add_moverPath(moverPath);
   builder_.add_recordEveryTarget(recordEveryTarget);
   builder_.add_recordAfter(recordAfter);
-  builder_.add_split(split);
   builder_.add_solverOutput(solverOutput);
   return builder_.Finish();
 }
@@ -11572,8 +9803,6 @@ inline ::flatbuffers::Offset<Commit> CreateCommitDirect(
     const std::vector<int32_t> *slots = nullptr,
     const std::vector<rigExec::fb::IntPair> *propagate = nullptr,
     const std::vector<int32_t> *closestPos = nullptr,
-    bool split = false,
-    int32_t stagingBase = 0,
     const std::vector<rigExec::fb::ConstraintSource> *sources = nullptr,
     const std::vector<uint32_t> *slotReads = nullptr,
     const std::vector<uint32_t> *slotWrites = nullptr,
@@ -11627,8 +9856,6 @@ inline ::flatbuffers::Offset<Commit> CreateCommitDirect(
       slots__,
       propagate__,
       closestPos__,
-      split,
-      stagingBase,
       sources__,
       slotReads__,
       slotWrites__,
@@ -15420,289 +13647,6 @@ inline ::flatbuffers::Offset<Chunk> CreateChunkDirect(
 
 ::flatbuffers::Offset<Chunk> CreateChunk(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireChunk *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
-struct RigExecWireSkinTopology : public ::flatbuffers::NativeTable {
-  typedef SkinTopology TableType;
-  int32_t elementSize = 0;
-  uint64_t pointCount = 0;
-  uint64_t influenceCount = 0;
-  bool validated = false;
-  std::vector<uint8_t> counts8{};
-  std::vector<uint16_t> counts16{};
-  uint8_t indexWidth = 0;
-  std::vector<uint8_t> indices8{};
-  std::vector<uint16_t> indices16{};
-  std::vector<int32_t> indices32{};
-  std::vector<float> weights{};
-  bool raw = false;
-  std::vector<int32_t> rawIndices{};
-  std::vector<float> rawWeights{};
-};
-
-/// One skin mover's per-point influence layout, in one of two forms, and
-/// only one per layout:
-/// - sparse, for every layout whose indices and weights are rows of an
-///   element_size in [0, 65535] (none at element_size 0). Kept: each row's
-///   entries before its trailing run of (index 0, weight +0.0f) entries,
-///   which the padding restores. Expanded, each point holds its kept
-///   (index, weight) entries in their original order, then (0, +0.0f)
-///   padding up to element_size: the layout bit for bit.
-/// - raw, for every layout the sparse form cannot hold (an element_size
-///   below 0 or past 65535, entries at element_size 0, indices and
-///   weights of different lengths, or entries short of a whole row):
-///   raw_indices and raw_weights verbatim, every sparse vector empty,
-///   index_width 0. point_count is its rows when it is rows of an
-///   element_size of at least 1, else 0, as the evaluators count them.
-/// validated is exactly the evaluator's layout rules, in either form: rows
-/// of an element_size of at least 1, at least one influence, every index
-/// in [0, influence_count) and every weight finite and not negative, so
-/// the kernels index the influence table without a check.
-/// RigExecFormatTopology and RigExecFormatExpandTopology
-/// (rigExecBinary/format.h) are the two directions.
-struct SkinTopology FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef RigExecWireSkinTopology NativeTableType;
-  typedef SkinTopologyBuilder Builder;
-  struct Traits;
-  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
-    return SkinTopologyTypeTable();
-  }
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_ELEMENTSIZE = 4,
-    VT_POINTCOUNT = 6,
-    VT_INFLUENCECOUNT = 8,
-    VT_VALIDATED = 10,
-    VT_COUNTS8 = 12,
-    VT_COUNTS16 = 14,
-    VT_INDEXWIDTH = 16,
-    VT_INDICES8 = 18,
-    VT_INDICES16 = 20,
-    VT_INDICES32 = 22,
-    VT_WEIGHTS = 24,
-    VT_RAW = 26,
-    VT_RAWINDICES = 28,
-    VT_RAWWEIGHTS = 30
-  };
-  int32_t elementSize() const {
-    return GetField<int32_t>(VT_ELEMENTSIZE, 0);
-  }
-  uint64_t pointCount() const {
-    return GetField<uint64_t>(VT_POINTCOUNT, 0);
-  }
-  uint64_t influenceCount() const {
-    return GetField<uint64_t>(VT_INFLUENCECOUNT, 0);
-  }
-  bool validated() const {
-    return GetField<uint8_t>(VT_VALIDATED, 0) != 0;
-  }
-  /// Kept count per point: counts8 when element_size <= 255, else counts16.
-  const ::flatbuffers::Vector<uint8_t> *counts8() const {
-    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_COUNTS8);
-  }
-  const ::flatbuffers::Vector<uint16_t> *counts16() const {
-    return GetPointer<const ::flatbuffers::Vector<uint16_t> *>(VT_COUNTS16);
-  }
-  /// 1, 2 or 4 in the sparse form, 0 in the raw form: which indices
-  /// vector holds the kept indices. The writer picks 1 when every kept
-  /// index is in [0, 255], 2 when every one is in [0, 65535], else 4, and
-  /// 4 whenever one is negative.
-  uint8_t indexWidth() const {
-    return GetField<uint8_t>(VT_INDEXWIDTH, 0);
-  }
-  const ::flatbuffers::Vector<uint8_t> *indices8() const {
-    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_INDICES8);
-  }
-  const ::flatbuffers::Vector<uint16_t> *indices16() const {
-    return GetPointer<const ::flatbuffers::Vector<uint16_t> *>(VT_INDICES16);
-  }
-  const ::flatbuffers::Vector<int32_t> *indices32() const {
-    return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_INDICES32);
-  }
-  /// Kept weights, point-major.
-  const ::flatbuffers::Vector<float> *weights() const {
-    return GetPointer<const ::flatbuffers::Vector<float> *>(VT_WEIGHTS);
-  }
-  /// The raw form; false for the sparse one.
-  bool raw() const {
-    return GetField<uint8_t>(VT_RAW, 0) != 0;
-  }
-  /// The raw form's arrays, bit for bit; empty in the sparse form.
-  const ::flatbuffers::Vector<int32_t> *rawIndices() const {
-    return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_RAWINDICES);
-  }
-  const ::flatbuffers::Vector<float> *rawWeights() const {
-    return GetPointer<const ::flatbuffers::Vector<float> *>(VT_RAWWEIGHTS);
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyField<int32_t>(verifier, VT_ELEMENTSIZE, 4) &&
-           VerifyField<uint64_t>(verifier, VT_POINTCOUNT, 8) &&
-           VerifyField<uint64_t>(verifier, VT_INFLUENCECOUNT, 8) &&
-           VerifyField<uint8_t>(verifier, VT_VALIDATED, 1) &&
-           VerifyOffset(verifier, VT_COUNTS8) &&
-           verifier.VerifyVector(counts8()) &&
-           VerifyOffset(verifier, VT_COUNTS16) &&
-           verifier.VerifyVector(counts16()) &&
-           VerifyField<uint8_t>(verifier, VT_INDEXWIDTH, 1) &&
-           VerifyOffset(verifier, VT_INDICES8) &&
-           verifier.VerifyVector(indices8()) &&
-           VerifyOffset(verifier, VT_INDICES16) &&
-           verifier.VerifyVector(indices16()) &&
-           VerifyOffset(verifier, VT_INDICES32) &&
-           verifier.VerifyVector(indices32()) &&
-           VerifyOffset(verifier, VT_WEIGHTS) &&
-           verifier.VerifyVector(weights()) &&
-           VerifyField<uint8_t>(verifier, VT_RAW, 1) &&
-           VerifyOffset(verifier, VT_RAWINDICES) &&
-           verifier.VerifyVector(rawIndices()) &&
-           VerifyOffset(verifier, VT_RAWWEIGHTS) &&
-           verifier.VerifyVector(rawWeights()) &&
-           verifier.EndTable();
-  }
-  RigExecWireSkinTopology *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(RigExecWireSkinTopology *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<SkinTopology> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSkinTopology* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct SkinTopologyBuilder {
-  typedef SkinTopology Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_elementSize(int32_t elementSize) {
-    fbb_.AddElement<int32_t>(SkinTopology::VT_ELEMENTSIZE, elementSize, 0);
-  }
-  void add_pointCount(uint64_t pointCount) {
-    fbb_.AddElement<uint64_t>(SkinTopology::VT_POINTCOUNT, pointCount, 0);
-  }
-  void add_influenceCount(uint64_t influenceCount) {
-    fbb_.AddElement<uint64_t>(SkinTopology::VT_INFLUENCECOUNT, influenceCount, 0);
-  }
-  void add_validated(bool validated) {
-    fbb_.AddElement<uint8_t>(SkinTopology::VT_VALIDATED, static_cast<uint8_t>(validated), 0);
-  }
-  void add_counts8(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> counts8) {
-    fbb_.AddOffset(SkinTopology::VT_COUNTS8, counts8);
-  }
-  void add_counts16(::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> counts16) {
-    fbb_.AddOffset(SkinTopology::VT_COUNTS16, counts16);
-  }
-  void add_indexWidth(uint8_t indexWidth) {
-    fbb_.AddElement<uint8_t>(SkinTopology::VT_INDEXWIDTH, indexWidth, 0);
-  }
-  void add_indices8(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> indices8) {
-    fbb_.AddOffset(SkinTopology::VT_INDICES8, indices8);
-  }
-  void add_indices16(::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> indices16) {
-    fbb_.AddOffset(SkinTopology::VT_INDICES16, indices16);
-  }
-  void add_indices32(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> indices32) {
-    fbb_.AddOffset(SkinTopology::VT_INDICES32, indices32);
-  }
-  void add_weights(::flatbuffers::Offset<::flatbuffers::Vector<float>> weights) {
-    fbb_.AddOffset(SkinTopology::VT_WEIGHTS, weights);
-  }
-  void add_raw(bool raw) {
-    fbb_.AddElement<uint8_t>(SkinTopology::VT_RAW, static_cast<uint8_t>(raw), 0);
-  }
-  void add_rawIndices(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> rawIndices) {
-    fbb_.AddOffset(SkinTopology::VT_RAWINDICES, rawIndices);
-  }
-  void add_rawWeights(::flatbuffers::Offset<::flatbuffers::Vector<float>> rawWeights) {
-    fbb_.AddOffset(SkinTopology::VT_RAWWEIGHTS, rawWeights);
-  }
-  explicit SkinTopologyBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<SkinTopology> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<SkinTopology>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<SkinTopology> CreateSkinTopology(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    int32_t elementSize = 0,
-    uint64_t pointCount = 0,
-    uint64_t influenceCount = 0,
-    bool validated = false,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> counts8 = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> counts16 = 0,
-    uint8_t indexWidth = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> indices8 = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> indices16 = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> indices32 = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<float>> weights = 0,
-    bool raw = false,
-    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> rawIndices = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<float>> rawWeights = 0) {
-  SkinTopologyBuilder builder_(_fbb);
-  builder_.add_influenceCount(influenceCount);
-  builder_.add_pointCount(pointCount);
-  builder_.add_rawWeights(rawWeights);
-  builder_.add_rawIndices(rawIndices);
-  builder_.add_weights(weights);
-  builder_.add_indices32(indices32);
-  builder_.add_indices16(indices16);
-  builder_.add_indices8(indices8);
-  builder_.add_counts16(counts16);
-  builder_.add_counts8(counts8);
-  builder_.add_elementSize(elementSize);
-  builder_.add_raw(raw);
-  builder_.add_indexWidth(indexWidth);
-  builder_.add_validated(validated);
-  return builder_.Finish();
-}
-
-struct SkinTopology::Traits {
-  using type = SkinTopology;
-  static auto constexpr Create = CreateSkinTopology;
-};
-
-inline ::flatbuffers::Offset<SkinTopology> CreateSkinTopologyDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    int32_t elementSize = 0,
-    uint64_t pointCount = 0,
-    uint64_t influenceCount = 0,
-    bool validated = false,
-    const std::vector<uint8_t> *counts8 = nullptr,
-    const std::vector<uint16_t> *counts16 = nullptr,
-    uint8_t indexWidth = 0,
-    const std::vector<uint8_t> *indices8 = nullptr,
-    const std::vector<uint16_t> *indices16 = nullptr,
-    const std::vector<int32_t> *indices32 = nullptr,
-    const std::vector<float> *weights = nullptr,
-    bool raw = false,
-    const std::vector<int32_t> *rawIndices = nullptr,
-    const std::vector<float> *rawWeights = nullptr) {
-  auto counts8__ = counts8 ? _fbb.CreateVector<uint8_t>(*counts8) : 0;
-  auto counts16__ = counts16 ? _fbb.CreateVector<uint16_t>(*counts16) : 0;
-  auto indices8__ = indices8 ? _fbb.CreateVector<uint8_t>(*indices8) : 0;
-  auto indices16__ = indices16 ? _fbb.CreateVector<uint16_t>(*indices16) : 0;
-  auto indices32__ = indices32 ? _fbb.CreateVector<int32_t>(*indices32) : 0;
-  auto weights__ = weights ? _fbb.CreateVector<float>(*weights) : 0;
-  auto rawIndices__ = rawIndices ? _fbb.CreateVector<int32_t>(*rawIndices) : 0;
-  auto rawWeights__ = rawWeights ? _fbb.CreateVector<float>(*rawWeights) : 0;
-  return rigExec::fb::CreateSkinTopology(
-      _fbb,
-      elementSize,
-      pointCount,
-      influenceCount,
-      validated,
-      counts8__,
-      counts16__,
-      indexWidth,
-      indices8__,
-      indices16__,
-      indices32__,
-      weights__,
-      raw,
-      rawIndices__,
-      rawWeights__);
-}
-
-::flatbuffers::Offset<SkinTopology> CreateSkinTopology(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSkinTopology *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
 struct RigExecWirePathValue : public ::flatbuffers::NativeTable {
   typedef PathValue TableType;
   rigExec::fb::PathTag tag = rigExec::fb::PathTag::Absent;
@@ -15953,79 +13897,6 @@ struct PathRead::Traits {
 
 ::flatbuffers::Offset<PathRead> CreatePathRead(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWirePathRead *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
-struct RigExecWirePartitionProducerSet : public ::flatbuffers::NativeTable {
-  typedef PartitionProducerSet TableType;
-  std::vector<rigExec::fb::SlotRange> values{};
-};
-
-/// One geometry revision's epoch decisions.
-struct PartitionProducerSet FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef RigExecWirePartitionProducerSet NativeTableType;
-  typedef PartitionProducerSetBuilder Builder;
-  struct Traits;
-  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
-    return PartitionProducerSetTypeTable();
-  }
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_VALUES = 4
-  };
-  const ::flatbuffers::Vector<const rigExec::fb::SlotRange *> *values() const {
-    return GetPointer<const ::flatbuffers::Vector<const rigExec::fb::SlotRange *> *>(VT_VALUES);
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyOffset(verifier, VT_VALUES) &&
-           verifier.VerifyVector(values()) &&
-           verifier.EndTable();
-  }
-  RigExecWirePartitionProducerSet *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(RigExecWirePartitionProducerSet *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<PartitionProducerSet> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWirePartitionProducerSet* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct PartitionProducerSetBuilder {
-  typedef PartitionProducerSet Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_values(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::SlotRange *>> values) {
-    fbb_.AddOffset(PartitionProducerSet::VT_VALUES, values);
-  }
-  explicit PartitionProducerSetBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<PartitionProducerSet> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<PartitionProducerSet>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<PartitionProducerSet> CreatePartitionProducerSet(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::SlotRange *>> values = 0) {
-  PartitionProducerSetBuilder builder_(_fbb);
-  builder_.add_values(values);
-  return builder_.Finish();
-}
-
-struct PartitionProducerSet::Traits {
-  using type = PartitionProducerSet;
-  static auto constexpr Create = CreatePartitionProducerSet;
-};
-
-inline ::flatbuffers::Offset<PartitionProducerSet> CreatePartitionProducerSetDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    const std::vector<rigExec::fb::SlotRange> *values = nullptr) {
-  auto values__ = values ? _fbb.CreateVectorOfStructs<rigExec::fb::SlotRange>(*values) : 0;
-  return rigExec::fb::CreatePartitionProducerSet(
-      _fbb,
-      values__);
-}
-
-::flatbuffers::Offset<PartitionProducerSet> CreatePartitionProducerSet(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWirePartitionProducerSet *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
 struct RigExecWireRevision : public ::flatbuffers::NativeTable {
   typedef Revision TableType;
   uint32_t moverPath = 0;
@@ -16041,44 +13912,30 @@ struct RigExecWireRevision : public ::flatbuffers::NativeTable {
   int32_t constraintDelta = -1;
   int32_t driverFramesSolver = -1;
   bool finalPhase = false;
-  bool skinTopologyFixed = false;
-  std::vector<::rigExec::RigExecWireMatrix4d> packetInfluences{};
   std::vector<rigExec::fb::RigExecWireChunk> chunks{};
   int32_t chunkBase = 0;
-  std::unique_ptr<rigExec::fb::RigExecWireSkinTopology> partitionTopology{};
-  bool partitionSameAsTopology = false;
-  int32_t partitionElementSize = 0;
-  uint64_t partitionIndexCount = 0;
-  uint64_t partitionPointCount = 0;
-  bool chunked = false;
-  uint64_t partitionCandidates = 0;
-  int32_t partitionProducerMin = 0;
-  int32_t partitionProducerMax = 0;
-  uint64_t partitionDistinctReads = 0;
-  std::vector<rigExec::fb::RigExecWirePartitionProducerSet> partitionProducerSets{};
   int32_t weightObject = -1;
   bool weightOperationDomain = false;
   uint32_t weightFieldTarget = 0;
   bool weightCurrentPhase = false;
-  std::unique_ptr<rigExec::fb::RigExecWireSkinTopology> topology{};
-  bool topologyResolved = false;
   std::vector<uint32_t> shaderDials{};
   ::rigExec::RigExecWireMatrix4d meshWorldInverse{};
   std::unique_ptr<rigExec::fb::RigExecWireInput> defaultWeight{};
   std::vector<uint32_t> transformRecords{};
   std::vector<rigExec::fb::RigExecWireUintList> influenceRecords{};
   std::vector<rigExec::fb::RigExecWirePointsBinding> pointBindings{};
-  int32_t jointIndicesSlot = -1;
-  int32_t jointWeightsSlot = -1;
   int32_t weightField = -1;
   std::vector<rigExec::fb::RigExecWireExternalDeclaredInput> leafSites{};
   std::vector<rigExec::fb::RigExecWireExternalDeclaredInput> layoutLeafSites{};
+  bool rangeRole = false;
+  bool wholeRole = false;
   RigExecWireRevision() = default;
   RigExecWireRevision(const RigExecWireRevision &o);
   RigExecWireRevision(RigExecWireRevision&&) FLATBUFFERS_NOEXCEPT = default;
   RigExecWireRevision &operator=(RigExecWireRevision o) FLATBUFFERS_NOEXCEPT;
 };
 
+/// One geometry revision's epoch decisions.
 struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef RigExecWireRevision NativeTableType;
   typedef RevisionBuilder Builder;
@@ -16100,38 +13957,23 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_CONSTRAINTDELTA = 24,
     VT_DRIVERFRAMESSOLVER = 26,
     VT_FINALPHASE = 28,
-    VT_SKINTOPOLOGYFIXED = 30,
-    VT_PACKETINFLUENCES = 32,
-    VT_CHUNKS = 34,
-    VT_CHUNKBASE = 36,
-    VT_PARTITIONTOPOLOGY = 38,
-    VT_PARTITIONSAMEASTOPOLOGY = 40,
-    VT_PARTITIONELEMENTSIZE = 42,
-    VT_PARTITIONINDEXCOUNT = 44,
-    VT_PARTITIONPOINTCOUNT = 46,
-    VT_CHUNKED = 48,
-    VT_PARTITIONCANDIDATES = 50,
-    VT_PARTITIONPRODUCERMIN = 52,
-    VT_PARTITIONPRODUCERMAX = 54,
-    VT_PARTITIONDISTINCTREADS = 56,
-    VT_PARTITIONPRODUCERSETS = 58,
-    VT_WEIGHTOBJECT = 60,
-    VT_WEIGHTOPERATIONDOMAIN = 62,
-    VT_WEIGHTFIELDTARGET = 64,
-    VT_WEIGHTCURRENTPHASE = 66,
-    VT_TOPOLOGY = 68,
-    VT_TOPOLOGYRESOLVED = 70,
-    VT_SHADERDIALS = 72,
-    VT_MESHWORLDINVERSE = 74,
-    VT_DEFAULTWEIGHT = 76,
-    VT_TRANSFORMRECORDS = 78,
-    VT_INFLUENCERECORDS = 80,
-    VT_POINTBINDINGS = 82,
-    VT_JOINTINDICESSLOT = 84,
-    VT_JOINTWEIGHTSSLOT = 86,
-    VT_WEIGHTFIELD = 88,
-    VT_LEAFSITES = 90,
-    VT_LAYOUTLEAFSITES = 92
+    VT_CHUNKS = 30,
+    VT_CHUNKBASE = 32,
+    VT_WEIGHTOBJECT = 34,
+    VT_WEIGHTOPERATIONDOMAIN = 36,
+    VT_WEIGHTFIELDTARGET = 38,
+    VT_WEIGHTCURRENTPHASE = 40,
+    VT_SHADERDIALS = 42,
+    VT_MESHWORLDINVERSE = 44,
+    VT_DEFAULTWEIGHT = 46,
+    VT_TRANSFORMRECORDS = 48,
+    VT_INFLUENCERECORDS = 50,
+    VT_POINTBINDINGS = 52,
+    VT_WEIGHTFIELD = 54,
+    VT_LEAFSITES = 56,
+    VT_LAYOUTLEAFSITES = 58,
+    VT_RANGEROLE = 60,
+    VT_WHOLEROLE = 62
   };
   uint32_t moverPath() const {
     return GetField<uint32_t>(VT_MOVERPATH, 0);
@@ -16175,52 +14017,11 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool finalPhase() const {
     return GetField<uint8_t>(VT_FINALPHASE, 0) != 0;
   }
-  bool skinTopologyFixed() const {
-    return GetField<uint8_t>(VT_SKINTOPOLOGYFIXED, 0) != 0;
-  }
-  const ::flatbuffers::Vector<const rigExec::fb::Matrix4d *> *packetInfluences() const {
-    return GetPointer<const ::flatbuffers::Vector<const rigExec::fb::Matrix4d *> *>(VT_PACKETINFLUENCES);
-  }
   const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Chunk>> *chunks() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Chunk>> *>(VT_CHUNKS);
   }
   int32_t chunkBase() const {
     return GetField<int32_t>(VT_CHUNKBASE, 0);
-  }
-  /// Absent when there is none, or when it is `topology` itself.
-  const rigExec::fb::SkinTopology *partitionTopology() const {
-    return GetPointer<const rigExec::fb::SkinTopology *>(VT_PARTITIONTOPOLOGY);
-  }
-  /// The partition is the same object as `topology`.
-  bool partitionSameAsTopology() const {
-    return GetField<uint8_t>(VT_PARTITIONSAMEASTOPOLOGY, 0) != 0;
-  }
-  int32_t partitionElementSize() const {
-    return GetField<int32_t>(VT_PARTITIONELEMENTSIZE, 0);
-  }
-  uint64_t partitionIndexCount() const {
-    return GetField<uint64_t>(VT_PARTITIONINDEXCOUNT, 0);
-  }
-  uint64_t partitionPointCount() const {
-    return GetField<uint64_t>(VT_PARTITIONPOINTCOUNT, 0);
-  }
-  bool chunked() const {
-    return GetField<uint8_t>(VT_CHUNKED, 0) != 0;
-  }
-  uint64_t partitionCandidates() const {
-    return GetField<uint64_t>(VT_PARTITIONCANDIDATES, 0);
-  }
-  int32_t partitionProducerMin() const {
-    return GetField<int32_t>(VT_PARTITIONPRODUCERMIN, 0);
-  }
-  int32_t partitionProducerMax() const {
-    return GetField<int32_t>(VT_PARTITIONPRODUCERMAX, 0);
-  }
-  uint64_t partitionDistinctReads() const {
-    return GetField<uint64_t>(VT_PARTITIONDISTINCTREADS, 0);
-  }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PartitionProducerSet>> *partitionProducerSets() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PartitionProducerSet>> *>(VT_PARTITIONPRODUCERSETS);
   }
   int32_t weightObject() const {
     return GetField<int32_t>(VT_WEIGHTOBJECT, -1);
@@ -16233,12 +14034,6 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   bool weightCurrentPhase() const {
     return GetField<uint8_t>(VT_WEIGHTCURRENTPHASE, 0) != 0;
-  }
-  const rigExec::fb::SkinTopology *topology() const {
-    return GetPointer<const rigExec::fb::SkinTopology *>(VT_TOPOLOGY);
-  }
-  bool topologyResolved() const {
-    return GetField<uint8_t>(VT_TOPOLOGYRESOLVED, 0) != 0;
   }
   /// A surface projector target's shader dial properties.
   const ::flatbuffers::Vector<uint32_t> *shaderDials() const {
@@ -16269,15 +14064,6 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PointsBinding>> *pointBindings() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PointsBinding>> *>(VT_POINTBINDINGS);
   }
-  /// A main skin_topology_fixed revision's rigExec:jointIndices (IntArray)
-  /// and rigExec:jointWeights (FloatArray) input slots, both or neither;
-  /// -1 for none. With a stored layout their defaults are its expansion.
-  int32_t jointIndicesSlot() const {
-    return GetField<int32_t>(VT_JOINTINDICESSLOT, -1);
-  }
-  int32_t jointWeightsSlot() const {
-    return GetField<int32_t>(VT_JOINTWEIGHTSSLOT, -1);
-  }
   int32_t weightField() const {
     return GetField<int32_t>(VT_WEIGHTFIELD, -1);
   }
@@ -16287,6 +14073,12 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> *layoutLeafSites() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> *>(VT_LAYOUTLEAFSITES);
+  }
+  bool rangeRole() const {
+    return GetField<uint8_t>(VT_RANGEROLE, 0) != 0;
+  }
+  bool wholeRole() const {
+    return GetField<uint8_t>(VT_WHOLEROLE, 0) != 0;
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -16308,34 +14100,14 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<int32_t>(verifier, VT_CONSTRAINTDELTA, 4) &&
            VerifyField<int32_t>(verifier, VT_DRIVERFRAMESSOLVER, 4) &&
            VerifyField<uint8_t>(verifier, VT_FINALPHASE, 1) &&
-           VerifyField<uint8_t>(verifier, VT_SKINTOPOLOGYFIXED, 1) &&
-           VerifyOffset(verifier, VT_PACKETINFLUENCES) &&
-           verifier.VerifyVector(packetInfluences()) &&
            VerifyOffset(verifier, VT_CHUNKS) &&
            verifier.VerifyVector(chunks()) &&
            verifier.VerifyVectorOfTables(chunks()) &&
            VerifyField<int32_t>(verifier, VT_CHUNKBASE, 4) &&
-           VerifyOffset(verifier, VT_PARTITIONTOPOLOGY) &&
-           verifier.VerifyTable(partitionTopology()) &&
-           VerifyField<uint8_t>(verifier, VT_PARTITIONSAMEASTOPOLOGY, 1) &&
-           VerifyField<int32_t>(verifier, VT_PARTITIONELEMENTSIZE, 4) &&
-           VerifyField<uint64_t>(verifier, VT_PARTITIONINDEXCOUNT, 8) &&
-           VerifyField<uint64_t>(verifier, VT_PARTITIONPOINTCOUNT, 8) &&
-           VerifyField<uint8_t>(verifier, VT_CHUNKED, 1) &&
-           VerifyField<uint64_t>(verifier, VT_PARTITIONCANDIDATES, 8) &&
-           VerifyField<int32_t>(verifier, VT_PARTITIONPRODUCERMIN, 4) &&
-           VerifyField<int32_t>(verifier, VT_PARTITIONPRODUCERMAX, 4) &&
-           VerifyField<uint64_t>(verifier, VT_PARTITIONDISTINCTREADS, 8) &&
-           VerifyOffset(verifier, VT_PARTITIONPRODUCERSETS) &&
-           verifier.VerifyVector(partitionProducerSets()) &&
-           verifier.VerifyVectorOfTables(partitionProducerSets()) &&
            VerifyField<int32_t>(verifier, VT_WEIGHTOBJECT, 4) &&
            VerifyField<uint8_t>(verifier, VT_WEIGHTOPERATIONDOMAIN, 1) &&
            VerifyField<uint32_t>(verifier, VT_WEIGHTFIELDTARGET, 4) &&
            VerifyField<uint8_t>(verifier, VT_WEIGHTCURRENTPHASE, 1) &&
-           VerifyOffset(verifier, VT_TOPOLOGY) &&
-           verifier.VerifyTable(topology()) &&
-           VerifyField<uint8_t>(verifier, VT_TOPOLOGYRESOLVED, 1) &&
            VerifyOffset(verifier, VT_SHADERDIALS) &&
            verifier.VerifyVector(shaderDials()) &&
            VerifyField<rigExec::fb::Matrix4d>(verifier, VT_MESHWORLDINVERSE, 8) &&
@@ -16349,8 +14121,6 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_POINTBINDINGS) &&
            verifier.VerifyVector(pointBindings()) &&
            verifier.VerifyVectorOfTables(pointBindings()) &&
-           VerifyField<int32_t>(verifier, VT_JOINTINDICESSLOT, 4) &&
-           VerifyField<int32_t>(verifier, VT_JOINTWEIGHTSSLOT, 4) &&
            VerifyField<int32_t>(verifier, VT_WEIGHTFIELD, 4) &&
            VerifyOffset(verifier, VT_LEAFSITES) &&
            verifier.VerifyVector(leafSites()) &&
@@ -16358,6 +14128,8 @@ struct Revision FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_LAYOUTLEAFSITES) &&
            verifier.VerifyVector(layoutLeafSites()) &&
            verifier.VerifyVectorOfTables(layoutLeafSites()) &&
+           VerifyField<uint8_t>(verifier, VT_RANGEROLE, 1) &&
+           VerifyField<uint8_t>(verifier, VT_WHOLEROLE, 1) &&
            verifier.EndTable();
   }
   RigExecWireRevision *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -16408,50 +14180,11 @@ struct RevisionBuilder {
   void add_finalPhase(bool finalPhase) {
     fbb_.AddElement<uint8_t>(Revision::VT_FINALPHASE, static_cast<uint8_t>(finalPhase), 0);
   }
-  void add_skinTopologyFixed(bool skinTopologyFixed) {
-    fbb_.AddElement<uint8_t>(Revision::VT_SKINTOPOLOGYFIXED, static_cast<uint8_t>(skinTopologyFixed), 0);
-  }
-  void add_packetInfluences(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Matrix4d *>> packetInfluences) {
-    fbb_.AddOffset(Revision::VT_PACKETINFLUENCES, packetInfluences);
-  }
   void add_chunks(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Chunk>>> chunks) {
     fbb_.AddOffset(Revision::VT_CHUNKS, chunks);
   }
   void add_chunkBase(int32_t chunkBase) {
     fbb_.AddElement<int32_t>(Revision::VT_CHUNKBASE, chunkBase, 0);
-  }
-  void add_partitionTopology(::flatbuffers::Offset<rigExec::fb::SkinTopology> partitionTopology) {
-    fbb_.AddOffset(Revision::VT_PARTITIONTOPOLOGY, partitionTopology);
-  }
-  void add_partitionSameAsTopology(bool partitionSameAsTopology) {
-    fbb_.AddElement<uint8_t>(Revision::VT_PARTITIONSAMEASTOPOLOGY, static_cast<uint8_t>(partitionSameAsTopology), 0);
-  }
-  void add_partitionElementSize(int32_t partitionElementSize) {
-    fbb_.AddElement<int32_t>(Revision::VT_PARTITIONELEMENTSIZE, partitionElementSize, 0);
-  }
-  void add_partitionIndexCount(uint64_t partitionIndexCount) {
-    fbb_.AddElement<uint64_t>(Revision::VT_PARTITIONINDEXCOUNT, partitionIndexCount, 0);
-  }
-  void add_partitionPointCount(uint64_t partitionPointCount) {
-    fbb_.AddElement<uint64_t>(Revision::VT_PARTITIONPOINTCOUNT, partitionPointCount, 0);
-  }
-  void add_chunked(bool chunked) {
-    fbb_.AddElement<uint8_t>(Revision::VT_CHUNKED, static_cast<uint8_t>(chunked), 0);
-  }
-  void add_partitionCandidates(uint64_t partitionCandidates) {
-    fbb_.AddElement<uint64_t>(Revision::VT_PARTITIONCANDIDATES, partitionCandidates, 0);
-  }
-  void add_partitionProducerMin(int32_t partitionProducerMin) {
-    fbb_.AddElement<int32_t>(Revision::VT_PARTITIONPRODUCERMIN, partitionProducerMin, 0);
-  }
-  void add_partitionProducerMax(int32_t partitionProducerMax) {
-    fbb_.AddElement<int32_t>(Revision::VT_PARTITIONPRODUCERMAX, partitionProducerMax, 0);
-  }
-  void add_partitionDistinctReads(uint64_t partitionDistinctReads) {
-    fbb_.AddElement<uint64_t>(Revision::VT_PARTITIONDISTINCTREADS, partitionDistinctReads, 0);
-  }
-  void add_partitionProducerSets(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PartitionProducerSet>>> partitionProducerSets) {
-    fbb_.AddOffset(Revision::VT_PARTITIONPRODUCERSETS, partitionProducerSets);
   }
   void add_weightObject(int32_t weightObject) {
     fbb_.AddElement<int32_t>(Revision::VT_WEIGHTOBJECT, weightObject, -1);
@@ -16464,12 +14197,6 @@ struct RevisionBuilder {
   }
   void add_weightCurrentPhase(bool weightCurrentPhase) {
     fbb_.AddElement<uint8_t>(Revision::VT_WEIGHTCURRENTPHASE, static_cast<uint8_t>(weightCurrentPhase), 0);
-  }
-  void add_topology(::flatbuffers::Offset<rigExec::fb::SkinTopology> topology) {
-    fbb_.AddOffset(Revision::VT_TOPOLOGY, topology);
-  }
-  void add_topologyResolved(bool topologyResolved) {
-    fbb_.AddElement<uint8_t>(Revision::VT_TOPOLOGYRESOLVED, static_cast<uint8_t>(topologyResolved), 0);
   }
   void add_shaderDials(::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> shaderDials) {
     fbb_.AddOffset(Revision::VT_SHADERDIALS, shaderDials);
@@ -16489,12 +14216,6 @@ struct RevisionBuilder {
   void add_pointBindings(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PointsBinding>>> pointBindings) {
     fbb_.AddOffset(Revision::VT_POINTBINDINGS, pointBindings);
   }
-  void add_jointIndicesSlot(int32_t jointIndicesSlot) {
-    fbb_.AddElement<int32_t>(Revision::VT_JOINTINDICESSLOT, jointIndicesSlot, -1);
-  }
-  void add_jointWeightsSlot(int32_t jointWeightsSlot) {
-    fbb_.AddElement<int32_t>(Revision::VT_JOINTWEIGHTSSLOT, jointWeightsSlot, -1);
-  }
   void add_weightField(int32_t weightField) {
     fbb_.AddElement<int32_t>(Revision::VT_WEIGHTFIELD, weightField, -1);
   }
@@ -16503,6 +14224,12 @@ struct RevisionBuilder {
   }
   void add_layoutLeafSites(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>>> layoutLeafSites) {
     fbb_.AddOffset(Revision::VT_LAYOUTLEAFSITES, layoutLeafSites);
+  }
+  void add_rangeRole(bool rangeRole) {
+    fbb_.AddElement<uint8_t>(Revision::VT_RANGEROLE, static_cast<uint8_t>(rangeRole), 0);
+  }
+  void add_wholeRole(bool wholeRole) {
+    fbb_.AddElement<uint8_t>(Revision::VT_WHOLEROLE, static_cast<uint8_t>(wholeRole), 0);
   }
   explicit RevisionBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -16531,65 +14258,37 @@ inline ::flatbuffers::Offset<Revision> CreateRevision(
     int32_t constraintDelta = -1,
     int32_t driverFramesSolver = -1,
     bool finalPhase = false,
-    bool skinTopologyFixed = false,
-    ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::Matrix4d *>> packetInfluences = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Chunk>>> chunks = 0,
     int32_t chunkBase = 0,
-    ::flatbuffers::Offset<rigExec::fb::SkinTopology> partitionTopology = 0,
-    bool partitionSameAsTopology = false,
-    int32_t partitionElementSize = 0,
-    uint64_t partitionIndexCount = 0,
-    uint64_t partitionPointCount = 0,
-    bool chunked = false,
-    uint64_t partitionCandidates = 0,
-    int32_t partitionProducerMin = 0,
-    int32_t partitionProducerMax = 0,
-    uint64_t partitionDistinctReads = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PartitionProducerSet>>> partitionProducerSets = 0,
     int32_t weightObject = -1,
     bool weightOperationDomain = false,
     uint32_t weightFieldTarget = 0,
     bool weightCurrentPhase = false,
-    ::flatbuffers::Offset<rigExec::fb::SkinTopology> topology = 0,
-    bool topologyResolved = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> shaderDials = 0,
     const rigExec::fb::Matrix4d *meshWorldInverse = nullptr,
     ::flatbuffers::Offset<rigExec::fb::Input> defaultWeight = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> transformRecords = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::UintList>>> influenceRecords = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PointsBinding>>> pointBindings = 0,
-    int32_t jointIndicesSlot = -1,
-    int32_t jointWeightsSlot = -1,
     int32_t weightField = -1,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>>> leafSites = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>>> layoutLeafSites = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>>> layoutLeafSites = 0,
+    bool rangeRole = false,
+    bool wholeRole = false) {
   RevisionBuilder builder_(_fbb);
-  builder_.add_partitionDistinctReads(partitionDistinctReads);
-  builder_.add_partitionCandidates(partitionCandidates);
-  builder_.add_partitionPointCount(partitionPointCount);
-  builder_.add_partitionIndexCount(partitionIndexCount);
   builder_.add_layoutLeafSites(layoutLeafSites);
   builder_.add_leafSites(leafSites);
   builder_.add_weightField(weightField);
-  builder_.add_jointWeightsSlot(jointWeightsSlot);
-  builder_.add_jointIndicesSlot(jointIndicesSlot);
   builder_.add_pointBindings(pointBindings);
   builder_.add_influenceRecords(influenceRecords);
   builder_.add_transformRecords(transformRecords);
   builder_.add_defaultWeight(defaultWeight);
   builder_.add_meshWorldInverse(meshWorldInverse);
   builder_.add_shaderDials(shaderDials);
-  builder_.add_topology(topology);
   builder_.add_weightFieldTarget(weightFieldTarget);
   builder_.add_weightObject(weightObject);
-  builder_.add_partitionProducerSets(partitionProducerSets);
-  builder_.add_partitionProducerMax(partitionProducerMax);
-  builder_.add_partitionProducerMin(partitionProducerMin);
-  builder_.add_partitionElementSize(partitionElementSize);
-  builder_.add_partitionTopology(partitionTopology);
   builder_.add_chunkBase(chunkBase);
   builder_.add_chunks(chunks);
-  builder_.add_packetInfluences(packetInfluences);
   builder_.add_driverFramesSolver(driverFramesSolver);
   builder_.add_constraintDelta(constraintDelta);
   builder_.add_carrySpaceSlot(carrySpaceSlot);
@@ -16601,12 +14300,10 @@ inline ::flatbuffers::Offset<Revision> CreateRevision(
   builder_.add_moverPrim(moverPrim);
   builder_.add_target(target);
   builder_.add_moverPath(moverPath);
-  builder_.add_topologyResolved(topologyResolved);
+  builder_.add_wholeRole(wholeRole);
+  builder_.add_rangeRole(rangeRole);
   builder_.add_weightCurrentPhase(weightCurrentPhase);
   builder_.add_weightOperationDomain(weightOperationDomain);
-  builder_.add_chunked(chunked);
-  builder_.add_partitionSameAsTopology(partitionSameAsTopology);
-  builder_.add_skinTopologyFixed(skinTopologyFixed);
   builder_.add_finalPhase(finalPhase);
   builder_.add_op(op);
   return builder_.Finish();
@@ -16632,43 +14329,26 @@ inline ::flatbuffers::Offset<Revision> CreateRevisionDirect(
     int32_t constraintDelta = -1,
     int32_t driverFramesSolver = -1,
     bool finalPhase = false,
-    bool skinTopologyFixed = false,
-    const std::vector<rigExec::fb::Matrix4d> *packetInfluences = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::Chunk>> *chunks = nullptr,
     int32_t chunkBase = 0,
-    ::flatbuffers::Offset<rigExec::fb::SkinTopology> partitionTopology = 0,
-    bool partitionSameAsTopology = false,
-    int32_t partitionElementSize = 0,
-    uint64_t partitionIndexCount = 0,
-    uint64_t partitionPointCount = 0,
-    bool chunked = false,
-    uint64_t partitionCandidates = 0,
-    int32_t partitionProducerMin = 0,
-    int32_t partitionProducerMax = 0,
-    uint64_t partitionDistinctReads = 0,
-    const std::vector<::flatbuffers::Offset<rigExec::fb::PartitionProducerSet>> *partitionProducerSets = nullptr,
     int32_t weightObject = -1,
     bool weightOperationDomain = false,
     uint32_t weightFieldTarget = 0,
     bool weightCurrentPhase = false,
-    ::flatbuffers::Offset<rigExec::fb::SkinTopology> topology = 0,
-    bool topologyResolved = false,
     const std::vector<uint32_t> *shaderDials = nullptr,
     const rigExec::fb::Matrix4d *meshWorldInverse = nullptr,
     ::flatbuffers::Offset<rigExec::fb::Input> defaultWeight = 0,
     const std::vector<uint32_t> *transformRecords = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::UintList>> *influenceRecords = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::PointsBinding>> *pointBindings = nullptr,
-    int32_t jointIndicesSlot = -1,
-    int32_t jointWeightsSlot = -1,
     int32_t weightField = -1,
     const std::vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> *leafSites = nullptr,
-    const std::vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> *layoutLeafSites = nullptr) {
+    const std::vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> *layoutLeafSites = nullptr,
+    bool rangeRole = false,
+    bool wholeRole = false) {
   auto blendChannels__ = blendChannels ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::BlendChannel>>(*blendChannels) : 0;
   auto influenceSlots__ = influenceSlots ? _fbb.CreateVector<int32_t>(*influenceSlots) : 0;
-  auto packetInfluences__ = packetInfluences ? _fbb.CreateVectorOfStructs<rigExec::fb::Matrix4d>(*packetInfluences) : 0;
   auto chunks__ = chunks ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Chunk>>(*chunks) : 0;
-  auto partitionProducerSets__ = partitionProducerSets ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::PartitionProducerSet>>(*partitionProducerSets) : 0;
   auto shaderDials__ = shaderDials ? _fbb.CreateVector<uint32_t>(*shaderDials) : 0;
   auto transformRecords__ = transformRecords ? _fbb.CreateVector<uint32_t>(*transformRecords) : 0;
   auto influenceRecords__ = influenceRecords ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::UintList>>(*influenceRecords) : 0;
@@ -16690,38 +14370,23 @@ inline ::flatbuffers::Offset<Revision> CreateRevisionDirect(
       constraintDelta,
       driverFramesSolver,
       finalPhase,
-      skinTopologyFixed,
-      packetInfluences__,
       chunks__,
       chunkBase,
-      partitionTopology,
-      partitionSameAsTopology,
-      partitionElementSize,
-      partitionIndexCount,
-      partitionPointCount,
-      chunked,
-      partitionCandidates,
-      partitionProducerMin,
-      partitionProducerMax,
-      partitionDistinctReads,
-      partitionProducerSets__,
       weightObject,
       weightOperationDomain,
       weightFieldTarget,
       weightCurrentPhase,
-      topology,
-      topologyResolved,
       shaderDials__,
       meshWorldInverse,
       defaultWeight,
       transformRecords__,
       influenceRecords__,
       pointBindings__,
-      jointIndicesSlot,
-      jointWeightsSlot,
       weightField,
       leafSites__,
-      layoutLeafSites__);
+      layoutLeafSites__,
+      rangeRole,
+      wholeRole);
 }
 
 ::flatbuffers::Offset<Revision> CreateRevision(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireRevision *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -17026,16 +14691,16 @@ struct RigExecWireWeightObject : public ::flatbuffers::NativeTable {
   std::vector<float> falloffCurve{};
   bool envelopeOnly = false;
   bool samplesInFlight = false;
-  uint32_t oraclePlaneAxis = 0;
-  uint32_t oraclePlaneBounds = 0;
-  std::string oraclePhaseError{};
-  std::string oracleStaticError{};
+  uint32_t fieldPlaneAxis = 0;
+  uint32_t fieldPlaneBounds = 0;
+  std::string fieldPhaseError{};
+  std::string fieldStaticError{};
   int32_t valuesSlot = -1;
   int32_t indicesSlot = -1;
-  int32_t oracleSamplesSlot = -1;
-  int32_t oracleCurveSlot = -1;
-  int32_t oraclePlaneAxisSlot = -1;
-  int32_t oraclePlaneBoundsSlot = -1;
+  int32_t fieldSamplesSlot = -1;
+  int32_t fieldCurveSlot = -1;
+  int32_t fieldPlaneAxisSlot = -1;
+  int32_t fieldPlaneBoundsSlot = -1;
   RigExecWireWeightObject() = default;
   RigExecWireWeightObject(const RigExecWireWeightObject &o);
   RigExecWireWeightObject(RigExecWireWeightObject&&) FLATBUFFERS_NOEXCEPT = default;
@@ -17043,7 +14708,7 @@ struct RigExecWireWeightObject : public ::flatbuffers::NativeTable {
 };
 
 /// One weight object: its composition by value, its scalar reads, and the
-/// facts the runtime's port of the weight oracle needs. `base` and `inputs`
+/// facts the runtime's weight field needs. `base` and `inputs`
 /// index lower entries of the same table (dependency order).
 struct WeightObject FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef RigExecWireWeightObject NativeTableType;
@@ -17057,53 +14722,53 @@ struct WeightObject FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_TYPE = 6,
     VT_REPRESENTATION = 8,
     VT_RANGEPOLICY = 10,
-    VT_DEFAULTWEIGHT = 16,
-    VT_BASE = 18,
-    VT_INPUTS = 20,
-    VT_DRIVER = 22,
-    VT_SCALE = 24,
-    VT_BIAS = 26,
-    VT_COMBINEMODE = 28,
-    VT_STRENGTH = 30,
-    VT_INVERT = 32,
-    VT_COMBINETARGETPOINTS = 34,
-    VT_COMBINETARGETVALID = 36,
-    VT_COSTELEMENTS = 38,
-    VT_PROVIDERSLOT = 40,
-    VT_FALLOFFMIN = 42,
-    VT_FALLOFFMAX = 44,
-    VT_SCALEXPOS = 46,
-    VT_SCALEYPOS = 48,
-    VT_SCALEZPOS = 50,
-    VT_SCALEXNEG = 52,
-    VT_SCALEYNEG = 54,
-    VT_SCALEZNEG = 56,
-    VT_SCALEX = 58,
-    VT_SCALEY = 60,
-    VT_SCALEZ = 62,
-    VT_EXTENTU = 64,
-    VT_EXTENTV = 66,
-    VT_PLANEAXIS = 68,
-    VT_PLANEBOUNDS = 70,
-    VT_TARGETPOINTS = 72,
-    VT_TARGETVALID = 74,
-    VT_SAMPLEPOINTS = 76,
-    VT_SAMPLEVALID = 78,
-    VT_CURVEPOINTS = 80,
-    VT_CURVEVALID = 82,
-    VT_FALLOFFCURVE = 84,
-    VT_ENVELOPEONLY = 86,
-    VT_SAMPLESINFLIGHT = 88,
-    VT_ORACLEPLANEAXIS = 94,
-    VT_ORACLEPLANEBOUNDS = 96,
-    VT_ORACLEPHASEERROR = 98,
-    VT_ORACLESTATICERROR = 100,
-    VT_VALUESSLOT = 102,
-    VT_INDICESSLOT = 104,
-    VT_ORACLESAMPLESSLOT = 106,
-    VT_ORACLECURVESLOT = 108,
-    VT_ORACLEPLANEAXISSLOT = 110,
-    VT_ORACLEPLANEBOUNDSSLOT = 112
+    VT_DEFAULTWEIGHT = 12,
+    VT_BASE = 14,
+    VT_INPUTS = 16,
+    VT_DRIVER = 18,
+    VT_SCALE = 20,
+    VT_BIAS = 22,
+    VT_COMBINEMODE = 24,
+    VT_STRENGTH = 26,
+    VT_INVERT = 28,
+    VT_COMBINETARGETPOINTS = 30,
+    VT_COMBINETARGETVALID = 32,
+    VT_COSTELEMENTS = 34,
+    VT_PROVIDERSLOT = 36,
+    VT_FALLOFFMIN = 38,
+    VT_FALLOFFMAX = 40,
+    VT_SCALEXPOS = 42,
+    VT_SCALEYPOS = 44,
+    VT_SCALEZPOS = 46,
+    VT_SCALEXNEG = 48,
+    VT_SCALEYNEG = 50,
+    VT_SCALEZNEG = 52,
+    VT_SCALEX = 54,
+    VT_SCALEY = 56,
+    VT_SCALEZ = 58,
+    VT_EXTENTU = 60,
+    VT_EXTENTV = 62,
+    VT_PLANEAXIS = 64,
+    VT_PLANEBOUNDS = 66,
+    VT_TARGETPOINTS = 68,
+    VT_TARGETVALID = 70,
+    VT_SAMPLEPOINTS = 72,
+    VT_SAMPLEVALID = 74,
+    VT_CURVEPOINTS = 76,
+    VT_CURVEVALID = 78,
+    VT_FALLOFFCURVE = 80,
+    VT_ENVELOPEONLY = 82,
+    VT_SAMPLESINFLIGHT = 84,
+    VT_FIELDPLANEAXIS = 86,
+    VT_FIELDPLANEBOUNDS = 88,
+    VT_FIELDPHASEERROR = 90,
+    VT_FIELDSTATICERROR = 92,
+    VT_VALUESSLOT = 94,
+    VT_INDICESSLOT = 96,
+    VT_FIELDSAMPLESSLOT = 98,
+    VT_FIELDCURVESLOT = 100,
+    VT_FIELDPLANEAXISSLOT = 102,
+    VT_FIELDPLANEBOUNDSSLOT = 104
   };
   uint32_t path() const {
     return GetField<uint32_t>(VT_PATH, 0);
@@ -17208,8 +14873,8 @@ struct WeightObject FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint32_t planeBounds() const {
     return GetField<uint32_t>(VT_PLANEBOUNDS, 0);
   }
-  /// Oracle objects retain the full authored weightTarget cardinality.
-  /// Canonical prim targets have valid=0: raw oracle fallback reads them,
+  /// Field-resolved objects retain the full authored weightTarget cardinality.
+  /// Canonical prim targets have valid=0: raw field fallback reads them,
   /// while packet gathering skips them, preserving native gather semantics.
   const ::flatbuffers::Vector<uint32_t> *targetPoints() const {
     return GetPointer<const ::flatbuffers::Vector<uint32_t> *>(VT_TARGETPOINTS);
@@ -17243,29 +14908,29 @@ struct WeightObject FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     return GetField<uint8_t>(VT_SAMPLESINFLIGHT, 0) != 0;
   }
   /// A plane volume's rigExec:planeAxis and rigExec:planeBounds as the
-  /// oracle reads them (the fallback only when the attribute is absent);
+  /// weight field reads them (the fallback only when the attribute is absent);
   /// Token path ids, 0 for every other type.
-  uint32_t oraclePlaneAxis() const {
-    return GetField<uint32_t>(VT_ORACLEPLANEAXIS, 0);
+  uint32_t fieldPlaneAxis() const {
+    return GetField<uint32_t>(VT_FIELDPLANEAXIS, 0);
   }
-  uint32_t oraclePlaneBounds() const {
-    return GetField<uint32_t>(VT_ORACLEPLANEBOUNDS, 0);
+  uint32_t fieldPlaneBounds() const {
+    return GetField<uint32_t>(VT_FIELDPLANEBOUNDS, 0);
   }
-  /// The oracle's error text when the read-phase check fails, else empty.
-  const ::flatbuffers::String *oraclePhaseError() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_ORACLEPHASEERROR);
+  /// The field's error text when the read-phase check fails, else empty.
+  const ::flatbuffers::String *fieldPhaseError() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_FIELDPHASEERROR);
   }
-  /// The oracle's error text for the object's first structural failure,
+  /// The field's error text for the object's first structural failure,
   /// which precedes every per-run read of it; else empty.
-  const ::flatbuffers::String *oracleStaticError() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_ORACLESTATICERROR);
+  const ::flatbuffers::String *fieldStaticError() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_FIELDSTATICERROR);
   }
   /// Input slots, -1 for none: the painted rigExec:values (FloatArray)
   /// and rigExec:indices (IntArray), whose defaults are their values at
-  /// Default; and, for an object the oracle resolves, the points a volume
+  /// Default; and, for an object the weight field resolves, the points a volume
   /// not in flight samples (rigExec:sampleSource, else
   /// rigExec:weightTarget) and a curve volume's rigExec:curve points
-  /// (Vec3fArray, each at the attribute the oracle resolves its
+  /// (Vec3fArray, each at the attribute the weight field resolves its
   /// relationship to), read at the time.
   int32_t valuesSlot() const {
     return GetField<int32_t>(VT_VALUESSLOT, -1);
@@ -17273,19 +14938,19 @@ struct WeightObject FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   int32_t indicesSlot() const {
     return GetField<int32_t>(VT_INDICESSLOT, -1);
   }
-  int32_t oracleSamplesSlot() const {
-    return GetField<int32_t>(VT_ORACLESAMPLESSLOT, -1);
+  int32_t fieldSamplesSlot() const {
+    return GetField<int32_t>(VT_FIELDSAMPLESSLOT, -1);
   }
-  int32_t oracleCurveSlot() const {
-    return GetField<int32_t>(VT_ORACLECURVESLOT, -1);
+  int32_t fieldCurveSlot() const {
+    return GetField<int32_t>(VT_FIELDCURVESLOT, -1);
   }
   /// Raw token transport; -1 distinguishes an absent attribute's default
   /// from an existing attribute whose sampled Get fails.
-  int32_t oraclePlaneAxisSlot() const {
-    return GetField<int32_t>(VT_ORACLEPLANEAXISSLOT, -1);
+  int32_t fieldPlaneAxisSlot() const {
+    return GetField<int32_t>(VT_FIELDPLANEAXISSLOT, -1);
   }
-  int32_t oraclePlaneBoundsSlot() const {
-    return GetField<int32_t>(VT_ORACLEPLANEBOUNDSSLOT, -1);
+  int32_t fieldPlaneBoundsSlot() const {
+    return GetField<int32_t>(VT_FIELDPLANEBOUNDSSLOT, -1);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -17360,18 +15025,18 @@ struct WeightObject FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyVector(falloffCurve()) &&
            VerifyField<uint8_t>(verifier, VT_ENVELOPEONLY, 1) &&
            VerifyField<uint8_t>(verifier, VT_SAMPLESINFLIGHT, 1) &&
-           VerifyField<uint32_t>(verifier, VT_ORACLEPLANEAXIS, 4) &&
-           VerifyField<uint32_t>(verifier, VT_ORACLEPLANEBOUNDS, 4) &&
-           VerifyOffset(verifier, VT_ORACLEPHASEERROR) &&
-           verifier.VerifyString(oraclePhaseError()) &&
-           VerifyOffset(verifier, VT_ORACLESTATICERROR) &&
-           verifier.VerifyString(oracleStaticError()) &&
+           VerifyField<uint32_t>(verifier, VT_FIELDPLANEAXIS, 4) &&
+           VerifyField<uint32_t>(verifier, VT_FIELDPLANEBOUNDS, 4) &&
+           VerifyOffset(verifier, VT_FIELDPHASEERROR) &&
+           verifier.VerifyString(fieldPhaseError()) &&
+           VerifyOffset(verifier, VT_FIELDSTATICERROR) &&
+           verifier.VerifyString(fieldStaticError()) &&
            VerifyField<int32_t>(verifier, VT_VALUESSLOT, 4) &&
            VerifyField<int32_t>(verifier, VT_INDICESSLOT, 4) &&
-           VerifyField<int32_t>(verifier, VT_ORACLESAMPLESSLOT, 4) &&
-           VerifyField<int32_t>(verifier, VT_ORACLECURVESLOT, 4) &&
-           VerifyField<int32_t>(verifier, VT_ORACLEPLANEAXISSLOT, 4) &&
-           VerifyField<int32_t>(verifier, VT_ORACLEPLANEBOUNDSSLOT, 4) &&
+           VerifyField<int32_t>(verifier, VT_FIELDSAMPLESSLOT, 4) &&
+           VerifyField<int32_t>(verifier, VT_FIELDCURVESLOT, 4) &&
+           VerifyField<int32_t>(verifier, VT_FIELDPLANEAXISSLOT, 4) &&
+           VerifyField<int32_t>(verifier, VT_FIELDPLANEBOUNDSSLOT, 4) &&
            verifier.EndTable();
   }
   RigExecWireWeightObject *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -17506,17 +15171,17 @@ struct WeightObjectBuilder {
   void add_samplesInFlight(bool samplesInFlight) {
     fbb_.AddElement<uint8_t>(WeightObject::VT_SAMPLESINFLIGHT, static_cast<uint8_t>(samplesInFlight), 0);
   }
-  void add_oraclePlaneAxis(uint32_t oraclePlaneAxis) {
-    fbb_.AddElement<uint32_t>(WeightObject::VT_ORACLEPLANEAXIS, oraclePlaneAxis, 0);
+  void add_fieldPlaneAxis(uint32_t fieldPlaneAxis) {
+    fbb_.AddElement<uint32_t>(WeightObject::VT_FIELDPLANEAXIS, fieldPlaneAxis, 0);
   }
-  void add_oraclePlaneBounds(uint32_t oraclePlaneBounds) {
-    fbb_.AddElement<uint32_t>(WeightObject::VT_ORACLEPLANEBOUNDS, oraclePlaneBounds, 0);
+  void add_fieldPlaneBounds(uint32_t fieldPlaneBounds) {
+    fbb_.AddElement<uint32_t>(WeightObject::VT_FIELDPLANEBOUNDS, fieldPlaneBounds, 0);
   }
-  void add_oraclePhaseError(::flatbuffers::Offset<::flatbuffers::String> oraclePhaseError) {
-    fbb_.AddOffset(WeightObject::VT_ORACLEPHASEERROR, oraclePhaseError);
+  void add_fieldPhaseError(::flatbuffers::Offset<::flatbuffers::String> fieldPhaseError) {
+    fbb_.AddOffset(WeightObject::VT_FIELDPHASEERROR, fieldPhaseError);
   }
-  void add_oracleStaticError(::flatbuffers::Offset<::flatbuffers::String> oracleStaticError) {
-    fbb_.AddOffset(WeightObject::VT_ORACLESTATICERROR, oracleStaticError);
+  void add_fieldStaticError(::flatbuffers::Offset<::flatbuffers::String> fieldStaticError) {
+    fbb_.AddOffset(WeightObject::VT_FIELDSTATICERROR, fieldStaticError);
   }
   void add_valuesSlot(int32_t valuesSlot) {
     fbb_.AddElement<int32_t>(WeightObject::VT_VALUESSLOT, valuesSlot, -1);
@@ -17524,17 +15189,17 @@ struct WeightObjectBuilder {
   void add_indicesSlot(int32_t indicesSlot) {
     fbb_.AddElement<int32_t>(WeightObject::VT_INDICESSLOT, indicesSlot, -1);
   }
-  void add_oracleSamplesSlot(int32_t oracleSamplesSlot) {
-    fbb_.AddElement<int32_t>(WeightObject::VT_ORACLESAMPLESSLOT, oracleSamplesSlot, -1);
+  void add_fieldSamplesSlot(int32_t fieldSamplesSlot) {
+    fbb_.AddElement<int32_t>(WeightObject::VT_FIELDSAMPLESSLOT, fieldSamplesSlot, -1);
   }
-  void add_oracleCurveSlot(int32_t oracleCurveSlot) {
-    fbb_.AddElement<int32_t>(WeightObject::VT_ORACLECURVESLOT, oracleCurveSlot, -1);
+  void add_fieldCurveSlot(int32_t fieldCurveSlot) {
+    fbb_.AddElement<int32_t>(WeightObject::VT_FIELDCURVESLOT, fieldCurveSlot, -1);
   }
-  void add_oraclePlaneAxisSlot(int32_t oraclePlaneAxisSlot) {
-    fbb_.AddElement<int32_t>(WeightObject::VT_ORACLEPLANEAXISSLOT, oraclePlaneAxisSlot, -1);
+  void add_fieldPlaneAxisSlot(int32_t fieldPlaneAxisSlot) {
+    fbb_.AddElement<int32_t>(WeightObject::VT_FIELDPLANEAXISSLOT, fieldPlaneAxisSlot, -1);
   }
-  void add_oraclePlaneBoundsSlot(int32_t oraclePlaneBoundsSlot) {
-    fbb_.AddElement<int32_t>(WeightObject::VT_ORACLEPLANEBOUNDSSLOT, oraclePlaneBoundsSlot, -1);
+  void add_fieldPlaneBoundsSlot(int32_t fieldPlaneBoundsSlot) {
+    fbb_.AddElement<int32_t>(WeightObject::VT_FIELDPLANEBOUNDSSLOT, fieldPlaneBoundsSlot, -1);
   }
   explicit WeightObjectBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -17609,28 +15274,28 @@ inline ::flatbuffers::Offset<WeightObject> CreateWeightObject(
     ::flatbuffers::Offset<::flatbuffers::Vector<float>> falloffCurve = 0,
     bool envelopeOnly = false,
     bool samplesInFlight = false,
-    uint32_t oraclePlaneAxis = 0,
-    uint32_t oraclePlaneBounds = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> oraclePhaseError = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> oracleStaticError = 0,
+    uint32_t fieldPlaneAxis = 0,
+    uint32_t fieldPlaneBounds = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> fieldPhaseError = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> fieldStaticError = 0,
     int32_t valuesSlot = -1,
     int32_t indicesSlot = -1,
-    int32_t oracleSamplesSlot = -1,
-    int32_t oracleCurveSlot = -1,
-    int32_t oraclePlaneAxisSlot = -1,
-    int32_t oraclePlaneBoundsSlot = -1) {
+    int32_t fieldSamplesSlot = -1,
+    int32_t fieldCurveSlot = -1,
+    int32_t fieldPlaneAxisSlot = -1,
+    int32_t fieldPlaneBoundsSlot = -1) {
   WeightObjectBuilder builder_(_fbb);
   builder_.add_costElements(costElements);
-  builder_.add_oraclePlaneBoundsSlot(oraclePlaneBoundsSlot);
-  builder_.add_oraclePlaneAxisSlot(oraclePlaneAxisSlot);
-  builder_.add_oracleCurveSlot(oracleCurveSlot);
-  builder_.add_oracleSamplesSlot(oracleSamplesSlot);
+  builder_.add_fieldPlaneBoundsSlot(fieldPlaneBoundsSlot);
+  builder_.add_fieldPlaneAxisSlot(fieldPlaneAxisSlot);
+  builder_.add_fieldCurveSlot(fieldCurveSlot);
+  builder_.add_fieldSamplesSlot(fieldSamplesSlot);
   builder_.add_indicesSlot(indicesSlot);
   builder_.add_valuesSlot(valuesSlot);
-  builder_.add_oracleStaticError(oracleStaticError);
-  builder_.add_oraclePhaseError(oraclePhaseError);
-  builder_.add_oraclePlaneBounds(oraclePlaneBounds);
-  builder_.add_oraclePlaneAxis(oraclePlaneAxis);
+  builder_.add_fieldStaticError(fieldStaticError);
+  builder_.add_fieldPhaseError(fieldPhaseError);
+  builder_.add_fieldPlaneBounds(fieldPlaneBounds);
+  builder_.add_fieldPlaneAxis(fieldPlaneAxis);
   builder_.add_falloffCurve(falloffCurve);
   builder_.add_curveValid(curveValid);
   builder_.add_curvePoints(curvePoints);
@@ -17722,16 +15387,16 @@ inline ::flatbuffers::Offset<WeightObject> CreateWeightObjectDirect(
     const std::vector<float> *falloffCurve = nullptr,
     bool envelopeOnly = false,
     bool samplesInFlight = false,
-    uint32_t oraclePlaneAxis = 0,
-    uint32_t oraclePlaneBounds = 0,
-    const char *oraclePhaseError = nullptr,
-    const char *oracleStaticError = nullptr,
+    uint32_t fieldPlaneAxis = 0,
+    uint32_t fieldPlaneBounds = 0,
+    const char *fieldPhaseError = nullptr,
+    const char *fieldStaticError = nullptr,
     int32_t valuesSlot = -1,
     int32_t indicesSlot = -1,
-    int32_t oracleSamplesSlot = -1,
-    int32_t oracleCurveSlot = -1,
-    int32_t oraclePlaneAxisSlot = -1,
-    int32_t oraclePlaneBoundsSlot = -1) {
+    int32_t fieldSamplesSlot = -1,
+    int32_t fieldCurveSlot = -1,
+    int32_t fieldPlaneAxisSlot = -1,
+    int32_t fieldPlaneBoundsSlot = -1) {
   auto inputs__ = inputs ? _fbb.CreateVector<int32_t>(*inputs) : 0;
   auto combineTargetPoints__ = combineTargetPoints ? _fbb.CreateVector<uint32_t>(*combineTargetPoints) : 0;
   auto combineTargetValid__ = combineTargetValid ? _fbb.CreateVector<uint8_t>(*combineTargetValid) : 0;
@@ -17742,8 +15407,8 @@ inline ::flatbuffers::Offset<WeightObject> CreateWeightObjectDirect(
   auto curvePoints__ = curvePoints ? _fbb.CreateVector<uint32_t>(*curvePoints) : 0;
   auto curveValid__ = curveValid ? _fbb.CreateVector<uint8_t>(*curveValid) : 0;
   auto falloffCurve__ = falloffCurve ? _fbb.CreateVector<float>(*falloffCurve) : 0;
-  auto oraclePhaseError__ = oraclePhaseError ? _fbb.CreateString(oraclePhaseError) : 0;
-  auto oracleStaticError__ = oracleStaticError ? _fbb.CreateString(oracleStaticError) : 0;
+  auto fieldPhaseError__ = fieldPhaseError ? _fbb.CreateString(fieldPhaseError) : 0;
+  auto fieldStaticError__ = fieldStaticError ? _fbb.CreateString(fieldStaticError) : 0;
   return rigExec::fb::CreateWeightObject(
       _fbb,
       path,
@@ -17787,16 +15452,16 @@ inline ::flatbuffers::Offset<WeightObject> CreateWeightObjectDirect(
       falloffCurve__,
       envelopeOnly,
       samplesInFlight,
-      oraclePlaneAxis,
-      oraclePlaneBounds,
-      oraclePhaseError__,
-      oracleStaticError__,
+      fieldPlaneAxis,
+      fieldPlaneBounds,
+      fieldPhaseError__,
+      fieldStaticError__,
       valuesSlot,
       indicesSlot,
-      oracleSamplesSlot,
-      oracleCurveSlot,
-      oraclePlaneAxisSlot,
-      oraclePlaneBoundsSlot);
+      fieldSamplesSlot,
+      fieldCurveSlot,
+      fieldPlaneAxisSlot,
+      fieldPlaneBoundsSlot);
 }
 
 ::flatbuffers::Offset<WeightObject> CreateWeightObject(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireWeightObject *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -17812,7 +15477,7 @@ struct RigExecWireWeightFieldPointRead : public ::flatbuffers::NativeTable {
   RigExecWireWeightFieldPointRead &operator=(RigExecWireWeightFieldPointRead o) FLATBUFFERS_NOEXCEPT;
 };
 
-/// One actual native per-consumer oracle context; never shared by object alone.
+/// One per-consumer weight field context; never shared by object alone.
 struct WeightFieldPointRead FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef RigExecWireWeightFieldPointRead NativeTableType;
   typedef WeightFieldPointReadBuilder Builder;
@@ -19234,204 +16899,6 @@ struct ExternalDeclaredInput::Traits {
 };
 
 ::flatbuffers::Offset<ExternalDeclaredInput> CreateExternalDeclaredInput(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireExternalDeclaredInput *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
-struct RigExecWireExternalMover : public ::flatbuffers::NativeTable {
-  typedef ExternalMover TableType;
-  uint32_t chain = 0;
-  uint32_t revision = 0;
-  uint32_t type = 0;
-  std::vector<uint8_t> epoch{};
-  std::vector<rigExec::fb::RigExecWireInput> inputs{};
-  std::vector<uint32_t> phasedFallback{};
-  std::vector<uint8_t> v2Frame{};
-  bool v2FrameValid = false;
-  std::vector<rigExec::fb::RigExecWireExternalDeclaredInput> declaredInputs{};
-};
-
-/// One plugin mover revision (op External).
-struct ExternalMover FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef RigExecWireExternalMover NativeTableType;
-  typedef ExternalMoverBuilder Builder;
-  struct Traits;
-  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
-    return ExternalMoverTypeTable();
-  }
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_CHAIN = 4,
-    VT_REVISION = 6,
-    VT_TYPE = 8,
-    VT_EPOCH = 10,
-    VT_INPUTS = 12,
-    VT_PHASEDFALLBACK = 14,
-    VT_V2FRAME = 16,
-    VT_V2FRAMEVALID = 18,
-    VT_DECLAREDINPUTS = 20
-  };
-  uint32_t chain() const {
-    return GetField<uint32_t>(VT_CHAIN, 0);
-  }
-  uint32_t revision() const {
-    return GetField<uint32_t>(VT_REVISION, 0);
-  }
-  /// Token: the handler name the plugin registered.
-  uint32_t type() const {
-    return GetField<uint32_t>(VT_TYPE, 0);
-  }
-  /// Plugin-owned bytes, identical on every evaluation.
-  const ::flatbuffers::Vector<uint8_t> *epoch() const {
-    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_EPOCH);
-  }
-  /// The inputs the plugin declared, in kernel order.
-  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>> *inputs() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>> *>(VT_INPUTS);
-  }
-  /// vec3f_arrays[] per binding.phase_inputs entry: the authored points at
-  /// bake_time, read when no producer publishes that phase.
-  const ::flatbuffers::Vector<uint32_t> *phasedFallback() const {
-    return GetPointer<const ::flatbuffers::Vector<uint32_t> *>(VT_PHASEDFALLBACK);
-  }
-  /// The frame bytes the plugin encoded for its assembly at bake_time,
-  /// which its kernel applies on every run. Removed, with v2_frame_valid,
-  /// once kernels take the declared inputs.
-  const ::flatbuffers::Vector<uint8_t> *v2Frame() const {
-    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_V2FRAME);
-  }
-  /// False when the assembly at bake_time failed: playback then fails the
-  /// mover, and v2_frame is empty.
-  bool v2FrameValid() const {
-    return GetField<uint8_t>(VT_V2FRAMEVALID, 0) != 0;
-  }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> *declaredInputs() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> *>(VT_DECLAREDINPUTS);
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyField<uint32_t>(verifier, VT_CHAIN, 4) &&
-           VerifyField<uint32_t>(verifier, VT_REVISION, 4) &&
-           VerifyField<uint32_t>(verifier, VT_TYPE, 4) &&
-           VerifyOffset(verifier, VT_EPOCH) &&
-           verifier.VerifyVector(epoch()) &&
-           VerifyOffset(verifier, VT_INPUTS) &&
-           verifier.VerifyVector(inputs()) &&
-           verifier.VerifyVectorOfTables(inputs()) &&
-           VerifyOffset(verifier, VT_PHASEDFALLBACK) &&
-           verifier.VerifyVector(phasedFallback()) &&
-           VerifyOffset(verifier, VT_V2FRAME) &&
-           verifier.VerifyVector(v2Frame()) &&
-           VerifyField<uint8_t>(verifier, VT_V2FRAMEVALID, 1) &&
-           VerifyOffset(verifier, VT_DECLAREDINPUTS) &&
-           verifier.VerifyVector(declaredInputs()) &&
-           verifier.VerifyVectorOfTables(declaredInputs()) &&
-           verifier.EndTable();
-  }
-  RigExecWireExternalMover *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(RigExecWireExternalMover *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<ExternalMover> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireExternalMover* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct ExternalMoverBuilder {
-  typedef ExternalMover Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_chain(uint32_t chain) {
-    fbb_.AddElement<uint32_t>(ExternalMover::VT_CHAIN, chain, 0);
-  }
-  void add_revision(uint32_t revision) {
-    fbb_.AddElement<uint32_t>(ExternalMover::VT_REVISION, revision, 0);
-  }
-  void add_type(uint32_t type) {
-    fbb_.AddElement<uint32_t>(ExternalMover::VT_TYPE, type, 0);
-  }
-  void add_epoch(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> epoch) {
-    fbb_.AddOffset(ExternalMover::VT_EPOCH, epoch);
-  }
-  void add_inputs(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>>> inputs) {
-    fbb_.AddOffset(ExternalMover::VT_INPUTS, inputs);
-  }
-  void add_phasedFallback(::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> phasedFallback) {
-    fbb_.AddOffset(ExternalMover::VT_PHASEDFALLBACK, phasedFallback);
-  }
-  void add_v2Frame(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> v2Frame) {
-    fbb_.AddOffset(ExternalMover::VT_V2FRAME, v2Frame);
-  }
-  void add_v2FrameValid(bool v2FrameValid) {
-    fbb_.AddElement<uint8_t>(ExternalMover::VT_V2FRAMEVALID, static_cast<uint8_t>(v2FrameValid), 0);
-  }
-  void add_declaredInputs(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>>> declaredInputs) {
-    fbb_.AddOffset(ExternalMover::VT_DECLAREDINPUTS, declaredInputs);
-  }
-  explicit ExternalMoverBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<ExternalMover> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<ExternalMover>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<ExternalMover> CreateExternalMover(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint32_t chain = 0,
-    uint32_t revision = 0,
-    uint32_t type = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> epoch = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Input>>> inputs = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> phasedFallback = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> v2Frame = 0,
-    bool v2FrameValid = false,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>>> declaredInputs = 0) {
-  ExternalMoverBuilder builder_(_fbb);
-  builder_.add_declaredInputs(declaredInputs);
-  builder_.add_v2Frame(v2Frame);
-  builder_.add_phasedFallback(phasedFallback);
-  builder_.add_inputs(inputs);
-  builder_.add_epoch(epoch);
-  builder_.add_type(type);
-  builder_.add_revision(revision);
-  builder_.add_chain(chain);
-  builder_.add_v2FrameValid(v2FrameValid);
-  return builder_.Finish();
-}
-
-struct ExternalMover::Traits {
-  using type = ExternalMover;
-  static auto constexpr Create = CreateExternalMover;
-};
-
-inline ::flatbuffers::Offset<ExternalMover> CreateExternalMoverDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint32_t chain = 0,
-    uint32_t revision = 0,
-    uint32_t type = 0,
-    const std::vector<uint8_t> *epoch = nullptr,
-    const std::vector<::flatbuffers::Offset<rigExec::fb::Input>> *inputs = nullptr,
-    const std::vector<uint32_t> *phasedFallback = nullptr,
-    const std::vector<uint8_t> *v2Frame = nullptr,
-    bool v2FrameValid = false,
-    const std::vector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> *declaredInputs = nullptr) {
-  if (epoch) { _fbb.ForceVectorAlignment(epoch->size(), sizeof(uint8_t), 16); }
-  auto epoch__ = epoch ? _fbb.CreateVector<uint8_t>(*epoch) : 0;
-  auto inputs__ = inputs ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Input>>(*inputs) : 0;
-  auto phasedFallback__ = phasedFallback ? _fbb.CreateVector<uint32_t>(*phasedFallback) : 0;
-  auto v2Frame__ = v2Frame ? _fbb.CreateVector<uint8_t>(*v2Frame) : 0;
-  auto declaredInputs__ = declaredInputs ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>>(*declaredInputs) : 0;
-  return rigExec::fb::CreateExternalMover(
-      _fbb,
-      chain,
-      revision,
-      type,
-      epoch__,
-      inputs__,
-      phasedFallback__,
-      v2Frame__,
-      v2FrameValid,
-      declaredInputs__);
-}
-
-::flatbuffers::Offset<ExternalMover> CreateExternalMover(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireExternalMover *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct RigExecWireCommonValueSpec : public ::flatbuffers::NativeTable {
   typedef CommonValueSpec TableType;
@@ -21568,6 +19035,1274 @@ struct WindowedOp::Traits {
 
 ::flatbuffers::Offset<WindowedOp> CreateWindowedOp(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireWindowedOp *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct RigExecWireManifestEntry : public ::flatbuffers::NativeTable {
+  typedef ManifestEntry TableType;
+  std::string nameSpace{};
+  std::string name{};
+  uint32_t version = 1;
+};
+
+/// Format 33: a stable id, (name_space, name, version).
+struct ManifestEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef RigExecWireManifestEntry NativeTableType;
+  typedef ManifestEntryBuilder Builder;
+  struct Traits;
+  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
+    return ManifestEntryTypeTable();
+  }
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_NAMESPACE = 4,
+    VT_NAME = 6,
+    VT_VERSION = 8
+  };
+  const ::flatbuffers::String *nameSpace() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAMESPACE);
+  }
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  uint32_t version() const {
+    return GetField<uint32_t>(VT_VERSION, 1);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffsetRequired(verifier, VT_NAMESPACE) &&
+           verifier.VerifyString(nameSpace()) &&
+           VerifyOffsetRequired(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyField<uint32_t>(verifier, VT_VERSION, 4) &&
+           verifier.EndTable();
+  }
+  RigExecWireManifestEntry *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(RigExecWireManifestEntry *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ManifestEntry> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireManifestEntry* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ManifestEntryBuilder {
+  typedef ManifestEntry Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_nameSpace(::flatbuffers::Offset<::flatbuffers::String> nameSpace) {
+    fbb_.AddOffset(ManifestEntry::VT_NAMESPACE, nameSpace);
+  }
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(ManifestEntry::VT_NAME, name);
+  }
+  void add_version(uint32_t version) {
+    fbb_.AddElement<uint32_t>(ManifestEntry::VT_VERSION, version, 1);
+  }
+  explicit ManifestEntryBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ManifestEntry> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ManifestEntry>(end);
+    fbb_.Required(o, ManifestEntry::VT_NAMESPACE);
+    fbb_.Required(o, ManifestEntry::VT_NAME);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ManifestEntry> CreateManifestEntry(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> nameSpace = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    uint32_t version = 1) {
+  ManifestEntryBuilder builder_(_fbb);
+  builder_.add_version(version);
+  builder_.add_name(name);
+  builder_.add_nameSpace(nameSpace);
+  return builder_.Finish();
+}
+
+struct ManifestEntry::Traits {
+  using type = ManifestEntry;
+  static auto constexpr Create = CreateManifestEntry;
+};
+
+inline ::flatbuffers::Offset<ManifestEntry> CreateManifestEntryDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *nameSpace = nullptr,
+    const char *name = nullptr,
+    uint32_t version = 1) {
+  auto nameSpace__ = nameSpace ? _fbb.CreateString(nameSpace) : 0;
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  return rigExec::fb::CreateManifestEntry(
+      _fbb,
+      nameSpace__,
+      name__,
+      version);
+}
+
+::flatbuffers::Offset<ManifestEntry> CreateManifestEntry(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireManifestEntry *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct RigExecWireManifest : public ::flatbuffers::NativeTable {
+  typedef Manifest TableType;
+  std::vector<std::unique_ptr<rigExec::fb::RigExecWireManifestEntry>> revisionOps{};
+  std::vector<std::unique_ptr<rigExec::fb::RigExecWireManifestEntry>> propertyOps{};
+  std::vector<std::unique_ptr<rigExec::fb::RigExecWireManifestEntry>> providerOps{};
+  std::vector<std::unique_ptr<rigExec::fb::RigExecWireManifestEntry>> valueTypes{};
+  std::vector<std::unique_ptr<rigExec::fb::RigExecWireManifestEntry>> coreOps{};
+  std::vector<std::unique_ptr<rigExec::fb::RigExecWireManifestEntry>> coreTypes{};
+  RigExecWireManifest() = default;
+  RigExecWireManifest(const RigExecWireManifest &o);
+  RigExecWireManifest(RigExecWireManifest&&) FLATBUFFERS_NOEXCEPT = default;
+  RigExecWireManifest &operator=(RigExecWireManifest o) FLATBUFFERS_NOEXCEPT;
+};
+
+/// Format 33: what the file's op and value-type ordinals stand for. Entry i
+/// of each list is the stable id of wire ordinal i in this file. Open maps
+/// each id to the reader's own ordinal (rigExecBinary/manifest.h), rewrites
+/// the op fields through that map and refuses an id it does not know.
+/// Older files get the format-32 table.
+struct Manifest FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef RigExecWireManifest NativeTableType;
+  typedef ManifestBuilder Builder;
+  struct Traits;
+  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
+    return ManifestTypeTable();
+  }
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_REVISIONOPS = 4,
+    VT_PROPERTYOPS = 6,
+    VT_PROVIDEROPS = 8,
+    VT_VALUETYPES = 10,
+    VT_COREOPS = 12,
+    VT_CORETYPES = 14
+  };
+  /// Revision.op.
+  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *revisionOps() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *>(VT_REVISIONOPS);
+  }
+  /// PropertyRevision.op.
+  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *propertyOps() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *>(VT_PROPERTYOPS);
+  }
+  /// ProviderOp.kind.
+  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *providerOps() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *>(VT_PROVIDEROPS);
+  }
+  /// InputTag. Must match the reader's in order.
+  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *valueTypes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *>(VT_VALUETYPES);
+  }
+  /// Format 35: OpNode.op, the ops of the reader's op registry.
+  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *coreOps() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *>(VT_COREOPS);
+  }
+  /// Format 35: OpGraphOutput.type, the types of the reader's op registry.
+  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *coreTypes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *>(VT_CORETYPES);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_REVISIONOPS) &&
+           verifier.VerifyVector(revisionOps()) &&
+           verifier.VerifyVectorOfTables(revisionOps()) &&
+           VerifyOffset(verifier, VT_PROPERTYOPS) &&
+           verifier.VerifyVector(propertyOps()) &&
+           verifier.VerifyVectorOfTables(propertyOps()) &&
+           VerifyOffset(verifier, VT_PROVIDEROPS) &&
+           verifier.VerifyVector(providerOps()) &&
+           verifier.VerifyVectorOfTables(providerOps()) &&
+           VerifyOffset(verifier, VT_VALUETYPES) &&
+           verifier.VerifyVector(valueTypes()) &&
+           verifier.VerifyVectorOfTables(valueTypes()) &&
+           VerifyOffset(verifier, VT_COREOPS) &&
+           verifier.VerifyVector(coreOps()) &&
+           verifier.VerifyVectorOfTables(coreOps()) &&
+           VerifyOffset(verifier, VT_CORETYPES) &&
+           verifier.VerifyVector(coreTypes()) &&
+           verifier.VerifyVectorOfTables(coreTypes()) &&
+           verifier.EndTable();
+  }
+  RigExecWireManifest *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(RigExecWireManifest *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<Manifest> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireManifest* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ManifestBuilder {
+  typedef Manifest Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_revisionOps(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>> revisionOps) {
+    fbb_.AddOffset(Manifest::VT_REVISIONOPS, revisionOps);
+  }
+  void add_propertyOps(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>> propertyOps) {
+    fbb_.AddOffset(Manifest::VT_PROPERTYOPS, propertyOps);
+  }
+  void add_providerOps(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>> providerOps) {
+    fbb_.AddOffset(Manifest::VT_PROVIDEROPS, providerOps);
+  }
+  void add_valueTypes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>> valueTypes) {
+    fbb_.AddOffset(Manifest::VT_VALUETYPES, valueTypes);
+  }
+  void add_coreOps(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>> coreOps) {
+    fbb_.AddOffset(Manifest::VT_COREOPS, coreOps);
+  }
+  void add_coreTypes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>> coreTypes) {
+    fbb_.AddOffset(Manifest::VT_CORETYPES, coreTypes);
+  }
+  explicit ManifestBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<Manifest> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<Manifest>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<Manifest> CreateManifest(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>> revisionOps = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>> propertyOps = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>> providerOps = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>> valueTypes = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>> coreOps = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>> coreTypes = 0) {
+  ManifestBuilder builder_(_fbb);
+  builder_.add_coreTypes(coreTypes);
+  builder_.add_coreOps(coreOps);
+  builder_.add_valueTypes(valueTypes);
+  builder_.add_providerOps(providerOps);
+  builder_.add_propertyOps(propertyOps);
+  builder_.add_revisionOps(revisionOps);
+  return builder_.Finish();
+}
+
+struct Manifest::Traits {
+  using type = Manifest;
+  static auto constexpr Create = CreateManifest;
+};
+
+inline ::flatbuffers::Offset<Manifest> CreateManifestDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const std::vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *revisionOps = nullptr,
+    const std::vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *propertyOps = nullptr,
+    const std::vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *providerOps = nullptr,
+    const std::vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *valueTypes = nullptr,
+    const std::vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *coreOps = nullptr,
+    const std::vector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> *coreTypes = nullptr) {
+  auto revisionOps__ = revisionOps ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>(*revisionOps) : 0;
+  auto propertyOps__ = propertyOps ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>(*propertyOps) : 0;
+  auto providerOps__ = providerOps ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>(*providerOps) : 0;
+  auto valueTypes__ = valueTypes ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>(*valueTypes) : 0;
+  auto coreOps__ = coreOps ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>(*coreOps) : 0;
+  auto coreTypes__ = coreTypes ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>>(*coreTypes) : 0;
+  return rigExec::fb::CreateManifest(
+      _fbb,
+      revisionOps__,
+      propertyOps__,
+      providerOps__,
+      valueTypes__,
+      coreOps__,
+      coreTypes__);
+}
+
+::flatbuffers::Offset<Manifest> CreateManifest(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireManifest *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct RigExecWireOpNodeInput : public ::flatbuffers::NativeTable {
+  typedef OpNodeInput TableType;
+  uint32_t port = 0;
+  int32_t node = -1;
+  uint32_t output = 0;
+  int8_t host = -1;
+  uint32_t object = 0;
+  std::vector<uint8_t> constant{};
+};
+
+/// What feeds one input port of an op node: another node's output port,
+/// or (format 36) a value of the rig or a constant. Exactly one source is
+/// set.
+struct OpNodeInput FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef RigExecWireOpNodeInput NativeTableType;
+  typedef OpNodeInputBuilder Builder;
+  struct Traits;
+  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
+    return OpNodeInputTypeTable();
+  }
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_PORT = 4,
+    VT_NODE = 6,
+    VT_OUTPUT = 8,
+    VT_HOST = 10,
+    VT_OBJECT = 12,
+    VT_CONSTANT = 14
+  };
+  /// The fed port: its index in the op's port list. A port taking many
+  /// values has one entry per value, in order.
+  uint32_t port() const {
+    return GetField<uint32_t>(VT_PORT, 0);
+  }
+  /// The feeding node, or -1.
+  int32_t node() const {
+    return GetField<int32_t>(VT_NODE, -1);
+  }
+  /// The feeding node's output port index.
+  uint32_t output() const {
+    return GetField<uint32_t>(VT_OUTPUT, 0);
+  }
+  /// Format 36, what else feeds the port, or -1: 0 a point chain's final
+  /// points (object: its chains[] index), 1 and 2 a joint's or control's
+  /// final and base matrix (object: its slot), 3 the constant `constant`
+  /// holds, 4 (format 37) OpGraph.lookups[object].
+  int8_t host() const {
+    return GetField<int8_t>(VT_HOST, -1);
+  }
+  uint32_t object() const {
+    return GetField<uint32_t>(VT_OBJECT, 0);
+  }
+  /// For a constant: the value's bytes, an array's elements one after
+  /// another.
+  const ::flatbuffers::Vector<uint8_t> *constant() const {
+    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_CONSTANT);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_PORT, 4) &&
+           VerifyField<int32_t>(verifier, VT_NODE, 4) &&
+           VerifyField<uint32_t>(verifier, VT_OUTPUT, 4) &&
+           VerifyField<int8_t>(verifier, VT_HOST, 1) &&
+           VerifyField<uint32_t>(verifier, VT_OBJECT, 4) &&
+           VerifyOffset(verifier, VT_CONSTANT) &&
+           verifier.VerifyVector(constant()) &&
+           verifier.EndTable();
+  }
+  RigExecWireOpNodeInput *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(RigExecWireOpNodeInput *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<OpNodeInput> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpNodeInput* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct OpNodeInputBuilder {
+  typedef OpNodeInput Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_port(uint32_t port) {
+    fbb_.AddElement<uint32_t>(OpNodeInput::VT_PORT, port, 0);
+  }
+  void add_node(int32_t node) {
+    fbb_.AddElement<int32_t>(OpNodeInput::VT_NODE, node, -1);
+  }
+  void add_output(uint32_t output) {
+    fbb_.AddElement<uint32_t>(OpNodeInput::VT_OUTPUT, output, 0);
+  }
+  void add_host(int8_t host) {
+    fbb_.AddElement<int8_t>(OpNodeInput::VT_HOST, host, -1);
+  }
+  void add_object(uint32_t object) {
+    fbb_.AddElement<uint32_t>(OpNodeInput::VT_OBJECT, object, 0);
+  }
+  void add_constant(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> constant) {
+    fbb_.AddOffset(OpNodeInput::VT_CONSTANT, constant);
+  }
+  explicit OpNodeInputBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<OpNodeInput> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<OpNodeInput>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<OpNodeInput> CreateOpNodeInput(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t port = 0,
+    int32_t node = -1,
+    uint32_t output = 0,
+    int8_t host = -1,
+    uint32_t object = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> constant = 0) {
+  OpNodeInputBuilder builder_(_fbb);
+  builder_.add_constant(constant);
+  builder_.add_object(object);
+  builder_.add_output(output);
+  builder_.add_node(node);
+  builder_.add_port(port);
+  builder_.add_host(host);
+  return builder_.Finish();
+}
+
+struct OpNodeInput::Traits {
+  using type = OpNodeInput;
+  static auto constexpr Create = CreateOpNodeInput;
+};
+
+inline ::flatbuffers::Offset<OpNodeInput> CreateOpNodeInputDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t port = 0,
+    int32_t node = -1,
+    uint32_t output = 0,
+    int8_t host = -1,
+    uint32_t object = 0,
+    const std::vector<uint8_t> *constant = nullptr) {
+  auto constant__ = constant ? _fbb.CreateVector<uint8_t>(*constant) : 0;
+  return rigExec::fb::CreateOpNodeInput(
+      _fbb,
+      port,
+      node,
+      output,
+      host,
+      object,
+      constant__);
+}
+
+::flatbuffers::Offset<OpNodeInput> CreateOpNodeInput(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpNodeInput *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct RigExecWireOpNode : public ::flatbuffers::NativeTable {
+  typedef OpNode TableType;
+  uint32_t op = 0;
+  std::vector<uint8_t> payload{};
+  std::vector<std::unique_ptr<rigExec::fb::RigExecWireOpNodeInput>> inputs{};
+  RigExecWireOpNode() = default;
+  RigExecWireOpNode(const RigExecWireOpNode &o);
+  RigExecWireOpNode(RigExecWireOpNode&&) FLATBUFFERS_NOEXCEPT = default;
+  RigExecWireOpNode &operator=(RigExecWireOpNode o) FLATBUFFERS_NOEXCEPT;
+};
+
+/// Format 35: one op instance. Its op and ports are named by index only;
+/// the names live in Manifest.core_ops.
+struct OpNode FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef RigExecWireOpNode NativeTableType;
+  typedef OpNodeBuilder Builder;
+  struct Traits;
+  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
+    return OpNodeTypeTable();
+  }
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_OP = 4,
+    VT_PAYLOAD = 6,
+    VT_INPUTS = 8
+  };
+  /// Manifest.core_ops index.
+  uint32_t op() const {
+    return GetField<uint32_t>(VT_OP, 0);
+  }
+  /// The op's settings as its payload encode wrote them; empty for an op
+  /// without settings.
+  const ::flatbuffers::Vector<uint8_t> *payload() const {
+    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_PAYLOAD);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpNodeInput>> *inputs() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpNodeInput>> *>(VT_INPUTS);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_OP, 4) &&
+           VerifyOffset(verifier, VT_PAYLOAD) &&
+           verifier.VerifyVector(payload()) &&
+           VerifyOffset(verifier, VT_INPUTS) &&
+           verifier.VerifyVector(inputs()) &&
+           verifier.VerifyVectorOfTables(inputs()) &&
+           verifier.EndTable();
+  }
+  RigExecWireOpNode *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(RigExecWireOpNode *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<OpNode> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpNode* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct OpNodeBuilder {
+  typedef OpNode Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_op(uint32_t op) {
+    fbb_.AddElement<uint32_t>(OpNode::VT_OP, op, 0);
+  }
+  void add_payload(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> payload) {
+    fbb_.AddOffset(OpNode::VT_PAYLOAD, payload);
+  }
+  void add_inputs(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpNodeInput>>> inputs) {
+    fbb_.AddOffset(OpNode::VT_INPUTS, inputs);
+  }
+  explicit OpNodeBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<OpNode> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<OpNode>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<OpNode> CreateOpNode(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t op = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> payload = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpNodeInput>>> inputs = 0) {
+  OpNodeBuilder builder_(_fbb);
+  builder_.add_inputs(inputs);
+  builder_.add_payload(payload);
+  builder_.add_op(op);
+  return builder_.Finish();
+}
+
+struct OpNode::Traits {
+  using type = OpNode;
+  static auto constexpr Create = CreateOpNode;
+};
+
+inline ::flatbuffers::Offset<OpNode> CreateOpNodeDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t op = 0,
+    const std::vector<uint8_t> *payload = nullptr,
+    const std::vector<::flatbuffers::Offset<rigExec::fb::OpNodeInput>> *inputs = nullptr) {
+  auto payload__ = payload ? _fbb.CreateVector<uint8_t>(*payload) : 0;
+  auto inputs__ = inputs ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpNodeInput>>(*inputs) : 0;
+  return rigExec::fb::CreateOpNode(
+      _fbb,
+      op,
+      payload__,
+      inputs__);
+}
+
+::flatbuffers::Offset<OpNode> CreateOpNode(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpNode *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct RigExecWireOpGraphOutput : public ::flatbuffers::NativeTable {
+  typedef OpGraphOutput TableType;
+  uint32_t node = 0;
+  uint32_t port = 0;
+  uint32_t type = 0;
+  std::string name{};
+};
+
+/// Format 35: an op node output published under a name.
+struct OpGraphOutput FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef RigExecWireOpGraphOutput NativeTableType;
+  typedef OpGraphOutputBuilder Builder;
+  struct Traits;
+  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
+    return OpGraphOutputTypeTable();
+  }
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_NODE = 4,
+    VT_PORT = 6,
+    VT_TYPE = 8,
+    VT_NAME = 10
+  };
+  uint32_t node() const {
+    return GetField<uint32_t>(VT_NODE, 0);
+  }
+  /// The output port's index in the op's port list.
+  uint32_t port() const {
+    return GetField<uint32_t>(VT_PORT, 0);
+  }
+  /// Manifest.core_types index of the port's type.
+  uint32_t type() const {
+    return GetField<uint32_t>(VT_TYPE, 0);
+  }
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_NODE, 4) &&
+           VerifyField<uint32_t>(verifier, VT_PORT, 4) &&
+           VerifyField<uint32_t>(verifier, VT_TYPE, 4) &&
+           VerifyOffsetRequired(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           verifier.EndTable();
+  }
+  RigExecWireOpGraphOutput *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(RigExecWireOpGraphOutput *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<OpGraphOutput> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpGraphOutput* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct OpGraphOutputBuilder {
+  typedef OpGraphOutput Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_node(uint32_t node) {
+    fbb_.AddElement<uint32_t>(OpGraphOutput::VT_NODE, node, 0);
+  }
+  void add_port(uint32_t port) {
+    fbb_.AddElement<uint32_t>(OpGraphOutput::VT_PORT, port, 0);
+  }
+  void add_type(uint32_t type) {
+    fbb_.AddElement<uint32_t>(OpGraphOutput::VT_TYPE, type, 0);
+  }
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(OpGraphOutput::VT_NAME, name);
+  }
+  explicit OpGraphOutputBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<OpGraphOutput> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<OpGraphOutput>(end);
+    fbb_.Required(o, OpGraphOutput::VT_NAME);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<OpGraphOutput> CreateOpGraphOutput(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t node = 0,
+    uint32_t port = 0,
+    uint32_t type = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0) {
+  OpGraphOutputBuilder builder_(_fbb);
+  builder_.add_name(name);
+  builder_.add_type(type);
+  builder_.add_port(port);
+  builder_.add_node(node);
+  return builder_.Finish();
+}
+
+struct OpGraphOutput::Traits {
+  using type = OpGraphOutput;
+  static auto constexpr Create = CreateOpGraphOutput;
+};
+
+inline ::flatbuffers::Offset<OpGraphOutput> CreateOpGraphOutputDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t node = 0,
+    uint32_t port = 0,
+    uint32_t type = 0,
+    const char *name = nullptr) {
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  return rigExec::fb::CreateOpGraphOutput(
+      _fbb,
+      node,
+      port,
+      type,
+      name__);
+}
+
+::flatbuffers::Offset<OpGraphOutput> CreateOpGraphOutput(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpGraphOutput *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct RigExecWireOpChain : public ::flatbuffers::NativeTable {
+  typedef OpChain TableType;
+  uint32_t pointChain = 0;
+  std::vector<int32_t> bounds{};
+  std::vector<uint32_t> members{};
+  std::vector<uint8_t> writes{};
+};
+
+/// Format 36: one range chain of the op nodes, in the order the op core
+/// compiles them: the point chain whose vertex groups it runs in and their
+/// bounds.
+struct OpChain FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef RigExecWireOpChain NativeTableType;
+  typedef OpChainBuilder Builder;
+  struct Traits;
+  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
+    return OpChainTypeTable();
+  }
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_POINTCHAIN = 4,
+    VT_BOUNDS = 6,
+    VT_MEMBERS = 8,
+    VT_WRITES = 10
+  };
+  uint32_t pointChain() const {
+    return GetField<uint32_t>(VT_POINTCHAIN, 0);
+  }
+  const ::flatbuffers::Vector<int32_t> *bounds() const {
+    return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_BOUNDS);
+  }
+  /// Format 42: the member nodes in chain order, and per member and group
+  /// (member-major) whether the member writes that group; empty when every
+  /// member writes every group.
+  const ::flatbuffers::Vector<uint32_t> *members() const {
+    return GetPointer<const ::flatbuffers::Vector<uint32_t> *>(VT_MEMBERS);
+  }
+  const ::flatbuffers::Vector<uint8_t> *writes() const {
+    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_WRITES);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_POINTCHAIN, 4) &&
+           VerifyOffset(verifier, VT_BOUNDS) &&
+           verifier.VerifyVector(bounds()) &&
+           VerifyOffset(verifier, VT_MEMBERS) &&
+           verifier.VerifyVector(members()) &&
+           VerifyOffset(verifier, VT_WRITES) &&
+           verifier.VerifyVector(writes()) &&
+           verifier.EndTable();
+  }
+  RigExecWireOpChain *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(RigExecWireOpChain *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<OpChain> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpChain* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct OpChainBuilder {
+  typedef OpChain Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_pointChain(uint32_t pointChain) {
+    fbb_.AddElement<uint32_t>(OpChain::VT_POINTCHAIN, pointChain, 0);
+  }
+  void add_bounds(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> bounds) {
+    fbb_.AddOffset(OpChain::VT_BOUNDS, bounds);
+  }
+  void add_members(::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> members) {
+    fbb_.AddOffset(OpChain::VT_MEMBERS, members);
+  }
+  void add_writes(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> writes) {
+    fbb_.AddOffset(OpChain::VT_WRITES, writes);
+  }
+  explicit OpChainBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<OpChain> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<OpChain>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<OpChain> CreateOpChain(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t pointChain = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> bounds = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> members = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> writes = 0) {
+  OpChainBuilder builder_(_fbb);
+  builder_.add_writes(writes);
+  builder_.add_members(members);
+  builder_.add_bounds(bounds);
+  builder_.add_pointChain(pointChain);
+  return builder_.Finish();
+}
+
+struct OpChain::Traits {
+  using type = OpChain;
+  static auto constexpr Create = CreateOpChain;
+};
+
+inline ::flatbuffers::Offset<OpChain> CreateOpChainDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t pointChain = 0,
+    const std::vector<int32_t> *bounds = nullptr,
+    const std::vector<uint32_t> *members = nullptr,
+    const std::vector<uint8_t> *writes = nullptr) {
+  auto bounds__ = bounds ? _fbb.CreateVector<int32_t>(*bounds) : 0;
+  auto members__ = members ? _fbb.CreateVector<uint32_t>(*members) : 0;
+  auto writes__ = writes ? _fbb.CreateVector<uint8_t>(*writes) : 0;
+  return rigExec::fb::CreateOpChain(
+      _fbb,
+      pointChain,
+      bounds__,
+      members__,
+      writes__);
+}
+
+::flatbuffers::Offset<OpChain> CreateOpChain(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpChain *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct RigExecWireOpLookup : public ::flatbuffers::NativeTable {
+  typedef OpLookup TableType;
+  uint8_t source = 0;
+  uint32_t object = 0;
+  int32_t part = -1;
+  uint8_t read = 0;
+};
+
+/// Format 37: a value of the rig an op input (OpNodeInput.host 4) reads
+/// each time its node runs, found by the runtime as the evaluator finds it.
+struct OpLookup FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef RigExecWireOpLookup NativeTableType;
+  typedef OpLookupBuilder Builder;
+  struct Traits;
+  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
+    return OpLookupTypeTable();
+  }
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_SOURCE = 4,
+    VT_OBJECT = 6,
+    VT_PART = 8,
+    VT_READ = 10
+  };
+  /// `source` is an eval::OpLookupSource (rigExecEvalCore/opSteps.h):
+  /// Property: a read of property chain `object` (property_chains index):
+  /// `read` 0 its base, else of revision `part`: 1 enabled, 2 the
+  /// weight, 3 value, 4 min, 5 max, 6 keys, 7 tangents, 8 path points.
+  /// PoseVersion: the pose frame of fin (`part` 0) or base (`part` 1)
+  /// version `object`.
+  /// WeightArrays: input `read` of weight object `object`
+  /// (geometry.weight_objects index; `part` -1): 0 defaultWeight, 1
+  /// driver, 2 scale, 3 bias, 4 strength, 5 invert, 6 falloffMin, 7
+  /// falloffMax, 8 the x, y, z scales, 9 the positive and 10 the negative
+  /// scales, 11 extentU, 12 extentV, 13 values, 14 indices, 15 sample, 16
+  /// target and 17 curve points, 18 the falloff samples, 19 the combine
+  /// target point count.
+  /// ChainVersion: the points entering revision `part` of point chain
+  /// `object` (geometry.chains index), as one array.
+  /// WeightFieldInputs: input `read` of weight object `part` as weight
+  /// field `object` (geometry.weight_fields index) reads it: 0
+  /// defaultWeight, 1 driver, 2 scale, 3 bias, 4 strength, 5 invert, 6
+  /// falloffMin, 7 falloffMax, 8-10 the x, y, z scales, 11-13 the positive
+  /// and 14-16 the negative scales, 17 extentU, 18 extentV (floats); 19 the
+  /// scales, 20 the positive and 21 the negative scales (Vec3f); 22 the
+  /// sampled points, 23 the curve points, 24 the falloff samples, 25 the
+  /// placement, 26 the field's point count, 27 values, 28 indices, 29 the
+  /// plane axis and 30 whether the plane is bounded (uint).
+  /// List: an array of `part` elements, element i what lookup `object` +
+  /// i answers. Matrix: the final (`part` 0) or base (`part` 1) matrix
+  /// of provider slot `object`. FrameRecord: frame record `object`,
+  /// present when valid this frame. ConstraintDelta: the delta
+  /// geometry-domain constraint `object` measured, present when it
+  /// measured one. Selected: the first present of the `part` lookups from
+  /// `object`, each a Matrix, FrameRecord or ConstraintDelta (Mat4d).
+  /// RevisionLeaf: input `read` (OpRevisionRead) of revision `object`
+  /// (geometry.revision_index). Identity: the identity matrix.
+  /// RestFrame: the rest frame of slot `object`. CommitRecordGate: the
+  /// record gates of pose commit `object`: `read` 0 its present bytes,
+  /// 1 record-after, 2 record-every-target, 3 whether it committed output
+  /// `part`.
+  /// ProviderFrame: provider refresh `object`'s re-evaluated base
+  /// (`read` 0) or current (1) frame. ProviderParentRaw: the raw parent
+  /// space of slot `object`. ProviderInputs: typed input list `read`
+  /// (ProviderRead, rigExecEvalCore/spaces.h) of provider operation
+  /// `object` (provider_program.ops index), filled from the provider
+  /// values its inputs name. ProviderCandidates: flag `read`
+  /// (ProviderCandidateRead, rigExecGraph/providerInputs.h: 0 present, 1
+  /// authoritative, 2 blocked) of each candidate that can answer provider
+  /// value producer `object` (ProviderProducers numbering:
+  /// provider_program.ops, sampled, external_inputs, routed_inputs, then
+  /// pose.provider_frame_inputs).
+  /// CommitVersions: the frames of pose commit `object` at version list
+  /// `part`: 0 entering, 1 carry, 2 base carry, 3 current descendants, 4
+  /// closest, 5 descendant carry, 6 descendant base carry.
+  /// ConstraintSources to ConstraintWorldUp and ConstraintDeltaBase read
+  /// constraint commit `object` (OpConstraintRead in `read`): its
+  /// sources, `part` -1 all of them, else source `part`'s frame (`read`
+  /// 0) or rest frame (1); a per-source table; an input of its mover; its
+  /// envelope: the weight it solves at, its delta weight or which of its
+  /// commit's candidates are present; its rigExec:space carry; the world-up
+  /// direction its aim reads, `part` the world-up mode
+  /// (OpConstraintWorldUp); its geometry target's authored transform
+  /// (`read` 0) or whether it was read (1).
+  /// HarmonicsInput, SingleChainIkInput and IkFkMatchInput read an input of
+  /// harmonics, single-chain IK and IK/FK match constraint commit
+  /// `object`, `read` an OpHarmonicsRead, OpSingleChainIkRead or
+  /// OpIkFkMatchRead.
+  /// AvarBindings: the values of provider slot `object`'s avar bindings,
+  /// its varying ones then its constant ones. CheckpointInputs: input
+  /// `read` (OpCheckpointRead) of space checkpoint `object` over the
+  /// slots it recomposes, outermost first: 0 their avars, 1 rotation
+  /// orders, 2 rotation signs, 3 posed defaults, 4 parent default inverses,
+  /// 5 parent expressions and 6 whether each was authored, 7 whether the
+  /// posed matrix was authored and 8 that matrix, 9 its anchor's posed
+  /// matrix.
+  /// InterpolatorInputs: input `read` (OpInterpolatorRead) of pose
+  /// interpolator `object`: 0 inputs:enabled, 1 its numeric driver
+  /// values, 2 inputs:mask, 3 and 4 its driver's last fin and rest frames,
+  /// 5 and 6 its parent's, 7 to 10 its extra drivers' and their parents'
+  /// (lists).
+  /// RestInputs: input `read` (OpRestRead) of compose group `object`'s
+  /// RestCompose node: 0 its slot's rest avars, 1 rest space, 2
+  /// intervening space, 3 its parent's rest round trip.
+  /// LadderInputs: input `read` (OpLadderRead) of compose group
+  /// `object`'s LadderCompose node: 0 its ladder channels 1 to 6, 1 their
+  /// authored flags, 2 the parent space leaf, 3 the rotation sign, 4 the
+  /// default avars, 5 its slot's rest round trip, 6 and 7 its parent's rest
+  /// and default round trips.
+  /// SolverInput: input `part` (OpSolverRead) of solver `object`
+  /// (pose.solvers index), read by one of its op nodes.
+  /// DerivedInput: input `read` (OpDerivedRead) of derived target
+  /// `object` (geometry.derived_index): 0 its chain's published points, 1
+  /// the widths an extent pads by, 2 and 3 its mesh's face counts and
+  /// indices, 4 its chain's authored points, 5 a projector's world-to-mesh
+  /// matrix, 6 and 7 the base and final world frames of its provider
+  /// `part` (0 source, 1 source space, 2 rig space), 8 the mask of those
+  /// resolved, 9 to 13 its ray origin, direction and up, shader offset and
+  /// reproject flag, 14 a shader's dials.
+  uint8_t source() const {
+    return GetField<uint8_t>(VT_SOURCE, 0);
+  }
+  uint32_t object() const {
+    return GetField<uint32_t>(VT_OBJECT, 0);
+  }
+  int32_t part() const {
+    return GetField<int32_t>(VT_PART, -1);
+  }
+  uint8_t read() const {
+    return GetField<uint8_t>(VT_READ, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint8_t>(verifier, VT_SOURCE, 1) &&
+           VerifyField<uint32_t>(verifier, VT_OBJECT, 4) &&
+           VerifyField<int32_t>(verifier, VT_PART, 4) &&
+           VerifyField<uint8_t>(verifier, VT_READ, 1) &&
+           verifier.EndTable();
+  }
+  RigExecWireOpLookup *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(RigExecWireOpLookup *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<OpLookup> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpLookup* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct OpLookupBuilder {
+  typedef OpLookup Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_source(uint8_t source) {
+    fbb_.AddElement<uint8_t>(OpLookup::VT_SOURCE, source, 0);
+  }
+  void add_object(uint32_t object) {
+    fbb_.AddElement<uint32_t>(OpLookup::VT_OBJECT, object, 0);
+  }
+  void add_part(int32_t part) {
+    fbb_.AddElement<int32_t>(OpLookup::VT_PART, part, -1);
+  }
+  void add_read(uint8_t read) {
+    fbb_.AddElement<uint8_t>(OpLookup::VT_READ, read, 0);
+  }
+  explicit OpLookupBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<OpLookup> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<OpLookup>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<OpLookup> CreateOpLookup(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint8_t source = 0,
+    uint32_t object = 0,
+    int32_t part = -1,
+    uint8_t read = 0) {
+  OpLookupBuilder builder_(_fbb);
+  builder_.add_part(part);
+  builder_.add_object(object);
+  builder_.add_read(read);
+  builder_.add_source(source);
+  return builder_.Finish();
+}
+
+struct OpLookup::Traits {
+  using type = OpLookup;
+  static auto constexpr Create = CreateOpLookup;
+};
+
+::flatbuffers::Offset<OpLookup> CreateOpLookup(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpLookup *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct RigExecWireOpHostOutput : public ::flatbuffers::NativeTable {
+  typedef OpHostOutput TableType;
+  uint32_t node = 0;
+  uint32_t port = 0;
+  uint8_t target = 0;
+  uint32_t object = 0;
+};
+
+/// Format 37: a node port's value the runtime stores in its own slot after
+/// the node runs: an output, or an input a lookup feeds.
+struct OpHostOutput FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef RigExecWireOpHostOutput NativeTableType;
+  typedef OpHostOutputBuilder Builder;
+  struct Traits;
+  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
+    return OpHostOutputTypeTable();
+  }
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_NODE = 4,
+    VT_PORT = 6,
+    VT_TARGET = 8,
+    VT_OBJECT = 10
+  };
+  uint32_t node() const {
+    return GetField<uint32_t>(VT_NODE, 0);
+  }
+  uint32_t port() const {
+    return GetField<uint32_t>(VT_PORT, 0);
+  }
+  /// An eval::OpOutputTarget (rigExecEvalCore/opSteps.h):
+  /// PropertyVersion: property version `object`; VolumePlacement and
+  /// VolumePlacementBase: the final and the base placement of volume slot
+  /// `object`; WeightPacket: the packet of weight object `object`;
+  /// ChainGroup: a range chain member's output, group by group, into the
+  /// vertex groups of revision `object` (geometry.revision_index), the
+  /// groups its OpChain.writes names; WeightField: the weights of weight
+  /// field `object`; RevisionEnabled: the looked-up inputs:enabled of
+  /// revision `object`, whose groups the same node stores.
+  /// ProviderFinalMatrix and ProviderBaseMatrix: the final and the base
+  /// matrix of slot `object`; FrameMatrix and FrameMatrixValid: the
+  /// matrix and the valid byte of frame record `object`; RefreshBase to
+  /// RefreshCarryFinal: provider refresh `object`'s base and final frames
+  /// and its carried descendants' base and final frames;
+  /// ProviderValueMatrix and ProviderValueFrame: provider operation
+  /// `object`'s matrix or frame into its provider value, published after
+  /// ProviderValueAuthority, its authority, and ProviderValueUnavailable,
+  /// the input that left it unavailable (-1 when available);
+  /// ProviderAnswer: the candidate that answers provider value producer
+  /// `object` (-1 when it holds no value), published into that producer's
+  /// value after ProviderAnswerAuthority, its authority, and
+  /// ProviderAnswerBlocked, its blocked flag.
+  /// CommitSlots to CommitBaseDescendants: the final candidate, final
+  /// descendant, base candidate and base descendant versions pose commit
+  /// `object` writes; CommitPresent: which of its candidates are present;
+  /// ConstraintCandidate: the frame constraint commit `object`'s mover
+  /// solved; ConstraintDelta and ConstraintDeltaMeasured: the delta it
+  /// measured against its geometry target's authored transform and
+  /// whether it measured one; ConstraintStatus: what constraint commit
+  /// `object`'s Harmonics, SingleChainIk or IkFkMatch node made of its
+  /// frames; SingleChainIkFrames: the chain its single-chain IK solved;
+  /// IkFkMatchIkValues, IkFkMatchFkValues and IkFkMatchShown: the IK and
+  /// FK values its IK/FK match matched and the controls it presents.
+  /// Avars: an AvarInputs node's values into provider slot `object`'s
+  /// bound avars, in ascending channel order; SwitchFrame: space
+  /// checkpoint `object`'s switch frame; PoseWeights: pose interpolator
+  /// `object`'s weights, one per pose in its solve's order (the rest of
+  /// its weight range publishes zero); Rest: RestCompose output `port`
+  /// (OpRestOutput: 4 the rest matrix, 5 the rest frame, 6 the rest round
+  /// trip) into compose group `object`'s slot; Ladder: LadderCompose
+  /// output `port` (OpLadderOutput, 8 to 16) into compose group
+  /// `object`'s slot's ladder tables; InterpolatorStatus: pose
+  /// interpolator `object`'s status (RigExecPoseInterpolatorStatus), an
+  /// unusable driver giving its node's step one line; ComposeBase and
+  /// ComposePosed: slot `object`'s first pose into its base and first fin
+  /// version, and its posed matrix; SpaceMatchValues and SpaceMatchStatus:
+  /// the values space switch `object`'s match found and its status.
+  /// SolverFrames: solver `object`'s frames, from its last op node, as
+  /// its aggregate and its commit's outputs; SolverPlanar: whether 2D
+  /// skeleton solver `object` solved in its plane.
+  /// DerivedOut: derived target `object`'s recomputed normals or extent,
+  /// or its projector or shader dials matrix, from its node.
+  uint8_t target() const {
+    return GetField<uint8_t>(VT_TARGET, 0);
+  }
+  uint32_t object() const {
+    return GetField<uint32_t>(VT_OBJECT, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_NODE, 4) &&
+           VerifyField<uint32_t>(verifier, VT_PORT, 4) &&
+           VerifyField<uint8_t>(verifier, VT_TARGET, 1) &&
+           VerifyField<uint32_t>(verifier, VT_OBJECT, 4) &&
+           verifier.EndTable();
+  }
+  RigExecWireOpHostOutput *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(RigExecWireOpHostOutput *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<OpHostOutput> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpHostOutput* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct OpHostOutputBuilder {
+  typedef OpHostOutput Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_node(uint32_t node) {
+    fbb_.AddElement<uint32_t>(OpHostOutput::VT_NODE, node, 0);
+  }
+  void add_port(uint32_t port) {
+    fbb_.AddElement<uint32_t>(OpHostOutput::VT_PORT, port, 0);
+  }
+  void add_target(uint8_t target) {
+    fbb_.AddElement<uint8_t>(OpHostOutput::VT_TARGET, target, 0);
+  }
+  void add_object(uint32_t object) {
+    fbb_.AddElement<uint32_t>(OpHostOutput::VT_OBJECT, object, 0);
+  }
+  explicit OpHostOutputBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<OpHostOutput> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<OpHostOutput>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<OpHostOutput> CreateOpHostOutput(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t node = 0,
+    uint32_t port = 0,
+    uint8_t target = 0,
+    uint32_t object = 0) {
+  OpHostOutputBuilder builder_(_fbb);
+  builder_.add_object(object);
+  builder_.add_port(port);
+  builder_.add_node(node);
+  builder_.add_target(target);
+  return builder_.Finish();
+}
+
+struct OpHostOutput::Traits {
+  using type = OpHostOutput;
+  static auto constexpr Create = CreateOpHostOutput;
+};
+
+::flatbuffers::Offset<OpHostOutput> CreateOpHostOutput(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpHostOutput *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct RigExecWireOpGraph : public ::flatbuffers::NativeTable {
+  typedef OpGraph TableType;
+  std::vector<std::unique_ptr<rigExec::fb::RigExecWireOpNode>> nodes{};
+  std::vector<::rigExec::RigExecWireIntPair> order{};
+  std::vector<std::unique_ptr<rigExec::fb::RigExecWireOpGraphOutput>> outputs{};
+  std::vector<std::unique_ptr<rigExec::fb::RigExecWireOpChain>> chains{};
+  std::vector<std::unique_ptr<rigExec::fb::RigExecWireOpLookup>> lookups{};
+  std::vector<std::unique_ptr<rigExec::fb::RigExecWireOpHostOutput>> hostOutputs{};
+  RigExecWireOpGraph() = default;
+  RigExecWireOpGraph(const RigExecWireOpGraph &o);
+  RigExecWireOpGraph(RigExecWireOpGraph&&) FLATBUFFERS_NOEXCEPT = default;
+  RigExecWireOpGraph &operator=(RigExecWireOpGraph o) FLATBUFFERS_NOEXCEPT;
+};
+
+/// Format 36: op nodes the common graph runs as OpNode, OpChainHead and
+/// OpChainRange steps, ordered by their declared reads like any other.
+struct OpGraph FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef RigExecWireOpGraph NativeTableType;
+  typedef OpGraphBuilder Builder;
+  struct Traits;
+  static const ::flatbuffers::TypeTable *MiniReflectTypeTable() {
+    return OpGraphTypeTable();
+  }
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_NODES = 4,
+    VT_ORDER = 6,
+    VT_OUTPUTS = 8,
+    VT_CHAINS = 10,
+    VT_LOOKUPS = 12,
+    VT_HOSTOUTPUTS = 14
+  };
+  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpNode>> *nodes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpNode>> *>(VT_NODES);
+  }
+  /// (first, second) node pairs: first runs before second.
+  const ::flatbuffers::Vector<const rigExec::fb::IntPair *> *order() const {
+    return GetPointer<const ::flatbuffers::Vector<const rigExec::fb::IntPair *> *>(VT_ORDER);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpGraphOutput>> *outputs() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpGraphOutput>> *>(VT_OUTPUTS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpChain>> *chains() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpChain>> *>(VT_CHAINS);
+  }
+  /// Format 37.
+  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpLookup>> *lookups() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpLookup>> *>(VT_LOOKUPS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpHostOutput>> *hostOutputs() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpHostOutput>> *>(VT_HOSTOUTPUTS);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_NODES) &&
+           verifier.VerifyVector(nodes()) &&
+           verifier.VerifyVectorOfTables(nodes()) &&
+           VerifyOffset(verifier, VT_ORDER) &&
+           verifier.VerifyVector(order()) &&
+           VerifyOffset(verifier, VT_OUTPUTS) &&
+           verifier.VerifyVector(outputs()) &&
+           verifier.VerifyVectorOfTables(outputs()) &&
+           VerifyOffset(verifier, VT_CHAINS) &&
+           verifier.VerifyVector(chains()) &&
+           verifier.VerifyVectorOfTables(chains()) &&
+           VerifyOffset(verifier, VT_LOOKUPS) &&
+           verifier.VerifyVector(lookups()) &&
+           verifier.VerifyVectorOfTables(lookups()) &&
+           VerifyOffset(verifier, VT_HOSTOUTPUTS) &&
+           verifier.VerifyVector(hostOutputs()) &&
+           verifier.VerifyVectorOfTables(hostOutputs()) &&
+           verifier.EndTable();
+  }
+  RigExecWireOpGraph *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(RigExecWireOpGraph *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<OpGraph> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpGraph* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct OpGraphBuilder {
+  typedef OpGraph Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_nodes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpNode>>> nodes) {
+    fbb_.AddOffset(OpGraph::VT_NODES, nodes);
+  }
+  void add_order(::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::IntPair *>> order) {
+    fbb_.AddOffset(OpGraph::VT_ORDER, order);
+  }
+  void add_outputs(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpGraphOutput>>> outputs) {
+    fbb_.AddOffset(OpGraph::VT_OUTPUTS, outputs);
+  }
+  void add_chains(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpChain>>> chains) {
+    fbb_.AddOffset(OpGraph::VT_CHAINS, chains);
+  }
+  void add_lookups(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpLookup>>> lookups) {
+    fbb_.AddOffset(OpGraph::VT_LOOKUPS, lookups);
+  }
+  void add_hostOutputs(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpHostOutput>>> hostOutputs) {
+    fbb_.AddOffset(OpGraph::VT_HOSTOUTPUTS, hostOutputs);
+  }
+  explicit OpGraphBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<OpGraph> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<OpGraph>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<OpGraph> CreateOpGraph(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpNode>>> nodes = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::IntPair *>> order = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpGraphOutput>>> outputs = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpChain>>> chains = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpLookup>>> lookups = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::OpHostOutput>>> hostOutputs = 0) {
+  OpGraphBuilder builder_(_fbb);
+  builder_.add_hostOutputs(hostOutputs);
+  builder_.add_lookups(lookups);
+  builder_.add_chains(chains);
+  builder_.add_outputs(outputs);
+  builder_.add_order(order);
+  builder_.add_nodes(nodes);
+  return builder_.Finish();
+}
+
+struct OpGraph::Traits {
+  using type = OpGraph;
+  static auto constexpr Create = CreateOpGraph;
+};
+
+inline ::flatbuffers::Offset<OpGraph> CreateOpGraphDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const std::vector<::flatbuffers::Offset<rigExec::fb::OpNode>> *nodes = nullptr,
+    const std::vector<rigExec::fb::IntPair> *order = nullptr,
+    const std::vector<::flatbuffers::Offset<rigExec::fb::OpGraphOutput>> *outputs = nullptr,
+    const std::vector<::flatbuffers::Offset<rigExec::fb::OpChain>> *chains = nullptr,
+    const std::vector<::flatbuffers::Offset<rigExec::fb::OpLookup>> *lookups = nullptr,
+    const std::vector<::flatbuffers::Offset<rigExec::fb::OpHostOutput>> *hostOutputs = nullptr) {
+  auto nodes__ = nodes ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpNode>>(*nodes) : 0;
+  auto order__ = order ? _fbb.CreateVectorOfStructs<rigExec::fb::IntPair>(*order) : 0;
+  auto outputs__ = outputs ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpGraphOutput>>(*outputs) : 0;
+  auto chains__ = chains ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpChain>>(*chains) : 0;
+  auto lookups__ = lookups ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpLookup>>(*lookups) : 0;
+  auto hostOutputs__ = hostOutputs ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpHostOutput>>(*hostOutputs) : 0;
+  return rigExec::fb::CreateOpGraph(
+      _fbb,
+      nodes__,
+      order__,
+      outputs__,
+      chains__,
+      lookups__,
+      hostOutputs__);
+}
+
+::flatbuffers::Offset<OpGraph> CreateOpGraph(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpGraph *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 struct RigExecWireFile : public ::flatbuffers::NativeTable {
   typedef File TableType;
   uint32_t formatVersion = 0;
@@ -21592,7 +20327,6 @@ struct RigExecWireFile : public ::flatbuffers::NativeTable {
   std::unique_ptr<rigExec::fb::RigExecWireDomainGeometry> geometry{};
   std::vector<rigExec::fb::RigExecWirePropertyChain> propertyChains{};
   std::vector<rigExec::fb::RigExecWirePhasedConsumer> phasedConsumers{};
-  std::vector<rigExec::fb::RigExecWireExternalMover> externalMovers{};
   std::vector<std::string> compileDiagnostics{};
   std::vector<uint8_t> presentation{};
   std::unique_ptr<rigExec::fb::RigExecWireCommonGraph> commonGraph{};
@@ -21604,6 +20338,8 @@ struct RigExecWireFile : public ::flatbuffers::NativeTable {
   std::vector<rigExec::fb::RigExecWireBoolArray> boolArrays{};
   std::vector<rigExec::fb::RigExecWireWindowedOp> windowedOps{};
   std::vector<uint32_t> scalarPrimvarChains{};
+  std::unique_ptr<rigExec::fb::RigExecWireManifest> manifest{};
+  std::unique_ptr<rigExec::fb::RigExecWireOpGraph> opGraph{};
   RigExecWireFile() = default;
   RigExecWireFile(const RigExecWireFile &o);
   RigExecWireFile(RigExecWireFile&&) FLATBUFFERS_NOEXCEPT = default;
@@ -21640,18 +20376,19 @@ struct File FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_GEOMETRY = 42,
     VT_PROPERTYCHAINS = 44,
     VT_PHASEDCONSUMERS = 46,
-    VT_EXTERNALMOVERS = 48,
-    VT_COMPILEDIAGNOSTICS = 50,
-    VT_PRESENTATION = 52,
-    VT_COMMONGRAPH = 54,
-    VT_PROVIDERPROGRAM = 56,
-    VT_CROSSDOMAINREADS = 58,
-    VT_VEC3DARRAYS = 60,
-    VT_MATRIX4DARRAYS = 62,
-    VT_TOKENARRAYS = 64,
-    VT_BOOLARRAYS = 66,
-    VT_WINDOWEDOPS = 68,
-    VT_SCALARPRIMVARCHAINS = 70
+    VT_COMPILEDIAGNOSTICS = 48,
+    VT_PRESENTATION = 50,
+    VT_COMMONGRAPH = 52,
+    VT_PROVIDERPROGRAM = 54,
+    VT_CROSSDOMAINREADS = 56,
+    VT_VEC3DARRAYS = 58,
+    VT_MATRIX4DARRAYS = 60,
+    VT_TOKENARRAYS = 62,
+    VT_BOOLARRAYS = 64,
+    VT_WINDOWEDOPS = 66,
+    VT_SCALARPRIMVARCHAINS = 68,
+    VT_MANIFEST = 70,
+    VT_OPGRAPH = 72
   };
   /// RigExecFormatVersion.
   uint32_t formatVersion() const {
@@ -21725,9 +20462,6 @@ struct File FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PhasedConsumer>> *phasedConsumers() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PhasedConsumer>> *>(VT_PHASEDCONSUMERS);
   }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalMover>> *externalMovers() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalMover>> *>(VT_EXTERNALMOVERS);
-  }
   /// The compile notices, replayed with the diagnostics of every run.
   const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *compileDiagnostics() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_COMPILEDIAGNOSTICS);
@@ -21771,6 +20505,14 @@ struct File FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   /// sorted by target path.
   const ::flatbuffers::Vector<uint32_t> *scalarPrimvarChains() const {
     return GetPointer<const ::flatbuffers::Vector<uint32_t> *>(VT_SCALARPRIMVARCHAINS);
+  }
+  /// Format 33: the stable ids of the file's ordinals. Required from 33.
+  const rigExec::fb::Manifest *manifest() const {
+    return GetPointer<const rigExec::fb::Manifest *>(VT_MANIFEST);
+  }
+  /// Format 35: op nodes run through the op core.
+  const rigExec::fb::OpGraph *opGraph() const {
+    return GetPointer<const rigExec::fb::OpGraph *>(VT_OPGRAPH);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -21825,9 +20567,6 @@ struct File FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_PHASEDCONSUMERS) &&
            verifier.VerifyVector(phasedConsumers()) &&
            verifier.VerifyVectorOfTables(phasedConsumers()) &&
-           VerifyOffset(verifier, VT_EXTERNALMOVERS) &&
-           verifier.VerifyVector(externalMovers()) &&
-           verifier.VerifyVectorOfTables(externalMovers()) &&
            VerifyOffset(verifier, VT_COMPILEDIAGNOSTICS) &&
            verifier.VerifyVector(compileDiagnostics()) &&
            verifier.VerifyVectorOfStrings(compileDiagnostics()) &&
@@ -21858,6 +20597,10 @@ struct File FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyVectorOfTables(windowedOps()) &&
            VerifyOffset(verifier, VT_SCALARPRIMVARCHAINS) &&
            verifier.VerifyVector(scalarPrimvarChains()) &&
+           VerifyOffset(verifier, VT_MANIFEST) &&
+           verifier.VerifyTable(manifest()) &&
+           VerifyOffset(verifier, VT_OPGRAPH) &&
+           verifier.VerifyTable(opGraph()) &&
            verifier.EndTable();
   }
   RigExecWireFile *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -21935,9 +20678,6 @@ struct FileBuilder {
   void add_phasedConsumers(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PhasedConsumer>>> phasedConsumers) {
     fbb_.AddOffset(File::VT_PHASEDCONSUMERS, phasedConsumers);
   }
-  void add_externalMovers(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalMover>>> externalMovers) {
-    fbb_.AddOffset(File::VT_EXTERNALMOVERS, externalMovers);
-  }
   void add_compileDiagnostics(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> compileDiagnostics) {
     fbb_.AddOffset(File::VT_COMPILEDIAGNOSTICS, compileDiagnostics);
   }
@@ -21970,6 +20710,12 @@ struct FileBuilder {
   }
   void add_scalarPrimvarChains(::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> scalarPrimvarChains) {
     fbb_.AddOffset(File::VT_SCALARPRIMVARCHAINS, scalarPrimvarChains);
+  }
+  void add_manifest(::flatbuffers::Offset<rigExec::fb::Manifest> manifest) {
+    fbb_.AddOffset(File::VT_MANIFEST, manifest);
+  }
+  void add_opGraph(::flatbuffers::Offset<rigExec::fb::OpGraph> opGraph) {
+    fbb_.AddOffset(File::VT_OPGRAPH, opGraph);
   }
   explicit FileBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -22014,7 +20760,6 @@ inline ::flatbuffers::Offset<File> CreateFile(
     ::flatbuffers::Offset<rigExec::fb::DomainGeometry> geometry = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PropertyChain>>> propertyChains = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::PhasedConsumer>>> phasedConsumers = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::ExternalMover>>> externalMovers = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> compileDiagnostics = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> presentation = 0,
     ::flatbuffers::Offset<rigExec::fb::CommonGraph> commonGraph = 0,
@@ -22025,8 +20770,12 @@ inline ::flatbuffers::Offset<File> CreateFile(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::TokenArray>>> tokenArrays = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::BoolArray>>> boolArrays = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::WindowedOp>>> windowedOps = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> scalarPrimvarChains = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> scalarPrimvarChains = 0,
+    ::flatbuffers::Offset<rigExec::fb::Manifest> manifest = 0,
+    ::flatbuffers::Offset<rigExec::fb::OpGraph> opGraph = 0) {
   FileBuilder builder_(_fbb);
+  builder_.add_opGraph(opGraph);
+  builder_.add_manifest(manifest);
   builder_.add_scalarPrimvarChains(scalarPrimvarChains);
   builder_.add_windowedOps(windowedOps);
   builder_.add_boolArrays(boolArrays);
@@ -22038,7 +20787,6 @@ inline ::flatbuffers::Offset<File> CreateFile(
   builder_.add_commonGraph(commonGraph);
   builder_.add_presentation(presentation);
   builder_.add_compileDiagnostics(compileDiagnostics);
-  builder_.add_externalMovers(externalMovers);
   builder_.add_phasedConsumers(phasedConsumers);
   builder_.add_propertyChains(propertyChains);
   builder_.add_geometry(geometry);
@@ -22093,7 +20841,6 @@ inline ::flatbuffers::Offset<File> CreateFileDirect(
     ::flatbuffers::Offset<rigExec::fb::DomainGeometry> geometry = 0,
     const std::vector<::flatbuffers::Offset<rigExec::fb::PropertyChain>> *propertyChains = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::PhasedConsumer>> *phasedConsumers = nullptr,
-    const std::vector<::flatbuffers::Offset<rigExec::fb::ExternalMover>> *externalMovers = nullptr,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *compileDiagnostics = nullptr,
     const std::vector<uint8_t> *presentation = nullptr,
     ::flatbuffers::Offset<rigExec::fb::CommonGraph> commonGraph = 0,
@@ -22104,7 +20851,9 @@ inline ::flatbuffers::Offset<File> CreateFileDirect(
     const std::vector<::flatbuffers::Offset<rigExec::fb::TokenArray>> *tokenArrays = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::BoolArray>> *boolArrays = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::WindowedOp>> *windowedOps = nullptr,
-    const std::vector<uint32_t> *scalarPrimvarChains = nullptr) {
+    const std::vector<uint32_t> *scalarPrimvarChains = nullptr,
+    ::flatbuffers::Offset<rigExec::fb::Manifest> manifest = 0,
+    ::flatbuffers::Offset<rigExec::fb::OpGraph> opGraph = 0) {
   auto names__ = names ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*names) : 0;
   auto paths__ = paths ? _fbb.CreateVectorOfStructs<rigExec::fb::PathNode>(*paths) : 0;
   auto values__ = values ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Value>>(*values) : 0;
@@ -22117,7 +20866,6 @@ inline ::flatbuffers::Offset<File> CreateFileDirect(
   auto steps__ = steps ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Step>>(*steps) : 0;
   auto propertyChains__ = propertyChains ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::PropertyChain>>(*propertyChains) : 0;
   auto phasedConsumers__ = phasedConsumers ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::PhasedConsumer>>(*phasedConsumers) : 0;
-  auto externalMovers__ = externalMovers ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ExternalMover>>(*externalMovers) : 0;
   auto compileDiagnostics__ = compileDiagnostics ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*compileDiagnostics) : 0;
   if (presentation) { _fbb.ForceVectorAlignment(presentation->size(), sizeof(uint8_t), 16); }
   auto presentation__ = presentation ? _fbb.CreateVector<uint8_t>(*presentation) : 0;
@@ -22152,7 +20900,6 @@ inline ::flatbuffers::Offset<File> CreateFileDirect(
       geometry,
       propertyChains__,
       phasedConsumers__,
-      externalMovers__,
       compileDiagnostics__,
       presentation__,
       commonGraph,
@@ -22163,7 +20910,9 @@ inline ::flatbuffers::Offset<File> CreateFileDirect(
       tokenArrays__,
       boolArrays__,
       windowedOps__,
-      scalarPrimvarChains__);
+      scalarPrimvarChains__,
+      manifest,
+      opGraph);
 }
 
 ::flatbuffers::Offset<File> CreateFile(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireFile *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -22175,7 +20924,6 @@ inline RigExecWireValue::RigExecWireValue(const RigExecWireValue &o)
         vec3d((o.vec3d) ? new ::rigExec::RigExecWireVec3d(*o.vec3d) : nullptr),
         vec3f((o.vec3f) ? new ::rigExec::RigExecWireVec3f(*o.vec3f) : nullptr),
         vec3i((o.vec3i) ? new ::rigExec::RigExecWireVec3i(*o.vec3i) : nullptr),
-        arraySource(o.arraySource),
         array(o.array) {
 }
 
@@ -22186,7 +20934,6 @@ inline RigExecWireValue &RigExecWireValue::operator=(RigExecWireValue o) FLATBUF
   std::swap(vec3d, o.vec3d);
   std::swap(vec3f, o.vec3f);
   std::swap(vec3i, o.vec3i);
-  std::swap(arraySource, o.arraySource);
   std::swap(array, o.array);
   return *this;
 }
@@ -22206,7 +20953,6 @@ inline void Value::UnPackTo(RigExecWireValue *_o, const ::flatbuffers::resolver_
   { auto _e = vec3d(); if (_e) _o->vec3d = std::unique_ptr<::rigExec::RigExecWireVec3d>(new ::rigExec::RigExecWireVec3d(::flatbuffers::UnPackVec3d(*_e))); }
   { auto _e = vec3f(); if (_e) _o->vec3f = std::unique_ptr<::rigExec::RigExecWireVec3f>(new ::rigExec::RigExecWireVec3f(::flatbuffers::UnPackVec3f(*_e))); }
   { auto _e = vec3i(); if (_e) _o->vec3i = std::unique_ptr<::rigExec::RigExecWireVec3i>(new ::rigExec::RigExecWireVec3i(::flatbuffers::UnPackVec3i(*_e))); }
-  { auto _e = arraySource(); _o->arraySource = _e; }
   { auto _e = array(); _o->array = _e; }
 }
 
@@ -22224,7 +20970,6 @@ inline ::flatbuffers::Offset<Value> Value::Pack(::flatbuffers::FlatBufferBuilder
   auto _vec3d = rigExec::fb::Vec3d{}; if (_o->vec3d) _vec3d = ::flatbuffers::Pack(*_o->vec3d);
   auto _vec3f = rigExec::fb::Vec3f{}; if (_o->vec3f) _vec3f = ::flatbuffers::Pack(*_o->vec3f);
   auto _vec3i = rigExec::fb::Vec3i{}; if (_o->vec3i) _vec3i = ::flatbuffers::Pack(*_o->vec3i);
-  auto _arraySource = _o->arraySource;
   auto _array = _o->array;
   return rigExec::fb::CreateValue(
       _fbb,
@@ -22234,7 +20979,6 @@ inline ::flatbuffers::Offset<Value> Value::Pack(::flatbuffers::FlatBufferBuilder
       _o->vec3d ? &_vec3d : nullptr,
       _o->vec3f ? &_vec3f : nullptr,
       _o->vec3i ? &_vec3i : nullptr,
-      _arraySource,
       _array);
 }
 
@@ -22837,14 +21581,12 @@ inline void Step::UnPackTo(RigExecWireStep *_o, const ::flatbuffers::resolver_fu
   { auto _e = writes(); if (_e) { _o->writes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->writes[_i] = *_e->Get(_i); } } else { _o->writes.resize(0); } }
   { auto _e = preds(); if (_e) { _o->preds.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->preds[_i] = _e->Get(_i); } } else { _o->preds.resize(0); } }
   { auto _e = succs(); if (_e) { _o->succs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->succs[_i] = _e->Get(_i); } } else { _o->succs.resize(0); } }
-  { auto _e = isSource(); _o->isSource = _e; }
   { auto _e = isHead(); _o->isHead = _e; }
   { auto _e = headInputSlots(); if (_e) { _o->headInputSlots.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->headInputSlots[_i] = _e->Get(_i); } } else { _o->headInputSlots.resize(0); } }
   { auto _e = headInputReads(); if (_e) { _o->headInputReads.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->headInputReads[_i] = *std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->headInputReads.resize(0); } }
   { auto _e = headVaryingLeaves(); _o->headVaryingLeaves = _e; }
   { auto _e = headAlwaysRuns(); _o->headAlwaysRuns = _e; }
   { auto _e = shadowedReads(); if (_e) { _o->shadowedReads.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->shadowedReads[_i] = ::flatbuffers::UnPackIntPair(*_e->Get(_i)); } } else { _o->shadowedReads.resize(0); } }
-  { auto _e = externalReads(); _o->externalReads = _e; }
   { auto _e = varyingInputs(); _o->varyingInputs = _e; }
   { auto _e = overrideInputs(); if (_e) { _o->overrideInputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->overrideInputs[_i] = _e->Get(_i); } } else { _o->overrideInputs.resize(0); } }
   { auto _e = cluster(); _o->cluster = _e; }
@@ -22871,14 +21613,12 @@ inline ::flatbuffers::Offset<Step> Step::Pack(::flatbuffers::FlatBufferBuilder &
   auto _writes = _o->writes.size() ? _fbb.CreateVectorOfStructs(_o->writes) : 0;
   auto _preds = _o->preds.size() ? _fbb.CreateVector(_o->preds) : 0;
   auto _succs = _o->succs.size() ? _fbb.CreateVector(_o->succs) : 0;
-  auto _isSource = _o->isSource;
   auto _isHead = _o->isHead;
   auto _headInputSlots = _o->headInputSlots.size() ? _fbb.CreateVector(_o->headInputSlots) : 0;
   auto _headInputReads = _o->headInputReads.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Input>> (_o->headInputReads.size(), [](size_t i, _VectorArgs *__va) { return CreateInput(*__va->__fbb, &(__va->__o->headInputReads[i]), __va->__rehasher); }, &_va ) : 0;
   auto _headVaryingLeaves = _o->headVaryingLeaves;
   auto _headAlwaysRuns = _o->headAlwaysRuns;
   auto _shadowedReads = _o->shadowedReads.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::IntPair, ::rigExec::RigExecWireIntPair>(_o->shadowedReads, ::flatbuffers::PackIntPair) : 0;
-  auto _externalReads = _o->externalReads;
   auto _varyingInputs = _o->varyingInputs;
   auto _overrideInputs = _o->overrideInputs.size() ? _fbb.CreateVector(_o->overrideInputs) : 0;
   auto _cluster = _o->cluster;
@@ -22897,14 +21637,12 @@ inline ::flatbuffers::Offset<Step> Step::Pack(::flatbuffers::FlatBufferBuilder &
       _writes,
       _preds,
       _succs,
-      _isSource,
       _isHead,
       _headInputSlots,
       _headInputReads,
       _headVaryingLeaves,
       _headAlwaysRuns,
       _shadowedReads,
-      _externalReads,
       _varyingInputs,
       _overrideInputs,
       _cluster,
@@ -23022,8 +21760,7 @@ inline ::flatbuffers::Offset<ClusterSet> ClusterSet::Pack(::flatbuffers::FlatBuf
 }
 
 inline RigExecWireCones::RigExecWireCones(const RigExecWireCones &o)
-      : always((o.always) ? new rigExec::fb::RigExecWireClusterSet(*o.always) : nullptr),
-        poseClusters((o.poseClusters) ? new rigExec::fb::RigExecWireClusterSet(*o.poseClusters) : nullptr),
+      : poseClusters((o.poseClusters) ? new rigExec::fb::RigExecWireClusterSet(*o.poseClusters) : nullptr),
         avarCluster(o.avarCluster),
         chainBaseClusters(o.chainBaseClusters),
         revisionClusters(o.revisionClusters),
@@ -23033,7 +21770,6 @@ inline RigExecWireCones::RigExecWireCones(const RigExecWireCones &o)
 }
 
 inline RigExecWireCones &RigExecWireCones::operator=(RigExecWireCones o) FLATBUFFERS_NOEXCEPT {
-  std::swap(always, o.always);
   std::swap(poseClusters, o.poseClusters);
   std::swap(avarCluster, o.avarCluster);
   std::swap(chainBaseClusters, o.chainBaseClusters);
@@ -23053,7 +21789,6 @@ inline RigExecWireCones *Cones::UnPack(const ::flatbuffers::resolver_function_t 
 inline void Cones::UnPackTo(RigExecWireCones *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
-  { auto _e = always(); if (_e) { if(_o->always) { _e->UnPackTo(_o->always.get(), _resolver); } else { _o->always = std::unique_ptr<rigExec::fb::RigExecWireClusterSet>(_e->UnPack(_resolver)); } } else if (_o->always) { _o->always.reset(); } }
   { auto _e = poseClusters(); if (_e) { if(_o->poseClusters) { _e->UnPackTo(_o->poseClusters.get(), _resolver); } else { _o->poseClusters = std::unique_ptr<rigExec::fb::RigExecWireClusterSet>(_e->UnPack(_resolver)); } } else if (_o->poseClusters) { _o->poseClusters.reset(); } }
   { auto _e = avarCluster(); if (_e) { _o->avarCluster.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->avarCluster[_i] = _e->Get(_i); } } else { _o->avarCluster.resize(0); } }
   { auto _e = chainBaseClusters(); if (_e) { _o->chainBaseClusters.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->chainBaseClusters[_i] = *std::unique_ptr<rigExec::fb::RigExecWireIntList>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->chainBaseClusters.resize(0); } }
@@ -23071,7 +21806,6 @@ inline ::flatbuffers::Offset<Cones> Cones::Pack(::flatbuffers::FlatBufferBuilder
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireCones* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _always = _o->always ? CreateClusterSet(_fbb, _o->always.get(), _rehasher) : 0;
   auto _poseClusters = _o->poseClusters ? CreateClusterSet(_fbb, _o->poseClusters.get(), _rehasher) : 0;
   auto _avarCluster = _o->avarCluster.size() ? _fbb.CreateVector(_o->avarCluster) : 0;
   auto _chainBaseClusters = _o->chainBaseClusters.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::IntList>> (_o->chainBaseClusters.size(), [](size_t i, _VectorArgs *__va) { return CreateIntList(*__va->__fbb, &(__va->__o->chainBaseClusters[i]), __va->__rehasher); }, &_va ) : 0;
@@ -23081,7 +21815,6 @@ inline ::flatbuffers::Offset<Cones> Cones::Pack(::flatbuffers::FlatBufferBuilder
   auto _overrideSteps = _o->overrideSteps.size() ? _fbb.CreateVector(_o->overrideSteps) : 0;
   return rigExec::fb::CreateCones(
       _fbb,
-      _always,
       _poseClusters,
       _avarCluster,
       _chainBaseClusters,
@@ -23221,233 +21954,6 @@ inline ::flatbuffers::Offset<Ladder> Ladder::Pack(::flatbuffers::FlatBufferBuild
       _spaceValues);
 }
 
-inline RigExecWireRbf *Rbf::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<RigExecWireRbf>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void Rbf::UnPackTo(RigExecWireRbf *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = poses(); if (_e) { _o->poses.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->poses[_i] = ::flatbuffers::UnPackVec3d(*_e->Get(_i)); } } else { _o->poses.resize(0); } }
-  { auto _e = translations(); if (_e) { _o->translations.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->translations[_i] = ::flatbuffers::UnPackVec3d(*_e->Get(_i)); } } else { _o->translations.resize(0); } }
-  { auto _e = poseTypes(); if (_e) { _o->poseTypes.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->poseTypes.begin()); } }
-  { auto _e = twistAxis(); if (_e) _o->twistAxis = ::flatbuffers::UnPackVec3d(*_e); }
-  { auto _e = kernel(); _o->kernel = _e; }
-  { auto _e = radius(); if (_e) _o->radius = ::flatbuffers::UnPackF64(*_e); }
-  { auto _e = translationRadius(); if (_e) _o->translationRadius = ::flatbuffers::UnPackF64(*_e); }
-  { auto _e = radii(); if (_e) { _o->radii.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->radii[_i] = _e->Get(_i); } } else { _o->radii.resize(0); } }
-  { auto _e = translationRadii(); if (_e) { _o->translationRadii.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->translationRadii[_i] = _e->Get(_i); } } else { _o->translationRadii.resize(0); } }
-  { auto _e = regularization(); if (_e) _o->regularization = ::flatbuffers::UnPackF64(*_e); }
-  { auto _e = normalize(); _o->normalize = _e; }
-  { auto _e = enableRotation(); _o->enableRotation = _e; }
-  { auto _e = enableTranslation(); _o->enableTranslation = _e; }
-  { auto _e = regularizedSingular(); _o->regularizedSingular = _e; }
-  { auto _e = weights(); if (_e) { _o->weights.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->weights[_i] = *std::unique_ptr<rigExec::fb::RigExecWireDoubleList>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->weights.resize(0); } }
-}
-
-inline ::flatbuffers::Offset<Rbf> CreateRbf(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireRbf *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return Rbf::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<Rbf> Rbf::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireRbf* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireRbf* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _poses = _o->poses.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::Vec3d, ::rigExec::RigExecWireVec3d>(_o->poses, ::flatbuffers::PackVec3d) : 0;
-  auto _translations = _o->translations.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::Vec3d, ::rigExec::RigExecWireVec3d>(_o->translations, ::flatbuffers::PackVec3d) : 0;
-  auto _poseTypes = _o->poseTypes.size() ? _fbb.CreateVector(_o->poseTypes) : 0;
-  auto _twistAxis = ::flatbuffers::PackVec3d(_o->twistAxis);
-  auto _kernel = _o->kernel;
-  auto _radius = ::flatbuffers::PackF64(_o->radius);
-  auto _translationRadius = ::flatbuffers::PackF64(_o->translationRadius);
-  auto _radii = _o->radii.size() ? _fbb.CreateVector(_o->radii) : 0;
-  auto _translationRadii = _o->translationRadii.size() ? _fbb.CreateVector(_o->translationRadii) : 0;
-  auto _regularization = ::flatbuffers::PackF64(_o->regularization);
-  auto _normalize = _o->normalize;
-  auto _enableRotation = _o->enableRotation;
-  auto _enableTranslation = _o->enableTranslation;
-  auto _regularizedSingular = _o->regularizedSingular;
-  auto _weights = _o->weights.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::DoubleList>> (_o->weights.size(), [](size_t i, _VectorArgs *__va) { return CreateDoubleList(*__va->__fbb, &(__va->__o->weights[i]), __va->__rehasher); }, &_va ) : 0;
-  return rigExec::fb::CreateRbf(
-      _fbb,
-      _poses,
-      _translations,
-      _poseTypes,
-      &_twistAxis,
-      _kernel,
-      &_radius,
-      &_translationRadius,
-      _radii,
-      _translationRadii,
-      &_regularization,
-      _normalize,
-      _enableRotation,
-      _enableTranslation,
-      _regularizedSingular,
-      _weights);
-}
-
-inline RigExecWireRbfMethod *RbfMethod::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<RigExecWireRbfMethod>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void RbfMethod::UnPackTo(RigExecWireRbfMethod *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = solverType(); _o->solverType = _e; }
-  { auto _e = distanceMethod(); _o->distanceMethod = _e; }
-  { auto _e = weightFunction(); _o->weightFunction = _e; }
-  { auto _e = normalizeMethod(); _o->normalizeMethod = _e; }
-  { auto _e = twistAxis(); _o->twistAxis = _e; }
-  { auto _e = rawCount(); _o->rawCount = _e; }
-  { auto _e = targetCount(); _o->targetCount = _e; }
-  { auto _e = radius(); if (_e) _o->radius = ::flatbuffers::UnPackF64(*_e); }
-  { auto _e = weightThreshold(); if (_e) _o->weightThreshold = ::flatbuffers::UnPackF64(*_e); }
-  { auto _e = targets(); if (_e) { _o->targets.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->targets[_i] = _e->Get(_i); } } else { _o->targets.resize(0); } }
-  { auto _e = distanceTargets(); if (_e) { _o->distanceTargets.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->distanceTargets[_i] = _e->Get(_i); } } else { _o->distanceTargets.resize(0); } }
-  { auto _e = targetScales(); if (_e) { _o->targetScales.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->targetScales[_i] = _e->Get(_i); } } else { _o->targetScales.resize(0); } }
-  { auto _e = coefficients(); if (_e) { _o->coefficients.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->coefficients[_i] = _e->Get(_i); } } else { _o->coefficients.resize(0); } }
-}
-
-inline ::flatbuffers::Offset<RbfMethod> CreateRbfMethod(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireRbfMethod *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return RbfMethod::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<RbfMethod> RbfMethod::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireRbfMethod* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireRbfMethod* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _solverType = _o->solverType;
-  auto _distanceMethod = _o->distanceMethod;
-  auto _weightFunction = _o->weightFunction;
-  auto _normalizeMethod = _o->normalizeMethod;
-  auto _twistAxis = _o->twistAxis;
-  auto _rawCount = _o->rawCount;
-  auto _targetCount = _o->targetCount;
-  auto _radius = ::flatbuffers::PackF64(_o->radius);
-  auto _weightThreshold = ::flatbuffers::PackF64(_o->weightThreshold);
-  auto _targets = _o->targets.size() ? _fbb.CreateVector(_o->targets) : 0;
-  auto _distanceTargets = _o->distanceTargets.size() ? _fbb.CreateVector(_o->distanceTargets) : 0;
-  auto _targetScales = _o->targetScales.size() ? _fbb.CreateVector(_o->targetScales) : 0;
-  auto _coefficients = _o->coefficients.size() ? _fbb.CreateVector(_o->coefficients) : 0;
-  return rigExec::fb::CreateRbfMethod(
-      _fbb,
-      _solverType,
-      _distanceMethod,
-      _weightFunction,
-      _normalizeMethod,
-      _twistAxis,
-      _rawCount,
-      _targetCount,
-      &_radius,
-      &_weightThreshold,
-      _targets,
-      _distanceTargets,
-      _targetScales,
-      _coefficients);
-}
-
-inline RigExecWireMlNetwork *MlNetwork::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<RigExecWireMlNetwork>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void MlNetwork::UnPackTo(RigExecWireMlNetwork *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = inputCount(); _o->inputCount = _e; }
-  { auto _e = layerSizes(); if (_e) { _o->layerSizes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->layerSizes[_i] = _e->Get(_i); } } else { _o->layerSizes.resize(0); } }
-  { auto _e = layerActivations(); if (_e) { _o->layerActivations.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->layerActivations.begin()); } }
-  { auto _e = layerAlphas(); if (_e) { _o->layerAlphas.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->layerAlphas[_i] = _e->Get(_i); } } else { _o->layerAlphas.resize(0); } }
-  { auto _e = weights(); if (_e) { _o->weights.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->weights[_i] = _e->Get(_i); } } else { _o->weights.resize(0); } }
-  { auto _e = biases(); if (_e) { _o->biases.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->biases[_i] = _e->Get(_i); } } else { _o->biases.resize(0); } }
-  { auto _e = inputMean(); if (_e) { _o->inputMean.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->inputMean[_i] = _e->Get(_i); } } else { _o->inputMean.resize(0); } }
-  { auto _e = inputScale(); if (_e) { _o->inputScale.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->inputScale[_i] = _e->Get(_i); } } else { _o->inputScale.resize(0); } }
-  { auto _e = outputDefaults(); if (_e) { _o->outputDefaults.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->outputDefaults[_i] = _e->Get(_i); } } else { _o->outputDefaults.resize(0); } }
-}
-
-inline ::flatbuffers::Offset<MlNetwork> CreateMlNetwork(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireMlNetwork *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return MlNetwork::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<MlNetwork> MlNetwork::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireMlNetwork* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireMlNetwork* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _inputCount = _o->inputCount;
-  auto _layerSizes = _o->layerSizes.size() ? _fbb.CreateVector(_o->layerSizes) : 0;
-  auto _layerActivations = _o->layerActivations.size() ? _fbb.CreateVector(_o->layerActivations) : 0;
-  auto _layerAlphas = _o->layerAlphas.size() ? _fbb.CreateVector(_o->layerAlphas) : 0;
-  auto _weights = _o->weights.size() ? _fbb.CreateVector(_o->weights) : 0;
-  auto _biases = _o->biases.size() ? _fbb.CreateVector(_o->biases) : 0;
-  auto _inputMean = _o->inputMean.size() ? _fbb.CreateVector(_o->inputMean) : 0;
-  auto _inputScale = _o->inputScale.size() ? _fbb.CreateVector(_o->inputScale) : 0;
-  auto _outputDefaults = _o->outputDefaults.size() ? _fbb.CreateVector(_o->outputDefaults) : 0;
-  return rigExec::fb::CreateMlNetwork(
-      _fbb,
-      _inputCount,
-      _layerSizes,
-      _layerActivations,
-      _layerAlphas,
-      _weights,
-      _biases,
-      _inputMean,
-      _inputScale,
-      _outputDefaults);
-}
-
-inline RigExecWireAnimatedMaps *AnimatedMaps::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<RigExecWireAnimatedMaps>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void AnimatedMaps::UnPackTo(RigExecWireAnimatedMaps *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = inputCount(); _o->inputCount = _e; }
-  { auto _e = rowInputs(); if (_e) { _o->rowInputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->rowInputs[_i] = _e->Get(_i); } } else { _o->rowInputs.resize(0); } }
-  { auto _e = rowFrom(); if (_e) { _o->rowFrom.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->rowFrom[_i] = _e->Get(_i); } } else { _o->rowFrom.resize(0); } }
-  { auto _e = rowTo(); if (_e) { _o->rowTo.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->rowTo[_i] = _e->Get(_i); } } else { _o->rowTo.resize(0); } }
-  { auto _e = rowSlope(); if (_e) { _o->rowSlope.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->rowSlope[_i] = _e->Get(_i); } } else { _o->rowSlope.resize(0); } }
-  { auto _e = rowCut(); if (_e) { _o->rowCut.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->rowCut[_i] = _e->Get(_i); } } else { _o->rowCut.resize(0); } }
-  { auto _e = mapBegin(); if (_e) { _o->mapBegin.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->mapBegin[_i] = _e->Get(_i); } } else { _o->mapBegin.resize(0); } }
-  { auto _e = mapUnclamped(); if (_e) { _o->mapUnclamped.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->mapUnclamped.begin()); } }
-}
-
-inline ::flatbuffers::Offset<AnimatedMaps> CreateAnimatedMaps(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireAnimatedMaps *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return AnimatedMaps::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<AnimatedMaps> AnimatedMaps::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireAnimatedMaps* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireAnimatedMaps* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _inputCount = _o->inputCount;
-  auto _rowInputs = _o->rowInputs.size() ? _fbb.CreateVector(_o->rowInputs) : 0;
-  auto _rowFrom = _o->rowFrom.size() ? _fbb.CreateVector(_o->rowFrom) : 0;
-  auto _rowTo = _o->rowTo.size() ? _fbb.CreateVector(_o->rowTo) : 0;
-  auto _rowSlope = _o->rowSlope.size() ? _fbb.CreateVector(_o->rowSlope) : 0;
-  auto _rowCut = _o->rowCut.size() ? _fbb.CreateVector(_o->rowCut) : 0;
-  auto _mapBegin = _o->mapBegin.size() ? _fbb.CreateVector(_o->mapBegin) : 0;
-  auto _mapUnclamped = _o->mapUnclamped.size() ? _fbb.CreateVector(_o->mapUnclamped) : 0;
-  return rigExec::fb::CreateAnimatedMaps(
-      _fbb,
-      _inputCount,
-      _rowInputs,
-      _rowFrom,
-      _rowTo,
-      _rowSlope,
-      _rowCut,
-      _mapBegin,
-      _mapUnclamped);
-}
-
 inline RigExecWirePoseInterpolator::RigExecWirePoseInterpolator(const RigExecWirePoseInterpolator &o)
       : path(o.path),
         driverSlot(o.driverSlot),
@@ -23458,17 +21964,14 @@ inline RigExecWirePoseInterpolator::RigExecWirePoseInterpolator(const RigExecWir
         weightEnd(o.weightEnd),
         poseSlots(o.poseSlots),
         disabledSlots(o.disabledSlots),
-        solver((o.solver) ? new rigExec::fb::RigExecWireRbf(*o.solver) : nullptr),
         enableTranslation(o.enableTranslation),
         valueInputs(o.valueInputs),
-        method((o.method) ? new rigExec::fb::RigExecWireRbfMethod(*o.method) : nullptr),
         extraDriverSlots(o.extraDriverSlots),
         extraParentSlots(o.extraParentSlots),
-        network((o.network) ? new rigExec::fb::RigExecWireMlNetwork(*o.network) : nullptr),
         mask((o.mask) ? new rigExec::fb::RigExecWireInput(*o.mask) : nullptr),
-        maps((o.maps) ? new rigExec::fb::RigExecWireAnimatedMaps(*o.maps) : nullptr),
         primvarSlots(o.primvarSlots),
-        primvarSources(o.primvarSources) {
+        primvarSources(o.primvarSources),
+        solve(o.solve) {
 }
 
 inline RigExecWirePoseInterpolator &RigExecWirePoseInterpolator::operator=(RigExecWirePoseInterpolator o) FLATBUFFERS_NOEXCEPT {
@@ -23481,17 +21984,14 @@ inline RigExecWirePoseInterpolator &RigExecWirePoseInterpolator::operator=(RigEx
   std::swap(weightEnd, o.weightEnd);
   std::swap(poseSlots, o.poseSlots);
   std::swap(disabledSlots, o.disabledSlots);
-  std::swap(solver, o.solver);
   std::swap(enableTranslation, o.enableTranslation);
   std::swap(valueInputs, o.valueInputs);
-  std::swap(method, o.method);
   std::swap(extraDriverSlots, o.extraDriverSlots);
   std::swap(extraParentSlots, o.extraParentSlots);
-  std::swap(network, o.network);
   std::swap(mask, o.mask);
-  std::swap(maps, o.maps);
   std::swap(primvarSlots, o.primvarSlots);
   std::swap(primvarSources, o.primvarSources);
+  std::swap(solve, o.solve);
   return *this;
 }
 
@@ -23513,17 +22013,14 @@ inline void PoseInterpolator::UnPackTo(RigExecWirePoseInterpolator *_o, const ::
   { auto _e = weightEnd(); _o->weightEnd = _e; }
   { auto _e = poseSlots(); if (_e) { _o->poseSlots.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->poseSlots[_i] = _e->Get(_i); } } else { _o->poseSlots.resize(0); } }
   { auto _e = disabledSlots(); if (_e) { _o->disabledSlots.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->disabledSlots[_i] = _e->Get(_i); } } else { _o->disabledSlots.resize(0); } }
-  { auto _e = solver(); if (_e) { if(_o->solver) { _e->UnPackTo(_o->solver.get(), _resolver); } else { _o->solver = std::unique_ptr<rigExec::fb::RigExecWireRbf>(_e->UnPack(_resolver)); } } else if (_o->solver) { _o->solver.reset(); } }
   { auto _e = enableTranslation(); _o->enableTranslation = _e; }
   { auto _e = valueInputs(); if (_e) { _o->valueInputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->valueInputs[_i] = *std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->valueInputs.resize(0); } }
-  { auto _e = method(); if (_e) { if(_o->method) { _e->UnPackTo(_o->method.get(), _resolver); } else { _o->method = std::unique_ptr<rigExec::fb::RigExecWireRbfMethod>(_e->UnPack(_resolver)); } } else if (_o->method) { _o->method.reset(); } }
   { auto _e = extraDriverSlots(); if (_e) { _o->extraDriverSlots.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->extraDriverSlots[_i] = _e->Get(_i); } } else { _o->extraDriverSlots.resize(0); } }
   { auto _e = extraParentSlots(); if (_e) { _o->extraParentSlots.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->extraParentSlots[_i] = _e->Get(_i); } } else { _o->extraParentSlots.resize(0); } }
-  { auto _e = network(); if (_e) { if(_o->network) { _e->UnPackTo(_o->network.get(), _resolver); } else { _o->network = std::unique_ptr<rigExec::fb::RigExecWireMlNetwork>(_e->UnPack(_resolver)); } } else if (_o->network) { _o->network.reset(); } }
   { auto _e = mask(); if (_e) { if(_o->mask) { _e->UnPackTo(_o->mask.get(), _resolver); } else { _o->mask = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->mask) { _o->mask.reset(); } }
-  { auto _e = maps(); if (_e) { if(_o->maps) { _e->UnPackTo(_o->maps.get(), _resolver); } else { _o->maps = std::unique_ptr<rigExec::fb::RigExecWireAnimatedMaps>(_e->UnPack(_resolver)); } } else if (_o->maps) { _o->maps.reset(); } }
   { auto _e = primvarSlots(); if (_e) { _o->primvarSlots.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->primvarSlots[_i] = _e->Get(_i); } } else { _o->primvarSlots.resize(0); } }
   { auto _e = primvarSources(); if (_e) { _o->primvarSources.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->primvarSources[_i] = _e->Get(_i); } } else { _o->primvarSources.resize(0); } }
+  { auto _e = solve(); _o->solve = _e; }
 }
 
 inline ::flatbuffers::Offset<PoseInterpolator> CreatePoseInterpolator(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWirePoseInterpolator *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -23543,17 +22040,14 @@ inline ::flatbuffers::Offset<PoseInterpolator> PoseInterpolator::Pack(::flatbuff
   auto _weightEnd = _o->weightEnd;
   auto _poseSlots = _o->poseSlots.size() ? _fbb.CreateVector(_o->poseSlots) : 0;
   auto _disabledSlots = _o->disabledSlots.size() ? _fbb.CreateVector(_o->disabledSlots) : 0;
-  auto _solver = _o->solver ? CreateRbf(_fbb, _o->solver.get(), _rehasher) : 0;
   auto _enableTranslation = _o->enableTranslation;
   auto _valueInputs = _o->valueInputs.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Input>> (_o->valueInputs.size(), [](size_t i, _VectorArgs *__va) { return CreateInput(*__va->__fbb, &(__va->__o->valueInputs[i]), __va->__rehasher); }, &_va ) : 0;
-  auto _method = _o->method ? CreateRbfMethod(_fbb, _o->method.get(), _rehasher) : 0;
   auto _extraDriverSlots = _o->extraDriverSlots.size() ? _fbb.CreateVector(_o->extraDriverSlots) : 0;
   auto _extraParentSlots = _o->extraParentSlots.size() ? _fbb.CreateVector(_o->extraParentSlots) : 0;
-  auto _network = _o->network ? CreateMlNetwork(_fbb, _o->network.get(), _rehasher) : 0;
   auto _mask = _o->mask ? CreateInput(_fbb, _o->mask.get(), _rehasher) : 0;
-  auto _maps = _o->maps ? CreateAnimatedMaps(_fbb, _o->maps.get(), _rehasher) : 0;
   auto _primvarSlots = _o->primvarSlots.size() ? _fbb.CreateVector(_o->primvarSlots) : 0;
   auto _primvarSources = _o->primvarSources.size() ? _fbb.CreateVector(_o->primvarSources) : 0;
+  auto _solve = _o->solve;
   return rigExec::fb::CreatePoseInterpolator(
       _fbb,
       _path,
@@ -23565,17 +22059,14 @@ inline ::flatbuffers::Offset<PoseInterpolator> PoseInterpolator::Pack(::flatbuff
       _weightEnd,
       _poseSlots,
       _disabledSlots,
-      _solver,
       _enableTranslation,
       _valueInputs,
-      _method,
       _extraDriverSlots,
       _extraParentSlots,
-      _network,
       _mask,
-      _maps,
       _primvarSlots,
-      _primvarSources);
+      _primvarSources,
+      _solve);
 }
 
 inline RigExecWireSkeleton2d *Skeleton2d::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -23667,53 +22158,6 @@ inline ::flatbuffers::Offset<Skeleton2d> Skeleton2d::Pack(::flatbuffers::FlatBuf
       _controlFactors);
 }
 
-inline RigExecWireSplineIkRest *SplineIkRest::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<RigExecWireSplineIkRest>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void SplineIkRest::UnPackTo(RigExecWireSplineIkRest *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = cvs(); if (_e) _o->cvs = ::flatbuffers::UnPackLandmarks(*_e); }
-  { auto _e = rootControl(); if (_e) _o->rootControl = ::flatbuffers::UnPackFrame(*_e); }
-  { auto _e = midControl(); if (_e) _o->midControl = ::flatbuffers::UnPackFrame(*_e); }
-  { auto _e = endControl(); if (_e) _o->endControl = ::flatbuffers::UnPackFrame(*_e); }
-  { auto _e = joints(); if (_e) { _o->joints.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->joints[_i] = ::flatbuffers::UnPackFrame(*_e->Get(_i)); } } else { _o->joints.resize(0); } }
-  { auto _e = segmentLengths(); if (_e) { _o->segmentLengths.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->segmentLengths[_i] = _e->Get(_i); } } else { _o->segmentLengths.resize(0); } }
-  { auto _e = restArcLength(); if (_e) _o->restArcLength = ::flatbuffers::UnPackF64(*_e); }
-  { auto _e = volumeWeights(); if (_e) { _o->volumeWeights.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->volumeWeights[_i] = _e->Get(_i); } } else { _o->volumeWeights.resize(0); } }
-}
-
-inline ::flatbuffers::Offset<SplineIkRest> CreateSplineIkRest(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSplineIkRest *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return SplineIkRest::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<SplineIkRest> SplineIkRest::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSplineIkRest* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireSplineIkRest* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _cvs = ::flatbuffers::PackLandmarks(_o->cvs);
-  auto _rootControl = ::flatbuffers::PackFrame(_o->rootControl);
-  auto _midControl = ::flatbuffers::PackFrame(_o->midControl);
-  auto _endControl = ::flatbuffers::PackFrame(_o->endControl);
-  auto _joints = _o->joints.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::Frame, ::rigExec::RigExecWireFrame>(_o->joints, ::flatbuffers::PackFrame) : 0;
-  auto _segmentLengths = _o->segmentLengths.size() ? _fbb.CreateVector(_o->segmentLengths) : 0;
-  auto _restArcLength = ::flatbuffers::PackF64(_o->restArcLength);
-  auto _volumeWeights = _o->volumeWeights.size() ? _fbb.CreateVector(_o->volumeWeights) : 0;
-  return rigExec::fb::CreateSplineIkRest(
-      _fbb,
-      &_cvs,
-      &_rootControl,
-      &_midControl,
-      &_endControl,
-      _joints,
-      _segmentLengths,
-      &_restArcLength,
-      _volumeWeights);
-}
-
 inline RigExecWireSolverRelationshipRequirement *SolverRelationshipRequirement::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::make_unique<RigExecWireSolverRelationshipRequirement>();
   UnPackTo(_o.get(), _resolver);
@@ -23786,38 +22230,29 @@ inline RigExecWireSolver::RigExecWireSolver(const RigExecWireSolver &o)
         jointRests(o.jointRests),
         restsVary(o.restsVary),
         restOverrides(o.restOverrides),
-        splineRestWeights(o.splineRestWeights),
-        splineRestMode(o.splineRestMode),
         degenerate(o.degenerate),
         controls(o.controls),
         parentRelative(o.parentRelative),
-        controlRests(o.controlRests),
         start(o.start),
-        startRest(o.startRest),
         startRead(o.startRead),
         root(o.root),
         mid(o.mid),
         end(o.end),
         pole(o.pole),
         ikRests(o.ikRests),
-        ikParams(o.ikParams),
         bend((o.bend) ? new rigExec::fb::RigExecWireInput(*o.bend) : nullptr),
         upperOffset((o.upperOffset) ? new rigExec::fb::RigExecWireInput(*o.upperOffset) : nullptr),
         lowerOffset((o.lowerOffset) ? new rigExec::fb::RigExecWireInput(*o.lowerOffset) : nullptr),
         stretch((o.stretch) ? new rigExec::fb::RigExecWireInput(*o.stretch) : nullptr),
         softness((o.softness) ? new rigExec::fb::RigExecWireInput(*o.softness) : nullptr),
-        upperLengthBase(o.upperLengthBase),
-        lowerLengthBase(o.lowerLengthBase),
         ikSpace((o.ikSpace) ? new rigExec::fb::RigExecWireInput(*o.ikSpace) : nullptr),
         spaceSlot(o.spaceSlot),
-        spaceRest(o.spaceRest),
         spaceRead(o.spaceRead),
         inA(o.inA),
         inB(o.inB),
         blendWeight((o.blendWeight) ? new rigExec::fb::RigExecWireInput(*o.blendWeight) : nullptr),
         scaleMode(o.scaleMode),
         blendRotationRejected(o.blendRotationRejected),
-        splineRest((o.splineRest) ? new rigExec::fb::RigExecWireSplineIkRest(*o.splineRest) : nullptr),
         splineParams(o.splineParams),
         splineJointRests(o.splineJointRests),
         splineCount(o.splineCount),
@@ -23827,12 +22262,8 @@ inline RigExecWireSolver::RigExecWireSolver(const RigExecWireSolver &o)
         twist((o.twist) ? new rigExec::fb::RigExecWireInput(*o.twist) : nullptr),
         minLengthRatio((o.minLengthRatio) ? new rigExec::fb::RigExecWireInput(*o.minLengthRatio) : nullptr),
         splineParamsVary(o.splineParamsVary),
-        twistStartRest(o.twistStartRest),
-        twistEndRest(o.twistEndRest),
-        twistWeights(o.twistWeights),
         twistTurns((o.twistTurns) ? new rigExec::fb::RigExecWireInput(*o.twistTurns) : nullptr),
         ribbonPointsPath(o.ribbonPointsPath),
-        ribbonRestPoints(o.ribbonRestPoints),
         ribbonConstantPoints(o.ribbonConstantPoints),
         ribbonSampleCount((o.ribbonSampleCount) ? new rigExec::fb::RigExecWireInput(*o.ribbonSampleCount) : nullptr),
         outputs(o.outputs),
@@ -23857,7 +22288,8 @@ inline RigExecWireSolver::RigExecWireSolver(const RigExecWireSolver &o)
         jointGroups(o.jointGroups),
         jointGroupMembers(o.jointGroupMembers),
         jointGroupSelectors(o.jointGroupSelectors),
-        jointGroupParents(o.jointGroupParents) {
+        jointGroupParents(o.jointGroupParents),
+        ribbonPointsRead(o.ribbonPointsRead) {
 }
 
 inline RigExecWireSolver &RigExecWireSolver::operator=(RigExecWireSolver o) FLATBUFFERS_NOEXCEPT {
@@ -23871,38 +22303,29 @@ inline RigExecWireSolver &RigExecWireSolver::operator=(RigExecWireSolver o) FLAT
   std::swap(jointRests, o.jointRests);
   std::swap(restsVary, o.restsVary);
   std::swap(restOverrides, o.restOverrides);
-  std::swap(splineRestWeights, o.splineRestWeights);
-  std::swap(splineRestMode, o.splineRestMode);
   std::swap(degenerate, o.degenerate);
   std::swap(controls, o.controls);
   std::swap(parentRelative, o.parentRelative);
-  std::swap(controlRests, o.controlRests);
   std::swap(start, o.start);
-  std::swap(startRest, o.startRest);
   std::swap(startRead, o.startRead);
   std::swap(root, o.root);
   std::swap(mid, o.mid);
   std::swap(end, o.end);
   std::swap(pole, o.pole);
   std::swap(ikRests, o.ikRests);
-  std::swap(ikParams, o.ikParams);
   std::swap(bend, o.bend);
   std::swap(upperOffset, o.upperOffset);
   std::swap(lowerOffset, o.lowerOffset);
   std::swap(stretch, o.stretch);
   std::swap(softness, o.softness);
-  std::swap(upperLengthBase, o.upperLengthBase);
-  std::swap(lowerLengthBase, o.lowerLengthBase);
   std::swap(ikSpace, o.ikSpace);
   std::swap(spaceSlot, o.spaceSlot);
-  std::swap(spaceRest, o.spaceRest);
   std::swap(spaceRead, o.spaceRead);
   std::swap(inA, o.inA);
   std::swap(inB, o.inB);
   std::swap(blendWeight, o.blendWeight);
   std::swap(scaleMode, o.scaleMode);
   std::swap(blendRotationRejected, o.blendRotationRejected);
-  std::swap(splineRest, o.splineRest);
   std::swap(splineParams, o.splineParams);
   std::swap(splineJointRests, o.splineJointRests);
   std::swap(splineCount, o.splineCount);
@@ -23912,12 +22335,8 @@ inline RigExecWireSolver &RigExecWireSolver::operator=(RigExecWireSolver o) FLAT
   std::swap(twist, o.twist);
   std::swap(minLengthRatio, o.minLengthRatio);
   std::swap(splineParamsVary, o.splineParamsVary);
-  std::swap(twistStartRest, o.twistStartRest);
-  std::swap(twistEndRest, o.twistEndRest);
-  std::swap(twistWeights, o.twistWeights);
   std::swap(twistTurns, o.twistTurns);
   std::swap(ribbonPointsPath, o.ribbonPointsPath);
-  std::swap(ribbonRestPoints, o.ribbonRestPoints);
   std::swap(ribbonConstantPoints, o.ribbonConstantPoints);
   std::swap(ribbonSampleCount, o.ribbonSampleCount);
   std::swap(outputs, o.outputs);
@@ -23943,6 +22362,7 @@ inline RigExecWireSolver &RigExecWireSolver::operator=(RigExecWireSolver o) FLAT
   std::swap(jointGroupMembers, o.jointGroupMembers);
   std::swap(jointGroupSelectors, o.jointGroupSelectors);
   std::swap(jointGroupParents, o.jointGroupParents);
+  std::swap(ribbonPointsRead, o.ribbonPointsRead);
   return *this;
 }
 
@@ -23965,38 +22385,29 @@ inline void Solver::UnPackTo(RigExecWireSolver *_o, const ::flatbuffers::resolve
   { auto _e = jointRests(); if (_e) { _o->jointRests.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->jointRests[_i] = ::flatbuffers::UnPackLandmarks(*_e->Get(_i)); } } else { _o->jointRests.resize(0); } }
   { auto _e = restsVary(); _o->restsVary = _e; }
   { auto _e = restOverrides(); if (_e) { _o->restOverrides.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->restOverrides[_i] = _e->Get(_i); } } else { _o->restOverrides.resize(0); } }
-  { auto _e = splineRestWeights(); if (_e) { _o->splineRestWeights.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->splineRestWeights[_i] = _e->Get(_i); } } else { _o->splineRestWeights.resize(0); } }
-  { auto _e = splineRestMode(); _o->splineRestMode = _e; }
   { auto _e = degenerate(); _o->degenerate = _e; }
   { auto _e = controls(); if (_e) { _o->controls.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->controls[_i] = _e->Get(_i); } } else { _o->controls.resize(0); } }
   { auto _e = parentRelative(); _o->parentRelative = _e; }
-  { auto _e = controlRests(); if (_e) { _o->controlRests.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->controlRests[_i] = ::flatbuffers::UnPackLandmarks(*_e->Get(_i)); } } else { _o->controlRests.resize(0); } }
   { auto _e = start(); _o->start = _e; }
-  { auto _e = startRest(); if (_e) _o->startRest = ::flatbuffers::UnPackLandmarks(*_e); }
   { auto _e = startRead(); _o->startRead = _e; }
   { auto _e = root(); _o->root = _e; }
   { auto _e = mid(); _o->mid = _e; }
   { auto _e = end(); _o->end = _e; }
   { auto _e = pole(); _o->pole = _e; }
   { auto _e = ikRests(); if (_e) { _o->ikRests.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->ikRests[_i] = ::flatbuffers::UnPackLandmarks(*_e->Get(_i)); } } else { _o->ikRests.resize(0); } }
-  { auto _e = ikParams(); if (_e) _o->ikParams = ::flatbuffers::UnPackTwoBoneIkParams(*_e); }
   { auto _e = bend(); if (_e) { if(_o->bend) { _e->UnPackTo(_o->bend.get(), _resolver); } else { _o->bend = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->bend) { _o->bend.reset(); } }
   { auto _e = upperOffset(); if (_e) { if(_o->upperOffset) { _e->UnPackTo(_o->upperOffset.get(), _resolver); } else { _o->upperOffset = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->upperOffset) { _o->upperOffset.reset(); } }
   { auto _e = lowerOffset(); if (_e) { if(_o->lowerOffset) { _e->UnPackTo(_o->lowerOffset.get(), _resolver); } else { _o->lowerOffset = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->lowerOffset) { _o->lowerOffset.reset(); } }
   { auto _e = stretch(); if (_e) { if(_o->stretch) { _e->UnPackTo(_o->stretch.get(), _resolver); } else { _o->stretch = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->stretch) { _o->stretch.reset(); } }
   { auto _e = softness(); if (_e) { if(_o->softness) { _e->UnPackTo(_o->softness.get(), _resolver); } else { _o->softness = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->softness) { _o->softness.reset(); } }
-  { auto _e = upperLengthBase(); if (_e) _o->upperLengthBase = ::flatbuffers::UnPackF64(*_e); }
-  { auto _e = lowerLengthBase(); if (_e) _o->lowerLengthBase = ::flatbuffers::UnPackF64(*_e); }
   { auto _e = ikSpace(); if (_e) { if(_o->ikSpace) { _e->UnPackTo(_o->ikSpace.get(), _resolver); } else { _o->ikSpace = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->ikSpace) { _o->ikSpace.reset(); } }
   { auto _e = spaceSlot(); _o->spaceSlot = _e; }
-  { auto _e = spaceRest(); if (_e) _o->spaceRest = ::flatbuffers::UnPackLandmarks(*_e); }
   { auto _e = spaceRead(); _o->spaceRead = _e; }
   { auto _e = inA(); _o->inA = _e; }
   { auto _e = inB(); _o->inB = _e; }
   { auto _e = blendWeight(); if (_e) { if(_o->blendWeight) { _e->UnPackTo(_o->blendWeight.get(), _resolver); } else { _o->blendWeight = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->blendWeight) { _o->blendWeight.reset(); } }
   { auto _e = scaleMode(); _o->scaleMode = _e; }
   { auto _e = blendRotationRejected(); _o->blendRotationRejected = _e; }
-  { auto _e = splineRest(); if (_e) { if(_o->splineRest) { _e->UnPackTo(_o->splineRest.get(), _resolver); } else { _o->splineRest = std::unique_ptr<rigExec::fb::RigExecWireSplineIkRest>(_e->UnPack(_resolver)); } } else if (_o->splineRest) { _o->splineRest.reset(); } }
   { auto _e = splineParams(); if (_e) _o->splineParams = ::flatbuffers::UnPackSplineIkParams(*_e); }
   { auto _e = splineJointRests(); if (_e) { _o->splineJointRests.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->splineJointRests[_i] = ::flatbuffers::UnPackLandmarks(*_e->Get(_i)); } } else { _o->splineJointRests.resize(0); } }
   { auto _e = splineCount(); _o->splineCount = _e; }
@@ -24006,12 +22417,8 @@ inline void Solver::UnPackTo(RigExecWireSolver *_o, const ::flatbuffers::resolve
   { auto _e = twist(); if (_e) { if(_o->twist) { _e->UnPackTo(_o->twist.get(), _resolver); } else { _o->twist = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->twist) { _o->twist.reset(); } }
   { auto _e = minLengthRatio(); if (_e) { if(_o->minLengthRatio) { _e->UnPackTo(_o->minLengthRatio.get(), _resolver); } else { _o->minLengthRatio = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->minLengthRatio) { _o->minLengthRatio.reset(); } }
   { auto _e = splineParamsVary(); _o->splineParamsVary = _e; }
-  { auto _e = twistStartRest(); if (_e) _o->twistStartRest = ::flatbuffers::UnPackLandmarks(*_e); }
-  { auto _e = twistEndRest(); if (_e) _o->twistEndRest = ::flatbuffers::UnPackLandmarks(*_e); }
-  { auto _e = twistWeights(); if (_e) { _o->twistWeights.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->twistWeights[_i] = _e->Get(_i); } } else { _o->twistWeights.resize(0); } }
   { auto _e = twistTurns(); if (_e) { if(_o->twistTurns) { _e->UnPackTo(_o->twistTurns.get(), _resolver); } else { _o->twistTurns = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->twistTurns) { _o->twistTurns.reset(); } }
   { auto _e = ribbonPointsPath(); _o->ribbonPointsPath = _e; }
-  { auto _e = ribbonRestPoints(); if (_e) { _o->ribbonRestPoints.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->ribbonRestPoints[_i] = ::flatbuffers::UnPackVec3f(*_e->Get(_i)); } } else { _o->ribbonRestPoints.resize(0); } }
   { auto _e = ribbonConstantPoints(); if (_e) { _o->ribbonConstantPoints.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->ribbonConstantPoints[_i] = ::flatbuffers::UnPackVec3f(*_e->Get(_i)); } } else { _o->ribbonConstantPoints.resize(0); } }
   { auto _e = ribbonSampleCount(); if (_e) { if(_o->ribbonSampleCount) { _e->UnPackTo(_o->ribbonSampleCount.get(), _resolver); } else { _o->ribbonSampleCount = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->ribbonSampleCount) { _o->ribbonSampleCount.reset(); } }
   { auto _e = outputs(); if (_e) { _o->outputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->outputs[_i] = ::flatbuffers::UnPackIntPair(*_e->Get(_i)); } } else { _o->outputs.resize(0); } }
@@ -24037,6 +22444,7 @@ inline void Solver::UnPackTo(RigExecWireSolver *_o, const ::flatbuffers::resolve
   { auto _e = jointGroupMembers(); if (_e) { _o->jointGroupMembers.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->jointGroupMembers[_i] = _e->Get(_i); } } else { _o->jointGroupMembers.resize(0); } }
   { auto _e = jointGroupSelectors(); if (_e) { _o->jointGroupSelectors.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->jointGroupSelectors[_i] = *std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->jointGroupSelectors.resize(0); } }
   { auto _e = jointGroupParents(); if (_e) { _o->jointGroupParents.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->jointGroupParents[_i] = _e->Get(_i); } } else { _o->jointGroupParents.resize(0); } }
+  { auto _e = ribbonPointsRead(); _o->ribbonPointsRead = _e; }
 }
 
 inline ::flatbuffers::Offset<Solver> CreateSolver(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSolver *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -24057,38 +22465,29 @@ inline ::flatbuffers::Offset<Solver> Solver::Pack(::flatbuffers::FlatBufferBuild
   auto _jointRests = _o->jointRests.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::Landmarks, ::rigExec::RigExecWireLandmarks>(_o->jointRests, ::flatbuffers::PackLandmarks) : 0;
   auto _restsVary = _o->restsVary;
   auto _restOverrides = _o->restOverrides.size() ? _fbb.CreateVector(_o->restOverrides) : 0;
-  auto _splineRestWeights = _o->splineRestWeights.size() ? _fbb.CreateVector(_o->splineRestWeights) : 0;
-  auto _splineRestMode = _o->splineRestMode;
   auto _degenerate = _o->degenerate;
   auto _controls = _o->controls.size() ? _fbb.CreateVector(_o->controls) : 0;
   auto _parentRelative = _o->parentRelative;
-  auto _controlRests = _o->controlRests.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::Landmarks, ::rigExec::RigExecWireLandmarks>(_o->controlRests, ::flatbuffers::PackLandmarks) : 0;
   auto _start = _o->start;
-  auto _startRest = ::flatbuffers::PackLandmarks(_o->startRest);
   auto _startRead = _o->startRead;
   auto _root = _o->root;
   auto _mid = _o->mid;
   auto _end = _o->end;
   auto _pole = _o->pole;
   auto _ikRests = _o->ikRests.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::Landmarks, ::rigExec::RigExecWireLandmarks>(_o->ikRests, ::flatbuffers::PackLandmarks) : 0;
-  auto _ikParams = ::flatbuffers::PackTwoBoneIkParams(_o->ikParams);
   auto _bend = _o->bend ? CreateInput(_fbb, _o->bend.get(), _rehasher) : 0;
   auto _upperOffset = _o->upperOffset ? CreateInput(_fbb, _o->upperOffset.get(), _rehasher) : 0;
   auto _lowerOffset = _o->lowerOffset ? CreateInput(_fbb, _o->lowerOffset.get(), _rehasher) : 0;
   auto _stretch = _o->stretch ? CreateInput(_fbb, _o->stretch.get(), _rehasher) : 0;
   auto _softness = _o->softness ? CreateInput(_fbb, _o->softness.get(), _rehasher) : 0;
-  auto _upperLengthBase = ::flatbuffers::PackF64(_o->upperLengthBase);
-  auto _lowerLengthBase = ::flatbuffers::PackF64(_o->lowerLengthBase);
   auto _ikSpace = _o->ikSpace ? CreateInput(_fbb, _o->ikSpace.get(), _rehasher) : 0;
   auto _spaceSlot = _o->spaceSlot;
-  auto _spaceRest = ::flatbuffers::PackLandmarks(_o->spaceRest);
   auto _spaceRead = _o->spaceRead;
   auto _inA = _o->inA;
   auto _inB = _o->inB;
   auto _blendWeight = _o->blendWeight ? CreateInput(_fbb, _o->blendWeight.get(), _rehasher) : 0;
   auto _scaleMode = _o->scaleMode;
   auto _blendRotationRejected = _o->blendRotationRejected;
-  auto _splineRest = _o->splineRest ? CreateSplineIkRest(_fbb, _o->splineRest.get(), _rehasher) : 0;
   auto _splineParams = ::flatbuffers::PackSplineIkParams(_o->splineParams);
   auto _splineJointRests = _o->splineJointRests.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::Landmarks, ::rigExec::RigExecWireLandmarks>(_o->splineJointRests, ::flatbuffers::PackLandmarks) : 0;
   auto _splineCount = _o->splineCount;
@@ -24098,12 +22497,8 @@ inline ::flatbuffers::Offset<Solver> Solver::Pack(::flatbuffers::FlatBufferBuild
   auto _twist = _o->twist ? CreateInput(_fbb, _o->twist.get(), _rehasher) : 0;
   auto _minLengthRatio = _o->minLengthRatio ? CreateInput(_fbb, _o->minLengthRatio.get(), _rehasher) : 0;
   auto _splineParamsVary = _o->splineParamsVary;
-  auto _twistStartRest = ::flatbuffers::PackLandmarks(_o->twistStartRest);
-  auto _twistEndRest = ::flatbuffers::PackLandmarks(_o->twistEndRest);
-  auto _twistWeights = _o->twistWeights.size() ? _fbb.CreateVector(_o->twistWeights) : 0;
   auto _twistTurns = _o->twistTurns ? CreateInput(_fbb, _o->twistTurns.get(), _rehasher) : 0;
   auto _ribbonPointsPath = _o->ribbonPointsPath;
-  auto _ribbonRestPoints = _o->ribbonRestPoints.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::Vec3f, ::rigExec::RigExecWireVec3f>(_o->ribbonRestPoints, ::flatbuffers::PackVec3f) : 0;
   auto _ribbonConstantPoints = _o->ribbonConstantPoints.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::Vec3f, ::rigExec::RigExecWireVec3f>(_o->ribbonConstantPoints, ::flatbuffers::PackVec3f) : 0;
   auto _ribbonSampleCount = _o->ribbonSampleCount ? CreateInput(_fbb, _o->ribbonSampleCount.get(), _rehasher) : 0;
   auto _outputs = _o->outputs.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::IntPair, ::rigExec::RigExecWireIntPair>(_o->outputs, ::flatbuffers::PackIntPair) : 0;
@@ -24129,6 +22524,7 @@ inline ::flatbuffers::Offset<Solver> Solver::Pack(::flatbuffers::FlatBufferBuild
   auto _jointGroupMembers = _o->jointGroupMembers.size() ? _fbb.CreateVector(_o->jointGroupMembers) : 0;
   auto _jointGroupSelectors = _o->jointGroupSelectors.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Input>> (_o->jointGroupSelectors.size(), [](size_t i, _VectorArgs *__va) { return CreateInput(*__va->__fbb, &(__va->__o->jointGroupSelectors[i]), __va->__rehasher); }, &_va ) : 0;
   auto _jointGroupParents = _o->jointGroupParents.size() ? _fbb.CreateVector(_o->jointGroupParents) : 0;
+  auto _ribbonPointsRead = _o->ribbonPointsRead;
   return rigExec::fb::CreateSolver(
       _fbb,
       _path,
@@ -24141,38 +22537,29 @@ inline ::flatbuffers::Offset<Solver> Solver::Pack(::flatbuffers::FlatBufferBuild
       _jointRests,
       _restsVary,
       _restOverrides,
-      _splineRestWeights,
-      _splineRestMode,
       _degenerate,
       _controls,
       _parentRelative,
-      _controlRests,
       _start,
-      &_startRest,
       _startRead,
       _root,
       _mid,
       _end,
       _pole,
       _ikRests,
-      &_ikParams,
       _bend,
       _upperOffset,
       _lowerOffset,
       _stretch,
       _softness,
-      &_upperLengthBase,
-      &_lowerLengthBase,
       _ikSpace,
       _spaceSlot,
-      &_spaceRest,
       _spaceRead,
       _inA,
       _inB,
       _blendWeight,
       _scaleMode,
       _blendRotationRejected,
-      _splineRest,
       &_splineParams,
       _splineJointRests,
       _splineCount,
@@ -24182,12 +22569,8 @@ inline ::flatbuffers::Offset<Solver> Solver::Pack(::flatbuffers::FlatBufferBuild
       _twist,
       _minLengthRatio,
       _splineParamsVary,
-      &_twistStartRest,
-      &_twistEndRest,
-      _twistWeights,
       _twistTurns,
       _ribbonPointsPath,
-      _ribbonRestPoints,
       _ribbonConstantPoints,
       _ribbonSampleCount,
       _outputs,
@@ -24212,7 +22595,8 @@ inline ::flatbuffers::Offset<Solver> Solver::Pack(::flatbuffers::FlatBufferBuild
       _jointGroups,
       _jointGroupMembers,
       _jointGroupSelectors,
-      _jointGroupParents);
+      _jointGroupParents,
+      _ribbonPointsRead);
 }
 
 inline RigExecWireConstraint::RigExecWireConstraint(const RigExecWireConstraint &o)
@@ -24246,8 +22630,6 @@ inline RigExecWireConstraint::RigExecWireConstraint(const RigExecWireConstraint 
         upVector((o.upVector) ? new rigExec::fb::RigExecWireInput(*o.upVector) : nullptr),
         rotationOffset((o.rotationOffset) ? new rigExec::fb::RigExecWireInput(*o.rotationOffset) : nullptr),
         worldUpVector((o.worldUpVector) ? new rigExec::fb::RigExecWireInput(*o.worldUpVector) : nullptr),
-        aimAxisFallback(o.aimAxisFallback),
-        aimVectorAuthored(o.aimVectorAuthored),
         preserveInputUp(o.preserveInputUp),
         worldUpType(o.worldUpType),
         sceneUp(o.sceneUp),
@@ -24322,8 +22704,6 @@ inline RigExecWireConstraint &RigExecWireConstraint::operator=(RigExecWireConstr
   std::swap(upVector, o.upVector);
   std::swap(rotationOffset, o.rotationOffset);
   std::swap(worldUpVector, o.worldUpVector);
-  std::swap(aimAxisFallback, o.aimAxisFallback);
-  std::swap(aimVectorAuthored, o.aimVectorAuthored);
   std::swap(preserveInputUp, o.preserveInputUp);
   std::swap(worldUpType, o.worldUpType);
   std::swap(sceneUp, o.sceneUp);
@@ -24405,8 +22785,6 @@ inline void Constraint::UnPackTo(RigExecWireConstraint *_o, const ::flatbuffers:
   { auto _e = upVector(); if (_e) { if(_o->upVector) { _e->UnPackTo(_o->upVector.get(), _resolver); } else { _o->upVector = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->upVector) { _o->upVector.reset(); } }
   { auto _e = rotationOffset(); if (_e) { if(_o->rotationOffset) { _e->UnPackTo(_o->rotationOffset.get(), _resolver); } else { _o->rotationOffset = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->rotationOffset) { _o->rotationOffset.reset(); } }
   { auto _e = worldUpVector(); if (_e) { if(_o->worldUpVector) { _e->UnPackTo(_o->worldUpVector.get(), _resolver); } else { _o->worldUpVector = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->worldUpVector) { _o->worldUpVector.reset(); } }
-  { auto _e = aimAxisFallback(); if (_e) _o->aimAxisFallback = ::flatbuffers::UnPackVec3d(*_e); }
-  { auto _e = aimVectorAuthored(); _o->aimVectorAuthored = _e; }
   { auto _e = preserveInputUp(); _o->preserveInputUp = _e; }
   { auto _e = worldUpType(); _o->worldUpType = _e; }
   { auto _e = sceneUp(); if (_e) _o->sceneUp = ::flatbuffers::UnPackVec3d(*_e); }
@@ -24486,8 +22864,6 @@ inline ::flatbuffers::Offset<Constraint> Constraint::Pack(::flatbuffers::FlatBuf
   auto _upVector = _o->upVector ? CreateInput(_fbb, _o->upVector.get(), _rehasher) : 0;
   auto _rotationOffset = _o->rotationOffset ? CreateInput(_fbb, _o->rotationOffset.get(), _rehasher) : 0;
   auto _worldUpVector = _o->worldUpVector ? CreateInput(_fbb, _o->worldUpVector.get(), _rehasher) : 0;
-  auto _aimAxisFallback = ::flatbuffers::PackVec3d(_o->aimAxisFallback);
-  auto _aimVectorAuthored = _o->aimVectorAuthored;
   auto _preserveInputUp = _o->preserveInputUp;
   auto _worldUpType = _o->worldUpType;
   auto _sceneUp = ::flatbuffers::PackVec3d(_o->sceneUp);
@@ -24559,8 +22935,6 @@ inline ::flatbuffers::Offset<Constraint> Constraint::Pack(::flatbuffers::FlatBuf
       _upVector,
       _rotationOffset,
       _worldUpVector,
-      &_aimAxisFallback,
-      _aimVectorAuthored,
       _preserveInputUp,
       _worldUpType,
       &_sceneUp,
@@ -24654,8 +23028,6 @@ inline void Commit::UnPackTo(RigExecWireCommit *_o, const ::flatbuffers::resolve
   { auto _e = slots(); if (_e) { _o->slots.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->slots[_i] = _e->Get(_i); } } else { _o->slots.resize(0); } }
   { auto _e = propagate(); if (_e) { _o->propagate.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->propagate[_i] = ::flatbuffers::UnPackIntPair(*_e->Get(_i)); } } else { _o->propagate.resize(0); } }
   { auto _e = closestPos(); if (_e) { _o->closestPos.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->closestPos[_i] = _e->Get(_i); } } else { _o->closestPos.resize(0); } }
-  { auto _e = split(); _o->split = _e; }
-  { auto _e = stagingBase(); _o->stagingBase = _e; }
   { auto _e = sources(); if (_e) { _o->sources.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->sources[_i] = ::flatbuffers::UnPackConstraintSource(*_e->Get(_i)); } } else { _o->sources.resize(0); } }
   { auto _e = slotReads(); if (_e) { _o->slotReads.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->slotReads[_i] = _e->Get(_i); } } else { _o->slotReads.resize(0); } }
   { auto _e = slotWrites(); if (_e) { _o->slotWrites.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->slotWrites[_i] = _e->Get(_i); } } else { _o->slotWrites.resize(0); } }
@@ -24695,8 +23067,6 @@ inline ::flatbuffers::Offset<Commit> Commit::Pack(::flatbuffers::FlatBufferBuild
   auto _slots = _o->slots.size() ? _fbb.CreateVector(_o->slots) : 0;
   auto _propagate = _o->propagate.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::IntPair, ::rigExec::RigExecWireIntPair>(_o->propagate, ::flatbuffers::PackIntPair) : 0;
   auto _closestPos = _o->closestPos.size() ? _fbb.CreateVector(_o->closestPos) : 0;
-  auto _split = _o->split;
-  auto _stagingBase = _o->stagingBase;
   auto _sources = _o->sources.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::ConstraintSource, ::rigExec::RigExecWireConstraintSource>(_o->sources, ::flatbuffers::PackConstraintSource) : 0;
   auto _slotReads = _o->slotReads.size() ? _fbb.CreateVector(_o->slotReads) : 0;
   auto _slotWrites = _o->slotWrites.size() ? _fbb.CreateVector(_o->slotWrites) : 0;
@@ -24728,8 +23098,6 @@ inline ::flatbuffers::Offset<Commit> Commit::Pack(::flatbuffers::FlatBufferBuild
       _slots,
       _propagate,
       _closestPos,
-      _split,
-      _stagingBase,
       _sources,
       _slotReads,
       _slotWrites,
@@ -25954,71 +24322,6 @@ inline ::flatbuffers::Offset<Chunk> Chunk::Pack(::flatbuffers::FlatBufferBuilder
       _key);
 }
 
-inline RigExecWireSkinTopology *SkinTopology::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<RigExecWireSkinTopology>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void SkinTopology::UnPackTo(RigExecWireSkinTopology *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = elementSize(); _o->elementSize = _e; }
-  { auto _e = pointCount(); _o->pointCount = _e; }
-  { auto _e = influenceCount(); _o->influenceCount = _e; }
-  { auto _e = validated(); _o->validated = _e; }
-  { auto _e = counts8(); if (_e) { _o->counts8.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->counts8.begin()); } }
-  { auto _e = counts16(); if (_e) { _o->counts16.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->counts16[_i] = _e->Get(_i); } } else { _o->counts16.resize(0); } }
-  { auto _e = indexWidth(); _o->indexWidth = _e; }
-  { auto _e = indices8(); if (_e) { _o->indices8.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->indices8.begin()); } }
-  { auto _e = indices16(); if (_e) { _o->indices16.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->indices16[_i] = _e->Get(_i); } } else { _o->indices16.resize(0); } }
-  { auto _e = indices32(); if (_e) { _o->indices32.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->indices32[_i] = _e->Get(_i); } } else { _o->indices32.resize(0); } }
-  { auto _e = weights(); if (_e) { _o->weights.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->weights[_i] = _e->Get(_i); } } else { _o->weights.resize(0); } }
-  { auto _e = raw(); _o->raw = _e; }
-  { auto _e = rawIndices(); if (_e) { _o->rawIndices.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->rawIndices[_i] = _e->Get(_i); } } else { _o->rawIndices.resize(0); } }
-  { auto _e = rawWeights(); if (_e) { _o->rawWeights.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->rawWeights[_i] = _e->Get(_i); } } else { _o->rawWeights.resize(0); } }
-}
-
-inline ::flatbuffers::Offset<SkinTopology> CreateSkinTopology(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSkinTopology *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return SkinTopology::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<SkinTopology> SkinTopology::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireSkinTopology* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireSkinTopology* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _elementSize = _o->elementSize;
-  auto _pointCount = _o->pointCount;
-  auto _influenceCount = _o->influenceCount;
-  auto _validated = _o->validated;
-  auto _counts8 = _o->counts8.size() ? _fbb.CreateVector(_o->counts8) : 0;
-  auto _counts16 = _o->counts16.size() ? _fbb.CreateVector(_o->counts16) : 0;
-  auto _indexWidth = _o->indexWidth;
-  auto _indices8 = _o->indices8.size() ? _fbb.CreateVector(_o->indices8) : 0;
-  auto _indices16 = _o->indices16.size() ? _fbb.CreateVector(_o->indices16) : 0;
-  auto _indices32 = _o->indices32.size() ? _fbb.CreateVector(_o->indices32) : 0;
-  auto _weights = _o->weights.size() ? _fbb.CreateVector(_o->weights) : 0;
-  auto _raw = _o->raw;
-  auto _rawIndices = _o->rawIndices.size() ? _fbb.CreateVector(_o->rawIndices) : 0;
-  auto _rawWeights = _o->rawWeights.size() ? _fbb.CreateVector(_o->rawWeights) : 0;
-  return rigExec::fb::CreateSkinTopology(
-      _fbb,
-      _elementSize,
-      _pointCount,
-      _influenceCount,
-      _validated,
-      _counts8,
-      _counts16,
-      _indexWidth,
-      _indices8,
-      _indices16,
-      _indices32,
-      _weights,
-      _raw,
-      _rawIndices,
-      _rawWeights);
-}
-
 inline RigExecWirePathValue::RigExecWirePathValue(const RigExecWirePathValue &o)
       : tag(o.tag),
         bits(o.bits),
@@ -26134,32 +24437,6 @@ inline ::flatbuffers::Offset<PathRead> PathRead::Pack(::flatbuffers::FlatBufferB
       _headFallback);
 }
 
-inline RigExecWirePartitionProducerSet *PartitionProducerSet::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<RigExecWirePartitionProducerSet>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void PartitionProducerSet::UnPackTo(RigExecWirePartitionProducerSet *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = values(); if (_e) { _o->values.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->values[_i] = *_e->Get(_i); } } else { _o->values.resize(0); } }
-}
-
-inline ::flatbuffers::Offset<PartitionProducerSet> CreatePartitionProducerSet(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWirePartitionProducerSet *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return PartitionProducerSet::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<PartitionProducerSet> PartitionProducerSet::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWirePartitionProducerSet* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWirePartitionProducerSet* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _values = _o->values.size() ? _fbb.CreateVectorOfStructs(_o->values) : 0;
-  return rigExec::fb::CreatePartitionProducerSet(
-      _fbb,
-      _values);
-}
-
 inline RigExecWireRevision::RigExecWireRevision(const RigExecWireRevision &o)
       : moverPath(o.moverPath),
         target(o.target),
@@ -26174,38 +24451,23 @@ inline RigExecWireRevision::RigExecWireRevision(const RigExecWireRevision &o)
         constraintDelta(o.constraintDelta),
         driverFramesSolver(o.driverFramesSolver),
         finalPhase(o.finalPhase),
-        skinTopologyFixed(o.skinTopologyFixed),
-        packetInfluences(o.packetInfluences),
         chunks(o.chunks),
         chunkBase(o.chunkBase),
-        partitionTopology((o.partitionTopology) ? new rigExec::fb::RigExecWireSkinTopology(*o.partitionTopology) : nullptr),
-        partitionSameAsTopology(o.partitionSameAsTopology),
-        partitionElementSize(o.partitionElementSize),
-        partitionIndexCount(o.partitionIndexCount),
-        partitionPointCount(o.partitionPointCount),
-        chunked(o.chunked),
-        partitionCandidates(o.partitionCandidates),
-        partitionProducerMin(o.partitionProducerMin),
-        partitionProducerMax(o.partitionProducerMax),
-        partitionDistinctReads(o.partitionDistinctReads),
-        partitionProducerSets(o.partitionProducerSets),
         weightObject(o.weightObject),
         weightOperationDomain(o.weightOperationDomain),
         weightFieldTarget(o.weightFieldTarget),
         weightCurrentPhase(o.weightCurrentPhase),
-        topology((o.topology) ? new rigExec::fb::RigExecWireSkinTopology(*o.topology) : nullptr),
-        topologyResolved(o.topologyResolved),
         shaderDials(o.shaderDials),
         meshWorldInverse(o.meshWorldInverse),
         defaultWeight((o.defaultWeight) ? new rigExec::fb::RigExecWireInput(*o.defaultWeight) : nullptr),
         transformRecords(o.transformRecords),
         influenceRecords(o.influenceRecords),
         pointBindings(o.pointBindings),
-        jointIndicesSlot(o.jointIndicesSlot),
-        jointWeightsSlot(o.jointWeightsSlot),
         weightField(o.weightField),
         leafSites(o.leafSites),
-        layoutLeafSites(o.layoutLeafSites) {
+        layoutLeafSites(o.layoutLeafSites),
+        rangeRole(o.rangeRole),
+        wholeRole(o.wholeRole) {
 }
 
 inline RigExecWireRevision &RigExecWireRevision::operator=(RigExecWireRevision o) FLATBUFFERS_NOEXCEPT {
@@ -26222,38 +24484,23 @@ inline RigExecWireRevision &RigExecWireRevision::operator=(RigExecWireRevision o
   std::swap(constraintDelta, o.constraintDelta);
   std::swap(driverFramesSolver, o.driverFramesSolver);
   std::swap(finalPhase, o.finalPhase);
-  std::swap(skinTopologyFixed, o.skinTopologyFixed);
-  std::swap(packetInfluences, o.packetInfluences);
   std::swap(chunks, o.chunks);
   std::swap(chunkBase, o.chunkBase);
-  std::swap(partitionTopology, o.partitionTopology);
-  std::swap(partitionSameAsTopology, o.partitionSameAsTopology);
-  std::swap(partitionElementSize, o.partitionElementSize);
-  std::swap(partitionIndexCount, o.partitionIndexCount);
-  std::swap(partitionPointCount, o.partitionPointCount);
-  std::swap(chunked, o.chunked);
-  std::swap(partitionCandidates, o.partitionCandidates);
-  std::swap(partitionProducerMin, o.partitionProducerMin);
-  std::swap(partitionProducerMax, o.partitionProducerMax);
-  std::swap(partitionDistinctReads, o.partitionDistinctReads);
-  std::swap(partitionProducerSets, o.partitionProducerSets);
   std::swap(weightObject, o.weightObject);
   std::swap(weightOperationDomain, o.weightOperationDomain);
   std::swap(weightFieldTarget, o.weightFieldTarget);
   std::swap(weightCurrentPhase, o.weightCurrentPhase);
-  std::swap(topology, o.topology);
-  std::swap(topologyResolved, o.topologyResolved);
   std::swap(shaderDials, o.shaderDials);
   std::swap(meshWorldInverse, o.meshWorldInverse);
   std::swap(defaultWeight, o.defaultWeight);
   std::swap(transformRecords, o.transformRecords);
   std::swap(influenceRecords, o.influenceRecords);
   std::swap(pointBindings, o.pointBindings);
-  std::swap(jointIndicesSlot, o.jointIndicesSlot);
-  std::swap(jointWeightsSlot, o.jointWeightsSlot);
   std::swap(weightField, o.weightField);
   std::swap(leafSites, o.leafSites);
   std::swap(layoutLeafSites, o.layoutLeafSites);
+  std::swap(rangeRole, o.rangeRole);
+  std::swap(wholeRole, o.wholeRole);
   return *this;
 }
 
@@ -26279,38 +24526,23 @@ inline void Revision::UnPackTo(RigExecWireRevision *_o, const ::flatbuffers::res
   { auto _e = constraintDelta(); _o->constraintDelta = _e; }
   { auto _e = driverFramesSolver(); _o->driverFramesSolver = _e; }
   { auto _e = finalPhase(); _o->finalPhase = _e; }
-  { auto _e = skinTopologyFixed(); _o->skinTopologyFixed = _e; }
-  { auto _e = packetInfluences(); if (_e) { _o->packetInfluences.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->packetInfluences[_i] = ::flatbuffers::UnPackMatrix4d(*_e->Get(_i)); } } else { _o->packetInfluences.resize(0); } }
   { auto _e = chunks(); if (_e) { _o->chunks.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->chunks[_i] = *std::unique_ptr<rigExec::fb::RigExecWireChunk>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->chunks.resize(0); } }
   { auto _e = chunkBase(); _o->chunkBase = _e; }
-  { auto _e = partitionTopology(); if (_e) { if(_o->partitionTopology) { _e->UnPackTo(_o->partitionTopology.get(), _resolver); } else { _o->partitionTopology = std::unique_ptr<rigExec::fb::RigExecWireSkinTopology>(_e->UnPack(_resolver)); } } else if (_o->partitionTopology) { _o->partitionTopology.reset(); } }
-  { auto _e = partitionSameAsTopology(); _o->partitionSameAsTopology = _e; }
-  { auto _e = partitionElementSize(); _o->partitionElementSize = _e; }
-  { auto _e = partitionIndexCount(); _o->partitionIndexCount = _e; }
-  { auto _e = partitionPointCount(); _o->partitionPointCount = _e; }
-  { auto _e = chunked(); _o->chunked = _e; }
-  { auto _e = partitionCandidates(); _o->partitionCandidates = _e; }
-  { auto _e = partitionProducerMin(); _o->partitionProducerMin = _e; }
-  { auto _e = partitionProducerMax(); _o->partitionProducerMax = _e; }
-  { auto _e = partitionDistinctReads(); _o->partitionDistinctReads = _e; }
-  { auto _e = partitionProducerSets(); if (_e) { _o->partitionProducerSets.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->partitionProducerSets[_i] = *std::unique_ptr<rigExec::fb::RigExecWirePartitionProducerSet>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->partitionProducerSets.resize(0); } }
   { auto _e = weightObject(); _o->weightObject = _e; }
   { auto _e = weightOperationDomain(); _o->weightOperationDomain = _e; }
   { auto _e = weightFieldTarget(); _o->weightFieldTarget = _e; }
   { auto _e = weightCurrentPhase(); _o->weightCurrentPhase = _e; }
-  { auto _e = topology(); if (_e) { if(_o->topology) { _e->UnPackTo(_o->topology.get(), _resolver); } else { _o->topology = std::unique_ptr<rigExec::fb::RigExecWireSkinTopology>(_e->UnPack(_resolver)); } } else if (_o->topology) { _o->topology.reset(); } }
-  { auto _e = topologyResolved(); _o->topologyResolved = _e; }
   { auto _e = shaderDials(); if (_e) { _o->shaderDials.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->shaderDials[_i] = _e->Get(_i); } } else { _o->shaderDials.resize(0); } }
   { auto _e = meshWorldInverse(); if (_e) _o->meshWorldInverse = ::flatbuffers::UnPackMatrix4d(*_e); }
   { auto _e = defaultWeight(); if (_e) { if(_o->defaultWeight) { _e->UnPackTo(_o->defaultWeight.get(), _resolver); } else { _o->defaultWeight = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->defaultWeight) { _o->defaultWeight.reset(); } }
   { auto _e = transformRecords(); if (_e) { _o->transformRecords.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->transformRecords[_i] = _e->Get(_i); } } else { _o->transformRecords.resize(0); } }
   { auto _e = influenceRecords(); if (_e) { _o->influenceRecords.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->influenceRecords[_i] = *std::unique_ptr<rigExec::fb::RigExecWireUintList>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->influenceRecords.resize(0); } }
   { auto _e = pointBindings(); if (_e) { _o->pointBindings.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->pointBindings[_i] = *std::unique_ptr<rigExec::fb::RigExecWirePointsBinding>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->pointBindings.resize(0); } }
-  { auto _e = jointIndicesSlot(); _o->jointIndicesSlot = _e; }
-  { auto _e = jointWeightsSlot(); _o->jointWeightsSlot = _e; }
   { auto _e = weightField(); _o->weightField = _e; }
   { auto _e = leafSites(); if (_e) { _o->leafSites.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->leafSites[_i] = *std::unique_ptr<rigExec::fb::RigExecWireExternalDeclaredInput>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->leafSites.resize(0); } }
   { auto _e = layoutLeafSites(); if (_e) { _o->layoutLeafSites.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->layoutLeafSites[_i] = *std::unique_ptr<rigExec::fb::RigExecWireExternalDeclaredInput>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->layoutLeafSites.resize(0); } }
+  { auto _e = rangeRole(); _o->rangeRole = _e; }
+  { auto _e = wholeRole(); _o->wholeRole = _e; }
 }
 
 inline ::flatbuffers::Offset<Revision> CreateRevision(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireRevision *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -26334,38 +24566,23 @@ inline ::flatbuffers::Offset<Revision> Revision::Pack(::flatbuffers::FlatBufferB
   auto _constraintDelta = _o->constraintDelta;
   auto _driverFramesSolver = _o->driverFramesSolver;
   auto _finalPhase = _o->finalPhase;
-  auto _skinTopologyFixed = _o->skinTopologyFixed;
-  auto _packetInfluences = _o->packetInfluences.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::Matrix4d, ::rigExec::RigExecWireMatrix4d>(_o->packetInfluences, ::flatbuffers::PackMatrix4d) : 0;
   auto _chunks = _o->chunks.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Chunk>> (_o->chunks.size(), [](size_t i, _VectorArgs *__va) { return CreateChunk(*__va->__fbb, &(__va->__o->chunks[i]), __va->__rehasher); }, &_va ) : 0;
   auto _chunkBase = _o->chunkBase;
-  auto _partitionTopology = _o->partitionTopology ? CreateSkinTopology(_fbb, _o->partitionTopology.get(), _rehasher) : 0;
-  auto _partitionSameAsTopology = _o->partitionSameAsTopology;
-  auto _partitionElementSize = _o->partitionElementSize;
-  auto _partitionIndexCount = _o->partitionIndexCount;
-  auto _partitionPointCount = _o->partitionPointCount;
-  auto _chunked = _o->chunked;
-  auto _partitionCandidates = _o->partitionCandidates;
-  auto _partitionProducerMin = _o->partitionProducerMin;
-  auto _partitionProducerMax = _o->partitionProducerMax;
-  auto _partitionDistinctReads = _o->partitionDistinctReads;
-  auto _partitionProducerSets = _o->partitionProducerSets.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::PartitionProducerSet>> (_o->partitionProducerSets.size(), [](size_t i, _VectorArgs *__va) { return CreatePartitionProducerSet(*__va->__fbb, &(__va->__o->partitionProducerSets[i]), __va->__rehasher); }, &_va ) : 0;
   auto _weightObject = _o->weightObject;
   auto _weightOperationDomain = _o->weightOperationDomain;
   auto _weightFieldTarget = _o->weightFieldTarget;
   auto _weightCurrentPhase = _o->weightCurrentPhase;
-  auto _topology = _o->topology ? CreateSkinTopology(_fbb, _o->topology.get(), _rehasher) : 0;
-  auto _topologyResolved = _o->topologyResolved;
   auto _shaderDials = _o->shaderDials.size() ? _fbb.CreateVector(_o->shaderDials) : 0;
   auto _meshWorldInverse = ::flatbuffers::PackMatrix4d(_o->meshWorldInverse);
   auto _defaultWeight = _o->defaultWeight ? CreateInput(_fbb, _o->defaultWeight.get(), _rehasher) : 0;
   auto _transformRecords = _o->transformRecords.size() ? _fbb.CreateVector(_o->transformRecords) : 0;
   auto _influenceRecords = _o->influenceRecords.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::UintList>> (_o->influenceRecords.size(), [](size_t i, _VectorArgs *__va) { return CreateUintList(*__va->__fbb, &(__va->__o->influenceRecords[i]), __va->__rehasher); }, &_va ) : 0;
   auto _pointBindings = _o->pointBindings.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::PointsBinding>> (_o->pointBindings.size(), [](size_t i, _VectorArgs *__va) { return CreatePointsBinding(*__va->__fbb, &(__va->__o->pointBindings[i]), __va->__rehasher); }, &_va ) : 0;
-  auto _jointIndicesSlot = _o->jointIndicesSlot;
-  auto _jointWeightsSlot = _o->jointWeightsSlot;
   auto _weightField = _o->weightField;
   auto _leafSites = _o->leafSites.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> (_o->leafSites.size(), [](size_t i, _VectorArgs *__va) { return CreateExternalDeclaredInput(*__va->__fbb, &(__va->__o->leafSites[i]), __va->__rehasher); }, &_va ) : 0;
   auto _layoutLeafSites = _o->layoutLeafSites.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> (_o->layoutLeafSites.size(), [](size_t i, _VectorArgs *__va) { return CreateExternalDeclaredInput(*__va->__fbb, &(__va->__o->layoutLeafSites[i]), __va->__rehasher); }, &_va ) : 0;
+  auto _rangeRole = _o->rangeRole;
+  auto _wholeRole = _o->wholeRole;
   return rigExec::fb::CreateRevision(
       _fbb,
       _moverPath,
@@ -26381,38 +24598,23 @@ inline ::flatbuffers::Offset<Revision> Revision::Pack(::flatbuffers::FlatBufferB
       _constraintDelta,
       _driverFramesSolver,
       _finalPhase,
-      _skinTopologyFixed,
-      _packetInfluences,
       _chunks,
       _chunkBase,
-      _partitionTopology,
-      _partitionSameAsTopology,
-      _partitionElementSize,
-      _partitionIndexCount,
-      _partitionPointCount,
-      _chunked,
-      _partitionCandidates,
-      _partitionProducerMin,
-      _partitionProducerMax,
-      _partitionDistinctReads,
-      _partitionProducerSets,
       _weightObject,
       _weightOperationDomain,
       _weightFieldTarget,
       _weightCurrentPhase,
-      _topology,
-      _topologyResolved,
       _shaderDials,
       &_meshWorldInverse,
       _defaultWeight,
       _transformRecords,
       _influenceRecords,
       _pointBindings,
-      _jointIndicesSlot,
-      _jointWeightsSlot,
       _weightField,
       _leafSites,
-      _layoutLeafSites);
+      _layoutLeafSites,
+      _rangeRole,
+      _wholeRole);
 }
 
 inline RigExecWireDerived::RigExecWireDerived(const RigExecWireDerived &o)
@@ -26553,16 +24755,16 @@ inline RigExecWireWeightObject::RigExecWireWeightObject(const RigExecWireWeightO
         falloffCurve(o.falloffCurve),
         envelopeOnly(o.envelopeOnly),
         samplesInFlight(o.samplesInFlight),
-        oraclePlaneAxis(o.oraclePlaneAxis),
-        oraclePlaneBounds(o.oraclePlaneBounds),
-        oraclePhaseError(o.oraclePhaseError),
-        oracleStaticError(o.oracleStaticError),
+        fieldPlaneAxis(o.fieldPlaneAxis),
+        fieldPlaneBounds(o.fieldPlaneBounds),
+        fieldPhaseError(o.fieldPhaseError),
+        fieldStaticError(o.fieldStaticError),
         valuesSlot(o.valuesSlot),
         indicesSlot(o.indicesSlot),
-        oracleSamplesSlot(o.oracleSamplesSlot),
-        oracleCurveSlot(o.oracleCurveSlot),
-        oraclePlaneAxisSlot(o.oraclePlaneAxisSlot),
-        oraclePlaneBoundsSlot(o.oraclePlaneBoundsSlot) {
+        fieldSamplesSlot(o.fieldSamplesSlot),
+        fieldCurveSlot(o.fieldCurveSlot),
+        fieldPlaneAxisSlot(o.fieldPlaneAxisSlot),
+        fieldPlaneBoundsSlot(o.fieldPlaneBoundsSlot) {
 }
 
 inline RigExecWireWeightObject &RigExecWireWeightObject::operator=(RigExecWireWeightObject o) FLATBUFFERS_NOEXCEPT {
@@ -26607,16 +24809,16 @@ inline RigExecWireWeightObject &RigExecWireWeightObject::operator=(RigExecWireWe
   std::swap(falloffCurve, o.falloffCurve);
   std::swap(envelopeOnly, o.envelopeOnly);
   std::swap(samplesInFlight, o.samplesInFlight);
-  std::swap(oraclePlaneAxis, o.oraclePlaneAxis);
-  std::swap(oraclePlaneBounds, o.oraclePlaneBounds);
-  std::swap(oraclePhaseError, o.oraclePhaseError);
-  std::swap(oracleStaticError, o.oracleStaticError);
+  std::swap(fieldPlaneAxis, o.fieldPlaneAxis);
+  std::swap(fieldPlaneBounds, o.fieldPlaneBounds);
+  std::swap(fieldPhaseError, o.fieldPhaseError);
+  std::swap(fieldStaticError, o.fieldStaticError);
   std::swap(valuesSlot, o.valuesSlot);
   std::swap(indicesSlot, o.indicesSlot);
-  std::swap(oracleSamplesSlot, o.oracleSamplesSlot);
-  std::swap(oracleCurveSlot, o.oracleCurveSlot);
-  std::swap(oraclePlaneAxisSlot, o.oraclePlaneAxisSlot);
-  std::swap(oraclePlaneBoundsSlot, o.oraclePlaneBoundsSlot);
+  std::swap(fieldSamplesSlot, o.fieldSamplesSlot);
+  std::swap(fieldCurveSlot, o.fieldCurveSlot);
+  std::swap(fieldPlaneAxisSlot, o.fieldPlaneAxisSlot);
+  std::swap(fieldPlaneBoundsSlot, o.fieldPlaneBoundsSlot);
   return *this;
 }
 
@@ -26670,16 +24872,16 @@ inline void WeightObject::UnPackTo(RigExecWireWeightObject *_o, const ::flatbuff
   { auto _e = falloffCurve(); if (_e) { _o->falloffCurve.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->falloffCurve[_i] = _e->Get(_i); } } else { _o->falloffCurve.resize(0); } }
   { auto _e = envelopeOnly(); _o->envelopeOnly = _e; }
   { auto _e = samplesInFlight(); _o->samplesInFlight = _e; }
-  { auto _e = oraclePlaneAxis(); _o->oraclePlaneAxis = _e; }
-  { auto _e = oraclePlaneBounds(); _o->oraclePlaneBounds = _e; }
-  { auto _e = oraclePhaseError(); if (_e) _o->oraclePhaseError = _e->str(); }
-  { auto _e = oracleStaticError(); if (_e) _o->oracleStaticError = _e->str(); }
+  { auto _e = fieldPlaneAxis(); _o->fieldPlaneAxis = _e; }
+  { auto _e = fieldPlaneBounds(); _o->fieldPlaneBounds = _e; }
+  { auto _e = fieldPhaseError(); if (_e) _o->fieldPhaseError = _e->str(); }
+  { auto _e = fieldStaticError(); if (_e) _o->fieldStaticError = _e->str(); }
   { auto _e = valuesSlot(); _o->valuesSlot = _e; }
   { auto _e = indicesSlot(); _o->indicesSlot = _e; }
-  { auto _e = oracleSamplesSlot(); _o->oracleSamplesSlot = _e; }
-  { auto _e = oracleCurveSlot(); _o->oracleCurveSlot = _e; }
-  { auto _e = oraclePlaneAxisSlot(); _o->oraclePlaneAxisSlot = _e; }
-  { auto _e = oraclePlaneBoundsSlot(); _o->oraclePlaneBoundsSlot = _e; }
+  { auto _e = fieldSamplesSlot(); _o->fieldSamplesSlot = _e; }
+  { auto _e = fieldCurveSlot(); _o->fieldCurveSlot = _e; }
+  { auto _e = fieldPlaneAxisSlot(); _o->fieldPlaneAxisSlot = _e; }
+  { auto _e = fieldPlaneBoundsSlot(); _o->fieldPlaneBoundsSlot = _e; }
 }
 
 inline ::flatbuffers::Offset<WeightObject> CreateWeightObject(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireWeightObject *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -26731,16 +24933,16 @@ inline ::flatbuffers::Offset<WeightObject> WeightObject::Pack(::flatbuffers::Fla
   auto _falloffCurve = _o->falloffCurve.size() ? _fbb.CreateVector(_o->falloffCurve) : 0;
   auto _envelopeOnly = _o->envelopeOnly;
   auto _samplesInFlight = _o->samplesInFlight;
-  auto _oraclePlaneAxis = _o->oraclePlaneAxis;
-  auto _oraclePlaneBounds = _o->oraclePlaneBounds;
-  auto _oraclePhaseError = _o->oraclePhaseError.empty() ? 0 : _fbb.CreateString(_o->oraclePhaseError);
-  auto _oracleStaticError = _o->oracleStaticError.empty() ? 0 : _fbb.CreateString(_o->oracleStaticError);
+  auto _fieldPlaneAxis = _o->fieldPlaneAxis;
+  auto _fieldPlaneBounds = _o->fieldPlaneBounds;
+  auto _fieldPhaseError = _o->fieldPhaseError.empty() ? 0 : _fbb.CreateString(_o->fieldPhaseError);
+  auto _fieldStaticError = _o->fieldStaticError.empty() ? 0 : _fbb.CreateString(_o->fieldStaticError);
   auto _valuesSlot = _o->valuesSlot;
   auto _indicesSlot = _o->indicesSlot;
-  auto _oracleSamplesSlot = _o->oracleSamplesSlot;
-  auto _oracleCurveSlot = _o->oracleCurveSlot;
-  auto _oraclePlaneAxisSlot = _o->oraclePlaneAxisSlot;
-  auto _oraclePlaneBoundsSlot = _o->oraclePlaneBoundsSlot;
+  auto _fieldSamplesSlot = _o->fieldSamplesSlot;
+  auto _fieldCurveSlot = _o->fieldCurveSlot;
+  auto _fieldPlaneAxisSlot = _o->fieldPlaneAxisSlot;
+  auto _fieldPlaneBoundsSlot = _o->fieldPlaneBoundsSlot;
   return rigExec::fb::CreateWeightObject(
       _fbb,
       _path,
@@ -26784,16 +24986,16 @@ inline ::flatbuffers::Offset<WeightObject> WeightObject::Pack(::flatbuffers::Fla
       _falloffCurve,
       _envelopeOnly,
       _samplesInFlight,
-      _oraclePlaneAxis,
-      _oraclePlaneBounds,
-      _oraclePhaseError,
-      _oracleStaticError,
+      _fieldPlaneAxis,
+      _fieldPlaneBounds,
+      _fieldPhaseError,
+      _fieldStaticError,
       _valuesSlot,
       _indicesSlot,
-      _oracleSamplesSlot,
-      _oracleCurveSlot,
-      _oraclePlaneAxisSlot,
-      _oraclePlaneBoundsSlot);
+      _fieldSamplesSlot,
+      _fieldCurveSlot,
+      _fieldPlaneAxisSlot,
+      _fieldPlaneBoundsSlot);
 }
 
 inline RigExecWireWeightFieldPointRead::RigExecWireWeightFieldPointRead(const RigExecWireWeightFieldPointRead &o)
@@ -27258,57 +25460,6 @@ inline ::flatbuffers::Offset<ExternalDeclaredInput> ExternalDeclaredInput::Pack(
       _exactValueType,
       _bodyWalk,
       _allowFloatToDouble);
-}
-
-inline RigExecWireExternalMover *ExternalMover::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<RigExecWireExternalMover>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void ExternalMover::UnPackTo(RigExecWireExternalMover *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = chain(); _o->chain = _e; }
-  { auto _e = revision(); _o->revision = _e; }
-  { auto _e = type(); _o->type = _e; }
-  { auto _e = epoch(); if (_e) { _o->epoch.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->epoch.begin()); } }
-  { auto _e = inputs(); if (_e) { _o->inputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->inputs[_i] = *std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->inputs.resize(0); } }
-  { auto _e = phasedFallback(); if (_e) { _o->phasedFallback.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->phasedFallback[_i] = _e->Get(_i); } } else { _o->phasedFallback.resize(0); } }
-  { auto _e = v2Frame(); if (_e) { _o->v2Frame.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->v2Frame.begin()); } }
-  { auto _e = v2FrameValid(); _o->v2FrameValid = _e; }
-  { auto _e = declaredInputs(); if (_e) { _o->declaredInputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->declaredInputs[_i] = *std::unique_ptr<rigExec::fb::RigExecWireExternalDeclaredInput>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->declaredInputs.resize(0); } }
-}
-
-inline ::flatbuffers::Offset<ExternalMover> CreateExternalMover(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireExternalMover *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return ExternalMover::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<ExternalMover> ExternalMover::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireExternalMover* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireExternalMover* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _chain = _o->chain;
-  auto _revision = _o->revision;
-  auto _type = _o->type;
-  _fbb.ForceVectorAlignment(_o->epoch.size(), sizeof(uint8_t), 16);
-  auto _epoch = _o->epoch.size() ? _fbb.CreateVector(_o->epoch) : 0;
-  auto _inputs = _o->inputs.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Input>> (_o->inputs.size(), [](size_t i, _VectorArgs *__va) { return CreateInput(*__va->__fbb, &(__va->__o->inputs[i]), __va->__rehasher); }, &_va ) : 0;
-  auto _phasedFallback = _o->phasedFallback.size() ? _fbb.CreateVector(_o->phasedFallback) : 0;
-  auto _v2Frame = _o->v2Frame.size() ? _fbb.CreateVector(_o->v2Frame) : 0;
-  auto _v2FrameValid = _o->v2FrameValid;
-  auto _declaredInputs = _o->declaredInputs.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ExternalDeclaredInput>> (_o->declaredInputs.size(), [](size_t i, _VectorArgs *__va) { return CreateExternalDeclaredInput(*__va->__fbb, &(__va->__o->declaredInputs[i]), __va->__rehasher); }, &_va ) : 0;
-  return rigExec::fb::CreateExternalMover(
-      _fbb,
-      _chain,
-      _revision,
-      _type,
-      _epoch,
-      _inputs,
-      _phasedFallback,
-      _v2Frame,
-      _v2FrameValid,
-      _declaredInputs);
 }
 
 inline RigExecWireCommonValueSpec *CommonValueSpec::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -27991,6 +26142,396 @@ inline ::flatbuffers::Offset<WindowedOp> WindowedOp::Pack(::flatbuffers::FlatBuf
       _frames);
 }
 
+inline RigExecWireManifestEntry *ManifestEntry::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<RigExecWireManifestEntry>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ManifestEntry::UnPackTo(RigExecWireManifestEntry *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = nameSpace(); if (_e) _o->nameSpace = _e->str(); }
+  { auto _e = name(); if (_e) _o->name = _e->str(); }
+  { auto _e = version(); _o->version = _e; }
+}
+
+inline ::flatbuffers::Offset<ManifestEntry> CreateManifestEntry(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireManifestEntry *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ManifestEntry::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ManifestEntry> ManifestEntry::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireManifestEntry* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireManifestEntry* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _nameSpace = _fbb.CreateString(_o->nameSpace);
+  auto _name = _fbb.CreateString(_o->name);
+  auto _version = _o->version;
+  return rigExec::fb::CreateManifestEntry(
+      _fbb,
+      _nameSpace,
+      _name,
+      _version);
+}
+
+inline RigExecWireManifest::RigExecWireManifest(const RigExecWireManifest &o) {
+  revisionOps.reserve(o.revisionOps.size());
+  for (const auto &revisionOps_ : o.revisionOps) { revisionOps.emplace_back((revisionOps_) ? new rigExec::fb::RigExecWireManifestEntry(*revisionOps_) : nullptr); }
+  propertyOps.reserve(o.propertyOps.size());
+  for (const auto &propertyOps_ : o.propertyOps) { propertyOps.emplace_back((propertyOps_) ? new rigExec::fb::RigExecWireManifestEntry(*propertyOps_) : nullptr); }
+  providerOps.reserve(o.providerOps.size());
+  for (const auto &providerOps_ : o.providerOps) { providerOps.emplace_back((providerOps_) ? new rigExec::fb::RigExecWireManifestEntry(*providerOps_) : nullptr); }
+  valueTypes.reserve(o.valueTypes.size());
+  for (const auto &valueTypes_ : o.valueTypes) { valueTypes.emplace_back((valueTypes_) ? new rigExec::fb::RigExecWireManifestEntry(*valueTypes_) : nullptr); }
+  coreOps.reserve(o.coreOps.size());
+  for (const auto &coreOps_ : o.coreOps) { coreOps.emplace_back((coreOps_) ? new rigExec::fb::RigExecWireManifestEntry(*coreOps_) : nullptr); }
+  coreTypes.reserve(o.coreTypes.size());
+  for (const auto &coreTypes_ : o.coreTypes) { coreTypes.emplace_back((coreTypes_) ? new rigExec::fb::RigExecWireManifestEntry(*coreTypes_) : nullptr); }
+}
+
+inline RigExecWireManifest &RigExecWireManifest::operator=(RigExecWireManifest o) FLATBUFFERS_NOEXCEPT {
+  std::swap(revisionOps, o.revisionOps);
+  std::swap(propertyOps, o.propertyOps);
+  std::swap(providerOps, o.providerOps);
+  std::swap(valueTypes, o.valueTypes);
+  std::swap(coreOps, o.coreOps);
+  std::swap(coreTypes, o.coreTypes);
+  return *this;
+}
+
+inline RigExecWireManifest *Manifest::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<RigExecWireManifest>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void Manifest::UnPackTo(RigExecWireManifest *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = revisionOps(); if (_e) { _o->revisionOps.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->revisionOps[_i]) { _e->Get(_i)->UnPackTo(_o->revisionOps[_i].get(), _resolver); } else { _o->revisionOps[_i] = std::unique_ptr<rigExec::fb::RigExecWireManifestEntry>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->revisionOps.resize(0); } }
+  { auto _e = propertyOps(); if (_e) { _o->propertyOps.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->propertyOps[_i]) { _e->Get(_i)->UnPackTo(_o->propertyOps[_i].get(), _resolver); } else { _o->propertyOps[_i] = std::unique_ptr<rigExec::fb::RigExecWireManifestEntry>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->propertyOps.resize(0); } }
+  { auto _e = providerOps(); if (_e) { _o->providerOps.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->providerOps[_i]) { _e->Get(_i)->UnPackTo(_o->providerOps[_i].get(), _resolver); } else { _o->providerOps[_i] = std::unique_ptr<rigExec::fb::RigExecWireManifestEntry>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->providerOps.resize(0); } }
+  { auto _e = valueTypes(); if (_e) { _o->valueTypes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->valueTypes[_i]) { _e->Get(_i)->UnPackTo(_o->valueTypes[_i].get(), _resolver); } else { _o->valueTypes[_i] = std::unique_ptr<rigExec::fb::RigExecWireManifestEntry>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->valueTypes.resize(0); } }
+  { auto _e = coreOps(); if (_e) { _o->coreOps.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->coreOps[_i]) { _e->Get(_i)->UnPackTo(_o->coreOps[_i].get(), _resolver); } else { _o->coreOps[_i] = std::unique_ptr<rigExec::fb::RigExecWireManifestEntry>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->coreOps.resize(0); } }
+  { auto _e = coreTypes(); if (_e) { _o->coreTypes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->coreTypes[_i]) { _e->Get(_i)->UnPackTo(_o->coreTypes[_i].get(), _resolver); } else { _o->coreTypes[_i] = std::unique_ptr<rigExec::fb::RigExecWireManifestEntry>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->coreTypes.resize(0); } }
+}
+
+inline ::flatbuffers::Offset<Manifest> CreateManifest(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireManifest *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return Manifest::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<Manifest> Manifest::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireManifest* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireManifest* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _revisionOps = _o->revisionOps.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> (_o->revisionOps.size(), [](size_t i, _VectorArgs *__va) { return CreateManifestEntry(*__va->__fbb, __va->__o->revisionOps[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _propertyOps = _o->propertyOps.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> (_o->propertyOps.size(), [](size_t i, _VectorArgs *__va) { return CreateManifestEntry(*__va->__fbb, __va->__o->propertyOps[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _providerOps = _o->providerOps.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> (_o->providerOps.size(), [](size_t i, _VectorArgs *__va) { return CreateManifestEntry(*__va->__fbb, __va->__o->providerOps[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _valueTypes = _o->valueTypes.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> (_o->valueTypes.size(), [](size_t i, _VectorArgs *__va) { return CreateManifestEntry(*__va->__fbb, __va->__o->valueTypes[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _coreOps = _o->coreOps.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> (_o->coreOps.size(), [](size_t i, _VectorArgs *__va) { return CreateManifestEntry(*__va->__fbb, __va->__o->coreOps[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _coreTypes = _o->coreTypes.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ManifestEntry>> (_o->coreTypes.size(), [](size_t i, _VectorArgs *__va) { return CreateManifestEntry(*__va->__fbb, __va->__o->coreTypes[i].get(), __va->__rehasher); }, &_va ) : 0;
+  return rigExec::fb::CreateManifest(
+      _fbb,
+      _revisionOps,
+      _propertyOps,
+      _providerOps,
+      _valueTypes,
+      _coreOps,
+      _coreTypes);
+}
+
+inline RigExecWireOpNodeInput *OpNodeInput::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<RigExecWireOpNodeInput>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void OpNodeInput::UnPackTo(RigExecWireOpNodeInput *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = port(); _o->port = _e; }
+  { auto _e = node(); _o->node = _e; }
+  { auto _e = output(); _o->output = _e; }
+  { auto _e = host(); _o->host = _e; }
+  { auto _e = object(); _o->object = _e; }
+  { auto _e = constant(); if (_e) { _o->constant.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->constant.begin()); } }
+}
+
+inline ::flatbuffers::Offset<OpNodeInput> CreateOpNodeInput(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpNodeInput *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return OpNodeInput::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<OpNodeInput> OpNodeInput::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpNodeInput* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireOpNodeInput* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _port = _o->port;
+  auto _node = _o->node;
+  auto _output = _o->output;
+  auto _host = _o->host;
+  auto _object = _o->object;
+  auto _constant = _o->constant.size() ? _fbb.CreateVector(_o->constant) : 0;
+  return rigExec::fb::CreateOpNodeInput(
+      _fbb,
+      _port,
+      _node,
+      _output,
+      _host,
+      _object,
+      _constant);
+}
+
+inline RigExecWireOpNode::RigExecWireOpNode(const RigExecWireOpNode &o)
+      : op(o.op),
+        payload(o.payload) {
+  inputs.reserve(o.inputs.size());
+  for (const auto &inputs_ : o.inputs) { inputs.emplace_back((inputs_) ? new rigExec::fb::RigExecWireOpNodeInput(*inputs_) : nullptr); }
+}
+
+inline RigExecWireOpNode &RigExecWireOpNode::operator=(RigExecWireOpNode o) FLATBUFFERS_NOEXCEPT {
+  std::swap(op, o.op);
+  std::swap(payload, o.payload);
+  std::swap(inputs, o.inputs);
+  return *this;
+}
+
+inline RigExecWireOpNode *OpNode::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<RigExecWireOpNode>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void OpNode::UnPackTo(RigExecWireOpNode *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = op(); _o->op = _e; }
+  { auto _e = payload(); if (_e) { _o->payload.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->payload.begin()); } }
+  { auto _e = inputs(); if (_e) { _o->inputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->inputs[_i]) { _e->Get(_i)->UnPackTo(_o->inputs[_i].get(), _resolver); } else { _o->inputs[_i] = std::unique_ptr<rigExec::fb::RigExecWireOpNodeInput>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->inputs.resize(0); } }
+}
+
+inline ::flatbuffers::Offset<OpNode> CreateOpNode(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpNode *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return OpNode::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<OpNode> OpNode::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpNode* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireOpNode* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _op = _o->op;
+  auto _payload = _o->payload.size() ? _fbb.CreateVector(_o->payload) : 0;
+  auto _inputs = _o->inputs.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpNodeInput>> (_o->inputs.size(), [](size_t i, _VectorArgs *__va) { return CreateOpNodeInput(*__va->__fbb, __va->__o->inputs[i].get(), __va->__rehasher); }, &_va ) : 0;
+  return rigExec::fb::CreateOpNode(
+      _fbb,
+      _op,
+      _payload,
+      _inputs);
+}
+
+inline RigExecWireOpGraphOutput *OpGraphOutput::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<RigExecWireOpGraphOutput>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void OpGraphOutput::UnPackTo(RigExecWireOpGraphOutput *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = node(); _o->node = _e; }
+  { auto _e = port(); _o->port = _e; }
+  { auto _e = type(); _o->type = _e; }
+  { auto _e = name(); if (_e) _o->name = _e->str(); }
+}
+
+inline ::flatbuffers::Offset<OpGraphOutput> CreateOpGraphOutput(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpGraphOutput *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return OpGraphOutput::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<OpGraphOutput> OpGraphOutput::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpGraphOutput* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireOpGraphOutput* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _node = _o->node;
+  auto _port = _o->port;
+  auto _type = _o->type;
+  auto _name = _fbb.CreateString(_o->name);
+  return rigExec::fb::CreateOpGraphOutput(
+      _fbb,
+      _node,
+      _port,
+      _type,
+      _name);
+}
+
+inline RigExecWireOpChain *OpChain::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<RigExecWireOpChain>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void OpChain::UnPackTo(RigExecWireOpChain *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = pointChain(); _o->pointChain = _e; }
+  { auto _e = bounds(); if (_e) { _o->bounds.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->bounds[_i] = _e->Get(_i); } } else { _o->bounds.resize(0); } }
+  { auto _e = members(); if (_e) { _o->members.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->members[_i] = _e->Get(_i); } } else { _o->members.resize(0); } }
+  { auto _e = writes(); if (_e) { _o->writes.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->writes.begin()); } }
+}
+
+inline ::flatbuffers::Offset<OpChain> CreateOpChain(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpChain *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return OpChain::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<OpChain> OpChain::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpChain* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireOpChain* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _pointChain = _o->pointChain;
+  auto _bounds = _o->bounds.size() ? _fbb.CreateVector(_o->bounds) : 0;
+  auto _members = _o->members.size() ? _fbb.CreateVector(_o->members) : 0;
+  auto _writes = _o->writes.size() ? _fbb.CreateVector(_o->writes) : 0;
+  return rigExec::fb::CreateOpChain(
+      _fbb,
+      _pointChain,
+      _bounds,
+      _members,
+      _writes);
+}
+
+inline RigExecWireOpLookup *OpLookup::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<RigExecWireOpLookup>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void OpLookup::UnPackTo(RigExecWireOpLookup *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = source(); _o->source = _e; }
+  { auto _e = object(); _o->object = _e; }
+  { auto _e = part(); _o->part = _e; }
+  { auto _e = read(); _o->read = _e; }
+}
+
+inline ::flatbuffers::Offset<OpLookup> CreateOpLookup(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpLookup *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return OpLookup::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<OpLookup> OpLookup::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpLookup* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireOpLookup* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _source = _o->source;
+  auto _object = _o->object;
+  auto _part = _o->part;
+  auto _read = _o->read;
+  return rigExec::fb::CreateOpLookup(
+      _fbb,
+      _source,
+      _object,
+      _part,
+      _read);
+}
+
+inline RigExecWireOpHostOutput *OpHostOutput::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<RigExecWireOpHostOutput>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void OpHostOutput::UnPackTo(RigExecWireOpHostOutput *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = node(); _o->node = _e; }
+  { auto _e = port(); _o->port = _e; }
+  { auto _e = target(); _o->target = _e; }
+  { auto _e = object(); _o->object = _e; }
+}
+
+inline ::flatbuffers::Offset<OpHostOutput> CreateOpHostOutput(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpHostOutput *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return OpHostOutput::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<OpHostOutput> OpHostOutput::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpHostOutput* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireOpHostOutput* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _node = _o->node;
+  auto _port = _o->port;
+  auto _target = _o->target;
+  auto _object = _o->object;
+  return rigExec::fb::CreateOpHostOutput(
+      _fbb,
+      _node,
+      _port,
+      _target,
+      _object);
+}
+
+inline RigExecWireOpGraph::RigExecWireOpGraph(const RigExecWireOpGraph &o)
+      : order(o.order) {
+  nodes.reserve(o.nodes.size());
+  for (const auto &nodes_ : o.nodes) { nodes.emplace_back((nodes_) ? new rigExec::fb::RigExecWireOpNode(*nodes_) : nullptr); }
+  outputs.reserve(o.outputs.size());
+  for (const auto &outputs_ : o.outputs) { outputs.emplace_back((outputs_) ? new rigExec::fb::RigExecWireOpGraphOutput(*outputs_) : nullptr); }
+  chains.reserve(o.chains.size());
+  for (const auto &chains_ : o.chains) { chains.emplace_back((chains_) ? new rigExec::fb::RigExecWireOpChain(*chains_) : nullptr); }
+  lookups.reserve(o.lookups.size());
+  for (const auto &lookups_ : o.lookups) { lookups.emplace_back((lookups_) ? new rigExec::fb::RigExecWireOpLookup(*lookups_) : nullptr); }
+  hostOutputs.reserve(o.hostOutputs.size());
+  for (const auto &hostOutputs_ : o.hostOutputs) { hostOutputs.emplace_back((hostOutputs_) ? new rigExec::fb::RigExecWireOpHostOutput(*hostOutputs_) : nullptr); }
+}
+
+inline RigExecWireOpGraph &RigExecWireOpGraph::operator=(RigExecWireOpGraph o) FLATBUFFERS_NOEXCEPT {
+  std::swap(nodes, o.nodes);
+  std::swap(order, o.order);
+  std::swap(outputs, o.outputs);
+  std::swap(chains, o.chains);
+  std::swap(lookups, o.lookups);
+  std::swap(hostOutputs, o.hostOutputs);
+  return *this;
+}
+
+inline RigExecWireOpGraph *OpGraph::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<RigExecWireOpGraph>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void OpGraph::UnPackTo(RigExecWireOpGraph *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = nodes(); if (_e) { _o->nodes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->nodes[_i]) { _e->Get(_i)->UnPackTo(_o->nodes[_i].get(), _resolver); } else { _o->nodes[_i] = std::unique_ptr<rigExec::fb::RigExecWireOpNode>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->nodes.resize(0); } }
+  { auto _e = order(); if (_e) { _o->order.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->order[_i] = ::flatbuffers::UnPackIntPair(*_e->Get(_i)); } } else { _o->order.resize(0); } }
+  { auto _e = outputs(); if (_e) { _o->outputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->outputs[_i]) { _e->Get(_i)->UnPackTo(_o->outputs[_i].get(), _resolver); } else { _o->outputs[_i] = std::unique_ptr<rigExec::fb::RigExecWireOpGraphOutput>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->outputs.resize(0); } }
+  { auto _e = chains(); if (_e) { _o->chains.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->chains[_i]) { _e->Get(_i)->UnPackTo(_o->chains[_i].get(), _resolver); } else { _o->chains[_i] = std::unique_ptr<rigExec::fb::RigExecWireOpChain>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->chains.resize(0); } }
+  { auto _e = lookups(); if (_e) { _o->lookups.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->lookups[_i]) { _e->Get(_i)->UnPackTo(_o->lookups[_i].get(), _resolver); } else { _o->lookups[_i] = std::unique_ptr<rigExec::fb::RigExecWireOpLookup>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->lookups.resize(0); } }
+  { auto _e = hostOutputs(); if (_e) { _o->hostOutputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->hostOutputs[_i]) { _e->Get(_i)->UnPackTo(_o->hostOutputs[_i].get(), _resolver); } else { _o->hostOutputs[_i] = std::unique_ptr<rigExec::fb::RigExecWireOpHostOutput>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->hostOutputs.resize(0); } }
+}
+
+inline ::flatbuffers::Offset<OpGraph> CreateOpGraph(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpGraph *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return OpGraph::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<OpGraph> OpGraph::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpGraph* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireOpGraph* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _nodes = _o->nodes.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpNode>> (_o->nodes.size(), [](size_t i, _VectorArgs *__va) { return CreateOpNode(*__va->__fbb, __va->__o->nodes[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _order = _o->order.size() ? _fbb.CreateVectorOfNativeStructs<rigExec::fb::IntPair, ::rigExec::RigExecWireIntPair>(_o->order, ::flatbuffers::PackIntPair) : 0;
+  auto _outputs = _o->outputs.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpGraphOutput>> (_o->outputs.size(), [](size_t i, _VectorArgs *__va) { return CreateOpGraphOutput(*__va->__fbb, __va->__o->outputs[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _chains = _o->chains.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpChain>> (_o->chains.size(), [](size_t i, _VectorArgs *__va) { return CreateOpChain(*__va->__fbb, __va->__o->chains[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _lookups = _o->lookups.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpLookup>> (_o->lookups.size(), [](size_t i, _VectorArgs *__va) { return CreateOpLookup(*__va->__fbb, __va->__o->lookups[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _hostOutputs = _o->hostOutputs.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::OpHostOutput>> (_o->hostOutputs.size(), [](size_t i, _VectorArgs *__va) { return CreateOpHostOutput(*__va->__fbb, __va->__o->hostOutputs[i].get(), __va->__rehasher); }, &_va ) : 0;
+  return rigExec::fb::CreateOpGraph(
+      _fbb,
+      _nodes,
+      _order,
+      _outputs,
+      _chains,
+      _lookups,
+      _hostOutputs);
+}
+
 inline RigExecWireFile::RigExecWireFile(const RigExecWireFile &o)
       : formatVersion(o.formatVersion),
         rig(o.rig),
@@ -28014,7 +26555,6 @@ inline RigExecWireFile::RigExecWireFile(const RigExecWireFile &o)
         geometry((o.geometry) ? new rigExec::fb::RigExecWireDomainGeometry(*o.geometry) : nullptr),
         propertyChains(o.propertyChains),
         phasedConsumers(o.phasedConsumers),
-        externalMovers(o.externalMovers),
         compileDiagnostics(o.compileDiagnostics),
         presentation(o.presentation),
         commonGraph((o.commonGraph) ? new rigExec::fb::RigExecWireCommonGraph(*o.commonGraph) : nullptr),
@@ -28025,7 +26565,9 @@ inline RigExecWireFile::RigExecWireFile(const RigExecWireFile &o)
         tokenArrays(o.tokenArrays),
         boolArrays(o.boolArrays),
         windowedOps(o.windowedOps),
-        scalarPrimvarChains(o.scalarPrimvarChains) {
+        scalarPrimvarChains(o.scalarPrimvarChains),
+        manifest((o.manifest) ? new rigExec::fb::RigExecWireManifest(*o.manifest) : nullptr),
+        opGraph((o.opGraph) ? new rigExec::fb::RigExecWireOpGraph(*o.opGraph) : nullptr) {
 }
 
 inline RigExecWireFile &RigExecWireFile::operator=(RigExecWireFile o) FLATBUFFERS_NOEXCEPT {
@@ -28051,7 +26593,6 @@ inline RigExecWireFile &RigExecWireFile::operator=(RigExecWireFile o) FLATBUFFER
   std::swap(geometry, o.geometry);
   std::swap(propertyChains, o.propertyChains);
   std::swap(phasedConsumers, o.phasedConsumers);
-  std::swap(externalMovers, o.externalMovers);
   std::swap(compileDiagnostics, o.compileDiagnostics);
   std::swap(presentation, o.presentation);
   std::swap(commonGraph, o.commonGraph);
@@ -28063,6 +26604,8 @@ inline RigExecWireFile &RigExecWireFile::operator=(RigExecWireFile o) FLATBUFFER
   std::swap(boolArrays, o.boolArrays);
   std::swap(windowedOps, o.windowedOps);
   std::swap(scalarPrimvarChains, o.scalarPrimvarChains);
+  std::swap(manifest, o.manifest);
+  std::swap(opGraph, o.opGraph);
   return *this;
 }
 
@@ -28097,7 +26640,6 @@ inline void File::UnPackTo(RigExecWireFile *_o, const ::flatbuffers::resolver_fu
   { auto _e = geometry(); if (_e) { if(_o->geometry) { _e->UnPackTo(_o->geometry.get(), _resolver); } else { _o->geometry = std::unique_ptr<rigExec::fb::RigExecWireDomainGeometry>(_e->UnPack(_resolver)); } } else if (_o->geometry) { _o->geometry.reset(); } }
   { auto _e = propertyChains(); if (_e) { _o->propertyChains.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->propertyChains[_i] = *std::unique_ptr<rigExec::fb::RigExecWirePropertyChain>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->propertyChains.resize(0); } }
   { auto _e = phasedConsumers(); if (_e) { _o->phasedConsumers.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->phasedConsumers[_i] = *std::unique_ptr<rigExec::fb::RigExecWirePhasedConsumer>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->phasedConsumers.resize(0); } }
-  { auto _e = externalMovers(); if (_e) { _o->externalMovers.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->externalMovers[_i] = *std::unique_ptr<rigExec::fb::RigExecWireExternalMover>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->externalMovers.resize(0); } }
   { auto _e = compileDiagnostics(); if (_e) { _o->compileDiagnostics.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->compileDiagnostics[_i] = _e->Get(_i)->str(); } } else { _o->compileDiagnostics.resize(0); } }
   { auto _e = presentation(); if (_e) { _o->presentation.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->presentation.begin()); } }
   { auto _e = commonGraph(); if (_e) { if(_o->commonGraph) { _e->UnPackTo(_o->commonGraph.get(), _resolver); } else { _o->commonGraph = std::unique_ptr<rigExec::fb::RigExecWireCommonGraph>(_e->UnPack(_resolver)); } } else if (_o->commonGraph) { _o->commonGraph.reset(); } }
@@ -28109,6 +26651,8 @@ inline void File::UnPackTo(RigExecWireFile *_o, const ::flatbuffers::resolver_fu
   { auto _e = boolArrays(); if (_e) { _o->boolArrays.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->boolArrays[_i] = *std::unique_ptr<rigExec::fb::RigExecWireBoolArray>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->boolArrays.resize(0); } }
   { auto _e = windowedOps(); if (_e) { _o->windowedOps.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->windowedOps[_i] = *std::unique_ptr<rigExec::fb::RigExecWireWindowedOp>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->windowedOps.resize(0); } }
   { auto _e = scalarPrimvarChains(); if (_e) { _o->scalarPrimvarChains.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->scalarPrimvarChains[_i] = _e->Get(_i); } } else { _o->scalarPrimvarChains.resize(0); } }
+  { auto _e = manifest(); if (_e) { if(_o->manifest) { _e->UnPackTo(_o->manifest.get(), _resolver); } else { _o->manifest = std::unique_ptr<rigExec::fb::RigExecWireManifest>(_e->UnPack(_resolver)); } } else if (_o->manifest) { _o->manifest.reset(); } }
+  { auto _e = opGraph(); if (_e) { if(_o->opGraph) { _e->UnPackTo(_o->opGraph.get(), _resolver); } else { _o->opGraph = std::unique_ptr<rigExec::fb::RigExecWireOpGraph>(_e->UnPack(_resolver)); } } else if (_o->opGraph) { _o->opGraph.reset(); } }
 }
 
 inline ::flatbuffers::Offset<File> CreateFile(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireFile *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -28141,7 +26685,6 @@ inline ::flatbuffers::Offset<File> File::Pack(::flatbuffers::FlatBufferBuilder &
   auto _geometry = _o->geometry ? CreateDomainGeometry(_fbb, _o->geometry.get(), _rehasher) : 0;
   auto _propertyChains = _o->propertyChains.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::PropertyChain>> (_o->propertyChains.size(), [](size_t i, _VectorArgs *__va) { return CreatePropertyChain(*__va->__fbb, &(__va->__o->propertyChains[i]), __va->__rehasher); }, &_va ) : 0;
   auto _phasedConsumers = _o->phasedConsumers.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::PhasedConsumer>> (_o->phasedConsumers.size(), [](size_t i, _VectorArgs *__va) { return CreatePhasedConsumer(*__va->__fbb, &(__va->__o->phasedConsumers[i]), __va->__rehasher); }, &_va ) : 0;
-  auto _externalMovers = _o->externalMovers.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::ExternalMover>> (_o->externalMovers.size(), [](size_t i, _VectorArgs *__va) { return CreateExternalMover(*__va->__fbb, &(__va->__o->externalMovers[i]), __va->__rehasher); }, &_va ) : 0;
   auto _compileDiagnostics = _o->compileDiagnostics.size() ? _fbb.CreateVectorOfStrings(_o->compileDiagnostics) : 0;
   _fbb.ForceVectorAlignment(_o->presentation.size(), sizeof(uint8_t), 16);
   auto _presentation = _o->presentation.size() ? _fbb.CreateVector(_o->presentation) : 0;
@@ -28154,6 +26697,8 @@ inline ::flatbuffers::Offset<File> File::Pack(::flatbuffers::FlatBufferBuilder &
   auto _boolArrays = _o->boolArrays.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::BoolArray>> (_o->boolArrays.size(), [](size_t i, _VectorArgs *__va) { return CreateBoolArray(*__va->__fbb, &(__va->__o->boolArrays[i]), __va->__rehasher); }, &_va ) : 0;
   auto _windowedOps = _o->windowedOps.size() ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::WindowedOp>> (_o->windowedOps.size(), [](size_t i, _VectorArgs *__va) { return CreateWindowedOp(*__va->__fbb, &(__va->__o->windowedOps[i]), __va->__rehasher); }, &_va ) : 0;
   auto _scalarPrimvarChains = _o->scalarPrimvarChains.size() ? _fbb.CreateVector(_o->scalarPrimvarChains) : 0;
+  auto _manifest = _o->manifest ? CreateManifest(_fbb, _o->manifest.get(), _rehasher) : 0;
+  auto _opGraph = _o->opGraph ? CreateOpGraph(_fbb, _o->opGraph.get(), _rehasher) : 0;
   return rigExec::fb::CreateFile(
       _fbb,
       _formatVersion,
@@ -28178,7 +26723,6 @@ inline ::flatbuffers::Offset<File> File::Pack(::flatbuffers::FlatBufferBuilder &
       _geometry,
       _propertyChains,
       _phasedConsumers,
-      _externalMovers,
       _compileDiagnostics,
       _presentation,
       _commonGraph,
@@ -28189,7 +26733,9 @@ inline ::flatbuffers::Offset<File> File::Pack(::flatbuffers::FlatBufferBuilder &
       _tokenArrays,
       _boolArrays,
       _windowedOps,
-      _scalarPrimvarChains);
+      _scalarPrimvarChains,
+      _manifest,
+      _opGraph);
 }
 
 inline const ::flatbuffers::TypeTable *InputTagTypeTable() {
@@ -28230,21 +26776,6 @@ inline const ::flatbuffers::TypeTable *PropertyCandidateKindTypeTable() {
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::PropertyCandidateKindTypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 3, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
-inline const ::flatbuffers::TypeTable *ArraySourceTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::ArraySourceTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
     ::flatbuffers::ST_ENUM, 3, type_codes, type_refs, nullptr, nullptr, nullptr
@@ -28356,15 +26887,13 @@ inline const ::flatbuffers::TypeTable *SlotDomainTypeTable() {
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::SlotDomainTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 39, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_ENUM, 37, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -28374,38 +26903,13 @@ inline const ::flatbuffers::TypeTable *StepKindTypeTable() {
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::StepKindTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 29, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_ENUM, 4, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -28538,15 +27042,14 @@ inline const ::flatbuffers::TypeTable *RevisionOpTypeTable() {
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::RevisionOpTypeTable
   };
+  static const int64_t values[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18 };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 19, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_ENUM, 17, type_codes, type_refs, nullptr, values, nullptr
   };
   return &tt;
 }
@@ -28613,113 +27116,6 @@ inline const ::flatbuffers::TypeTable *SingleChainIkModeTypeTable() {
   return &tt;
 }
 
-inline const ::flatbuffers::TypeTable *SplineIkRestLengthTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::SplineIkRestLengthTypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 2, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
-inline const ::flatbuffers::TypeTable *RbfKernelTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::RbfKernelTypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 5, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
-inline const ::flatbuffers::TypeTable *RbfSolverTypeTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::RbfSolverTypeTypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 2, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
-inline const ::flatbuffers::TypeTable *RbfDistanceMethodTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::RbfDistanceMethodTypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 4, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
-inline const ::flatbuffers::TypeTable *RbfWeightFunctionTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::RbfWeightFunctionTypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 5, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
-inline const ::flatbuffers::TypeTable *RbfNormalizeMethodTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::RbfNormalizeMethodTypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 2, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
-inline const ::flatbuffers::TypeTable *RbfPoseTypeTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, 0 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::RbfPoseTypeTypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 3, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
 inline const ::flatbuffers::TypeTable *RotationFilterTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_UCHAR, 0, 0 },
@@ -28740,14 +27136,15 @@ inline const ::flatbuffers::TypeTable *ConstraintFlagsTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 },
+    { ::flatbuffers::ET_UCHAR, 0, 0 },
     { ::flatbuffers::ET_UCHAR, 0, 0 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::ConstraintFlagsTypeTable
   };
-  static const int64_t values[] = { 1, 2, 4 };
+  static const int64_t values[] = { 1, 2, 4, 8 };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_ENUM, 3, type_codes, type_refs, nullptr, values, nullptr
+    ::flatbuffers::ST_ENUM, 4, type_codes, type_refs, nullptr, values, nullptr
   };
   return &tt;
 }
@@ -29077,21 +27474,6 @@ inline const ::flatbuffers::TypeTable *ConstraintSourceTypeTable() {
   return &tt;
 }
 
-inline const ::flatbuffers::TypeTable *TwoBoneIkParamsTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_DOUBLE, 0, -1 },
-    { ::flatbuffers::ET_DOUBLE, 0, -1 },
-    { ::flatbuffers::ET_DOUBLE, 0, -1 },
-    { ::flatbuffers::ET_DOUBLE, 0, -1 },
-    { ::flatbuffers::ET_DOUBLE, 0, -1 }
-  };
-  static const int64_t values[] = { 0, 8, 16, 24, 32, 40 };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_STRUCT, 5, type_codes, nullptr, nullptr, values, nullptr
-  };
-  return &tt;
-}
-
 inline const ::flatbuffers::TypeTable *SplineIkParamsTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_DOUBLE, 0, -1 },
@@ -29214,7 +27596,6 @@ inline const ::flatbuffers::TypeTable *ValueTypeTable() {
     { ::flatbuffers::ET_SEQUENCE, 0, 2 },
     { ::flatbuffers::ET_SEQUENCE, 0, 3 },
     { ::flatbuffers::ET_SEQUENCE, 0, 4 },
-    { ::flatbuffers::ET_UCHAR, 0, 5 },
     { ::flatbuffers::ET_UINT, 0, -1 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
@@ -29222,11 +27603,10 @@ inline const ::flatbuffers::TypeTable *ValueTypeTable() {
     rigExec::fb::Matrix4dTypeTable,
     rigExec::fb::Vec3dTypeTable,
     rigExec::fb::Vec3fTypeTable,
-    rigExec::fb::Vec3iTypeTable,
-    rigExec::fb::ArraySourceTypeTable
+    rigExec::fb::Vec3iTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 8, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 7, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -29486,14 +27866,11 @@ inline const ::flatbuffers::TypeTable *StepTypeTable() {
     { ::flatbuffers::ET_INT, 1, -1 },
     { ::flatbuffers::ET_INT, 1, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_UINT, 1, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 2 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 3 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_INT, 1, -1 },
     { ::flatbuffers::ET_INT, 0, -1 },
@@ -29512,7 +27889,7 @@ inline const ::flatbuffers::TypeTable *StepTypeTable() {
     rigExec::fb::F64TypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 25, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 22, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -29566,7 +27943,6 @@ inline const ::flatbuffers::TypeTable *ClusterSetTypeTable() {
 inline const ::flatbuffers::TypeTable *ConesTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_SEQUENCE, 0, 0 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 0 },
     { ::flatbuffers::ET_INT, 1, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 1 },
@@ -29579,7 +27955,7 @@ inline const ::flatbuffers::TypeTable *ConesTypeTable() {
     rigExec::fb::IntListTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 8, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 7, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -29616,95 +27992,6 @@ inline const ::flatbuffers::TypeTable *LadderTypeTable() {
   return &tt;
 }
 
-inline const ::flatbuffers::TypeTable *RbfTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_SEQUENCE, 1, 0 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 0 },
-    { ::flatbuffers::ET_UCHAR, 1, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 1 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 2 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::Vec3dTypeTable,
-    rigExec::fb::F64TypeTable,
-    rigExec::fb::DoubleListTypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 15, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
-inline const ::flatbuffers::TypeTable *RbfMethodTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_UCHAR, 0, -1 },
-    { ::flatbuffers::ET_UCHAR, 0, -1 },
-    { ::flatbuffers::ET_UCHAR, 0, -1 },
-    { ::flatbuffers::ET_UCHAR, 0, -1 },
-    { ::flatbuffers::ET_UCHAR, 0, -1 },
-    { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 0 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 0 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::F64TypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 13, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
-inline const ::flatbuffers::TypeTable *MlNetworkTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_INT, 1, -1 },
-    { ::flatbuffers::ET_UCHAR, 1, -1 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 },
-    { ::flatbuffers::ET_FLOAT, 1, -1 },
-    { ::flatbuffers::ET_FLOAT, 1, -1 },
-    { ::flatbuffers::ET_FLOAT, 1, -1 },
-    { ::flatbuffers::ET_FLOAT, 1, -1 },
-    { ::flatbuffers::ET_FLOAT, 1, -1 }
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 9, type_codes, nullptr, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
-inline const ::flatbuffers::TypeTable *AnimatedMapsTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_INT, 1, -1 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 },
-    { ::flatbuffers::ET_UINT, 1, -1 },
-    { ::flatbuffers::ET_UCHAR, 1, -1 }
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 8, type_codes, nullptr, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
 inline const ::flatbuffers::TypeTable *PoseInterpolatorTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_UINT, 0, -1 },
@@ -29716,27 +28003,20 @@ inline const ::flatbuffers::TypeTable *PoseInterpolatorTypeTable() {
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_INT, 1, -1 },
     { ::flatbuffers::ET_INT, 1, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 0 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
     { ::flatbuffers::ET_INT, 1, -1 },
     { ::flatbuffers::ET_INT, 1, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
     { ::flatbuffers::ET_SEQUENCE, 0, 0 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 4 },
     { ::flatbuffers::ET_INT, 1, -1 },
-    { ::flatbuffers::ET_INT, 1, -1 }
+    { ::flatbuffers::ET_INT, 1, -1 },
+    { ::flatbuffers::ET_UCHAR, 0, -1 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::InputTypeTable,
-    rigExec::fb::RbfTypeTable,
-    rigExec::fb::RbfMethodTypeTable,
-    rigExec::fb::MlNetworkTypeTable,
-    rigExec::fb::AnimatedMapsTypeTable
+    rigExec::fb::InputTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 20, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 17, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -29771,28 +28051,6 @@ inline const ::flatbuffers::TypeTable *Skeleton2dTypeTable() {
   };
   static const ::flatbuffers::TypeTable tt = {
     ::flatbuffers::ST_TABLE, 22, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
-inline const ::flatbuffers::TypeTable *SplineIkRestTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_SEQUENCE, 0, 0 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 1 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 1 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::LandmarksTypeTable,
-    rigExec::fb::FrameTypeTable,
-    rigExec::fb::F64TypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 8, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -29832,14 +28090,10 @@ inline const ::flatbuffers::TypeTable *SolverTypeTable() {
     { ::flatbuffers::ET_SEQUENCE, 1, 1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_INT, 1, -1 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 },
-    { ::flatbuffers::ET_UCHAR, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_INT, 1, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 1 },
     { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_INT, 0, -1 },
@@ -29847,40 +28101,31 @@ inline const ::flatbuffers::TypeTable *SolverTypeTable() {
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 1 },
     { ::flatbuffers::ET_SEQUENCE, 0, 2 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 4 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 4 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
     { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
     { ::flatbuffers::ET_UCHAR, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 5 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 6 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
     { ::flatbuffers::ET_SEQUENCE, 1, 1 },
     { ::flatbuffers::ET_ULONG, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 1 },
-    { ::flatbuffers::ET_DOUBLE, 1, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
     { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 7 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 7 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 4 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
     { ::flatbuffers::ET_SEQUENCE, 1, 0 },
     { ::flatbuffers::ET_INT, 1, -1 },
     { ::flatbuffers::ET_UINT, 1, -1 },
@@ -29888,38 +28133,37 @@ inline const ::flatbuffers::TypeTable *SolverTypeTable() {
     { ::flatbuffers::ET_UINT, 0, -1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 8 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 5 },
     { ::flatbuffers::ET_STRING, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 4 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 9 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 10 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 6 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 7 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 8 },
     { ::flatbuffers::ET_UINT, 1, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 3 },
-    { ::flatbuffers::ET_INT, 1, -1 }
+    { ::flatbuffers::ET_SEQUENCE, 1, 2 },
+    { ::flatbuffers::ET_INT, 1, -1 },
+    { ::flatbuffers::ET_INT, 0, -1 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::IntPairTypeTable,
     rigExec::fb::LandmarksTypeTable,
-    rigExec::fb::TwoBoneIkParamsTypeTable,
     rigExec::fb::InputTypeTable,
-    rigExec::fb::F64TypeTable,
-    rigExec::fb::SplineIkRestTypeTable,
     rigExec::fb::SplineIkParamsTypeTable,
     rigExec::fb::Vec3fTypeTable,
     rigExec::fb::SolverRelationshipRequirementTypeTable,
+    rigExec::fb::F64TypeTable,
     rigExec::fb::Skeleton2dTypeTable,
     rigExec::fb::JointGroupTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 82, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 70, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -29956,8 +28200,6 @@ inline const ::flatbuffers::TypeTable *ConstraintTypeTable() {
     { ::flatbuffers::ET_SEQUENCE, 0, 0 },
     { ::flatbuffers::ET_SEQUENCE, 0, 0 },
     { ::flatbuffers::ET_SEQUENCE, 0, 0 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
     { ::flatbuffers::ET_SEQUENCE, 0, 1 },
@@ -30003,7 +28245,7 @@ inline const ::flatbuffers::TypeTable *ConstraintTypeTable() {
     rigExec::fb::Vec3dTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 71, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 69, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -30032,8 +28274,6 @@ inline const ::flatbuffers::TypeTable *CommitTypeTable() {
     { ::flatbuffers::ET_INT, 1, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 0 },
     { ::flatbuffers::ET_INT, 1, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 1 },
     { ::flatbuffers::ET_UINT, 1, -1 },
     { ::flatbuffers::ET_UINT, 1, -1 },
@@ -30066,7 +28306,7 @@ inline const ::flatbuffers::TypeTable *CommitTypeTable() {
     rigExec::fb::AncestorReadListTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 31, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 29, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -30523,29 +28763,6 @@ inline const ::flatbuffers::TypeTable *ChunkTypeTable() {
   return &tt;
 }
 
-inline const ::flatbuffers::TypeTable *SkinTopologyTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_ULONG, 0, -1 },
-    { ::flatbuffers::ET_ULONG, 0, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_UCHAR, 1, -1 },
-    { ::flatbuffers::ET_USHORT, 1, -1 },
-    { ::flatbuffers::ET_UCHAR, 0, -1 },
-    { ::flatbuffers::ET_UCHAR, 1, -1 },
-    { ::flatbuffers::ET_USHORT, 1, -1 },
-    { ::flatbuffers::ET_INT, 1, -1 },
-    { ::flatbuffers::ET_FLOAT, 1, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_INT, 1, -1 },
-    { ::flatbuffers::ET_FLOAT, 1, -1 }
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 14, type_codes, nullptr, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
 inline const ::flatbuffers::TypeTable *PathValueTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_UCHAR, 0, 0 },
@@ -30585,19 +28802,6 @@ inline const ::flatbuffers::TypeTable *PathReadTypeTable() {
   return &tt;
 }
 
-inline const ::flatbuffers::TypeTable *PartitionProducerSetTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_SEQUENCE, 1, 0 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::SlotRangeTypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 1, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
 inline const ::flatbuffers::TypeTable *RevisionTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_UINT, 0, -1 },
@@ -30613,53 +28817,36 @@ inline const ::flatbuffers::TypeTable *RevisionTypeTable() {
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 2 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 3 },
     { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 4 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_ULONG, 0, -1 },
-    { ::flatbuffers::ET_ULONG, 0, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_ULONG, 0, -1 },
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_ULONG, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 5 },
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
+    { ::flatbuffers::ET_UINT, 1, -1 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 3 },
     { ::flatbuffers::ET_SEQUENCE, 0, 4 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_UINT, 1, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 2 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 6 },
-    { ::flatbuffers::ET_UINT, 1, -1 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 5 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 6 },
+    { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 7 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 8 },
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 9 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 9 }
+    { ::flatbuffers::ET_SEQUENCE, 1, 7 },
+    { ::flatbuffers::ET_BOOL, 0, -1 },
+    { ::flatbuffers::ET_BOOL, 0, -1 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::RevisionBindingTypeTable,
     rigExec::fb::BlendChannelTypeTable,
-    rigExec::fb::Matrix4dTypeTable,
     rigExec::fb::ChunkTypeTable,
-    rigExec::fb::SkinTopologyTypeTable,
-    rigExec::fb::PartitionProducerSetTypeTable,
+    rigExec::fb::Matrix4dTypeTable,
     rigExec::fb::InputTypeTable,
     rigExec::fb::UintListTypeTable,
     rigExec::fb::PointsBindingTypeTable,
     rigExec::fb::ExternalDeclaredInputTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 45, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 30, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -30706,8 +28893,6 @@ inline const ::flatbuffers::TypeTable *WeightObjectTypeTable() {
     { ::flatbuffers::ET_UINT, 0, -1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_FLOAT, 1, -1 },
-    { ::flatbuffers::ET_INT, 1, -1 },
     { ::flatbuffers::ET_SEQUENCE, 0, 0 },
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_INT, 1, -1 },
@@ -30745,8 +28930,6 @@ inline const ::flatbuffers::TypeTable *WeightObjectTypeTable() {
     { ::flatbuffers::ET_FLOAT, 1, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
     { ::flatbuffers::ET_STRING, 0, -1 },
@@ -30762,7 +28945,7 @@ inline const ::flatbuffers::TypeTable *WeightObjectTypeTable() {
     rigExec::fb::InputTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 55, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 51, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -30937,28 +29120,6 @@ inline const ::flatbuffers::TypeTable *ExternalDeclaredInputTypeTable() {
   };
   static const ::flatbuffers::TypeTable tt = {
     ::flatbuffers::ST_TABLE, 10, type_codes, type_refs, nullptr, nullptr, nullptr
-  };
-  return &tt;
-}
-
-inline const ::flatbuffers::TypeTable *ExternalMoverTypeTable() {
-  static const ::flatbuffers::TypeCode type_codes[] = {
-    { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_UCHAR, 1, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 0 },
-    { ::flatbuffers::ET_UINT, 1, -1 },
-    { ::flatbuffers::ET_UCHAR, 1, -1 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 1 }
-  };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::InputTypeTable,
-    rigExec::fb::ExternalDeclaredInputTypeTable
-  };
-  static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 9, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -31210,6 +29371,141 @@ inline const ::flatbuffers::TypeTable *WindowedOpTypeTable() {
   return &tt;
 }
 
+inline const ::flatbuffers::TypeTable *ManifestEntryTypeTable() {
+  static const ::flatbuffers::TypeCode type_codes[] = {
+    { ::flatbuffers::ET_STRING, 0, -1 },
+    { ::flatbuffers::ET_STRING, 0, -1 },
+    { ::flatbuffers::ET_UINT, 0, -1 }
+  };
+  static const ::flatbuffers::TypeTable tt = {
+    ::flatbuffers::ST_TABLE, 3, type_codes, nullptr, nullptr, nullptr, nullptr
+  };
+  return &tt;
+}
+
+inline const ::flatbuffers::TypeTable *ManifestTypeTable() {
+  static const ::flatbuffers::TypeCode type_codes[] = {
+    { ::flatbuffers::ET_SEQUENCE, 1, 0 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 0 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 0 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 0 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 0 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 0 }
+  };
+  static const ::flatbuffers::TypeFunction type_refs[] = {
+    rigExec::fb::ManifestEntryTypeTable
+  };
+  static const ::flatbuffers::TypeTable tt = {
+    ::flatbuffers::ST_TABLE, 6, type_codes, type_refs, nullptr, nullptr, nullptr
+  };
+  return &tt;
+}
+
+inline const ::flatbuffers::TypeTable *OpNodeInputTypeTable() {
+  static const ::flatbuffers::TypeCode type_codes[] = {
+    { ::flatbuffers::ET_UINT, 0, -1 },
+    { ::flatbuffers::ET_INT, 0, -1 },
+    { ::flatbuffers::ET_UINT, 0, -1 },
+    { ::flatbuffers::ET_CHAR, 0, -1 },
+    { ::flatbuffers::ET_UINT, 0, -1 },
+    { ::flatbuffers::ET_UCHAR, 1, -1 }
+  };
+  static const ::flatbuffers::TypeTable tt = {
+    ::flatbuffers::ST_TABLE, 6, type_codes, nullptr, nullptr, nullptr, nullptr
+  };
+  return &tt;
+}
+
+inline const ::flatbuffers::TypeTable *OpNodeTypeTable() {
+  static const ::flatbuffers::TypeCode type_codes[] = {
+    { ::flatbuffers::ET_UINT, 0, -1 },
+    { ::flatbuffers::ET_UCHAR, 1, -1 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 0 }
+  };
+  static const ::flatbuffers::TypeFunction type_refs[] = {
+    rigExec::fb::OpNodeInputTypeTable
+  };
+  static const ::flatbuffers::TypeTable tt = {
+    ::flatbuffers::ST_TABLE, 3, type_codes, type_refs, nullptr, nullptr, nullptr
+  };
+  return &tt;
+}
+
+inline const ::flatbuffers::TypeTable *OpGraphOutputTypeTable() {
+  static const ::flatbuffers::TypeCode type_codes[] = {
+    { ::flatbuffers::ET_UINT, 0, -1 },
+    { ::flatbuffers::ET_UINT, 0, -1 },
+    { ::flatbuffers::ET_UINT, 0, -1 },
+    { ::flatbuffers::ET_STRING, 0, -1 }
+  };
+  static const ::flatbuffers::TypeTable tt = {
+    ::flatbuffers::ST_TABLE, 4, type_codes, nullptr, nullptr, nullptr, nullptr
+  };
+  return &tt;
+}
+
+inline const ::flatbuffers::TypeTable *OpChainTypeTable() {
+  static const ::flatbuffers::TypeCode type_codes[] = {
+    { ::flatbuffers::ET_UINT, 0, -1 },
+    { ::flatbuffers::ET_INT, 1, -1 },
+    { ::flatbuffers::ET_UINT, 1, -1 },
+    { ::flatbuffers::ET_UCHAR, 1, -1 }
+  };
+  static const ::flatbuffers::TypeTable tt = {
+    ::flatbuffers::ST_TABLE, 4, type_codes, nullptr, nullptr, nullptr, nullptr
+  };
+  return &tt;
+}
+
+inline const ::flatbuffers::TypeTable *OpLookupTypeTable() {
+  static const ::flatbuffers::TypeCode type_codes[] = {
+    { ::flatbuffers::ET_UCHAR, 0, -1 },
+    { ::flatbuffers::ET_UINT, 0, -1 },
+    { ::flatbuffers::ET_INT, 0, -1 },
+    { ::flatbuffers::ET_UCHAR, 0, -1 }
+  };
+  static const ::flatbuffers::TypeTable tt = {
+    ::flatbuffers::ST_TABLE, 4, type_codes, nullptr, nullptr, nullptr, nullptr
+  };
+  return &tt;
+}
+
+inline const ::flatbuffers::TypeTable *OpHostOutputTypeTable() {
+  static const ::flatbuffers::TypeCode type_codes[] = {
+    { ::flatbuffers::ET_UINT, 0, -1 },
+    { ::flatbuffers::ET_UINT, 0, -1 },
+    { ::flatbuffers::ET_UCHAR, 0, -1 },
+    { ::flatbuffers::ET_UINT, 0, -1 }
+  };
+  static const ::flatbuffers::TypeTable tt = {
+    ::flatbuffers::ST_TABLE, 4, type_codes, nullptr, nullptr, nullptr, nullptr
+  };
+  return &tt;
+}
+
+inline const ::flatbuffers::TypeTable *OpGraphTypeTable() {
+  static const ::flatbuffers::TypeCode type_codes[] = {
+    { ::flatbuffers::ET_SEQUENCE, 1, 0 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 1 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 2 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 3 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 4 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 5 }
+  };
+  static const ::flatbuffers::TypeFunction type_refs[] = {
+    rigExec::fb::OpNodeTypeTable,
+    rigExec::fb::IntPairTypeTable,
+    rigExec::fb::OpGraphOutputTypeTable,
+    rigExec::fb::OpChainTypeTable,
+    rigExec::fb::OpLookupTypeTable,
+    rigExec::fb::OpHostOutputTypeTable
+  };
+  static const ::flatbuffers::TypeTable tt = {
+    ::flatbuffers::ST_TABLE, 6, type_codes, type_refs, nullptr, nullptr, nullptr
+  };
+  return &tt;
+}
+
 inline const ::flatbuffers::TypeTable *FileTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_UINT, 0, -1 },
@@ -31234,18 +29530,19 @@ inline const ::flatbuffers::TypeTable *FileTypeTable() {
     { ::flatbuffers::ET_SEQUENCE, 0, 15 },
     { ::flatbuffers::ET_SEQUENCE, 1, 16 },
     { ::flatbuffers::ET_SEQUENCE, 1, 17 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 18 },
     { ::flatbuffers::ET_STRING, 1, -1 },
     { ::flatbuffers::ET_UCHAR, 1, -1 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 18 },
     { ::flatbuffers::ET_SEQUENCE, 0, 19 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 20 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 20 },
     { ::flatbuffers::ET_SEQUENCE, 1, 21 },
     { ::flatbuffers::ET_SEQUENCE, 1, 22 },
     { ::flatbuffers::ET_SEQUENCE, 1, 23 },
     { ::flatbuffers::ET_SEQUENCE, 1, 24 },
     { ::flatbuffers::ET_SEQUENCE, 1, 25 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 26 },
-    { ::flatbuffers::ET_UINT, 1, -1 }
+    { ::flatbuffers::ET_UINT, 1, -1 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 26 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 27 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::F64TypeTable,
@@ -31266,7 +29563,6 @@ inline const ::flatbuffers::TypeTable *FileTypeTable() {
     rigExec::fb::DomainGeometryTypeTable,
     rigExec::fb::PropertyChainTypeTable,
     rigExec::fb::PhasedConsumerTypeTable,
-    rigExec::fb::ExternalMoverTypeTable,
     rigExec::fb::CommonGraphTypeTable,
     rigExec::fb::ProviderProgramTypeTable,
     rigExec::fb::CrossDomainReadTypeTable,
@@ -31274,10 +29570,12 @@ inline const ::flatbuffers::TypeTable *FileTypeTable() {
     rigExec::fb::Matrix4dArrayTypeTable,
     rigExec::fb::TokenArrayTypeTable,
     rigExec::fb::BoolArrayTypeTable,
-    rigExec::fb::WindowedOpTypeTable
+    rigExec::fb::WindowedOpTypeTable,
+    rigExec::fb::ManifestTypeTable,
+    rigExec::fb::OpGraphTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 34, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 35, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }

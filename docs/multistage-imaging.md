@@ -343,7 +343,7 @@ its windows, and the plugins keep their state per session.
   viewport-tool controllers (`gizmoUI`, `viewCubeUI`, `avarDock`, `viewAxisUI`,
   each via `GetController(api)`), the StageView readiness records below
   (`stageViewReady`, keyed by `SessionKey(api)`), gizmo tool settings,
-  `gizmoMath`'s published-frame readers, `gizmoPreview`'s channels, and every
+  `gizmoFrames`' published-frame readers, `gizmoPreview`'s channels, and every
   panel's `_instance`.
   A caller that passes no api gets the session that owns
   `QApplication.activeWindow()`, else the only session, else None. No session
@@ -426,7 +426,7 @@ its windows, and the plugins keep their state per session.
 - **Application-wide event filters.** The gizmo hotkeys act only on events
   whose window belongs to their session (`sessionRegistry.SessionOfEvent`).
   The graph editor's hotkeys act only inside its own panel.
-- **Published control frames.** Each session's `gizmoMath` reader answers only
+- **Published control frames.** Each session's `gizmoFrames` reader answers only
   for its own stage, compared by identity, so a gizmo never reads another
   session's evaluated frame, even at an identical prim path.
 

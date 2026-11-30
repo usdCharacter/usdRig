@@ -4,9 +4,9 @@
 // object types.
 // The slots are the attributes on the walks of every registered program
 // read (Baked mode, as RigExecBakedRead resolves it), of the weight
-// objects' scalar reads (the registered reads of every object a
-// WeightPacket step bakes, and the Resolved reads of every envelope-only
-// object, as the oracle's _ResolvedRead does), of the property movers'
+// objects' scalar reads (the registered reads of every object a weight
+// packet op node bakes, and the Resolved reads of every envelope-only
+// object, as the weight field's _ResolvedRead does), of the property movers'
 // inputs (Pinned or Resolved, as _PinnedRead resolves them), of the
 // geometry assembly's blend weights, activations, default weights and
 // connection-following scalar reads, plus every chain target (its raw
@@ -34,7 +34,7 @@ namespace rigExec {
 class RigExecRigEvaluator;
 class RigExecBakePathTable;
 
-/// A weight object the runtime resolves whose oracle facts hold one time's
+/// A weight object the runtime resolves whose field facts hold one time's
 /// answer of an animated attribute: the facts are what the file holds, the
 /// attribute is what the stage animates.
 struct RigExecBakeTimeVaryingFact {
@@ -101,20 +101,14 @@ struct RigExecBakePathScalarRead {
 
 /// An array input whose default the bake's run decides: the attribute's
 /// value at the bake time, or at Default when every read of it is at
-/// Default; a chain's base, as the pool entry the chain stores; a fixed
-/// skin revision's layout array, as the stored layout when the run stored
-/// one. Until then the slot's default is its tag's empty array.
+/// Default; a chain's base, as the pool entry the chain stores. Until then
+/// the slot's default is its tag's empty array.
 struct RigExecBakeArraySlot {
     uint32_t slot = 0;
     fb::InputTag tag = fb::InputTag::FloatArray;
     bool atDefault = false;
     /// The chain whose base it is, or -1.
     int32_t chain = -1;
-    /// The chain revision whose layout array it is (chain, revision), or
-    /// -1, and whether it holds the indices rather than the weights.
-    int32_t layoutChain = -1;
-    int32_t layoutRevision = -1;
-    bool layoutIndices = false;
 };
 
 /// The path-read row of key (\c path, \c rest) an array read binds: its
@@ -139,14 +133,6 @@ struct RigExecBakeBlendPointsRead {
     fb::RigExecWireInput read;
 };
 
-/// A fixed main skin revision's layout inputs.
-struct RigExecBakeLayoutSlots {
-    uint32_t chain = 0;
-    uint32_t revision = 0;
-    uint32_t indices = 0;
-    uint32_t weights = 0;
-};
-
 /// What the collection gathered. Every value id indexes \c values, every
 /// walk entry \c inputs; values[0] is Double +0.0, as the file's pool
 /// holds it.
@@ -159,25 +145,23 @@ struct RigExecBakeInputs {
     /// Every slot, listed ones first, those ordered by path text.
     std::vector<fb::InputSlot> inputs;
     uint32_t listedInputs = 0;
-    /// The array inputs, in slot order; the path-read rows, blend sample
-    /// points and layouts their reads bind; and per chain its base input,
-    /// or -1. A weight object names its painted and oracle inputs itself.
+    /// The array inputs, in slot order; the path-read rows and blend sample
+    /// points their reads bind; and per chain its base input, or -1. A weight object names its painted and field inputs itself.
     std::vector<RigExecBakeArraySlot> arraySlots;
     std::vector<RigExecBakeArrayRow> arrayRows;
     std::vector<RigExecBakeBlendPointsRead> blendPoints;
-    std::vector<RigExecBakeLayoutSlots> layoutSlots;
     std::vector<int32_t> chainBaseSlots;
     /// The step-backed objects in the program's order, then the
-    /// envelope-only ones, each with its reads and oracle facts.
+    /// envelope-only ones, each with its reads and field facts.
     std::vector<fb::RigExecWireWeightObject> weightObjects;
     std::vector<fb::RigExecWireWeightField> weightFields;
     /// Per program constraint, the weight object its envelope arm reads,
     /// or -1.
     std::vector<int32_t> constraintWeightObjectIndex;
-    std::map<std::pair<uint32_t,uint32_t>,RigExecBakeExternalInputs> externalInputs;
-    /// (chain, revision/derived index, derived, layout) identifies the exact native owner.
-    std::map<std::tuple<uint32_t,uint32_t,bool,bool>,RigExecBakeExternalInputs> leafSites;
-    std::vector<std::array<int32_t,4>> constraintRawSlots;
+    /// (chain, revision/derived index, derived) identifies the exact native owner.
+    std::map<std::tuple<uint32_t, uint32_t, bool>, RigExecBakeExternalInputs>
+        leafSites;
+    std::vector<std::array<int32_t, 4>> constraintRawSlots;
     std::vector<int32_t> providerLeafSlots;
     std::vector<int32_t> crossDomainRawSlots;
     std::vector<int32_t> derivedBaseSlots;
@@ -194,19 +178,21 @@ struct RigExecBakeInputs {
 class RigExecBakeComputedCapture {
 public:
     RigExecBakeComputedCapture(const RigExecBakeComputedCapture &) = delete;
-    RigExecBakeComputedCapture &operator=(
-        const RigExecBakeComputedCapture &) = delete;
+    RigExecBakeComputedCapture &
+    operator=(const RigExecBakeComputedCapture &) = delete;
 
     /// Collects from \p evaluator's STANDING program (the caller compiles
     /// first), interning every path and token it names into \p paths. Slot
-    /// defaults and oracle facts are read at \p time, the bake time. Check
+    /// defaults and field facts are read at \p time, the bake time. Check
     /// Valid before reading the result.
     RigExecBakeComputedCapture(RigExecRigEvaluator &evaluator, double time,
-                               RigExecBakePathTable *paths,
-                               std::string *error);
+                               RigExecBakePathTable *paths, std::string *error);
     ~RigExecBakeComputedCapture();
 
-    bool Valid() const { return _valid; }
+    bool Valid() const
+    {
+        return _valid;
+    }
 
     const RigExecBakeInputs &GetInputs() const;
 
@@ -224,6 +210,6 @@ private:
     bool _valid = false;
 };
 
-}  // namespace rigExec
+} // namespace rigExec
 
-#endif  // RIGEXEC_BAKE_COMPUTED_CAPTURE_H
+#endif // RIGEXEC_BAKE_COMPUTED_CAPTURE_H

@@ -1,9 +1,8 @@
 // Persistent graph and interactive edits through the public evaluator.
-#include "rigExec/bakedProgramImpl.h"
-#include "rigExec/frozenContext.h"
-#include "rigExec/inputReplay.h"
-#include "rigExec/rigEvaluator.h"
-#include "rigExec/tapSet.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/api/frozenContext.h"
+#include "rigExec/internal/inputReplay.h"
+#include "rigExec/api/rigEvaluator.h"
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/getenv.h"
 #include "pxr/base/tf/setenv.h"
@@ -12,12 +11,15 @@
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/relationship.h"
 
+#include "rigExecFrameRead.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <limits>
 
 using namespace rigExec;
+using rigExecTest::ReadFrame;
 static int failures = 0;
 #define CHECK(condition)                                                       \
     do {                                                                       \
@@ -70,22 +72,23 @@ TestPersistentChains()
     const size_t compiledRig = evaluator.GetCompiledRigSignature();
     auto checkPose = [&](const RigExecRigPose &pose, float expectedX) {
         CHECK(pose.valid);
-        const auto found = pose.movedProperties.find(target);
-        CHECK(found != pose.movedProperties.end());
-        if (found == pose.movedProperties.end())
+        const auto found = ReadFrame(pose).movedProperties.find(target);
+        CHECK(found != ReadFrame(pose).movedProperties.end());
+        if (found == ReadFrame(pose).movedProperties.end())
             return;
         const auto points = found->second.Get<VtVec3fArray>();
         CHECK(points.size() == 1);
         if (!points.empty())
             CHECK(std::abs(points[0][0] - expectedX) < 1e-4f);
         const auto extent =
-            pose.movedProperties.at(SdfPath("/Asset/Shape.extent"))
+            ReadFrame(pose)
+                .movedProperties.at(SdfPath("/Asset/Shape.extent"))
                 .Get<VtVec3fArray>();
         CHECK(extent.size() == 2);
         if (extent.size() == 2)
             CHECK(std::abs(extent[1][0] - expectedX) < 1e-4f);
         const auto side =
-            pose.movedProperties.at(sideTarget).Get<VtVec3fArray>();
+            ReadFrame(pose).movedProperties.at(sideTarget).Get<VtVec3fArray>();
         CHECK(side.size() == 1 && side[0] == GfVec3f(0, 2, 0));
     };
     auto pose = evaluator.Evaluate(UsdTimeCode::Default());
@@ -185,15 +188,11 @@ TestStructuralSplices()
         return p;
     };
     auto x = [&](const RigExecRigPose &p) {
-        return p.movedProperties.at(target).Get<VtVec3fArray>()[0][0];
+        return ReadFrame(p).movedProperties.at(target).Get<VtVec3fArray>()[0]
+                                                                          [0];
     };
     auto pose = pull();
     CHECK(x(pose) == count);
-    // Stable tap systems share compiler nodes across requests and compiled rig versions.
-    RigExecTapSet first(stage), second(stage);
-    CHECK(first.GetSystem() == second.GetSystem());
-    ExecUsdSystem *system = first.GetSystem();
-
     auto tail = add("Inserted", target);
     auto order = scope.GetChildrenReorder();
     // Reverse sibling traversal: first child executes last.
@@ -205,16 +204,12 @@ TestStructuralSplices()
     pose = pull();
     CHECK(x(pose) == count + 1);
 
-    CHECK(first.GetSystem() == system);
     tail.GetRelationship(TfToken("rigExec:transform"))
         .SetTargets({other.GetPath()});
     pose = pull();
     CHECK(x(pose) == count + 3);
 
-    CHECK(first.GetSystem() == system);
-
-    // Deleting a prim retires the stock listener before its invalid-prim
-    // predicate runs; surviving point checkpoints remain live.
+    // Deleting a prim leaves the surviving point checkpoints live.
     CHECK(stage->RemovePrim(tail.GetPath()));
     pose = pull();
     CHECK(x(pose) == count);
@@ -226,7 +221,8 @@ TestStructuralSplices()
     pose = pull();
     CHECK(x(pose) == count);
 
-    CHECK(pose.movedProperties.at(side).Get<VtVec3fArray>()[0][0] == 1);
+    CHECK(ReadFrame(pose).movedProperties.at(side).Get<VtVec3fArray>()[0][0] ==
+          1);
 }
 
 static void
@@ -289,8 +285,9 @@ TestBlendSampleReadPhases()
                 std::printf("%s\n", s.c_str());
             return;
         }
-        CHECK(pose.movedProperties.at(target).Get<VtVec3fArray>()[0] ==
-              expected);
+        CHECK(
+            ReadFrame(pose).movedProperties.at(target).Get<VtVec3fArray>()[0] ==
+            expected);
         CHECK(pose.referenceMismatches == 0);
     };
     check(GfVec3f(10, 0, 0), false);
@@ -333,7 +330,8 @@ TestBlendSampleReadPhases()
     CHECK(skipped.count(scope.GetPath().AppendChild(TfToken("Late"))) == 0);
     const auto cycleHeld = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(cycleHeld.valid);
-    CHECK(cycleHeld.movedProperties == cyclic.movedProperties);
+    CHECK(ReadFrame(cycleHeld).movedProperties ==
+          ReadFrame(cyclic).movedProperties);
     CHECK(evaluator.GetSkippedOperations() == skipped);
     std::string afterCycle;
     CHECK(stage->GetRootLayer()->ExportToString(&afterCycle));
@@ -351,10 +349,11 @@ TestBlendSampleReadPhases()
     channel.GetAttribute(TfToken("inputs:weight")).Set(0.5f);
     const auto fanout = evaluator.Evaluate(UsdTimeCode::Default());
     CHECK(fanout.valid);
-    CHECK(fanout.movedProperties.at(target).Get<VtVec3fArray>()[0] ==
+    CHECK(ReadFrame(fanout).movedProperties.at(target).Get<VtVec3fArray>()[0] ==
           GfVec3f(7, 1.5f, 0));
-    CHECK(fanout.movedProperties.at(secondTarget).Get<VtVec3fArray>()[0] ==
-          GfVec3f(57, 1.5f, 0));
+    CHECK(ReadFrame(fanout)
+              .movedProperties.at(secondTarget)
+              .Get<VtVec3fArray>()[0] == GfVec3f(57, 1.5f, 0));
 
     CHECK(fanout.referenceMismatches == 0);
 }
@@ -413,7 +412,9 @@ TestBlendSurfaceFrames()
         const auto pose = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid && pose.referenceMismatches == 0);
         if (pose.valid)
-            CHECK((pose.movedProperties.at(target).Get<VtVec3fArray>()[0] -
+            CHECK((ReadFrame(pose)
+                       .movedProperties.at(target)
+                       .Get<VtVec3fArray>()[0] -
                    expected)
                       .GetLength() < 1e-5f);
         return pose;
@@ -474,10 +475,10 @@ TestGeometryConstraintsCompose()
         const auto pose = evaluator.Evaluate(UsdTimeCode::Default());
         CHECK(pose.valid && pose.referenceMismatches == 0);
         if (pose.valid)
-            CHECK(
-                std::abs(
-                    pose.movedProperties.at(target).Get<VtVec3fArray>()[0][0] -
-                    expected) < 1e-5f);
+            CHECK(std::abs(ReadFrame(pose)
+                               .movedProperties.at(target)
+                               .Get<VtVec3fArray>()[0][0] -
+                           expected) < 1e-5f);
         else
             for (const auto &d : pose.diagnostics)
                 std::printf("%s\n", d.c_str());
@@ -498,11 +499,13 @@ TestGeometryConstraintsCompose()
     check(15);
     last.GetAttribute(TfToken("inputs:translationOffset"))
         .Set(GfVec3d(std::numeric_limits<double>::quiet_NaN(), 0, 0));
-    pose = check(11);
+    pose = evaluator.Evaluate(UsdTimeCode::Default());
+    CHECK(!pose.valid);
     CHECK(std::any_of(pose.diagnostics.begin(), pose.diagnostics.end(),
                       [](const std::string &d) {
-                          return d.find("MoverFailed /Asset/Rig/Movers/Last") !=
-                                 std::string::npos;
+                          return d.find("/Asset/Rig/Movers/Last: ") == 0 &&
+                                 d.find("non-finite offset") !=
+                                     std::string::npos;
                       }));
     last.GetAttribute(TfToken("inputs:translationOffset")).Set(GfVec3d(0));
     check(15);
@@ -541,17 +544,28 @@ TestAnimatedPointCounts()
     const size_t compiledRig = evaluator.GetCompiledRigSignature();
     auto pose = evaluator.Evaluate(UsdTimeCode(1));
 
+    // Topology is fixed per compiled rig: at 2 the changing points hold 2
+    // points, not the compiled 1, an invalid frame that publishes nothing;
+    // 1 recovers. Nothing recompiles.
     for (double time : {2.0, 1.0, 2.0}) {
         pose = evaluator.Evaluate(UsdTimeCode(time));
-        CHECK(pose.valid);
-
         CHECK(evaluator.GetCompiledRigSignature() == compiledRig);
-        const auto result =
-            pose.movedProperties.at(SdfPath("/Asset/Changing.points"))
-                .Get<VtVec3fArray>();
-        CHECK(result.size() == (time == 1.0 ? 1 : 2));
-        CHECK(!result.empty() &&
-              result.front()[0] == (time == 1.0 ? 2.0f : 12.0f));
+        const auto found = ReadFrame(pose).movedProperties.find(
+            SdfPath("/Asset/Changing.points"));
+        if (time == 2.0) {
+            CHECK(!pose.valid &&
+                  found == ReadFrame(pose).movedProperties.end());
+            CHECK(std::find(pose.diagnostics.begin(), pose.diagnostics.end(),
+                            "/Asset/Changing.points: the base has 2 point(s), "
+                            "but the compiled rig cut its vertex groups from "
+                            "1") != pose.diagnostics.end());
+            continue;
+        }
+        CHECK(pose.valid && found != ReadFrame(pose).movedProperties.end());
+        if (found == ReadFrame(pose).movedProperties.end())
+            continue;
+        const auto result = found->second.Get<VtVec3fArray>();
+        CHECK(result.size() == 1 && result.front()[0] == 2.0f);
     }
 }
 
@@ -652,8 +666,8 @@ TestInteractiveOverrides()
     CHECK(errors.empty());
 
     auto dialValue = [&](const RigExecRigPose &pose, float *out) {
-        const auto it = pose.movedProperties.find(dial);
-        if (it == pose.movedProperties.end() ||
+        const auto it = ReadFrame(pose).movedProperties.find(dial);
+        if (it == ReadFrame(pose).movedProperties.end() ||
             !it->second.IsHolding<float>()) {
             return false;
         }
@@ -661,8 +675,8 @@ TestInteractiveOverrides()
         return true;
     };
     auto pointX = [&](const RigExecRigPose &pose, float *out) {
-        const auto it = pose.movedProperties.find(shapePoints);
-        if (it == pose.movedProperties.end()) {
+        const auto it = ReadFrame(pose).movedProperties.find(shapePoints);
+        if (it == ReadFrame(pose).movedProperties.end()) {
             return false;
         }
         const VtVec3fArray points = it->second.Get<VtVec3fArray>();
@@ -826,8 +840,8 @@ TestReleasedDragsFollowTheReauthoredSpline()
     CHECK(errors.empty());
 
     auto pointX = [&](const RigExecRigPose &pose, float *out) {
-        const auto it = pose.movedProperties.find(shapePoints);
-        if (it == pose.movedProperties.end()) {
+        const auto it = ReadFrame(pose).movedProperties.find(shapePoints);
+        if (it == ReadFrame(pose).movedProperties.end()) {
             return false;
         }
         const VtVec3fArray points = it->second.Get<VtVec3fArray>();
@@ -888,8 +902,7 @@ TestReleasedDragsFollowTheReauthoredSpline()
 
 // A linear skin of 8 points on two influences, A turning 60 degrees about z
 // and B moving 2 along x, every point weighted on both, so dual quaternions
-// and linear blending part. With RIGEXEC_BAKED_CHUNK_VERTS and
-// RIGEXEC_BAKED_GROUP_VERTS at 2 its chain is range-pipelined in 4 groups,
+// and linear blending part. With RIGEXEC_BAKED_GROUP_VERTS at 2 its chain is range-pipelined in 4 groups,
 // and the classicLinear skin is a Range revision resting on its method.
 static const char *kRangeSkinFixture = R"USDA(#usda 1.0
 (
@@ -971,13 +984,14 @@ struct _ScopedEnv {
 static bool
 _SamePublished(const RigExecRigPose &a, const RigExecRigPose &b)
 {
-    if (a.valid != b.valid || a.movedProperties != b.movedProperties ||
+    if (a.valid != b.valid ||
+        ReadFrame(a).movedProperties != ReadFrame(b).movedProperties ||
         a.diagnostics != b.diagnostics ||
-        a.weightFields.size() != b.weightFields.size()) {
+        ReadFrame(a).weightFields.size() != ReadFrame(b).weightFields.size()) {
         return false;
     }
-    auto at = b.weightFields.begin();
-    for (const auto &[path, field] : a.weightFields) {
+    auto at = ReadFrame(b).weightFields.begin();
+    for (const auto &[path, field] : ReadFrame(a).weightFields) {
         if (path != at->first || field.target != at->second.target ||
             field.weights != at->second.weights) {
             return false;
@@ -1009,7 +1023,6 @@ _SkinMethod(const char *method)
 static void
 TestRoleFlipsRebuildOnce()
 {
-    const _ScopedEnv chunkVerts("RIGEXEC_BAKED_CHUNK_VERTS", "2");
     const _ScopedEnv groupVerts("RIGEXEC_BAKED_GROUP_VERTS", "2");
     const SdfPath rig("/Asset/Rig");
     const SdfPath mover("/Asset/Rig/Movers/Skin");
@@ -1021,8 +1034,9 @@ TestRoleFlipsRebuildOnce()
     }
     std::vector<std::string> errors;
     const auto points = [&target](const RigExecRigPose &pose) {
-        const auto found = pose.movedProperties.find(target);
-        return found == pose.movedProperties.end() ? VtValue() : found->second;
+        const auto found = ReadFrame(pose).movedProperties.find(target);
+        return found == ReadFrame(pose).movedProperties.end() ? VtValue()
+                                                              : found->second;
     };
 
     // The references: authored, and built with the override standing,
@@ -1060,8 +1074,7 @@ TestRoleFlipsRebuildOnce()
                 }
             }
         }
-        CHECK(skin && skin->role == RigExecBakedRevisionRole::Range &&
-              !skin->pins.empty());
+        CHECK(skin && !skin->pins.empty());
         CHECK(bounds == 5);
     }
     const size_t builds = evaluator.GetBakedProgramBuildCount();
@@ -1150,7 +1163,6 @@ _RunFrozenJob(const RigExecRigEvaluator &evaluator,
 static void
 TestAFrozenJobThatFlipsARoleDeclines()
 {
-    const _ScopedEnv chunkVerts("RIGEXEC_BAKED_CHUNK_VERTS", "2");
     const _ScopedEnv groupVerts("RIGEXEC_BAKED_GROUP_VERTS", "2");
     const SdfPath rig("/Asset/Rig");
     const UsdStageRefPtr stage = _RangeSkinStage();
@@ -1193,8 +1205,142 @@ TestAFrozenJobThatFlipsARoleDeclines()
     CHECK(evaluator.GetBakedProgramBuildCount() == builds);
     evaluator.SetInteractiveOverrides(flipped);
     const RigExecRigPose live = evaluator.Evaluate(UsdTimeCode(2.0));
-    CHECK(live.valid && live.movedProperties != liveSame.movedProperties);
+    CHECK(live.valid && ReadFrame(live).movedProperties !=
+                            ReadFrame(liveSame).movedProperties);
     CHECK(evaluator.GetBakedProgramBuildCount() == builds + 1);
+}
+
+static const char *kHarmonicsFixture = R"USDA(#usda 1.0
+(
+    startTimeCode = 1
+    endTimeCode = 8
+)
+
+def Scope "Asset"
+{
+    def RigExecRoot "Rig"
+    {
+        def RigExecControl "Pad"
+        {
+            double avars:tx.timeSamples = { 1: 0, 3: 4, 8: 4 }
+
+            def RigExecControl "Tip"
+            {
+                matrix4d rest:space = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 2, 0, 1) )
+            }
+        }
+
+        def RigExecHarmonicsConstraint "Jiggle" (
+            prepend apiSchemas = ["RigExecMoverAPI"]
+        )
+        {
+            rel rigExec:moves = </Asset/Rig/Pad/Tip>
+            uniform double rigExec:waves = 2
+            uniform double rigExec:waveLength = 3
+            double inputs:amplitude = 1
+            double inputs:decay = 3
+        }
+    }
+}
+)USDA";
+
+static bool
+_HasLine(const RigExecRigPose &pose, const char *text)
+{
+    return std::any_of(pose.diagnostics.begin(), pose.diagnostics.end(),
+                       [text](const std::string &line) {
+                           return line.find(text) != std::string::npos;
+                       });
+}
+
+static void
+_PrintDiagnostics(const char *label, const RigExecRigPose &pose)
+{
+    std::printf("%s: valid=%d\n", label, int(pose.valid));
+    for (const std::string &line : pose.diagnostics)
+        std::printf("  %s\n", line.c_str());
+}
+
+static void
+TestAFailedCompileServesNothingAndRecovers()
+{
+    const SdfPath rig("/Asset/Rig");
+    const UsdTimeCode time(1.0);
+    const UsdStageRefPtr stage = _RangeSkinStage();
+    if (!stage) {
+        return;
+    }
+    RigExecRigEvaluator evaluator(stage, rig);
+    std::vector<std::string> errors;
+    CHECK(evaluator.Compile(&errors));
+    const RigExecRigPose good = evaluator.Evaluate(time);
+    CHECK(good.valid && !good.movedProperties.empty());
+    const auto recovered = [&](const char *label) {
+        const RigExecRigPose pose = evaluator.Evaluate(time);
+        _PrintDiagnostics(label, pose);
+        CHECK(pose.valid && pose.movedProperties == good.movedProperties);
+        CHECK(evaluator.GetBakedProgram() != nullptr);
+    };
+    const auto refused = [&](const char *label, const char *reason) {
+        for (const UsdTimeCode at : {time, UsdTimeCode(2.0)}) {
+            const RigExecRigPose pose = evaluator.Evaluate(at);
+            _PrintDiagnostics(label, pose);
+            CHECK(!pose.valid && pose.movedProperties.empty());
+            CHECK(_HasLine(pose, reason));
+            CHECK(evaluator.GetBakedProgram() == nullptr);
+        }
+    };
+
+    UsdPrim mesh = stage->GetPrimAtPath(SdfPath("/Asset/Geom/Skin"));
+    mesh.SetTypeName(TfToken("Points"));
+    mesh.CreateAttribute(TfToken("normals"), SdfValueTypeNames->Normal3fArray)
+        .Set(VtVec3fArray(8, GfVec3f(0, 0, 1)));
+    refused("normals on points", "authored normals on non-mesh points target");
+    mesh.RemoveProperty(TfToken("normals"));
+    mesh.SetTypeName(TfToken("Mesh"));
+    recovered("normals removed");
+
+    for (const char *path :
+         {"/Asset/Rig/A", "/Asset/Rig/B", "/Asset/Rig/Movers"})
+        stage->GetPrimAtPath(SdfPath(path)).SetActive(false);
+    refused("no outputs", "Rig publishes no outputs");
+    errors.clear();
+    CHECK(!evaluator.Compile(&errors));
+    refused("no outputs after Compile", "Rig publishes no outputs");
+    for (const char *path :
+         {"/Asset/Rig/A", "/Asset/Rig/B", "/Asset/Rig/Movers"})
+        stage->GetPrimAtPath(SdfPath(path)).SetActive(true);
+    recovered("outputs restored");
+
+    const UsdStageRefPtr harmonics = UsdStage::CreateInMemory();
+    CHECK(harmonics->GetRootLayer()->ImportFromString(kHarmonicsFixture));
+    RigExecRigEvaluator ringing(harmonics, rig);
+    errors.clear();
+    CHECK(ringing.Compile(&errors));
+    for (const auto &error : errors)
+        std::printf("harmonics compile: %s\n", error.c_str());
+    std::vector<RigExecRigPose> before;
+    for (double frame = 1; frame <= 5; ++frame)
+        before.push_back(ringing.Evaluate(UsdTimeCode(frame)));
+    CHECK(before.back().valid);
+    _PrintDiagnostics("harmonics", before.back());
+    const UsdAttribute waves = harmonics->GetAttributeAtPath(
+        SdfPath("/Asset/Rig/Jiggle.rigExec:waves"));
+    CHECK(waves.Set(0.0));
+    for (double frame = 1; frame <= 2; ++frame) {
+        const RigExecRigPose pose = ringing.Evaluate(UsdTimeCode(frame));
+        _PrintDiagnostics("harmonics refused", pose);
+        CHECK(!pose.valid && pose.movedProperties.empty());
+        CHECK(_HasLine(pose, "harmonics constraint window is invalid"));
+    }
+    CHECK(waves.Set(2.0));
+    for (double frame = 1; frame <= 5; ++frame) {
+        const RigExecRigPose pose = ringing.Evaluate(UsdTimeCode(frame));
+        if (frame == 5)
+            _PrintDiagnostics("harmonics repaired", pose);
+        CHECK(pose.valid && pose.movedProperties ==
+                                before[size_t(frame - 1)].movedProperties);
+    }
 }
 
 int
@@ -1211,6 +1357,7 @@ main()
     TestReleasedDragsFollowTheReauthoredSpline();
     TestRoleFlipsRebuildOnce();
     TestAFrozenJobThatFlipsARoleDeclines();
+    TestAFailedCompileServesNothingAndRecovers();
     std::printf("testRigExecInteractive: %d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

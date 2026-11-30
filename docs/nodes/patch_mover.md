@@ -41,16 +41,17 @@ presses against it instead of passing through. Additive shapes alone cannot
 promise that: jawOpen plus mouthClose must close the lips, so mouthClose
 alone moves them past each other.
 
-Evaluates a UsdGeomNurbsPatch at normalized UV parameters read from
-a point-based UV input prim and writes an exact native UsdGeomPointBased
+Evaluates a UsdGeomNurbsPatch at normalized UV parameters read from a
+point-based UV input prim and writes an exact native UsdGeomPointBased
 points property. rigExec:patch, rigExec:uvPoints and rigExec:uvShapes
 honor rigExecReadPhase metadata, so controllers can deform the patch or
-drive the UV input points through earlier movers. Weighted UV shapes mix into the UV
-points before the patch is evaluated, so avars such as smile, frown or
-mouthOpen can slide the attachment across the surface together. Contact
-pairs then keep paired points from crossing in v, so two curves on one
-patch -- upper and lower lips, upper and lower lids -- press together
-rather than pass through each other under any mix of shapes.
+drive the UV input points through earlier movers. Weighted UV shapes mix
+into the UV points before the patch is evaluated, so avars such as
+smile, frown or mouthOpen can slide the attachment across the surface
+together. Contact pairs then keep paired points from crossing in v, so
+two curves on one patch -- upper and lower lips, upper and lower lids --
+press together rather than pass through each other under any mix of
+shapes.
 
 ## How it works
 
@@ -89,61 +90,58 @@ positions over the incoming point revision.
 
 ### Node parameters
 
+#### `inputs:uvWeights`
+
+*Type:* `float[]`. *Default:* `[]`.
+
+One weight per rigExec:uvShapes target, by index. Connect it to one
+float or double source per shape, in shape order -- a control's avars,
+typically -- and connection k is the weight of shape k. With no
+connection the authored array is the weights; an empty array leaves
+every shape at zero.
+
 #### `rigExec:patch`
 
 *Relationship.*
 
 Native UsdGeomNurbsPatch prim supplying the NURBS surface.
 
-#### `rigExec:uvPoints`
-
-*Relationship.*
-
-Native UsdGeomPointBased prim or points property whose XY
-coordinates supply normalized (u, v) parameters on the patch: the
-neutral the UV shapes are measured from. It holds one point per
-target point, or a single point every target point shares. A
-parameter is clamped to [0, 1] on an open patch axis and wrapped on
-a closed or periodic one.
-
-#### `rigExec:uvShapes`
-
-*Relationship.*
-
-Ordered UV shapes: native UsdGeomPointBased prims or points
-properties, each with as many points as rigExec:uvPoints. Shapes add
-to the neutral, uv = neutral + sum_k w_k (shape_k - neutral), with
-w_k the k-th entry of inputs:uvWeights.
-
-#### `inputs:uvWeights`
-
-*Type:* `float[]`. *Default:* `[]`.
-
-One weight per rigExec:uvShapes target, by index. Connect it
-to one float or double source per shape, in shape order -- a
-control's avars, typically -- and connection k is the weight of
-shape k. With no connection the authored array is the weights; an
-empty array leaves every shape at zero.
-
 #### `rigExec:uvContactLower`
 
 *Type:* `uniform int[]`. *Default:* `[]`.
 
 UV point indices that never stand above their partners in
-rigExec:uvContactUpper, by index, after the UV shapes mix. A pair
-that would cross meets at the midpoint of its two v values; u is
-left alone. Pair one column of a lower curve with the same column
-of an upper curve, sharing u in the neutral and in every shape, and
-the two curves touch but never cross. Each point belongs to at most
-one pair.
+rigExec:uvContactUpper, by index, after the UV shapes mix. A pair that
+would cross meets at the midpoint of its two v values; u is left alone.
+Pair one column of a lower curve with the same column of an upper curve,
+sharing u in the neutral and in every shape, and the two curves touch
+but never cross. Each point belongs to at most one pair.
 
 #### `rigExec:uvContactUpper`
 
 *Type:* `uniform int[]`. *Default:* `[]`.
 
-The partner of each rigExec:uvContactLower index: the UV
-point that point never rises above. As long as
-rigExec:uvContactLower.
+The partner of each rigExec:uvContactLower index: the UV point that
+point never rises above. As long as rigExec:uvContactLower.
+
+#### `rigExec:uvPoints`
+
+*Relationship.*
+
+Native UsdGeomPointBased prim or points property whose XY coordinates
+supply normalized (u, v) parameters on the patch: the neutral the UV
+shapes are measured from. It holds one point per target point, or a
+single point every target point shares. A parameter is clamped to [0, 1]
+on an open patch axis and wrapped on a closed or periodic one.
+
+#### `rigExec:uvShapes`
+
+*Relationship.*
+
+Ordered UV shapes: native UsdGeomPointBased prims or points properties,
+each with as many points as rigExec:uvPoints. Shapes add to the neutral,
+uv = neutral + sum_k w_k (shape_k - neutral), with w_k the k-th entry of
+inputs:uvWeights.
 
 ## Example
 
