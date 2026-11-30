@@ -76,6 +76,11 @@ bool RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
                            RigExecCyclePolicy cyclePolicy,
                            const RigExecOpExclusionProof *retainedExclusions,
                            RigExecCompiledGraph *graph, std::string *error);
+bool RigExecCompileOpGraph(std::vector<RigExecOpDescriptor> &&descriptors,
+                           const std::vector<RigExecValueId> &leaves,
+                           RigExecCyclePolicy cyclePolicy,
+                           const RigExecOpExclusionProof *retainedExclusions,
+                           RigExecCompiledGraph *graph, std::string *error);
 
 /// Coarsen only linear chains whose intermediate values have no outside
 /// readers and whose later members have no extra predecessors. Readiness at
