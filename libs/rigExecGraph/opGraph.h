@@ -61,9 +61,12 @@ struct RigExecOpExclusionProof {
     std::vector<std::vector<std::string>> cycles, cycleMembers;
 };
 
-/// One producer-based compiler and canonical Kahn order for every domain.
-/// SetAside omits only cycle members; consumers retain explicit fallback reads.
 bool RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
+                           const std::vector<RigExecValueId> &leaves,
+                           RigExecCyclePolicy cyclePolicy,
+                           RigExecCompiledGraph *graph,
+                           std::string *error = nullptr);
+bool RigExecCompileOpGraph(std::vector<RigExecOpDescriptor> &&descriptors,
                            const std::vector<RigExecValueId> &leaves,
                            RigExecCyclePolicy cyclePolicy,
                            RigExecCompiledGraph *graph,

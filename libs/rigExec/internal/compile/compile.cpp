@@ -263,11 +263,6 @@ CycleText(const CompileState &s, const RigExecCompiledGraph &graph)
     return text;
 }
 
-/// Orders the nodes with the dependency compiler every evaluator shares:
-/// data edges come from the slots each node reads and writes, the host's
-/// order pairs are predecessor edges, and host-written slots are leaves.
-/// Each node's level is one after its deepest predecessor's. Fails on a
-/// cycle.
 bool
 OrderNodes(CompileState &s)
 {
@@ -281,7 +276,7 @@ OrderNodes(CompileState &s)
     const std::vector<RigExecValueId> leaves(program.inputSlots.begin(),
                                              program.inputSlots.end());
     std::string why;
-    if (!RigExecCompileOpGraph(descriptors, leaves,
+    if (!RigExecCompileOpGraph(std::move(descriptors), leaves,
                                RigExecCyclePolicy::SetAside, &program.graph,
                                &why))
         return Fail(s.error, why);

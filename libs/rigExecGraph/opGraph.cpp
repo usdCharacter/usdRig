@@ -6,6 +6,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <queue>
 #include <set>
 #include <sstream>
@@ -116,24 +117,14 @@ Loop(const std::vector<uint32_t> &component,
     }
     return {};
 }
-} // namespace
 
 bool
-RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
-                      const std::vector<RigExecValueId> &leaves,
-                      RigExecCyclePolicy policy, RigExecCompiledGraph *out,
-                      std::string *error)
-{
-    return RigExecCompileOpGraph(descriptors, leaves, policy, nullptr, out,
-                                 error);
-}
-
-bool
-RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
-                      const std::vector<RigExecValueId> &leaves,
-                      RigExecCyclePolicy policy,
-                      const RigExecOpExclusionProof *retainedExclusions,
-                      RigExecCompiledGraph *out, std::string *error)
+CompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
+               std::vector<RigExecOpDescriptor> *owned,
+               const std::vector<RigExecValueId> &leaves,
+               RigExecCyclePolicy policy,
+               const RigExecOpExclusionProof *retainedExclusions,
+               RigExecCompiledGraph *out, std::string *error)
 {
     const auto fail = [&](const std::string &message) {
         if (error)
@@ -145,37 +136,83 @@ RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
     if (descriptors.size() > UINT32_MAX)
         return fail("too many operations");
     const size_t count = descriptors.size();
-    std::set<RigExecValueId> leafSet(leaves.begin(), leaves.end());
-    std::map<RigExecValueId, uint32_t> producers;
-    std::set<std::string> keys;
+    std::vector<uint32_t> byKey(count);
+    std::iota(byKey.begin(), byKey.end(), 0u);
+    bool keyOrder = true;
+    for (uint32_t i = 1; i < count && keyOrder; ++i)
+        keyOrder = descriptors[i - 1].key < descriptors[i].key;
+    if (!keyOrder)
+        std::stable_sort(byKey.begin(), byKey.end(),
+                         [&](uint32_t a, uint32_t b) {
+                             return descriptors[a].key < descriptors[b].key;
+                         });
+    std::vector<char> repeatedKey(count, 0);
+    for (size_t k = 1; k < count; ++k)
+        if (descriptors[byKey[k]].key == descriptors[byKey[k - 1]].key)
+            repeatedKey[byKey[k]] = 1;
+    const auto hasKey = [&](const std::string &key) {
+        const auto at = std::lower_bound(byKey.begin(), byKey.end(), key,
+                                         [&](uint32_t a, const std::string &b) {
+                                             return descriptors[a].key < b;
+                                         });
+        return at != byKey.end() && descriptors[*at].key == key;
+    };
+    std::vector<RigExecValueId> leafSet(leaves.begin(), leaves.end());
+    std::sort(leafSet.begin(), leafSet.end());
+    leafSet.erase(std::unique(leafSet.begin(), leafSet.end()), leafSet.end());
+    const auto isLeaf = [&](RigExecValueId value) {
+        return std::binary_search(leafSet.begin(), leafSet.end(), value);
+    };
+    std::vector<std::pair<RigExecValueId, uint32_t>> producers;
+    for (uint32_t i = 0; i < count; ++i)
+        for (RigExecValueId value : descriptors[i].writes)
+            producers.emplace_back(value, i);
+    std::sort(producers.begin(), producers.end());
+    producers.erase(std::unique(producers.begin(), producers.end(),
+                                [](const auto &a, const auto &b) {
+                                    return a.first == b.first;
+                                }),
+                    producers.end());
+    const auto producerOf = [&](RigExecValueId value) {
+        const auto at =
+            std::lower_bound(producers.begin(), producers.end(), value,
+                             [](const auto &entry, RigExecValueId v) {
+                                 return entry.first < v;
+                             });
+        return at != producers.end() && at->first == value
+                   ? at->second
+                   : uint32_t(UINT32_MAX);
+    };
     for (uint32_t i = 0; i < count; ++i) {
-        if (descriptors[i].key.empty() ||
-            !keys.insert(descriptors[i].key).second)
+        if (descriptors[i].key.empty() || repeatedKey[i])
             return fail("empty or duplicate operation key: " +
                         descriptors[i].key);
         for (RigExecValueId value : descriptors[i].writes) {
-            auto added = producers.emplace(value, i);
-            if (!added.second && added.first->second != i)
+            const uint32_t first = producerOf(value);
+            if (first != i)
                 return fail("multiple producers for value " +
                             std::to_string(value) + ": " +
-                            descriptors[added.first->second].key + " and " +
+                            descriptors[first].key + " and " +
                             descriptors[i].key);
-            if (leafSet.count(value))
+            if (isLeaf(value))
                 return fail("operation writes a sampled leaf: " +
                             descriptors[i].key);
         }
     }
     std::vector<std::vector<uint32_t>> preds(count), succs(count);
     for (uint32_t i = 0; i < count; ++i) {
-        preds[i] = descriptors[i].predecessors;
+        preds[i].reserve(descriptors[i].predecessors.size() +
+                         descriptors[i].reads.size());
+        preds[i].assign(descriptors[i].predecessors.begin(),
+                        descriptors[i].predecessors.end());
         for (uint32_t predecessor : preds[i])
             if (predecessor >= count)
                 return fail("predecessor out of range: " + descriptors[i].key);
         for (RigExecValueId value : descriptors[i].reads) {
-            const auto producer = producers.find(value);
-            if (producer != producers.end())
-                preds[i].push_back(producer->second);
-            else if (!leafSet.count(value))
+            const uint32_t producer = producerOf(value);
+            if (producer != UINT32_MAX)
+                preds[i].push_back(producer);
+            else if (!isLeaf(value))
                 return fail("read has no producer or sampled leaf: " +
                             descriptors[i].key);
         }
@@ -187,8 +224,6 @@ RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
         Unique(&successors);
     RigExecCompiledGraph graph;
     std::vector<char> excluded(count, 0);
-    // Keep the reporting pair together when ordering SCCs. The same component
-    // result remains the sole authority for exclusions and full membership.
     using CycleReport =
         std::pair<std::vector<std::string>, std::vector<std::string>>;
     std::vector<CycleReport> reports;
@@ -237,7 +272,7 @@ RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
                 return fail("duplicate, overlapping or unproved removed "
                             "exclusion key: " +
                             key);
-            if (keys.count(key))
+            if (hasKey(key))
                 return fail("removed exclusion still has a descriptor: " + key);
         }
         for (const auto &key : members)
@@ -245,8 +280,6 @@ RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
                 return fail("retained SCC member has no exclusion mapping: " +
                             key);
     }
-    // Existing SCC discovery sees only the remaining active subgraph. Retained
-    // bodies stay unavailable; no artificial edges resurrect a former cycle.
     if (retainedExclusions && !retainedExclusions->keys.empty())
         for (uint32_t i = 0; i < count; ++i) {
             if (excluded[i]) {
@@ -292,8 +325,11 @@ RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
         }
         return fail(message);
     }
+    std::vector<uint32_t> rank(count);
+    for (uint32_t i = 0; i < count; ++i)
+        rank[byKey[i]] = i;
     const auto after = [&](uint32_t a, uint32_t b) {
-        return descriptors[a].key > descriptors[b].key;
+        return rank[a] > rank[b];
     };
     std::priority_queue<uint32_t, std::vector<uint32_t>, decltype(after)> ready(
         after);
@@ -322,7 +358,10 @@ RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
     for (uint32_t i = 0; i < order.size(); ++i) {
         const uint32_t old = order[i];
         auto &op = graph.ops[i];
-        op.descriptor = descriptors[old];
+        if (owned)
+            op.descriptor = std::move((*owned)[old]);
+        else
+            op.descriptor = descriptors[old];
         op.descriptor.predecessors.clear();
         op.originalIndex = old;
         for (uint32_t predecessor : preds[old])
@@ -349,6 +388,39 @@ RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
         return false;
     *out = std::move(graph);
     return true;
+}
+
+} // namespace
+
+bool
+RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
+                      const std::vector<RigExecValueId> &leaves,
+                      RigExecCyclePolicy policy, RigExecCompiledGraph *out,
+                      std::string *error)
+{
+    return CompileOpGraph(descriptors, nullptr, leaves, policy, nullptr, out,
+                          error);
+}
+
+bool
+RigExecCompileOpGraph(std::vector<RigExecOpDescriptor> &&descriptors,
+                      const std::vector<RigExecValueId> &leaves,
+                      RigExecCyclePolicy policy, RigExecCompiledGraph *out,
+                      std::string *error)
+{
+    return CompileOpGraph(descriptors, &descriptors, leaves, policy, nullptr,
+                          out, error);
+}
+
+bool
+RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
+                      const std::vector<RigExecValueId> &leaves,
+                      RigExecCyclePolicy policy,
+                      const RigExecOpExclusionProof *retainedExclusions,
+                      RigExecCompiledGraph *out, std::string *error)
+{
+    return CompileOpGraph(descriptors, nullptr, leaves, policy,
+                          retainedExclusions, out, error);
 }
 
 bool
