@@ -96,14 +96,14 @@ starting its workflow, and keep this list current when adding or changing skills
   evaluator's GPU deform and cloth runner (`gpuRunner.h`; nothing is
   registered in a build without `RIGEXEC_WITH_VULKAN`), and holds the Storm
   ExtComputation kernel built from the shared deform body. It links
-  `rigExec` and `rigExecGpuDevice` privately and no OpenGL or `garch`;
+  `rigExec` and `rigExecGpuDevice` privately;
   imaging and the Python module link it privately. Its tests run the CPU
   path alone when no GPU device is available.
 - `libs/rigExecGpuDevice`: the USD-free `RigExecGpuDevice` backends and
   kernels: the Vulkan device (`RIGEXEC_WITH_VULKAN`, loader loaded at run
   time), the GLSL under `shaders/` compiled to SPIR-V by `glslc` at build
   time, and `RigExecGpuDeviceRunner`, the worker thread that owns a device.
-  A static library that links no OpenUSD library, OpenGL or `garch`.
+  A static library that links no OpenUSD library.
 - `libs/rigExecSampler`: copies stage values into host inputs
   (`rigExec/api/hostInputs.h`, the USD-free push interface the runtime
   reader and the native adapter `rigEvaluatorHostInputs.h` implement).

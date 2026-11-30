@@ -569,8 +569,8 @@ jobs:
           tar -C usd-install -xf usd-install.tar
           tar -C build -xf usdrig-build.tar
 
-      # Imaging and GPU test binaries link OpenGL at load time through
-      # garch, so this fresh runner needs the same GL/X11 closure the
+      # Imaging test binaries link OpenGL at load time through Storm
+      # (garch), so this fresh runner needs the same GL/X11 closure the
       # build jobs installed.
       - name: Install test runtime dependencies
         run: |

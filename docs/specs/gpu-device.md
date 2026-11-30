@@ -21,7 +21,7 @@ to the runner's worker thread at a publication boundary and wait for the
 result. A point chain is translated into one per-vertex program
 ([gpuDeformProgram.h](../../libs/rigExecMath/gpuDeformProgram.h)) whose
 float CPU mirror judges the device. Points travel as interleaved x, y, z
-floats. No RigExec library links OpenGL or `garch`.
+floats.
 
 `RIGEXEC_GPU_DEFORM` (`readback`, or `shader` for a consumer that draws
 the program) is opt-in and changes no chain's build: every chain compiles
@@ -103,7 +103,7 @@ no OpenUSD library, so CI without a GPU runs the whole path.
 ## The Vulkan device
 
 `RigExecCreateVulkanGpuDevice` lives in `rigExecGpuDevice`, a static
-library that links no OpenUSD library, OpenGL or `garch`. It loads the
+library that links no OpenUSD library. It loads the
 Vulkan loader at run time (`vulkan-1.dll`, `libvulkan.so.1`), so a
 machine without one gets a null device and the reason, never a load
 failure. It picks a discrete GPU first, then an integrated, virtual or CPU
@@ -161,7 +161,6 @@ their CPU code bit for bit:
 | Deform program: MatrixRadial, SkinDualQuat | float judge | tolerance (sin, cos, sqrt, divide are not correctly rounded) |
 | XPBD solve | `RigExecSolveCloth` | float rounding (divide, sqrt, pow) |
 
-The removed OpenGL executor was never bit-identical to the judge either.
 The float judge itself agrees with the CPU op chain to a tolerance, not to
 the bit, because the op kernels compute some steps in double.
 `testRigExecGpuVulkan` checks the table above on a real device, and the
