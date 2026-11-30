@@ -181,10 +181,6 @@ public:
     /// RigExecCompileOptions::hostBatches: with hostOrder, a batch holds
     /// the Pure nodes of one op at one level that do not run in ranges.
     bool hostBatches = false;
-    /// The nodes as the shared dependency compiler ordered them, one op
-    /// per node keyed by node id, reading and writing slot ids. Its
-    /// readers map each slot to the nodes that read it.
-    RigExecCompiledGraph graph;
     std::vector<RigExecProgramSlot> slots;
     std::vector<RigExecProgramNode> nodes;
     /// Slot per node port, nodes in batch order; kRigExecInvalidIndex for

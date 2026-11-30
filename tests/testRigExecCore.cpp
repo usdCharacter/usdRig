@@ -1187,6 +1187,24 @@ TestCompileErrors()
                               "node 1 (fake:Offset) -> node 0 (fake:Offset)"));
     }
     {
+        RigExecRigDescBuilder builder;
+        const RigExecNodeId a = builder.AddOp(fakeOps::Offset());
+        const RigExecNodeId b = builder.AddOp(fakeOps::Offset());
+        builder.BindInput(a, fakeOps::OffsetIn());
+        builder.BindInput(b, fakeOps::OffsetIn());
+        builder.Order(a, b);
+        builder.Order(b, a);
+        const auto desc = builder.Build(&error);
+        CHECK(desc);
+        RigExecCompileOptions supplied;
+        supplied.hostOrder = true;
+        supplied.hostCompiledOrder = true;
+        error.clear();
+        CHECK(desc && !RigExecCompile(*desc, supplied, &error));
+        CHECK(Contains(error, "order cycle: node 0 (fake:Offset) -> "
+                              "node 1 (fake:Offset) -> node 0 (fake:Offset)"));
+    }
+    {
         // A data edge one way and an order pair the other.
         RigExecRigDescBuilder builder;
         const RigExecNodeId a = builder.AddOp(fakeOps::Offset());
@@ -2044,27 +2062,19 @@ TestCanonicalOrder()
     RigExecCompiledGraph expected;
     CHECK(RigExecCompileOpGraph(descriptors, {1000, 1001, 1002, 1003},
                                 RigExecCyclePolicy::Reject, &expected, &error));
-    const RigExecCompiledGraph &graph = program->graph;
-    CHECK(graph.canonicalIndex == expected.canonicalIndex);
-    CHECK(graph.ops.size() == expected.ops.size());
-    for (size_t c = 0; c < graph.ops.size() && c < expected.ops.size(); ++c) {
-        CHECK(graph.ops[c].originalIndex == expected.ops[c].originalIndex);
-        CHECK(graph.ops[c].predecessors == expected.ops[c].predecessors);
-    }
+    const RigExecCompiledGraph &graph = expected;
+    CHECK(graph.ops.size() == 8);
 
-    // The source's output slot is read by the ring, left and right.
     const RigExecProgramNode &from = program->nodes[source];
     const uint32_t slot =
         program->portSlots[from.firstPort + fakeOps::OffsetOut().Index()];
-    std::vector<uint32_t> readers = {uint32_t(graph.canonicalIndex[ring]),
-                                     uint32_t(graph.canonicalIndex[left]),
-                                     uint32_t(graph.canonicalIndex[right])};
+    std::vector<uint32_t> readers = {ring, left, right};
     std::sort(readers.begin(), readers.end());
-    const auto found = graph.readers.find(slot);
-    CHECK(found != graph.readers.end() && found->second == readers);
+    CHECK((std::vector<uint32_t>(
+               program->readers.begin() + program->readerStart[slot],
+               program->readers.begin() + program->readerStart[slot + 1]) ==
+           readers));
 
-    // Levels are longest paths; within a level and op, batch order is
-    // canonical order.
     std::vector<uint32_t> level(8, 0);
     for (const RigExecCompiledOp &op : graph.ops)
         for (const uint32_t p : op.predecessors)
@@ -3801,6 +3811,12 @@ TestHostSchedule()
     auto reversed = backwards.Build(&error);
     CHECK(!RigExecCompile(*reversed, options, &error));
     CHECK(Contains(error, "which was added after it"));
+    RigExecCompileOptions supplied = options;
+    supplied.hostCompiledOrder = true;
+    error.clear();
+    CHECK(!RigExecCompile(*reversed, supplied, &error));
+    CHECK(Contains(error, "node 0 (test:RBlur) depends on node 1 (test:RBlur), "
+                          "which was added after it"));
     blurCuts = 0;
 }
 

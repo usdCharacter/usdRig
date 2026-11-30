@@ -2317,6 +2317,8 @@ set_tests_properties(testRigExecOpSteps_serial PROPERTIES
     FIXTURES_SETUP rigExecOpStepsFile)
 rigexec_add_test(NAME testRigExecOpStepsKeys
     COMMAND testRigExecOpSteps --keys "${CMAKE_CURRENT_SOURCE_DIR}")
+rigexec_add_test(NAME testRigExecOpStepsOrder
+    COMMAND testRigExecOpSteps --order "${CMAKE_CURRENT_SOURCE_DIR}")
 rigexec_add_test(NAME testRigExecOpStepsScalar COMMAND testRigExecOpSteps)
 set_tests_properties(testRigExecOpStepsScalar PROPERTIES
     ENVIRONMENT "RIGEXEC_BAKED_SCHEDULE=parallel;RIGEXEC_ENABLE_SIMD=0")
