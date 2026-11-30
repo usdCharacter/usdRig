@@ -33,7 +33,6 @@ struct RigExecPublishedPool {
     uint32_t current = 0;
     size_t reserved = 0;
     bool invalid = false;
-    bool written = false;
     std::vector<std::unique_ptr<RigExecPublishedArena>> arenas;
 };
 
@@ -55,6 +54,7 @@ struct RigExecFrameBlock {
 
 struct RigExecPublishedSet {
     std::vector<RigExecPublishedPool> pools;
+    std::vector<uint8_t> written, crowded;
     std::vector<std::unique_ptr<RigExecFrameBlock>> blocks;
 
     RigExecPublishedSet() = default;

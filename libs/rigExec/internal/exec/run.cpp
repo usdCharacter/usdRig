@@ -87,6 +87,8 @@ RigExecPublishedSet::Add(RigExecPublishedPool &pool)
     if (t.reserve && pool.reserved)
         t.reserve(arena->storage.Data(), pool.reserved);
     pool.arenas.push_back(std::move(arena));
+    if (pool.arenas.size() > 2)
+        crowded[size_t(&pool - pools.data())] = 1;
     return *pool.arenas.back();
 }
 
@@ -222,6 +224,8 @@ RigExecRun::Bind(const RigExecProgram &p, const RigExecInputChannel &input,
     }
     published = std::make_shared<RigExecPublishedSet>();
     published->pools.resize(p.publishedSlots.size());
+    published->written.assign(p.publishedSlots.size(), 0);
+    published->crowded.assign(p.publishedSlots.size(), 0);
     for (size_t i = 0; i < p.publishedSlots.size(); ++i) {
         RigExecPublishedPool &pool = published->pools[i];
         pool.slot = p.publishedSlots[i];
@@ -575,10 +579,12 @@ RigExecRun::PublishHostFrame(bool ok, const std::string &why)
 {
     if (ok)
         ++generation;
-    for (RigExecPublishedPool &pool : published->pools) {
-        if (!pool.written)
+    std::vector<uint8_t> &written = published->written;
+    for (size_t i = 0; i < written.size(); ++i) {
+        if (!written[i])
             continue;
-        pool.written = false;
+        written[i] = 0;
+        RigExecPublishedPool &pool = published->pools[i];
         pool.invalid = !ok;
         if (ok)
             pool.arenas[pool.current]->generation = generation;
@@ -592,7 +598,11 @@ void
 RigExecRun::TrimPublished()
 {
     published->TrimBlocks();
-    for (RigExecPublishedPool &pool : published->pools) {
+    std::vector<uint8_t> &crowded = published->crowded;
+    for (size_t p = 0; p < crowded.size(); ++p) {
+        if (!crowded[p])
+            continue;
+        RigExecPublishedPool &pool = published->pools[p];
         const RigExecTypeDesc &t = TypeOf(pool.type);
         bool spare = false;
         for (uint32_t i = 0; i < pool.arenas.size();) {
@@ -610,6 +620,7 @@ RigExecRun::TrimPublished()
             if (pool.current > i)
                 --pool.current;
         }
+        crowded[p] = pool.arenas.size() > 2 ? 1 : 0;
     }
 }
 
@@ -1532,7 +1543,7 @@ RigExecRun::_HostStep(uint32_t node, std::string *error)
             RigExecPublishedPool &pool =
                 published->pools[p.slots[slot].arenaIndex];
             _PreparePool(pool, p.positionChain[at] != kRigExecInvalidIndex);
-            pool.written = true;
+            published->written[p.slots[slot].arenaIndex] = 1;
         }
     }
     return true;
