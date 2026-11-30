@@ -1167,6 +1167,14 @@ struct OpStepLayout {
     std::vector<uint8_t> grouped;
     std::vector<uint32_t> batchOf, batchSlot, batchSizes;
     std::vector<std::vector<uint32_t>> lookupsOf, hostOutputsOf;
+    std::vector<uint32_t> echoStart, echoes;
+    struct OutputValue {
+        uint32_t value = kRigExecInvalidIndex;
+        uint32_t size = 0;
+        bool trivial = false;
+    };
+    std::vector<uint32_t> outputValueStart;
+    std::vector<OutputValue> outputValues;
     /// Per range chain: the hostInputs entries its members read group by
     /// group.
     std::vector<std::vector<uint32_t>> groupedOf;
@@ -1582,6 +1590,31 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
                            std::to_string(output.target) +
                            ", which no host stores");
         layout->hostOutputsOf[output.node].push_back(o);
+    }
+    layout->echoStart.assign(1, 0);
+    layout->echoes.clear();
+    for (const OpHostInput &input : layout->hostInputs) {
+        for (const uint32_t o : layout->hostOutputsOf[input.node])
+            if (layout->hostOutputs[o].port == input.port)
+                layout->echoes.push_back(o);
+        layout->echoStart.push_back(uint32_t(layout->echoes.size()));
+    }
+    layout->outputValueStart.assign(1, 0);
+    layout->outputValues.clear();
+    for (const RigExecNodeDesc &d : layout->nodes) {
+        for (size_t p = 0; p < d.values.size(); ++p) {
+            if (!(d.op->ports[p].flags & kRigExecPortOutput) ||
+                d.values[p] == kRigExecInvalidIndex)
+                continue;
+            const RigExecTypeDesc &type =
+                *RigExecRegistry::Get()
+                     .TypeAt(d.op->ports[p].type->Index())
+                     .desc;
+            layout->outputValues.push_back(
+                {d.values[p], uint32_t(type.size), type.triviallyCopyable});
+        }
+        layout->outputValueStart.push_back(
+            uint32_t(layout->outputValues.size()));
     }
     layout->constantValues.clear();
     layout->constantIds.clear();
@@ -2094,10 +2127,9 @@ ResolveOpLookups(const OpStepLayout &layout, Host &host, OpStepState *state,
         if (!OpLookUpAt(layout, host, lookup, value.Type(), value.Value(),
                         error))
             return false;
-        for (const uint32_t o : layout.hostOutputsOf[node])
-            if (layout.hostOutputs[o].port == layout.hostInputs[i].port &&
-                !OpStoreOutput(host, layout.hostOutputs[o], value.Value(),
-                               error))
+        for (uint32_t e = layout.echoStart[i]; e < layout.echoStart[i + 1]; ++e)
+            if (!OpStoreOutput(host, layout.hostOutputs[layout.echoes[e]],
+                               value.Value(), error))
                 return false;
     }
     return true;
@@ -2124,23 +2156,19 @@ StoreOpNode(const OpStepLayout &layout, Host &host, OpStepState *state,
         if (!OpStoreOutput(host, output, value, error))
             return false;
     }
-    for (size_t p = 0; p < d.values.size(); ++p) {
-        const uint32_t v = d.values[p];
-        if (!(d.op->ports[p].flags & kRigExecPortOutput) ||
-            v == kRigExecInvalidIndex)
-            continue;
-        const RigExecTypeDesc &type =
-            *RigExecRegistry::Get().TypeAt(d.op->ports[p].type->Index()).desc;
+    for (uint32_t k = layout.outputValueStart[node];
+         k < layout.outputValueStart[node + 1]; ++k) {
+        const OpStepLayout::OutputValue &out = layout.outputValues[k];
         RigExecValueRef ref;
-        ref.value = v;
+        ref.value = out.value;
         const auto *bytes = static_cast<const uint8_t *>(run.GetValue(ref));
-        std::vector<uint8_t> &held = state->valueBytes[v];
-        if (type.triviallyCopyable && bytes && held.size() == type.size &&
-            std::memcmp(held.data(), bytes, type.size) == 0)
+        std::vector<uint8_t> &held = state->valueBytes[out.value];
+        if (out.trivial && bytes && held.size() == out.size &&
+            std::memcmp(held.data(), bytes, out.size) == 0)
             continue;
-        if (type.triviallyCopyable && bytes)
-            held.assign(bytes, bytes + type.size);
-        ++state->versions[v];
+        if (out.trivial && bytes)
+            held.assign(bytes, bytes + out.size);
+        ++state->versions[out.value];
     }
     return true;
 }
