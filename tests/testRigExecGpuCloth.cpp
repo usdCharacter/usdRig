@@ -184,8 +184,8 @@ CompareSweep(bool device, int n, float radius, int rings, bool timing)
     std::printf("cloth %d x %d: CPU vs CPU nudged 1e-6: %.3g\n", n, n, spread);
     if (!device)
         return;
-    std::vector<RigExecGpuClothJob> jobs(1);
-    RigExecGpuClothJob &job = jobs[0];
+    std::vector<RigExecGpuSolveJob> jobs(1);
+    RigExecGpuSolveJob &job = jobs[0];
     job.key = uint64_t(n);
     job.compiledRigSerial = 1;
     job.mesh = &mesh;
@@ -196,10 +196,10 @@ CompareSweep(bool device, int n, float radius, int rings, bool timing)
     job.tickCount = window.size();
     job.out = gpu.data();
     // The first run compiles the kernel and uploads the mesh.
-    CHECK(RigExecGpuRunCloth(&jobs));
+    CHECK(RigExecGpuRunSolve(&jobs));
     CHECK(job.ok);
     const auto t2 = std::chrono::steady_clock::now();
-    CHECK(RigExecGpuRunCloth(&jobs));
+    CHECK(RigExecGpuRunSolve(&jobs));
     CHECK(job.ok);
     const auto t3 = std::chrono::steady_clock::now();
     float worst = 0.0f, inside = 0.0f;
@@ -267,7 +267,7 @@ CompareFree(bool device, int ticks, int substeps, int n = 6)
     RigExecClothWorkspace ws;
     CHECK(RigExecSolveCloth(mesh, colliders, settings, window.data(),
                             window.size(), 1.0 / 24.0, &ws, cpu.data(), &why));
-    std::vector<RigExecGpuClothJob> jobs(1);
+    std::vector<RigExecGpuSolveJob> jobs(1);
     jobs[0].key =
         1000 + uint64_t(ticks * 100 + substeps) + uint64_t(n) * 100000;
     jobs[0].compiledRigSerial = 1;
@@ -277,7 +277,7 @@ CompareFree(bool device, int ticks, int substeps, int n = 6)
     jobs[0].ticks = window.data();
     jobs[0].tickCount = window.size();
     jobs[0].out = gpu.data();
-    CHECK(RigExecGpuRunCloth(&jobs) && jobs[0].ok);
+    CHECK(RigExecGpuRunSolve(&jobs) && jobs[0].ok);
     float worst = 0.0f;
     for (size_t i = 0; i < cpu.size(); ++i)
         worst = std::max(worst, std::fabs(cpu[i] - gpu[i]));
@@ -384,8 +384,8 @@ main()
     CompareSweep(device, 24, 12.0f, 12, true);
     CompareSweep(device, 48, 12.0f, 24, true);
     CompareSweep(device, 96, 14.0f, 48, true);
-    CompareRig(device, &RigExecGpuRegisterClothRunner,
-               &RigExecGpuClothSolveCount, "device");
+    CompareRig(device, &RigExecGpuRegisterSolveRunner, &RigExecGpuSolveCount,
+               "device");
     if (failures) {
         std::printf("%d FAILURE(S)\n", failures);
         return 1;

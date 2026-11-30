@@ -1,5 +1,5 @@
-#ifndef RIGEXEC_MATH_GPU_CLOTH_JOB_H
-#define RIGEXEC_MATH_GPU_CLOTH_JOB_H
+#ifndef RIGEXEC_MATH_GPU_SOLVE_JOB_H
+#define RIGEXEC_MATH_GPU_SOLVE_JOB_H
 
 #include "rigExecMath/clothKernel.h"
 
@@ -8,7 +8,7 @@
 
 namespace rigExec {
 
-struct RigExecGpuClothJob {
+struct RigExecGpuSolveJob {
     uint64_t key = 0;
     uint64_t compiledRigSerial = 0;
     const RigExecClothMesh *mesh = nullptr;

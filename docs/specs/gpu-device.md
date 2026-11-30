@@ -10,11 +10,11 @@ judges every backend, and a Vulkan device
 ## Today's GPU path
 
 A host registers the device runner with `RigExecGpuRegisterDeformRunner`
-and `RigExecGpuRegisterClothRunner`
+and `RigExecGpuRegisterSolveRunner`
 ([gpuRunner.h](../../libs/rigExecGpu/gpuRunner.h)); imaging and the Python
 module do so at load. A build with `RIGEXEC_WITH_VULKAN` registers the
 process's Vulkan device runner, started on its first job; a build without
-it registers nothing, and every chain and cloth runs on the CPU. A machine
+it registers nothing, and every chain and solve runs on the CPU. A machine
 with no Vulkan device gets the same CPU results: the runner refuses the
 job and the op steps run at the boundary. Callers on any thread post work
 to the runner's worker thread at a publication boundary and wait for the
@@ -119,7 +119,7 @@ device (lavapipe), with one compute queue.
   the thread that created it. `RigExecGpuDeviceRunner`
   ([deviceRunner.h](../../libs/rigExecGpuDevice/deviceRunner.h)) owns a
   worker thread that creates a device from a factory and runs deform jobs
-  (`RigExecGpuDeformJob`) and cloth windows (`RigExecGpuClothJob`)
+  (`RigExecGpuDeformJob`) and solves (`RigExecGpuSolveJob`)
   there; callers wait on
   a queue at the publication boundary. No lock is taken inside a kernel or
   a command.
@@ -137,9 +137,13 @@ device (lavapipe), with one compute queue.
   same GLSL body the Storm ExtComputation compiles
   (`gpuDeformBody.glsl`, embedded into `rigExecGpu` as text at
   configure time). Its host code is the program's float CPU judge, so the
-  same runner also runs on the reference device. The cloth kernel is
-  `cloth.glsl`; it runs the CPU solve's passes in their order, one
-  dispatch each. Cloth has no host code, so it runs on the Vulkan device only.
+  same runner also runs on the reference device. A solve job
+  (`RigExecGpuSolveJob`) keeps its particle state on the device between
+  ticks and runs an ordered sequence of passes, one dispatch each: the
+  XPBD constraint solve in `xpbdSolve.glsl`
+  (`RigExecGpuXpbdSolveKernel`), the same passes in the same order as the
+  cloth mover's CPU solve. It has no host code, so it runs on the Vulkan
+  device only.
   MatrixDeform has SPIR-V too and needs `shaderFloat64` for its double
   uniform block.
 
@@ -155,7 +159,7 @@ their CPU code bit for bit:
 | MatrixDeform | reference device (the op's SSE kernel) | bit-identical |
 | Deform program: Matrix, SkinLinear, Blend, Wire | float judge | bit-identical |
 | Deform program: MatrixRadial, SkinDualQuat | float judge | tolerance (sin, cos, sqrt, divide are not correctly rounded) |
-| Cloth | `RigExecSolveCloth` | float rounding (divide, sqrt, pow) |
+| XPBD solve | `RigExecSolveCloth` | float rounding (divide, sqrt, pow) |
 
 The removed OpenGL executor was never bit-identical to the judge either.
 The float judge itself agrees with the CPU op chain to a tolerance, not to

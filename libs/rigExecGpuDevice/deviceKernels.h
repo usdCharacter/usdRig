@@ -25,26 +25,26 @@ struct RigExecGpuDeformUniforms {
 
 RigExecGpuKernelDesc RigExecGpuDeformProgramKernel();
 
-enum RigExecGpuClothBinding : uint32_t {
-    kRigExecGpuClothMeshI,
-    kRigExecGpuClothMeshF,
-    kRigExecGpuClothTickP,
-    kRigExecGpuClothParams,
-    kRigExecGpuClothGrid,
-    kRigExecGpuClothHead,
-    kRigExecGpuClothState,
-    kRigExecGpuClothOut,
-    kRigExecGpuClothBindingCount
+enum RigExecGpuXpbdBinding : uint32_t {
+    kRigExecGpuXpbdMeshI,
+    kRigExecGpuXpbdMeshF,
+    kRigExecGpuXpbdTickP,
+    kRigExecGpuXpbdParams,
+    kRigExecGpuXpbdGrid,
+    kRigExecGpuXpbdHead,
+    kRigExecGpuXpbdState,
+    kRigExecGpuXpbdOut,
+    kRigExecGpuXpbdBindingCount
 };
 
-enum RigExecGpuClothPass : int32_t {
-    kRigExecGpuClothInit = 0,
-    kRigExecGpuClothColor = 1,
-    kRigExecGpuClothParticle = 2,
-    kRigExecGpuClothCollider = 3
+enum RigExecGpuXpbdPass : int32_t {
+    kRigExecGpuXpbdInit = 0,
+    kRigExecGpuXpbdColor = 1,
+    kRigExecGpuXpbdParticle = 2,
+    kRigExecGpuXpbdCollider = 3
 };
 
-struct RigExecGpuClothUniforms {
+struct RigExecGpuXpbdUniforms {
     int32_t N = 0;
     int32_t M = 0;
     int32_t C = 0;
@@ -70,9 +70,9 @@ struct RigExecGpuClothUniforms {
     int32_t lastIteration = 0;
 };
 
-inline constexpr uint32_t kRigExecGpuClothWorkgroupSize = 64;
+inline constexpr uint32_t kRigExecGpuXpbdWorkgroupSize = 64;
 
-RigExecGpuKernelDesc RigExecGpuClothKernel();
+RigExecGpuKernelDesc RigExecGpuXpbdSolveKernel();
 
 RigExecGpuKernelDesc RigExecGpuMatrixDeformKernel();
 

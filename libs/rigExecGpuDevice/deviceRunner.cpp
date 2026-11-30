@@ -42,7 +42,7 @@ struct ChainBuffers {
     uint64_t baseVersion = ~uint64_t(0);
 };
 
-struct ClothBuffers {
+struct SolveBuffers {
     uint64_t compiledRigSerial = 0;
     bool meshLoaded = false;
     Storage meshI, meshF, tickP, params, grid, head, state, out;
@@ -72,16 +72,16 @@ struct RigExecGpuDeviceRunner::Impl {
     std::string description;
     std::string lastError;
     RigExecGpuKernel deform;
-    RigExecGpuKernel cloth;
+    RigExecGpuKernel xpbd;
     std::map<uint64_t, ChainBuffers> chains;
-    std::map<uint64_t, ClothBuffers> cloths;
-    std::atomic<size_t> clothSolves{0};
+    std::map<uint64_t, SolveBuffers> solves;
+    std::atomic<size_t> solveCount{0};
     RigExecGpuCommandList commands;
     std::vector<int32_t> statuses;
     std::vector<ChainBuffers *> used;
-    std::vector<ClothBuffers *> usedCloths;
-    std::vector<float> clothTicks, clothParams;
-    std::vector<uint32_t> clothGrid, clothHead;
+    std::vector<SolveBuffers *> usedSolves;
+    std::vector<float> solveTicks, solveParams;
+    std::vector<uint32_t> solveGrid, solveHead;
     RigExecClothGrid gridScratch;
     std::vector<uint64_t> cellScratch;
 
@@ -106,7 +106,7 @@ struct RigExecGpuDeviceRunner::Impl {
             task();
         }
         chains.clear();
-        cloths.clear();
+        solves.clear();
         device.reset();
     }
 
@@ -158,8 +158,8 @@ struct RigExecGpuDeviceRunner::Impl {
             device.reset();
             return false;
         }
-        std::string clothError;
-        cloth = device->RegisterKernel(RigExecGpuClothKernel(), &clothError);
+        std::string solveError;
+        xpbd = device->RegisterKernel(RigExecGpuXpbdSolveKernel(), &solveError);
         return true;
     }
 
@@ -193,12 +193,12 @@ struct RigExecGpuDeviceRunner::Impl {
         *b = ChainBuffers();
     }
 
-    void DropCloth(ClothBuffers *b)
+    void DropSolve(SolveBuffers *b)
     {
         for (Storage *s : {&b->meshI, &b->meshF, &b->tickP, &b->params,
                            &b->grid, &b->head, &b->state, &b->out})
             Drop(s);
-        *b = ClothBuffers();
+        *b = SolveBuffers();
     }
 
     void ReleaseOnWorker(uint64_t key)
@@ -208,10 +208,10 @@ struct RigExecGpuDeviceRunner::Impl {
             DropChain(&chain->second);
             chains.erase(chain);
         }
-        const auto c = cloths.find(key);
-        if (c != cloths.end()) {
-            DropCloth(&c->second);
-            cloths.erase(c);
+        const auto c = solves.find(key);
+        if (c != solves.end()) {
+            DropSolve(&c->second);
+            solves.erase(c);
         }
     }
 
@@ -313,7 +313,7 @@ struct RigExecGpuDeviceRunner::Impl {
         return true;
     }
 
-    void LoadClothMesh(const RigExecGpuClothJob &job, ClothBuffers *b)
+    void LoadSolveMesh(const RigExecGpuSolveJob &job, SolveBuffers *b)
     {
         const RigExecClothMesh &mesh = *job.mesh;
         const RigExecClothColliders &colliders = *job.colliders;
@@ -356,14 +356,14 @@ struct RigExecGpuDeviceRunner::Impl {
         b->meshLoaded = false;
     }
 
-    bool RunClothOnWorker(std::vector<RigExecGpuClothJob> *jobs)
+    bool RunSolveOnWorker(std::vector<RigExecGpuSolveJob> *jobs)
     {
-        if (!cloth.IsValid())
+        if (!xpbd.IsValid())
             return false;
         commands.Clear();
-        usedCloths.assign(jobs->size(), nullptr);
+        usedSolves.assign(jobs->size(), nullptr);
         size_t tickFloats = 0, paramFloats = 0, headWords = 0;
-        for (const RigExecGpuClothJob &job : *jobs) {
+        for (const RigExecGpuSolveJob &job : *jobs) {
             if (!job.mesh || !job.ticks)
                 continue;
             const size_t stride =
@@ -373,19 +373,19 @@ struct RigExecGpuDeviceRunner::Impl {
             paramFloats += job.tickCount * 10;
             headWords += 4 * job.tickCount;
         }
-        clothTicks.clear();
-        clothParams.clear();
-        clothHead.clear();
-        clothGrid.clear();
-        clothTicks.reserve(tickFloats);
-        clothParams.reserve(paramFloats);
-        clothHead.reserve(headWords);
+        solveTicks.clear();
+        solveParams.clear();
+        solveHead.clear();
+        solveGrid.clear();
+        solveTicks.reserve(tickFloats);
+        solveParams.reserve(paramFloats);
+        solveHead.reserve(headWords);
         struct Ranges {
             size_t ticks = 0, params = 0, grid = 0, gridEnd = 0, head = 0;
         };
         std::vector<Ranges> ranges(jobs->size());
         for (size_t j = 0; j < jobs->size(); ++j) {
-            RigExecGpuClothJob &job = (*jobs)[j];
+            RigExecGpuSolveJob &job = (*jobs)[j];
             job.ok = false;
             if (!job.mesh || !job.colliders || !job.ticks ||
                 job.tickCount < 2 || !job.out || !job.mesh->valid ||
@@ -394,33 +394,33 @@ struct RigExecGpuDeviceRunner::Impl {
             const RigExecClothMesh &mesh = *job.mesh;
             const RigExecClothColliders &colliders = *job.colliders;
             const size_t n = mesh.pointCount, m = colliders.pointCount;
-            ClothBuffers &b = cloths[job.key];
+            SolveBuffers &b = solves[job.key];
             if (b.compiledRigSerial != job.compiledRigSerial ||
                 !b.meshI.buffer.IsValid())
-                LoadClothMesh(job, &b);
+                LoadSolveMesh(job, &b);
             Ranges &r = ranges[j];
-            r.ticks = clothTicks.size();
-            r.params = clothParams.size();
-            r.head = clothHead.size();
+            r.ticks = solveTicks.size();
+            r.params = solveParams.size();
+            r.head = solveHead.size();
             for (size_t k = 0; k < job.tickCount; ++k) {
                 const RigExecClothTick &tick = job.ticks[k];
-                clothTicks.insert(clothTicks.end(), tick.entering,
+                solveTicks.insert(solveTicks.end(), tick.entering,
                                   tick.entering + 3 * n);
                 if (m && tick.colliders)
-                    clothTicks.insert(clothTicks.end(), tick.colliders,
+                    solveTicks.insert(solveTicks.end(), tick.colliders,
                                       tick.colliders + 3 * m);
                 else
-                    clothTicks.resize(clothTicks.size() + 3 * m, 0.0f);
+                    solveTicks.resize(solveTicks.size() + 3 * m, 0.0f);
                 const RigExecClothParameters &p = tick.parameters;
                 const float values[10] = {p.stretchCompliance, p.bendCompliance,
                                           p.gravity[0],        p.gravity[1],
                                           p.gravity[2],        p.damping,
                                           p.attract,           p.thickness,
                                           p.collisionDepth,    p.friction};
-                clothParams.insert(clothParams.end(), values, values + 10);
+                solveParams.insert(solveParams.end(), values, values + 10);
             }
-            r.grid = clothGrid.size();
-            clothHead.resize(clothHead.size() + 4 * job.tickCount, 0u);
+            r.grid = solveGrid.size();
+            solveHead.resize(solveHead.size() + 4 * job.tickCount, 0u);
             const bool collide = m && !colliders.triangles.empty();
             for (size_t k = 1; collide && k < job.tickCount; ++k) {
                 const RigExecClothParameters &p = job.ticks[k].parameters;
@@ -430,27 +430,27 @@ struct RigExecGpuDeviceRunner::Impl {
                     std::max(std::max(0.0f, p.thickness),
                              std::max(0.0f, p.collisionDepth)),
                     &gridScratch, &cellScratch);
-                uint32_t *head = clothHead.data() + r.head + 4 * k;
-                head[0] = uint32_t(clothGrid.size() - r.grid);
-                clothGrid.insert(clothGrid.end(),
+                uint32_t *head = solveHead.data() + r.head + 4 * k;
+                head[0] = uint32_t(solveGrid.size() - r.grid);
+                solveGrid.insert(solveGrid.end(),
                                  gridScratch.bucketStart.begin(),
                                  gridScratch.bucketStart.end());
-                head[1] = uint32_t(clothGrid.size() - r.grid);
+                head[1] = uint32_t(solveGrid.size() - r.grid);
                 for (const int32_t tri : gridScratch.bucketTriangles)
-                    clothGrid.push_back(uint32_t(tri));
+                    solveGrid.push_back(uint32_t(tri));
                 head[2] = gridScratch.bucketMask;
                 const float cell = gridScratch.cellSize;
                 std::memcpy(&head[3], &cell, sizeof(head[3]));
             }
-            r.gridEnd = clothGrid.size();
-            usedCloths[j] = &b;
+            r.gridEnd = solveGrid.size();
+            usedSolves[j] = &b;
         }
         for (size_t j = 0; j < jobs->size(); ++j) {
-            ClothBuffers *pb = usedCloths[j];
+            SolveBuffers *pb = usedSolves[j];
             if (!pb)
                 continue;
-            ClothBuffers &b = *pb;
-            RigExecGpuClothJob &job = (*jobs)[j];
+            SolveBuffers &b = *pb;
+            RigExecGpuSolveJob &job = (*jobs)[j];
             const RigExecClothMesh &mesh = *job.mesh;
             const size_t n = mesh.pointCount, m = job.colliders->pointCount;
             const Ranges &r = ranges[j];
@@ -466,7 +466,7 @@ struct RigExecGpuDeviceRunner::Impl {
             if (!b.meshLoaded) {
                 if (!Ensure(&b.meshI, b.meshIBytes, kUploadUsage) ||
                     !Ensure(&b.meshF, b.meshFBytes, kUploadUsage)) {
-                    usedCloths[j] = nullptr;
+                    usedSolves[j] = nullptr;
                     continue;
                 }
             }
@@ -476,7 +476,7 @@ struct RigExecGpuDeviceRunner::Impl {
                 !Ensure(&b.head, headBytes, kUploadUsage) ||
                 !Ensure(&b.state, stateBytes, RigExecGpuBufferStorage) ||
                 !Ensure(&b.out, outBytes, kDownloadUsage)) {
-                usedCloths[j] = nullptr;
+                usedSolves[j] = nullptr;
                 continue;
             }
             if (!b.meshLoaded) {
@@ -489,31 +489,31 @@ struct RigExecGpuDeviceRunner::Impl {
                 b.meshLoaded = true;
             }
             if (tickBytes)
-                commands.Upload(b.tickP.buffer, 0, clothTicks.data() + r.ticks,
+                commands.Upload(b.tickP.buffer, 0, solveTicks.data() + r.ticks,
                                 tickBytes);
-            commands.Upload(b.params.buffer, 0, clothParams.data() + r.params,
+            commands.Upload(b.params.buffer, 0, solveParams.data() + r.params,
                             paramBytes);
             if (gridBytes)
-                commands.Upload(b.grid.buffer, 0, clothGrid.data() + r.grid,
+                commands.Upload(b.grid.buffer, 0, solveGrid.data() + r.grid,
                                 gridBytes);
-            commands.Upload(b.head.buffer, 0, clothHead.data() + r.head,
+            commands.Upload(b.head.buffer, 0, solveHead.data() + r.head,
                             headBytes);
-            RigExecGpuBinding bindings[kRigExecGpuClothBindingCount];
-            bindings[kRigExecGpuClothMeshI] = Bind(b.meshI, b.meshIBytes);
-            bindings[kRigExecGpuClothMeshF] = Bind(b.meshF, b.meshFBytes);
-            bindings[kRigExecGpuClothTickP] = Bind(b.tickP, tickBytes);
-            bindings[kRigExecGpuClothParams] = Bind(b.params, paramBytes);
-            bindings[kRigExecGpuClothGrid] = Bind(b.grid, gridBytes);
-            bindings[kRigExecGpuClothHead] = Bind(b.head, headBytes);
-            bindings[kRigExecGpuClothState] = Bind(b.state, stateBytes);
-            bindings[kRigExecGpuClothOut] = Bind(b.out, outBytes);
+            RigExecGpuBinding bindings[kRigExecGpuXpbdBindingCount];
+            bindings[kRigExecGpuXpbdMeshI] = Bind(b.meshI, b.meshIBytes);
+            bindings[kRigExecGpuXpbdMeshF] = Bind(b.meshF, b.meshFBytes);
+            bindings[kRigExecGpuXpbdTickP] = Bind(b.tickP, tickBytes);
+            bindings[kRigExecGpuXpbdParams] = Bind(b.params, paramBytes);
+            bindings[kRigExecGpuXpbdGrid] = Bind(b.grid, gridBytes);
+            bindings[kRigExecGpuXpbdHead] = Bind(b.head, headBytes);
+            bindings[kRigExecGpuXpbdState] = Bind(b.state, stateBytes);
+            bindings[kRigExecGpuXpbdOut] = Bind(b.out, outBytes);
             const RigExecClothSettings &settings = job.settings;
             const int substeps = std::max(
                 1, std::min(settings.substeps, RigExecClothMaxSubsteps));
             const int iterations = std::max(
                 1, std::min(settings.iterations, RigExecClothMaxIterations));
             const bool collide = m && !job.colliders->triangles.empty();
-            RigExecGpuClothUniforms u;
+            RigExecGpuXpbdUniforms u;
             u.N = int32_t(n);
             u.M = int32_t(m);
             u.C = b.constraints;
@@ -532,10 +532,10 @@ struct RigExecGpuDeviceRunner::Impl {
             u.oPin = b.oPin;
             u.oTether = b.oTether;
             const auto run = [&](size_t items) {
-                commands.Dispatch(cloth, bindings, kRigExecGpuClothBindingCount,
+                commands.Dispatch(xpbd, bindings, kRigExecGpuXpbdBindingCount,
                                   &u, sizeof u, uint32_t(items));
             };
-            u.pass = kRigExecGpuClothInit;
+            u.pass = kRigExecGpuXpbdInit;
             run(n);
             const size_t colors = mesh.ColorCount();
             for (size_t k = 1; k < job.tickCount; ++k) {
@@ -543,18 +543,18 @@ struct RigExecGpuDeviceRunner::Impl {
                 for (int sub = 1; sub <= substeps; ++sub) {
                     u.sub = sub;
                     if (collide) {
-                        u.pass = kRigExecGpuClothCollider;
+                        u.pass = kRigExecGpuXpbdCollider;
                         run(std::max(m, size_t(b.triangles)));
                     }
                     for (int it = 0; it < iterations; ++it) {
                         u.firstIteration = it == 0 ? 1 : 0;
                         u.lastIteration = it + 1 == iterations ? 1 : 0;
-                        u.pass = kRigExecGpuClothColor;
+                        u.pass = kRigExecGpuXpbdColor;
                         for (size_t c = 0; c < colors; ++c) {
                             u.color = int32_t(c);
                             run(mesh.colorStart[c + 1] - mesh.colorStart[c]);
                         }
-                        u.pass = kRigExecGpuClothParticle;
+                        u.pass = kRigExecGpuXpbdParticle;
                         run(n);
                     }
                 }
@@ -564,22 +564,22 @@ struct RigExecGpuDeviceRunner::Impl {
         const RigExecGpuFence fence = device->Submit(commands, &lastError);
         commands.Clear();
         if (!fence.value || !device->Wait(fence, &lastError)) {
-            for (ClothBuffers *b : usedCloths)
+            for (SolveBuffers *b : usedSolves)
                 if (b)
                     b->meshLoaded = false;
             return false;
         }
         for (size_t j = 0; j < jobs->size(); ++j) {
-            if (!usedCloths[j])
+            if (!usedSolves[j])
                 continue;
-            RigExecGpuClothJob &job = (*jobs)[j];
+            RigExecGpuSolveJob &job = (*jobs)[j];
             const size_t floats = 3 * job.mesh->pointCount;
             bool finite = true;
             for (size_t i = 0; i < floats && finite; ++i)
                 finite = std::isfinite(job.out[i]);
             job.ok = finite;
             if (finite)
-                ++clothSolves;
+                ++solveCount;
         }
         return true;
     }
@@ -627,12 +627,12 @@ RigExecGpuDeviceRunner::Run(std::vector<RigExecGpuDeformJob> *jobs)
 }
 
 bool
-RigExecGpuDeviceRunner::RunCloth(std::vector<RigExecGpuClothJob> *jobs)
+RigExecGpuDeviceRunner::RunSolve(std::vector<RigExecGpuSolveJob> *jobs)
 {
     if (!jobs)
         return false;
     Impl *impl = _impl.get();
-    return impl->Post([impl, jobs] { return impl->RunClothOnWorker(jobs); });
+    return impl->Post([impl, jobs] { return impl->RunSolveOnWorker(jobs); });
 }
 
 void
@@ -646,15 +646,15 @@ RigExecGpuDeviceRunner::Release(uint64_t key)
 }
 
 bool
-RigExecGpuDeviceRunner::HasCloth() const
+RigExecGpuDeviceRunner::HasSolve() const
 {
-    return _impl->cloth.IsValid();
+    return _impl->xpbd.IsValid();
 }
 
 size_t
-RigExecGpuDeviceRunner::ClothSolveCount() const
+RigExecGpuDeviceRunner::SolveCount() const
 {
-    return _impl->clothSolves.load();
+    return _impl->solveCount.load();
 }
 
 const std::string &

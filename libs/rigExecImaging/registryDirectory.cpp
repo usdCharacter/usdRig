@@ -286,7 +286,7 @@ RigExecImagingRegistry::RigExecImagingRegistry(_FactoryTag, uint64_t key,
       _warmIndex(std::make_shared<RigExecWarmFrameIndex>())
 {
     RigExecGpuRegisterDeformRunner();
-    RigExecGpuRegisterClothRunner();
+    RigExecGpuRegisterSolveRunner();
     // No scheduler: a context without an active rig owns no threads. The
     // first activation starts one (see Activate).
 }

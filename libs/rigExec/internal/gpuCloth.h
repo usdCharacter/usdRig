@@ -12,7 +12,7 @@
 
 #include "rigExecGraph/windowHistory.h"
 #include "rigExecMath/clothKernel.h"
-#include "rigExecMath/gpuClothJob.h"
+#include "rigExecMath/gpuSolveJob.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -20,14 +20,10 @@
 
 namespace rigExec {
 
-/// Runs device jobs synchronously. False when the device failed; each job's
-/// `ok` says how its cloth fared.
-using RigExecGpuClothRunner = bool (*)(std::vector<RigExecGpuClothJob> *jobs);
+using RigExecGpuSolveRunner = bool (*)(std::vector<RigExecGpuSolveJob> *jobs);
 
-/// The runner a GPU library registers (rigExecGpu's
-/// RigExecGpuRegisterClothRunner).
-void RigExecSetGpuClothRunner(RigExecGpuClothRunner runner);
-RigExecGpuClothRunner RigExecGetGpuClothRunner();
+void RigExecSetGpuSolveRunner(RigExecGpuSolveRunner runner);
+RigExecGpuSolveRunner RigExecGetGpuSolveRunner();
 
 /// Whether a program built now sends its cloth solves to the device: a
 /// runner is registered and RIGEXEC_GPU_CLOTH is not 0/off/false. Read on

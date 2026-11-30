@@ -744,7 +744,7 @@ PYBIND11_MODULE(_rigexec, m)
               "staged rig evaluator.";
     m.attr("__version__") = "0.1.0";
     rigExec::RigExecGpuRegisterDeformRunner();
-    rigExec::RigExecGpuRegisterClothRunner();
+    rigExec::RigExecGpuRegisterSolveRunner();
 
     py::class_<rigExec::RigExecPointFrame>(
         m, "PointFrame",

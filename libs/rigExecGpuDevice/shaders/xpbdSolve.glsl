@@ -9,7 +9,7 @@ layout(std430, binding = 5) readonly buffer RxHead { uint head[]; };
 layout(std430, binding = 6) buffer RxState { float state[]; };
 layout(std430, binding = 7) writeonly buffer RxOut { float outPoints[]; };
 
-layout(push_constant) uniform RxClothUniforms {
+layout(push_constant) uniform RxXpbdUniforms {
     int N;
     int M;
     int C;

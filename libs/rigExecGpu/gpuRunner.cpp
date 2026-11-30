@@ -62,12 +62,12 @@ RigExecGpuDeviceAvailable(std::string *description)
 }
 
 size_t
-RigExecGpuClothSolveCount()
+RigExecGpuSolveCount()
 {
     if (_runnerState.load(std::memory_order_acquire) != _Ready)
         return 0;
     RigExecGpuDeviceRunner *runner = _runner.load(std::memory_order_acquire);
-    return runner ? runner->ClothSolveCount() : 0;
+    return runner ? runner->SolveCount() : 0;
 }
 
 bool
@@ -78,10 +78,10 @@ RigExecGpuRunDeform(std::vector<RigExecGpuDeformJob> *jobs)
 }
 
 bool
-RigExecGpuRunCloth(std::vector<RigExecGpuClothJob> *jobs)
+RigExecGpuRunSolve(std::vector<RigExecGpuSolveJob> *jobs)
 {
     RigExecGpuDeviceRunner *runner = _Runner();
-    return runner && runner->HasCloth() && runner->RunCloth(jobs);
+    return runner && runner->HasSolve() && runner->RunSolve(jobs);
 }
 
 void
@@ -104,12 +104,12 @@ RigExecGpuRegisterDeformRunner()
 }
 
 void
-RigExecGpuRegisterClothRunner()
+RigExecGpuRegisterSolveRunner()
 {
     if (!RigExecGpuHasVulkanKernels())
         return;
     RigExecSetGpuDeviceReleaser(&RigExecGpuReleaseKey);
-    RigExecSetGpuClothRunner(&RigExecGpuRunCloth);
+    RigExecSetGpuSolveRunner(&RigExecGpuRunSolve);
 }
 
 } // namespace rigExec

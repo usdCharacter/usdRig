@@ -569,7 +569,7 @@ TestContract(RigExecGpuDevice &device)
     CHECK(caps.bindingOffsetAlignment > 0 &&
           caps.bindingOffsetAlignment <= 256);
     CHECK(caps.maxBindings >= rigExecOps::kMatrixDeviceBindingCount);
-    CHECK(caps.maxUniformBytes >= sizeof(RigExecGpuClothUniforms));
+    CHECK(caps.maxUniformBytes >= sizeof(RigExecGpuXpbdUniforms));
     CHECK(!caps.hostExact);
     std::string error;
     const RigExecGpuKernel kernel =
@@ -730,7 +730,7 @@ Sphere(float radius, int rings, int segments)
 }
 
 void
-ClothFree(RigExecGpuDeviceRunner &runner, int ticks, int substeps, int n)
+SolveFree(RigExecGpuDeviceRunner &runner, int ticks, int substeps, int n)
 {
     const Mesh curtain = Curtain(n, 20.0f, 40.0f);
     std::vector<float> pins(curtain.Size(), 0.0f);
@@ -756,7 +756,7 @@ ClothFree(RigExecGpuDeviceRunner &runner, int ticks, int substeps, int n)
     RigExecClothWorkspace ws;
     CHECK(RigExecSolveCloth(mesh, colliders, settings, window.data(),
                             window.size(), 1.0 / 24.0, &ws, cpu.data(), &why));
-    std::vector<RigExecGpuClothJob> jobs(1);
+    std::vector<RigExecGpuSolveJob> jobs(1);
     jobs[0].key =
         1000 + uint64_t(ticks * 100 + substeps) + uint64_t(n) * 100000;
     jobs[0].compiledRigSerial = 1;
@@ -766,18 +766,19 @@ ClothFree(RigExecGpuDeviceRunner &runner, int ticks, int substeps, int n)
     jobs[0].ticks = window.data();
     jobs[0].tickCount = window.size();
     jobs[0].out = gpu.data();
-    CHECK(runner.RunCloth(&jobs) && jobs[0].ok);
+    CHECK(runner.RunSolve(&jobs) && jobs[0].ok);
     float worst = 0.0f;
     for (size_t i = 0; i < cpu.size(); ++i)
         worst = std::max(worst, std::fabs(cpu[i] - gpu[i]));
-    std::printf("cloth: free curtain %d x %d, %d ticks x %d substeps: Vulkan "
-                "vs CPU %.3g\n",
-                n, n, ticks, substeps, worst);
+    std::printf(
+        "xpbd solve: free curtain %d x %d, %d ticks x %d substeps: Vulkan "
+        "vs CPU %.3g\n",
+        n, n, ticks, substeps, worst);
     CHECK(worst < 1e-3f);
 }
 
 void
-ClothSweep(RigExecGpuDeviceRunner &runner, int n, float radius, int rings)
+SolveSweep(RigExecGpuDeviceRunner &runner, int n, float radius, int rings)
 {
     const float size = 60.0f;
     const Mesh curtain = Curtain(n, size, 40.0f);
@@ -815,8 +816,8 @@ ClothSweep(RigExecGpuDeviceRunner &runner, int n, float radius, int rings)
     RigExecClothWorkspace ws;
     CHECK(RigExecSolveCloth(mesh, colliders, settings, window.data(),
                             window.size(), 1.0 / 24.0, &ws, cpu.data(), &why));
-    std::vector<RigExecGpuClothJob> jobs(1);
-    RigExecGpuClothJob &job = jobs[0];
+    std::vector<RigExecGpuSolveJob> jobs(1);
+    RigExecGpuSolveJob &job = jobs[0];
     job.key = uint64_t(n);
     job.compiledRigSerial = 1;
     job.mesh = &mesh;
@@ -826,9 +827,9 @@ ClothSweep(RigExecGpuDeviceRunner &runner, int n, float radius, int rings)
     job.ticks = window.data();
     job.tickCount = window.size();
     job.out = gpu.data();
-    CHECK(runner.RunCloth(&jobs));
+    CHECK(runner.RunSolve(&jobs));
     CHECK(job.ok);
-    CHECK(runner.RunCloth(&jobs));
+    CHECK(runner.RunSolve(&jobs));
     CHECK(job.ok);
     float worst = 0.0f, inside = 0.0f;
     double mean = 0.0;
@@ -846,9 +847,10 @@ ClothSweep(RigExecGpuDeviceRunner &runner, int n, float radius, int rings)
         inside =
             std::max(inside, radius - std::sqrt(dx * dx + dy * dy + dz * dz));
     }
-    std::printf("cloth: sweep %d x %d, sphere %zu triangles: Vulkan vs CPU "
-                "%.3g (mean %.3g), deepest inside %.3g\n",
-                n, n, colliders.triangles.size() / 3, worst, mean, inside);
+    std::printf(
+        "xpbd solve: sweep %d x %d, sphere %zu triangles: Vulkan vs CPU "
+        "%.3g (mean %.3g), deepest inside %.3g\n",
+        n, n, colliders.triangles.size() / 3, worst, mean, inside);
     const float spacing = size / float(n - 1);
     CHECK(mean < 0.02 * spacing);
     CHECK(worst < 0.5f * spacing);
@@ -870,7 +872,7 @@ main()
             TestRoundedChain(*reference, "reference device", true);
             TestDegenerate(*reference);
             TestManyChains(*reference);
-            CHECK(!reference->HasCloth());
+            CHECK(!reference->HasSolve());
         }
     }
     std::string description;
@@ -897,12 +899,12 @@ main()
         TestRoundedChain(*runner, "Vulkan", false);
         TestDegenerate(*runner);
         TestManyChains(*runner);
-        CHECK(runner->HasCloth());
-        if (runner->HasCloth()) {
-            ClothFree(*runner, 3, 2, 6);
-            ClothFree(*runner, 6, 4, 9);
-            ClothSweep(*runner, 24, 12.0f, 12);
-            CHECK(runner->ClothSolveCount() == 4);
+        CHECK(runner->HasSolve());
+        if (runner->HasSolve()) {
+            SolveFree(*runner, 3, 2, 6);
+            SolveFree(*runner, 6, 4, 9);
+            SolveSweep(*runner, 24, 12.0f, 12);
+            CHECK(runner->SolveCount() == 4);
         }
     }
     if (g_failures) {

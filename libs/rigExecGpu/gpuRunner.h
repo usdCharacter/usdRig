@@ -1,7 +1,7 @@
 #ifndef RIGEXEC_GPU_GPU_RUNNER_H
 #define RIGEXEC_GPU_GPU_RUNNER_H
 
-#include "rigExecMath/gpuClothJob.h"
+#include "rigExecMath/gpuSolveJob.h"
 #include "rigExecMath/gpuDeformProgram.h"
 
 #include <cstddef>
@@ -13,17 +13,17 @@ namespace rigExec {
 
 bool RigExecGpuDeviceAvailable(std::string *description);
 
-size_t RigExecGpuClothSolveCount();
+size_t RigExecGpuSolveCount();
 
 bool RigExecGpuRunDeform(std::vector<RigExecGpuDeformJob> *jobs);
 
-bool RigExecGpuRunCloth(std::vector<RigExecGpuClothJob> *jobs);
+bool RigExecGpuRunSolve(std::vector<RigExecGpuSolveJob> *jobs);
 
 void RigExecGpuReleaseKey(uint64_t key);
 
 void RigExecGpuRegisterDeformRunner();
 
-void RigExecGpuRegisterClothRunner();
+void RigExecGpuRegisterSolveRunner();
 
 } // namespace rigExec
 

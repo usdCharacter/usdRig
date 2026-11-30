@@ -14,7 +14,7 @@ constexpr RigExecGpuAccess kDeformAccess[kRigExecGpuDeformBindingCount] = {
     RigExecGpuAccess::Read,     RigExecGpuAccess::Read, RigExecGpuAccess::Write,
     RigExecGpuAccess::ReadWrite};
 
-constexpr RigExecGpuAccess kClothAccess[kRigExecGpuClothBindingCount] = {
+constexpr RigExecGpuAccess kXpbdAccess[kRigExecGpuXpbdBindingCount] = {
     RigExecGpuAccess::Read,      RigExecGpuAccess::Read, RigExecGpuAccess::Read,
     RigExecGpuAccess::Read,      RigExecGpuAccess::Read, RigExecGpuAccess::Read,
     RigExecGpuAccess::ReadWrite, RigExecGpuAccess::Write};
@@ -23,26 +23,26 @@ constexpr RigExecGpuAccess kClothAccess[kRigExecGpuClothBindingCount] = {
 const uint32_t kDeformSpirv[] = {
 #include "gpuDeform.spv.inc"
 };
-const uint32_t kClothSpirv[] = {
-#include "cloth.spv.inc"
+const uint32_t kXpbdSpirv[] = {
+#include "xpbdSolve.spv.inc"
 };
 const uint32_t kMatrixDeformSpirv[] = {
 #include "matrixDeform.spv.inc"
 };
 const RigExecGpuKernelCode kDeformCode = {RigExecGpuBackend::Vulkan,
                                           kDeformSpirv, sizeof(kDeformSpirv)};
-const RigExecGpuKernelCode kClothCode = {RigExecGpuBackend::Vulkan, kClothSpirv,
-                                         sizeof(kClothSpirv)};
+const RigExecGpuKernelCode kXpbdCode = {RigExecGpuBackend::Vulkan, kXpbdSpirv,
+                                        sizeof(kXpbdSpirv)};
 const RigExecGpuKernelCode kMatrixDeformCode = {
     RigExecGpuBackend::Vulkan, kMatrixDeformSpirv, sizeof(kMatrixDeformSpirv)};
 constexpr uint32_t kVulkanCodeCount = 1;
 constexpr const RigExecGpuKernelCode *kDeformCodeAt = &kDeformCode;
-constexpr const RigExecGpuKernelCode *kClothCodeAt = &kClothCode;
+constexpr const RigExecGpuKernelCode *kXpbdCodeAt = &kXpbdCode;
 constexpr const RigExecGpuKernelCode *kMatrixDeformCodeAt = &kMatrixDeformCode;
 #else
 constexpr uint32_t kVulkanCodeCount = 0;
 constexpr const RigExecGpuKernelCode *kDeformCodeAt = nullptr;
-constexpr const RigExecGpuKernelCode *kClothCodeAt = nullptr;
+constexpr const RigExecGpuKernelCode *kXpbdCodeAt = nullptr;
 constexpr const RigExecGpuKernelCode *kMatrixDeformCodeAt = nullptr;
 #endif
 
@@ -96,16 +96,16 @@ RigExecGpuDeformProgramKernel()
 }
 
 RigExecGpuKernelDesc
-RigExecGpuClothKernel()
+RigExecGpuXpbdSolveKernel()
 {
     RigExecGpuKernelDesc desc;
-    desc.access = kClothAccess;
-    desc.bindingCount = kRigExecGpuClothBindingCount;
-    desc.uniformBytes = sizeof(RigExecGpuClothUniforms);
-    desc.workgroupSize = kRigExecGpuClothWorkgroupSize;
-    desc.code = kClothCodeAt;
+    desc.access = kXpbdAccess;
+    desc.bindingCount = kRigExecGpuXpbdBindingCount;
+    desc.uniformBytes = sizeof(RigExecGpuXpbdUniforms);
+    desc.workgroupSize = kRigExecGpuXpbdWorkgroupSize;
+    desc.code = kXpbdCodeAt;
     desc.codeCount = kVulkanCodeCount;
-    desc.debugName = "GpuCloth";
+    desc.debugName = "GpuXpbdSolve";
     return desc;
 }
 
