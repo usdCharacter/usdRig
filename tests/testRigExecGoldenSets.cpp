@@ -59,6 +59,68 @@ Load(const fs::path &path, G::Golden *golden, std::string *error)
 }
 
 int
+Agree(const fs::path &directory)
+{
+    const fs::path authority = directory / G::kAuthority;
+    if (!fs::is_directory(authority)) {
+        std::printf("FAIL: no %s set under %s\n", G::kAuthority,
+                    directory.string().c_str());
+        return 1;
+    }
+    const auto rigs = Rigs(authority);
+    size_t failures = 0, files = 0;
+    std::string error;
+    for (const std::string &set : Sets(directory)) {
+        const fs::path setPath = directory / set;
+        const auto have = Rigs(setPath);
+        for (const auto &rig : rigs)
+            if (!have.count(rig)) {
+                std::printf("FAIL: %s has no %s\n", set.c_str(), rig.c_str());
+                ++failures;
+            }
+        for (const auto &rig : have)
+            if (!rigs.count(rig)) {
+                std::printf("FAIL: %s has %s, which %s does not\n", set.c_str(),
+                            rig.c_str(), G::kAuthority);
+                ++failures;
+            }
+        std::map<std::string, G::DomainStats> worst;
+        for (const auto &rig : rigs) {
+            if (!have.count(rig))
+                continue;
+            G::Golden want, got;
+            if (!Load(authority / (rig + ".golden"), &want, &error) ||
+                !Load(setPath / (rig + ".golden"), &got, &error)) {
+                std::printf("FAIL: %s\n", error.c_str());
+                ++failures;
+                continue;
+            }
+            ++files;
+            if (got.reference != set) {
+                std::printf("FAIL: %s/%s records reference %s\n", set.c_str(),
+                            rig.c_str(), got.reference.c_str());
+                ++failures;
+            }
+            const auto comparison = G::Compare(want, got, G::Mode::Tolerance);
+            for (const auto &problem : comparison.problems) {
+                std::printf("FAIL: %s/%s: %s\n", set.c_str(), rig.c_str(),
+                            problem.c_str());
+                ++failures;
+            }
+            for (const auto &[domain, stats] : comparison.domains)
+                if (stats.maxRel >= worst[domain].maxRel)
+                    worst[domain] = stats;
+        }
+        for (const auto &[domain, stats] : worst)
+            std::printf("%s %s: max abs %.3g, max rel %.3g\n", set.c_str(),
+                        domain.c_str(), stats.maxAbs, stats.maxRel);
+    }
+    std::printf("%zu file(s) compared against %s, %zu failure(s)\n", files,
+                G::kAuthority, failures);
+    return failures ? 1 : 0;
+}
+
+int
 Report(const fs::path &before, const fs::path &after)
 {
     std::set<std::string> sets;
@@ -386,8 +448,12 @@ main(int argc, char **argv)
     const std::string mode = argc > 1 ? argv[1] : "";
     if (mode == "--self-test" && argc == 2)
         return SelfTest();
+    if (mode == "--agree" && argc == 3)
+        return Agree(argv[2]);
     if (mode == "--report" && argc == 4)
         return Report(argv[2], argv[3]);
-    std::printf("usage: %s --self-test | --report <before> <after>\n", argv[0]);
+    std::printf("usage: %s --self-test | --agree <execRows directory> | "
+                "--report <before> <after>\n",
+                argv[0]);
     return 2;
 }

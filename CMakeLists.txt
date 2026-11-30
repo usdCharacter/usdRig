@@ -1930,7 +1930,11 @@ rigexec_add_test(NAME testRigExecFormat COMMAND testRigExecFormat)
 add_executable(testRigExecGoldenSets tests/testRigExecGoldenSets.cpp)
 rigexec_add_test(NAME testRigExecGoldenComparator
     COMMAND testRigExecGoldenSets --self-test)
-set_tests_properties(testRigExecGoldenComparator PROPERTIES LABELS "golden")
+rigexec_add_test(NAME testRigExecGoldenSetsAgree
+    COMMAND testRigExecGoldenSets --agree
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/execRows")
+set_tests_properties(testRigExecGoldenComparator testRigExecGoldenSetsAgree
+    PROPERTIES LABELS "golden")
 
 if (RIGEXEC_WITH_USD)
 add_executable(testRigExecBinary tests/testRigExecBinary.cpp)
