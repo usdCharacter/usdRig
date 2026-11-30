@@ -2903,11 +2903,13 @@ bool RigExecBakedAddComposeOp(const RigExecBakedProgramImpl &B,
 bool RigExecBakedAddComposeOps(const RigExecBakedProgramImpl &B,
                                RigExecRigDescBuilder *builder,
                                eval::OpStepLayout *layout, std::string *error);
-/// Resolves a compose family lookup (eval::OpComposeLookupSource).
 bool RigExecBakedLookUpCompose(const RigExecBakedProgramImpl &B,
                                const eval::OpLookup &lookup,
                                const RigExecTypeDesc &type, void *value,
                                std::string *error);
+const void *RigExecBakedComposeAddress(const RigExecBakedProgramImpl &B,
+                                       const eval::OpLookup &lookup,
+                                       const RigExecTypeDesc &type);
 /// Stores a compose family output (eval::OpComposeOutputTarget).
 /// A pose interpolator's status gives \p step its line.
 bool RigExecBakedStoreCompose(RigExecBakedProgramImpl &B,

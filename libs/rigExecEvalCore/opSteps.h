@@ -1643,24 +1643,14 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
     return true;
 }
 
-/// One run of a layout: its run state, the groups each chain-points input
-/// is handed (each range step sets its own group's entry), and the
-/// version of every op value, bumped by the step that writes it.
 struct OpStepState {
     std::unique_ptr<RigExecRunState> run;
-    /// Per hostInputs entry: the value a Lookup input reads, else null.
     std::vector<std::unique_ptr<OpPortValue>> lookedUp;
-    /// Per hostInputs entry: what OpLookedUpMoved recorded of the looked-up
-    /// input when its chain's head last ran.
+    std::vector<char> bound;
     std::vector<std::vector<uint8_t>> lookedUpBytes;
-    /// Per op value a node step writes: the bytes of a trivially copyable
-    /// value when its version last moved.
     std::vector<std::vector<uint8_t>> valueBytes;
     std::vector<std::vector<const void *>> groupPoints;
     std::vector<RigExecOpGroups> groups;
-    /// Per hostInputs entry read through a neighbourhood input, per group:
-    /// the groups table that group's range reads and its RigExecOpGroups;
-    /// and the groups it reads, found by the chain's head.
     std::vector<std::vector<std::vector<const void *>>> haloPoints;
     std::vector<std::vector<RigExecOpGroups>> haloGroups;
     std::vector<std::vector<std::vector<uint32_t>>> haloReads;
@@ -1774,11 +1764,22 @@ OpGroupPoints(const OpStepLayout &layout, Host &host, const OpHostInput &input,
                : host.ChainVersionGroupPoints(layout.lookups[input.object], g);
 }
 
-/// Points \p state's run at the host's values: each matrix input at what
-/// \p host.Matrix answers, each input read group by group at a group
-/// table its range steps fill, one per group for a neighbourhood input.
-/// Call it on a new or cloned state, before its first step, whenever the
-/// host's storage moved; a clone takes its source's haloReads.
+template <class Host>
+const void *
+OpLookupAddress(const Host &host, const OpLookup &lookup,
+                const RigExecTypeDesc &type)
+{
+    if (!type.triviallyCopyable)
+        return nullptr;
+    if (lookup.source == uint8_t(OpLookupSource::Matrix))
+        return type.size == 16 * sizeof(double)
+                   ? host.Matrix(lookup.part ? OpHostSource::BaseMatrix
+                                             : OpHostSource::FinalMatrix,
+                                 lookup.object)
+                   : nullptr;
+    return host.LookUpAddress(lookup, type);
+}
+
 template <class Host>
 bool
 BindOpStepState(const OpStepLayout &layout, Host &host, OpStepState *state,
@@ -1792,6 +1793,7 @@ BindOpStepState(const OpStepLayout &layout, Host &host, OpStepState *state,
     state->haloReads.resize(layout.hostInputs.size());
     state->lookedUp.clear();
     state->lookedUp.resize(layout.hostInputs.size());
+    state->bound.assign(layout.hostInputs.size(), 0);
     state->lookedUpBytes.assign(layout.hostInputs.size(), {});
     state->valueBytes.resize(layout.OpValueCount());
     state->versions.resize(layout.OpValueCount(), 0);
@@ -1823,9 +1825,17 @@ BindOpStepState(const OpStepLayout &layout, Host &host, OpStepState *state,
         if (input.source == OpHostSource::Lookup && !layout.grouped[i]) {
             const RigExecPortDesc &port =
                 layout.nodes[input.node].op->ports[input.port];
-            state->lookedUp[i] = std::make_unique<OpPortValue>(
-                *RigExecRegistry::Get().TypeAt(port.type->Index()).desc);
-            if (!state->run->PointInput(id, state->lookedUp[i]->Value()))
+            const RigExecTypeDesc &type =
+                *RigExecRegistry::Get().TypeAt(port.type->Index()).desc;
+            state->lookedUp[i] = std::make_unique<OpPortValue>(type);
+            const void *at =
+                layout.chainOf[input.node] == kRigExecInvalidIndex &&
+                        layout.echoStart[i] == layout.echoStart[i + 1]
+                    ? OpLookupAddress(host, layout.lookups[input.object], type)
+                    : nullptr;
+            state->bound[i] = at ? 1 : 0;
+            if (!state->run->PointInput(id,
+                                        at ? at : state->lookedUp[i]->Value()))
                 return OpLayoutFail(
                     error, "node " + std::to_string(input.node) +
                                " has no input " + std::to_string(input.port));
@@ -2114,14 +2124,14 @@ OpLookUpAt(const OpStepLayout &layout, Host &host, uint32_t index,
     return true;
 }
 
-/// Resolves node \p node's Lookup inputs in layout order, storing a
-/// hostOutput of a looked-up input before the next lookup.
 template <class Host>
 bool
 ResolveOpLookups(const OpStepLayout &layout, Host &host, OpStepState *state,
                  size_t node, std::string *error)
 {
     for (const uint32_t i : layout.lookupsOf[node]) {
+        if (state->bound[i])
+            continue;
         OpPortValue &value = *state->lookedUp[i];
         const uint32_t lookup = layout.hostInputs[i].object;
         if (!OpLookUpAt(layout, host, lookup, value.Type(), value.Value(),

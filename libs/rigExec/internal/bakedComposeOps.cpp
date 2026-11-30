@@ -1249,6 +1249,18 @@ RigExecBakedAddComposeOps(const RigExecBakedProgramImpl &B,
     return true;
 }
 
+const void *
+RigExecBakedComposeAddress(const RigExecBakedProgramImpl &B,
+                           const eval::OpLookup &lookup,
+                           const RigExecTypeDesc &type)
+{
+    if (lookup.source != uint8_t(eval::OpLookupSource::ComposeInputs) ||
+        lookup.object >= B.paths.size())
+        return nullptr;
+    return eval::compose_lookups::ComposeInputAddress<BakedPoseMath>(
+        BakedPoseInputs(&B), lookup.object, lookup.read, type);
+}
+
 bool
 RigExecBakedLookUpCompose(const RigExecBakedProgramImpl &B,
                           const eval::OpLookup &lookup,

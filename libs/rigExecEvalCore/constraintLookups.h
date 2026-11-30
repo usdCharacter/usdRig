@@ -552,6 +552,31 @@ LookUpComposeInput(const Inputs &inputs, size_t slot, uint8_t read,
     }
 }
 
+template <class Math, class Inputs>
+const void *
+ComposeInputAddress(const Inputs &inputs, size_t slot, uint8_t read,
+                    const RigExecTypeDesc &type)
+{
+    using R = OpComposeRead;
+    if (!type.triviallyCopyable || type.size != sizeof(typename Math::Mat4) ||
+        (R(read) != R::PosedAuthoredMatrix && R(read) != R::PosedDefault &&
+         R(read) != R::ParentDefaultInverse && R(read) != R::ParentSpace))
+        return nullptr;
+    PoseSlotComposeT<Math> view;
+    if (!inputs.slotCompose(slot, &view))
+        return nullptr;
+    switch (R(read)) {
+    case R::PosedAuthoredMatrix:
+        return view.posedAuthoredM;
+    case R::PosedDefault:
+        return view.posedD;
+    case R::ParentDefaultInverse:
+        return view.parentDinv;
+    default:
+        return view.parentSpaceM;
+    }
+}
+
 /// Input \p read (OpSwitchRead) of space switch \p sw, from the tables
 /// \p inputs holds this run.
 template <class Math, class Inputs>

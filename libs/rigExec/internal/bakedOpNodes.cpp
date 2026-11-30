@@ -242,6 +242,11 @@ struct BakedOpHost {
     {
         return RigExecBakedLookUpCompose(B, lookup, type, value, error);
     }
+    const void *LookUpAddress(const eval::OpLookup &lookup,
+                              const RigExecTypeDesc &type) const
+    {
+        return RigExecBakedComposeAddress(B, lookup, type);
+    }
     bool StoreCompose(const eval::OpHostOutput &output, const void *value,
                       std::string *error) const
     {

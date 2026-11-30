@@ -1063,6 +1063,11 @@ struct GroupHost {
             return slot < bases.size() ? bases[slot].data() : nullptr;
         return matrix.data();
     }
+    const void *LookUpAddress(const eval::OpLookup &,
+                              const RigExecTypeDesc &) const
+    {
+        return nullptr;
+    }
     const void *PresentMatrix(const eval::OpLookup &lookup) const
     {
         const auto &table =

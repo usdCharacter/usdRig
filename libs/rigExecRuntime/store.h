@@ -1052,10 +1052,12 @@ bool RrLookUpSpace(const RrProgram *program, const eval::OpLookup &lookup,
 bool RrStoreSpace(RrProgram *program, size_t step,
                   const eval::OpHostOutput &output, const void *value,
                   std::string *error);
-/// Resolves a compose family lookup (eval::OpComposeLookupSource).
 bool RrLookUpCompose(const RrProgram *program, const eval::OpLookup &lookup,
                      const RigExecTypeDesc &type, void *value,
                      std::string *error);
+const void *RrComposeAddress(const RrProgram *program,
+                             const eval::OpLookup &lookup,
+                             const RigExecTypeDesc &type);
 /// Stores a compose family output (eval::OpComposeOutputTarget).
 /// A pose interpolator's status gives step \p step its line.
 bool RrStoreCompose(RrProgram *program, size_t step,

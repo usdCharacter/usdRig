@@ -579,6 +579,16 @@ _RrStoreLadder(RrProgram *program, uint32_t object, uint32_t port,
 
 } // namespace
 
+const void *
+RrComposeAddress(const RrProgram *program, const eval::OpLookup &lookup,
+                 const RigExecTypeDesc &type)
+{
+    if (lookup.source != uint8_t(eval::OpLookupSource::ComposeInputs))
+        return nullptr;
+    return eval::compose_lookups::ComposeInputAddress<RrPoseMath>(
+        RrPoseInputs(program), lookup.object, lookup.read, type);
+}
+
 bool
 RrLookUpCompose(const RrProgram *program, const eval::OpLookup &lookup,
                 const RigExecTypeDesc &type, void *value, std::string *error)

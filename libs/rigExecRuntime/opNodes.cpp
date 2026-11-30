@@ -371,6 +371,11 @@ struct RrOpHost {
     {
         return RrLookUpCompose(&p, lookup, type, value, error);
     }
+    const void *LookUpAddress(const eval::OpLookup &lookup,
+                              const RigExecTypeDesc &type) const
+    {
+        return RrComposeAddress(&p, lookup, type);
+    }
     bool StoreCompose(const eval::OpHostOutput &output, const void *value,
                       std::string *error) const
     {
