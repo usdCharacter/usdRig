@@ -105,7 +105,7 @@ USD assets must likewise be opened with the updated schema and runtime.
 
 ## Affine frame computation contracts
 
-The stage-free `libs/rigExecMath/affineFrameKernels.cpp` implements joint
+The stage-free `libs/rigExecMath/affineFrameKernel.h` implements joint
 inheritance, affine frame copying/mapping, weighted rest-to-pose parenting,
 constraint space conversion, tracking, stretch and location remapping.
 Production evaluation runs these kernels as provider-program operations

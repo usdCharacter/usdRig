@@ -124,7 +124,6 @@ target_include_directories(rigExecMath INTERFACE
 if (RIGEXEC_WITH_USD)
 # rigExecMathGf: the point-frame and solver kernels written against Gf.
 add_library(rigExecMathGf STATIC
-    libs/rigExecMath/affineFrameKernels.cpp
     libs/rigExecMath/pointFrame.cpp
     libs/rigExecMath/solvers.cpp
     libs/rigExecMath/singleChainIk.cpp

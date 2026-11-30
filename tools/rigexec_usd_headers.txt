@@ -34,7 +34,6 @@ rigExec/internal/taskListCache.h
 rigExec/internal/valueAddress.h
 rigExec/internal/weightPackets.h
 rigExec/internal/weightReference.h
-rigExecMath/affineFrameKernels.h
 rigExecMath/dualQuat.h
 rigExecMath/geometryKernels.h
 rigExecMath/rbf.h
