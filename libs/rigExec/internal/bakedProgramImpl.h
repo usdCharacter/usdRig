@@ -49,7 +49,7 @@
 #include "rigExecMath/rbf.h"
 #include "rigExecMath/singleChainIk.h"
 #include "rigExecMath/switchMathKernel.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExecMath/splineIk.h"
 #include "rigExecMath/surfaceKernelCache.h"
 

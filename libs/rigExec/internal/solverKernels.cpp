@@ -4,7 +4,7 @@
 #include "rigExecMath/dualQuat.h"
 #include "rigExecMath/geometryKernels.h"
 #include "rigExecMath/ribbonFramesKernel.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExecMath/switchMathKernel.h"
 
 #include "pxr/base/gf/math.h"

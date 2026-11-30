@@ -23,7 +23,7 @@
 #include "rigExecMath/pointBlocks.h"
 #include "rigExec/api/gfMath.h"
 #include "rigExecMath/simdKernels.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 
 #include "pxr/base/tf/getenv.h"
 #include "pxr/base/tf/hash.h"

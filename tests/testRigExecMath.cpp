@@ -7,7 +7,7 @@
 #include "rigExecMath/geometryKernels.h"
 #include "rigExec/api/gfPropertyMath.h"
 #include "rigExecMath/simdKernels.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExecMath/surfaceProjectorKernel.h"
 #include "rigExecMath/spatialAccel.h"
 #include "rigExec/api/gfWeightFields.h"

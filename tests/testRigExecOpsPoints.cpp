@@ -15,7 +15,7 @@
 #include "rigExecMath/simdKernels.h"
 #include "rigExecMath/skinKernel.h"
 #include "rigExec/api/gfSingleChainIk.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExec/api/gfSplineIk.h"
 #include "rigExecMath/surfaceProjectorKernel.h"
 #include "rigExec/api/gfWeightFields.h"

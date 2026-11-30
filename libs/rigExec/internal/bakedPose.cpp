@@ -31,7 +31,7 @@
 
 #include "rigExecMath/geometryKernels.h"
 #include "rigExec/api/gfMath.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExec/api/gfSplineIk.h"
 
 #include "pxr/base/gf/math.h"

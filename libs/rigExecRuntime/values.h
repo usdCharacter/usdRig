@@ -8,6 +8,7 @@
 
 #include "rigExecBinary/wireTypes.h"
 #include "rigExecMath/pointFrame.h"
+#include "rigExecMath/solverTypes.h"
 #include "rigExecMath/switchMathKernel.h"
 #include "rigExecMath/runtimeMath.h"
 
@@ -268,14 +269,6 @@ struct RrConstraintArraysLive {
     std::vector<double> poleWeights;
     std::vector<std::string> poleDiagnostics;
     bool poleOk = true;
-};
-
-// Mirrors RigExecConstraintSource: one resolved constraint source.
-struct RrConstraintSource {
-    RrPointFrame frame;
-    double normalizedWeight = 1.0;
-    RrVec3d translationOffset = RrVec3d(0.0);
-    RrVec3d rotationOffsetDegrees = RrVec3d(0.0);
 };
 
 // One commit's per-run scratch, mirroring RigExecBakedCommit's run state.

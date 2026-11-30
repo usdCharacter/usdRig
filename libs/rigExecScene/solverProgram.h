@@ -1,7 +1,7 @@
 #ifndef RIGEXEC_GRAPH_SOLVER_PROGRAM_H
 #define RIGEXEC_GRAPH_SOLVER_PROGRAM_H
 #include "rigExecSchema/schemaNames.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExec/api/gfSplineIk.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecMath/jointGroupKernel.h"

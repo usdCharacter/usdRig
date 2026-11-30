@@ -191,6 +191,13 @@ RigExecAsRr(GfVec3f *points)
     return reinterpret_cast<RrVec3f *>(points);
 }
 
+inline const RrMat4d *
+RigExecAsRr(const GfMatrix4d *matrices)
+{
+    static_assert(RigExecSameLayout<GfMatrix4d, RrMat4d>());
+    return reinterpret_cast<const RrMat4d *>(matrices);
+}
+
 inline bool
 RigExecPointsToMatrix(const std::array<GfVec3d, 4> &restPoints,
                       const std::array<GfVec3d, 4> &posePoints,

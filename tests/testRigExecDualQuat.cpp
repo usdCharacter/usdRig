@@ -6,7 +6,7 @@
 // transform against the matrix path (informational, not asserted).
 #include "rigExecMath/dualQuat.h"
 #include "rigExecMath/simdKernels.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExecMath/skinAcceptance.h"
 
 #include "pxr/base/gf/rotation.h"

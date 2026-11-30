@@ -1,6 +1,6 @@
 #ifndef RIGEXEC_GRAPH_CONSTRAINT_PROGRAM_H
 #define RIGEXEC_GRAPH_CONSTRAINT_PROGRAM_H
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExec/api/gfSingleChainIk.h"
 namespace rigExec {
 /// IkFkMatch revises several controls from frames and channels the pose walk
