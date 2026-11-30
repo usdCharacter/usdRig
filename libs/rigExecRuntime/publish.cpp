@@ -7,7 +7,6 @@
 // guides-disabled shape the baked path mirrors.
 #include "rigExecRuntime/poseInternal.h"
 #include "rigExecRuntime/store.h"
-#include "rigExecRigTypes/rigTypes.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -284,18 +283,16 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
                        program->TextOrEmpty(kept->second) + " left"));
     }
 
+    store.xformMatrixPublished.assign(meta.xformSlots.size(), 0);
     for (size_t k = 0; k < meta.xformSlots.size(); ++k) {
         const size_t slot = size_t(meta.xformSlots[k]);
         if (!RrFrameUsable(store.fin[size_t(store.finLast[slot])])) {
-            store.providerXforms.erase(meta.paths[slot]);
-            store.providerBaseXforms.erase(meta.paths[slot]);
             poseDiagnostics->push_back(
                 "constraint target " + program->TextOrEmpty(meta.paths[slot]) +
                 " has an invalid final frame; transform omitted");
             continue;
         }
-        store.providerXforms[meta.paths[slot]] = store.finalMatrix[slot];
-        store.providerBaseXforms[meta.paths[slot]] = store.xformBase[k];
+        store.xformMatrixPublished[k] = 1;
     }
 
     // Joint publication, decided first so a frame that cannot publish
@@ -314,56 +311,6 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
                 " has a degenerate final frame; matrix omitted");
         }
     }
-    for (int index : meta.jointPublishOrder) {
-        const size_t k = size_t(index);
-        const size_t slot = size_t(meta.jointSlots[k]);
-        store.jointFramesBase[meta.jointPaths[k]] =
-            store.base[size_t(store.baseLast[slot])];
-        store.jointFramesFinal[meta.jointPaths[k]] =
-            store.fin[size_t(store.finLast[slot])];
-        if (store.jointMatrixPublished[k]) {
-            store.jointMatricesFinal[meta.jointPaths[k]] =
-                store.finalMatrix[slot];
-        } else {
-            store.jointMatricesFinal.erase(meta.jointPaths[k]);
-        }
-    }
-    for (int index : meta.controlPublishOrder) {
-        const size_t k = size_t(index);
-        const size_t slot = size_t(meta.controlSlots[k]);
-        store.controlFrames[meta.controlPaths[k]] =
-            store.fin[size_t(store.finLast[slot])];
-    }
-    if (program->opNodes && program->opNodes->state &&
-        program->opNodes->state->run) {
-        const RrOpNodes &nodes = *program->opNodes;
-        for (const eval::OpControlFrames &frames : nodes.layout.controlFrames) {
-            if (frames.node >= nodes.layout.nodes.size() ||
-                frames.port >= nodes.layout.nodes[frames.node].values.size())
-                continue;
-            RigExecValueRef ref;
-            ref.value = nodes.layout.nodes[frames.node].values[frames.port];
-            const auto *presented = static_cast<
-                const rigExecStd::RigExecArray<rigExecRig::PointFrame> *>(
-                nodes.state->run->GetValue(ref));
-            if (!presented)
-                continue;
-            for (size_t i = 0; i < frames.slots.size() && i < presented->Size();
-                 ++i) {
-                const size_t slot = size_t(frames.slots[i]);
-                if (slot >= meta.paths.size())
-                    continue;
-                const auto found = store.controlFrames.find(meta.paths[slot]);
-                if (found == store.controlFrames.end())
-                    continue;
-                const rigExecRig::PointFrame &frame = (*presented)[i];
-                for (size_t q = 0; q < 4; ++q)
-                    found->second.points[q] = frame.points[q];
-                found->second.flags = frame.flags;
-            }
-        }
-    }
-
     _RrAppendStepLines(program, RrStepLines::Interpolator, poseDiagnostics);
     // Pose outputs publish after property chains, as the native epilogue does.
     // The current typed weight also includes disabled or failed solve zeros.

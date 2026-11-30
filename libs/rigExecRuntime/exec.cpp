@@ -1310,25 +1310,52 @@ RigExecRuntimeReader::_Execute(std::string *error)
                 visit(entry.first, entry.second);
         };
     };
-    const auto joints = entries(store.jointMatricesFinal);
+    const RrOpNodes *nodes = program.opNodes.get();
+    const RigExecWireSlotMeta *meta = program.slotMeta;
+    const auto finalMatrix = [&](size_t slot) {
+        RrMat4d matrix;
+        if (!nodes || !RrServedMatrix(program, nodes->producers.finalMatrices,
+                                      slot, &matrix))
+            matrix = store.finalMatrix[slot];
+        return matrix;
+    };
+    const auto joints = [&](auto visit) {
+        if (!meta)
+            return;
+        for (size_t k = 0; k < meta->jointSlots.size() &&
+                           k < store.jointMatrixPublished.size();
+             ++k)
+            if (store.jointMatrixPublished[k])
+                visit(meta->jointPaths[k],
+                      finalMatrix(size_t(meta->jointSlots[k])));
+    };
     const auto moved = entries(store.movedProperties);
     const auto matrices = entries(store.movedMatrices);
     const auto frames = [&](auto visit) {
         const size_t count = std::min(
             {program.slotMeta ? program.slotMeta->paths.size() : size_t(0),
              store.volumePlaced.size(), store.volumePlacement.size()});
-        for (size_t slot = 0; slot < count; ++slot)
-            if (store.volumePlaced[slot])
-                visit(program.slotMeta->paths[slot],
-                      store.volumePlacement[slot]);
+        for (size_t slot = 0; slot < count; ++slot) {
+            if (!store.volumePlaced[slot])
+                continue;
+            RrMat4d placement;
+            if (!nodes || !RrServedMatrix(program, nodes->producers.placements,
+                                          slot, &placement))
+                placement = store.volumePlacement[slot];
+            visit(program.slotMeta->paths[slot], placement);
+        }
     };
     const auto fields = entries(store.weightFields);
     const auto providers = [&](auto visit) {
-        for (const auto &entry : store.providerXforms) {
-            const auto base = store.providerBaseXforms.find(entry.first);
-            if (base != store.providerBaseXforms.end())
-                visit(entry.first, std::make_pair(entry.second, base->second));
-        }
+        if (!meta)
+            return;
+        for (size_t k = 0; k < meta->xformSlots.size() &&
+                           k < store.xformMatrixPublished.size();
+             ++k)
+            if (store.xformMatrixPublished[k])
+                visit(meta->paths[size_t(meta->xformSlots[k])],
+                      std::make_pair(finalMatrix(size_t(meta->xformSlots[k])),
+                                     store.xformBase[k]));
     };
     _StagedRows<RigExecRuntimeJointMatrix> jointRows;
     _StagedRows<RigExecRuntimePoints> pointRows;

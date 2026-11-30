@@ -53,6 +53,7 @@ struct RrOpNodes {
     /// its aggregate (an FK chain's start frame).
     std::vector<uint8_t> solverLeading;
     eval::OpMatchOutputs matchOutputs;
+    eval::OpFrameProducers producers;
 };
 
 /// Builds \p program's op nodes from its file, when it holds any. False
@@ -63,6 +64,14 @@ struct RrOpNodes {
 bool RrOpenOpNodes(RrProgram *program, std::string *error);
 
 bool RrRunOpStep(RrProgram *program, size_t step, std::string *error);
+bool RrServedFrame(const RrProgram &program,
+                   const std::vector<eval::OpFrameProducer> &producers,
+                   size_t at, RrPointFrame *frame);
+bool RrServedMatrix(const RrProgram &program,
+                    const std::vector<eval::OpFrameProducer> &producers,
+                    size_t at, RrMat4d *matrix);
+bool RrServedSolverFrames(const RrProgram &program, size_t solver,
+                          std::vector<RrPointFrame> *frames);
 bool RrRunOpBatch(RrProgram *program, const size_t *steps, size_t count);
 uint64_t RrOpValueVersion(const RrProgram *program, uint32_t domain,
                           uint32_t slot);

@@ -475,10 +475,7 @@ struct RrStore {
     // from it, and clears it.
     std::vector<char> changedSinceRun;
     bool anyChangedSinceRun = false;
-    std::map<uint32_t, RrMat4d> providerXforms, providerBaseXforms;
-    std::map<uint32_t, RrMat4d> jointMatricesFinal;
-    std::map<uint32_t, RrPointFrame> jointFramesBase, jointFramesFinal;
-    std::map<uint32_t, RrPointFrame> controlFrames;
+    std::vector<char> xformMatrixPublished;
     /// The epilogue's shares of the chains' and derived targets' results,
     /// released once the reader API has copied them.
     std::map<uint32_t, RrRetainedArray<RrVec3f>> movedProperties;

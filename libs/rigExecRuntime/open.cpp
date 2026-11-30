@@ -700,6 +700,26 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     return self;
 }
 
+void
+RigExecRuntimeReader::_ServedProviderFrames(size_t slot, uint8_t role,
+                                            RrPointFrame *base,
+                                            RrPointFrame *final) const
+{
+    const auto &store = _program->store;
+    const RrOpNodes *nodes = _program->opNodes.get();
+    const uint32_t baseVersion = store.baseLast[slot];
+    const uint32_t finalVersion = store.finLast[slot];
+    if (!nodes ||
+        !RrServedFrame(*_program, nodes->producers.base, baseVersion, base))
+        *base = store.base[baseVersion];
+    if (nodes && (role & 2) &&
+        RrServedFrame(*_program, nodes->producers.presented, slot, final))
+        return;
+    if (!nodes ||
+        !RrServedFrame(*_program, nodes->producers.fin, finalVersion, final))
+        *final = store.fin[finalVersion];
+}
+
 std::vector<RigExecRuntimeProviderFrames>
 RigExecRuntimeReader::GetProviderFramePublications() const
 {
@@ -716,15 +736,8 @@ RigExecRuntimeReader::GetProviderFramePublications() const
         value.publicationRole = meta.publicationRoles[slot];
         value.baseVersion = store.baseLast[slot];
         value.finalVersion = store.finLast[slot];
-        value.base = store.base[value.baseVersion];
-        value.final = store.fin[value.finalVersion];
-        // A control publishes the frame the last run published for it, which
-        // an IK/FK match may present elsewhere than its final version.
-        if (value.publicationRole & 2) {
-            const auto published = store.controlFrames.find(meta.paths[slot]);
-            if (published != store.controlFrames.end())
-                value.final = published->second;
-        }
+        _ServedProviderFrames(slot, value.publicationRole, &value.base,
+                              &value.final);
         result.push_back(std::move(value));
     }
     return result;
@@ -740,15 +753,9 @@ RigExecRuntimeReader::GetProviderFinalFrame(size_t slot,
     const auto &meta = *_program->slotMeta;
     if (slot >= meta.paths.size())
         return false;
-    const auto &store = _program->store;
     *publicationRole = meta.publicationRoles[slot];
-    *final = store.fin[store.finLast[slot]];
-    // The same control override GetProviderFramePublications applies.
-    if (*publicationRole & 2) {
-        const auto published = store.controlFrames.find(meta.paths[slot]);
-        if (published != store.controlFrames.end())
-            *final = published->second;
-    }
+    RrPointFrame base;
+    _ServedProviderFrames(slot, *publicationRole, &base, final);
     return true;
 }
 
@@ -772,7 +779,8 @@ RigExecRuntimeReader::GetSolverFramePublications() const
         value.path =
             _program->TextOrEmpty(meta.solverArrayPaths[size_t(index)]);
         value.aggregate = uint32_t(meta.solverArrayElements[size_t(index)]);
-        value.frames = _program->store.aggregates[value.aggregate].frames;
+        if (!RrServedSolverFrames(*_program, value.aggregate, &value.frames))
+            value.frames = _program->store.aggregates[value.aggregate].frames;
         result.push_back(std::move(value));
     }
     return result;

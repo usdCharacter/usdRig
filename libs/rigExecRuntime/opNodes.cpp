@@ -17,6 +17,67 @@ namespace rigExec {
 
 namespace {
 
+struct RrWrites {
+    const RrProgram &p;
+
+    const std::vector<uint32_t> *CommitWrites(uint32_t commit, uint8_t target,
+                                              bool *base) const
+    {
+        using T = eval::OpOutputTarget;
+        if (!p.poses || commit >= p.poses->commits.size())
+            return nullptr;
+        const RigExecWireCommit &c = p.poses->commits[commit];
+        *base = target == uint8_t(T::CommitBaseSlots) ||
+                target == uint8_t(T::CommitBaseDescendants);
+        switch (T(target)) {
+        case T::CommitSlots:
+            return &c.slotWrites;
+        case T::CommitDescendants:
+            return &c.descendantWrites;
+        case T::CommitBaseSlots:
+            return &c.slotBaseWrites;
+        case T::CommitBaseDescendants:
+            return &c.descendantBaseWrites;
+        default:
+            return nullptr;
+        }
+    }
+    bool RefreshWrite(uint32_t refresh, bool base, uint32_t *version) const
+    {
+        if (!p.poses || refresh >= p.poses->providerRefreshes.size())
+            return false;
+        const auto &r = p.poses->providerRefreshes[refresh];
+        *version = uint32_t(base ? r.baseWrite : r.finWrite);
+        return true;
+    }
+    size_t RefreshCarryCount(uint32_t refresh) const
+    {
+        return p.poses && refresh < p.poses->providerRefreshes.size()
+                   ? p.poses->providerRefreshes[refresh].carries.size()
+                   : 0;
+    }
+    bool RefreshCarryWrite(uint32_t refresh, uint32_t k, bool base,
+                           uint32_t *version) const
+    {
+        const auto &carry = p.poses->providerRefreshes[refresh].carries[k];
+        *version = uint32_t(base ? carry.baseWrite : carry.finWrite);
+        return true;
+    }
+};
+
+const void *
+ProducedValue(const RrProgram &program, const eval::OpFrameProducer &producer)
+{
+    const RrOpNodes *nodes = program.opNodes.get();
+    if (!producer.FromOp() || !nodes || !nodes->state || !nodes->state->run ||
+        producer.node >= nodes->layout.nodes.size() ||
+        producer.port >= nodes->layout.nodes[producer.node].values.size())
+        return nullptr;
+    RigExecValueRef ref;
+    ref.value = nodes->layout.nodes[producer.node].values[producer.port];
+    return nodes->state->run->GetValue(ref);
+}
+
 bool
 Fail(std::string *error, std::string why)
 {
@@ -658,6 +719,44 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
     if (!eval::LayOutOpSteps(&layout, error))
         return false;
     nodes->matchOutputs = eval::IndexMatchOutputs(layout);
+    nodes->producers = eval::ClaimFrameProducers(
+        layout, p->store.fin.size(), p->store.base.size(),
+        p->poses ? p->poses->solvers.size() : 0,
+        p->slotMeta ? p->slotMeta->paths.size() : 0, RrWrites{*p});
+    if (p->slotMeta)
+        for (const int32_t slot : p->slotMeta->xformSlots) {
+            eval::HoldFrame(&nodes->producers.fin, size_t(slot));
+            eval::HoldFrame(&nodes->producers.base, size_t(slot));
+        }
+    if (file->commonGraph) {
+        const auto &common = *file->commonGraph;
+        for (const uint64_t id : common.excludedValues) {
+            if (id >= common.valueSpecs.size())
+                continue;
+            const auto &spec = common.valueSpecs[size_t(id)];
+            using SD = RigExecWireSlotDomain;
+            eval::OpFrameProducers &held = nodes->producers;
+            switch (SD(spec.domain)) {
+            case SD::PoseFin:
+                eval::HoldFrame(&held.fin, spec.slot);
+                break;
+            case SD::PoseBase:
+                eval::HoldFrame(&held.base, spec.slot);
+                break;
+            case SD::Aggregate:
+                eval::HoldFrame(&held.solvers, spec.slot);
+                break;
+            case SD::WeightFrames:
+                eval::HoldFrame(&held.placements, spec.slot);
+                break;
+            case SD::FinalMatrix:
+                eval::HoldFrame(&held.finalMatrices, spec.slot);
+                break;
+            default:
+                break;
+            }
+        }
+    }
     for (const RigExecOpCluster &cluster : p->opGraph.clusters) {
         if (!cluster.batch)
             continue;
@@ -935,6 +1034,76 @@ RigExecRuntimeReader::FindOpOutput(const std::string &name, size_t *index) const
             return true;
         }
     return false;
+}
+
+bool
+RrServedFrame(const RrProgram &program,
+              const std::vector<eval::OpFrameProducer> &producers, size_t at,
+              RrPointFrame *frame)
+{
+    if (at >= producers.size())
+        return false;
+    const eval::OpFrameProducer &producer = producers[at];
+    const void *value = ProducedValue(program, producer);
+    if (!value)
+        return false;
+    static_assert(sizeof(rigExecRig::PointFrame) == sizeof(RrPointFrame),
+                  "a rig frame is a runtime frame");
+    const rigExecRig::PointFrame *op =
+        producer.element == kRigExecInvalidIndex
+            ? static_cast<const rigExecRig::PointFrame *>(value)
+            : nullptr;
+    if (!op) {
+        const auto &list = *static_cast<
+            const rigExecStd::RigExecArray<rigExecRig::PointFrame> *>(value);
+        if (producer.element >= list.Size())
+            return false;
+        op = &list[producer.element];
+    }
+    for (size_t q = 0; q < 4; ++q)
+        frame->points[q] = op->points[q];
+    frame->flags = op->flags;
+    return true;
+}
+
+bool
+RrServedMatrix(const RrProgram &program,
+               const std::vector<eval::OpFrameProducer> &producers, size_t at,
+               RrMat4d *matrix)
+{
+    if (at >= producers.size())
+        return false;
+    const void *value = ProducedValue(program, producers[at]);
+    if (!value)
+        return false;
+    std::memcpy(static_cast<void *>(matrix), value, sizeof(RrMat4d));
+    return true;
+}
+
+bool
+RrServedSolverFrames(const RrProgram &program, size_t solver,
+                     std::vector<RrPointFrame> *frames)
+{
+    const RrOpNodes *nodes = program.opNodes.get();
+    if (!nodes || solver >= nodes->producers.solvers.size())
+        return false;
+    const void *value =
+        ProducedValue(program, nodes->producers.solvers[solver]);
+    if (!value)
+        return false;
+    const auto &array =
+        *static_cast<const rigExecRig::PointFrameArray *>(value);
+    const size_t leading =
+        solver < nodes->solverLeading.size() ? nodes->solverLeading[solver] : 0;
+    frames->clear();
+    for (size_t i = leading; i < array.frames.Size(); ++i) {
+        RrPointFrame frame;
+        for (size_t q = 0; q < 4; ++q)
+            frame.points[q] = array.frames[i].points[q];
+        frame.flags = array.frames[i].flags;
+        frames->push_back(frame);
+    }
+    return true;
 }
 
 int64_t

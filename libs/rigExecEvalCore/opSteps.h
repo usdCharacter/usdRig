@@ -2503,6 +2503,123 @@ MatchOutputValue(const RigExecRunState &run, uint32_t value)
     return static_cast<const T *>(run.GetValue(ref));
 }
 
+struct OpFrameProducer {
+    uint32_t node = kRigExecInvalidIndex;
+    uint32_t port = 0;
+    uint32_t element = kRigExecInvalidIndex;
+    bool host = false;
+
+    bool FromOp() const
+    {
+        return node != kRigExecInvalidIndex && !host;
+    }
+};
+
+struct OpFrameProducers {
+    std::vector<OpFrameProducer> fin, base, solvers, placements, finalMatrices,
+        presented;
+};
+
+inline void
+ClaimFrame(std::vector<OpFrameProducer> *producers, size_t at, uint32_t node,
+           uint32_t port, uint32_t element)
+{
+    if (at >= producers->size())
+        return;
+    OpFrameProducer &p = (*producers)[at];
+    if (p.node != kRigExecInvalidIndex)
+        p.host = true;
+    p.node = node;
+    p.port = port;
+    p.element = element;
+}
+
+inline void
+HoldFrame(std::vector<OpFrameProducer> *producers, size_t at)
+{
+    if (at < producers->size())
+        (*producers)[at].host = true;
+}
+
+template <class Writes>
+OpFrameProducers
+ClaimFrameProducers(const OpStepLayout &layout, size_t finCount,
+                    size_t baseCount, size_t solverCount, size_t slotCount,
+                    const Writes &writes)
+{
+    using T = OpOutputTarget;
+    OpFrameProducers out;
+    out.fin.resize(finCount);
+    out.base.resize(baseCount);
+    out.solvers.resize(solverCount);
+    out.placements.resize(slotCount);
+    out.finalMatrices.resize(slotCount);
+    out.presented.resize(slotCount);
+    constexpr uint32_t none = kRigExecInvalidIndex;
+    for (const OpHostOutput &h : layout.hostOutputs) {
+        if (h.node >= layout.nodes.size())
+            continue;
+        const auto claim = [&](std::vector<OpFrameProducer> *to, size_t at,
+                               uint32_t element) {
+            ClaimFrame(to, at, h.node, h.port, element);
+        };
+        switch (T(h.target)) {
+        case T::ComposeBase:
+            claim(&out.fin, h.object, none);
+            claim(&out.base, h.object, none);
+            break;
+        case T::CommitSlots:
+        case T::CommitDescendants:
+        case T::CommitBaseSlots:
+        case T::CommitBaseDescendants: {
+            bool isBase = false;
+            const std::vector<uint32_t> *versions =
+                writes.CommitWrites(h.object, h.target, &isBase);
+            if (!versions)
+                break;
+            for (uint32_t i = 0; i < versions->size(); ++i)
+                claim(isBase ? &out.base : &out.fin, (*versions)[i], i);
+            break;
+        }
+        case T::RefreshBase:
+        case T::RefreshFinal: {
+            const bool isBase = T(h.target) == T::RefreshBase;
+            uint32_t version = 0;
+            if (writes.RefreshWrite(h.object, isBase, &version))
+                claim(isBase ? &out.base : &out.fin, version, none);
+            break;
+        }
+        case T::RefreshCarryBase:
+        case T::RefreshCarryFinal: {
+            const bool isBase = T(h.target) == T::RefreshCarryBase;
+            const size_t carries = writes.RefreshCarryCount(h.object);
+            for (uint32_t k = 0; k < carries; ++k) {
+                uint32_t version = 0;
+                if (writes.RefreshCarryWrite(h.object, k, isBase, &version))
+                    claim(isBase ? &out.base : &out.fin, version, k);
+            }
+            break;
+        }
+        case T::SolverFrames:
+            claim(&out.solvers, h.object, none);
+            break;
+        case T::VolumePlacement:
+            claim(&out.placements, h.object, none);
+            break;
+        case T::ProviderFinalMatrix:
+            claim(&out.finalMatrices, h.object, none);
+            break;
+        default:
+            break;
+        }
+    }
+    for (const OpControlFrames &frames : layout.controlFrames)
+        for (uint32_t i = 0; i < frames.slots.size(); ++i)
+            ClaimFrame(&out.presented, size_t(frames.slots[i]), frames.node,
+                       frames.port, i);
+    return out;
+}
+
 } // namespace eval
 } // namespace rigExec
 
