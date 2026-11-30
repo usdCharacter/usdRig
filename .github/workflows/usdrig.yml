@@ -201,9 +201,9 @@ jobs:
       - name: Every registered C++ test is usd-free
         run: |
           ctest --test-dir build-engine -N -L usd-free | tail -1 > usd-free.txt
-          ctest --test-dir build-engine -N -L 'rigExec' | tail -1 > labelled.txt
-          cat usd-free.txt labelled.txt
-          cmp usd-free.txt labelled.txt
+          ctest --test-dir build-engine -N | tail -1 > registered.txt
+          cat usd-free.txt registered.txt
+          cmp usd-free.txt registered.txt
 
       - name: Run the usd-free tests
         run: ctest --test-dir build-engine -L usd-free --output-on-failure -j 4
