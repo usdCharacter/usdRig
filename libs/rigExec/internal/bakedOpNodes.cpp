@@ -809,8 +809,9 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                                              0) == revision.groupWritten.end();
             const auto points = [&](RigExecNodeId node,
                                     const RigExecPortHandle &port,
-                                    bool neighbourhood) {
-                if (previousOut &&
+                                    bool neighbourhood,
+                                    bool fedOnlyBeforeEntering = true) {
+                if (previousOut && fedOnlyBeforeEntering &&
                     (previousWritesAll ||
                      (!neighbourhood && !revision.opWhole && !previousWhole)) &&
                     !revision.weightCurrentPhase &&
@@ -1736,7 +1737,7 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                 builder->AddOp(rigExecOps::MatrixDeform(), &payload);
             builder->Connect(mover, rigExecOps::MoverTransformOut(), deform,
                              rigExecOps::MatrixDeformTransform());
-            points(deform, rigExecOps::MatrixDeformPoints(), false);
+            points(deform, rigExecOps::MatrixDeformPoints(), false, false);
             enabled(deform, rigExecOps::MatrixDeformEnabled());
             if (revision.opMatrixRadialLeaf)
                 bind(deform, rigExecOps::MatrixDeformRadial(),
