@@ -56,6 +56,7 @@ layout(std430, binding = 5) writeonly buffer RxOut { float outPoints[]; };
 layout(std430, binding = 6) buffer RxStatus { int status[]; };
 uniform int pointCount;
 uniform int opCount;
+#define RX_PRECISE
 #define RX_OP(i) ops[i]
 #define RX_SF(i) staticF[i]
 #define RX_SI(i) staticI[i]

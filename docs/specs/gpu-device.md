@@ -3,9 +3,11 @@
 `RigExecGpuDevice` ([gpuDevice.h](../../libs/rigExec/api/gpuDevice.h)) is the
 interface GPU-capable RigExec ops will run on. A host implements it on its
 backend, the way it implements `RigExecTaskSystem` on its thread pool. It is
-USD-free and names no graphics API. Nothing evaluates through it yet: it
-exists with a CPU reference device and one worked kernel, so the backends
-have a contract and a judge before they are written.
+USD-free and names no graphics API. It has a CPU reference device, which
+judges every backend, and a Vulkan device
+([vulkanDevice.h](../../libs/rigExecGpuDevice/vulkanDevice.h)). Evaluation
+does not reach either yet: the GPU deform mode below still runs on the
+OpenGL executor.
 
 ## Today's GPU path
 
@@ -95,18 +97,76 @@ recorded on a worker thread and submitted by the owner. It also checks that
 each malformed submission is refused before anything runs. The test links
 no OpenUSD library, so CI without a GPU runs the whole path.
 
+## The Vulkan device
+
+`RigExecCreateVulkanGpuDevice` lives in `rigExecGpuDevice`, a static
+library that links no OpenUSD library, OpenGL or `garch`. It loads the
+Vulkan loader at run time (`vulkan-1.dll`, `libvulkan.so.1`), so a
+machine without one gets a null device and the reason, never a load
+failure. It picks a discrete GPU first, then an integrated, virtual or CPU
+device (lavapipe), with one compute queue.
+
+- **Build.** `RIGEXEC_WITH_VULKAN` defaults to ON when CMake finds the
+  Vulkan headers and `glslc`, and OFF otherwise; with it OFF the device
+  answers "built without Vulkan" and every other target builds as before.
+  The kernels are GLSL under
+  [libs/rigExecGpuDevice/shaders](../../libs/rigExecGpuDevice/shaders),
+  compiled to SPIR-V by `glslc` at build time. No SPIR-V is checked in.
+- **Thread.** The device keeps the reference device's rule: it belongs to
+  the thread that created it. `RigExecGpuDeviceRunner`
+  ([deviceRunner.h](../../libs/rigExecGpuDevice/deviceRunner.h)) owns a
+  worker thread that creates a device from a factory and runs deform jobs
+  (`RigExecGpuDeformJob`) there, like the OpenGL executor; callers wait on
+  a queue at the publication boundary. No lock is taken inside a kernel or
+  a command.
+- **Mapping.** A buffer is device-local memory, zeroed by the next
+  submission. A submission is one command buffer with a full compute and
+  transfer barrier between commands; uploads and downloads go through a
+  host-visible staging buffer, and downloads are copied out when `Wait` or
+  `IsComplete` sees the fence. A dispatch's uniform block is its push
+  constants, followed by the invocation count as one `uint`, so the
+  uniform limit is the device's push-constant size less four bytes. The
+  workgroup size is specialization constant 0. An empty binding binds a
+  device-owned dummy range.
+- **Kernels.** The deform program kernel runs
+  [gpuDeformProgram.h](../../libs/rigExecMath/gpuDeformProgram.h) from the
+  same GLSL body the OpenGL executor and the Storm ExtComputation compile
+  (`gpuDeformBody.glsl`, embedded into `rigExecGpu` as text at
+  configure time). Its host code is the program's float CPU judge, so the
+  same runner also runs on the reference device. MatrixDeform has SPIR-V
+  too and needs `shaderFloat64` for its double uniform block.
+
+### Precision
+
+The Vulkan build of the deform body declares its accumulators `precise`,
+which forbids fusing a multiply and an add. Vulkan rounds a float add,
+subtract and multiply correctly, so ops made only of those agree with
+their CPU code bit for bit:
+
+| Kernel | Against | Result |
+| --- | --- | --- |
+| MatrixDeform | reference device (the op's SSE kernel) | bit-identical |
+| Deform program: Matrix, SkinLinear, Blend, Wire | float judge | bit-identical |
+| Deform program: MatrixRadial, SkinDualQuat | float judge | tolerance (sin, cos, sqrt, divide are not correctly rounded) |
+
+The OpenGL executor was never bit-identical to its judge: its compiler may
+fuse, and `testRigExecGpuDeform` holds it to a tolerance. The float judge
+itself agrees with the CPU op chain to a tolerance, not to the bit, because
+the op kernels compute some steps in double. `testRigExecGpuVulkan` checks
+the table above on a real device, and the runner's results on the
+reference device bit for bit. With no Vulkan device it runs the reference
+checks and reports itself skipped.
+
 ## What moves at step 11
 
-- A Vulkan backend comes first, then CUDA. Each takes kernels' SPIR-V or
-  PTX through `RigExecGpuKernelCode` and is judged against the reference
-  device in units in the last place: fused multiply-add and reduction order
-  may differ in the last bits.
+- CUDA follows the Vulkan device. It takes PTX through
+  `RigExecGpuKernelCode` and is judged against the reference device.
 - Ops gain device lowering on their descriptors. An op that can run on the
   device names its kernel, and compile registers it once and records
   dispatches into the program's command lists.
-- The GL executor's deform and cloth work moves onto registered kernels.
-  `rigExecGpu` drops OpenGL and `garch`, and imaging stops sharing a GL
-  context with it.
+- The GL executor's work moves onto the device runner. `rigExecGpu`
+  drops OpenGL and `garch`, and imaging stops sharing a GL context with
+  it. Storm's ExtComputation keeps compiling the shared GLSL body.
 - Device outputs are store columns. The USD adapter interleaves them for
   Storm as it does host columns.
 
