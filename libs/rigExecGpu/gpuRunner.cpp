@@ -1,15 +1,15 @@
-#include "rigExecGpu/vulkanRunner.h"
+#include "rigExecGpu/gpuRunner.h"
 
+#include "rigExec/internal/gpuCloth.h"
+#include "rigExec/internal/gpuDeformTranslation.h"
+
+#include "rigExecGpuDevice/deviceKernels.h"
 #include "rigExecGpuDevice/deviceRunner.h"
 #include "rigExecGpuDevice/vulkanDevice.h"
-
-#include "pxr/base/tf/getenv.h"
 
 #include <atomic>
 #include <memory>
 #include <thread>
-
-PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace rigExec {
 
@@ -53,13 +53,7 @@ _Runner()
 } // namespace
 
 bool
-RigExecGpuVulkanSelected()
-{
-    return TfGetenv("RIGEXEC_GPU_BACKEND") == "vulkan";
-}
-
-bool
-RigExecGpuVulkanAvailable(std::string *description)
+RigExecGpuDeviceAvailable(std::string *description)
 {
     RigExecGpuDeviceRunner *runner = _Runner();
     if (runner && description)
@@ -68,7 +62,7 @@ RigExecGpuVulkanAvailable(std::string *description)
 }
 
 size_t
-RigExecGpuVulkanClothSolveCount()
+RigExecGpuClothSolveCount()
 {
     if (_runnerState.load(std::memory_order_acquire) != _Ready)
         return 0;
@@ -77,27 +71,45 @@ RigExecGpuVulkanClothSolveCount()
 }
 
 bool
-RigExecGpuVulkanRunDeform(std::vector<RigExecGpuDeformJob> *jobs)
+RigExecGpuRunDeform(std::vector<RigExecGpuDeformJob> *jobs)
 {
     RigExecGpuDeviceRunner *runner = _Runner();
     return runner && runner->Run(jobs);
 }
 
 bool
-RigExecGpuVulkanRunCloth(std::vector<RigExecGpuClothJob> *jobs)
+RigExecGpuRunCloth(std::vector<RigExecGpuClothJob> *jobs)
 {
     RigExecGpuDeviceRunner *runner = _Runner();
     return runner && runner->HasCloth() && runner->RunCloth(jobs);
 }
 
 void
-RigExecGpuVulkanRelease(uint64_t key)
+RigExecGpuReleaseKey(uint64_t key)
 {
     if (_runnerState.load(std::memory_order_acquire) != _Ready)
         return;
     if (RigExecGpuDeviceRunner *runner =
             _runner.load(std::memory_order_acquire))
         runner->Release(key);
+}
+
+void
+RigExecGpuRegisterDeformRunner()
+{
+    if (!RigExecGpuHasVulkanKernels())
+        return;
+    RigExecSetGpuDeviceReleaser(&RigExecGpuReleaseKey);
+    RigExecSetGpuDeformRunner(&RigExecGpuRunDeform);
+}
+
+void
+RigExecGpuRegisterClothRunner()
+{
+    if (!RigExecGpuHasVulkanKernels())
+        return;
+    RigExecSetGpuDeviceReleaser(&RigExecGpuReleaseKey);
+    RigExecSetGpuClothRunner(&RigExecGpuRunCloth);
 }
 
 } // namespace rigExec

@@ -248,7 +248,7 @@ if (RIGEXEC_WITH_VULKAN)
         "${_rigexec_gpu_shaders}/gpuDeform.comp"
         DEPENDS "${_rigexec_gpu_shaders}/gpuDeformBody.glsl")
     rigexec_compile_spirv("${_rigexec_gpu_generated}/cloth.spv.inc"
-        "${_rigexec_gpu_shaders}/cloth.glsl" DEFINES RX_VULKAN)
+        "${_rigexec_gpu_shaders}/cloth.glsl")
     rigexec_compile_spirv("${_rigexec_gpu_generated}/matrixDeform.spv.inc"
         "${_rigexec_gpu_shaders}/matrixDeform.comp")
     target_sources(rigExecGpuDevice PRIVATE
@@ -417,24 +417,16 @@ target_link_libraries(rigExecAuthoring PUBLIC
 # through rigExecScene, which brings rigExec.
 target_link_libraries(rigExecAuthoring PRIVATE rigExecMathGf rigExecScene)
 
-# rigExecGpu: the per-vertex deform program on the GPU as an OpenGL 4.5
-# compute shader, on a worker thread that owns its own hidden context, and
-# the GLSL body the Storm ExtComputation kernel shares.
 add_library(rigExecGpu SHARED
-    libs/rigExecGpu/glContext.cpp
-    libs/rigExecGpu/gpuDeformExecutor.cpp
     libs/rigExecGpu/gpuDeformShader.cpp
-    libs/rigExecGpu/clothShader.cpp
-    libs/rigExecGpu/vulkanRunner.cpp)
+    libs/rigExecGpu/gpuRunner.cpp)
 target_include_directories(rigExecGpu PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
-target_link_libraries(rigExecGpu PUBLIC rigExec tf gf)
-target_link_libraries(rigExecGpu PRIVATE garch rigExecGpuDevice)
+target_link_libraries(rigExecGpu PUBLIC rigExecMath)
+target_link_libraries(rigExecGpu PRIVATE rigExec rigExecGpuDevice)
 rigexec_embed_text("${_rigexec_gpu_shaders}/gpuDeformBody.glsl"
     "${_rigexec_gpu_generated}/gpuDeformBody.glsl.h" kRigExecGpuDeformBodyText)
-rigexec_embed_text("${_rigexec_gpu_shaders}/cloth.glsl"
-    "${_rigexec_gpu_generated}/cloth.glsl.h" kRigExecGpuClothText)
 target_include_directories(rigExecGpu PRIVATE "${_rigexec_gpu_generated}")
 endif()  # RIGEXEC_WITH_USD
 include(cmake/WindowsArchiveLinks.cmake)
@@ -1068,12 +1060,6 @@ target_link_libraries(testRigExecGpuDeform PRIVATE rigExec rigExecScene rigExecG
 target_compile_definitions(testRigExecGpuDeform PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecGpuDeform COMMAND testRigExecGpuDeform)
-# The same program with the executor's start forced to throw: every
-# concurrent Get() must still settle on the terminal failed state.
-rigexec_add_test(NAME testRigExecGpuDeformStartupThrow COMMAND testRigExecGpuDeform)
-set_tests_properties(testRigExecGpuDeformStartupThrow PROPERTIES
-    ENVIRONMENT "RIGEXEC_GPU_TEST_THROW_STARTUP=1")
-# The cloth's device solve against the CPU kernel, and a live rig on it.
 add_executable(testRigExecGpuCloth tests/testRigExecGpuCloth.cpp)
 target_link_libraries(testRigExecGpuCloth PRIVATE rigExec rigExecScene rigExecGpu)
 target_compile_definitions(testRigExecGpuCloth PRIVATE

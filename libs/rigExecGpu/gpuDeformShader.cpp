@@ -7,12 +7,6 @@
 namespace rigExec {
 
 const char *
-RigExecGpuDeformKernelBody()
-{
-    return kRigExecGpuDeformBodyText;
-}
-
-const char *
 RigExecGpuDeformStormKernel()
 {
     static const std::string kernel =

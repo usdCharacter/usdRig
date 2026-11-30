@@ -9,7 +9,6 @@ layout(std430, binding = 5) readonly buffer RxHead { uint head[]; };
 layout(std430, binding = 6) buffer RxState { float state[]; };
 layout(std430, binding = 7) writeonly buffer RxOut { float outPoints[]; };
 
-#ifdef RX_VULKAN
 layout(push_constant) uniform RxClothUniforms {
     int N;
     int M;
@@ -36,31 +35,6 @@ layout(push_constant) uniform RxClothUniforms {
     int lastIteration;
     uint rxInvocations;
 };
-#else
-uniform int N;
-uniform int M;
-uniform int C;
-uniform int T;
-uniform int tickCount;
-uniform int substeps;
-uniform float frameSeconds;
-uniform float tetherSlack;
-uniform int oEnds;
-uniform int oColor;
-uniform int oAnchor;
-uniform int oTris;
-uniform int oKind;
-uniform int oRest;
-uniform int oInv;
-uniform int oPin;
-uniform int oTether;
-uniform int pass;
-uniform int tick;
-uniform int sub;
-uniform int color;
-uniform int firstIteration;
-uniform int lastIteration;
-#endif
 
 const int kInit = 0, kColor = 1, kParticle = 2, kCollider = 3;
 

@@ -24,7 +24,7 @@
 #include "rigExec/api/poseFrameReader.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/evaluatorTesting.h"
-#include "rigExecGpu/gpuDeformExecutor.h"
+#include "rigExecGpu/gpuRunner.h"
 #include "rigExecMath/pointFrame.h"
 #include "rigExecMath/rbf.h"
 #include "rigExecMath/skeleton2dKernel.h"
@@ -743,9 +743,7 @@ PYBIND11_MODULE(_rigexec, m)
     m.doc() = "RigExec native bindings: rigging API (spec section 4) and the "
               "staged rig evaluator.";
     m.attr("__version__") = "0.1.0";
-    // RIGEXEC_GPU_DEFORM=readback deforms on this executor.
     rigExec::RigExecGpuRegisterDeformRunner();
-    // Cloth solves on this executor unless RIGEXEC_GPU_CLOTH=0.
     rigExec::RigExecGpuRegisterClothRunner();
 
     py::class_<rigExec::RigExecPointFrame>(
