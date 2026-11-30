@@ -435,13 +435,6 @@ struct RrStore {
     std::vector<char> nativeFrameOk;
     std::vector<RrMat4d> xformBase, lastXformBase;
     std::vector<RrMat4d> switchFrames;
-    std::vector<RrMat4d> deltaBaseMatrix;
-    std::vector<char> deltaBaseOk;
-    // Per-frame solved constraint deltas, published by the pose family for
-    // the geometry fold (the baked B.deltaValues/deltaPresent). Indexed by
-    // constraint deltaBase, like deltaBaseMatrix; the pose step clears each
-    // entry it owns before solving, exactly as the baked step does, so no
-    // last-frame copy is retained.
     std::vector<RrMat4d> deltaValues;
     std::vector<char> deltaPresent;
     std::vector<char> revisionRan;

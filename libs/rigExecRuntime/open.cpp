@@ -645,8 +645,6 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     store.switchFrames.assign(poses.spaceCheckpoints.size(), identity);
     store.xformBase.assign(file.slotMeta->xformSlots.size(), identity);
     store.lastXformBase.assign(file.slotMeta->xformSlots.size(), identity);
-    store.deltaBaseMatrix.assign(geometry.deltaBasePaths.size(), identity);
-    store.deltaBaseOk.assign(geometry.deltaBasePaths.size(), 0);
     store.deltaValues.assign(geometry.deltaBasePaths.size(), identity);
     store.deltaPresent.assign(geometry.deltaBasePaths.size(), 0);
     store.revisionRan.assign(revisions, 0);

@@ -844,9 +844,6 @@ TestConstraintSourceAndPropertyAliasKeys()
     B.constraints[0].sourceNatives = {0};
     B.nativeFrames.resize(1);
     B.nativeFrameOk = {1};
-    B.deltaBaseOk = {1};
-    B.deltaBaseMatrix = {GfMatrix4d(1)};
-    B.constraints[0].deltaBase = 0;
     std::string key;
     CHECK(RigExecBakedOpInputKey(B, step, &key));
     const auto initial = key;
@@ -856,8 +853,6 @@ TestConstraintSourceAndPropertyAliasKeys()
     B.nativeFrameOk[0] = 0;
     CHECK(RigExecBakedOpInputKey(B, step, &key) && key != initial);
     B.nativeFrameOk[0] = 1;
-    B.deltaBaseMatrix[0][0][0] = 2;
-    CHECK(RigExecBakedOpInputKey(B, step, &key) && key != initial);
     B.propertyChains.resize(1);
     B.propertyVersionCount = 2;
     B.propertyVersionValid = {1, 0};

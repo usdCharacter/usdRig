@@ -447,9 +447,7 @@ MeasureArenaBytes(const RigExecBakedProgramImpl &B, const char *rig)
     line("volume placements", VecBytes(B.volumePlacement));
 
     line("constraint deltas",
-         VecBytes(B.deltaValues) + VecBytes(B.deltaPresent) +
-             VecBytes(B.deltaBaseMatrix) + VecBytes(B.lastDeltaBaseMatrix) +
-             VecBytes(B.deltaBaseOk) + VecBytes(B.lastDeltaBaseOk));
+         VecBytes(B.deltaValues) + VecBytes(B.deltaPresent));
     line("cone state", VecBytes(B.lastOverridden) + VecBytes(B.lastHaveBase));
     // The provider ladder: per-frame state only while a rest channel can
     // move within the compiled rig, compiled rig constant tables otherwise.

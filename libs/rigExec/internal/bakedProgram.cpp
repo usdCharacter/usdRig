@@ -370,9 +370,8 @@ RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
     // denominator stood still.
     double prologueUs = 0, regionUs = 0;
 
-    // Capture required target sources in authored order. A failed read is
-    // request-wide typed admission refusal, not a degenerate numerical frame.
-    const auto stageFrames = [&B, &E, time]() {
+    std::string stageInputError;
+    const auto stageFrames = [&B, &E, time, inputError = &stageInputError]() {
         B.requiredStageFramesAdmission = RigExecRequiredStageFramesAdmission();
         if (B.xformSlots.empty() && B.nativeSources.empty() &&
             B.deltaBasePaths.empty()) {
@@ -395,15 +394,17 @@ RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
             B.base[slot] = frame;
             B.fin[slot] = frame;
         }
-        // And the target transform each geometry-domain constraint measures its
-        // delta against: a stage read even when the target is a RigExecJoint,
-        // because the delta is measured against the authored transform, not the
-        // rig frame.
+        RigExecBakedStageInputEdit inputs(B);
+        bool written = true;
         for (size_t k = 0; k < B.deltaBasePaths.size(); ++k) {
             GfMatrix4d matrix(1.0);
-            B.deltaBaseOk[k] = E._FrameFromXformRelativeToAsset(
+            const bool ok = E._FrameFromXformRelativeToAsset(
                 B.assetRoot, &cache, B.deltaBasePaths[k], nullptr, &matrix);
-            B.deltaBaseMatrix[k] = matrix;
+            written = inputs.DeltaBase(k, matrix, ok) && written;
+        }
+        if (!inputs.Commit() || !written) {
+            *inputError = "the stage frames could not be written as inputs";
+            return false;
         }
         // And the plain Xformables a constraint reads as a SOURCE. Only the
         // stage half is settled here: the delta such a source rides is the
@@ -546,6 +547,10 @@ RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
                 _lastBail = RigExecBakedBail::RoleFlip;
                 return false;
             }
+        } else if (!stageInputError.empty()) {
+            pose->diagnostics.push_back(std::move(stageInputError));
+            _lastBail = RigExecBakedBail::Step;
+            return false;
         }
     }
     if (measuring) {
@@ -746,8 +751,15 @@ RigExecBakedProgram::SampleStageFrameSeeds(UsdTimeCode time,
                 B.assetRoot, &cache, B.deltaBasePaths[k], nullptr, &matrix));
             sampled.deltaBase.push_back(matrix);
         } else {
-            sampled.deltaOk.push_back(B.deltaBaseOk[k]);
-            sampled.deltaBase.push_back(B.deltaBaseMatrix[k]);
+            bool ok = false;
+            if (!RigExecBakedDeltaBase(B, k, &matrix, &ok)) {
+                if (error)
+                    *error = "delta base " + std::to_string(k) +
+                             " is no input of the op nodes";
+                return false;
+            }
+            sampled.deltaOk.push_back(ok);
+            sampled.deltaBase.push_back(matrix);
         }
     }
     sampled.nativeOk.reserve(B.nativeSources.size());

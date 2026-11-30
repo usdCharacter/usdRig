@@ -52,6 +52,7 @@ struct RrOpNodes {
     /// Per solver: the frames its op output leads with that are no joint of
     /// its aggregate (an FK chain's start frame).
     std::vector<uint8_t> solverLeading;
+    std::vector<eval::OpDeltaBaseInputs> deltaBaseInputs;
 };
 
 /// Builds \p program's op nodes from its file, when it holds any. False

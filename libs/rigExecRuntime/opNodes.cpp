@@ -693,6 +693,40 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
     const RrOpHost host{*p};
     if (!eval::BindOpStepState(layout, host, nodes->state.get(), error))
         return false;
+    const size_t deltaBases =
+        p->geometry ? p->geometry->deltaBasePaths.size() : 0;
+    if (!eval::IndexOpDeltaBaseInputs(
+            layout, deltaBases,
+            [p](uint32_t w) {
+                if (!p->poses || w >= p->poses->walkSteps.size())
+                    return -1;
+                const int c = p->poses->walkSteps[w].index;
+                return c >= 0 && size_t(c) < p->poses->constraints.size()
+                           ? int(p->poses->constraints[size_t(c)].deltaBase)
+                           : -1;
+            },
+            &nodes->deltaBaseInputs, error))
+        return false;
+    if (!nodes->deltaBaseInputs.empty()) {
+        const bool admitted = p->requiredStageFramesAdmission.admitted;
+        RigExecInputWriter writer = nodes->state->run->BeginInputEdit();
+        for (size_t k = 0; k < deltaBases; ++k) {
+            RrMat4d matrix(1.0);
+            if (admitted) {
+                const RigExecWireMatrix4d &wire = p->statics.DeltaBase(k);
+                for (size_t r = 0; r < 4; ++r)
+                    for (size_t c = 0; c < 4; ++c)
+                        matrix[r][c] = wire[r * 4 + c];
+            }
+            if (!eval::WriteOpDeltaBase(layout, &writer,
+                                        nodes->deltaBaseInputs[k], &matrix,
+                                        admitted && p->statics.DeltaBaseOk(k)))
+                return Fail(error, "delta base " + std::to_string(k) +
+                                       " could not be written");
+        }
+        writer.Commit();
+        nodes->state->run->AcquireInputs();
+    }
     nodes->state->run->ReleaseOwner();
     p->opNodes = std::move(nodes);
     return true;

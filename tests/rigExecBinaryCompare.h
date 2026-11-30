@@ -2959,9 +2959,15 @@ _BinaryCompareDomainGeometry(
         CHECK(program.deltaBasePaths[i].GetString() ==
               _BinaryText(file, geometry.deltaBasePaths[i]));
     }
-    // The delta bases the run's prologue read.
-    _BinaryCompareMatrices(program.deltaBaseMatrix, geometry.deltaBaseMatrix);
-    _BinaryCompareFlags(program.deltaBaseOk, geometry.deltaBaseOk);
+    std::vector<GfMatrix4d> deltaBases(program.deltaBasePaths.size());
+    std::vector<char> deltaOk(program.deltaBasePaths.size(), 0);
+    for (size_t k = 0; k < deltaBases.size(); ++k) {
+        bool ok = false;
+        CHECK(RigExecBakedDeltaBase(program, k, &deltaBases[k], &ok));
+        deltaOk[k] = ok ? 1 : 0;
+    }
+    _BinaryCompareMatrices(deltaBases, geometry.deltaBaseMatrix);
+    _BinaryCompareFlags(deltaOk, geometry.deltaBaseOk);
 }
 
 // -- Path reads ------------------------------------------------------------

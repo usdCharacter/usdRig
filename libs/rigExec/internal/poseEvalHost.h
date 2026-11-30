@@ -1079,19 +1079,7 @@ public:
         }
         const size_t b = size_t(deltaBase);
         return b < _program->deltaValues.size() &&
-               b < _program->deltaPresent.size() &&
-               b < _program->deltaBaseMatrix.size() &&
-               b < _program->deltaBaseOk.size();
-    }
-
-    void deltaBaseMatrix(int deltaBase, GfMatrix4d *out) const
-    {
-        *out = _program->deltaBaseMatrix[size_t(deltaBase)];
-    }
-
-    bool deltaBaseOk(int deltaBase) const
-    {
-        return _program->deltaBaseOk[size_t(deltaBase)] != 0;
+               b < _program->deltaPresent.size();
     }
 
     std::string deltaBasePath(size_t object) const

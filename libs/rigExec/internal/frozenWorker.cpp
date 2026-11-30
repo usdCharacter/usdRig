@@ -416,18 +416,6 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
             solver.ribbonPoints != solver.lastRibbonPoints;
     }
 
-    // The stage-frame prologue (bakedProgram.cpp: Run's stageFrames): the
-    // sampler read the same slots and paths at the job's time through the
-    // program's hook, and the worker publishes the seeds where the live
-    // prologue publishes its stage reads -- the bases and the slots' FIRST
-    // versions for xform slots, the ok/matrix pairs for delta bases, the
-    // ok/frame pairs for native sources. The vectors parallel the program
-    // tables; a size mismatch is a vector from another compiled rig and declines.
-    // The cone compares below are the shared ones, against the frozen
-    // lasts, so a seed that moved since freeze dirties what live would
-    // dirty against the run before -- possibly more, never less -- and the
-    // steps are pure functions of these inputs, so freeze-time memos serve
-    // wherever the seeds still match freeze.
     if (inputs.stageSeeds.xformBase.size() != B.xformSlots.size() ||
         inputs.stageSeeds.xformFrames.size() != B.xformSlots.size() ||
         inputs.stageSeeds.deltaOk.size() != B.deltaBasePaths.size() ||
@@ -451,9 +439,14 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
         B.base[slot] = inputs.stageSeeds.xformFrames[k];
         B.fin[slot] = inputs.stageSeeds.xformFrames[k];
     }
-    for (size_t k = 0; admission.admitted && k < B.deltaBasePaths.size(); ++k) {
-        B.deltaBaseOk[k] = inputs.stageSeeds.deltaOk[k];
-        B.deltaBaseMatrix[k] = inputs.stageSeeds.deltaBase[k];
+    if (admission.admitted) {
+        RigExecBakedStageInputEdit edit(B);
+        for (size_t k = 0; k < B.deltaBasePaths.size(); ++k)
+            if (!edit.DeltaBase(k, inputs.stageSeeds.deltaBase[k],
+                                inputs.stageSeeds.deltaOk[k] != 0))
+                return false;
+        if (!edit.Commit())
+            return false;
     }
     for (size_t k = 0; admission.admitted && k < B.nativeSources.size(); ++k) {
         B.nativeFrameOk[k] = inputs.stageSeeds.nativeOk[k];

@@ -1996,13 +1996,14 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
                 native(id);
             Put(out, constraint.deltaBase);
             if (constraint.deltaBase >= 0) {
-                const size_t id = size_t(constraint.deltaBase);
-                if (id >= B.deltaBaseOk.size() ||
-                    id >= B.deltaBaseMatrix.size())
+                GfMatrix4d matrix;
+                bool ok = false;
+                if (!RigExecBakedDeltaBase(B, size_t(constraint.deltaBase),
+                                           &matrix, &ok))
                     invalid();
                 else {
-                    Put(out, B.deltaBaseOk[id]);
-                    Put(out, B.deltaBaseMatrix[id]);
+                    Put(out, char(ok ? 1 : 0));
+                    Put(out, matrix);
                 }
             }
         }

@@ -1043,6 +1043,7 @@ struct RigExecBakedOpProgram {
     std::vector<int> nodeRevision, chainRevision;
     std::vector<uint32_t> listReachOf;
     std::vector<std::vector<std::vector<uint32_t>>> listReach;
+    std::vector<eval::OpDeltaBaseInputs> deltaBaseInputs;
     std::shared_ptr<const RigExecRigDesc> desc;
     bool useSimd = true;
 };
@@ -1860,28 +1861,9 @@ struct RigExecBakedProgramImpl {
 
     std::vector<GeomChain> chains;
 
-    /// What each geometry-domain constraint measured: the delta between its
-    /// solved frame and its target's own authored transform, which is the
-    /// matrix the Matrix revision that same mover contributes rides. Dense
-    /// and indexed by `Constraint::deltaBase`, because it is written by a
-    /// STEP -- a shared std::map is an allocation and a race, whatever the
-    /// slots say -- and read by the InfluenceFold of the revision whose
-    /// mover produced it, which is the same hand-off the dynamic walk's own
-    /// constraintDeltas map performs, in the same direction.
-    ///
-    /// It is a SLOT and not a per-run delta: what a skipped constraint step
-    /// leaves here is what it would have measured again, so it is kept
-    /// across runs rather than cleared at the head of one.
     std::vector<GfMatrix4d> deltaValues;
     std::vector<char> deltaPresent;
-    /// Per geometry-domain constraint, the target's own transform relative
-    /// to the asset root -- a STAGE read, made by the prologue, and a source
-    /// the cone compares by value. It is the AUTHORED transform even when
-    /// the target is a RigExecJoint: RigExecXformable inherits Xformable and
-    /// the dynamic walk measures against the stage unconditionally.
     std::vector<SdfPath> deltaBasePaths;
-    std::vector<GfMatrix4d> deltaBaseMatrix, lastDeltaBaseMatrix;
-    std::vector<char> deltaBaseOk, lastDeltaBaseOk;
 
     std::vector<WeightObject> weightObjects;
     std::vector<RigExecWeightRecord> weightProgram;
@@ -3971,6 +3953,21 @@ struct RigExecBakedOpMember {
 bool RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
                               bool skin, RigExecBakedOpMember *member,
                               std::vector<GfMatrix4d> *transforms);
+
+bool RigExecBakedDeltaBase(const RigExecBakedProgramImpl &B, size_t k,
+                           GfMatrix4d *matrix, bool *ok);
+
+class RigExecBakedStageInputEdit {
+public:
+    explicit RigExecBakedStageInputEdit(const RigExecBakedProgramImpl &B);
+    bool DeltaBase(size_t k, const GfMatrix4d &matrix, bool ok);
+    bool Commit();
+
+private:
+    const RigExecBakedOpProgram *_op = nullptr;
+    RigExecRunState *_run = nullptr;
+    RigExecInputWriter _writer;
+};
 
 /// Builds RigExecBakedProgramImpl::epilogue from the steps as they stand,
 /// keeping `verify` and `mismatches`. Owner thread.

@@ -373,10 +373,6 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     D.deltaValues = src.deltaValues;
     D.deltaPresent = src.deltaPresent;
     D.deltaBasePaths = src.deltaBasePaths;
-    D.deltaBaseMatrix = src.deltaBaseMatrix;
-    D.lastDeltaBaseMatrix = src.lastDeltaBaseMatrix;
-    D.deltaBaseOk = src.deltaBaseOk;
-    D.lastDeltaBaseOk = src.lastDeltaBaseOk;
     D.weightObjects = src.weightObjects;
     D.weightProgram = src.weightProgram;
     D.weightCycleBlocked = src.weightCycleBlocked;

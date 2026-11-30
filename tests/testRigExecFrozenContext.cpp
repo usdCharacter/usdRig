@@ -3627,8 +3627,13 @@ TestUnavailableTargetSamplesLocalInvalidRoles(const std::string &examplesDir)
     retained.xformBase = B.xformBase;
     for (const int slot : B.xformSlots)
         retained.xformFrames.push_back(B.base[size_t(slot)]);
-    retained.deltaOk = B.deltaBaseOk;
-    retained.deltaBase = B.deltaBaseMatrix;
+    for (size_t k = 0; k < B.deltaBasePaths.size(); ++k) {
+        GfMatrix4d matrix;
+        bool ok = false;
+        CHECK(RigExecBakedDeltaBase(B, k, &matrix, &ok));
+        retained.deltaOk.push_back(ok);
+        retained.deltaBase.push_back(matrix);
+    }
     retained.nativeOk = B.nativeFrameOk;
     retained.nativeFrames = B.nativeFrames;
     const SdfPath target("/World/Geom/Sphere");

@@ -646,14 +646,17 @@ RigExecBakeCaptureStatics(
         pose.nativeSources[k].ok = program.nativeFrameOk[k] != 0;
     }
     geometry.deltaBaseMatrix.clear();
-    geometry.deltaBaseMatrix.reserve(program.deltaBaseMatrix.size());
-    for (const GfMatrix4d &m : program.deltaBaseMatrix) {
-        geometry.deltaBaseMatrix.push_back(_ToMatrix(m));
-    }
     geometry.deltaBaseOk.clear();
-    geometry.deltaBaseOk.reserve(program.deltaBaseOk.size());
-    for (char v : program.deltaBaseOk) {
-        geometry.deltaBaseOk.push_back(v ? uint8_t(1) : uint8_t(0));
+    geometry.deltaBaseMatrix.reserve(program.deltaBasePaths.size());
+    geometry.deltaBaseOk.reserve(program.deltaBasePaths.size());
+    for (size_t k = 0; k < program.deltaBasePaths.size(); ++k) {
+        GfMatrix4d matrix;
+        bool ok = false;
+        if (!RigExecBakedDeltaBase(program, k, &matrix, &ok))
+            return fail("delta base " + std::to_string(k) +
+                        " is no input of the op nodes");
+        geometry.deltaBaseMatrix.push_back(_ToMatrix(matrix));
+        geometry.deltaBaseOk.push_back(ok ? uint8_t(1) : uint8_t(0));
     }
 
     // The constraint arrays the prologue read, with the lines they

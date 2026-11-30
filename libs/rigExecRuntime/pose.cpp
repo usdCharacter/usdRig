@@ -245,8 +245,6 @@ RrProloguePose(RrProgram *program)
     RrPoseScratch *scratch = _RrScratch(program);
     const RigExecWireSlotMeta &meta = *program->slotMeta;
     const RigExecWireDomainPose &poses = *program->poses;
-    const RigExecWireDomainGeometry &geometry = *program->geometry;
-    // The validator checked the static tables' sizes against the program.
     const RrStatic &statics = program->statics;
     const RrInputState &inputs = program->inputState;
     // Xform-derived slots, seeded from the stage values the bake captured.
@@ -264,12 +262,6 @@ RrProloguePose(RrProgram *program)
     }
     if (!program->requiredStageFramesAdmission.admitted)
         return;
-    // The target transform each geometry-domain constraint measures
-    // its delta against.
-    for (size_t k = 0; k < geometry.deltaBasePaths.size(); ++k) {
-        store.deltaBaseOk[k] = statics.DeltaBaseOk(k) ? 1 : 0;
-        store.deltaBaseMatrix[k] = _RrWireMatrix(statics.DeltaBase(k));
-    }
     // The plain Xformables a constraint reads as a source. ok is derived
     // from the frame's own usability and the file's NativeSource.ok is not
     // read: a store read that failed has no frame to seed.

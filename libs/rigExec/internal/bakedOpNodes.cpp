@@ -573,16 +573,28 @@ DeclareNodeReads(const RigExecBakedProgramImpl &B,
 }
 
 bool
-BindOpRun(RigExecBakedProgramImpl &B, const eval::OpStepLayout &layout,
+BindOpRun(RigExecBakedProgramImpl &B, const RigExecBakedOpProgram &op,
           eval::OpStepState *state, std::string *error)
 {
     std::string why;
     state->run.reset();
-    state->run = RigExecRunState::Create(layout.program, {}, &why);
+    state->run = RigExecRunState::Create(op.layout.program, {}, &why);
     if (!state->run)
         return Fail(error, why);
     const BakedOpHost host{B};
-    return eval::BindOpStepState(layout, host, state, error);
+    if (!eval::BindOpStepState(op.layout, host, state, error))
+        return false;
+    if (op.deltaBaseInputs.empty())
+        return true;
+    RigExecInputWriter writer = state->run->BeginInputEdit();
+    const GfMatrix4d identity(1.0);
+    for (const eval::OpDeltaBaseInputs &inputs : op.deltaBaseInputs)
+        if (!eval::WriteOpDeltaBase(op.layout, &writer, inputs, identity.data(),
+                                    false))
+            return Fail(error, "the delta bases could not be written");
+    writer.Commit();
+    state->run->AcquireInputs();
+    return true;
 }
 
 bool
@@ -2352,6 +2364,19 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
     }
     if (!eval::LayOutOpSteps(&layout, error))
         return false;
+    if (!eval::IndexOpDeltaBaseInputs(
+            layout, B.deltaBasePaths.size(),
+            [&B](uint32_t w) {
+                const RigExecBakedProgramImpl::Constraint *c =
+                    w < B.walkSteps.size() && !B.walkSteps[w].solverBatch &&
+                            B.walkSteps[w].index >= 0 &&
+                            size_t(B.walkSteps[w].index) < B.constraints.size()
+                        ? &B.constraints[size_t(B.walkSteps[w].index)]
+                        : nullptr;
+                return c ? c->deltaBase : -1;
+            },
+            &op->deltaBaseInputs, error))
+        return false;
     B.propertyKeyHold.assign(layout.lookups.size(), VtArray<GfVec2f>());
     B.propertyPointHold.assign(layout.lookups.size(), VtVec3fArray());
     B.revisionLeafHold.assign(layout.lookups.size(), VtValue());
@@ -2384,7 +2409,7 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
     bool halo = false;
     for (uint32_t c = 0; c < layout.chains.size() && !halo; ++c)
         halo = ChainHasHalo(layout, c);
-    if (halo && !BindOpRun(B, layout, state.get(), error))
+    if (halo && !BindOpRun(B, *op, state.get(), error))
         return false;
     FindHaloGroups(op.get(), state->run.get());
     EmitOpSteps(&B, *op);
@@ -2465,7 +2490,7 @@ RigExecBakedAdoptOpBatches(RigExecBakedProgramImpl *program, std::string *error)
     if (!level) {
         if (B.opState->run)
             return true;
-        if (!BindOpRun(B, source.layout, B.opState.get(), error))
+        if (!BindOpRun(B, source, B.opState.get(), error))
             return false;
         B.opState->run->ReleaseOwner();
         return true;
@@ -2492,7 +2517,7 @@ RigExecBakedAdoptOpBatches(RigExecBakedProgramImpl *program, std::string *error)
                             std::to_string(cluster.members.size()));
     }
     eval::OpStepState &state = *B.opState;
-    if (!BindOpRun(B, op->layout, &state, error))
+    if (!BindOpRun(B, *op, &state, error))
         return false;
     state.run->ReleaseOwner();
     B.opProgram = std::move(op);
@@ -2669,6 +2694,63 @@ RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
         }
     }
     return found;
+}
+
+bool
+RigExecBakedDeltaBase(const RigExecBakedProgramImpl &B, size_t k,
+                      GfMatrix4d *matrix, bool *ok)
+{
+    *matrix = GfMatrix4d(1.0);
+    *ok = false;
+    if (!B.opProgram || !B.opState || !B.opState->run ||
+        k >= B.opProgram->deltaBaseInputs.size())
+        return false;
+    const eval::OpStepLayout &layout = B.opProgram->layout;
+    const eval::OpDeltaBaseInputs &inputs = B.opProgram->deltaBaseInputs[k];
+    const RigExecRunState &run = *B.opState->run;
+    const auto *m = static_cast<const double *>(
+        eval::OpWrittenValue(layout, run, inputs.matrix));
+    const auto *flag = static_cast<const uint8_t *>(
+        eval::OpWrittenValue(layout, run, inputs.ok));
+    if (!m || !flag)
+        return false;
+    std::memcpy(matrix->data(), m, 16 * sizeof(double));
+    *ok = *flag != 0;
+    return true;
+}
+
+RigExecBakedStageInputEdit::RigExecBakedStageInputEdit(
+    const RigExecBakedProgramImpl &B)
+{
+    if (!B.opProgram || !B.opState || !B.opState->run ||
+        B.opProgram->deltaBaseInputs.empty())
+        return;
+    _op = B.opProgram.get();
+    _run = B.opState->run.get();
+    _writer = _run->BeginInputEdit();
+}
+
+bool
+RigExecBakedStageInputEdit::DeltaBase(size_t k, const GfMatrix4d &matrix,
+                                      bool ok)
+{
+    if (!_run)
+        return true;
+    return _writer.IsOpen() && k < _op->deltaBaseInputs.size() &&
+           eval::WriteOpDeltaBase(_op->layout, &_writer,
+                                  _op->deltaBaseInputs[k], matrix.data(), ok);
+}
+
+bool
+RigExecBakedStageInputEdit::Commit()
+{
+    if (!_run)
+        return true;
+    if (!_writer.IsOpen())
+        return false;
+    _writer.Commit();
+    _run->AcquireInputs();
+    return true;
 }
 
 bool

@@ -932,20 +932,8 @@ public:
         return b < scratch->deltaValues.size() &&
                b < _program->store.deltaValues.size() &&
                b < scratch->deltaPresent.size() &&
-               b < _program->store.deltaPresent.size() &&
-               b < _program->store.deltaBaseMatrix.size() &&
-               b < _program->store.deltaBaseOk.size() && _program->geometry &&
+               b < _program->store.deltaPresent.size() && _program->geometry &&
                b < _program->geometry->deltaBasePaths.size();
-    }
-
-    void deltaBaseMatrix(int deltaBase, RrMat4d *out) const
-    {
-        *out = _program->store.deltaBaseMatrix[size_t(deltaBase)];
-    }
-
-    bool deltaBaseOk(int deltaBase) const
-    {
-        return _program->store.deltaBaseOk[size_t(deltaBase)];
     }
 
     std::string deltaBasePath(size_t object) const
