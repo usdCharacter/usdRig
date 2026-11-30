@@ -63,6 +63,27 @@ Scaled(size_t elements, size_t count)
     return elements * count;
 }
 
+template <class Visit>
+void
+ForEachSet(std::vector<uint8_t> &flags, const Visit &visit)
+{
+    const size_t n = flags.size();
+    size_t i = 0;
+    while (i < n) {
+        if (i + sizeof(uint64_t) <= n) {
+            uint64_t word = 0;
+            std::memcpy(&word, flags.data() + i, sizeof(word));
+            if (!word) {
+                i += sizeof(word);
+                continue;
+            }
+        }
+        if (flags[i])
+            visit(i);
+        ++i;
+    }
+}
+
 } // namespace
 
 RigExecPublishedSet::~RigExecPublishedSet()
@@ -591,15 +612,13 @@ RigExecRun::PublishHostFrame(bool ok, const std::string &why)
     if (ok)
         ++generation;
     std::vector<uint8_t> &written = published->written;
-    for (size_t i = 0; i < written.size(); ++i) {
-        if (!written[i])
-            continue;
+    ForEachSet(written, [&](size_t i) {
         written[i] = 0;
         RigExecPublishedPool &pool = published->pools[i];
         pool.invalid = !ok;
         if (ok)
             pool.arenas[pool.current]->generation = generation;
-    }
+    });
     failure = ok ? std::string() : why;
     if (ok)
         TrimPublished();
@@ -610,9 +629,7 @@ RigExecRun::TrimPublished()
 {
     published->TrimBlocks();
     std::vector<uint8_t> &crowded = published->crowded;
-    for (size_t p = 0; p < crowded.size(); ++p) {
-        if (!crowded[p])
-            continue;
+    ForEachSet(crowded, [&](size_t p) {
         RigExecPublishedPool &pool = published->pools[p];
         const RigExecTypeDesc &t = TypeOf(pool.type);
         bool spare = false;
@@ -632,7 +649,7 @@ RigExecRun::TrimPublished()
                 --pool.current;
         }
         crowded[p] = pool.arenas.size() > 2 ? 1 : 0;
-    }
+    });
 }
 
 size_t
