@@ -1,17 +1,26 @@
 #ifndef RIGEXEC_GRAPH_CONSTRAINT_PROGRAM_H
 #define RIGEXEC_GRAPH_CONSTRAINT_PROGRAM_H
 #include "rigExecMath/solvers.h"
-#include "rigExecMath/singleChainIk.h"
+#include "rigExec/api/gfSingleChainIk.h"
 namespace rigExec {
 /// IkFkMatch revises several controls from frames and channels the pose walk
 /// reads itself (ikFkMatchKernel.h); it has no single-frame kernel here.
 /// Harmonics reads its own history window (harmonicsKernel.h), which only
 /// the pose walk holds; it has no single-frame kernel either.
-enum class RigExecConstraintKind { Position,Rotation,Scale,Parent,Aim,SingleChainIk,IkFkMatch,Harmonics };
+enum class RigExecConstraintKind {
+    Position,
+    Rotation,
+    Scale,
+    Parent,
+    Aim,
+    SingleChainIk,
+    IkFkMatch,
+    Harmonics
+};
 /// Detached constraint parameters. Carry pointers in parameter structs must
 /// remain null; the current graph input owns the explicitly named carry.
 struct RigExecConstraintRecord {
-    RigExecConstraintKind kind=RigExecConstraintKind::Position;
+    RigExecConstraintKind kind = RigExecConstraintKind::Position;
     RigExecPositionConstraintParams position;
     RigExecRotationConstraintParams rotation;
     RigExecScaleConstraintParams scale;
@@ -23,7 +32,7 @@ struct RigExecConstraintInputs {
     RigExecPointFrame incoming;
     std::vector<RigExecConstraintSource> sources;
     std::optional<GfMatrix4d> carry;
-    GfVec3d aimTarget{0,0,0};
+    GfVec3d aimTarget{0, 0, 0};
     std::vector<RigExecPointFrame> chain;
     RigExecPointFrame effector;
     std::optional<RigExecPointFrame> worldUp;
@@ -37,6 +46,8 @@ struct RigExecConstraintResult {
 /// Domain binding/defaulting precedes this call; kernel guards are preserved.
 bool RigExecConstraintFrameUsable(const RigExecPointFrame &);
 bool RigExecRunConstraint(const RigExecConstraintRecord &,
-    const RigExecConstraintInputs &,RigExecConstraintResult *,std::string *error=nullptr);
-}
+                          const RigExecConstraintInputs &,
+                          RigExecConstraintResult *,
+                          std::string *error = nullptr);
+} // namespace rigExec
 #endif

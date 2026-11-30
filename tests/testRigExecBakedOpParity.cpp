@@ -1066,7 +1066,7 @@ ProbeSingleChainIk(const B &b, int walk, RigExecPoseOpRunner &runner)
     RigExecConstraintRecord record;
     record.kind = RigExecConstraintKind::SingleChainIk;
     record.singleChain.mode = c.ikMode;
-    record.singleChain.pole = pole;
+    record.singleChain.pole = RigExecToRr(pole);
     record.singleChain.twistDegrees = twist;
     record.singleChain.weight = weight;
     record.singleChain.preserveJointOrientation = c.preserveJointOrientation;

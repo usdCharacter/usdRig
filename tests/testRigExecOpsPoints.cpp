@@ -14,7 +14,7 @@
 #include "rigExecMath/ribbonFramesKernel.h"
 #include "rigExecMath/simdKernels.h"
 #include "rigExecMath/skinKernel.h"
-#include "rigExecMath/singleChainIk.h"
+#include "rigExec/api/gfSingleChainIk.h"
 #include "rigExecMath/solvers.h"
 #include "rigExecMath/splineIk.h"
 #include "rigExecMath/surfaceProjectorKernel.h"
@@ -4830,7 +4830,7 @@ TestSingleChainIk()
                         params.mode =
                             singleChain ? RigExecSingleChainIkMode::SingleChain
                                         : RigExecSingleChainIkMode::RotatePlane;
-                        params.pole = pole;
+                        params.pole = RigExecToRr(pole);
                         params.twistDegrees = twist;
                         params.weight = weight;
                         params.preserveJointOrientation = preserve;

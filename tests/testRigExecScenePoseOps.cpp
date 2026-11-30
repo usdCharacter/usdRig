@@ -715,7 +715,7 @@ TestSingleChainIk()
                     r.singleChain.preserveJointOrientation = preserve;
                     r.singleChain.weight = weight;
                     r.singleChain.stretch = stretch;
-                    r.singleChain.pole = GfVec3d(2, 3, 4);
+                    r.singleChain.pole = RrVec3d(2, 3, 4);
                     r.singleChain.twistDegrees = 20;
                     for (const GfVec3d &goal :
                          {GfVec3d(3, 2, 0.5), GfVec3d(7, 1, 0)}) {

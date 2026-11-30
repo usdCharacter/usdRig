@@ -16,6 +16,8 @@
 #include <array>
 #include <cstddef>
 #include <type_traits>
+#include <vector>
+#include <vector>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -144,6 +146,26 @@ RigExecToGf(const RrPointFrame &frame)
     RigExecPointFrame out;
     out.points = RigExecToGf(frame.points);
     out.flags = frame.flags;
+    return out;
+}
+
+inline std::vector<RrPointFrame>
+RigExecToRr(const std::vector<RigExecPointFrame> &frames)
+{
+    std::vector<RrPointFrame> out;
+    out.reserve(frames.size());
+    for (const RigExecPointFrame &frame : frames)
+        out.push_back(RigExecToRr(frame));
+    return out;
+}
+
+inline std::vector<RigExecPointFrame>
+RigExecToGf(const std::vector<RrPointFrame> &frames)
+{
+    std::vector<RigExecPointFrame> out;
+    out.reserve(frames.size());
+    for (const RrPointFrame &frame : frames)
+        out.push_back(RigExecToGf(frame));
     return out;
 }
 
