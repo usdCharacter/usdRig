@@ -1829,13 +1829,6 @@ struct RigExecBakedConstraint {
     std::array<double, 11> matchIkValues{};
     std::array<double, 20> matchFkValues{};
     bool matchValuesValid = false;
-    /// This run's presented frames of the five controls, in source order
-    /// from index 5, and which of them are shown (bit k for control k).
-    std::array<RigExecPointFrame, 5> matchShown;
-    unsigned matchShownMask = 0;
-    /// Every other control under a presented one, and which of the five
-    /// it rides (the nearest above it): it is presented carried by that
-    /// control's revision. Namespace topology, settled at Build.
     std::vector<std::pair<int, int>> matchRiders;
 
     // RigExecHarmonicsConstraint (harmonicsKernel.h): one target, the

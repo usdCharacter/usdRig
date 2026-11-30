@@ -839,12 +839,8 @@ enum class OpOutputTarget : uint8_t {
     /// PointFrameArray: the chain single-chain IK constraint commit
     /// `object`'s node solved, stored after its status.
     SingleChainIkFrames = 43,
-    /// DoubleArray: the values IK/FK match constraint commit `object`'s node
-    /// matched, IK then FK; Mat4dArray: the controls it presents. Each is
-    /// stored after its status.
     IkFkMatchIkValues = 44,
     IkFkMatchFkValues = 45,
-    IkFkMatchShown = 46,
     /// DoubleArray: an AvarInputs node's values into provider slot
     /// `object`'s bound avars, in ascending channel order.
     Avars = 25,
@@ -905,7 +901,7 @@ OpConstraintOutputTarget(uint8_t target)
             target <= uint8_t(OpOutputTarget::ConstraintDeltaMeasured)) ||
            target == uint8_t(OpOutputTarget::ConstraintStatus) ||
            (target >= uint8_t(OpOutputTarget::SingleChainIkFrames) &&
-            target <= uint8_t(OpOutputTarget::IkFkMatchShown));
+            target <= uint8_t(OpOutputTarget::IkFkMatchFkValues));
 }
 
 /// Whether an output of \p target is one the host stores through
@@ -1009,6 +1005,12 @@ struct OpHostOutput {
     uint32_t port = 0;
     uint8_t target = 0;
     uint32_t object = 0;
+};
+
+struct OpControlFrames {
+    uint32_t node = 0;
+    uint32_t port = 0;
+    std::vector<int32_t> slots;
 };
 
 /// One value of a port's type, constructed and destroyed with it.
@@ -1156,6 +1158,7 @@ struct OpStepLayout {
     std::vector<OpHostOutput> hostOutputs;
     std::vector<OpConstant> constants;
     std::vector<OpChainLayout> chains;
+    std::vector<OpControlFrames> controlFrames;
     /// Filled by LayOutOpSteps.
     std::vector<std::shared_ptr<const OpConstantValue>> constantValues;
     std::vector<uint32_t> constantIds;
@@ -2031,7 +2034,6 @@ OpStoreOutput(Host &host, const OpHostOutput &output, const void *value,
     case OpOutputTarget::SingleChainIkFrames:
     case OpOutputTarget::IkFkMatchIkValues:
     case OpOutputTarget::IkFkMatchFkValues:
-    case OpOutputTarget::IkFkMatchShown:
         return host.StoreConstraint(output, value, error);
     case OpOutputTarget::ChainGroup:
         break;

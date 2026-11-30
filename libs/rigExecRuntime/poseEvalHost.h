@@ -1120,27 +1120,11 @@ public:
         _program->store.matchValid[ci] = value ? 1 : 0;
     }
 
-    void setMatchShownMask(size_t object, unsigned mask)
-    {
-        const size_t ci = size_t(_program->poses->walkSteps[object].index);
-        _program->store.matchShownMask[ci] = uint8_t(mask);
-    }
-
-    void writeMatchShown(size_t object, size_t k,
-                         const std::array<RrVec3d, 4> &points, unsigned flags)
-    {
-        const size_t ci = size_t(_program->poses->walkSteps[object].index);
-        _program->store.matchShown[ci][k] =
-            RrPoseMath::MakeFrame(points, flags);
-        _program->store.matchShownMask[ci] |= uint8_t(1u << k);
-    }
-
     bool matchValueOut(size_t object, double **ik, double **fk)
     {
         const size_t ci = size_t(_program->poses->walkSteps[object].index);
         if (ci >= _program->store.matchValues.size() ||
-            _program->store.matchValues[ci].size() < 31 ||
-            ci >= _program->store.matchShown.size()) {
+            _program->store.matchValues[ci].size() < 31) {
             return false;
         }
         *ik = _program->store.matchValues[ci].data();

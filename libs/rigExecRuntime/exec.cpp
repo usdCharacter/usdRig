@@ -829,24 +829,12 @@ RigExecRuntimeReader::_Reach(size_t index,
             // A derived mesh publishes points or a matrix by what it ran.
             points.insert(target);
             matrices.insert(target);
-        } else if (step.kind == RigExecWireStepKind::OpNode && p.opNodes &&
-                   p.poses && object < p.opNodes->constraint.size() &&
-                   p.opNodes->constraint[object] < p.poses->walkSteps.size()) {
-            // An IK/FK match presents its five controls, and every control
-            // riding them, elsewhere than their final frames.
-            const int walk =
-                p.poses->walkSteps[p.opNodes->constraint[object]].index;
-            if (walk < 0 || size_t(walk) >= p.poses->constraints.size())
-                continue;
-            const RigExecWireConstraint &c = p.poses->constraints[size_t(walk)];
-            if (!c.ikFkMatch || c.sources.size() != 10)
-                continue;
-            for (size_t k = 5; k < 10; ++k)
-                if (c.sources[k] >= 0)
-                    frames.insert(uint32_t(c.sources[k]));
-            if (size_t(walk) < p.store.matchRiders.size())
-                for (const auto &rider : p.store.matchRiders[size_t(walk)])
-                    frames.insert(uint32_t(rider.first));
+        } else if (step.kind == RigExecWireStepKind::OpNode && p.opNodes) {
+            for (const eval::OpControlFrames &presented :
+                 p.opNodes->layout.controlFrames)
+                if (presented.node == object)
+                    for (const int32_t slot : presented.slots)
+                        frames.insert(uint32_t(slot));
         }
     }
     if (p.slotMeta)

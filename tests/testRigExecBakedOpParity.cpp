@@ -820,9 +820,6 @@ MatchMatrix(const RigExecPointFrame &frame, GfMatrix4d *matrix)
                matrix);
 }
 
-// IK/FK match: IkFkMatch on the matrices of the limb's frames and rests the
-// step read, the five controls' channels, the solve's space and the pole's
-// parent mode; compared on the values and the presented frames.
 void
 ProbeIkFkMatch(const B &b, int walk)
 {
@@ -853,8 +850,6 @@ ProbeIkFkMatch(const B &b, int walk)
     if (!usable) {
         CompareFlag("Constraint", kind, c.pathText, "values",
                     c.matchValuesValid, false);
-        CompareFlag("Constraint", kind, c.pathText, "shown",
-                    c.matchShownMask != 0, false);
         Unprobed("Constraint", kind, "a limb frame the step could not read");
         return;
     }
@@ -909,8 +904,6 @@ ProbeIkFkMatch(const B &b, int walk)
     }
     CompareFlag("Constraint", kind, c.pathText, "matched", c.matchValuesValid,
                 out.matched);
-    CompareFlag("Constraint", kind, c.pathText, "shown mask",
-                c.matchShownMask == out.shownMask, true);
     if (!out.matched)
         return;
     Compare(
@@ -923,15 +916,6 @@ ProbeIkFkMatch(const B &b, int walk)
         VtValue(VtDoubleArray(c.matchFkValues.begin(), c.matchFkValues.end())),
         VtValue(VtDoubleArray(out.fkValues.begin(), out.fkValues.end())), false,
         "FK values");
-    for (size_t k = 0; k < 5; ++k) {
-        if (!(out.shownMask & (1u << k)))
-            continue;
-        RigExecPointFrame shown;
-        eval::pose_ops::FrameFromMatrix<BakedPoseMath>(
-            out.shown[k], &shown.points, &shown.flags);
-        Compare("Constraint", kind, c.pathText + " shown " + std::to_string(k),
-                VtValue(c.matchShown[k]), VtValue(shown), false);
-    }
 }
 
 // Harmonics: the constraint's frame and this tick's capture through the

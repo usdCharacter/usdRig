@@ -62,7 +62,6 @@ struct ConstraintStepCache {
     rigExecStd::Mat4d spaceRest;
     rigExecStd::Mat4d spacePosed;
     bool matched = false;
-    uint32_t shownMask = 0;
 };
 
 namespace constraint_lookups {
@@ -1086,12 +1085,8 @@ StoreStatus(Host &host, ConstraintStepCache &cache, size_t w, uint32_t status,
         return true;
     };
     if (facts.ikFkMatch) {
-        // rigExecOps::IkFkMatch's ShownMask: bit 5 matched, bits 0-4 the
-        // controls it presents, stored next.
         cache.matched = (status & (1u << 5)) != 0;
-        cache.shownMask = status & 31u;
         host.state().setMatchValuesValid(w, false);
-        host.state().setMatchShownMask(w, 0);
         if (cache.matched)
             return true;
         return cache.limbReadable
@@ -1191,30 +1186,6 @@ StoreMatchValues(Host &host, const ConstraintStepCache &cache, size_t w,
     return true;
 }
 
-/// The controls IK/FK match commit \p w's node presents, as its status
-/// named them.
-template <class Host>
-bool
-StoreMatchShown(Host &host, const ConstraintStepCache &cache, size_t w,
-                const rigExecStd::RigExecArray<rigExecStd::Mat4d> &shown,
-                std::string *error)
-{
-    using Math = typename Host::Math;
-    if (shown.Size() != 5)
-        return Fail(error, "presents " + std::to_string(shown.Size()) +
-                               " controls of 5");
-    for (size_t k = 0; k < 5; ++k) {
-        if (!(cache.shownMask & (1u << k)))
-            continue;
-        std::array<typename Math::Vec3, 4> points;
-        unsigned flags = 0;
-        pose_ops::FrameFromMatrix<Math>(FromStd<Math>(shown[k]), &points,
-                                        &flags);
-        host.state().writeMatchShown(w, k, points, flags);
-    }
-    return true;
-}
-
 } // namespace constraint_lookups
 
 /// Stores a constraint node's output \p value: the frame its mover solved
@@ -1268,12 +1239,6 @@ StoreConstraint(Host &host, ConstraintStepCache &cache,
         return StoreMatchValues(
             host, cache, w, output.target,
             *static_cast<const rigExecStd::RigExecArray<double> *>(value),
-            error);
-    if (output.target == uint8_t(OpOutputTarget::IkFkMatchShown))
-        return StoreMatchShown(
-            host, cache, w,
-            *static_cast<const rigExecStd::RigExecArray<rigExecStd::Mat4d> *>(
-                value),
             error);
     if (output.target == uint8_t(OpOutputTarget::SingleChainIkFrames))
         return StoreChain(

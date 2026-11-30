@@ -608,6 +608,19 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
             nodes->propertyPart[output->node] = uint32_t(part);
         }
     }
+    for (const auto &frames : graph.controlFrames) {
+        if (!frames || frames->node >= graph.nodes.size())
+            return Fail(error, "control frames name no node");
+        const RigExecPortHandle *out = nullptr;
+        if (!port(frames->node, frames->port, kRigExecPortOutput, &out))
+            return false;
+        builder.BindOutput(RigExecNodeId(frames->node), *out);
+        eval::OpControlFrames presented;
+        presented.node = frames->node;
+        presented.port = frames->port;
+        presented.slots = frames->slots;
+        layout.controlFrames.push_back(std::move(presented));
+    }
     for (const auto &chain : graph.chains) {
         eval::OpChainLayout steps;
         steps.pointChain = chain->pointChain;

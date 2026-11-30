@@ -180,6 +180,32 @@ ClaimOutputs(const RigExecBakedProgramImpl &B, std::vector<Producer> *fin,
     }
 }
 
+std::vector<Producer>
+PresentedControls(const RigExecBakedProgramImpl &B)
+{
+    std::vector<Producer> presented(B.paths.size());
+    if (!B.opProgram || !B.opProgram->layout.program)
+        return presented;
+    const eval::OpStepLayout &layout = B.opProgram->layout;
+    const RigExecProgram &program = *layout.program;
+    for (const eval::OpControlFrames &frames : layout.controlFrames) {
+        if (frames.node >= program.nodes.size())
+            continue;
+        const RigExecProgramNode &node = program.nodes[frames.node];
+        if (frames.port >= node.portCount)
+            continue;
+        const uint32_t slot = program.portSlots[node.firstPort + frames.port];
+        const auto found = std::find(program.outputSlots.begin(),
+                                     program.outputSlots.end(), slot);
+        if (found == program.outputSlots.end())
+            continue;
+        const uint32_t output = uint32_t(found - program.outputSlots.begin());
+        for (uint32_t i = 0; i < frames.slots.size(); ++i)
+            Claim(&presented, size_t(frames.slots[i]), output, i);
+    }
+    return presented;
+}
+
 void
 Serve(const std::vector<uint32_t> &last, bool base, D domain,
       const std::vector<SdfPath> &paths, const std::vector<int> &slots,
@@ -337,19 +363,11 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
         else if (value.domain == uint32_t(RigExecBakedSlotDomain::FinalMatrix))
             Hold(&finalMatrices, value.slot);
     }
-    std::vector<char> presented(B.paths.size(), 0);
-    const auto present = [&](int slot) {
-        if (slot >= 0 && size_t(slot) < presented.size())
-            presented[size_t(slot)] = 1;
-    };
+    const std::vector<Producer> presented = PresentedControls(B);
     auto &moved = table->domains[size_t(D::MovedProperty)];
     for (const auto &c : B.constraints) {
         if (!c.ikFkMatch || c.sources.size() != 10)
             continue;
-        for (size_t k = 5; k < 10; ++k)
-            present(c.sources[k]);
-        for (const auto &[slot, rides] : c.matchRiders)
-            present(slot);
         moved.push_back(
             HostKey(c.path.AppendProperty(_tokens->outputsIkValues)));
         moved.push_back(
@@ -410,8 +428,9 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
         if (slot >= B.finLast.size())
             continue;
         controls.push_back(
-            slot < presented.size() && presented[slot]
-                ? HostKey(B.controlPaths[k])
+            slot < presented.size() &&
+                    presented[slot].output != kRigExecInvalidIndex
+                ? VersionKey(B.controlPaths[k], presented, slot)
                 : VersionKey(B.controlPaths[k], fin, B.finLast[slot]));
     }
     auto &xforms = table->domains[size_t(D::ProviderTransform)];
@@ -705,19 +724,6 @@ RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
     served->_view = B.opState->run->ViewOutputs(
         table.servedOutputs.data(), table.servedOutputs.size(), error);
     return bool(served->_view);
-}
-
-RigExecPointFrame *
-RigExecServedAccess::Host(RigExecServedFrames &served,
-                          RigExecFrameDomain domain, const SdfPath &path)
-{
-    if (!served.Serves(domain))
-        return nullptr;
-    size_t index = 0;
-    if (!served.Find(domain, path, &index) ||
-        !served._table->Keys(domain)[index].HostValue())
-        return nullptr;
-    return &served._host[served._table->at[size_t(domain)][index]];
 }
 
 } // namespace rigExec

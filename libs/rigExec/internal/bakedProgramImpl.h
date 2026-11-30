@@ -1094,6 +1094,7 @@ enum class RigExecBakedOpFamily : uint8_t {
     /// The normals or extent of derived target `object` (a derivedIndex
     /// id) through RecomputeNormals or RecomputeExtent.
     Derived,
+    IkFkMatchPresent,
 };
 
 /// Where an op node's step comes from: its family, that family's object and
@@ -1510,6 +1511,12 @@ struct RigExecBakedProgramImpl {
 
     std::vector<Solver> solvers;
     std::vector<int> guideSolvers;
+    struct IkFkMatchPresentation {
+        std::vector<int> slots;
+        std::vector<int> walks;
+        std::vector<int> nodes;
+    };
+    std::vector<IkFkMatchPresentation> presentations;
     std::map<SdfPath, int> solverIndex;
     std::vector<RigExecPointFrameArray> aggregates;
 
@@ -4605,10 +4612,13 @@ RigExecBakedResolvePathLeaves(const RigExecBakedProgramImpl &,
                               const RigExecBakedPathLeaves &);
 void RigExecBakedResetWeightField(RigExecBakedProgramImpl *, int);
 
-/// RigExecIkFkMatchConstraint (bakedIkFkMatch.cpp): the publication of every
-/// match's values and presented frames into \p pose.
-void RigExecBakedPresentIkFkMatches(const RigExecBakedProgramImpl &B,
-                                    RigExecRigPose *pose);
+void RigExecBakedPublishIkFkMatchValues(const RigExecBakedProgramImpl &B,
+                                        RigExecRigPose *pose);
+void RigExecBakedPlanIkFkMatchPresentations(RigExecBakedProgramImpl *program);
+bool RigExecBakedAddIkFkMatchPresentOp(const RigExecBakedProgramImpl &B,
+                                       RigExecRigDescBuilder *builder,
+                                       eval::OpStepLayout *layout, size_t o,
+                                       std::string *error);
 
 /// Settles every windowed op's step, canonical op and inner windowed ops,
 /// and the history-tick mask, from the compiled graph. Build calls it once

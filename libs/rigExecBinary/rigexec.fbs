@@ -1798,8 +1798,6 @@ table OpHostOutput {
   /// whether it measured one; ConstraintStatus: what constraint commit
   /// `object`'s Harmonics, SingleChainIk or IkFkMatch node made of its
   /// frames; SingleChainIkFrames: the chain its single-chain IK solved;
-  /// IkFkMatchIkValues, IkFkMatchFkValues and IkFkMatchShown: the IK and
-  /// FK values its IK/FK match matched and the controls it presents.
   /// Avars: an AvarInputs node's values into provider slot `object`'s
   /// bound avars, in ascending channel order; SwitchFrame: space
   /// checkpoint `object`'s switch frame; PoseWeights: pose interpolator
@@ -1822,6 +1820,11 @@ table OpHostOutput {
   target: ubyte;
   object: uint;
 }
+table OpControlFrames {
+  node: uint;
+  port: uint;
+  slots: [int];
+}
 /// Format 36: op nodes the common graph runs as OpNode, OpChainHead and
 /// OpChainRange steps, ordered by their declared reads like any other.
 table OpGraph {
@@ -1833,6 +1836,7 @@ table OpGraph {
   /// Format 37.
   lookups: [OpLookup];
   host_outputs: [OpHostOutput];
+  control_frames: [OpControlFrames];
 }
 
 // -------------------------------------------------------------------- root

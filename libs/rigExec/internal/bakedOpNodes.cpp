@@ -1797,12 +1797,16 @@ EmitOpSteps(RigExecBakedProgramImpl *B, const RigExecBakedOpProgram &op)
              origin->family != RigExecBakedOpFamily::WeightPacket &&
              origin->family != RigExecBakedOpFamily::Solver &&
              origin->family != RigExecBakedOpFamily::Compose &&
-             origin->family != RigExecBakedOpFamily::Derived && !constraint))
+             origin->family != RigExecBakedOpFamily::Derived &&
+             origin->family != RigExecBakedOpFamily::IkFkMatchPresent &&
+             !constraint))
             continue;
         const uint32_t n = uint32_t(step.object);
         if (origin->family == RigExecBakedOpFamily::WeightField ||
             origin->family == RigExecBakedOpFamily::Solver ||
-            origin->family == RigExecBakedOpFamily::Compose || constraint)
+            origin->family == RigExecBakedOpFamily::Compose ||
+            origin->family == RigExecBakedOpFamily::IkFkMatchPresent ||
+            constraint)
             DeclareNodeReads(*B, op, inputs, n, OpReader(), &step.reads);
         outputs(n, [&](uint32_t v) {
             step.writes.push_back(RigExecBakedOne(D::OpValue, int(v)));
@@ -1969,6 +1973,9 @@ AddPoseWalkOps(const RigExecBakedProgramImpl &B, RigExecRigDescBuilder *builder,
             return false;
         if (family == F::Solver &&
             !RigExecBakedAddSolverOp(B, builder, layout, o, error))
+            return false;
+        if (family == F::IkFkMatchPresent &&
+            !RigExecBakedAddIkFkMatchPresentOp(B, builder, layout, o, error))
             return false;
     }
     return RigExecBakedConnectSolverOps(B, builder, error);

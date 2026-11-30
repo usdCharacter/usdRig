@@ -7,6 +7,7 @@
 // guides-disabled shape the baked path mirrors.
 #include "rigExecRuntime/poseInternal.h"
 #include "rigExecRuntime/store.h"
+#include "rigExecRigTypes/rigTypes.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -333,45 +334,32 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
         store.controlFrames[meta.controlPaths[k]] =
             store.fin[size_t(store.finLast[slot])];
     }
-    // IK/FK matches present the half that is not driving on the joints, and
-    // every control under a presented one rides its revision
-    // (PresentIkFkMatches, bakedPose.cpp).
-    const auto &constraints = program->poses->constraints;
-    for (size_t ci = 0;
-         ci < constraints.size() && ci < store.matchShownMask.size(); ++ci) {
-        const RigExecWireConstraint &c = constraints[ci];
-        if (!c.ikFkMatch || !store.matchShownMask[ci] || c.sources.size() != 10)
-            continue;
-        RrMat4d delta[5];
-        bool deltaOk[5] = {false, false, false, false, false};
-        for (size_t k = 0; k < 5; ++k) {
-            if (!(store.matchShownMask[ci] & (1u << k)))
+    if (program->opNodes && program->opNodes->state &&
+        program->opNodes->state->run) {
+        const RrOpNodes &nodes = *program->opNodes;
+        for (const eval::OpControlFrames &frames : nodes.layout.controlFrames) {
+            if (frames.node >= nodes.layout.nodes.size() ||
+                frames.port >= nodes.layout.nodes[frames.node].values.size())
                 continue;
-            const auto found =
-                store.controlFrames.find(meta.paths[size_t(c.sources[5 + k])]);
-            if (found == store.controlFrames.end())
+            RigExecValueRef ref;
+            ref.value = nodes.layout.nodes[frames.node].values[frames.port];
+            const auto *presented = static_cast<
+                const rigExecStd::RigExecArray<rigExecRig::PointFrame> *>(
+                nodes.state->run->GetValue(ref));
+            if (!presented)
                 continue;
-            RrMat4d before, after;
-            deltaOk[k] =
-                RrPointsToMatrix(RrIdentityLandmarks(), found->second.points,
-                                 &before) &&
-                RrPointsToMatrix(RrIdentityLandmarks(),
-                                 store.matchShown[ci][k].points, &after);
-            if (deltaOk[k])
-                delta[k] = before.GetInverse() * after;
-            found->second = store.matchShown[ci][k];
-        }
-        for (const auto &[slot, rides] : store.matchRiders[ci]) {
-            if (!deltaOk[size_t(rides)])
-                continue;
-            const auto found =
-                store.controlFrames.find(meta.paths[size_t(slot)]);
-            if (found == store.controlFrames.end())
-                continue;
-            RrMat4d frame;
-            if (RrPointsToMatrix(RrIdentityLandmarks(), found->second.points,
-                                 &frame)) {
-                found->second = RrFrameFromMatrix(frame * delta[size_t(rides)]);
+            for (size_t i = 0; i < frames.slots.size() && i < presented->Size();
+                 ++i) {
+                const size_t slot = size_t(frames.slots[i]);
+                if (slot >= meta.paths.size())
+                    continue;
+                const auto found = store.controlFrames.find(meta.paths[slot]);
+                if (found == store.controlFrames.end())
+                    continue;
+                const rigExecRig::PointFrame &frame = (*presented)[i];
+                for (size_t q = 0; q < 4; ++q)
+                    found->second.points[q] = frame.points[q];
+                found->second.flags = frame.flags;
             }
         }
     }

@@ -175,6 +175,13 @@ RigExecBakeOpGraph(const RigExecBakedProgramImpl &program,
         out->object = output.object;
         graph->hostOutputs.push_back(std::move(out));
     }
+    for (const eval::OpControlFrames &frames : layout.controlFrames) {
+        auto out = std::make_unique<fb::RigExecWireOpControlFrames>();
+        out->node = frames.node;
+        out->port = frames.port;
+        out->slots = frames.slots;
+        graph->controlFrames.push_back(std::move(out));
+    }
     for (size_t c = 0; c < layout.chains.size(); ++c) {
         const eval::OpChainLayout &chain = layout.chains[c];
         auto out = std::make_unique<fb::RigExecWireOpChain>();

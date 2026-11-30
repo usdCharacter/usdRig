@@ -102,9 +102,10 @@ in usdRig history.
 | 68 | 2026-11-27 | the remaining step 10 families as op nodes, first default-space ladders as LadderCompose op nodes (the LadderCompose step retired) and a pose interpolator node storing its status |
 | 69 | 2026-11-29 | the executor flip's format: the retired solver, pose interpolator and weight object fields are gone |
 | 70 | 2026-11-29 | a file holds op steps only, numbered densely: step kinds `OpNode` 0 to `OpChainTail` 3, slot domains 0 to 36 (`CommitDelta`, `CommitStaging`, `Snapshots` and `SkinTopology` gone), op lookup sources 0 to 40, op output targets 0 to 47 and revision reads 0 to 60; `Revision.chunked` and the deprecated step and revision fields gone, and every revision runs as op chain members |
-| 71 | 2026-11-29 | a ProviderMatrix op node for every constraint-target Xformable, whose final matrix is the provider transform playback publishes; **the only version a reader opens** |
+| 71 | 2026-11-29 | a ProviderMatrix op node for every constraint-target Xformable, whose final matrix is the provider transform playback publishes |
+| 72 | 2026-11-30 | an IK/FK match's presented controls and the controls riding them as IkFkMatchPresent op nodes whose output playback publishes as their control frames (`OpGraph.control_frames`); op output target 46 (`IkFkMatchShown`) gone; **the only version a reader opens** |
 
-Versions 6 and 11–16 never appeared on `main`. Files written before version 71
+Versions 6 and 11–16 never appeared on `main`. Files written before version 72
 are outside every current reader: bake them again.
 
 ## Mover plugin API history (retired)

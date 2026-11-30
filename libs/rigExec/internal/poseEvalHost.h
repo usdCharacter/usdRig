@@ -1235,22 +1235,6 @@ public:
         c.matchValuesValid = value;
     }
 
-    void setMatchShownMask(size_t object, unsigned mask)
-    {
-        RigExecBakedProgramImpl::Constraint &c =
-            _program->constraints[size_t(_program->walkSteps[object].index)];
-        c.matchShownMask = mask;
-    }
-
-    void writeMatchShown(size_t object, size_t k,
-                         const std::array<GfVec3d, 4> &points, unsigned flags)
-    {
-        RigExecBakedProgramImpl::Constraint &c =
-            _program->constraints[size_t(_program->walkSteps[object].index)];
-        c.matchShown[k] = BakedPoseMath::MakeFrame(points, flags);
-        c.matchShownMask |= 1u << k;
-    }
-
     bool matchValueOut(size_t object, double **ik, double **fk)
     {
         RigExecBakedProgramImpl::Constraint &c =

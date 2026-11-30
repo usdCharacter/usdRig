@@ -239,7 +239,6 @@ RigExecBakedAddConstraintOp(const RigExecBakedProgramImpl &B,
         store(IkFkMatchShownMask(), eval::OpOutputTarget::ConstraintStatus);
         store(IkFkMatchIkValues(), eval::OpOutputTarget::IkFkMatchIkValues);
         store(IkFkMatchFkValues(), eval::OpOutputTarget::IkFkMatchFkValues);
-        store(IkFkMatchShown(), eval::OpOutputTarget::IkFkMatchShown);
         return true;
     }
     if (c.singleChainIk) {
