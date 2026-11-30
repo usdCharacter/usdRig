@@ -546,6 +546,9 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
     for (const auto &lookup : graph.lookups)
         layout.lookups.push_back(
             {lookup->source, lookup->object, lookup->part, lookup->read});
+    for (const auto &written : graph.writtenInputs)
+        layout.writtenInputs.push_back(
+            {written->kind, written->object, written->read});
     nodes->propertyChain.assign(graph.nodes.size(), kRigExecInvalidIndex);
     nodes->propertyPart.assign(graph.nodes.size(), kRigExecInvalidIndex);
     nodes->weightObject.assign(graph.nodes.size(), kRigExecInvalidIndex);
@@ -695,17 +698,8 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
         return false;
     const size_t deltaBases =
         p->geometry ? p->geometry->deltaBasePaths.size() : 0;
-    if (!eval::IndexOpDeltaBaseInputs(
-            layout, deltaBases,
-            [p](uint32_t w) {
-                if (!p->poses || w >= p->poses->walkSteps.size())
-                    return -1;
-                const int c = p->poses->walkSteps[w].index;
-                return c >= 0 && size_t(c) < p->poses->constraints.size()
-                           ? int(p->poses->constraints[size_t(c)].deltaBase)
-                           : -1;
-            },
-            &nodes->deltaBaseInputs, error))
+    if (!eval::IndexOpDeltaBaseInputs(layout, deltaBases,
+                                      &nodes->deltaBaseInputs, error))
         return false;
     if (!nodes->deltaBaseInputs.empty()) {
         const bool admitted = p->requiredStageFramesAdmission.admitted;

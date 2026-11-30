@@ -24,8 +24,8 @@ bump here, and update the pinned sidecars.
 
 | Contract | Value | Defined in | Enforced by |
 |---|---|---|---|
-| `.rigexec` format (writer) | **71** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | every bake stamps it |
-| `.rigexec` format (reader) | **71** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | `libs/rigExecBinary/format.cpp` refuses every other version at open and asks for a rebake; `tests/testRigExecFormat.cpp` and `tests/testRigExecRuntimeLoader.cpp` pin it |
+| `.rigexec` format (writer) | **73** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | every bake stamps it |
+| `.rigexec` format (reader) | **73** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | `libs/rigExecBinary/format.cpp` refuses every other version at open and asks for a rebake; `tests/testRigExecFormat.cpp` and `tests/testRigExecRuntimeLoader.cpp` pin it |
 | Op registry ABI | **15** | `kRigExecRegistryAbiVersion` in `libs/rigExec/api/registry.h` | `cmake/rigExecOpPlugin.cmake` reads it into the `abiVersion` of the plugin's `RigExecOpLibrary` metadata; discovery (`libs/rigExecScene/opPlugins.cpp`) refuses a plugin or library entry built with another |
 | Op binder ABI | **2** | `kRigExecExternalOpBinderAbiVersion` in `libs/rigExecScene/externalOps.h` | discovery refuses a binder table built with another |
 
@@ -102,9 +102,10 @@ in usdRig history.
 | 68 | 2026-11-27 | the remaining step 10 families as op nodes, first default-space ladders as LadderCompose op nodes (the LadderCompose step retired) and a pose interpolator node storing its status |
 | 69 | 2026-11-29 | the executor flip's format: the retired solver, pose interpolator and weight object fields are gone |
 | 70 | 2026-11-29 | a file holds op steps only, numbered densely: step kinds `OpNode` 0 to `OpChainTail` 3, slot domains 0 to 36 (`CommitDelta`, `CommitStaging`, `Snapshots` and `SkinTopology` gone), op lookup sources 0 to 40, op output targets 0 to 47 and revision reads 0 to 60; `Revision.chunked` and the deprecated step and revision fields gone, and every revision runs as op chain members |
-| 71 | 2026-11-29 | a ProviderMatrix op node for every constraint-target Xformable, whose final matrix is the provider transform playback publishes; **the only version a reader opens** |
+| 71 | 2026-11-29 | a ProviderMatrix op node for every constraint-target Xformable, whose final matrix is the provider transform playback publishes |
+| 73 | 2026-11-30 | op inputs the host writes through the input writer (`OpNodeInput.host` 5, `OpGraph.written_inputs`), first a constraint's delta base; op lookup source 26 retired; **the only version a reader opens** |
 
-Versions 6 and 11–16 never appeared on `main`. Files written before version 71
+Versions 6 and 11–16 never appeared on `main`. Files written before version 73
 are outside every current reader: bake them again.
 
 ## Mover plugin API history (retired)

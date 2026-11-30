@@ -2364,18 +2364,8 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
     }
     if (!eval::LayOutOpSteps(&layout, error))
         return false;
-    if (!eval::IndexOpDeltaBaseInputs(
-            layout, B.deltaBasePaths.size(),
-            [&B](uint32_t w) {
-                const RigExecBakedProgramImpl::Constraint *c =
-                    w < B.walkSteps.size() && !B.walkSteps[w].solverBatch &&
-                            B.walkSteps[w].index >= 0 &&
-                            size_t(B.walkSteps[w].index) < B.constraints.size()
-                        ? &B.constraints[size_t(B.walkSteps[w].index)]
-                        : nullptr;
-                return c ? c->deltaBase : -1;
-            },
-            &op->deltaBaseInputs, error))
+    if (!eval::IndexOpDeltaBaseInputs(layout, B.deltaBasePaths.size(),
+                                      &op->deltaBaseInputs, error))
         return false;
     B.propertyKeyHold.assign(layout.lookups.size(), VtArray<GfVec2f>());
     B.propertyPointHold.assign(layout.lookups.size(), VtVec3fArray());

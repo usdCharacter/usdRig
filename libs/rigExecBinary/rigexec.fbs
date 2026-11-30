@@ -1621,7 +1621,8 @@ table OpNodeInput {
   /// Format 36, what else feeds the port, or -1: 0 a point chain's final
   /// points (object: its chains[] index), 1 and 2 a joint's or control's
   /// final and base matrix (object: its slot), 3 the constant `constant`
-  /// holds, 4 (format 37) OpGraph.lookups[object].
+  /// holds, 4 (format 37) OpGraph.lookups[object], 5 (format 73)
+  /// OpGraph.written_inputs[object].
   host: byte = -1;
   object: uint;
   /// For a constant: the value's bytes, an array's elements one after
@@ -1713,15 +1714,14 @@ table OpLookup {
   /// CommitVersions: the frames of pose commit `object` at version list
   /// `part`: 0 entering, 1 carry, 2 base carry, 3 current descendants, 4
   /// closest, 5 descendant carry, 6 descendant base carry.
-  /// ConstraintSources to ConstraintWorldUp and ConstraintDeltaBase read
+  /// ConstraintSources to ConstraintWorldUp read
   /// constraint commit `object` (OpConstraintRead in `read`): its
   /// sources, `part` -1 all of them, else source `part`'s frame (`read`
   /// 0) or rest frame (1); a per-source table; an input of its mover; its
   /// envelope: the weight it solves at, its delta weight or which of its
   /// commit's candidates are present; its rigExec:space carry; the world-up
   /// direction its aim reads, `part` the world-up mode
-  /// (OpConstraintWorldUp); its geometry target's authored transform
-  /// (`read` 0) or whether it was read (1).
+  /// (OpConstraintWorldUp).
   /// HarmonicsInput, SingleChainIkInput and IkFkMatchInput read an input of
   /// harmonics, single-chain IK and IK/FK match constraint commit
   /// `object`, `read` an OpHarmonicsRead, OpSingleChainIkRead or
@@ -1824,6 +1824,11 @@ table OpHostOutput {
 }
 /// Format 36: op nodes the common graph runs as OpNode, OpChainHead and
 /// OpChainRange steps, ordered by their declared reads like any other.
+table OpWrittenInput {
+  kind: ubyte;
+  object: uint;
+  read: ubyte;
+}
 table OpGraph {
   nodes: [OpNode];
   /// (first, second) node pairs: first runs before second.
@@ -1833,6 +1838,7 @@ table OpGraph {
   /// Format 37.
   lookups: [OpLookup];
   host_outputs: [OpHostOutput];
+  written_inputs: [OpWrittenInput];
 }
 
 // -------------------------------------------------------------------- root

@@ -34,6 +34,17 @@ enum class OpHostSource : uint8_t {
     /// A value the host looks up before the node runs: \p object indexes
     /// the layout's lookups. Which source answers may change per frame.
     Lookup = 4,
+    Written = 5,
+};
+
+enum class OpWrittenKind : uint8_t {
+    DeltaBase = 0,
+};
+
+struct OpWrittenInput {
+    uint8_t kind = 0;
+    uint32_t object = 0;
+    uint8_t read = 0;
 };
 
 /// OpLookup::source: the family of the rig's values a lookup reads. The
@@ -120,9 +131,6 @@ enum class OpLookupSource : uint8_t {
     /// An input of IK/FK match constraint commit `object`
     /// (OpIkFkMatchRead).
     IkFkMatchInput = 37,
-    /// The authored transform of constraint commit `object`'s geometry
-    /// target: `read` 0 the Mat4d, 1 whether it was read (Bool).
-    ConstraintDeltaBase = 26,
     /// DoubleArray: the values of provider slot `object`'s avar bindings,
     /// its varying ones then its constant ones, each in program order.
     AvarBindings = 27,
@@ -494,15 +502,8 @@ OpConstraintLookupSource(uint8_t source)
 {
     return (source >= uint8_t(OpLookupSource::ConstraintSources) &&
             source <= uint8_t(OpLookupSource::HarmonicsInput)) ||
-           source == uint8_t(OpLookupSource::ConstraintDeltaBase) ||
            source == uint8_t(OpLookupSource::SingleChainIkInput) ||
            source == uint8_t(OpLookupSource::IkFkMatchInput);
-}
-
-constexpr bool
-OpLookupSourceWritten(uint8_t source)
-{
-    return source == uint8_t(OpLookupSource::ConstraintDeltaBase);
 }
 
 /// OpLookup::part of a CommitVersions lookup: the commit's version list.
@@ -1159,6 +1160,7 @@ struct OpStepLayout {
     std::shared_ptr<const RigExecProgram> program;
     std::vector<OpHostInput> hostInputs;
     std::vector<OpLookup> lookups;
+    std::vector<OpWrittenInput> writtenInputs;
     std::vector<OpHostOutput> hostOutputs;
     std::vector<OpConstant> constants;
     std::vector<OpChainLayout> chains;
@@ -1417,6 +1419,19 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
                                         "by point in a range chain");
             layout->grouped.back() = grouped;
         }
+        if (input.source == OpHostSource::Written) {
+            if (input.object >= layout->writtenInputs.size() || member ||
+                points ||
+                layout->writtenInputs[input.object].kind >
+                    uint8_t(OpWrittenKind::DeltaBase))
+                return OpLayoutFail(error,
+                                    "node " + std::to_string(input.node) +
+                                        " reads written input " +
+                                        std::to_string(input.object) +
+                                        ", which the layout lacks or a range "
+                                        "chain reads");
+            layout->written.back() = 1;
+        }
         if (input.source == OpHostSource::Lookup) {
             if (input.object >= layout->lookups.size())
                 return OpLayoutFail(
@@ -1466,7 +1481,6 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
                     // A listed matrix may select among its candidates.
                     listed =
                         OpLookupSourceRuns(element.source) &&
-                        !OpLookupSourceWritten(element.source) &&
                         element.source != uint8_t(OpLookupSource::List) &&
                         element.source != uint8_t(OpLookupSource::Joined) &&
                         (element.source != uint8_t(OpLookupSource::Selected) ||
@@ -1500,7 +1514,6 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
                     const uint8_t source =
                         layout->lookups[lookup.object + uint32_t(e)].source;
                     joined = OpLookupSourceRuns(source) &&
-                             !OpLookupSourceWritten(source) &&
                              source != uint8_t(OpLookupSource::List) &&
                              source != uint8_t(OpLookupSource::Joined) &&
                              source != uint8_t(OpLookupSource::Selected);
@@ -1544,14 +1557,7 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
                 layout->keyed.back() = 1;
                 layout->chainKeyed[layout->chainOf[input.node]] = 1;
             }
-            if (OpLookupSourceWritten(lookup.source)) {
-                if (points || member)
-                    return OpLayoutFail(error,
-                                        "node " + std::to_string(input.node) +
-                                            " reads a written input in a "
-                                            "range chain");
-                layout->written.back() = 1;
-            } else if (points)
+            if (points)
                 layout->grouped.back() = grouped;
             else
                 layout->lookupsOf[input.node].push_back(
@@ -1762,10 +1768,8 @@ struct OpDeltaBaseInputs {
     uint32_t ok = kRigExecInvalidIndex;
 };
 
-template <class DeltaBaseOf>
-bool
+inline bool
 IndexOpDeltaBaseInputs(const OpStepLayout &layout, size_t count,
-                       DeltaBaseOf &&deltaBaseOf,
                        std::vector<OpDeltaBaseInputs> *inputs,
                        std::string *error)
 {
@@ -1773,14 +1777,17 @@ IndexOpDeltaBaseInputs(const OpStepLayout &layout, size_t count,
     for (uint32_t i = 0; i < layout.hostInputs.size(); ++i) {
         if (!layout.written[i])
             continue;
-        const OpLookup &lookup = layout.lookups[layout.hostInputs[i].object];
-        const int base = deltaBaseOf(lookup.object);
-        if (base < 0 || size_t(base) >= count || lookup.read > 1)
+        const OpWrittenInput &written =
+            layout.writtenInputs[layout.hostInputs[i].object];
+        if (written.kind != uint8_t(OpWrittenKind::DeltaBase))
+            continue;
+        const size_t base = written.object;
+        if (base >= count || written.read > 1)
             return OpLayoutFail(
                 error, "node " + std::to_string(layout.hostInputs[i].node) +
                            " reads no delta base");
-        uint32_t &at = lookup.read ? (*inputs)[size_t(base)].ok
-                                   : (*inputs)[size_t(base)].matrix;
+        uint32_t &at =
+            written.read ? (*inputs)[base].ok : (*inputs)[base].matrix;
         if (at != kRigExecInvalidIndex)
             return OpLayoutFail(error, "delta base " + std::to_string(base) +
                                            " is read twice");
@@ -2044,7 +2051,6 @@ OpLookUp(Host &host, uint32_t index, const OpLookup &lookup,
     case OpLookupSource::List:
     case OpLookupSource::Joined:
     case OpLookupSource::Selected:
-    case OpLookupSource::ConstraintDeltaBase:
         break;
     case OpLookupSource::RestFrame:
     case OpLookupSource::CommitRecordGate:

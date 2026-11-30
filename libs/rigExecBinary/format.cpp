@@ -1112,6 +1112,14 @@ private:
                 if (v >= stored.size() || !stored[v])
                     return _Bad("op_graph.host_outputs: property version " +
                                 _N(v) + " is never stored");
+        for (size_t w = 0; w < _f.opGraph->writtenInputs.size(); ++w) {
+            const auto &written = _f.opGraph->writtenInputs[w];
+            if (!written || written->kind != 0 || written->read > 1 ||
+                !_f.geometry ||
+                written->object >= _f.geometry->deltaBasePaths.size())
+                return _Bad("op_graph.written_inputs[" + _N(w) +
+                            "] names no delta base");
+        }
         for (const auto &lookup : _f.opGraph->lookups) {
             if (lookup && _ConstraintLookup(lookup->source)) {
                 const uint8_t s = lookup->source;
@@ -1136,8 +1144,7 @@ private:
                     : s == 21 ? part == -1 && read <= 16
                     : s == 22 ? part == -1 && read >= 30 && read <= 32
                     : s == 23 ? part == -1 && read == 0
-                    : s == 24 ? part >= 1 && part <= 4 && read == 0
-                              : part == -1 && read <= 1;
+                              : part >= 1 && part <= 4 && read == 0;
                 if (!_ConstraintCommit(int64_t(lookup->object)) || !shaped)
                     return _Bad("op_graph.lookups: a constraint lookup reads "
                                 "nothing constraint " +
@@ -1554,10 +1561,14 @@ private:
                     if (input.object >= graph->lookups.size())
                         return _Bad(at + ": lookup " + _N(input.object) +
                                     " out of range");
+                } else if (input.host == 5) {
+                    if (input.object >= graph->writtenInputs.size())
+                        return _Bad(at + ": written input " + _N(input.object) +
+                                    " out of range");
                 } else {
                     return _Bad(at + ": rig value " + _N(size_t(input.host)) +
-                                " is not a point chain, a matrix, a lookup "
-                                "or a constant");
+                                " is not a point chain, a matrix, a lookup, "
+                                "a written input or a constant");
                 }
             }
         }
@@ -1671,6 +1682,19 @@ private:
             size_t poses = 0;
             std::vector<uint32_t> owned;
             for (const auto &input : graph.nodes[n]->inputs) {
+                if (input->host == 5) {
+                    const int64_t w = _constraintNode[n];
+                    if (input->object >= graph.writtenInputs.size() ||
+                        !graph.writtenInputs[input->object] ||
+                        _constraintSolve[n] >= 0 || !_ConstraintCommit(w) ||
+                        _ConstraintAt(w).deltaBase !=
+                            int32_t(graph.writtenInputs[input->object]->object))
+                        return _Bad("op_graph.nodes[" + _N(n) +
+                                    "]: written input " + _N(input->object) +
+                                    " is no delta base its node measures "
+                                    "against");
+                    continue;
+                }
                 if (input->host != 4)
                     continue;
                 const fb::RigExecWireOpLookup &entry =
@@ -9360,7 +9384,7 @@ private:
     /// Whether lookup source \p source reads a constraint commit's inputs.
     static bool _ConstraintLookup(uint8_t source)
     {
-        return (source >= 19 && source <= 26) || source == 36 || source == 37;
+        return (source >= 19 && source <= 25) || source == 36 || source == 37;
     }
 
     /// The constraint commit a constraint op step solves, or -1; with

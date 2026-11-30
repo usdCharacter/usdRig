@@ -2984,7 +2984,13 @@ TestOpLookupOwners()
         f.pose->walkSteps[0].solverBatch = false;
         f.pose->walkSteps[0].index = 0;
     };
-    for (const uint8_t source : {19, 20, 21, 22, 23, 24, 26})
+    expect("a written input naming no delta base", "names no delta base",
+           [&](F &f) {
+               auto written = std::make_unique<fb::RigExecWireOpWrittenInput>();
+               written->object = 99;
+               f.opGraph->writtenInputs.push_back(std::move(written));
+           });
+    for (const uint8_t source : {19, 20, 21, 22, 23, 24})
         expect("a constraint lookup on a placement node",
                "reads a constraint its node does not solve", [&](F &f) {
                    constraintWalk(f);

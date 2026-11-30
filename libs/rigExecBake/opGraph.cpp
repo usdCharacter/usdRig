@@ -167,6 +167,13 @@ RigExecBakeOpGraph(const RigExecBakedProgramImpl &program,
         out->read = lookup.read;
         graph->lookups.push_back(std::move(out));
     }
+    for (const eval::OpWrittenInput &written : layout.writtenInputs) {
+        auto out = std::make_unique<fb::RigExecWireOpWrittenInput>();
+        out->kind = written.kind;
+        out->object = written.object;
+        out->read = written.read;
+        graph->writtenInputs.push_back(std::move(out));
+    }
     for (const eval::OpHostOutput &output : layout.hostOutputs) {
         auto out = std::make_unique<fb::RigExecWireOpHostOutput>();
         out->node = output.node;
