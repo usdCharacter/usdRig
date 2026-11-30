@@ -109,12 +109,12 @@ USD python layout themselves).
   rig, `_DiscoverControls`, a namespace walk parallel to
   `_DiscoverJointOutputs`; empty is fine). Phase-A validation discipline
   applies: locals first, commit on success.
-- `RigExecRigPose` gains
-  `std::map<SdfPath, RigExecPointFrame> controlFrames;` (ASSET-space, like
-  joint frames), filled by the baked program in `Evaluate`
-  (`libs/rigExec/internal/bakedPose.cpp`): each control's base frame, since controls
-  are inputs, or its revised frame when a pose constraint names the control
-  in `rigExec:moves`.
+- A generation's frame reader serves the `ControlFrame` domain (ASSET-space,
+  like joint frames) from the op outputs that produce it
+  (`libs/rigExec/internal/bakedKeyTable.cpp`): each control's base frame, since
+  controls are inputs, its revised frame when a pose constraint names the
+  control in `rigExec:moves`, or its presented frame when an IK/FK match
+  presents it.
 
 ## Bridge (`libs/rigExecImaging/bridgeGuides.cpp`, `bridgeVolumeGuides.cpp`, `bridgeGuideGeometry.cpp`, `bridgeSnapshot.cpp`, `snapshotStore.h`)
 
@@ -137,7 +137,7 @@ GfVec3d controlGuideScale;      // |evaluated axes| * authored guide multipliers
 ```
 
 `_FillControlGuides(call, pose, snapshot)` (called from both `Evaluate`
-snapshot paths, like `_FillGuides`): for each `pose.controlFrames` entry,
+snapshot paths, like `_FillGuides`): for each `ControlFrame` entry the frame reader serves,
 rigidize the frame (`_RigidGuideMatrix`, the orthonormalize/determinant/
 finite-check helper `_AppendGuideFrame` shares) while retaining its three
 axis magnitudes. Read `guide:shape/drawMode/scaleX/scaleY/scaleZ` at

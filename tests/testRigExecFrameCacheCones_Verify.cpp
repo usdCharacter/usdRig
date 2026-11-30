@@ -62,10 +62,10 @@ PoseOf(const RigExecSharedFrame &frame)
     return static_cast<const RigExecPoseFrameReader &>(*frame).GetPose();
 }
 
-RigExecRigPose
+rigExecTest::HandPose
 MakePose(double tag)
 {
-    RigExecRigPose pose;
+    rigExecTest::HandPose pose;
     pose.valid = true;
     pose.time = UsdTimeCode(1.0);
     for (int i = 0; i < 3; ++i) {
@@ -312,12 +312,12 @@ TestVerifySwitch()
 void
 TestVerifyMatchServesCached()
 {
-    const RigExecRigPose cached = MakePose(1.0);
+    const rigExecTest::HandPose cached = MakePose(1.0);
     size_t liveRuns = 0;
     const RigExecShadowVerdict verdict = RigExecVerifyHitWithLive(
-        RigExecShareFrame(cached), [&cached, &liveRuns]() {
+        rigExecTest::ShareHandPose(cached), [&cached, &liveRuns]() {
             ++liveRuns;
-            return RigExecShareFrame(cached);
+            return rigExecTest::ShareHandPose(cached);
         });
     CHECK(liveRuns == 1);
     CHECK(verdict.match);
@@ -332,11 +332,12 @@ TestVerifyMatchServesCached()
 void
 TestVerifyMismatchServesLive()
 {
-    const RigExecRigPose cached = MakePose(1.0);
-    RigExecRigPose live = MakePose(2.0);
+    const rigExecTest::HandPose cached = MakePose(1.0);
+    rigExecTest::HandPose live = MakePose(2.0);
     const RigExecShadowVerdict verdict =
-        RigExecVerifyHitWithLive(RigExecShareFrame(cached),
-                                 [&live]() { return RigExecShareFrame(live); });
+        RigExecVerifyHitWithLive(rigExecTest::ShareHandPose(cached), [&live]() {
+            return rigExecTest::ShareHandPose(live);
+        });
     CHECK(!verdict.match);
     CHECK(verdict.mismatches == 3);
     CHECK(verdict.report.find("final joint frame") != std::string::npos);
@@ -344,12 +345,11 @@ TestVerifyMismatchServesLive()
           ReadFrame(live).jointFramesFinal);
 
     // A key the live run never published is its own mismatch domain.
-    RigExecRigPose dropped = cached;
+    rigExecTest::HandPose dropped = cached;
     dropped.jointFramesFinal.erase(SdfPath("/Joint1"));
-    const RigExecShadowVerdict missing =
-        RigExecVerifyHitWithLive(RigExecShareFrame(dropped), [&cached]() {
-            return RigExecShareFrame(cached);
-        });
+    const RigExecShadowVerdict missing = RigExecVerifyHitWithLive(
+        rigExecTest::ShareHandPose(dropped),
+        [&cached]() { return rigExecTest::ShareHandPose(cached); });
     CHECK(!missing.match);
     CHECK(missing.report.find("no final joint frame") != std::string::npos);
     CHECK(ReadFrame(missing.frameToServe).jointFramesFinal ==
@@ -361,12 +361,13 @@ TestVerifyMismatchServesLive()
 void
 TestVerifyIgnoresTime()
 {
-    const RigExecRigPose cached = MakePose(1.0);
-    RigExecRigPose live = cached;
+    const rigExecTest::HandPose cached = MakePose(1.0);
+    rigExecTest::HandPose live = cached;
     live.time = UsdTimeCode(9.0);
     const RigExecShadowVerdict verdict =
-        RigExecVerifyHitWithLive(RigExecShareFrame(cached),
-                                 [&live]() { return RigExecShareFrame(live); });
+        RigExecVerifyHitWithLive(rigExecTest::ShareHandPose(cached), [&live]() {
+            return rigExecTest::ShareHandPose(live);
+        });
     CHECK(verdict.match);
 }
 
@@ -375,9 +376,9 @@ TestVerifyIgnoresTime()
 void
 TestVerifyLiveFailureIsUnverified()
 {
-    const RigExecRigPose cached = MakePose(1.0);
+    const rigExecTest::HandPose cached = MakePose(1.0);
     const RigExecShadowVerdict failed =
-        RigExecVerifyHitWithLive(RigExecShareFrame(cached), []() {
+        RigExecVerifyHitWithLive(rigExecTest::ShareHandPose(cached), []() {
             return RigExecShareFrame(RigExecRigPose());
         });
     CHECK(!failed.match);
@@ -387,7 +388,7 @@ TestVerifyLiveFailureIsUnverified()
           ReadFrame(cached).jointFramesFinal);
 
     const RigExecShadowVerdict none =
-        RigExecVerifyHitWithLive(RigExecShareFrame(cached), nullptr);
+        RigExecVerifyHitWithLive(rigExecTest::ShareHandPose(cached), nullptr);
     CHECK(!none.match);
     CHECK(!none.report.empty());
     CHECK(ReadFrame(none.frameToServe).jointFramesFinal ==
@@ -399,10 +400,11 @@ TestVerifyLiveFailureIsUnverified()
 void
 TestVerifySparseHit()
 {
-    const RigExecRigPose cached = MakePose(1.0);
+    const rigExecTest::HandPose cached = MakePose(1.0);
     RigExecFrameCache cache;
     const RigExecFrameCacheKey key{7, 11};
-    CHECK(cache.Publish(key, UsdTimeCode(1.0), RigExecShareFrame(cached)));
+    CHECK(cache.Publish(key, UsdTimeCode(1.0),
+                        rigExecTest::ShareHandPose(cached)));
 
     RigExecSharedFrame hit;
     CHECK(cache.Lookup(key, &hit));
@@ -410,7 +412,7 @@ TestVerifySparseHit()
     const RigExecShadowVerdict verdict =
         RigExecVerifyHitWithLive(hit, [&cached, &liveRuns]() {
             ++liveRuns;
-            return RigExecShareFrame(cached);
+            return rigExecTest::ShareHandPose(cached);
         });
     CHECK(verdict.match);
     CHECK(liveRuns == 1);
