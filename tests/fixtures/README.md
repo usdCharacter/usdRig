@@ -94,9 +94,10 @@ Windows jobs of `platform-cpp` upload `exec-rows-macos` and
 `exec-rows-windows`, and the first shard uploads `fixture-goldens-linux`;
 `tools/regenerate_goldens.py --from-ci` places them. The sets hold the same
 rows and keys; only the last bits of floating-point values differ, from the
-math library. A runner whose compiler version names no checked-in set (the
-Windows runner, until its set replaces `windows-x86_64-msvc1936`, recorded
-on a development machine) compares in tolerance mode.
+math library. The checked-in sets are `linux-x86_64-gcc13`,
+`macos-arm64-clang17` and `windows-x86_64-msvc1944`, all from one CI run. A
+configuration whose compiler version names no checked-in set, such as a
+development machine with another MSVC, compares in tolerance mode.
 `testRigExecGoldenSetsAgree` checks that every set holds exactly the Linux
 set's rigs, names its own reference, and agrees with the Linux set within
 the foreign tolerances.
