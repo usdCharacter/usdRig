@@ -1013,6 +1013,18 @@ struct OpControlFrames {
     std::vector<int32_t> slots;
 };
 
+inline constexpr uint32_t kOpIkFkMatchMatched = 1u << 5;
+
+struct OpMatchOutput {
+    uint32_t object = 0;
+    uint32_t values[2] = {kRigExecInvalidIndex, kRigExecInvalidIndex};
+    uint32_t status = kRigExecInvalidIndex;
+};
+
+struct OpMatchOutputs {
+    std::vector<OpMatchOutput> ikFk, space;
+};
+
 /// One value of a port's type, constructed and destroyed with it.
 class OpPortValue {
 public:
@@ -2032,9 +2044,11 @@ OpStoreOutput(Host &host, const OpHostOutput &output, const void *value,
     case OpOutputTarget::ConstraintDeltaMeasured:
     case OpOutputTarget::ConstraintStatus:
     case OpOutputTarget::SingleChainIkFrames:
+        return host.StoreConstraint(output, value, error);
     case OpOutputTarget::IkFkMatchIkValues:
     case OpOutputTarget::IkFkMatchFkValues:
-        return host.StoreConstraint(output, value, error);
+    case OpOutputTarget::SpaceMatchValues:
+        return true;
     case OpOutputTarget::ChainGroup:
         break;
     case OpOutputTarget::ProviderFinalMatrix:
@@ -2061,7 +2075,6 @@ OpStoreOutput(Host &host, const OpHostOutput &output, const void *value,
     case OpOutputTarget::InterpolatorStatus:
     case OpOutputTarget::ComposeBase:
     case OpOutputTarget::ComposePosed:
-    case OpOutputTarget::SpaceMatchValues:
     case OpOutputTarget::SpaceMatchStatus:
         return host.StoreCompose(output, value, error);
     }
@@ -2440,6 +2453,54 @@ RunOpStep(const OpStepLayout &layout, Host &host, OpStepState *state,
         }
     }
     return true;
+}
+
+inline OpMatchOutputs
+IndexMatchOutputs(const OpStepLayout &layout)
+{
+    OpMatchOutputs out;
+    const auto valueOf = [&](const OpHostOutput &o) {
+        return o.node < layout.nodes.size() &&
+                       o.port < layout.nodes[o.node].values.size()
+                   ? layout.nodes[o.node].values[o.port]
+                   : kRigExecInvalidIndex;
+    };
+    const auto entry = [](std::vector<OpMatchOutput> *list,
+                          uint32_t object) -> OpMatchOutput & {
+        for (OpMatchOutput &e : *list)
+            if (e.object == object)
+                return e;
+        list->emplace_back();
+        list->back().object = object;
+        return list->back();
+    };
+    for (const OpHostOutput &o : layout.hostOutputs) {
+        if (o.target == uint8_t(OpOutputTarget::IkFkMatchIkValues))
+            entry(&out.ikFk, o.object).values[0] = valueOf(o);
+        else if (o.target == uint8_t(OpOutputTarget::IkFkMatchFkValues))
+            entry(&out.ikFk, o.object).values[1] = valueOf(o);
+        else if (o.target == uint8_t(OpOutputTarget::SpaceMatchValues))
+            entry(&out.space, o.object).values[0] = valueOf(o);
+        else if (o.target == uint8_t(OpOutputTarget::SpaceMatchStatus))
+            entry(&out.space, o.object).status = valueOf(o);
+    }
+    for (const OpHostOutput &o : layout.hostOutputs)
+        if (o.target == uint8_t(OpOutputTarget::ConstraintStatus))
+            for (OpMatchOutput &e : out.ikFk)
+                if (e.object == o.object)
+                    e.status = valueOf(o);
+    return out;
+}
+
+template <class T>
+const T *
+MatchOutputValue(const RigExecRunState &run, uint32_t value)
+{
+    if (value == kRigExecInvalidIndex)
+        return nullptr;
+    RigExecValueRef ref;
+    ref.value = value;
+    return static_cast<const T *>(run.GetValue(ref));
 }
 
 } // namespace eval

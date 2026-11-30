@@ -1085,8 +1085,7 @@ StoreStatus(Host &host, ConstraintStepCache &cache, size_t w, uint32_t status,
         return true;
     };
     if (facts.ikFkMatch) {
-        cache.matched = (status & (1u << 5)) != 0;
-        host.state().setMatchValuesValid(w, false);
+        cache.matched = (status & kOpIkFkMatchMatched) != 0;
         if (cache.matched)
             return true;
         return cache.limbReadable
@@ -1162,30 +1161,6 @@ StoreChain(Host &host, size_t w, const rigExecRig::PointFrameArray &solved,
     return true;
 }
 
-/// The values IK/FK match commit \p w's node matched, written where it
-/// publishes them once its status said both halves matched.
-template <class Host>
-bool
-StoreMatchValues(Host &host, const ConstraintStepCache &cache, size_t w,
-                 uint8_t target, const rigExecStd::RigExecArray<double> &values,
-                 std::string *error)
-{
-    if (!cache.matched)
-        return true;
-    double *ik = nullptr;
-    double *fk = nullptr;
-    const bool isIk = target == uint8_t(OpOutputTarget::IkFkMatchIkValues);
-    const size_t count = isIk ? 11 : 20;
-    if (!host.state().matchValueOut(w, &ik, &fk))
-        return Fail(error, "names an incomplete IK/FK match");
-    if (values.Size() != count)
-        return Fail(error, "matched " + std::to_string(values.Size()) +
-                               " values of " + std::to_string(count));
-    std::copy(values.Data(), values.Data() + count, isIk ? ik : fk);
-    host.state().setMatchValuesValid(w, true);
-    return true;
-}
-
 } // namespace constraint_lookups
 
 /// Stores a constraint node's output \p value: the frame its mover solved
@@ -1234,12 +1209,6 @@ StoreConstraint(Host &host, ConstraintStepCache &cache,
     if (output.target == uint8_t(OpOutputTarget::ConstraintStatus))
         return StoreStatus(host, cache, w,
                            *static_cast<const uint32_t *>(value), error);
-    if (output.target == uint8_t(OpOutputTarget::IkFkMatchIkValues) ||
-        output.target == uint8_t(OpOutputTarget::IkFkMatchFkValues))
-        return StoreMatchValues(
-            host, cache, w, output.target,
-            *static_cast<const rigExecStd::RigExecArray<double> *>(value),
-            error);
     if (output.target == uint8_t(OpOutputTarget::SingleChainIkFrames))
         return StoreChain(
             host, w, *static_cast<const rigExecRig::PointFrameArray *>(value),

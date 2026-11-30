@@ -1228,22 +1228,6 @@ public:
         return true;
     }
 
-    void setMatchValuesValid(size_t object, bool value)
-    {
-        RigExecBakedProgramImpl::Constraint &c =
-            _program->constraints[size_t(_program->walkSteps[object].index)];
-        c.matchValuesValid = value;
-    }
-
-    bool matchValueOut(size_t object, double **ik, double **fk)
-    {
-        RigExecBakedProgramImpl::Constraint &c =
-            _program->constraints[size_t(_program->walkSteps[object].index)];
-        *ik = c.matchIkValues.data();
-        *fk = c.matchFkValues.data();
-        return true;
-    }
-
     bool writeBaseVersion(uint32_t version,
                           const std::array<GfVec3d, 4> &points, unsigned flags)
     {

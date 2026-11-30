@@ -479,16 +479,6 @@ struct RrStore {
     std::map<uint32_t, RrMat4d> jointMatricesFinal;
     std::map<uint32_t, RrPointFrame> jointFramesBase, jointFramesFinal;
     std::map<uint32_t, RrPointFrame> controlFrames;
-    /// Per constraint: an IK/FK match's outputs:ikValues (11) then
-    /// outputs:fkValues (20) this run, and whether they were computed.
-    /// Written only by that constraint's step.
-    std::vector<std::array<double, 31>> matchValues;
-    std::vector<char> matchValid;
-    /// Per space switch: its space match this run (spaceMatchKernel.h), six
-    /// channels per source index, and whether it was computed. Written only
-    /// by that switch's compose.
-    std::vector<std::vector<double>> spaceMatchValues;
-    std::vector<char> spaceMatchValid;
     /// The epilogue's shares of the chains' and derived targets' results,
     /// released once the reader API has copied them.
     std::map<uint32_t, RrRetainedArray<RrVec3f>> movedProperties;

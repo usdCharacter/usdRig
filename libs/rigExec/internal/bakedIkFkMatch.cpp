@@ -54,15 +54,27 @@ void
 RigExecBakedPublishIkFkMatchValues(const RigExecBakedProgramImpl &B,
                                    RigExecRigPose *pose)
 {
+    if (!B.opProgram || !B.opState || !B.opState->run)
+        return;
     const TfToken &ikValues = _tokens->outputsIkValues;
     const TfToken &fkValues = _tokens->outputsFkValues;
-    for (const auto &c : B.constraints) {
-        if (!c.ikFkMatch || c.sources.size() != 10 || !c.matchValuesValid)
+    const RigExecRunState &run = *B.opState->run;
+    using Doubles = rigExecStd::RigExecArray<double>;
+    for (const eval::OpMatchOutput &match : B.opProgram->matchOutputs.ikFk) {
+        if (match.object >= B.walkSteps.size())
             continue;
-        pose->movedProperties[c.path.AppendProperty(ikValues)] = VtValue(
-            VtDoubleArray(c.matchIkValues.begin(), c.matchIkValues.end()));
-        pose->movedProperties[c.path.AppendProperty(fkValues)] = VtValue(
-            VtDoubleArray(c.matchFkValues.begin(), c.matchFkValues.end()));
+        const auto &c = B.constraints[size_t(B.walkSteps[match.object].index)];
+        const auto *status =
+            eval::MatchOutputValue<uint32_t>(run, match.status);
+        const auto *ik = eval::MatchOutputValue<Doubles>(run, match.values[0]);
+        const auto *fk = eval::MatchOutputValue<Doubles>(run, match.values[1]);
+        if (!c.ikFkMatch || !status || !ik || !fk ||
+            !(*status & rigExecOps::kIkFkMatchMatched))
+            continue;
+        pose->movedProperties[c.path.AppendProperty(ikValues)] =
+            VtValue(VtDoubleArray(ik->begin(), ik->end()));
+        pose->movedProperties[c.path.AppendProperty(fkValues)] =
+            VtValue(VtDoubleArray(fk->begin(), fk->end()));
     }
 }
 

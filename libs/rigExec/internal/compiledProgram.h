@@ -1824,11 +1824,6 @@ struct RigExecBakedConstraint {
     int matchPoleSwitch = -1;
     std::vector<char> matchPoleSourceRides;
     bool matchPoleParentRides = false;
-    /// This run's outputs:ikValues and outputs:fkValues, published after
-    /// the walk when `matchValuesValid`.
-    std::array<double, 11> matchIkValues{};
-    std::array<double, 20> matchFkValues{};
-    bool matchValuesValid = false;
     std::vector<std::pair<int, int>> matchRiders;
 
     // RigExecHarmonicsConstraint (harmonicsKernel.h): one target, the
@@ -1923,12 +1918,6 @@ struct RigExecBakedSpaceSwitch {
     bool affectRotation[3] = {true, true, true};
     bool affectScale[3] = {true, true, true};
     RigExecSpaceSwitchRecord kernelRecord;
-    /// This run's space match (spaceMatchKernel.h): per source index,
-    /// the control's tx ty tz rx ry rz that keep it where it is with
-    /// that space selected; published as `<control>.spaces:matchValues`.
-    /// Written only by this switch's SpaceMatch node.
-    std::vector<double> matchValues;
-    bool matchValid = false;
 };
 
 // One entry per revision of one chain, in chain order.

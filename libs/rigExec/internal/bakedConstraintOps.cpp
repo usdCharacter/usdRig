@@ -169,7 +169,7 @@ RigExecBakedAddConstraintOp(const RigExecBakedProgramImpl &B,
         using M = eval::OpIkFkMatchRead;
         static_assert(eval::constraint_lookups::kMatchChannelStride ==
                               kMatchChannelStride &&
-                          kIkFkMatchMatched == 1u << 5,
+                          kIkFkMatchMatched == eval::kOpIkFkMatchMatched,
                       "the host reads IkFkMatch's channels and status");
         if (c.sources.size() != 10)
             return Fail(error,

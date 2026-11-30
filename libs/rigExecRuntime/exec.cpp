@@ -4,6 +4,7 @@
 
 #include "rigExecRuntime/labels.h"
 #include "poseInternal.h"
+#include "rigExecStdTypes/stdTypes.h"
 
 #include <algorithm>
 #include <set>
@@ -971,17 +972,28 @@ std::vector<RigExecRuntimeIkFkMatch>
 RigExecRuntimeReader::GetIkFkMatches() const
 {
     std::vector<RigExecRuntimeIkFkMatch> out;
+    const RrOpNodes *nodes = _program->opNodes.get();
+    if (_failed || !nodes || !nodes->state || !nodes->state->run)
+        return out;
     const auto &constraints = _program->poses->constraints;
-    const RrStore &store = _program->store;
-    for (size_t i = 0;
-         !_failed && i < constraints.size() && i < store.matchValid.size();
-         ++i) {
-        if (!constraints[i].ikFkMatch || !store.matchValid[i])
+    const auto &walkSteps = _program->poses->walkSteps;
+    const RigExecRunState &run = *nodes->state->run;
+    using Doubles = rigExecStd::RigExecArray<double>;
+    for (const eval::OpMatchOutput &match : nodes->matchOutputs.ikFk) {
+        if (match.object >= walkSteps.size())
             continue;
-        const auto &values = store.matchValues[i];
-        out.push_back({_program->TextOrEmpty(constraints[i].path),
-                       std::vector<double>(values.begin(), values.begin() + 11),
-                       std::vector<double>(values.begin() + 11, values.end())});
+        const int ci = walkSteps[match.object].index;
+        const auto *status =
+            eval::MatchOutputValue<uint32_t>(run, match.status);
+        const auto *ik = eval::MatchOutputValue<Doubles>(run, match.values[0]);
+        const auto *fk = eval::MatchOutputValue<Doubles>(run, match.values[1]);
+        if (ci < 0 || size_t(ci) >= constraints.size() ||
+            !constraints[size_t(ci)].ikFkMatch || !status || !ik || !fk ||
+            !(*status & eval::kOpIkFkMatchMatched))
+            continue;
+        out.push_back({_program->TextOrEmpty(constraints[size_t(ci)].path),
+                       std::vector<double>(ik->begin(), ik->end()),
+                       std::vector<double>(fk->begin(), fk->end())});
     }
     _SortByPath(&out);
     return out;
@@ -991,19 +1003,30 @@ std::vector<RigExecRuntimeSpaceMatch>
 RigExecRuntimeReader::GetSpaceMatches() const
 {
     std::vector<RigExecRuntimeSpaceMatch> out;
+    const RrOpNodes *nodes = _program->opNodes.get();
+    if (_failed || !nodes || !nodes->state || !nodes->state->run)
+        return out;
     const auto &switches = _program->poses->spaceSwitches;
-    const RrStore &store = _program->store;
     const RigExecWireSlotMeta &meta = *_program->slotMeta;
-    for (size_t i = 0;
-         !_failed && i < switches.size() && i < store.spaceMatchValid.size();
-         ++i) {
-        const int slot = switches[i].slot;
-        if (!store.spaceMatchValid[i] || slot < 0 ||
-            size_t(slot) >= meta.paths.size()) {
+    const RrPoseScratch &scratch =
+        *runtimePoseDetail::_RrScratch(_program.get());
+    const RigExecRunState &run = *nodes->state->run;
+    for (const eval::OpMatchOutput &match : nodes->matchOutputs.space) {
+        if (match.object >= switches.size())
             continue;
-        }
+        const int slot = switches[match.object].slot;
+        const auto *status =
+            eval::MatchOutputValue<uint32_t>(run, match.status);
+        const auto *values =
+            eval::MatchOutputValue<rigExecStd::RigExecArray<double>>(
+                run, match.values[0]);
+        if (slot < 0 || size_t(slot) >= meta.paths.size() || !status ||
+            !values || *status != uint32_t(RigExecSpaceMatchStatus::Matched) ||
+            (size_t(slot) < scratch.posedAuthored.size() &&
+             scratch.posedAuthored[size_t(slot)]))
+            continue;
         out.push_back({_program->TextOrEmpty(meta.paths[size_t(slot)]),
-                       store.spaceMatchValues[i]});
+                       std::vector<double>(values->begin(), values->end())});
     }
     _SortByPath(&out);
     return out;

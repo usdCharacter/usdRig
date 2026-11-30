@@ -657,6 +657,7 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
         return Fail(error, why);
     if (!eval::LayOutOpSteps(&layout, error))
         return false;
+    nodes->matchOutputs = eval::IndexMatchOutputs(layout);
     for (const RigExecOpCluster &cluster : p->opGraph.clusters) {
         if (!cluster.batch)
             continue;

@@ -602,10 +602,6 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     }
     store.arrays.assign(poses.constraintArrays.size(),
                         RrConstraintArraysLive());
-    store.matchValues.assign(poses.constraints.size(), {});
-    store.matchValid.assign(poses.constraints.size(), 0);
-    store.spaceMatchValues.assign(poses.spaceSwitches.size(), {});
-    store.spaceMatchValid.assign(poses.spaceSwitches.size(), 0);
     for (size_t i = 0; i < poses.constraintArrays.size(); ++i) {
         store.arrays[i].readPole = poses.constraintArrays[i].readPole;
     }

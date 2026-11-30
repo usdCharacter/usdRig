@@ -2387,6 +2387,7 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
             std::string(type->name) != "Vec3fArray")
             return Fail(error, "output " + name + " is not a point array");
     }
+    op->matchOutputs = eval::IndexMatchOutputs(layout);
     auto state = std::make_shared<eval::OpStepState>();
     bool halo = false;
     for (uint32_t c = 0; c < layout.chains.size() && !halo; ++c)

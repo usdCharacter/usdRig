@@ -1044,6 +1044,7 @@ struct RigExecBakedOpProgram {
     std::vector<uint32_t> listReachOf;
     std::vector<std::vector<std::vector<uint32_t>>> listReach;
     std::shared_ptr<const RigExecRigDesc> desc;
+    eval::OpMatchOutputs matchOutputs;
     bool useSimd = true;
 };
 

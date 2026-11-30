@@ -847,9 +847,22 @@ ProbeIkFkMatch(const B &b, int walk)
         const int slot = c.sources[i < 3 ? i : i + 2];
         usable = MatchMatrix(b.restFrames[size_t(slot)], &in.rests[i]);
     }
+    const auto *ranStatus = static_cast<const uint32_t *>(nullptr);
+    const rigExecStd::RigExecArray<double> *ranValues[2] = {nullptr, nullptr};
+    if (b.opProgram && b.opState && b.opState->run)
+        for (const eval::OpMatchOutput &match : b.opProgram->matchOutputs.ikFk)
+            if (match.object == uint32_t(walk)) {
+                const RigExecRunState &run = *b.opState->run;
+                ranStatus = eval::MatchOutputValue<uint32_t>(run, match.status);
+                for (size_t k = 0; k < 2; ++k)
+                    ranValues[k] = eval::MatchOutputValue<
+                        rigExecStd::RigExecArray<double>>(run, match.values[k]);
+            }
+    const bool ranMatched =
+        ranStatus && (*ranStatus & eval::kOpIkFkMatchMatched) != 0;
     if (!usable) {
-        CompareFlag("Constraint", kind, c.pathText, "values",
-                    c.matchValuesValid, false);
+        CompareFlag("Constraint", kind, c.pathText, "values", ranMatched,
+                    false);
         Unprobed("Constraint", kind, "a limb frame the step could not read");
         return;
     }
@@ -902,20 +915,18 @@ ProbeIkFkMatch(const B &b, int walk)
         OpFailed("Constraint", kind, c.pathText, false, error);
         return;
     }
-    CompareFlag("Constraint", kind, c.pathText, "matched", c.matchValuesValid,
+    CompareFlag("Constraint", kind, c.pathText, "matched", ranMatched,
                 out.matched);
-    if (!out.matched)
+    if (!out.matched || !ranValues[0] || !ranValues[1])
         return;
-    Compare(
-        "Constraint", kind, c.pathText,
-        VtValue(VtDoubleArray(c.matchIkValues.begin(), c.matchIkValues.end())),
-        VtValue(VtDoubleArray(out.ikValues.begin(), out.ikValues.end())), false,
-        "IK values");
-    Compare(
-        "Constraint", kind, c.pathText + " FK",
-        VtValue(VtDoubleArray(c.matchFkValues.begin(), c.matchFkValues.end())),
-        VtValue(VtDoubleArray(out.fkValues.begin(), out.fkValues.end())), false,
-        "FK values");
+    Compare("Constraint", kind, c.pathText,
+            VtValue(VtDoubleArray(ranValues[0]->begin(), ranValues[0]->end())),
+            VtValue(VtDoubleArray(out.ikValues.begin(), out.ikValues.end())),
+            false, "IK values");
+    Compare("Constraint", kind, c.pathText + " FK",
+            VtValue(VtDoubleArray(ranValues[1]->begin(), ranValues[1]->end())),
+            VtValue(VtDoubleArray(out.fkValues.begin(), out.fkValues.end())),
+            false, "FK values");
 }
 
 // Harmonics: the constraint's frame and this tick's capture through the
