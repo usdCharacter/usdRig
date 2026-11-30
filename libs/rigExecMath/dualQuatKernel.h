@@ -606,8 +606,26 @@ RigExecSkinDualQuatPaletteKernel(
     return palette;
 }
 
-/// One point of the scale-aware blend against \p palette. False leaves
-/// \p out unspecified when the blend is degenerate.
+template <class Point, class Double, class Layout>
+bool
+RigExecApplyDualQuatSkinPointKernel(
+    const Double &point, const Layout &layout, size_t i,
+    const RigExecScaledDualQuatKernelT<Point, Double> *palette,
+    size_t paletteSize, Double *out, std::vector<int> *indices,
+    std::vector<double> *weights)
+{
+    using ScaledDualQuat = RigExecScaledDualQuatKernelT<Point, Double>;
+    RigExecGatherDualQuatInfluencesKernel(layout, i, indices, weights);
+    ScaledDualQuat blend;
+    if (!RigExecBlendScaledDualQuatsKernel<Point, Double>(
+            palette, paletteSize, indices->data(), weights->data(),
+            indices->size(), &blend)) {
+        return false;
+    }
+    *out = RigExecScaledDualQuatTransformPointKernel(blend, point);
+    return true;
+}
+
 template <class Point, class Double, class Layout>
 bool
 RigExecApplyDualQuatSkinPointKernel(
@@ -615,24 +633,14 @@ RigExecApplyDualQuatSkinPointKernel(
     const RigExecScaledDualQuatKernelT<Point, Double> *palette,
     size_t paletteSize, Double *out)
 {
-    using ScaledDualQuat = RigExecScaledDualQuatKernelT<Point, Double>;
     std::vector<int> indices;
     std::vector<double> weights;
     indices.reserve(layout.elementSize + 1);
     weights.reserve(layout.elementSize + 1);
-    RigExecGatherDualQuatInfluencesKernel(layout, i, &indices, &weights);
-    ScaledDualQuat blend;
-    if (!RigExecBlendScaledDualQuatsKernel<Point, Double>(
-            palette, paletteSize, indices.data(), weights.data(),
-            indices.size(), &blend)) {
-        return false;
-    }
-    *out = RigExecScaledDualQuatTransformPointKernel(blend, point);
-    return true;
+    return RigExecApplyDualQuatSkinPointKernel<Point, Double>(
+        point, layout, i, palette, paletteSize, out, &indices, &weights);
 }
 
-/// The array form over \p layout.pointCount points; in/out may alias
-/// because point i is widened before it is written.
 template <class Point, class Double, class Layout>
 bool
 RigExecApplyDualQuatSkinKernel(
@@ -640,11 +648,15 @@ RigExecApplyDualQuatSkinKernel(
     const RigExecScaledDualQuatKernelT<Point, Double> *palette,
     size_t paletteSize)
 {
+    std::vector<int> indices;
+    std::vector<double> weights;
+    indices.reserve(layout.elementSize + 1);
+    weights.reserve(layout.elementSize + 1);
     for (size_t i = 0; i < layout.pointCount; ++i) {
         Double moved;
         if (!RigExecApplyDualQuatSkinPointKernel<Point, Double>(
                 Double(double(in[i][0]), double(in[i][1]), double(in[i][2])),
-                layout, i, palette, paletteSize, &moved)) {
+                layout, i, palette, paletteSize, &moved, &indices, &weights)) {
             return false;
         }
         out[i] = Point(float(moved[0]), float(moved[1]), float(moved[2]));
