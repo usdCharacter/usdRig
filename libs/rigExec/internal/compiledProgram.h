@@ -21,7 +21,7 @@
 #include "rigExecMath/harmonicsKernel.h"
 #include "rigExecMath/pointBlocks.h"
 #include "rigExec/api/gfMath.h"
-#include "rigExecMath/propertyMath.h"
+#include "rigExec/api/gfPropertyMath.h"
 #include "rigExecMath/singleChainIk.h"
 #include "rigExecMath/spaceMatchKernel.h"
 #include "rigExecSchema/schemaNames.h"

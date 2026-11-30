@@ -9,6 +9,7 @@ rigExec/api/frameCache.h
 rigExec/api/frameReader.h
 rigExec/api/frozenContext.h
 rigExec/api/gfMath.h
+rigExec/api/gfPropertyMath.h
 rigExec/api/gfSingleChainIk.h
 rigExec/api/gfSplineIk.h
 rigExec/api/goldenPose.h
@@ -36,7 +37,6 @@ rigExec/internal/weightReference.h
 rigExecMath/affineFrameKernels.h
 rigExecMath/dualQuat.h
 rigExecMath/geometryKernels.h
-rigExecMath/propertyMath.h
 rigExecMath/rbf.h
 rigExecMath/simdKernels.h
 rigExecMath/solvers.h

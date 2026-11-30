@@ -14,7 +14,7 @@
 #include "rigExecGraph/providerRecords.h"
 #include "rigExecMath/affineFrameKernel.h"
 #include "rigExecMath/pointRanges.h"
-#include "rigExecMath/propertyMath.h"
+#include "rigExec/api/gfPropertyMath.h"
 #include "rigExecAuthoring/rigBuilder.h"
 
 #include "pxr/base/gf/vec3f.h"
@@ -836,10 +836,10 @@ _ComputedRunChains(const fb::RigExecWireFile &file,
                         !keys.empty() &&
                         RigExecValidateLinearKeys(keys.data(), keys.size()) &&
                         (tangents.empty() || tangents.size() == keys.size());
-                    params.keys = keys.data();
+                    params.keys = RigExecAsRr(keys.data());
                     params.keyCount = keys.size();
                     if (!tangents.empty()) {
-                        params.tangents = tangents.data();
+                        params.tangents = RigExecAsRr(tangents.data());
                         params.tangentCount = tangents.size();
                     }
                 }

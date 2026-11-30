@@ -22,7 +22,7 @@
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecEvalCore/propertyLookups.h"
 #include "rigExecOps/property/mathOps.h"
-#include "rigExecMath/propertyMath.h"
+#include "rigExec/api/gfPropertyMath.h"
 
 #include "pxr/base/gf/half.h"
 #include "pxr/base/gf/matrix2d.h"

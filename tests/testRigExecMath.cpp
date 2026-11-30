@@ -5,7 +5,7 @@
 #include "rigExecMath/avarScale.h"
 #include "rigExec/api/gfMath.h"
 #include "rigExecMath/geometryKernels.h"
-#include "rigExecMath/propertyMath.h"
+#include "rigExec/api/gfPropertyMath.h"
 #include "rigExecMath/simdKernels.h"
 #include "rigExecMath/solvers.h"
 #include "rigExecMath/surfaceProjectorKernel.h"
@@ -2133,11 +2133,11 @@ TestPropertyMathKernelTypes()
                         gf.min = plain.min = -0.25f;
                         gf.max = plain.max = x == 0.3f ? -0.25f : 1.25f;
                         gf.weight = plain.weight = w;
-                        gf.keys = keys.data();
+                        gf.keys = RigExecAsRr(keys.data());
                         plain.keys = plainKeys.data();
                         gf.keyCount = plain.keyCount = keys.size();
                         if (withTangents) {
-                            gf.tangents = tangents.data();
+                            gf.tangents = RigExecAsRr(tangents.data());
                             plain.tangents = plainTangents.data();
                             gf.tangentCount = plain.tangentCount =
                                 tangents.size();
