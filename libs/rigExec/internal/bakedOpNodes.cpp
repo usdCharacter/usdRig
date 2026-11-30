@@ -21,6 +21,7 @@
 #include "rigExecOps/deform/wireOp.h"
 #include "rigExecOps/deform/wrinkleOp.h"
 #include "rigExecOps/deform/skinOp.h"
+#include "rigExecRigTypes/rigTypes.h"
 #include "rigExecStdTypes/array.h"
 #include "rigExecStdTypes/stdTypes.h"
 
@@ -584,14 +585,23 @@ BindOpRun(RigExecBakedProgramImpl &B, const RigExecBakedOpProgram &op,
     const BakedOpHost host{B};
     if (!eval::BindOpStepState(op.layout, host, state, error))
         return false;
-    if (op.deltaBaseInputs.empty())
+    if (op.deltaBaseInputs.empty() && op.nativeInputs.empty())
         return true;
     RigExecInputWriter writer = state->run->BeginInputEdit();
-    const GfMatrix4d identity(1.0);
-    for (const eval::OpDeltaBaseInputs &inputs : op.deltaBaseInputs)
-        if (!eval::WriteOpDeltaBase(op.layout, &writer, inputs, identity.data(),
-                                    false))
-            return Fail(error, "the delta bases could not be written");
+    const rigExecStd::Mat4d identity(1.0);
+    const rigExecRig::PointFrame frame;
+    const uint8_t no = 0;
+    const auto seed = [&](const std::vector<uint32_t> &inputs,
+                          const void *value) {
+        for (size_t k = 0; k < inputs.size(); ++k)
+            if (!eval::WriteOpInput(op.layout, &writer, inputs[k],
+                                    k % 2 ? static_cast<const void *>(&no)
+                                          : value))
+                return false;
+        return true;
+    };
+    if (!seed(op.deltaBaseInputs, &identity) || !seed(op.nativeInputs, &frame))
+        return Fail(error, "the stage inputs could not be written");
     writer.Commit();
     state->run->AcquireInputs();
     return true;
@@ -2186,6 +2196,18 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
         injected = gOpInjector && gOpInjector(B, &injection);
         if (B.opNodeOrigins.empty() && nodeRevision.empty() && !injected)
             return true;
+        for (size_t k = 0; k < B.nativeSources.size(); ++k)
+            for (uint8_t read = 0; read < 2; ++read)
+                layout.writtenInputs.push_back(
+                    {uint8_t(eval::OpWrittenKind::NativeSource), uint32_t(k),
+                     read});
+        eval::BindOpFreeInputs(
+            &layout, builder.get(),
+            [&layout](uint32_t w) -> const RigExecTypeHandle & {
+                return layout.writtenInputs[w].read
+                           ? rigExecStd::BoolType()
+                           : rigExecRig::PointFrameType();
+            });
         desc = builder->Build(&why);
         if (!desc)
             return Fail(error, why);
@@ -2364,8 +2386,12 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
     }
     if (!eval::LayOutOpSteps(&layout, error))
         return false;
-    if (!eval::IndexOpDeltaBaseInputs(layout, B.deltaBasePaths.size(),
-                                      &op->deltaBaseInputs, error))
+    if (!eval::IndexOpWrittenInputs(layout, eval::OpWrittenKind::DeltaBase, 2,
+                                    B.deltaBasePaths.size(),
+                                    &op->deltaBaseInputs, error) ||
+        !eval::IndexOpWrittenInputs(layout, eval::OpWrittenKind::NativeSource,
+                                    2, B.nativeSources.size(),
+                                    &op->nativeInputs, error))
         return false;
     B.propertyKeyHold.assign(layout.lookups.size(), VtArray<GfVec2f>());
     B.propertyPointHold.assign(layout.lookups.size(), VtVec3fArray());
@@ -2693,18 +2719,42 @@ RigExecBakedDeltaBase(const RigExecBakedProgramImpl &B, size_t k,
     *matrix = GfMatrix4d(1.0);
     *ok = false;
     if (!B.opProgram || !B.opState || !B.opState->run ||
-        k >= B.opProgram->deltaBaseInputs.size())
+        2 * k + 1 >= B.opProgram->deltaBaseInputs.size())
         return false;
     const eval::OpStepLayout &layout = B.opProgram->layout;
-    const eval::OpDeltaBaseInputs &inputs = B.opProgram->deltaBaseInputs[k];
     const RigExecRunState &run = *B.opState->run;
     const auto *m = static_cast<const double *>(
-        eval::OpWrittenValue(layout, run, inputs.matrix));
-    const auto *flag = static_cast<const uint8_t *>(
-        eval::OpWrittenValue(layout, run, inputs.ok));
+        eval::OpWrittenValue(layout, run, B.opProgram->deltaBaseInputs[2 * k]));
+    const auto *flag = static_cast<const uint8_t *>(eval::OpWrittenValue(
+        layout, run, B.opProgram->deltaBaseInputs[2 * k + 1]));
     if (!m || !flag)
         return false;
     std::memcpy(matrix->data(), m, 16 * sizeof(double));
+    *ok = *flag != 0;
+    return true;
+}
+
+bool
+RigExecBakedNativeFrame(const RigExecBakedProgramImpl &B, size_t k,
+                        RigExecPointFrame *frame, bool *ok)
+{
+    *frame = RigExecPointFrame();
+    *ok = false;
+    if (!B.opProgram || !B.opState || !B.opState->run ||
+        2 * k + 1 >= B.opProgram->nativeInputs.size())
+        return false;
+    const eval::OpStepLayout &layout = B.opProgram->layout;
+    const RigExecRunState &run = *B.opState->run;
+    const auto *value = static_cast<const rigExecRig::PointFrame *>(
+        eval::OpWrittenValue(layout, run, B.opProgram->nativeInputs[2 * k]));
+    const auto *flag = static_cast<const uint8_t *>(eval::OpWrittenValue(
+        layout, run, B.opProgram->nativeInputs[2 * k + 1]));
+    if (!value || !flag)
+        return false;
+    for (size_t i = 0; i < 4; ++i)
+        frame->points[i] = GfVec3d(value->points[i][0], value->points[i][1],
+                                   value->points[i][2]);
+    frame->flags = value->flags;
     *ok = *flag != 0;
     return true;
 }
@@ -2713,7 +2763,8 @@ RigExecBakedStageInputEdit::RigExecBakedStageInputEdit(
     const RigExecBakedProgramImpl &B)
 {
     if (!B.opProgram || !B.opState || !B.opState->run ||
-        B.opProgram->deltaBaseInputs.empty())
+        (B.opProgram->deltaBaseInputs.empty() &&
+         B.opProgram->nativeInputs.empty()))
         return;
     _op = B.opProgram.get();
     _run = B.opState->run.get();
@@ -2721,14 +2772,35 @@ RigExecBakedStageInputEdit::RigExecBakedStageInputEdit(
 }
 
 bool
-RigExecBakedStageInputEdit::DeltaBase(size_t k, const GfMatrix4d &matrix,
-                                      bool ok)
+RigExecBakedStageInputEdit::_Write(const std::vector<uint32_t> &inputs,
+                                   size_t k, const void *value, bool ok)
 {
     if (!_run)
         return true;
-    return _writer.IsOpen() && k < _op->deltaBaseInputs.size() &&
-           eval::WriteOpDeltaBase(_op->layout, &_writer,
-                                  _op->deltaBaseInputs[k], matrix.data(), ok);
+    const uint8_t flag = ok ? 1 : 0;
+    return _writer.IsOpen() && 2 * k + 1 < inputs.size() &&
+           eval::WriteOpInput(_op->layout, &_writer, inputs[2 * k], value) &&
+           eval::WriteOpInput(_op->layout, &_writer, inputs[2 * k + 1], &flag);
+}
+
+bool
+RigExecBakedStageInputEdit::DeltaBase(size_t k, const GfMatrix4d &matrix,
+                                      bool ok)
+{
+    return _Write(_op ? _op->deltaBaseInputs : _none, k, matrix.data(), ok);
+}
+
+bool
+RigExecBakedStageInputEdit::NativeSource(size_t k,
+                                         const RigExecPointFrame &frame,
+                                         bool ok)
+{
+    rigExecRig::PointFrame value;
+    for (size_t i = 0; i < 4; ++i)
+        value.points[i] = rigExecStd::Vec3d(
+            frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+    value.flags = frame.flags;
+    return _Write(_op ? _op->nativeInputs : _none, k, &value, ok);
 }
 
 bool

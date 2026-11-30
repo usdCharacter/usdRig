@@ -549,6 +549,14 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
     for (const auto &written : graph.writtenInputs)
         layout.writtenInputs.push_back(
             {written->kind, written->object, written->read});
+    for (const auto &written : graph.writtenInputs)
+        if (eval::OpWrittenKindFree(written->kind) &&
+            written->type >= types.size())
+            return Fail(error, "a written input names no type");
+    eval::BindOpFreeInputs(
+        &layout, &builder, [&](uint32_t w) -> const RigExecTypeHandle & {
+            return *registry.TypeAt(types[graph.writtenInputs[w]->type]).handle;
+        });
     nodes->propertyChain.assign(graph.nodes.size(), kRigExecInvalidIndex);
     nodes->propertyPart.assign(graph.nodes.size(), kRigExecInvalidIndex);
     nodes->weightObject.assign(graph.nodes.size(), kRigExecInvalidIndex);
@@ -698,12 +706,23 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
         return false;
     const size_t deltaBases =
         p->geometry ? p->geometry->deltaBasePaths.size() : 0;
-    if (!eval::IndexOpDeltaBaseInputs(layout, deltaBases,
-                                      &nodes->deltaBaseInputs, error))
+    const size_t natives = p->poses ? p->poses->nativeSources.size() : 0;
+    if (!eval::IndexOpWrittenInputs(layout, eval::OpWrittenKind::DeltaBase, 2,
+                                    deltaBases, &nodes->deltaBaseInputs,
+                                    error) ||
+        !eval::IndexOpWrittenInputs(layout, eval::OpWrittenKind::NativeSource,
+                                    2, natives, &nodes->nativeInputs, error))
         return false;
-    if (!nodes->deltaBaseInputs.empty()) {
+    if (!layout.writtenInputs.empty()) {
         const bool admitted = p->requiredStageFramesAdmission.admitted;
         RigExecInputWriter writer = nodes->state->run->BeginInputEdit();
+        const auto write = [&](const std::vector<uint32_t> &inputs, size_t k,
+                               const void *value, bool ok) {
+            const uint8_t flag = ok ? 1 : 0;
+            return eval::WriteOpInput(layout, &writer, inputs[2 * k], value) &&
+                   eval::WriteOpInput(layout, &writer, inputs[2 * k + 1],
+                                      &flag);
+        };
         for (size_t k = 0; k < deltaBases; ++k) {
             RrMat4d matrix(1.0);
             if (admitted) {
@@ -712,10 +731,22 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
                     for (size_t c = 0; c < 4; ++c)
                         matrix[r][c] = wire[r * 4 + c];
             }
-            if (!eval::WriteOpDeltaBase(layout, &writer,
-                                        nodes->deltaBaseInputs[k], &matrix,
-                                        admitted && p->statics.DeltaBaseOk(k)))
+            if (!write(nodes->deltaBaseInputs, k, &matrix,
+                       admitted && p->statics.DeltaBaseOk(k)))
                 return Fail(error, "delta base " + std::to_string(k) +
+                                       " could not be written");
+        }
+        for (size_t k = 0; k < natives; ++k) {
+            const RrPointFrame frame =
+                admitted ? RrWireToFrame(p->statics.NativeFrame(k))
+                         : RrPointFrame();
+            rigExecRig::PointFrame value;
+            for (size_t i = 0; i < 4; ++i)
+                value.points[i] = frame.points[i];
+            value.flags = frame.flags;
+            if (!write(nodes->nativeInputs, k, &value,
+                       admitted && RrFrameUsable(frame)))
+                return Fail(error, "native source " + std::to_string(k) +
                                        " could not be written");
         }
         writer.Commit();
@@ -723,6 +754,29 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
     }
     nodes->state->run->ReleaseOwner();
     p->opNodes = std::move(nodes);
+    return true;
+}
+
+bool
+RrNativeFrame(const RrProgram &p, size_t k, RrPointFrame *frame, bool *ok)
+{
+    *frame = RrPointFrame();
+    *ok = false;
+    const RrOpNodes *nodes = p.opNodes.get();
+    if (!nodes || !nodes->state || !nodes->state->run ||
+        2 * k + 1 >= nodes->nativeInputs.size())
+        return false;
+    const RigExecRunState &run = *nodes->state->run;
+    const auto *value = static_cast<const rigExecRig::PointFrame *>(
+        eval::OpWrittenValue(nodes->layout, run, nodes->nativeInputs[2 * k]));
+    const auto *flag = static_cast<const uint8_t *>(eval::OpWrittenValue(
+        nodes->layout, run, nodes->nativeInputs[2 * k + 1]));
+    if (!value || !flag)
+        return false;
+    for (size_t i = 0; i < 4; ++i)
+        frame->points[i] = value->points[i];
+    frame->flags = value->flags;
+    *ok = *flag != 0;
     return true;
 }
 

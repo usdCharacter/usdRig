@@ -1114,11 +1114,25 @@ private:
                                 _N(v) + " is never stored");
         for (size_t w = 0; w < _f.opGraph->writtenInputs.size(); ++w) {
             const auto &written = _f.opGraph->writtenInputs[w];
-            if (!written || written->kind != 0 || written->read > 1 ||
-                !_f.geometry ||
-                written->object >= _f.geometry->deltaBasePaths.size())
+            const size_t count = !written ? 0
+                                 : written->kind == 0 && _f.geometry
+                                     ? _f.geometry->deltaBasePaths.size()
+                                 : written->kind == 1 && _f.pose
+                                     ? _f.pose->nativeSources.size()
+                                     : 0;
+            if (!written || written->read > 1 || written->object >= count)
                 return _Bad("op_graph.written_inputs[" + _N(w) +
-                            "] names no delta base");
+                            "] names no delta base or native source");
+            if (written->kind == 1) {
+                const auto &types = _f.manifest->coreTypes;
+                const char *name = written->read ? "Bool" : "PointFrame";
+                const char *space = written->read ? "std" : "rig";
+                if (written->type >= types.size() || !types[written->type] ||
+                    types[written->type]->name != name ||
+                    types[written->type]->nameSpace != space)
+                    return _Bad("op_graph.written_inputs[" + _N(w) +
+                                "] is not of its kind's type");
+            }
         }
         for (const auto &lookup : _f.opGraph->lookups) {
             if (lookup && _ConstraintLookup(lookup->source)) {
@@ -1686,6 +1700,7 @@ private:
                     const int64_t w = _constraintNode[n];
                     if (input->object >= graph.writtenInputs.size() ||
                         !graph.writtenInputs[input->object] ||
+                        graph.writtenInputs[input->object]->kind != 0 ||
                         _constraintSolve[n] >= 0 || !_ConstraintCommit(w) ||
                         _ConstraintAt(w).deltaBase !=
                             int32_t(graph.writtenInputs[input->object]->object))

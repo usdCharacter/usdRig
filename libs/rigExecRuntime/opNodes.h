@@ -52,7 +52,7 @@ struct RrOpNodes {
     /// Per solver: the frames its op output leads with that are no joint of
     /// its aggregate (an FK chain's start frame).
     std::vector<uint8_t> solverLeading;
-    std::vector<eval::OpDeltaBaseInputs> deltaBaseInputs;
+    std::vector<uint32_t> deltaBaseInputs, nativeInputs;
 };
 
 /// Builds \p program's op nodes from its file, when it holds any. False
@@ -63,6 +63,8 @@ struct RrOpNodes {
 bool RrOpenOpNodes(RrProgram *program, std::string *error);
 
 bool RrRunOpStep(RrProgram *program, size_t step, std::string *error);
+bool RrNativeFrame(const RrProgram &program, size_t k, RrPointFrame *frame,
+                   bool *ok);
 bool RrRunOpBatch(RrProgram *program, const size_t *steps, size_t count);
 uint64_t RrOpValueVersion(const RrProgram *program, uint32_t domain,
                           uint32_t slot);

@@ -637,13 +637,17 @@ RigExecBakeCaptureStatics(
     for (int slot : program.xformSlots) {
         pose.xformFrames.push_back(_ToFrame(program.base[size_t(slot)]));
     }
-    if (pose.nativeSources.size() != program.nativeFrames.size() ||
-        program.nativeFrameOk.size() != program.nativeFrames.size()) {
+    if (pose.nativeSources.size() != program.nativeSources.size()) {
         return fail("the native sources and the run's frames disagree");
     }
     for (size_t k = 0; k < pose.nativeSources.size(); ++k) {
-        pose.nativeSources[k].frame = _ToFrame(program.nativeFrames[k]);
-        pose.nativeSources[k].ok = program.nativeFrameOk[k] != 0;
+        RigExecPointFrame frame;
+        bool ok = false;
+        if (!RigExecBakedNativeFrame(program, k, &frame, &ok))
+            return fail("native source " + std::to_string(k) +
+                        " is no input of the op nodes");
+        pose.nativeSources[k].frame = _ToFrame(frame);
+        pose.nativeSources[k].ok = ok;
     }
     geometry.deltaBaseMatrix.clear();
     geometry.deltaBaseOk.clear();

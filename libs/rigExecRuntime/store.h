@@ -431,8 +431,6 @@ struct RrStore {
     std::vector<char> propertyPublished;
     std::vector<char> chainHaveBase, chainBaseDirty, lastHaveBase;
     std::vector<char> derivedHaveBase;
-    std::vector<RrPointFrame> nativeFrames;
-    std::vector<char> nativeFrameOk;
     std::vector<RrMat4d> xformBase, lastXformBase;
     std::vector<RrMat4d> switchFrames;
     std::vector<RrMat4d> deltaValues;

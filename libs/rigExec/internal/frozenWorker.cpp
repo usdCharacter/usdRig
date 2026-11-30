@@ -445,12 +445,12 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
             if (!edit.DeltaBase(k, inputs.stageSeeds.deltaBase[k],
                                 inputs.stageSeeds.deltaOk[k] != 0))
                 return false;
+        for (size_t k = 0; k < B.nativeSources.size(); ++k)
+            if (!edit.NativeSource(k, inputs.stageSeeds.nativeFrames[k],
+                                   inputs.stageSeeds.nativeOk[k] != 0))
+                return false;
         if (!edit.Commit())
             return false;
-    }
-    for (size_t k = 0; admission.admitted && k < B.nativeSources.size(); ++k) {
-        B.nativeFrameOk[k] = inputs.stageSeeds.nativeOk[k];
-        B.nativeFrames[k] = inputs.stageSeeds.nativeFrames[k];
     }
 
     // Raw operator arrays are sampled sources. The owning Constraint body

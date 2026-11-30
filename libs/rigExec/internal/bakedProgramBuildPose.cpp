@@ -230,10 +230,6 @@ RigExecBakedProgram::_BuildPoseDescriptors(_BuildAttempt &build)
     // resized in a run.
     B.deltaValues.assign(B.deltaBasePaths.size(), GfMatrix4d(1.0));
     B.deltaPresent.assign(B.deltaBasePaths.size(), 0);
-    B.nativeFrames.assign(B.nativeSources.size(), RigExecPointFrame());
-    B.lastNativeFrames = B.nativeFrames;
-    B.nativeFrameOk.assign(B.nativeSources.size(), 0);
-    B.lastNativeFrameOk = B.nativeFrameOk;
 }
 
 void

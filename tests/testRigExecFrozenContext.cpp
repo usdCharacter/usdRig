@@ -3634,8 +3634,13 @@ TestUnavailableTargetSamplesLocalInvalidRoles(const std::string &examplesDir)
         retained.deltaOk.push_back(ok);
         retained.deltaBase.push_back(matrix);
     }
-    retained.nativeOk = B.nativeFrameOk;
-    retained.nativeFrames = B.nativeFrames;
+    for (size_t k = 0; k < B.nativeSources.size(); ++k) {
+        RigExecPointFrame frame;
+        bool ok = false;
+        CHECK(RigExecBakedNativeFrame(B, k, &frame, &ok));
+        retained.nativeOk.push_back(ok);
+        retained.nativeFrames.push_back(frame);
+    }
     const SdfPath target("/World/Geom/Sphere");
     const SdfPath mover("/World/RigRoot/Movers/RigExecAimConstraint1");
     const SdfPath pointsPath = target.AppendProperty(TfToken("points"));

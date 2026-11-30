@@ -640,8 +640,6 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     store.chainBaseDirty.assign(geometry.chains.size(), 0);
     store.lastHaveBase.assign(geometry.chains.size(), 0);
     store.derivedHaveBase.assign(geometry.derivedIndex.size(), 0);
-    store.nativeFrames.assign(poses.nativeSources.size(), RrPointFrame());
-    store.nativeFrameOk.assign(poses.nativeSources.size(), 0);
     store.switchFrames.assign(poses.spaceCheckpoints.size(), identity);
     store.xformBase.assign(file.slotMeta->xformSlots.size(), identity);
     store.lastXformBase.assign(file.slotMeta->xformSlots.size(), identity);

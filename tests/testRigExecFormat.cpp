@@ -2984,8 +2984,8 @@ TestOpLookupOwners()
         f.pose->walkSteps[0].solverBatch = false;
         f.pose->walkSteps[0].index = 0;
     };
-    expect("a written input naming no delta base", "names no delta base",
-           [&](F &f) {
+    expect("a written input naming no delta base",
+           "names no delta base or native source", [&](F &f) {
                auto written = std::make_unique<fb::RigExecWireOpWrittenInput>();
                written->object = 99;
                f.opGraph->writtenInputs.push_back(std::move(written));

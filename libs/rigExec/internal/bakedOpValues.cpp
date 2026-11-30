@@ -1978,13 +1978,14 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
                 Put(out, id);
                 if (id < 0)
                     return;
-                if (size_t(id) >= B.nativeFrames.size() ||
-                    size_t(id) >= B.nativeFrameOk.size()) {
+                RigExecPointFrame frame;
+                bool ok = false;
+                if (!RigExecBakedNativeFrame(B, size_t(id), &frame, &ok)) {
                     invalid();
                     return;
                 }
-                Put(out, B.nativeFrameOk[size_t(id)]);
-                Put(out, B.nativeFrames[size_t(id)]);
+                Put(out, char(ok ? 1 : 0));
+                Put(out, frame);
             };
             Put(out, uint64_t(constraint.sourceNatives.size()));
             for (int id : constraint.sourceNatives)

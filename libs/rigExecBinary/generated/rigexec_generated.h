@@ -20154,6 +20154,7 @@ struct RigExecWireOpWrittenInput : public ::flatbuffers::NativeTable {
   uint8_t kind = 0;
   uint32_t object = 0;
   uint8_t read = 0;
+  uint32_t type = 0;
 };
 
 /// Format 36: op nodes the common graph runs as OpNode, OpChainHead and
@@ -20168,7 +20169,8 @@ struct OpWrittenInput FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_KIND = 4,
     VT_OBJECT = 6,
-    VT_READ = 8
+    VT_READ = 8,
+    VT_TYPE = 10
   };
   uint8_t kind() const {
     return GetField<uint8_t>(VT_KIND, 0);
@@ -20179,12 +20181,16 @@ struct OpWrittenInput FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint8_t read() const {
     return GetField<uint8_t>(VT_READ, 0);
   }
+  uint32_t type() const {
+    return GetField<uint32_t>(VT_TYPE, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint8_t>(verifier, VT_KIND, 1) &&
            VerifyField<uint32_t>(verifier, VT_OBJECT, 4) &&
            VerifyField<uint8_t>(verifier, VT_READ, 1) &&
+           VerifyField<uint32_t>(verifier, VT_TYPE, 4) &&
            verifier.EndTable();
   }
   RigExecWireOpWrittenInput *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -20205,6 +20211,9 @@ struct OpWrittenInputBuilder {
   void add_read(uint8_t read) {
     fbb_.AddElement<uint8_t>(OpWrittenInput::VT_READ, read, 0);
   }
+  void add_type(uint32_t type) {
+    fbb_.AddElement<uint32_t>(OpWrittenInput::VT_TYPE, type, 0);
+  }
   explicit OpWrittenInputBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -20220,8 +20229,10 @@ inline ::flatbuffers::Offset<OpWrittenInput> CreateOpWrittenInput(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint8_t kind = 0,
     uint32_t object = 0,
-    uint8_t read = 0) {
+    uint8_t read = 0,
+    uint32_t type = 0) {
   OpWrittenInputBuilder builder_(_fbb);
+  builder_.add_type(type);
   builder_.add_object(object);
   builder_.add_read(read);
   builder_.add_kind(kind);
@@ -26585,6 +26596,7 @@ inline void OpWrittenInput::UnPackTo(RigExecWireOpWrittenInput *_o, const ::flat
   { auto _e = kind(); _o->kind = _e; }
   { auto _e = object(); _o->object = _e; }
   { auto _e = read(); _o->read = _e; }
+  { auto _e = type(); _o->type = _e; }
 }
 
 inline ::flatbuffers::Offset<OpWrittenInput> CreateOpWrittenInput(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireOpWrittenInput *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -26598,11 +26610,13 @@ inline ::flatbuffers::Offset<OpWrittenInput> OpWrittenInput::Pack(::flatbuffers:
   auto _kind = _o->kind;
   auto _object = _o->object;
   auto _read = _o->read;
+  auto _type = _o->type;
   return rigExec::fb::CreateOpWrittenInput(
       _fbb,
       _kind,
       _object,
-      _read);
+      _read,
+      _type);
 }
 
 inline RigExecWireOpGraph::RigExecWireOpGraph(const RigExecWireOpGraph &o)
@@ -29631,10 +29645,11 @@ inline const ::flatbuffers::TypeTable *OpWrittenInputTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_UCHAR, 0, -1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_UCHAR, 0, -1 }
+    { ::flatbuffers::ET_UCHAR, 0, -1 },
+    { ::flatbuffers::ET_UINT, 0, -1 }
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 3, type_codes, nullptr, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 4, type_codes, nullptr, nullptr, nullptr, nullptr
   };
   return &tt;
 }

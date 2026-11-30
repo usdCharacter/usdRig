@@ -402,23 +402,17 @@ RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
                 B.assetRoot, &cache, B.deltaBasePaths[k], nullptr, &matrix);
             written = inputs.DeltaBase(k, matrix, ok) && written;
         }
+        for (size_t k = 0; k < B.nativeSources.size(); ++k) {
+            RigExecPointFrame frame;
+            const bool ok = E._FrameFromXformRelativeToAsset(
+                B.assetRoot, &cache, B.nativeSources[k].path, &frame, nullptr);
+            written =
+                inputs.NativeSource(k, ok ? frame : RigExecPointFrame(), ok) &&
+                written;
+        }
         if (!inputs.Commit() || !written) {
             *inputError = "the stage frames could not be written as inputs";
             return false;
-        }
-        // And the plain Xformables a constraint reads as a SOURCE. Only the
-        // stage half is settled here: the delta such a source rides is the
-        // deepest revision above it, which is a frame the walk has not produced
-        // yet, so the constraint step performs the ride out of the slots it
-        // declared. A source the stage cannot answer for is not a bail: the
-        // failure is recorded and carried into the step, which diagnoses it
-        // and passes that constraint through.
-        for (size_t k = 0; k < B.nativeSources.size(); ++k) {
-            RigExecPointFrame frame;
-            B.nativeFrameOk[k] = E._FrameFromXformRelativeToAsset(
-                B.assetRoot, &cache, B.nativeSources[k].path, &frame, nullptr);
-            B.nativeFrames[k] =
-                B.nativeFrameOk[k] ? frame : RigExecPointFrame();
         }
         return true;
     };
@@ -766,13 +760,16 @@ RigExecBakedProgram::SampleStageFrameSeeds(UsdTimeCode time,
     sampled.nativeFrames.reserve(B.nativeSources.size());
     for (size_t k = 0; k < B.nativeSources.size(); ++k) {
         RigExecPointFrame frame;
-        const bool ok = sampled.requiredStageFramesAdmission.admitted
-                            ? E._FrameFromXformRelativeToAsset(
-                                  B.assetRoot, &cache, B.nativeSources[k].path,
-                                  &frame, nullptr)
-                            : B.nativeFrameOk[k];
-        if (!sampled.requiredStageFramesAdmission.admitted)
-            frame = B.nativeFrames[k];
+        bool ok = false;
+        if (sampled.requiredStageFramesAdmission.admitted)
+            ok = E._FrameFromXformRelativeToAsset(
+                B.assetRoot, &cache, B.nativeSources[k].path, &frame, nullptr);
+        else if (!RigExecBakedNativeFrame(B, k, &frame, &ok)) {
+            if (error)
+                *error = "native source " + std::to_string(k) +
+                         " is no input of the op nodes";
+            return false;
+        }
         sampled.nativeOk.push_back(ok);
         sampled.nativeFrames.push_back(ok ? frame : RigExecPointFrame());
     }

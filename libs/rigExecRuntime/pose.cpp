@@ -260,18 +260,6 @@ RrProloguePose(RrProgram *program)
         store.base[size_t(slot)] = frame;
         store.fin[size_t(slot)] = frame;
     }
-    if (!program->requiredStageFramesAdmission.admitted)
-        return;
-    // The plain Xformables a constraint reads as a source. ok is derived
-    // from the frame's own usability and the file's NativeSource.ok is not
-    // read: a store read that failed has no frame to seed.
-    for (size_t k = 0; k < poses.nativeSources.size(); ++k) {
-        const RrPointFrame frame = RrWireToFrame(statics.NativeFrame(k));
-        store.nativeFrames[k] = frame;
-        store.nativeFrameOk[k] = RrFrameUsable(frame) ? 1 : 0;
-    }
-    // Constraint array inputs are copied by the input sampler. The owning
-    // Constraint operation validates cardinality and expands neutral defaults.
 }
 
 } // namespace rigExec

@@ -1043,7 +1043,7 @@ struct RigExecBakedOpProgram {
     std::vector<int> nodeRevision, chainRevision;
     std::vector<uint32_t> listReachOf;
     std::vector<std::vector<std::vector<uint32_t>>> listReach;
-    std::vector<eval::OpDeltaBaseInputs> deltaBaseInputs;
+    std::vector<uint32_t> deltaBaseInputs, nativeInputs;
     std::shared_ptr<const RigExecRigDesc> desc;
     bool useSimd = true;
 };
@@ -1246,12 +1246,6 @@ struct RigExecBakedProgramImpl {
     mutable bool frozenArrayBuilt = false;
 
     std::vector<NativeXformSource> nativeSources;
-    /// Per entry: the frame the prologue read, whether it read at all, and
-    /// the pair the run before left -- the value comparison that dirties the
-    /// constraint steps reading it, because a source is never dirtied by
-    /// "the time moved".
-    std::vector<RigExecPointFrame> nativeFrames, lastNativeFrames;
-    std::vector<char> nativeFrameOk, lastNativeFrameOk;
 
     /// One per slot; an xform-derived slot's is unused and stays default.
     std::vector<Ladder> ladders;
@@ -3957,13 +3951,21 @@ bool RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
 bool RigExecBakedDeltaBase(const RigExecBakedProgramImpl &B, size_t k,
                            GfMatrix4d *matrix, bool *ok);
 
+bool RigExecBakedNativeFrame(const RigExecBakedProgramImpl &B, size_t k,
+                             RigExecPointFrame *frame, bool *ok);
+
 class RigExecBakedStageInputEdit {
 public:
     explicit RigExecBakedStageInputEdit(const RigExecBakedProgramImpl &B);
     bool DeltaBase(size_t k, const GfMatrix4d &matrix, bool ok);
+    bool NativeSource(size_t k, const RigExecPointFrame &frame, bool ok);
     bool Commit();
 
 private:
+    bool _Write(const std::vector<uint32_t> &inputs, size_t k,
+                const void *value, bool ok);
+
+    const std::vector<uint32_t> _none;
     const RigExecBakedOpProgram *_op = nullptr;
     RigExecRunState *_run = nullptr;
     RigExecInputWriter _writer;

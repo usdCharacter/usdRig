@@ -39,7 +39,14 @@ enum class OpHostSource : uint8_t {
 
 enum class OpWrittenKind : uint8_t {
     DeltaBase = 0,
+    NativeSource = 1,
 };
+
+constexpr bool
+OpWrittenKindFree(uint8_t kind)
+{
+    return kind == uint8_t(OpWrittenKind::NativeSource);
+}
 
 struct OpWrittenInput {
     uint8_t kind = 0;
@@ -1161,6 +1168,7 @@ struct OpStepLayout {
     std::vector<OpHostInput> hostInputs;
     std::vector<OpLookup> lookups;
     std::vector<OpWrittenInput> writtenInputs;
+    std::vector<uint32_t> writtenIds;
     std::vector<OpHostOutput> hostOutputs;
     std::vector<OpConstant> constants;
     std::vector<OpChainLayout> chains;
@@ -1422,7 +1430,7 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
         if (input.source == OpHostSource::Written) {
             if (input.object >= layout->writtenInputs.size() || member ||
                 points ||
-                layout->writtenInputs[input.object].kind >
+                layout->writtenInputs[input.object].kind !=
                     uint8_t(OpWrittenKind::DeltaBase))
                 return OpLayoutFail(error,
                                     "node " + std::to_string(input.node) +
@@ -1565,6 +1573,26 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
         }
         layout->hostInputIds.push_back(id);
     }
+    layout->writtenIds.resize(layout->writtenInputs.size(),
+                              kRigExecInvalidIndex);
+    for (uint32_t w = 0; w < layout->writtenInputs.size(); ++w)
+        if (!OpWrittenKindFree(layout->writtenInputs[w].kind))
+            layout->writtenIds[w] = kRigExecInvalidIndex;
+    for (uint32_t i = 0; i < layout->hostInputs.size(); ++i) {
+        if (!layout->written[i])
+            continue;
+        uint32_t &id = layout->writtenIds[layout->hostInputs[i].object];
+        if (id != kRigExecInvalidIndex)
+            return OpLayoutFail(
+                error, "written input " +
+                           std::to_string(layout->hostInputs[i].object) +
+                           " feeds two ports");
+        id = layout->hostInputIds[i];
+    }
+    for (uint32_t w = 0; w < layout->writtenInputs.size(); ++w)
+        if (layout->writtenIds[w] == kRigExecInvalidIndex)
+            return OpLayoutFail(error, "written input " + std::to_string(w) +
+                                           " feeds nothing");
     layout->groupedOf.assign(chains, std::vector<uint32_t>());
     for (uint32_t i = 0; i < layout->hostInputs.size(); ++i)
         if (layout->grouped[i])
@@ -1763,60 +1791,59 @@ CopyOpLookups(const OpStepState &from, OpStepState *to)
     to->valueBytes = from.valueBytes;
 }
 
-struct OpDeltaBaseInputs {
-    uint32_t matrix = kRigExecInvalidIndex;
-    uint32_t ok = kRigExecInvalidIndex;
-};
+template <class TypeOf>
+void
+BindOpFreeInputs(OpStepLayout *layout, RigExecRigDescBuilder *builder,
+                 TypeOf &&typeOf)
+{
+    layout->writtenIds.resize(layout->writtenInputs.size(),
+                              kRigExecInvalidIndex);
+    for (uint32_t w = 0; w < layout->writtenInputs.size(); ++w)
+        if (OpWrittenKindFree(layout->writtenInputs[w].kind) &&
+            layout->writtenIds[w] == kRigExecInvalidIndex)
+            layout->writtenIds[w] = builder->AddInput(typeOf(w)).index;
+}
 
 inline bool
-IndexOpDeltaBaseInputs(const OpStepLayout &layout, size_t count,
-                       std::vector<OpDeltaBaseInputs> *inputs,
-                       std::string *error)
+IndexOpWrittenInputs(const OpStepLayout &layout, OpWrittenKind kind,
+                     uint8_t reads, size_t count, std::vector<uint32_t> *index,
+                     std::string *error)
 {
-    inputs->assign(count, OpDeltaBaseInputs());
-    for (uint32_t i = 0; i < layout.hostInputs.size(); ++i) {
-        if (!layout.written[i])
+    index->assign(count * reads, kRigExecInvalidIndex);
+    for (uint32_t w = 0; w < layout.writtenInputs.size(); ++w) {
+        const OpWrittenInput &written = layout.writtenInputs[w];
+        if (written.kind != uint8_t(kind))
             continue;
-        const OpWrittenInput &written =
-            layout.writtenInputs[layout.hostInputs[i].object];
-        if (written.kind != uint8_t(OpWrittenKind::DeltaBase))
-            continue;
-        const size_t base = written.object;
-        if (base >= count || written.read > 1)
-            return OpLayoutFail(
-                error, "node " + std::to_string(layout.hostInputs[i].node) +
-                           " reads no delta base");
-        uint32_t &at =
-            written.read ? (*inputs)[base].ok : (*inputs)[base].matrix;
+        if (written.object >= count || written.read >= reads)
+            return OpLayoutFail(error, "written input " + std::to_string(w) +
+                                           " names no value of its kind");
+        uint32_t &at = (*index)[size_t(written.object) * reads + written.read];
         if (at != kRigExecInvalidIndex)
-            return OpLayoutFail(error, "delta base " + std::to_string(base) +
-                                           " is read twice");
-        at = i;
+            return OpLayoutFail(error, "written input " + std::to_string(w) +
+                                           " repeats another");
+        at = w;
     }
     return true;
 }
 
 inline bool
-WriteOpDeltaBase(const OpStepLayout &layout, RigExecInputWriter *writer,
-                 const OpDeltaBaseInputs &inputs, const void *matrix, bool ok)
+WriteOpInput(const OpStepLayout &layout, RigExecInputWriter *writer,
+             uint32_t written, const void *value)
 {
-    const uint8_t flag = ok ? 1 : 0;
-    return (inputs.matrix == kRigExecInvalidIndex ||
-            writer->Set(RigExecInputId{layout.hostInputIds[inputs.matrix]},
-                        matrix)) &&
-           (inputs.ok == kRigExecInvalidIndex ||
-            writer->Set(RigExecInputId{layout.hostInputIds[inputs.ok]}, &flag));
+    return written == kRigExecInvalidIndex ||
+           (written < layout.writtenIds.size() &&
+            writer->Set(RigExecInputId{layout.writtenIds[written]}, value));
 }
 
 inline const void *
 OpWrittenValue(const OpStepLayout &layout, const RigExecRunState &run,
-               uint32_t i)
+               uint32_t written)
 {
-    if (i >= layout.hostInputs.size() || !layout.written[i])
-        return nullptr;
-    const OpHostInput &input = layout.hostInputs[i];
     RigExecValueRef ref;
-    ref.value = layout.nodes[input.node].values[input.port];
+    if (written >= layout.writtenIds.size() || !layout.program ||
+        !RigExecResolveInput(*layout.program,
+                             RigExecInputId{layout.writtenIds[written]}, &ref))
+        return nullptr;
     return run.GetValue(ref);
 }
 

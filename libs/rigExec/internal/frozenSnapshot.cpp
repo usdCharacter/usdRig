@@ -140,10 +140,6 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     D.lastXformBase = src.lastXformBase;
     D.constraintArrays = src.constraintArrays;
     D.nativeSources = src.nativeSources;
-    D.nativeFrames = src.nativeFrames;
-    D.lastNativeFrames = src.lastNativeFrames;
-    D.nativeFrameOk = src.nativeFrameOk;
-    D.lastNativeFrameOk = src.lastNativeFrameOk;
     D.ladders = src.ladders;
     D.interveningSlots = src.interveningSlots;
     D.interveningAnchors = src.interveningAnchors;

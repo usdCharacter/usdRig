@@ -2062,18 +2062,18 @@ _BinaryCompareDomainPose(const rigExec::RigExecBakedProgramImpl &program,
     }
     // The native sources, and the frame the run's prologue read for each.
     CHECK(program.nativeSources.size() == pose.nativeSources.size());
-    CHECK(program.nativeFrames.size() == pose.nativeSources.size());
-    CHECK(program.nativeFrameOk.size() == pose.nativeSources.size());
     for (size_t i = 0;
-         i < pose.nativeSources.size() && i < program.nativeSources.size() &&
-         i < program.nativeFrames.size() && i < program.nativeFrameOk.size();
+         i < pose.nativeSources.size() && i < program.nativeSources.size();
          ++i) {
         CHECK(program.nativeSources[i].path.GetString() ==
               _BinaryText(file, pose.nativeSources[i].path));
         _BinaryCheckEqual(program.nativeSources[i].ancestorSlots,
                           pose.nativeSources[i].ancestorSlots);
-        _BinaryCheckFrame(program.nativeFrames[i], pose.nativeSources[i].frame);
-        CHECK((program.nativeFrameOk[i] != 0) == pose.nativeSources[i].ok);
+        RigExecPointFrame frame;
+        bool ok = false;
+        CHECK(RigExecBakedNativeFrame(program, i, &frame, &ok));
+        _BinaryCheckFrame(frame, pose.nativeSources[i].frame);
+        CHECK(ok == pose.nativeSources[i].ok);
     }
     CHECK(program.walkSteps.size() == pose.walkSteps.size());
     for (size_t i = 0;
