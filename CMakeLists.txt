@@ -864,6 +864,15 @@ rigexec_add_test(NAME testRigExecExternalMovers COMMAND testRigExecExternalMover
 # the test registers both directories explicitly.
 set_tests_properties(testRigExecExternalMovers PROPERTIES ENVIRONMENT
     "PXR_PLUGINPATH_NAME=${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+add_executable(testRigExecSceneMetadata tests/testRigExecSceneMetadata.cpp)
+target_link_libraries(testRigExecSceneMetadata PRIVATE
+    rigExecScene usd usdGeom sdf ts)
+rigexec_add_test(NAME testRigExecSceneMetadata COMMAND testRigExecSceneMetadata
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples")
+set_tests_properties(testRigExecSceneMetadata PROPERTIES ENVIRONMENT
+    "PXR_PLUGINPATH_NAME=${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
 
 endif()  # RIGEXEC_WITH_USD
 # The mover schema generator must work without USD Python (CI's OpenUSD
