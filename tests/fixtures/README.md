@@ -113,6 +113,46 @@ recorded the same way after adding its `rigexec_add_exec_rows_test` entry.
 Nothing but the change under review judges the new values, so read the diff
 row by row.
 
+## Regenerating goldens
+
+`tools/regenerate_goldens.py` re-records the checked-in captures and writes a
+review report. Run it from a shell that sourced `bin/_env.sh`, against a
+configured and built tree: `--build-dir` (default `RIGEXEC_BUILD_DIR`, then
+`build/`) must hold `rigExecPose`, `testRigExecExecGoldens`,
+`testRigExecGoldenSets` and `testRigExecRuntimeFixture`.
+
+Recorded locally, `--only` selects a comma-separated subset (all three by
+default):
+
+- `rows`: every `testRigExecExecGoldens_*` with `RIGEXEC_RECORD_EXEC_ROWS=1`,
+  into this configuration's set.
+- `fixtures`: each `rigexec_add_fixture_checks` capture in `CMakeLists.txt`,
+  through `rigExecPose --cpu-reference --golden-out` with
+  `RIGEXEC_ENABLE_SIMD=0`. Skipped off Linux x86-64 GCC 13 unless
+  `--fixtures-anywhere` is given; `--fixtures-out <dir>` writes them under
+  another directory instead of `tests/fixtures`.
+- `program`: `minimal.rigexec`, through `testRigExecRuntimeFixture` with
+  `RIGEXEC_UPDATE_FIXTURES=1`.
+
+`--from-ci <run-id>` places what a GitHub Actions run of
+`.github/workflows/usdrig.yml` recorded instead (`--repo OWNER/REPO` outside
+a clone; it needs an authenticated `gh`). It downloads the `exec-rows-*` and
+`fixture-goldens-*` artifacts, checks that each exec-row file is a
+`rigexec-golden 3` file, writes it to the set its protocol line names
+(replacing that set, and removing other compiler versions of the same
+platform and architecture unless `--keep-stale` is given), and copies the
+fixture goldens into `tests/fixtures`.
+
+Either way the tool then runs `testRigExecGoldenSets --report` between the
+sets as they were and as they are and writes the result, with
+`git diff --stat -- tests/fixtures`, to `--report <path>` (default
+`<build>/golden-review.txt`; `--no-report` skips it). Per set, rig and row
+kind it lists the rows, the largest absolute and relative change (relative
+to `max(1, L)` for lengths and to the value for scalars), the values above
+the review threshold `2^-14` and above the foreign tolerance, and the branch
+flips: a changed key, validity, exact token, row or group. Read every flip
+and every value above the review threshold row by row before committing.
+
 ## Rendered-image baselines
 
 `render/twistRibbon_1001.png` and `render/twistRibbon_1024.png` are 128x128

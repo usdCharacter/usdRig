@@ -3,12 +3,117 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
+namespace fs = std::filesystem;
 namespace G = rigExecRowsGolden;
 
 namespace {
+
+std::string
+ReadFile(const fs::path &path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+std::vector<std::string>
+Sets(const fs::path &directory)
+{
+    std::vector<std::string> sets;
+    std::error_code ec;
+    for (const auto &entry : fs::directory_iterator(directory, ec))
+        if (entry.is_directory())
+            sets.push_back(entry.path().filename().string());
+    std::sort(sets.begin(), sets.end());
+    return sets;
+}
+
+std::set<std::string>
+Rigs(const fs::path &set)
+{
+    std::set<std::string> rigs;
+    std::error_code ec;
+    for (const auto &entry : fs::directory_iterator(set, ec))
+        if (entry.is_regular_file() && entry.path().extension() == ".golden")
+            rigs.insert(entry.path().stem().string());
+    return rigs;
+}
+
+bool
+Load(const fs::path &path, G::Golden *golden, std::string *error)
+{
+    if (!G::Parse(ReadFile(path), golden, error)) {
+        *error = path.string() + ": " + *error;
+        return false;
+    }
+    return true;
+}
+
+int
+Report(const fs::path &before, const fs::path &after)
+{
+    std::set<std::string> sets;
+    for (const auto &set : Sets(before))
+        sets.insert(set);
+    for (const auto &set : Sets(after))
+        sets.insert(set);
+    size_t flips = 0, review = 0;
+    std::string error;
+    for (const std::string &set : sets) {
+        std::set<std::string> rigs = Rigs(before / set);
+        for (const auto &rig : Rigs(after / set))
+            rigs.insert(rig);
+        for (const std::string &rig : rigs) {
+            const fs::path a = before / set / (rig + ".golden"),
+                           b = after / set / (rig + ".golden");
+            if (!fs::is_regular_file(a) || !fs::is_regular_file(b)) {
+                std::printf("%s/%s: %s\n", set.c_str(), rig.c_str(),
+                            fs::is_regular_file(a) ? "removed" : "added");
+                continue;
+            }
+            if (ReadFile(a) == ReadFile(b))
+                continue;
+            G::Golden want, got;
+            if (!Load(a, &want, &error) || !Load(b, &got, &error)) {
+                std::printf("%s/%s: unreadable: %s\n", set.c_str(), rig.c_str(),
+                            error.c_str());
+                ++flips;
+                continue;
+            }
+            const auto comparison = G::Compare(want, got, G::Mode::Report);
+            std::printf("%s/%s: %zu row(s), %zu changed digest(s)\n",
+                        set.c_str(), rig.c_str(), comparison.rows,
+                        comparison.changedDigests);
+            for (const auto &[domain, stats] : comparison.domains) {
+                std::printf("  %s: %zu row(s), max abs %.3g, max rel %.3g, "
+                            "%zu value(s) above review, %zu above "
+                            "tolerance, %zu branch flip(s)%s%s\n",
+                            domain.c_str(), stats.rows, stats.maxAbs,
+                            stats.maxRel, stats.aboveReview,
+                            stats.aboveTolerance, stats.flips,
+                            stats.worstRow.empty() ? "" : "; worst ",
+                            stats.worstRow.c_str());
+                review += stats.aboveReview;
+                flips += stats.flips;
+            }
+            for (const auto &problem : comparison.problems)
+                std::printf("  flip: %s\n", problem.c_str());
+        }
+    }
+    std::printf("%zu value(s) above the review threshold, %zu branch "
+                "flip(s)\n",
+                review, flips);
+    return 0;
+}
 
 const char *const kHeader = "rigexec-golden 3\n"
                             "fixture \"rig.usda\" rig \"/A/Rig\"\n"
@@ -281,6 +386,8 @@ main(int argc, char **argv)
     const std::string mode = argc > 1 ? argv[1] : "";
     if (mode == "--self-test" && argc == 2)
         return SelfTest();
-    std::printf("usage: %s --self-test\n", argv[0]);
+    if (mode == "--report" && argc == 4)
+        return Report(argv[2], argv[3]);
+    std::printf("usage: %s --self-test | --report <before> <after>\n", argv[0]);
     return 2;
 }
