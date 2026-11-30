@@ -205,8 +205,8 @@ _VolumeField(const UsdStagePtr &stage, const UsdPrim &volume,
     // The skin's own points are the sampled domain, whatever the volume's
     // rigExec:weightTarget or rigExec:sampleSource name for an envelope.
     inputs.usePointViews = true;
-    inputs.targetView = RigExecWeightPointView{points.data(), points.size()};
-    inputs.curveView = RigExecWeightPointView{curve.data(), curve.size()};
+    inputs.targetView = RigExecWeightPoints(points.data(), points.size());
+    inputs.curveView = RigExecWeightPoints(curve.data(), curve.size());
     RigExecWeightPacket packet = RigExecBuildVolumeWeightPacket(type, inputs);
     if (!packet.valid || packet.values.size() != points.size()) {
         throw std::runtime_error(

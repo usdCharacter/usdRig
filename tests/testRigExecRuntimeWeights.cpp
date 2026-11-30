@@ -30,7 +30,7 @@
 #include "rigExecMath/dualQuatMath.h"
 #include "rigExecGraph/opValues.h"
 #include "rigExec/api/gfMath.h"
-#include "rigExecMath/weightFields.h"
+#include "rigExec/api/gfWeightFields.h"
 #include "rigExecRuntime/runtime.h"
 #include "rigExecRuntime/store.h"
 #include "rigExecRuntime/stageArrayInputs.h"

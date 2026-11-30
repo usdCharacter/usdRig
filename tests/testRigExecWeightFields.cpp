@@ -2,7 +2,7 @@
 // objects, volumetric extension).
 // Covers the distance-to-weight remap, the baked falloff profiles, the
 // three distance functions, and weight-object composition.
-#include "rigExecMath/weightFields.h"
+#include "rigExec/api/gfWeightFields.h"
 #include "rigExecMath/spatialAccel.h"
 
 #include "pxr/base/gf/rotation.h"
@@ -18,12 +18,12 @@ using namespace rigExec;
 
 static int failures = 0;
 
-#define CHECK(cond)                                                        \
-    do {                                                                   \
-        if (!(cond)) {                                                     \
-            ++failures;                                                    \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);    \
-        }                                                                  \
+#define CHECK(cond)                                                            \
+    do {                                                                       \
+        if (!(cond)) {                                                         \
+            ++failures;                                                        \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);        \
+        }                                                                      \
     } while (0)
 
 static bool
@@ -125,7 +125,7 @@ TestFalloffProfiles()
         CHECK(Near(lut.front(), 0.0f));
         CHECK(Near(lut.back(), 1.0f));
         for (size_t i = 1; i < lut.size(); ++i) {
-            CHECK(lut[i] >= lut[i - 1] - 1e-6f);  // monotone non-decreasing
+            CHECK(lut[i] >= lut[i - 1] - 1e-6f); // monotone non-decreasing
             CHECK(lut[i] >= -1e-6f && lut[i] <= 1.0f + 1e-6f);
         }
     }
@@ -225,9 +225,8 @@ TestDistanceFunctions()
 static void
 TestSphereField()
 {
-    const std::vector<GfVec3f> points = {
-        GfVec3f(0, 0, 0), GfVec3f(0.5f, 0, 0), GfVec3f(1, 0, 0),
-        GfVec3f(0, 2, 0)};
+    const std::vector<GfVec3f> points = {GfVec3f(0, 0, 0), GfVec3f(0.5f, 0, 0),
+                                         GfVec3f(1, 0, 0), GfVec3f(0, 2, 0)};
     RigExecFalloffParams p = LinearBand(0.0f, 1.0f);
 
     std::vector<float> w;
@@ -242,13 +241,13 @@ TestSphereField()
     // which is what lets the volume's own transform carry the shape
     // instead of a per-axis radius authoring surface.
     GfMatrix4d squash(1.0);
-    squash.SetScale(GfVec3d(0.5, 1, 1));  // local x = world x / 2
-    const std::vector<GfVec3f> probes = {
-        GfVec3f(2, 0, 0), GfVec3f(0, 1, 0), GfVec3f(1, 0, 0)};
+    squash.SetScale(GfVec3d(0.5, 1, 1)); // local x = world x / 2
+    const std::vector<GfVec3f> probes = {GfVec3f(2, 0, 0), GfVec3f(0, 1, 0),
+                                         GfVec3f(1, 0, 0)};
     RigExecSphereWeightField(probes, squash, p, &w);
-    CHECK(Near(w[0], 0.0f));  // 2 along x reaches the boundary
-    CHECK(Near(w[1], 0.0f));  // 1 along y also reaches it
-    CHECK(Near(w[2], 0.5f));  // 1 along x is only halfway
+    CHECK(Near(w[0], 0.0f)); // 2 along x reaches the boundary
+    CHECK(Near(w[1], 0.0f)); // 1 along y also reaches it
+    CHECK(Near(w[2], 0.5f)); // 1 along x is only halfway
     const GfVec3f positive(2, 3, 4), negative(5, 6, 7);
     std::vector<GfVec3f> directional;
     for (int axis = 0; axis < 3; ++axis) {
@@ -258,7 +257,8 @@ TestSphereField()
         directional.push_back(pos);
         directional.push_back(neg);
     }
-    RigExecSphereWeightField(directional, GfMatrix4d(1.0), p, &w, positive, negative);
+    RigExecSphereWeightField(directional, GfMatrix4d(1.0), p, &w, positive,
+                             negative);
     for (int axis = 0; axis < 3; ++axis) {
         CHECK(Near(w[2 * axis], 0.75f));
         CHECK(Near(w[2 * axis + 1], 0.25f));
@@ -266,7 +266,8 @@ TestSphereField()
     GfMatrix4d placement(0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 10, 20, 30, 1);
     for (auto &point : directional)
         point = GfVec3f(placement.TransformAffine(GfVec3d(point)));
-    RigExecSphereWeightField(directional, placement.GetInverse(), p, &w, positive, negative);
+    RigExecSphereWeightField(directional, placement.GetInverse(), p, &w,
+                             positive, negative);
     for (int axis = 0; axis < 3; ++axis) {
         CHECK(Near(w[2 * axis], 0.75f));
         CHECK(Near(w[2 * axis + 1], 0.25f));
@@ -278,9 +279,8 @@ TestPlaneField()
 {
     // A band straddling zero authors a GRADIENT ACROSS the plane, which
     // is the whole point of the signed distance.
-    const std::vector<GfVec3f> points = {
-        GfVec3f(0, -1, 0), GfVec3f(0, 0, 0), GfVec3f(0, 1, 0),
-        GfVec3f(5, -3, 9)};
+    const std::vector<GfVec3f> points = {GfVec3f(0, -1, 0), GfVec3f(0, 0, 0),
+                                         GfVec3f(0, 1, 0), GfVec3f(5, -3, 9)};
     const RigExecFalloffParams p = LinearBand(-1.0f, 1.0f);
 
     std::vector<float> w;
@@ -304,14 +304,13 @@ TestPlaneBounds()
 {
     // Measured along y, so the in-plane axes are U = z and V = x.
     // The first three points sit on the axis; the last is far out in x.
-    const std::vector<GfVec3f> points = {
-        GfVec3f(0, -1, 0), GfVec3f(0, 0, 0), GfVec3f(0, 1, 0),
-        GfVec3f(5, -3, 9)};
+    const std::vector<GfVec3f> points = {GfVec3f(0, -1, 0), GfVec3f(0, 0, 0),
+                                         GfVec3f(0, 1, 0), GfVec3f(5, -3, 9)};
     const RigExecFalloffParams p = LinearBand(-1.0f, 1.0f);
 
     RigExecPlaneBounds bounds;
-    bounds.extentU = 2.0f;  // z
-    bounds.extentV = 2.0f;  // x
+    bounds.extentU = 2.0f; // z
+    bounds.extentV = 2.0f; // x
 
     std::vector<float> w;
     RigExecPlaneWeightField(points, GfMatrix4d(1.0), 1, p, &w, &bounds);
@@ -326,8 +325,8 @@ TestPlaneBounds()
     // Containment is per axis, and it is HARD: exactly on the edge is in,
     // a hair past it is out, with no ramp between.
     const std::vector<GfVec3f> edge = {
-        GfVec3f(2, -1, 0), GfVec3f(2.001f, -1, 0),
-        GfVec3f(0, -1, 2), GfVec3f(0, -1, 2.001f)};
+        GfVec3f(2, -1, 0), GfVec3f(2.001f, -1, 0), GfVec3f(0, -1, 2),
+        GfVec3f(0, -1, 2.001f)};
     RigExecPlaneWeightField(edge, GfMatrix4d(1.0), 1, p, &w, &bounds);
     CHECK(Near(w[0], 1.0f));
     CHECK(Near(w[1], 0.0f));
@@ -335,8 +334,8 @@ TestPlaneBounds()
     CHECK(Near(w[3], 0.0f));
 
     // A rectangle, not a square: U and V are independent half-extents.
-    bounds.extentU = 10.0f;  // z: reaches the far point's z = 9
-    bounds.extentV = 1.0f;   // x: does not reach its x = 5
+    bounds.extentU = 10.0f; // z: reaches the far point's z = 9
+    bounds.extentV = 1.0f;  // x: does not reach its x = 5
     RigExecPlaneWeightField(points, GfMatrix4d(1.0), 1, p, &w, &bounds);
     CHECK(Near(w[3], 0.0f));
     bounds.extentV = 6.0f;
@@ -346,8 +345,7 @@ TestPlaneBounds()
     // Null bounds is the infinite plane, byte for byte with the call that
     // omits the argument entirely.
     std::vector<float> unbounded;
-    RigExecPlaneWeightField(points, GfMatrix4d(1.0), 1, p, &unbounded,
-                            nullptr);
+    RigExecPlaneWeightField(points, GfMatrix4d(1.0), 1, p, &unbounded, nullptr);
     CHECK(Near(unbounded[3], 1.0f));
 
     // The predicate itself, including the axis rotation of the U/V pair:
@@ -367,18 +365,17 @@ static void
 TestCurveField()
 {
     const std::vector<GfVec3f> curve = {GfVec3f(0, 0, 0), GfVec3f(10, 0, 0)};
-    const std::vector<GfVec3f> points = {
-        GfVec3f(5, 0, 0), GfVec3f(5, 1, 0), GfVec3f(5, 2, 0),
-        GfVec3f(-5, 0, 0)};
+    const std::vector<GfVec3f> points = {GfVec3f(5, 0, 0), GfVec3f(5, 1, 0),
+                                         GfVec3f(5, 2, 0), GfVec3f(-5, 0, 0)};
     const RigExecFalloffParams p = LinearBand(0.0f, 2.0f);
 
     std::vector<float> w;
     RigExecCurveWeightField(points, curve, GfMatrix4d(1.0), p, &w);
     CHECK(w.size() == points.size());
-    CHECK(Near(w[0], 1.0f));  // on the curve
+    CHECK(Near(w[0], 1.0f)); // on the curve
     CHECK(Near(w[1], 0.5f));
     CHECK(Near(w[2], 0.0f));
-    CHECK(Near(w[3], 0.0f));  // 5 past the end, clamped to the endpoint
+    CHECK(Near(w[3], 0.0f)); // 5 past the end, clamped to the endpoint
 
     // Losing the curve target empties the field rather than filling it:
     // an author who breaks the relationship sees the influence vanish.
@@ -396,34 +393,34 @@ TestCombine()
     const std::vector<float> b = {0.5f, 0.5f, 1.0f};
     std::vector<float> out;
 
-    CHECK(RigExecCombineWeightFields(
-        RigExecWeightCombine::Multiply, {a, b}, 3, &out));
+    CHECK(RigExecCombineWeightFields(RigExecWeightCombine::Multiply, {a, b}, 3,
+                                     &out));
     CHECK(Near(out[0], 0.5f) && Near(out[1], 0.25f) && Near(out[2], 0.0f));
 
-    CHECK(RigExecCombineWeightFields(
-        RigExecWeightCombine::Add, {a, b}, 3, &out));
+    CHECK(
+        RigExecCombineWeightFields(RigExecWeightCombine::Add, {a, b}, 3, &out));
     CHECK(Near(out[0], 1.5f) && Near(out[1], 1.0f) && Near(out[2], 1.0f));
 
-    CHECK(RigExecCombineWeightFields(
-        RigExecWeightCombine::Max, {a, b}, 3, &out));
+    CHECK(
+        RigExecCombineWeightFields(RigExecWeightCombine::Max, {a, b}, 3, &out));
     CHECK(Near(out[0], 1.0f) && Near(out[1], 0.5f) && Near(out[2], 1.0f));
 
-    CHECK(RigExecCombineWeightFields(
-        RigExecWeightCombine::Min, {a, b}, 3, &out));
+    CHECK(
+        RigExecCombineWeightFields(RigExecWeightCombine::Min, {a, b}, 3, &out));
     CHECK(Near(out[0], 0.5f) && Near(out[1], 0.5f) && Near(out[2], 0.0f));
 
-    CHECK(RigExecCombineWeightFields(
-        RigExecWeightCombine::Average, {a, b}, 3, &out));
+    CHECK(RigExecCombineWeightFields(RigExecWeightCombine::Average, {a, b}, 3,
+                                     &out));
     CHECK(Near(out[0], 0.75f) && Near(out[1], 0.5f) && Near(out[2], 0.5f));
 
     // Subtract seeds from the FIRST input -- "a minus the rest" -- and is
     // therefore order dependent, as documented.
-    CHECK(RigExecCombineWeightFields(
-        RigExecWeightCombine::Subtract, {a, b}, 3, &out));
+    CHECK(RigExecCombineWeightFields(RigExecWeightCombine::Subtract, {a, b}, 3,
+                                     &out));
     CHECK(Near(out[0], 0.5f) && Near(out[1], 0.0f) && Near(out[2], -1.0f));
     std::vector<float> swapped;
-    CHECK(RigExecCombineWeightFields(
-        RigExecWeightCombine::Subtract, {b, a}, 3, &swapped));
+    CHECK(RigExecCombineWeightFields(RigExecWeightCombine::Subtract, {b, a}, 3,
+                                     &swapped));
     CHECK(!Near(swapped[2], out[2]));
 
     // The commutative modes really are permutation proof.
@@ -440,31 +437,31 @@ TestCombine()
     }
 
     // Overlay seeds from the first input too.
-    CHECK(RigExecCombineWeightFields(
-        RigExecWeightCombine::Overlay, {a, b}, 3, &out));
-    CHECK(Near(out[0], 1.0f));   // a >= 0.5: 1 - 2(0)(0.5) = 1
-    CHECK(Near(out[1], 0.5f));   // a >= 0.5: 1 - 2(0.5)(0.5) = 0.5
-    CHECK(Near(out[2], 0.0f));   // a <  0.5: 2(0)(1) = 0
+    CHECK(RigExecCombineWeightFields(RigExecWeightCombine::Overlay, {a, b}, 3,
+                                     &out));
+    CHECK(Near(out[0], 1.0f)); // a >= 0.5: 1 - 2(0)(0.5) = 1
+    CHECK(Near(out[1], 0.5f)); // a >= 0.5: 1 - 2(0.5)(0.5) = 0.5
+    CHECK(Near(out[2], 0.0f)); // a <  0.5: 2(0)(1) = 0
 
     // No inputs is the mode's identity, not an empty field: a combine
     // whose targets all went missing must still publish a total field.
-    CHECK(RigExecCombineWeightFields(
-        RigExecWeightCombine::Multiply, {}, 3, &out));
+    CHECK(RigExecCombineWeightFields(RigExecWeightCombine::Multiply, {}, 3,
+                                     &out));
     CHECK(out.size() == 3 && Near(out[0], 1.0f));
     CHECK(RigExecCombineWeightFields(RigExecWeightCombine::Add, {}, 3, &out));
     CHECK(out.size() == 3 && Near(out[0], 0.0f));
 
     // A single input passes through unchanged under every mode that
     // seeds from an identity.
-    CHECK(RigExecCombineWeightFields(
-        RigExecWeightCombine::Multiply, {a}, 3, &out));
+    CHECK(RigExecCombineWeightFields(RigExecWeightCombine::Multiply, {a}, 3,
+                                     &out));
     CHECK(Near(out[0], a[0]) && Near(out[1], a[1]) && Near(out[2], a[2]));
 
     // A length mismatch is a structural error, NOT a truncated fold: a
     // short input would silently read as identity over its missing tail.
     const std::vector<float> shortField = {1.0f, 0.5f};
-    CHECK(!RigExecCombineWeightFields(
-        RigExecWeightCombine::Multiply, {a, shortField}, 3, &out));
+    CHECK(!RigExecCombineWeightFields(RigExecWeightCombine::Multiply,
+                                      {a, shortField}, 3, &out));
     CHECK(out.empty());
 }
 
@@ -475,8 +472,8 @@ static float
 _CurveRandFloat(float lo, float hi)
 {
     _CurveRandState = _CurveRandState * 1664525u + 1013904223u;
-    return lo + (hi - lo) *
-                 (float(_CurveRandState >> 8) * (1.0f / 16777216.0f));
+    return lo +
+           (hi - lo) * (float(_CurveRandState >> 8) * (1.0f / 16777216.0f));
 }
 
 static bool
@@ -489,8 +486,7 @@ _SameBitsf(float a, float b)
 // (clamped projection, degenerate segment is its endpoint), validated
 // by the pins in TestCurveWeightFieldBvh, as the brute-force oracle.
 static float
-_OracleSegmentDistance(const GfVec3f &p, const GfVec3f &a,
-                       const GfVec3f &b)
+_OracleSegmentDistance(const GfVec3f &p, const GfVec3f &a, const GfVec3f &b)
 {
     const GfVec3f ab = b - a;
     const float lengthSq = ab.GetLengthSq();
@@ -508,12 +504,9 @@ TestCurveWeightFieldBvh()
     // M49: the segment-BVH field answers the nested scan bit-for-bit.
     // Oracle pins first: projection, clamp, degenerate. All exact.
     const GfVec3f o(0, 0, 0), e(10, 0, 0);
-    CHECK(_SameBitsf(_OracleSegmentDistance(GfVec3f(5, 1, 0), o, e),
-                     1.0f));
-    CHECK(_SameBitsf(_OracleSegmentDistance(GfVec3f(-5, 0, 0), o, e),
-                     5.0f));
-    CHECK(_SameBitsf(_OracleSegmentDistance(GfVec3f(3, 4, 0), o, o),
-                     5.0f));
+    CHECK(_SameBitsf(_OracleSegmentDistance(GfVec3f(5, 1, 0), o, e), 1.0f));
+    CHECK(_SameBitsf(_OracleSegmentDistance(GfVec3f(-5, 0, 0), o, e), 5.0f));
+    CHECK(_SameBitsf(_OracleSegmentDistance(GfVec3f(3, 4, 0), o, o), 5.0f));
     const RigExecFalloffParams p = LinearBand(0.0f, 2.0f);
     auto oracleField = [&](const std::vector<GfVec3f> &points,
                            const std::vector<GfVec3f> &curve,
@@ -525,8 +518,7 @@ TestCurveWeightFieldBvh()
         }
         std::vector<GfVec3f> localCurve(curve.size());
         for (size_t k = 0; k < curve.size(); ++k) {
-            localCurve[k] =
-                GfVec3f(xform.TransformAffine(GfVec3d(curve[k])));
+            localCurve[k] = GfVec3f(xform.TransformAffine(GfVec3d(curve[k])));
         }
         for (size_t i = 0; i < points.size(); ++i) {
             const GfVec3f local =
@@ -537,8 +529,9 @@ TestCurveWeightFieldBvh()
             } else {
                 best = std::numeric_limits<float>::infinity();
                 for (size_t s = 0; s + 1 < localCurve.size(); ++s) {
-                    best = std::min(best, _OracleSegmentDistance(
-                        local, localCurve[s], localCurve[s + 1]));
+                    best = std::min(best,
+                                    _OracleSegmentDistance(local, localCurve[s],
+                                                           localCurve[s + 1]));
                 }
             }
             w[i] = RigExecEvaluateFalloff(best, p);
@@ -563,7 +556,7 @@ TestCurveWeightFieldBvh()
                                 _CurveRandFloat(-5.0f, 5.0f),
                                 _CurveRandFloat(-5.0f, 5.0f)));
         if (i % 10 == 0) {
-            curve.push_back(curve.back());  // degenerate segment
+            curve.push_back(curve.back()); // degenerate segment
         }
     }
     std::vector<GfVec3f> points;
@@ -582,31 +575,29 @@ TestCurveWeightFieldBvh()
     checkBoth(points, {}, GfMatrix4d(1.0));
     checkBoth(points, {curve[0]}, GfMatrix4d(1.0));
     checkBoth(points, {curve[0], curve[1]}, GfMatrix4d(1.0));
-    checkBoth(points,
-              std::vector<GfVec3f>(curve.begin(), curve.begin() + 10),
+    checkBoth(points, std::vector<GfVec3f>(curve.begin(), curve.begin() + 10),
               placement);
     // Both sides of each gate: 31/32/33 segments x 3/4 queries.
     for (size_t segs : {size_t(31), size_t(32), size_t(33)}) {
         const std::vector<GfVec3f> gateCurve(curve.begin(),
                                              curve.begin() + segs + 1);
         for (size_t nq : {size_t(3), size_t(4)}) {
-            const std::vector<GfVec3f> few(points.begin(),
-                                           points.begin() + nq);
+            const std::vector<GfVec3f> few(points.begin(), points.begin() + nq);
             checkBoth(few, gateCurve, placement);
         }
     }
     // Non-finite curve points take the verbatim fallback.
     {
         std::vector<GfVec3f> nanCurve = curve;
-        nanCurve[20] = GfVec3f(
-            std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f);
+        nanCurve[20] =
+            GfVec3f(std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f);
         checkBoth(points, nanCurve, placement);
     }
     // Non-finite queries on the BVH path.
     {
         std::vector<GfVec3f> nanPoints = points;
-        nanPoints[5] = GfVec3f(
-            0.0f, std::numeric_limits<float>::quiet_NaN(), 0.0f);
+        nanPoints[5] =
+            GfVec3f(0.0f, std::numeric_limits<float>::quiet_NaN(), 0.0f);
         checkBoth(nanPoints, curve, placement);
     }
 }
@@ -619,19 +610,17 @@ TestCurveWeightFieldCancellation()
     // sound pad keeps the segment visited. 33-point curve, four origin
     // queries: the BVH path, pinned against the oracle scan.
     std::vector<GfVec3f> curve;
-    const GfVec3f runs[5] = {
-        GfVec3f(1e8f, 1e8f, 1e8f), GfVec3f(0.25f, 0, 0),
-        GfVec3f(-100, 100, 100), GfVec3f(0, 1, 0),
-        GfVec3f(2e8f, 2e8f, 2e8f)};
+    const GfVec3f runs[5] = {GfVec3f(1e8f, 1e8f, 1e8f), GfVec3f(0.25f, 0, 0),
+                             GfVec3f(-100, 100, 100), GfVec3f(0, 1, 0),
+                             GfVec3f(2e8f, 2e8f, 2e8f)};
     const int reps[5] = {8, 8, 8, 8, 1};
     for (int r = 0; r < 5; ++r) {
         for (int i = 0; i < reps[r]; ++i) {
             curve.push_back(runs[r]);
         }
     }
-    const std::vector<GfVec3f> points = {
-        GfVec3f(0, 0, 0), GfVec3f(0, 0, 0), GfVec3f(0, 0, 0),
-        GfVec3f(0, 0, 0)};
+    const std::vector<GfVec3f> points = {GfVec3f(0, 0, 0), GfVec3f(0, 0, 0),
+                                         GfVec3f(0, 0, 0), GfVec3f(0, 0, 0)};
     const RigExecFalloffParams p = LinearBand(0.0f, 1.0f);
     std::vector<float> got;
     RigExecCurveWeightField(points, curve, GfMatrix4d(1.0), p, &got);
@@ -639,15 +628,15 @@ TestCurveWeightFieldCancellation()
     for (size_t i = 0; i < points.size(); ++i) {
         float best = std::numeric_limits<float>::infinity();
         for (size_t s = 0; s + 1 < curve.size(); ++s) {
-            best = std::min(best, _OracleSegmentDistance(
-                points[i], curve[s], curve[s + 1]));
+            best = std::min(best, _OracleSegmentDistance(points[i], curve[s],
+                                                         curve[s + 1]));
         }
         want[i] = RigExecEvaluateFalloff(best, p);
     }
     CHECK(got.size() == want.size());
     for (size_t i = 0; i < want.size(); ++i) {
         CHECK(_SameBitsf(got[i], want[i]));
-        CHECK(_SameBitsf(got[i], 1.0f));  // zero distance, full weight
+        CHECK(_SameBitsf(got[i], 1.0f)); // zero distance, full weight
     }
 }
 

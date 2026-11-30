@@ -87,7 +87,7 @@ Volume(const std::vector<RigExecWeightRecord> &records,
             *error = who + ": could not read the points to sample";
             return false;
         }
-        samples = {target.data, target.count};
+        samples = RigExecWeightPoints(target.data, target.count);
     } else if (object.samplesInFlight) {
         if (!current) {
             *error = who + ": rigExec:weightTarget reads `preceding` but no "
@@ -96,7 +96,7 @@ Volume(const std::vector<RigExecWeightRecord> &records,
         }
         samples = *current;
     } else if (primary.declared && primary.available) {
-        samples = {primary.data, primary.count};
+        samples = RigExecWeightPoints(primary.data, primary.count);
     } else {
         raw = primary.declared ? nullptr : &input.rawPoints[0];
         if (!raw || !raw->available)
@@ -105,7 +105,7 @@ Volume(const std::vector<RigExecWeightRecord> &records,
             *error = who + ": could not read the points to sample";
             return false;
         }
-        samples = {raw->data, raw->count};
+        samples = RigExecWeightPoints(raw->data, raw->count);
     }
     if (samples.count != count) {
         *error = who + ": sampled point count does not match the target";
@@ -185,9 +185,9 @@ Volume(const std::vector<RigExecWeightRecord> &records,
         *error = who + ": rigExec:curve must name exactly one points source";
         return false;
     }
-    RigExecCurveWeightField(samples, {curvePoints.data, curvePoints.count},
-                            worldToLocal, params, out, &workspace.localCurve,
-                            workspace.ranges);
+    RigExecCurveWeightField(
+        samples, RigExecWeightPoints(curvePoints.data, curvePoints.count),
+        worldToLocal, params, out, &workspace.localCurve, workspace.ranges);
     return true;
 }
 bool
@@ -357,8 +357,7 @@ RigExecRunWeightField(const std::vector<RigExecWeightRecord> &records, int root,
 {
     RigExecWeightFieldWorkspace workspace;
     const RigExecWeightPointView view =
-        current ? RigExecWeightPointView{current->data(), current->size()}
-                : RigExecWeightPointView{};
+        current ? RigExecWeightPoints(*current) : RigExecWeightPointView{};
     return RigExecRunWeightField(records, root, inputs, count,
                                  current ? &view : nullptr, &workspace, result,
                                  error);

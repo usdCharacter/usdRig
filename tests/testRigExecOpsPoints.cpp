@@ -18,7 +18,7 @@
 #include "rigExecMath/solvers.h"
 #include "rigExec/api/gfSplineIk.h"
 #include "rigExecMath/surfaceProjectorKernel.h"
-#include "rigExecMath/weightFields.h"
+#include "rigExec/api/gfWeightFields.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/dualQuatMath.h"
 #include "rigExecMath/pointBlocks.h"

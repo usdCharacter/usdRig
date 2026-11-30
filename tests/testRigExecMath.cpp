@@ -10,7 +10,7 @@
 #include "rigExecMath/solvers.h"
 #include "rigExecMath/surfaceProjectorKernel.h"
 #include "rigExecMath/spatialAccel.h"
-#include "rigExecMath/weightFields.h"
+#include "rigExec/api/gfWeightFields.h"
 
 #include "pxr/base/gf/rotation.h"
 
@@ -2983,7 +2983,7 @@ TestRangedKernelsMatchSerial()
     params.falloffMax = 0.9f;
     params.strength = 0.8f;
     params.invert = 0.25f;
-    const RigExecWeightPointView view{points.data(), points.size()};
+    const RigExecWeightPointView view = RigExecWeightPoints(points);
     for (const RigExecRangeRunner *ranges : {&kInterleavedRanges}) {
         std::vector<float> serial, split;
         RigExecSphereWeightField(view, worldToLocal, params, &serial,
@@ -3016,8 +3016,8 @@ TestRangedKernelsMatchSerial()
                 curve.emplace_back(3.1f * t, 1.2f + 0.4f * std::sin(6.0f * t),
                                    0.1f * t);
             }
-            std::vector<GfVec3f> scratchA, scratchB;
-            const RigExecWeightPointView curveView{curve.data(), curve.size()};
+            std::vector<RrVec3f> scratchA, scratchB;
+            const RigExecWeightPointView curveView = RigExecWeightPoints(curve);
             RigExecCurveWeightField(view, curveView, worldToLocal, params,
                                     &serial, &scratchA);
             RigExecCurveWeightField(view, curveView, worldToLocal, params,

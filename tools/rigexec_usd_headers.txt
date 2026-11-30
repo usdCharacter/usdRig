@@ -12,6 +12,7 @@ rigExec/api/gfMath.h
 rigExec/api/gfPropertyMath.h
 rigExec/api/gfSingleChainIk.h
 rigExec/api/gfSplineIk.h
+rigExec/api/gfWeightFields.h
 rigExec/api/goldenPose.h
 rigExec/api/goldenSuite.h
 rigExec/api/moverRegistry.h
@@ -38,5 +39,4 @@ rigExecMath/dualQuat.h
 rigExecMath/geometryKernels.h
 rigExecMath/simdKernels.h
 rigExecMath/solvers.h
-rigExecMath/weightFields.h
 rigExecSchema/schemaTokens.h
