@@ -473,28 +473,34 @@ LayoutStore(CompileState &s)
     program.workSize = work;
 }
 
-/// Indexes what dirty propagation walks: each slot's readers, from the
-/// compiled graph, and its writer; each node's outputs and batchNodes
-/// entry; the nodes that run every frame; each batchNodes entry's batch.
 void
 IndexReaders(CompileState &s)
 {
     RigExecProgram &program = s.program;
     const RigExecCompiledGraph &graph = program.graph;
     const size_t slots = program.slots.size();
+    std::vector<uint32_t> start(slots + 1, 0);
+    for (const auto &[value, ops] : graph.readers)
+        if (value < slots)
+            start[size_t(value) + 1] += uint32_t(ops.size());
+    for (size_t slot = 0; slot < slots; ++slot)
+        start[slot + 1] += start[slot];
+    std::vector<uint32_t> readers(start.back());
+    for (const auto &[value, ops] : graph.readers)
+        if (value < slots) {
+            uint32_t at = start[size_t(value)];
+            for (const uint32_t op : ops)
+                readers[at++] = graph.ops[op].originalIndex;
+        }
     program.readerStart.assign(1, 0);
-    std::vector<uint32_t> readers;
-    for (uint32_t slot = 0; slot < slots; ++slot) {
-        readers.clear();
-        const auto found = graph.readers.find(slot);
-        if (found != graph.readers.end())
-            for (const uint32_t op : found->second)
-                readers.push_back(graph.ops[op].originalIndex);
-        std::sort(readers.begin(), readers.end());
-        readers.erase(std::unique(readers.begin(), readers.end()),
-                      readers.end());
-        program.readers.insert(program.readers.end(), readers.begin(),
-                               readers.end());
+    program.readerStart.reserve(slots + 1);
+    program.readers.reserve(readers.size());
+    for (size_t slot = 0; slot < slots; ++slot) {
+        const auto first = readers.begin() + start[slot];
+        const auto last = readers.begin() + start[slot + 1];
+        std::sort(first, last);
+        program.readers.insert(program.readers.end(), first,
+                               std::unique(first, last));
         program.readerStart.push_back(uint32_t(program.readers.size()));
     }
     program.producer.assign(slots, kRigExecInvalidIndex);
@@ -525,37 +531,46 @@ IndexReaders(CompileState &s)
     }
 }
 
-/// Records, per slot, the port and element entries a run points at it.
 void
 PlaceCells(CompileState &s)
 {
     RigExecProgram &program = s.program;
-    std::vector<std::vector<RigExecProgramCell>> cells(program.slots.size());
+    const size_t slots = program.slots.size();
+    std::vector<uint32_t> inputEnd(slots + 1, 0);
+    std::vector<uint32_t> &start = program.cellStart;
+    start.assign(slots + 1, 0);
+    for (const uint32_t slot : program.portSlots)
+        if (slot != kRigExecInvalidIndex)
+            ++start[slot + 1];
+    for (const uint32_t slot : program.listSlots)
+        ++start[slot + 1];
+    for (size_t slot = 0; slot < slots; ++slot)
+        start[slot + 1] += start[slot];
+    std::vector<uint32_t> fill(start.begin(), start.end() - 1);
+    program.cells.assign(start.back(), RigExecProgramCell());
     for (uint32_t port = 0; port < program.portSlots.size(); ++port) {
         const uint32_t slot = program.portSlots[port];
         if (slot != kRigExecInvalidIndex)
-            cells[slot].push_back({RigExecProgramCell::Input, port});
+            program.cells[fill[slot]++] = {RigExecProgramCell::Input, port};
     }
+    for (size_t slot = 0; slot < slots; ++slot)
+        inputEnd[slot] = fill[slot];
     for (const RigExecProgramNode &node : program.nodes) {
         const RigExecOpDesc &d = *s.registry.OpAt(node.op).desc;
         for (uint32_t p = 0; p < node.portCount; ++p) {
             const uint32_t port = node.firstPort + p;
             const uint32_t slot = program.portSlots[port];
-            if (slot != kRigExecInvalidIndex &&
-                (d.ports[p].flags & kRigExecPortOutput))
-                for (RigExecProgramCell &cell : cells[slot])
-                    if (cell.index == port)
-                        cell.kind = RigExecProgramCell::Output;
+            if (slot == kRigExecInvalidIndex ||
+                !(d.ports[p].flags & kRigExecPortOutput))
+                continue;
+            for (uint32_t c = start[slot]; c < inputEnd[slot]; ++c)
+                if (program.cells[c].index == port)
+                    program.cells[c].kind = RigExecProgramCell::Output;
         }
     }
     for (uint32_t i = 0; i < program.listSlots.size(); ++i)
-        cells[program.listSlots[i]].push_back(
-            {RigExecProgramCell::ListItem, i});
-    program.cellStart.assign(1, 0);
-    for (const std::vector<RigExecProgramCell> &list : cells) {
-        program.cells.insert(program.cells.end(), list.begin(), list.end());
-        program.cellStart.push_back(uint32_t(program.cells.size()));
-    }
+        program.cells[fill[program.listSlots[i]]++] = {
+            RigExecProgramCell::ListItem, i};
 }
 
 /// The integer one-value field \p field of \p values holds; a negative
