@@ -45,23 +45,53 @@ and `testRigExecVolumeWeights`; CPU/SIMD comparisons also run in
 program's step bodies store: the row key, a digest of the inputs the step
 body read, and the exact value it stored. The sets were first recorded while
 OpenExec judged every row bit for bit; OpenExec has since left the engine, and
-these goldens stand in for that judge. A frame with more than 512 rows (the
-biped stages) is stored as one line per step kind instead: the kind, its row
-count and one digest over those rows' keys, input digests and values.
-`testRigExecExecGoldens` captures the same rows from the production evaluator
-and compares them. `<reference>` names the platform, architecture and
-compiler that recorded the file (`RigExecExecRowsReference`). That
-configuration compares every bit; any other compares which rows were stored
-and the type and length of each value.
+these goldens stand in for that judge. `testRigExecExecGoldens` captures the
+same rows from the production evaluator and compares them. `<reference>`
+names the platform, architecture and compiler that recorded the file
+(`RigExecExecRowsReference`).
 
-The authoritative reference is the Linux configuration above
-(`linux-x86_64-gcc13`). Two more exact sets have the same rows and keys as the
-Linux set; only the last bits of doubles differ, from the math library:
+The format (`rigexec-golden 3`, read and written by
+`tests/execRowsGolden.h`) has four header lines: the fixture and rig, the
+recording reference, and `tolerance extent=<L> history=<0|1>`. `L` is the
+diagonal of the rig's rest extent: the landmarks of every rest frame the
+first visit composes, united with the stage's geometry bounds under the
+asset root. `history=1` marks a rig with windowed (history-dependent) ops.
+Each `v` row carries `k=`, the kind of every number in its value, in
+order and run-length coded:
 
-- `windows-x86_64-msvc1936`, recorded on a Windows development machine: 111
-  of the 2286 row lines differ, at most 5.3e-15 absolute.
-- `macos-arm64-clang17`, recorded by the macOS CI job: 92 of the 2286 row
-  lines differ, at most 1.6e-14 absolute.
+| Kind | Meaning | Foreign tolerance |
+|---|---|---|
+| `X` | integer, key, flag, validity, count | exact |
+| `L` | length: frame landmarks, translation rows, points | `2^-17 max(1, L)` |
+| `U` | unitless: 3x3 linear parts, quaternions | `2^-17` |
+| `W` | weight in [0, 1] | `2^-20` |
+| `S` | scalar: moved properties, avars | `2^-17 max(1, abs(ref))` |
+
+Keys, value types, array lengths and every other non-numeric token compare
+exactly everywhere. In a `history=1` file every non-exact kind is bounded by
+`2^-8` of its scale instead, and non-finite values must match.
+
+A frame with more than 512 rows (the biped stages) keeps one `g` line per
+step kind: the kind, its row count and an exact digest over the rows' keys,
+input digests and full-precision values. The published kinds
+(`ComposeSubtree`, `ProviderMatrix`, `Solve`) add an `n` line, a digest
+of their keys, and one `p` line per row holding the row's ordinal, kinds and
+value with every double narrowed to float bits. A `p` row identical to the
+previous visit's (same keys digest, same narrowed value) is left out and
+carried forward when the file is read. Intermediate kinds (`RestCompose`,
+`LadderCompose`, `OriginalConstraint`) and weight packets are digest only.
+
+The configuration that recorded a set compares its file as text, every bit.
+Any other configuration compares against the authoritative
+`linux-x86_64-gcc13` set (or, for a rig that set lacks, the first set that
+has it) with the tolerances above: the same visits, rows, keys, kinds and
+`g` counts, `n` digests exactly, `in=` and `g` digests ignored.
+`testRigExecGoldenComparator` is the comparator's self-test.
+
+The Windows set (`windows-x86_64-msvc1936`, recorded on a development
+machine) and the macOS set (`macos-arm64-clang17`, recorded by CI) hold the
+same rows and keys as the Linux set; only the last bits of doubles differ,
+from the math library.
 
 Every rig the `example_graph_*` tests run, plus `computed_ik_space` and the
 six `independentConstraints` stages, has a golden: `rigexec_add_exec_rows_test`
