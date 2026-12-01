@@ -974,10 +974,8 @@ PublishAnswer(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
                           blocked, authority);
         else
             store.Publish(input.value,
-                          slot >= 0
-                              ? RigExecBakedLeafRead(
-                                    B, B.ladders[size_t(slot)].interveningSpace)
-                              : GfMatrix4d(1.0),
+                          slot >= 0 ? RigExecBakedIntervening(B, size_t(slot))
+                                    : GfMatrix4d(1.0),
                           blocked, authority);
         return true;
     }

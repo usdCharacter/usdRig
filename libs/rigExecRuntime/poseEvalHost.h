@@ -119,7 +119,7 @@ public:
 
     RrMat4d interveningSpace(size_t slot) const
     {
-        return _program->ReadLadder(slot, RrLadderInterveningSpace).matrix;
+        return RrIntervening(*_program, slot);
     }
 
     RrMat4d ladderParentSpaceLeaf(size_t slot) const
@@ -538,15 +538,9 @@ public:
         const RigExecWireCommit &wireCommit = _program->poses->commits[object];
         if (c.effector < 0) {
             const int native = c.effectorNative;
-            if (native < 0 ||
-                size_t(native) >= _program->store.nativeFrameOk.size() ||
-                size_t(native) >= _program->store.nativeFrames.size() ||
-                size_t(native) >= _program->poses->nativeSources.size() ||
-                !_program->store.nativeFrameOk[size_t(native)]) {
+            if (!nativeFrame(native, points, flags)) {
                 return false;
             }
-            *points = _program->store.nativeFrames[size_t(native)].points;
-            *flags = _program->store.nativeFrames[size_t(native)].flags;
             if ((*flags & RrPointFrameValid) == 0) {
                 return false;
             }
@@ -587,15 +581,9 @@ public:
         }
         if (c.poleObjects[k] < 0) {
             const int native = c.poleObjectNatives[k];
-            if (native < 0 ||
-                size_t(native) >= _program->store.nativeFrameOk.size() ||
-                size_t(native) >= _program->store.nativeFrames.size() ||
-                size_t(native) >= _program->poses->nativeSources.size() ||
-                !_program->store.nativeFrameOk[size_t(native)]) {
+            if (!nativeFrame(native, points, flags)) {
                 return false;
             }
-            *points = _program->store.nativeFrames[size_t(native)].points;
-            *flags = _program->store.nativeFrames[size_t(native)].flags;
             if ((*flags & RrPointFrameValid) == 0) {
                 return false;
             }
@@ -724,6 +712,21 @@ public:
         return true;
     }
 
+    bool nativeFrame(int native, std::array<RrVec3d, 4> *points,
+                     unsigned *flags) const
+    {
+        RrPointFrame frame;
+        bool ok = false;
+        if (native < 0 ||
+            size_t(native) >= _program->poses->nativeSources.size() ||
+            !RrNativeFrame(*_program, size_t(native), &frame, &ok) || !ok) {
+            return false;
+        }
+        *points = frame.points;
+        *flags = frame.flags;
+        return true;
+    }
+
     bool resolveNativeSource(size_t object, size_t k,
                              std::array<RrVec3d, 4> *points,
                              unsigned *flags) const
@@ -732,18 +735,10 @@ public:
         const RigExecWireConstraint &c = _program->poses->constraints[ci];
         const RigExecWireCommit &wireCommit = _program->poses->commits[object];
         const int native = c.sourceNatives[k];
-        if (native < 0 ||
-            size_t(native) >= _program->store.nativeFrameOk.size() ||
-            size_t(native) >= _program->store.nativeFrames.size() ||
-            size_t(native) >= _program->poses->nativeSources.size() ||
-            !_program->store.nativeFrameOk[size_t(native)]) {
+        if (k >= wireCommit.sourceAncestors.size() ||
+            !nativeFrame(native, points, flags)) {
             return false;
         }
-        if (k >= wireCommit.sourceAncestors.size()) {
-            return false;
-        }
-        *points = _program->store.nativeFrames[size_t(native)].points;
-        *flags = _program->store.nativeFrames[size_t(native)].flags;
         if ((*flags & RrPointFrameValid) == 0) {
             return false;
         }
@@ -767,16 +762,9 @@ public:
             return (*flags & RrPointFrameValid) != 0;
         }
         const int native = c.worldUpNative;
-        if (native < 0 ||
-            size_t(native) >= _program->store.nativeFrameOk.size() ||
-            !_program->store.nativeFrameOk[size_t(native)]) {
+        if (!nativeFrame(native, points, flags)) {
             return false;
         }
-        if (size_t(native) >= _program->store.nativeFrames.size()) {
-            return false;
-        }
-        *points = _program->store.nativeFrames[size_t(native)].points;
-        *flags = _program->store.nativeFrames[size_t(native)].flags;
         return RrApplyRevisedAncestorDelta(
             _program,
             _program->TextOrEmpty(
@@ -932,20 +920,8 @@ public:
         return b < scratch->deltaValues.size() &&
                b < _program->store.deltaValues.size() &&
                b < scratch->deltaPresent.size() &&
-               b < _program->store.deltaPresent.size() &&
-               b < _program->store.deltaBaseMatrix.size() &&
-               b < _program->store.deltaBaseOk.size() && _program->geometry &&
+               b < _program->store.deltaPresent.size() && _program->geometry &&
                b < _program->geometry->deltaBasePaths.size();
-    }
-
-    void deltaBaseMatrix(int deltaBase, RrMat4d *out) const
-    {
-        *out = _program->store.deltaBaseMatrix[size_t(deltaBase)];
-    }
-
-    bool deltaBaseOk(int deltaBase) const
-    {
-        return _program->store.deltaBaseOk[size_t(deltaBase)];
     }
 
     std::string deltaBasePath(size_t object) const

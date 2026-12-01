@@ -256,6 +256,7 @@ struct RigExecRun {
     /// \p value, one node that does not run in ranges, a chain's head for
     /// \p groups groups, one segment of a chain over [begin, end) as group
     /// \p group, and the elements a member's range reads.
+    void BindFront();
     void PointInput(uint32_t input, const void *value);
     bool PointInputGroups(uint32_t input, const RigExecOpGroups *groups,
                           std::string *error);

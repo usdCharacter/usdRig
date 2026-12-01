@@ -841,23 +841,8 @@ TestConstraintSourceAndPropertyAliasKeys()
     B.walkSteps.resize(1);
     B.walkSteps[0].index = 0;
     B.constraints.resize(1);
-    B.constraints[0].sourceNatives = {0};
-    B.nativeFrames.resize(1);
-    B.nativeFrameOk = {1};
-    B.deltaBaseOk = {1};
-    B.deltaBaseMatrix = {GfMatrix4d(1)};
-    B.constraints[0].deltaBase = 0;
     std::string key;
     CHECK(RigExecBakedOpInputKey(B, step, &key));
-    const auto initial = key;
-    B.nativeFrames[0].points[0][0] = -0.0f;
-    CHECK(RigExecBakedOpInputKey(B, step, &key) && key != initial);
-    B.nativeFrames[0].points[0][0] = 0.0f;
-    B.nativeFrameOk[0] = 0;
-    CHECK(RigExecBakedOpInputKey(B, step, &key) && key != initial);
-    B.nativeFrameOk[0] = 1;
-    B.deltaBaseMatrix[0][0][0] = 2;
-    CHECK(RigExecBakedOpInputKey(B, step, &key) && key != initial);
     B.propertyChains.resize(1);
     B.propertyVersionCount = 2;
     B.propertyVersionValid = {1, 0};
@@ -1119,9 +1104,6 @@ TestConstantSourceKeys()
     B.walkSteps.resize(1);
     B.walkSteps[0].index = 0;
     B.constraints.resize(1);
-    B.constraints[0].sourceNatives = {0};
-    B.nativeFrames.resize(1);
-    B.nativeFrameOk = {1};
     B.chains.resize(1);
     B.chains[0].revisions.resize(2);
     B.revisionIndex = {{0, 0}, {0, 1}};
@@ -1132,7 +1114,6 @@ TestConstantSourceKeys()
         B.leaves.Of<double>().value[0] = double(k);
         B.headLeaves[0].value = VtValue(float(k));
         B.headOverrides[0] = VtValue(float(k));
-        B.nativeFrames[0].points[0][0] = float(k);
         B.publishWeightFields = k != 0;
         B.providerValues.values[0].value = double(k);
     };
@@ -1173,9 +1154,7 @@ TestConstantSourceKeys()
         {make(K::SpaceExpression, 0, 0, -1), true},
         {make(K::Solve, 0, -1, -1), true},
         {make(K::OpChainHead, 0, -1, -1), true},
-        // The weight overlay toggle, a constraint's native frames, each list.
-        {make(K::OpChainHead, 1, -1, -1), false},
-        {make(K::Constraint, 0, -1, -1), false}};
+        {make(K::OpChainHead, 1, -1, -1), false}};
     for (int list = 0; list < 4; ++list)
         cases.push_back({make(K::SpaceExpression, 0, 0, list), false});
     std::string fixed;
@@ -1192,8 +1171,8 @@ TestConstantSourceKeys()
         if (constant)
             CHECK(exact && before == fixed);
     }
-    // AvarInputs keys its bindings whatever its lists hold.
     CHECK(!RigExecBakedOpInputKeyIsConstant(B, make(K::AvarInputs, 0, -1, -1)));
+    CHECK(!RigExecBakedOpInputKeyIsConstant(B, make(K::Constraint, 0, -1, -1)));
 }
 
 // The per-element encoding keys used before contiguous runs: each field's

@@ -294,7 +294,17 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
             continue;
         }
         store.providerXforms[meta.paths[slot]] = store.finalMatrix[slot];
-        store.providerBaseXforms[meta.paths[slot]] = store.xformBase[k];
+        RrPointFrame seed;
+        RrMat4d matrix;
+        if (!RrXformSeed(*program, k, &seed, &matrix)) {
+            store.providerXforms.erase(meta.paths[slot]);
+            store.providerBaseXforms.erase(meta.paths[slot]);
+            poseDiagnostics->push_back(
+                "constraint target " + program->TextOrEmpty(meta.paths[slot]) +
+                " has no stage frame input; transform omitted");
+            continue;
+        }
+        store.providerBaseXforms[meta.paths[slot]] = matrix;
     }
 
     // Joint publication, decided first so a frame that cannot publish

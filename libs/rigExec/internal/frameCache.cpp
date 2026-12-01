@@ -184,8 +184,6 @@ _FoldStageSeeds(uint64_t hash, const RigExecStageFrameSeeds &seeds)
         for (int row = 0; row < 4; ++row)
             for (int column = 0; column < 4; ++column)
                 hash = _FoldScalar(hash, matrix[row][column]);
-    for (char reset : seeds.interveningReset)
-        hash = _FoldScalar(hash, reset);
     return hash;
 }
 

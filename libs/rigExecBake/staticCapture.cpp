@@ -2,6 +2,7 @@
 #include "rigExecBake/staticCapture.h"
 #include "rigExecBake/computedCapture.h"
 #include "rigExecBake/pathTable.h"
+#include "rigExec/api/assetTransform.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 
 #include "pxr/base/gf/matrix4d.h"
@@ -376,6 +377,27 @@ _ArrayDefaults(const RigExecBakedProgramImpl &program, double time,
 
 } // namespace
 
+std::vector<std::pair<SdfPath, SdfPath>>
+RigExecBakeTransformPrims(const RigExecBakedProgramImpl &program)
+{
+    std::vector<std::pair<SdfPath, SdfPath>> prims;
+    const auto add = [&prims](const SdfPath &path, const SdfPath &anchor) {
+        const std::pair<SdfPath, SdfPath> entry(path, anchor);
+        if (std::find(prims.begin(), prims.end(), entry) == prims.end())
+            prims.push_back(entry);
+    };
+    for (const int slot : program.xformSlots)
+        add(program.paths[size_t(slot)], SdfPath());
+    for (const auto &native : program.nativeSources)
+        add(native.path, SdfPath());
+    for (const SdfPath &path : program.deltaBasePaths)
+        add(path, SdfPath());
+    for (size_t k = 0; k < program.interveningSlots.size(); ++k)
+        add(program.paths[size_t(program.interveningSlots[k])].GetParentPath(),
+            program.interveningAnchors[k]);
+    return prims;
+}
+
 std::string
 RigExecBakeValueKey(const fb::RigExecWireValue &value)
 {
@@ -626,34 +648,32 @@ RigExecBakeCaptureStatics(
     fb::RigExecWireDomainPose &pose = *file->pose;
     fb::RigExecWireDomainGeometry &geometry = *file->geometry;
 
-    // Transforms the prologue read off the stage.
-    pose.xformBase.clear();
-    pose.xformBase.reserve(program.xformBase.size());
-    for (const GfMatrix4d &m : program.xformBase) {
-        pose.xformBase.push_back(_ToMatrix(m));
-    }
-    pose.xformFrames.clear();
-    pose.xformFrames.reserve(program.xformSlots.size());
-    for (int slot : program.xformSlots) {
-        pose.xformFrames.push_back(_ToFrame(program.base[size_t(slot)]));
-    }
-    if (pose.nativeSources.size() != program.nativeFrames.size() ||
-        program.nativeFrameOk.size() != program.nativeFrames.size()) {
-        return fail("the native sources and the run's frames disagree");
-    }
-    for (size_t k = 0; k < pose.nativeSources.size(); ++k) {
-        pose.nativeSources[k].frame = _ToFrame(program.nativeFrames[k]);
-        pose.nativeSources[k].ok = program.nativeFrameOk[k] != 0;
-    }
-    geometry.deltaBaseMatrix.clear();
-    geometry.deltaBaseMatrix.reserve(program.deltaBaseMatrix.size());
-    for (const GfMatrix4d &m : program.deltaBaseMatrix) {
-        geometry.deltaBaseMatrix.push_back(_ToMatrix(m));
-    }
-    geometry.deltaBaseOk.clear();
-    geometry.deltaBaseOk.reserve(program.deltaBaseOk.size());
-    for (char v : program.deltaBaseOk) {
-        geometry.deltaBaseOk.push_back(v ? uint8_t(1) : uint8_t(0));
+    UsdGeomXformCache cache{UsdTimeCode(time)};
+    file->transformInputs.clear();
+    for (const auto &[path, anchorPath] : RigExecBakeTransformPrims(program)) {
+        const UsdPrim prim = program.stage->GetPrimAtPath(path);
+        const UsdPrim anchor = anchorPath.IsEmpty()
+                                   ? program.assetRoot
+                                   : program.stage->GetPrimAtPath(anchorPath);
+        GfMatrix4d matrix(1.0);
+        bool has = true;
+        if (anchorPath.IsEmpty())
+            has =
+                RigExecTransformRelativeToAsset(&cache, prim, anchor, &matrix);
+        else
+            RigExecTransformRelativeToAnchor(&cache, prim, anchor, &matrix);
+        auto input = std::make_unique<fb::RigExecWireTransformInput>();
+        input->prim = paths->Path(path);
+        if (!anchorPath.IsEmpty())
+            input->anchor = int32_t(paths->Path(anchorPath));
+        input->value = std::make_unique<RigExecWireMatrix4d>(
+            _ToMatrix(has ? matrix : GfMatrix4d(1.0)));
+        input->flags =
+            uint8_t((has ? uint8_t(fb::InputSlotFlags::HasValue) : 0) |
+                    (RigExecTransformMightVary(prim, anchor)
+                         ? uint8_t(fb::InputSlotFlags::Animated)
+                         : 0));
+        file->transformInputs.push_back(std::move(input));
     }
 
     // The constraint arrays the prologue read, with the lines they

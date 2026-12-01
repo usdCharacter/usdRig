@@ -923,9 +923,7 @@ _FileFill::_Pose(fb::RigExecWireDomainPose *pose)
         out.avarDefaultSpace = _Registered(_Family::Ladder, i, 18);
         out.posedDefaultSpace = _Registered(_Family::Ladder, i, 19);
         out.rotationSign = _Registered(_Family::Ladder, i, 20);
-        out.interveningSpace = _Registered(_Family::Ladder, i, 21);
         const auto &ladder = program.ladders[i];
-        out.interveningReset = ladder.interveningReset;
         out.spaceValues.assign(ladder.spaceValues.begin(),
                                ladder.spaceValues.end());
         out.posedSpaceConnected = ladder.posedSpaceConnected;
@@ -1761,14 +1759,6 @@ _FileFill::Run(fb::RigExecWireFile *file, std::string *error)
             (row.computation == SchemaComputationText::computePointFrame ||
              row.computation == SchemaComputationText::computeBasePointFrame))
             row.frameVersion = row.providerSlot;
-        if (row.providerSlot >= 0 &&
-            row.computation != SchemaComputationText::computeRestFrame &&
-            row.computation != SchemaComputationText::computePointFrame &&
-            row.computation != SchemaComputationText::computeBasePointFrame) {
-            row.interveningRead =
-                std::make_unique<fb::RigExecWireInput>(_RegisteredValue(
-                    _Family::Ladder, uint32_t(row.providerSlot), 21));
-        }
     }
 
     for (size_t k = 0; k < provider.routedInputs.size(); ++k) {
