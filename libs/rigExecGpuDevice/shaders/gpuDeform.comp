@@ -1,0 +1,33 @@
+#version 450
+layout(local_size_x_id = 0) in;
+layout(std430, binding = 0) readonly buffer RxOps { int ops[]; };
+layout(std430, binding = 1) readonly buffer RxStaticF { float staticF[]; };
+layout(std430, binding = 2) readonly buffer RxStaticI { int staticI[]; };
+layout(std430, binding = 3) readonly buffer RxFrame { float frameF[]; };
+layout(std430, binding = 4) readonly buffer RxBase { float basePoints[]; };
+layout(std430, binding = 5) writeonly buffer RxOut { float outPoints[]; };
+layout(std430, binding = 6) buffer RxStatus { int status[]; };
+layout(push_constant) uniform RxDeformUniforms {
+    int pointCount;
+    int opCount;
+    uint rxInvocations;
+};
+#define RX_PRECISE precise
+#define RX_OP(i) ops[i]
+#define RX_SF(i) staticF[i]
+#define RX_SI(i) staticI[i]
+#define RX_FR(i) frameF[i]
+#define RX_OP_COUNT opCount
+#include "gpuDeformBody.glsl"
+
+void main()
+{
+    int i = int(gl_GlobalInvocationID.x);
+    if (i >= pointCount) return;
+    vec3 p = vec3(basePoints[3 * i], basePoints[3 * i + 1], basePoints[3 * i + 2]);
+    p = rxDeform(i, p);
+    outPoints[3 * i] = p.x;
+    outPoints[3 * i + 1] = p.y;
+    outPoints[3 * i + 2] = p.z;
+    if (rxFailed) status[0] = 1;
+}

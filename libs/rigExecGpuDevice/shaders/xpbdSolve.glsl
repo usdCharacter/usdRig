@@ -1,43 +1,4 @@
-#include "rigExecGpu/clothShader.h"
-
-namespace rigExec {
-
-// Each function restates the CPU pass of the same name in
-// rigExecMath/clothKernel.h, with the same expressions in the same order;
-// the results differ from the CPU only by float rounding (GLSL may fuse a
-// multiply-add or round a division differently).
-//
-// One dispatch runs one pass over the whole cloth, so a solve spreads over
-// every compute unit; the executor issues the passes in the CPU solve's
-// order with a storage barrier between them:
-//   Init      x and v from the first two ticks, then Predict (tick 1, sub 1)
-//   Color     one constraint color of one iteration
-//   Collider  the collider at this substep: each vertex where it stood a
-//             substep before, and each triangle's corners now and its unit
-//             normal, one 64-byte record a contact test reads at once
-//   Particle  tether, goal and collision; after the last iteration also
-//             Velocity, then Predict for the next substep (or the output)
-// A color's first iteration starts its multipliers at zero, as the CPU's
-// per-substep reset does. A tether reads its kinematic anchor where Predict
-// placed it, recomputed, since the anchor's own thread may already have
-// moved it on to the next substep.
-//
-// Buffers (the executor fills them, rigExecGpu/gpuDeformExecutor.cpp):
-//   meshI   constraint ends (2C), color starts (K+1), tether anchors (N),
-//           collider triangles (3T), constraint kinds (C)
-//   meshF   constraint rest lengths (C), inverse masses (N), pins (N),
-//           tether rest lengths (N)
-//   tickP   per tick: entering points (3N), then collider points (3M)
-//   params  per tick: the ten RigExecClothParameters floats
-//   grid    per tick from the second: bucket starts, then bucket triangles
-//   head    per tick: bucket-start offset, triangle offset, mask, cell bits
-//   state   x (3N), previous (3N), velocity (3N), lambda (C), collider
-//           vertices a substep before (3M), triangle records (16T: three
-//           corners, the normal, and whether it has one)
-const char *
-RigExecGpuClothKernelSource()
-{
-    return R"GLSL(#version 450
+#version 450
 layout(local_size_x = 64) in;
 layout(std430, binding = 0) readonly buffer RxMeshI { int meshI[]; };
 layout(std430, binding = 1) readonly buffer RxMeshF { float meshF[]; };
@@ -48,30 +9,32 @@ layout(std430, binding = 5) readonly buffer RxHead { uint head[]; };
 layout(std430, binding = 6) buffer RxState { float state[]; };
 layout(std430, binding = 7) writeonly buffer RxOut { float outPoints[]; };
 
-uniform int N;
-uniform int M;
-uniform int C;
-uniform int T;
-uniform int tickCount;
-uniform int substeps;
-uniform float frameSeconds;
-uniform float tetherSlack;
-uniform int oEnds;
-uniform int oColor;
-uniform int oAnchor;
-uniform int oTris;
-uniform int oKind;
-uniform int oRest;
-uniform int oInv;
-uniform int oPin;
-uniform int oTether;
-// The pass and where in the solve it stands.
-uniform int pass;
-uniform int tick;
-uniform int sub;
-uniform int color;
-uniform int firstIteration;
-uniform int lastIteration;
+layout(push_constant) uniform RxXpbdUniforms {
+    int N;
+    int M;
+    int C;
+    int T;
+    int tickCount;
+    int substeps;
+    float frameSeconds;
+    float tetherSlack;
+    int oEnds;
+    int oColor;
+    int oAnchor;
+    int oTris;
+    int oKind;
+    int oRest;
+    int oInv;
+    int oPin;
+    int oTether;
+    int pass;
+    int tick;
+    int sub;
+    int color;
+    int firstIteration;
+    int lastIteration;
+    uint rxInvocations;
+};
 
 const int kInit = 0, kColor = 1, kParticle = 2, kCollider = 3;
 
@@ -101,7 +64,6 @@ struct Step {
     vec3 gravity;
 };
 
-// RigExecClothStepFor.
 Step stepFor(int k, int s0) {
     int b = 10 * k;
     Step s;
@@ -120,7 +82,6 @@ Step stepFor(int k, int s0) {
     return s;
 }
 
-// RigExecClothPredict.
 void predict(Step s, int k, int i) {
     vec3 p = xAt(i);
     prevSet(i, p);
@@ -135,7 +96,6 @@ void predict(Step s, int k, int i) {
     xSet(i, p);
 }
 
-// RigExecClothProjectConstraint.
 void project(Step s, int c) {
     int a = meshI[oEnds + 2 * c];
     int b = meshI[oEnds + 2 * c + 1];
@@ -160,7 +120,6 @@ void project(Step s, int c) {
     xSet(b, pb - d * kb);
 }
 
-// cloth_detail::ClosestBarycentric (Ericson 5.1.5).
 vec3 closestBarycentric(vec3 p, vec3 a, vec3 b, vec3 c) {
     vec3 ab = b - a, ac = c - a, ap = p - a;
     float d1 = dot3(ab, ap), d2 = dot3(ac, ap);
@@ -193,8 +152,6 @@ vec3 closestBarycentric(vec3 p, vec3 a, vec3 b, vec3 c) {
 
 int cellOf(float v, float cell) { return int(floor(v / cell)); }
 
-// One candidate triangle of RigExecClothFindContact: kept when it is the
-// closest violated one so far, a tie going to the lower triangle.
 void testTriangle(Step s, vec3 p, float reach, int tri, inout float bestDistance,
                   inout int bestTri, inout float violation, inout vec3 normal,
                   inout vec3 weights) {
@@ -223,8 +180,6 @@ void testTriangle(Step s, vec3 p, float reach, int tri, inout float bestDistance
     }
 }
 
-// RigExecClothFindContact over tick k's grid: the one bucket of p's own
-// cell, whose triangles are each listed once.
 bool findContact(Step s, int k, vec3 p, out int bestTri, out float violation,
                  out vec3 normal, out vec3 weights) {
     bestTri = -1;
@@ -245,13 +200,11 @@ bool findContact(Step s, int k, vec3 p, out int bestTri, out float violation,
     return bestTri >= 0;
 }
 
-// RigExecClothParticlePass.
 void particlePass(Step s, int k, int i, bool first) {
     if (meshF[oInv + i] == 0.0) return;
     vec3 p = xAt(i);
     int anchor = meshI[oAnchor + i];
     if (anchor >= 0) {
-        // The anchor is kinematic: where Predict put it this substep.
         vec3 d = p - lerp3(entering(k - 1, anchor), entering(k, anchor), s.t);
         float len = len3(d);
         float limit = meshF[oTether + i] * (1.0 + tetherSlack);
@@ -296,7 +249,6 @@ void particlePass(Step s, int k, int i, bool first) {
     xSet(i, p);
 }
 
-// RigExecClothVelocity.
 void velocity(Step s, int i) {
     if (meshF[oInv + i] == 0.0) return;
     vec3 d = xAt(i) - prevAt(i);
@@ -318,8 +270,6 @@ void main() {
             state[c] = a0.x; state[c + 1] = a0.y; state[c + 2] = a0.z;
         }
         if (g < T) {
-            // The vertices again, by the same expression, so this needs no
-            // pass before it.
             int i0 = meshI[oTris + 3 * g], i1 = meshI[oTris + 3 * g + 1], i2 = meshI[oTris + 3 * g + 2];
             vec3 v0 = lerp3(colliderAt(tick - 1, i0), colliderAt(tick, i0), s.t);
             vec3 v1 = lerp3(colliderAt(tick - 1, i1), colliderAt(tick, i1), s.t);
@@ -347,7 +297,6 @@ void main() {
         predict(stepFor(1, 1), 1, g);
         return;
     }
-    // kParticle
     Step s = stepFor(tick, sub);
     particlePass(s, tick, g, firstIteration != 0);
     if (lastIteration == 0) return;
@@ -363,7 +312,3 @@ void main() {
         outPoints[3 * g + 2] = p.z;
     }
 }
-)GLSL";
-}
-
-}  // namespace rigExec
