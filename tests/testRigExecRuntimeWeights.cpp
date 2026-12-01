@@ -2237,10 +2237,10 @@ _TestVolumePlacementSkip()
         RrMat4d placement(1.0);
         if (!RrLookUpPoseVersion(&program, lookup, frameType, &frame, &error))
             return false;
-        RigExecVolumePlacement(frame.points,
-                               (frame.flags & RrPointFrameValid) != 0,
-                               (frame.flags & RrPointFrameDegenerate) != 0,
-                               RrDualQuatPointsToMatrix, &placement);
+        RigExecVolumePlacement(
+            frame.points, (frame.flags & RrPointFrameValid) != 0,
+            (frame.flags & RrPointFrameDegenerate) != 0,
+            RrDualQuatPointsToMatrix<RigExecReal>, &placement);
         const eval::OpHostOutput output{
             0, 1, uint8_t(eval::OpOutputTarget::VolumePlacement), slot};
         return RrStoreVolumePlacement(&program, output, &placement, &error);
