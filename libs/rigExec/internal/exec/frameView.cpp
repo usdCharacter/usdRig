@@ -218,7 +218,7 @@ RigExecViewAccess::Outputs(const RigExecRun &run,
         const uint32_t output = outputs ? outputs[i].index : uint32_t(i);
         const RigExecProgramSlot &place = p.slots[p.outputSlots[output]];
         RigExecPublishedPool &pool = run.published->pools[place.arenaIndex];
-        RigExecPublishedArena &arena = *pool.arenas[pool.current];
+        RigExecPublishedArena &arena = pool.Current();
         arena.pins.fetch_add(1, std::memory_order_relaxed);
         RigExecFrameEntry &entry = block.entries[i];
         entry.pins = &arena.pins;

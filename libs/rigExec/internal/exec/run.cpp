@@ -88,6 +88,9 @@ ForEachSet(std::vector<uint8_t> &flags, const Visit &visit)
 
 RigExecPublishedSet::~RigExecPublishedSet()
 {
+    for (const RigExecPublishedPool &pool : pools)
+        if (pool.borrowed)
+            pool.borrowed->pins.fetch_sub(1, std::memory_order_release);
     for (const RigExecPublishedPool &pool : pools) {
         const RigExecTypeDesc &t = TypeOf(pool.type);
         if (!t.destroy)
@@ -182,10 +185,8 @@ RigExecRun::Value(uint32_t slot) const
         if (hostInputs[place.arenaIndex])
             return hostInputs[place.arenaIndex];
         return channel->Front() + place.offset;
-    case RigExecArenaKind::Published: {
-        const RigExecPublishedPool &pool = published->pools[place.arenaIndex];
-        return pool.arenas[pool.current]->storage.Data();
-    }
+    case RigExecArenaKind::Published:
+        return published->pools[place.arenaIndex].Current().storage.Data();
     case RigExecArenaKind::Work:
     case RigExecArenaKind::Constant:
         break;
@@ -222,10 +223,8 @@ void *
 RigExecRun::_Written(uint32_t slot) const
 {
     const RigExecProgramSlot &place = program->slots[slot];
-    if (place.arena == RigExecArenaKind::Published) {
-        const RigExecPublishedPool &pool = published->pools[place.arenaIndex];
-        return pool.arenas[pool.current]->storage.Data();
-    }
+    if (place.arena == RigExecArenaKind::Published)
+        return published->pools[place.arenaIndex].Current().storage.Data();
     return work.Data() + place.offset;
 }
 
@@ -576,12 +575,14 @@ RigExecRun::_PrepareOutputs()
 void
 RigExecRun::_PreparePool(RigExecPublishedPool &pool, bool carry)
 {
+    RigExecPublishedArena *const lent = pool.borrowed;
     const uint32_t previous = pool.current;
-    if (pool.arenas[previous]->pins.load(std::memory_order_acquire) == 0)
+    if (!lent &&
+        pool.arenas[previous]->pins.load(std::memory_order_acquire) == 0)
         return;
     uint32_t next = kRigExecInvalidIndex;
     for (uint32_t i = 0; i < pool.arenas.size(); ++i) {
-        if (i != pool.current &&
+        if ((lent || i != pool.current) &&
             pool.arenas[i]->pins.load(std::memory_order_acquire) == 0) {
             next = i;
             break;
@@ -596,11 +597,16 @@ RigExecRun::_PreparePool(RigExecPublishedPool &pool, bool carry)
     }
     if (carry) {
         void *to = pool.arenas[next]->storage.Data();
-        const void *from = pool.arenas[previous]->storage.Data();
+        const void *from =
+            lent ? lent->storage.Data() : pool.arenas[previous]->storage.Data();
         if (t.copy)
             t.copy(to, from);
         else
             std::memcpy(to, from, t.size);
+    }
+    if (lent) {
+        pool.borrowed = nullptr;
+        lent->pins.fetch_sub(1, std::memory_order_release);
     }
     pool.current = next;
     _Point(pool.slot, pool.arenas[next]->storage.Data());
@@ -616,7 +622,7 @@ RigExecRun::PublishHostFrame(bool ok, const std::string &why)
         written[i] = 0;
         RigExecPublishedPool &pool = published->pools[i];
         pool.invalid = !ok;
-        if (ok)
+        if (ok && !pool.borrowed)
             pool.arenas[pool.current]->generation = generation;
     });
     failure = ok ? std::string() : why;
@@ -635,7 +641,7 @@ RigExecRun::TrimPublished()
         bool spare = false;
         for (uint32_t i = 0; i < pool.arenas.size();) {
             const bool held =
-                i == pool.current ||
+                (i == pool.current && !pool.borrowed) ||
                 pool.arenas[i]->pins.load(std::memory_order_acquire) != 0;
             if (held || !spare) {
                 spare = spare || !held;
@@ -666,7 +672,7 @@ RigExecRun::_Publish()
 {
     ++generation;
     for (RigExecPublishedPool &pool : published->pools) {
-        if (!_Runs(pool.slot))
+        if (!_Runs(pool.slot) || pool.borrowed)
             continue;
         pool.arenas[pool.current]->generation = generation;
         pool.invalid = false;
@@ -1953,6 +1959,25 @@ RigExecRun::Gather(uint32_t slot, void *value) const
 }
 
 void
+RigExecRun::_OwnWholeReads(uint32_t at)
+{
+    const RigExecProgram &p = *program;
+    const RigExecProgramNode &node = p.nodes[p.batchNodes[at]];
+    const RigExecOpDesc &d = OpOf(node.op);
+    for (uint32_t port = 0; port < d.portCount; ++port) {
+        const uint32_t flags = d.ports[port].flags;
+        const uint32_t slot = p.portSlots[node.firstPort + port];
+        if (slot == kRigExecInvalidIndex || !(flags & kRigExecPortInput) ||
+            !(flags & kRigExecPortNeighbourhood) || p.groupedSlots[slot] ||
+            p.slots[slot].arena != RigExecArenaKind::Published)
+            continue;
+        RigExecPublishedPool &pool = published->pools[p.slots[slot].arenaIndex];
+        if (pool.borrowed)
+            _PreparePool(pool, true);
+    }
+}
+
+void
 RigExecRun::CopyFrom(const RigExecRun &source)
 {
     const RigExecProgram &p = *program;
@@ -2001,18 +2026,31 @@ RigExecRun::CopyFrom(const RigExecRun &source)
             }
         }
     }
+    published->lenders.push_back(source.published);
     for (size_t i = 0; i < published->pools.size(); ++i) {
         const RigExecPublishedPool &from = source.published->pools[i];
         RigExecPublishedPool &pool = published->pools[i];
-        const RigExecTypeDesc &t = TypeOf(pool.type);
-        RigExecPublishedArena &to = *pool.arenas[pool.current];
-        const RigExecPublishedArena &value = *from.arenas[from.current];
-        if (t.copy)
-            t.copy(to.storage.Data(), value.storage.Data());
-        else
-            std::memcpy(to.storage.Data(), value.storage.Data(), t.size);
-        to.generation = value.generation;
+        if (pool.borrowed)
+            pool.borrowed->pins.fetch_sub(1, std::memory_order_release);
+        RigExecPublishedArena &value = from.Current();
+        value.pins.fetch_add(1, std::memory_order_acq_rel);
+        pool.borrowed = &value;
         pool.invalid = from.invalid;
+        _Point(pool.slot, value.storage.Data());
+    }
+    for (uint32_t at = 0; at < p.positionChain.size(); ++at) {
+        if (p.positionChain[at] == kRigExecInvalidIndex)
+            continue;
+        const uint32_t node = p.batchNodes[at];
+        for (uint32_t o = p.nodeOutputStart[node];
+             o < p.nodeOutputStart[node + 1]; ++o) {
+            const RigExecProgramSlot &place = p.slots[p.nodeOutputs[o]];
+            if (place.arena != RigExecArenaKind::Published)
+                continue;
+            RigExecPublishedPool &pool = published->pools[place.arenaIndex];
+            if (pool.borrowed)
+                _PreparePool(pool, true);
+        }
     }
     for (size_t slot = 0; slot < groupStore.size(); ++slot) {
         const std::vector<RigExecAlignedBuffer> &from = source.groupStore[slot];
@@ -2051,6 +2089,7 @@ RigExecRun::CopyFrom(const RigExecRun &source)
                     continue;
                 active[at] = 1;
                 batchActive[p.positionBatch[at]] = 1;
+                _OwnWholeReads(at);
             }
             _PrepareGroups(c);
         }
