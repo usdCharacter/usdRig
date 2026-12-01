@@ -3378,8 +3378,9 @@ _ArraySetsMatch(const char *name, const std::string &leg,
     bool same = true;
     {
         RigExecRigPose pose;
-        if (!RigExecTestArrayReference(stage, rigPath, sets,
-                                       reader->GetBakeTime(), &pose, &error)) {
+        if (!RigExecTestArrayReference(
+                stage, rigPath, sets,
+                RigExecTicksToTimeCode(reader->GetBakeTime()), &pose, &error)) {
             std::printf("FAILED: %s, %s: %s\n", name, leg.c_str(),
                         error.c_str());
             ++failures;

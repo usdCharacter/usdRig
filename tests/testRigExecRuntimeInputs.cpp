@@ -192,7 +192,7 @@ _CheckSets(const std::string &label, const UsdStageRefPtr &stage, double time,
         CHECK(false);
         return;
     }
-    const double t = player->GetBakeTime();
+    const double t = RigExecTicksToTimeCode(player->GetBakeTime());
 
     std::vector<RigExecTestEdit> edits;
     for (const _Set &set : sets) {
@@ -509,7 +509,7 @@ _CheckArraySets(const std::string &label, const UsdStageRefPtr &stage,
             return;
         }
     }
-    const double t = reader->GetBakeTime();
+    const double t = RigExecTicksToTimeCode(reader->GetBakeTime());
     std::string error;
     if (!RigExecTestApplyArraySets(reader.get(), sets, &error) ||
         !reader->Execute(&error)) {
@@ -595,7 +595,7 @@ _CheckAgainstOverrides(
         CHECK(false);
         return;
     }
-    const double t = reader->GetBakeTime();
+    const double t = RigExecTicksToTimeCode(reader->GetBakeTime());
     const auto compare = [&](const std::string &what) {
         ++overrideRuns;
         const size_t generations = evaluator.GetBakedGenerationCount();
@@ -1042,9 +1042,10 @@ _TestLatticeArray(const UsdStageRefPtr &stage)
             {cage, VtValue(shorter), true}};
         CHECK(played && RigExecTestApplyArraySets(played.get(), sets, &error) &&
               !played->Execute(&error));
-        CHECK(!RigExecTestArrayReference(stage, rigPath, sets,
-                                         played ? played->GetBakeTime() : 0.0,
-                                         &pose, &error));
+        CHECK(!RigExecTestArrayReference(
+            stage, rigPath, sets,
+            played ? RigExecTicksToTimeCode(played->GetBakeTime()) : 0.0, &pose,
+            &error));
     }
     // The authored and the sampled set differ: the rest read takes only
     // the authored one.
@@ -2573,9 +2574,10 @@ _TestHostInputsFeedBothEvaluators(const std::string &examples)
     for (size_t i = 0; i < native.GetHostInputCount(); ++i) {
         CHECK(!native.GetHostInputInfo(i).fed);
     }
-    double held = 0.0;
+    RigExecTicks held = 0;
     CHECK(!native.GetHostInputsTime(&held));
-    CHECK(reader->GetHostInputsTime(&held) && held == 1.0);
+    CHECK(reader->GetHostInputsTime(&held) &&
+          held == RigExecTicksOfTimeCodes(1));
 
     const double frame = 2.0;
     double stageValue = 0.0;

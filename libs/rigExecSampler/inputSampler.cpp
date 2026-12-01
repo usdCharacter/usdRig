@@ -2,6 +2,7 @@
 #include "rigExecSampler/inputSampler.h"
 
 #include "rigExec/api/assetTransform.h"
+#include "rigExec/api/usdTicks.h"
 
 #include <string_view>
 #include <vector>
@@ -493,9 +494,9 @@ RigExecInputSampler::Bind(const UsdStagePtr &stage,
         _inputStates[i].bound = true;
         _animated.push_back(std::move(bound));
     }
-    double held = 0.0;
+    RigExecTicks held = 0;
     if (inputs.GetHostInputsTime(&held)) {
-        _last = UsdTimeCode(held);
+        _last = RigExecTimeCodeOf(held);
         _sampled = true;
     }
     return true;

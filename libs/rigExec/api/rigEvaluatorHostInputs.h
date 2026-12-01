@@ -33,7 +33,7 @@ public:
     const RigExecHostInputInfo &GetHostInputInfo(size_t input) const override;
     bool FindHostInput(std::string_view name, size_t *input) const override;
     /// False: the evaluator reads its stage at the time it evaluates.
-    bool GetHostInputsTime(double *time) const override;
+    bool GetHostInputsTime(RigExecTicks *time) const override;
     bool SetHostInput(size_t input, const RigExecHostValue &value,
                       std::string *error) override;
     /// Refused: an upstream input stands for a value, and the stage's own

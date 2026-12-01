@@ -351,8 +351,7 @@ public:
     // recomputes even where no Animated input took a new value. A stage
     // sampler calls it on every change of time.
     void TouchAnimatedInputs();
-    // The time the inputs' defaults were read at.
-    double GetBakeTime() const;
+    RigExecTicks GetBakeTime() const;
     // The text of Token value \p token: a token the file holds, or text
     // SetInputToken interned; empty for an unknown id.
     std::string GetTokenText(uint32_t token) const;
@@ -368,7 +367,7 @@ public:
     size_t GetHostInputCount() const override;
     const RigExecHostInputInfo &GetHostInputInfo(size_t input) const override;
     bool FindHostInput(std::string_view name, size_t *input) const override;
-    bool GetHostInputsTime(double *time) const override;
+    bool GetHostInputsTime(RigExecTicks *time) const override;
     bool SetHostInput(size_t input, const RigExecHostValue &value,
                       std::string *error) override;
     bool ClearHostInput(size_t input, bool blocked,
