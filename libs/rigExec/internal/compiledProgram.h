@@ -22,6 +22,7 @@
 #include "rigExecMath/pointBlocks.h"
 #include "rigExec/api/gfMath.h"
 #include "rigExec/api/gfPropertyMath.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/singleChainIk.h"
 #include "rigExecMath/spaceMatchKernel.h"
 #include "rigExecSchema/schemaNames.h"
@@ -1436,14 +1437,14 @@ struct RigExecBakedConstraintArray {
         raw; ///< source weights/translation/rotation/pole raw samples
     size_t sourceCount = 0;
     bool parentOffsets = false;
-    std::vector<double> weights;
+    std::vector<RigExecReal> weights;
     std::vector<GfVec3d> translationOffsets, rotationOffsets;
     /// At most one line: the dynamic walk's buildSources stops at the
     /// first array whose cardinality is wrong.
     std::vector<std::string> diagnostics;
     bool ok = true;
     /// What the run before read. A source is compared by VALUE.
-    std::vector<double> lastWeights;
+    std::vector<RigExecReal> lastWeights;
     std::vector<GfVec3d> lastTranslationOffsets, lastRotationOffsets;
     std::vector<std::string> lastDiagnostics;
     bool lastOk = true;
@@ -1452,7 +1453,7 @@ struct RigExecBakedConstraintArray {
     /// point in the walk and owns its own diagnostic.
     bool readPole = false;
     size_t poleCount = 0;
-    std::vector<double> poleWeights, lastPoleWeights;
+    std::vector<RigExecReal> poleWeights, lastPoleWeights;
     std::vector<std::string> poleDiagnostics, lastPoleDiagnostics;
     bool poleOk = true, lastPoleOk = true;
 
@@ -2206,7 +2207,7 @@ public:
     /// The tables those digests fold: the avar constants, the bindings that
     /// hold them, the constants an edit has since animated, and the width
     /// of the avar table the prologue fills.
-    const std::vector<double> &GetAvarConstants() const noexcept;
+    const std::vector<RigExecReal> &GetAvarConstants() const noexcept;
     const std::vector<RigExecBakedAvarBinding> &
     GetAvarBindings() const noexcept;
     const std::vector<RigExecBakedAvarBinding> &

@@ -14,6 +14,7 @@
 #include "rigExec/internal/solverKernels.h"
 #include "rigExec/internal/weightPackets.h"
 #include "rigExec/internal/bodyPurity.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/singleChainIk.h"
 #include "rigExec/api/gfSolvers.h"
 
@@ -137,7 +138,7 @@ _SolvePositionConstraint(const _ConstraintSolveContext &c)
     params.offset = _ResolvedRead(*c.resolved, c.prim, _kTranslationOffset,
                                   GfVec3d(0), c.time);
     params.affect = c.affect;
-    params.weight = c.weight;
+    params.weight = rigExec::RigExecToReal(c.weight);
     return RigExecApplyPositionConstraint(c.inputFrame, *c.sources, params);
 }
 
@@ -149,7 +150,7 @@ _SolveRotationConstraint(const _ConstraintSolveContext &c)
                                          GfVec3d(0), c.time);
     params.affect = c.affect;
     params.rotationOrder = c.order;
-    params.weight = c.weight;
+    params.weight = RigExecToReal(c.weight);
     params.carry = c.carry;
     return RigExecApplyRotationConstraint(c.inputFrame, *c.sources, params);
 }
@@ -161,7 +162,7 @@ _SolveScaleConstraint(const _ConstraintSolveContext &c)
     params.offset =
         _ResolvedRead(*c.resolved, c.prim, _kScaleOffset, GfVec3d(0), c.time);
     params.affect = c.affect;
-    params.weight = c.weight;
+    params.weight = RigExecToReal(c.weight);
     params.blendShear = c.blendShear;
     return RigExecApplyScaleConstraint(c.inputFrame, *c.sources, params);
 }
@@ -188,7 +189,7 @@ _SolveParentConstraint(const _ConstraintSolveContext &c)
             c.time, false);
     }
     params.rotationOrder = c.order;
-    params.weight = c.weight;
+    params.weight = RigExecToReal(c.weight);
     params.carry = c.carry;
     params.blendShear = c.blendShear;
     return RigExecApplyParentConstraint(c.inputFrame, *c.sources, params);

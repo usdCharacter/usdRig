@@ -26,6 +26,7 @@
 
 #include "rigExec/api/gfMath.h"
 #include "rigExecSchema/schemaTokens.h"
+#include "rigExecMath/realConvert.h"
 
 #include "pxr/base/gf/math.h"
 #include "pxr/base/tf/getenv.h"
@@ -1235,7 +1236,7 @@ RigExecBakedProgram::_BuildInputTable(_BuildAttempt &build)
             const size_t slot = size_t(i) * 11 + size_t(c);
             _AvarResolution &out = resolved[slot];
             _RenumberOverride(&out.input, first);
-            B.avarConstants[slot] = out.input.constant;
+            B.avarConstants[slot] = RigExecToReal(out.input.constant);
             if (out.input.varying) {
                 B.avarBindings.push_back({slot, std::move(out.input)});
             } else if (out.input.overrideIndex >= 0) {

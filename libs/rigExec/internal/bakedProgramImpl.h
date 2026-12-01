@@ -47,6 +47,7 @@
 #include "rigExec/api/gfMath.h"
 #include "rigExec/api/gfPropertyMath.h"
 #include "rigExecMath/rbf.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/singleChainIk.h"
 #include "rigExecMath/switchMathKernel.h"
 #include "rigExec/api/gfSolvers.h"
@@ -1404,8 +1405,8 @@ struct RigExecBakedProgramImpl {
     std::vector<float> poseWeights;
     std::map<SdfPath, int> poseWeightIndex;
 
-    std::vector<double> avarConstants;     // providers * 11
-    std::vector<AvarBinding> avarBindings; // the varying ones only
+    std::vector<RigExecReal> avarConstants; // providers * 11
+    std::vector<AvarBinding> avarBindings;  // the varying ones only
     /// The rest, kept only so a drag can reach one. Walked per frame while an
     /// interactive override stands and never otherwise.
     std::vector<AvarBinding> avarConstantBindings;
@@ -1432,7 +1433,7 @@ struct RigExecBakedProgramImpl {
     size_t boundInputs = 0;
     size_t varyingInputs = 0;
 
-    std::vector<double> avars;
+    std::vector<RigExecReal> avars;
     std::vector<GfMatrix4d> posedM;
     /// The pose frames, in SSA form.
     ///
@@ -1707,7 +1708,7 @@ struct RigExecBakedProgramImpl {
     /// superset of the closed steps and so the same answer.
     RigExecBakedClusterSet closed;
     /// The avar table as the last run left it, for the per-provider compare.
-    std::vector<double> lastAvars;
+    std::vector<RigExecReal> lastAvars;
     /// The override flags as the last run left them, so that the run AFTER a
     /// drag is released re-runs what the drag was holding.
     std::vector<char> lastOverridden;
@@ -4437,7 +4438,7 @@ struct RigExecBakedRunShadow {
     std::vector<std::shared_ptr<eval::OpPortValue>> opLookedUp;
     std::vector<std::string> chainContentKeys, packetContentKeys;
     RigExecOpExecution opExecution;
-    std::vector<double> avars;
+    std::vector<RigExecReal> avars;
     std::vector<float> poseWeights;
     std::vector<RigExecWeightPacket> weightPackets;
     std::vector<GfMatrix4d> posedM, finalMatrix, baseMatrix;

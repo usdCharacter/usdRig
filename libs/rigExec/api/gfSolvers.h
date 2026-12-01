@@ -3,6 +3,8 @@
 
 #include "rigExec/api/gfMath.h"
 #include "rigExec/api/gfDualQuat.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/simdKernels.h"
 #include "rigExecMath/solverTypes.h"
 #include "rigExecMath/solvers.h"
@@ -227,21 +229,24 @@ RigExecApplyFkJointGroups(const std::vector<RigExecFkChainElement> &elements,
     if (startPose)
         pose = RigExecToRr(*startPose);
     std::vector<RrPointFrame> grouped = RigExecToRr(*frames);
-    RigExecApplyFkJointGroups(RigExecToRr(elements), base, parents, groups,
-                              members, selectors, startRest ? &rest : nullptr,
-                              startPose ? &pose : nullptr, slots, active,
-                              &grouped);
+    std::vector<RigExecReal> selectorScratch;
+    RigExecApplyFkJointGroups(
+        RigExecToRr(elements), base, parents, groups, members,
+        RigExecVectorAs(selectors, &selectorScratch),
+        startRest ? &rest : nullptr, startPose ? &pose : nullptr, slots, active,
+        &grouped);
     *frames = RigExecToGf(grouped);
 }
 
 inline void
 RigExecTwoBoneIkLengths(const std::array<std::array<GfVec3d, 4>, 3> &restPoints,
                         const GfMatrix4d &space, double upperOffset,
-                        double lowerOffset, double *upperLength,
-                        double *lowerLength)
+                        double lowerOffset, RigExecReal *upperLength,
+                        RigExecReal *lowerLength)
 {
-    RigExecTwoBoneIkLengths(RigExecToRr(restPoints), RigExecToRr(space),
-                            upperOffset, lowerOffset, upperLength, lowerLength);
+    RigExecTwoBoneIkLengths(
+        RigExecToRr(restPoints), RigExecToRr(space), RigExecToReal(upperOffset),
+        RigExecToReal(lowerOffset), upperLength, lowerLength);
 }
 
 inline double
@@ -261,9 +266,11 @@ RigExecSetTwoBoneLimbParams(
     RigExecTwoBoneIkParams *params)
 {
     RrTwoBoneIkParams rr = RigExecToRr(*params);
-    RigExecSetTwoBoneLimbParams(RigExecToRr(restPoints), RigExecToRr(space),
-                                stretch, pin, upperScale, lowerScale,
-                                softDistance, twistDegrees, &rr);
+    RigExecSetTwoBoneLimbParams(
+        RigExecToRr(restPoints), RigExecToRr(space), RigExecToReal(stretch),
+        RigExecToReal(pin), RigExecToReal(upperScale),
+        RigExecToReal(lowerScale), RigExecToReal(softDistance),
+        RigExecToReal(twistDegrees), &rr);
     *params = RigExecToGf(rr);
 }
 
@@ -293,8 +300,9 @@ RigExecBlendFrames(
     if (outRestPoints)
         outRest = RigExecToRr(*outRestPoints);
     return RigExecToGf(RigExecBlendFrames(
-        RigExecToRr(a), RigExecToRr(b), RigExecToRr(restPoints), weight,
-        rotationBlend, scaleBlend, outRestPoints ? &outRest : nullptr));
+        RigExecToRr(a), RigExecToRr(b), RigExecToRr(restPoints),
+        RigExecToReal(weight), rotationBlend, scaleBlend,
+        outRestPoints ? &outRest : nullptr));
 }
 
 inline std::vector<RigExecPointFrame>
@@ -305,9 +313,11 @@ RigExecDistributeTwist(const RigExecPointFrame &start,
                        const std::vector<double> &weights,
                        double twistTurns = 0.0)
 {
+    std::vector<RigExecReal> scratch;
     return RigExecToGf(RigExecDistributeTwist(
         RigExecToRr(start), RigExecToRr(end), RigExecToRr(startRest),
-        RigExecToRr(endRest), weights, twistTurns));
+        RigExecToRr(endRest), RigExecVectorAs(weights, &scratch),
+        RigExecToReal(twistTurns)));
 }
 
 inline GfVec3d
@@ -315,7 +325,7 @@ RigExecApplyWeightedMatrix(const GfVec3d &point, const GfMatrix4d &transform,
                            double weight)
 {
     return RigExecToGf(RigExecApplyWeightedMatrix(
-        RigExecToRr(point), RigExecToRr(transform), weight));
+        RigExecToRr(point), RigExecToRr(transform), RigExecToReal(weight)));
 }
 
 inline GfVec3d
@@ -434,9 +444,9 @@ RigExecApplyAimConstraint(const RigExecPointFrame &input,
                           const GfVec3d &targetOrigin, double weight,
                           int aimLandmarkIndex)
 {
-    return RigExecToGf(RigExecApplyAimConstraint(RigExecToRr(input),
-                                                 RigExecToRr(targetOrigin),
-                                                 weight, aimLandmarkIndex));
+    return RigExecToGf(
+        RigExecApplyAimConstraint(RigExecToRr(input), RigExecToRr(targetOrigin),
+                                  RigExecToReal(weight), aimLandmarkIndex));
 }
 
 inline void

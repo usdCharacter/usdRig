@@ -4,6 +4,8 @@
 #include "rigExec/api/gfMath.h"
 #include "rigExecMath/dualQuat.h"
 #include "rigExecMath/dualQuatKernel.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/switchMathKernel.h"
 
 #include "pxr/pxr.h"
@@ -176,7 +178,7 @@ inline bool
 RigExecDualQuatIsUnit(const RigExecDualQuat &dq,
                       double tolerance = RigExecDualQuatEpsilon)
 {
-    return RigExecDualQuatIsUnit(RigExecToRr(dq), tolerance);
+    return RigExecDualQuatIsUnit(RigExecToRr(dq), RigExecToReal(tolerance));
 }
 
 inline bool
@@ -195,8 +197,11 @@ RigExecBlendDualQuats(const RigExecDualQuat *dqs, const double *weights,
     const std::vector<RrDualQuat> rr =
         RigExecToRrList<RrDualQuat>(dqs, dqs ? count : 0);
     RrDualQuat blended = RigExecToRr(*result);
-    const bool ok = RigExecBlendDualQuats(dqs ? rr.data() : nullptr, weights,
-                                          count, &blended);
+    std::vector<RigExecReal> scratch;
+    const bool ok = RigExecBlendDualQuats(
+        dqs ? rr.data() : nullptr,
+        weights ? RigExecElementsAs(weights, count, &scratch) : nullptr, count,
+        &blended);
     *result = RigExecToGf(blended);
     return ok;
 }
@@ -250,8 +255,11 @@ RigExecBlendScaledDualQuats(const RigExecScaledDualQuat *sdqs,
     const std::vector<RrScaledDualQuat> rr =
         RigExecToRrList<RrScaledDualQuat>(sdqs, sdqs ? count : 0);
     RrScaledDualQuat blended = RigExecToRr(*result);
-    const bool ok = RigExecBlendScaledDualQuats(sdqs ? rr.data() : nullptr,
-                                                weights, count, &blended);
+    std::vector<RigExecReal> scratch;
+    const bool ok = RigExecBlendScaledDualQuats(
+        sdqs ? rr.data() : nullptr,
+        weights ? RigExecElementsAs(weights, count, &scratch) : nullptr, count,
+        &blended);
     *result = RigExecToGf(blended);
     return ok;
 }
@@ -265,9 +273,11 @@ RigExecBlendScaledDualQuats(const RigExecScaledDualQuat *palette,
     const std::vector<RrScaledDualQuat> rr =
         RigExecToRrList<RrScaledDualQuat>(palette, palette ? paletteSize : 0);
     RrScaledDualQuat blended = RigExecToRr(*result);
-    const bool ok =
-        RigExecBlendScaledDualQuats(palette ? rr.data() : nullptr, paletteSize,
-                                    indices, weights, count, &blended);
+    std::vector<RigExecReal> scratch;
+    const bool ok = RigExecBlendScaledDualQuats(
+        palette ? rr.data() : nullptr, paletteSize, indices,
+        weights ? RigExecElementsAs(weights, count, &scratch) : nullptr, count,
+        &blended);
     *result = RigExecToGf(blended);
     return ok;
 }

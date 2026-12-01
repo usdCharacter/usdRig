@@ -38,14 +38,14 @@ RigExecBakedMatchChannelsOf(const RigExecBakedProgramImpl &B, int slot,
 {
     RigExecIkFkMatchChannels &channels = *out;
     channels = RigExecIkFkMatchChannels();
-    const double *a = &B.avars[size_t(slot) * 11];
+    const RigExecReal *a = &B.avars[size_t(slot) * 11];
     const bool noScale = B.noScaleAvars[size_t(slot)] != 0;
     const unsigned sign = size_t(slot) < B.rotationSign.size()
                               ? B.rotationSign[size_t(slot)]
                               : 0u;
     for (int k = 0; k < 3; ++k) {
         channels.t[k] = a[k];
-        channels.s[k] = noScale ? 1.0 : a[3 + k];
+        channels.s[k] = noScale ? RigExecReal(1.0) : a[3 + k];
         channels.r[k] = a[6 + k];
         channels.sign[k] = RigExecRotationSignFromMask(sign, k);
     }

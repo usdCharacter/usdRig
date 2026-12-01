@@ -3,6 +3,7 @@
 #include "rigExecEvalCore/constraintLookups.h"
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecMath/avarScale.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecOps/constraint/autoClavicleOps.h"
 #include "rigExecOps/pose/poseOps.h"
 #include "rigExecSchema/schemaNames.h"
@@ -1424,7 +1425,7 @@ RigExecBakedStoreCompose(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
     size_t element = 0;
     for (size_t c = 0; c < kRigExecSlotAvars; ++c)
         if ((channels >> c) & 1u)
-            B.avars[first + c] = values[element++];
+            B.avars[first + c] = RigExecToReal(values[element++]);
     return true;
 }
 

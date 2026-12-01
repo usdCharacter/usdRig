@@ -7,6 +7,7 @@
 #include "rigExec/internal/generation.h"
 #include "rigExec/internal/frameCacheSparsity.h"
 #include "rigExec/internal/weightPackets.h"
+#include "rigExecMath/realConvert.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -826,7 +827,7 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
                 edits ? edits->avars[i].value : origin.avars[binding.slot];
             if (modeChanged ||
                 std::memcmp(&value, &worker.avarPatchValues[i], sizeof(value)))
-                B.avars[binding.slot] = value;
+                B.avars[binding.slot] = RigExecToReal(value);
             worker.avarPatchValues[i] = value;
         }
         B.avarConstants = edits ? edits->constants : origin.avarConstants;

@@ -30,6 +30,8 @@
 #include "rigExec/api/types.h"
 
 #include "rigExecMath/geometryKernels.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExec/api/gfMath.h"
 #include "rigExec/api/gfSolvers.h"
 #include "rigExec/api/gfSplineIk.h"
@@ -488,7 +490,8 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
             readFact(
                 solverPath.AppendProperty(_tokens->rigExecScaleCalibration),
                 UsdTimeCode::Default(), &s.ikParams.limb.scaleCalibration);
-            s.ikParams.preferredBendRadians = s.bend.constant;
+            s.ikParams.preferredBendRadians =
+                rigExec::RigExecToReal(s.bend.constant);
             s.ikParams.stretch = s.stretch.constant;
             s.ikParams.softness = s.softness.constant;
             RigExecTwoBoneIkLengths(
@@ -613,11 +616,16 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
             s.splineParamsVary = s.preserveVolume.varying ||
                                  s.midFollowWeight.varying || s.roll.varying ||
                                  s.twist.varying || s.minLengthRatio.varying;
-            s.splineParams.preserveVolume = s.preserveVolume.constant;
-            s.splineParams.midFollowWeight = s.midFollowWeight.constant;
-            s.splineParams.roll = GfDegreesToRadians(s.roll.constant);
-            s.splineParams.twist = GfDegreesToRadians(s.twist.constant);
-            s.splineParams.minLengthRatio = s.minLengthRatio.constant;
+            s.splineParams.preserveVolume =
+                rigExec::RigExecToReal(s.preserveVolume.constant);
+            s.splineParams.midFollowWeight =
+                rigExec::RigExecToReal(s.midFollowWeight.constant);
+            s.splineParams.roll =
+                rigExec::RigExecToReal(GfDegreesToRadians(s.roll.constant));
+            s.splineParams.twist =
+                rigExec::RigExecToReal(GfDegreesToRadians(s.twist.constant));
+            s.splineParams.minLengthRatio =
+                rigExec::RigExecToReal(s.minLengthRatio.constant);
             const TfToken tangent =
                 readToken(prim, _tokens->rigExecRootTangent, TfToken());
             if (tangent == SchemaValueText::aim) {
@@ -4115,9 +4123,9 @@ RigExecBakedComposeRests(RigExecBakedProgramImpl *program)
             B.restRoundTrip[slot] = unavailable;
             continue;
         }
-        double restAvars[6];
+        RigExecReal restAvars[6];
         for (size_t k = 0; k < 6; ++k)
-            restAvars[k] = inputs.restAvar(slot, k);
+            restAvars[k] = RigExecToReal(inputs.restAvar(slot, k));
         const int parent = inputs.parent(slot);
         GfMatrix4d parentRest = identity;
         if (parent >= 0)
@@ -4164,7 +4172,8 @@ RigExecBakedComposeLadders(RigExecBakedProgramImpl *program)
         in.parentSpaceLeaf = inputs.ladderParentSpaceLeaf(slot);
         in.rotationSign = inputs.ladderRotationSign(slot);
         for (size_t k = 0; k < 6; ++k)
-            in.defaultAvars[k] = inputs.defaultAvar(slot, k);
+            in.defaultAvars[k] =
+                rigExec::RigExecToReal(inputs.defaultAvar(slot, k));
         in.ownRest = B.restRoundTrip[slot];
         const int parent = inputs.parent(slot);
         if (parent >= 0) {

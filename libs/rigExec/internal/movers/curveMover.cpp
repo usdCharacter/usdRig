@@ -10,6 +10,8 @@
 
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/geometryKernels.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <cmath>
@@ -411,12 +413,15 @@ _OracleCurveMover(const rigExec::RigExecMoverOracleContext &ctx)
                 }
             }
         }
+        std::vector<rigExec::RigExecReal> knotScratch;
+        const std::vector<rigExec::RigExecReal> &realKnots =
+            rigExec::RigExecVectorAs(knotVec, &knotScratch);
         if (!rigExec::RigExecApplyWire(
                 &scratch,
-                rigExec::RigExecNurbsCurve{&rest, curveOrder, &knotVec},
-                rigExec::RigExecNurbsCurve{&posed, curveOrder, &knotVec},
-                rigExec::RigExecAsRr(bindAll.data()), bindAll.size(), dropoff,
-                0, scratch.size())) {
+                rigExec::RigExecNurbsCurve{&rest, curveOrder, &realKnots},
+                rigExec::RigExecNurbsCurve{&posed, curveOrder, &realKnots},
+                rigExec::RigExecAsRr(bindAll.data()), bindAll.size(),
+                rigExec::RigExecToReal(dropoff), 0, scratch.size())) {
             diagnostics->push_back(
                 "MoverFailed " + moverPath.GetString() +
                 ": wire driver curve or bind coordinates do not "

@@ -9,6 +9,7 @@
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecStdTypes/stdTypes.h"
 #include "rigExec/api/gfMath.h"
+#include "rigExecMath/realConvert.h"
 
 #include "pxr/base/gf/math.h"
 
@@ -800,8 +801,9 @@ RigExecBakedLookUpSolver(const RigExecBakedProgramImpl &B,
                 RigExecBone2dSetChannel(
                     &ch, c,
                     RigExecBone2dChannelIsBool(c)
-                        ? (RigExecBakedLeafRead(B, f[at]) ? 1.0 : 0.0)
-                        : RigExecBakedLeafRead(B, d[at]));
+                        ? (RigExecBakedLeafRead(B, f[at]) ? RigExecReal(1.0)
+                                                          : RigExecReal(0.0))
+                        : RigExecToReal(RigExecBakedLeafRead(B, d[at])));
             }
             double *x = out.Data() + k * kRigExecBone2dChannelCount;
             const double values[] = {ch.tx,

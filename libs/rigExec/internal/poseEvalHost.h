@@ -9,6 +9,8 @@
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecEvalCore/pose.h"
 #include "rigExecMath/rangeRunner.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecScene/poseProgram.h"
 
 #include <algorithm>
@@ -37,9 +39,9 @@ PrepareConstraintArrays(RigExecBakedProgramImpl::ConstraintArrays *arrays)
                                : SchemaAttrText::inputsPoleVectorWeights;
         auto &diagnostics = channel == 0 ? a.diagnostics : a.poleDiagnostics;
         auto &values = channel == 0 ? a.weights : a.poleWeights;
-        return eval::NormalizeConstraintArray<double>(
+        return eval::NormalizeConstraintArray<RigExecReal>(
             channel, count, raw ? raw->size() : 0, raw != nullptr,
-            [&](size_t k) { return double((*raw)[k]); },
+            [&](size_t k) { return RigExecReal((*raw)[k]); },
             [&](size_t size, size_t expected) {
                 diagnostics.push_back(a.pathText + " " + name + " has " +
                                       std::to_string(size) + " entries for " +
@@ -409,13 +411,16 @@ public:
             const auto &scalar = c.matchScalars[k];
             facts->scalars[k] =
                 scalar.isFloat
-                    ? double(RigExecBakedLeafRead(*_program, scalar.narrow))
-                    : RigExecBakedLeafRead(*_program, scalar.wide);
+                    ? RigExecReal(
+                          RigExecBakedLeafRead(*_program, scalar.narrow))
+                    : RigExecToReal(
+                          RigExecBakedLeafRead(*_program, scalar.wide));
         }
-        facts->ikValue = c.matchIkValue;
-        facts->scaleCalibration = c.matchScaleCalibration;
-        facts->upperOffset = c.matchUpperOffset;
-        facts->lowerOffset = c.matchLowerOffset;
+        facts->ikValue = rigExec::RigExecToReal(c.matchIkValue);
+        facts->scaleCalibration =
+            rigExec::RigExecToReal(c.matchScaleCalibration);
+        facts->upperOffset = rigExec::RigExecToReal(c.matchUpperOffset);
+        facts->lowerOffset = rigExec::RigExecToReal(c.matchLowerOffset);
         facts->stretchLimb = c.matchStretchLimb;
         return true;
     }
@@ -739,15 +744,16 @@ public:
                 _program->weightFields[size_t(c.weightField)];
             facts.fieldOk = field.ok;
             facts.fieldCount = field.values.size();
-            facts.fieldValue =
-                field.values.empty() ? 0.0 : double(field.values[0]);
+            facts.fieldValue = field.values.empty()
+                                   ? RigExecReal(0.0)
+                                   : RigExecReal(field.values[0]);
             facts.fieldError = field.error;
         } else if (facts.hasWeightObject) {
             facts.fieldOk = false;
             facts.fieldCount = 0;
         }
         facts.defaultWeight =
-            double(RigExecBakedLeafRead(*_program, c.defaultWeight));
+            RigExecReal(RigExecBakedLeafRead(*_program, c.defaultWeight));
         facts.ikFkMatch = c.ikFkMatch;
         facts.harmonics = c.harmonics;
         facts.radialBlend = c.radialBlend;
@@ -934,10 +940,12 @@ public:
                 P.weightFields[size_t(c.weightField)];
             facts->fieldOk = field.ok;
             facts->fieldCount = field.values.size();
-            facts->fieldValue =
-                field.values.empty() ? 0.0 : double(field.values[0]);
+            facts->fieldValue = field.values.empty()
+                                    ? RigExecReal(0.0)
+                                    : RigExecReal(field.values[0]);
         }
-        facts->defaultWeight = double(RigExecBakedLeafRead(P, c.defaultWeight));
+        facts->defaultWeight = rigExec::RigExecToReal(
+            double(RigExecBakedLeafRead(P, c.defaultWeight)));
         return true;
     }
 
@@ -1302,7 +1310,7 @@ public:
     {
         RigExecConstraintSource &source = _program->commits[object].sources[k];
         source.frame = BakedPoseMath::MakeFrame(points, flags);
-        source.normalizedWeight = weight;
+        source.normalizedWeight = rigExec::RigExecToReal(weight);
         source.translationOffset = translationOffset;
         source.rotationOffsetDegrees = rotationOffsetDegrees;
     }

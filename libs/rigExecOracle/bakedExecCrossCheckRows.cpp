@@ -282,7 +282,7 @@ ComposeInputs(const B &b, int slot)
          VtValue(b.parentSpaceAuthored[s] ? b.parentSpaceM[s]
                  : parent >= 0            ? b.posedM[size_t(parent)]
                                           : GfMatrix4d(1.0)));
-    const double *a = &b.avars[s * 11];
+    const RigExecReal *a = &b.avars[s * 11];
     const char *names[] = {SchemaAttrText::avarsTx,
                            SchemaAttrText::avarsTy,
                            SchemaAttrText::avarsTz,
