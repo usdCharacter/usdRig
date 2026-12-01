@@ -1355,11 +1355,11 @@ RigExecBakedExecCheckRows::Judged(UsdTimeCode time) const
 }
 
 std::string
-RigExecBakedExecCheckRows::GoldenVisit(size_t ordinal, UsdTimeCode time,
+RigExecBakedExecCheckRows::GoldenVisit(size_t ordinal, RigExecTicks time,
                                        const std::vector<char> &judged) const
 {
-    std::string text = "visit \"frame\" " + std::to_string(ordinal) +
-                       " time=" + RigExecGoldenDouble(time.GetValue()) + "\n";
+    std::string text = "visit \"frame\" " + std::to_string(ordinal) + " time=" +
+                       RigExecGoldenDouble(RigExecTicksToTimeCode(time)) + "\n";
     for (size_t row = 0; row < _inputs.size() && row < judged.size(); ++row) {
         if (!judged[row])
             continue;
