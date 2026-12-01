@@ -7,16 +7,23 @@
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecGfGeometry.h"
 
+#include "rigExecMath/dualQuatMath.h"
+
 #include "pxr/base/gf/matrix3d.h"
+#include "pxr/base/gf/matrix3f.h"
 #include "pxr/base/gf/matrix4d.h"
+#include "pxr/base/gf/matrix4f.h"
 #include "pxr/base/gf/quatd.h"
+#include "pxr/base/gf/quatf.h"
 #include "pxr/base/gf/rotation.h"
 #include "pxr/base/gf/vec2d.h"
 #include "pxr/base/gf/vec2f.h"
 #include "pxr/base/gf/vec3d.h"
 #include "pxr/base/gf/vec3f.h"
 #include "pxr/base/gf/vec4d.h"
+#include "pxr/base/gf/vec4f.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -261,6 +268,125 @@ rigExec::RrQuatd
 _ToRr(const GfQuatd &q)
 {
     return rigExec::RrQuatd(q.GetReal(), _ToRr(q.GetImaginary()));
+}
+
+bool
+_SameVec4f(const GfVec4f &a, const rigExec::RrVec4f &b)
+{
+    return _SameBits(a[0], b[0]) && _SameBits(a[1], b[1]) &&
+           _SameBits(a[2], b[2]) && _SameBits(a[3], b[3]);
+}
+
+bool
+_SameMat3f(const GfMatrix3f &a, const rigExec::RrMat3f &b)
+{
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            if (!_SameBits(a[r][c], b[r][c])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool
+_SameMat4f(const GfMatrix4f &a, const rigExec::RrMat4f &b)
+{
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            if (!_SameBits(a[r][c], b[r][c])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool
+_SameQuatf(const GfQuatf &a, const rigExec::RrQuatf &b)
+{
+    return _SameBits(a.GetReal(), b.GetReal()) &&
+           _SameVec3f(a.GetImaginary(), b.GetImaginary());
+}
+
+GfVec4f
+_RandGfVec4f()
+{
+    return GfVec4f(_RandFloat(), _RandFloat(), _RandFloat(), _RandFloat());
+}
+
+rigExec::RrVec4f
+_ToRr(const GfVec4f &v)
+{
+    return rigExec::RrVec4f(v[0], v[1], v[2], v[3]);
+}
+
+GfMatrix3f
+_RandGfMat3f()
+{
+    return GfMatrix3f(_RandFloat(), _RandFloat(), _RandFloat(), _RandFloat(),
+                      _RandFloat(), _RandFloat(), _RandFloat(), _RandFloat(),
+                      _RandFloat());
+}
+
+rigExec::RrMat3f
+_ToRr(const GfMatrix3f &m)
+{
+    return rigExec::RrMat3f(m[0][0], m[0][1], m[0][2], m[1][0], m[1][1],
+                            m[1][2], m[2][0], m[2][1], m[2][2]);
+}
+
+GfMatrix4f
+_RandGfMat4f()
+{
+    return GfMatrix4f(_RandFloat(), _RandFloat(), _RandFloat(), _RandFloat(),
+                      _RandFloat(), _RandFloat(), _RandFloat(), _RandFloat(),
+                      _RandFloat(), _RandFloat(), _RandFloat(), _RandFloat(),
+                      _RandFloat(), _RandFloat(), _RandFloat(), _RandFloat());
+}
+
+rigExec::RrMat4f
+_ToRr(const GfMatrix4f &m)
+{
+    return rigExec::RrMat4f(
+        m[0][0], m[0][1], m[0][2], m[0][3], m[1][0], m[1][1], m[1][2], m[1][3],
+        m[2][0], m[2][1], m[2][2], m[2][3], m[3][0], m[3][1], m[3][2], m[3][3]);
+}
+
+GfQuatf
+_RandGfQuatf()
+{
+    return GfQuatf(_RandFloat(), _RandGfVec3f());
+}
+
+rigExec::RrQuatf
+_ToRr(const GfQuatf &q)
+{
+    return rigExec::RrQuatf(q.GetReal(), _ToRr(q.GetImaginary()));
+}
+
+template <class M>
+M
+_RigLikeAffine(double scaleLo, double scaleHi)
+{
+    using S = typename M::ScalarType;
+    const GfQuatd q = _RandGfQuatd().GetNormalized();
+    GfMatrix4d rotation(1.0);
+    rotation.SetRotate(q);
+    GfMatrix4d scale(1.0);
+    scale.SetScale(GfVec3d(_RandDouble(scaleLo, scaleHi),
+                           _RandDouble(scaleLo, scaleHi),
+                           _RandDouble(scaleLo, scaleHi)));
+    GfMatrix4d m = scale * rotation;
+    m.SetTranslateOnly(_RandGfVec3d());
+    M out;
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            out[r][c] = static_cast<S>(m[r][c]);
+        }
+    }
+    return out;
 }
 
 void
@@ -818,6 +944,520 @@ _TestAffine34()
     CHECK(!RrIsAffine(projective));
 }
 
+void
+_TestVec4f()
+{
+    _context = "vec4f";
+    for (int i = 0; i < 1000; ++i) {
+        const GfVec4f a = _RandGfVec4f();
+        const GfVec4f b = _RandGfVec4f();
+        const double s = _RandDouble(-3.0, 3.0);
+        const rigExec::RrVec4f ra = _ToRr(a);
+        const rigExec::RrVec4f rb = _ToRr(b);
+        CHECK(_SameVec4f(a + b, ra + rb));
+        CHECK(_SameVec4f(a - b, ra - rb));
+        CHECK(_SameVec4f(-a, -ra));
+        CHECK(_SameVec4f(a * s, ra * s));
+        CHECK(_SameVec4f(s * a, s * ra));
+        CHECK(_SameBits(a * b, ra * rb));
+        CHECK(_SameBits(GfDot(a, b), rigExec::RrDot(ra, rb)));
+        CHECK(_SameBits(a.GetLength(), ra.GetLength()));
+        CHECK(_SameVec4f(a.GetNormalized(), ra.GetNormalized()));
+        CHECK((a == b) == (ra == rb));
+        {
+            GfVec4f ma = a;
+            rigExec::RrVec4f mr = ra;
+            CHECK(_SameBits(ma.Normalize(), mr.Normalize()));
+            CHECK(_SameVec4f(ma, mr));
+        }
+        if (s != 0.0) {
+            CHECK(_SameVec4f(a / s, ra / s));
+        }
+    }
+    const GfVec4f z(0);
+    CHECK(_SameVec4f(z.GetNormalized(), _ToRr(z).GetNormalized()));
+}
+
+void
+_TestFreeFloat()
+{
+    _context = "free float";
+    for (int i = 0; i < 2000; ++i) {
+        const float v = _RandFloat(-20.0f, 20.0f);
+        float gs, gc, rs, rc;
+        GfSinCos(v, &gs, &gc);
+        rigExec::RrSinCos(v, &rs, &rc);
+        CHECK(_SameBits(gs, rs));
+        CHECK(_SameBits(gc, rc));
+        const GfVec3f a = _RandGfVec3f();
+        const GfVec3f b = _RandGfVec3f();
+        const double tol = _RandDouble(0.0, 20.0);
+        CHECK(rigExec::RrIsClose(_ToRr(a), _ToRr(b), tol) ==
+              GfIsClose(a, b, tol));
+        CHECK(_SameVec3f(GfVec3f::XAxis(), rigExec::RrVec3f::XAxis()));
+        for (bool normalize : {true, false}) {
+            GfVec3f gx = _RandGfVec3f(), gy = _RandGfVec3f(),
+                    gz = _RandGfVec3f();
+            rigExec::RrVec3f rx = _ToRr(gx), ry = _ToRr(gy), rz = _ToRr(gz);
+            const bool gOk =
+                GfVec3f::OrthogonalizeBasis(&gx, &gy, &gz, normalize);
+            const bool rOk =
+                rigExec::RrOrthogonalizeBasis(&rx, &ry, &rz, normalize);
+            CHECK(gOk == rOk);
+            CHECK(_SameVec3f(gx, rx));
+            CHECK(_SameVec3f(gy, ry));
+            CHECK(_SameVec3f(gz, rz));
+        }
+    }
+}
+
+template <class GM, class RM, class Same>
+void
+_CheckFactor(const GM &a, const RM &ra, Same same)
+{
+    GM gr, gu, gp;
+    RM rr, ru, rp;
+    decltype(a.ExtractTranslation()) gs, gt;
+    decltype(ra.ExtractTranslation()) rs, rt;
+    const bool gOk = a.Factor(&gr, &gs, &gu, &gt, &gp);
+    const bool rOk = ra.Factor(&rr, &rs, &ru, &rt, &rp);
+    CHECK(gOk == rOk);
+    CHECK(same(gr, rr));
+    CHECK(same(gu, ru));
+    CHECK(same(gp, rp));
+    for (int k = 0; k < 3; ++k) {
+        CHECK(_SameBits(gs[k], rs[k]));
+        CHECK(_SameBits(gt[k], rt[k]));
+    }
+    CHECK(same(a.RemoveScaleShear(), ra.RemoveScaleShear()));
+}
+
+void
+_TestFactor()
+{
+    _context = "factor";
+    for (int i = 0; i < 500; ++i) {
+        const GfMatrix4d a = _RandGfMat4d();
+        _CheckFactor(a, _ToRr(a),
+                     [](const GfMatrix4d &g, const rigExec::RrMat4d &r) {
+                         return _SameMat4d(g, r);
+                     });
+        const GfMatrix4f f = _RandGfMat4f();
+        _CheckFactor(f, _ToRr(f),
+                     [](const GfMatrix4f &g, const rigExec::RrMat4f &r) {
+                         return _SameMat4f(g, r);
+                     });
+        const GfMatrix4d rig = _RigLikeAffine<GfMatrix4d>(0.25, 4.0);
+        _CheckFactor(rig, _ToRr(rig),
+                     [](const GfMatrix4d &g, const rigExec::RrMat4d &r) {
+                         return _SameMat4d(g, r);
+                     });
+        const GfMatrix4f rigf = _RigLikeAffine<GfMatrix4f>(0.25, 4.0);
+        _CheckFactor(rigf, _ToRr(rigf),
+                     [](const GfMatrix4f &g, const rigExec::RrMat4f &r) {
+                         return _SameMat4f(g, r);
+                     });
+    }
+    const GfMatrix4f singular(0.0f);
+    _CheckFactor(singular, _ToRr(singular),
+                 [](const GfMatrix4f &g, const rigExec::RrMat4f &r) {
+                     return _SameMat4f(g, r);
+                 });
+}
+
+void
+_TestMat3f()
+{
+    _context = "mat3f";
+    for (int i = 0; i < 1000; ++i) {
+        const GfMatrix3f a = _RandGfMat3f();
+        const GfMatrix3f b = _RandGfMat3f();
+        const double s = _RandDouble(-3.0, 3.0);
+        const rigExec::RrMat3f ra = _ToRr(a);
+        const rigExec::RrMat3f rb = _ToRr(b);
+        CHECK(_SameMat3f(a * b, ra * rb));
+        CHECK(_SameMat3f(a * s, ra * s));
+        CHECK(_SameMat3f(s * a, s * ra));
+        CHECK(_SameMat3f(a + b, ra + rb));
+        CHECK(_SameMat3f(a - b, ra - rb));
+        CHECK(_SameMat3f(-a, -ra));
+        CHECK(_SameMat3f(a.GetTranspose(), ra.GetTranspose()));
+        CHECK(_SameBits(a.GetDeterminant(), ra.GetDeterminant()));
+        CHECK(_SameMat3f(a.GetInverse(), ra.GetInverse()));
+        CHECK((a == b) == (ra == rb));
+        const GfVec3f v = _RandGfVec3f();
+        CHECK(_SameVec3f(v * a, _ToRr(v) * ra));
+        CHECK(_SameVec3f(a * v, ra * _ToRr(v)));
+        for (int r = 0; r < 3; ++r) {
+            CHECK(_SameVec3f(a.GetRow(r), ra.GetRow(r)));
+            CHECK(_SameVec3f(a.GetColumn(r), ra.GetColumn(r)));
+        }
+        {
+            GfMatrix3f g = a;
+            rigExec::RrMat3f rr = ra;
+            g.Orthonormalize(false);
+            rigExec::RrMat3Orthonormalize(&rr);
+            CHECK(_SameMat3f(g, rr));
+        }
+        {
+            const GfQuatf q = _RandGfQuatf().GetNormalized();
+            GfMatrix3f g = a;
+            rigExec::RrMat3f rr = ra;
+            g.SetRotate(q);
+            rigExec::RrMat3SetRotate(&rr, _ToRr(q));
+            CHECK(_SameMat3f(g, rr));
+            CHECK(_SameQuatf(GfQuatf(g.ExtractRotation().GetQuat()),
+                             rigExec::RrMat3ExtractRotationQuaternion(rr)));
+        }
+    }
+    const std::vector<GfMatrix3f> singulars = {
+        GfMatrix3f(0.0f), GfMatrix3f(1, 1, 1, 1, 1, 1, 1, 1, 1),
+        GfMatrix3f(1, 2, 3, 1, 2, 3, 4, 5, 6)};
+    for (const GfMatrix3f &a : singulars) {
+        CHECK(_SameMat3f(a.GetInverse(), _ToRr(a).GetInverse()));
+        CHECK(_SameBits(a.GetDeterminant(), _ToRr(a).GetDeterminant()));
+    }
+}
+
+void
+_TestMat3dPolicy()
+{
+    _context = "mat3d policy";
+    for (int i = 0; i < 1000; ++i) {
+        const GfMatrix3d a = _RandGfMat3d();
+        const rigExec::RrMat3d ra = _ToRr(a);
+        {
+            GfMatrix3d g = a;
+            rigExec::RrMat3d rr = ra;
+            g.Orthonormalize(false);
+            rigExec::RrMat3Orthonormalize(&rr);
+            CHECK(_SameMat3d(g, rr));
+        }
+        {
+            const GfQuatd q = _RandGfQuatd().GetNormalized();
+            GfMatrix3d g = a;
+            rigExec::RrMat3d rr = ra;
+            g.SetRotate(q);
+            rigExec::RrMat3SetRotate(&rr, _ToRr(q));
+            CHECK(_SameMat3d(g, rr));
+            CHECK(_SameQuatd(g.ExtractRotation().GetQuat(),
+                             rigExec::RrMat3ExtractRotationQuaternion(rr)));
+        }
+    }
+}
+
+void
+_TestMat4f()
+{
+    _context = "mat4f";
+    for (int i = 0; i < 1000; ++i) {
+        const GfMatrix4f a = _RandGfMat4f();
+        const GfMatrix4f b = _RandGfMat4f();
+        const double s = _RandDouble(-3.0, 3.0);
+        const rigExec::RrMat4f ra = _ToRr(a);
+        const rigExec::RrMat4f rb = _ToRr(b);
+        CHECK(_SameMat4f(a * b, ra * rb));
+        CHECK(_SameMat4f(a * s, ra * s));
+        CHECK(_SameMat4f(a + b, ra + rb));
+        CHECK(_SameMat4f(a - b, ra - rb));
+        CHECK(_SameMat4f(-a, -ra));
+        CHECK(_SameMat4f(a.GetTranspose(), ra.GetTranspose()));
+        CHECK(_SameBits(a.GetDeterminant(), ra.GetDeterminant()));
+        CHECK(_SameBits(a.GetDeterminant3(), ra.GetDeterminant3()));
+        CHECK(_SameMat4f(a.GetInverse(), ra.GetInverse()));
+        CHECK((a == b) == (ra == rb));
+        for (int r = 0; r < 4; ++r) {
+            CHECK(_SameVec4f(a.GetRow(r), ra.GetRow(r)));
+            CHECK(_SameVec4f(a.GetColumn(r), ra.GetColumn(r)));
+        }
+        const GfVec3f v = _RandGfVec3f();
+        const GfVec4f w = _RandGfVec4f();
+        CHECK(_SameVec3f(a.Transform(v), ra.Transform(_ToRr(v))));
+        CHECK(_SameVec3f(a.TransformDir(v), ra.TransformDir(_ToRr(v))));
+        CHECK(_SameVec3f(a.TransformAffine(v), ra.TransformAffine(_ToRr(v))));
+        CHECK(_SameVec4f(a * w, ra * _ToRr(w)));
+        CHECK(_SameVec4f(w * a, _ToRr(w) * ra));
+        CHECK(_SameVec3f(a.ExtractTranslation(), ra.ExtractTranslation()));
+        CHECK(
+            _SameMat3f(a.ExtractRotationMatrix(), ra.ExtractRotationMatrix()));
+        CHECK(_SameQuatf(a.ExtractRotationQuat(), ra.ExtractRotationQuat()));
+        CHECK(_SameRotation(a.ExtractRotation(), ra.ExtractRotation()));
+        {
+            GfMatrix4f ma = a;
+            rigExec::RrMat4f mr = ra;
+            ma.SetTranslateOnly(v);
+            mr.SetTranslateOnly(_ToRr(v));
+            CHECK(_SameMat4f(ma, mr));
+            ma.SetScale(2.5f);
+            mr.SetScale(2.5f);
+            CHECK(_SameMat4f(ma, mr));
+            ma.SetScale(v);
+            mr.SetScale(_ToRr(v));
+            CHECK(_SameMat4f(ma, mr));
+        }
+        {
+            const GfQuatf q = _RandGfQuatf().GetNormalized();
+            GfMatrix4f ma = a;
+            rigExec::RrMat4f mr = ra;
+            ma.SetRotate(q);
+            mr.SetRotate(_ToRr(q));
+            CHECK(_SameMat4f(ma, mr));
+            ma = a;
+            mr = ra;
+            ma.SetRotateOnly(q);
+            mr.SetRotateOnly(_ToRr(q));
+            CHECK(_SameMat4f(ma, mr));
+        }
+        {
+            const GfVec3d axis = _RandGfVec3d();
+            const double angle = _RandDouble(-360.0, 360.0);
+            GfMatrix4f ma = a;
+            rigExec::RrMat4f mr = ra;
+            ma.SetRotate(GfRotation(axis, angle));
+            mr.SetRotate(rigExec::RrRotation(_ToRr(axis), angle));
+            CHECK(_SameMat4f(ma, mr));
+            const GfMatrix4f ga(GfRotation(axis, angle), v);
+            const rigExec::RrMat4f rga(rigExec::RrRotation(_ToRr(axis), angle),
+                                       _ToRr(v));
+            CHECK(_SameMat4f(ga, rga));
+        }
+        {
+            const GfMatrix3f m3 = _RandGfMat3f();
+            GfMatrix4f ma = a;
+            rigExec::RrMat4f mr = ra;
+            ma.SetRotate(m3);
+            mr.SetRotate(_ToRr(m3));
+            CHECK(_SameMat4f(ma, mr));
+            ma = a;
+            mr = ra;
+            ma.SetRotateOnly(m3);
+            mr.SetRotateOnly(_ToRr(m3));
+            CHECK(_SameMat4f(ma, mr));
+        }
+        {
+            GfMatrix4f ma = a;
+            rigExec::RrMat4f mr = ra;
+            CHECK(ma.Orthonormalize(false) == mr.Orthonormalize(false));
+            CHECK(_SameMat4f(ma, mr));
+        }
+    }
+    const std::vector<GfMatrix4f> singulars = {
+        GfMatrix4f(0.0f),
+        GfMatrix4f(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)};
+    for (const GfMatrix4f &a : singulars) {
+        CHECK(_SameMat4f(a.GetInverse(), _ToRr(a).GetInverse()));
+        CHECK(_SameBits(a.GetDeterminant(), _ToRr(a).GetDeterminant()));
+        CHECK(_SameQuatf(a.ExtractRotationQuat(),
+                         _ToRr(a).ExtractRotationQuat()));
+    }
+    for (int i = 0; i < 200; ++i) {
+        GfMatrix4f a = _RandGfMat4f();
+        a[0][3] = _RandFloat();
+        a[3][3] = _RandFloat(-2.0f, 2.0f);
+        const GfVec3f v = _RandGfVec3f();
+        CHECK(_SameVec3f(a.Transform(v), _ToRr(a).Transform(_ToRr(v))));
+    }
+}
+
+void
+_TestQuatf()
+{
+    _context = "quatf";
+    for (int i = 0; i < 2000; ++i) {
+        const GfQuatf a = _RandGfQuatf();
+        const GfQuatf b = _RandGfQuatf();
+        const float s = _RandFloat(-3.0f, 3.0f);
+        const rigExec::RrQuatf ra = _ToRr(a);
+        const rigExec::RrQuatf rb = _ToRr(b);
+        CHECK(_SameQuatf(a + b, ra + rb));
+        CHECK(_SameQuatf(a - b, ra - rb));
+        CHECK(_SameQuatf(a * b, ra * rb));
+        CHECK(_SameQuatf(a * s, ra * s));
+        CHECK(_SameQuatf(s * a, s * ra));
+        CHECK(_SameQuatf(-a, -ra));
+        CHECK(_SameBits(a.GetLength(), ra.GetLength()));
+        CHECK(_SameQuatf(a.GetNormalized(), ra.GetNormalized()));
+        CHECK(_SameQuatf(a.GetConjugate(), ra.GetConjugate()));
+        CHECK(_SameQuatf(a.GetInverse(), ra.GetInverse()));
+        CHECK((a == b) == (ra == rb));
+        {
+            GfQuatf ma = a;
+            rigExec::RrQuatf mr = ra;
+            CHECK(_SameBits(ma.Normalize(), mr.Normalize()));
+            CHECK(_SameQuatf(ma, mr));
+        }
+        if (s != 0.0f) {
+            CHECK(_SameQuatf(a / s, ra / s));
+        }
+        const GfVec3f v = _RandGfVec3f();
+        CHECK(_SameVec3f(a.Transform(v), ra.Transform(_ToRr(v))));
+        const double alpha = _RandDouble(0.0, 1.0);
+        CHECK(_SameQuatf(
+            GfSlerp(alpha, a.GetNormalized(), b.GetNormalized()),
+            rigExec::RrSlerp(alpha, ra.GetNormalized(), rb.GetNormalized())));
+        CHECK(_SameQuatf(
+            GfSlerp(a.GetNormalized(), a.GetNormalized(), alpha),
+            rigExec::RrSlerp(ra.GetNormalized(), ra.GetNormalized(), alpha)));
+    }
+    const std::vector<GfQuatf> shorts = {GfQuatf(0.0f, GfVec3f(0)),
+                                         GfQuatf(1e-12f, GfVec3f(1e-12f))};
+    for (const GfQuatf &a : shorts) {
+        CHECK(_SameQuatf(a.GetNormalized(), _ToRr(a).GetNormalized()));
+        GfQuatf ma = a;
+        rigExec::RrQuatf mr = _ToRr(a);
+        CHECK(_SameBits(ma.Normalize(), mr.Normalize()));
+        CHECK(_SameQuatf(ma, mr));
+    }
+}
+
+constexpr double kFloatRotationBound = 1e-4;
+
+void
+_TestRotationFloat()
+{
+    using namespace rigExec;
+    _context = "rotation float";
+    double worst = 0.0;
+    for (int i = 0; i < 1000; ++i) {
+        const RrVec3d axis(_RandDouble(), _RandDouble(), _RandDouble());
+        const double angle = _RandDouble(-720.0, 720.0);
+        const RrRotation d(axis, angle);
+        const RrRotationf f{RrVec3f(axis), float(angle)};
+        const RrQuatd dq = d.GetQuat();
+        const RrQuatf fq = f.GetQuat();
+        worst = std::max(worst, std::fabs(dq.GetReal() - fq.GetReal()));
+        for (int k = 0; k < 3; ++k) {
+            worst = std::max(
+                worst, std::fabs(dq.GetImaginary()[k] - fq.GetImaginary()[k]));
+        }
+        const RrVec3d v(_RandDouble(-1.0, 1.0), _RandDouble(-1.0, 1.0),
+                        _RandDouble(-1.0, 1.0));
+        const RrVec3d dv = d.TransformDir(v);
+        const RrVec3f fv = f.TransformDir(RrVec3f(v));
+        for (int k = 0; k < 3; ++k) {
+            worst = std::max(worst, std::fabs(dv[k] - fv[k]));
+        }
+        const RrRotationf back(fq);
+        const RrQuatf backq = back.GetQuat();
+        const double sign =
+            (backq.GetReal() * fq.GetReal() +
+             RrDot(backq.GetImaginary(), fq.GetImaginary())) < 0.0
+                ? -1.0
+                : 1.0;
+        worst =
+            std::max(worst, std::fabs(sign * backq.GetReal() - fq.GetReal()));
+    }
+    CHECK(worst <= kFloatRotationBound);
+    for (int angle = -175; angle <= 175; angle += 5) {
+        const RrVec3d axis = RrVec3d(1, -2, 3).GetNormalized();
+        RrMat4d transform(1.0);
+        transform.SetRotate(RrRotation(axis, double(angle)));
+        transform.SetTranslateOnly(RrVec3d(2, -3, 7));
+        const RrMat4f transformf(transform);
+        for (double weight : {0.0, 0.125, 0.5, 0.9, 1.0}) {
+            const RrMat4d pd = RrPartialTransform(transform, weight);
+            const RrMat4f pf = RrPartialTransform(transformf, weight);
+            for (int r = 0; r < 4; ++r) {
+                for (int c = 0; c < 4; ++c) {
+                    CHECK(std::fabs(pd[r][c] - pf[r][c]) <=
+                          kFloatRotationBound *
+                              std::max(1.0, std::fabs(pd[r][c])));
+                }
+            }
+        }
+    }
+}
+
+constexpr double kAffineInverseBoundDouble = 1e-14;
+constexpr double kAffineInverseBoundFloat = 4e-6;
+
+template <class S>
+void
+_TestAffine34Math(double inverseBound)
+{
+    using namespace rigExec;
+    using M = RrMat4T<S>;
+    double worst = 0.0;
+    for (int i = 0; i < 2000; ++i) {
+        const M ma = _RigLikeAffine<M>(0.25, 4.0);
+        const M mb = _RigLikeAffine<M>(0.25, 4.0);
+        const RrAffine34T<S> a = RrAffine34FromMat4<S>(ma);
+        const RrAffine34T<S> b = RrAffine34FromMat4<S>(mb);
+        const RrAffine34T<S> ab = RrAffine34Multiply(a, b);
+        const M mab = ma * mb;
+        CHECK(RrIsAffine(mab));
+        CHECK(ab == RrAffine34FromMat4<S>(mab));
+        const RrVec3T<S> p(_RandFloat(), _RandFloat(), _RandFloat());
+        const RrVec3T<S> pa = RrAffine34TransformPoint(a, p);
+        const RrVec3T<S> pm = ma.TransformAffine(p);
+        const RrVec3T<S> da = RrAffine34TransformDir(a, p);
+        const RrVec3T<S> dm = ma.TransformDir(p);
+        for (int k = 0; k < 3; ++k) {
+            CHECK(_SameBits(pa[k], pm[k]));
+            CHECK(_SameBits(da[k], dm[k]));
+        }
+        double affineDet = 0.0, fullDet = 0.0;
+        const RrAffine34T<S> inv = RrAffine34Inverse(a, &affineDet);
+        const M minv = ma.GetInverse(&fullDet);
+        CHECK(std::fabs(affineDet - fullDet) <=
+              inverseBound * std::max(1.0, std::fabs(fullDet)));
+        double scale = 1.0;
+        for (int r = 0; r < 4; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                scale = std::max(scale, double(std::fabs(minv[r][c])));
+            }
+        }
+        for (int r = 0; r < 4; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                worst = std::max(
+                    worst,
+                    std::fabs(double(inv[r][c]) - double(minv[r][c])) / scale);
+            }
+        }
+        const RrAffine34T<S> round = RrAffine34Multiply(a, inv);
+        const RrAffine34T<S> identity = RrAffine34Identity<S>();
+        for (int r = 0; r < 4; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                CHECK(std::fabs(double(round[r][c]) - double(identity[r][c])) <=
+                      inverseBound * 16.0 * scale);
+            }
+        }
+    }
+    CHECK(worst <= inverseBound);
+    const RrAffine34T<S> singular = RrAffine34FromMat4<S>(M(0.0));
+    const RrAffine34T<S> inv = RrAffine34Inverse(singular);
+    CHECK(inv == RrAffine34FromMat4<S>(M(0.0).GetInverse()));
+    std::printf("affine34 %s inverse worst %.3g (bound %.3g)\n",
+                sizeof(S) == 4 ? "float" : "double", worst, inverseBound);
+}
+
+void
+_TestRealTypes()
+{
+    using namespace rigExec;
+    _context = "real types";
+    static_assert(std::is_same<RrRealTypes<float>::Mat4, RrMat4f>::value, "");
+    static_assert(std::is_same<RrRealTypes<float>::Quat, RrQuatf>::value, "");
+    static_assert(std::is_same<RrRealTypes<double>::Mat4, RrMat4d>::value, "");
+    static_assert(sizeof(RrMat4f) == 16 * sizeof(float), "");
+    static_assert(sizeof(RrQuatf) == 4 * sizeof(float), "");
+    static_assert(sizeof(RrMat4d) == 16 * sizeof(double), "");
+    static_assert(sizeof(RrVec3d) == 3 * sizeof(double), "");
+    const RrMat4d d = _ToRr(_RandGfMat4d());
+    const RrMat4f f(d);
+    const RrMat4d back(f);
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            CHECK(_SameBits(f[r][c], float(d[r][c])));
+            CHECK(_SameBits(back[r][c], double(f[r][c])));
+        }
+    }
+    _context = "affine34 double";
+    _TestAffine34Math<double>(kAffineInverseBoundDouble);
+    _context = "affine34 float";
+    _TestAffine34Math<float>(kAffineInverseBoundFloat);
+}
+
 } // namespace
 
 int
@@ -834,6 +1474,15 @@ main()
     _TestQuatd();
     _TestRotation();
     _TestPartialTransformShortestArc();
+    _TestVec4f();
+    _TestFreeFloat();
+    _TestFactor();
+    _TestMat3f();
+    _TestMat3dPolicy();
+    _TestMat4f();
+    _TestQuatf();
+    _TestRotationFloat();
+    _TestRealTypes();
     if (_failures) {
         std::printf("testRigExecRuntimeMath: %d failures\n", _failures);
         return 1;
