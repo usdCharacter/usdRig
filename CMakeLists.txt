@@ -2285,7 +2285,7 @@ foreach(_schedule serial parallel)
     set_tests_properties(testRigExecOneLoopAcceptance_${_schedule} PROPERTIES
         ENVIRONMENT "RIGEXEC_BAKED_SCHEDULE=${_schedule}")
     set_property(TEST testRigExecOneLoopAcceptance_${_schedule} APPEND
-        PROPERTY ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1")
+        PROPERTY ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1;RIGEXEC_BAKED_INLINE_US=0")
 endforeach()
 
 # A vertex group forwards points its mover does not weight without
@@ -2342,7 +2342,7 @@ endforeach()
 rigexec_add_test(NAME testRigExecOneLoopAcceptance_production
     COMMAND testRigExecOneLoopAcceptance "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 set_tests_properties(testRigExecOneLoopAcceptance_production PROPERTIES
-    ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1"
+    ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1;RIGEXEC_BAKED_INLINE_US=0"
     ENVIRONMENT_MODIFICATION "RIGEXEC_BAKED_SCHEDULE=unset:;RIGEXEC_BAKED_GRAIN_US=unset:"
     LABELS "one-loop")
 rigexec_add_test(NAME testRigExecOneLoopRetired

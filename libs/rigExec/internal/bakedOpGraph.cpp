@@ -1297,17 +1297,24 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
                                    force, callbacks, &B.opExecution, &error,
                                    &B.opWorkspace, &state.candidateOps);
     };
+    pxr::WorkDispatcher *dispatcher = nullptr;
     if (state.parallel && !RigExecFrozenSerialActive()) {
-        pxr::WorkWithScopedParallelism([&] {
-            pxr::WorkDispatcher dispatcher;
-            callbacks.dispatch = [&](std::function<void()> task) {
-                dispatcher.Run(std::move(task));
-            };
-            callbacks.wait = [&] { dispatcher.Wait(); };
-            execute();
-        });
-    } else
-        execute();
+        callbacks.dispatch = [&](std::function<void()> task) {
+            dispatcher->Run(std::move(task));
+        };
+        callbacks.wait = [&] { dispatcher->Wait(); };
+        callbacks.parallelRegion = [&](const std::function<void()> &region) {
+            pxr::WorkWithScopedParallelism([&] {
+                pxr::WorkDispatcher scoped;
+                dispatcher = &scoped;
+                region();
+                dispatcher = nullptr;
+            });
+        };
+        callbacks.costs = &B.clustering.opCosts;
+        callbacks.inlineBelow = B.clustering.inlineUs;
+    }
+    execute();
     if (B.opState && B.opState->run)
         B.opState->run->PublishHostFrame(ok, ok ? std::string()
                                                 : OpFrameFailure(B, error));
@@ -1466,6 +1473,8 @@ RigExecBakedTranslateOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     view = {};
     view.grainUs = grain;
     view.serialCost = total;
+    view.opCosts = costs;
+    view.inlineUs = RigExecBakedScheduleInlineUs();
     // The view starts with no cluster times, so none is listed.
     B->timedClusters.clear();
     view.clusterOf.assign(B->opGraph.opClusters.begin(),
