@@ -602,7 +602,8 @@ _FoldWindowRings(uint64_t hash, const RigExecFrameInputs &inputs)
                 _FoldU64(hash, static_cast<uint64_t>(packet->scalars.size()));
             if (!packet->scalars.empty())
                 hash = _FoldBytes(hash, packet->scalars.data(),
-                                  packet->scalars.size() * sizeof(double));
+                                  packet->scalars.size() *
+                                      sizeof(packet->scalars[0]));
             hash = _FoldU64(hash, static_cast<uint64_t>(packet->points.size()));
             if (!packet->points.empty())
                 hash = _FoldBytes(hash, packet->points.data(),

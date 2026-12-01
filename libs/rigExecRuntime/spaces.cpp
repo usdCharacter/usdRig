@@ -32,8 +32,8 @@ struct Store {
     void PublishMatrix(uint64_t id, const RrMat4r &matrix, bool authority)
     {
         auto &out = values[id];
-        std::array<RigExecReal, 16> value;
-        std::memcpy(value.data(), matrix._mtx, sizeof(RigExecReal) * 16);
+        std::array<double, 16> value;
+        std::memcpy(value.data(), matrix._mtx, sizeof(double) * 16);
         out.value = value;
         out.initialized = true;
         out.blocked = false;
@@ -433,8 +433,7 @@ RrProviderEffectiveInputMemo(const RrProgram *program, int part, int64_t object,
     const auto input = [&](size_t index) {
         return index < op.inputs.size() ? op.inputs[index] : UINT64_MAX;
     };
-    const auto matrix =
-        [&](uint64_t id) -> const std::array<RigExecReal, 16> * {
+    const auto matrix = [&](uint64_t id) -> const std::array<double, 16> * {
         return id < values.size() && values[size_t(id)].initialized &&
                        !values[size_t(id)].blocked
                    ? std::get_if<std::array<double, 16>>(
