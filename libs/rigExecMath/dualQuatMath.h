@@ -98,20 +98,21 @@ RrMat3ExtractRotationQuaternion(const RrMat3r &m)
     RrVec3r im(0.0, 0.0, 0.0);
     RigExecReal r = 0.0;
     if (m[0][0] + m[1][1] + m[2][2] > m[i][i]) {
-        r = 0.5 * std::sqrt(m[0][0] + m[1][1] + m[2][2] + 1);
+        r = RigExecReal(0.5) * std::sqrt(m[0][0] + m[1][1] + m[2][2] + 1);
         im[0] = (m[1][2] - m[2][1]) / (4.0 * r);
         im[1] = (m[2][0] - m[0][2]) / (4.0 * r);
         im[2] = (m[0][1] - m[1][0]) / (4.0 * r);
     } else {
         const int j = (i + 1) % 3;
         const int k = (i + 2) % 3;
-        const RigExecReal q = 0.5 * std::sqrt(m[i][i] - m[j][j] - m[k][k] + 1);
+        const RigExecReal q =
+            RigExecReal(0.5) * std::sqrt(m[i][i] - m[j][j] - m[k][k] + 1);
         im[i] = q;
         im[j] = (m[i][j] + m[j][i]) / (4 * q);
         im[k] = (m[k][i] + m[i][k]) / (4 * q);
         r = (m[j][k] - m[k][j]) / (4 * q);
     }
-    r = RrClamp(r, -1.0, 1.0);
+    r = RrClamp(r, -RigExecReal(1.0), RigExecReal(1.0));
     RrRotation rotation;
     rotation.SetQuat(RrQuatr(r, im));
     return rotation.GetQuat();
@@ -201,7 +202,8 @@ RrRotateOntoProjected(const RrVec3r &v1, const RrVec3r &v2,
         theta = std::atan2(sinTheta, cosTheta);
     }
 
-    const RigExecReal toDeg = (180.0) / std::acos(-1.0);
+    const RigExecReal toDeg =
+        (RigExecReal(180.0)) / std::acos(-RigExecReal(1.0));
     return RrRotation(axis, theta * toDeg);
 }
 

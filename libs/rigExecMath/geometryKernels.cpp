@@ -73,7 +73,10 @@ RigExecApplyPartialDecomposition(const RigExecPartialDecomposition &d,
 RrMat4r
 RigExecPartialTransform(const RrMat4r &transform, RigExecReal weight)
 {
-    const RigExecReal w = weight < 0.0 ? 0.0 : (weight > 1.0 ? 1.0 : weight);
+    const RigExecReal w =
+        weight < RigExecReal(0.0)
+            ? RigExecReal(0.0)
+            : (weight > RigExecReal(1.0) ? RigExecReal(1.0) : weight);
     if (w <= 0.0) {
         return RrMat4r(1.0);
     }
@@ -479,11 +482,13 @@ RigExecBindWire(const std::vector<RrVec3f> &points,
                 best = i;
             }
         }
-        RigExecReal lo = std::max(u0, u0 + step * (RigExecReal(best) - 1.0));
-        RigExecReal hi = std::min(u1, u0 + step * (RigExecReal(best) + 1.0));
+        RigExecReal lo =
+            std::max(u0, u0 + step * (RigExecReal(best) - RigExecReal(1.0)));
+        RigExecReal hi =
+            std::min(u1, u0 + step * (RigExecReal(best) + RigExecReal(1.0)));
         for (int it = 0; it < 40; ++it) {
-            const RigExecReal m1 = lo + (hi - lo) / 3.0;
-            const RigExecReal m2 = hi - (hi - lo) / 3.0;
+            const RigExecReal m1 = lo + (hi - lo) / RigExecReal(3.0);
+            const RigExecReal m2 = hi - (hi - lo) / RigExecReal(3.0);
             if ((restCurve.Evaluate(m1) - p).GetLengthSq() <
                 (restCurve.Evaluate(m2) - p).GetLengthSq()) {
                 hi = m2;
@@ -491,7 +496,7 @@ RigExecBindWire(const std::vector<RrVec3f> &points,
                 lo = m1;
             }
         }
-        const RigExecReal u = 0.5 * (lo + hi);
+        const RigExecReal u = RigExecReal(0.5) * (lo + hi);
         out[pi] =
             RrVec2f(float(u), float((restCurve.Evaluate(u) - p).GetLength()));
     }

@@ -37,7 +37,7 @@ FrameEpsilon(const std::array<Double, 4> &rest)
     const RigExecReal lx = (rest[1] - rest[0]).GetLength();
     const RigExecReal ly = (rest[2] - rest[0]).GetLength();
     const RigExecReal lz = (rest[3] - rest[0]).GetLength();
-    return kRigExecFrameEpsilonScale * std::max({1.0, lx, ly, lz});
+    return kRigExecFrameEpsilonScale * std::max({RigExecReal(1.0), lx, ly, lz});
 }
 
 /// RigExecMatrixToPoints: \p rest carried by \p matrix, classified
@@ -225,13 +225,15 @@ RigExecTwoBoneIkLengthsKernel(
     const RigExecReal spacedUpper = (s1 - s0).GetLength();
     const RigExecReal spacedLower = (s2 - s1).GetLength();
     if (upperLength) {
-        const RigExecReal f =
-            rawUpper > kRigExecLengthEpsilon ? spacedUpper / rawUpper : 1.0;
+        const RigExecReal f = rawUpper > kRigExecLengthEpsilon
+                                  ? spacedUpper / rawUpper
+                                  : RigExecReal(1.0);
         *upperLength = spacedUpper + upperOffset * f;
     }
     if (lowerLength) {
-        const RigExecReal f =
-            rawLower > kRigExecLengthEpsilon ? spacedLower / rawLower : 1.0;
+        const RigExecReal f = rawLower > kRigExecLengthEpsilon
+                                  ? spacedLower / rawLower
+                                  : RigExecReal(1.0);
         *lowerLength = spacedLower + lowerOffset * f;
     }
 }
@@ -247,7 +249,8 @@ RigExecTwoBoneIkSpaceFactorKernel(
                                   &rawLower);
     RigExecTwoBoneIkLengthsKernel(restPoints, space, 0.0, 0.0, &upper, &lower);
     const RigExecReal raw = rawUpper + rawLower;
-    return raw > kRigExecLengthEpsilon ? (upper + lower) / raw : 1.0;
+    return raw > kRigExecLengthEpsilon ? (upper + lower) / raw
+                                       : RigExecReal(1.0);
 }
 
 /// Analytic two-bone IK with a pole: root, mid and end frames. The end
@@ -262,7 +265,7 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
 {
     using Math = RigExecDualQuatMath<Point, Double>;
     using chainSolverDetail::Rotate;
-    const RigExecReal pi = std::acos(-1.0);
+    const RigExecReal pi = std::acos(-RigExecReal(1.0));
     const Double root = rootFrame.points[0];
     const Double goal = effectorFrame.points[0];
     const Double pole = poleFrame.points[0];
@@ -298,7 +301,8 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
         reach = std::min(dist, s1 + s2);
     } else {
         // clampWithSoftness: past chain - soft, ease toward the chain.
-        const RigExecReal soft = std::max(params.softness, 0.0) * chain;
+        const RigExecReal soft =
+            std::max(params.softness, RigExecReal(0.0)) * chain;
         if (soft > kRigExecLengthEpsilon && dist > chain - soft)
             reach = chain - soft * std::exp(-(dist - (chain - soft)) / soft);
         else if (dist > chain)
@@ -306,8 +310,10 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
         // uniformSegments: blend toward the stretch that reaches the goal.
         if (dist > reach && params.stretch > 0.0) {
             const RigExecReal factor =
-                1.0 + (dist / chain - 1.0) *
-                          std::min(std::max(params.stretch, 0.0), 1.0);
+                RigExecReal(1.0) +
+                (dist / chain - RigExecReal(1.0)) *
+                    std::min(std::max(params.stretch, RigExecReal(0.0)),
+                             RigExecReal(1.0));
             if (factor > 1.0) {
                 s1 = l1 * factor;
                 s2 = l2 * factor;
@@ -347,15 +353,15 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
         bendUp = Rotate<Point, Double>(bendUp, aim, params.twistRadians);
     Double bendAxis = Math::Cross(aim, bendUp);
     if (bendAxis.GetLength() < kRigExecLengthEpsilon)
-        bendAxis =
-            Math::Cross(aim, Rotate<Point, Double>(bendUp, aim, 0.5 * pi));
+        bendAxis = Math::Cross(
+            aim, Rotate<Point, Double>(bendUp, aim, RigExecReal(0.5) * pi));
     bendAxis.Normalize();
 
     // Law of cosines for the root's interior angle.
     const RigExecReal cosAlpha =
         (s1 * s1 + reach * reach - s2 * s2) / (2 * s1 * reach);
-    const RigExecReal alpha =
-        std::acos(std::min(std::max(cosAlpha, -1.0), 1.0));
+    const RigExecReal alpha = std::acos(
+        std::min(std::max(cosAlpha, -RigExecReal(1.0)), RigExecReal(1.0)));
     const Double upperDir = Rotate<Point, Double>(aim, bendAxis, alpha);
     const Double mid = root + upperDir * s1;
     const Double endPos = root + aim * reach;

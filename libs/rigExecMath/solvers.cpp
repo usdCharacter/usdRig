@@ -56,7 +56,7 @@ RigExecApplyFkJointGroups(const std::vector<RrFkChainElement> &elements,
 
 namespace {
 
-const RigExecReal kPi = std::acos(-1);
+const RigExecReal kPi = std::acos(-RigExecReal(1));
 
 }
 
@@ -94,7 +94,7 @@ RigExecSetTwoBoneLimbParams(
     params->limb.lowerScale = lowerScale;
     params->limb.softDistance =
         softDistance * RigExecTwoBoneIkSpaceFactor(restPoints, space);
-    params->twistRadians = twistDegrees * kPi / 180.0;
+    params->twistRadians = twistDegrees * kPi / RigExecReal(180.0);
 }
 
 std::array<RrPointFrame, 3>
@@ -242,7 +242,7 @@ RigExecApplyAimConstraint(const RrPointFrame &input,
         flagged.flags |= RigExecPointFrameDegenerate;
         return flagged;
     }
-    weight = std::min(std::max(weight, 0.0), 1.0);
+    weight = std::min(std::max(weight, RigExecReal(0.0)), RigExecReal(1.0));
 
     const int aimIdx = std::min(std::max(aimLandmarkIndex, 1), 3);
     const int upIdx = (aimIdx % 3) + 1;
@@ -261,8 +261,9 @@ RigExecApplyAimConstraint(const RrPointFrame &input,
 
     const RrVec3r inUp = input.points[upIdx] - origin;
     const RrVec3r inSide = input.points[sideIdx] - origin;
-    const RigExecReal handedness =
-        RrDot(RrCross(currentAim, inUp), inSide) < 0 ? -1.0 : 1.0;
+    const RigExecReal handedness = RrDot(RrCross(currentAim, inUp), inSide) < 0
+                                       ? -RigExecReal(1.0)
+                                       : RigExecReal(1.0);
 
     const RrRotation full(a0, a1);
     const RrRotation partial(full.GetAxis(), full.GetAngle() * weight);

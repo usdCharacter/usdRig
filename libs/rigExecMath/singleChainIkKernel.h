@@ -32,7 +32,7 @@ template <class Double> struct RigExecSingleChainIkKernelParams {
 
 namespace singleChainIkDetail {
 
-constexpr RigExecReal kPi = 3.141592653589793238462643383279502884;
+constexpr RigExecReal kPi = RigExecReal(3.141592653589793238462643383279502884);
 constexpr int kFabrikIterations = 128;
 constexpr int kRotatePlane = 0;
 constexpr int kSingleChain = 1;
@@ -347,8 +347,8 @@ template <class Point, class Double> struct Ops {
                 poleOffset = Double(0.0, 0.0, 0.0);
             planeUp = StablePerpendicular(solveAxis, poleOffset,
                                           bases.front().up, angularEpsilon);
-            planeUp =
-                Rotate(planeUp, solveAxis, params.twistDegrees * (kPi / 180.0));
+            planeUp = Rotate(planeUp, solveAxis,
+                             params.twistDegrees * (kPi / RigExecReal(180.0)));
             planeUp.Normalize();
         } else {
             // FBX SingleChain orients the plane by the effector's up axis.
@@ -380,7 +380,8 @@ template <class Point, class Double> struct Ops {
             const Double bend = planeUp;
             RigExecReal distance = 0.0;
             const RigExecReal amplitude =
-                std::max(totalLength * 0.05, positionEpsilon * 16.0);
+                std::max(totalLength * RigExecReal(0.05),
+                         positionEpsilon * RigExecReal(16.0));
             for (size_t i = 1; i + 1 < count; ++i) {
                 distance += lengths[i - 1];
                 positions[i] +=
@@ -399,7 +400,7 @@ template <class Point, class Double> struct Ops {
         best = positions;
         RigExecReal bestError = std::numeric_limits<RigExecReal>::infinity();
         const RigExecReal tolerance =
-            std::max(positionEpsilon * 8.0,
+            std::max(positionEpsilon * RigExecReal(8.0),
                      totalLength * kRigExecRelativeLengthTolerance);
         for (int iteration = 0; iteration < kFabrikIterations; ++iteration) {
             positions.back() = goal;
@@ -461,7 +462,8 @@ RigExecSolveSingleChainIkInto(
     };
     if (!std::isfinite(params.weight))
         return degenerate();
-    const RigExecReal weight = std::min(std::max(params.weight, 0.0), 1.0);
+    const RigExecReal weight =
+        std::min(std::max(params.weight, RigExecReal(0.0)), RigExecReal(1.0));
     // Dormant: disconnected or malformed inputs are not inspected.
     if (weight <= 0.0) {
         *result = current;
@@ -523,7 +525,8 @@ RigExecSolveSingleChainIkInto(
     const RigExecReal goalDistance =
         (effector.points[0] - original.front()).GetLength();
     const RigExecReal growth =
-        1 + params.stretch * std::max(0.0, goalDistance / totalLength - 1);
+        1 + params.stretch *
+                std::max(RigExecReal(0.0), goalDistance / totalLength - 1);
     std::vector<RigExecReal> &solveLengths = ws.solveLengths;
     solveLengths = lengths;
     if (growth != 1)

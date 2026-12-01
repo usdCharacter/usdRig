@@ -53,7 +53,8 @@ RigExecApplyLaplacianSmoothKernel(const RigExecMeshAdjacency &adjacency,
     if (begin > end || end > count) {
         return false;
     }
-    const RigExecReal s = std::min(std::max(strength, 0.0), 1.0);
+    const RigExecReal s =
+        std::min(std::max(strength, RigExecReal(0.0)), RigExecReal(1.0));
     const bool passThrough = s <= 0.0 || !adjacency.Covers(count);
     for (size_t i = begin; i < end; ++i) {
         const Point *self = read(i);

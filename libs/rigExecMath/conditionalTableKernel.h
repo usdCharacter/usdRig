@@ -80,7 +80,8 @@ RigExecConditionalTableEvaluate(const RigExecConditionalRow *rows,
             ++r;
         }
     }
-    return clamp ? std::max(0.0, std::min(sum, 1.0)) : sum;
+    return clamp ? std::max(RigExecReal(0.0), std::min(sum, RigExecReal(1.0)))
+                 : sum;
 }
 
 /// A RigExecAnimatedMaps node's tables: every map's prepared rows, map

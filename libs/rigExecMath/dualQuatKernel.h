@@ -91,9 +91,12 @@ IsProperRotation(const typename RigExecDualQuatMath<Point, Double>::Mat4 &m,
     const Double r1(m[1][0], m[1][1], m[1][2]);
     const Double r2(m[2][0], m[2][1], m[2][2]);
     const RigExecReal gram[6] = {
-        Math::Dot(r0, r0) - 1.0, Math::Dot(r1, r1) - 1.0,
-        Math::Dot(r2, r2) - 1.0, Math::Dot(r0, r1),
-        Math::Dot(r0, r2),       Math::Dot(r1, r2),
+        Math::Dot(r0, r0) - RigExecReal(1.0),
+        Math::Dot(r1, r1) - RigExecReal(1.0),
+        Math::Dot(r2, r2) - RigExecReal(1.0),
+        Math::Dot(r0, r1),
+        Math::Dot(r0, r2),
+        Math::Dot(r1, r2),
     };
     for (const RigExecReal g : gram) {
         if (!(std::abs(g) <= tolerance)) {
@@ -207,7 +210,8 @@ Blend(size_t count, GetDq getDq, GetWeight getWeight, DualQuat *result)
     result->real = realSum;
     result->dual = dualSum;
     const RigExecReal norm = realSum.GetLength();
-    if (!(norm > RigExecDualQuatEpsilon * std::max(1.0, absWeightSum))) {
+    if (!(norm >
+          RigExecDualQuatEpsilon * std::max(RigExecReal(1.0), absWeightSum))) {
         *result = DualQuat();
         return false;
     }
@@ -244,7 +248,7 @@ BlendStretch(size_t count, GetSdq getSdq, GetWeight getWeight,
         return true;
     }
     if (!(std::abs(weightSum) >
-          RigExecDualQuatEpsilon * std::max(1.0, absWeightSum))) {
+          RigExecDualQuatEpsilon * std::max(RigExecReal(1.0), absWeightSum))) {
         *result = ScaledDualQuat();
         return false;
     }
@@ -273,7 +277,7 @@ RigExecDualQuatNormalizeKernel(DualQuat *dq)
         *dq = DualQuat();
         return false;
     }
-    const RigExecReal inv = 1.0 / norm;
+    const RigExecReal inv = RigExecReal(1.0) / norm;
     dq->real *= inv;
     dq->dual *= inv;
     // Project out the component of the dual part along the (now unit) real
@@ -578,7 +582,7 @@ RigExecGatherDualQuatInfluencesKernel(const Layout &layout, size_t point,
         if (k != pivot)
             push(k);
     }
-    const RigExecReal complement = 1.0 - total;
+    const RigExecReal complement = RigExecReal(1.0) - total;
     if (complement != 0) {
         indices->push_back(int(layout.transformCount));
         weights->push_back(complement);

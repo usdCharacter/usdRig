@@ -39,9 +39,9 @@ RigExecSymmetricEigen3Kernel(const RigExecReal m[3][3], RigExecReal eval[3],
                     continue;
                 const RigExecReal theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
                 const RigExecReal t =
-                    (theta >= 0 ? 1.0 : -1.0) /
+                    (theta >= 0 ? RigExecReal(1.0) : -RigExecReal(1.0)) /
                     (std::abs(theta) + std::sqrt(theta * theta + 1));
-                const RigExecReal cth = 1.0 / std::sqrt(t * t + 1);
+                const RigExecReal cth = RigExecReal(1.0) / std::sqrt(t * t + 1);
                 const RigExecReal sth = t * cth;
                 for (int k = 0; k < 3; ++k) {
                     const RigExecReal akp = a[k][p], akq = a[k][q];
@@ -85,13 +85,13 @@ RigExecSymmetricEigen3Kernel(const RigExecReal m[3][3], RigExecReal eval[3],
 
     const RigExecReal tol =
         kRigExecEigenvalueTieTolerance *
-        std::max({std::abs(eval[0]), std::abs(eval[2]), 1.0});
+        std::max({std::abs(eval[0]), std::abs(eval[2]), RigExecReal(1.0)});
     const bool eq01 = std::abs(eval[0] - eval[1]) <= tol;
     const bool eq12 = std::abs(eval[1] - eval[2]) <= tol;
     if (eq01 && eq12) {
         for (int i = 0; i < 3; ++i)
             for (int k = 0; k < 3; ++k)
-                evec[k][i] = (k == i) ? 1.0 : 0.0;
+                evec[k][i] = (k == i) ? RigExecReal(1.0) : RigExecReal(0.0);
     } else if (eq01 || eq12) {
         const int a = eq01 ? 0 : 1;
         const int other = eq01 ? 2 : 0;
@@ -103,7 +103,8 @@ RigExecSymmetricEigen3Kernel(const RigExecReal m[3][3], RigExecReal eval[3],
         for (int axis = 0; axis < 3; ++axis) {
             RigExecReal p[3];
             for (int k = 0; k < 3; ++k) {
-                p[k] = ((k == axis) ? 1.0 : 0.0) - n[k] * n[axis];
+                p[k] = ((k == axis) ? RigExecReal(1.0) : RigExecReal(0.0)) -
+                       n[k] * n[axis];
             }
             const RigExecReal len =
                 std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
@@ -176,12 +177,13 @@ RigExecPointsToParamsKernel(
 
     RigExecReal sigma[3];
     for (int i = 0; i < 3; ++i) {
-        sigma[i] = std::sqrt(std::max(s2[i], 0.0));
+        sigma[i] = std::sqrt(std::max(s2[i], RigExecReal(0.0)));
     }
     const RigExecReal detL = L[0][0] * (L[1][1] * L[2][2] - L[1][2] * L[2][1]) -
                              L[0][1] * (L[1][0] * L[2][2] - L[1][2] * L[2][0]) +
                              L[0][2] * (L[1][0] * L[2][1] - L[1][1] * L[2][0]);
-    if (sigma[2] < kRigExecSingularValueRatio * std::max(1.0, sigma[0])) {
+    if (sigma[2] <
+        kRigExecSingularValueRatio * std::max(RigExecReal(1.0), sigma[0])) {
         return false; // singular posed frame: no SRT decomposition
     }
 
@@ -195,7 +197,8 @@ RigExecPointsToParamsKernel(
         }
     }
 
-    const RigExecReal delta = (detL >= 0) ? 1.0 : -1.0;
+    const RigExecReal delta =
+        (detL >= 0) ? RigExecReal(1.0) : -RigExecReal(1.0);
 
     int k = 2;
     if (delta < 0) {
@@ -215,7 +218,7 @@ RigExecPointsToParamsKernel(
         for (int j = 0; j < 3; ++j) {
             RigExecReal sum = 0;
             for (int kk = 0; kk < 3; ++kk) {
-                const RigExecReal dkk = (kk == k) ? delta : 1.0;
+                const RigExecReal dkk = (kk == k) ? delta : RigExecReal(1.0);
                 sum += U[i][kk] * dkk * V[j][kk];
             }
             R[i][j] = sum;

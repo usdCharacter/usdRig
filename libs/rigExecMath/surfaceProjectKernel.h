@@ -81,7 +81,8 @@ RigExecApplySurfaceProjectKernel(
     size_t faceVertexIndicesSize, RigExecReal weight,
     const Accel *accel = nullptr)
 {
-    const RigExecReal w = std::min(std::max(weight, 0.0), 1.0);
+    const RigExecReal w =
+        std::min(std::max(weight, RigExecReal(0.0)), RigExecReal(1.0));
     if (points->empty() || surfacePointsSize == 0 || w <= 0.0) {
         return;
     }

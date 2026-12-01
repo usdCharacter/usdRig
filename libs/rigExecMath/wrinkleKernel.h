@@ -83,7 +83,9 @@ Seed(size_t index)
     value = (value ^ (value >> 16)) * 0x85ebca6bu;
     value = (value ^ (value >> 13)) * 0xc2b2ae35u;
     value ^= value >> 16;
-    return RigExecReal(value >> 8) * (2.0 / 16777215.0) - 1.0;
+    return RigExecReal(value >> 8) *
+               (RigExecReal(2.0) / RigExecReal(16777215.0)) -
+           RigExecReal(1.0);
 }
 
 struct Constraint {
@@ -211,14 +213,15 @@ RigExecApplyWrinkleWithTopology(std::vector<Point> *points,
         const RigExecReal shared =
             std::min(settings.compressionStiffness, settings.stretchStiffness);
         const RigExecReal strain =
-            std::abs(length / constraint.restLength - 1.0);
-        const RigExecReal blend = std::min(1.0, strain / .02);
+            std::abs(length / constraint.restLength - RigExecReal(1.0));
+        const RigExecReal blend =
+            std::min(RigExecReal(1.0), strain / RigExecReal(.02));
         // Unequal stiffnesses must not switch the entire linear system at
         // zero strain. This blend also preserves an exactly disabled branch.
-        return shared +
-               (selected - shared) * blend * blend * (3.0 - 2.0 * blend);
+        return shared + (selected - shared) * blend * blend *
+                            (RigExecReal(3.0) - RigExecReal(2.0) * blend);
     };
-    const RigExecReal strainTolerance = 1e-6;
+    const RigExecReal strainTolerance = RigExecReal(1e-6);
     bool active = false;
     std::vector<RigExecReal> compression(pointCount, 0);
     for (const auto &constraint : constraints) {
@@ -230,7 +233,8 @@ RigExecApplyWrinkleWithTopology(std::vector<Point> *points,
             return false;
         if (stiffness(constraint, length) == 0)
             continue;
-        const RigExecReal strain = 1.0 - length / constraint.restLength;
+        const RigExecReal strain =
+            RigExecReal(1.0) - length / constraint.restLength;
         if (std::abs(strain) <= strainTolerance)
             continue;
         active = true;
@@ -273,14 +277,18 @@ RigExecApplyWrinkleWithTopology(std::vector<Point> *points,
                 RigExecReal(settings.restLengthScale);
             const RigExecReal strain =
                 reference > 0
-                    ? std::max(0.0,
-                               1.0 - Length(incoming[neighbor] - incoming[i]) /
-                                         reference)
+                    ? std::max(RigExecReal(0.0),
+                               RigExecReal(1.0) -
+                                   Length(incoming[neighbor] - incoming[i]) /
+                                       reference)
                     : 0;
             const RigExecReal localCompression =
                 std::max(compression[i], compression[neighbor]);
             phaseWeights[i].push_back(std::pow(
-                std::max(0.0, 1.0 - strain / (localCompression + .002)), 8));
+                std::max(RigExecReal(0.0),
+                         RigExecReal(1.0) -
+                             strain / (localCompression + RigExecReal(.002))),
+                8));
         }
     }
     // One alternate buffer for all passes, swapped between them: each
@@ -294,14 +302,16 @@ RigExecApplyWrinkleWithTopology(std::vector<Point> *points,
                 sum += phase[neighbors[i][j]] * phaseWeights[i][j];
                 weight += phaseWeights[i][j];
             }
-            nextPhase[i] =
-                weight > 0 ? .5 * (phase[i] + sum / weight) : phase[i];
+            nextPhase[i] = weight > 0
+                               ? RigExecReal(.5) * (phase[i] + sum / weight)
+                               : phase[i];
         }
         phase.swap(nextPhase);
     }
     const auto phaseRange = std::minmax_element(phase.begin(), phase.end());
     const RigExecReal phaseWidth =
-        .1 * (*phaseRange.second - *phaseRange.first) + 1e-6;
+        RigExecReal(.1) * (*phaseRange.second - *phaseRange.first) +
+        RigExecReal(1e-6);
 
     // Fix each edge's lift branch before relaxation. A soft phase sign and
     // smooth missing-length onset avoid introducing threshold jumps. Unlike
@@ -323,11 +333,13 @@ RigExecApplyWrinkleWithTopology(std::vector<Point> *points,
             if (normalLength > 0) {
                 normal /= normalLength;
                 const RigExecReal ratio = length / constraint.restLength;
-                const RigExecReal deficit = std::max(0.0, 1.0 - ratio * ratio);
+                const RigExecReal deficit = std::max(
+                    RigExecReal(0.0), RigExecReal(1.0) - ratio * ratio);
                 const RigExecReal difference = phase[b] - phase[a];
                 const RigExecReal height =
                     difference / std::hypot(difference, phaseWidth) *
-                    constraint.restLength * deficit / std::sqrt(deficit + .02);
+                    constraint.restLength * deficit /
+                    std::sqrt(deficit + RigExecReal(.02));
                 target += height * normal;
             }
         }
@@ -344,8 +356,10 @@ RigExecApplyWrinkleWithTopology(std::vector<Point> *points,
                 iteration % 2 ? constraints.size() - 1 - cursor : cursor;
             const auto &constraint = constraints[index];
             const int a = constraint.a, b = constraint.b;
-            const RigExecReal weightA = pinned[a] ? 0.0 : 1.0;
-            const RigExecReal weightB = pinned[b] ? 0.0 : 1.0;
+            const RigExecReal weightA =
+                pinned[a] ? RigExecReal(0.0) : RigExecReal(1.0);
+            const RigExecReal weightB =
+                pinned[b] ? RigExecReal(0.0) : RigExecReal(1.0);
             if (weightA + weightB == 0)
                 continue;
             const Wide edge = current[b] - current[a];

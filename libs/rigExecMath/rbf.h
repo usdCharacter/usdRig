@@ -33,7 +33,7 @@ enum class RigExecRbfPoseType {
 
 constexpr RigExecReal RigExecRbfCoverageFloor = 0.5;
 
-constexpr RigExecReal RigExecRbfNormalizeFloor = 1.0e-6;
+constexpr RigExecReal RigExecRbfNormalizeFloor = RigExecReal(1.0e-6);
 
 RigExecReal RigExecRbfGaussian(RigExecReal distance, RigExecReal radius);
 

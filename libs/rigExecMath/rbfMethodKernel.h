@@ -135,7 +135,7 @@ struct RigExecRbfMethodTable {
 
 namespace rbfMethodDetail {
 
-constexpr RigExecReal kPi = 3.141592653589793238462643383279502884;
+constexpr RigExecReal kPi = RigExecReal(3.141592653589793238462643383279502884);
 
 /// The swing part of q = (x, y, z, w) about the twist axis, RigLogic's sign
 /// convention (w <= 0). A half turn about a perpendicular axis has no twist,
@@ -194,7 +194,7 @@ Twist(int axis, RigExecReal *q)
 inline void
 TwistAngleForm(RigExecReal *q)
 {
-    RigExecReal angle = 2.0 * std::atan2(q[0] + q[1] + q[2], q[3]);
+    RigExecReal angle = RigExecReal(2.0) * std::atan2(q[0] + q[1] + q[2], q[3]);
     if (angle > kPi) {
         angle -= 2.0 * kPi;
     } else if (angle < -kPi) {
@@ -247,7 +247,7 @@ ArcLength(const RigExecReal *a, const RigExecReal *b)
     if (dotSqr > 1.0) {
         return 0.0;
     }
-    return std::acos(2.0 * dotSqr - 1.0);
+    return std::acos(RigExecReal(2.0) * dotSqr - RigExecReal(1.0));
 }
 
 inline RigExecReal
@@ -291,17 +291,20 @@ Weight(RigExecRbfWeightFunction function, RigExecReal distance,
        RigExecReal radius)
 {
     if (!(radius > 0.0)) {
-        return distance <= 0.0 ? 1.0 : 0.0;
+        return distance <= RigExecReal(0.0) ? RigExecReal(1.0)
+                                            : RigExecReal(0.0);
     }
     switch (function) {
     case RigExecRbfWeightFunction::Linear:
-        return std::max(0.0, 1.0 - distance / radius);
+        return std::max(RigExecReal(0.0), RigExecReal(1.0) - distance / radius);
     case RigExecRbfWeightFunction::Cubic:
-        return std::max(0.0, 1.0 - Power(distance / radius, 3));
+        return std::max(RigExecReal(0.0),
+                        RigExecReal(1.0) - Power(distance / radius, 3));
     case RigExecRbfWeightFunction::Quintic:
-        return std::max(0.0, 1.0 - Power(distance / radius, 5));
+        return std::max(RigExecReal(0.0),
+                        RigExecReal(1.0) - Power(distance / radius, 5));
     case RigExecRbfWeightFunction::Exponential:
-        return std::exp(-2.0 * distance / radius);
+        return std::exp(-RigExecReal(2.0) * distance / radius);
     case RigExecRbfWeightFunction::Gaussian:
     default:
         return std::exp(-distance / (radius * radius));
@@ -323,7 +326,7 @@ Decompose(std::vector<RigExecReal> &a, size_t n, std::vector<size_t> &permute)
         if (rowMax == 0.0) {
             return false;
         }
-        scale[i] = 1.0 / rowMax;
+        scale[i] = RigExecReal(1.0) / rowMax;
     }
     for (size_t j = 0; j < n; ++j) {
         for (size_t i = 0; i < j; ++i) {
@@ -358,7 +361,7 @@ Decompose(std::vector<RigExecReal> &a, size_t n, std::vector<size_t> &permute)
             a[j * n + j] = absmin;
         }
         if (j != n - 1) {
-            const RigExecReal temp = 1.0 / a[j * n + j];
+            const RigExecReal temp = RigExecReal(1.0) / a[j * n + j];
             for (size_t i = j + 1; i < n; ++i) {
                 a[i * n + j] *= temp;
             }
@@ -479,7 +482,8 @@ RigExecRbfMethodBuild(const RigExecRbfMethodDesc &desc,
                                 rows.data() + i * raw, raw);
             }
         }
-        out.radius = sum / (RigExecReal(count) * RigExecReal(count - 1) / 2.0);
+        out.radius = sum / (RigExecReal(count) * RigExecReal(count - 1) /
+                            RigExecReal(2.0));
     }
     if (out.solverType == RigExecRbfSolverType::Interpolative) {
         out.coefficients.assign(count * count, 0.0);
@@ -513,8 +517,9 @@ RigExecRbfMethodCoincident(const RigExecRbfMethodTable &table, size_t i,
     const RigExecReal *b = table.RowsForDistance().data() + j * raw;
     if (table.distanceMethod == RigExecRbfDistanceMethod::Euclidean) {
         for (size_t k = 0; k < raw; ++k) {
-            if (std::abs(a[k] - b[k]) > kRigExecRbfSampleMatchTolerance *
-                                            std::max(1.0, std::abs(a[k]))) {
+            if (std::abs(a[k] - b[k]) >
+                kRigExecRbfSampleMatchTolerance *
+                    std::max(RigExecReal(1.0), std::abs(a[k]))) {
                 return false;
             }
         }
@@ -568,7 +573,8 @@ RigExecRbfMethodEvaluate(const RigExecRbfMethodTable &table,
             for (size_t j = 0; j < count; ++j) {
                 weight += table.coefficients[i * count + j] * kernel[j];
             }
-            weights[i] = std::max(0.0, std::min(weight, 1.0));
+            weights[i] =
+                std::max(RigExecReal(0.0), std::min(weight, RigExecReal(1.0)));
         }
     } else {
         std::copy(kernel, kernel + count, weights);
@@ -582,11 +588,12 @@ RigExecRbfMethodEvaluate(const RigExecRbfMethodTable &table,
         table.normalizeMethod == RigExecRbfNormalizeMethod::Always) {
         // Every weight is non-negative, so a zero sum means every weight is
         // zero; RigLogic's 0 * inf also lands on zero after the cutoff.
-        ratio = sum > 0.0 ? 1.0 / sum : 0.0;
+        ratio =
+            sum > RigExecReal(0.0) ? RigExecReal(1.0) / sum : RigExecReal(0.0);
     }
     for (size_t t = 0; t < count; ++t) {
         const RigExecReal weight = weights[t] * ratio * table.targetScales[t];
-        weights[t] = weight > table.weightThreshold ? weight : 0.0;
+        weights[t] = weight > table.weightThreshold ? weight : RigExecReal(0.0);
     }
 }
 

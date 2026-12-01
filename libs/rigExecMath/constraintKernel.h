@@ -157,13 +157,16 @@ EulerDegreesFromQuat(
 inline RigExecReal
 ShortestDegrees(RigExecReal degrees)
 {
-    RigExecReal wrapped = std::fmod(degrees + 180.0, 360.0);
+    RigExecReal wrapped =
+        std::fmod(degrees + RigExecReal(180.0), RigExecReal(360.0));
     if (wrapped < 0.0) {
         wrapped += 360.0;
     }
     wrapped -= 180.0;
     // Resolve the exact half-turn tie without depending on fmod's sign.
-    return (wrapped == -180.0 && degrees > 0.0) ? 180.0 : wrapped;
+    return (wrapped == -RigExecReal(180.0) && degrees > RigExecReal(0.0))
+               ? RigExecReal(180.0)
+               : wrapped;
 }
 
 template <class Mask>
@@ -266,7 +269,7 @@ ValidateGlobalWeight(RigExecReal weight, RigExecReal *clamped)
     if (!std::isfinite(weight)) {
         return false;
     }
-    *clamped = std::min(std::max(weight, 0.0), 1.0);
+    *clamped = std::min(std::max(weight, RigExecReal(0.0)), RigExecReal(1.0));
     return true;
 }
 

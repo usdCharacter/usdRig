@@ -225,7 +225,8 @@ RigExecDecomposePartialTransformKernel(const M &transform)
     d.translation = transform.ExtractTranslation();
     // Below about a tenth of a degree there is no meaningful axis; the
     // straight blend is correct and better conditioned.
-    const RigExecReal radians = d.angle * (3.14159265358979323846 / 180.0);
+    const RigExecReal radians =
+        d.angle * (RigExecReal(3.14159265358979323846) / RigExecReal(180.0));
     d.smallAngle = std::abs(std::sin(0.5 * radians)) < 1e-4;
     if (d.smallAngle)
         return d;
@@ -233,7 +234,8 @@ RigExecDecomposePartialTransformKernel(const M &transform)
     // is (I - R) applied to the pivot and so names it.
     d.along = matrixDetail::Dot(d.translation, d.axis);
     const D across = d.translation - d.axis * d.along;
-    const RigExecReal half = 0.5 / std::tan(0.5 * radians);
+    const RigExecReal half =
+        RigExecReal(0.5) / std::tan(RigExecReal(0.5) * radians);
     d.pivot = across * 0.5 + matrixDetail::Cross(d.axis, across) * half;
     return d;
 }

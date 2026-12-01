@@ -29,8 +29,9 @@ RigExecWireDropoffKernel(RigExecReal distance, RigExecReal dropoffDistance)
         return 1.0;
     }
     const RigExecReal s =
-        std::min(std::max(distance / dropoffDistance, 0.0), 1.0);
-    return 1.0 - s * s * (3.0 - 2.0 * s);
+        std::min(std::max(distance / dropoffDistance, RigExecReal(0.0)),
+                 RigExecReal(1.0));
+    return RigExecReal(1.0) - s * s * (RigExecReal(3.0) - RigExecReal(2.0) * s);
 }
 
 template <class Point, class Double, class Bind, class Knots>
@@ -100,7 +101,8 @@ RigExecEvaluateNurbsCurveKernel(const std::vector<Point> *points,
         for (int j = p; j >= r; --j) {
             const size_t i = s - size_t(p) + size_t(j);
             const RigExecReal denom = k[i + size_t(p) + 1 - size_t(r)] - k[i];
-            const RigExecReal a = denom > 0.0 ? (u - k[i]) / denom : 0.0;
+            const RigExecReal a = denom > RigExecReal(0.0) ? (u - k[i]) / denom
+                                                           : RigExecReal(0.0);
             d[j] = d[j - 1] * (1.0 - a) + d[j] * a;
         }
     }
@@ -123,7 +125,8 @@ RigExecNurbsCurveBasisRowKernel(const Knots &knots, int order, size_t n,
         RigExecReal saved = 0.0;
         for (int r = 0; r < j; ++r) {
             const RigExecReal denom = right[r + 1] + left[j - r];
-            const RigExecReal temp = denom != 0.0 ? N[r] / denom : 0.0;
+            const RigExecReal temp =
+                denom != RigExecReal(0.0) ? N[r] / denom : RigExecReal(0.0);
             N[r] = saved + right[r + 1] * temp;
             saved = left[j - r] * temp;
         }

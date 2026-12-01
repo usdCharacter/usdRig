@@ -372,8 +372,9 @@ RigExecTransportCornerOffsetsKernel(const std::vector<Point> &rest,
         result.z = normalized(deltaMushDetail::Cross(before, after));
         result.x = normalized(before + after);
         result.y = deltaMushDetail::Cross(result.z, result.x);
-        result.weight = std::acos(
-            std::max(-1.0, std::min(1.0, deltaMushDetail::Dot(before, after))));
+        result.weight = std::acos(std::max(
+            -RigExecReal(1.0),
+            std::min(RigExecReal(1.0), deltaMushDetail::Dot(before, after))));
         return result;
     };
     std::vector<Basis> restBasis, posedBasis;
@@ -494,7 +495,8 @@ SmoothWithNeighbors(
             if (pinned[i] || neighbors[i].empty())
                 continue;
             const RigExecReal influence =
-                weighted ? RigExecReal(settings.smoothWeights[i]) : 1.0;
+                weighted ? RigExecReal(settings.smoothWeights[i])
+                         : RigExecReal(1.0);
             Wide sum(0);
             RigExecReal total = 0;
             if (settings.smoothing ==
@@ -1758,7 +1760,8 @@ RigExecApplyDeltaMushGroup(
             if (restData.pinned[i] || ring.empty())
                 continue;
             const RigExecReal influence =
-                weighted ? RigExecReal(settings.smoothWeights[i]) : 1.0;
+                weighted ? RigExecReal(settings.smoothWeights[i])
+                         : RigExecReal(1.0);
             Wide sum(0);
             RigExecReal total = 0;
             if (settings.smoothing ==
@@ -1837,8 +1840,10 @@ RigExecApplyDeltaMushGroup(
             result.z = normalized(deltaMushDetail::Cross(before, after));
             result.x = normalized(before + after);
             result.y = deltaMushDetail::Cross(result.z, result.x);
-            result.weight = std::acos(std::max(
-                -1.0, std::min(1.0, deltaMushDetail::Dot(before, after))));
+            result.weight = std::acos(
+                std::max(-RigExecReal(1.0),
+                         std::min(RigExecReal(1.0),
+                                  deltaMushDetail::Dot(before, after))));
             return result;
         };
         std::vector<RigExecReal> sums(n, 0);

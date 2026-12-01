@@ -1,65 +1,80 @@
 #ifndef RIGEXEC_MATH_EPSILONS_H
 #define RIGEXEC_MATH_EPSILONS_H
 
+#include "rigExecMath/real.h"
 namespace rigExec {
 
-inline constexpr double kRigExecLengthEpsilon = 1e-12;
-inline constexpr double kRigExecMinLength = 1e-9;
+inline constexpr RigExecReal kRigExecLengthEpsilon = RigExecReal(1e-12);
+inline constexpr RigExecReal kRigExecMinLength = RigExecReal(1e-9);
 inline constexpr double kRrMinVectorLength = 1e-10;
-inline constexpr double kRigExecDivisionFloor = 1e-30;
-inline constexpr double kRigExecLengthSqEpsilon = 1e-12;
-inline constexpr double kRigExecPlanarLengthSqEpsilon = 1e-24;
-inline constexpr double kRigExecCollapsedEdgeRatioSq = 1e-24;
-inline constexpr double kRigExecRayHitMinDistance = 1e-9;
+inline constexpr RigExecReal kRigExecDivisionFloor = RigExecReal(1e-30);
+inline constexpr RigExecReal kRigExecLengthSqEpsilon = RigExecReal(1e-12);
+inline constexpr RigExecReal kRigExecPlanarLengthSqEpsilon = RigExecReal(1e-24);
+inline constexpr RigExecReal kRigExecCollapsedEdgeRatioSq = RigExecReal(1e-24);
+inline constexpr RigExecReal kRigExecRayHitMinDistance = RigExecReal(1e-9);
 
-inline constexpr double kRigExecFrameEpsilonScale = 1e-10;
-inline constexpr double kRigExecRelativeLengthTolerance = 1e-12;
-inline constexpr double kRigExecSplineIkEpsilon = 1e-10;
-inline constexpr double kRigExecArcLengthTolerance = 1e-15;
-inline constexpr double kRigExecCurveParamStepTolerance = 1e-16;
-inline constexpr double kRigExecSkeleton2dLockReachTolerance = 1e-9;
-inline constexpr double kRigExecBone2dPlanarTolerance = 1e-9;
+inline constexpr RigExecReal kRigExecFrameEpsilonScale = RigExecReal(1e-10);
+inline constexpr RigExecReal kRigExecRelativeLengthTolerance =
+    RigExecReal(1e-12);
+inline constexpr RigExecReal kRigExecSplineIkEpsilon = RigExecReal(1e-10);
+inline constexpr RigExecScratch kRigExecArcLengthTolerance =
+    RigExecScratch(1e-15);
+inline constexpr RigExecScratch kRigExecCurveParamStepTolerance =
+    RigExecScratch(1e-16);
+inline constexpr RigExecReal kRigExecSkeleton2dLockReachTolerance =
+    RigExecReal(1e-9);
+inline constexpr RigExecReal kRigExecBone2dPlanarTolerance = RigExecReal(1e-9);
 
-inline constexpr double kRigExecWeightFrameSingularDeterminant = 1e-12;
-inline constexpr double kRigExecSingularMatrixDeterminant = 1e-14;
-inline constexpr double kRigExecHandednessDeterminant = 1e-10;
-inline constexpr double kRigExecRayTriangleDeterminant = 1e-16;
-inline constexpr double kRigExecStretchSolveDeterminant = 1e-18;
-inline constexpr double kRigExecIkFkJacobianDeterminant = 1e-14;
-inline constexpr double kRigExecSingularValueRatio = 1e-14;
-inline constexpr double kRigExecMatrixFactorEpsilon = 1e-10;
-inline constexpr double kRigExecLuPivotFloor = 1.0e-20;
-inline constexpr double RigExecRbfSingular = 1.0e-12;
+inline constexpr RigExecReal kRigExecWeightFrameSingularDeterminant =
+    RigExecReal(1e-12);
+inline constexpr RigExecReal kRigExecSingularMatrixDeterminant =
+    RigExecReal(1e-14);
+inline constexpr RigExecReal kRigExecHandednessDeterminant = RigExecReal(1e-10);
+inline constexpr RigExecReal kRigExecRayTriangleDeterminant =
+    RigExecReal(1e-16);
+inline constexpr RigExecReal kRigExecStretchSolveDeterminant =
+    RigExecReal(1e-18);
+inline constexpr RigExecReal kRigExecIkFkJacobianDeterminant =
+    RigExecReal(1e-14);
+inline constexpr RigExecReal kRigExecSingularValueRatio = RigExecReal(1e-14);
+inline constexpr double kRigExecMatrixFactorEpsilon = RigExecReal(1e-10);
+inline constexpr RigExecReal kRigExecLuPivotFloor = RigExecReal(1.0e-20);
+inline constexpr RigExecReal RigExecRbfSingular = RigExecReal(1.0e-12);
 
-inline constexpr double kRigExecScaleEpsilon = 1e-12;
-inline constexpr double kRigExecAngleEpsilon = 1e-12;
-inline constexpr double kRigExecAntiparallelTolerance = 1e-12;
-inline constexpr double kRigExecGimbalEpsilon = 1e-9;
-inline constexpr double kRigExecSkeleton2dLimitSlack = 1e-9;
-inline constexpr double kRigExecSkeleton2dBendSideEpsilon = 1e-9;
-inline constexpr double kRigExecQuatNormEpsilon = 1e-12;
-inline constexpr double kRigExecSwingTwistNormEpsilon = 1.0e-9;
-inline constexpr double kRigExecFrameBlendTwistNormEpsilon = 1e-15;
-inline constexpr double RigExecDualQuatEpsilon = 1e-9;
+inline constexpr RigExecReal kRigExecScaleEpsilon = RigExecReal(1e-12);
+inline constexpr RigExecReal kRigExecAngleEpsilon = RigExecReal(1e-12);
+inline constexpr RigExecReal kRigExecAntiparallelTolerance = RigExecReal(1e-12);
+inline constexpr RigExecReal kRigExecGimbalEpsilon = RigExecReal(1e-9);
+inline constexpr RigExecReal kRigExecSkeleton2dLimitSlack = RigExecReal(1e-9);
+inline constexpr RigExecReal kRigExecSkeleton2dBendSideEpsilon =
+    RigExecReal(1e-9);
+inline constexpr RigExecReal kRigExecQuatNormEpsilon = RigExecReal(1e-12);
+inline constexpr RigExecReal kRigExecSwingTwistNormEpsilon =
+    RigExecReal(1.0e-9);
+inline constexpr RigExecReal kRigExecFrameBlendTwistNormEpsilon =
+    RigExecReal(1e-15);
+inline constexpr RigExecReal RigExecDualQuatEpsilon = RigExecReal(1e-9);
 inline constexpr double kRigExecUnitAxisTolerance = 1e-10;
-inline constexpr double kRigExecUnitNormTolerance = 1e-12;
-inline constexpr double kRigExecAffineColumnTolerance = 1e-12;
-inline constexpr double kRigExecUnitScaleTolerance = 1e-15;
-inline constexpr double kRigExecScaleChangeTolerance = 1e-9;
-inline constexpr double kRigExecSwitchValueTolerance = 1e-9;
+inline constexpr RigExecReal kRigExecUnitNormTolerance = RigExecReal(1e-12);
+inline constexpr RigExecReal kRigExecAffineColumnTolerance = RigExecReal(1e-12);
+inline constexpr RigExecReal kRigExecUnitScaleTolerance = RigExecReal(1e-15);
+inline constexpr RigExecReal kRigExecScaleChangeTolerance = RigExecReal(1e-9);
+inline constexpr RigExecReal kRigExecSwitchValueTolerance = RigExecReal(1e-9);
 
-inline constexpr double kRigExecOrthogonalizeConvergence = 1e-12;
-inline constexpr double kRigExecIkFkMatchConvergence = 1e-12;
-inline constexpr double kRigExecSpaceMatchSettled = 1e-9;
-inline constexpr double kRigExecJacobiOffDiagonal = 1e-15;
-inline constexpr double kRigExecJacobiElementSkip = 1e-18;
-inline constexpr double kRigExecEigenvalueTieTolerance = 1e-8;
+inline constexpr RigExecReal kRigExecOrthogonalizeConvergence =
+    RigExecReal(1e-12);
+inline constexpr RigExecReal kRigExecIkFkMatchConvergence = RigExecReal(1e-12);
+inline constexpr RigExecReal kRigExecSpaceMatchSettled = RigExecReal(1e-9);
+inline constexpr RigExecReal kRigExecJacobiOffDiagonal = RigExecReal(1e-15);
+inline constexpr RigExecReal kRigExecJacobiElementSkip = RigExecReal(1e-18);
+inline constexpr RigExecReal kRigExecEigenvalueTieTolerance = RigExecReal(1e-8);
 
-inline constexpr double kRigExecRbfSameTranslation = 1.0e-9;
-inline constexpr double kRigExecRbfSampleMatchTolerance = 1.0e-9;
+inline constexpr RigExecReal kRigExecRbfSameTranslation = RigExecReal(1.0e-9);
+inline constexpr RigExecReal kRigExecRbfSampleMatchTolerance =
+    RigExecReal(1.0e-9);
 
-inline constexpr double kRigExecBvhRelativeSlack = 1e-15;
-inline constexpr double kRigExecBvhAbsoluteSlack = 1e-37;
+inline constexpr RigExecReal kRigExecBvhRelativeSlack = RigExecReal(1e-15);
+inline constexpr RigExecReal kRigExecBvhAbsoluteSlack = RigExecReal(1e-37);
 
 inline constexpr float kRigExecFloatLengthEpsilon = 1e-12f;
 inline constexpr float kRigExecFloatDenominatorEpsilon = 1e-12f;

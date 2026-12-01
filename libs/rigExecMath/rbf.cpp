@@ -11,17 +11,17 @@ namespace rigExec {
 
 namespace {
 
-constexpr RigExecReal kPi = 3.141592653589793238462643383279502884;
+constexpr RigExecReal kPi = RigExecReal(3.141592653589793238462643383279502884);
 
 const RigExecReal kInfinite = std::numeric_limits<RigExecReal>::infinity();
 
-constexpr RigExecReal kDefaultFalloff = 0.3;
+constexpr RigExecReal kDefaultFalloff = RigExecReal(0.3);
 
-constexpr RigExecReal kMinimumShare = 0.05;
+constexpr RigExecReal kMinimumShare = RigExecReal(0.05);
 
-constexpr RigExecReal kSameRotation = 1.0e-6;
+constexpr RigExecReal kSameRotation = RigExecReal(1.0e-6);
 
-constexpr RigExecReal kSameTranslation = 1.0e-9;
+constexpr RigExecReal kSameTranslation = RigExecReal(1.0e-9);
 RrQuatr
 MakeQuat(RigExecReal w, RigExecReal x, RigExecReal y, RigExecReal z)
 {
@@ -43,7 +43,8 @@ RigExecReal
 RigExecRbfGaussian(RigExecReal distance, RigExecReal radius)
 {
     if (radius <= 0.0) {
-        return distance <= 0.0 ? 1.0 : 0.0;
+        return distance <= RigExecReal(0.0) ? RigExecReal(1.0)
+                                            : RigExecReal(0.0);
     }
     const RigExecReal ratio = distance / radius;
     return std::exp(-(ratio * ratio));
@@ -53,9 +54,10 @@ RigExecReal
 RigExecRbfLinear(RigExecReal distance, RigExecReal radius)
 {
     if (radius <= 0.0) {
-        return distance <= 0.0 ? 1.0 : 0.0;
+        return distance <= RigExecReal(0.0) ? RigExecReal(1.0)
+                                            : RigExecReal(0.0);
     }
-    return std::max(0.0, 1.0 - distance / radius);
+    return std::max(RigExecReal(0.0), RigExecReal(1.0) - distance / radius);
 }
 
 RigExecReal
@@ -90,7 +92,7 @@ RigExecRbfCombine(RigExecReal angle, RigExecReal width, RigExecReal gap,
             return 0.0;
         }
         if (width <= 0.0) {
-            return angle <= 0.0 ? 0.0 : kInfinite;
+            return angle <= RigExecReal(0.0) ? RigExecReal(0.0) : kInfinite;
         }
         return angle / width;
     }
@@ -120,9 +122,9 @@ RigExecRbfCombine(RigExecReal angle, RigExecReal width, RigExecReal gap,
 RrQuatr
 RigExecRbfQuaternionFromEuler(const RrVec3r &euler)
 {
-    const RigExecReal hx = euler[0] * 0.5;
-    const RigExecReal hy = euler[1] * 0.5;
-    const RigExecReal hz = euler[2] * 0.5;
+    const RigExecReal hx = euler[0] * RigExecReal(0.5);
+    const RigExecReal hy = euler[1] * RigExecReal(0.5);
+    const RigExecReal hz = euler[2] * RigExecReal(0.5);
     const RigExecReal cx = std::cos(hx), cy = std::cos(hy), cz = std::cos(hz);
     const RigExecReal sx = std::sin(hx), sy = std::sin(hy), sz = std::sin(hz);
     return MakeQuat(cx * cy * cz + sx * sy * sz, sx * cy * cz - cx * sy * sz,
@@ -136,14 +138,16 @@ RigExecRbfEulerFromQuaternion(const RrQuatr &quaternion)
     const RrVec3r &v = quaternion.GetImaginary();
     const RigExecReal x = v[0], y = v[1], z = v[2];
 
-    const RigExecReal sinr = 2.0 * (w * x + y * z);
-    const RigExecReal cosr = 1.0 - 2.0 * (x * x + y * y);
-    const RigExecReal sinp = 2.0 * (w * y - z * x);
-    const RigExecReal pitch = std::abs(sinp) >= 1.0
-                                  ? std::copysign(kPi / 2.0, sinp)
+    const RigExecReal sinr = RigExecReal(2.0) * (w * x + y * z);
+    const RigExecReal cosr =
+        RigExecReal(1.0) - RigExecReal(2.0) * (x * x + y * y);
+    const RigExecReal sinp = RigExecReal(2.0) * (w * y - z * x);
+    const RigExecReal pitch = std::abs(sinp) >= RigExecReal(1.0)
+                                  ? std::copysign(kPi / RigExecReal(2.0), sinp)
                                   : std::asin(sinp);
-    const RigExecReal siny = 2.0 * (w * z + x * y);
-    const RigExecReal cosy = 1.0 - 2.0 * (y * y + z * z);
+    const RigExecReal siny = RigExecReal(2.0) * (w * z + x * y);
+    const RigExecReal cosy =
+        RigExecReal(1.0) - RigExecReal(2.0) * (y * y + z * z);
     return RrVec3r(std::atan2(sinr, cosr), pitch, std::atan2(siny, cosy));
 }
 
@@ -151,7 +155,8 @@ RigExecReal
 RigExecRbfAngleBetween(const RrQuatr &first, const RrQuatr &second)
 {
     const RigExecReal dot = QuatDot(first, second);
-    return 2.0 * std::acos(std::min(1.0, std::abs(dot)));
+    return RigExecReal(2.0) *
+           std::acos(std::min(RigExecReal(1.0), std::abs(dot)));
 }
 
 void
@@ -211,7 +216,7 @@ RigExecRbfSlerpEuler(const RrVec3r &first, const RrVec3r &second,
                        -end.GetImaginary()[1], -end.GetImaginary()[2]);
         dot = -dot;
     }
-    dot = std::min(1.0, std::max(-1.0, dot));
+    dot = std::min(RigExecReal(1.0), std::max(-RigExecReal(1.0), dot));
     const RigExecReal theta = std::acos(dot);
 
     RigExecReal b[4];
@@ -222,7 +227,8 @@ RigExecRbfSlerpEuler(const RrVec3r &first, const RrVec3r &second,
         b[3] = start.GetImaginary()[2];
     } else {
         const RigExecReal sine = std::sin(theta);
-        const RigExecReal firstShare = std::sin((1.0 - amount) * theta) / sine;
+        const RigExecReal firstShare =
+            std::sin((RigExecReal(1.0) - amount) * theta) / sine;
         const RigExecReal secondShare = std::sin(amount * theta) / sine;
         b[0] = start.GetReal() * firstShare + end.GetReal() * secondShare;
         for (int i = 0; i < 3; ++i) {
@@ -290,7 +296,7 @@ RigExecRbfInvert(const std::vector<std::vector<RigExecReal>> &matrix,
     inverse->assign(size, std::vector<RigExecReal>(size, 0.0));
     for (size_t i = 0; i < size; ++i) {
         for (size_t j = 0; j < size; ++j) {
-            (*inverse)[i][j] = work[i][size + j];
+            (*inverse)[i][j] = RigExecReal(work[i][size + j]);
         }
     }
     return true;
@@ -394,9 +400,10 @@ RigExecRbfSolver::Ratio(const RrQuatr &quaternion, size_t index,
                         const RrVec3r *translation) const
 {
     const RigExecReal angle =
-        _enableRotation ? Distance(quaternion, index) : 0.0;
-    const RigExecReal gap =
-        _enableTranslation ? TranslationDistance(translation, index) : 0.0;
+        _enableRotation ? Distance(quaternion, index) : RigExecReal(0.0);
+    const RigExecReal gap = _enableTranslation
+                                ? TranslationDistance(translation, index)
+                                : RigExecReal(0.0);
     return RigExecRbfCombine(angle, _Width(index), gap,
                              _TranslationWidth(index), _enableRotation,
                              _enableTranslation);
@@ -568,7 +575,7 @@ RigExecRbfSolver::Spacing() const
                 found = true;
             }
         }
-        out.push_back(found ? best : 0.0);
+        out.push_back(found ? best : RigExecReal(0.0));
     }
     return out;
 }
@@ -595,7 +602,7 @@ RigExecRbfSolver::TranslationSpacing() const
                 found = true;
             }
         }
-        out.push_back(found ? best : 0.0);
+        out.push_back(found ? best : RigExecReal(0.0));
     }
     return out;
 }
@@ -725,7 +732,7 @@ RigExecRbfSolver::Evaluate(const RrVec3r &euler, const RrVec3r *translation,
     Normalize(out);
     if (!allowNegativeWeights) {
         for (RigExecReal &value : *out) {
-            value = std::max(0.0, value);
+            value = std::max(RigExecReal(0.0), value);
         }
     }
 }
@@ -784,7 +791,7 @@ RigExecRbfSolver::Coverage(int steps) const
             }
         }
     }
-    return found ? worst : 1.0;
+    return found ? worst : RigExecReal(1.0);
 }
 
 RigExecReal
@@ -819,7 +826,8 @@ RigExecRbfSolver::Overshoot(int steps) const
                     high = std::max(high, value);
                     low = std::min(low, value);
                 }
-                worst = std::max(worst, std::max(high - 1.0, -low));
+                worst =
+                    std::max(worst, std::max(high - RigExecReal(1.0), -low));
             }
         }
     }
@@ -905,7 +913,7 @@ RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
     for (int perPoseStep = 0; perPoseStep < 2; ++perPoseStep) {
         const bool perPose = perPoseStep == 1;
         for (int step = 4; step < 27; ++step) {
-            const RigExecReal scale = step * 0.1;
+            const RigExecReal scale = step * RigExecReal(0.1);
             RigExecRbfSolverDesc attempt = common;
             if (perPose) {
                 attempt.radius = 0.0;

@@ -65,13 +65,15 @@ RigExecLimbSegmentLengths(RigExecReal restUpper, RigExecReal restLower,
                           RigExecReal poleLower, const RigExecLimbStretch &p,
                           RigExecReal *upper, RigExecReal *lower)
 {
-    const RigExecReal stretch = std::min(std::max(p.stretch, 0.0), 1.0);
-    const RigExecReal pin = std::min(std::max(p.pin, 0.0), 1.0);
+    const RigExecReal stretch =
+        std::min(std::max(p.stretch, RigExecReal(0.0)), RigExecReal(1.0));
+    const RigExecReal pin =
+        std::min(std::max(p.pin, RigExecReal(0.0)), RigExecReal(1.0));
     const RigExecReal a = restUpper * (p.upperScale - p.scaleCalibration);
     const RigExecReal b = restLower * (p.lowerScale - p.scaleCalibration);
     const RigExecReal chain = a + b;
     RigExecReal k = 1.0;
-    const RigExecReal soft = std::max(p.softDistance, 0.0);
+    const RigExecReal soft = std::max(p.softDistance, RigExecReal(0.0));
     if (chain > kRigExecLengthEpsilon) {
         if (soft > kRigExecLengthEpsilon && dist > chain - soft) {
             const RigExecReal eased =
@@ -83,17 +85,17 @@ RigExecLimbSegmentLengths(RigExecReal restUpper, RigExecReal restLower,
             k = dist / chain;
         }
     }
-    const RigExecReal sa = stretch * k * a + (1.0 - stretch) * a;
-    const RigExecReal sb = stretch * k * b + (1.0 - stretch) * b;
+    const RigExecReal sa = stretch * k * a + (RigExecReal(1.0) - stretch) * a;
+    const RigExecReal sb = stretch * k * b + (RigExecReal(1.0) - stretch) * b;
     const RigExecReal ua =
-        stretch * sa + (1.0 - stretch) * restUpper * p.upperScale;
+        stretch * sa + (RigExecReal(1.0) - stretch) * restUpper * p.upperScale;
     const RigExecReal ub =
-        stretch * sb + (1.0 - stretch) * restLower * p.lowerScale;
+        stretch * sb + (RigExecReal(1.0) - stretch) * restLower * p.lowerScale;
     if (upper) {
-        *upper = pin * poleUpper + (1.0 - pin) * ua;
+        *upper = pin * poleUpper + (RigExecReal(1.0) - pin) * ua;
     }
     if (lower) {
-        *lower = pin * poleLower + (1.0 - pin) * ub;
+        *lower = pin * poleLower + (RigExecReal(1.0) - pin) * ub;
     }
 }
 

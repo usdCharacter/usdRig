@@ -125,7 +125,7 @@ template <class V3f> struct RigExecNurbsPatchKernel {
                     t = 0.0;
                 }
             } else {
-                t = std::min(std::max(t, 0.0), 1.0);
+                t = std::min(std::max(t, RigExecReal(0.0)), RigExecReal(1.0));
             }
             return std::min(std::max(d0 + t * (d1 - d0), d0), d1);
         };
@@ -151,7 +151,9 @@ template <class V3f> struct RigExecNurbsPatchKernel {
                 RigExecReal saved = 0.0;
                 for (int r = 0; r < j; ++r) {
                     const RigExecReal denom = right[r + 1] + left[j - r];
-                    const RigExecReal temp = denom != 0.0 ? N[r] / denom : 0.0;
+                    const RigExecReal temp = denom != RigExecReal(0.0)
+                                                 ? N[r] / denom
+                                                 : RigExecReal(0.0);
                     N[r] = saved + right[r + 1] * temp;
                     saved = left[j - r] * temp;
                 }
@@ -204,7 +206,7 @@ template <class V3f> struct RigExecNurbsPatchKernel {
         if (!(wSum > 0.0)) {
             return V3f(0.0f, 0.0f, 0.0f);
         }
-        const RigExecReal inverse = 1.0 / wSum;
+        const RigExecReal inverse = RigExecReal(1.0) / wSum;
         return V3f(float(sum[0] * inverse), float(sum[1] * inverse),
                    float(sum[2] * inverse));
     }

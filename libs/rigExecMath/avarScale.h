@@ -16,7 +16,7 @@ namespace rigExec {
 ///
 /// This remains well above the point-frame degeneracy epsilon (1e-10 for a
 /// unit rest frame), while still representing a visually collapsed axis.
-inline constexpr RigExecReal RigExecAvarScaleFloor = 1e-4;
+inline constexpr RigExecReal RigExecAvarScaleFloor = RigExecReal(1e-4);
 
 /// True when strict authoring may accept this scale value.
 inline bool
@@ -54,7 +54,9 @@ RigExecNormalizeAvarScale(RigExecReal value)
 inline RigExecReal
 RigExecNormalizeRotationSign(RigExecReal value)
 {
-    return (std::isfinite(value) && value < 0.0) ? -1.0 : 1.0;
+    return (std::isfinite(value) && value < RigExecReal(0.0))
+               ? -RigExecReal(1.0)
+               : RigExecReal(1.0);
 }
 
 /// Pack one avars:rotationSign triple into the three low bits of a byte,
@@ -73,7 +75,7 @@ RigExecRotationSignMask(RigExecReal x, RigExecReal y, RigExecReal z)
 inline RigExecReal
 RigExecRotationSignFromMask(unsigned mask, int axis)
 {
-    return (mask & (1u << axis)) ? -1.0 : 1.0;
+    return (mask & (1u << axis)) ? -RigExecReal(1.0) : RigExecReal(1.0);
 }
 
 /// Writes \p count bound avar values in order: binding k writes value(k) to

@@ -66,7 +66,8 @@ RigExecBlendFramesKernel(const F &a, const F &b,
 {
     using Math = RigExecDualQuatMath<Point, Double>;
     using Params = RigExecTransformParamsKernelT<Point, Double>;
-    const RigExecReal w = std::min(std::max(weight, 0.0), 1.0);
+    const RigExecReal w =
+        std::min(std::max(weight, RigExecReal(0.0)), RigExecReal(1.0));
     if (!outRest) {
         if (w <= 0.0)
             return a;
@@ -155,14 +156,15 @@ RigExecDistributeTwistKernel(const F &start, const F &end,
     RigExecSwingTwistKernel<Point, Double>(rel, localAim, &swing, &twist);
 
     RigExecReal twistAngle =
-        2.0 *
+        RigExecReal(2.0) *
         std::atan2(Math::Dot(twist.GetImaginary(), localAim), twist.GetReal());
-    twistAngle += 2.0 * std::acos(-1.0) * twistTurns;
+    twistAngle += RigExecReal(2.0) * std::acos(-RigExecReal(1.0)) * twistTurns;
     if (!std::isfinite(twistAngle))
         return false;
 
     for (size_t k = 0; k < count; ++k) {
-        const RigExecReal w = std::min(std::max(weights[k], 0.0), 1.0);
+        const RigExecReal w =
+            std::min(std::max(weights[k], RigExecReal(0.0)), RigExecReal(1.0));
         const Quat swingK =
             Math::Slerp(w, Quat::GetIdentity(), swing).GetNormalized();
         const RigExecReal angK = twistAngle * w;

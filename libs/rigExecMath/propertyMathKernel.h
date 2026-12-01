@@ -144,9 +144,10 @@ RigExecEvaluateHermiteKeysKernel(const Key *keys, const Key *tangents,
     const RigExecReal t = (RigExecReal(x) - RigExecReal(a[0])) / h;
     const RigExecReal t2 = t * t;
     const RigExecReal t3 = t2 * t;
-    const RigExecReal h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
-    const RigExecReal h10 = t3 - 2.0 * t2 + t;
-    const RigExecReal h01 = -2.0 * t3 + 3.0 * t2;
+    const RigExecReal h00 =
+        RigExecReal(2.0) * t3 - RigExecReal(3.0) * t2 + RigExecReal(1.0);
+    const RigExecReal h10 = t3 - RigExecReal(2.0) * t2 + t;
+    const RigExecReal h01 = -RigExecReal(2.0) * t3 + RigExecReal(3.0) * t2;
     const RigExecReal h11 = t3 - t2;
     return float(h00 * a[1] + h10 * h * tangents[hi - 1][1] + h01 * b[1] +
                  h11 * h * tangents[hi][0]);

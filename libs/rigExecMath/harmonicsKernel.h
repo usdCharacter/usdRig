@@ -122,7 +122,7 @@ RigExecHarmonicsEnvelope(RigExecReal phase, RigExecReal length,
 {
     const RigExecReal fall =
         std::exp(-decay * phase / length) - phase * std::exp(-decay) / length;
-    return (1.0 - termination) * fall + termination;
+    return (RigExecReal(1.0) - termination) * fall + termination;
 }
 
 /// The offset at the current frame, in the space the positions are in.
@@ -141,7 +141,7 @@ RigExecHarmonicsOffset(const RigExecHarmonicsSettings &settings,
     if (!ringing || !positions || count < 2)
         return false;
     const RigExecReal length = settings.waves * settings.waveLength;
-    const RigExecReal twoPi = 6.283185307179586476925286766559;
+    const RigExecReal twoPi = RigExecReal(6.283185307179586476925286766559);
     const RigExecReal toRadians = twoPi / settings.waveLength;
     const RigExecReal scale =
         parameters.matchVelocity
@@ -165,7 +165,8 @@ RigExecHarmonicsOffset(const RigExecHarmonicsSettings &settings,
             RigExecHarmonicsEnvelope(phase, length, parameters.decay,
                                      parameters.termination);
         for (int a = 0; a < 3; ++a) {
-            const RigExecReal accel = prev[a] - 2.0 * here[a] + next[a];
+            const RigExecReal accel =
+                prev[a] - RigExecReal(2.0) * here[a] + next[a];
             sum[a] -= accel * ring;
         }
     }

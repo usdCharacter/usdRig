@@ -219,7 +219,8 @@ Length3(const RigExecReal *a)
 inline M4
 AxisRotation(int axis, RigExecReal degrees)
 {
-    const RigExecReal a = degrees * std::acos(-1.0) / 180.0;
+    const RigExecReal a =
+        degrees * std::acos(-RigExecReal(1.0)) / RigExecReal(180.0);
     const RigExecReal c = std::cos(a), s = std::sin(a);
     M4 m = Identity();
     const int i = (axis + 1) % 3, j = (axis + 2) % 3;
@@ -297,7 +298,8 @@ Orthonormal(const M4 &m)
 inline RigExecReal
 Unwrap(RigExecReal angle, RigExecReal hint)
 {
-    return angle + 360.0 * std::round((hint - angle) / 360.0);
+    return angle +
+           RigExecReal(360.0) * std::round((hint - angle) / RigExecReal(360.0));
 }
 
 /// Euler angles (degrees, indexed by axis) whose rotation in \p order
@@ -311,12 +313,12 @@ DecomposeEuler(const M4 &rot, const char order[3], const RigExecReal hint[3],
 {
     const int i = AxisOf(order[0]), j = AxisOf(order[1]), k = AxisOf(order[2]);
     const bool cyclic = (j == (i + 1) % 3);
-    const RigExecReal e = cyclic ? 1.0 : -1.0;
+    const RigExecReal e = cyclic ? RigExecReal(1.0) : -RigExecReal(1.0);
     const auto C = [&](int r, int c) { return rot[c * 4 + r]; };
     const RigExecReal cosB = std::hypot(C(k, j), C(k, k));
     const RigExecReal b = std::atan2(-e * C(k, i), cosB);
     RigExecReal a, g;
-    const RigExecReal deg = 180.0 / std::acos(-1.0);
+    const RigExecReal deg = RigExecReal(180.0) / std::acos(-RigExecReal(1.0));
     if (cosB > kRigExecGimbalEpsilon) {
         a = std::atan2(e * C(k, j), C(k, k));
         g = std::atan2(e * C(j, i), C(i, i));
@@ -335,9 +337,9 @@ DecomposeEuler(const M4 &rot, const char order[3], const RigExecReal hint[3],
     first[i] = a * deg;
     first[j] = b * deg;
     first[k] = g * deg;
-    second[i] = first[i] + 180.0;
-    second[j] = 180.0 - first[j];
-    second[k] = first[k] + 180.0;
+    second[i] = first[i] + RigExecReal(180.0);
+    second[j] = RigExecReal(180.0) - first[j];
+    second[k] = first[k] + RigExecReal(180.0);
     RigExecReal best = 0, chosen[3] = {0, 0, 0};
     for (int n = 0; n < 2; ++n) {
         const RigExecReal *candidate = n == 0 ? first : second;
@@ -368,7 +370,8 @@ Solve(const M4 &target, const M4 &parent, RigExecIkFkMatchChannels *ch)
     linear[12] = linear[13] = linear[14] = 0;
     M4 scale = Identity(), spin = Identity();
     for (int k = 0; k < 3; ++k) {
-        scale[k * 4 + k] = 1.0 / RigExecNormalizeAvarScale(ch->s[k]);
+        scale[k * 4 + k] =
+            RigExecReal(1.0) / RigExecNormalizeAvarScale(ch->s[k]);
     }
     if (ch->spin != 0.0) {
         spin = AxisRotation(0, -ch->spin * ch->sign[0]);
@@ -378,7 +381,8 @@ Solve(const M4 &target, const M4 &parent, RigExecIkFkMatchChannels *ch)
     for (int k = 0; k < 3; ++k)
         hint[k] = ch->r[k] * ch->sign[k];
     DecomposeEuler(rotation, ch->order, hint, angles);
-    const RigExecReal units = ch->units != 0.0 ? ch->units : 1.0;
+    const RigExecReal units =
+        ch->units != RigExecReal(0.0) ? ch->units : RigExecReal(1.0);
     for (int k = 0; k < 3; ++k) {
         ch->r[k] = angles[k] * ch->sign[k];
         ch->t[k] = local[12 + k] / units;
@@ -430,7 +434,8 @@ RigExecIkFkMatchRestLengths(const RigExecReal origins[3][3],
             out[c] = origins[i][0] * space[c] + origins[i][1] * space[4 + c] +
                      origins[i][2] * space[8 + c] + space[12 + c];
         }
-        const RigExecReal w = out[3] != 0.0 ? out[3] : 1.0;
+        const RigExecReal w =
+            out[3] != RigExecReal(0.0) ? out[3] : RigExecReal(1.0);
         for (int c = 0; c < 3; ++c)
             spaced[i][c] = out[c] / w;
     }
@@ -444,13 +449,13 @@ RigExecIkFkMatchRestLengths(const RigExecReal origins[3][3],
     const RigExecReal spacedLower = distance(spaced[1], spaced[2]);
     *upper = spacedUpper + upperOffset * (rawUpper > kRigExecLengthEpsilon
                                               ? spacedUpper / rawUpper
-                                              : 1.0);
+                                              : RigExecReal(1.0));
     *lower = spacedLower + lowerOffset * (rawLower > kRigExecLengthEpsilon
                                               ? spacedLower / rawLower
-                                              : 1.0);
+                                              : RigExecReal(1.0));
     const RigExecReal raw = rawUpper + rawLower;
-    *factor =
-        raw > kRigExecLengthEpsilon ? (spacedUpper + spacedLower) / raw : 1.0;
+    *factor = raw > kRigExecLengthEpsilon ? (spacedUpper + spacedLower) / raw
+                                          : RigExecReal(1.0);
 }
 
 /// The upper and lower stretch scales whose RigExecLimbSegmentLengths are
@@ -474,7 +479,7 @@ RigExecIkFkMatchSolveStretch(RigExecReal restUpper, RigExecReal restLower,
         if (std::abs(eu) < kRigExecIkFkMatchConvergence &&
             std::abs(el) < kRigExecIkFkMatchConvergence)
             break;
-        const RigExecReal h = 1e-6;
+        const RigExecReal h = RigExecReal(1e-6);
         RigExecLimbStretch q = p;
         q.upperScale += h;
         RigExecLimbSegmentLengths(restUpper, restLower, dist, poleUpper,
@@ -547,8 +552,10 @@ RigExecIkFkMatchIk(const RigExecIkFkMatchIkInputs &in,
     const RigExecReal upper[3] = {mid[0] - root[0], mid[1] - root[1],
                                   mid[2] - root[2]};
     RigExecReal pole[3] = {mid[0], mid[1], mid[2]};
-    const RigExecReal pin = std::min(std::max(in.limb.pin, 0.0), 1.0);
-    const RigExecReal distance = pin > 0.0 ? 0.0 : in.poleDistance;
+    const RigExecReal pin =
+        std::min(std::max(in.limb.pin, RigExecReal(0.0)), RigExecReal(1.0));
+    const RigExecReal distance =
+        pin > RigExecReal(0.0) ? RigExecReal(0.0) : in.poleDistance;
     if (dist > kRigExecLengthEpsilon) {
         for (RigExecReal &v : aim)
             v /= dist;
@@ -635,7 +642,8 @@ RigExecIkFkMatchPole(const RigExecReal target[3],
     k::M4 parentInverse;
     if (!k::Inverse(parent, &parentInverse))
         return false;
-    const RigExecReal units = pole->units != 0.0 ? pole->units : 1.0;
+    const RigExecReal units =
+        pole->units != RigExecReal(0.0) ? pole->units : RigExecReal(1.0);
     for (int c = 0; c < 3; ++c) {
         RigExecReal v = parentInverse[12 + c];
         for (int r = 0; r < 3; ++r)

@@ -28,7 +28,7 @@ struct RigExecAutoClavicleConstants {
     /// rigExec:basis, rotation rows in the anchor's frame (row-major 3x3).
     RigExecReal basis[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     RigExecReal ikValue = 1.0;
-    RigExecReal gain = 0.4;
+    RigExecReal gain = RigExecReal(0.4);
     /// 0 gaussian, 1 linear.
     int kernel = 0;
     bool normalize = true;
@@ -61,7 +61,7 @@ struct RigExecAutoClavicleConstants {
 struct RigExecAutoClavicleConstantsView {
     const RigExecReal *basis = nullptr;
     RigExecReal ikValue = 1.0;
-    RigExecReal gain = 0.4;
+    RigExecReal gain = RigExecReal(0.4);
     int kernel = 0;
     bool normalize = true;
     const RigExecReal *swings = nullptr;
@@ -263,7 +263,7 @@ RotateAbout(const RigExecReal *v, const RigExecReal *axis, RigExecReal angle,
     Cross(axis, v, kxv);
     const RigExecReal kv = Dot(axis, v);
     for (int k = 0; k < 3; ++k) {
-        out[k] = v[k] * c + kxv[k] * s + axis[k] * kv * (1.0 - c);
+        out[k] = v[k] * c + kxv[k] * s + axis[k] * kv * (RigExecReal(1.0) - c);
     }
 }
 
@@ -317,7 +317,8 @@ AngleBetween(const RigExecReal *a, const RigExecReal *b)
 {
     const RigExecReal dot =
         a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
-    return 2.0 * std::acos(std::min(1.0, std::abs(dot)));
+    return RigExecReal(2.0) *
+           std::acos(std::min(RigExecReal(1.0), std::abs(dot)));
 }
 
 /// Pose weights of the swing taking the basis X axis onto unit `d`
@@ -339,7 +340,8 @@ PoseWeights(const RigExecAutoClavicleConstantsView &c, const RigExecReal *d,
     if (dot < -1.0 + kRigExecAntiparallelTolerance) {
         q[0] = 0.0, q[1] = 0.0, q[2] = 1.0, q[3] = 0.0;
     } else {
-        q[0] = 1.0 + dot, q[1] = 0.0, q[2] = -d[2], q[3] = d[1];
+        q[0] = RigExecReal(1.0) + dot, q[1] = RigExecReal(0.0), q[2] = -d[2],
+        q[3] = d[1];
         const RigExecReal size =
             std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
         for (RigExecReal &v : q)
@@ -352,12 +354,14 @@ PoseWeights(const RigExecAutoClavicleConstantsView &c, const RigExecReal *d,
         const RigExecReal angle = AngleBetween(swing, &c.swings[i * 4]);
         const RigExecReal width = c.widths[i];
         const RigExecReal ratio =
-            width <= 0.0
-                ? (angle <= 0.0 ? 0.0
-                                : std::numeric_limits<RigExecReal>::infinity())
+            width <= RigExecReal(0.0)
+                ? (angle <= RigExecReal(0.0)
+                       ? RigExecReal(0.0)
+                       : std::numeric_limits<RigExecReal>::infinity())
                 : angle / width;
-        kernels[i] = c.kernel == 1 ? std::max(0.0, 1.0 - ratio)
-                                   : std::exp(-(ratio * ratio));
+        kernels[i] = c.kernel == 1
+                         ? std::max(RigExecReal(0.0), RigExecReal(1.0) - ratio)
+                         : std::exp(-(ratio * ratio));
     }
     for (size_t row = 0; row < n; ++row) {
         RigExecReal total = 0.0;
@@ -436,10 +440,12 @@ RigExecAutoClavicleShift(const RigExecAutoClavicleConstantsView &c,
         PoseWeights(c, inBasis, &poses);
         RigExecReal sum = 0.0;
         for (size_t i = 0; i < poses.size() && i < c.gainCount; ++i) {
-            sum += c.gains[i] * std::clamp(poses[i], 0.0, 1.0);
+            sum += c.gains[i] *
+                   std::clamp(poses[i], RigExecReal(0.0), RigExecReal(1.0));
         }
         RigExecReal w = c.gain * f.amount * sum;
-        w = std::isfinite(w) ? std::clamp(w, 0.0, 1.0) : 0.0;
+        w = std::isfinite(w) ? std::clamp(w, RigExecReal(0.0), RigExecReal(1.0))
+                             : RigExecReal(0.0);
         *wOut = w;
         RigExecReal axis[3];
         Cross(d0, d, axis);
@@ -454,9 +460,12 @@ RigExecAutoClavicleShift(const RigExecAutoClavicleConstantsView &c,
             out[k] = turned[k] - arm[k];
     };
 
-    const RigExecReal span = 2.0 * c.ikValue - 1.0;
-    RigExecReal t = span != 0.0 ? (f.ikBlend - (1.0 - c.ikValue)) / span : 0.0;
-    t = std::isfinite(t) ? std::clamp(t, 0.0, 1.0) : 0.0;
+    const RigExecReal span = RigExecReal(2.0) * c.ikValue - RigExecReal(1.0);
+    RigExecReal t = span != RigExecReal(0.0)
+                        ? (f.ikBlend - (RigExecReal(1.0) - c.ikValue)) / span
+                        : RigExecReal(0.0);
+    t = std::isfinite(t) ? std::clamp(t, RigExecReal(0.0), RigExecReal(1.0))
+                         : RigExecReal(0.0);
     RigExecReal d[3] = {dFk[0], dFk[1], dFk[2]};
     RigExecReal w = 0.0;
     if (f.ikTargetPosed && t > 0.0) {
@@ -538,11 +547,12 @@ RigExecAutoClavicleShift(const RigExecAutoClavicleConstantsView &c,
             }
             const RigExecReal reach =
                 std::clamp(dist, std::abs(la - lb), la + lb);
-            const RigExecReal cosA = std::clamp(
-                (la * la + reach * reach - lb * lb) / (2.0 * la * reach), -1.0,
-                1.0);
-            const RigExecReal sinA =
-                std::sqrt(std::max(0.0, 1.0 - cosA * cosA));
+            const RigExecReal cosA =
+                std::clamp((la * la + reach * reach - lb * lb) /
+                               (RigExecReal(2.0) * la * reach),
+                           -RigExecReal(1.0), RigExecReal(1.0));
+            const RigExecReal sinA = std::sqrt(
+                std::max(RigExecReal(0.0), RigExecReal(1.0) - cosA * cosA));
             RigExecReal bend[3] = {dFk[0], dFk[1], dFk[2]};
             if (f.polePosed) {
                 const RigExecReal *pole = f.polePosed + 12;

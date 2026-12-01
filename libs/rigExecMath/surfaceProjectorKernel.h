@@ -195,7 +195,7 @@ RigExecRaycastSurfaceTrisT(const std::vector<Vec3f> &points,
         // leaves through is back-facing to it.
         if (std::abs(det) < kRigExecRayTriangleDeterminant)
             continue;
-        const RigExecReal inv = 1.0 / det;
+        const RigExecReal inv = RigExecReal(1.0) / det;
         const Vec3d t = origin - a;
         const RigExecReal u = (t * p) * inv;
         if (u < 0.0 || u > 1.0)
@@ -274,7 +274,7 @@ RigExecSurfaceFrameAtHitT(const std::vector<Vec3f> &points,
     if (normals.size() != points.size())
         return false;
 
-    const RigExecReal w = 1.0 - hit.u - hit.v;
+    const RigExecReal w = RigExecReal(1.0) - hit.u - hit.v;
     const Vec3d a = ToDouble<Vec3d>(points[hit.a]);
     const Vec3d b = ToDouble<Vec3d>(points[hit.b]);
     const Vec3d c = ToDouble<Vec3d>(points[hit.c]);
@@ -485,7 +485,7 @@ RigExecSolveSurfaceProjectorNotesT(
             const RigExecReal carried =
                 MeanRowLength<Mat4, Vec3d>(in.spaceFinal);
             if (carried > kRigExecMinLength && std::isfinite(carried)) {
-                spaceScale = carried / 3.0;
+                spaceScale = carried / RigExecReal(3.0);
             }
         } else {
             Note note;

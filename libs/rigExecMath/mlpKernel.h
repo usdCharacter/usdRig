@@ -151,13 +151,13 @@ RigExecMlActivate(RigExecMlActivation activation, RigExecReal x,
 {
     switch (activation) {
     case RigExecMlActivation::Relu:
-        return x < 0.0 ? 0.0 : x;
+        return x < RigExecReal(0.0) ? RigExecReal(0.0) : x;
     case RigExecMlActivation::LeakyRelu:
         return x < 0.0 ? x * alpha : x;
     case RigExecMlActivation::Tanh:
         return std::tanh(x);
     case RigExecMlActivation::Sigmoid:
-        return 1.0 / (1.0 + std::exp(-x));
+        return RigExecReal(1.0) / (RigExecReal(1.0) + std::exp(-x));
     case RigExecMlActivation::Linear:
     default:
         return x;
@@ -198,7 +198,8 @@ RigExecMlBuildNetwork(size_t inputCount, const std::vector<int> &sizes,
         layer.inputCount = width;
         layer.outputCount = size_t(sizes[l]);
         layer.activation = RigExecMlActivation(activations[l]);
-        layer.alpha = alphas.empty() ? 0.0 : RigExecReal(alphas[l]);
+        layer.alpha =
+            alphas.empty() ? RigExecReal(0.0) : RigExecReal(alphas[l]);
         layer.weightOffset = weightTotal;
         weightTotal += layer.inputCount * layer.outputCount;
         biasTotal += layer.outputCount;
@@ -237,7 +238,7 @@ RigExecMlEvaluate(const RigExecMlNetwork &network, const RigExecReal *input,
     if (mask == 0.0) {
         for (size_t r = 0; r < outputs; ++r) {
             output[r] = network.defaults.empty()
-                            ? 0.0
+                            ? RigExecReal(0.0)
                             : RigExecReal(network.defaults[r]);
         }
         return;

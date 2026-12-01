@@ -33,7 +33,7 @@ RigExecFrameEpsilonT(const std::array<Vec3, 4> &restPoints)
     const RigExecReal lx = (restPoints[1] - restPoints[0]).GetLength();
     const RigExecReal ly = (restPoints[2] - restPoints[0]).GetLength();
     const RigExecReal lz = (restPoints[3] - restPoints[0]).GetLength();
-    return kRigExecFrameEpsilonScale * std::max({1.0, lx, ly, lz});
+    return kRigExecFrameEpsilonScale * std::max({RigExecReal(1.0), lx, ly, lz});
 }
 
 /// Row-basis matrix [q1-q0; q2-q0; q3-q0]: with the row-vector convention

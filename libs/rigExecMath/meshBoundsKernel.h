@@ -47,7 +47,9 @@ RigExecApplyVolumeCorrectKernel(std::vector<Point> *points,
     // reference; strength blends the correction.
     const RigExecReal full = std::cbrt(referenceVolume / current);
     const RigExecReal scale =
-        1.0 + std::min(std::max(strength, 0.0), 1.0) * (full - 1.0);
+        RigExecReal(1.0) +
+        std::min(std::max(strength, RigExecReal(0.0)), RigExecReal(1.0)) *
+            (full - RigExecReal(1.0));
     Point centroid(0.0f);
     for (const Point &p : *points) {
         centroid += p;

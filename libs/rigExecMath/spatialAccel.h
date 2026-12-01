@@ -89,7 +89,7 @@ BoxLowerSq(const BvhNode &node, const Vec3 &p)
 
 // Unit roundoff of the leaf float arithmetic.
 constexpr RigExecReal kRigExecBvhUnitRoundoff =
-    RigExecReal(std::numeric_limits<float>::epsilon()) * 0.5;
+    RigExecReal(std::numeric_limits<float>::epsilon()) * RigExecReal(0.5);
 
 // Conservative arithmetic envelope for clamped segment projection and
 // distance: the reconstructed point is a rounded convex combination of
@@ -119,8 +119,8 @@ inline RigExecReal
 BvhDistStar(RigExecReal bestDist, RigExecReal coordMag)
 {
     const RigExecReal u = kRigExecBvhUnitRoundoff;
-    return bestDist * (1.0 + 16.0 * u) +
-           4.0 * kRigExecBvhKernelFlops * u * coordMag;
+    return bestDist * (RigExecReal(1.0) + RigExecReal(16.0) * u) +
+           RigExecReal(4.0) * kRigExecBvhKernelFlops * u * coordMag;
 }
 
 // Sound prune pad: an upper bound on how far a node's exact lower bound
@@ -136,8 +136,9 @@ BvhPrunePad(RigExecReal coordMag, RigExecReal distStar, RigExecReal lower)
 {
     const RigExecReal u = kRigExecBvhUnitRoundoff;
     const RigExecReal e1 =
-        kRigExecBvhKernelFlops * u * coordMag + 2.0 * u * distStar;
-    return 2.0 * distStar * e1 + e1 * e1 + 6.0 * u * distStar * distStar +
+        kRigExecBvhKernelFlops * u * coordMag + RigExecReal(2.0) * u * distStar;
+    return RigExecReal(2.0) * distStar * e1 + e1 * e1 +
+           RigExecReal(6.0) * u * distStar * distStar +
            kRigExecBvhRelativeSlack * lower + kRigExecBvhAbsoluteSlack;
 }
 

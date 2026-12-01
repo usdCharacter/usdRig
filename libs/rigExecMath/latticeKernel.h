@@ -33,7 +33,8 @@ RigExecLatticeBernstein(int degree, int index, RigExecReal t)
     for (int k = 0; k < index; ++k) {
         coefficient *= RigExecReal(degree - k) / RigExecReal(index - k);
     }
-    return coefficient * std::pow(t, index) * std::pow(1.0 - t, degree - index);
+    return coefficient * std::pow(t, RigExecReal(index)) *
+           std::pow(RigExecReal(1.0) - t, RigExecReal(degree - index));
 }
 
 /// A lattice bind: every rest point's Bernstein factors along the three cage
@@ -203,13 +204,14 @@ RigExecLatticePointDelta(const Point *cageDeltas, int dx, int dy, int dz,
         }
     } else {
         for (int c = 0; c < dz; ++c) {
-            const RigExecReal vc = c >= r[4] && c < r[5] ? fc[c - r[4]] : 0.0;
+            const RigExecReal vc =
+                c >= r[4] && c < r[5] ? fc[c - r[4]] : RigExecReal(0.0);
             for (int b = 0; b < dy; ++b) {
                 const RigExecReal vb =
-                    b >= r[2] && b < r[3] ? fb[b - r[2]] : 0.0;
+                    b >= r[2] && b < r[3] ? fb[b - r[2]] : RigExecReal(0.0);
                 for (int a = 0; a < dx; ++a) {
                     const RigExecReal va =
-                        a >= r[0] && a < r[1] ? fa[a - r[0]] : 0.0;
+                        a >= r[0] && a < r[1] ? fa[a - r[0]] : RigExecReal(0.0);
                     delta +=
                         cageDeltas[(c * dy + b) * dx + a] * float(va * vb * vc);
                 }

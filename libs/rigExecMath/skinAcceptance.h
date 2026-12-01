@@ -40,9 +40,10 @@ RigExecDualQuatWeightsSafe(const Layout &layout)
         }
         if (total == 0)
             continue;
-        const RigExecReal absolute = total + std::abs(1.0 - total);
-        if (absolute > 1e6 || !(pivot - std::max(0.0, total - 1.0) >
-                                1e-6 * std::max(1.0, absolute)))
+        const RigExecReal absolute = total + std::abs(RigExecReal(1.0) - total);
+        if (absolute > RigExecReal(1e6) ||
+            !(pivot - std::max(RigExecReal(0.0), total - RigExecReal(1.0)) >
+              RigExecReal(1e-6) * std::max(RigExecReal(1.0), absolute)))
             return false;
     }
     return true;

@@ -118,7 +118,8 @@ RigExecReconstructFrame(const std::array<RrVec3r, 4> &restPoints,
     const bool evenPermutation = (aimIdx == 1 && upIdx == 2) ||
                                  (aimIdx == 2 && upIdx == 3) ||
                                  (aimIdx == 3 && upIdx == 1);
-    const RigExecReal sideSign = evenPermutation ? 1.0 : -1.0;
+    const RigExecReal sideSign =
+        evenPermutation ? RigExecReal(1.0) : -RigExecReal(1.0);
 
     const RrVec3r po = posePoints[0];
     const RigExecReal eps = RigExecFrameEpsilon(restPoints);
@@ -160,11 +161,12 @@ RigExecReconstructFrame(const std::array<RrVec3r, 4> &restPoints,
     eSide.Normalize();
 
     RigExecReal sAim = aLen / lAim;
-    RigExecReal sUp = twistUnderdetermined ? 1.0 : uLen / lUp;
+    RigExecReal sUp = twistUnderdetermined ? RigExecReal(1.0) : uLen / lUp;
     const RigExecReal dSide = RrDot(posePoints[sideIdx] - po, eSide);
     RigExecReal sSide = std::abs(dSide) / lSide;
     RigExecReal sigma =
-        (dSide > 0) ? 1.0 : (dSide < 0 ? -1.0 : args.zeroSideSign);
+        (dSide > 0) ? RigExecReal(1.0)
+                    : (dSide < 0 ? -RigExecReal(1.0) : args.zeroSideSign);
 
     switch (args.policy) {
     case RigExecFramePolicy::Rigid:

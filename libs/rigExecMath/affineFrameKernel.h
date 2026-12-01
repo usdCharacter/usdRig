@@ -1071,7 +1071,8 @@ template <class M> struct RigExecAffineFrameKernel {
         // frame in this unsupported case rather than poisoning all
         // downstream skinning.
         RigExecReal length = in.restLength;
-        if (direction.GetLength() < 1e-6 * std::max(1.0, length) ||
+        if (direction.GetLength() <
+                RigExecReal(1e-6) * std::max(RigExecReal(1.0), length) ||
             Row(result, 1).GetLength() < kRigExecLengthEpsilon)
             return result;
         auto keep = in.keepAxis;
@@ -1090,19 +1091,21 @@ template <class M> struct RigExecAffineFrameKernel {
                            in.bulge);
         RigExecReal smooth = in.bulgeSmooth;
         if (bulge > 1 && in.useBulgeMax) {
-            RigExecReal bound = std::max(1.0, in.bulgeMax), range = bound - 1;
+            RigExecReal bound = std::max(RigExecReal(1.0), in.bulgeMax),
+                        range = bound - 1;
             RigExecReal soft =
                 range > 0 ? 1 + range * std::atan((bulge - 1) / range) * 2 /
-                                    3.14159265358979323846
+                                    RigExecReal(3.14159265358979323846)
                           : 1;
             bulge = (1 - smooth) * std::min(bulge, bound) + smooth * soft;
         }
         if (bulge < 1 && in.useBulgeMin) {
-            RigExecReal bound = std::clamp(in.bulgeMin, 0.0, 1.0),
+            RigExecReal bound = std::clamp(in.bulgeMin, RigExecReal(0.0),
+                                           RigExecReal(1.0)),
                         range = 1 - bound;
             RigExecReal soft =
                 range > 0 ? 1 - range * std::atan((1 - bulge) / range) * 2 /
-                                    3.14159265358979323846
+                                    RigExecReal(3.14159265358979323846)
                           : 1;
             bulge = (1 - smooth) * std::max(bulge, bound) + smooth * soft;
         }
@@ -1180,7 +1183,8 @@ template <class M> struct RigExecAffineFrameKernel {
         }
         RigExecReal w0 = 1 - weight, w1 = weight;
         if (cosine < 1 - 1e-4) {
-            RigExecReal angle = std::acos(std::clamp(cosine, -1.0, 1.0)),
+            RigExecReal angle = std::acos(std::clamp(cosine, -RigExecReal(1.0),
+                                                     RigExecReal(1.0))),
                         denominator = std::sin(angle);
             w0 = std::sin((1 - weight) * angle) / denominator;
             w1 = std::sin(weight * angle) / denominator;
