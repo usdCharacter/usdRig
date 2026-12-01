@@ -19,6 +19,7 @@
 #include "rigExecEvalCore/host.h"
 #include "rigExecEvalCore/kinds.h"
 #include "rigExecEvalCore/step.h"
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/rangeRunner.h"
 #include "rigExecMath/spatialAccel.h"
 #include "rigExecMath/volumeFieldCheck.h"
@@ -177,7 +178,7 @@ SegmentDistance(const typename Math::Vec3f &p, const typename Math::Vec3f &a,
 {
     const typename Math::Vec3f ab = b - a;
     const float lengthSq = ab.GetLengthSq();
-    if (lengthSq <= 1e-20f) {
+    if (lengthSq <= kRigExecFloatLengthSqEpsilon) {
         return (p - a).GetLength();
     }
     const float t = Clamp01(Math::Dot(p - a, ab) / lengthSq);

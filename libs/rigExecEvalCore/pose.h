@@ -47,6 +47,7 @@
 #include "rigExecGraph/windowHistory.h"
 #include "rigExecMath/autoClavicleKernel.h"
 #include "rigExecMath/avarScale.h"
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/ikFkMatchKernel.h"
 #include "rigExecMath/jointGroupKernel.h"
 #include "rigExecMath/poseArithmeticKernel.h"
@@ -403,7 +404,6 @@ RowBasis3(const std::array<typename Math::Vec3, 4> &pts)
         pts[3][0] - pts[0][0], pts[3][1] - pts[0][1], pts[3][2] - pts[0][2]);
 }
 
-// The frame epsilon: 1e-10 over the rest edge lengths and 1.
 template <class Math>
 double
 FrameEpsilon(const std::array<typename Math::Vec3, 4> &restPoints)
@@ -411,7 +411,7 @@ FrameEpsilon(const std::array<typename Math::Vec3, 4> &restPoints)
     const double lx = Length3<Math>(Sub3<Math>(restPoints[1], restPoints[0]));
     const double ly = Length3<Math>(Sub3<Math>(restPoints[2], restPoints[0]));
     const double lz = Length3<Math>(Sub3<Math>(restPoints[3], restPoints[0]));
-    return 1e-10 * std::max({1.0, lx, ly, lz});
+    return kRigExecFrameEpsilonScale * std::max({1.0, lx, ly, lz});
 }
 
 // The affine map restPoints -> posePoints, decomposed through the row
@@ -469,7 +469,7 @@ QuatFromAxisAngle(const typename Math::Vec3 &axis, double degrees)
     Math::SinCos(radians, &sinR, &cosR);
     const typename Math::Vec3 im = Scale3<Math>(axis, sinR);
     const double len = std::sqrt(Dot3<Math>(im, im) + cosR * cosR);
-    if (len < 1e-10) {
+    if (len < kRrMinVectorLength) {
         return Math::QuatFromComponents(1.0, 0.0, 0.0, 0.0);
     }
     const double inv = 1.0 / len;
@@ -566,9 +566,9 @@ OrthogonalizeBasis3(typename Math::Vec3 *tx, typename Math::Vec3 *ty,
     typename Math::Vec3 bz = Math::Vec3Of(0, 0, 0);
     typename Math::Vec3 cz = Math::Vec3Of(0, 0, 0);
     if (normalize) {
-        Normalize3<Math>(tx, 1e-10);
-        Normalize3<Math>(ty, 1e-10);
-        Normalize3<Math>(tz, 1e-10);
+        Normalize3<Math>(tx, kRrMinVectorLength);
+        Normalize3<Math>(ty, kRrMinVectorLength);
+        Normalize3<Math>(tz, kRrMinVectorLength);
         ax = *tx;
         ay = *ty;
         az = *tz;
@@ -576,9 +576,9 @@ OrthogonalizeBasis3(typename Math::Vec3 *tx, typename Math::Vec3 *ty,
         ax = *tx;
         ay = *ty;
         az = *tz;
-        Normalize3<Math>(&ax, 1e-10);
-        Normalize3<Math>(&ay, 1e-10);
-        Normalize3<Math>(&az, 1e-10);
+        Normalize3<Math>(&ax, kRrMinVectorLength);
+        Normalize3<Math>(&ay, kRrMinVectorLength);
+        Normalize3<Math>(&az, kRrMinVectorLength);
     }
     if (IsCloseVec3<Math>(ax, ay, eps) || IsCloseVec3<Math>(ax, az, eps) ||
         IsCloseVec3<Math>(ay, az, eps)) {
@@ -600,9 +600,9 @@ OrthogonalizeBasis3(typename Math::Vec3 *tx, typename Math::Vec3 *ty,
         cy = Scale3<Math>(Add3<Math>(*ty, by), 0.5);
         cz = Scale3<Math>(Add3<Math>(*tz, bz), 0.5);
         if (normalize) {
-            Normalize3<Math>(&cx, 1e-10);
-            Normalize3<Math>(&cy, 1e-10);
-            Normalize3<Math>(&cz, 1e-10);
+            Normalize3<Math>(&cx, kRrMinVectorLength);
+            Normalize3<Math>(&cy, kRrMinVectorLength);
+            Normalize3<Math>(&cz, kRrMinVectorLength);
         }
         const typename Math::Vec3 xDiff = Sub3<Math>(*tx, cx);
         const typename Math::Vec3 yDiff = Sub3<Math>(*ty, cy);
@@ -620,9 +620,9 @@ OrthogonalizeBasis3(typename Math::Vec3 *tx, typename Math::Vec3 *ty,
         ay = *ty;
         az = *tz;
         if (!normalize) {
-            Normalize3<Math>(&ax, 1e-10);
-            Normalize3<Math>(&ay, 1e-10);
-            Normalize3<Math>(&az, 1e-10);
+            Normalize3<Math>(&ax, kRrMinVectorLength);
+            Normalize3<Math>(&ay, kRrMinVectorLength);
+            Normalize3<Math>(&az, kRrMinVectorLength);
         }
     }
     return iter < maxIters;
@@ -647,7 +647,7 @@ Orthonormalize4(typename Math::Mat4 *m)
     (*m)[2][0] = r2[0];
     (*m)[2][1] = r2[1];
     (*m)[2][2] = r2[2];
-    if ((*m)[3][3] != 1.0 && !IsClose((*m)[3][3], 0.0, 1e-10)) {
+    if ((*m)[3][3] != 1.0 && !IsClose((*m)[3][3], 0.0, kRrMinVectorLength)) {
         (*m)[3][0] /= (*m)[3][3];
         (*m)[3][1] /= (*m)[3][3];
         (*m)[3][2] /= (*m)[3][3];
@@ -837,7 +837,7 @@ DecomposePartialTransform(const typename Math::Mat4 &transform)
         const typename Math::Vec3 row =
             Math::Vec3Of(basis[axis][0], basis[axis][1], basis[axis][2]);
         const double length = Length3<Math>(row);
-        if (length > 1e-12) {
+        if (length > kRigExecLengthEpsilon) {
             scale[axis] = length;
             const typename Math::Vec3 unit = Scale3<Math>(row, 1.0 / length);
             basis[axis][0] = unit[0];
@@ -852,18 +852,22 @@ DecomposePartialTransform(const typename Math::Mat4 &transform)
     const double len = Length3<Math>(im);
     typename Math::Vec3 rotAxis = Math::Vec3Of(1, 0, 0);
     double angle = 0.0;
-    if (len > 1e-10) {
+    if (len > kRrMinVectorLength) {
         const double x = std::acos(std::min(std::max(w, -1.0), 1.0));
         rotAxis = Scale3<Math>(im, 1.0 / len);
-        if (std::fabs(Dot3<Math>(rotAxis, rotAxis) - 1.0) >= 1e-10) {
+        if (std::fabs(Dot3<Math>(rotAxis, rotAxis) - 1.0) >=
+            kRigExecUnitAxisTolerance) {
             const double nlen = Length3<Math>(rotAxis);
-            rotAxis =
-                Scale3<Math>(rotAxis, 1.0 / (nlen > 1e-10 ? nlen : 1e-10));
+            rotAxis = Scale3<Math>(
+                rotAxis,
+                1.0 / (nlen > kRrMinVectorLength ? nlen : kRrMinVectorLength));
         }
         angle = 2.0 * x * (180.0 / 3.14159265358979323846);
     }
     const double axisLen = Length3<Math>(rotAxis);
-    d.axis = Scale3<Math>(rotAxis, 1.0 / (axisLen > 1e-10 ? axisLen : 1e-10));
+    d.axis = Scale3<Math>(
+        rotAxis,
+        1.0 / (axisLen > kRrMinVectorLength ? axisLen : kRrMinVectorLength));
     if (angle > 180.0) {
         angle -= 360.0;
     }
@@ -963,13 +967,14 @@ RotateOntoProjected(const typename Math::Vec3 &v1,
                     const typename Math::Vec3 &v2,
                     const typename Math::Vec3 &axisParam)
 {
-    const typename Math::Vec3 axis = Normalized3<Math>(axisParam, 1e-10);
+    const typename Math::Vec3 axis =
+        Normalized3<Math>(axisParam, kRrMinVectorLength);
     typename Math::Vec3 v1Proj =
         Sub3<Math>(v1, Scale3<Math>(axis, Dot3<Math>(v1, axis)));
     typename Math::Vec3 v2Proj =
         Sub3<Math>(v2, Scale3<Math>(axis, Dot3<Math>(v2, axis)));
-    Normalize3<Math>(&v1Proj, 1e-10);
-    Normalize3<Math>(&v2Proj, 1e-10);
+    Normalize3<Math>(&v1Proj, kRrMinVectorLength);
+    Normalize3<Math>(&v2Proj, kRrMinVectorLength);
     const double sinTheta = Dot3<Math>(Cross3<Math>(v1Proj, v2Proj), axis);
     const double cosTheta = Dot3<Math>(v1Proj, v2Proj);
     double theta = 0;
@@ -1545,7 +1550,7 @@ RotationOnlyUp(const typename Math::Mat4 &up, bool rotationOnly,
     pose_ops::PoseRotationT<Math> rotation;
     rotation.axis = Math::Vec3Of(1.0, 0.0, 0.0);
     rotation.angle = 0.0;
-    if (len > 1e-10) {
+    if (len > kRrMinVectorLength) {
         const double x = std::acos(pose_ops::Clamp(w, -1.0, 1.0));
         rotation.axis = pose_ops::Scale3<Math>(im, 1.0 / len);
         constexpr double pi = 3.141592653589793;
