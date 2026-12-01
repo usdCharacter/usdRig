@@ -116,6 +116,9 @@ struct RigExecHostInputInfo {
     bool fed = false;
     /// ClearHostInput tells an explicit block apart from a missing value.
     bool tellsBlocked = false;
+    bool transform = false;
+    bool anchored = false;
+    std::string anchor;
 };
 
 class RigExecHostInputs {

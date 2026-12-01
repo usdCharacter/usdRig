@@ -16,6 +16,7 @@
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/getenv.h"
 #include "pxr/base/tf/pathUtils.h"
+#include "pxr/base/tf/setenv.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/vt/value.h"
 #include "pxr/usd/usd/prim.h"
@@ -1261,6 +1262,46 @@ SchemaResourceDir(const std::string &fixturesDir)
 
 } // namespace
 
+void
+TestInlineMatchesDispatched(const std::string &fixturesDir)
+{
+    const char *const kInline = "RIGEXEC_BAKED_INLINE_US";
+    const std::string saved = TfGetenv(kInline);
+    auto defaults = OpenRig(fixturesDir + "/" + kTwoLimbs, kLimbsRig);
+    TfSetenv(kInline, "0");
+    auto dispatched = OpenRig(fixturesDir + "/" + kTwoLimbs, kLimbsRig);
+    if (saved.empty())
+        TfUnsetenv(kInline);
+    else
+        TfSetenv(kInline, saved);
+    CHECK(defaults.evaluator && dispatched.evaluator);
+    if (!defaults.evaluator || !dispatched.evaluator)
+        return;
+    for (const double time : {0.0, 3.0, 6.0, 7.0, 12.0, 6.0}) {
+        const RigExecRigPose a =
+            defaults.evaluator->Evaluate(UsdTimeCode(time));
+        const RigExecRigPose b =
+            dispatched.evaluator->Evaluate(UsdTimeCode(time));
+        CHECK(a.valid && b.valid);
+        rigExecTest::ComparePose(
+            &failures, "inline vs dispatched at " + std::to_string(time), b, a);
+    }
+    const auto &inlined = rigExec::RigExecBakedProgramAccess::StepGraph(
+        *defaults.evaluator->GetBakedProgram());
+    const auto &spread = rigExec::RigExecBakedProgramAccess::StepGraph(
+        *dispatched.evaluator->GetBakedProgram());
+    CHECK(SerialExecutor() ||
+          inlined.clustering.inlineUs == kRigExecBakedInlineRunUs);
+    CHECK(spread.clustering.inlineUs == 0);
+    CHECK(inlined.clustering.opCosts.size() == inlined.opGraph.ops.size());
+    double candidateCost = 0;
+    for (const uint32_t c : inlined.opExecution.touched)
+        if (c < inlined.clustering.opCosts.size())
+            candidateCost += inlined.clustering.opCosts[c];
+    CHECK(inlined.opExecution.touchedValid);
+    CHECK(SerialExecutor() || candidateCost < inlined.clustering.inlineUs);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1276,6 +1317,12 @@ main(int argc, char **argv)
     }
     std::printf("testRigExecOneLoopAcceptance: %s executor\n",
                 SerialExecutor() ? "serial" : "parallel");
+    if (argc > 2 && std::string(argv[2]) == "--inline-parity") {
+        TestInlineMatchesDispatched(fixturesDir);
+        std::printf(failures ? "%d FAILURE(S)\n" : "inline parity passed\n",
+                    failures);
+        return failures ? 1 : 0;
+    }
     TestCrossDomainTrace(fixturesDir);
     TestTwoLimbs(fixturesDir);
     TestPrecedingWeight(fixturesDir);

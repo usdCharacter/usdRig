@@ -4,8 +4,8 @@
 
 libs/rigExecAuthoring/generateSkinWeights.cpp | rigExec/internal/rigEvaluatorInternal.h
 libs/rigExecAuthoring/generateSkinWeights.cpp | rigExec/internal/weightPackets.h
-libs/rigExecGpu/gpuDeformExecutor.cpp | rigExec/internal/gpuDeformTranslation.h
-libs/rigExecGpu/gpuDeformExecutor.h | rigExec/internal/gpuCloth.h
+libs/rigExecGpu/gpuRunner.cpp | rigExec/internal/gpuDeformTranslation.h
+libs/rigExecGpu/gpuRunner.cpp | rigExec/internal/gpuCloth.h
 libs/rigExecImaging/bridge.cpp | rigExec/internal/frameCacheSparsity.h
 libs/rigExecImaging/bridge.cpp | rigExec/internal/parallel.h
 libs/rigExecImaging/bridge.h | rigExec/internal/outputAffectedIndex.h

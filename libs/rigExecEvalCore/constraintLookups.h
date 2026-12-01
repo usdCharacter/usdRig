@@ -1042,18 +1042,6 @@ LookUpConstraint(Host &host, ConstraintStepCache &cache, const OpLookup &lookup,
             return Elements(type, value, 0, &none) || bad();
         return Put(type, value, rigExecStd::Mat4d(1.0)) || bad();
     }
-    case L::ConstraintDeltaBase: {
-        const int d = facts.deltaBase;
-        if (!host.inputs().deltaBaseValid(d))
-            return bad();
-        if (lookup.read == 1)
-            return Put(type, value,
-                       uint8_t(host.inputs().deltaBaseOk(d) ? 1 : 0)) ||
-                   bad();
-        typename Math::Mat4 base = Math::Identity4();
-        host.inputs().deltaBaseMatrix(d, &base);
-        return Put(type, value, ToStd<Math>(base)) || bad();
-    }
     default:
         return bad();
     }

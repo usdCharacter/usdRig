@@ -252,8 +252,7 @@ enum class _GenericMalformedCase : size_t {
     ClusterPredecessorRange,
     ClusterMapCount,
     ClusterCycle,
-    XformBaseCount,
-    DeltaBaseFlagCount,
+    TransformInputValue,
     Count
 };
 
@@ -299,8 +298,7 @@ _TestGenericMalformedCoverage()
          "cluster predecessor range",
          "cluster map count",
          "cluster cycle",
-         "xform base count",
-         "delta-base flag count"};
+         "transform input value"};
     size_t completed = 0;
     for (size_t i = 0; i < genericMalformed.size(); ++i) {
         const auto &coverage = genericMalformed[i];
@@ -480,11 +478,6 @@ static int staticTableRows = 0;
 static int staticChainRows = 0;
 static int staticArrayRows = 0;
 
-// Open refuses static tables that do not match the program, each with the
-// validator's exact message naming the field: an xform base past the
-// xform slots, a delta-base flag past the delta bases, a chain base
-// without its have_base flag, and a constraint's array weights of another
-// count than its sources.
 template <class Source>
 static void
 _TestStaticTableRefusals(const std::string &name, const Source &bytes)
@@ -493,24 +486,17 @@ _TestStaticTableRefusals(const std::string &name, const Source &bytes)
     if (!file) {
         return;
     }
-    const size_t xforms = file->pose->xformBase.size();
-    _ExpectGenericRefusal(
-        _GenericMalformedCase::XformBaseCount, name,
-        "xform base past the slots", bytes,
-        [](fb::RigExecWireFile *edited) {
-            edited->pose->xformBase.push_back(RigExecWireMatrix4d{});
-        },
-        "pose.xform_base: " + std::to_string(xforms + 1) +
-            " entries, expected " + std::to_string(xforms));
-    const size_t deltas = file->geometry->deltaBasePaths.size();
-    _ExpectGenericRefusal(
-        _GenericMalformedCase::DeltaBaseFlagCount, name,
-        "delta-base flag past the delta bases", bytes,
-        [](fb::RigExecWireFile *edited) {
-            edited->geometry->deltaBaseOk.push_back(0);
-        },
-        "geometry.delta_base_ok: " + std::to_string(deltas + 1) +
-            " entries, expected " + std::to_string(deltas));
+    if (file->opGraph) {
+        const size_t transforms = file->transformInputs.size();
+        _ExpectGenericRefusal(
+            _GenericMalformedCase::TransformInputValue, name,
+            "transform input without a value", bytes,
+            [](fb::RigExecWireFile *edited) {
+                edited->transformInputs.push_back(
+                    std::make_unique<fb::RigExecWireTransformInput>());
+            },
+            "transform_inputs[" + std::to_string(transforms) + "] is missing");
+    }
     ++staticTableRows;
     // A chain holding base points, which keeps them without the flag.
     const auto &chains = file->geometry->chains;

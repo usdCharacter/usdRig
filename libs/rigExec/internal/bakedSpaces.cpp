@@ -1443,12 +1443,9 @@ RigExecBakedBuildSpaceSteps(RigExecBakedProgramImpl *program)
                       SchemaComputationText::computeBasePointFrame))
             step.reads.push_back(RigExecBakedOne(
                 RigExecBakedSlotDomain::PoseBase, uint32_t(slot)));
-        else if (slot >= 0) {
-            const auto &leaf = B.ladders[size_t(slot)].interveningSpace;
-            if (leaf.leaf >= 0)
-                step.bindingLeaves.push_back(
-                    B.leaves.Of<GfMatrix4d>().id[size_t(leaf.leaf)]);
-            step.varyingLeaves = leaf.varying;
+        else if (slot >= 0 && size_t(slot) < B.interveningOf.size() &&
+                 B.interveningOf[size_t(slot)] >= 0) {
+            step.interveningReads.push_back(uint32_t(slot));
         }
         step.writes.push_back(RigExecBakedOne(
             RigExecBakedSlotDomain::SpaceValue, int(input.value)));

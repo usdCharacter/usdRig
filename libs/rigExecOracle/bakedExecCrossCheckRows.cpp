@@ -10,6 +10,7 @@
 #include "rigExecScene/startFrameDerivation.h"
 #include "pxr/base/vt/array.h"
 #include <algorithm>
+#include <cstdio>
 #include <limits>
 #include <set>
 
@@ -1353,17 +1354,12 @@ RigExecBakedExecCheckRows::Judged(UsdTimeCode time) const
     return judged;
 }
 
-// A visit that judges more rows than this is stored as one digest per step
-// kind; the digest covers each row's key, input digest and value bits.
-constexpr size_t kGoldenRowsPerVisit = 512;
-
 std::string
 RigExecBakedExecCheckRows::GoldenVisit(size_t ordinal, UsdTimeCode time,
                                        const std::vector<char> &judged) const
 {
     std::string text = "visit \"frame\" " + std::to_string(ordinal) +
                        " time=" + RigExecGoldenDouble(time.GetValue()) + "\n";
-    std::vector<std::pair<std::string, std::string>> rows;
     for (size_t row = 0; row < _inputs.size() && row < judged.size(); ++row) {
         if (!judged[row])
             continue;
@@ -1378,31 +1374,10 @@ RigExecBakedExecCheckRows::GoldenVisit(size_t ordinal, UsdTimeCode time,
         }
         if (!RigExecEncodeGoldenValue(input.expected, &bits))
             bits = "unencodable " + input.expected.GetTypeName();
-        const std::string &key = _descriptors[row].key;
-        rows.emplace_back(key.substr(0, key.find(' ')),
-                          "v " + RigExecGoldenEscape(key) + " in=" +
-                              RigExecGoldenHex(RigExecGoldenDigest(inputs)) +
-                              " " + bits + "\n");
+        text += "v " + RigExecGoldenEscape(_descriptors[row].key) +
+                " in=" + RigExecGoldenHex(RigExecGoldenDigest(inputs)) + " " +
+                bits + "\n";
     }
-    if (rows.size() <= kGoldenRowsPerVisit) {
-        for (const auto &row : rows)
-            text += row.second;
-        return text;
-    }
-    std::vector<std::pair<std::string, std::pair<size_t, std::string>>> kinds;
-    for (const auto &[kind, line] : rows) {
-        auto found =
-            std::find_if(kinds.begin(), kinds.end(),
-                         [&](const auto &k) { return k.first == kind; });
-        if (found == kinds.end())
-            found = kinds.insert(kinds.end(), {kind, {0, std::string()}});
-        ++found->second.first;
-        found->second.second += line;
-    }
-    for (const auto &[kind, group] : kinds)
-        text += "g " + RigExecGoldenEscape(kind) + " " +
-                std::to_string(group.first) + " " +
-                RigExecGoldenHex(RigExecGoldenDigest(group.second)) + "\n";
     return text;
 }
 
@@ -1439,12 +1414,15 @@ RigExecExecRowsReference()
 
 std::string
 RigExecExecRowsGoldenHeader(const std::string &fixture, const SdfPath &rig,
-                            bool simd)
+                            bool simd, double extent, bool history)
 {
-    return "rigexec-golden 2\nfixture " + RigExecGoldenEscape(fixture) +
+    char extentText[32];
+    std::snprintf(extentText, sizeof extentText, "%.4g", extent);
+    return "rigexec-golden 3\nfixture " + RigExecGoldenEscape(fixture) +
            " rig " + RigExecGoldenEscape(rig.GetString()) +
            "\nprotocol exec-rows reference=" + RigExecExecRowsReference() +
-           " simd=" + (simd ? "1" : "0") + "\n";
+           " simd=" + (simd ? "1" : "0") + "\ntolerance extent=" + extentText +
+           " history=" + (history ? "1" : "0") + "\n";
 }
 
 RigExecExecCrossCheckReport

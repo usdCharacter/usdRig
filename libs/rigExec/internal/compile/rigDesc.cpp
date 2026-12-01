@@ -189,6 +189,21 @@ RigExecRigDescBuilder::BindInput(RigExecNodeId node,
     return {uint32_t(_data->inputs.size() - 1)};
 }
 
+RigExecInputId
+RigExecRigDescBuilder::AddInput(const RigExecTypeHandle &type)
+{
+    if (!_data || !_error.empty())
+        return {};
+    if (!type.IsValid() || type.Index() >= RigExecRegistry::Get().TypeCount()) {
+        _Fail("AddInput: type handle is not registered");
+        return {};
+    }
+    RigExecDescInput input;
+    input.type = type.Index();
+    _data->inputs.push_back(input);
+    return {uint32_t(_data->inputs.size() - 1)};
+}
+
 RigExecOutputId
 RigExecRigDescBuilder::BindOutput(RigExecNodeId node,
                                   const RigExecPortHandle &out)

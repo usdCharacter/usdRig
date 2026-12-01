@@ -1039,6 +1039,8 @@ struct RigExecBakedOpProgram {
     std::vector<int> nodeRevision, chainRevision;
     std::vector<uint32_t> listReachOf;
     std::vector<std::vector<std::vector<uint32_t>>> listReach;
+    std::vector<uint32_t> deltaBaseInputs, nativeInputs, xformInputs,
+        interveningInputs;
     std::shared_ptr<const RigExecRigDesc> desc;
     bool useSimd = true;
 };
@@ -1212,12 +1214,6 @@ struct RigExecBakedProgramImpl {
     /// The asset root every relative transform is measured against, which is
     /// the rig prim's parent (rigEvaluator.cpp's `assetRoot`).
     UsdPrim assetRoot;
-    /// Per entry of `xformSlots`: the relative transform this run read, and
-    /// the one the run before it read. The seed is a SOURCE -- it
-    /// reads outside the program and always runs -- so what makes its
-    /// readers dirty is the two compared by VALUE, never "the time moved".
-    /// It is also what `providerBaseXforms` publishes.
-    std::vector<GfMatrix4d> xformBase, lastXformBase;
 
     std::vector<ConstraintArrays> constraintArrays;
     /// Channels the prologue read since Build. Test observable.
@@ -1241,12 +1237,6 @@ struct RigExecBakedProgramImpl {
     mutable bool frozenArrayBuilt = false;
 
     std::vector<NativeXformSource> nativeSources;
-    /// Per entry: the frame the prologue read, whether it read at all, and
-    /// the pair the run before left -- the value comparison that dirties the
-    /// constraint steps reading it, because a source is never dirtied by
-    /// "the time moved".
-    std::vector<RigExecPointFrame> nativeFrames, lastNativeFrames;
-    std::vector<char> nativeFrameOk, lastNativeFrameOk;
 
     /// One per slot; an xform-derived slot's is unused and stays default.
     std::vector<Ladder> ladders;
@@ -1339,6 +1329,7 @@ struct RigExecBakedProgramImpl {
     std::string providerRefreshError;
     std::vector<int> interveningSlots;
     std::vector<SdfPath> interveningAnchors;
+    std::vector<int> interveningOf;
     /// True when any channel of any ladder is read per frame. False is the
     /// ordinary rig, and it is what keeps the recompute off the frame path.
     bool ladderVarying = false;
@@ -1856,28 +1847,9 @@ struct RigExecBakedProgramImpl {
 
     std::vector<GeomChain> chains;
 
-    /// What each geometry-domain constraint measured: the delta between its
-    /// solved frame and its target's own authored transform, which is the
-    /// matrix the Matrix revision that same mover contributes rides. Dense
-    /// and indexed by `Constraint::deltaBase`, because it is written by a
-    /// STEP -- a shared std::map is an allocation and a race, whatever the
-    /// slots say -- and read by the InfluenceFold of the revision whose
-    /// mover produced it, which is the same hand-off the dynamic walk's own
-    /// constraintDeltas map performs, in the same direction.
-    ///
-    /// It is a SLOT and not a per-run delta: what a skipped constraint step
-    /// leaves here is what it would have measured again, so it is kept
-    /// across runs rather than cleared at the head of one.
     std::vector<GfMatrix4d> deltaValues;
     std::vector<char> deltaPresent;
-    /// Per geometry-domain constraint, the target's own transform relative
-    /// to the asset root -- a STAGE read, made by the prologue, and a source
-    /// the cone compares by value. It is the AUTHORED transform even when
-    /// the target is a RigExecJoint: RigExecXformable inherits Xformable and
-    /// the dynamic walk measures against the stage unconditionally.
     std::vector<SdfPath> deltaBasePaths;
-    std::vector<GfMatrix4d> deltaBaseMatrix, lastDeltaBaseMatrix;
-    std::vector<char> deltaBaseOk, lastDeltaBaseOk;
 
     std::vector<WeightObject> weightObjects;
     std::vector<RigExecWeightRecord> weightProgram;
@@ -3967,6 +3939,36 @@ struct RigExecBakedOpMember {
 bool RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
                               bool skin, RigExecBakedOpMember *member,
                               std::vector<GfMatrix4d> *transforms);
+
+bool RigExecBakedDeltaBase(const RigExecBakedProgramImpl &B, size_t k,
+                           GfMatrix4d *matrix, bool *ok);
+
+bool RigExecBakedNativeFrame(const RigExecBakedProgramImpl &B, size_t k,
+                             RigExecPointFrame *frame, bool *ok);
+bool RigExecBakedXformSeed(const RigExecBakedProgramImpl &B, size_t k,
+                           RigExecPointFrame *frame, GfMatrix4d *matrix);
+GfMatrix4d RigExecBakedIntervening(const RigExecBakedProgramImpl &B,
+                                   size_t slot);
+
+class RigExecBakedStageInputEdit {
+public:
+    explicit RigExecBakedStageInputEdit(const RigExecBakedProgramImpl &B);
+    bool DeltaBase(size_t k, const GfMatrix4d &matrix, bool ok);
+    bool NativeSource(size_t k, const RigExecPointFrame &frame, bool ok);
+    bool XformSeed(size_t k, const RigExecPointFrame &frame,
+                   const GfMatrix4d &matrix);
+    bool Intervening(size_t slot, const GfMatrix4d &matrix);
+    bool Commit();
+
+private:
+    bool _Write(const std::vector<uint32_t> &inputs, size_t k,
+                const void *value, bool ok);
+
+    const std::vector<uint32_t> _none;
+    const RigExecBakedOpProgram *_op = nullptr;
+    RigExecRunState *_run = nullptr;
+    RigExecInputWriter _writer;
+};
 
 /// Builds RigExecBakedProgramImpl::epilogue from the steps as they stand,
 /// keeping `verify` and `mismatches`. Owner thread.

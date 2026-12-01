@@ -209,7 +209,7 @@ RigExecRigEvaluator::GetCompiledRigRestFrameCount() const
     const auto staticIntervening = [&](int slot) {
         const auto anchor = interveningAnchors.find(slot);
         if (anchor == interveningAnchors.end())
-            return !B.ladders[size_t(slot)].interveningSpace.varying;
+            return true;
         for (auto path = B.paths[size_t(slot)].GetParentPath();
              !path.IsEmpty() && path != anchor->second;
              path = path.GetParentPath())

@@ -81,6 +81,7 @@ public:
                  RigExecNodeId to, const RigExecPortHandle &in);
     /// Makes input \p in of \p node a value the host sets.
     RigExecInputId BindInput(RigExecNodeId node, const RigExecPortHandle &in);
+    RigExecInputId AddInput(const RigExecTypeHandle &type);
     /// Makes output \p out of \p node a value the host reads.
     RigExecOutputId BindOutput(RigExecNodeId node,
                                const RigExecPortHandle &out);

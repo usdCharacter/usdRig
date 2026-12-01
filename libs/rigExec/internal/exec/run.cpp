@@ -1402,14 +1402,7 @@ RigExecRun::Run(bool historyTick, RigExecTaskSystem *tasks, std::string *error)
             *error = "the program's batches run only in a host's schedule";
         return false;
     }
-    if (channel->front != boundFront) {
-        boundFront = channel->front;
-        for (uint32_t i = 0; i < p.inputSlots.size(); ++i)
-            if (!hostInputs[i])
-                _PointReaders(p.inputSlots[i],
-                              channel->Front() +
-                                  p.slots[p.inputSlots[i]].offset);
-    }
+    BindFront();
     _SettleBounds();
     std::string refusal;
     if (!_Validate(&refusal)) {
@@ -1472,6 +1465,19 @@ RigExecRun::OutputValid(uint32_t slot, std::string *error) const
     if (error)
         *error = "no valid value: " + failure;
     return false;
+}
+
+void
+RigExecRun::BindFront()
+{
+    if (channel->front == boundFront)
+        return;
+    boundFront = channel->front;
+    const RigExecProgram &p = *program;
+    for (uint32_t i = 0; i < p.inputSlots.size(); ++i)
+        if (!hostInputs[i])
+            _PointReaders(p.inputSlots[i],
+                          channel->Front() + p.slots[p.inputSlots[i]].offset);
 }
 
 void

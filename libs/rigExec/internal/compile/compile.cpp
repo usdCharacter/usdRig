@@ -182,9 +182,14 @@ bool
 BindInputs(CompileState &s)
 {
     for (const RigExecDescInput &in : s.data.inputs) {
+        const uint32_t slot = uint32_t(s.program.slots.size());
+        if (in.type != kRigExecInvalidIndex) {
+            s.program.slots.push_back({0, in.type});
+            s.program.inputSlots.push_back(slot);
+            continue;
+        }
         if (FedTwice(s, in.to))
             return false;
-        const uint32_t slot = uint32_t(s.program.slots.size());
         s.program.slots.push_back({0, s.PortType(in.to)});
         Feed(s, in.to, in.element, slot);
         s.program.inputSlots.push_back(slot);

@@ -1363,7 +1363,6 @@ RigExecBakeComputedCapture::RigExecBakeComputedCapture(
             place(&ladder.avarDefaultSpace, Family::Ladder, i, 18);
             place(&ladder.posedDefaultSpace, Family::Ladder, i, 19);
             place(&ladder.rotationSign, Family::Ladder, i, 20);
-            place(&ladder.interveningSpace, Family::Ladder, i, 21);
         }
         for (size_t i = 0; i < B.autoClavicles.size(); ++i)
             for (size_t k = 0; k < B.autoClavicles[i].scalars.size(); ++k) {

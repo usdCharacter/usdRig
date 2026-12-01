@@ -820,8 +820,6 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
     B.restRoundTrip.assign(N, GfMatrix4d(1.0));
     B.defaultRoundTrip.assign(N, GfMatrix4d(1.0));
     B.ladders.resize(size_t(N));
-    for (auto &ladder : B.ladders)
-        ladder.interveningSpace.constant = GfMatrix4d(1.0);
     // Bindings resolved in parallel (stage read-only); ResolveBind results stay
     // typed. Each chunk records into its own shard (RigExecBakedRecordBind) in
     // slot-then-channel order; shards merge in chunk order after the
@@ -1104,11 +1102,6 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
     B.ladderOverrides.erase(
         std::unique(B.ladderOverrides.begin(), B.ladderOverrides.end()),
         B.ladderOverrides.end());
-    // And the ladder itself, at the capture time, through the same function
-    // the prologue calls. Nothing is captured that the frame path cannot
-    // re-resolve, which is what makes the two agree by construction. It
-    // reads leaves, as the prologue does, so the ones bound so far are
-    // numbered and sampled first; the end of Build numbers them all again.
     for (const SdfPath &provider : E._interveningXformProviders) {
         const int slot = ctx.SlotOf(provider);
         if (slot < 0)
@@ -1119,11 +1112,11 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
                                                anchor->second.IsEmpty()
                                            ? B.assetRootPath
                                            : anchor->second);
-        B.ladders[size_t(slot)].interveningSpace.constant = GfMatrix4d(1.0);
-        B.ladders[size_t(slot)].interveningSpace.varying = true;
         B.ladderVarying = true;
     }
-    _SampleIntervening(&B, capture);
+    B.interveningOf.assign(B.paths.size(), -1);
+    for (size_t k = 0; k < B.interveningSlots.size(); ++k)
+        B.interveningOf[size_t(B.interveningSlots[k])] = int(k);
     {
         std::string error;
         if (!RigExecBakedBuildSpaces(&B, capture, &error, scene, sceneStage,
@@ -1154,8 +1147,6 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
     B.lastPosedAuthoredM = B.posedAuthoredM;
     B.lastRotOrder = B.rotOrder;
 
-    B.xformBase.assign(B.xformSlots.size(), GfMatrix4d(1.0));
-    B.lastXformBase.assign(B.xformSlots.size(), GfMatrix4d(1.0));
     B.xformMatrixPublished.assign(B.xformSlots.size(), 0);
     return true;
 }

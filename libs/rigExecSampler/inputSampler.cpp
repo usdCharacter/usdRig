@@ -1,6 +1,8 @@
 // rigExecSampler: see inputSampler.h for the contract.
 #include "rigExecSampler/inputSampler.h"
 
+#include "rigExec/api/assetTransform.h"
+
 #include <string_view>
 #include <vector>
 
@@ -440,6 +442,24 @@ RigExecInputSampler::Bind(const UsdStagePtr &stage,
     for (size_t i = 0; i < count; ++i) {
         const RigExecHostInputInfo &info = inputs.GetHostInputInfo(i);
         const RrInputTag tag = RrInputTag(uint8_t(info.kind));
+        if (info.transform) {
+            _Bound bound;
+            bound.index = i;
+            bound.transform = true;
+            bound.anchored = info.anchored;
+            bound.prim = SdfPath::IsValidPathString(info.name)
+                             ? stage->GetPrimAtPath(SdfPath(info.name))
+                             : UsdPrim();
+            bound.anchor = SdfPath::IsValidPathString(info.anchor)
+                               ? stage->GetPrimAtPath(SdfPath(info.anchor))
+                               : UsdPrim();
+            bound.animated = info.animated;
+            bound.isStatic = !info.animated;
+            _animatedCount += bound.animated ? 1 : 0;
+            _inputStates[i].bound = true;
+            _animated.push_back(std::move(bound));
+            continue;
+        }
         if (!info.fed && RrInputTagIsArray(tag)) {
             continue;
         }
@@ -502,6 +522,8 @@ RigExecInputSampler::Apply(UsdTimeCode time, RigExecHostInputs *inputs,
     const bool refresh = _staticStale || time.IsDefault() != _last.IsDefault();
     if (refresh) {
         for (_Bound &bound : _animated) {
+            if (bound.transform)
+                continue;
             bound.query = _staticSkip ? UsdAttributeQuery(bound.attribute)
                                       : UsdAttributeQuery();
             VtValue fallback;
@@ -515,13 +537,42 @@ RigExecInputSampler::Apply(UsdTimeCode time, RigExecHostInputs *inputs,
     }
     const bool skipStatic = _staticSkip && !refresh;
     _lastReads = 0;
+    UsdGeomXformCache cache(time);
     for (const _Bound &bound : _animated) {
-        // Static sources retain their last sample until a refresh. Callers
-        // layering values over them use DidSampleInput to detect replacement.
         if (skipStatic && bound.isStatic) {
             continue;
         }
         ++_lastReads;
+        if (bound.transform) {
+            GfMatrix4d matrix(1.0);
+            bool set = false;
+            bool has = true;
+            if (bound.anchored)
+                RigExecTransformRelativeToAnchor(&cache, bound.prim,
+                                                 bound.anchor, &matrix);
+            else
+                has = RigExecTransformRelativeToAsset(&cache, bound.prim,
+                                                      bound.anchor, &matrix);
+            if (has) {
+                double rows[16];
+                for (int r = 0; r < 4; ++r)
+                    for (int c = 0; c < 4; ++c)
+                        rows[r * 4 + c] = matrix[r][c];
+                set = inputs->SetHostInput(
+                    bound.index,
+                    RigExecHostValue{RigExecHostValueKind::Matrix4d, rows, 1},
+                    error);
+            } else {
+                set = inputs->ClearHostInput(bound.index, false, error);
+            }
+            if (!set) {
+                Invalidate();
+                return false;
+            }
+            _inputStates[bound.index].sampled = true;
+            _lastApplySampled = true;
+            continue;
+        }
         if (!_SampleInputAt(
                 bound.attribute, bound.query.IsValid() ? &bound.query : nullptr,
                 bound.hasFallback, bound.index, time, inputs, error)) {

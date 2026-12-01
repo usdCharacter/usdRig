@@ -1,0 +1,38 @@
+#version 450
+layout(local_size_x_id = 0) in;
+layout(std430, binding = 0) readonly buffer InX { float inX[]; };
+layout(std430, binding = 1) readonly buffer InY { float inY[]; };
+layout(std430, binding = 2) readonly buffer InZ { float inZ[]; };
+layout(std430, binding = 3) readonly buffer Weights { float weights[]; };
+layout(std430, binding = 4) writeonly buffer OutX { float outX[]; };
+layout(std430, binding = 5) writeonly buffer OutY { float outY[]; };
+layout(std430, binding = 6) writeonly buffer OutZ { float outZ[]; };
+layout(push_constant) uniform MatrixDeformUniforms {
+    double affine[12];
+    float weight;
+    uint weighted;
+    uint rxInvocations;
+};
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= rxInvocations) return;
+    vec3 r0 = vec3(float(affine[0]), float(affine[1]), float(affine[2]));
+    vec3 r1 = vec3(float(affine[3]), float(affine[4]), float(affine[5]));
+    vec3 r2 = vec3(float(affine[6]), float(affine[7]), float(affine[8]));
+    vec3 r3 = vec3(float(affine[9]), float(affine[10]), float(affine[11]));
+    vec3 q = vec3(inX[i], inY[i], inZ[i]);
+    float w = weighted != 0u ? weights[i] : weight;
+    precise vec3 moved = (q.x * r0 + q.y * r1) + (q.z * r2 + r3);
+    precise vec3 blended;
+    if (w <= 0.0)
+        blended = q;
+    else if (w >= 1.0)
+        blended = moved;
+    else
+        blended = q + w * (moved - q);
+    outX[i] = blended.x;
+    outY[i] = blended.y;
+    outZ[i] = blended.z;
+}

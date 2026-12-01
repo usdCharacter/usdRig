@@ -373,6 +373,7 @@ struct RigExecBakedSourceLeafIndex {
         Override,     ///< headOverrides[at]
         AvarConstant, ///< the constant of avarBindings[at] (`type` 0) or
                       ///< avarConstantBindings[at] (1)
+        Written,
     };
     struct Entry {
         Kind kind = Kind::Typed;
@@ -1006,6 +1007,7 @@ struct RigExecBakedStepCounters {
 struct RigExecBakedStep {
     bool isHead = false;
     std::vector<uint32_t> leaves, overrideSlots, bindingLeaves;
+    std::vector<uint32_t> interveningReads;
     bool varyingLeaves = false;
     bool alwaysRuns = false;
     std::vector<std::string> lines;
@@ -1485,8 +1487,6 @@ struct RigExecBakedLadder {
     RigExecBakedInput<GfMatrix4d> parentSpace, parentDefaultSpace,
         avarDefaultSpace, posedDefaultSpace;
     RigExecBakedInput<GfVec3d> rotationSign;
-    RigExecBakedInput<GfMatrix4d> interveningSpace;
-    bool interveningReset = false;
     std::array<int, 7> spaceValues{{-1, -1, -1, -1, -1, -1, -1}};
     bool posedSpaceConnected = false, defaultSpaceConnected = false;
     bool parentSpaceConnected = false, parentDefaultSpaceConnected = false;
