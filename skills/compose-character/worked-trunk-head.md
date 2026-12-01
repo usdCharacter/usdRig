@@ -12,7 +12,7 @@ character and its numbers are not a template.
 | --- | --- | --- |
 | world, COG, hips | `torso` | `Control_World`, `Control_COG`, `Control_Hips` |
 | spine, chest | `spine` | `Control_Spine1`, `Control_Spine2`, `Control_Chest` |
-| neck, head, face | `head` | `Control_Neck`, `Control_Head`, plus cheek/ear/brow/nose/gaze roles |
+| neck, head, face | `head` | `Control_Neck`, `Control_Head`, cheek/ear/brow/nose/LookAt roles |
 
 That is one possible mapping for this request, not a rule. To resolve another,
 walk the component folders in `asset_lib/components` and keep the components
