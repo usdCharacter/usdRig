@@ -1,6 +1,7 @@
 // SurfaceProjector frames remain target-local under static asset placement.
 // Exercise the shared graph without authoring during evaluation.
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExecTestTol.h"
 
 #include "pxr/base/gf/rotation.h"
 #include "pxr/base/plug/registry.h"
@@ -273,13 +274,15 @@ TestAnalyticSurface()
                     if (ReadMatrix(pose, framePath, &projectorMatrix)) {
                         const GfMatrix4d expected = Translate(
                             GfVec3d(0.4 + (reproject ? 0 : tx), 0.2, 0));
-                        CHECK(Near(projectorMatrix, expected, 1e-8));
+                        CHECK(Near(projectorMatrix, expected,
+                                   RigExecTestTol::Loose));
                     }
                     GfMatrix4d packed;
                     if (ReadMatrix(pose, dialsPath, &packed)) {
                         GfMatrix4d expected(0.0);
                         expected[0][0] = 0.3;
-                        CHECK(Near(packed, expected, 1e-12));
+                        CHECK(Near(packed, expected,
+                                   RigExecTestTol::Reconstruct));
                     }
                     const auto moved =
                         ReadFrame(pose).movedProperties.find(pointsPath);

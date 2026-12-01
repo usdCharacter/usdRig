@@ -6,6 +6,7 @@
 // timeline; a points set on the binary (the game's moving window) plays
 #include "rigExecRuntimeDrive.h"
 #include "rigExecFrameRead.h"
+#include "rigExecTestTol.h"
 
 #include "rigExec/api/cancellation.h"
 #include "rigExec/api/bakedProgram.h"
@@ -48,7 +49,7 @@ static int failures = 0;
 namespace {
 
 bool
-Near(double a, double b, double tolerance = 1e-9)
+Near(double a, double b, double tolerance = RigExecTestTol::Solve)
 {
     return std::fabs(a - b) <= tolerance;
 }
@@ -138,7 +139,7 @@ TestKernel()
         const RigExecPathCurve rom =
             Curve(line, RigExecPathBasis::CatmullRom, true);
         CHECK(RigExecSamplePath(rom, 1.5, p, &heading));
-        CHECK(Near(p[2], 1.5, 1e-9) && Near(heading, 0.0));
+        CHECK(Near(p[2], 1.5, RigExecTestTol::Solve) && Near(heading, 0.0));
     }
     // Too few points for the basis, and a bezier count that is not 3k+1.
     CHECK(!RigExecPathCurveValid(
@@ -164,7 +165,7 @@ TestKernel()
         RigExecSamplePath(curve, 2.001, b, &heading);
         const double step = std::sqrt((b[0] - a[0]) * (b[0] - a[0]) +
                                       (b[2] - a[2]) * (b[2] - a[2]));
-        CHECK(Near(step, 0.001, 1e-8));
+        CHECK(Near(step, 0.001, RigExecTestTol::Loose));
     }
 
     // A planar measure is ground distance: a ramp rising 1 over 2 on Z

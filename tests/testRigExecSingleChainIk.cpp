@@ -1,5 +1,7 @@
 // Arbitrary-length FBX-style SingleChainIK math conformance tests.
 #include "rigExec/api/gfSingleChainIk.h"
+#include "rigExecTestTol.h"
+#include "rigExecMath/epsilons.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,13 +22,14 @@ static int failures = 0;
     } while (0)
 
 static bool
-Near(double a, double b, double tolerance = 1e-8)
+Near(double a, double b, double tolerance = RigExecTestTol::Loose)
 {
     return std::abs(a - b) <= tolerance;
 }
 
 static bool
-Near(const GfVec3d &a, const GfVec3d &b, double tolerance = 1e-8)
+Near(const GfVec3d &a, const GfVec3d &b,
+     double tolerance = RigExecTestTol::Loose)
 {
     return (a - b).GetLength() <= tolerance;
 }
@@ -53,7 +56,7 @@ MakeFrame(const GfVec3d &origin,
 {
     const GfVec3d x = xDirection.GetNormalized();
     GfVec3d up = upCandidate - x * GfDot(x, upCandidate);
-    if (up.GetLength() < 1e-12) {
+    if (up.GetLength() < rigExec::kRigExecLengthEpsilon) {
         up = GfVec3d(0.0, 0.0, 1.0) - x * GfDot(x, GfVec3d(0.0, 0.0, 1.0));
     }
     up.Normalize();
@@ -121,7 +124,7 @@ AllFinite(const std::vector<RigExecPointFrame> &frames)
 static void
 CheckLengths(const std::vector<RigExecPointFrame> &before,
              const std::vector<RigExecPointFrame> &after,
-             double tolerance = 1e-8)
+             double tolerance = RigExecTestTol::Loose)
 {
     CHECK(before.size() == after.size());
     if (before.size() != after.size())
@@ -187,7 +190,7 @@ TestLongerReachableRotatePlane()
     CHECK(solved[1].Origin()[1] > 1e-5 || solved[2].Origin()[1] > 1e-5);
     for (const RigExecPointFrame &frame : solved) {
         // root->goal and pole span XY, so every solved joint lies in XY.
-        CHECK(std::abs(frame.Origin()[2]) < 1e-8);
+        CHECK(std::abs(frame.Origin()[2]) < RigExecTestTol::Loose);
     }
     for (size_t i = 0; i + 1 < solved.size(); ++i) {
         const GfVec3d downChain =
@@ -273,12 +276,12 @@ TestModeOrientationSemantics()
     const auto singleZ = RigExecSolveSingleChainIk(chain, upZ, single);
     CHECK(AllFinite(singleY) && AllFinite(singleZ));
     CHECK(std::abs(singleY[1].Origin()[1]) > 1e-5);
-    CHECK(std::abs(singleY[1].Origin()[2]) < 1e-8);
+    CHECK(std::abs(singleY[1].Origin()[2]) < RigExecTestTol::Loose);
     CHECK(std::abs(singleZ[1].Origin()[2]) > 1e-5);
-    CHECK(std::abs(singleZ[1].Origin()[1]) < 1e-8);
+    CHECK(std::abs(singleZ[1].Origin()[1]) < RigExecTestTol::Loose);
     CHECK(!Near(singleY[1].Origin(), singleZ[1].Origin(), 1e-5));
-    CHECK(Near(UnitY(singleY.back()), UnitY(upY), 1e-8));
-    CHECK(Near(UnitY(singleZ.back()), UnitY(upZ), 1e-8));
+    CHECK(Near(UnitY(singleY.back()), UnitY(upY), RigExecTestTol::Loose));
+    CHECK(Near(UnitY(singleZ.back()), UnitY(upZ), RigExecTestTol::Loose));
 
     RigExecSingleChainIkParams rotate;
     rotate.mode = RigExecSingleChainIkMode::RotatePlane;
@@ -317,8 +320,8 @@ TestAbsolutePolePointTranslationInvariance()
     CHECK(AllFinite(base) && AllFinite(shifted));
     for (size_t i = 0; i < base.size(); ++i) {
         CHECK(Near(shifted[i].Origin(), base[i].Origin() + translation, 1e-7));
-        CHECK(Near(UnitX(shifted[i]), UnitX(base[i]), 1e-8));
-        CHECK(Near(UnitY(shifted[i]), UnitY(base[i]), 1e-8));
+        CHECK(Near(UnitX(shifted[i]), UnitX(base[i]), RigExecTestTol::Loose));
+        CHECK(Near(UnitY(shifted[i]), UnitY(base[i]), RigExecTestTol::Loose));
     }
 }
 
@@ -345,9 +348,9 @@ TestTwistAndScalePreservation()
     CHECK(Near(zero.back().Origin(), ninety.back().Origin(), 1e-7));
     CHECK(!Near(zero[1].Origin(), ninety[1].Origin(), 1e-5));
     CHECK(std::abs(zero[1].Origin()[1]) > 1e-5);
-    CHECK(std::abs(zero[1].Origin()[2]) < 1e-8);
+    CHECK(std::abs(zero[1].Origin()[2]) < RigExecTestTol::Loose);
     CHECK(std::abs(ninety[1].Origin()[2]) > 1e-5);
-    CHECK(std::abs(ninety[1].Origin()[1]) < 1e-8);
+    CHECK(std::abs(ninety[1].Origin()[1]) < RigExecTestTol::Loose);
     CheckLengths(chain, zero, 1e-7);
     CheckLengths(chain, ninety, 1e-7);
 

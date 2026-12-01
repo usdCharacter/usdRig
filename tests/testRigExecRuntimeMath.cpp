@@ -5,6 +5,7 @@
 // order as Gf. Randomized inputs (fixed seed) plus edge cases.
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecGfGeometry.h"
+#include "rigExecTestTol.h"
 
 #include "pxr/base/gf/matrix3d.h"
 #include "pxr/base/gf/matrix4d.h"
@@ -299,7 +300,7 @@ _TestVec3d()
     const std::vector<GfVec3d> edges = {GfVec3d(0),
                                         GfVec3d(1e-11),
                                         GfVec3d(1e-10),
-                                        GfVec3d(1e-9),
+                                        GfVec3d(RigExecTestTol::Solve),
                                         GfVec3d(1e15, -1e15, 1e-15),
                                         GfVec3d(-0.0, 0.0, -1.0)};
     for (const GfVec3d &a : edges) {
@@ -756,7 +757,7 @@ _TestPartialTransformShortestArc()
                 for (int row = 0; row < 4; ++row) {
                     for (int col = 0; col < 4; ++col) {
                         CHECK(std::abs(native[row][col] - expected[row][col]) <
-                              1e-11);
+                              RigExecTestTol::Accumulate);
                     }
                 }
             }
