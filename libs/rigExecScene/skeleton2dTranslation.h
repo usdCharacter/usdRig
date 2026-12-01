@@ -7,7 +7,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "sceneDescriptors.h"
 #include "sceneTypedReads.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecMath/skeleton2dKernel.h"
 
 #include <array>

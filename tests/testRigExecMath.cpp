@@ -3,14 +3,14 @@
 // reconstruction policies; IK reach/stretch; blend endpoints; twist
 // distribution; weighted matrix movement.
 #include "rigExecMath/avarScale.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecMath/geometryKernels.h"
-#include "rigExecMath/propertyMath.h"
+#include "rigExec/api/gfPropertyMath.h"
 #include "rigExecMath/simdKernels.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExecMath/surfaceProjectorKernel.h"
 #include "rigExecMath/spatialAccel.h"
-#include "rigExecMath/weightFields.h"
+#include "rigExec/api/gfWeightFields.h"
 
 #include "pxr/base/gf/rotation.h"
 
@@ -44,6 +44,38 @@ static bool
 Near(const GfVec3d &a, const GfVec3d &b, double tol = 1e-10)
 {
     return (a - b).GetLength() <= tol;
+}
+
+static bool
+Near(const RrVec3d &a, const GfVec3d &b, double tol = 1e-10)
+{
+    return Near(RigExecToGf(a), b, tol);
+}
+
+static bool
+Near(const RrVec3d &a, const RrVec3d &b, double tol = 1e-10)
+{
+    return Near(RigExecToGf(a), RigExecToGf(b), tol);
+}
+
+static RigExecPointFrame
+RigExecReconstructFrame(const std::array<GfVec3d, 4> &restPoints,
+                        const std::array<GfVec3d, 4> &posePoints,
+                        const RigExecFrameReconstructionArgs &args)
+{
+    return RigExecToGf(rigExec::RigExecReconstructFrame(
+        RigExecToRr(restPoints), RigExecToRr(posePoints), args));
+}
+
+static bool
+RigExecPointsToParams(const std::array<GfVec3d, 4> &restPoints,
+                      const std::array<GfVec3d, 4> &posePoints,
+                      RigExecAxis reflectionAxis,
+                      RigExecTransformParams *params)
+{
+    return rigExec::RigExecPointsToParams(RigExecToRr(restPoints),
+                                          RigExecToRr(posePoints),
+                                          reflectionAxis, params);
 }
 
 static bool
@@ -164,14 +196,15 @@ ConstraintFrame(const GfVec3d &translation = GfVec3d(0),
                 RigExecEulerOrder order = RigExecEulerOrder::XYZ)
 {
     RigExecTransformParams params;
-    params.translation = translation;
-    params.rotation = EulerMatrix(rotationDegrees, order)
-                          .ExtractRotation()
-                          .GetQuat()
-                          .GetNormalized();
-    params.scale = scale;
-    params.shear = shear;
-    return RigExecMatrixToPoints(kUnitRest, RigExecParamsToMatrix(params));
+    params.translation = RigExecToRr(translation);
+    params.rotation = RigExecToRr(EulerMatrix(rotationDegrees, order)
+                                      .ExtractRotation()
+                                      .GetQuat()
+                                      .GetNormalized());
+    params.scale = RigExecToRr(scale);
+    params.shear = RigExecToRr(shear);
+    return RigExecMatrixToPoints(kUnitRest,
+                                 RigExecToGf(RigExecParamsToMatrix(params)));
 }
 
 static bool
@@ -265,7 +298,7 @@ TestReflectionRoundTrip()
     // Reflection pinned to Z: exactly one negative scale on Z.
     CHECK(params.scale[2] < 0);
     CHECK(params.scale[0] > 0 && params.scale[1] > 0);
-    const GfMatrix4d rebuilt = RigExecParamsToMatrix(params);
+    const GfMatrix4d rebuilt = RigExecToGf(RigExecParamsToMatrix(params));
     CHECK(Near(rebuilt.TransformAffine(GfVec3d(1, 2, 3)), GfVec3d(1, 2, -3),
                1e-8));
 }
@@ -512,7 +545,7 @@ TestParamsRoundTrip()
         RigExecTransformParams params;
         CHECK(RigExecPointsToParams(kUnitRest, frame.points, RigExecAxis::Z,
                                     &params));
-        const GfMatrix4d rebuilt = RigExecParamsToMatrix(params);
+        const GfMatrix4d rebuilt = RigExecToGf(RigExecParamsToMatrix(params));
         for (const GfVec3d &p : probes) {
             CHECK(Near(rebuilt.TransformAffine(p), m.TransformAffine(p), 1e-8));
         }
@@ -535,7 +568,7 @@ TestParamsRoundTrip()
                 CHECK(params.scale[other] > 0);
             }
         }
-        const GfMatrix4d rebuilt = RigExecParamsToMatrix(params);
+        const GfMatrix4d rebuilt = RigExecToGf(RigExecParamsToMatrix(params));
         for (const GfVec3d &p : probes) {
             CHECK(Near(rebuilt.TransformAffine(p), m.TransformAffine(p), 1e-8));
         }
@@ -671,7 +704,7 @@ TestSvdPerturbationStability()
                                     &params));
         CHECK(params.scale[2] < 0);
         CHECK(params.scale[0] > 0 && params.scale[1] > 0);
-        const GfMatrix4d rebuilt = RigExecParamsToMatrix(params);
+        const GfMatrix4d rebuilt = RigExecToGf(RigExecParamsToMatrix(params));
         CHECK(Near(rebuilt.TransformAffine(GfVec3d(1, 2, 3)),
                    m.TransformAffine(GfVec3d(1, 2, 3)), 1e-6));
     }
@@ -860,8 +893,8 @@ TestFbxScaleConstraintKernel()
     CHECK(Near(after.scale, GfVec3d(5, 3, 8.5), 1e-8));
     CHECK(Near(after.translation, before.translation, 1e-8));
     CHECK(Near(after.shear, before.shear, 1e-8));
-    CHECK(Near(after.rotation.Transform(GfVec3d(1, 0, 0)),
-               before.rotation.Transform(GfVec3d(1, 0, 0)), 1e-8));
+    CHECK(Near(after.rotation.Transform(RrVec3d(1, 0, 0)),
+               before.rotation.Transform(RrVec3d(1, 0, 0)), 1e-8));
 
     RigExecScaleConstraintParams defaults;
     RigExecConstraintSource four;
@@ -943,7 +976,7 @@ TestFbxParentConstraintKernel()
     CHECK(Near(after.scale, GfVec3d(4.5, 3, 6.5), 1e-8));
     CHECK(Near(after.shear, before.shear, 1e-8));
     const double radians = 12.5 * kPi / 180.0;
-    CHECK(Near(after.rotation.Transform(GfVec3d(1, 0, 0)),
+    CHECK(Near(after.rotation.Transform(RrVec3d(1, 0, 0)),
                GfVec3d(std::cos(radians), std::sin(radians), 0), 1e-8));
 
     // A Parent offset is local to its source. In row-vector convention a
@@ -2100,11 +2133,11 @@ TestPropertyMathKernelTypes()
                         gf.min = plain.min = -0.25f;
                         gf.max = plain.max = x == 0.3f ? -0.25f : 1.25f;
                         gf.weight = plain.weight = w;
-                        gf.keys = keys.data();
+                        gf.keys = RigExecAsRr(keys.data());
                         plain.keys = plainKeys.data();
                         gf.keyCount = plain.keyCount = keys.size();
                         if (withTangents) {
-                            gf.tangents = tangents.data();
+                            gf.tangents = RigExecAsRr(tangents.data());
                             plain.tangents = plainTangents.data();
                             gf.tangentCount = plain.tangentCount =
                                 tangents.size();
@@ -2950,7 +2983,7 @@ TestRangedKernelsMatchSerial()
     params.falloffMax = 0.9f;
     params.strength = 0.8f;
     params.invert = 0.25f;
-    const RigExecWeightPointView view{points.data(), points.size()};
+    const RigExecWeightPointView view = RigExecWeightPoints(points);
     for (const RigExecRangeRunner *ranges : {&kInterleavedRanges}) {
         std::vector<float> serial, split;
         RigExecSphereWeightField(view, worldToLocal, params, &serial,
@@ -2983,8 +3016,8 @@ TestRangedKernelsMatchSerial()
                 curve.emplace_back(3.1f * t, 1.2f + 0.4f * std::sin(6.0f * t),
                                    0.1f * t);
             }
-            std::vector<GfVec3f> scratchA, scratchB;
-            const RigExecWeightPointView curveView{curve.data(), curve.size()};
+            std::vector<RrVec3f> scratchA, scratchB;
+            const RigExecWeightPointView curveView = RigExecWeightPoints(curve);
             RigExecCurveWeightField(view, curveView, worldToLocal, params,
                                     &serial, &scratchA);
             RigExecCurveWeightField(view, curveView, worldToLocal, params,

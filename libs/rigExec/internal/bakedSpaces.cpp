@@ -12,7 +12,7 @@
 #include "rigExecMath/spaceMatchKernel.h"
 #include "rigExecScene/poseProgram.h"
 #include "rigExecScene/providerProgram.h"
-#include "rigExecMath/affineFrameKernels.h"
+#include "rigExecMath/affineFrameKernel.h"
 #include "pxr/base/tf/diagnostic.h"
 #include "pxr/base/tf/getenv.h"
 #include "pxr/base/tf/staticTokens.h"

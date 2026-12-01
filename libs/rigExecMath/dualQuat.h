@@ -32,6 +32,7 @@
 
 #include "dualQuatKernel.h"
 #include "pointFrame.h"
+#include "switchMathKernel.h"
 
 #include "pxr/pxr.h"
 #include "pxr/base/gf/vec3d.h"
@@ -59,14 +60,17 @@ template <> struct RigExecDualQuatMath<GfVec3f, GfVec3d> {
                                const std::array<GfVec3d, 4> &posePoints,
                                GfMatrix4d *matrix)
     {
-        return RigExecPointsToMatrix(restPoints, posePoints, matrix);
+        return RigExecPointsToMatrixT<GfMatrix3d>(restPoints, posePoints,
+                                                  matrix);
     }
 
     static std::array<GfVec3d, 4>
     MatrixToPoints(const std::array<GfVec3d, 4> &restPoints,
                    const GfMatrix4d &matrix)
     {
-        return RigExecMatrixToPoints(restPoints, matrix).points;
+        bool reflected = false, degenerate = false;
+        return RigExecMatrixToPointsT<GfMatrix3d>(restPoints, matrix,
+                                                  &reflected, &degenerate);
     }
 
     static double Dot(const GfVec3d &a, const GfVec3d &b)

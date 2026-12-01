@@ -1,7 +1,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/internal/movers/pathOperation.h"
 
-#include "rigExecMath/propertyMath.h"
+#include "rigExec/api/gfPropertyMath.h"
 
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/base/gf/vec2f.h"

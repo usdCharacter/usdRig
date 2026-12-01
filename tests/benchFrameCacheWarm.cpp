@@ -43,7 +43,7 @@
 #include "rigExec/internal/parallel.h"
 #include "rigExec/api/profiler.h"
 #include "rigExec/api/rigEvaluator.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 
 #include "pxr/base/gf/vec3f.h"
 #include "pxr/base/plug/registry.h"

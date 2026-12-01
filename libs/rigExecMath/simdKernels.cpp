@@ -1,5 +1,3 @@
-// RigExec CPU SIMD kernels: Gf entry points over matrixKernel.h and
-// skinKernel.h, which hold the SSE2 forms and their scalar fallbacks.
 #include "simdKernels.h"
 
 #include "matrixKernel.h"
@@ -9,42 +7,41 @@
 namespace rigExec {
 
 void
-RigExecNarrowSkinRows(const GfMatrix4d &transform, float *rows)
+RigExecNarrowSkinRows(const RrMat4d &transform, float *rows)
 {
     RigExecNarrowSkinRowsKernel(transform, rows);
 }
 
 void
-RigExecApplyWeightedMatrixSimd(const GfVec3f *in, GfVec3f *out,
+RigExecApplyWeightedMatrixSimd(const RrVec3f *in, RrVec3f *out,
                                const float *weights, size_t count,
-                               const GfMatrix4d &transform)
+                               const RrMat4d &transform)
 {
-    RigExecApplyWeightedMatrixSimdKernel<GfVec3f, GfVec3d>(in, out, weights,
+    RigExecApplyWeightedMatrixSimdKernel<RrVec3f, RrVec3d>(in, out, weights,
                                                            count, transform);
 }
 
 void
-RigExecApplyWeightedMatrixSimd(const GfVec3f *in, GfVec3f *out, float weight,
-                               size_t count, const GfMatrix4d &transform)
+RigExecApplyWeightedMatrixSimd(const RrVec3f *in, RrVec3f *out, float weight,
+                               size_t count, const RrMat4d &transform)
 {
-    RigExecApplyWeightedMatrixSimdKernel<GfVec3f, GfVec3d>(in, out, weight,
+    RigExecApplyWeightedMatrixSimdKernel<RrVec3f, RrVec3d>(in, out, weight,
                                                            count, transform);
 }
 
 void
-RigExecApplyLinearBlendSkinSimd(const GfVec3f *in, GfVec3f *out,
-                                const RigExecSkinLayout &layout,
-                                const float *rows)
+RigExecApplyLinearBlendSkinSimd(const RrVec3f *in, RrVec3f *out,
+                                const RrSkinLayout &layout, const float *rows)
 {
-    RigExecApplyLinearBlendSkinSimdKernel<GfVec3f, GfVec3d>(in, out, layout,
+    RigExecApplyLinearBlendSkinSimdKernel<RrVec3f, RrVec3d>(in, out, layout,
                                                             rows);
 }
 
 void
-RigExecApplyLinearBlendSkinSimd(const GfVec3f *in, GfVec3f *out,
-                                const RigExecSkinLayout &layout)
+RigExecApplyLinearBlendSkinSimd(const RrVec3f *in, RrVec3f *out,
+                                const RrSkinLayout &layout)
 {
-    RigExecApplyLinearBlendSkinSimd(in, out, layout, /*rows=*/nullptr);
+    RigExecApplyLinearBlendSkinSimd(in, out, layout, nullptr);
 }
 
 } // namespace rigExec

@@ -11,7 +11,7 @@
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/api/types.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecRuntime/runtime.h"
 #include "rigExecSampler/inputSampler.h"
 

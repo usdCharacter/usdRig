@@ -14,11 +14,11 @@
 #include "rigExecMath/ribbonFramesKernel.h"
 #include "rigExecMath/simdKernels.h"
 #include "rigExecMath/skinKernel.h"
-#include "rigExecMath/singleChainIk.h"
-#include "rigExecMath/solvers.h"
-#include "rigExecMath/splineIk.h"
+#include "rigExec/api/gfSingleChainIk.h"
+#include "rigExec/api/gfSolvers.h"
+#include "rigExec/api/gfSplineIk.h"
 #include "rigExecMath/surfaceProjectorKernel.h"
-#include "rigExecMath/weightFields.h"
+#include "rigExec/api/gfWeightFields.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/dualQuatMath.h"
 #include "rigExecMath/pointBlocks.h"
@@ -4360,7 +4360,9 @@ TestSplineIk()
             params.minLengthRatio = minLength;
             params.aimRootTangent = payload.aimRootTangent;
             RigExecSplineIkResult expected;
-            RigExecSolveSplineIk(rest, {root, mid, end}, params, &expected);
+            RigExecSolveSplineIk(
+                rest, {RigExecToRr(root), RigExecToRr(mid), RigExecToRr(end)},
+                params, &expected);
             Node full(SplineIk(),
                       {&SplineIkRestJoints(), &SplineIkRestRoot(),
                        &SplineIkRestMid(), &SplineIkRestEnd(), &SplineIkRoot(),
@@ -4375,7 +4377,8 @@ TestSplineIk()
                            &actual));
             CHECK(actual.frames.Size() == 6 && actual.rests.Size() == 6);
             for (size_t i = 0; i < 6 && i < actual.frames.Size(); ++i) {
-                CHECK(SameBits(expected.joints[i].frame, actual.frames[i]));
+                CHECK(SameBits(RigExecToGf(expected.joints[i].frame),
+                               actual.frames[i]));
                 CHECK(SameBits(joints[i].points, actual.rests[i]));
             }
             std::vector<const rigExec::RigExecPortHandle *> ports = {
@@ -4406,7 +4409,8 @@ TestSplineIk()
             Node rebased(SplineIk(), ports, SplineIkOut(), &payload);
             CHECK(rebased.Run(values, &actual));
             for (size_t i = 0; i < 6 && i < actual.frames.Size(); ++i) {
-                CHECK(SameBits(expected.joints[i].frame, actual.frames[i]));
+                CHECK(SameBits(RigExecToGf(expected.joints[i].frame),
+                               actual.frames[i]));
                 CHECK(std::memcmp(&actual.rests[i], &outRests[i],
                                   sizeof(rigExecRig::PointLandmarks)) == 0);
             }
@@ -4428,8 +4432,10 @@ TestSplineIk()
                         : RigExecSplineIkRestLength::Curve);
             RigExecSplineIkParams bareParams;
             bareParams.aimRootTangent = payload.aimRootTangent;
-            RigExecSolveSplineIk(bareRest, {root, mid, end}, bareParams,
-                                 &expected);
+            RigExecSolveSplineIk(
+                bareRest,
+                {RigExecToRr(root), RigExecToRr(mid), RigExecToRr(end)},
+                bareParams, &expected);
             Node bare(SplineIk(),
                       {&SplineIkRestJoints(), &SplineIkRestRoot(),
                        &SplineIkRestMid(), &SplineIkRestEnd(), &SplineIkRoot(),
@@ -4439,7 +4445,8 @@ TestSplineIk()
                             &rigRoot, &rigMid, &rigEnd},
                            &actual));
             for (size_t i = 0; i < 6 && i < actual.frames.Size(); ++i)
-                CHECK(SameBits(expected.joints[i].frame, actual.frames[i]));
+                CHECK(SameBits(RigExecToGf(expected.joints[i].frame),
+                               actual.frames[i]));
         }
     }
 
@@ -4450,8 +4457,9 @@ TestSplineIk()
     const RigExecSplineIkRest flatRest =
         RigExecSplineIkMakeRest(joints, flatRoot, restMid, restEnd);
     RigExecSplineIkResult expected;
-    CHECK(!RigExecSolveSplineIk(flatRest, {root, mid, root},
-                                RigExecSplineIkParams(), &expected));
+    CHECK(!RigExecSolveSplineIk(
+        flatRest, {RigExecToRr(root), RigExecToRr(mid), RigExecToRr(root)},
+        RigExecSplineIkParams(), &expected));
     SplineIkPayload payload;
     Node bare(SplineIk(),
               {&SplineIkRestJoints(), &SplineIkRestRoot(), &SplineIkRestMid(),
@@ -4462,7 +4470,8 @@ TestSplineIk()
                     &rigRoot, &rigMid, &rigRoot},
                    &actual));
     for (size_t i = 0; i < 6 && i < actual.frames.Size(); ++i)
-        CHECK(SameBits(expected.joints[i].frame, actual.frames[i]));
+        CHECK(
+            SameBits(RigExecToGf(expected.joints[i].frame), actual.frames[i]));
 
     // Volume weights of the wrong length and an empty chain refuse.
     const std::vector<double> short3 = {0.1, 0.2, 0.3};
@@ -4830,7 +4839,7 @@ TestSingleChainIk()
                         params.mode =
                             singleChain ? RigExecSingleChainIkMode::SingleChain
                                         : RigExecSingleChainIkMode::RotatePlane;
-                        params.pole = pole;
+                        params.pole = RigExecToRr(pole);
                         params.twistDegrees = twist;
                         params.weight = weight;
                         params.preserveJointOrientation = preserve;

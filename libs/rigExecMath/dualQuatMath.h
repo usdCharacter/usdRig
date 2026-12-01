@@ -14,6 +14,8 @@
 
 namespace rigExec {
 
+using RrScaledDualQuat = RigExecScaledDualQuatKernelT<RrVec3f, RrVec3d>;
+
 /// RigExecFrameEpsilon: 1e-10 of the rest frame's longest edge, at least 1.
 inline double
 RrDualQuatFrameEpsilon(const std::array<RrVec3d, 4> &restPoints)

@@ -13,7 +13,7 @@
 
 #include "rigExecMath/simdKernels.h"
 #include "rigExecMath/smoothKernel.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExecMath/surfaceKernelCache.h"
 #include "rigExecMath/wireKernelCache.h"
 

@@ -64,7 +64,7 @@ struct RigExecWeightFieldWorkspace {
     std::deque<std::vector<float>> children;
     std::vector<uint32_t> seen;
     uint32_t seenGeneration = 0;
-    std::vector<GfVec3f> localCurve;
+    std::vector<RrVec3f> localCurve;
     /// Splits the volume fields' point loops across threads when set; the
     /// fields are bitwise the same either way.
     const RigExecRangeRunner *ranges = nullptr;

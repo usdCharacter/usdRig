@@ -30,9 +30,9 @@
 #include "rigExec/api/types.h"
 
 #include "rigExecMath/geometryKernels.h"
-#include "rigExecMath/pointFrame.h"
-#include "rigExecMath/solvers.h"
-#include "rigExecMath/splineIk.h"
+#include "rigExec/api/gfMath.h"
+#include "rigExec/api/gfSolvers.h"
+#include "rigExec/api/gfSplineIk.h"
 
 #include "pxr/base/gf/math.h"
 #include "pxr/base/gf/matrix3d.h"

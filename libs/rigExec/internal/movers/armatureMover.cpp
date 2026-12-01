@@ -6,7 +6,7 @@
 #include "rigExecMath/layeredSkinKernel.h"
 #include "rigExecScene/layeredSkinInputs.h"
 #include "rigExecScene/sceneDescriptors.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/base/vt/dictionary.h"
 #include "pxr/usd/usdGeom/pointBased.h"

@@ -6,7 +6,7 @@
 #include "rigExec/api/evaluator.h"
 #include "rigExec/api/registry.h"
 #include "rigExec/api/rigDesc.h"
-#include "rigExecMath/propertyMath.h"
+#include "rigExec/api/gfPropertyMath.h"
 #include "rigExecOps/property/mathOps.h"
 
 #include <cmath>
@@ -204,10 +204,10 @@ TestFloatCurve()
             RigExecPropertyMathParams<float> params;
             params.op = RigExecPropertyOp::Curve;
             params.weight = weight;
-            params.keys = keys.data();
+            params.keys = RigExecAsRr(keys.data());
             params.keyCount = keys.size();
             if (hermite) {
-                params.tangents = tangents.data();
+                params.tangents = RigExecAsRr(tangents.data());
                 params.tangentCount = tangents.size();
             }
             CHECK(SameBits(h.Out<float>(), RigExecApplyFloatMath(in, params)));

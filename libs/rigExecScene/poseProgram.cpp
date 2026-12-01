@@ -56,7 +56,7 @@ struct PoseMath
     }
     static Vector EulerFromQuaternion(const Quaternion &q)
     {
-        return RigExecRbfEulerFromQuaternion(q);
+        return RigExecToGf(RigExecRbfEulerFromQuaternion(RigExecToRr(q)));
     }
 };
 } // namespace

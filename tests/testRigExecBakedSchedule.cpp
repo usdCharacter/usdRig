@@ -43,7 +43,7 @@
 #include "rigExecMath/dualQuat.h"
 #include "rigExecMath/pointRanges.h"
 #include "rigExecMath/simdKernels.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/valueAddress.h"
 

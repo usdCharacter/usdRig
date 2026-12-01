@@ -9,7 +9,7 @@
 #include "rigExec/api/types.h"
 
 #include "rigExecMath/weightFieldKernel.h"
-#include "rigExecMath/weightFields.h"
+#include "rigExec/api/gfWeightFields.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec3f.h"
@@ -169,7 +169,7 @@ struct RigExecVolumeWeightInputs {
     /// Optional immutable call-scoped views replace the three owning arrays.
     bool usePointViews = false;
     RigExecWeightPointView targetView, sampleView, curveView;
-    std::vector<GfVec3f> *localCurveScratch = nullptr;
+    std::vector<RrVec3f> *localCurveScratch = nullptr;
 };
 
 /// True when a volumetric weight could still produce a field once its

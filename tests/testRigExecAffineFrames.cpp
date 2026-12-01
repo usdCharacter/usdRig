@@ -1,5 +1,6 @@
 #include "rigExec/api/rigEvaluator.h"
-#include "rigExecMath/affineFrameKernels.h"
+#include "rigExecMath/affineFrameKernel.h"
+#include "rigExecMath/dualQuat.h"
 #include "rigExecMath/affineMath.h"
 #include "pxr/base/plug/registry.h"
 #include "pxr/usd/usdGeom/points.h"
@@ -11,6 +12,74 @@
 #include <type_traits>
 using namespace rigExec;
 PXR_NAMESPACE_USING_DIRECTIVE
+struct RigExecGfAffineMath {
+    using Mat4 = GfMatrix4d;
+    using Mat3 = GfMatrix3d;
+    using Vec3d = GfVec3d;
+    using Vec3f = GfVec3f;
+    using Vec3i = GfVec3i;
+    using Quat = GfQuatd;
+    using DualQuat = RigExecDualQuat;
+    static double Dot(const GfVec3d &a, const GfVec3d &b)
+    {
+        return GfDot(a, b);
+    }
+    static float Dot(const GfVec3f &a, const GfVec3f &b)
+    {
+        return GfDot(a, b);
+    }
+    static double Dot(const GfQuatd &a, const GfQuatd &b)
+    {
+        return GfDot(a, b);
+    }
+    static GfVec3d Cross(const GfVec3d &a, const GfVec3d &b)
+    {
+        return GfCross(a, b);
+    }
+    static GfVec3d CompMult(const GfVec3d &a, const GfVec3d &b)
+    {
+        return GfCompMult(a, b);
+    }
+    static GfVec3f ToFloat(const GfVec3d &v)
+    {
+        return GfVec3f(v);
+    }
+    static GfVec3d ToDouble(const GfVec3f &v)
+    {
+        return GfVec3d(v);
+    }
+    static GfMatrix4d Rotation(const GfVec3d &axis, double degrees)
+    {
+        return GfMatrix4d(GfRotation(axis, degrees), GfVec3d(0));
+    }
+    static GfQuatd RotationQuat(const GfMatrix3d &m)
+    {
+        return m.ExtractRotation().GetQuat();
+    }
+    static GfMatrix3d FromQuat(const GfQuatd &q)
+    {
+        return GfMatrix3d(q);
+    }
+    static RigExecDualQuat DualQuatZero()
+    {
+        return RigExecDualQuat(GfQuatd(0), GfQuatd(0));
+    }
+    static RigExecDualQuat DualQuatFromMatrix(const GfMatrix4d &m)
+    {
+        return RigExecDualQuatFromMatrix(m);
+    }
+    static bool DualQuatNormalize(RigExecDualQuat *dq)
+    {
+        return RigExecDualQuatNormalize(dq);
+    }
+    static GfMatrix4d DualQuatToMatrix(const RigExecDualQuat &dq)
+    {
+        return RigExecDualQuatToMatrix(dq);
+    }
+};
+using RigExecAffineFrameInputs = RigExecAffineFrameInputsT<RigExecGfAffineMath>;
+using RigExecGfAffineFrameKernel =
+    RigExecAffineFrameKernel<RigExecGfAffineMath>;
 #define CHECK(x)                                                               \
     do {                                                                       \
         if (!(x))                                                              \
@@ -403,8 +472,9 @@ main(int argc, char **argv)
         in.source = Translate(2);
         in.incoming = Translate(0, 3);
         in.preserveLocation = true;
-        Near(RigExecComputeCopyTransforms(in).ExtractTranslation(),
-             GfVec3d(0, 3, 0));
+        Near(
+            RigExecGfAffineFrameKernel::CopyTransforms(in).ExtractTranslation(),
+            GfVec3d(0, 3, 0));
         std::cout << "core affine providers + layered skin PASS\n";
         return 0;
     } catch (const std::exception &e) {
