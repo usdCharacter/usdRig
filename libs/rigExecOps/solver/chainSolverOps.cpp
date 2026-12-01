@@ -7,6 +7,7 @@
 #include "rigExecMath/chainSolverKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/dualQuatMath.h"
+#include "rigExecMath/real.h"
 #include "rigExecSchema/schemaNames.h"
 
 #include <array>
@@ -55,10 +56,10 @@ using rigExec::RigExecOpIo;
 using rigExecRig::PointFrame;
 using rigExecRig::PointFrameArray;
 using rigExecRig::PointLandmarks;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 using Landmarks = RigExecArray<PointLandmarks>;
 using namespace opIo;
 using namespace fieldIo;
@@ -93,7 +94,7 @@ struct Element {
 /// FkChain's op state: the kernel's elements and accumulated maps.
 struct FkScratch {
     std::vector<Element> elements;
-    std::vector<rigExec::RigExecDualQuatMath<Vec3f, Vec3d>::Mat4> accumulated;
+    std::vector<rigExec::RigExecDualQuatMath<Vec3f, Vec3r>::Mat4> accumulated;
 };
 
 /// FkJointGroups' op state.
@@ -104,16 +105,16 @@ struct GroupScratch {
 };
 
 struct IkParams {
-    double upperLength = 1.0;
-    double lowerLength = 1.0;
-    double stretch = 1.0;
-    double softness = 0.0;
-    double preferredBendRadians = 0.0;
+    rigExec::RigExecReal upperLength = 1.0;
+    rigExec::RigExecReal lowerLength = 1.0;
+    rigExec::RigExecReal stretch = 1.0;
+    rigExec::RigExecReal softness = 0.0;
+    rigExec::RigExecReal preferredBendRadians = 0.0;
     bool softDistancePolicy = false;
     rigExec::RigExecLimbStretch limb;
-    double twistRadians = 0.0;
+    rigExec::RigExecReal twistRadians = 0.0;
     bool scaleSegments = false;
-    Mat4d space = Mat4d(1.0);
+    Mat4r space = Mat4r(1.0);
 };
 
 bool
@@ -176,10 +177,10 @@ FkChainOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     }
     PointFrameArray &out = Out<PointFrameArray>(io, FkChainOut());
     out.frames.Resize(n);
-    rigExec::RigExecSolveFkChainKernel<Vec3f, Vec3d>(
+    rigExec::RigExecSolveFkChainKernel<Vec3f, Vec3r>(
         elements.data(), n, scratch.accumulated.data(), out.frames.Data());
     if (FlagAt(batch, kScaleSegments, k))
-        rigExec::RigExecScaleFkSegmentsKernel<Vec3d>(elements.data(), n,
+        rigExec::RigExecScaleFkSegmentsKernel<Vec3r>(elements.data(), n,
                                                      out.frames.Data(), n);
     out.rests = outRests ? *outRests : controls.rests;
     return true;
@@ -199,17 +200,17 @@ TwoBoneIkOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     TwoBoneIkPayload p;
     p.softDistancePolicy = FlagAt(batch, kSoftDistancePolicy, k);
     p.scaleSegments = FlagAt(batch, kIkScaleSegments, k);
-    p.scaleCalibration = ValueAt<double>(batch, kCalibration, k);
+    p.scaleCalibration = ValueAt<rigExec::RigExecReal>(batch, kCalibration, k);
     const Landmarks &restList = *In<Landmarks>(io, TwoBoneIkRests());
     if (restList.Size() != 3)
         return Fail(error, "TwoBoneIk", "needs three joint rests");
     const std::array<PointLandmarks, 3> rests = {restList[0], restList[1],
                                                  restList[2]};
     IkParams params;
-    params.space = InOr(io, TwoBoneIkSpace(), Mat4d(1.0));
+    params.space = InOr(io, TwoBoneIkSpace(), Mat4r(1.0));
     params.preferredBendRadians = InOr(io, TwoBoneIkBend(), 0.0);
-    params.stretch = double(InOr(io, TwoBoneIkStretch(), 1.0f));
-    params.softness = double(InOr(io, TwoBoneIkSoftness(), 0.0f));
+    params.stretch = rigExec::RigExecReal(InOr(io, TwoBoneIkStretch(), 1.0f));
+    params.softness = rigExec::RigExecReal(InOr(io, TwoBoneIkSoftness(), 0.0f));
     params.softDistancePolicy = p.softDistancePolicy;
     params.scaleSegments = p.scaleSegments;
     rigExec::RigExecTwoBoneIkLengthsKernel(
@@ -218,16 +219,17 @@ TwoBoneIkOne(const RigExecOpBatch &batch, size_t k, std::string *error)
         &params.lowerLength);
     // RigExecSetTwoBoneLimbParams.
     params.limb.stretch = params.stretch;
-    params.limb.pin = double(InOr(io, TwoBoneIkPin(), 0.0f));
+    params.limb.pin = rigExec::RigExecReal(InOr(io, TwoBoneIkPin(), 0.0f));
     params.limb.upperScale = InOr(io, TwoBoneIkUpperScale(), 1.0);
     params.limb.lowerScale = InOr(io, TwoBoneIkLowerScale(), 1.0);
     params.limb.scaleCalibration = p.scaleCalibration;
     params.limb.softDistance =
-        double(InOr(io, TwoBoneIkSoftDistance(), 0.0f)) *
+        rigExec::RigExecReal(InOr(io, TwoBoneIkSoftDistance(), 0.0f)) *
         rigExec::RigExecTwoBoneIkSpaceFactorKernel(rests, params.space);
     params.twistRadians =
-        double(InOr(io, TwoBoneIkTwist(), 0.0f)) * std::acos(-1.0) / 180.0;
-    const auto frames = rigExec::RigExecSolveTwoBoneIkKernel<Vec3f, Vec3d>(
+        rigExec::RigExecReal(InOr(io, TwoBoneIkTwist(), 0.0f)) *
+        std::acos(-1.0) / 180.0;
+    const auto frames = rigExec::RigExecSolveTwoBoneIkKernel<Vec3f, Vec3r>(
         *In<PointFrame>(io, TwoBoneIkRoot()),
         *In<PointFrame>(io, TwoBoneIkEffector()),
         *In<PointFrame>(io, TwoBoneIkPole()), rests, params);
@@ -308,7 +310,7 @@ FkJointGroupsOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     const auto members = ListAt<int32_t>(batch, kMembers, k);
     const PointFrameArray &in = *In<PointFrameArray>(io, FkJointGroupsIn());
     const auto &selectors =
-        *In<RigExecArray<double>>(io, FkJointGroupsSelectors());
+        *In<RigExecArray<rigExec::RigExecReal>>(io, FkJointGroupsSelectors());
     const size_t joints = parents.Size();
     if (in.frames.Size() != begin + joints || in.rests.Size() != begin + joints)
         return Fail(error, "FkJointGroups",
@@ -322,7 +324,7 @@ FkJointGroupsOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     scratch.active.resize(joints);
     PointFrameArray &out = Out<PointFrameArray>(io, FkJointGroupsOut());
     out.frames.Assign(in.frames.Data(), in.frames.Size());
-    rigExec::RigExecApplyFkJointGroupsKernel<Vec3f, Vec3d>(
+    rigExec::RigExecApplyFkJointGroupsKernel<Vec3f, Vec3r>(
         joints, [&](size_t i) { return parents[i]; }, groups.data(),
         groups.size(), members.begin(), selectors.Data(),
         start && startRest ? startRest : nullptr,
@@ -360,8 +362,8 @@ constexpr rigExec::RigExecSchemaInfo kFkSchema =
 constexpr rigExec::RigExecSchemaInfo kIkSchema =
     authoring::HandAuthored(types::RigExecTwoBoneIk);
 
-const double kZeroD = 0.0;
-const double kOneD = 1.0;
+const rigExec::RigExecReal kZeroD = 0.0;
+const rigExec::RigExecReal kOneD = 1.0;
 const float kZeroF = 0.0f;
 const float kOneF = 1.0f;
 const rigExec::RigExecPropertyInfo kIkSpace =
@@ -407,15 +409,15 @@ const rigExec::RigExecPortDesc kIkPorts[] = {
      "pole"},
     {&TwoBoneIkRests(), &rigExecRig::PointLandmarksList(), kRigExecPortInput,
      "rests"},
-    Authored({&TwoBoneIkSpace(), &rigExecStd::Mat4dType(), kOptional, "space"},
+    Authored({&TwoBoneIkSpace(), &rigExecStd::Mat4rType(), kOptional, "space"},
              kIkSpace),
-    Authored({&TwoBoneIkBend(), &rigExecStd::DoubleType(), kOptional,
+    Authored({&TwoBoneIkBend(), &rigExecStd::RealType(), kOptional,
               "preferredBendRadians"},
              kIkBend),
-    Authored({&TwoBoneIkUpperOffset(), &rigExecStd::DoubleType(), kOptional,
+    Authored({&TwoBoneIkUpperOffset(), &rigExecStd::RealType(), kOptional,
               "upperLengthOffset"},
              kIkUpperOffset),
-    Authored({&TwoBoneIkLowerOffset(), &rigExecStd::DoubleType(), kOptional,
+    Authored({&TwoBoneIkLowerOffset(), &rigExecStd::RealType(), kOptional,
               "lowerLengthOffset"},
              kIkLowerOffset),
     Authored(
@@ -426,10 +428,10 @@ const rigExec::RigExecPortDesc kIkPorts[] = {
         kIkSoftness),
     Authored({&TwoBoneIkPin(), &rigExecStd::FloatType(), kOptional, "pin"},
              kIkPin),
-    Authored({&TwoBoneIkUpperScale(), &rigExecStd::DoubleType(), kOptional,
+    Authored({&TwoBoneIkUpperScale(), &rigExecStd::RealType(), kOptional,
               "upperScale"},
              kIkUpperScale),
-    Authored({&TwoBoneIkLowerScale(), &rigExecStd::DoubleType(), kOptional,
+    Authored({&TwoBoneIkLowerScale(), &rigExecStd::RealType(), kOptional,
               "lowerScale"},
              kIkLowerScale),
     Authored({&TwoBoneIkSoftDistance(), &rigExecStd::FloatType(), kOptional,
@@ -445,7 +447,7 @@ const rigExec::RigExecPortDesc kIkPorts[] = {
 const rigExec::RigExecPortDesc kGroupPorts[] = {
     {&FkJointGroupsIn(), &rigExecRig::PointFrameArrayType(), kRigExecPortInput,
      "in"},
-    {&FkJointGroupsSelectors(), &rigExecStd::DoubleArray(), kRigExecPortInput,
+    {&FkJointGroupsSelectors(), &rigExecStd::RealArray(), kRigExecPortInput,
      "selectors"},
     {&FkJointGroupsStart(), &rigExecRig::PointFrameType(), kOptional, "start"},
     {&FkJointGroupsStartRest(), &rigExecRig::PointLandmarksType(), kOptional,
@@ -532,8 +534,7 @@ const rigExec::RigExecFieldDesc kFkFields[] = {
 const rigExec::RigExecFieldDesc kIkFields[] = {
     Flag("softDistancePolicy"),
     Flag("scaleSegments"),
-    Authored(Value("scaleCalibration", rigExecStd::DoubleType()),
-             kIkCalibration),
+    Authored(Value("scaleCalibration", rigExecStd::RealType()), kIkCalibration),
 };
 
 const rigExec::RigExecOpDesc kFk = [] {

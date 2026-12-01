@@ -44,8 +44,8 @@ namespace {
 using rigExec::RigExecOpIo;
 using rigExecStd::RigExecArray;
 using rigExecStd::Vec2f;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 using namespace opIo;
 using namespace fieldIo;
 
@@ -121,7 +121,7 @@ RibbonRange(const rigExec::RigExecOpBatch &batch, size_t k,
     const auto &bind = *In<RigExecArray<Vec2f>>(io, RibbonBindCoords());
     const auto &frames = *In<rigExecRig::PointFrameArray>(io, RibbonFrames());
     if (!rigExec::RigExecApplyRibbonKernel<
-            rigExec::RigExecDualQuatMath<Vec3f, Vec3d>>(
+            rigExec::RigExecDualQuatMath<Vec3f, Vec3r>>(
             out, n, bind.Data(), bind.Size(), frames.frames.Size(),
             [&](size_t s) -> const auto & { return frames.rests[s]; },
             [&](size_t s) -> const auto & { return frames.frames[s].points; }))
@@ -239,7 +239,7 @@ GuideRange(const rigExec::RigExecOpBatch &batch, size_t k,
     const auto &frames =
         *In<rigExecRig::PointFrameArray>(io, GuidePointsFrames());
     for (size_t i = 0; i < n; ++i) {
-        const Vec3d &o = frames.frames[range.begin + i].points[0];
+        const Vec3r &o = frames.frames[range.begin + i].points[0];
         out[i] = Vec3f(float(o[0]), float(o[1]), float(o[2]));
     }
     BlendEnvelopeAt(from,

@@ -1,3 +1,4 @@
+#include "rigExecMath/real.h"
 #include "rigExecOps/constraint/autoClavicleOps.h"
 
 #include "rigExecOps/fieldIo.h"
@@ -40,9 +41,9 @@ namespace {
 
 using rigExec::RigExecOpBatch;
 using rigExec::RigExecOpIo;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
+using rigExecStd::Vec3r;
 using namespace opIo;
 using namespace fieldIo;
 
@@ -69,15 +70,17 @@ rigExec::RigExecAutoClavicleConstantsView
 ConstantsAt(const RigExecOpBatch &batch, size_t k)
 {
     rigExec::RigExecAutoClavicleConstantsView c;
-    c.basis = rigExec::RigExecPayloadField<double>(batch, kBasis, k).data;
-    c.ikValue = ValueAt<double>(batch, kIkValue, k);
-    c.gain = ValueAt<double>(batch, kGain, k);
+    c.basis =
+        rigExec::RigExecPayloadField<rigExec::RigExecReal>(batch, kBasis, k)
+            .data;
+    c.ikValue = ValueAt<rigExec::RigExecReal>(batch, kIkValue, k);
+    c.gain = ValueAt<rigExec::RigExecReal>(batch, kGain, k);
     c.kernel = ValueAt<int32_t>(batch, kKernel, k);
     c.normalize = FlagAt(batch, kNormalize, k);
-    const auto swings = ListAt<double>(batch, kSwings, k);
-    const auto widths = ListAt<double>(batch, kWidths, k);
-    const auto gains = ListAt<double>(batch, kGains, k);
-    const auto weights = ListAt<double>(batch, kWeights, k);
+    const auto swings = ListAt<rigExec::RigExecReal>(batch, kSwings, k);
+    const auto widths = ListAt<rigExec::RigExecReal>(batch, kWidths, k);
+    const auto gains = ListAt<rigExec::RigExecReal>(batch, kGains, k);
+    const auto weights = ListAt<rigExec::RigExecReal>(batch, kWeights, k);
     c.swings = swings.data;
     c.swingCount = swings.Size();
     c.widths = widths.data;
@@ -89,20 +92,20 @@ ConstantsAt(const RigExecOpBatch &batch, size_t k)
     return c;
 }
 
-const double *
-Rows(const Mat4d *m)
+const rigExec::RigExecReal *
+Rows(const Mat4r *m)
 {
     return m ? &m->_mtx[0][0] : nullptr;
 }
 
 /// The distance between two frames' origins, as GfVec3d::GetLength
 /// measures it.
-double
-OriginDistance(const Mat4d &a, const Mat4d &b)
+rigExec::RigExecReal
+OriginDistance(const Mat4r &a, const Mat4r &b)
 {
-    const double x = b._mtx[3][0] - a._mtx[3][0],
-                 y = b._mtx[3][1] - a._mtx[3][1],
-                 z = b._mtx[3][2] - a._mtx[3][2];
+    const rigExec::RigExecReal x = b._mtx[3][0] - a._mtx[3][0],
+                               y = b._mtx[3][1] - a._mtx[3][1],
+                               z = b._mtx[3][2] - a._mtx[3][2];
     return std::sqrt(x * x + y * y + z * z);
 }
 
@@ -127,27 +130,27 @@ AutoClavicleOne(const RigExecOpBatch &batch, size_t k, std::string *error)
         rigExec::RigExecAutoClavicleConstantsView constants;
         bool hasLimb;
     } p = {ConstantsAt(batch, k), FlagAt(batch, kHasLimb, k)};
-    const Mat4d &target = *In<Mat4d>(io, AutoClavicleTarget());
+    const Mat4r &target = *In<Mat4r>(io, AutoClavicleTarget());
     const auto &fkDefault =
-        *In<RigExecArray<Mat4d>>(io, AutoClavicleFkDefault());
+        *In<RigExecArray<Mat4r>>(io, AutoClavicleFkDefault());
     if (fkDefault.Size() != 3)
         return Fail(error, "AutoClavicle", "needs three FK default frames");
     rigExec::RigExecAutoClavicleFrames f;
     f.targetPosed = Rows(&target);
-    f.pivotPosed = Rows(In<Mat4d>(io, AutoClaviclePivot()));
-    f.anchorPosed = Rows(In<Mat4d>(io, AutoClavicleAnchor()));
-    f.anchorDefault = Rows(In<Mat4d>(io, AutoClavicleAnchorDefault()));
-    f.fkPosed = Rows(In<Mat4d>(io, AutoClavicleFkPosed()));
+    f.pivotPosed = Rows(In<Mat4r>(io, AutoClaviclePivot()));
+    f.anchorPosed = Rows(In<Mat4r>(io, AutoClavicleAnchor()));
+    f.anchorDefault = Rows(In<Mat4r>(io, AutoClavicleAnchorDefault()));
+    f.fkPosed = Rows(In<Mat4r>(io, AutoClavicleFkPosed()));
     for (size_t i = 0; i < 3; ++i)
         f.fkDefault[i] = Rows(&fkDefault[i]);
-    f.ikTargetPosed = Rows(In<Mat4d>(io, AutoClavicleIkTarget()));
-    f.polePosed = Rows(In<Mat4d>(io, AutoClaviclePole()));
-    f.ikBlend = *In<double>(io, AutoClavicleIkBlend());
-    f.amount = *In<double>(io, AutoClavicleAmount());
+    f.ikTargetPosed = Rows(In<Mat4r>(io, AutoClavicleIkTarget()));
+    f.polePosed = Rows(In<Mat4r>(io, AutoClaviclePole()));
+    f.ikBlend = *In<rigExec::RigExecReal>(io, AutoClavicleIkBlend());
+    f.amount = *In<rigExec::RigExecReal>(io, AutoClavicleAmount());
     f.hasLimb = p.hasLimb;
     if (p.hasLimb) {
         const auto *rests =
-            In<RigExecArray<Mat4d>>(io, AutoClavicleLimbRests());
+            In<RigExecArray<Mat4r>>(io, AutoClavicleLimbRests());
         if (!rests || rests->Size() != 3)
             return Fail(error, "AutoClavicle", "needs three limb rest frames");
         f.limb.stretch = InOr(io, AutoClavicleStretch(), 1.0);
@@ -163,30 +166,30 @@ AutoClavicleOne(const RigExecOpBatch &batch, size_t k, std::string *error)
         f.limbRestLower = OriginDistance((*rests)[1], (*rests)[2]) +
                           InOr(io, AutoClavicleLowerOffset(), 0.0);
     }
-    const auto finite = [](const double *m) {
+    const auto finite = [](const rigExec::RigExecReal *m) {
         for (int i = 0; m && i < 16; ++i)
             if (!std::isfinite(m[i]))
                 return false;
         return true;
     };
-    const double *const frames[] = {
+    const rigExec::RigExecReal *const frames[] = {
         f.targetPosed,   f.pivotPosed,   f.anchorPosed,  f.anchorDefault,
         f.fkPosed,       f.fkDefault[0], f.fkDefault[1], f.fkDefault[2],
         f.ikTargetPosed, f.polePosed};
-    for (const double *frame : frames)
+    for (const rigExec::RigExecReal *frame : frames)
         if (!finite(frame))
             return Fail(error, "AutoClavicle",
                         "has no usable frame for its limb");
     if (p.hasLimb)
         for (size_t i = 0; i < 3; ++i)
             if (!finite(Rows(&(
-                    *In<RigExecArray<Mat4d>>(io, AutoClavicleLimbRests()))[i])))
+                    *In<RigExecArray<Mat4r>>(io, AutoClavicleLimbRests()))[i])))
                 return Fail(error, "AutoClavicle",
                             "has no usable frame for its limb");
-    double delta[3];
+    rigExec::RigExecReal delta[3];
     rigExec::RigExecAutoClavicleShift(p.constants, f, delta);
-    Out<Vec3d>(io, AutoClavicleDelta()) = Vec3d(delta[0], delta[1], delta[2]);
-    Mat4d &out = Out<Mat4d>(io, AutoClavicleOut());
+    Out<Vec3r>(io, AutoClavicleDelta()) = Vec3r(delta[0], delta[1], delta[2]);
+    Mat4r &out = Out<Mat4r>(io, AutoClavicleOut());
     out = target;
     for (int k = 0; k < 3; ++k)
         out._mtx[3][k] = target._mtx[3][k] + delta[k];
@@ -216,8 +219,8 @@ using authoring::Authored;
 constexpr rigExec::RigExecSchemaInfo kSchema =
     authoring::HandAuthored(rigExec::SchemaTypeName::RigExecAutoClavicle);
 
-const double kDefaultIkValue = 1.0;
-const double kDefaultGain = 0.4;
+const rigExec::RigExecReal kDefaultIkValue = 1.0;
+const rigExec::RigExecReal kDefaultGain = 0.4;
 const int32_t kGaussian = 0;
 const char *const kKernels[] = {"gaussian", "linear"};
 const rigExec::RigExecPropertyInfo kTarget =
@@ -236,49 +239,49 @@ const rigExec::RigExecPropertyInfo kKernelProperty =
     authoring::Tokens(names::rigExecKernel, &kGaussian, kKernels);
 
 const rigExec::RigExecPortDesc kPorts[] = {
-    Authored({&AutoClavicleTarget(), &rigExecStd::Mat4dType(),
+    Authored({&AutoClavicleTarget(), &rigExecStd::Mat4rType(),
               kRigExecPortInput, "target"},
              kTarget),
-    Authored({&AutoClaviclePivot(), &rigExecStd::Mat4dType(), kRigExecPortInput,
+    Authored({&AutoClaviclePivot(), &rigExecStd::Mat4rType(), kRigExecPortInput,
               "pivot"},
              kPivot),
-    Authored({&AutoClavicleAnchor(), &rigExecStd::Mat4dType(),
+    Authored({&AutoClavicleAnchor(), &rigExecStd::Mat4rType(),
               kRigExecPortInput, "anchor"},
              kAnchor),
-    {&AutoClavicleAnchorDefault(), &rigExecStd::Mat4dType(), kRigExecPortInput,
+    {&AutoClavicleAnchorDefault(), &rigExecStd::Mat4rType(), kRigExecPortInput,
      "anchorDefault"},
-    {&AutoClavicleFkPosed(), &rigExecStd::Mat4dType(), kRigExecPortInput,
+    {&AutoClavicleFkPosed(), &rigExecStd::Mat4rType(), kRigExecPortInput,
      "fkPosed"},
-    {&AutoClavicleFkDefault(), &rigExecStd::Mat4dArray(), kRigExecPortInput,
+    {&AutoClavicleFkDefault(), &rigExecStd::Mat4rArray(), kRigExecPortInput,
      "fkDefault"},
-    Authored({&AutoClavicleIkTarget(), &rigExecStd::Mat4dType(), kOptional,
+    Authored({&AutoClavicleIkTarget(), &rigExecStd::Mat4rType(), kOptional,
               "ikTarget"},
              kIkTarget),
-    {&AutoClaviclePole(), &rigExecStd::Mat4dType(), kOptional, "pole"},
-    {&AutoClavicleIkBlend(), &rigExecStd::DoubleType(), kRigExecPortInput,
+    {&AutoClaviclePole(), &rigExecStd::Mat4rType(), kOptional, "pole"},
+    {&AutoClavicleIkBlend(), &rigExecStd::RealType(), kRigExecPortInput,
      "ikBlend"},
-    {&AutoClavicleAmount(), &rigExecStd::DoubleType(), kRigExecPortInput,
+    {&AutoClavicleAmount(), &rigExecStd::RealType(), kRigExecPortInput,
      "amount"},
-    {&AutoClavicleLimbRests(), &rigExecStd::Mat4dArray(), kOptional,
+    {&AutoClavicleLimbRests(), &rigExecStd::Mat4rArray(), kOptional,
      "limbRests"},
-    {&AutoClavicleStretch(), &rigExecStd::DoubleType(), kOptional, "stretch"},
-    {&AutoClaviclePin(), &rigExecStd::DoubleType(), kOptional, "pin"},
-    {&AutoClavicleUpperScale(), &rigExecStd::DoubleType(), kOptional,
+    {&AutoClavicleStretch(), &rigExecStd::RealType(), kOptional, "stretch"},
+    {&AutoClaviclePin(), &rigExecStd::RealType(), kOptional, "pin"},
+    {&AutoClavicleUpperScale(), &rigExecStd::RealType(), kOptional,
      "upperScale"},
-    {&AutoClavicleLowerScale(), &rigExecStd::DoubleType(), kOptional,
+    {&AutoClavicleLowerScale(), &rigExecStd::RealType(), kOptional,
      "lowerScale"},
-    {&AutoClavicleSoftDistance(), &rigExecStd::DoubleType(), kOptional,
+    {&AutoClavicleSoftDistance(), &rigExecStd::RealType(), kOptional,
      "softDistance"},
-    {&AutoClavicleScaleCalibration(), &rigExecStd::DoubleType(), kOptional,
+    {&AutoClavicleScaleCalibration(), &rigExecStd::RealType(), kOptional,
      "scaleCalibration"},
-    {&AutoClavicleTwist(), &rigExecStd::DoubleType(), kOptional, "twist"},
-    {&AutoClavicleUpperOffset(), &rigExecStd::DoubleType(), kOptional,
+    {&AutoClavicleTwist(), &rigExecStd::RealType(), kOptional, "twist"},
+    {&AutoClavicleUpperOffset(), &rigExecStd::RealType(), kOptional,
      "upperLengthOffset"},
-    {&AutoClavicleLowerOffset(), &rigExecStd::DoubleType(), kOptional,
+    {&AutoClavicleLowerOffset(), &rigExecStd::RealType(), kOptional,
      "lowerLengthOffset"},
-    {&AutoClavicleDelta(), &rigExecStd::Vec3dType(), kRigExecPortOutput,
+    {&AutoClavicleDelta(), &rigExecStd::Vec3rType(), kRigExecPortOutput,
      "delta"},
-    {&AutoClavicleOut(), &rigExecStd::Mat4dType(), kRigExecPortOutput, "out"},
+    {&AutoClavicleOut(), &rigExecStd::Mat4rType(), kRigExecPortOutput, "out"},
 };
 
 void
@@ -299,19 +302,19 @@ ClavicleValues(const void *payload, RigExecFieldValues &out)
 }
 
 const rigExec::RigExecFieldDesc kFields[] = {
-    Fixed(Value("basis", rigExecStd::DoubleType()), 9),
-    Authored(Value("ikValue", rigExecStd::DoubleType()), kIkValueProperty),
-    Authored(Value("gain", rigExecStd::DoubleType()), kGainProperty),
+    Fixed(Value("basis", rigExecStd::RealType()), 9),
+    Authored(Value("ikValue", rigExecStd::RealType()), kIkValueProperty),
+    Authored(Value("gain", rigExecStd::RealType()), kGainProperty),
     Authored(Value("kernel", rigExecStd::IntType()), kKernelProperty),
     Flag("normalize"),
     Count("swingCount"),
-    Items("swings", rigExecStd::DoubleType(), kSwingCount),
+    Items("swings", rigExecStd::RealType(), kSwingCount),
     Count("widthCount"),
-    Items("widths", rigExecStd::DoubleType(), kWidthCount),
+    Items("widths", rigExecStd::RealType(), kWidthCount),
     Count("gainCount"),
-    Items("gains", rigExecStd::DoubleType(), kGainCount),
+    Items("gains", rigExecStd::RealType(), kGainCount),
     Count("weightCount"),
-    Items("weights", rigExecStd::DoubleType(), kWeightCount),
+    Items("weights", rigExecStd::RealType(), kWeightCount),
     Flag("hasLimb"),
 };
 

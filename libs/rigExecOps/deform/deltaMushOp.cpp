@@ -5,6 +5,7 @@
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecMath/deltaMushKernel.h"
+#include "rigExecMath/real.h"
 #include "rigExecSchema/schemaNames.h"
 
 #include <algorithm>
@@ -49,7 +50,7 @@ namespace {
 
 using rigExec::RigExecOpIo;
 using rigExec::RigExecPortHandle;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
 using rigExecStd::Vec3f;
 using Points = RigExecArray<Vec3f>;
@@ -79,10 +80,10 @@ enum DeltaMushField : uint32_t {
 struct MushInstance {
     bool whole = false;
     int iterations = 0;
-    double step = 0.0;
+    rigExec::RigExecReal step = 0.0;
     bool pinBorders = false;
-    double distanceWeight = 0.0;
-    double displacement = 0.0;
+    rigExec::RigExecReal distanceWeight = 0.0;
+    rigExec::RigExecReal displacement = 0.0;
     rigExec::RigExecDeltaMushSettingsView settings;
 };
 
@@ -92,10 +93,10 @@ PayloadAt(const rigExec::RigExecOpBatch &batch, size_t k)
     MushInstance p;
     p.whole = FlagAt(batch, kWhole, k);
     p.iterations = ValueAt<int32_t>(batch, kIterations, k);
-    p.step = ValueAt<double>(batch, kStep, k);
+    p.step = ValueAt<rigExec::RigExecReal>(batch, kStep, k);
     p.pinBorders = FlagAt(batch, kPinBorders, k);
-    p.distanceWeight = ValueAt<double>(batch, kDistanceWeight, k);
-    p.displacement = ValueAt<double>(batch, kDisplacement, k);
+    p.distanceWeight = ValueAt<rigExec::RigExecReal>(batch, kDistanceWeight, k);
+    p.displacement = ValueAt<rigExec::RigExecReal>(batch, kDisplacement, k);
     p.settings.smoothing =
         EnumAt<rigExec::RigExecDeltaMushSmoothing>(batch, kSmoothing, k);
     p.settings.frameTransport = EnumAt<rigExec::RigExecDeltaMushFrameTransport>(
@@ -108,9 +109,9 @@ PayloadAt(const rigExec::RigExecOpBatch &batch, size_t k)
     return p;
 }
 
-using RestData = rigExec::RigExecDeltaMushRestData<Vec3f, rigExecStd::Vec3d>;
+using RestData = rigExec::RigExecDeltaMushRestData<Vec3f, rigExecStd::Vec3r>;
 using GroupState =
-    rigExec::RigExecDeltaMushGroupState<Vec3f, rigExecStd::Vec3d>;
+    rigExec::RigExecDeltaMushGroupState<Vec3f, rigExecStd::Vec3r>;
 
 constexpr const char *kUnusable = "unusable topology, rest or computation map";
 
@@ -118,10 +119,10 @@ constexpr const char *kUnusable = "unusable topology, rest or computation map";
 /// overridden by the input that feeds it.
 struct MushSettings {
     int iterations = 0;
-    double step = 0.0;
+    rigExec::RigExecReal step = 0.0;
     bool pinBorders = false;
-    double distanceWeight = 0.0;
-    double displacement = 0.0;
+    rigExec::RigExecReal distanceWeight = 0.0;
+    rigExec::RigExecReal displacement = 0.0;
     rigExec::RigExecDeltaMushSettings settings;
 
     bool operator==(const MushSettings &o) const
@@ -149,16 +150,16 @@ struct MushState {
     std::vector<std::array<size_t, 4>> reads;
     std::vector<int> readList;
     bool pass = false;
-    double displacement = 0.0;
-    Mat4d map = Mat4d(1.0);
+    rigExec::RigExecReal displacement = 0.0;
+    Mat4r map = Mat4r(1.0);
     std::vector<float> dense;
 };
 
-Mat4d
+Mat4r
 MapOf(const RigExecOpIo &io)
 {
-    const Mat4d *map = In<Mat4d>(io, DeltaMushComputationToTarget());
-    return map ? *map : Mat4d(1.0);
+    const Mat4r *map = In<Mat4r>(io, DeltaMushComputationToTarget());
+    return map ? *map : Mat4r(1.0);
 }
 
 bool
@@ -195,13 +196,15 @@ SettingsOf(const rigExec::RigExecOpBatch &batch, size_t k,
     const MushInstance p = PayloadAt(batch, k);
     out->iterations = FedOr<int32_t>(io, DeltaMushIterations(), p.iterations);
     const float *step = In<float>(io, DeltaMushStep());
-    out->step = step ? double(*step) : p.step;
+    out->step = step ? rigExec::RigExecReal(*step) : p.step;
     const uint8_t *pin = In<uint8_t>(io, DeltaMushPinBorders());
     out->pinBorders = pin ? *pin != 0 : p.pinBorders;
     const float *distance = In<float>(io, DeltaMushDistanceWeight());
-    out->distanceWeight = distance ? double(*distance) : p.distanceWeight;
+    out->distanceWeight =
+        distance ? rigExec::RigExecReal(*distance) : p.distanceWeight;
     const float *displacement = In<float>(io, DeltaMushDisplacement());
-    out->displacement = displacement ? double(*displacement) : p.displacement;
+    out->displacement =
+        displacement ? rigExec::RigExecReal(*displacement) : p.displacement;
     rigExec::RigExecDeltaMushSettings &s = out->settings;
     const int32_t smoothing =
         FedOr<int32_t>(io, DeltaMushSmoothing(), int32_t(p.settings.smoothing));
@@ -263,7 +266,7 @@ PrepareReach(const rigExec::RigExecOpBatch &batch, size_t k,
     settings.onlySmooth = true;
     settings.edges = state->reachEdges;
     auto built = std::make_shared<RestData>();
-    if (rigExec::RigExecBuildDeltaMushRestData<Vec3f, rigExecStd::Vec3d>(
+    if (rigExec::RigExecBuildDeltaMushRestData<Vec3f, rigExecStd::Vec3r>(
             std::vector<Vec3f>(count, Vec3f(0.0f)), state->reachCounts,
             state->reachIndices, p.iterations, 0.5, false, 0.0, settings,
             built.get()))
@@ -292,15 +295,15 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
     MushSettings settings;
     if (!SettingsOf(batch, k, io, &settings, error))
         return false;
-    const Mat4d authored = MapOf(io);
-    const Mat4d *frame = In<Mat4d>(io, DeltaMushFrame());
+    const Mat4r authored = MapOf(io);
+    const Mat4r *frame = In<Mat4r>(io, DeltaMushFrame());
     state.map = authored;
     if (frame)
         state.map *= *frame;
     const Points *restIn = In<Points>(io, DeltaMushRest());
     const Points *base = In<Points>(io, DeltaMushBase());
     const bool authoredRest = restIn && restIn->Size() > 0;
-    if (!authoredRest && (frame || !(authored == Mat4d(1.0))) &&
+    if (!authoredRest && (frame || !(authored == Mat4r(1.0))) &&
         !settings.settings.onlySmooth)
         return Fail(error, "DeltaMush",
                     "a computation map or frame needs inputs:restPoints");
@@ -319,7 +322,7 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
         !same(indices, state.rest->indices) || !(settings == state.built)) {
         state.rest.reset();
         auto built = std::make_shared<RestData>();
-        if (!rigExec::RigExecBuildDeltaMushRestData<Vec3f, rigExecStd::Vec3d>(
+        if (!rigExec::RigExecBuildDeltaMushRestData<Vec3f, rigExecStd::Vec3r>(
                 ToVector(*rest), ToVector(counts), ToVector(indices),
                 settings.iterations, settings.step, settings.pinBorders,
                 settings.distanceWeight, settings.settings, built.get()))
@@ -328,7 +331,7 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
         state.built = settings;
     }
     state.displacement = settings.displacement;
-    const double d = state.displacement;
+    const rigExec::RigExecReal d = state.displacement;
     if (!state.rest->validated || state.rest->rest.size() != count ||
         !std::isfinite(d) ||
         (state.rest->settings.smoothing ==
@@ -410,7 +413,7 @@ MushRange(const rigExec::RigExecOpBatch &batch, size_t k,
         std::copy(in, in + (range.end - range.begin), out);
         return true;
     }
-    if (!rigExec::RigExecApplyDeltaMushGroup<Vec3f, rigExecStd::Vec3d, Mat4d>(
+    if (!rigExec::RigExecApplyDeltaMushGroup<Vec3f, rigExecStd::Vec3r, Mat4r>(
             state.rest, state.displacement, state.map, groups, range.begin,
             range.end, out, static_cast<GroupState *>(range.scratch)))
         return Fail(error, "DeltaMush", kUnusable);
@@ -452,9 +455,9 @@ namespace types = rigExec::SchemaTypeName;
 using authoring::Authored;
 
 const int32_t kDefaultIterations = 10;
-const double kHalf = 0.5;
-const double kZero = 0.0;
-const double kOne = 1.0;
+const rigExec::RigExecReal kHalf = 0.5;
+const rigExec::RigExecReal kZero = 0.0;
+const rigExec::RigExecReal kOne = 1.0;
 const bool kTrue = true;
 const bool kFalse = false;
 const uint32_t kRestSmoothing =
@@ -463,7 +466,7 @@ const uint32_t kVertexTransport =
     uint32_t(rigExec::RigExecDeltaMushFrameTransport::Vertex);
 const rigExecStd::RigExecArray<float> kNoFloats;
 const rigExecStd::RigExecArray<int32_t> kNoInts;
-const rigExecStd::Mat4d kIdentity(1.0);
+const rigExecStd::Mat4r kIdentity(1.0);
 const char *const kSmoothings[] = {values::rest, values::simple,
                                    values::lengthWeighted};
 const char *const kTransports[] = {values::vertex, values::corner};
@@ -522,11 +525,11 @@ const rigExec::RigExecSchemaInfo kMushSchema{
 
 const rigExec::RigExecFieldDesc kFields[] = {
     Authored(Value("iterations", rigExecStd::IntType()), kIterationsProperty),
-    Authored(Value("step", rigExecStd::DoubleType()), kStepProperty),
+    Authored(Value("step", rigExecStd::RealType()), kStepProperty),
     Authored(Flag("pinBorders"), kPinBordersProperty),
-    Authored(Value("distanceWeight", rigExecStd::DoubleType()),
+    Authored(Value("distanceWeight", rigExecStd::RealType()),
              kDistanceWeightProperty),
-    Authored(Value("displacement", rigExecStd::DoubleType()),
+    Authored(Value("displacement", rigExecStd::RealType()),
              kDisplacementProperty),
     Authored(
         Enum("smoothing", rigExec::RigExecDeltaMushSmoothing::LengthWeighted),
@@ -563,7 +566,7 @@ const rigExec::RigExecPortDesc kPorts[] = {
      "faceVertexCounts"},
     {&DeltaMushIndices(), &rigExecStd::IntArray(), kRigExecPortInput,
      "faceVertexIndices"},
-    Authored({&DeltaMushComputationToTarget(), &rigExecStd::Mat4dType(),
+    Authored({&DeltaMushComputationToTarget(), &rigExecStd::Mat4rType(),
               kOptional, "computationToTarget"},
              kComputationToTarget),
     {&DeltaMushEnvelope(), &rigExecStd::FloatArray(),
@@ -588,7 +591,7 @@ const rigExec::RigExecPortDesc kPorts[] = {
     {&DeltaMushSmoothWeights(), &rigExecStd::FloatArray(), kOptional,
      "smoothWeights"},
     {&DeltaMushOnlySmooth(), &rigExecStd::BoolType(), kOptional, "onlySmooth"},
-    {&DeltaMushFrame(), &rigExecStd::Mat4dType(), kOptional, "frame"},
+    {&DeltaMushFrame(), &rigExecStd::Mat4rType(), kOptional, "frame"},
     {&DeltaMushBase(), &rigExecStd::Vec3fArray(), kOptional, "base"},
     {&DeltaMushIterations(), &rigExecStd::IntType(), kOptional, "iterations"},
     {&DeltaMushEdges(), &rigExecStd::IntArray(), kOptional, "edges"},

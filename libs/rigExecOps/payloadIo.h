@@ -5,6 +5,7 @@
 /// rigExecOps.
 
 #include "rigExec/api/payloadCodec.h"
+#include "rigExecMath/real.h"
 #include "rigExecStdTypes/stdTypes.h"
 
 #include <array>
@@ -59,12 +60,12 @@ Get(Reader &r, float &v)
     v = r.F32();
 }
 inline void
-Put(Writer &w, double v)
+Put(Writer &w, rigExec::RigExecReal v)
 {
     w.F64(v);
 }
 inline void
-Get(Reader &r, double &v)
+Get(Reader &r, rigExec::RigExecReal &v)
 {
     v = r.F64();
 }
@@ -93,26 +94,26 @@ Get(Reader &r, rigExecStd::Vec3f &v)
         v[i] = r.F32();
 }
 inline void
-Put(Writer &w, const rigExecStd::Vec3d &v)
+Put(Writer &w, const rigExecStd::Vec3r &v)
 {
     for (int i = 0; i < 3; ++i)
         w.F64(v[i]);
 }
 inline void
-Get(Reader &r, rigExecStd::Vec3d &v)
+Get(Reader &r, rigExecStd::Vec3r &v)
 {
     for (int i = 0; i < 3; ++i)
         v[i] = r.F64();
 }
 inline void
-Put(Writer &w, const rigExecStd::Mat4d &m)
+Put(Writer &w, const rigExecStd::Mat4r &m)
 {
     for (int i = 0; i < 4; ++i)
         for (int j = 0; j < 4; ++j)
             w.F64(m[i][j]);
 }
 inline void
-Get(Reader &r, rigExecStd::Mat4d &m)
+Get(Reader &r, rigExecStd::Mat4r &m)
 {
     for (int i = 0; i < 4; ++i)
         for (int j = 0; j < 4; ++j)

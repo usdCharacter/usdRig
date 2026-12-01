@@ -9,6 +9,7 @@
 
 #include "rigExec/api/gpuDevice.h"
 #include "rigExecMath/matrixKernel.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 
 #include <algorithm>
@@ -38,13 +39,13 @@ inline constexpr rigExec::RigExecGpuAccess
 
 /// The transform's affine rows 0..3, columns 0..2, row-vector.
 struct MatrixDeformDeviceUniforms {
-    double affine[12];
+    rigExec::RigExecReal affine[12];
     float weight;
     uint32_t weighted;
 };
 
 inline MatrixDeformDeviceUniforms
-MatrixDeformDeviceUniformsOf(const rigExec::RrMat4d &transform, float weight,
+MatrixDeformDeviceUniformsOf(const rigExec::RrMat4r &transform, float weight,
                              bool weighted)
 {
     MatrixDeformDeviceUniforms u{};
@@ -59,14 +60,15 @@ MatrixDeformDeviceUniformsOf(const rigExec::RrMat4d &transform, float weight,
 inline void
 MatrixDeformDeviceHost(const rigExec::RigExecGpuHostInvocation &invocation)
 {
-    using rigExec::RrMat4d;
-    using rigExec::RrVec3d;
+    using rigExec::RrMat4r;
     using rigExec::RrVec3f;
+    using rigExec::RrVec3r;
     MatrixDeformDeviceUniforms u;
     std::memcpy(&u, invocation.uniforms, sizeof u);
-    const double *a = u.affine;
-    const RrMat4d transform(a[0], a[1], a[2], 0.0, a[3], a[4], a[5], 0.0, a[6],
-                            a[7], a[8], 0.0, a[9], a[10], a[11], 1.0);
+    const rigExec::RigExecReal *a = u.affine;
+    const rigExec::RrMat4r transform(a[0], a[1], a[2], 0.0, a[3], a[4], a[5],
+                                     0.0, a[6], a[7], a[8], 0.0, a[9], a[10],
+                                     a[11], 1.0);
     const rigExec::RigExecGpuHostRange *b = invocation.bindings;
     constexpr uint32_t kChunk = 64;
     float x[kChunk], y[kChunk], z[kChunk], w[kChunk];
@@ -83,10 +85,12 @@ MatrixDeformDeviceHost(const rigExec::RigExecGpuHostInvocation &invocation)
             points[i] = RrVec3f(x[i], y[i], z[i]);
         if (u.weighted) {
             std::memcpy(w, b[kMatrixDeviceWeights].data + at, bytes);
-            rigExec::RigExecApplyWeightedMatrixSimdKernel<RrVec3f, RrVec3d>(
+            rigExec::RigExecApplyWeightedMatrixSimdKernel<RrVec3f,
+                                                          rigExec::RrVec3r>(
                 points, points, w, n, transform);
         } else {
-            rigExec::RigExecApplyWeightedMatrixSimdKernel<RrVec3f, RrVec3d>(
+            rigExec::RigExecApplyWeightedMatrixSimdKernel<RrVec3f,
+                                                          rigExec::RrVec3r>(
                 points, points, u.weight, n, transform);
         }
         for (uint32_t i = 0; i < n; ++i) {

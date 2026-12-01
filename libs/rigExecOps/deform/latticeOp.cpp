@@ -2,6 +2,7 @@
 
 #include "rigExecOps/deform/weightPacket.h"
 #include "rigExecMath/latticeKernel.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/surfaceKernelCache.h"
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/opIo.h"
@@ -51,18 +52,18 @@ namespace {
 
 using rigExec::RigExecOpIo;
 using rigExec::RigExecPortHandle;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 using Points = RigExecArray<Vec3f>;
 using namespace opIo;
 using namespace fieldIo;
 
-Mat4d
-MatrixOr1(const Mat4d *m)
+Mat4r
+MatrixOr1(const Mat4r *m)
 {
-    return m ? *m : Mat4d(1.0);
+    return m ? *m : Mat4r(1.0);
 }
 
 enum LatticeField : uint32_t {
@@ -119,8 +120,8 @@ struct LatticeState {
     std::vector<float> dense;
     LatticeInstance p;
     std::vector<float> mask;
-    Mat4d targetToLattice = Mat4d(1.0), latticeToTarget = Mat4d(1.0),
-          cageToLattice = Mat4d(1.0);
+    Mat4r targetToLattice = Mat4r(1.0), latticeToTarget = Mat4r(1.0),
+          cageToLattice = Mat4r(1.0);
 };
 
 /// Instance \p k's settings this frame: its payload's, each overridden by
@@ -154,9 +155,9 @@ ResolveInstance(const rigExec::RigExecOpBatch &batch, size_t k,
                     p.settings.regularGrid
                         ? "a grid's divisions are below 1"
                         : "a lattice's divisions are below 2");
-    state->targetToLattice = MatrixOr1(In<Mat4d>(io, LatticeTargetToLattice()));
-    state->latticeToTarget = MatrixOr1(In<Mat4d>(io, LatticeLatticeToTarget()));
-    state->cageToLattice = MatrixOr1(In<Mat4d>(io, LatticeCageToLattice()));
+    state->targetToLattice = MatrixOr1(In<Mat4r>(io, LatticeTargetToLattice()));
+    state->latticeToTarget = MatrixOr1(In<Mat4r>(io, LatticeLatticeToTarget()));
+    state->cageToLattice = MatrixOr1(In<Mat4r>(io, LatticeCageToLattice()));
     if (!p.settings.regularGrid)
         return true;
     if (const auto *interpolation =
@@ -190,13 +191,13 @@ ResolveInstance(const rigExec::RigExecOpBatch &batch, size_t k,
         state->mask = ToVector(*mask);
         p.settings.mask = {state->mask.data(), state->mask.size()};
     }
-    const Mat4d *cageMatrix = In<Mat4d>(io, LatticeCageMatrix());
+    const Mat4r *cageMatrix = In<Mat4r>(io, LatticeCageMatrix());
     if (!cageMatrix)
         return true;
-    Mat4d cage = *cageMatrix;
-    Mat4d target = MatrixOr1(In<Mat4d>(io, LatticeTargetMatrix()));
-    const Mat4d *cageFrame = In<Mat4d>(io, LatticeCageFrame());
-    const Mat4d *targetFrame = In<Mat4d>(io, LatticeTargetFrame());
+    Mat4r cage = *cageMatrix;
+    Mat4r target = MatrixOr1(In<Mat4r>(io, LatticeTargetMatrix()));
+    const Mat4r *cageFrame = In<Mat4r>(io, LatticeCageFrame());
+    const Mat4r *targetFrame = In<Mat4r>(io, LatticeTargetFrame());
     const int32_t *space = In<int32_t>(io, LatticePointSpace());
     bool usable = rigExec::RigExecSurfaceSnapValidMatrix(cage) &&
                   rigExec::RigExecSurfaceSnapValidMatrix(target) &&
@@ -237,7 +238,7 @@ BasisOf(LatticeState &state, const Points &rest, const Points &restCage,
         return &state.bind->value;
     state.bind.reset();
     if (rigExec::RigExecLatticeBind<Vec3f>::Bytes(rest.Size(), dx, dy, dz) >
-        double(rigExec::RigExecLatticeBindBudgetBytes))
+        rigExec::RigExecReal(rigExec::RigExecLatticeBindBudgetBytes))
         return nullptr;
     auto built = std::make_shared<rigExec::RigExecLatticeBind<Vec3f>>();
     built->Build(rest.Data(), rest.Size(), lo, size, dx, dy, dz);
@@ -385,7 +386,7 @@ LatticeRange(const rigExec::RigExecOpBatch &batch, size_t k,
                                : state.dense.data() + range.begin;
     if (p.settings.regularGrid) {
         std::vector<Vec3f> points(from, from + (range.end - range.begin));
-        if (!rigExec::RigExecApplyLatticeGridKernel<Vec3f, Vec3d>(
+        if (!rigExec::RigExecApplyLatticeGridKernel<Vec3f, Vec3r>(
                 &points, std::vector<Vec3f>(posedCage.begin(), posedCage.end()),
                 p.divisions, p.settings, state.targetToLattice,
                 state.latticeToTarget, state.cageToLattice))
@@ -438,7 +439,7 @@ const float kStrengthFallback = 1.0f;
 const RigExecArray<float> kNoMask;
 const uint8_t kLegacy = 0;
 const int32_t kLocalSpace = 0;
-const Mat4d kIdentity = Mat4d(1.0);
+const Mat4r kIdentity = Mat4r(1.0);
 const char *const kEvaluations[] = {"legacy", "regularGrid"};
 const char *const kPointSpaces[] = {"local", "common"};
 
@@ -499,11 +500,11 @@ const rigExec::RigExecPortDesc kPorts[] = {
     Authored({&LatticePosedCage(), &rigExecStd::Vec3fArray(), kRigExecPortInput,
               "posedCage"},
              kCageProperty),
-    {&LatticeTargetToLattice(), &rigExecStd::Mat4dType(), kOptional,
+    {&LatticeTargetToLattice(), &rigExecStd::Mat4rType(), kOptional,
      "targetToLattice"},
-    {&LatticeLatticeToTarget(), &rigExecStd::Mat4dType(), kOptional,
+    {&LatticeLatticeToTarget(), &rigExecStd::Mat4rType(), kOptional,
      "latticeToTarget"},
-    {&LatticeCageToLattice(), &rigExecStd::Mat4dType(), kOptional,
+    {&LatticeCageToLattice(), &rigExecStd::Mat4rType(), kOptional,
      "cageToLattice"},
     {&LatticeEnvelope(), &rigExecStd::FloatArray(),
      kOptional | rigExec::kRigExecPortPointwise, "envelope"},
@@ -523,17 +524,17 @@ const rigExec::RigExecPortDesc kPorts[] = {
     {&LatticeSpacing(), &rigExecStd::FloatArray(), kOptional, "spacing"},
     {&LatticeStrength(), &rigExecStd::FloatType(), kOptional, "strength"},
     {&LatticeMask(), &rigExecStd::FloatArray(), kOptional, "mask"},
-    Authored({&LatticeCageMatrix(), &rigExecStd::Mat4dType(), kOptional,
+    Authored({&LatticeCageMatrix(), &rigExecStd::Mat4rType(), kOptional,
               "cageMatrix"},
              kCageMatrixProperty),
-    Authored({&LatticeTargetMatrix(), &rigExecStd::Mat4dType(), kOptional,
+    Authored({&LatticeTargetMatrix(), &rigExecStd::Mat4rType(), kOptional,
               "targetMatrix"},
              kTargetMatrixProperty),
     Authored(
         {&LatticePointSpace(), &rigExecStd::IntType(), kOptional, "pointSpace"},
         kPointSpaceProperty),
-    {&LatticeCageFrame(), &rigExecStd::Mat4dType(), kOptional, "cageFrame"},
-    {&LatticeTargetFrame(), &rigExecStd::Mat4dType(), kOptional, "targetFrame"},
+    {&LatticeCageFrame(), &rigExecStd::Mat4rType(), kOptional, "cageFrame"},
+    {&LatticeTargetFrame(), &rigExecStd::Mat4rType(), kOptional, "targetFrame"},
 };
 
 constexpr rigExec::RigExecSchemaInfo kSchema =

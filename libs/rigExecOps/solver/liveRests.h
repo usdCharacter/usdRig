@@ -27,7 +27,7 @@ RebaseLive(const rigExec::RigExecOpIo &io,
     const auto *live = In<rigExecStd::RigExecArray<uint8_t>>(io, livePort);
     if (!joints || !live)
         return;
-    rigExec::RigExecRebaseFramesKernel<rigExecStd::Vec3f, rigExecStd::Vec3d>(
+    rigExec::RigExecRebaseFramesKernel<rigExecStd::Vec3f, rigExecStd::Vec3r>(
         [&](size_t k) -> const rigExecRig::PointLandmarks * {
             return k < joints->Size() && k < live->Size() && (*live)[k]
                        ? &(*joints)[k]

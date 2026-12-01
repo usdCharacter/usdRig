@@ -6,6 +6,7 @@
 #include "rigExecEvalCore/spaces.h"
 #include "rigExecGraph/providerArithmetic.h"
 #include "rigExecMath/affineFrameKernel.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/switchMathKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/affineMath.h"
@@ -83,11 +84,11 @@ namespace {
 using rigExec::RigExecOpBatch;
 using rigExec::RigExecOpIo;
 using rigExecRig::PointFrame;
-using rigExecStd::Mat3d;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat3r;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3i;
+using rigExecStd::Vec3r;
 using namespace opIo;
 using namespace fieldIo;
 
@@ -155,14 +156,14 @@ struct ArithmeticFrame {
 
 /// What RigExecRunProviderArithmetic needs of a math binding.
 struct ArithmeticMath {
-    using Matrix = Mat4d;
-    using Vector = Vec3d;
+    using Matrix = Mat4r;
+    using Vector = Vec3r;
     using Rotation = rigExec::RrRotation;
     using Frame = ArithmeticFrame;
     static bool PointsToMatrix(const std::array<Vector, 4> &rest,
                                const std::array<Vector, 4> &pose, Matrix *out)
     {
-        return rigExec::RigExecPointsToMatrixT<Mat3d>(rest, pose, out);
+        return rigExec::RigExecPointsToMatrixT<Mat3r>(rest, pose, out);
     }
 };
 
@@ -178,15 +179,15 @@ struct ArithmeticOp {
 struct ArithmeticStore {
     RigExecProviderOpKind kind;
     rigExec::RigExecFieldView<const int32_t> slots;
-    const RigExecArray<Mat4d> *matrices = nullptr;
+    const RigExecArray<Mat4r> *matrices = nullptr;
     const RigExecArray<uint8_t> *authoritative = nullptr;
     std::vector<ArithmeticFrame> frames;
-    const RigExecArray<double> *scalars = nullptr;
-    const RigExecArray<Vec3d> *vectors = nullptr;
+    const RigExecArray<rigExec::RigExecReal> *scalars = nullptr;
+    const RigExecArray<Vec3r> *vectors = nullptr;
     const RigExecArray<int32_t> *orders = nullptr;
     const RigExecArray<uint8_t> *resets = nullptr;
     const RigExecArray<uint8_t> *present = nullptr;
-    Mat4d *matrix = nullptr;
+    Mat4r *matrix = nullptr;
     PointFrame *frame = nullptr;
     uint8_t *authority = nullptr;
     int32_t *unavailable = nullptr;
@@ -206,7 +207,7 @@ struct ArithmeticStore {
         return !present || present->Empty() ||
                (id < present->Size() && (*present)[size_t(id)] != 0);
     }
-    const Mat4d *ReadMatrix(uint64_t id) const
+    const Mat4r *ReadMatrix(uint64_t id) const
     {
         return Element(matrices, Slot(id, ProviderInputClass::Matrix));
     }
@@ -216,13 +217,14 @@ struct ArithmeticStore {
         return slot >= 0 && size_t(slot) < frames.size() ? &frames[size_t(slot)]
                                                          : nullptr;
     }
-    std::optional<double> ReadScalar(uint64_t id) const
+    std::optional<rigExec::RigExecReal> ReadScalar(uint64_t id) const
     {
-        const double *value =
+        const rigExec::RigExecReal *value =
             Element(scalars, Slot(id, ProviderInputClass::Scalar));
-        return value ? std::optional<double>(*value) : std::nullopt;
+        return value ? std::optional<rigExec::RigExecReal>(*value)
+                     : std::nullopt;
     }
-    const Vec3d *ReadVector(uint64_t id) const
+    const Vec3r *ReadVector(uint64_t id) const
     {
         return Element(vectors, Slot(id, ProviderInputClass::Vector));
     }
@@ -255,7 +257,7 @@ struct ArithmeticStore {
         else
             *unavailable = int32_t(source);
     }
-    void PublishMatrix(uint64_t, const Mat4d &value, bool isAuthoritative)
+    void PublishMatrix(uint64_t, const Mat4r &value, bool isAuthoritative)
     {
         *matrix = value;
         *authority = isAuthoritative ? 1 : 0;
@@ -339,19 +341,20 @@ ProviderArithmeticOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     ArithmeticStore store;
     store.kind = EnumAt<RigExecProviderOpKind>(batch, kKind, k);
     store.slots = ListAt<int32_t>(batch, kSlots, k);
-    store.matrices = In<RigExecArray<Mat4d>>(io, ProviderArithmeticMatrices());
+    store.matrices = In<RigExecArray<Mat4r>>(io, ProviderArithmeticMatrices());
     store.authoritative =
         In<RigExecArray<uint8_t>>(io, ProviderArithmeticAuthoritative());
     if (const auto *frames =
             In<RigExecArray<PointFrame>>(io, ProviderArithmeticFrames()))
         for (const PointFrame &frame : *frames)
             store.frames.push_back(ArithmeticFrame{frame.points, frame.flags});
-    store.scalars = In<RigExecArray<double>>(io, ProviderArithmeticScalars());
-    store.vectors = In<RigExecArray<Vec3d>>(io, ProviderArithmeticVectors());
+    store.scalars =
+        In<RigExecArray<rigExec::RigExecReal>>(io, ProviderArithmeticScalars());
+    store.vectors = In<RigExecArray<Vec3r>>(io, ProviderArithmeticVectors());
     store.orders = In<RigExecArray<int32_t>>(io, ProviderArithmeticOrders());
     store.resets = In<RigExecArray<uint8_t>>(io, ProviderArithmeticResets());
     store.present = In<RigExecArray<uint8_t>>(io, ProviderArithmeticPresent());
-    store.matrix = &Out<Mat4d>(io, ProviderArithmeticMatrix());
+    store.matrix = &Out<Mat4r>(io, ProviderArithmeticMatrix());
     store.frame = &Out<PointFrame>(io, ProviderArithmeticFrame());
     store.authority = &Out<uint8_t>(io, ProviderArithmeticAuthoritativeOut());
     store.unavailable = &Out<int32_t>(io, ProviderArithmeticUnavailable());
@@ -396,19 +399,19 @@ struct AffineState {
     rigExec::RigExecFieldView<const int32_t> slots;
     rigExec::RigExecFieldView<const int32_t> textLengths;
     rigExec::RigExecFieldView<const uint32_t> chars;
-    const RigExecArray<Mat4d> *matrices = nullptr;
-    const RigExecArray<double> *doubles = nullptr;
+    const RigExecArray<Mat4r> *matrices = nullptr;
+    const RigExecArray<rigExec::RigExecReal> *doubles = nullptr;
     const RigExecArray<uint8_t> *bools = nullptr;
     const RigExecArray<int32_t> *ints = nullptr;
-    const RigExecArray<Vec3d> *vectors = nullptr;
+    const RigExecArray<Vec3r> *vectors = nullptr;
     const RigExecArray<Vec3i> *intVectors = nullptr;
     const RigExecArray<int32_t> *intItems = nullptr;
-    const RigExecArray<double> *doubleItems = nullptr;
-    const RigExecArray<Mat4d> *matrixItems = nullptr;
+    const RigExecArray<rigExec::RigExecReal> *doubleItems = nullptr;
+    const RigExecArray<Mat4r> *matrixItems = nullptr;
     const RigExecArray<int32_t> *spans = nullptr;
     const RigExecArray<PointFrame> *frames = nullptr;
     const RigExecArray<uint8_t> *present = nullptr;
-    Mat4d *out = nullptr;
+    Mat4r *out = nullptr;
     std::string failure;
 
     int32_t Slot(uint64_t id) const
@@ -418,11 +421,11 @@ struct AffineState {
             (id < present->Size() && (*present)[size_t(id)] != 0);
         return id < slots.Size() && readable ? slots.data[id] : -1;
     }
-    const Mat4d *ReadMatrix(uint64_t id) const
+    const Mat4r *ReadMatrix(uint64_t id) const
     {
         return Element(matrices, Slot(id));
     }
-    const Vec3d *ReadVector(uint64_t id) const
+    const Vec3r *ReadVector(uint64_t id) const
     {
         return Element(vectors, Slot(id));
     }
@@ -437,9 +440,9 @@ struct AffineState {
             *value = *in;
         return in != nullptr;
     }
-    bool ReadAffineDouble(uint64_t id, double *value) const
+    bool ReadAffineDouble(uint64_t id, rigExec::RigExecReal *value) const
     {
-        const double *in = Element(doubles, Slot(id));
+        const rigExec::RigExecReal *in = Element(doubles, Slot(id));
         if (in)
             *value = *in;
         return in != nullptr;
@@ -491,11 +494,12 @@ struct AffineState {
     {
         return ReadItems(intItems, id, value);
     }
-    bool ReadAffineDoubleArray(uint64_t id, std::vector<double> *value) const
+    bool ReadAffineDoubleArray(uint64_t id,
+                               std::vector<rigExec::RigExecReal> *value) const
     {
         return ReadItems(doubleItems, id, value);
     }
-    bool ReadAffineMatrixArray(uint64_t id, std::vector<Mat4d> *value) const
+    bool ReadAffineMatrixArray(uint64_t id, std::vector<Mat4r> *value) const
     {
         return ReadItems(matrixItems, id, value);
     }
@@ -503,7 +507,7 @@ struct AffineState {
     {
         failure = why;
     }
-    void PublishMatrix(uint64_t, const Mat4d &value, bool)
+    void PublishMatrix(uint64_t, const Mat4r &value, bool)
     {
         *out = value;
     }
@@ -614,19 +618,21 @@ AffineFrameOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     state.slots = ListAt<int32_t>(batch, kAffineSlots, k);
     state.textLengths = ListAt<int32_t>(batch, kTextLengths, k);
     state.chars = ListAt<uint32_t>(batch, kChars, k);
-    state.matrices = In<RigExecArray<Mat4d>>(io, AffineFrameMatrices());
-    state.doubles = In<RigExecArray<double>>(io, AffineFrameDoubles());
+    state.matrices = In<RigExecArray<Mat4r>>(io, AffineFrameMatrices());
+    state.doubles =
+        In<RigExecArray<rigExec::RigExecReal>>(io, AffineFrameDoubles());
     state.bools = In<RigExecArray<uint8_t>>(io, AffineFrameBools());
     state.ints = In<RigExecArray<int32_t>>(io, AffineFrameInts());
-    state.vectors = In<RigExecArray<Vec3d>>(io, AffineFrameVectors());
+    state.vectors = In<RigExecArray<Vec3r>>(io, AffineFrameVectors());
     state.intVectors = In<RigExecArray<Vec3i>>(io, AffineFrameIntVectors());
     state.intItems = In<RigExecArray<int32_t>>(io, AffineFrameIntItems());
-    state.doubleItems = In<RigExecArray<double>>(io, AffineFrameDoubleItems());
-    state.matrixItems = In<RigExecArray<Mat4d>>(io, AffineFrameMatrixItems());
+    state.doubleItems =
+        In<RigExecArray<rigExec::RigExecReal>>(io, AffineFrameDoubleItems());
+    state.matrixItems = In<RigExecArray<Mat4r>>(io, AffineFrameMatrixItems());
     state.spans = In<RigExecArray<int32_t>>(io, AffineFrameItemSpans());
     state.frames = In<RigExecArray<PointFrame>>(io, AffineFrameFrames());
     state.present = In<RigExecArray<uint8_t>>(io, AffineFramePresent());
-    state.out = &Out<Mat4d>(io, AffineFrameOut());
+    state.out = &Out<Mat4r>(io, AffineFrameOut());
     state.out->SetIdentity();
     const AffineOp op{ValueAt<uint32_t>(batch, kAffineKind, k),
                       ValueAt<uint32_t>(batch, kTargets, k),
@@ -700,20 +706,20 @@ using rigExec::kRigExecPortOutput;
 constexpr uint32_t kOptional = kRigExecPortInput | kRigExecPortOptional;
 
 const rigExec::RigExecPortDesc kProviderArithmeticPorts[] = {
-    {&ProviderArithmeticMatrices(), &rigExecStd::Mat4dArray(), kOptional,
+    {&ProviderArithmeticMatrices(), &rigExecStd::Mat4rArray(), kOptional,
      "matrices"},
     {&ProviderArithmeticAuthoritative(), &rigExecStd::BoolArray(), kOptional,
      "authoritative"},
     {&ProviderArithmeticFrames(), &rigExecRig::PointFrameList(), kOptional,
      "frames"},
-    {&ProviderArithmeticScalars(), &rigExecStd::DoubleArray(), kOptional,
+    {&ProviderArithmeticScalars(), &rigExecStd::RealArray(), kOptional,
      "scalars"},
-    {&ProviderArithmeticVectors(), &rigExecStd::Vec3dArray(), kOptional,
+    {&ProviderArithmeticVectors(), &rigExecStd::Vec3rArray(), kOptional,
      "vectors"},
     {&ProviderArithmeticOrders(), &rigExecStd::IntArray(), kOptional, "orders"},
     {&ProviderArithmeticResets(), &rigExecStd::BoolArray(), kOptional,
      "resets"},
-    {&ProviderArithmeticMatrix(), &rigExecStd::Mat4dType(), kRigExecPortOutput,
+    {&ProviderArithmeticMatrix(), &rigExecStd::Mat4rType(), kRigExecPortOutput,
      "matrix"},
     {&ProviderArithmeticFrame(), &rigExecRig::PointFrameType(),
      kRigExecPortOutput, "frame"},
@@ -759,21 +765,21 @@ const rigExec::RigExecOpDesc kProviderArithmeticDesc = [] {
 }();
 
 const rigExec::RigExecPortDesc kAffineFramePorts[] = {
-    {&AffineFrameMatrices(), &rigExecStd::Mat4dArray(), kOptional, "matrices"},
-    {&AffineFrameDoubles(), &rigExecStd::DoubleArray(), kOptional, "doubles"},
+    {&AffineFrameMatrices(), &rigExecStd::Mat4rArray(), kOptional, "matrices"},
+    {&AffineFrameDoubles(), &rigExecStd::RealArray(), kOptional, "doubles"},
     {&AffineFrameBools(), &rigExecStd::BoolArray(), kOptional, "bools"},
     {&AffineFrameInts(), &rigExecStd::IntArray(), kOptional, "ints"},
-    {&AffineFrameVectors(), &rigExecStd::Vec3dArray(), kOptional, "vectors"},
+    {&AffineFrameVectors(), &rigExecStd::Vec3rArray(), kOptional, "vectors"},
     {&AffineFrameIntVectors(), &rigExecStd::Vec3iArray(), kOptional,
      "intVectors"},
     {&AffineFrameIntItems(), &rigExecStd::IntArray(), kOptional, "intItems"},
-    {&AffineFrameDoubleItems(), &rigExecStd::DoubleArray(), kOptional,
+    {&AffineFrameDoubleItems(), &rigExecStd::RealArray(), kOptional,
      "doubleItems"},
-    {&AffineFrameMatrixItems(), &rigExecStd::Mat4dArray(), kOptional,
+    {&AffineFrameMatrixItems(), &rigExecStd::Mat4rArray(), kOptional,
      "matrixItems"},
     {&AffineFrameItemSpans(), &rigExecStd::IntArray(), kOptional, "itemSpans"},
     {&AffineFrameFrames(), &rigExecRig::PointFrameList(), kOptional, "frames"},
-    {&AffineFrameOut(), &rigExecStd::Mat4dType(), kRigExecPortOutput, "out"},
+    {&AffineFrameOut(), &rigExecStd::Mat4rType(), kRigExecPortOutput, "out"},
     {&AffineFramePresent(), &rigExecStd::BoolArray(), kOptional, "present"},
 };
 

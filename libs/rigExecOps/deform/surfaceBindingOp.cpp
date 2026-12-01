@@ -47,10 +47,10 @@ namespace {
 
 using namespace opIo;
 using namespace fieldIo;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 
 template <class T>
 rigExec::RigExecSurfaceBindingList<T>
@@ -87,9 +87,9 @@ BindOne(const rigExec::RigExecOpIo &io, const SurfaceBindingPayload &p,
     b.smooth = p.smooth;
     b.strength = *In<float>(io, SurfaceBindingStrength());
     b.deltaMultiplier = *In<float>(io, SurfaceBindingDeltaMultiplier());
-    const Mat4d *frames = nullptr;
+    const Mat4r *frames = nullptr;
     if (p.framed) {
-        const auto *f = In<RigExecArray<Mat4d>>(io, SurfaceBindingFrames());
+        const auto *f = In<RigExecArray<Mat4r>>(io, SurfaceBindingFrames());
         if (!f || f->Size() != 2)
             return Fail(error, "SurfaceBinding",
                         "needs the surface's and the target's frames");
@@ -99,16 +99,16 @@ BindOne(const rigExec::RigExecOpIo &io, const SurfaceBindingPayload &p,
     const auto indices = List<int>(io, SurfaceBindingIndices());
     std::vector<Vec3f> surface =
         ToVector(*In<Points>(io, SurfaceBindingSurface()));
-    Mat4d toTarget = *In<Mat4d>(io, SurfaceBindingTargetRest());
-    if (!rigExec::RigExecPrepareSurfaceBinding<Vec3f, Vec3d, Mat4d>(
-            b, points->size(), *In<Mat4d>(io, SurfaceBindingSurfaceRest()),
-            *In<Mat4d>(io, SurfaceBindingTargetRest()),
-            *In<Mat4d>(io, SurfaceBindingSurfaceToBinding()), frames, counts,
+    Mat4r toTarget = *In<Mat4r>(io, SurfaceBindingTargetRest());
+    if (!rigExec::RigExecPrepareSurfaceBinding<Vec3f, Vec3r, Mat4r>(
+            b, points->size(), *In<Mat4r>(io, SurfaceBindingSurfaceRest()),
+            *In<Mat4r>(io, SurfaceBindingTargetRest()),
+            *In<Mat4r>(io, SurfaceBindingSurfaceToBinding()), frames, counts,
             indices, surface.data(), surface.size(), &toTarget))
         return Fail(error, "SurfaceBinding",
                     "unusable binding arrays, stencil, mask or coordinate "
                     "frame");
-    if (!rigExec::RigExecApplySurfaceBinding<Vec3f, Vec3d, Mat4d>(
+    if (!rigExec::RigExecApplySurfaceBinding<Vec3f, Vec3r, Mat4r>(
             b, surface.data(), surface.size(), counts, indices, toTarget,
             points->data(), points->size()) ||
         !AllFinite(*points))
@@ -172,7 +172,7 @@ const rigExecStd::RigExecArray<int32_t> kFirstOffset(1);
 const rigExecStd::RigExecArray<float> kNoFloats;
 const rigExecStd::RigExecArray<rigExecStd::Vec3f> kNoOffsets;
 const float kOne = 1.0f;
-const rigExecStd::Mat4d kIdentity(1.0);
+const rigExecStd::Mat4r kIdentity(1.0);
 const bool kFalse = false;
 const char *const kSurfaceModes[] = {values::polygon, values::limit};
 const char *const kNormalModes[] = {values::geometric, values::smooth};
@@ -310,16 +310,16 @@ const rigExec::RigExecPortDesc kPorts[] = {
     Authored({&SurfaceBindingDeltaMultiplier(), &rigExecStd::FloatType(),
               kRigExecPortInput, "deltaMultiplier"},
              kDeltaMultiplier),
-    Authored({&SurfaceBindingSurfaceRest(), &rigExecStd::Mat4dType(),
+    Authored({&SurfaceBindingSurfaceRest(), &rigExecStd::Mat4rType(),
               kRigExecPortInput, "surfaceRestMatrix"},
              kSurfaceRestMatrix),
-    Authored({&SurfaceBindingTargetRest(), &rigExecStd::Mat4dType(),
+    Authored({&SurfaceBindingTargetRest(), &rigExecStd::Mat4rType(),
               kRigExecPortInput, "targetRestMatrix"},
              kTargetRestMatrix),
-    Authored({&SurfaceBindingSurfaceToBinding(), &rigExecStd::Mat4dType(),
+    Authored({&SurfaceBindingSurfaceToBinding(), &rigExecStd::Mat4rType(),
               kRigExecPortInput, "surfaceToBinding"},
              kSurfaceToBinding),
-    Authored({&SurfaceBindingFrames(), &rigExecStd::Mat4dArray(),
+    Authored({&SurfaceBindingFrames(), &rigExecStd::Mat4rArray(),
               kRigExecPortInput | kRigExecPortOptional, "frames"},
              kFrames),
     {&SurfaceBindingSurface(), &rigExecStd::Vec3fArray(), kRigExecPortInput,

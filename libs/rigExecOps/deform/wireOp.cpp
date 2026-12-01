@@ -7,6 +7,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecMath/borrowedSpan.h"
 #include "rigExecMath/moverTransformKernel.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/wireBasisKernel.h"
 
 #include <algorithm>
@@ -45,11 +46,11 @@ RIGEXEC_DEFINE_PORT_HANDLE(WireCarry)
 namespace {
 
 using rigExec::RigExecOpIo;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
 using rigExecStd::Vec2f;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 using namespace opIo;
 using namespace fieldIo;
 
@@ -57,7 +58,7 @@ using namespace fieldIo;
 struct Curve {
     const std::vector<Vec3f> *points = nullptr;
     int order = 0;
-    const rigExec::RigExecBorrowedSpan<double> *knots = nullptr;
+    const rigExec::RigExecBorrowedSpan<rigExec::RigExecReal> *knots = nullptr;
 };
 
 struct Basis {
@@ -81,8 +82,8 @@ enum WireField : uint32_t {
 struct Measured {
     size_t driver = 0;
     size_t space = 0;
-    Mat4d m;
-    Vec3d scale;
+    Mat4r m;
+    Vec3r scale;
 };
 
 /// What every range of a node reads this frame: the curves, their layout
@@ -91,8 +92,8 @@ struct WireState {
     bool pass = false;
     bool sparse = false;
     int order = 0;
-    std::vector<double> knots;
-    double dropoff = 0.0;
+    std::vector<rigExec::RigExecReal> knots;
+    rigExec::RigExecReal dropoff = 0.0;
     std::vector<Vec3f> rest;
     std::vector<Vec3f> posed;
     std::vector<int> indices;
@@ -103,15 +104,16 @@ struct WireState {
 };
 
 Vec3f
-ToFloat(const Vec3d &v)
+ToFloat(const Vec3r &v)
 {
     return Vec3f(float(v[0]), float(v[1]), float(v[2]));
 }
 
-Vec3d
+Vec3r
 ToDouble(const Vec3f &v)
 {
-    return Vec3d(double(v[0]), double(v[1]), double(v[2]));
+    return Vec3r(rigExec::RigExecReal(v[0]), rigExec::RigExecReal(v[1]),
+                 rigExec::RigExecReal(v[2]));
 }
 
 /// Poses \p state's rest curve by \p table as the wire's drivers move it:
@@ -119,10 +121,10 @@ ToDouble(const Vec3f &v)
 /// from their spaces, scaled into a posed point frame or carried by
 /// \p carry. Matches RigExecPoseWireDrivers bit for bit.
 void
-PoseDrivers(const RigExecArray<Mat4d> &table, size_t t, size_t s, size_t bt,
+PoseDrivers(const RigExecArray<Mat4r> &table, size_t t, size_t s, size_t bt,
             const RigExecArray<float> *weights,
             const RigExecArray<float> *baseWeights, bool posedPoints,
-            bool posedDelta, const Mat4d *carry, WireState *state)
+            bool posedDelta, const Mat4r *carry, WireState *state)
 {
     const size_t bs = table.Size() - t - s - bt;
     const auto pick = [](size_t count, size_t j) {
@@ -133,7 +135,7 @@ PoseDrivers(const RigExecArray<Mat4d> &table, size_t t, size_t s, size_t bt,
     };
     state->measured.clear();
     const auto measured = [&](size_t first, size_t count, size_t spaceFirst,
-                              size_t spaceCount, size_t j, Vec3d *spaceScale) {
+                              size_t spaceCount, size_t j, Vec3r *spaceScale) {
         const size_t ti = first + pick(count, j);
         if (spaceCount == 0)
             return table[ti];
@@ -144,12 +146,12 @@ PoseDrivers(const RigExecArray<Mat4d> &table, size_t t, size_t s, size_t bt,
                     *spaceScale = hit.scale;
                 return hit.m;
             }
-        Mat4d m = table[ti];
-        Mat4d space = table[si];
-        const Vec3d k = rigExec::RigExecFrameScaleT<Vec3d>(space);
-        if ((posedPoints || posedDelta) && k != Vec3d(1.0, 1.0, 1.0)) {
-            Mat4d unscale(1.0);
-            unscale.SetScale(Vec3d(1.0 / k[0], 1.0 / k[1], 1.0 / k[2]));
+        Mat4r m = table[ti];
+        Mat4r space = table[si];
+        const Vec3r k = rigExec::RigExecFrameScaleT<Vec3r>(space);
+        if ((posedPoints || posedDelta) && k != Vec3r(1.0, 1.0, 1.0)) {
+            Mat4r unscale(1.0);
+            unscale.SetScale(Vec3r(1.0 / k[0], 1.0 / k[1], 1.0 / k[2]));
             m = m * unscale;
             space = space * unscale;
         }
@@ -165,13 +167,13 @@ PoseDrivers(const RigExecArray<Mat4d> &table, size_t t, size_t s, size_t bt,
     for (size_t j = 0; j < state->rest.size(); ++j) {
         Vec3f &rest = state->rest[j];
         if (bt > 0) {
-            const Mat4d b = measured(t + s, bt, t + s + bt, bs, j, nullptr);
+            const Mat4r b = measured(t + s, bt, t + s + bt, bs, j, nullptr);
             const float wb = weightAt(baseWeights, j);
             const Vec3f moved = ToFloat(b.TransformAffine(ToDouble(rest)));
             rest = rest + (moved - rest) * wb;
         }
-        Vec3d scale(1.0, 1.0, 1.0);
-        const Mat4d m = measured(0, t, t, s, j, &scale);
+        Vec3r scale(1.0, 1.0, 1.0);
+        const Mat4r m = measured(0, t, t, s, j, &scale);
         const float w = weightAt(weights, j);
         const Vec3f moved = ToFloat(m.TransformAffine(ToDouble(rest)));
         Vec3f displacement = (moved - rest) * w;
@@ -230,20 +232,23 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
         return false;
     const int32_t *order = In<int32_t>(io, WireOrder());
     state.order = order ? *order : ValueAt<int32_t>(batch, kOrder, k);
-    if (const auto *fed = In<RigExecArray<double>>(io, WireKnots())) {
+    if (const auto *fed =
+            In<RigExecArray<rigExec::RigExecReal>>(io, WireKnots())) {
         state.knots.assign(fed->begin(), fed->end());
     } else {
-        const auto authored = ListAt<double>(batch, kKnots, k);
+        const auto authored = ListAt<rigExec::RigExecReal>(batch, kKnots, k);
         state.knots.assign(authored.data, authored.data + authored.Size());
     }
-    const rigExec::RigExecBorrowedSpan<double> knots{state.knots.data(),
-                                                     state.knots.size()};
-    const double *dropoff = In<double>(io, WireDropoff());
+    const rigExec::RigExecBorrowedSpan<rigExec::RigExecReal> knots{
+        state.knots.data(), state.knots.size()};
+    const rigExec::RigExecReal *dropoff =
+        In<rigExec::RigExecReal>(io, WireDropoff());
     state.dropoff =
-        dropoff ? *dropoff : ValueAt<double>(batch, kDropoffDistance, k);
+        dropoff ? *dropoff
+                : ValueAt<rigExec::RigExecReal>(batch, kDropoffDistance, k);
     const Points &rest = *In<Points>(io, WireRestCurve());
     state.rest.assign(rest.begin(), rest.end());
-    if (const auto *drivers = In<RigExecArray<Mat4d>>(io, WireDrivers())) {
+    if (const auto *drivers = In<RigExecArray<Mat4r>>(io, WireDrivers())) {
         const size_t t = size_t(ValueAt<int32_t>(batch, kDrivers, k));
         const size_t s = size_t(ValueAt<int32_t>(batch, kSpaces, k));
         const size_t bt = size_t(ValueAt<int32_t>(batch, kBases, k));
@@ -255,7 +260,7 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
                     In<RigExecArray<float>>(io, WireDriverWeights()),
                     In<RigExecArray<float>>(io, WireBaseWeights()),
                     posedPoints && *posedPoints, posedDelta && *posedDelta,
-                    In<Mat4d>(io, WireCarry()), &state);
+                    In<Mat4r>(io, WireCarry()), &state);
     } else {
         const Points &posed = *In<Points>(io, WireCurve());
         state.posed.assign(posed.begin(), posed.end());
@@ -298,7 +303,7 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
         state.sparse = true;
     }
     if (!state.sparse) {
-        if (!rigExec::RigExecWireInputsAreUsableKernel<Vec3f, Vec3d, Vec2f>(
+        if (!rigExec::RigExecWireInputsAreUsableKernel<Vec3f, Vec3r, Vec2f>(
                 restCurve, posedCurve, bind.Data(), bind.Size(), count))
             return Fail(error, "Wire", "curves or binds do not fit");
         if (weight && *weight != 1.0f) {
@@ -314,12 +319,12 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
                         "the weight packet does not resolve over the points");
         return true;
     }
-    if (!rigExec::RigExecNurbsCurveIsValidKernel<Vec3f, Vec3d, Vec2f>(
+    if (!rigExec::RigExecNurbsCurveIsValidKernel<Vec3f, Vec3r, Vec2f>(
             &state.rest, &knots, state.order) ||
-        !rigExec::RigExecNurbsCurveIsValidKernel<Vec3f, Vec3d, Vec2f>(
+        !rigExec::RigExecNurbsCurveIsValidKernel<Vec3f, Vec3r, Vec2f>(
             &state.posed, &knots, state.order) ||
         state.rest.size() != state.posed.size() ||
-        !rigExec::RigExecBuildWireBasisKernel<Vec3f, Vec3d, Vec2f>(
+        !rigExec::RigExecBuildWireBasisKernel<Vec3f, Vec3r, Vec2f>(
             bind.Data(), bind.Size(), count, state.indices, state.order, knots,
             state.rest.size(), state.dropoff, &state.basis) ||
         state.indices.size() != state.weights.size())
@@ -341,7 +346,7 @@ WireRange(const rigExec::RigExecOpBatch &batch, size_t k,
     if (state.pass)
         return true;
     if (state.sparse) {
-        if (!rigExec::RigExecApplyWireBasisGroupKernel<Vec3f, Vec3d, Vec2f>(
+        if (!rigExec::RigExecApplyWireBasisGroupKernel<Vec3f, Vec3r, Vec2f>(
                 at, range.begin, range.end, state.basis, state.indices,
                 state.weights, state.rest, state.posed))
             return Fail(error, "Wire",
@@ -349,11 +354,11 @@ WireRange(const rigExec::RigExecOpBatch &batch, size_t k,
         return true;
     }
     const auto &bind = *In<RigExecArray<Vec2f>>(io, WireBindCoords());
-    const rigExec::RigExecBorrowedSpan<double> knots{state.knots.data(),
-                                                     state.knots.size()};
+    const rigExec::RigExecBorrowedSpan<rigExec::RigExecReal> knots{
+        state.knots.data(), state.knots.size()};
     const Curve rest{&state.rest, state.order, &knots};
     const Curve posed{&state.posed, state.order, &knots};
-    if (!rigExec::RigExecApplyWireGroupKernel<Vec3f, Vec3d, Vec2f>(
+    if (!rigExec::RigExecApplyWireGroupKernel<Vec3f, Vec3r, Vec2f>(
             at, range.begin, range.end, range.count, rest, posed, bind.Data(),
             bind.Size(), state.dropoff, nullptr, 0))
         return Fail(error, "Wire", "curves or binds do not fit");
@@ -381,8 +386,8 @@ Values(const void *payload, rigExec::RigExecFieldValues &out)
 const rigExec::RigExecFieldDesc kFields[] = {
     Value("order", rigExecStd::IntType()),
     Count("knotCount"),
-    Items("knots", rigExecStd::DoubleType(), kKnotCount),
-    Value("dropoffDistance", rigExecStd::DoubleType()),
+    Items("knots", rigExecStd::RealType(), kKnotCount),
+    Value("dropoffDistance", rigExecStd::RealType()),
     Value("drivers", rigExecStd::IntType()),
     Value("spaces", rigExecStd::IntType()),
     Value("bases", rigExecStd::IntType()),
@@ -425,16 +430,16 @@ const rigExec::RigExecPortDesc kPorts[] = {
     {&WirePacket(), &rigExecRig::PointWeightsType(), kOptional, "packet"},
     {&WireWritten(), &rigExecStd::IntArray(), kOptional, "written"},
     {&WireOrder(), &rigExecStd::IntType(), kOptional, "order"},
-    {&WireKnots(), &rigExecStd::DoubleArray(), kOptional, "knots"},
-    {&WireDropoff(), &rigExecStd::DoubleType(), kOptional, "dropoff"},
-    {&WireDrivers(), &rigExecStd::Mat4dArray(), kOptional, "drivers"},
+    {&WireKnots(), &rigExecStd::RealArray(), kOptional, "knots"},
+    {&WireDropoff(), &rigExecStd::RealType(), kOptional, "dropoff"},
+    {&WireDrivers(), &rigExecStd::Mat4rArray(), kOptional, "drivers"},
     authoring::Authored({&WireDriverWeights(), &rigExecStd::FloatArray(),
                          kOptional, "driverWeights"},
                         kDriverWeights),
     {&WireBaseWeights(), &rigExecStd::FloatArray(), kOptional, "baseWeights"},
     {&WirePosedPoints(), &rigExecStd::BoolType(), kOptional, "posedPoints"},
     {&WirePosedDelta(), &rigExecStd::BoolType(), kOptional, "posedDelta"},
-    {&WireCarry(), &rigExecStd::Mat4dType(), kOptional, "carry"},
+    {&WireCarry(), &rigExecStd::Mat4rType(), kOptional, "carry"},
 };
 
 const rigExec::RigExecOpDesc kDesc = [] {

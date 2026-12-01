@@ -13,10 +13,10 @@ namespace rigExecOps {
 
 /// What a surface projector is configured with at compile.
 struct SurfaceProjectorPayload {
-    rigExecStd::Vec3d rayOrigin{0.0, 0.0, 0.0};
-    rigExecStd::Vec3d rayDirection{0.0, 0.0, 1.0};
-    rigExecStd::Vec3d rayUp{0.0, 1.0, 0.0};
-    rigExecStd::Mat4d shaderOffset{1.0};
+    rigExecStd::Vec3r rayOrigin{0.0, 0.0, 0.0};
+    rigExecStd::Vec3r rayDirection{0.0, 0.0, 1.0};
+    rigExecStd::Vec3r rayUp{0.0, 1.0, 0.0};
+    rigExecStd::Mat4r shaderOffset{1.0};
     bool reproject = false;
     /// A source space or rig space was named; unfed, the kernel keeps the
     /// authored ray and reports the missing space.

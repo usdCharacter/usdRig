@@ -7,6 +7,7 @@
 /// rigExecMath/avarScale.h, rigExecEvalCore/pose.h's SpaceCheckpointMatrix and
 /// rigExecMath/poseArithmeticKernel.h.
 
+#include "rigExecMath/real.h"
 #include "rigExecOps/constraint/matchOps.h"
 #include "rigExecOps/library.h"
 #include "rigExecStdTypes/stdTypes.h"
@@ -90,20 +91,20 @@ struct PoseInterpolatorPayload {
 
     /// Rbf: the solved table (rigExecRuntime/rbfSolver.h), weights row-major
     /// with one row per weight and one column per pose.
-    std::vector<rigExecStd::Vec3d> rbfPoses;
-    std::vector<rigExecStd::Vec3d> rbfTranslations;
+    std::vector<rigExecStd::Vec3r> rbfPoses;
+    std::vector<rigExecStd::Vec3r> rbfTranslations;
     std::vector<uint32_t> rbfPoseTypes;
-    rigExecStd::Vec3d rbfTwistAxis{0.0, 1.0, 0.0};
+    rigExecStd::Vec3r rbfTwistAxis{0.0, 1.0, 0.0};
     uint32_t rbfKernel = 0;
-    double rbfRadius = 0.0;
-    double rbfTranslationRadius = 0.0;
-    std::vector<double> rbfRadii;
-    std::vector<double> rbfTranslationRadii;
+    rigExec::RigExecReal rbfRadius = 0.0;
+    rigExec::RigExecReal rbfTranslationRadius = 0.0;
+    std::vector<rigExec::RigExecReal> rbfRadii;
+    std::vector<rigExec::RigExecReal> rbfTranslationRadii;
     bool rbfNormalize = true;
     bool rbfEnableRotation = true;
     bool rbfEnableTranslation = false;
     uint64_t rbfWeightRows = 0;
-    std::vector<double> rbfWeights;
+    std::vector<rigExec::RigExecReal> rbfWeights;
 
     /// RbfMethod: RigExecRbfMethodTable, enums as their values.
     uint32_t methodSolverType = 0;
@@ -113,12 +114,12 @@ struct PoseInterpolatorPayload {
     uint32_t methodTwistAxis = 0;
     uint64_t methodRawCount = 0;
     uint64_t methodTargetCount = 0;
-    double methodRadius = 0.0;
-    double methodWeightThreshold = 0.0;
-    std::vector<double> methodTargets;
-    std::vector<double> methodDistanceTargets;
-    std::vector<double> methodTargetScales;
-    std::vector<double> methodCoefficients;
+    rigExec::RigExecReal methodRadius = 0.0;
+    rigExec::RigExecReal methodWeightThreshold = 0.0;
+    std::vector<rigExec::RigExecReal> methodTargets;
+    std::vector<rigExec::RigExecReal> methodDistanceTargets;
+    std::vector<rigExec::RigExecReal> methodTargetScales;
+    std::vector<rigExec::RigExecReal> methodCoefficients;
 
     /// Network: RigExecMlBuildNetwork's arguments and the input and output
     /// tables.
@@ -136,10 +137,10 @@ struct PoseInterpolatorPayload {
     /// plus one offsets into them.
     uint64_t mapsInputCount = 0;
     std::vector<int32_t> mapRowInputs;
-    std::vector<double> mapRowFrom;
-    std::vector<double> mapRowTo;
-    std::vector<double> mapRowSlope;
-    std::vector<double> mapRowCut;
+    std::vector<rigExec::RigExecReal> mapRowFrom;
+    std::vector<rigExec::RigExecReal> mapRowTo;
+    std::vector<rigExec::RigExecReal> mapRowSlope;
+    std::vector<rigExec::RigExecReal> mapRowCut;
     std::vector<uint64_t> mapBegin;
     /// Empty, or one per map: 1 where its sum is not clamped to [0, 1].
     std::vector<uint8_t> mapUnclamped;

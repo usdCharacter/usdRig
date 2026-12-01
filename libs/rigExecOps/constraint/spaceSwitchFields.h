@@ -35,14 +35,14 @@ enum SpaceSwitchField : uint32_t {
 /// One instance's SpaceSwitchSetup, its lists read in place.
 struct SwitchSettings {
     rigExec::RigExecFieldView<const int32_t> filters;
-    rigExecStd::Vec3d twistAxis;
+    rigExecStd::Vec3r twistAxis;
     std::array<bool, 3> affectTranslation, affectRotation, affectScale;
     bool hasCarry = false;
     rigExec::RigExecFieldView<const uint8_t> world;
 };
 
-using SwitchRecord = rigExec::RigExecSpaceSwitchRecordT<rigExecStd::Vec3d>;
-using SwitchInputs = rigExec::RigExecSpaceSwitchInputsT<rigExecStd::Mat4d>;
+using SwitchRecord = rigExec::RigExecSpaceSwitchRecordT<rigExecStd::Vec3r>;
+using SwitchInputs = rigExec::RigExecSpaceSwitchInputsT<rigExecStd::Mat4r>;
 using SwitchMath = rigExec::RrSpaceSwitchMath;
 
 inline std::array<bool, 3>
@@ -57,7 +57,7 @@ SwitchAt(const rigExec::RigExecOpBatch &batch, size_t k)
 {
     SwitchSettings s;
     s.filters = fieldIo::ListAt<int32_t>(batch, kFilters, k);
-    s.twistAxis = fieldIo::ValueAt<rigExecStd::Vec3d>(batch, kTwistAxis, k);
+    s.twistAxis = fieldIo::ValueAt<rigExecStd::Vec3r>(batch, kTwistAxis, k);
     s.affectTranslation = FlagsAt(batch, kAffectTranslation, k);
     s.affectRotation = FlagsAt(batch, kAffectRotation, k);
     s.affectScale = FlagsAt(batch, kAffectScale, k);
@@ -106,24 +106,24 @@ bool
 SwitchInputsOf(const rigExec::RigExecOpIo &io, const SwitchSettings &setup,
                const Port &port, SwitchInputs *in)
 {
-    using rigExecStd::Mat4d;
-    in->posedDefault = *opIo::In<Mat4d>(io, port.posedDefault);
-    in->parentDefaultInverse = *opIo::In<Mat4d>(io, port.parentDefaultInverse);
-    in->parentPosed = opIo::InOr(io, port.parentPosed, Mat4d(1.0));
-    in->parentDefault = opIo::InOr(io, port.parentDefault, Mat4d(1.0));
+    using rigExecStd::Mat4r;
+    in->posedDefault = *opIo::In<Mat4r>(io, port.posedDefault);
+    in->parentDefaultInverse = *opIo::In<Mat4r>(io, port.parentDefaultInverse);
+    in->parentPosed = opIo::InOr(io, port.parentPosed, Mat4r(1.0));
+    in->parentDefault = opIo::InOr(io, port.parentDefault, Mat4r(1.0));
     in->hasCarry = setup.hasCarry;
     if (setup.hasCarry) {
-        const Mat4d *spaceDefault = opIo::In<Mat4d>(io, port.spaceDefault);
-        const Mat4d *spacePosed = opIo::In<Mat4d>(io, port.spacePosed);
+        const Mat4r *spaceDefault = opIo::In<Mat4r>(io, port.spaceDefault);
+        const Mat4r *spacePosed = opIo::In<Mat4r>(io, port.spacePosed);
         if (!spaceDefault || !spacePosed)
             return false;
         in->spaceDefault = *spaceDefault;
         in->spacePosed = *spacePosed;
     }
     const auto &defaults =
-        *opIo::In<rigExecStd::RigExecArray<Mat4d>>(io, port.sourceDefaults);
+        *opIo::In<rigExecStd::RigExecArray<Mat4r>>(io, port.sourceDefaults);
     const auto &posed =
-        *opIo::In<rigExecStd::RigExecArray<Mat4d>>(io, port.sourcePosed);
+        *opIo::In<rigExecStd::RigExecArray<Mat4r>>(io, port.sourcePosed);
     const size_t count = setup.world.Size();
     if (defaults.Size() != count || posed.Size() != count)
         return false;

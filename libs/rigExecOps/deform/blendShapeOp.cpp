@@ -38,8 +38,8 @@ RIGEXEC_DEFINE_PORT_HANDLE(BlendShapeSampleIndices)
 namespace {
 
 using namespace opIo;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 using Ints = rigExecStd::RigExecArray<int32_t>;
 using PointsList = rigExecStd::RigExecArrayList<Vec3f>;
 using IntsList = rigExecStd::RigExecArrayList<int32_t>;
@@ -372,7 +372,7 @@ Whole(const BlendShapePayload &p, const BlendState &state,
     std::vector<Vec3f> points = ToVector(in);
     if (p.surfaceFrame) {
         std::vector<Vec3f> transported;
-        if (!rigExec::RigExecTransportSurfaceOffsetsKernel<Vec3f, Vec3d>(
+        if (!rigExec::RigExecTransportSurfaceOffsetsKernel<Vec3f, Vec3r>(
                 ToVector(*In<Points>(io, BlendShapeRest())), points,
                 ToVector(*In<Ints>(io, BlendShapeCounts())),
                 ToVector(*In<Ints>(io, BlendShapeIndices())), deltas,
