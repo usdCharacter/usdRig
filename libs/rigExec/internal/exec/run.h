@@ -34,6 +34,12 @@ struct RigExecPublishedPool {
     size_t reserved = 0;
     bool invalid = false;
     std::vector<std::unique_ptr<RigExecPublishedArena>> arenas;
+    RigExecPublishedArena *borrowed = nullptr;
+
+    RigExecPublishedArena &Current() const
+    {
+        return borrowed ? *borrowed : *arenas[current];
+    }
 };
 
 struct RigExecFrameEntry {
@@ -55,6 +61,7 @@ struct RigExecFrameBlock {
 struct RigExecPublishedSet {
     RigExecAlignedBuffer firstArenas;
     std::vector<RigExecPublishedPool> pools;
+    std::vector<std::shared_ptr<const RigExecPublishedSet>> lenders;
     std::vector<uint8_t> written, crowded;
     std::vector<std::unique_ptr<RigExecFrameBlock>> blocks;
 
@@ -245,6 +252,7 @@ struct RigExecRun {
     /// captures; both are bound to one program. The next frame runs every
     /// node.
     void CopyFrom(const RigExecRun &source);
+    void _OwnWholeReads(uint32_t at);
     /// False, with "no valid value: " and the failure in \p error, for an
     /// output the last, failed frame wrote.
     bool OutputValid(uint32_t slot, std::string *error) const;

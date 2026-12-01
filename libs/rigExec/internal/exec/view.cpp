@@ -109,7 +109,7 @@ RigExecViewAccess::Output(const RigExecRun &run, RigExecOutputId output,
         return view;
     const RigExecProgramSlot &place = p.slots[p.outputSlots[output.index]];
     RigExecPublishedPool &pool = run.published->pools[place.arenaIndex];
-    RigExecPublishedArena &arena = *pool.arenas[pool.current];
+    RigExecPublishedArena &arena = pool.Current();
     arena.pins.fetch_add(1, std::memory_order_relaxed);
     view._owner = run.published;
     view._pins = &arena.pins;
