@@ -13,7 +13,7 @@
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/rigEvaluatorPropertyBindings.h"
 #include "rigExecBake/bake.h"
-#include "rigExecMath/propertyMath.h"
+#include "rigExec/api/gfPropertyMath.h"
 #include "rigExecPromotionCases.h"
 #include "rigExecInputActionsAdapters.h"
 #include "rigExecFrameRead.h"

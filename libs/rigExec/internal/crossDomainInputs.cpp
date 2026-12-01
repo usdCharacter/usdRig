@@ -3,7 +3,7 @@
 #include "rigExec/internal/weightField.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/rigEvaluatorInternal.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "pxr/base/tf/staticTokens.h"
 #include <algorithm>
 #include <limits>

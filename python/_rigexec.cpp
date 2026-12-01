@@ -25,7 +25,7 @@
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/evaluatorTesting.h"
 #include "rigExecGpu/gpuRunner.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecMath/rbf.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecMath/geometryKernels.h"
@@ -624,8 +624,10 @@ _RbfDescFrom(const py::object &poses, const py::object &translations,
              bool enableRotation, bool enableTranslation)
 {
     rigExec::RigExecRbfSolverDesc desc;
-    desc.poses = _SeqToVec3ds(poses);
-    desc.translations = _SeqToVec3ds(translations);
+    for (const GfVec3d &pose : _SeqToVec3ds(poses))
+        desc.poses.push_back(rigExec::RigExecToRr(pose));
+    for (const GfVec3d &translation : _SeqToVec3ds(translations))
+        desc.translations.push_back(rigExec::RigExecToRr(translation));
     // Anything that is not "linear" is the gaussian, the fallback for an
     // unknown kernel name.
     desc.kernel = kernel == "linear" ? rigExec::RigExecRbfKernel::Linear
@@ -638,7 +640,7 @@ _RbfDescFrom(const py::object &poses, const py::object &translations,
                                      : rigExec::RigExecRbfPoseType::Whole);
     }
     if (!twistAxis.is_none()) {
-        desc.twistAxis = _SeqToVec3d(twistAxis);
+        desc.twistAxis = rigExec::RigExecToRr(_SeqToVec3d(twistAxis));
     }
     desc.regularization = regularization;
     desc.enableRotation = enableRotation;
@@ -652,10 +654,10 @@ _RbfTable(const rigExec::RigExecRbfSolver &solver,
           const rigExec::RigExecRbfSolverDesc &desc, const std::string &kernel)
 {
     py::list poses, translations, weights;
-    for (const GfVec3d &p : solver.GetPoses()) {
+    for (const rigExec::RrVec3d &p : solver.GetPoses()) {
         poses.append(py::make_tuple(p[0], p[1], p[2]));
     }
-    for (const GfVec3d &t : solver.GetTranslations()) {
+    for (const rigExec::RrVec3d &t : solver.GetTranslations()) {
         translations.append(py::make_tuple(t[0], t[1], t[2]));
     }
     for (const std::vector<double> &row : solver.GetWeights()) {
@@ -4003,7 +4005,7 @@ PYBIND11_MODULE(_rigexec, m)
         [](const std::vector<std::array<float, 3>> &points,
            const std::vector<std::array<float, 3>> &controlPoints, int order,
            const std::vector<double> &knots) {
-            std::vector<GfVec3f> pts, cvs;
+            std::vector<rigExec::RrVec3f> pts, cvs;
             pts.reserve(points.size());
             for (const auto &p : points)
                 pts.emplace_back(p[0], p[1], p[2]);
@@ -4017,7 +4019,8 @@ PYBIND11_MODULE(_rigexec, m)
                     "order)");
             }
             std::vector<std::pair<float, float>> out;
-            for (const GfVec2f &b : rigExec::RigExecBindWire(pts, curve)) {
+            for (const rigExec::RrVec2f &b :
+                 rigExec::RigExecBindWire(pts, curve)) {
                 out.emplace_back(b[0], b[1]);
             }
             return out;
@@ -4122,8 +4125,8 @@ PYBIND11_MODULE(_rigexec, m)
     m.def(
         "rbf_euler_from_quaternion",
         [](std::array<double, 4> q) {
-            const GfVec3d e = rigExec::RigExecRbfEulerFromQuaternion(
-                GfQuatd(q[0], GfVec3d(q[1], q[2], q[3])));
+            const rigExec::RrVec3d e = rigExec::RigExecRbfEulerFromQuaternion(
+                rigExec::RrQuatd(q[0], rigExec::RrVec3d(q[1], q[2], q[3])));
             return py::make_tuple(e[0], e[1], e[2]);
         },
         py::arg("quaternion"),
@@ -4181,11 +4184,12 @@ PYBIND11_MODULE(_rigexec, m)
         [](py::dict table, py::object rotation, py::object translation,
            bool allow_negative) {
             rigExec::RigExecRbfSolver solver = _RbfSolverFromTable(table);
-            const GfVec3d euler = _SeqToVec3d(rotation);
-            GfVec3d moved(0.0);
+            const rigExec::RrVec3d euler =
+                rigExec::RigExecToRr(_SeqToVec3d(rotation));
+            rigExec::RrVec3d moved(0.0);
             const bool haveTranslation = !translation.is_none();
             if (haveTranslation) {
-                moved = _SeqToVec3d(translation);
+                moved = rigExec::RigExecToRr(_SeqToVec3d(translation));
             }
             std::vector<double> out;
             solver.Evaluate(euler, haveTranslation ? &moved : nullptr, &out,

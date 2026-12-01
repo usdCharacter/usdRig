@@ -37,7 +37,7 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/parallel.h"
 #include "rigExec/api/rigEvaluator.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec2f.h"

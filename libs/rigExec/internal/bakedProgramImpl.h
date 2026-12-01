@@ -41,15 +41,15 @@
 #include "rigExecScene/poseProgram.h"
 
 #include "rigExecMath/avarScale.h"
-#include "rigExecMath/dualQuat.h"
+#include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/harmonicsKernel.h"
 #include "rigExecMath/pointBlocks.h"
-#include "rigExecMath/pointFrame.h"
-#include "rigExecMath/propertyMath.h"
+#include "rigExec/api/gfMath.h"
+#include "rigExec/api/gfPropertyMath.h"
 #include "rigExecMath/rbf.h"
 #include "rigExecMath/singleChainIk.h"
 #include "rigExecMath/switchMathKernel.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExecMath/splineIk.h"
 #include "rigExecMath/surfaceKernelCache.h"
 
@@ -1031,10 +1031,6 @@ enum class RigExecBakedRunState : uint8_t { Cold, RanUnadmitted, Ran, Retired };
 struct RigExecBakedOpProgram {
     eval::OpStepLayout layout;
     std::vector<std::pair<std::string, RigExecOutputId>> outputs;
-    /// Per node: its settings as its payload encode writes them, and
-    /// whether they could be written.
-    std::vector<std::vector<uint8_t>> payloads;
-    std::vector<char> savable;
     /// Per chain, member and vertex group: the groups the member's
     /// neighbourhood input reads there; empty for a member without one.
     std::vector<std::vector<std::vector<std::vector<uint32_t>>>> halo;

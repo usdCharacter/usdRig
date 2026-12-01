@@ -36,15 +36,16 @@ _OracleVolumeCorrectMover(const rigExec::RigExecMoverOracleContext &ctx)
     const SdfPath &target = ctx.target;
     const UsdTimeCode time = ctx.time;
     VtVec3fArray &points = *ctx.points;
-    std::vector<GfVec3f> scratch(points.begin(), points.end());
+    std::vector<rigExec::RrVec3f> scratch = rigExec::RigExecRrPoints(points);
     VtVec3fArray base;
     if (rigExec::RigExecOracleAttribute a = stage->GetAttributeAtPath(target)) {
         a.Get(&base, time);
     }
-    const double reference =
-        rigExec::RigExecBoundVolume(base.cdata(), base.size());
+    const double reference = rigExec::RigExecBoundVolume(
+        rigExec::RigExecAsRr(base.cdata()), base.size());
     rigExec::RigExecApplyVolumeCorrect(&scratch, reference, 1.0f);
-    std::copy(scratch.begin(), scratch.end(), points.begin());
+    std::copy(scratch.begin(), scratch.end(),
+              rigExec::RigExecAsRr(points.data()));
     return RigExecOracleResult::Blend;
 }
 

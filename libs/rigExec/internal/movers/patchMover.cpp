@@ -390,7 +390,7 @@ Payload(const std::vector<VtValue> &in, const Layout &layout,
         return false;
     }
     RigExecNurbsPatch patch;
-    patch.points = patchPoints.cdata();
+    patch.points = RigExecAsRr(patchPoints.cdata());
     patch.pointCount = patchPoints.size();
     patch.pointWeights = pointWeights.cdata();
     patch.pointWeightCount = pointWeights.size();
@@ -590,7 +590,7 @@ Oracle(const RigExecMoverOracleContext &ctx)
     }
 
     RigExecNurbsPatch patch;
-    patch.points = patchPoints.cdata();
+    patch.points = RigExecAsRr(patchPoints.cdata());
     patch.pointCount = patchPoints.size();
     patch.pointWeights = pointWeights.cdata();
     patch.pointWeightCount = pointWeights.size();
@@ -605,10 +605,10 @@ Oracle(const RigExecMoverOracleContext &ctx)
     patch.uPeriodic = uPeriodic;
     patch.vPeriodic = vPeriodic;
 
-    std::vector<GfVec3f> scratch(ctx.points->begin(), ctx.points->end());
+    std::vector<RrVec3f> scratch = RigExecRrPoints(*ctx.points);
     if (!shapesValid || !MixShapes(shapes, weights, &uvPoints) ||
         !TouchContacts(contactLower, contactUpper, &uvPoints) ||
-        !RigExecApplyPatchMover(&scratch, patch, uvPoints.cdata(),
+        !RigExecApplyPatchMover(&scratch, patch, RigExecAsRr(uvPoints.cdata()),
                                 uvPoints.size())) {
         if (ctx.diagnostics) {
             ctx.diagnostics->push_back(
@@ -618,7 +618,7 @@ Oracle(const RigExecMoverOracleContext &ctx)
         }
         return RigExecOracleResult::PassThrough;
     }
-    std::copy(scratch.begin(), scratch.end(), ctx.points->begin());
+    std::copy(scratch.begin(), scratch.end(), RigExecAsRr(ctx.points->data()));
     return RigExecOracleResult::Blend;
 }
 

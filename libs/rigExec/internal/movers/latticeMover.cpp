@@ -192,13 +192,18 @@ _OracleLatticeMover(const rigExec::RigExecMoverOracleContext &ctx)
     if (!Configure(&params, read, matrices))
         return RigExecOracleResult::PassThrough;
     if (params.latticeSettings.regularGrid) {
-        std::vector<GfVec3f> scratch(points.begin(), points.end());
-        if (!rigExec::RigExecApplyLatticeGridKernel<GfVec3f, GfVec3d>(
-                &scratch, {posedCage.begin(), posedCage.end()}, divisions,
-                params.latticeSettings, params.targetToLattice,
-                params.latticeToTarget, params.cageToLattice))
+        std::vector<rigExec::RrVec3f> scratch =
+            rigExec::RigExecRrPoints(points);
+        if (!rigExec::RigExecApplyLatticeGridKernel<rigExec::RrVec3f,
+                                                    rigExec::RrVec3d>(
+                &scratch, rigExec::RigExecRrPoints(posedCage),
+                rigExec::RigExecToRr(divisions), params.latticeSettings,
+                rigExec::RigExecToRr(params.targetToLattice),
+                rigExec::RigExecToRr(params.latticeToTarget),
+                rigExec::RigExecToRr(params.cageToLattice)))
             return RigExecOracleResult::PassThrough;
-        std::copy(scratch.begin(), scratch.end(), points.begin());
+        std::copy(scratch.begin(), scratch.end(),
+                  rigExec::RigExecAsRr(points.data()));
         return RigExecOracleResult::Blend;
     }
     const size_t cageCount =
@@ -210,12 +215,13 @@ _OracleLatticeMover(const rigExec::RigExecMoverOracleContext &ctx)
                                ": lattice cage/divisions mismatch");
         return RigExecOracleResult::PassThrough;
     }
-    std::vector<GfVec3f> scratch(points.begin(), points.end());
-    rigExec::RigExecApplyLattice(
-        &scratch, std::vector<GfVec3f>(base.begin(), base.end()),
-        std::vector<GfVec3f>(restCage.begin(), restCage.end()),
-        std::vector<GfVec3f>(posedCage.begin(), posedCage.end()), divisions);
-    std::copy(scratch.begin(), scratch.end(), points.begin());
+    std::vector<rigExec::RrVec3f> scratch = rigExec::RigExecRrPoints(points);
+    rigExec::RigExecApplyLattice(&scratch, rigExec::RigExecRrPoints(base),
+                                 rigExec::RigExecRrPoints(restCage),
+                                 rigExec::RigExecRrPoints(posedCage),
+                                 rigExec::RigExecToRr(divisions));
+    std::copy(scratch.begin(), scratch.end(),
+              rigExec::RigExecAsRr(points.data()));
     return RigExecOracleResult::Blend;
 }
 

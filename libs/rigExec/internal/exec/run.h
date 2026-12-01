@@ -33,7 +33,7 @@ struct RigExecPublishedPool {
     uint32_t current = 0;
     size_t reserved = 0;
     bool invalid = false;
-    std::vector<std::unique_ptr<RigExecPublishedArena>> arenas;
+    std::vector<std::shared_ptr<RigExecPublishedArena>> arenas;
     RigExecPublishedArena *borrowed = nullptr;
 
     RigExecPublishedArena &Current() const
@@ -70,8 +70,9 @@ struct RigExecPublishedSet {
     RigExecPublishedSet &operator=(const RigExecPublishedSet &) = delete;
     ~RigExecPublishedSet();
 
-    RigExecPublishedArena &Add(RigExecPublishedPool &pool,
-                               std::byte *place = nullptr);
+    RigExecPublishedArena &
+    Add(RigExecPublishedPool &pool, std::byte *place = nullptr,
+        std::shared_ptr<RigExecPublishedArena> arena = nullptr);
     RigExecFrameBlock &TakeBlock();
     void TrimBlocks();
 };

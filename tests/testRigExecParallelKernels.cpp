@@ -20,7 +20,7 @@
 
 #include "rigExecMath/envelope.h"
 #include "rigExecMath/simdKernels.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/rotation.h"

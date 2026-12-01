@@ -17,7 +17,7 @@
 
 #include "rigExecGraph/windowHistory.h"
 
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/vt/value.h"

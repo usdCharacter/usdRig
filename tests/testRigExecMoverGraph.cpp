@@ -3,7 +3,7 @@
 // choices, and the status a packet reports.
 #include "rigExec/internal/moverGraph.h"
 #include "rigExec/api/types.h"
-#include "rigExecMath/geometryKernels.h"
+#include "rigExecGfGeometry.h"
 #include "rigExecMath/latticeKernel.h"
 #include "rigExecMath/pointBlocks.h"
 

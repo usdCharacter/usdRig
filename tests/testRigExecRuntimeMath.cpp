@@ -4,7 +4,7 @@
 // payloads): the runtime must perform the SAME operations in the SAME
 // order as Gf. Randomized inputs (fixed seed) plus edge cases.
 #include "rigExecMath/runtimeMath.h"
-#include "rigExecMath/geometryKernels.h"
+#include "rigExecGfGeometry.h"
 
 #include "pxr/base/gf/matrix3d.h"
 #include "pxr/base/gf/matrix4d.h"
@@ -744,8 +744,8 @@ _TestPartialTransformShortestArc()
                                        axis * 0.7);
             const auto runtimeTransform = _ToRr(transform);
             for (double weight : {0.0, 0.125, 0.5, 0.9, 1.0}) {
-                const auto native =
-                    rigExec::RigExecPartialTransform(transform, weight);
+                const GfMatrix4d native = rigExec::RigExecToGf(
+                    rigExec::RigExecPartialTransform(runtimeTransform, weight));
                 const auto runtime =
                     rigExec::RrPartialTransform(runtimeTransform, weight);
                 CHECK(_SameMat4d(native, runtime));

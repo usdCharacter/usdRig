@@ -424,6 +424,17 @@ RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
 }
 
 bool
+RigExecCompileOpGraph(std::vector<RigExecOpDescriptor> &&descriptors,
+                      const std::vector<RigExecValueId> &leaves,
+                      RigExecCyclePolicy policy,
+                      const RigExecOpExclusionProof *retainedExclusions,
+                      RigExecCompiledGraph *out, std::string *error)
+{
+    return CompileOpGraph(descriptors, &descriptors, leaves, policy,
+                          retainedExclusions, out, error);
+}
+
+bool
 RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
                            const std::vector<double> &costs, double grain,
                            std::string *error)

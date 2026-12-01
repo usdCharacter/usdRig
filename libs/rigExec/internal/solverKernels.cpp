@@ -1,10 +1,10 @@
 #include "rigExec/internal/solverKernels.h"
 #include "rigExec/internal/frameExtraction.h"
 
-#include "rigExecMath/dualQuat.h"
+#include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/geometryKernels.h"
 #include "rigExecMath/ribbonFramesKernel.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExecMath/switchMathKernel.h"
 
 #include "pxr/base/gf/math.h"

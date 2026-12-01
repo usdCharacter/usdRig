@@ -9,7 +9,7 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecBinary/format.h"
-#include "rigExecMath/propertyMath.h"
+#include "rigExec/api/gfPropertyMath.h"
 #include "rigExecRuntime/runtime.h"
 #include "rigExecRuntime/opGraph.h"
 #include "rigExecRuntime/poseInternal.h"
@@ -2395,9 +2395,9 @@ TestFloatChainCurveClamp()
         CHECK(amount.Get(&base, UsdTimeCode(frames[f])));
         RigExecPropertyMathParams<float> curve;
         curve.op = RigExecPropertyOp::Curve;
-        curve.keys = kShapeKeys;
+        curve.keys = RigExecAsRr(kShapeKeys);
         curve.keyCount = 3;
-        curve.tangents = kShapeTangents;
+        curve.tangents = RigExecAsRr(kShapeTangents);
         curve.tangentCount = 3;
         RigExecPropertyMathParams<float> clamp;
         clamp.op = RigExecPropertyOp::Clamp;

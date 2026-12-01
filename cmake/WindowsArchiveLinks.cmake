@@ -9,7 +9,7 @@
 # as text and follows INTERFACE links, and this is not a dependency edge for
 # test selection.
 if (WIN32 AND RIGEXEC_WITH_USD)
-    target_link_libraries(rigExec INTERFACE rigExecGraph rigExecMathGf
+    target_link_libraries(rigExec INTERFACE rigExecGraph rigExecMathKernels
         rigExecEvalCore)
 endif()
 if (WIN32)

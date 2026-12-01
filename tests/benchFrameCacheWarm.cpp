@@ -44,7 +44,7 @@
 #include "rigExec/internal/parallel.h"
 #include "rigExec/api/profiler.h"
 #include "rigExec/api/rigEvaluator.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 
 #ifdef _WIN32
 #define NOMINMAX

@@ -9,7 +9,7 @@
 #include "rigExecScene/geometryProgram.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExec/internal/weightPackets.h"
-#include "rigExecMath/geometryKernels.h"
+#include "rigExecGfGeometry.h"
 #include "rigExecMath/weightFieldKernel.h"
 #include "rigExecOps/deform/projectorOps.h"
 #include "rigExecOps/weight/weightOps.h"

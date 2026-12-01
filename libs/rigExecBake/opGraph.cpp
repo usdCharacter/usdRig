@@ -1,6 +1,8 @@
 #include "rigExecBake/opGraph.h"
 
+#include "rigExec/api/opFields.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/compile/rigDescData.h"
 #include "rigExecBake/staticCapture.h"
 
 #include <algorithm>
@@ -29,6 +31,22 @@ Fail(std::string *error, const std::string &why)
     if (error)
         *error = "op nodes: " + why;
     return false;
+}
+
+bool
+EncodePayload(const RigExecRegistry &registry, const RigExecDescNode &node,
+              std::vector<uint8_t> *bytes)
+{
+    const RigExecOpDesc &desc = *registry.OpAt(node.op).desc;
+    if (desc.payloadFieldCount) {
+        RigExecEncodePayloadFields(desc, node.fields, *bytes);
+        return true;
+    }
+    if (node.hasPayload && desc.payload.encode) {
+        desc.payload.encode(node.payload.Data(), *bytes);
+        return true;
+    }
+    return !node.hasPayload && !desc.payload.size;
 }
 
 uint32_t
@@ -65,12 +83,14 @@ RigExecBakeOpGraph(const RigExecBakedProgramImpl &program,
     for (uint32_t i = 0; i < layout.constants.size(); ++i)
         if (layout.constants[i].node < layout.nodes.size())
             constantOf[layout.constants[i].node].push_back(i);
+    if (!op.desc || op.desc->Data().nodes.size() != layout.nodes.size())
+        return Fail(error, "the op program has no description of its nodes");
     for (size_t n = 0; n < layout.nodes.size(); ++n) {
         const RigExecNodeDesc &d = layout.nodes[n];
-        if (!op.savable[n])
+        auto node = std::make_unique<fb::RigExecWireOpNode>();
+        if (!EncodePayload(registry, op.desc->Data().nodes[n], &node->payload))
             return Fail(error, "node " + std::to_string(n) + " (" + d.op->name +
                                    ") cannot save its settings");
-        auto node = std::make_unique<fb::RigExecWireOpNode>();
         auto at = std::find(ops.begin(), ops.end(), d.op);
         if (at == ops.end()) {
             ops.push_back(d.op);
@@ -79,7 +99,6 @@ RigExecBakeOpGraph(const RigExecBakedProgramImpl &program,
             at = ops.end() - 1;
         }
         node->op = uint32_t(at - ops.begin());
-        node->payload = op.payloads[n];
         for (uint32_t p = 0; p < d.values.size(); ++p) {
             if (!(d.op->ports[p].flags & kRigExecPortInput))
                 continue;

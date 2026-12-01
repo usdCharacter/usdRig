@@ -1053,7 +1053,7 @@ RigExecWriteConstraintOpInputs(const RigExecConstraintRecord &r,
             chain.frames[k] = ToStd(input.chain[k]);
         return Set(e, node.chain, chain, error) &&
                Set(e, node.effector, ToStd(input.effector), error) &&
-               Set(e, node.pole, ToStd(p.pole), error) &&
+               Set(e, node.pole, p.pole, error) &&
                Set(e, node.twist, p.twistDegrees, error) &&
                Set(e, node.weight, p.weight, error) &&
                Set(e, node.stretch, p.stretch, error);

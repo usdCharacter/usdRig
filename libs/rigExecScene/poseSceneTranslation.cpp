@@ -611,9 +611,9 @@ RigExecTranslateScenePoseInterpolator(
              error))
         return false;
     desc.regularization = regularization;
-    desc.twistAxis = token == "Y"   ? GfVec3d(0, 1, 0)
-                     : token == "Z" ? GfVec3d(0, 0, 1)
-                                    : GfVec3d(1, 0, 0);
+    desc.twistAxis = token == "Y"   ? RrVec3d(0, 1, 0)
+                     : token == "Z" ? RrVec3d(0, 0, 1)
+                                    : RrVec3d(1, 0, 0);
     method.twistAxis = token == "Y" ? 1 : token == "Z" ? 2 : 0;
     if (!result.driverAttributes.empty()) {
         desc.enableRotation = false;
@@ -700,9 +700,9 @@ RigExecTranslateScenePoseInterpolator(
             }
             method.targetScales.push_back(scale);
         }
-        desc.poses.push_back(RigExecRbfEulerFromQuaternion(
-            GfQuatd(rotation.GetReal(), GfVec3d(rotation.GetImaginary()))));
-        desc.translations.push_back(GfVec3d(translation[0] / 100.0,
+        desc.poses.push_back(RigExecRbfEulerFromQuaternion(RigExecToRr(
+            GfQuatd(rotation.GetReal(), GfVec3d(rotation.GetImaginary())))));
+        desc.translations.push_back(RrVec3d(translation[0] / 100.0,
                                             translation[1] / 100.0,
                                             translation[2] / 100.0));
         desc.poseTypes.push_back(kind == "twist"   ? RigExecRbfPoseType::Twist

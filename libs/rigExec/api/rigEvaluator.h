@@ -15,7 +15,7 @@
 #include "rigExec/internal/valueAddress.h"
 
 #include "rigExecMath/rbf.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/tf/functionRef.h"

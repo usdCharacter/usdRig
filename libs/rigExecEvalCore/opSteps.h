@@ -17,6 +17,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace rigExec {
@@ -1167,6 +1168,45 @@ enum class OpStepKind : uint8_t { Node = 0, ChainHead = 1, ChainRange = 2 };
 /// slots number the program's values (their value numbers) and then one
 /// plan per chain; OpGroupValue slots number each group of each value a
 /// chain member writes.
+struct OpNodeLists {
+    struct Span {
+        const uint32_t *first;
+        const uint32_t *last;
+        const uint32_t *begin() const
+        {
+            return first;
+        }
+        const uint32_t *end() const
+        {
+            return last;
+        }
+    };
+    std::vector<uint32_t> start;
+    std::vector<uint32_t> items;
+
+    size_t size() const
+    {
+        return start.empty() ? 0 : start.size() - 1;
+    }
+    Span operator[](size_t node) const
+    {
+        return {items.data() + start[node], items.data() + start[node + 1]};
+    }
+    void Assign(size_t nodes,
+                const std::vector<std::pair<uint32_t, uint32_t>> &entries)
+    {
+        start.assign(nodes + 1, 0);
+        for (const auto &entry : entries)
+            ++start[size_t(entry.first) + 1];
+        for (size_t n = 0; n < nodes; ++n)
+            start[n + 1] += start[n];
+        items.resize(entries.size());
+        std::vector<uint32_t> next(start.begin(), start.end() - 1);
+        for (const auto &entry : entries)
+            items[next[entry.first]++] = entry.second;
+    }
+};
+
 struct OpStepLayout {
     std::shared_ptr<const RigExecProgram> program;
     std::vector<OpHostInput> hostInputs;
@@ -1186,7 +1226,7 @@ struct OpStepLayout {
     std::vector<uint32_t> hostInputIds;
     std::vector<uint8_t> grouped, written;
     std::vector<uint32_t> batchOf, batchSlot, batchSizes;
-    std::vector<std::vector<uint32_t>> lookupsOf, hostOutputsOf;
+    OpNodeLists lookupsOf, hostOutputsOf;
     std::vector<uint32_t> echoStart, echoes;
     struct OutputValue {
         uint32_t value = kRigExecInvalidIndex;
@@ -1401,8 +1441,11 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
     layout->written.clear();
     layout->keyed.clear();
     layout->chainKeyed.assign(chains, 0);
-    layout->lookupsOf.assign(nodes, std::vector<uint32_t>());
-    layout->hostOutputsOf.assign(nodes, std::vector<uint32_t>());
+    layout->hostInputIds.reserve(layout->hostInputs.size());
+    layout->grouped.reserve(layout->hostInputs.size());
+    layout->written.reserve(layout->hostInputs.size());
+    layout->keyed.reserve(layout->hostInputs.size());
+    std::vector<std::pair<uint32_t, uint32_t>> entries;
     for (const OpHostInput &input : layout->hostInputs) {
         if (input.node >= nodes ||
             input.port >= layout->nodes[input.node].inputs.size() ||
@@ -1572,11 +1615,13 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
             if (points)
                 layout->grouped.back() = grouped;
             else
-                layout->lookupsOf[input.node].push_back(
-                    uint32_t(layout->hostInputIds.size()));
+                entries.emplace_back(input.node,
+                                     uint32_t(layout->hostInputIds.size()));
         }
         layout->hostInputIds.push_back(id);
     }
+    layout->lookupsOf.Assign(nodes, entries);
+    entries.clear();
     layout->writtenIds.resize(layout->writtenInputs.size(),
                               kRigExecInvalidIndex);
     for (uint32_t w = 0; w < layout->writtenInputs.size(); ++w)
@@ -1644,9 +1689,11 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
                            std::to_string(output.port) + " in output target " +
                            std::to_string(output.target) +
                            ", which no host stores");
-        layout->hostOutputsOf[output.node].push_back(o);
+        entries.emplace_back(output.node, o);
     }
+    layout->hostOutputsOf.Assign(nodes, entries);
     layout->echoStart.assign(1, 0);
+    layout->echoStart.reserve(layout->hostInputs.size() + 1);
     layout->echoes.clear();
     for (const OpHostInput &input : layout->hostInputs) {
         for (const uint32_t o : layout->hostOutputsOf[input.node])
@@ -1655,7 +1702,9 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
         layout->echoStart.push_back(uint32_t(layout->echoes.size()));
     }
     layout->outputValueStart.assign(1, 0);
+    layout->outputValueStart.reserve(nodes + 1);
     layout->outputValues.clear();
+    layout->outputValues.reserve(layout->valueCount);
     for (const RigExecNodeDesc &d : layout->nodes) {
         for (size_t p = 0; p < d.values.size(); ++p) {
             if (!(d.op->ports[p].flags & kRigExecPortOutput) ||

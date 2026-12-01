@@ -95,16 +95,18 @@ RigExecPublishedSet::~RigExecPublishedSet()
         const RigExecTypeDesc &t = TypeOf(pool.type);
         if (!t.destroy)
             continue;
-        for (const std::unique_ptr<RigExecPublishedArena> &arena : pool.arenas)
+        for (const std::shared_ptr<RigExecPublishedArena> &arena : pool.arenas)
             t.destroy(arena->storage.Data());
     }
 }
 
 RigExecPublishedArena &
-RigExecPublishedSet::Add(RigExecPublishedPool &pool, std::byte *place)
+RigExecPublishedSet::Add(RigExecPublishedPool &pool, std::byte *place,
+                         std::shared_ptr<RigExecPublishedArena> arena)
 {
     const RigExecTypeDesc &t = TypeOf(pool.type);
-    auto arena = std::make_unique<RigExecPublishedArena>();
+    if (!arena)
+        arena = std::make_shared<RigExecPublishedArena>();
     if (place)
         arena->storage.Borrow(place, t.size);
     else
@@ -260,9 +262,14 @@ RigExecRun::Bind(const RigExecProgram &p, const RigExecInputChannel &input,
         end = places[i] + t.size;
     }
     published->firstArenas.Allocate(end);
+    const auto firstArenaObjects =
+        std::make_shared<std::vector<RigExecPublishedArena>>(
+            p.publishedSlots.size());
     for (size_t i = 0; i < p.publishedSlots.size(); ++i)
         published->Add(published->pools[i],
-                       published->firstArenas.Data() + places[i]);
+                       published->firstArenas.Data() + places[i],
+                       std::shared_ptr<RigExecPublishedArena>(
+                           firstArenaObjects, &(*firstArenaObjects)[i]));
     inputs.assign(p.portSlots.size(), nullptr);
     outputs.assign(p.portSlots.size(), nullptr);
     listItems.assign(p.listSlots.size(), nullptr);
@@ -486,7 +493,7 @@ RigExecRun::_Reserve(uint32_t slot, size_t count)
     } else if (place.arena == RigExecArenaKind::Published) {
         RigExecPublishedPool &pool = published->pools[place.arenaIndex];
         pool.reserved = count;
-        for (const std::unique_ptr<RigExecPublishedArena> &arena : pool.arenas)
+        for (const std::shared_ptr<RigExecPublishedArena> &arena : pool.arenas)
             if (arena->pins.load(std::memory_order_acquire) == 0)
                 t.reserve(arena->storage.Data(), count);
     }
