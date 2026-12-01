@@ -122,3 +122,23 @@ reproducibility rather than
 proportions or weight quality, and one `leg` instance is not a bilateral
 character. [worked-control-handoff.md](../../skills/compose-character/worked-control-handoff.md)
 walks through the table columns, the pose and the rebuild sequence.
+
+```text
+python asset_lib/components/example_trunk_head.py
+```
+
+This is the worked example for a multi-instance trunk and head chain: it binds
+the `torso`, `spine` and `head` instances in a fresh `/Demo` namespace through
+`compose_assembly` with a fit/composition split. It checks that the binder
+refuses a port name taken from another component (`spine` takes `COG`, `head`
+takes `Chest`, and `Hips` is `leg`'s port), that the validator refuses a node
+whose nearest provider ancestor differs from the manifest `parent`, that the
+corrected assembly compiles and moves only the weighted point indices without
+any skin cluster, and that the written entry asset, opened on its own without
+the model layer that carries its geometry, reopens headlessly with no
+composition errors and every control under the provider its manifest declares.
+Its body is a `UsdGeom.Points` stand-in and its fit values are arbitrary test
+numbers, so it proves the wiring rather than proportions or weight quality.
+The `eye`, `arm`, `leg` and `mouth` instances are not exercised by this
+example, so it is not a substitute for the full character validation the
+compose-character skill describes.
