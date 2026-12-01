@@ -2280,11 +2280,11 @@ add_executable(testRigExecOneLoopAcceptance tests/testRigExecOneLoopAcceptance.c
 target_link_libraries(testRigExecOneLoopAcceptance PRIVATE rigExec rigExecBake rigExecRuntime rigExecSampler)
 target_compile_definitions(testRigExecOneLoopAcceptance PRIVATE ${_rigexec_schema_resource_define})
 foreach(_schedule serial parallel)
-    rigexec_add_test(NAME testRigExecOneLoopAcceptance_${_schedule}
+    rigexec_add_test(NAME testRigExecOneLoopAcceptance_dispatched_${_schedule}
         COMMAND testRigExecOneLoopAcceptance "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
-    set_tests_properties(testRigExecOneLoopAcceptance_${_schedule} PROPERTIES
+    set_tests_properties(testRigExecOneLoopAcceptance_dispatched_${_schedule} PROPERTIES
         ENVIRONMENT "RIGEXEC_BAKED_SCHEDULE=${_schedule}")
-    set_property(TEST testRigExecOneLoopAcceptance_${_schedule} APPEND
+    set_property(TEST testRigExecOneLoopAcceptance_dispatched_${_schedule} APPEND
         PROPERTY ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1;RIGEXEC_BAKED_INLINE_US=0")
 endforeach()
 
@@ -2339,11 +2339,18 @@ foreach(_schedule serial parallel)
 endforeach()
 
 # Exercise the default scheduler and production grain, with no schedule override.
-rigexec_add_test(NAME testRigExecOneLoopAcceptance_production
+rigexec_add_test(NAME testRigExecOneLoopAcceptance_production_dispatched
     COMMAND testRigExecOneLoopAcceptance "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
-set_tests_properties(testRigExecOneLoopAcceptance_production PROPERTIES
+set_tests_properties(testRigExecOneLoopAcceptance_production_dispatched PROPERTIES
     ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1;RIGEXEC_BAKED_INLINE_US=0"
     ENVIRONMENT_MODIFICATION "RIGEXEC_BAKED_SCHEDULE=unset:;RIGEXEC_BAKED_GRAIN_US=unset:"
+    LABELS "one-loop")
+rigexec_add_test(NAME testRigExecOneLoopAcceptance_production_defaults
+    COMMAND testRigExecOneLoopAcceptance "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+        --inline-parity)
+set_tests_properties(testRigExecOneLoopAcceptance_production_defaults PROPERTIES
+    ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1"
+    ENVIRONMENT_MODIFICATION "RIGEXEC_BAKED_SCHEDULE=unset:;RIGEXEC_BAKED_GRAIN_US=unset:;RIGEXEC_BAKED_INLINE_US=unset:"
     LABELS "one-loop")
 rigexec_add_test(NAME testRigExecOneLoopRetired
     COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
