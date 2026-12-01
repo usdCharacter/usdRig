@@ -1151,12 +1151,14 @@ PYBIND11_MODULE(_rigexec, m)
     using _Domain = rigExec::RigExecFrameDomain;
     py::class_<_Frame, std::shared_ptr<_Frame>>(
         m, "Pose", "One evaluated generation of a rig.")
-        .def_property_readonly("time",
-                               [](const _Frame &p) {
-                                   const UsdTimeCode time = p.GetTime();
-                                   return time.IsDefault() ? -1.0
-                                                           : time.GetValue();
-                               })
+        .def_property_readonly(
+            "time",
+            [](const _Frame &p) {
+                const rigExec::RigExecTicks time = p.GetTicks();
+                return rigExec::RigExecTicksIsDefault(time)
+                           ? -1.0
+                           : rigExec::RigExecTicksToTimeCode(time);
+            })
         .def_property_readonly("valid", &_Frame::IsValid)
         .def_property_readonly("diagnostics",
                                [](const _Frame &p) {

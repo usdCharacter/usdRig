@@ -4,6 +4,7 @@
 
 #include "rigExec/api/frameReader.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/usdTicks.h"
 
 #include <algorithm>
 #include <memory>
@@ -119,9 +120,9 @@ public:
     {
         return _pose && _pose->valid;
     }
-    UsdTimeCode GetTime() const override
+    RigExecTicks GetTicks() const override
     {
-        return _time;
+        return RigExecTicksOf(_time);
     }
     size_t GetDiagnosticCount() const override
     {

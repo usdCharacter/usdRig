@@ -112,6 +112,7 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/api/frameCache.h"
+#include "rigExec/api/usdTicks.h"
 #include "rigExec/internal/frameCacheSparsity.h"
 #include "rigExec/api/frozenContext.h"
 #include "rigExec/api/poseFrameReader.h"
@@ -3451,8 +3452,9 @@ TestStackFullRangeCursorWarmsEveryFrame(const std::string &examplesDir)
             const bool exact = publishedRig == rig && time.IsNumeric() &&
                                token == generation && result->IsValid() &&
                                found && served->IsValid() &&
-                               result->GetTime() == time &&
-                               served->GetTime() == time && mismatches == 0 &&
+                               result->GetTicks() == RigExecTicksOf(time) &&
+                               served->GetTicks() == RigExecTicksOf(time) &&
+                               mismatches == 0 &&
                                std::binary_search(frames.begin(), frames.end(),
                                                   time.GetValue());
             const bool spot = std::find(spots.begin(), spots.end(),

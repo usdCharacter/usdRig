@@ -172,7 +172,8 @@ RigExecBridgeFrameCache::_CompleteServe(const RigExecCacheCall &call,
                                         RigExecCacheServe *serve)
 {
     _frameCache->NoteProvenanceAlias(key, RigExecTicksOf(call.time));
-    serve->frame = RigExecFrameAtTime(std::move(frame), call.time);
+    serve->frame =
+        RigExecFrameAtTime(std::move(frame), RigExecTicksOf(call.time));
     serve->time = call.time;
     serve->key = key;
     serve->served = true;
@@ -529,7 +530,7 @@ RigExecBridgeFrameCache::QueryLookup(const RigExecCacheCall &call,
                            &miss)) {
         return false;
     }
-    *frame = RigExecFrameAtTime(std::move(*frame), call.time);
+    *frame = RigExecFrameAtTime(std::move(*frame), RigExecTicksOf(call.time));
     return true;
 }
 
