@@ -5,6 +5,7 @@
 // publication, weight fields and moved properties. Guides
 // are skipped: the runtime carries no tap request, which is the
 // guides-disabled shape the baked path mirrors.
+#include "rigExecMath/realMath.h"
 #include "rigExecRuntime/poseInternal.h"
 #include "rigExecRuntime/store.h"
 
@@ -295,7 +296,7 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
         }
         store.providerXforms[meta.paths[slot]] = store.finalMatrix[slot];
         RrPointFrame seed;
-        RrMat4d matrix;
+        RrMat4r matrix;
         if (!RrXformSeed(*program, k, &seed, &matrix)) {
             store.providerXforms.erase(meta.paths[slot]);
             store.providerBaseXforms.erase(meta.paths[slot]);
@@ -352,7 +353,7 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
         const RigExecWireConstraint &c = constraints[ci];
         if (!c.ikFkMatch || !store.matchShownMask[ci] || c.sources.size() != 10)
             continue;
-        RrMat4d delta[5];
+        RrMat4r delta[5];
         bool deltaOk[5] = {false, false, false, false, false};
         for (size_t k = 0; k < 5; ++k) {
             if (!(store.matchShownMask[ci] & (1u << k)))
@@ -361,7 +362,7 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
                 store.controlFrames.find(meta.paths[size_t(c.sources[5 + k])]);
             if (found == store.controlFrames.end())
                 continue;
-            RrMat4d before, after;
+            RrMat4r before, after;
             deltaOk[k] =
                 RrPointsToMatrix(RrIdentityLandmarks(), found->second.points,
                                  &before) &&
@@ -378,7 +379,7 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
                 store.controlFrames.find(meta.paths[size_t(slot)]);
             if (found == store.controlFrames.end())
                 continue;
-            RrMat4d frame;
+            RrMat4r frame;
             if (RrPointsToMatrix(RrIdentityLandmarks(), found->second.points,
                                  &frame)) {
                 found->second = RrFrameFromMatrix(frame * delta[size_t(rides)]);

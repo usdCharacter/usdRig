@@ -1,4 +1,5 @@
 // Runtime driver: sample sources, execute the common graph, then publish outputs.
+#include "rigExecMath/realMath.h"
 #include "rigExecRuntime/runtime.h"
 #include "stageArrayInputs.h"
 
@@ -558,7 +559,7 @@ _HostScalar(const RigExecHostValue &value, RrInputValue *out)
                 out->matrix[r][c] = d[r * 4 + c];
         break;
     case RigExecHostValueKind::Vec3d:
-        out->vec = RrVec3d(d[0], d[1], d[2]);
+        out->vec = RrVec3r(d[0], d[1], d[2]);
         break;
     case RigExecHostValueKind::Vec3f:
         out->vec3f = RrVec3f(f[0], f[1], f[2]);
@@ -960,7 +961,7 @@ RigExecRuntimeReader::GetJointRestMatrices() const
         if (slot >= restFrames.size()) {
             continue;
         }
-        RrMat4d rest;
+        RrMat4r rest;
         const RrPointFrame &frame = restFrames[slot];
         if (RrPointsToMatrix(RrIdentityLandmarks(), frame.points, &rest)) {
             out.push_back({_program->TextOrEmpty(meta.jointPaths[i]), rest});
@@ -1045,9 +1046,10 @@ RigExecRuntimeReader::GetIkFkMatches() const
         if (!constraints[i].ikFkMatch || !store.matchValid[i])
             continue;
         const auto &values = store.matchValues[i];
-        out.push_back({_program->TextOrEmpty(constraints[i].path),
-                       std::vector<double>(values.begin(), values.begin() + 11),
-                       std::vector<double>(values.begin() + 11, values.end())});
+        out.push_back(
+            {_program->TextOrEmpty(constraints[i].path),
+             std::vector<RigExecReal>(values.begin(), values.begin() + 11),
+             std::vector<RigExecReal>(values.begin() + 11, values.end())});
     }
     _SortByPath(&out);
     return out;
@@ -1087,13 +1089,13 @@ RigExecRuntimeReader::GetBaseFrames() const
     return _program->store.base;
 }
 
-const std::vector<RrMat4d> &
+const std::vector<RrMat4r> &
 RigExecRuntimeReader::GetFinalMatrices() const
 {
     return _program->store.finalMatrix;
 }
 
-const std::vector<RrMat4d> &
+const std::vector<RrMat4r> &
 RigExecRuntimeReader::GetBaseMatrices() const
 {
     return _program->store.baseMatrix;

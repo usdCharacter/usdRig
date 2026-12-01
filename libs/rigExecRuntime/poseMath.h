@@ -4,6 +4,7 @@
 #ifndef RIGEXEC_RUNTIME_POSE_MATH_H
 #define RIGEXEC_RUNTIME_POSE_MATH_H
 
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 
 #include <array>
@@ -11,10 +12,10 @@
 namespace rigExec {
 
 template <class FrameT> struct RrPoseMathT {
-    using Mat4 = RrMat4d;
-    using Mat3 = RrMat3d;
-    using Vec3 = RrVec3d;
-    using Quat = RrQuatd;
+    using Mat4 = RrMat4r;
+    using Mat3 = RrMat3r;
+    using Vec3 = RrVec3r;
+    using Quat = RrQuatr;
     using Frame = FrameT;
     static Mat4 Identity4()
     {
@@ -28,33 +29,37 @@ template <class FrameT> struct RrPoseMathT {
         m.SetIdentity();
         return m;
     }
-    static Mat4 Mat4FromElements(double m00, double m01, double m02, double m03,
-                                 double m10, double m11, double m12, double m13,
-                                 double m20, double m21, double m22, double m23,
-                                 double m30, double m31, double m32, double m33)
+    static Mat4 Mat4FromElements(
+        RigExecReal m00, RigExecReal m01, RigExecReal m02, RigExecReal m03,
+        RigExecReal m10, RigExecReal m11, RigExecReal m12, RigExecReal m13,
+        RigExecReal m20, RigExecReal m21, RigExecReal m22, RigExecReal m23,
+        RigExecReal m30, RigExecReal m31, RigExecReal m32, RigExecReal m33)
     {
         return Mat4(m00, m01, m02, m03, m10, m11, m12, m13, m20, m21, m22, m23,
                     m30, m31, m32, m33);
     }
-    static Mat3 Mat3FromElements(double m00, double m01, double m02, double m10,
-                                 double m11, double m12, double m20, double m21,
-                                 double m22)
+    static Mat3 Mat3FromElements(RigExecReal m00, RigExecReal m01,
+                                 RigExecReal m02, RigExecReal m10,
+                                 RigExecReal m11, RigExecReal m12,
+                                 RigExecReal m20, RigExecReal m21,
+                                 RigExecReal m22)
     {
         return Mat3(m00, m01, m02, m10, m11, m12, m20, m21, m22);
     }
-    static Vec3 Vec3Of(double x, double y, double z)
+    static Vec3 Vec3Of(RigExecReal x, RigExecReal y, RigExecReal z)
     {
         return Vec3(x, y, z);
     }
-    static void SinCos(double v, double *s, double *c)
+    static void SinCos(RigExecReal v, RigExecReal *s, RigExecReal *c)
     {
         RrSinCos(v, s, c);
     }
-    static Quat QuatFromComponents(double w, double x, double y, double z)
+    static Quat QuatFromComponents(RigExecReal w, RigExecReal x, RigExecReal y,
+                                   RigExecReal z)
     {
         return Quat(w, Vec3(x, y, z));
     }
-    static void QuatToComponents(const Quat &q, double *w, Vec3 *im)
+    static void QuatToComponents(const Quat &q, RigExecReal *w, Vec3 *im)
     {
         *w = q.GetReal();
         *im = q.GetImaginary();

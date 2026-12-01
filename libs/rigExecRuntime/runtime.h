@@ -25,6 +25,7 @@
 
 #include "rigExec/api/hostInputs.h"
 #include "rigExec/api/registry.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecRuntime/values.h"
 
@@ -45,7 +46,7 @@ struct RrProgram;
 // asset-space matrix, row-major.
 struct RigExecRuntimeJointMatrix {
     std::string path;
-    RrMat4d matrix;
+    RrMat4r matrix;
 };
 
 // What a change to one input alone can move, at most (GetInputReach).
@@ -175,7 +176,7 @@ struct RigExecRuntimePoints {
 // projector publishes plus its value, row-major.
 struct RigExecRuntimeMatrixPrimvar {
     std::string path;
-    RrMat4d matrix;
+    RrMat4r matrix;
 };
 
 // A scalar-primvar output: a property chain's float or double
@@ -189,7 +190,7 @@ struct RigExecRuntimeScalarPrimvar {
 // A weight-frame output: the volume weight's path plus its placement.
 struct RigExecRuntimeWeightFrame {
     std::string path;
-    RrMat4d matrix;
+    RrMat4r matrix;
 };
 
 // A resolved weight-field output: the weight object's path, its target
@@ -207,8 +208,8 @@ struct RigExecRuntimeWeightField {
 // the imaging chain turns the pair into a world-space delta.
 struct RigExecRuntimeProviderXform {
     std::string path;
-    RrMat4d matrix;
-    RrMat4d base;
+    RrMat4r matrix;
+    RrMat4r base;
 };
 
 // A property chain's published value: the target's or a phased consumer's
@@ -571,8 +572,8 @@ public:
                                RrPointFrame *final) const;
     // Empty when solver guides were disabled in the captured export context.
     std::vector<RigExecRuntimeSolverFrames> GetSolverFramePublications() const;
-    const std::vector<RrMat4d> &GetFinalMatrices() const;
-    const std::vector<RrMat4d> &GetBaseMatrices() const;
+    const std::vector<RrMat4r> &GetFinalMatrices() const;
+    const std::vector<RrMat4r> &GetBaseMatrices() const;
     const std::vector<RrWeightPacket> &GetWeightPackets() const;
 
 private:

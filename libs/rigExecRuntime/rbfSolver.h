@@ -6,6 +6,7 @@
 
 #include "rigExecMath/rbfMethodKernel.h"
 #include "rigExecMath/dualQuatMath.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecRuntime/values.h"
 
@@ -37,106 +38,107 @@ class RrRbfSolver {
 public:
     RrRbfSolver() = default;
 
-    RrRbfSolver(const std::vector<RrVec3d> &poses,
-                const std::vector<RrVec3d> &translations,
+    RrRbfSolver(const std::vector<RrVec3r> &poses,
+                const std::vector<RrVec3r> &translations,
                 const std::vector<RrRbfPoseType> &poseTypes,
-                const RrVec3d &twistAxis, RrRbfKernel kernel, double radius,
-                double translationRadius, bool normalize, bool enableRotation,
-                bool enableTranslation);
+                const RrVec3r &twistAxis, RrRbfKernel kernel,
+                RigExecReal radius, RigExecReal translationRadius,
+                bool normalize, bool enableRotation, bool enableTranslation);
 
-    void SetSolvedTable(const std::vector<double> &radii,
-                        const std::vector<double> &translationRadii,
-                        const std::vector<std::vector<double>> &weights);
+    void SetSolvedTable(const std::vector<RigExecReal> &radii,
+                        const std::vector<RigExecReal> &translationRadii,
+                        const std::vector<std::vector<RigExecReal>> &weights);
 
     /// Keeps its kernel row between calls: one thread at a time.
-    void Evaluate(const RrVec3d &euler, const RrVec3d *translation,
-                  std::vector<double> *out, bool allowNegativeWeights);
+    void Evaluate(const RrVec3r &euler, const RrVec3r *translation,
+                  std::vector<RigExecReal> *out, bool allowNegativeWeights);
 
 private:
-    void Kernels(const RrVec3d &euler, const RrVec3d *translation,
-                 std::vector<double> *out) const;
+    void Kernels(const RrVec3r &euler, const RrVec3r *translation,
+                 std::vector<RigExecReal> *out) const;
 
-    void Normalize(std::vector<double> *weights) const;
+    void Normalize(std::vector<RigExecReal> *weights) const;
 
-    double Distance(const RrQuatd &quaternion, size_t index) const;
+    RigExecReal Distance(const RrQuatr &quaternion, size_t index) const;
 
-    double TranslationDistance(const RrVec3d *translation, size_t index) const;
+    RigExecReal TranslationDistance(const RrVec3r *translation,
+                                    size_t index) const;
 
-    double Ratio(const RrQuatd &quaternion, size_t index,
-                 const RrVec3d *translation) const;
+    RigExecReal Ratio(const RrQuatr &quaternion, size_t index,
+                      const RrVec3r *translation) const;
 
-    double _Kernel(double ratio) const;
+    RigExecReal _Kernel(RigExecReal ratio) const;
 
-    double _Width(size_t index) const;
+    RigExecReal _Width(size_t index) const;
 
-    double _TranslationWidth(size_t index) const;
+    RigExecReal _TranslationWidth(size_t index) const;
 
-    double _MeasureRadius() const;
+    RigExecReal _MeasureRadius() const;
 
-    double _MeasureTranslationRadius() const;
+    RigExecReal _MeasureTranslationRadius() const;
 
-    std::vector<RrVec3d> _poses;
-    std::vector<RrVec3d> _translations;
-    std::vector<std::array<RrQuatd, 3>> _parts;
+    std::vector<RrVec3r> _poses;
+    std::vector<RrVec3r> _translations;
+    std::vector<std::array<RrQuatr, 3>> _parts;
     std::vector<RrRbfPoseType> _poseTypes;
-    RrVec3d _twistAxis{0.0, 1.0, 0.0};
+    RrVec3r _twistAxis{0.0, 1.0, 0.0};
     RrRbfKernel _kernel = RrRbfKernel::Gaussian;
-    double _radius = 0.0;
-    double _translationRadius = 0.0;
-    std::vector<double> _radii;
-    std::vector<double> _translationRadii;
+    RigExecReal _radius = 0.0;
+    RigExecReal _translationRadius = 0.0;
+    std::vector<RigExecReal> _radii;
+    std::vector<RigExecReal> _translationRadii;
     bool _normalize = true;
     bool _enableRotation = true;
     bool _enableTranslation = false;
-    std::vector<std::vector<double>> _weights;
-    std::vector<double> _found;
+    std::vector<std::vector<RigExecReal>> _weights;
+    std::vector<RigExecReal> _found;
 };
 
 // std::acos(-1) rather than M_PI, as the kernels do.
-inline double
+inline RigExecReal
 RrRbfPi()
 {
     return std::acos(-1);
 }
 
-inline constexpr double RrRbfNormalizeFloor = 1.0e-6;
-inline constexpr double RrRbfSameRotation = 1.0e-6;
-inline constexpr double RrRbfSameTranslation = 1.0e-9;
+inline constexpr RigExecReal RrRbfNormalizeFloor = 1.0e-6;
+inline constexpr RigExecReal RrRbfSameRotation = 1.0e-6;
+inline constexpr RigExecReal RrRbfSameTranslation = 1.0e-9;
 
 // Radial-basis pose interpolation (rbf.cpp): the per-frame evaluation
 // half plus the solved-table reconstitution. The width fitting and the
 // matrix inverse ran once at conversion time; what travels on the wire
 // is their answer.
 
-inline RrQuatd
-RrRbfMakeQuat(double w, double x, double y, double z)
+inline RrQuatr
+RrRbfMakeQuat(RigExecReal w, RigExecReal x, RigExecReal y, RigExecReal z)
 {
-    return RrQuatd(w, RrVec3d(x, y, z));
+    return RrQuatr(w, RrVec3r(x, y, z));
 }
 
 // The 4-vector dot, real-first then x, y, z -- NOT the imaginary dot,
 // which sums in a different order.
-inline double
-RrRbfQuatDot(const RrQuatd &a, const RrQuatd &b)
+inline RigExecReal
+RrRbfQuatDot(const RrQuatr &a, const RrQuatr &b)
 {
-    const RrVec3d &ai = a.GetImaginary();
-    const RrVec3d &bi = b.GetImaginary();
+    const RrVec3r &ai = a.GetImaginary();
+    const RrVec3r &bi = b.GetImaginary();
     return a.GetReal() * b.GetReal() + ai[0] * bi[0] + ai[1] * bi[1] +
            ai[2] * bi[2];
 }
 
-inline double
-RrRbfGaussian(double distance, double radius)
+inline RigExecReal
+RrRbfGaussian(RigExecReal distance, RigExecReal radius)
 {
     if (radius <= 0.0) {
         return distance <= 0.0 ? 1.0 : 0.0;
     }
-    const double ratio = distance / radius;
+    const RigExecReal ratio = distance / radius;
     return std::exp(-(ratio * ratio));
 }
 
-inline double
-RrRbfLinear(double distance, double radius)
+inline RigExecReal
+RrRbfLinear(RigExecReal distance, RigExecReal radius)
 {
     if (radius <= 0.0) {
         return distance <= 0.0 ? 1.0 : 0.0;
@@ -144,8 +146,8 @@ RrRbfLinear(double distance, double radius)
     return std::max(0.0, 1.0 - distance / radius);
 }
 
-inline double
-RrRbfEvalKernel(RrRbfKernel kernel, double distance, double radius)
+inline RigExecReal
+RrRbfEvalKernel(RrRbfKernel kernel, RigExecReal distance, RigExecReal radius)
 {
     switch (kernel) {
     case RrRbfKernel::Linear:
@@ -165,37 +167,39 @@ RrRbfEvalKernel(RrRbfKernel kernel, double distance, double radius)
     }
 }
 
-inline double
-RrRbfCombine(double angle, double width, double gap, double translationWidth,
-             bool enableRotation, bool enableTranslation)
+inline RigExecReal
+RrRbfCombine(RigExecReal angle, RigExecReal width, RigExecReal gap,
+             RigExecReal translationWidth, bool enableRotation,
+             bool enableTranslation)
 {
     if (!enableTranslation) {
         if (!enableRotation) {
             return 0.0;
         }
         if (width <= 0.0) {
-            return angle <= 0.0 ? 0.0 : std::numeric_limits<double>::infinity();
+            return angle <= 0.0 ? 0.0
+                                : std::numeric_limits<RigExecReal>::infinity();
         }
         return angle / width;
     }
 
-    double total = 0.0;
+    RigExecReal total = 0.0;
     if (enableRotation) {
         if (width <= 0.0) {
             if (angle > 0.0) {
-                return std::numeric_limits<double>::infinity();
+                return std::numeric_limits<RigExecReal>::infinity();
             }
         } else {
-            const double share = angle / width;
+            const RigExecReal share = angle / width;
             total += share * share;
         }
     }
     if (translationWidth <= 0.0) {
         if (gap > 0.0) {
-            return std::numeric_limits<double>::infinity();
+            return std::numeric_limits<RigExecReal>::infinity();
         }
     } else {
-        const double share = gap / translationWidth;
+        const RigExecReal share = gap / translationWidth;
         total += share * share;
     }
     return std::sqrt(total);
@@ -203,54 +207,54 @@ RrRbfCombine(double angle, double width, double gap, double translationWidth,
 
 // The closed-form euler -> quaternion, term for term, NOT a GfRotation
 // composition.
-inline RrQuatd
-RrRbfQuaternionFromEuler(const RrVec3d &euler)
+inline RrQuatr
+RrRbfQuaternionFromEuler(const RrVec3r &euler)
 {
-    const double hx = euler[0] * 0.5;
-    const double hy = euler[1] * 0.5;
-    const double hz = euler[2] * 0.5;
-    const double cx = std::cos(hx), cy = std::cos(hy), cz = std::cos(hz);
-    const double sx = std::sin(hx), sy = std::sin(hy), sz = std::sin(hz);
+    const RigExecReal hx = euler[0] * 0.5;
+    const RigExecReal hy = euler[1] * 0.5;
+    const RigExecReal hz = euler[2] * 0.5;
+    const RigExecReal cx = std::cos(hx), cy = std::cos(hy), cz = std::cos(hz);
+    const RigExecReal sx = std::sin(hx), sy = std::sin(hy), sz = std::sin(hz);
     return RrRbfMakeQuat(
         cx * cy * cz + sx * sy * sz, sx * cy * cz - cx * sy * sz,
         cx * sy * cz + sx * cy * sz, cx * cy * sz - sx * sy * cz);
 }
 
-inline RrVec3d
-RrRbfEulerFromQuaternion(const RrQuatd &quaternion)
+inline RrVec3r
+RrRbfEulerFromQuaternion(const RrQuatr &quaternion)
 {
-    const double w = quaternion.GetReal();
-    const RrVec3d &v = quaternion.GetImaginary();
-    const double x = v[0], y = v[1], z = v[2];
+    const RigExecReal w = quaternion.GetReal();
+    const RrVec3r &v = quaternion.GetImaginary();
+    const RigExecReal x = v[0], y = v[1], z = v[2];
 
-    const double sinr = 2.0 * (w * x + y * z);
-    const double cosr = 1.0 - 2.0 * (x * x + y * y);
-    const double sinp = 2.0 * (w * y - z * x);
-    const double pitch = std::abs(sinp) >= 1.0
-                             ? std::copysign(RrRbfPi() / 2.0, sinp)
-                             : std::asin(sinp);
-    const double siny = 2.0 * (w * z + x * y);
-    const double cosy = 1.0 - 2.0 * (y * y + z * z);
-    return RrVec3d(std::atan2(sinr, cosr), pitch, std::atan2(siny, cosy));
+    const RigExecReal sinr = 2.0 * (w * x + y * z);
+    const RigExecReal cosr = 1.0 - 2.0 * (x * x + y * y);
+    const RigExecReal sinp = 2.0 * (w * y - z * x);
+    const RigExecReal pitch = std::abs(sinp) >= 1.0
+                                  ? std::copysign(RrRbfPi() / 2.0, sinp)
+                                  : std::asin(sinp);
+    const RigExecReal siny = 2.0 * (w * z + x * y);
+    const RigExecReal cosy = 1.0 - 2.0 * (y * y + z * z);
+    return RrVec3r(std::atan2(sinr, cosr), pitch, std::atan2(siny, cosy));
 }
 
-inline double
-RrRbfAngleBetween(const RrQuatd &first, const RrQuatd &second)
+inline RigExecReal
+RrRbfAngleBetween(const RrQuatr &first, const RrQuatr &second)
 {
-    const double dot = RrRbfQuatDot(first, second);
+    const RigExecReal dot = RrRbfQuatDot(first, second);
     return 2.0 * std::acos(std::min(1.0, std::abs(dot)));
 }
 
 inline void
-RrRbfSwingTwist(const RrQuatd &quaternion, const RrVec3d &axis, RrQuatd *swing,
-                RrQuatd *twist)
+RrRbfSwingTwist(const RrQuatr &quaternion, const RrVec3r &axis, RrQuatr *swing,
+                RrQuatr *twist)
 {
-    const double w = quaternion.GetReal();
-    const RrVec3d &v = quaternion.GetImaginary();
-    const double x = v[0], y = v[1], z = v[2];
+    const RigExecReal w = quaternion.GetReal();
+    const RrVec3r &v = quaternion.GetImaginary();
+    const RigExecReal x = v[0], y = v[1], z = v[2];
 
-    double ax = axis[0], ay = axis[1], az = axis[2];
-    double length = std::sqrt(ax * ax + ay * ay + az * az);
+    RigExecReal ax = axis[0], ay = axis[1], az = axis[2];
+    RigExecReal length = std::sqrt(ax * ax + ay * ay + az * az);
     if (length == 0.0) {
         length = 1.0;
     }
@@ -258,10 +262,10 @@ RrRbfSwingTwist(const RrQuatd &quaternion, const RrVec3d &axis, RrQuatd *swing,
     ay /= length;
     az /= length;
 
-    const double dot = x * ax + y * ay + z * az;
-    double tw[4] = {w, ax * dot, ay * dot, az * dot};
-    const double size = std::sqrt(tw[0] * tw[0] + tw[1] * tw[1] +
-                                  tw[2] * tw[2] + tw[3] * tw[3]);
+    const RigExecReal dot = x * ax + y * ay + z * az;
+    RigExecReal tw[4] = {w, ax * dot, ay * dot, az * dot};
+    const RigExecReal size = std::sqrt(tw[0] * tw[0] + tw[1] * tw[1] +
+                                       tw[2] * tw[2] + tw[3] * tw[3]);
     if (size < 1.0e-9) {
         tw[0] = 1.0;
         tw[1] = tw[2] = tw[3] = 0.0;
@@ -272,8 +276,8 @@ RrRbfSwingTwist(const RrQuatd &quaternion, const RrVec3d &axis, RrQuatd *swing,
         tw[3] /= size;
     }
 
-    const double tw_w = tw[0], tw_x = -tw[1], tw_y = -tw[2], tw_z = -tw[3];
-    const RrQuatd sw = RrRbfMakeQuat(w * tw_w - x * tw_x - y * tw_y - z * tw_z,
+    const RigExecReal tw_w = tw[0], tw_x = -tw[1], tw_y = -tw[2], tw_z = -tw[3];
+    const RrQuatr sw = RrRbfMakeQuat(w * tw_w - x * tw_x - y * tw_y - z * tw_z,
                                      w * tw_x + x * tw_w + y * tw_z - z * tw_y,
                                      w * tw_y - x * tw_z + y * tw_w + z * tw_x,
                                      w * tw_z + x * tw_y - y * tw_x + z * tw_w);
@@ -286,13 +290,13 @@ RrRbfSwingTwist(const RrQuatd &quaternion, const RrVec3d &axis, RrQuatd *swing,
     }
 }
 
-inline RrRbfSolver::RrRbfSolver(const std::vector<RrVec3d> &poses,
-                                const std::vector<RrVec3d> &translations,
+inline RrRbfSolver::RrRbfSolver(const std::vector<RrVec3r> &poses,
+                                const std::vector<RrVec3r> &translations,
                                 const std::vector<RrRbfPoseType> &poseTypes,
-                                const RrVec3d &twistAxis, RrRbfKernel kernel,
-                                double radius, double translationRadius,
-                                bool normalize, bool enableRotation,
-                                bool enableTranslation)
+                                const RrVec3r &twistAxis, RrRbfKernel kernel,
+                                RigExecReal radius,
+                                RigExecReal translationRadius, bool normalize,
+                                bool enableRotation, bool enableTranslation)
     : _poses(poses), _translations(translations), _poseTypes(poseTypes),
       _twistAxis(twistAxis), _kernel(kernel), _normalize(normalize),
       _enableRotation(enableRotation)
@@ -301,8 +305,8 @@ inline RrRbfSolver::RrRbfSolver(const std::vector<RrVec3d> &poses,
 
     _parts.resize(_poses.size());
     for (size_t i = 0; i < _poses.size(); ++i) {
-        const RrQuatd whole = RrRbfQuaternionFromEuler(_poses[i]);
-        RrQuatd swing, twist;
+        const RrQuatr whole = RrRbfQuaternionFromEuler(_poses[i]);
+        RrQuatr swing, twist;
         RrRbfSwingTwist(whole, _twistAxis, &swing, &twist);
         _parts[i] = {whole, swing, twist};
     }
@@ -313,9 +317,10 @@ inline RrRbfSolver::RrRbfSolver(const std::vector<RrVec3d> &poses,
 }
 
 inline void
-RrRbfSolver::SetSolvedTable(const std::vector<double> &radii,
-                            const std::vector<double> &translationRadii,
-                            const std::vector<std::vector<double>> &weights)
+RrRbfSolver::SetSolvedTable(
+    const std::vector<RigExecReal> &radii,
+    const std::vector<RigExecReal> &translationRadii,
+    const std::vector<std::vector<RigExecReal>> &weights)
 {
     _radii = radii;
     _translationRadii = translationRadii;
@@ -323,10 +328,10 @@ RrRbfSolver::SetSolvedTable(const std::vector<double> &radii,
 }
 
 inline void
-RrRbfSolver::Kernels(const RrVec3d &euler, const RrVec3d *translation,
-                     std::vector<double> *out) const
+RrRbfSolver::Kernels(const RrVec3r &euler, const RrVec3r *translation,
+                     std::vector<RigExecReal> *out) const
 {
-    const RrQuatd here = RrRbfQuaternionFromEuler(euler);
+    const RrQuatr here = RrRbfQuaternionFromEuler(euler);
     out->resize(_poses.size());
     for (size_t index = 0; index < _poses.size(); ++index) {
         (*out)[index] = _Kernel(Ratio(here, index, translation));
@@ -334,36 +339,36 @@ RrRbfSolver::Kernels(const RrVec3d &euler, const RrVec3d *translation,
 }
 
 inline void
-RrRbfSolver::Normalize(std::vector<double> *weights) const
+RrRbfSolver::Normalize(std::vector<RigExecReal> *weights) const
 {
     if (!_normalize) {
         return;
     }
-    double total = 0.0;
-    for (double value : *weights) {
+    RigExecReal total = 0.0;
+    for (RigExecReal value : *weights) {
         total += value;
     }
     if (std::abs(total) < RrRbfNormalizeFloor) {
         return;
     }
-    for (double &value : *weights) {
+    for (RigExecReal &value : *weights) {
         value /= total;
     }
 }
 
 inline void
-RrRbfSolver::Evaluate(const RrVec3d &euler, const RrVec3d *translation,
-                      std::vector<double> *out, bool allowNegativeWeights)
+RrRbfSolver::Evaluate(const RrVec3r &euler, const RrVec3r *translation,
+                      std::vector<RigExecReal> *out, bool allowNegativeWeights)
 {
     out->clear();
     if (_weights.empty()) {
         return;
     }
-    std::vector<double> &found = _found;
+    std::vector<RigExecReal> &found = _found;
     Kernels(euler, translation, &found);
     out->resize(_weights.size());
     for (size_t row = 0; row < _weights.size(); ++row) {
-        double total = 0.0;
+        RigExecReal total = 0.0;
         for (size_t index = 0; index < found.size(); ++index) {
             total += _weights[row][index] * found[index];
         }
@@ -371,14 +376,14 @@ RrRbfSolver::Evaluate(const RrVec3d &euler, const RrVec3d *translation,
     }
     Normalize(out);
     if (!allowNegativeWeights) {
-        for (double &value : *out) {
+        for (RigExecReal &value : *out) {
             value = std::max(0.0, value);
         }
     }
 }
 
-inline double
-RrRbfSolver::Distance(const RrQuatd &quaternion, size_t index) const
+inline RigExecReal
+RrRbfSolver::Distance(const RrQuatr &quaternion, size_t index) const
 {
     const RrRbfPoseType kind =
         index < _poseTypes.size() ? _poseTypes[index] : RrRbfPoseType::Whole;
@@ -386,46 +391,47 @@ RrRbfSolver::Distance(const RrQuatd &quaternion, size_t index) const
         return RrRbfAngleBetween(quaternion, _parts[index][0]);
     }
     const size_t part = kind == RrRbfPoseType::Swing ? 1 : 2;
-    RrQuatd swing, twist;
+    RrQuatr swing, twist;
     RrRbfSwingTwist(quaternion, _twistAxis, &swing, &twist);
     return RrRbfAngleBetween(part == 1 ? swing : twist, _parts[index][part]);
 }
 
-inline double
-RrRbfSolver::TranslationDistance(const RrVec3d *translation, size_t index) const
+inline RigExecReal
+RrRbfSolver::TranslationDistance(const RrVec3r *translation, size_t index) const
 {
     if (index >= _translations.size()) {
         return 0.0;
     }
-    const RrVec3d rest(0.0);
-    const RrVec3d &here = translation ? *translation : rest;
-    const RrVec3d &there = _translations[index];
-    double total = 0.0;
+    const RrVec3r rest(0.0);
+    const RrVec3r &here = translation ? *translation : rest;
+    const RrVec3r &there = _translations[index];
+    RigExecReal total = 0.0;
     for (int i = 0; i < 3; ++i) {
-        const double delta = here[i] - there[i];
+        const RigExecReal delta = here[i] - there[i];
         total += delta * delta;
     }
     return std::sqrt(total);
 }
 
-inline double
-RrRbfSolver::Ratio(const RrQuatd &quaternion, size_t index,
-                   const RrVec3d *translation) const
+inline RigExecReal
+RrRbfSolver::Ratio(const RrQuatr &quaternion, size_t index,
+                   const RrVec3r *translation) const
 {
-    const double angle = _enableRotation ? Distance(quaternion, index) : 0.0;
-    const double gap =
+    const RigExecReal angle =
+        _enableRotation ? Distance(quaternion, index) : 0.0;
+    const RigExecReal gap =
         _enableTranslation ? TranslationDistance(translation, index) : 0.0;
     return RrRbfCombine(angle, _Width(index), gap, _TranslationWidth(index),
                         _enableRotation, _enableTranslation);
 }
 
-inline double
-RrRbfSolver::_Kernel(double ratio) const
+inline RigExecReal
+RrRbfSolver::_Kernel(RigExecReal ratio) const
 {
     return RrRbfEvalKernel(_kernel, ratio, 1.0);
 }
 
-inline double
+inline RigExecReal
 RrRbfSolver::_Width(size_t index) const
 {
     if (!_radii.empty() && index < _radii.size()) {
@@ -434,7 +440,7 @@ RrRbfSolver::_Width(size_t index) const
     return _radius;
 }
 
-inline double
+inline RigExecReal
 RrRbfSolver::_TranslationWidth(size_t index) const
 {
     if (!_translationRadii.empty() && index < _translationRadii.size()) {
@@ -443,22 +449,22 @@ RrRbfSolver::_TranslationWidth(size_t index) const
     return _translationRadius;
 }
 
-inline double
+inline RigExecReal
 RrRbfSolver::_MeasureRadius() const
 {
     if (_poses.size() < 2) {
         return RrRbfPi() / 2.0;
     }
-    std::vector<double> nearest;
+    std::vector<RigExecReal> nearest;
     for (size_t index = 0; index < _poses.size(); ++index) {
-        const RrQuatd &here = _parts[index][0];
-        double best = 0.0;
+        const RrQuatr &here = _parts[index][0];
+        RigExecReal best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _poses.size(); ++other) {
             if (other == index) {
                 continue;
             }
-            const double value = Distance(here, other);
+            const RigExecReal value = Distance(here, other);
             if (value <= RrRbfSameRotation) {
                 continue;
             }
@@ -471,32 +477,32 @@ RrRbfSolver::_MeasureRadius() const
             nearest.push_back(best);
         }
     }
-    double total = 0.0;
-    for (double value : nearest) {
+    RigExecReal total = 0.0;
+    for (RigExecReal value : nearest) {
         total += value;
     }
     if (nearest.empty() || total <= 0.0) {
         return RrRbfPi() / 2.0;
     }
-    return total / static_cast<double>(nearest.size());
+    return total / static_cast<RigExecReal>(nearest.size());
 }
 
-inline double
+inline RigExecReal
 RrRbfSolver::_MeasureTranslationRadius() const
 {
     if (_translations.size() < 2) {
         return 0.0;
     }
-    std::vector<double> nearest;
+    std::vector<RigExecReal> nearest;
     for (size_t index = 0; index < _translations.size(); ++index) {
-        const RrVec3d &here = _translations[index];
-        double best = 0.0;
+        const RrVec3r &here = _translations[index];
+        RigExecReal best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _translations.size(); ++other) {
             if (other == index) {
                 continue;
             }
-            const double value = TranslationDistance(&here, other);
+            const RigExecReal value = TranslationDistance(&here, other);
             if (value <= RrRbfSameTranslation) {
                 continue;
             }
@@ -509,23 +515,23 @@ RrRbfSolver::_MeasureTranslationRadius() const
             nearest.push_back(best);
         }
     }
-    double total = 0.0;
-    for (double value : nearest) {
+    RigExecReal total = 0.0;
+    for (RigExecReal value : nearest) {
         total += value;
     }
     if (nearest.empty() || total <= 0.0) {
         return 0.0;
     }
-    return total / static_cast<double>(nearest.size());
+    return total / static_cast<RigExecReal>(nearest.size());
 }
 
 // The pose interpolator arithmetic's Math (poseArithmeticKernel.h) over any
 // frame type holding `points` (four RrVec3d) and RrPointFrameFlags `flags`.
 template <class Frame> struct RrPoseInterpolatorMathT {
-    using Quaternion = RrQuatd;
-    using Vector = RrVec3d;
+    using Quaternion = RrQuatr;
+    using Vector = RrVec3r;
 
-    static bool FrameMatrix(const Frame &frame, RrMat4d *out)
+    static bool FrameMatrix(const Frame &frame, RrMat4r *out)
     {
         return (frame.flags & RrPointFrameValid) != 0 &&
                (frame.flags & RrPointFrameDegenerate) == 0 &&
@@ -534,11 +540,11 @@ template <class Frame> struct RrPoseInterpolatorMathT {
     }
     static bool FrameRotation(const Frame &frame, Quaternion *out)
     {
-        RrMat4d matrix;
+        RrMat4r matrix;
         matrix.SetIdentity();
         if (!FrameMatrix(frame, &matrix))
             return false;
-        matrix.SetTranslateOnly(RrVec3d(0.0));
+        matrix.SetTranslateOnly(RrVec3r(0.0));
         *out = matrix.GetOrthonormalized(false).ExtractRotationQuat();
         return true;
     }
@@ -547,27 +553,27 @@ template <class Frame> struct RrPoseInterpolatorMathT {
                                  const Frame *parentFinal,
                                  const Frame *parentRest, Vector *out)
     {
-        RrMat4d world(1.0), restWorld(1.0);
+        RrMat4r world(1.0), restWorld(1.0);
         if (!FrameMatrix(driverFinal, &world) ||
             !FrameMatrix(driverRest, &restWorld))
             return false;
-        RrMat4d local = world, restLocal = restWorld;
-        double det = 0.0;
+        RrMat4r local = world, restLocal = restWorld;
+        RigExecReal det = 0.0;
         if (parentFinal && parentRest) {
-            RrMat4d parent(1.0), restParent(1.0);
+            RrMat4r parent(1.0), restParent(1.0);
             if (!FrameMatrix(*parentFinal, &parent) ||
                 !FrameMatrix(*parentRest, &restParent))
                 return false;
-            const RrMat4d parentInverse = parent.GetInverse(&det);
+            const RrMat4r parentInverse = parent.GetInverse(&det);
             if (det == 0.0)
                 return false;
-            const RrMat4d restParentInverse = restParent.GetInverse(&det);
+            const RrMat4r restParentInverse = restParent.GetInverse(&det);
             if (det == 0.0)
                 return false;
             local = world * parentInverse;
             restLocal = restWorld * restParentInverse;
         }
-        const RrMat4d restLocalInverse = restLocal.GetInverse(&det);
+        const RrMat4r restLocalInverse = restLocal.GetInverse(&det);
         if (det == 0.0)
             return false;
         *out = restLocalInverse.Transform(local.ExtractTranslation());

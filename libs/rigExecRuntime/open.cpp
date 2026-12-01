@@ -11,6 +11,7 @@
 // geometry kernels' environment settings are read here too, so no run
 // reads the environment.
 // Cross-references that do not close are Open errors naming the table.
+#include "rigExecMath/realMath.h"
 #include "rigExecRuntime/runtime.h"
 
 #include "rigExecRuntime/store.h"
@@ -109,7 +110,7 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     program.requiredStageFramesAdmission =
         *file.pose->requiredStageFramesAdmission;
     for (const auto &transform : file.transformInputs) {
-        RrMat4d matrix;
+        RrMat4r matrix;
         for (size_t r = 0; r < 4; ++r)
             for (size_t c = 0; c < 4; ++c)
                 matrix[r][c] = (*transform->value)[r * 4 + c];
@@ -558,7 +559,7 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     }
 
     // Store sizing.
-    RrMat4d identity;
+    RrMat4r identity;
     identity.SetIdentity();
     store.posedM.assign(slots, identity);
     store.finalMatrix.assign(slots, identity);

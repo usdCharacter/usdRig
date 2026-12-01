@@ -15,6 +15,7 @@
 #include "rigExecMath/deltaMushSettings.h"
 #include "rigExecMath/latticeKernel.h"
 #include "rigExecMath/pointBlocks.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/surfaceKernelCache.h"
 #include "rigExecMath/surfaceProjectorKernel.h"
 #include "rigExecRigTypes/rigTypes.h"
@@ -468,7 +469,7 @@ struct RrGeometryScratch {
         std::map<std::tuple<uint32_t, bool, uint8_t>,
                  const RigExecWireExternalDeclaredInput *>
             leafSites;
-        mutable RigExecSurfaceKernelCache<RrVec3f, RrVec3d> surfaceCache;
+        mutable RigExecSurfaceKernelCache<RrVec3f, RrVec3r> surfaceCache;
         RrGeoMoverParameters parameters;
         RrGeoWeightPacket nativePacketCache;
         std::shared_ptr<const RrGeoWeightPacket::Arrays> currentPhaseArrays;
@@ -512,13 +513,13 @@ struct RrGeometryScratch {
         std::array<std::vector<int>, 5> lookedUpInts;
         std::array<std::vector<float>, 3> lookedUpFloats;
         // A wrinkle's settings and pin points its op's lookups last lent.
-        std::vector<double> lookedUpSettings;
+        std::vector<RigExecReal> lookedUpSettings;
         std::vector<int> lookedUpPins;
         // A wire op's rest and live curves, order, knots, bind coordinates
         // and driver and base weights.
         std::array<std::vector<RrVec3f>, 2> lookedUpCurves;
         std::vector<int> lookedUpOrder;
-        std::vector<double> lookedUpKnots;
+        std::vector<RigExecReal> lookedUpKnots;
         std::vector<RrVec2f> lookedUpBinds;
         std::array<std::vector<float>, 2> lookedUpWireWeights;
         // A surface projection's surface and mask.
@@ -642,7 +643,7 @@ struct RrGeometryScratch {
         // A derived node's widths, topology or dials, read this run.
         std::vector<float> widths;
         std::vector<int> counts, indices;
-        std::vector<double> dials;
+        std::vector<RigExecReal> dials;
     };
 
     // The program's path-read table (RrProgram::pathReads), whose read rows
@@ -979,9 +980,9 @@ RrGeoReadFloat(const RrProgram *program, const RrGeometryScratch *scratch,
     return fallback;
 }
 
-double
+RigExecReal
 RrGeoReadDouble(const RrProgram *program, const RrGeometryScratch *scratch,
-                const RrGeoRead &at, double fallback)
+                const RrGeoRead &at, RigExecReal fallback)
 {
     const auto read =
         RrGeoPathRead(scratch, at, int(RigExecWireInputTag::Double));
@@ -990,7 +991,7 @@ RrGeoReadDouble(const RrProgram *program, const RrGeometryScratch *scratch,
     }
     // A float attribute the site reads as a double, widened here.
     if (read && read->tag == RrPathValue::Tag::Float) {
-        return double(read->f32);
+        return RigExecReal(read->f32);
     }
     return fallback;
 }
@@ -1089,7 +1090,7 @@ RrGeoReadVec2fArray(const RrProgram *program, const RrGeometryScratch *scratch,
 
 void
 RrGeoReadDoubleArray(const RrProgram *program, const RrGeometryScratch *scratch,
-                     const RrGeoRead &at, std::vector<double> *out)
+                     const RrGeoRead &at, std::vector<RigExecReal> *out)
 {
     RrGeoReadArray(program, scratch, at, out);
 }
@@ -1122,10 +1123,10 @@ RrGeoReadVec3f(const RrGeometryScratch *scratch, const RrGeoRead &at,
 }
 
 // A matrix4d site, falling back to the identity.
-RrMat4d
+RrMat4r
 RrGeoReadMatrix(const RrGeometryScratch *scratch, const RrGeoRead &at)
 {
-    RrMat4d m(1.0);
+    RrMat4r m(1.0);
     const auto read =
         RrGeoPathRead(scratch, at, int(RigExecWireInputTag::Matrix4d));
     if (read && read->tag == RrPathValue::Tag::Matrix4d) {
@@ -3110,7 +3111,7 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
                              static_cast<std::vector<float> *>(nullptr));
             case K::DoubleArray:
                 return array(Tag::DoubleArray,
-                             static_cast<std::vector<double> *>(nullptr));
+                             static_cast<std::vector<RigExecReal> *>(nullptr));
             case K::Vec2fArray:
                 return array(Tag::Vec2fArray,
                              static_cast<std::vector<RrVec2f> *>(nullptr));
@@ -3171,11 +3172,11 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
                 const uint32_t bits = uint32_t(scalar.bits);
                 float f = 0.0f;
                 std::memcpy(&f, &bits, sizeof(f));
-                return put(double(f));
+                return put(RigExecReal(f));
             }
             if (tag != Tag::Double)
                 return fail();
-            double v = 0.0;
+            RigExecReal v = 0.0;
             std::memcpy(&v, &scalar.bits, sizeof(v));
             return put(v);
         }
@@ -3367,7 +3368,7 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
             &rev.lookedUpKnots);
         return lend(rev.lookedUpKnots.data(), rev.lookedUpKnots.size());
     case Read::WireDropoff:
-        return put(double(RrGeoReadFloat(
+        return put(RigExecReal(RrGeoReadFloat(
             program, scratch, attr(RrGeoAttrDropoffDistance), 0.0f)));
     case Read::WireBindCoords: {
         rev.lookedUpBinds.clear();
@@ -3470,7 +3471,7 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
     }
     case Read::LatticeCageMatrix:
     case Read::LatticeTargetMatrix: {
-        const RrMat4d m = RrGeoReadMatrix(
+        const RrMat4r m = RrGeoReadMatrix(
             scratch, attr(Read(lookup.read) == Read::LatticeCageMatrix
                               ? RrGeoAttrCageMatrix
                               : RrGeoAttrTargetMatrix));
@@ -3486,15 +3487,16 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
     }
     case Read::WrinkleSettings: {
         const auto real = [&](RrGeoAttr name, float fallback) {
-            return double(
+            return RigExecReal(
                 RrGeoReadFloat(program, scratch, attr(name), fallback));
         };
         const auto flag = [&](RrGeoAttr name) {
             return RrGeoReadBool(scratch, attr(name), true) ? 1.0 : 0.0;
         };
         rev.lookedUpSettings = {
-            double(RrGeoReadInt(scratch, attr(RrGeoAttrIterations), 80)),
-            double(RrGeoReadInt(scratch, attr(RrGeoAttrNeighborDistance), 2)),
+            RigExecReal(RrGeoReadInt(scratch, attr(RrGeoAttrIterations), 80)),
+            RigExecReal(
+                RrGeoReadInt(scratch, attr(RrGeoAttrNeighborDistance), 2)),
             real(RrGeoAttrRestLengthScale, 1.0f),
             real(RrGeoAttrStretchStiffness, 1.0f),
             real(RrGeoAttrCompressionStiffness, 1.0f),
@@ -3504,7 +3506,7 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
             flag(RrGeoAttrTangentPlaneCollisions),
             real(RrGeoAttrTangentPlaneInset, 0.0f),
             real(RrGeoAttrWrinkleScale, 1.0f),
-            double(
+            RigExecReal(
                 RrGeoReadInt(scratch, attr(RrGeoAttrSmoothingIterations), 0))};
         return lend(rev.lookedUpSettings.data(), rev.lookedUpSettings.size());
     }
@@ -3530,10 +3532,10 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
         const RrPointFrameArray &from =
             program->store.aggregates[size_t(solver)];
         auto &out = *static_cast<rigExecRig::PointFrameArray *>(value);
-        const auto landmarks = [](const std::array<RrVec3d, 4> &in,
+        const auto landmarks = [](const std::array<RrVec3r, 4> &in,
                                   rigExecRig::PointLandmarks *to) {
             for (size_t i = 0; i < 4; ++i)
-                (*to)[i] = rigExecStd::Vec3d(in[i][0], in[i][1], in[i][2]);
+                (*to)[i] = rigExecStd::Vec3r(in[i][0], in[i][1], in[i][2]);
         };
         out.frames.Resize(from.frames.size());
         out.rests.Resize(from.rests.size());
@@ -3580,7 +3582,7 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
         return put(uint8_t(
             RrGeoReadBool(scratch, attr(RrGeoAttrOnlySmooth), false) ? 1 : 0));
     case Read::MushComputationToTarget: {
-        const RrMat4d m =
+        const RrMat4r m =
             RrGeoReadMatrix(scratch, attr(RrGeoAttrComputationToTarget));
         if (!type.triviallyCopyable || type.size != sizeof(m))
             return fail();
@@ -3629,7 +3631,7 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
         return lend(rev.lookedUpMask.data(), rev.lookedUpMask.size());
     case Read::SurfaceMatrix:
     case Read::SurfaceTargetMatrix: {
-        const RrMat4d m = RrGeoReadMatrix(
+        const RrMat4r m = RrGeoReadMatrix(
             scratch, attr(Read(lookup.read) == Read::SurfaceMatrix
                               ? RrGeoAttrSurfaceMatrix
                               : RrGeoAttrTargetMatrix));
@@ -3880,10 +3882,10 @@ RrGeoLookUpDerived(RrProgram *program, const eval::OpLookup &lookup,
                                            .revision;
     RrGeometryScratch::Derived &d = scratch->derived[lookup.object];
     const RrGeometryScratch::Revision &rev = d.revision;
-    const auto vec = [&](RrGeoAttr attr, const RrVec3d &fallback) {
+    const auto vec = [&](RrGeoAttr attr, const RrVec3r &fallback) {
         const auto read = RrGeoPathRead(scratch, RrGeoAttrRead(rev, attr));
         if (read && read->tag == RrPathValue::Tag::Vec3d)
-            return RrVec3d(read->vec[0], read->vec[1], read->vec[2]);
+            return RrVec3r(read->vec[0], read->vec[1], read->vec[2]);
         return fallback;
     };
     const Read read = Read(lookup.read);
@@ -3925,7 +3927,7 @@ RrGeoLookUpDerived(RrProgram *program, const eval::OpLookup &lookup,
         return lend(d.dials.data(), d.dials.size());
     }
     case Read::WorldToMesh: {
-        RrMat4d m;
+        RrMat4r m;
         for (int i = 0; i < 4; ++i)
             for (int j = 0; j < 4; ++j)
                 m[i][j] = wire.meshWorldInverse[size_t(i * 4 + j)];
@@ -3956,11 +3958,11 @@ RrGeoLookUpDerived(RrProgram *program, const eval::OpLookup &lookup,
         if (lookup.part < 0 || lookup.part > 2)
             return fail();
         const size_t k = size_t(lookup.part);
-        RrMat4d frame;
+        RrMat4r frame;
         frame.SetIdentity();
         if (resolved(k)) {
             const size_t slot = size_t(slots[k]);
-            RrMat4d rest;
+            RrMat4r rest;
             rest.SetIdentity();
             RrPointsToMatrix(RrIdentityLandmarks(),
                              pose->restFrames[slot].points, &rest);
@@ -3970,13 +3972,13 @@ RrGeoLookUpDerived(RrProgram *program, const eval::OpLookup &lookup,
         return put(frame);
     }
     case Read::RayOrigin:
-        return put(vec(RrGeoAttrRayOrigin, RrVec3d(0.0, 0.0, 0.0)));
+        return put(vec(RrGeoAttrRayOrigin, RrVec3r(0.0, 0.0, 0.0)));
     case Read::RayDirection:
-        return put(vec(RrGeoAttrRayDirection, RrVec3d(0.0, 0.0, 1.0)));
+        return put(vec(RrGeoAttrRayDirection, RrVec3r(0.0, 0.0, 1.0)));
     case Read::RayUp:
-        return put(vec(RrGeoAttrRayUp, RrVec3d(0.0, 1.0, 0.0)));
+        return put(vec(RrGeoAttrRayUp, RrVec3r(0.0, 1.0, 0.0)));
     case Read::ShaderOffset: {
-        RrMat4d offset;
+        RrMat4r offset;
         offset.SetIdentity();
         if (const auto held = RrGeoPathRead(
                 scratch, RrGeoAttrRead(rev, RrGeoAttrShaderOffset))) {
@@ -4020,7 +4022,7 @@ RrGeoStoreDerived(RrProgram *program, size_t step,
                            .revision->op;
     if (op == RrGeoOpSurfaceProjector || op == RrGeoOpShaderDials) {
         RrDerivedPublish &publish = store.derivedPublish[id];
-        static_assert(sizeof(rigExecStd::Mat4d) == sizeof(publish.matrix),
+        static_assert(sizeof(rigExecStd::Mat4r) == sizeof(publish.matrix),
                       "a derived matrix copies as one");
         std::memcpy(&publish.matrix, value, sizeof(publish.matrix));
         publish.matrixTarget = true;

@@ -8,6 +8,7 @@
 
 #include "rigExecBinary/wireTypes.h"
 #include "rigExecMath/pointFrame.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/solverTypes.h"
 #include "rigExecMath/switchMathKernel.h"
 #include "rigExecMath/runtimeMath.h"
@@ -25,11 +26,11 @@ namespace rigExec {
 // The four identity landmarks a frame is measured against. Initialised at
 // load rather than as a function-local static, whose first-use guard every
 // call would test.
-inline const std::array<RrVec3d, 4> kRrIdentityLandmarks = {
-    RrVec3d(0.0), RrVec3d(1.0, 0.0, 0.0), RrVec3d(0.0, 1.0, 0.0),
-    RrVec3d(0.0, 0.0, 1.0)};
+inline const std::array<RrVec3r, 4> kRrIdentityLandmarks = {
+    RrVec3r(0.0), RrVec3r(1.0, 0.0, 0.0), RrVec3r(0.0, 1.0, 0.0),
+    RrVec3r(0.0, 0.0, 1.0)};
 
-inline const std::array<RrVec3d, 4> &
+inline const std::array<RrVec3r, 4> &
 RrIdentityLandmarks()
 {
     return kRrIdentityLandmarks;
@@ -50,7 +51,7 @@ RrWireToFrame(const RigExecWireFrame &frame)
     RrPointFrame out;
     for (size_t i = 0; i < 4; ++i) {
         out.points[i] =
-            RrVec3d(frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+            RrVec3r(frame.points[i][0], frame.points[i][1], frame.points[i][2]);
     }
     out.flags = frame.flags;
     return out;
@@ -67,7 +68,7 @@ RrFrameUsable(const RrPointFrame &frame)
 // Mirrors RigExecPointFrameArray: one solver's aggregate boundary.
 struct RrPointFrameArray {
     std::vector<RrPointFrame> frames;
-    std::vector<std::array<RrVec3d, 4>> rests;
+    std::vector<std::array<RrVec3r, 4>> rests;
 
     bool operator==(const RrPointFrameArray &o) const
     {
@@ -151,8 +152,8 @@ struct RrInputValue {
 // outputs:ikValues and outputs:fkValues), by the constraint's prim path.
 struct RigExecRuntimeIkFkMatch {
     std::string path;
-    std::vector<double> ikValues;
-    std::vector<double> fkValues;
+    std::vector<RigExecReal> ikValues;
+    std::vector<RigExecReal> fkValues;
 };
 
 // One space switch's space match (`<control>.spaces:matchValues`): six
@@ -160,7 +161,7 @@ struct RigExecRuntimeIkFkMatch {
 // prim path.
 struct RigExecRuntimeSpaceMatch {
     std::string path;
-    std::vector<double> values;
+    std::vector<RigExecReal> values;
 };
 
 // One input of a .rigexec: an attribute whose authored value the rig reads.
@@ -211,8 +212,8 @@ struct RrPropertyValue {
     };
     Tag tag = Tag::Float;
     float f32 = 0;
-    double f64 = 0;
-    RrMat4d matrix;
+    RigExecReal f64 = 0;
+    RrMat4r matrix;
     RrVec3f vec = RrVec3f(0.0f);
 
     bool operator==(const RrPropertyValue &o) const
@@ -261,12 +262,12 @@ struct RrStepOutput {
 
 // A constraint's authored arrays, as the bake read them.
 struct RrConstraintArraysLive {
-    std::vector<double> weights;
-    std::vector<RrVec3d> translationOffsets, rotationOffsets;
+    std::vector<RigExecReal> weights;
+    std::vector<RrVec3r> translationOffsets, rotationOffsets;
     std::vector<std::string> diagnostics;
     bool ok = true;
     bool readPole = false;
-    std::vector<double> poleWeights;
+    std::vector<RigExecReal> poleWeights;
     std::vector<std::string> poleDiagnostics;
     bool poleOk = true;
 };
@@ -275,7 +276,7 @@ struct RrConstraintArraysLive {
 struct RrCommitScratch {
     std::vector<char> present;
     std::vector<RrPointFrame> frames;
-    std::vector<RrMat4d> deltas;
+    std::vector<RrMat4r> deltas;
     std::vector<char> deltaOk;
     std::vector<RrPointFrame> staged;
     std::vector<uint8_t> outcome;

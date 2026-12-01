@@ -3,20 +3,22 @@
 #ifndef RIGEXEC_RUNTIME_SPACE_SWITCH_MATH_H
 #define RIGEXEC_RUNTIME_SPACE_SWITCH_MATH_H
 
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/switchMathKernel.h"
 #include "rigExecMath/runtimeMath.h"
 
 namespace rigExec {
 
 struct RrSlerpOp {
-    RrQuatd operator()(double alpha, const RrQuatd &q0, const RrQuatd &q1) const
+    RrQuatr operator()(RigExecReal alpha, const RrQuatr &q0,
+                       const RrQuatr &q1) const
     {
         return RrSlerp(alpha, q0, q1);
     }
 };
 
 using RrSpaceSwitchMath =
-    RigExecSpaceSwitchMathT<RrMat3d, RrVec3d, RrMat4d, RrSlerpOp>;
+    RigExecSpaceSwitchMathT<RrMat3r, RrVec3r, RrMat4r, RrSlerpOp>;
 
 } // namespace rigExec
 

@@ -4,6 +4,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecRuntime/store.h"
 #include "rigExecRuntime/spaces.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/volumeFieldCheck.h"
 #include "rigExecMath/weightFieldKernel.h"
 #include "rigExecStdTypes/array.h"
@@ -394,21 +395,21 @@ _RrGatherPointList(const RrProgram *program,
 // Jacobi eigen decomposition of the symmetric 3x3 in _Jacobi3's upper
 // triangle, in place. A line port of GfMatrix4d::_Jacobi3.
 void
-_RrJacobi3(RrMat4d *self, RrVec3d *eigenvalues, RrVec3d eigenvectors[3])
+_RrJacobi3(RrMat4r *self, RrVec3r *eigenvalues, RrVec3r eigenvectors[3])
 {
     (*eigenvalues)[0] = (*self)[0][0];
     (*eigenvalues)[1] = (*self)[1][1];
     (*eigenvalues)[2] = (*self)[2][2];
-    eigenvectors[0] = RrVec3d::XAxis();
-    eigenvectors[1] = RrVec3d::YAxis();
-    eigenvectors[2] = RrVec3d::ZAxis();
+    eigenvectors[0] = RrVec3r::XAxis();
+    eigenvectors[1] = RrVec3r::YAxis();
+    eigenvectors[2] = RrVec3r::ZAxis();
 
-    RrMat4d a = *self;
-    RrVec3d b = *eigenvalues;
-    RrVec3d z(0.0);
+    RrMat4r a = *self;
+    RrVec3r b = *eigenvalues;
+    RrVec3r z(0.0);
 
     for (int i = 0; i < 50; i++) {
-        double sm = 0.0;
+        RigExecReal sm = 0.0;
         for (int p = 0; p < 2; p++) {
             for (int q = p + 1; q < 3; q++) {
                 sm += std::abs(a[p][q]);
@@ -419,11 +420,11 @@ _RrJacobi3(RrMat4d *self, RrVec3d *eigenvalues, RrVec3d eigenvectors[3])
             return;
         }
 
-        const double thresh = (i < 3 ? (.2 * sm / (3 * 3)) : 0.0);
+        const RigExecReal thresh = (i < 3 ? (.2 * sm / (3 * 3)) : 0.0);
 
         for (int p = 0; p < 3; p++) {
             for (int q = p + 1; q < 3; q++) {
-                double g = 100.0 * std::abs(a[p][q]);
+                RigExecReal g = 100.0 * std::abs(a[p][q]);
 
                 if (i > 3 &&
                     (std::abs((*eigenvalues)[p]) + g ==
@@ -432,13 +433,13 @@ _RrJacobi3(RrMat4d *self, RrVec3d *eigenvalues, RrVec3d eigenvectors[3])
                      std::abs((*eigenvalues)[q]))) {
                     a[p][q] = 0.0;
                 } else if (std::abs(a[p][q]) > thresh) {
-                    double h = (*eigenvalues)[q] - (*eigenvalues)[p];
-                    double t;
+                    RigExecReal h = (*eigenvalues)[q] - (*eigenvalues)[p];
+                    RigExecReal t;
 
                     if (std::abs(h) + g == std::abs(h)) {
                         t = a[p][q] / h;
                     } else {
-                        const double theta = 0.5 * h / a[p][q];
+                        const RigExecReal theta = 0.5 * h / a[p][q];
                         t = 1.0 /
                             (std::abs(theta) + std::sqrt(1.0 + theta * theta));
                         if (theta < 0.0) {
@@ -446,9 +447,9 @@ _RrJacobi3(RrMat4d *self, RrVec3d *eigenvalues, RrVec3d eigenvectors[3])
                         }
                     }
 
-                    const double c = 1.0 / std::sqrt(1.0 + t * t);
-                    const double s = t * c;
-                    const double tau = s / (1.0 + c);
+                    const RigExecReal c = 1.0 / std::sqrt(1.0 + t * t);
+                    const RigExecReal s = t * c;
+                    const RigExecReal tau = s / (1.0 + c);
                     h = t * a[p][q];
                     z[p] -= h;
                     z[q] += h;
@@ -497,14 +498,14 @@ _RrJacobi3(RrMat4d *self, RrVec3d *eigenvalues, RrVec3d eigenvectors[3])
 // perspective (M = r * s * -r * u * t). A line port of
 // GfMatrix4d::Factor with its default eps.
 bool
-_RrFactorMatrix(const RrMat4d &self, RrMat4d *r, RrVec3d *s, RrMat4d *u,
-                RrVec3d *t, RrMat4d *p)
+_RrFactorMatrix(const RrMat4r &self, RrMat4r *r, RrVec3r *s, RrMat4r *u,
+                RrVec3r *t, RrMat4r *p)
 {
-    const double eps = 1e-10;
+    const RigExecReal eps = 1e-10;
 
     p->SetDiagonal(1);
 
-    RrMat4d a;
+    RrMat4r a;
     for (int i = 0; i < 3; i++) {
         for (int j = 0; j < 3; j++) {
             a[i][j] = self[i][j];
@@ -514,21 +515,21 @@ _RrFactorMatrix(const RrMat4d &self, RrMat4d *r, RrVec3d *s, RrMat4d *u,
     }
     a[3][3] = 1.0;
 
-    const double det = a.GetDeterminant3();
-    const double detSign = (det < 0.0 ? -1.0 : 1.0);
+    const RigExecReal det = a.GetDeterminant3();
+    const RigExecReal detSign = (det < 0.0 ? -1.0 : 1.0);
     const bool isSingular = det * detSign < eps;
 
-    const RrMat4d b = a * a.GetTranspose();
-    RrVec3d eigenvalues;
-    RrVec3d eigenvectors[3];
-    RrMat4d mutableB = b;
+    const RrMat4r b = a * a.GetTranspose();
+    RrVec3r eigenvalues;
+    RrVec3r eigenvectors[3];
+    RrMat4r mutableB = b;
     _RrJacobi3(&mutableB, &eigenvalues, eigenvectors);
     r->Set(eigenvectors[0][0], eigenvectors[0][1], eigenvectors[0][2], 0.0,
            eigenvectors[1][0], eigenvectors[1][1], eigenvectors[1][2], 0.0,
            eigenvectors[2][0], eigenvectors[2][1], eigenvectors[2][2], 0.0, 0.0,
            0.0, 0.0, 1.0);
 
-    RrMat4d sInv;
+    RrMat4r sInv;
     sInv.SetIdentity();
     for (int i = 0; i < 3; i++) {
         if (eigenvalues[i] < eps) {
@@ -544,18 +545,18 @@ _RrFactorMatrix(const RrMat4d &self, RrMat4d *r, RrVec3d *s, RrMat4d *u,
     return !isSingular;
 }
 
-RrMat4d
-_RrRemoveScaleShear(const RrMat4d &self)
+RrMat4r
+_RrRemoveScaleShear(const RrMat4r &self)
 {
-    RrMat4d scaleOrientMat, factoredRotMat, perspMat;
-    RrVec3d scale, translation;
+    RrMat4r scaleOrientMat, factoredRotMat, perspMat;
+    RrVec3r scale, translation;
     if (!_RrFactorMatrix(self, &scaleOrientMat, &scale, &factoredRotMat,
                          &translation, &perspMat)) {
         return self;
     }
 
     factoredRotMat.Orthonormalize();
-    RrMat4d translate(1.0);
+    RrMat4r translate(1.0);
     translate.SetTranslateOnly(translation);
     return factoredRotMat * translate;
 }
@@ -597,7 +598,7 @@ _RrPainted(const RrProgram *program, int32_t slot, const std::vector<T> &none,
 struct _RrWeightFieldContext {
     const RigExecWireWeightField *field;
     const RrWeightScalarReadContext *reads;
-    const std::vector<RrMat4d> *placements;
+    const std::vector<RrMat4r> *placements;
     const std::vector<char> *placed;
     std::vector<std::vector<RrVec3f>> *pointGathers;
 };
@@ -632,8 +633,8 @@ _RrWeightFieldPoints(const RrProgram *program, int32_t slot)
 
 struct RrWeightMath {
     using Vec3f = RrVec3f;
-    using Vec3d = RrVec3d;
-    using Mat4 = RrMat4d;
+    using Vec3d = RrVec3r;
+    using Mat4 = RrMat4r;
     static Vec3d ToDouble(const Vec3f &p)
     {
         return {p[0], p[1], p[2]};
@@ -770,7 +771,7 @@ struct RrWeightInputs {
         const auto &v = _RrPainted(program, wire(i).indicesSlot, none, false);
         return std::make_pair(v.empty() ? nullptr : v.data(), v.size());
     }
-    const RrMat4d *fieldPlacement(size_t i) const
+    const RrMat4r *fieldPlacement(size_t i) const
     {
         const auto &store = program->store;
         const auto &placements =
@@ -842,7 +843,7 @@ RrLookUpPoseVersion(const RrProgram *program, const eval::OpLookup &lookup,
     const RrPointFrame &frame = frames[lookup.object];
     auto &value = *static_cast<rigExecRig::PointFrame *>(out);
     for (size_t i = 0; i < frame.points.size(); ++i)
-        value.points[i] = rigExecStd::Vec3d(
+        value.points[i] = rigExecStd::Vec3r(
             frame.points[i][0], frame.points[i][1], frame.points[i][2]);
     value.flags = frame.flags;
     return true;
@@ -855,7 +856,7 @@ RrStoreVolumePlacement(RrProgram *program, const eval::OpHostOutput &output,
     RrStore &store = program->store;
     const bool base =
         output.target == uint8_t(eval::OpOutputTarget::VolumePlacementBase);
-    std::vector<RrMat4d> &placements =
+    std::vector<RrMat4r> &placements =
         base ? store.volumePlacementBase : store.volumePlacement;
     std::vector<char> &placed =
         base ? store.volumePlacedBase : store.volumePlaced;
@@ -866,7 +867,7 @@ RrStoreVolumePlacement(RrProgram *program, const eval::OpHostOutput &output,
         }
         return false;
     }
-    placements[output.object] = *static_cast<const RrMat4d *>(value);
+    placements[output.object] = *static_cast<const RrMat4r *>(value);
     placed[output.object] = 1;
     return true;
 }
@@ -963,7 +964,7 @@ RrLookUpWeightField(const RrProgram *program, const eval::OpLookup &lookup,
         const auto samples = in.fieldFalloff(object);
         ok = lend(samples.first, samples.second);
     } else if (lookup.read == uint8_t(R::Placement)) {
-        const RrMat4d *placement = in.fieldPlacement(object);
+        const RrMat4r *placement = in.fieldPlacement(object);
         if (!placement)
             return fail(in.weightName(object) +
                         ": no resolved placement for this volume weight");

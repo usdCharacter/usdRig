@@ -4,6 +4,7 @@
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecEvalCore/propertyLookups.h"
 #include "rigExecMath/propertyMathKernel.h"
+#include "rigExecMath/realMath.h"
 
 #include <algorithm>
 #include <cstring>
@@ -83,7 +84,7 @@ _RrHold(float v)
 }
 
 RrPropertyValue
-_RrHold(double v)
+_RrHold(RigExecReal v)
 {
     RrPropertyValue value = _RrPropertyZero();
     value.tag = _RrTag::Double;
@@ -92,7 +93,7 @@ _RrHold(double v)
 }
 
 RrPropertyValue
-_RrHold(const RrMat4d &m)
+_RrHold(const RrMat4r &m)
 {
     RrPropertyValue value = _RrPropertyZero();
     value.tag = _RrTag::Matrix4d;
@@ -109,10 +110,10 @@ _RrHold(const RrVec3f &v)
     return value;
 }
 
-RrMat4d
+RrMat4r
 _RrMatrix(const RigExecWireMatrix4d &m)
 {
-    RrMat4d out;
+    RrMat4r out;
     for (size_t r = 0; r < 4; ++r) {
         for (size_t c = 0; c < 4; ++c) {
             out[r][c] = m[r * 4 + c];
@@ -164,7 +165,7 @@ _RrBaseFinite(float value)
     return eval::PropertyFinite(value);
 }
 bool
-_RrBaseFinite(double value)
+_RrBaseFinite(RigExecReal value)
 {
     return eval::PropertyFinite(value);
 }
@@ -175,11 +176,11 @@ _RrBaseFinite(const RrVec3f &value)
     return eval::PropertyFinite(elements, 3);
 }
 bool
-_RrBaseFinite(const RrMat4d &value)
+_RrBaseFinite(const RrMat4r &value)
 {
     for (size_t r = 0; r < 4; ++r) {
-        const double row[4] = {value[r][0], value[r][1], value[r][2],
-                               value[r][3]};
+        const RigExecReal row[4] = {value[r][0], value[r][1], value[r][2],
+                                    value[r][3]};
         if (!eval::PropertyFinite(row, 4))
             return false;
     }
@@ -202,9 +203,9 @@ _RrLookUpBase(const RrProgram &program, const RrPropertyScratch &scratch,
     T value;
     if constexpr (std::is_same_v<T, float>)
         value = RrWireValueFloat(base);
-    else if constexpr (std::is_same_v<T, double>)
+    else if constexpr (std::is_same_v<T, RigExecReal>)
         std::memcpy(&value, &base.bits, sizeof(value));
-    else if constexpr (std::is_same_v<T, RrMat4d>)
+    else if constexpr (std::is_same_v<T, RrMat4r>)
         value = _RrMatrix(base.matrix);
     else
         value = _RrVec3f(base);
@@ -500,10 +501,10 @@ RrLookUpProperty(const RrProgram *program, const eval::OpLookup &lookup,
             return _RrLookUpBase<float>(*program, *scratch, c, type, out,
                                         error);
         case RigExecWirePropertyValueType::Double:
-            return _RrLookUpBase<double>(*program, *scratch, c, type, out,
-                                         error);
+            return _RrLookUpBase<RigExecReal>(*program, *scratch, c, type, out,
+                                              error);
         case RigExecWirePropertyValueType::Matrix4d:
-            return _RrLookUpBase<RrMat4d>(*program, *scratch, c, type, out,
+            return _RrLookUpBase<RrMat4r>(*program, *scratch, c, type, out,
                                           error);
         case RigExecWirePropertyValueType::Vec3f:
             return _RrLookUpBase<RrVec3f>(*program, *scratch, c, type, out,
@@ -636,10 +637,10 @@ RrStorePropertyVersion(RrProgram *program, uint32_t version, const void *value,
         _RrStoreVersion<float>(store, version, value);
         break;
     case RigExecWirePropertyValueType::Double:
-        _RrStoreVersion<double>(store, version, value);
+        _RrStoreVersion<RigExecReal>(store, version, value);
         break;
     case RigExecWirePropertyValueType::Matrix4d:
-        _RrStoreVersion<RrMat4d>(store, version, value);
+        _RrStoreVersion<RrMat4r>(store, version, value);
         break;
     case RigExecWirePropertyValueType::Vec3f:
         _RrStoreVersion<RrVec3f>(store, version, value);
@@ -659,7 +660,7 @@ RrStorePropertyVersion(RrProgram *program, uint32_t version, const void *value,
         RrPropertyValue converted = stored;
         if (stored.tag == _RrTag::Float &&
             record.consumerType == RigExecWirePropertyValueType::Double)
-            converted = _RrHold(double(stored.f32));
+            converted = _RrHold(RigExecReal(stored.f32));
         else if (stored.tag == _RrTag::Double &&
                  record.consumerType == RigExecWirePropertyValueType::Float)
             converted = _RrHold(float(stored.f64));
