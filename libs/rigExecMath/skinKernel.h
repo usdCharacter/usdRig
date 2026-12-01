@@ -9,6 +9,7 @@
 
 #include "dualQuatKernel.h"
 #include "matrixKernel.h"
+#include "rigExecMath/real.h"
 #include "skinAcceptance.h"
 
 #include <cmath>
@@ -93,9 +94,9 @@ D
 RigExecLinearBlendSkinPointKernel(const D &point, const L &layout, size_t i)
 {
     D sum(0.0);
-    double total = 0.0;
+    RigExecReal total = 0.0;
     for (size_t k = 0; k < layout.elementSize; ++k) {
-        const double w = layout.Weight(i, k);
+        const RigExecReal w = layout.Weight(i, k);
         if (w == 0.0)
             continue;
         sum += layout.Transform(i, k).TransformAffine(point) * w;

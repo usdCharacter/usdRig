@@ -3,6 +3,7 @@
 #define RIGEXEC_MATH_SOLVERS_H
 
 #include "rigExecMath/dualQuatMath.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 #include "jointGroupKernel.h"
 #include "limbStretchKernel.h"
@@ -25,34 +26,34 @@ void RigExecApplyFkJointGroups(const std::vector<RrFkChainElement> &elements,
                                size_t base, const std::vector<int32_t> &parents,
                                const std::vector<RigExecJointGroup> &groups,
                                const std::vector<int32_t> &members,
-                               const std::vector<double> &selectors,
-                               const std::array<RrVec3d, 4> *startRest,
-                               const std::array<RrVec3d, 4> *startPose,
+                               const std::vector<RigExecReal> &selectors,
+                               const std::array<RrVec3r, 4> *startRest,
+                               const std::array<RrVec3r, 4> *startPose,
                                std::vector<int32_t> *slots,
                                std::vector<uint8_t> *active,
                                std::vector<RrPointFrame> *frames);
 
 void
-RigExecTwoBoneIkLengths(const std::array<std::array<RrVec3d, 4>, 3> &restPoints,
-                        const RrMat4d &space, double upperOffset,
-                        double lowerOffset, double *upperLength,
-                        double *lowerLength);
+RigExecTwoBoneIkLengths(const std::array<std::array<RrVec3r, 4>, 3> &restPoints,
+                        const RrMat4r &space, RigExecReal upperOffset,
+                        RigExecReal lowerOffset, RigExecReal *upperLength,
+                        RigExecReal *lowerLength);
 
-double RigExecTwoBoneIkSpaceFactor(
-    const std::array<std::array<RrVec3d, 4>, 3> &restPoints,
-    const RrMat4d &space);
+RigExecReal RigExecTwoBoneIkSpaceFactor(
+    const std::array<std::array<RrVec3r, 4>, 3> &restPoints,
+    const RrMat4r &space);
 
 void RigExecSetTwoBoneLimbParams(
-    const std::array<std::array<RrVec3d, 4>, 3> &restPoints,
-    const RrMat4d &space, double stretch, double pin, double upperScale,
-    double lowerScale, double softDistance, double twistDegrees,
-    RrTwoBoneIkParams *params);
+    const std::array<std::array<RrVec3r, 4>, 3> &restPoints,
+    const RrMat4r &space, RigExecReal stretch, RigExecReal pin,
+    RigExecReal upperScale, RigExecReal lowerScale, RigExecReal softDistance,
+    RigExecReal twistDegrees, RrTwoBoneIkParams *params);
 
 std::array<RrPointFrame, 3>
 RigExecSolveTwoBoneIk(const RrPointFrame &rootFrame,
                       const RrPointFrame &effectorFrame,
                       const RrPointFrame &poleFrame,
-                      const std::array<std::array<RrVec3d, 4>, 3> &restPoints,
+                      const std::array<std::array<RrVec3r, 4>, 3> &restPoints,
                       const RrTwoBoneIkParams &params);
 
 enum class RigExecRotationBlend {
@@ -66,22 +67,23 @@ enum class RigExecScaleBlend {
 
 RrPointFrame RigExecBlendFrames(
     const RrPointFrame &a, const RrPointFrame &b,
-    const std::array<RrVec3d, 4> &restPoints, double weight,
+    const std::array<RrVec3r, 4> &restPoints, RigExecReal weight,
     RigExecRotationBlend rotationBlend = RigExecRotationBlend::ShortestArc,
     RigExecScaleBlend scaleBlend = RigExecScaleBlend::Log,
-    const std::array<RrVec3d, 4> *outRestPoints = nullptr);
+    const std::array<RrVec3r, 4> *outRestPoints = nullptr);
 
 std::vector<RrPointFrame>
 RigExecDistributeTwist(const RrPointFrame &start, const RrPointFrame &end,
-                       const std::array<RrVec3d, 4> &startRest,
-                       const std::array<RrVec3d, 4> &endRest,
-                       const std::vector<double> &weights,
-                       double twistTurns = 0.0);
+                       const std::array<RrVec3r, 4> &startRest,
+                       const std::array<RrVec3r, 4> &endRest,
+                       const std::vector<RigExecReal> &weights,
+                       RigExecReal twistTurns = 0.0);
 
-RrVec3d RigExecApplyWeightedMatrix(const RrVec3d &point,
-                                   const RrMat4d &transform, double weight);
+RrVec3r RigExecApplyWeightedMatrix(const RrVec3r &point,
+                                   const RrMat4r &transform,
+                                   RigExecReal weight);
 
-RrVec3d RigExecApplyLinearBlendSkin(const RrVec3d &point,
+RrVec3r RigExecApplyLinearBlendSkin(const RrVec3r &point,
                                     const RrSkinLayout &layout, size_t i);
 
 void RigExecApplyLinearBlendSkin(const RrVec3f *in, RrVec3f *out,
@@ -98,10 +100,10 @@ bool RigExecApplyDualQuatSkin(const RrVec3f *in, RrVec3f *out,
                               const RrScaledDualQuat *palette,
                               size_t paletteSize);
 
-bool RigExecApplyDualQuatSkin(const RrVec3d &point,
+bool RigExecApplyDualQuatSkin(const RrVec3r &point,
                               const RrScaledDualQuat *palette,
                               size_t paletteSize, const RrSkinLayout &layout,
-                              size_t i, RrVec3d *out);
+                              size_t i, RrVec3r *out);
 
 RrPointFrame
 RigExecApplyPositionConstraint(const RrPointFrame &input,
@@ -124,12 +126,13 @@ RigExecApplyParentConstraint(const RrPointFrame &input,
                              const RrParentConstraintParams &params);
 
 RrPointFrame RigExecApplyAimConstraint(const RrPointFrame &input,
-                                       const RrVec3d &targetPoint,
+                                       const RrVec3r &targetPoint,
                                        const RrAimConstraintParams &params);
 
 RrPointFrame RigExecApplyAimConstraint(const RrPointFrame &input,
-                                       const RrVec3d &targetOrigin,
-                                       double weight, int aimLandmarkIndex);
+                                       const RrVec3r &targetOrigin,
+                                       RigExecReal weight,
+                                       int aimLandmarkIndex);
 
 } // namespace rigExec
 

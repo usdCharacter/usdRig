@@ -2,6 +2,7 @@
 #define RIGEXEC_MATH_SKIN_ACCEPTANCE_H
 
 #include "dualQuatKernel.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,7 +15,7 @@ template <class Layout>
 void
 RigExecGatherDualQuatInfluences(const Layout &layout, size_t point,
                                 std::vector<int> *indices,
-                                std::vector<double> *weights)
+                                std::vector<RigExecReal> *weights)
 {
     RigExecGatherDualQuatInfluencesKernel(layout, point, indices, weights);
 }
@@ -28,9 +29,9 @@ RigExecDualQuatWeightsSafe(const Layout &layout)
     if (!layout.elementSize || layout.elementSize > 4096)
         return false;
     for (size_t point = 0; point < layout.pointCount; ++point) {
-        double total = 0, pivot = 0;
+        RigExecReal total = 0, pivot = 0;
         for (size_t k = 0; k < layout.elementSize; ++k) {
-            const double weight = layout.Weight(point, k);
+            const RigExecReal weight = layout.Weight(point, k);
             if (!(weight >= 0) || !std::isfinite(weight))
                 return false;
             total += weight;
@@ -38,7 +39,7 @@ RigExecDualQuatWeightsSafe(const Layout &layout)
         }
         if (total == 0)
             continue;
-        const double absolute = total + std::abs(1.0 - total);
+        const RigExecReal absolute = total + std::abs(1.0 - total);
         if (absolute > 1e6 || !(pivot - std::max(0.0, total - 1.0) >
                                 1e-6 * std::max(1.0, absolute)))
             return false;
@@ -54,7 +55,7 @@ RigExecDualQuatPaletteSafe(const Palette *palette, size_t count)
 {
     for (size_t i = 0; i < count; ++i) {
         const auto &entry = palette[i];
-        const double norm = entry.rigid.real.GetLength();
+        const RigExecReal norm = entry.rigid.real.GetLength();
         if (!(norm >= 1.0 - 1e-12 && norm <= 1.0 + 1e-12))
             return false;
         const auto &dual = entry.rigid.dual;
@@ -77,7 +78,7 @@ bool
 RigExecDualQuatBlendsAccept(const Layout &layout, Blend blend)
 {
     std::vector<int> indices;
-    std::vector<double> weights;
+    std::vector<RigExecReal> weights;
     indices.reserve(layout.elementSize + 1);
     weights.reserve(layout.elementSize + 1);
     for (size_t point = 0; point < layout.pointCount; ++point) {

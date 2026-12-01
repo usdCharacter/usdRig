@@ -10,6 +10,7 @@
 /// GfVec3d and GfMatrix4d, or the runtime's RrVec3f, RrVec3d and RrMat4d).
 
 #include "rigExecMath/rangeRunner.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <atomic>
@@ -73,7 +74,7 @@ template <class D, class V>
 D
 Widen(const V &v)
 {
-    return D(double(v[0]), double(v[1]), double(v[2]));
+    return D(RigExecReal(v[0]), RigExecReal(v[1]), RigExecReal(v[2]));
 }
 
 template <class V, class D>

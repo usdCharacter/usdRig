@@ -1,5 +1,6 @@
 #include "rigExecMath/rbf.h"
 #include "rigExecMath/rbfMethodKernel.h"
+#include "rigExecMath/realMath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,47 +10,47 @@ namespace rigExec {
 
 namespace {
 
-constexpr double kPi = 3.141592653589793238462643383279502884;
+constexpr RigExecReal kPi = 3.141592653589793238462643383279502884;
 
-const double kInfinite = std::numeric_limits<double>::infinity();
+const RigExecReal kInfinite = std::numeric_limits<RigExecReal>::infinity();
 
-constexpr double kDefaultFalloff = 0.3;
+constexpr RigExecReal kDefaultFalloff = 0.3;
 
-constexpr double kMinimumShare = 0.05;
+constexpr RigExecReal kMinimumShare = 0.05;
 
-constexpr double kSameRotation = 1.0e-6;
+constexpr RigExecReal kSameRotation = 1.0e-6;
 
-constexpr double kSameTranslation = 1.0e-9;
+constexpr RigExecReal kSameTranslation = 1.0e-9;
 
-RrQuatd
-MakeQuat(double w, double x, double y, double z)
+RrQuatr
+MakeQuat(RigExecReal w, RigExecReal x, RigExecReal y, RigExecReal z)
 {
-    return RrQuatd(w, RrVec3d(x, y, z));
+    return RrQuatr(w, RrVec3r(x, y, z));
 }
 
-double
-QuatDot(const RrQuatd &a, const RrQuatd &b)
+RigExecReal
+QuatDot(const RrQuatr &a, const RrQuatr &b)
 {
-    const RrVec3d &ai = a.GetImaginary();
-    const RrVec3d &bi = b.GetImaginary();
+    const RrVec3r &ai = a.GetImaginary();
+    const RrVec3r &bi = b.GetImaginary();
     return a.GetReal() * b.GetReal() + ai[0] * bi[0] + ai[1] * bi[1] +
            ai[2] * bi[2];
 }
 
 } // namespace
 
-double
-RigExecRbfGaussian(double distance, double radius)
+RigExecReal
+RigExecRbfGaussian(RigExecReal distance, RigExecReal radius)
 {
     if (radius <= 0.0) {
         return distance <= 0.0 ? 1.0 : 0.0;
     }
-    const double ratio = distance / radius;
+    const RigExecReal ratio = distance / radius;
     return std::exp(-(ratio * ratio));
 }
 
-double
-RigExecRbfLinear(double distance, double radius)
+RigExecReal
+RigExecRbfLinear(RigExecReal distance, RigExecReal radius)
 {
     if (radius <= 0.0) {
         return distance <= 0.0 ? 1.0 : 0.0;
@@ -57,8 +58,9 @@ RigExecRbfLinear(double distance, double radius)
     return std::max(0.0, 1.0 - distance / radius);
 }
 
-double
-RigExecRbfEvalKernel(RigExecRbfKernel kernel, double distance, double radius)
+RigExecReal
+RigExecRbfEvalKernel(RigExecRbfKernel kernel, RigExecReal distance,
+                     RigExecReal radius)
 {
     switch (kernel) {
     case RigExecRbfKernel::Linear:
@@ -78,9 +80,9 @@ RigExecRbfEvalKernel(RigExecRbfKernel kernel, double distance, double radius)
     }
 }
 
-double
-RigExecRbfCombine(double angle, double width, double gap,
-                  double translationWidth, bool enableRotation,
+RigExecReal
+RigExecRbfCombine(RigExecReal angle, RigExecReal width, RigExecReal gap,
+                  RigExecReal translationWidth, bool enableRotation,
                   bool enableTranslation)
 {
     if (!enableTranslation) {
@@ -93,14 +95,14 @@ RigExecRbfCombine(double angle, double width, double gap,
         return angle / width;
     }
 
-    double total = 0.0;
+    RigExecReal total = 0.0;
     if (enableRotation) {
         if (width <= 0.0) {
             if (angle > 0.0) {
                 return kInfinite;
             }
         } else {
-            const double share = angle / width;
+            const RigExecReal share = angle / width;
             total += share * share;
         }
     }
@@ -109,58 +111,59 @@ RigExecRbfCombine(double angle, double width, double gap,
             return kInfinite;
         }
     } else {
-        const double share = gap / translationWidth;
+        const RigExecReal share = gap / translationWidth;
         total += share * share;
     }
     return std::sqrt(total);
 }
 
-RrQuatd
-RigExecRbfQuaternionFromEuler(const RrVec3d &euler)
+RrQuatr
+RigExecRbfQuaternionFromEuler(const RrVec3r &euler)
 {
-    const double hx = euler[0] * 0.5;
-    const double hy = euler[1] * 0.5;
-    const double hz = euler[2] * 0.5;
-    const double cx = std::cos(hx), cy = std::cos(hy), cz = std::cos(hz);
-    const double sx = std::sin(hx), sy = std::sin(hy), sz = std::sin(hz);
+    const RigExecReal hx = euler[0] * 0.5;
+    const RigExecReal hy = euler[1] * 0.5;
+    const RigExecReal hz = euler[2] * 0.5;
+    const RigExecReal cx = std::cos(hx), cy = std::cos(hy), cz = std::cos(hz);
+    const RigExecReal sx = std::sin(hx), sy = std::sin(hy), sz = std::sin(hz);
     return MakeQuat(cx * cy * cz + sx * sy * sz, sx * cy * cz - cx * sy * sz,
                     cx * sy * cz + sx * cy * sz, cx * cy * sz - sx * sy * cz);
 }
 
-RrVec3d
-RigExecRbfEulerFromQuaternion(const RrQuatd &quaternion)
+RrVec3r
+RigExecRbfEulerFromQuaternion(const RrQuatr &quaternion)
 {
-    const double w = quaternion.GetReal();
-    const RrVec3d &v = quaternion.GetImaginary();
-    const double x = v[0], y = v[1], z = v[2];
+    const RigExecReal w = quaternion.GetReal();
+    const RrVec3r &v = quaternion.GetImaginary();
+    const RigExecReal x = v[0], y = v[1], z = v[2];
 
-    const double sinr = 2.0 * (w * x + y * z);
-    const double cosr = 1.0 - 2.0 * (x * x + y * y);
-    const double sinp = 2.0 * (w * y - z * x);
-    const double pitch = std::abs(sinp) >= 1.0 ? std::copysign(kPi / 2.0, sinp)
-                                               : std::asin(sinp);
-    const double siny = 2.0 * (w * z + x * y);
-    const double cosy = 1.0 - 2.0 * (y * y + z * z);
-    return RrVec3d(std::atan2(sinr, cosr), pitch, std::atan2(siny, cosy));
+    const RigExecReal sinr = 2.0 * (w * x + y * z);
+    const RigExecReal cosr = 1.0 - 2.0 * (x * x + y * y);
+    const RigExecReal sinp = 2.0 * (w * y - z * x);
+    const RigExecReal pitch = std::abs(sinp) >= 1.0
+                                  ? std::copysign(kPi / 2.0, sinp)
+                                  : std::asin(sinp);
+    const RigExecReal siny = 2.0 * (w * z + x * y);
+    const RigExecReal cosy = 1.0 - 2.0 * (y * y + z * z);
+    return RrVec3r(std::atan2(sinr, cosr), pitch, std::atan2(siny, cosy));
 }
 
-double
-RigExecRbfAngleBetween(const RrQuatd &first, const RrQuatd &second)
+RigExecReal
+RigExecRbfAngleBetween(const RrQuatr &first, const RrQuatr &second)
 {
-    const double dot = QuatDot(first, second);
+    const RigExecReal dot = QuatDot(first, second);
     return 2.0 * std::acos(std::min(1.0, std::abs(dot)));
 }
 
 void
-RigExecRbfSwingTwist(const RrQuatd &quaternion, const RrVec3d &axis,
-                     RrQuatd *swing, RrQuatd *twist)
+RigExecRbfSwingTwist(const RrQuatr &quaternion, const RrVec3r &axis,
+                     RrQuatr *swing, RrQuatr *twist)
 {
-    const double w = quaternion.GetReal();
-    const RrVec3d &v = quaternion.GetImaginary();
-    const double x = v[0], y = v[1], z = v[2];
+    const RigExecReal w = quaternion.GetReal();
+    const RrVec3r &v = quaternion.GetImaginary();
+    const RigExecReal x = v[0], y = v[1], z = v[2];
 
-    double ax = axis[0], ay = axis[1], az = axis[2];
-    double length = std::sqrt(ax * ax + ay * ay + az * az);
+    RigExecReal ax = axis[0], ay = axis[1], az = axis[2];
+    RigExecReal length = std::sqrt(ax * ax + ay * ay + az * az);
     if (length == 0.0) {
         length = 1.0;
     }
@@ -168,10 +171,10 @@ RigExecRbfSwingTwist(const RrQuatd &quaternion, const RrVec3d &axis,
     ay /= length;
     az /= length;
 
-    const double dot = x * ax + y * ay + z * az;
-    double tw[4] = {w, ax * dot, ay * dot, az * dot};
-    const double size = std::sqrt(tw[0] * tw[0] + tw[1] * tw[1] +
-                                  tw[2] * tw[2] + tw[3] * tw[3]);
+    const RigExecReal dot = x * ax + y * ay + z * az;
+    RigExecReal tw[4] = {w, ax * dot, ay * dot, az * dot};
+    const RigExecReal size = std::sqrt(tw[0] * tw[0] + tw[1] * tw[1] +
+                                       tw[2] * tw[2] + tw[3] * tw[3]);
     if (size < 1.0e-9) {
         tw[0] = 1.0;
         tw[1] = tw[2] = tw[3] = 0.0;
@@ -182,8 +185,8 @@ RigExecRbfSwingTwist(const RrQuatd &quaternion, const RrVec3d &axis,
         tw[3] /= size;
     }
 
-    const double tw_w = tw[0], tw_x = -tw[1], tw_y = -tw[2], tw_z = -tw[3];
-    const RrQuatd sw = MakeQuat(w * tw_w - x * tw_x - y * tw_y - z * tw_z,
+    const RigExecReal tw_w = tw[0], tw_x = -tw[1], tw_y = -tw[2], tw_z = -tw[3];
+    const RrQuatr sw = MakeQuat(w * tw_w - x * tw_x - y * tw_y - z * tw_z,
                                 w * tw_x + x * tw_w + y * tw_z - z * tw_y,
                                 w * tw_y - x * tw_z + y * tw_w + z * tw_x,
                                 w * tw_z + x * tw_y - y * tw_x + z * tw_w);
@@ -196,37 +199,38 @@ RigExecRbfSwingTwist(const RrQuatd &quaternion, const RrVec3d &axis,
     }
 }
 
-RrVec3d
-RigExecRbfSlerpEuler(const RrVec3d &first, const RrVec3d &second, double amount)
+RrVec3r
+RigExecRbfSlerpEuler(const RrVec3r &first, const RrVec3r &second,
+                     RigExecReal amount)
 {
-    const RrQuatd start = RigExecRbfQuaternionFromEuler(first);
-    RrQuatd end = RigExecRbfQuaternionFromEuler(second);
-    double dot = QuatDot(start, end);
+    const RrQuatr start = RigExecRbfQuaternionFromEuler(first);
+    RrQuatr end = RigExecRbfQuaternionFromEuler(second);
+    RigExecReal dot = QuatDot(start, end);
     if (dot < 0.0) {
         end = MakeQuat(-end.GetReal(), -end.GetImaginary()[0],
                        -end.GetImaginary()[1], -end.GetImaginary()[2]);
         dot = -dot;
     }
     dot = std::min(1.0, std::max(-1.0, dot));
-    const double theta = std::acos(dot);
+    const RigExecReal theta = std::acos(dot);
 
-    double b[4];
+    RigExecReal b[4];
     if (theta < 1.0e-6) {
         b[0] = start.GetReal();
         b[1] = start.GetImaginary()[0];
         b[2] = start.GetImaginary()[1];
         b[3] = start.GetImaginary()[2];
     } else {
-        const double sine = std::sin(theta);
-        const double firstShare = std::sin((1.0 - amount) * theta) / sine;
-        const double secondShare = std::sin(amount * theta) / sine;
+        const RigExecReal sine = std::sin(theta);
+        const RigExecReal firstShare = std::sin((1.0 - amount) * theta) / sine;
+        const RigExecReal secondShare = std::sin(amount * theta) / sine;
         b[0] = start.GetReal() * firstShare + end.GetReal() * secondShare;
         for (int i = 0; i < 3; ++i) {
             b[i + 1] = start.GetImaginary()[i] * firstShare +
                        end.GetImaginary()[i] * secondShare;
         }
     }
-    double size =
+    RigExecReal size =
         std::sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2] + b[3] * b[3]);
     if (size == 0.0) {
         size = 1.0;
@@ -236,11 +240,11 @@ RigExecRbfSlerpEuler(const RrVec3d &first, const RrVec3d &second, double amount)
 }
 
 bool
-RigExecRbfInvert(const std::vector<std::vector<double>> &matrix,
-                 std::vector<std::vector<double>> *inverse)
+RigExecRbfInvert(const std::vector<std::vector<RigExecReal>> &matrix,
+                 std::vector<std::vector<RigExecReal>> *inverse)
 {
     const size_t size = matrix.size();
-    std::vector<std::vector<double>> work(size);
+    std::vector<std::vector<RigExecScratch>> work(size);
     for (size_t i = 0; i < size; ++i) {
         work[i].resize(size * 2, 0.0);
         for (size_t j = 0; j < size; ++j) {
@@ -251,9 +255,9 @@ RigExecRbfInvert(const std::vector<std::vector<double>> &matrix,
 
     for (size_t column = 0; column < size; ++column) {
         size_t pivot = column;
-        double best = std::abs(work[column][column]);
+        RigExecScratch best = std::abs(work[column][column]);
         for (size_t row = column + 1; row < size; ++row) {
-            const double value = std::abs(work[row][column]);
+            const RigExecScratch value = std::abs(work[row][column]);
             if (value > best) {
                 best = value;
                 pivot = row;
@@ -264,7 +268,7 @@ RigExecRbfInvert(const std::vector<std::vector<double>> &matrix,
         }
         std::swap(work[column], work[pivot]);
 
-        const double divisor = work[column][column];
+        const RigExecScratch divisor = work[column][column];
         for (size_t j = 0; j < size * 2; ++j) {
             work[column][j] /= divisor;
         }
@@ -273,7 +277,7 @@ RigExecRbfInvert(const std::vector<std::vector<double>> &matrix,
             if (row == column) {
                 continue;
             }
-            const double factor = work[row][column];
+            const RigExecScratch factor = work[row][column];
             if (factor == 0.0) {
                 continue;
             }
@@ -283,7 +287,7 @@ RigExecRbfInvert(const std::vector<std::vector<double>> &matrix,
         }
     }
 
-    inverse->assign(size, std::vector<double>(size, 0.0));
+    inverse->assign(size, std::vector<RigExecReal>(size, 0.0));
     for (size_t i = 0; i < size; ++i) {
         for (size_t j = 0; j < size; ++j) {
             (*inverse)[i][j] = work[i][size + j];
@@ -302,8 +306,8 @@ RigExecRbfSolver::RigExecRbfSolver(const RigExecRbfSolverDesc &desc)
 
     _parts.resize(_poses.size());
     for (size_t i = 0; i < _poses.size(); ++i) {
-        const RrQuatd whole = RigExecRbfQuaternionFromEuler(_poses[i]);
-        RrQuatd swing, twist;
+        const RrQuatr whole = RigExecRbfQuaternionFromEuler(_poses[i]);
+        RrQuatr swing, twist;
         RigExecRbfSwingTwist(whole, _twistAxis, &swing, &twist);
         _parts[i] = {whole, swing, twist};
     }
@@ -320,13 +324,13 @@ RigExecRbfSolver::RigExecRbfSolver(const RigExecRbfSolverDesc &desc)
     }
 }
 
-double
-RigExecRbfSolver::_Kernel(double ratio) const
+RigExecReal
+RigExecRbfSolver::_Kernel(RigExecReal ratio) const
 {
     return RigExecRbfEvalKernel(_kernel, ratio, 1.0);
 }
 
-double
+RigExecReal
 RigExecRbfSolver::_Width(size_t index) const
 {
     if (!_radii.empty() && index < _radii.size()) {
@@ -335,7 +339,7 @@ RigExecRbfSolver::_Width(size_t index) const
     return _radius;
 }
 
-double
+RigExecReal
 RigExecRbfSolver::_TranslationWidth(size_t index) const
 {
     if (!_translationRadii.empty() && index < _translationRadii.size()) {
@@ -344,14 +348,14 @@ RigExecRbfSolver::_TranslationWidth(size_t index) const
     return _translationRadius;
 }
 
-const RrVec3d *
+const RrVec3r *
 RigExecRbfSolver::_Translation(size_t index) const
 {
     return index < _translations.size() ? &_translations[index] : nullptr;
 }
 
-double
-RigExecRbfSolver::Distance(const RrQuatd &quaternion, size_t index) const
+RigExecReal
+RigExecRbfSolver::Distance(const RrQuatr &quaternion, size_t index) const
 {
     const RigExecRbfPoseType kind = index < _poseTypes.size()
                                         ? _poseTypes[index]
@@ -361,58 +365,59 @@ RigExecRbfSolver::Distance(const RrQuatd &quaternion, size_t index) const
         return RigExecRbfAngleBetween(quaternion, _parts[index][0]);
     }
     const size_t part = kind == RigExecRbfPoseType::Swing ? 1 : 2;
-    RrQuatd swing, twist;
+    RrQuatr swing, twist;
     RigExecRbfSwingTwist(quaternion, _twistAxis, &swing, &twist);
     return RigExecRbfAngleBetween(part == 1 ? swing : twist,
                                   _parts[index][part]);
 }
 
-double
-RigExecRbfSolver::TranslationDistance(const RrVec3d *translation,
+RigExecReal
+RigExecRbfSolver::TranslationDistance(const RrVec3r *translation,
                                       size_t index) const
 {
     if (index >= _translations.size()) {
         return 0.0;
     }
-    const RrVec3d rest(0.0);
-    const RrVec3d &here = translation ? *translation : rest;
-    const RrVec3d &there = _translations[index];
-    double total = 0.0;
+    const RrVec3r rest(0.0);
+    const RrVec3r &here = translation ? *translation : rest;
+    const RrVec3r &there = _translations[index];
+    RigExecReal total = 0.0;
     for (int i = 0; i < 3; ++i) {
-        const double delta = here[i] - there[i];
+        const RigExecReal delta = here[i] - there[i];
         total += delta * delta;
     }
     return std::sqrt(total);
 }
 
-double
-RigExecRbfSolver::Ratio(const RrQuatd &quaternion, size_t index,
-                        const RrVec3d *translation) const
+RigExecReal
+RigExecRbfSolver::Ratio(const RrQuatr &quaternion, size_t index,
+                        const RrVec3r *translation) const
 {
-    const double angle = _enableRotation ? Distance(quaternion, index) : 0.0;
-    const double gap =
+    const RigExecReal angle =
+        _enableRotation ? Distance(quaternion, index) : 0.0;
+    const RigExecReal gap =
         _enableTranslation ? TranslationDistance(translation, index) : 0.0;
     return RigExecRbfCombine(angle, _Width(index), gap,
                              _TranslationWidth(index), _enableRotation,
                              _enableTranslation);
 }
 
-double
+RigExecReal
 RigExecRbfSolver::_MeasureRadius() const
 {
     if (_poses.size() < 2) {
         return kPi / 2.0;
     }
-    std::vector<double> nearest;
+    std::vector<RigExecReal> nearest;
     for (size_t index = 0; index < _poses.size(); ++index) {
-        const RrQuatd &here = _parts[index][0];
-        double best = 0.0;
+        const RrQuatr &here = _parts[index][0];
+        RigExecReal best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _poses.size(); ++other) {
             if (other == index) {
                 continue;
             }
-            const double value = Distance(here, other);
+            const RigExecReal value = Distance(here, other);
             if (value <= kSameRotation) {
                 continue;
             }
@@ -425,32 +430,32 @@ RigExecRbfSolver::_MeasureRadius() const
             nearest.push_back(best);
         }
     }
-    double total = 0.0;
-    for (double value : nearest) {
+    RigExecReal total = 0.0;
+    for (RigExecReal value : nearest) {
         total += value;
     }
     if (nearest.empty() || total <= 0.0) {
         return kPi / 2.0;
     }
-    return total / static_cast<double>(nearest.size());
+    return total / static_cast<RigExecReal>(nearest.size());
 }
 
-double
+RigExecReal
 RigExecRbfSolver::_MeasureTranslationRadius() const
 {
     if (_translations.size() < 2) {
         return 0.0;
     }
-    std::vector<double> nearest;
+    std::vector<RigExecReal> nearest;
     for (size_t index = 0; index < _translations.size(); ++index) {
-        const RrVec3d &here = _translations[index];
-        double best = 0.0;
+        const RrVec3r &here = _translations[index];
+        RigExecReal best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _translations.size(); ++other) {
             if (other == index) {
                 continue;
             }
-            const double value = TranslationDistance(&here, other);
+            const RigExecReal value = TranslationDistance(&here, other);
             if (value <= kSameTranslation) {
                 continue;
             }
@@ -463,29 +468,29 @@ RigExecRbfSolver::_MeasureTranslationRadius() const
             nearest.push_back(best);
         }
     }
-    double total = 0.0;
-    for (double value : nearest) {
+    RigExecReal total = 0.0;
+    for (RigExecReal value : nearest) {
         total += value;
     }
     if (nearest.empty() || total <= 0.0) {
         return 0.0;
     }
-    return total / static_cast<double>(nearest.size());
+    return total / static_cast<RigExecReal>(nearest.size());
 }
 
-std::vector<double>
-RigExecRbfSolver::_MeasureRadii(const std::vector<double> &falloffs) const
+std::vector<RigExecReal>
+RigExecRbfSolver::_MeasureRadii(const std::vector<RigExecReal> &falloffs) const
 {
-    std::vector<double> out;
+    std::vector<RigExecReal> out;
     out.reserve(_poses.size());
     for (size_t index = 0; index < _poses.size(); ++index) {
-        double best = 0.0;
+        RigExecReal best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _poses.size(); ++other) {
             if (other == index) {
                 continue;
             }
-            const double value = Distance(_parts[other][0], index);
+            const RigExecReal value = Distance(_parts[other][0], index);
             if (value <= kSameRotation) {
                 continue;
             }
@@ -494,11 +499,11 @@ RigExecRbfSolver::_MeasureRadii(const std::vector<double> &falloffs) const
                 found = true;
             }
         }
-        double nearest = found ? best : _radius;
+        RigExecReal nearest = found ? best : _radius;
         if (nearest <= 0.0) {
             nearest = _radius;
         }
-        const double share =
+        const RigExecReal share =
             index < falloffs.size() ? falloffs[index] : kDefaultFalloff;
         out.push_back(nearest *
                       std::max(share / kDefaultFalloff, kMinimumShare));
@@ -506,21 +511,21 @@ RigExecRbfSolver::_MeasureRadii(const std::vector<double> &falloffs) const
     return out;
 }
 
-std::vector<double>
+std::vector<RigExecReal>
 RigExecRbfSolver::_MeasureTranslationRadii(
-    const std::vector<double> &falloffs) const
+    const std::vector<RigExecReal> &falloffs) const
 {
-    std::vector<double> out;
+    std::vector<RigExecReal> out;
     out.reserve(_translations.size());
     for (size_t index = 0; index < _translations.size(); ++index) {
-        const RrVec3d &here = _translations[index];
-        double best = 0.0;
+        const RrVec3r &here = _translations[index];
+        RigExecReal best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _translations.size(); ++other) {
             if (other == index) {
                 continue;
             }
-            const double value = TranslationDistance(&here, other);
+            const RigExecReal value = TranslationDistance(&here, other);
             if (value <= kSameTranslation) {
                 continue;
             }
@@ -529,11 +534,11 @@ RigExecRbfSolver::_MeasureTranslationRadii(
                 found = true;
             }
         }
-        double nearest = found ? best : _translationRadius;
+        RigExecReal nearest = found ? best : _translationRadius;
         if (nearest <= 0.0) {
             nearest = _translationRadius;
         }
-        const double share =
+        const RigExecReal share =
             index < falloffs.size() ? falloffs[index] : kDefaultFalloff;
         out.push_back(nearest *
                       std::max(share / kDefaultFalloff, kMinimumShare));
@@ -541,20 +546,20 @@ RigExecRbfSolver::_MeasureTranslationRadii(
     return out;
 }
 
-std::vector<double>
+std::vector<RigExecReal>
 RigExecRbfSolver::Spacing() const
 {
-    std::vector<double> out;
+    std::vector<RigExecReal> out;
     out.reserve(_poses.size());
     for (size_t index = 0; index < _poses.size(); ++index) {
-        const RrQuatd &here = _parts[index][0];
-        double best = 0.0;
+        const RrQuatr &here = _parts[index][0];
+        RigExecReal best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _poses.size(); ++other) {
             if (other == index) {
                 continue;
             }
-            const double value = Distance(here, other);
+            const RigExecReal value = Distance(here, other);
             if (value <= kSameRotation) {
                 continue;
             }
@@ -568,20 +573,20 @@ RigExecRbfSolver::Spacing() const
     return out;
 }
 
-std::vector<double>
+std::vector<RigExecReal>
 RigExecRbfSolver::TranslationSpacing() const
 {
-    std::vector<double> out;
+    std::vector<RigExecReal> out;
     out.reserve(_translations.size());
     for (size_t index = 0; index < _translations.size(); ++index) {
-        const RrVec3d *here = _Translation(index);
-        double best = 0.0;
+        const RrVec3r *here = _Translation(index);
+        RigExecReal best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _translations.size(); ++other) {
             if (other == index) {
                 continue;
             }
-            const double value = TranslationDistance(here, other);
+            const RigExecReal value = TranslationDistance(here, other);
             if (value <= kSameTranslation) {
                 continue;
             }
@@ -599,8 +604,8 @@ bool
 RigExecRbfSolver::Degenerate() const
 {
     for (size_t index = 0; index < _poses.size(); ++index) {
-        const RrQuatd &here = _parts[index][0];
-        const RrVec3d *moved = _Translation(index);
+        const RrQuatr &here = _parts[index][0];
+        const RrVec3r *moved = _Translation(index);
         for (size_t other = 0; other < _poses.size(); ++other) {
             if (other == index) {
                 continue;
@@ -617,17 +622,17 @@ RigExecRbfSolver::Degenerate() const
     return _poses.size() > 1;
 }
 
-std::vector<std::vector<double>>
+std::vector<std::vector<RigExecReal>>
 RigExecRbfSolver::Matrix() const
 {
     const size_t size = _poses.size();
-    std::vector<std::vector<double>> built(size);
+    std::vector<std::vector<RigExecReal>> built(size);
     for (size_t row = 0; row < size; ++row) {
-        const RrQuatd &here = _parts[row][0];
-        const RrVec3d *moved = _Translation(row);
+        const RrQuatr &here = _parts[row][0];
+        const RrVec3r *moved = _Translation(row);
         built[row].resize(size);
         for (size_t column = 0; column < size; ++column) {
-            double value = _Kernel(Ratio(here, column, moved));
+            RigExecReal value = _Kernel(Ratio(here, column, moved));
             if (row == column) {
                 value += _regularization;
             }
@@ -640,10 +645,10 @@ RigExecRbfSolver::Matrix() const
 bool
 RigExecRbfSolver::Solve()
 {
-    const std::vector<std::vector<double>> rows = Matrix();
+    const std::vector<std::vector<RigExecReal>> rows = Matrix();
     const size_t size = rows.size();
-    std::vector<std::vector<double>> built(size,
-                                           std::vector<double>(size, 0.0));
+    std::vector<std::vector<RigExecReal>> built(
+        size, std::vector<RigExecReal>(size, 0.0));
     for (size_t row = 0; row < size; ++row) {
         for (size_t column = 0; column < size; ++column) {
             built[row][column] = rows[column][row];
@@ -670,10 +675,10 @@ RigExecRbfSolver::Solve()
 }
 
 void
-RigExecRbfSolver::Kernels(const RrVec3d &euler, const RrVec3d *translation,
-                          std::vector<double> *out) const
+RigExecRbfSolver::Kernels(const RrVec3r &euler, const RrVec3r *translation,
+                          std::vector<RigExecReal> *out) const
 {
-    const RrQuatd here = RigExecRbfQuaternionFromEuler(euler);
+    const RrQuatr here = RigExecRbfQuaternionFromEuler(euler);
     out->resize(_poses.size());
     for (size_t index = 0; index < _poses.size(); ++index) {
         (*out)[index] = _Kernel(Ratio(here, index, translation));
@@ -681,37 +686,37 @@ RigExecRbfSolver::Kernels(const RrVec3d &euler, const RrVec3d *translation,
 }
 
 void
-RigExecRbfSolver::Normalize(std::vector<double> *weights) const
+RigExecRbfSolver::Normalize(std::vector<RigExecReal> *weights) const
 {
     if (!_normalize) {
         return;
     }
-    double total = 0.0;
-    for (double value : *weights) {
+    RigExecReal total = 0.0;
+    for (RigExecReal value : *weights) {
         total += value;
     }
     if (std::abs(total) < RigExecRbfNormalizeFloor) {
         return;
     }
-    for (double &value : *weights) {
+    for (RigExecReal &value : *weights) {
         value /= total;
     }
 }
 
 void
-RigExecRbfSolver::Evaluate(const RrVec3d &euler, const RrVec3d *translation,
-                           std::vector<double> *out,
+RigExecRbfSolver::Evaluate(const RrVec3r &euler, const RrVec3r *translation,
+                           std::vector<RigExecReal> *out,
                            bool allowNegativeWeights) const
 {
     out->clear();
     if (_weights.empty()) {
         return;
     }
-    std::vector<double> found;
+    std::vector<RigExecReal> found;
     Kernels(euler, translation, &found);
     out->resize(_weights.size());
     for (size_t row = 0; row < _weights.size(); ++row) {
-        double total = 0.0;
+        RigExecReal total = 0.0;
         for (size_t index = 0; index < found.size(); ++index) {
             total += _weights[row][index] * found[index];
         }
@@ -719,32 +724,32 @@ RigExecRbfSolver::Evaluate(const RrVec3d &euler, const RrVec3d *translation,
     }
     Normalize(out);
     if (!allowNegativeWeights) {
-        for (double &value : *out) {
+        for (RigExecReal &value : *out) {
             value = std::max(0.0, value);
         }
     }
 }
 
 void
-RigExecRbfSolver::Walk(size_t first, size_t second, double amount,
-                       RrVec3d *euler, RrVec3d *translation) const
+RigExecRbfSolver::Walk(size_t first, size_t second, RigExecReal amount,
+                       RrVec3r *euler, RrVec3r *translation) const
 {
     *euler = RigExecRbfSlerpEuler(_poses[first], _poses[second], amount);
     if (_translations.empty()) {
-        *translation = RrVec3d(0.0);
+        *translation = RrVec3r(0.0);
         return;
     }
-    const RrVec3d rest(0.0);
-    const RrVec3d *a = _Translation(first);
-    const RrVec3d *b = _Translation(second);
-    const RrVec3d &here = a ? *a : rest;
-    const RrVec3d &there = b ? *b : rest;
+    const RrVec3r rest(0.0);
+    const RrVec3r *a = _Translation(first);
+    const RrVec3r *b = _Translation(second);
+    const RrVec3r &here = a ? *a : rest;
+    const RrVec3r &there = b ? *b : rest;
     for (int i = 0; i < 3; ++i) {
         (*translation)[i] = here[i] + (there[i] - here[i]) * amount;
     }
 }
 
-double
+RigExecReal
 RigExecRbfSolver::Coverage(int steps) const
 {
     const size_t size = _poses.size();
@@ -752,9 +757,9 @@ RigExecRbfSolver::Coverage(int steps) const
         return 1.0;
     }
     bool found = false;
-    double worst = 0.0;
-    std::vector<double> kernels;
-    RrVec3d euler, translation;
+    RigExecReal worst = 0.0;
+    std::vector<RigExecReal> kernels;
+    RrVec3r euler, translation;
     const bool hasTranslations = !_translations.empty();
     for (size_t first = 0; first < size; ++first) {
         for (size_t second = 0; second < size; ++second) {
@@ -763,12 +768,13 @@ RigExecRbfSolver::Coverage(int steps) const
             }
             for (int step = 0; step <= steps; ++step) {
                 Walk(first, second,
-                     static_cast<double>(step) / static_cast<double>(steps),
+                     static_cast<RigExecReal>(step) /
+                         static_cast<RigExecReal>(steps),
                      &euler, &translation);
                 Kernels(euler, hasTranslations ? &translation : nullptr,
                         &kernels);
-                double total = 0.0;
-                for (double value : kernels) {
+                RigExecReal total = 0.0;
+                for (RigExecReal value : kernels) {
                     total += value;
                 }
                 if (!found || total < worst) {
@@ -781,16 +787,16 @@ RigExecRbfSolver::Coverage(int steps) const
     return found ? worst : 1.0;
 }
 
-double
+RigExecReal
 RigExecRbfSolver::Overshoot(int steps) const
 {
     const size_t size = _poses.size();
     if (size < 2 || _weights.empty()) {
         return 0.0;
     }
-    double worst = 0.0;
-    std::vector<double> values;
-    RrVec3d euler, translation;
+    RigExecReal worst = 0.0;
+    std::vector<RigExecReal> values;
+    RrVec3r euler, translation;
     const bool hasTranslations = !_translations.empty();
     for (size_t first = 0; first < size; ++first) {
         for (size_t second = 0; second < size; ++second) {
@@ -799,16 +805,17 @@ RigExecRbfSolver::Overshoot(int steps) const
             }
             for (int step = 0; step <= steps; ++step) {
                 Walk(first, second,
-                     static_cast<double>(step) / static_cast<double>(steps),
+                     static_cast<RigExecReal>(step) /
+                         static_cast<RigExecReal>(steps),
                      &euler, &translation);
                 Evaluate(euler, hasTranslations ? &translation : nullptr,
                          &values);
                 if (values.empty()) {
                     continue;
                 }
-                double high = values[0];
-                double low = values[0];
-                for (double value : values) {
+                RigExecReal high = values[0];
+                RigExecReal low = values[0];
+                for (RigExecReal value : values) {
                     high = std::max(high, value);
                     low = std::min(low, value);
                 }
@@ -821,9 +828,9 @@ RigExecRbfSolver::Overshoot(int steps) const
 
 void
 RigExecRbfSolver::SetSolvedTable(
-    const std::vector<double> &radii,
-    const std::vector<double> &translationRadii,
-    const std::vector<std::vector<double>> &weights)
+    const std::vector<RigExecReal> &radii,
+    const std::vector<RigExecReal> &translationRadii,
+    const std::vector<std::vector<RigExecReal>> &weights)
 {
     _radii = radii;
     _translationRadii = translationRadii;
@@ -832,13 +839,13 @@ RigExecRbfSolver::SetSolvedTable(
 }
 
 void
-RigExecRbfSolver::ScaleWidths(double factor)
+RigExecRbfSolver::ScaleWidths(RigExecReal factor)
 {
-    for (double &value : _radii) {
+    for (RigExecReal &value : _radii) {
         value *= factor;
     }
     _radius *= factor;
-    for (double &value : _translationRadii) {
+    for (RigExecReal &value : _translationRadii) {
         value *= factor;
     }
     _translationRadius *= factor;
@@ -847,7 +854,7 @@ RigExecRbfSolver::ScaleWidths(double factor)
 
 RigExecRbfSolver
 RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
-                   RigExecRbfFitReport *report, double floor)
+                   RigExecRbfFitReport *report, RigExecReal floor)
 {
     RigExecRbfSolverDesc common = desc;
     common.radius = 0.0;
@@ -856,23 +863,24 @@ RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
     common.normalize = true;
 
     RigExecRbfSolver measure(common);
-    const std::vector<double> spacing =
-        measure.GetEnableRotation() ? measure.Spacing() : std::vector<double>();
-    const std::vector<double> gaps = measure.GetEnableTranslation()
-                                         ? measure.TranslationSpacing()
-                                         : std::vector<double>();
-    double widest = 0.0;
-    for (double value : spacing) {
+    const std::vector<RigExecReal> spacing = measure.GetEnableRotation()
+                                                 ? measure.Spacing()
+                                                 : std::vector<RigExecReal>();
+    const std::vector<RigExecReal> gaps = measure.GetEnableTranslation()
+                                              ? measure.TranslationSpacing()
+                                              : std::vector<RigExecReal>();
+    RigExecReal widest = 0.0;
+    for (RigExecReal value : spacing) {
         widest = std::max(widest, value);
     }
-    double widestGap = 0.0;
-    for (double value : gaps) {
+    RigExecReal widestGap = 0.0;
+    for (RigExecReal value : gaps) {
         widestGap = std::max(widestGap, value);
     }
 
     auto fill = [](RigExecRbfFitReport *out, const RigExecRbfSolver &solver,
-                   bool perPose, double scale, double coverage,
-                   double overshoot) {
+                   bool perPose, RigExecReal scale, RigExecReal coverage,
+                   RigExecReal overshoot) {
         if (!out) {
             return;
         }
@@ -897,7 +905,7 @@ RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
     for (int perPoseStep = 0; perPoseStep < 2; ++perPoseStep) {
         const bool perPose = perPoseStep == 1;
         for (int step = 4; step < 27; ++step) {
-            const double scale = step * 0.1;
+            const RigExecReal scale = step * 0.1;
             RigExecRbfSolverDesc attempt = common;
             if (perPose) {
                 attempt.radius = 0.0;
@@ -916,8 +924,8 @@ RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
             if (built.GetWeights().empty()) {
                 continue;
             }
-            const double covered = built.Coverage();
-            const double over = built.Overshoot();
+            const RigExecReal covered = built.Coverage();
+            const RigExecReal over = built.Overshoot();
 
             if (covered >= floor) {
                 const bool better = !haveBest || over < bestReport.overshoot ||

@@ -15,6 +15,7 @@
 /// Gf form: dualQuat.h. Runtime form: rigExecMath/affineMath.h.
 
 #include "frameParamsKernel.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <array>
@@ -26,7 +27,7 @@ namespace rigExec {
 
 /// Tolerance used for orthonormality checks and for declaring a blended
 /// real part too short to normalise.
-constexpr double RigExecDualQuatEpsilon = 1e-9;
+constexpr RigExecReal RigExecDualQuatEpsilon = 1e-9;
 
 /// The affine math one dual-quaternion instantiation runs on: the host's
 /// matrix, matrix3 and quaternion types, the four-point frame conversions
@@ -86,18 +87,18 @@ QuatIsFinite(const Quat &q)
 template <class Point, class Double>
 bool
 IsProperRotation(const typename RigExecDualQuatMath<Point, Double>::Mat4 &m,
-                 double tolerance)
+                 RigExecReal tolerance)
 {
     using Math = RigExecDualQuatMath<Point, Double>;
     const Double r0(m[0][0], m[0][1], m[0][2]);
     const Double r1(m[1][0], m[1][1], m[1][2]);
     const Double r2(m[2][0], m[2][1], m[2][2]);
-    const double gram[6] = {
+    const RigExecReal gram[6] = {
         Math::Dot(r0, r0) - 1.0, Math::Dot(r1, r1) - 1.0,
         Math::Dot(r2, r2) - 1.0, Math::Dot(r0, r1),
         Math::Dot(r0, r2),       Math::Dot(r1, r2),
     };
-    for (const double g : gram) {
+    for (const RigExecReal g : gram) {
         if (!(std::abs(g) <= tolerance)) {
             return false;
         }
@@ -176,10 +177,10 @@ Blend(size_t count, GetDq getDq, GetWeight getWeight, DualQuat *result)
     typename DualQuat::Quat dualSum(0.0);
     typename DualQuat::Quat reference(0.0);
     bool haveReference = false;
-    double absWeightSum = 0.0;
+    RigExecReal absWeightSum = 0.0;
 
     for (size_t i = 0; i < count; ++i) {
-        const double w = getWeight(i);
+        const RigExecReal w = getWeight(i);
         if (!std::isfinite(w)) {
             return false;
         }
@@ -190,14 +191,14 @@ Blend(size_t count, GetDq getDq, GetWeight getWeight, DualQuat *result)
         if (!dq) {
             return false;
         }
-        double sign = 1.0;
+        RigExecReal sign = 1.0;
         if (!haveReference) {
             reference = dq->real;
             haveReference = true;
         } else if (DualQuat::Math::QuatDot(dq->real, reference) < 0.0) {
             sign = -1.0;
         }
-        const double sw = sign * w;
+        const RigExecReal sw = sign * w;
         realSum += dq->real * sw;
         dualSum += dq->dual * sw;
         absWeightSum += std::abs(w);
@@ -208,7 +209,7 @@ Blend(size_t count, GetDq getDq, GetWeight getWeight, DualQuat *result)
     }
     result->real = realSum;
     result->dual = dualSum;
-    const double norm = realSum.GetLength();
+    const RigExecReal norm = realSum.GetLength();
     if (!(norm > RigExecDualQuatEpsilon * std::max(1.0, absWeightSum))) {
         *result = DualQuat();
         return false;
@@ -228,10 +229,10 @@ BlendStretch(size_t count, GetSdq getSdq, GetWeight getWeight,
     // Two passes: the first is scalar work only, so a blend of rigid
     // inputs (the common skinning case) never touches the 3x3 stretches.
     bool allRigid = true;
-    double weightSum = 0.0;
-    double absWeightSum = 0.0;
+    RigExecReal weightSum = 0.0;
+    RigExecReal absWeightSum = 0.0;
     for (size_t i = 0; i < count; ++i) {
-        const double w = getWeight(i);
+        const RigExecReal w = getWeight(i);
         if (w == 0.0) {
             continue;
         }
@@ -252,7 +253,7 @@ BlendStretch(size_t count, GetSdq getSdq, GetWeight getWeight,
     }
     typename ScaledDualQuat::Mat3 stretchSum(0.0);
     for (size_t i = 0; i < count; ++i) {
-        const double w = getWeight(i);
+        const RigExecReal w = getWeight(i);
         if (w == 0.0) {
             continue;
         }
@@ -269,13 +270,13 @@ template <class DualQuat>
 bool
 RigExecDualQuatNormalizeKernel(DualQuat *dq)
 {
-    const double norm = dq->real.GetLength();
+    const RigExecReal norm = dq->real.GetLength();
     if (!(norm > RigExecDualQuatEpsilon) || !std::isfinite(norm) ||
         !dualQuatDetail::QuatIsFinite(dq->dual)) {
         *dq = DualQuat();
         return false;
     }
-    const double inv = 1.0 / norm;
+    const RigExecReal inv = 1.0 / norm;
     dq->real *= inv;
     dq->dual *= inv;
     // Project out the component of the dual part along the (now unit) real
@@ -334,16 +335,16 @@ RigExecDualQuatTranslationKernel(const DualQuat &dq)
     // dropped, which is also what makes a dual part with a stray component
     // along the real part harmless here.
     using Math = typename DualQuat::Math;
-    const double w = dq.real.GetReal();
+    const RigExecReal w = dq.real.GetReal();
     const auto &v = dq.real.GetImaginary();
-    const double dw = dq.dual.GetReal();
+    const RigExecReal dw = dq.dual.GetReal();
     const auto &dv = dq.dual.GetImaginary();
     return (dv * w - v * dw + Math::Cross(v, dv)) * 2.0;
 }
 
 template <class DualQuat>
 bool
-RigExecDualQuatIsUnitKernel(const DualQuat &dq, double tolerance)
+RigExecDualQuatIsUnitKernel(const DualQuat &dq, RigExecReal tolerance)
 {
     using Math = typename DualQuat::Math;
     if (!dualQuatDetail::QuatIsFinite(dq.real) ||
@@ -397,7 +398,7 @@ RigExecBlendDualQuatsKernel(size_t count, GetDq getDq, GetWeight getWeight,
 template <class Point, class Double>
 bool
 RigExecBlendDualQuatsKernel(const RigExecDualQuatKernelT<Point, Double> *dqs,
-                            const double *weights, size_t count,
+                            const RigExecReal *weights, size_t count,
                             RigExecDualQuatKernelT<Point, Double> *result)
 {
     if (count > 0 && (!dqs || !weights)) {
@@ -431,7 +432,7 @@ RigExecBlendDualQuatsKernel(
             return &palette[index];
         },
         [jointWeights](size_t i) {
-            return static_cast<double>(jointWeights[i]);
+            return static_cast<RigExecReal>(jointWeights[i]);
         },
         result);
 }
@@ -464,7 +465,7 @@ template <class Point, class Double>
 bool
 RigExecBlendScaledDualQuatsKernel(
     const RigExecScaledDualQuatKernelT<Point, Double> *sdqs,
-    const double *weights, size_t count,
+    const RigExecReal *weights, size_t count,
     RigExecScaledDualQuatKernelT<Point, Double> *result)
 {
     using ScaledDualQuat = RigExecScaledDualQuatKernelT<Point, Double>;
@@ -481,8 +482,8 @@ template <class Point, class Double>
 bool
 RigExecBlendScaledDualQuatsKernel(
     const RigExecScaledDualQuatKernelT<Point, Double> *palette,
-    size_t paletteSize, const int *indices, const double *weights, size_t count,
-    RigExecScaledDualQuatKernelT<Point, Double> *result)
+    size_t paletteSize, const int *indices, const RigExecReal *weights,
+    size_t count, RigExecScaledDualQuatKernelT<Point, Double> *result)
 {
     using ScaledDualQuat = RigExecScaledDualQuatKernelT<Point, Double>;
     if (count > 0 && (!palette || !indices || !weights)) {
@@ -508,7 +509,7 @@ RigExecDualQuatRotateVectorKernel(
 {
     // Rodrigues form of q v q*: v + 2 (w (u x v) + u x (u x v)).
     using Math = RigExecDualQuatMath<Point, Double>;
-    const double w = dq.real.GetReal();
+    const RigExecReal w = dq.real.GetReal();
     const auto &u = dq.real.GetImaginary();
     const Double c = Math::Cross(u, vector);
     return vector + (c * w + Math::Cross(u, c)) * 2.0;
@@ -553,13 +554,13 @@ template <class Layout>
 void
 RigExecGatherDualQuatInfluencesKernel(const Layout &layout, size_t point,
                                       std::vector<int> *indices,
-                                      std::vector<double> *weights)
+                                      std::vector<RigExecReal> *weights)
 {
     indices->clear();
     weights->clear();
     size_t pivot = 0;
     float pivotWeight = -1.0f;
-    double total = 0;
+    RigExecReal total = 0;
     for (size_t k = 0; k < layout.elementSize; ++k) {
         const float weight = layout.Weight(point, k);
         if (pivotWeight < weight) {
@@ -569,7 +570,7 @@ RigExecGatherDualQuatInfluencesKernel(const Layout &layout, size_t point,
         total += weight;
     }
     const auto push = [&](size_t k) {
-        const double weight = layout.Weight(point, k);
+        const RigExecReal weight = layout.Weight(point, k);
         if (weight != 0) {
             indices->push_back(layout.indices[point * layout.elementSize + k]);
             weights->push_back(weight);
@@ -580,7 +581,7 @@ RigExecGatherDualQuatInfluencesKernel(const Layout &layout, size_t point,
         if (k != pivot)
             push(k);
     }
-    const double complement = 1.0 - total;
+    const RigExecReal complement = 1.0 - total;
     if (complement != 0) {
         indices->push_back(int(layout.transformCount));
         weights->push_back(complement);
@@ -612,7 +613,7 @@ RigExecApplyDualQuatSkinPointKernel(
     const Double &point, const Layout &layout, size_t i,
     const RigExecScaledDualQuatKernelT<Point, Double> *palette,
     size_t paletteSize, Double *out, std::vector<int> *indices,
-    std::vector<double> *weights)
+    std::vector<RigExecReal> *weights)
 {
     using ScaledDualQuat = RigExecScaledDualQuatKernelT<Point, Double>;
     RigExecGatherDualQuatInfluencesKernel(layout, i, indices, weights);
@@ -634,7 +635,7 @@ RigExecApplyDualQuatSkinPointKernel(
     size_t paletteSize, Double *out)
 {
     std::vector<int> indices;
-    std::vector<double> weights;
+    std::vector<RigExecReal> weights;
     indices.reserve(layout.elementSize + 1);
     weights.reserve(layout.elementSize + 1);
     return RigExecApplyDualQuatSkinPointKernel<Point, Double>(
@@ -649,13 +650,14 @@ RigExecApplyDualQuatSkinKernel(
     size_t paletteSize)
 {
     std::vector<int> indices;
-    std::vector<double> weights;
+    std::vector<RigExecReal> weights;
     indices.reserve(layout.elementSize + 1);
     weights.reserve(layout.elementSize + 1);
     for (size_t i = 0; i < layout.pointCount; ++i) {
         Double moved;
         if (!RigExecApplyDualQuatSkinPointKernel<Point, Double>(
-                Double(double(in[i][0]), double(in[i][1]), double(in[i][2])),
+                Double(RigExecReal(in[i][0]), RigExecReal(in[i][1]),
+                       RigExecReal(in[i][2])),
                 layout, i, palette, paletteSize, &moved, &indices, &weights)) {
             return false;
         }

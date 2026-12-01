@@ -9,6 +9,8 @@
 #ifndef RIGEXEC_MATH_WIRE_BASIS_KERNEL_H
 #define RIGEXEC_MATH_WIRE_BASIS_KERNEL_H
 
+#include "rigExecMath/real.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -20,13 +22,14 @@ namespace rigExec {
 constexpr int kRigExecWireCurveMaxOrder = 16;
 
 // The smoothstep falloff a bind's distance from the curve carries.
-inline double
-RigExecWireDropoffKernel(double distance, double dropoffDistance)
+inline RigExecReal
+RigExecWireDropoffKernel(RigExecReal distance, RigExecReal dropoffDistance)
 {
     if (dropoffDistance <= 0.0) {
         return 1.0;
     }
-    const double s = std::min(std::max(distance / dropoffDistance, 0.0), 1.0);
+    const RigExecReal s =
+        std::min(std::max(distance / dropoffDistance, 0.0), 1.0);
     return 1.0 - s * s * (3.0 - 2.0 * s);
 }
 
@@ -45,14 +48,14 @@ RigExecNurbsCurveIsValidKernel(const std::vector<Point> *points,
 }
 
 template <class Knots>
-double
+RigExecReal
 RigExecNurbsCurveDomainStartKernel(const Knots *knots, int order)
 {
     return (*knots)[size_t(order) - 1];
 }
 
 template <class Point, class Knots>
-double
+RigExecReal
 RigExecNurbsCurveDomainEndKernel(const std::vector<Point> *points,
                                  const Knots *knots)
 {
@@ -64,7 +67,8 @@ RigExecNurbsCurveDomainEndKernel(const std::vector<Point> *points,
 // span.
 template <class Knots>
 size_t
-RigExecNurbsCurveSpanKernel(const Knots &knots, int order, size_t n, double u)
+RigExecNurbsCurveSpanKernel(const Knots &knots, int order, size_t n,
+                            RigExecReal u)
 {
     const int p = order - 1;
     size_t s = size_t(p);
@@ -77,7 +81,7 @@ RigExecNurbsCurveSpanKernel(const Knots &knots, int order, size_t n, double u)
 template <class Point, class Double, class Bind, class Knots>
 Point
 RigExecEvaluateNurbsCurveKernel(const std::vector<Point> *points,
-                                const Knots *knots, int order, double u)
+                                const Knots *knots, int order, RigExecReal u)
 {
     const Knots &k = *knots;
     const std::vector<Point> &cv = *points;
@@ -90,13 +94,13 @@ RigExecEvaluateNurbsCurveKernel(const std::vector<Point> *points,
     const int count = std::min(order, kRigExecWireCurveMaxOrder);
     for (int j = 0; j < count; ++j) {
         const Point &c = cv[s - size_t(p) + size_t(j)];
-        d[j] = Double(double(c[0]), double(c[1]), double(c[2]));
+        d[j] = Double(RigExecReal(c[0]), RigExecReal(c[1]), RigExecReal(c[2]));
     }
     for (int r = 1; r <= p && r < kRigExecWireCurveMaxOrder; ++r) {
         for (int j = p; j >= r; --j) {
             const size_t i = s - size_t(p) + size_t(j);
-            const double denom = k[i + size_t(p) + 1 - size_t(r)] - k[i];
-            const double a = denom > 0.0 ? (u - k[i]) / denom : 0.0;
+            const RigExecReal denom = k[i + size_t(p) + 1 - size_t(r)] - k[i];
+            const RigExecReal a = denom > 0.0 ? (u - k[i]) / denom : 0.0;
             d[j] = d[j - 1] * (1.0 - a) + d[j] * a;
         }
     }
@@ -107,19 +111,19 @@ RigExecEvaluateNurbsCurveKernel(const std::vector<Point> *points,
 template <class Knots>
 void
 RigExecNurbsCurveBasisRowKernel(const Knots &knots, int order, size_t n,
-                                double u, size_t span, double *N)
+                                RigExecReal u, size_t span, RigExecReal *N)
 {
     const int p = order - 1;
-    double left[kRigExecWireCurveMaxOrder];
-    double right[kRigExecWireCurveMaxOrder];
+    RigExecReal left[kRigExecWireCurveMaxOrder];
+    RigExecReal right[kRigExecWireCurveMaxOrder];
     N[0] = 1.0;
     for (int j = 1; j <= p; ++j) {
         left[j] = u - knots[span + 1 - size_t(j)];
         right[j] = knots[span + size_t(j)] - u;
-        double saved = 0.0;
+        RigExecReal saved = 0.0;
         for (int r = 0; r < j; ++r) {
-            const double denom = right[r + 1] + left[j - r];
-            const double temp = denom != 0.0 ? N[r] / denom : 0.0;
+            const RigExecReal denom = right[r + 1] + left[j - r];
+            const RigExecReal temp = denom != 0.0 ? N[r] / denom : 0.0;
             N[r] = saved + right[r + 1] * temp;
             saved = left[j - r] * temp;
         }
@@ -166,7 +170,7 @@ RigExecBuildWireBasisKernel(const Bind *bindCoords, size_t bindCount,
                             size_t meshPointCount,
                             const std::vector<int> &indices, int order,
                             const Knots &knots, size_t controlPointCount,
-                            double dropoffDistance, Basis *basis)
+                            RigExecReal dropoffDistance, Basis *basis)
 {
     const size_t n = controlPointCount;
     if (!basis || !RigExecWireBasisInputsAreUsableKernel<Point, Double, Bind>(
@@ -176,27 +180,27 @@ RigExecBuildWireBasisKernel(const Bind *bindCoords, size_t bindCount,
     }
     const bool parallel = bindCount == indices.size();
     const int p = order - 1;
-    const double u0 = knots[size_t(p)];
-    const double u1 = knots[n];
+    const RigExecReal u0 = knots[size_t(p)];
+    const RigExecReal u1 = knots[n];
     basis->byControlPoint.assign(n, {});
     basis->ascendingIndices = std::is_sorted(indices.begin(), indices.end());
-    double N[kRigExecWireCurveMaxOrder];
+    RigExecReal N[kRigExecWireCurveMaxOrder];
     for (size_t k = 0; k < indices.size(); ++k) {
         const int index = indices[k];
         if (index < 0 || size_t(index) >= meshPointCount) {
             return false;
         }
         const Bind &bind = bindCoords[parallel ? k : size_t(index)];
-        const double f =
-            RigExecWireDropoffKernel(double(bind[1]), dropoffDistance);
+        const RigExecReal f =
+            RigExecWireDropoffKernel(RigExecReal(bind[1]), dropoffDistance);
         if (f <= 0.0) {
             continue;
         }
-        const double u = std::min(std::max(double(bind[0]), u0), u1);
+        const RigExecReal u = std::min(std::max(RigExecReal(bind[0]), u0), u1);
         const size_t span = RigExecNurbsCurveSpanKernel(knots, order, n, u);
         RigExecNurbsCurveBasisRowKernel(knots, order, n, u, span, N);
         for (int r = 0; r <= p; ++r) {
-            const double c = f * N[r];
+            const RigExecReal c = f * N[r];
             if (c != 0.0) {
                 basis->byControlPoint[span - size_t(p) + size_t(r)]
                     .emplace_back(uint32_t(k), float(c));
@@ -286,7 +290,7 @@ bool
 RigExecApplyWireGroupKernel(Point *out, size_t begin, size_t end, size_t count,
                             const Curve &restCurve, const Curve &posedCurve,
                             const Bind *bindCoords, size_t bindCount,
-                            double dropoffDistance,
+                            RigExecReal dropoffDistance,
                             const Point *restEvaluations,
                             size_t restEvaluationCount)
 {
@@ -300,9 +304,9 @@ RigExecApplyWireGroupKernel(Point *out, size_t begin, size_t end, size_t count,
         return false;
     }
     for (size_t i = begin; i < end; ++i) {
-        const double u = bindCoords[i][0];
-        const double f =
-            RigExecWireDropoffKernel(double(bindCoords[i][1]), dropoffDistance);
+        const RigExecReal u = bindCoords[i][0];
+        const RigExecReal f = RigExecWireDropoffKernel(
+            RigExecReal(bindCoords[i][1]), dropoffDistance);
         if (f <= 0.0) {
             continue;
         }
@@ -324,8 +328,8 @@ template <class Point, class Double, class Bind, class Curve>
 bool
 RigExecApplyWireKernel(std::vector<Point> *points, const Curve &restCurve,
                        const Curve &posedCurve, const Bind *bindCoords,
-                       size_t bindCount, double dropoffDistance, size_t begin,
-                       size_t end, const Point *restEvaluations,
+                       size_t bindCount, RigExecReal dropoffDistance,
+                       size_t begin, size_t end, const Point *restEvaluations,
                        size_t restEvaluationCount)
 {
     if (!points) {
@@ -343,7 +347,7 @@ template <class Point, class Double, class Bind, class Curve>
 bool
 RigExecApplyWireSparseKernel(std::vector<Point> *points, const Curve &restCurve,
                              const Curve &posedCurve, const Bind *bindCoords,
-                             size_t bindCount, double dropoffDistance,
+                             size_t bindCount, RigExecReal dropoffDistance,
                              const std::vector<int> &indices,
                              const std::vector<float> &weights)
 {
@@ -363,9 +367,10 @@ RigExecApplyWireSparseKernel(std::vector<Point> *points, const Curve &restCurve,
     for (size_t k = 0; k < indices.size(); ++k) {
         const size_t i = size_t(indices[k]);
         const Bind &bind = bindCoords[parallel ? k : i];
-        const double u = bind[0];
-        const double f = weights[k] * RigExecWireDropoffKernel(double(bind[1]),
-                                                               dropoffDistance);
+        const RigExecReal u = bind[0];
+        const RigExecReal f =
+            weights[k] *
+            RigExecWireDropoffKernel(RigExecReal(bind[1]), dropoffDistance);
         if (f <= 0.0) {
             continue;
         }

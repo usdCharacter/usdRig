@@ -9,6 +9,7 @@
 
 #include "chainSolverKernel.h"
 #include "frameParamsKernel.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <array>
@@ -39,10 +40,11 @@ void
 RigExecSwingTwistKernel(const Q &q, const Double &axis, Q *swing, Q *twist)
 {
     using Math = RigExecDualQuatMath<Point, Double>;
-    const double proj = Math::Dot(q.GetImaginary(), axis);
+    const RigExecReal proj = Math::Dot(q.GetImaginary(), axis);
     const Q t(q.GetReal(), axis * proj);
-    const double len = std::sqrt(t.GetReal() * t.GetReal() +
-                                 Math::Dot(t.GetImaginary(), t.GetImaginary()));
+    const RigExecReal len =
+        std::sqrt(t.GetReal() * t.GetReal() +
+                  Math::Dot(t.GetImaginary(), t.GetImaginary()));
     if (len < 1e-15)
         *twist = Q::GetIdentity();
     else
@@ -58,12 +60,12 @@ RigExecSwingTwistKernel(const Q &q, const Double &axis, Q *swing, Q *twist)
 template <class Point, class Double, class F>
 F
 RigExecBlendFramesKernel(const F &a, const F &b,
-                         const std::array<Double, 4> &rest, double weight,
+                         const std::array<Double, 4> &rest, RigExecReal weight,
                          bool logScale, const std::array<Double, 4> *outRest)
 {
     using Math = RigExecDualQuatMath<Point, Double>;
     using Params = RigExecTransformParamsKernelT<Point, Double>;
-    const double w = std::min(std::max(weight, 0.0), 1.0);
+    const RigExecReal w = std::min(std::max(weight, 0.0), 1.0);
     if (!outRest) {
         if (w <= 0.0)
             return a;
@@ -118,8 +120,8 @@ bool
 RigExecDistributeTwistKernel(const F &start, const F &end,
                              const std::array<Double, 4> &startRest,
                              const std::array<Double, 4> &endRest,
-                             const double *weights, size_t count,
-                             double twistTurns, F *result)
+                             const RigExecReal *weights, size_t count,
+                             RigExecReal twistTurns, F *result)
 {
     using Math = RigExecDualQuatMath<Point, Double>;
     using Quat = typename Math::Quat;
@@ -151,7 +153,7 @@ RigExecDistributeTwistKernel(const F &start, const F &end,
     Quat swing, twist;
     RigExecSwingTwistKernel<Point, Double>(rel, localAim, &swing, &twist);
 
-    double twistAngle =
+    RigExecReal twistAngle =
         2.0 *
         std::atan2(Math::Dot(twist.GetImaginary(), localAim), twist.GetReal());
     twistAngle += 2.0 * std::acos(-1.0) * twistTurns;
@@ -159,10 +161,10 @@ RigExecDistributeTwistKernel(const F &start, const F &end,
         return false;
 
     for (size_t k = 0; k < count; ++k) {
-        const double w = std::min(std::max(weights[k], 0.0), 1.0);
+        const RigExecReal w = std::min(std::max(weights[k], 0.0), 1.0);
         const Quat swingK =
             Math::Slerp(w, Quat::GetIdentity(), swing).GetNormalized();
-        const double angK = twistAngle * w;
+        const RigExecReal angK = twistAngle * w;
         const Quat twistK(std::cos(angK / 2), localAim * std::sin(angK / 2));
 
         Params pk;
@@ -190,8 +192,8 @@ std::vector<F>
 RigExecDistributeTwistKernel(const F &start, const F &end,
                              const std::array<Double, 4> &startRest,
                              const std::array<Double, 4> &endRest,
-                             const std::vector<double> &weights,
-                             double twistTurns)
+                             const std::vector<RigExecReal> &weights,
+                             RigExecReal twistTurns)
 {
     std::vector<F> result(weights.size());
     if (!RigExecDistributeTwistKernel<Point, Double>(

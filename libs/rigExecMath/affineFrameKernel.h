@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "rigExecMath/real.h"
 #include "rigExecSchema/schemaNames.h"
 
 namespace rigExec {
@@ -37,11 +38,11 @@ template <class M> struct RigExecAffineFrameInputsT {
     Mat4 origin{1};
     Mat4 inverseBind{1};
     std::string operation{"COPY_LOCATION"};
-    double influence{1};
+    RigExecReal influence{1};
     std::vector<int> targetIndices{};
     std::vector<int> objectIndices{};
     std::vector<Mat4> targetBinds{};
-    std::vector<double> targetWeights{};
+    std::vector<RigExecReal> targetWeights{};
     Vec3d pivot{0, 0, 0};
     bool dualQuaternion{false};
     bool currentPivot{false};
@@ -52,7 +53,7 @@ template <class M> struct RigExecAffineFrameInputsT {
     bool offset{false};
     bool uniformScale{false};
     bool scaleAdd{false};
-    double power{1};
+    RigExecReal power{1};
     std::string rotationMix{"REPLACE"};
     bool removeTargetShear{false};
     std::string mapFrom{"LOCATION"};
@@ -66,11 +67,11 @@ template <class M> struct RigExecAffineFrameInputsT {
     std::string trackAxis{"TRACK_Y"};
     std::string keepAxis{"PLANE_X"};
     std::string volume{"NO_VOLUME"};
-    double restLength{1};
-    double bulge{1};
-    double bulgeMin{0};
-    double bulgeMax{1};
-    double bulgeSmooth{0};
+    RigExecReal restLength{1};
+    RigExecReal bulge{1};
+    RigExecReal bulgeMin{0};
+    RigExecReal bulgeMax{1};
+    RigExecReal bulgeSmooth{0};
     bool useBulgeMin{false};
     bool useBulgeMax{false};
     Vec3d targetOffset{0, 0, 0};
@@ -93,15 +94,15 @@ template <class M> struct RigExecAffineFrameInputsT {
     bool followOnly{false};
     Mat4 local{1};
     bool useIncoming{false};
-    double tx{0};
-    double ty{0};
-    double tz{0};
-    double rx{0};
-    double ry{0};
-    double rz{0};
-    double sx{1};
-    double sy{1};
-    double sz{1};
+    RigExecReal tx{0};
+    RigExecReal ty{0};
+    RigExecReal tz{0};
+    RigExecReal rx{0};
+    RigExecReal ry{0};
+    RigExecReal rz{0};
+    RigExecReal sx{1};
+    RigExecReal sy{1};
+    RigExecReal sz{1};
     std::string spaceKind{"pose"};
     Mat4 parentRest{1};
     bool hasParent{false};
@@ -535,7 +536,7 @@ template <class M> struct RigExecAffineFrameKernel {
     {
         Mat4 local(1);
         local.SetScale(Vec3d(in.sx, in.sy, in.sz));
-        const double rotations[] = {in.rx, in.ry, in.rz};
+        const RigExecReal rotations[] = {in.rx, in.ry, in.rz};
         for (int i = 0; i < 3; ++i) {
             Vec3d axis(0);
             axis[i] = 1;
@@ -574,7 +575,7 @@ template <class M> struct RigExecAffineFrameKernel {
     static Vec3d VolumeSizes(const Mat4 &m)
     {
         auto sizes = Sizes(m);
-        double product = sizes[0] * sizes[1] * sizes[2];
+        RigExecReal product = sizes[0] * sizes[1] * sizes[2];
         return product > 0
                    ? sizes * std::cbrt(std::abs(m.GetDeterminant()) / product)
                    : sizes;
@@ -599,15 +600,15 @@ template <class M> struct RigExecAffineFrameKernel {
     static void Orthogonalize(Mat4 &m, bool normalize)
     {
         auto y = Row(m, 1), x = Row(m, 0), z = Row(m, 2);
-        double y2 = y.GetLengthSq();
+        RigExecReal y2 = y.GetLengthSq();
         if (y2 > 0) {
             x -= y * (M::Dot(x, y) / y2);
             z -= y * (M::Dot(z, y) / y2);
             if (normalize)
                 y /= std::sqrt(y2);
         }
-        double lx = x.Normalize(), lz = z.Normalize();
-        double cosine = std::clamp(M::Dot(x, z), -1.0, 1.0);
+        RigExecReal lx = x.Normalize(), lz = z.Normalize();
+        RigExecReal cosine = std::clamp(M::Dot(x, z), -1.0, 1.0);
         if (std::abs(cosine) > 1e-4 &&
             std::abs(cosine) < 1 - 1.1920928955078125e-7) {
             auto sum = x + z, difference = x - z;
@@ -615,7 +616,7 @@ template <class M> struct RigExecAffineFrameKernel {
             difference.Normalize();
             x = (sum + difference) / std::sqrt(2.0);
             z = (sum - difference) / std::sqrt(2.0);
-            double area =
+            RigExecReal area =
                 std::sqrt(std::sqrt(std::max(0.0, 1 - cosine * cosine)));
             lx *= area;
             lz *= area;
@@ -797,9 +798,9 @@ template <class M> struct RigExecAffineFrameKernel {
         bool dq = in.dualQuaternion;
         Mat4 matrix(0.0), stretchSum(0.0);
         DualQuat sum = M::DualQuatZero();
-        double total = 0;
+        RigExecReal total = 0;
         for (size_t i = 0; i < weights.size(); ++i) {
-            double weight = weights[i];
+            RigExecReal weight = weights[i];
             if (weight == 0)
                 continue;
             total += weight;
@@ -842,7 +843,7 @@ template <class M> struct RigExecAffineFrameKernel {
             auto value = M::DualQuatFromMatrix(rigid);
             // Source order matters: correct against the accumulated
             // rotation, rather than choosing a fixed reference target.
-            double signedWeight =
+            RigExecReal signedWeight =
                 M::Dot(sum.real, value.real) < 0 ? -weight : weight;
             sum.real += value.real * signedWeight;
             sum.dual += value.dual * signedWeight;
@@ -863,7 +864,7 @@ template <class M> struct RigExecAffineFrameKernel {
     static Vec3d EulerXYZ(Mat4 matrix)
     {
         NormalizeRows(matrix);
-        const double cy = std::hypot(matrix[0][0], matrix[0][1]);
+        const RigExecReal cy = std::hypot(matrix[0][0], matrix[0][1]);
         Vec3d first(std::atan2(matrix[1][2], matrix[2][2]),
                     std::atan2(-matrix[0][2], cy),
                     std::atan2(matrix[0][1], matrix[0][0]));
@@ -951,7 +952,7 @@ template <class M> struct RigExecAffineFrameKernel {
             for (int i = 0; i < 3; ++i) {
                 if (minimum[i] > maximum[i] || axes[i] < 0 || axes[i] > 2)
                     return in.incoming;
-                const double channel =
+                const RigExecReal channel =
                     in.mapExtrapolate
                         ? channels[i]
                         : std::clamp(channels[i], minimum[i], maximum[i]);
@@ -1018,7 +1019,7 @@ template <class M> struct RigExecAffineFrameKernel {
             int axes = in.axisMask;
             bool uniform = in.uniformScale;
             if (uniform) {
-                double product =
+                RigExecReal product =
                     axes == 7 ? std::abs(source.GetDeterminant()) : 1;
                 if (axes != 7)
                     for (int i = 0; i < 3; ++i)
@@ -1068,7 +1069,7 @@ template <class M> struct RigExecAffineFrameKernel {
         // zero length stretch collapses the frame; retain the incoming
         // frame in this unsupported case rather than poisoning all
         // downstream skinning.
-        double length = in.restLength;
+        RigExecReal length = in.restLength;
         if (direction.GetLength() < 1e-6 * std::max(1.0, length) ||
             Row(result, 1).GetLength() < 1e-12)
             return result;
@@ -1077,29 +1078,30 @@ template <class M> struct RigExecAffineFrameKernel {
             Orthogonalize(result, false);
         auto size = Sizes(result);
         NormalizeRows(result);
-        double distance = direction.Normalize();
+        RigExecReal distance = direction.Normalize();
         distance = size[1] != 0 ? distance / size[1] : 0;
-        double stretch = distance / length;
+        RigExecReal stretch = distance / length;
         auto volume = in.volume;
-        double bulge =
+        RigExecReal bulge =
             volume == "NO_VOLUME"
                 ? 1
                 : std::pow(length / std::max(distance, 1e-30), in.bulge);
-        double smooth = in.bulgeSmooth;
+        RigExecReal smooth = in.bulgeSmooth;
         if (bulge > 1 && in.useBulgeMax) {
-            double bound = std::max(1.0, in.bulgeMax), range = bound - 1;
-            double soft = range > 0
-                              ? 1 + range * std::atan((bulge - 1) / range) * 2 /
-                                        3.14159265358979323846
-                              : 1;
+            RigExecReal bound = std::max(1.0, in.bulgeMax), range = bound - 1;
+            RigExecReal soft =
+                range > 0 ? 1 + range * std::atan((bulge - 1) / range) * 2 /
+                                    3.14159265358979323846
+                          : 1;
             bulge = (1 - smooth) * std::min(bulge, bound) + smooth * soft;
         }
         if (bulge < 1 && in.useBulgeMin) {
-            double bound = std::clamp(in.bulgeMin, 0.0, 1.0), range = 1 - bound;
-            double soft = range > 0
-                              ? 1 - range * std::atan((1 - bulge) / range) * 2 /
-                                        3.14159265358979323846
-                              : 1;
+            RigExecReal bound = std::clamp(in.bulgeMin, 0.0, 1.0),
+                        range = 1 - bound;
+            RigExecReal soft =
+                range > 0 ? 1 - range * std::atan((1 - bulge) / range) * 2 /
+                                    3.14159265358979323846
+                          : 1;
             bulge = (1 - smooth) * std::max(bulge, bound) + smooth * soft;
         }
         Vec3d factor(1, stretch, 1);
@@ -1144,7 +1146,7 @@ template <class M> struct RigExecAffineFrameKernel {
         for (int iteration = 0; iteration < 64; ++iteration) {
             auto next =
                 (orthogonal + orthogonal.GetInverse().GetTranspose()) * 0.5;
-            double difference = 0;
+            RigExecReal difference = 0;
             for (int i = 0; i < 3; ++i)
                 for (int j = 0; j < 3; ++j)
                     difference = std::max(
@@ -1161,7 +1163,7 @@ template <class M> struct RigExecAffineFrameKernel {
             *stretch *= -1;
         }
     }
-    static Mat4 BlendFrame(Mat4 before, Mat4 after, double weight)
+    static Mat4 BlendFrame(Mat4 before, Mat4 after, RigExecReal weight)
     {
         auto location = (1 - weight) * before.ExtractTranslation() +
                         weight * after.ExtractTranslation();
@@ -1169,15 +1171,15 @@ template <class M> struct RigExecAffineFrameKernel {
         PolarFrame(before, &rotation0, &stretch0);
         PolarFrame(after, &rotation1, &stretch1);
         auto q0 = M::RotationQuat(rotation0), q1 = M::RotationQuat(rotation1);
-        double cosine = M::Dot(q0, q1);
+        RigExecReal cosine = M::Dot(q0, q1);
         if (cosine < 0) {
             q0 = -q0;
             cosine = -cosine;
         }
-        double w0 = 1 - weight, w1 = weight;
+        RigExecReal w0 = 1 - weight, w1 = weight;
         if (cosine < 1 - 1e-4) {
-            double angle = std::acos(std::clamp(cosine, -1.0, 1.0)),
-                   denominator = std::sin(angle);
+            RigExecReal angle = std::acos(std::clamp(cosine, -1.0, 1.0)),
+                        denominator = std::sin(angle);
             w0 = std::sin((1 - weight) * angle) / denominator;
             w1 = std::sin(weight * angle) / denominator;
         }
@@ -1195,7 +1197,7 @@ template <class M> struct RigExecAffineFrameKernel {
         auto value = ConstraintValue(in, failure);
         if (*failure)
             return value;
-        double influence = in.influence;
+        RigExecReal influence = in.influence;
         if (influence == 1)
             return value;
         auto before = in.incoming;

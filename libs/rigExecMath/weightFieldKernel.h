@@ -6,6 +6,7 @@
 #define RIGEXEC_MATH_WEIGHT_FIELD_KERNEL_H
 
 #include "matrixKernel.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <array>
@@ -73,7 +74,7 @@ RigExecRigidWorldToLocalKernel(const std::array<D, 4> &points, bool valid,
             if (!std::isfinite(placement[i][j]))
                 return false;
     const M rigid = removeScaleShear(placement);
-    const double det = rigid.GetDeterminant();
+    const RigExecReal det = rigid.GetDeterminant();
     if (!std::isfinite(det) || std::abs(det) < 1e-12)
         return false;
     *worldToLocal = rigid.GetInverse();

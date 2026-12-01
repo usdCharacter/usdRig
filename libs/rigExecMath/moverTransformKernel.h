@@ -6,6 +6,8 @@
 /// native, runtime and op evaluators instantiate these one definitions over
 /// Gf or the runtime types, so they agree bit for bit.
 
+#include "rigExecMath/real.h"
+
 namespace rigExec {
 
 /// The length of each column of \p frame's linear part: the scale a frame
@@ -17,7 +19,7 @@ RigExecFrameScaleT(const Mat4 &frame)
 {
     Vec3 scale(1.0, 1.0, 1.0);
     for (int c = 0; c < 3; ++c) {
-        const double length =
+        const RigExecReal length =
             Vec3(frame[0][c], frame[1][c], frame[2][c]).GetLength();
         if (length > 0.0) {
             scale[c] = length;

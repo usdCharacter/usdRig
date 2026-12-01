@@ -27,6 +27,8 @@
 #ifndef RIGEXEC_MATH_RBF_METHOD_KERNEL_H
 #define RIGEXEC_MATH_RBF_METHOD_KERNEL_H
 
+#include "rigExecMath/real.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -83,15 +85,15 @@ struct RigExecRbfMethodDesc {
     int twistAxis = 0;
     /// Replace `radius` by the mean distance between every pair of targets.
     bool automaticRadius = false;
-    double radius = 0.0;
+    RigExecReal radius = 0.0;
     /// A weight at or below this, after normalization and scaling, is zero.
-    double weightThreshold = 0.0;
+    RigExecReal weightThreshold = 0.0;
     /// Values per target and per input.
     size_t rawCount = 0;
     /// targetCount * rawCount values, as authored.
-    std::vector<double> targets;
+    std::vector<RigExecReal> targets;
     /// One multiplier per target; empty means one for every target.
-    std::vector<double> targetScales;
+    std::vector<RigExecReal> targetScales;
 };
 
 /// The solved constants: everything the per-frame half reads. Built once by
@@ -108,21 +110,21 @@ struct RigExecRbfMethodTable {
     size_t rawCount = 0;
     size_t targetCount = 0;
     /// The radius the kernels use, automatic radius already applied.
-    double radius = 0.0;
-    double weightThreshold = 0.0;
+    RigExecReal radius = 0.0;
+    RigExecReal weightThreshold = 0.0;
     /// targetCount * rawCount: the targets in their stored form (swing or
     /// twist quaternions for those metrics, as authored otherwise).
-    std::vector<double> targets;
+    std::vector<RigExecReal> targets;
     /// TwistAngle only: the targets in angle form, which the distance reads.
     /// Empty for every other metric.
-    std::vector<double> distanceTargets;
+    std::vector<RigExecReal> distanceTargets;
     /// targetCount multipliers.
-    std::vector<double> targetScales;
+    std::vector<RigExecReal> targetScales;
     /// Interpolative only: targetCount * targetCount, row-major, the inverse
     /// of the target-to-target kernel matrix. Empty for additive.
-    std::vector<double> coefficients;
+    std::vector<RigExecReal> coefficients;
 
-    const std::vector<double> &RowsForDistance() const
+    const std::vector<RigExecReal> &RowsForDistance() const
     {
         return distanceMethod == RigExecRbfDistanceMethod::TwistAngle
                    ? distanceTargets
@@ -132,21 +134,21 @@ struct RigExecRbfMethodTable {
 
 namespace rbfMethodDetail {
 
-constexpr double kPi = 3.141592653589793238462643383279502884;
+constexpr RigExecReal kPi = 3.141592653589793238462643383279502884;
 
 /// The swing part of q = (x, y, z, w) about the twist axis, RigLogic's sign
 /// convention (w <= 0). A half turn about a perpendicular axis has no twist,
 /// so where RigLogic would divide by zero the rotation is its own swing.
 inline void
-Swing(int axis, double *q)
+Swing(int axis, RigExecReal *q)
 {
-    const double x = q[0], y = q[1], z = q[2], w = q[3];
-    const double t = axis == 0 ? x : (axis == 1 ? y : z);
-    const double magnitude = std::sqrt(t * t + w * w);
+    const RigExecReal x = q[0], y = q[1], z = q[2], w = q[3];
+    const RigExecReal t = axis == 0 ? x : (axis == 1 ? y : z);
+    const RigExecReal magnitude = std::sqrt(t * t + w * w);
     if (magnitude == 0.0) {
         return;
     }
-    const double sw = -magnitude;
+    const RigExecReal sw = -magnitude;
     if (axis == 0) {
         q[3] = sw;
         q[2] = (w * z + x * y) / sw;
@@ -169,12 +171,12 @@ Swing(int axis, double *q)
 /// and (twist, w) renormalized. A pure perpendicular half turn has no twist
 /// and becomes identity.
 inline void
-Twist(int axis, double *q)
+Twist(int axis, RigExecReal *q)
 {
     const int keep = std::max(0, std::min(axis, 2));
     q[(keep + 1) % 3] = 0.0;
     q[(keep + 2) % 3] = 0.0;
-    const double magnitude = std::sqrt(q[keep] * q[keep] + q[3] * q[3]);
+    const RigExecReal magnitude = std::sqrt(q[keep] * q[keep] + q[3] * q[3]);
     if (magnitude == 0.0) {
         q[keep] = 0.0;
         q[3] = 1.0;
@@ -189,9 +191,9 @@ Twist(int axis, double *q)
 /// the twist distance is a plain difference. Unwinding leaves a seam at a
 /// half turn by design, so +120 and -120 degrees stay 240 apart.
 inline void
-TwistAngleForm(double *q)
+TwistAngleForm(RigExecReal *q)
 {
-    double angle = 2.0 * std::atan2(q[0] + q[1] + q[2], q[3]);
+    RigExecReal angle = 2.0 * std::atan2(q[0] + q[1] + q[2], q[3]);
     if (angle > kPi) {
         angle -= 2.0 * kPi;
     } else if (angle < -kPi) {
@@ -205,7 +207,7 @@ TwistAngleForm(double *q)
 
 /// The stored form of a target row.
 inline void
-ConvertTarget(RigExecRbfDistanceMethod method, int axis, double *row,
+ConvertTarget(RigExecRbfDistanceMethod method, int axis, RigExecReal *row,
               size_t rawCount)
 {
     const size_t quaternions = rawCount / 4;
@@ -223,7 +225,7 @@ ConvertTarget(RigExecRbfDistanceMethod method, int axis, double *row,
 /// The form an input row meets the distance rows in: as a target, and for
 /// twist continued into angle form.
 inline void
-ConvertInput(RigExecRbfDistanceMethod method, int axis, double *row,
+ConvertInput(RigExecRbfDistanceMethod method, int axis, RigExecReal *row,
              size_t rawCount)
 {
     ConvertTarget(method, axis, row, rawCount);
@@ -235,45 +237,46 @@ ConvertInput(RigExecRbfDistanceMethod method, int axis, double *row,
 }
 
 /// The arc length between two unit quaternions; dot^2 makes it sign-blind.
-inline double
-ArcLength(const double *a, const double *b)
+inline RigExecReal
+ArcLength(const RigExecReal *a, const RigExecReal *b)
 {
-    const double dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
-    const double dotSqr = dot * dot;
+    const RigExecReal dot =
+        a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    const RigExecReal dotSqr = dot * dot;
     if (dotSqr > 1.0) {
         return 0.0;
     }
     return std::acos(2.0 * dotSqr - 1.0);
 }
 
-inline double
-Distance(RigExecRbfDistanceMethod method, const double *target,
-         const double *input, size_t rawCount)
+inline RigExecReal
+Distance(RigExecRbfDistanceMethod method, const RigExecReal *target,
+         const RigExecReal *input, size_t rawCount)
 {
-    double sum = 0.0;
+    RigExecReal sum = 0.0;
     if (method == RigExecRbfDistanceMethod::Euclidean) {
         for (size_t i = 0; i < rawCount; ++i) {
-            const double d = target[i] - input[i];
+            const RigExecReal d = target[i] - input[i];
             sum += d * d;
         }
     } else if (method == RigExecRbfDistanceMethod::TwistAngle) {
         for (size_t i = 0; i < rawCount / 4; ++i) {
-            const double d = target[4 * i] - input[4 * i];
+            const RigExecReal d = target[4 * i] - input[4 * i];
             sum += d * d;
         }
     } else {
         for (size_t i = 0; i < rawCount / 4; ++i) {
-            const double arc = ArcLength(target + 4 * i, input + 4 * i);
+            const RigExecReal arc = ArcLength(target + 4 * i, input + 4 * i);
             sum += arc * arc;
         }
     }
     return std::sqrt(sum);
 }
 
-inline double
-Power(double base, int exponent)
+inline RigExecReal
+Power(RigExecReal base, int exponent)
 {
-    double result = base;
+    RigExecReal result = base;
     for (int i = 1; i < exponent; ++i) {
         result *= base;
     }
@@ -282,8 +285,9 @@ Power(double base, int exponent)
 
 /// A non-positive radius answers 1 at zero distance and 0 elsewhere, the
 /// limit of every function as the radius shrinks.
-inline double
-Weight(RigExecRbfWeightFunction function, double distance, double radius)
+inline RigExecReal
+Weight(RigExecRbfWeightFunction function, RigExecReal distance,
+       RigExecReal radius)
 {
     if (!(radius > 0.0)) {
         return distance <= 0.0 ? 1.0 : 0.0;
@@ -306,12 +310,12 @@ Weight(RigExecRbfWeightFunction function, double distance, double radius)
 /// Crout LU decomposition with implicit row scaling, RigLogic's `decompose`.
 /// False when a row is all zero, leaving `a` untouched.
 inline bool
-Decompose(std::vector<double> &a, size_t n, std::vector<size_t> &permute)
+Decompose(std::vector<RigExecReal> &a, size_t n, std::vector<size_t> &permute)
 {
-    constexpr double absmin = 1.0e-20;
-    std::vector<double> scale(n, 0.0);
+    constexpr RigExecReal absmin = 1.0e-20;
+    std::vector<RigExecReal> scale(n, 0.0);
     for (size_t i = 0; i < n; ++i) {
-        double rowMax = 0.0;
+        RigExecReal rowMax = 0.0;
         for (size_t j = 0; j < n; ++j) {
             rowMax = std::max(rowMax, std::abs(a[i * n + j]));
         }
@@ -322,21 +326,21 @@ Decompose(std::vector<double> &a, size_t n, std::vector<size_t> &permute)
     }
     for (size_t j = 0; j < n; ++j) {
         for (size_t i = 0; i < j; ++i) {
-            double sum = a[i * n + j];
+            RigExecReal sum = a[i * n + j];
             for (size_t k = 0; k < i; ++k) {
                 sum -= a[i * n + k] * a[k * n + j];
             }
             a[i * n + j] = sum;
         }
         size_t iMax = 0;
-        double colMax = 0.0;
+        RigExecReal colMax = 0.0;
         for (size_t i = j; i < n; ++i) {
-            double sum = a[i * n + j];
+            RigExecReal sum = a[i * n + j];
             for (size_t k = 0; k < j; ++k) {
                 sum -= a[i * n + k] * a[k * n + j];
             }
             a[i * n + j] = sum;
-            const double temp = scale[i] * std::abs(sum);
+            const RigExecReal temp = scale[i] * std::abs(sum);
             if (temp >= colMax) {
                 colMax = temp;
                 iMax = i;
@@ -353,7 +357,7 @@ Decompose(std::vector<double> &a, size_t n, std::vector<size_t> &permute)
             a[j * n + j] = absmin;
         }
         if (j != n - 1) {
-            const double temp = 1.0 / a[j * n + j];
+            const RigExecReal temp = 1.0 / a[j * n + j];
             for (size_t i = j + 1; i < n; ++i) {
                 a[i * n + j] *= temp;
             }
@@ -365,13 +369,13 @@ Decompose(std::vector<double> &a, size_t n, std::vector<size_t> &permute)
 /// Forward and back substitution against a Decompose result, RigLogic's
 /// `substitute`.
 inline void
-Substitute(const std::vector<double> &a, size_t n,
-           const std::vector<size_t> &permute, std::vector<double> &b)
+Substitute(const std::vector<RigExecReal> &a, size_t n,
+           const std::vector<size_t> &permute, std::vector<RigExecReal> &b)
 {
     size_t ii = 0;
     for (size_t i = 0; i < n; ++i) {
         const size_t ip = permute[i];
-        double sum = b[ip];
+        RigExecReal sum = b[ip];
         b[ip] = b[i];
         if (ii) {
             for (size_t j = ii - 1; j < i; ++j) {
@@ -384,7 +388,7 @@ Substitute(const std::vector<double> &a, size_t n,
     }
     for (size_t ipo = n; ipo > 0; --ipo) {
         const size_t i = ipo - 1;
-        double sum = b[i];
+        RigExecReal sum = b[i];
         for (size_t j = i + 1; j < n; ++j) {
             sum -= a[i * n + j] * b[j];
         }
@@ -396,14 +400,14 @@ Substitute(const std::vector<double> &a, size_t n,
 /// RigLogic leaves it; a kernel matrix has ones on its diagonal, so that
 /// never happens here.
 inline void
-Invert(std::vector<double> &m, size_t n)
+Invert(std::vector<RigExecReal> &m, size_t n)
 {
     std::vector<size_t> permute(n, 0);
     if (!Decompose(m, n, permute)) {
         return;
     }
-    std::vector<double> inverse(n * n, 0.0);
-    std::vector<double> column(n, 0.0);
+    std::vector<RigExecReal> inverse(n * n, 0.0);
+    std::vector<RigExecReal> column(n, 0.0);
     for (size_t j = 0; j < n; ++j) {
         std::fill(column.begin(), column.end(), 0.0);
         column[j] = 1.0;
@@ -461,29 +465,29 @@ RigExecRbfMethodBuild(const RigExecRbfMethodDesc &desc,
         }
     }
     out.targetScales = desc.targetScales.empty()
-                           ? std::vector<double>(count, 1.0)
+                           ? std::vector<RigExecReal>(count, 1.0)
                            : desc.targetScales;
-    const std::vector<double> &rows = out.RowsForDistance();
+    const std::vector<RigExecReal> &rows = out.RowsForDistance();
     // The mean over every unordered pair; with fewer than two targets there
     // is no pair and the authored radius stands.
     if (desc.automaticRadius && count >= 2) {
-        double sum = 0.0;
+        RigExecReal sum = 0.0;
         for (size_t i = 0; i < count; ++i) {
             for (size_t j = i + 1; j < count; ++j) {
                 sum += Distance(out.distanceMethod, rows.data() + j * raw,
                                 rows.data() + i * raw, raw);
             }
         }
-        out.radius = sum / (double(count) * double(count - 1) / 2.0);
+        out.radius = sum / (RigExecReal(count) * RigExecReal(count - 1) / 2.0);
     }
     if (out.solverType == RigExecRbfSolverType::Interpolative) {
         out.coefficients.assign(count * count, 0.0);
         for (size_t i = 0; i < count; ++i) {
             for (size_t j = i; j < count; ++j) {
-                const double d = Distance(out.distanceMethod,
-                                          rows.data() + j * raw,
-                                          rows.data() + i * raw, raw);
-                const double w = Weight(out.weightFunction, d, out.radius);
+                const RigExecReal d =
+                    Distance(out.distanceMethod, rows.data() + j * raw,
+                             rows.data() + i * raw, raw);
+                const RigExecReal w = Weight(out.weightFunction, d, out.radius);
                 out.coefficients[i * count + j] = w;
                 out.coefficients[j * count + i] = w;
             }
@@ -504,18 +508,19 @@ RigExecRbfMethodCoincident(const RigExecRbfMethodTable &table, size_t i,
                            size_t j)
 {
     const size_t raw = table.rawCount;
-    const double *a = table.RowsForDistance().data() + i * raw;
-    const double *b = table.RowsForDistance().data() + j * raw;
+    const RigExecReal *a = table.RowsForDistance().data() + i * raw;
+    const RigExecReal *b = table.RowsForDistance().data() + j * raw;
     if (table.distanceMethod == RigExecRbfDistanceMethod::Euclidean) {
         for (size_t k = 0; k < raw; ++k) {
-            if (std::abs(a[k] - b[k]) > 1.0e-9 * std::max(1.0, std::abs(a[k]))) {
+            if (std::abs(a[k] - b[k]) >
+                1.0e-9 * std::max(1.0, std::abs(a[k]))) {
                 return false;
             }
         }
         return true;
     }
     for (size_t q = 0; q < raw / 4; ++q) {
-        const double *x = a + 4 * q, *y = b + 4 * q;
+        const RigExecReal *x = a + 4 * q, *y = b + 4 * q;
         if (table.distanceMethod == RigExecRbfDistanceMethod::TwistAngle) {
             if (std::abs(x[0] - y[0]) > 1.0e-6) {
                 return false;
@@ -539,26 +544,26 @@ RigExecRbfMethodScratchSize(const RigExecRbfMethodTable &table)
 /// holds RigExecRbfMethodScratchSize doubles; `weights` holds targetCount.
 inline void
 RigExecRbfMethodEvaluate(const RigExecRbfMethodTable &table,
-                         const double *input, double *scratch,
-                         double *weights)
+                         const RigExecReal *input, RigExecReal *scratch,
+                         RigExecReal *weights)
 {
     using namespace rbfMethodDetail;
     const size_t raw = table.rawCount;
     const size_t count = table.targetCount;
-    double *converted = scratch;
-    double *kernel = scratch + raw;
+    RigExecReal *converted = scratch;
+    RigExecReal *kernel = scratch + raw;
     std::copy(input, input + raw, converted);
     ConvertInput(table.distanceMethod, table.twistAxis, converted, raw);
-    const std::vector<double> &rows = table.RowsForDistance();
+    const std::vector<RigExecReal> &rows = table.RowsForDistance();
     for (size_t t = 0; t < count; ++t) {
         kernel[t] = Weight(table.weightFunction,
-                           Distance(table.distanceMethod,
-                                    rows.data() + t * raw, converted, raw),
+                           Distance(table.distanceMethod, rows.data() + t * raw,
+                                    converted, raw),
                            table.radius);
     }
     if (table.solverType == RigExecRbfSolverType::Interpolative) {
         for (size_t i = 0; i < count; ++i) {
-            double weight = 0.0;
+            RigExecReal weight = 0.0;
             for (size_t j = 0; j < count; ++j) {
                 weight += table.coefficients[i * count + j] * kernel[j];
             }
@@ -567,11 +572,11 @@ RigExecRbfMethodEvaluate(const RigExecRbfMethodTable &table,
     } else {
         std::copy(kernel, kernel + count, weights);
     }
-    double sum = 0.0;
+    RigExecReal sum = 0.0;
     for (size_t t = 0; t < count; ++t) {
         sum += weights[t];
     }
-    double ratio = 1.0;
+    RigExecReal ratio = 1.0;
     if (sum > 1.0 ||
         table.normalizeMethod == RigExecRbfNormalizeMethod::Always) {
         // Every weight is non-negative, so a zero sum means every weight is
@@ -579,7 +584,7 @@ RigExecRbfMethodEvaluate(const RigExecRbfMethodTable &table,
         ratio = sum > 0.0 ? 1.0 / sum : 0.0;
     }
     for (size_t t = 0; t < count; ++t) {
-        const double weight = weights[t] * ratio * table.targetScales[t];
+        const RigExecReal weight = weights[t] * ratio * table.targetScales[t];
         weights[t] = weight > table.weightThreshold ? weight : 0.0;
     }
 }

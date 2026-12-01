@@ -7,6 +7,7 @@
 /// the Patch op.
 
 #include "rigExecMath/rangeRunner.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <atomic>
@@ -28,15 +29,15 @@ namespace rigExec {
 template <class V3f> struct RigExecNurbsPatchKernel {
     const V3f *points = nullptr;
     size_t pointCount = 0;
-    const double *pointWeights = nullptr;
+    const RigExecReal *pointWeights = nullptr;
     size_t pointWeightCount = 0;
     int uVertexCount = 0;
     int vVertexCount = 0;
     int uOrder = 0;
     int vOrder = 0;
-    const double *uKnots = nullptr;
+    const RigExecReal *uKnots = nullptr;
     size_t uKnotCount = 0;
-    const double *vKnots = nullptr;
+    const RigExecReal *vKnots = nullptr;
     size_t vKnotCount = 0;
     bool uPeriodic = false;
     bool vPeriodic = false;
@@ -93,19 +94,19 @@ template <class V3f> struct RigExecNurbsPatchKernel {
     }
 
     /// Active parameter domains [knots[order-1], knots[vertexCount]].
-    double UDomainStart() const
+    RigExecReal UDomainStart() const
     {
         return uKnots[size_t(uOrder) - 1];
     }
-    double UDomainEnd() const
+    RigExecReal UDomainEnd() const
     {
         return uKnots[size_t(uVertexCount)];
     }
-    double VDomainStart() const
+    RigExecReal VDomainStart() const
     {
         return vKnots[size_t(vOrder) - 1];
     }
-    double VDomainEnd() const
+    RigExecReal VDomainEnd() const
     {
         return vKnots[size_t(vVertexCount)];
     }
@@ -113,11 +114,11 @@ template <class V3f> struct RigExecNurbsPatchKernel {
     /// Evaluates the patch at normalized parameters (uNorm, vNorm) in [0, 1],
     /// clamping for open form and wrapping into [0, 1) for periodic/closed
     /// form before mapping to the active knot domain. Accumulates in double.
-    V3f EvaluateNormalized(double uNorm, double vNorm) const
+    V3f EvaluateNormalized(RigExecReal uNorm, RigExecReal vNorm) const
     {
-        const auto mapParam = [](double norm, bool periodic, double d0,
-                                 double d1) {
-            double t = norm;
+        const auto mapParam = [](RigExecReal norm, bool periodic,
+                                 RigExecReal d0, RigExecReal d1) {
+            RigExecReal t = norm;
             if (periodic) {
                 t = t - std::floor(t);
                 if (t < 0.0 || t >= 1.0) {
@@ -128,29 +129,29 @@ template <class V3f> struct RigExecNurbsPatchKernel {
             }
             return std::min(std::max(d0 + t * (d1 - d0), d0), d1);
         };
-        const double u =
+        const RigExecReal u =
             mapParam(uNorm, uPeriodic, UDomainStart(), UDomainEnd());
-        const double v =
+        const RigExecReal v =
             mapParam(vNorm, vPeriodic, VDomainStart(), VDomainEnd());
 
-        const auto evalBasis = [](double param, int order, size_t vertexCount,
-                                  const double *knots, size_t *spanOut,
-                                  double *N) {
+        const auto evalBasis = [](RigExecReal param, int order,
+                                  size_t vertexCount, const RigExecReal *knots,
+                                  size_t *spanOut, RigExecReal *N) {
             const int degree = order - 1;
             size_t span = size_t(degree);
             while (span + 1 < vertexCount && knots[span + 1] <= param) {
                 ++span;
             }
             *spanOut = span;
-            double left[16], right[16];
+            RigExecReal left[16], right[16];
             N[0] = 1.0;
             for (int j = 1; j <= degree; ++j) {
                 left[j] = param - knots[span + 1 - size_t(j)];
                 right[j] = knots[span + size_t(j)] - param;
-                double saved = 0.0;
+                RigExecReal saved = 0.0;
                 for (int r = 0; r < j; ++r) {
-                    const double denom = right[r + 1] + left[j - r];
-                    const double temp = denom != 0.0 ? N[r] / denom : 0.0;
+                    const RigExecReal denom = right[r + 1] + left[j - r];
+                    const RigExecReal temp = denom != 0.0 ? N[r] / denom : 0.0;
                     N[r] = saved + right[r + 1] * temp;
                     saved = left[j - r] * temp;
                 }
@@ -159,41 +160,41 @@ template <class V3f> struct RigExecNurbsPatchKernel {
         };
 
         size_t su = 0, sv = 0;
-        double Nu[16], Nv[16];
+        RigExecReal Nu[16], Nv[16];
         evalBasis(u, uOrder, size_t(uVertexCount), uKnots, &su, Nu);
         evalBasis(v, vOrder, size_t(vVertexCount), vKnots, &sv, Nv);
 
         const int pu = uOrder - 1;
         const int pv = vOrder - 1;
         const size_t nu = size_t(uVertexCount);
-        double sum[3] = {0.0, 0.0, 0.0};
+        RigExecReal sum[3] = {0.0, 0.0, 0.0};
         if (pointWeightCount == 0) {
             for (int b = 0; b <= pv; ++b) {
                 const size_t iv = sv - size_t(pv) + size_t(b);
-                double row[3] = {0.0, 0.0, 0.0};
+                RigExecReal row[3] = {0.0, 0.0, 0.0};
                 for (int a = 0; a <= pu; ++a) {
                     const size_t iu = su - size_t(pu) + size_t(a);
                     const V3f &q = points[iv * nu + iu];
                     for (int c = 0; c < 3; ++c)
-                        row[c] += double(q[c]) * Nu[a];
+                        row[c] += RigExecReal(q[c]) * Nu[a];
                 }
                 for (int c = 0; c < 3; ++c)
                     sum[c] += row[c] * Nv[b];
             }
             return V3f(float(sum[0]), float(sum[1]), float(sum[2]));
         }
-        double wSum = 0.0;
+        RigExecReal wSum = 0.0;
         for (int b = 0; b <= pv; ++b) {
             const size_t iv = sv - size_t(pv) + size_t(b);
-            double row[3] = {0.0, 0.0, 0.0};
-            double wRow = 0.0;
+            RigExecReal row[3] = {0.0, 0.0, 0.0};
+            RigExecReal wRow = 0.0;
             for (int a = 0; a <= pu; ++a) {
                 const size_t iu = su - size_t(pu) + size_t(a);
                 const size_t idx = iv * nu + iu;
-                const double w = Nu[a] * pointWeights[idx];
+                const RigExecReal w = Nu[a] * pointWeights[idx];
                 const V3f &q = points[idx];
                 for (int c = 0; c < 3; ++c)
-                    row[c] += double(q[c]) * w;
+                    row[c] += RigExecReal(q[c]) * w;
                 wRow += w;
             }
             for (int c = 0; c < 3; ++c)
@@ -203,7 +204,7 @@ template <class V3f> struct RigExecNurbsPatchKernel {
         if (!(wSum > 0.0)) {
             return V3f(0.0f, 0.0f, 0.0f);
         }
-        const double inverse = 1.0 / wSum;
+        const RigExecReal inverse = 1.0 / wSum;
         return V3f(float(sum[0] * inverse), float(sum[1] * inverse),
                    float(sum[2] * inverse));
     }
@@ -252,24 +253,24 @@ RigExecApplyPatchKernel(V3f *points, size_t count,
         reinterpret_cast<std::uintptr_t>(uvPoints + uvPointCount);
     const bool overlaps = uvBegin < outEnd && outBegin < uvEnd;
     std::atomic<bool> finite(true);
-    RigExecRunRanges(
-        overlaps ? nullptr : ranges, n, 512, [&](size_t begin, size_t end) {
-            for (size_t i = begin; i < end; ++i) {
-                if (!finite.load(std::memory_order_relaxed)) {
-                    return;
-                }
-                const V3f &uv = uvPoints[broadcast ? 0 : i];
-                const V3f evaluated =
-                    patch.EvaluateNormalized(double(uv[0]), double(uv[1]));
-                if (!std::isfinite(evaluated[0]) ||
-                    !std::isfinite(evaluated[1]) ||
-                    !std::isfinite(evaluated[2])) {
-                    finite.store(false, std::memory_order_relaxed);
-                    return;
-                }
-                out[i] = evaluated;
-            }
-        });
+    RigExecRunRanges(overlaps ? nullptr : ranges, n, 512,
+                     [&](size_t begin, size_t end) {
+                         for (size_t i = begin; i < end; ++i) {
+                             if (!finite.load(std::memory_order_relaxed)) {
+                                 return;
+                             }
+                             const V3f &uv = uvPoints[broadcast ? 0 : i];
+                             const V3f evaluated = patch.EvaluateNormalized(
+                                 RigExecReal(uv[0]), RigExecReal(uv[1]));
+                             if (!std::isfinite(evaluated[0]) ||
+                                 !std::isfinite(evaluated[1]) ||
+                                 !std::isfinite(evaluated[2])) {
+                                 finite.store(false, std::memory_order_relaxed);
+                                 return;
+                             }
+                             out[i] = evaluated;
+                         }
+                     });
     return finite.load();
 }
 
@@ -280,7 +281,7 @@ RigExecApplyPatchKernel(V3f *points, size_t count,
 /// weight is not finite.
 template <class V3f>
 bool
-RigExecMixPatchShapes(const V3f *const *shapes, const double *weights,
+RigExecMixPatchShapes(const V3f *const *shapes, const RigExecReal *weights,
                       size_t shapeCount, V3f *uvPoints, size_t count,
                       const RigExecRangeRunner *ranges = nullptr)
 {
@@ -294,15 +295,16 @@ RigExecMixPatchShapes(const V3f *const *shapes, const double *weights,
     // Each point mixes independently, so the loop may be split.
     RigExecRunRanges(ranges, count, 1024, [&](size_t begin, size_t end) {
         for (size_t i = begin; i < end; ++i) {
-            double u = double(neutral[i][0]), v = double(neutral[i][1]);
+            RigExecReal u = RigExecReal(neutral[i][0]),
+                        v = RigExecReal(neutral[i][1]);
             for (size_t k = 0; k < shapeCount; ++k) {
                 if (weights[k] == 0.0) {
                     continue;
                 }
-                u += weights[k] *
-                     (double(shapes[k][i][0]) - double(neutral[i][0]));
-                v += weights[k] *
-                     (double(shapes[k][i][1]) - double(neutral[i][1]));
+                u += weights[k] * (RigExecReal(shapes[k][i][0]) -
+                                   RigExecReal(neutral[i][0]));
+                v += weights[k] * (RigExecReal(shapes[k][i][1]) -
+                                   RigExecReal(neutral[i][1]));
             }
             mixed[i] = V3f(float(u), float(v), neutral[i][2]);
         }
@@ -367,7 +369,7 @@ RigExecTouchPatchContacts(const int *lower, size_t lowerCount, const int *upper,
         V3f &above = uvPoints[upper[k]];
         if (below[1] > above[1]) {
             const float mid =
-                float(0.5 * (double(below[1]) + double(above[1])));
+                float(0.5 * (RigExecReal(below[1]) + RigExecReal(above[1])));
             below[1] = mid;
             above[1] = mid;
         }

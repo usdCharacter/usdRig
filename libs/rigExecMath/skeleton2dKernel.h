@@ -69,6 +69,7 @@
 #define RIGEXEC_MATH_SKELETON2D_KERNEL_H
 
 #include "rigExecMath/jointGroupKernel.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <array>
@@ -125,11 +126,11 @@ inline constexpr size_t kRigExecSkeleton2dMaxChain = 32;
 inline constexpr int kRigExecSkeleton2dLockSweeps = 1024;
 /// A lock is reached when the locked base is within this of its reference,
 /// relative to the chain's reach (max(1, reach)). Retries run only past it.
-inline constexpr double kRigExecSkeleton2dLockReachTolerance = 1e-9;
+inline constexpr RigExecReal kRigExecSkeleton2dLockReachTolerance = 1e-9;
 /// A closed-form turn within this many degrees outside a limit is clamped onto it.
-inline constexpr double kRigExecSkeleton2dLimitSlack = 1e-9;
+inline constexpr RigExecReal kRigExecSkeleton2dLimitSlack = 1e-9;
 /// |cross| below this * l1 * l2: a straight chain (no bend side).
-inline constexpr double kRigExecSkeleton2dBendSideEpsilon = 1e-9;
+inline constexpr RigExecReal kRigExecSkeleton2dBendSideEpsilon = 1e-9;
 /// The thirteen channels a bone reads, in RigExecBone2dChannels order.
 inline constexpr size_t kRigExecBone2dChannelCount = 13;
 /// Whether channel \p c (sideFlip, endFlip, lock) is a bool.
@@ -151,7 +152,7 @@ RigExecBone2dChannelStorage(size_t c)
     return RigExecBone2dChannelIsBool(c) ? c - 4 : (c < 4 ? c : c - 3);
 }
 /// Along-bone scales whose magnitude is below this get no cross scale.
-inline constexpr double kRigExecBone2dMinScale = 1e-6;
+inline constexpr RigExecReal kRigExecBone2dMinScale = 1e-6;
 
 /// Structural per-bone facts: the hierarchy and the uniform
 /// RigExecBone2dAPI settings, compiled into the record (an edit recompiles).
@@ -162,16 +163,16 @@ inline constexpr double kRigExecBone2dMinScale = 1e-6;
 struct RigExecBone2dSetup {
     int32_t parent = -1; ///< namespace parent bone, -1 root
     uint8_t flags = 0;
-    double minAngle = 0,
-           maxAngle = 0; ///< degrees, relative to the setup local angle
+    RigExecReal minAngle = 0,
+                maxAngle = 0; ///< degrees, relative to the setup local angle
     RigExecBone2dScaling scaling = RigExecBone2dScaling::Normal;
-    double squashFactor = 1;
-    double maxStretch = 1;
+    RigExecReal squashFactor = 1;
+    RigExecReal maxStretch = 1;
     /// The tip (with kRigExecBone2dTip): bone tipBone's setup base when the
     /// first joint child is a bone of the skeleton (solve order), otherwise
     /// (tipX, tipY) in this bone's setup frame (an End joint's rest).
     int32_t tipBone = -1;
-    double tipX = 0, tipY = 0;
+    RigExecReal tipX = 0, tipY = 0;
     /// Parent spaces of a space switch on the bone, in rigExec:sources
     /// order, in RigExecSkeleton2dStatic::spaceSources. Empty (count 0)
     /// keeps the namespace parent every frame. spaceSelector names the
@@ -185,7 +186,8 @@ struct RigExecBone2dSetup {
     /// A zero factor, or no controller, leaves that kind alone.
     // Delta form: a controller adds its change from rest, scaled by the factor.
     int32_t angleController = -1, posController = -1, scaleController = -1;
-    double angleFactor = 0, posFactorX = 0, posFactorY = 0, scaleFactor = 0;
+    RigExecReal angleFactor = 0, posFactorX = 0, posFactorY = 0,
+                scaleFactor = 0;
 
     bool operator==(const RigExecBone2dSetup &o) const
     {
@@ -226,8 +228,8 @@ struct RigExecSkeleton2dStatic {
 /// A bone's setup frame, planar: a value. The solver rest route refreshes
 /// it from rest:space whenever that rest moves, without a recompile.
 struct RigExecBone2dRest {
-    double x = 0, y = 0; ///< setup base in the plane
-    double angle = 0;    ///< setup world angle, degrees
+    RigExecReal x = 0, y = 0; ///< setup base in the plane
+    RigExecReal angle = 0;    ///< setup world angle, degrees
 };
 
 /// One evaluation's values besides the channels: each outside parent
@@ -238,30 +240,31 @@ struct RigExecSkeleton2dFrameInputs {
     const RigExecBone2dRest *externalRests = nullptr;
     const RigExecBone2dRest *externalPoses = nullptr;
     size_t externalCount = 0;
-    const double *selectors = nullptr;
+    const RigExecReal *selectors = nullptr;
     size_t selectorCount = 0;
-    const double *groupSelectors = nullptr;
+    const RigExecReal *groupSelectors = nullptr;
     size_t groupSelectorCount = 0;
 };
 
 /// One evaluation's channel values, read at the boundary. A channel that
 /// property movers revise arrives as that chain's result.
 struct RigExecBone2dChannels {
-    double tx = 0, ty = 0, rz = 0, sx = 1;
+    RigExecReal tx = 0, ty = 0, rz = 0, sx = 1;
     bool sideFlip = false, endFlip = false, lock = false;
-    double lockX = 0, lockY = 0, lockAngle = 0;
+    RigExecReal lockX = 0, lockY = 0, lockAngle = 0;
     // The offset sits in the parent's frame.
-    double offsetX = 0, offsetY = 0;
+    RigExecReal offsetX = 0, offsetY = 0;
     /// Index into the bone's target candidates (rounded; negative or out
     /// of range keeps no target).
-    double targetIndex = -1;
+    RigExecReal targetIndex = -1;
 };
 
 /// Sets channel \p c of \p channels (avars:tx, ty, rz, sx, sideFlip,
 /// endFlip, lock, lockX, lockY, lockAngle, offsetX, offsetY, targetIndex;
 /// a bool channel is true when \p value is not 0).
 inline void
-RigExecBone2dSetChannel(RigExecBone2dChannels *channels, size_t c, double value)
+RigExecBone2dSetChannel(RigExecBone2dChannels *channels, size_t c,
+                        RigExecReal value)
 {
     switch (c) {
     case 0:
@@ -310,9 +313,9 @@ RigExecBone2dSetChannel(RigExecBone2dChannels *channels, size_t c, double value)
 
 /// A 2D affine frame: p' = origin + p.x * xAxis + p.y * yAxis.
 struct RigExecBone2dFrame {
-    double originX = 0, originY = 0;
-    double xAxisX = 1, xAxisY = 0;
-    double yAxisX = 0, yAxisY = 1;
+    RigExecReal originX = 0, originY = 0;
+    RigExecReal xAxisX = 1, xAxisY = 0;
+    RigExecReal yAxisX = 0, yAxisY = 1;
 };
 
 /// Scratch the solve reuses; owned by the operation's workspace. Every
@@ -324,13 +327,13 @@ struct RigExecSkeleton2dWorkspace {
     /// angle the bone turns from (setup local angle, or the setup world
     /// angle for an independent bone), the rest local and solved local
     /// positions.
-    std::vector<double> localAngle, scale;
-    std::vector<double> baseAngle, restLocalX, restLocalY, localX, localY;
+    std::vector<RigExecReal> localAngle, scale;
+    std::vector<RigExecReal> baseAngle, restLocalX, restLocalY, localX, localY;
     /// Per bone: this frame's parent spaces (spaceB blends in by
     /// spaceBlend; equal to spaceA when it does not) and the tip in the
     /// bone's setup frame (zero for a pin).
     std::vector<int32_t> spaceA, spaceB;
-    std::vector<double> spaceBlend, tipX, tipY;
+    std::vector<RigExecReal> spaceBlend, tipX, tipY;
     /// Each outside parent space's posed frame this evaluation.
     std::vector<RigExecBone2dFrame> external;
     std::vector<int32_t> chain;
@@ -350,15 +353,15 @@ struct RigExecSkeleton2dWorkspace {
 /// The cross scale of \p scaling for along-bone scale \p sx: normal 1,
 /// uniform sx, squashStretch |sx|^(-squashFactor) (1 when |sx| is below
 /// kRigExecBone2dMinScale, where the volume rule has no finite answer).
-inline double
-RigExecBone2dCrossScale(RigExecBone2dScaling scaling, double sx,
-                        double squashFactor)
+inline RigExecReal
+RigExecBone2dCrossScale(RigExecBone2dScaling scaling, RigExecReal sx,
+                        RigExecReal squashFactor)
 {
     switch (scaling) {
     case RigExecBone2dScaling::Uniform:
         return sx;
     case RigExecBone2dScaling::SquashStretch: {
-        const double magnitude = std::fabs(sx);
+        const RigExecReal magnitude = std::fabs(sx);
         if (!(magnitude >= kRigExecBone2dMinScale)) {
             return 1.0;
         }
@@ -374,17 +377,17 @@ RigExecBone2dCrossScale(RigExecBone2dScaling scaling, double sx,
 /// [restLocal + minAngle, restLocal + maxAngle]. Evaluation never applies
 /// it to keyed or driven channels. A tool clamping an avars:rz delta passes
 /// restLocal = 0. Reversed limits are taken in order.
-inline double
-RigExecBone2dClampLocalAngle(double restLocal, double minAngle, double maxAngle,
-                             double value)
+inline RigExecReal
+RigExecBone2dClampLocalAngle(RigExecReal restLocal, RigExecReal minAngle,
+                             RigExecReal maxAngle, RigExecReal value)
 {
-    const double lo = restLocal + std::min(minAngle, maxAngle);
-    const double hi = restLocal + std::max(minAngle, maxAngle);
+    const RigExecReal lo = restLocal + std::min(minAngle, maxAngle);
+    const RigExecReal hi = restLocal + std::max(minAngle, maxAngle);
     return std::min(std::max(value, lo), hi);
 }
 
 /// Tolerance of the planar rest check.
-inline constexpr double kRigExecBone2dPlanarTolerance = 1e-9;
+inline constexpr RigExecReal kRigExecBone2dPlanarTolerance = 1e-9;
 
 /// A setup frame given as four landmark points (origin, origin + X,
 /// origin + Y, origin + Z; rig-common space) as a planar rest. False when
@@ -392,12 +395,14 @@ inline constexpr double kRigExecBone2dPlanarTolerance = 1e-9;
 /// orthogonal and in the XY plane, Z = +Z (each within
 /// kRigExecBone2dPlanarTolerance). The origin's z is not part of the rest.
 inline bool
-RigExecBone2dRestFromLandmarks(const double origin[3], const double xPoint[3],
-                               const double yPoint[3], const double zPoint[3],
+RigExecBone2dRestFromLandmarks(const RigExecReal origin[3],
+                               const RigExecReal xPoint[3],
+                               const RigExecReal yPoint[3],
+                               const RigExecReal zPoint[3],
                                RigExecBone2dRest *rest)
 {
-    const double tol = kRigExecBone2dPlanarTolerance;
-    double x[3], y[3], z[3];
+    const RigExecReal tol = kRigExecBone2dPlanarTolerance;
+    RigExecReal x[3], y[3], z[3];
     for (int a = 0; a < 3; ++a) {
         x[a] = xPoint[a] - origin[a];
         y[a] = yPoint[a] - origin[a];
@@ -432,39 +437,39 @@ RigExecBone2dRestFromLandmarks(const double origin[3], const double xPoint[3],
 /// the placement (the axes are normalized before the checks). False for a
 /// frame that is degenerate, mirrored or not a rotation about +Z.
 inline bool
-RigExecBone2dPlacementFromLandmarks(const double origin[3],
-                                    const double xPoint[3],
-                                    const double yPoint[3],
-                                    const double zPoint[3],
+RigExecBone2dPlacementFromLandmarks(const RigExecReal origin[3],
+                                    const RigExecReal xPoint[3],
+                                    const RigExecReal yPoint[3],
+                                    const RigExecReal zPoint[3],
                                     RigExecBone2dRest *placement)
 {
-    double x[3], y[3], z[3];
+    RigExecReal x[3], y[3], z[3];
     for (int a = 0; a < 3; ++a) {
         x[a] = xPoint[a] - origin[a];
         y[a] = yPoint[a] - origin[a];
         z[a] = zPoint[a] - origin[a];
     }
-    const double lx = std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
-    const double ly = std::sqrt(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]);
-    const double lz = std::sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+    const RigExecReal lx = std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+    const RigExecReal ly = std::sqrt(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]);
+    const RigExecReal lz = std::sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
     if (!(lx > 0) || !(ly > 0) || !(lz > 0) || !std::isfinite(lx) ||
         !std::isfinite(ly) || !std::isfinite(lz) || !std::isfinite(origin[0]) ||
         !std::isfinite(origin[1]) || !std::isfinite(origin[2])) {
         return false;
     }
-    double ox[3], oy[3], oz[3];
+    RigExecReal ox[3], oy[3], oz[3];
     for (int a = 0; a < 3; ++a) {
         ox[a] = x[a] / lx;
         oy[a] = y[a] / ly;
         oz[a] = z[a] / lz;
     }
-    double stand[3];
+    RigExecReal stand[3];
     for (int a = 0; a < 3; ++a)
         stand[a] = origin[a] + ox[a];
-    double side[3];
+    RigExecReal side[3];
     for (int a = 0; a < 3; ++a)
         side[a] = origin[a] + oy[a];
-    double up[3];
+    RigExecReal up[3];
     for (int a = 0; a < 3; ++a)
         up[a] = origin[a] + oz[a];
     return RigExecBone2dRestFromLandmarks(origin, stand, side, up, placement);
@@ -472,12 +477,12 @@ RigExecBone2dPlacementFromLandmarks(const double origin[3],
 
 namespace skeleton2d_detail {
 
-inline constexpr double kPi = 3.14159265358979323846;
-inline constexpr double kDegToRad = kPi / 180.0;
-inline constexpr double kRadToDeg = 180.0 / kPi;
+inline constexpr RigExecReal kPi = 3.14159265358979323846;
+inline constexpr RigExecReal kDegToRad = kPi / 180.0;
+inline constexpr RigExecReal kRadToDeg = 180.0 / kPi;
 
 inline bool
-Finite(double v)
+Finite(RigExecReal v)
 {
     return std::isfinite(v);
 }
@@ -486,8 +491,8 @@ inline RigExecBone2dFrame
 RestFrame(const RigExecBone2dRest &rest)
 {
     RigExecBone2dFrame f;
-    const double c = std::cos(rest.angle * kDegToRad);
-    const double s = std::sin(rest.angle * kDegToRad);
+    const RigExecReal c = std::cos(rest.angle * kDegToRad);
+    const RigExecReal s = std::sin(rest.angle * kDegToRad);
     f.originX = rest.x;
     f.originY = rest.y;
     f.xAxisX = c;
@@ -498,10 +503,10 @@ RestFrame(const RigExecBone2dRest &rest)
 }
 
 /// Wraps degrees into (-180, 180].
-inline double
-Wrap180(double degrees)
+inline RigExecReal
+Wrap180(RigExecReal degrees)
 {
-    double w = std::fmod(degrees, 360.0);
+    RigExecReal w = std::fmod(degrees, 360.0);
     if (w <= -180.0)
         w += 360.0;
     else if (w > 180.0)
@@ -510,13 +515,13 @@ Wrap180(double degrees)
 }
 
 /// +1 when \p f keeps orientation, -1 when it mirrors.
-inline double
+inline RigExecReal
 Parity(const RigExecBone2dFrame &f)
 {
     return (f.xAxisX * f.yAxisY - f.xAxisY * f.yAxisX) < 0 ? -1.0 : 1.0;
 }
 
-inline double
+inline RigExecReal
 WorldAngle(const RigExecBone2dFrame &f)
 {
     return std::atan2(f.xAxisY, f.xAxisX) * kRadToDeg;
@@ -525,9 +530,9 @@ WorldAngle(const RigExecBone2dFrame &f)
 /// An affine frame of four landmarks: a point is o + c * m (row c, the rows
 /// of m the frame's axes); inverse is m^-1, so c = (p - o) * inverse.
 struct Affine {
-    double o[3] = {0, 0, 0};
-    double m[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-    double inverse[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    RigExecReal o[3] = {0, 0, 0};
+    RigExecReal m[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    RigExecReal inverse[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
 };
 
 /// The frame of landmarks \p lm (origin, +X, +Y, +Z tips). False when the
@@ -541,15 +546,15 @@ AffineOf(const Landmarks &lm, Affine *f)
         for (int k = 0; k < 3; ++k)
             f->m[k][a] = lm[size_t(k) + 1][a] - lm[0][a];
     }
-    const double(&m)[3][3] = f->m;
-    const double c00 = m[1][1] * m[2][2] - m[1][2] * m[2][1];
-    const double c01 = m[1][2] * m[2][0] - m[1][0] * m[2][2];
-    const double c02 = m[1][0] * m[2][1] - m[1][1] * m[2][0];
-    const double det = m[0][0] * c00 + m[0][1] * c01 + m[0][2] * c02;
+    const RigExecReal(&m)[3][3] = f->m;
+    const RigExecReal c00 = m[1][1] * m[2][2] - m[1][2] * m[2][1];
+    const RigExecReal c01 = m[1][2] * m[2][0] - m[1][0] * m[2][2];
+    const RigExecReal c02 = m[1][0] * m[2][1] - m[1][1] * m[2][0];
+    const RigExecReal det = m[0][0] * c00 + m[0][1] * c01 + m[0][2] * c02;
     if (!(det != 0) || !std::isfinite(det)) {
         return false;
     }
-    const double inv = 1.0 / det;
+    const RigExecReal inv = 1.0 / det;
     f->inverse[0][0] = c00 * inv;
     f->inverse[1][0] = c01 * inv;
     f->inverse[2][0] = c02 * inv;
@@ -570,9 +575,9 @@ AffineOf(const Landmarks &lm, Affine *f)
 
 /// Point \p p in frame \p f's coordinates: (p - o) * m^-1.
 inline void
-ToFrame(const Affine &f, const double p[3], double c[3])
+ToFrame(const Affine &f, const RigExecReal p[3], RigExecReal c[3])
 {
-    const double d[3] = {p[0] - f.o[0], p[1] - f.o[1], p[2] - f.o[2]};
+    const RigExecReal d[3] = {p[0] - f.o[0], p[1] - f.o[1], p[2] - f.o[2]};
     for (int a = 0; a < 3; ++a) {
         c[a] = d[0] * f.inverse[0][a] + d[1] * f.inverse[1][a] +
                d[2] * f.inverse[2][a];
@@ -581,7 +586,7 @@ ToFrame(const Affine &f, const double p[3], double c[3])
 
 /// Frame \p f's point at coordinates \p c: o + c * m.
 inline void
-FromFrame(const Affine &f, const double c[3], double p[3])
+FromFrame(const Affine &f, const RigExecReal c[3], RigExecReal p[3])
 {
     for (int a = 0; a < 3; ++a) {
         p[a] = f.o[a] + c[0] * f.m[0][a] + c[1] * f.m[1][a] + c[2] * f.m[2][a];
@@ -592,11 +597,11 @@ FromFrame(const Affine &f, const double c[3], double p[3])
 /// copied when \p f is null.
 template <class Landmarks>
 inline void
-LandmarksIn(const Affine *f, const Landmarks &lm, double out[4][3])
+LandmarksIn(const Affine *f, const Landmarks &lm, RigExecReal out[4][3])
 {
     for (size_t i = 0; i < 4; ++i) {
-        const double p[3] = {double(lm[i][0]), double(lm[i][1]),
-                             double(lm[i][2])};
+        const RigExecReal p[3] = {RigExecReal(lm[i][0]), RigExecReal(lm[i][1]),
+                                  RigExecReal(lm[i][2])};
         if (f) {
             ToFrame(*f, p, out[i]);
         } else {
@@ -637,14 +642,14 @@ ComposeUnder(const RigExecBone2dSetup &b, const RigExecBone2dChannels &ch,
              const RigExecSkeleton2dWorkspace &ws)
 {
     const size_t at = 2 * i + c;
-    const double angle = (ws.baseAngle[at] + ws.localAngle[i]) * kDegToRad;
-    const double cs = std::cos(angle), sn = std::sin(angle);
-    const double fx = ch.endFlip ? -1.0 : 1.0;
-    const double fy = ch.sideFlip ? -1.0 : 1.0;
+    const RigExecReal angle = (ws.baseAngle[at] + ws.localAngle[i]) * kDegToRad;
+    const RigExecReal cs = std::cos(angle), sn = std::sin(angle);
+    const RigExecReal fx = ch.endFlip ? -1.0 : 1.0;
+    const RigExecReal fy = ch.sideFlip ? -1.0 : 1.0;
     // The bone's axes in the frame they turn in: its parent space's pose
     // frame, or the plane for the base or an independent angle.
-    const double lxX = fx * cs, lxY = fx * sn;
-    const double lyX = -fy * sn, lyY = fy * cs;
+    const RigExecReal lxX = fx * cs, lxY = fx * sn;
+    const RigExecReal lyX = -fy * sn, lyY = fy * cs;
     RigExecBone2dFrame out;
     const RigExecBone2dFrame *parent = SpaceFrame(ws, source);
     if (!parent) {
@@ -682,20 +687,21 @@ ComposeUnder(const RigExecBone2dSetup &b, const RigExecBone2dChannels &ch,
 /// nearer frame (the space switch's blend, which lerps translation and
 /// slerps rotation, restricted to the plane).
 inline RigExecBone2dFrame
-BlendFrames(const RigExecBone2dFrame &a, const RigExecBone2dFrame &b, double w)
+BlendFrames(const RigExecBone2dFrame &a, const RigExecBone2dFrame &b,
+            RigExecReal w)
 {
     RigExecBone2dFrame out;
     out.originX = (1 - w) * a.originX + w * b.originX;
     out.originY = (1 - w) * a.originY + w * b.originY;
-    const double ta = std::atan2(a.xAxisY, a.xAxisX);
-    double turn = std::atan2(b.xAxisY, b.xAxisX) - ta;
+    const RigExecReal ta = std::atan2(a.xAxisY, a.xAxisX);
+    RigExecReal turn = std::atan2(b.xAxisY, b.xAxisX) - ta;
     if (turn > kPi)
         turn -= 2 * kPi;
     else if (turn <= -kPi)
         turn += 2 * kPi;
-    const double t = ta + w * turn;
-    const double cs = std::cos(t), sn = std::sin(t);
-    const double parity = Parity(w < 0.5 ? a : b);
+    const RigExecReal t = ta + w * turn;
+    const RigExecReal cs = std::cos(t), sn = std::sin(t);
+    const RigExecReal parity = Parity(w < 0.5 ? a : b);
     out.xAxisX = cs;
     out.xAxisY = sn;
     out.yAxisX = -parity * sn;
@@ -733,7 +739,7 @@ LocalPosition(const RigExecBone2dSetup *setup,
     for (size_t c = 0; c < spaces; ++c) {
         const int32_t p = c == 0 ? ws.spaceA[i] : ws.spaceB[i];
         // The parent's scale multiplies the attach point's along-bone coordinate only.
-        const double parentScale = p < 0 ? 1.0 : ws.scale[size_t(p)];
+        const RigExecReal parentScale = p < 0 ? 1.0 : ws.scale[size_t(p)];
         // The offset is an extra posed translation only.
         const size_t at = 2 * i + c;
         ws.localX[at] = ws.restLocalX[at] * parentScale + channels[i].tx +
@@ -774,7 +780,7 @@ RecomposeBelow(const RigExecBone2dSetup *setup,
 
 /// Clamps bone \p i's solved turn to its limits when they are on.
 inline void
-ClampTurn(const RigExecBone2dSetup &b, double *turn)
+ClampTurn(const RigExecBone2dSetup &b, RigExecReal *turn)
 {
     if (b.flags & kRigExecBone2dAngleLimits) {
         *turn =
@@ -784,7 +790,7 @@ ClampTurn(const RigExecBone2dSetup &b, double *turn)
 
 /// The world-space sign a turn of bone \p i takes: an independent bone or
 /// a root turns in asset space; any other bone turns in its parent's frame.
-inline double
+inline RigExecReal
 TurnSign(const RigExecBone2dSetup *setup, size_t i,
          const RigExecSkeleton2dWorkspace &ws)
 {
@@ -799,9 +805,9 @@ TurnSign(const RigExecBone2dSetup *setup, size_t i,
 /// the world angle \p delta (degrees), within its limits; recomposes below.
 inline void
 Turn(const RigExecBone2dSetup *setup, const RigExecBone2dChannels *channels,
-     size_t count, size_t j, double delta, RigExecSkeleton2dWorkspace &ws)
+     size_t count, size_t j, RigExecReal delta, RigExecSkeleton2dWorkspace &ws)
 {
-    double turn = ws.localAngle[j] + delta * TurnSign(setup, j, ws);
+    RigExecReal turn = ws.localAngle[j] + delta * TurnSign(setup, j, ws);
     ClampTurn(setup[j], &turn);
     if (turn == ws.localAngle[j]) {
         return;
@@ -816,10 +822,10 @@ Turn(const RigExecBone2dSetup *setup, const RigExecBone2dChannels *channels,
 inline bool
 TurnOnChain(const RigExecBone2dSetup *setup,
             const RigExecBone2dChannels *channels, size_t c, size_t k,
-            double delta, RigExecSkeleton2dWorkspace &ws)
+            RigExecReal delta, RigExecSkeleton2dWorkspace &ws)
 {
     const size_t j = size_t(ws.chain[c]);
-    double turn = ws.localAngle[j] + delta * TurnSign(setup, j, ws);
+    RigExecReal turn = ws.localAngle[j] + delta * TurnSign(setup, j, ws);
     ClampTurn(setup[j], &turn);
     if (turn == ws.localAngle[j]) {
         return false;
@@ -857,12 +863,12 @@ LockChain(const RigExecBone2dSetup *setup, size_t k,
 }
 
 /// Distance from bone \p k's base to (goalX, goalY).
-inline double
-LockResidual(const RigExecSkeleton2dWorkspace &ws, size_t k, double goalX,
-             double goalY)
+inline RigExecReal
+LockResidual(const RigExecSkeleton2dWorkspace &ws, size_t k, RigExecReal goalX,
+             RigExecReal goalY)
 {
-    const double dx = ws.pose[k].originX - goalX;
-    const double dy = ws.pose[k].originY - goalY;
+    const RigExecReal dx = ws.pose[k].originX - goalX;
+    const RigExecReal dy = ws.pose[k].originY - goalY;
     return std::sqrt(dx * dx + dy * dy);
 }
 
@@ -884,21 +890,21 @@ ComposeLockChain(const RigExecBone2dSetup *setup,
 /// "Cyclic coordinate descent" row of docs/references.md).
 inline void
 LockDescent(const RigExecBone2dSetup *setup,
-            const RigExecBone2dChannels *channels, size_t k, double goalX,
-            double goalY, RigExecSkeleton2dWorkspace &ws)
+            const RigExecBone2dChannels *channels, size_t k, RigExecReal goalX,
+            RigExecReal goalY, RigExecSkeleton2dWorkspace &ws)
 {
     for (int sweep = 0; sweep < kRigExecSkeleton2dLockSweeps; ++sweep) {
         bool moved = false;
         for (size_t c = 0; c < ws.chain.size(); ++c) {
             const size_t j = size_t(ws.chain[c]);
-            const double bx = ws.pose[j].originX, by = ws.pose[j].originY;
-            const double ex = ws.pose[k].originX - bx;
-            const double ey = ws.pose[k].originY - by;
-            const double tx = goalX - bx, ty = goalY - by;
+            const RigExecReal bx = ws.pose[j].originX, by = ws.pose[j].originY;
+            const RigExecReal ex = ws.pose[k].originX - bx;
+            const RigExecReal ey = ws.pose[k].originY - by;
+            const RigExecReal tx = goalX - bx, ty = goalY - by;
             if ((ex == 0 && ey == 0) || (tx == 0 && ty == 0)) {
                 continue;
             }
-            const double delta =
+            const RigExecReal delta =
                 std::atan2(ex * ty - ey * tx, ex * tx + ey * ty) * kRadToDeg;
             if (delta == 0) {
                 continue;
@@ -917,15 +923,15 @@ LockDescent(const RigExecBone2dSetup *setup,
 /// kRigExecSkeleton2dLimitSlack degrees of [min, max] is clamped onto it.
 /// False when none fits. A bone without limits always fits.
 inline bool
-FitLimits(const RigExecBone2dSetup &b, double *turn)
+FitLimits(const RigExecBone2dSetup &b, RigExecReal *turn)
 {
     if (!(b.flags & kRigExecBone2dAngleLimits)) {
         return true;
     }
-    const double lo = std::min(b.minAngle, b.maxAngle);
-    const double hi = std::max(b.minAngle, b.maxAngle);
-    const double tries[3] = {*turn, *turn - 360.0, *turn + 360.0};
-    for (const double t : tries) {
+    const RigExecReal lo = std::min(b.minAngle, b.maxAngle);
+    const RigExecReal hi = std::max(b.minAngle, b.maxAngle);
+    const RigExecReal tries[3] = {*turn, *turn - 360.0, *turn + 360.0};
+    for (const RigExecReal t : tries) {
         if (t >= lo - kRigExecSkeleton2dLimitSlack &&
             t <= hi + kRigExecSkeleton2dLimitSlack) {
             *turn = std::min(std::max(t, lo), hi);
@@ -947,50 +953,54 @@ FitLimits(const RigExecBone2dSetup &b, double *turn)
 /// \p *best - \p tol. Leaves the kept angles composed.
 template <class Recompose, class Residual>
 inline void
-RetryTwoLinkClosedForm(const RigExecBone2dSetup *setup, double endX,
-                       double endY, double goalX, double goalY, double tol,
-                       double *best, RigExecSkeleton2dWorkspace &ws,
-                       Recompose &&recompose, Residual &&residual)
+RetryTwoLinkClosedForm(const RigExecBone2dSetup *setup, RigExecReal endX,
+                       RigExecReal endY, RigExecReal goalX, RigExecReal goalY,
+                       RigExecReal tol, RigExecReal *best,
+                       RigExecSkeleton2dWorkspace &ws, Recompose &&recompose,
+                       Residual &&residual)
 {
     const size_t mid = size_t(ws.chain[0]), top = size_t(ws.chain[1]);
-    const double ox = ws.pose[top].originX, oy = ws.pose[top].originY;
-    const double ax = ws.pose[mid].originX - ox, ay = ws.pose[mid].originY - oy;
-    const double bx = endX - ws.pose[mid].originX;
-    const double by = endY - ws.pose[mid].originY;
-    const double gx = goalX - ox, gy = goalY - oy;
-    const double l1 = std::sqrt(ax * ax + ay * ay);
-    const double l2 = std::sqrt(bx * bx + by * by);
-    const double d = std::sqrt(gx * gx + gy * gy);
+    const RigExecReal ox = ws.pose[top].originX, oy = ws.pose[top].originY;
+    const RigExecReal ax = ws.pose[mid].originX - ox,
+                      ay = ws.pose[mid].originY - oy;
+    const RigExecReal bx = endX - ws.pose[mid].originX;
+    const RigExecReal by = endY - ws.pose[mid].originY;
+    const RigExecReal gx = goalX - ox, gy = goalY - oy;
+    const RigExecReal l1 = std::sqrt(ax * ax + ay * ay);
+    const RigExecReal l2 = std::sqrt(bx * bx + by * by);
+    const RigExecReal d = std::sqrt(gx * gx + gy * gy);
     if (!(l1 > 0) || !(l2 > 0) || !(d > 0)) {
         return;
     }
     // Positive side: link 2 turns counter-clockwise from link 1, which
     // puts link 1 clockwise of the goal direction (phi - alpha).
-    const double cross = ax * by - ay * bx;
-    const double side =
+    const RigExecReal cross = ax * by - ay * bx;
+    const RigExecReal side =
         cross < -kRigExecSkeleton2dBendSideEpsilon * l1 * l2 ? -1.0 : 1.0;
-    const double cosAlpha = std::min(
+    const RigExecReal cosAlpha = std::min(
         1.0, std::max(-1.0, (l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d)));
-    const double alpha = std::acos(cosAlpha) * kRadToDeg;
-    const double phi = std::atan2(gy, gx) * kRadToDeg;
-    const double theta1 = std::atan2(ay, ax) * kRadToDeg;
-    const double theta2 = std::atan2(by, bx) * kRadToDeg;
+    const RigExecReal alpha = std::acos(cosAlpha) * kRadToDeg;
+    const RigExecReal phi = std::atan2(gy, gx) * kRadToDeg;
+    const RigExecReal theta1 = std::atan2(ay, ax) * kRadToDeg;
+    const RigExecReal theta2 = std::atan2(by, bx) * kRadToDeg;
     // Turning top by a world angle turns link 2 with it; a local turn is the
     // world turn times TurnSign (the parent frame's parity).
-    const double signTop = TurnSign(setup, top, ws);
-    const double signMid = TurnSign(setup, mid, ws);
-    const double fromTop = ws.localAngle[top], fromMid = ws.localAngle[mid];
-    double keepTop = fromTop, keepMid = fromMid;
-    const double sides[2] = {side, -side};
-    for (const double s : sides) {
-        const double t1 = phi - s * alpha;
-        const double midX = ox + l1 * std::cos(t1 * kDegToRad);
-        const double midY = oy + l1 * std::sin(t1 * kDegToRad);
-        const double t2 = std::atan2(goalY - midY, goalX - midX) * kRadToDeg;
-        const double d1 = Wrap180(t1 - theta1);
-        const double d2 = Wrap180(t2 - (theta2 + d1));
-        double turnTop = fromTop + d1 * signTop;
-        double turnMid = fromMid + d2 * signMid;
+    const RigExecReal signTop = TurnSign(setup, top, ws);
+    const RigExecReal signMid = TurnSign(setup, mid, ws);
+    const RigExecReal fromTop = ws.localAngle[top],
+                      fromMid = ws.localAngle[mid];
+    RigExecReal keepTop = fromTop, keepMid = fromMid;
+    const RigExecReal sides[2] = {side, -side};
+    for (const RigExecReal s : sides) {
+        const RigExecReal t1 = phi - s * alpha;
+        const RigExecReal midX = ox + l1 * std::cos(t1 * kDegToRad);
+        const RigExecReal midY = oy + l1 * std::sin(t1 * kDegToRad);
+        const RigExecReal t2 =
+            std::atan2(goalY - midY, goalX - midX) * kRadToDeg;
+        const RigExecReal d1 = Wrap180(t1 - theta1);
+        const RigExecReal d2 = Wrap180(t2 - (theta2 + d1));
+        RigExecReal turnTop = fromTop + d1 * signTop;
+        RigExecReal turnMid = fromMid + d2 * signMid;
         if (!FitLimits(setup[top], &turnTop) ||
             !FitLimits(setup[mid], &turnMid)) {
             continue;
@@ -998,7 +1008,7 @@ RetryTwoLinkClosedForm(const RigExecBone2dSetup *setup, double endX,
         ws.localAngle[top] = turnTop;
         ws.localAngle[mid] = turnMid;
         recompose();
-        const double r = residual();
+        const RigExecReal r = residual();
         if (r < *best - tol) {
             *best = r;
             keepTop = turnTop;
@@ -1021,9 +1031,9 @@ RetryTwoLinkClosedForm(const RigExecBone2dSetup *setup, double endX,
 /// residual is below \p *best - \p tol. Leaves the kept angles composed.
 inline void
 RetryLockTwoJoint(const RigExecBone2dSetup *setup,
-                  const RigExecBone2dChannels *channels, size_t k, double goalX,
-                  double goalY, double tol, double *best,
-                  RigExecSkeleton2dWorkspace &ws)
+                  const RigExecBone2dChannels *channels, size_t k,
+                  RigExecReal goalX, RigExecReal goalY, RigExecReal tol,
+                  RigExecReal *best, RigExecSkeleton2dWorkspace &ws)
 {
     RetryTwoLinkClosedForm(
         setup, ws.pose[k].originX, ws.pose[k].originY, goalX, goalY, tol, best,
@@ -1036,12 +1046,13 @@ RetryLockTwoJoint(const RigExecBone2dSetup *setup,
 /// chain angles \p kept (ws.chain order) and recomposes the chain.
 inline void
 DescendFromStart(const RigExecBone2dSetup *setup,
-                 const RigExecBone2dChannels *channels, size_t k, double goalX,
-                 double goalY, double tol, const double *kept, double *best,
+                 const RigExecBone2dChannels *channels, size_t k,
+                 RigExecReal goalX, RigExecReal goalY, RigExecReal tol,
+                 const RigExecReal *kept, RigExecReal *best,
                  RigExecSkeleton2dWorkspace &ws)
 {
     LockDescent(setup, channels, k, goalX, goalY, ws);
-    const double r = LockResidual(ws, k, goalX, goalY);
+    const RigExecReal r = LockResidual(ws, k, goalX, goalY);
     if (r < *best - tol) {
         *best = r;
         return;
@@ -1067,34 +1078,34 @@ DescendFromStart(const RigExecBone2dSetup *setup,
 inline void
 RetryLockLongChain(const RigExecBone2dSetup *setup,
                    const RigExecBone2dChannels *channels, size_t k,
-                   double goalX, double goalY, double tol, double *best,
-                   RigExecSkeleton2dWorkspace &ws)
+                   RigExecReal goalX, RigExecReal goalY, RigExecReal tol,
+                   RigExecReal *best, RigExecSkeleton2dWorkspace &ws)
 {
     const size_t n = ws.chain.size();
     const size_t top = size_t(ws.chain[n - 1]);
-    const double ox = ws.pose[top].originX, oy = ws.pose[top].originY;
-    const double lx = goalX - ox, ly = goalY - oy;
-    const double length = std::sqrt(lx * lx + ly * ly);
-    double kept[kRigExecSkeleton2dMaxChain];
-    double mirrored[kRigExecSkeleton2dMaxChain];
-    double links = 0;
+    const RigExecReal ox = ws.pose[top].originX, oy = ws.pose[top].originY;
+    const RigExecReal lx = goalX - ox, ly = goalY - oy;
+    const RigExecReal length = std::sqrt(lx * lx + ly * ly);
+    RigExecReal kept[kRigExecSkeleton2dMaxChain];
+    RigExecReal mirrored[kRigExecSkeleton2dMaxChain];
+    RigExecReal links = 0;
     for (size_t c = 0; c < n; ++c) {
         const size_t j = size_t(ws.chain[c]);
         const size_t next = c == 0 ? k : size_t(ws.chain[c - 1]);
-        const double vx = ws.pose[next].originX - ws.pose[j].originX;
-        const double vy = ws.pose[next].originY - ws.pose[j].originY;
+        const RigExecReal vx = ws.pose[next].originX - ws.pose[j].originX;
+        const RigExecReal vy = ws.pose[next].originY - ws.pose[j].originY;
         links += std::sqrt(vx * vx + vy * vy);
     }
     if (!(length > 0) || length > links) {
         return;
     }
-    const double ux = lx / length, uy = ly / length;
+    const RigExecReal ux = lx / length, uy = ly / length;
     for (size_t c = 0; c < n; ++c) {
         const size_t j = size_t(ws.chain[c]);
         const size_t next = c == 0 ? k : size_t(ws.chain[c - 1]);
-        const double vx = ws.pose[next].originX - ws.pose[j].originX;
-        const double vy = ws.pose[next].originY - ws.pose[j].originY;
-        const double along = vx * ux + vy * uy;
+        const RigExecReal vx = ws.pose[next].originX - ws.pose[j].originX;
+        const RigExecReal vy = ws.pose[next].originY - ws.pose[j].originY;
+        const RigExecReal along = vx * ux + vy * uy;
         kept[c] = ws.localAngle[j];
         mirrored[c] = std::atan2(2.0 * along * uy - vy, 2.0 * along * ux - vx) *
                       kRadToDeg;
@@ -1102,12 +1113,12 @@ RetryLockLongChain(const RigExecBone2dSetup *setup,
     for (size_t c = n; c-- > 0;) {
         const size_t j = size_t(ws.chain[c]);
         const size_t next = c == 0 ? k : size_t(ws.chain[c - 1]);
-        const double vx = ws.pose[next].originX - ws.pose[j].originX;
-        const double vy = ws.pose[next].originY - ws.pose[j].originY;
+        const RigExecReal vx = ws.pose[next].originX - ws.pose[j].originX;
+        const RigExecReal vy = ws.pose[next].originY - ws.pose[j].originY;
         if (vx == 0 && vy == 0) {
             continue;
         }
-        const double delta =
+        const RigExecReal delta =
             Wrap180(mirrored[c] - std::atan2(vy, vx) * kRadToDeg);
         TurnOnChain(setup, channels, c, k, delta, ws);
     }
@@ -1123,8 +1134,8 @@ RetryLockLongChain(const RigExecBone2dSetup *setup,
         if (!(b.flags & kRigExecBone2dAngleLimits)) {
             continue;
         }
-        const double lo = std::min(b.minAngle, b.maxAngle);
-        const double hi = std::max(b.minAngle, b.maxAngle);
+        const RigExecReal lo = std::min(b.minAngle, b.maxAngle);
+        const RigExecReal hi = std::max(b.minAngle, b.maxAngle);
         if (hi > lo && (kept[c] <= lo + kRigExecSkeleton2dLimitSlack ||
                         kept[c] >= hi - kRigExecSkeleton2dLimitSlack)) {
             ws.localAngle[j] = 0.5 * (lo + hi);
@@ -1137,9 +1148,10 @@ RetryLockLongChain(const RigExecBone2dSetup *setup,
     ComposeLockChain(setup, channels, k, ws);
     // The folded chain aimed at the goal: the lower joints then unfold
     // toward it on their legal side instead of straightening onto the bound.
-    const double ex = ws.pose[k].originX - ox, ey = ws.pose[k].originY - oy;
+    const RigExecReal ex = ws.pose[k].originX - ox,
+                      ey = ws.pose[k].originY - oy;
     if (!(ex == 0 && ey == 0)) {
-        const double delta =
+        const RigExecReal delta =
             std::atan2(ex * ly - ey * lx, ex * lx + ey * ly) * kRadToDeg;
         if (delta != 0) {
             TurnOnChain(setup, channels, n - 1, k, delta, ws);
@@ -1152,9 +1164,9 @@ RetryLockLongChain(const RigExecBone2dSetup *setup,
 /// nothing (not finite, negative, or past the end). Half rounds away from
 /// zero. Never passes a huge value to llround.
 inline int64_t
-SelectIndex(double v, size_t count)
+SelectIndex(RigExecReal v, size_t count)
 {
-    if (count == 0 || !(v >= -0.5) || !(v < double(count) - 0.5)) {
+    if (count == 0 || !(v >= -0.5) || !(v < RigExecReal(count) - 0.5)) {
         return -1;
     }
     return std::llround(v);
@@ -1290,16 +1302,17 @@ ResolveSpaces(const RigExecBone2dSetup *setup, size_t count,
         const RigExecBone2dSetup &b = setup[i];
         int32_t lower = b.parent < 0 ? kRigExecBone2dSpaceBase : b.parent;
         int32_t upper = lower;
-        double blend = 0;
+        RigExecReal blend = 0;
         if (extra && b.spaceCount > 0) {
-            const double value = inputs.selectors[size_t(b.spaceSelector)];
-            double active = std::isfinite(value) ? value : 0.0;
-            active = std::max(0.0, std::min(active, double(b.spaceCount - 1)));
+            const RigExecReal value = inputs.selectors[size_t(b.spaceSelector)];
+            RigExecReal active = std::isfinite(value) ? value : 0.0;
+            active =
+                std::max(0.0, std::min(active, RigExecReal(b.spaceCount - 1)));
             const size_t below = size_t(std::floor(active));
             const size_t above = std::min(below + 1, size_t(b.spaceCount) - 1);
             lower = extra->spaceSources[b.spaceBegin + below];
             upper = extra->spaceSources[b.spaceBegin + above];
-            blend = above == below ? 0.0 : active - double(below);
+            blend = above == below ? 0.0 : active - RigExecReal(below);
             if (!(blend > 0))
                 upper = lower;
         }
@@ -1322,8 +1335,8 @@ ResolveSpaces(const RigExecBone2dSetup *setup, size_t count,
 /// neither solve nor join chains.
 inline void
 ResolveGroups(const RigExecBone2dSetup *effSetup, size_t count,
-              const RigExecSkeleton2dStatic *extra, const double *groupActive,
-              RigExecSkeleton2dWorkspace &ws)
+              const RigExecSkeleton2dStatic *extra,
+              const RigExecReal *groupActive, RigExecSkeleton2dWorkspace &ws)
 {
     ws.active.assign(count, 1);
     if (!extra || extra->groupCount == 0) {
@@ -1367,10 +1380,11 @@ TargetChain(const RigExecBone2dSetup *setup,
 /// times its along-bone scale (where a child's base lands). A pin's tip is
 /// its base.
 inline void
-TipOf(const RigExecSkeleton2dWorkspace &ws, size_t k, double *x, double *y)
+TipOf(const RigExecSkeleton2dWorkspace &ws, size_t k, RigExecReal *x,
+      RigExecReal *y)
 {
-    const double along = ws.tipX[k] * ws.scale[k];
-    const double across = ws.tipY[k];
+    const RigExecReal along = ws.tipX[k] * ws.scale[k];
+    const RigExecReal across = ws.tipY[k];
     *x = ws.pose[k].originX + along * ws.pose[k].xAxisX +
          across * ws.pose[k].yAxisX;
     *y = ws.pose[k].originY + along * ws.pose[k].xAxisY +
@@ -1378,22 +1392,22 @@ TipOf(const RigExecSkeleton2dWorkspace &ws, size_t k, double *x, double *y)
 }
 
 /// Distance from bone \p k's base to its tip (zero for a pin).
-inline double
+inline RigExecReal
 TipReach(const RigExecSkeleton2dWorkspace &ws, size_t k)
 {
-    const double along = ws.tipX[k] * ws.scale[k];
-    const double across = ws.tipY[k];
+    const RigExecReal along = ws.tipX[k] * ws.scale[k];
+    const RigExecReal across = ws.tipY[k];
     return std::sqrt(along * along + across * across);
 }
 
 /// Distance from bone \p k's tip to (goalX, goalY).
-inline double
-TargetResidual(const RigExecSkeleton2dWorkspace &ws, size_t k, double goalX,
-               double goalY)
+inline RigExecReal
+TargetResidual(const RigExecSkeleton2dWorkspace &ws, size_t k,
+               RigExecReal goalX, RigExecReal goalY)
 {
-    double tipX = 0, tipY = 0;
+    RigExecReal tipX = 0, tipY = 0;
     TipOf(ws, k, &tipX, &tipY);
-    const double dx = tipX - goalX, dy = tipY - goalY;
+    const RigExecReal dx = tipX - goalX, dy = tipY - goalY;
     return std::sqrt(dx * dx + dy * dy);
 }
 
@@ -1401,11 +1415,11 @@ TargetResidual(const RigExecSkeleton2dWorkspace &ws, size_t k, double goalX,
 /// and recomposes the chain below it down to the owner.
 inline bool
 TargetTurnOnChain(const RigExecBone2dSetup *setup,
-                  const RigExecBone2dChannels *channels, size_t c, double delta,
-                  RigExecSkeleton2dWorkspace &ws)
+                  const RigExecBone2dChannels *channels, size_t c,
+                  RigExecReal delta, RigExecSkeleton2dWorkspace &ws)
 {
     const size_t j = size_t(ws.chain[c]);
-    double turn = ws.localAngle[j] + delta * TurnSign(setup, j, ws);
+    RigExecReal turn = ws.localAngle[j] + delta * TurnSign(setup, j, ws);
     ClampTurn(setup[j], &turn);
     if (turn == ws.localAngle[j]) {
         return false;
@@ -1434,29 +1448,30 @@ ComposeTargetChain(const RigExecBone2dSetup *setup,
 /// turns nothing, or an exact hit, ends it early.
 inline void
 TargetDescent(const RigExecBone2dSetup *setup,
-              const RigExecBone2dChannels *channels, size_t k, double goalX,
-              double goalY, RigExecSkeleton2dWorkspace &ws)
+              const RigExecBone2dChannels *channels, size_t k,
+              RigExecReal goalX, RigExecReal goalY,
+              RigExecSkeleton2dWorkspace &ws)
 {
     for (int sweep = 0; sweep < kRigExecSkeleton2dLockSweeps; ++sweep) {
         bool moved = false;
         for (size_t c = 0; c < ws.chain.size(); ++c) {
             const size_t j = size_t(ws.chain[c]);
-            double tipX = 0, tipY = 0;
+            RigExecReal tipX = 0, tipY = 0;
             TipOf(ws, k, &tipX, &tipY);
-            const double bx = ws.pose[j].originX, by = ws.pose[j].originY;
-            const double ex = tipX - bx, ey = tipY - by;
-            const double tx = goalX - bx, ty = goalY - by;
+            const RigExecReal bx = ws.pose[j].originX, by = ws.pose[j].originY;
+            const RigExecReal ex = tipX - bx, ey = tipY - by;
+            const RigExecReal tx = goalX - bx, ty = goalY - by;
             if ((ex == 0 && ey == 0) || (tx == 0 && ty == 0)) {
                 continue;
             }
-            const double delta =
+            const RigExecReal delta =
                 std::atan2(ex * ty - ey * tx, ex * tx + ey * ty) * kRadToDeg;
             if (delta == 0) {
                 continue;
             }
             moved = TargetTurnOnChain(setup, channels, c, delta, ws) || moved;
         }
-        double tipX = 0, tipY = 0;
+        RigExecReal tipX = 0, tipY = 0;
         TipOf(ws, k, &tipX, &tipY);
         if (!moved || (tipX == goalX && tipY == goalY)) {
             break;
@@ -1471,10 +1486,10 @@ TargetDescent(const RigExecBone2dSetup *setup,
 inline void
 TargetRetryTwoJoint(const RigExecBone2dSetup *setup,
                     const RigExecBone2dChannels *channels, size_t k,
-                    double goalX, double goalY, double tol, double *best,
-                    RigExecSkeleton2dWorkspace &ws)
+                    RigExecReal goalX, RigExecReal goalY, RigExecReal tol,
+                    RigExecReal *best, RigExecSkeleton2dWorkspace &ws)
 {
-    double tipX = 0, tipY = 0;
+    RigExecReal tipX = 0, tipY = 0;
     TipOf(ws, k, &tipX, &tipY);
     RetryTwoLinkClosedForm(
         setup, tipX, tipY, goalX, goalY, tol, best, ws,
@@ -1508,22 +1523,22 @@ SolveTarget(const RigExecBone2dSetup *setup,
     if (target < 0 || target >= int64_t(count) || target == int64_t(k)) {
         return;
     }
-    const double goalX = ws.pose[size_t(target)].originX;
-    const double goalY = ws.pose[size_t(target)].originY;
+    const RigExecReal goalX = ws.pose[size_t(target)].originX;
+    const RigExecReal goalY = ws.pose[size_t(target)].originY;
     TargetChain(setup, channels, k, ws);
     if (ws.chain.empty()) {
         return;
     }
-    const double baseX = ws.pose[k].originX, baseY = ws.pose[k].originY;
+    const RigExecReal baseX = ws.pose[k].originX, baseY = ws.pose[k].originY;
     if (ws.chain.size() == 1) {
-        const double gx = goalX - baseX, gy = goalY - baseY;
-        const double tipReach = TipReach(ws, k);
+        const RigExecReal gx = goalX - baseX, gy = goalY - baseY;
+        const RigExecReal tipReach = TipReach(ws, k);
         if ((gx == 0 && gy == 0) || !(tipReach > 0)) {
             return;
         }
         // maxStretch clamps to >= 1; one common factor.
         if (setup[k].maxStretch > 1.0) {
-            const double distance = std::sqrt(gx * gx + gy * gy);
+            const RigExecReal distance = std::sqrt(gx * gx + gy * gy);
             if (distance > tipReach) {
                 ws.scale[k] *= std::min(std::max(1.0, setup[k].maxStretch),
                                         distance / tipReach);
@@ -1532,35 +1547,35 @@ SolveTarget(const RigExecBone2dSetup *setup,
                 }
             }
         }
-        double tipX = 0, tipY = 0;
+        RigExecReal tipX = 0, tipY = 0;
         TipOf(ws, k, &tipX, &tipY);
-        const double delta =
+        const RigExecReal delta =
             Wrap180(std::atan2(gy, gx) * kRadToDeg -
                     std::atan2(tipY - baseY, tipX - baseX) * kRadToDeg);
         Turn(setup, channels, count, k, delta, ws);
         return;
     }
     const size_t top = size_t(ws.chain.back());
-    double reach = 0;
+    RigExecReal reach = 0;
     {
-        double fromX = ws.pose[top].originX, fromY = ws.pose[top].originY;
+        RigExecReal fromX = ws.pose[top].originX, fromY = ws.pose[top].originY;
         for (size_t c = ws.chain.size(); c-- > 0;) {
             const size_t next = size_t(ws.chain[c]);
-            const double dx = ws.pose[next].originX - fromX;
-            const double dy = ws.pose[next].originY - fromY;
+            const RigExecReal dx = ws.pose[next].originX - fromX;
+            const RigExecReal dy = ws.pose[next].originY - fromY;
             reach += std::sqrt(dx * dx + dy * dy);
             fromX = ws.pose[next].originX;
             fromY = ws.pose[next].originY;
         }
         reach += TipReach(ws, k);
     }
-    const double gx = goalX - ws.pose[top].originX;
-    const double gy = goalY - ws.pose[top].originY;
-    const double distance = std::sqrt(gx * gx + gy * gy);
+    const RigExecReal gx = goalX - ws.pose[top].originX;
+    const RigExecReal gy = goalY - ws.pose[top].originY;
+    const RigExecReal distance = std::sqrt(gx * gx + gy * gy);
     // maxStretch clamps to >= 1; one common factor.
-    const double maxStretch = std::max(1.0, setup[k].maxStretch);
+    const RigExecReal maxStretch = std::max(1.0, setup[k].maxStretch);
     if (reach > 0 && distance > reach && maxStretch > 1.0) {
-        const double factor = std::min(maxStretch, distance / reach);
+        const RigExecReal factor = std::min(maxStretch, distance / reach);
         for (const int32_t j : ws.chain) {
             ws.scale[size_t(j)] *= factor;
         }
@@ -1570,9 +1585,9 @@ SolveTarget(const RigExecBone2dSetup *setup,
         RecomposeBelow(setup, channels, count, top, ws);
     }
     TargetDescent(setup, channels, k, goalX, goalY, ws);
-    const double tol =
+    const RigExecReal tol =
         kRigExecSkeleton2dLockReachTolerance * std::max(1.0, reach);
-    double best = TargetResidual(ws, k, goalX, goalY);
+    RigExecReal best = TargetResidual(ws, k, goalX, goalY);
     if (best > tol && ws.chain.size() == 2 && TipReach(ws, k) > 0) {
         TargetRetryTwoJoint(setup, channels, k, goalX, goalY, tol, &best, ws);
     }
@@ -1592,30 +1607,31 @@ SolveLock(const RigExecBone2dSetup *setup,
         return;
     }
     LockChain(setup, k, ws);
-    const double goalX = ch.lockX, goalY = ch.lockY;
+    const RigExecReal goalX = ch.lockX, goalY = ch.lockY;
     if (!ws.chain.empty()) {
         // Out of reach: one common along-bone scale, up to the locked bone's
         // maxStretch (clamped >= 1), stretches every chain bone.
         // maxStretch clamps to >= 1; one common factor.
         const size_t top = size_t(ws.chain.back());
-        double reach = 0;
+        RigExecReal reach = 0;
         {
-            double fromX = ws.pose[top].originX, fromY = ws.pose[top].originY;
+            RigExecReal fromX = ws.pose[top].originX,
+                        fromY = ws.pose[top].originY;
             for (size_t c = ws.chain.size(); c-- > 0;) {
                 const size_t next = c == 0 ? k : size_t(ws.chain[c - 1]);
-                const double dx = ws.pose[next].originX - fromX;
-                const double dy = ws.pose[next].originY - fromY;
+                const RigExecReal dx = ws.pose[next].originX - fromX;
+                const RigExecReal dy = ws.pose[next].originY - fromY;
                 reach += std::sqrt(dx * dx + dy * dy);
                 fromX = ws.pose[next].originX;
                 fromY = ws.pose[next].originY;
             }
         }
-        const double gx = goalX - ws.pose[top].originX;
-        const double gy = goalY - ws.pose[top].originY;
-        const double distance = std::sqrt(gx * gx + gy * gy);
-        const double maxStretch = std::max(1.0, setup[k].maxStretch);
+        const RigExecReal gx = goalX - ws.pose[top].originX;
+        const RigExecReal gy = goalY - ws.pose[top].originY;
+        const RigExecReal distance = std::sqrt(gx * gx + gy * gy);
+        const RigExecReal maxStretch = std::max(1.0, setup[k].maxStretch);
         if (reach > 0 && distance > reach && maxStretch > 1.0) {
-            const double factor = std::min(maxStretch, distance / reach);
+            const RigExecReal factor = std::min(maxStretch, distance / reach);
             for (const int32_t j : ws.chain) {
                 ws.scale[size_t(j)] *= factor;
             }
@@ -1631,9 +1647,9 @@ SolveLock(const RigExecBone2dSetup *setup,
         // Descent with clamped turns can stop on a limit although a legal
         // bend reaches the lock point. Only a lock left short retries, so a
         // lock the descent reached keeps its result bit for bit.
-        const double tol =
+        const RigExecReal tol =
             kRigExecSkeleton2dLockReachTolerance * std::max(1.0, reach);
-        double best = LockResidual(ws, k, goalX, goalY);
+        RigExecReal best = LockResidual(ws, k, goalX, goalY);
         if (best > tol) {
             if (ws.chain.size() == 2) {
                 RetryLockTwoJoint(setup, channels, k, goalX, goalY, tol, &best,
@@ -1646,7 +1662,7 @@ SolveLock(const RigExecBone2dSetup *setup,
         RecomposeBelow(setup, channels, count, top, ws);
     }
     // The locked bone's own world angle, within its limits.
-    const double delta = Wrap180(ch.lockAngle - WorldAngle(ws.pose[k]));
+    const RigExecReal delta = Wrap180(ch.lockAngle - WorldAngle(ws.pose[k]));
     Turn(setup, channels, count, k, delta, ws);
 }
 
@@ -1871,9 +1887,9 @@ RigExecSolveSkeleton2d(
             const RigExecBone2dRest &pr = e >= 0
                                               ? inputs.externalRests[size_t(e)]
                                               : rests[size_t(source)];
-            const double a = pr.angle * d::kDegToRad;
-            const double cs = std::cos(a), sn = std::sin(a);
-            const double dx = rests[i].x - pr.x, dy = rests[i].y - pr.y;
+            const RigExecReal a = pr.angle * d::kDegToRad;
+            const RigExecReal cs = std::cos(a), sn = std::sin(a);
+            const RigExecReal dx = rests[i].x - pr.x, dy = rests[i].y - pr.y;
             ws.restLocalX[at] = dx * cs + dy * sn;
             ws.restLocalY[at] = -dx * sn + dy * cs;
             ws.baseAngle[at] =
@@ -1889,9 +1905,10 @@ RigExecSolveSkeleton2d(
             if (effSetup[i].tipBone >= 0) {
                 const RigExecBone2dRest &tip =
                     rests[size_t(effSetup[i].tipBone)];
-                const double a = rests[i].angle * d::kDegToRad;
-                const double cs = std::cos(a), sn = std::sin(a);
-                const double dx = tip.x - rests[i].x, dy = tip.y - rests[i].y;
+                const RigExecReal a = rests[i].angle * d::kDegToRad;
+                const RigExecReal cs = std::cos(a), sn = std::sin(a);
+                const RigExecReal dx = tip.x - rests[i].x,
+                                  dy = tip.y - rests[i].y;
                 ws.tipX[i] = dx * cs + dy * sn;
                 ws.tipY[i] = -dx * sn + dy * cs;
             } else {
@@ -1928,8 +1945,8 @@ RigExecSolveSkeleton2d(
         const RigExecBone2dSetup &b = effSetup[i];
         const RigExecBone2dFrame &p = ws.pose[i];
         pose[i] = p;
-        const double along = ws.scale[i];
-        const double across =
+        const RigExecReal along = ws.scale[i];
+        const RigExecReal across =
             RigExecBone2dCrossScale(b.scaling, along, b.squashFactor);
         RigExecBone2dFrame &out = deform[i];
         out.originX = p.originX;
@@ -1951,7 +1968,7 @@ RigExecSolveSkeleton2d(
 struct RigExecSkeleton2dScratch {
     RigExecSkeleton2dWorkspace solve;
     std::vector<RigExecBone2dRest> rests, externalRests, externalPoses;
-    std::vector<double> heights;
+    std::vector<RigExecReal> heights;
     std::vector<RigExecBone2dChannels> channels;
     std::vector<RigExecBone2dFrame> pose, deform;
 };
@@ -1995,7 +2012,7 @@ template <class Landmarks>
 inline bool
 RigExecBone2dRestFromLandmarkSet(const Landmarks &rest, RigExecBone2dRest *out)
 {
-    double p[4][3];
+    RigExecReal p[4][3];
     for (size_t i = 0; i < 4; ++i) {
         for (size_t a = 0; a < 3; ++a)
             p[i][a] = rest[i][a];
@@ -2027,9 +2044,9 @@ public:
     /// frame, and its origin's height there (\p height may be null).
     template <class Landmarks>
     bool Rest(const Landmarks &lm, RigExecBone2dRest *out,
-              double *height = nullptr) const
+              RigExecReal *height = nullptr) const
     {
-        double p[4][3];
+        RigExecReal p[4][3];
         skeleton2d_detail::LandmarksIn(_start ? &_rest : nullptr, lm, p);
         if (height)
             *height = p[0][2];
@@ -2041,16 +2058,17 @@ public:
     bool Placement(const Landmarks &lm, bool posed,
                    RigExecBone2dRest *out) const
     {
-        double p[4][3];
+        RigExecReal p[4][3];
         skeleton2d_detail::LandmarksIn(
             _start ? (posed ? &_posed : &_rest) : nullptr, lm, p);
         return RigExecBone2dPlacementFromLandmarks(p[0], p[1], p[2], p[3], out);
     }
     /// Point \p point (rig-common) in the start frame's rest frame.
-    template <class Vec3> void PointIn(const Vec3 &point, double out[3]) const
+    template <class Vec3>
+    void PointIn(const Vec3 &point, RigExecReal out[3]) const
     {
-        const double p[3] = {double(point[0]), double(point[1]),
-                             double(point[2])};
+        const RigExecReal p[3] = {RigExecReal(point[0]), RigExecReal(point[1]),
+                                  RigExecReal(point[2])};
         if (_start) {
             skeleton2d_detail::ToFrame(_rest, p, out);
         } else {
@@ -2063,9 +2081,9 @@ public:
     /// frame never tilts out of its plane).
     template <class Vec3>
     std::array<Vec3, 4> Landmarks(const RigExecBone2dFrame &frame,
-                                  double z) const
+                                  RigExecReal z) const
     {
-        const double plane[4][3] = {
+        const RigExecReal plane[4][3] = {
             {frame.originX, frame.originY, z},
             {frame.originX + frame.xAxisX, frame.originY + frame.xAxisY, z},
             {frame.originX + frame.yAxisX, frame.originY + frame.yAxisY, z},
@@ -2076,7 +2094,7 @@ public:
                 out[i] = Vec3(plane[i][0], plane[i][1], plane[i][2]);
                 continue;
             }
-            double p[3];
+            RigExecReal p[3];
             skeleton2d_detail::FromFrame(_posed, plane[i], p);
             out[i] = Vec3(p[0], p[1], p[2]);
         }
@@ -2097,9 +2115,9 @@ template <class Landmarks> struct RigExecSkeleton2dLandmarkInputs {
     const Landmarks *startRest = nullptr, *startPose = nullptr;
     const Landmarks *externalRests = nullptr, *externalPoses = nullptr;
     size_t externalCount = 0;
-    const double *selectors = nullptr;
+    const RigExecReal *selectors = nullptr;
     size_t selectorCount = 0;
-    const double *groupSelectors = nullptr;
+    const RigExecReal *groupSelectors = nullptr;
     size_t groupSelectorCount = 0;
 };
 

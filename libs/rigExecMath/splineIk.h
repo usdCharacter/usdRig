@@ -73,6 +73,7 @@
 #define RIGEXEC_MATH_SPLINE_IK_H
 
 #include "rigExecMath/pointFrame.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecMath/splineIkKernel.h"
 
@@ -82,9 +83,9 @@
 
 namespace rigExec {
 
-constexpr double RigExecSplineIkEpsilon = kRigExecSplineIkEpsilon;
+constexpr RigExecReal RigExecSplineIkEpsilon = kRigExecSplineIkEpsilon;
 
-using RigExecSplineIkCurve = RigExecSplineIkCurveKernel<RrVec3d>;
+using RigExecSplineIkCurve = RigExecSplineIkCurveKernel<RrVec3r>;
 
 enum class RigExecSplineIkRestLength {
     Curve,
@@ -92,7 +93,7 @@ enum class RigExecSplineIkRestLength {
 };
 
 struct RigExecSplineIkRest {
-    std::array<RrVec3d, 4> cvs{};
+    std::array<RrVec3r, 4> cvs{};
 
     RrPointFrame rootControl;
     RrPointFrame midControl;
@@ -100,11 +101,11 @@ struct RigExecSplineIkRest {
 
     std::vector<RrPointFrame> joints;
 
-    std::vector<double> segmentLengths;
+    std::vector<RigExecReal> segmentLengths;
 
-    double restArcLength = 0.0;
+    RigExecReal restArcLength = 0.0;
 
-    std::vector<double> volumeWeights;
+    std::vector<RigExecReal> volumeWeights;
 };
 
 struct RigExecSplineIkControls {
@@ -114,49 +115,49 @@ struct RigExecSplineIkControls {
 };
 
 struct RigExecSplineIkParams {
-    double preserveVolume = 1.0;
+    RigExecReal preserveVolume = 1.0;
 
-    double midFollowWeight = 0.5;
+    RigExecReal midFollowWeight = 0.5;
 
-    double roll = 0.0;
-    double twist = 0.0;
+    RigExecReal roll = 0.0;
+    RigExecReal twist = 0.0;
 
-    double minLengthRatio = 0.0;
+    RigExecReal minLengthRatio = 0.0;
 
     bool aimRootTangent = false;
 };
 
 struct RigExecSplineIkJoint {
     RrPointFrame frame;
-    RrVec3d scale{1.0, 1.0, 1.0};
-    double arcDistance = 0.0;
-    double arcParam = 0.0;
-    double twist = 0.0;
+    RrVec3r scale{1.0, 1.0, 1.0};
+    RigExecReal arcDistance = 0.0;
+    RigExecReal arcParam = 0.0;
+    RigExecReal twist = 0.0;
 };
 
 struct RigExecSplineIkResult {
-    std::array<RrVec3d, 4> cvs{};
-    double arcLength = 0.0;
-    double ratio = 1.0;
-    double roll = 0.0;
-    double twist = 0.0;
+    std::array<RrVec3r, 4> cvs{};
+    RigExecReal arcLength = 0.0;
+    RigExecReal ratio = 1.0;
+    RigExecReal roll = 0.0;
+    RigExecReal twist = 0.0;
     std::vector<RigExecSplineIkJoint> joints;
 };
 
 RigExecSplineIkRest RigExecSplineIkMakeRest(
     const std::vector<RrPointFrame> &joints, const RrPointFrame &rootControl,
     const RrPointFrame &midControl, const RrPointFrame &endControl,
-    const std::vector<double> &volumeWeights = {},
+    const std::vector<RigExecReal> &volumeWeights = {},
     RigExecSplineIkRestLength restLength = RigExecSplineIkRestLength::Curve);
 
 bool RigExecSplineIkPoseCvs(const RigExecSplineIkRest &rest,
                             const RigExecSplineIkControls &controls,
                             const RigExecSplineIkParams &params,
-                            std::array<RrVec3d, 4> *cvs);
+                            std::array<RrVec3r, 4> *cvs);
 
-double RigExecSplineIkTwistAboutAxis(const RrPointFrame &restFrame,
-                                     const RrPointFrame &posedFrame,
-                                     const RrVec3d &axis);
+RigExecReal RigExecSplineIkTwistAboutAxis(const RrPointFrame &restFrame,
+                                          const RrPointFrame &posedFrame,
+                                          const RrVec3r &axis);
 
 bool RigExecSolveSplineIk(const RigExecSplineIkRest &rest,
                           const RigExecSplineIkControls &controls,

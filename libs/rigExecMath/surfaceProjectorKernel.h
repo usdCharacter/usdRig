@@ -13,6 +13,7 @@
 #define RIGEXEC_MATH_SURFACE_PROJECTOR_KERNEL_H
 
 #include "normalsLayoutKernel.h"
+#include "rigExecMath/real.h"
 #include "spatialAccel.h"
 #include "surfaceKernelCache.h"
 
@@ -32,9 +33,9 @@ namespace rigExec {
 /// it. A hit is topology, not position, so the same hit evaluates on any
 /// point set that shares the mesh's topology.
 struct RigExecSurfaceHit {
-    int a = -1, b = -1, c = -1; ///< corners of the winning triangle
-    double u = 0.0, v = 0.0;    ///< weights of b and c; a carries 1 - u - v
-    double distance = 0.0;      ///< along the normalized ray, from origin
+    int a = -1, b = -1, c = -1;   ///< corners of the winning triangle
+    RigExecReal u = 0.0, v = 0.0; ///< weights of b and c; a carries 1 - u - v
+    RigExecReal distance = 0.0;   ///< along the normalized ray, from origin
 };
 
 namespace surfaceProjectorDetail {
@@ -43,7 +44,7 @@ template <class Vec3d, class Vec3f>
 Vec3d
 ToDouble(const Vec3f &p)
 {
-    return Vec3d(double(p[0]), double(p[1]), double(p[2]));
+    return Vec3d(RigExecReal(p[0]), RigExecReal(p[1]), RigExecReal(p[2]));
 }
 
 template <class Mat4, class Vec3d>
@@ -63,10 +64,10 @@ SetRow(Mat4 *m, int row, const Vec3d &v)
 }
 
 template <class Mat4, class Vec3d>
-double
+RigExecReal
 MeanRowLength(const Mat4 &m)
 {
-    double sum = 0.0;
+    RigExecReal sum = 0.0;
     for (int i = 0; i < 3; ++i) {
         sum += Row<Mat4, Vec3d>(m, i).GetLength();
     }
@@ -82,12 +83,12 @@ UsableRay(const Vec3d &origin, const Vec3d &direction, const Vec3d &up)
         if (!std::isfinite(origin[i]) || !std::isfinite(direction[i]) ||
             !std::isfinite(up[i]))
             return false;
-    const double length = direction.GetLength();
+    const RigExecReal length = direction.GetLength();
     return length > 0 && std::isfinite(length);
 }
 
 inline std::string
-Format3(const char *label, double x, double y, double z)
+Format3(const char *label, RigExecReal x, RigExecReal y, RigExecReal z)
 {
     char text[96];
     std::snprintf(text, sizeof(text), "%s(%.4f %.4f %.4f)", label, x, y, z);
@@ -110,7 +111,7 @@ struct RigExecSurfaceProjectorNote {
     };
     Kind kind = Kind::NoFrame;
     /// The posed ray, origin, direction and up, for NoFrame and InvalidRay.
-    double ray[9] = {};
+    RigExecReal ray[9] = {};
     bool castHit = false, recastHit = false;
     bool restFrame = false, posedFrame = false;
 };
@@ -138,7 +139,7 @@ RigExecSurfaceProjectorNoteText(const RigExecSurfaceProjectorNote &note,
     case Kind::InvalidRay:
         break;
     }
-    const double *r = note.ray;
+    const RigExecReal *r = note.ray;
     const std::string ray = head + "ray " + Format3("o", r[0], r[1], r[2]) +
                             " " + Format3("d", r[3], r[4], r[5]) + " " +
                             Format3("up", r[6], r[7], r[8]);
@@ -164,7 +165,7 @@ RigExecRaycastSurfaceTrisT(const std::vector<Vec3f> &points,
     if (!hit || points.empty() || !fan.valid)
         return false;
     Vec3d dir = direction;
-    const double dirLength = dir.GetLength();
+    const RigExecReal dirLength = dir.GetLength();
     if (!(dirLength > 0) || !std::isfinite(dirLength))
         return false;
     dir /= dirLength;
@@ -175,9 +176,9 @@ RigExecRaycastSurfaceTrisT(const std::vector<Vec3f> &points,
 
     // Nearest forward hit, tracked with its barycentric coordinates so the
     // normal can be blended at exactly the point that won.
-    double nearest = std::numeric_limits<double>::infinity();
+    RigExecReal nearest = std::numeric_limits<RigExecReal>::infinity();
     int hitA = -1, hitB = -1, hitC = -1;
-    double hitU = 0, hitV = 0;
+    RigExecReal hitU = 0, hitV = 0;
 
     for (const RigExecFanTri &tri : fan.tris) {
         const int ia = tri.a;
@@ -188,21 +189,21 @@ RigExecRaycastSurfaceTrisT(const std::vector<Vec3f> &points,
         const Vec3d c = ToDouble<Vec3d>(points[size_t(ic)]);
         const Vec3d e1 = b - a, e2 = c - a;
         const Vec3d p = dir ^ e2;
-        const double det = e1 * p;
+        const RigExecReal det = e1 * p;
         // Two-sided: the ray starts INSIDE the eyeball, so the face it
         // leaves through is back-facing to it.
         if (std::abs(det) < 1e-16)
             continue;
-        const double inv = 1.0 / det;
+        const RigExecReal inv = 1.0 / det;
         const Vec3d t = origin - a;
-        const double u = (t * p) * inv;
+        const RigExecReal u = (t * p) * inv;
         if (u < 0.0 || u > 1.0)
             continue;
         const Vec3d q = t ^ e1;
-        const double v = (dir * q) * inv;
+        const RigExecReal v = (dir * q) * inv;
         if (v < 0.0 || u + v > 1.0)
             continue;
-        const double distance = (e2 * q) * inv;
+        const RigExecReal distance = (e2 * q) * inv;
         if (distance <= 1e-9 || distance >= nearest)
             continue;
         nearest = distance;
@@ -272,14 +273,14 @@ RigExecSurfaceFrameAtHitT(const std::vector<Vec3f> &points,
     if (normals.size() != points.size())
         return false;
 
-    const double w = 1.0 - hit.u - hit.v;
+    const RigExecReal w = 1.0 - hit.u - hit.v;
     const Vec3d a = ToDouble<Vec3d>(points[hit.a]);
     const Vec3d b = ToDouble<Vec3d>(points[hit.b]);
     const Vec3d c = ToDouble<Vec3d>(points[hit.c]);
     Vec3d normal = w * ToDouble<Vec3d>(normals[hit.a]) +
                    hit.u * ToDouble<Vec3d>(normals[hit.b]) +
                    hit.v * ToDouble<Vec3d>(normals[hit.c]);
-    double length = normal.GetLength();
+    RigExecReal length = normal.GetLength();
     if (!(length > 0) || !std::isfinite(length)) {
         // A degenerate blend still has the triangle itself to fall back on.
         normal = (b - a) ^ (c - a);
@@ -473,14 +474,15 @@ RigExecSolveSurfaceProjectorNotesT(
     // The masters come back off the rest ray: the base frame composes
     // through their posed avars while the base points carry nothing. Their
     // uniform scale is put back on the shader matrix below.
-    double spaceScale = 1.0;
+    RigExecReal spaceScale = 1.0;
     if (in.spaceNamed) {
         if (in.hasSpace) {
             const Mat4 back = in.spaceFinal.GetInverse();
             restRayOrigin = back.Transform(restRayOrigin);
             restRayDirection = back.TransformDir(restRayDirection);
             restRayUp = back.TransformDir(restRayUp);
-            const double carried = MeanRowLength<Mat4, Vec3d>(in.spaceFinal);
+            const RigExecReal carried =
+                MeanRowLength<Mat4, Vec3d>(in.spaceFinal);
             if (carried > 1e-9 && std::isfinite(carried)) {
                 spaceScale = carried / 3.0;
             }
@@ -609,10 +611,10 @@ RigExecSolveSurfaceProjectorNotesT(
     // The source's world scale, base to final, times the masters': the
     // scale of the head and of the world, and nothing that squashes the
     // ball itself.
-    double sourceScale = 1.0;
+    RigExecReal sourceScale = 1.0;
     if (in.hasSource) {
-        const double rest = MeanRowLength<Mat4, Vec3d>(in.sourceBase);
-        const double posed = MeanRowLength<Mat4, Vec3d>(in.sourceFinal);
+        const RigExecReal rest = MeanRowLength<Mat4, Vec3d>(in.sourceBase);
+        const RigExecReal posed = MeanRowLength<Mat4, Vec3d>(in.sourceFinal);
         if (rest > 1e-9 && std::isfinite(rest) && std::isfinite(posed)) {
             sourceScale = posed / rest;
         }
@@ -695,7 +697,7 @@ RigExecSolveSurfaceProjectorT(
 /// most sixteen; a non-finite dial is left at zero.
 template <class Mat4>
 Mat4
-RigExecPackShaderDialsT(const std::vector<double> &values)
+RigExecPackShaderDialsT(const std::vector<RigExecReal> &values)
 {
     Mat4 packed(0.0);
     const size_t slots = values.size() < 16 ? values.size() : 16;

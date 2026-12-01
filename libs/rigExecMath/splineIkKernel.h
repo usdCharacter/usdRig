@@ -9,6 +9,7 @@
 #define RIGEXEC_MATH_SPLINE_IK_KERNEL_H
 
 #include "chainSolverKernel.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <array>
@@ -20,7 +21,7 @@
 namespace rigExec {
 
 /// Below this a length, a handle or a curve is collapsed.
-constexpr double kRigExecSplineIkEpsilon = 1e-10;
+constexpr RigExecReal kRigExecSplineIkEpsilon = 1e-10;
 
 namespace splineIkDetail {
 
@@ -33,12 +34,12 @@ constexpr uint32_t kFrameAffine = 1u << 3;
 constexpr int kSubdivisionsPerSpan = 32;
 constexpr int kSpans = 2;
 
-constexpr double kGaussNodes[8] = {
+constexpr RigExecReal kGaussNodes[8] = {
     -0.9602898564975363, -0.7966664774136267, -0.5255324099163290,
     -0.1834346424956498, 0.1834346424956498,  0.5255324099163290,
     0.7966664774136267,  0.9602898564975363,
 };
-constexpr double kGaussWeights[8] = {
+constexpr RigExecReal kGaussWeights[8] = {
     0.1012285362903763, 0.2223810344533745, 0.3137066458778873,
     0.3626837833783620, 0.3626837833783620, 0.3137066458778873,
     0.2223810344533745, 0.1012285362903763,
@@ -69,8 +70,8 @@ RotateToward(const Double &from, const Double &to, const Double &v)
 {
     using Math = RigExecDualQuatMath<Point, Double>;
     const Double axis = Math::Cross(from, to);
-    const double s = axis.GetLength();
-    const double c = Math::Dot(from, to);
+    const RigExecReal s = axis.GetLength();
+    const RigExecReal c = Math::Dot(from, to);
     if (s <= kRigExecSplineIkEpsilon)
         return v;
     const Double k = axis / s;
@@ -84,7 +85,7 @@ FallbackUp(const Double &x)
 {
     using Math = RigExecDualQuatMath<Point, Double>;
     int least = 0;
-    double best = std::abs(x[0]);
+    RigExecReal best = std::abs(x[0]);
     for (int i = 1; i < 3; ++i) {
         if (std::abs(x[i]) < best) {
             best = std::abs(x[i]);
@@ -111,8 +112,8 @@ DegenerateCopy(const F &frame)
 template <class Double> struct Basis {
     Double x{1.0, 0.0, 0.0};
     Double y{0.0, 1.0, 0.0};
-    double lx = 1.0, ly = 1.0, lz = 1.0;
-    double handedness = 1.0;
+    RigExecReal lx = 1.0, ly = 1.0, lz = 1.0;
+    RigExecReal handedness = 1.0;
     bool ok = false;
 };
 
@@ -134,7 +135,7 @@ MakeBasis(const F &frame)
         return b;
     b.x = ax / b.lx;
     const Double up = ay - b.x * Math::Dot(b.x, ay);
-    const double upLength = up.GetLength();
+    const RigExecReal upLength = up.GetLength();
     if (upLength <= kRigExecSplineIkEpsilon * std::max(1.0, b.ly))
         return b;
     b.y = up / upLength;
@@ -166,8 +167,9 @@ public:
         _u[0] = 0.0;
         _cumulative[0] = 0.0;
         for (int i = 0; i < cells; ++i) {
-            const double a = double(i) / kSubdivisionsPerSpan;
-            const double b = double(i + 1) / kSubdivisionsPerSpan;
+            const RigExecScratch a = RigExecScratch(i) / kSubdivisionsPerSpan;
+            const RigExecScratch b =
+                RigExecScratch(i + 1) / kSubdivisionsPerSpan;
             _u[size_t(i) + 1] = b;
             _cumulative[size_t(i) + 1] =
                 _cumulative[size_t(i)] + _Quadrature(a, b);
@@ -182,7 +184,7 @@ public:
         return _cvs;
     }
 
-    double ArcLength() const
+    RigExecScratch ArcLength() const
     {
         return _length;
     }
@@ -194,16 +196,16 @@ public:
     }
 
     /// Position and dC/du at u, clamped to [0, 2]. Either may be null.
-    void Evaluate(double u, Double *position, Double *derivative) const
+    void Evaluate(RigExecReal u, Double *position, Double *derivative) const
     {
-        u = std::clamp(u, 0.0, double(splineIkDetail::kSpans));
+        u = std::clamp(u, 0.0, RigExecReal(splineIkDetail::kSpans));
         const int span = (u < 1.0) ? 0 : 1;
-        const double t = u - span;
+        const RigExecReal t = u - span;
         const Double mid = (_cvs[1] + _cvs[2]) * 0.5;
         const Double q0 = span == 0 ? _cvs[0] : mid;
         const Double q1 = span == 0 ? _cvs[1] : _cvs[2];
         const Double q2 = span == 0 ? mid : _cvs[3];
-        const double s = 1.0 - t;
+        const RigExecReal s = 1.0 - t;
         if (position)
             *position = q0 * (s * s) + q1 * (2.0 * s * t) + q2 * (t * t);
         // dB/dt = 2[(1-t)(q1-q0) + t(q2-q1)], and du = dt within a span.
@@ -213,7 +215,7 @@ public:
 
     /// u at arc distance \p distance, clamped to [0, ArcLength()];
     /// accurate to about 1e-13 of the arc length.
-    double ParamAtArcLength(double distance) const
+    RigExecScratch ParamAtArcLength(RigExecScratch distance) const
     {
         if (IsDegenerate())
             return 0.0;
@@ -226,19 +228,19 @@ public:
         if (hi >= _cumulative.size())
             hi = _cumulative.size() - 1;
         const size_t lo = hi - 1;
-        const double a = _u[lo], b = _u[hi];
-        const double cellLength = _cumulative[hi] - _cumulative[lo];
+        const RigExecScratch a = _u[lo], b = _u[hi];
+        const RigExecScratch cellLength = _cumulative[hi] - _cumulative[lo];
         // A collapsed cell: any parameter in it is the same point.
         if (cellLength <= kRigExecSplineIkEpsilon * std::max(1.0, _length))
             return a;
-        const double target = distance - _cumulative[lo];
+        const RigExecScratch target = distance - _cumulative[lo];
 
         // Safeguarded Newton; [bl, bh] always brackets the root.
-        double bl = a, bh = b;
-        double u = a + (b - a) * (target / cellLength);
-        const double tolerance = 1e-15 * std::max(1.0, _length);
+        RigExecScratch bl = a, bh = b;
+        RigExecScratch u = a + (b - a) * (target / cellLength);
+        const RigExecScratch tolerance = 1e-15 * std::max(1.0, _length);
         for (int iteration = 0; iteration < 32; ++iteration) {
-            const double g = _Quadrature(a, u) - target;
+            const RigExecScratch g = _Quadrature(a, u) - target;
             if (std::abs(g) <= tolerance)
                 break;
             if (g > 0.0)
@@ -247,9 +249,10 @@ public:
                 bl = u;
             Double d(0.0);
             Evaluate(u, nullptr, &d);
-            const double speed = d.GetLength();
-            double next = (speed > kRigExecSplineIkEpsilon) ? u - g / speed
-                                                            : 0.5 * (bl + bh);
+            const RigExecScratch speed = d.GetLength();
+            RigExecScratch next = (speed > kRigExecSplineIkEpsilon)
+                                      ? u - g / speed
+                                      : 0.5 * (bl + bh);
             if (!(next > bl && next < bh))
                 next = 0.5 * (bl + bh);
             if (std::abs(next - u) <= 1e-16 * std::max(1.0, u)) {
@@ -265,7 +268,7 @@ public:
     /// straight past either end. False (start CV, zero tangent) for a
     /// degenerate curve; a vanishing derivative falls back to the chord to
     /// the nearest distinct point.
-    bool PointAtArcLength(double distance, Double *position,
+    bool PointAtArcLength(RigExecReal distance, Double *position,
                           Double *tangent) const
     {
         using namespace splineIkDetail;
@@ -276,13 +279,13 @@ public:
                 *tangent = Double(0.0);
             return false;
         }
-        const double clamped = std::clamp(distance, 0.0, _length);
-        const double u = ParamAtArcLength(clamped);
+        const RigExecReal clamped = std::clamp(distance, 0.0, _length);
+        const RigExecReal u = ParamAtArcLength(clamped);
         Double p(0.0), dir(0.0);
         Evaluate(u, &p, &dir);
-        double speed = dir.GetLength();
+        RigExecReal speed = dir.GetLength();
         if (speed <= kRigExecSplineIkEpsilon) {
-            const double step = 1.0 / kSubdivisionsPerSpan;
+            const RigExecReal step = 1.0 / kSubdivisionsPerSpan;
             for (int i = 1; i <= kSpans * kSubdivisionsPerSpan &&
                             speed <= kRigExecSplineIkEpsilon;
                  ++i) {
@@ -316,12 +319,12 @@ public:
 
 private:
     // Arc length over [a, b] by 8-point Gauss-Legendre.
-    double _Quadrature(double a, double b) const
+    RigExecScratch _Quadrature(RigExecScratch a, RigExecScratch b) const
     {
         using namespace splineIkDetail;
-        const double half = 0.5 * (b - a);
-        const double mid = 0.5 * (a + b);
-        double sum = 0.0;
+        const RigExecScratch half = 0.5 * (b - a);
+        const RigExecScratch mid = 0.5 * (a + b);
+        RigExecScratch sum = 0.0;
         for (int g = 0; g < 8; ++g) {
             Double d(0.0);
             Evaluate(mid + half * kGaussNodes[g], nullptr, &d);
@@ -334,10 +337,11 @@ private:
         splineIkDetail::kSpans * splineIkDetail::kSubdivisionsPerSpan;
 
     std::array<Double, 4> _cvs;
-    std::array<double, kCells + 1> _u{}; ///< table parameters (cell edges)
-    std::array<double, kCells + 1>
+    std::array<RigExecScratch, kCells + 1>
+        _u{}; ///< table parameters (cell edges)
+    std::array<RigExecScratch, kCells + 1>
         _cumulative{}; ///< arc length at each table parameter
-    double _length = 0.0;
+    RigExecScratch _length = 0.0;
 };
 
 /// The rest description into \p rest: cvs from joint origins [0], [1],
@@ -349,7 +353,7 @@ void
 RigExecSplineIkMakeRestKernel(const std::vector<F> &joints,
                               const F &rootControl, const F &midControl,
                               const F &endControl,
-                              const std::vector<double> &volumeWeights,
+                              const std::vector<RigExecReal> &volumeWeights,
                               bool chainLength, Rest *rest)
 {
     rest->rootControl = rootControl;
@@ -365,7 +369,7 @@ RigExecSplineIkMakeRestKernel(const std::vector<F> &joints,
     };
     rest->cvs = {origin(0), origin(1), origin(n >= 2 ? n - 2 : 0),
                  origin(n - 1)};
-    double chain = 0.0;
+    RigExecReal chain = 0.0;
     rest->segmentLengths.resize(n - 1);
     for (size_t i = 0; i + 1 < n; ++i) {
         rest->segmentLengths[i] = (origin(i + 1) - origin(i)).GetLength();
@@ -402,14 +406,14 @@ RigExecSplineIkPoseCvsKernel(const Rest &rest, const Controls &controls,
     // The mid control's follow point, from the unclamped maps so a follow
     // helper reading the same controls stays exact.
     const Double midRest = rest.midControl.points[0];
-    const double w = params.midFollowWeight;
+    const RigExecReal w = params.midFollowWeight;
     const Double follow = rootMap.TransformAffine(midRest) * (1.0 - w) +
                           endMap.TransformAffine(midRest) * w;
     const Double offset = controls.mid.points[0] - follow;
 
     // The root's posed chain axis: the rest chord carried by the root.
     const Double restChord = rest.cvs[3] - rest.cvs[0];
-    const double restChordLength = restChord.GetLength();
+    const RigExecReal restChordLength = restChord.GetLength();
     Double rootAxis = rootMap.TransformDir(restChord);
     const bool haveAxis = restChordLength > kRigExecSplineIkEpsilon &&
                           rootAxis.GetLength() > kRigExecSplineIkEpsilon;
@@ -418,8 +422,8 @@ RigExecSplineIkPoseCvsKernel(const Rest &rest, const Controls &controls,
 
     // Length floor along the root's axis; cv2 rides with cv3.
     if (params.minLengthRatio > 0.0 && haveAxis) {
-        const double minAlong = params.minLengthRatio * restChordLength;
-        const double along = Math::Dot((*cvs)[3] - (*cvs)[0], rootAxis);
+        const RigExecReal minAlong = params.minLengthRatio * restChordLength;
+        const RigExecReal along = Math::Dot((*cvs)[3] - (*cvs)[0], rootAxis);
         if (along < minAlong) {
             const Double lift = rootAxis * (minAlong - along);
             (*cvs)[2] += lift;
@@ -450,13 +454,13 @@ RigExecSplineIkPoseCvsKernel(const Rest &rest, const Controls &controls,
 /// Twist in [-pi, pi] of the rest->pose rotation about the unit \p axis,
 /// scale and reflection removed; 0 for a singular or non-finite input.
 template <class Point, class Double, class F>
-double
+RigExecReal
 RigExecSplineIkTwistAboutAxisKernel(const F &restFrame, const F &posedFrame,
                                     const Double &axis)
 {
     using Math = RigExecDualQuatMath<Point, Double>;
     using namespace splineIkDetail;
-    const double axisLength = axis.GetLength();
+    const RigExecReal axisLength = axis.GetLength();
     if (!IsFinite(axis) || axisLength <= kRigExecSplineIkEpsilon ||
         !IsFiniteFrame<Double>(restFrame) || !IsFiniteFrame<Double>(posedFrame))
         return 0.0;
@@ -472,7 +476,7 @@ RigExecSplineIkTwistAboutAxisKernel(const F &restFrame, const F &posedFrame,
     // Double cover: keep the twist in [-pi, pi].
     if (q.GetReal() < 0.0)
         q = -q;
-    const double along = Math::Dot(q.GetImaginary(), axis / axisLength);
+    const RigExecReal along = Math::Dot(q.GetImaginary(), axis / axisLength);
     return 2.0 * std::atan2(along, q.GetReal());
 }
 
@@ -516,9 +520,9 @@ RigExecSolveSplineIkKernel(const Rest &rest, const Controls &controls,
         std::isfinite(params.preserveVolume) &&
         std::isfinite(params.midFollowWeight) && std::isfinite(params.roll) &&
         std::isfinite(params.twist) && std::isfinite(rest.restArcLength);
-    for (const double s : rest.segmentLengths)
+    for (const RigExecReal s : rest.segmentLengths)
         finiteInputs = finiteInputs && std::isfinite(s);
-    for (const double w : rest.volumeWeights)
+    for (const RigExecReal w : rest.volumeWeights)
         finiteInputs = finiteInputs && std::isfinite(w);
     if (!finiteInputs || rest.restArcLength <= kRigExecSplineIkEpsilon)
         return failWithRest();
@@ -536,7 +540,7 @@ RigExecSolveSplineIkKernel(const Rest &rest, const Controls &controls,
     Double chainAxis = rest.cvs[3] - rest.cvs[0];
     if (chainAxis.GetLength() <= kRigExecSplineIkEpsilon)
         chainAxis = rest.rootControl.points[1] - rest.rootControl.points[0];
-    double rootTwist = 0.0, endTwist = 0.0;
+    RigExecReal rootTwist = 0.0, endTwist = 0.0;
     if (chainAxis.GetLength() > kRigExecSplineIkEpsilon) {
         chainAxis.Normalize();
         rootTwist = RigExecSplineIkTwistAboutAxisKernel<Point, Double>(
@@ -551,11 +555,11 @@ RigExecSolveSplineIkKernel(const Rest &rest, const Controls &controls,
     result->joints.resize(n);
     positions->assign(n, Double(0.0));
     tangents->assign(n, Double(0.0));
-    double cumulative = 0.0;
+    RigExecReal cumulative = 0.0;
     for (size_t i = 0; i < n; ++i) {
         if (i > 0)
             cumulative += rest.segmentLengths[i - 1];
-        const double d = result->ratio * cumulative;
+        const RigExecReal d = result->ratio * cumulative;
         result->joints[i].arcDistance = d;
         result->joints[i].arcParam = curveOk ? d / result->arcLength : 0.0;
         result->joints[i].twist =
@@ -601,15 +605,15 @@ RigExecSolveSplineIkKernel(const Rest &rest, const Controls &controls,
 
         // y is perpendicular to x, so the twist is a rotation in the
         // (y, x cross y) plane.
-        const double theta = joint.twist;
+        const RigExecReal theta = joint.twist;
         const Double yTwisted =
             y * std::cos(theta) + Math::Cross(x, y) * std::sin(theta);
         const Double z = Math::Cross(x, yTwisted) * restBasis.handedness;
 
         // Volume: s_y = s_z = 1 - w_i * preserveVolume * (ratio - 1).
-        const double w =
+        const RigExecReal w =
             rest.volumeWeights.empty() ? 0.0 : rest.volumeWeights[i];
-        const double s =
+        const RigExecReal s =
             1.0 - w * params.preserveVolume * (result->ratio - 1.0);
         joint.scale = Double(1.0, s, s);
 

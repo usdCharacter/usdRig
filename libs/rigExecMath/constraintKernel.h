@@ -12,6 +12,7 @@
 
 #include "envelope.h"
 #include "frameParamsKernel.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <array>
@@ -79,19 +80,19 @@ IsValidOrder(Order order)
 
 template <class V>
 bool
-NormalizeDirection(V *direction, double eps = 1e-12)
+NormalizeDirection(V *direction, RigExecReal eps = 1e-12)
 {
     if (!IsFinite(*direction)) {
         return false;
     }
-    const double largest =
+    const RigExecReal largest =
         std::max({std::abs((*direction)[0]), std::abs((*direction)[1]),
                   std::abs((*direction)[2])});
     if (largest < eps) {
         return false;
     }
     *direction /= largest;
-    const double length = direction->GetLength();
+    const RigExecReal length = direction->GetLength();
     if (!std::isfinite(length) || length < eps) {
         return false;
     }
@@ -152,10 +153,10 @@ EulerDegreesFromQuat(
     return result;
 }
 
-inline double
-ShortestDegrees(double degrees)
+inline RigExecReal
+ShortestDegrees(RigExecReal degrees)
 {
-    double wrapped = std::fmod(degrees + 180.0, 360.0);
+    RigExecReal wrapped = std::fmod(degrees + 180.0, 360.0);
     if (wrapped < 0.0) {
         wrapped += 360.0;
     }
@@ -177,7 +178,7 @@ Affects(const Mask &mask, int axis)
 template <class Mask, class Double, class Params>
 void
 BlendGovernedShear(const Mask &scaleMask, const Double &targetShear,
-                   double weight, Params *params)
+                   RigExecReal weight, Params *params)
 {
     if (!scaleMask.x || !scaleMask.y || !scaleMask.z) {
         return;
@@ -225,7 +226,7 @@ MatrixToFrame(const typename RigExecDualQuatMath<Point, Double>::Mat4 &matrix)
         frame.flags |= kFrameReflected;
     }
     // The identity landmarks' epsilon: 1e-10 * max(1, unit lengths).
-    const double eps = 1e-10;
+    const RigExecReal eps = 1e-10;
     if (std::abs(posed.GetDeterminant()) <= eps * eps * eps) {
         frame.flags |= kFrameDegenerate;
     }
@@ -260,7 +261,7 @@ TransformFrame(const F &frame, const Mat4 &space)
 }
 
 inline bool
-ValidateGlobalWeight(double weight, double *clamped)
+ValidateGlobalWeight(RigExecReal weight, RigExecReal *clamped)
 {
     if (!std::isfinite(weight)) {
         return false;
@@ -280,7 +281,7 @@ ValidateSourceWeight(const S &source)
 template <class Double, class Mask>
 Double
 ApplyEulerDelta(const Double &inputEuler, const Double &targetEuler,
-                const Mask &affect, double weight)
+                const Mask &affect, RigExecReal weight)
 {
     Double output = inputEuler;
     for (int axis = 0; axis < 3; ++axis) {
@@ -324,7 +325,7 @@ RigExecApplyPositionConstraintKernel(const F &input,
                                      const P &params)
 {
     using namespace constraintDetail;
-    double globalWeight = 0.0;
+    RigExecReal globalWeight = 0.0;
     if (!ValidateGlobalWeight(params.weight, &globalWeight)) {
         return Failure(input);
     }
@@ -336,7 +337,7 @@ RigExecApplyPositionConstraintKernel(const F &input,
     }
 
     Double target(0.0);
-    double totalWeight = 0.0;
+    RigExecReal totalWeight = 0.0;
     for (const S &source : sources) {
         if (!ValidateSourceWeight(source)) {
             return Failure(input);
@@ -400,7 +401,7 @@ RigExecApplyRotationConstraintKernel(const F &input,
     using namespace constraintDetail;
     using Mat4 = typename RigExecDualQuatMath<Point, Double>::Mat4;
     using Params = RigExecTransformParamsKernelT<Point, Double>;
-    double globalWeight = 0.0;
+    RigExecReal globalWeight = 0.0;
     if (!ValidateGlobalWeight(params.weight, &globalWeight)) {
         return Failure(input);
     }
@@ -433,7 +434,7 @@ RigExecApplyRotationConstraintKernel(const F &input,
     }
     Double sourceAnchor(0.0), weightedDelta(0.0);
     bool hasSourceAnchor = false;
-    double totalWeight = 0.0;
+    RigExecReal totalWeight = 0.0;
     for (const S &source : sources) {
         if (!ValidateSourceWeight(source)) {
             return Failure(input);
@@ -492,7 +493,7 @@ RigExecApplyScaleConstraintKernel(const F &input, const std::vector<S> &sources,
 {
     using namespace constraintDetail;
     using Params = RigExecTransformParamsKernelT<Point, Double>;
-    double globalWeight = 0.0;
+    RigExecReal globalWeight = 0.0;
     if (!ValidateGlobalWeight(params.weight, &globalWeight)) {
         return Failure(input);
     }
@@ -508,7 +509,7 @@ RigExecApplyScaleConstraintKernel(const F &input, const std::vector<S> &sources,
         return Failure(input);
     }
     Double targetScale(0.0), targetShear(0.0);
-    double totalWeight = 0.0;
+    RigExecReal totalWeight = 0.0;
     for (const S &source : sources) {
         if (!ValidateSourceWeight(source)) {
             return Failure(input);
@@ -565,7 +566,7 @@ RigExecApplyParentConstraintKernel(const F &input,
     using Math = RigExecDualQuatMath<Point, Double>;
     using Mat4 = typename Math::Mat4;
     using Params = RigExecTransformParamsKernelT<Point, Double>;
-    double globalWeight = 0.0;
+    RigExecReal globalWeight = 0.0;
     if (!ValidateGlobalWeight(params.weight, &globalWeight)) {
         return Failure(input);
     }
@@ -596,7 +597,7 @@ RigExecApplyParentConstraintKernel(const F &input,
     Double targetTranslation(0.0), targetScale(0.0), targetShear(0.0);
     Double sourceAnchor(0.0), weightedRotationDelta(0.0);
     bool hasSourceAnchor = false;
-    double totalWeight = 0.0;
+    RigExecReal totalWeight = 0.0;
     for (const S &source : sources) {
         if (!ValidateSourceWeight(source)) {
             return Failure(input);
@@ -712,7 +713,7 @@ RigExecApplyAimConstraintKernel(const F &input, const Double &targetPoint,
     using Mat4 = typename Math::Mat4;
     using Quat = typename Math::Quat;
     using Rotation = typename CMath::Rotation;
-    double globalWeight = 0.0;
+    RigExecReal globalWeight = 0.0;
     if (!ValidateGlobalWeight(params.weight, &globalWeight)) {
         return Failure(input);
     }

@@ -24,6 +24,8 @@
 #ifndef RIGEXEC_MATH_MLP_KERNEL_H
 #define RIGEXEC_MATH_MLP_KERNEL_H
 
+#include "rigExecMath/real.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -47,7 +49,7 @@ struct RigExecMlLayer {
     size_t outputCount = 0;
     RigExecMlActivation activation = RigExecMlActivation::Linear;
     /// LeakyRelu's slope below zero; unused by the other activations.
-    double alpha = 0.0;
+    RigExecReal alpha = 0.0;
     /// outputCount * inputCount weights at this offset into parameters.
     size_t weightOffset = 0;
     /// outputCount biases at this offset into parameters.
@@ -143,8 +145,9 @@ RigExecMlNetworkValid(const RigExecMlNetwork &network, std::string *error)
     return true;
 }
 
-inline double
-RigExecMlActivate(RigExecMlActivation activation, double x, double alpha)
+inline RigExecReal
+RigExecMlActivate(RigExecMlActivation activation, RigExecReal x,
+                  RigExecReal alpha)
 {
     switch (activation) {
     case RigExecMlActivation::Relu:
@@ -195,7 +198,7 @@ RigExecMlBuildNetwork(size_t inputCount, const std::vector<int> &sizes,
         layer.inputCount = width;
         layer.outputCount = size_t(sizes[l]);
         layer.activation = RigExecMlActivation(activations[l]);
-        layer.alpha = alphas.empty() ? 0.0 : double(alphas[l]);
+        layer.alpha = alphas.empty() ? 0.0 : RigExecReal(alphas[l]);
         layer.weightOffset = weightTotal;
         weightTotal += layer.inputCount * layer.outputCount;
         biasTotal += layer.outputCount;
@@ -227,27 +230,28 @@ RigExecMlScratchSize(const RigExecMlNetwork &network)
 /// `scratch` holds RigExecMlScratchSize doubles and `output` OutputCount.
 /// The network must have passed RigExecMlNetworkValid.
 inline void
-RigExecMlEvaluate(const RigExecMlNetwork &network, const double *input,
-                  double mask, double *scratch, double *output)
+RigExecMlEvaluate(const RigExecMlNetwork &network, const RigExecReal *input,
+                  RigExecReal mask, RigExecReal *scratch, RigExecReal *output)
 {
     const size_t outputs = network.OutputCount();
     if (mask == 0.0) {
         for (size_t r = 0; r < outputs; ++r) {
-            output[r] = network.defaults.empty() ? 0.0
-                                                  : double(network.defaults[r]);
+            output[r] = network.defaults.empty()
+                            ? 0.0
+                            : RigExecReal(network.defaults[r]);
         }
         return;
     }
     const size_t width = network.Width();
-    double *current = scratch;
-    double *next = scratch + width;
+    RigExecReal *current = scratch;
+    RigExecReal *next = scratch + width;
     for (size_t i = 0; i < network.inputCount; ++i) {
-        double x = input[i];
+        RigExecReal x = input[i];
         if (!network.inputMean.empty()) {
-            x -= double(network.inputMean[i]);
+            x -= RigExecReal(network.inputMean[i]);
         }
         if (!network.inputScale.empty()) {
-            x *= double(network.inputScale[i]);
+            x *= RigExecReal(network.inputScale[i]);
         }
         current[i] = x;
     }
@@ -257,11 +261,11 @@ RigExecMlEvaluate(const RigExecMlNetwork &network, const double *input,
         const float *biases = parameters + layer.biasOffset;
         for (size_t r = 0; r < layer.outputCount; ++r) {
             const float *row = weights + r * layer.inputCount;
-            double sum = 0.0;
+            RigExecReal sum = 0.0;
             for (size_t c = 0; c < layer.inputCount; ++c) {
-                sum += double(row[c]) * current[c];
+                sum += RigExecReal(row[c]) * current[c];
             }
-            sum += double(biases[r]);
+            sum += RigExecReal(biases[r]);
             next[r] = RigExecMlActivate(layer.activation, sum, layer.alpha);
         }
         std::swap(current, next);

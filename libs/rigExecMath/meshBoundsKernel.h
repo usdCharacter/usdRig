@@ -2,6 +2,8 @@
 #ifndef RIGEXEC_MATH_MESH_BOUNDS_KERNEL_H
 #define RIGEXEC_MATH_MESH_BOUNDS_KERNEL_H
 
+#include "rigExecMath/real.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -10,7 +12,7 @@
 namespace rigExec {
 
 template <class Point>
-double
+RigExecReal
 RigExecBoundVolumeKernel(const Point *points, size_t count)
 {
     if (count < 2) {
@@ -24,26 +26,27 @@ RigExecBoundVolumeKernel(const Point *points, size_t count)
         }
     }
     const Point d = hi - lo;
-    return double(d[0]) * double(d[1]) * double(d[2]);
+    return RigExecReal(d[0]) * RigExecReal(d[1]) * RigExecReal(d[2]);
 }
 
 template <class Point>
 void
 RigExecApplyVolumeCorrectKernel(std::vector<Point> *points,
-                                double referenceVolume, double strength)
+                                RigExecReal referenceVolume,
+                                RigExecReal strength)
 {
     if (points->empty() || referenceVolume <= 0.0 || strength <= 0.0) {
         return;
     }
-    const double current =
+    const RigExecReal current =
         RigExecBoundVolumeKernel(points->data(), points->size());
     if (current <= 0.0) {
         return; // degenerate bound: no deterministic correction exists
     }
     // Uniform scale about the centroid moving the bound volume toward the
     // reference; strength blends the correction.
-    const double full = std::cbrt(referenceVolume / current);
-    const double scale =
+    const RigExecReal full = std::cbrt(referenceVolume / current);
+    const RigExecReal scale =
         1.0 + std::min(std::max(strength, 0.0), 1.0) * (full - 1.0);
     Point centroid(0.0f);
     for (const Point &p : *points) {

@@ -9,6 +9,7 @@
 
 #include "chainSolverKernel.h"
 #include "limbStretchKernel.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,15 +23,15 @@ namespace rigExec {
 template <class Double> struct RigExecSingleChainIkKernelParams {
     int mode = 0;
     Double pole{0.0, 1.0, 0.0};
-    double twistDegrees = 0.0;
-    double weight = 1.0;
+    RigExecReal twistDegrees = 0.0;
+    RigExecReal weight = 1.0;
     bool preserveJointOrientation = false;
-    double stretch = 0.0;
+    RigExecReal stretch = 0.0;
 };
 
 namespace singleChainIkDetail {
 
-constexpr double kPi = 3.141592653589793238462643383279502884;
+constexpr RigExecReal kPi = 3.141592653589793238462643383279502884;
 constexpr int kFabrikIterations = 128;
 constexpr int kRotatePlane = 0;
 constexpr int kSingleChain = 1;
@@ -71,9 +72,9 @@ template <class Point, class Double> struct Ops {
             Double(0.0, 0.0, 1.0),
         };
         int best = 0;
-        double bestAlignment = std::abs(Math::Dot(world[0], axis));
+        RigExecReal bestAlignment = std::abs(Math::Dot(world[0], axis));
         for (int i = 1; i < 3; ++i) {
-            const double alignment = std::abs(Math::Dot(world[i], axis));
+            const RigExecReal alignment = std::abs(Math::Dot(world[i], axis));
             if (alignment < bestAlignment) {
                 best = i;
                 bestAlignment = alignment;
@@ -83,10 +84,10 @@ template <class Point, class Double> struct Ops {
     }
 
     static Double StablePerpendicular(const Double &axis, const Double &first,
-                                      const Double &second, double epsilon)
+                                      const Double &second, RigExecReal epsilon)
     {
         const auto normalized = [](const Double &candidate) {
-            const double length = candidate.GetLength();
+            const RigExecReal length = candidate.GetLength();
             return std::isfinite(length) && length > 0.0
                        ? candidate / length
                        : Double(0.0, 0.0, 0.0);
@@ -100,10 +101,10 @@ template <class Point, class Double> struct Ops {
     }
 
     static Double Rotate(const Double &v, const Double &unitAxis,
-                         double radians)
+                         RigExecReal radians)
     {
-        const double c = std::cos(radians);
-        const double s = std::sin(radians);
+        const RigExecReal c = std::cos(radians);
+        const RigExecReal s = std::sin(radians);
         return v * c + Math::Cross(unitAxis, v) * s +
                unitAxis * Math::Dot(unitAxis, v) * (1.0 - c);
     }
@@ -111,15 +112,16 @@ template <class Point, class Double> struct Ops {
     /// The deterministic shortest rotation from fromAxis to toAxis, scaled
     /// by weight, applied to v. The fallback supplies the 180-degree axis.
     static Double RotateToward(const Double &v, const Double &fromAxis,
-                               const Double &toAxis, double weight,
-                               const Double &fallback, double epsilon)
+                               const Double &toAxis, RigExecReal weight,
+                               const Double &fallback, RigExecReal epsilon)
     {
         const Double from = fromAxis.GetNormalized();
         const Double to = toAxis.GetNormalized();
-        const double dot = std::min(std::max(Math::Dot(from, to), -1.0), 1.0);
+        const RigExecReal dot =
+            std::min(std::max(Math::Dot(from, to), -1.0), 1.0);
         Double rotationAxis = Math::Cross(from, to);
-        const double sinAngle = rotationAxis.GetLength();
-        double angle = 0.0;
+        const RigExecReal sinAngle = rotationAxis.GetLength();
+        RigExecReal angle = 0.0;
         if (sinAngle > epsilon) {
             rotationAxis /= sinAngle;
             angle = std::atan2(sinAngle, dot);
@@ -134,11 +136,11 @@ template <class Point, class Double> struct Ops {
     }
 
     static Double BlendDirection(const Double &from, const Double &to,
-                                 double weight, const Double &fallback,
-                                 double epsilon)
+                                 RigExecReal weight, const Double &fallback,
+                                 RigExecReal epsilon)
     {
         Double result = RotateToward(from, from, to, weight, fallback, epsilon);
-        const double length = result.GetLength();
+        const RigExecReal length = result.GetLength();
         if (length <= epsilon || !IsFinite(result))
             return from.GetNormalized();
         return result / length;
@@ -147,22 +149,22 @@ template <class Point, class Double> struct Ops {
     struct Basis {
         Double x;
         Double up;
-        double xLength = 0.0;
-        double yLength = 0.0;
-        double zLength = 0.0;
-        double handedness = 1.0;
+        RigExecReal xLength = 0.0;
+        RigExecReal yLength = 0.0;
+        RigExecReal zLength = 0.0;
+        RigExecReal handedness = 1.0;
     };
 
     template <class F>
-    static bool ExtractBasis(const F &frame, double epsilon, Basis *basis)
+    static bool ExtractBasis(const F &frame, RigExecReal epsilon, Basis *basis)
     {
         const Double x = frame.points[1] - frame.points[0];
         const Double y = frame.points[2] - frame.points[0];
         const Double z = frame.points[3] - frame.points[0];
-        const double xLength = x.GetLength();
-        const double yLength = y.GetLength();
-        const double zLength = z.GetLength();
-        const double frameScale = std::max({xLength, yLength, zLength});
+        const RigExecReal xLength = x.GetLength();
+        const RigExecReal yLength = y.GetLength();
+        const RigExecReal zLength = z.GetLength();
+        const RigExecReal frameScale = std::max({xLength, yLength, zLength});
         if (!std::isfinite(frameScale) || frameScale <= 0.0 ||
             xLength <= frameScale * epsilon ||
             yLength <= frameScale * epsilon || zLength <= frameScale * epsilon)
@@ -175,7 +177,7 @@ template <class Point, class Double> struct Ops {
         up.Normalize();
 
         // Normalized input axes keep the handedness test scale independent.
-        const double determinant =
+        const RigExecReal determinant =
             Math::Dot(Math::Cross(x / xLength, y / yLength), z / zLength);
         if (!std::isfinite(determinant) || std::abs(determinant) <= 1e-10)
             return false;
@@ -207,7 +209,7 @@ template <class Point, class Double> struct Ops {
     }
 
     static Basis AimedBasis(const Basis &basis, const Double &unitAim,
-                            double epsilon)
+                            RigExecReal epsilon)
     {
         Double up =
             RotateToward(basis.up, basis.x, unitAim, 1.0, basis.up, epsilon);
@@ -224,7 +226,8 @@ template <class Point, class Double> struct Ops {
 
     static Basis TransportedBasis(const Basis &basis,
                                   const Double &fromDirection,
-                                  const Double &toDirection, double epsilon)
+                                  const Double &toDirection,
+                                  RigExecReal epsilon)
     {
         Basis transported = basis;
         transported.x = RotateToward(basis.x, fromDirection, toDirection, 1.0,
@@ -241,8 +244,8 @@ template <class Point, class Double> struct Ops {
         return transported;
     }
 
-    static double SignedAngle(const Double &from, const Double &to,
-                              const Double &unitAxis)
+    static RigExecReal SignedAngle(const Double &from, const Double &to,
+                                   const Double &unitAxis)
     {
         return std::atan2(Math::Dot(unitAxis, Math::Cross(from, to)),
                           std::min(std::max(Math::Dot(from, to), -1.0), 1.0));
@@ -250,7 +253,8 @@ template <class Point, class Double> struct Ops {
 
     template <class F>
     static F BlendEndFrame(const Basis &input, const Basis &effector,
-                           const Double &origin, double weight, double epsilon)
+                           const Double &origin, RigExecReal weight,
+                           RigExecReal epsilon)
     {
         const Double x =
             BlendDirection(input.x, effector.x, weight, input.up, epsilon);
@@ -263,7 +267,7 @@ template <class Point, class Double> struct Ops {
                 StablePerpendicular(effector.x, input.up, effector.up, epsilon);
         else
             carriedAtTarget.Normalize();
-        const double roll =
+        const RigExecReal roll =
             SignedAngle(carriedAtTarget, effector.up, effector.x);
 
         Double up = RotateToward(input.up, input.x, effector.x, weight,
@@ -279,13 +283,13 @@ template <class Point, class Double> struct Ops {
 
     static Double DirectionOrFallback(const Double &direction,
                                       const Double &fallback,
-                                      double positionEpsilon,
-                                      double angularEpsilon)
+                                      RigExecReal positionEpsilon,
+                                      RigExecReal angularEpsilon)
     {
-        const double directionLength = direction.GetLength();
+        const RigExecReal directionLength = direction.GetLength();
         if (directionLength > positionEpsilon)
             return direction / directionLength;
-        const double fallbackLength = fallback.GetLength();
+        const RigExecReal fallbackLength = fallback.GetLength();
         if (fallbackLength > angularEpsilon)
             return fallback / fallbackLength;
         return Double(1.0, 0.0, 0.0);
@@ -295,22 +299,22 @@ template <class Point, class Double> struct Ops {
     // \p fallback are its scratch.
     static void
     SolvePositions(const std::vector<Double> &original,
-                   const std::vector<double> &lengths,
+                   const std::vector<RigExecReal> &lengths,
                    const std::vector<Basis> &bases, const Basis &effectorBasis,
                    const Double &goal,
                    const RigExecSingleChainIkKernelParams<Double> &params,
-                   double positionEpsilon, double angularEpsilon,
+                   RigExecReal positionEpsilon, RigExecReal angularEpsilon,
                    std::vector<Double> &positions,
                    std::vector<Double> &fallback, std::vector<Double> &best)
     {
         const size_t count = original.size();
         const Double root = original.front();
-        double totalLength = 0.0;
-        for (double length : lengths)
+        RigExecReal totalLength = 0.0;
+        for (RigExecReal length : lengths)
             totalLength += length;
 
         const Double rootToGoal = goal - root;
-        const double goalDistance = rootToGoal.GetLength();
+        const RigExecReal goalDistance = rootToGoal.GetLength();
         Double solveAxis;
         if (goalDistance > positionEpsilon) {
             solveAxis = rootToGoal / goalDistance;
@@ -356,14 +360,15 @@ template <class Point, class Double> struct Ops {
         // seed, fallback and anchor stays planar.
         for (size_t i = 1; i + 1 < count; ++i) {
             const Double relative = positions[i] - root;
-            const double along = Math::Dot(relative, solveAxis);
-            const double towardPlane = std::abs(Math::Dot(relative, planeUp));
+            const RigExecReal along = Math::Dot(relative, solveAxis);
+            const RigExecReal towardPlane =
+                std::abs(Math::Dot(relative, planeUp));
             positions[i] = root + solveAxis * along + planeUp * towardPlane;
         }
 
         // A straight seed toward a reachable goal on its own ray gets a
         // deterministic scale-relative arc along planeUp.
-        double maxOffAxis = 0.0;
+        RigExecReal maxOffAxis = 0.0;
         for (size_t i = 1; i + 1 < count; ++i)
             maxOffAxis = std::max(
                 maxOffAxis, ProjectPerpendicular(positions[i] - root, solveAxis)
@@ -371,8 +376,8 @@ template <class Point, class Double> struct Ops {
         if (count > 2 && maxOffAxis <= positionEpsilon * 8.0 &&
             goalDistance < totalLength - positionEpsilon) {
             const Double bend = planeUp;
-            double distance = 0.0;
-            const double amplitude =
+            RigExecReal distance = 0.0;
+            const RigExecReal amplitude =
                 std::max(totalLength * 0.05, positionEpsilon * 16.0);
             for (size_t i = 1; i + 1 < count; ++i) {
                 distance += lengths[i - 1];
@@ -390,8 +395,8 @@ template <class Point, class Double> struct Ops {
         }
 
         best = positions;
-        double bestError = std::numeric_limits<double>::infinity();
-        const double tolerance =
+        RigExecReal bestError = std::numeric_limits<RigExecReal>::infinity();
+        const RigExecReal tolerance =
             std::max(positionEpsilon * 8.0, totalLength * 1e-12);
         for (int iteration = 0; iteration < kFabrikIterations; ++iteration) {
             positions.back() = goal;
@@ -411,7 +416,7 @@ template <class Point, class Double> struct Ops {
                 positions[i + 1] = positions[i] + direction * lengths[i];
                 fallback[i] = direction;
             }
-            const double error = (positions.back() - goal).GetLength();
+            const RigExecReal error = (positions.back() - goal).GetLength();
             if (error < bestError) {
                 bestError = error;
                 best = positions;
@@ -429,7 +434,7 @@ template <class Point, class Double> struct Ops {
 template <class Point, class Double> struct RigExecSingleChainIkWorkspace {
     using Basis = typename singleChainIkDetail::Ops<Point, Double>::Basis;
     std::vector<Double> original, positions, fallback, solved, blended;
-    std::vector<double> lengths, solveLengths;
+    std::vector<RigExecReal> lengths, solveLengths;
     std::vector<Basis> bases, solvedBases;
 };
 
@@ -453,7 +458,7 @@ RigExecSolveSingleChainIkInto(
     };
     if (!std::isfinite(params.weight))
         return degenerate();
-    const double weight = std::min(std::max(params.weight, 0.0), 1.0);
+    const RigExecReal weight = std::min(std::max(params.weight, 0.0), 1.0);
     // Dormant: disconnected or malformed inputs are not inspected.
     if (weight <= 0.0) {
         *result = current;
@@ -475,10 +480,10 @@ RigExecSolveSingleChainIkInto(
             return degenerate();
 
     std::vector<Double> &original = ws.original;
-    std::vector<double> &lengths = ws.lengths;
+    std::vector<RigExecReal> &lengths = ws.lengths;
     original.resize(current.size());
     lengths.resize(current.size() - 1);
-    double segmentScale = 0.0;
+    RigExecReal segmentScale = 0.0;
     for (size_t i = 0; i < current.size(); ++i) {
         original[i] = current[i].points[0];
         if (i + 1 < current.size()) {
@@ -488,8 +493,8 @@ RigExecSolveSingleChainIkInto(
     }
     if (!std::isfinite(segmentScale) || segmentScale <= 0.0)
         return degenerate();
-    const double positionEpsilon = segmentScale * 1e-10;
-    constexpr double angularEpsilon = 1e-12;
+    const RigExecReal positionEpsilon = segmentScale * 1e-10;
+    constexpr RigExecReal angularEpsilon = 1e-12;
 
     std::vector<Basis> &bases = ws.bases;
     bases.resize(current.size());
@@ -501,24 +506,24 @@ RigExecSolveSingleChainIkInto(
         (!IsFiniteFrame(effector) ||
          !O::ExtractBasis(effector, angularEpsilon, &effectorBasis)))
         return degenerate();
-    for (double length : lengths)
+    for (RigExecReal length : lengths)
         if (!std::isfinite(length) || length <= positionEpsilon)
             return degenerate();
 
     if (!std::isfinite(params.stretch) || params.stretch < 0 ||
         params.stretch > 1)
         return degenerate();
-    double totalLength = 0;
-    for (double length : lengths)
+    RigExecReal totalLength = 0;
+    for (RigExecReal length : lengths)
         totalLength += length;
-    const double goalDistance =
+    const RigExecReal goalDistance =
         (effector.points[0] - original.front()).GetLength();
-    const double growth =
+    const RigExecReal growth =
         1 + params.stretch * std::max(0.0, goalDistance / totalLength - 1);
-    std::vector<double> &solveLengths = ws.solveLengths;
+    std::vector<RigExecReal> &solveLengths = ws.solveLengths;
     solveLengths = lengths;
     if (growth != 1)
-        for (double &length : solveLengths)
+        for (RigExecReal &length : solveLengths)
             length *= growth;
 
     O::SolvePositions(original, solveLengths, bases, effectorBasis,

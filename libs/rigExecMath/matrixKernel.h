@@ -6,6 +6,8 @@
 #ifndef RIGEXEC_MATH_MATRIX_KERNEL_H
 #define RIGEXEC_MATH_MATRIX_KERNEL_H
 
+#include "rigExecMath/real.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -29,7 +31,7 @@ template <class D, class V>
 D
 Wide(const V &p)
 {
-    return D(double(p[0]), double(p[1]), double(p[2]));
+    return D(RigExecReal(p[0]), RigExecReal(p[1]), RigExecReal(p[2]));
 }
 
 template <class V, class D>
@@ -40,7 +42,7 @@ Narrow(const D &p)
 }
 
 template <class D>
-double
+RigExecReal
 Dot(const D &a, const D &b)
 {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -99,7 +101,8 @@ Store(__m128 v)
 /// q + w (T q - q) in double; w <= 0 is q and w >= 1 is T q.
 template <class D, class M>
 D
-RigExecWeightedMatrixPoint(const D &point, const M &transform, double weight)
+RigExecWeightedMatrixPoint(const D &point, const M &transform,
+                           RigExecReal weight)
 {
     if (weight <= 0.0)
         return point;
@@ -183,9 +186,9 @@ RigExecApplyWeightedMatrixSimdKernel(const V *in, V *out, float weight,
 template <class D> struct RigExecPartialDecompositionOf {
     D scale = D(1.0, 1.0, 1.0);
     D axis = D(1.0, 0.0, 0.0);
-    double angle = 0.0;
+    RigExecReal angle = 0.0;
     D translation = D(0.0, 0.0, 0.0);
-    double along = 0.0;
+    RigExecReal along = 0.0;
     D pivot = D(0.0, 0.0, 0.0);
     bool smallAngle = true;
 };
@@ -200,7 +203,7 @@ RigExecDecomposePartialTransformKernel(const M &transform)
     basis.SetTranslateOnly(D(0.0, 0.0, 0.0));
     for (int axis = 0; axis < 3; ++axis) {
         const D row(basis[axis][0], basis[axis][1], basis[axis][2]);
-        const double length = row.GetLength();
+        const RigExecReal length = row.GetLength();
         if (length > 1e-12) {
             d.scale[axis] = length;
             const D unit = row / length;
@@ -221,7 +224,7 @@ RigExecDecomposePartialTransformKernel(const M &transform)
     d.translation = transform.ExtractTranslation();
     // Below about a tenth of a degree there is no meaningful axis; the
     // straight blend is correct and better conditioned.
-    const double radians = d.angle * (3.14159265358979323846 / 180.0);
+    const RigExecReal radians = d.angle * (3.14159265358979323846 / 180.0);
     d.smallAngle = std::abs(std::sin(0.5 * radians)) < 1e-4;
     if (d.smallAngle)
         return d;
@@ -229,7 +232,7 @@ RigExecDecomposePartialTransformKernel(const M &transform)
     // is (I - R) applied to the pivot and so names it.
     d.along = matrixDetail::Dot(d.translation, d.axis);
     const D across = d.translation - d.axis * d.along;
-    const double half = 0.5 / std::tan(0.5 * radians);
+    const RigExecReal half = 0.5 / std::tan(0.5 * radians);
     d.pivot = across * 0.5 + matrixDetail::Cross(d.axis, across) * half;
     return d;
 }
@@ -238,7 +241,7 @@ RigExecDecomposePartialTransformKernel(const M &transform)
 template <class M, class D>
 M
 RigExecApplyPartialDecompositionKernel(
-    const RigExecPartialDecompositionOf<D> &d, double w)
+    const RigExecPartialDecompositionOf<D> &d, RigExecReal w)
 {
     M scaled(1.0);
     scaled.SetScale(D(1.0 + (d.scale[0] - 1.0) * w,

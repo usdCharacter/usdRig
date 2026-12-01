@@ -11,6 +11,7 @@
 
 #include "jointGroupKernel.h"
 #include "limbStretchKernel.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <array>
@@ -30,12 +31,12 @@ constexpr uint32_t kFrameReflected = 1u << 2;
 
 /// RigExecFrameEpsilon: 1e-10 times the longest rest handle, at least 1.
 template <class Double>
-double
+RigExecReal
 FrameEpsilon(const std::array<Double, 4> &rest)
 {
-    const double lx = (rest[1] - rest[0]).GetLength();
-    const double ly = (rest[2] - rest[0]).GetLength();
-    const double lz = (rest[3] - rest[0]).GetLength();
+    const RigExecReal lx = (rest[1] - rest[0]).GetLength();
+    const RigExecReal ly = (rest[2] - rest[0]).GetLength();
+    const RigExecReal lz = (rest[3] - rest[0]).GetLength();
     return 1e-10 * std::max({1.0, lx, ly, lz});
 }
 
@@ -54,10 +55,10 @@ MatrixToFrame(const std::array<Double, 4> &rest, const M &matrix)
     const Mat3 posed(p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2],
                      p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2],
                      p[3][0] - p[0][0], p[3][1] - p[0][1], p[3][2] - p[0][2]);
-    const double det = posed.GetDeterminant();
+    const RigExecReal det = posed.GetDeterminant();
     if (det < 0)
         frame.flags |= kFrameReflected;
-    const double eps = FrameEpsilon(rest);
+    const RigExecReal eps = FrameEpsilon(rest);
     if (std::abs(det) <= eps * eps * eps)
         frame.flags |= kFrameDegenerate;
     return frame;
@@ -66,11 +67,11 @@ MatrixToFrame(const std::array<Double, 4> &rest, const M &matrix)
 /// Rodrigues: \p v about the unit \p axis by \p angle.
 template <class Point, class Double>
 Double
-Rotate(const Double &v, const Double &axis, double angle)
+Rotate(const Double &v, const Double &axis, RigExecReal angle)
 {
     using Math = RigExecDualQuatMath<Point, Double>;
-    const double c = std::cos(angle);
-    const double s = std::sin(angle);
+    const RigExecReal c = std::cos(angle);
+    const RigExecReal s = std::sin(angle);
     return v * c + Math::Cross(axis, v) * s +
            axis * Math::Dot(axis, v) * (1 - c);
 }
@@ -96,9 +97,9 @@ FrameFromAxes(const std::array<Double, 4> &rest, const Double &origin,
     ey.Normalize();
     Double ez = Math::Cross(ex, ey);
     ez.Normalize();
-    const double lx = (rest[1] - rest[0]).GetLength();
-    const double ly = (rest[2] - rest[0]).GetLength();
-    const double lz = (rest[3] - rest[0]).GetLength();
+    const RigExecReal lx = (rest[1] - rest[0]).GetLength();
+    const RigExecReal ly = (rest[2] - rest[0]).GetLength();
+    const RigExecReal lz = (rest[3] - rest[0]).GetLength();
     F f;
     f.points[0] = origin;
     f.points[1] = origin + ex * lx;
@@ -159,10 +160,10 @@ RigExecScaleFkSegmentsKernel(const E *elements, size_t n, F *frames,
         const E &b = elements[k + 1];
         const auto &ra = a.hasOutRest ? a.outRestPoints : a.restPoints;
         const auto &rb = b.hasOutRest ? b.outRestPoints : b.restPoints;
-        const double rest = RigExecBoneLengthUnderFrame(
+        const RigExecReal rest = RigExecBoneLengthUnderFrame(
             ra.data(), frames[k].points.data(), Double(rb[0] - ra[0]));
         const Double bone = frames[k + 1].points[0] - frames[k].points[0];
-        const double posed = bone.GetLength();
+        const RigExecReal posed = bone.GetLength();
         if (rest > 1e-12 && posed > 1e-12)
             RigExecScaleFrameAlong(frames[k].points.data(), bone, posed / rest);
     }
@@ -187,7 +188,7 @@ void
 RigExecApplyFkJointGroupsKernel(size_t joints, ParentOf &&parentOf,
                                 const RigExecJointGroup *groups,
                                 size_t groupCount, const int32_t *members,
-                                const double *selectors,
+                                const RigExecReal *selectors,
                                 const std::array<Double, 4> *startRest,
                                 const std::array<Double, 4> *startPose,
                                 Basis &&basis, int32_t *slots, uint8_t *active,
@@ -211,37 +212,39 @@ template <class Double, class M>
 void
 RigExecTwoBoneIkLengthsKernel(
     const std::array<std::array<Double, 4>, 3> &restPoints, const M &space,
-    double upperOffset, double lowerOffset, double *upperLength,
-    double *lowerLength)
+    RigExecReal upperOffset, RigExecReal lowerOffset, RigExecReal *upperLength,
+    RigExecReal *lowerLength)
 {
-    const double rawUpper = (restPoints[1][0] - restPoints[0][0]).GetLength();
-    const double rawLower = (restPoints[2][0] - restPoints[1][0]).GetLength();
+    const RigExecReal rawUpper =
+        (restPoints[1][0] - restPoints[0][0]).GetLength();
+    const RigExecReal rawLower =
+        (restPoints[2][0] - restPoints[1][0]).GetLength();
     const Double s0 = space.Transform(restPoints[0][0]);
     const Double s1 = space.Transform(restPoints[1][0]);
     const Double s2 = space.Transform(restPoints[2][0]);
-    const double spacedUpper = (s1 - s0).GetLength();
-    const double spacedLower = (s2 - s1).GetLength();
+    const RigExecReal spacedUpper = (s1 - s0).GetLength();
+    const RigExecReal spacedLower = (s2 - s1).GetLength();
     if (upperLength) {
-        const double f = rawUpper > 1e-12 ? spacedUpper / rawUpper : 1.0;
+        const RigExecReal f = rawUpper > 1e-12 ? spacedUpper / rawUpper : 1.0;
         *upperLength = spacedUpper + upperOffset * f;
     }
     if (lowerLength) {
-        const double f = rawLower > 1e-12 ? spacedLower / rawLower : 1.0;
+        const RigExecReal f = rawLower > 1e-12 ? spacedLower / rawLower : 1.0;
         *lowerLength = spacedLower + lowerOffset * f;
     }
 }
 
 /// How much \p space lengthens the rest chain; 1 for identity.
 template <class Double, class M>
-double
+RigExecReal
 RigExecTwoBoneIkSpaceFactorKernel(
     const std::array<std::array<Double, 4>, 3> &restPoints, const M &space)
 {
-    double rawUpper = 0.0, rawLower = 0.0, upper = 0.0, lower = 0.0;
+    RigExecReal rawUpper = 0.0, rawLower = 0.0, upper = 0.0, lower = 0.0;
     RigExecTwoBoneIkLengthsKernel(restPoints, M(1.0), 0.0, 0.0, &rawUpper,
                                   &rawLower);
     RigExecTwoBoneIkLengthsKernel(restPoints, space, 0.0, 0.0, &upper, &lower);
-    const double raw = rawUpper + rawLower;
+    const RigExecReal raw = rawUpper + rawLower;
     return raw > 1e-12 ? (upper + lower) / raw : 1.0;
 }
 
@@ -257,16 +260,16 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
 {
     using Math = RigExecDualQuatMath<Point, Double>;
     using chainSolverDetail::Rotate;
-    const double pi = std::acos(-1.0);
+    const RigExecReal pi = std::acos(-1.0);
     const Double root = rootFrame.points[0];
     const Double goal = effectorFrame.points[0];
     const Double pole = poleFrame.points[0];
-    const double l1 = std::max(params.upperLength, 1e-9);
-    const double l2 = std::max(params.lowerLength, 1e-9);
-    const double chain = l1 + l2;
+    const RigExecReal l1 = std::max(params.upperLength, 1e-9);
+    const RigExecReal l2 = std::max(params.lowerLength, 1e-9);
+    const RigExecReal chain = l1 + l2;
 
     const Double toGoal = goal - root;
-    const double dist = toGoal.GetLength();
+    const RigExecReal dist = toGoal.GetLength();
     Double aim;
     if (dist > 1e-12) {
         aim = toGoal / dist;
@@ -281,8 +284,8 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
         aim = rootAim.GetNormalized();
     }
 
-    double reach = dist;
-    double s1 = l1, s2 = l2;
+    RigExecReal reach = dist;
+    RigExecReal s1 = l1, s2 = l2;
     if (params.softDistancePolicy) {
         // The limb model sets the lengths; the solve reaches what they allow.
         RigExecLimbSegmentLengths(l1, l2, dist, (pole - root).GetLength(),
@@ -293,14 +296,14 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
         reach = std::min(dist, s1 + s2);
     } else {
         // clampWithSoftness: past chain - soft, ease toward the chain.
-        const double soft = std::max(params.softness, 0.0) * chain;
+        const RigExecReal soft = std::max(params.softness, 0.0) * chain;
         if (soft > 1e-12 && dist > chain - soft)
             reach = chain - soft * std::exp(-(dist - (chain - soft)) / soft);
         else if (dist > chain)
             reach = chain;
         // uniformSegments: blend toward the stretch that reaches the goal.
         if (dist > reach && params.stretch > 0.0) {
-            const double factor =
+            const RigExecReal factor =
                 1.0 + (dist / chain - 1.0) *
                           std::min(std::max(params.stretch, 0.0), 1.0);
             if (factor > 1.0) {
@@ -326,9 +329,9 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
         if (candidate.GetLength() < 1e-12) {
             const Double axes[3] = {Double(1, 0, 0), Double(0, 1, 0),
                                     Double(0, 0, 1)};
-            double best = 2.0;
+            RigExecReal best = 2.0;
             for (const Double &axis : axes) {
-                const double align = std::abs(Math::Dot(axis, aim));
+                const RigExecReal align = std::abs(Math::Dot(axis, aim));
                 if (align < best) {
                     best = align;
                     candidate = axis - aim * Math::Dot(aim, axis);
@@ -347,9 +350,10 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
     bendAxis.Normalize();
 
     // Law of cosines for the root's interior angle.
-    const double cosAlpha =
+    const RigExecReal cosAlpha =
         (s1 * s1 + reach * reach - s2 * s2) / (2 * s1 * reach);
-    const double alpha = std::acos(std::min(std::max(cosAlpha, -1.0), 1.0));
+    const RigExecReal alpha =
+        std::acos(std::min(std::max(cosAlpha, -1.0), 1.0));
     const Double upperDir = Rotate<Point, Double>(aim, bendAxis, alpha);
     const Double mid = root + upperDir * s1;
     const Double endPos = root + aim * reach;
@@ -372,11 +376,11 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
             const Double origin = out[f].points[0];
             for (size_t a = 1; a < 4; ++a) {
                 const Double handle = out[f].points[a] - origin;
-                const double length = handle.GetLength();
+                const RigExecReal length = handle.GetLength();
                 if (length < 1e-12)
                     continue;
                 const Double direction = handle / length;
-                const double factor =
+                const RigExecReal factor =
                     params.space.TransformDir(direction).GetLength();
                 out[f].points[a] = origin + direction * (length * factor);
             }

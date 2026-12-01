@@ -8,6 +8,7 @@
 #ifndef RIGEXEC_MATH_LATTICE_KERNEL_H
 #define RIGEXEC_MATH_LATTICE_KERNEL_H
 
+#include "rigExecMath/real.h"
 #include "surfaceSnapKernel.h"
 #include "borrowedSpan.h"
 
@@ -25,12 +26,12 @@ namespace rigExec {
 
 /// The Bernstein polynomial of \p index and \p degree at \p t: one axis
 /// factor of a lattice point's weight.
-inline double
-RigExecLatticeBernstein(int degree, int index, double t)
+inline RigExecReal
+RigExecLatticeBernstein(int degree, int index, RigExecReal t)
 {
-    double coefficient = 1.0;
+    RigExecReal coefficient = 1.0;
     for (int k = 0; k < index; ++k) {
-        coefficient *= double(degree - k) / double(index - k);
+        coefficient *= RigExecReal(degree - k) / RigExecReal(index - k);
     }
     return coefficient * std::pow(t, index) * std::pow(1.0 - t, degree - index);
 }
@@ -51,7 +52,7 @@ struct RigExecLatticeBasis {
     /// then y, then z. Every factor outside a span is exactly +0.
     std::vector<int> ranges;
     /// Each point's in-span factors, x then y then z, points in order.
-    std::vector<double> factors;
+    std::vector<RigExecReal> factors;
     /// Every factor is at most 1e100 (so neither +inf nor NaN): Bernstein
     /// values are at most 1 unless a huge degree overflows the binomial.
     /// Then no product of three overflows and a product with a +0 factor
@@ -89,7 +90,7 @@ template <class Point>
 bool
 RigExecLatticePointFactors(const Point &restPoint, const Point &lo,
                            const Point &size, const int divisions[3],
-                           double *factors, int *range)
+                           RigExecReal *factors, int *range)
 {
     bool bounded = true;
     for (int a = 0; a < 3; ++a) {
@@ -99,7 +100,7 @@ RigExecLatticePointFactors(const Point &restPoint, const Point &lo,
         const int d = divisions[a];
         int begin = d, end = 0;
         for (int k = 0; k < d; ++k) {
-            const double f = RigExecLatticeBernstein(d - 1, k, t);
+            const RigExecReal f = RigExecLatticeBernstein(d - 1, k, t);
             factors[k] = f;
             if (f != 0.0) {
                 begin = std::min(begin, k);
@@ -136,14 +137,14 @@ RigExecBuildLatticeBasis(const Point *restPoints, size_t count, const Point &lo,
     basis->ranges.assign(count * 6, 0);
     basis->factors.clear();
     basis->bounded = true;
-    std::vector<double> scratch(size_t(dx) + size_t(dy) + size_t(dz));
+    std::vector<RigExecReal> scratch(size_t(dx) + size_t(dy) + size_t(dz));
     for (size_t i = 0; i < count; ++i) {
         int *r = &basis->ranges[i * 6];
         if (!RigExecLatticePointFactors(restPoints[i], lo, size, divisions,
                                         scratch.data(), r)) {
             basis->bounded = false;
         }
-        const double *axis = scratch.data();
+        const RigExecReal *axis = scratch.data();
         for (int a = 0; a < 3; ++a) {
             basis->factors.insert(basis->factors.end(), axis + r[2 * a],
                                   axis + r[2 * a + 1]);
@@ -186,8 +187,9 @@ RigExecLatticeDeltasFinite(const Point *cageDeltas, size_t cageCount)
 template <class Point>
 Point
 RigExecLatticePointDelta(const Point *cageDeltas, int dx, int dy, int dz,
-                         const int *r, const double *fa, const double *fb,
-                         const double *fc, bool skipZeroTerms)
+                         const int *r, const RigExecReal *fa,
+                         const RigExecReal *fb, const RigExecReal *fc,
+                         bool skipZeroTerms)
 {
     Point delta(0.0f);
     if (skipZeroTerms) {
@@ -201,11 +203,12 @@ RigExecLatticePointDelta(const Point *cageDeltas, int dx, int dy, int dz,
         }
     } else {
         for (int c = 0; c < dz; ++c) {
-            const double vc = c >= r[4] && c < r[5] ? fc[c - r[4]] : 0.0;
+            const RigExecReal vc = c >= r[4] && c < r[5] ? fc[c - r[4]] : 0.0;
             for (int b = 0; b < dy; ++b) {
-                const double vb = b >= r[2] && b < r[3] ? fb[b - r[2]] : 0.0;
+                const RigExecReal vb =
+                    b >= r[2] && b < r[3] ? fb[b - r[2]] : 0.0;
                 for (int a = 0; a < dx; ++a) {
-                    const double va =
+                    const RigExecReal va =
                         a >= r[0] && a < r[1] ? fa[a - r[0]] : 0.0;
                     delta +=
                         cageDeltas[(c * dy + b) * dx + a] * float(va * vb * vc);
@@ -240,16 +243,16 @@ RigExecApplyLatticeBasisGroup(Point *out, size_t count, size_t begin,
     // Revision-wide, as the whole call decides it.
     const bool skipZeroTerms =
         basis.bounded && RigExecLatticeDeltasFinite(cageDeltas, cageCount);
-    const double *next = basis.factors.data();
+    const RigExecReal *next = basis.factors.data();
     for (size_t i = 0; i < begin; ++i) {
         const int *r = &basis.ranges[i * 6];
         next += (r[1] - r[0]) + (r[3] - r[2]) + (r[5] - r[4]);
     }
     for (size_t i = begin; i < end; ++i) {
         const int *r = &basis.ranges[i * 6];
-        const double *fa = next;
-        const double *fb = fa + (r[1] - r[0]);
-        const double *fc = fb + (r[3] - r[2]);
+        const RigExecReal *fa = next;
+        const RigExecReal *fb = fa + (r[1] - r[0]);
+        const RigExecReal *fc = fb + (r[3] - r[2]);
         next = fc + (r[5] - r[4]);
         out[i - begin] += RigExecLatticePointDelta(cageDeltas, dx, dy, dz, r,
                                                    fa, fb, fc, skipZeroTerms);
@@ -303,14 +306,14 @@ RigExecApplyLatticeStreamingGroup(Point *out, size_t begin, size_t end,
     const int divisions[3] = {dx, dy, dz};
     const bool finite = RigExecLatticeDeltasFinite(
         cageDeltas, size_t(dx) * size_t(dy) * size_t(dz));
-    std::vector<double> scratch(size_t(dx) + size_t(dy) + size_t(dz));
+    std::vector<RigExecReal> scratch(size_t(dx) + size_t(dy) + size_t(dz));
     int r[6];
     for (size_t i = begin; i < end; ++i) {
         const bool bounded = RigExecLatticePointFactors(
             restPoints[i], lo, size, divisions, scratch.data(), r);
-        const double *fa = scratch.data() + r[0];
-        const double *fb = scratch.data() + dx + r[2];
-        const double *fc = scratch.data() + dx + dy + r[4];
+        const RigExecReal *fa = scratch.data() + r[0];
+        const RigExecReal *fb = scratch.data() + dx + r[2];
+        const RigExecReal *fc = scratch.data() + dx + dy + r[4];
         out[i - begin] += RigExecLatticePointDelta(
             cageDeltas, dx, dy, dz, r, fa, fb, fc, bounded && finite);
     }
@@ -366,11 +369,12 @@ template <class Point> struct RigExecLatticeBind {
     /// What a bind of \p count points at these divisions retains at most
     /// (allocation overhead aside): the rest copy, six span bounds and every
     /// factor of every point. In double, so no product wraps.
-    static double Bytes(size_t count, int dx, int dy, int dz)
+    static RigExecReal Bytes(size_t count, int dx, int dy, int dz)
     {
-        return double(count) * (double(sizeof(Point) + 6 * sizeof(int)) +
-                                double(sizeof(double)) *
-                                    (double(dx) + double(dy) + double(dz)));
+        return RigExecReal(count) *
+               (RigExecReal(sizeof(Point) + 6 * sizeof(int)) +
+                RigExecReal(sizeof(RigExecReal)) *
+                    (RigExecReal(dx) + RigExecReal(dy) + RigExecReal(dz)));
     }
 
     /// Whether this bind was built from these inputs, comparing every

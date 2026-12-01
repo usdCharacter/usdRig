@@ -39,6 +39,7 @@
 #define RIGEXEC_MATH_CLOTH_KERNEL_H
 
 #include "clothModel.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <cmath>
@@ -536,7 +537,7 @@ RigExecBuildClothMesh(size_t pointCount, const int *counts, size_t countSize,
     }
     // Lumped masses: a third of each adjacent triangle's rest area,
     // normalized to a mean of one so compliance does not scale with units.
-    std::vector<double> mass(pointCount, 0.0);
+    std::vector<RigExecScratch> mass(pointCount, 0.0);
     for (size_t t = 0; t + 2 < built.triangles.size(); t += 3) {
         const float *a = restPoints + 3 * size_t(built.triangles[t]);
         const float *b = restPoints + 3 * size_t(built.triangles[t + 1]);
@@ -545,18 +546,18 @@ RigExecBuildClothMesh(size_t pointCount, const int *counts, size_t countSize,
         Sub(b, a, ab);
         Sub(c, a, ac);
         Cross(ab, ac, n);
-        const double area = 0.5 * double(Length(n));
+        const RigExecScratch area = 0.5 * RigExecScratch(Length(n));
         for (int k = 0; k < 3; ++k)
             mass[size_t(built.triangles[t + k])] += area / 3.0;
     }
-    double total = 0.0;
+    RigExecScratch total = 0.0;
     size_t massive = 0;
-    for (double m : mass)
+    for (RigExecScratch m : mass)
         if (m > 0.0) {
             total += m;
             ++massive;
         }
-    const double mean = massive ? total / double(massive) : 1.0;
+    const RigExecScratch mean = massive ? total / RigExecScratch(massive) : 1.0;
     built.pin.assign(pointCount, 0.0f);
     built.inverseMass.assign(pointCount, 0.0f);
     for (size_t i = 0; i < pointCount; ++i) {
@@ -565,7 +566,7 @@ RigExecBuildClothMesh(size_t pointCount, const int *counts, size_t countSize,
             return fail("a pin weight is not finite");
         p = std::min(1.0f, std::max(0.0f, p));
         built.pin[i] = p;
-        const double m = mass[i] > 0.0 ? mass[i] / mean : 1.0;
+        const RigExecScratch m = mass[i] > 0.0 ? mass[i] / mean : 1.0;
         built.inverseMass[i] =
             p >= settings.pinThreshold ? 0.0f : float(1.0 / m);
     }
@@ -821,17 +822,17 @@ RigExecBuildClothGrid(const RigExecClothColliders &colliders,
         return finite;
     };
     // Cell size: the mean swept triangle extent, at least twice the pad.
-    double extent = 0.0;
+    RigExecScratch extent = 0.0;
     size_t measured = 0;
     for (size_t t = 0; t < triangleCount; ++t) {
         float lo[3], hi[3];
         if (!bounds(t, lo, hi))
             continue;
-        extent += double(
+        extent += RigExecScratch(
             std::max(hi[0] - lo[0], std::max(hi[1] - lo[1], hi[2] - lo[2])));
         ++measured;
     }
-    float cell = measured ? float(extent / double(measured)) : 1.0f;
+    float cell = measured ? float(extent / RigExecScratch(measured)) : 1.0f;
     cell = std::max(cell, 2.0f * pad);
     if (!(cell > 0.0f) || !std::isfinite(cell))
         cell = 1.0f;

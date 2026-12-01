@@ -7,6 +7,8 @@
 /// rotation filters and the axis masks. The native, runtime and op
 /// evaluators instantiate these one definitions.
 
+#include "rigExecMath/real.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -25,12 +27,12 @@ RigExecIdentityLandmarksT()
 
 /// 1e-10 of the rest frame's longest edge, and at least 1e-10.
 template <class Vec3>
-double
+RigExecReal
 RigExecFrameEpsilonT(const std::array<Vec3, 4> &restPoints)
 {
-    const double lx = (restPoints[1] - restPoints[0]).GetLength();
-    const double ly = (restPoints[2] - restPoints[0]).GetLength();
-    const double lz = (restPoints[3] - restPoints[0]).GetLength();
+    const RigExecReal lx = (restPoints[1] - restPoints[0]).GetLength();
+    const RigExecReal ly = (restPoints[2] - restPoints[0]).GetLength();
+    const RigExecReal lz = (restPoints[3] - restPoints[0]).GetLength();
     return 1e-10 * std::max({1.0, lx, ly, lz});
 }
 
@@ -56,8 +58,8 @@ RigExecPointsToMatrixT(const std::array<Vec3, 4> &restPoints,
 {
     const Mat3 mq = RigExecRowBasisT<Mat3>(restPoints);
     const Mat3 mp = RigExecRowBasisT<Mat3>(posePoints);
-    const double det = mq.GetDeterminant();
-    const double eps = RigExecFrameEpsilonT(restPoints);
+    const RigExecReal det = mq.GetDeterminant();
+    const RigExecReal eps = RigExecFrameEpsilonT(restPoints);
     if (std::abs(det) < eps * eps * eps) {
         if (matrix)
             matrix->SetIdentity();
@@ -83,8 +85,8 @@ RigExecMatrixToPointsT(const std::array<Vec3, 4> &restPoints,
     std::array<Vec3, 4> points;
     for (size_t i = 0; i < 4; ++i)
         points[i] = matrix.TransformAffine(restPoints[i]);
-    const double det = RigExecRowBasisT<Mat3>(points).GetDeterminant();
-    const double eps = RigExecFrameEpsilonT(restPoints);
+    const RigExecReal det = RigExecRowBasisT<Mat3>(points).GetDeterminant();
+    const RigExecReal eps = RigExecFrameEpsilonT(restPoints);
     *reflected = det < 0;
     *degenerate = std::abs(det) <= eps * eps * eps;
     return points;
@@ -123,13 +125,14 @@ RigExecElementOutSpaceT(const std::array<Vec3, 4> &posed,
     rm.SetIdentity();
     for (size_t a = 0; a < 3; ++a) {
         Vec3 direction = posed[a + 1] - origin;
-        const double posedLength = direction.GetLength();
+        const RigExecReal posedLength = direction.GetLength();
         if (posedLength < 1e-12)
             return m;
         direction /= posedLength;
-        double ratio = 1.0;
+        RigExecReal ratio = 1.0;
         if (rest) {
-            const double restLength = ((*rest)[a + 1] - (*rest)[0]).GetLength();
+            const RigExecReal restLength =
+                ((*rest)[a + 1] - (*rest)[0]).GetLength();
             if (restLength > 1e-12)
                 ratio = posedLength / restLength;
         }
@@ -272,7 +275,7 @@ Recompose(const Decomposed<Mat4> &d)
 /// \p Slerp is GfSlerp(alpha, q0, q1) over the quaternion type.
 template <class Mat4, class Slerp>
 Mat4
-RigExecBlendTransformsT(const Mat4 &a, const Mat4 &b, double weight,
+RigExecBlendTransformsT(const Mat4 &a, const Mat4 &b, RigExecReal weight,
                         const Slerp &slerp)
 {
     if (!(weight > 0.0))
@@ -287,8 +290,9 @@ RigExecBlendTransformsT(const Mat4 &a, const Mat4 &b, double weight,
     out.translation = (1 - weight) * da.translation + weight * db.translation;
     out.scale = (1 - weight) * da.scale + weight * db.scale;
     Quat target = db.rotation;
-    const double cosArc = da.rotation.GetImaginary() * target.GetImaginary() +
-                          da.rotation.GetReal() * target.GetReal();
+    const RigExecReal cosArc =
+        da.rotation.GetImaginary() * target.GetImaginary() +
+        da.rotation.GetReal() * target.GetReal();
     if (cosArc < 0.0)
         target = Quat(-target.GetReal(), -target.GetImaginary());
     out.rotation = slerp(weight, da.rotation, target).GetNormalized();
@@ -308,7 +312,7 @@ RigExecFilterSpaceRotationT(const Mat4 &m, const Vec3 &axis, int filter)
 {
     if (filter != kRigExecSwitchTwist && filter != kRigExecSwitchSwing)
         return m;
-    const double length = axis.GetLength();
+    const RigExecReal length = axis.GetLength();
     if (length < 1e-12)
         return m;
     using D = switchMathDetail::Decomposed<Mat4>;
@@ -316,10 +320,10 @@ RigExecFilterSpaceRotationT(const Mat4 &m, const Vec3 &axis, int filter)
     const Vec3 a = axis / length;
     D d = switchMathDetail::Decompose(m);
     const Quat q = d.rotation.GetNormalized();
-    const double along = q.GetImaginary() * a;
+    const RigExecReal along = q.GetImaginary() * a;
     Quat twist(q.GetReal(), a * along);
-    const double norm = std::sqrt(twist.GetReal() * twist.GetReal() +
-                                  twist.GetImaginary().GetLengthSq());
+    const RigExecReal norm = std::sqrt(twist.GetReal() * twist.GetReal() +
+                                       twist.GetImaginary().GetLengthSq());
     if (norm < 1e-12)
         twist = Quat::GetIdentity();
     else
@@ -356,9 +360,9 @@ RigExecMaskTransformT(const Mat4 &m, const bool translation[3],
     }
     if (!rotation[0] || !rotation[1] || !rotation[2]) {
         const Mat4 r(Rotation(d.rotation), Vec3(0.0, 0.0, 0.0));
-        double x = 0.0, y = 0.0, z = 0.0;
-        const double r02 = r[0][2];
-        const double sinY = r02 < -1.0 ? -1.0 : (r02 > 1.0 ? 1.0 : r02);
+        RigExecReal x = 0.0, y = 0.0, z = 0.0;
+        const RigExecReal r02 = r[0][2];
+        const RigExecReal sinY = r02 < -1.0 ? -1.0 : (r02 > 1.0 ? 1.0 : r02);
         y = std::asin(sinY);
         if (std::abs(sinY) < 1.0 - 1e-9) {
             x = std::atan2(r[1][2], r[2][2]);
@@ -369,8 +373,9 @@ RigExecMaskTransformT(const Mat4 &m, const bool translation[3],
         }
         const Vec3 axes[3] = {Vec3(1.0, 0.0, 0.0), Vec3(0.0, 1.0, 0.0),
                               Vec3(0.0, 0.0, 1.0)};
-        constexpr double kDegrees = 180.0 / 3.14159265358979323846;
-        const double angles[3] = {x * kDegrees, y * kDegrees, z * kDegrees};
+        constexpr RigExecReal kDegrees = 180.0 / 3.14159265358979323846;
+        const RigExecReal angles[3] = {x * kDegrees, y * kDegrees,
+                                       z * kDegrees};
         Mat4 composed(1.0);
         for (int axis = 0; axis < 3; ++axis) {
             if (!rotation[axis] || angles[axis] == 0.0)
@@ -396,7 +401,7 @@ struct RigExecSpaceSwitchMathT {
     {
         return RigExecFilterSpaceRotationT(m, axis, filter);
     }
-    static Matrix Blend(const Matrix &a, const Matrix &b, double weight)
+    static Matrix Blend(const Matrix &a, const Matrix &b, RigExecReal weight)
     {
         return RigExecBlendTransformsT(a, b, weight, Slerp());
     }

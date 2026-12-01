@@ -4,6 +4,8 @@
 #ifndef RIGEXEC_MATH_AVAR_SCALE_H
 #define RIGEXEC_MATH_AVAR_SCALE_H
 
+#include "rigExecMath/real.h"
+
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -14,11 +16,11 @@ namespace rigExec {
 ///
 /// This remains well above the point-frame degeneracy epsilon (1e-10 for a
 /// unit rest frame), while still representing a visually collapsed axis.
-inline constexpr double RigExecAvarScaleFloor = 1e-4;
+inline constexpr RigExecReal RigExecAvarScaleFloor = 1e-4;
 
 /// True when strict authoring may accept this scale value.
 inline bool
-RigExecIsFiniteAvarScale(double value)
+RigExecIsFiniteAvarScale(RigExecReal value)
 {
     return std::isfinite(value);
 }
@@ -30,8 +32,8 @@ RigExecIsFiniteAvarScale(double value)
 /// supported reflection. Non-finite raw USD values cannot describe a usable
 /// transform and resolve to identity scale. Strict authoring rejects those
 /// values before they reach the stage.
-inline double
-RigExecNormalizeAvarScale(double value)
+inline RigExecReal
+RigExecNormalizeAvarScale(RigExecReal value)
 {
     if (!RigExecIsFiniteAvarScale(value)) {
         return 1.0;
@@ -49,8 +51,8 @@ RigExecNormalizeAvarScale(double value)
 /// a malformed value degrades to the unmirrored axis rather than collapsing
 /// the pose; strict authoring rejects anything but +1/-1 before it reaches
 /// the stage.
-inline double
-RigExecNormalizeRotationSign(double value)
+inline RigExecReal
+RigExecNormalizeRotationSign(RigExecReal value)
 {
     return (std::isfinite(value) && value < 0.0) ? -1.0 : 1.0;
 }
@@ -60,7 +62,7 @@ RigExecNormalizeRotationSign(double value)
 /// and the zero-USD runtime carry the sign in this form: it is one byte per
 /// provider slot, and it survives the round trip exactly.
 inline unsigned char
-RigExecRotationSignMask(double x, double y, double z)
+RigExecRotationSignMask(RigExecReal x, RigExecReal y, RigExecReal z)
 {
     return (unsigned char)((RigExecNormalizeRotationSign(x) < 0.0 ? 1u : 0u) |
                            (RigExecNormalizeRotationSign(y) < 0.0 ? 2u : 0u) |
@@ -68,7 +70,7 @@ RigExecRotationSignMask(double x, double y, double z)
 }
 
 /// The sign one packed axis selects: -1 when its bit is set, +1 otherwise.
-inline double
+inline RigExecReal
 RigExecRotationSignFromMask(unsigned mask, int axis)
 {
     return (mask & (1u << axis)) ? -1.0 : 1.0;
