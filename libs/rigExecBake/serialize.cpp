@@ -1590,17 +1590,17 @@ _FileFill::Run(fb::RigExecWireFile *file, std::string *error)
     }
     common.leaves = _program.opAdapter.leaves;
     common.excludedValues = _program.opAdapter.excludedValues;
-    common.canonicalIndex = _program.opGraph.canonicalIndex;
-    common.longestPath = _program.opGraph.longestPath;
-    common.opClusters = _program.opGraph.opClusters;
-    for (const auto &cluster : _program.opGraph.clusters) {
+    common.canonicalIndex = _program.opGraph->canonicalIndex;
+    common.longestPath = _program.opGraph->longestPath;
+    common.opClusters = _program.opGraph->opClusters;
+    for (const auto &cluster : _program.opGraph->clusters) {
         fb::RigExecWireCommonCluster row;
         row.members = cluster.members;
         row.predecessors = cluster.predecessors;
         row.successors = cluster.successors;
         common.clusters.push_back(std::move(row));
     }
-    for (const auto &op : _program.opGraph.ops) {
+    for (const auto &op : _program.opGraph->ops) {
         fb::RigExecWireCommonOp row;
         row.key = op.descriptor.key;
         row.kind = op.descriptor.kind;
@@ -1614,14 +1614,14 @@ _FileFill::Run(fb::RigExecWireFile *file, std::string *error)
         common.ops.push_back(std::move(row));
     }
     std::map<RigExecValueId, std::vector<uint32_t>> readers(
-        _program.opGraph.readers.begin(), _program.opGraph.readers.end());
+        _program.opGraph->readers.begin(), _program.opGraph->readers.end());
     for (const auto &entry : readers) {
         fb::RigExecWireCommonReaders row;
         row.value = entry.first;
         row.ops = entry.second;
         common.readers.push_back(std::move(row));
     }
-    for (const auto &cycle : _program.opGraph.cycles) {
+    for (const auto &cycle : _program.opGraph->cycles) {
         fb::RigExecWireCommonCycle row;
         row.keys = cycle;
         common.cycles.push_back(std::move(row));

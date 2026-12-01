@@ -2813,7 +2813,7 @@ _TestS9ExportedPlacementCycle(const std::string &fixture)
         }
         return false;
     };
-    CHECK(cycleContains(native.opGraph.cycles));
+    CHECK(cycleContains(native.opGraph->cycles));
     CHECK(!native.opAdapter.excludedValues.empty());
     auto wire = RigExecTestUnpack(bytes);
     CHECK(wire && wire->commonGraph);

@@ -16,7 +16,7 @@ RigExecBakedSettleWindowedOps(RigExecBakedProgramImpl *program,
     B.windowRings.assign(B.windowedOps.size(), RigExecWindowRing());
     B.windowRingChanged.assign(B.windowedOps.size(), 0);
     B.windowRingSerial.assign(B.windowedOps.size(), 0);
-    B.windowOfOp.assign(B.opGraph.ops.size(), -1);
+    B.windowOfOp.assign(B.opGraph->ops.size(), -1);
     B.historyTick = false;
     if (B.windowedOps.empty())
         return true;
@@ -49,10 +49,10 @@ RigExecBakedSettleWindowedOps(RigExecBakedProgramImpl *program,
             size_t(revision.window) < B.windowedOps.size())
             B.windowedOps[size_t(revision.window)].step = int(i);
     }
-    const size_t opCount = B.opGraph.ops.size();
+    const size_t opCount = B.opGraph->ops.size();
     std::vector<uint32_t> opOfStep(B.steps.size(), UINT32_MAX);
     for (uint32_t c = 0; c < opCount; ++c) {
-        const uint32_t original = B.opGraph.ops[c].originalIndex;
+        const uint32_t original = B.opGraph->ops[c].originalIndex;
         if (original < opOfStep.size())
             opOfStep[original] = c;
     }
@@ -67,7 +67,7 @@ RigExecBakedSettleWindowedOps(RigExecBakedProgramImpl *program,
     // Every op a windowed op depends on, through the compiled predecessors
     // (shared with the runtime).
     RigExecWindowLayout layout;
-    RigExecSettleWindowLayout(B.opGraph, ops, &layout);
+    RigExecSettleWindowLayout(*B.opGraph, ops, &layout);
     B.historyMask = std::move(layout.mask);
     for (size_t w = 0; w < B.windowedOps.size(); ++w) {
         B.windowedOps[w].inner = std::move(layout.inner[w]);

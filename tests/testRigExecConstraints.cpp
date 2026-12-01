@@ -5566,7 +5566,7 @@ TestAuthoredPosedSpaceBakesAndAnimatedOneFollows()
                 return false;
             const RigExecBakedStepIdentity body = RigExecBakedIdentityOf(
                 binding,
-                binding.steps[binding.opGraph.ops[node.step].originalIndex]);
+                binding.steps[binding.opGraph->ops[node.step].originalIndex]);
             if (body.part != 0)
                 return false;
             const auto &op =

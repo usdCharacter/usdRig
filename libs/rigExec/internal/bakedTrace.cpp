@@ -64,12 +64,12 @@ std::vector<RigExecOpTraceEntry>
 RigExecBakedLastRunTrace(const RigExecBakedProgramImpl &B)
 {
     std::vector<RigExecOpTraceEntry> trace;
-    for (size_t canonical = 0; canonical < B.opGraph.ops.size(); ++canonical) {
+    for (size_t canonical = 0; canonical < B.opGraph->ops.size(); ++canonical) {
         if (canonical >= B.opExecution.ran.size() ||
             !B.opExecution.ran[canonical] ||
             canonical >= B.opExecution.completion.size())
             continue;
-        const auto original = B.opGraph.ops[canonical].originalIndex;
+        const auto original = B.opGraph->ops[canonical].originalIndex;
         if (original >= B.steps.size())
             continue;
         const auto &step = B.steps[original];
@@ -80,8 +80,8 @@ RigExecBakedLastRunTrace(const RigExecBakedProgramImpl &B)
         entry.domain = RigExecBakedStepDomainName(B, step);
         entry.label = step.label;
         entry.seq = uint32_t(B.opExecution.completion[canonical]);
-        entry.cluster = canonical < B.opGraph.opClusters.size()
-                            ? int(B.opGraph.opClusters[canonical])
+        entry.cluster = canonical < B.opGraph->opClusters.size()
+                            ? int(B.opGraph->opClusters[canonical])
                             : -1;
         if (step.startUs && step.endUs >= step.startUs) {
             entry.startUs = step.startUs;
@@ -132,9 +132,9 @@ SlotRanges(const std::vector<RigExecBakedSlotRange> &ranges)
 std::vector<RigExecOpGraphNode>
 RigExecBakedOpGraph(const RigExecBakedProgramImpl &B)
 {
-    std::vector<RigExecOpGraphNode> graph(B.opGraph.ops.size());
-    for (size_t canonical = 0; canonical < B.opGraph.ops.size(); ++canonical) {
-        const auto &op = B.opGraph.ops[canonical];
+    std::vector<RigExecOpGraphNode> graph(B.opGraph->ops.size());
+    for (size_t canonical = 0; canonical < B.opGraph->ops.size(); ++canonical) {
+        const auto &op = B.opGraph->ops[canonical];
         if (op.originalIndex >= B.steps.size())
             continue;
         const auto &step = B.steps[op.originalIndex];
@@ -146,8 +146,8 @@ RigExecBakedOpGraph(const RigExecBakedProgramImpl &B)
         node.label = step.label;
         node.preds.assign(op.predecessors.begin(), op.predecessors.end());
         node.succs.assign(op.successors.begin(), op.successors.end());
-        node.cluster = canonical < B.opGraph.opClusters.size()
-                           ? int(B.opGraph.opClusters[canonical])
+        node.cluster = canonical < B.opGraph->opClusters.size()
+                           ? int(B.opGraph->opClusters[canonical])
                            : -1;
         node.reads = SlotRanges(step.reads);
         node.writes = SlotRanges(step.writes);
@@ -265,18 +265,18 @@ RigExecBakedProgram::_GetCycleSkips(
         members.emplace(step.descriptorKey, std::move(member));
     }
     std::map<SdfPath, std::string> result = B.cycleSkipReasons;
-    for (size_t component = 0; component < B.opGraph.cycleMembers.size();
+    for (size_t component = 0; component < B.opGraph->cycleMembers.size();
          ++component) {
         // SCC reasons index pre-normalization arrays, not the replacement
         // tables.
         if (std::find(B.cycleExclusionProof.cycleMembers.begin(),
                       B.cycleExclusionProof.cycleMembers.end(),
-                      B.opGraph.cycleMembers[component]) !=
+                      B.opGraph->cycleMembers[component]) !=
             B.cycleExclusionProof.cycleMembers.end())
             continue;
         std::set<SdfPath> owners;
         bool pose = false, onlySolvers = true;
-        for (const auto &key : B.opGraph.cycleMembers[component]) {
+        for (const auto &key : B.opGraph->cycleMembers[component]) {
             const auto found = members.find(key);
             if (found == members.end())
                 continue;
@@ -292,14 +292,14 @@ RigExecBakedProgram::_GetCycleSkips(
         // through that chain's status writer. Report the captured authored
         // phase only when both descriptors belong to this same SCC.
         std::set<int> finalChains;
-        for (const auto &key : B.opGraph.cycleMembers[component]) {
+        for (const auto &key : B.opGraph->cycleMembers[component]) {
             const auto found = members.find(key);
             if (found != members.end() && found->second.step &&
                 found->second.step->kind == RigExecBakedStepKind::OpChainTail)
                 finalChains.insert(found->second.step->object);
         }
         std::map<SdfPath, std::set<std::string>> authoredReads;
-        for (const auto &key : B.opGraph.cycleMembers[component]) {
+        for (const auto &key : B.opGraph->cycleMembers[component]) {
             const auto found = members.find(key);
             if (found == members.end() || !found->second.step)
                 continue;
@@ -344,7 +344,7 @@ RigExecBakedProgram::_GetCycleSkips(
             reason += onlySolvers ? " (solver dependency cycle)"
                                   : " (pose dependency cycle)";
         reason += ": ";
-        const auto &loop = B.opGraph.cycles[component];
+        const auto &loop = B.opGraph->cycles[component];
         // Keep the actual edge-following descriptor loop even when a short
         // loop omits another SCC owner. The full owner set is separately named.
         for (size_t i = 0; i < loop.size(); ++i) {

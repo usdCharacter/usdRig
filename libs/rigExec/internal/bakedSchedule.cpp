@@ -459,7 +459,7 @@ RigExecBakedRunOpBatch(RigExecBakedProgramImpl *B, const uint32_t *ops,
     const uint64_t beganNs = measuring ? RigExecBakedNowNs() : 0;
     RigExecBakedStep *steps[eval::kOpBatchStepNodes];
     for (size_t k = 0; k < count; ++k) {
-        steps[k] = &B->steps[B->opGraph.ops[ops[k]].originalIndex];
+        steps[k] = &B->steps[B->opGraph->ops[ops[k]].originalIndex];
         const size_t index = size_t(steps[k] - B->steps.data());
         if (B->opBeforeBody)
             B->opBeforeBody(index);
@@ -519,8 +519,8 @@ RigExecBakedClearRunStamps(RigExecBakedProgramImpl *program)
     // Through the execution's own record. The workspace is the executor's
     // to reset, so its judge reports a missed byte by failing that run.
     RigExecOpResetExecution(&program->opExecution, nullptr,
-                            program->opGraph.ops.size(),
-                            program->opGraph.clusters.size());
+                            program->opGraph->ops.size(),
+                            program->opGraph->clusters.size());
 }
 
 bool

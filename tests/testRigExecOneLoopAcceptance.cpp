@@ -271,10 +271,10 @@ TestCrossDomainTrace(const std::string &fixturesDir)
                                                "weight", "geometry"}));
     const auto &B =
         rigExec::RigExecBakedProgramAccess::StepGraph(*E.GetBakedProgram());
-    CHECK(B.opGraph.ops.size() == B.steps.size());
+    CHECK(B.opGraph->ops.size() == B.steps.size());
     for (size_t i = 0; i < B.steps.size(); ++i) {
-        CHECK(B.opGraph.ops[i].originalIndex == i);
-        CHECK(B.steps[i].preds.size() == B.opGraph.ops[i].predecessors.size());
+        CHECK(B.opGraph->ops[i].originalIndex == i);
+        CHECK(B.steps[i].preds.size() == B.opGraph->ops[i].predecessors.size());
     }
     PrintTrace("(a) property -> pose -> geometry -> weight -> geometry", trace);
 }
@@ -306,28 +306,28 @@ TestTwoLimbs(const std::string &fixturesDir)
     // This is the compiled production artifact, including real kernel chunks.
     const auto &B =
         rigExec::RigExecBakedProgramAccess::StepGraph(*E.GetBakedProgram());
-    CHECK(B.opGraph.ops.size() == B.steps.size());
+    CHECK(B.opGraph->ops.size() == B.steps.size());
     std::string clusterError;
-    CHECK(RigExecValidateOpClusters(B.opGraph, &clusterError));
-    CHECK(!B.opGraph.clusters.empty());
+    CHECK(RigExecValidateOpClusters(*B.opGraph, &clusterError));
+    CHECK(!B.opGraph->clusters.empty());
     const auto clusterCone = [&](size_t source) {
-        std::vector<char> reached(B.opGraph.clusters.size(), 0);
-        std::vector<uint32_t> todo = {B.opGraph.opClusters[source]};
+        std::vector<char> reached(B.opGraph->clusters.size(), 0);
+        std::vector<uint32_t> todo = {B.opGraph->opClusters[source]};
         while (!todo.empty()) {
             const auto cluster = todo.back();
             todo.pop_back();
             if (reached[cluster])
                 continue;
             reached[cluster] = 1;
-            for (auto successor : B.opGraph.clusters[cluster].successors)
+            for (auto successor : B.opGraph->clusters[cluster].successors)
                 todo.push_back(successor);
         }
         return reached;
     };
-    CHECK(clusterCone(aSolve)[B.opGraph.opClusters[aSkin]]);
-    CHECK(clusterCone(bSolve)[B.opGraph.opClusters[bSkin]]);
-    CHECK(!clusterCone(bSolve)[B.opGraph.opClusters[aSkin]]);
-    CHECK(!clusterCone(aSolve)[B.opGraph.opClusters[bSkin]]);
+    CHECK(clusterCone(aSolve)[B.opGraph->opClusters[aSkin]]);
+    CHECK(clusterCone(bSolve)[B.opGraph->opClusters[bSkin]]);
+    CHECK(!clusterCone(bSolve)[B.opGraph->opClusters[aSkin]]);
+    CHECK(!clusterCone(aSolve)[B.opGraph->opClusters[bSkin]]);
     if (SerialExecutor())
         return;
     struct Gate {
@@ -522,16 +522,16 @@ TestPropertyDragCone(const std::string &fixturesDir)
     CHECK(!ran.count(c.armFkSolve) && !ran.count(c.armIkSolve));
     // Independently derive the stopped wave from compiled value-reader edges
     // and the exact current-generation change flags of their stored outputs.
-    std::vector<char> expected(B.opGraph.ops.size(), 0);
+    std::vector<char> expected(B.opGraph->ops.size(), 0);
     expected[c.property] = 1;
-    for (size_t op = 0; op < B.opGraph.ops.size(); ++op) {
+    for (size_t op = 0; op < B.opGraph->ops.size(); ++op) {
         if (!expected[op])
             continue;
-        for (const auto value : B.opGraph.ops[op].descriptor.writes) {
+        for (const auto value : B.opGraph->ops[op].descriptor.writes) {
             if (!B.opAdapter.values[size_t(value)].changed)
                 continue;
-            const auto found = B.opGraph.readers.find(value);
-            if (found != B.opGraph.readers.end())
+            const auto found = B.opGraph->readers.find(value);
+            if (found != B.opGraph->readers.end())
                 for (const auto reader : found->second)
                     expected[reader] = 1;
         }
@@ -568,9 +568,9 @@ TestSkipEffects(const std::string &fixturesDir)
     const auto &effects = B.opAdapter.skipEffects;
     CHECK(std::is_sorted(effects.begin(), effects.end()));
     size_t listed = 0;
-    for (uint32_t c = 0; c < B.opGraph.ops.size(); ++c) {
+    for (uint32_t c = 0; c < B.opGraph->ops.size(); ++c) {
         CHECK(B.opExecution.ran[c]);
-        const auto &step = B.steps[B.opGraph.ops[c].originalIndex];
+        const auto &step = B.steps[B.opGraph->ops[c].originalIndex];
         const bool samplesBase =
             RigExecBakedIsOpStep(step.kind) &&
             std::any_of(step.writes.begin(), step.writes.end(),
@@ -592,9 +592,9 @@ TestSkipEffects(const std::string &fixturesDir)
                   !step.counters.schedulesBuilt);
     }
     CHECK(listed == effects.size() && listed > 0 &&
-          listed < B.opGraph.ops.size());
+          listed < B.opGraph->ops.size());
     std::printf("  (d) skip is told %zu of %zu operation(s)\n", listed,
-                B.opGraph.ops.size());
+                B.opGraph->ops.size());
 }
 
 // Every backend runs each authored geometry kernel once, through its actual
@@ -776,12 +776,12 @@ TestCycle(const std::string &fixturesDir)
         rigExec::RigExecBakedProgramAccess::StepGraph(*E.GetBakedProgram());
     // D3 preserves unrelated work while every output of the complete cycle
     // is cleared. No member may run against a prior-generation loop value.
-    CHECK(!B.opGraph.cycles.empty());
+    CHECK(!B.opGraph->cycles.empty());
     CHECK(!B.excludedSteps.empty());
     bool solveNamed = false, geometryNamed = false, commitNamed = false;
     const SdfPath ribbon("/S9Asset/Rig/Solvers/Ribbon");
     const SdfPath lift("/S9Asset/Rig/Geometry/Lift");
-    for (const auto &cycle : B.opGraph.cycles) {
+    for (const auto &cycle : B.opGraph->cycles) {
         CHECK(cycle.size() > 1 && cycle.front() == cycle.back());
         for (const auto &member : cycle) {
             const auto found = std::find_if(
@@ -923,7 +923,7 @@ TestCycle(const std::string &fixturesDir)
         for (const auto &chain : B.chains)
             for (const auto &revision : chain.revisions)
                 CHECK(revision.moverPath != withdrawn);
-        CHECK(!B.opGraph.cycles.empty());
+        CHECK(!B.opGraph->cycles.empty());
         CHECK(rigExecTest::FindOpGraphSteps(E.GetOpGraph(), "Solve",
                                             "/Solvers/Lift")
                   .size() == 1);

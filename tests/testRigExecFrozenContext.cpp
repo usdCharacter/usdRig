@@ -9908,17 +9908,17 @@ CheckRecomposingLadderFreezes(const _RecomposingLadderCase &c)
                         leaf) != B.steps[rest].bindingLeaves.end());
     }
     const auto canonical = [&](size_t step) {
-        size_t found = B.opGraph.ops.size();
-        for (size_t i = 0; i < B.opGraph.ops.size(); ++i)
-            if (B.opGraph.ops[i].originalIndex == step) {
-                CHECK(found == B.opGraph.ops.size());
+        size_t found = B.opGraph->ops.size();
+        for (size_t i = 0; i < B.opGraph->ops.size(); ++i)
+            if (B.opGraph->ops[i].originalIndex == step) {
+                CHECK(found == B.opGraph->ops.size());
                 found = i;
             }
-        CHECK(found < B.opGraph.ops.size());
+        CHECK(found < B.opGraph->ops.size());
         return found;
     };
     const size_t restOp = canonical(rest), ladderOp = canonical(ladder);
-    if (restOp >= B.opGraph.ops.size() || ladderOp >= B.opGraph.ops.size())
+    if (restOp >= B.opGraph->ops.size() || ladderOp >= B.opGraph->ops.size())
         return;
     CHECK(RigExecCanFreezeProgram(evaluator, &error));
 
@@ -10669,7 +10669,7 @@ TestAWorkspaceInheritsTheVerdict()
                              frozenDetail::_CloneVerdict::Defer);
     CHECK(poisoned->opAdapter.everRan);
     bool edited = false;
-    for (const auto &op : poisoned->opGraph.ops) {
+    for (const auto &op : poisoned->opGraph->ops) {
         for (const auto id : op.descriptor.writes) {
             if (!edited && id < poisoned->opAdapter.values.size() &&
                 poisoned->opAdapter.values[size_t(id)].initialized) {

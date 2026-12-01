@@ -988,11 +988,11 @@ RigExecBakedRunShadow::Compare(const RigExecBakedProgramImpl &program,
     // Project work observations through the cone's actual body selection.
     // A forced run computes identical values while doing more work.
     std::vector<char> selected(program.steps.size(), 1);
-    if (!program.opGraph.ops.empty()) {
-        if (opExecution.ran.size() != program.opGraph.ops.size())
+    if (!program.opGraph->ops.empty()) {
+        if (opExecution.ran.size() != program.opGraph->ops.size())
             Differ(differences, &count, "operation selection size");
-        for (size_t c = 0; c < program.opGraph.ops.size(); ++c) {
-            const size_t step = program.opGraph.ops[c].originalIndex;
+        for (size_t c = 0; c < program.opGraph->ops.size(); ++c) {
+            const size_t step = program.opGraph->ops[c].originalIndex;
             if (step >= selected.size() || c >= opExecution.ran.size()) {
                 Differ(differences, &count, "operation selection binding");
                 continue;

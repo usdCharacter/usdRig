@@ -900,13 +900,13 @@ TestFailingBatchMember()
                         B.steps[i].object == int(nodes[k]))
                         stepOf[k] = int(i);
             size_t largest = 0;
-            for (const RigExecOpCluster &cluster : B.opGraph.clusters) {
+            for (const RigExecOpCluster &cluster : B.opGraph->clusters) {
                 if (!cluster.batch)
                     continue;
                 size_t ours = 0;
                 for (const uint32_t c : cluster.members)
                     ours += std::find(stepOf.begin(), stepOf.end(),
-                                      int(B.opGraph.ops[c].originalIndex)) !=
+                                      int(B.opGraph->ops[c].originalIndex)) !=
                             stepOf.end();
                 largest = std::max(largest, ours);
             }

@@ -6619,9 +6619,9 @@ def Xform "Asset"
         return -1;
     };
     const auto ran = [&](int step) {
-        for (size_t c = 0; c < B->opGraph.ops.size(); ++c) {
+        for (size_t c = 0; c < B->opGraph->ops.size(); ++c) {
             if (step >= 0 &&
-                B->opGraph.ops[c].originalIndex == uint32_t(step)) {
+                B->opGraph->ops[c].originalIndex == uint32_t(step)) {
                 return c < B->opExecution.ran.size() &&
                        B->opExecution.ran[c] != 0;
             }

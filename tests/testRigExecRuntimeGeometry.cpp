@@ -128,12 +128,12 @@ _NativeRevisionSteps(const RigExecRigEvaluator &evaluator)
     }
     const RigExecBakedProgramImpl &B =
         rigExec::RigExecBakedProgramAccess::StepGraph(*program);
-    for (size_t c = 0; c < B.opGraph.ops.size() && c < B.opExecution.ran.size();
-         ++c) {
+    for (size_t c = 0;
+         c < B.opGraph->ops.size() && c < B.opExecution.ran.size(); ++c) {
         if (!B.opExecution.ran[c]) {
             continue;
         }
-        const RigExecBakedStep &step = B.steps[B.opGraph.ops[c].originalIndex];
+        const RigExecBakedStep &step = B.steps[B.opGraph->ops[c].originalIndex];
         if (step.kind == RigExecBakedStepKind::OpChainRange) {
             // Every group an op range step stores, by its revision.
             for (const RigExecBakedSlotRange &write : step.writes) {

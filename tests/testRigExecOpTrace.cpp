@@ -288,10 +288,10 @@ TestStage(const std::string &examplesDir, const std::string &file, double t0,
     CHECK(!trace0.empty());
     const auto &B =
         rigExec::RigExecBakedProgramAccess::StepGraph(*E.GetBakedProgram());
-    CHECK(graph.size() == B.opGraph.ops.size());
+    CHECK(graph.size() == B.opGraph->ops.size());
     for (size_t i = 0; i < graph.size(); ++i) {
-        CHECK(B.opGraph.ops[i].originalIndex == i);
-        CHECK(B.opGraph.canonicalIndex[i] == int32_t(i));
+        CHECK(B.opGraph->ops[i].originalIndex == i);
+        CHECK(B.opGraph->canonicalIndex[i] == int32_t(i));
         CHECK(graph[i].step == i);
     }
     Report(file + " op graph", rigExecTest::CheckOpGraphIsAcyclic(graph));
@@ -580,8 +580,8 @@ TestStepTimingLeavesOutColdRuns(const std::string &examplesDir)
         bool opOrder = true;
         for (size_t i = 0; i < pending.size(); ++i) {
             executorOrder =
-                executorOrder && pending[i] < B.opGraph.ops.size() &&
-                B.stampedSteps[i] == B.opGraph.ops[pending[i]].originalIndex;
+                executorOrder && pending[i] < B.opGraph->ops.size() &&
+                B.stampedSteps[i] == B.opGraph->ops[pending[i]].originalIndex;
             opOrder = opOrder && (i == 0 || pending[i - 1] < pending[i]);
         }
         CHECK(executorOrder);

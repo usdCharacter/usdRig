@@ -407,7 +407,7 @@ main()
     CHECK(!RigExecBakedRunScalarReference(&detached, UsdTimeCode::Default(),
                                           &mismatchPose));
     CHECK(mismatchPose.referenceMismatches == 1);
-    detached.opGraph.cycles = {{"a", "b", "a"}, {"x", "x"}};
+    detached.opGraph.Mutable().cycles = {{"a", "b", "a"}, {"x", "x"}};
     RigExecRigPose cyclePose;
     RigExecBakedAppendCycleDiagnostics(detached, &cyclePose);
     RigExecBakedAppendCycleDiagnostics(detached, &cyclePose);
