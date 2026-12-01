@@ -15,6 +15,7 @@
 #include "normalsLayoutKernel.h"
 #include "spatialAccel.h"
 #include "surfaceKernelCache.h"
+#include "rigExecMath/epsilons.h"
 
 #include <cmath>
 #include <cstdint>
@@ -191,7 +192,7 @@ RigExecRaycastSurfaceTrisT(const std::vector<Vec3f> &points,
         const double det = e1 * p;
         // Two-sided: the ray starts INSIDE the eyeball, so the face it
         // leaves through is back-facing to it.
-        if (std::abs(det) < 1e-16)
+        if (std::abs(det) < kRigExecRayTriangleDeterminant)
             continue;
         const double inv = 1.0 / det;
         const Vec3d t = origin - a;
@@ -203,7 +204,7 @@ RigExecRaycastSurfaceTrisT(const std::vector<Vec3f> &points,
         if (v < 0.0 || u + v > 1.0)
             continue;
         const double distance = (e2 * q) * inv;
-        if (distance <= 1e-9 || distance >= nearest)
+        if (distance <= kRigExecRayHitMinDistance || distance >= nearest)
             continue;
         nearest = distance;
         hitA = ia;
@@ -292,7 +293,7 @@ RigExecSurfaceFrameAtHitT(const std::vector<Vec3f> &points,
     // Roll. The hint is only a hint: parallel to the normal it says
     // nothing, and the least-aligned principal axis is the stable choice.
     Vec3d up = upHint - (upHint * normal) * normal;
-    if (up.GetLengthSq() < 1e-12) {
+    if (up.GetLengthSq() < kRigExecLengthSqEpsilon) {
         int axis = 0;
         for (int i = 1; i < 3; ++i) {
             if (std::abs(normal[i]) < std::abs(normal[axis]))
@@ -301,7 +302,7 @@ RigExecSurfaceFrameAtHitT(const std::vector<Vec3f> &points,
         Vec3d fallback(0.0, 0.0, 0.0);
         fallback[axis] = 1.0;
         up = fallback - (fallback * normal) * normal;
-        if (up.GetLengthSq() < 1e-12)
+        if (up.GetLengthSq() < kRigExecLengthSqEpsilon)
             return false;
     }
     up.Normalize();
@@ -481,7 +482,7 @@ RigExecSolveSurfaceProjectorNotesT(
             restRayDirection = back.TransformDir(restRayDirection);
             restRayUp = back.TransformDir(restRayUp);
             const double carried = MeanRowLength<Mat4, Vec3d>(in.spaceFinal);
-            if (carried > 1e-9 && std::isfinite(carried)) {
+            if (carried > kRigExecMinLength && std::isfinite(carried)) {
                 spaceScale = carried / 3.0;
             }
         } else {
@@ -613,14 +614,15 @@ RigExecSolveSurfaceProjectorNotesT(
     if (in.hasSource) {
         const double rest = MeanRowLength<Mat4, Vec3d>(in.sourceBase);
         const double posed = MeanRowLength<Mat4, Vec3d>(in.sourceFinal);
-        if (rest > 1e-9 && std::isfinite(rest) && std::isfinite(posed)) {
+        if (rest > kRigExecMinLength && std::isfinite(rest) &&
+            std::isfinite(posed)) {
             sourceScale = posed / rest;
         }
     }
     sourceScale *= spaceScale;
     Mat4 carried = delta;
-    if (std::abs(sourceScale - 1.0) > 1e-9 && std::isfinite(sourceScale) &&
-        sourceScale > 0.0) {
+    if (std::abs(sourceScale - 1.0) > kRigExecScaleChangeTolerance &&
+        std::isfinite(sourceScale) && sourceScale > 0.0) {
         // Scaled about the rest hit, so the material point still lands
         // where it ended up and only the size around it changes.
         const Vec3d restHit = restFrame.ExtractTranslation();

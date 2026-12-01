@@ -9,6 +9,7 @@
 
 #include "chainSolverKernel.h"
 #include "frameParamsKernel.h"
+#include "rigExecMath/epsilons.h"
 
 #include <algorithm>
 #include <array>
@@ -43,7 +44,7 @@ RigExecSwingTwistKernel(const Q &q, const Double &axis, Q *swing, Q *twist)
     const Q t(q.GetReal(), axis * proj);
     const double len = std::sqrt(t.GetReal() * t.GetReal() +
                                  Math::Dot(t.GetImaginary(), t.GetImaginary()));
-    if (len < 1e-15)
+    if (len < kRigExecFrameBlendTwistNormEpsilon)
         *twist = Q::GetIdentity();
     else
         *twist = t * (1.0 / len);

@@ -21,6 +21,7 @@
 
 #include "avarScale.h"
 #include "limbStretchKernel.h"
+#include "rigExecMath/epsilons.h"
 
 #include <algorithm>
 #include <array>
@@ -148,14 +149,17 @@ Inverse(const M4 &m, M4 *out)
     double inv[16];
     inv[0] = a[5] * a[10] * a[15] - a[5] * a[11] * a[14] - a[9] * a[6] * a[15] +
              a[9] * a[7] * a[14] + a[13] * a[6] * a[11] - a[13] * a[7] * a[10];
-    inv[4] = -a[4] * a[10] * a[15] + a[4] * a[11] * a[14] + a[8] * a[6] * a[15] -
-             a[8] * a[7] * a[14] - a[12] * a[6] * a[11] + a[12] * a[7] * a[10];
+    inv[4] = -a[4] * a[10] * a[15] + a[4] * a[11] * a[14] +
+             a[8] * a[6] * a[15] - a[8] * a[7] * a[14] - a[12] * a[6] * a[11] +
+             a[12] * a[7] * a[10];
     inv[8] = a[4] * a[9] * a[15] - a[4] * a[11] * a[13] - a[8] * a[5] * a[15] +
              a[8] * a[7] * a[13] + a[12] * a[5] * a[11] - a[12] * a[7] * a[9];
-    inv[12] = -a[4] * a[9] * a[14] + a[4] * a[10] * a[13] + a[8] * a[5] * a[14] -
-              a[8] * a[6] * a[13] - a[12] * a[5] * a[10] + a[12] * a[6] * a[9];
-    inv[1] = -a[1] * a[10] * a[15] + a[1] * a[11] * a[14] + a[9] * a[2] * a[15] -
-             a[9] * a[3] * a[14] - a[13] * a[2] * a[11] + a[13] * a[3] * a[10];
+    inv[12] = -a[4] * a[9] * a[14] + a[4] * a[10] * a[13] +
+              a[8] * a[5] * a[14] - a[8] * a[6] * a[13] - a[12] * a[5] * a[10] +
+              a[12] * a[6] * a[9];
+    inv[1] = -a[1] * a[10] * a[15] + a[1] * a[11] * a[14] +
+             a[9] * a[2] * a[15] - a[9] * a[3] * a[14] - a[13] * a[2] * a[11] +
+             a[13] * a[3] * a[10];
     inv[5] = a[0] * a[10] * a[15] - a[0] * a[11] * a[14] - a[8] * a[2] * a[15] +
              a[8] * a[3] * a[14] + a[12] * a[2] * a[11] - a[12] * a[3] * a[10];
     inv[9] = -a[0] * a[9] * a[15] + a[0] * a[11] * a[13] + a[8] * a[1] * a[15] -
@@ -178,8 +182,8 @@ Inverse(const M4 &m, M4 *out)
               a[4] * a[3] * a[9] - a[8] * a[1] * a[7] + a[8] * a[3] * a[5];
     inv[15] = a[0] * a[5] * a[10] - a[0] * a[6] * a[9] - a[4] * a[1] * a[10] +
               a[4] * a[2] * a[9] + a[8] * a[1] * a[6] - a[8] * a[2] * a[5];
-    const double det = a[0] * inv[0] + a[1] * inv[4] + a[2] * inv[8] +
-                       a[3] * inv[12];
+    const double det =
+        a[0] * inv[0] + a[1] * inv[4] + a[2] * inv[8] + a[3] * inv[12];
     if (!(std::abs(det) > 1e-300) || !std::isfinite(det)) {
         return false;
     }
@@ -264,17 +268,21 @@ Orthonormal(const M4 &m)
 {
     double x[3] = {m[0], m[1], m[2]}, y[3] = {m[4], m[5], m[6]};
     const double lx = Length3(x);
-    for (double &v : x) v /= lx;
+    for (double &v : x)
+        v /= lx;
     const double d = Dot3(x, y);
-    for (int k = 0; k < 3; ++k) y[k] -= d * x[k];
+    for (int k = 0; k < 3; ++k)
+        y[k] -= d * x[k];
     const double ly = Length3(y);
-    for (double &v : y) v /= ly;
+    for (double &v : y)
+        v /= ly;
     double z[3] = {x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2],
                    x[0] * y[1] - x[1] * y[0]};
     // Keep the input's handedness (a mirrored frame stays mirrored).
     const double zin[3] = {m[8], m[9], m[10]};
     if (Dot3(z, zin) < 0) {
-        for (double &v : z) v = -v;
+        for (double &v : z)
+            v = -v;
     }
     M4 out = Identity();
     for (int k = 0; k < 3; ++k) {
@@ -308,15 +316,17 @@ DecomposeEuler(const M4 &rot, const char order[3], const double hint[3],
     const double b = std::atan2(-e * C(k, i), cosB);
     double a, g;
     const double deg = 180.0 / std::acos(-1.0);
-    if (cosB > 1e-9) {
+    if (cosB > kRigExecGimbalEpsilon) {
         a = std::atan2(e * C(k, j), C(k, k));
         g = std::atan2(e * C(j, i), C(i, i));
     } else {
         // Gimbal lock: keep the hint's first angle, solve the last.
         a = hint[i] / deg;
-        const M4 partial = Mul(AxisRotation(i, hint[i]), AxisRotation(j, b * deg));
+        const M4 partial =
+            Mul(AxisRotation(i, hint[i]), AxisRotation(j, b * deg));
         M4 inverse;
-        if (!Inverse(partial, &inverse)) inverse = Identity();
+        if (!Inverse(partial, &inverse))
+            inverse = Identity();
         const M4 residual = Mul(inverse, rot);
         g = std::atan2(e * residual[i * 4 + j], residual[i * 4 + i]);
     }
@@ -350,7 +360,8 @@ inline bool
 Solve(const M4 &target, const M4 &parent, RigExecIkFkMatchChannels *ch)
 {
     M4 parentInverse;
-    if (!Inverse(parent, &parentInverse)) return false;
+    if (!Inverse(parent, &parentInverse))
+        return false;
     const M4 local = Mul(target, parentInverse);
     M4 linear = local;
     linear[12] = linear[13] = linear[14] = 0;
@@ -363,7 +374,8 @@ Solve(const M4 &target, const M4 &parent, RigExecIkFkMatchChannels *ch)
     }
     const M4 rotation = Orthonormal(Mul(Mul(scale, linear), spin));
     double hint[3], angles[3];
-    for (int k = 0; k < 3; ++k) hint[k] = ch->r[k] * ch->sign[k];
+    for (int k = 0; k < 3; ++k)
+        hint[k] = ch->r[k] * ch->sign[k];
     DecomposeEuler(rotation, ch->order, hint, angles);
     const double units = ch->units != 0.0 ? ch->units : 1.0;
     for (int k = 0; k < 3; ++k) {
@@ -371,7 +383,8 @@ Solve(const M4 &target, const M4 &parent, RigExecIkFkMatchChannels *ch)
         ch->t[k] = local[12 + k] / units;
     }
     for (int k = 0; k < 3; ++k) {
-        if (!std::isfinite(ch->r[k]) || !std::isfinite(ch->t[k])) return false;
+        if (!std::isfinite(ch->r[k]) || !std::isfinite(ch->t[k]))
+            return false;
     }
     return true;
 }
@@ -390,7 +403,7 @@ Rotate(const double v[3], const double axis[3], double radians, double out[3])
     }
 }
 
-}  // namespace ikFkMatchKernel
+} // namespace ikFkMatchKernel
 
 /// The two-bone solve's rest bone lengths and soft-distance factor, as
 /// RigExecTwoBoneIkLengths and RigExecTwoBoneIkSpaceFactor measure them: the
@@ -404,7 +417,8 @@ RigExecIkFkMatchRestLengths(const double origins[3][3], const double *space,
     double spaced[3][3];
     for (int i = 0; i < 3; ++i) {
         if (!space) {
-            for (int c = 0; c < 3; ++c) spaced[i][c] = origins[i][c];
+            for (int c = 0; c < 3; ++c)
+                spaced[i][c] = origins[i][c];
             continue;
         }
         // GfMatrix4d::Transform: p * M, divided by w.
@@ -414,7 +428,8 @@ RigExecIkFkMatchRestLengths(const double origins[3][3], const double *space,
                      origins[i][2] * space[8 + c] + space[12 + c];
         }
         const double w = out[3] != 0.0 ? out[3] : 1.0;
-        for (int c = 0; c < 3; ++c) spaced[i][c] = out[c] / w;
+        for (int c = 0; c < 3; ++c)
+            spaced[i][c] = out[c] / w;
     }
     const auto distance = [](const double *a, const double *b) {
         const double d[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
@@ -424,12 +439,15 @@ RigExecIkFkMatchRestLengths(const double origins[3][3], const double *space,
     const double rawLower = distance(origins[1], origins[2]);
     const double spacedUpper = distance(spaced[0], spaced[1]);
     const double spacedLower = distance(spaced[1], spaced[2]);
-    *upper = spacedUpper +
-             upperOffset * (rawUpper > 1e-12 ? spacedUpper / rawUpper : 1.0);
-    *lower = spacedLower +
-             lowerOffset * (rawLower > 1e-12 ? spacedLower / rawLower : 1.0);
+    *upper = spacedUpper + upperOffset * (rawUpper > kRigExecLengthEpsilon
+                                              ? spacedUpper / rawUpper
+                                              : 1.0);
+    *lower = spacedLower + lowerOffset * (rawLower > kRigExecLengthEpsilon
+                                              ? spacedLower / rawLower
+                                              : 1.0);
     const double raw = rawUpper + rawLower;
-    *factor = raw > 1e-12 ? (spacedUpper + spacedLower) / raw : 1.0;
+    *factor =
+        raw > kRigExecLengthEpsilon ? (spacedUpper + spacedLower) / raw : 1.0;
 }
 
 /// The upper and lower stretch scales whose RigExecLimbSegmentLengths are
@@ -449,7 +467,9 @@ RigExecIkFkMatchSolveStretch(double restUpper, double restLower, double dist,
         RigExecLimbSegmentLengths(restUpper, restLower, dist, poleUpper,
                                   poleLower, p, &u, &l);
         const double eu = u - want[0], el = l - want[1];
-        if (std::abs(eu) < 1e-12 && std::abs(el) < 1e-12) break;
+        if (std::abs(eu) < kRigExecIkFkMatchConvergence &&
+            std::abs(el) < kRigExecIkFkMatchConvergence)
+            break;
         const double h = 1e-6;
         RigExecLimbStretch q = p;
         q.upperScale += h;
@@ -462,7 +482,8 @@ RigExecIkFkMatchSolveStretch(double restUpper, double restLower, double dist,
         const double j00 = (u1 - u) / h, j01 = (u2 - u) / h;
         const double j10 = (l1 - l) / h, j11 = (l2 - l) / h;
         const double det = j00 * j11 - j01 * j10;
-        if (!(std::abs(det) > 1e-14)) break;
+        if (!(std::abs(det) > kRigExecIkFkJacobianDeterminant))
+            break;
         p.upperScale -= (j11 * eu - j01 * el) / det;
         p.lowerScale -= (-j10 * eu + j00 * el) / det;
         if (!std::isfinite(p.upperScale) || !std::isfinite(p.lowerScale)) {
@@ -498,14 +519,18 @@ RigExecIkFkMatchIk(const RigExecIkFkMatchIkInputs &in,
     const k::M4 control = k::Load(in.ikPosed);
     const k::M4 effector = k::Load(in.effectorPosed);
     k::M4 controlInverse, avarsInverse, carryInverse;
-    if (!k::Inverse(control, &controlInverse)) return;
+    if (!k::Inverse(control, &controlInverse))
+        return;
     // effector = carry * control; target control = carry^-1 * end.
     const k::M4 carry = k::Mul(effector, controlInverse);
-    if (!k::Inverse(carry, &carryInverse)) return;
+    if (!k::Inverse(carry, &carryInverse))
+        return;
     const k::M4 target = k::Mul(carryInverse, end);
-    if (!k::Inverse(k::Compose(in.ik), &avarsInverse)) return;
+    if (!k::Inverse(k::Compose(in.ik), &avarsInverse))
+        return;
     const k::M4 parent = k::Mul(avarsInverse, control);
-    if (!k::Solve(target, parent, &out->ik)) return;
+    if (!k::Solve(target, parent, &out->ik))
+        return;
     const k::M4 frame = k::Mul(k::Compose(out->ik), parent);
     std::copy(frame.begin(), frame.end(), out->ikFrame);
 
@@ -520,15 +545,17 @@ RigExecIkFkMatchIk(const RigExecIkFkMatchIkInputs &in,
     double pole[3] = {mid[0], mid[1], mid[2]};
     const double pin = std::min(std::max(in.limb.pin, 0.0), 1.0);
     const double distance = pin > 0.0 ? 0.0 : in.poleDistance;
-    if (dist > 1e-12) {
-        for (double &v : aim) v /= dist;
+    if (dist > kRigExecLengthEpsilon) {
+        for (double &v : aim)
+            v /= dist;
         const double along = k::Dot3(upper, aim);
         double perp[3] = {upper[0] - aim[0] * along, upper[1] - aim[1] * along,
                           upper[2] - aim[2] * along};
         double bendLength = k::Length3(perp);
         double bend[3];
         if (bendLength > 1e-4 * dist) {
-            for (int c = 0; c < 3; ++c) bend[c] = perp[c] / bendLength;
+            for (int c = 0; c < 3; ++c)
+                bend[c] = perp[c] / bendLength;
         } else if (in.polePosed) {
             // Too straight for a bend plane: keep the pole's side.
             double current[3];
@@ -536,14 +563,17 @@ RigExecIkFkMatchIk(const RigExecIkFkMatchIkInputs &in,
             double side[3] = {current[0] - mid[0], current[1] - mid[1],
                               current[2] - mid[2]};
             const double d = k::Dot3(side, aim);
-            for (int c = 0; c < 3; ++c) side[c] -= aim[c] * d;
+            for (int c = 0; c < 3; ++c)
+                side[c] -= aim[c] * d;
             const double sl = k::Length3(side);
-            if (sl > 1e-12) {
-                for (int c = 0; c < 3; ++c) bend[c] = side[c] / sl;
+            if (sl > kRigExecLengthEpsilon) {
+                for (int c = 0; c < 3; ++c)
+                    bend[c] = side[c] / sl;
             } else {
                 bendLength = -1;
             }
-            if (bendLength >= 0) bendLength = 0;
+            if (bendLength >= 0)
+                bendLength = 0;
         } else {
             bendLength = -1;
         }
@@ -592,17 +622,21 @@ RigExecIkFkMatchPole(const double target[3], const double *parentAfter,
     linear[12] = linear[13] = linear[14] = 0;
     const k::M4 combined = k::Mul(linear, parent);
     k::M4 inverse;
-    if (!k::Inverse(combined, &inverse)) return false;
+    if (!k::Inverse(combined, &inverse))
+        return false;
     // A point p maps as p * combined; the origin of A * P is t' * P where t'
     // is the translation row of A, so solve t' * P = target directly.
     k::M4 parentInverse;
-    if (!k::Inverse(parent, &parentInverse)) return false;
+    if (!k::Inverse(parent, &parentInverse))
+        return false;
     const double units = pole->units != 0.0 ? pole->units : 1.0;
     for (int c = 0; c < 3; ++c) {
         double v = parentInverse[12 + c];
-        for (int r = 0; r < 3; ++r) v += target[r] * parentInverse[r * 4 + c];
+        for (int r = 0; r < 3; ++r)
+            v += target[r] * parentInverse[r * 4 + c];
         pole->t[c] = v / units;
-        if (!std::isfinite(pole->t[c])) return false;
+        if (!std::isfinite(pole->t[c]))
+            return false;
     }
     const k::M4 posed = k::Mul(k::Compose(*pole), parent);
     std::copy(posed.begin(), posed.end(), frame);
@@ -622,10 +656,12 @@ RigExecIkFkMatchFk(const RigExecIkFkMatchFkInputs &in,
     out->ok = false;
     for (int i = 0; i < 3; ++i) {
         out->fk[i] = in.fk[i];
-        if (!in.joints[i] || !in.fkPosed[i] || !in.offsets[i]) return;
+        if (!in.joints[i] || !in.fkPosed[i] || !in.offsets[i])
+            return;
     }
     double points[3][3];
-    for (int i = 0; i < 3; ++i) k::Origin(k::Load(in.joints[i]), points[i]);
+    for (int i = 0; i < 3; ++i)
+        k::Origin(k::Load(in.joints[i]), points[i]);
     const auto span = [&](int a, int b) {
         const double d[3] = {points[b][0] - points[a][0],
                              points[b][1] - points[a][1],
@@ -635,13 +671,14 @@ RigExecIkFkMatchFk(const RigExecIkFkMatchFkInputs &in,
     out->upperScale = in.upperScale;
     out->lowerScale = in.lowerScale;
     double ratio[3] = {1, 1, 1};
-    if (in.hasStretch && in.restUpper > 1e-12 && in.restLower > 1e-12) {
+    if (in.hasStretch && in.restUpper > kRigExecLengthEpsilon &&
+        in.restLower > kRigExecLengthEpsilon) {
         out->upperScale = span(0, 1) / in.restUpper;
         out->lowerScale = span(1, 2) / in.restLower;
-        if (std::abs(in.upperScale) > 1e-12) {
+        if (std::abs(in.upperScale) > kRigExecScaleEpsilon) {
             ratio[1] = out->upperScale / in.upperScale;
         }
-        if (std::abs(in.lowerScale) > 1e-12) {
+        if (std::abs(in.lowerScale) > kRigExecScaleEpsilon) {
             ratio[2] = out->lowerScale / in.lowerScale;
         }
     }
@@ -649,18 +686,22 @@ RigExecIkFkMatchFk(const RigExecIkFkMatchFkInputs &in,
     for (int i = 0; i < 3; ++i) {
         const k::M4 posed = k::Load(in.fkPosed[i]);
         k::M4 avarsInverse;
-        if (!k::Inverse(k::Compose(in.fk[i]), &avarsInverse)) return;
+        if (!k::Inverse(k::Compose(in.fk[i]), &avarsInverse))
+            return;
         k::M4 parent = k::Mul(avarsInverse, posed);
         if (i > 0) {
             k::M4 previousInverse;
-            if (!k::Inverse(previousOld, &previousInverse)) return;
+            if (!k::Inverse(previousOld, &previousInverse))
+                return;
             k::M4 local = k::Mul(parent, previousInverse);
-            for (int c = 0; c < 3; ++c) local[12 + c] *= ratio[i];
+            for (int c = 0; c < 3; ++c)
+                local[12 + c] *= ratio[i];
             parent = k::Mul(local, previousNew);
         }
-        const k::M4 target = k::Mul(k::Load(in.offsets[i]),
-                                    k::Load(in.joints[i]));
-        if (!k::Solve(target, parent, &out->fk[i])) return;
+        const k::M4 target =
+            k::Mul(k::Load(in.offsets[i]), k::Load(in.joints[i]));
+        if (!k::Solve(target, parent, &out->fk[i]))
+            return;
         const k::M4 frame = k::Mul(k::Compose(out->fk[i]), parent);
         std::copy(frame.begin(), frame.end(), out->frames[i]);
         previousOld = posed;
@@ -703,14 +744,15 @@ enum class RigExecIkFkMatchShown { None, IkSide, FkSide };
 inline RigExecIkFkMatchShown
 RigExecIkFkMatchShownSide(double switchValue, double ikValue, double weight)
 {
-    if (!(weight > 0.0)) return RigExecIkFkMatchShown::None;
-    if (std::abs(switchValue - (1.0 - ikValue)) <= 1e-9)
+    if (!(weight > 0.0))
+        return RigExecIkFkMatchShown::None;
+    if (std::abs(switchValue - (1.0 - ikValue)) <= kRigExecSwitchValueTolerance)
         return RigExecIkFkMatchShown::IkSide;
-    if (std::abs(switchValue - ikValue) <= 1e-9)
+    if (std::abs(switchValue - ikValue) <= kRigExecSwitchValueTolerance)
         return RigExecIkFkMatchShown::FkSide;
     return RigExecIkFkMatchShown::None;
 }
 
-}  // namespace rigExec
+} // namespace rigExec
 
 #endif

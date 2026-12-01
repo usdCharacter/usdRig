@@ -15,6 +15,7 @@
 /// Gf form: dualQuat.h. Runtime form: rigExecMath/affineMath.h.
 
 #include "frameParamsKernel.h"
+#include "rigExecMath/epsilons.h"
 
 #include <algorithm>
 #include <array>
@@ -23,10 +24,6 @@
 #include <vector>
 
 namespace rigExec {
-
-/// Tolerance used for orthonormality checks and for declaring a blended
-/// real part too short to normalise.
-constexpr double RigExecDualQuatEpsilon = 1e-9;
 
 /// The affine math one dual-quaternion instantiation runs on: the host's
 /// matrix, matrix3 and quaternion types, the four-point frame conversions

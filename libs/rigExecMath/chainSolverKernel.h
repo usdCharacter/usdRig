@@ -11,6 +11,7 @@
 
 #include "jointGroupKernel.h"
 #include "limbStretchKernel.h"
+#include "rigExecMath/epsilons.h"
 
 #include <algorithm>
 #include <array>
@@ -28,7 +29,6 @@ constexpr uint32_t kFrameValid = 1u << 0;
 constexpr uint32_t kFrameDegenerate = 1u << 1;
 constexpr uint32_t kFrameReflected = 1u << 2;
 
-/// RigExecFrameEpsilon: 1e-10 times the longest rest handle, at least 1.
 template <class Double>
 double
 FrameEpsilon(const std::array<Double, 4> &rest)
@@ -36,7 +36,7 @@ FrameEpsilon(const std::array<Double, 4> &rest)
     const double lx = (rest[1] - rest[0]).GetLength();
     const double ly = (rest[2] - rest[0]).GetLength();
     const double lz = (rest[3] - rest[0]).GetLength();
-    return 1e-10 * std::max({1.0, lx, ly, lz});
+    return kRigExecFrameEpsilonScale * std::max({1.0, lx, ly, lz});
 }
 
 /// RigExecMatrixToPoints: \p rest carried by \p matrix, classified
@@ -84,12 +84,12 @@ FrameFromAxes(const std::array<Double, 4> &rest, const Double &origin,
 {
     using Math = RigExecDualQuatMath<Point, Double>;
     Double ey = eyCandidate - ex * Math::Dot(ex, eyCandidate);
-    if (ey.GetLength() < 1e-12) {
+    if (ey.GetLength() < kRigExecLengthEpsilon) {
         const Double axes[3] = {Double(0, 1, 0), Double(0, 0, 1),
                                 Double(1, 0, 0)};
         for (const Double &axis : axes) {
             ey = axis - ex * Math::Dot(ex, axis);
-            if (ey.GetLength() >= 1e-12)
+            if (ey.GetLength() >= kRigExecLengthEpsilon)
                 break;
         }
     }
@@ -163,7 +163,7 @@ RigExecScaleFkSegmentsKernel(const E *elements, size_t n, F *frames,
             ra.data(), frames[k].points.data(), Double(rb[0] - ra[0]));
         const Double bone = frames[k + 1].points[0] - frames[k].points[0];
         const double posed = bone.GetLength();
-        if (rest > 1e-12 && posed > 1e-12)
+        if (rest > kRigExecLengthEpsilon && posed > kRigExecLengthEpsilon)
             RigExecScaleFrameAlong(frames[k].points.data(), bone, posed / rest);
     }
 }
@@ -222,11 +222,13 @@ RigExecTwoBoneIkLengthsKernel(
     const double spacedUpper = (s1 - s0).GetLength();
     const double spacedLower = (s2 - s1).GetLength();
     if (upperLength) {
-        const double f = rawUpper > 1e-12 ? spacedUpper / rawUpper : 1.0;
+        const double f =
+            rawUpper > kRigExecLengthEpsilon ? spacedUpper / rawUpper : 1.0;
         *upperLength = spacedUpper + upperOffset * f;
     }
     if (lowerLength) {
-        const double f = rawLower > 1e-12 ? spacedLower / rawLower : 1.0;
+        const double f =
+            rawLower > kRigExecLengthEpsilon ? spacedLower / rawLower : 1.0;
         *lowerLength = spacedLower + lowerOffset * f;
     }
 }
@@ -242,7 +244,7 @@ RigExecTwoBoneIkSpaceFactorKernel(
                                   &rawLower);
     RigExecTwoBoneIkLengthsKernel(restPoints, space, 0.0, 0.0, &upper, &lower);
     const double raw = rawUpper + rawLower;
-    return raw > 1e-12 ? (upper + lower) / raw : 1.0;
+    return raw > kRigExecLengthEpsilon ? (upper + lower) / raw : 1.0;
 }
 
 /// Analytic two-bone IK with a pole: root, mid and end frames. The end
@@ -261,18 +263,18 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
     const Double root = rootFrame.points[0];
     const Double goal = effectorFrame.points[0];
     const Double pole = poleFrame.points[0];
-    const double l1 = std::max(params.upperLength, 1e-9);
-    const double l2 = std::max(params.lowerLength, 1e-9);
+    const double l1 = std::max(params.upperLength, kRigExecMinLength);
+    const double l2 = std::max(params.lowerLength, kRigExecMinLength);
     const double chain = l1 + l2;
 
     const Double toGoal = goal - root;
     const double dist = toGoal.GetLength();
     Double aim;
-    if (dist > 1e-12) {
+    if (dist > kRigExecLengthEpsilon) {
         aim = toGoal / dist;
     } else {
         const Double rootAim = rootFrame.points[1] - root;
-        if (rootAim.GetLength() < 1e-12) {
+        if (rootAim.GetLength() < kRigExecLengthEpsilon) {
             std::array<F, 3> failed = {rootFrame, rootFrame, effectorFrame};
             for (F &f : failed)
                 f.flags |= chainSolverDetail::kFrameDegenerate;
@@ -288,13 +290,13 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
         RigExecLimbSegmentLengths(l1, l2, dist, (pole - root).GetLength(),
                                   (goal - pole).GetLength(), params.limb, &s1,
                                   &s2);
-        s1 = std::max(s1, 1e-9);
-        s2 = std::max(s2, 1e-9);
+        s1 = std::max(s1, kRigExecMinLength);
+        s2 = std::max(s2, kRigExecMinLength);
         reach = std::min(dist, s1 + s2);
     } else {
         // clampWithSoftness: past chain - soft, ease toward the chain.
         const double soft = std::max(params.softness, 0.0) * chain;
-        if (soft > 1e-12 && dist > chain - soft)
+        if (soft > kRigExecLengthEpsilon && dist > chain - soft)
             reach = chain - soft * std::exp(-(dist - (chain - soft)) / soft);
         else if (dist > chain)
             reach = chain;
@@ -311,19 +313,19 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
         }
     }
     reach = std::min(reach, s1 + s2);
-    reach = std::max(reach, std::abs(s1 - s2) + 1e-12);
+    reach = std::max(reach, std::abs(s1 - s2) + kRigExecLengthEpsilon);
 
     // Bend plane: the pole, else the rest up, else the world axis least
     // parallel to the aim, turned by the preferred bend.
     Double poleDir = pole - root;
     poleDir -= aim * Math::Dot(aim, poleDir);
     Double bendUp;
-    if (poleDir.GetLength() > 1e-12) {
+    if (poleDir.GetLength() > kRigExecLengthEpsilon) {
         bendUp = poleDir.GetNormalized();
     } else {
         Double candidate = rest[0][2] - rest[0][0];
         candidate -= aim * Math::Dot(aim, candidate);
-        if (candidate.GetLength() < 1e-12) {
+        if (candidate.GetLength() < kRigExecLengthEpsilon) {
             const Double axes[3] = {Double(1, 0, 0), Double(0, 1, 0),
                                     Double(0, 0, 1)};
             double best = 2.0;
@@ -341,7 +343,7 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
     if (params.twistRadians != 0.0 && std::isfinite(params.twistRadians))
         bendUp = Rotate<Point, Double>(bendUp, aim, params.twistRadians);
     Double bendAxis = Math::Cross(aim, bendUp);
-    if (bendAxis.GetLength() < 1e-12)
+    if (bendAxis.GetLength() < kRigExecLengthEpsilon)
         bendAxis =
             Math::Cross(aim, Rotate<Point, Double>(bendUp, aim, 0.5 * pi));
     bendAxis.Normalize();
@@ -373,7 +375,7 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
             for (size_t a = 1; a < 4; ++a) {
                 const Double handle = out[f].points[a] - origin;
                 const double length = handle.GetLength();
-                if (length < 1e-12)
+                if (length < kRigExecLengthEpsilon)
                     continue;
                 const Double direction = handle / length;
                 const double factor =

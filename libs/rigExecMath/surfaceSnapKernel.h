@@ -10,6 +10,7 @@
 #include <vector>
 #include "rangeRunner.h"
 #include "borrowedSpan.h"
+#include "rigExecMath/epsilons.h"
 namespace rigExec {
 enum class RigExecSurfaceSnapMode {
     OnSurface,
@@ -27,7 +28,8 @@ RigExecSurfaceSnapValidMatrix(const M &m)
                 return false;
     const double determinant = m.GetDeterminant();
     return m[0][3] == 0 && m[1][3] == 0 && m[2][3] == 0 && m[3][3] == 1 &&
-           std::isfinite(determinant) && std::abs(determinant) >= 1e-14;
+           std::isfinite(determinant) &&
+           std::abs(determinant) >= kRigExecSingularMatrixDeterminant;
 }
 // A validated affine matrix can acquire homogeneous-column roundoff in a
 // general 4x4 inverse. Restore that known affine column before composition.
@@ -51,9 +53,9 @@ RigExecSurfaceSnapCanonicalComputedMatrix(M *m)
     // Computed rest-to-pose products can accumulate double roundoff in a
     // column that is analytically affine. Authored inputs use the exact check.
     for (int i = 0; i < 3; ++i)
-        if (std::abs((*m)[i][3]) > 1e-12)
+        if (std::abs((*m)[i][3]) > kRigExecAffineColumnTolerance)
             return false;
-    if (std::abs((*m)[3][3] - 1) > 1e-12)
+    if (std::abs((*m)[3][3] - 1) > kRigExecAffineColumnTolerance)
         return false;
     (*m)[0][3] = (*m)[1][3] = (*m)[2][3] = 0;
     (*m)[3][3] = 1;

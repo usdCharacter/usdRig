@@ -27,6 +27,8 @@
 #ifndef RIGEXEC_MATH_RBF_METHOD_KERNEL_H
 #define RIGEXEC_MATH_RBF_METHOD_KERNEL_H
 
+#include "rigExecMath/epsilons.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -308,7 +310,7 @@ Weight(RigExecRbfWeightFunction function, double distance, double radius)
 inline bool
 Decompose(std::vector<double> &a, size_t n, std::vector<size_t> &permute)
 {
-    constexpr double absmin = 1.0e-20;
+    constexpr double absmin = kRigExecLuPivotFloor;
     std::vector<double> scale(n, 0.0);
     for (size_t i = 0; i < n; ++i) {
         double rowMax = 0.0;
@@ -480,9 +482,9 @@ RigExecRbfMethodBuild(const RigExecRbfMethodDesc &desc,
         out.coefficients.assign(count * count, 0.0);
         for (size_t i = 0; i < count; ++i) {
             for (size_t j = i; j < count; ++j) {
-                const double d = Distance(out.distanceMethod,
-                                          rows.data() + j * raw,
-                                          rows.data() + i * raw, raw);
+                const double d =
+                    Distance(out.distanceMethod, rows.data() + j * raw,
+                             rows.data() + i * raw, raw);
                 const double w = Weight(out.weightFunction, d, out.radius);
                 out.coefficients[i * count + j] = w;
                 out.coefficients[j * count + i] = w;
@@ -508,7 +510,8 @@ RigExecRbfMethodCoincident(const RigExecRbfMethodTable &table, size_t i,
     const double *b = table.RowsForDistance().data() + j * raw;
     if (table.distanceMethod == RigExecRbfDistanceMethod::Euclidean) {
         for (size_t k = 0; k < raw; ++k) {
-            if (std::abs(a[k] - b[k]) > 1.0e-9 * std::max(1.0, std::abs(a[k]))) {
+            if (std::abs(a[k] - b[k]) > kRigExecRbfSampleMatchTolerance *
+                                            std::max(1.0, std::abs(a[k]))) {
                 return false;
             }
         }
@@ -539,8 +542,7 @@ RigExecRbfMethodScratchSize(const RigExecRbfMethodTable &table)
 /// holds RigExecRbfMethodScratchSize doubles; `weights` holds targetCount.
 inline void
 RigExecRbfMethodEvaluate(const RigExecRbfMethodTable &table,
-                         const double *input, double *scratch,
-                         double *weights)
+                         const double *input, double *scratch, double *weights)
 {
     using namespace rbfMethodDetail;
     const size_t raw = table.rawCount;
@@ -552,8 +554,8 @@ RigExecRbfMethodEvaluate(const RigExecRbfMethodTable &table,
     const std::vector<double> &rows = table.RowsForDistance();
     for (size_t t = 0; t < count; ++t) {
         kernel[t] = Weight(table.weightFunction,
-                           Distance(table.distanceMethod,
-                                    rows.data() + t * raw, converted, raw),
+                           Distance(table.distanceMethod, rows.data() + t * raw,
+                                    converted, raw),
                            table.radius);
     }
     if (table.solverType == RigExecRbfSolverType::Interpolative) {

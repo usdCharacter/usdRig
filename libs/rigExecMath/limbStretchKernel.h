@@ -8,6 +8,8 @@
 #ifndef RIGEXEC_MATH_LIMB_STRETCH_KERNEL_H
 #define RIGEXEC_MATH_LIMB_STRETCH_KERNEL_H
 
+#include "rigExecMath/epsilons.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -69,23 +71,21 @@ RigExecLimbSegmentLengths(double restUpper, double restLower, double dist,
     const double chain = a + b;
     double k = 1.0;
     const double soft = std::max(p.softDistance, 0.0);
-    if (chain > 1e-12) {
-        if (soft > 1e-12 && dist > chain - soft) {
+    if (chain > kRigExecLengthEpsilon) {
+        if (soft > kRigExecLengthEpsilon && dist > chain - soft) {
             const double eased =
                 chain - soft * std::exp(-(dist - (chain - soft)) / soft);
-            if (eased > 1e-12) {
+            if (eased > kRigExecLengthEpsilon) {
                 k = dist / eased;
             }
-        } else if (soft <= 1e-12 && dist > chain) {
+        } else if (soft <= kRigExecLengthEpsilon && dist > chain) {
             k = dist / chain;
         }
     }
     const double sa = stretch * k * a + (1.0 - stretch) * a;
     const double sb = stretch * k * b + (1.0 - stretch) * b;
-    const double ua =
-        stretch * sa + (1.0 - stretch) * restUpper * p.upperScale;
-    const double ub =
-        stretch * sb + (1.0 - stretch) * restLower * p.lowerScale;
+    const double ua = stretch * sa + (1.0 - stretch) * restUpper * p.upperScale;
+    const double ub = stretch * sb + (1.0 - stretch) * restLower * p.lowerScale;
     if (upper) {
         *upper = pin * poleUpper + (1.0 - pin) * ua;
     }
@@ -106,18 +106,18 @@ template <class V>
 inline void
 RigExecScaleFrameAlong(V *points, const V &dir, double factor)
 {
-    if (!std::isfinite(factor) || std::abs(factor - 1.0) < 1e-15) {
+    if (!std::isfinite(factor) ||
+        std::abs(factor - 1.0) < kRigExecUnitScaleTolerance) {
         return;
     }
-    const double dl = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] +
-                                dir[2] * dir[2]);
-    if (dl < 1e-12) {
+    const double dl =
+        std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+    if (dl < kRigExecLengthEpsilon) {
         return;
     }
     const double u[3] = {dir[0] / dl, dir[1] / dl, dir[2] / dl};
     for (int a = 1; a < 4; ++a) {
-        double h[3] = {points[a][0] - points[0][0],
-                       points[a][1] - points[0][1],
+        double h[3] = {points[a][0] - points[0][0], points[a][1] - points[0][1],
                        points[a][2] - points[0][2]};
         const double along = h[0] * u[0] + h[1] * u[1] + h[2] * u[2];
         for (int c = 0; c < 3; ++c) {
@@ -153,11 +153,10 @@ RigExecBoneLengthUnderFrame(const V *restPoints, const V *posedPoints,
                x[2] * (y[0] * z[1] - y[1] * z[0]);
     };
     const double det = det3(r[0], r[1], r[2]);
-    if (!(std::abs(det) > 1e-18)) {
+    if (!(std::abs(det) > kRigExecStretchSolveDeterminant)) {
         return plain;
     }
-    const double k[3] = {det3(b, r[1], r[2]) / det,
-                         det3(r[0], b, r[2]) / det,
+    const double k[3] = {det3(b, r[1], r[2]) / det, det3(r[0], b, r[2]) / det,
                          det3(r[0], r[1], b) / det};
     double out[3] = {0.0, 0.0, 0.0};
     for (int a = 0; a < 3; ++a) {
@@ -170,6 +169,6 @@ RigExecBoneLengthUnderFrame(const V *restPoints, const V *posedPoints,
     return std::isfinite(len) ? len : plain;
 }
 
-}  // namespace rigExec
+} // namespace rigExec
 
 #endif

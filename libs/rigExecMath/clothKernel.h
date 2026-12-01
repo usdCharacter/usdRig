@@ -39,6 +39,7 @@
 #define RIGEXEC_MATH_CLOTH_KERNEL_H
 
 #include "clothModel.h"
+#include "rigExecMath/epsilons.h"
 
 #include <algorithm>
 #include <cmath>
@@ -250,18 +251,20 @@ ClosestSegments(const float *p, const float *q, const float *r, const float *s,
     const auto clamp = [](float x) {
         return std::max(0.0f, std::min(1.0f, x));
     };
-    if (!(aa > 1e-12f)) {
+    if (!(aa > kRigExecFloatDenominatorEpsilon)) {
         *u = 0;
-        *v = bb > 1e-12f ? clamp(bd / bb) : 0;
+        *v = bb > kRigExecFloatDenominatorEpsilon ? clamp(bd / bb) : 0;
         return;
     }
-    if (!(bb > 1e-12f)) {
+    if (!(bb > kRigExecFloatDenominatorEpsilon)) {
         *v = 0;
         *u = clamp(-ad / aa);
         return;
     }
     const float denom = aa * bb - ab * ab;
-    *u = denom > 1e-12f ? clamp((ab * bd - ad * bb) / denom) : 0;
+    *u = denom > kRigExecFloatDenominatorEpsilon
+             ? clamp((ab * bd - ad * bb) / denom)
+             : 0;
     *v = (ab * *u + bd) / bb;
     if (*v < 0) {
         *v = 0;
@@ -690,7 +693,7 @@ RigExecClothMaterialFrame(const RigExecClothMesh &mesh, const float *points,
         const float du1 = uv[2] - uv[0], dv1 = uv[3] - uv[1];
         const float du2 = uv[4] - uv[0], dv2 = uv[5] - uv[1];
         const float det = du1 * dv2 - dv1 * du2;
-        if (std::abs(det) <= 1e-12f)
+        if (std::abs(det) <= kRigExecFloatDeterminantEpsilon)
             continue;
         for (size_t q = 0; q < 3; ++q) {
             frame[q] += (e1[q] * dv2 - e2[q] * dv1) / det;
@@ -698,7 +701,7 @@ RigExecClothMaterialFrame(const RigExecClothMesh &mesh, const float *points,
         }
     }
     const float nl = Length(frame + 6);
-    if (!(nl > 1e-12f)) {
+    if (!(nl > kRigExecFloatLengthEpsilon)) {
         frame[0] = frame[4] = frame[8] = 1;
         return;
     }
@@ -708,7 +711,7 @@ RigExecClothMaterialFrame(const RigExecClothMesh &mesh, const float *points,
     for (size_t q = 0; q < 3; ++q)
         frame[q] -= normalPart * frame[6 + q];
     float wl = Length(frame);
-    if (!(wl > 1e-12f)) {
+    if (!(wl > kRigExecFloatLengthEpsilon)) {
         float axis[3] = {1, 0, 0};
         if (std::abs(frame[6]) > 0.9f) {
             axis[0] = 0;
@@ -1450,7 +1453,7 @@ RigExecClothBindings(const RigExecClothMesh &mesh, const RigExecClothStep &step,
             Sub(point, target, d);
             const float distance = Length(d);
             const float C = distance - length;
-            if (!(distance > 1e-12f) || (tether && C <= 0))
+            if (!(distance > kRigExecFloatLengthEpsilon) || (tether && C <= 0))
                 continue;
             for (float &v : d)
                 v /= distance;
@@ -1545,7 +1548,7 @@ RigExecClothSelfContacts(const RigExecClothMesh &mesh,
                 Sub(v2, v0, e2);
                 Cross(e1, e2, n);
                 const float nl = Length(n);
-                if (!(nl > 1e-12f))
+                if (!(nl > kRigExecFloatLengthEpsilon))
                     continue;
                 for (float &v : n)
                     v /= nl;
@@ -1578,7 +1581,7 @@ RigExecClothSelfContacts(const RigExecClothMesh &mesh,
                 for (size_t axis = 0; axis < 3; ++axis)
                     d[axis] -= along * n[axis];
                 const float slide = Length(d);
-                if (!(slide > 1e-12f))
+                if (!(slide > kRigExecFloatLengthEpsilon))
                     continue;
                 for (float &v : d)
                     v /= slide;
@@ -1669,7 +1672,7 @@ RigExecClothSelfContacts(const RigExecClothMesh &mesh,
                         RigExecClothSampleMap(p, ClothThickness, a);
                     if (distance >= thickness)
                         continue;
-                    if (distance > 1e-10f)
+                    if (distance > kRigExecFloatContactEpsilon)
                         for (float &q : d)
                             q /= distance;
                     else {
@@ -1678,7 +1681,7 @@ RigExecClothSelfContacts(const RigExecClothMesh &mesh,
                         Sub(x + 3 * size_t(l), x + 3 * size_t(k), e2);
                         Cross(e1, e2, d);
                         const float len = Length(d);
-                        if (!(len > 1e-10f))
+                        if (!(len > kRigExecFloatContactEpsilon))
                             continue;
                         for (float &q : d)
                             q /= len;
@@ -1709,7 +1712,7 @@ RigExecClothSelfContacts(const RigExecClothMesh &mesh,
                     for (size_t q = 0; q < 3; ++q)
                         tangent[q] -= along * d[q];
                     const float slide = Length(tangent);
-                    if (!(slide > 1e-12f))
+                    if (!(slide > kRigExecFloatLengthEpsilon))
                         continue;
                     float mass = 0;
                     for (size_t q = 0; q < 3; ++q)

@@ -17,15 +17,14 @@
 #ifndef RIGEXEC_MATH_RUNTIME_MATH_H
 #define RIGEXEC_MATH_RUNTIME_MATH_H
 
+#include "rigExecMath/epsilons.h"
+
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <cstdint>
 
 namespace rigExec {
-
-/// GF_MIN_VECTOR_LENGTH: the short-vector guard of Normalize.
-inline constexpr double kRrMinVectorLength = 1e-10;
 
 inline double
 RrSqrt(double v)
@@ -1575,7 +1574,7 @@ struct RrMat4d {
     /// singular, which still produces a usable factorization -- a zero
     /// scale is a legitimate transform to take apart.
     bool Factor(RrMat4d *r, RrVec3d *s, RrMat4d *u, RrVec3d *t, RrMat4d *p,
-                double eps = 1e-10) const
+                double eps = kRigExecMatrixFactorEpsilon) const
     {
         p->SetDiagonal(1);
 
@@ -2176,7 +2175,7 @@ struct RrRotation {
     {
         _axis = axis;
         _angle = angle;
-        if (!RrIsClose(_axis * _axis, 1.0, 1e-10)) {
+        if (!RrIsClose(_axis * _axis, 1.0, kRigExecUnitAxisTolerance)) {
             _axis.Normalize();
         }
         return *this;
@@ -2634,7 +2633,7 @@ RrDecomposePartialTransform(const RrMat4d &transform)
     for (int axis = 0; axis < 3; ++axis) {
         const RrVec3d row(basis[axis][0], basis[axis][1], basis[axis][2]);
         const double length = row.GetLength();
-        if (length > 1e-12) {
+        if (length > kRigExecLengthEpsilon) {
             scale[axis] = length;
             const RrVec3d unit = row / length;
             basis[axis][0] = unit[0];

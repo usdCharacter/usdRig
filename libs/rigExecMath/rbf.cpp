@@ -1,3 +1,4 @@
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/rbf.h"
 #include "rigExecMath/rbfMethodKernel.h"
 
@@ -18,8 +19,6 @@ constexpr double kDefaultFalloff = 0.3;
 constexpr double kMinimumShare = 0.05;
 
 constexpr double kSameRotation = 1.0e-6;
-
-constexpr double kSameTranslation = 1.0e-9;
 
 RrQuatd
 MakeQuat(double w, double x, double y, double z)
@@ -172,7 +171,7 @@ RigExecRbfSwingTwist(const RrQuatd &quaternion, const RrVec3d &axis,
     double tw[4] = {w, ax * dot, ay * dot, az * dot};
     const double size = std::sqrt(tw[0] * tw[0] + tw[1] * tw[1] +
                                   tw[2] * tw[2] + tw[3] * tw[3]);
-    if (size < 1.0e-9) {
+    if (size < kRigExecSwingTwistNormEpsilon) {
         tw[0] = 1.0;
         tw[1] = tw[2] = tw[3] = 0.0;
     } else {
@@ -451,7 +450,7 @@ RigExecRbfSolver::_MeasureTranslationRadius() const
                 continue;
             }
             const double value = TranslationDistance(&here, other);
-            if (value <= kSameTranslation) {
+            if (value <= kRigExecRbfSameTranslation) {
                 continue;
             }
             if (!found || value < best) {
@@ -521,7 +520,7 @@ RigExecRbfSolver::_MeasureTranslationRadii(
                 continue;
             }
             const double value = TranslationDistance(&here, other);
-            if (value <= kSameTranslation) {
+            if (value <= kRigExecRbfSameTranslation) {
                 continue;
             }
             if (!found || value < best) {
@@ -582,7 +581,7 @@ RigExecRbfSolver::TranslationSpacing() const
                 continue;
             }
             const double value = TranslationDistance(here, other);
-            if (value <= kSameTranslation) {
+            if (value <= kRigExecRbfSameTranslation) {
                 continue;
             }
             if (!found || value < best) {
@@ -608,8 +607,8 @@ RigExecRbfSolver::Degenerate() const
             if (_enableRotation && Distance(here, other) > kSameRotation) {
                 return false;
             }
-            if (_enableTranslation &&
-                TranslationDistance(moved, other) > kSameTranslation) {
+            if (_enableTranslation && TranslationDistance(moved, other) >
+                                          kRigExecRbfSameTranslation) {
                 return false;
             }
         }

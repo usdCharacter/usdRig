@@ -13,6 +13,7 @@
 
 #include "ikFkMatchKernel.h"
 #include "switchMathKernel.h"
+#include "rigExecMath/epsilons.h"
 
 #include <algorithm>
 #include <cmath>
@@ -38,7 +39,7 @@ RigExecSpaceMatchSolve(const double target[16], double active,
     // Without masks or filters P does not depend on A, and the second pass
     // only confirms the first.
     constexpr int kPasses = 4;
-    constexpr double kSettled = 1e-9;
+    constexpr double kSettled = kRigExecSpaceMatchSettled;
     for (int pass = 0; pass < kPasses; ++pass) {
         const k::M4 avars = k::Compose(*ch);
         double posed[16];

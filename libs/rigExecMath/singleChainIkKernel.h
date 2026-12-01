@@ -9,6 +9,7 @@
 
 #include "chainSolverKernel.h"
 #include "limbStretchKernel.h"
+#include "rigExecMath/epsilons.h"
 
 #include <algorithm>
 #include <cmath>
@@ -177,7 +178,8 @@ template <class Point, class Double> struct Ops {
         // Normalized input axes keep the handedness test scale independent.
         const double determinant =
             Math::Dot(Math::Cross(x / xLength, y / yLength), z / zLength);
-        if (!std::isfinite(determinant) || std::abs(determinant) <= 1e-10)
+        if (!std::isfinite(determinant) ||
+            std::abs(determinant) <= kRigExecHandednessDeterminant)
             return false;
 
         basis->x = unitX;
@@ -392,7 +394,8 @@ template <class Point, class Double> struct Ops {
         best = positions;
         double bestError = std::numeric_limits<double>::infinity();
         const double tolerance =
-            std::max(positionEpsilon * 8.0, totalLength * 1e-12);
+            std::max(positionEpsilon * 8.0,
+                     totalLength * kRigExecRelativeLengthTolerance);
         for (int iteration = 0; iteration < kFabrikIterations; ++iteration) {
             positions.back() = goal;
             // Backward: each parent at its segment length from its child.
@@ -488,8 +491,8 @@ RigExecSolveSingleChainIkInto(
     }
     if (!std::isfinite(segmentScale) || segmentScale <= 0.0)
         return degenerate();
-    const double positionEpsilon = segmentScale * 1e-10;
-    constexpr double angularEpsilon = 1e-12;
+    const double positionEpsilon = segmentScale * kRigExecFrameEpsilonScale;
+    constexpr double angularEpsilon = kRigExecAngleEpsilon;
 
     std::vector<Basis> &bases = ws.bases;
     bases.resize(current.size());

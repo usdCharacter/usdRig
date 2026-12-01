@@ -7,6 +7,7 @@
 #ifndef RIGEXEC_MATH_RBF_H
 #define RIGEXEC_MATH_RBF_H
 
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/runtimeMath.h"
 
 #include <array>
@@ -28,8 +29,6 @@ enum class RigExecRbfPoseType {
     Swing = 1,
     Twist = 2,
 };
-
-constexpr double RigExecRbfSingular = 1.0e-12;
 
 constexpr double RigExecRbfCoverageFloor = 0.5;
 

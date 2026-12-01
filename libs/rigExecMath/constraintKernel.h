@@ -12,6 +12,7 @@
 
 #include "envelope.h"
 #include "frameParamsKernel.h"
+#include "rigExecMath/epsilons.h"
 
 #include <algorithm>
 #include <array>
@@ -79,7 +80,7 @@ IsValidOrder(Order order)
 
 template <class V>
 bool
-NormalizeDirection(V *direction, double eps = 1e-12)
+NormalizeDirection(V *direction, double eps = kRigExecLengthEpsilon)
 {
     if (!IsFinite(*direction)) {
         return false;
@@ -224,8 +225,7 @@ MatrixToFrame(const typename RigExecDualQuatMath<Point, Double>::Mat4 &matrix)
     if (posed.GetDeterminant() < 0) {
         frame.flags |= kFrameReflected;
     }
-    // The identity landmarks' epsilon: 1e-10 * max(1, unit lengths).
-    const double eps = 1e-10;
+    const double eps = kRigExecFrameEpsilonScale;
     if (std::abs(posed.GetDeterminant()) <= eps * eps * eps) {
         frame.flags |= kFrameDegenerate;
     }

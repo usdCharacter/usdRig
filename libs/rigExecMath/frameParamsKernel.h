@@ -4,6 +4,8 @@
 #ifndef RIGEXEC_MATH_FRAME_PARAMS_KERNEL_H
 #define RIGEXEC_MATH_FRAME_PARAMS_KERNEL_H
 
+#include "rigExecMath/epsilons.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -27,11 +29,11 @@ RigExecSymmetricEigen3Kernel(const double m[3][3], double eval[3],
 
     for (int sweep = 0; sweep < 64; ++sweep) {
         double off = std::abs(a[0][1]) + std::abs(a[0][2]) + std::abs(a[1][2]);
-        if (off < 1e-15)
+        if (off < kRigExecJacobiOffDiagonal)
             break;
         for (int p = 0; p < 2; ++p) {
             for (int q = p + 1; q < 3; ++q) {
-                if (std::abs(a[p][q]) < 1e-18)
+                if (std::abs(a[p][q]) < kRigExecJacobiElementSkip)
                     continue;
                 const double theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
                 const double t =
@@ -79,8 +81,8 @@ RigExecSymmetricEigen3Kernel(const double m[3][3], double eval[3],
         }
     }
 
-    const double tol =
-        1e-8 * std::max({std::abs(eval[0]), std::abs(eval[2]), 1.0});
+    const double tol = kRigExecEigenvalueTieTolerance *
+                       std::max({std::abs(eval[0]), std::abs(eval[2]), 1.0});
     const bool eq01 = std::abs(eval[0] - eval[1]) <= tol;
     const bool eq12 = std::abs(eval[1] - eval[2]) <= tol;
     if (eq01 && eq12) {
@@ -175,7 +177,7 @@ RigExecPointsToParamsKernel(
     const double detL = L[0][0] * (L[1][1] * L[2][2] - L[1][2] * L[2][1]) -
                         L[0][1] * (L[1][0] * L[2][2] - L[1][2] * L[2][0]) +
                         L[0][2] * (L[1][0] * L[2][1] - L[1][1] * L[2][0]);
-    if (sigma[2] < 1e-14 * std::max(1.0, sigma[0])) {
+    if (sigma[2] < kRigExecSingularValueRatio * std::max(1.0, sigma[0])) {
         return false; // singular posed frame: no SRT decomposition
     }
 

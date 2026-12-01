@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "rigExecSchema/schemaNames.h"
+#include "rigExecMath/epsilons.h"
 
 namespace rigExec {
 
@@ -1070,7 +1071,7 @@ template <class M> struct RigExecAffineFrameKernel {
         // downstream skinning.
         double length = in.restLength;
         if (direction.GetLength() < 1e-6 * std::max(1.0, length) ||
-            Row(result, 1).GetLength() < 1e-12)
+            Row(result, 1).GetLength() < kRigExecLengthEpsilon)
             return result;
         auto keep = in.keepAxis;
         if (keep == "SWING_Y")
@@ -1084,7 +1085,8 @@ template <class M> struct RigExecAffineFrameKernel {
         double bulge =
             volume == "NO_VOLUME"
                 ? 1
-                : std::pow(length / std::max(distance, 1e-30), in.bulge);
+                : std::pow(length / std::max(distance, kRigExecDivisionFloor),
+                           in.bulge);
         double smooth = in.bulgeSmooth;
         if (bulge > 1 && in.useBulgeMax) {
             double bound = std::max(1.0, in.bulgeMax), range = bound - 1;
@@ -1150,7 +1152,7 @@ template <class M> struct RigExecAffineFrameKernel {
                     difference = std::max(
                         difference, std::abs(next[i][j] - orthogonal[i][j]));
             orthogonal = next;
-            if (difference < 1e-12)
+            if (difference < kRigExecOrthogonalizeConvergence)
                 break;
         }
         *rotation = orthogonal;
