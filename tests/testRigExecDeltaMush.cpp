@@ -1,4 +1,4 @@
-#include "rigExecMath/geometryKernels.h"
+#include "rigExecGfGeometry.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExec/internal/parallel.h"

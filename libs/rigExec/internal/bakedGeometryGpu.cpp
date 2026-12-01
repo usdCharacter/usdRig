@@ -28,7 +28,7 @@
 #include "rigExecEvalCore/gate.h"
 #include "rigExecEvalCore/skin.h"
 
-#include "rigExecMath/dualQuat.h"
+#include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/skinAcceptance.h"
 #include "rigExecMath/envelope.h"
 #include "rigExecMath/geometryKernels.h"

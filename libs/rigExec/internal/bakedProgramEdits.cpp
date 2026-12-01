@@ -24,7 +24,7 @@
 #include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExec/api/types.h"
 
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecSchema/schemaTokens.h"
 
 #include "pxr/base/gf/math.h"

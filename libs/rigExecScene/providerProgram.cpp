@@ -1,6 +1,6 @@
 #include "providerProgram.h"
 #include "rigExecGraph/providerArithmetic.h"
-#include "rigExecMath/affineFrameKernels.h"
+#include "rigExecMath/affineFrameKernel.h"
 #include "rigExecMath/avarScale.h"
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecSchema/schemaTokens.h"

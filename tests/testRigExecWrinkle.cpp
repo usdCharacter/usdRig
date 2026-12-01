@@ -1,4 +1,4 @@
-#include "rigExecMath/geometryKernels.h"
+#include "rigExecGfGeometry.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecAuthoring/rigBuilder.h"
 #include "rigExecBake/bake.h"

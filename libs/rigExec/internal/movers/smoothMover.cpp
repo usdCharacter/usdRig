@@ -43,7 +43,7 @@ _OracleSmoothMover(const rigExec::RigExecMoverOracleContext &ctx)
     const SdfPath &target = ctx.target;
     const UsdTimeCode time = ctx.time;
     VtVec3fArray &points = *ctx.points;
-    std::vector<GfVec3f> scratch(points.begin(), points.end());
+    std::vector<rigExec::RrVec3f> scratch = rigExec::RigExecRrPoints(points);
     const rigExec::RigExecOraclePrim owner =
         stage->GetPrimAtPath(target.GetPrimPath());
     VtIntArray counts, indices;
@@ -54,7 +54,8 @@ _OracleSmoothMover(const rigExec::RigExecMoverOracleContext &ctx)
     rigExec::RigExecApplyLaplacianSmooth(
         &scratch, std::vector<int>(counts.begin(), counts.end()),
         std::vector<int>(indices.begin(), indices.end()), 1.0f);
-    std::copy(scratch.begin(), scratch.end(), points.begin());
+    std::copy(scratch.begin(), scratch.end(),
+              rigExec::RigExecAsRr(points.data()));
     return RigExecOracleResult::Blend;
 }
 

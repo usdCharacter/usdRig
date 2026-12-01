@@ -4,9 +4,9 @@
 // correction, unit-norm invariants, degenerate weights, and the scale/shear
 // drop policy. Also prints a timing comparison of the direct point
 // transform against the matrix path (informational, not asserted).
-#include "rigExecMath/dualQuat.h"
+#include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/simdKernels.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExecMath/skinAcceptance.h"
 
 #include "pxr/base/gf/rotation.h"

@@ -1,6 +1,6 @@
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/api/moverRegistry.h"
-#include "rigExecMath/geometryKernels.h"
+#include "rigExecGfGeometry.h"
 #include "rigExecAuthoring/rigBuilder.h"
 
 #include "pxr/base/plug/registry.h"

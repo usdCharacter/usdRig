@@ -7,7 +7,7 @@
 #include "rigExec/internal/crossDomainInputs.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExec/api/moverRegistry.h"
-#include "rigExecMath/propertyMath.h"
+#include "rigExec/api/gfPropertyMath.h"
 
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/base/tf/type.h"

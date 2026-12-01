@@ -5,7 +5,7 @@
 // (false, identity) unless its weight is exactly zero; the projection to the
 // rigid half never dereferences one; and the two traits agree bit for bit.
 // No stage, no plugin path, no GPU.
-#include "rigExecMath/dualQuat.h"
+#include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/dualQuatKernel.h"
 #include "rigExecMath/affineMath.h"
 

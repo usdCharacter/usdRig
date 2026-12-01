@@ -18,7 +18,7 @@
 #include "rigExec/internal/frameExtraction.h"
 #include "rigExec/internal/solverKernels.h"
 #include "rigExecMath/singleChainIk.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/base/work/dispatcher.h"

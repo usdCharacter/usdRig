@@ -7,6 +7,8 @@
 #define RIGEXEC_RUNTIME_VALUES_H
 
 #include "rigExecBinary/wireTypes.h"
+#include "rigExecMath/pointFrame.h"
+#include "rigExecMath/solverTypes.h"
 #include "rigExecMath/switchMathKernel.h"
 #include "rigExecMath/runtimeMath.h"
 
@@ -40,32 +42,6 @@ enum RrPointFrameFlags : uint32_t {
     RrPointFrameReflected = 1u << 2,
     RrPointFrameAffine = 1u << 3,
     RrPointFrameLiveRest = 1u << 4,
-};
-
-// Mirrors RigExecPointFrame: points[0] = O, [1] = X, [2] = Y, [3] = Z.
-struct RrPointFrame {
-    std::array<RrVec3d, 4> points{RrVec3d(0.0), RrVec3d(1.0, 0.0, 0.0),
-                                  RrVec3d(0.0, 1.0, 0.0),
-                                  RrVec3d(0.0, 0.0, 1.0)};
-    uint32_t flags = RrPointFrameValid;
-
-    bool operator==(const RrPointFrame &o) const
-    {
-        return points == o.points && flags == o.flags;
-    }
-    bool operator!=(const RrPointFrame &o) const
-    {
-        return !(*this == o);
-    }
-
-    bool IsValid() const
-    {
-        return (flags & RrPointFrameValid) != 0;
-    }
-    bool IsDegenerate() const
-    {
-        return (flags & RrPointFrameDegenerate) != 0;
-    }
 };
 
 inline RrPointFrame
@@ -293,14 +269,6 @@ struct RrConstraintArraysLive {
     std::vector<double> poleWeights;
     std::vector<std::string> poleDiagnostics;
     bool poleOk = true;
-};
-
-// Mirrors RigExecConstraintSource: one resolved constraint source.
-struct RrConstraintSource {
-    RrPointFrame frame;
-    double normalizedWeight = 1.0;
-    RrVec3d translationOffset = RrVec3d(0.0);
-    RrVec3d rotationOffsetDegrees = RrVec3d(0.0);
 };
 
 // One commit's per-run scratch, mirroring RigExecBakedCommit's run state.

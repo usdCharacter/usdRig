@@ -7,7 +7,7 @@
 #include "rigExec/internal/pathText.h"
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecEvalCore/weights.h"
-#include "rigExecMath/affineFrameKernels.h"
+#include "rigExecMath/affineFrameKernel.h"
 #include "rigExecOps/weight/weightOps.h"
 #include "rigExecStdTypes/array.h"
 #include "rigExecStdTypes/stdTypes.h"

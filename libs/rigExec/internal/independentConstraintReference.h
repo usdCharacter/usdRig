@@ -1,6 +1,6 @@
 #ifndef RIGEXEC_TEST_INDEPENDENT_CONSTRAINT_REFERENCE_H
 #define RIGEXEC_TEST_INDEPENDENT_CONSTRAINT_REFERENCE_H
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include <cmath>
 
 namespace rigExec {

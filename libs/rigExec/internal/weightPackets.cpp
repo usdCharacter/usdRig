@@ -4,7 +4,7 @@
 
 #include "rigExec/internal/frameExtraction.h"
 
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecMath/weightFieldKernel.h"
 
 #include "pxr/base/tf/staticTokens.h"
@@ -268,15 +268,13 @@ _BeginVolumeWeight(bool usesScales, const RigExecVolumeWeightInputs &inputs,
     // SAMPLING only -- the weighted domain stays the target, so the two
     // must still agree in cardinality.
     const RigExecWeightPointView target =
-        inputs.usePointViews
-            ? inputs.targetView
-            : RigExecWeightPointView{inputs.targetPoints.data(),
-                                     inputs.targetPoints.size()};
+        inputs.usePointViews ? inputs.targetView
+                             : RigExecWeightPoints(inputs.targetPoints.data(),
+                                                   inputs.targetPoints.size());
     const RigExecWeightPointView samples =
-        inputs.usePointViews
-            ? inputs.sampleView
-            : RigExecWeightPointView{inputs.samplePoints.data(),
-                                     inputs.samplePoints.size()};
+        inputs.usePointViews ? inputs.sampleView
+                             : RigExecWeightPoints(inputs.samplePoints.data(),
+                                                   inputs.samplePoints.size());
     const size_t targetCount =
         inputs.targetPointCount != 0 ? inputs.targetPointCount : target.count;
     if (targetCount == 0)
@@ -402,15 +400,14 @@ _BuildCurveWeightPacket(const RigExecVolumeWeightInputs &inputs)
         return packet;
     }
     const RigExecWeightPointView curve =
-        inputs.usePointViews
-            ? inputs.curveView
-            : RigExecWeightPointView{inputs.curvePoints.data(),
-                                     inputs.curvePoints.size()};
+        inputs.usePointViews ? inputs.curveView
+                             : RigExecWeightPoints(inputs.curvePoints.data(),
+                                                   inputs.curvePoints.size());
     if (curve.count == 0) {
         return packet; // a curve weight with no curve is not a field
     }
     std::vector<float> weights;
-    std::vector<GfVec3f> localCurve;
+    std::vector<RrVec3f> localCurve;
     RigExecCurveWeightField(
         points, curve, _ApplyAxisScales(worldToLocal, inputs.scales),
         inputs.params, &weights,

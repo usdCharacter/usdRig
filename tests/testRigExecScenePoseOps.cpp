@@ -19,7 +19,7 @@
 #include "rigExecMath/switchMathKernel.h"
 #include "rigExecOps/constraint/harmonicsOps.h"
 #include "rigExecOps/constraint/matchOps.h"
-#include "rigExecMath/splineIk.h"
+#include "rigExec/api/gfSplineIk.h"
 #include "rigExecScene/constraintProgram.h"
 #include "rigExecSchema/schemaNames.h"
 
@@ -715,7 +715,7 @@ TestSingleChainIk()
                     r.singleChain.preserveJointOrientation = preserve;
                     r.singleChain.weight = weight;
                     r.singleChain.stretch = stretch;
-                    r.singleChain.pole = GfVec3d(2, 3, 4);
+                    r.singleChain.pole = RrVec3d(2, 3, 4);
                     r.singleChain.twistDegrees = 20;
                     for (const GfVec3d &goal :
                          {GfVec3d(3, 2, 0.5), GfVec3d(7, 1, 0)}) {

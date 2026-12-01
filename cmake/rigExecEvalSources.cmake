@@ -66,6 +66,6 @@ target_compile_features(rigExecEval PRIVATE cxx_std_17)
 target_include_directories(rigExecEval PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/libs")
 target_link_libraries(rigExecEval PRIVATE
-    rigExecGraph rigExecMathGf rigExecEvalCore
+    rigExecGraph rigExecMathKernels rigExecEvalCore
     tf gf vt sdf ts usd usdGeom plug work)
 set_target_properties(rigExecEval PROPERTIES POSITION_INDEPENDENT_CODE ON)

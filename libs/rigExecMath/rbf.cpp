@@ -1,5 +1,3 @@
-// RBF solver; provenance and conventions are documented in rbf.h.
-// Preserve left-to-right sums and first-maximum pivot selection for fixture parity.
 #include "rigExecMath/rbf.h"
 #include "rigExecMath/rbfMethodKernel.h"
 
@@ -13,48 +11,32 @@ namespace {
 
 constexpr double kPi = 3.141592653589793238462643383279502884;
 
-/// The ratio a pose gets when a channel it is measured on has no width at
-/// all and the driver is not sitting exactly on it. Both kernels take it to
-/// zero -- exp(-inf) and max(0, 1-inf) -- which is the same answer a
-/// zero-width branch would give by hand, without the branch.
 const double kInfinite = std::numeric_limits<double>::infinity();
 
-/// The default pose falloff, and the divisor that turns a painted share
-/// into a multiple of the nearest-neighbour spacing.
 constexpr double kDefaultFalloff = 0.3;
 
-/// The floor under that share, so a pose painted at zero still has SOME
-/// width rather than an infinite ratio.
 constexpr double kMinimumShare = 0.05;
 
-/// Poses closer than this are the same pose, for the purpose of measuring
-/// spacing.
 constexpr double kSameRotation = 1.0e-6;
 
-/// And the same for translations, in metres.
 constexpr double kSameTranslation = 1.0e-9;
 
-GfQuatd
+RrQuatd
 MakeQuat(double w, double x, double y, double z)
 {
-    return GfQuatd(w, GfVec3d(x, y, z));
+    return RrQuatd(w, RrVec3d(x, y, z));
 }
 
-/// The 4-vector dot, accumulated real-first then x, y, z -- the order
-/// `sum(a * b for a, b in zip(...))` produces over a (w, x, y, z) tuple.
-/// GfDot() sums the imaginary part first, which is a different double.
 double
-QuatDot(const GfQuatd &a, const GfQuatd &b)
+QuatDot(const RrQuatd &a, const RrQuatd &b)
 {
-    const GfVec3d &ai = a.GetImaginary();
-    const GfVec3d &bi = b.GetImaginary();
+    const RrVec3d &ai = a.GetImaginary();
+    const RrVec3d &bi = b.GetImaginary();
     return a.GetReal() * b.GetReal() + ai[0] * bi[0] + ai[1] * bi[1] +
            ai[2] * bi[2];
 }
 
 } // namespace
-
-// Kernels and the metric
 
 double
 RigExecRbfGaussian(double distance, double radius)
@@ -101,9 +83,6 @@ RigExecRbfCombine(double angle, double width, double gap,
                   double translationWidth, bool enableRotation,
                   bool enableTranslation)
 {
-    // The rotation-only case returns the BARE ratio, with no square and no
-    // square root; sqrt(x * x) would be right to within an ulp and wrong
-    // as a promise.
     if (!enableTranslation) {
         if (!enableRotation) {
             return 0.0;
@@ -136,14 +115,9 @@ RigExecRbfCombine(double angle, double width, double gap,
     return std::sqrt(total);
 }
 
-// Rotations
-
-GfQuatd
-RigExecRbfQuaternionFromEuler(const GfVec3d &euler)
+RrQuatd
+RigExecRbfQuaternionFromEuler(const RrVec3d &euler)
 {
-    // The closed form, term for term. Not GfRotation: see the conventions
-    // note in rbf.h -- the composition order reverses under this codebase's
-    // row-vector convention, and only the closed form is the same double.
     const double hx = euler[0] * 0.5;
     const double hy = euler[1] * 0.5;
     const double hz = euler[2] * 0.5;
@@ -153,61 +127,52 @@ RigExecRbfQuaternionFromEuler(const GfVec3d &euler)
                     cx * sy * cz + sx * cy * sz, cx * cy * sz - sx * sy * cz);
 }
 
-GfVec3d
-RigExecRbfEulerFromQuaternion(const GfQuatd &quaternion)
+RrVec3d
+RigExecRbfEulerFromQuaternion(const RrQuatd &quaternion)
 {
     const double w = quaternion.GetReal();
-    const GfVec3d &v = quaternion.GetImaginary();
+    const RrVec3d &v = quaternion.GetImaginary();
     const double x = v[0], y = v[1], z = v[2];
 
     const double sinr = 2.0 * (w * x + y * z);
     const double cosr = 1.0 - 2.0 * (x * x + y * y);
     const double sinp = 2.0 * (w * y - z * x);
-    // At the gimbal pole asin() is out of domain by a rounding error, so the
-    // pitch is taken as +-pi/2 with the sign of sinp, the way math.copysign
-    // does it.
     const double pitch = std::abs(sinp) >= 1.0 ? std::copysign(kPi / 2.0, sinp)
                                                : std::asin(sinp);
     const double siny = 2.0 * (w * z + x * y);
     const double cosy = 1.0 - 2.0 * (y * y + z * z);
-    return GfVec3d(std::atan2(sinr, cosr), pitch, std::atan2(siny, cosy));
+    return RrVec3d(std::atan2(sinr, cosr), pitch, std::atan2(siny, cosy));
 }
 
 double
-RigExecRbfAngleBetween(const GfQuatd &first, const GfQuatd &second)
+RigExecRbfAngleBetween(const RrQuatd &first, const RrQuatd &second)
 {
-    //. The |dot| is the short way round the double cover --
-    // a quaternion and its negative are the same rotation, and without the
-    // absolute value poses more than a half turn apart measure as though
-    // they were close.
     const double dot = QuatDot(first, second);
     return 2.0 * std::acos(std::min(1.0, std::abs(dot)));
 }
 
 void
-RigExecRbfSwingTwist(const GfQuatd &quaternion, const GfVec3d &axis,
-                     GfQuatd *swing, GfQuatd *twist)
+RigExecRbfSwingTwist(const RrQuatd &quaternion, const RrVec3d &axis,
+                     RrQuatd *swing, RrQuatd *twist)
 {
     const double w = quaternion.GetReal();
-    const GfVec3d &v = quaternion.GetImaginary();
+    const RrVec3d &v = quaternion.GetImaginary();
     const double x = v[0], y = v[1], z = v[2];
 
     double ax = axis[0], ay = axis[1], az = axis[2];
     double length = std::sqrt(ax * ax + ay * ay + az * az);
     if (length == 0.0) {
-        length = 1.0; // a zero length falls back to 1
+        length = 1.0;
     }
     ax /= length;
     ay /= length;
     az /= length;
 
-    // The rotation vector projected onto the axis IS the twist.
     const double dot = x * ax + y * ay + z * az;
     double tw[4] = {w, ax * dot, ay * dot, az * dot};
     const double size = std::sqrt(tw[0] * tw[0] + tw[1] * tw[1] +
                                   tw[2] * tw[2] + tw[3] * tw[3]);
     if (size < 1.0e-9) {
-        // A half turn perpendicular to the axis: no twist at all.
         tw[0] = 1.0;
         tw[1] = tw[2] = tw[3] = 0.0;
     } else {
@@ -217,13 +182,8 @@ RigExecRbfSwingTwist(const GfQuatd &quaternion, const GfVec3d &axis,
         tw[3] /= size;
     }
 
-    // swing = quaternion * twist.conjugated(). Written out rather than as
-    // `quaternion * GfQuatd(...).GetConjugate()`: Gf's operator* is the same
-    // Hamilton product term for term,
-    // but it forms the imaginary part as r1*i2 + r2*i1 + cross(i1, i2),
-    // which reassociates the six products into a different double.
     const double tw_w = tw[0], tw_x = -tw[1], tw_y = -tw[2], tw_z = -tw[3];
-    const GfQuatd sw = MakeQuat(w * tw_w - x * tw_x - y * tw_y - z * tw_z,
+    const RrQuatd sw = MakeQuat(w * tw_w - x * tw_x - y * tw_y - z * tw_z,
                                 w * tw_x + x * tw_w + y * tw_z - z * tw_y,
                                 w * tw_y - x * tw_z + y * tw_w + z * tw_x,
                                 w * tw_z + x * tw_y - y * tw_x + z * tw_w);
@@ -236,14 +196,11 @@ RigExecRbfSwingTwist(const GfQuatd &quaternion, const GfVec3d &axis,
     }
 }
 
-GfVec3d
-RigExecRbfSlerpEuler(const GfVec3d &first, const GfVec3d &second, double amount)
+RrVec3d
+RigExecRbfSlerpEuler(const RrVec3d &first, const RrVec3d &second, double amount)
 {
-    //. GfSlerp would do the same job and not the same
-    // doubles; this is sampled by the width fitter, so its output feeds the
-    // coverage and overshoot numbers the fixture pins.
-    const GfQuatd start = RigExecRbfQuaternionFromEuler(first);
-    GfQuatd end = RigExecRbfQuaternionFromEuler(second);
+    const RrQuatd start = RigExecRbfQuaternionFromEuler(first);
+    RrQuatd end = RigExecRbfQuaternionFromEuler(second);
     double dot = QuatDot(start, end);
     if (dot < 0.0) {
         end = MakeQuat(-end.GetReal(), -end.GetImaginary()[0],
@@ -272,7 +229,7 @@ RigExecRbfSlerpEuler(const GfVec3d &first, const GfVec3d &second, double amount)
     double size =
         std::sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2] + b[3] * b[3]);
     if (size == 0.0) {
-        size = 1.0; // a zero length falls back to 1
+        size = 1.0;
     }
     return RigExecRbfEulerFromQuaternion(
         MakeQuat(b[0] / size, b[1] / size, b[2] / size, b[3] / size));
@@ -282,7 +239,6 @@ bool
 RigExecRbfInvert(const std::vector<std::vector<double>> &matrix,
                  std::vector<std::vector<double>> *inverse)
 {
-    // Gauss-Jordan with partial pivoting.
     const size_t size = matrix.size();
     std::vector<std::vector<double>> work(size);
     for (size_t i = 0; i < size; ++i) {
@@ -294,8 +250,6 @@ RigExecRbfInvert(const std::vector<std::vector<double>> &matrix,
     }
 
     for (size_t column = 0; column < size; ++column) {
-        // The FIRST maximal row wins, so the comparison is strict: the
-        // pivoting order is part of what the parity fixture pins.
         size_t pivot = column;
         double best = std::abs(work[column][column]);
         for (size_t row = column + 1; row < size; ++row) {
@@ -338,32 +292,22 @@ RigExecRbfInvert(const std::vector<std::vector<double>> &matrix,
     return true;
 }
 
-// RigExecRbfSolver
-
 RigExecRbfSolver::RigExecRbfSolver(const RigExecRbfSolverDesc &desc)
     : _poses(desc.poses), _translations(desc.translations),
       _poseTypes(desc.poseTypes), _twistAxis(desc.twistAxis),
       _kernel(desc.kernel), _regularization(desc.regularization),
       _normalize(desc.normalize), _enableRotation(desc.enableRotation)
 {
-    // Asked for but not given is OFF, not a crash and not a channel that
-    // silently measures zero: an interpolator with no translations has
-    // nothing to say about translation, and saying "every pose is equally
-    // close" would peg its weights at 1/n.
     _enableTranslation = desc.enableTranslation && !_translations.empty();
 
-    // Each pose as (whole, swing, twist), split once rather than per call.
     _parts.resize(_poses.size());
     for (size_t i = 0; i < _poses.size(); ++i) {
-        const GfQuatd whole = RigExecRbfQuaternionFromEuler(_poses[i]);
-        GfQuatd swing, twist;
+        const RrQuatd whole = RigExecRbfQuaternionFromEuler(_poses[i]);
+        RrQuatd swing, twist;
         RigExecRbfSwingTwist(whole, _twistAxis, &swing, &twist);
         _parts[i] = {whole, swing, twist};
     }
 
-    // ORDER MATTERS HERE: _MeasureRadii
-    // falls back on _radius when a pose has no separable neighbour, so the
-    // shared radii have to be settled first.
     _radius = desc.radius > 0.0 ? desc.radius : _MeasureRadius();
     _translationRadius = desc.translationRadius > 0.0
                              ? desc.translationRadius
@@ -379,10 +323,6 @@ RigExecRbfSolver::RigExecRbfSolver(const RigExecRbfSolverDesc &desc)
 double
 RigExecRbfSolver::_Kernel(double ratio) const
 {
-    // With a radius of exactly ONE, because the ratio is already in units of
-    // the pose's own falloff. Dividing by 1.0 is exact in binary floating
-    // point, so what comes back is the same float the kernel produced when
-    // it was handed an angle and a radius.
     return RigExecRbfEvalKernel(_kernel, ratio, 1.0);
 }
 
@@ -404,18 +344,15 @@ RigExecRbfSolver::_TranslationWidth(size_t index) const
     return _translationRadius;
 }
 
-const GfVec3d *
+const RrVec3d *
 RigExecRbfSolver::_Translation(size_t index) const
 {
     return index < _translations.size() ? &_translations[index] : nullptr;
 }
 
 double
-RigExecRbfSolver::Distance(const GfQuatd &quaternion, size_t index) const
+RigExecRbfSolver::Distance(const RrQuatd &quaternion, size_t index) const
 {
-    // The metric belongs to the POSE, not to the interpolator: it measures
-    // a swing pose by the swing part and a twist pose by the twist part, so
-    // a driver carrying both is judged on the half each pose is about.
     const RigExecRbfPoseType kind = index < _poseTypes.size()
                                         ? _poseTypes[index]
                                         : RigExecRbfPoseType::Whole;
@@ -424,24 +361,22 @@ RigExecRbfSolver::Distance(const GfQuatd &quaternion, size_t index) const
         return RigExecRbfAngleBetween(quaternion, _parts[index][0]);
     }
     const size_t part = kind == RigExecRbfPoseType::Swing ? 1 : 2;
-    GfQuatd swing, twist;
+    RrQuatd swing, twist;
     RigExecRbfSwingTwist(quaternion, _twistAxis, &swing, &twist);
     return RigExecRbfAngleBetween(part == 1 ? swing : twist,
                                   _parts[index][part]);
 }
 
 double
-RigExecRbfSolver::TranslationDistance(const GfVec3d *translation,
+RigExecRbfSolver::TranslationDistance(const RrVec3d *translation,
                                       size_t index) const
 {
-    // Straight euclidean distance, with no per-axis weighting: a brow driver pushed up and one pushed sideways by
-    // the same amount are equally far from neutral.
     if (index >= _translations.size()) {
         return 0.0;
     }
-    const GfVec3d rest(0.0);
-    const GfVec3d &here = translation ? *translation : rest;
-    const GfVec3d &there = _translations[index];
+    const RrVec3d rest(0.0);
+    const RrVec3d &here = translation ? *translation : rest;
+    const RrVec3d &there = _translations[index];
     double total = 0.0;
     for (int i = 0; i < 3; ++i) {
         const double delta = here[i] - there[i];
@@ -451,11 +386,9 @@ RigExecRbfSolver::TranslationDistance(const GfVec3d *translation,
 }
 
 double
-RigExecRbfSolver::Ratio(const GfQuatd &quaternion, size_t index,
-                        const GfVec3d *translation) const
+RigExecRbfSolver::Ratio(const RrQuatd &quaternion, size_t index,
+                        const RrVec3d *translation) const
 {
-    // A channel that is turned off is NOT MEASURED AT ALL -- not
-    // measured and weighted zero, not measured.
     const double angle = _enableRotation ? Distance(quaternion, index) : 0.0;
     const double gap =
         _enableTranslation ? TranslationDistance(translation, index) : 0.0;
@@ -467,16 +400,12 @@ RigExecRbfSolver::Ratio(const GfQuatd &quaternion, size_t index,
 double
 RigExecRbfSolver::_MeasureRadius() const
 {
-    // The MEAN distance from each pose to its nearest neighbour, which is
-    // the width at which neighbours just meet: wider and every pose bleeds
-    // into the next, narrower and there are gaps between them where nothing
-    // is driving anything.
     if (_poses.size() < 2) {
         return kPi / 2.0;
     }
     std::vector<double> nearest;
     for (size_t index = 0; index < _poses.size(); ++index) {
-        const GfQuatd &here = _parts[index][0];
+        const RrQuatd &here = _parts[index][0];
         double best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _poses.size(); ++other) {
@@ -501,7 +430,6 @@ RigExecRbfSolver::_MeasureRadius() const
         total += value;
     }
     if (nearest.empty() || total <= 0.0) {
-        // Half a turn is a sensible guess for a joint.
         return kPi / 2.0;
     }
     return total / static_cast<double>(nearest.size());
@@ -510,17 +438,12 @@ RigExecRbfSolver::_MeasureRadius() const
 double
 RigExecRbfSolver::_MeasureTranslationRadius() const
 {
-    // Zero when there is nothing to measure. That is not a fallback value,
-    // it is the honest answer: a channel with no spread should not be handed
-    // an invented width. Deliberately NOT _MeasureRadius's pi/2 -- half a
-    // turn is a sensible guess for a joint; half a metre is not a sensible
-    // guess for a brow.
     if (_translations.size() < 2) {
         return 0.0;
     }
     std::vector<double> nearest;
     for (size_t index = 0; index < _translations.size(); ++index) {
-        const GfVec3d &here = _translations[index];
+        const RrVec3d &here = _translations[index];
         double best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _translations.size(); ++other) {
@@ -553,19 +476,9 @@ RigExecRbfSolver::_MeasureTranslationRadius() const
 std::vector<double>
 RigExecRbfSolver::_MeasureRadii(const std::vector<double> &falloffs) const
 {
-    // One falloff width per pose, from its OWN nearest neighbour. This is
-    // what a shared radius cannot do: a thigh with poses at 25, 90 and 120
-    // degrees has a mean spacing too wide for the close pair and too narrow
-    // for the far one, and the weights overshoot 0..1 in between, which
-    // reads as a pop.
     std::vector<double> out;
     out.reserve(_poses.size());
     for (size_t index = 0; index < _poses.size(); ++index) {
-        // NOTE THE DIRECTION: the OTHER pose is measured against THIS pose's
-        // metric -- Distance(other, index), not Distance(this, other). A
-        // twist pose's neighbours are near in twist even when they are far
-        // as whole rotations, and Spacing() below measures the other way
-        // round on purpose.
         double best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _poses.size(); ++other) {
@@ -597,12 +510,10 @@ std::vector<double>
 RigExecRbfSolver::_MeasureTranslationRadii(
     const std::vector<double> &falloffs) const
 {
-    // The same share drives both channels: one painted number per pose,
-    // not one per channel.
     std::vector<double> out;
     out.reserve(_translations.size());
     for (size_t index = 0; index < _translations.size(); ++index) {
-        const GfVec3d &here = _translations[index];
+        const RrVec3d &here = _translations[index];
         double best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _translations.size(); ++other) {
@@ -633,12 +544,10 @@ RigExecRbfSolver::_MeasureTranslationRadii(
 std::vector<double>
 RigExecRbfSolver::Spacing() const
 {
-    //. THIS pose measured against every OTHER pose's metric,
-    // which is the opposite direction from _MeasureRadii above.
     std::vector<double> out;
     out.reserve(_poses.size());
     for (size_t index = 0; index < _poses.size(); ++index) {
-        const GfQuatd &here = _parts[index][0];
+        const RrQuatd &here = _parts[index][0];
         double best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _poses.size(); ++other) {
@@ -665,7 +574,7 @@ RigExecRbfSolver::TranslationSpacing() const
     std::vector<double> out;
     out.reserve(_translations.size());
     for (size_t index = 0; index < _translations.size(); ++index) {
-        const GfVec3d *here = _Translation(index);
+        const RrVec3d *here = _Translation(index);
         double best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _translations.size(); ++other) {
@@ -689,16 +598,9 @@ RigExecRbfSolver::TranslationSpacing() const
 bool
 RigExecRbfSolver::Degenerate() const
 {
-    // Not "nearly singular" -- actually coincident, under the channels that
-    // are turned ON. That last part is the whole of it: an interpolator
-    // driven by TRANSLATION has identity rotations, so measuring it as a
-    // rotation makes every distance zero, the kernel matrix all ones and
-    // rank one, and no regularisation makes it meaningful. Regularising
-    // anyway "succeeds", returns weights around 1e11, and evaluates to a
-    // flat 1/n for every input.
     for (size_t index = 0; index < _poses.size(); ++index) {
-        const GfQuatd &here = _parts[index][0];
-        const GfVec3d *moved = _Translation(index);
+        const RrQuatd &here = _parts[index][0];
+        const RrVec3d *moved = _Translation(index);
         for (size_t other = 0; other < _poses.size(); ++other) {
             if (other == index) {
                 continue;
@@ -721,12 +623,10 @@ RigExecRbfSolver::Matrix() const
     const size_t size = _poses.size();
     std::vector<std::vector<double>> built(size);
     for (size_t row = 0; row < size; ++row) {
-        const GfQuatd &here = _parts[row][0];
-        const GfVec3d *moved = _Translation(row);
+        const RrQuatd &here = _parts[row][0];
+        const RrVec3d *moved = _Translation(row);
         built[row].resize(size);
         for (size_t column = 0; column < size; ++column) {
-            // The COLUMN's width: each pose carries its own falloff, so the
-            // matrix stops being symmetric. Gauss-Jordan does not mind.
             double value = _Kernel(Ratio(here, column, moved));
             if (row == column) {
                 value += _regularization;
@@ -740,19 +640,6 @@ RigExecRbfSolver::Matrix() const
 bool
 RigExecRbfSolver::Solve()
 {
-    // THE TRANSPOSE IS NOT COSMETIC.
-    // Evaluate() forms w[c] = sum_i W[c][i] * phi_i(x), where phi_i is the
-    // kernel carrying POSE i's width, and asks that it come out as 1 at pose
-    // c and 0 at the others. Since Matrix()[r][i] is phi_i(pose_r), that
-    // reads W @ M.T == I, so what has to be inverted is M TRANSPOSED.
-    // With one shared radius M is symmetric and the two are the same
-    // matrix. Per-pose widths make it asymmetric --
-    // phi_far(near) is not phi_near(far) -- and inverting the UNTRANSPOSED
-    // matrix then produces weights that are wrong AT THE POSES, which is the
-    // one place an interpolator is supposed to be exact. The error can be
-    // small enough to read as a soft corrective rather than as a bug.
-    // Fitted interpolators commonly carry per-pose widths, so this is the
-    // common case, not the exotic one.
     const std::vector<std::vector<double>> rows = Matrix();
     const size_t size = rows.size();
     std::vector<std::vector<double>> built(size,
@@ -771,9 +658,6 @@ RigExecRbfSolver::Solve()
     if (RigExecRbfInvert(built, &_weights)) {
         return true;
     }
-    // Poses on top of each other make a singular matrix. A nudge on the
-    // diagonal separates them; regularization does the same job, and
-    // this is the fallback when it is zero.
     _regularizedSingular = true;
     for (size_t index = 0; index < size; ++index) {
         built[index][index] += RigExecRbfSingular;
@@ -786,10 +670,10 @@ RigExecRbfSolver::Solve()
 }
 
 void
-RigExecRbfSolver::Kernels(const GfVec3d &euler, const GfVec3d *translation,
+RigExecRbfSolver::Kernels(const RrVec3d &euler, const RrVec3d *translation,
                           std::vector<double> *out) const
 {
-    const GfQuatd here = RigExecRbfQuaternionFromEuler(euler);
+    const RrQuatd here = RigExecRbfQuaternionFromEuler(euler);
     out->resize(_poses.size());
     for (size_t index = 0; index < _poses.size(); ++index) {
         (*out)[index] = _Kernel(Ratio(here, index, translation));
@@ -802,18 +686,11 @@ RigExecRbfSolver::Normalize(std::vector<double> *weights) const
     if (!_normalize) {
         return;
     }
-    // The SUM rather than the sum of magnitudes: a negative weight is a real
-    // instruction to lean away from a pose, and dividing by the absolute sum
-    // would quietly turn a strong lean into a weak one.
     double total = 0.0;
     for (double value : *weights) {
         total += value;
     }
     if (std::abs(total) < RigExecRbfNormalizeFloor) {
-        // Nothing to normalise against -- every pose is far away -- and
-        // scaling by an almost-zero divisor would turn rounding into a huge
-        // weight. Left alone, which is what falling away to nothing outside
-        // the poses should look like.
         return;
     }
     for (double &value : *weights) {
@@ -822,16 +699,12 @@ RigExecRbfSolver::Normalize(std::vector<double> *weights) const
 }
 
 void
-RigExecRbfSolver::Evaluate(const GfVec3d &euler, const GfVec3d *translation,
+RigExecRbfSolver::Evaluate(const RrVec3d &euler, const RrVec3d *translation,
                            std::vector<double> *out,
                            bool allowNegativeWeights) const
 {
     out->clear();
     if (_weights.empty()) {
-        // The Python solves lazily on first evaluate; a
-        // const method cannot, so an unsolved solver answers nothing rather
-        // than answering wrongly. Callers on the per-frame path have solved
-        // at build time by construction.
         return;
     }
     std::vector<double> found;
@@ -846,7 +719,6 @@ RigExecRbfSolver::Evaluate(const GfVec3d &euler, const GfVec3d *translation,
     }
     Normalize(out);
     if (!allowNegativeWeights) {
-        // AFTER normalisation, never before and never inside the solve.
         for (double &value : *out) {
             value = std::max(0.0, value);
         }
@@ -855,22 +727,18 @@ RigExecRbfSolver::Evaluate(const GfVec3d &euler, const GfVec3d *translation,
 
 void
 RigExecRbfSolver::Walk(size_t first, size_t second, double amount,
-                       GfVec3d *euler, GfVec3d *translation) const
+                       RrVec3d *euler, RrVec3d *translation) const
 {
-    // The rotation slerps and the translation lerps, which is the path a
-    // driver actually takes. Both are needed because an interpolator may be
-    // watching either, and sampling only the rotation between two
-    // translation poses walks a straight line through a single point.
     *euler = RigExecRbfSlerpEuler(_poses[first], _poses[second], amount);
     if (_translations.empty()) {
-        *translation = GfVec3d(0.0);
+        *translation = RrVec3d(0.0);
         return;
     }
-    const GfVec3d rest(0.0);
-    const GfVec3d *a = _Translation(first);
-    const GfVec3d *b = _Translation(second);
-    const GfVec3d &here = a ? *a : rest;
-    const GfVec3d &there = b ? *b : rest;
+    const RrVec3d rest(0.0);
+    const RrVec3d *a = _Translation(first);
+    const RrVec3d *b = _Translation(second);
+    const RrVec3d &here = a ? *a : rest;
+    const RrVec3d &there = b ? *b : rest;
     for (int i = 0; i < 3; ++i) {
         (*translation)[i] = here[i] + (there[i] - here[i]) * amount;
     }
@@ -879,11 +747,6 @@ RigExecRbfSolver::Walk(size_t first, size_t second, double amount,
 double
 RigExecRbfSolver::Coverage(int steps) const
 {
-    // Zero is a DEAD ZONE, and it is the worst thing an interpolator can do:
-    // every shape switches off there and snaps back on as the driver leaves.
-    // It is what popping usually is, and it is invisible to any check made
-    // AT the poses, where the answer is always right. It happens with the
-    // linear kernel, whose support is compact.
     const size_t size = _poses.size();
     if (size < 2) {
         return 1.0;
@@ -891,7 +754,7 @@ RigExecRbfSolver::Coverage(int steps) const
     bool found = false;
     double worst = 0.0;
     std::vector<double> kernels;
-    GfVec3d euler, translation;
+    RrVec3d euler, translation;
     const bool hasTranslations = !_translations.empty();
     for (size_t first = 0; first < size; ++first) {
         for (size_t second = 0; second < size; ++second) {
@@ -927,7 +790,7 @@ RigExecRbfSolver::Overshoot(int steps) const
     }
     double worst = 0.0;
     std::vector<double> values;
-    GfVec3d euler, translation;
+    RrVec3d euler, translation;
     const bool hasTranslations = !_translations.empty();
     for (size_t first = 0; first < size; ++first) {
         for (size_t second = 0; second < size; ++second) {
@@ -971,9 +834,6 @@ RigExecRbfSolver::SetSolvedTable(
 void
 RigExecRbfSolver::ScaleWidths(double factor)
 {
-    // Both channels, or a painted falloff would widen the brow's ROTATION
-    // width -- which it does not use -- and leave the translation width it
-    // does use alone.
     for (double &value : _radii) {
         value *= factor;
     }
@@ -984,8 +844,6 @@ RigExecRbfSolver::ScaleWidths(double factor)
     _translationRadius *= factor;
     _weights.clear();
 }
-
-// The width fitter
 
 RigExecRbfSolver
 RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
@@ -1027,9 +885,6 @@ RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
     };
 
     if (widest <= 0.0 && widestGap <= 0.0) {
-        // Nothing to fit against: no spread on either measured channel.
-        // Solve() is called so every path out of this function hands back
-        // something evaluable.
         fill(report, measure, false, 0.0, 1.0, 0.0);
         measure.Solve();
         return measure;
@@ -1045,10 +900,6 @@ RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
             const double scale = step * 0.1;
             RigExecRbfSolverDesc attempt = common;
             if (perPose) {
-                // Each pose measured against its OWN neighbour, which is
-                // what a chain of unevenly spaced poses needs. The falloff
-                // handed in is 0.3 * scale, so share / 0.3 is exactly the
-                // swept scale.
                 attempt.radius = 0.0;
                 attempt.translationRadius = 0.0;
                 attempt.falloffs.assign(desc.poses.size(),
@@ -1069,8 +920,6 @@ RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
             const double over = built.Overshoot();
 
             if (covered >= floor) {
-                // Least overshoot wins; a wider width (higher coverage)
-                // breaks the tie: the comparison is (over, -covered).
                 const bool better = !haveBest || over < bestReport.overshoot ||
                                     (over == bestReport.overshoot &&
                                      -covered < -bestReport.coverage);

@@ -8,7 +8,7 @@
 #include "rigExec/internal/rigEvaluatorConstraints.h"
 #include "rigExec/api/moverRegistry.h"
 #include "rigExecMath/envelope.h"
-#include "rigExecMath/weightFields.h"
+#include "rigExec/api/gfWeightFields.h"
 #include "rigExecScene/weightProgram.h"
 
 #include "pxr/base/tf/staticTokens.h"

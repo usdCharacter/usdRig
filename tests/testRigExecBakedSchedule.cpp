@@ -40,10 +40,10 @@
 #include "rigExec/internal/frameCacheSparsity.h"
 #include "rigExec/internal/parallel.h"
 #include "rigExec/internal/moverGraph.h"
-#include "rigExecMath/dualQuat.h"
+#include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/pointRanges.h"
 #include "rigExecMath/simdKernels.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/valueAddress.h"
 
