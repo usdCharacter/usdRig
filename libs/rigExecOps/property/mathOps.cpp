@@ -496,9 +496,9 @@ const rigExec::RigExecPropertyInfo kVec3fOperation =
 const rigExec::RigExecPropertyInfo kMatrixOperation = TokenProperty(
     names::rigExecOperation, &kMultiplyOp, kMatrixOperations, nullptr);
 
-const rigExec::RigExecPropertyInfo kComponentProperty = TokenProperty(
-    names::rigExecPathComponent, &kComponentX, kPathComponents,
-    R"(What the path operation returns. x, y and z are the sampled
+const rigExec::RigExecPropertyInfo kComponentProperty =
+    TokenProperty(names::rigExecPathComponent, &kComponentX, kPathComponents,
+                  R"(What the path operation returns. x, y and z are the sampled
 point plus rigExec:pathOffset carried by the heading. heading is the
 planar tangent's yaw about +Y in degrees (the rotation taking local
 +Z to the tangent) plus rigExec:pathHeadingOffset, wrapped to
@@ -512,12 +512,12 @@ XZ plane -- ground distance, with the points' y carried as a height,
 so a walk's stride does not change over terrain.)");
 
 const rigExec::RigExecPropertyInfo kOffsetProperty = [] {
-    rigExec::RigExecPropertyInfo info = Property(
-        names::rigExecPathOffset, &kZero,
-        R"(A local (x, z) offset from the sampled point, rotated by the
+    rigExec::RigExecPropertyInfo info =
+        Property(names::rigExecPathOffset, &kZero,
+                 R"(A local (x, z) offset from the sampled point, rotated by the
 heading, for x and z: where a frame that travels along the path
 carries a point (a foot's landing spot, say).)",
-        true);
+                 true);
     info.authoredType = "float2";
     return info;
 }();

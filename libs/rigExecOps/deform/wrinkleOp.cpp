@@ -332,9 +332,10 @@ pose, finite and in [0,1].)");
 const rigExec::RigExecPropertyInfo kBendStiffnessProperty = authoring::Property(
     names::inputsBendStiffness, &kDefaultBendStiffness,
     R"(Bend-link and surface-strut correction strength, finite and in [0,1].)");
-const rigExec::RigExecPropertyInfo kMaxDisplacementProperty = authoring::Property(
-    names::inputsMaxDisplacement, &kDefaultMaxDisplacement,
-    R"(Finite nonnegative attachment radius around each incoming point in mesh
+const rigExec::RigExecPropertyInfo kMaxDisplacementProperty =
+    authoring::Property(
+        names::inputsMaxDisplacement, &kDefaultMaxDisplacement,
+        R"(Finite nonnegative attachment radius around each incoming point in mesh
 local units. The final displacement remains inside this radius,
 including after wrinkleScale and displacement smoothing.)");
 const rigExec::RigExecPropertyInfo kPinBordersProperty = authoring::Property(
