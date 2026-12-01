@@ -2459,8 +2459,8 @@ RigExecBakedOpBatchGroups(const RigExecBakedProgramImpl &B, size_t limit)
     const eval::OpStepLayout &layout = op->layout;
     std::unordered_map<const RigExecOpDesc *, uint32_t> opNumber;
     std::vector<std::tuple<int, uint32_t, uint32_t>> keyed;
-    for (uint32_t c = 0; c < B.opGraph.ops.size(); ++c) {
-        const RigExecBakedStep &step = B.steps[B.opGraph.ops[c].originalIndex];
+    for (uint32_t c = 0; c < B.opGraph->ops.size(); ++c) {
+        const RigExecBakedStep &step = B.steps[B.opGraph->ops[c].originalIndex];
         if (step.kind != K::OpNode || step.isHead || step.object < 0 ||
             !eval::OpNodeBatchable(layout, size_t(step.object)) ||
             RigExecBakedDerivedOf(B, step) >= 0 ||
@@ -2506,11 +2506,11 @@ RigExecBakedAdoptOpBatches(RigExecBakedProgramImpl *program, std::string *error)
     const size_t nodes = source.layout.nodes.size();
     std::vector<uint32_t> levels(nodes, kRigExecInvalidIndex);
     uint32_t level = 0;
-    for (const RigExecOpCluster &cluster : B.opGraph.clusters) {
+    for (const RigExecOpCluster &cluster : B.opGraph->clusters) {
         if (!cluster.batch)
             continue;
         for (const uint32_t c : cluster.members)
-            levels[size_t(B.steps[B.opGraph.ops[c].originalIndex].object)] =
+            levels[size_t(B.steps[B.opGraph->ops[c].originalIndex].object)] =
                 level;
         ++level;
     }
@@ -2529,11 +2529,11 @@ RigExecBakedAdoptOpBatches(RigExecBakedProgramImpl *program, std::string *error)
     if (!op->layout.program)
         return Fail(error, why);
     eval::IndexOpBatches(&op->layout);
-    for (const RigExecOpCluster &cluster : B.opGraph.clusters) {
+    for (const RigExecOpCluster &cluster : B.opGraph->clusters) {
         if (!cluster.batch)
             continue;
         const uint32_t first = uint32_t(
-            B.steps[B.opGraph.ops[cluster.members.front()].originalIndex]
+            B.steps[B.opGraph->ops[cluster.members.front()].originalIndex]
                 .object);
         const uint32_t batch = op->layout.batchOf[first];
         if (op->layout.batchSizes[batch] != cluster.members.size())

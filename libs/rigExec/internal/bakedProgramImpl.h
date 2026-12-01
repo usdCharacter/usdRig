@@ -1888,7 +1888,7 @@ struct RigExecBakedProgramImpl {
         bool ok = false;
         std::string error;
     };
-    RigExecCompiledGraph opGraph;
+    RigExecSharedConst<RigExecCompiledGraph> opGraph;
     RigExecOpWorkspace opWorkspace;
     RigExecOpExecution opExecution;
     RigExecOpAdapterState opAdapter;

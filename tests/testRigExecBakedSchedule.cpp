@@ -641,9 +641,9 @@ TestTheClusteringIsSound(const BuiltProgram &built, const char *name)
     const auto &B =
         rigExec::RigExecBakedProgramAccess::StepGraph(*built.program);
     std::string error;
-    CHECK(RigExecValidateOpClusters(B.opGraph, &error));
+    CHECK(RigExecValidateOpClusters(*B.opGraph, &error));
     size_t batches = 0, batched = 0;
-    for (const RigExecOpCluster &cluster : B.opGraph.clusters) {
+    for (const RigExecOpCluster &cluster : B.opGraph->clusters) {
         if (!cluster.batch)
             continue;
         ++batches;
@@ -653,12 +653,12 @@ TestTheClusteringIsSound(const BuiltProgram &built, const char *name)
             break;
         const auto &layout = B.opProgram->layout;
         const RigExecBakedStep &first =
-            B.steps[B.opGraph.ops[cluster.members.front()].originalIndex];
+            B.steps[B.opGraph->ops[cluster.members.front()].originalIndex];
         const uint32_t batch = layout.batchOf[size_t(first.object)];
         CHECK(layout.batchSizes[batch] == cluster.members.size());
         for (const uint32_t c : cluster.members) {
             const RigExecBakedStep &step =
-                B.steps[B.opGraph.ops[c].originalIndex];
+                B.steps[B.opGraph->ops[c].originalIndex];
             CHECK(step.kind == RigExecBakedStepKind::OpNode);
             CHECK(layout.batchOf[size_t(step.object)] == batch);
             CHECK(step.level == first.level);
@@ -669,10 +669,10 @@ TestTheClusteringIsSound(const BuiltProgram &built, const char *name)
     std::printf("  %s: %zu batch cluster(s) of %zu op step(s)\n", name, batches,
                 batched);
     std::vector<double> costs;
-    for (const auto &op : B.opGraph.ops)
+    for (const auto &op : B.opGraph->ops)
         costs.push_back(B.steps[op.originalIndex].cost);
     for (double grain : {0.0, B.clustering.grainUs, 200.0}) {
-        auto graph = B.opGraph;
+        RigExecCompiledGraph graph = *B.opGraph;
         CHECK(RigExecTranslateOpClusters(&graph, costs, grain, &error));
         CHECK(RigExecValidateOpClusters(graph, &error));
         CHECK(graph.opClusters.size() == graph.ops.size());
@@ -1914,16 +1914,16 @@ StepConeBound(const RigExecBakedProgramImpl &B, const std::vector<int> &dirty)
     closed.Resize(steps);
     // Traverse the execution artifact; result bits retain physical step IDs.
     std::vector<uint32_t> pending;
-    std::vector<char> seen(B.opGraph.ops.size(), 0);
-    for (uint32_t c = 0; c < B.opGraph.ops.size(); ++c) {
-        const uint32_t physical = B.opGraph.ops[c].originalIndex;
+    std::vector<char> seen(B.opGraph->ops.size(), 0);
+    for (uint32_t c = 0; c < B.opGraph->ops.size(); ++c) {
+        const uint32_t physical = B.opGraph->ops[c].originalIndex;
         if (physical < steps && seeds.Test(int(physical))) {
             seen[c] = 1;
             pending.push_back(c);
         }
     }
     for (size_t at = 0; at < pending.size(); ++at) {
-        const auto &op = B.opGraph.ops[pending[at]];
+        const auto &op = B.opGraph->ops[pending[at]];
         closed.Set(int(op.originalIndex));
         for (uint32_t next : op.successors)
             if (!seen[next]) {
@@ -2225,15 +2225,16 @@ ScheduleByHand(RigExecBakedProgramImpl *B, std::string *compileError = nullptr)
         return false;
     }
     std::vector<double> costs(B->steps.size(), 1.0);
-    CHECK(RigExecTranslateOpClusters(&B->opGraph, costs, 0.0, &error));
-    CHECK(RigExecValidateOpClusters(B->opGraph, &error));
+    CHECK(
+        RigExecTranslateOpClusters(&B->opGraph.Mutable(), costs, 0.0, &error));
+    CHECK(RigExecValidateOpClusters(*B->opGraph, &error));
     auto &view = B->clustering;
     view = {};
-    view.clusterOf.assign(B->opGraph.opClusters.begin(),
-                          B->opGraph.opClusters.end());
-    view.clusters.resize(B->opGraph.clusters.size());
+    view.clusterOf.assign(B->opGraph->opClusters.begin(),
+                          B->opGraph->opClusters.end());
+    view.clusters.resize(B->opGraph->clusters.size());
     for (size_t c = 0; c < view.clusters.size(); ++c) {
-        const auto &compiled = B->opGraph.clusters[c];
+        const auto &compiled = B->opGraph->clusters[c];
         auto &cluster = view.clusters[c];
         cluster.members.assign(compiled.members.begin(),
                                compiled.members.end());
@@ -2246,8 +2247,8 @@ ScheduleByHand(RigExecBakedProgramImpl *B, std::string *compileError = nullptr)
         }
         view.topologicalOrder.push_back(int(c));
     }
-    B->closed.Resize(B->opGraph.clusters.size());
-    B->closedSteps.Resize(B->opGraph.ops.size());
+    B->closed.Resize(B->opGraph->clusters.size());
+    B->closedSteps.Resize(B->opGraph->ops.size());
     return true;
 }
 
@@ -2650,9 +2651,9 @@ TestVerifierRestoresInputsAndChecksSelectedWork()
         step.label = "verifier fixture";
     }
     B.revisionIndex.emplace_back(0, 0);
-    B.opGraph.ops.resize(2);
-    B.opGraph.ops[0].originalIndex = 0;
-    B.opGraph.ops[1].originalIndex = 1;
+    B.opGraph.Mutable().ops.resize(2);
+    B.opGraph.Mutable().ops[0].originalIndex = 0;
+    B.opGraph.Mutable().ops[1].originalIndex = 1;
     B.opExecution.ran = {0, 0};
     auto &revision = B.chains[0].revisions[0];
     revision.executed = false;
@@ -2785,7 +2786,7 @@ TestTheValidatorRejectsAMalformedGraph()
         B.steps.push_back(HandStep({RigExecBakedOne(D::WeightPacket, 0)},
                                    {RigExecBakedOne(D::WeightPacket, 0)}));
         CHECK(ScheduleByHand(&B));
-        CHECK(B.opGraph.cycles.size() == 1 && B.excludedSteps.size() == 1);
+        CHECK(B.opGraph->cycles.size() == 1 && B.excludedSteps.size() == 1);
         CHECK(B.steps.empty());
         for (int visit = 0; visit < 2; ++visit) {
             B.weightPackets[0].valid = true;
@@ -2869,7 +2870,7 @@ TestTheValidatorRejectsAMalformedGraph()
     {
         RigExecBakedProgramImpl B;
         chain(&B);
-        auto graph = B.opGraph;
+        RigExecCompiledGraph graph = *B.opGraph;
         CHECK(graph.clusters.size() == 3);
         std::reverse(graph.clusters.begin(), graph.clusters.end());
         std::string error;
@@ -2880,7 +2881,7 @@ TestTheValidatorRejectsAMalformedGraph()
     {
         RigExecBakedProgramImpl B;
         chain(&B);
-        auto graph = B.opGraph;
+        RigExecCompiledGraph graph = *B.opGraph;
         graph.clusters.pop_back();
         std::string error;
         CHECK(!RigExecValidateOpClusters(graph, &error));
@@ -2890,7 +2891,7 @@ TestTheValidatorRejectsAMalformedGraph()
     {
         RigExecBakedProgramImpl B;
         chain(&B);
-        auto graph = B.opGraph;
+        RigExecCompiledGraph graph = *B.opGraph;
         graph.clusters[2].predecessors.clear();
         graph.clusters[1].successors.clear();
         std::string error;
@@ -2901,7 +2902,7 @@ TestTheValidatorRejectsAMalformedGraph()
     {
         RigExecBakedProgramImpl B;
         chain(&B);
-        auto graph = B.opGraph;
+        RigExecCompiledGraph graph = *B.opGraph;
         std::swap(graph.clusters[0].members, graph.clusters[1].members);
         std::string error;
         CHECK(!RigExecValidateOpClusters(graph, &error));
@@ -3496,7 +3497,7 @@ TestASwitchCycleIsDetectedNotEmitted()
     {
         RigExecBakedProgramImpl B;
         program(&B, false);
-        CHECK(B.opGraph.cycles.empty());
+        CHECK(B.opGraph->cycles.empty());
         CHECK(B.steps.size() == 2);
         CHECK(B.steps[0].writes.front() == RigExecBakedOne(D::PosedM, 1));
         CHECK(B.steps[1].preds == std::vector<int>{0});
@@ -3504,7 +3505,7 @@ TestASwitchCycleIsDetectedNotEmitted()
     {
         RigExecBakedProgramImpl B;
         program(&B, true);
-        CHECK(B.opGraph.cycles.size() == 1);
+        CHECK(B.opGraph->cycles.size() == 1);
         CHECK(B.excludedSteps.size() == 2 && B.steps.empty());
         CHECK(B.opAdapter.excludedValues.size() == 2);
         for (int visit = 0; visit < 2; ++visit) {
@@ -3899,8 +3900,8 @@ SameBits(const A &a, const B &b)
 bool
 RanLast(const RigExecBakedProgramImpl &B, RigExecBakedStepKind kind, int object)
 {
-    for (size_t c = 0; c < B.opGraph.ops.size(); ++c) {
-        const RigExecBakedStep &step = B.steps[B.opGraph.ops[c].originalIndex];
+    for (size_t c = 0; c < B.opGraph->ops.size(); ++c) {
+        const RigExecBakedStep &step = B.steps[B.opGraph->ops[c].originalIndex];
         if (step.kind == kind && step.object == object) {
             return c < B.opExecution.ran.size() && B.opExecution.ran[c];
         }
@@ -4000,8 +4001,8 @@ TestUnmovedPointsKeepTheirVersion()
     // The transform moved, so M0's MoverTransform node ran, and its points
     // did not.
     bool folded = false;
-    for (size_t c = 0; c < B.opGraph.ops.size(); ++c) {
-        const RigExecBakedStep &step = B.steps[B.opGraph.ops[c].originalIndex];
+    for (size_t c = 0; c < B.opGraph->ops.size(); ++c) {
+        const RigExecBakedStep &step = B.steps[B.opGraph->ops[c].originalIndex];
         if (step.kind == RigExecBakedStepKind::OpNode &&
             RigExecBakedRevisionOfOpStep(B, step) == m0) {
             folded = c < B.opExecution.ran.size() && B.opExecution.ran[c];
@@ -4200,9 +4201,9 @@ RanLastPart(const RigExecBakedProgramImpl &B, RigExecBakedStepKind kind,
     const int slot = kind == RigExecBakedStepKind::OpChainRange
                          ? RigExecBakedGroupSlot(B, object, size_t(part))
                          : -1;
-    for (size_t c = 0; c < B.opGraph.ops.size(); ++c) {
+    for (size_t c = 0; c < B.opGraph->ops.size(); ++c) {
         const RigExecBakedStep &original =
-            B.steps[B.opGraph.ops[c].originalIndex];
+            B.steps[B.opGraph->ops[c].originalIndex];
         if (original.kind != kind)
             continue;
         int group = -1;
@@ -5609,13 +5610,13 @@ TestGroupStepsRunOnlyMovedGroups()
             CHECK(chain.resultVersion == resultVersionBefore);
             // Nothing that reads the chain's points reran.
             for (size_t c = 0;
-                 c < B.opGraph.ops.size() && c < B.opExecution.ran.size();
+                 c < B.opGraph->ops.size() && c < B.opExecution.ran.size();
                  ++c) {
                 if (!B.opExecution.ran[c]) {
                     continue;
                 }
                 for (const RigExecBakedSlotRange &read :
-                     B.steps[B.opGraph.ops[c].originalIndex].reads) {
+                     B.steps[B.opGraph->ops[c].originalIndex].reads) {
                     if (read.domain == RigExecBakedSlotDomain::ChainPoints) {
                         ++failures;
                         std::printf("FAIL %s: a reader of the chain's "
@@ -7782,7 +7783,7 @@ TestPruningKeepsEveryValue(const std::string &examplesDir)
     CHECK(P.steps.size() + P.providerStepsPruned == U.steps.size());
     CHECK(P.GetProviderProgram().routedInputs.size() ==
           U.GetProviderProgram().routedInputs.size());
-    CHECK(P.opGraph.cycles == U.opGraph.cycles);
+    CHECK(P.opGraph->cycles == U.opGraph->cycles);
     // Every written SpaceValue of a kept step has a reader or is a root.
     std::vector<char> read(P.GetProviderProgram().valueKeys.size(), 0);
     const auto mark = [&read](int64_t id) {

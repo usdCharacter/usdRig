@@ -31,6 +31,12 @@
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usd/timeCode.h"
 
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#include <psapi.h>
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -45,6 +51,24 @@ using namespace rigExec;
 PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace {
+
+void
+PrintMemory(const char *when, const RigExecFrameCacheStats &cache)
+{
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS counters{};
+    counters.cb = sizeof(counters);
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), &counters,
+                                sizeof(counters)))
+        std::printf("  memory %s: cache bytes=%zu working set=%zu MiB "
+                    "peak=%zu MiB private=%zu MiB\n",
+                    when, cache.bytes, size_t(counters.WorkingSetSize >> 20),
+                    size_t(counters.PeakWorkingSetSize >> 20),
+                    size_t(counters.PagefileUsage >> 20));
+#else
+    std::printf("  memory %s: cache bytes=%zu\n", when, cache.bytes);
+#endif
+}
 
 const char *
 GetEnv(const char *name)
@@ -257,6 +281,7 @@ main(int argc, char **argv)
     registry->WaitUntilBackgroundIdle();
     const RigExecBackgroundSchedulerStats schedDrained =
         registry->GetBackgroundStats();
+    PrintMemory("drained", registry->GetFrameCacheStats(rig));
     std::printf("pass 2: unpaced replay, SetTime only (drained: "
                 "completed=%zu droppedStale=%zu shed=%zu declined=%zu)\n",
                 schedDrained.completed, schedDrained.droppedStale,
@@ -277,6 +302,7 @@ main(int argc, char **argv)
                 MaxOf(replays));
     std::printf("  pulls: %zu over the replay\n",
                 evalsAfterReplay - evalsAfterPlay);
+    PrintMemory("after replay", cacheAfterReplay);
     std::printf("  cache: hits=%zu (+%zu) misses=%zu (+%zu) entries=%zu\n",
                 cacheAfterReplay.hits,
                 cacheAfterReplay.hits - cacheAfterPlay.hits,

@@ -4485,11 +4485,11 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
         const RigExecBakedSourceLeafIndex &index = *held;
         std::vector<uint32_t> tracked, untracked;
         for (const uint32_t c : B->opAdapter.sourceVisits) {
-            if (c >= B->opGraph.ops.size() || c >= index.untracked.size()) {
+            if (c >= B->opGraph->ops.size() || c >= index.untracked.size()) {
                 continue;
             }
             const RigExecBakedStep &s =
-                B->steps[B->opGraph.ops[c].originalIndex];
+                B->steps[B->opGraph->ops[c].originalIndex];
             if (RigExecBakedIdentityOf(*B, s).kind !=
                 RigExecBakedOpOriginKind::Constraint) {
                 continue;
@@ -4530,7 +4530,7 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
         if (D && D->sourceWatch.index == held) {
             CHECK(D->sourceKeysBuilt < KeyedSourceOps(*D));
             CHECK(D->sourceKeysBuilt <= D->sourceWatch.dirtyList.size());
-            std::vector<char> readsMoved(D->opGraph.ops.size(), 0);
+            std::vector<char> readsMoved(D->opGraph->ops.size(), 0);
             for (size_t w = 0; w < index.entries.size(); ++w) {
                 if (!WatchEntryReplaced(index, w, before, D->sourceWatch)) {
                     continue;
@@ -4590,8 +4590,9 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
     CHECK(placed.valid);
     const uint32_t none = ~uint32_t(0);
     const auto opOf = [&](const RigExecBakedProgramImpl &P) {
-        for (uint32_t c = 0; c < P.opGraph.ops.size(); ++c) {
-            const RigExecBakedStep &s = P.steps[P.opGraph.ops[c].originalIndex];
+        for (uint32_t c = 0; c < P.opGraph->ops.size(); ++c) {
+            const RigExecBakedStep &s =
+                P.steps[P.opGraph->ops[c].originalIndex];
             const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(P, s);
             if (id.kind != RigExecBakedOpOriginKind::Constraint ||
                 id.part >= 0 || id.object < 0 ||
@@ -4613,13 +4614,13 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
         return;
     }
     const uint32_t op = opOf(*B);
-    CHECK(op < B->opGraph.ops.size());
-    if (op >= B->opGraph.ops.size() ||
+    CHECK(op < B->opGraph->ops.size());
+    if (op >= B->opGraph->ops.size() ||
         op >= B->sourceWatch.index->untracked.size()) {
         return;
     }
     CHECK(!RigExecBakedConstraintSourceTracked(
-        *B, B->steps[B->opGraph.ops[op].originalIndex]));
+        *B, B->steps[B->opGraph->ops[op].originalIndex]));
     CHECK(B->sourceWatch.index->untracked[op]);
     CHECK(evaluator->Evaluate(UsdTimeCode(1)).valid);
     const RigExecBakedProgramImpl *H = Program(*evaluator);

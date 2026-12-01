@@ -10,7 +10,8 @@
 // human-readable numbers; asserts nothing, so it is built but NOT
 // registered with ctest (like benchFrameCache).
 //   benchFrameCacheWarm [examplesDir] [mode] [seconds] [stage] [frames]
-//   mode: all (default), scrub, edit, latency, memory, stress, trace.
+//   mode: all (default), scrub, edit, latency, memory, stress, trace, lanes
+//   (the retained memory of a snapshot and two frozen lanes on stage).
 //   seconds: the stress duration (default 5).
 //   stage: the scrub rig under examplesDir (default
 //   "biped/Biped_anim.usda"); "biped/Biped_stack_anim.usda" is the heavy
@@ -44,6 +45,12 @@
 #include "rigExec/api/profiler.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/api/gfMath.h"
+
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#include <psapi.h>
+#endif
 
 #include "pxr/base/gf/vec3f.h"
 #include "pxr/base/plug/registry.h"
@@ -915,6 +922,68 @@ BenchLatency(BenchRig *rig, const std::vector<double> &frames)
 // Memory under the cap: measured per-frame bytes, eviction behavior, and the
 // Stream 0 capacity arithmetic the defaults stand on.
 
+size_t
+PrivateBytes()
+{
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS counters{};
+    counters.cb = sizeof(counters);
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), &counters,
+                                sizeof(counters)))
+        return size_t(counters.PagefileUsage);
+#endif
+    return 0;
+}
+
+bool
+BenchLanes(BenchRig *rig, const char *name, const std::vector<double> &frames,
+           size_t laneCount)
+{
+    std::printf("[%s] retained memory of %zu frozen lanes:\n", name, laneCount);
+    const auto mib = [](size_t bytes) { return double(bytes) / 1048576.0; };
+    const size_t live = PrivateBytes();
+    std::shared_ptr<const RigExecFrozenProgram> frozen;
+    std::string error;
+    if (!RigExecFreezeProgram(*rig->evaluator, &frozen, &error) || !frozen) {
+        std::printf("  freeze declined: %s\n", error.c_str());
+        return false;
+    }
+    const size_t snapshot = PrivateBytes();
+    std::vector<std::unique_ptr<RigExecFrozenWorkspace>> lanes;
+    for (size_t i = 0; i < laneCount; ++i)
+        lanes.push_back(RigExecCreateFrozenWorkspace(frozen));
+    const size_t created = PrivateBytes();
+    size_t ran = 0;
+    for (size_t i = 0; i < frames.size(); ++i) {
+        RigExecFrameInputs inputs;
+        if (!RigExecSampleFrameInputs(*rig->evaluator, UsdTimeCode(frames[i]),
+                                      {}, &inputs, &error))
+            continue;
+        RigExecFrozenEvalContext context;
+        context.compiledRigSignature =
+            rig->evaluator->GetCompiledRigSignature();
+        context.slotCount =
+            rig->evaluator->GetBakedProgram()->GetProviderCount();
+        context.varyingInputCount = inputs.values.size();
+        context.frozen = frozen.get();
+        context.workspace = lanes[i % laneCount].get();
+        ran += RigExecEvaluateFrozen(context, inputs,
+                                     RigExecMakeProductionStepRunner())
+                       .valid
+                   ? 1
+                   : 0;
+    }
+    const size_t warmed = PrivateBytes();
+    std::printf("  private bytes: live %.1f MiB, snapshot +%.1f MiB, "
+                "%zu lanes created +%.1f MiB, after %zu of %zu frames "
+                "+%.1f MiB (per lane %.1f MiB)\n",
+                mib(live), mib(snapshot - live), laneCount,
+                mib(created - snapshot), ran, frames.size(),
+                mib(warmed - created),
+                mib(warmed - snapshot) / double(laneCount));
+    return ran == frames.size();
+}
+
 bool
 BenchMemory(BenchRig *rig, const std::vector<double> &frames)
 {
@@ -1263,12 +1332,26 @@ main(int argc, char **argv)
     const bool wantMemory = mode == "all" || mode == "memory";
     const bool wantStress = mode == "all" || mode == "stress";
     const bool wantTrace = mode == "all" || mode == "trace";
+    const bool wantLanes = mode == "lanes";
     if (!wantScrub && !wantEdit && !wantLatency && !wantMemory && !wantStress &&
-        !wantTrace) {
+        !wantTrace && !wantLanes) {
         std::printf("unknown mode '%s' (want all|scrub|edit|latency|memory|"
                     "stress|trace)\n",
                     mode.c_str());
         return 2;
+    }
+
+    if (wantLanes) {
+        UsdStageRefPtr stage = UsdStage::Open(examplesDir + "/" + stageFile);
+        std::vector<double> laneFrames;
+        for (const std::string &piece : TfStringSplit(framesArg, ","))
+            if (!piece.empty())
+                laneFrames.push_back(TfStringToDouble(piece));
+        BenchRig lanesRig;
+        if (!stage || laneFrames.empty() ||
+            !PrepareRig(stageFile.c_str(), stage, &lanesRig))
+            return 2;
+        return BenchLanes(&lanesRig, stageFile.c_str(), laneFrames, 2) ? 0 : 1;
     }
 
     std::vector<double> tinyFrames;
