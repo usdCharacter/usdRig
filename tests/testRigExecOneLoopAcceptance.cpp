@@ -1293,7 +1293,7 @@ TestInlineMatchesDispatched(const std::string &fixturesDir)
     CHECK(SerialExecutor() ||
           inlined.clustering.inlineUs == kRigExecBakedInlineRunUs);
     CHECK(spread.clustering.inlineUs == 0);
-    CHECK(inlined.clustering.opCosts.size() == inlined.opGraph.ops.size());
+    CHECK(inlined.clustering.opCosts.size() == inlined.opGraph->ops.size());
     double candidateCost = 0;
     for (const uint32_t c : inlined.opExecution.touched)
         if (c < inlined.clustering.opCosts.size())
