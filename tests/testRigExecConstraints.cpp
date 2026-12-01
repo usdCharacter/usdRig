@@ -1,4 +1,5 @@
 #include "rigExecSchema/schemaTokens.h"
+#include "rigExecTestTol.h"
 // FBX-equivalent constraint schema and evaluator conformance.
 #include "rigExecPoseCompare.h"
 #include "rigExecFrozenParity.h"
@@ -1429,11 +1430,11 @@ TestMeshAndXformTargetsAgree()
     }
     // Guard against a vacuous pass: if the constraint drove nothing, both
     // results would be the identity and would trivially agree.
-    CHECK(!GfIsClose(meshResult, GfMatrix4d(1.0), 1e-9));
+    CHECK(!GfIsClose(meshResult, GfMatrix4d(1.0), RigExecTestTol::Solve));
     CHECK(Near(meshResult.TransformDir(GfVec3d(1, 0, 0)),
                GfVec3d(std::cos(GfDegreesToRadians(37.5)), 0,
                        -std::sin(GfDegreesToRadians(37.5)))));
-    CHECK(GfIsClose(meshResult, xformResult, 1e-12));
+    CHECK(GfIsClose(meshResult, xformResult, RigExecTestTol::Reconstruct));
 }
 
 // A source under the asset that resets its xform stack is detached from the
@@ -4065,13 +4066,17 @@ TestSplineIkRest()
         for (size_t i = 0; i < 7; ++i) {
             const RigExecPointFrame &f = frames.frames[i];
             CHECK(f.IsValid() && !f.IsDegenerate());
-            CHECK(Near(f.Origin(), s.origins[i], 1e-9));
-            CHECK(Near(SplineIkUnitX(f), GfVec3d(1, 0, 0), 1e-9));
-            CHECK(Near(SplineIkUnitY(f), GfVec3d(0, 1, 0), 1e-9));
+            CHECK(Near(f.Origin(), s.origins[i], RigExecTestTol::Solve));
+            CHECK(Near(SplineIkUnitX(f), GfVec3d(1, 0, 0),
+                       RigExecTestTol::Solve));
+            CHECK(Near(SplineIkUnitY(f), GfVec3d(0, 1, 0),
+                       RigExecTestTol::Solve));
             for (int axis = 1; axis < 4; ++axis) {
-                CHECK(std::abs(SplineIkHandle(f, axis) - 1.0) < 1e-9);
+                CHECK(std::abs(SplineIkHandle(f, axis) - 1.0) <
+                      RigExecTestTol::Solve);
             }
-            CHECK(Near(frames.rests[i][0], s.origins[i], 1e-12));
+            CHECK(Near(frames.rests[i][0], s.origins[i],
+                       RigExecTestTol::Reconstruct));
         }
     }
     // Curved chain: the degree-2 curve through rest CVs [0], [1], [N-2],
@@ -4105,7 +4110,8 @@ TestSplineIkRest()
         const double curveLength = restCurve.ArcLength();
         CHECK(chainLength > curveLength);
 
-        CHECK(Near(frames.frames[0].Origin(), origins[0], 1e-9));
+        CHECK(
+            Near(frames.frames[0].Origin(), origins[0], RigExecTestTol::Solve));
         double maxResidual = 0.0;
         for (size_t i = 1; i < 6; ++i) {
             const double residual =
@@ -4121,7 +4127,7 @@ TestSplineIkRest()
         const GfVec3d endTangent = (origins[6] - origins[5]).GetNormalized();
         CHECK(Near(frames.frames[6].Origin(),
                    origins[6] + endTangent * (chainLength - curveLength),
-                   1e-9));
+                   RigExecTestTol::Solve));
 
         // restLength = chain: the chain spans the curve, tip on the end CV.
         CHECK(s.solver.GetAttribute(TfToken("rigExec:restLength"))
@@ -4129,8 +4135,10 @@ TestSplineIkRest()
         const RigExecPointFrameArray spanned = SplineIkSolve(s);
         CHECK(spanned.GetSize() == 7);
         if (spanned.GetSize() == 7) {
-            CHECK(Near(spanned.frames[6].Origin(), origins[6], 1e-9));
-            CHECK(Near(spanned.frames[0].Origin(), origins[0], 1e-9));
+            CHECK(Near(spanned.frames[6].Origin(), origins[6],
+                       RigExecTestTol::Solve));
+            CHECK(Near(spanned.frames[0].Origin(), origins[0],
+                       RigExecTestTol::Solve));
         }
     }
 }
@@ -4152,11 +4160,11 @@ TestSplineIkStretch()
     // thinning without volume weights.
     for (size_t i = 0; i < 7; ++i) {
         const RigExecPointFrame &f = frames.frames[i];
-        CHECK(Near(f.Origin(), GfVec3d(1.5 * i, 0, 0), 1e-9));
-        CHECK(Near(SplineIkUnitX(f), GfVec3d(1, 0, 0), 1e-9));
-        CHECK(Near(SplineIkUnitY(f), GfVec3d(0, 1, 0), 1e-9));
-        CHECK(std::abs(SplineIkHandle(f, 1) - 1.0) < 1e-9);
-        CHECK(std::abs(SplineIkHandle(f, 2) - 1.0) < 1e-9);
+        CHECK(Near(f.Origin(), GfVec3d(1.5 * i, 0, 0), RigExecTestTol::Solve));
+        CHECK(Near(SplineIkUnitX(f), GfVec3d(1, 0, 0), RigExecTestTol::Solve));
+        CHECK(Near(SplineIkUnitY(f), GfVec3d(0, 1, 0), RigExecTestTol::Solve));
+        CHECK(std::abs(SplineIkHandle(f, 1) - 1.0) < RigExecTestTol::Solve);
+        CHECK(std::abs(SplineIkHandle(f, 2) - 1.0) < RigExecTestTol::Solve);
     }
 
     // Off-axis pull: the curve bends and lengthens; the ratio tracks the
@@ -4181,14 +4189,16 @@ TestSplineIkStretch()
     for (size_t i = 0; i < 7; ++i) {
         GfVec3d expected;
         CHECK(curve.PointAtArcLength(ratio * i, &expected, nullptr));
-        CHECK(Near(bent.frames[i].Origin(), expected, 1e-9));
+        CHECK(Near(bent.frames[i].Origin(), expected, RigExecTestTol::Solve));
     }
-    CHECK(Near(bent.frames[6].Origin(), GfVec3d(10, 2, 0), 1e-9));
+    CHECK(Near(bent.frames[6].Origin(), GfVec3d(10, 2, 0),
+               RigExecTestTol::Solve));
     for (size_t i = 0; i + 1 < 7; ++i) {
         const GfVec3d chord =
             (bent.frames[i + 1].Origin() - bent.frames[i].Origin())
                 .GetNormalized();
-        CHECK(Near(SplineIkUnitX(bent.frames[i]), chord, 1e-9));
+        CHECK(
+            Near(SplineIkUnitX(bent.frames[i]), chord, RigExecTestTol::Solve));
     }
 }
 
@@ -4205,17 +4215,20 @@ TestSplineIkMidBend()
     if (frames.GetSize() != 7) {
         return;
     }
-    CHECK(Near(frames.frames[0].Origin(), GfVec3d(0, 0, 0), 1e-9));
-    CHECK(Near(frames.frames[6].Origin(), GfVec3d(6, 0, 0), 1e-9));
+    CHECK(Near(frames.frames[0].Origin(), GfVec3d(0, 0, 0),
+               RigExecTestTol::Solve));
+    CHECK(Near(frames.frames[6].Origin(), GfVec3d(6, 0, 0),
+               RigExecTestTol::Solve));
     for (size_t i = 1; i < 6; ++i) {
         CHECK(frames.frames[i].Origin()[2] > 0.1);
         CHECK(frames.frames[i].Origin()[2] <= 1.5);
-        CHECK(std::abs(frames.frames[i].Origin()[1]) < 1e-9);
+        CHECK(std::abs(frames.frames[i].Origin()[1]) < RigExecTestTol::Solve);
     }
     CHECK(frames.frames[3].Origin()[2] > frames.frames[1].Origin()[2]);
     CHECK(frames.frames[3].Origin()[2] > frames.frames[5].Origin()[2]);
     for (size_t i = 0; i < 7; ++i) {
-        CHECK(Near(SplineIkUnitY(frames.frames[i]), GfVec3d(0, 1, 0), 1e-9));
+        CHECK(Near(SplineIkUnitY(frames.frames[i]), GfVec3d(0, 1, 0),
+                   RigExecTestTol::Solve));
     }
     // Exactly the curve those CVs define.
     const RigExecSplineIkCurveKernel<GfVec3d> curve(
@@ -4225,7 +4238,7 @@ TestSplineIkMidBend()
     for (size_t i = 0; i < 7; ++i) {
         GfVec3d expected;
         CHECK(curve.PointAtArcLength(ratio * i, &expected, nullptr));
-        CHECK(Near(frames.frames[i].Origin(), expected, 1e-9));
+        CHECK(Near(frames.frames[i].Origin(), expected, RigExecTestTol::Solve));
     }
 
     // inputs:midFollowWeight moves the follow point. With the end lifted
@@ -4246,7 +4259,7 @@ TestSplineIkMidBend()
         for (size_t i = 0; i < 7; ++i) {
             GfVec3d expected;
             CHECK(c.PointAtArcLength(ratio * i, &expected, nullptr));
-            CHECK(Near(r.frames[i].Origin(), expected, 1e-9));
+            CHECK(Near(r.frames[i].Origin(), expected, RigExecTestTol::Solve));
         }
     };
     SplineIkSet(s.solver, "inputs:midFollowWeight", 0.0);
@@ -4286,8 +4299,10 @@ TestSplineIkTwist()
         CHECK(r.GetSize() == 7);
         if (r.GetSize() == 7) {
             for (size_t i = 0; i < 7; ++i) {
-                CHECK(std::abs(upRotation(r, i) - degrees(35.0)) < 1e-9);
-                CHECK(Near(r.frames[i].Origin(), s.origins[i], 1e-9));
+                CHECK(std::abs(upRotation(r, i) - degrees(35.0)) <
+                      RigExecTestTol::Solve);
+                CHECK(Near(r.frames[i].Origin(), s.origins[i],
+                           RigExecTestTol::Solve));
             }
         }
         SplineIkSet(s.solver, "inputs:roll", 0.0);
@@ -4303,11 +4318,12 @@ TestSplineIkTwist()
         if (r.GetSize() == 7) {
             const GfRotation rot(GfVec3d(1, 0, 0), 35.0);
             for (size_t i = 0; i < 7; ++i) {
-                CHECK(std::abs(upRotation(r, i) - degrees(35.0)) < 1e-9);
+                CHECK(std::abs(upRotation(r, i) - degrees(35.0)) <
+                      RigExecTestTol::Solve);
                 for (int k = 0; k < 4; ++k) {
                     CHECK(Near(r.frames[i].points[k],
                                rot.TransformDir(plain.frames[i].points[k]),
-                               1e-9));
+                               RigExecTestTol::Solve));
                 }
             }
         }
@@ -4323,15 +4339,17 @@ TestSplineIkTwist()
         CHECK(r.GetSize() == 7);
         if (r.GetSize() == 7) {
             const double slope = degrees(-80.0);
-            CHECK(std::abs(upRotation(r, 0)) < 1e-9);
-            CHECK(std::abs(upRotation(r, 6) - slope) < 1e-9);
+            CHECK(std::abs(upRotation(r, 0)) < RigExecTestTol::Solve);
+            CHECK(std::abs(upRotation(r, 6) - slope) < RigExecTestTol::Solve);
             for (size_t i = 0; i < 7; ++i) {
-                CHECK(std::abs(upRotation(r, i) - slope * i / 6.0) < 1e-9);
+                CHECK(std::abs(upRotation(r, i) - slope * i / 6.0) <
+                      RigExecTestTol::Solve);
                 if (i > 0) {
                     CHECK(std::abs((upRotation(r, i) - upRotation(r, i - 1)) -
-                                   slope / 6.0) < 1e-9);
+                                   slope / 6.0) < RigExecTestTol::Solve);
                 }
-                CHECK(Near(r.frames[i].Origin(), s.origins[i], 1e-9));
+                CHECK(Near(r.frames[i].Origin(), s.origins[i],
+                           RigExecTestTol::Solve));
             }
         }
         SplineIkSet(s.end, "avars:rx", 0.0);
@@ -4345,7 +4363,8 @@ TestSplineIkTwist()
         if (r.GetSize() == 7) {
             for (size_t i = 0; i < 7; ++i) {
                 CHECK(std::abs(upRotation(r, i) -
-                               degrees(30.0) * (1.0 - i / 6.0)) < 1e-9);
+                               degrees(30.0) * (1.0 - i / 6.0)) <
+                      RigExecTestTol::Solve);
             }
         }
         SplineIkSet(s.root, "avars:rx", 0.0);
@@ -4358,7 +4377,7 @@ TestSplineIkTwist()
         if (r.GetSize() == 7) {
             for (size_t i = 0; i < 7; ++i) {
                 CHECK(std::abs(upRotation(r, i) - degrees(60.0) * i / 6.0) <
-                      1e-9);
+                      RigExecTestTol::Solve);
             }
         }
         SplineIkSet(s.solver, "inputs:twist", 0.0);
@@ -4384,9 +4403,12 @@ TestSplineIkSquash()
                                  double preserveVolume, size_t i) {
         const double expected =
             1.0 - double(weights[i]) * preserveVolume * (ratio - 1.0);
-        CHECK(std::abs(SplineIkHandle(r.frames[i], 2) - expected) < 1e-9);
-        CHECK(std::abs(SplineIkHandle(r.frames[i], 3) - expected) < 1e-9);
-        CHECK(std::abs(SplineIkHandle(r.frames[i], 1) - 1.0) < 1e-9);
+        CHECK(std::abs(SplineIkHandle(r.frames[i], 2) - expected) <
+              RigExecTestTol::Solve);
+        CHECK(std::abs(SplineIkHandle(r.frames[i], 3) - expected) <
+              RigExecTestTol::Solve);
+        CHECK(std::abs(SplineIkHandle(r.frames[i], 1) - 1.0) <
+              RigExecTestTol::Solve);
     };
 
     // ratio 1.5, full strength: s = 1 - w / 2.
@@ -4395,12 +4417,16 @@ TestSplineIkSquash()
     if (stretched.GetSize() != 7) {
         return;
     }
-    CHECK(std::abs(SplineIkHandle(stretched.frames[3], 2) - 0.5) < 1e-9);
-    CHECK(std::abs(SplineIkHandle(stretched.frames[2], 2) - 0.75) < 1e-9);
-    CHECK(std::abs(SplineIkHandle(stretched.frames[0], 2) - 1.0) < 1e-9);
+    CHECK(std::abs(SplineIkHandle(stretched.frames[3], 2) - 0.5) <
+          RigExecTestTol::Solve);
+    CHECK(std::abs(SplineIkHandle(stretched.frames[2], 2) - 0.75) <
+          RigExecTestTol::Solve);
+    CHECK(std::abs(SplineIkHandle(stretched.frames[0], 2) - 1.0) <
+          RigExecTestTol::Solve);
     for (size_t i = 0; i < 7; ++i) {
         expectScale(stretched, 1.5, 1.0, i);
-        CHECK(Near(stretched.frames[i].Origin(), GfVec3d(1.5 * i, 0, 0), 1e-9));
+        CHECK(Near(stretched.frames[i].Origin(), GfVec3d(1.5 * i, 0, 0),
+                   RigExecTestTol::Solve));
     }
     // The scale is what element extraction hands the bound joint: the
     // out-space measures posed/rest handle-length ratios per axis, so
@@ -4408,17 +4434,19 @@ TestSplineIkSquash()
     const RigExecPointFrame extracted =
         RigExecExtractElementFrame(&stretched, 3);
     CHECK(extracted.IsValid() && !extracted.IsDegenerate());
-    CHECK(std::abs(SplineIkHandle(extracted, 1) - 1.0) < 1e-9);
-    CHECK(std::abs(SplineIkHandle(extracted, 2) - 0.5) < 1e-9);
-    CHECK(std::abs(SplineIkHandle(extracted, 3) - 0.5) < 1e-9);
-    CHECK(Near(extracted.Origin(), GfVec3d(4.5, 0, 0), 1e-9));
+    CHECK(std::abs(SplineIkHandle(extracted, 1) - 1.0) < RigExecTestTol::Solve);
+    CHECK(std::abs(SplineIkHandle(extracted, 2) - 0.5) < RigExecTestTol::Solve);
+    CHECK(std::abs(SplineIkHandle(extracted, 3) - 0.5) < RigExecTestTol::Solve);
+    CHECK(Near(extracted.Origin(), GfVec3d(4.5, 0, 0), RigExecTestTol::Solve));
 
     // Partial strength: s = 1 - w * 0.4 * 0.5.
     const RigExecPointFrameArray partial = solveWithEndAt(9.0, 0.4);
     CHECK(partial.GetSize() == 7);
     if (partial.GetSize() == 7) {
-        CHECK(std::abs(SplineIkHandle(partial.frames[3], 2) - 0.8) < 1e-9);
-        CHECK(std::abs(SplineIkHandle(partial.frames[2], 3) - 0.9) < 1e-9);
+        CHECK(std::abs(SplineIkHandle(partial.frames[3], 2) - 0.8) <
+              RigExecTestTol::Solve);
+        CHECK(std::abs(SplineIkHandle(partial.frames[2], 3) - 0.9) <
+              RigExecTestTol::Solve);
         for (size_t i = 0; i < 7; ++i) {
             expectScale(partial, 1.5, 0.4, i);
         }
@@ -4430,22 +4458,26 @@ TestSplineIkSquash()
         for (size_t i = 0; i < 7; ++i) {
             for (int axis = 1; axis < 4; ++axis) {
                 CHECK(std::abs(SplineIkHandle(off.frames[i], axis) - 1.0) <
-                      1e-9);
+                      RigExecTestTol::Solve);
             }
-            CHECK(Near(off.frames[i].Origin(), GfVec3d(1.5 * i, 0, 0), 1e-9));
+            CHECK(Near(off.frames[i].Origin(), GfVec3d(1.5 * i, 0, 0),
+                       RigExecTestTol::Solve));
         }
     }
     // ratio 0.8 (squash): s = 1 + w * 0.2, thickening.
     const RigExecPointFrameArray squashed = solveWithEndAt(4.8, 1.0);
     CHECK(squashed.GetSize() == 7);
     if (squashed.GetSize() == 7) {
-        CHECK(std::abs(SplineIkHandle(squashed.frames[3], 2) - 1.2) < 1e-9);
-        CHECK(std::abs(SplineIkHandle(squashed.frames[2], 2) - 1.1) < 1e-9);
-        CHECK(std::abs(SplineIkHandle(squashed.frames[4], 2) - 1.05) < 1e-9);
+        CHECK(std::abs(SplineIkHandle(squashed.frames[3], 2) - 1.2) <
+              RigExecTestTol::Solve);
+        CHECK(std::abs(SplineIkHandle(squashed.frames[2], 2) - 1.1) <
+              RigExecTestTol::Solve);
+        CHECK(std::abs(SplineIkHandle(squashed.frames[4], 2) - 1.05) <
+              RigExecTestTol::Solve);
         for (size_t i = 0; i < 7; ++i) {
             expectScale(squashed, 0.8, 1.0, i);
             CHECK(Near(squashed.frames[i].Origin(), GfVec3d(0.8 * i, 0, 0),
-                       1e-9));
+                       RigExecTestTol::Solve));
         }
     }
 }
@@ -4489,11 +4521,13 @@ TestSplineIkEvaluatorBinding()
         }
         const RigExecPointFrame &f = it->second;
         CHECK(f.IsValid() && !f.IsDegenerate());
-        CHECK(Near(f.Origin(), GfVec3d(1.5 * i, 0, 0), 1e-9));
+        CHECK(Near(f.Origin(), GfVec3d(1.5 * i, 0, 0), RigExecTestTol::Solve));
         const double expected = 1.0 - double(weights[i]) * 0.5;
-        CHECK(std::abs(SplineIkHandle(f, 1) - 1.0) < 1e-9);
-        CHECK(std::abs(SplineIkHandle(f, 2) - expected) < 1e-9);
-        CHECK(std::abs(SplineIkHandle(f, 3) - expected) < 1e-9);
+        CHECK(std::abs(SplineIkHandle(f, 1) - 1.0) < RigExecTestTol::Solve);
+        CHECK(std::abs(SplineIkHandle(f, 2) - expected) <
+              RigExecTestTol::Solve);
+        CHECK(std::abs(SplineIkHandle(f, 3) - expected) <
+              RigExecTestTol::Solve);
     }
     const auto m =
         ReadFrame(pose).jointMatricesFinal.find(s.joints[3].GetPath());
@@ -4502,9 +4536,9 @@ TestSplineIkEvaluatorBinding()
         const GfVec3d xRow(m->second[0][0], m->second[0][1], m->second[0][2]);
         const GfVec3d yRow(m->second[1][0], m->second[1][1], m->second[1][2]);
         const GfVec3d zRow(m->second[2][0], m->second[2][1], m->second[2][2]);
-        CHECK(std::abs(xRow.GetLength() - 1.0) < 1e-9);
-        CHECK(std::abs(yRow.GetLength() - 0.5) < 1e-9);
-        CHECK(std::abs(zRow.GetLength() - 0.5) < 1e-9);
+        CHECK(std::abs(xRow.GetLength() - 1.0) < RigExecTestTol::Solve);
+        CHECK(std::abs(yRow.GetLength() - 0.5) < RigExecTestTol::Solve);
+        CHECK(std::abs(zRow.GetLength() - 0.5) < RigExecTestTol::Solve);
     }
 
     // A value edit on a control re-solves without a recompile.
@@ -4518,8 +4552,10 @@ TestSplineIkEvaluatorBinding()
         ReadFrame(atRest).jointFramesFinal.find(s.joints[6].GetPath());
     CHECK(tip != ReadFrame(atRest).jointFramesFinal.end());
     if (tip != ReadFrame(atRest).jointFramesFinal.end()) {
-        CHECK(Near(tip->second.Origin(), GfVec3d(6, 0, 0), 1e-9));
-        CHECK(std::abs(SplineIkHandle(tip->second, 2) - 1.0) < 1e-9);
+        CHECK(Near(tip->second.Origin(), GfVec3d(6, 0, 0),
+                   RigExecTestTol::Solve));
+        CHECK(std::abs(SplineIkHandle(tip->second, 2) - 1.0) <
+              RigExecTestTol::Solve);
     }
 
     // rigExec:jointElements remaps list position to chain slot: listing
@@ -4549,7 +4585,8 @@ TestSplineIkEvaluatorBinding()
                 p.joints[i].GetPath());
             CHECK(it != ReadFrame(remapped).jointFramesFinal.end());
             if (it != ReadFrame(remapped).jointFramesFinal.end()) {
-                CHECK(Near(it->second.Origin(), GfVec3d(1.5 * i, 0, 0), 1e-9));
+                CHECK(Near(it->second.Origin(), GfVec3d(1.5 * i, 0, 0),
+                           RigExecTestTol::Solve));
             }
         }
     }

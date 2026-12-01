@@ -8,6 +8,7 @@
 #include "matrixKernel.h"
 #include "skinKernel.h"
 #include "envelope.h"
+#include "rigExecMath/epsilons.h"
 
 #include <algorithm>
 #include <cmath>
@@ -251,7 +252,8 @@ RigExecApplyAimConstraint(const RrPointFrame &input,
     const RrVec3r currentAim = input.points[aimIdx] - origin;
     const RigExecReal aimLen = currentAim.GetLength();
     const RrVec3r toTarget = targetOrigin - origin;
-    if (aimLen < 1e-12 || toTarget.GetLength() < 1e-12 || weight <= 0.0) {
+    if (aimLen < kRigExecLengthEpsilon ||
+        toTarget.GetLength() < kRigExecLengthEpsilon || weight <= 0.0) {
         return input;
     }
     const RrVec3r a0 = currentAim / aimLen;
@@ -271,12 +273,12 @@ RigExecApplyAimConstraint(const RrPointFrame &input,
     const RigExecReal sideLen = inSide.GetLength();
     RrVec3r up = inUp;
     up -= newAim * RrDot(newAim, up);
-    if (up.GetLength() < 1e-12) {
+    if (up.GetLength() < kRigExecLengthEpsilon) {
         up = weight >= 1.0 ? full.TransformDir(inUp)
                            : partial.TransformDir(inUp);
         up -= newAim * RrDot(newAim, up);
     }
-    if (up.GetLength() < 1e-12) {
+    if (up.GetLength() < kRigExecLengthEpsilon) {
         RrPointFrame flagged = input;
         flagged.flags |= RigExecPointFrameDegenerate;
         return flagged;

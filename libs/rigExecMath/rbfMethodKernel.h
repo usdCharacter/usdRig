@@ -27,6 +27,7 @@
 #ifndef RIGEXEC_MATH_RBF_METHOD_KERNEL_H
 #define RIGEXEC_MATH_RBF_METHOD_KERNEL_H
 
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
 
 #include <algorithm>
@@ -312,7 +313,7 @@ Weight(RigExecRbfWeightFunction function, RigExecReal distance,
 inline bool
 Decompose(std::vector<RigExecReal> &a, size_t n, std::vector<size_t> &permute)
 {
-    constexpr RigExecReal absmin = 1.0e-20;
+    constexpr RigExecReal absmin = kRigExecLuPivotFloor;
     std::vector<RigExecReal> scale(n, 0.0);
     for (size_t i = 0; i < n; ++i) {
         RigExecReal rowMax = 0.0;
@@ -512,8 +513,8 @@ RigExecRbfMethodCoincident(const RigExecRbfMethodTable &table, size_t i,
     const RigExecReal *b = table.RowsForDistance().data() + j * raw;
     if (table.distanceMethod == RigExecRbfDistanceMethod::Euclidean) {
         for (size_t k = 0; k < raw; ++k) {
-            if (std::abs(a[k] - b[k]) >
-                1.0e-9 * std::max(1.0, std::abs(a[k]))) {
+            if (std::abs(a[k] - b[k]) > kRigExecRbfSampleMatchTolerance *
+                                            std::max(1.0, std::abs(a[k]))) {
                 return false;
             }
         }

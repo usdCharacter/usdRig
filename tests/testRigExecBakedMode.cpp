@@ -3,6 +3,7 @@
 #include "rigExecFrameRecordCheck.h"
 #include "rigExecPoseCompare.h"
 #include "rigExecFrameRead.h"
+#include "rigExecTestTol.h"
 
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedProgramImpl.h"
@@ -1722,7 +1723,7 @@ TestRotationSignNegatesTheAvar()
         RotationSignTip(MakeARotationSignRig(mirrored, pose));
     const GfVec3d byHand =
         RotationSignTip(MakeARotationSignRig(plain, negated));
-    CHECK((signedTip - byHand).GetLength() < 1e-12);
+    CHECK((signedTip - byHand).GetLength() < RigExecTestTol::Reconstruct);
     // And it is a real difference, not two ways of writing the same pose.
     const GfVec3d unsignedTip =
         RotationSignTip(MakeARotationSignRig(plain, pose));
@@ -1734,14 +1735,14 @@ TestRotationSignNegatesTheAvar()
     const GfVec3d rest(0, 0, 0);
     CHECK((RotationSignTip(MakeARotationSignRig(mirrored, rest)) -
            RotationSignTip(MakeARotationSignRig(plain, rest)))
-              .GetLength() < 1e-12);
+              .GetLength() < RigExecTestTol::Reconstruct);
 
     // A malformed value is the unmirrored axis rather than a collapsed one:
     // the channel carries a sign, so the magnitude is discarded and zero
     // selects +1 (RigExecNormalizeRotationSign).
     CHECK((RotationSignTip(MakeARotationSignRig(GfVec3d(0, 7, -0.25), pose)) -
            RotationSignTip(MakeARotationSignRig(GfVec3d(1, 1, -1), pose)))
-              .GetLength() < 1e-12);
+              .GetLength() < RigExecTestTol::Reconstruct);
 }
 
 // Rotation-sign edits and animated inputs are read in the current generation.
@@ -1767,7 +1768,8 @@ TestRotationSignEditsAndAnimation()
         ReadFrame(changed).jointFramesFinal.find(SdfPath("/Asset/Rig/Arm/Tip"));
     CHECK(tip != ReadFrame(changed).jointFramesFinal.end());
     if (tip != ReadFrame(changed).jointFramesFinal.end())
-        CHECK((tip->second.points[0] - expected).GetLength() < 1e-12);
+        CHECK((tip->second.points[0] - expected).GetLength() <
+              RigExecTestTol::Reconstruct);
     // An unavailable direct static sign selects the original caller fallback,
     // never the previously sampled mirrored value.
     const auto unsignedExpected =
@@ -1780,7 +1782,7 @@ TestRotationSignEditsAndAnimation()
     CHECK(clearedTip != ReadFrame(cleared).jointFramesFinal.end());
     if (clearedTip != ReadFrame(cleared).jointFramesFinal.end())
         CHECK((clearedTip->second.points[0] - unsignedExpected).GetLength() <
-              1e-12);
+              RigExecTestTol::Reconstruct);
     CHECK(rig.GetBakedProgramBuildCount() == builds);
     sign.Block();
     const auto blocked = rig.Evaluate(UsdTimeCode(1));
@@ -1790,7 +1792,7 @@ TestRotationSignEditsAndAnimation()
     CHECK(blockedTip != ReadFrame(blocked).jointFramesFinal.end());
     if (blockedTip != ReadFrame(blocked).jointFramesFinal.end())
         CHECK((blockedTip->second.points[0] - unsignedExpected).GetLength() <
-              1e-12);
+              RigExecTestTol::Reconstruct);
     CHECK(rig.GetBakedProgramBuildCount() == builds);
     CHECK(sign.Set(mirrored));
     const auto restored = rig.Evaluate(UsdTimeCode(1));
@@ -1799,7 +1801,8 @@ TestRotationSignEditsAndAnimation()
         SdfPath("/Asset/Rig/Arm/Tip"));
     CHECK(restoredTip != ReadFrame(restored).jointFramesFinal.end());
     if (restoredTip != ReadFrame(restored).jointFramesFinal.end())
-        CHECK((restoredTip->second.points[0] - expected).GetLength() < 1e-12);
+        CHECK((restoredTip->second.points[0] - expected).GetLength() <
+              RigExecTestTol::Reconstruct);
     CHECK(rig.GetBakedProgramBuildCount() == builds);
     CHECK(sign.Clear());
     CHECK(sign.Set(plain, UsdTimeCode(1)));
@@ -1813,7 +1816,8 @@ TestRotationSignEditsAndAnimation()
             SdfPath("/Asset/Rig/Arm/Tip"));
         CHECK(found != ReadFrame(pose).jointFramesFinal.end());
         if (found != ReadFrame(pose).jointFramesFinal.end())
-            CHECK((found->second.points[0] - wanted).GetLength() < 1e-12);
+            CHECK((found->second.points[0] - wanted).GetLength() <
+                  RigExecTestTol::Reconstruct);
     }
 }
 
@@ -1832,7 +1836,8 @@ TestAnInterveningXformAboveAProvider()
         SdfPath("/Asset/Rig/Group/Arm/Tip"));
     CHECK(found != ReadFrame(pose).jointFramesFinal.end());
     if (found != ReadFrame(pose).jointFramesFinal.end())
-        CHECK(GfIsClose(found->second.points[0], GfVec3d(2, 3, 1), 1e-9));
+        CHECK(GfIsClose(found->second.points[0], GfVec3d(2, 3, 1),
+                        RigExecTestTol::Solve));
 }
 
 static void
@@ -1851,8 +1856,8 @@ TestAnAnimatedXformAboveAProvider()
             CHECK(found != ReadFrame(pose).jointFramesFinal.end());
             const double y = identity ? 0 : 3 + 1.5 * (frame - 1);
             if (found != ReadFrame(pose).jointFramesFinal.end())
-                CHECK(
-                    GfIsClose(found->second.points[0], GfVec3d(2, y, 1), 1e-9));
+                CHECK(GfIsClose(found->second.points[0], GfVec3d(2, y, 1),
+                                RigExecTestTol::Solve));
         }
     }
 }
@@ -1897,7 +1902,7 @@ TestInterveningXformUsesOneRest()
         return;
     }
     CHECK(std::abs((tipA->second.points[0][1] - tipB->second.points[0][1]) -
-                   3.0) < 1e-9);
+                   3.0) < RigExecTestTol::Solve);
 
     const auto matrixA = ReadFrame(a).jointMatricesFinal.find(tipPath);
     const auto matrixB = ReadFrame(b).jointMatricesFinal.find(tipPath);
@@ -1907,7 +1912,7 @@ TestInterveningXformUsesOneRest()
         matrixB != ReadFrame(b).jointMatricesFinal.end()) {
         CHECK(matrixA->second == matrixB->second);
         CHECK(GfIsClose(matrixA->second.ExtractTranslation(), GfVec3d(2, 0, 1),
-                        1e-9));
+                        RigExecTestTol::Solve));
     }
 
     const SdfPath target("/Asset/Geom/M.points");
@@ -1959,7 +1964,8 @@ TestConnectedSpaceReadsTheRawAttribute()
         ReadFrame(pose).jointFramesFinal.find(SdfPath("/Asset/Rig/Bone"));
     CHECK(bone != ReadFrame(pose).jointFramesFinal.end());
     if (bone != ReadFrame(pose).jointFramesFinal.end())
-        CHECK(GfIsClose(bone->second.points[0], GfVec3d(5, 0, 0), 1e-12));
+        CHECK(GfIsClose(bone->second.points[0], GfVec3d(5, 0, 0),
+                        RigExecTestTol::Reconstruct));
     const auto found = ReadFrame(pose).movedProperties.find(
         SdfPath("/Asset/Geom/Slab.points"));
     CHECK(found != ReadFrame(pose).movedProperties.end());

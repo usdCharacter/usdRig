@@ -24,6 +24,7 @@
 #ifndef RIGEXEC_MATH_SPATIAL_ACCEL_H
 #define RIGEXEC_MATH_SPATIAL_ACCEL_H
 
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
 
 #include <algorithm>
@@ -137,7 +138,7 @@ BvhPrunePad(RigExecReal coordMag, RigExecReal distStar, RigExecReal lower)
     const RigExecReal e1 =
         kRigExecBvhKernelFlops * u * coordMag + 2.0 * u * distStar;
     return 2.0 * distStar * e1 + e1 * e1 + 6.0 * u * distStar * distStar +
-           1e-15 * lower + 1e-37;
+           kRigExecBvhRelativeSlack * lower + kRigExecBvhAbsoluteSlack;
 }
 
 // Median-split build over n items with 6-float bounds. Splits halve the

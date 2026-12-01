@@ -68,6 +68,7 @@
 #ifndef RIGEXEC_MATH_SKELETON2D_KERNEL_H
 #define RIGEXEC_MATH_SKELETON2D_KERNEL_H
 
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/jointGroupKernel.h"
 #include "rigExecMath/real.h"
 
@@ -124,13 +125,6 @@ inline constexpr size_t kRigExecSkeleton2dMaxChain = 32;
 /// sweep turns each chain bone once and recomposes only the chain, so its
 /// cost is the chain length squared.
 inline constexpr int kRigExecSkeleton2dLockSweeps = 1024;
-/// A lock is reached when the locked base is within this of its reference,
-/// relative to the chain's reach (max(1, reach)). Retries run only past it.
-inline constexpr RigExecReal kRigExecSkeleton2dLockReachTolerance = 1e-9;
-/// A closed-form turn within this many degrees outside a limit is clamped onto it.
-inline constexpr RigExecReal kRigExecSkeleton2dLimitSlack = 1e-9;
-/// |cross| below this * l1 * l2: a straight chain (no bend side).
-inline constexpr RigExecReal kRigExecSkeleton2dBendSideEpsilon = 1e-9;
 /// The thirteen channels a bone reads, in RigExecBone2dChannels order.
 inline constexpr size_t kRigExecBone2dChannelCount = 13;
 /// Whether channel \p c (sideFlip, endFlip, lock) is a bool.
@@ -385,9 +379,6 @@ RigExecBone2dClampLocalAngle(RigExecReal restLocal, RigExecReal minAngle,
     const RigExecReal hi = restLocal + std::max(minAngle, maxAngle);
     return std::min(std::max(value, lo), hi);
 }
-
-/// Tolerance of the planar rest check.
-inline constexpr RigExecReal kRigExecBone2dPlanarTolerance = 1e-9;
 
 /// A setup frame given as four landmark points (origin, origin + X,
 /// origin + Y, origin + Z; rig-common space) as a planar rest. False when

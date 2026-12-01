@@ -38,6 +38,7 @@
 //     rotation it is supposed to.
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecMath/rbf.h"
+#include "rigExecTestTol.h"
 
 #include "pxr/base/gf/quatf.h"
 #include "pxr/base/gf/rotation.h"
@@ -448,7 +449,7 @@ TestADisabledPoseLeavesTheSolve()
     SetRotation(stage, kDriver, 22.5);
     const RigExecRigPose twoBetween =
         evaluator.Evaluate(UsdTimeCode::Default());
-    CHECK(std::abs(Weight(twoBetween, "Back")) < 1e-9);
+    CHECK(std::abs(Weight(twoBetween, "Back")) < RigExecTestTol::Solve);
     CHECK(std::abs(Weight(twoBetween, "neutral") +
                    Weight(twoBetween, "Forward") - 1.0) < 1e-5);
 }

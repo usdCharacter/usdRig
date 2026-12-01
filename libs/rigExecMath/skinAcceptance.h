@@ -2,6 +2,7 @@
 #define RIGEXEC_MATH_SKIN_ACCEPTANCE_H
 
 #include "dualQuatKernel.h"
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
 
 #include <algorithm>
@@ -56,7 +57,8 @@ RigExecDualQuatPaletteSafe(const Palette *palette, size_t count)
     for (size_t i = 0; i < count; ++i) {
         const auto &entry = palette[i];
         const RigExecReal norm = entry.rigid.real.GetLength();
-        if (!(norm >= 1.0 - 1e-12 && norm <= 1.0 + 1e-12))
+        if (!(norm >= 1.0 - kRigExecUnitNormTolerance &&
+              norm <= 1.0 + kRigExecUnitNormTolerance))
             return false;
         const auto &dual = entry.rigid.dual;
         if (!(std::abs(dual.GetReal()) <= 1e100))

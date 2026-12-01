@@ -9,6 +9,7 @@
 #include "rigExecMath/conditionalTableKernel.h"
 #include "rigExecMath/mlpKernel.h"
 #include "rigExecMath/rbfMethodKernel.h"
+#include "rigExecTestTol.h"
 
 #include <cmath>
 #include <cstdio>
@@ -21,12 +22,12 @@ namespace {
 
 int failures = 0;
 
-#define CHECK(cond)                                                        \
-    do {                                                                   \
-        if (!(cond)) {                                                     \
-            ++failures;                                                    \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);    \
-        }                                                                  \
+#define CHECK(cond)                                                            \
+    do {                                                                       \
+        if (!(cond)) {                                                         \
+            ++failures;                                                        \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);        \
+        }                                                                      \
     } while (0)
 
 struct RigLogicRbfCase {
@@ -85,12 +86,13 @@ TestRbfAgainstRigLogic()
               1.0e-6 * std::max(1.0, c.resolvedRadius));
         const double tolerance =
             desc.solverType == RigExecRbfSolverType::Interpolative
-                ? kInterpolativeTolerance : kAdditiveTolerance;
+                ? kInterpolativeTolerance
+                : kAdditiveTolerance;
         std::vector<double> scratch(RigExecRbfMethodScratchSize(table));
         std::vector<double> weights(table.targetCount);
         for (size_t i = 0; i < c.inputs.size(); ++i) {
-            RigExecRbfMethodEvaluate(table, c.inputs[i].data(),
-                                     scratch.data(), weights.data());
+            RigExecRbfMethodEvaluate(table, c.inputs[i].data(), scratch.data(),
+                                     weights.data());
             CHECK(weights.size() == c.expected[i].size());
             for (size_t t = 0; t < weights.size(); ++t) {
                 const double gap = std::abs(weights[t] - c.expected[i][t]);
@@ -103,8 +105,8 @@ TestRbfAgainstRigLogic()
                 if (gap > tolerance) {
                     ++failures;
                     std::printf("FAIL %s input %zu target %zu: %.9g vs "
-                                "RigLogic %.9g\n", c.name, i, t, weights[t],
-                                c.expected[i][t]);
+                                "RigLogic %.9g\n",
+                                c.name, i, t, weights[t], c.expected[i][t]);
                 }
             }
             ++evaluated;
@@ -128,7 +130,8 @@ TestRbfExactMath()
     desc.radius = 1.0;
     desc.rawCount = 4;
     const double h = std::sqrt(0.5);
-    desc.targets = {0, 0, 0, 1, h, 0, 0, h, 0, h, 0, h, 0, 0, 0.5, std::sqrt(0.75)};
+    desc.targets = {0, 0, 0, 1, h, 0, 0,   h,
+                    0, h, 0, h, 0, 0, 0.5, std::sqrt(0.75)};
     RigExecRbfMethodTable table;
     CHECK(RigExecRbfMethodBuild(desc, &table));
     std::vector<double> scratch(RigExecRbfMethodScratchSize(table));
@@ -137,20 +140,24 @@ TestRbfExactMath()
         RigExecRbfMethodEvaluate(table, desc.targets.data() + 4 * t,
                                  scratch.data(), weights.data());
         for (size_t k = 0; k < weights.size(); ++k) {
-            CHECK(std::abs(weights[k] - (k == t ? 1.0 : 0.0)) < 1e-12);
+            CHECK(std::abs(weights[k] - (k == t ? 1.0 : 0.0)) <
+                  RigExecTestTol::Reconstruct);
         }
     }
     for (int axis = 0; axis < 3; ++axis) {
-        for (const auto &q0 : std::vector<std::vector<double>>{
-                 {0.3, -0.5, 0.2, 0.787}, {-0.6, 0.1, 0.7, -0.38},
-                 {0.0, 0.9, 0.1, 0.42}}) {
+        for (const auto &q0 :
+             std::vector<std::vector<double>>{{0.3, -0.5, 0.2, 0.787},
+                                              {-0.6, 0.1, 0.7, -0.38},
+                                              {0.0, 0.9, 0.1, 0.42}}) {
             double n = 0;
-            for (double v : q0) n += v * v;
+            for (double v : q0)
+                n += v * v;
             double q[4], s[4], t[4];
-            for (int i = 0; i < 4; ++i) q[i] = s[i] = t[i] = q0[i] / std::sqrt(n);
+            for (int i = 0; i < 4; ++i)
+                q[i] = s[i] = t[i] = q0[i] / std::sqrt(n);
             rbfMethodDetail::Swing(axis, s);
             rbfMethodDetail::Twist(axis, t);
-            CHECK(std::abs(s[axis]) < 1e-15);
+            CHECK(std::abs(s[axis]) < RigExecTestTol::Roundoff);
             CHECK(t[(axis + 1) % 3] == 0.0 && t[(axis + 2) % 3] == 0.0);
             // Hamilton swing * twist is the rotation, up to sign.
             const double r[4] = {
@@ -158,21 +165,23 @@ TestRbfExactMath()
                 s[3] * t[1] - s[0] * t[2] + s[1] * t[3] + s[2] * t[0],
                 s[3] * t[2] + s[0] * t[1] - s[1] * t[0] + s[2] * t[3],
                 s[3] * t[3] - s[0] * t[0] - s[1] * t[1] - s[2] * t[2]};
-            const double dot = r[0] * q[0] + r[1] * q[1] + r[2] * q[2] + r[3] * q[3];
-            CHECK(std::abs(std::abs(dot) - 1.0) < 1e-12);
+            const double dot =
+                r[0] * q[0] + r[1] * q[1] + r[2] * q[2] + r[3] * q[3];
+            CHECK(std::abs(std::abs(dot) - 1.0) < RigExecTestTol::Reconstruct);
         }
     }
     const double angle = 1.9;
     double twist[4] = {0, std::sin(angle / 2), 0, std::cos(angle / 2)};
     rbfMethodDetail::TwistAngleForm(twist);
-    CHECK(std::abs(twist[0] - angle) < 1e-12);
+    CHECK(std::abs(twist[0] - angle) < RigExecTestTol::Reconstruct);
     RigExecRbfMethodDesc square;
     square.distanceMethod = RigExecRbfDistanceMethod::Euclidean;
     square.automaticRadius = true;
     square.rawCount = 2;
     square.targets = {0, 0, 1, 0, 0, 1, 1, 1};
     CHECK(RigExecRbfMethodBuild(square, &table));
-    CHECK(std::abs(table.radius - (4.0 + 2.0 * std::sqrt(2.0)) / 6.0) < 1e-15);
+    CHECK(std::abs(table.radius - (4.0 + 2.0 * std::sqrt(2.0)) / 6.0) <
+          RigExecTestTol::Roundoff);
 }
 
 void
@@ -182,14 +191,14 @@ TestRbfBuildRefusals()
     RigExecRbfMethodDesc desc;
     desc.rawCount = 4;
     desc.targets = {0, 0, 0, 1, 0, 0};
-    CHECK(!RigExecRbfMethodBuild(desc, &table));  // a partial target
+    CHECK(!RigExecRbfMethodBuild(desc, &table)); // a partial target
     desc.targets = {0, 0, 0, 1, 0, 0, 0, 1};
     desc.targetScales = {1};
-    CHECK(!RigExecRbfMethodBuild(desc, &table));  // one scale for two
+    CHECK(!RigExecRbfMethodBuild(desc, &table)); // one scale for two
     desc.targetScales.clear();
     desc.rawCount = 2;
     desc.targets = {0, 0, 1, 1};
-    CHECK(!RigExecRbfMethodBuild(desc, &table));  // quaternions in pairs
+    CHECK(!RigExecRbfMethodBuild(desc, &table)); // quaternions in pairs
     desc.distanceMethod = RigExecRbfDistanceMethod::Euclidean;
     CHECK(RigExecRbfMethodBuild(desc, &table));
     CHECK(table.coefficients.empty() && table.distanceTargets.empty());
@@ -225,8 +234,9 @@ TestConditionalTableAgainstRigLogic()
             if (std::abs(value - c.outputs[m]) > 1.0e-6) {
                 ++failures;
                 std::printf("FAIL conditional map %d at (%g, %g, %g): %.9g "
-                            "vs RigLogic %.9g\n", m, c.inputs[0], c.inputs[1],
-                            c.inputs[2], value, c.outputs[m]);
+                            "vs RigLogic %.9g\n",
+                            m, c.inputs[0], c.inputs[1], c.inputs[2], value,
+                            c.outputs[m]);
             }
         }
     }
@@ -271,17 +281,24 @@ TestMlp()
         return at;
     };
     RigExecMlLayer l1;
-    l1.inputCount = 2; l1.outputCount = 3;
-    l1.activation = RigExecMlActivation::LeakyRelu; l1.alpha = 0.1;
-    l1.weightOffset = append(w1); l1.biasOffset = append(b1);
+    l1.inputCount = 2;
+    l1.outputCount = 3;
+    l1.activation = RigExecMlActivation::LeakyRelu;
+    l1.alpha = 0.1;
+    l1.weightOffset = append(w1);
+    l1.biasOffset = append(b1);
     RigExecMlLayer l2;
-    l2.inputCount = 3; l2.outputCount = 2;
+    l2.inputCount = 3;
+    l2.outputCount = 2;
     l2.activation = RigExecMlActivation::Tanh;
-    l2.weightOffset = append(w2); l2.biasOffset = append(b2);
+    l2.weightOffset = append(w2);
+    l2.biasOffset = append(b2);
     RigExecMlLayer l3;
-    l3.inputCount = 2; l3.outputCount = 2;
+    l3.inputCount = 2;
+    l3.outputCount = 2;
     l3.activation = RigExecMlActivation::Linear;
-    l3.weightOffset = append(w3); l3.biasOffset = append(b3);
+    l3.weightOffset = append(w3);
+    l3.biasOffset = append(b3);
     net.layers = {l1, l2, l3};
     net.inputMean = {0.5f, -0.5f};
     net.inputScale = {2.0f, 0.5f};
@@ -307,10 +324,11 @@ TestMlp()
     std::vector<double> scratch(RigExecMlScratchSize(net));
     double out[2];
     RigExecMlEvaluate(net, input, 1.0, scratch.data(), out);
-    CHECK(std::abs(out[0] - y[0]) < 1e-12 && std::abs(out[1] - y[1]) < 1e-12);
+    CHECK(std::abs(out[0] - y[0]) < RigExecTestTol::Reconstruct &&
+          std::abs(out[1] - y[1]) < RigExecTestTol::Reconstruct);
     RigExecMlEvaluate(net, input, 0.25, scratch.data(), out);
-    CHECK(std::abs(out[0] - 0.25 * y[0]) < 1e-12 &&
-          std::abs(out[1] - 0.25 * y[1]) < 1e-12);
+    CHECK(std::abs(out[0] - 0.25 * y[0]) < RigExecTestTol::Reconstruct &&
+          std::abs(out[1] - 0.25 * y[1]) < RigExecTestTol::Reconstruct);
     // Mask zero is RigLogic's switch to the defaults, not a zero scale.
     RigExecMlEvaluate(net, input, 0.0, scratch.data(), out);
     CHECK(out[0] == 0.0 && out[1] == 1.0);
@@ -318,8 +336,7 @@ TestMlp()
     // Every activation, against its definition.
     CHECK(RigExecMlActivate(RigExecMlActivation::Relu, -2.0, 0) == 0.0);
     CHECK(RigExecMlActivate(RigExecMlActivation::Relu, 2.0, 0) == 2.0);
-    CHECK(RigExecMlActivate(RigExecMlActivation::LeakyRelu, -2.0, 0.2) ==
-          -0.4);
+    CHECK(RigExecMlActivate(RigExecMlActivation::LeakyRelu, -2.0, 0.2) == -0.4);
     CHECK(RigExecMlActivate(RigExecMlActivation::Sigmoid, 0.3, 0) ==
           Sigmoid(0.3));
     CHECK(RigExecMlActivate(RigExecMlActivation::Linear, -7.5, 0) == -7.5);
@@ -338,8 +355,10 @@ TestMlp()
     // The authored form builds the same network: weights, then biases.
     RigExecMlNetwork built;
     std::vector<float> weights, biases;
-    for (const auto *w : {&w1, &w2, &w3}) weights.insert(weights.end(), w->begin(), w->end());
-    for (const auto *b : {&b1, &b2, &b3}) biases.insert(biases.end(), b->begin(), b->end());
+    for (const auto *w : {&w1, &w2, &w3})
+        weights.insert(weights.end(), w->begin(), w->end());
+    for (const auto *b : {&b1, &b2, &b3})
+        biases.insert(biases.end(), b->begin(), b->end());
     CHECK(RigExecMlBuildNetwork(2, {3, 2, 2}, {2, 3, 0}, {0.1f, 0.0f, 0.0f},
                                 weights, biases, &built, &error));
     built.inputMean = net.inputMean;
@@ -350,9 +369,9 @@ TestMlp()
     CHECK(std::abs(again[0] - y[0]) < 1e-6 && std::abs(again[1] - y[1]) < 1e-6);
     CHECK(!RigExecMlBuildNetwork(2, {3, 2}, {2, 3, 0}, {}, weights, biases,
                                  &built, &error));
-    CHECK(!RigExecMlBuildNetwork(2, {3, 2, 2}, {2, 3, 0}, {}, weights,
-                                 std::vector<float>(biases.begin(), biases.end() - 1),
-                                 &built, &error));
+    CHECK(!RigExecMlBuildNetwork(
+        2, {3, 2, 2}, {2, 3, 0}, {}, weights,
+        std::vector<float>(biases.begin(), biases.end() - 1), &built, &error));
 }
 
 } // namespace

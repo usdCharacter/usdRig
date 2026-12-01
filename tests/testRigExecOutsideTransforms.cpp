@@ -12,6 +12,7 @@
 #include "rigExec/api/frozenContext.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecSchema/schemaNames.h"
+#include "rigExecTestTol.h"
 
 #include "pxr/base/gf/rotation.h"
 #include "pxr/base/plug/registry.h"
@@ -601,7 +602,7 @@ TestInsideAsset()
 // magnitude; published matrices are double. Measured (Windows, MSVC): points
 // bit-identical, matrices 1.3e-15; kNearMatrixTolerance is the bound the
 // float32 switch has to meet or consciously relax.
-constexpr double kNearMatrixTolerance = 1e-14;
+constexpr double kNearMatrixTolerance = RigExecTestTol::UnitNorm;
 
 // Times past every sample the example authors, where only the asset's
 // ancestor moves. The outside target's asset-space frame is a stage seed of
@@ -685,7 +686,7 @@ TestOutsideTarget()
 // bit-identical, aim matrices 4.3e-12. The bounds below are what the float32
 // switch has to meet or consciously relax; points keep one float ulp because
 // a double residue rounds to float either way.
-constexpr double kFarMatrixBound = 1e-11;
+constexpr double kFarMatrixBound = RigExecTestTol::Accumulate;
 constexpr double kFarPointUlpBound = 1.0;
 
 void
@@ -817,7 +818,7 @@ CheckProjector(const GfVec3d &origin, bool animated, const char *label)
     return deviation;
 }
 
-constexpr double kProjectorTolerance = 1e-15;
+constexpr double kProjectorTolerance = RigExecTestTol::Roundoff;
 
 void
 TestProjector()

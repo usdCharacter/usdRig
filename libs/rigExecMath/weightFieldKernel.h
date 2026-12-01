@@ -6,6 +6,7 @@
 #define RIGEXEC_MATH_WEIGHT_FIELD_KERNEL_H
 
 #include "matrixKernel.h"
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
 
 #include <algorithm>
@@ -75,7 +76,8 @@ RigExecRigidWorldToLocalKernel(const std::array<D, 4> &points, bool valid,
                 return false;
     const M rigid = removeScaleShear(placement);
     const RigExecReal det = rigid.GetDeterminant();
-    if (!std::isfinite(det) || std::abs(det) < 1e-12)
+    if (!std::isfinite(det) ||
+        std::abs(det) < kRigExecWeightFrameSingularDeterminant)
         return false;
     *worldToLocal = rigid.GetInverse();
     return true;
@@ -151,7 +153,7 @@ RigExecSegmentDistanceKernel(const V &p, const V &a, const V &b)
 {
     const V ab = b - a;
     const float lengthSq = ab.GetLengthSq();
-    if (lengthSq <= 1e-20f)
+    if (lengthSq <= kRigExecFloatLengthSqEpsilon)
         return (p - a).GetLength();
     const float t = RigExecWeightClamp01(((p - a) * ab) / lengthSq);
     return (p - (a + ab * t)).GetLength();

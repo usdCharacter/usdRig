@@ -1,4 +1,5 @@
 #include "rigExecSchema/schemaNames.h"
+#include "rigExecTestTol.h"
 // RigExec end-to-end evaluation tests over the spec §4.5/§4.6 arm assets:
 // evaluated transforms (controls, FK, IK, blend, joints), animated inputs,
 // and the staged geometry mover pipeline.
@@ -313,7 +314,8 @@ TestIkAndBlend(const std::string &examplesDir)
         for (int i = 0; i < 3; ++i) {
             for (int p = 0; p < 4; ++p) {
                 const bool ok =
-                    Near(ikFrames[i].points[p], expected[i].points[p], 1e-9);
+                    Near(ikFrames[i].points[p], expected[i].points[p],
+                         RigExecTestTol::Solve);
                 CHECK(ok);
                 if (!ok) {
                     std::printf(
@@ -329,7 +331,7 @@ TestIkAndBlend(const std::string &examplesDir)
         // Aggregate rest sets travel with the frames.
         CHECK(ik.rests.size() == 3);
         if (ik.rests.size() == 3) {
-            CHECK(Near(ik.rests[2][0], rests[2][0], 1e-9));
+            CHECK(Near(ik.rests[2][0], rests[2][0], RigExecTestTol::Solve));
         }
     }
 
@@ -340,7 +342,7 @@ TestIkAndBlend(const std::string &examplesDir)
         CompiledJointFrame(stage, SdfPath("/ArmAsset/Rig"),
                            SdfPath("/ArmAsset/Rig/Joints/Shoulder/Elbow/Wrist"),
                            UsdTimeCode::Default());
-    CHECK(Near(wrist.Origin(), expected[2].Origin(), 1e-9));
+    CHECK(Near(wrist.Origin(), expected[2].Origin(), RigExecTestTol::Solve));
 
     // The wrist reaches (or soft-clamps toward) the authored goal.
     CHECK((wrist.Origin() - GfVec3d(6, 13, 2)).GetLength() < 0.5);
@@ -664,7 +666,8 @@ TestShotAnimation(const std::string &examplesDir)
         const auto expected = RigExecSolveTwoBoneIk(
             DirectControlFrame(root, t), DirectControlFrame(handIk, t),
             DirectControlFrame(pole, t), rests, params);
-        CHECK(Near(wrist.Origin(), expected[2].Origin(), 1e-9));
+        CHECK(
+            Near(wrist.Origin(), expected[2].Origin(), RigExecTestTol::Solve));
     }
 }
 
@@ -1278,7 +1281,8 @@ TestControlAvarScaleDrivesMatrixMover()
         CHECK(frameIt != ReadFrame(pose).controlFrames.end());
         if (frameIt != ReadFrame(pose).controlFrames.end()) {
             for (size_t i = 0; i < expectedFrame.size(); ++i) {
-                CHECK(Near(frameIt->second.points[i], expectedFrame[i], 1e-9));
+                CHECK(Near(frameIt->second.points[i], expectedFrame[i],
+                           RigExecTestTol::Solve));
             }
         }
 
@@ -3974,12 +3978,12 @@ TestConnectionReadPhaseOnSolverInput(const std::string &examplesDir)
                     1e-3));
         // ...an undeclared connection and `base` read around it...
         CHECK(Near(connected.ExtractTranslation(),
-                   authored.ExtractTranslation(), 1e-9));
+                   authored.ExtractTranslation(), RigExecTestTol::Solve));
         CHECK(Near(base.ExtractTranslation(), authored.ExtractTranslation(),
-                   1e-9));
+                   RigExecTestTol::Solve));
         // ...and `final` reads through it.
-        CHECK(
-            Near(final.ExtractTranslation(), half.ExtractTranslation(), 1e-9));
+        CHECK(Near(final.ExtractTranslation(), half.ExtractTranslation(),
+                   RigExecTestTol::Solve));
     }
 }
 
@@ -4890,16 +4894,16 @@ TestConnectionReadPhaseOnConstraintAndAvar(const std::string &examplesDir)
             !Near(base.ExtractTranslation(), final.ExtractTranslation(), 1e-3));
         // ...an undeclared twist reads around it, `final` through it.
         CHECK(Near(connected.ExtractTranslation(), base.ExtractTranslation(),
-                   1e-9));
+                   RigExecTestTol::Solve));
         CHECK(Near(connectedFinal.ExtractTranslation(),
-                   final.ExtractTranslation(), 1e-9));
+                   final.ExtractTranslation(), RigExecTestTol::Solve));
         GfMatrix4d fromFloat, fromFloatFinal;
         CHECK(twistElbow(Wiring::Connected, &fromFloat, true));
         CHECK(twistElbow(Wiring::ConnectedFinal, &fromFloatFinal, true));
         CHECK(Near(fromFloat.ExtractTranslation(), base.ExtractTranslation(),
-                   1e-9));
+                   RigExecTestTol::Solve));
         CHECK(Near(fromFloatFinal.ExtractTranslation(),
-                   final.ExtractTranslation(), 1e-9));
+                   final.ExtractTranslation(), RigExecTestTol::Solve));
 
         double liftBase = -1, liftFinal = -1, liftConnected = -1,
                liftConnectedFinal = -1;
@@ -5112,7 +5116,7 @@ TestConstraintRewireIsStructural(const std::string &examplesDir)
     CHECK(recorded() == -1);
 
     twist.SetConnections({degrees.GetPath()});
-    CHECK(Near(elbowAt(), at20, 1e-9));
+    CHECK(Near(elbowAt(), at20, RigExecTestTol::Solve));
     const size_t rewired = evaluator.GetCompiledRigSignature();
     CHECK(rewired != unrevised);
     CHECK(recorded() == 0);
@@ -5127,7 +5131,7 @@ TestConstraintRewireIsStructural(const std::string &examplesDir)
     twist.ClearConnections();
     twist.ClearMetadata(TfToken("rigExecReadPhase"));
     twist.Set(40.0);
-    CHECK(Near(elbowAt(), atFinal, 1e-9));
+    CHECK(Near(elbowAt(), atFinal, RigExecTestTol::Solve));
 }
 
 // Who answers for a bad declaration: the operation that reads the input.
@@ -5349,10 +5353,10 @@ TestOutsideNamedAttributeReadPhase(const std::string &examplesDir)
         CHECK(!Near(base, final, 1e-3));
         CHECK(handAt(Wiring::Connected, &connected, &applied));
         CHECK(applied == 0);
-        CHECK(Near(connected, base, 1e-12));
+        CHECK(Near(connected, base, RigExecTestTol::Reconstruct));
         CHECK(handAt(Wiring::ConnectedFinal, &connectedFinal, &applied));
         CHECK(applied == -1);
-        CHECK(Near(connectedFinal, final, 1e-12));
+        CHECK(Near(connectedFinal, final, RigExecTestTol::Reconstruct));
     }
 }
 

@@ -21,6 +21,7 @@
 
 #include "avarScale.h"
 #include "limbStretchKernel.h"
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
 
 #include <algorithm>
@@ -316,7 +317,7 @@ DecomposeEuler(const M4 &rot, const char order[3], const RigExecReal hint[3],
     const RigExecReal b = std::atan2(-e * C(k, i), cosB);
     RigExecReal a, g;
     const RigExecReal deg = 180.0 / std::acos(-1.0);
-    if (cosB > 1e-9) {
+    if (cosB > kRigExecGimbalEpsilon) {
         a = std::atan2(e * C(k, j), C(k, k));
         g = std::atan2(e * C(j, i), C(i, i));
     } else {
@@ -441,12 +442,15 @@ RigExecIkFkMatchRestLengths(const RigExecReal origins[3][3],
     const RigExecReal rawLower = distance(origins[1], origins[2]);
     const RigExecReal spacedUpper = distance(spaced[0], spaced[1]);
     const RigExecReal spacedLower = distance(spaced[1], spaced[2]);
-    *upper = spacedUpper +
-             upperOffset * (rawUpper > 1e-12 ? spacedUpper / rawUpper : 1.0);
-    *lower = spacedLower +
-             lowerOffset * (rawLower > 1e-12 ? spacedLower / rawLower : 1.0);
+    *upper = spacedUpper + upperOffset * (rawUpper > kRigExecLengthEpsilon
+                                              ? spacedUpper / rawUpper
+                                              : 1.0);
+    *lower = spacedLower + lowerOffset * (rawLower > kRigExecLengthEpsilon
+                                              ? spacedLower / rawLower
+                                              : 1.0);
     const RigExecReal raw = rawUpper + rawLower;
-    *factor = raw > 1e-12 ? (spacedUpper + spacedLower) / raw : 1.0;
+    *factor =
+        raw > kRigExecLengthEpsilon ? (spacedUpper + spacedLower) / raw : 1.0;
 }
 
 /// The upper and lower stretch scales whose RigExecLimbSegmentLengths are
@@ -467,7 +471,8 @@ RigExecIkFkMatchSolveStretch(RigExecReal restUpper, RigExecReal restLower,
         RigExecLimbSegmentLengths(restUpper, restLower, dist, poleUpper,
                                   poleLower, p, &u, &l);
         const RigExecReal eu = u - want[0], el = l - want[1];
-        if (std::abs(eu) < 1e-12 && std::abs(el) < 1e-12)
+        if (std::abs(eu) < kRigExecIkFkMatchConvergence &&
+            std::abs(el) < kRigExecIkFkMatchConvergence)
             break;
         const RigExecReal h = 1e-6;
         RigExecLimbStretch q = p;
@@ -481,7 +486,7 @@ RigExecIkFkMatchSolveStretch(RigExecReal restUpper, RigExecReal restLower,
         const RigExecReal j00 = (u1 - u) / h, j01 = (u2 - u) / h;
         const RigExecReal j10 = (l1 - l) / h, j11 = (l2 - l) / h;
         const RigExecReal det = j00 * j11 - j01 * j10;
-        if (!(std::abs(det) > 1e-14))
+        if (!(std::abs(det) > kRigExecIkFkJacobianDeterminant))
             break;
         p.upperScale -= (j11 * eu - j01 * el) / det;
         p.lowerScale -= (-j10 * eu + j00 * el) / det;
@@ -544,7 +549,7 @@ RigExecIkFkMatchIk(const RigExecIkFkMatchIkInputs &in,
     RigExecReal pole[3] = {mid[0], mid[1], mid[2]};
     const RigExecReal pin = std::min(std::max(in.limb.pin, 0.0), 1.0);
     const RigExecReal distance = pin > 0.0 ? 0.0 : in.poleDistance;
-    if (dist > 1e-12) {
+    if (dist > kRigExecLengthEpsilon) {
         for (RigExecReal &v : aim)
             v /= dist;
         const RigExecReal along = k::Dot3(upper, aim);
@@ -566,7 +571,7 @@ RigExecIkFkMatchIk(const RigExecIkFkMatchIkInputs &in,
             for (int c = 0; c < 3; ++c)
                 side[c] -= aim[c] * d;
             const RigExecReal sl = k::Length3(side);
-            if (sl > 1e-12) {
+            if (sl > kRigExecLengthEpsilon) {
                 for (int c = 0; c < 3; ++c)
                     bend[c] = side[c] / sl;
             } else {
@@ -672,13 +677,14 @@ RigExecIkFkMatchFk(const RigExecIkFkMatchFkInputs &in,
     out->upperScale = in.upperScale;
     out->lowerScale = in.lowerScale;
     RigExecReal ratio[3] = {1, 1, 1};
-    if (in.hasStretch && in.restUpper > 1e-12 && in.restLower > 1e-12) {
+    if (in.hasStretch && in.restUpper > kRigExecLengthEpsilon &&
+        in.restLower > kRigExecLengthEpsilon) {
         out->upperScale = span(0, 1) / in.restUpper;
         out->lowerScale = span(1, 2) / in.restLower;
-        if (std::abs(in.upperScale) > 1e-12) {
+        if (std::abs(in.upperScale) > kRigExecScaleEpsilon) {
             ratio[1] = out->upperScale / in.upperScale;
         }
-        if (std::abs(in.lowerScale) > 1e-12) {
+        if (std::abs(in.lowerScale) > kRigExecScaleEpsilon) {
             ratio[2] = out->lowerScale / in.lowerScale;
         }
     }
@@ -747,9 +753,9 @@ RigExecIkFkMatchShownSide(RigExecReal switchValue, RigExecReal ikValue,
 {
     if (!(weight > 0.0))
         return RigExecIkFkMatchShown::None;
-    if (std::abs(switchValue - (1.0 - ikValue)) <= 1e-9)
+    if (std::abs(switchValue - (1.0 - ikValue)) <= kRigExecSwitchValueTolerance)
         return RigExecIkFkMatchShown::IkSide;
-    if (std::abs(switchValue - ikValue) <= 1e-9)
+    if (std::abs(switchValue - ikValue) <= kRigExecSwitchValueTolerance)
         return RigExecIkFkMatchShown::FkSide;
     return RigExecIkFkMatchShown::None;
 }

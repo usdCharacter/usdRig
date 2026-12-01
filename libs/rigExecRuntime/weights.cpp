@@ -4,6 +4,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecRuntime/store.h"
 #include "rigExecRuntime/spaces.h"
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/realMath.h"
 #include "rigExecMath/volumeFieldCheck.h"
 #include "rigExecMath/weightFieldKernel.h"
@@ -501,7 +502,7 @@ bool
 _RrFactorMatrix(const RrMat4r &self, RrMat4r *r, RrVec3r *s, RrMat4r *u,
                 RrVec3r *t, RrMat4r *p)
 {
-    const RigExecReal eps = 1e-10;
+    const RigExecReal eps = kRigExecMatrixFactorEpsilon;
 
     p->SetDiagonal(1);
 

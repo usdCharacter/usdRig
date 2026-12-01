@@ -13,6 +13,7 @@
 #include "rigExec/internal/frameExtraction.h"
 #include "rigExec/internal/solverKernels.h"
 #include "rigExecMath/autoClavicleKernel.h"
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/harmonicsKernel.h"
 #include "rigExecMath/ikFkMatchKernel.h"
 #include "rigExecMath/spaceMatchKernel.h"
@@ -1182,7 +1183,7 @@ Filter(const GfMatrix4d &m, const GfVec3d &axis, int filter)
     if (filter != 1 && filter != 2)
         return m;
     const double length = axis.GetLength();
-    if (length < 1e-12)
+    if (length < rigExec::kRigExecLengthEpsilon)
         return m;
     const GfVec3d a = axis / length;
     Parts d = Decompose(m);
@@ -1191,7 +1192,7 @@ Filter(const GfMatrix4d &m, const GfVec3d &axis, int filter)
     GfQuatd twist(q.GetReal(), along * a);
     const double norm = std::sqrt(twist.GetReal() * twist.GetReal() +
                                   twist.GetImaginary().GetLengthSq());
-    twist = norm < 1e-12
+    twist = norm < rigExec::kRigExecQuatNormEpsilon
                 ? GfQuatd::GetIdentity()
                 : GfQuatd(twist.GetReal() / norm, twist.GetImaginary() / norm);
     d.rotation = filter == 1 ? twist : (q * twist.GetInverse()).GetNormalized();
@@ -1214,7 +1215,7 @@ Mask(const GfMatrix4d &m, const bool translation[3], const bool rotation[3],
         double x = 0.0, y = 0.0, z = 0.0;
         const double sinY = GfClamp(r[0][2], -1.0, 1.0);
         y = std::asin(sinY);
-        if (std::abs(sinY) < 1.0 - 1e-9) {
+        if (std::abs(sinY) < 1.0 - rigExec::kRigExecGimbalEpsilon) {
             x = std::atan2(r[1][2], r[2][2]);
             z = std::atan2(r[0][1], r[0][0]);
         } else {

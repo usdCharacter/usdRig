@@ -7,6 +7,7 @@
 /// rotation filters and the axis masks. The native, runtime and op
 /// evaluators instantiate these one definitions.
 
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
 
 #include <algorithm>
@@ -25,7 +26,6 @@ RigExecIdentityLandmarksT()
             Vec3(0.0, 0.0, 1.0)};
 }
 
-/// 1e-10 of the rest frame's longest edge, and at least 1e-10.
 template <class Vec3>
 RigExecReal
 RigExecFrameEpsilonT(const std::array<Vec3, 4> &restPoints)
@@ -33,7 +33,7 @@ RigExecFrameEpsilonT(const std::array<Vec3, 4> &restPoints)
     const RigExecReal lx = (restPoints[1] - restPoints[0]).GetLength();
     const RigExecReal ly = (restPoints[2] - restPoints[0]).GetLength();
     const RigExecReal lz = (restPoints[3] - restPoints[0]).GetLength();
-    return 1e-10 * std::max({1.0, lx, ly, lz});
+    return kRigExecFrameEpsilonScale * std::max({1.0, lx, ly, lz});
 }
 
 /// Row-basis matrix [q1-q0; q2-q0; q3-q0]: with the row-vector convention
@@ -126,14 +126,14 @@ RigExecElementOutSpaceT(const std::array<Vec3, 4> &posed,
     for (size_t a = 0; a < 3; ++a) {
         Vec3 direction = posed[a + 1] - origin;
         const RigExecReal posedLength = direction.GetLength();
-        if (posedLength < 1e-12)
+        if (posedLength < kRigExecLengthEpsilon)
             return m;
         direction /= posedLength;
         RigExecReal ratio = 1.0;
         if (rest) {
             const RigExecReal restLength =
                 ((*rest)[a + 1] - (*rest)[0]).GetLength();
-            if (restLength > 1e-12)
+            if (restLength > kRigExecLengthEpsilon)
                 ratio = posedLength / restLength;
         }
         rm.SetRow(int(a), Vec4(direction[0] * ratio, direction[1] * ratio,
@@ -313,7 +313,7 @@ RigExecFilterSpaceRotationT(const Mat4 &m, const Vec3 &axis, int filter)
     if (filter != kRigExecSwitchTwist && filter != kRigExecSwitchSwing)
         return m;
     const RigExecReal length = axis.GetLength();
-    if (length < 1e-12)
+    if (length < kRigExecLengthEpsilon)
         return m;
     using D = switchMathDetail::Decomposed<Mat4>;
     using Quat = typename D::Quat;
@@ -324,7 +324,7 @@ RigExecFilterSpaceRotationT(const Mat4 &m, const Vec3 &axis, int filter)
     Quat twist(q.GetReal(), a * along);
     const RigExecReal norm = std::sqrt(twist.GetReal() * twist.GetReal() +
                                        twist.GetImaginary().GetLengthSq());
-    if (norm < 1e-12)
+    if (norm < kRigExecQuatNormEpsilon)
         twist = Quat::GetIdentity();
     else
         twist = Quat(twist.GetReal() / norm, twist.GetImaginary() / norm);
@@ -364,7 +364,7 @@ RigExecMaskTransformT(const Mat4 &m, const bool translation[3],
         const RigExecReal r02 = r[0][2];
         const RigExecReal sinY = r02 < -1.0 ? -1.0 : (r02 > 1.0 ? 1.0 : r02);
         y = std::asin(sinY);
-        if (std::abs(sinY) < 1.0 - 1e-9) {
+        if (std::abs(sinY) < 1.0 - kRigExecGimbalEpsilon) {
             x = std::atan2(r[1][2], r[2][2]);
             z = std::atan2(r[0][1], r[0][0]);
         } else {

@@ -5,6 +5,7 @@
 #include "rigExecOps/internalOps.h"
 #include "rigExecOps/opIo.h"
 #include "rigExecEvalCore/weights.h"
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
 #include "rigExecMath/spatialAccel.h"
 #include "rigExecMath/weightFieldKernel.h"
@@ -183,7 +184,8 @@ BeginField(const WeightFieldSettings &p, const RigExecOpIo &io,
     field->points = In<Points>(io, ports.points);
     const Mat4r rigid = In<Mat4r>(io, ports.placement)->RemoveScaleShear();
     const rigExec::RigExecReal det = rigid.GetDeterminant();
-    if (!std::isfinite(det) || std::abs(det) < 1e-12)
+    if (!std::isfinite(det) ||
+        std::abs(det) < rigExec::kRigExecWeightFrameSingularDeterminant)
         return Fail(error, op, "degenerate placement");
     field->worldToLocal = rigid.GetInverse();
     auto &f = field->falloff;

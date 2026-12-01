@@ -23,6 +23,7 @@
 #include "rigExec/internal/inputReplay.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExecTestTol.h"
 
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/getenv.h"
@@ -584,8 +585,8 @@ TestARestThatMovesAloneStillRecomposes(const std::string &examplesDir)
         CHECK(found != ReadFrame(pose).jointFramesFinal.end());
         if (found != ReadFrame(pose).jointFramesFinal.end()) {
             const double origin = found->second.Origin()[0];
-            CHECK(GfIsClose(origin, x, 1e-9));
-            if (!GfIsClose(origin, x, 1e-9)) {
+            CHECK(GfIsClose(origin, x, RigExecTestTol::Solve));
+            if (!GfIsClose(origin, x, RigExecTestTol::Solve)) {
                 std::printf("    frame %g: child at %g, expected %g\n", frame,
                             origin, x);
             }

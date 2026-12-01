@@ -9,6 +9,7 @@
 #include "rangeRunner.h"
 #include "rigExecMath/real.h"
 #include "smoothKernel.h"
+#include "rigExecMath/epsilons.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -276,7 +277,8 @@ RigExecApplyTransportWithRestData(
         const Wide edge = deltaMushDetail::Convert<Wide>(posed[neighbor]) -
                           deltaMushDetail::Convert<Wide>(posed[i]);
         Wide tp = edge - deltaMushDetail::Dot(edge, np) * np;
-        if (tp.GetLengthSq() <= edge.GetLengthSq() * 1e-24 ||
+        if (tp.GetLengthSq() <=
+                edge.GetLengthSq() * kRigExecCollapsedEdgeRatioSq ||
             !deltaMushDetail::Normalize(&tp)) {
             if (refuse(i))
                 return false;
@@ -663,9 +665,10 @@ RigExecBuildDeltaMushRestData(
         RigExecReal length = (deltaMushDetail::Convert<Wide>(rest[a]) -
                               deltaMushDetail::Convert<Wide>(rest[b]))
                                  .GetLength();
-        RigExecReal w = distanceWeight == 0 ? 1
-                                            : std::pow(std::max(length, 1e-12),
-                                                       -distanceWeight);
+        RigExecReal w = distanceWeight == 0
+                            ? 1
+                            : std::pow(std::max(length, kRigExecLengthEpsilon),
+                                       -distanceWeight);
         if (!std::isfinite(w))
             return false;
         built.neighbors[a].emplace_back(b, w);
@@ -1266,7 +1269,8 @@ RigExecApplyDeltaMushWithRestDataMasked(
                 deltaMushDetail::Convert<Wide>(smoothPosed[neighbor]) -
                 deltaMushDetail::Convert<Wide>(smoothPosed[i]);
             Wide tp = edge - deltaMushDetail::Dot(edge, np) * np;
-            if (tp.GetLengthSq() <= edge.GetLengthSq() * 1e-24 ||
+            if (tp.GetLengthSq() <=
+                    edge.GetLengthSq() * kRigExecCollapsedEdgeRatioSq ||
                 !deltaMushDetail::Normalize(&tp)) {
                 failed[i] = 1;
                 continue;
@@ -1349,11 +1353,14 @@ ComputationMapValid(const Matrix &computationToTarget)
         for (int col = 0; col < 4; ++col)
             if (!std::isfinite(computationToTarget[row][col]))
                 return false;
-    return !(std::abs(computationToTarget[0][3]) > 1e-12 ||
-             std::abs(computationToTarget[1][3]) > 1e-12 ||
-             std::abs(computationToTarget[2][3]) > 1e-12 ||
-             std::abs(computationToTarget[3][3] - 1) > 1e-12 ||
-             std::abs(computationToTarget.GetDeterminant()) < 1e-14);
+    return !(
+        std::abs(computationToTarget[0][3]) > kRigExecAffineColumnTolerance ||
+        std::abs(computationToTarget[1][3]) > kRigExecAffineColumnTolerance ||
+        std::abs(computationToTarget[2][3]) > kRigExecAffineColumnTolerance ||
+        std::abs(computationToTarget[3][3] - 1) >
+            kRigExecAffineColumnTolerance ||
+        std::abs(computationToTarget.GetDeterminant()) <
+            kRigExecSingularMatrixDeterminant);
 }
 
 // Runs \p apply(local, kept) on \p points carried into computation space by
@@ -1912,7 +1919,8 @@ RigExecApplyDeltaMushGroup(
                 deltaMushDetail::Convert<Wide>(smoothPosed[size_t(neighbor)]) -
                 deltaMushDetail::Convert<Wide>(smoothPosed[l]);
             Wide tp = edge - deltaMushDetail::Dot(edge, np) * np;
-            if (tp.GetLengthSq() <= edge.GetLengthSq() * 1e-24 ||
+            if (tp.GetLengthSq() <=
+                    edge.GetLengthSq() * kRigExecCollapsedEdgeRatioSq ||
                 !deltaMushDetail::Normalize(&tp))
                 continue;
             const Wide bp = deltaMushDetail::Cross(np, tp);

@@ -8,6 +8,7 @@
 #include "rigExec/internal/moverPacket.h"
 #include "rigExec/internal/moverGraph.h"
 
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/geometryKernels.h"
 
 #include <algorithm>
@@ -481,9 +482,9 @@ _OracleCurveMover(const rigExec::RigExecMoverOracleContext &ctx)
                 const GfVec3d y = rest[2] - rest[0];
                 const GfVec3d z = rest[3] - rest[0];
                 const double determinant = GfDot(x, GfCross(y, z));
-                const double epsilon =
-                    1e-10 * std::max({1.0, x.GetLength(), y.GetLength(),
-                                      z.GetLength()});
+                const double epsilon = rigExec::kRigExecFrameEpsilonScale *
+                                       std::max({1.0, x.GetLength(),
+                                                 y.GetLength(), z.GetLength()});
                 if (std::abs(determinant) < epsilon * epsilon * epsilon)
                     return point;
                 const GfVec3d delta = point - rest[0];

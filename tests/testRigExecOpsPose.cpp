@@ -15,6 +15,7 @@
 #include "rigExecRuntime/rbfSolver.h"
 #include "rigExecRuntime/spaceSwitchMath.h"
 #include "rigExecRigTypes/rigTypes.h"
+#include "rigExecTestTol.h"
 
 #include "opAllocationCount.h"
 
@@ -210,7 +211,7 @@ TestSpaceCheckpoint()
     const Mat4d expected =
         eval::SpaceCheckpointMatrix<Math>(inputs.data(), 2, anchor);
     CHECK(SameBits(h.Out<Mat4d>(0), expected));
-    CHECK(std::abs(expected._mtx[3][1] - 9.0) < 1e-9);
+    CHECK(std::abs(expected._mtx[3][1] - 9.0) < RigExecTestTol::Solve);
     Mat4d moving = anchor;
     std::string steadyError;
     CHECK(opAllocationCount::AtMost(

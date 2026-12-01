@@ -3,6 +3,7 @@
 // constant-velocity silence, and the start-from-rest rule of a short history.
 // Header-only and USD-free.
 #include "rigExecMath/harmonicsKernel.h"
+#include "rigExecTestTol.h"
 
 #include <array>
 #include <cmath>
@@ -17,15 +18,16 @@ namespace {
 int failures = 0;
 constexpr double kPi = 3.14159265358979323846;
 
-#define CHECK(cond)                                                        \
-    do {                                                                   \
-        if (!(cond)) {                                                     \
-            ++failures;                                                    \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);    \
-        }                                                                  \
+#define CHECK(cond)                                                            \
+    do {                                                                       \
+        if (!(cond)) {                                                         \
+            ++failures;                                                        \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);        \
+        }                                                                      \
     } while (0)
 
-bool Near(double a, double b, double tolerance = 1e-12)
+bool
+Near(double a, double b, double tolerance = RigExecTestTol::Reconstruct)
 {
     return std::fabs(a - b) <= tolerance * (1.0 + std::fabs(b));
 }
@@ -34,25 +36,27 @@ using Samples = std::vector<std::array<double, 3>>;
 
 // The offset written as the method describes it, structured differently
 // from the kernel: accelerations first, then the ring of each.
-void Reference(const RigExecHarmonicsSettings &s,
-               const RigExecHarmonicsParameters &p, const Samples &positions,
-               double out[3])
+void
+Reference(const RigExecHarmonicsSettings &s,
+          const RigExecHarmonicsParameters &p, const Samples &positions,
+          double out[3])
 {
     const double length = s.waves * s.waveLength;
     const size_t current = positions.size() - 1;
     out[0] = out[1] = out[2] = 0.0;
     for (size_t k = 1; k <= current; ++k) {
         const double phase = double(k) * s.frequency;
-        if (!(phase < length)) break;
+        if (!(phase < length))
+            break;
         const size_t i = current - k;
-        if (i == 0 && s.ignoreFirstFrame) break;
+        if (i == 0 && s.ignoreFirstFrame)
+            break;
         const auto &prev = positions[i == 0 ? 0 : i - 1];
         const auto &here = positions[i];
         const auto &next = positions[i + 1];
         const double envelope =
-            (1.0 - p.termination) *
-                (std::exp(-p.decay * phase / length) -
-                 phase * std::exp(-p.decay) / length) +
+            (1.0 - p.termination) * (std::exp(-p.decay * phase / length) -
+                                     phase * std::exp(-p.decay) / length) +
             p.termination;
         const double ring =
             std::sin(phase * 2.0 * kPi / s.waveLength) * envelope;
@@ -66,18 +70,20 @@ void Reference(const RigExecHarmonicsSettings &s,
     }
 }
 
-bool Offset(const RigExecHarmonicsSettings &s,
-            const RigExecHarmonicsParameters &p, const Samples &positions,
-            double out[3])
+bool
+Offset(const RigExecHarmonicsSettings &s, const RigExecHarmonicsParameters &p,
+       const Samples &positions, double out[3])
 {
     std::vector<double> flat;
-    for (const auto &q : positions) flat.insert(flat.end(), q.begin(), q.end());
+    for (const auto &q : positions)
+        flat.insert(flat.end(), q.begin(), q.end());
     return RigExecHarmonicsOffset(
         s, p, reinterpret_cast<const double(*)[3]>(flat.data()),
         positions.size(), out);
 }
 
-void TestWindow()
+void
+TestWindow()
 {
     RigExecHarmonicsSettings s;
     // 5 waves of 5 frames ring for 25 phase frames: k = 1..24.
@@ -87,7 +93,7 @@ void TestWindow()
     CHECK(RigExecHarmonicsRingingCount(s) == 12);
     s.frequency = 0.5;
     CHECK(RigExecHarmonicsRingingCount(s) == 49);
-    s.frequency = 3.0;  // 25 / 3: k = 1..8
+    s.frequency = 3.0; // 25 / 3: k = 1..8
     CHECK(RigExecHarmonicsRingingCount(s) == 8);
     s.frequency = 0.0;
     CHECK(!RigExecHarmonicsSettingsValid(s));
@@ -99,7 +105,8 @@ void TestWindow()
     CHECK(!RigExecHarmonicsSettingsValid(s));
 }
 
-void TestSilence()
+void
+TestSilence()
 {
     RigExecHarmonicsSettings s;
     RigExecHarmonicsParameters p;
@@ -109,12 +116,15 @@ void TestSilence()
     CHECK(out[0] == 0.0 && out[1] == 0.0 && out[2] == 0.0);
     // Constant velocity: no acceleration, no ring.
     Samples moving;
-    for (int i = 0; i < 30; ++i) moving.push_back({0.5 * i, -0.25 * i, 0.0});
+    for (int i = 0; i < 30; ++i)
+        moving.push_back({0.5 * i, -0.25 * i, 0.0});
     CHECK(Offset(s, p, moving, out));
-    CHECK(Near(out[0], 0.0, 1e-9) && Near(out[1], 0.0, 1e-9) && out[2] == 0.0);
+    CHECK(Near(out[0], 0.0, RigExecTestTol::Solve) &&
+          Near(out[1], 0.0, RigExecTestTol::Solve) && out[2] == 0.0);
 }
 
-void TestImpulseMatchesReference()
+void
+TestImpulseMatchesReference()
 {
     RigExecHarmonicsSettings s;
     RigExecHarmonicsParameters p;
@@ -129,7 +139,8 @@ void TestImpulseMatchesReference()
         double got[3], want[3];
         CHECK(Offset(s, p, positions, got));
         Reference(s, p, positions, want);
-        for (int a = 0; a < 3; ++a) CHECK(Near(got[a], want[a]));
+        for (int a = 0; a < 3; ++a)
+            CHECK(Near(got[a], want[a]));
     }
     // A random walk, with every option moved off its default.
     s.frequency = 1.3;
@@ -148,10 +159,12 @@ void TestImpulseMatchesReference()
     double got[3], want[3];
     CHECK(Offset(s, p, walk, got));
     Reference(s, p, walk, want);
-    for (int a = 0; a < 3; ++a) CHECK(Near(got[a], want[a]));
+    for (int a = 0; a < 3; ++a)
+        CHECK(Near(got[a], want[a]));
 }
 
-void TestLinearAndDeterministic()
+void
+TestLinearAndDeterministic()
 {
     RigExecHarmonicsSettings s;
     RigExecHarmonicsParameters p;
@@ -165,7 +178,7 @@ void TestLinearAndDeterministic()
     CHECK(Offset(s, p, b, ob));
     CHECK(Offset(s, p, a, again));
     for (int k = 0; k < 3; ++k) {
-        CHECK(Near(ob[k], 3.0 * oa[k], 1e-10));
+        CHECK(Near(ob[k], 3.0 * oa[k], RigExecTestTol::Compose));
         CHECK(std::memcmp(&oa[k], &again[k], sizeof(double)) == 0);
     }
     // Samples older than the window are never read.
@@ -173,10 +186,12 @@ void TestLinearAndDeterministic()
     longer.insert(longer.end(), a.begin(), a.end());
     double ol[3];
     CHECK(Offset(s, p, longer, ol));
-    for (int k = 0; k < 3; ++k) CHECK(std::memcmp(&oa[k], &ol[k], sizeof(double)) == 0);
+    for (int k = 0; k < 3; ++k)
+        CHECK(std::memcmp(&oa[k], &ol[k], sizeof(double)) == 0);
 }
 
-void TestShortHistoryStartsFromRest()
+void
+TestShortHistoryStartsFromRest()
 {
     RigExecHarmonicsSettings s;
     RigExecHarmonicsParameters p;
@@ -197,9 +212,10 @@ void TestShortHistoryStartsFromRest()
     CHECK(none[0] == 0.0);
 }
 
-}  // namespace
+} // namespace
 
-int main()
+int
+main()
 {
     TestWindow();
     TestSilence();

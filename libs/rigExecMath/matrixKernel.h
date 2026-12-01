@@ -6,6 +6,7 @@
 #ifndef RIGEXEC_MATH_MATRIX_KERNEL_H
 #define RIGEXEC_MATH_MATRIX_KERNEL_H
 
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
 
 #include <algorithm>
@@ -204,7 +205,7 @@ RigExecDecomposePartialTransformKernel(const M &transform)
     for (int axis = 0; axis < 3; ++axis) {
         const D row(basis[axis][0], basis[axis][1], basis[axis][2]);
         const RigExecReal length = row.GetLength();
-        if (length > 1e-12) {
+        if (length > kRigExecLengthEpsilon) {
             d.scale[axis] = length;
             const D unit = row / length;
             basis[axis][0] = unit[0];

@@ -26,6 +26,7 @@
 #ifndef RIGEXEC_MATH_PATH_CURVE_KERNEL_H
 #define RIGEXEC_MATH_PATH_CURVE_KERNEL_H
 
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
 
 #include <cmath>
@@ -255,7 +256,8 @@ ParameterAt(const RigExecPathCurve &c, long s, RigExecScratch target,
         return 1.0;
     }
     RigExecScratch lo = 0.0, hi = 1.0, t = target / length;
-    const RigExecScratch tolerance = 1e-12 * (length > 1.0 ? length : 1.0);
+    const RigExecScratch tolerance =
+        kRigExecRelativeLengthTolerance * (length > 1.0 ? length : 1.0);
     for (int i = 0; i < 32; ++i) {
         const RigExecScratch f = PartialLength(c, s, t) - target;
         if (std::fabs(f) <= tolerance) {
@@ -356,7 +358,7 @@ RigExecSamplePath(const RigExecPathCurve &curve, RigExecReal distance,
     RigExecReal d[3];
     Evaluate(curve, segment, t, point, d);
     const auto planar = [](const RigExecReal v[3]) {
-        return v[0] * v[0] + v[2] * v[2] > 1e-24;
+        return v[0] * v[0] + v[2] * v[2] > kRigExecPlanarLengthSqEpsilon;
     };
     if (!planar(d)) {
         // The chord of this segment, then of each earlier one.

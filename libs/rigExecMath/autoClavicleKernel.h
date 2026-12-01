@@ -8,6 +8,7 @@
 #define RIGEXEC_MATH_AUTO_CLAVICLE_KERNEL_H
 
 #include "limbStretchKernel.h"
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
 
 #include <algorithm>
@@ -282,7 +283,7 @@ SlerpUnit(const RigExecReal *a, const RigExecReal *b, RigExecReal t,
     RigExecReal axis[3];
     Cross(a, b, axis);
     const RigExecReal angle = std::atan2(Normalize(axis), Dot(a, b));
-    if (angle < 1e-12) {
+    if (angle < kRigExecAngleEpsilon) {
         out[0] = a[0], out[1] = a[1], out[2] = a[2];
         return;
     }
@@ -297,7 +298,7 @@ SwingAboutX(const RigExecReal *q, RigExecReal *swing)
     const RigExecReal w = q[0], x = q[1], y = q[2], z = q[3];
     RigExecReal tw[4] = {w, x, 0.0, 0.0};
     const RigExecReal size = std::sqrt(tw[0] * tw[0] + tw[1] * tw[1]);
-    if (size < 1.0e-9) {
+    if (size < kRigExecSwingTwistNormEpsilon) {
         tw[0] = 1.0;
         tw[1] = 0.0;
     } else {
@@ -335,7 +336,7 @@ PoseWeights(const RigExecAutoClavicleConstantsView &c, const RigExecReal *d,
     // The shortest arc from X to d.
     RigExecReal q[4];
     const RigExecReal dot = d[0];
-    if (dot < -1.0 + 1e-12) {
+    if (dot < -1.0 + kRigExecAntiparallelTolerance) {
         q[0] = 0.0, q[1] = 0.0, q[2] = 1.0, q[3] = 0.0;
     } else {
         q[0] = 1.0 + dot, q[1] = 0.0, q[2] = -d[2], q[3] = d[1];
@@ -443,7 +444,7 @@ RigExecAutoClavicleShift(const RigExecAutoClavicleConstantsView &c,
         RigExecReal axis[3];
         Cross(d0, d, axis);
         const RigExecReal angle = std::atan2(Normalize(axis), Dot(d0, d)) * w;
-        if (!(angle > 1e-12))
+        if (!(angle > kRigExecAngleEpsilon))
             return;
         RigExecReal arm[3] = {origin[0] - pivot[0], origin[1] - pivot[1],
                               origin[2] - pivot[2]};
@@ -506,7 +507,8 @@ RigExecAutoClavicleShift(const RigExecAutoClavicleConstantsView &c,
             RigExecReal v[3] = {target[0] - root[0], target[1] - root[1],
                                 target[2] - root[2]};
             const RigExecReal dist = Normalize(v);
-            if (!(dist > 1e-9 && a > 1e-9 && b > 1e-9))
+            if (!(dist > kRigExecMinLength && a > kRigExecMinLength &&
+                  b > kRigExecMinLength))
                 return false;
             RigExecReal la = a, lb = b;
             if (f.hasLimb) {
@@ -522,13 +524,17 @@ RigExecAutoClavicleShift(const RigExecAutoClavicleConstantsView &c,
                                   (target[2] - p[2]) * (target[2] - p[2]))
                       : b;
                 const RigExecReal restUpper =
-                    f.limbRestUpper > 1e-12 ? f.limbRestUpper * carryScale : a;
+                    f.limbRestUpper > kRigExecLengthEpsilon
+                        ? f.limbRestUpper * carryScale
+                        : a;
                 const RigExecReal restLower =
-                    f.limbRestLower > 1e-12 ? f.limbRestLower * carryScale : b;
+                    f.limbRestLower > kRigExecLengthEpsilon
+                        ? f.limbRestLower * carryScale
+                        : b;
                 RigExecLimbSegmentLengths(restUpper, restLower, dist, poleUpper,
                                           poleLower, limb, &la, &lb);
-                la = std::max(la, 1e-9);
-                lb = std::max(lb, 1e-9);
+                la = std::max(la, kRigExecMinLength);
+                lb = std::max(lb, kRigExecMinLength);
             }
             const RigExecReal reach =
                 std::clamp(dist, std::abs(la - lb), la + lb);
@@ -547,7 +553,7 @@ RigExecAutoClavicleShift(const RigExecAutoClavicleConstantsView &c,
             RigExecReal along = Dot(bend, v);
             for (int k = 0; k < 3; ++k)
                 bend[k] -= v[k] * along;
-            if (Normalize(bend) < 1e-9) {
+            if (Normalize(bend) < kRigExecMinLength) {
                 for (int k = 0; k < 3; ++k)
                     bend[k] = dFk[k];
                 along = Dot(bend, v);

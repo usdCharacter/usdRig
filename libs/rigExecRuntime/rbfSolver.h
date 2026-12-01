@@ -4,6 +4,7 @@
 #ifndef RIGEXEC_RUNTIME_RBF_SOLVER_H
 #define RIGEXEC_RUNTIME_RBF_SOLVER_H
 
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/rbfMethodKernel.h"
 #include "rigExecMath/dualQuatMath.h"
 #include "rigExecMath/realMath.h"
@@ -266,7 +267,7 @@ RrRbfSwingTwist(const RrQuatr &quaternion, const RrVec3r &axis, RrQuatr *swing,
     RigExecReal tw[4] = {w, ax * dot, ay * dot, az * dot};
     const RigExecReal size = std::sqrt(tw[0] * tw[0] + tw[1] * tw[1] +
                                        tw[2] * tw[2] + tw[3] * tw[3]);
-    if (size < 1.0e-9) {
+    if (size < kRigExecSwingTwistNormEpsilon) {
         tw[0] = 1.0;
         tw[1] = tw[2] = tw[3] = 0.0;
     } else {
@@ -503,7 +504,7 @@ RrRbfSolver::_MeasureTranslationRadius() const
                 continue;
             }
             const RigExecReal value = TranslationDistance(&here, other);
-            if (value <= RrRbfSameTranslation) {
+            if (value <= kRigExecRbfSameTranslation) {
                 continue;
             }
             if (!found || value < best) {

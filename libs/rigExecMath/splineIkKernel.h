@@ -9,6 +9,7 @@
 #define RIGEXEC_MATH_SPLINE_IK_KERNEL_H
 
 #include "chainSolverKernel.h"
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
 
 #include <algorithm>
@@ -19,9 +20,6 @@
 #include <vector>
 
 namespace rigExec {
-
-/// Below this a length, a handle or a curve is collapsed.
-constexpr RigExecReal kRigExecSplineIkEpsilon = 1e-10;
 
 namespace splineIkDetail {
 
@@ -238,7 +236,8 @@ public:
         // Safeguarded Newton; [bl, bh] always brackets the root.
         RigExecScratch bl = a, bh = b;
         RigExecScratch u = a + (b - a) * (target / cellLength);
-        const RigExecScratch tolerance = 1e-15 * std::max(1.0, _length);
+        const RigExecScratch tolerance =
+            kRigExecArcLengthTolerance * std::max(1.0, _length);
         for (int iteration = 0; iteration < 32; ++iteration) {
             const RigExecScratch g = _Quadrature(a, u) - target;
             if (std::abs(g) <= tolerance)
@@ -255,7 +254,8 @@ public:
                                       : 0.5 * (bl + bh);
             if (!(next > bl && next < bh))
                 next = 0.5 * (bl + bh);
-            if (std::abs(next - u) <= 1e-16 * std::max(1.0, u)) {
+            if (std::abs(next - u) <=
+                kRigExecCurveParamStepTolerance * std::max(1.0, u)) {
                 u = next;
                 break;
             }

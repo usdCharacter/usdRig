@@ -4,6 +4,7 @@
 #include "rigExec/internal/weightReference.h"
 #include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExec/internal/moverGraph.h"
+#include "rigExecMath/epsilons.h"
 #include "rigExecMath/volumeFieldCheck.h"
 #include "rigExec/api/gfWeightFields.h"
 #include "pxr/usd/usdGeom/pointBased.h"
@@ -230,7 +231,8 @@ ResolveVolume(const RigExecWeightReferenceContext &context,
     // anisotropy (see the RigExecVolumeWeight schema doc).
     GfMatrix4d rigid = placement->RemoveScaleShear();
     const double det = rigid.GetDeterminant();
-    if (!std::isfinite(det) || std::abs(det) < 1e-12) {
+    if (!std::isfinite(det) ||
+        std::abs(det) < kRigExecWeightFrameSingularDeterminant) {
         *error = who() + ": degenerate volume placement";
         return false;
     }
