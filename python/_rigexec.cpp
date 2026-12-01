@@ -27,6 +27,8 @@
 #include "rigExecGpu/gpuRunner.h"
 #include "rigExec/api/gfMath.h"
 #include "rigExecMath/rbf.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecMath/geometryKernels.h"
 #include "rigExecAuthoring/generateSkinWeights.h"
@@ -594,6 +596,14 @@ _SeqToDoubles(const py::object &obj)
     return out;
 }
 
+std::vector<rigExec::RigExecReal>
+_SeqToReals(const py::object &obj)
+{
+    std::vector<rigExec::RigExecReal> out;
+    rigExec::RigExecAssignElements(&out, _SeqToDoubles(obj));
+    return out;
+}
+
 GfVec3d
 _SeqToVec3d(const py::object &obj)
 {
@@ -642,7 +652,7 @@ _RbfDescFrom(const py::object &poses, const py::object &translations,
     if (!twistAxis.is_none()) {
         desc.twistAxis = rigExec::RigExecToRr(_SeqToVec3d(twistAxis));
     }
-    desc.regularization = regularization;
+    desc.regularization = rigExec::RigExecToReal(regularization);
     desc.enableRotation = enableRotation;
     desc.enableTranslation = enableTranslation;
     return desc;
@@ -660,7 +670,7 @@ _RbfTable(const rigExec::RigExecRbfSolver &solver,
     for (const rigExec::RrVec3d &t : solver.GetTranslations()) {
         translations.append(py::make_tuple(t[0], t[1], t[2]));
     }
-    for (const std::vector<double> &row : solver.GetWeights()) {
+    for (const std::vector<rigExec::RigExecReal> &row : solver.GetWeights()) {
         weights.append(py::cast(row));
     }
     py::list poseTypes;
@@ -713,23 +723,25 @@ _RbfSolverFromTable(const py::dict &table)
     // measure its own; the per-pose ones and the inverted matrix are adopted
     // wholesale, because a shipped table's widths may carry a painted
     // poseFalloff that no falloff vector would reproduce.
-    desc.radius = get("radius").is_none() ? 0.0 : get("radius").cast<double>();
-    desc.translationRadius = get("translation_radius").is_none()
-                                 ? 0.0
-                                 : get("translation_radius").cast<double>();
+    desc.radius = rigExec::RigExecToReal(
+        get("radius").is_none() ? 0.0 : get("radius").cast<double>());
+    desc.translationRadius =
+        rigExec::RigExecToReal(get("translation_radius").is_none()
+                                   ? 0.0
+                                   : get("translation_radius").cast<double>());
     desc.normalize =
         get("normalize").is_none() ? true : get("normalize").cast<bool>();
 
-    std::vector<std::vector<double>> weights;
+    std::vector<std::vector<rigExec::RigExecReal>> weights;
     if (!get("weights").is_none()) {
         for (const py::handle &row : py::iterable(get("weights"))) {
             weights.push_back(
-                _SeqToDoubles(py::reinterpret_borrow<py::object>(row)));
+                _SeqToReals(py::reinterpret_borrow<py::object>(row)));
         }
     }
     rigExec::RigExecRbfSolver solver(desc);
-    solver.SetSolvedTable(_SeqToDoubles(get("radii")),
-                          _SeqToDoubles(get("translation_radii")), weights);
+    solver.SetSolvedTable(_SeqToReals(get("radii")),
+                          _SeqToReals(get("translation_radii")), weights);
     if (weights.empty()) {
         solver.Solve();
     }
@@ -4011,7 +4023,10 @@ PYBIND11_MODULE(_rigexec, m)
                 pts.emplace_back(p[0], p[1], p[2]);
             for (const auto &c : controlPoints)
                 cvs.emplace_back(c[0], c[1], c[2]);
-            const rigExec::RigExecNurbsCurve curve{&cvs, order, &knots};
+            std::vector<rigExec::RigExecReal> knotScratch;
+            const std::vector<rigExec::RigExecReal> &realKnots =
+                rigExec::RigExecVectorAs(knots, &knotScratch);
+            const rigExec::RigExecNurbsCurve curve{&cvs, order, &realKnots};
             if (!curve.IsValid()) {
                 throw py::value_error(
                     "bind_wire: control points, order and knots do not "
@@ -4090,7 +4105,8 @@ PYBIND11_MODULE(_rigexec, m)
             // the conventional default and leaves the fit alone; the share is floored
             // at 0.05.
             if (std::abs(pose_falloff - 0.3) > 1.0e-6) {
-                solver.ScaleWidths(std::max(pose_falloff / 0.3, 0.05));
+                solver.ScaleWidths(
+                    rigExec::RigExecToReal(std::max(pose_falloff / 0.3, 0.05)));
                 solver.Solve();
             }
             py::dict table = _RbfTable(solver, desc, kernel);
@@ -4157,7 +4173,9 @@ PYBIND11_MODULE(_rigexec, m)
                     "or uniform, not '" +
                     mode + "'");
             }
-            return rigExec::RigExecBone2dCrossScale(scaling, sx, squashFactor);
+            return rigExec::RigExecBone2dCrossScale(
+                scaling, rigExec::RigExecToReal(sx),
+                rigExec::RigExecToReal(squashFactor));
         },
         py::arg("scaling_mode"), py::arg("sx"), py::arg("squash_factor") = 1.0,
         "The scale across a 2D bone for along-bone scale sx under\n"
@@ -4191,7 +4209,7 @@ PYBIND11_MODULE(_rigexec, m)
             if (haveTranslation) {
                 moved = rigExec::RigExecToRr(_SeqToVec3d(translation));
             }
-            std::vector<double> out;
+            std::vector<rigExec::RigExecReal> out;
             solver.Evaluate(euler, haveTranslation ? &moved : nullptr, &out,
                             allow_negative);
             return out;

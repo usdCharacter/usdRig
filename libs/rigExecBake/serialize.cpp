@@ -7,6 +7,7 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecScene/providerRecordExport.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <map>
@@ -517,7 +518,7 @@ _FileFill::_Constants(fb::RigExecWireConstants *constants)
     for (char v : program.noScaleAvars) {
         constants->noScaleAvars.push_back(v ? uint8_t(1) : uint8_t(0));
     }
-    constants->avarConstants = program.avarConstants;
+    RigExecAssignElements(&constants->avarConstants, program.avarConstants);
     constants->rotationSign.assign(program.rotationSign.begin(),
                                    program.rotationSign.end());
 }
@@ -1111,10 +1112,10 @@ _FileFill::_Pose(fb::RigExecWireDomainPose *pose)
         out.gain = c.gain;
         out.kernel = c.kernel;
         out.normalize = c.normalize;
-        out.swings = c.swings;
-        out.widths = c.widths;
-        out.gains = c.gains;
-        out.weights = c.weights;
+        RigExecAssignElements(&out.swings, c.swings);
+        RigExecAssignElements(&out.widths, c.widths);
+        RigExecAssignElements(&out.gains, c.gains);
+        RigExecAssignElements(&out.weights, c.weights);
         out.hasLimb = ac.operation.hasLimb;
         out.frames.resize(13);
         out.frames[0].slot = ac.slot;

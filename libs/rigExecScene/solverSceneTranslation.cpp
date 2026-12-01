@@ -7,6 +7,7 @@
 #include "rigExec/internal/pathText.h"
 #include "rigExec/internal/solverKernels.h"
 #include "rigExec/api/types.h"
+#include "rigExecMath/realConvert.h"
 #include "pxr/base/vt/types.h"
 #include "pxr/base/gf/math.h"
 #include "pxr/base/tf/staticTokens.h"
@@ -252,8 +253,8 @@ RigExecTranslateSceneSolver(const RigExecSceneDescriptors &scene,
             return false;
         s.ikParams.softDistancePolicy = policy == SchemaValueText::softDistance;
         s.ikParams.scaleSegments = scaling == SchemaValueText::toChild;
-        s.ikParams.preferredBendRadians =
-            initial(SchemaAttrText::rigExecPreferredBendRadians, 0.0);
+        s.ikParams.preferredBendRadians = rigExec::RigExecToReal(
+            initial(SchemaAttrText::rigExecPreferredBendRadians, 0.0));
         s.ikParams.stretch = initial(SchemaAttrText::inputsStretch, 1.0f);
         s.ikParams.softness = initial(SchemaAttrText::inputsSoftness, 0.0f);
         if (!s.degenerate)
@@ -384,16 +385,16 @@ RigExecTranslateSceneSolver(const RigExecSceneDescriptors &scene,
             !bind(_tokens->inputsTwist, 0.0) ||
             !bind(_tokens->inputsMinLengthRatio, 0.0))
             return false;
-        s.splineParams.preserveVolume =
-            initial(SchemaAttrText::inputsPreserveVolume, 1.0);
-        s.splineParams.midFollowWeight =
-            initial(SchemaAttrText::inputsMidFollowWeight, 0.5);
-        s.splineParams.roll =
-            GfDegreesToRadians(initial(SchemaAttrText::inputsRoll, 0.0));
-        s.splineParams.twist =
-            GfDegreesToRadians(initial(SchemaAttrText::inputsTwist, 0.0));
-        s.splineParams.minLengthRatio =
-            initial(SchemaAttrText::inputsMinLengthRatio, 0.0);
+        s.splineParams.preserveVolume = rigExec::RigExecToReal(
+            initial(SchemaAttrText::inputsPreserveVolume, 1.0));
+        s.splineParams.midFollowWeight = rigExec::RigExecToReal(
+            initial(SchemaAttrText::inputsMidFollowWeight, 0.5));
+        s.splineParams.roll = rigExec::RigExecToReal(
+            GfDegreesToRadians(initial(SchemaAttrText::inputsRoll, 0.0)));
+        s.splineParams.twist = rigExec::RigExecToReal(
+            GfDegreesToRadians(initial(SchemaAttrText::inputsTwist, 0.0)));
+        s.splineParams.minLengthRatio = rigExec::RigExecToReal(
+            initial(SchemaAttrText::inputsMinLengthRatio, 0.0));
 
     } else if (s.kind == RigExecSolverKind::Skeleton2d) {
         RigExecSceneSkeleton2dDescriptor skeleton;

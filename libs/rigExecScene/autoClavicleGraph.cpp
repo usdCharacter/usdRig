@@ -4,6 +4,8 @@
 #include "rigExec/internal/frameExtraction.h"
 #include "rigExec/internal/pathText.h"
 #include "rigExecMath/rbf.h"
+#include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExec/api/gfMath.h"
 #include "pxr/base/gf/quatf.h"
 #include "pxr/base/vt/types.h"
@@ -165,7 +167,7 @@ RigExecBindAutoClavicle(const RigExecSceneDescriptors &scene,
         return false;
     for (int r = 0; r < 3; ++r)
         for (int k = 0; k < 3; ++k)
-            c.basis[r * 3 + k] = basis[r][k];
+            c.basis[r * 3 + k] = RigExecToReal(basis[r][k]);
     if (falloffs.size() != rotations.size() || gains.size() != rotations.size())
         return Fail(
             error,
@@ -182,7 +184,7 @@ RigExecBindAutoClavicle(const RigExecSceneDescriptors &scene,
             desc.poses.push_back(RigExecRbfEulerFromQuaternion(
                 RigExecToRr(GfQuatd(rotations[i].GetReal(),
                                     GfVec3d(rotations[i].GetImaginary())))));
-            desc.falloffs.push_back(double(falloffs[i]));
+            desc.falloffs.push_back(RigExecReal(falloffs[i]));
             desc.poseTypes.push_back(RigExecRbfPoseType::Swing);
         }
         RigExecRbfSolver solver(desc);
@@ -193,7 +195,7 @@ RigExecBindAutoClavicle(const RigExecSceneDescriptors &scene,
         c.normalize = desc.normalize;
         const auto &radii = solver.GetRadii();
         for (size_t i = 0; i < rotations.size(); ++i) {
-            RrQuatd swing, twist;
+            RrQuatr swing, twist;
             RigExecRbfSwingTwist(
                 RigExecRbfQuaternionFromEuler(solver.GetPoses()[i]),
                 desc.twistAxis, &swing, &twist);
@@ -202,8 +204,8 @@ RigExecBindAutoClavicle(const RigExecSceneDescriptors &scene,
                 c.swings.push_back(swing.GetImaginary()[k]);
             c.widths.push_back(i < radii.size() ? radii[i]
                                                 : solver.GetRadius());
-            c.gains.push_back(gains[i]);
-            for (double w : solver.GetWeights()[i])
+            c.gains.push_back(RigExecToReal(gains[i]));
+            for (RigExecReal w : solver.GetWeights()[i])
                 c.weights.push_back(w);
         }
     }
@@ -338,39 +340,47 @@ RigExecRunAutoClavicle(const RigExecBoundAutoClavicle &op,
         in.upperOffset = scalar(9, 0);
         in.lowerOffset = scalar(10, 0);
     }
-    double delta[3];
+    RigExecReal delta[3];
     GfMatrix4d shifted = matrices[0];
+    std::array<std::vector<RigExecReal>, 10> scratch;
+    const auto rows = [&](size_t k) {
+        return RigExecElementsAs(matrices[k].data(), 16, &scratch[k]);
+    };
     RigExecAutoClavicleFrames frames;
-    frames.targetPosed = matrices[0].data();
-    frames.pivotPosed = matrices[1].data();
-    frames.anchorPosed = matrices[2].data();
-    frames.anchorDefault = matrices[3].data();
-    frames.fkPosed = matrices[4].data();
+    frames.targetPosed = rows(0);
+    frames.pivotPosed = rows(1);
+    frames.anchorPosed = rows(2);
+    frames.anchorDefault = rows(3);
+    frames.fkPosed = rows(4);
     for (size_t i = 0; i < 3; ++i)
-        frames.fkDefault[i] = matrices[5 + i].data();
+        frames.fkDefault[i] = rows(5 + i);
     if (op.frames[8] != UINT64_MAX)
-        frames.ikTargetPosed = matrices[8].data();
+        frames.ikTargetPosed = rows(8);
     if (op.frames[9] != UINT64_MAX)
-        frames.polePosed = matrices[9].data();
-    frames.ikBlend = in.ikBlend;
-    frames.amount = in.amount;
+        frames.polePosed = rows(9);
+    frames.ikBlend = rigExec::RigExecToReal(in.ikBlend);
+    frames.amount = rigExec::RigExecToReal(in.amount);
     frames.hasLimb = op.hasLimb;
     if (op.hasLimb) {
-        frames.limb.stretch = in.stretch;
-        frames.limb.pin = in.pin;
-        frames.limb.upperScale = in.upperScale;
-        frames.limb.lowerScale = in.lowerScale;
-        frames.limb.softDistance = in.softDistance;
-        frames.limb.scaleCalibration = in.scaleCalibration;
-        frames.twistRadians = in.twistDegrees * std::acos(-1.0) / 180;
-        frames.limbRestUpper = (matrices[11].ExtractTranslation() -
-                                matrices[10].ExtractTranslation())
-                                   .GetLength() +
-                               in.upperOffset;
-        frames.limbRestLower = (matrices[12].ExtractTranslation() -
-                                matrices[11].ExtractTranslation())
-                                   .GetLength() +
-                               in.lowerOffset;
+        frames.limb.stretch = rigExec::RigExecToReal(in.stretch);
+        frames.limb.pin = rigExec::RigExecToReal(in.pin);
+        frames.limb.upperScale = rigExec::RigExecToReal(in.upperScale);
+        frames.limb.lowerScale = rigExec::RigExecToReal(in.lowerScale);
+        frames.limb.softDistance = rigExec::RigExecToReal(in.softDistance);
+        frames.limb.scaleCalibration =
+            rigExec::RigExecToReal(in.scaleCalibration);
+        frames.twistRadians =
+            rigExec::RigExecToReal(in.twistDegrees * std::acos(-1.0) / 180);
+        frames.limbRestUpper =
+            RigExecToReal((matrices[11].ExtractTranslation() -
+                           matrices[10].ExtractTranslation())
+                              .GetLength() +
+                          in.upperOffset);
+        frames.limbRestLower =
+            RigExecToReal((matrices[12].ExtractTranslation() -
+                           matrices[11].ExtractTranslation())
+                              .GetLength() +
+                          in.lowerOffset);
     }
     RigExecAutoClavicleShift(op.constants, frames, delta);
     shifted.SetTranslateOnly(shifted.ExtractTranslation() +

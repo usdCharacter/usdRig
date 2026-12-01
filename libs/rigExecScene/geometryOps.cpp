@@ -16,6 +16,7 @@
 
 #include "rigExec/api/opFields.h"
 #include "rigExec/api/registry.h"
+#include "rigExecMath/realConvert.h"
 
 #include "pxr/base/tf/staticTokens.h"
 
@@ -224,8 +225,8 @@ BuildPayload(RigExecRevisionOp op, const RigExecMoverParameters &p,
         break;
     case RigExecRevisionOp::Wire:
         s.wire.order = p.curveOrder;
-        s.wire.knots = p.curveKnots;
-        s.wire.dropoffDistance = p.dropoffDistance;
+        rigExec::RigExecAssignElements(&s.wire.knots, p.curveKnots);
+        s.wire.dropoffDistance = rigExec::RigExecToReal(p.dropoffDistance);
         *payload = &s.wire;
         break;
     case RigExecRevisionOp::RecomputeNormals:

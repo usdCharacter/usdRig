@@ -2,6 +2,7 @@
 #define RIGEXEC_GRAPH_POSE_PROGRAM_H
 #include "rigExecMath/poseArithmeticKernel.h"
 #include "rigExecMath/rbf.h"
+#include "rigExecMath/real.h"
 #include "rigExec/api/gfMath.h"
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/tf/token.h"
@@ -30,6 +31,6 @@ bool RigExecRunSpaceSwitchMatrix(const RigExecSpaceSwitchRecord &,
 RigExecPoseInterpolatorStatus
 RigExecRunPoseInterpolator(RigExecPoseInterpolatorRecord &,
                            const RigExecPoseInterpolatorInputs &,
-                           std::vector<double> *);
+                           std::vector<RigExecReal> *);
 } // namespace rigExec
 #endif

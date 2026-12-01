@@ -1,6 +1,7 @@
 #include "pxr/base/gf/vec3i.h"
 #include "providerRecordExport.h"
 #include "rigExec/internal/pathText.h"
+#include "rigExecMath/realConvert.h"
 #include <type_traits>
 #include "pxr/base/gf/vec2f.h"
 #include "pxr/base/gf/vec3f.h"
@@ -146,7 +147,8 @@ RigExecExportProviderRecords(const RigExecProviderProgram &program,
                     frame.flags = value.flags;
                     for (size_t p = 0; p < 4; ++p)
                         for (size_t a = 0; a < 3; ++a)
-                            frame.points[p][a] = value.points[p][int(a)];
+                            frame.points[p][a] =
+                                rigExec::RigExecToReal(value.points[p][int(a)]);
                     target.value = frame;
                 } else if constexpr (std::is_same_v<T, VtValue>) {
                     return Boxed(value, &target.value);

@@ -1,6 +1,7 @@
 #include "poseProgram.h"
 #include "constraintProgram.h"
 #include "rigExecMath/providerArithmeticKernel.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/switchMathKernel.h"
 #include "pxr/base/gf/matrix3d.h"
 #include "pxr/base/gf/rotation.h"
@@ -68,8 +69,10 @@ RigExecComposePoseAvars(double tx, double ty, double tz, double sx, double sy,
     // The token's text as a field read: GetString() on an empty token reads a
     // function-local static.
     return RigExecProviderComposeAvars<PoseMath>(
-        tx, ty, tz, sx, sy, sz, rx, ry, rz, spin,
-        std::string_view(order.GetText(), order.size()));
+        RigExecToReal(tx), RigExecToReal(ty), RigExecToReal(tz),
+        RigExecToReal(sx), RigExecToReal(sy), RigExecToReal(sz),
+        RigExecToReal(rx), RigExecToReal(ry), RigExecToReal(rz),
+        RigExecToReal(spin), std::string_view(order.GetText(), order.size()));
 }
 bool
 RigExecRunSpaceSwitchMatrix(const RigExecSpaceSwitchRecord &record,
@@ -93,7 +96,7 @@ RigExecRunSpaceSwitch(const RigExecSpaceSwitchRecord &record,
 RigExecPoseInterpolatorStatus
 RigExecRunPoseInterpolator(RigExecPoseInterpolatorRecord &record,
                            const RigExecPoseInterpolatorInputs &input,
-                           std::vector<double> *output)
+                           std::vector<RigExecReal> *output)
 {
     return RigExecRunPoseInterpolatorArithmetic<PoseMath>(record, input,
                                                           output);

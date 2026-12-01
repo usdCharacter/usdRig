@@ -12,6 +12,7 @@
 #include "rigExecOps/constraint/autoClavicleOps.h"
 #include "rigExecOps/solver/splineIkOps.h"
 #include "rigExecRigTypes/rigTypes.h"
+#include "rigExecMath/realConvert.h"
 
 #include "pxr/base/gf/math.h"
 
@@ -691,7 +692,8 @@ RigExecWriteSolverOpInputs(const RigExecSolverRecord &s,
         if (!input.refreshIkParams ||
             payload.softDistancePolicy != node.softDistancePolicy ||
             payload.scaleSegments != node.scaleSegments ||
-            !Same(payload.scaleCalibration, node.scaleCalibration))
+            !Same(rigExec::RigExecToReal(payload.scaleCalibration),
+                  rigExec::RigExecToReal(node.scaleCalibration)))
             return Fail(error, "two-bone IK settings moved");
         GfMatrix4d space = input.ikSpace;
         if (input.hasSpace) {
@@ -1407,10 +1409,13 @@ RigExecAddIkFkMatchOp(const RigExecIkFkMatchOpConstants &constants,
                                     constants.poleWorld.end());
     payload.poleSourceRides.assign(constants.poleSourceRides.begin(),
                                    constants.poleSourceRides.end());
-    payload.ikValue = constants.ikValue;
-    payload.scaleCalibration = constants.scaleCalibration;
-    payload.upperLengthOffset = constants.upperLengthOffset;
-    payload.lowerLengthOffset = constants.lowerLengthOffset;
+    payload.ikValue = rigExec::RigExecToReal(constants.ikValue);
+    payload.scaleCalibration =
+        rigExec::RigExecToReal(constants.scaleCalibration);
+    payload.upperLengthOffset =
+        rigExec::RigExecToReal(constants.upperLengthOffset);
+    payload.lowerLengthOffset =
+        rigExec::RigExecToReal(constants.lowerLengthOffset);
     payload.stretchLimb = constants.stretchLimb;
     RigExecRigDescBuilder &b = *builder;
     RigExecIkFkMatchOpNode n;

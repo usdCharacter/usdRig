@@ -4,6 +4,7 @@
 #include "rigExecBake/pathTable.h"
 #include "rigExec/api/assetTransform.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExecMath/realConvert.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec2f.h"
@@ -685,7 +686,7 @@ RigExecBakeCaptureStatics(
         const RigExecBakedProgramImpl::ConstraintArrays &arrays =
             program.constraintArrays[k];
         fb::RigExecWireConstraintArrays &out = pose.constraintArrays[k];
-        out.weights = arrays.weights;
+        RigExecAssignElements(&out.weights, arrays.weights);
         out.translationOffsets.clear();
         out.translationOffsets.reserve(arrays.translationOffsets.size());
         for (const GfVec3d &v : arrays.translationOffsets) {
@@ -697,7 +698,7 @@ RigExecBakeCaptureStatics(
             out.rotationOffsets.push_back(_ToVec3d(v));
         }
         out.ok = arrays.ok;
-        out.poleWeights = arrays.poleWeights;
+        RigExecAssignElements(&out.poleWeights, arrays.poleWeights);
         out.poleOk = arrays.poleOk;
         out.diagnostics = arrays.diagnostics;
         out.poleDiagnostics = arrays.poleDiagnostics;
