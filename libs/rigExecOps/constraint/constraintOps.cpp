@@ -276,7 +276,8 @@ GatherSources(const char *op, const RigExecOpIo &io,
     for (size_t i = 0; i < n; ++i) {
         Source &s = (*sources)[i];
         s.frame = frames[i];
-        s.normalizedWeight = weights ? (*weights)[i] : 1.0;
+        s.normalizedWeight =
+            weights ? (*weights)[i] : rigExec::RigExecReal(1.0);
         s.translationOffset =
             translations ? (*translations)[i] : Vec3r(0.0, 0.0, 0.0);
         s.rotationOffsetDegrees =
@@ -583,7 +584,7 @@ AimOne(const RigExecOpBatch &batch, size_t k, std::string *error)
             out.flags |= rigExec::constraintDetail::kFrameDegenerate;
             return true;
         }
-        const rigExec::RigExecReal scale = 1.0 / total;
+        const rigExec::RigExecReal scale = rigExec::RigExecReal(1.0) / total;
         for (size_t a = 0; a < 3; ++a)
             target[a] = target[a] * scale;
     }

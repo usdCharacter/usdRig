@@ -1,4 +1,5 @@
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecOps/solver/skeleton2dOps.h"
 
 #include "rigExecOps/authoring.h"
@@ -246,14 +247,14 @@ GetBone(Reader &r, rigExec::RigExecBone2dSetup &b)
 {
     b.parent = r.I32();
     b.flags = r.U8();
-    b.minAngle = r.F64();
-    b.maxAngle = r.F64();
+    b.minAngle = rigExec::RigExecToReal(r.F64());
+    b.maxAngle = rigExec::RigExecToReal(r.F64());
     b.scaling = r.Enum(rigExec::RigExecBone2dScaling::Uniform);
-    b.squashFactor = r.F64();
-    b.maxStretch = r.F64();
+    b.squashFactor = rigExec::RigExecToReal(r.F64());
+    b.maxStretch = rigExec::RigExecToReal(r.F64());
     b.tipBone = r.I32();
-    b.tipX = r.F64();
-    b.tipY = r.F64();
+    b.tipX = rigExec::RigExecToReal(r.F64());
+    b.tipY = rigExec::RigExecToReal(r.F64());
     b.spaceBegin = r.U32();
     b.spaceCount = r.U32();
     b.spaceSelector = r.I32();
@@ -262,10 +263,10 @@ GetBone(Reader &r, rigExec::RigExecBone2dSetup &b)
     b.angleController = r.I32();
     b.posController = r.I32();
     b.scaleController = r.I32();
-    b.angleFactor = r.F64();
-    b.posFactorX = r.F64();
-    b.posFactorY = r.F64();
-    b.scaleFactor = r.F64();
+    b.angleFactor = rigExec::RigExecToReal(r.F64());
+    b.posFactorX = rigExec::RigExecToReal(r.F64());
+    b.posFactorY = rigExec::RigExecToReal(r.F64());
+    b.scaleFactor = rigExec::RigExecToReal(r.F64());
 }
 
 void

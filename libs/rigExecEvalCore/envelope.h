@@ -13,7 +13,7 @@
 //
 //   Math::Vec3f, Vec3d, Mat4, PartialDecomposition
 //        the host's vector, double-row matrix, and radial factorization;
-//        Mat4 must be the sixteen doubles the walk memo keys by, construct
+//        Mat4 must be the sixteen elements the walk memo keys by, construct
 //        from 1.0 for the identity, compare with ==, and carry
 //        TransformAffine(Vec3d).
 //   Math::ToFloat / ToDouble / Clamp
@@ -37,6 +37,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "rigExecEvalCore/kinds.h"
@@ -203,7 +205,7 @@ ApplyMatrixKernelRange(bool radial, const typename Math::Mat4 &transform,
         // denormals-are-zero; any other environment takes the transform.
         const bool shortcut = Math::FloatEnvironmentIsDefault();
         for (size_t i = begin; i < end; ++i) {
-            const RigExecReal w = envelope ? envelope[i] : 1.0;
+            const RigExecReal w = envelope ? envelope[i] : RigExecReal(1.0);
             if (w != cachedWeight) {
                 const RigExecReal clamped = Math::Clamp(w, 0.0, 1.0);
                 identity = clamped <= 0.0;
@@ -251,7 +253,7 @@ ApplyMatrixKernelRange(bool radial, const typename Math::Mat4 &transform,
         for (size_t i = begin; i < end; ++i) {
             pts[i] = Math::ToFloat(Math::ApplyWeightedMatrix(
                 Math::ToDouble(in[i]), transform,
-                envelope ? RigExecReal(envelope[i]) : 1.0));
+                envelope ? RigExecReal(envelope[i]) : RigExecReal(1.0)));
         }
     }
 }
@@ -278,14 +280,16 @@ ApplyMatrixSparseWalk(
     typename Math::Vec3f *data, size_t offset = 0,
     RigExecSparseWalkMemo<typename Math::Vec3f> *memo = nullptr)
 {
-    static_assert(sizeof(typename Math::Mat4) == 16 * sizeof(RigExecReal),
-                  "the transform keys by its sixteen doubles");
+    static_assert(
+        sizeof(typename Math::Mat4) ==
+            16 * sizeof(std::decay_t<
+                        decltype(std::declval<typename Math::Mat4>()[0][0])>),
+        "the transform keys by its sixteen elements");
     using Vec3f = typename Math::Vec3f;
     using Mat4 = typename Math::Mat4;
     using Mode = RigExecSparseWalkMode;
     Mode mode = Mode::Compute;
     if (memo) {
-        // The arm, then the transform's sixteen doubles.
         unsigned char params[1 + sizeof(Mat4)];
         params[0] = radial ? 1 : 0;
         std::memcpy(params + 1, Math::TransformBytes(transform), sizeof(Mat4));

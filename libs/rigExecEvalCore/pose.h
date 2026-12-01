@@ -173,7 +173,7 @@ Invert3(const typename Math::Mat3 &m, RigExecReal eps, typename Math::Mat3 *out,
                                       RigExecReal(FLT_MAX));
         return false;
     }
-    const RigExecReal rcp = 1.0 / det;
+    const RigExecReal rcp = RigExecReal(1.0) / det;
     typename Math::Mat3 inv = Math::Identity3();
     inv[0][0] = (-(a12 * a21) + a11 * a22) * rcp;
     inv[0][1] = (a02 * a21 - a01 * a22) * rcp;
@@ -417,7 +417,7 @@ FrameEpsilon(const std::array<typename Math::Vec3, 4> &restPoints)
         Length3<Math>(Sub3<Math>(restPoints[2], restPoints[0]));
     const RigExecReal lz =
         Length3<Math>(Sub3<Math>(restPoints[3], restPoints[0]));
-    return kRigExecFrameEpsilonScale * std::max({1.0, lx, ly, lz});
+    return kRigExecFrameEpsilonScale * std::max({RigExecReal(1.0), lx, ly, lz});
 }
 
 // The affine map restPoints -> posePoints, decomposed through the row
@@ -454,8 +454,9 @@ PointsToMatrix(const std::array<typename Math::Vec3, 4> &restPoints,
                 restPoints[0][2] * m3[2][2]));
     if (matrix) {
         *matrix = Math::Mat4FromElements(
-            m3[0][0], m3[0][1], m3[0][2], 0.0, m3[1][0], m3[1][1], m3[1][2],
-            0.0, m3[2][0], m3[2][1], m3[2][2], 0.0, t[0], t[1], t[2], 1.0);
+            m3[0][0], m3[0][1], m3[0][2], RigExecReal(0.0), m3[1][0], m3[1][1],
+            m3[1][2], RigExecReal(0.0), m3[2][0], m3[2][1], m3[2][2],
+            RigExecReal(0.0), t[0], t[1], t[2], RigExecReal(1.0));
     }
     return true;
 }

@@ -153,18 +153,26 @@ AutoClavicleOne(const RigExecOpBatch &batch, size_t k, std::string *error)
             In<RigExecArray<Mat4r>>(io, AutoClavicleLimbRests());
         if (!rests || rests->Size() != 3)
             return Fail(error, "AutoClavicle", "needs three limb rest frames");
-        f.limb.stretch = InOr(io, AutoClavicleStretch(), 1.0);
-        f.limb.pin = InOr(io, AutoClaviclePin(), 0.0);
-        f.limb.upperScale = InOr(io, AutoClavicleUpperScale(), 1.0);
-        f.limb.lowerScale = InOr(io, AutoClavicleLowerScale(), 1.0);
-        f.limb.softDistance = InOr(io, AutoClavicleSoftDistance(), 0.0);
-        f.limb.scaleCalibration = InOr(io, AutoClavicleScaleCalibration(), 0.0);
+        f.limb.stretch =
+            InOr(io, AutoClavicleStretch(), rigExec::RigExecReal(1.0));
+        f.limb.pin = InOr(io, AutoClaviclePin(), rigExec::RigExecReal(0.0));
+        f.limb.upperScale =
+            InOr(io, AutoClavicleUpperScale(), rigExec::RigExecReal(1.0));
+        f.limb.lowerScale =
+            InOr(io, AutoClavicleLowerScale(), rigExec::RigExecReal(1.0));
+        f.limb.softDistance =
+            InOr(io, AutoClavicleSoftDistance(), rigExec::RigExecReal(0.0));
+        f.limb.scaleCalibration =
+            InOr(io, AutoClavicleScaleCalibration(), rigExec::RigExecReal(0.0));
         f.twistRadians =
-            InOr(io, AutoClavicleTwist(), 0.0) * std::acos(-1.0) / 180;
-        f.limbRestUpper = OriginDistance((*rests)[0], (*rests)[1]) +
-                          InOr(io, AutoClavicleUpperOffset(), 0.0);
-        f.limbRestLower = OriginDistance((*rests)[1], (*rests)[2]) +
-                          InOr(io, AutoClavicleLowerOffset(), 0.0);
+            InOr(io, AutoClavicleTwist(), rigExec::RigExecReal(0.0)) *
+            std::acos(-rigExec::RigExecReal(1.0)) / 180;
+        f.limbRestUpper =
+            OriginDistance((*rests)[0], (*rests)[1]) +
+            InOr(io, AutoClavicleUpperOffset(), rigExec::RigExecReal(0.0));
+        f.limbRestLower =
+            OriginDistance((*rests)[1], (*rests)[2]) +
+            InOr(io, AutoClavicleLowerOffset(), rigExec::RigExecReal(0.0));
     }
     const auto finite = [](const rigExec::RigExecReal *m) {
         for (int i = 0; m && i < 16; ++i)
@@ -220,7 +228,7 @@ constexpr rigExec::RigExecSchemaInfo kSchema =
     authoring::HandAuthored(rigExec::SchemaTypeName::RigExecAutoClavicle);
 
 const rigExec::RigExecReal kDefaultIkValue = 1.0;
-const rigExec::RigExecReal kDefaultGain = 0.4;
+const rigExec::RigExecReal kDefaultGain = rigExec::RigExecReal(0.4);
 const int32_t kGaussian = 0;
 const char *const kKernels[] = {"gaussian", "linear"};
 const rigExec::RigExecPropertyInfo kTarget =

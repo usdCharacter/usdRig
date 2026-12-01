@@ -126,8 +126,10 @@ BlendFrameArraysOne(const RigExecOpBatch &batch, size_t k)
         out.rests.Resize(0);
         return true;
     }
-    const rigExec::RigExecReal weight =
-        std::min(std::max(InOr(io, BlendFrameArraysWeight(), 0.0), 0.0), 1.0);
+    const rigExec::RigExecReal weight = std::min(
+        std::max(InOr(io, BlendFrameArraysWeight(), rigExec::RigExecReal(0.0)),
+                 rigExec::RigExecReal(0.0)),
+        rigExec::RigExecReal(1.0));
     const bool logScale = FlagAt(batch, kArrayLogScale, k);
     using Landmarks = RigExecArray<PointLandmarks>;
     const Landmarks *joints = In<Landmarks>(io, BlendFrameArraysJointRests());
@@ -182,7 +184,8 @@ RunDistributeTwist(const void *, void *, const RigExecOpIo &io,
 {
     const RigExecArray<rigExec::RigExecReal> &weights =
         *In<RigExecArray<rigExec::RigExecReal>>(io, DistributeTwistWeights());
-    const rigExec::RigExecReal turns = InOr(io, DistributeTwistTurns(), 0.0);
+    const rigExec::RigExecReal turns =
+        InOr(io, DistributeTwistTurns(), rigExec::RigExecReal(0.0));
     const PointLandmarks &startRest =
         *In<PointLandmarks>(io, DistributeTwistStartRest());
     PointFrameArray &out = Out<PointFrameArray>(io, DistributeTwistOut());

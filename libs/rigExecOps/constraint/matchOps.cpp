@@ -297,7 +297,8 @@ IkFkMatchOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     ikIn.ikPosed = Rows(control[0]);
     ikIn.ik = channels[0];
     ikIn.twistRadians = *In<rigExec::RigExecReal>(io, IkFkMatchTwist()) *
-                        std::acos(-1.0) / 180.0;
+                        std::acos(-rigExec::RigExecReal(1.0)) /
+                        rigExec::RigExecReal(180.0);
     ikIn.poleDistance =
         (rest[4].ExtractTranslation() - rest[1].ExtractTranslation())
             .GetLength() *
@@ -378,7 +379,7 @@ IkFkMatchOne(const RigExecOpBatch &batch, size_t k, std::string *error)
         *In<rigExec::RigExecReal>(io, IkFkMatchWeight());
     switch (rigExec::RigExecIkFkMatchShownSide(
         *In<rigExec::RigExecReal>(io, IkFkMatchSwitch()), p.ikValue,
-        std::isfinite(weight) ? weight : 0.0)) {
+        std::isfinite(weight) ? weight : rigExec::RigExecReal(0.0))) {
     case rigExec::RigExecIkFkMatchShown::IkSide:
         if (ik.ok && poleOk) {
             show(0, ik.ikFrame);

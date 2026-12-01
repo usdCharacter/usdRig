@@ -136,11 +136,14 @@ SplineIkOne(const RigExecOpBatch &batch, size_t k, std::string *error)
                                *In<PointFrame>(io, SplineIkMid()),
                                *In<PointFrame>(io, SplineIkEnd())};
     Params params;
-    params.preserveVolume = InOr(io, SplineIkPreserveVolume(), 1.0);
-    params.midFollowWeight = InOr(io, SplineIkMidFollow(), 0.5);
-    params.roll = InOr(io, SplineIkRoll(), 0.0);
-    params.twist = InOr(io, SplineIkTwist(), 0.0);
-    params.minLengthRatio = InOr(io, SplineIkMinLengthRatio(), 0.0);
+    params.preserveVolume =
+        InOr(io, SplineIkPreserveVolume(), rigExec::RigExecReal(1.0));
+    params.midFollowWeight =
+        InOr(io, SplineIkMidFollow(), rigExec::RigExecReal(0.5));
+    params.roll = InOr(io, SplineIkRoll(), rigExec::RigExecReal(0.0));
+    params.twist = InOr(io, SplineIkTwist(), rigExec::RigExecReal(0.0));
+    params.minLengthRatio =
+        InOr(io, SplineIkMinLengthRatio(), rigExec::RigExecReal(0.0));
     params.aimRootTangent = p.aimRootTangent;
     Result &result = scratch.result;
     // A false solve still lays out every joint, flagged degenerate.

@@ -66,9 +66,11 @@ SingleChainIkOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     rigExec::RigExecSingleChainIkKernelParams<Vec3r> params;
     params.mode = p.singleChain ? 1 : 0;
     params.pole = InOr(io, SingleChainIkPole(), Vec3r(0.0, 1.0, 0.0));
-    params.twistDegrees = InOr(io, SingleChainIkTwist(), 0.0);
-    params.weight = InOr(io, SingleChainIkWeight(), 1.0);
-    params.stretch = InOr(io, SingleChainIkStretch(), 0.0);
+    params.twistDegrees =
+        InOr(io, SingleChainIkTwist(), rigExec::RigExecReal(0.0));
+    params.weight = InOr(io, SingleChainIkWeight(), rigExec::RigExecReal(1.0));
+    params.stretch =
+        InOr(io, SingleChainIkStretch(), rigExec::RigExecReal(0.0));
     params.preserveJointOrientation = p.preserveJointOrientation;
     PointFrameArray &out = Out<PointFrameArray>(io, SingleChainIkOut());
     uint32_t &status = Out<uint32_t>(io, SingleChainIkStatus());

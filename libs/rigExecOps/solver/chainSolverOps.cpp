@@ -208,27 +208,31 @@ TwoBoneIkOne(const RigExecOpBatch &batch, size_t k, std::string *error)
                                                  restList[2]};
     IkParams params;
     params.space = InOr(io, TwoBoneIkSpace(), Mat4r(1.0));
-    params.preferredBendRadians = InOr(io, TwoBoneIkBend(), 0.0);
+    params.preferredBendRadians =
+        InOr(io, TwoBoneIkBend(), rigExec::RigExecReal(0.0));
     params.stretch = rigExec::RigExecReal(InOr(io, TwoBoneIkStretch(), 1.0f));
     params.softness = rigExec::RigExecReal(InOr(io, TwoBoneIkSoftness(), 0.0f));
     params.softDistancePolicy = p.softDistancePolicy;
     params.scaleSegments = p.scaleSegments;
     rigExec::RigExecTwoBoneIkLengthsKernel(
-        rests, params.space, InOr(io, TwoBoneIkUpperOffset(), 0.0),
-        InOr(io, TwoBoneIkLowerOffset(), 0.0), &params.upperLength,
-        &params.lowerLength);
+        rests, params.space,
+        InOr(io, TwoBoneIkUpperOffset(), rigExec::RigExecReal(0.0)),
+        InOr(io, TwoBoneIkLowerOffset(), rigExec::RigExecReal(0.0)),
+        &params.upperLength, &params.lowerLength);
     // RigExecSetTwoBoneLimbParams.
     params.limb.stretch = params.stretch;
     params.limb.pin = rigExec::RigExecReal(InOr(io, TwoBoneIkPin(), 0.0f));
-    params.limb.upperScale = InOr(io, TwoBoneIkUpperScale(), 1.0);
-    params.limb.lowerScale = InOr(io, TwoBoneIkLowerScale(), 1.0);
+    params.limb.upperScale =
+        InOr(io, TwoBoneIkUpperScale(), rigExec::RigExecReal(1.0));
+    params.limb.lowerScale =
+        InOr(io, TwoBoneIkLowerScale(), rigExec::RigExecReal(1.0));
     params.limb.scaleCalibration = p.scaleCalibration;
     params.limb.softDistance =
         rigExec::RigExecReal(InOr(io, TwoBoneIkSoftDistance(), 0.0f)) *
         rigExec::RigExecTwoBoneIkSpaceFactorKernel(rests, params.space);
     params.twistRadians =
         rigExec::RigExecReal(InOr(io, TwoBoneIkTwist(), 0.0f)) *
-        std::acos(-1.0) / 180.0;
+        std::acos(-rigExec::RigExecReal(1.0)) / rigExec::RigExecReal(180.0);
     const auto frames = rigExec::RigExecSolveTwoBoneIkKernel<Vec3f, Vec3r>(
         *In<PointFrame>(io, TwoBoneIkRoot()),
         *In<PointFrame>(io, TwoBoneIkEffector()),

@@ -718,7 +718,7 @@ PoseInterpolatorOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     if (const auto *numeric = In<RigExecArray<rigExec::RigExecReal>>(
             io, PoseInterpolatorNumeric()))
         input.numeric.assign(numeric->begin(), numeric->end());
-    input.mask = InOr(io, PoseInterpolatorMask(), 1.0);
+    input.mask = InOr(io, PoseInterpolatorMask(), rigExec::RigExecReal(1.0));
     input.driverFinal = In<PointFrame>(io, PoseInterpolatorDriverFinal());
     input.driverRest = In<PointFrame>(io, PoseInterpolatorDriverRest());
     input.parentFinal = In<PointFrame>(io, PoseInterpolatorParentFinal());
