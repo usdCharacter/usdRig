@@ -341,12 +341,12 @@ _SetAvarScale(RigExecHandleBase *self, double sx, double sy, double sz)
     double normalized[3];
     for (int axis = 0; axis < 3; ++axis) {
         _RequireAttrDefinition(prim, names[axis], SdfValueTypeNames->Double);
-        if (!RigExecIsFiniteAvarScale(requested[axis])) {
+        if (!RigExecIsFiniteAvarScale<double>(requested[axis])) {
             throw std::invalid_argument(std::string(names[axis]) +
                                         " must be finite at " +
                                         prim.GetPath().GetString());
         }
-        normalized[axis] = RigExecNormalizeAvarScale(requested[axis]);
+        normalized[axis] = RigExecNormalizeAvarScale<double>(requested[axis]);
     }
     for (int axis = 0; axis < 3; ++axis) {
         _AuthorAttr(prim, names[axis], SdfValueTypeNames->Double,

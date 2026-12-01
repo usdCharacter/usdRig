@@ -14,6 +14,8 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <type_traits>
+#include <utility>
 
 namespace rigExec {
 
@@ -275,9 +277,12 @@ Recompose(const Decomposed<Mat4> &d)
 /// \p Slerp is GfSlerp(alpha, q0, q1) over the quaternion type.
 template <class Mat4, class Slerp>
 Mat4
-RigExecBlendTransformsT(const Mat4 &a, const Mat4 &b, RigExecReal weight,
-                        const Slerp &slerp)
+RigExecBlendTransformsT(
+    const Mat4 &a, const Mat4 &b,
+    std::decay_t<decltype(std::declval<const Mat4 &>()[0][0])> weight,
+    const Slerp &slerp)
 {
+    using Scalar = std::decay_t<decltype(std::declval<const Mat4 &>()[0][0])>;
     if (!(weight > 0.0))
         return a;
     if (weight >= 1.0)
@@ -290,9 +295,8 @@ RigExecBlendTransformsT(const Mat4 &a, const Mat4 &b, RigExecReal weight,
     out.translation = (1 - weight) * da.translation + weight * db.translation;
     out.scale = (1 - weight) * da.scale + weight * db.scale;
     Quat target = db.rotation;
-    const RigExecReal cosArc =
-        da.rotation.GetImaginary() * target.GetImaginary() +
-        da.rotation.GetReal() * target.GetReal();
+    const Scalar cosArc = da.rotation.GetImaginary() * target.GetImaginary() +
+                          da.rotation.GetReal() * target.GetReal();
     if (cosArc < 0.0)
         target = Quat(-target.GetReal(), -target.GetImaginary());
     out.rotation = slerp(weight, da.rotation, target).GetNormalized();
@@ -401,7 +405,9 @@ struct RigExecSpaceSwitchMathT {
     {
         return RigExecFilterSpaceRotationT(m, axis, filter);
     }
-    static Matrix Blend(const Matrix &a, const Matrix &b, RigExecReal weight)
+    static Matrix
+    Blend(const Matrix &a, const Matrix &b,
+          std::decay_t<decltype(std::declval<const Mat4 &>()[0][0])> weight)
     {
         return RigExecBlendTransformsT(a, b, weight, Slerp());
     }

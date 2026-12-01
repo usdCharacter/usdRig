@@ -19,8 +19,13 @@ namespace rigExec {
 inline constexpr RigExecReal RigExecAvarScaleFloor = RigExecReal(1e-4);
 
 /// True when strict authoring may accept this scale value.
-inline bool
-RigExecIsFiniteAvarScale(RigExecReal value)
+template <class T> struct RigExecAvarScalar {
+    using Type = T;
+};
+
+template <class T = RigExecReal>
+bool
+RigExecIsFiniteAvarScale(typename RigExecAvarScalar<T>::Type value)
 {
     return std::isfinite(value);
 }
@@ -32,15 +37,15 @@ RigExecIsFiniteAvarScale(RigExecReal value)
 /// supported reflection. Non-finite raw USD values cannot describe a usable
 /// transform and resolve to identity scale. Strict authoring rejects those
 /// values before they reach the stage.
-inline RigExecReal
-RigExecNormalizeAvarScale(RigExecReal value)
+template <class T = RigExecReal>
+T
+RigExecNormalizeAvarScale(typename RigExecAvarScalar<T>::Type value)
 {
-    if (!RigExecIsFiniteAvarScale(value)) {
-        return 1.0;
+    if (!RigExecIsFiniteAvarScale<T>(value)) {
+        return T(1);
     }
-    return std::abs(value) < RigExecAvarScaleFloor
-               ? std::copysign(RigExecAvarScaleFloor, value)
-               : value;
+    const T floor = static_cast<T>(RigExecAvarScaleFloor);
+    return std::abs(value) < floor ? std::copysign(floor, value) : value;
 }
 
 /// Apply the runtime avars:rotationSign contract to one axis.

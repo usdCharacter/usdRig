@@ -148,7 +148,7 @@ _AccumulateControlDefaultPose(const PXR_NS::UsdPrim &prim,
         // the queried time with the runtime's floor and non-finite policy,
         // sized by magnitude so a supported reflection stays visible.
         const double avarMagnitude =
-            std::abs(rigExec::RigExecNormalizeAvarScale(
+            std::abs(rigExec::RigExecNormalizeAvarScale<double>(
                 attrs.number(_AvarScaleName(i), 1.0)));
         scale[i] = authoredScale[i] * avarMagnitude;
         if (!std::isfinite(scale[i]) || scale[i] <= 0.0) {
@@ -175,7 +175,7 @@ _AccumulateControlDefaultPose(const PXR_NS::UsdPrim &prim,
         local = PXR_NS::GfRange3d(local.GetMin() - pad, local.GetMax() + pad);
         PXR_NS::GfVec3d signedScale;
         for (int axis = 0; axis < 3; ++axis) {
-            signedScale[axis] = rigExec::RigExecNormalizeAvarScale(
+            signedScale[axis] = rigExec::RigExecNormalizeAvarScale<double>(
                 attrs.number(_AvarScaleName(axis), 1.0));
         }
         PXR_NS::GfVec3d offset(0.0);
