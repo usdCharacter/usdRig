@@ -18,46 +18,46 @@ namespace rigExec {
 using RrDualQuat = RigExecDualQuatKernelT<RrVec3f, RrVec3r>;
 using RrScaledDualQuat = RigExecScaledDualQuatKernelT<RrVec3f, RrVec3r>;
 
-/// RigExecFrameEpsilon: 1e-10 of the rest frame's longest edge, at least 1.
-inline RigExecReal
-RrDualQuatFrameEpsilon(const std::array<RrVec3r, 4> &restPoints)
+template <class S>
+inline S
+RrDualQuatFrameEpsilon(const std::array<RrVec3T<S>, 4> &restPoints)
 {
     return RigExecFrameEpsilonT(restPoints);
 }
 
-inline RrMat3r
-RrDualQuatRowBasis(const std::array<RrVec3r, 4> &pts)
+template <class S>
+inline RrMat3T<S>
+RrDualQuatRowBasis(const std::array<RrVec3T<S>, 4> &pts)
 {
-    return RigExecRowBasisT<RrMat3r>(pts);
+    return RigExecRowBasisT<RrMat3T<S>>(pts);
 }
 
-/// RigExecPointsToMatrix: the affine map taking rest to pose; identity and
-/// false when the rest frame is degenerate.
+template <class S>
 inline bool
-RrDualQuatPointsToMatrix(const std::array<RrVec3r, 4> &restPoints,
-                         const std::array<RrVec3r, 4> &posePoints,
-                         RrMat4r *matrix)
+RrDualQuatPointsToMatrix(const std::array<RrVec3T<S>, 4> &restPoints,
+                         const std::array<RrVec3T<S>, 4> &posePoints,
+                         RrMat4T<S> *matrix)
 {
-    return RigExecPointsToMatrixT<RrMat3r>(restPoints, posePoints, matrix);
+    return RigExecPointsToMatrixT<RrMat3T<S>>(restPoints, posePoints, matrix);
 }
 
-inline std::array<RrVec3r, 4>
-RrDualQuatMatrixToPoints(const std::array<RrVec3r, 4> &restPoints,
-                         const RrMat4r &matrix)
+template <class S>
+inline std::array<RrVec3T<S>, 4>
+RrDualQuatMatrixToPoints(const std::array<RrVec3T<S>, 4> &restPoints,
+                         const RrMat4T<S> &matrix)
 {
-    std::array<RrVec3r, 4> points;
+    std::array<RrVec3T<S>, 4> points;
     for (size_t i = 0; i < 4; ++i)
         points[i] = matrix.TransformAffine(restPoints[i]);
     return points;
 }
 
-/// GfMatrix3d::SetRotate(const GfQuatd&): the same _SetRotateFromQuat the
-/// 4x4 uses (verified equal on the USD build over random quaternions).
+template <class S>
 inline void
-RrMat3SetRotate(RrMat3r *m, const RrQuatr &q)
+RrMat3SetRotate(RrMat3T<S> *m, const RrQuatT<S> &q)
 {
-    const RigExecReal r = q.GetReal();
-    const RrVec3r i = q.GetImaginary();
+    const S r = q.GetReal();
+    const RrVec3T<S> i = q.GetImaginary();
     (*m)[0][0] = 1.0 - 2.0 * (i[1] * i[1] + i[2] * i[2]);
     (*m)[0][1] = 2.0 * (i[0] * i[1] + i[2] * r);
     (*m)[0][2] = 2.0 * (i[2] * i[0] - i[1] * r);
@@ -69,26 +69,20 @@ RrMat3SetRotate(RrMat3r *m, const RrQuatr &q)
     (*m)[2][2] = 1.0 - 2.0 * (i[1] * i[1] + i[0] * i[0]);
 }
 
-/// GfMatrix3d::Orthonormalize: orthogonalize and normalize the row vectors
-/// (matrix3d.cpp), without the convergence warning, which the frame path
-/// never reads.
+template <class S>
 inline void
-RrMat3Orthonormalize(RrMat3r *m)
+RrMat3Orthonormalize(RrMat3T<S> *m)
 {
-    RrVec3r r0(m->GetRow(0)), r1(m->GetRow(1)), r2(m->GetRow(2));
+    RrVec3T<double> r0(m->GetRow(0)), r1(m->GetRow(1)), r2(m->GetRow(2));
     RrOrthogonalizeBasis(&r0, &r1, &r2, true);
-    m->SetRow(0, r0);
-    m->SetRow(1, r1);
-    m->SetRow(2, r2);
+    m->SetRow(0, RrVec3T<S>(r0));
+    m->SetRow(1, RrVec3T<S>(r1));
+    m->SetRow(2, RrVec3T<S>(r2));
 }
 
-/// GfMatrix3d::ExtractRotationQuaternion (matrix3d.cpp, transcribed including
-/// the int-typed 4 in the else arm), followed by the GfRotation round trip
-/// ExtractRotation().GetQuat() performs: SetQuat's length gate and axis/angle
-/// extraction, then GetQuat's half-angle sine and cosine with one
-/// normalization (rotation.cpp).
-inline RrQuatr
-RrMat3ExtractRotationQuaternion(const RrMat3r &m)
+template <class S>
+inline RrQuatT<S>
+RrMat3ExtractRotationQuaternion(const RrMat3T<S> &m)
 {
     int i;
     if (m[0][0] > m[1][1]) {
@@ -96,8 +90,8 @@ RrMat3ExtractRotationQuaternion(const RrMat3r &m)
     } else {
         i = (m[1][1] > m[2][2] ? 1 : 2);
     }
-    RrVec3r im(0.0, 0.0, 0.0);
-    RigExecReal r = 0.0;
+    RrVec3T<double> im(0.0, 0.0, 0.0);
+    double r = 0.0;
     if (m[0][0] + m[1][1] + m[2][2] > m[i][i]) {
         r = 0.5 * std::sqrt(m[0][0] + m[1][1] + m[2][2] + 1);
         im[0] = (m[1][2] - m[2][1]) / (4.0 * r);
@@ -106,22 +100,21 @@ RrMat3ExtractRotationQuaternion(const RrMat3r &m)
     } else {
         const int j = (i + 1) % 3;
         const int k = (i + 2) % 3;
-        const RigExecReal q = 0.5 * std::sqrt(m[i][i] - m[j][j] - m[k][k] + 1);
+        const double q = 0.5 * std::sqrt(m[i][i] - m[j][j] - m[k][k] + 1);
         im[i] = q;
         im[j] = (m[i][j] + m[j][i]) / (4 * q);
         im[k] = (m[k][i] + m[i][k]) / (4 * q);
         r = (m[j][k] - m[k][j]) / (4 * q);
     }
     r = RrClamp(r, -1.0, 1.0);
-    RrRotation rotation;
-    rotation.SetQuat(RrQuatr(r, im));
-    return rotation.GetQuat();
+    RrRotationT<double> rotation;
+    rotation.SetQuat(RrQuatT<double>(r, im));
+    return RrQuatT<S>(rotation.GetQuat());
 }
 
-/// GfDot(const GfQuatd&, const GfQuatd&) from quatd.h: the imaginary dot
-/// first, then the real product.
-inline RigExecReal
-RrQuatDot(const RrQuatr &a, const RrQuatr &b)
+template <class S>
+inline S
+RrQuatDot(const RrQuatT<S> &a, const RrQuatT<S> &b)
 {
     return RrDot(a.GetImaginary(), b.GetImaginary()) +
            a.GetReal() * b.GetReal();
@@ -182,39 +175,36 @@ template <> struct RigExecDualQuatMath<RrVec3f, RrVec3r> {
     }
 };
 
-/// GfRotation::RotateOntoProjected: the twist about \p axisParam taking
-/// v1's projection onto v2's.
-inline RrRotation
-RrRotateOntoProjected(const RrVec3r &v1, const RrVec3r &v2,
-                      const RrVec3r &axisParam)
+template <class S>
+inline RrRotationT<S>
+RrRotateOntoProjected(const RrVec3T<S> &v1, const RrVec3T<S> &v2,
+                      const RrVec3T<S> &axisParam)
 {
-    RrVec3r axis = axisParam.GetNormalized();
+    RrVec3T<S> axis = axisParam.GetNormalized();
 
-    RrVec3r v1Proj = v1 - RrDot(v1, axis) * axis;
-    RrVec3r v2Proj = v2 - RrDot(v2, axis) * axis;
+    RrVec3T<S> v1Proj = v1 - RrDot(v1, axis) * axis;
+    RrVec3T<S> v2Proj = v2 - RrDot(v2, axis) * axis;
     v1Proj.Normalize();
     v2Proj.Normalize();
-    RrVec3r crossAxis = RrCross(v1Proj, v2Proj);
-    RigExecReal sinTheta = RrDot(crossAxis, axis);
-    RigExecReal cosTheta = RrDot(v1Proj, v2Proj);
-    RigExecReal theta = 0;
+    RrVec3T<S> crossAxis = RrCross(v1Proj, v2Proj);
+    S sinTheta = RrDot(crossAxis, axis);
+    S cosTheta = RrDot(v1Proj, v2Proj);
+    S theta = 0;
     if (!(std::fabs(sinTheta) < 1e-6 && std::fabs(cosTheta) < 1e-6)) {
         theta = std::atan2(sinTheta, cosTheta);
     }
 
-    const RigExecReal toDeg = (180.0) / std::acos(-1.0);
-    return RrRotation(axis, theta * toDeg);
+    const S toDeg = (180.0) / std::acos(-1.0);
+    return RrRotationT<S>(axis, theta * toDeg);
 }
 
 template <class Point, class Double> struct RigExecConstraintMath;
 
-/// The mirror's instantiation of the shared constraint kernel
-/// (constraintKernel.h).
 template <> struct RigExecConstraintMath<RrVec3f, RrVec3r> {
-    using Rotation = RrRotation;
+    using Rotation = RrRotationr;
 
-    static RrRotation RotateOntoProjected(const RrVec3r &v1, const RrVec3r &v2,
-                                          const RrVec3r &axis)
+    static RrRotationr RotateOntoProjected(const RrVec3r &v1, const RrVec3r &v2,
+                                           const RrVec3r &axis)
     {
         return RrRotateOntoProjected(v1, v2, axis);
     }

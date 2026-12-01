@@ -17,20 +17,15 @@
 
 namespace rigExec {
 
-/// The runtime instantiation of the shared dual-quaternion kernel: the
-/// dual quaternion the affine frame expressions blend and the skin path
-/// keeps in its palette.
-using RrAffineDualQuat = RigExecDualQuatKernelT<RrVec3f, RrVec3r>;
-
-struct RrAffineMath {
-    using Mat4 = RrMat4r;
-    using Mat3 = RrMat3r;
-    using Vec3d = RrVec3r;
+template <class Real> struct RrAffineMathT {
+    using Mat4 = RrMat4T<Real>;
+    using Mat3 = RrMat3T<Real>;
+    using Vec3d = RrVec3T<Real>;
     using Vec3f = RrVec3f;
     using Vec3i = RrVec3i;
-    using Quat = RrQuatr;
-    using DualQuat = RrAffineDualQuat;
-    static RigExecReal Dot(const RrVec3r &a, const RrVec3r &b)
+    using Quat = RrQuatT<Real>;
+    using DualQuat = RigExecDualQuatKernelT<RrVec3f, Vec3d>;
+    static Real Dot(const Vec3d &a, const Vec3d &b)
     {
         return RrDot(a, b);
     }
@@ -38,68 +33,64 @@ struct RrAffineMath {
     {
         return RrDot(a, b);
     }
-    /// GfDot(GfQuatd, GfQuatd).
-    static RigExecReal Dot(const RrQuatr &a, const RrQuatr &b)
+    static Real Dot(const Quat &a, const Quat &b)
     {
         return RrDot(a.GetImaginary(), b.GetImaginary()) +
                a.GetReal() * b.GetReal();
     }
-    static RrVec3r Cross(const RrVec3r &a, const RrVec3r &b)
+    static Vec3d Cross(const Vec3d &a, const Vec3d &b)
     {
         return RrCross(a, b);
     }
-    /// GfCompMult(GfVec3d, GfVec3d).
-    static RrVec3r CompMult(const RrVec3r &a, const RrVec3r &b)
+    static Vec3d CompMult(const Vec3d &a, const Vec3d &b)
     {
-        return RrVec3r(a[0] * b[0], a[1] * b[1], a[2] * b[2]);
+        return Vec3d(a[0] * b[0], a[1] * b[1], a[2] * b[2]);
     }
-    /// GfVec3f(const GfVec3d &) and GfVec3d(const GfVec3f &).
-    static RrVec3f ToFloat(const RrVec3r &v)
+    static RrVec3f ToFloat(const Vec3d &v)
     {
         return RrVec3f(float(v[0]), float(v[1]), float(v[2]));
     }
-    static RrVec3r ToDouble(const RrVec3f &v)
+    static Vec3d ToDouble(const RrVec3f &v)
     {
-        return RrVec3r(RigExecReal(v[0]), RigExecReal(v[1]), RigExecReal(v[2]));
+        return Vec3d(Real(v[0]), Real(v[1]), Real(v[2]));
     }
-    /// GfMatrix4d(GfRotation(axis, degrees), GfVec3d(0)).
-    static RrMat4r Rotation(const RrVec3r &axis, RigExecReal degrees)
+    static Mat4 Rotation(const Vec3d &axis, Real degrees)
     {
-        return RrMat4r(RrRotation(axis, degrees), RrVec3r(0.0));
+        return Mat4(RrRotationT<Real>(axis, degrees), Vec3d(0.0));
     }
-    /// GfMatrix3d::ExtractRotation().GetQuat(): the 3x3 matrix's rotation
-    /// quaternion is GfMatrix4d's with a unit homogeneous corner.
-    static RrQuatr RotationQuat(const RrMat3r &m)
+    static Quat RotationQuat(const Mat3 &m)
     {
-        const RrMat4r embedded(m[0][0], m[0][1], m[0][2], 0.0, m[1][0], m[1][1],
-                               m[1][2], 0.0, m[2][0], m[2][1], m[2][2], 0.0,
-                               0.0, 0.0, 0.0, 1.0);
-        return embedded.ExtractRotation().GetQuat();
+        const Mat4 embedded(m[0][0], m[0][1], m[0][2], 0.0, m[1][0], m[1][1],
+                            m[1][2], 0.0, m[2][0], m[2][1], m[2][2], 0.0, 0.0,
+                            0.0, 0.0, 1.0);
+        return Quat(embedded.ExtractRotation().GetQuat());
     }
-    /// GfMatrix3d(const GfQuatd &): the same rotation-from-quaternion rows.
-    static RrMat3r FromQuat(const RrQuatr &q)
+    static Mat3 FromQuat(const Quat &q)
     {
-        RrMat4r rotation(1.0);
+        Mat4 rotation(1.0);
         rotation._SetRotateFromQuat(q.GetReal(), q.GetImaginary());
         return rotation.ExtractRotationMatrix();
     }
-    static RrAffineDualQuat DualQuatZero()
+    static DualQuat DualQuatZero()
     {
-        return RrAffineDualQuat(RrQuatr(0.0), RrQuatr(0.0));
+        return DualQuat(Quat(0.0), Quat(0.0));
     }
-    static RrAffineDualQuat DualQuatFromMatrix(const RrMat4r &m)
+    static DualQuat DualQuatFromMatrix(const Mat4 &m)
     {
-        return RigExecDualQuatFromMatrixKernel<RrVec3f, RrVec3r>(m);
+        return RigExecDualQuatFromMatrixKernel<RrVec3f, Vec3d>(m);
     }
-    static bool DualQuatNormalize(RrAffineDualQuat *dq)
+    static bool DualQuatNormalize(DualQuat *dq)
     {
         return RigExecDualQuatNormalizeKernel(dq);
     }
-    static RrMat4r DualQuatToMatrix(const RrAffineDualQuat &dq)
+    static Mat4 DualQuatToMatrix(const DualQuat &dq)
     {
         return RigExecDualQuatToMatrixKernel(dq);
     }
 };
+
+using RrAffineDualQuat = RigExecDualQuatKernelT<RrVec3f, RrVec3r>;
+using RrAffineMath = RrAffineMathT<RigExecReal>;
 
 using RrAffineFrameInputs = RigExecAffineFrameInputsT<RrAffineMath>;
 using RrAffineFrameKernel = RigExecAffineFrameKernel<RrAffineMath>;
