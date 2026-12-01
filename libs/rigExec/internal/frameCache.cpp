@@ -1043,14 +1043,14 @@ RigExecControlStateDigestWithBurstCache(
 }
 
 uint64_t
-RigExecRefusalControlDigest(UsdTimeCode time, uint64_t stageEditSerial,
+RigExecRefusalControlDigest(RigExecTicks time, uint64_t stageEditSerial,
                             const std::vector<RigExecValueOverride> &overrides)
 {
     return RigExecRefusalControlDigest(time, stageEditSerial, overrides, {});
 }
 
 uint64_t
-RigExecRefusalControlDigest(UsdTimeCode time, uint64_t stageEditSerial,
+RigExecRefusalControlDigest(RigExecTicks time, uint64_t stageEditSerial,
                             const std::vector<RigExecValueOverride> &overrides,
                             const std::vector<RigExecUpstreamValue> &upstream)
 {
@@ -1063,12 +1063,11 @@ RigExecRefusalControlDigest(UsdTimeCode time, uint64_t stageEditSerial,
     // so an edit moves this digest at every frame and stale entries become
     // unreachable -- the reachability rule for a rig that cannot re-sample.
     hash = _FoldU64(hash, stageEditSerial);
-    if (time.IsDefault()) {
+    if (RigExecTicksIsDefault(time)) {
         hash = _FoldBytes(hash, "default", 7);
     } else {
         hash = _FoldBytes(hash, "time\x1f", 5);
-        const double value = time.GetValue();
-        hash = _FoldScalar(hash, value);
+        hash = _FoldU64(hash, uint64_t(time));
     }
     hash = _FoldUpstream(hash, upstream);
     return _FoldOverrides(hash, overrides);
@@ -1257,7 +1256,7 @@ RigExecFrameCache::Lookup(const RigExecFrameCacheKey &key,
     if (corrupt) {
         RigExecFrameCacheEviction dropped;
         dropped.key = key;
-        dropped.time = entry ? entry->time : UsdTimeCode::Default();
+        dropped.time = entry ? entry->time : kRigExecDefaultTicks;
         _ReportEvictions({dropped});
         _misses.fetch_add(1, std::memory_order_relaxed);
         return false;
@@ -1292,9 +1291,8 @@ RigExecFrameCache::LookupProvenance(const RigExecFrameCacheKey &key,
 
 void
 RigExecFrameCache::NoteProvenanceAlias(const RigExecFrameCacheKey &key,
-                                       UsdTimeCode time)
+                                       RigExecTicks time)
 {
-    const double stamped = time.IsDefault() ? 0.0 : time.GetValue();
     _Shard &shard = _GetShard(key);
     std::lock_guard<std::mutex> lock(shard.mutex);
     const auto it = shard.map.find(key);
@@ -1305,16 +1303,16 @@ RigExecFrameCache::NoteProvenanceAlias(const RigExecFrameCacheKey &key,
     if (provenance.aliasTimes.size() >= kRigExecProvenanceAliasCap) {
         return;
     }
-    for (const double listed : provenance.aliasTimes) {
-        if (listed == stamped) {
+    for (const RigExecTicks listed : provenance.aliasTimes) {
+        if (listed == time) {
             return;
         }
     }
-    provenance.aliasTimes.push_back(stamped);
+    provenance.aliasTimes.push_back(time);
 }
 
 bool
-RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
+RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, RigExecTicks time,
                            RigExecSharedFrame frame,
                            const RigExecEntryProvenance *provenance)
 {
@@ -1322,7 +1320,7 @@ RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
 }
 
 bool
-RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
+RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, RigExecTicks time,
                            RigExecSharedFrame frame, size_t retainedBytes,
                            std::shared_ptr<const void> retained,
                            const RigExecEntryProvenance *provenance)
@@ -1347,15 +1345,10 @@ RigExecFrameCache::Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
     if (provenance) {
         entry->provenance = *provenance;
     }
-    // The publishing time is the first alias: one digest may serve many
-    // frames, and the publication is the first frame it served. A
-    // provenance that already names it (see RigExecFullEvalProvenance)
-    // is not listed twice.
-    const double stamped = time.IsDefault() ? 0.0 : time.GetValue();
     if (entry->provenance.aliasTimes.empty() ||
-        entry->provenance.aliasTimes.front() != stamped) {
+        entry->provenance.aliasTimes.front() != time) {
         entry->provenance.aliasTimes.insert(
-            entry->provenance.aliasTimes.begin(), stamped);
+            entry->provenance.aliasTimes.begin(), time);
     }
     entry->lastUse.store(_clock.fetch_add(1, std::memory_order_relaxed),
                          std::memory_order_relaxed);

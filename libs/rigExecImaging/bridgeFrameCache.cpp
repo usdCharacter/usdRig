@@ -11,6 +11,7 @@
 #include "rigExec/internal/frameCacheSparsity.h"
 #include "rigExec/api/frozenContext.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/usdTicks.h"
 
 #include "pxr/base/tf/diagnostic.h"
 
@@ -159,8 +160,8 @@ RigExecBridgeFrameCache::_ComputePoseOnlyCacheKey(
     key->compiledRigSignature =
         RigExecFrameCacheCompiledRigSignature(call.evaluator);
     key->controlDigest = RigExecRefusalControlDigest(
-        call.time, call.evaluator.GetStageEditSerial(), call.overrides,
-        call.upstream);
+        RigExecTicksOf(call.time), call.evaluator.GetStageEditSerial(),
+        call.overrides, call.upstream);
     return true;
 }
 
@@ -170,7 +171,7 @@ RigExecBridgeFrameCache::_CompleteServe(const RigExecCacheCall &call,
                                         const RigExecFrameCacheKey &key,
                                         RigExecCacheServe *serve)
 {
-    _frameCache->NoteProvenanceAlias(key, call.time);
+    _frameCache->NoteProvenanceAlias(key, RigExecTicksOf(call.time));
     serve->frame = RigExecFrameAtTime(std::move(frame), call.time);
     serve->time = call.time;
     serve->key = key;
@@ -221,9 +222,10 @@ RigExecBridgeFrameCache::CarryEntry(const RigExecCacheCall &call,
     RigExecEntryProvenance carried = provenance;
     if (time.IsNumeric()) {
         carried.aliasTimes.clear();
-        carried.aliasTimes.push_back(time.GetValue());
+        carried.aliasTimes.push_back(RigExecTicksOf(time));
     }
-    if (!_frameCache->Publish(newKey, time, frame, bytes, retained, &carried)) {
+    if (!_frameCache->Publish(newKey, RigExecTicksOf(time), frame, bytes,
+                              retained, &carried)) {
         return false;
     }
     _frameCache->Evict(oldKey);
@@ -329,7 +331,8 @@ RigExecBridgeFrameCache::_TrySparseServe(const RigExecCacheCall &call,
     if (haveProvenance) {
         provenance.unfoldedControlDigest = unfolded;
     }
-    if (_frameCache->Publish(key, time, base, retained->RetainedBytes(), handle,
+    if (_frameCache->Publish(key, RigExecTicksOf(time), base,
+                             retained->RetainedBytes(), handle,
                              haveProvenance ? &provenance : nullptr)) {
         _warmIndex->NoteCompleted(_rigPath, stamped, key,
                                   _warmIndex->CurrentGeneration(_rigPath));
@@ -595,12 +598,14 @@ RigExecBridgeFrameCache::MemoizeLive(const RigExecCacheCall &call,
                 std::move(retainedState));
             const size_t retainedBytes = retained->RetainedBytes();
             RigExecEntryProvenance provenance =
-                RigExecFullEvalProvenance(view, time);
+                RigExecFullEvalProvenance(view, RigExecTicksOf(time));
             provenance.unfoldedControlDigest = memoUnfolded;
-            stored = _frameCache->Publish(key, time, std::move(frame),
-                                          retainedBytes, retained, &provenance);
+            stored = _frameCache->Publish(key, RigExecTicksOf(time),
+                                          std::move(frame), retainedBytes,
+                                          retained, &provenance);
         } else {
-            stored = _frameCache->Publish(key, time, std::move(frame));
+            stored = _frameCache->Publish(key, RigExecTicksOf(time),
+                                          std::move(frame));
         }
     }
     // A memoized entry is a cached frame: record the completion the strip

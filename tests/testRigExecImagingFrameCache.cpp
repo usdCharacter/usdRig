@@ -2720,7 +2720,8 @@ TestFrameCacheEvictionCallbackReportsDrops()
         pose.valid = true;
         pose.time = UsdTimeCode(time);
         const RigExecFrameCacheKey key{compiledRig, control};
-        CHECK(cache.Publish(key, UsdTimeCode(time), RigExecShareFrame(pose)));
+        CHECK(cache.Publish(key, RigExecNearestTicks(time),
+                            RigExecShareFrame(pose)));
     };
     publish(7, 1, 1.0);
     publish(7, 2, 2.0);
@@ -2730,13 +2731,13 @@ TestFrameCacheEvictionCallbackReportsDrops()
     CHECK(reported.size() == 1);
     if (!reported.empty()) {
         CHECK(reported[0].key == (RigExecFrameCacheKey{7, 1}));
-        CHECK(reported[0].time == UsdTimeCode(1.0));
+        CHECK(reported[0].time == RigExecTicksOfTimeCodes(1));
     }
     CHECK(cache.EvictCompiledRig(7) == 1);
     CHECK(reported.size() == 2);
     if (reported.size() == 2) {
         CHECK(reported[1].key == (RigExecFrameCacheKey{7, 2}));
-        CHECK(reported[1].time == UsdTimeCode(2.0));
+        CHECK(reported[1].time == RigExecTicksOfTimeCodes(2));
     }
     // A miss reports nothing.
     CHECK(!cache.Evict((RigExecFrameCacheKey{7, 1})));
@@ -2754,7 +2755,7 @@ TestFrameCacheEvictionCallbackReportsDrops()
     CHECK(reported.size() == 4);
     if (reported.size() == 4) {
         CHECK(reported[3].key == (RigExecFrameCacheKey{8, 4}));
-        CHECK(reported[3].time == UsdTimeCode(4.0));
+        CHECK(reported[3].time == RigExecTicksOfTimeCodes(4));
     }
     // Uninstalled: drops stay silent.
     cache.SetEvictionCallback(RigExecFrameCacheEvictionCallback());
@@ -3886,8 +3887,8 @@ TestCarryOverRekeysCleanEntries()
     clean.clusters.clear();
     clean.weightReads.clear();
     clean.constantRegions.clear();
-    CHECK(cache->Publish(oldKey, UsdTimeCode(1.0), pose, bytes, retained,
-                         &clean));
+    CHECK(cache->Publish(oldKey, RigExecTicksOfTimeCodes(1), pose, bytes,
+                         retained, &clean));
     // The pre-edit content frame 1 must serve bit-identically: capture it
     // with a hit (zero pulls).
     const size_t pullsBeforeVisit = registry->GetSessionEvaluationCount(rig);
