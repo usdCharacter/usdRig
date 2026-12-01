@@ -5,7 +5,7 @@
 #include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExecMath/volumeFieldCheck.h"
-#include "rigExecMath/weightFields.h"
+#include "rigExec/api/gfWeightFields.h"
 #include "pxr/usd/usdGeom/pointBased.h"
 #include <algorithm>
 #include <cmath>

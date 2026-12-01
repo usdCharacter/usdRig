@@ -8,7 +8,7 @@
 #include "rigExecOps/solver/splineIkOps.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecStdTypes/stdTypes.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 
 #include "pxr/base/gf/math.h"
 

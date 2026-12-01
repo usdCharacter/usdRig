@@ -33,7 +33,13 @@ struct RigExecPublishedPool {
     uint32_t current = 0;
     size_t reserved = 0;
     bool invalid = false;
-    std::vector<std::unique_ptr<RigExecPublishedArena>> arenas;
+    std::vector<std::shared_ptr<RigExecPublishedArena>> arenas;
+    RigExecPublishedArena *borrowed = nullptr;
+
+    RigExecPublishedArena &Current() const
+    {
+        return borrowed ? *borrowed : *arenas[current];
+    }
 };
 
 struct RigExecFrameEntry {
@@ -55,6 +61,7 @@ struct RigExecFrameBlock {
 struct RigExecPublishedSet {
     RigExecAlignedBuffer firstArenas;
     std::vector<RigExecPublishedPool> pools;
+    std::vector<std::shared_ptr<const RigExecPublishedSet>> lenders;
     std::vector<uint8_t> written, crowded;
     std::vector<std::unique_ptr<RigExecFrameBlock>> blocks;
 
@@ -63,8 +70,9 @@ struct RigExecPublishedSet {
     RigExecPublishedSet &operator=(const RigExecPublishedSet &) = delete;
     ~RigExecPublishedSet();
 
-    RigExecPublishedArena &Add(RigExecPublishedPool &pool,
-                               std::byte *place = nullptr);
+    RigExecPublishedArena &
+    Add(RigExecPublishedPool &pool, std::byte *place = nullptr,
+        std::shared_ptr<RigExecPublishedArena> arena = nullptr);
     RigExecFrameBlock &TakeBlock();
     void TrimBlocks();
 };
@@ -207,6 +215,7 @@ struct RigExecRun {
     std::vector<std::vector<int>> chainBounds;
     /// Per grouped slot (RigExecProgram::groupedSlots): one buffer per
     /// range, kept from frame to frame.
+    std::vector<uint32_t> groupOf;
     std::vector<std::vector<RigExecAlignedBuffer>> groupStore;
     /// Per slot a neighbourhood input reads: the groups its ranges are
     /// handed, their points, and the bounds of a value kept whole.
@@ -222,7 +231,6 @@ struct RigExecRun {
     RigExecRun &operator=(const RigExecRun &) = delete;
     ~RigExecRun();
 
-    /// \p channel and \p rings outlive the run; \p rings keeps its size.
     void Bind(const RigExecProgram &p, const RigExecInputChannel &channel,
               const std::vector<RigExecWindowRing> &rings);
 
@@ -245,6 +253,7 @@ struct RigExecRun {
     /// captures; both are bound to one program. The next frame runs every
     /// node.
     void CopyFrom(const RigExecRun &source);
+    void _OwnWholeReads(uint32_t at);
     /// False, with "no valid value: " and the failure in \p error, for an
     /// output the last, failed frame wrote.
     bool OutputValid(uint32_t slot, std::string *error) const;
@@ -256,6 +265,7 @@ struct RigExecRun {
     /// \p value, one node that does not run in ranges, a chain's head for
     /// \p groups groups, one segment of a chain over [begin, end) as group
     /// \p group, and the elements a member's range reads.
+    void BindFront();
     void PointInput(uint32_t input, const void *value);
     bool PointInputGroups(uint32_t input, const RigExecOpGroups *groups,
                           std::string *error);

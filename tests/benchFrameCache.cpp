@@ -37,7 +37,7 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/parallel.h"
 #include "rigExec/api/rigEvaluator.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec2f.h"
@@ -342,10 +342,6 @@ MeasureArenaBytes(const RigExecBakedProgramImpl &B, const char *rig)
                                   VecBytes(B.finLast) + VecBytes(B.baseLast));
     line("rest->pose matrices",
          VecBytes(B.finalMatrix) + VecBytes(B.baseMatrix));
-    line("xform seeds", VecBytes(B.xformBase) + VecBytes(B.lastXformBase));
-    line("native sources",
-         VecBytes(B.nativeFrames) + VecBytes(B.lastNativeFrames) +
-             VecBytes(B.nativeFrameOk) + VecBytes(B.lastNativeFrameOk));
     line("pose weights", VecBytes(B.poseWeights));
 
     size_t propertyBytes = 0;
@@ -447,9 +443,7 @@ MeasureArenaBytes(const RigExecBakedProgramImpl &B, const char *rig)
     line("volume placements", VecBytes(B.volumePlacement));
 
     line("constraint deltas",
-         VecBytes(B.deltaValues) + VecBytes(B.deltaPresent) +
-             VecBytes(B.deltaBaseMatrix) + VecBytes(B.lastDeltaBaseMatrix) +
-             VecBytes(B.deltaBaseOk) + VecBytes(B.lastDeltaBaseOk));
+         VecBytes(B.deltaValues) + VecBytes(B.deltaPresent));
     line("cone state", VecBytes(B.lastOverridden) + VecBytes(B.lastHaveBase));
     // The provider ladder: per-frame state only while a rest channel can
     // move within the compiled rig, compiled rig constant tables otherwise.

@@ -132,6 +132,7 @@ public:
     /// instead of from the value BeginInputEdit set; null goes back to
     /// that. The host keeps \p value unchanged while a step reads it.
     bool PointInput(RigExecInputId input, const void *value);
+    void AcquireInputs();
     /// Reads input \p input, which only range chains' members read through
     /// pointwise inputs, from the groups of elements \p groups lists, without
     /// copying them: a chain whose head is given the same bounds reads

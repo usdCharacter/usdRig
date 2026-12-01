@@ -46,23 +46,41 @@ Fail(std::string *error, std::string message)
     return false;
 }
 
-/// What the compile steps share while they fill one program.
+struct NodeSpan {
+    const uint32_t *first;
+    const uint32_t *last;
+    const uint32_t *begin() const
+    {
+        return first;
+    }
+    const uint32_t *end() const
+    {
+        return last;
+    }
+};
+
 struct CompileState {
     const RigExecRegistry &registry;
     const RigExecRigDescData &data;
     RigExecProgram &program;
     std::string *error;
     uint32_t nodeCount = 0;
-    /// Per node port: how many connections and bindings feed it.
     std::vector<uint8_t> fed;
-    /// Per array input port: its element slots, by element index.
     std::vector<std::vector<uint32_t>> elements;
-    /// Per node: the length of the longest chain of nodes it depends on.
     std::vector<uint32_t> level;
-    /// Per node: the level range chains are cut by; for a host's schedule,
-    /// its node index, else level.
     std::vector<uint32_t> chainLevel;
+    std::vector<uint32_t> canonicalOrder;
+    std::vector<uint32_t> canonical;
+    std::vector<uint32_t> predecessorStart;
+    std::vector<uint32_t> predecessors;
+    std::vector<uint32_t> readerStart;
+    std::vector<uint32_t> readers;
 
+    NodeSpan PredecessorsOf(uint32_t node) const
+    {
+        return {predecessors.data() + predecessorStart[node],
+                predecessors.data() + predecessorStart[node + 1]};
+    }
     const RigExecOpDesc &OpDesc(uint32_t node) const
     {
         return *registry.OpAt(data.nodes[node].op).desc;
@@ -164,9 +182,14 @@ bool
 BindInputs(CompileState &s)
 {
     for (const RigExecDescInput &in : s.data.inputs) {
+        const uint32_t slot = uint32_t(s.program.slots.size());
+        if (in.type != kRigExecInvalidIndex) {
+            s.program.slots.push_back({0, in.type});
+            s.program.inputSlots.push_back(slot);
+            continue;
+        }
         if (FedTwice(s, in.to))
             return false;
-        const uint32_t slot = uint32_t(s.program.slots.size());
         s.program.slots.push_back({0, s.PortType(in.to)});
         Feed(s, in.to, in.element, slot);
         s.program.inputSlots.push_back(slot);
@@ -222,8 +245,6 @@ NodeKey(uint32_t node)
     return std::string(10 - digits.size(), '0') + digits;
 }
 
-/// What node \p n reads and writes: the slots of its fed inputs, list
-/// elements included, and of its outputs.
 RigExecOpDescriptor
 NodeDescriptor(const CompileState &s, uint32_t n)
 {
@@ -233,6 +254,16 @@ NodeDescriptor(const CompileState &s, uint32_t n)
     descriptor.key = NodeKey(n);
     descriptor.kind = node.op;
     descriptor.volatileInput = d.threading != RigExecOpThreading::Pure;
+    size_t reads = 0, writes = 0;
+    for (uint32_t p = 0; p < node.portCount; ++p) {
+        const uint32_t port = node.firstPort + p;
+        if (d.ports[p].flags & kRigExecPortOutput)
+            ++writes;
+        else
+            reads += 1 + s.elements[port].size();
+    }
+    descriptor.reads.reserve(reads);
+    descriptor.writes.reserve(writes);
     for (uint32_t p = 0; p < node.portCount; ++p) {
         const uint32_t port = node.firstPort + p;
         if (d.ports[p].flags & kRigExecPortOutput) {
@@ -263,10 +294,100 @@ CycleText(const CompileState &s, const RigExecCompiledGraph &graph)
     return text;
 }
 
-bool
-OrderNodes(CompileState &s)
+template <class Visit>
+void
+EachNodeRead(const CompileState &s, uint32_t n, const Visit &visit)
 {
-    RigExecProgram &program = s.program;
+    const RigExecProgram &program = s.program;
+    const RigExecProgramNode &node = program.nodes[n];
+    const RigExecOpDesc &d = s.OpDesc(n);
+    for (uint32_t p = 0; p < node.portCount; ++p) {
+        const uint32_t port = node.firstPort + p;
+        if (d.ports[p].flags & kRigExecPortOutput)
+            continue;
+        if (program.portSlots[port] != kRigExecInvalidIndex)
+            visit(program.portSlots[port]);
+        for (const uint32_t slot : s.elements[port])
+            if (slot != kRigExecInvalidIndex)
+                visit(slot);
+    }
+}
+
+void
+IndexNodeReads(CompileState &s)
+{
+    const size_t slots = s.program.slots.size();
+    s.readerStart.assign(slots + 1, 0);
+    std::vector<uint32_t> last(slots, kRigExecInvalidIndex);
+    for (uint32_t n = 0; n < s.nodeCount; ++n)
+        EachNodeRead(s, n, [&](uint32_t slot) {
+            if (last[slot] != n) {
+                last[slot] = n;
+                ++s.readerStart[size_t(slot) + 1];
+            }
+        });
+    for (size_t slot = 0; slot < slots; ++slot)
+        s.readerStart[slot + 1] += s.readerStart[slot];
+    s.readers.resize(s.readerStart.back());
+    std::vector<uint32_t> fill(s.readerStart.begin(), s.readerStart.end() - 1);
+    last.assign(slots, kRigExecInvalidIndex);
+    for (uint32_t n = 0; n < s.nodeCount; ++n)
+        EachNodeRead(s, n, [&](uint32_t slot) {
+            if (last[slot] != n) {
+                last[slot] = n;
+                s.readers[fill[slot]++] = n;
+            }
+        });
+}
+
+bool
+PredecessorsInHostOrder(CompileState &s, const std::vector<uint32_t> &producer)
+{
+    const uint32_t count = s.nodeCount;
+    const size_t slots = s.readerStart.size() - 1;
+    std::vector<uint32_t> start(size_t(count) + 1, 0);
+    for (const auto &[first, second] : s.data.orders)
+        ++start[size_t(second) + 1];
+    for (size_t slot = 0; slot < slots; ++slot)
+        if (producer[slot] != kRigExecInvalidIndex)
+            for (uint32_t r = s.readerStart[slot]; r < s.readerStart[slot + 1];
+                 ++r)
+                ++start[size_t(s.readers[r]) + 1];
+    for (uint32_t n = 0; n < count; ++n)
+        start[n + 1] += start[n];
+    std::vector<uint32_t> edges(start.back());
+    std::vector<uint32_t> fill(start.begin(), start.end() - 1);
+    for (const auto &[first, second] : s.data.orders)
+        edges[fill[second]++] = first;
+    for (size_t slot = 0; slot < slots; ++slot)
+        if (producer[slot] != kRigExecInvalidIndex)
+            for (uint32_t r = s.readerStart[slot]; r < s.readerStart[slot + 1];
+                 ++r)
+                edges[fill[s.readers[r]]++] = producer[slot];
+    s.predecessorStart.assign(1, 0);
+    s.predecessorStart.reserve(size_t(count) + 1);
+    s.predecessors.clear();
+    s.predecessors.reserve(edges.size());
+    for (uint32_t n = 0; n < count; ++n) {
+        const auto first = edges.begin() + start[n];
+        const auto last = edges.begin() + start[n + 1];
+        std::sort(first, last);
+        const auto end = std::unique(first, last);
+        if (first != end && *(end - 1) >= n)
+            return false;
+        s.predecessors.insert(s.predecessors.end(), first, end);
+        s.predecessorStart.push_back(uint32_t(s.predecessors.size()));
+    }
+    s.canonicalOrder.resize(count);
+    std::iota(s.canonicalOrder.begin(), s.canonicalOrder.end(), 0u);
+    s.canonical = s.canonicalOrder;
+    return true;
+}
+
+bool
+CompileNodeOrder(CompileState &s)
+{
+    const RigExecProgram &program = s.program;
     std::vector<RigExecOpDescriptor> descriptors;
     descriptors.reserve(s.nodeCount);
     for (uint32_t n = 0; n < s.nodeCount; ++n)
@@ -275,32 +396,67 @@ OrderNodes(CompileState &s)
         descriptors[second].predecessors.push_back(first);
     const std::vector<RigExecValueId> leaves(program.inputSlots.begin(),
                                              program.inputSlots.end());
+    RigExecCompiledGraph graph;
     std::string why;
     if (!RigExecCompileOpGraph(std::move(descriptors), leaves,
-                               RigExecCyclePolicy::SetAside, &program.graph,
-                               &why))
+                               RigExecCyclePolicy::SetAside, &graph, &why))
         return Fail(s.error, why);
-    if (!program.graph.cycles.empty())
-        return Fail(s.error, CycleText(s, program.graph));
-    s.level.assign(s.nodeCount, 0);
-    for (const RigExecCompiledOp &op : program.graph.ops)
+    if (!graph.cycles.empty())
+        return Fail(s.error, CycleText(s, graph));
+    s.canonicalOrder.resize(s.nodeCount);
+    s.canonical.resize(s.nodeCount);
+    for (uint32_t c = 0; c < s.nodeCount; ++c) {
+        s.canonicalOrder[c] = graph.ops[c].originalIndex;
+        s.canonical[graph.ops[c].originalIndex] = c;
+    }
+    std::vector<uint32_t> count(s.nodeCount, 0);
+    for (const RigExecCompiledOp &op : graph.ops)
+        count[op.originalIndex] = uint32_t(op.predecessors.size());
+    s.predecessorStart.assign(size_t(s.nodeCount) + 1, 0);
+    for (uint32_t n = 0; n < s.nodeCount; ++n)
+        s.predecessorStart[n + 1] = s.predecessorStart[n] + count[n];
+    s.predecessors.resize(s.predecessorStart.back());
+    for (const RigExecCompiledOp &op : graph.ops) {
+        uint32_t at = s.predecessorStart[op.originalIndex];
         for (const uint32_t predecessor : op.predecessors)
-            s.level[op.originalIndex] = std::max(
-                s.level[op.originalIndex],
-                s.level[program.graph.ops[predecessor].originalIndex] + 1);
+            s.predecessors[at++] = graph.ops[predecessor].originalIndex;
+    }
+    return true;
+}
+
+bool
+OrderNodes(CompileState &s, bool hostCompiledOrder)
+{
+    RigExecProgram &program = s.program;
+    IndexNodeReads(s);
+    bool ordered = false;
+    if (hostCompiledOrder) {
+        std::vector<uint32_t> producer(program.slots.size(),
+                                       kRigExecInvalidIndex);
+        for (uint32_t n = 0; n < s.nodeCount; ++n) {
+            const RigExecProgramNode &node = program.nodes[n];
+            const RigExecOpDesc &d = s.OpDesc(n);
+            for (uint32_t p = 0; p < node.portCount; ++p)
+                if (d.ports[p].flags & kRigExecPortOutput)
+                    producer[program.portSlots[node.firstPort + p]] = n;
+        }
+        ordered = PredecessorsInHostOrder(s, producer);
+    }
+    if (!ordered && !CompileNodeOrder(s))
+        return false;
+    s.level.assign(s.nodeCount, 0);
+    for (const uint32_t n : s.canonicalOrder)
+        for (const uint32_t p : s.PredecessorsOf(n))
+            s.level[n] = std::max(s.level[n], s.level[p] + 1);
     s.chainLevel = s.level;
     if (program.hostOrder) {
-        for (const RigExecCompiledOp &op : program.graph.ops) {
-            const uint32_t n = op.originalIndex;
-            for (const uint32_t predecessor : op.predecessors)
-                if (program.graph.ops[predecessor].originalIndex > n)
-                    return Fail(
-                        s.error,
-                        NodeText(s.registry, s.data, n) + " depends on " +
-                            NodeText(
-                                s.registry, s.data,
-                                program.graph.ops[predecessor].originalIndex) +
-                            ", which was added after it");
+        for (const uint32_t n : s.canonicalOrder) {
+            for (const uint32_t p : s.PredecessorsOf(n))
+                if (p > n)
+                    return Fail(s.error, NodeText(s.registry, s.data, n) +
+                                             " depends on " +
+                                             NodeText(s.registry, s.data, p) +
+                                             ", which was added after it");
             s.chainLevel[n] = n;
         }
         if (!program.hostBatches)
@@ -309,14 +465,10 @@ OrderNodes(CompileState &s)
     return true;
 }
 
-/// Records each Windowed node's frame count, and settles over the compiled
-/// graph which windowed nodes each depends on and which nodes a history
-/// tick runs, as every evaluator settles its windowed ops.
 void
 SettleWindows(CompileState &s)
 {
     RigExecProgram &program = s.program;
-    const RigExecCompiledGraph &graph = program.graph;
     program.windowOfNode.assign(s.nodeCount, kRigExecInvalidIndex);
     std::vector<uint32_t> windowed;
     for (uint32_t n = 0; n < s.nodeCount; ++n) {
@@ -331,16 +483,16 @@ SettleWindows(CompileState &s)
             : node.hasPayload   ? node.payload.Data()
                                 : nullptr);
         program.windowOfNode[n] = uint32_t(windowed.size());
-        windowed.push_back(uint32_t(graph.canonicalIndex[n]));
+        windowed.push_back(n);
         program.windowedNodes.push_back(std::move(window));
     }
     if (windowed.empty())
         return;
     RigExecWindowLayout layout;
-    RigExecSettleWindowLayout(graph, windowed, &layout);
-    program.historyMask.resize(s.nodeCount);
-    for (uint32_t n = 0; n < s.nodeCount; ++n)
-        program.historyMask[n] = layout.mask[graph.canonicalIndex[n]];
+    RigExecSettleWindowLayout(
+        s.nodeCount, [&s](uint32_t n) { return s.PredecessorsOf(n); }, windowed,
+        &layout);
+    program.historyMask = std::move(layout.mask);
     for (size_t w = 0; w < windowed.size(); ++w) {
         program.windowedNodes[w].inner = std::move(layout.inner[w]);
         program.windowedNodes[w].feedsWindow = layout.feedsWindow[w] != 0;
@@ -370,7 +522,7 @@ BuildBatches(CompileState &s, size_t limit,
     const std::vector<uint32_t> &level = s.level;
     std::vector<uint32_t> order(s.nodeCount);
     std::iota(order.begin(), order.end(), 0u);
-    const std::vector<int32_t> &canonical = program.graph.canonicalIndex;
+    const std::vector<uint32_t> &canonical = s.canonical;
     std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
         return std::make_tuple(level[a], s.data.nodes[a].op, canonical[a]) <
                std::make_tuple(level[b], s.data.nodes[b].op, canonical[b]);
@@ -477,32 +629,9 @@ void
 IndexReaders(CompileState &s)
 {
     RigExecProgram &program = s.program;
-    const RigExecCompiledGraph &graph = program.graph;
     const size_t slots = program.slots.size();
-    std::vector<uint32_t> start(slots + 1, 0);
-    for (const auto &[value, ops] : graph.readers)
-        if (value < slots)
-            start[size_t(value) + 1] += uint32_t(ops.size());
-    for (size_t slot = 0; slot < slots; ++slot)
-        start[slot + 1] += start[slot];
-    std::vector<uint32_t> readers(start.back());
-    for (const auto &[value, ops] : graph.readers)
-        if (value < slots) {
-            uint32_t at = start[size_t(value)];
-            for (const uint32_t op : ops)
-                readers[at++] = graph.ops[op].originalIndex;
-        }
-    program.readerStart.assign(1, 0);
-    program.readerStart.reserve(slots + 1);
-    program.readers.reserve(readers.size());
-    for (size_t slot = 0; slot < slots; ++slot) {
-        const auto first = readers.begin() + start[slot];
-        const auto last = readers.begin() + start[slot + 1];
-        std::sort(first, last);
-        program.readers.insert(program.readers.end(), first,
-                               std::unique(first, last));
-        program.readerStart.push_back(uint32_t(program.readers.size()));
-    }
+    program.readerStart = s.readerStart;
+    program.readers = s.readers;
     program.producer.assign(slots, kRigExecInvalidIndex);
     program.nodeOutputStart.assign(1, 0);
     for (uint32_t n = 0; n < s.nodeCount; ++n) {
@@ -520,9 +649,9 @@ IndexReaders(CompileState &s)
     program.batchPosition.assign(s.nodeCount, 0);
     for (uint32_t i = 0; i < s.nodeCount; ++i)
         program.batchPosition[program.batchNodes[i]] = i;
-    for (const uint32_t op : graph.volatileOps)
-        program.volatileNodes.push_back(graph.ops[op].originalIndex);
-    std::sort(program.volatileNodes.begin(), program.volatileNodes.end());
+    for (uint32_t n = 0; n < s.nodeCount; ++n)
+        if (s.OpDesc(n).threading != RigExecOpThreading::Pure)
+            program.volatileNodes.push_back(n);
     program.positionBatch.assign(s.nodeCount, 0);
     for (uint32_t b = 0; b < program.batches.size(); ++b) {
         const RigExecProgramBatch &batch = program.batches[b];
@@ -578,16 +707,11 @@ PlaceCells(CompileState &s)
 uint64_t IntegerField(const RigExecRegistry &registry, const RigExecOpDesc &d,
                       const RigExecFieldValues &values, uint32_t field);
 
-/// Settles each bounded output's bound: Fixed, Field and Host bounds to a
-/// count, Input and InputValue bounds to the slots they follow. Fails on
-/// a Host bound the description does not give.
 bool
 SettleBounds(CompileState &s)
 {
     RigExecProgram &program = s.program;
     program.bounds.assign(program.slots.size(), RigExecProgramBound());
-    // The slots fed to input \p handle of node \p n: one, or an array
-    // input's elements.
     const auto addSources = [&](uint32_t n, const RigExecPortHandle *handle,
                                 bool integer) {
         if (!handle)
@@ -603,8 +727,7 @@ SettleBounds(CompileState &s)
                     program.boundSources.push_back(
                         {program.listSlots[list.firstSlot + i], false});
     };
-    for (const RigExecCompiledOp &op : program.graph.ops) {
-        const uint32_t n = op.originalIndex;
+    for (const uint32_t n : s.canonicalOrder) {
         const RigExecProgramNode &node = program.nodes[n];
         const RigExecRegisteredOp &registered = s.registry.OpAt(node.op);
         const RigExecOpDesc &d = *registered.desc;
@@ -726,17 +849,10 @@ CheckNodes(CompileState &s)
     return true;
 }
 
-/// Puts every ranged node in a range chain, in canonical order. A node
-/// continues the chain of the node feeding the input its element count
-/// comes from when that node ends its chain, every input it reads from
-/// the chain is pointwise or neighbourhood, and everything else it depends
-/// on is at a level before the chain's first node; otherwise it starts a
-/// chain of its own.
 void
 FormRangeChains(CompileState &s)
 {
     RigExecProgram &program = s.program;
-    const RigExecCompiledGraph &graph = program.graph;
     program.positionChain.assign(s.nodeCount, kRigExecInvalidIndex);
     std::vector<uint32_t> chainOf(s.nodeCount, kRigExecInvalidIndex);
     std::vector<uint32_t> memberOf(s.nodeCount, 0);
@@ -747,8 +863,7 @@ FormRangeChains(CompileState &s)
     for (uint32_t i = 0; i < program.lists.size(); ++i)
         listOfPort[program.lists[i].port] = i;
     std::vector<RigExecProgramChainFeed> joined;
-    for (const RigExecCompiledOp &op : graph.ops) {
-        const uint32_t n = op.originalIndex;
+    for (const uint32_t n : s.canonicalOrder) {
         const RigExecProgramNode &node = program.nodes[n];
         const RigExecRegisteredOp &registered = s.registry.OpAt(node.op);
         const RigExecOpDesc &d = *registered.desc;
@@ -765,8 +880,7 @@ FormRangeChains(CompileState &s)
             members[chainOf[from]].back() == from) {
             chain = chainOf[from];
             const uint32_t headLevel = s.chainLevel[members[chain].front()];
-            for (const uint32_t predecessor : op.predecessors) {
-                const uint32_t p = graph.ops[predecessor].originalIndex;
+            for (const uint32_t p : s.PredecessorsOf(n)) {
                 if (chainOf[p] != chain && s.chainLevel[p] >= headLevel)
                     chain = kRigExecInvalidIndex;
             }
@@ -805,8 +919,7 @@ FormRangeChains(CompileState &s)
                     joined.push_back({memberOf[producer], neighbourhood});
                 }
             }
-            for (const uint32_t predecessor : op.predecessors) {
-                const uint32_t p = graph.ops[predecessor].originalIndex;
+            for (const uint32_t p : s.PredecessorsOf(n)) {
                 if (chain == kRigExecInvalidIndex || chainOf[p] != chain)
                     continue;
                 bool fed = false;
@@ -1088,13 +1201,13 @@ LayoutPayloadsAndState(CompileState &s)
 }
 
 bool
-Prepare(CompileState &s)
+Prepare(CompileState &s, bool hostCompiledOrder)
 {
     InitNodes(s);
     if (!ConnectNodes(s) || !BindInputs(s) || !CheckInputsAndLists(s))
         return false;
     BindOutputs(s);
-    if (!OrderNodes(s))
+    if (!OrderNodes(s, hostCompiledOrder))
         return false;
     SettleWindows(s);
     return true;
@@ -1158,7 +1271,8 @@ RigExecCompile(const RigExecRigDesc &desc, const RigExecCompileOptions &options,
 
     CompileState s{*registry, data, *program, error};
     s.nodeCount = uint32_t(data.nodes.size());
-    if (!Prepare(s) || !LayOut(s, options.maxBatchNodes, options.hostLevels))
+    if (!Prepare(s, options.hostOrder && options.hostCompiledOrder) ||
+        !LayOut(s, options.maxBatchNodes, options.hostLevels))
         return nullptr;
     return program;
 }
@@ -1192,7 +1306,6 @@ RigExecRebatch(const RigExecRigDesc &desc, const RigExecProgram &compiled,
     program->rangeThreshold = compiled.rangeThreshold;
     program->hostOrder = true;
     program->hostBatches = true;
-    program->graph = compiled.graph;
     program->slots.reserve(compiled.slots.size());
     for (const RigExecProgramSlot &slot : compiled.slots)
         program->slots.push_back({0, slot.type});
@@ -1215,6 +1328,13 @@ RigExecRebatch(const RigExecRigDesc &desc, const RigExecProgram &compiled,
     s.level.assign(s.nodeCount, 0);
     s.chainLevel.resize(s.nodeCount);
     std::iota(s.chainLevel.begin(), s.chainLevel.end(), 0u);
+    s.readerStart = compiled.readerStart;
+    s.readers = compiled.readers;
+    if (!PredecessorsInHostOrder(s, compiled.producer)) {
+        Fail(error, "the program was not compiled in a host's order from "
+                    "this description");
+        return nullptr;
+    }
     if (!LayOut(s, 0, hostLevels))
         return nullptr;
     return program;

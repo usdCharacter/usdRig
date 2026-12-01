@@ -76,6 +76,11 @@ bool RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
                            RigExecCyclePolicy cyclePolicy,
                            const RigExecOpExclusionProof *retainedExclusions,
                            RigExecCompiledGraph *graph, std::string *error);
+bool RigExecCompileOpGraph(std::vector<RigExecOpDescriptor> &&descriptors,
+                           const std::vector<RigExecValueId> &leaves,
+                           RigExecCyclePolicy cyclePolicy,
+                           const RigExecOpExclusionProof *retainedExclusions,
+                           RigExecCompiledGraph *graph, std::string *error);
 
 /// Coarsen only linear chains whose intermediate values have no outside
 /// readers and whose later members have no extra predecessors. Readiness at
@@ -112,6 +117,9 @@ struct RigExecOpCallbacks {
     /// Optional asynchronous dispatch. wait joins every recursively submitted op.
     std::function<void(std::function<void()>)> dispatch;
     std::function<void()> wait;
+    std::function<void(const std::function<void()> &)> parallelRegion;
+    const std::vector<double> *costs = nullptr;
+    double inlineBelow = 0;
     /// Optional per-op mask, sized to the graph. An op it marks 0 is never
     /// a candidate: not a seed, not a volatile run, not a successor. A
     /// history tick runs only the ops a windowed op depends on this way

@@ -7,6 +7,7 @@
 #include "rigExec/api/compile.h"
 #include "rigExec/api/evaluator.h"
 #include "rigExec/api/frameCache.h"
+#include "rigExec/api/opFields.h"
 #include "rigExec/api/registry.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/api/poseFrameReader.h"
@@ -900,13 +901,13 @@ TestFailingBatchMember()
                         B.steps[i].object == int(nodes[k]))
                         stepOf[k] = int(i);
             size_t largest = 0;
-            for (const RigExecOpCluster &cluster : B.opGraph.clusters) {
+            for (const RigExecOpCluster &cluster : B.opGraph->clusters) {
                 if (!cluster.batch)
                     continue;
                 size_t ours = 0;
                 for (const uint32_t c : cluster.members)
                     ours += std::find(stepOf.begin(), stepOf.end(),
-                                      int(B.opGraph.ops[c].originalIndex)) !=
+                                      int(B.opGraph->ops[c].originalIndex)) !=
                             stepOf.end();
                 largest = std::max(largest, ours);
             }
@@ -2587,6 +2588,214 @@ TestKeyTable(const std::string &root)
     }
 }
 
+using ProgramWords = std::vector<uint64_t>;
+using ProgramTables = std::vector<std::pair<std::string, ProgramWords>>;
+
+template <class T>
+void
+PutAll(ProgramWords *words, const std::vector<T> &values)
+{
+    words->push_back(values.size());
+    for (const T &value : values)
+        words->push_back(uint64_t(value));
+}
+
+void
+PutText(ProgramWords *words, const std::string &text)
+{
+    words->push_back(text.size());
+    for (const char c : text)
+        words->push_back(uint64_t(uint8_t(c)));
+}
+
+ProgramTables
+TablesOf(const RigExecProgram &p)
+{
+    ProgramTables t;
+    const auto add = [&](const char *name) -> ProgramWords * {
+        t.emplace_back(name, ProgramWords());
+        return &t.back().second;
+    };
+    *add("settings") = {p.registryFingerprint, p.useSimd,        p.rangeGrain,
+                        p.rangeThreshold,      p.hostOrder,      p.hostBatches,
+                        p.inputArenaSize,      p.workSize,       p.stateBase,
+                        p.stateSize,           p.payloads.Size()};
+    ProgramWords *w = add("slots");
+    for (const RigExecProgramSlot &slot : p.slots)
+        w->insert(w->end(), {slot.offset, slot.type, uint64_t(slot.arena),
+                             slot.arenaIndex});
+    w = add("nodes");
+    for (const RigExecProgramNode &node : p.nodes)
+        w->insert(w->end(), {node.op, node.payloadOffset, node.stateOffset,
+                             node.firstPort, node.portCount});
+    PutAll(add("portSlots"), p.portSlots);
+    w = add("lists");
+    for (const RigExecProgramList &list : p.lists)
+        w->insert(w->end(), {list.port, list.firstSlot, list.count});
+    PutAll(add("listSlots"), p.listSlots);
+    PutAll(add("batchNodes"), p.batchNodes);
+    w = add("batches");
+    for (const RigExecProgramBatch &b : p.batches)
+        w->insert(w->end(),
+                  {b.op, b.firstNode, b.nodeCount, b.ownerThread, b.firstPort,
+                   b.payloadOffset, b.payloadStride, b.stateOffset,
+                   b.stateStride, b.firstPayloadColumn, b.firstStateColumn});
+    PutAll(add("levelBatches"), p.levelBatches);
+    PutAll(add("inputSlots"), p.inputSlots);
+    PutAll(add("outputSlots"), p.outputSlots);
+    w = add("windowedNodes");
+    for (const RigExecProgramWindow &window : p.windowedNodes) {
+        w->insert(w->end(), {window.node, window.frames, window.feedsWindow});
+        PutAll(w, window.inner);
+    }
+    PutAll(add("historyMask"), p.historyMask);
+    PutAll(add("batchHistoryMask"), p.batchHistoryMask);
+    PutAll(add("windowOfNode"), p.windowOfNode);
+    w = add("bounds");
+    for (const RigExecProgramBound &bound : p.bounds)
+        w->insert(w->end(), {uint64_t(bound.kind), bound.firstSource,
+                             bound.sourceCount, bound.count});
+    w = add("boundSources");
+    for (const RigExecProgramBoundSource &source : p.boundSources)
+        w->insert(w->end(), {source.slot, source.integer});
+    PutAll(add("cellStart"), p.cellStart);
+    w = add("cells");
+    for (const RigExecProgramCell &cell : p.cells)
+        w->insert(w->end(), {uint64_t(cell.kind), cell.index});
+    PutAll(add("derivedBounds"), p.derivedBounds);
+    PutAll(add("publishedSlots"), p.publishedSlots);
+    PutAll(add("readerStart"), p.readerStart);
+    PutAll(add("readers"), p.readers);
+    PutAll(add("producer"), p.producer);
+    PutAll(add("nodeOutputStart"), p.nodeOutputStart);
+    PutAll(add("nodeOutputs"), p.nodeOutputs);
+    PutAll(add("batchPosition"), p.batchPosition);
+    PutAll(add("volatileNodes"), p.volatileNodes);
+    PutAll(add("positionBatch"), p.positionBatch);
+    w = add("chains");
+    for (const RigExecProgramChain &chain : p.chains)
+        w->insert(w->end(),
+                  {chain.firstMember, chain.memberCount, chain.level});
+    PutAll(add("wholePositions"), p.wholePositions);
+    PutAll(add("chainMembers"), p.chainMembers);
+    PutAll(add("positionChain"), p.positionChain);
+    PutAll(add("chainFeedStart"), p.chainFeedStart);
+    PutAll(add("chainSegment"), p.chainSegment);
+    w = add("chainFeeds");
+    for (const RigExecProgramChainFeed &feed : p.chainFeeds)
+        w->insert(w->end(), {feed.member, feed.neighbourhood});
+    PutAll(add("groupedSlots"), p.groupedSlots);
+    w = add("payloads");
+    const RigExecRegistry &registry = RigExecRegistry::Get();
+    std::vector<char> settings(p.payloads.Size(), 0);
+    std::vector<uint8_t> bytes;
+    for (const RigExecProgramNode &node : p.nodes) {
+        if (node.payloadOffset == SIZE_MAX)
+            continue;
+        const RigExecOpDesc &d = *registry.OpAt(node.op).desc;
+        std::fill(settings.begin() + node.payloadOffset,
+                  settings.begin() + node.payloadOffset + d.payload.size, 1);
+        bytes.clear();
+        w->push_back(RigExecEncodeOpPayload(
+            d, p.payloads.Data() + node.payloadOffset, bytes));
+        w->insert(w->end(), bytes.begin(), bytes.end());
+    }
+    for (size_t i = 0; i < p.payloads.Size(); ++i)
+        if (!settings[i])
+            w->push_back(uint64_t(p.payloads.Data()[i]));
+    for (const auto *columns : {&p.payloadColumns, &p.stateColumns}) {
+        w = add(columns == &p.payloadColumns ? "payloadColumns"
+                                             : "stateColumns");
+        for (const RigExecProgramColumn &c : *columns)
+            w->insert(w->end(), {c.type, c.offset, c.stride, c.count,
+                                 c.firstRun, c.fromInput});
+    }
+    for (const auto *runs : {&p.payloadRuns, &p.stateRuns}) {
+        w = add(runs == &p.payloadRuns ? "payloadRuns" : "stateRuns");
+        for (const RigExecProgramRun &run : *runs)
+            w->insert(w->end(), {run.offset, run.count});
+    }
+    return t;
+}
+
+uint64_t
+DigestOf(const ProgramTables &tables)
+{
+    uint64_t h = 1469598103934665603ull;
+    for (const auto &[name, words] : tables)
+        for (const uint64_t word : words)
+            for (int b = 0; b < 8; ++b)
+                h = (h ^ ((word >> (8 * b)) & 0xff)) * 1099511628211ull;
+    return h;
+}
+
+bool
+SameTables(const std::string &label, const RigExecProgram &a,
+           const RigExecProgram &b)
+{
+    const ProgramTables left = TablesOf(a), right = TablesOf(b);
+    bool same = left.size() == right.size();
+    for (size_t i = 0; same && i < left.size(); ++i)
+        if (left[i] != right[i]) {
+            std::printf("FAIL %s: table %s differs\n", label.c_str(),
+                        left[i].first.c_str());
+            same = false;
+        }
+    return same;
+}
+
+void
+TestCompiledOrder(const std::string &root)
+{
+    const TfToken rootType(SchemaTypeName::RigExecRoot);
+    for (const char *file : {"examples/biped/Biped_anim.usda",
+                             "examples/biped/Biped_stack_anim.usda",
+                             "docs/examples/tutorial_rolling_ball.usda",
+                             "tests/fixtures/computed_chains.usda",
+                             "tests/fixtures/volumeSkin/arm_3d.usda",
+                             "tests/fixtures/space_switch_nested.usda"}) {
+        const UsdStageRefPtr stage = UsdStage::Open(root + "/" + file);
+        CHECK(stage);
+        if (!stage)
+            continue;
+        SdfPath rig;
+        for (const UsdPrim &prim : stage->Traverse())
+            if (prim.GetTypeName() == rootType) {
+                rig = prim.GetPath();
+                break;
+            }
+        RigExecRigEvaluator evaluator(stage, rig);
+        std::vector<std::string> errors;
+        const bool compiled = !rig.IsEmpty() && evaluator.Compile(&errors) &&
+                              evaluator.GetBakedProgram();
+        CHECK(compiled);
+        if (!compiled)
+            continue;
+        const RigExecBakedProgramImpl &B =
+            RigExecBakedProgramAccess::StepGraph(*evaluator.GetBakedProgram());
+        CHECK(B.opProgram && B.opProgram->desc && B.opProgram->layout.program);
+        if (!B.opProgram || !B.opProgram->desc || !B.opProgram->layout.program)
+            continue;
+        RigExecCompileOptions options;
+        options.hostOrder = true;
+        options.useSimd = B.opProgram->layout.program->useSimd;
+        std::string why;
+        const auto full = RigExecCompile(*B.opProgram->desc, options, &why);
+        options.hostCompiledOrder = true;
+        const auto supplied = RigExecCompile(*B.opProgram->desc, options, &why);
+        CHECK(full && supplied);
+        if (!full || !supplied)
+            continue;
+        CHECK(!full->nodes.empty());
+        CHECK(SameTables(std::string(file) + " full and supplied", *full,
+                         *supplied));
+        CHECK(SameTables(std::string(file) + " full and baked", *full,
+                         *B.opProgram->layout.program));
+        std::printf("%s: %zu nodes, digest %016llx\n", file, full->nodes.size(),
+                    (unsigned long long)DigestOf(TablesOf(*supplied)));
+    }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2604,6 +2813,11 @@ main(int argc, char **argv)
     if (!RigExecEnsureBuiltinRegistry(&error)) {
         std::printf("registry: %s\n", error.c_str());
         return 1;
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--order") == 0) {
+        TestCompiledOrder(argv[2]);
+        std::printf(failures ? "%d failure(s)\n" : "ok\n", failures);
+        return failures ? 1 : 0;
     }
     if (argc == 3 && std::strcmp(argv[1], "--keys") == 0) {
         TestKeyTable(argv[2]);

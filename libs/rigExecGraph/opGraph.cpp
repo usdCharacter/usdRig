@@ -424,6 +424,17 @@ RigExecCompileOpGraph(const std::vector<RigExecOpDescriptor> &descriptors,
 }
 
 bool
+RigExecCompileOpGraph(std::vector<RigExecOpDescriptor> &&descriptors,
+                      const std::vector<RigExecValueId> &leaves,
+                      RigExecCyclePolicy policy,
+                      const RigExecOpExclusionProof *retainedExclusions,
+                      RigExecCompiledGraph *out, std::string *error)
+{
+    return CompileOpGraph(descriptors, &descriptors, leaves, policy,
+                          retainedExclusions, out, error);
+}
+
+bool
 RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
                            const std::vector<double> &costs, double grain,
                            std::string *error)
@@ -929,8 +940,14 @@ RigExecExecuteOpGraph(const RigExecCompiledGraph &graph,
             if (result.candidates[op])
                 result.completion[op] = ++before;
     };
-    if (!callbacks.dispatch) {
-        // One thread owns every counter here, so no read-modify-write.
+    bool inline_ = !callbacks.dispatch;
+    if (!inline_ && callbacks.costs && callbacks.costs->size() == count) {
+        double total = 0;
+        for (uint32_t op : pending)
+            total += (*callbacks.costs)[op];
+        inline_ = total < callbacks.inlineBelow;
+    }
+    if (inline_) {
         uint64_t finished = 0;
         for (size_t at = 0; at < ready.size(); ++at) {
             const uint32_t cluster = ready[at];
@@ -949,8 +966,6 @@ RigExecExecuteOpGraph(const RigExecCompiledGraph &graph,
             }
         }
     } else {
-        // The acq_rel release chain on unresolved orders a predecessor's
-        // sequence claim before its successor's, so numbering respects edges.
         std::atomic<uint64_t> sequence{0};
         std::function<void(uint32_t)> submit;
         submit = [&](uint32_t cluster) {
@@ -965,9 +980,15 @@ RigExecExecuteOpGraph(const RigExecCompiledGraph &graph,
                         submit(next);
             });
         };
-        for (uint32_t cluster : ready)
-            submit(cluster);
-        callbacks.wait();
+        const auto region = [&] {
+            for (uint32_t cluster : ready)
+                submit(cluster);
+            callbacks.wait();
+        };
+        if (callbacks.parallelRegion)
+            callbacks.parallelRegion(region);
+        else
+            region();
     }
     // Every candidate cluster ran once, so each op either ran or skipped.
     // Only a candidate's bytes were set: the records name exactly those.

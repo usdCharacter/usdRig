@@ -17,7 +17,7 @@
 
 #include "rigExecGraph/windowHistory.h"
 
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/vt/value.h"
@@ -188,7 +188,6 @@ struct RigExecStageFrameSeeds {
     std::vector<char> deltaOk;
     std::vector<GfMatrix4d> deltaBase;
     std::vector<GfMatrix4d> intervening;
-    std::vector<char> interveningReset;
 
     bool operator==(const RigExecStageFrameSeeds &o) const
     {
@@ -196,8 +195,7 @@ struct RigExecStageFrameSeeds {
                xformBase == o.xformBase && xformFrames == o.xformFrames &&
                nativeOk == o.nativeOk && nativeFrames == o.nativeFrames &&
                deltaOk == o.deltaOk && deltaBase == o.deltaBase &&
-               intervening == o.intervening &&
-               interveningReset == o.interveningReset;
+               intervening == o.intervening;
     }
     bool operator!=(const RigExecStageFrameSeeds &o) const
     {

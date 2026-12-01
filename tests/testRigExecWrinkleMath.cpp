@@ -10,7 +10,6 @@
 #include <stdexcept>
 
 using namespace rigExec;
-PXR_NAMESPACE_USING_DIRECTIVE
 
 #define CHECK(x)                                                               \
     do {                                                                       \
@@ -22,7 +21,7 @@ namespace {
 
 struct Mesh {
     int width, height;
-    std::vector<GfVec3f> rest;
+    std::vector<RrVec3f> rest;
     std::vector<int> counts, indices;
     std::set<std::pair<int, int>> edges;
 
@@ -51,8 +50,8 @@ struct Mesh {
     }
 };
 
-std::vector<GfVec3f>
-Compress(const std::vector<GfVec3f> &rest, float scale = .65f)
+std::vector<RrVec3f>
+Compress(const std::vector<RrVec3f> &rest, float scale = .65f)
 {
     auto posed = rest;
     for (auto &p : posed)
@@ -61,7 +60,7 @@ Compress(const std::vector<GfVec3f> &rest, float scale = .65f)
 }
 
 bool
-Near(const std::vector<GfVec3f> &a, const std::vector<GfVec3f> &b,
+Near(const std::vector<RrVec3f> &a, const std::vector<RrVec3f> &b,
      double tolerance = 1e-6)
 {
     if (a.size() != b.size())
@@ -77,7 +76,7 @@ Near(const std::vector<GfVec3f> &a, const std::vector<GfVec3f> &b,
 }
 
 bool
-SameBits(const std::vector<GfVec3f> &a, const std::vector<GfVec3f> &b)
+SameBits(const std::vector<RrVec3f> &a, const std::vector<RrVec3f> &b)
 {
     if (a.size() != b.size())
         return false;
@@ -88,7 +87,7 @@ SameBits(const std::vector<GfVec3f> &a, const std::vector<GfVec3f> &b)
 }
 
 double
-Strain(const Mesh &mesh, const std::vector<GfVec3f> &points)
+Strain(const Mesh &mesh, const std::vector<RrVec3f> &points)
 {
     double sum = 0;
     for (const auto &edge : mesh.edges) {
@@ -103,7 +102,7 @@ Strain(const Mesh &mesh, const std::vector<GfVec3f> &points)
 }
 
 double
-MaxHeight(const std::vector<GfVec3f> &points)
+MaxHeight(const std::vector<RrVec3f> &points)
 {
     double height = 0;
     for (const auto &p : points)
@@ -112,8 +111,8 @@ MaxHeight(const std::vector<GfVec3f> &points)
 }
 
 void
-CheckBounds(const Mesh &mesh, const std::vector<GfVec3f> &incoming,
-            const std::vector<GfVec3f> &points,
+CheckBounds(const Mesh &mesh, const std::vector<RrVec3f> &incoming,
+            const std::vector<RrVec3f> &points,
             const RigExecWrinkleSettings &settings)
 {
     for (size_t i = 0; i < points.size(); ++i) {
@@ -163,7 +162,7 @@ TestPoseContinuity()
     // offsets so ordinary upstream mesh motion cannot hide a phase jump.
     for (const Mesh mesh : {Mesh(33, 17), Mesh(17, 9, .25f)}) {
         RigExecWrinkleSettings settings;
-        std::vector<GfVec3f> previous;
+        std::vector<RrVec3f> previous;
         double maxStep = 0;
         for (int sample = 0; sample <= 230; ++sample) {
             const auto incoming =
@@ -203,7 +202,7 @@ TestChangingDirectionAndCurvatureContinuity()
             settings.topology = RigExecWrinkleTopology::SurfaceStruts;
             settings.neighborDistance = 3;
         }
-        std::vector<GfVec3f> previous;
+        std::vector<RrVec3f> previous;
         double maxStep = 0, maxOffset = 0;
         // Shear crosses a formerly unstable change of compression direction.
         // Curved geometry exercises normal transport close to wrinkle onset.
@@ -246,7 +245,7 @@ TestUnequalStiffnessZeroCrossing()
         settings.tangentPlaneCollisions = false;
         settings.compressionStiffness = disableCompression ? 0.f : 1.f;
         settings.stretchStiffness = disableCompression ? 1.f : 0.f;
-        std::vector<GfVec3f> previous;
+        std::vector<RrVec3f> previous;
         double maxStep = 0;
         // Horizontal edges pass through zero strain while the other edges
         // keep the mesh wrinkled. Changing their strength must be continuous.
@@ -282,7 +281,7 @@ TestRestRigidAndDisabled()
     CHECK(SameBits(result, mesh.rest));
     auto rigid = mesh.rest;
     for (auto &p : rigid)
-        p = GfVec3f(-p[1] + 2, p[0] + 1, p[2] - 3);
+        p = RrVec3f(-p[1] + 2, p[0] + 1, p[2] - 3);
     result = rigid;
     CHECK(RigExecApplyWrinkle(&result, mesh.rest, mesh.counts, mesh.indices));
     CHECK(SameBits(result, rigid));
@@ -350,7 +349,7 @@ TestControlsAndFinalProjections()
     CHECK(RigExecApplyWrinkle(&both, mesh.rest, mesh.counts, mesh.indices,
                               twoSided));
     CHECK(std::any_of(both.begin(), both.end(),
-                      [](const GfVec3f &p) { return p[2] < -.005f; }));
+                      [](const RrVec3f &p) { return p[2] < -.005f; }));
     CheckBounds(mesh, posed, both, twoSided);
 
     auto struts = settings;
@@ -386,9 +385,9 @@ TestScaleOrientationAndDegenerate()
     CHECK(RigExecApplyWrinkle(&result, mesh.rest, mesh.counts, mesh.indices,
                               settings));
     auto rotatedRest = mesh.rest, rotatedPosed = posed, expected = result;
-    const auto rotate = [](std::vector<GfVec3f> *points) {
+    const auto rotate = [](std::vector<RrVec3f> *points) {
         for (auto &p : *points)
-            p = GfVec3f(p[0], -p[2], p[1]);
+            p = RrVec3f(p[0], -p[2], p[1]);
     };
     rotate(&rotatedRest);
     rotate(&rotatedPosed);
@@ -418,10 +417,10 @@ TestScaleOrientationAndDegenerate()
     CHECK(RigExecApplyWrinkle(&result, mesh.rest, mesh.counts, reversed,
                               settings));
     CHECK(std::all_of(result.begin(), result.end(),
-                      [](const GfVec3f &p) { return p[2] <= 1e-6f; }));
+                      [](const RrVec3f &p) { return p[2] <= 1e-6f; }));
     CHECK(MaxHeight(result) > .01);
 
-    std::vector<GfVec3f> empty;
+    std::vector<RrVec3f> empty;
     CHECK(RigExecApplyWrinkle(&empty, {}, {}, {}));
     result = posed;
     CHECK(RigExecApplyWrinkle(&result, mesh.rest, {}, {}));
@@ -437,7 +436,7 @@ TestScaleOrientationAndDegenerate()
 void
 TestAtomicValidation()
 {
-    const std::vector<GfVec3f> rest{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}};
+    const std::vector<RrVec3f> rest{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}};
     const std::vector<int> counts{4}, indices{0, 1, 2, 3};
     const auto posed = Compress(rest);
     auto actual = posed;
@@ -571,7 +570,7 @@ TestWrinkleSplitMatchesSingleCall()
                                 topology, neighborDistance));
             auto split = posed, single = posed;
             const bool splitOk =
-                RigExecApplyWrinkleWithTopology<GfVec3f, GfVec3d>(
+                RigExecApplyWrinkleWithTopology<RrVec3f, RrVec3d>(
                     &split, mesh.rest, mesh.counts, mesh.indices, settings,
                     cached);
             CHECK(splitOk);
@@ -612,7 +611,7 @@ TestWrinkleSplitMatchesSingleCall()
     }
     // Invalid topology: the build rejects, and the apply fails closed
     // on a mismatched entry -- with the points untouched in every case.
-    const std::vector<GfVec3f> rest{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}};
+    const std::vector<RrVec3f> rest{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}};
     const std::vector<int> counts{4}, indices{0, 1, 2, 3};
     const auto quad = Compress(rest);
     RigExecWrinkleMesh good;
@@ -634,13 +633,13 @@ TestWrinkleSplitMatchesSingleCall()
     {
         auto actual = quad;
         const bool mismatchOk =
-            RigExecApplyWrinkleWithTopology<GfVec3f, GfVec3d>(
+            RigExecApplyWrinkleWithTopology<RrVec3f, RrVec3d>(
                 &actual, rest, counts, {0, 1, 3, 2}, RigExecWrinkleSettings(),
                 good);
         CHECK(!mismatchOk);
         CHECK(SameBits(actual, quad));
         const RigExecWrinkleMesh empty;
-        const bool emptyOk = RigExecApplyWrinkleWithTopology<GfVec3f, GfVec3d>(
+        const bool emptyOk = RigExecApplyWrinkleWithTopology<RrVec3f, RrVec3d>(
             &actual, rest, counts, indices, RigExecWrinkleSettings(), empty);
         CHECK(!emptyOk);
         CHECK(SameBits(actual, quad));

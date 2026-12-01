@@ -7,7 +7,7 @@
 #include "bridgeSampling.h"
 #include "bridgeSnapshot.h"
 
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExec/api/poseFrameReader.h"
 #include "rigExecPlayback/backgroundScheduler.h"
 #include "rigExec/internal/frameCacheSparsity.h"

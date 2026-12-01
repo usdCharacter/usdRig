@@ -184,25 +184,22 @@ _PatchInputs(RigExecBakedProgramImpl &B, const RigExecFrozenProgram &snapshot,
         B.avarBindings.size() + B.avarConstantBindings.size();
     size_t visited = 0;
     bool avarMoved = false;
-    _ForEachPatchableInput(
-        B,
-        [&](auto &input) {
-            using T = std::decay_t<decltype(input.constant)>;
-            if constexpr (std::is_same_v<T, double>) {
-                if (visited++ < avarInputs) {
-                    uint64_t before = 0, after = 0;
-                    std::memcpy(&before, &input.constant, sizeof(before));
-                    patch(input);
-                    std::memcpy(&after, &input.constant, sizeof(after));
-                    avarMoved = avarMoved || before != after;
-                    return;
-                }
-            } else {
-                ++visited;
+    _ForEachPatchableInput(B, [&](auto &input) {
+        using T = std::decay_t<decltype(input.constant)>;
+        if constexpr (std::is_same_v<T, double>) {
+            if (visited++ < avarInputs) {
+                uint64_t before = 0, after = 0;
+                std::memcpy(&before, &input.constant, sizeof(before));
+                patch(input);
+                std::memcpy(&after, &input.constant, sizeof(after));
+                avarMoved = avarMoved || before != after;
+                return;
             }
-            patch(input);
-        },
-        /*includeIntervening=*/false);
+        } else {
+            ++visited;
+        }
+        patch(input);
+    });
     if (avarMoved) {
         ++B.avarConstantSerial;
     }
@@ -351,8 +348,7 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
     }
 
     // Place every sampled leaf. Bound walks stay unresolved until their body runs.
-    if (inputs.stageSeeds.intervening.size() != B.interveningSlots.size() ||
-        inputs.stageSeeds.interveningReset.size() != B.interveningSlots.size())
+    if (inputs.stageSeeds.intervening.size() != B.interveningSlots.size())
         return false;
     for (size_t k = 0; k < B.providerFrozenKeys.size(); ++k) {
         const auto found = index.find(B.providerFrozenKeys[k]);
@@ -371,23 +367,14 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
         B.providerLeafBlocked[k] = blocked;
     }
     RigExecBakedSampleLeaves(&B, time, /* all = */ true);
-    // This source has no attribute head. Publish the dedicated stage seed
-    // into its numbered pool after ordinary sampling resets changed flags.
-    for (size_t k = 0; k < B.interveningSlots.size(); ++k) {
-        auto &ladder = B.ladders[size_t(B.interveningSlots[k])];
-        auto &input = ladder.interveningSpace;
-        auto &pool = B.leaves.Of<GfMatrix4d>();
-        if (input.leaf < 0 || size_t(input.leaf) >= pool.value.size() ||
-            size_t(input.leaf) >= pool.changed.size())
+    {
+        RigExecBakedStageInputEdit edit(B);
+        for (size_t k = 0; k < B.interveningSlots.size(); ++k)
+            if (!edit.Intervening(size_t(B.interveningSlots[k]),
+                                  inputs.stageSeeds.intervening[k]))
+                return false;
+        if (!edit.Commit())
             return false;
-        const size_t leaf = size_t(input.leaf);
-        input.constant = inputs.stageSeeds.intervening[k];
-        RigExecBakedNoteLeafWrite(&pool, leaf,
-                                  std::memcmp(pool.value[leaf].GetArray(),
-                                              input.constant.GetArray(),
-                                              16 * sizeof(double)) != 0);
-        pool.value[leaf] = input.constant;
-        ladder.interveningReset = inputs.stageSeeds.interveningReset[k];
     }
 
     // RunSolverSources (bakedPose.cpp:2156): ribbon points replay from the
@@ -416,18 +403,6 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
             solver.ribbonPoints != solver.lastRibbonPoints;
     }
 
-    // The stage-frame prologue (bakedProgram.cpp: Run's stageFrames): the
-    // sampler read the same slots and paths at the job's time through the
-    // program's hook, and the worker publishes the seeds where the live
-    // prologue publishes its stage reads -- the bases and the slots' FIRST
-    // versions for xform slots, the ok/matrix pairs for delta bases, the
-    // ok/frame pairs for native sources. The vectors parallel the program
-    // tables; a size mismatch is a vector from another compiled rig and declines.
-    // The cone compares below are the shared ones, against the frozen
-    // lasts, so a seed that moved since freeze dirties what live would
-    // dirty against the run before -- possibly more, never less -- and the
-    // steps are pure functions of these inputs, so freeze-time memos serve
-    // wherever the seeds still match freeze.
     if (inputs.stageSeeds.xformBase.size() != B.xformSlots.size() ||
         inputs.stageSeeds.xformFrames.size() != B.xformSlots.size() ||
         inputs.stageSeeds.deltaOk.size() != B.deltaBasePaths.size() ||
@@ -443,21 +418,34 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
           size_t(admission.firstBadTarget) >= B.xformSlots.size())))
         return false;
     B.requiredStageFramesAdmission = admission;
-    for (size_t k = 0; k < B.xformSlots.size(); ++k) {
-        if (!admission.admitted && k >= size_t(admission.firstBadTarget))
-            break;
+    const size_t captured = admission.admitted
+                                ? B.xformSlots.size()
+                                : size_t(admission.firstBadTarget);
+    {
+        RigExecBakedStageInputEdit edit(B);
+        for (size_t k = 0; k < captured; ++k)
+            if (!edit.XformSeed(k, inputs.stageSeeds.xformFrames[k],
+                                inputs.stageSeeds.xformBase[k]))
+                return false;
+        for (size_t k = 0; admission.admitted && k < B.deltaBasePaths.size();
+             ++k)
+            if (!edit.DeltaBase(k, inputs.stageSeeds.deltaBase[k],
+                                inputs.stageSeeds.deltaOk[k] != 0))
+                return false;
+        for (size_t k = 0; admission.admitted && k < B.nativeSources.size();
+             ++k)
+            if (!edit.NativeSource(k, inputs.stageSeeds.nativeFrames[k],
+                                   inputs.stageSeeds.nativeOk[k] != 0))
+                return false;
+        if (!edit.Commit())
+            return false;
+    }
+    for (size_t k = 0; k < captured; ++k) {
         const size_t slot = size_t(B.xformSlots[k]);
-        B.xformBase[k] = inputs.stageSeeds.xformBase[k];
-        B.base[slot] = inputs.stageSeeds.xformFrames[k];
-        B.fin[slot] = inputs.stageSeeds.xformFrames[k];
-    }
-    for (size_t k = 0; admission.admitted && k < B.deltaBasePaths.size(); ++k) {
-        B.deltaBaseOk[k] = inputs.stageSeeds.deltaOk[k];
-        B.deltaBaseMatrix[k] = inputs.stageSeeds.deltaBase[k];
-    }
-    for (size_t k = 0; admission.admitted && k < B.nativeSources.size(); ++k) {
-        B.nativeFrameOk[k] = inputs.stageSeeds.nativeOk[k];
-        B.nativeFrames[k] = inputs.stageSeeds.nativeFrames[k];
+        GfMatrix4d matrix;
+        if (!RigExecBakedXformSeed(B, k, &B.base[slot], &matrix))
+            return false;
+        B.fin[slot] = B.base[slot];
     }
 
     // Raw operator arrays are sampled sources. The owning Constraint body

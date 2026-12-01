@@ -517,8 +517,13 @@ RrOpValue(const RrProgram *p, uint32_t domain, uint32_t slot, std::string *key)
              i < size_t(slot) * 11 + 11 && i < s.avars.size(); ++i)
             RigExecOpKeyAppend(key, s.avars[i]);
         for (size_t i = 0; i < p->slotMeta->xformSlots.size(); ++i)
-            if (p->slotMeta->xformSlots[i] == int32_t(slot))
-                RigExecOpKeyAppend(key, s.xformBase[i]);
+            if (p->slotMeta->xformSlots[i] == int32_t(slot)) {
+                RrPointFrame seed;
+                RrMat4d matrix;
+                RigExecOpKeyAppend(
+                    key, uint8_t(RrXformSeed(*p, i, &seed, &matrix) ? 1 : 0));
+                RigExecOpKeyAppend(key, matrix);
+            }
         break;
     case RigExecWireSlotDomain::PoseBase:
         RrOpFrame(key, s.base[slot]);
@@ -1576,6 +1581,18 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
             state.seeds.insert(at, c);
     }
     std::fill(s.windowRingChanged.begin(), s.windowRingChanged.end(), char(0));
+    if (p->stageInputsWritten) {
+        p->stageInputsWritten = false;
+        for (uint32_t c = 0; c < p->opGraph.ops.size(); ++c) {
+            if (!RrStageInputSeeds(*p, p->opGraph.ops[c].originalIndex))
+                continue;
+            const auto at =
+                std::lower_bound(state.seeds.begin(), state.seeds.end(), c);
+            if (at == state.seeds.end() || *at != c)
+                state.seeds.insert(at, c);
+        }
+        RrClearStageInputSeeds(p);
+    }
     RigExecOpCallbacks callbacks;
     if (s.historyTick && p->historyMask.size() == p->opGraph.ops.size())
         callbacks.active = &p->historyMask;

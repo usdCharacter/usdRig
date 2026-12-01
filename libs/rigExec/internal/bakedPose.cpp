@@ -30,9 +30,9 @@
 #include "rigExec/api/types.h"
 
 #include "rigExecMath/geometryKernels.h"
-#include "rigExecMath/pointFrame.h"
-#include "rigExecMath/solvers.h"
-#include "rigExecMath/splineIk.h"
+#include "rigExec/api/gfMath.h"
+#include "rigExec/api/gfSolvers.h"
+#include "rigExec/api/gfSplineIk.h"
 
 #include "pxr/base/gf/math.h"
 #include "pxr/base/gf/matrix3d.h"
@@ -4238,7 +4238,6 @@ _ForEachLadderChannel(const RigExecBakedProgramImpl::Ladder &L, bool rest,
             fn(input);
         }
         fn(L.restSpace);
-        fn(L.interveningSpace);
     } else {
         fn(L.posedSpace);
         fn(L.defaultSpace);
@@ -4360,6 +4359,7 @@ RigExecBakedNoteRestLeaves(RigExecBakedProgramImpl *program)
             continue;
         }
         step.bindingLeaves.clear();
+        step.interveningReads.clear();
         step.varyingLeaves = false;
         const RigExecBakedComposeGroup &group =
             B.composeGroups[size_t(id.object)];
@@ -4368,6 +4368,10 @@ RigExecBakedNoteRestLeaves(RigExecBakedProgramImpl *program)
             const size_t slot = size_t(i);
             if (B.slotKind[slot] != RigExecBakedSlotKind::FirstFramePose) {
                 continue;
+            }
+            if (rest && slot < B.interveningOf.size() &&
+                B.interveningOf[slot] >= 0) {
+                step.interveningReads.push_back(uint32_t(slot));
             }
             _ForEachLadderChannel(
                 B.ladders[slot], rest, [&](const auto &input) {
@@ -4766,8 +4770,17 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
                 " has an invalid final frame; transform omitted");
             continue;
         }
+        RigExecPointFrame seed;
+        GfMatrix4d matrix(1.0);
+        if (!RigExecBakedXformSeed(B, k, &seed, &matrix)) {
+            pose->diagnostics.push_back("constraint target " +
+                                        (*B.pathTexts)[slot] +
+                                        " has no stage frame input; transform "
+                                        "omitted");
+            continue;
+        }
         RigExecBakedEmplace(&pose->providerBaseXforms, true, B.paths[slot],
-                            B.xformBase[k]);
+                            matrix);
     }
 
     {

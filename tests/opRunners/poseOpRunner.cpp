@@ -168,14 +168,14 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
             }
         }
         RigExecSplineIkControls controls;
-        controls.root = input.root;
-        controls.mid = input.mid;
-        controls.end = input.end;
+        controls.root = RigExecToRr(input.root);
+        controls.mid = RigExecToRr(input.mid);
+        controls.end = RigExecToRr(input.end);
         RigExecSolveSplineIk(*rest, controls, params, &workspace->splineResult);
         if (workspace->splineResult.joints.size() == s.splineCount) {
             output->frames.reserve(s.splineCount);
             for (const auto &joint : workspace->splineResult.joints)
-                output->frames.push_back(joint.frame);
+                output->frames.push_back(RigExecToGf(joint.frame));
             output->rests = s.splineJointRests;
         }
         return true;

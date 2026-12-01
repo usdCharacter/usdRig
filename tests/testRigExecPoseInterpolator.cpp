@@ -218,14 +218,14 @@ ReferenceSolver()
 {
     RigExecRbfSolverDesc desc;
     desc.kernel = RigExecRbfKernel::Gaussian;
-    desc.twistAxis = GfVec3d(0.0, 0.0, 1.0);
+    desc.twistAxis = RrVec3d(0.0, 0.0, 1.0);
     // Spelled the way the evaluator spells it: the authored quatf, widened,
     // and through RigExecRbfEulerFromQuaternion. Not "the same rotation" --
     // the same floating-point value, which is what a 1e-6 parity needs.
     for (double degrees : {0.0, 45.0, -45.0}) {
         const GfQuatf q = AboutZ(degrees);
         desc.poses.push_back(RigExecRbfEulerFromQuaternion(
-            GfQuatd(q.GetReal(), GfVec3d(q.GetImaginary()))));
+            RigExecToRr(GfQuatd(q.GetReal(), GfVec3d(q.GetImaginary())))));
     }
     desc.poseTypes.assign(3, RigExecRbfPoseType::Whole);
     RigExecRbfSolver solver(desc);
@@ -470,8 +470,8 @@ TestParityWithTheSolverDrivenDirectly()
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
         const GfQuatf q = AboutZ(degrees);
         std::vector<double> expected;
-        reference.Evaluate(RigExecRbfEulerFromQuaternion(
-                               GfQuatd(q.GetReal(), GfVec3d(q.GetImaginary()))),
+        reference.Evaluate(RigExecRbfEulerFromQuaternion(RigExecToRr(GfQuatd(
+                               q.GetReal(), GfVec3d(q.GetImaginary())))),
                            nullptr, &expected, true);
         CHECK(expected.size() == 3);
         if (expected.size() != 3) {
@@ -523,8 +523,8 @@ TestInterpolatorVersionDependencies()
 
         const GfQuatf q = AboutZ(degrees);
         std::vector<double> expected;
-        reference.Evaluate(RigExecRbfEulerFromQuaternion(
-                               GfQuatd(q.GetReal(), GfVec3d(q.GetImaginary()))),
+        reference.Evaluate(RigExecRbfEulerFromQuaternion(RigExecToRr(GfQuatd(
+                               q.GetReal(), GfVec3d(q.GetImaginary())))),
                            nullptr, &expected, true);
         if (expected.size() == 3) {
             CheckWeights(pose, expected[0], expected[1], expected[2],

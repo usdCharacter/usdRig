@@ -6,7 +6,7 @@
 #ifndef RIGEXEC_IMAGING_BRIDGE_GUIDE_GEOMETRY_H
 #define RIGEXEC_IMAGING_BRIDGE_GUIDE_GEOMETRY_H
 
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "snapshotStore.h"
 
 #include "pxr/base/gf/matrix4d.h"

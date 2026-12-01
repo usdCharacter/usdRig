@@ -74,13 +74,13 @@ RigExecEvaluateFalloff(float distance, const RigExecFalloffParams &p)
 }
 
 float
-RigExecSphereDistance(const GfVec3f &p)
+RigExecSphereDistance(const RrVec3f &p)
 {
     return p.GetLength();
 }
 
 float
-RigExecPlaneDistance(const GfVec3f &p, int axis)
+RigExecPlaneDistance(const RrVec3f &p, int axis)
 {
     if (axis < 0 || axis > 2) {
         return 0.0f;
@@ -89,7 +89,7 @@ RigExecPlaneDistance(const GfVec3f &p, int axis)
 }
 
 bool
-RigExecPlaneWithinBounds(const GfVec3f &p, int axis,
+RigExecPlaneWithinBounds(const RrVec3f &p, int axis,
                          const RigExecPlaneBounds &bounds)
 {
     return RigExecPlaneWithinBoundsKernel(p, axis, bounds.extentU,
@@ -97,43 +97,42 @@ RigExecPlaneWithinBounds(const GfVec3f &p, int axis,
 }
 
 float
-RigExecSegmentDistance(const GfVec3f &p, const GfVec3f &a, const GfVec3f &b)
+RigExecSegmentDistance(const RrVec3f &p, const RrVec3f &a, const RrVec3f &b)
 {
     return RigExecSegmentDistanceKernel(p, a, b);
 }
 
 float
-RigExecCurveDistance(const GfVec3f &p, const GfVec3f *curvePoints, size_t count)
+RigExecCurveDistance(const RrVec3f &p, const RrVec3f *curvePoints, size_t count)
 {
     return RigExecCurveDistanceKernel(p, curvePoints, count);
 }
 
 namespace {
 
-inline GfVec3f
-_ToLocal(const GfMatrix4d &worldToLocal, const GfVec3f &p)
+inline RrVec3f
+_ToLocal(const RrMat4d &worldToLocal, const RrVec3f &p)
 {
-    return RigExecWeightToLocal<GfVec3f, GfVec3d>(worldToLocal, p);
+    return RigExecWeightToLocal<RrVec3f, RrVec3d>(worldToLocal, p);
 }
 
-// Points per slice when a host splits a field's point loop.
 constexpr size_t kRigExecFieldGrain = 1024;
 
 } // namespace
 
 void
-RigExecSphereWeightField(const std::vector<GfVec3f> &points,
-                         const GfMatrix4d &matrix,
+RigExecSphereWeightField(const std::vector<RrVec3f> &points,
+                         const RrMat4d &matrix,
                          const RigExecFalloffParams &params,
-                         std::vector<float> *weights, const GfVec3f &positive,
-                         const GfVec3f &negative)
+                         std::vector<float> *weights, const RrVec3f &positive,
+                         const RrVec3f &negative)
 {
     RigExecSphereWeightField({points.data(), points.size()}, matrix, params,
                              weights, positive, negative);
 }
 void
-RigExecPlaneWeightField(const std::vector<GfVec3f> &points,
-                        const GfMatrix4d &matrix, int axis,
+RigExecPlaneWeightField(const std::vector<RrVec3f> &points,
+                        const RrMat4d &matrix, int axis,
                         const RigExecFalloffParams &params,
                         std::vector<float> *weights,
                         const RigExecPlaneBounds *bounds)
@@ -142,13 +141,13 @@ RigExecPlaneWeightField(const std::vector<GfVec3f> &points,
                             params, weights, bounds);
 }
 void
-RigExecCurveWeightField(const std::vector<GfVec3f> &points,
-                        const std::vector<GfVec3f> &curve,
-                        const GfMatrix4d &matrix,
+RigExecCurveWeightField(const std::vector<RrVec3f> &points,
+                        const std::vector<RrVec3f> &curve,
+                        const RrMat4d &matrix,
                         const RigExecFalloffParams &params,
                         std::vector<float> *weights)
 {
-    std::vector<GfVec3f> localCurve;
+    std::vector<RrVec3f> localCurve;
     RigExecCurveWeightField({points.data(), points.size()},
                             {curve.data(), curve.size()}, matrix, params,
                             weights, &localCurve);
@@ -156,11 +155,11 @@ RigExecCurveWeightField(const std::vector<GfVec3f> &points,
 
 void
 RigExecSphereWeightField(RigExecWeightPointView points,
-                         const GfMatrix4d &worldToLocal,
+                         const RrMat4d &worldToLocal,
                          const RigExecFalloffParams &params,
                          std::vector<float> *weights,
-                         const GfVec3f &positiveScales,
-                         const GfVec3f &negativeScales,
+                         const RrVec3f &positiveScales,
+                         const RrVec3f &negativeScales,
                          const RigExecRangeRunner *ranges)
 {
     weights->resize(points.count);
@@ -168,7 +167,7 @@ RigExecSphereWeightField(RigExecWeightPointView points,
     const RigExecFalloffKernelParams k = _KernelParams(params);
     RigExecRunRanges(ranges, points.count, kRigExecFieldGrain,
                      [&](size_t begin, size_t end) {
-                         RigExecSphereWeightFieldKernel<GfVec3f, GfVec3d>(
+                         RigExecSphereWeightFieldKernel<RrVec3f, RrVec3d>(
                              points.data, begin, end, worldToLocal, k,
                              positiveScales, negativeScales, out);
                      });
@@ -176,7 +175,7 @@ RigExecSphereWeightField(RigExecWeightPointView points,
 
 void
 RigExecPlaneWeightField(RigExecWeightPointView points,
-                        const GfMatrix4d &worldToLocal, int axis,
+                        const RrMat4d &worldToLocal, int axis,
                         const RigExecFalloffParams &params,
                         std::vector<float> *weights,
                         const RigExecPlaneBounds *bounds,
@@ -187,7 +186,7 @@ RigExecPlaneWeightField(RigExecWeightPointView points,
     const RigExecFalloffKernelParams k = _KernelParams(params);
     RigExecRunRanges(ranges, points.count, kRigExecFieldGrain,
                      [&](size_t begin, size_t end) {
-                         RigExecPlaneWeightFieldKernel<GfVec3f, GfVec3d>(
+                         RigExecPlaneWeightFieldKernel<RrVec3f, RrVec3d>(
                              points.data, begin, end, worldToLocal, axis, k,
                              bounds != nullptr, bounds ? bounds->extentU : 0.0f,
                              bounds ? bounds->extentV : 0.0f, out);
@@ -197,21 +196,17 @@ RigExecPlaneWeightField(RigExecWeightPointView points,
 void
 RigExecCurveWeightField(RigExecWeightPointView points,
                         RigExecWeightPointView curvePoints,
-                        const GfMatrix4d &worldToLocal,
+                        const RrMat4d &worldToLocal,
                         const RigExecFalloffParams &params,
                         std::vector<float> *weights,
-                        std::vector<GfVec3f> *curveScratch,
+                        std::vector<RrVec3f> *curveScratch,
                         const RigExecRangeRunner *ranges)
 {
     weights->resize(points.count);
     if (curvePoints.count == 0) {
-        // No curve is an empty field, not an identity one: an author who
-        // loses the curve target should see the influence vanish rather
-        // than silently get full weight everywhere.
         std::fill(weights->begin(), weights->end(), 0.0f);
         return;
     }
-    // The curve is transformed once, not per point.
     auto &localCurve = *curveScratch;
     localCurve.resize(curvePoints.count);
     for (size_t k = 0; k < curvePoints.count; ++k) {
@@ -219,18 +214,16 @@ RigExecCurveWeightField(RigExecWeightPointView points,
     }
     if (localCurve.size() - 1 >= kRigExecBvhMinSegments &&
         points.count >= kRigExecBvhMinQueries) {
-        RigExecSegmentBvh<GfVec3f> bvh;
+        RigExecSegmentBvh<RrVec3f> bvh;
         if (bvh.Build(localCurve.data(), localCurve.size())) {
-            // QueryNearest is const and keeps its stack local, so the
-            // queries may run concurrently.
             float *const out = weights->data();
             const RigExecFalloffKernelParams k = _KernelParams(params);
             RigExecRunRanges(
                 ranges, points.count, kRigExecFieldGrain,
                 [&](size_t begin, size_t end) {
-                    RigExecCurveWeightFieldKernel<GfVec3f, GfVec3d>(
+                    RigExecCurveWeightFieldKernel<RrVec3f, RrVec3d>(
                         points.data, begin, end, worldToLocal, k,
-                        [&](const GfVec3f &local) {
+                        [&](const RrVec3f &local) {
                             return bvh.QueryNearest(local, localCurve.data(),
                                                     RigExecSegmentDistance);
                         },
@@ -238,16 +231,14 @@ RigExecCurveWeightField(RigExecWeightPointView points,
                 });
             return;
         }
-        // Build failed (non-finite curve points): fall through to the
-        // per-point loop below.
     }
     float *const out = weights->data();
     const RigExecFalloffKernelParams k = _KernelParams(params);
     RigExecRunRanges(ranges, points.count, kRigExecFieldGrain,
                      [&](size_t begin, size_t end) {
-                         RigExecCurveWeightFieldKernel<GfVec3f, GfVec3d>(
+                         RigExecCurveWeightFieldKernel<RrVec3f, RrVec3d>(
                              points.data, begin, end, worldToLocal, k,
-                             [&](const GfVec3f &local) {
+                             [&](const RrVec3f &local) {
                                  return RigExecCurveDistanceKernel(
                                      local, localCurve.data(),
                                      localCurve.size());
@@ -261,10 +252,6 @@ RigExecCombineWeightFields(RigExecWeightCombine mode,
                            const std::vector<std::vector<float>> &inputs,
                            size_t elementCount, std::vector<float> *out)
 {
-    // Single definition: the streaming core owns the seeding, order, and
-    // average rules, so this entry point cannot drift from it. The
-    // inputs are already dense, so the core folds straight from them
-    // with no per-input copy.
     return RigExecCombineWeightFieldsStreamed(
         mode, inputs.size(), elementCount,
         [&](size_t k, const float **data, size_t *size) {

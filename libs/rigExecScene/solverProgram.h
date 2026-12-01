@@ -1,11 +1,11 @@
 #ifndef RIGEXEC_GRAPH_SOLVER_PROGRAM_H
 #define RIGEXEC_GRAPH_SOLVER_PROGRAM_H
 #include "rigExecSchema/schemaNames.h"
-#include "rigExecMath/solvers.h"
-#include "rigExecMath/splineIk.h"
+#include "rigExec/api/gfSolvers.h"
+#include "rigExec/api/gfSplineIk.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecMath/jointGroupKernel.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "pxr/base/gf/math.h"
 namespace rigExec {
 // Defined in rigExec/api/types.h; held and passed by pointer here.

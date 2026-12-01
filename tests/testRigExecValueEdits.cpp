@@ -65,17 +65,17 @@ CheckWholeExecution(const RigExecRigEvaluator &evaluator)
     const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
         *evaluator.GetBakedProgram());
     std::set<uint32_t> clusters;
-    CHECK(!B.opGraph.ops.empty());
-    CHECK(B.opExecution.ran.size() == B.opGraph.ops.size());
-    for (size_t i = 0; i < B.opGraph.ops.size(); ++i) {
+    CHECK(!B.opGraph->ops.empty());
+    CHECK(B.opExecution.ran.size() == B.opGraph->ops.size());
+    for (size_t i = 0; i < B.opGraph->ops.size(); ++i) {
         CHECK(B.closedSteps.Test(int(i)));
         CHECK(i < B.opExecution.ran.size() && B.opExecution.ran[i]);
-        CHECK(i < B.opGraph.opClusters.size());
-        if (i < B.opGraph.opClusters.size())
-            clusters.insert(B.opGraph.opClusters[i]);
+        CHECK(i < B.opGraph->opClusters.size());
+        if (i < B.opGraph->opClusters.size())
+            clusters.insert(B.opGraph->opClusters[i]);
     }
-    CHECK(B.closedSteps.Count() == B.opGraph.ops.size());
-    CHECK(B.lastClosedSteps == B.opGraph.ops.size());
+    CHECK(B.closedSteps.Count() == B.opGraph->ops.size());
+    CHECK(B.lastClosedSteps == B.opGraph->ops.size());
     CHECK(evaluator.GetBakedClustersRunLastGeneration() == clusters.size());
 }
 

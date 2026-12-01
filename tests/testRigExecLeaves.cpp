@@ -4485,11 +4485,11 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
         const RigExecBakedSourceLeafIndex &index = *held;
         std::vector<uint32_t> tracked, untracked;
         for (const uint32_t c : B->opAdapter.sourceVisits) {
-            if (c >= B->opGraph.ops.size() || c >= index.untracked.size()) {
+            if (c >= B->opGraph->ops.size() || c >= index.untracked.size()) {
                 continue;
             }
             const RigExecBakedStep &s =
-                B->steps[B->opGraph.ops[c].originalIndex];
+                B->steps[B->opGraph->ops[c].originalIndex];
             if (RigExecBakedIdentityOf(*B, s).kind !=
                 RigExecBakedOpOriginKind::Constraint) {
                 continue;
@@ -4530,7 +4530,7 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
         if (D && D->sourceWatch.index == held) {
             CHECK(D->sourceKeysBuilt < KeyedSourceOps(*D));
             CHECK(D->sourceKeysBuilt <= D->sourceWatch.dirtyList.size());
-            std::vector<char> readsMoved(D->opGraph.ops.size(), 0);
+            std::vector<char> readsMoved(D->opGraph->ops.size(), 0);
             for (size_t w = 0; w < index.entries.size(); ++w) {
                 if (!WatchEntryReplaced(index, w, before, D->sourceWatch)) {
                     continue;
@@ -4590,8 +4590,9 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
     CHECK(placed.valid);
     const uint32_t none = ~uint32_t(0);
     const auto opOf = [&](const RigExecBakedProgramImpl &P) {
-        for (uint32_t c = 0; c < P.opGraph.ops.size(); ++c) {
-            const RigExecBakedStep &s = P.steps[P.opGraph.ops[c].originalIndex];
+        for (uint32_t c = 0; c < P.opGraph->ops.size(); ++c) {
+            const RigExecBakedStep &s =
+                P.steps[P.opGraph->ops[c].originalIndex];
             const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(P, s);
             if (id.kind != RigExecBakedOpOriginKind::Constraint ||
                 id.part >= 0 || id.object < 0 ||
@@ -4613,13 +4614,13 @@ TestATrackedConstraintKeepsItsKey(const std::string &examples)
         return;
     }
     const uint32_t op = opOf(*B);
-    CHECK(op < B->opGraph.ops.size());
-    if (op >= B->opGraph.ops.size() ||
+    CHECK(op < B->opGraph->ops.size());
+    if (op >= B->opGraph->ops.size() ||
         op >= B->sourceWatch.index->untracked.size()) {
         return;
     }
     CHECK(!RigExecBakedConstraintSourceTracked(
-        *B, B->steps[B->opGraph.ops[op].originalIndex]));
+        *B, B->steps[B->opGraph->ops[op].originalIndex]));
     CHECK(B->sourceWatch.index->untracked[op]);
     CHECK(evaluator->Evaluate(UsdTimeCode(1)).valid);
     const RigExecBakedProgramImpl *H = Program(*evaluator);
@@ -5133,66 +5134,6 @@ TestTheChangedListsClearTheFlags(const std::string &examples)
     CHECK(unlisted(B, &flagged) == 0);
 }
 
-// The intervening-space writer compares bits (-0 is not 0), as every typed
-// leaf writer does, so its move is listed for the next clear.
-void
-TestAnInterveningZeroSignIsListed(const std::string &examples)
-{
-    UsdStageRefPtr stage = UsdStage::Open(examples + "/01_FkChainTail.usda");
-    CHECK(stage);
-    if (!stage) {
-        return;
-    }
-    const SdfPath rig("/TailAsset/Rig");
-    const UsdTimeCode t(1010.0);
-    auto evaluator = MakeEvaluator(stage, rig);
-    RunChecked(evaluator.get(), {}, t, "intervening, first");
-    RunChecked(evaluator.get(), {}, t, "intervening, held");
-    RigExecBakedProgramImpl *B =
-        const_cast<RigExecBakedProgramImpl *>(Program(*evaluator));
-    CHECK(B && !B->interveningSlots.empty());
-    if (!B || B->interveningSlots.empty()) {
-        return;
-    }
-    // An intervening leaf entry holding +0, which the held run's compose
-    // writes again.
-    RigExecBakedLeafPool<GfMatrix4d> &pool = B->leaves.Of<GfMatrix4d>();
-    size_t leaf = pool.value.size();
-    int entry = -1;
-    for (const auto slot : B->interveningSlots) {
-        const auto &input = B->ladders[size_t(slot)].interveningSpace;
-        if (input.leaf < 0 || size_t(input.leaf) >= pool.value.size()) {
-            continue;
-        }
-        const double *m = pool.value[size_t(input.leaf)].GetArray();
-        for (int i = 0; i < 16 && entry < 0; ++i) {
-            if (m[i] == 0.0 && !std::signbit(m[i])) {
-                entry = i;
-            }
-        }
-        if (entry >= 0) {
-            leaf = size_t(input.leaf);
-            break;
-        }
-    }
-    CHECK(entry >= 0);
-    if (entry < 0) {
-        return;
-    }
-    pool.value[leaf].GetArray()[entry] = -0.0;
-    RunChecked(evaluator.get(), {}, t, "intervening, signed zero");
-    const RigExecBakedProgramImpl *A = Program(*evaluator);
-    CHECK(A == B);
-    if (A != B) {
-        return;
-    }
-    const RigExecBakedLeafPool<GfMatrix4d> &after = A->leaves.Of<GfMatrix4d>();
-    CHECK(leaf < after.changed.size() && after.changed[leaf] == 1);
-    CHECK(std::find(after.changedList.begin(), after.changedList.end(),
-                    uint32_t(leaf)) != after.changedList.end());
-    CHECK(!std::signbit(after.value[leaf].GetArray()[entry]));
-}
-
 int
 main(int argc, char **argv)
 {
@@ -5228,7 +5169,6 @@ main(int argc, char **argv)
     TestADragResamplesOnlyReachedPathLeaves(examples);
     TestASparsePassVisitsOnlyCandidates(examples);
     TestTheChangedListsClearTheFlags(examples);
-    TestAnInterveningZeroSignIsListed(examples);
     std::printf("testRigExecLeaves: %d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

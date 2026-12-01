@@ -2,7 +2,7 @@
 #ifndef RIGEXEC_API_FRAME_READER_H
 #define RIGEXEC_API_FRAME_READER_H
 
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec3f.h"

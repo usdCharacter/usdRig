@@ -555,9 +555,9 @@ RigExecMakeSceneWeightPacketInputs(
     const auto &samples = current.packetPoints[size_t(object)][0],
                &targets = current.packetPoints[size_t(object)][1],
                &curve = current.packetPoints[size_t(object)][2];
-    volume.sampleView = {samples.data(), samples.size()};
-    volume.targetView = {targets.data(), targets.size()};
-    volume.curveView = {curve.data(), curve.size()};
+    volume.sampleView = RigExecWeightPoints(samples.data(), samples.size());
+    volume.targetView = RigExecWeightPoints(targets.data(), targets.size());
+    volume.curveView = RigExecWeightPoints(curve.data(), curve.size());
     result.targetCount = targets.size();
     *output = std::move(result);
     return true;

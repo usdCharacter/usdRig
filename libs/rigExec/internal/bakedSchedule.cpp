@@ -165,6 +165,15 @@ RigExecBakedScheduleGrainUs(double totalCost, size_t concurrency)
     return std::min(50.0, std::max(5.0, totalCost / (4.0 * workers)));
 }
 
+double
+RigExecBakedScheduleInlineUs()
+{
+    const std::string text = TfGetenv("RIGEXEC_BAKED_INLINE_US", "");
+    if (text.empty())
+        return kRigExecBakedInlineRunUs;
+    return std::max(0.0, std::strtod(text.c_str(), nullptr));
+}
+
 size_t
 RigExecBakedTranslationConcurrency(const RigExecBakedProgramImpl &B)
 {
@@ -325,13 +334,12 @@ RigExecBakedExpectedStageFramesAdmissionReads(
     const RigExecBakedProgramImpl &program)
 {
     const auto *B = &program;
-    // Genuine compiler-emitted value edges, never vector order or extra
-    // scheduler dependencies. Only pure mixed-role helpers may inherit prep.
-    std::map<uint64_t, std::vector<size_t>> writers;
+    std::vector<std::pair<uint64_t, size_t>> writers;
     for (size_t i = 0; i < B->steps.size(); ++i)
         for (const auto &r : B->steps[i].writes)
             for (uint32_t slot = r.begin; slot < r.end; ++slot)
-                writers[(uint64_t(r.domain) << 32) | slot].push_back(i);
+                writers.emplace_back((uint64_t(r.domain) << 32) | slot, i);
+    std::sort(writers.begin(), writers.end());
     std::vector<char> ancestry(B->steps.size(), 0);
     std::vector<size_t> pending;
     for (size_t i = 0; i < B->steps.size(); ++i)
@@ -344,13 +352,13 @@ RigExecBakedExpectedStageFramesAdmissionReads(
         pending.pop_back();
         for (const auto &r : B->steps[i].reads)
             for (uint32_t slot = r.begin; slot < r.end; ++slot) {
-                const auto at = writers.find((uint64_t(r.domain) << 32) | slot);
-                if (at == writers.end())
-                    continue;
-                for (const size_t producer : at->second)
-                    if (!ancestry[producer]) {
-                        ancestry[producer] = 1;
-                        pending.push_back(producer);
+                const uint64_t key = (uint64_t(r.domain) << 32) | slot;
+                for (auto at = std::lower_bound(writers.begin(), writers.end(),
+                                                std::make_pair(key, size_t(0)));
+                     at != writers.end() && at->first == key; ++at)
+                    if (!ancestry[at->second]) {
+                        ancestry[at->second] = 1;
+                        pending.push_back(at->second);
                     }
             }
     }
@@ -459,7 +467,7 @@ RigExecBakedRunOpBatch(RigExecBakedProgramImpl *B, const uint32_t *ops,
     const uint64_t beganNs = measuring ? RigExecBakedNowNs() : 0;
     RigExecBakedStep *steps[eval::kOpBatchStepNodes];
     for (size_t k = 0; k < count; ++k) {
-        steps[k] = &B->steps[B->opGraph.ops[ops[k]].originalIndex];
+        steps[k] = &B->steps[B->opGraph->ops[ops[k]].originalIndex];
         const size_t index = size_t(steps[k] - B->steps.data());
         if (B->opBeforeBody)
             B->opBeforeBody(index);
@@ -519,8 +527,8 @@ RigExecBakedClearRunStamps(RigExecBakedProgramImpl *program)
     // Through the execution's own record. The workspace is the executor's
     // to reset, so its judge reports a missed byte by failing that run.
     RigExecOpResetExecution(&program->opExecution, nullptr,
-                            program->opGraph.ops.size(),
-                            program->opGraph.clusters.size());
+                            program->opGraph->ops.size(),
+                            program->opGraph->clusters.size());
 }
 
 bool

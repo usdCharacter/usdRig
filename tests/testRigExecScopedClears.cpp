@@ -135,10 +135,10 @@ ChainPartsRan(const RigExecRigEvaluator &evaluator, const SdfPath &target)
     for (const auto &entry : evaluator.GetLastOpTrace()) {
         if (entry.kind != "OpNode")
             continue;
-        CHECK(entry.step < B.opGraph.ops.size());
-        if (entry.step >= B.opGraph.ops.size())
+        CHECK(entry.step < B.opGraph->ops.size());
+        if (entry.step >= B.opGraph->ops.size())
             continue;
-        const size_t body = B.opGraph.ops[entry.step].originalIndex;
+        const size_t body = B.opGraph->ops[entry.step].originalIndex;
         CHECK(body < B.steps.size());
         if (body >= B.steps.size())
             continue;

@@ -28,7 +28,7 @@
 #include "rigExecEvalCore/gate.h"
 #include "rigExecEvalCore/skin.h"
 
-#include "rigExecMath/dualQuat.h"
+#include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/skinAcceptance.h"
 #include "rigExecMath/envelope.h"
 #include "rigExecMath/geometryKernels.h"
@@ -361,9 +361,10 @@ RekeyGpuChains(RigExecBakedProgramImpl &B,
     };
     for (const RigExecBakedProgramImpl::GeomChain *chain : chains) {
         for (const uint32_t c : chain->gpuKeyOps) {
-            if (c >= B.opGraph.ops.size())
+            if (c >= B.opGraph->ops.size())
                 continue;
-            for (const RigExecValueId id : B.opGraph.ops[c].descriptor.writes) {
+            for (const RigExecValueId id :
+                 B.opGraph->ops[c].descriptor.writes) {
                 if (size_t(id) >= B.opAdapter.values.size())
                     continue;
                 RigExecOpValueState &value = B.opAdapter.values[size_t(id)];
@@ -802,9 +803,9 @@ RigExecBakedResolveGpuChains(RigExecBakedProgramImpl *program, UsdTimeCode time,
                     chain.gpuOpNodes.clear();
             }
         }
-        for (uint32_t c = 0; c < B.opGraph.ops.size(); ++c) {
+        for (uint32_t c = 0; c < B.opGraph->ops.size(); ++c) {
             const RigExecBakedStep &step =
-                B.steps[B.opGraph.ops[c].originalIndex];
+                B.steps[B.opGraph->ops[c].originalIndex];
             if (step.kind != RigExecBakedStepKind::OpChainTail &&
                 RigExecBakedDerivedOf(B, step) < 0)
                 continue;

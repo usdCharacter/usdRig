@@ -17,11 +17,11 @@
 #include "rigExec/internal/valueAddress.h"
 #include "rigExec/internal/weightPackets.h"
 #include "rigExecGraph/windowHistory.h"
-#include "rigExecMath/dualQuat.h"
+#include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/harmonicsKernel.h"
 #include "rigExecMath/pointBlocks.h"
-#include "rigExecMath/pointFrame.h"
-#include "rigExecMath/propertyMath.h"
+#include "rigExec/api/gfMath.h"
+#include "rigExec/api/gfPropertyMath.h"
 #include "rigExecMath/singleChainIk.h"
 #include "rigExecMath/spaceMatchKernel.h"
 #include "rigExecSchema/schemaNames.h"
@@ -58,6 +58,39 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+namespace rigExec {
+
+template <class T> class RigExecSharedConst {
+public:
+    RigExecSharedConst() : _value(std::make_shared<T>())
+    {
+    }
+
+    const T *operator->() const
+    {
+        return _value.get();
+    }
+    const T &operator*() const
+    {
+        return *_value;
+    }
+    T &Mutable()
+    {
+        if (_value.use_count() != 1)
+            _value = std::make_shared<T>(*_value);
+        return const_cast<T &>(*_value);
+    }
+    bool SharesWith(const RigExecSharedConst &other) const
+    {
+        return _value == other._value;
+    }
+
+private:
+    std::shared_ptr<const T> _value;
+};
+
+} // namespace rigExec
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -373,6 +406,7 @@ struct RigExecBakedSourceLeafIndex {
         Override,     ///< headOverrides[at]
         AvarConstant, ///< the constant of avarBindings[at] (`type` 0) or
                       ///< avarConstantBindings[at] (1)
+        Written,
     };
     struct Entry {
         Kind kind = Kind::Typed;
@@ -1006,6 +1040,7 @@ struct RigExecBakedStepCounters {
 struct RigExecBakedStep {
     bool isHead = false;
     std::vector<uint32_t> leaves, overrideSlots, bindingLeaves;
+    std::vector<uint32_t> interveningReads;
     bool varyingLeaves = false;
     bool alwaysRuns = false;
     std::vector<std::string> lines;
@@ -1485,8 +1520,6 @@ struct RigExecBakedLadder {
     RigExecBakedInput<GfMatrix4d> parentSpace, parentDefaultSpace,
         avarDefaultSpace, posedDefaultSpace;
     RigExecBakedInput<GfVec3d> rotationSign;
-    RigExecBakedInput<GfMatrix4d> interveningSpace;
-    bool interveningReset = false;
     std::array<int, 7> spaceValues{{-1, -1, -1, -1, -1, -1, -1}};
     bool posedSpaceConnected = false, defaultSpaceConnected = false;
     bool parentSpaceConnected = false, parentDefaultSpaceConnected = false;

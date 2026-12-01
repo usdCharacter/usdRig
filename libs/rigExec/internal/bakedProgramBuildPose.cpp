@@ -24,7 +24,7 @@
 #include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExec/api/types.h"
 
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecSchema/schemaTokens.h"
 
 #include "pxr/base/gf/math.h"
@@ -230,14 +230,6 @@ RigExecBakedProgram::_BuildPoseDescriptors(_BuildAttempt &build)
     // resized in a run.
     B.deltaValues.assign(B.deltaBasePaths.size(), GfMatrix4d(1.0));
     B.deltaPresent.assign(B.deltaBasePaths.size(), 0);
-    B.deltaBaseMatrix.assign(B.deltaBasePaths.size(), GfMatrix4d(1.0));
-    B.lastDeltaBaseMatrix = B.deltaBaseMatrix;
-    B.deltaBaseOk.assign(B.deltaBasePaths.size(), 0);
-    B.lastDeltaBaseOk = B.deltaBaseOk;
-    B.nativeFrames.assign(B.nativeSources.size(), RigExecPointFrame());
-    B.lastNativeFrames = B.nativeFrames;
-    B.nativeFrameOk.assign(B.nativeSources.size(), 0);
-    B.lastNativeFrameOk = B.nativeFrameOk;
 }
 
 void

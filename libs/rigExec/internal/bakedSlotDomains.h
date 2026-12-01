@@ -2,7 +2,7 @@
 #define RIGEXEC_INTERNAL_BAKED_SLOT_DOMAINS_H
 
 #include "rigExec/internal/compiledProgram.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 
 #include "pxr/base/gf/matrix4d.h"
 

@@ -486,8 +486,6 @@ table Ladder {
   parent_default_space_connected: bool;
   avar_default_space_connected: bool;
   posed_default_space_connected: bool;
-  intervening_space: Input (required);
-  intervening_reset: bool;
   space_values: [int];
 }
 table PoseInterpolator {
@@ -852,8 +850,8 @@ table ConstraintArrays {
 table NativeSource {
   path: uint;
   ancestor_slots: [int];
-  frame: Frame (native_inline);
-  ok: bool;
+  frame: Frame (deprecated);
+  ok: bool (deprecated);
 }
 /// One contiguous provider-slot group the compose pass runs as one step.
 table ComposeGroup { begin: int; end: int; parent_slots: [int]; }
@@ -999,16 +997,14 @@ table DomainPose {
   space_switches: [SpaceSwitch] (native_inline);
   auto_clavicles: [AutoClavicle] (native_inline);
   avar_bindings: [AvarBinding] (native_inline);
-  /// The xform bases at bake_time, one per slot_meta.xform_slots entry.
-  xform_base: [Matrix4d];
+  xform_base: [Matrix4d] (deprecated);
   /// The program's override count: Baked override numbers are
   /// [0, override_count).
   override_count: uint;
   /// Every frame record an AtPrim transform phase can read, in walk order;
   /// FrameMatrix steps evaluate them.
   frame_records: [FrameRecord];
-  /// Exact sampled version-zero frames, including unavailable flags, parallel to xform_base.
-  xform_frames: [Frame];
+  xform_frames: [Frame] (deprecated);
   space_checkpoints: [SpaceCheckpoint] (native_inline);
   provider_frame_inputs: [ProviderFrameInput] (native_inline);
   provider_refreshes: [ProviderRefresh] (native_inline);
@@ -1365,10 +1361,8 @@ table DomainGeometry {
   falloff_luts: [FloatList] (native_inline);
   current_phase_weights: [uint];
   delta_base_paths: [uint];
-  /// The delta bases at bake_time, one per delta_base_paths entry.
-  delta_base_matrix: [Matrix4d];
-  /// 0/1, one per delta_base_paths entry.
-  delta_base_ok: [ubyte];
+  delta_base_matrix: [Matrix4d] (deprecated);
+  delta_base_ok: [ubyte] (deprecated);
   /// Sorted strictly by (path, rest).
   path_reads: [PathRead] (native_inline);
   weight_fields: [WeightField] (native_inline);
@@ -1547,7 +1541,6 @@ table ProviderLeaf {
   input_slot: int = -1;
   property_version: int = -1;
   provider_slot: int = -1;
-  intervening_read: Input;
   frame_version: int = -1;
 }
 enum CrossDomainReadKind : ubyte { PointElement = 0, PoseFrame, SpaceValue, PropertyResult, Points }
@@ -1621,7 +1614,8 @@ table OpNodeInput {
   /// Format 36, what else feeds the port, or -1: 0 a point chain's final
   /// points (object: its chains[] index), 1 and 2 a joint's or control's
   /// final and base matrix (object: its slot), 3 the constant `constant`
-  /// holds, 4 (format 37) OpGraph.lookups[object].
+  /// holds, 4 (format 37) OpGraph.lookups[object], 5 (format 73)
+  /// OpGraph.written_inputs[object].
   host: byte = -1;
   object: uint;
   /// For a constant: the value's bytes, an array's elements one after
@@ -1713,15 +1707,14 @@ table OpLookup {
   /// CommitVersions: the frames of pose commit `object` at version list
   /// `part`: 0 entering, 1 carry, 2 base carry, 3 current descendants, 4
   /// closest, 5 descendant carry, 6 descendant base carry.
-  /// ConstraintSources to ConstraintWorldUp and ConstraintDeltaBase read
+  /// ConstraintSources to ConstraintWorldUp read
   /// constraint commit `object` (OpConstraintRead in `read`): its
   /// sources, `part` -1 all of them, else source `part`'s frame (`read`
   /// 0) or rest frame (1); a per-source table; an input of its mover; its
   /// envelope: the weight it solves at, its delta weight or which of its
   /// commit's candidates are present; its rigExec:space carry; the world-up
   /// direction its aim reads, `part` the world-up mode
-  /// (OpConstraintWorldUp); its geometry target's authored transform
-  /// (`read` 0) or whether it was read (1).
+  /// (OpConstraintWorldUp).
   /// HarmonicsInput, SingleChainIkInput and IkFkMatchInput read an input of
   /// harmonics, single-chain IK and IK/FK match constraint commit
   /// `object`, `read` an OpHarmonicsRead, OpSingleChainIkRead or
@@ -1827,6 +1820,19 @@ table OpControlFrames {
 }
 /// Format 36: op nodes the common graph runs as OpNode, OpChainHead and
 /// OpChainRange steps, ordered by their declared reads like any other.
+table OpWrittenInput {
+  kind: ubyte;
+  object: uint;
+  read: ubyte;
+  type: uint;
+  transform: int = -1;
+}
+table TransformInput {
+  prim: uint;
+  value: Matrix4d;
+  flags: ubyte;
+  anchor: int = -1;
+}
 table OpGraph {
   nodes: [OpNode];
   /// (first, second) node pairs: first runs before second.
@@ -1836,6 +1842,7 @@ table OpGraph {
   /// Format 37.
   lookups: [OpLookup];
   host_outputs: [OpHostOutput];
+  written_inputs: [OpWrittenInput];
   control_frames: [OpControlFrames];
 }
 
@@ -1891,6 +1898,7 @@ table File {
   manifest: Manifest;
   /// Format 35: op nodes run through the op core.
   op_graph: OpGraph;
+  transform_inputs: [TransformInput];
 }
 
 root_type File;

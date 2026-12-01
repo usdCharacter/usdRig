@@ -57,9 +57,9 @@ RigExecBakedEffectiveMemo(const RigExecBakedProgramImpl &B, uint32_t c,
                           std::vector<std::pair<uint32_t, uint32_t>> *typed,
                           bool contentLeaves)
 {
-    if (c >= B.opGraph.ops.size())
+    if (c >= B.opGraph->ops.size())
         return false;
-    const auto &step = B.steps[B.opGraph.ops[c].originalIndex];
+    const auto &step = B.steps[B.opGraph->ops[c].originalIndex];
     auto &scratch = *key;
     auto &covered = *property;
     covered.clear();
@@ -77,7 +77,7 @@ RigExecBakedEffectiveMemo(const RigExecBakedProgramImpl &B, uint32_t c,
         projectedConsumer ? &coveredTyped : nullptr, contentLeaves);
     std::sort(covered.begin(), covered.end());
     std::sort(coveredTyped.begin(), coveredTyped.end());
-    const auto *reads = &B.opGraph.ops[c].descriptor.reads;
+    const auto *reads = &B.opGraph->ops[c].descriptor.reads;
     const RigExecBakedStepIdentity identity = RigExecBakedIdentityOf(B, step);
     for (auto id : *reads) {
         const auto &value = B.opAdapter.values[size_t(id)];
@@ -186,7 +186,7 @@ BuildSourceLeafIndex(RigExecBakedProgramImpl *program)
     using Index = RigExecBakedSourceLeafIndex;
     using K = Index::Kind;
     auto index = std::make_shared<Index>();
-    const size_t ops = B.opGraph.ops.size();
+    const size_t ops = B.opGraph->ops.size();
     index->untracked.assign(ops, 0);
     index->leafRefs = B.leafRefs.size();
     index->pathLeafRefs = B.pathLeafRefs.size();
@@ -207,7 +207,7 @@ BuildSourceLeafIndex(RigExecBakedProgramImpl *program)
         if (c >= ops ||
             (c < state.constantSource.size() && state.constantSource[c]))
             continue;
-        const auto &step = B.steps[B.opGraph.ops[c].originalIndex];
+        const auto &step = B.steps[B.opGraph->ops[c].originalIndex];
         if (RigExecBakedIdentityOf(B, step).kind ==
                 RigExecBakedOpOriginKind::Constraint &&
             !RigExecBakedConstraintSourceTracked(B, step)) {
@@ -252,6 +252,8 @@ BuildSourceLeafIndex(RigExecBakedProgramImpl *program)
         }
         for (const uint32_t id : step.leaves)
             head(id);
+        for (const uint32_t at : step.interveningReads)
+            watch(K::Written, uint8_t(eval::OpWrittenKind::Intervening), at, c);
         for (const uint32_t id : step.overrideSlots)
             slot(id);
         for (const int walk : step.readerWalks) {
@@ -291,7 +293,7 @@ BuildSourceLeafIndex(RigExecBakedProgramImpl *program)
             index->alwaysEntries.push_back(uint32_t(w));
     }
     for (uint32_t c = 0; c < ops; ++c)
-        if (B.steps[B.opGraph.ops[c].originalIndex].alwaysRuns)
+        if (B.steps[B.opGraph->ops[c].originalIndex].alwaysRuns)
             index->alwaysRunOps.push_back(c);
     B.sourceWatch = RigExecBakedSourceWatch();
     B.sourceWatch.sparseVisit =
@@ -403,6 +405,15 @@ WatchEntry(const RigExecBakedProgramImpl &B,
         std::memcpy(&now, &list[entry.at].input.constant, sizeof(now));
         return bits(now) || take;
     }
+    case K::Written: {
+        const GfMatrix4d now = RigExecBakedIntervening(B, entry.at);
+        const bool same = !take && value.IsHolding<GfMatrix4d>() &&
+                          std::memcmp(value.UncheckedGet<GfMatrix4d>().data(),
+                                      now.data(), 16 * sizeof(double)) == 0;
+        if (!same)
+            value = VtValue(now);
+        return !same;
+    }
     }
     return true;
 }
@@ -434,7 +445,7 @@ WatchSourceLeaves(RigExecBakedProgramImpl *program, bool full)
     auto &watch = B.sourceWatch;
     auto &state = B.opAdapter;
     const auto *index = watch.index.get();
-    const size_t ops = B.opGraph.ops.size();
+    const size_t ops = B.opGraph->ops.size();
     B.sourceWatchVisits = 0;
     if (!index || index->untracked.size() != ops) {
         state.sourceWatchSerial = 0;
@@ -784,7 +795,8 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
                     return false;
                 }
             },
-            &B->opGraph, &B->opAdapter, error, RigExecCyclePolicy::SetAside,
+            &B->opGraph.Mutable(), &B->opAdapter, error,
+            RigExecCyclePolicy::SetAside,
             [B](uint32_t i) -> const std::vector<std::string> & {
                 return B->steps[i].semanticPredecessorKeys;
             },
@@ -793,12 +805,13 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     RigExecBakedBindWeightCycleState(B);
     B->excludedSteps.clear();
     for (size_t i = 0; i < B->steps.size(); ++i)
-        if (B->opGraph.canonicalIndex[i] < 0)
+        if (B->opGraph->canonicalIndex[i] < 0)
             B->excludedSteps.push_back(B->steps[i]);
     std::vector<RigExecBakedStep> canonical;
-    canonical.reserve(B->opGraph.ops.size());
-    for (uint32_t i = 0; i < B->opGraph.ops.size(); ++i) {
-        auto &op = B->opGraph.ops[i];
+    canonical.reserve(B->opGraph->ops.size());
+    RigExecCompiledGraph &graph = B->opGraph.Mutable();
+    for (uint32_t i = 0; i < graph.ops.size(); ++i) {
+        auto &op = graph.ops[i];
         canonical.push_back(std::move(B->steps[op.originalIndex]));
         auto &step = canonical.back();
         step.preds.assign(op.predecessors.begin(), op.predecessors.end());
@@ -807,9 +820,9 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
         op.originalIndex = i;
     }
     B->steps = std::move(canonical);
-    B->opGraph.canonicalIndex.resize(B->steps.size());
+    graph.canonicalIndex.resize(B->steps.size());
     for (uint32_t i = 0; i < B->steps.size(); ++i)
-        B->opGraph.canonicalIndex[i] = int32_t(i);
+        graph.canonicalIndex[i] = int32_t(i);
     std::fill(B->revisionFuseStep.begin(), B->revisionFuseStep.end(), -1);
     for (uint32_t i = 0; i < B->steps.size(); ++i) {
         const RigExecBakedStep &step = B->steps[i];
@@ -837,10 +850,10 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     // Steps, their lists and revision weight objects are fixed for the
     // program's life, so one classification serves every run and clone.
     auto &state = B->opAdapter;
-    state.constantSource.assign(B->opGraph.ops.size(), 0);
+    state.constantSource.assign(B->opGraph->ops.size(), 0);
     state.sourceVisits.clear();
-    for (uint32_t c = 0; c < B->opGraph.ops.size(); ++c) {
-        const auto &step = B->steps[B->opGraph.ops[c].originalIndex];
+    for (uint32_t c = 0; c < B->opGraph->ops.size(); ++c) {
+        const auto &step = B->steps[B->opGraph->ops[c].originalIndex];
         state.constantSource[c] =
             RigExecBakedOpInputKeyIsConstant(*B, step) ? 1 : 0;
         if (!state.constantSource[c] || step.alwaysRuns)
@@ -1012,9 +1025,9 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
     ++B.pathLeafRun;
     const bool verifyVersions = state.verifyLeafVersions;
     if (verifyVersions) {
-        state.contentSourceKeys.resize(B.opGraph.ops.size());
-        state.contentInputKeys.resize(B.opGraph.ops.size());
-        state.leafVersionMismatch.assign(B.opGraph.ops.size(), 0);
+        state.contentSourceKeys.resize(B.opGraph->ops.size());
+        state.contentInputKeys.resize(B.opGraph->ops.size());
+        state.leafVersionMismatch.assign(B.opGraph->ops.size(), 0);
     }
     // A key whose watched leaves all hold what it was built from is kept,
     // as an equal compare would keep it. The leaf-version check compares
@@ -1029,10 +1042,10 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
     const auto source = [&](uint32_t c) {
         // A history tick leaves an op outside its mask untouched, keys
         // included, so a later full run still sees what moved for it.
-        if (B.historyTick && B.historyMask.size() == B.opGraph.ops.size() &&
+        if (B.historyTick && B.historyMask.size() == B.opGraph->ops.size() &&
             !B.historyMask[c])
             return;
-        const auto &step = B.steps[B.opGraph.ops[c].originalIndex];
+        const auto &step = B.steps[B.opGraph->ops[c].originalIndex];
         bool seed = (first && (c >= state.retainedFirst.size() ||
                                !state.retainedFirst[c])) ||
                     step.alwaysRuns;
@@ -1085,7 +1098,7 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
                                    state.retainedFirst[c]))
             state.candidateOps.push_back(c);
     };
-    const size_t opCount = B.opGraph.ops.size();
+    const size_t opCount = B.opGraph->ops.size();
     if (rebuildSources || state.verifyConstantSources ||
         state.constantSource.size() != opCount)
         for (uint32_t c = 0; c < opCount; ++c)
@@ -1101,7 +1114,7 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         const auto visit = [&](uint32_t c) {
             if (c < opCount &&
                 (!state.constantSource[c] ||
-                 B.steps[B.opGraph.ops[c].originalIndex].alwaysRuns))
+                 B.steps[B.opGraph->ops[c].originalIndex].alwaysRuns))
                 source(c);
         };
         for (size_t i = 0, j = 0; i < dirtyList.size() || j < always.size();) {
@@ -1145,13 +1158,13 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
     };
     callbacks.inputChanged = [&](uint32_t c, RigExecValueId id) {
         const auto &v = state.values[size_t(id)];
-        const auto &step = B.steps[B.opGraph.ops[c].originalIndex];
+        const auto &step = B.steps[B.opGraph->ops[c].originalIndex];
         return v.changed &&
                (v.domain != uint32_t(RigExecBakedSlotDomain::PropertyResult) ||
                 !IsShadowed(B, step, v.slot));
     };
     callbacks.inputsChanged = [&](uint32_t c) {
-        auto &step = B.steps[B.opGraph.ops[c].originalIndex];
+        auto &step = B.steps[B.opGraph->ops[c].originalIndex];
         if (stamping)
             step.memoStartNs = RigExecBakedNowNs();
         auto &input = state.inputKeys[c];
@@ -1195,12 +1208,12 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         return changed;
     };
     const auto publish = [&](uint32_t c) {
-        auto &step = B.steps[B.opGraph.ops[c].originalIndex];
+        auto &step = B.steps[B.opGraph->ops[c].originalIndex];
         RigExecBakedFinishHeadOp(&B, step);
         const RigExecOpValueState *done = nullptr;
         // A windowed op's values also key by its ring (windowHistory.h).
         const int32_t window = c < B.windowOfOp.size() ? B.windowOfOp[c] : -1;
-        for (auto id : B.opGraph.ops[c].descriptor.writes) {
+        for (auto id : B.opGraph->ops[c].descriptor.writes) {
             auto &v = state.values[size_t(id)];
             // A fixed-size value compares in place: never RevisionDone or ChainDirty.
             if (RigExecBakedPublishSmallValue(B, &v))
@@ -1236,12 +1249,12 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         if (stamping)
             step.publishEndNs = RigExecBakedNowNs();
         if (B.opAfterBody)
-            B.opAfterBody(B.opGraph.ops[c].originalIndex);
+            B.opAfterBody(B.opGraph->ops[c].originalIndex);
     };
     callbacks.run = [&](uint32_t c) {
-        auto &step = B.steps[B.opGraph.ops[c].originalIndex];
+        auto &step = B.steps[B.opGraph->ops[c].originalIndex];
         if (B.opBeforeBody)
-            B.opBeforeBody(B.opGraph.ops[c].originalIndex);
+            B.opBeforeBody(B.opGraph->ops[c].originalIndex);
         RigExecBakedRunStepBody(&B, &step, time, timing);
         if (step.failed)
             return false;
@@ -1253,20 +1266,20 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
             return false;
         for (size_t k = 0; k < count; ++k) {
             if (measuring)
-                B.steps[B.opGraph.ops[ops[k]].originalIndex].bodyEndNs =
+                B.steps[B.opGraph->ops[ops[k]].originalIndex].bodyEndNs =
                     RigExecBakedNowNs();
             publish(ops[k]);
         }
         if (!timing)
             return true;
         const RigExecBakedStep &head =
-            B.steps[B.opGraph.ops[ops[0]].originalIndex];
+            B.steps[B.opGraph->ops[ops[0]].originalIndex];
         const RigExecBakedStep &tail =
-            B.steps[B.opGraph.ops[ops[count - 1]].originalIndex];
+            B.steps[B.opGraph->ops[ops[count - 1]].originalIndex];
         const uint64_t fromNs = head.memoStartNs, toNs = tail.publishEndNs;
         for (size_t k = 0; k < count; ++k) {
             RigExecBakedStep &step =
-                B.steps[B.opGraph.ops[ops[k]].originalIndex];
+                B.steps[B.opGraph->ops[ops[k]].originalIndex];
             const uint64_t a = fromNs + (toNs - fromNs) * k / count,
                            b = fromNs + (toNs - fromNs) * (k + 1) / count;
             step.memoStartNs = a;
@@ -1281,7 +1294,7 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         return true;
     };
     callbacks.skip = [&](uint32_t c) {
-        auto &step = B.steps[B.opGraph.ops[c].originalIndex];
+        auto &step = B.steps[B.opGraph->ops[c].originalIndex];
         step.MarkSkipped();
         if (step.kind == RigExecBakedStepKind::OpChainTail)
             RigExecBakedSkipOpChainTail(&B, &step);
@@ -1293,28 +1306,35 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         callbacks.active = &B.historyMask;
     bool ok = false;
     const auto execute = [&] {
-        ok = RigExecExecuteOpGraph(B.opGraph, state.changedLeaves, state.seeds,
+        ok = RigExecExecuteOpGraph(*B.opGraph, state.changedLeaves, state.seeds,
                                    force, callbacks, &B.opExecution, &error,
                                    &B.opWorkspace, &state.candidateOps);
     };
+    pxr::WorkDispatcher *dispatcher = nullptr;
     if (state.parallel && !RigExecFrozenSerialActive()) {
-        pxr::WorkWithScopedParallelism([&] {
-            pxr::WorkDispatcher dispatcher;
-            callbacks.dispatch = [&](std::function<void()> task) {
-                dispatcher.Run(std::move(task));
-            };
-            callbacks.wait = [&] { dispatcher.Wait(); };
-            execute();
-        });
-    } else
-        execute();
+        callbacks.dispatch = [&](std::function<void()> task) {
+            dispatcher->Run(std::move(task));
+        };
+        callbacks.wait = [&] { dispatcher->Wait(); };
+        callbacks.parallelRegion = [&](const std::function<void()> &region) {
+            pxr::WorkWithScopedParallelism([&] {
+                pxr::WorkDispatcher scoped;
+                dispatcher = &scoped;
+                region();
+                dispatcher = nullptr;
+            });
+        };
+        callbacks.costs = &B.clustering.opCosts;
+        callbacks.inlineBelow = B.clustering.inlineUs;
+    }
+    execute();
     if (B.opState && B.opState->run)
         B.opState->run->PublishHostFrame(ok, ok ? std::string()
                                                 : OpFrameFailure(B, error));
     if (stamping)
         for (const uint32_t c : B.opWorkspace.pending)
-            if (c < B.opGraph.ops.size())
-                B.stampedSteps.push_back(B.opGraph.ops[c].originalIndex);
+            if (c < B.opGraph->ops.size())
+                B.stampedSteps.push_back(B.opGraph->ops[c].originalIndex);
     // The sweeps below visit the ops the executor's record names, ascending,
     // so each keeps the order of a sweep over every op; without a valid
     // record they sweep every op.
@@ -1322,14 +1342,14 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
     const auto forTouched = [&](auto &&visit) {
         if (execution.touchedValid) {
             for (const uint32_t c : execution.touched)
-                if (c < B.opGraph.ops.size() && c < execution.ran.size())
+                if (c < B.opGraph->ops.size() && c < execution.ran.size())
                     visit(c);
         } else
             for (uint32_t c = 0;
-                 c < B.opGraph.ops.size() && c < execution.ran.size(); ++c)
+                 c < B.opGraph->ops.size() && c < execution.ran.size(); ++c)
                 visit(c);
     };
-    RigExecOpGatherChanges(&state, B.opGraph, execution.ran,
+    RigExecOpGatherChanges(&state, *B.opGraph, execution.ran,
                            execution.touchedValid ? &execution.touched
                                                   : nullptr);
     RigExecBakedFoldHeldSteps(&B);
@@ -1347,7 +1367,7 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
     if (B.verifyChainVersions || B.verifyPacketVersions)
         forTouched([&](uint32_t c) {
             if (execution.ran[c])
-                for (const auto id : B.opGraph.ops[c].descriptor.writes) {
+                for (const auto id : B.opGraph->ops[c].descriptor.writes) {
                     if (B.verifyChainVersions)
                         VerifyChainVersion(&B, id);
                     if (B.verifyPacketVersions)
@@ -1368,8 +1388,8 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         forTouched([&](uint32_t c) {
             if (!execution.ran[c])
                 return;
-            const auto &step = B.steps[B.opGraph.ops[c].originalIndex];
-            const uint32_t clusterIndex = B.opGraph.opClusters[c];
+            const auto &step = B.steps[B.opGraph->ops[c].originalIndex];
+            const uint32_t clusterIndex = B.opGraph->opClusters[c];
             auto &cluster = B.clustering.clusters[clusterIndex];
             if (!cluster.startUs && !cluster.endUs)
                 B.timedClusters.push_back(clusterIndex);
@@ -1386,7 +1406,7 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         forTouched([&](uint32_t c) {
             if (c >= execution.candidates.size() || !execution.candidates[c])
                 return;
-            auto &step = B.steps[B.opGraph.ops[c].originalIndex];
+            auto &step = B.steps[B.opGraph->ops[c].originalIndex];
             if (step.memoStartNs && step.memoEndNs >= step.memoStartNs) {
                 step.measuredMemoUs +=
                     double(step.memoEndNs - step.memoStartNs) / 1000.0;
@@ -1403,7 +1423,7 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
     B.closedSteps.Clear();
     forTouched([&](uint32_t c) {
         if (execution.ran[c]) {
-            B.closed.Set(int(B.opGraph.opClusters[c]));
+            B.closed.Set(int(B.opGraph->opClusters[c]));
             B.closedSteps.Set(int(c));
         }
     });
@@ -1419,7 +1439,7 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
             B.ladderMoved.push_back(int(slot));
     B.headOpsRun = 0;
     forTouched([&](uint32_t c) {
-        if (execution.ran[c] && B.steps[B.opGraph.ops[c].originalIndex].isHead)
+        if (execution.ran[c] && B.steps[B.opGraph->ops[c].originalIndex].isHead)
             ++B.headOpsRun;
     });
     state.retainedFirst.clear();
@@ -1445,9 +1465,9 @@ bool
 RigExecBakedTranslateOpGraph(RigExecBakedProgramImpl *B, std::string *error)
 {
     std::vector<double> costs;
-    costs.reserve(B->opGraph.ops.size());
+    costs.reserve(B->opGraph->ops.size());
     double total = 0;
-    for (const auto &op : B->opGraph.ops) {
+    for (const auto &op : B->opGraph->ops) {
         const double cost = B->steps[op.originalIndex].cost;
         costs.push_back(cost);
         total += cost;
@@ -1457,7 +1477,7 @@ RigExecBakedTranslateOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     const int batchNodes =
         TfGetenvInt("RIGEXEC_BAKED_BATCH_NODES", kDefaultBatchNodes);
     if (!RigExecTranslateOpClusters(
-            &B->opGraph, costs, grain,
+            &B->opGraph.Mutable(), costs, grain,
             RigExecBakedOpBatchGroups(*B, size_t(std::max(batchNodes, 0))),
             error) ||
         !RigExecBakedAdoptOpBatches(B, error))
@@ -1466,14 +1486,16 @@ RigExecBakedTranslateOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     view = {};
     view.grainUs = grain;
     view.serialCost = total;
+    view.opCosts = costs;
+    view.inlineUs = RigExecBakedScheduleInlineUs();
     // The view starts with no cluster times, so none is listed.
     B->timedClusters.clear();
-    view.clusterOf.assign(B->opGraph.opClusters.begin(),
-                          B->opGraph.opClusters.end());
-    view.clusters.resize(B->opGraph.clusters.size());
+    view.clusterOf.assign(B->opGraph->opClusters.begin(),
+                          B->opGraph->opClusters.end());
+    view.clusters.resize(B->opGraph->clusters.size());
     std::vector<double> path(view.clusters.size(), 0);
     for (size_t i = 0; i < view.clusters.size(); ++i) {
-        const auto &compiled = B->opGraph.clusters[i];
+        const auto &compiled = B->opGraph->clusters[i];
         auto &cluster = view.clusters[i];
         cluster.members.assign(compiled.members.begin(),
                                compiled.members.end());
@@ -1659,10 +1681,10 @@ RigExecBakedFoldHeldSteps(RigExecBakedProgramImpl *program)
     }
     const auto &execution = B.opExecution;
     const auto fold = [&](uint32_t c) {
-        if (c >= B.opGraph.ops.size() || c >= execution.ran.size() ||
+        if (c >= B.opGraph->ops.size() || c >= execution.ran.size() ||
             !execution.ran[c])
             return;
-        const uint32_t i = B.opGraph.ops[c].originalIndex;
+        const uint32_t i = B.opGraph->ops[c].originalIndex;
         B.epilogue.held.Note(i, HoldsOutput(B.steps[i]));
     };
     // The executor's record, ascending, is every op that may have run.
@@ -1671,7 +1693,7 @@ RigExecBakedFoldHeldSteps(RigExecBakedProgramImpl *program)
             fold(c);
     else
         for (uint32_t c = 0;
-             c < B.opGraph.ops.size() && c < execution.ran.size(); ++c)
+             c < B.opGraph->ops.size() && c < execution.ran.size(); ++c)
             fold(c);
 }
 
@@ -1705,9 +1727,9 @@ RigExecBakedAppendFailedOpLines(const RigExecBakedProgramImpl &B,
                                 std::vector<std::string> *out)
 {
     const uint32_t c = B.opExecution.firstFailed;
-    if (c >= B.opGraph.ops.size())
+    if (c >= B.opGraph->ops.size())
         return;
-    const size_t index = B.opGraph.ops[c].originalIndex;
+    const size_t index = B.opGraph->ops[c].originalIndex;
     if (index < B.steps.size() && B.steps[index].failed)
         out->insert(out->end(), B.steps[index].diagnostics.begin(),
                     B.steps[index].diagnostics.end());

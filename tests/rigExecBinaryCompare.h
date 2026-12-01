@@ -1351,11 +1351,11 @@ _BinaryCompareClustering(const rigExec::RigExecBakedProgramImpl &program,
                          const rigExec::fb::RigExecWireClustering &clustering)
 {
     const auto &live = program.clustering;
-    CHECK(program.opGraph.ops.size() == program.steps.size());
+    CHECK(program.opGraph->ops.size() == program.steps.size());
     std::string artifactError;
-    CHECK(rigExec::RigExecValidateOpClusters(program.opGraph, &artifactError));
-    CHECK(program.opGraph.clusters.size() == clustering.clusters.size());
-    _BinaryCheckEqual(program.opGraph.opClusters, clustering.clusterOf);
+    CHECK(rigExec::RigExecValidateOpClusters(*program.opGraph, &artifactError));
+    CHECK(program.opGraph->clusters.size() == clustering.clusters.size());
+    _BinaryCheckEqual(program.opGraph->opClusters, clustering.clusterOf);
     CHECK(live.clusters.size() == clustering.clusters.size());
     for (size_t i = 0;
          i < clustering.clusters.size() && i < live.clusters.size(); ++i) {
@@ -1363,12 +1363,12 @@ _BinaryCompareClustering(const rigExec::RigExecBakedProgramImpl &program,
                           clustering.clusters[i].members);
         _BinaryCheckEqual(live.clusters[i].preds, clustering.clusters[i].preds);
         _BinaryCheckEqual(live.clusters[i].succs, clustering.clusters[i].succs);
-        if (i < program.opGraph.clusters.size()) {
-            _BinaryCheckEqual(program.opGraph.clusters[i].members,
+        if (i < program.opGraph->clusters.size()) {
+            _BinaryCheckEqual(program.opGraph->clusters[i].members,
                               clustering.clusters[i].members);
-            _BinaryCheckEqual(program.opGraph.clusters[i].predecessors,
+            _BinaryCheckEqual(program.opGraph->clusters[i].predecessors,
                               clustering.clusters[i].preds);
-            _BinaryCheckEqual(program.opGraph.clusters[i].successors,
+            _BinaryCheckEqual(program.opGraph->clusters[i].successors,
                               clustering.clusters[i].succs);
         }
         CHECK(_BinaryEq(live.clusters[i].cost, clustering.clusters[i].cost));
@@ -1892,7 +1892,6 @@ _BinaryCompareDomainPose(const rigExec::RigExecBakedProgramImpl &program,
         _BinaryCompareInput(live.posedDefaultSpace, wire.posedDefaultSpace,
                             file);
         _BinaryCompareInput(live.rotationSign, wire.rotationSign, file);
-        _BinaryCompareInput(live.interveningSpace, wire.interveningSpace, file);
         CHECK(live.posedSpaceConnected == wire.posedSpaceConnected);
         CHECK(live.defaultSpaceConnected == wire.defaultSpaceConnected);
         CHECK(live.parentSpaceConnected == wire.parentSpaceConnected);
@@ -1901,7 +1900,6 @@ _BinaryCompareDomainPose(const rigExec::RigExecBakedProgramImpl &program,
         CHECK(live.avarDefaultSpaceConnected == wire.avarDefaultSpaceConnected);
         CHECK(live.posedDefaultSpaceConnected ==
               wire.posedDefaultSpaceConnected);
-        CHECK(live.interveningReset == wire.interveningReset);
         CHECK(live.spaceValues.size() == wire.spaceValues.size());
         for (size_t k = 0;
              k < live.spaceValues.size() && k < wire.spaceValues.size(); ++k)
@@ -2062,18 +2060,13 @@ _BinaryCompareDomainPose(const rigExec::RigExecBakedProgramImpl &program,
     }
     // The native sources, and the frame the run's prologue read for each.
     CHECK(program.nativeSources.size() == pose.nativeSources.size());
-    CHECK(program.nativeFrames.size() == pose.nativeSources.size());
-    CHECK(program.nativeFrameOk.size() == pose.nativeSources.size());
     for (size_t i = 0;
-         i < pose.nativeSources.size() && i < program.nativeSources.size() &&
-         i < program.nativeFrames.size() && i < program.nativeFrameOk.size();
+         i < pose.nativeSources.size() && i < program.nativeSources.size();
          ++i) {
         CHECK(program.nativeSources[i].path.GetString() ==
               _BinaryText(file, pose.nativeSources[i].path));
         _BinaryCheckEqual(program.nativeSources[i].ancestorSlots,
                           pose.nativeSources[i].ancestorSlots);
-        _BinaryCheckFrame(program.nativeFrames[i], pose.nativeSources[i].frame);
-        CHECK((program.nativeFrameOk[i] != 0) == pose.nativeSources[i].ok);
     }
     CHECK(program.walkSteps.size() == pose.walkSteps.size());
     for (size_t i = 0;
@@ -2159,8 +2152,21 @@ _BinaryCompareDomainPose(const rigExec::RigExecBakedProgramImpl &program,
             ++at;
         }
     }
-    // The relative transforms the run's prologue read.
-    _BinaryCompareMatrices(program.xformBase, pose.xformBase);
+    for (size_t k = 0; k < program.xformSlots.size(); ++k) {
+        RigExecPointFrame seed;
+        GfMatrix4d matrix;
+        CHECK(RigExecBakedXformSeed(program, k, &seed, &matrix));
+        const std::string path =
+            program.paths[size_t(program.xformSlots[k])].GetString();
+        bool found = false;
+        for (const auto &transform : file.transformInputs) {
+            if (_BinaryText(file, transform->prim) != path)
+                continue;
+            found = true;
+            _BinaryCheckMatrix(matrix, *transform->value);
+        }
+        CHECK(found);
+    }
     CHECK(pose.overrideCount == program.overridden.size());
     _BinaryCompareFrameRecords(program, pose, file);
 }
@@ -2959,9 +2965,6 @@ _BinaryCompareDomainGeometry(
         CHECK(program.deltaBasePaths[i].GetString() ==
               _BinaryText(file, geometry.deltaBasePaths[i]));
     }
-    // The delta bases the run's prologue read.
-    _BinaryCompareMatrices(program.deltaBaseMatrix, geometry.deltaBaseMatrix);
-    _BinaryCompareFlags(program.deltaBaseOk, geometry.deltaBaseOk);
 }
 
 // -- Path reads ------------------------------------------------------------
@@ -3469,7 +3472,6 @@ _BinaryForEachRead(const _BinaryFile &file,
             one(ladder.avarDefaultSpace);
             one(ladder.posedDefaultSpace);
             one(ladder.rotationSign);
-            one(ladder.interveningSpace);
             for (const auto &read : ladder.restAvars) {
                 visit(read);
             }
@@ -3595,12 +3597,6 @@ _BinaryForEachRead(const _BinaryFile &file,
                 one(*read);
             }
         }
-    }
-    if (includeHeadMemo && file.providerProgram) {
-        for (const auto &leaf : file.providerProgram->sampled)
-            one(leaf.interveningRead);
-        for (const auto &leaf : file.providerProgram->externalInputs)
-            one(leaf.interveningRead);
     }
 }
 

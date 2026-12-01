@@ -121,24 +121,23 @@ target_include_directories(rigExecMath INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
 
-if (RIGEXEC_WITH_USD)
-# rigExecMathGf: the point-frame and solver kernels written against Gf.
-add_library(rigExecMathGf STATIC
-    libs/rigExecMath/affineFrameKernels.cpp
+add_library(rigExecMathKernels STATIC
     libs/rigExecMath/pointFrame.cpp
     libs/rigExecMath/solvers.cpp
     libs/rigExecMath/singleChainIk.cpp
     libs/rigExecMath/propertyMath.cpp
-    libs/rigExecMath/geometryKernels.cpp
     libs/rigExecMath/weightFields.cpp
     libs/rigExecMath/simdKernels.cpp
-    libs/rigExecMath/dualQuat.cpp
     libs/rigExecMath/splineIk.cpp
     libs/rigExecMath/rbf.cpp
+    libs/rigExecMath/geometryKernels.cpp
+    libs/rigExecMath/dualQuat.cpp
 )
-target_link_libraries(rigExecMathGf PUBLIC rigExecMath arch tf gf vt)
-set_target_properties(rigExecMathGf PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(rigExecMathKernels PUBLIC rigExecMath)
+set_target_properties(rigExecMathKernels PROPERTIES
+    POSITION_INDEPENDENT_CODE ON)
 
+if (RIGEXEC_WITH_USD)
 # Keep value-codec template instantiations private to its archive. Only the
 # two declared codec functions become Windows DLL exports.
 add_library(rigExecInputValues STATIC libs/rigExec/internal/inputReplayValues.cpp)
@@ -180,7 +179,7 @@ target_include_directories(rigExecScene PUBLIC
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
 target_link_libraries(rigExecScene PUBLIC
     tf gf vt sdf ts usd usdGeom)
-target_link_libraries(rigExecScene PRIVATE rigExecGraph rigExecMathGf
+target_link_libraries(rigExecScene PRIVATE rigExecGraph rigExecMathKernels
     rigExecBuiltins plug js work)
 set_target_properties(rigExecScene PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(rigExec::rigExecScene ALIAS rigExecScene)
@@ -218,6 +217,54 @@ target_link_libraries(rigExecOpCore PUBLIC rigExecGraph
 set_target_properties(rigExecOpCore PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(rigExec::rigExecOpCore ALIAS rigExecOpCore)
 
+include(cmake/RigExecGpuShaders.cmake)
+set(_rigexec_vulkan_default OFF)
+find_package(Vulkan QUIET COMPONENTS glslc)
+if (Vulkan_FOUND AND TARGET Vulkan::glslc)
+    set(_rigexec_vulkan_default ON)
+endif()
+option(RIGEXEC_WITH_VULKAN
+       "Build the Vulkan GPU device (needs the Vulkan headers and glslc)"
+       ${_rigexec_vulkan_default})
+set(_rigexec_gpu_shaders "${CMAKE_CURRENT_SOURCE_DIR}/libs/rigExecGpuDevice/shaders")
+set(_rigexec_gpu_generated "${CMAKE_CURRENT_BINARY_DIR}/generated/rigExecGpuDevice")
+file(MAKE_DIRECTORY "${_rigexec_gpu_generated}")
+add_library(rigExecGpuDevice STATIC
+    libs/rigExecGpuDevice/deviceKernels.cpp
+    libs/rigExecGpuDevice/deviceRunner.cpp)
+target_include_directories(rigExecGpuDevice PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
+    PRIVATE "${_rigexec_gpu_generated}")
+target_link_libraries(rigExecGpuDevice PUBLIC rigExecOpCore rigExecMath
+    PRIVATE Threads::Threads)
+set_target_properties(rigExecGpuDevice PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if (RIGEXEC_WITH_VULKAN)
+    if (NOT TARGET Vulkan::Headers OR NOT TARGET Vulkan::glslc)
+        message(FATAL_ERROR
+            "RIGEXEC_WITH_VULKAN needs the Vulkan headers and glslc")
+    endif()
+    rigexec_compile_spirv("${_rigexec_gpu_generated}/gpuDeform.spv.inc"
+        "${_rigexec_gpu_shaders}/gpuDeform.comp"
+        DEPENDS "${_rigexec_gpu_shaders}/gpuDeformBody.glsl")
+    rigexec_compile_spirv("${_rigexec_gpu_generated}/xpbdSolve.spv.inc"
+        "${_rigexec_gpu_shaders}/xpbdSolve.glsl")
+    rigexec_compile_spirv("${_rigexec_gpu_generated}/matrixDeform.spv.inc"
+        "${_rigexec_gpu_shaders}/matrixDeform.comp")
+    target_sources(rigExecGpuDevice PRIVATE
+        libs/rigExecGpuDevice/vulkanDevice.cpp
+        "${_rigexec_gpu_generated}/gpuDeform.spv.inc"
+        "${_rigexec_gpu_generated}/xpbdSolve.spv.inc"
+        "${_rigexec_gpu_generated}/matrixDeform.spv.inc")
+    target_compile_definitions(rigExecGpuDevice PRIVATE RIGEXEC_GPU_WITH_VULKAN)
+    target_link_libraries(rigExecGpuDevice PRIVATE Vulkan::Headers)
+    if (UNIX)
+        target_link_libraries(rigExecGpuDevice PRIVATE ${CMAKE_DL_LIBS})
+    endif()
+else()
+    target_sources(rigExecGpuDevice PRIVATE
+        libs/rigExecGpuDevice/noVulkanDevice.cpp)
+endif()
+
 if (RIGEXEC_WITH_USD)
 # The evaluator's layers, as object libraries: build boundaries, not
 # shipped libraries. Each file declares its own target, sources, include
@@ -250,7 +297,7 @@ target_link_libraries(rigExec PUBLIC
 )
 
 target_link_libraries(rigExec PRIVATE
-    rigExecGraph rigExecMathGf rigExecEvalCore rigExecInputValues
+    rigExecGraph rigExecMathKernels rigExecEvalCore rigExecInputValues
     rigExecBuiltins ts)
 # On Windows the consumers of rigExec need those two archives as well.
 
@@ -279,7 +326,7 @@ target_compile_features(rigExecOracle PUBLIC cxx_std_17)
 target_include_directories(rigExecOracle PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
-target_link_libraries(rigExecOracle PRIVATE rigExecMathGf)
+target_link_libraries(rigExecOracle PRIVATE rigExecMathKernels)
 target_link_libraries(rigExecOracle PUBLIC
     rigExec tf gf vt sdf ts usd usdGeom)
 set_target_properties(rigExecOracle PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -367,21 +414,19 @@ target_link_libraries(rigExecAuthoring PUBLIC
     sdf tf gf vt usd)
 # The skin-weight generator composes rests and measures volume weights
 # through rigExecScene, which brings rigExec.
-target_link_libraries(rigExecAuthoring PRIVATE rigExecMathGf rigExecScene)
+target_link_libraries(rigExecAuthoring PRIVATE rigExecMathKernels rigExecScene)
 
-# rigExecGpu: the per-vertex deform program on the GPU as an OpenGL 4.5
-# compute shader, on a worker thread that owns its own hidden context, and
-# the GLSL body the Storm ExtComputation kernel shares.
 add_library(rigExecGpu SHARED
-    libs/rigExecGpu/glContext.cpp
-    libs/rigExecGpu/gpuDeformExecutor.cpp
     libs/rigExecGpu/gpuDeformShader.cpp
-    libs/rigExecGpu/clothShader.cpp)
+    libs/rigExecGpu/gpuRunner.cpp)
 target_include_directories(rigExecGpu PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
-target_link_libraries(rigExecGpu PUBLIC rigExec tf gf)
-target_link_libraries(rigExecGpu PRIVATE garch)
+target_link_libraries(rigExecGpu PUBLIC rigExecMath)
+target_link_libraries(rigExecGpu PRIVATE rigExec rigExecGpuDevice)
+rigexec_embed_text("${_rigexec_gpu_shaders}/gpuDeformBody.glsl"
+    "${_rigexec_gpu_generated}/gpuDeformBody.glsl.h" kRigExecGpuDeformBodyText)
+target_include_directories(rigExecGpu PRIVATE "${_rigexec_gpu_generated}")
 endif()  # RIGEXEC_WITH_USD
 include(cmake/WindowsArchiveLinks.cmake)
 
@@ -710,7 +755,7 @@ add_library(rigExecSampler STATIC
 target_include_directories(rigExecSampler PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
-target_link_libraries(rigExecSampler PUBLIC rigExecRuntime usd sdf tf gf)
+target_link_libraries(rigExecSampler PUBLIC rigExecRuntime usd usdGeom sdf tf gf)
 set_target_properties(rigExecSampler PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(rigExec::rigExecSampler ALIAS rigExecSampler)
 
@@ -921,7 +966,7 @@ set_tests_properties(testRigExecPxrLibraryChecker PROPERTIES LABELS "fast")
 
 # A target that includes eval-core, runtime or binary headers links a library
 # that carries the FlatBuffers include path, and one that includes an
-# rigExecMathGf kernel header links the archive: Windows has both through
+# rigExecMathKernels kernel header links the archive: Windows has both through
 # cmake/WindowsArchiveLinks.cmake, the other platforms only from this file
 # (tools/check_test_links.py).
 rigexec_add_test(NAME testRigExecTestLinkChecker
@@ -955,7 +1000,7 @@ set_tests_properties(testRigExecLicenseChecker PROPERTIES LABELS "fast")
 if (RIGEXEC_WITH_USD)
 add_executable(testRigExecMath tests/testRigExecMath.cpp)
 add_executable(testRigExecWrinkleMath tests/testRigExecWrinkleMath.cpp)
-target_link_libraries(testRigExecWrinkleMath PRIVATE rigExecMathGf)
+target_link_libraries(testRigExecWrinkleMath PRIVATE rigExecMathKernels)
 rigexec_add_test(NAME testRigExecWrinkleMath COMMAND testRigExecWrinkleMath)
 add_executable(testRigExecWrinkle tests/testRigExecWrinkle.cpp)
 target_link_libraries(testRigExecWrinkle PRIVATE rigExec rigExecAuthoring rigExecBake rigExecRuntime rigExecSampler)
@@ -1002,11 +1047,11 @@ set_tests_properties(testRigExecDeltaMushBakeFile PROPERTIES FIXTURES_SETUP Delt
 rigexec_add_test(NAME testRigExecDeltaMushRuntime COMMAND testRigExecDeltaMushRuntime
     "${CMAKE_CURRENT_BINARY_DIR}/delta_mush_test.rigexec")
 set_tests_properties(testRigExecDeltaMushRuntime PROPERTIES FIXTURES_REQUIRED DeltaMushBinary)
-target_link_libraries(testRigExecMath PRIVATE rigExecMathGf)
+target_link_libraries(testRigExecMath PRIVATE rigExecMathKernels gf)
 rigexec_add_test(NAME testRigExecMath COMMAND testRigExecMath)
 
 add_executable(testRigExecSingleChainIk tests/testRigExecSingleChainIk.cpp)
-target_link_libraries(testRigExecSingleChainIk PRIVATE rigExecMathGf)
+target_link_libraries(testRigExecSingleChainIk PRIVATE rigExecMathKernels gf)
 rigexec_add_test(NAME testRigExecSingleChainIk COMMAND testRigExecSingleChainIk)
 
 add_executable(testRigExecGpuDeform tests/testRigExecGpuDeform.cpp)
@@ -1014,33 +1059,28 @@ target_link_libraries(testRigExecGpuDeform PRIVATE rigExec rigExecScene rigExecG
 target_compile_definitions(testRigExecGpuDeform PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecGpuDeform COMMAND testRigExecGpuDeform)
-# The same program with the executor's start forced to throw: every
-# concurrent Get() must still settle on the terminal failed state.
-rigexec_add_test(NAME testRigExecGpuDeformStartupThrow COMMAND testRigExecGpuDeform)
-set_tests_properties(testRigExecGpuDeformStartupThrow PROPERTIES
-    ENVIRONMENT "RIGEXEC_GPU_TEST_THROW_STARTUP=1")
-# The cloth's device solve against the CPU kernel, and a live rig on it.
 add_executable(testRigExecGpuCloth tests/testRigExecGpuCloth.cpp)
 target_link_libraries(testRigExecGpuCloth PRIVATE rigExec rigExecScene rigExecGpu)
 target_compile_definitions(testRigExecGpuCloth PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecGpuCloth COMMAND testRigExecGpuCloth)
 add_executable(testRigExecDualQuat tests/testRigExecDualQuat.cpp)
-target_link_libraries(testRigExecDualQuat PRIVATE rigExecMathGf)
+target_link_libraries(testRigExecDualQuat PRIVATE rigExecMathKernels gf)
 rigexec_add_test(NAME testRigExecDualQuat COMMAND testRigExecDualQuat)
 
 # The shared kernel's contract over both host traits; no stage, no plugin.
 add_executable(testRigExecDualQuatKernel tests/testRigExecDualQuatKernel.cpp)
-target_link_libraries(testRigExecDualQuatKernel PRIVATE rigExecMathGf rigExecRuntime)
+target_link_libraries(testRigExecDualQuatKernel PRIVATE rigExecMathKernels gf
+    rigExecRuntime)
 rigexec_add_test(NAME testRigExecDualQuatKernel COMMAND testRigExecDualQuatKernel)
 set_tests_properties(testRigExecDualQuatKernel PROPERTIES LABELS "fast")
 
 add_executable(testRigExecSplineIk tests/testRigExecSplineIk.cpp)
-target_link_libraries(testRigExecSplineIk PRIVATE rigExecMathGf)
+target_link_libraries(testRigExecSplineIk PRIVATE rigExecMathKernels)
 rigexec_add_test(NAME testRigExecSplineIk COMMAND testRigExecSplineIk)
 
 add_executable(testRigExecRbf tests/testRigExecRbf.cpp)
-target_link_libraries(testRigExecRbf PRIVATE rigExecMathGf)
+target_link_libraries(testRigExecRbf PRIVATE rigExecMathKernels)
 target_compile_definitions(testRigExecRbf PRIVATE
     RIGEXEC_RBF_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/psd_parity.json")
 rigexec_add_test(NAME testRigExecRbf COMMAND testRigExecRbf)
@@ -1530,7 +1570,8 @@ add_executable(testRigExecOpsMath tests/testRigExecOpsMath.cpp)
 target_link_libraries(testRigExecOpsMath PRIVATE rigExecOpCore)
 target_include_directories(testRigExecOpsMath PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/libs")
-target_link_libraries(testRigExecOpsMath PRIVATE rigExecMathGf Threads::Threads)
+target_link_libraries(testRigExecOpsMath PRIVATE rigExecMathKernels gf
+    Threads::Threads)
 rigexec_link_registrations(testRigExecOpsMath
     TYPE_LIBRARIES rigExecStdTypes rigExecRigTypes OP_LIBRARIES rigExecOps)
 rigexec_add_test(NAME testRigExecOpsMath COMMAND testRigExecOpsMath)
@@ -1559,6 +1600,10 @@ add_executable(testRigExecGpuDevice tests/testRigExecGpuDevice.cpp)
 target_link_libraries(testRigExecGpuDevice PRIVATE rigExecOpCore
     rigExecEvalCore Threads::Threads)
 rigexec_add_test(NAME testRigExecGpuDevice COMMAND testRigExecGpuDevice)
+add_executable(testRigExecGpuVulkan tests/testRigExecGpuVulkan.cpp)
+target_link_libraries(testRigExecGpuVulkan PRIVATE rigExecGpuDevice)
+rigexec_add_test(NAME testRigExecGpuVulkan COMMAND testRigExecGpuVulkan)
+set_tests_properties(testRigExecGpuVulkan PROPERTIES SKIP_RETURN_CODE 77)
 add_executable(rigExecGenSchema tools/rigExecGenSchema.cpp)
 target_link_libraries(rigExecGenSchema PRIVATE rigExecOpCore)
 target_include_directories(rigExecGenSchema PRIVATE
@@ -1596,7 +1641,8 @@ if (RIGEXEC_WITH_USD)
 add_executable(testRigExecOpsPoints tests/testRigExecOpsPoints.cpp)
 target_link_libraries(testRigExecOpsPoints PRIVATE rigExecOpCore)
 target_include_directories(testRigExecOpsPoints PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/libs")
-target_link_libraries(testRigExecOpsPoints PRIVATE rigExecMathGf rigExecEvalCore
+target_link_libraries(testRigExecOpsPoints PRIVATE rigExecMathKernels gf
+    rigExecEvalCore
     Threads::Threads)
 rigexec_link_registrations(testRigExecOpsPoints TYPE_LIBRARIES rigExecStdTypes rigExecRigTypes OP_LIBRARIES rigExecOps)
 rigexec_add_test(NAME testRigExecOpsPoints COMMAND testRigExecOpsPoints)
@@ -1756,11 +1802,11 @@ rigexec_add_test(NAME testRigExecEvalCoreProperties COMMAND testRigExecEvalCoreP
     "${CMAKE_CURRENT_SOURCE_DIR}/examples")
 
 add_executable(testRigExecSurfaceKernelCache tests/testRigExecSurfaceKernelCache.cpp)
-target_link_libraries(testRigExecSurfaceKernelCache PRIVATE rigExecMathGf)
+target_link_libraries(testRigExecSurfaceKernelCache PRIVATE rigExecMathKernels)
 rigexec_add_test(NAME testRigExecSurfaceKernelCache COMMAND testRigExecSurfaceKernelCache)
 
 add_executable(testRigExecExecGoldens tests/testRigExecExecGoldens.cpp)
-target_link_libraries(testRigExecExecGoldens PRIVATE rigExec)
+target_link_libraries(testRigExecExecGoldens PRIVATE rigExec usdGeom)
 target_compile_definitions(testRigExecExecGoldens PRIVATE ${_rigexec_schema_resource_define})
 rigexec_add_exec_rows_test(NAME computed_ik_space
     STAGE "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/computed_ik_space.usda"
@@ -1831,7 +1877,7 @@ target_link_libraries(testRigExecOracleInputs PRIVATE rigExec)
 rigexec_add_test(NAME testRigExecOracleInputs COMMAND testRigExecOracleInputs)
 
 add_executable(testRigExecRuntimeMath tests/testRigExecRuntimeMath.cpp)
-target_link_libraries(testRigExecRuntimeMath PRIVATE rigExecRuntime rigExecMathGf gf)
+target_link_libraries(testRigExecRuntimeMath PRIVATE rigExecRuntime rigExecMathKernels gf)
 rigexec_add_test(NAME testRigExecRuntimeMath COMMAND testRigExecRuntimeMath)
 
 add_executable(testRigExecRuntimeLoader tests/testRigExecRuntimeLoader.cpp)
@@ -1926,6 +1972,15 @@ endif()  # RIGEXEC_WITH_USD
 add_executable(testRigExecFormat tests/testRigExecFormat.cpp)
 target_link_libraries(testRigExecFormat PRIVATE rigExecBinary)
 rigexec_add_test(NAME testRigExecFormat COMMAND testRigExecFormat)
+
+add_executable(testRigExecGoldenSets tests/testRigExecGoldenSets.cpp)
+rigexec_add_test(NAME testRigExecGoldenComparator
+    COMMAND testRigExecGoldenSets --self-test)
+rigexec_add_test(NAME testRigExecGoldenSetsAgree
+    COMMAND testRigExecGoldenSets --agree
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/execRows")
+set_tests_properties(testRigExecGoldenComparator testRigExecGoldenSetsAgree
+    PROPERTIES LABELS "golden")
 
 if (RIGEXEC_WITH_USD)
 add_executable(testRigExecBinary tests/testRigExecBinary.cpp)
@@ -2197,7 +2252,7 @@ rigexec_add_verify_binary_test(NAME docs_joint_group
     DRAGS "/JointGroupAsset/Rig/Groups/Fingers.rigExec:activeMember,/JointGroupAsset/Rig/Controls/Arm.avars:tx")
 
 add_executable(testRigExecWeightFields tests/testRigExecWeightFields.cpp)
-target_link_libraries(testRigExecWeightFields PRIVATE rigExecMathGf)
+target_link_libraries(testRigExecWeightFields PRIVATE rigExecMathKernels gf)
 rigexec_add_test(NAME testRigExecWeightFields COMMAND testRigExecWeightFields)
 
 add_executable(testRigExecBakedMode tests/testRigExecBakedMode.cpp)
@@ -2280,12 +2335,12 @@ add_executable(testRigExecOneLoopAcceptance tests/testRigExecOneLoopAcceptance.c
 target_link_libraries(testRigExecOneLoopAcceptance PRIVATE rigExec rigExecBake rigExecRuntime rigExecSampler)
 target_compile_definitions(testRigExecOneLoopAcceptance PRIVATE ${_rigexec_schema_resource_define})
 foreach(_schedule serial parallel)
-    rigexec_add_test(NAME testRigExecOneLoopAcceptance_${_schedule}
+    rigexec_add_test(NAME testRigExecOneLoopAcceptance_dispatched_${_schedule}
         COMMAND testRigExecOneLoopAcceptance "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
-    set_tests_properties(testRigExecOneLoopAcceptance_${_schedule} PROPERTIES
+    set_tests_properties(testRigExecOneLoopAcceptance_dispatched_${_schedule} PROPERTIES
         ENVIRONMENT "RIGEXEC_BAKED_SCHEDULE=${_schedule}")
-    set_property(TEST testRigExecOneLoopAcceptance_${_schedule} APPEND
-        PROPERTY ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1")
+    set_property(TEST testRigExecOneLoopAcceptance_dispatched_${_schedule} APPEND
+        PROPERTY ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1;RIGEXEC_BAKED_INLINE_US=0")
 endforeach()
 
 # A vertex group forwards points its mover does not weight without
@@ -2317,6 +2372,8 @@ set_tests_properties(testRigExecOpSteps_serial PROPERTIES
     FIXTURES_SETUP rigExecOpStepsFile)
 rigexec_add_test(NAME testRigExecOpStepsKeys
     COMMAND testRigExecOpSteps --keys "${CMAKE_CURRENT_SOURCE_DIR}")
+rigexec_add_test(NAME testRigExecOpStepsOrder
+    COMMAND testRigExecOpSteps --order "${CMAKE_CURRENT_SOURCE_DIR}")
 rigexec_add_test(NAME testRigExecOpStepsScalar COMMAND testRigExecOpSteps)
 set_tests_properties(testRigExecOpStepsScalar PROPERTIES
     ENVIRONMENT "RIGEXEC_BAKED_SCHEDULE=parallel;RIGEXEC_ENABLE_SIMD=0")
@@ -2339,11 +2396,18 @@ foreach(_schedule serial parallel)
 endforeach()
 
 # Exercise the default scheduler and production grain, with no schedule override.
-rigexec_add_test(NAME testRigExecOneLoopAcceptance_production
+rigexec_add_test(NAME testRigExecOneLoopAcceptance_production_dispatched
     COMMAND testRigExecOneLoopAcceptance "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
-set_tests_properties(testRigExecOneLoopAcceptance_production PROPERTIES
-    ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1"
+set_tests_properties(testRigExecOneLoopAcceptance_production_dispatched PROPERTIES
+    ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1;RIGEXEC_BAKED_INLINE_US=0"
     ENVIRONMENT_MODIFICATION "RIGEXEC_BAKED_SCHEDULE=unset:;RIGEXEC_BAKED_GRAIN_US=unset:"
+    LABELS "one-loop")
+rigexec_add_test(NAME testRigExecOneLoopAcceptance_production_defaults
+    COMMAND testRigExecOneLoopAcceptance "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+        --inline-parity)
+set_tests_properties(testRigExecOneLoopAcceptance_production_defaults PROPERTIES
+    ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1"
+    ENVIRONMENT_MODIFICATION "RIGEXEC_BAKED_SCHEDULE=unset:;RIGEXEC_BAKED_GRAIN_US=unset:;RIGEXEC_BAKED_INLINE_US=unset:"
     LABELS "one-loop")
 rigexec_add_test(NAME testRigExecOneLoopRetired
     COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
@@ -2506,7 +2570,7 @@ rigexec_add_test(NAME testRigExecStaticInputCache COMMAND testRigExecStaticInput
 
 add_executable(testRigExecPoseInterpolator
     tests/testRigExecPoseInterpolator.cpp)
-target_link_libraries(testRigExecPoseInterpolator PRIVATE rigExec rigExecMathGf)
+target_link_libraries(testRigExecPoseInterpolator PRIVATE rigExec rigExecMathKernels)
 target_compile_definitions(testRigExecPoseInterpolator PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecPoseInterpolator COMMAND testRigExecPoseInterpolator)
@@ -3534,7 +3598,8 @@ rigexec_apply_exact_fp_flags_to_directory_targets()
 include(CMakePackageConfigHelpers)
 
 set(RIGEXEC_INSTALL_TARGETS
-    rigExecLzma rigExecGraph rigExecEvalCore rigExecMath rigExecMathGf rigExec
+    rigExecLzma rigExecGraph rigExecEvalCore rigExecMath rigExecMathKernels
+    rigExec
     rigExecScene
     rigExecOracle rigExecAuthoring rigExecImaging rigExecGpu
     rigExecFlatBuffers rigExecBinary rigExecBake rigExecRuntime rigExecSampler
@@ -3782,7 +3847,7 @@ install(FILES tools/license_manifest.json
          docs/legal_members.py
     DESTINATION "share/rigExec/tools")
 
-# These call rigExecMathGf archive functions directly; the rigExec shared
+# These call rigExecMathKernels archive functions directly; the rigExec shared
 # library exports only the ones it references itself.
 foreach(_rigexec_math_user
         benchFrameCache
@@ -3808,7 +3873,7 @@ foreach(_rigexec_math_user
         testRigExecWrinkle
     )
     if(TARGET ${_rigexec_math_user})
-        target_link_libraries(${_rigexec_math_user} PRIVATE rigExecMathGf)
+        target_link_libraries(${_rigexec_math_user} PRIVATE rigExecMathKernels)
     endif()
 endforeach()
 

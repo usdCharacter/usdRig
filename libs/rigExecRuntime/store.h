@@ -69,8 +69,7 @@ enum RrLadderField : int {
     RrLadderAvarDefaultSpace = 18,
     RrLadderPosedDefaultSpace = 19,
     RrLadderRotationSign = 20,
-    RrLadderInterveningSpace = 21,
-    RrLadderFieldCount = 22,
+    RrLadderFieldCount = 21,
 };
 
 enum RrSolverField : int {
@@ -431,17 +430,7 @@ struct RrStore {
     std::vector<char> propertyPublished;
     std::vector<char> chainHaveBase, chainBaseDirty, lastHaveBase;
     std::vector<char> derivedHaveBase;
-    std::vector<RrPointFrame> nativeFrames;
-    std::vector<char> nativeFrameOk;
-    std::vector<RrMat4d> xformBase, lastXformBase;
     std::vector<RrMat4d> switchFrames;
-    std::vector<RrMat4d> deltaBaseMatrix;
-    std::vector<char> deltaBaseOk;
-    // Per-frame solved constraint deltas, published by the pose family for
-    // the geometry fold (the baked B.deltaValues/deltaPresent). Indexed by
-    // constraint deltaBase, like deltaBaseMatrix; the pose step clears each
-    // entry it owns before solving, exactly as the baked step does, so no
-    // last-frame copy is retained.
     std::vector<RrMat4d> deltaValues;
     std::vector<char> deltaPresent;
     std::vector<char> revisionRan;
@@ -559,25 +548,6 @@ struct RrStore {
 struct RrStatic {
     const RigExecWireFile *file = nullptr;
 
-    /// The base matrix of xform-derived slot entry \p k.
-    const RigExecWireMatrix4d &XformBase(size_t k) const
-    {
-        return file->pose->xformBase[k];
-    }
-    /// Native source \p k's frame.
-    const RigExecWireFrame &NativeFrame(size_t k) const
-    {
-        return file->pose->nativeSources[k].frame;
-    }
-    /// Geometry-domain constraint delta base \p k and whether it resolved.
-    const RigExecWireMatrix4d &DeltaBase(size_t k) const
-    {
-        return file->geometry->deltaBaseMatrix[k];
-    }
-    bool DeltaBaseOk(size_t k) const
-    {
-        return file->geometry->deltaBaseOk[k] != 0;
-    }
     /// Constraint array \p k's authored tables.
     const std::vector<double> &ArrayWeights(size_t k) const
     {
@@ -674,6 +644,10 @@ struct RrProgram {
     // Explicit captured source state; no runtime Stage lookup or inferred frame validity.
     fb::RigExecWireRequiredStageFramesAdmission requiredStageFramesAdmission;
     bool requiredStageFramesFullOwed = false;
+    std::vector<RrMat4d> transformValues;
+    std::vector<char> transformHas;
+    bool transformsMoved = true;
+    bool stageInputsWritten = false;
     RigExecCompiledGraph opGraph;
     /// File.op_graph's nodes, compiled at Open; null without them.
     std::unique_ptr<RrOpNodes> opNodes;
@@ -1119,7 +1093,7 @@ bool RrRunPropertyChains(RrProgram *program,
 // Prologues, over this run's slots and RrProgram::statics.
 // Seeds captured xform, delta-base, and native-source frames. Always
 // completes: a refused stage-frame admission seeds only the admitted prefix.
-void RrProloguePose(RrProgram *program);
+bool RrProloguePose(RrProgram *program);
 bool RrPrologueGeometry(RrProgram *program,
                         std::vector<std::string> *poseDiagnostics,
                         std::string *error);

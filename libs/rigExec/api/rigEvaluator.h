@@ -15,7 +15,7 @@
 #include "rigExec/internal/valueAddress.h"
 
 #include "rigExecMath/rbf.h"
-#include "rigExecMath/solvers.h"
+#include "rigExec/api/gfSolvers.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/tf/functionRef.h"
@@ -143,6 +143,7 @@ private:
 
     std::vector<uint32_t> _omittedJoints;
     std::vector<uint32_t> _omittedXforms;
+    std::vector<uint32_t> _omittedXformBases;
     bool _solversOff = false;
     bool _detached = false;
 };

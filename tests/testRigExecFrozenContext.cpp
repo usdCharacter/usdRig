@@ -3624,13 +3624,28 @@ TestUnavailableTargetSamplesLocalInvalidRoles(const std::string &examplesDir)
     // Sampling time 25 does not mutate the live buffers last evaluated at 1.
     // Refusal retains these buffers, not the independently sampled time-25 pose.
     RigExecStageFrameSeeds retained;
-    retained.xformBase = B.xformBase;
+    for (size_t k = 0; k < B.xformSlots.size(); ++k) {
+        RigExecPointFrame seed;
+        GfMatrix4d matrix;
+        CHECK(RigExecBakedXformSeed(B, k, &seed, &matrix));
+        retained.xformBase.push_back(matrix);
+    }
     for (const int slot : B.xformSlots)
         retained.xformFrames.push_back(B.base[size_t(slot)]);
-    retained.deltaOk = B.deltaBaseOk;
-    retained.deltaBase = B.deltaBaseMatrix;
-    retained.nativeOk = B.nativeFrameOk;
-    retained.nativeFrames = B.nativeFrames;
+    for (size_t k = 0; k < B.deltaBasePaths.size(); ++k) {
+        GfMatrix4d matrix;
+        bool ok = false;
+        CHECK(RigExecBakedDeltaBase(B, k, &matrix, &ok));
+        retained.deltaOk.push_back(ok);
+        retained.deltaBase.push_back(matrix);
+    }
+    for (size_t k = 0; k < B.nativeSources.size(); ++k) {
+        RigExecPointFrame frame;
+        bool ok = false;
+        CHECK(RigExecBakedNativeFrame(B, k, &frame, &ok));
+        retained.nativeOk.push_back(ok);
+        retained.nativeFrames.push_back(frame);
+    }
     const SdfPath target("/World/Geom/Sphere");
     const SdfPath mover("/World/RigRoot/Movers/RigExecAimConstraint1");
     const SdfPath pointsPath = target.AppendProperty(TfToken("points"));
@@ -9908,17 +9923,17 @@ CheckRecomposingLadderFreezes(const _RecomposingLadderCase &c)
                         leaf) != B.steps[rest].bindingLeaves.end());
     }
     const auto canonical = [&](size_t step) {
-        size_t found = B.opGraph.ops.size();
-        for (size_t i = 0; i < B.opGraph.ops.size(); ++i)
-            if (B.opGraph.ops[i].originalIndex == step) {
-                CHECK(found == B.opGraph.ops.size());
+        size_t found = B.opGraph->ops.size();
+        for (size_t i = 0; i < B.opGraph->ops.size(); ++i)
+            if (B.opGraph->ops[i].originalIndex == step) {
+                CHECK(found == B.opGraph->ops.size());
                 found = i;
             }
-        CHECK(found < B.opGraph.ops.size());
+        CHECK(found < B.opGraph->ops.size());
         return found;
     };
     const size_t restOp = canonical(rest), ladderOp = canonical(ladder);
-    if (restOp >= B.opGraph.ops.size() || ladderOp >= B.opGraph.ops.size())
+    if (restOp >= B.opGraph->ops.size() || ladderOp >= B.opGraph->ops.size())
         return;
     CHECK(RigExecCanFreezeProgram(evaluator, &error));
 
@@ -10669,7 +10684,7 @@ TestAWorkspaceInheritsTheVerdict()
                              frozenDetail::_CloneVerdict::Defer);
     CHECK(poisoned->opAdapter.everRan);
     bool edited = false;
-    for (const auto &op : poisoned->opGraph.ops) {
+    for (const auto &op : poisoned->opGraph->ops) {
         for (const auto id : op.descriptor.writes) {
             if (!edited && id < poisoned->opAdapter.values.size() &&
                 poisoned->opAdapter.values[size_t(id)].initialized) {

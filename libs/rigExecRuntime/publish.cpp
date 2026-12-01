@@ -292,6 +292,14 @@ RrPublishPose(RrProgram *program, std::vector<std::string> *poseDiagnostics,
                 " has an invalid final frame; transform omitted");
             continue;
         }
+        RrPointFrame seed;
+        RrMat4d matrix;
+        if (!RrXformSeed(*program, k, &seed, &matrix)) {
+            poseDiagnostics->push_back(
+                "constraint target " + program->TextOrEmpty(meta.paths[slot]) +
+                " has no stage frame input; transform omitted");
+            continue;
+        }
         store.xformMatrixPublished[k] = 1;
     }
 

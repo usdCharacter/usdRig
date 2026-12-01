@@ -16,7 +16,7 @@
 #include "rigExecEvalCore/weights.h"
 #include "rigExecOps/weight/weightOps.h"
 #include "rigExecRigTypes/rigTypes.h"
-#include "rigExecMath/affineFrameKernels.h"
+#include "rigExecMath/affineFrameKernel.h"
 
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/base/tf/token.h"

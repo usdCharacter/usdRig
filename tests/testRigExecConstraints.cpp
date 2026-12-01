@@ -16,9 +16,9 @@
 #include "rigExec/internal/bakedTrace.h"
 #include "rigExec/internal/frameExtraction.h"
 #include "rigExec/api/frozenContext.h"
-#include "rigExecMath/pointFrame.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExecMath/spaceMatchKernel.h"
-#include "rigExecMath/splineIk.h"
+#include "rigExec/api/gfSplineIk.h"
 
 #include "pxr/base/gf/rotation.h"
 #include "pxr/base/plug/registry.h"
@@ -4100,7 +4100,7 @@ TestSplineIkRest()
             chainLength += (origins[i] - origins[i - 1]).GetLength();
         }
         const double segment = chainLength / 6.0;
-        const RigExecSplineIkCurve restCurve(
+        const RigExecSplineIkCurveKernel<GfVec3d> restCurve(
             {origins[0], origins[1], origins[5], origins[6]});
         const double curveLength = restCurve.ArcLength();
         CHECK(chainLength > curveLength);
@@ -4173,8 +4173,9 @@ TestSplineIkStretch()
     if (bent.GetSize() != 7) {
         return;
     }
-    const RigExecSplineIkCurve curve({GfVec3d(0, 0, 0), GfVec3d(1, 0, 0),
-                                      GfVec3d(9, 2, 0), GfVec3d(10, 2, 0)});
+    const RigExecSplineIkCurveKernel<GfVec3d> curve(
+        {GfVec3d(0, 0, 0), GfVec3d(1, 0, 0), GfVec3d(9, 2, 0),
+         GfVec3d(10, 2, 0)});
     const double ratio = curve.ArcLength() / 6.0;
     CHECK(ratio > 1.0);
     for (size_t i = 0; i < 7; ++i) {
@@ -4217,8 +4218,9 @@ TestSplineIkMidBend()
         CHECK(Near(SplineIkUnitY(frames.frames[i]), GfVec3d(0, 1, 0), 1e-9));
     }
     // Exactly the curve those CVs define.
-    const RigExecSplineIkCurve curve({GfVec3d(0, 0, 0), GfVec3d(1, 0, 1.5),
-                                      GfVec3d(5, 0, 1.5), GfVec3d(6, 0, 0)});
+    const RigExecSplineIkCurveKernel<GfVec3d> curve(
+        {GfVec3d(0, 0, 0), GfVec3d(1, 0, 1.5), GfVec3d(5, 0, 1.5),
+         GfVec3d(6, 0, 0)});
     const double ratio = curve.ArcLength() / 6.0;
     for (size_t i = 0; i < 7; ++i) {
         GfVec3d expected;
@@ -4239,7 +4241,7 @@ TestSplineIkMidBend()
         if (r.GetSize() != 7) {
             return;
         }
-        const RigExecSplineIkCurve c(cvs);
+        const RigExecSplineIkCurveKernel<GfVec3d> c(cvs);
         const double ratio = c.ArcLength() / 6.0;
         for (size_t i = 0; i < 7; ++i) {
             GfVec3d expected;
@@ -5566,7 +5568,7 @@ TestAuthoredPosedSpaceBakesAndAnimatedOneFollows()
                 return false;
             const RigExecBakedStepIdentity body = RigExecBakedIdentityOf(
                 binding,
-                binding.steps[binding.opGraph.ops[node.step].originalIndex]);
+                binding.steps[binding.opGraph->ops[node.step].originalIndex]);
             if (body.part != 0)
                 return false;
             const auto &op =

@@ -481,12 +481,15 @@ RigExecRefreshConstraintParameters(
         if (!read(SchemaAttrText::inputsStretch, 0.0f, &stretch))
             return false;
         record.singleChain.stretch = stretch;
-        if (record.singleChain.mode == RigExecSingleChainIkMode::RotatePlane)
+        if (record.singleChain.mode == RigExecSingleChainIkMode::RotatePlane) {
+            GfVec3d pole(0, 1, 0);
             if (!read(SchemaAttrText::inputsPoleVector, GfVec3d(0, 1, 0),
-                      &record.singleChain.pole) ||
+                      &pole) ||
                 !read(SchemaAttrText::inputsTwistDegrees, 0.0,
                       &record.singleChain.twistDegrees))
                 return false;
+            record.singleChain.pole = RigExecToRr(pole);
+        }
         if (record.singleChain.mode == RigExecSingleChainIkMode::RotatePlane &&
             descriptor->poleModeObject && !descriptor->poleObjects.empty()) {
             VtFloatArray weights;
@@ -513,7 +516,7 @@ RigExecRefreshConstraintParameters(
                 return Fail(
                     error,
                     "single-chain IK pole weights have no positive total");
-            record.singleChain.pole = pole / total;
+            record.singleChain.pole = RigExecToRr(pole / total);
         }
         record.singleChain.weight = double(*defaultWeight);
         return true;

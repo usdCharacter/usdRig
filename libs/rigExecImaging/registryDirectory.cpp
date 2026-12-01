@@ -11,7 +11,7 @@
 // destroyed directory. Chain registration, rebinding and the automatic
 // last-chain release live here with the directory records they share.
 #include "registry.h"
-#include "rigExecGpu/gpuDeformExecutor.h"
+#include "rigExecGpu/gpuRunner.h"
 
 #include "pxr/base/work/utils.h"
 #include "pxr/base/gf/range3d.h"
@@ -285,15 +285,8 @@ RigExecImagingRegistry::RigExecImagingRegistry(_FactoryTag, uint64_t key,
       _store(std::make_shared<RigExecSnapshotStore>()),
       _warmIndex(std::make_shared<RigExecWarmFrameIndex>())
 {
-    // RIGEXEC_GPU_DEFORM=readback deforms on the GPU executor; the device
-    // starts on its first run, not here.
-    // TODO: investigate whether these runner registrations belong at
-    // activation, so a context that never deforms or solves on the GPU
-    // pays nothing at construction.
     RigExecGpuRegisterDeformRunner();
-    // Cloth solves on the GPU by default (RIGEXEC_GPU_CLOTH=0 keeps it on
-    // the CPU); the device starts on the first solve.
-    RigExecGpuRegisterClothRunner();
+    RigExecGpuRegisterSolveRunner();
     // No scheduler: a context without an active rig owns no threads. The
     // first activation starts one (see Activate).
 }

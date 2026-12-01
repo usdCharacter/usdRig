@@ -20,6 +20,7 @@ struct RigExecCompileOptions {
     size_t rangeThreshold = 0;
     bool hostOrder = false;
     bool hostBatches = false;
+    bool hostCompiledOrder = false;
     std::vector<uint32_t> hostLevels;
 };
 

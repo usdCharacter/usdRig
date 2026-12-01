@@ -109,6 +109,61 @@ struct RigExecHeldSteps {
     }
 };
 
+class RigExecOpSlotTable {
+public:
+    explicit RigExecOpSlotTable(size_t entries)
+    {
+        size_t capacity = 16;
+        unsigned bits = 4;
+        while (capacity < 2 * entries) {
+            capacity <<= 1;
+            ++bits;
+        }
+        _keys.assign(capacity, kEmpty);
+        _values.resize(capacity);
+        _mask = capacity - 1;
+        _shift = 64 - bits;
+    }
+    const uint32_t *Find(uint32_t domain, uint32_t slot) const
+    {
+        const uint64_t key = Key(domain, slot);
+        for (size_t at = Home(key);; at = (at + 1) & _mask) {
+            if (_keys[at] == key)
+                return &_values[at];
+            if (_keys[at] == kEmpty)
+                return nullptr;
+        }
+    }
+    std::pair<const uint32_t *, bool> Insert(uint32_t domain, uint32_t slot,
+                                             uint32_t value)
+    {
+        const uint64_t key = Key(domain, slot);
+        size_t at = Home(key);
+        while (_keys[at] != kEmpty && _keys[at] != key)
+            at = (at + 1) & _mask;
+        if (_keys[at] == key)
+            return {&_values[at], false};
+        _keys[at] = key;
+        _values[at] = value;
+        return {&_values[at], true};
+    }
+
+private:
+    static constexpr uint64_t kEmpty = ~uint64_t(0);
+    static uint64_t Key(uint32_t domain, uint32_t slot)
+    {
+        return (uint64_t(domain) << 32) | slot;
+    }
+    size_t Home(uint64_t key) const
+    {
+        return size_t((key * 0x9E3779B97F4A7C15ull) >> _shift) & _mask;
+    }
+    std::vector<uint64_t> _keys;
+    std::vector<uint32_t> _values;
+    size_t _mask = 0;
+    unsigned _shift = 0;
+};
+
 inline RigExecValueId RigExecOpAddValue(RigExecOpAdapterState *, uint32_t,
                                         uint32_t);
 
@@ -127,8 +182,16 @@ RigExecOpCompileAdapter(
     const RigExecOpExclusionProof *retainedExclusions = nullptr)
 {
     *state = RigExecOpAdapterState();
-    std::map<std::pair<uint32_t, uint32_t>, RigExecValueId> values;
-    std::map<std::pair<uint32_t, uint32_t>, uint32_t> writers;
+    size_t slotCount = 0;
+    for (const auto &step : steps) {
+        for (const auto &range : step.writes)
+            slotCount +=
+                end(range) > begin(range) ? end(range) - begin(range) : 0;
+        for (const auto &range : step.reads)
+            slotCount +=
+                end(range) > begin(range) ? end(range) - begin(range) : 0;
+    }
+    RigExecOpSlotTable values(slotCount), writers(slotCount);
     std::vector<RigExecOpDescriptor> descriptors(steps.size());
     for (uint32_t i = 0; i < steps.size(); ++i) {
         const auto &step = steps[i];
@@ -136,81 +199,99 @@ RigExecOpCompileAdapter(
         op.key = key(step);
         op.kind = uint32_t(step.kind);
         for (const auto &range : step.writes) {
+            const uint32_t domainOf = domain(range);
             for (uint32_t slot = begin(range); slot < end(range); ++slot) {
-                const auto typed = std::make_pair(domain(range), slot);
-                const auto found = writers.emplace(typed, i);
-                if (!found.second && found.first->second != i) {
+                const auto found = writers.Insert(domainOf, slot, i);
+                if (!found.second && *found.first != i) {
                     if (error)
                         *error = "multiple typed producers for domain " +
-                                 std::to_string(typed.first) + " slot " +
+                                 std::to_string(domainOf) + " slot " +
                                  std::to_string(slot) + ": " +
-                                 key(steps[found.first->second]) + " and " +
-                                 key(step);
+                                 key(steps[*found.first]) + " and " + key(step);
                     return false;
                 }
-                auto value = values.find(typed);
-                if (value == values.end())
+                const uint32_t *value = values.Find(domainOf, slot);
+                if (!value)
                     value = values
-                                .emplace(typed, RigExecOpAddValue(
-                                                    state, typed.first, slot))
+                                .Insert(domainOf, slot,
+                                        uint32_t(RigExecOpAddValue(
+                                            state, domainOf, slot)))
                                 .first;
-                op.writes.push_back(value->second);
+                op.writes.push_back(*value);
             }
         }
     }
-    // Authored semantic prerequisites are distinct from generated graph
-    // predecessors. Backends opt in with stable descriptor identities only.
-    // Never import a historical scheduling list from Step.preds.
     if (semanticPredecessors) {
-        std::map<std::string, uint32_t> byKey;
-        for (uint32_t i = 0; i < descriptors.size(); ++i)
-            byKey.emplace(descriptors[i].key, i);
+        std::vector<uint32_t> byKey;
         for (uint32_t i = 0; i < descriptors.size(); ++i)
             for (const auto &required : semanticPredecessors(i)) {
-                const auto found = byKey.find(required);
-                if (found == byKey.end()) {
+                if (byKey.empty()) {
+                    byKey.resize(descriptors.size());
+                    for (uint32_t k = 0; k < byKey.size(); ++k)
+                        byKey[k] = k;
+                    std::stable_sort(byKey.begin(), byKey.end(),
+                                     [&](uint32_t a, uint32_t b) {
+                                         return descriptors[a].key <
+                                                descriptors[b].key;
+                                     });
+                }
+                const auto found = std::lower_bound(
+                    byKey.begin(), byKey.end(), required,
+                    [&](uint32_t a, const std::string &wanted) {
+                        return descriptors[a].key < wanted;
+                    });
+                if (found == byKey.end() ||
+                    descriptors[*found].key != required) {
                     if (error)
                         *error = "semantic predecessor has no descriptor: " +
                                  descriptors[i].key + " requires " + required;
                     return false;
                 }
-                descriptors[i].predecessors.push_back(found->second);
+                descriptors[i].predecessors.push_back(*found);
             }
     }
     for (uint32_t i = 0; i < steps.size(); ++i) {
         auto &op = descriptors[i];
         for (const auto &range : steps[i].reads) {
+            const uint32_t domainOf = domain(range);
             for (uint32_t slot = begin(range); slot < end(range); ++slot) {
-                const auto typed = std::make_pair(domain(range), slot);
-                auto value = values.find(typed);
-                if (value == values.end()) {
-                    if (!sampled(typed.first, slot)) {
+                const uint32_t *value = values.Find(domainOf, slot);
+                if (!value) {
+                    if (!sampled(domainOf, slot)) {
                         if (error)
                             *error = "read has no producer or declared sampled "
                                      "source: " +
                                      key(steps[i]) + " domain " +
-                                     std::to_string(typed.first) + " slot " +
+                                     std::to_string(domainOf) + " slot " +
                                      std::to_string(slot);
                         return false;
                     }
                     value = values
-                                .emplace(typed, RigExecOpAddValue(
-                                                    state, typed.first, slot))
+                                .Insert(domainOf, slot,
+                                        uint32_t(RigExecOpAddValue(
+                                            state, domainOf, slot)))
                                 .first;
-                    state->leaves.push_back(value->second);
+                    state->leaves.push_back(*value);
                 }
-                op.reads.push_back(value->second);
+                op.reads.push_back(*value);
             }
         }
     }
+    std::vector<uint32_t> writeStart(descriptors.size() + 1, 0);
+    std::vector<RigExecValueId> writes;
+    for (uint32_t i = 0; i < descriptors.size(); ++i) {
+        writes.insert(writes.end(), descriptors[i].writes.begin(),
+                      descriptors[i].writes.end());
+        writeStart[i + 1] = uint32_t(writes.size());
+    }
     state->compiled =
-        RigExecCompileOpGraph(descriptors, state->leaves, cyclePolicy,
-                              retainedExclusions, graph, error);
+        RigExecCompileOpGraph(std::move(descriptors), state->leaves,
+                              cyclePolicy, retainedExclusions, graph, error);
     if (state->compiled) {
-        for (uint32_t i = 0; i < descriptors.size(); ++i)
+        for (uint32_t i = 0; i + 1 < writeStart.size(); ++i)
             if (graph->canonicalIndex[i] < 0)
-                for (auto id : descriptors[i].writes)
-                    state->excludedValues.push_back(id);
+                for (uint32_t k = writeStart[i]; k < writeStart[i + 1]; ++k)
+                    state->excludedValues.push_back(writes[k]);
         state->leaves.insert(state->leaves.end(), state->excludedValues.begin(),
                              state->excludedValues.end());
         std::vector<RigExecValueId> order(state->values.size()),
@@ -241,6 +322,7 @@ RigExecOpCompileAdapter(
             std::unique(state->leaves.begin(), state->leaves.end()),
             state->leaves.end());
         graph->readers.clear();
+        graph->readers.reserve(state->values.size());
         for (uint32_t i = 0; i < graph->ops.size(); ++i) {
             auto &op = graph->ops[i];
             for (auto &id : op.descriptor.reads) {

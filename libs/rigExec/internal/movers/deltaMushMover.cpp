@@ -163,16 +163,16 @@ Oracle(const RigExecMoverOracleContext &ctx)
             return RigExecOracleResult::PassThrough;
         computationToTarget *= it->second;
     }
-    std::vector<GfVec3f> points(ctx.points->begin(), ctx.points->end());
+    std::vector<RrVec3f> points = RigExecRrPoints(*ctx.points);
     if (!RigExecApplyDeltaMush(
-            &points, {rest.begin(), rest.end()}, {counts.begin(), counts.end()},
+            &points, RigExecRrPoints(rest), {counts.begin(), counts.end()},
             {indices.begin(), indices.end()}, iterations, step, pin, distance,
-            detail, settings, computationToTarget)) {
+            detail, settings, RigExecToRr(computationToTarget))) {
         ctx.diagnostics->push_back("MoverFailed " + ctx.moverPath.GetString() +
                                    ": invalid delta mush inputs");
         return RigExecOracleResult::PassThrough;
     }
-    std::copy(points.begin(), points.end(), ctx.points->begin());
+    std::copy(points.begin(), points.end(), RigExecAsRr(ctx.points->data()));
     return RigExecOracleResult::Blend;
 }
 RigExecMoverHandler

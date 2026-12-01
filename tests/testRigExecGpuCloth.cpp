@@ -1,14 +1,7 @@
-// RigExecClothMover's device solve (rigExec/internal/gpuCloth.h, rigExecGpu): the
-// GPU kernel against the CPU kernel on the same windows -- a curtain a
-// sphere sweeps through, and a body-sized one for timing -- and a live rig
-// whose cloth the publication boundary solves on the GPU, against the same
-// rig solving on the CPU. The device agrees with the CPU to float rounding,
-// not bit for bit, so it is held to a distance and to the collisions. With
-// no OpenGL 4.5 device the suite says so and checks the CPU fallback alone.
 #include "rigExecClothStage.h"
 #include "rigExec/internal/gpuCloth.h"
 #include "rigExec/api/rigEvaluator.h"
-#include "rigExecGpu/gpuDeformExecutor.h"
+#include "rigExecGpu/gpuRunner.h"
 #include "rigExecMath/clothKernel.h"
 
 #include "pxr/base/plug/registry.h"
@@ -125,8 +118,7 @@ Ms(std::chrono::steady_clock::time_point a,
 // sphere sweeps through it from behind to in front over the window: the
 // CPU kernel and the device solve the same window.
 void
-CompareSweep(RigExecGpuDeformExecutor *executor, int n, float radius, int rings,
-             bool timing)
+CompareSweep(bool device, int n, float radius, int rings, bool timing)
 {
     const float size = 60.0f;
     const Mesh curtain = Curtain(n, size, 40.0f);
@@ -190,10 +182,10 @@ CompareSweep(RigExecGpuDeformExecutor *executor, int n, float radius, int rings,
         spread = std::max(spread, std::sqrt(d2));
     }
     std::printf("cloth %d x %d: CPU vs CPU nudged 1e-6: %.3g\n", n, n, spread);
-    if (!executor)
+    if (!device)
         return;
-    std::vector<RigExecGpuClothJob> jobs(1);
-    RigExecGpuClothJob &job = jobs[0];
+    std::vector<RigExecGpuSolveJob> jobs(1);
+    RigExecGpuSolveJob &job = jobs[0];
     job.key = uint64_t(n);
     job.compiledRigSerial = 1;
     job.mesh = &mesh;
@@ -204,10 +196,10 @@ CompareSweep(RigExecGpuDeformExecutor *executor, int n, float radius, int rings,
     job.tickCount = window.size();
     job.out = gpu.data();
     // The first run compiles the kernel and uploads the mesh.
-    CHECK(executor->RunCloth(&jobs));
+    CHECK(RigExecGpuRunSolve(&jobs));
     CHECK(job.ok);
     const auto t2 = std::chrono::steady_clock::now();
-    CHECK(executor->RunCloth(&jobs));
+    CHECK(RigExecGpuRunSolve(&jobs));
     CHECK(job.ok);
     const auto t3 = std::chrono::steady_clock::now();
     float worst = 0.0f, inside = 0.0f;
@@ -247,10 +239,9 @@ CompareSweep(RigExecGpuDeformExecutor *executor, int n, float radius, int rings,
 // A small curtain with no collider, over a few ticks and substeps: the
 // device and the CPU must agree closely before collisions enter.
 void
-CompareFree(RigExecGpuDeformExecutor *executor, int ticks, int substeps,
-            int n = 6)
+CompareFree(bool device, int ticks, int substeps, int n = 6)
 {
-    if (!executor)
+    if (!device)
         return;
     const Mesh curtain = Curtain(n, 20.0f, 40.0f);
     std::vector<float> pins(curtain.Size(), 0.0f);
@@ -276,7 +267,7 @@ CompareFree(RigExecGpuDeformExecutor *executor, int ticks, int substeps,
     RigExecClothWorkspace ws;
     CHECK(RigExecSolveCloth(mesh, colliders, settings, window.data(),
                             window.size(), 1.0 / 24.0, &ws, cpu.data(), &why));
-    std::vector<RigExecGpuClothJob> jobs(1);
+    std::vector<RigExecGpuSolveJob> jobs(1);
     jobs[0].key =
         1000 + uint64_t(ticks * 100 + substeps) + uint64_t(n) * 100000;
     jobs[0].compiledRigSerial = 1;
@@ -286,7 +277,7 @@ CompareFree(RigExecGpuDeformExecutor *executor, int ticks, int substeps,
     jobs[0].ticks = window.data();
     jobs[0].tickCount = window.size();
     jobs[0].out = gpu.data();
-    CHECK(executor->RunCloth(&jobs) && jobs[0].ok);
+    CHECK(RigExecGpuRunSolve(&jobs) && jobs[0].ok);
     float worst = 0.0f;
     for (size_t i = 0; i < cpu.size(); ++i)
         worst = std::max(worst, std::fabs(cpu[i] - gpu[i]));
@@ -298,30 +289,30 @@ CompareFree(RigExecGpuDeformExecutor *executor, int ticks, int substeps,
 // The live rig: its cloth solves on the device at the publication boundary
 // unless RIGEXEC_GPU_CLOTH=0, and the two agree to float rounding.
 void
-CompareRig(RigExecGpuDeformExecutor *executor)
+CompareRig(bool onDevice, void (*registerRunner)(), size_t (*solves)(),
+           const char *name)
 {
-    RigExecGpuRegisterClothRunner();
+    registerRunner();
     UsdStageRefPtr stage = MakeStage();
     SetEnv("RIGEXEC_GPU_CLOTH", "0");
     RigExecRigEvaluator cpu(stage, kRig);
     CHECK(cpu.Compile());
     SetEnv("RIGEXEC_GPU_CLOTH", nullptr);
-    // By default a cloth this small stays on the CPU: no device solve.
     {
         RigExecRigEvaluator small(stage, kRig);
         CHECK(small.Compile());
-        const size_t before = executor ? executor->ClothSolveCount() : 0;
+        const size_t before = onDevice ? solves() : 0;
         const Points a = PointsOf(cpu.Evaluate(UsdTimeCode(13)), kCurtain);
         const Points b = PointsOf(small.Evaluate(UsdTimeCode(13)), kCurtain);
         CHECK(SameBits(a, b));
-        if (executor)
-            CHECK(executor->ClothSolveCount() == before);
+        if (onDevice)
+            CHECK(solves() == before);
     }
     SetEnv("RIGEXEC_GPU_CLOTH_MIN_POINTS", "0");
     RigExecRigEvaluator device(stage, kRig);
     CHECK(device.Compile());
     SetEnv("RIGEXEC_GPU_CLOTH_MIN_POINTS", nullptr);
-    const size_t before = executor ? executor->ClothSolveCount() : 0;
+    const size_t before = onDevice ? solves() : 0;
     float worst = 0.0f;
     for (int t : {6, 13, 20, 27, 34}) {
         const Points a = PointsOf(cpu.Evaluate(UsdTimeCode(t)), kCurtain);
@@ -329,7 +320,6 @@ CompareRig(RigExecGpuDeformExecutor *executor)
         CHECK(!a.empty() && a.size() == b.size());
         worst = std::max(worst, Furthest(a, b));
     }
-    // A drag solves again at the boundary.
     RigExecValueOverride drag;
     drag.prim = kRoot;
     drag.attribute = TfToken("avars:tx");
@@ -339,12 +329,10 @@ CompareRig(RigExecGpuDeformExecutor *executor)
     worst = std::max(
         worst, Furthest(PointsOf(cpu.Evaluate(UsdTimeCode(14)), kCurtain),
                         PointsOf(device.Evaluate(UsdTimeCode(14)), kCurtain)));
-    std::printf("rig: device vs CPU %.3g\n", worst);
+    std::printf("rig (%s): device vs CPU %.3g\n", name, worst);
     CHECK(worst < 0.05f * kSpacing);
-    if (executor) {
-        // Every evaluation of the device rig went to the GPU.
-        CHECK(executor->ClothSolveCount() >= before + 6);
-    }
+    if (onDevice)
+        CHECK(solves() >= before + 6);
     auto profile = stage->DefinePrim(kCloth.AppendChild(TfToken("Damping")),
                                      TfToken("RigExecClothConstraintSet"));
     profile.CreateAttribute(TfToken("rigExec:kind"), SdfValueTypeNames->Token)
@@ -368,13 +356,13 @@ CompareRig(RigExecGpuDeformExecutor *executor)
     CHECK(reference.Compile());
     SetEnv("RIGEXEC_GPU_CLOTH", nullptr);
     SetEnv("RIGEXEC_GPU_CLOTH_MIN_POINTS", nullptr);
-    const size_t count = executor ? executor->ClothSolveCount() : 0;
+    const size_t count = onDevice ? solves() : 0;
     const auto actual = profiled.Evaluate(UsdTimeCode(13));
     const auto expected = reference.Evaluate(UsdTimeCode(13));
     CHECK(actual.valid && expected.valid);
     CHECK(SameBits(PointsOf(actual, kCurtain), PointsOf(expected, kCurtain)));
-    if (executor)
-        CHECK(executor->ClothSolveCount() == count);
+    if (onDevice)
+        CHECK(solves() == count);
 }
 
 } // namespace
@@ -383,20 +371,21 @@ int
 main()
 {
     PlugRegistry::GetInstance().RegisterPlugins(RIGEXEC_SCHEMA_RESOURCE_DIR);
-    RigExecGpuDeformExecutor *executor = RigExecGpuDeformExecutor::Get();
-    if (executor) {
-        std::printf("GPU device: %s\n", executor->Describe().c_str());
-    } else {
+    std::string description;
+    const bool device = RigExecGpuDeviceAvailable(&description);
+    if (device)
+        std::printf("GPU device: %s\n", description.c_str());
+    else
         std::printf("GPU device unavailable: the CPU fallback alone\n");
-    }
-    CompareFree(executor, 2, 1);
-    CompareFree(executor, 3, 4);
-    CompareFree(executor, 17, 10);
-    CompareFree(executor, 17, 10, 96);
-    CompareSweep(executor, 24, 12.0f, 12, true);
-    CompareSweep(executor, 48, 12.0f, 24, true);
-    CompareSweep(executor, 96, 14.0f, 48, true);
-    CompareRig(executor);
+    CompareFree(device, 2, 1);
+    CompareFree(device, 3, 4);
+    CompareFree(device, 17, 10);
+    CompareFree(device, 17, 10, 96);
+    CompareSweep(device, 24, 12.0f, 12, true);
+    CompareSweep(device, 48, 12.0f, 24, true);
+    CompareSweep(device, 96, 14.0f, 48, true);
+    CompareRig(device, &RigExecGpuRegisterSolveRunner, &RigExecGpuSolveCount,
+               "device");
     if (failures) {
         std::printf("%d FAILURE(S)\n", failures);
         return 1;

@@ -487,18 +487,18 @@ _OracleBlendShapeMover(const rigExec::RigExecMoverOracleContext &ctx)
             stage->GetPrimAtPath(target.GetPrimPath())
                 .GetAttribute(_oracleToken8)
                 .Get(&indices, time);
-            std::vector<GfVec3f> deltas(next.size()), transported;
+            std::vector<rigExec::RrVec3f> deltas(next.size()), transported;
             for (size_t i = 0; i < next.size(); ++i) {
-                deltas[i] = next[i] - points[i];
+                deltas[i] = rigExec::RigExecToRr(GfVec3f(next[i] - points[i]));
             }
             if (rigExec::RigExecTransportSurfaceOffsets(
-                    std::vector<GfVec3f>(basePoints.begin(), basePoints.end()),
-                    std::vector<GfVec3f>(points.begin(), points.end()),
+                    rigExec::RigExecRrPoints(basePoints),
+                    rigExec::RigExecRrPoints(points),
                     std::vector<int>(counts.begin(), counts.end()),
                     std::vector<int>(indices.begin(), indices.end()), deltas,
                     &transported)) {
                 for (size_t i = 0; i < next.size(); ++i) {
-                    next[i] = points[i] + transported[i];
+                    next[i] = points[i] + rigExec::RigExecToGf(transported[i]);
                 }
             } else {
                 failed = true;

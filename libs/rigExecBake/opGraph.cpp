@@ -1,6 +1,9 @@
 #include "rigExecBake/opGraph.h"
 
+#include "rigExec/api/opFields.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/compile/rigDescData.h"
+#include "rigExecBake/staticCapture.h"
 
 #include <algorithm>
 #include <memory>
@@ -28,6 +31,22 @@ Fail(std::string *error, const std::string &why)
     if (error)
         *error = "op nodes: " + why;
     return false;
+}
+
+bool
+EncodePayload(const RigExecRegistry &registry, const RigExecDescNode &node,
+              std::vector<uint8_t> *bytes)
+{
+    const RigExecOpDesc &desc = *registry.OpAt(node.op).desc;
+    if (desc.payloadFieldCount) {
+        RigExecEncodePayloadFields(desc, node.fields, *bytes);
+        return true;
+    }
+    if (node.hasPayload && desc.payload.encode) {
+        desc.payload.encode(node.payload.Data(), *bytes);
+        return true;
+    }
+    return !node.hasPayload && !desc.payload.size;
 }
 
 uint32_t
@@ -64,12 +83,14 @@ RigExecBakeOpGraph(const RigExecBakedProgramImpl &program,
     for (uint32_t i = 0; i < layout.constants.size(); ++i)
         if (layout.constants[i].node < layout.nodes.size())
             constantOf[layout.constants[i].node].push_back(i);
+    if (!op.desc || op.desc->Data().nodes.size() != layout.nodes.size())
+        return Fail(error, "the op program has no description of its nodes");
     for (size_t n = 0; n < layout.nodes.size(); ++n) {
         const RigExecNodeDesc &d = layout.nodes[n];
-        if (!op.savable[n])
+        auto node = std::make_unique<fb::RigExecWireOpNode>();
+        if (!EncodePayload(registry, op.desc->Data().nodes[n], &node->payload))
             return Fail(error, "node " + std::to_string(n) + " (" + d.op->name +
                                    ") cannot save its settings");
-        auto node = std::make_unique<fb::RigExecWireOpNode>();
         auto at = std::find(ops.begin(), ops.end(), d.op);
         if (at == ops.end()) {
             ops.push_back(d.op);
@@ -78,7 +99,6 @@ RigExecBakeOpGraph(const RigExecBakedProgramImpl &program,
             at = ops.end() - 1;
         }
         node->op = uint32_t(at - ops.begin());
-        node->payload = op.payloads[n];
         for (uint32_t p = 0; p < d.values.size(); ++p) {
             if (!(d.op->ports[p].flags & kRigExecPortInput))
                 continue;
@@ -135,6 +155,17 @@ RigExecBakeOpGraph(const RigExecBakedProgramImpl &program,
         }
         graph->nodes.push_back(std::move(node));
     }
+    const auto typeIndex = [&](uint32_t type) {
+        auto at = std::find(types.begin(), types.end(), type);
+        if (at == types.end()) {
+            types.push_back(type);
+            const RigExecTypeDesc &desc = *registry.TypeAt(type).desc;
+            file->manifest->coreTypes.push_back(
+                Entry(desc.nameSpace, desc.name, desc.major));
+            at = types.end() - 1;
+        }
+        return uint32_t(at - types.begin());
+    };
     for (const auto &[name, output] : op.outputs) {
         RigExecValueRef ref;
         if (!RigExecResolveOutput(*layout.program, output, &ref))
@@ -147,16 +178,7 @@ RigExecBakeOpGraph(const RigExecBakedProgramImpl &program,
             if ((d.op->ports[o].flags & kRigExecPortOutput) &&
                 d.values[o] == ref.value)
                 out->port = o;
-        const uint32_t type = ref.type->Index();
-        auto at = std::find(types.begin(), types.end(), type);
-        if (at == types.end()) {
-            types.push_back(type);
-            const RigExecTypeDesc &desc = *registry.TypeAt(type).desc;
-            file->manifest->coreTypes.push_back(
-                Entry(desc.nameSpace, desc.name, desc.major));
-            at = types.end() - 1;
-        }
-        out->type = uint32_t(at - types.begin());
+        out->type = typeIndex(ref.type->Index());
         graph->outputs.push_back(std::move(out));
     }
     for (const eval::OpLookup &lookup : layout.lookups) {
@@ -166,6 +188,51 @@ RigExecBakeOpGraph(const RigExecBakedProgramImpl &program,
         out->part = lookup.part;
         out->read = lookup.read;
         graph->lookups.push_back(std::move(out));
+    }
+    const std::vector<std::pair<SdfPath, SdfPath>> transforms =
+        RigExecBakeTransformPrims(program);
+    for (uint32_t w = 0; w < layout.writtenInputs.size(); ++w) {
+        const eval::OpWrittenInput &written = layout.writtenInputs[w];
+        auto out = std::make_unique<fb::RigExecWireOpWrittenInput>();
+        out->kind = written.kind;
+        out->object = written.object;
+        out->read = written.read;
+        std::pair<SdfPath, SdfPath> entry;
+        if (written.kind == uint8_t(eval::OpWrittenKind::DeltaBase))
+            entry.first = program.deltaBasePaths[written.object];
+        else if (written.kind == uint8_t(eval::OpWrittenKind::NativeSource))
+            entry.first = program.nativeSources[written.object].path;
+        else if (written.kind == uint8_t(eval::OpWrittenKind::XformSeed))
+            entry.first =
+                program.paths[size_t(program.xformSlots[written.object])];
+        else {
+            const int k = written.object < program.interveningOf.size()
+                              ? program.interveningOf[written.object]
+                              : -1;
+            if (k < 0)
+                return Fail(error, "written input " + std::to_string(w) +
+                                       " names no intervening slot");
+            entry = {program.paths[written.object].GetParentPath(),
+                     program.interveningAnchors[size_t(k)]};
+        }
+        const auto found =
+            std::find(transforms.begin(), transforms.end(), entry);
+        if (found == transforms.end())
+            return Fail(error, "written input " + std::to_string(w) +
+                                   " has no transform input");
+        out->transform = int32_t(found - transforms.begin());
+        if (eval::OpWrittenKindFree(written.kind)) {
+            RigExecValueRef ref;
+            if (w >= layout.writtenIds.size() ||
+                !RigExecResolveInput(*layout.program,
+                                     RigExecInputId{layout.writtenIds[w]},
+                                     &ref) ||
+                !ref.type)
+                return Fail(error, "written input " + std::to_string(w) +
+                                       " does not resolve");
+            out->type = typeIndex(ref.type->Index());
+        }
+        graph->writtenInputs.push_back(std::move(out));
     }
     for (const eval::OpHostOutput &output : layout.hostOutputs) {
         auto out = std::make_unique<fb::RigExecWireOpHostOutput>();

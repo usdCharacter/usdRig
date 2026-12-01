@@ -9,10 +9,8 @@
 # as text and follows INTERFACE links, and this is not a dependency edge for
 # test selection.
 if (WIN32 AND RIGEXEC_WITH_USD)
-    target_link_libraries(rigExec INTERFACE rigExecGraph rigExecMathGf
+    target_link_libraries(rigExec INTERFACE rigExecGraph rigExecMathKernels
         rigExecEvalCore)
-    # The GPU worker's hidden OpenGL context.
-    target_link_libraries(rigExecGpu PRIVATE opengl32 user32 gdi32)
 endif()
 if (WIN32)
     # WaitOnAddress and WakeByAddressAll for the op core's task system.

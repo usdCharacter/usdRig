@@ -203,7 +203,7 @@ InterpolatorPayload(const RigExecBakedProgramImpl::PoseInterpolator &interp,
     payload->poseCount = interp.poseSlots.size();
     payload->enableTranslation = interp.enableTranslation;
     payload->allowNegativeWeights = interp.allowNegativeWeights;
-    const auto vector = [](const GfVec3d &v) {
+    const auto vector = [](const RrVec3d &v) {
         return rigExecStd::Vec3d(v[0], v[1], v[2]);
     };
     if (interp.mapsSolve && interp.maps) {
@@ -257,9 +257,9 @@ InterpolatorPayload(const RigExecBakedProgramImpl::PoseInterpolator &interp,
         payload->methodCoefficients = table.coefficients;
     } else {
         const RigExecRbfSolver &solver = interp.solver;
-        for (const GfVec3d &p : solver.GetPoses())
+        for (const RrVec3d &p : solver.GetPoses())
             payload->rbfPoses.push_back(vector(p));
-        for (const GfVec3d &t : solver.GetTranslations())
+        for (const RrVec3d &t : solver.GetTranslations())
             payload->rbfTranslations.push_back(vector(t));
         for (const RigExecRbfPoseType type : solver.GetPoseTypes())
             payload->rbfPoseTypes.push_back(uint32_t(type));

@@ -46,7 +46,7 @@ jobs:
       - name: Checkout usdRig
         uses: actions/checkout@v4
 
-      - name: Check FlatBuffers include paths and rigExecMathGf links
+      - name: Check FlatBuffers include paths and rigExecMathKernels links
         run: |
           python3 tools/check_test_links.py --self-test
           python3 tools/check_test_links.py
@@ -187,26 +187,32 @@ jobs:
       - name: Install a compiler
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends g++ ninja-build
+          sudo apt-get install -y --no-install-recommends g++ ninja-build \
+            libvulkan-dev mesa-vulkan-drivers glslc
 
       # No OpenUSD prefix and no OpenGL: configure must succeed without them.
       - name: Configure with RIGEXEC_WITH_USD=OFF
         run: |
           cmake -S . -B build-engine -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DRIGEXEC_WITH_USD=OFF -DUSD_INSTALL_DIR="${RUNNER_TEMP}/no-usd"
+            -DRIGEXEC_WITH_USD=OFF -DRIGEXEC_WITH_VULKAN=ON \
+            -DUSD_INSTALL_DIR="${RUNNER_TEMP}/no-usd"
 
       - name: Build
         run: cmake --build build-engine
 
       - name: Every registered C++ test is usd-free
         run: |
-          ctest --test-dir build-engine -N -L usd-free | tail -1 > usd-free.txt
-          ctest --test-dir build-engine -N -L 'rigExec' | tail -1 > labelled.txt
-          cat usd-free.txt labelled.txt
-          cmp usd-free.txt labelled.txt
+          ctest --test-dir build-engine -N -L rigExec -LE usd-free |
+            tail -1 | tee not-usd-free.txt
+          grep -qx 'Total Tests: 0' not-usd-free.txt
 
       - name: Run the usd-free tests
         run: ctest --test-dir build-engine -L usd-free --output-on-failure -j 4
+
+      - name: The Vulkan device runs on lavapipe
+        run: |
+          ./build-engine/testRigExecGpuVulkan | tee vulkan.txt
+          grep -q '^Vulkan device: ' vulkan.txt
 
       - name: Install and consume the engine-only package
         run: |
@@ -562,8 +568,8 @@ jobs:
           tar -C usd-install -xf usd-install.tar
           tar -C build -xf usdrig-build.tar
 
-      # Imaging and GPU test binaries link OpenGL at load time through
-      # garch, so this fresh runner needs the same GL/X11 closure the
+      # Imaging test binaries link OpenGL at load time through Storm
+      # (garch), so this fresh runner needs the same GL/X11 closure the
       # build jobs installed.
       - name: Install test runtime dependencies
         run: |
@@ -604,6 +610,23 @@ jobs:
         with:
           name: exec-rows-linux-shard${{ matrix.shard }}
           path: build/execRows/
+          retention-days: 5
+
+      - name: Record fixture goldens
+        if: ${{ matrix.shard == 1 && !cancelled() }}
+        run: |
+          export USD="${GITHUB_WORKSPACE}/usd-install"
+          source bin/_env.sh
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
+          python3 tools/regenerate_goldens.py --build-dir build \
+            --only fixtures --fixtures-out build/fixtureGoldens --no-report
+
+      - name: Upload fixture goldens
+        if: ${{ matrix.shard == 1 && !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fixture-goldens-linux
+          path: build/fixtureGoldens/
           retention-days: 5
 
       - name: Upload CTest logs
@@ -977,8 +1000,8 @@ jobs:
           do
             test -e "$f" || { echo "missing: $f"; exit 1; }
           done
-          test -e "$P/lib/librigExecMathGf.a" || test -e "$P/lib/librigExecMathGf.so" \
-            || { echo "missing: $P/lib/librigExecMathGf.{a,so}"; exit 1; }
+          test -e "$P/lib/librigExecMathKernels.a" || test -e "$P/lib/librigExecMathKernels.so" \
+            || { echo "missing: $P/lib/librigExecMathKernels.{a,so}"; exit 1; }
 
       - name: Install into a DESTDIR staging tree
         run: |
@@ -1491,27 +1514,50 @@ jobs:
           cmake --build installed-scene-build --parallel 2
           ctest --test-dir installed-scene-build --output-on-failure
 
-      - name: Record exec-row goldens
+      - name: Mark exec-row recording start
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: mkdir -p build && touch build/execRows.stamp
+
+      - name: Record exec-row goldens on Windows
+        if: ${{ runner.os == 'Windows' && !cancelled() }}
+        shell: cmd
+        run: |
+          set "USD=%GITHUB_WORKSPACE%\usd-install"
+          call bin\_env.bat
+          set "PXR_PLUGINPATH_NAME=%GITHUB_WORKSPACE%\build\usd\rigExecSchema\resources;%GITHUB_WORKSPACE%\build\usd\rigExecImaging\resources;%GITHUB_WORKSPACE%\build\usd\rigExecOpPlugins"
+          set RIGEXEC_RECORD_EXEC_ROWS=1
+          ctest --test-dir build -R "^testRigExecExecGoldens_" --parallel ${{ matrix.jobs }} --output-on-failure
+
+      - name: Record exec-row goldens on macOS
         if: ${{ runner.os == 'macOS' && !cancelled() }}
         shell: bash
         run: |
           export USD="$GITHUB_WORKSPACE/usd-install"
           source bin/_env.sh
           export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
-          touch build/execRows.stamp
           RIGEXEC_RECORD_EXEC_ROWS=1 ctest --test-dir build \
             -R '^testRigExecExecGoldens_' \
             --parallel ${{ matrix.jobs }} --output-on-failure
+
+      - name: Collect exec-row goldens
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
           mkdir -p build/execRows
           find tests/fixtures/execRows -name '*.golden' \
             -newer build/execRows.stamp -exec cp {} build/execRows/ \;
+          find build/execRows -name '*.golden' | wc -l
+          cat /dev/null build/execRows/*.golden 2>/dev/null |
+            grep -o 'reference=[^ ]*' | sort -u || true
 
       - name: Upload exec cross-check rows
-        if: ${{ runner.os == 'macOS' && !cancelled() }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: exec-rows-macos
+          name: exec-rows-${{ runner.os == 'Windows' && 'windows' || 'macos' }}
           path: build/execRows/
+          retention-days: 5
 
       - name: Upload build and test logs
         if: always()

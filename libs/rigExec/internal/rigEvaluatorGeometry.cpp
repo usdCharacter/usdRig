@@ -8,7 +8,7 @@
 #include "rigExec/internal/rigEvaluatorConstraints.h"
 #include "rigExec/api/moverRegistry.h"
 #include "rigExecMath/envelope.h"
-#include "rigExecMath/weightFields.h"
+#include "rigExec/api/gfWeightFields.h"
 #include "rigExecScene/weightProgram.h"
 
 #include "pxr/base/tf/staticTokens.h"
@@ -209,7 +209,7 @@ RigExecRigEvaluator::GetCompiledRigRestFrameCount() const
     const auto staticIntervening = [&](int slot) {
         const auto anchor = interveningAnchors.find(slot);
         if (anchor == interveningAnchors.end())
-            return !B.ladders[size_t(slot)].interveningSpace.varying;
+            return true;
         for (auto path = B.paths[size_t(slot)].GetParentPath();
              !path.IsEmpty() && path != anchor->second;
              path = path.GetParentPath())

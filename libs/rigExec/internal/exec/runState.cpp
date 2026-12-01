@@ -163,6 +163,13 @@ RigExecRunState::PointInput(RigExecInputId input, const void *value)
     return true;
 }
 
+void
+RigExecRunState::AcquireInputs()
+{
+    if (_data->channel.Acquire())
+        _data->run.BindFront();
+}
+
 bool
 RigExecRunState::RunNode(RigExecNodeId node, std::string *error)
 {
@@ -276,7 +283,7 @@ RigExecRunState::GetGroupValue(const RigExecValueRef &ref, uint32_t group,
     const size_t elements = size_t(cut[group + 1] - cut[group]);
     if (p.groupedSlots[ref.value]) {
         const std::vector<RigExecAlignedBuffer> &store =
-            run.groupStore[ref.value];
+            run.groupStore[run.groupOf[ref.value]];
         if (group >= store.size())
             return nullptr;
         *count = elements;

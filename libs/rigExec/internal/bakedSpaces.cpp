@@ -12,7 +12,7 @@
 #include "rigExecMath/spaceMatchKernel.h"
 #include "rigExecScene/poseProgram.h"
 #include "rigExecScene/providerProgram.h"
-#include "rigExecMath/affineFrameKernels.h"
+#include "rigExecMath/affineFrameKernel.h"
 #include "rigExecStdTypes/stdTypes.h"
 #include "pxr/base/tf/diagnostic.h"
 #include "pxr/base/tf/getenv.h"
@@ -1399,6 +1399,11 @@ RigExecBakedBuildSpaceSteps(RigExecBakedProgramImpl *program)
         step->maxDiagnostics = 1;
     };
     B.providerLeafChains.assign(B.providerProgram.sampled.size(), -1);
+    B.steps.reserve(B.steps.size() + B.providerProgram.sampled.size() +
+                    B.providerProgram.routedInputs.size() +
+                    B.providerProgram.externalInputs.size() +
+                    B.providerProgram.ops.size() +
+                    B.providerFrameInputs.size());
     for (size_t k = 0; k < B.providerProgram.sampled.size(); ++k) {
         const auto &input = B.providerProgram.sampled[k];
         RigExecBakedStep step;
@@ -1439,12 +1444,9 @@ RigExecBakedBuildSpaceSteps(RigExecBakedProgramImpl *program)
                       SchemaComputationText::computeBasePointFrame))
             step.reads.push_back(RigExecBakedOne(
                 RigExecBakedSlotDomain::PoseBase, uint32_t(slot)));
-        else if (slot >= 0) {
-            const auto &leaf = B.ladders[size_t(slot)].interveningSpace;
-            if (leaf.leaf >= 0)
-                step.bindingLeaves.push_back(
-                    B.leaves.Of<GfMatrix4d>().id[size_t(leaf.leaf)]);
-            step.varyingLeaves = leaf.varying;
+        else if (slot >= 0 && size_t(slot) < B.interveningOf.size() &&
+                 B.interveningOf[size_t(slot)] >= 0) {
+            step.interveningReads.push_back(uint32_t(slot));
         }
         step.writes.push_back(RigExecBakedOne(
             RigExecBakedSlotDomain::SpaceValue, int(input.value)));

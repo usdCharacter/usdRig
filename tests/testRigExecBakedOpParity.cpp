@@ -788,8 +788,15 @@ ProbeConstraintDelta(const B &b, const B::Constraint &c,
         solved = ToOp(result.frame);
     }
     OneOp op(ConstraintDelta(), nullptr);
-    const rigExecStd::Mat4d base = ToOp(b.deltaBaseMatrix[d]);
-    const uint8_t baseOk = b.deltaBaseOk[d] ? 1 : 0;
+    GfMatrix4d baseMatrix;
+    bool written = false;
+    if (!RigExecBakedDeltaBase(b, d, &baseMatrix, &written)) {
+        OpFailed("Constraint", kind, c.pathText, false,
+                 "the delta base is no op input");
+        return;
+    }
+    const rigExecStd::Mat4d base = ToOp(baseMatrix);
+    const uint8_t baseOk = written ? 1 : 0;
     op.In(ConstraintDeltaSolved(), &solved);
     op.In(ConstraintDeltaBase(), &base);
     op.In(ConstraintDeltaBaseOk(), &baseOk);
@@ -1061,7 +1068,7 @@ ProbeSingleChainIk(const B &b, int walk, RigExecPoseOpRunner &runner)
     RigExecConstraintRecord record;
     record.kind = RigExecConstraintKind::SingleChainIk;
     record.singleChain.mode = c.ikMode;
-    record.singleChain.pole = pole;
+    record.singleChain.pole = RigExecToRr(pole);
     record.singleChain.twistDegrees = twist;
     record.singleChain.weight = weight;
     record.singleChain.preserveJointOrientation = c.preserveJointOrientation;
@@ -2464,13 +2471,13 @@ ProbePoseInterpolator(const B &b, size_t index, const RigExecBakedStep &step)
         payload.methodCoefficients = table.coefficients;
     } else {
         const RigExecRbfSolver &solver = interp.solver;
-        for (const GfVec3d &p : solver.GetPoses())
-            payload.rbfPoses.push_back(OpVector(p));
-        for (const GfVec3d &t : solver.GetTranslations())
-            payload.rbfTranslations.push_back(OpVector(t));
+        for (const RrVec3d &p : solver.GetPoses())
+            payload.rbfPoses.push_back(p);
+        for (const RrVec3d &t : solver.GetTranslations())
+            payload.rbfTranslations.push_back(t);
         for (const RigExecRbfPoseType type : solver.GetPoseTypes())
             payload.rbfPoseTypes.push_back(uint32_t(type));
-        payload.rbfTwistAxis = OpVector(solver.GetTwistAxis());
+        payload.rbfTwistAxis = solver.GetTwistAxis();
         payload.rbfKernel = uint32_t(solver.GetKernel());
         payload.rbfRadius = solver.GetRadius();
         payload.rbfTranslationRadius = solver.GetTranslationRadius();
