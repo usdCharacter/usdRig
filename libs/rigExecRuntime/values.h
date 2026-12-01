@@ -212,8 +212,8 @@ struct RrPropertyValue {
     };
     Tag tag = Tag::Float;
     float f32 = 0;
-    RigExecReal f64 = 0;
-    RrMat4r matrix;
+    double f64 = 0;
+    RrMat4d matrix;
     RrVec3f vec = RrVec3f(0.0f);
 
     bool operator==(const RrPropertyValue &o) const

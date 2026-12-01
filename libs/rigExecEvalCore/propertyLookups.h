@@ -4,8 +4,6 @@
 #ifndef RIGEXEC_EVAL_CORE_PROPERTY_LOOKUPS_H
 #define RIGEXEC_EVAL_CORE_PROPERTY_LOOKUPS_H
 
-#include "rigExecMath/real.h"
-
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -41,7 +39,7 @@ PropertyFinite(float value)
     return std::isfinite(value);
 }
 inline bool
-PropertyFinite(RigExecReal value)
+PropertyFinite(double value)
 {
     return std::isfinite(float(value));
 }

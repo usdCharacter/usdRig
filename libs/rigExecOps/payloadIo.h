@@ -60,12 +60,12 @@ Get(Reader &r, float &v)
     v = r.F32();
 }
 inline void
-Put(Writer &w, rigExec::RigExecReal v)
+Put(Writer &w, double v)
 {
     w.F64(v);
 }
 inline void
-Get(Reader &r, rigExec::RigExecReal &v)
+Get(Reader &r, double &v)
 {
     v = r.F64();
 }

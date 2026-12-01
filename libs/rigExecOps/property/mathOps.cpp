@@ -1,4 +1,3 @@
-#include "rigExecMath/real.h"
 #include "rigExecOps/property/mathOps.h"
 
 #include "rigExec/api/opFields.h"
@@ -63,7 +62,7 @@ using rigExec::RigExecOpIo;
 using rigExec::RigExecPayloadColumnOf;
 using rigExec::RigExecPayloadField;
 using rigExec::RigExecPortHandle;
-using rigExecStd::Mat4r;
+using rigExecStd::Mat4d;
 using rigExecStd::Vec2f;
 using rigExecStd::Vec3f;
 using namespace opIo;
@@ -141,7 +140,7 @@ Finite(const Vec3f &v)
 }
 
 bool
-Finite(const Mat4r &m)
+Finite(const Mat4d &m)
 {
     for (size_t r = 0; r < 4; ++r)
         for (size_t c = 0; c < 4; ++c)
@@ -268,7 +267,7 @@ RunFloat(const RigExecOpBatch &batch, size_t *failed, std::string *error)
 bool
 RunDouble(const RigExecOpBatch &batch, size_t *failed, std::string *error)
 {
-    return RunScalar<rigExec::RigExecReal>(batch, DoublePorts(), failed, error);
+    return RunScalar<double>(batch, DoublePorts(), failed, error);
 }
 
 bool
@@ -314,22 +313,22 @@ bool
 RunMatrix(const RigExecOpBatch &batch, size_t *failed, std::string *error)
 {
     const uint32_t *ops = RigExecPayloadColumnOf<uint32_t>(batch, kOp);
-    const Mat4r identity(1.0);
+    const Mat4d identity(1.0);
     for (size_t k = 0; k < batch.count; ++k) {
         if (!RigExecBatchActive(batch, k))
             continue;
         const RigExecOpIo io = RigExecBatchInstance(batch, k);
-        const Mat4r &in = *In<Mat4r>(io, MatrixIn());
+        const Mat4d &in = *In<Mat4d>(io, MatrixIn());
         if (!InOr<uint8_t>(io, MatrixEnabled(), 1)) {
-            Out<Mat4r>(io, MatrixOut()) = in;
+            Out<Mat4d>(io, MatrixOut()) = in;
             continue;
         }
         const float weight = *In<float>(io, MatrixWeight());
-        const Mat4r *value = In<Mat4r>(io, MatrixValue());
+        const Mat4d *value = In<Mat4d>(io, MatrixValue());
         bool ok = WeightUsable(weight, "MatrixMath", error);
         if (ok && value && !Finite(*value))
             ok = Fail(error, "MatrixMath", "value is not finite");
-        Mat4r result;
+        Mat4d result;
         if (ok && !rigExec::RigExecApplyMatrixMathKernel(
                       in, RigExecPropertyOp(ops[k]), value ? *value : identity,
                       weight, &result))
@@ -341,7 +340,7 @@ RunMatrix(const RigExecOpBatch &batch, size_t *failed, std::string *error)
             *failed = k;
             return false;
         }
-        Out<Mat4r>(io, MatrixOut()) = result;
+        Out<Mat4d>(io, MatrixOut()) = result;
     }
     return true;
 }
@@ -462,7 +461,7 @@ const float kZero = 0.0f;
 const float kOne = 1.0f;
 const Vec3f kZero3(0.0f, 0.0f, 0.0f);
 const Vec3f kOne3(1.0f, 1.0f, 1.0f);
-const Mat4r kIdentity(1.0);
+const Mat4d kIdentity(1.0);
 const Keys kNoKeys;
 
 rigExec::RigExecPropertyInfo
@@ -496,9 +495,9 @@ const rigExec::RigExecPropertyInfo kVec3fOperation =
 const rigExec::RigExecPropertyInfo kMatrixOperation = TokenProperty(
     names::rigExecOperation, &kMultiplyOp, kMatrixOperations, nullptr);
 
-const rigExec::RigExecPropertyInfo kComponentProperty = TokenProperty(
-    names::rigExecPathComponent, &kComponentX, kPathComponents,
-    R"(What the path operation returns. x, y and z are the sampled
+const rigExec::RigExecPropertyInfo kComponentProperty =
+    TokenProperty(names::rigExecPathComponent, &kComponentX, kPathComponents,
+                  R"(What the path operation returns. x, y and z are the sampled
 point plus rigExec:pathOffset carried by the heading. heading is the
 planar tangent's yaw about +Y in degrees (the rotation taking local
 +Z to the tangent) plus rigExec:pathHeadingOffset, wrapped to
@@ -512,12 +511,12 @@ XZ plane -- ground distance, with the points' y carried as a height,
 so a walk's stride does not change over terrain.)");
 
 const rigExec::RigExecPropertyInfo kOffsetProperty = [] {
-    rigExec::RigExecPropertyInfo info = Property(
-        names::rigExecPathOffset, &kZero,
-        R"(A local (x, z) offset from the sampled point, rotated by the
+    rigExec::RigExecPropertyInfo info =
+        Property(names::rigExecPathOffset, &kZero,
+                 R"(A local (x, z) offset from the sampled point, rotated by the
 heading, for x and z: where a frame that travels along the path
 carries a point (a foot's landing spot, say).)",
-        true);
+                 true);
     info.authoredType = "float2";
     return info;
 }();
@@ -734,13 +733,13 @@ const rigExec::RigExecPortDesc kFloatPorts[] = {
 };
 
 const rigExec::RigExecPortDesc kDoublePorts[] = {
-    {&DoubleIn(), &rigExecStd::RealType(), kRigExecPortInput, "in"},
+    {&DoubleIn(), &rigExecStd::DoubleType(), kRigExecPortInput, "in"},
     Authored(DoubleValue(), rigExecStd::FloatType(), "value", kFloatValue),
     Authored(DoubleMin(), rigExecStd::FloatType(), "min", kFloatMin),
     Authored(DoubleMax(), rigExecStd::FloatType(), "max", kFloatMax),
     {&DoubleWeight(), &rigExecStd::FloatType(), kRigExecPortInput, "weight"},
     Authored(DoublePathPoints(), rigExecStd::Vec3fArray(), "pathPoints", kPath),
-    {&DoubleOut(), &rigExecStd::RealType(), kRigExecPortOutput, "out"},
+    {&DoubleOut(), &rigExecStd::DoubleType(), kRigExecPortOutput, "out"},
     {&DoubleEnabled(), &rigExecStd::BoolType(), kOptional, "enabled"},
     Authored(DoubleKeys(), rigExecStd::Vec2fArray(), "keys", kKeys),
     Authored(DoubleTangents(), rigExecStd::Vec2fArray(), "tangents", kTangents),
@@ -757,10 +756,10 @@ const rigExec::RigExecPortDesc kVec3fPorts[] = {
 };
 
 const rigExec::RigExecPortDesc kMatrixPorts[] = {
-    {&MatrixIn(), &rigExecStd::Mat4rType(), kRigExecPortInput, "in"},
-    Authored(MatrixValue(), rigExecStd::Mat4rType(), "value", kMatrixValue),
+    {&MatrixIn(), &rigExecStd::Mat4dType(), kRigExecPortInput, "in"},
+    Authored(MatrixValue(), rigExecStd::Mat4dType(), "value", kMatrixValue),
     {&MatrixWeight(), &rigExecStd::FloatType(), kRigExecPortInput, "weight"},
-    {&MatrixOut(), &rigExecStd::Mat4rType(), kRigExecPortOutput, "out"},
+    {&MatrixOut(), &rigExecStd::Mat4dType(), kRigExecPortOutput, "out"},
     {&MatrixEnabled(), &rigExecStd::BoolType(), kOptional, "enabled"},
 };
 
