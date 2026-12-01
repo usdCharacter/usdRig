@@ -98,6 +98,8 @@ void RigExecBakedAssignStepCosts(RigExecBakedProgramImpl *program,
 /// depend on the baking machine; 8 reproduces the
 /// clustering of every bake made with 8 or fewer workers.
 constexpr size_t kRigExecBakedReferenceConcurrency = 8;
+constexpr double kRigExecBakedInlineRunUs = 50;
+double RigExecBakedScheduleInlineUs();
 
 /// The translation grain, in microseconds, for a program whose model serial
 /// cost is \p totalCost, scheduled for \p concurrency workers (0 counts as
