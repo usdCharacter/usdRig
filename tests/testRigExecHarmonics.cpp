@@ -10,6 +10,7 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/evaluatorTesting.h"
 #include "rigExecMath/harmonicsKernel.h"
+#include "rigExecTestTol.h"
 
 #include "pxr/base/plug/registry.h"
 #include "pxr/usd/sdf/layer.h"
@@ -212,7 +213,7 @@ TestMatchesKernel()
         }
         const GfVec3d got = TipAt(pose);
         const GfVec3d want = Expected(double(t), AuthoredTx);
-        if ((got - want).GetLength() > 1e-9) {
+        if ((got - want).GetLength() > RigExecTestTol::Solve) {
             std::printf("t=%d got (%g %g %g) want (%g %g %g)\n", t, got[0],
                         got[1], got[2], want[0], want[1], want[2]);
             CHECK(false);
@@ -271,7 +272,8 @@ TestDragReadsAuthoredHistory()
     const auto draggedTx = [](double t) {
         return t == 25.0 ? 20.0 : AuthoredTx(t);
     };
-    CHECK((dragged - Expected(25.0, draggedTx)).GetLength() < 1e-9);
+    CHECK((dragged - Expected(25.0, draggedTx)).GetLength() <
+          RigExecTestTol::Solve);
     CHECK(std::fabs(dragged[0] - 20.0) > 1e-3);
     // Releasing restores the authored frame exactly.
     evaluator.ClearInteractiveOverrides();
@@ -290,7 +292,7 @@ TestSpaceAndEnvelope()
         for (int t : {5, 12, 31}) {
             const GfVec3d got = TipAt(evaluator.Evaluate(UsdTimeCode(t)));
             CHECK((got - GfVec3d(AuthoredTx(double(t)), 5, 0)).GetLength() <
-                  1e-9);
+                  RigExecTestTol::Solve);
         }
     }
     // Half the envelope, and the ring's own inputs.
@@ -309,7 +311,7 @@ TestSpaceAndEnvelope()
         for (int t : {8, 14, 33}) {
             const GfVec3d got = TipAt(evaluator.Evaluate(UsdTimeCode(t)));
             CHECK((got - Expected(double(t), AuthoredTx, 0.5, params))
-                      .GetLength() < 1e-9);
+                      .GetLength() < RigExecTestTol::Solve);
         }
     }
 }
@@ -337,7 +339,7 @@ TestEditClearsHistory()
             return -8.0 + (-4.0 + 8.0) * (t - 30.0) / 10.0;
         return -4.0;
     };
-    CHECK((got - Expected(35.0, edited)).GetLength() < 1e-9);
+    CHECK((got - Expected(35.0, edited)).GetLength() < RigExecTestTol::Solve);
 }
 
 // A background job (frozen snapshot, sampled inputs with their history)

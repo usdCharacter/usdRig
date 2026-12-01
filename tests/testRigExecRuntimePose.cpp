@@ -18,6 +18,7 @@
 #include "rigExecEvalCore/pose.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecExampleFixtures.h"
+#include "rigExecTestTol.h"
 
 #include "pxr/base/gf/rotation.h"
 #include "pxr/base/plug/registry.h"
@@ -4449,12 +4450,12 @@ TestConnectedBridgeRefreshExport()
             return;
         const auto &b = player.Reader().GetBaseFrames()[version],
                    &f = player.Reader().GetFinFrames()[version];
-        CHECK(std::abs(b.points[0][0] - base) < 1e-9 &&
-              std::abs(b.points[0][1]) < 1e-9 &&
-              std::abs(b.points[0][2]) < 1e-9);
-        CHECK(std::abs(f.points[0][0] - final) < 1e-9 &&
-              std::abs(f.points[0][1]) < 1e-9 &&
-              std::abs(f.points[0][2]) < 1e-9);
+        CHECK(std::abs(b.points[0][0] - base) < RigExecTestTol::Solve &&
+              std::abs(b.points[0][1]) < RigExecTestTol::Solve &&
+              std::abs(b.points[0][2]) < RigExecTestTol::Solve);
+        CHECK(std::abs(f.points[0][0] - final) < RigExecTestTol::Solve &&
+              std::abs(f.points[0][1]) < RigExecTestTol::Solve &&
+              std::abs(f.points[0][2]) < RigExecTestTol::Solve);
     };
     literal(fixture.source, 4, 5);
     literal(fixture.rider, 5, 6);
