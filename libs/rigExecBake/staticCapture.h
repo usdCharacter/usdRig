@@ -31,7 +31,7 @@ class RigExecBakePathTable;
 /// its tag names (zeros when that member is absent).
 std::string RigExecBakeValueKey(const fb::RigExecWireValue &value);
 
-std::vector<PXR_NS::SdfPath>
+std::vector<std::pair<PXR_NS::SdfPath, PXR_NS::SdfPath>>
 RigExecBakeTransformPrims(const RigExecBakedProgramImpl &program);
 
 /// The file's value pool and its five typed array pools, each entry stored

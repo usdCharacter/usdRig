@@ -132,8 +132,7 @@ RigExecTestForEachSlotId(rigExec::fb::RigExecWireFile *file, const Visit &visit)
         reads({&ladder.restSpace, &ladder.defaultSpace, &ladder.posedSpace,
                &ladder.rotationOrder, &ladder.parentSpace,
                &ladder.parentDefaultSpace, &ladder.avarDefaultSpace,
-               &ladder.posedDefaultSpace, &ladder.rotationSign,
-               &ladder.interveningSpace});
+               &ladder.posedDefaultSpace, &ladder.rotationSign});
         for (fb::RigExecWireInput &input : ladder.restAvars) {
             read(&input);
         }
@@ -234,7 +233,6 @@ RigExecTestForEachSlotId(rigExec::fb::RigExecWireFile *file, const Visit &visit)
                            &file->providerProgram->externalInputs}) {
             for (auto &leaf : *rows) {
                 field(&leaf.inputSlot);
-                read(leaf.interveningRead.get());
             }
         }
     }

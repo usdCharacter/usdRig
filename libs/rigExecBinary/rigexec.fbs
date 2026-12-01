@@ -486,8 +486,6 @@ table Ladder {
   parent_default_space_connected: bool;
   avar_default_space_connected: bool;
   posed_default_space_connected: bool;
-  intervening_space: Input (required);
-  intervening_reset: bool;
   space_values: [int];
 }
 table PoseInterpolator {
@@ -1543,7 +1541,6 @@ table ProviderLeaf {
   input_slot: int = -1;
   property_version: int = -1;
   provider_slot: int = -1;
-  intervening_read: Input;
   frame_version: int = -1;
 }
 enum CrossDomainReadKind : ubyte { PointElement = 0, PoseFrame, SpaceValue, PropertyResult, Points }
@@ -1831,6 +1828,7 @@ table TransformInput {
   prim: uint;
   value: Matrix4d;
   flags: ubyte;
+  anchor: int = -1;
 }
 table OpGraph {
   nodes: [OpNode];

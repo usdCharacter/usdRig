@@ -1892,7 +1892,6 @@ _BinaryCompareDomainPose(const rigExec::RigExecBakedProgramImpl &program,
         _BinaryCompareInput(live.posedDefaultSpace, wire.posedDefaultSpace,
                             file);
         _BinaryCompareInput(live.rotationSign, wire.rotationSign, file);
-        _BinaryCompareInput(live.interveningSpace, wire.interveningSpace, file);
         CHECK(live.posedSpaceConnected == wire.posedSpaceConnected);
         CHECK(live.defaultSpaceConnected == wire.defaultSpaceConnected);
         CHECK(live.parentSpaceConnected == wire.parentSpaceConnected);
@@ -1901,7 +1900,6 @@ _BinaryCompareDomainPose(const rigExec::RigExecBakedProgramImpl &program,
         CHECK(live.avarDefaultSpaceConnected == wire.avarDefaultSpaceConnected);
         CHECK(live.posedDefaultSpaceConnected ==
               wire.posedDefaultSpaceConnected);
-        CHECK(live.interveningReset == wire.interveningReset);
         CHECK(live.spaceValues.size() == wire.spaceValues.size());
         for (size_t k = 0;
              k < live.spaceValues.size() && k < wire.spaceValues.size(); ++k)
@@ -3474,7 +3472,6 @@ _BinaryForEachRead(const _BinaryFile &file,
             one(ladder.avarDefaultSpace);
             one(ladder.posedDefaultSpace);
             one(ladder.rotationSign);
-            one(ladder.interveningSpace);
             for (const auto &read : ladder.restAvars) {
                 visit(read);
             }
@@ -3600,12 +3597,6 @@ _BinaryForEachRead(const _BinaryFile &file,
                 one(*read);
             }
         }
-    }
-    if (includeHeadMemo && file.providerProgram) {
-        for (const auto &leaf : file.providerProgram->sampled)
-            one(leaf.interveningRead);
-        for (const auto &leaf : file.providerProgram->externalInputs)
-            one(leaf.interveningRead);
     }
 }
 

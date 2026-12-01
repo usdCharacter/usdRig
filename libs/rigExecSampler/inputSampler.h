@@ -155,6 +155,7 @@ private:
         PXR_NS::UsdPrim prim;
         PXR_NS::UsdPrim anchor;
         bool transform = false;
+        bool anchored = false;
         PXR_NS::UsdAttributeQuery query;
         bool hasFallback = false;
         bool animated = true;

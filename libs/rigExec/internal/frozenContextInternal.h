@@ -84,11 +84,9 @@ _VisitIterativeMoverScalars(RigExecRevisionOp op,
 // snapshot capture, and worker patching all use these visitors.
 template <class Obj, class Fn>
 void
-_VisitLadderInputs(Obj &ladder, Fn &&fn, bool includeIntervening = true)
+_VisitLadderInputs(Obj &ladder, Fn &&fn)
 {
     fn(ladder.restSpace);
-    if (includeIntervening)
-        fn(ladder.interveningSpace);
     fn(ladder.defaultSpace);
     fn(ladder.posedSpace);
     fn(ladder.parentSpace);
@@ -337,15 +335,9 @@ extern thread_local RigExecFrozenRunReport *_frozenRunReport;
 void _FrozenPlaceUpstream(RigExecBakedProgramImpl *program,
                           const RigExecFrameInputs &inputs);
 
-// Visits every patchable input in one fixed order. The freeze uses it to
-// capture head paths (UI thread, handles valid there) and the worker uses
-// it to patch constants (side-table keys, no handle dereference); sharing
-// the walker is what keeps the two in lockstep. Native numbering includes
-// synthetic intervening space; frozen attribute bookkeeping excludes it
-// because its source is transported in stageSeeds.
 template <class Impl, class Fn>
 void
-_ForEachPatchableInput(Impl &B, Fn &&fn, bool includeIntervening = true)
+_ForEachPatchableInput(Impl &B, Fn &&fn)
 {
     for (auto &binding : B.avarBindings) {
         fn(binding.input);
@@ -354,7 +346,7 @@ _ForEachPatchableInput(Impl &B, Fn &&fn, bool includeIntervening = true)
         fn(binding.input);
     }
     for (auto &ladder : B.ladders) {
-        _VisitLadderInputs(ladder, fn, includeIntervening);
+        _VisitLadderInputs(ladder, fn);
     }
     for (auto &operation : B.autoClavicles)
         _VisitAutoClavicleInputs(operation, fn);

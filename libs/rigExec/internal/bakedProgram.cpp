@@ -521,10 +521,12 @@ RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
         }
         RigExecBakedSampleLeaves(&B, time, fullRunRequested,
                                  RigExecBakedLeafPass::ChainRouted);
-        // The rest and ladder ops, from leaves sampled now (a chain-written
-        // channel among them): each re-runs only when what it reads moved,
-        // and the bake's forced run composes them all at its time.
-        _SampleIntervening(&B, time);
+        if (!_SampleIntervening(&B, time)) {
+            pose->diagnostics.push_back(
+                "the intervening spaces could not be written as inputs");
+            _lastBail = RigExecBakedBail::Step;
+            return false;
+        }
         RigExecBakedSampleSpaces(&B, time, fullRunRequested);
 
         RigExecBakedRunSolverSources(&B, time);
@@ -793,19 +795,13 @@ RigExecBakedProgram::SampleStageFrameSeeds(UsdTimeCode time,
         sampled.nativeFrames.push_back(ok ? frame : RigExecPointFrame());
     }
     sampled.intervening.reserve(B.interveningSlots.size());
-    sampled.interveningReset.reserve(B.interveningSlots.size());
     for (size_t k = 0; k < B.interveningSlots.size(); ++k) {
         const size_t slot = size_t(B.interveningSlots[k]);
-        const UsdPrim parent =
-            B.stage->GetPrimAtPath(B.paths[slot].GetParentPath());
-        const UsdPrim anchor = B.stage->GetPrimAtPath(B.interveningAnchors[k]);
-        bool reset = false;
-        GfMatrix4d matrix =
-            parent && anchor && parent != anchor
-                ? cache.ComputeRelativeTransform(parent, anchor, &reset)
-                : GfMatrix4d(1.0);
-        sampled.intervening.push_back(reset ? GfMatrix4d(1.0) : matrix);
-        sampled.interveningReset.push_back(reset);
+        GfMatrix4d matrix(1.0);
+        RigExecTransformRelativeToAnchor(
+            &cache, B.stage->GetPrimAtPath(B.paths[slot].GetParentPath()),
+            B.stage->GetPrimAtPath(B.interveningAnchors[k]), &matrix);
+        sampled.intervening.push_back(matrix);
     }
     *seeds = sampled;
     return true;

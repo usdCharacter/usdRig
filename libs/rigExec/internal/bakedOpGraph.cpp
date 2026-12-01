@@ -252,6 +252,8 @@ BuildSourceLeafIndex(RigExecBakedProgramImpl *program)
         }
         for (const uint32_t id : step.leaves)
             head(id);
+        for (const uint32_t at : step.interveningReads)
+            watch(K::Written, uint8_t(eval::OpWrittenKind::Intervening), at, c);
         for (const uint32_t id : step.overrideSlots)
             slot(id);
         for (const int walk : step.readerWalks) {
@@ -402,6 +404,15 @@ WatchEntry(const RigExecBakedProgramImpl &B,
                       "double bits");
         std::memcpy(&now, &list[entry.at].input.constant, sizeof(now));
         return bits(now) || take;
+    }
+    case K::Written: {
+        const GfMatrix4d now = RigExecBakedIntervening(B, entry.at);
+        const bool same = !take && value.IsHolding<GfMatrix4d>() &&
+                          std::memcmp(value.UncheckedGet<GfMatrix4d>().data(),
+                                      now.data(), 16 * sizeof(double)) == 0;
+        if (!same)
+            value = VtValue(now);
+        return !same;
     }
     }
     return true;

@@ -4221,7 +4221,6 @@ _ForEachLadderChannel(const RigExecBakedProgramImpl::Ladder &L, bool rest,
             fn(input);
         }
         fn(L.restSpace);
-        fn(L.interveningSpace);
     } else {
         fn(L.posedSpace);
         fn(L.defaultSpace);
@@ -4343,6 +4342,7 @@ RigExecBakedNoteRestLeaves(RigExecBakedProgramImpl *program)
             continue;
         }
         step.bindingLeaves.clear();
+        step.interveningReads.clear();
         step.varyingLeaves = false;
         const RigExecBakedComposeGroup &group =
             B.composeGroups[size_t(id.object)];
@@ -4351,6 +4351,10 @@ RigExecBakedNoteRestLeaves(RigExecBakedProgramImpl *program)
             const size_t slot = size_t(i);
             if (B.slotKind[slot] != RigExecBakedSlotKind::FirstFramePose) {
                 continue;
+            }
+            if (rest && slot < B.interveningOf.size() &&
+                B.interveningOf[slot] >= 0) {
+                step.interveningReads.push_back(uint32_t(slot));
             }
             _ForEachLadderChannel(
                 B.ladders[slot], rest, [&](const auto &input) {

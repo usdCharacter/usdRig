@@ -119,7 +119,7 @@ public:
 
     RrMat4d interveningSpace(size_t slot) const
     {
-        return _program->ReadLadder(slot, RrLadderInterveningSpace).matrix;
+        return RrIntervening(*_program, slot);
     }
 
     RrMat4d ladderParentSpaceLeaf(size_t slot) const

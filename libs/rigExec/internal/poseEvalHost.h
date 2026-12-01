@@ -202,8 +202,7 @@ public:
 
     GfMatrix4d interveningSpace(size_t slot) const
     {
-        return RigExecBakedLeafRead(*_program,
-                                    _program->ladders[slot].interveningSpace);
+        return RigExecBakedIntervening(*_program, slot);
     }
 
     GfMatrix4d ladderParentSpaceLeaf(size_t slot) const

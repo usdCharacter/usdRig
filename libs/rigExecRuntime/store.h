@@ -69,8 +69,7 @@ enum RrLadderField : int {
     RrLadderAvarDefaultSpace = 18,
     RrLadderPosedDefaultSpace = 19,
     RrLadderRotationSign = 20,
-    RrLadderInterveningSpace = 21,
-    RrLadderFieldCount = 22,
+    RrLadderFieldCount = 21,
 };
 
 enum RrSolverField : int {

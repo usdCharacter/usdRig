@@ -1117,7 +1117,10 @@ private:
             if (!transform || !transform->value)
                 return _Bad("transform_inputs[" + _N(t) + "] is missing");
             if (!_PathId(transform->prim, _AnyPath,
-                         "transform_inputs[" + _N(t) + "]", "prim"))
+                         "transform_inputs[" + _N(t) + "]", "prim") ||
+                (transform->anchor >= 0 &&
+                 !_PathId(uint32_t(transform->anchor), _AnyPath,
+                          "transform_inputs[" + _N(t) + "]", "anchor")))
                 return false;
         }
         for (size_t w = 0; w < _f.opGraph->writtenInputs.size(); ++w) {
@@ -1133,17 +1136,20 @@ private:
                     ? _f.geometry->deltaBasePaths.size()
                 : written->kind == 1 && _f.pose ? _f.pose->nativeSources.size()
                 : written->kind == 2            ? _f.slotMeta->xformSlots.size()
+                : written->kind == 3            ? _f.slotMeta->paths.size()
                                                 : 0;
-            if (!written || written->read > 1 || written->object >= count)
+            if (!written || written->read > (written->kind == 3 ? 0 : 1) ||
+                written->object >= count)
                 return _Bad("op_graph.written_inputs[" + _N(w) +
-                            "] names no delta base, native source or xform "
-                            "slot");
+                            "] names no delta base, native source, xform "
+                            "slot or intervening slot");
             if (written->kind != 0) {
                 const auto &types = _f.manifest->coreTypes;
-                const char *name = !written->read       ? "PointFrame"
+                const bool matrix = written->kind == 3 || written->read;
+                const char *name = !matrix              ? "PointFrame"
                                    : written->kind == 1 ? "Bool"
                                                         : "Mat4d";
-                const char *space = written->read ? "std" : "rig";
+                const char *space = matrix ? "std" : "rig";
                 if (written->type >= types.size() || !types[written->type] ||
                     types[written->type]->name != name ||
                     types[written->type]->nameSpace != space)
@@ -4741,11 +4747,6 @@ private:
                             _f.slotMeta->paths[size_t(leaf.providerSlot)]) !=
                             leaf.path)
                         return _Bad("provider external slot out of range");
-                    if (leaf.interveningRead &&
-                        !_Read(leaf.interveningRead.get(),
-                               int(InputTag::Matrix4d), _Baked,
-                               "provider external", "intervening_read"))
-                        return false;
                 }
             }
             return true;
@@ -4858,60 +4859,10 @@ private:
                         return _Bad(
                             who +
                             ": missing or invalid provider PoseBase read");
-                } else {
-                    if (leaf.computation !=
-                            SchemaComputationText::interveningSpace ||
-                        !leaf.interveningRead)
-                        return _Bad(
-                            who +
-                            ": unsupported provider external computation");
-                    if (!_RequireCandidateReads(i, *leaf.interveningRead))
-                        return false;
-                    for (const auto *segment :
-                         {&leaf.interveningRead->propertyCandidates,
-                          &leaf.interveningRead->doubleCandidates})
-                        for (const auto &candidate : *segment)
-                            if (candidate.version >= 0 &&
-                                !contains(step.reads,
-                                          fb::SlotDomain::PropertyResult,
-                                          uint32_t(candidate.version)))
-                                return _Bad(
-                                    who +
-                                    ": missing intervening property read");
-                    for (const auto *segment :
-                         {&leaf.interveningRead->propertyCandidates,
-                          &leaf.interveningRead->doubleCandidates})
-                        for (const auto &candidate : *segment)
-                            if (candidate.crossDomain >= 0) {
-                                const auto &cross = _f.crossDomainReads[size_t(
-                                    candidate.crossDomain)];
-                                if (cross.kind == fb::CrossDomainReadKind::
-                                                      PropertyResult &&
-                                    !contains(step.reads,
-                                              fb::SlotDomain::PropertyResult,
-                                              cross.propertyVersion))
-                                    return _Bad(who + ": missing intervening "
-                                                      "routed property read");
-                                if (cross.kind ==
-                                        fb::CrossDomainReadKind::SpaceValue &&
-                                    !contains(step.reads,
-                                              fb::SlotDomain::SpaceValue,
-                                              uint32_t(cross.spaceValue)))
-                                    return _Bad(who + ": missing intervening "
-                                                      "SpaceValue read");
-                                if (cross.kind ==
-                                    fb::CrossDomainReadKind::PoseFrame)
-                                    for (uint32_t frame : cross.frames)
-                                        if (!contains(
-                                                step.reads,
-                                                cross.baseFrame
-                                                    ? fb::SlotDomain::PoseBase
-                                                    : fb::SlotDomain::PoseFin,
-                                                frame))
-                                            return _Bad(who +
-                                                        ": missing intervening "
-                                                        "pose frame read");
-                            }
+                } else if (leaf.computation !=
+                           SchemaComputationText::interveningSpace) {
+                    return _Bad(who +
+                                ": unsupported provider external computation");
                 }
             } else if (part == 3) {
                 if (object >= p.routedInputs.size() || bodyRouted[object]++)
@@ -5918,7 +5869,6 @@ private:
                         for (const auto &read : ladderBody.restAvars)
                             expected.push_back(&read);
                         expected.push_back(ladderBody.restSpace.get());
-                        expected.push_back(ladderBody.interveningSpace.get());
                     } else {
                         expected.push_back(ladderBody.posedSpace.get());
                         expected.push_back(ladderBody.defaultSpace.get());
@@ -6674,8 +6624,6 @@ private:
                       "avar_default_space") ||
             !_ReadPtr(ladder.posedDefaultSpace, matrix, _Baked, row,
                       "posed_default_space") ||
-            !_ReadPtr(ladder.interveningSpace, matrix, _Baked, row,
-                      "intervening_space") ||
             !_ReadPtr(ladder.rotationSign, int(InputTag::Vec3d), _Baked, row,
                       "rotation_sign") ||
             !_ReadPtr(ladder.rotationOrder, int(InputTag::Token), _Baked, row,

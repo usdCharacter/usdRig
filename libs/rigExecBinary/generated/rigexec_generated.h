@@ -5935,8 +5935,6 @@ struct RigExecWireLadder : public ::flatbuffers::NativeTable {
   bool parentDefaultSpaceConnected = false;
   bool avarDefaultSpaceConnected = false;
   bool posedDefaultSpaceConnected = false;
-  std::unique_ptr<rigExec::fb::RigExecWireInput> interveningSpace{};
-  bool interveningReset = false;
   std::vector<int32_t> spaceValues{};
   RigExecWireLadder() = default;
   RigExecWireLadder(const RigExecWireLadder &o);
@@ -5970,9 +5968,7 @@ struct Ladder FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_PARENTDEFAULTSPACECONNECTED = 32,
     VT_AVARDEFAULTSPACECONNECTED = 34,
     VT_POSEDDEFAULTSPACECONNECTED = 36,
-    VT_INTERVENINGSPACE = 38,
-    VT_INTERVENINGRESET = 40,
-    VT_SPACEVALUES = 42
+    VT_SPACEVALUES = 38
   };
   const rigExec::fb::Input *restSpace() const {
     return GetPointer<const rigExec::fb::Input *>(VT_RESTSPACE);
@@ -6027,12 +6023,6 @@ struct Ladder FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool posedDefaultSpaceConnected() const {
     return GetField<uint8_t>(VT_POSEDDEFAULTSPACECONNECTED, 0) != 0;
   }
-  const rigExec::fb::Input *interveningSpace() const {
-    return GetPointer<const rigExec::fb::Input *>(VT_INTERVENINGSPACE);
-  }
-  bool interveningReset() const {
-    return GetField<uint8_t>(VT_INTERVENINGRESET, 0) != 0;
-  }
   const ::flatbuffers::Vector<int32_t> *spaceValues() const {
     return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_SPACEVALUES);
   }
@@ -6069,9 +6059,6 @@ struct Ladder FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint8_t>(verifier, VT_PARENTDEFAULTSPACECONNECTED, 1) &&
            VerifyField<uint8_t>(verifier, VT_AVARDEFAULTSPACECONNECTED, 1) &&
            VerifyField<uint8_t>(verifier, VT_POSEDDEFAULTSPACECONNECTED, 1) &&
-           VerifyOffsetRequired(verifier, VT_INTERVENINGSPACE) &&
-           verifier.VerifyTable(interveningSpace()) &&
-           VerifyField<uint8_t>(verifier, VT_INTERVENINGRESET, 1) &&
            VerifyOffset(verifier, VT_SPACEVALUES) &&
            verifier.VerifyVector(spaceValues()) &&
            verifier.EndTable();
@@ -6136,12 +6123,6 @@ struct LadderBuilder {
   void add_posedDefaultSpaceConnected(bool posedDefaultSpaceConnected) {
     fbb_.AddElement<uint8_t>(Ladder::VT_POSEDDEFAULTSPACECONNECTED, static_cast<uint8_t>(posedDefaultSpaceConnected), 0);
   }
-  void add_interveningSpace(::flatbuffers::Offset<rigExec::fb::Input> interveningSpace) {
-    fbb_.AddOffset(Ladder::VT_INTERVENINGSPACE, interveningSpace);
-  }
-  void add_interveningReset(bool interveningReset) {
-    fbb_.AddElement<uint8_t>(Ladder::VT_INTERVENINGRESET, static_cast<uint8_t>(interveningReset), 0);
-  }
   void add_spaceValues(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> spaceValues) {
     fbb_.AddOffset(Ladder::VT_SPACEVALUES, spaceValues);
   }
@@ -6163,7 +6144,6 @@ struct LadderBuilder {
     fbb_.Required(o, Ladder::VT_AVARDEFAULTSPACE);
     fbb_.Required(o, Ladder::VT_POSEDDEFAULTSPACE);
     fbb_.Required(o, Ladder::VT_ROTATIONSIGN);
-    fbb_.Required(o, Ladder::VT_INTERVENINGSPACE);
     return o;
   }
 };
@@ -6187,12 +6167,9 @@ inline ::flatbuffers::Offset<Ladder> CreateLadder(
     bool parentDefaultSpaceConnected = false,
     bool avarDefaultSpaceConnected = false,
     bool posedDefaultSpaceConnected = false,
-    ::flatbuffers::Offset<rigExec::fb::Input> interveningSpace = 0,
-    bool interveningReset = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> spaceValues = 0) {
   LadderBuilder builder_(_fbb);
   builder_.add_spaceValues(spaceValues);
-  builder_.add_interveningSpace(interveningSpace);
   builder_.add_rotationSign(rotationSign);
   builder_.add_posedDefaultSpace(posedDefaultSpace);
   builder_.add_avarDefaultSpace(avarDefaultSpace);
@@ -6204,7 +6181,6 @@ inline ::flatbuffers::Offset<Ladder> CreateLadder(
   builder_.add_posedSpace(posedSpace);
   builder_.add_defaultSpace(defaultSpace);
   builder_.add_restSpace(restSpace);
-  builder_.add_interveningReset(interveningReset);
   builder_.add_posedDefaultSpaceConnected(posedDefaultSpaceConnected);
   builder_.add_avarDefaultSpaceConnected(avarDefaultSpaceConnected);
   builder_.add_parentDefaultSpaceConnected(parentDefaultSpaceConnected);
@@ -6238,8 +6214,6 @@ inline ::flatbuffers::Offset<Ladder> CreateLadderDirect(
     bool parentDefaultSpaceConnected = false,
     bool avarDefaultSpaceConnected = false,
     bool posedDefaultSpaceConnected = false,
-    ::flatbuffers::Offset<rigExec::fb::Input> interveningSpace = 0,
-    bool interveningReset = false,
     const std::vector<int32_t> *spaceValues = nullptr) {
   auto restAvars__ = restAvars ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Input>>(*restAvars) : 0;
   auto defaultAvars__ = defaultAvars ? _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Input>>(*defaultAvars) : 0;
@@ -6263,8 +6237,6 @@ inline ::flatbuffers::Offset<Ladder> CreateLadderDirect(
       parentDefaultSpaceConnected,
       avarDefaultSpaceConnected,
       posedDefaultSpaceConnected,
-      interveningSpace,
-      interveningReset,
       spaceValues__);
 }
 
@@ -18150,12 +18122,7 @@ struct RigExecWireProviderLeaf : public ::flatbuffers::NativeTable {
   int32_t inputSlot = -1;
   int32_t propertyVersion = -1;
   int32_t providerSlot = -1;
-  std::unique_ptr<rigExec::fb::RigExecWireInput> interveningRead{};
   int32_t frameVersion = -1;
-  RigExecWireProviderLeaf() = default;
-  RigExecWireProviderLeaf(const RigExecWireProviderLeaf &o);
-  RigExecWireProviderLeaf(RigExecWireProviderLeaf&&) FLATBUFFERS_NOEXCEPT = default;
-  RigExecWireProviderLeaf &operator=(RigExecWireProviderLeaf o) FLATBUFFERS_NOEXCEPT;
 };
 
 struct ProviderLeaf FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -18172,8 +18139,7 @@ struct ProviderLeaf FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_INPUTSLOT = 10,
     VT_PROPERTYVERSION = 12,
     VT_PROVIDERSLOT = 14,
-    VT_INTERVENINGREAD = 16,
-    VT_FRAMEVERSION = 18
+    VT_FRAMEVERSION = 16
   };
   uint64_t value() const {
     return GetField<uint64_t>(VT_VALUE, 0);
@@ -18193,9 +18159,6 @@ struct ProviderLeaf FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   int32_t providerSlot() const {
     return GetField<int32_t>(VT_PROVIDERSLOT, -1);
   }
-  const rigExec::fb::Input *interveningRead() const {
-    return GetPointer<const rigExec::fb::Input *>(VT_INTERVENINGREAD);
-  }
   int32_t frameVersion() const {
     return GetField<int32_t>(VT_FRAMEVERSION, -1);
   }
@@ -18210,8 +18173,6 @@ struct ProviderLeaf FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<int32_t>(verifier, VT_INPUTSLOT, 4) &&
            VerifyField<int32_t>(verifier, VT_PROPERTYVERSION, 4) &&
            VerifyField<int32_t>(verifier, VT_PROVIDERSLOT, 4) &&
-           VerifyOffset(verifier, VT_INTERVENINGREAD) &&
-           verifier.VerifyTable(interveningRead()) &&
            VerifyField<int32_t>(verifier, VT_FRAMEVERSION, 4) &&
            verifier.EndTable();
   }
@@ -18242,9 +18203,6 @@ struct ProviderLeafBuilder {
   void add_providerSlot(int32_t providerSlot) {
     fbb_.AddElement<int32_t>(ProviderLeaf::VT_PROVIDERSLOT, providerSlot, -1);
   }
-  void add_interveningRead(::flatbuffers::Offset<rigExec::fb::Input> interveningRead) {
-    fbb_.AddOffset(ProviderLeaf::VT_INTERVENINGREAD, interveningRead);
-  }
   void add_frameVersion(int32_t frameVersion) {
     fbb_.AddElement<int32_t>(ProviderLeaf::VT_FRAMEVERSION, frameVersion, -1);
   }
@@ -18268,12 +18226,10 @@ inline ::flatbuffers::Offset<ProviderLeaf> CreateProviderLeaf(
     int32_t inputSlot = -1,
     int32_t propertyVersion = -1,
     int32_t providerSlot = -1,
-    ::flatbuffers::Offset<rigExec::fb::Input> interveningRead = 0,
     int32_t frameVersion = -1) {
   ProviderLeafBuilder builder_(_fbb);
   builder_.add_value(value);
   builder_.add_frameVersion(frameVersion);
-  builder_.add_interveningRead(interveningRead);
   builder_.add_providerSlot(providerSlot);
   builder_.add_propertyVersion(propertyVersion);
   builder_.add_inputSlot(inputSlot);
@@ -18295,7 +18251,6 @@ inline ::flatbuffers::Offset<ProviderLeaf> CreateProviderLeafDirect(
     int32_t inputSlot = -1,
     int32_t propertyVersion = -1,
     int32_t providerSlot = -1,
-    ::flatbuffers::Offset<rigExec::fb::Input> interveningRead = 0,
     int32_t frameVersion = -1) {
   auto path__ = path ? _fbb.CreateString(path) : 0;
   auto computation__ = computation ? _fbb.CreateString(computation) : 0;
@@ -18307,7 +18262,6 @@ inline ::flatbuffers::Offset<ProviderLeaf> CreateProviderLeafDirect(
       inputSlot,
       propertyVersion,
       providerSlot,
-      interveningRead,
       frameVersion);
 }
 
@@ -20178,6 +20132,7 @@ struct RigExecWireTransformInput : public ::flatbuffers::NativeTable {
   uint32_t prim = 0;
   std::unique_ptr<::rigExec::RigExecWireMatrix4d> value{};
   uint8_t flags = 0;
+  int32_t anchor = -1;
   RigExecWireTransformInput() = default;
   RigExecWireTransformInput(const RigExecWireTransformInput &o);
   RigExecWireTransformInput(RigExecWireTransformInput&&) FLATBUFFERS_NOEXCEPT = default;
@@ -20194,7 +20149,8 @@ struct TransformInput FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_PRIM = 4,
     VT_VALUE = 6,
-    VT_FLAGS = 8
+    VT_FLAGS = 8,
+    VT_ANCHOR = 10
   };
   uint32_t prim() const {
     return GetField<uint32_t>(VT_PRIM, 0);
@@ -20205,12 +20161,16 @@ struct TransformInput FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint8_t flags() const {
     return GetField<uint8_t>(VT_FLAGS, 0);
   }
+  int32_t anchor() const {
+    return GetField<int32_t>(VT_ANCHOR, -1);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint32_t>(verifier, VT_PRIM, 4) &&
            VerifyField<rigExec::fb::Matrix4d>(verifier, VT_VALUE, 8) &&
            VerifyField<uint8_t>(verifier, VT_FLAGS, 1) &&
+           VerifyField<int32_t>(verifier, VT_ANCHOR, 4) &&
            verifier.EndTable();
   }
   RigExecWireTransformInput *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -20231,6 +20191,9 @@ struct TransformInputBuilder {
   void add_flags(uint8_t flags) {
     fbb_.AddElement<uint8_t>(TransformInput::VT_FLAGS, flags, 0);
   }
+  void add_anchor(int32_t anchor) {
+    fbb_.AddElement<int32_t>(TransformInput::VT_ANCHOR, anchor, -1);
+  }
   explicit TransformInputBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -20246,8 +20209,10 @@ inline ::flatbuffers::Offset<TransformInput> CreateTransformInput(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint32_t prim = 0,
     const rigExec::fb::Matrix4d *value = nullptr,
-    uint8_t flags = 0) {
+    uint8_t flags = 0,
+    int32_t anchor = -1) {
   TransformInputBuilder builder_(_fbb);
+  builder_.add_anchor(anchor);
   builder_.add_value(value);
   builder_.add_prim(prim);
   builder_.add_flags(flags);
@@ -21990,8 +21955,6 @@ inline RigExecWireLadder::RigExecWireLadder(const RigExecWireLadder &o)
         parentDefaultSpaceConnected(o.parentDefaultSpaceConnected),
         avarDefaultSpaceConnected(o.avarDefaultSpaceConnected),
         posedDefaultSpaceConnected(o.posedDefaultSpaceConnected),
-        interveningSpace((o.interveningSpace) ? new rigExec::fb::RigExecWireInput(*o.interveningSpace) : nullptr),
-        interveningReset(o.interveningReset),
         spaceValues(o.spaceValues) {
 }
 
@@ -22013,8 +21976,6 @@ inline RigExecWireLadder &RigExecWireLadder::operator=(RigExecWireLadder o) FLAT
   std::swap(parentDefaultSpaceConnected, o.parentDefaultSpaceConnected);
   std::swap(avarDefaultSpaceConnected, o.avarDefaultSpaceConnected);
   std::swap(posedDefaultSpaceConnected, o.posedDefaultSpaceConnected);
-  std::swap(interveningSpace, o.interveningSpace);
-  std::swap(interveningReset, o.interveningReset);
   std::swap(spaceValues, o.spaceValues);
   return *this;
 }
@@ -22045,8 +22006,6 @@ inline void Ladder::UnPackTo(RigExecWireLadder *_o, const ::flatbuffers::resolve
   { auto _e = parentDefaultSpaceConnected(); _o->parentDefaultSpaceConnected = _e; }
   { auto _e = avarDefaultSpaceConnected(); _o->avarDefaultSpaceConnected = _e; }
   { auto _e = posedDefaultSpaceConnected(); _o->posedDefaultSpaceConnected = _e; }
-  { auto _e = interveningSpace(); if (_e) { if(_o->interveningSpace) { _e->UnPackTo(_o->interveningSpace.get(), _resolver); } else { _o->interveningSpace = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->interveningSpace) { _o->interveningSpace.reset(); } }
-  { auto _e = interveningReset(); _o->interveningReset = _e; }
   { auto _e = spaceValues(); if (_e) { _o->spaceValues.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->spaceValues[_i] = _e->Get(_i); } } else { _o->spaceValues.resize(0); } }
 }
 
@@ -22075,8 +22034,6 @@ inline ::flatbuffers::Offset<Ladder> Ladder::Pack(::flatbuffers::FlatBufferBuild
   auto _parentDefaultSpaceConnected = _o->parentDefaultSpaceConnected;
   auto _avarDefaultSpaceConnected = _o->avarDefaultSpaceConnected;
   auto _posedDefaultSpaceConnected = _o->posedDefaultSpaceConnected;
-  auto _interveningSpace = _o->interveningSpace ? CreateInput(_fbb, _o->interveningSpace.get(), _rehasher) : 0;
-  auto _interveningReset = _o->interveningReset;
   auto _spaceValues = _o->spaceValues.size() ? _fbb.CreateVector(_o->spaceValues) : 0;
   return rigExec::fb::CreateLadder(
       _fbb,
@@ -22097,8 +22054,6 @@ inline ::flatbuffers::Offset<Ladder> Ladder::Pack(::flatbuffers::FlatBufferBuild
       _parentDefaultSpaceConnected,
       _avarDefaultSpaceConnected,
       _posedDefaultSpaceConnected,
-      _interveningSpace,
-      _interveningReset,
       _spaceValues);
 }
 
@@ -26016,29 +25971,6 @@ inline ::flatbuffers::Offset<ProviderOp> ProviderOp::Pack(::flatbuffers::FlatBuf
       _affineTargets);
 }
 
-inline RigExecWireProviderLeaf::RigExecWireProviderLeaf(const RigExecWireProviderLeaf &o)
-      : value(o.value),
-        path(o.path),
-        computation(o.computation),
-        inputSlot(o.inputSlot),
-        propertyVersion(o.propertyVersion),
-        providerSlot(o.providerSlot),
-        interveningRead((o.interveningRead) ? new rigExec::fb::RigExecWireInput(*o.interveningRead) : nullptr),
-        frameVersion(o.frameVersion) {
-}
-
-inline RigExecWireProviderLeaf &RigExecWireProviderLeaf::operator=(RigExecWireProviderLeaf o) FLATBUFFERS_NOEXCEPT {
-  std::swap(value, o.value);
-  std::swap(path, o.path);
-  std::swap(computation, o.computation);
-  std::swap(inputSlot, o.inputSlot);
-  std::swap(propertyVersion, o.propertyVersion);
-  std::swap(providerSlot, o.providerSlot);
-  std::swap(interveningRead, o.interveningRead);
-  std::swap(frameVersion, o.frameVersion);
-  return *this;
-}
-
 inline RigExecWireProviderLeaf *ProviderLeaf::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::make_unique<RigExecWireProviderLeaf>();
   UnPackTo(_o.get(), _resolver);
@@ -26054,7 +25986,6 @@ inline void ProviderLeaf::UnPackTo(RigExecWireProviderLeaf *_o, const ::flatbuff
   { auto _e = inputSlot(); _o->inputSlot = _e; }
   { auto _e = propertyVersion(); _o->propertyVersion = _e; }
   { auto _e = providerSlot(); _o->providerSlot = _e; }
-  { auto _e = interveningRead(); if (_e) { if(_o->interveningRead) { _e->UnPackTo(_o->interveningRead.get(), _resolver); } else { _o->interveningRead = std::unique_ptr<rigExec::fb::RigExecWireInput>(_e->UnPack(_resolver)); } } else if (_o->interveningRead) { _o->interveningRead.reset(); } }
   { auto _e = frameVersion(); _o->frameVersion = _e; }
 }
 
@@ -26072,7 +26003,6 @@ inline ::flatbuffers::Offset<ProviderLeaf> ProviderLeaf::Pack(::flatbuffers::Fla
   auto _inputSlot = _o->inputSlot;
   auto _propertyVersion = _o->propertyVersion;
   auto _providerSlot = _o->providerSlot;
-  auto _interveningRead = _o->interveningRead ? CreateInput(_fbb, _o->interveningRead.get(), _rehasher) : 0;
   auto _frameVersion = _o->frameVersion;
   return rigExec::fb::CreateProviderLeaf(
       _fbb,
@@ -26082,7 +26012,6 @@ inline ::flatbuffers::Offset<ProviderLeaf> ProviderLeaf::Pack(::flatbuffers::Fla
       _inputSlot,
       _propertyVersion,
       _providerSlot,
-      _interveningRead,
       _frameVersion);
 }
 
@@ -26634,13 +26563,15 @@ inline ::flatbuffers::Offset<OpWrittenInput> OpWrittenInput::Pack(::flatbuffers:
 inline RigExecWireTransformInput::RigExecWireTransformInput(const RigExecWireTransformInput &o)
       : prim(o.prim),
         value((o.value) ? new ::rigExec::RigExecWireMatrix4d(*o.value) : nullptr),
-        flags(o.flags) {
+        flags(o.flags),
+        anchor(o.anchor) {
 }
 
 inline RigExecWireTransformInput &RigExecWireTransformInput::operator=(RigExecWireTransformInput o) FLATBUFFERS_NOEXCEPT {
   std::swap(prim, o.prim);
   std::swap(value, o.value);
   std::swap(flags, o.flags);
+  std::swap(anchor, o.anchor);
   return *this;
 }
 
@@ -26656,6 +26587,7 @@ inline void TransformInput::UnPackTo(RigExecWireTransformInput *_o, const ::flat
   { auto _e = prim(); _o->prim = _e; }
   { auto _e = value(); if (_e) _o->value = std::unique_ptr<::rigExec::RigExecWireMatrix4d>(new ::rigExec::RigExecWireMatrix4d(::flatbuffers::UnPackMatrix4d(*_e))); }
   { auto _e = flags(); _o->flags = _e; }
+  { auto _e = anchor(); _o->anchor = _e; }
 }
 
 inline ::flatbuffers::Offset<TransformInput> CreateTransformInput(::flatbuffers::FlatBufferBuilder &_fbb, const RigExecWireTransformInput *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -26669,11 +26601,13 @@ inline ::flatbuffers::Offset<TransformInput> TransformInput::Pack(::flatbuffers:
   auto _prim = _o->prim;
   auto _value = rigExec::fb::Matrix4d{}; if (_o->value) _value = ::flatbuffers::Pack(*_o->value);
   auto _flags = _o->flags;
+  auto _anchor = _o->anchor;
   return rigExec::fb::CreateTransformInput(
       _fbb,
       _prim,
       _o->value ? &_value : nullptr,
-      _flags);
+      _flags,
+      _anchor);
 }
 
 inline RigExecWireOpGraph::RigExecWireOpGraph(const RigExecWireOpGraph &o)
@@ -28200,15 +28134,13 @@ inline const ::flatbuffers::TypeTable *LadderTypeTable() {
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_BOOL, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 0 },
-    { ::flatbuffers::ET_BOOL, 0, -1 },
     { ::flatbuffers::ET_INT, 1, -1 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::InputTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 20, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 18, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -29503,14 +29435,10 @@ inline const ::flatbuffers::TypeTable *ProviderLeafTypeTable() {
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_INT, 0, -1 },
     { ::flatbuffers::ET_INT, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 0 },
     { ::flatbuffers::ET_INT, 0, -1 }
   };
-  static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::InputTypeTable
-  };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 8, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 7, type_codes, nullptr, nullptr, nullptr, nullptr
   };
   return &tt;
 }
@@ -29722,13 +29650,14 @@ inline const ::flatbuffers::TypeTable *TransformInputTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_UINT, 0, -1 },
     { ::flatbuffers::ET_SEQUENCE, 0, 0 },
-    { ::flatbuffers::ET_UCHAR, 0, -1 }
+    { ::flatbuffers::ET_UCHAR, 0, -1 },
+    { ::flatbuffers::ET_INT, 0, -1 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
     rigExec::fb::Matrix4dTypeTable
   };
   static const ::flatbuffers::TypeTable tt = {
-    ::flatbuffers::ST_TABLE, 3, type_codes, type_refs, nullptr, nullptr, nullptr
+    ::flatbuffers::ST_TABLE, 4, type_codes, type_refs, nullptr, nullptr, nullptr
   };
   return &tt;
 }

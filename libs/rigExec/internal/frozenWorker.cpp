@@ -184,25 +184,22 @@ _PatchInputs(RigExecBakedProgramImpl &B, const RigExecFrozenProgram &snapshot,
         B.avarBindings.size() + B.avarConstantBindings.size();
     size_t visited = 0;
     bool avarMoved = false;
-    _ForEachPatchableInput(
-        B,
-        [&](auto &input) {
-            using T = std::decay_t<decltype(input.constant)>;
-            if constexpr (std::is_same_v<T, double>) {
-                if (visited++ < avarInputs) {
-                    uint64_t before = 0, after = 0;
-                    std::memcpy(&before, &input.constant, sizeof(before));
-                    patch(input);
-                    std::memcpy(&after, &input.constant, sizeof(after));
-                    avarMoved = avarMoved || before != after;
-                    return;
-                }
-            } else {
-                ++visited;
+    _ForEachPatchableInput(B, [&](auto &input) {
+        using T = std::decay_t<decltype(input.constant)>;
+        if constexpr (std::is_same_v<T, double>) {
+            if (visited++ < avarInputs) {
+                uint64_t before = 0, after = 0;
+                std::memcpy(&before, &input.constant, sizeof(before));
+                patch(input);
+                std::memcpy(&after, &input.constant, sizeof(after));
+                avarMoved = avarMoved || before != after;
+                return;
             }
-            patch(input);
-        },
-        /*includeIntervening=*/false);
+        } else {
+            ++visited;
+        }
+        patch(input);
+    });
     if (avarMoved) {
         ++B.avarConstantSerial;
     }
@@ -351,8 +348,7 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
     }
 
     // Place every sampled leaf. Bound walks stay unresolved until their body runs.
-    if (inputs.stageSeeds.intervening.size() != B.interveningSlots.size() ||
-        inputs.stageSeeds.interveningReset.size() != B.interveningSlots.size())
+    if (inputs.stageSeeds.intervening.size() != B.interveningSlots.size())
         return false;
     for (size_t k = 0; k < B.providerFrozenKeys.size(); ++k) {
         const auto found = index.find(B.providerFrozenKeys[k]);
@@ -371,23 +367,14 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
         B.providerLeafBlocked[k] = blocked;
     }
     RigExecBakedSampleLeaves(&B, time, /* all = */ true);
-    // This source has no attribute head. Publish the dedicated stage seed
-    // into its numbered pool after ordinary sampling resets changed flags.
-    for (size_t k = 0; k < B.interveningSlots.size(); ++k) {
-        auto &ladder = B.ladders[size_t(B.interveningSlots[k])];
-        auto &input = ladder.interveningSpace;
-        auto &pool = B.leaves.Of<GfMatrix4d>();
-        if (input.leaf < 0 || size_t(input.leaf) >= pool.value.size() ||
-            size_t(input.leaf) >= pool.changed.size())
+    {
+        RigExecBakedStageInputEdit edit(B);
+        for (size_t k = 0; k < B.interveningSlots.size(); ++k)
+            if (!edit.Intervening(size_t(B.interveningSlots[k]),
+                                  inputs.stageSeeds.intervening[k]))
+                return false;
+        if (!edit.Commit())
             return false;
-        const size_t leaf = size_t(input.leaf);
-        input.constant = inputs.stageSeeds.intervening[k];
-        RigExecBakedNoteLeafWrite(&pool, leaf,
-                                  std::memcmp(pool.value[leaf].GetArray(),
-                                              input.constant.GetArray(),
-                                              16 * sizeof(double)) != 0);
-        pool.value[leaf] = input.constant;
-        ladder.interveningReset = inputs.stageSeeds.interveningReset[k];
     }
 
     // RunSolverSources (bakedPose.cpp:2156): ribbon points replay from the

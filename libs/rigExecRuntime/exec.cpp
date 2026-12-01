@@ -475,7 +475,11 @@ RigExecRuntimeReader::_GetHostInputs() const
                          uint8_t(RigExecWireInputSlotFlags::Animated)) != 0;
         info.fed = true;
         info.transform = true;
-        info.anchor = anchor;
+        info.anchored = transforms[t]->anchor >= 0;
+        info.anchor =
+            info.anchored
+                ? _program->TextOrEmpty(uint32_t(transforms[t]->anchor))
+                : anchor;
         table->infos.push_back(std::move(info));
         table->slots.push_back(inputs.size() + t);
     }

@@ -44,6 +44,7 @@
 #include "pxr/usd/usd/editContext.h"
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/stage.h"
+#include "pxr/usd/usdGeom/xform.h"
 
 #include <algorithm>
 #include <cmath>
@@ -2223,8 +2224,14 @@ _TestStaticProviderInputsAreReadOnce(const UsdStageRefPtr &stage,
     if (statics.empty()) {
         return;
     }
+    size_t staticTransforms = 0;
+    for (size_t i = 0; i < skip.reader->GetHostInputCount(); ++i) {
+        const RigExecHostInputInfo &info = skip.reader->GetHostInputInfo(i);
+        staticTransforms +=
+            info.transform && !info.animated && skip.sampler.HasBinding(i);
+    }
     const size_t animated = skip.sampler.GetAnimatedCount();
-    const size_t bound = animated + statics.size();
+    const size_t bound = animated + statics.size() + staticTransforms;
     // Frame 1 is the bake time, which makes no call; frame 2 refreshes and
     // reads every bound input; frames 3 and 4 read the Animated ones alone.
     for (int frame = 1; frame <= 4; ++frame) {
@@ -2680,6 +2687,52 @@ _CheckAnimatedTransformInput(const std::string &examples)
           std::memcmp(&seen.front(), &seen.back(), sizeof(RrMat4d)) != 0);
 }
 
+static void
+_CheckAnimatedInterveningInput(const std::string &examples)
+{
+    const UsdStageRefPtr stage = _Open(examples + "/01_FkChainTail.usda");
+    if (!stage)
+        return;
+    UsdGeomXformable xformable(
+        UsdGeomXform::Define(stage, SdfPath("/TailAsset/Rig/Controls")));
+    const UsdGeomXformOp translate = xformable.AddTranslateOp();
+    CHECK(translate.Set(GfVec3d(0.0, 0.0, 0.0), UsdTimeCode(1.0)) &&
+          translate.Set(GfVec3d(1.0, 2.0, -3.0), UsdTimeCode(9.0)));
+    const SdfPath rig("/TailAsset/Rig");
+    std::vector<uint8_t> bytes;
+    if (!_BakeArrays("animated intervening input", stage, rig, 1.0, &bytes))
+        return;
+    std::string error;
+    std::unique_ptr<RigExecRuntimeReader> reader =
+        RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
+    CHECK(reader);
+    if (!reader)
+        return;
+    RigExecInputSampler sampler;
+    CHECK(sampler.Bind(stage, *reader, &error));
+    RigExecRigEvaluator evaluator(stage, rig);
+    std::vector<RrMat4d> seen;
+    for (const double frame : {1.0, 4.0, 9.0}) {
+        CHECK(sampler.Apply(UsdTimeCode(frame), reader.get(), &error));
+        CHECK(reader->Execute(&error));
+        const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(frame));
+        CHECK(pose.valid);
+        const auto native = rigExecTest::ReadFrame(pose);
+        CHECK(!reader->GetJointMatrices().empty());
+        for (const auto &joint : reader->GetJointMatrices()) {
+            const SdfPath path(joint.path);
+            CHECK(native.jointMatricesFinal.count(path) == 1);
+            if (native.jointMatricesFinal.count(path) != 1)
+                continue;
+            CHECK(rigExecTestDrive::SameMatrix(
+                native.jointMatricesFinal.at(path), joint.matrix));
+        }
+        seen.push_back(reader->GetJointMatrices().front().matrix);
+    }
+    CHECK(seen.size() == 3 &&
+          std::memcmp(&seen.front(), &seen.back(), sizeof(RrMat4d)) != 0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2693,6 +2746,7 @@ main(int argc, char **argv)
     const double probe = std::numeric_limits<double>::quiet_NaN();
     int cases = 0;
     _CheckAnimatedTransformInput(examples);
+    _CheckAnimatedInterveningInput(examples);
 
     // A volume weight's falloff: the shoulder field widens.
     if (const UsdStageRefPtr stage =

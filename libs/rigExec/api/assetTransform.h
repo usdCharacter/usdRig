@@ -43,6 +43,20 @@ RigExecTransformRelativeToAsset(PXR_NS::UsdGeomXformCache *cache,
     return true;
 }
 
+inline void
+RigExecTransformRelativeToAnchor(PXR_NS::UsdGeomXformCache *cache,
+                                 const PXR_NS::UsdPrim &prim,
+                                 const PXR_NS::UsdPrim &anchor,
+                                 PXR_NS::GfMatrix4d *out)
+{
+    bool reset = false;
+    *out = prim && anchor && prim != anchor
+               ? cache->ComputeRelativeTransform(prim, anchor, &reset)
+               : PXR_NS::GfMatrix4d(1.0);
+    if (reset)
+        *out = PXR_NS::GfMatrix4d(1.0);
+}
+
 inline bool
 RigExecTransformMightVary(const PXR_NS::UsdPrim &prim,
                           const PXR_NS::UsdPrim &assetRoot)

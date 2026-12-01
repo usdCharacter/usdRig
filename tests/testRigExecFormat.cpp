@@ -927,7 +927,6 @@ _RichFileBody()
     ladder.parentDefaultSpace = _In(InputTag::Matrix4d);
     ladder.avarDefaultSpace = _In(InputTag::Matrix4d);
     ladder.posedDefaultSpace = _In(InputTag::Matrix4d);
-    ladder.interveningSpace = _In(InputTag::Matrix4d);
     ladder.rotationSign = _In(InputTag::Vec3d);
     pose.ladders.push_back(std::move(ladder));
     pose.ladderOverrides = {0};
@@ -1285,7 +1284,6 @@ _AddFixtureHeads(RigExecWireFile &f)
                                        body.restAvars.begin(),
                                        body.restAvars.end());
             rest.headInputReads.push_back(*body.restSpace);
-            rest.headInputReads.push_back(*body.interveningSpace);
             ladder.headInputReads.push_back(*body.posedSpace);
             ladder.headInputReads.push_back(*body.defaultSpace);
             for (const auto *read :
@@ -2457,7 +2455,6 @@ _AddSlots(RigExecWireFile &f, size_t count)
         ladder.parentDefaultSpace = _In(InputTag::Matrix4d);
         ladder.avarDefaultSpace = _In(InputTag::Matrix4d);
         ladder.posedDefaultSpace = _In(InputTag::Matrix4d);
-        ladder.interveningSpace = _In(InputTag::Matrix4d);
         ladder.rotationSign = _In(InputTag::Vec3d);
         f.pose->ladders.push_back(std::move(ladder));
         f.pose->restChainVaries.push_back(0);

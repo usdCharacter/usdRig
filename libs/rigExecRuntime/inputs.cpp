@@ -1737,8 +1737,6 @@ _RrLadderField(const RigExecWireLadder &ladder, int field)
         return ladder.posedDefaultSpace.get();
     case RrLadderRotationSign:
         return ladder.rotationSign.get();
-    case RrLadderInterveningSpace:
-        return ladder.interveningSpace.get();
     default:
         break;
     }

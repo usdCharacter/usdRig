@@ -446,6 +446,7 @@ RigExecInputSampler::Bind(const UsdStagePtr &stage,
             _Bound bound;
             bound.index = i;
             bound.transform = true;
+            bound.anchored = info.anchored;
             bound.prim = SdfPath::IsValidPathString(info.name)
                              ? stage->GetPrimAtPath(SdfPath(info.name))
                              : UsdPrim();
@@ -545,8 +546,14 @@ RigExecInputSampler::Apply(UsdTimeCode time, RigExecHostInputs *inputs,
         if (bound.transform) {
             GfMatrix4d matrix(1.0);
             bool set = false;
-            if (RigExecTransformRelativeToAsset(&cache, bound.prim,
-                                                bound.anchor, &matrix)) {
+            bool has = true;
+            if (bound.anchored)
+                RigExecTransformRelativeToAnchor(&cache, bound.prim,
+                                                 bound.anchor, &matrix);
+            else
+                has = RigExecTransformRelativeToAsset(&cache, bound.prim,
+                                                      bound.anchor, &matrix);
+            if (has) {
                 double rows[16];
                 for (int r = 0; r < 4; ++r)
                     for (int c = 0; c < 4; ++c)

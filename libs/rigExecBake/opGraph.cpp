@@ -170,21 +170,34 @@ RigExecBakeOpGraph(const RigExecBakedProgramImpl &program,
         out->read = lookup.read;
         graph->lookups.push_back(std::move(out));
     }
-    const std::vector<SdfPath> transforms = RigExecBakeTransformPrims(program);
+    const std::vector<std::pair<SdfPath, SdfPath>> transforms =
+        RigExecBakeTransformPrims(program);
     for (uint32_t w = 0; w < layout.writtenInputs.size(); ++w) {
         const eval::OpWrittenInput &written = layout.writtenInputs[w];
         auto out = std::make_unique<fb::RigExecWireOpWrittenInput>();
         out->kind = written.kind;
         out->object = written.object;
         out->read = written.read;
-        const SdfPath *path =
-            written.kind == uint8_t(eval::OpWrittenKind::DeltaBase)
-                ? &program.deltaBasePaths[written.object]
-            : written.kind == uint8_t(eval::OpWrittenKind::NativeSource)
-                ? &program.nativeSources[written.object].path
-                : &program.paths[size_t(program.xformSlots[written.object])];
+        std::pair<SdfPath, SdfPath> entry;
+        if (written.kind == uint8_t(eval::OpWrittenKind::DeltaBase))
+            entry.first = program.deltaBasePaths[written.object];
+        else if (written.kind == uint8_t(eval::OpWrittenKind::NativeSource))
+            entry.first = program.nativeSources[written.object].path;
+        else if (written.kind == uint8_t(eval::OpWrittenKind::XformSeed))
+            entry.first =
+                program.paths[size_t(program.xformSlots[written.object])];
+        else {
+            const int k = written.object < program.interveningOf.size()
+                              ? program.interveningOf[written.object]
+                              : -1;
+            if (k < 0)
+                return Fail(error, "written input " + std::to_string(w) +
+                                       " names no intervening slot");
+            entry = {program.paths[written.object].GetParentPath(),
+                     program.interveningAnchors[size_t(k)]};
+        }
         const auto found =
-            std::find(transforms.begin(), transforms.end(), *path);
+            std::find(transforms.begin(), transforms.end(), entry);
         if (found == transforms.end())
             return Fail(error, "written input " + std::to_string(w) +
                                    " has no transform input");

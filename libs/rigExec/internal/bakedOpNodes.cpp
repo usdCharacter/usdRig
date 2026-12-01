@@ -603,6 +603,9 @@ BindOpRun(RigExecBakedProgramImpl &B, const RigExecBakedOpProgram &op,
         !seed(op.nativeInputs, &frame, &no) ||
         !seed(op.xformInputs, &frame, &identity))
         return Fail(error, "the stage inputs could not be written");
+    for (const uint32_t w : op.interveningInputs)
+        if (!eval::WriteOpInput(op.layout, &writer, w, &identity))
+            return Fail(error, "the intervening spaces could not be written");
     writer.Commit();
     state->run->AcquireInputs();
     return true;
@@ -2207,10 +2210,15 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
                 layout.writtenInputs.push_back(
                     {uint8_t(eval::OpWrittenKind::XformSeed), uint32_t(k),
                      read});
+        for (const int slot : B.interveningSlots)
+            layout.writtenInputs.push_back(
+                {uint8_t(eval::OpWrittenKind::Intervening), uint32_t(slot), 0});
         eval::BindOpFreeInputs(
             &layout, builder.get(),
             [&layout](uint32_t w) -> const RigExecTypeHandle & {
                 const eval::OpWrittenInput &written = layout.writtenInputs[w];
+                if (written.kind == uint8_t(eval::OpWrittenKind::Intervening))
+                    return rigExecStd::Mat4dType();
                 if (!written.read)
                     return rigExecRig::PointFrameType();
                 return written.kind == uint8_t(eval::OpWrittenKind::XformSeed)
@@ -2403,6 +2411,9 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
                                     &op->nativeInputs, error) ||
         !eval::IndexOpWrittenInputs(layout, eval::OpWrittenKind::XformSeed, 2,
                                     B.xformSlots.size(), &op->xformInputs,
+                                    error) ||
+        !eval::IndexOpWrittenInputs(layout, eval::OpWrittenKind::Intervening, 1,
+                                    B.paths.size(), &op->interveningInputs,
                                     error))
         return false;
     B.propertyKeyHold.assign(layout.lookups.size(), VtArray<GfVec2f>());
@@ -2796,6 +2807,21 @@ RigExecBakedXformSeed(const RigExecBakedProgramImpl &B, size_t k,
     return true;
 }
 
+GfMatrix4d
+RigExecBakedIntervening(const RigExecBakedProgramImpl &B, size_t slot)
+{
+    if (!B.opProgram || !B.opState || !B.opState->run ||
+        slot >= B.opProgram->interveningInputs.size())
+        return GfMatrix4d(1.0);
+    const auto *m = static_cast<const double *>(
+        eval::OpWrittenValue(B.opProgram->layout, *B.opState->run,
+                             B.opProgram->interveningInputs[slot]));
+    GfMatrix4d matrix(1.0);
+    if (m)
+        std::memcpy(matrix.data(), m, 16 * sizeof(double));
+    return matrix;
+}
+
 RigExecBakedStageInputEdit::RigExecBakedStageInputEdit(
     const RigExecBakedProgramImpl &B)
 {
@@ -2837,6 +2863,16 @@ RigExecBakedStageInputEdit::NativeSource(size_t k,
             frame.points[i][0], frame.points[i][1], frame.points[i][2]);
     value.flags = frame.flags;
     return _Write(_op ? _op->nativeInputs : _none, k, &value, ok);
+}
+
+bool
+RigExecBakedStageInputEdit::Intervening(size_t slot, const GfMatrix4d &matrix)
+{
+    if (!_run)
+        return true;
+    return _writer.IsOpen() && slot < _op->interveningInputs.size() &&
+           eval::WriteOpInput(_op->layout, &_writer,
+                              _op->interveningInputs[slot], matrix.data());
 }
 
 bool

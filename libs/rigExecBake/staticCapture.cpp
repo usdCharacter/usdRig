@@ -377,20 +377,24 @@ _ArrayDefaults(const RigExecBakedProgramImpl &program, double time,
 
 } // namespace
 
-std::vector<SdfPath>
+std::vector<std::pair<SdfPath, SdfPath>>
 RigExecBakeTransformPrims(const RigExecBakedProgramImpl &program)
 {
-    std::vector<SdfPath> prims;
-    const auto add = [&prims](const SdfPath &path) {
-        if (std::find(prims.begin(), prims.end(), path) == prims.end())
-            prims.push_back(path);
+    std::vector<std::pair<SdfPath, SdfPath>> prims;
+    const auto add = [&prims](const SdfPath &path, const SdfPath &anchor) {
+        const std::pair<SdfPath, SdfPath> entry(path, anchor);
+        if (std::find(prims.begin(), prims.end(), entry) == prims.end())
+            prims.push_back(entry);
     };
     for (const int slot : program.xformSlots)
-        add(program.paths[size_t(slot)]);
+        add(program.paths[size_t(slot)], SdfPath());
     for (const auto &native : program.nativeSources)
-        add(native.path);
+        add(native.path, SdfPath());
     for (const SdfPath &path : program.deltaBasePaths)
-        add(path);
+        add(path, SdfPath());
+    for (size_t k = 0; k < program.interveningSlots.size(); ++k)
+        add(program.paths[size_t(program.interveningSlots[k])].GetParentPath(),
+            program.interveningAnchors[k]);
     return prims;
 }
 
@@ -646,18 +650,27 @@ RigExecBakeCaptureStatics(
 
     UsdGeomXformCache cache{UsdTimeCode(time)};
     file->transformInputs.clear();
-    for (const SdfPath &path : RigExecBakeTransformPrims(program)) {
+    for (const auto &[path, anchorPath] : RigExecBakeTransformPrims(program)) {
         const UsdPrim prim = program.stage->GetPrimAtPath(path);
+        const UsdPrim anchor = anchorPath.IsEmpty()
+                                   ? program.assetRoot
+                                   : program.stage->GetPrimAtPath(anchorPath);
         GfMatrix4d matrix(1.0);
-        const bool has = RigExecTransformRelativeToAsset(
-            &cache, prim, program.assetRoot, &matrix);
+        bool has = true;
+        if (anchorPath.IsEmpty())
+            has =
+                RigExecTransformRelativeToAsset(&cache, prim, anchor, &matrix);
+        else
+            RigExecTransformRelativeToAnchor(&cache, prim, anchor, &matrix);
         auto input = std::make_unique<fb::RigExecWireTransformInput>();
         input->prim = paths->Path(path);
+        if (!anchorPath.IsEmpty())
+            input->anchor = int32_t(paths->Path(anchorPath));
         input->value = std::make_unique<RigExecWireMatrix4d>(
             _ToMatrix(has ? matrix : GfMatrix4d(1.0)));
         input->flags =
             uint8_t((has ? uint8_t(fb::InputSlotFlags::HasValue) : 0) |
-                    (RigExecTransformMightVary(prim, program.assetRoot)
+                    (RigExecTransformMightVary(prim, anchor)
                          ? uint8_t(fb::InputSlotFlags::Animated)
                          : 0));
         file->transformInputs.push_back(std::move(input));

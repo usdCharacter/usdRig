@@ -1859,9 +1859,7 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
                     else if (size_t(slot) >= B.ladders.size())
                         invalid();
                     else
-                        Put(out,
-                            RigExecBakedLeafRead(
-                                B, B.ladders[size_t(slot)].interveningSpace));
+                        Put(out, RigExecBakedIntervening(B, size_t(slot)));
                 } else
                     invalid();
             }
@@ -2137,6 +2135,14 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
                 head(uint32_t(offset - B.pathLeafRefs.size()));
         }
     }
+    if (!step.interveningReads.empty()) {
+        Put(out, uint8_t(37));
+        Put(out, uint64_t(step.interveningReads.size()));
+        for (const uint32_t slot : step.interveningReads) {
+            Put(out, slot);
+            Put(out, RigExecBakedIntervening(B, slot));
+        }
+    }
     Put(out, uint64_t(step.leaves.size()));
     for (auto id : step.leaves)
         head(id);
@@ -2258,8 +2264,8 @@ RigExecBakedOpInputKeyIsConstant(const RigExecBakedProgramImpl &B,
            RigExecBakedIdentityOf(B, step).kind !=
                RigExecBakedOpOriginKind::Constraint &&
            step.bindingLeaves.empty() && step.leaves.empty() &&
-           step.overrideSlots.empty() && step.readerWalks.empty() &&
-           !KeysWeightOverlay(B, step);
+           step.interveningReads.empty() && step.overrideSlots.empty() &&
+           step.readerWalks.empty() && !KeysWeightOverlay(B, step);
 }
 // The Constraint arm's gates: valid, not a solver batch, every native id
 // negative (a source or pole held by a slot keeps a -1 entry) and no delta

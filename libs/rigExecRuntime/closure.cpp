@@ -1584,13 +1584,14 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
     if (p->stageInputsWritten) {
         p->stageInputsWritten = false;
         for (uint32_t c = 0; c < p->opGraph.ops.size(); ++c) {
-            if (!RrStageInputKey(*p, p->opGraph.ops[c].originalIndex, nullptr))
+            if (!RrStageInputSeeds(*p, p->opGraph.ops[c].originalIndex))
                 continue;
             const auto at =
                 std::lower_bound(state.seeds.begin(), state.seeds.end(), c);
             if (at == state.seeds.end() || *at != c)
                 state.seeds.insert(at, c);
         }
+        RrClearStageInputSeeds(p);
     }
     RigExecOpCallbacks callbacks;
     if (s.historyTick && p->historyMask.size() == p->opGraph.ops.size())

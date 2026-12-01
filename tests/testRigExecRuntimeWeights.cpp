@@ -1233,8 +1233,6 @@ _TestSyntheticBuilders()
                 _SynthOwn(fixed(fb::InputTag::Matrix4d, identityValue));
             ladder.posedDefaultSpace =
                 _SynthOwn(fixed(fb::InputTag::Matrix4d, identityValue));
-            ladder.interveningSpace =
-                _SynthOwn(fixed(fb::InputTag::Matrix4d, identityValue));
             ladder.rotationSign =
                 _SynthOwn(fixed(fb::InputTag::Vec3d, signValue));
             for (int k = 0; k < 6; ++k) {

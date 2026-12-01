@@ -141,6 +141,7 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     D.ladders = src.ladders;
     D.interveningSlots = src.interveningSlots;
     D.interveningAnchors = src.interveningAnchors;
+    D.interveningOf = src.interveningOf;
     D.ladderVarying = src.ladderVarying;
     D.ladderOverrides = src.ladderOverrides;
     D.restChainVaries = src.restChainVaries;
@@ -683,15 +684,12 @@ RigExecFreezeProgram(const RigExecRigEvaluator &evaluator,
     }
     // Handle identities, captured here (UI thread) as plain data: the
     // worker must not even ask a handle whether it is valid.
-    _ForEachPatchableInput(
-        B,
-        [&bindings](const auto &input) {
-            bindings->inputHeadPaths.push_back(input.head ? input.head.GetPath()
-                                                          : SdfPath());
-            bindings->inputConstants.push_back(VtValue(
-                input.sourceBacked ? input.sourceFallback : input.constant));
-        },
-        /*includeIntervening=*/false);
+    _ForEachPatchableInput(B, [&bindings](const auto &input) {
+        bindings->inputHeadPaths.push_back(input.head ? input.head.GetPath()
+                                                      : SdfPath());
+        bindings->inputConstants.push_back(VtValue(
+            input.sourceBacked ? input.sourceFallback : input.constant));
+    });
     // The samplers' own keys, empty where they read nothing: one source of
     // keys for the sampler, the worker and the snapshot.
     for (const RigExecBakedProgramImpl::ConstraintArrays &arrays :

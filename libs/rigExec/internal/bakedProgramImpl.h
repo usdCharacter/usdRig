@@ -1043,7 +1043,8 @@ struct RigExecBakedOpProgram {
     std::vector<int> nodeRevision, chainRevision;
     std::vector<uint32_t> listReachOf;
     std::vector<std::vector<std::vector<uint32_t>>> listReach;
-    std::vector<uint32_t> deltaBaseInputs, nativeInputs, xformInputs;
+    std::vector<uint32_t> deltaBaseInputs, nativeInputs, xformInputs,
+        interveningInputs;
     std::shared_ptr<const RigExecRigDesc> desc;
     bool useSimd = true;
 };
@@ -1332,6 +1333,7 @@ struct RigExecBakedProgramImpl {
     std::string providerRefreshError;
     std::vector<int> interveningSlots;
     std::vector<SdfPath> interveningAnchors;
+    std::vector<int> interveningOf;
     /// True when any channel of any ladder is read per frame. False is the
     /// ordinary rig, and it is what keeps the recompute off the frame path.
     bool ladderVarying = false;
@@ -3949,6 +3951,8 @@ bool RigExecBakedNativeFrame(const RigExecBakedProgramImpl &B, size_t k,
                              RigExecPointFrame *frame, bool *ok);
 bool RigExecBakedXformSeed(const RigExecBakedProgramImpl &B, size_t k,
                            RigExecPointFrame *frame, GfMatrix4d *matrix);
+GfMatrix4d RigExecBakedIntervening(const RigExecBakedProgramImpl &B,
+                                   size_t slot);
 
 class RigExecBakedStageInputEdit {
 public:
@@ -3957,6 +3961,7 @@ public:
     bool NativeSource(size_t k, const RigExecPointFrame &frame, bool ok);
     bool XformSeed(size_t k, const RigExecPointFrame &frame,
                    const GfMatrix4d &matrix);
+    bool Intervening(size_t slot, const GfMatrix4d &matrix);
     bool Commit();
 
 private:
