@@ -43,6 +43,11 @@ starting its workflow, and keep this list current when adding or changing skills
   `runtimeMath.h`, `dualQuatMath.h` and `affineMath.h` are the engine's own
   vector, matrix and quaternion types (a `pxr`-free mirror of Gf, checked bit
   for bit by `testRigExecRuntimeMath`); the runtime and the ops include them.
+  `real.h` names the result scalar `RigExecReal` and `RigExecScratch`, a
+  kernel's deliberate double scratch; `realMath.h` the `Rr*r` vector,
+  matrix and quaternion aliases and the `RrAffine34r` storage. Results,
+  ports and state use these; host and stage boundary values, time and cost
+  numbers stay `double`.
   `skeleton2dKernel.h` is the 2D skeleton solve; its rules without a public
   source are listed in `docs/references.md`.
 - `libs/rigExecGraph`: the USD-free op scheduler. The archive is

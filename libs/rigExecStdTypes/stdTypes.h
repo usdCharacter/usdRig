@@ -6,10 +6,12 @@
 /// to the USD adapter.
 
 #include "rigExec/api/registry.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecStdTypes/array.h"
 
 #include <cstdint>
+#include <type_traits>
 
 namespace rigExecStd {
 
@@ -22,6 +24,14 @@ using Vec3i = rigExec::RrVec3i;
 using Mat3d = rigExec::RrMat3d;
 using Mat4d = rigExec::RrMat4d;
 using Quatd = rigExec::RrQuatd;
+
+using Real = rigExec::RigExecReal;
+using Vec2r = rigExec::RrVec2r;
+using Vec3r = rigExec::RrVec3r;
+using Vec4r = rigExec::RrVec4r;
+using Mat3r = rigExec::RrMat3r;
+using Mat4r = rigExec::RrMat4r;
+using Quatr = rigExec::RrQuatr;
 
 // Each accessor names one registered type; the C++ type it holds follows.
 const rigExec::RigExecTypeHandle &BoolType();   // uint8_t, 0 or 1
@@ -60,6 +70,80 @@ const rigExec::RigExecTypeHandle &UInt64Type(); // uint64_t
 // RigExecArrayList<T>: a list of the arrays above.
 const rigExec::RigExecTypeHandle &IntArrayList();
 const rigExec::RigExecTypeHandle &Vec3fArrayList();
+
+static_assert(std::is_same<Real, double>::value,
+              "the Real handles name the registered double types");
+
+inline const rigExec::RigExecTypeHandle &
+RealType()
+{
+    return DoubleType();
+}
+inline const rigExec::RigExecTypeHandle &
+Vec2rType()
+{
+    return Vec2dType();
+}
+inline const rigExec::RigExecTypeHandle &
+Vec3rType()
+{
+    return Vec3dType();
+}
+inline const rigExec::RigExecTypeHandle &
+Vec4rType()
+{
+    return Vec4dType();
+}
+inline const rigExec::RigExecTypeHandle &
+Mat3rType()
+{
+    return Mat3dType();
+}
+inline const rigExec::RigExecTypeHandle &
+Mat4rType()
+{
+    return Mat4dType();
+}
+inline const rigExec::RigExecTypeHandle &
+QuatrType()
+{
+    return QuatdType();
+}
+inline const rigExec::RigExecTypeHandle &
+RealArray()
+{
+    return DoubleArray();
+}
+inline const rigExec::RigExecTypeHandle &
+Vec2rArray()
+{
+    return Vec2dArray();
+}
+inline const rigExec::RigExecTypeHandle &
+Vec3rArray()
+{
+    return Vec3dArray();
+}
+inline const rigExec::RigExecTypeHandle &
+Vec4rArray()
+{
+    return Vec4dArray();
+}
+inline const rigExec::RigExecTypeHandle &
+Mat3rArray()
+{
+    return Mat3dArray();
+}
+inline const rigExec::RigExecTypeHandle &
+Mat4rArray()
+{
+    return Mat4dArray();
+}
+inline const rigExec::RigExecTypeHandle &
+QuatrArray()
+{
+    return QuatdArray();
+}
 
 } // namespace rigExecStd
 

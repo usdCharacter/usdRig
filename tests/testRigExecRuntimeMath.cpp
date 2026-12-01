@@ -3,6 +3,7 @@
 // Every comparison is exact (bitwise, including signed zeros and NaN
 // payloads): the runtime must perform the SAME operations in the SAME
 // order as Gf. Randomized inputs (fixed seed) plus edge cases.
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 #include "rigExecGfGeometry.h"
 
@@ -21,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 PXR_NAMESPACE_USING_DIRECTIVE
@@ -764,11 +766,64 @@ _TestPartialTransformShortestArc()
     }
 }
 
+void
+_TestAffine34()
+{
+    using namespace rigExec;
+    _context = "Affine34";
+    static_assert(sizeof(RrAffine34r) == 12 * sizeof(RigExecReal), "");
+    static_assert(std::is_same<RrMat4r, RrMat4d>::value, "");
+    for (int i = 0; i < 200; ++i) {
+        RrMat4d m;
+        for (int r = 0; r < 4; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                m[r][c] = _RandDouble();
+            }
+        }
+        m[0][3] = 0.0;
+        m[1][3] = 0.0;
+        m[2][3] = 0.0;
+        m[3][3] = 1.0;
+        CHECK(RrIsAffine(m));
+        const RrAffine34r a = RrAffine34FromMat4(m);
+        const RrMat4d back = RrMat4FromAffine34(a);
+        bool same = true;
+        for (int r = 0; r < 4; ++r) {
+            for (int c = 0; c < 4; ++c) {
+                same = same && _SameBits(back[r][c], m[r][c]);
+            }
+        }
+        CHECK(same);
+        CHECK(RrAffine34FromMat4(back) == a);
+
+        RrAffine34T<float> f;
+        for (int r = 0; r < 4; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                f[r][c] = _RandFloat();
+            }
+        }
+        const RrMat4d wide = RrMat4FromAffine34(f);
+        bool exact = RrIsAffine(wide);
+        for (int r = 0; r < 4; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                exact = exact && _SameBits(float(wide[r][c]), f[r][c]) &&
+                        _SameBits(wide[r][c], double(f[r][c]));
+            }
+        }
+        CHECK(exact);
+        CHECK(RrAffine34FromMat4<float>(wide) == f);
+    }
+    RrMat4d projective(1.0);
+    projective[2][3] = 0.5;
+    CHECK(!RrIsAffine(projective));
+}
+
 } // namespace
 
 int
 main()
 {
+    _TestAffine34();
     _TestVec3d();
     _TestVec3f();
     _TestVec2();
