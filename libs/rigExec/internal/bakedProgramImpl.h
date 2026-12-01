@@ -1031,10 +1031,6 @@ enum class RigExecBakedRunState : uint8_t { Cold, RanUnadmitted, Ran, Retired };
 struct RigExecBakedOpProgram {
     eval::OpStepLayout layout;
     std::vector<std::pair<std::string, RigExecOutputId>> outputs;
-    /// Per node: its settings as its payload encode writes them, and
-    /// whether they could be written.
-    std::vector<std::vector<uint8_t>> payloads;
-    std::vector<char> savable;
     /// Per chain, member and vertex group: the groups the member's
     /// neighbourhood input reads there; empty for a member without one.
     std::vector<std::vector<std::vector<std::vector<uint32_t>>>> halo;

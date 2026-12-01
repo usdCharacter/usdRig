@@ -631,6 +631,7 @@ RrOpenOpNodes(RrProgram *p, std::string *error)
     RigExecCompileOptions options;
     options.useSimd = p->geoSettings.useSimd;
     options.hostOrder = true;
+    options.hostCompiledOrder = true;
     uint32_t batches = 0;
     for (const RigExecOpCluster &cluster : p->opGraph.clusters) {
         if (!cluster.batch)
