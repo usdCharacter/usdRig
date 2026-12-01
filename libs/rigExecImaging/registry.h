@@ -1220,7 +1220,7 @@ private:
     // carries this table; frames still waiting for the frame cache.
     RigExecFrameTablePtr _frameTable = std::make_shared<RigExecFrameTable>();
     std::vector<double> _pendingFrameDemand;
-    std::map<int64_t, int> _pendingFrameAge; // service calls a frame waited
+    std::map<RigExecTicks, int> _pendingFrameAge;
     uint64_t _FrameTableStampLocked() const;
     bool _CachedFrameLocked(double time,
                             std::shared_ptr<RigExecImagingSnapshot> *frame,

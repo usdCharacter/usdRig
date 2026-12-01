@@ -8,10 +8,10 @@
 
 namespace rigExec {
 
-int64_t
+RigExecTicks
 RigExecFrameTable::Key(double time)
 {
-    return static_cast<int64_t>(std::llround(time * 1.0e6));
+    return RigExecNearestTicks(time);
 }
 
 std::shared_ptr<const RigExecImagingSnapshot>
@@ -32,7 +32,7 @@ RigExecFrameTable::Demand(double time)
         return;
     }
     std::lock_guard<std::mutex> lock(_demandMutex);
-    const int64_t key = Key(time);
+    const RigExecTicks key = Key(time);
     for (const double existing : _demand) {
         if (Key(existing) == key) {
             return;
@@ -72,12 +72,11 @@ RigExecFrameTable::Insert(
         released.push_back(std::move(slot));
         slot = std::move(snapshot);
         while (_entries.size() > kMaxEntries) {
-            // The entry farthest from the playhead goes first.
             auto farthest = _entries.begin();
             double distance = -1.0;
             for (auto it = _entries.begin(); it != _entries.end(); ++it) {
                 const double d =
-                    std::abs(double(it->first) * 1.0e-6 - playhead);
+                    std::abs(RigExecTicksToTimeCode(it->first) - playhead);
                 if (d > distance) {
                     distance = d;
                     farthest = it;
@@ -98,7 +97,8 @@ RigExecFrameTable::ResetIfStale(uint64_t stamp)
     const bool hadStamp = _haveStamp;
     _stamp = stamp;
     _haveStamp = true;
-    std::map<int64_t, std::shared_ptr<const RigExecImagingSnapshot>> released;
+    std::map<RigExecTicks, std::shared_ptr<const RigExecImagingSnapshot>>
+        released;
     {
         std::unique_lock<std::shared_mutex> lock(_entriesMutex);
         released.swap(_entries);
@@ -109,7 +109,8 @@ RigExecFrameTable::ResetIfStale(uint64_t stamp)
 void
 RigExecFrameTable::Clear()
 {
-    std::map<int64_t, std::shared_ptr<const RigExecImagingSnapshot>> released;
+    std::map<RigExecTicks, std::shared_ptr<const RigExecImagingSnapshot>>
+        released;
     {
         std::unique_lock<std::shared_mutex> lock(_entriesMutex);
         released.swap(_entries);
@@ -125,4 +126,4 @@ RigExecFrameTable::EntryCountForTesting() const
     return _entries.size();
 }
 
-}  // namespace rigExec
+} // namespace rigExec
