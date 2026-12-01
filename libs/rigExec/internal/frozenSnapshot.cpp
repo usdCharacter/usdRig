@@ -69,7 +69,7 @@ _CloneKeysStand(const RigExecBakedProgramImpl &src,
         src.opAdapter.inputKeys.size() == src.steps.size() &&
         src.opAdapter.sourceKeys.size() == src.steps.size() &&
         src.opAdapter.inputExact.size() == src.steps.size();
-    for (const auto &op : src.opGraph.ops)
+    for (const auto &op : src.opGraph->ops)
         for (const auto id : op.descriptor.writes) {
             if (id >= copy.opAdapter.values.size()) {
                 retainedComplete = false;

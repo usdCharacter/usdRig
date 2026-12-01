@@ -59,6 +59,39 @@
 #include <utility>
 #include <vector>
 
+namespace rigExec {
+
+template <class T> class RigExecSharedConst {
+public:
+    RigExecSharedConst() : _value(std::make_shared<T>())
+    {
+    }
+
+    const T *operator->() const
+    {
+        return _value.get();
+    }
+    const T &operator*() const
+    {
+        return *_value;
+    }
+    T &Mutable()
+    {
+        if (_value.use_count() != 1)
+            _value = std::make_shared<T>(*_value);
+        return const_cast<T &>(*_value);
+    }
+    bool SharesWith(const RigExecSharedConst &other) const
+    {
+        return _value == other._value;
+    }
+
+private:
+    std::shared_ptr<const T> _value;
+};
+
+} // namespace rigExec
+
 PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace rigExec {

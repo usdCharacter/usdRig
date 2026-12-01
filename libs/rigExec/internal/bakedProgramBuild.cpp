@@ -451,8 +451,8 @@ RigExecBakedProgram::_BuildWithSceneCapture(
                 keys.push_back(step.descriptorKey);
         }
         // SCC report stays aligned to authored slots; no generated edges kept.
-        exclusionProof.cycles = B.opGraph.cycles;
-        exclusionProof.cycleMembers = B.opGraph.cycleMembers;
+        exclusionProof.cycles = B.opGraph->cycles;
+        exclusionProof.cycleMembers = B.opGraph->cycleMembers;
     }
 }
 

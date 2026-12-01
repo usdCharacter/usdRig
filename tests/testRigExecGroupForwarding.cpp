@@ -224,12 +224,12 @@ std::set<std::pair<int, int>>
 RanSteps(const Program &B, RigExecBakedStepKind kind)
 {
     std::set<std::pair<int, int>> ran;
-    for (size_t c = 0; c < B.opGraph.ops.size() && c < B.opExecution.ran.size();
-         ++c) {
+    for (size_t c = 0;
+         c < B.opGraph->ops.size() && c < B.opExecution.ran.size(); ++c) {
         if (!B.opExecution.ran[c]) {
             continue;
         }
-        const RigExecBakedStep &step = B.steps[B.opGraph.ops[c].originalIndex];
+        const RigExecBakedStep &step = B.steps[B.opGraph->ops[c].originalIndex];
         int group = -1;
         const int id = step.kind == kind
                            ? RigExecBakedRevisionOfOpStep(B, step, &group)
@@ -1396,9 +1396,9 @@ TestAFingerDragRunsItsJoints(const std::string &examplesDir)
     const Program &B = rigExec::RigExecBakedProgramAccess::StepGraph(
         *evaluator.GetBakedProgram());
     std::vector<size_t> canonicalOf(B.steps.size(), SIZE_MAX);
-    for (size_t c = 0; c < B.opGraph.ops.size(); ++c)
-        if (B.opGraph.ops[c].originalIndex < B.steps.size())
-            canonicalOf[B.opGraph.ops[c].originalIndex] = c;
+    for (size_t c = 0; c < B.opGraph->ops.size(); ++c)
+        if (B.opGraph->ops[c].originalIndex < B.steps.size())
+            canonicalOf[B.opGraph->ops[c].originalIndex] = c;
     const auto native = [&](size_t s) {
         const size_t c = canonicalOf[s];
         return c < B.opExecution.ran.size() && B.opExecution.ran[c] != 0;
@@ -1446,8 +1446,8 @@ TestAFingerDragRunsItsJoints(const std::string &examplesDir)
             CHECK(report.ran && pose.valid);
             std::set<size_t> ran;
             for (const RigExecOpTraceEntry &entry : report.region)
-                if (entry.step < B.opGraph.ops.size())
-                    ran.insert(B.opGraph.ops[entry.step].originalIndex);
+                if (entry.step < B.opGraph->ops.size())
+                    ran.insert(B.opGraph->ops[entry.step].originalIndex);
             const SkinRun job =
                 SkinRunOf(B, [&](size_t s) { return ran.count(s) != 0; });
             if (moved) {

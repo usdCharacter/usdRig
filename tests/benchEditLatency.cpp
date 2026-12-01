@@ -391,7 +391,7 @@ CountProgramWork(const RigExecRigEvaluator &evaluator, Round *r)
     r->clustersRun = double(program->GetClustersRunLastGeneration());
     const RigExecBakedProgramImpl &impl =
         rigExec::RigExecBakedProgramAccess::StepGraph(*program);
-    r->steps = double(impl.opGraph.ops.size());
+    r->steps = double(impl.opGraph->ops.size());
     r->stepsRun = double(impl.opExecution.executed);
 }
 

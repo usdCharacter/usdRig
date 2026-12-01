@@ -1455,10 +1455,10 @@ CheckOwnRestRefreshes(const char *what, const MakeStage &make,
                     if (!rest)
                         continue;
                     ++moved[path];
-                    for (size_t c = 0; c < B.opGraph.ops.size(); ++c) {
+                    for (size_t c = 0; c < B.opGraph->ops.size(); ++c) {
                         const RigExecBakedStepIdentity id =
                             RigExecBakedIdentityOf(
-                                B, B.steps[B.opGraph.ops[c].originalIndex]);
+                                B, B.steps[B.opGraph->ops[c].originalIndex]);
                         if (id.kind == RigExecBakedOpOriginKind::Solve &&
                             id.object == int(si) &&
                             c < B.opExecution.ran.size() &&

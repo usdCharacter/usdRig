@@ -1351,11 +1351,11 @@ _BinaryCompareClustering(const rigExec::RigExecBakedProgramImpl &program,
                          const rigExec::fb::RigExecWireClustering &clustering)
 {
     const auto &live = program.clustering;
-    CHECK(program.opGraph.ops.size() == program.steps.size());
+    CHECK(program.opGraph->ops.size() == program.steps.size());
     std::string artifactError;
-    CHECK(rigExec::RigExecValidateOpClusters(program.opGraph, &artifactError));
-    CHECK(program.opGraph.clusters.size() == clustering.clusters.size());
-    _BinaryCheckEqual(program.opGraph.opClusters, clustering.clusterOf);
+    CHECK(rigExec::RigExecValidateOpClusters(*program.opGraph, &artifactError));
+    CHECK(program.opGraph->clusters.size() == clustering.clusters.size());
+    _BinaryCheckEqual(program.opGraph->opClusters, clustering.clusterOf);
     CHECK(live.clusters.size() == clustering.clusters.size());
     for (size_t i = 0;
          i < clustering.clusters.size() && i < live.clusters.size(); ++i) {
@@ -1363,12 +1363,12 @@ _BinaryCompareClustering(const rigExec::RigExecBakedProgramImpl &program,
                           clustering.clusters[i].members);
         _BinaryCheckEqual(live.clusters[i].preds, clustering.clusters[i].preds);
         _BinaryCheckEqual(live.clusters[i].succs, clustering.clusters[i].succs);
-        if (i < program.opGraph.clusters.size()) {
-            _BinaryCheckEqual(program.opGraph.clusters[i].members,
+        if (i < program.opGraph->clusters.size()) {
+            _BinaryCheckEqual(program.opGraph->clusters[i].members,
                               clustering.clusters[i].members);
-            _BinaryCheckEqual(program.opGraph.clusters[i].predecessors,
+            _BinaryCheckEqual(program.opGraph->clusters[i].predecessors,
                               clustering.clusters[i].preds);
-            _BinaryCheckEqual(program.opGraph.clusters[i].successors,
+            _BinaryCheckEqual(program.opGraph->clusters[i].successors,
                               clustering.clusters[i].succs);
         }
         CHECK(_BinaryEq(live.clusters[i].cost, clustering.clusters[i].cost));

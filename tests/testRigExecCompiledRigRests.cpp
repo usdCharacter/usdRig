@@ -514,11 +514,11 @@ TestARestSpaceConnectedToAComputedSpaceHasAProducer(
                                              RigExecBakedSlotDomain::SpaceValue,
                                              value) &&
                                     std::find(
-                                        B.opGraph.ops[rest]
+                                        B.opGraph->ops[rest]
                                             .predecessors.begin(),
-                                        B.opGraph.ops[rest].predecessors.end(),
+                                        B.opGraph->ops[rest].predecessors.end(),
                                         uint32_t(sourceOp)) !=
-                                        B.opGraph.ops[rest].predecessors.end())
+                                        B.opGraph->ops[rest].predecessors.end())
                                     produced = true;
     CHECK(produced);
 }
@@ -1221,7 +1221,7 @@ TestPruningKeepsProviderDiagnostics(const std::string &examplesDir)
             return out;
         const RigExecBakedProgramImpl &B =
             rigExec::RigExecBakedProgramAccess::StepGraph(*program);
-        out.cycles = B.opGraph.cycles;
+        out.cycles = B.opGraph->cycles;
         out.routed = B.GetProviderProgram().routedInputs.size();
         out.pruned = B.providerStepsPruned;
         out.roots = B.providerPruneRoots;

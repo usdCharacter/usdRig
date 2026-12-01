@@ -78,7 +78,7 @@ void
 RigExecBakedAppendCycleDiagnostics(const RigExecBakedProgramImpl &program,
                                    RigExecRigPose *pose)
 {
-    for (const auto &loop : program.opGraph.cycles) {
+    for (const auto &loop : program.opGraph->cycles) {
         std::string message = "operation cycle: ";
         for (size_t i = 0; i < loop.size(); ++i) {
             if (i)

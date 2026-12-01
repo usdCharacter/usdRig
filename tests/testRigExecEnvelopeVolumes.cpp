@@ -187,7 +187,7 @@ FinalPlacementCycle(const std::string &fixture)
     const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
         *evaluator.GetBakedProgram());
     bool cycle = false;
-    for (const auto &loop : B.opGraph.cycles) {
+    for (const auto &loop : B.opGraph->cycles) {
         bool field = false, move = false;
         for (const auto &key : loop) {
             field |= key.find("Weights/Self") != std::string::npos;
