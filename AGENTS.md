@@ -93,11 +93,18 @@ starting its workflow, and keep this list current when adding or changing skills
   golden, or exec-row capture. Imaging, playback, and runtime tests do
   not. The install ships this library because the installed Python module
   loads it.
-- `libs/rigExecGpu`: the OpenGL 4.5 compute path for per-vertex deformation
-  and cloth, run on a worker thread that owns a hidden context, plus the
-  GLSL that the Storm ExtComputation shares. It links `rigExec` publicly and
-  `garch` privately; imaging and the Python module link it privately. Its
-  tests run the CPU path alone when no GPU device is available.
+- `libs/rigExecGpu`: registers the process's Vulkan device runner as the
+  evaluator's GPU deform and cloth runner (`gpuRunner.h`; nothing is
+  registered in a build without `RIGEXEC_WITH_VULKAN`), and holds the Storm
+  ExtComputation kernel built from the shared deform body. It links
+  `rigExec` and `rigExecGpuDevice` privately;
+  imaging and the Python module link it privately. Its tests run the CPU
+  path alone when no GPU device is available.
+- `libs/rigExecGpuDevice`: the USD-free `RigExecGpuDevice` backends and
+  kernels: the Vulkan device (`RIGEXEC_WITH_VULKAN`, loader loaded at run
+  time), the GLSL under `shaders/` compiled to SPIR-V by `glslc` at build
+  time, and `RigExecGpuDeviceRunner`, the worker thread that owns a device.
+  A static library that links no OpenUSD library.
 - `libs/rigExecSampler`: copies stage values into host inputs
   (`rigExec/api/hostInputs.h`, the USD-free push interface the runtime
   reader and the native adapter `rigEvaluatorHostInputs.h` implement).
@@ -412,8 +419,9 @@ exceptions are accepted:
 - An explicit `.release()` is allowed only into a named receiving owner or a
   documented process-lifetime contract, with a brief comment where it is not
   obvious: the mover-registry snapshot, the structural-verify exit-hook
-  counts, the golden-suite node adopted by the intrusive list, the GPU
-  executor, and test paths that deliberately keep an evaluator open. Do not
+  counts, the golden-suite node adopted by the intrusive list, the Vulkan
+  device runner of `rigExecGpu`, and test paths that deliberately keep an
+  evaluator open. Do not
   replace such a lifetime with a destructing static: that brings in a
   shutdown-order failure.
 - Generated FlatBuffers headers under `libs/rigExecBinary/generated`,

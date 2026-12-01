@@ -172,8 +172,7 @@ _HeadComposeFile()
         ladder.rotationOrder =
             std::make_unique<RigExecWireInput>(input(InputTag::Token, 3));
         for (auto *read : {&ladder.parentSpace, &ladder.parentDefaultSpace,
-                           &ladder.avarDefaultSpace, &ladder.posedDefaultSpace,
-                           &ladder.interveningSpace})
+                           &ladder.avarDefaultSpace, &ladder.posedDefaultSpace})
             *read = std::make_unique<RigExecWireInput>(
                 input(InputTag::Matrix4d, 1));
         ladder.rotationSign =
@@ -196,7 +195,6 @@ _HeadComposeFile()
                                      uint32_t(slot + 1))};
         rest.headInputReads = body.restAvars;
         rest.headInputReads.push_back(*body.restSpace);
-        rest.headInputReads.push_back(*body.interveningSpace);
         auto &ladder = f.steps[slot * 2 + 1];
         ladder = _LadderStep(f, uint32_t(slot));
         ladder.reads = {fb::SlotRange(fb::SlotDomain::Rest, uint32_t(slot),
@@ -724,7 +722,7 @@ TestHeadComposeFormatCases()
     if (opened) {
         std::vector<uint8_t> again;
         CHECK(_Write(*opened, &again) && again == bytes);
-        CHECK(opened->steps[2].headInputReads.size() == 8);
+        CHECK(opened->steps[2].headInputReads.size() == 7);
         CHECK(opened->steps[3].headInputReads.size() == 14);
     }
     int cases = 0;

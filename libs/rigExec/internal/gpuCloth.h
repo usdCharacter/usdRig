@@ -12,6 +12,7 @@
 
 #include "rigExecGraph/windowHistory.h"
 #include "rigExecMath/clothKernel.h"
+#include "rigExecMath/gpuSolveJob.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -19,34 +20,10 @@
 
 namespace rigExec {
 
-/// One cloth's window for a device run.
-struct RigExecGpuClothJob {
-    /// The caller's stable name for the cloth, which keys its buffers.
-    uint64_t key = 0;
-    /// Moves whenever the mesh or the colliders do (it keys their upload).
-    uint64_t compiledRigSerial = 0;
-    const RigExecClothMesh *mesh = nullptr;
-    const RigExecClothColliders *colliders = nullptr;
-    RigExecClothSettings settings;
-    double frameSeconds = 1.0 / 24.0;
-    /// The window, oldest first; at least two ticks, each usable
-    /// (RigExecClothWindowUsable).
-    const RigExecClothTick *ticks = nullptr;
-    size_t tickCount = 0;
-    /// mesh->pointCount xyz triples, written by the run.
-    float *out = nullptr;
-    /// Set by the run: the window was solved and every point is finite.
-    bool ok = false;
-};
+using RigExecGpuSolveRunner = bool (*)(std::vector<RigExecGpuSolveJob> *jobs);
 
-/// Runs device jobs synchronously. False when the device failed; each job's
-/// `ok` says how its cloth fared.
-using RigExecGpuClothRunner = bool (*)(std::vector<RigExecGpuClothJob> *jobs);
-
-/// The runner a GPU library registers (rigExecGpu's
-/// RigExecGpuRegisterClothRunner).
-void RigExecSetGpuClothRunner(RigExecGpuClothRunner runner);
-RigExecGpuClothRunner RigExecGetGpuClothRunner();
+void RigExecSetGpuSolveRunner(RigExecGpuSolveRunner runner);
+RigExecGpuSolveRunner RigExecGetGpuSolveRunner();
 
 /// Whether a program built now sends its cloth solves to the device: a
 /// runner is registered and RIGEXEC_GPU_CLOTH is not 0/off/false. Read on

@@ -202,8 +202,7 @@ public:
 
     GfMatrix4d interveningSpace(size_t slot) const
     {
-        return RigExecBakedLeafRead(*_program,
-                                    _program->ladders[slot].interveningSpace);
+        return RigExecBakedIntervening(*_program, slot);
     }
 
     GfMatrix4d ladderParentSpaceLeaf(size_t slot) const
@@ -590,15 +589,9 @@ public:
             *flags = _program->fin[size_t(commit.effectorRead)].flags;
             return (*flags & RigExecPointFrameValid) != 0;
         }
-        if (c.effectorNative < 0 ||
-            size_t(c.effectorNative) >= _program->nativeFrameOk.size() ||
-            size_t(c.effectorNative) >= _program->nativeFrames.size() ||
-            size_t(c.effectorNative) >= _program->nativeSources.size() ||
-            !_program->nativeFrameOk[size_t(c.effectorNative)]) {
+        if (!nativeFrame(c.effectorNative, points, flags)) {
             return false;
         }
-        *points = _program->nativeFrames[size_t(c.effectorNative)].points;
-        *flags = _program->nativeFrames[size_t(c.effectorNative)].flags;
         if ((*flags & RigExecPointFrameValid) == 0) {
             return false;
         }
@@ -659,14 +652,9 @@ public:
             return (*flags & RigExecPointFrameValid) != 0;
         }
         const int native = c.poleObjectNatives[k];
-        if (native < 0 || size_t(native) >= _program->nativeFrameOk.size() ||
-            size_t(native) >= _program->nativeFrames.size() ||
-            size_t(native) >= _program->nativeSources.size() ||
-            !_program->nativeFrameOk[size_t(native)]) {
+        if (!nativeFrame(native, points, flags)) {
             return false;
         }
-        *points = _program->nativeFrames[size_t(native)].points;
-        *flags = _program->nativeFrames[size_t(native)].flags;
         if ((*flags & RigExecPointFrameValid) == 0) {
             return false;
         }
@@ -812,6 +800,21 @@ public:
         return true;
     }
 
+    bool nativeFrame(int native, std::array<GfVec3d, 4> *points,
+                     unsigned *flags) const
+    {
+        RigExecPointFrame frame;
+        bool ok = false;
+        if (native < 0 || size_t(native) >= _program->nativeSources.size() ||
+            !RigExecBakedNativeFrame(*_program, size_t(native), &frame, &ok) ||
+            !ok) {
+            return false;
+        }
+        *points = frame.points;
+        *flags = frame.flags;
+        return true;
+    }
+
     bool resolveNativeSource(size_t object, size_t k,
                              std::array<GfVec3d, 4> *points,
                              unsigned *flags) const
@@ -820,17 +823,10 @@ public:
             _program->constraints[size_t(_program->walkSteps[object].index)];
         const RigExecBakedCommit &commit = _program->commits[object];
         const int native = c.sourceNatives[k];
-        if (native < 0 || size_t(native) >= _program->nativeFrameOk.size() ||
-            size_t(native) >= _program->nativeFrames.size() ||
-            size_t(native) >= _program->nativeSources.size() ||
-            !_program->nativeFrameOk[size_t(native)]) {
+        if (k >= commit.sourceAncestors.size() ||
+            !nativeFrame(native, points, flags)) {
             return false;
         }
-        if (k >= commit.sourceAncestors.size()) {
-            return false;
-        }
-        *points = _program->nativeFrames[size_t(native)].points;
-        *flags = _program->nativeFrames[size_t(native)].flags;
         if ((*flags & RigExecPointFrameValid) == 0) {
             return false;
         }
@@ -874,14 +870,9 @@ public:
             return (*flags & RigExecPointFrameValid) != 0;
         }
         const int native = c.worldUpNative;
-        if (native < 0 || size_t(native) >= _program->nativeFrameOk.size() ||
-            size_t(native) >= _program->nativeFrames.size() ||
-            size_t(native) >= _program->nativeSources.size() ||
-            !_program->nativeFrameOk[size_t(native)]) {
+        if (!nativeFrame(native, points, flags)) {
             return false;
         }
-        *points = _program->nativeFrames[size_t(native)].points;
-        *flags = _program->nativeFrames[size_t(native)].flags;
         if ((*flags & RigExecPointFrameValid) == 0) {
             return false;
         }
@@ -1079,19 +1070,7 @@ public:
         }
         const size_t b = size_t(deltaBase);
         return b < _program->deltaValues.size() &&
-               b < _program->deltaPresent.size() &&
-               b < _program->deltaBaseMatrix.size() &&
-               b < _program->deltaBaseOk.size();
-    }
-
-    void deltaBaseMatrix(int deltaBase, GfMatrix4d *out) const
-    {
-        *out = _program->deltaBaseMatrix[size_t(deltaBase)];
-    }
-
-    bool deltaBaseOk(int deltaBase) const
-    {
-        return _program->deltaBaseOk[size_t(deltaBase)] != 0;
+               b < _program->deltaPresent.size();
     }
 
     std::string deltaBasePath(size_t object) const

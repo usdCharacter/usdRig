@@ -14,18 +14,18 @@ namespace rigExec {
 namespace {
 
 // Constant-initialized: no guard stands between a reader and it.
-std::atomic<RigExecGpuClothRunner> _runner{nullptr};
+std::atomic<RigExecGpuSolveRunner> _runner{nullptr};
 
 } // namespace
 
 void
-RigExecSetGpuClothRunner(RigExecGpuClothRunner runner)
+RigExecSetGpuSolveRunner(RigExecGpuSolveRunner runner)
 {
     _runner.store(runner, std::memory_order_release);
 }
 
-RigExecGpuClothRunner
-RigExecGetGpuClothRunner()
+RigExecGpuSolveRunner
+RigExecGetGpuSolveRunner()
 {
     return _runner.load(std::memory_order_acquire);
 }
@@ -33,7 +33,7 @@ RigExecGetGpuClothRunner()
 bool
 RigExecGpuClothEnabled()
 {
-    if (!RigExecGetGpuClothRunner())
+    if (!RigExecGetGpuSolveRunner())
         return false;
     const char *value = std::getenv("RIGEXEC_GPU_CLOTH");
     if (!value || !*value)
@@ -58,7 +58,7 @@ RigExecGpuClothSolveWindow(const void *context, const void *subject,
                            const RigExecWindowPacket *const *ticks,
                            size_t tickCount, float *xyz, size_t pointCount)
 {
-    const RigExecGpuClothRunner runner = RigExecGetGpuClothRunner();
+    const RigExecGpuSolveRunner runner = RigExecGetGpuSolveRunner();
     const auto *key = static_cast<const RigExecGpuDeviceKey *>(context);
     const auto *prepared = static_cast<const RigExecClothPrepared *>(subject);
     if (!runner || !key || !prepared || !xyz ||
@@ -73,8 +73,8 @@ RigExecGpuClothSolveWindow(const void *context, const void *subject,
                                   window.data(), window.size(), nullptr))
         return false;
     std::vector<float> out(3 * pointCount);
-    std::vector<RigExecGpuClothJob> jobs(1);
-    RigExecGpuClothJob &job = jobs[0];
+    std::vector<RigExecGpuSolveJob> jobs(1);
+    RigExecGpuSolveJob &job = jobs[0];
     job.key = key->Use();
     // The op's prepared rig lives as long as its program, which the key's
     // revision belongs to: its address names the upload.

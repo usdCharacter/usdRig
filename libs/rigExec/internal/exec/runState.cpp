@@ -163,6 +163,13 @@ RigExecRunState::PointInput(RigExecInputId input, const void *value)
     return true;
 }
 
+void
+RigExecRunState::AcquireInputs()
+{
+    if (_data->channel.Acquire())
+        _data->run.BindFront();
+}
+
 bool
 RigExecRunState::RunNode(RigExecNodeId node, std::string *error)
 {

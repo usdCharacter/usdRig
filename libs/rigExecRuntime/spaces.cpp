@@ -781,12 +781,10 @@ PublishExternal(RrProgram *program, size_t row)
                                            ? program->store.base[size_t(slot)]
                                            : RrFrameFromMatrix(RrMat4d(1)));
     } else {
-        RrMat4d matrix(1);
-        if (leaf.interveningRead) {
-            const auto value = RrReadInput(program, *leaf.interveningRead);
-            std::memcpy(matrix._mtx, value.matrix.data(), sizeof(double) * 16);
-        }
-        store.PublishMatrix(leaf.value, matrix, false);
+        store.PublishMatrix(leaf.value,
+                            slot >= 0 ? RrIntervening(*program, size_t(slot))
+                                      : RrMat4d(1),
+                            false);
     }
     return true;
 }

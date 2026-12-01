@@ -788,8 +788,15 @@ ProbeConstraintDelta(const B &b, const B::Constraint &c,
         solved = ToOp(result.frame);
     }
     OneOp op(ConstraintDelta(), nullptr);
-    const rigExecStd::Mat4d base = ToOp(b.deltaBaseMatrix[d]);
-    const uint8_t baseOk = b.deltaBaseOk[d] ? 1 : 0;
+    GfMatrix4d baseMatrix;
+    bool written = false;
+    if (!RigExecBakedDeltaBase(b, d, &baseMatrix, &written)) {
+        OpFailed("Constraint", kind, c.pathText, false,
+                 "the delta base is no op input");
+        return;
+    }
+    const rigExecStd::Mat4d base = ToOp(baseMatrix);
+    const uint8_t baseOk = written ? 1 : 0;
     op.In(ConstraintDeltaSolved(), &solved);
     op.In(ConstraintDeltaBase(), &base);
     op.In(ConstraintDeltaBaseOk(), &baseOk);

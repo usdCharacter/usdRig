@@ -2,6 +2,7 @@
 #ifndef RIGEXEC_BAKED_PROGRAM_SHARED_H
 #define RIGEXEC_BAKED_PROGRAM_SHARED_H
 
+#include "rigExec/api/assetTransform.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExecSchema/schemaNames.h"
 
@@ -120,38 +121,24 @@ _ProbeTime(const UsdStageRefPtr &stage)
                : UsdTimeCode(0.0);
 }
 
-inline void
+inline bool
 _SampleIntervening(RigExecBakedProgramImpl *program, UsdTimeCode time)
 {
     auto &B = *program;
     if (B.interveningSlots.empty())
-        return;
+        return true;
     UsdGeomXformCache cache(time);
+    RigExecBakedStageInputEdit edit(B);
+    bool written = true;
     for (size_t k = 0; k < B.interveningSlots.size(); ++k) {
         const size_t slot = size_t(B.interveningSlots[k]);
-        auto &input = B.ladders[slot].interveningSpace;
-        const UsdPrim parent =
-            B.stage->GetPrimAtPath(B.paths[slot].GetParentPath());
-        const UsdPrim anchor = B.stage->GetPrimAtPath(B.interveningAnchors[k]);
-        bool reset = false;
-        input.constant =
-            parent && anchor && parent != anchor
-                ? cache.ComputeRelativeTransform(parent, anchor, &reset)
-                : GfMatrix4d(1.0);
-        B.ladders[slot].interveningReset = reset;
-        if (reset)
-            input.constant = GfMatrix4d(1.0);
-        if (input.leaf >= 0) {
-            auto &pool = B.leaves.Of<GfMatrix4d>();
-            const size_t leaf = size_t(input.leaf);
-            // Bitwise, as every typed leaf compares: -0 is not 0.
-            RigExecBakedNoteLeafWrite(&pool, leaf,
-                                      std::memcmp(pool.value[leaf].GetArray(),
-                                                  input.constant.GetArray(),
-                                                  16 * sizeof(double)) != 0);
-            pool.value[leaf] = input.constant;
-        }
+        GfMatrix4d matrix(1.0);
+        RigExecTransformRelativeToAnchor(
+            &cache, B.stage->GetPrimAtPath(B.paths[slot].GetParentPath()),
+            B.stage->GetPrimAtPath(B.interveningAnchors[k]), &matrix);
+        written = edit.Intervening(slot, matrix) && written;
     }
+    return edit.Commit() && written;
 }
 
 } // namespace bakedProgramDetail

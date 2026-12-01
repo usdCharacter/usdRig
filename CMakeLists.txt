@@ -217,6 +217,54 @@ target_link_libraries(rigExecOpCore PUBLIC rigExecGraph
 set_target_properties(rigExecOpCore PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(rigExec::rigExecOpCore ALIAS rigExecOpCore)
 
+include(cmake/RigExecGpuShaders.cmake)
+set(_rigexec_vulkan_default OFF)
+find_package(Vulkan QUIET COMPONENTS glslc)
+if (Vulkan_FOUND AND TARGET Vulkan::glslc)
+    set(_rigexec_vulkan_default ON)
+endif()
+option(RIGEXEC_WITH_VULKAN
+       "Build the Vulkan GPU device (needs the Vulkan headers and glslc)"
+       ${_rigexec_vulkan_default})
+set(_rigexec_gpu_shaders "${CMAKE_CURRENT_SOURCE_DIR}/libs/rigExecGpuDevice/shaders")
+set(_rigexec_gpu_generated "${CMAKE_CURRENT_BINARY_DIR}/generated/rigExecGpuDevice")
+file(MAKE_DIRECTORY "${_rigexec_gpu_generated}")
+add_library(rigExecGpuDevice STATIC
+    libs/rigExecGpuDevice/deviceKernels.cpp
+    libs/rigExecGpuDevice/deviceRunner.cpp)
+target_include_directories(rigExecGpuDevice PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
+    PRIVATE "${_rigexec_gpu_generated}")
+target_link_libraries(rigExecGpuDevice PUBLIC rigExecOpCore rigExecMath
+    PRIVATE Threads::Threads)
+set_target_properties(rigExecGpuDevice PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if (RIGEXEC_WITH_VULKAN)
+    if (NOT TARGET Vulkan::Headers OR NOT TARGET Vulkan::glslc)
+        message(FATAL_ERROR
+            "RIGEXEC_WITH_VULKAN needs the Vulkan headers and glslc")
+    endif()
+    rigexec_compile_spirv("${_rigexec_gpu_generated}/gpuDeform.spv.inc"
+        "${_rigexec_gpu_shaders}/gpuDeform.comp"
+        DEPENDS "${_rigexec_gpu_shaders}/gpuDeformBody.glsl")
+    rigexec_compile_spirv("${_rigexec_gpu_generated}/xpbdSolve.spv.inc"
+        "${_rigexec_gpu_shaders}/xpbdSolve.glsl")
+    rigexec_compile_spirv("${_rigexec_gpu_generated}/matrixDeform.spv.inc"
+        "${_rigexec_gpu_shaders}/matrixDeform.comp")
+    target_sources(rigExecGpuDevice PRIVATE
+        libs/rigExecGpuDevice/vulkanDevice.cpp
+        "${_rigexec_gpu_generated}/gpuDeform.spv.inc"
+        "${_rigexec_gpu_generated}/xpbdSolve.spv.inc"
+        "${_rigexec_gpu_generated}/matrixDeform.spv.inc")
+    target_compile_definitions(rigExecGpuDevice PRIVATE RIGEXEC_GPU_WITH_VULKAN)
+    target_link_libraries(rigExecGpuDevice PRIVATE Vulkan::Headers)
+    if (UNIX)
+        target_link_libraries(rigExecGpuDevice PRIVATE ${CMAKE_DL_LIBS})
+    endif()
+else()
+    target_sources(rigExecGpuDevice PRIVATE
+        libs/rigExecGpuDevice/noVulkanDevice.cpp)
+endif()
+
 if (RIGEXEC_WITH_USD)
 # The evaluator's layers, as object libraries: build boundaries, not
 # shipped libraries. Each file declares its own target, sources, include
@@ -368,19 +416,17 @@ target_link_libraries(rigExecAuthoring PUBLIC
 # through rigExecScene, which brings rigExec.
 target_link_libraries(rigExecAuthoring PRIVATE rigExecMathKernels rigExecScene)
 
-# rigExecGpu: the per-vertex deform program on the GPU as an OpenGL 4.5
-# compute shader, on a worker thread that owns its own hidden context, and
-# the GLSL body the Storm ExtComputation kernel shares.
 add_library(rigExecGpu SHARED
-    libs/rigExecGpu/glContext.cpp
-    libs/rigExecGpu/gpuDeformExecutor.cpp
     libs/rigExecGpu/gpuDeformShader.cpp
-    libs/rigExecGpu/clothShader.cpp)
+    libs/rigExecGpu/gpuRunner.cpp)
 target_include_directories(rigExecGpu PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
-target_link_libraries(rigExecGpu PUBLIC rigExec tf gf)
-target_link_libraries(rigExecGpu PRIVATE garch)
+target_link_libraries(rigExecGpu PUBLIC rigExecMath)
+target_link_libraries(rigExecGpu PRIVATE rigExec rigExecGpuDevice)
+rigexec_embed_text("${_rigexec_gpu_shaders}/gpuDeformBody.glsl"
+    "${_rigexec_gpu_generated}/gpuDeformBody.glsl.h" kRigExecGpuDeformBodyText)
+target_include_directories(rigExecGpu PRIVATE "${_rigexec_gpu_generated}")
 endif()  # RIGEXEC_WITH_USD
 include(cmake/WindowsArchiveLinks.cmake)
 
@@ -709,7 +755,7 @@ add_library(rigExecSampler STATIC
 target_include_directories(rigExecSampler PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
-target_link_libraries(rigExecSampler PUBLIC rigExecRuntime usd sdf tf gf)
+target_link_libraries(rigExecSampler PUBLIC rigExecRuntime usd usdGeom sdf tf gf)
 set_target_properties(rigExecSampler PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(rigExec::rigExecSampler ALIAS rigExecSampler)
 
@@ -1013,12 +1059,6 @@ target_link_libraries(testRigExecGpuDeform PRIVATE rigExec rigExecScene rigExecG
 target_compile_definitions(testRigExecGpuDeform PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecGpuDeform COMMAND testRigExecGpuDeform)
-# The same program with the executor's start forced to throw: every
-# concurrent Get() must still settle on the terminal failed state.
-rigexec_add_test(NAME testRigExecGpuDeformStartupThrow COMMAND testRigExecGpuDeform)
-set_tests_properties(testRigExecGpuDeformStartupThrow PROPERTIES
-    ENVIRONMENT "RIGEXEC_GPU_TEST_THROW_STARTUP=1")
-# The cloth's device solve against the CPU kernel, and a live rig on it.
 add_executable(testRigExecGpuCloth tests/testRigExecGpuCloth.cpp)
 target_link_libraries(testRigExecGpuCloth PRIVATE rigExec rigExecScene rigExecGpu)
 target_compile_definitions(testRigExecGpuCloth PRIVATE
@@ -1560,6 +1600,10 @@ add_executable(testRigExecGpuDevice tests/testRigExecGpuDevice.cpp)
 target_link_libraries(testRigExecGpuDevice PRIVATE rigExecOpCore
     rigExecEvalCore Threads::Threads)
 rigexec_add_test(NAME testRigExecGpuDevice COMMAND testRigExecGpuDevice)
+add_executable(testRigExecGpuVulkan tests/testRigExecGpuVulkan.cpp)
+target_link_libraries(testRigExecGpuVulkan PRIVATE rigExecGpuDevice)
+rigexec_add_test(NAME testRigExecGpuVulkan COMMAND testRigExecGpuVulkan)
+set_tests_properties(testRigExecGpuVulkan PROPERTIES SKIP_RETURN_CODE 77)
 add_executable(rigExecGenSchema tools/rigExecGenSchema.cpp)
 target_link_libraries(rigExecGenSchema PRIVATE rigExecOpCore)
 target_include_directories(rigExecGenSchema PRIVATE
@@ -1762,7 +1806,7 @@ target_link_libraries(testRigExecSurfaceKernelCache PRIVATE rigExecMathKernels)
 rigexec_add_test(NAME testRigExecSurfaceKernelCache COMMAND testRigExecSurfaceKernelCache)
 
 add_executable(testRigExecExecGoldens tests/testRigExecExecGoldens.cpp)
-target_link_libraries(testRigExecExecGoldens PRIVATE rigExec)
+target_link_libraries(testRigExecExecGoldens PRIVATE rigExec usdGeom)
 target_compile_definitions(testRigExecExecGoldens PRIVATE ${_rigexec_schema_resource_define})
 rigexec_add_exec_rows_test(NAME computed_ik_space
     STAGE "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/computed_ik_space.usda"
@@ -1928,6 +1972,15 @@ endif()  # RIGEXEC_WITH_USD
 add_executable(testRigExecFormat tests/testRigExecFormat.cpp)
 target_link_libraries(testRigExecFormat PRIVATE rigExecBinary)
 rigexec_add_test(NAME testRigExecFormat COMMAND testRigExecFormat)
+
+add_executable(testRigExecGoldenSets tests/testRigExecGoldenSets.cpp)
+rigexec_add_test(NAME testRigExecGoldenComparator
+    COMMAND testRigExecGoldenSets --self-test)
+rigexec_add_test(NAME testRigExecGoldenSetsAgree
+    COMMAND testRigExecGoldenSets --agree
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/execRows")
+set_tests_properties(testRigExecGoldenComparator testRigExecGoldenSetsAgree
+    PROPERTIES LABELS "golden")
 
 if (RIGEXEC_WITH_USD)
 add_executable(testRigExecBinary tests/testRigExecBinary.cpp)
@@ -2282,12 +2335,12 @@ add_executable(testRigExecOneLoopAcceptance tests/testRigExecOneLoopAcceptance.c
 target_link_libraries(testRigExecOneLoopAcceptance PRIVATE rigExec rigExecBake rigExecRuntime rigExecSampler)
 target_compile_definitions(testRigExecOneLoopAcceptance PRIVATE ${_rigexec_schema_resource_define})
 foreach(_schedule serial parallel)
-    rigexec_add_test(NAME testRigExecOneLoopAcceptance_${_schedule}
+    rigexec_add_test(NAME testRigExecOneLoopAcceptance_dispatched_${_schedule}
         COMMAND testRigExecOneLoopAcceptance "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
-    set_tests_properties(testRigExecOneLoopAcceptance_${_schedule} PROPERTIES
+    set_tests_properties(testRigExecOneLoopAcceptance_dispatched_${_schedule} PROPERTIES
         ENVIRONMENT "RIGEXEC_BAKED_SCHEDULE=${_schedule}")
-    set_property(TEST testRigExecOneLoopAcceptance_${_schedule} APPEND
-        PROPERTY ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1")
+    set_property(TEST testRigExecOneLoopAcceptance_dispatched_${_schedule} APPEND
+        PROPERTY ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1;RIGEXEC_BAKED_INLINE_US=0")
 endforeach()
 
 # A vertex group forwards points its mover does not weight without
@@ -2341,11 +2394,18 @@ foreach(_schedule serial parallel)
 endforeach()
 
 # Exercise the default scheduler and production grain, with no schedule override.
-rigexec_add_test(NAME testRigExecOneLoopAcceptance_production
+rigexec_add_test(NAME testRigExecOneLoopAcceptance_production_dispatched
     COMMAND testRigExecOneLoopAcceptance "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
-set_tests_properties(testRigExecOneLoopAcceptance_production PROPERTIES
-    ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1"
+set_tests_properties(testRigExecOneLoopAcceptance_production_dispatched PROPERTIES
+    ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1;RIGEXEC_BAKED_INLINE_US=0"
     ENVIRONMENT_MODIFICATION "RIGEXEC_BAKED_SCHEDULE=unset:;RIGEXEC_BAKED_GRAIN_US=unset:"
+    LABELS "one-loop")
+rigexec_add_test(NAME testRigExecOneLoopAcceptance_production_defaults
+    COMMAND testRigExecOneLoopAcceptance "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+        --inline-parity)
+set_tests_properties(testRigExecOneLoopAcceptance_production_defaults PROPERTIES
+    ENVIRONMENT "RIGEXEC_ENABLE_PARALLEL_EVAL=1"
+    ENVIRONMENT_MODIFICATION "RIGEXEC_BAKED_SCHEDULE=unset:;RIGEXEC_BAKED_GRAIN_US=unset:;RIGEXEC_BAKED_INLINE_US=unset:"
     LABELS "one-loop")
 rigexec_add_test(NAME testRigExecOneLoopRetired
     COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"

@@ -139,8 +139,17 @@ RigExecBakedAddConstraintOp(const RigExecBakedProgramImpl &B,
                                    std::to_string(node));
         builder->Connect(RigExecNodeId(o - 1), RigExecBakedConstraintOut(B, w),
                          node, ConstraintDeltaSolved());
-        look(node, ConstraintDeltaBase(), L::ConstraintDeltaBase, -1, R(0));
-        look(node, ConstraintDeltaBaseOk(), L::ConstraintDeltaBase, -1, R(1));
+        const auto written = [&](const RigExecPortHandle &port, uint8_t read) {
+            builder->BindInput(node, port);
+            layout->hostInputs.push_back(
+                {node, port.Index(), eval::OpHostSource::Written,
+                 uint32_t(layout->writtenInputs.size())});
+            layout->writtenInputs.push_back(
+                {uint8_t(eval::OpWrittenKind::DeltaBase), uint32_t(c.deltaBase),
+                 read});
+        };
+        written(ConstraintDeltaBase(), 0);
+        written(ConstraintDeltaBaseOk(), 1);
         look(node, ConstraintDeltaWeight(), L::ConstraintEnvelope, -1,
              R::DeltaWeight);
         builder->BindOutput(node, ConstraintDeltaDelta());

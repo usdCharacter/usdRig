@@ -34,6 +34,28 @@ enum class OpHostSource : uint8_t {
     /// A value the host looks up before the node runs: \p object indexes
     /// the layout's lookups. Which source answers may change per frame.
     Lookup = 4,
+    Written = 5,
+};
+
+enum class OpWrittenKind : uint8_t {
+    DeltaBase = 0,
+    NativeSource = 1,
+    XformSeed = 2,
+    Intervening = 3,
+};
+
+constexpr bool
+OpWrittenKindFree(uint8_t kind)
+{
+    return kind == uint8_t(OpWrittenKind::NativeSource) ||
+           kind == uint8_t(OpWrittenKind::XformSeed) ||
+           kind == uint8_t(OpWrittenKind::Intervening);
+}
+
+struct OpWrittenInput {
+    uint8_t kind = 0;
+    uint32_t object = 0;
+    uint8_t read = 0;
 };
 
 /// OpLookup::source: the family of the rig's values a lookup reads. The
@@ -120,9 +142,6 @@ enum class OpLookupSource : uint8_t {
     /// An input of IK/FK match constraint commit `object`
     /// (OpIkFkMatchRead).
     IkFkMatchInput = 37,
-    /// The authored transform of constraint commit `object`'s geometry
-    /// target: `read` 0 the Mat4d, 1 whether it was read (Bool).
-    ConstraintDeltaBase = 26,
     /// DoubleArray: the values of provider slot `object`'s avar bindings,
     /// its varying ones then its constant ones, each in program order.
     AvarBindings = 27,
@@ -494,7 +513,6 @@ OpConstraintLookupSource(uint8_t source)
 {
     return (source >= uint8_t(OpLookupSource::ConstraintSources) &&
             source <= uint8_t(OpLookupSource::HarmonicsInput)) ||
-           source == uint8_t(OpLookupSource::ConstraintDeltaBase) ||
            source == uint8_t(OpLookupSource::SingleChainIkInput) ||
            source == uint8_t(OpLookupSource::IkFkMatchInput);
 }
@@ -1153,6 +1171,8 @@ struct OpStepLayout {
     std::shared_ptr<const RigExecProgram> program;
     std::vector<OpHostInput> hostInputs;
     std::vector<OpLookup> lookups;
+    std::vector<OpWrittenInput> writtenInputs;
+    std::vector<uint32_t> writtenIds;
     std::vector<OpHostOutput> hostOutputs;
     std::vector<OpConstant> constants;
     std::vector<OpChainLayout> chains;
@@ -1164,7 +1184,7 @@ struct OpStepLayout {
     /// Per program node: its chain and member index, or kRigExecInvalidIndex.
     std::vector<uint32_t> chainOf, memberOf;
     std::vector<uint32_t> hostInputIds;
-    std::vector<uint8_t> grouped;
+    std::vector<uint8_t> grouped, written;
     std::vector<uint32_t> batchOf, batchSlot, batchSizes;
     std::vector<std::vector<uint32_t>> lookupsOf, hostOutputsOf;
     std::vector<uint32_t> echoStart, echoes;
@@ -1378,6 +1398,7 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
     }
     layout->hostInputIds.clear();
     layout->grouped.clear();
+    layout->written.clear();
     layout->keyed.clear();
     layout->chainKeyed.assign(chains, 0);
     layout->lookupsOf.assign(nodes, std::vector<uint32_t>());
@@ -1399,6 +1420,7 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
         const uint8_t grouped =
             (flags & kRigExecPortNeighbourhood) ? uint8_t(2) : uint8_t(1);
         layout->grouped.push_back(0);
+        layout->written.push_back(0);
         layout->keyed.push_back(0);
         if (input.source == OpHostSource::ChainPoints) {
             if (!member || !points)
@@ -1408,6 +1430,19 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
                                         ", which does not read them point "
                                         "by point in a range chain");
             layout->grouped.back() = grouped;
+        }
+        if (input.source == OpHostSource::Written) {
+            if (input.object >= layout->writtenInputs.size() || member ||
+                points ||
+                layout->writtenInputs[input.object].kind !=
+                    uint8_t(OpWrittenKind::DeltaBase))
+                return OpLayoutFail(error,
+                                    "node " + std::to_string(input.node) +
+                                        " reads written input " +
+                                        std::to_string(input.object) +
+                                        ", which the layout lacks or a range "
+                                        "chain reads");
+            layout->written.back() = 1;
         }
         if (input.source == OpHostSource::Lookup) {
             if (input.object >= layout->lookups.size())
@@ -1542,6 +1577,26 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
         }
         layout->hostInputIds.push_back(id);
     }
+    layout->writtenIds.resize(layout->writtenInputs.size(),
+                              kRigExecInvalidIndex);
+    for (uint32_t w = 0; w < layout->writtenInputs.size(); ++w)
+        if (!OpWrittenKindFree(layout->writtenInputs[w].kind))
+            layout->writtenIds[w] = kRigExecInvalidIndex;
+    for (uint32_t i = 0; i < layout->hostInputs.size(); ++i) {
+        if (!layout->written[i])
+            continue;
+        uint32_t &id = layout->writtenIds[layout->hostInputs[i].object];
+        if (id != kRigExecInvalidIndex)
+            return OpLayoutFail(
+                error, "written input " +
+                           std::to_string(layout->hostInputs[i].object) +
+                           " feeds two ports");
+        id = layout->hostInputIds[i];
+    }
+    for (uint32_t w = 0; w < layout->writtenInputs.size(); ++w)
+        if (layout->writtenIds[w] == kRigExecInvalidIndex)
+            return OpLayoutFail(error, "written input " + std::to_string(w) +
+                                           " feeds nothing");
     layout->groupedOf.assign(chains, std::vector<uint32_t>());
     for (uint32_t i = 0; i < layout->hostInputs.size(); ++i)
         if (layout->grouped[i])
@@ -1740,6 +1795,62 @@ CopyOpLookups(const OpStepState &from, OpStepState *to)
     to->valueBytes = from.valueBytes;
 }
 
+template <class TypeOf>
+void
+BindOpFreeInputs(OpStepLayout *layout, RigExecRigDescBuilder *builder,
+                 TypeOf &&typeOf)
+{
+    layout->writtenIds.resize(layout->writtenInputs.size(),
+                              kRigExecInvalidIndex);
+    for (uint32_t w = 0; w < layout->writtenInputs.size(); ++w)
+        if (OpWrittenKindFree(layout->writtenInputs[w].kind) &&
+            layout->writtenIds[w] == kRigExecInvalidIndex)
+            layout->writtenIds[w] = builder->AddInput(typeOf(w)).index;
+}
+
+inline bool
+IndexOpWrittenInputs(const OpStepLayout &layout, OpWrittenKind kind,
+                     uint8_t reads, size_t count, std::vector<uint32_t> *index,
+                     std::string *error)
+{
+    index->assign(count * reads, kRigExecInvalidIndex);
+    for (uint32_t w = 0; w < layout.writtenInputs.size(); ++w) {
+        const OpWrittenInput &written = layout.writtenInputs[w];
+        if (written.kind != uint8_t(kind))
+            continue;
+        if (written.object >= count || written.read >= reads)
+            return OpLayoutFail(error, "written input " + std::to_string(w) +
+                                           " names no value of its kind");
+        uint32_t &at = (*index)[size_t(written.object) * reads + written.read];
+        if (at != kRigExecInvalidIndex)
+            return OpLayoutFail(error, "written input " + std::to_string(w) +
+                                           " repeats another");
+        at = w;
+    }
+    return true;
+}
+
+inline bool
+WriteOpInput(const OpStepLayout &layout, RigExecInputWriter *writer,
+             uint32_t written, const void *value)
+{
+    return written == kRigExecInvalidIndex ||
+           (written < layout.writtenIds.size() &&
+            writer->Set(RigExecInputId{layout.writtenIds[written]}, value));
+}
+
+inline const void *
+OpWrittenValue(const OpStepLayout &layout, const RigExecRunState &run,
+               uint32_t written)
+{
+    RigExecValueRef ref;
+    if (written >= layout.writtenIds.size() || !layout.program ||
+        !RigExecResolveInput(*layout.program,
+                             RigExecInputId{layout.writtenIds[written]}, &ref))
+        return nullptr;
+    return run.GetValue(ref);
+}
+
 /// Points node \p node's looked-up arrays at nothing, so a state copied
 /// after its run holds no borrow of a buffer its host has since released.
 inline void
@@ -1822,6 +1933,8 @@ BindOpStepState(const OpStepLayout &layout, Host &host, OpStepState *state,
                 return false;
             continue;
         }
+        if (layout.written[i])
+            continue;
         if (input.source == OpHostSource::Lookup && !layout.grouped[i]) {
             const RigExecPortDesc &port =
                 layout.nodes[input.node].op->ports[input.port];
@@ -1927,7 +2040,6 @@ OpLookUp(Host &host, uint32_t index, const OpLookup &lookup,
     case OpLookupSource::HarmonicsInput:
     case OpLookupSource::SingleChainIkInput:
     case OpLookupSource::IkFkMatchInput:
-    case OpLookupSource::ConstraintDeltaBase:
         return host.LookUpConstraint(index, lookup, type, value, error);
     case OpLookupSource::SolverInput:
         return host.LookUpSolver(index, lookup, type, value, error);

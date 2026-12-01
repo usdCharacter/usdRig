@@ -108,6 +108,17 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     program.poses = file.pose.get();
     program.requiredStageFramesAdmission =
         *file.pose->requiredStageFramesAdmission;
+    for (const auto &transform : file.transformInputs) {
+        RrMat4d matrix;
+        for (size_t r = 0; r < 4; ++r)
+            for (size_t c = 0; c < 4; ++c)
+                matrix[r][c] = (*transform->value)[r * 4 + c];
+        program.transformValues.push_back(matrix);
+        program.transformHas.push_back(
+            (transform->flags & uint8_t(RigExecWireInputSlotFlags::HasValue))
+                ? 1
+                : 0);
+    }
     program.geometry = file.geometry.get();
     program.statics.file = &file;
     program.geoSettings = RrGeoSettingsFromEnvironment();
@@ -640,13 +651,7 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     store.chainBaseDirty.assign(geometry.chains.size(), 0);
     store.lastHaveBase.assign(geometry.chains.size(), 0);
     store.derivedHaveBase.assign(geometry.derivedIndex.size(), 0);
-    store.nativeFrames.assign(poses.nativeSources.size(), RrPointFrame());
-    store.nativeFrameOk.assign(poses.nativeSources.size(), 0);
     store.switchFrames.assign(poses.spaceCheckpoints.size(), identity);
-    store.xformBase.assign(file.slotMeta->xformSlots.size(), identity);
-    store.lastXformBase.assign(file.slotMeta->xformSlots.size(), identity);
-    store.deltaBaseMatrix.assign(geometry.deltaBasePaths.size(), identity);
-    store.deltaBaseOk.assign(geometry.deltaBasePaths.size(), 0);
     store.deltaValues.assign(geometry.deltaBasePaths.size(), identity);
     store.deltaPresent.assign(geometry.deltaBasePaths.size(), 0);
     store.revisionRan.assign(revisions, 0);
@@ -722,6 +727,9 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     }
     if (!RrOpenOpNodes(&program, error)) {
         return fail(error ? *error : std::string("op nodes failed to open"));
+    }
+    if (!program.opNodes && !file.slotMeta->xformSlots.empty()) {
+        return fail("xform slots without op nodes to hold their seeds");
     }
     // History ticks open their own program from these (ExecuteHistory).
     if (!program.windowedOps.empty()) {

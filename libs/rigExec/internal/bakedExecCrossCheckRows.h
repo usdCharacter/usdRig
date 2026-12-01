@@ -30,12 +30,10 @@ void RigExecExecCheckApplyAfterStep(RigExecExecCheckInput &input,
                                     bool frameMatrixInvalid,
                                     bool emptySolveFrames);
 
-/// The compiler and platform a recorded row golden belongs to, such as
-/// linux-x86_64-gcc13: only that configuration compares its bits.
 std::string RigExecExecRowsReference();
-/// The three header lines of a row golden for \p fixture's rig \p rig.
 std::string RigExecExecRowsGoldenHeader(const std::string &fixture,
-                                        const SdfPath &rig, bool simd);
+                                        const SdfPath &rig, bool simd,
+                                        double extent, bool history);
 
 /// Whether rows are judged by OpenExec as they are built, or only captured.
 enum class RigExecExecCheckMode { Judge, Capture };

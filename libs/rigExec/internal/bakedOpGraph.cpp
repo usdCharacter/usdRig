@@ -252,6 +252,8 @@ BuildSourceLeafIndex(RigExecBakedProgramImpl *program)
         }
         for (const uint32_t id : step.leaves)
             head(id);
+        for (const uint32_t at : step.interveningReads)
+            watch(K::Written, uint8_t(eval::OpWrittenKind::Intervening), at, c);
         for (const uint32_t id : step.overrideSlots)
             slot(id);
         for (const int walk : step.readerWalks) {
@@ -402,6 +404,15 @@ WatchEntry(const RigExecBakedProgramImpl &B,
                       "double bits");
         std::memcpy(&now, &list[entry.at].input.constant, sizeof(now));
         return bits(now) || take;
+    }
+    case K::Written: {
+        const GfMatrix4d now = RigExecBakedIntervening(B, entry.at);
+        const bool same = !take && value.IsHolding<GfMatrix4d>() &&
+                          std::memcmp(value.UncheckedGet<GfMatrix4d>().data(),
+                                      now.data(), 16 * sizeof(double)) == 0;
+        if (!same)
+            value = VtValue(now);
+        return !same;
     }
     }
     return true;
@@ -1297,17 +1308,24 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
                                    force, callbacks, &B.opExecution, &error,
                                    &B.opWorkspace, &state.candidateOps);
     };
+    pxr::WorkDispatcher *dispatcher = nullptr;
     if (state.parallel && !RigExecFrozenSerialActive()) {
-        pxr::WorkWithScopedParallelism([&] {
-            pxr::WorkDispatcher dispatcher;
-            callbacks.dispatch = [&](std::function<void()> task) {
-                dispatcher.Run(std::move(task));
-            };
-            callbacks.wait = [&] { dispatcher.Wait(); };
-            execute();
-        });
-    } else
-        execute();
+        callbacks.dispatch = [&](std::function<void()> task) {
+            dispatcher->Run(std::move(task));
+        };
+        callbacks.wait = [&] { dispatcher->Wait(); };
+        callbacks.parallelRegion = [&](const std::function<void()> &region) {
+            pxr::WorkWithScopedParallelism([&] {
+                pxr::WorkDispatcher scoped;
+                dispatcher = &scoped;
+                region();
+                dispatcher = nullptr;
+            });
+        };
+        callbacks.costs = &B.clustering.opCosts;
+        callbacks.inlineBelow = B.clustering.inlineUs;
+    }
+    execute();
     if (B.opState && B.opState->run)
         B.opState->run->PublishHostFrame(ok, ok ? std::string()
                                                 : OpFrameFailure(B, error));
@@ -1466,6 +1484,8 @@ RigExecBakedTranslateOpGraph(RigExecBakedProgramImpl *B, std::string *error)
     view = {};
     view.grainUs = grain;
     view.serialCost = total;
+    view.opCosts = costs;
+    view.inlineUs = RigExecBakedScheduleInlineUs();
     // The view starts with no cluster times, so none is listed.
     B->timedClusters.clear();
     view.clusterOf.assign(B->opGraph.opClusters.begin(),
