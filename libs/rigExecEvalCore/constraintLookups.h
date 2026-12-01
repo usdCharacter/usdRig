@@ -8,6 +8,7 @@
 
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecEvalCore/pose.h"
+#include "rigExecMath/real.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecStdTypes/stdTypes.h"
 
@@ -25,7 +26,7 @@ namespace eval {
 /// solves this frame.
 struct ConstraintGate {
     bool enabled = false;
-    double weight = 0.0;
+    RigExecReal weight = 0.0;
     bool open = false;
 };
 
@@ -56,11 +57,11 @@ struct ConstraintStepCache {
     bool limbRead = false;
     bool limbReadable = false;
     PoseIkFkFacts match;
-    std::array<rigExecStd::Mat4d, 10> limb;
-    std::array<rigExecStd::Mat4d, 8> limbRests;
+    std::array<rigExecStd::Mat4r, 10> limb;
+    std::array<rigExecStd::Mat4r, 8> limbRests;
     bool hasSpace = false;
-    rigExecStd::Mat4d spaceRest;
-    rigExecStd::Mat4d spacePosed;
+    rigExecStd::Mat4r spaceRest;
+    rigExecStd::Mat4r spacePosed;
     bool matched = false;
     uint32_t shownMask = 0;
 };
@@ -76,19 +77,19 @@ Fail(std::string *error, const std::string &why)
 }
 
 template <class Math>
-rigExecStd::Vec3d
+rigExecStd::Vec3r
 ToStd(const typename Math::Vec3 &v)
 {
-    return rigExecStd::Vec3d(v[0], v[1], v[2]);
+    return rigExecStd::Vec3r(v[0], v[1], v[2]);
 }
 
 template <class Math>
-rigExecStd::Mat4d
+rigExecStd::Mat4r
 ToStd(const typename Math::Mat4 &m)
 {
-    static_assert(sizeof(m) == sizeof(rigExecStd::Mat4d),
+    static_assert(sizeof(m) == sizeof(rigExecStd::Mat4r),
                   "a pose matrix is sixteen doubles");
-    rigExecStd::Mat4d out;
+    rigExecStd::Mat4r out;
     std::memcpy(static_cast<void *>(&out), &m, sizeof(out));
     return out;
 }
@@ -106,7 +107,7 @@ ToStd(const std::array<typename Math::Vec3, 4> &points, unsigned flags)
 
 template <class Math>
 typename Math::Mat4
-FromStd(const rigExecStd::Mat4d &m)
+FromStd(const rigExecStd::Mat4r &m)
 {
     typename Math::Mat4 out = Math::Identity4();
     std::memcpy(static_cast<void *>(&out), &m, sizeof(m));
@@ -156,7 +157,7 @@ GateOf(const PoseConstraintGateFacts &facts, ConstraintGate *gate)
     gate->enabled = facts.enabled;
     if (!facts.enabled)
         return true;
-    double weight = 1.0;
+    RigExecReal weight = 1.0;
     if (facts.hasWeightObject && !facts.pointsTarget) {
         if (!facts.fieldOk || facts.fieldCount != 1)
             return false;
@@ -261,7 +262,7 @@ SourceError(Host &host, size_t w, size_t k)
 /// Source \p k's weight as the mover reads it: its table entry, 1 where
 /// the tables do not cover the sources (the arrays lookup reports that).
 template <class Host>
-double
+RigExecReal
 SourceWeight(Host &host, size_t w, size_t k, size_t sources)
 {
     const auto a = host.inputs().constraintArrays(w);
@@ -295,7 +296,7 @@ ReadLimb(Host &host, ConstraintStepCache &cache, size_t w, std::string *error)
         commit.sourceReads.count < 10)
         return Fail(error, "names an incomplete IK/FK match");
     const auto matrixOf = [](const std::array<typename Math::Vec3, 4> &points,
-                             unsigned flags, rigExecStd::Mat4d *out) {
+                             unsigned flags, rigExecStd::Mat4r *out) {
         typename Math::Mat4 m = Math::Identity4();
         if (!(flags & pose_ops::kPoseFrameValid) ||
             !pose_ops::PointsToMatrix<Math>(pose_ops::IdentityLandmarks<Math>(),
@@ -313,13 +314,13 @@ ReadLimb(Host &host, ConstraintStepCache &cache, size_t w, std::string *error)
     std::array<typename Math::Vec3, 4> points =
         pose_ops::IdentityLandmarks<Math>();
     unsigned flags = 0;
-    const auto restOf = [&](int slot, rigExecStd::Mat4d *out) {
+    const auto restOf = [&](int slot, rigExecStd::Mat4r *out) {
         return slot >= 0 &&
                host.inputs().restFrame(size_t(slot), &points, &flags) &&
                matrixOf(points, flags, out);
     };
-    cache.limb.fill(rigExecStd::Mat4d(1.0));
-    cache.limbRests.fill(rigExecStd::Mat4d(1.0));
+    cache.limb.fill(rigExecStd::Mat4r(1.0));
+    cache.limbRests.fill(rigExecStd::Mat4r(1.0));
     bool usable = true;
     for (size_t i = 0; usable && i < 10; ++i)
         usable = slotOf(i) >= 0 &&
@@ -330,8 +331,8 @@ ReadLimb(Host &host, ConstraintStepCache &cache, size_t w, std::string *error)
         usable = restOf(slotOf(i < 3 ? i : i + 2), &cache.limbRests[i]);
     cache.limbReadable = usable;
     cache.hasSpace = false;
-    cache.spaceRest = rigExecStd::Mat4d(1.0);
-    cache.spacePosed = rigExecStd::Mat4d(1.0);
+    cache.spaceRest = rigExecStd::Mat4r(1.0);
+    cache.spacePosed = rigExecStd::Mat4r(1.0);
     const int space = cache.facts.spaceSlot;
     typename Math::Mat4 posed = Math::Identity4();
     if (space >= 0 && restOf(space, &cache.spaceRest) &&
@@ -368,12 +369,12 @@ IkPolePoint(Host &host, ConstraintStepCache &cache, size_t w, size_t poles,
                         : std::string("has unusable pole-vector "
                                       "weights"));
     typename Math::Vec3 sum = Math::Vec3Of(0, 0, 0);
-    double total = 0.0;
+    RigExecReal total = 0.0;
     for (size_t k = 0; k < poles; ++k) {
         if (!host.inputs().ikPoleBounds(w, k) || k >= arrays.poleWeightCount)
             return Fail(error,
                         "names no pole-vector object " + std::to_string(k));
-        const double weight = arrays.poleWeights[k];
+        const RigExecReal weight = arrays.poleWeights[k];
         if (!std::isfinite(weight) || weight < 0)
             return Fail(error, "has a negative or non-finite pole-vector "
                                "weight");
@@ -389,7 +390,7 @@ IkPolePoint(Host &host, ConstraintStepCache &cache, size_t w, size_t poles,
     }
     if (total <= 0) {
         cache.note = ConstraintNote::PoleWeightless;
-        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const RigExecReal nan = std::numeric_limits<RigExecReal>::quiet_NaN();
         *pole = Math::Vec3Of(nan, nan, nan);
         return true;
     }
@@ -473,14 +474,14 @@ WorldUp(Host &host, size_t w, int32_t mode,
 /// \p ch at kMatchChannelStride doubles from \p v, as the match ops read
 /// them.
 inline void
-PackMatchChannels(const RigExecIkFkMatchChannels &ch, double *v)
+PackMatchChannels(const RigExecIkFkMatchChannels &ch, RigExecReal *v)
 {
     for (int k = 0; k < 3; ++k) {
         v[k] = ch.t[k];
         v[3 + k] = ch.s[k];
         v[6 + k] = ch.r[k];
         v[10 + k] = ch.sign[k];
-        v[15 + k] = double(ch.order[k]);
+        v[15 + k] = RigExecReal(ch.order[k]);
     }
     v[9] = ch.spin;
     v[13] = ch.units;
@@ -510,7 +511,7 @@ LookUpComposeInput(const Inputs &inputs, size_t slot, uint8_t read,
     }
     if (R(read) == R::MatchChannels) {
         RigExecIkFkMatchChannels ch;
-        double *out = nullptr;
+        RigExecReal *out = nullptr;
         if (!inputs.matchChannels(slot, &ch) ||
             !Elements(type, value, constraint_lookups::kMatchChannelStride,
                       &out))
@@ -523,7 +524,7 @@ LookUpComposeInput(const Inputs &inputs, size_t slot, uint8_t read,
         return false;
     switch (R(read)) {
     case R::Avars: {
-        double *out = nullptr;
+        RigExecReal *out = nullptr;
         if (!Elements(type, value, 11, &out))
             return false;
         std::copy(view.avars11, view.avars11 + 11, out);
@@ -592,7 +593,7 @@ LookUpSwitchInput(const Inputs &inputs, size_t sw, uint8_t read,
         return inputs.switchMatrix(sw, R(read), 0, &m) &&
                Put(type, value, ToStd<Math>(m));
     const size_t count = inputs.switchSourceCount(sw);
-    rigExecStd::Mat4d *out = nullptr;
+    rigExecStd::Mat4r *out = nullptr;
     if (!Elements(type, value, count, &out))
         return false;
     for (size_t k = 0; k < count; ++k) {
@@ -625,8 +626,8 @@ LookUpRestInput(const Inputs &inputs, size_t slot, OpRestRead read,
     typename Math::Mat4 m = Math::Identity4();
     switch (read) {
     case R::RestAvars:
-        return Fill<double>(type, value, 6,
-                            [&](size_t k) { return inputs.restAvar(slot, k); });
+        return Fill<RigExecReal>(
+            type, value, 6, [&](size_t k) { return inputs.restAvar(slot, k); });
     case R::RestSpace:
         return Put(type, value,
                    ToStd<Math>(inputs.ladderSpace(slot, kPoseLadderRestSpace)));
@@ -651,7 +652,7 @@ LookUpLadderInput(const Inputs &inputs, size_t slot, OpLadderRead read,
     typename Math::Mat4 m = Math::Identity4();
     switch (read) {
     case R::Spaces:
-        return Fill<rigExecStd::Mat4d>(type, value, 6, [&](size_t c) {
+        return Fill<rigExecStd::Mat4r>(type, value, 6, [&](size_t c) {
             return ToStd<Math>(inputs.ladderSpace(slot, int(c) + 1));
         });
     case R::Authored:
@@ -672,7 +673,7 @@ LookUpLadderInput(const Inputs &inputs, size_t slot, OpLadderRead read,
     case R::RotationSign:
         return Put(type, value, ToStd<Math>(inputs.ladderRotationSign(slot)));
     case R::DefaultAvars:
-        return Fill<double>(type, value, 6, [&](size_t k) {
+        return Fill<RigExecReal>(type, value, 6, [&](size_t k) {
             return inputs.defaultAvar(slot, k);
         });
     case R::OwnRest:
@@ -781,7 +782,7 @@ LookUpConstraint(Host &host, ConstraintStepCache &cache, const OpLookup &lookup,
         const bool usable =
             a.ok && a.weightCount == sources && a.offsetCount == sources;
         if (lookup.read == uint8_t(R::SourceWeights)) {
-            double *out = nullptr;
+            RigExecReal *out = nullptr;
             if (!Elements(type, value, sources, &out))
                 return bad();
             for (size_t k = 0; k < sources; ++k)
@@ -794,12 +795,12 @@ LookUpConstraint(Host &host, ConstraintStepCache &cache, const OpLookup &lookup,
         const auto *offsets = lookup.read == uint8_t(R::TranslationOffsets)
                                   ? a.translationOffsets
                                   : a.rotationOffsets;
-        rigExecStd::Vec3d *out = nullptr;
+        rigExecStd::Vec3r *out = nullptr;
         if (!Elements(type, value, sources, &out))
             return bad();
         for (size_t k = 0; k < sources; ++k)
             out[k] = usable ? ToStd<Math>(offsets[k])
-                            : rigExecStd::Vec3d(0.0, 0.0, 0.0);
+                            : rigExecStd::Vec3r(0.0, 0.0, 0.0);
         return true;
     }
     case L::ConstraintLeaf: {
@@ -930,7 +931,7 @@ LookUpConstraint(Host &host, ConstraintStepCache &cache, const OpLookup &lookup,
         case S::Pole:
         case S::Twist: {
             typename Math::Vec3 pole = Math::Vec3Of(0.0, 1.0, 0.0);
-            double twist = 0.0;
+            RigExecReal twist = 0.0;
             host.inputs().ikPoleVector(w, &pole, &twist);
             if (lookup.read == uint8_t(S::Twist))
                 return Put(type, value, twist) || bad();
@@ -951,8 +952,8 @@ LookUpConstraint(Host &host, ConstraintStepCache &cache, const OpLookup &lookup,
         if (!ReadLimb(host, cache, w, error))
             return false;
         const uint8_t r = lookup.read;
-        const auto matrices = [&](const rigExecStd::Mat4d *m, size_t count) {
-            rigExecStd::Mat4d *out = nullptr;
+        const auto matrices = [&](const rigExecStd::Mat4r *m, size_t count) {
+            rigExecStd::Mat4r *out = nullptr;
             if (!Elements(type, value, count, &out))
                 return bad();
             std::copy(m, m + count, out);
@@ -972,7 +973,7 @@ LookUpConstraint(Host &host, ConstraintStepCache &cache, const OpLookup &lookup,
         if (r == uint8_t(M::Rests))
             return matrices(cache.limbRests.data(), cache.limbRests.size());
         if (r == uint8_t(M::Channels)) {
-            double *out = nullptr;
+            RigExecReal *out = nullptr;
             if (!Elements(type, value, 5 * kMatchChannelStride, &out))
                 return bad();
             std::fill(out, out + 5 * kMatchChannelStride, 0.0);
@@ -1037,10 +1038,10 @@ LookUpConstraint(Host &host, ConstraintStepCache &cache, const OpLookup &lookup,
                    bad();
         if (read == S::Active)
             return Put(type, value, 0.0) || bad();
-        rigExecStd::Mat4d *none = nullptr;
+        rigExecStd::Mat4r *none = nullptr;
         if (read == S::SourceDefaults || read == S::SourcePosed)
             return Elements(type, value, 0, &none) || bad();
-        return Put(type, value, rigExecStd::Mat4d(1.0)) || bad();
+        return Put(type, value, rigExecStd::Mat4r(1.0)) || bad();
     }
     default:
         return bad();
@@ -1160,13 +1161,14 @@ StoreChain(Host &host, size_t w, const rigExecRig::PointFrameArray &solved,
 template <class Host>
 bool
 StoreMatchValues(Host &host, const ConstraintStepCache &cache, size_t w,
-                 uint8_t target, const rigExecStd::RigExecArray<double> &values,
+                 uint8_t target,
+                 const rigExecStd::RigExecArray<RigExecReal> &values,
                  std::string *error)
 {
     if (!cache.matched)
         return true;
-    double *ik = nullptr;
-    double *fk = nullptr;
+    RigExecReal *ik = nullptr;
+    RigExecReal *fk = nullptr;
     const bool isIk = target == uint8_t(OpOutputTarget::IkFkMatchIkValues);
     const size_t count = isIk ? 11 : 20;
     if (!host.state().matchValueOut(w, &ik, &fk))
@@ -1184,7 +1186,7 @@ StoreMatchValues(Host &host, const ConstraintStepCache &cache, size_t w,
 template <class Host>
 bool
 StoreMatchShown(Host &host, const ConstraintStepCache &cache, size_t w,
-                const rigExecStd::RigExecArray<rigExecStd::Mat4d> &shown,
+                const rigExecStd::RigExecArray<rigExecStd::Mat4r> &shown,
                 std::string *error)
 {
     using Math = typename Host::Math;
@@ -1255,12 +1257,12 @@ StoreConstraint(Host &host, ConstraintStepCache &cache,
         output.target == uint8_t(OpOutputTarget::IkFkMatchFkValues))
         return StoreMatchValues(
             host, cache, w, output.target,
-            *static_cast<const rigExecStd::RigExecArray<double> *>(value),
+            *static_cast<const rigExecStd::RigExecArray<RigExecReal> *>(value),
             error);
     if (output.target == uint8_t(OpOutputTarget::IkFkMatchShown))
         return StoreMatchShown(
             host, cache, w,
-            *static_cast<const rigExecStd::RigExecArray<rigExecStd::Mat4d> *>(
+            *static_cast<const rigExecStd::RigExecArray<rigExecStd::Mat4r> *>(
                 value),
             error);
     if (output.target == uint8_t(OpOutputTarget::SingleChainIkFrames))

@@ -10,6 +10,7 @@
 #include "rigExec/api/registry.h"
 #include "rigExec/api/runState.h"
 #include "rigExec/api/view.h"
+#include "rigExecMath/real.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -1932,7 +1933,7 @@ OpLookupAddress(const Host &host, const OpLookup &lookup,
     if (!type.triviallyCopyable)
         return nullptr;
     if (lookup.source == uint8_t(OpLookupSource::Matrix))
-        return type.size == 16 * sizeof(double)
+        return type.size == 16 * sizeof(RigExecReal)
                    ? host.Matrix(lookup.part ? OpHostSource::BaseMatrix
                                              : OpHostSource::FinalMatrix,
                                  lookup.object)
@@ -2099,16 +2100,16 @@ OpLookUp(Host &host, uint32_t index, const OpLookup &lookup,
             lookup.part ? OpHostSource::BaseMatrix : OpHostSource::FinalMatrix,
             lookup.object);
         if (!matrix || !type.triviallyCopyable ||
-            type.size != 16 * sizeof(double))
+            type.size != 16 * sizeof(RigExecReal))
             return OpLayoutFail(error, "slot " + std::to_string(lookup.object) +
                                            " has no such matrix");
         std::memcpy(value, matrix, type.size);
         return true;
     }
     case OpLookupSource::Identity: {
-        if (!type.triviallyCopyable || type.size != 16 * sizeof(double))
+        if (!type.triviallyCopyable || type.size != 16 * sizeof(RigExecReal))
             return OpLayoutFail(error, "the identity is a matrix");
-        double *m = static_cast<double *>(value);
+        RigExecReal *m = static_cast<RigExecReal *>(value);
         for (int k = 0; k < 16; ++k)
             m[k] = k % 5 == 0 ? 1.0 : 0.0;
         return true;
@@ -2117,7 +2118,7 @@ OpLookUp(Host &host, uint32_t index, const OpLookup &lookup,
     case OpLookupSource::ConstraintDelta: {
         const void *matrix = host.PresentMatrix(lookup);
         if (!matrix || !type.triviallyCopyable ||
-            type.size != 16 * sizeof(double))
+            type.size != 16 * sizeof(RigExecReal))
             return OpLayoutFail(
                 error, std::string(lookup.source ==
                                            uint8_t(OpLookupSource::FrameRecord)

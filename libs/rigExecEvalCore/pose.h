@@ -52,6 +52,7 @@
 #include "rigExecMath/poseArithmeticKernel.h"
 #include "rigExecMath/poseCommitKernel.h"
 #include "rigExecMath/rangeRunner.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecMath/spaceMatchKernel.h"
 #include "rigExecMath/switchMathKernel.h"
@@ -101,44 +102,44 @@ Multiply3(const typename Math::Mat3 &a, const typename Math::Mat3 &b)
 
 // The 3x3 determinant in Sarrus order, as both mirrors spell it.
 template <class Math>
-double
+RigExecReal
 Determinant3(const typename Math::Mat3 &m)
 {
-    const double t0 = m[0][0] * m[1][1] * m[2][2];
-    const double t1 = m[0][1] * m[1][2] * m[2][0];
-    const double t2 = m[0][2] * m[1][0] * m[2][1];
-    const double t3 = m[0][0] * m[1][2] * m[2][1];
-    const double t4 = m[0][1] * m[1][0] * m[2][2];
-    const double t5 = m[0][2] * m[1][1] * m[2][0];
+    const RigExecReal t0 = m[0][0] * m[1][1] * m[2][2];
+    const RigExecReal t1 = m[0][1] * m[1][2] * m[2][0];
+    const RigExecReal t2 = m[0][2] * m[1][0] * m[2][1];
+    const RigExecReal t3 = m[0][0] * m[1][2] * m[2][1];
+    const RigExecReal t4 = m[0][1] * m[1][0] * m[2][2];
+    const RigExecReal t5 = m[0][2] * m[1][1] * m[2][0];
     return (((t0 + t1) + t2) - t3) - t4 - t5;
 }
 
 // One 3x3 minor of rows r1/r2/r3 and columns c1/c2/c3, the
 // _GetDeterminant3 both mirrors share.
 template <class Math>
-double
+RigExecReal
 Determinant3Of(const typename Math::Mat4 &m, size_t r1, size_t r2, size_t r3,
                size_t c1, size_t c2, size_t c3)
 {
-    const double t0 = m[r1][c1] * m[r2][c2] * m[r3][c3];
-    const double t1 = m[r1][c2] * m[r2][c3] * m[r3][c1];
-    const double t2 = m[r1][c3] * m[r2][c1] * m[r3][c2];
-    const double t3 = m[r1][c1] * m[r2][c3] * m[r3][c2];
-    const double t4 = m[r1][c2] * m[r2][c1] * m[r3][c3];
-    const double t5 = m[r1][c3] * m[r2][c2] * m[r3][c1];
+    const RigExecReal t0 = m[r1][c1] * m[r2][c2] * m[r3][c3];
+    const RigExecReal t1 = m[r1][c2] * m[r2][c3] * m[r3][c1];
+    const RigExecReal t2 = m[r1][c3] * m[r2][c1] * m[r3][c2];
+    const RigExecReal t3 = m[r1][c1] * m[r2][c3] * m[r3][c2];
+    const RigExecReal t4 = m[r1][c2] * m[r2][c1] * m[r3][c3];
+    const RigExecReal t5 = m[r1][c3] * m[r2][c2] * m[r3][c1];
     return (((t0 + t1) + t2) - t3) - t4 - t5;
 }
 
 // The 4x4 determinant by expansion along the last column, as both
 // mirrors spell it.
 template <class Math>
-double
+RigExecReal
 Determinant4(const typename Math::Mat4 &m)
 {
-    const double t0 = -m[0][3] * Determinant3Of<Math>(m, 1, 2, 3, 0, 1, 2);
-    const double t1 = m[1][3] * Determinant3Of<Math>(m, 0, 2, 3, 0, 1, 2);
-    const double t2 = -m[2][3] * Determinant3Of<Math>(m, 0, 1, 3, 0, 1, 2);
-    const double t3 = m[3][3] * Determinant3Of<Math>(m, 0, 1, 2, 0, 1, 2);
+    const RigExecReal t0 = -m[0][3] * Determinant3Of<Math>(m, 1, 2, 3, 0, 1, 2);
+    const RigExecReal t1 = m[1][3] * Determinant3Of<Math>(m, 0, 2, 3, 0, 1, 2);
+    const RigExecReal t2 = -m[2][3] * Determinant3Of<Math>(m, 0, 1, 3, 0, 1, 2);
+    const RigExecReal t3 = m[3][3] * Determinant3Of<Math>(m, 0, 1, 2, 0, 1, 2);
     return ((t0 + t1) + t2) + t3;
 }
 
@@ -147,29 +148,31 @@ Determinant4(const typename Math::Mat4 &m)
 // answer (SetScale(FLT_MAX)) and returns false.
 template <class Math>
 bool
-Invert3(const typename Math::Mat3 &m, double eps, typename Math::Mat3 *out,
-        double *detOut)
+Invert3(const typename Math::Mat3 &m, RigExecReal eps, typename Math::Mat3 *out,
+        RigExecReal *detOut)
 {
-    const double a00 = m[0][0];
-    const double a01 = m[0][1];
-    const double a02 = m[0][2];
-    const double a10 = m[1][0];
-    const double a11 = m[1][1];
-    const double a12 = m[1][2];
-    const double a20 = m[2][0];
-    const double a21 = m[2][1];
-    const double a22 = m[2][2];
-    const double det = (-(a02 * a11 * a20) + a01 * a12 * a20 + a02 * a10 * a21 -
-                        a00 * a12 * a21 - a01 * a10 * a22 + a00 * a11 * a22);
+    const RigExecReal a00 = m[0][0];
+    const RigExecReal a01 = m[0][1];
+    const RigExecReal a02 = m[0][2];
+    const RigExecReal a10 = m[1][0];
+    const RigExecReal a11 = m[1][1];
+    const RigExecReal a12 = m[1][2];
+    const RigExecReal a20 = m[2][0];
+    const RigExecReal a21 = m[2][1];
+    const RigExecReal a22 = m[2][2];
+    const RigExecReal det =
+        (-(a02 * a11 * a20) + a01 * a12 * a20 + a02 * a10 * a21 -
+         a00 * a12 * a21 - a01 * a10 * a22 + a00 * a11 * a22);
     if (detOut) {
         *detOut = det;
     }
     if (!(std::fabs(det) > eps)) {
-        *out = Math::Mat3FromElements(double(FLT_MAX), 0, 0, 0, double(FLT_MAX),
-                                      0, 0, 0, double(FLT_MAX));
+        *out = Math::Mat3FromElements(RigExecReal(FLT_MAX), 0, 0, 0,
+                                      RigExecReal(FLT_MAX), 0, 0, 0,
+                                      RigExecReal(FLT_MAX));
         return false;
     }
-    const double rcp = 1.0 / det;
+    const RigExecReal rcp = 1.0 / det;
     typename Math::Mat3 inv = Math::Identity3();
     inv[0][0] = (-(a12 * a21) + a11 * a22) * rcp;
     inv[0][1] = (a02 * a21 - a01 * a22) * rcp;
@@ -190,64 +193,64 @@ Invert3(const typename Math::Mat3 &m, double eps, typename Math::Mat3 *out,
 // diagonal, 1 in [3][3]) and returns false.
 template <class Math>
 bool
-Invert4(const typename Math::Mat4 &m, double eps, typename Math::Mat4 *out,
-        double *detOut)
+Invert4(const typename Math::Mat4 &m, RigExecReal eps, typename Math::Mat4 *out,
+        RigExecReal *detOut)
 {
-    const double x00 = m[0][0];
-    const double x01 = m[0][1];
-    const double x10 = m[1][0];
-    const double x11 = m[1][1];
-    const double x20 = m[2][0];
-    const double x21 = m[2][1];
-    const double x30 = m[3][0];
-    const double x31 = m[3][1];
-    double y01 = x00 * x11 - x10 * x01;
-    double y02 = x00 * x21 - x20 * x01;
-    double y03 = x00 * x31 - x30 * x01;
-    double y12 = x10 * x21 - x20 * x11;
-    double y13 = x10 * x31 - x30 * x11;
-    double y23 = x20 * x31 - x30 * x21;
-    const double x02 = m[0][2];
-    const double x03 = m[0][3];
-    const double x12 = m[1][2];
-    const double x13 = m[1][3];
-    const double x22 = m[2][2];
-    const double x23 = m[2][3];
-    const double x32 = m[3][2];
-    const double x33 = m[3][3];
-    const double z33 = x02 * y12 - x12 * y02 + x22 * y01;
-    const double z23 = x12 * y03 - x32 * y01 - x02 * y13;
-    const double z13 = x02 * y23 - x22 * y03 + x32 * y02;
-    const double z03 = x22 * y13 - x32 * y12 - x12 * y23;
-    const double z32 = x13 * y02 - x23 * y01 - x03 * y12;
-    const double z22 = x03 * y13 - x13 * y03 + x33 * y01;
-    const double z12 = x23 * y03 - x33 * y02 - x03 * y23;
-    const double z02 = x13 * y23 - x23 * y13 + x33 * y12;
+    const RigExecReal x00 = m[0][0];
+    const RigExecReal x01 = m[0][1];
+    const RigExecReal x10 = m[1][0];
+    const RigExecReal x11 = m[1][1];
+    const RigExecReal x20 = m[2][0];
+    const RigExecReal x21 = m[2][1];
+    const RigExecReal x30 = m[3][0];
+    const RigExecReal x31 = m[3][1];
+    RigExecReal y01 = x00 * x11 - x10 * x01;
+    RigExecReal y02 = x00 * x21 - x20 * x01;
+    RigExecReal y03 = x00 * x31 - x30 * x01;
+    RigExecReal y12 = x10 * x21 - x20 * x11;
+    RigExecReal y13 = x10 * x31 - x30 * x11;
+    RigExecReal y23 = x20 * x31 - x30 * x21;
+    const RigExecReal x02 = m[0][2];
+    const RigExecReal x03 = m[0][3];
+    const RigExecReal x12 = m[1][2];
+    const RigExecReal x13 = m[1][3];
+    const RigExecReal x22 = m[2][2];
+    const RigExecReal x23 = m[2][3];
+    const RigExecReal x32 = m[3][2];
+    const RigExecReal x33 = m[3][3];
+    const RigExecReal z33 = x02 * y12 - x12 * y02 + x22 * y01;
+    const RigExecReal z23 = x12 * y03 - x32 * y01 - x02 * y13;
+    const RigExecReal z13 = x02 * y23 - x22 * y03 + x32 * y02;
+    const RigExecReal z03 = x22 * y13 - x32 * y12 - x12 * y23;
+    const RigExecReal z32 = x13 * y02 - x23 * y01 - x03 * y12;
+    const RigExecReal z22 = x03 * y13 - x13 * y03 + x33 * y01;
+    const RigExecReal z12 = x23 * y03 - x33 * y02 - x03 * y23;
+    const RigExecReal z02 = x13 * y23 - x23 * y13 + x33 * y12;
     y01 = x02 * x13 - x12 * x03;
     y02 = x02 * x23 - x22 * x03;
     y03 = x02 * x33 - x32 * x03;
     y12 = x12 * x23 - x22 * x13;
     y13 = x12 * x33 - x32 * x13;
     y23 = x22 * x33 - x32 * x23;
-    const double z30 = x11 * y02 - x21 * y01 - x01 * y12;
-    const double z20 = x01 * y13 - x11 * y03 + x31 * y01;
-    const double z10 = x21 * y03 - x31 * y02 - x01 * y23;
-    const double z00 = x11 * y23 - x21 * y13 + x31 * y12;
-    const double z31 = x00 * y12 - x10 * y02 + x20 * y01;
-    const double z21 = x10 * y03 - x30 * y01 - x00 * y13;
-    const double z11 = x00 * y23 - x20 * y03 + x30 * y02;
-    const double z01 = x20 * y13 - x30 * y12 - x10 * y23;
-    const double det = ((x30 * z30 + x20 * z20) + x10 * z10) + x00 * z00;
+    const RigExecReal z30 = x11 * y02 - x21 * y01 - x01 * y12;
+    const RigExecReal z20 = x01 * y13 - x11 * y03 + x31 * y01;
+    const RigExecReal z10 = x21 * y03 - x31 * y02 - x01 * y23;
+    const RigExecReal z00 = x11 * y23 - x21 * y13 + x31 * y12;
+    const RigExecReal z31 = x00 * y12 - x10 * y02 + x20 * y01;
+    const RigExecReal z21 = x10 * y03 - x30 * y01 - x00 * y13;
+    const RigExecReal z11 = x00 * y23 - x20 * y03 + x30 * y02;
+    const RigExecReal z01 = x20 * y13 - x30 * y12 - x10 * y23;
+    const RigExecReal det = ((x30 * z30 + x20 * z20) + x10 * z10) + x00 * z00;
     if (detOut) {
         *detOut = det;
     }
     if (!(std::fabs(det) > eps)) {
-        *out = Math::Mat4FromElements(double(FLT_MAX), 0, 0, 0, 0,
-                                      double(FLT_MAX), 0, 0, 0, 0,
-                                      double(FLT_MAX), 0, 0, 0, 0, 1.0);
+        *out = Math::Mat4FromElements(RigExecReal(FLT_MAX), 0, 0, 0, 0,
+                                      RigExecReal(FLT_MAX), 0, 0, 0, 0,
+                                      RigExecReal(FLT_MAX), 0, 0, 0, 0, 1.0);
         return false;
     }
-    const double rcp = 1.0 / det;
+    const RigExecReal rcp = 1.0 / det;
     typename Math::Mat4 inv = Math::Identity4();
     inv[0][0] = z00 * rcp;
     inv[0][1] = z10 * rcp;
@@ -271,7 +274,7 @@ Invert4(const typename Math::Mat4 &m, double eps, typename Math::Mat4 *out,
 
 // The 3-vector dot product, ((x0*y0 + x1*y1) + x2*y2).
 template <class Math>
-double
+RigExecReal
 Dot3(const typename Math::Vec3 &a, const typename Math::Vec3 &b)
 {
     return (a[0] * b[0] + a[1] * b[1]) + a[2] * b[2];
@@ -302,13 +305,13 @@ Sub3(const typename Math::Vec3 &a, const typename Math::Vec3 &b)
 
 template <class Math>
 typename Math::Vec3
-Scale3(const typename Math::Vec3 &a, double s)
+Scale3(const typename Math::Vec3 &a, RigExecReal s)
 {
     return Math::Vec3Of(a[0] * s, a[1] * s, a[2] * s);
 }
 
 template <class Math>
-double
+RigExecReal
 Length3(const typename Math::Vec3 &a)
 {
     return std::sqrt(Dot3<Math>(a, a));
@@ -318,18 +321,18 @@ Length3(const typename Math::Vec3 &a)
 // length is at or below it; returns the original length. Both
 // mirrors spell it this way.
 template <class Math>
-double
-Normalize3(typename Math::Vec3 *v, double eps)
+RigExecReal
+Normalize3(typename Math::Vec3 *v, RigExecReal eps)
 {
-    const double length = Length3<Math>(*v);
-    const double inv = 1.0 / ((length > eps) ? length : eps);
+    const RigExecReal length = Length3<Math>(*v);
+    const RigExecReal inv = 1.0 / ((length > eps) ? length : eps);
     *v = Scale3<Math>(*v, inv);
     return length;
 }
 
 template <class Math>
 typename Math::Vec3
-Normalized3(const typename Math::Vec3 &v, double eps)
+Normalized3(const typename Math::Vec3 &v, RigExecReal eps)
 {
     typename Math::Vec3 out = v;
     Normalize3<Math>(&out, eps);
@@ -338,7 +341,7 @@ Normalized3(const typename Math::Vec3 &v, double eps)
 
 // Scalar and vector closeness, as both mirrors spell them.
 inline bool
-IsClose(double a, double b, double epsilon)
+IsClose(RigExecReal a, RigExecReal b, RigExecReal epsilon)
 {
     return std::fabs(a - b) < epsilon;
 }
@@ -346,7 +349,7 @@ IsClose(double a, double b, double epsilon)
 template <class Math>
 bool
 IsCloseVec3(const typename Math::Vec3 &a, const typename Math::Vec3 &b,
-            double tolerance)
+            RigExecReal tolerance)
 {
     const typename Math::Vec3 delta = Sub3<Math>(a, b);
     return Dot3<Math>(delta, delta) <= tolerance * tolerance;
@@ -367,11 +370,11 @@ template <class Math>
 typename Math::Vec3
 TransformAffine3(const typename Math::Mat4 &m, const typename Math::Vec3 &v)
 {
-    const double x =
+    const RigExecReal x =
         ((v[0] * m[0][0] + v[1] * m[1][0]) + v[2] * m[2][0]) + m[3][0];
-    const double y =
+    const RigExecReal y =
         ((v[0] * m[0][1] + v[1] * m[1][1]) + v[2] * m[2][1]) + m[3][1];
-    const double z =
+    const RigExecReal z =
         ((v[0] * m[0][2] + v[1] * m[1][2]) + v[2] * m[2][2]) + m[3][2];
     return Math::Vec3Of(x, y, z);
 }
@@ -405,12 +408,15 @@ RowBasis3(const std::array<typename Math::Vec3, 4> &pts)
 
 // The frame epsilon: 1e-10 over the rest edge lengths and 1.
 template <class Math>
-double
+RigExecReal
 FrameEpsilon(const std::array<typename Math::Vec3, 4> &restPoints)
 {
-    const double lx = Length3<Math>(Sub3<Math>(restPoints[1], restPoints[0]));
-    const double ly = Length3<Math>(Sub3<Math>(restPoints[2], restPoints[0]));
-    const double lz = Length3<Math>(Sub3<Math>(restPoints[3], restPoints[0]));
+    const RigExecReal lx =
+        Length3<Math>(Sub3<Math>(restPoints[1], restPoints[0]));
+    const RigExecReal ly =
+        Length3<Math>(Sub3<Math>(restPoints[2], restPoints[0]));
+    const RigExecReal lz =
+        Length3<Math>(Sub3<Math>(restPoints[3], restPoints[0]));
     return 1e-10 * std::max({1.0, lx, ly, lz});
 }
 
@@ -426,8 +432,8 @@ PointsToMatrix(const std::array<typename Math::Vec3, 4> &restPoints,
 {
     const typename Math::Mat3 mq = RowBasis3<Math>(restPoints);
     const typename Math::Mat3 mp = RowBasis3<Math>(posePoints);
-    const double det = Determinant3<Math>(mq);
-    const double eps = FrameEpsilon<Math>(restPoints);
+    const RigExecReal det = Determinant3<Math>(mq);
+    const RigExecReal eps = FrameEpsilon<Math>(restPoints);
     if (std::fabs(det) < eps * eps * eps) {
         if (matrix) {
             *matrix = Math::Identity4();
@@ -460,19 +466,19 @@ PointsToMatrix(const std::array<typename Math::Vec3, 4> &restPoints,
 // imaginary scaled by the reciprocal; identity below the floor).
 template <class Math>
 typename Math::Quat
-QuatFromAxisAngle(const typename Math::Vec3 &axis, double degrees)
+QuatFromAxisAngle(const typename Math::Vec3 &axis, RigExecReal degrees)
 {
-    constexpr double pi = 3.141592653589793;
-    const double radians = degrees * (pi / 180.0) / 2.0;
-    double sinR = 0.0;
-    double cosR = 1.0;
+    constexpr RigExecReal pi = 3.141592653589793;
+    const RigExecReal radians = degrees * (pi / 180.0) / 2.0;
+    RigExecReal sinR = 0.0;
+    RigExecReal cosR = 1.0;
     Math::SinCos(radians, &sinR, &cosR);
     const typename Math::Vec3 im = Scale3<Math>(axis, sinR);
-    const double len = std::sqrt(Dot3<Math>(im, im) + cosR * cosR);
+    const RigExecReal len = std::sqrt(Dot3<Math>(im, im) + cosR * cosR);
     if (len < 1e-10) {
         return Math::QuatFromComponents(1.0, 0.0, 0.0, 0.0);
     }
-    const double inv = 1.0 / len;
+    const RigExecReal inv = 1.0 / len;
     return Math::QuatFromComponents(cosR / len, im[0] * inv, im[1] * inv,
                                     im[2] * inv);
 }
@@ -481,7 +487,7 @@ QuatFromAxisAngle(const typename Math::Vec3 &axis, double degrees)
 // _SetRotateFromQuat spell it.
 template <class Math>
 void
-SetRotateFromQuat(double r, const typename Math::Vec3 &i,
+SetRotateFromQuat(RigExecReal r, const typename Math::Vec3 &i,
                   typename Math::Mat4 *m)
 {
     (*m)[0][0] = 1.0 - 2.0 * (i[1] * i[1] + i[2] * i[2]);
@@ -499,9 +505,9 @@ SetRotateFromQuat(double r, const typename Math::Vec3 &i,
 // through the block above, with a zero translation and unit corner.
 template <class Math>
 typename Math::Mat4
-RotationMatrix(const typename Math::Vec3 &axis, double degrees)
+RotationMatrix(const typename Math::Vec3 &axis, RigExecReal degrees)
 {
-    double w = 1.0;
+    RigExecReal w = 1.0;
     typename Math::Vec3 im = Math::Vec3Of(0, 0, 0);
     Math::QuatToComponents(QuatFromAxisAngle<Math>(axis, degrees), &w, &im);
     typename Math::Mat4 m = Math::Identity4();
@@ -522,13 +528,13 @@ RotationMatrix(const typename Math::Vec3 &axis, double degrees)
 // rotation; anything but a 3-letter order composes XYZ.
 template <class Math>
 typename Math::Mat4
-ComposeAvars(double tx, double ty, double tz, double sx, double sy, double sz,
-             double rx, double ry, double rz, double spin,
-             std::string_view order)
+ComposeAvars(RigExecReal tx, RigExecReal ty, RigExecReal tz, RigExecReal sx,
+             RigExecReal sy, RigExecReal sz, RigExecReal rx, RigExecReal ry,
+             RigExecReal rz, RigExecReal spin, std::string_view order)
 {
     const typename Math::Vec3 axes[3] = {
         Math::Vec3Of(1, 0, 0), Math::Vec3Of(0, 1, 0), Math::Vec3Of(0, 0, 1)};
-    const double angles[3] = {rx, ry, rz};
+    const RigExecReal angles[3] = {rx, ry, rz};
     const std::string_view sequence =
         order.size() == 3 ? order : std::string_view(SchemaValueText::xyz);
     typename Math::Mat4 m =
@@ -554,7 +560,7 @@ ComposeAvars(double tx, double ty, double tz, double sx, double sy, double sz,
 template <class Math>
 bool
 OrthogonalizeBasis3(typename Math::Vec3 *tx, typename Math::Vec3 *ty,
-                    typename Math::Vec3 *tz, bool normalize, double eps)
+                    typename Math::Vec3 *tz, bool normalize, RigExecReal eps)
 {
     typename Math::Vec3 ax = Math::Vec3Of(0, 0, 0);
     typename Math::Vec3 bx = Math::Vec3Of(0, 0, 0);
@@ -607,7 +613,7 @@ OrthogonalizeBasis3(typename Math::Vec3 *tx, typename Math::Vec3 *ty,
         const typename Math::Vec3 xDiff = Sub3<Math>(*tx, cx);
         const typename Math::Vec3 yDiff = Sub3<Math>(*ty, cy);
         const typename Math::Vec3 zDiff = Sub3<Math>(*tz, cz);
-        const double error =
+        const RigExecReal error =
             (Dot3<Math>(xDiff, xDiff) + Dot3<Math>(yDiff, yDiff)) +
             Dot3<Math>(zDiff, zDiff);
         if (error < eps * eps) {
@@ -669,8 +675,8 @@ ExtractRotationQuat(const typename Math::Mat4 &m)
     } else {
         i = (m[1][1] > m[2][2] ? 1 : 2);
     }
-    double im[3] = {0.0, 0.0, 0.0};
-    double r = 0.0;
+    RigExecReal im[3] = {0.0, 0.0, 0.0};
+    RigExecReal r = 0.0;
     if (m[0][0] + m[1][1] + m[2][2] > m[i][i]) {
         r = 0.5 * std::sqrt(m[0][0] + m[1][1] + m[2][2] + m[3][3]);
         im[0] = (m[1][2] - m[2][1]) / (4.0 * r);
@@ -679,13 +685,14 @@ ExtractRotationQuat(const typename Math::Mat4 &m)
     } else {
         const int j = (i + 1) % 3;
         const int k = (i + 2) % 3;
-        const double q = 0.5 * std::sqrt(m[i][i] - m[j][j] - m[k][k] + m[3][3]);
+        const RigExecReal q =
+            0.5 * std::sqrt(m[i][i] - m[j][j] - m[k][k] + m[3][3]);
         im[i] = q;
         im[j] = (m[i][j] + m[j][i]) / (4 * q);
         im[k] = (m[k][i] + m[i][k]) / (4 * q);
         r = (m[j][k] - m[k][j]) / (4 * q);
     }
-    const double clamped = r < -1.0 ? -1.0 : r > 1.0 ? 1.0 : r;
+    const RigExecReal clamped = r < -1.0 ? -1.0 : r > 1.0 ? 1.0 : r;
     return Math::QuatFromComponents(clamped, im[0], im[1], im[2]);
 }
 
@@ -730,7 +737,7 @@ MatrixToPoints(const std::array<typename Math::Vec3, 4> &restPoints,
     if (Determinant3<Math>(posed) < 0) {
         out |= kPoseFrameReflected;
     }
-    const double eps = FrameEpsilon<Math>(restPoints);
+    const RigExecReal eps = FrameEpsilon<Math>(restPoints);
     if (std::fabs(Determinant3<Math>(posed)) <= eps * eps * eps) {
         out |= kPoseFrameDegenerate;
     }
@@ -764,14 +771,14 @@ SpaceOfFrame(const std::array<typename Math::Vec3, 4> &points, unsigned flags)
     if (!(flags & kPoseFrameValid) || (flags & kPoseFrameDegenerate) ||
         !PointsToMatrix<Math>(IdentityLandmarks<Math>(), points, &space)) {
         space = Math::Identity4();
-        space[3][0] = std::numeric_limits<double>::quiet_NaN();
+        space[3][0] = std::numeric_limits<RigExecReal>::quiet_NaN();
     }
     return space;
 }
 
 // Clamp, branch for branch.
-inline double
-Clamp(double value, double lo, double hi)
+inline RigExecReal
+Clamp(RigExecReal value, RigExecReal lo, RigExecReal hi)
 {
     if (value < lo) {
         return lo;
@@ -783,8 +790,8 @@ Clamp(double value, double lo, double hi)
 }
 
 // BlendEnvelope: the endpoint branches are the contract.
-inline double
-BlendEnvelope(double preceding, double full, double weight)
+inline RigExecReal
+BlendEnvelope(RigExecReal preceding, RigExecReal full, RigExecReal weight)
 {
     if (weight <= 0.0) {
         return preceding;
@@ -819,7 +826,7 @@ template <class Math> struct PosePartialDecompositionT {
     typename Math::Vec3 scale;
     typename Math::Vec3 axis;
     typename Math::Vec3 translation;
-    double angle = 0.0;
+    RigExecReal angle = 0.0;
 };
 
 template <class Math>
@@ -836,7 +843,7 @@ DecomposePartialTransform(const typename Math::Mat4 &transform)
     for (int axis = 0; axis < 3; ++axis) {
         const typename Math::Vec3 row =
             Math::Vec3Of(basis[axis][0], basis[axis][1], basis[axis][2]);
-        const double length = Length3<Math>(row);
+        const RigExecReal length = Length3<Math>(row);
         if (length > 1e-12) {
             scale[axis] = length;
             const typename Math::Vec3 unit = Scale3<Math>(row, 1.0 / length);
@@ -846,23 +853,23 @@ DecomposePartialTransform(const typename Math::Mat4 &transform)
         }
     }
     d.scale = scale;
-    double w = 0.0;
+    RigExecReal w = 0.0;
     typename Math::Vec3 im = Math::Vec3Of(0, 0, 0);
     Math::QuatToComponents(ExtractRotationQuat<Math>(basis), &w, &im);
-    const double len = Length3<Math>(im);
+    const RigExecReal len = Length3<Math>(im);
     typename Math::Vec3 rotAxis = Math::Vec3Of(1, 0, 0);
-    double angle = 0.0;
+    RigExecReal angle = 0.0;
     if (len > 1e-10) {
-        const double x = std::acos(std::min(std::max(w, -1.0), 1.0));
+        const RigExecReal x = std::acos(std::min(std::max(w, -1.0), 1.0));
         rotAxis = Scale3<Math>(im, 1.0 / len);
         if (std::fabs(Dot3<Math>(rotAxis, rotAxis) - 1.0) >= 1e-10) {
-            const double nlen = Length3<Math>(rotAxis);
+            const RigExecReal nlen = Length3<Math>(rotAxis);
             rotAxis =
                 Scale3<Math>(rotAxis, 1.0 / (nlen > 1e-10 ? nlen : 1e-10));
         }
         angle = 2.0 * x * (180.0 / 3.14159265358979323846);
     }
-    const double axisLen = Length3<Math>(rotAxis);
+    const RigExecReal axisLen = Length3<Math>(rotAxis);
     d.axis = Scale3<Math>(rotAxis, 1.0 / (axisLen > 1e-10 ? axisLen : 1e-10));
     if (angle > 180.0) {
         angle -= 360.0;
@@ -876,9 +883,9 @@ DecomposePartialTransform(const typename Math::Mat4 &transform)
 template <class Math>
 typename Math::Mat4
 ApplyPartialDecomposition(const PosePartialDecompositionT<Math> &d,
-                          double weight)
+                          RigExecReal weight)
 {
-    const double w = std::min(std::max(weight, 0.0), 1.0);
+    const RigExecReal w = std::min(std::max(weight, 0.0), 1.0);
     if (w <= 0.0) {
         return Math::Identity4();
     }
@@ -888,28 +895,28 @@ ApplyPartialDecomposition(const PosePartialDecompositionT<Math> &d,
     const typename Math::Vec3 scale = d.scale;
     const typename Math::Vec3 axis = d.axis;
     const typename Math::Vec3 translation = d.translation;
-    const double angle = d.angle;
+    const RigExecReal angle = d.angle;
     typename Math::Mat4 scaled = Math::Identity4();
     scaled[0][0] = 1.0 + (scale[0] - 1.0) * w;
     scaled[1][1] = 1.0 + (scale[1] - 1.0) * w;
     scaled[2][2] = 1.0 + (scale[2] - 1.0) * w;
     typename Math::Mat4 out = Math::Identity4();
-    double qw = 0.0;
+    RigExecReal qw = 0.0;
     typename Math::Vec3 qim = Math::Vec3Of(0, 0, 0);
     Math::QuatToComponents(QuatFromAxisAngle<Math>(axis, angle * w), &qw, &qim);
     SetRotateFromQuat<Math>(qw, qim, &out);
     out = Multiply4<Math>(scaled, out);
-    const double radians = angle * (3.14159265358979323846 / 180.0);
+    const RigExecReal radians = angle * (3.14159265358979323846 / 180.0);
     if (std::abs(std::sin(0.5 * radians)) < 1e-4) {
         out[3][0] = translation[0] * w;
         out[3][1] = translation[1] * w;
         out[3][2] = translation[2] * w;
         return out;
     }
-    const double along = Dot3<Math>(translation, axis);
+    const RigExecReal along = Dot3<Math>(translation, axis);
     const typename Math::Vec3 across =
         Sub3<Math>(translation, Scale3<Math>(axis, along));
-    const double half = 0.5 / std::tan(0.5 * radians);
+    const RigExecReal half = 0.5 / std::tan(0.5 * radians);
     const typename Math::Vec3 pivot =
         Add3<Math>(Scale3<Math>(across, 0.5),
                    Scale3<Math>(Cross3<Math>(axis, across), half));
@@ -924,9 +931,9 @@ ApplyPartialDecomposition(const PosePartialDecompositionT<Math> &d,
 
 template <class Math>
 typename Math::Mat4
-PartialTransform(const typename Math::Mat4 &transform, double weight)
+PartialTransform(const typename Math::Mat4 &transform, RigExecReal weight)
 {
-    const double w = std::min(std::max(weight, 0.0), 1.0);
+    const RigExecReal w = std::min(std::max(weight, 0.0), 1.0);
     if (w <= 0.0) {
         return Math::Identity4();
     }
@@ -941,7 +948,7 @@ PartialTransform(const typename Math::Mat4 &transform, double weight)
 // axis/angle pair, without their registry).
 template <class Math> struct PoseRotationT {
     typename Math::Vec3 axis;
-    double angle = 0.0;
+    RigExecReal angle = 0.0;
 };
 
 // Rotation::TransformDir: the rotation as a matrix, transforming a
@@ -970,13 +977,13 @@ RotateOntoProjected(const typename Math::Vec3 &v1,
         Sub3<Math>(v2, Scale3<Math>(axis, Dot3<Math>(v2, axis)));
     Normalize3<Math>(&v1Proj, 1e-10);
     Normalize3<Math>(&v2Proj, 1e-10);
-    const double sinTheta = Dot3<Math>(Cross3<Math>(v1Proj, v2Proj), axis);
-    const double cosTheta = Dot3<Math>(v1Proj, v2Proj);
-    double theta = 0;
+    const RigExecReal sinTheta = Dot3<Math>(Cross3<Math>(v1Proj, v2Proj), axis);
+    const RigExecReal cosTheta = Dot3<Math>(v1Proj, v2Proj);
+    RigExecReal theta = 0;
     if (!(std::fabs(sinTheta) < 1e-6 && std::fabs(cosTheta) < 1e-6)) {
         theta = std::atan2(sinTheta, cosTheta);
     }
-    constexpr double pi = 3.141592653589793;
+    constexpr RigExecReal pi = 3.141592653589793;
     PoseRotationT<Math> out;
     out.axis = axis;
     out.angle = theta * (180.0 / pi);
@@ -1018,7 +1025,7 @@ struct PoseAxisMask {
 // the avars through pose_ops; adapters never hand a composed matrix
 // built by a precompiled operator.
 template <class Math> struct PoseSlotComposeT {
-    const double *avars11 = nullptr;
+    const RigExecReal *avars11 = nullptr;
     // Owned: the runtime resolves token text per call, so a view
     // would dangle. Short-string storage, never the heap.
     std::string rotOrder;
@@ -1038,11 +1045,11 @@ template <class Math>
 typename Math::Mat4
 ComposeSlotAvars(const PoseSlotComposeT<Math> &slot)
 {
-    const double *a = slot.avars11;
-    const double units = a[10];
+    const RigExecReal *a = slot.avars11;
+    const RigExecReal units = a[10];
     const bool noScale = slot.noScaleAvars;
     const unsigned sign = slot.rotationSign;
-    const double signX = RigExecRotationSignFromMask(sign, 0);
+    const RigExecReal signX = RigExecRotationSignFromMask(sign, 0);
     return pose_ops::ComposeAvars<Math>(
         a[0] * units, a[1] * units, a[2] * units, noScale ? 1.0 : a[3],
         noScale ? 1.0 : a[4], noScale ? 1.0 : a[5], a[6] * signX,
@@ -1101,7 +1108,7 @@ RoundTripCheckpoint(const typename Math::Mat4 &matrix)
         !pose_ops::PointsToMatrix<Math>(pose_ops::IdentityLandmarks<Math>(),
                                         points, &result)) {
         result = Math::Identity4();
-        result[3][0] = std::numeric_limits<double>::quiet_NaN();
+        result[3][0] = std::numeric_limits<RigExecReal>::quiet_NaN();
     }
     return result;
 }
@@ -1166,7 +1173,7 @@ typename Math::Mat4
 UnavailableSpace()
 {
     typename Math::Mat4 value = Math::Identity4();
-    value[3][0] = std::numeric_limits<double>::quiet_NaN();
+    value[3][0] = std::numeric_limits<RigExecReal>::quiet_NaN();
     return value;
 }
 
@@ -1193,7 +1200,8 @@ template <class Math> struct PoseRestComposeT {
 
 template <class Math>
 PoseRestComposeT<Math>
-RestComposeSlot(const double *restAvars, const typename Math::Mat4 &restSpace,
+RestComposeSlot(const RigExecReal *restAvars,
+                const typename Math::Mat4 &restSpace,
                 const typename Math::Mat4 &intervening,
                 const typename Math::Mat4 &parentRest)
 {
@@ -1221,7 +1229,7 @@ template <class Math> struct PoseLadderInputT {
     bool authored[7] = {};
     typename Math::Mat4 parentSpaceLeaf;
     typename Math::Vec3 rotationSign;
-    double defaultAvars[6] = {};
+    RigExecReal defaultAvars[6] = {};
     typename Math::Mat4 ownRest;
     const typename Math::Mat4 *parentRest = nullptr;
     const typename Math::Mat4 *parentDefault = nullptr;
@@ -1258,7 +1266,7 @@ LadderComposeSlot(const PoseLadderInputT<Math> &in)
     if (authored(kPoseLadderDefaultSpace)) {
         out.selfD = in.spaces[kPoseLadderDefaultSpace];
     } else {
-        const double *d = in.defaultAvars;
+        const RigExecReal *d = in.defaultAvars;
         const Mat4 offset = pose_ops::ComposeAvars<Math>(
             d[0], d[1], d[2], 1, 1, 1, d[3], d[4], d[5], 0,
             std::string_view(SchemaValueText::xyz));
@@ -1419,13 +1427,13 @@ FrameRecordMatrix(const std::array<typename Math::Vec3, 4> &restPoints,
 // cardinality diagnostics sampling produced.
 template <class Math> struct PoseArraysViewT {
     bool ok = true;
-    const double *weights = nullptr;
+    const RigExecReal *weights = nullptr;
     size_t weightCount = 0;
     const typename Math::Vec3 *translationOffsets = nullptr;
     const typename Math::Vec3 *rotationOffsets = nullptr;
     size_t offsetCount = 0;
     bool poleOk = true;
-    const double *poleWeights = nullptr;
+    const RigExecReal *poleWeights = nullptr;
     size_t poleWeightCount = 0;
     const std::string *diagnostics = nullptr;
     size_t diagnosticCount = 0;
@@ -1449,8 +1457,8 @@ struct PoseConstraintGateFacts {
     bool pointsTarget = false;
     bool fieldOk = false;
     size_t fieldCount = 0;
-    double fieldValue = 0.0;
-    double defaultWeight = 1.0;
+    RigExecReal fieldValue = 0.0;
+    RigExecReal defaultWeight = 1.0;
 };
 
 // A vector input of a constraint commit's mover.
@@ -1476,9 +1484,9 @@ template <class Math> struct PoseConstraintFactsT {
     bool pointsTarget = false;
     bool fieldOk = false;
     size_t fieldCount = 0;
-    double fieldValue = 0.0;
+    RigExecReal fieldValue = 0.0;
     std::string fieldError;
-    double defaultWeight = 1.0;
+    RigExecReal defaultWeight = 1.0;
     PoseArraysViewT<Math> arrays;
     bool affectX = true;
     bool affectY = true;
@@ -1538,17 +1546,17 @@ RotationOnlyUp(const typename Math::Mat4 &up, bool rotationOnly,
     if (rotationOnly) {
         pose_ops::Orthonormalize4<Math>(&m);
     }
-    double w = 0.0;
+    RigExecReal w = 0.0;
     typename Math::Vec3 im = Math::Vec3Of(0, 0, 0);
     Math::QuatToComponents(pose_ops::ExtractRotationQuat<Math>(m), &w, &im);
-    const double len = pose_ops::Length3<Math>(im);
+    const RigExecReal len = pose_ops::Length3<Math>(im);
     pose_ops::PoseRotationT<Math> rotation;
     rotation.axis = Math::Vec3Of(1.0, 0.0, 0.0);
     rotation.angle = 0.0;
     if (len > 1e-10) {
-        const double x = std::acos(pose_ops::Clamp(w, -1.0, 1.0));
+        const RigExecReal x = std::acos(pose_ops::Clamp(w, -1.0, 1.0));
         rotation.axis = pose_ops::Scale3<Math>(im, 1.0 / len);
-        constexpr double pi = 3.141592653589793;
+        constexpr RigExecReal pi = 3.141592653589793;
         rotation.angle = 2.0 * (x * (180.0 / pi));
     }
     return pose_ops::RotationTransformDir<Math>(rotation, authored);
@@ -1564,7 +1572,7 @@ MeasureConstraintDelta(const std::array<typename Math::Vec3, 4> &solved,
                        bool baseOk, typename Math::Mat4 *delta)
 {
     typename Math::Mat4 solvedMatrix = Math::Identity4();
-    const double det = pose_ops::Determinant4<Math>(base);
+    const RigExecReal det = pose_ops::Determinant4<Math>(base);
     if (!FrameUsable<Math>(solved, solvedFlags) || !baseOk ||
         !std::isfinite(det) || det == 0.0 ||
         !pose_ops::PointsToMatrix<Math>(pose_ops::IdentityLandmarks<Math>(),
@@ -1590,7 +1598,7 @@ MatrixMoverCandidate(const std::array<typename Math::Vec3, 4> &input,
                      const std::array<typename Math::Vec3, 4> &transformPosed,
                      const std::array<typename Math::Vec3, 4> *spaceRest,
                      const std::array<typename Math::Vec3, 4> *spacePosed,
-                     bool radialBlend, double weight,
+                     bool radialBlend, RigExecReal weight,
                      std::array<typename Math::Vec3, 4> *candidate)
 {
     typename Math::Mat4 transform = Math::Identity4();
@@ -1630,12 +1638,12 @@ MatrixMoverCandidate(const std::array<typename Math::Vec3, 4> &input,
 // One IK/FK match's bound scalars: the envelope, the seven match
 // inputs, the IK value, the limb calibration, and the rest offsets.
 struct PoseIkFkFacts {
-    double envelope = 1.0;
-    double scalars[7] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-    double ikValue = 0.0;
-    double scaleCalibration = 0.0;
-    double upperOffset = 0.0;
-    double lowerOffset = 0.0;
+    RigExecReal envelope = 1.0;
+    RigExecReal scalars[7] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    RigExecReal ikValue = 0.0;
+    RigExecReal scaleCalibration = 0.0;
+    RigExecReal upperOffset = 0.0;
+    RigExecReal lowerOffset = 0.0;
     bool stretchLimb = false;
 };
 
@@ -1652,7 +1660,7 @@ PrepareRestDerivedIkChain(const Frame *current, const Frame *rest, size_t count,
         return false;
     bool usableRestLayout = true;
     for (size_t i = 1; i < count; ++i) {
-        const double segmentLength =
+        const RigExecReal segmentLength =
             (rest[i].points[0] - rest[i - 1].points[0]).GetLength();
         if (!std::isfinite(segmentLength) || segmentLength <= 0.0) {
             usableRestLayout = false;
@@ -1684,8 +1692,8 @@ PrepareRestDerivedIkChain(const Frame *current, const Frame *rest, size_t count,
         for (size_t axis = 1; axis < frame.points.size(); ++axis) {
             typename Math::Vec3 direction =
                 current[i].points[axis] - current[i].points[0];
-            const double directionLength = direction.GetLength();
-            const double length =
+            const RigExecReal directionLength = direction.GetLength();
+            const RigExecReal length =
                 (lengthReference[i].points[axis] - lengthReference[i].points[0])
                     .GetLength();
             if (!std::isfinite(length) || length <= 0.0 ||

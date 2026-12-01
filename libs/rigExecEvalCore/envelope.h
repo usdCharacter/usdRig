@@ -45,6 +45,7 @@
 #include "rigExecMath/matrixKernel.h"
 #include "rigExecMath/pointBlocks.h"
 #include "rigExecMath/rangeRunner.h"
+#include "rigExecMath/real.h"
 
 namespace rigExec {
 namespace eval {
@@ -67,7 +68,7 @@ template <class V, class D, class M> struct MatrixKernelMath {
     {
         return matrixDetail::Wide<D>(v);
     }
-    static double Clamp(double v, double lo, double hi)
+    static RigExecReal Clamp(RigExecReal v, RigExecReal lo, RigExecReal hi)
     {
         return v < lo ? lo : (v > hi ? hi : v);
     }
@@ -84,11 +85,11 @@ template <class V, class D, class M> struct MatrixKernelMath {
         return RigExecDecomposePartialTransformKernel<D>(t);
     }
     static M ApplyPartialDecomposition(const PartialDecomposition &d,
-                                       double weight)
+                                       RigExecReal weight)
     {
         return RigExecApplyPartialDecompositionKernel<M>(d, weight);
     }
-    static D ApplyWeightedMatrix(const D &point, const M &t, double weight)
+    static D ApplyWeightedMatrix(const D &point, const M &t, RigExecReal weight)
     {
         return RigExecWeightedMatrixPoint(point, t, weight);
     }
@@ -192,7 +193,7 @@ ApplyMatrixKernelRange(bool radial, const typename Math::Mat4 &transform,
         // A fraction of the ROTATION, not of the position: the linear form
         // below follows the chord of the arc, and a chord falls inside its
         // arc, toward the axis.
-        double cachedWeight = -1.0;
+        RigExecReal cachedWeight = -1.0;
         typename Math::PartialDecomposition decomposition;
         bool haveDecomposition = false;
         Mat4 partial(1.0);
@@ -202,9 +203,9 @@ ApplyMatrixKernelRange(bool radial, const typename Math::Mat4 &transform,
         // denormals-are-zero; any other environment takes the transform.
         const bool shortcut = Math::FloatEnvironmentIsDefault();
         for (size_t i = begin; i < end; ++i) {
-            const double w = envelope ? envelope[i] : 1.0;
+            const RigExecReal w = envelope ? envelope[i] : 1.0;
             if (w != cachedWeight) {
-                const double clamped = Math::Clamp(w, 0.0, 1.0);
+                const RigExecReal clamped = Math::Clamp(w, 0.0, 1.0);
                 identity = clamped <= 0.0;
                 if (identity)
                     partial = Mat4(1.0);
@@ -250,7 +251,7 @@ ApplyMatrixKernelRange(bool radial, const typename Math::Mat4 &transform,
         for (size_t i = begin; i < end; ++i) {
             pts[i] = Math::ToFloat(Math::ApplyWeightedMatrix(
                 Math::ToDouble(in[i]), transform,
-                envelope ? double(envelope[i]) : 1.0));
+                envelope ? RigExecReal(envelope[i]) : 1.0));
         }
     }
 }
@@ -277,7 +278,7 @@ ApplyMatrixSparseWalk(
     typename Math::Vec3f *data, size_t offset = 0,
     RigExecSparseWalkMemo<typename Math::Vec3f> *memo = nullptr)
 {
-    static_assert(sizeof(typename Math::Mat4) == 16 * sizeof(double),
+    static_assert(sizeof(typename Math::Mat4) == 16 * sizeof(RigExecReal),
                   "the transform keys by its sixteen doubles");
     using Vec3f = typename Math::Vec3f;
     using Mat4 = typename Math::Mat4;
@@ -320,7 +321,7 @@ ApplyMatrixSparseWalk(
         // The sparse walk takes the same arc the dense kernel does; a
         // painted cluster falloff is almost always sparse, so this is the
         // branch every radial cluster on a real rig reaches.
-        double cachedWeight = -1.0;
+        RigExecReal cachedWeight = -1.0;
         typename Math::PartialDecomposition decomposition;
         bool haveDecomposition = false;
         Mat4 partial(1.0);
@@ -329,9 +330,9 @@ ApplyMatrixSparseWalk(
             if (reuse(k, &point)) {
                 continue;
             }
-            const double value = w.values[k];
+            const RigExecReal value = w.values[k];
             if (value != cachedWeight) {
-                const double clamped = Math::Clamp(value, 0.0, 1.0);
+                const RigExecReal clamped = Math::Clamp(value, 0.0, 1.0);
                 if (clamped <= 0.0)
                     partial = Mat4(1.0);
                 else if (clamped >= 1.0)
