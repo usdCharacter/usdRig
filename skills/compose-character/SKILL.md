@@ -522,10 +522,27 @@ exit $status                        # nonzero on any gate failure or record gap
 ```
 
 The packaged entry point reads `RIGEXEC_RUNTIME_MODULES`, passes it to
-`package_paths`, and prints it, so every exception to "everything came from
-the extraction" is written down somewhere: the engine, its compiled extension
-module, the numerics, and the harness modules the environment injects. A
-module the delivery is supposed to carry is never one of them.
+`package_paths`, and prints it with every foreign path, so every exception
+to "everything came from the extraction" is written down somewhere: the
+engine, its compiled extension module, the numerics, and the harness modules
+the environment injects. A module the delivery is supposed to carry is never
+one of them. Both the verifier and the animation checker print every foreign
+path and exit nonzero for a nonempty foreign list without masking their own
+check status: each keeps any nonzero status its checks already produced, and
+otherwise returns 1 when `foreign` is nonempty.
+
+```python
+runtime = tuple(os.environ.get("RIGEXEC_RUNTIME_MODULES", "").split())
+foreign, unfiled = package_paths(stage, package_dir, runtime)
+print("RIGEXEC_RUNTIME_MODULES=" + " ".join(runtime))
+print("foreign-count: %d" % len(foreign))
+for entry in foreign:
+    print("foreign: " + entry)
+# check holds this gate's own status: nonzero when its assertions failed,
+# 0 when they passed. A nonempty foreign list fails the gate either way
+# without replacing that status.
+return check if check else (1 if foreign else 0)
+```
 
 ### Triage an import failure before recommending a fix
 
