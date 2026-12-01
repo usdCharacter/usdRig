@@ -4,8 +4,9 @@
 
 Binds torso, spine and head into /Demo with every fit value in the fit layer,
 then checks the rejected bindings, a compiling assembly, weighted motion with no
-skincluster in sight, and that the entry asset alone reopens clean with the
-manifest control hierarchy.
+skincluster in sight, that the entry asset alone reopens clean with the
+manifest control hierarchy, and that the saved model references by filename
+alone at a different prim path.
 
 The `compose` import below resolves from this file's folder, so run the script
 rather than importing it. Its fit values are arbitrary test numbers and its
@@ -162,6 +163,7 @@ def write(folder, prefix, nodes, ports, depths, attachments):
     model = Sdf.Layer.CreateNew(str(folder / names['model']))
     model.subLayerPaths = [names['entry']]
     model_stage = Usd.Stage.Open(model)
+    model_stage.SetDefaultPrim(model_stage.GetPrimAtPath(ROOT))
     UsdGeom.Points.Define(model_stage, MESH).CreatePointsAttr(list(POINTS))
     model.Save()
     return entry.realPath, model.realPath
@@ -264,6 +266,20 @@ def check_reopen(path, nodes, ports):
     print('PASS entry reopens with no composition errors')
 
 
+def check_model_reference(folder, model):
+    """Reference the saved model by filename alone at a different prim path."""
+    ref_stage = Usd.Stage.Open(Sdf.Layer.CreateNew(str(folder / 'demo_ref.usda')))
+    mount = ref_stage.DefinePrim('/Character', 'Xform')
+    mount.GetReferences().AddReference(os.path.basename(model))
+    ref_stage.GetRootLayer().Save()
+    stage = Usd.Stage.Open(str(folder / 'demo_ref.usda'))
+    assert not list(stage.GetCompositionErrors()), list(stage.GetCompositionErrors())
+    for suffix in ('/Rig', '/Geo/body'):
+        prim = stage.GetPrimAtPath('/Character' + suffix)
+        assert prim and prim.IsDefined(), '/Character' + suffix
+    print('PASS model references by filename at a new path')
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='rig-trunk-head-') as name:
         folder = Path(name)
@@ -275,3 +291,4 @@ if __name__ == '__main__':
         rig = check_assembly(stage, nodes, ports, attachments)
         check_motion(stage, rig, nodes)
         check_reopen(entry, nodes, ports)
+        check_model_reference(folder, model)
