@@ -1804,7 +1804,7 @@ target_link_libraries(testRigExecSurfaceKernelCache PRIVATE rigExecMathGf)
 rigexec_add_test(NAME testRigExecSurfaceKernelCache COMMAND testRigExecSurfaceKernelCache)
 
 add_executable(testRigExecExecGoldens tests/testRigExecExecGoldens.cpp)
-target_link_libraries(testRigExecExecGoldens PRIVATE rigExec)
+target_link_libraries(testRigExecExecGoldens PRIVATE rigExec usdGeom)
 target_compile_definitions(testRigExecExecGoldens PRIVATE ${_rigexec_schema_resource_define})
 rigexec_add_exec_rows_test(NAME computed_ik_space
     STAGE "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/computed_ik_space.usda"
@@ -1970,6 +1970,15 @@ endif()  # RIGEXEC_WITH_USD
 add_executable(testRigExecFormat tests/testRigExecFormat.cpp)
 target_link_libraries(testRigExecFormat PRIVATE rigExecBinary)
 rigexec_add_test(NAME testRigExecFormat COMMAND testRigExecFormat)
+
+add_executable(testRigExecGoldenSets tests/testRigExecGoldenSets.cpp)
+rigexec_add_test(NAME testRigExecGoldenComparator
+    COMMAND testRigExecGoldenSets --self-test)
+rigexec_add_test(NAME testRigExecGoldenSetsAgree
+    COMMAND testRigExecGoldenSets --agree
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/execRows")
+set_tests_properties(testRigExecGoldenComparator testRigExecGoldenSetsAgree
+    PROPERTIES LABELS "golden")
 
 if (RIGEXEC_WITH_USD)
 add_executable(testRigExecBinary tests/testRigExecBinary.cpp)

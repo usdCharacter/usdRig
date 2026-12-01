@@ -202,10 +202,9 @@ jobs:
 
       - name: Every registered C++ test is usd-free
         run: |
-          ctest --test-dir build-engine -N -L usd-free | tail -1 > usd-free.txt
-          ctest --test-dir build-engine -N -L 'rigExec' | tail -1 > labelled.txt
-          cat usd-free.txt labelled.txt
-          cmp usd-free.txt labelled.txt
+          ctest --test-dir build-engine -N -L rigExec -LE usd-free |
+            tail -1 | tee not-usd-free.txt
+          grep -qx 'Total Tests: 0' not-usd-free.txt
 
       - name: Run the usd-free tests
         run: ctest --test-dir build-engine -L usd-free --output-on-failure -j 4
@@ -611,6 +610,23 @@ jobs:
         with:
           name: exec-rows-linux-shard${{ matrix.shard }}
           path: build/execRows/
+          retention-days: 5
+
+      - name: Record fixture goldens
+        if: ${{ matrix.shard == 1 && !cancelled() }}
+        run: |
+          export USD="${GITHUB_WORKSPACE}/usd-install"
+          source bin/_env.sh
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
+          python3 tools/regenerate_goldens.py --build-dir build \
+            --only fixtures --fixtures-out build/fixtureGoldens --no-report
+
+      - name: Upload fixture goldens
+        if: ${{ matrix.shard == 1 && !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fixture-goldens-linux
+          path: build/fixtureGoldens/
           retention-days: 5
 
       - name: Upload CTest logs
@@ -1498,27 +1514,50 @@ jobs:
           cmake --build installed-scene-build --parallel 2
           ctest --test-dir installed-scene-build --output-on-failure
 
-      - name: Record exec-row goldens
+      - name: Mark exec-row recording start
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: mkdir -p build && touch build/execRows.stamp
+
+      - name: Record exec-row goldens on Windows
+        if: ${{ runner.os == 'Windows' && !cancelled() }}
+        shell: cmd
+        run: |
+          set "USD=%GITHUB_WORKSPACE%\usd-install"
+          call bin\_env.bat
+          set "PXR_PLUGINPATH_NAME=%GITHUB_WORKSPACE%\build\usd\rigExecSchema\resources;%GITHUB_WORKSPACE%\build\usd\rigExecImaging\resources;%GITHUB_WORKSPACE%\build\usd\rigExecOpPlugins"
+          set RIGEXEC_RECORD_EXEC_ROWS=1
+          ctest --test-dir build -R "^testRigExecExecGoldens_" --parallel ${{ matrix.jobs }} --output-on-failure
+
+      - name: Record exec-row goldens on macOS
         if: ${{ runner.os == 'macOS' && !cancelled() }}
         shell: bash
         run: |
           export USD="$GITHUB_WORKSPACE/usd-install"
           source bin/_env.sh
           export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
-          touch build/execRows.stamp
           RIGEXEC_RECORD_EXEC_ROWS=1 ctest --test-dir build \
             -R '^testRigExecExecGoldens_' \
             --parallel ${{ matrix.jobs }} --output-on-failure
+
+      - name: Collect exec-row goldens
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
           mkdir -p build/execRows
           find tests/fixtures/execRows -name '*.golden' \
             -newer build/execRows.stamp -exec cp {} build/execRows/ \;
+          find build/execRows -name '*.golden' | wc -l
+          cat /dev/null build/execRows/*.golden 2>/dev/null |
+            grep -o 'reference=[^ ]*' | sort -u || true
 
       - name: Upload exec cross-check rows
-        if: ${{ runner.os == 'macOS' && !cancelled() }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: exec-rows-macos
+          name: exec-rows-${{ runner.os == 'Windows' && 'windows' || 'macos' }}
           path: build/execRows/
+          retention-days: 5
 
       - name: Upload build and test logs
         if: always()
