@@ -3,6 +3,7 @@
 #include "stageArrayInputs.h"
 
 #include "rigExecRuntime/labels.h"
+#include "rigExec/api/ticks.h"
 #include "poseInternal.h"
 
 #include <algorithm>
@@ -411,7 +412,8 @@ RigExecRuntimeReader::TouchAnimatedInputs()
 double
 RigExecRuntimeReader::GetBakeTime() const
 {
-    return _program->file ? _program->file->bakeTime : 0.0;
+    return _program->file ? RigExecTicksToTimeCode(_program->file->bakeTime)
+                          : 0.0;
 }
 
 std::string

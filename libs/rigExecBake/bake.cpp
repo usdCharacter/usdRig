@@ -10,6 +10,7 @@
 #include "rigExec/api/moverRegistry.h"
 #include "rigExec/api/poseFrameReader.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/ticks.h"
 #include "rigExecBinary/format.h"
 #include "rigExecBinary/manifest.h"
 #include "rigExecBinary/generated/presentation_generated.h"
@@ -167,6 +168,12 @@ RigExecBakeToBinary(RigExecRigEvaluator &evaluator, const RigExecBakeOpts &opts,
                   .GetValue()
             : opts.time;
     char number[32];
+    const RigExecTicksResult bakeTicks = RigExecTicksFromTimeCode(bakeTime);
+    if (bakeTicks.conversion != RigExecTicksConversion::Exact) {
+        return Fail("bake time " +
+                    _FormatDouble(bakeTime, number, sizeof(number)) +
+                    " is not a whole tick (705600 per time code)");
+    }
     std::string why;
     const size_t bakedBefore = evaluator.GetBakedGenerationCount();
     // The one run reads every step's inputs, so the static data it leaves
@@ -241,7 +248,7 @@ RigExecBakeToBinary(RigExecRigEvaluator &evaluator, const RigExecBakeOpts &opts,
     if (!RigExecBakeOpGraph(program, &file, &why))
         return Fail("cannot build the .rigexec file: " + why);
     file.rig = paths.Path(evaluator.GetRigPath());
-    file.bakeTime = bakeTime;
+    file.bakeTime = bakeTicks.ticks;
     file.compileDiagnostics = compileErrors;
     file.presentation = opts.presentation;
     paths.MoveInto(&file);

@@ -1849,8 +1849,7 @@ table File {
   format_version: uint;
   /// Path id (Prim) of the RigExecRoot.
   rig: uint;
-  /// The time every static value and input default was read at.
-  bake_time: F64 (native_inline);
+  bake_time: long;
   /// Every name component and token text; names[0] is "".
   names: [string];
   /// paths[0] is {0, 0, None}.
