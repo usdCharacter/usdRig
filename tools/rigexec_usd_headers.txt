@@ -8,6 +8,7 @@ rigExec/api/evaluationObserver.h
 rigExec/api/frameCache.h
 rigExec/api/frameReader.h
 rigExec/api/frozenContext.h
+rigExec/api/gfDualQuat.h
 rigExec/api/gfMath.h
 rigExec/api/gfPropertyMath.h
 rigExec/api/gfSingleChainIk.h
@@ -36,5 +37,4 @@ rigExec/internal/taskListCache.h
 rigExec/internal/valueAddress.h
 rigExec/internal/weightPackets.h
 rigExec/internal/weightReference.h
-rigExecMath/dualQuat.h
 rigExecSchema/schemaTokens.h

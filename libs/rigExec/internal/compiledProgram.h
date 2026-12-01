@@ -17,7 +17,7 @@
 #include "rigExec/internal/valueAddress.h"
 #include "rigExec/internal/weightPackets.h"
 #include "rigExecGraph/windowHistory.h"
-#include "rigExecMath/dualQuat.h"
+#include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/harmonicsKernel.h"
 #include "rigExecMath/pointBlocks.h"
 #include "rigExec/api/gfMath.h"

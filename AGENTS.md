@@ -33,13 +33,11 @@ starting its workflow, and keep this list current when adding or changing skills
 
 - `libs/rigExecMath`: numerical kernels. Keep math independent of stage access.
   The `rigExecMath` target is header-only and links no OpenUSD library. The
-  compiled kernels written on the engine's math types build the USD-free
-  `rigExecMathKernels` archive. The one still written against Gf
-  (`dualQuat`) builds the `rigExecMathGf` archive,
-  which links `rigExecMathKernels` publicly and `arch`, `tf`, `gf` and
-  `vt`; `rigExec`, the scene library, authoring, and the oracle library
-  link it privately. Gf callers convert at the call through
-  `rigExec/api/gfMath.h` and the per-family `rigExec/api/gf*.h` headers. The header-only `*Kernel.h` files here
+  compiled kernels build the USD-free `rigExecMathKernels` archive, which
+  links only the `rigExecMath` headers; `rigExec`, the scene library,
+  authoring, and the oracle library link it privately. Gf callers convert
+  at the call through `rigExec/api/gfMath.h` and the per-family
+  `rigExec/api/gf*.h` headers. The header-only `*Kernel.h` files here
   (pose, provider, and blend-layout arithmetic among them) also compile into
   the USD-free runtime; keep them free of `pxr/` and `rigExecGraph` includes.
   `runtimeMath.h`, `dualQuatMath.h` and `affineMath.h` are the engine's own
@@ -540,7 +538,7 @@ Linking rules:
 - A target that includes a header reaching the vendored FlatBuffers headers
   (anything under `libs/rigExecEvalCore`, `rigExecRuntime` or
   `rigExecBinary`) links a library that carries that include path; one
-  that includes a `rigExecMathGf` kernel header links `rigExecMathGf`.
+  that includes a `rigExecMathKernels` kernel header links `rigExecMathKernels`.
   Windows gets both from `cmake/WindowsArchiveLinks.cmake`, so a miss builds
   there and fails on Linux and macOS. `tools/check_test_links.py` runs in CI
   and fails on it; add the target to the matching `foreach()` at the end of

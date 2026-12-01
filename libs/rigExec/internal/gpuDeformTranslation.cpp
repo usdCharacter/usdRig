@@ -2,7 +2,7 @@
 #include "rigExecMath/blendRangeKernel.h"
 
 #include "rigExec/internal/moverGraph.h"
-#include "rigExecMath/dualQuat.h"
+#include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/geometryKernels.h"
 
 #include "pxr/base/gf/math.h"

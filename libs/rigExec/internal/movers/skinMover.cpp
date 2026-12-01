@@ -6,7 +6,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/api/moverRegistry.h"
 
-#include "rigExecMath/dualQuat.h"
+#include "rigExec/api/gfDualQuat.h"
 
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/base/gf/dualQuatd.h"

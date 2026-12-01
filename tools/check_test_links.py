@@ -14,14 +14,14 @@ CMakeLists.txt declares (tests, benches, probes and tools):
    libs/), and the target links no library that carries the
    rigExecFlatBuffers include path publicly.
 2. Math archive symbols. A source includes libs/rigExecMath/<name>.h for a
-   <name>.cpp in the rigExecMathKernels or rigExecMathGf archive, and the
-   target links no library carrying that archive. The rigExec shared
+   <name>.cpp in the rigExecMathKernels archive, and the target links no
+   library carrying that archive. The rigExec shared
    library exports only the archive members it references itself.
 
 The carrier sets are derived from the PUBLIC and INTERFACE link lines: a
 library carries a seed when it links the seed, or a carrier, publicly. The
 CMake text is read with the parser of tools/select_affected_tests.py, so
-the trailing foreach() blocks that add rigExecMathGf and rigExecFlatBuffers
+the trailing foreach() blocks that add rigExecMathKernels and rigExecFlatBuffers
 to a list of targets count as links.
 
 A source's own includes are followed, plus ONE level of quoted includes
@@ -38,7 +38,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import select_affected_tests as selector  # noqa: E402
 
 FLATBUFFERS = "rigExecFlatBuffers"
-MATH_ARCHIVES = ("rigExecMathKernels", "rigExecMathGf")
+MATH_ARCHIVES = ("rigExecMathKernels",)
 LEGACY_MATH_ARCHIVE = "rigExecMath"
 FLATBUFFERS_INCLUDE_ROOT = "thirdparty/flatbuffers/include"
 INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.MULTILINE)
@@ -206,9 +206,8 @@ def _disk_reader(root):
 
 _SYNTH_CMAKE = """
 add_library(rigExecFlatBuffers INTERFACE)
-add_library(rigExecMathKernels STATIC libs/rigExecMath/kernels.cpp)
-add_library(rigExecMathGf STATIC libs/rigExecMath/solvers.cpp)
-target_link_libraries(rigExecMathGf PUBLIC rigExecMathKernels)
+add_library(rigExecMathKernels STATIC libs/rigExecMath/solvers.cpp
+    libs/rigExecMath/kernels.cpp)
 add_library(rigExecMath STATIC libs/rigExecMath/other.cpp)
 add_library(rigExecOpCore SHARED libs/rigExec/internal/a.cpp)
 add_library(rigExecBinary STATIC libs/rigExecBinary/format.cpp)
@@ -218,7 +217,7 @@ target_include_directories(rigExecEvalCore PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/flatbuffers/include>)
 target_link_libraries(rigExecEvalCore PUBLIC rigExecOpCore)
 add_library(rigExec SHARED libs/rigExec/a.cpp)
-target_link_libraries(rigExec PRIVATE rigExecMathGf rigExecEvalCore
+target_link_libraries(rigExec PRIVATE rigExecMathKernels rigExecEvalCore
     PUBLIC rigExecOpCore)
 """
 _SYNTH_FILES = {
@@ -242,7 +241,7 @@ _SYNTH_FILES = {
 _FB = "t: includes rigExecEvalCore/step.h"
 _NO_FB = " but links no library carrying the rigExecFlatBuffers"
 _MATH = ("t: includes rigExecMath/solvers.h but links no library carrying "
-         "rigExecMathGf symbols")
+         "rigExecMathKernels symbols")
 _KERNELS = ("t: includes rigExecMath/kernels.h but links no library "
             "carrying rigExecMathKernels symbols")
 _FOREACH = ("foreach(_u t)\n  if(TARGET ${_u})\n"
@@ -268,16 +267,14 @@ _SELF_CASES = [
     ("add_executable(t tests/math.cpp)\n"
      "target_link_libraries(t PRIVATE rigExec)", [_MATH]),
     ("add_executable(t tests/math.cpp)\n"
-     "target_link_libraries(t PRIVATE rigExec rigExecMathGf)", []),
+     "target_link_libraries(t PRIVATE rigExec rigExecMathKernels)", []),
     ("add_executable(t tests/math.cpp)\n"
      "target_link_libraries(t PRIVATE rigExec)\n"
-     + _FOREACH % "rigExecMathGf", []),
+     + _FOREACH % "rigExecMathKernels", []),
     ("add_executable(t tests/inlineMath.cpp)\n"
      "target_link_libraries(t PRIVATE rigExec)", []),
     ("add_executable(t tests/kernels.cpp)\n"
      "target_link_libraries(t PRIVATE rigExec)", [_KERNELS]),
-    ("add_executable(t tests/kernels.cpp)\n"
-     "target_link_libraries(t PRIVATE rigExec rigExecMathGf)", []),
     ("add_executable(t tests/kernels.cpp)\n"
      "target_link_libraries(t PRIVATE rigExec rigExecMathKernels)", []),
     ("if (RIGEXEC_WITH_USD)\nadd_executable(t tests/math.cpp)\n"
@@ -322,7 +319,7 @@ def main(argv=None):
     if violations:
         print(f"\n{len(violations)} violation(s): these targets build on "
               f"Windows only. Link the named library in the root "
-              f"CMakeLists.txt (the rigExecMathGf and rigExecFlatBuffers "
+              f"CMakeLists.txt (the rigExecMathKernels and rigExecFlatBuffers "
               f"foreach() lists at its end).")
         return 1
     print("ok: every target links what its includes need")

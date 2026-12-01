@@ -1,6 +1,6 @@
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecMath/affineFrameKernel.h"
-#include "rigExecMath/dualQuat.h"
+#include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/affineMath.h"
 #include "pxr/base/plug/registry.h"
 #include "pxr/usd/usdGeom/points.h"
