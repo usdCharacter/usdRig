@@ -55,10 +55,10 @@ set(_rigexec_pxr_libs
 # They are listed so a consumer that names one directly is still labeled.
 set(_rigexec_project_libs
     rigExec rigExecOpCore rigExecCompile rigExecEval rigExecSchedule
-    rigExecVerify rigExecScene rigExecOracle rigExecRuntime rigExecMath rigExecMathKernels rigExecMathGf rigExecGraph
+    rigExecVerify rigExecScene rigExecOracle rigExecRuntime rigExecMath rigExecMathKernels rigExecGraph
     rigExecEvalCore rigExecBinary rigExecBake rigExecImaging rigExecAuthoring
     rigExecSampler rigExecLzma rigExecPlayback rigExecGpuDevice)
-set(_rigexec_fast_direct rigExecMath rigExecMathKernels rigExecMathGf)
+set(_rigexec_fast_direct rigExecMath rigExecMathKernels)
 
 function(_rigexec_normalize_link raw out)
     set(name "${raw}")

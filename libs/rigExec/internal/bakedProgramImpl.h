@@ -41,7 +41,7 @@
 #include "rigExecScene/poseProgram.h"
 
 #include "rigExecMath/avarScale.h"
-#include "rigExecMath/dualQuat.h"
+#include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/harmonicsKernel.h"
 #include "rigExecMath/pointBlocks.h"
 #include "rigExec/api/gfMath.h"

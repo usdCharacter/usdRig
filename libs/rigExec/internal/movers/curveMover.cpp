@@ -375,11 +375,14 @@ _OracleCurveMover(const rigExec::RigExecMoverOracleContext &ctx)
                 return RigExecOracleResult::PassThrough;
             }
         }
-        const std::vector<GfVec3f> rest(restCvs.begin(), restCvs.end());
-        const std::vector<GfVec3f> posed(posedCvs.begin(), posedCvs.end());
+        const std::vector<rigExec::RrVec3f> rest =
+            rigExec::RigExecRrPoints(restCvs);
+        const std::vector<rigExec::RrVec3f> posed =
+            rigExec::RigExecRrPoints(posedCvs);
         const std::vector<double> knotVec(knots.begin(), knots.end());
         const int curveOrder = order.empty() ? 0 : order[0];
-        std::vector<GfVec3f> scratch(points.begin(), points.end());
+        std::vector<rigExec::RrVec3f> scratch =
+            rigExec::RigExecRrPoints(points);
         // A sparse bind table is parallel to the weight object's
         // indices; spread over the whole mesh here, where the
         // envelope below zeroes every point it does not name.
@@ -411,14 +414,16 @@ _OracleCurveMover(const rigExec::RigExecMoverOracleContext &ctx)
                 &scratch,
                 rigExec::RigExecNurbsCurve{&rest, curveOrder, &knotVec},
                 rigExec::RigExecNurbsCurve{&posed, curveOrder, &knotVec},
-                bindAll.data(), bindAll.size(), dropoff, 0, scratch.size())) {
+                rigExec::RigExecAsRr(bindAll.data()), bindAll.size(), dropoff,
+                0, scratch.size())) {
             diagnostics->push_back(
                 "MoverFailed " + moverPath.GetString() +
                 ": wire driver curve or bind coordinates do not "
                 "match the deformed points");
             return RigExecOracleResult::PassThrough;
         }
-        std::copy(scratch.begin(), scratch.end(), points.begin());
+        std::copy(scratch.begin(), scratch.end(),
+                  rigExec::RigExecAsRr(points.data()));
         return RigExecOracleResult::Blend;
     }
     // The bound frame input can come from any solver kind. A source-only
@@ -540,13 +545,13 @@ _OracleCurveMover(const rigExec::RigExecMoverOracleContext &ctx)
         }
     }
     const auto posedSamples = rigExec::RigExecSampleCurveRMF(
-        std::vector<GfVec3f>(posedCvs.begin(), posedCvs.end()), sampleCount);
+        rigExec::RigExecRrPoints(posedCvs), sampleCount);
     const auto restSamples = rigExec::RigExecSampleCurveRMF(
-        std::vector<GfVec3f>(restCvs.begin(), restCvs.end()), sampleCount);
+        rigExec::RigExecRrPoints(restCvs), sampleCount);
     if (mode == "emitGuidePoints") {
         if (posedSamples.GetSize() == points.size()) {
             for (size_t i = 0; i < points.size(); ++i) {
-                points[i] = posedSamples.positions[i];
+                points[i] = rigExec::RigExecToGf(posedSamples.positions[i]);
             }
         } else {
             diagnostics->push_back("MoverFailed " + moverPath.GetString() +
@@ -565,11 +570,13 @@ _OracleCurveMover(const rigExec::RigExecMoverOracleContext &ctx)
                 a.Get(&sts, time);
             }
         }
-        std::vector<GfVec3f> scratch(points.begin(), points.end());
+        std::vector<rigExec::RrVec3f> scratch =
+            rigExec::RigExecRrPoints(points);
         rigExec::RigExecApplyRibbonTransport(
-            &scratch, std::vector<GfVec2f>(sts.begin(), sts.end()), restSamples,
-            posedSamples);
-        std::copy(scratch.begin(), scratch.end(), points.begin());
+            &scratch, rigExec::RigExecAsRr(sts.cdata()), sts.size(),
+            restSamples, posedSamples);
+        std::copy(scratch.begin(), scratch.end(),
+                  rigExec::RigExecAsRr(points.data()));
     }
     return RigExecOracleResult::Blend;
 }

@@ -8,7 +8,7 @@
 #include "rigExec/api/taskSystem.h"
 #include "rigExec/internal/frameExtraction.h"
 #include "rigExecMath/envelope.h"
-#include "rigExecMath/geometryKernels.h"
+#include "rigExecGfGeometry.h"
 #include "rigExecMath/moverTransformKernel.h"
 #include "rigExecMath/normalsLayoutKernel.h"
 #include "rigExecMath/ribbonFramesKernel.h"
@@ -2597,8 +2597,12 @@ TestWire()
     WirePayload payload;
     payload.order = 4;
     payload.knots = {0, 0, 0, 0, 1, 2, 3, 3, 3, 3};
-    const RigExecNurbsCurve restCurve{&rest, payload.order, &payload.knots};
-    const RigExecNurbsCurve posedCurve{&posed, payload.order, &payload.knots};
+    const std::vector<RrVec3f> restCurvePoints = RigExecTestRr(rest);
+    const RigExecNurbsCurve restCurve{&restCurvePoints, payload.order,
+                                      &payload.knots};
+    const std::vector<RrVec3f> posedCurvePoints = RigExecTestRr(posed);
+    const RigExecNurbsCurve posedCurve{&posedCurvePoints, payload.order,
+                                       &payload.knots};
     const std::vector<GfVec2f> bind = RigExecBindWire(grid.points, restCurve);
 
     const Points in = ToStd(grid.points);
@@ -2784,7 +2788,9 @@ TestWireWeights()
     payload.drivers = 2;
     payload.spaces = 2;
     payload.bases = 1;
-    const RigExecNurbsCurve restCurve{&rest, payload.order, &payload.knots};
+    const std::vector<RrVec3f> restCurvePoints = RigExecTestRr(rest);
+    const RigExecNurbsCurve restCurve{&restCurvePoints, payload.order,
+                                      &payload.knots};
     const std::vector<GfVec2f> bind = RigExecBindWire(grid.points, restCurve);
     RigExecArray<rigExecStd::Vec2f> bindArray(bind.size());
     for (size_t i = 0; i < bind.size(); ++i)
@@ -2819,8 +2825,10 @@ TestWireWeights()
         std::vector<GfVec3f> r = rest, posed;
         PoseWireDriversGf(table, 2, 2, 1, weights, baseWeights, posedPoints,
                           posedDelta, carried, &r, &posed);
-        const RigExecNurbsCurve rc{&r, payload.order, &payload.knots};
-        const RigExecNurbsCurve pc{&posed, payload.order, &payload.knots};
+        const std::vector<RrVec3f> rcPoints = RigExecTestRr(r);
+        const RigExecNurbsCurve rc{&rcPoints, payload.order, &payload.knots};
+        const std::vector<RrVec3f> pcPoints = RigExecTestRr(posed);
+        const RigExecNurbsCurve pc{&pcPoints, payload.order, &payload.knots};
         std::vector<GfVec3f> expected = grid.points;
         CHECK(RigExecApplyWire(&expected, rc, pc, bind.data(), bind.size(),
                                payload.dropoffDistance, 0, expected.size()));
@@ -2867,7 +2875,9 @@ TestWireWeights()
     for (size_t i = 0; i < posed.size(); ++i)
         posed[i] += GfVec3f(0.25f * float(i), -0.5f, 0.125f * float(i % 3));
     const Points posedArray = ToStd(posed);
-    const RigExecNurbsCurve posedCurve{&posed, payload.order, &payload.knots};
+    const std::vector<RrVec3f> posedCurvePoints = RigExecTestRr(posed);
+    const RigExecNurbsCurve posedCurve{&posedCurvePoints, payload.order,
+                                       &payload.knots};
     WirePayload plain = payload;
     plain.drivers = plain.spaces = plain.bases = 0;
     std::vector<GfVec3f> moved = grid.points;
@@ -2958,10 +2968,11 @@ TestRibbon()
         posedCurve.emplace_back(1.3f * i, 0.5f * i + 0.2f * i * i,
                                 0.4f * i - 0.3f * (i % 2));
     }
-    const RigExecCurveFrameSamples rest = RigExecSampleCurveRMF(restCurve, 9);
-    const RigExecCurveFrameSamples posed = RigExecSampleCurveRMF(posedCurve, 9);
+    const RigExecGfCurveFrameSamples rest = RigExecSampleCurveRMF(restCurve, 9);
+    const RigExecGfCurveFrameSamples posed =
+        RigExecSampleCurveRMF(posedCurve, 9);
     // The frame points as the samples give them: offsets summed in float.
-    const auto landmarks = [](const RigExecCurveFrameSamples &f, size_t k) {
+    const auto landmarks = [](const RigExecGfCurveFrameSamples &f, size_t k) {
         const GfVec3f o = f.positions[k];
         const GfVec3f p[4] = {o, o + f.tangents[k], o + f.normals[k],
                               o + f.binormals[k]};
@@ -3116,7 +3127,7 @@ TestSurfaceProjector()
             std::vector<std::string> diagnostics;
             CHECK(RigExecSolveSurfaceProjectorT(
                 in, grid.points, posed, grid.counts, grid.indices,
-                static_cast<RigExecVertexNormalsFn>(
+                static_cast<RigExecGfVertexNormalsFn>(
                     &RigExecComputeVertexNormals),
                 "", &expected, &diagnostics));
             Node node(
@@ -3178,7 +3189,7 @@ TestSurfaceProjector()
     std::vector<std::string> diagnostics;
     CHECK(RigExecSolveSurfaceProjectorT(
         in, grid.points, posed, grid.counts, grid.indices,
-        static_cast<RigExecVertexNormalsFn>(&RigExecComputeVertexNormals), "",
+        static_cast<RigExecGfVertexNormalsFn>(&RigExecComputeVertexNormals), "",
         &expected, &diagnostics));
     Node bare(SurfaceProjector(),
               {&SurfaceProjectorBasePoints(), &SurfaceProjectorPoints(),
@@ -4497,7 +4508,7 @@ TestRibbonFrames()
     using namespace rigExecOps;
     using RrVec = rigExecStd::Vec3f;
     // The frame points as the samples give them: offsets summed in float.
-    const auto landmarks = [](const RigExecCurveFrameSamples &f, size_t k) {
+    const auto landmarks = [](const RigExecGfCurveFrameSamples &f, size_t k) {
         const GfVec3f o = f.positions[k];
         const GfVec3f p[4] = {o, o + f.tangents[k], o + f.normals[k],
                               o + f.binormals[k]};
@@ -4528,9 +4539,9 @@ TestRibbonFrames()
         }
         const Points restPts = ToStd(restCurve), posedPts = ToStd(posedCurve);
         for (const int sampleCount : {2, 9}) {
-            const RigExecCurveFrameSamples rest =
+            const RigExecGfCurveFrameSamples rest =
                 RigExecSampleCurveRMF(restCurve, sampleCount);
-            const RigExecCurveFrameSamples posed =
+            const RigExecGfCurveFrameSamples posed =
                 RigExecSampleCurveRMF(posedCurve, sampleCount);
             CHECK(posed.GetSize() == size_t(sampleCount));
 

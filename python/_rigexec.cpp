@@ -4005,7 +4005,7 @@ PYBIND11_MODULE(_rigexec, m)
         [](const std::vector<std::array<float, 3>> &points,
            const std::vector<std::array<float, 3>> &controlPoints, int order,
            const std::vector<double> &knots) {
-            std::vector<GfVec3f> pts, cvs;
+            std::vector<rigExec::RrVec3f> pts, cvs;
             pts.reserve(points.size());
             for (const auto &p : points)
                 pts.emplace_back(p[0], p[1], p[2]);
@@ -4019,7 +4019,8 @@ PYBIND11_MODULE(_rigexec, m)
                     "order)");
             }
             std::vector<std::pair<float, float>> out;
-            for (const GfVec2f &b : rigExec::RigExecBindWire(pts, curve)) {
+            for (const rigExec::RrVec2f &b :
+                 rigExec::RigExecBindWire(pts, curve)) {
                 out.emplace_back(b[0], b[1]);
             }
             return out;

@@ -121,15 +121,15 @@ Oracle(const RigExecMoverOracleContext &ctx)
     ctx.resolved.GetAttribute(
         ctx.prim.GetAttribute(_wrinkle->smoothingIterations), ctx.time,
         &s.smoothingIterations);
-    std::vector<GfVec3f> points(ctx.points->begin(), ctx.points->end());
-    if (!RigExecApplyWrinkle(&points, {rest.begin(), rest.end()},
+    std::vector<RrVec3f> points = RigExecRrPoints(*ctx.points);
+    if (!RigExecApplyWrinkle(&points, RigExecRrPoints(rest),
                              {counts.begin(), counts.end()},
                              {indices.begin(), indices.end()}, s)) {
         ctx.diagnostics->push_back("MoverFailed " + ctx.moverPath.GetString() +
                                    ": invalid wrinkle inputs");
         return RigExecOracleResult::PassThrough;
     }
-    std::copy(points.begin(), points.end(), ctx.points->begin());
+    std::copy(points.begin(), points.end(), RigExecAsRr(ctx.points->data()));
     return RigExecOracleResult::Blend;
 }
 

@@ -25,9 +25,7 @@ namespace rigExec {
 
 struct RigExecMoverHandler;
 
-// Defined in rigExecMath/deltaMushKernel.h; the alias is the one
-// rigExecMath/geometryKernels.h declares. Packets hold it by shared_ptr.
-using RigExecDeltaMushRest = RigExecDeltaMushRestData<GfVec3f, GfVec3d>;
+using RigExecDeltaMushRest = RigExecDeltaMushRestData<RrVec3f, RrVec3d>;
 struct RigExecVertexNormalsTopology;
 
 /// Immutable per-mover parameter packet (every concrete mover

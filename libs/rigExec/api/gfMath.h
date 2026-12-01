@@ -191,6 +191,21 @@ RigExecAsRr(GfVec3f *points)
     return reinterpret_cast<RrVec3f *>(points);
 }
 
+inline const RrVec2f *
+RigExecAsRr(const GfVec2f *keys)
+{
+    static_assert(RigExecSameLayout<GfVec2f, RrVec2f>());
+    return reinterpret_cast<const RrVec2f *>(keys);
+}
+
+template <class Points>
+std::vector<RrVec3f>
+RigExecRrPoints(const Points &points)
+{
+    const RrVec3f *begin = RigExecAsRr(points.data());
+    return std::vector<RrVec3f>(begin, begin + points.size());
+}
+
 inline const RrMat4d *
 RigExecAsRr(const GfMatrix4d *matrices)
 {

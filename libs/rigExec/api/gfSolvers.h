@@ -2,7 +2,7 @@
 #define RIGEXEC_API_GF_SOLVERS_H
 
 #include "rigExec/api/gfMath.h"
-#include "rigExecMath/dualQuat.h"
+#include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/simdKernels.h"
 #include "rigExecMath/solverTypes.h"
 #include "rigExecMath/solvers.h"
@@ -191,38 +191,6 @@ RigExecToRr(const RigExecAimConstraintParams &params)
     out.affectRotation = params.affectRotation;
     out.rotationOrder = params.rotationOrder;
     out.weight = params.weight;
-    return out;
-}
-
-inline RrScaledDualQuat
-RigExecToRr(const RigExecScaledDualQuat &sdq)
-{
-    RrScaledDualQuat out;
-    out.rigid.real = RigExecToRr(sdq.rigid.real);
-    out.rigid.dual = RigExecToRr(sdq.rigid.dual);
-    out.stretch = RigExecToRr(sdq.stretch);
-    out.isRigid = sdq.isRigid;
-    return out;
-}
-
-inline RigExecScaledDualQuat
-RigExecToGf(const RrScaledDualQuat &sdq)
-{
-    RigExecScaledDualQuat out;
-    out.rigid.real = RigExecToGf(sdq.rigid.real);
-    out.rigid.dual = RigExecToGf(sdq.rigid.dual);
-    out.stretch = RigExecToGf(sdq.stretch);
-    out.isRigid = sdq.isRigid;
-    return out;
-}
-
-inline std::vector<RrScaledDualQuat>
-RigExecToRr(const RigExecScaledDualQuat *palette, size_t paletteSize)
-{
-    std::vector<RrScaledDualQuat> out;
-    out.reserve(paletteSize);
-    for (size_t k = 0; k < paletteSize; ++k)
-        out.push_back(RigExecToRr(palette[k]));
     return out;
 }
 
