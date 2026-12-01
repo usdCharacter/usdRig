@@ -570,7 +570,7 @@ struct RrStatic {
     const RigExecWireFile *file = nullptr;
 
     /// Constraint array \p k's authored tables.
-    const std::vector<RigExecReal> &ArrayWeights(size_t k) const
+    const std::vector<double> &ArrayWeights(size_t k) const
     {
         return file->pose->constraintArrays[k].weights;
     }
@@ -586,7 +586,7 @@ struct RrStatic {
     {
         return file->pose->constraintArrays[k].ok;
     }
-    const std::vector<RigExecReal> &ArrayPoleWeights(size_t k) const
+    const std::vector<double> &ArrayPoleWeights(size_t k) const
     {
         return file->pose->constraintArrays[k].poleWeights;
     }

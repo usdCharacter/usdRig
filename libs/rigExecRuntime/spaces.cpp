@@ -1057,7 +1057,7 @@ void
 PutMatrix(const std::array<RigExecReal, 16> *matrix, rigExecStd::Mat4r *out)
 {
     static_assert(sizeof(rigExecStd::Mat4r) == 16 * sizeof(RigExecReal),
-                  "a std matrix is sixteen doubles");
+                  "a std matrix is sixteen reals");
     const std::array<RigExecReal, 16> identity = {1, 0, 0, 0, 0, 1, 0, 0,
                                                   0, 0, 1, 0, 0, 0, 0, 1};
     std::memcpy(static_cast<void *>(out), (matrix ? matrix : &identity)->data(),

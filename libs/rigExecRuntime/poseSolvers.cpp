@@ -1,5 +1,6 @@
 // Runtime hosts of the solver op nodes: their lookups and stored frames.
 
+#include "rigExecMath/realConvert.h"
 #include "rigExecSchema/schemaNames.h"
 #include "poseEvalHost.h"
 #include "poseInternal.h"
@@ -436,7 +437,7 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
                           _RrLiveSolver(&p, object, RrSolverMinLengthRatio);
         const auto &folded = s.splineParams;
         const auto leaf = [&](int field) {
-            return p.ReadSolver(object, field).f64;
+            return RigExecToReal(p.ReadSolver(object, field).f64);
         };
         RigExecReal v = 0.0;
         switch (Read(lookup.part)) {
@@ -506,10 +507,11 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
             for (size_t c = 0; c < kRigExecBone2dChannelCount; ++c) {
                 const RrInputValue v =
                     p.ReadRegistered(reads[k * kRigExecBone2dChannelCount + c]);
-                RigExecBone2dSetChannel(&ch, c,
-                                        v.tag == RrInputTag::Bool
-                                            ? (v.boolean ? 1.0 : 0.0)
-                                            : v.f64);
+                RigExecBone2dSetChannel(
+                    &ch, c,
+                    v.tag == RrInputTag::Bool
+                        ? (v.boolean ? RigExecReal(1.0) : RigExecReal(0.0))
+                        : RigExecToReal(v.f64));
             }
             const RigExecReal values[] = {ch.tx,
                                           ch.ty,
@@ -544,7 +546,7 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
             *static_cast<rigExecStd::RigExecArray<RigExecReal> *>(value);
         out.Resize(reads.size());
         for (size_t g = 0; g < reads.size(); ++g)
-            out[g] = p.ReadRegistered(reads[g]).f64;
+            out[g] = RigExecToReal(p.ReadRegistered(reads[g]).f64);
         return true;
     }
     case Read::GroupSelectors: {

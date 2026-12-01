@@ -421,11 +421,12 @@ _RrJacobi3(RrMat4r *self, RrVec3r *eigenvalues, RrVec3r eigenvectors[3])
             return;
         }
 
-        const RigExecReal thresh = (i < 3 ? (.2 * sm / (3 * 3)) : 0.0);
+        const RigExecReal thresh =
+            (i < 3 ? (RigExecReal(.2) * sm / (3 * 3)) : RigExecReal(0.0));
 
         for (int p = 0; p < 3; p++) {
             for (int q = p + 1; q < 3; q++) {
-                RigExecReal g = 100.0 * std::abs(a[p][q]);
+                RigExecReal g = RigExecReal(100.0) * std::abs(a[p][q]);
 
                 if (i > 3 &&
                     (std::abs((*eigenvalues)[p]) + g ==
@@ -440,17 +441,20 @@ _RrJacobi3(RrMat4r *self, RrVec3r *eigenvalues, RrVec3r eigenvectors[3])
                     if (std::abs(h) + g == std::abs(h)) {
                         t = a[p][q] / h;
                     } else {
-                        const RigExecReal theta = 0.5 * h / a[p][q];
-                        t = 1.0 /
-                            (std::abs(theta) + std::sqrt(1.0 + theta * theta));
+                        const RigExecReal theta =
+                            RigExecReal(0.5) * h / a[p][q];
+                        t = RigExecReal(1.0) /
+                            (std::abs(theta) +
+                             std::sqrt(RigExecReal(1.0) + theta * theta));
                         if (theta < 0.0) {
                             t = -t;
                         }
                     }
 
-                    const RigExecReal c = 1.0 / std::sqrt(1.0 + t * t);
+                    const RigExecReal c =
+                        RigExecReal(1.0) / std::sqrt(RigExecReal(1.0) + t * t);
                     const RigExecReal s = t * c;
-                    const RigExecReal tau = s / (1.0 + c);
+                    const RigExecReal tau = s / (RigExecReal(1.0) + c);
                     h = t * a[p][q];
                     z[p] -= h;
                     z[q] += h;
@@ -517,7 +521,8 @@ _RrFactorMatrix(const RrMat4r &self, RrMat4r *r, RrVec3r *s, RrMat4r *u,
     a[3][3] = 1.0;
 
     const RigExecReal det = a.GetDeterminant3();
-    const RigExecReal detSign = (det < 0.0 ? -1.0 : 1.0);
+    const RigExecReal detSign =
+        (det < RigExecReal(0.0) ? -RigExecReal(1.0) : RigExecReal(1.0));
     const bool isSingular = det * detSign < eps;
 
     const RrMat4r b = a * a.GetTranspose();

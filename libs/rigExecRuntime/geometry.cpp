@@ -1,3 +1,4 @@
+#include "rigExecMath/realConvert.h"
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecEvalCore/chain.h"
 // rigExecRuntime geometry family: the host side of the point chains' op
@@ -987,7 +988,7 @@ RrGeoReadDouble(const RrProgram *program, const RrGeometryScratch *scratch,
     const auto read =
         RrGeoPathRead(scratch, at, int(RigExecWireInputTag::Double));
     if (read && read->tag == RrPathValue::Tag::Double) {
-        return read->f64;
+        return RigExecToReal(read->f64);
     }
     // A float attribute the site reads as a double, widened here.
     if (read && read->tag == RrPathValue::Tag::Float) {
@@ -3491,7 +3492,8 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
                 RrGeoReadFloat(program, scratch, attr(name), fallback));
         };
         const auto flag = [&](RrGeoAttr name) {
-            return RrGeoReadBool(scratch, attr(name), true) ? 1.0 : 0.0;
+            return RrGeoReadBool(scratch, attr(name), true) ? RigExecReal(1.0)
+                                                            : RigExecReal(0.0);
         };
         rev.lookedUpSettings = {
             RigExecReal(RrGeoReadInt(scratch, attr(RrGeoAttrIterations), 80)),

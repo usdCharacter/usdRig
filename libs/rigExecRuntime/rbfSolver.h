@@ -95,16 +95,16 @@ private:
     std::vector<RigExecReal> _found;
 };
 
-// std::acos(-1) rather than M_PI, as the kernels do.
+// std::acos(-RigExecReal(1)) rather than M_PI, as the kernels do.
 inline RigExecReal
 RrRbfPi()
 {
-    return std::acos(-1);
+    return std::acos(-RigExecReal(1));
 }
 
-inline constexpr RigExecReal RrRbfNormalizeFloor = 1.0e-6;
-inline constexpr RigExecReal RrRbfSameRotation = 1.0e-6;
-inline constexpr RigExecReal RrRbfSameTranslation = 1.0e-9;
+inline constexpr RigExecReal RrRbfNormalizeFloor = RigExecReal(1.0e-6);
+inline constexpr RigExecReal RrRbfSameRotation = RigExecReal(1.0e-6);
+inline constexpr RigExecReal RrRbfSameTranslation = RigExecReal(1.0e-9);
 
 // Radial-basis pose interpolation (rbf.cpp): the per-frame evaluation
 // half plus the solved-table reconstitution. The width fitting and the
@@ -132,7 +132,8 @@ inline RigExecReal
 RrRbfGaussian(RigExecReal distance, RigExecReal radius)
 {
     if (radius <= 0.0) {
-        return distance <= 0.0 ? 1.0 : 0.0;
+        return distance <= RigExecReal(0.0) ? RigExecReal(1.0)
+                                            : RigExecReal(0.0);
     }
     const RigExecReal ratio = distance / radius;
     return std::exp(-(ratio * ratio));
@@ -142,9 +143,10 @@ inline RigExecReal
 RrRbfLinear(RigExecReal distance, RigExecReal radius)
 {
     if (radius <= 0.0) {
-        return distance <= 0.0 ? 1.0 : 0.0;
+        return distance <= RigExecReal(0.0) ? RigExecReal(1.0)
+                                            : RigExecReal(0.0);
     }
-    return std::max(0.0, 1.0 - distance / radius);
+    return std::max(RigExecReal(0.0), RigExecReal(1.0) - distance / radius);
 }
 
 inline RigExecReal
@@ -178,8 +180,9 @@ RrRbfCombine(RigExecReal angle, RigExecReal width, RigExecReal gap,
             return 0.0;
         }
         if (width <= 0.0) {
-            return angle <= 0.0 ? 0.0
-                                : std::numeric_limits<RigExecReal>::infinity();
+            return angle <= RigExecReal(0.0)
+                       ? RigExecReal(0.0)
+                       : std::numeric_limits<RigExecReal>::infinity();
         }
         return angle / width;
     }
@@ -211,9 +214,9 @@ RrRbfCombine(RigExecReal angle, RigExecReal width, RigExecReal gap,
 inline RrQuatr
 RrRbfQuaternionFromEuler(const RrVec3r &euler)
 {
-    const RigExecReal hx = euler[0] * 0.5;
-    const RigExecReal hy = euler[1] * 0.5;
-    const RigExecReal hz = euler[2] * 0.5;
+    const RigExecReal hx = euler[0] * RigExecReal(0.5);
+    const RigExecReal hy = euler[1] * RigExecReal(0.5);
+    const RigExecReal hz = euler[2] * RigExecReal(0.5);
     const RigExecReal cx = std::cos(hx), cy = std::cos(hy), cz = std::cos(hz);
     const RigExecReal sx = std::sin(hx), sy = std::sin(hy), sz = std::sin(hz);
     return RrRbfMakeQuat(
@@ -228,14 +231,17 @@ RrRbfEulerFromQuaternion(const RrQuatr &quaternion)
     const RrVec3r &v = quaternion.GetImaginary();
     const RigExecReal x = v[0], y = v[1], z = v[2];
 
-    const RigExecReal sinr = 2.0 * (w * x + y * z);
-    const RigExecReal cosr = 1.0 - 2.0 * (x * x + y * y);
-    const RigExecReal sinp = 2.0 * (w * y - z * x);
-    const RigExecReal pitch = std::abs(sinp) >= 1.0
-                                  ? std::copysign(RrRbfPi() / 2.0, sinp)
-                                  : std::asin(sinp);
-    const RigExecReal siny = 2.0 * (w * z + x * y);
-    const RigExecReal cosy = 1.0 - 2.0 * (y * y + z * z);
+    const RigExecReal sinr = RigExecReal(2.0) * (w * x + y * z);
+    const RigExecReal cosr =
+        RigExecReal(1.0) - RigExecReal(2.0) * (x * x + y * y);
+    const RigExecReal sinp = RigExecReal(2.0) * (w * y - z * x);
+    const RigExecReal pitch =
+        std::abs(sinp) >= RigExecReal(1.0)
+            ? std::copysign(RrRbfPi() / RigExecReal(2.0), sinp)
+            : std::asin(sinp);
+    const RigExecReal siny = RigExecReal(2.0) * (w * z + x * y);
+    const RigExecReal cosy =
+        RigExecReal(1.0) - RigExecReal(2.0) * (y * y + z * z);
     return RrVec3r(std::atan2(sinr, cosr), pitch, std::atan2(siny, cosy));
 }
 
@@ -243,7 +249,8 @@ inline RigExecReal
 RrRbfAngleBetween(const RrQuatr &first, const RrQuatr &second)
 {
     const RigExecReal dot = RrRbfQuatDot(first, second);
-    return 2.0 * std::acos(std::min(1.0, std::abs(dot)));
+    return RigExecReal(2.0) *
+           std::acos(std::min(RigExecReal(1.0), std::abs(dot)));
 }
 
 inline void
@@ -378,7 +385,7 @@ RrRbfSolver::Evaluate(const RrVec3r &euler, const RrVec3r *translation,
     Normalize(out);
     if (!allowNegativeWeights) {
         for (RigExecReal &value : *out) {
-            value = std::max(0.0, value);
+            value = std::max(RigExecReal(0.0), value);
         }
     }
 }
@@ -419,9 +426,10 @@ RrRbfSolver::Ratio(const RrQuatr &quaternion, size_t index,
                    const RrVec3r *translation) const
 {
     const RigExecReal angle =
-        _enableRotation ? Distance(quaternion, index) : 0.0;
-    const RigExecReal gap =
-        _enableTranslation ? TranslationDistance(translation, index) : 0.0;
+        _enableRotation ? Distance(quaternion, index) : RigExecReal(0.0);
+    const RigExecReal gap = _enableTranslation
+                                ? TranslationDistance(translation, index)
+                                : RigExecReal(0.0);
     return RrRbfCombine(angle, _Width(index), gap, _TranslationWidth(index),
                         _enableRotation, _enableTranslation);
 }
@@ -454,7 +462,7 @@ inline RigExecReal
 RrRbfSolver::_MeasureRadius() const
 {
     if (_poses.size() < 2) {
-        return RrRbfPi() / 2.0;
+        return RrRbfPi() / RigExecReal(2.0);
     }
     std::vector<RigExecReal> nearest;
     for (size_t index = 0; index < _poses.size(); ++index) {
@@ -483,7 +491,7 @@ RrRbfSolver::_MeasureRadius() const
         total += value;
     }
     if (nearest.empty() || total <= 0.0) {
-        return RrRbfPi() / 2.0;
+        return RrRbfPi() / RigExecReal(2.0);
     }
     return total / static_cast<RigExecReal>(nearest.size());
 }

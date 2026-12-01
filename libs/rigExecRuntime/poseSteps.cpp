@@ -3,6 +3,7 @@
 #include "poseInternal.h"
 #include "poseEvalHost.h"
 #include "spaces.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecRuntime/spaceSwitchMath.h"
 #include "rigExecMath/avarScale.h"
 #include "rigExecMath/poseArithmeticKernel.h"
@@ -34,9 +35,10 @@ _RrMatchChannelsOf(const RrProgram &program, const RrPoseScratch &scratch,
         slot < scratch.rotationSign.size() ? scratch.rotationSign[slot] : 0u;
     for (int k = 0; k < 3; ++k) {
         channels.t[k] = a[k];
-        channels.s[k] = noScale ? 1.0 : a[3 + k];
+        channels.s[k] = noScale ? RigExecReal(1.0) : a[3 + k];
         channels.r[k] = a[6 + k];
-        channels.sign[k] = (sign & (1u << k)) ? -1.0 : 1.0;
+        channels.sign[k] =
+            (sign & (1u << k)) ? -RigExecReal(1.0) : RigExecReal(1.0);
     }
     channels.spin = a[9];
     channels.units = a[10];
@@ -326,7 +328,8 @@ _RrLookUpClavicle(const RrProgram *program, uint32_t object, uint8_t read,
         if (k >= ac.scalarIndices.size() || type.size != sizeof(RigExecReal))
             return false;
         const int j = ac.scalarIndices[k];
-        RigExecReal scalar = k == 0 ? 1.0 - ac.ikValue : 1.0;
+        RigExecReal scalar =
+            k == 0 ? RigExecReal(1.0) - ac.ikValue : RigExecReal(1.0);
         if (j >= 0) {
             if (object >= program->autoClavicleRead.size() ||
                 size_t(j) >= program->autoClavicleRead[object].size())
@@ -546,10 +549,10 @@ _RrStoreLadder(RrProgram *program, uint32_t object, uint32_t port,
             program->ReadLadder(slot, RrLadderDefaultSpace).matrix;
         live.posedSpace = program->ReadLadder(slot, RrLadderPosedSpace).matrix;
         for (int k = 0; k < 6; ++k) {
-            live.restAvars[size_t(k)] =
-                program->ReadLadder(slot, RrLadderRestAvar0 + k).f64;
-            live.defaultAvars[size_t(k)] =
-                program->ReadLadder(slot, RrLadderDefaultAvar0 + k).f64;
+            live.restAvars[size_t(k)] = RigExecToReal(
+                program->ReadLadder(slot, RrLadderRestAvar0 + k).f64);
+            live.defaultAvars[size_t(k)] = RigExecToReal(
+                program->ReadLadder(slot, RrLadderDefaultAvar0 + k).f64);
         }
         live.rotationOrder = s.rotOrder[slot];
     }
@@ -677,8 +680,8 @@ RrLookUpCompose(const RrProgram *program, const eval::OpLookup &lookup,
     type.resize(value, size_t(range.second - range.first));
     auto *out = static_cast<RigExecReal *>(type.data(value));
     for (uint32_t i = range.first; i < range.second; ++i)
-        out[i - range.first] =
-            program->ReadRegistered(int32_t(state.avarReads[i])).f64;
+        out[i - range.first] = RigExecToReal(
+            program->ReadRegistered(int32_t(state.avarReads[i])).f64);
     return true;
 }
 

@@ -8,6 +8,7 @@
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecEvalCore/pose.h"
 #include "rigExecMath/rangeRunner.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/realMath.h"
 
 #include <algorithm>
@@ -105,12 +106,14 @@ public:
 
     RigExecReal restAvar(size_t slot, size_t k) const
     {
-        return _program->ReadLadder(slot, RrLadderRestAvar0 + int(k)).f64;
+        return RigExecToReal(
+            _program->ReadLadder(slot, RrLadderRestAvar0 + int(k)).f64);
     }
 
     RigExecReal defaultAvar(size_t slot, size_t k) const
     {
-        return _program->ReadLadder(slot, RrLadderDefaultAvar0 + int(k)).f64;
+        return RigExecToReal(
+            _program->ReadLadder(slot, RrLadderDefaultAvar0 + int(k)).f64);
     }
 
     RrMat4r ladderSpace(size_t slot, int channel) const
@@ -349,12 +352,12 @@ public:
                 _program->ReadConstraint(ci, RrConstraintMatchFirst + int(k));
             facts->scalars[k] = value.tag == RrInputTag::Float
                                     ? RigExecReal(value.f32)
-                                    : value.f64;
+                                    : RigExecToReal(value.f64);
         }
-        facts->ikValue = c.matchConstants[0];
-        facts->scaleCalibration = c.matchConstants[1];
-        facts->upperOffset = c.matchConstants[2];
-        facts->lowerOffset = c.matchConstants[3];
+        facts->ikValue = RigExecToReal(c.matchConstants[0]);
+        facts->scaleCalibration = RigExecToReal(c.matchConstants[1]);
+        facts->upperOffset = RigExecToReal(c.matchConstants[2]);
+        facts->lowerOffset = RigExecToReal(c.matchConstants[3]);
         facts->stretchLimb = c.matchStretchLimb;
         return true;
     }
@@ -454,11 +457,11 @@ public:
         const RigExecWireSpaceSwitch &s = _program->poses->spaceSwitches[sw];
         const RrInputValue selector = _program->ReadSpaceSwitch(sw);
         if (!s.tokenIndex)
-            return selector.f64;
+            return RigExecToReal(selector.f64);
         const std::string text = _program->TextOrEmpty(selector.token);
         const auto found = std::find(s.labels.begin(), s.labels.end(), text);
         return found != s.labels.end() ? RigExecReal(found - s.labels.begin())
-                                       : 0.0;
+                                       : RigExecReal(0.0);
     }
 
     size_t switchSourceCount(size_t sw) const
@@ -512,7 +515,7 @@ public:
         return _program->poses->constraints[ci].stretch
                    ? RigExecReal(
                          _program->ReadConstraint(ci, RrConstraintStretch).f32)
-                   : 0.0;
+                   : RigExecReal(0.0);
     }
 
     eval::PoseU32List commitTargetReads(size_t object) const
@@ -530,8 +533,8 @@ public:
     {
         const size_t ci = size_t(_program->poses->walkSteps[object].index);
         *pole = _program->ReadConstraint(ci, RrConstraintPoleVector).vec;
-        *twistDegrees =
-            _program->ReadConstraint(ci, RrConstraintTwistDegrees).f64;
+        *twistDegrees = RigExecToReal(
+            _program->ReadConstraint(ci, RrConstraintTwistDegrees).f64);
     }
 
     bool resolveIkEffector(size_t object, std::array<RrVec3r, 4> *points,
@@ -620,7 +623,7 @@ public:
         const RrInputValue value =
             _program->ReadConstraint(ci, RrConstraintHarmonicsFirst + int(k));
         return value.tag == RrInputTag::Float ? RigExecReal(value.f32)
-                                              : value.f64;
+                                              : RigExecToReal(value.f64);
     }
 
     bool historyTick() const
@@ -647,8 +650,9 @@ public:
                 _program->store.weightFieldResults[size_t(c.weightField)];
             facts.fieldOk = field.ok;
             facts.fieldCount = field.values.size();
-            facts.fieldValue =
-                field.values.empty() ? 0.0 : RigExecReal(field.values[0]);
+            facts.fieldValue = field.values.empty()
+                                   ? RigExecReal(0.0)
+                                   : RigExecReal(field.values[0]);
             facts.fieldError = field.error;
         } else if (facts.hasWeightObject) {
             facts.fieldOk = false;
@@ -812,8 +816,9 @@ public:
                 _program->store.weightFieldResults[size_t(c.weightField)];
             facts->fieldOk = field.ok;
             facts->fieldCount = field.values.size();
-            facts->fieldValue =
-                field.values.empty() ? 0.0 : RigExecReal(field.values[0]);
+            facts->fieldValue = field.values.empty()
+                                    ? RigExecReal(0.0)
+                                    : RigExecReal(field.values[0]);
         }
         facts->defaultWeight = RigExecReal(
             _program->ReadConstraint(ci, RrConstraintDefaultWeight).f32);
