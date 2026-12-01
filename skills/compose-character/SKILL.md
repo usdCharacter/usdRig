@@ -550,7 +550,9 @@ Name the failing class with command evidence, then repair that class only.
 
 The check block exits, so triage the same archive from the paths that record
 printed — `archive:`, `extraction:`, `records:` — never a re-extraction or a
-rebuild. This block's exit status says only that the evidence was collected.
+rebuild. Set `gate` to the failing gate from the run summary and read that
+gate's stdout record, where both entry points print every `foreign:` line.
+This block's exit status says only that the evidence was collected.
 Completed searches with no match count as collected; missing evidence,
 evidence that is not a readable regular file, an archive that fails to list,
 a tools listing or git status that fails, or a search that fails to read its
@@ -562,7 +564,8 @@ zip=$(realpath <archive>)                     # the record's "archive:" line
 root=$(realpath <extraction>)                 # ... its "extraction:" line
 out=$(realpath <records>)                     # ... and its "records:" line
 authoring=$(realpath "$ENTRY_AUTHORING_DIR")  # restored by the check's trap
-for required in "$zip" "$root/<entry>/verify.py" "$out/extracted/verify.err"; do
+gate=<gate>                                   # the failing gate from the run summary
+for required in "$zip" "$root/<entry>/verify.py" "$out/extracted/$gate.out"; do
     [ -f "$required" ] && [ -r "$required" ] \
         || { echo "unreadable required evidence: $required" >&2; exit 1; }
 done                                          # required evidence, or stop here
@@ -592,11 +595,11 @@ git -C "$authoring" status --porcelain || git_rc=$?   # untracked helpers are th
     || { echo "cannot read git status at $authoring (status $git_rc)" >&2
          exit 1; }                            # missing status evidence proves nothing
 log_rc=0
-grep -n 'not in the package' "$out/extracted/verify.err" || log_rc=$?
+grep -n '^foreign:' "$out/extracted/$gate.out" || log_rc=$?
 case $log_rc in                               # 1 is a plain no-match, not a read error
     0) ;;                                     # matches printed above: foreign-file class
     1) echo "no foreign file in this record" ;;
-    *) echo "the search could not read $out/extracted/verify.err" >&2
+    *) echo "the search could not read $out/extracted/$gate.out" >&2
        exit 1 ;;                              # grep's own read failure
 esac
 ```
@@ -612,8 +615,8 @@ esac
   entry point's search path. Move the member to where the import resolves, or
   fix the entry point's script-relative search path so the two agree, then
   rebuild the archive and extract the rebuild.
-- Foreign file: the gate's own assertions passed and the record still names a
-  `layer:` or `module ...:` path outside the extraction. That file was found
+- Foreign file: the gate's own assertions passed and the gate's stdout
+  record still names a `foreign:` line. That file was found
   outside the delivery -- a `PYTHONPATH` or `sys.path` directory, the
   interpreter's site-packages, an installed copy, or the authoring tree -- so
   the archive is incomplete even though this run worked. Carry the member and
