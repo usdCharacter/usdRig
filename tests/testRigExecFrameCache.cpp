@@ -87,7 +87,7 @@ RigExecFrameInputs
 MakeInputs(std::initializer_list<std::pair<const char *, double>> samples)
 {
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(3.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(3.0));
     for (const auto &s : samples) {
         inputs.Add(SdfPath(s.first), VtValue(s.second));
     }
@@ -520,9 +520,9 @@ void
 TestDigestIgnoresTime()
 {
     RigExecFrameInputs early = MakeInputs({{"/Rig/A", 1.0}});
-    early.time = UsdTimeCode(1.0);
+    early.ticks = RigExecTicksOf(UsdTimeCode(1.0));
     RigExecFrameInputs late = MakeInputs({{"/Rig/A", 1.0}});
-    late.time = UsdTimeCode(48.0);
+    late.ticks = RigExecTicksOf(UsdTimeCode(48.0));
     CHECK(RigExecControlStateDigest(early) == RigExecControlStateDigest(late));
 }
 
@@ -583,7 +583,7 @@ TestRecordedOrderAndStaticTableFoldAsPlain()
           true);
 
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(3.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(3.0));
     inputs.Add(SdfPath("/Rig/Z.avars:tx"), VtValue(1.25));
     for (const RigExecSampledInput &sample : table->samples) {
         inputs.values.push_back(sample);

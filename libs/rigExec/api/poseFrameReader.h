@@ -77,13 +77,13 @@ private:
 
 public:
     explicit RigExecPoseFrameReader(const RigExecRigPose &pose)
-        : _domains(pose), _pose(&pose), _served(&pose.served), _time(pose.time)
+        : _domains(pose), _pose(&pose), _served(&pose.served), _time(pose.ticks)
     {
     }
 
     explicit RigExecPoseFrameReader(std::shared_ptr<const RigExecRigPose> pose)
         : _owned(std::move(pose)), _domains(*_owned), _pose(_owned.get()),
-          _served(&_owned->served), _time(_owned->time)
+          _served(&_owned->served), _time(_owned->ticks)
     {
     }
 
@@ -91,12 +91,13 @@ public:
                            RigExecServedFrames served)
         : _owned(std::move(pose)), _domains(*_owned), _pose(_owned.get()),
           _ownServed(std::move(served)), _served(&_ownServed),
-          _time(_owned->time)
+          _time(_owned->ticks)
     {
     }
 
-    RigExecPoseFrameReader(const RigExecFrameDomains &domains, UsdTimeCode time)
-        : _domains(domains), _time(time)
+    RigExecPoseFrameReader(const RigExecFrameDomains &domains,
+                           RigExecTicks ticks)
+        : _domains(domains), _time(ticks)
     {
     }
 
@@ -122,7 +123,7 @@ public:
     }
     RigExecTicks GetTicks() const override
     {
-        return RigExecTicksOf(_time);
+        return _time;
     }
     size_t GetDiagnosticCount() const override
     {
@@ -300,7 +301,7 @@ private:
     const RigExecRigPose *_pose = nullptr;
     RigExecServedFrames _ownServed;
     const RigExecServedFrames *_served = nullptr;
-    UsdTimeCode _time;
+    RigExecTicks _time;
 };
 
 inline RigExecSharedFrame

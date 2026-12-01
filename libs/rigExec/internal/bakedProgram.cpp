@@ -312,8 +312,9 @@ RigExecBakedProgramImpl::ConstraintArrays::Names()
 }
 
 bool
-RigExecBakedProgram::Run(UsdTimeCode time, RigExecRigPose *pose)
+RigExecBakedProgram::Run(UsdTimeCode hostTime, RigExecRigPose *pose)
 {
+    const UsdTimeCode time = RigExecTimeCodeOf(RigExecTicksOf(hostTime));
     if (_impl->runState == RigExecBakedRunState::Retired) {
         if (pose) {
             pose->diagnostics.push_back("program released: run refused");

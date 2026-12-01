@@ -66,7 +66,7 @@ MakeInputs(UsdTimeCode time,
            std::initializer_list<std::pair<const char *, double>> samples)
 {
     RigExecFrameInputs inputs;
-    inputs.time = time;
+    inputs.ticks = RigExecTicksOf(time);
     for (const auto &s : samples) {
         inputs.Add(SdfPath(s.first), VtValue(s.second));
     }
@@ -625,7 +625,7 @@ TestRetainedBytesShareTheStaticTable()
     table->digestible.push_back(1);
 
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(3.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(3.0));
     inputs.staticSamples = table;
     inputs.values.push_back(entry);
     inputs.Add(fresh, VtValue(mesh));
@@ -658,7 +658,7 @@ TestRetainedBytesUnchangedByTheOrder()
     const std::string ty = "/Rig/Ctl.avars:ty";
     const std::string rz = "/Rig/Ctl.avars:rz";
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(3.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(3.0));
     inputs.Add(SdfPath(points), VtValue(VtVec3fArray(5, GfVec3f(1.0f))));
     inputs.Add(SdfPath(tx), VtValue(1.5));
     inputs.Add(SdfPath(ty), VtValue(), /*hasValue=*/false);

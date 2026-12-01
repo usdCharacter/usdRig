@@ -902,7 +902,8 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
         }
     } historyTickReset{B};
 
-    const UsdTimeCode time = inputs.time;
+    const RigExecTicks ticks = inputs.ticks;
+    const UsdTimeCode time = RigExecTimeCodeOf(ticks);
     RigExecRigPose working;
     RigExecBakedClearRunStamps(&B);
     if (!_FrozenPrologue(&worker, snapshot, inputs, index, time, &working)) {
@@ -922,7 +923,7 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
         failed.diagnostics = std::move(working.diagnostics);
         RigExecBakedAppendFailedOpLines(B, &failed.diagnostics);
         failed.diagnostics.push_back(kRigExecIncompleteGenerationLine);
-        failed.time = time;
+        failed.ticks = ticks;
         *pose = std::move(failed);
         _FillRunReport(B);
         return true;
@@ -940,7 +941,7 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
 
     if (!B.requiredStageFramesAdmission.admitted) {
         RigExecBakedPublishStageFramesRefusal(&B, &working);
-        working.time = time;
+        working.ticks = ticks;
         *pose = std::move(working);
         return false;
     }
@@ -953,7 +954,7 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
         RigExecRigPose failed;
         failed.diagnostics = std::move(boundaryLines);
         failed.diagnostics.push_back(kRigExecIncompleteGenerationLine);
-        failed.time = time;
+        failed.ticks = ticks;
         *pose = std::move(failed);
         _FillRunReport(B);
         return true;
@@ -965,7 +966,7 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
         RigExecBakedRunScalarReference(&B, time, &working);
     working.executedOpCount = B.opExecution.executed;
     working.valid = scalarReferenceValid;
-    working.time = time;
+    working.ticks = ticks;
     *pose = std::move(working);
     _FillRunReport(B);
     release.complete = true;

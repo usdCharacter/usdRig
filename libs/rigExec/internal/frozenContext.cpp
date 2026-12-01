@@ -123,7 +123,7 @@ RigExecFrameInputs::SetOverrides(const std::vector<RigExecValueOverride> &list)
 void
 RigExecFrameInputs::Clear()
 {
-    time = UsdTimeCode::Default();
+    ticks = kRigExecDefaultTicks;
     oraclePublications.reset();
     oracleWeightInputs.clear();
     values.clear();
@@ -198,7 +198,7 @@ RigExecEvaluateFrozen(const RigExecFrozenEvalContext &context,
         report->Clear();
     }
     RigExecRigPose declined;
-    declined.time = inputs.time;
+    declined.ticks = inputs.ticks;
     declined.valid = false;
 
     // The vector and the context were sampled for different frames, or the
@@ -223,7 +223,7 @@ RigExecEvaluateFrozen(const RigExecFrozenEvalContext &context,
     // at normal priority. The runner must also never hop threads: the scope
     // constrains this thread and no other.
     RigExecRigPose pose;
-    pose.time = inputs.time;
+    pose.ticks = inputs.ticks;
     pose.valid = false;
     bool ran = false;
     {
@@ -249,7 +249,7 @@ RigExecEvaluateFrozen(const RigExecFrozenEvalContext &context,
         }
         return declined;
     }
-    pose.time = inputs.time;
+    pose.ticks = inputs.ticks;
     if (!RigExecGenerationCheckBeforePublish(cancel)) {
         return declined;
     }
@@ -268,7 +268,7 @@ RigExecEvaluateFrozen(const RigExecFrozenEvalContext &context,
     // time.
     (void)context;
     RigExecRigPose pose;
-    pose.time = inputs.time;
+    pose.ticks = inputs.ticks;
     pose.valid = false;
     return pose;
 }

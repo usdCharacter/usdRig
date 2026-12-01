@@ -68,7 +68,7 @@ MakePose(double tag)
 {
     RigExecRigPose pose;
     pose.valid = true;
-    pose.time = UsdTimeCode(1.0);
+    pose.ticks = RigExecTicksOf(UsdTimeCode(1.0));
     for (int i = 0; i < 3; ++i) {
         RigExecPointFrame frame;
         frame.points[0] = GfVec3d(tag, double(i), 0.0);
@@ -365,7 +365,7 @@ TestVerifyIgnoresTime()
 {
     const RigExecRigPose cached = MakePose(1.0);
     RigExecRigPose live = cached;
-    live.time = UsdTimeCode(9.0);
+    live.ticks = RigExecTicksOf(UsdTimeCode(9.0));
     const RigExecShadowVerdict verdict =
         RigExecVerifyHitWithLive(RigExecShareFrame(cached),
                                  [&live]() { return RigExecShareFrame(live); });

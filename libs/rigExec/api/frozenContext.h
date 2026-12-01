@@ -190,7 +190,7 @@ struct RigExecFrameInputs {
     /// Independently sampled job-time oracle facts, value-owned and stage-free.
     std::optional<RigExecOraclePublicationContext> oraclePublications;
     std::map<SdfPath, RigExecWeightReferenceContext> oracleWeightInputs;
-    UsdTimeCode time = UsdTimeCode::Default();
+    RigExecTicks ticks = kRigExecDefaultTicks;
     std::vector<RigExecSampledInput> values;
     /// Sparse Raw Default offset/index source rows, one per sparse owner in
     /// revisionIndex, then derivedIndex, order.

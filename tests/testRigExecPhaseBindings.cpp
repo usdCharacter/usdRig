@@ -222,8 +222,9 @@ CheckBindings(const std::string &where, const RigExecRigEvaluator &evaluator,
                     : VtValue();
             rigExecOriginalQuery::Emit(
                 where, ref.reader.GetString(), binding.input.GetString(),
-                binding.phase.GetAsString(), pose.time.IsDefault(),
-                pose.time.GetValue(), queryAnswered ? &queryValue : nullptr);
+                binding.phase.GetAsString(), RigExecTicksIsDefault(pose.ticks),
+                RigExecTicksToTimeCode(pose.ticks),
+                queryAnswered ? &queryValue : nullptr);
         }
         if (captured) {
             CHECK_AT(at, size_t(binding.id) < B.pointCaptures.size());

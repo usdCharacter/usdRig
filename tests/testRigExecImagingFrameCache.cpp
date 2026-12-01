@@ -340,8 +340,8 @@ _TestKernel(const RigExecFrozenEvalContext &context,
     (void)context;
     (void)arena;
     pose->valid = true;
-    pose->diagnostics.push_back("warm:" +
-                                std::to_string(inputs.time.GetValue()));
+    pose->diagnostics.push_back(
+        "warm:" + std::to_string(RigExecTicksToTimeCode(inputs.ticks)));
     return true;
 }
 
@@ -373,8 +373,8 @@ _GatedKernel(_PublishGate *gate)
             return false;
         }
         pose->valid = true;
-        pose->diagnostics.push_back("warm:" +
-                                    std::to_string(inputs.time.GetValue()));
+        pose->diagnostics.push_back(
+            "warm:" + std::to_string(RigExecTicksToTimeCode(inputs.ticks)));
         return true;
     };
 }
@@ -2719,7 +2719,7 @@ TestFrameCacheEvictionCallbackReportsDrops()
                                   double time) {
         RigExecRigPose pose;
         pose.valid = true;
-        pose.time = UsdTimeCode(time);
+        pose.ticks = RigExecTicksOf(UsdTimeCode(time));
         const RigExecFrameCacheKey key{compiledRig, control};
         CHECK(cache.Publish(key, RigExecNearestTicks(time),
                             RigExecShareFrame(pose)));

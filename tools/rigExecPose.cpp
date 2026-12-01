@@ -519,7 +519,8 @@ _VerifyOutputs(const rigExec::RigExecRigPose &native,
 {
     std::string error;
     const rigExec::RigExecSharedFrame runtime =
-        rigExec::RigExecProjectRuntimeFrame(reader, native.time, true, &error);
+        rigExec::RigExecProjectRuntimeFrame(
+            reader, rigExec::RigExecTimeCodeOf(native.ticks), true, &error);
     if (!runtime) {
         _VerifyPush(diffs, error);
         return;

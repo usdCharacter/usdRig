@@ -47,7 +47,7 @@ main()
 {
     RigExecRigPose pose;
     pose.valid = true;
-    pose.time = UsdTimeCode(1.0);
+    pose.ticks = RigExecTicksOf(UsdTimeCode(1.0));
     pose.movedProperties[SdfPath("/Rig/B.value")] = VtValue(1.0);
     pose.movedProperties[SdfPath("/Rig/A.value")] = VtValue(0.0);
     pose.diagnostics = {"first\nline", "second \"quoted\"\\line"};
@@ -117,7 +117,7 @@ main()
     mutated.valid = false;
     CHECK(Encode(mutated, &changed));
     CHECK(!RigExecCompareGolden(original, changed));
-    pose.time = UsdTimeCode::Default();
+    pose.ticks = RigExecTicksOf(UsdTimeCode::Default());
     CHECK(Encode(pose, &changed));
     CHECK(changed.find("time=default") != std::string::npos);
     CHECK(!RigExecCompareGolden(original, changed));

@@ -503,9 +503,10 @@ RigExecInputSampler::Bind(const UsdStagePtr &stage,
 }
 
 bool
-RigExecInputSampler::Apply(UsdTimeCode time, RigExecHostInputs *inputs,
+RigExecInputSampler::Apply(UsdTimeCode hostTime, RigExecHostInputs *inputs,
                            std::string *error, bool *sampled)
 {
+    const UsdTimeCode time = RigExecTimeCodeOf(RigExecTicksOf(hostTime));
     _lastApplySampled = false;
     if (sampled) {
         *sampled = false;
