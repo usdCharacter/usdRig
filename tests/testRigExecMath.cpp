@@ -4,7 +4,7 @@
 // distribution; weighted matrix movement.
 #include "rigExecMath/avarScale.h"
 #include "rigExec/api/gfMath.h"
-#include "rigExecMath/geometryKernels.h"
+#include "rigExecGfGeometry.h"
 #include "rigExec/api/gfPropertyMath.h"
 #include "rigExecMath/simdKernels.h"
 #include "rigExec/api/gfSolvers.h"
@@ -1590,8 +1590,10 @@ TestWireRestEvalsMatchDirectEvaluation()
     const std::vector<GfVec3f> rest = {{0, 0, 0}, {2, 0, 0}};
     const std::vector<GfVec3f> posed = {{0, 1, 0}, {2, 2, 0}};
     const std::vector<double> knots = {0, 0, 1, 1};
-    const RigExecNurbsCurve restCurve{&rest, 2, &knots};
-    const RigExecNurbsCurve posedCurve{&posed, 2, &knots};
+    const std::vector<RrVec3f> restCurvePoints = RigExecTestRr(rest);
+    const RigExecNurbsCurve restCurve{&restCurvePoints, 2, &knots};
+    const std::vector<RrVec3f> posedCurvePoints = RigExecTestRr(posed);
+    const RigExecNurbsCurve posedCurve{&posedCurvePoints, 2, &knots};
     const std::vector<GfVec2f> binds = {
         {0.0f, 0.0f}, {0.25f, 0.0f}, {0.5f, 0.5f}, {1.0f, 0.0f}};
     const std::vector<GfVec3f> points = {
@@ -1601,7 +1603,7 @@ TestWireRestEvalsMatchDirectEvaluation()
                            binds.size(), 1.0, 0, points.size()));
     std::vector<GfVec3f> table(points.size());
     for (size_t i = 0; i < points.size(); ++i) {
-        table[i] = restCurve.Evaluate(binds[i][0]);
+        table[i] = RigExecToGf(restCurve.Evaluate(binds[i][0]));
     }
     std::vector<GfVec3f> byTable = points;
     CHECK(RigExecApplyWire(&byTable, restCurve, posedCurve, binds.data(),
@@ -1648,8 +1650,9 @@ TestPartialDecompositionMatchesOneShot()
         const RigExecPartialDecomposition d =
             RigExecDecomposePartialTransform(m);
         for (const double w : {0.125, 0.5, 0.9}) {
-            CHECK(SameMatrix4dBits(RigExecApplyPartialDecomposition(d, w),
-                                   RigExecPartialTransform(m, w)));
+            CHECK(SameMatrix4dBits(
+                RigExecToGf(RigExecApplyPartialDecomposition(d, w)),
+                RigExecPartialTransform(m, w)));
         }
     }
     // Fixed pin: the screw at w=0.5, frozen from the oracle-validated
@@ -1670,13 +1673,13 @@ TestPartialDecompositionMatchesOneShot()
             CHECK(std::abs(screwHalf[i][j] - expectScrew[i][j]) <= 1e-12);
         }
     }
-    const GfMatrix4d half = RigExecApplyPartialDecomposition(
-        RigExecDecomposePartialTransform(spin), 0.5);
+    const GfMatrix4d half = RigExecToGf(RigExecApplyPartialDecomposition(
+        RigExecDecomposePartialTransform(spin), 0.5));
     GfMatrix4d expect(1.0);
     expect.SetRotate(GfRotation(GfVec3d(0, 0, 1), 45.0));
     CHECK(NearMatrix4d(half, expect, 1e-12));
-    const GfMatrix4d halfSlide = RigExecApplyPartialDecomposition(
-        RigExecDecomposePartialTransform(slide), 0.5);
+    const GfMatrix4d halfSlide = RigExecToGf(RigExecApplyPartialDecomposition(
+        RigExecDecomposePartialTransform(slide), 0.5));
     CHECK(Near(halfSlide.ExtractTranslation(), GfVec3d(1, -0.5, 2), 1e-12));
 }
 
@@ -3039,7 +3042,7 @@ TestRangedKernelsMatchSerial()
     const std::vector<double> uKnots{0, 0, 0, 0, 1, 1, 1, 1};
     const std::vector<double> vKnots{0, 0, 0, 0, 0.5, 1, 1, 1, 1};
     RigExecNurbsPatch patch;
-    patch.points = cvs.data();
+    patch.points = RigExecAsRr(cvs.data());
     patch.pointCount = cvs.size();
     patch.pointWeights = weights.data();
     patch.pointWeightCount = weights.size();
@@ -3075,7 +3078,7 @@ TestRangedKernelsMatchSerial()
     CHECK(!SameVec3fBits(aliasedSerial[0], aliasedSerial[1]));
     std::vector<GfVec3f> badCvs = cvs;
     badCvs[7][1] = std::numeric_limits<float>::infinity();
-    patch.points = badCvs.data();
+    patch.points = RigExecAsRr(badCvs.data());
     CHECK(!RigExecApplyPatchMover(&serialPatch, patch, uv.data(), uv.size()) &&
           !RigExecApplyPatchMover(&splitPatch, patch, uv.data(), uv.size(),
                                   &kInterleavedRanges));
@@ -3375,11 +3378,11 @@ TestSolverSharedTriangulation()
         std::vector<std::string> diags;
         CHECK(!RigExecSolveSurfaceProjectorT(
             reproject, shortBase, posed, counts, indices,
-            static_cast<RigExecVertexNormalsFn>(&RigExecComputeVertexNormals),
+            static_cast<RigExecGfVertexNormalsFn>(&RigExecComputeVertexNormals),
             "guard", &ignored, &diags));
         CHECK(!RigExecSolveSurfaceProjectorT(
             reproject, quad, longPosed, counts, indices,
-            static_cast<RigExecVertexNormalsFn>(&RigExecComputeVertexNormals),
+            static_cast<RigExecGfVertexNormalsFn>(&RigExecComputeVertexNormals),
             "guard", &ignored, &diags));
         CHECK(diags.size() == 2);
         for (const std::string &d : diags) {
@@ -3403,12 +3406,12 @@ TestSolverSharedTriangulation()
         std::vector<std::string> hitDiags, fallbackDiags;
         CHECK(RigExecSolveSurfaceProjectorT(
             reproject, quad, liftedPosed, counts, indices,
-            static_cast<RigExecVertexNormalsFn>(&RigExecComputeVertexNormals),
+            static_cast<RigExecGfVertexNormalsFn>(&RigExecComputeVertexNormals),
             "hit", &viaHit, &hitDiags));
         CHECK(!hasMissMessage(hitDiags));
         CHECK(RigExecSolveSurfaceProjectorT(
             reproject, quad, posed, counts, indices,
-            static_cast<RigExecVertexNormalsFn>(&RigExecComputeVertexNormals),
+            static_cast<RigExecGfVertexNormalsFn>(&RigExecComputeVertexNormals),
             "miss", &viaFallback, &fallbackDiags));
         CHECK(hasMissMessage(fallbackDiags));
     }
@@ -3719,8 +3722,8 @@ TestSpanOverloadsMatchVectorForms()
             CHECK(SameVec3fArrayBits(span, vector));
             CHECK(span.size() == 2);
         }
-        const std::vector<GfVec3f> spanEmpty =
-            RigExecComputeExtent(nullptr, 0, nullptr, 0);
+        const std::vector<GfVec3f> spanEmpty = RigExecComputeExtent(
+            static_cast<const GfVec3f *>(nullptr), 0, nullptr, 0);
         const std::vector<GfVec3f> vectorEmpty =
             RigExecComputeExtent(std::vector<GfVec3f>(), std::vector<float>());
         CHECK(spanEmpty.empty() && vectorEmpty.empty());
@@ -3861,9 +3864,9 @@ TestSpanOverloadsMatchVectorForms()
     {
         const std::vector<GfVec3f> cvs = {
             {0, 0, 0}, {1, 0, 0}, {2, 1, 0}, {3, 1, 0}, {4, 0, 0}};
-        const RigExecCurveFrameSamples spanSamples =
+        const RigExecGfCurveFrameSamples spanSamples =
             RigExecSampleCurveRMF(cvs.data(), cvs.size(), 9);
-        const RigExecCurveFrameSamples vectorSamples =
+        const RigExecGfCurveFrameSamples vectorSamples =
             RigExecSampleCurveRMF(cvs, 9);
         CHECK(spanSamples.GetSize() == 9);
         CHECK(
@@ -3875,29 +3878,29 @@ TestSpanOverloadsMatchVectorForms()
         CHECK(spanSamples.parameters == vectorSamples.parameters);
         // The short-curve linear rule matches too.
         const std::vector<GfVec3f> two = {cvs[0], cvs[1]};
-        const RigExecCurveFrameSamples spanTwo =
+        const RigExecGfCurveFrameSamples spanTwo =
             RigExecSampleCurveRMF(two.data(), two.size(), 5);
-        const RigExecCurveFrameSamples vectorTwo =
+        const RigExecGfCurveFrameSamples vectorTwo =
             RigExecSampleCurveRMF(two, 5);
         CHECK(SameVec3fArrayBits(spanTwo.positions, vectorTwo.positions));
         // Invalid inputs publish no frames on either path.
-        const RigExecCurveFrameSamples spanFew =
+        const RigExecGfCurveFrameSamples spanFew =
             RigExecSampleCurveRMF(cvs.data(), cvs.size(), 1);
-        const RigExecCurveFrameSamples vectorFew =
+        const RigExecGfCurveFrameSamples vectorFew =
             RigExecSampleCurveRMF(cvs, 1);
         CHECK(spanFew.GetSize() == 0 && vectorFew.GetSize() == 0);
         const std::vector<GfVec3f> one = {cvs[0]};
-        const RigExecCurveFrameSamples spanOne =
+        const RigExecGfCurveFrameSamples spanOne =
             RigExecSampleCurveRMF(one.data(), one.size(), 9);
-        const RigExecCurveFrameSamples vectorOne =
+        const RigExecGfCurveFrameSamples vectorOne =
             RigExecSampleCurveRMF(one, 9);
         CHECK(spanOne.GetSize() == 0 && vectorOne.GetSize() == 0);
         // A null range publishes no frames (span-only verdict).
-        const RigExecCurveFrameSamples spanNull =
-            RigExecSampleCurveRMF(nullptr, 5, 9);
+        const RigExecGfCurveFrameSamples spanNull =
+            RigExecSampleCurveRMF(static_cast<const GfVec3f *>(nullptr), 5, 9);
         CHECK(spanNull.GetSize() == 0);
         // Ribbon transport over shifted frames moves both paths alike.
-        RigExecCurveFrameSamples posedSamples = vectorSamples;
+        RigExecGfCurveFrameSamples posedSamples = vectorSamples;
         for (GfVec3f &p : posedSamples.positions) {
             p += GfVec3f(0, 0, 1);
         }

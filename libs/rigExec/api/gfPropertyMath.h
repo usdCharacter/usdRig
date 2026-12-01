@@ -94,13 +94,6 @@ RigExecParsePathBasis(const TfToken &type, const TfToken &basis,
     return true;
 }
 
-inline const RrVec2f *
-RigExecAsRr(const GfVec2f *keys)
-{
-    static_assert(RigExecSameLayout<GfVec2f, RrVec2f>());
-    return reinterpret_cast<const RrVec2f *>(keys);
-}
-
 inline float
 RigExecEvaluateLinearKeys(const GfVec2f *keys, size_t keyCount, float x)
 {

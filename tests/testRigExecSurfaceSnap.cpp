@@ -1,5 +1,5 @@
 #include "rigExec/api/rigEvaluator.h"
-#include "rigExecMath/geometryKernels.h"
+#include "rigExecGfGeometry.h"
 #include "rigExecMath/surfaceSnapKernel.h"
 #include "rigExecBake/bake.h"
 #include "rigExecRuntime/runtime.h"

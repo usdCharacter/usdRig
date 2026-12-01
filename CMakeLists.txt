@@ -130,15 +130,15 @@ add_library(rigExecMathKernels STATIC
     libs/rigExecMath/simdKernels.cpp
     libs/rigExecMath/splineIk.cpp
     libs/rigExecMath/rbf.cpp
+    libs/rigExecMath/geometryKernels.cpp
 )
 target_link_libraries(rigExecMathKernels PUBLIC rigExecMath)
 set_target_properties(rigExecMathKernels PROPERTIES
     POSITION_INDEPENDENT_CODE ON)
 
 if (RIGEXEC_WITH_USD)
-# rigExecMathGf: the geometry and dual-quaternion kernels written against Gf.
+# rigExecMathGf: the dual-quaternion kernels written against Gf.
 add_library(rigExecMathGf STATIC
-    libs/rigExecMath/geometryKernels.cpp
     libs/rigExecMath/dualQuat.cpp
 )
 target_link_libraries(rigExecMathGf PUBLIC rigExecMath rigExecMathKernels

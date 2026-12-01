@@ -34,8 +34,8 @@ starting its workflow, and keep this list current when adding or changing skills
 - `libs/rigExecMath`: numerical kernels. Keep math independent of stage access.
   The `rigExecMath` target is header-only and links no OpenUSD library. The
   compiled kernels written on the engine's math types build the USD-free
-  `rigExecMathKernels` archive. The two still written against Gf
-  (`geometryKernels` and `dualQuat`) build the `rigExecMathGf` archive,
+  `rigExecMathKernels` archive. The one still written against Gf
+  (`dualQuat`) builds the `rigExecMathGf` archive,
   which links `rigExecMathKernels` publicly and `arch`, `tf`, `gf` and
   `vt`; `rigExec`, the scene library, authoring, and the oracle library
   link it privately. Gf callers convert at the call through

@@ -370,9 +370,10 @@ _OracleMatrixMover(const rigExec::RigExecMoverOracleContext &ctx)
     if (weightBlend == "radial" && ctx.envelope) {
         if (ctx.envelope->size() != points.size())
             return RigExecOracleResult::PassThrough;
+        const rigExec::RrMat4d rm = rigExec::RigExecToRr(m);
         for (size_t i = 0; i < points.size(); ++i) {
-            const GfMatrix4d partial =
-                rigExec::RigExecPartialTransform(m, (*ctx.envelope)[i]);
+            const GfMatrix4d partial = rigExec::RigExecToGf(
+                rigExec::RigExecPartialTransform(rm, (*ctx.envelope)[i]));
             points[i] = GfVec3f(partial.TransformAffine(GfVec3d(points[i])));
         }
         return RigExecOracleResult::Applied;

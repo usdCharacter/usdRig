@@ -160,7 +160,7 @@ _OracleSurfaceMover(const rigExec::RigExecMoverOracleContext &ctx)
                                ": surface has no points/topology");
         return RigExecOracleResult::PassThrough;
     }
-    std::vector<GfVec3f> scratch(points.begin(), points.end());
+    std::vector<rigExec::RrVec3f> scratch = rigExec::RigExecRrPoints(points);
     const auto read = [&](const TfToken &name, auto fallback) {
         const auto a = prim.GetAttribute(name);
         if (a)
@@ -204,19 +204,21 @@ _OracleSurfaceMover(const rigExec::RigExecMoverOracleContext &ctx)
             params.surfaceSettings, params.targetToSurface,
             params.surfaceToTarget, params.surfaceToMetric)) {
         rigExec::RigExecApplySurfaceProject(
-            &scratch, {surfacePoints.begin(), surfacePoints.end()},
+            &scratch, rigExec::RigExecRrPoints(surfacePoints),
             {counts.begin(), counts.end()}, {indices.begin(), indices.end()},
             1.0);
-    } else if (!rigExec::RigExecApplySurfaceSnapKernel<GfVec3f, GfVec3d>(
-                   &scratch,
-                   std::vector<GfVec3f>(surfacePoints.begin(),
-                                        surfacePoints.end()),
+    } else if (!rigExec::RigExecApplySurfaceSnapKernel<rigExec::RrVec3f,
+                                                       rigExec::RrVec3d>(
+                   &scratch, rigExec::RigExecRrPoints(surfacePoints),
                    std::vector<int>(counts.begin(), counts.end()),
                    std::vector<int>(indices.begin(), indices.end()),
-                   params.surfaceSettings, params.targetToSurface,
-                   params.surfaceToTarget, params.surfaceToMetric))
+                   params.surfaceSettings,
+                   rigExec::RigExecToRr(params.targetToSurface),
+                   rigExec::RigExecToRr(params.surfaceToTarget),
+                   rigExec::RigExecToRr(params.surfaceToMetric)))
         return RigExecOracleResult::PassThrough;
-    std::copy(scratch.begin(), scratch.end(), points.begin());
+    std::copy(scratch.begin(), scratch.end(),
+              rigExec::RigExecAsRr(points.data()));
     return RigExecOracleResult::Blend;
 }
 

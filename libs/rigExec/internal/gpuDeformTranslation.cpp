@@ -617,9 +617,9 @@ RigExecGpuDeformTranslation::Translate(
                 const bool built =
                     key.staticOk &&
                     RigExecBuildWireBasis(
-                        key.bindCoords.cdata(), key.bindCoords.size(),
-                        pointCount, indices, key.order, key.knots,
-                        key.controlCount, key.dropoff, &basis);
+                        RigExecAsRr(key.bindCoords.cdata()),
+                        key.bindCoords.size(), pointCount, indices, key.order,
+                        key.knots, key.controlCount, key.dropoff, &basis);
                 if (!built)
                     key.staticOk = false;
                 std::vector<int32_t> counts(pointCount + 1, 0);
@@ -744,7 +744,7 @@ RigExecGpuDeformTranslation::_FillFrame(
         case RigExecGpuOpKind::MatrixRadial: {
             _PutAffine(p.transform, block + 1);
             const RigExecPartialDecomposition d =
-                RigExecDecomposePartialTransform(p.transform);
+                RigExecDecomposePartialTransform(RigExecToRr(p.transform));
             float *r = block + 1 + RigExecGpuAffineFloats;
             for (int k = 0; k < 3; ++k) {
                 r[k] = float(d.scale[k]);
