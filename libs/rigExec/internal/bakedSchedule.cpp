@@ -165,6 +165,15 @@ RigExecBakedScheduleGrainUs(double totalCost, size_t concurrency)
     return std::min(50.0, std::max(5.0, totalCost / (4.0 * workers)));
 }
 
+double
+RigExecBakedScheduleInlineUs()
+{
+    const std::string text = TfGetenv("RIGEXEC_BAKED_INLINE_US", "");
+    if (text.empty())
+        return kRigExecBakedInlineRunUs;
+    return std::max(0.0, std::strtod(text.c_str(), nullptr));
+}
+
 size_t
 RigExecBakedTranslationConcurrency(const RigExecBakedProgramImpl &B)
 {

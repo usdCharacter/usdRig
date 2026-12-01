@@ -57,7 +57,7 @@ set(_rigexec_project_libs
     rigExec rigExecOpCore rigExecCompile rigExecEval rigExecSchedule
     rigExecVerify rigExecScene rigExecOracle rigExecRuntime rigExecMath rigExecMathKernels rigExecMathGf rigExecGraph
     rigExecEvalCore rigExecBinary rigExecBake rigExecImaging rigExecAuthoring
-    rigExecSampler rigExecLzma rigExecPlayback)
+    rigExecSampler rigExecLzma rigExecPlayback rigExecGpuDevice)
 set(_rigexec_fast_direct rigExecMath rigExecMathKernels rigExecMathGf)
 
 function(_rigexec_normalize_link raw out)

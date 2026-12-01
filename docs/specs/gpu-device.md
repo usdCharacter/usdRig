@@ -3,20 +3,25 @@
 `RigExecGpuDevice` ([gpuDevice.h](../../libs/rigExec/api/gpuDevice.h)) is the
 interface GPU-capable RigExec ops will run on. A host implements it on its
 backend, the way it implements `RigExecTaskSystem` on its thread pool. It is
-USD-free and names no graphics API. Nothing evaluates through it yet: it
-exists with a CPU reference device and one worked kernel, so the backends
-have a contract and a judge before they are written.
+USD-free and names no graphics API. It has a CPU reference device, which
+judges every backend, and a Vulkan device
+([vulkanDevice.h](../../libs/rigExecGpuDevice/vulkanDevice.h)).
 
 ## Today's GPU path
 
-[libs/rigExecGpu](../../libs/rigExecGpu/gpuDeformExecutor.h) runs per-vertex
-deformation and cloth as OpenGL 4.5 compute shaders. One worker thread owns
-a hidden GL context; callers on any thread post work to it through a queue
-at a publication boundary and wait for the result. A point chain is
-translated into one per-vertex program
+A host registers the device runner with `RigExecGpuRegisterDeformRunner`
+and `RigExecGpuRegisterSolveRunner`
+([gpuRunner.h](../../libs/rigExecGpu/gpuRunner.h)); imaging and the Python
+module do so at load. A build with `RIGEXEC_WITH_VULKAN` registers the
+process's Vulkan device runner, started on its first job; a build without
+it registers nothing, and every chain and solve runs on the CPU. A machine
+with no Vulkan device gets the same CPU results: the runner refuses the
+job and the op steps run at the boundary. Callers on any thread post work
+to the runner's worker thread at a publication boundary and wait for the
+result. A point chain is translated into one per-vertex program
 ([gpuDeformProgram.h](../../libs/rigExecMath/gpuDeformProgram.h)) whose
-float CPU mirror judges the shader to a tolerance. Points travel as
-interleaved x, y, z floats, and the library links `garch`.
+float CPU mirror judges the device. Points travel as interleaved x, y, z
+floats.
 
 `RIGEXEC_GPU_DEFORM` (`readback`, or `shader` for a consumer that draws
 the program) is opt-in and changes no chain's build: every chain compiles
@@ -36,8 +41,8 @@ activations or a `surfaceFrame` delta space.
 
 - **One owning thread.** A device belongs to the thread that created it.
   Every member but `Capabilities` runs on that thread; the reference device
-  refuses calls from any other. This is the GL executor's worker thread made
-  explicit.
+  refuses calls from any other. The device runner's worker thread is that
+  owner.
 - **Command lists carry work across threads.** Op bodies never call a
   device. A worker records uploads, dispatches and downloads into a
   `RigExecGpuCommandList`, which is plain data, and hands it to the owning
@@ -64,7 +69,7 @@ activations or a `surfaceFrame` delta space.
 ## Column layout
 
 The interface knows no element type, stride or vector width, so it fixes no
-layout. Today's interleaved points are the GL executor's own format; the
+layout. Today's interleaved points are the deform job's own format; the
 interface does not carry them over. The store's float SoA column arenas
 (step 8) bind as they lie. An arena is one buffer, and each column is a
 binding at its own offset: a column of 4 KiB or more starts on 256 bytes.
@@ -95,24 +100,87 @@ recorded on a worker thread and submitted by the owner. It also checks that
 each malformed submission is refused before anything runs. The test links
 no OpenUSD library, so CI without a GPU runs the whole path.
 
+## The Vulkan device
+
+`RigExecCreateVulkanGpuDevice` lives in `rigExecGpuDevice`, a static
+library that links no OpenUSD library. It loads the
+Vulkan loader at run time (`vulkan-1.dll`, `libvulkan.so.1`), so a
+machine without one gets a null device and the reason, never a load
+failure. It picks a discrete GPU first, then an integrated, virtual or CPU
+device (lavapipe), with one compute queue.
+
+- **Build.** `RIGEXEC_WITH_VULKAN` defaults to ON when CMake finds the
+  Vulkan headers and `glslc`, and OFF otherwise; with it OFF the device
+  answers "built without Vulkan" and every other target builds as before.
+  The kernels are GLSL under
+  [libs/rigExecGpuDevice/shaders](../../libs/rigExecGpuDevice/shaders),
+  compiled to SPIR-V by `glslc` at build time. No SPIR-V is checked in.
+- **Thread.** The device keeps the reference device's rule: it belongs to
+  the thread that created it. `RigExecGpuDeviceRunner`
+  ([deviceRunner.h](../../libs/rigExecGpuDevice/deviceRunner.h)) owns a
+  worker thread that creates a device from a factory and runs deform jobs
+  (`RigExecGpuDeformJob`) and solves (`RigExecGpuSolveJob`)
+  there; callers wait on
+  a queue at the publication boundary. No lock is taken inside a kernel or
+  a command.
+- **Mapping.** A buffer is device-local memory, zeroed by the next
+  submission. A submission is one command buffer with a full compute and
+  transfer barrier between commands; uploads and downloads go through a
+  host-visible staging buffer, and downloads are copied out when `Wait` or
+  `IsComplete` sees the fence. A dispatch's uniform block is its push
+  constants, followed by the invocation count as one `uint`, so the
+  uniform limit is the device's push-constant size less four bytes. The
+  workgroup size is specialization constant 0. An empty binding binds a
+  device-owned dummy range.
+- **Kernels.** The deform program kernel runs
+  [gpuDeformProgram.h](../../libs/rigExecMath/gpuDeformProgram.h) from the
+  same GLSL body the Storm ExtComputation compiles
+  (`gpuDeformBody.glsl`, embedded into `rigExecGpu` as text at
+  configure time). Its host code is the program's float CPU judge, so the
+  same runner also runs on the reference device. A solve job
+  (`RigExecGpuSolveJob`) keeps its particle state on the device between
+  ticks and runs an ordered sequence of passes, one dispatch each: the
+  XPBD constraint solve in `xpbdSolve.glsl`
+  (`RigExecGpuXpbdSolveKernel`), the same passes in the same order as the
+  cloth mover's CPU solve. It has no host code, so it runs on the Vulkan
+  device only.
+  MatrixDeform has SPIR-V too and needs `shaderFloat64` for its double
+  uniform block.
+
+### Precision
+
+The Vulkan build of the deform body declares its accumulators `precise`,
+which forbids fusing a multiply and an add. Vulkan rounds a float add,
+subtract and multiply correctly, so ops made only of those agree with
+their CPU code bit for bit:
+
+| Kernel | Against | Result |
+| --- | --- | --- |
+| MatrixDeform | reference device (the op's SSE kernel) | bit-identical |
+| Deform program: Matrix, SkinLinear, Blend, Wire | float judge | bit-identical |
+| Deform program: MatrixRadial, SkinDualQuat | float judge | tolerance (sin, cos, sqrt, divide are not correctly rounded) |
+| XPBD solve | `RigExecSolveCloth` | float rounding (divide, sqrt, pow) |
+
+The float judge itself agrees with the CPU op chain to a tolerance, not to
+the bit, because the op kernels compute some steps in double.
+`testRigExecGpuVulkan` checks the table above on a real device, and the
+runner's results on the reference device bit for bit; `testRigExecGpuDeform`
+and `testRigExecGpuCloth` hold the registered runner to the CPU op chain
+and the CPU cloth solve. With no Vulkan device each runs its CPU checks.
+
 ## What moves at step 11
 
-- A Vulkan backend comes first, then CUDA. Each takes kernels' SPIR-V or
-  PTX through `RigExecGpuKernelCode` and is judged against the reference
-  device in units in the last place: fused multiply-add and reduction order
-  may differ in the last bits.
+- CUDA follows the Vulkan device. It takes PTX through
+  `RigExecGpuKernelCode` and is judged against the reference device.
 - Ops gain device lowering on their descriptors. An op that can run on the
   device names its kernel, and compile registers it once and records
   dispatches into the program's command lists.
-- The GL executor's deform and cloth work moves onto registered kernels.
-  `rigExecGpu` drops OpenGL and `garch`, and imaging stops sharing a GL
-  context with it.
 - Device outputs are store columns. The USD adapter interleaves them for
   Storm as it does host columns.
 
 ## Open questions
 
-- Where the host's queue lives. The GL executor has its own; with several
+- Where the host's queue lives. The device runner has its own; with several
   ops recording lists, one queue per evaluator or one per device decides
   how submissions from one frame are merged.
 - Whether downloads stay explicit. On unified-memory devices a mapped

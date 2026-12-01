@@ -1112,6 +1112,51 @@ private:
                 if (v >= stored.size() || !stored[v])
                     return _Bad("op_graph.host_outputs: property version " +
                                 _N(v) + " is never stored");
+        for (size_t t = 0; t < _f.transformInputs.size(); ++t) {
+            const auto &transform = _f.transformInputs[t];
+            if (!transform || !transform->value)
+                return _Bad("transform_inputs[" + _N(t) + "] is missing");
+            if (!_PathId(transform->prim, _AnyPath,
+                         "transform_inputs[" + _N(t) + "]", "prim") ||
+                (transform->anchor >= 0 &&
+                 !_PathId(uint32_t(transform->anchor), _AnyPath,
+                          "transform_inputs[" + _N(t) + "]", "anchor")))
+                return false;
+        }
+        for (size_t w = 0; w < _f.opGraph->writtenInputs.size(); ++w) {
+            const auto &written = _f.opGraph->writtenInputs[w];
+            if (written &&
+                (written->transform < 0 ||
+                 size_t(written->transform) >= _f.transformInputs.size()))
+                return _Bad("op_graph.written_inputs[" + _N(w) +
+                            "] names no transform input");
+            const size_t count =
+                !written ? 0
+                : written->kind == 0 && _f.geometry
+                    ? _f.geometry->deltaBasePaths.size()
+                : written->kind == 1 && _f.pose ? _f.pose->nativeSources.size()
+                : written->kind == 2            ? _f.slotMeta->xformSlots.size()
+                : written->kind == 3            ? _f.slotMeta->paths.size()
+                                                : 0;
+            if (!written || written->read > (written->kind == 3 ? 0 : 1) ||
+                written->object >= count)
+                return _Bad("op_graph.written_inputs[" + _N(w) +
+                            "] names no delta base, native source, xform "
+                            "slot or intervening slot");
+            if (written->kind != 0) {
+                const auto &types = _f.manifest->coreTypes;
+                const bool matrix = written->kind == 3 || written->read;
+                const char *name = !matrix              ? "PointFrame"
+                                   : written->kind == 1 ? "Bool"
+                                                        : "Mat4d";
+                const char *space = matrix ? "std" : "rig";
+                if (written->type >= types.size() || !types[written->type] ||
+                    types[written->type]->name != name ||
+                    types[written->type]->nameSpace != space)
+                    return _Bad("op_graph.written_inputs[" + _N(w) +
+                                "] is not of its kind's type");
+            }
+        }
         for (const auto &lookup : _f.opGraph->lookups) {
             if (lookup && _ConstraintLookup(lookup->source)) {
                 const uint8_t s = lookup->source;
@@ -1136,8 +1181,7 @@ private:
                     : s == 21 ? part == -1 && read <= 16
                     : s == 22 ? part == -1 && read >= 30 && read <= 32
                     : s == 23 ? part == -1 && read == 0
-                    : s == 24 ? part >= 1 && part <= 4 && read == 0
-                              : part == -1 && read <= 1;
+                              : part >= 1 && part <= 4 && read == 0;
                 if (!_ConstraintCommit(int64_t(lookup->object)) || !shaped)
                     return _Bad("op_graph.lookups: a constraint lookup reads "
                                 "nothing constraint " +
@@ -1554,10 +1598,14 @@ private:
                     if (input.object >= graph->lookups.size())
                         return _Bad(at + ": lookup " + _N(input.object) +
                                     " out of range");
+                } else if (input.host == 5) {
+                    if (input.object >= graph->writtenInputs.size())
+                        return _Bad(at + ": written input " + _N(input.object) +
+                                    " out of range");
                 } else {
                     return _Bad(at + ": rig value " + _N(size_t(input.host)) +
-                                " is not a point chain, a matrix, a lookup "
-                                "or a constant");
+                                " is not a point chain, a matrix, a lookup, "
+                                "a written input or a constant");
                 }
             }
         }
@@ -1671,6 +1719,20 @@ private:
             size_t poses = 0;
             std::vector<uint32_t> owned;
             for (const auto &input : graph.nodes[n]->inputs) {
+                if (input->host == 5) {
+                    const int64_t w = _constraintNode[n];
+                    if (input->object >= graph.writtenInputs.size() ||
+                        !graph.writtenInputs[input->object] ||
+                        graph.writtenInputs[input->object]->kind != 0 ||
+                        _constraintSolve[n] >= 0 || !_ConstraintCommit(w) ||
+                        _ConstraintAt(w).deltaBase !=
+                            int32_t(graph.writtenInputs[input->object]->object))
+                        return _Bad("op_graph.nodes[" + _N(n) +
+                                    "]: written input " + _N(input->object) +
+                                    " is no delta base its node measures "
+                                    "against");
+                    continue;
+                }
                 if (input->host != 4)
                     continue;
                 const fb::RigExecWireOpLookup &entry =
@@ -4685,11 +4747,6 @@ private:
                             _f.slotMeta->paths[size_t(leaf.providerSlot)]) !=
                             leaf.path)
                         return _Bad("provider external slot out of range");
-                    if (leaf.interveningRead &&
-                        !_Read(leaf.interveningRead.get(),
-                               int(InputTag::Matrix4d), _Baked,
-                               "provider external", "intervening_read"))
-                        return false;
                 }
             }
             return true;
@@ -4802,60 +4859,10 @@ private:
                         return _Bad(
                             who +
                             ": missing or invalid provider PoseBase read");
-                } else {
-                    if (leaf.computation !=
-                            SchemaComputationText::interveningSpace ||
-                        !leaf.interveningRead)
-                        return _Bad(
-                            who +
-                            ": unsupported provider external computation");
-                    if (!_RequireCandidateReads(i, *leaf.interveningRead))
-                        return false;
-                    for (const auto *segment :
-                         {&leaf.interveningRead->propertyCandidates,
-                          &leaf.interveningRead->doubleCandidates})
-                        for (const auto &candidate : *segment)
-                            if (candidate.version >= 0 &&
-                                !contains(step.reads,
-                                          fb::SlotDomain::PropertyResult,
-                                          uint32_t(candidate.version)))
-                                return _Bad(
-                                    who +
-                                    ": missing intervening property read");
-                    for (const auto *segment :
-                         {&leaf.interveningRead->propertyCandidates,
-                          &leaf.interveningRead->doubleCandidates})
-                        for (const auto &candidate : *segment)
-                            if (candidate.crossDomain >= 0) {
-                                const auto &cross = _f.crossDomainReads[size_t(
-                                    candidate.crossDomain)];
-                                if (cross.kind == fb::CrossDomainReadKind::
-                                                      PropertyResult &&
-                                    !contains(step.reads,
-                                              fb::SlotDomain::PropertyResult,
-                                              cross.propertyVersion))
-                                    return _Bad(who + ": missing intervening "
-                                                      "routed property read");
-                                if (cross.kind ==
-                                        fb::CrossDomainReadKind::SpaceValue &&
-                                    !contains(step.reads,
-                                              fb::SlotDomain::SpaceValue,
-                                              uint32_t(cross.spaceValue)))
-                                    return _Bad(who + ": missing intervening "
-                                                      "SpaceValue read");
-                                if (cross.kind ==
-                                    fb::CrossDomainReadKind::PoseFrame)
-                                    for (uint32_t frame : cross.frames)
-                                        if (!contains(
-                                                step.reads,
-                                                cross.baseFrame
-                                                    ? fb::SlotDomain::PoseBase
-                                                    : fb::SlotDomain::PoseFin,
-                                                frame))
-                                            return _Bad(who +
-                                                        ": missing intervening "
-                                                        "pose frame read");
-                            }
+                } else if (leaf.computation !=
+                           SchemaComputationText::interveningSpace) {
+                    return _Bad(who +
+                                ": unsupported provider external computation");
                 }
             } else if (part == 3) {
                 if (object >= p.routedInputs.size() || bodyRouted[object]++)
@@ -5862,7 +5869,6 @@ private:
                         for (const auto &read : ladderBody.restAvars)
                             expected.push_back(&read);
                         expected.push_back(ladderBody.restSpace.get());
-                        expected.push_back(ladderBody.interveningSpace.get());
                     } else {
                         expected.push_back(ladderBody.posedSpace.get());
                         expected.push_back(ladderBody.defaultSpace.get());
@@ -6589,16 +6595,7 @@ private:
             }
             avarSeen[binding.flat] = 1;
         }
-        for (size_t i = 0; i < p.xformFrames.size(); ++i) {
-            if (p.xformFrames[i].flags & ~uint32_t(31))
-                return _Bad("pose.xform_frames[" + _N(i) +
-                            "]: unknown frame flags");
-        }
-        if (!_Size(p.xformFrames.size(), _f.slotMeta->xformSlots.size(), "pose",
-                   "xform_frames"))
-            return false;
-        return _Size(p.xformBase.size(), _f.slotMeta->xformSlots.size(), "pose",
-                     "xform_base");
+        return true;
     }
 
     bool _Ladder(const fb::RigExecWireLadder &ladder, const std::string &row)
@@ -6627,8 +6624,6 @@ private:
                       "avar_default_space") ||
             !_ReadPtr(ladder.posedDefaultSpace, matrix, _Baked, row,
                       "posed_default_space") ||
-            !_ReadPtr(ladder.interveningSpace, matrix, _Baked, row,
-                      "intervening_space") ||
             !_ReadPtr(ladder.rotationSign, int(InputTag::Vec3d), _Baked, row,
                       "rotation_sign") ||
             !_ReadPtr(ladder.rotationOrder, int(InputTag::Token), _Baked, row,
@@ -7527,12 +7522,7 @@ private:
             !_PathIds(g.falloffPaths, _AnyPath, row, "falloff_paths") ||
             !_PathIds(g.currentPhaseWeights, _AnyPath, row,
                       "current_phase_weights") ||
-            !_PathIds(g.deltaBasePaths, _AnyPath, row, "delta_base_paths") ||
-            !_Size(g.deltaBaseMatrix.size(), g.deltaBasePaths.size(), row,
-                   "delta_base_matrix") ||
-            !_Size(g.deltaBaseOk.size(), g.deltaBasePaths.size(), row,
-                   "delta_base_ok") ||
-            !_Bools(g.deltaBaseOk, row, "delta_base_ok")) {
+            !_PathIds(g.deltaBasePaths, _AnyPath, row, "delta_base_paths")) {
             return false;
         }
         return _PathReads(g) && _RangeSteps() && _GroupConstants();
@@ -9360,7 +9350,7 @@ private:
     /// Whether lookup source \p source reads a constraint commit's inputs.
     static bool _ConstraintLookup(uint8_t source)
     {
-        return (source >= 19 && source <= 26) || source == 36 || source == 37;
+        return (source >= 19 && source <= 25) || source == 36 || source == 37;
     }
 
     /// The constraint commit a constraint op step solves, or -1; with

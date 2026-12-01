@@ -1,12 +1,4 @@
-// The exec-row goldens: the rows the baked program's step bodies store,
-// captured from the production evaluator and compared with the checked-in
-// set. argv[1] = the rig stage, argv[2] = the golden directory, which holds
-// one subdirectory per reference configuration. The configuration that
-// recorded a golden compares every bit; any other compares the rows and
-// value shapes. argv[3] = the golden's name, <name>.golden in each
-// subdirectory. With RIGEXEC_RECORD_EXEC_ROWS=1 the rows at the frames
-// argv[4...] are written to this configuration's subdirectory instead
-// (tests/fixtures/README.md).
+#include "execRowsGolden.h"
 #include "rigExec/api/goldenPose.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/bakedExecCrossCheckRows.h"
@@ -19,8 +11,12 @@
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/stage.h"
+#include "pxr/usd/usdGeom/bboxCache.h"
+#include "pxr/usd/usdGeom/tokens.h"
+#include "pxr/usd/usdGeom/xformCache.h"
+#include "pxr/usd/usdGeom/xformable.h"
 
-#include <cctype>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -54,51 +50,49 @@ VisitTime(const std::string &line)
     return value;
 }
 
-bool
-IsHexDigit(char ch)
+double
+RestExtent(const UsdStageRefPtr &stage, const SdfPath &rigPath,
+           const rigExecRowsGolden::Bounds &rest)
 {
-    return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
-}
-
-bool
-IsWordChar(char ch)
-{
-    return std::isalnum(static_cast<unsigned char>(ch)) != 0;
-}
-
-// The golden with every floating-point bit pattern and input digest masked
-// and the reference line dropped: which rows were judged, in which order,
-// and the type and length of each value. A bit pattern is any run of 8 or 16
-// lowercase hex digits between non-alphanumeric characters, so one embedded
-// in a string value is masked the same way as a bare one.
-std::string
-Shape(const std::string &golden)
-{
-    std::istringstream lines(golden);
-    std::string out;
-    for (std::string line; std::getline(lines, line);) {
-        if (line.compare(0, 9, "protocol ") == 0)
-            continue;
-        for (size_t i = 0; i < line.size();) {
-            size_t end = i;
-            while (end < line.size() && IsHexDigit(line[end]))
-                ++end;
-            const size_t length = end - i;
-            const bool bounded = (i == 0 || !IsWordChar(line[i - 1])) &&
-                                 (end == line.size() || !IsWordChar(line[end]));
-            if (bounded && (length == 8 || length == 16)) {
-                out += '#';
-                i = end;
-            } else if (length) {
-                out.append(line, i, length);
-                i = end;
-            } else {
-                out += line[i++];
-            }
-        }
-        out += "\n";
+    GfRange3d range;
+    if (!rest.empty) {
+        range.UnionWith(GfVec3d(rest.lo[0], rest.lo[1], rest.lo[2]));
+        range.UnionWith(GfVec3d(rest.hi[0], rest.hi[1], rest.hi[2]));
     }
-    return out;
+    const UsdPrim asset = stage->GetPrimAtPath(rigPath.GetParentPath());
+    if (!asset)
+        return range.IsEmpty() ? 0.0 : range.GetSize().GetLength();
+    const UsdTimeCode time = UsdTimeCode::EarliestTime();
+    UsdGeomBBoxCache bounds(time,
+                            {UsdGeomTokens->default_, UsdGeomTokens->render,
+                             UsdGeomTokens->proxy, UsdGeomTokens->guide});
+    range.UnionWith(
+        bounds.ComputeUntransformedBound(asset).ComputeAlignedRange());
+    UsdGeomXformCache xforms(time);
+    for (const UsdPrim &prim : UsdPrimRange(asset)) {
+        if (!prim.IsA<UsdGeomXformable>())
+            continue;
+        bool resets = false;
+        range.UnionWith(xforms.ComputeRelativeTransform(prim, asset, &resets)
+                            .ExtractTranslation());
+    }
+    return range.IsEmpty() ? 0.0 : range.GetSize().GetLength();
+}
+
+std::string
+ToleranceReference(const std::string &directory, const std::string &name)
+{
+    const std::string authority = TfStringCatPaths(
+        directory,
+        TfStringCatPaths(rigExecRowsGolden::kAuthority, name + ".golden"));
+    if (TfIsFile(authority))
+        return authority;
+    auto sets = TfListDir(directory);
+    std::sort(sets.begin(), sets.end());
+    for (const auto &sub : sets)
+        if (TfIsFile(TfStringCatPaths(sub, name + ".golden")))
+            return TfStringCatPaths(sub, name + ".golden");
+    return std::string();
 }
 
 } // namespace
@@ -122,14 +116,8 @@ main(int argc, char **argv)
     std::string golden = TfStringCatPaths(
         directory, TfStringCatPaths(reference, name + ".golden"));
     const bool exact = TfIsFile(golden);
-    if (!exact && !record) {
-        golden.clear();
-        for (const auto &sub : TfListDir(directory))
-            if (TfIsFile(TfStringCatPaths(sub, name + ".golden"))) {
-                golden = TfStringCatPaths(sub, name + ".golden");
-                break;
-            }
-    }
+    if (!exact && !record)
+        golden = ToleranceReference(directory, name);
     if (golden.empty()) {
         std::printf("FAIL: no golden for %s under %s\n", name.c_str(),
                     directory.c_str());
@@ -174,18 +162,34 @@ main(int argc, char **argv)
     }
     const auto rows = RigExecBakedProgramTesting::ExecCrossCheckRows(
         *evaluator.GetBakedProgram());
-    std::string actual = RigExecExecRowsGoldenHeader(
-        TfGetBaseName(stagePath), rigPath,
-        RigExecBakedProgramAccess::StepGraph(*evaluator.GetBakedProgram())
-            .useSimd);
+    const auto &program =
+        RigExecBakedProgramAccess::StepGraph(*evaluator.GetBakedProgram());
+    std::string body;
     size_t visits = 0;
+    rigExecRowsGolden::Carry carry;
+    rigExecRowsGolden::Bounds rest;
     for (const UsdTimeCode time : times) {
         if (!evaluator.Evaluate(time).valid) {
             std::printf("FAIL: invalid pose at %g\n", time.GetValue());
             return 1;
         }
-        actual += rows->GoldenVisit(visits++, time, rows->Judged(time));
+        const std::string visit =
+            rows->GoldenVisit(visits++, time, rows->Judged(time));
+        if (visits == 1)
+            rigExecRowsGolden::AddRestFrames(visit, &rest);
+        std::string formatted;
+        if (!rigExecRowsGolden::FormatVisit(visit, &carry, &formatted,
+                                            &error)) {
+            std::printf("FAIL: %s\n", error.c_str());
+            return 1;
+        }
+        body += formatted;
     }
+    const std::string actual =
+        RigExecExecRowsGoldenHeader(
+            TfGetBaseName(stagePath), rigPath, program.useSimd,
+            RestExtent(stage, rigPath, rest), !program.windowedOps.empty()) +
+        body;
     if (!visits) {
         std::printf("FAIL: %s holds no visit\n", golden.c_str());
         return 1;
@@ -208,11 +212,24 @@ main(int argc, char **argv)
             std::printf("FAIL: %s\n%s\n", golden.c_str(), error.c_str());
             return 1;
         }
-    } else if (!RigExecCompareGolden(Shape(expected), Shape(actual), &error)) {
-        std::printf("FAIL: shape of %s\n%s\n", golden.c_str(), error.c_str());
-        return 1;
+    } else {
+        rigExecRowsGolden::Golden want, got;
+        if (!rigExecRowsGolden::Parse(expected, &want, &error) ||
+            !rigExecRowsGolden::Parse(actual, &got, &error)) {
+            std::printf("FAIL: %s: %s\n", golden.c_str(), error.c_str());
+            return 1;
+        }
+        const auto comparison = rigExecRowsGolden::Compare(
+            want, got, rigExecRowsGolden::Mode::Tolerance);
+        if (!comparison.Passed()) {
+            std::printf("FAIL: tolerance comparison against %s\n",
+                        golden.c_str());
+            for (size_t i = 0; i < comparison.problems.size() && i < 20; ++i)
+                std::printf("  %s\n", comparison.problems[i].c_str());
+            return 1;
+        }
     }
     std::printf("%s: %zu visit(s), %s comparison against %s\n", name.c_str(),
-                visits, exact ? "exact" : "shape", golden.c_str());
+                visits, exact ? "exact" : "tolerance", golden.c_str());
     return 0;
 }

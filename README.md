@@ -143,7 +143,9 @@ configuration and cross-platform backend parity.
 
 CMake options: `RIGEXEC_WITH_USD` (on; off builds and installs only the
 USD-free engine and needs no OpenUSD), `RIGEXEC_BUILD_TESTS`,
-`RIGEXEC_BUILD_PYTHON` (on when pybind11 is found), `RIGEXEC_BUILD_USDNOODLES`,
+`RIGEXEC_BUILD_PYTHON` (on when pybind11 is found), `RIGEXEC_WITH_VULKAN` (on
+when CMake finds the Vulkan headers and `glslc`; off runs GPU deformation and
+cloth on the CPU), `RIGEXEC_BUILD_USDNOODLES`,
 `RIGEXEC_MOVER_PLUGIN_DIRS` (see
 [external movers](docs/concepts/external-movers.md)), `RIGEXEC_GOLDEN_SUITE_DIR`
 and `RIGEXEC_TEST_USD_DIR`.
@@ -191,7 +193,8 @@ throw `std::runtime_error`.
 | `libs/rigExecOracle` | Optional independent reference checks and golden capture |
 | `libs/rigExecAuthoring` | C++ authoring API |
 | `libs/rigExecImaging` | Hydra scene indices and viewport publication |
-| `libs/rigExecGpu` | OpenGL compute path for per-vertex deformation and cloth |
+| `libs/rigExecGpu` | Registers the Vulkan device runner for per-vertex deformation and cloth; Storm deform kernel |
+| `libs/rigExecGpuDevice` | USD-free GPU device interface backends: the Vulkan device, its kernels and the device runner |
 | `libs/rigExecBake`, `libs/rigExecBinary`, `libs/rigExecRuntime` | Binary export, format, and playback |
 | `libs/rigExecSampler` | Stage values copied into binary-runtime inputs |
 | `libs/rigExecPlayback` | Background scheduler that warms the frame cache |

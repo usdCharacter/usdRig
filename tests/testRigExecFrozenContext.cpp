@@ -3624,13 +3624,28 @@ TestUnavailableTargetSamplesLocalInvalidRoles(const std::string &examplesDir)
     // Sampling time 25 does not mutate the live buffers last evaluated at 1.
     // Refusal retains these buffers, not the independently sampled time-25 pose.
     RigExecStageFrameSeeds retained;
-    retained.xformBase = B.xformBase;
+    for (size_t k = 0; k < B.xformSlots.size(); ++k) {
+        RigExecPointFrame seed;
+        GfMatrix4d matrix;
+        CHECK(RigExecBakedXformSeed(B, k, &seed, &matrix));
+        retained.xformBase.push_back(matrix);
+    }
     for (const int slot : B.xformSlots)
         retained.xformFrames.push_back(B.base[size_t(slot)]);
-    retained.deltaOk = B.deltaBaseOk;
-    retained.deltaBase = B.deltaBaseMatrix;
-    retained.nativeOk = B.nativeFrameOk;
-    retained.nativeFrames = B.nativeFrames;
+    for (size_t k = 0; k < B.deltaBasePaths.size(); ++k) {
+        GfMatrix4d matrix;
+        bool ok = false;
+        CHECK(RigExecBakedDeltaBase(B, k, &matrix, &ok));
+        retained.deltaOk.push_back(ok);
+        retained.deltaBase.push_back(matrix);
+    }
+    for (size_t k = 0; k < B.nativeSources.size(); ++k) {
+        RigExecPointFrame frame;
+        bool ok = false;
+        CHECK(RigExecBakedNativeFrame(B, k, &frame, &ok));
+        retained.nativeOk.push_back(ok);
+        retained.nativeFrames.push_back(frame);
+    }
     const SdfPath target("/World/Geom/Sphere");
     const SdfPath mover("/World/RigRoot/Movers/RigExecAimConstraint1");
     const SdfPath pointsPath = target.AppendProperty(TfToken("points"));

@@ -1057,6 +1057,7 @@ RrEffectiveInputMemo(const RrProgram *program, uint32_t stepIndex,
     if (stepIndex >= program->steps->size())
         return false;
     const auto &step = (*program->steps)[stepIndex];
+    RrStageInputKey(*program, stepIndex, key);
     if (RrComposeStep(program->inputState, step)) {
         const auto *pose =
             static_cast<const RrPoseScratch *>(program->pose.get());
@@ -1736,8 +1737,6 @@ _RrLadderField(const RigExecWireLadder &ladder, int field)
         return ladder.posedDefaultSpace.get();
     case RrLadderRotationSign:
         return ladder.rotationSign.get();
-    case RrLadderInterveningSpace:
-        return ladder.interveningSpace.get();
     default:
         break;
     }

@@ -1,18 +1,9 @@
-// The per-vertex GPU program (rigExecMath/gpuDeformProgram.h) against the
-// CPU revision kernels it replaces, op by op and as one chain: matrix,
-// radial matrix, linear and dual-quaternion skin, sparse blend shapes with
-// in-betweens, dense and sparse wires. The program runs in float, the
-// kernels partly in double, so agreement is to a tolerance relative to the
-// mesh's size. Also checks that a frame whose static keys hold reuses the
-// layout, and that a refused packet passes its points through. Where a GPU
-// device is available the same frames run through the compute executor,
-// which must agree with the CPU judge to float rounding.
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/gpuDeformTranslation.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExec/api/types.h"
-#include "rigExecGpu/gpuDeformExecutor.h"
+#include "rigExecGpu/gpuRunner.h"
 #include "opRunners/geometryOpRunner.h"
 #include "rigExecMath/gpuDeformProgram.h"
 
@@ -54,15 +45,6 @@ static int g_failures = 0;
             ++g_failures;                                                      \
         }                                                                      \
     } while (0)
-
-// The executor's factory gate: its passkey is private and non-aggregate,
-// so this TU cannot brace-construct one; only Get()'s make_unique can.
-template <class T, class = void>
-struct _BraceConstructible : std::false_type {};
-template <class T>
-struct _BraceConstructible<T, std::void_t<decltype(T({}))>> : std::true_type {};
-static_assert(!_BraceConstructible<RigExecGpuDeformExecutor>::value,
-              "factory gate: brace-init must be rejected");
 
 namespace {
 
@@ -311,7 +293,7 @@ Compare(const std::vector<Revision> &revisions,
     if (!RigExecRunGpuDeformProgram(frame, judge.data(), 0, kPoints))
         return 1e9f;
     float error = MaxError(cpu, judge);
-    if (RigExecGpuDeformExecutor *executor = RigExecGpuDeformExecutor::Get()) {
+    if (RigExecGpuDeviceAvailable(nullptr)) {
         const std::vector<float> base = Flat(mesh);
         std::vector<float> device(base.size(), 0.0f);
         std::vector<RigExecGpuDeformJob> jobs(1);
@@ -320,15 +302,11 @@ Compare(const std::vector<Revision> &revisions,
         jobs[0].base = base.data();
         jobs[0].baseVersion = ++g_baseVersion;
         jobs[0].out = device.data();
-        CHECK(executor->Run(&jobs));
+        CHECK(RigExecGpuRunDeform(&jobs));
         CHECK(jobs[0].ok);
         float worst = 0.0f;
         for (size_t k = 0; k < device.size(); ++k)
             worst = std::max(worst, std::fabs(device[k] - judge[k]));
-        // The judge and the device evaluate the same float expressions;
-        // contraction into fused multiply-adds and the device's sin/cos
-        // (a radial cluster turns points 70 units out) differ in the last
-        // bits, so the device is held to the kernels' tolerance.
         if (!(worst <= kTolerance)) {
             std::fprintf(stderr, "device vs judge %.3g\n", worst);
             ++g_failures;
@@ -357,31 +335,20 @@ Report(const char *name, float error)
     }
 }
 
-// Shared with the caller threads; constant-initialized, so no initialization
-// guard runs on the startup path.
 constexpr int kStartupCallers = 8;
 std::atomic<bool> g_startupGo{false};
 std::atomic<int> g_startupSettled{0};
-RigExecGpuDeformExecutor *g_startupResults[kStartupCallers] = {};
+bool g_startupResults[kStartupCallers] = {};
 
-/// Get() starts the device once: every concurrent caller settles on the same
-/// result, and that result is remembered for later calls, a failed start
-/// included. \p requireNull asserts the terminal failed state with no device
-/// (the forced-throw child run); otherwise the shared result is either the
-/// device or the remembered device failure. The wait is bounded so a caller
-/// stuck on the starting state fails here instead of hanging the suite.
-/// Returns false when the wait timed out, so the caller stops before asking
-/// Get() again: a stalled start has no terminal result to read, and another
-/// Get() would wait on _Starting forever.
 bool
-CheckExecutorStartup(bool requireNull)
+CheckDeviceStartup()
 {
     std::vector<std::thread> callers;
     for (int i = 0; i < kStartupCallers; ++i) {
         callers.push_back(std::thread([i] {
             while (!g_startupGo.load(std::memory_order_acquire))
                 std::this_thread::yield();
-            g_startupResults[i] = RigExecGpuDeformExecutor::Get();
+            g_startupResults[i] = RigExecGpuDeviceAvailable(nullptr);
             g_startupSettled.fetch_add(1, std::memory_order_release);
         }));
     }
@@ -401,15 +368,10 @@ CheckExecutorStartup(bool requireNull)
     }
     for (std::thread &t : callers)
         t.join();
-    // Exactly one executor pointer across all the callers.
     for (int i = 1; i < kStartupCallers; ++i)
         CHECK(g_startupResults[i] == g_startupResults[0]);
-    // The state is terminal: later calls read the remembered result, a null
-    // device failure included, and never wait at _Starting or retry.
-    CHECK(RigExecGpuDeformExecutor::Get() == g_startupResults[0]);
-    CHECK(RigExecGpuDeformExecutor::Get() == g_startupResults[0]);
-    if (requireNull)
-        CHECK(g_startupResults[0] == nullptr);
+    CHECK(RigExecGpuDeviceAvailable(nullptr) == g_startupResults[0]);
+    CHECK(RigExecGpuDeviceAvailable(nullptr) == g_startupResults[0]);
     return true;
 }
 
@@ -598,7 +560,7 @@ BodyChain(const RigExecRigEvaluator &evaluator)
 // runs in the graph and its members on the device at the boundary, or, with
 // no device, as op bodies there, bit for bit the CPU's.
 void
-TestSkinOpChainOnDevice(RigExecGpuDeformExecutor *executor)
+TestSkinOpChainOnDevice(bool device, void (*registerRunner)(), const char *name)
 {
     UsdStageRefPtr stage = MakeSkinRig();
     RigExecRigEvaluator cpu(stage, kSkinRig);
@@ -636,11 +598,10 @@ TestSkinOpChainOnDevice(RigExecGpuDeformExecutor *executor)
         CHECK(chain && chain->gpuTranslated && chain->gpuLastSerial == 0);
     }
 
-    RigExecGpuRegisterDeformRunner();
+    registerRunner();
     float worst = 0.0f;
     for (int t = 1; t <= 4; ++t) {
         const VtVec3fArray a = BodyOf(cpu.Evaluate(UsdTimeCode(t)));
-        // Another frame first, so frame t deforms again on the device.
         const RigExecRigPose deformed = readback.Evaluate(UsdTimeCode(t + 0.5));
         const VtVec3fArray b = BodyOf(readback.Evaluate(UsdTimeCode(t)));
         const VtVec3fArray c = BodyOf(shader.Evaluate(UsdTimeCode(t)));
@@ -652,12 +613,13 @@ TestSkinOpChainOnDevice(RigExecGpuDeformExecutor *executor)
                 worst = std::max({worst, std::fabs(a[i][axis] - b[i][axis]),
                                   std::fabs(a[i][axis] - c[i][axis])});
         const RigExecBakedProgramImpl::GeomChain *chain = BodyChain(readback);
-        if (executor)
+        if (device)
             CHECK(chain && chain->gpuLastSerial != 0);
         else
             CHECK(a == b);
     }
-    std::printf("op skin chain: device and program vs CPU ops %.3g\n", worst);
+    std::printf("op skin chain (%s): device and program vs CPU ops %.3g\n",
+                name, worst);
     CHECK(worst <= kTolerance);
 }
 
@@ -710,7 +672,7 @@ TestUncoveredChainsRunOnCpu()
 }
 
 void
-TimeBodySizedChain(RigExecGpuDeformExecutor *executor)
+TimeBodySizedChain()
 {
     const size_t n = 26276;
     std::vector<RigExecGpuRevisionInput> inputs;
@@ -797,8 +759,11 @@ TimeBodySizedChain(RigExecGpuDeformExecutor *executor)
         translateMs = std::chrono::duration<double, std::milli>(
                           std::chrono::steady_clock::now() - t0)
                           .count();
-        CHECK(executor->Run(&jobs) && jobs[0].ok);
-        const double ms = executor->LastRunMs();
+        const auto r0 = std::chrono::steady_clock::now();
+        CHECK(RigExecGpuRunDeform(&jobs) && jobs[0].ok);
+        const double ms = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - r0)
+                              .count();
         if (run > 0) {
             best = std::min(best, ms);
             total += ms;
@@ -830,36 +795,20 @@ main()
         std::fprintf(stderr, "%s\n", loadError.c_str());
         return 1;
     }
-    // testRigExecGpuDeformStartupThrow runs this same program with the
-    // start forced to throw: every concurrent caller must still settle on
-    // the terminal failed state with null, and a never-started device must
-    // ignore ReleaseKey.
-    if (std::getenv("RIGEXEC_GPU_TEST_THROW_STARTUP")) {
-        if (!CheckExecutorStartup(/*requireNull=*/true)) {
-            std::fprintf(stderr, "thrown startup: callers stalled\n");
-            return 1;
-        }
-        RigExecGpuDeformExecutor::ReleaseKey(1);
-        CHECK(RigExecGpuDeformExecutor::Get() == nullptr);
-        if (g_failures) {
-            std::fprintf(stderr, "%d failure(s)\n", g_failures);
-            return 1;
-        }
-        std::printf("thrown startup ok\n");
-        return 0;
-    }
-    if (!CheckExecutorStartup(/*requireNull=*/false)) {
-        std::fprintf(stderr, "executor startup: callers stalled\n");
+    if (!CheckDeviceStartup()) {
+        std::fprintf(stderr, "device startup: callers stalled\n");
         return 1;
     }
-    if (RigExecGpuDeformExecutor *executor = RigExecGpuDeformExecutor::Get()) {
-        std::printf("GPU device: %s\n", executor->Describe().c_str());
-        TimeBodySizedChain(executor);
+    std::string description;
+    const bool device = RigExecGpuDeviceAvailable(&description);
+    if (device) {
+        std::printf("GPU device: %s\n", description.c_str());
+        TimeBodySizedChain();
     } else {
         std::printf("GPU device unavailable: CPU judge only\n");
     }
     PlugRegistry::GetInstance().RegisterPlugins(RIGEXEC_SCHEMA_RESOURCE_DIR);
-    TestSkinOpChainOnDevice(RigExecGpuDeformExecutor::Get());
+    TestSkinOpChainOnDevice(device, &RigExecGpuRegisterDeformRunner, "device");
     TestUncoveredChainsRunOnCpu();
     Report("matrix full strength",
            CompareOne(RigExecRevisionOp::Matrix,

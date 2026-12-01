@@ -204,6 +204,7 @@ private:
 
     std::vector<uint32_t> _omittedJoints;
     std::vector<uint32_t> _omittedXforms;
+    std::vector<uint32_t> _omittedXformBases;
     bool _solversOff = false;
     bool _detached = false;
 };

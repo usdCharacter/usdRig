@@ -68,6 +68,8 @@ struct RigExecBakedClustering {
     /// cluster graph by cost. Their ratio is the speed-up this schedule can
     /// reach with threads to spare.
     double serialCost = 0, criticalPathCost = 0;
+    std::vector<double> opCosts;
+    double inlineUs = 0;
     /// Every cluster once, each after all of its predecessors, derived from
     /// the cluster edges (RigExecBakedClusterTopologicalOrder) rather than
     /// trusted from the ids. RigExecBakedBuildCones fills it, which is where

@@ -24,6 +24,7 @@ struct RigExecBakedPublishedKey {
     SdfPath path;
     uint32_t output = kRigExecInvalidIndex;
     uint32_t element = kRigExecInvalidIndex;
+    uint32_t input = kRigExecInvalidIndex;
 
     bool HostValue() const
     {

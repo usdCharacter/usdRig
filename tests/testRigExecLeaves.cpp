@@ -5133,66 +5133,6 @@ TestTheChangedListsClearTheFlags(const std::string &examples)
     CHECK(unlisted(B, &flagged) == 0);
 }
 
-// The intervening-space writer compares bits (-0 is not 0), as every typed
-// leaf writer does, so its move is listed for the next clear.
-void
-TestAnInterveningZeroSignIsListed(const std::string &examples)
-{
-    UsdStageRefPtr stage = UsdStage::Open(examples + "/01_FkChainTail.usda");
-    CHECK(stage);
-    if (!stage) {
-        return;
-    }
-    const SdfPath rig("/TailAsset/Rig");
-    const UsdTimeCode t(1010.0);
-    auto evaluator = MakeEvaluator(stage, rig);
-    RunChecked(evaluator.get(), {}, t, "intervening, first");
-    RunChecked(evaluator.get(), {}, t, "intervening, held");
-    RigExecBakedProgramImpl *B =
-        const_cast<RigExecBakedProgramImpl *>(Program(*evaluator));
-    CHECK(B && !B->interveningSlots.empty());
-    if (!B || B->interveningSlots.empty()) {
-        return;
-    }
-    // An intervening leaf entry holding +0, which the held run's compose
-    // writes again.
-    RigExecBakedLeafPool<GfMatrix4d> &pool = B->leaves.Of<GfMatrix4d>();
-    size_t leaf = pool.value.size();
-    int entry = -1;
-    for (const auto slot : B->interveningSlots) {
-        const auto &input = B->ladders[size_t(slot)].interveningSpace;
-        if (input.leaf < 0 || size_t(input.leaf) >= pool.value.size()) {
-            continue;
-        }
-        const double *m = pool.value[size_t(input.leaf)].GetArray();
-        for (int i = 0; i < 16 && entry < 0; ++i) {
-            if (m[i] == 0.0 && !std::signbit(m[i])) {
-                entry = i;
-            }
-        }
-        if (entry >= 0) {
-            leaf = size_t(input.leaf);
-            break;
-        }
-    }
-    CHECK(entry >= 0);
-    if (entry < 0) {
-        return;
-    }
-    pool.value[leaf].GetArray()[entry] = -0.0;
-    RunChecked(evaluator.get(), {}, t, "intervening, signed zero");
-    const RigExecBakedProgramImpl *A = Program(*evaluator);
-    CHECK(A == B);
-    if (A != B) {
-        return;
-    }
-    const RigExecBakedLeafPool<GfMatrix4d> &after = A->leaves.Of<GfMatrix4d>();
-    CHECK(leaf < after.changed.size() && after.changed[leaf] == 1);
-    CHECK(std::find(after.changedList.begin(), after.changedList.end(),
-                    uint32_t(leaf)) != after.changedList.end());
-    CHECK(!std::signbit(after.value[leaf].GetArray()[entry]));
-}
-
 int
 main(int argc, char **argv)
 {
@@ -5228,7 +5168,6 @@ main(int argc, char **argv)
     TestADragResamplesOnlyReachedPathLeaves(examples);
     TestASparsePassVisitsOnlyCandidates(examples);
     TestTheChangedListsClearTheFlags(examples);
-    TestAnInterveningZeroSignIsListed(examples);
     std::printf("testRigExecLeaves: %d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

@@ -6,7 +6,6 @@
 bakedClusters.h
 bakedTrace.h
 bodyPurity.h
-gpuCloth.h
 gpuDeformTranslation.h
 liveOperationGraph.h
 moverGraphCaches.h

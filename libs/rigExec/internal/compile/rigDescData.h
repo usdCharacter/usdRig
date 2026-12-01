@@ -36,6 +36,7 @@ struct RigExecDescConnection {
 struct RigExecDescInput {
     RigExecDescPort to;
     uint32_t element = 0;
+    uint32_t type = kRigExecInvalidIndex;
 };
 
 struct RigExecRigDescData {
