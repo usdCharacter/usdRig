@@ -214,6 +214,7 @@ struct RigExecRun {
     std::vector<std::vector<int>> chainBounds;
     /// Per grouped slot (RigExecProgram::groupedSlots): one buffer per
     /// range, kept from frame to frame.
+    std::vector<uint32_t> groupOf;
     std::vector<std::vector<RigExecAlignedBuffer>> groupStore;
     /// Per slot a neighbourhood input reads: the groups its ranges are
     /// handed, their points, and the bounds of a value kept whole.
@@ -229,7 +230,6 @@ struct RigExecRun {
     RigExecRun &operator=(const RigExecRun &) = delete;
     ~RigExecRun();
 
-    /// \p channel and \p rings outlive the run; \p rings keeps its size.
     void Bind(const RigExecProgram &p, const RigExecInputChannel &channel,
               const std::vector<RigExecWindowRing> &rings);
 
