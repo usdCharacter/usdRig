@@ -462,6 +462,23 @@ RigExecRuntimeReader::_GetHostInputs() const
         table->infos.push_back(std::move(info));
         table->slots.push_back(slot);
     }
+    const std::string rig = _program->TextOrEmpty(_program->file->rig);
+    const size_t cut = rig.rfind('/');
+    const std::string anchor =
+        cut == std::string::npos || cut == 0 ? "/" : rig.substr(0, cut);
+    const auto &transforms = _program->file->transformInputs;
+    for (size_t t = 0; t < transforms.size(); ++t) {
+        RigExecHostInputInfo info;
+        info.name = _program->TextOrEmpty(transforms[t]->prim);
+        info.kind = RigExecHostValueKind::Matrix4d;
+        info.animated = (transforms[t]->flags &
+                         uint8_t(RigExecWireInputSlotFlags::Animated)) != 0;
+        info.fed = true;
+        info.transform = true;
+        info.anchor = anchor;
+        table->infos.push_back(std::move(info));
+        table->slots.push_back(inputs.size() + t);
+    }
     _hostInputs = std::move(table);
     return *_hostInputs;
 }
@@ -566,6 +583,19 @@ RigExecRuntimeReader::SetHostInput(size_t input, const RigExecHostValue &value,
             error, info.name + ": a " + RigExecHostValueKindName(value.kind) +
                        " value for a " + RigExecHostValueKindName(info.kind) +
                        " input");
+    if (info.transform) {
+        if (!value.data || value.count != 1)
+            return _HostFail(error, info.name + ": the value has no data");
+        const size_t t = slot - _program->file->inputs.size();
+        const auto *d = static_cast<const double *>(value.data);
+        RrMat4d &matrix = _program->transformValues[t];
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c)
+                matrix[r][c] = d[r * 4 + c];
+        _program->transformHas[t] = 1;
+        _program->transformsMoved = true;
+        return true;
+    }
     const bool array = RigExecHostValueKindIsArray(info.kind);
     if (!value.data && (!array || value.count > 0))
         return _HostFail(error, info.name + ": the value has no data");
@@ -611,6 +641,12 @@ RigExecRuntimeReader::ClearHostInput(size_t input, bool blocked,
         return _HostFail(error, "no host input " + std::to_string(input));
     const RigExecHostInputInfo &info = table.infos[input];
     const size_t slot = table.slots[input];
+    if (info.transform) {
+        const size_t t = slot - _program->file->inputs.size();
+        _program->transformHas[t] = 0;
+        _program->transformsMoved = true;
+        return true;
+    }
     using Stage = RigExecRuntimeStageArrayInputs;
     bool cleared = false;
     if (info.kind == RigExecHostValueKind::Token &&
@@ -636,6 +672,20 @@ RigExecRuntimeReader::ResetHostInput(size_t input, std::string *error)
     const _HostInputs &table = _GetHostInputs();
     if (input >= table.infos.size())
         return _HostFail(error, "no host input " + std::to_string(input));
+    if (table.infos[input].transform) {
+        const size_t t = table.slots[input] - _program->file->inputs.size();
+        const auto &transform = *_program->file->transformInputs[t];
+        RrMat4d &matrix = _program->transformValues[t];
+        for (size_t r = 0; r < 4; ++r)
+            for (size_t c = 0; c < 4; ++c)
+                matrix[r][c] = (*transform.value)[r * 4 + c];
+        _program->transformHas[t] =
+            (transform.flags & uint8_t(RigExecWireInputSlotFlags::HasValue))
+                ? 1
+                : 0;
+        _program->transformsMoved = true;
+        return true;
+    }
     if (table.slots[input] >= GetInputCount())
         return _HostFail(error, table.infos[input].name +
                                     ": a stage-fed input keeps no default "
@@ -1146,6 +1196,8 @@ RigExecRuntimeReader::_RunHistoryTick(std::string *error)
     store.runTrace.clear();
     RrInputsApplyTouched(&program);
     std::vector<std::string> diagnostics;
+    if (!RrWriteStageInputs(&program, error))
+        return false;
     if (!RrProloguePose(&program)) {
         if (error)
             *error = "the xform slots are no inputs of the op nodes";
@@ -1204,6 +1256,8 @@ RigExecRuntimeReader::_Execute(std::string *error)
     RrInputsApplyTouched(&program);
 
     std::vector<std::string> poseDiagnostics;
+    if (!RrWriteStageInputs(&program, error))
+        return false;
     if (!RrProloguePose(&program)) {
         *error = "the xform slots are no inputs of the op nodes";
         return false;

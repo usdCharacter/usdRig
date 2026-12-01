@@ -2069,11 +2069,6 @@ _BinaryCompareDomainPose(const rigExec::RigExecBakedProgramImpl &program,
               _BinaryText(file, pose.nativeSources[i].path));
         _BinaryCheckEqual(program.nativeSources[i].ancestorSlots,
                           pose.nativeSources[i].ancestorSlots);
-        RigExecPointFrame frame;
-        bool ok = false;
-        CHECK(RigExecBakedNativeFrame(program, i, &frame, &ok));
-        _BinaryCheckFrame(frame, pose.nativeSources[i].frame);
-        CHECK(ok == pose.nativeSources[i].ok);
     }
     CHECK(program.walkSteps.size() == pose.walkSteps.size());
     for (size_t i = 0;
@@ -2159,13 +2154,21 @@ _BinaryCompareDomainPose(const rigExec::RigExecBakedProgramImpl &program,
             ++at;
         }
     }
-    // The relative transforms the run's prologue read.
-    std::vector<GfMatrix4d> xformBases(program.xformSlots.size());
-    for (size_t k = 0; k < xformBases.size(); ++k) {
+    for (size_t k = 0; k < program.xformSlots.size(); ++k) {
         RigExecPointFrame seed;
-        CHECK(RigExecBakedXformSeed(program, k, &seed, &xformBases[k]));
+        GfMatrix4d matrix;
+        CHECK(RigExecBakedXformSeed(program, k, &seed, &matrix));
+        const std::string path =
+            program.paths[size_t(program.xformSlots[k])].GetString();
+        bool found = false;
+        for (const auto &transform : file.transformInputs) {
+            if (_BinaryText(file, transform->prim) != path)
+                continue;
+            found = true;
+            _BinaryCheckMatrix(matrix, *transform->value);
+        }
+        CHECK(found);
     }
-    _BinaryCompareMatrices(xformBases, pose.xformBase);
     CHECK(pose.overrideCount == program.overridden.size());
     _BinaryCompareFrameRecords(program, pose, file);
 }
@@ -2964,15 +2967,6 @@ _BinaryCompareDomainGeometry(
         CHECK(program.deltaBasePaths[i].GetString() ==
               _BinaryText(file, geometry.deltaBasePaths[i]));
     }
-    std::vector<GfMatrix4d> deltaBases(program.deltaBasePaths.size());
-    std::vector<char> deltaOk(program.deltaBasePaths.size(), 0);
-    for (size_t k = 0; k < deltaBases.size(); ++k) {
-        bool ok = false;
-        CHECK(RigExecBakedDeltaBase(program, k, &deltaBases[k], &ok));
-        deltaOk[k] = ok ? 1 : 0;
-    }
-    _BinaryCompareMatrices(deltaBases, geometry.deltaBaseMatrix);
-    _BinaryCompareFlags(deltaOk, geometry.deltaBaseOk);
 }
 
 // -- Path reads ------------------------------------------------------------

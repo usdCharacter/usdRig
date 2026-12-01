@@ -2,6 +2,7 @@
 #include "rigExecBake/staticCapture.h"
 #include "rigExecBake/computedCapture.h"
 #include "rigExecBake/pathTable.h"
+#include "rigExec/api/assetTransform.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 
 #include "pxr/base/gf/matrix4d.h"
@@ -376,6 +377,23 @@ _ArrayDefaults(const RigExecBakedProgramImpl &program, double time,
 
 } // namespace
 
+std::vector<SdfPath>
+RigExecBakeTransformPrims(const RigExecBakedProgramImpl &program)
+{
+    std::vector<SdfPath> prims;
+    const auto add = [&prims](const SdfPath &path) {
+        if (std::find(prims.begin(), prims.end(), path) == prims.end())
+            prims.push_back(path);
+    };
+    for (const int slot : program.xformSlots)
+        add(program.paths[size_t(slot)]);
+    for (const auto &native : program.nativeSources)
+        add(native.path);
+    for (const SdfPath &path : program.deltaBasePaths)
+        add(path);
+    return prims;
+}
+
 std::string
 RigExecBakeValueKey(const fb::RigExecWireValue &value)
 {
@@ -626,46 +644,23 @@ RigExecBakeCaptureStatics(
     fb::RigExecWireDomainPose &pose = *file->pose;
     fb::RigExecWireDomainGeometry &geometry = *file->geometry;
 
-    // Transforms the prologue read off the stage.
-    pose.xformBase.clear();
-    pose.xformBase.reserve(program.xformSlots.size());
-    for (size_t k = 0; k < program.xformSlots.size(); ++k) {
-        RigExecPointFrame frame;
-        GfMatrix4d matrix;
-        if (!RigExecBakedXformSeed(program, k, &frame, &matrix))
-            return fail("xform slot " + std::to_string(k) +
-                        " is no input of the op nodes");
-        pose.xformBase.push_back(_ToMatrix(matrix));
-    }
-    pose.xformFrames.clear();
-    pose.xformFrames.reserve(program.xformSlots.size());
-    for (int slot : program.xformSlots) {
-        pose.xformFrames.push_back(_ToFrame(program.base[size_t(slot)]));
-    }
-    if (pose.nativeSources.size() != program.nativeSources.size()) {
-        return fail("the native sources and the run's frames disagree");
-    }
-    for (size_t k = 0; k < pose.nativeSources.size(); ++k) {
-        RigExecPointFrame frame;
-        bool ok = false;
-        if (!RigExecBakedNativeFrame(program, k, &frame, &ok))
-            return fail("native source " + std::to_string(k) +
-                        " is no input of the op nodes");
-        pose.nativeSources[k].frame = _ToFrame(frame);
-        pose.nativeSources[k].ok = ok;
-    }
-    geometry.deltaBaseMatrix.clear();
-    geometry.deltaBaseOk.clear();
-    geometry.deltaBaseMatrix.reserve(program.deltaBasePaths.size());
-    geometry.deltaBaseOk.reserve(program.deltaBasePaths.size());
-    for (size_t k = 0; k < program.deltaBasePaths.size(); ++k) {
-        GfMatrix4d matrix;
-        bool ok = false;
-        if (!RigExecBakedDeltaBase(program, k, &matrix, &ok))
-            return fail("delta base " + std::to_string(k) +
-                        " is no input of the op nodes");
-        geometry.deltaBaseMatrix.push_back(_ToMatrix(matrix));
-        geometry.deltaBaseOk.push_back(ok ? uint8_t(1) : uint8_t(0));
+    UsdGeomXformCache cache{UsdTimeCode(time)};
+    file->transformInputs.clear();
+    for (const SdfPath &path : RigExecBakeTransformPrims(program)) {
+        const UsdPrim prim = program.stage->GetPrimAtPath(path);
+        GfMatrix4d matrix(1.0);
+        const bool has = RigExecTransformRelativeToAsset(
+            &cache, prim, program.assetRoot, &matrix);
+        auto input = std::make_unique<fb::RigExecWireTransformInput>();
+        input->prim = paths->Path(path);
+        input->value = std::make_unique<RigExecWireMatrix4d>(
+            _ToMatrix(has ? matrix : GfMatrix4d(1.0)));
+        input->flags =
+            uint8_t((has ? uint8_t(fb::InputSlotFlags::HasValue) : 0) |
+                    (RigExecTransformMightVary(prim, program.assetRoot)
+                         ? uint8_t(fb::InputSlotFlags::Animated)
+                         : 0));
+        file->transformInputs.push_back(std::move(input));
     }
 
     // The constraint arrays the prologue read, with the lines they

@@ -2626,6 +2626,60 @@ _TestHostInputsFeedBothEvaluators(const std::string &examples)
                 same ? "same" : "DIFFERENT", moved ? "moved" : "NOT moved");
 }
 
+static void
+_CheckAnimatedTransformInput(const std::string &examples)
+{
+    const UsdStageRefPtr stage = _Open(examples + "/10_AimXformTurret.usda");
+    if (!stage)
+        return;
+    const UsdAttribute op = stage->GetAttributeAtPath(
+        SdfPath("/TurretAsset/Geom.xformOp:transform"));
+    CHECK(op);
+    if (!op)
+        return;
+    GfMatrix4d first(1.0), last(1.0);
+    first.SetTranslate(GfVec3d(6.0, 1.0, -3.0));
+    last.SetTranslate(GfVec3d(2.0, 4.0, 5.0));
+    CHECK(op.Set(first, UsdTimeCode(1.0)) && op.Set(last, UsdTimeCode(9.0)));
+    const SdfPath rig("/TurretAsset/Rig");
+    std::vector<uint8_t> bytes;
+    if (!_BakeArrays("animated transform input", stage, rig, 1.0, &bytes))
+        return;
+    std::string error;
+    std::unique_ptr<RigExecRuntimeReader> reader =
+        RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
+    CHECK(reader);
+    if (!reader)
+        return;
+    RigExecInputSampler sampler;
+    CHECK(sampler.Bind(stage, *reader, &error));
+    RigExecRigEvaluator evaluator(stage, rig);
+    std::vector<RrMat4d> seen;
+    for (const double frame : {1.0, 3.0, 5.0, 9.0}) {
+        CHECK(sampler.Apply(UsdTimeCode(frame), reader.get(), &error));
+        CHECK(reader->Execute(&error));
+        const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(frame));
+        CHECK(pose.valid);
+        const auto native = rigExecTest::ReadFrame(pose);
+        CHECK(!reader->GetProviderXforms().empty());
+        for (const auto &xform : reader->GetProviderXforms()) {
+            const SdfPath path(xform.path);
+            CHECK(native.providerXforms.count(path) == 1 &&
+                  native.providerBaseXforms.count(path) == 1);
+            if (native.providerXforms.count(path) != 1 ||
+                native.providerBaseXforms.count(path) != 1)
+                continue;
+            CHECK(rigExecTestDrive::SameMatrix(native.providerXforms.at(path),
+                                               xform.matrix));
+            CHECK(rigExecTestDrive::SameMatrix(
+                native.providerBaseXforms.at(path), xform.base));
+            seen.push_back(xform.base);
+        }
+    }
+    CHECK(seen.size() >= 2 &&
+          std::memcmp(&seen.front(), &seen.back(), sizeof(RrMat4d)) != 0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2638,6 +2692,7 @@ main(int argc, char **argv)
     const std::string fixtures = argv[2];
     const double probe = std::numeric_limits<double>::quiet_NaN();
     int cases = 0;
+    _CheckAnimatedTransformInput(examples);
 
     // A volume weight's falloff: the shoulder field widens.
     if (const UsdStageRefPtr stage =

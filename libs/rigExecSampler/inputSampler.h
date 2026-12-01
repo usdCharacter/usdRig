@@ -152,6 +152,9 @@ private:
     struct _Bound {
         size_t index = 0;
         PXR_NS::UsdAttribute attribute;
+        PXR_NS::UsdPrim prim;
+        PXR_NS::UsdPrim anchor;
+        bool transform = false;
         PXR_NS::UsdAttributeQuery query;
         bool hasFallback = false;
         bool animated = true;

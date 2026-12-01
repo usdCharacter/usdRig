@@ -674,12 +674,24 @@ _SynthXformSeeds(fb::RigExecWireFile *file)
         file->opGraph = std::make_unique<fb::RigExecWireOpGraph>();
     auto &written = file->opGraph->writtenInputs;
     written.clear();
+    file->transformInputs.clear();
+    for (size_t k = 0; k < file->slotMeta->xformSlots.size(); ++k) {
+        auto transform = std::make_unique<fb::RigExecWireTransformInput>();
+        transform->prim = file->slotMeta->xformPaths[k];
+        RigExecWireMatrix4d identity{};
+        for (int d = 0; d < 4; ++d)
+            identity[size_t(d) * 5] = 1.0;
+        transform->value = std::make_unique<RigExecWireMatrix4d>(identity);
+        transform->flags = uint8_t(fb::InputSlotFlags::HasValue);
+        file->transformInputs.push_back(std::move(transform));
+    }
     for (size_t k = 0; k < file->slotMeta->xformSlots.size(); ++k)
         for (uint8_t read = 0; read < 2; ++read) {
             auto entry = std::make_unique<fb::RigExecWireOpWrittenInput>();
             entry->kind = 2;
             entry->object = uint32_t(k);
             entry->read = read;
+            entry->transform = int32_t(k);
             entry->type =
                 _SynthTypeEntry(file, read ? rigExecStd::Mat4dType()
                                            : rigExecRig::PointFrameType());
@@ -1181,8 +1193,6 @@ _TestSyntheticBuilders()
         constants.posedAuthored.push_back(0);
         slotMeta.xformSlots.push_back(int32_t(slot));
         slotMeta.xformPaths.push_back(slotMeta.paths[slot]);
-        file.pose->xformBase.push_back(identity);
-        file.pose->xformFrames.push_back(restFrame);
     }
     // Each slot's ladder: every field a fixed read of its constant.
     {

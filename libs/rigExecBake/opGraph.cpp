@@ -1,6 +1,7 @@
 #include "rigExecBake/opGraph.h"
 
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExecBake/staticCapture.h"
 
 #include <algorithm>
 #include <memory>
@@ -169,12 +170,25 @@ RigExecBakeOpGraph(const RigExecBakedProgramImpl &program,
         out->read = lookup.read;
         graph->lookups.push_back(std::move(out));
     }
+    const std::vector<SdfPath> transforms = RigExecBakeTransformPrims(program);
     for (uint32_t w = 0; w < layout.writtenInputs.size(); ++w) {
         const eval::OpWrittenInput &written = layout.writtenInputs[w];
         auto out = std::make_unique<fb::RigExecWireOpWrittenInput>();
         out->kind = written.kind;
         out->object = written.object;
         out->read = written.read;
+        const SdfPath *path =
+            written.kind == uint8_t(eval::OpWrittenKind::DeltaBase)
+                ? &program.deltaBasePaths[written.object]
+            : written.kind == uint8_t(eval::OpWrittenKind::NativeSource)
+                ? &program.nativeSources[written.object].path
+                : &program.paths[size_t(program.xformSlots[written.object])];
+        const auto found =
+            std::find(transforms.begin(), transforms.end(), *path);
+        if (found == transforms.end())
+            return Fail(error, "written input " + std::to_string(w) +
+                                   " has no transform input");
+        out->transform = int32_t(found - transforms.begin());
         if (eval::OpWrittenKindFree(written.kind)) {
             RigExecValueRef ref;
             if (w >= layout.writtenIds.size() ||

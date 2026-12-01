@@ -1112,8 +1112,21 @@ private:
                 if (v >= stored.size() || !stored[v])
                     return _Bad("op_graph.host_outputs: property version " +
                                 _N(v) + " is never stored");
+        for (size_t t = 0; t < _f.transformInputs.size(); ++t) {
+            const auto &transform = _f.transformInputs[t];
+            if (!transform || !transform->value)
+                return _Bad("transform_inputs[" + _N(t) + "] is missing");
+            if (!_PathId(transform->prim, _AnyPath,
+                         "transform_inputs[" + _N(t) + "]", "prim"))
+                return false;
+        }
         for (size_t w = 0; w < _f.opGraph->writtenInputs.size(); ++w) {
             const auto &written = _f.opGraph->writtenInputs[w];
+            if (written &&
+                (written->transform < 0 ||
+                 size_t(written->transform) >= _f.transformInputs.size()))
+                return _Bad("op_graph.written_inputs[" + _N(w) +
+                            "] names no transform input");
             const size_t count =
                 !written ? 0
                 : written->kind == 0 && _f.geometry
@@ -6632,16 +6645,7 @@ private:
             }
             avarSeen[binding.flat] = 1;
         }
-        for (size_t i = 0; i < p.xformFrames.size(); ++i) {
-            if (p.xformFrames[i].flags & ~uint32_t(31))
-                return _Bad("pose.xform_frames[" + _N(i) +
-                            "]: unknown frame flags");
-        }
-        if (!_Size(p.xformFrames.size(), _f.slotMeta->xformSlots.size(), "pose",
-                   "xform_frames"))
-            return false;
-        return _Size(p.xformBase.size(), _f.slotMeta->xformSlots.size(), "pose",
-                     "xform_base");
+        return true;
     }
 
     bool _Ladder(const fb::RigExecWireLadder &ladder, const std::string &row)
@@ -7570,12 +7574,7 @@ private:
             !_PathIds(g.falloffPaths, _AnyPath, row, "falloff_paths") ||
             !_PathIds(g.currentPhaseWeights, _AnyPath, row,
                       "current_phase_weights") ||
-            !_PathIds(g.deltaBasePaths, _AnyPath, row, "delta_base_paths") ||
-            !_Size(g.deltaBaseMatrix.size(), g.deltaBasePaths.size(), row,
-                   "delta_base_matrix") ||
-            !_Size(g.deltaBaseOk.size(), g.deltaBasePaths.size(), row,
-                   "delta_base_ok") ||
-            !_Bools(g.deltaBaseOk, row, "delta_base_ok")) {
+            !_PathIds(g.deltaBasePaths, _AnyPath, row, "delta_base_paths")) {
             return false;
         }
         return _PathReads(g) && _RangeSteps() && _GroupConstants();

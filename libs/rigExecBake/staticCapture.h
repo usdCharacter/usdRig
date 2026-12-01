@@ -13,6 +13,8 @@
 #include "rigExecBake/revisionReads.h"
 #include "rigExecBinary/format.h"
 
+#include "pxr/usd/sdf/path.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -28,6 +30,9 @@ class RigExecBakePathTable;
 /// The pool key of a value: its tag, its bits, and the bytes of the member
 /// its tag names (zeros when that member is absent).
 std::string RigExecBakeValueKey(const fb::RigExecWireValue &value);
+
+std::vector<PXR_NS::SdfPath>
+RigExecBakeTransformPrims(const RigExecBakedProgramImpl &program);
 
 /// The file's value pool and its five typed array pools, each entry stored
 /// once by its content bytes. values[0] is Double +0.0 and every array
@@ -70,10 +75,10 @@ private:
     std::vector<fb::RigExecWireMatrix4dArray> _matrices;
     std::vector<fb::RigExecWireTokenArray> _tokens;
     std::vector<fb::RigExecWireBoolArray> _bools;
-    std::map<std::string,uint32_t> _extraIds;
+    std::map<std::string, uint32_t> _extraIds;
     // Content bytes -> id; lookups only.
-    std::map<std::string, uint32_t> _valueIds, _intIds, _floatIds,
-        _doubleIds, _vec2fIds, _vec3fIds;
+    std::map<std::string, uint32_t> _valueIds, _intIds, _floatIds, _doubleIds,
+        _vec2fIds, _vec3fIds;
 };
 
 /// Fills the static fields of \p file, whose tables RigExecBakeFillFile
@@ -99,6 +104,6 @@ bool RigExecBakeCaptureStatics(
     RigExecBakePathTable *paths, RigExecBakePools *pools,
     fb::RigExecWireFile *file, std::string *error);
 
-}  // namespace rigExec
+} // namespace rigExec
 
-#endif  // RIGEXEC_BAKE_STATIC_CAPTURE_H
+#endif // RIGEXEC_BAKE_STATIC_CAPTURE_H

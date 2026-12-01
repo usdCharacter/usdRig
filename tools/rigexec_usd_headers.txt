@@ -3,6 +3,7 @@
 # exactly these out. Regenerate with
 # tools/check_internal_includes.py --write-allowlist.
 
+rigExec/api/assetTransform.h
 rigExec/api/bakedProgram.h
 rigExec/api/evaluationObserver.h
 rigExec/api/frameCache.h

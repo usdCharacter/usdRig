@@ -1581,6 +1581,17 @@ RrExecuteOpGraph(RrProgram *p, bool force, std::string *error)
             state.seeds.insert(at, c);
     }
     std::fill(s.windowRingChanged.begin(), s.windowRingChanged.end(), char(0));
+    if (p->stageInputsWritten) {
+        p->stageInputsWritten = false;
+        for (uint32_t c = 0; c < p->opGraph.ops.size(); ++c) {
+            if (!RrStageInputKey(*p, p->opGraph.ops[c].originalIndex, nullptr))
+                continue;
+            const auto at =
+                std::lower_bound(state.seeds.begin(), state.seeds.end(), c);
+            if (at == state.seeds.end() || *at != c)
+                state.seeds.insert(at, c);
+        }
+    }
     RigExecOpCallbacks callbacks;
     if (s.historyTick && p->historyMask.size() == p->opGraph.ops.size())
         callbacks.active = &p->historyMask;

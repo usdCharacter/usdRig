@@ -569,25 +569,6 @@ struct RrStore {
 struct RrStatic {
     const RigExecWireFile *file = nullptr;
 
-    /// The base matrix of xform-derived slot entry \p k.
-    const RigExecWireMatrix4d &XformBase(size_t k) const
-    {
-        return file->pose->xformBase[k];
-    }
-    /// Native source \p k's frame.
-    const RigExecWireFrame &NativeFrame(size_t k) const
-    {
-        return file->pose->nativeSources[k].frame;
-    }
-    /// Geometry-domain constraint delta base \p k and whether it resolved.
-    const RigExecWireMatrix4d &DeltaBase(size_t k) const
-    {
-        return file->geometry->deltaBaseMatrix[k];
-    }
-    bool DeltaBaseOk(size_t k) const
-    {
-        return file->geometry->deltaBaseOk[k] != 0;
-    }
     /// Constraint array \p k's authored tables.
     const std::vector<double> &ArrayWeights(size_t k) const
     {
@@ -684,6 +665,10 @@ struct RrProgram {
     // Explicit captured source state; no runtime Stage lookup or inferred frame validity.
     fb::RigExecWireRequiredStageFramesAdmission requiredStageFramesAdmission;
     bool requiredStageFramesFullOwed = false;
+    std::vector<RrMat4d> transformValues;
+    std::vector<char> transformHas;
+    bool transformsMoved = true;
+    bool stageInputsWritten = false;
     RigExecCompiledGraph opGraph;
     /// File.op_graph's nodes, compiled at Open; null without them.
     std::unique_ptr<RrOpNodes> opNodes;

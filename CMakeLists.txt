@@ -710,7 +710,7 @@ add_library(rigExecSampler STATIC
 target_include_directories(rigExecSampler PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
-target_link_libraries(rigExecSampler PUBLIC rigExecRuntime usd sdf tf gf)
+target_link_libraries(rigExecSampler PUBLIC rigExecRuntime usd usdGeom sdf tf gf)
 set_target_properties(rigExecSampler PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(rigExec::rigExecSampler ALIAS rigExecSampler)
 

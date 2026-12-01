@@ -108,6 +108,17 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     program.poses = file.pose.get();
     program.requiredStageFramesAdmission =
         *file.pose->requiredStageFramesAdmission;
+    for (const auto &transform : file.transformInputs) {
+        RrMat4d matrix;
+        for (size_t r = 0; r < 4; ++r)
+            for (size_t c = 0; c < 4; ++c)
+                matrix[r][c] = (*transform->value)[r * 4 + c];
+        program.transformValues.push_back(matrix);
+        program.transformHas.push_back(
+            (transform->flags & uint8_t(RigExecWireInputSlotFlags::HasValue))
+                ? 1
+                : 0);
+    }
     program.geometry = file.geometry.get();
     program.statics.file = &file;
     program.geoSettings = RrGeoSettingsFromEnvironment();

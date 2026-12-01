@@ -53,6 +53,7 @@ struct RrOpNodes {
     /// its aggregate (an FK chain's start frame).
     std::vector<uint8_t> solverLeading;
     std::vector<uint32_t> deltaBaseInputs, nativeInputs, xformInputs;
+    std::vector<int32_t> deltaTransforms, nativeTransforms, xformTransforms;
 };
 
 /// Builds \p program's op nodes from its file, when it holds any. False
@@ -67,6 +68,9 @@ bool RrNativeFrame(const RrProgram &program, size_t k, RrPointFrame *frame,
                    bool *ok);
 bool RrXformSeed(const RrProgram &program, size_t k, RrPointFrame *frame,
                  RrMat4d *matrix);
+bool RrDeltaBase(const RrProgram &program, size_t k, RrMat4d *matrix, bool *ok);
+bool RrWriteStageInputs(RrProgram *program, std::string *error);
+bool RrStageInputKey(const RrProgram &program, size_t step, std::string *key);
 bool RrRunOpBatch(RrProgram *program, const size_t *steps, size_t count);
 uint64_t RrOpValueVersion(const RrProgram *program, uint32_t domain,
                           uint32_t slot);

@@ -1019,8 +1019,6 @@ _RichFileBody()
     fb::RigExecWireNativeSource native;
     native.path = _pMesh;
     native.ancestorSlots = {0};
-    native.frame = _Frame(4);
-    native.ok = true;
     pose.nativeSources.push_back(std::move(native));
 
     fb::RigExecWireCommit commit;
@@ -1122,8 +1120,6 @@ _RichFileBody()
     g.falloffLuts.resize(1);
     g.falloffLuts[0].v = _Fs(5, 3);
     g.deltaBasePaths = {_pCtl};
-    g.deltaBaseMatrix = {_M(5)};
-    g.deltaBaseOk = {1};
 
     // Path reads, sorted by (path, rest): static values of each pooled
     // and struct kind, and one live read with the head fallback.
@@ -1599,8 +1595,6 @@ TestBitExactness()
           _Same(a.poleWeights, a0.poleWeights));
     CHECK(a.diagnostics == a0.diagnostics &&
           a.poleDiagnostics == a0.poleDiagnostics);
-    CHECK(_Same(o->pose->nativeSources[0].frame,
-                file.pose->nativeSources[0].frame));
     const RigExecWireConstraintSource &cs = o->pose->commits[0].sources[0];
     const RigExecWireConstraintSource &cs0 = file.pose->commits[0].sources[0];
     CHECK(_Same(cs.frame, cs0.frame) &&
@@ -1624,7 +1618,6 @@ TestBitExactness()
     CHECK(_Same(r.meshWorldInverse, r0.meshWorldInverse));
     CHECK(r.binding->transformPhase.kind == 1 &&
           r.binding->transformPhase.prim == _pMesh);
-    CHECK(_Same(o->geometry->deltaBaseMatrix, file.geometry->deltaBaseMatrix));
     const fb::RigExecWireWeightObject &w = o->geometry->weightObjects[0];
     CHECK(_Same(w.falloffCurve, file.geometry->weightObjects[0].falloffCurve));
     CHECK(w.fieldStaticError == "static note");
@@ -2027,13 +2020,6 @@ TestValidationSmoke()
     }
     expect("rotation sign", "rotation_sign",
            [](F &f) { f.constants->rotationSign = {8}; });
-    expect("xform frame cardinality", "xform_frames",
-           [](F &f) { f.pose->xformFrames.emplace_back(); });
-    expect("xform frame flags", "unknown frame flags", [](F &f) {
-        RigExecWireFrame frame;
-        frame.flags = 32;
-        f.pose->xformFrames.push_back(frame);
-    });
     // Steps, clusters, cones.
     expect("step cluster", "step 0 names cluster 1, which is no cluster",
            [](F &f) { _RegionStep(f, 0).cluster = 1; });
@@ -2984,8 +2970,8 @@ TestOpLookupOwners()
         f.pose->walkSteps[0].solverBatch = false;
         f.pose->walkSteps[0].index = 0;
     };
-    expect("a written input naming no delta base",
-           "names no delta base, native source or xform slot", [&](F &f) {
+    expect("a written input naming no transform input",
+           "names no transform input", [&](F &f) {
                auto written = std::make_unique<fb::RigExecWireOpWrittenInput>();
                written->object = 99;
                f.opGraph->writtenInputs.push_back(std::move(written));
@@ -4908,8 +4894,6 @@ TestRequiredStageFramesAdmission()
     auto refused = admitted;
     refused.slotMeta->xformSlots = {0};
     refused.slotMeta->xformPaths = {refused.slotMeta->paths[0]};
-    refused.pose->xformBase.emplace_back();
-    refused.pose->xformFrames.emplace_back();
     refused.pose->requiredStageFramesAdmission->admitted = 0;
     refused.pose->requiredStageFramesAdmission->firstBadTarget = 0;
     CHECK(_Write(refused, &bytes, &why));
