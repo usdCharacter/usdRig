@@ -19,27 +19,43 @@ namespace rigExec {
 
 /// The per-frame limb inputs of RigExecTwoBoneIk under stretchPolicy
 /// "softDistance". Defaults reproduce the unpinned, unscaled limb.
-struct RigExecLimbStretch {
+template <class S> struct RigExecLimbStretchT {
     /// inputs:stretch: blends the auto-stretched lengths over the authored
     /// ones, in [0, 1].
-    RigExecReal stretch = 1.0;
+    S stretch = 1.0;
     /// inputs:softDistance: how far short of full reach the soft ease
     /// begins, in the chain's own (space-carried) units. Zero is a hard
     /// reach: the chain stretches as soon as the goal is past it.
-    RigExecReal softDistance = 0.0;
+    S softDistance = 0.0;
     /// inputs:upperScale / inputs:lowerScale: multipliers on each bone's
     /// rest length before anything else.
-    RigExecReal upperScale = 1.0;
-    RigExecReal lowerScale = 1.0;
+    S upperScale = 1.0;
+    S lowerScale = 1.0;
     /// inputs:pin: blends both bones toward the lengths that put the middle
     /// joint exactly on the pole (root to pole, pole to goal), in [0, 1].
-    RigExecReal pin = 0.0;
+    S pin = 0.0;
     /// rigExec:scaleCalibration: subtracted from both scales inside the soft
     /// stretch only, so a chain that sits inside the soft zone at its bind
     /// pose still solves to its rest lengths there. The unstretched lengths
     /// use the scales as given.
-    RigExecReal scaleCalibration = 0.0;
+    S scaleCalibration = 0.0;
 };
+
+using RigExecLimbStretch = RigExecLimbStretchT<RigExecReal>;
+
+template <class S, class U>
+inline RigExecLimbStretchT<S>
+RigExecLimbStretchAs(const RigExecLimbStretchT<U> &p)
+{
+    RigExecLimbStretchT<S> out;
+    out.stretch = static_cast<S>(p.stretch);
+    out.softDistance = static_cast<S>(p.softDistance);
+    out.upperScale = static_cast<S>(p.upperScale);
+    out.lowerScale = static_cast<S>(p.lowerScale);
+    out.pin = static_cast<S>(p.pin);
+    out.scaleCalibration = static_cast<S>(p.scaleCalibration);
+    return out;
+}
 
 /// The two segment lengths a limb solves with.
 ///
@@ -60,24 +76,22 @@ struct RigExecLimbStretch {
 ///
 /// The stretch weight appears twice, as in the network this reproduces; the
 /// two forms agree at 0 and 1, which are the values a limb is set to.
+template <class S>
 inline void
-RigExecLimbSegmentLengths(RigExecReal restUpper, RigExecReal restLower,
-                          RigExecReal dist, RigExecReal poleUpper,
-                          RigExecReal poleLower, const RigExecLimbStretch &p,
-                          RigExecReal *upper, RigExecReal *lower)
+RigExecLimbSegmentLengthsT(S restUpper, S restLower, S dist, S poleUpper,
+                           S poleLower, const RigExecLimbStretchT<S> &p,
+                           S *upper, S *lower)
 {
-    const RigExecReal stretch =
-        std::min(std::max(p.stretch, RigExecReal(0.0)), RigExecReal(1.0));
-    const RigExecReal pin =
-        std::min(std::max(p.pin, RigExecReal(0.0)), RigExecReal(1.0));
-    const RigExecReal a = restUpper * (p.upperScale - p.scaleCalibration);
-    const RigExecReal b = restLower * (p.lowerScale - p.scaleCalibration);
-    const RigExecReal chain = a + b;
-    RigExecReal k = 1.0;
-    const RigExecReal soft = std::max(p.softDistance, RigExecReal(0.0));
+    const S stretch = std::min(std::max(p.stretch, S(0.0)), S(1.0));
+    const S pin = std::min(std::max(p.pin, S(0.0)), S(1.0));
+    const S a = restUpper * (p.upperScale - p.scaleCalibration);
+    const S b = restLower * (p.lowerScale - p.scaleCalibration);
+    const S chain = a + b;
+    S k = 1.0;
+    const S soft = std::max(p.softDistance, S(0.0));
     if (chain > kRigExecLengthEpsilon) {
         if (soft > kRigExecLengthEpsilon && dist > chain - soft) {
-            const RigExecReal eased =
+            const S eased =
                 chain - soft * std::exp(-(dist - (chain - soft)) / soft);
             if (eased > kRigExecLengthEpsilon) {
                 k = dist / eased;
@@ -86,18 +100,26 @@ RigExecLimbSegmentLengths(RigExecReal restUpper, RigExecReal restLower,
             k = dist / chain;
         }
     }
-    const RigExecReal sa = stretch * k * a + (RigExecReal(1.0) - stretch) * a;
-    const RigExecReal sb = stretch * k * b + (RigExecReal(1.0) - stretch) * b;
-    const RigExecReal ua =
-        stretch * sa + (RigExecReal(1.0) - stretch) * restUpper * p.upperScale;
-    const RigExecReal ub =
-        stretch * sb + (RigExecReal(1.0) - stretch) * restLower * p.lowerScale;
+    const S sa = stretch * k * a + (S(1.0) - stretch) * a;
+    const S sb = stretch * k * b + (S(1.0) - stretch) * b;
+    const S ua = stretch * sa + (S(1.0) - stretch) * restUpper * p.upperScale;
+    const S ub = stretch * sb + (S(1.0) - stretch) * restLower * p.lowerScale;
     if (upper) {
-        *upper = pin * poleUpper + (RigExecReal(1.0) - pin) * ua;
+        *upper = pin * poleUpper + (S(1.0) - pin) * ua;
     }
     if (lower) {
-        *lower = pin * poleLower + (RigExecReal(1.0) - pin) * ub;
+        *lower = pin * poleLower + (S(1.0) - pin) * ub;
     }
+}
+
+inline void
+RigExecLimbSegmentLengths(RigExecReal restUpper, RigExecReal restLower,
+                          RigExecReal dist, RigExecReal poleUpper,
+                          RigExecReal poleLower, const RigExecLimbStretch &p,
+                          RigExecReal *upper, RigExecReal *lower)
+{
+    RigExecLimbSegmentLengthsT<RigExecReal>(
+        restUpper, restLower, dist, poleUpper, poleLower, p, upper, lower);
 }
 
 /// Scales a solved frame along its bone: the component of every handle
@@ -145,39 +167,38 @@ inline RigExecReal
 RigExecBoneLengthUnderFrame(const V *restPoints, const V *posedPoints,
                             const V &restBone)
 {
-    RigExecReal r[3][3], p[3][3];
+    RigExecScratch r[3][3], p[3][3];
     for (int a = 0; a < 3; ++a) {
         for (int c = 0; c < 3; ++c) {
             r[a][c] = restPoints[a + 1][c] - restPoints[0][c];
             p[a][c] = posedPoints[a + 1][c] - posedPoints[0][c];
         }
     }
-    const RigExecReal b[3] = {restBone[0], restBone[1], restBone[2]};
-    const RigExecReal plain =
+    const RigExecScratch b[3] = {restBone[0], restBone[1], restBone[2]};
+    const RigExecScratch plain =
         std::sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
-    // Solve b = sum_a k_a r_a (Cramer), then carry k onto the posed axes.
-    const auto det3 = [](const RigExecReal *x, const RigExecReal *y,
-                         const RigExecReal *z) {
+    const auto det3 = [](const RigExecScratch *x, const RigExecScratch *y,
+                         const RigExecScratch *z) {
         return x[0] * (y[1] * z[2] - y[2] * z[1]) -
                x[1] * (y[0] * z[2] - y[2] * z[0]) +
                x[2] * (y[0] * z[1] - y[1] * z[0]);
     };
-    const RigExecReal det = det3(r[0], r[1], r[2]);
+    const RigExecScratch det = det3(r[0], r[1], r[2]);
     if (!(std::abs(det) > kRigExecStretchSolveDeterminant)) {
-        return plain;
+        return static_cast<RigExecReal>(plain);
     }
-    const RigExecReal k[3] = {det3(b, r[1], r[2]) / det,
-                              det3(r[0], b, r[2]) / det,
-                              det3(r[0], r[1], b) / det};
-    RigExecReal out[3] = {0.0, 0.0, 0.0};
+    const RigExecScratch k[3] = {det3(b, r[1], r[2]) / det,
+                                 det3(r[0], b, r[2]) / det,
+                                 det3(r[0], r[1], b) / det};
+    RigExecScratch out[3] = {0.0, 0.0, 0.0};
     for (int a = 0; a < 3; ++a) {
         for (int c = 0; c < 3; ++c) {
             out[c] += k[a] * p[a][c];
         }
     }
-    const RigExecReal len =
+    const RigExecScratch len =
         std::sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
-    return std::isfinite(len) ? len : plain;
+    return static_cast<RigExecReal>(std::isfinite(len) ? len : plain);
 }
 
 } // namespace rigExec

@@ -470,38 +470,39 @@ RigExecIkFkMatchSolveStretch(RigExecReal restUpper, RigExecReal restLower,
                              const RigExecReal want[2], RigExecReal *upperScale,
                              RigExecReal *lowerScale)
 {
-    RigExecLimbStretch p = limb;
+    using X = RigExecScratch;
+    const RigExecLimbStretchT<X> start = RigExecLimbStretchAs<X>(limb);
+    const X ru = restUpper, rl = restLower, d = dist, pu = poleUpper,
+            pl = poleLower;
+    RigExecLimbStretchT<X> p = start;
     for (int iteration = 0; iteration < 30; ++iteration) {
-        RigExecReal u, l, u1, l1, u2, l2;
-        RigExecLimbSegmentLengths(restUpper, restLower, dist, poleUpper,
-                                  poleLower, p, &u, &l);
-        const RigExecReal eu = u - want[0], el = l - want[1];
+        X u, l, u1, l1, u2, l2;
+        RigExecLimbSegmentLengthsT<X>(ru, rl, d, pu, pl, p, &u, &l);
+        const X eu = u - want[0], el = l - want[1];
         if (std::abs(eu) < kRigExecIkFkMatchConvergence &&
             std::abs(el) < kRigExecIkFkMatchConvergence)
             break;
-        const RigExecReal h = RigExecReal(1e-6);
-        RigExecLimbStretch q = p;
+        const X h = X(1e-6);
+        RigExecLimbStretchT<X> q = p;
         q.upperScale += h;
-        RigExecLimbSegmentLengths(restUpper, restLower, dist, poleUpper,
-                                  poleLower, q, &u1, &l1);
+        RigExecLimbSegmentLengthsT<X>(ru, rl, d, pu, pl, q, &u1, &l1);
         q = p;
         q.lowerScale += h;
-        RigExecLimbSegmentLengths(restUpper, restLower, dist, poleUpper,
-                                  poleLower, q, &u2, &l2);
-        const RigExecReal j00 = (u1 - u) / h, j01 = (u2 - u) / h;
-        const RigExecReal j10 = (l1 - l) / h, j11 = (l2 - l) / h;
-        const RigExecReal det = j00 * j11 - j01 * j10;
+        RigExecLimbSegmentLengthsT<X>(ru, rl, d, pu, pl, q, &u2, &l2);
+        const X j00 = (u1 - u) / h, j01 = (u2 - u) / h;
+        const X j10 = (l1 - l) / h, j11 = (l2 - l) / h;
+        const X det = j00 * j11 - j01 * j10;
         if (!(std::abs(det) > kRigExecIkFkJacobianDeterminant))
             break;
         p.upperScale -= (j11 * eu - j01 * el) / det;
         p.lowerScale -= (-j10 * eu + j00 * el) / det;
         if (!std::isfinite(p.upperScale) || !std::isfinite(p.lowerScale)) {
-            p = limb;
+            p = start;
             break;
         }
     }
-    *upperScale = p.upperScale;
-    *lowerScale = p.lowerScale;
+    *upperScale = static_cast<RigExecReal>(p.upperScale);
+    *lowerScale = static_cast<RigExecReal>(p.lowerScale);
 }
 
 /// IK control channels, pole target and stretch scales that make the IK half

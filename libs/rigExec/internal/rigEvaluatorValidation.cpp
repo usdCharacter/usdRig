@@ -7,6 +7,7 @@
 #include "rigExec/api/moverRegistry.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExecMath/harmonicsKernel.h"
+#include "rigExecMath/realConvert.h"
 
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/usd/usd/attribute.h"
@@ -751,9 +752,15 @@ RigExecRigEvaluator::_DiscoverMovers(
                     if (const UsdAttribute a = prim.GetAttribute(name))
                         a.Get(value);
                 };
-                readUniform(_tokens->rigExecWaves, &settings.waves);
-                readUniform(_tokens->rigExecWaveLength, &settings.waveLength);
-                readUniform(_tokens->rigExecFrequency, &settings.frequency);
+                double waves = settings.waves;
+                double waveLength = settings.waveLength;
+                double frequency = settings.frequency;
+                readUniform(_tokens->rigExecWaves, &waves);
+                readUniform(_tokens->rigExecWaveLength, &waveLength);
+                readUniform(_tokens->rigExecFrequency, &frequency);
+                settings.waves = rigExec::RigExecToReal(waves);
+                settings.waveLength = rigExec::RigExecToReal(waveLength);
+                settings.frequency = rigExec::RigExecToReal(frequency);
                 if (!RigExecHarmonicsSettingsValid(settings)) {
                     return fail(
                         "RigExecHarmonicsConstraint " +

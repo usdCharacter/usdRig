@@ -3890,10 +3890,11 @@ TestDrivenXformResetBoundaries(const std::string &examplesDir)
             .GetMatrix()
             ->GetTypedValue(0);
     };
-    const auto close = [](const GfMatrix4d &a, const GfMatrix4d &b) {
+    const auto close = [](const GfMatrix4d &a, const GfMatrix4d &b,
+                          double tolerance = RigExecTestTol::Loose) {
         for (int r = 0; r < 4; ++r)
             for (int c = 0; c < 4; ++c)
-                if (std::abs(a[r][c] - b[r][c]) > RigExecTestTol::Loose)
+                if (std::abs(a[r][c] - b[r][c]) > tolerance)
                     return false;
         return true;
     };
@@ -3959,7 +3960,8 @@ TestDrivenXformResetBoundaries(const std::string &examplesDir)
     own.xformBase = GfMatrix4d(1).SetTranslate(GfVec3d(7, 8, 9));
     own.xform = GfMatrix4d(1).SetTranslate(GfVec3d(7, 12, 9));
     results->NotifyGenerationPublished(bridge.GetStore()->Publish(snapshot));
-    CHECK(close(matrix(leaf), GfMatrix4d(1).SetTranslate(GfVec3d(8, 14, 12))));
+    CHECK(close(matrix(leaf), GfMatrix4d(1).SetTranslate(GfVec3d(8, 14, 12)),
+                RigExecTestTol::DoubleLoose));
     results->RemoveObserver(HdSceneIndexObserverPtr(&observer));
 }
 
@@ -5217,8 +5219,8 @@ TestGuideBoundsExport()
     };
     auto matches = [&b](const GfVec3d &min, const GfVec3d &max) {
         for (size_t i = 0; i < 3; ++i) {
-            if (std::abs(b[i] - min[i]) > RigExecTestTol::Solve ||
-                std::abs(b[i + 3] - max[i]) > RigExecTestTol::Solve) {
+            if (std::abs(b[i] - min[i]) > RigExecTestTol::DoubleSolve ||
+                std::abs(b[i + 3] - max[i]) > RigExecTestTol::DoubleSolve) {
                 std::printf("  bounds (%g %g %g)..(%g %g %g), expected "
                             "(%g %g %g)..(%g %g %g)\n",
                             b[0], b[1], b[2], b[3], b[4], b[5], min[0], min[1],

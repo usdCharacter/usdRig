@@ -832,8 +832,10 @@ ActionOffset()
     CHECK(Compiles(rig));
     // Frame 2: Q keyed 60, +30 from the mover; F follows at 30 local.
     const RigExecRigPose pose = At(rig, 2);
-    Near(Wrap(FrameOf(pose, "Q").Angle()), 90, 1e-5, "action offset Q");
-    Near(Wrap(FrameOf(pose, "F").Angle()), 120, 1e-5, "action offset F");
+    Near(Wrap(FrameOf(pose, "Q").Angle()), 90, RigExecTestTol::DegreesLoose(90),
+         "action offset Q");
+    Near(Wrap(FrameOf(pose, "F").Angle()), 120,
+         RigExecTestTol::DegreesLoose(120), "action offset F");
     Parity(stage, "action offset", {1, 2});
 }
 
@@ -1068,8 +1070,8 @@ LiveRest()
         auto stage = Stage(Usda({a, b}, control, aim));
         RigExecRigEvaluator rig(stage, kRig);
         CHECK(Compiles(rig));
-        Near(Wrap(FrameOf(At(rig, 1), "B").Angle() - aimed), 0, 1e-6,
-             "live rest at zero channels");
+        Near(Wrap(FrameOf(At(rig, 1), "B").Angle() - aimed), 0,
+             RigExecTestTol::Degrees(aimed), "live rest at zero channels");
         Parity(stage, "live rest zero", {1});
     }
     {
@@ -1078,15 +1080,15 @@ LiveRest()
         auto stage = Stage(Usda({a, turned}, control, aim));
         RigExecRigEvaluator rig(stage, kRig);
         CHECK(Compiles(rig));
-        Near(Wrap(FrameOf(At(rig, 1), "B").Angle() - (aimed + 10)), 0, 1e-6,
-             "live rest with avar");
+        Near(Wrap(FrameOf(At(rig, 1), "B").Angle() - (aimed + 10)), 0,
+             RigExecTestTol::Degrees(aimed + 10), "live rest with avar");
         // Above the skeleton the aim revises the solved frame instead.
         auto above = Stage(Usda({a, turned}, control + aim));
         RigExecRigEvaluator aboveRig(above, kRig);
         CHECK(Compiles(aboveRig));
         const Frame2 fb = FrameOf(At(aboveRig, 1), "B");
-        Near(fb.Angle(), std::atan2(1 - fb.y, 1 - fb.x) / kDeg, 1e-6,
-             "aim above, avar present");
+        Near(fb.Angle(), std::atan2(1 - fb.y, 1 - fb.x) / kDeg,
+             RigExecTestTol::Degrees(fb.Angle()), "aim above, avar present");
     }
     {
         // The step below reads B where the namespace composes it, A's
@@ -1106,7 +1108,8 @@ LiveRest()
              "live rest base x about parent");
         Near(fb.y, 0.5 * std::sin(40 * kDeg), RigExecTestTol::Solve,
              "live rest base y about parent");
-        Near(Wrap(fb.Angle() - (aimedTurned + 30)), 0, 1e-6, "live rest angle");
+        Near(Wrap(fb.Angle() - (aimedTurned + 30)), 0,
+             RigExecTestTol::Degrees(aimedTurned + 30), "live rest angle");
         Parity(stage, "live rest", {1},
                Bone("B").AppendProperty(TfToken("avars:rz")), 10);
     }
@@ -1261,8 +1264,8 @@ Refusals()
         const RigExecRigPose pose = At(rig, 1);
         // Aimed at (1, 1) from B's base.
         const Frame2 fb = FrameOf(pose, "B");
-        Near(fb.Angle(), std::atan2(1 - fb.y, 1 - fb.x) / kDeg, 1e-6,
-             "aim above the skeleton");
+        Near(fb.Angle(), std::atan2(1 - fb.y, 1 - fb.x) / kDeg,
+             RigExecTestTol::Degrees(fb.Angle()), "aim above the skeleton");
     }
     {
         // A rest tilted about X: replace A's authored rest:space.

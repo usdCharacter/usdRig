@@ -484,12 +484,13 @@ RigExecRefreshConstraintParameters(
         record.singleChain.stretch = stretch;
         if (record.singleChain.mode == RigExecSingleChainIkMode::RotatePlane) {
             GfVec3d pole(0, 1, 0);
+            double twistDegrees = 0.0;
             if (!read(SchemaAttrText::inputsPoleVector, GfVec3d(0, 1, 0),
                       &pole) ||
-                !read(SchemaAttrText::inputsTwistDegrees, 0.0,
-                      &record.singleChain.twistDegrees))
+                !read(SchemaAttrText::inputsTwistDegrees, 0.0, &twistDegrees))
                 return false;
             record.singleChain.pole = RigExecToRr(pole);
+            record.singleChain.twistDegrees = RigExecToReal(twistDegrees);
         }
         if (record.singleChain.mode == RigExecSingleChainIkMode::RotatePlane &&
             descriptor->poleModeObject && !descriptor->poleObjects.empty()) {

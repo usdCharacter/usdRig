@@ -490,9 +490,12 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                 readToken(prim, _tokens->rigExecSegmentScale, TfToken()) ==
                 SchemaValueText::toChild;
             fold(prim, _tokens->rigExecScaleCalibration);
+            double scaleCalibration = s.ikParams.limb.scaleCalibration;
             readFact(
                 solverPath.AppendProperty(_tokens->rigExecScaleCalibration),
-                UsdTimeCode::Default(), &s.ikParams.limb.scaleCalibration);
+                UsdTimeCode::Default(), &scaleCalibration);
+            s.ikParams.limb.scaleCalibration =
+                rigExec::RigExecToReal(scaleCalibration);
             s.ikParams.preferredBendRadians =
                 rigExec::RigExecToReal(s.bend.constant);
             s.ikParams.stretch = s.stretch.constant;
@@ -1237,8 +1240,10 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                   std::make_pair(_tokens->rigExecFrequency,
                                  &c.harmonicsSettings.frequency)}) {
                 fold(prim, name);
+                double stored = *value;
                 readFact(prim.GetPath().AppendProperty(name),
-                         UsdTimeCode::Default(), value);
+                         UsdTimeCode::Default(), &stored);
+                *value = rigExec::RigExecToReal(stored);
             }
             for (const auto &[name, value] :
                  {std::make_pair(_tokens->rigExecIgnoreFirstFrame,

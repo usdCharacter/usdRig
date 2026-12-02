@@ -9,6 +9,7 @@
 
 #include "rigExec/api/gpuDevice.h"
 #include "rigExecMath/matrixKernel.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 
@@ -39,7 +40,7 @@ inline constexpr rigExec::RigExecGpuAccess
 
 /// The transform's affine rows 0..3, columns 0..2, row-vector.
 struct MatrixDeformDeviceUniforms {
-    rigExec::RigExecReal affine[12];
+    double affine[12];
     float weight;
     uint32_t weighted;
 };
@@ -51,7 +52,7 @@ MatrixDeformDeviceUniformsOf(const rigExec::RrMat4r &transform, float weight,
     MatrixDeformDeviceUniforms u{};
     for (int r = 0; r < 4; ++r)
         for (int c = 0; c < 3; ++c)
-            u.affine[r * 3 + c] = transform[r][c];
+            u.affine[r * 3 + c] = static_cast<double>(transform[r][c]);
     u.weight = weight;
     u.weighted = weighted ? 1u : 0u;
     return u;
@@ -65,7 +66,9 @@ MatrixDeformDeviceHost(const rigExec::RigExecGpuHostInvocation &invocation)
     using rigExec::RrVec3r;
     MatrixDeformDeviceUniforms u;
     std::memcpy(&u, invocation.uniforms, sizeof u);
-    const rigExec::RigExecReal *a = u.affine;
+    rigExec::RigExecReal a[12];
+    for (int i = 0; i < 12; ++i)
+        a[i] = rigExec::RigExecToReal(u.affine[i]);
     const rigExec::RrMat4r transform(a[0], a[1], a[2], 0.0, a[3], a[4], a[5],
                                      0.0, a[6], a[7], a[8], 0.0, a[9], a[10],
                                      a[11], 1.0);

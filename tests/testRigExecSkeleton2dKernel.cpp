@@ -718,8 +718,8 @@ _FramesNear(const Rig &rig, const RigExecReal (*expected)[6], size_t count,
 /// formed as RigExecSolveSkeleton2d forms them.
 struct NoRetry {
     std::vector<RigExecBone2dFrame> pose, deform;
-    bool reached = true;   ///< every lock ended within the retry tolerance
-    RigExecReal worst = 0; ///< the largest lock residual after the descent
+    bool reached = true;      ///< every lock ended within the retry tolerance
+    RigExecScratch worst = 0; ///< the largest lock residual after the descent
 };
 
 void
@@ -733,29 +733,30 @@ _SolveLockWithoutRetry(const RigExecBone2dSetup *setup,
         return;
     }
     d::LockChain(setup, k, ws);
-    const RigExecReal goalX = ch.lockX, goalY = ch.lockY;
+    const RigExecScratch goalX = ch.lockX, goalY = ch.lockY;
     if (!ws.chain.empty()) {
         const size_t top = size_t(ws.chain.back());
-        RigExecReal reach = 0;
+        RigExecScratch reach = 0;
         {
-            RigExecReal fromX = ws.pose[top].originX,
-                        fromY = ws.pose[top].originY;
+            RigExecScratch fromX = ws.pose[top].originX,
+                           fromY = ws.pose[top].originY;
             for (size_t c = ws.chain.size(); c-- > 0;) {
                 const size_t next = c == 0 ? k : size_t(ws.chain[c - 1]);
-                const RigExecReal dx = ws.pose[next].originX - fromX;
-                const RigExecReal dy = ws.pose[next].originY - fromY;
+                const RigExecScratch dx = ws.pose[next].originX - fromX;
+                const RigExecScratch dy = ws.pose[next].originY - fromY;
                 reach += std::sqrt(dx * dx + dy * dy);
                 fromX = ws.pose[next].originX;
                 fromY = ws.pose[next].originY;
             }
         }
-        const RigExecReal gx = goalX - ws.pose[top].originX;
-        const RigExecReal gy = goalY - ws.pose[top].originY;
-        const RigExecReal distance = std::sqrt(gx * gx + gy * gy);
-        const RigExecReal maxStretch =
-            std::max(RigExecReal(1.0), setup[k].maxStretch);
+        const RigExecScratch gx = goalX - ws.pose[top].originX;
+        const RigExecScratch gy = goalY - ws.pose[top].originY;
+        const RigExecScratch distance = std::sqrt(gx * gx + gy * gy);
+        const RigExecScratch maxStretch =
+            std::max(RigExecScratch(1.0), RigExecScratch(setup[k].maxStretch));
         if (reach > 0 && distance > reach && maxStretch > 1.0) {
-            const RigExecReal factor = std::min(maxStretch, distance / reach);
+            const RigExecScratch factor =
+                std::min(maxStretch, distance / reach);
             for (const int32_t j : ws.chain) {
                 ws.scale[size_t(j)] *= factor;
             }
@@ -765,14 +766,14 @@ _SolveLockWithoutRetry(const RigExecBone2dSetup *setup,
             d::RecomposeBelow(setup, channels, count, top, ws);
         }
         d::LockDescent(setup, channels, k, goalX, goalY, ws);
-        const RigExecReal tol = kRigExecSkeleton2dLockReachTolerance *
-                                std::max(RigExecReal(1.0), reach);
-        const RigExecReal r = d::LockResidual(ws, k, goalX, goalY);
+        const RigExecScratch tol = kRigExecSkeleton2dLockReachTolerance *
+                                   std::max(RigExecScratch(1.0), reach);
+        const RigExecScratch r = d::LockResidual(ws, k, goalX, goalY);
         out->reached = out->reached && !(r > tol);
         out->worst = std::max(out->worst, r);
         d::RecomposeBelow(setup, channels, count, top, ws);
     }
-    const RigExecReal delta =
+    const RigExecScratch delta =
         d::Wrap180(ch.lockAngle - d::WorldAngle(ws.pose[k]));
     d::Turn(setup, channels, count, k, delta, ws);
 }
@@ -798,18 +799,18 @@ _SolveWithoutRetry(const Rig &rig)
     out.deform.resize(count);
     for (size_t i = 0; i < count; ++i) {
         const RigExecBone2dSetup &b = rig.setup[i];
-        const RigExecBone2dFrame &p = ws.pose[i];
-        out.pose[i] = p;
-        const RigExecReal along = ws.scale[i];
-        const RigExecReal across =
+        const auto &p = ws.pose[i];
+        out.pose[i] = RigExecBone2dFrameAs<RigExecReal>(p);
+        const RigExecScratch along = ws.scale[i];
+        const RigExecScratch across =
             RigExecBone2dCrossScale(b.scaling, along, b.squashFactor);
         RigExecBone2dFrame &f = out.deform[i];
-        f.originX = p.originX;
-        f.originY = p.originY;
-        f.xAxisX = p.xAxisX * along;
-        f.xAxisY = p.xAxisY * along;
-        f.yAxisX = p.yAxisX * across;
-        f.yAxisY = p.yAxisY * across;
+        f.originX = static_cast<RigExecReal>(p.originX);
+        f.originY = static_cast<RigExecReal>(p.originY);
+        f.xAxisX = static_cast<RigExecReal>(p.xAxisX * along);
+        f.xAxisY = static_cast<RigExecReal>(p.xAxisY * along);
+        f.yAxisX = static_cast<RigExecReal>(p.yAxisX * across);
+        f.yAxisY = static_cast<RigExecReal>(p.yAxisY * across);
     }
     return out;
 }
@@ -871,7 +872,7 @@ TestLockLimitedRestPerturbation()
                 _LockAndMoveHip(&k, c.tx, c.ty);
                 CHECK_NEAR(_LockResidual(k.rig, k.f), 0, RigExecTestTol::Solve);
                 const RigExecReal knee = k.rig.ws.localAngle[k.s];
-                CHECK_NEAR(knee, c.kneeRz, 1e-6);
+                CHECK_NEAR(knee, c.kneeRz, RigExecTestTol::Degrees(c.kneeRz));
                 CHECK(knee >= -140 && knee <= 10);
                 CHECK_NEAR(k.rig.WorldAngle(k.f), k.rig.channels[k.f].lockAngle,
                            RigExecTestTol::Solve);
@@ -907,7 +908,8 @@ TestLockClosedFormBothSides()
         LegRig k = _MakeLeg(c.sign, true, c.lo, c.hi);
         _LockAndMoveHip(&k, c.tx, c.ty);
         CHECK_NEAR(_LockResidual(k.rig, k.f), 0, RigExecTestTol::Solve);
-        CHECK_NEAR(k.rig.ws.localAngle[k.s], c.kneeRz, 1e-6);
+        CHECK_NEAR(k.rig.ws.localAngle[k.s], c.kneeRz,
+                   RigExecTestTol::Degrees(c.kneeRz));
         CHECK(k.rig.ws.localAngle[k.s] >= c.lo &&
               k.rig.ws.localAngle[k.s] <= c.hi);
     }
@@ -1338,7 +1340,7 @@ TestIkTargetAimAndNone()
     extra.targetCandidateCount = 1;
     rig.channels[bone].targetIndex = 0;
     CHECK(rig.SolveEx(&extra));
-    CHECK_NEAR(rig.WorldAngle(bone), 45, 1e-6);
+    CHECK_NEAR(rig.WorldAngle(bone), 45, RigExecTestTol::Degrees(45));
     CHECK_NEAR(rig.pose[bone].originX, 0, RigExecTestTol::Reconstruct);
     CHECK_NEAR(rig.pose[bone].originY, 0, RigExecTestTol::Reconstruct);
     // No target: plain FK.

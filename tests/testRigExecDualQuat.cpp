@@ -89,14 +89,18 @@ static void
 TestRowVectorConvention()
 {
     const GfMatrix4d m = Rigid(GfVec3d(0, 0, 1), 90.0, GfVec3d(0));
-    CHECK(Near(Apply(m, GfVec3d(1, 0, 0)), GfVec3d(0, 1, 0)));
+    CHECK(Near(Apply(m, GfVec3d(1, 0, 0)), GfVec3d(0, 1, 0),
+               RigExecTestTol::DoubleReconstruct));
     const GfQuatd q = m.ExtractRotationQuat();
-    CHECK(Near(q.Transform(GfVec3d(1, 0, 0)), GfVec3d(0, 1, 0)));
+    CHECK(Near(q.Transform(GfVec3d(1, 0, 0)), GfVec3d(0, 1, 0),
+               RigExecTestTol::DoubleReconstruct));
 
     // And the translation lives in row 3 and is applied after rotation.
     const GfMatrix4d mt = Rigid(GfVec3d(0, 0, 1), 90.0, GfVec3d(5, 6, 7));
-    CHECK(Near(Apply(mt, GfVec3d(1, 0, 0)), GfVec3d(5, 7, 7)));
-    CHECK(Near(mt.ExtractTranslation(), GfVec3d(5, 6, 7)));
+    CHECK(Near(Apply(mt, GfVec3d(1, 0, 0)), GfVec3d(5, 7, 7),
+               RigExecTestTol::DoubleReconstruct));
+    CHECK(Near(mt.ExtractTranslation(), GfVec3d(5, 6, 7),
+               RigExecTestTol::DoubleReconstruct));
 
     // The dual quaternion reproduces the same mapping directly.
     const RigExecDualQuat dq = RigExecDualQuatFromMatrix(mt);
@@ -253,7 +257,7 @@ TestLengthPreservationVersusLinearBlend()
     const double linearLength = linear.GetLength();
     // |p| cos(75 deg) = 0.2588...: the point has collapsed toward the axis.
     CHECK(Near(linearLength, std::cos(75.0 * kPi / 180.0),
-               RigExecTestTol::Reconstruct));
+               RigExecTestTol::DoubleReconstruct));
     CHECK(linearLength < 0.3);
 
     // DQS: rigid, so |p'| == |p| == 1 exactly (to rounding).
@@ -955,7 +959,7 @@ TestScaledWithLargeRelativeRotation()
     CHECK(Near(linear,
                GfVec3d(1.0 + 0.5 * std::cos(150.0 * kPi / 180.0),
                        0.5 * std::sin(150.0 * kPi / 180.0), 0.0),
-               RigExecTestTol::RoundTrip));
+               RigExecTestTol::DoubleRoundTrip));
     CHECK(linear.GetLength() < 0.7);
     CHECK(std::abs(out.GetLength() - 1.5) < std::abs(linear.GetLength() - 1.5));
 

@@ -59,7 +59,8 @@ RrVec3r RigExecRbfSlerpEuler(const RrVec3r &first, const RrVec3r &second,
                              RigExecReal amount);
 
 bool RigExecRbfInvert(const std::vector<std::vector<RigExecReal>> &matrix,
-                      std::vector<std::vector<RigExecReal>> *inverse);
+                      std::vector<std::vector<RigExecReal>> *inverse,
+                      RigExecScratch diagonalNudge = 0.0);
 
 struct RigExecRbfSolverDesc {
     std::vector<RrVec3r> poses;
