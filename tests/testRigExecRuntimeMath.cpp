@@ -877,8 +877,9 @@ _TestPartialTransformShortestArc()
                     rigExec::RigExecToGf(rigExec::RigExecPartialTransform(
                         rigExec::RrMat4r(runtimeTransform),
                         rigExec::RigExecToReal(weight)));
-                const auto runtime =
-                    rigExec::RrPartialTransform(runtimeTransform, weight);
+                const rigExec::RrMat4d runtime(rigExec::RrPartialTransform(
+                    rigExec::RrMat4r(runtimeTransform),
+                    rigExec::RigExecToReal(weight)));
                 CHECK(_SameMat4d(native, runtime));
                 GfMatrix4d expected(1);
                 expected.SetRotate(GfRotation(axis, angle * weight));
@@ -914,7 +915,7 @@ _TestAffine34()
         m[2][3] = 0.0;
         m[3][3] = 1.0;
         CHECK(RrIsAffine(m));
-        const RrAffine34r a = RrAffine34FromMat4(m);
+        const RrAffine34T<double> a = RrAffine34FromMat4<double>(m);
         const RrMat4d back = RrMat4FromAffine34(a);
         bool same = true;
         for (int r = 0; r < 4; ++r) {
@@ -923,7 +924,7 @@ _TestAffine34()
             }
         }
         CHECK(same);
-        CHECK(RrAffine34FromMat4(back) == a);
+        CHECK(RrAffine34FromMat4<double>(back) == a);
 
         RrAffine34T<float> f;
         for (int r = 0; r < 4; ++r) {
