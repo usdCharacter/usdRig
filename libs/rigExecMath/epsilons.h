@@ -59,8 +59,8 @@ inline constexpr RigExecReal kRigExecRayTriangleDeterminant =
     RigExecEpsilon<RigExecReal>(1e-16, 1e-9f);
 inline constexpr RigExecScratch kRigExecStretchSolveDeterminant =
     RigExecScratch(1e-18);
-inline constexpr RigExecReal kRigExecIkFkJacobianDeterminant =
-    RigExecEpsilon<RigExecReal>(1e-14, 1e-8f);
+inline constexpr RigExecScratch kRigExecIkFkJacobianDeterminant =
+    RigExecScratch(1e-14);
 inline constexpr RigExecReal kRigExecSingularValueRatio =
     RigExecEpsilon<RigExecReal>(1e-14, 1e-6f);
 inline constexpr double kRigExecMatrixFactorEpsilon = 1e-10;
@@ -102,8 +102,8 @@ inline constexpr RigExecReal kRigExecSwitchValueTolerance =
 
 inline constexpr RigExecReal kRigExecOrthogonalizeConvergence =
     RigExecEpsilon<RigExecReal>(1e-12, 1e-6f);
-inline constexpr RigExecReal kRigExecIkFkMatchConvergence =
-    RigExecEpsilon<RigExecReal>(1e-12, 1e-6f);
+inline constexpr RigExecScratch kRigExecIkFkMatchConvergence =
+    RigExecScratch(1e-12);
 inline constexpr RigExecReal kRigExecSpaceMatchSettled =
     RigExecEpsilon<RigExecReal>(1e-9, 1e-6f);
 inline constexpr RigExecScratch kRigExecJacobiOffDiagonal =
