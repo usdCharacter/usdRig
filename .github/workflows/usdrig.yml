@@ -75,6 +75,22 @@ jobs:
           python3 tools/check_pxr_libraries.py --self-test
           python3 tools/check_pxr_libraries.py
 
+  agent-rules:
+    name: agent rules and generated docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout usdRig
+        uses: actions/checkout@v4
+
+      - name: Scan USD-free includes, scope names and tracked artifacts
+        run: |
+          python3 tools/check_agent_rules.py --self-test
+          python3 tools/check_agent_rules.py
+
+      - name: Generated node pages match their sources
+        run: python3 -W ignore docs/build_pages.py --check
+
   # --------------------------------------------------------------------------
   # Offline audit of the checkout's legal layer: the manifest must partition
   # the tracked tree exactly once, every legal text it names must exist and be
