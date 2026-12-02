@@ -26,7 +26,7 @@ bump here, and update the pinned sidecars.
 |---|---|---|---|
 | `.rigexec` format (writer) | **75** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | every bake stamps it |
 | `.rigexec` format (reader) | **75** | `RigExecFormatVersion` in `libs/rigExecBinary/format.h` | `libs/rigExecBinary/format.cpp` refuses every other version at open and asks for a rebake; `tests/testRigExecFormat.cpp` and `tests/testRigExecRuntimeLoader.cpp` pin it |
-| Op registry ABI | **15** | `kRigExecRegistryAbiVersion` in `libs/rigExec/api/registry.h` | `cmake/rigExecOpPlugin.cmake` reads it into the `abiVersion` of the plugin's `RigExecOpLibrary` metadata; discovery (`libs/rigExecScene/opPlugins.cpp`) refuses a plugin or library entry built with another |
+| Op registry ABI | **16** | `kRigExecRegistryAbiVersion` in `libs/rigExec/api/registry.h` | `cmake/rigExecOpPlugin.cmake` reads it into the `abiVersion` of the plugin's `RigExecOpLibrary` metadata; discovery (`libs/rigExecScene/opPlugins.cpp`) refuses a plugin or library entry built with another |
 | Op binder ABI | **2** | `kRigExecExternalOpBinderAbiVersion` in `libs/rigExecScene/externalOps.h` | discovery refuses a binder table built with another |
 
 Reader rules: a reader opens only the version its writer writes. A file of any
