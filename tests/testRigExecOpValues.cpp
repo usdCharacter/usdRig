@@ -312,7 +312,7 @@ TestProviderFloatScalar()
             B.providerValues.Publish(2, 1.5f);
         else
             B.providerValues.Publish(2, 1.5);
-        rigExecStd::RigExecArray<double> scalars;
+        rigExecStd::RigExecArray<RigExecReal> scalars;
         std::string error;
         CHECK(RigExecBakedLookUpSpace(B, lookup, type, &scalars, &error));
         CHECK(scalars.Size() == 1 && scalars[0] == 1.5);
