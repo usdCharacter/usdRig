@@ -1696,11 +1696,11 @@ TestSmallValuePublication()
     CheckSmallValue(
         D::SpaceValue, 1, B,
         [&](int k) {
-            RigExecPointFrame frame;
-            frame.points[3][0] = kSmallDoubles[k];
-            space.value.emplace<RigExecPointFrame>(frame);
+            RrPointFrame frame;
+            frame.points[3][0] = RigExecReal(kSmallDoubles[k]);
+            space.value.emplace<RrPointFrame>(frame);
         },
-        [&] { std::get<RigExecPointFrame>(space.value).flags ^= 0x10u; },
+        [&] { std::get<RrPointFrame>(space.value).flags ^= 0x10u; },
         "SpaceValue frame");
     {
         // An empty value keys its flags and index alone.

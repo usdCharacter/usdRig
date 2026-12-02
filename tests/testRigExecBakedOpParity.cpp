@@ -374,23 +374,21 @@ ProbeSolve(const B &b)
             // rests composed this run.
             B::Solver composed = s;
             for (size_t k = 0; k < s.controls.size(); ++k)
-                composed.controlRests[k] =
-                    RigExecToGf(b.restPts[size_t(s.controls[k])]);
+                composed.controlRests[k] = b.restPts[size_t(s.controls[k])];
             if (s.start >= 0)
-                composed.startRest = RigExecToGf(b.restPts[size_t(s.start)]);
+                composed.startRest = b.restPts[size_t(s.start)];
             composed.hasStart = s.start >= 0;
             for (size_t k = 0; k < s.restRefs.size(); ++k) {
                 const int element = s.restRefs[k].second;
                 if (s.type == SchemaTypeName::RigExecTwoBoneIk &&
                     element >= 0 && element < 3)
-                    composed.ikRests[size_t(element)] = RigExecToGf(
+                    composed.ikRests[size_t(element)] =
                         k < s.restIsLive.size() && s.restIsLive[k]
                             ? b.fin[s.restReads[k]].points
-                            : b.restPts[size_t(s.restRefs[k].first)]);
+                            : b.restPts[size_t(s.restRefs[k].first)];
             }
             if (s.spaceSlot >= 0)
-                composed.spaceRest =
-                    RigExecToGf(b.restPts[size_t(s.spaceSlot)]);
+                composed.spaceRest = b.restPts[size_t(s.spaceSlot)];
             if (s.type == SchemaTypeName::RigExecSplineIk) {
                 std::vector<RigExecPointFrame> restJoints(s.splineCount);
                 for (size_t k = 0; k < s.restRefs.size(); ++k) {
@@ -403,8 +401,8 @@ ProbeSolve(const B &b)
                         RigExecToGf(live ? b.fin[s.restReads[k]]
                                          : b.restFrames[size_t(slot)]);
                     composed.splineJointRests[size_t(element)] =
-                        RigExecToGf(live ? b.fin[s.restReads[k]].points
-                                         : b.restPts[size_t(slot)]);
+                        live ? b.fin[s.restReads[k]].points
+                             : b.restPts[size_t(slot)];
                 }
                 const auto restFrame = [&](int slot) {
                     return slot >= 0 ? RigExecToGf(b.restFrames[size_t(slot)])
@@ -420,16 +418,15 @@ ProbeSolve(const B &b)
                     s.splineRestMode);
             }
             if (s.type == SchemaTypeName::RigExecTwistDistribution) {
-                composed.twistStartRest =
-                    RigExecToGf(b.restPts[size_t(s.root)]);
-                composed.twistEndRest = RigExecToGf(b.restPts[size_t(s.end)]);
+                composed.twistStartRest = b.restPts[size_t(s.root)];
+                composed.twistEndRest = b.restPts[size_t(s.end)];
             }
             for (size_t k = 0; k < s.restRefs.size() && k < s.jointRests.size();
                  ++k)
                 composed.jointRests[k] =
-                    RigExecToGf(k < s.restIsLive.size() && s.restIsLive[k]
-                                    ? b.fin[s.restReads[k]].points
-                                    : b.restPts[size_t(s.restRefs[k].first)]);
+                    k < s.restIsLive.size() && s.restIsLive[k]
+                        ? b.fin[s.restReads[k]].points
+                        : b.restPts[size_t(s.restRefs[k].first)];
             RigExecSolverWorkspace workspace;
             RigExecPointFrameArray blends[2];
             ran = RigExecReferenceSolve(composed,
@@ -554,22 +551,28 @@ template <class V>
 rigExecRig::PointFrame
 ToOp(const RigExecPointFrameT<V> &f)
 {
+    RrPointFrame real;
+    if constexpr (std::is_same_v<V, GfVec3d>) {
+        real = RigExecToRr(f);
+    } else {
+        for (size_t i = 0; i < 4; ++i)
+            real.points[i] = rigExecStd::Vec3r(f.points[i][0], f.points[i][1],
+                                               f.points[i][2]);
+        real.flags = f.flags;
+    }
     rigExecRig::PointFrame out;
-    for (size_t i = 0; i < 4; ++i)
-        out.points[i] =
-            rigExecStd::Vec3r(f.points[i][0], f.points[i][1], f.points[i][2]);
-    out.flags = f.flags;
+    out.points = real.points;
+    out.flags = real.flags;
     return out;
 }
 
 RigExecPointFrame
 FromOp(const rigExecRig::PointFrame &f)
 {
-    RigExecPointFrame out;
-    for (size_t i = 0; i < 4; ++i)
-        out.points[i] = GfVec3d(f.points[i][0], f.points[i][1], f.points[i][2]);
-    out.flags = f.flags;
-    return out;
+    RrPointFrame real;
+    real.points = f.points;
+    real.flags = f.flags;
+    return RigExecToGf(real);
 }
 
 using OpFrames = rigExecStd::RigExecArray<rigExecRig::PointFrame>;
@@ -1741,10 +1744,9 @@ ProbeProviderRefresh(const B &b, const RigExecBakedStep &step)
 {
     using namespace rigExecOps;
     const auto &refresh = b.providerRefreshes[size_t(step.object)];
-    const auto *raw =
-        b.providerValues.Read<RigExecPointFrame>(refresh.baseValue);
+    const auto *raw = b.providerValues.Read<RrPointFrame>(refresh.baseValue);
     const auto *current =
-        b.providerValues.Read<RigExecPointFrame>(refresh.currentValue);
+        b.providerValues.Read<RrPointFrame>(refresh.currentValue);
     if (!raw || !current) {
         Unprobed("Spaces", "ProviderRefresh",
                  "the re-evaluated base or current frame is missing");
@@ -1948,7 +1950,7 @@ ProbeProviderArithmetic(const B &b, const RigExecProviderOp &op,
             }
             break;
         case C::Frame:
-            if (const auto *f = values.Read<RigExecPointFrame>(id)) {
+            if (const auto *f = values.Read<RrPointFrame>(id)) {
                 slot = int32_t(frames.size());
                 frames.push_back(OpFrame(*f));
             }
@@ -2017,7 +2019,7 @@ ProbeProviderArithmetic(const B &b, const RigExecProviderOp &op,
     if (const auto *m = values.Read<GfMatrix4d>(op.output)) {
         PutBits(&baked, *m);
         PutBits(&out, SpaceOut<rigExecStd::Mat4r>(node, 0));
-    } else if (const auto *f = values.Read<RigExecPointFrame>(op.output)) {
+    } else if (const auto *f = values.Read<RrPointFrame>(op.output)) {
         PutBits(&baked, OpFrame(*f));
         PutBits(&out, SpaceOut<rigExecRig::PointFrame>(node, 1));
     }
@@ -2129,7 +2131,7 @@ ProbeAffineFrame(const B &b, const RigExecProviderOp &op,
             }
             break;
         case C::Frame:
-            if (const auto *f = values.Read<RigExecPointFrame>(id)) {
+            if (const auto *f = values.Read<RrPointFrame>(id)) {
                 slot = int32_t(frames.size());
                 frames.push_back(OpFrame(*f));
             }

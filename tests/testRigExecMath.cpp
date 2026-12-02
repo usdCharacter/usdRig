@@ -78,7 +78,8 @@ RigExecReconstructFrame(const std::array<GfVec3d, 4> &restPoints,
                         const RigExecFrameReconstructionArgs &args)
 {
     return RigExecToGf(rigExec::RigExecReconstructFrame(
-        RigExecToRr(restPoints), RigExecToRr(posePoints), args));
+        RigExecLandmarksToRr(restPoints), RigExecLandmarksToRr(posePoints),
+        args));
 }
 
 static bool
@@ -87,8 +88,8 @@ RigExecPointsToParams(const std::array<GfVec3d, 4> &restPoints,
                       RigExecAxis reflectionAxis,
                       RigExecTransformParams *params)
 {
-    return rigExec::RigExecPointsToParams(RigExecToRr(restPoints),
-                                          RigExecToRr(posePoints),
+    return rigExec::RigExecPointsToParams(RigExecLandmarksToRr(restPoints),
+                                          RigExecLandmarksToRr(posePoints),
                                           reflectionAxis, params);
 }
 
@@ -1208,40 +1209,44 @@ TestConstraintEnvelopeExactEndpoints()
 {
     // Zero is a dormant common envelope, including signed-zero payloads and
     // malformed operation-specific inputs that must not be inspected.
-    RigExecPointFrame preceding = ConstraintFrame();
-    preceding.points[0][1] = -0.0;
-    preceding.points[2][2] = -0.0;
+    RrPointFrame preceding = RigExecToRr(ConstraintFrame());
+    preceding.points[0][1] = -RigExecReal(0.0);
+    preceding.points[2][2] = -RigExecReal(0.0);
     preceding.flags |= RigExecPointFrameAffine;
-    RigExecConstraintSource malformed;
-    malformed.normalizedWeight = std::numeric_limits<double>::quiet_NaN();
+    RrConstraintSource malformed;
+    malformed.normalizedWeight = std::numeric_limits<RigExecReal>::quiet_NaN();
+    const auto same = [](const RrPointFrame &a, const RrPointFrame &b) {
+        return a.flags == b.flags &&
+               std::memcmp(a.points.data(), b.points.data(),
+                           sizeof(a.points)) == 0;
+    };
+    const RrVec3r nanTarget(std::numeric_limits<RigExecReal>::quiet_NaN(), 0,
+                            0);
 
-    RigExecPositionConstraintParams position;
-    position.weight = -1.0;
-    CHECK(SameFrameBits(
-        RigExecApplyPositionConstraint(preceding, {malformed}, position),
-        preceding));
-    RigExecRotationConstraintParams rotation;
-    rotation.weight = 0.0;
-    CHECK(SameFrameBits(
-        RigExecApplyRotationConstraint(preceding, {malformed}, rotation),
-        preceding));
-    RigExecScaleConstraintParams scale;
-    scale.weight = 0.0;
-    CHECK(SameFrameBits(
-        RigExecApplyScaleConstraint(preceding, {malformed}, scale), preceding));
-    RigExecParentConstraintParams parent;
-    parent.weight = 0.0;
-    CHECK(SameFrameBits(
-        RigExecApplyParentConstraint(preceding, {malformed}, parent),
-        preceding));
-    RigExecAimConstraintParams aim;
-    aim.weight = 0.0;
-    CHECK(SameFrameBits(
-        RigExecApplyAimConstraint(preceding, GfVec3d(std::nan(""), 0, 0), aim),
-        preceding));
-    CHECK(SameFrameBits(RigExecApplyAimConstraint(
-                            preceding, GfVec3d(std::nan(""), 0, 0), 0.0, 1),
-                        preceding));
+    RrPositionConstraintParams rrPosition;
+    rrPosition.weight = -1.0;
+    CHECK(
+        same(RigExecApplyPositionConstraint(preceding, {malformed}, rrPosition),
+             preceding));
+    RrRotationConstraintParams rrRotation;
+    rrRotation.weight = 0.0;
+    CHECK(
+        same(RigExecApplyRotationConstraint(preceding, {malformed}, rrRotation),
+             preceding));
+    RrScaleConstraintParams rrScale;
+    rrScale.weight = 0.0;
+    CHECK(same(RigExecApplyScaleConstraint(preceding, {malformed}, rrScale),
+               preceding));
+    RrParentConstraintParams rrParent;
+    rrParent.weight = 0.0;
+    CHECK(same(RigExecApplyParentConstraint(preceding, {malformed}, rrParent),
+               preceding));
+    RrAimConstraintParams rrAim;
+    rrAim.weight = 0.0;
+    CHECK(same(RigExecApplyAimConstraint(preceding, nanTarget, rrAim),
+               preceding));
+    CHECK(same(RigExecApplyAimConstraint(preceding, nanTarget, 0.0, 1),
+               preceding));
 
     // These exactly representable inputs make a + 1*(b-a) round away from b.
     // Full-strength Position and Parent must select b itself.
@@ -1251,12 +1256,12 @@ TestConstraintEnvelopeExactEndpoints()
         ConstraintFrame(GfVec3d(inputTranslation, 0, 0));
     RigExecConstraintSource translatedSource;
     translatedSource.frame = ConstraintFrame(GfVec3d(targetTranslation, 0, 0));
-    position = RigExecPositionConstraintParams{};
+    RigExecPositionConstraintParams position;
     const RigExecPointFrame positioned = RigExecApplyPositionConstraint(
         translatedInput, {translatedSource}, position);
     CHECK(SameBits(positioned.Origin()[0], targetTranslation));
 
-    parent = RigExecParentConstraintParams{};
+    RigExecParentConstraintParams parent;
     const RigExecPointFrame parented = RigExecApplyParentConstraint(
         translatedInput, {translatedSource}, parent);
     CHECK(SameBits(parented.Origin()[0], targetTranslation));
@@ -1269,7 +1274,7 @@ TestConstraintEnvelopeExactEndpoints()
     RigExecConstraintSource scaledSource;
     scaledSource.frame =
         ConstraintFrame(GfVec3d(0), GfVec3d(0), GfVec3d(targetScale, 4, 5));
-    scale = RigExecScaleConstraintParams{};
+    RigExecScaleConstraintParams scale;
     const RigExecPointFrame scaled =
         RigExecApplyScaleConstraint(scaledInput, {scaledSource}, scale);
     CHECK(SameBits(scaled.X()[0], targetScale));
@@ -1285,7 +1290,7 @@ TestConstraintEnvelopeExactEndpoints()
     // constrained X axis therefore carries the source candidate's exact bits.
     RigExecConstraintSource rotationSource;
     rotationSource.frame = ConstraintFrame(GfVec3d(0), GfVec3d(0, 0, -170));
-    rotation = RigExecRotationConstraintParams{};
+    RigExecRotationConstraintParams rotation;
     const RigExecPointFrame fromOppositeBranch = RigExecApplyRotationConstraint(
         ConstraintFrame(GfVec3d(0), GfVec3d(0, 0, 170)), {rotationSource},
         rotation);
@@ -1299,7 +1304,7 @@ TestConstraintEnvelopeExactEndpoints()
     // cross the same Euler branch, so this pins Aim's endpoint as well.
     const RigExecPointFrame aimInput =
         ConstraintFrame(GfVec3d(0), GfVec3d(0, 0, 170));
-    aim = RigExecAimConstraintParams{};
+    RigExecAimConstraintParams aim;
     aim.preserveInputUp = false;
     aim.rotationOffsetDegrees = GfVec3d(0, 0, -340);
     const RigExecPointFrame aimOffset = RigExecApplyAimConstraint(

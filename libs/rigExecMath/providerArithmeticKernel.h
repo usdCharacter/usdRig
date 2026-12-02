@@ -49,7 +49,8 @@ RigExecProviderFrameFromMatrix(const typename Math::Matrix &matrix)
                                        V(0, 0, 1)};
     typename Math::Frame frame;
     for (size_t i = 0; i < 4; ++i) {
-        frame.points[i] = matrix.TransformAffine(identity[i]);
+        frame.points[i] = i == 0 ? matrix.TransformAffine(identity[i])
+                                 : matrix.TransformDir(identity[i]);
         for (int a = 0; a < 3; ++a)
             if (!std::isfinite(frame.points[i][a])) {
                 frame.flags = 2u;

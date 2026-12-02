@@ -75,6 +75,12 @@ RestAt(const GfVec3d &origin, double degrees = 0.0)
     return Frame(origin, GfVec3d(0.2, 0.3, 1.0), degrees).points;
 }
 
+RigExecSolverRest
+Axes(const Rest &landmarks)
+{
+    return RigExecLandmarksToRr(landmarks);
+}
+
 bool
 Bits(const void *a, const void *b, size_t n)
 {
@@ -195,10 +201,12 @@ FkRecord(bool start, bool parentRelative, bool scale, bool live)
     s.hasStart = start;
     s.parentRelative = parentRelative;
     s.scaleSegments = scale;
-    s.startRest = RestAt(GfVec3d(-1, 0, 0), 10);
+    s.startRest = Axes(RestAt(GfVec3d(-1, 0, 0), 10));
     for (int k = 0; k < 4; ++k) {
-        s.controlRests.push_back(RestAt(GfVec3d(2.0 * k, 0.1 * k, 0), 5.0 * k));
-        s.jointRests.push_back(RestAt(GfVec3d(2.0 * k, 0.3, -0.2), -7.0 * k));
+        s.controlRests.push_back(
+            Axes(RestAt(GfVec3d(2.0 * k, 0.1 * k, 0), 5.0 * k)));
+        s.jointRests.push_back(
+            Axes(RestAt(GfVec3d(2.0 * k, 0.3, -0.2), -7.0 * k)));
         s.restIsLive.push_back(live && k % 2 == 0);
     }
     return s;
@@ -267,8 +275,9 @@ IkRecord(bool softDistance, bool scale)
 {
     RigExecSolverRecord s;
     s.kind = RigExecSolverKind::TwoBoneIk;
-    s.ikRests = {RestAt(GfVec3d(0, 0, 0), 3), RestAt(GfVec3d(3, 0.2, 0), 8),
-                 RestAt(GfVec3d(6, 0, 0.1), -4)};
+    s.ikRests = {Axes(RestAt(GfVec3d(0, 0, 0), 3)),
+                 Axes(RestAt(GfVec3d(3, 0.2, 0), 8)),
+                 Axes(RestAt(GfVec3d(6, 0, 0.1), -4))};
     s.ikParams.softDistancePolicy = softDistance;
     s.ikParams.scaleSegments = scale;
     s.ikParams.limb.scaleCalibration = softDistance ? 0.05 : 0.0;
@@ -295,7 +304,7 @@ IkInputs(const GfVec3d &goal, bool space)
     in.limbTwist = 12.0f;
     in.ikSpace.SetScale(GfVec3d(1.2, 1.2, 1.2));
     in.hasSpace = space;
-    in.spaceRest = RestAt(GfVec3d(0), 0);
+    in.spaceRest = Axes(RestAt(GfVec3d(0), 0));
     in.space = Frame(GfVec3d(0.5, -0.25, 0), GfVec3d(0, 1, 0), 15.0);
     return in;
 }
@@ -344,7 +353,8 @@ TestBlendFrames()
             s.scaleMode = mode;
             s.frameCount = 3;
             for (int k = 0; k < 3; ++k) {
-                s.jointRests.push_back(RestAt(GfVec3d(2.0 * k, 0.4, 0), 11));
+                s.jointRests.push_back(
+                    Axes(RestAt(GfVec3d(2.0 * k, 0.4, 0), 11)));
                 s.restIsLive.push_back(live && k != 1);
             }
             RigExecPoseOpRunner runner;
@@ -392,11 +402,12 @@ TestTwist()
     for (const bool live : {false, true}) {
         RigExecSolverRecord s;
         s.kind = RigExecSolverKind::TwistDistribution;
-        s.twistStartRest = RestAt(GfVec3d(0), 0);
-        s.twistEndRest = RestAt(GfVec3d(4, 0, 0), 0);
+        s.twistStartRest = Axes(RestAt(GfVec3d(0), 0));
+        s.twistEndRest = Axes(RestAt(GfVec3d(4, 0, 0), 0));
         s.twistWeights = {0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0};
         for (int k = 0; k < 4; ++k) {
-            s.jointRests.push_back(RestAt(GfVec3d(1.3 * k, 0.1, 0), 3.0 * k));
+            s.jointRests.push_back(
+                Axes(RestAt(GfVec3d(1.3 * k, 0.1, 0), 3.0 * k)));
             s.restIsLive.push_back(live && k % 2 == 1);
         }
         RigExecPoseOpRunner runner;
@@ -428,7 +439,8 @@ TestRibbon()
         s.kind = RigExecSolverKind::Ribbon;
         s.ribbonRestPoints = rest;
         for (int k = 0; k < 5; ++k) {
-            s.jointRests.push_back(RestAt(GfVec3d(1.5 * k, 0.2, 0), 6.0 * k));
+            s.jointRests.push_back(
+                Axes(RestAt(GfVec3d(1.5 * k, 0.2, 0), 6.0 * k)));
             s.restIsLive.push_back(live && k != 2);
         }
         RigExecPoseOpRunner runner;
@@ -457,7 +469,7 @@ SplineRecord(bool chain, bool aim, bool weighted)
         RigExecPointFrame f = Frame(GfVec3d(0, 1.0 * k, 0.05 * k * k),
                                     GfVec3d(0, 0, 1), 90.0 + 2.0 * k);
         s.splineRestFrames.push_back(f);
-        s.splineJointRests.push_back(f.points);
+        s.splineJointRests.push_back(Axes(f.points));
         if (weighted)
             s.splineRestWeights.push_back(0.25 * k);
     }
@@ -487,7 +499,7 @@ SplineInputs(double t, double minLength, bool space)
     in.twistDegrees = 25.0 * t;
     in.minLengthRatio = minLength;
     in.hasSpace = space;
-    in.spaceRest = RestAt(GfVec3d(0), 0);
+    in.spaceRest = Axes(RestAt(GfVec3d(0), 0));
     in.space = Frame(GfVec3d(0.3, 0.2, 0), GfVec3d(0, 0, 1), 20.0);
     return in;
 }
@@ -521,8 +533,8 @@ TestSkeleton2d()
     s.kind = RigExecSolverKind::Skeleton2d;
     s.bone2dSetup.resize(2);
     s.bone2dSetup[1].parent = 0;
-    s.jointRests = {Frame(GfVec3d(0, 0, 0), GfVec3d(0, 0, 1), 0).points,
-                    Frame(GfVec3d(2, 0, 0), GfVec3d(0, 0, 1), 30).points};
+    s.jointRests = {Axes(Frame(GfVec3d(0, 0, 0), GfVec3d(0, 0, 1), 0).points),
+                    Axes(Frame(GfVec3d(2, 0, 0), GfVec3d(0, 0, 1), 30).points)};
     s.bone2dOrder = {0, 1};
     RigExecSolverInputs in;
     in.bone2dChannels.resize(2);
@@ -533,7 +545,7 @@ TestSkeleton2d()
     RigExecPoseOpRunner runner;
     CompareSolver("skeleton2d", s, in, runner);
     s.hasStart = true;
-    s.startRest = RestAt(GfVec3d(0), 0);
+    s.startRest = Axes(RestAt(GfVec3d(0), 0));
     in.start = Frame(GfVec3d(1, 2, 0), GfVec3d(0, 0, 1), 15);
     CompareSolver("skeleton2d start", s, in, runner);
     RigExecSolverInputs nan = in;
@@ -542,7 +554,8 @@ TestSkeleton2d()
                   "Skeleton2d: 2D skeleton solve failed (a non-finite "
                   "channel)");
     RigExecSolverRecord tilted = s;
-    tilted.jointRests[1] = Frame(GfVec3d(2, 0, 0), GfVec3d(1, 0, 0), 30).points;
+    tilted.jointRests[1] =
+        Axes(Frame(GfVec3d(2, 0, 0), GfVec3d(1, 0, 0), 30).points);
     CompareSolver("skeleton2d tilted", tilted, in, runner);
     RigExecSolverRecord malformed = s;
     malformed.bone2dOrder = {0, 7};
@@ -956,9 +969,8 @@ NativeHarmonics(const RigExecHarmonicsOpConstants &constants,
     for (size_t a = 0; a < 3; ++a)
         offset[a] *= weight;
     RrPointFrame candidate = incoming;
-    for (RrVec3r &q : candidate.points)
-        for (size_t a = 0; a < 3; ++a)
-            q[a] += offset[a];
+    for (size_t a = 0; a < 3; ++a)
+        candidate.points[0][a] += offset[a];
     const RigExecPointFrame published = RigExecToGf(candidate);
     if (!RigExecConstraintFrameUsable(published))
         return fail("its result is not a usable frame");
@@ -1403,7 +1415,7 @@ TestSwitchMath()
             ++compared;
         }
         RrMat4r roundTrip(1.0);
-        RigExecPointsToMatrix(RigExecToRr(RigExecIdentityLandmarks()),
+        RigExecPointsToMatrix(RigExecLandmarksToRr(RigExecIdentityLandmarks()),
                               RigExecFrameFromMatrix(RigExecToRr(a)).points,
                               &roundTrip);
         CHECK(

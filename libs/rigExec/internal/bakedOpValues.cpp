@@ -1287,7 +1287,7 @@ RigExecBakedPublishSmallValue(const RigExecBakedProgramImpl &B,
         keyed = std::visit(
             [&](const auto &x) {
                 using T = std::decay_t<decltype(x)>;
-                if constexpr (std::is_same_v<T, RigExecPointFrame>) {
+                if constexpr (std::is_same_v<T, RrPointFrame>) {
                     PutSmall(&key, x);
                     return true;
                 } else if constexpr (std::is_same_v<T, double> ||
@@ -1809,8 +1809,7 @@ InputKey(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step,
                     for (size_t i = first; i < first + frames; ++i) {
                         state(input(i));
                         if (input(i) != RigExecNoProviderValue &&
-                            !B.providerValues.Read<RigExecPointFrame>(
-                                input(i))) {
+                            !B.providerValues.Read<RrPointFrame>(input(i))) {
                             unavailable = true;
                             break;
                         }

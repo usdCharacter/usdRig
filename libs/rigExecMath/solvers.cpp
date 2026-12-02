@@ -249,7 +249,7 @@ RigExecApplyAimConstraint(const RrPointFrame &input,
     const int sideIdx = (upIdx % 3) + 1;
 
     const RrVec3r origin = input.Origin();
-    const RrVec3r currentAim = input.points[aimIdx] - origin;
+    const RrVec3r currentAim = input.points[aimIdx];
     const RigExecReal aimLen = currentAim.GetLength();
     const RrVec3r toTarget = targetOrigin - origin;
     if (aimLen < kRigExecLengthEpsilon ||
@@ -259,8 +259,8 @@ RigExecApplyAimConstraint(const RrPointFrame &input,
     const RrVec3r a0 = currentAim / aimLen;
     const RrVec3r a1 = toTarget.GetNormalized();
 
-    const RrVec3r inUp = input.points[upIdx] - origin;
-    const RrVec3r inSide = input.points[sideIdx] - origin;
+    const RrVec3r inUp = input.points[upIdx];
+    const RrVec3r inSide = input.points[sideIdx];
     const RigExecReal handedness = RrDot(RrCross(currentAim, inUp), inSide) < 0
                                        ? -RigExecReal(1.0)
                                        : RigExecReal(1.0);
@@ -289,9 +289,9 @@ RigExecApplyAimConstraint(const RrPointFrame &input,
     const RrVec3r side = handedness * RrCross(newAim, up).GetNormalized();
 
     RrPointFrame out = input;
-    out.points[aimIdx] = origin + newAim * aimLen;
-    out.points[upIdx] = origin + up * upLen;
-    out.points[sideIdx] = origin + side * sideLen;
+    out.points[aimIdx] = newAim * aimLen;
+    out.points[upIdx] = up * upLen;
+    out.points[sideIdx] = side * sideLen;
     return out;
 }
 

@@ -34,8 +34,9 @@ RrPointFrame
 _RrTransformFrame(const RrPointFrame &frame, const RrMat4r &space)
 {
     RrPointFrame out = frame;
-    for (RrVec3r &p : out.points) {
-        p = space.Transform(p);
+    out.points[0] = space.Transform(frame.points[0]);
+    for (size_t i = 1; i < 4; ++i) {
+        out.points[i] = space.TransformDir(frame.points[i]);
     }
     return out;
 }

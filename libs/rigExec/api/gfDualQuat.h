@@ -31,8 +31,9 @@ template <> struct RigExecDualQuatMath<GfVec3f, GfVec3d> {
                                const std::array<GfVec3d, 4> &posePoints,
                                GfMatrix4d *matrix)
     {
-        return RigExecPointsToMatrixT<GfMatrix3d>(restPoints, posePoints,
-                                                  matrix);
+        return RigExecPointsToMatrixT<GfMatrix3d>(
+            RigExecLandmarksToAxesT(restPoints),
+            RigExecLandmarksToAxesT(posePoints), matrix);
     }
 
     static std::array<GfVec3d, 4>
@@ -40,8 +41,9 @@ template <> struct RigExecDualQuatMath<GfVec3f, GfVec3d> {
                    const GfMatrix4d &matrix)
     {
         bool reflected = false, degenerate = false;
-        return RigExecMatrixToPointsT<GfMatrix3d>(restPoints, matrix,
-                                                  &reflected, &degenerate);
+        return RigExecAxesToLandmarksT(RigExecMatrixToPointsT<GfMatrix3d>(
+            RigExecLandmarksToAxesT(restPoints), matrix, &reflected,
+            &degenerate));
     }
 
     static double Dot(const GfVec3d &a, const GfVec3d &b)

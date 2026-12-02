@@ -397,27 +397,22 @@ IdentityLandmarks()
             Math::Vec3Of(0, 0, 1)};
 }
 
-// The row basis of four points: rows p1-p0, p2-p0, p3-p0.
 template <class Math>
 typename Math::Mat3
 RowBasis3(const std::array<typename Math::Vec3, 4> &pts)
 {
-    return Math::Mat3FromElements(
-        pts[1][0] - pts[0][0], pts[1][1] - pts[0][1], pts[1][2] - pts[0][2],
-        pts[2][0] - pts[0][0], pts[2][1] - pts[0][1], pts[2][2] - pts[0][2],
-        pts[3][0] - pts[0][0], pts[3][1] - pts[0][1], pts[3][2] - pts[0][2]);
+    return Math::Mat3FromElements(pts[1][0], pts[1][1], pts[1][2], pts[2][0],
+                                  pts[2][1], pts[2][2], pts[3][0], pts[3][1],
+                                  pts[3][2]);
 }
 
 template <class Math>
 RigExecReal
 FrameEpsilon(const std::array<typename Math::Vec3, 4> &restPoints)
 {
-    const RigExecReal lx =
-        Length3<Math>(Sub3<Math>(restPoints[1], restPoints[0]));
-    const RigExecReal ly =
-        Length3<Math>(Sub3<Math>(restPoints[2], restPoints[0]));
-    const RigExecReal lz =
-        Length3<Math>(Sub3<Math>(restPoints[3], restPoints[0]));
+    const RigExecReal lx = Length3<Math>(restPoints[1]);
+    const RigExecReal ly = Length3<Math>(restPoints[2]);
+    const RigExecReal lz = Length3<Math>(restPoints[3]);
     return kRigExecFrameEpsilonScale * std::max({RigExecReal(1.0), lx, ly, lz});
 }
 
@@ -707,11 +702,6 @@ ExtractRotationQuat(const typename Math::Mat4 &m)
     return Math::QuatFromComponents(clamped, im[0], im[1], im[2]);
 }
 
-// A matrix as a point frame: the identity landmarks through the
-// affine transform; a non-finite component marks the frame
-// degenerate, keeps that landmark and leaves the later ones at
-// identity (RigExecMatrixLandmarksT). Returns the points and flags
-// separately so bodies can publish through either frame type.
 template <class Math>
 void
 FrameFromMatrix(const typename Math::Mat4 &m,
@@ -721,7 +711,8 @@ FrameFromMatrix(const typename Math::Mat4 &m,
         IdentityLandmarks<Math>();
     *points = identity;
     for (size_t i = 0; i < 4; ++i) {
-        (*points)[i] = TransformAffine3<Math>(m, identity[i]);
+        (*points)[i] = i == 0 ? TransformAffine3<Math>(m, identity[i])
+                              : TransformDir3<Math>(m, identity[i]);
         for (int a = 0; a < 3; ++a) {
             if (!std::isfinite((*points)[i][a])) {
                 *flags = kPoseFrameDegenerate;
@@ -732,16 +723,15 @@ FrameFromMatrix(const typename Math::Mat4 &m,
     *flags = kPoseFrameValid;
 }
 
-// Rest landmarks through a matrix, with the reflected/degenerate
-// classification both MatrixToPoints spell.
 template <class Math>
 void
 MatrixToPoints(const std::array<typename Math::Vec3, 4> &restPoints,
                const typename Math::Mat4 &matrix,
                std::array<typename Math::Vec3, 4> *points, unsigned *flags)
 {
-    for (size_t i = 0; i < 4; ++i) {
-        (*points)[i] = TransformAffine3<Math>(matrix, restPoints[i]);
+    (*points)[0] = TransformAffine3<Math>(matrix, restPoints[0]);
+    for (size_t i = 1; i < 4; ++i) {
+        (*points)[i] = TransformDir3<Math>(matrix, restPoints[i]);
     }
     unsigned out = kPoseFrameValid;
     const typename Math::Mat3 posed = RowBasis3<Math>(*points);
@@ -872,8 +862,12 @@ DecomposePartialTransform(const typename Math::Mat4 &transform)
     typename Math::Vec3 rotAxis = Math::Vec3Of(1, 0, 0);
     RigExecReal angle = 0.0;
     if (len > kRrMinVectorLength) {
-        const RigExecReal x = std::acos(
-            std::min(std::max(w, -RigExecReal(1.0)), RigExecReal(1.0)));
+        const RigExecReal norm = std::sqrt(w * w + len * len);
+        const RigExecReal x =
+            std::abs(norm - RigExecReal(1.0)) <= kRigExecUnitNormTolerance
+                ? std::atan2(len, w)
+                : std::acos(std::min(std::max(w, -RigExecReal(1.0)),
+                                     RigExecReal(1.0)));
         rotAxis = Scale3<Math>(im, RigExecReal(1.0) / len);
         if (std::fabs(Dot3<Math>(rotAxis, rotAxis) - 1.0) >=
             kRigExecUnitAxisTolerance) {
@@ -1581,7 +1575,11 @@ RotationOnlyUp(const typename Math::Mat4 &up, bool rotationOnly,
     rotation.axis = Math::Vec3Of(1.0, 0.0, 0.0);
     rotation.angle = 0.0;
     if (len > kRrMinVectorLength) {
-        const RigExecReal x = std::acos(pose_ops::Clamp(w, -1.0, 1.0));
+        const RigExecReal norm = std::sqrt(w * w + len * len);
+        const RigExecReal x =
+            std::abs(norm - RigExecReal(1.0)) <= kRigExecUnitNormTolerance
+                ? std::atan2(len, w)
+                : std::acos(pose_ops::Clamp(w, -1.0, 1.0));
         rotation.axis = pose_ops::Scale3<Math>(im, RigExecReal(1.0) / len);
         constexpr RigExecReal pi = RigExecReal(3.141592653589793);
         rotation.angle = RigExecReal(2.0) * (x * (RigExecReal(180.0) / pi));
@@ -1646,17 +1644,21 @@ MatrixMoverCandidate(const std::array<typename Math::Vec3, 4> &input,
             pose_ops::PartialTransform<Math>(transform, weight);
         for (size_t q = 0; q < 4; ++q) {
             (*candidate)[q] =
-                pose_ops::TransformAffine3<Math>(partial, (*candidate)[q]);
+                q == 0
+                    ? pose_ops::TransformAffine3<Math>(partial, (*candidate)[q])
+                    : pose_ops::TransformDir3<Math>(partial, (*candidate)[q]);
         }
     } else {
         for (size_t q = 0; q < 4; ++q) {
+            const typename Math::Vec3 moved =
+                q == 0
+                    ? pose_ops::TransformAffine3<Math>(transform,
+                                                       (*candidate)[q])
+                    : pose_ops::TransformDir3<Math>(transform, (*candidate)[q]);
             (*candidate)[q] = pose_ops::Add3<Math>(
                 (*candidate)[q],
                 pose_ops::Scale3<Math>(
-                    pose_ops::Sub3<Math>(pose_ops::TransformAffine3<Math>(
-                                             transform, (*candidate)[q]),
-                                         (*candidate)[q]),
-                    weight));
+                    pose_ops::Sub3<Math>(moved, (*candidate)[q]), weight));
         }
     }
     return MatrixMoverFailure::None;
@@ -1717,17 +1719,15 @@ PrepareRestDerivedIkChain(const Frame *current, const Frame *rest, size_t count,
         Frame frame = current[i];
         frame.points[0] = origin;
         for (size_t axis = 1; axis < frame.points.size(); ++axis) {
-            typename Math::Vec3 direction =
-                current[i].points[axis] - current[i].points[0];
+            typename Math::Vec3 direction = current[i].points[axis];
             const RigExecReal directionLength = direction.GetLength();
             const RigExecReal length =
-                (lengthReference[i].points[axis] - lengthReference[i].points[0])
-                    .GetLength();
+                lengthReference[i].points[axis].GetLength();
             if (!std::isfinite(length) || length <= 0.0 ||
                 !std::isfinite(directionLength) || directionLength <= 0.0)
                 return false;
             direction /= directionLength;
-            frame.points[axis] = origin + direction * length;
+            frame.points[axis] = direction * length;
         }
         if (!FrameUsable<Math>(frame.points, frame.flags))
             return false;

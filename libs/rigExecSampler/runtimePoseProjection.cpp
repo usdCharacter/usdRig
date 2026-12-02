@@ -22,12 +22,7 @@ Matrix(const RrMat4T<S> &source)
 RigExecPointFrame
 Frame(const RrPointFrame &source)
 {
-    RigExecPointFrame result;
-    result.flags = source.flags;
-    for (size_t point = 0; point < 4; ++point)
-        for (size_t axis = 0; axis < 3; ++axis)
-            result.points[point][axis] = source.points[point][axis];
-    return result;
+    return RigExecToGf(source);
 }
 template <class Map, class Value>
 bool

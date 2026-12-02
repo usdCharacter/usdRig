@@ -109,8 +109,7 @@ PointFrame
 Moved(RigExecReal x, RigExecReal y, RigExecReal z, uint32_t flags = 1)
 {
     PointFrame frame;
-    for (auto &point : frame.points)
-        point = Vec3r(point[0] + x, point[1] + y, point[2] + z);
+    frame.points[0] = Vec3r(x, y, z);
     frame.flags = flags;
     return frame;
 }

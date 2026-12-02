@@ -159,9 +159,9 @@ template <class Point, class Double> struct Ops {
     template <class F>
     static bool ExtractBasis(const F &frame, RigExecReal epsilon, Basis *basis)
     {
-        const Double x = frame.points[1] - frame.points[0];
-        const Double y = frame.points[2] - frame.points[0];
-        const Double z = frame.points[3] - frame.points[0];
+        const Double x = frame.points[1];
+        const Double y = frame.points[2];
+        const Double z = frame.points[3];
         const RigExecReal xLength = x.GetLength();
         const RigExecReal yLength = y.GetLength();
         const RigExecReal zLength = z.GetLength();
@@ -202,9 +202,9 @@ template <class Point, class Double> struct Ops {
             Math::Cross(unitX, unitUp).GetNormalized() * basis.handedness;
         F frame;
         frame.points[0] = origin;
-        frame.points[1] = origin + unitX * basis.xLength;
-        frame.points[2] = origin + unitUp * basis.yLength;
-        frame.points[3] = origin + side * basis.zLength;
+        frame.points[1] = unitX * basis.xLength;
+        frame.points[2] = unitUp * basis.yLength;
+        frame.points[3] = side * basis.zLength;
         frame.flags = chainSolverDetail::kFrameValid;
         if (basis.handedness < 0.0)
             frame.flags |= chainSolverDetail::kFrameReflected;

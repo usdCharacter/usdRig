@@ -79,17 +79,26 @@ RigExecToRr(const GfMatrix4d &m)
 }
 
 inline std::array<RrVec3r, 4>
-RigExecToRr(const std::array<GfVec3d, 4> &points)
+RigExecToRrEach(const std::array<GfVec3d, 4> &points)
 {
     return {RigExecToRr(points[0]), RigExecToRr(points[1]),
             RigExecToRr(points[2]), RigExecToRr(points[3])};
+}
+
+inline std::array<RrVec3r, 4>
+RigExecLandmarksToRr(const std::array<GfVec3d, 4> &landmarks)
+{
+    return {RigExecToRr(landmarks[0]),
+            RigExecToRr(GfVec3d(landmarks[1] - landmarks[0])),
+            RigExecToRr(GfVec3d(landmarks[2] - landmarks[0])),
+            RigExecToRr(GfVec3d(landmarks[3] - landmarks[0]))};
 }
 
 inline RrPointFrame
 RigExecToRr(const RigExecPointFrame &frame)
 {
     RrPointFrame out;
-    out.points = RigExecToRr(frame.points);
+    out.points = RigExecLandmarksToRr(frame.points);
     out.flags = frame.flags;
     return out;
 }
@@ -150,7 +159,7 @@ RigExecToGf(const RrMat4T<S> &m)
 
 template <class S>
 std::array<GfVec3d, 4>
-RigExecToGf(const std::array<RrVec3T<S>, 4> &points)
+RigExecToGfEach(const std::array<RrVec3T<S>, 4> &points)
 {
     return {RigExecToGf(RrVec3T<double>(points[0])),
             RigExecToGf(RrVec3T<double>(points[1])),
@@ -158,11 +167,21 @@ RigExecToGf(const std::array<RrVec3T<S>, 4> &points)
             RigExecToGf(RrVec3T<double>(points[3]))};
 }
 
+template <class S>
+std::array<GfVec3d, 4>
+RigExecLandmarksToGf(const std::array<RrVec3T<S>, 4> &frame)
+{
+    const GfVec3d origin = RigExecToGf(RrVec3T<double>(frame[0]));
+    return {origin, origin + RigExecToGf(RrVec3T<double>(frame[1])),
+            origin + RigExecToGf(RrVec3T<double>(frame[2])),
+            origin + RigExecToGf(RrVec3T<double>(frame[3]))};
+}
+
 inline RigExecPointFrame
 RigExecToGf(const RrPointFrame &frame)
 {
     RigExecPointFrame out;
-    out.points = RigExecToGf(frame.points);
+    out.points = RigExecLandmarksToGf(frame.points);
     out.flags = frame.flags;
     return out;
 }
@@ -253,9 +272,9 @@ RigExecPointsToMatrix(const std::array<GfVec3d, 4> &restPoints,
                       GfMatrix4d *matrix)
 {
     RrMat4r out;
-    const bool ok =
-        RigExecPointsToMatrix(RigExecToRr(restPoints), RigExecToRr(posePoints),
-                              matrix ? &out : nullptr);
+    const bool ok = RigExecPointsToMatrix(RigExecLandmarksToRr(restPoints),
+                                          RigExecLandmarksToRr(posePoints),
+                                          matrix ? &out : nullptr);
     if (matrix)
         *matrix = RigExecToGf(out);
     return ok;
@@ -272,8 +291,8 @@ inline RigExecPointFrame
 RigExecMatrixToPoints(const std::array<GfVec3d, 4> &restPoints,
                       const GfMatrix4d &matrix)
 {
-    return RigExecToGf(
-        RigExecMatrixToPoints(RigExecToRr(restPoints), RigExecToRr(matrix)));
+    return RigExecToGf(RigExecMatrixToPoints(RigExecLandmarksToRr(restPoints),
+                                             RigExecToRr(matrix)));
 }
 
 inline RigExecPointFrame

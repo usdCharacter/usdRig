@@ -145,13 +145,11 @@ RigExecScaleFrameAlong(V *points, const V &dir, RigExecReal factor)
     }
     const RigExecReal u[3] = {dir[0] / dl, dir[1] / dl, dir[2] / dl};
     for (int a = 1; a < 4; ++a) {
-        RigExecReal h[3] = {points[a][0] - points[0][0],
-                            points[a][1] - points[0][1],
-                            points[a][2] - points[0][2]};
+        const RigExecReal h[3] = {points[a][0], points[a][1], points[a][2]};
         const RigExecReal along = h[0] * u[0] + h[1] * u[1] + h[2] * u[2];
         for (int c = 0; c < 3; ++c) {
-            points[a][c] = rigExec::RigExecToReal(
-                points[0][c] + h[c] + (factor - 1.0) * along * u[c]);
+            points[a][c] =
+                rigExec::RigExecToReal(h[c] + (factor - 1.0) * along * u[c]);
         }
     }
 }
@@ -170,8 +168,8 @@ RigExecBoneLengthUnderFrame(const V *restPoints, const V *posedPoints,
     RigExecScratch r[3][3], p[3][3];
     for (int a = 0; a < 3; ++a) {
         for (int c = 0; c < 3; ++c) {
-            r[a][c] = restPoints[a + 1][c] - restPoints[0][c];
-            p[a][c] = posedPoints[a + 1][c] - posedPoints[0][c];
+            r[a][c] = restPoints[a + 1][c];
+            p[a][c] = posedPoints[a + 1][c];
         }
     }
     const RigExecScratch b[3] = {restBone[0], restBone[1], restBone[2]};

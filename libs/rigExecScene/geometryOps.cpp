@@ -79,10 +79,7 @@ ToStd2(const Range &v)
 rigExecRig::PointLandmarks
 ToStd(const std::array<GfVec3d, 4> &points)
 {
-    rigExecRig::PointLandmarks out;
-    for (size_t k = 0; k < 4; ++k)
-        out[k] = RigExecConvertVec3<Vec3r>(points[k]);
-    return out;
+    return RigExecLandmarksToRr(points);
 }
 
 rigExecRig::PointFrameArray

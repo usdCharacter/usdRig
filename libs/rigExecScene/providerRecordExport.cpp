@@ -142,13 +142,12 @@ RigExecExportProviderRecords(const RigExecProviderProgram &program,
                         std::array<double, 3>{value[0], value[1], value[2]};
                 } else if constexpr (std::is_same_v<T, TfToken>) {
                     target.value = value.GetString();
-                } else if constexpr (std::is_same_v<T, RigExecPointFrame>) {
+                } else if constexpr (std::is_same_v<T, RrPointFrame>) {
                     RigExecProviderPlainFrame frame;
                     frame.flags = value.flags;
                     for (size_t p = 0; p < 4; ++p)
                         for (size_t a = 0; a < 3; ++a)
-                            frame.points[p][a] =
-                                rigExec::RigExecToReal(value.points[p][int(a)]);
+                            frame.points[p][a] = value.points[p][int(a)];
                     target.value = frame;
                 } else if constexpr (std::is_same_v<T, VtValue>) {
                     return Boxed(value, &target.value);

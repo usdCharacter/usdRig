@@ -41,17 +41,17 @@ using RigExecAimConstraintParams = RigExecAimConstraintParamsT<GfVec3d>;
 inline std::array<std::array<RrVec3r, 4>, 3>
 RigExecToRr(const std::array<std::array<GfVec3d, 4>, 3> &rests)
 {
-    return {RigExecToRr(rests[0]), RigExecToRr(rests[1]),
-            RigExecToRr(rests[2])};
+    return {RigExecLandmarksToRr(rests[0]), RigExecLandmarksToRr(rests[1]),
+            RigExecLandmarksToRr(rests[2])};
 }
 
 inline RrFkChainElement
 RigExecToRr(const RigExecFkChainElement &element)
 {
     RrFkChainElement out;
-    out.restPoints = RigExecToRr(element.restPoints);
-    out.posePoints = RigExecToRr(element.posePoints);
-    out.outRestPoints = RigExecToRr(element.outRestPoints);
+    out.restPoints = RigExecLandmarksToRr(element.restPoints);
+    out.posePoints = RigExecLandmarksToRr(element.posePoints);
+    out.outRestPoints = RigExecLandmarksToRr(element.outRestPoints);
     out.hasOutRest = element.hasOutRest;
     out.parentIndex = element.parentIndex;
     return out;
@@ -261,9 +261,9 @@ RigExecApplyFkJointGroups(const std::vector<RigExecFkChainElement> &elements,
 {
     std::array<RrVec3r, 4> rest, pose;
     if (startRest)
-        rest = RigExecToRr(*startRest);
+        rest = RigExecLandmarksToRr(*startRest);
     if (startPose)
-        pose = RigExecToRr(*startPose);
+        pose = RigExecLandmarksToRr(*startPose);
     std::vector<RrPointFrame> grouped = RigExecToRr(*frames);
     std::vector<RigExecReal> selectorScratch;
     RigExecApplyFkJointGroups(
@@ -282,6 +282,17 @@ RigExecTwoBoneIkLengths(const std::array<std::array<GfVec3d, 4>, 3> &restPoints,
 {
     RigExecTwoBoneIkLengths(
         RigExecToRr(restPoints), RigExecToRr(space), RigExecToReal(upperOffset),
+        RigExecToReal(lowerOffset), upperLength, lowerLength);
+}
+
+inline void
+RigExecTwoBoneIkLengths(const std::array<std::array<RrVec3r, 4>, 3> &restPoints,
+                        const GfMatrix4d &space, double upperOffset,
+                        double lowerOffset, RigExecReal *upperLength,
+                        RigExecReal *lowerLength)
+{
+    RigExecTwoBoneIkLengths(
+        restPoints, RigExecToRr(space), RigExecToReal(upperOffset),
         RigExecToReal(lowerOffset), upperLength, lowerLength);
 }
 
@@ -334,9 +345,9 @@ RigExecBlendFrames(
 {
     std::array<RrVec3r, 4> outRest;
     if (outRestPoints)
-        outRest = RigExecToRr(*outRestPoints);
+        outRest = RigExecLandmarksToRr(*outRestPoints);
     return RigExecToGf(RigExecBlendFrames(
-        RigExecToRr(a), RigExecToRr(b), RigExecToRr(restPoints),
+        RigExecToRr(a), RigExecToRr(b), RigExecLandmarksToRr(restPoints),
         RigExecToReal(weight), rotationBlend, scaleBlend,
         outRestPoints ? &outRest : nullptr));
 }
@@ -351,8 +362,8 @@ RigExecDistributeTwist(const RigExecPointFrame &start,
 {
     std::vector<RigExecReal> scratch;
     return RigExecToGf(RigExecDistributeTwist(
-        RigExecToRr(start), RigExecToRr(end), RigExecToRr(startRest),
-        RigExecToRr(endRest), RigExecVectorAs(weights, &scratch),
+        RigExecToRr(start), RigExecToRr(end), RigExecLandmarksToRr(startRest),
+        RigExecLandmarksToRr(endRest), RigExecVectorAs(weights, &scratch),
         RigExecToReal(twistTurns)));
 }
 

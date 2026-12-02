@@ -182,7 +182,7 @@ struct Matrix4d (native_type: "::rigExec::RigExecWireMatrix4d",
                  native_type_pack_name: "Matrix4d") { m: [double:16]; }
 struct Affine34f (native_type: "::rigExec::RigExecWireAffine34f",
                   native_type_pack_name: "Affine34f") { m: [float:12]; }
-/// Point-frame landmarks: origin, then the X, Y and Z tips.
+/// Point frame: origin, then the X, Y and Z axes.
 struct Landmarks (native_type: "::rigExec::RigExecWireLandmarks",
                   native_type_pack_name: "Landmarks") { p: [Vec3f:4]; }
 /// RigExecPointFrame: landmarks plus RigExecPointFrameFlags.

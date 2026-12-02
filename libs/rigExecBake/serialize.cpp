@@ -619,7 +619,7 @@ _FileFill::_Solver(size_t index, fb::RigExecWireSolver *out)
     out->restReads = solver.restReads;
     out->hasLiveRest = solver.hasLiveRest;
     out->jointRests.reserve(solver.jointRests.size());
-    for (const std::array<GfVec3d, 4> &set : solver.jointRests) {
+    for (const auto &set : solver.jointRests) {
         out->jointRests.push_back(_ToLandmarks(set));
     }
     out->restsVary = solver.restsVary;
@@ -683,7 +683,7 @@ _FileFill::_Solver(size_t index, fb::RigExecWireSolver *out)
     out->splineParams.minLengthRatio = solver.splineParams.minLengthRatio;
     out->splineParams.aimRootTangent = solver.splineParams.aimRootTangent;
     out->splineJointRests.reserve(solver.splineJointRests.size());
-    for (const std::array<GfVec3d, 4> &set : solver.splineJointRests) {
+    for (const auto &set : solver.splineJointRests) {
         out->splineJointRests.push_back(_ToLandmarks(set));
     }
     out->splineCount = uint64_t(solver.splineCount);

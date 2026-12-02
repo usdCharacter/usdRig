@@ -587,24 +587,18 @@ TestRestsAndFailures()
     RigExecBone2dRest rest;
     const RigExecReal c30 = std::cos(30 * kDeg), s30 = std::sin(30 * kDeg);
     const RigExecReal o[3] = {0.5, -0.25, 0.75};
-    const RigExecReal x[3] = {RigExecReal(0.5) + c30, -RigExecReal(0.25) + s30,
-                              RigExecReal(0.75)};
-    const RigExecReal y[3] = {RigExecReal(0.5) - s30, -RigExecReal(0.25) + c30,
-                              RigExecReal(0.75)};
-    const RigExecReal z[3] = {0.5, -0.25, 1.75};
+    const RigExecReal x[3] = {c30, s30, 0};
+    const RigExecReal y[3] = {-s30, c30, 0};
+    const RigExecReal z[3] = {0, 0, 1};
     CHECK(RigExecBone2dRestFromLandmarks(o, x, y, z, &rest));
     CHECK_NEAR(rest.x, 0.5, RigExecTestTol::Roundoff);
     CHECK_NEAR(rest.y, -0.25, RigExecTestTol::Roundoff);
     CHECK_NEAR(rest.angle, 30, RigExecTestTol::Reconstruct);
-    const RigExecReal tilted[3] = {RigExecReal(0.5) + c30,
-                                   -RigExecReal(0.25) + s30, RigExecReal(0.76)};
+    const RigExecReal tilted[3] = {c30, s30, RigExecReal(0.01)};
     CHECK(!RigExecBone2dRestFromLandmarks(o, tilted, y, z, &rest));
-    const RigExecReal scaled[3] = {RigExecReal(0.5) + 2 * c30,
-                                   -RigExecReal(0.25) + 2 * s30,
-                                   RigExecReal(0.75)};
+    const RigExecReal scaled[3] = {2 * c30, 2 * s30, 0};
     CHECK(!RigExecBone2dRestFromLandmarks(o, scaled, y, z, &rest));
-    const RigExecReal mirrored[3] = {
-        RigExecReal(0.5) + s30, -RigExecReal(0.25) - c30, RigExecReal(0.75)};
+    const RigExecReal mirrored[3] = {s30, -c30, 0};
     CHECK(!RigExecBone2dRestFromLandmarks(o, x, mirrored, z, &rest));
 
     _context = "malformed";
@@ -1730,9 +1724,7 @@ struct PF {
 L4
 Landmarks(const V3 &o, const V3 &x, const V3 &y, const V3 &z)
 {
-    return {o, V3(o[0] + x[0], o[1] + x[1], o[2] + x[2]),
-            V3(o[0] + y[0], o[1] + y[1], o[2] + y[2]),
-            V3(o[0] + z[0], o[1] + z[1], o[2] + z[2])};
+    return {o, x, y, z};
 }
 
 void
@@ -1777,13 +1769,12 @@ TestStartFramePlane()
     CHECK_NEAR(frames[0].points[0][0], 11, RigExecTestTol::Reconstruct);
     CHECK_NEAR(frames[0].points[0][1], 2, RigExecTestTol::Reconstruct);
     CHECK_NEAR(frames[0].points[0][2], 3, RigExecTestTol::Reconstruct);
-    CHECK_NEAR(frames[0].points[1][0], 11, RigExecTestTol::Reconstruct);
-    CHECK_NEAR(frames[0].points[1][2], 4, RigExecTestTol::Reconstruct);
+    CHECK_NEAR(frames[0].points[1][0], 0, RigExecTestTol::Reconstruct);
+    CHECK_NEAR(frames[0].points[1][2], 1, RigExecTestTol::Reconstruct);
     CHECK_NEAR(frames[1].points[0][0], 11, RigExecTestTol::Reconstruct);
     CHECK_NEAR(frames[1].points[0][1], 2, RigExecTestTol::Reconstruct);
     CHECK_NEAR(frames[1].points[0][2], 4, RigExecTestTol::Reconstruct);
-    CHECK_NEAR(frames[0].points[3][1], 1,
-               RigExecTestTol::Reconstruct); // +Z landmark: world -Y
+    CHECK_NEAR(frames[0].points[3][1], -1, RigExecTestTol::Reconstruct);
     // Without the start frame these rests are not planar.
     RigExecSkeleton2dLandmarkInputs<L4> flat;
     CHECK(RigExecSolveSkeleton2dJoints(order, rests, setup, extra, flat,

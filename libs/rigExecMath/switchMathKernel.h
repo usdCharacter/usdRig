@@ -30,28 +30,38 @@ RigExecIdentityLandmarksT()
 }
 
 template <class Vec3>
+std::array<Vec3, 4>
+RigExecLandmarksToAxesT(const std::array<Vec3, 4> &landmarks)
+{
+    return {landmarks[0], Vec3(landmarks[1] - landmarks[0]),
+            Vec3(landmarks[2] - landmarks[0]),
+            Vec3(landmarks[3] - landmarks[0])};
+}
+
+template <class Vec3>
+std::array<Vec3, 4>
+RigExecAxesToLandmarksT(const std::array<Vec3, 4> &frame)
+{
+    return {frame[0], Vec3(frame[0] + frame[1]), Vec3(frame[0] + frame[2]),
+            Vec3(frame[0] + frame[3])};
+}
+
+template <class Vec3>
 RigExecReal
 RigExecFrameEpsilonT(const std::array<Vec3, 4> &restPoints)
 {
-    const RigExecReal lx =
-        rigExec::RigExecToReal((restPoints[1] - restPoints[0]).GetLength());
-    const RigExecReal ly =
-        rigExec::RigExecToReal((restPoints[2] - restPoints[0]).GetLength());
-    const RigExecReal lz =
-        rigExec::RigExecToReal((restPoints[3] - restPoints[0]).GetLength());
+    const RigExecReal lx = rigExec::RigExecToReal(restPoints[1].GetLength());
+    const RigExecReal ly = rigExec::RigExecToReal(restPoints[2].GetLength());
+    const RigExecReal lz = rigExec::RigExecToReal(restPoints[3].GetLength());
     return kRigExecFrameEpsilonScale * std::max({RigExecReal(1.0), lx, ly, lz});
 }
 
-/// Row-basis matrix [q1-q0; q2-q0; q3-q0]: with the row-vector convention
-/// this is the transpose of the column-basis matrix.
 template <class Mat3, class Vec3>
 Mat3
 RigExecRowBasisT(const std::array<Vec3, 4> &pts)
 {
-    return Mat3(
-        pts[1][0] - pts[0][0], pts[1][1] - pts[0][1], pts[1][2] - pts[0][2],
-        pts[2][0] - pts[0][0], pts[2][1] - pts[0][1], pts[2][2] - pts[0][2],
-        pts[3][0] - pts[0][0], pts[3][1] - pts[0][1], pts[3][2] - pts[0][2]);
+    return Mat3(pts[1][0], pts[1][1], pts[1][2], pts[2][0], pts[2][1],
+                pts[2][2], pts[3][0], pts[3][1], pts[3][2]);
 }
 
 /// The affine map taking \p restPoints to \p posePoints. Identity and false
@@ -81,16 +91,15 @@ RigExecPointsToMatrixT(const std::array<Vec3, 4> &restPoints,
     return true;
 }
 
-/// \p matrix applied to \p restPoints, and whether the posed basis is
-/// reflected and whether it is singular at the rest frame's epsilon.
 template <class Mat3, class Vec3, class Mat4>
 std::array<Vec3, 4>
 RigExecMatrixToPointsT(const std::array<Vec3, 4> &restPoints,
                        const Mat4 &matrix, bool *reflected, bool *degenerate)
 {
     std::array<Vec3, 4> points;
-    for (size_t i = 0; i < 4; ++i)
-        points[i] = matrix.TransformAffine(restPoints[i]);
+    points[0] = matrix.TransformAffine(restPoints[0]);
+    for (size_t i = 1; i < 4; ++i)
+        points[i] = matrix.TransformDir(restPoints[i]);
     const RigExecReal det =
         rigExec::RigExecToReal(RigExecRowBasisT<Mat3>(points).GetDeterminant());
     const RigExecReal eps = RigExecFrameEpsilonT(restPoints);
@@ -108,7 +117,8 @@ RigExecMatrixLandmarksT(const Mat4 &m, std::array<Vec3, 4> *points)
     const std::array<Vec3, 4> identity = RigExecIdentityLandmarksT<Vec3>();
     *points = identity;
     for (size_t i = 0; i < 4; ++i) {
-        (*points)[i] = m.TransformAffine(identity[i]);
+        (*points)[i] = i == 0 ? m.TransformAffine(identity[i])
+                              : m.TransformDir(identity[i]);
         for (int a = 0; a < 3; ++a)
             if (!std::isfinite((*points)[i][a]))
                 return false;
@@ -131,14 +141,14 @@ RigExecElementOutSpaceT(const std::array<Vec3, 4> &posed,
     Mat4 rm;
     rm.SetIdentity();
     for (size_t a = 0; a < 3; ++a) {
-        Vec3 direction = posed[a + 1] - origin;
+        Vec3 direction = posed[a + 1];
         const auto posedLength = direction.GetLength();
         if (posedLength < kRigExecLengthEpsilon)
             return m;
         direction /= posedLength;
         std::decay_t<decltype(posedLength)> ratio = 1.0;
         if (rest) {
-            const auto restLength = ((*rest)[a + 1] - (*rest)[0]).GetLength();
+            const auto restLength = (*rest)[a + 1].GetLength();
             if (restLength > kRigExecLengthEpsilon)
                 ratio = posedLength / restLength;
         }

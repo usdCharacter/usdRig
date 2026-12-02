@@ -628,13 +628,12 @@ TestShiftedSlot()
     CHECK(SameBits(h.Out<Mat4r>(1), shiftedSpace));
 }
 
-/// The identity landmarks moved by (x, y, z), flagged valid.
 rigExecRig::PointFrame
 Landmarks(RigExecReal x, RigExecReal y, RigExecReal z)
 {
     rigExecRig::PointFrame f;
-    f.points = {rigExecStd::Vec3r(x, y, z), rigExecStd::Vec3r(x + 1, y, z),
-                rigExecStd::Vec3r(x, y + 1, z), rigExecStd::Vec3r(x, y, z + 1)};
+    f.points = {rigExecStd::Vec3r(x, y, z), rigExecStd::Vec3r(1, 0, 0),
+                rigExecStd::Vec3r(0, 1, 0), rigExecStd::Vec3r(0, 0, 1)};
     f.flags = rigExecRig::kPointFrameValid;
     return f;
 }
@@ -661,8 +660,8 @@ TestMatrixMover()
                    &MatrixMoverTransformRest(), &MatrixMoverWeight()},
                   {&MatrixMoverOut()});
         rigExecRig::PointFrame collapsed = in;
-        collapsed.points = {in.points[0], in.points[0], in.points[0],
-                            in.points[0]};
+        collapsed.points = {in.points[0], rigExecStd::Vec3r(0.0),
+                            rigExecStd::Vec3r(0.0), rigExecStd::Vec3r(0.0)};
         CHECK(h.Run({&in, &source, &collapsed, &half}));
         rigExecRig::PointFrame passed = in;
         passed.flags |= rigExec::eval::pose_ops::kPoseFrameDegenerate;

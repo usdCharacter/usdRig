@@ -2235,8 +2235,9 @@ TestFrameRecordGates()
     B.restFrames[0].flags = 0;
     CHECK(RigExecBakedEvalFrameRecord(B, record, &matrix));
     RrMat4r fromIdentity(1);
-    CHECK(RigExecPointsToMatrix(RigExecToRr(RigExecIdentityLandmarks()),
-                                posed.points, &fromIdentity));
+    CHECK(
+        RigExecPointsToMatrix(RigExecLandmarksToRr(RigExecIdentityLandmarks()),
+                              posed.points, &fromIdentity));
     CHECK(matrix == fromIdentity);
     B.restFrames[0] = rest;
     B.restFrames[0].points[3] = B.restFrames[0].points[0];

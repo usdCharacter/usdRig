@@ -59,8 +59,9 @@ RigExecWireFrame
 _ToFrame(const RigExecPointFrame &f)
 {
     RigExecWireFrame out;
+    const std::array<GfVec3d, 4> axes = RigExecLandmarksToAxesT(f.points);
     for (size_t i = 0; i < 4; ++i) {
-        out.points[i] = _ToWireVec3f(f.points[i]);
+        out.points[i] = _ToWireVec3f(axes[i]);
     }
     out.flags = f.flags;
     return out;

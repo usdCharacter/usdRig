@@ -53,7 +53,7 @@ RigExecToGf(const RrPointFrameArray &array)
     out.frames = RigExecToGf(array.frames);
     out.rests.reserve(array.rests.size());
     for (const std::array<RrVec3r, 4> &rest : array.rests)
-        out.rests.push_back(RigExecToGf(rest));
+        out.rests.push_back(RigExecLandmarksToGf(rest));
     return out;
 }
 

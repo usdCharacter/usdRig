@@ -3812,18 +3812,6 @@ RigExecFrozenControlDigest(const RigExecFrameInputs &inputs, bool *exact)
                 }
             }
         };
-        const auto foldFrames =
-            [&hash](const std::vector<RigExecPointFrame> &frames) {
-                const size_t count = frames.size();
-                hash = _HashBytes(hash, &count, sizeof(count));
-                for (const RigExecPointFrame &frame : frames) {
-                    for (int i = 0; i < 4; ++i) {
-                        hash = _HashBytes(hash, frame.points[i].GetArray(),
-                                          3 * sizeof(double));
-                    }
-                    hash = _HashBytes(hash, &frame.flags, sizeof(frame.flags));
-                }
-            };
         const auto foldOk = [&hash](const std::vector<char> &oks) {
             const size_t count = oks.size();
             hash = _HashBytes(hash, &count, sizeof(count));
@@ -3837,11 +3825,10 @@ RigExecFrozenControlDigest(const RigExecFrameInputs &inputs, bool *exact)
             hash, &seeds.requiredStageFramesAdmission.firstBadTarget,
             sizeof(seeds.requiredStageFramesAdmission.firstBadTarget));
         foldMatrices(seeds.xformBase);
-        foldFrames(seeds.xformFrames);
         foldOk(seeds.deltaOk);
         foldMatrices(seeds.deltaBase);
         foldOk(seeds.nativeOk);
-        foldFrames(seeds.nativeFrames);
+        foldMatrices(seeds.nativeBase);
     }
     if (!inputs.upstream.empty()) {
         // The upstream values, by path: a job under another table hashes

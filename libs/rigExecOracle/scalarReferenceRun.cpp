@@ -4,6 +4,7 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/scalarReference.h"
 #include "rigExec/internal/weightPackets.h"
+#include "rigExec/api/gfMath.h"
 #include "pxr/base/gf/math.h"
 #include "pxr/base/gf/range3d.h"
 #include "pxr/usd/usd/primRange.h"
@@ -26,9 +27,9 @@ GfRange3d
 RestLandmarkRange(const RigExecBakedProgramImpl &B)
 {
     GfRange3d range;
-    for (const auto &points : B.restPts)
-        for (const RrVec3r &p : points)
-            range.UnionWith(GfVec3d(p[0], p[1], p[2]));
+    for (const auto &frame : B.restPts)
+        for (const GfVec3d &landmark : RigExecLandmarksToGf(frame))
+            range.UnionWith(landmark);
     return range;
 }
 

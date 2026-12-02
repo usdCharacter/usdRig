@@ -48,8 +48,7 @@ PutFrame(const RrPointFrame &frame, rigExecRig::PointFrame *out)
 void
 PutFrame(const RigExecPointFrame &frame, rigExecRig::PointFrame *out)
 {
-    for (size_t i = 0; i < 4; ++i)
-        out->points[i] = RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
+    out->points = RigExecLandmarksToRr(frame.points);
     out->flags = frame.flags;
 }
 
@@ -152,7 +151,7 @@ ArithmeticReadable(const RigExecTypedValueStore &store, RigExecValueId id,
     case ProviderClass::Matrix:
         return store.Read<GfMatrix4d>(id) != nullptr;
     case ProviderClass::Frame:
-        return store.Read<RigExecPointFrame>(id) != nullptr;
+        return store.Read<RrPointFrame>(id) != nullptr;
     case ProviderClass::Scalar:
         return ReadScalar(store, id, &scalar);
     case ProviderClass::Vector:
@@ -186,7 +185,7 @@ AffineReadable(const RigExecTypedValueStore &store, RigExecValueId id,
     case AffineClass::Int:
         return BoxedAs<int>(store, id) != nullptr;
     case AffineClass::Frame:
-        return store.Read<RigExecPointFrame>(id) != nullptr;
+        return store.Read<RrPointFrame>(id) != nullptr;
     case AffineClass::Text:
     case AffineClass::IntItems:
     case AffineClass::DoubleItems:
@@ -264,7 +263,7 @@ FillArithmetic(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
         auto &list = ListOf<rigExecRig::PointFrame>(out);
         list.Assign(count(ProviderClass::Frame));
         each(ProviderClass::Frame, [&](size_t k, RigExecValueId id) {
-            if (const auto *frame = store.Read<RigExecPointFrame>(id))
+            if (const auto *frame = store.Read<RrPointFrame>(id))
                 PutFrame(*frame, &list[k]);
         });
         return true;
@@ -416,7 +415,7 @@ FillAffine(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
     case ProviderRead::AffineFrames:
         fill(AffineClass::Frame, ListOf<rigExecRig::PointFrame>(out),
              [&](size_t k, RigExecValueId id) {
-                 if (const auto *frame = store.Read<RigExecPointFrame>(id))
+                 if (const auto *frame = store.Read<RrPointFrame>(id))
                      PutFrame(*frame, &ListOf<rigExecRig::PointFrame>(out)[k]);
              });
         return true;
@@ -984,16 +983,15 @@ PublishAnswer(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
         const int slot = B.providerExternalSlots[row];
         if (input.computation == SchemaComputationText::computeRestFrame)
             store.Publish(input.value,
-                          slot >= 0 ? RigExecToGf(B.restFrames[size_t(slot)])
-                                    : RigExecFrameFromMatrix(GfMatrix4d(1.0)),
+                          slot >= 0 ? B.restFrames[size_t(slot)]
+                                    : RrPointFrame(),
                           blocked, authority);
         else if (input.computation ==
                      SchemaComputationText::computePointFrame ||
                  input.computation ==
                      SchemaComputationText::computeBasePointFrame)
             store.Publish(input.value,
-                          slot >= 0 ? RigExecToGf(B.base[size_t(slot)])
-                                    : RigExecFrameFromMatrix(GfMatrix4d(1.0)),
+                          slot >= 0 ? B.base[size_t(slot)] : RrPointFrame(),
                           blocked, authority);
         else
             store.Publish(input.value,
@@ -1008,8 +1006,7 @@ PublishAnswer(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
         if (selected < 0)
             return unavailable(input.value);
         store.Publish(input.value,
-                      RigExecToGf(input.base ? B.base[input.version]
-                                             : B.fin[input.version]),
+                      input.base ? B.base[input.version] : B.fin[input.version],
                       blocked, authority);
         return true;
     }
@@ -1050,10 +1047,10 @@ RigExecBakedLookUpSpace(const RigExecBakedProgramImpl &B,
         return true;
     }
     if (lookup.source == uint8_t(eval::OpLookupSource::ProviderFrame)) {
-        const RigExecPointFrame *frame =
+        const RrPointFrame *frame =
             type.size == sizeof(rigExecRig::PointFrame) &&
                     lookup.object < B.providerRefreshes.size()
-                ? B.providerValues.Read<RigExecPointFrame>(
+                ? B.providerValues.Read<RrPointFrame>(
                       lookup.read
                           ? B.providerRefreshes[lookup.object].currentValue
                           : B.providerRefreshes[lookup.object].baseValue)
@@ -1166,8 +1163,7 @@ RigExecBakedStoreSpace(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
         if (target == T::ProviderValueFrame) {
             B.providerValues.Publish(
                 op.output,
-                RigExecToGf(TakeFrame(
-                    *static_cast<const rigExecRig::PointFrame *>(value))));
+                TakeFrame(*static_cast<const rigExecRig::PointFrame *>(value)));
             return true;
         }
         RrMat4r matrix;

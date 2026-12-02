@@ -347,9 +347,8 @@ RigExecApplyRibbonTransport(std::vector<RrVec3f> *points,
         std::vector<std::array<RrVec3r, 4>> frames(samples.GetSize());
         for (size_t k = 0; k < frames.size(); ++k) {
             const RrVec3f &o = samples.positions[k];
-            frames[k] = {Wide(o), Wide(o + samples.tangents[k]),
-                         Wide(o + samples.normals[k]),
-                         Wide(o + samples.binormals[k])};
+            frames[k] = {Wide(o), Wide(samples.tangents[k]),
+                         Wide(samples.normals[k]), Wide(samples.binormals[k])};
         }
         return frames;
     };

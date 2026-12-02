@@ -7,6 +7,7 @@
 #include "rigExec/api/compile.h"
 #include "rigExec/api/evaluator.h"
 #include "rigExec/api/frameCache.h"
+#include "rigExec/api/gfMath.h"
 #include "rigExec/api/opFields.h"
 #include "rigExec/api/registry.h"
 #include "rigExec/api/rigEvaluator.h"
@@ -2306,10 +2307,12 @@ TestKeyTable(const std::string &root)
                                   value))[key->element];
                     const RigExecPointFrame want =
                         frame.GetPointFrame(domain, i);
+                    const std::array<GfVec3d, 4> landmarks =
+                        RigExecLandmarksToGf(op.points);
                     bool same = op.flags == want.flags;
                     for (size_t p = 0; p < 4; ++p)
                         for (size_t c = 0; c < 3; ++c) {
-                            const double got = op.points[p][c];
+                            const double got = landmarks[p][c];
                             const double expected = want.points[p][c];
                             same = same && std::memcmp(&got, &expected,
                                                        sizeof(double)) == 0;
@@ -2435,7 +2438,7 @@ TestKeyTable(const std::string &root)
                 GfMatrix4d want(1.0);
                 CHECK(RigExecPointsToMatrixT<GfMatrix3d>(
                     RigExecIdentityLandmarksT<GfVec3d>(),
-                    RigExecToGf(B.fin[B.finLast[slot]].points), &want));
+                    RigExecToGfEach(B.fin[B.finLast[slot]].points), &want));
                 const bool same = std::memcmp(got.data(), want.data(),
                                               sizeof(GfMatrix4d)) == 0;
                 if (!same)

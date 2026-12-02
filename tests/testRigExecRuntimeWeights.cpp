@@ -2199,12 +2199,7 @@ _TestVolumePlacementSkip()
         return frame;
     };
     const auto runtimeFrame = [](const RigExecPointFrame &frame) {
-        RrPointFrame out;
-        for (size_t i = 0; i < 4; ++i) {
-            out.points[i] = RigExecToRr(frame.points[i]);
-        }
-        out.flags = frame.flags;
-        return out;
+        return RigExecToRr(frame);
     };
     const RigExecPointFrame first = translated(0.5, 0.0, 0.0);
     const RigExecPointFrame second = translated(0.0, 0.25, 0.0);
