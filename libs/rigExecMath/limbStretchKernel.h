@@ -145,39 +145,38 @@ inline RigExecReal
 RigExecBoneLengthUnderFrame(const V *restPoints, const V *posedPoints,
                             const V &restBone)
 {
-    RigExecReal r[3][3], p[3][3];
+    RigExecScratch r[3][3], p[3][3];
     for (int a = 0; a < 3; ++a) {
         for (int c = 0; c < 3; ++c) {
             r[a][c] = restPoints[a + 1][c] - restPoints[0][c];
             p[a][c] = posedPoints[a + 1][c] - posedPoints[0][c];
         }
     }
-    const RigExecReal b[3] = {restBone[0], restBone[1], restBone[2]};
-    const RigExecReal plain =
+    const RigExecScratch b[3] = {restBone[0], restBone[1], restBone[2]};
+    const RigExecScratch plain =
         std::sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
-    // Solve b = sum_a k_a r_a (Cramer), then carry k onto the posed axes.
-    const auto det3 = [](const RigExecReal *x, const RigExecReal *y,
-                         const RigExecReal *z) {
+    const auto det3 = [](const RigExecScratch *x, const RigExecScratch *y,
+                         const RigExecScratch *z) {
         return x[0] * (y[1] * z[2] - y[2] * z[1]) -
                x[1] * (y[0] * z[2] - y[2] * z[0]) +
                x[2] * (y[0] * z[1] - y[1] * z[0]);
     };
-    const RigExecReal det = det3(r[0], r[1], r[2]);
+    const RigExecScratch det = det3(r[0], r[1], r[2]);
     if (!(std::abs(det) > kRigExecStretchSolveDeterminant)) {
-        return plain;
+        return static_cast<RigExecReal>(plain);
     }
-    const RigExecReal k[3] = {det3(b, r[1], r[2]) / det,
-                              det3(r[0], b, r[2]) / det,
-                              det3(r[0], r[1], b) / det};
-    RigExecReal out[3] = {0.0, 0.0, 0.0};
+    const RigExecScratch k[3] = {det3(b, r[1], r[2]) / det,
+                                 det3(r[0], b, r[2]) / det,
+                                 det3(r[0], r[1], b) / det};
+    RigExecScratch out[3] = {0.0, 0.0, 0.0};
     for (int a = 0; a < 3; ++a) {
         for (int c = 0; c < 3; ++c) {
             out[c] += k[a] * p[a][c];
         }
     }
-    const RigExecReal len =
+    const RigExecScratch len =
         std::sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
-    return std::isfinite(len) ? len : plain;
+    return static_cast<RigExecReal>(std::isfinite(len) ? len : plain);
 }
 
 } // namespace rigExec

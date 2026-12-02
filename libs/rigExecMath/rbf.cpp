@@ -247,7 +247,8 @@ RigExecRbfSlerpEuler(const RrVec3r &first, const RrVec3r &second,
 
 bool
 RigExecRbfInvert(const std::vector<std::vector<RigExecReal>> &matrix,
-                 std::vector<std::vector<RigExecReal>> *inverse)
+                 std::vector<std::vector<RigExecReal>> *inverse,
+                 RigExecScratch diagonalNudge)
 {
     const size_t size = matrix.size();
     std::vector<std::vector<RigExecScratch>> work(size);
@@ -257,6 +258,9 @@ RigExecRbfInvert(const std::vector<std::vector<RigExecReal>> &matrix,
             work[i][j] = matrix[i][j];
         }
         work[i][size + i] = 1.0;
+        if (diagonalNudge != 0.0) {
+            work[i][i] += diagonalNudge;
+        }
     }
 
     for (size_t column = 0; column < size; ++column) {
@@ -671,10 +675,7 @@ RigExecRbfSolver::Solve()
         return true;
     }
     _regularizedSingular = true;
-    for (size_t index = 0; index < size; ++index) {
-        built[index][index] += RigExecRbfSingular;
-    }
-    if (!RigExecRbfInvert(built, &_weights)) {
+    if (!RigExecRbfInvert(built, &_weights, RigExecRbfSingular)) {
         _weights.clear();
         return false;
     }

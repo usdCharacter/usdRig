@@ -22,14 +22,14 @@ inline void
 RigExecSymmetricEigen3Kernel(const RigExecReal m[3][3], RigExecReal eval[3],
                              RigExecReal evec[3][3])
 {
-    RigExecReal a[3][3];
-    RigExecReal v[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    RigExecScratch a[3][3];
+    RigExecScratch v[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
             a[i][j] = m[i][j];
 
     for (int sweep = 0; sweep < 64; ++sweep) {
-        RigExecReal off =
+        RigExecScratch off =
             std::abs(a[0][1]) + std::abs(a[0][2]) + std::abs(a[1][2]);
         if (off < kRigExecJacobiOffDiagonal)
             break;
@@ -37,24 +37,26 @@ RigExecSymmetricEigen3Kernel(const RigExecReal m[3][3], RigExecReal eval[3],
             for (int q = p + 1; q < 3; ++q) {
                 if (std::abs(a[p][q]) < kRigExecJacobiElementSkip)
                     continue;
-                const RigExecReal theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
-                const RigExecReal t =
-                    (theta >= 0 ? RigExecReal(1.0) : -RigExecReal(1.0)) /
+                const RigExecScratch theta =
+                    (a[q][q] - a[p][p]) / (2 * a[p][q]);
+                const RigExecScratch t =
+                    (theta >= 0 ? RigExecScratch(1.0) : -RigExecScratch(1.0)) /
                     (std::abs(theta) + std::sqrt(theta * theta + 1));
-                const RigExecReal cth = RigExecReal(1.0) / std::sqrt(t * t + 1);
-                const RigExecReal sth = t * cth;
+                const RigExecScratch cth =
+                    RigExecScratch(1.0) / std::sqrt(t * t + 1);
+                const RigExecScratch sth = t * cth;
                 for (int k = 0; k < 3; ++k) {
-                    const RigExecReal akp = a[k][p], akq = a[k][q];
+                    const RigExecScratch akp = a[k][p], akq = a[k][q];
                     a[k][p] = cth * akp - sth * akq;
                     a[k][q] = sth * akp + cth * akq;
                 }
                 for (int k = 0; k < 3; ++k) {
-                    const RigExecReal apk = a[p][k], aqk = a[q][k];
+                    const RigExecScratch apk = a[p][k], aqk = a[q][k];
                     a[p][k] = cth * apk - sth * aqk;
                     a[q][k] = sth * apk + cth * aqk;
                 }
                 for (int k = 0; k < 3; ++k) {
-                    const RigExecReal vkp = v[k][p], vkq = v[k][q];
+                    const RigExecScratch vkp = v[k][p], vkq = v[k][q];
                     v[k][p] = cth * vkp - sth * vkq;
                     v[k][q] = sth * vkp + cth * vkq;
                 }
@@ -63,12 +65,12 @@ RigExecSymmetricEigen3Kernel(const RigExecReal m[3][3], RigExecReal eval[3],
     }
 
     int order[3] = {0, 1, 2};
-    RigExecReal d[3] = {a[0][0], a[1][1], a[2][2]};
+    RigExecScratch d[3] = {a[0][0], a[1][1], a[2][2]};
     std::sort(order, order + 3, [&](int x, int y) { return d[x] > d[y]; });
     for (int i = 0; i < 3; ++i) {
-        eval[i] = d[order[i]];
+        eval[i] = static_cast<RigExecReal>(d[order[i]]);
         for (int k = 0; k < 3; ++k) {
-            evec[k][i] = v[k][order[i]];
+            evec[k][i] = static_cast<RigExecReal>(v[k][order[i]]);
         }
         int maxK = 0;
         for (int k = 1; k < 3; ++k) {
