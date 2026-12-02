@@ -141,19 +141,6 @@ SameVector(const std::vector<T> &a, const std::vector<T> &b)
             std::memcmp(a.data(), b.data(), a.size() * sizeof(T)) == 0);
 }
 
-bool
-SameAxes(const rigExecOps::ConstraintAxes &a,
-         const rigExecOps::ConstraintAxes &b)
-{
-    return a.x == b.x && a.y == b.y && a.z == b.z;
-}
-
-rigExecOps::ConstraintAxes
-Axes(const RigExecConstraintAxisMask &m)
-{
-    return {m.x, m.y, m.z};
-}
-
 rigExecOps::ConstraintEulerOrder
 Order(RigExecEulerOrder order)
 {

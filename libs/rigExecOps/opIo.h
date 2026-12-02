@@ -162,13 +162,6 @@ BlendEnvelope(const Points &in, const Envelope *envelope, Points *out,
     return true;
 }
 
-/// Copies points [begin, end) of \p in to \p out.
-inline void
-CopyRange(const Points &in, Points &out, size_t begin, size_t end)
-{
-    std::copy(in.Data() + begin, in.Data() + end, out.Data() + begin);
-}
-
 /// Element range.begin of input \p port of a ranged node, then the rest of
 /// the range's: through RigExecOpRange::at for a pointwise port, else in
 /// the whole value; null for an unfed or empty input.

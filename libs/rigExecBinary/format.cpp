@@ -336,16 +336,6 @@ _IsScalar(fb::PropertyValueType type)
            type == fb::PropertyValueType::Double;
 }
 
-/// Whether \p weight is +0.0f, bit for bit: the one weight the sparse form
-/// drops, at index 0, from the end of a row.
-bool
-_IsPositiveZero(float weight)
-{
-    uint32_t bits = 0;
-    std::memcpy(&bits, &weight, sizeof bits);
-    return bits == 0;
-}
-
 /// An input tag's name in the refusals: the scalar's type, or the array's
 /// element type and "[]".
 const char *

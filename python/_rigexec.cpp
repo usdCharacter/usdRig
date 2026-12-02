@@ -196,12 +196,6 @@ _DomainPaths(const rigExec::RigExecFrameReader &frame,
     return out;
 }
 
-SdfPath
-_StrToPath(const std::string &s)
-{
-    return s.empty() ? SdfPath() : SdfPath(s);
-}
-
 GfVec3f
 _PythonToVec3f(const py::handle &value, const std::string &context)
 {

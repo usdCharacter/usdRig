@@ -57,8 +57,6 @@ namespace rigExec {
 
 /// The primvar and shader names, in one place.
 struct RigExecTouchPoseTokens {
-    static const TfToken &RegionPrimvar(); // rigExecTouchRegion
-    static const TfToken &TablePrimvar();  // rigExecTouchTable
 };
 
 /// What one attached mesh is lit with. Immutable once published; a change

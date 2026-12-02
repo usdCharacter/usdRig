@@ -155,27 +155,6 @@ RigExecComposeUnswitchedPoseMatrix(const Matrix &avars,
             out[i][j] = Element(b[i][j]);
     return out;
 }
-template <class Math>
-typename Math::Matrix
-RigExecRunSpaceCheckpointArithmetic(
-    const typename Math::Matrix &ancestor,
-    const std::vector<RigExecSpaceCheckpointInputT<typename Math::Matrix>>
-        &inputs)
-{
-    auto posed = ancestor;
-    for (const auto &input : inputs) {
-        const auto matrix =
-            input.posedAuthored
-                ? input.posedAuthoredMatrix
-                : RigExecComposeUnswitchedPoseMatrix(
-                      input.avars, input.posedDefault,
-                      input.parentDefaultInverse,
-                      input.parentExpressionAuthored ? input.parentExpression
-                                                     : posed);
-        posed = Math::RoundTripCheckpoint(matrix);
-    }
-    return posed;
-}
 template <class Vector> struct RigExecSpaceSwitchRecordT {
     std::vector<int> filters;
     Vector twistAxis{1, 0, 0};
