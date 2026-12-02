@@ -237,15 +237,18 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
     }
     case Read::Bend:
         return _RrSolverScalar(
-            type, p.ReadSolver(lookup.object, RrSolverBend).f64, value, error);
+            type, RigExecToReal(p.ReadSolver(lookup.object, RrSolverBend).f64),
+            value, error);
     case Read::UpperOffset:
         return _RrSolverScalar(
-            type, p.ReadSolver(lookup.object, RrSolverUpperOffset).f64, value,
-            error);
+            type,
+            RigExecToReal(p.ReadSolver(lookup.object, RrSolverUpperOffset).f64),
+            value, error);
     case Read::LowerOffset:
         return _RrSolverScalar(
-            type, p.ReadSolver(lookup.object, RrSolverLowerOffset).f64, value,
-            error);
+            type,
+            RigExecToReal(p.ReadSolver(lookup.object, RrSolverLowerOffset).f64),
+            value, error);
     case Read::Stretch:
         return _RrSolverScalar(type,
                                p.ReadSolver(lookup.object, RrSolverStretch).f32,
@@ -261,14 +264,18 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
     case Read::UpperScale:
         return _RrSolverScalar(
             type,
-            s.upperScale ? p.ReadSolver(lookup.object, RrSolverUpperScale).f64
-                         : 1.0,
+            RigExecToReal(
+                s.upperScale
+                    ? p.ReadSolver(lookup.object, RrSolverUpperScale).f64
+                    : 1.0),
             value, error);
     case Read::LowerScale:
         return _RrSolverScalar(
             type,
-            s.lowerScale ? p.ReadSolver(lookup.object, RrSolverLowerScale).f64
-                         : 1.0,
+            RigExecToReal(
+                s.lowerScale
+                    ? p.ReadSolver(lookup.object, RrSolverLowerScale).f64
+                    : 1.0),
             value, error);
     case Read::SoftDistance:
         return _RrSolverScalar(
@@ -323,8 +330,9 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
         return rest(s.end, static_cast<rigExecRig::PointLandmarks *>(value));
     case Read::TwistTurns:
         return _RrSolverScalar(
-            type, p.ReadSolver(lookup.object, RrSolverTwistTurns).f64, value,
-            error);
+            type,
+            RigExecToReal(p.ReadSolver(lookup.object, RrSolverTwistTurns).f64),
+            value, error);
     case Read::DriverPoints: {
         if (!_RrSolverType<rigExecStd::Vec3f>(type, true) ||
             lookup.object >= p.store.ribbonConstant.size())
