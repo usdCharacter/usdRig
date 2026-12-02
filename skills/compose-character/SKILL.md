@@ -237,6 +237,79 @@ render, a screenshot of authored keys, or a viewport look that never ran
 is not evidence of deformation. Keep shoulder/elbow/carpus and
 hip/stifle/hock as distinct landmarks rather than one chain.
 
+### Record release and landing for each paw
+
+For a gait delivery, keep one row per paw and gait covering release and
+landing for each paw: `gait, side/paw, bearing interval, release frame,
+landing frame, reference phase, discrepancy`. State the time base — frame
+rate, first frame, and where the loop boundary falls — in the record
+itself.
+
+Measure a row from consecutive evaluations of the rig: `rigexec.Rig.compile()`
+then `evaluate(frame)` on every frame of the gait cycle, and the height above
+the recorded ground plane of the paw patch — the documented weighted indices
+for that paw — of `pose.moved_property("<mesh>.points")`. Release is the last
+frame the patch is still inside the bearing band, landing the first frame it
+is inside it again. Record planted drift measured after subtracting the
+intended travel of the character between those evaluations, so a paw that
+holds its position while the body advances still reads as sliding.
+
+Compare each row against the phases of the cited reference, never against the
+sequence the animation generator assumed and never against an invented
+canonical walk. A checker asserting the pairing its own generator authored
+proves nothing. Re-inspect explicitly the frames a reviewer names, on both
+sides, for sliding relative to the intended travel and for folding or
+inversion. The record and its renders ship inside the delivered archive;
+prove them through the member-listing rule under
+`Package the delivery as one archive` below.
+
+### Separate landmark fit, parenting, pole direction and reach from animation timing
+
+Work through landmark fit, parenting, pole direction and reach, then
+animation timing, in that order, holding the fit fixed before examining the
+next cause. Report each limb on its own line together with the alternatives
+the evidence does not yet rule out: a landmark at a joint the mesh does not
+bend, a parent that carries motion the child should not, a pole direction on
+the wrong side of the joint, a reach too short for the stride, or timing that
+lands the paw outside the reference phase. Name each as a candidate:
+these are possible causes, not findings. Four disputed limbs, a solver
+reserve, or a soft clamp is not by itself evidence of a shared-chain defect.
+Keep the repair in the layer that owns it: fit values and weights in the
+character's fit layer, wiring in the bindings plus the documented rebuild.
+
+### Reproduce a component defect without the character
+
+Before changing a shared component, build a character-independent reproducer:
+reproduce the disputed behavior with the component alone in a fresh namespace
+at two sizes. That is the shape
+[test_components.py](../../asset_lib/components/test_components.py) already
+uses — one `leg` fitted at 0.5 and 2.0 with a `UsdGeom.Points` stand-in,
+compiled, checked against the CPU reference, checked for confined motion, and
+checked to refuse a missing fit opinion. If the reproducer does not reproduce
+the behavior, the cause is that character's fit or bindings and the component
+stays untouched. When a component change is warranted it ships as its own
+change with the focused component checks, keeps the manifest ports and the
+fit/composition separation, and never names a mover in runtime dispatch or a
+registry lookup.
+
+### Keep the verdicts apart
+
+Report three tracks that never collapse into one "passed" line. Arithmetic
+and composition validity: compile, valid and finite poses, CPU-reference
+parity, `validate_component`, the package gate. The physical result: landmark
+placement, adjacency and surface continuity, aperture, contact, sliding and
+inversion measurements. An independent visual judgment of the rig.
+
+CPU-reference parity certifies evaluator agreement, not plausible motion, and
+a checker whose own assertions passed does not overrule an observed silhouette
+defect. For `not run` handling, and for keeping the package record separate
+from the independent quality verdict of the rig (for example an advisory
+model's medium verdict), follow `Report the package gate` below.
+
+A request with no gait requirement is one of the non-gait requests: it keeps
+the ordinary representative-pose checks above (face, gaze, blink and limb
+limits where those exist) and is not asked for gait evidence.
+
 ### Package the delivery as one archive
 
 Build one archive for the delivery, and record the authoring head (commit id)
