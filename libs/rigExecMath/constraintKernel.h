@@ -130,7 +130,8 @@ QuatFromEulerDegrees(const Double &degrees, Order order)
         matrix =
             matrix * Mat4(Rotation(axes[axis], degrees[axis]), Double(0.0));
     }
-    return matrix.ExtractRotation().GetQuat().GetNormalized();
+    return typename RigExecDualQuatMath<Point, Double>::Quat(
+        matrix.ExtractRotation().GetQuat().GetNormalized());
 }
 
 template <class Point, class Double, class Order>
@@ -801,7 +802,7 @@ RigExecApplyAimConstraintKernel(const F &input, const Double &targetPoint,
     twistMatrix.SetRotate(twist);
     aimedMatrix = aimedMatrix * swingMatrix * twistMatrix;
     const Quat aimedRotation =
-        aimedMatrix.ExtractRotation().GetQuat().GetNormalized();
+        Quat(aimedMatrix.ExtractRotation().GetQuat().GetNormalized());
 
     const Double inputEuler = EulerDegreesFromQuat<Point, Double>(
         inputRotation, params.rotationOrder);

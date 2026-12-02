@@ -118,8 +118,8 @@ template <class Point, class Double> struct Ops {
     {
         const Double from = fromAxis.GetNormalized();
         const Double to = toAxis.GetNormalized();
-        const RigExecReal dot =
-            std::min(std::max(Math::Dot(from, to), -1.0), 1.0);
+        const RigExecReal dot = std::min(
+            std::max(Math::Dot(from, to), -RigExecReal(1.0)), RigExecReal(1.0));
         Double rotationAxis = Math::Cross(from, to);
         const RigExecReal sinAngle = rotationAxis.GetLength();
         RigExecReal angle = 0.0;
@@ -189,7 +189,8 @@ template <class Point, class Double> struct Ops {
         basis->xLength = xLength;
         basis->yLength = yLength;
         basis->zLength = zLength;
-        basis->handedness = determinant < 0.0 ? -1.0 : 1.0;
+        basis->handedness = determinant < RigExecReal(0.0) ? -RigExecReal(1.0)
+                                                           : RigExecReal(1.0);
         return true;
     }
 
@@ -249,8 +250,10 @@ template <class Point, class Double> struct Ops {
     static RigExecReal SignedAngle(const Double &from, const Double &to,
                                    const Double &unitAxis)
     {
-        return std::atan2(Math::Dot(unitAxis, Math::Cross(from, to)),
-                          std::min(std::max(Math::Dot(from, to), -1.0), 1.0));
+        return std::atan2(
+            Math::Dot(unitAxis, Math::Cross(from, to)),
+            std::min(std::max(Math::Dot(from, to), -RigExecReal(1.0)),
+                     RigExecReal(1.0)));
     }
 
     template <class F>

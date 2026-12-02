@@ -13,6 +13,7 @@
 #include "limbStretchKernel.h"
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <array>
@@ -55,7 +56,7 @@ MatrixToFrame(const std::array<Double, 4> &rest, const M &matrix)
     const Mat3 posed(p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2],
                      p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2],
                      p[3][0] - p[0][0], p[3][1] - p[0][1], p[3][2] - p[0][2]);
-    const RigExecReal det = posed.GetDeterminant();
+    const RigExecReal det = rigExec::RigExecToReal(posed.GetDeterminant());
     if (det < 0)
         frame.flags |= kFrameReflected;
     const RigExecReal eps = FrameEpsilon(rest);

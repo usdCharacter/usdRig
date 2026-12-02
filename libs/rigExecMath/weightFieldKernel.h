@@ -8,6 +8,7 @@
 #include "matrixKernel.h"
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <array>
@@ -75,7 +76,7 @@ RigExecRigidWorldToLocalKernel(const std::array<D, 4> &points, bool valid,
             if (!std::isfinite(placement[i][j]))
                 return false;
     const M rigid = removeScaleShear(placement);
-    const RigExecReal det = rigid.GetDeterminant();
+    const RigExecReal det = rigExec::RigExecToReal(rigid.GetDeterminant());
     if (!std::isfinite(det) ||
         std::abs(det) < kRigExecWeightFrameSingularDeterminant)
         return false;

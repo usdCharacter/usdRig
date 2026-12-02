@@ -12,6 +12,7 @@
 #include "borrowedSpan.h"
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 namespace rigExec {
 enum class RigExecSurfaceSnapMode {
     OnSurface,
@@ -27,7 +28,7 @@ RigExecSurfaceSnapValidMatrix(const M &m)
         for (int j = 0; j < 4; ++j)
             if (!std::isfinite(m[i][j]))
                 return false;
-    const RigExecReal determinant = m.GetDeterminant();
+    const RigExecReal determinant = rigExec::RigExecToReal(m.GetDeterminant());
     return m[0][3] == 0 && m[1][3] == 0 && m[2][3] == 0 && m[3][3] == 1 &&
            std::isfinite(determinant) &&
            std::abs(determinant) >= kRigExecSingularMatrixDeterminant;

@@ -7,6 +7,7 @@
 #include "rigExecMath/real.h"
 #include "wrinkleSettings.h"
 #include "meshConnectivity.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <array>
@@ -288,7 +289,7 @@ RigExecApplyWrinkleWithTopology(std::vector<Point> *points,
                 std::max(RigExecReal(0.0),
                          RigExecReal(1.0) -
                              strain / (localCompression + RigExecReal(.002))),
-                8));
+                RigExecReal(8)));
         }
     }
     // One alternate buffer for all passes, swapped between them: each

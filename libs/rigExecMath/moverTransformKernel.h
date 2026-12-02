@@ -7,6 +7,7 @@
 /// Gf or the runtime types, so they agree bit for bit.
 
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 
 namespace rigExec {
 
@@ -95,7 +96,8 @@ RigExecClusterInPointFrameT(const Mat4 &m, const Mat4 &space, bool posedPoints,
         }
         Mat4 scale(1.0), unscale(1.0);
         scale.SetScale(k);
-        unscale.SetScale(Vec3(1.0 / k[0], 1.0 / k[1], 1.0 / k[2]));
+        unscale.SetScale(Vec3(RigExecReal(1.0) / k[0], RigExecReal(1.0) / k[1],
+                              RigExecReal(1.0) / k[2]));
         out = unscale * m * scale;
     }
     RigExecSetAffineColumnT(&out);

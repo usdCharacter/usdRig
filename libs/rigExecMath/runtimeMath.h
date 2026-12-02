@@ -132,8 +132,8 @@ template <class S> struct RrVec2T {
     }
     RrVec2T &operator*=(double s)
     {
-        _data[0] *= s;
-        _data[1] *= s;
+        _data[0] = static_cast<S>(_data[0] * s);
+        _data[1] = static_cast<S>(_data[1] * s);
         return *this;
     }
     RrVec2T &operator/=(double s)
@@ -285,9 +285,9 @@ template <class S> struct RrVec3T {
     }
     RrVec3T &operator*=(double s)
     {
-        _data[0] *= s;
-        _data[1] *= s;
-        _data[2] *= s;
+        _data[0] = static_cast<S>(_data[0] * s);
+        _data[1] = static_cast<S>(_data[1] * s);
+        _data[2] = static_cast<S>(_data[2] * s);
         return *this;
     }
     RrVec3T &operator/=(double s)
@@ -423,10 +423,10 @@ template <class S> struct RrVec4T {
     }
     RrVec4T &operator*=(double s)
     {
-        _data[0] *= s;
-        _data[1] *= s;
-        _data[2] *= s;
-        _data[3] *= s;
+        _data[0] = static_cast<S>(_data[0] * s);
+        _data[1] = static_cast<S>(_data[1] * s);
+        _data[2] = static_cast<S>(_data[2] * s);
+        _data[3] = static_cast<S>(_data[3] * s);
         return *this;
     }
     RrVec4T &operator/=(double s)
@@ -724,15 +724,15 @@ template <class S> struct RrMat3T {
 
     RrMat3T &operator*=(double d)
     {
-        _mtx[0][0] *= d;
-        _mtx[0][1] *= d;
-        _mtx[0][2] *= d;
-        _mtx[1][0] *= d;
-        _mtx[1][1] *= d;
-        _mtx[1][2] *= d;
-        _mtx[2][0] *= d;
-        _mtx[2][1] *= d;
-        _mtx[2][2] *= d;
+        _mtx[0][0] = static_cast<S>(_mtx[0][0] * d);
+        _mtx[0][1] = static_cast<S>(_mtx[0][1] * d);
+        _mtx[0][2] = static_cast<S>(_mtx[0][2] * d);
+        _mtx[1][0] = static_cast<S>(_mtx[1][0] * d);
+        _mtx[1][1] = static_cast<S>(_mtx[1][1] * d);
+        _mtx[1][2] = static_cast<S>(_mtx[1][2] * d);
+        _mtx[2][0] = static_cast<S>(_mtx[2][0] * d);
+        _mtx[2][1] = static_cast<S>(_mtx[2][1] * d);
+        _mtx[2][2] = static_cast<S>(_mtx[2][2] * d);
         return *this;
     }
 
@@ -1118,22 +1118,22 @@ template <class S> struct RrMat4T {
 
     RrMat4T &operator*=(double d)
     {
-        _mtx[0][0] *= d;
-        _mtx[0][1] *= d;
-        _mtx[0][2] *= d;
-        _mtx[0][3] *= d;
-        _mtx[1][0] *= d;
-        _mtx[1][1] *= d;
-        _mtx[1][2] *= d;
-        _mtx[1][3] *= d;
-        _mtx[2][0] *= d;
-        _mtx[2][1] *= d;
-        _mtx[2][2] *= d;
-        _mtx[2][3] *= d;
-        _mtx[3][0] *= d;
-        _mtx[3][1] *= d;
-        _mtx[3][2] *= d;
-        _mtx[3][3] *= d;
+        _mtx[0][0] = static_cast<S>(_mtx[0][0] * d);
+        _mtx[0][1] = static_cast<S>(_mtx[0][1] * d);
+        _mtx[0][2] = static_cast<S>(_mtx[0][2] * d);
+        _mtx[0][3] = static_cast<S>(_mtx[0][3] * d);
+        _mtx[1][0] = static_cast<S>(_mtx[1][0] * d);
+        _mtx[1][1] = static_cast<S>(_mtx[1][1] * d);
+        _mtx[1][2] = static_cast<S>(_mtx[1][2] * d);
+        _mtx[1][3] = static_cast<S>(_mtx[1][3] * d);
+        _mtx[2][0] = static_cast<S>(_mtx[2][0] * d);
+        _mtx[2][1] = static_cast<S>(_mtx[2][1] * d);
+        _mtx[2][2] = static_cast<S>(_mtx[2][2] * d);
+        _mtx[2][3] = static_cast<S>(_mtx[2][3] * d);
+        _mtx[3][0] = static_cast<S>(_mtx[3][0] * d);
+        _mtx[3][1] = static_cast<S>(_mtx[3][1] * d);
+        _mtx[3][2] = static_cast<S>(_mtx[3][2] * d);
+        _mtx[3][3] = static_cast<S>(_mtx[3][3] * d);
         return *this;
     }
 
@@ -1408,9 +1408,9 @@ template <class S> struct RrMat4T {
         sInv.SetIdentity();
         for (int i = 0; i < 3; i++) {
             if (eigenvalues[i] < eps) {
-                (*s)[i] = detSign * eps;
+                (*s)[i] = static_cast<S>(detSign * eps);
             } else {
-                (*s)[i] = detSign * std::sqrt(eigenvalues[i]);
+                (*s)[i] = static_cast<S>(detSign * std::sqrt(eigenvalues[i]));
             }
             sInv._mtx[i][i] = 1.0 / (*s)[i];
         }
@@ -1472,14 +1472,14 @@ template <class S> struct RrMat4T {
         y13 = x12 * x33 - x32 * x13;
         y23 = x22 * x33 - x32 * x23;
 
-        z30 = x11 * y02 - x21 * y01 - x01 * y12;
-        z20 = x01 * y13 - x11 * y03 + x31 * y01;
-        z10 = x21 * y03 - x31 * y02 - x01 * y23;
-        z00 = x11 * y23 - x21 * y13 + x31 * y12;
-        z31 = x00 * y12 - x10 * y02 + x20 * y01;
-        z21 = x10 * y03 - x30 * y01 - x00 * y13;
-        z11 = x00 * y23 - x20 * y03 + x30 * y02;
-        z01 = x20 * y13 - x30 * y12 - x10 * y23;
+        z30 = static_cast<S>(x11 * y02 - x21 * y01 - x01 * y12);
+        z20 = static_cast<S>(x01 * y13 - x11 * y03 + x31 * y01);
+        z10 = static_cast<S>(x21 * y03 - x31 * y02 - x01 * y23);
+        z00 = static_cast<S>(x11 * y23 - x21 * y13 + x31 * y12);
+        z31 = static_cast<S>(x00 * y12 - x10 * y02 + x20 * y01);
+        z21 = static_cast<S>(x10 * y03 - x30 * y01 - x00 * y13);
+        z11 = static_cast<S>(x00 * y23 - x20 * y03 + x30 * y02);
+        z01 = static_cast<S>(x20 * y13 - x30 * y12 - x10 * y23);
 
         double det = x30 * z30 + x20 * z20 + x10 * z10 + x00 * z00;
         if (detPtr) {
@@ -1586,17 +1586,17 @@ template <class S> struct RrMat4T {
 
     void _SetRotateFromQuat(S r, const Vec3 &i)
     {
-        _mtx[0][0] = 1.0 - 2.0 * (i[1] * i[1] + i[2] * i[2]);
-        _mtx[0][1] = 2.0 * (i[0] * i[1] + i[2] * r);
-        _mtx[0][2] = 2.0 * (i[2] * i[0] - i[1] * r);
+        _mtx[0][0] = static_cast<S>(1.0 - 2.0 * (i[1] * i[1] + i[2] * i[2]));
+        _mtx[0][1] = static_cast<S>(2.0 * (i[0] * i[1] + i[2] * r));
+        _mtx[0][2] = static_cast<S>(2.0 * (i[2] * i[0] - i[1] * r));
 
-        _mtx[1][0] = 2.0 * (i[0] * i[1] - i[2] * r);
-        _mtx[1][1] = 1.0 - 2.0 * (i[2] * i[2] + i[0] * i[0]);
-        _mtx[1][2] = 2.0 * (i[1] * i[2] + i[0] * r);
+        _mtx[1][0] = static_cast<S>(2.0 * (i[0] * i[1] - i[2] * r));
+        _mtx[1][1] = static_cast<S>(1.0 - 2.0 * (i[2] * i[2] + i[0] * i[0]));
+        _mtx[1][2] = static_cast<S>(2.0 * (i[1] * i[2] + i[0] * r));
 
-        _mtx[2][0] = 2.0 * (i[2] * i[0] + i[1] * r);
-        _mtx[2][1] = 2.0 * (i[1] * i[2] - i[0] * r);
-        _mtx[2][2] = 1.0 - 2.0 * (i[1] * i[1] + i[0] * i[0]);
+        _mtx[2][0] = static_cast<S>(2.0 * (i[2] * i[0] + i[1] * r));
+        _mtx[2][1] = static_cast<S>(2.0 * (i[1] * i[2] - i[0] * r));
+        _mtx[2][2] = static_cast<S>(1.0 - 2.0 * (i[1] * i[1] + i[0] * i[0]));
     }
 
     RrMat4T &SetRotateOnly(const Quat &rot);
@@ -1959,7 +1959,7 @@ RrSlerp(double alpha, const RrQuatT<S> &q0, const RrQuatT<S> &q1)
         scale1 = -scale1;
     }
 
-    return scale0 * q0 + scale1 * q1;
+    return static_cast<S>(scale0) * q0 + static_cast<S>(scale1) * q1;
 }
 
 template <class S>
@@ -2010,7 +2010,7 @@ template <class S> struct RrRotationT {
         if (len > kRrMinVectorLength) {
             S x = std::acos(RrClamp(quat.GetReal(), S(-1.0), S(1.0)));
             SetAxisAngle(quat.GetImaginary() / len,
-                         2.0 * RrRadiansToDegrees(x));
+                         static_cast<S>(2.0 * RrRadiansToDegrees(x)));
         } else {
             SetIdentity();
         }
@@ -2037,7 +2037,8 @@ template <class S> struct RrRotationT {
         }
 
         Vec3 axis = RrCross(rotateFrom, rotateTo).GetNormalized();
-        return SetAxisAngle(axis, RrRadiansToDegrees(std::acos(cos)));
+        return SetAxisAngle(axis,
+                            static_cast<S>(RrRadiansToDegrees(std::acos(cos))));
     }
 
     RrRotationT &SetIdentity()
@@ -2058,7 +2059,7 @@ template <class S> struct RrRotationT {
 
     Quat GetQuat() const
     {
-        S radians = RrDegreesToRadians(_angle) / 2.0;
+        S radians = static_cast<S>(RrDegreesToRadians(_angle) / 2.0);
         S sinR, cosR;
         RrSinCos(radians, &sinR, &cosR);
         Vec3 axis = _axis * sinR;
@@ -2107,8 +2108,9 @@ template <class S> struct RrRotationT {
             r2 = -r2;
         }
 
-        return Vec3(RrRadiansToDegrees(r0), RrRadiansToDegrees(r1),
-                    RrRadiansToDegrees(r2));
+        return Vec3(static_cast<S>(RrRadiansToDegrees(r0)),
+                    static_cast<S>(RrRadiansToDegrees(r1)),
+                    static_cast<S>(RrRadiansToDegrees(r2)));
     }
 
     Vec3 TransformDir(const Vec3 &vec) const
@@ -2143,15 +2145,16 @@ RrMat4T<S>::ExtractRotationQuat() const
     S r;
 
     if (_mtx[0][0] + _mtx[1][1] + _mtx[2][2] > _mtx[i][i]) {
-        r = 0.5 * std::sqrt(_mtx[0][0] + _mtx[1][1] + _mtx[2][2] + _mtx[3][3]);
-        im = Vec3((_mtx[1][2] - _mtx[2][1]) / (4.0 * r),
-                  (_mtx[2][0] - _mtx[0][2]) / (4.0 * r),
-                  (_mtx[0][1] - _mtx[1][0]) / (4.0 * r));
+        r = static_cast<S>(
+            0.5 * std::sqrt(_mtx[0][0] + _mtx[1][1] + _mtx[2][2] + _mtx[3][3]));
+        im = Vec3(static_cast<S>((_mtx[1][2] - _mtx[2][1]) / (4.0 * r)),
+                  static_cast<S>((_mtx[2][0] - _mtx[0][2]) / (4.0 * r)),
+                  static_cast<S>((_mtx[0][1] - _mtx[1][0]) / (4.0 * r)));
     } else {
         int j = (i + 1) % 3;
         int k = (i + 2) % 3;
-        S q =
-            0.5 * std::sqrt(_mtx[i][i] - _mtx[j][j] - _mtx[k][k] + _mtx[3][3]);
+        S q = static_cast<S>(
+            0.5 * std::sqrt(_mtx[i][i] - _mtx[j][j] - _mtx[k][k] + _mtx[3][3]));
 
         im[i] = q;
         im[j] = (_mtx[i][j] + _mtx[j][i]) / (4 * q);
@@ -2326,15 +2329,15 @@ RrMat4T<S>::Orthonormalize(bool issueWarning)
     RrVec3T<double> r2(_mtx[2][0], _mtx[2][1], _mtx[2][2]);
     bool result = RrOrthogonalizeBasis(&r0, &r1, &r2, true);
 
-    _mtx[0][0] = r0[0];
-    _mtx[0][1] = r0[1];
-    _mtx[0][2] = r0[2];
-    _mtx[1][0] = r1[0];
-    _mtx[1][1] = r1[1];
-    _mtx[1][2] = r1[2];
-    _mtx[2][0] = r2[0];
-    _mtx[2][1] = r2[1];
-    _mtx[2][2] = r2[2];
+    _mtx[0][0] = static_cast<S>(r0[0]);
+    _mtx[0][1] = static_cast<S>(r0[1]);
+    _mtx[0][2] = static_cast<S>(r0[2]);
+    _mtx[1][0] = static_cast<S>(r1[0]);
+    _mtx[1][1] = static_cast<S>(r1[1]);
+    _mtx[1][2] = static_cast<S>(r1[2]);
+    _mtx[2][0] = static_cast<S>(r2[0]);
+    _mtx[2][1] = static_cast<S>(r2[1]);
+    _mtx[2][2] = static_cast<S>(r2[2]);
 
     if (_mtx[3][3] != 1.0 && !RrIsClose(_mtx[3][3], 0.0, kRrMinVectorLength)) {
         _mtx[3][0] /= _mtx[3][3];

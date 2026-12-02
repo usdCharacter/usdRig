@@ -8,7 +8,10 @@
 
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 
+#include <type_traits>
+#include <utility>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -218,8 +221,8 @@ RigExecDecomposePartialTransformKernel(const M &transform)
     // than inside it. Matrix extraction may choose either quaternion sign;
     // fractional weights follow the shortest arc for both.
     const auto rotation = basis.ExtractRotation();
-    d.axis = rotation.GetAxis().GetNormalized();
-    d.angle = rotation.GetAngle();
+    d.axis = D(rotation.GetAxis().GetNormalized());
+    d.angle = rigExec::RigExecToReal(rotation.GetAngle());
     if (d.angle > 180.0)
         d.angle -= 360.0;
     d.translation = transform.ExtractTranslation();
@@ -246,13 +249,15 @@ M
 RigExecApplyPartialDecompositionKernel(
     const RigExecPartialDecompositionOf<D> &d, RigExecReal w)
 {
-    M scaled(1.0);
-    scaled.SetScale(D(1.0 + (d.scale[0] - 1.0) * w,
-                      1.0 + (d.scale[1] - 1.0) * w,
-                      1.0 + (d.scale[2] - 1.0) * w));
+    M scaled(RigExecReal(1.0));
+    scaled.SetScale(D(RigExecReal(1.0) + (d.scale[0] - RigExecReal(1.0)) * w,
+                      RigExecReal(1.0) + (d.scale[1] - RigExecReal(1.0)) * w,
+                      RigExecReal(1.0) + (d.scale[2] - RigExecReal(1.0)) * w));
     using Rotation = decltype(M(1.0).ExtractRotation());
+    using RotationAxis =
+        std::decay_t<decltype(std::declval<const Rotation &>().GetAxis())>;
     M out(1.0);
-    out.SetRotate(Rotation(d.axis, d.angle * w));
+    out.SetRotate(Rotation(RotationAxis(d.axis), d.angle * w));
     out = scaled * out;
     if (d.smallAngle) {
         out.SetTranslateOnly(d.translation * w);

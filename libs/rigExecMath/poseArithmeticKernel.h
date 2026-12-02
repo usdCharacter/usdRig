@@ -4,6 +4,7 @@
 #include "mlpKernel.h"
 #include "rbfMethodKernel.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include <algorithm>
 #include <memory>
 #include <string>
@@ -191,9 +192,10 @@ RigExecRunSpaceSwitchArithmetic(const Record &record, const Input &input,
     const M local =
         unswitched * input.parentPosed.GetInverse() * input.parentDefault;
     const M localInverse = local.GetInverse();
-    RigExecReal active = std::isfinite(input.active) ? input.active : 0.0;
-    active =
-        std::max(0.0, std::min(active, RigExecReal(input.sources.size() - 1)));
+    RigExecReal active = rigExec::RigExecToReal(
+        std::isfinite(input.active) ? input.active : 0.0);
+    active = std::max(RigExecReal(0.0),
+                      std::min(active, RigExecReal(input.sources.size() - 1)));
     const size_t lower = size_t(std::floor(active));
     const size_t upper = std::min(lower + 1, input.sources.size() - 1);
     const RigExecReal blend = active - RigExecReal(lower);
@@ -365,7 +367,8 @@ RigExecRunPoseInterpolatorArithmetic(Record &record, const Input &input,
     // euclidean distance or a network does not see the extraction's sign.
     const auto push = [](std::vector<RigExecReal> *row, const Q &q) {
         const auto &v = q.GetImaginary();
-        const RigExecReal s = q.GetReal() < 0.0 ? -1.0 : 1.0;
+        const RigExecReal s =
+            rigExec::RigExecToReal(q.GetReal() < 0.0 ? -1.0 : 1.0);
         row->push_back(s * v[0]);
         row->push_back(s * v[1]);
         row->push_back(s * v[2]);

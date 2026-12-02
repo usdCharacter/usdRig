@@ -609,7 +609,8 @@ template <class M> struct RigExecAffineFrameKernel {
                 y /= std::sqrt(y2);
         }
         RigExecReal lx = x.Normalize(), lz = z.Normalize();
-        RigExecReal cosine = std::clamp(M::Dot(x, z), -1.0, 1.0);
+        RigExecReal cosine =
+            std::clamp(M::Dot(x, z), -RigExecReal(1.0), RigExecReal(1.0));
         if (std::abs(cosine) > 1e-4 &&
             std::abs(cosine) < 1 - 1.1920928955078125e-7) {
             auto sum = x + z, difference = x - z;
@@ -617,8 +618,8 @@ template <class M> struct RigExecAffineFrameKernel {
             difference.Normalize();
             x = (sum + difference) / std::sqrt(2.0);
             z = (sum - difference) / std::sqrt(2.0);
-            RigExecReal area =
-                std::sqrt(std::sqrt(std::max(0.0, 1 - cosine * cosine)));
+            RigExecReal area = std::sqrt(
+                std::sqrt(std::max(RigExecReal(0.0), 1 - cosine * cosine)));
             lx *= area;
             lz *= area;
         }
@@ -675,8 +676,8 @@ template <class M> struct RigExecAffineFrameKernel {
                 }
             }
             if (mode == "AVERAGE")
-                Rescale(adjusted,
-                        Vec3d(std::cbrt(std::abs(parent.GetDeterminant()))));
+                Rescale(adjusted, Vec3d(RigExecReal(std::cbrt(
+                                      std::abs(parent.GetDeterminant())))));
             rotationScale = rest * adjusted;
             if (mode == "FIX_SHEAR")
                 Orthogonalize(rotationScale, false);
@@ -774,8 +775,9 @@ template <class M> struct RigExecAffineFrameKernel {
         } else if (sine < 0.1f)
             angle = cosine < 0 ? float(3.14159265358979323846) - std::asin(sine)
                                : std::asin(sine);
-        auto rotation = M::Rotation(M::ToDouble(perpendicular),
-                                    angle * 180 / 3.14159265358979323846);
+        auto rotation =
+            M::Rotation(M::ToDouble(perpendicular),
+                        angle * 180 / RigExecReal(3.14159265358979323846));
         auto origin = m.ExtractTranslation();
         m *= rotation;
         m.SetTranslateOnly(origin);
@@ -1021,7 +1023,8 @@ template <class M> struct RigExecAffineFrameKernel {
             bool uniform = in.uniformScale;
             if (uniform) {
                 RigExecReal product =
-                    axes == 7 ? std::abs(source.GetDeterminant()) : 1;
+                    axes == 7 ? RigExecReal(std::abs(source.GetDeterminant()))
+                              : RigExecReal(1);
                 if (axes != 7)
                     for (int i = 0; i < 3; ++i)
                         if (axes & (1 << i))

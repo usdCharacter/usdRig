@@ -11,6 +11,8 @@
 #include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 
+#include <type_traits>
+#include <utility>
 #include <array>
 #include <cmath>
 #include <vector>
@@ -29,7 +31,10 @@ template <class Real> struct RrAffineMathT {
     {
         return RrDot(a, b);
     }
-    static float Dot(const RrVec3f &a, const RrVec3f &b)
+    template <class V, std::enable_if_t<std::is_same_v<V, RrVec3f> &&
+                                            !std::is_same_v<Real, float>,
+                                        int> = 0>
+    static float Dot(const V &a, const V &b)
     {
         return RrDot(a, b);
     }

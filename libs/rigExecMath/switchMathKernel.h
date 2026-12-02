@@ -9,6 +9,7 @@
 
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <array>
@@ -60,7 +61,7 @@ RigExecPointsToMatrixT(const std::array<Vec3, 4> &restPoints,
 {
     const Mat3 mq = RigExecRowBasisT<Mat3>(restPoints);
     const Mat3 mp = RigExecRowBasisT<Mat3>(posePoints);
-    const RigExecReal det = mq.GetDeterminant();
+    const RigExecReal det = rigExec::RigExecToReal(mq.GetDeterminant());
     const RigExecReal eps = RigExecFrameEpsilonT(restPoints);
     if (std::abs(det) < eps * eps * eps) {
         if (matrix)
@@ -87,7 +88,8 @@ RigExecMatrixToPointsT(const std::array<Vec3, 4> &restPoints,
     std::array<Vec3, 4> points;
     for (size_t i = 0; i < 4; ++i)
         points[i] = matrix.TransformAffine(restPoints[i]);
-    const RigExecReal det = RigExecRowBasisT<Mat3>(points).GetDeterminant();
+    const RigExecReal det =
+        rigExec::RigExecToReal(RigExecRowBasisT<Mat3>(points).GetDeterminant());
     const RigExecReal eps = RigExecFrameEpsilonT(restPoints);
     *reflected = det < 0;
     *degenerate = std::abs(det) <= eps * eps * eps;
@@ -127,14 +129,13 @@ RigExecElementOutSpaceT(const std::array<Vec3, 4> &posed,
     rm.SetIdentity();
     for (size_t a = 0; a < 3; ++a) {
         Vec3 direction = posed[a + 1] - origin;
-        const RigExecReal posedLength = direction.GetLength();
+        const auto posedLength = direction.GetLength();
         if (posedLength < kRigExecLengthEpsilon)
             return m;
         direction /= posedLength;
-        RigExecReal ratio = 1.0;
+        std::decay_t<decltype(posedLength)> ratio = 1.0;
         if (rest) {
-            const RigExecReal restLength =
-                ((*rest)[a + 1] - (*rest)[0]).GetLength();
+            const auto restLength = ((*rest)[a + 1] - (*rest)[0]).GetLength();
             if (restLength > kRigExecLengthEpsilon)
                 ratio = posedLength / restLength;
         }
@@ -282,7 +283,6 @@ RigExecBlendTransformsT(
     std::decay_t<decltype(std::declval<const Mat4 &>()[0][0])> weight,
     const Slerp &slerp)
 {
-    using Scalar = std::decay_t<decltype(std::declval<const Mat4 &>()[0][0])>;
     if (!(weight > 0.0))
         return a;
     if (weight >= 1.0)
@@ -295,8 +295,8 @@ RigExecBlendTransformsT(
     out.translation = (1 - weight) * da.translation + weight * db.translation;
     out.scale = (1 - weight) * da.scale + weight * db.scale;
     Quat target = db.rotation;
-    const Scalar cosArc = da.rotation.GetImaginary() * target.GetImaginary() +
-                          da.rotation.GetReal() * target.GetReal();
+    const auto cosArc = da.rotation.GetImaginary() * target.GetImaginary() +
+                        da.rotation.GetReal() * target.GetReal();
     if (cosArc < 0.0)
         target = Quat(-target.GetReal(), -target.GetImaginary());
     out.rotation = slerp(weight, da.rotation, target).GetNormalized();
@@ -324,10 +324,12 @@ RigExecFilterSpaceRotationT(const Mat4 &m, const Vec3 &axis, int filter)
     const Vec3 a = axis / length;
     D d = switchMathDetail::Decompose(m);
     const Quat q = d.rotation.GetNormalized();
-    const RigExecReal along = q.GetImaginary() * a;
-    Quat twist(q.GetReal(), a * along);
-    const RigExecReal norm = std::sqrt(twist.GetReal() * twist.GetReal() +
-                                       twist.GetImaginary().GetLengthSq());
+    using QuatVec = std::decay_t<decltype(q.GetImaginary())>;
+    const QuatVec qa(a);
+    const auto along = q.GetImaginary() * qa;
+    Quat twist(q.GetReal(), qa * along);
+    const auto norm = std::sqrt(twist.GetReal() * twist.GetReal() +
+                                twist.GetImaginary().GetLengthSq());
     if (norm < kRigExecQuatNormEpsilon)
         twist = Quat::GetIdentity();
     else
@@ -355,6 +357,8 @@ RigExecMaskTransformT(const Mat4 &m, const bool translation[3],
     using D = switchMathDetail::Decomposed<Mat4>;
     using Vec3 = typename D::Vec3;
     using Rotation = typename D::Rotation;
+    using RotationAxis =
+        std::decay_t<decltype(std::declval<const Rotation &>().GetAxis())>;
     D d = switchMathDetail::Decompose(m);
     for (int axis = 0; axis < 3; ++axis) {
         if (!translation[axis])
@@ -366,7 +370,10 @@ RigExecMaskTransformT(const Mat4 &m, const bool translation[3],
         const Mat4 r(Rotation(d.rotation), Vec3(0.0, 0.0, 0.0));
         RigExecReal x = 0.0, y = 0.0, z = 0.0;
         const RigExecReal r02 = r[0][2];
-        const RigExecReal sinY = r02 < -1.0 ? -1.0 : (r02 > 1.0 ? 1.0 : r02);
+        const RigExecReal sinY =
+            r02 < -RigExecReal(1.0)
+                ? -RigExecReal(1.0)
+                : (r02 > RigExecReal(1.0) ? RigExecReal(1.0) : r02);
         y = std::asin(sinY);
         if (std::abs(sinY) < 1.0 - kRigExecGimbalEpsilon) {
             x = std::atan2(r[1][2], r[2][2]);
@@ -377,17 +384,19 @@ RigExecMaskTransformT(const Mat4 &m, const bool translation[3],
         }
         const Vec3 axes[3] = {Vec3(1.0, 0.0, 0.0), Vec3(0.0, 1.0, 0.0),
                               Vec3(0.0, 0.0, 1.0)};
-        constexpr RigExecReal kDegrees = 180.0 / 3.14159265358979323846;
+        constexpr RigExecReal kDegrees =
+            RigExecReal(180.0) / RigExecReal(3.14159265358979323846);
         const RigExecReal angles[3] = {x * kDegrees, y * kDegrees,
                                        z * kDegrees};
         Mat4 composed(1.0);
         for (int axis = 0; axis < 3; ++axis) {
             if (!rotation[axis] || angles[axis] == 0.0)
                 continue;
-            composed = composed * Mat4(Rotation(axes[axis], angles[axis]),
-                                       Vec3(0.0, 0.0, 0.0));
+            composed = composed *
+                       Mat4(Rotation(RotationAxis(axes[axis]), angles[axis]),
+                            Vec3(0.0, 0.0, 0.0));
         }
-        d.rotation = composed.ExtractRotationQuat();
+        d.rotation = typename D::Quat(composed.ExtractRotationQuat());
     }
     return switchMathDetail::Recompose(d);
 }

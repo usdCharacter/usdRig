@@ -11,6 +11,7 @@
 #include "chainSolverKernel.h"
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <array>
@@ -136,10 +137,11 @@ MakeBasis(const F &frame)
     b.x = ax / b.lx;
     const Double up = ay - b.x * Math::Dot(b.x, ay);
     const RigExecReal upLength = up.GetLength();
-    if (upLength <= kRigExecSplineIkEpsilon * std::max(1.0, b.ly))
+    if (upLength <= kRigExecSplineIkEpsilon * std::max(RigExecReal(1.0), b.ly))
         return b;
     b.y = up / upLength;
-    b.handedness = (Math::Dot(Math::Cross(b.x, b.y), az) < 0.0) ? -1.0 : 1.0;
+    b.handedness = rigExec::RigExecToReal(
+        (Math::Dot(Math::Cross(b.x, b.y), az) < 0.0) ? -1.0 : 1.0);
     // A collapsed Z handle is rebuilt at unit length.
     if (b.lz <= kRigExecSplineIkEpsilon)
         b.lz = 1.0;
@@ -249,8 +251,8 @@ public:
                 bh = u;
             else
                 bl = u;
-            Double d(0.0);
-            Evaluate(u, nullptr, &d);
+            Double d(RigExecReal(0.0));
+            Evaluate(RigExecReal(u), nullptr, &d);
             const RigExecScratch speed = d.GetLength();
             RigExecScratch next = (speed > kRigExecSplineIkEpsilon)
                                       ? u - g / speed

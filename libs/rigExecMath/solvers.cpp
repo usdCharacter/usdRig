@@ -265,10 +265,11 @@ RigExecApplyAimConstraint(const RrPointFrame &input,
                                        ? -RigExecReal(1.0)
                                        : RigExecReal(1.0);
 
-    const RrRotation full(a0, a1);
-    const RrRotation partial(full.GetAxis(), full.GetAngle() * weight);
-    const RrVec3r newAim =
-        weight >= 1.0 ? a1 : partial.TransformDir(a0).GetNormalized();
+    const RrRotationr full(a0, a1);
+    const RrRotationr partial(full.GetAxis(), full.GetAngle() * weight);
+    const RrVec3r newAim = weight >= RigExecReal(1.0)
+                               ? a1
+                               : partial.TransformDir(a0).GetNormalized();
 
     const RigExecReal upLen = inUp.GetLength();
     const RigExecReal sideLen = inSide.GetLength();

@@ -11,6 +11,7 @@
 #include "frameParamsKernel.h"
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <array>
@@ -49,7 +50,7 @@ RigExecSwingTwistKernel(const Q &q, const Double &axis, Q *swing, Q *twist)
     if (len < kRigExecFrameBlendTwistNormEpsilon)
         *twist = Q::GetIdentity();
     else
-        *twist = t * (1.0 / len);
+        *twist = t * (RigExecReal(1.0) / len);
     *swing = q * twist->GetInverse();
 }
 

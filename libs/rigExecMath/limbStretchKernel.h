@@ -10,6 +10,7 @@
 
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <cmath>
@@ -127,7 +128,8 @@ RigExecScaleFrameAlong(V *points, const V &dir, RigExecReal factor)
                             points[a][2] - points[0][2]};
         const RigExecReal along = h[0] * u[0] + h[1] * u[1] + h[2] * u[2];
         for (int c = 0; c < 3; ++c) {
-            points[a][c] = points[0][c] + h[c] + (factor - 1.0) * along * u[c];
+            points[a][c] = rigExec::RigExecToReal(
+                points[0][c] + h[c] + (factor - 1.0) * along * u[c]);
         }
     }
 }

@@ -17,6 +17,7 @@
 #include "frameParamsKernel.h"
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <array>
@@ -145,7 +146,8 @@ DecomposeMatrix(const typename RigExecDualQuatMath<Point, Double>::Mat4 &matrix,
             const typename Math::Mat3 s = linear * rowR.GetTranspose();
             for (int i = 0; i < 3; ++i) {
                 for (int j = 0; j < 3; ++j) {
-                    (*stretch)[i][j] = 0.5 * (s[i][j] + s[j][i]);
+                    (*stretch)[i][j] =
+                        rigExec::RigExecToReal(0.5 * (s[i][j] + s[j][i]));
                 }
             }
         }

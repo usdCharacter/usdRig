@@ -3,6 +3,7 @@
 #include "rigExecMath/frameParamsKernel.h"
 #include "rigExecMath/realMath.h"
 #include "rigExecMath/switchMathKernel.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <cmath>
@@ -96,7 +97,7 @@ RigExecReconstructFrame(const std::array<RrVec3r, 4> &restPoints,
 
     if (args.policy == RigExecFramePolicy::Affine) {
         const RrMat3r posed = _RowBasis(posePoints);
-        const RigExecReal det = posed.GetDeterminant();
+        const RigExecReal det = rigExec::RigExecToReal(posed.GetDeterminant());
         const RigExecReal eps = RigExecFrameEpsilon(restPoints);
         frame.flags |= RigExecPointFrameAffine;
         if (det < 0) {

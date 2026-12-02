@@ -413,7 +413,7 @@ Invert(std::vector<RigExecReal> &m, size_t n)
     std::vector<RigExecReal> inverse(n * n, 0.0);
     std::vector<RigExecReal> column(n, 0.0);
     for (size_t j = 0; j < n; ++j) {
-        std::fill(column.begin(), column.end(), 0.0);
+        std::fill(column.begin(), column.end(), RigExecReal(0.0));
         column[j] = 1.0;
         Substitute(m, n, permute, column);
         for (size_t i = 0; i < n; ++i) {
