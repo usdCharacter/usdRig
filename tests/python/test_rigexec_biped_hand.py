@@ -76,8 +76,8 @@ def _inv_rigid(m):
             r[6], r[7], r[8], 0, nt[0], nt[1], nt[2], 1]
 
 
-def _close_frame(a, b, extent):
-    return rigexec_test_tol.CloseFrame(a, b, extent, _EPS)
+def _close_matrix(a, b, extent):
+    return rigexec_test_tol.CloseMatrix(a, b, extent, _EPS)
 
 
 def _set_avar(stage, path, name, value):
@@ -143,7 +143,7 @@ def _check_file(path, mode):
         want = _mul(rest[j], s)
         err = max(abs(p - q) for p, q in zip(want, moved[j]))
         worst = max(worst, err)
-        assert _close_frame(want, moved[j], extent), (j, want, moved[j])
+        assert _close_matrix(want, moved[j], extent), (j, want, moved[j])
     print("    %d finger joints ride S exactly (worst err %.2e)"
           % (len(joints), worst))
 
@@ -154,7 +154,7 @@ def _check_file(path, mode):
     _, curled = _frames()
     for j in joints:
         want = _mul(curled[j], s)
-        assert _close_frame(want, both[j], extent), (j, want, both[j])
+        assert _close_matrix(want, both[j], extent), (j, want, both[j])
     print("    wrist+curl == S of curl-only on all %d joints"
           % len(joints))
 
@@ -167,7 +167,7 @@ def _check_file(path, mode):
     s_ik = _mul(_inv_rigid(rest[_WRIST]), ik[_WRIST])
     for j in joints:
         want = _mul(rest[j], s_ik)
-        assert _close_frame(want, ik[j], extent), (j, want, ik[j])
+        assert _close_matrix(want, ik[j], extent), (j, want, ik[j])
     shift = math.dist(ik[_WRIST][12:15], rest[_WRIST][12:15])
     assert shift > 1.0, shift
     print("    half-blend IK move %.3f carries all %d joints"

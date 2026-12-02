@@ -201,7 +201,7 @@ def TestMatch(session):
                                read=published)
         after = session.Frame(control, plan)
         unmatched = session.Frame(control, {space: value})
-        _Check(rigexec_test_tol.CloseFrame(after, before, _EXTENT, 1e-6),
+        _Check(rigexec_test_tol.CloseMatrix(after, before, _EXTENT, 1e-6),
                "%s switched to space %g stays put (%.3g off)"
                % (control, value, _Max(after, before)))
         _Check(_Max(unmatched, before) > 1e-3,

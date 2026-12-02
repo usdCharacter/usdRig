@@ -242,7 +242,7 @@ def TestRoundTrip(session, limbs):
             delta = (back[path] - value + 180.0) % 360.0 - 180.0
             if path.name.startswith("avars:r"):
                 drift = math.radians(abs(delta))
-                limit = rigexec_test_tol.Length(math.radians(1e-4), _EXTENT)
+                limit = rigexec_test_tol.Unitless(math.radians(1e-4))
             else:
                 drift = abs(delta)
                 limit = rigexec_test_tol.Length(1e-4, _EXTENT)
