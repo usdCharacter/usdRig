@@ -1166,8 +1166,8 @@ _TestSyntheticBuilders()
     slotMeta.needBase.assign(slotCount, 0);
     slotMeta.publicationRoles.assign(slotCount, 0);
     constants.avarConstants.assign(11 * slotCount, 0.0);
-    RigExecWireMatrix4d identity{};
-    identity[0] = identity[5] = identity[10] = identity[15] = 1.0;
+    RigExecWireAffine34f identity{};
+    identity[0] = identity[4] = identity[8] = 1.0f;
     for (size_t slot = 0; slot < slotCount; ++slot) {
         constants.noScaleAvars.push_back(1);
         constants.rotationSign.push_back(0);
@@ -1180,10 +1180,10 @@ _TestSyntheticBuilders()
         constants.restRoundTrip.push_back(identity);
         constants.defaultRoundTrip.push_back(identity);
         constants.posedAuthoredM.push_back(identity);
-        std::array<RigExecWireVec3d, 4> landmarks{};
-        landmarks[1] = {1.0, 0.0, 0.0};
-        landmarks[2] = {0.0, 1.0, 0.0};
-        landmarks[3] = {0.0, 0.0, 1.0};
+        RigExecWireLandmarks landmarks{};
+        landmarks[1] = {1.0f, 0.0f, 0.0f};
+        landmarks[2] = {0.0f, 1.0f, 0.0f};
+        landmarks[3] = {0.0f, 0.0f, 1.0f};
         constants.restPts.push_back(landmarks);
         RigExecWireFrame restFrame;
         restFrame.points = landmarks;

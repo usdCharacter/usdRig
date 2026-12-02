@@ -67,6 +67,12 @@ _BinaryEq(float a, float b)
     return _BinarySame(a, b);
 }
 
+inline bool
+_BinaryEq(double a, float b)
+{
+    return _BinarySame(float(a), b);
+}
+
 template <class A, class B>
 bool
 _BinaryEq(const A &a, const B &b)
@@ -96,12 +102,31 @@ _BinaryCheckMatrix(const Mat4 &m, const rigExec::RigExecWireMatrix4d &w)
     }
 }
 
+template <class M>
+void
+_BinaryCheckAffine(const M &m, const rigExec::RigExecWireAffine34f &w)
+{
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            CHECK(_BinaryEq(float(m[r][c]), w[size_t(r * 3 + c)]));
+        }
+    }
+}
+
 template <class Vec3>
 void
 _BinaryCheckVec(const Vec3 &v, const rigExec::RigExecWireVec3d &w)
 {
     CHECK(_BinaryEq(v[0], w[0]) && _BinaryEq(v[1], w[1]) &&
           _BinaryEq(v[2], w[2]));
+}
+
+template <class V>
+void
+_BinaryCheckVec(const V &v, const rigExec::RigExecWireVec3f &w)
+{
+    CHECK(_BinaryEq(float(v[0]), w[0]) && _BinaryEq(float(v[1]), w[1]) &&
+          _BinaryEq(float(v[2]), w[2]));
 }
 
 template <class Frame>
@@ -848,14 +873,14 @@ _BinaryCompareSlotMeta(const rigExec::RigExecBakedProgramImpl &program,
     }
 }
 
-template <class Mat4>
+template <class M>
 void
-_BinaryCompareMatrices(const std::vector<Mat4> &live,
-                       const std::vector<rigExec::RigExecWireMatrix4d> &wire)
+_BinaryCompareMatrices(const std::vector<M> &live,
+                       const std::vector<rigExec::RigExecWireAffine34f> &wire)
 {
     CHECK(live.size() == wire.size());
     for (size_t i = 0; i < live.size() && i < wire.size(); ++i) {
-        _BinaryCheckMatrix(live[i], wire[i]);
+        _BinaryCheckAffine(live[i], wire[i]);
     }
 }
 
@@ -1675,9 +1700,9 @@ _BinaryCompareConstraint(
             }
         }
         CHECK(wire.harmonicsConstants ==
-              std::vector<double>({live.harmonicsSettings.waves,
-                                   live.harmonicsSettings.waveLength,
-                                   live.harmonicsSettings.frequency}));
+              std::vector<float>({float(live.harmonicsSettings.waves),
+                                  float(live.harmonicsSettings.waveLength),
+                                  float(live.harmonicsSettings.frequency)}));
         CHECK(live.harmonicsSettings.ignoreFirstFrame ==
               wire.harmonicsIgnoreFirstFrame);
         CHECK(live.harmonicsMatchVelocity == wire.harmonicsMatchVelocity);
@@ -1696,9 +1721,10 @@ _BinaryCompareConstraint(
             }
         }
         CHECK(wire.matchConstants ==
-              std::vector<double>(
-                  {live.matchIkValue, live.matchScaleCalibration,
-                   live.matchUpperOffset, live.matchLowerOffset}));
+              std::vector<float>({float(live.matchIkValue),
+                                  float(live.matchScaleCalibration),
+                                  float(live.matchUpperOffset),
+                                  float(live.matchLowerOffset)}));
         CHECK(live.matchStretchLimb == wire.matchStretchLimb);
         CHECK(int64_t(live.matchPoleSwitch) == int64_t(wire.matchPoleSwitch));
         _BinaryCompareFlags(live.matchPoleSourceRides,
@@ -1753,7 +1779,7 @@ _BinaryCompareCommit(const rigExec::RigExecBakedCommit &live,
     for (size_t i = 0; i < wire.sources.size() && i < live.sources.size();
          ++i) {
         _BinaryCheckFrame(live.sources[i].frame, wire.sources[i].frame);
-        CHECK(_BinaryEq(live.sources[i].normalizedWeight,
+        CHECK(_BinaryEq(float(live.sources[i].normalizedWeight),
                         wire.sources[i].normalizedWeight));
         _BinaryCheckVec(live.sources[i].translationOffset,
                         wire.sources[i].translationOffset);
@@ -2431,7 +2457,7 @@ _BinaryCompareRevision(
         CHECK(live.binding.shaderDials[i].GetString() ==
               _BinaryText(file, wire.shaderDials[i]));
     }
-    _BinaryCheckMatrix(live.binding.meshWorldInverse, wire.meshWorldInverse);
+    _BinaryCheckAffine(live.binding.meshWorldInverse, wire.meshWorldInverse);
     CHECK(int64_t(live.constraintDelta) == int64_t(wire.constraintDelta));
     CHECK(int64_t(live.driverFramesSolver) == int64_t(wire.driverFramesSolver));
     CHECK(live.finalPhase == wire.finalPhase);

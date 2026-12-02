@@ -204,15 +204,18 @@ const RigExecArray<rigExec::RigExecReal> kNoWeights;
 const rigExec::RigExecPropertyInfo kVolumeWeights = authoring::WithType(
     authoring::Uniform(names::rigExecVolumeWeights, &kNoWeights), "float[]");
 const rigExec::RigExecPropertyInfo kPreserveVolume =
-    authoring::Property(names::inputsPreserveVolume, &kOne);
-const rigExec::RigExecPropertyInfo kMidFollow =
-    authoring::Property(names::inputsMidFollowWeight, &kHalf);
-const rigExec::RigExecPropertyInfo kRoll =
-    authoring::Property(names::inputsRoll, &kZero);
-const rigExec::RigExecPropertyInfo kTwist =
-    authoring::Property(names::inputsTwist, &kZero);
-const rigExec::RigExecPropertyInfo kMinLengthRatio =
-    authoring::Property(names::inputsMinLengthRatio, &kZero);
+    authoring::WithType(authoring::Property(names::inputsPreserveVolume, &kOne),
+                        authoring::kRealAuthored);
+const rigExec::RigExecPropertyInfo kMidFollow = authoring::WithType(
+    authoring::Property(names::inputsMidFollowWeight, &kHalf),
+    authoring::kRealAuthored);
+const rigExec::RigExecPropertyInfo kRoll = authoring::WithType(
+    authoring::Property(names::inputsRoll, &kZero), authoring::kRealAuthored);
+const rigExec::RigExecPropertyInfo kTwist = authoring::WithType(
+    authoring::Property(names::inputsTwist, &kZero), authoring::kRealAuthored);
+const rigExec::RigExecPropertyInfo kMinLengthRatio = authoring::WithType(
+    authoring::Property(names::inputsMinLengthRatio, &kZero),
+    authoring::kRealAuthored);
 
 const rigExec::RigExecPortDesc kPorts[] = {
     {&SplineIkRestJoints(), &rigExecRig::PointFrameList(), kRigExecPortInput,

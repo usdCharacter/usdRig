@@ -571,15 +571,15 @@ struct RrStatic {
     const RigExecWireFile *file = nullptr;
 
     /// Constraint array \p k's authored tables.
-    const std::vector<double> &ArrayWeights(size_t k) const
+    const std::vector<float> &ArrayWeights(size_t k) const
     {
         return file->pose->constraintArrays[k].weights;
     }
-    const std::vector<RigExecWireVec3d> &ArrayTranslationOffsets(size_t k) const
+    const std::vector<RigExecWireVec3f> &ArrayTranslationOffsets(size_t k) const
     {
         return file->pose->constraintArrays[k].translationOffsets;
     }
-    const std::vector<RigExecWireVec3d> &ArrayRotationOffsets(size_t k) const
+    const std::vector<RigExecWireVec3f> &ArrayRotationOffsets(size_t k) const
     {
         return file->pose->constraintArrays[k].rotationOffsets;
     }
@@ -587,7 +587,7 @@ struct RrStatic {
     {
         return file->pose->constraintArrays[k].ok;
     }
-    const std::vector<double> &ArrayPoleWeights(size_t k) const
+    const std::vector<float> &ArrayPoleWeights(size_t k) const
     {
         return file->pose->constraintArrays[k].poleWeights;
     }

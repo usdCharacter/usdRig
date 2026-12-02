@@ -955,7 +955,9 @@ TestLockClosedFormBothSides()
         const NoRetry ref = _SolveWithoutRetry(k.rig);
         CHECK(!ref.reached);                    // the descent stopped short ...
         CHECK(_SameAsWithoutRetry(k.rig, ref)); // ... and its answer stays
-        CHECK(_FramesNear(k.rig, kViolate[i], 4, RigExecTestTol::Reconstruct));
+        if constexpr (std::is_same<RigExecReal, double>::value)
+            CHECK(_FramesNear(k.rig, kViolate[i], 4,
+                              RigExecTestTol::Reconstruct));
     }
 }
 

@@ -48,10 +48,11 @@ _ToVec3d(const GfVec3d &v)
     return RigExecWireVec3d{v[0], v[1], v[2]};
 }
 
-RigExecWireVec3d
-_ToVec3d(const RrVec3r &v)
+template <class V>
+RigExecWireVec3f
+_ToWireVec3f(const V &v)
 {
-    return RigExecWireVec3d{v[0], v[1], v[2]};
+    return RigExecWireVec3f{float(v[0]), float(v[1]), float(v[2])};
 }
 
 RigExecWireFrame
@@ -59,7 +60,7 @@ _ToFrame(const RigExecPointFrame &f)
 {
     RigExecWireFrame out;
     for (size_t i = 0; i < 4; ++i) {
-        out.points[i] = _ToVec3d(f.points[i]);
+        out.points[i] = _ToWireVec3f(f.points[i]);
     }
     out.flags = f.flags;
     return out;
@@ -696,12 +697,12 @@ RigExecBakeCaptureStatics(
         out.translationOffsets.clear();
         out.translationOffsets.reserve(arrays.translationOffsets.size());
         for (const RrVec3r &v : arrays.translationOffsets) {
-            out.translationOffsets.push_back(_ToVec3d(v));
+            out.translationOffsets.push_back(_ToWireVec3f(v));
         }
         out.rotationOffsets.clear();
         out.rotationOffsets.reserve(arrays.rotationOffsets.size());
         for (const RrVec3r &v : arrays.rotationOffsets) {
-            out.rotationOffsets.push_back(_ToVec3d(v));
+            out.rotationOffsets.push_back(_ToWireVec3f(v));
         }
         out.ok = arrays.ok;
         RigExecAssignElements(&out.poleWeights, arrays.poleWeights);

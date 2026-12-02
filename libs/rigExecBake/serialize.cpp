@@ -88,40 +88,24 @@ _ToI32s(const std::vector<int> &values)
     return std::vector<int32_t>(values.begin(), values.end());
 }
 
-RigExecWireMatrix4d
-_ToMatrix(const GfMatrix4d &m)
+template <class M>
+RigExecWireAffine34f
+_ToAffine(const M &m)
 {
-    RigExecWireMatrix4d out;
+    RigExecWireAffine34f out;
     for (int r = 0; r < 4; ++r) {
-        for (int c = 0; c < 4; ++c) {
-            out[size_t(r * 4 + c)] = m[r][c];
+        for (int c = 0; c < 3; ++c) {
+            out[size_t(r * 3 + c)] = float(m[r][c]);
         }
     }
     return out;
 }
 
-RigExecWireVec3d
-_ToVec3d(const GfVec3d &v)
+template <class V>
+RigExecWireVec3f
+_ToWireVec3f(const V &v)
 {
-    return RigExecWireVec3d{v[0], v[1], v[2]};
-}
-
-RigExecWireMatrix4d
-_ToMatrix(const RrMat4r &m)
-{
-    RigExecWireMatrix4d out;
-    for (int r = 0; r < 4; ++r) {
-        for (int c = 0; c < 4; ++c) {
-            out[size_t(r * 4 + c)] = m[r][c];
-        }
-    }
-    return out;
-}
-
-RigExecWireVec3d
-_ToVec3d(const RrVec3r &v)
-{
-    return RigExecWireVec3d{v[0], v[1], v[2]};
+    return RigExecWireVec3f{float(v[0]), float(v[1]), float(v[2])};
 }
 
 template <class Frame>
@@ -130,7 +114,7 @@ _ToFrame(const Frame &f)
 {
     RigExecWireFrame out;
     for (size_t i = 0; i < 4; ++i) {
-        out.points[i] = _ToVec3d(f.points[i]);
+        out.points[i] = _ToWireVec3f(f.points[i]);
     }
     out.flags = f.flags;
     return out;
@@ -210,7 +194,7 @@ _ToLandmarks(const std::array<Vec3, 4> &points)
 {
     RigExecWireLandmarks out;
     for (size_t i = 0; i < 4; ++i) {
-        out[i] = _ToVec3d(points[i]);
+        out[i] = _ToWireVec3f(points[i]);
     }
     return out;
 }
@@ -489,7 +473,7 @@ _FileFill::_Constants(fb::RigExecWireConstants *constants)
     const RigExecBakedProgramImpl &program = _program;
     constants->restM.reserve(program.restM.size());
     for (const RrMat4r &m : program.restM) {
-        constants->restM.push_back(_ToMatrix(m));
+        constants->restM.push_back(_ToAffine(m));
     }
     constants->restPts.reserve(program.restPts.size());
     for (const std::array<RrVec3r, 4> &pts : program.restPts) {
@@ -501,18 +485,18 @@ _FileFill::_Constants(fb::RigExecWireConstants *constants)
     }
     constants->selfD.reserve(program.selfD.size());
     for (const RrMat4r &m : program.selfD) {
-        constants->selfD.push_back(_ToMatrix(m));
+        constants->selfD.push_back(_ToAffine(m));
     }
     for (const auto &m : program.posedD)
-        constants->posedD.push_back(_ToMatrix(m));
+        constants->posedD.push_back(_ToAffine(m));
     for (const auto &m : program.parentSpaceM)
-        constants->parentSpaceM.push_back(_ToMatrix(m));
+        constants->parentSpaceM.push_back(_ToAffine(m));
     for (char value : program.parentSpaceAuthored)
         constants->parentSpaceAuthored.push_back(value ? uint8_t(1)
                                                        : uint8_t(0));
     constants->parentDinv.reserve(program.parentDinv.size());
     for (const RrMat4r &m : program.parentDinv) {
-        constants->parentDinv.push_back(_ToMatrix(m));
+        constants->parentDinv.push_back(_ToAffine(m));
     }
     constants->rotOrder.reserve(program.rotOrder.size());
     for (const TfToken &token : program.rotOrder) {
@@ -520,11 +504,11 @@ _FileFill::_Constants(fb::RigExecWireConstants *constants)
     }
     constants->restRoundTrip.reserve(program.restRoundTrip.size());
     for (const RrMat4r &m : program.restRoundTrip) {
-        constants->restRoundTrip.push_back(_ToMatrix(m));
+        constants->restRoundTrip.push_back(_ToAffine(m));
     }
     constants->defaultRoundTrip.reserve(program.defaultRoundTrip.size());
     for (const RrMat4r &m : program.defaultRoundTrip) {
-        constants->defaultRoundTrip.push_back(_ToMatrix(m));
+        constants->defaultRoundTrip.push_back(_ToAffine(m));
     }
     constants->posedAuthored.reserve(program.posedAuthored.size());
     for (char v : program.posedAuthored) {
@@ -532,7 +516,7 @@ _FileFill::_Constants(fb::RigExecWireConstants *constants)
     }
     constants->posedAuthoredM.reserve(program.posedAuthoredM.size());
     for (const RrMat4r &m : program.posedAuthoredM) {
-        constants->posedAuthoredM.push_back(_ToMatrix(m));
+        constants->posedAuthoredM.push_back(_ToAffine(m));
     }
     constants->noScaleAvars.reserve(program.noScaleAvars.size());
     for (char v : program.noScaleAvars) {
@@ -852,7 +836,7 @@ _FileFill::_Constraint(size_t index, fb::RigExecWireConstraint *out)
     out->order = uint8_t(constraint.order);
     out->preserveInputUp = constraint.preserveInputUp;
     out->worldUpType = _Tok(constraint.worldUpType);
-    out->sceneUp = _ToVec3d(constraint.sceneUp);
+    out->sceneUp = _ToWireVec3f(constraint.sceneUp);
     out->pointsTarget = _Path(constraint.pointsTarget);
     out->deltaBasePath = _Path(constraint.deltaBasePath);
     out->deltaBase = int32_t(constraint.deltaBase);
@@ -888,9 +872,10 @@ _FileFill::_Constraint(size_t index, fb::RigExecWireConstraint *out)
         for (size_t k = 0; k < constraint.matchScalars.size(); ++k) {
             out->matchScalars.push_back(read(22 + k));
         }
-        out->matchConstants = {
-            constraint.matchIkValue, constraint.matchScaleCalibration,
-            constraint.matchUpperOffset, constraint.matchLowerOffset};
+        out->matchConstants = {float(constraint.matchIkValue),
+                               float(constraint.matchScaleCalibration),
+                               float(constraint.matchUpperOffset),
+                               float(constraint.matchLowerOffset)};
         out->matchStretchLimb = constraint.matchStretchLimb;
         out->matchPoleSwitch = int32_t(constraint.matchPoleSwitch);
         for (char rides : constraint.matchPoleSourceRides) {
@@ -1068,9 +1053,10 @@ _FileFill::_Pose(fb::RigExecWireDomainPose *pose)
         for (const RrConstraintSource &source : commit.sources) {
             RigExecWireConstraintSource wire;
             wire.frame = _ToFrame(source.frame);
-            wire.normalizedWeight = source.normalizedWeight;
-            wire.translationOffset = _ToVec3d(source.translationOffset);
-            wire.rotationOffsetDegrees = _ToVec3d(source.rotationOffsetDegrees);
+            wire.normalizedWeight = float(source.normalizedWeight);
+            wire.translationOffset = _ToWireVec3f(source.translationOffset);
+            wire.rotationOffsetDegrees =
+                _ToWireVec3f(source.rotationOffsetDegrees);
             out.sources.push_back(wire);
         }
         out.slotReads = commit.slotReads;
@@ -1176,7 +1162,7 @@ _FileFill::_Pose(fb::RigExecWireDomainPose *pose)
         for (const RigExecRotationFilter filter : sw.filters) {
             out.filters.push_back(uint8_t(filter));
         }
-        out.twistAxis = _ToVec3d(sw.twistAxis);
+        out.twistAxis = _ToWireVec3f(sw.twistAxis);
         out.spaceSlot = int32_t(sw.spaceSlot);
         using Version = RigExecBakedProgramImpl::SpaceSwitch::FrameVersion;
         const auto version = [](const Version &read) {
@@ -1453,7 +1439,7 @@ _FileFill::_Revision(const RigExecBakedProgramImpl::GeomRevision &revision,
     for (const SdfPath &dial : binding.shaderDials) {
         out->shaderDials.push_back(_Path(dial));
     }
-    out->meshWorldInverse = _ToMatrix(binding.meshWorldInverse);
+    out->meshWorldInverse = _ToAffine(binding.meshWorldInverse);
     out->constraintDelta = int32_t(revision.constraintDelta);
     out->driverFramesSolver = int32_t(revision.driverFramesSolver);
     out->finalPhase = revision.finalPhase;

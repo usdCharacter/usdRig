@@ -214,12 +214,15 @@ const rigExec::RigExecPropertyInfo kDeltaMultiplier = authoring::Property(
     names::rigExecDeltaMultiplier, &kOne,
     R"(Finite signed scale applied only to transported binding offsets; zero
 attaches to the surface and one preserves the offsets.)");
-const rigExec::RigExecPropertyInfo kSurfaceRestMatrix =
-    authoring::Property(names::rigExecSurfaceRestMatrix, &kIdentity);
-const rigExec::RigExecPropertyInfo kTargetRestMatrix =
-    authoring::Property(names::rigExecTargetRestMatrix, &kIdentity);
-const rigExec::RigExecPropertyInfo kSurfaceToBinding =
-    authoring::Property(names::rigExecSurfaceToBinding, &kIdentity);
+const rigExec::RigExecPropertyInfo kSurfaceRestMatrix = authoring::WithType(
+    authoring::Property(names::rigExecSurfaceRestMatrix, &kIdentity),
+    authoring::kMat4rAuthored);
+const rigExec::RigExecPropertyInfo kTargetRestMatrix = authoring::WithType(
+    authoring::Property(names::rigExecTargetRestMatrix, &kIdentity),
+    authoring::kMat4rAuthored);
+const rigExec::RigExecPropertyInfo kSurfaceToBinding = authoring::WithType(
+    authoring::Property(names::rigExecSurfaceToBinding, &kIdentity),
+    authoring::kMat4rAuthored);
 const rigExec::RigExecPropertyInfo kFrames = authoring::Relationship(
     names::rigExecFrames,
     R"(Optional surface and target rest-to-pose providers: none, or exactly

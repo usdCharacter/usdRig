@@ -109,15 +109,17 @@ inline void
 Put(Writer &w, const rigExecStd::Mat4r &m)
 {
     for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < 4; ++j)
-            w.F64(m[i][j]);
+        for (int j = 0; j < 3; ++j)
+            Put(w, m[i][j]);
 }
 inline void
 Get(Reader &r, rigExecStd::Mat4r &m)
 {
-    for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < 4; ++j)
-            m[i][j] = rigExec::RigExecToReal(r.F64());
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 3; ++j)
+            Get(r, m[i][j]);
+        m[i][3] = rigExec::RigExecReal(i == 3 ? 1 : 0);
+    }
 }
 inline void
 PutFlags(Writer &w, const std::array<bool, 3> &flags)
@@ -134,6 +136,8 @@ GetFlags(Reader &r, std::array<bool, 3> &flags)
 
 /// The bytes one item of \p T takes.
 template <class T> constexpr size_t kBytes = sizeof(T);
+template <>
+constexpr size_t kBytes<rigExecStd::Mat4r> = 12 * sizeof(rigExec::RigExecReal);
 
 template <class T>
 void

@@ -3,7 +3,7 @@
 
 namespace rigExec {
 
-using RigExecReal = double;
+using RigExecReal = float;
 
 using RigExecScratch = double;
 
