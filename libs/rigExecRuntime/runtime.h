@@ -176,7 +176,7 @@ struct RigExecRuntimePoints {
 // projector publishes plus its value, row-major.
 struct RigExecRuntimeMatrixPrimvar {
     std::string path;
-    RrMat4r matrix;
+    RrMat4d matrix;
 };
 
 // A scalar-primvar output: a property chain's float or double

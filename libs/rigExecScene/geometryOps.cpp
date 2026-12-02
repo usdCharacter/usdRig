@@ -773,7 +773,7 @@ RigExecAddGeometryMatrixOp(RigExecRevisionOp op,
         payload.rayOrigin = ToStd(reads.rayOrigin);
         payload.rayDirection = ToStd(reads.rayDirection);
         payload.rayUp = ToStd(reads.rayUp);
-        payload.shaderOffset = ToStd(reads.shaderOffset);
+        payload.shaderOffset = RigExecConvertMat4<Mat4d>(reads.shaderOffset);
         payload.reproject = reads.reproject;
         payload.sourceSpaceNamed = frames.named[1];
         payload.spaceNamed = frames.named[2];

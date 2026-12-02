@@ -697,9 +697,9 @@ RigExecSolveSurfaceProjectorT(
 
 /// rigExec:shaderDialSources packed row-major into one matrix primvar, at
 /// most sixteen; a non-finite dial is left at zero.
-template <class Mat4>
+template <class Mat4, class Scalar>
 Mat4
-RigExecPackShaderDialsT(const std::vector<RigExecReal> &values)
+RigExecPackShaderDialsT(const std::vector<Scalar> &values)
 {
     Mat4 packed(0.0);
     const size_t slots = values.size() < 16 ? values.size() : 16;

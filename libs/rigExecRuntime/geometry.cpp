@@ -645,7 +645,7 @@ struct RrGeometryScratch {
         // A derived node's widths, topology or dials, read this run.
         std::vector<float> widths;
         std::vector<int> counts, indices;
-        std::vector<RigExecReal> dials;
+        std::vector<double> dials;
     };
 
     // The program's path-read table (RrProgram::pathReads), whose read rows
@@ -982,18 +982,17 @@ RrGeoReadFloat(const RrProgram *program, const RrGeometryScratch *scratch,
     return fallback;
 }
 
-RigExecReal
+double
 RrGeoReadDouble(const RrProgram *program, const RrGeometryScratch *scratch,
-                const RrGeoRead &at, RigExecReal fallback)
+                const RrGeoRead &at, double fallback)
 {
     const auto read =
         RrGeoPathRead(scratch, at, int(RigExecWireInputTag::Double));
     if (read && read->tag == RrPathValue::Tag::Double) {
-        return RigExecToReal(read->f64);
+        return read->f64;
     }
-    // A float attribute the site reads as a double, widened here.
     if (read && read->tag == RrPathValue::Tag::Float) {
-        return RigExecReal(read->f32);
+        return double(read->f32);
     }
     return fallback;
 }
@@ -4000,15 +3999,14 @@ RrGeoLookUpDerived(RrProgram *program, const eval::OpLookup &lookup,
     case Read::RayUp:
         return put(vec(RrGeoAttrRayUp, RrVec3r(0.0, 1.0, 0.0)));
     case Read::ShaderOffset: {
-        RrMat4r offset;
+        RrMat4d offset;
         offset.SetIdentity();
         if (const auto held = RrGeoPathRead(
                 scratch, RrGeoAttrRead(rev, RrGeoAttrShaderOffset))) {
             if (held->tag == RrPathValue::Tag::Matrix4d)
                 for (int i = 0; i < 4; ++i)
                     for (int j = 0; j < 4; ++j)
-                        offset[i][j] = rigExec::RigExecToReal(
-                            held->matrix[size_t(i * 4 + j)]);
+                        offset[i][j] = held->matrix[size_t(i * 4 + j)];
         }
         return put(offset);
     }
@@ -4045,7 +4043,7 @@ RrGeoStoreDerived(RrProgram *program, size_t step,
                            .revision->op;
     if (op == RrGeoOpSurfaceProjector || op == RrGeoOpShaderDials) {
         RrDerivedPublish &publish = store.derivedPublish[id];
-        static_assert(sizeof(rigExecStd::Mat4r) == sizeof(publish.matrix),
+        static_assert(sizeof(rigExecStd::Mat4d) == sizeof(publish.matrix),
                       "a derived matrix copies as one");
         std::memcpy(&publish.matrix, value, sizeof(publish.matrix));
         publish.matrixTarget = true;

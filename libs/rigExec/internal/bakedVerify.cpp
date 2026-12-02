@@ -61,7 +61,7 @@ inline bool Same(const GfQuatd &a, const GfQuatd &b);
 inline bool Same(const GfMatrix3d &a, const GfMatrix3d &b);
 inline bool Same(const GfMatrix4d &a, const GfMatrix4d &b);
 inline bool Same(const RrVec3r &a, const RrVec3r &b);
-inline bool Same(const RrMat4r &a, const RrMat4r &b);
+template <class S> bool Same(const RrMat4T<S> &a, const RrMat4T<S> &b);
 /// Field by field, mirroring each type's own operator==.
 inline bool Same(const RigExecPointFrame &a, const RigExecPointFrame &b);
 inline bool Same(const RrPointFrame &a, const RrPointFrame &b);
@@ -164,8 +164,9 @@ Same(const RrVec3r &a, const RrVec3r &b)
     return Same(a[0], b[0]) && Same(a[1], b[1]) && Same(a[2], b[2]);
 }
 
-inline bool
-Same(const RrMat4r &a, const RrMat4r &b)
+template <class S>
+bool
+Same(const RrMat4T<S> &a, const RrMat4T<S> &b)
 {
     for (int row = 0; row < 4; ++row) {
         for (int column = 0; column < 4; ++column) {

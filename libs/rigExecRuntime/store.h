@@ -367,7 +367,7 @@ struct RrDerivedPublish {
     /// when this run measured one or its ray missed.
     bool matrixTarget = false;
     bool haveMatrix = false;
-    RrMat4r matrix;
+    RrMat4d matrix;
 };
 
 // Family-private scratch, defined in the family's own .cpp.
@@ -491,7 +491,7 @@ struct RrStore {
     /// released once the reader API has copied them.
     std::map<uint32_t, RrRetainedArray<RrVec3f>> movedProperties;
     /// Matrix primvars a surface projector published, by property.
-    std::map<uint32_t, RrMat4r> movedMatrices;
+    std::map<uint32_t, RrMat4d> movedMatrices;
     std::map<uint32_t, RrWeightFieldPublish> weightFields;
     std::vector<RrWeightFieldResult> weightFieldResults;
     std::vector<char> weightFieldChanged;

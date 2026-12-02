@@ -2,6 +2,7 @@
 #include "rigExec/internal/moverGraph.h"
 #include "rigExecEvalCore/chain.h"
 #include "rigExecEvalCore/opSteps.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecOps/deform/derivedOps.h"
 #include "rigExecOps/deform/projectorOps.h"
 #include "rigExecStdTypes/stdTypes.h"
@@ -214,15 +215,13 @@ RigExecBakedLookUpDerived(RigExecBakedProgramImpl &B, uint32_t index,
     }
     case Read::Dials: {
         const int begin = leaves.decl.dialBegin;
-        VtArray<RigExecReal> dials(revision.binding.shaderDials.size());
+        VtDoubleArray dials(revision.binding.shaderDials.size());
         for (size_t i = 0; i < dials.size(); ++i) {
             const VtValue v = begin < 0 ? VtValue() : leaf(begin + int(i));
-            dials[i] = RigExecToReal(
-                v.IsHolding<double>() ? v.UncheckedGet<double>() : 0.0);
+            dials[i] = v.IsHolding<double>() ? v.UncheckedGet<double>() : 0.0;
         }
         held = VtValue(std::move(dials));
-        const VtArray<RigExecReal> &kept =
-            held.UncheckedGet<VtArray<RigExecReal>>();
+        const VtDoubleArray &kept = held.UncheckedGet<VtDoubleArray>();
         return lend(kept.cdata(), kept.size());
     }
     case Read::WorldToMesh:
@@ -260,7 +259,8 @@ RigExecBakedLookUpDerived(RigExecBakedProgramImpl &B, uint32_t index,
     case Read::RayUp:
         return put(RigExecToRr(scalar(Role::RayUp, GfVec3d(0.0, 1.0, 0.0))));
     case Read::ShaderOffset:
-        return put(RigExecToRr(scalar(Role::ShaderOffset, GfMatrix4d(1.0))));
+        return put(RigExecConvertMat4<RrMat4d>(
+            scalar(Role::ShaderOffset, GfMatrix4d(1.0))));
     case Read::Reproject: {
         const VtValue v = leaf(leaves.decl.Role(Role::ProjectionMode));
         const uint8_t reproject =
@@ -284,7 +284,7 @@ RigExecBakedStoreDerived(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
     const auto &[c, d] = B.derivedIndex[output.object];
     Derived &derived = B.chains[size_t(c)].derived[size_t(d)];
     if (derived.matrixTarget) {
-        std::memcpy(derived.matrix.data(), value, sizeof(RrMat4r));
+        std::memcpy(derived.matrix.data(), value, sizeof(RrMat4d));
         derived.haveMatrix = true;
         derived.haveResult = true;
         if (step) {

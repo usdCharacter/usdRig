@@ -374,8 +374,9 @@ Push(std::vector<std::string> *diffs, const std::string &line)
     }
 }
 
+template <class S>
 inline bool
-SameMatrix(const PXR_NS::GfMatrix4d &a, const rigExec::RrMat4r &b)
+SameMatrix(const PXR_NS::GfMatrix4d &a, const rigExec::RrMat4T<S> &b)
 {
     for (int r = 0; r < 4; ++r) {
         for (int c = 0; c < 4; ++c) {
@@ -487,7 +488,7 @@ RigExecCompareRuntimeOutputs(const rigExec::RigExecRigPose &pose,
         }
     }
     {
-        std::map<std::string, const rigExec::RrMat4r *> byPath;
+        std::map<std::string, const rigExec::RrMat4d *> byPath;
         for (const auto &primvar : reader.GetMatrixPrimvars()) {
             byPath[primvar.path] = &primvar.matrix;
         }

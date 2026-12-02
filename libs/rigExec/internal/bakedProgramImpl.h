@@ -855,7 +855,7 @@ struct RigExecBakedGeomChain {
         /// authored base, and a MATRIX published in place of a vec3f
         /// array -- when this run measured one or its ray missed.
         bool matrixTarget = false;
-        RrMat4r matrix{1};
+        RrMat4d matrix{1};
         bool haveMatrix = false;
     };
     std::vector<Derived> derived;
@@ -4370,7 +4370,7 @@ struct RigExecBakedRunShadow {
         VtVec3fArray result, spare, lastBase;
         uint64_t resultVersion = 0;
         bool haveResult = false, haveBase = false, baseDirty = false;
-        RrMat4r matrix{1};
+        RrMat4d matrix{1};
         bool haveMatrix = false;
     };
     struct ChainState {

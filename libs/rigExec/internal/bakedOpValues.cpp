@@ -189,11 +189,11 @@ Put(std::string *out, const RrVec3r &v)
     out->append(reinterpret_cast<const char *>(v.data()),
                 sizeof(RigExecReal) * 3);
 }
+template <class S>
 void
-Put(std::string *out, const RrMat4r &v)
+Put(std::string *out, const RrMat4T<S> &v)
 {
-    out->append(reinterpret_cast<const char *>(&v[0][0]),
-                sizeof(RigExecReal) * 16);
+    out->append(reinterpret_cast<const char *>(&v[0][0]), sizeof(S) * 16);
 }
 static_assert(sizeof(GfVec2f) == sizeof(float) * 2 &&
                   sizeof(GfVec3f) == sizeof(float) * 3 &&
