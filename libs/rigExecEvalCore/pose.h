@@ -862,8 +862,12 @@ DecomposePartialTransform(const typename Math::Mat4 &transform)
     typename Math::Vec3 rotAxis = Math::Vec3Of(1, 0, 0);
     RigExecReal angle = 0.0;
     if (len > kRrMinVectorLength) {
-        const RigExecReal x = std::acos(
-            std::min(std::max(w, -RigExecReal(1.0)), RigExecReal(1.0)));
+        const RigExecReal norm = std::sqrt(w * w + len * len);
+        const RigExecReal x =
+            std::abs(norm - RigExecReal(1.0)) <= kRigExecUnitNormTolerance
+                ? std::atan2(len, w)
+                : std::acos(std::min(std::max(w, -RigExecReal(1.0)),
+                                     RigExecReal(1.0)));
         rotAxis = Scale3<Math>(im, RigExecReal(1.0) / len);
         if (std::fabs(Dot3<Math>(rotAxis, rotAxis) - 1.0) >=
             kRigExecUnitAxisTolerance) {
@@ -1571,7 +1575,11 @@ RotationOnlyUp(const typename Math::Mat4 &up, bool rotationOnly,
     rotation.axis = Math::Vec3Of(1.0, 0.0, 0.0);
     rotation.angle = 0.0;
     if (len > kRrMinVectorLength) {
-        const RigExecReal x = std::acos(pose_ops::Clamp(w, -1.0, 1.0));
+        const RigExecReal norm = std::sqrt(w * w + len * len);
+        const RigExecReal x =
+            std::abs(norm - RigExecReal(1.0)) <= kRigExecUnitNormTolerance
+                ? std::atan2(len, w)
+                : std::acos(pose_ops::Clamp(w, -1.0, 1.0));
         rotation.axis = pose_ops::Scale3<Math>(im, RigExecReal(1.0) / len);
         constexpr RigExecReal pi = RigExecReal(3.141592653589793);
         rotation.angle = RigExecReal(2.0) * (x * (RigExecReal(180.0) / pi));

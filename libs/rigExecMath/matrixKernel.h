@@ -220,9 +220,25 @@ RigExecDecomposePartialTransformKernel(const M &transform)
     // (its screw axis), so a half-weighted point lands on the arc rather
     // than inside it. Matrix extraction may choose either quaternion sign;
     // fractional weights follow the shortest arc for both.
-    const auto rotation = basis.ExtractRotation();
-    d.axis = D(rotation.GetAxis().GetNormalized());
-    d.angle = rigExec::RigExecToReal(rotation.GetAngle());
+    const auto quat = basis.ExtractRotationQuat();
+    const auto imaginary = quat.GetImaginary();
+    const RigExecReal sine = rigExec::RigExecToReal(imaginary.GetLength());
+    d.axis = D(1.0, 0.0, 0.0);
+    d.angle = 0.0;
+    if (sine > kRrMinVectorLength) {
+        d.axis =
+            D(imaginary[0] / sine, imaginary[1] / sine, imaginary[2] / sine);
+        const RigExecReal real = rigExec::RigExecToReal(quat.GetReal());
+        const RigExecReal norm = std::sqrt(real * real + sine * sine);
+        const RigExecReal halfAngle =
+            std::abs(norm - RigExecReal(1.0)) <= kRigExecUnitNormTolerance
+                ? std::atan2(sine, real)
+                : std::acos(std::min(std::max(real, -RigExecReal(1.0)),
+                                     RigExecReal(1.0)));
+        d.angle = rigExec::RigExecToReal(
+            halfAngle *
+            (RigExecReal(360.0) / RigExecReal(3.14159265358979323846)));
+    }
     if (d.angle > 180.0)
         d.angle -= 360.0;
     d.translation = transform.ExtractTranslation();

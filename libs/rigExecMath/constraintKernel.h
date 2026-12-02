@@ -115,6 +115,30 @@ OrderIndices(Order order)
 }
 
 template <class Point, class Double>
+typename RigExecConstraintMath<Point, Double>::Rotation
+SwingBetween(const Double &from, const Double &to)
+{
+    using Math = RigExecDualQuatMath<Point, Double>;
+    using Rotation = typename RigExecConstraintMath<Point, Double>::Rotation;
+    const RigExecReal toDegrees =
+        RigExecReal(180.0) / RigExecReal(3.14159265358979323846);
+    const RigExecReal parallel = RigExecReal(std::acos(0.9999999));
+    const RigExecReal pi = RigExecReal(3.14159265358979323846);
+    const Double cross = Math::Cross(from, to);
+    const RigExecReal sine = cross.GetLength();
+    const RigExecReal cosine = Math::Dot(from, to);
+    const RigExecReal angle = std::atan2(sine, cosine);
+    if (angle < parallel)
+        return Rotation(Double(1, 0, 0), 0.0);
+    if (angle <= pi - parallel && sine > kRrMinVectorLength)
+        return Rotation(cross / sine, angle * toDegrees);
+    Double axis = Math::Cross(from, Double(1, 0, 0));
+    if (axis.GetLength() < RigExecReal(0.00001))
+        axis = Math::Cross(from, Double(0, 1, 0));
+    return Rotation(axis.GetNormalized(), RigExecReal(180.0));
+}
+
+template <class Point, class Double>
 std::array<Double, 4>
 IdentityLandmarks()
 {
@@ -754,7 +778,7 @@ RigExecApplyAimConstraintKernel(const F &input, const Double &targetPoint,
     if (!NormalizeDirection(&currentAim)) {
         return Failure(input);
     }
-    const Rotation swing(currentAim, targetAim);
+    const Rotation swing = SwingBetween<Point, Double>(currentAim, targetAim);
     Rotation twist(Double(1, 0, 0), 0.0);
     if (needsRollCorrection) {
         Double localUp = params.localUpVector;
