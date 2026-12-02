@@ -574,7 +574,7 @@ PublishSampled(RrProgram *program, size_t row, bool authority, bool blocked)
         const auto &v = program->inputState.slotCurrent[size_t(slot)];
         switch (v.tag) {
         case RigExecWireInputTag::Double: {
-            RigExecReal d;
+            double d;
             std::memcpy(&d, &v.bits, sizeof(d));
             out.value = d;
             break;
@@ -751,7 +751,7 @@ PublishRouted(RrProgram *program, size_t step, size_t row, bool authority,
         else if (value.tag == RigExecWireInputTag::Token)
             out.value = program->TextOrEmpty(uint32_t(value.bits));
         else if (value.tag == RigExecWireInputTag::Double) {
-            RigExecReal d;
+            double d;
             std::memcpy(&d, &value.bits, sizeof(d));
             out.value = d;
         } else if (value.tag == RigExecWireInputTag::Float) {
