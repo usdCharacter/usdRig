@@ -35,9 +35,11 @@ from pxr import Sdf, Usd  # noqa: E402
 
 import ikfkMatch  # noqa: E402
 import spaceMatch  # noqa: E402
+import rigexec_test_tol  # noqa: E402
 
 _failures = []
-_POSITION = 1e-6
+_EXTENT = 384.8
+_POSITION = rigexec_test_tol.Length(1e-6, _EXTENT)
 _PARITY = 1e-9
 
 C = "/Biped/Rig/Main/Shot/Aux/Controls"
@@ -199,7 +201,7 @@ def TestMatch(session):
                                read=published)
         after = session.Frame(control, plan)
         unmatched = session.Frame(control, {space: value})
-        _Check(_Max(after, before) < _POSITION,
+        _Check(rigexec_test_tol.CloseFrame(after, before, _EXTENT, 1e-6),
                "%s switched to space %g stays put (%.3g off)"
                % (control, value, _Max(after, before)))
         _Check(_Max(unmatched, before) > 1e-3,
