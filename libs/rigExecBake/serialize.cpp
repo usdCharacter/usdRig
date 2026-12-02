@@ -1703,7 +1703,9 @@ _FileFill::Run(fb::RigExecWireFile *file, std::string *error)
             row.token = *v;
         else if (const auto *v =
                      std::get_if<RigExecProviderPlainFrame>(&state.value)) {
-            row.framePoints.assign(v->points.begin(), v->points.end());
+            row.framePoints.clear();
+            for (const auto &point : v->points)
+                row.framePoints.push_back({point[0], point[1], point[2]});
             row.frameFlags = v->flags;
         }
         if (const auto *v = std::get_if<std::array<float, 3>>(&state.value))

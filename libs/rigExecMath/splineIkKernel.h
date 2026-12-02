@@ -289,7 +289,7 @@ public:
         const RigExecReal u = RigExecReal(ParamAtArcLength(clamped));
         Double p(0.0), dir(0.0);
         Evaluate(u, &p, &dir);
-        RigExecReal speed = dir.GetLength();
+        RigExecReal speed = RigExecToReal(dir.GetLength());
         if (speed <= kRigExecSplineIkEpsilon) {
             const RigExecReal step = 1.0 / kSubdivisionsPerSpan;
             for (int i = 1; i <= kSpans * kSubdivisionsPerSpan &&
@@ -299,10 +299,10 @@ public:
                 Evaluate(u + i * step, &ahead, nullptr);
                 Evaluate(u - i * step, &behind, nullptr);
                 dir = ahead - p;
-                speed = dir.GetLength();
+                speed = RigExecToReal(dir.GetLength());
                 if (speed <= kRigExecSplineIkEpsilon) {
                     dir = p - behind;
-                    speed = dir.GetLength();
+                    speed = RigExecToReal(dir.GetLength());
                 }
             }
         }

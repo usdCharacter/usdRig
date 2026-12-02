@@ -802,8 +802,8 @@ _SolveWithoutRetry(const Rig &rig)
         const auto &p = ws.pose[i];
         out.pose[i] = RigExecBone2dFrameAs<RigExecReal>(p);
         const RigExecScratch along = ws.scale[i];
-        const RigExecScratch across =
-            RigExecBone2dCrossScale(b.scaling, along, b.squashFactor);
+        const RigExecScratch across = RigExecBone2dCrossScaleT<RigExecScratch>(
+            b.scaling, along, b.squashFactor);
         RigExecBone2dFrame &f = out.deform[i];
         f.originX = static_cast<RigExecReal>(p.originX);
         f.originY = static_cast<RigExecReal>(p.originY);

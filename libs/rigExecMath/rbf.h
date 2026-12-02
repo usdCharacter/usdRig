@@ -8,6 +8,7 @@
 #define RIGEXEC_MATH_RBF_H
 
 #include "rigExecMath/epsilons.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 
@@ -106,11 +107,13 @@ public:
                   std::vector<RigExecReal> *out,
                   bool allowNegativeWeights = true) const
     {
-        const RrVec3r rotation(euler[0], euler[1], euler[2]);
-        const RrVec3r moved =
-            translation ? RrVec3r((*translation)[0], (*translation)[1],
-                                  (*translation)[2])
-                        : RrVec3r(0.0);
+        const RrVec3r rotation(RigExecToReal(euler[0]), RigExecToReal(euler[1]),
+                               RigExecToReal(euler[2]));
+        const RrVec3r moved = translation
+                                  ? RrVec3r(RigExecToReal((*translation)[0]),
+                                            RigExecToReal((*translation)[1]),
+                                            RigExecToReal((*translation)[2]))
+                                  : RrVec3r(0.0);
         Evaluate(rotation, translation ? &moved : nullptr, out,
                  allowNegativeWeights);
     }

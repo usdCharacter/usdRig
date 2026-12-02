@@ -44,7 +44,8 @@ RigExecApplyVolumeCorrect(std::vector<GfVec3f> *points, double referenceVolume,
                           double strength)
 {
     RigExecTestInGf(points, [&](std::vector<RrVec3f> *rr) {
-        RigExecApplyVolumeCorrect(rr, referenceVolume, strength);
+        RigExecApplyVolumeCorrect(rr, RigExecToReal(referenceVolume),
+                                  RigExecToReal(strength));
     });
 }
 
@@ -57,7 +58,8 @@ RigExecApplyLaplacianSmooth(std::vector<GfVec3f> *points,
 {
     RigExecTestInGf(points, [&](std::vector<RrVec3f> *rr) {
         RigExecApplyLaplacianSmooth(rr, faceVertexCounts, faceVertexIndices,
-                                    strength, RigExecAsRr(source), sourceCount);
+                                    RigExecToReal(strength),
+                                    RigExecAsRr(source), sourceCount);
     });
 }
 
@@ -73,7 +75,8 @@ RigExecApplyLaplacianSmooth(std::vector<GfVec3f> *points,
     RigExecTestInGf(points, [&](std::vector<RrVec3f> *rr) {
         RigExecApplyLaplacianSmooth(rr, faceVertexCounts, faceVertexCountsSize,
                                     faceVertexIndices, faceVertexIndicesSize,
-                                    strength, RigExecAsRr(source), sourceCount);
+                                    RigExecToReal(strength),
+                                    RigExecAsRr(source), sourceCount);
     });
 }
 
@@ -86,7 +89,8 @@ RigExecApplyLaplacianSmoothWithAdjacency(std::vector<GfVec3f> *points,
 {
     RigExecTestInGf(points, [&](std::vector<RrVec3f> *rr) {
         RigExecApplyLaplacianSmoothWithAdjacency(
-            rr, adjacency, strength, RigExecAsRr(source), sourceCount);
+            rr, adjacency, RigExecToReal(strength), RigExecAsRr(source),
+            sourceCount);
     });
 }
 
@@ -104,8 +108,9 @@ RigExecApplyDeltaMush(std::vector<GfVec3f> *points,
     bool ok = false;
     RigExecTestInGf(points, [&](std::vector<RrVec3f> *rr) {
         ok = RigExecApplyDeltaMush(rr, RigExecTestRr(rest), counts, indices,
-                                   iterations, step, pinBorders, distanceWeight,
-                                   displacement, settings,
+                                   iterations, RigExecToReal(step), pinBorders,
+                                   RigExecToReal(distanceWeight),
+                                   RigExecToReal(displacement), settings,
                                    RigExecToRr(computationToTarget), restData);
     });
     return ok;
@@ -130,7 +135,8 @@ RigExecApplyWrinkle(std::vector<GfVec3f> *points,
 inline GfMatrix4d
 RigExecPartialTransform(const GfMatrix4d &transform, double weight)
 {
-    return RigExecToGf(RigExecPartialTransform(RigExecToRr(transform), weight));
+    return RigExecToGf(
+        RigExecPartialTransform(RigExecToRr(transform), RigExecToReal(weight)));
 }
 
 inline RigExecPartialDecomposition
@@ -238,8 +244,8 @@ RigExecApplySurfaceProject(std::vector<GfVec3f> *points,
 {
     RigExecTestInGf(points, [&](std::vector<RrVec3f> *rr) {
         RigExecApplySurfaceProject(rr, RigExecTestRr(surfacePoints),
-                                   faceVertexCounts, faceVertexIndices, weight,
-                                   accel);
+                                   faceVertexCounts, faceVertexIndices,
+                                   RigExecToReal(weight), accel);
     });
 }
 
@@ -333,9 +339,10 @@ RigExecApplyWire(std::vector<GfVec3f> *points,
 {
     bool ok = false;
     RigExecTestInGf(points, [&](std::vector<RrVec3f> *rr) {
-        ok = RigExecApplyWire(
-            rr, restCurve, posedCurve, RigExecAsRr(bindCoords), bindCount,
-            dropoffDistance, begin, end, RigExecAsRr(restEvals), restEvalCount);
+        ok =
+            RigExecApplyWire(rr, restCurve, posedCurve, RigExecAsRr(bindCoords),
+                             bindCount, RigExecToReal(dropoffDistance), begin,
+                             end, RigExecAsRr(restEvals), restEvalCount);
     });
     return ok;
 }
@@ -360,9 +367,11 @@ RigExecBuildWireBasis(const GfVec2f *bindCoords, size_t bindCount,
                       size_t controlPointCount, double dropoffDistance,
                       RigExecWireBasis *basis)
 {
-    return RigExecBuildWireBasis(RigExecAsRr(bindCoords), bindCount,
-                                 meshPointCount, indices, order, knots,
-                                 controlPointCount, dropoffDistance, basis);
+    std::vector<RigExecReal> realKnots;
+    return RigExecBuildWireBasis(
+        RigExecAsRr(bindCoords), bindCount, meshPointCount, indices, order,
+        RigExecVectorAs<RigExecReal>(knots, &realKnots), controlPointCount,
+        RigExecToReal(dropoffDistance), basis);
 }
 
 inline bool
@@ -447,10 +456,10 @@ RigExecApplySurfaceProject(std::vector<GfVec3f> *points,
                            const RigExecSurfaceAccel *accel = nullptr)
 {
     RigExecTestInGf(points, [&](std::vector<RrVec3f> *rr) {
-        RigExecApplySurfaceProject(rr, RigExecAsRr(surfacePoints),
-                                   surfacePointsSize, faceVertexCounts,
-                                   faceVertexCountsSize, faceVertexIndices,
-                                   faceVertexIndicesSize, weight, accel);
+        RigExecApplySurfaceProject(
+            rr, RigExecAsRr(surfacePoints), surfacePointsSize, faceVertexCounts,
+            faceVertexCountsSize, faceVertexIndices, faceVertexIndicesSize,
+            RigExecToReal(weight), accel);
     });
 }
 

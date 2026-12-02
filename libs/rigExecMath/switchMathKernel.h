@@ -33,9 +33,12 @@ template <class Vec3>
 RigExecReal
 RigExecFrameEpsilonT(const std::array<Vec3, 4> &restPoints)
 {
-    const RigExecReal lx = (restPoints[1] - restPoints[0]).GetLength();
-    const RigExecReal ly = (restPoints[2] - restPoints[0]).GetLength();
-    const RigExecReal lz = (restPoints[3] - restPoints[0]).GetLength();
+    const RigExecReal lx =
+        rigExec::RigExecToReal((restPoints[1] - restPoints[0]).GetLength());
+    const RigExecReal ly =
+        rigExec::RigExecToReal((restPoints[2] - restPoints[0]).GetLength());
+    const RigExecReal lz =
+        rigExec::RigExecToReal((restPoints[3] - restPoints[0]).GetLength());
     return kRigExecFrameEpsilonScale * std::max({RigExecReal(1.0), lx, ly, lz});
 }
 
@@ -316,7 +319,7 @@ RigExecFilterSpaceRotationT(const Mat4 &m, const Vec3 &axis, int filter)
 {
     if (filter != kRigExecSwitchTwist && filter != kRigExecSwitchSwing)
         return m;
-    const RigExecReal length = axis.GetLength();
+    const RigExecReal length = rigExec::RigExecToReal(axis.GetLength());
     if (length < kRigExecLengthEpsilon)
         return m;
     using D = switchMathDetail::Decomposed<Mat4>;
@@ -369,17 +372,17 @@ RigExecMaskTransformT(const Mat4 &m, const bool translation[3],
     if (!rotation[0] || !rotation[1] || !rotation[2]) {
         const Mat4 r(Rotation(d.rotation), Vec3(0.0, 0.0, 0.0));
         RigExecReal x = 0.0, y = 0.0, z = 0.0;
-        const RigExecReal r02 = r[0][2];
+        const RigExecReal r02 = rigExec::RigExecToReal(r[0][2]);
         const RigExecReal sinY =
             r02 < -RigExecReal(1.0)
                 ? -RigExecReal(1.0)
                 : (r02 > RigExecReal(1.0) ? RigExecReal(1.0) : r02);
         y = std::asin(sinY);
         if (std::abs(sinY) < 1.0 - kRigExecGimbalEpsilon) {
-            x = std::atan2(r[1][2], r[2][2]);
-            z = std::atan2(r[0][1], r[0][0]);
+            x = rigExec::RigExecToReal(std::atan2(r[1][2], r[2][2]));
+            z = rigExec::RigExecToReal(std::atan2(r[0][1], r[0][0]));
         } else {
-            x = std::atan2(-r[2][1], r[1][1]);
+            x = rigExec::RigExecToReal(std::atan2(-r[2][1], r[1][1]));
             z = 0.0;
         }
         const Vec3 axes[3] = {Vec3(1.0, 0.0, 0.0), Vec3(0.0, 1.0, 0.0),

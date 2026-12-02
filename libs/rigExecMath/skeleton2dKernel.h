@@ -71,6 +71,7 @@
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/jointGroupKernel.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <array>
@@ -364,24 +365,31 @@ struct RigExecSkeleton2dWorkspace {
 /// The cross scale of \p scaling for along-bone scale \p sx: normal 1,
 /// uniform sx, squashStretch |sx|^(-squashFactor) (1 when |sx| is below
 /// kRigExecBone2dMinScale, where the volume rule has no finite answer).
-inline RigExecReal
-RigExecBone2dCrossScale(RigExecBone2dScaling scaling, RigExecReal sx,
-                        RigExecReal squashFactor)
+template <class S>
+inline S
+RigExecBone2dCrossScaleT(RigExecBone2dScaling scaling, S sx, S squashFactor)
 {
     switch (scaling) {
     case RigExecBone2dScaling::Uniform:
         return sx;
     case RigExecBone2dScaling::SquashStretch: {
-        const RigExecReal magnitude = std::fabs(sx);
+        const S magnitude = std::fabs(sx);
         if (!(magnitude >= kRigExecBone2dMinScale)) {
-            return 1.0;
+            return S(1.0);
         }
         return std::pow(magnitude, -squashFactor);
     }
     case RigExecBone2dScaling::Normal:
         break;
     }
-    return 1.0;
+    return S(1.0);
+}
+
+inline RigExecReal
+RigExecBone2dCrossScale(RigExecBone2dScaling scaling, RigExecReal sx,
+                        RigExecReal squashFactor)
+{
+    return RigExecBone2dCrossScaleT<RigExecReal>(scaling, sx, squashFactor);
 }
 
 /// The angle an authoring tool may write: \p value clamped to
@@ -564,9 +572,10 @@ inline bool
 AffineOf(const Landmarks &lm, Affine *f)
 {
     for (int a = 0; a < 3; ++a) {
-        f->o[a] = lm[0][a];
+        f->o[a] = rigExec::RigExecToReal(lm[0][a]);
         for (int k = 0; k < 3; ++k)
-            f->m[k][a] = lm[size_t(k) + 1][a] - lm[0][a];
+            f->m[k][a] =
+                rigExec::RigExecToReal(lm[size_t(k) + 1][a] - lm[0][a]);
     }
     const RigExecReal(&m)[3][3] = f->m;
     const RigExecReal c00 = m[1][1] * m[2][2] - m[1][2] * m[2][1];
@@ -1270,10 +1279,11 @@ ResolveControls(const RigExecBone2dSetup *setup, size_t count,
                 ws.ctrlDone[size_t(b.scaleController)] ==
                     (kCtrlAngle | kCtrlPos | kCtrlScale)) {
                 if (b.scaleFactor != 0) {
-                    ch.sx *=
-                        RigExecScratch(1.0) +
-                        b.scaleFactor * (ws.eff[size_t(b.scaleController)].sx -
-                                         RigExecScratch(1.0));
+                    ch.sx = static_cast<RigExecReal>(
+                        ch.sx *
+                        (RigExecScratch(1.0) +
+                         b.scaleFactor * (ws.eff[size_t(b.scaleController)].sx -
+                                          RigExecScratch(1.0))));
                 }
                 ws.ctrlDone[i] = uint8_t(afterPos | kCtrlScale);
                 progress = true;
@@ -1308,9 +1318,11 @@ ResolveControls(const RigExecBone2dSetup *setup, size_t count,
             }
             if (!(done & kCtrlScale) && b.scaleController >= 0 &&
                 b.scaleFactor != 0) {
-                ch.sx *= RigExecScratch(1.0) +
-                         b.scaleFactor * (ws.eff[size_t(b.scaleController)].sx -
-                                          RigExecScratch(1.0));
+                ch.sx = static_cast<RigExecReal>(
+                    ch.sx *
+                    (RigExecScratch(1.0) +
+                     b.scaleFactor * (ws.eff[size_t(b.scaleController)].sx -
+                                      RigExecScratch(1.0))));
             }
             ws.ctrlDone[i] = kCtrlAngle | kCtrlPos | kCtrlScale;
             break;
@@ -1998,8 +2010,8 @@ RigExecSolveSkeleton2d(
         const auto &p = ws.pose[i];
         pose[i] = RigExecBone2dFrameAs<RigExecReal>(p);
         const RigExecScratch along = ws.scale[i];
-        const RigExecScratch across =
-            RigExecBone2dCrossScale(b.scaling, along, b.squashFactor);
+        const RigExecScratch across = RigExecBone2dCrossScaleT<RigExecScratch>(
+            b.scaling, along, b.squashFactor);
         RigExecBone2dFrame &out = deform[i];
         out.originX = static_cast<RigExecReal>(p.originX);
         out.originY = static_cast<RigExecReal>(p.originY);

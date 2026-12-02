@@ -4,6 +4,7 @@
 #include "dualQuatKernel.h"
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <cmath>
@@ -57,7 +58,7 @@ RigExecDualQuatPaletteSafe(const Palette *palette, size_t count)
 {
     for (size_t i = 0; i < count; ++i) {
         const auto &entry = palette[i];
-        const RigExecReal norm = entry.rigid.real.GetLength();
+        const RigExecReal norm = RigExecToReal(entry.rigid.real.GetLength());
         if (!(norm >= 1.0 - kRigExecUnitNormTolerance &&
               norm <= 1.0 + kRigExecUnitNormTolerance))
             return false;

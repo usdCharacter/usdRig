@@ -375,7 +375,7 @@ Push(std::vector<std::string> *diffs, const std::string &line)
 }
 
 inline bool
-SameMatrix(const PXR_NS::GfMatrix4d &a, const rigExec::RrMat4d &b)
+SameMatrix(const PXR_NS::GfMatrix4d &a, const rigExec::RrMat4r &b)
 {
     for (int r = 0; r < 4; ++r) {
         for (int c = 0; c < 4; ++c) {
@@ -433,7 +433,7 @@ RigExecCompareRuntimeOutputs(const rigExec::RigExecRigPose &pose,
                      rigExecTest::ReadFrame(pose).jointMatricesFinal.size()) +
                  " binary " + std::to_string(rt.size()));
         }
-        std::map<std::string, const rigExec::RrMat4d *> byPath;
+        std::map<std::string, const rigExec::RrMat4r *> byPath;
         for (const auto &joint : rt) {
             byPath[joint.path] = &joint.matrix;
         }
@@ -487,7 +487,7 @@ RigExecCompareRuntimeOutputs(const rigExec::RigExecRigPose &pose,
         }
     }
     {
-        std::map<std::string, const rigExec::RrMat4d *> byPath;
+        std::map<std::string, const rigExec::RrMat4r *> byPath;
         for (const auto &primvar : reader.GetMatrixPrimvars()) {
             byPath[primvar.path] = &primvar.matrix;
         }
@@ -515,7 +515,7 @@ RigExecCompareRuntimeOutputs(const rigExec::RigExecRigPose &pose,
         }
     }
     {
-        std::map<std::string, const rigExec::RrMat4d *> byPath;
+        std::map<std::string, const rigExec::RrMat4r *> byPath;
         for (const auto &placed : reader.GetWeightFrames()) {
             byPath[placed.path] = &placed.matrix;
         }

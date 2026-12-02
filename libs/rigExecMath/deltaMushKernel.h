@@ -8,6 +8,7 @@
 #include "floatControl.h"
 #include "rangeRunner.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include "smoothKernel.h"
 #include "rigExecMath/epsilons.h"
 #include <algorithm>
@@ -28,13 +29,14 @@ template <class To, class From>
 To
 Convert(const From &p)
 {
-    return To(p[0], p[1], p[2]);
+    using S = typename To::ScalarType;
+    return To(static_cast<S>(p[0]), static_cast<S>(p[1]), static_cast<S>(p[2]));
 }
 template <class V>
 RigExecReal
 Dot(const V &a, const V &b)
 {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    return RigExecToReal(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
 }
 template <class V>
 V
@@ -47,7 +49,7 @@ template <class Wide>
 bool
 Normalize(Wide *value)
 {
-    const RigExecReal length = value->GetLength();
+    const RigExecReal length = RigExecToReal(value->GetLength());
     if (!(length > 0) || !std::isfinite(length))
         return false;
     *value /= length;
@@ -172,7 +174,7 @@ RigExecBuildTransportRestData(const std::vector<Point> &rest,
             const Wide edge = deltaMushDetail::Convert<Wide>(rest[candidate]) -
                               deltaMushDetail::Convert<Wide>(rest[i]);
             const Wide projected = edge - deltaMushDetail::Dot(edge, nr) * nr;
-            const RigExecReal length2 = projected.GetLengthSq();
+            const RigExecReal length2 = RigExecToReal(projected.GetLengthSq());
             if (length2 > longest) {
                 neighbor = candidate;
                 longest = length2;
@@ -349,7 +351,7 @@ RigExecTransportCornerOffsetsKernel(const std::vector<Point> &rest,
     const auto basis = [](const std::vector<Point> &points, int previous,
                           int vertex, int next) {
         const auto normalized = [](Wide v) {
-            const RigExecReal length = v.GetLength();
+            const RigExecReal length = RigExecToReal(v.GetLength());
             return length > 0 ? v / length : Wide(0);
         };
         const Wide before =
@@ -503,7 +505,7 @@ SmoothWithNeighbors(
                 RigExecDeltaMushSmoothing::LengthWeighted) {
                 for (const auto &n : neighbors[i]) {
                     const Wide edge = current[n.first] - current[i];
-                    const RigExecReal length = edge.GetLength();
+                    const RigExecReal length = RigExecToReal(edge.GetLength());
                     sum += edge * length;
                     total += length;
                 }
@@ -664,9 +666,10 @@ RigExecBuildDeltaMushRestData(
     const auto connect = [&](int a, int b, size_t polygonUses) {
         if (polygonUses == 1 && pinBorders)
             built.pinned[a] = built.pinned[b] = true;
-        RigExecReal length = (deltaMushDetail::Convert<Wide>(rest[a]) -
-                              deltaMushDetail::Convert<Wide>(rest[b]))
-                                 .GetLength();
+        RigExecReal length =
+            RigExecToReal((deltaMushDetail::Convert<Wide>(rest[a]) -
+                           deltaMushDetail::Convert<Wide>(rest[b]))
+                              .GetLength());
         RigExecReal w = distanceWeight == 0
                             ? 1
                             : std::pow(std::max(length, kRigExecLengthEpsilon),
@@ -1065,14 +1068,16 @@ RigExecApplyDeltaMushWithRestDataMasked(
                     if (restData.pinned[i] || restData.neighbors[i].empty())
                         continue;
                     const RigExecReal influence =
-                        weighted ? RigExecReal(settings.smoothWeights[i]) : 1.0;
+                        weighted ? RigExecReal(settings.smoothWeights[i])
+                                 : RigExecReal(1.0);
                     Wide sum(0);
                     RigExecReal total = 0;
                     if (settings.smoothing ==
                         RigExecDeltaMushSmoothing::LengthWeighted) {
                         for (const auto &nb : restData.neighbors[i]) {
                             const Wide edge = current[nb.first] - current[i];
-                            const RigExecReal length = edge.GetLength();
+                            const RigExecReal length =
+                                RigExecToReal(edge.GetLength());
                             sum += edge * length;
                             total += length;
                         }
@@ -1139,7 +1144,7 @@ RigExecApplyDeltaMushWithRestDataMasked(
         const auto basis = [](const std::vector<Point> &pts, int previous,
                               int vertex, int nextIndex) {
             const auto normalized = [](Wide v) {
-                const RigExecReal length = v.GetLength();
+                const RigExecReal length = RigExecToReal(v.GetLength());
                 return length > 0 ? v / length : Wide(0);
             };
             const Wide before =
@@ -1162,8 +1167,10 @@ RigExecApplyDeltaMushWithRestDataMasked(
             result.z = normalized(deltaMushDetail::Cross(before, after));
             result.x = normalized(before + after);
             result.y = deltaMushDetail::Cross(result.z, result.x);
-            result.weight = std::acos(std::max(
-                -1.0, std::min(1.0, deltaMushDetail::Dot(before, after))));
+            result.weight = std::acos(
+                std::max(RigExecReal(-1.0),
+                         std::min(RigExecReal(1.0),
+                                  deltaMushDetail::Dot(before, after))));
             return result;
         };
         // Each corner's two bases depend on that corner alone, so they are
@@ -1768,7 +1775,7 @@ RigExecApplyDeltaMushGroup(
                 RigExecDeltaMushSmoothing::LengthWeighted) {
                 for (const auto &nb : ring) {
                     const Wide edge = current[size_t(nb.first)] - current[l];
-                    const RigExecReal length = edge.GetLength();
+                    const RigExecReal length = RigExecToReal(edge.GetLength());
                     sum += edge * length;
                     total += length;
                 }
@@ -1817,7 +1824,7 @@ RigExecApplyDeltaMushGroup(
         const auto basis = [](const Point &previous, const Point &vertex,
                               const Point &following) {
             const auto normalized = [](Wide v) {
-                const RigExecReal length = v.GetLength();
+                const RigExecReal length = RigExecToReal(v.GetLength());
                 return length > 0 ? v / length : Wide(0);
             };
             const Wide before =

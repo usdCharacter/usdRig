@@ -26,7 +26,8 @@ template <class To, class From>
 To
 Convert(const From &p)
 {
-    return To(p[0], p[1], p[2]);
+    using S = typename To::ScalarType;
+    return To(static_cast<S>(p[0]), static_cast<S>(p[1]), static_cast<S>(p[2]));
 }
 
 template <class V>
@@ -47,7 +48,7 @@ template <class V>
 RigExecReal
 Dot(const V &a, const V &b)
 {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    return RigExecToReal(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
 }
 
 template <class V>

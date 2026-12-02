@@ -369,10 +369,10 @@ RigExecRunPoseInterpolatorArithmetic(Record &record, const Input &input,
         const auto &v = q.GetImaginary();
         const RigExecReal s =
             rigExec::RigExecToReal(q.GetReal() < 0.0 ? -1.0 : 1.0);
-        row->push_back(s * v[0]);
-        row->push_back(s * v[1]);
-        row->push_back(s * v[2]);
-        row->push_back(s * q.GetReal());
+        row->push_back(rigExec::RigExecToReal(s * v[0]));
+        row->push_back(rigExec::RigExecToReal(s * v[1]));
+        row->push_back(rigExec::RigExecToReal(s * v[2]));
+        row->push_back(rigExec::RigExecToReal(s * q.GetReal()));
     };
     if (record.mapsSolve) {
         if (!record.maps || input.numeric.size() != record.maps->inputCount) {
