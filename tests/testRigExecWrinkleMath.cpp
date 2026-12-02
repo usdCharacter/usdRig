@@ -538,7 +538,7 @@ TestRuntimeTemplateParity()
             rest.emplace_back(p[0], p[1], p[2]);
         for (const auto &p : Compress(mesh.rest))
             actual.emplace_back(p[0], p[1], p[2]);
-        const bool valid = RigExecApplyWrinkleKernel<RrVec3f, RrVec3d>(
+        const bool valid = RigExecApplyWrinkleKernel<RrVec3f, RrVec3r>(
             &actual, rest, mesh.counts, mesh.indices, settings);
         CHECK(valid);
         for (size_t i = 0; i < expected.size(); ++i)
@@ -570,7 +570,7 @@ TestWrinkleSplitMatchesSingleCall()
                                 topology, neighborDistance));
             auto split = posed, single = posed;
             const bool splitOk =
-                RigExecApplyWrinkleWithTopology<RrVec3f, RrVec3d>(
+                RigExecApplyWrinkleWithTopology<RrVec3f, RrVec3r>(
                     &split, mesh.rest, mesh.counts, mesh.indices, settings,
                     cached);
             CHECK(splitOk);
@@ -598,10 +598,10 @@ TestWrinkleSplitMatchesSingleCall()
             single.emplace_back(p[0], p[1], p[2]);
         }
         const bool rrSplitOk =
-            RigExecApplyWrinkleWithTopology<RrVec3f, RrVec3d>(
+            RigExecApplyWrinkleWithTopology<RrVec3f, RrVec3r>(
                 &split, rest, mesh.counts, mesh.indices, settings, cached);
         CHECK(rrSplitOk);
-        const bool rrSingleOk = RigExecApplyWrinkleKernel<RrVec3f, RrVec3d>(
+        const bool rrSingleOk = RigExecApplyWrinkleKernel<RrVec3f, RrVec3r>(
             &single, rest, mesh.counts, mesh.indices, settings);
         CHECK(rrSingleOk);
         CHECK(split.size() == single.size());
@@ -633,13 +633,13 @@ TestWrinkleSplitMatchesSingleCall()
     {
         auto actual = quad;
         const bool mismatchOk =
-            RigExecApplyWrinkleWithTopology<RrVec3f, RrVec3d>(
+            RigExecApplyWrinkleWithTopology<RrVec3f, RrVec3r>(
                 &actual, rest, counts, {0, 1, 3, 2}, RigExecWrinkleSettings(),
                 good);
         CHECK(!mismatchOk);
         CHECK(SameBits(actual, quad));
         const RigExecWrinkleMesh empty;
-        const bool emptyOk = RigExecApplyWrinkleWithTopology<RrVec3f, RrVec3d>(
+        const bool emptyOk = RigExecApplyWrinkleWithTopology<RrVec3f, RrVec3r>(
             &actual, rest, counts, indices, RigExecWrinkleSettings(), empty);
         CHECK(!emptyOk);
         CHECK(SameBits(actual, quad));
