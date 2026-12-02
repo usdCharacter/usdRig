@@ -507,7 +507,7 @@ bool
 _RrFactorMatrix(const RrMat4r &self, RrMat4r *r, RrVec3r *s, RrMat4r *u,
                 RrVec3r *t, RrMat4r *p)
 {
-    const RigExecReal eps = kRigExecMatrixFactorEpsilon;
+    const RigExecReal eps = kRrFactorEpsilon<RigExecReal>;
 
     p->SetDiagonal(1);
 
