@@ -1349,6 +1349,10 @@ TestADualQuaternionSkinChunksLikeTheDynamicPath(const std::string &stagePath)
     const RigExecRigPose dual = evaluator.Evaluate(UsdTimeCode::Default());
     evaluator.ClearInteractiveOverrides();
     CHECK(dual.valid);
+    if (!dual.valid)
+        for (const std::string &diagnostic : dual.diagnostics)
+            std::printf("FAIL dual-quaternion chunks: %s\n",
+                        diagnostic.c_str());
     if (dual.comparisonMismatches != 0) {
         ++failures;
         std::printf("FAIL dual-quaternion chunks: %zu baked/dynamic "
