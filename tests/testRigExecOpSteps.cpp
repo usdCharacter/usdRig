@@ -2562,18 +2562,32 @@ TestKeyTable(const std::string &root)
         if (std::strstr(file, "Biped_anim") == nullptr ||
             B.controlPaths.empty())
             continue;
-        std::vector<RigExecValueOverride> zero;
-        for (const SdfPath &collapsed : B.controlPaths)
-            for (const char *avar : {"avars:sx", "avars:sy"}) {
-                RigExecValueOverride o;
-                o.prim = collapsed;
-                o.attribute = TfToken(avar);
-                o.value = VtValue(0.0);
-                zero.push_back(o);
-            }
-        evaluator.SetInteractiveOverrides(zero);
-        const RigExecRigPose flat = evaluator.Evaluate(UsdTimeCode(1.0));
-        evaluator.ClearInteractiveOverrides();
+        const auto collapse = [&](std::initializer_list<const char *> avars) {
+            std::vector<RigExecValueOverride> zero;
+            for (const SdfPath &collapsed : B.controlPaths)
+                for (const char *avar : avars) {
+                    RigExecValueOverride o;
+                    o.prim = collapsed;
+                    o.attribute = TfToken(avar);
+                    o.value = VtValue(0.0);
+                    zero.push_back(o);
+                }
+            evaluator.SetInteractiveOverrides(zero);
+            RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(1.0));
+            evaluator.ClearInteractiveOverrides();
+            return pose;
+        };
+        const RigExecRigPose singular = collapse({"avars:sx", "avars:sy"});
+        CHECK(!singular.valid);
+        bool singularDelta = false;
+        for (const std::string &diagnostic : singular.diagnostics)
+            singularDelta =
+                singularDelta ||
+                (diagnostic.find("(rig:PoseCommit) failed: PoseCommit: "
+                                 "produced a singular hierarchy delta for ") !=
+                 std::string::npos);
+        CHECK(singularDelta);
+        const RigExecRigPose flat = collapse({"avars:sx"});
         CHECK(flat.valid);
         const RigExecPoseFrameReader flatFrame(flat);
         std::vector<SdfPath> kept;
