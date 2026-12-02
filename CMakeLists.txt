@@ -2707,6 +2707,13 @@ rigexec_add_test(NAME testRigExecDeterminism COMMAND testRigExecDeterminism
     "${CMAKE_CURRENT_SOURCE_DIR}/examples/biped/Biped_anim.usda"
     "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/delta_mush_mover.usda"
     "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/skin_mover.usda")
+rigexec_add_test(NAME testRigExecDeterminismScalar COMMAND testRigExecDeterminism
+    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/tutorial_rolling_ball.usda"
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/biped/Biped_anim.usda"
+    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/delta_mush_mover.usda"
+    "${CMAKE_CURRENT_SOURCE_DIR}/docs/examples/skin_mover.usda")
+set_tests_properties(testRigExecDeterminismScalar PROPERTIES
+    ENVIRONMENT "RIGEXEC_ENABLE_SIMD=0")
 
 add_executable(benchRigSpeed tests/benchRigSpeed.cpp)
 target_link_libraries(benchRigSpeed PRIVATE rigExec)
