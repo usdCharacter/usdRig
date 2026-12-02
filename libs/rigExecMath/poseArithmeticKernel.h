@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <vector>
 namespace rigExec {
 struct RigExecSpaceParentContext {
@@ -124,7 +125,6 @@ template <class Matrix> struct RigExecSpaceCheckpointInputT {
     Matrix parentExpression{1.0}, posedAuthoredMatrix{1.0};
     bool parentExpressionAuthored = false, posedAuthored = false;
 };
-/// Exact ordinary provider multiplication shared with contextual closures.
 template <class Matrix>
 Matrix
 RigExecComposeUnswitchedPoseMatrix(const Matrix &avars,
@@ -132,7 +132,28 @@ RigExecComposeUnswitchedPoseMatrix(const Matrix &avars,
                                    const Matrix &parentDefaultInverse,
                                    const Matrix &parentPosed)
 {
-    return avars * posedDefault * parentDefaultInverse * parentPosed;
+    RigExecScratch a[4][4], b[4][4];
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+            a[i][j] = RigExecScratch(avars[i][j]);
+    const auto times = [](const RigExecScratch(&x)[4][4], const Matrix &y,
+                          RigExecScratch(&out)[4][4]) {
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j)
+                out[i][j] = ((x[i][0] * RigExecScratch(y[0][j]) +
+                              x[i][1] * RigExecScratch(y[1][j])) +
+                             x[i][2] * RigExecScratch(y[2][j])) +
+                            x[i][3] * RigExecScratch(y[3][j]);
+    };
+    times(a, posedDefault, b);
+    times(b, parentDefaultInverse, a);
+    times(a, parentPosed, b);
+    Matrix out(1.0);
+    using Element = std::decay_t<decltype(out[0][0])>;
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+            out[i][j] = Element(b[i][j]);
+    return out;
 }
 template <class Math>
 typename Math::Matrix
@@ -186,9 +207,9 @@ RigExecRunSpaceSwitchArithmetic(const Record &record, const Input &input,
         (!record.filters.empty() &&
          record.filters.size() != input.sources.size()))
         return false;
-    const M unswitched =
-        Math::RoundTrip(input.avars * input.posedDefault *
-                        input.parentDefaultInverse * input.parentPosed);
+    const M unswitched = Math::RoundTrip(RigExecComposeUnswitchedPoseMatrix(
+        input.avars, input.posedDefault, input.parentDefaultInverse,
+        input.parentPosed));
     const M local =
         unswitched * input.parentPosed.GetInverse() * input.parentDefault;
     const M localInverse = local.GetInverse();

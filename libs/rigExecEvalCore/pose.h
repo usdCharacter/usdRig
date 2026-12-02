@@ -1095,8 +1095,6 @@ CheckpointInputOf(const PoseSlotComposeT<Math> &slot)
     return input;
 }
 
-// The unswitched compose both _ComposeUnswitched spell:
-// ((avars * posedDefault) * parentDefaultInverse) * parent.
 template <class Math>
 typename Math::Mat4
 ComposeUnswitched(const typename Math::Mat4 &avars,
@@ -1104,11 +1102,8 @@ ComposeUnswitched(const typename Math::Mat4 &avars,
                   const typename Math::Mat4 &parentDefaultInverse,
                   const typename Math::Mat4 &parent)
 {
-    return pose_ops::Multiply4<Math>(
-        pose_ops::Multiply4<Math>(
-            pose_ops::Multiply4<Math>(avars, posedDefault),
-            parentDefaultInverse),
-        parent);
+    return RigExecComposeUnswitchedPoseMatrix(avars, posedDefault,
+                                              parentDefaultInverse, parent);
 }
 
 // The checkpoint round trip: the frame of the matrix, back through
