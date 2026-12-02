@@ -64,7 +64,7 @@ _RrSolverLandmarks(const std::array<RrVec3r, 4> &points)
 {
     rigExecRig::PointLandmarks out;
     for (size_t i = 0; i < 4; ++i)
-        out[i] = rigExecStd::Vec3r(points[i][0], points[i][1], points[i][2]);
+        out[i] = RigExecConvertVec3<rigExecStd::Vec3r>(points[i]);
     return out;
 }
 
@@ -97,7 +97,7 @@ _RrFromSolverLandmarks(const rigExecRig::PointLandmarks &points)
 {
     std::array<RrVec3r, 4> out;
     for (size_t i = 0; i < 4; ++i)
-        out[i] = RrVec3r(points[i][0], points[i][1], points[i][2]);
+        out[i] = RigExecConvertVec3<RrVec3r>(points[i]);
     return out;
 }
 
@@ -219,7 +219,8 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
     case Read::IkSpace: {
         if (!_RrSolverType<RrMat4r>(type, false))
             break;
-        RrMat4r space = p.ReadSolver(lookup.object, RrSolverIkSpace).matrix;
+        RrMat4r space =
+            RrMat4r(p.ReadSolver(lookup.object, RrSolverIkSpace).matrix);
         if (s.spaceSlot >= 0) {
             if (size_t(s.spaceSlot) >= restPts.size() ||
                 size_t(s.spaceRead) >= fin.size())
@@ -442,19 +443,24 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
         RigExecReal v = 0.0;
         switch (Read(lookup.part)) {
         case Read::PreserveVolume:
-            v = live ? leaf(RrSolverPreserveVolume) : folded.preserveVolume;
+            v = rigExec::RigExecToReal(live ? leaf(RrSolverPreserveVolume)
+                                            : folded.preserveVolume);
             break;
         case Read::MidFollow:
-            v = live ? leaf(RrSolverMidFollowWeight) : folded.midFollowWeight;
+            v = rigExec::RigExecToReal(live ? leaf(RrSolverMidFollowWeight)
+                                            : folded.midFollowWeight);
             break;
         case Read::Roll:
-            v = live ? RrDegreesToRadians(leaf(RrSolverRoll)) : folded.roll;
+            v = rigExec::RigExecToReal(
+                live ? RrDegreesToRadians(leaf(RrSolverRoll)) : folded.roll);
             break;
         case Read::SplineTwist:
-            v = live ? RrDegreesToRadians(leaf(RrSolverTwist)) : folded.twist;
+            v = rigExec::RigExecToReal(
+                live ? RrDegreesToRadians(leaf(RrSolverTwist)) : folded.twist);
             break;
         default:
-            v = live ? leaf(RrSolverMinLengthRatio) : folded.minLengthRatio;
+            v = rigExec::RigExecToReal(live ? leaf(RrSolverMinLengthRatio)
+                                            : folded.minLengthRatio);
             break;
         }
         return _RrSolverScalar(type, v, value, error);
@@ -559,7 +565,7 @@ RrLookUpSolver(const RrProgram *program, const eval::OpLookup &lookup,
             *static_cast<rigExecStd::RigExecArray<RigExecReal> *>(value);
         out.Resize(reads.size());
         for (size_t g = 0; g < reads.size(); ++g)
-            out[g] = p.ReadRegistered(reads[g]).f64;
+            out[g] = rigExec::RigExecToReal(p.ReadRegistered(reads[g]).f64);
         return true;
     }
     }

@@ -111,7 +111,7 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
     program.requiredStageFramesAdmission =
         *file.pose->requiredStageFramesAdmission;
     for (const auto &transform : file.transformInputs) {
-        RrMat4r matrix;
+        RrMat4d matrix;
         for (size_t r = 0; r < 4; ++r)
             for (size_t c = 0; c < 4; ++c)
                 matrix[r][c] = (*transform->value)[r * 4 + c];
@@ -574,9 +574,9 @@ RigExecRuntimeReader::Open(const uint8_t *bytes, size_t size,
             return program.RegisteredConstant(
                 program.ladderRead[i][size_t(field)]);
         };
-        live.restSpace = constant(RrLadderRestSpace).matrix;
-        live.defaultSpace = constant(RrLadderDefaultSpace).matrix;
-        live.posedSpace = constant(RrLadderPosedSpace).matrix;
+        live.restSpace = RrMat4r(constant(RrLadderRestSpace).matrix);
+        live.defaultSpace = RrMat4r(constant(RrLadderDefaultSpace).matrix);
+        live.posedSpace = RrMat4r(constant(RrLadderPosedSpace).matrix);
         for (int k = 0; k < 6; ++k) {
             live.restAvars[k] =
                 RigExecToReal(constant(RrLadderRestAvar0 + k).f64);

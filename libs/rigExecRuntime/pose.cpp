@@ -5,6 +5,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "poseEvalHost.h"
 #include "poseInternal.h"
+#include "rigExecMath/realConvert.h"
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -23,7 +24,7 @@ _RrWireMatrix(const RigExecWireMatrix4d &wire)
     RrMat4r m;
     for (size_t r = 0; r < 4; ++r) {
         for (size_t c = 0; c < 4; ++c) {
-            m[r][c] = wire[r * 4 + c];
+            m[r][c] = rigExec::RigExecToReal(wire[r * 4 + c]);
         }
     }
     return m;
@@ -34,7 +35,8 @@ _RrWireLandmarks(const std::array<RigExecWireVec3d, 4> &wire)
 {
     std::array<RrVec3r, 4> out;
     for (size_t i = 0; i < 4; ++i) {
-        out[i] = RrVec3r(wire[i][0], wire[i][1], wire[i][2]);
+        out[i] = RrVec3r(RigExecToReal(wire[i][0]), RigExecToReal(wire[i][1]),
+                         RigExecToReal(wire[i][2]));
     }
     return out;
 }
@@ -74,11 +76,12 @@ _RrComposeAvars(RigExecReal tx, RigExecReal ty, RigExecReal tz, RigExecReal sx,
     for (const char axis : sequence) {
         const int index = axis == 'X' ? 0 : axis == 'Y' ? 1 : 2;
         if (angles[index] != 0.0) {
-            m = m * RrMat4r(RrRotation(axes[index], angles[index]), RrVec3r(0));
+            m = m *
+                RrMat4r(RrRotationr(axes[index], angles[index]), RrVec3r(0));
         }
     }
     if (rspin != 0.0) {
-        m = m * RrMat4r(RrRotation(axes[0], rspin), RrVec3r(0));
+        m = m * RrMat4r(RrRotationr(axes[0], rspin), RrVec3r(0));
     }
     RrMat4r t;
     t.SetIdentity();

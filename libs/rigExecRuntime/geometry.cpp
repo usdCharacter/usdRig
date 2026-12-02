@@ -1133,7 +1133,8 @@ RrGeoReadMatrix(const RrGeometryScratch *scratch, const RrGeoRead &at)
     if (read && read->tag == RrPathValue::Tag::Matrix4d) {
         for (int i = 0; i < 4; ++i) {
             for (int j = 0; j < 4; ++j) {
-                m[size_t(i)][j] = read->matrix[size_t(i * 4 + j)];
+                m[size_t(i)][j] =
+                    rigExec::RigExecToReal(read->matrix[size_t(i * 4 + j)]);
             }
         }
     }
@@ -3537,7 +3538,7 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
         const auto landmarks = [](const std::array<RrVec3r, 4> &in,
                                   rigExecRig::PointLandmarks *to) {
             for (size_t i = 0; i < 4; ++i)
-                (*to)[i] = rigExecStd::Vec3r(in[i][0], in[i][1], in[i][2]);
+                (*to)[i] = RigExecConvertVec3<rigExecStd::Vec3r>(in[i]);
         };
         out.frames.Resize(from.frames.size());
         out.rests.Resize(from.rests.size());
@@ -3887,7 +3888,9 @@ RrGeoLookUpDerived(RrProgram *program, const eval::OpLookup &lookup,
     const auto vec = [&](RrGeoAttr attr, const RrVec3r &fallback) {
         const auto read = RrGeoPathRead(scratch, RrGeoAttrRead(rev, attr));
         if (read && read->tag == RrPathValue::Tag::Vec3d)
-            return RrVec3r(read->vec[0], read->vec[1], read->vec[2]);
+            return RrVec3r(RigExecToReal(read->vec[0]),
+                           RigExecToReal(read->vec[1]),
+                           RigExecToReal(read->vec[2]));
         return fallback;
     };
     const Read read = Read(lookup.read);
@@ -3932,7 +3935,8 @@ RrGeoLookUpDerived(RrProgram *program, const eval::OpLookup &lookup,
         RrMat4r m;
         for (int i = 0; i < 4; ++i)
             for (int j = 0; j < 4; ++j)
-                m[i][j] = wire.meshWorldInverse[size_t(i * 4 + j)];
+                m[i][j] = rigExec::RigExecToReal(
+                    wire.meshWorldInverse[size_t(i * 4 + j)]);
         return put(m);
     }
     case Read::FrameBase:
@@ -3987,7 +3991,8 @@ RrGeoLookUpDerived(RrProgram *program, const eval::OpLookup &lookup,
             if (held->tag == RrPathValue::Tag::Matrix4d)
                 for (int i = 0; i < 4; ++i)
                     for (int j = 0; j < 4; ++j)
-                        offset[i][j] = held->matrix[size_t(i * 4 + j)];
+                        offset[i][j] = rigExec::RigExecToReal(
+                            held->matrix[size_t(i * 4 + j)]);
         }
         return put(offset);
     }

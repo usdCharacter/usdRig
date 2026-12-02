@@ -74,8 +74,8 @@ RrLookUpSpace(const RrProgram *program, const eval::OpLookup &lookup,
         const RrPointFrame &frame = scratch->restFrames[lookup.object];
         auto &value = *static_cast<rigExecRig::PointFrame *>(out);
         for (size_t i = 0; i < frame.points.size(); ++i)
-            value.points[i] = rigExecStd::Vec3r(
-                frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+            value.points[i] =
+                RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
         value.flags = frame.flags;
         return true;
     }
@@ -155,7 +155,7 @@ _RrFillList(const RigExecTypeDesc &type, void *value, size_t count, At &&at)
     type.resize(value, count);
     T *out = static_cast<T *>(type.data(value));
     for (size_t k = 0; k < count; ++k)
-        out[k] = at(k);
+        out[k] = static_cast<T>(at(k));
     return true;
 }
 
@@ -329,14 +329,15 @@ _RrLookUpClavicle(const RrProgram *program, uint32_t object, uint8_t read,
             return false;
         const int j = ac.scalarIndices[k];
         RigExecReal scalar =
-            k == 0 ? RigExecReal(1.0) - ac.ikValue : RigExecReal(1.0);
+            k == 0 ? RigExecToReal(1.0 - ac.ikValue) : RigExecReal(1.0);
         if (j >= 0) {
             if (object >= program->autoClavicleRead.size() ||
                 size_t(j) >= program->autoClavicleRead[object].size())
                 return false;
             const RrInputValue v = program->ReadRegistered(
                 program->autoClavicleRead[object][size_t(j)]);
-            scalar = v.tag == RrInputTag::Float ? RigExecReal(v.f32) : v.f64;
+            scalar = rigExec::RigExecToReal(
+                v.tag == RrInputTag::Float ? RigExecReal(v.f32) : v.f64);
         } else if (k > 1) {
             return false;
         }
@@ -544,10 +545,12 @@ _RrStoreLadder(RrProgram *program, uint32_t object, uint32_t port,
     RrStore &store = program->store;
     if (slot < store.ladders.size()) {
         RrLadderLive &live = store.ladders[slot];
-        live.restSpace = program->ReadLadder(slot, RrLadderRestSpace).matrix;
+        live.restSpace =
+            RrMat4r(program->ReadLadder(slot, RrLadderRestSpace).matrix);
         live.defaultSpace =
-            program->ReadLadder(slot, RrLadderDefaultSpace).matrix;
-        live.posedSpace = program->ReadLadder(slot, RrLadderPosedSpace).matrix;
+            RrMat4r(program->ReadLadder(slot, RrLadderDefaultSpace).matrix);
+        live.posedSpace =
+            RrMat4r(program->ReadLadder(slot, RrLadderPosedSpace).matrix);
         for (int k = 0; k < 6; ++k) {
             live.restAvars[size_t(k)] = RigExecToReal(
                 program->ReadLadder(slot, RrLadderRestAvar0 + k).f64);

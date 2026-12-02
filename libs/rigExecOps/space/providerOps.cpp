@@ -158,7 +158,7 @@ struct ArithmeticFrame {
 struct ArithmeticMath {
     using Matrix = Mat4r;
     using Vector = Vec3r;
-    using Rotation = rigExec::RrRotation;
+    using Rotation = rigExec::RrRotationr;
     using Frame = ArithmeticFrame;
     static bool PointsToMatrix(const std::array<Vector, 4> &rest,
                                const std::array<Vector, 4> &pose, Matrix *out)

@@ -10,8 +10,8 @@
 namespace rigExec {
 
 struct RrSlerpOp {
-    RrQuatr operator()(RigExecReal alpha, const RrQuatr &q0,
-                       const RrQuatr &q1) const
+    template <class Alpha, class Quat>
+    Quat operator()(Alpha alpha, const Quat &q0, const Quat &q1) const
     {
         return RrSlerp(alpha, q0, q1);
     }

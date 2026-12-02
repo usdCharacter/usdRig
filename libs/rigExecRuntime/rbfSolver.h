@@ -567,7 +567,7 @@ template <class Frame> struct RrPoseInterpolatorMathT {
             !FrameMatrix(driverRest, &restWorld))
             return false;
         RrMat4r local = world, restLocal = restWorld;
-        RigExecReal det = 0.0;
+        double det = 0.0;
         if (parentFinal && parentRest) {
             RrMat4r parent(1.0), restParent(1.0);
             if (!FrameMatrix(*parentFinal, &parent) ||

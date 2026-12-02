@@ -2,6 +2,7 @@
 #include "spaces.h"
 #include "poseInternal.h"
 #include "rigExecMath/affineMath.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/realMath.h"
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecEvalCore/spaces.h"
@@ -180,8 +181,7 @@ RrReadCrossDomain(const RrProgram *program, int32_t index, RrWireValue *out)
             std::get_if<RigExecProviderPlainFrame>(&state.value)) {
         RrPointFrame frame;
         for (size_t k = 0; k < 4; ++k)
-            frame.points[k] = RrVec3r(value->points[k][0], value->points[k][1],
-                                      value->points[k][2]);
+            frame.points[k] = RigExecConvertVec3<RrVec3r>(value->points[k]);
         frame.flags = value->flags;
         const std::array<RrVec3r, 4> identity = {
             RrVec3r(0), RrVec3r(1, 0, 0), RrVec3r(0, 1, 0), RrVec3r(0, 0, 1)};
@@ -274,8 +274,9 @@ RrOpenProviderProgram(RrProgram *program, std::string *error)
             break;
         case fb::ProviderValueKind::Frame: {
             RigExecProviderPlainFrame frame;
-            std::copy(row.framePoints.begin(), row.framePoints.end(),
-                      frame.points.begin());
+            for (size_t p = 0; p < frame.points.size(); ++p)
+                for (size_t a = 0; a < 3; ++a)
+                    frame.points[p][a] = RigExecToReal(row.framePoints[p][a]);
             frame.flags = row.frameFlags;
             out.value = frame;
             break;
@@ -1042,8 +1043,8 @@ bool
 ReadScalar(const std::vector<RigExecProviderPlainState> &values, uint64_t id,
            RigExecReal *out)
 {
-    if (const auto *value = ReadAs<RigExecReal>(values, id)) {
-        *out = *value;
+    if (const auto *value = ReadAs<double>(values, id)) {
+        *out = RigExecToReal(*value);
         return true;
     }
     if (const auto *narrow = ReadAs<float>(values, id)) {
@@ -1054,22 +1055,22 @@ ReadScalar(const std::vector<RigExecProviderPlainState> &values, uint64_t id,
 }
 
 void
-PutMatrix(const std::array<RigExecReal, 16> *matrix, rigExecStd::Mat4r *out)
+PutMatrix(const std::array<double, 16> *matrix, rigExecStd::Mat4r *out)
 {
-    static_assert(sizeof(rigExecStd::Mat4r) == 16 * sizeof(RigExecReal),
-                  "a std matrix is sixteen reals");
-    const std::array<RigExecReal, 16> identity = {1, 0, 0, 0, 0, 1, 0, 0,
-                                                  0, 0, 1, 0, 0, 0, 0, 1};
-    std::memcpy(static_cast<void *>(out), (matrix ? matrix : &identity)->data(),
-                16 * sizeof(RigExecReal));
+    if (!matrix) {
+        *out = rigExecStd::Mat4r(1.0);
+        return;
+    }
+    for (size_t r = 0; r < 4; ++r)
+        for (size_t c = 0; c < 4; ++c)
+            (*out)[r][c] = RigExecToReal((*matrix)[r * 4 + c]);
 }
 
 void
 PutFrame(const RigExecProviderPlainFrame &frame, rigExecRig::PointFrame *out)
 {
     for (size_t p = 0; p < 4; ++p)
-        out->points[p] = rigExecStd::Vec3r(
-            frame.points[p][0], frame.points[p][1], frame.points[p][2]);
+        out->points[p] = RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[p]);
     out->flags = frame.flags;
 }
 
@@ -1080,13 +1081,13 @@ ArithmeticReadable(const std::vector<RigExecProviderPlainState> &values,
     RigExecReal scalar = 0.0;
     switch (c) {
     case ProviderClass::Matrix:
-        return ReadAs<std::array<RigExecReal, 16>>(values, id) != nullptr;
+        return ReadAs<std::array<double, 16>>(values, id) != nullptr;
     case ProviderClass::Frame:
         return ReadAs<RigExecProviderPlainFrame>(values, id) != nullptr;
     case ProviderClass::Scalar:
         return ReadScalar(values, id, &scalar);
     case ProviderClass::Vector:
-        return ReadAs<std::array<RigExecReal, 3>>(values, id) != nullptr;
+        return ReadAs<std::array<double, 3>>(values, id) != nullptr;
     case ProviderClass::Order:
     case ProviderClass::Reset:
     case ProviderClass::None:
@@ -1102,9 +1103,9 @@ AffineReadable(const std::vector<RigExecProviderPlainState> &values,
     RigExecReal scalar = 0.0;
     switch (c) {
     case AffineClass::Matrix:
-        return ReadAs<std::array<RigExecReal, 16>>(values, id) != nullptr;
+        return ReadAs<std::array<double, 16>>(values, id) != nullptr;
     case AffineClass::Vector:
-        return ReadAs<std::array<RigExecReal, 3>>(values, id) != nullptr;
+        return ReadAs<std::array<double, 3>>(values, id) != nullptr;
     case AffineClass::IntVector:
         return ReadAs<std::array<int32_t, 3>>(values, id) != nullptr;
     case AffineClass::Double:
@@ -1165,8 +1166,7 @@ FillArithmetic(const std::vector<RigExecProviderPlainState> &values,
         auto &list = ListOf<rigExecStd::Mat4r>(out);
         list.Assign(count(ProviderClass::Matrix));
         each(ProviderClass::Matrix, [&](size_t k, uint64_t id) {
-            PutMatrix(ReadAs<std::array<RigExecReal, 16>>(values, id),
-                      &list[k]);
+            PutMatrix(ReadAs<std::array<double, 16>>(values, id), &list[k]);
         });
         return true;
     }
@@ -1200,8 +1200,10 @@ FillArithmetic(const std::vector<RigExecProviderPlainState> &values,
         auto &list = ListOf<rigExecStd::Vec3r>(out);
         list.Assign(count(ProviderClass::Vector));
         each(ProviderClass::Vector, [&](size_t k, uint64_t id) {
-            if (const auto *v = ReadAs<std::array<RigExecReal, 3>>(values, id))
-                list[k] = rigExecStd::Vec3r((*v)[0], (*v)[1], (*v)[2]);
+            if (const auto *v = ReadAs<std::array<double, 3>>(values, id))
+                list[k] = rigExecStd::Vec3r(RigExecToReal((*v)[0]),
+                                            RigExecToReal((*v)[1]),
+                                            RigExecToReal((*v)[2]));
         });
         return true;
     }
@@ -1262,9 +1264,16 @@ FillAffine(const std::vector<RigExecProviderPlainState> &values,
         for (size_t p = 0; p < n; ++p)
             if (listed(p, c))
                 if (const auto *array = ReadAs<Array>(values, op.inputs[p]))
-                    for (const auto &item : *array)
-                        std::memcpy(static_cast<void *>(&list[at++]), &item,
-                                    sizeof(item));
+                    for (const auto &item : *array) {
+                        auto &slot = list[at++];
+                        using Item = std::decay_t<decltype(item)>;
+                        if constexpr (std::is_same_v<Item,
+                                                     std::array<double, 16>>)
+                            PutMatrix(&item, &slot);
+                        else
+                            slot =
+                                static_cast<std::decay_t<decltype(slot)>>(item);
+                    }
     };
     const auto size = [&](AffineClass c, uint64_t id) -> size_t {
         if (c == AffineClass::IntItems) {
@@ -1272,11 +1281,11 @@ FillAffine(const std::vector<RigExecProviderPlainState> &values,
             return array ? array->size() : 0;
         }
         if (c == AffineClass::DoubleItems) {
-            const auto *array = ReadAs<std::vector<RigExecReal>>(values, id);
+            const auto *array = ReadAs<std::vector<double>>(values, id);
             return array ? array->size() : 0;
         }
         const auto *array =
-            ReadAs<std::vector<std::array<RigExecReal, 16>>>(values, id);
+            ReadAs<std::vector<std::array<double, 16>>>(values, id);
         return array ? array->size() : 0;
     };
     switch (read) {
@@ -1294,8 +1303,7 @@ FillAffine(const std::vector<RigExecProviderPlainState> &values,
     case ProviderRead::AffineMatrices: {
         auto &list = ListOf<rigExecStd::Mat4r>(out);
         fill(AffineClass::Matrix, list, [&](size_t k, uint64_t id) {
-            PutMatrix(ReadAs<std::array<RigExecReal, 16>>(values, id),
-                      &list[k]);
+            PutMatrix(ReadAs<std::array<double, 16>>(values, id), &list[k]);
         });
         return true;
     }
@@ -1324,8 +1332,10 @@ FillAffine(const std::vector<RigExecProviderPlainState> &values,
     case ProviderRead::AffineVectors: {
         auto &list = ListOf<rigExecStd::Vec3r>(out);
         fill(AffineClass::Vector, list, [&](size_t k, uint64_t id) {
-            if (const auto *v = ReadAs<std::array<RigExecReal, 3>>(values, id))
-                list[k] = rigExecStd::Vec3r((*v)[0], (*v)[1], (*v)[2]);
+            if (const auto *v = ReadAs<std::array<double, 3>>(values, id))
+                list[k] = rigExecStd::Vec3r(RigExecToReal((*v)[0]),
+                                            RigExecToReal((*v)[1]),
+                                            RigExecToReal((*v)[2]));
         });
         return true;
     }
@@ -1352,12 +1362,12 @@ FillAffine(const std::vector<RigExecProviderPlainState> &values,
         return true;
     case ProviderRead::AffineDoubleItems:
         items(AffineClass::DoubleItems, ListOf<RigExecReal>(out),
-              static_cast<const std::vector<RigExecReal> *>(nullptr));
+              static_cast<const std::vector<double> *>(nullptr));
         return true;
     case ProviderRead::AffineMatrixItems:
-        items(AffineClass::MatrixItems, ListOf<rigExecStd::Mat4r>(out),
-              static_cast<const std::vector<std::array<RigExecReal, 16>> *>(
-                  nullptr));
+        items(
+            AffineClass::MatrixItems, ListOf<rigExecStd::Mat4r>(out),
+            static_cast<const std::vector<std::array<double, 16>> *>(nullptr));
         return true;
     case ProviderRead::AffineItemSpans: {
         size_t spans = 0;

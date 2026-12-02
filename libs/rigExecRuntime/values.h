@@ -12,6 +12,7 @@
 #include "rigExecMath/solverTypes.h"
 #include "rigExecMath/switchMathKernel.h"
 #include "rigExecMath/runtimeMath.h"
+#include "rigExecMath/realConvert.h"
 
 #include <array>
 #include <cstddef>
@@ -50,8 +51,9 @@ RrWireToFrame(const RigExecWireFrame &frame)
 {
     RrPointFrame out;
     for (size_t i = 0; i < 4; ++i) {
-        out.points[i] =
-            RrVec3r(frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+        out.points[i] = RrVec3r(RigExecToReal(frame.points[i][0]),
+                                RigExecToReal(frame.points[i][1]),
+                                RigExecToReal(frame.points[i][2]));
     }
     out.flags = frame.flags;
     return out;

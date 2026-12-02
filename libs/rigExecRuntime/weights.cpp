@@ -12,6 +12,7 @@
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecEvalCore/weights.h"
 #include "rigExecRigTypes/rigTypes.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <cmath>
@@ -520,7 +521,7 @@ _RrFactorMatrix(const RrMat4r &self, RrMat4r *r, RrVec3r *s, RrMat4r *u,
     }
     a[3][3] = 1.0;
 
-    const RigExecReal det = a.GetDeterminant3();
+    const RigExecReal det = rigExec::RigExecToReal(a.GetDeterminant3());
     const RigExecReal detSign =
         (det < RigExecReal(0.0) ? -RigExecReal(1.0) : RigExecReal(1.0));
     const bool isSingular = det * detSign < eps;
@@ -543,7 +544,7 @@ _RrFactorMatrix(const RrMat4r &self, RrMat4r *r, RrVec3r *s, RrMat4r *u,
         } else {
             (*s)[i] = detSign * std::sqrt(eigenvalues[i]);
         }
-        sInv[i][i] = 1.0 / (*s)[i];
+        sInv[i][i] = rigExec::RigExecToReal(RigExecReal(1.0) / (*s)[i]);
     }
 
     *u = *r * sInv * r->GetTranspose() * a;
@@ -849,8 +850,8 @@ RrLookUpPoseVersion(const RrProgram *program, const eval::OpLookup &lookup,
     const RrPointFrame &frame = frames[lookup.object];
     auto &value = *static_cast<rigExecRig::PointFrame *>(out);
     for (size_t i = 0; i < frame.points.size(); ++i)
-        value.points[i] = rigExecStd::Vec3r(
-            frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+        value.points[i] =
+            RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
     value.flags = frame.flags;
     return true;
 }

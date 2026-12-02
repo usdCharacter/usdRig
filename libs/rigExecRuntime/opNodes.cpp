@@ -806,7 +806,7 @@ RrWriteStageInputs(RrProgram *p, std::string *error)
         if (t < 0 || size_t(t) >= p->transformValues.size() ||
             !p->transformHas[size_t(t)])
             return false;
-        *matrix = p->transformValues[size_t(t)];
+        *matrix = RrMat4r(p->transformValues[size_t(t)]);
         return true;
     };
     const size_t xforms = nodes->xformTransforms.size();

@@ -2111,7 +2111,7 @@ OpLookUp(Host &host, uint32_t index, const OpLookup &lookup,
             return OpLayoutFail(error, "the identity is a matrix");
         RigExecReal *m = static_cast<RigExecReal *>(value);
         for (int k = 0; k < 16; ++k)
-            m[k] = k % 5 == 0 ? 1.0 : 0.0;
+            m[k] = k % 5 == 0 ? RigExecReal(1.0) : RigExecReal(0.0);
         return true;
     }
     case OpLookupSource::FrameRecord:

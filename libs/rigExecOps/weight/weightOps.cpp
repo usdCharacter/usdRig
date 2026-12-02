@@ -12,6 +12,7 @@
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/dualQuatMath.h"
 #include "rigExecSchema/schemaNames.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <cmath>
@@ -183,7 +184,8 @@ BeginField(const WeightFieldSettings &p, const RigExecOpIo &io,
 {
     field->points = In<Points>(io, ports.points);
     const Mat4r rigid = In<Mat4r>(io, ports.placement)->RemoveScaleShear();
-    const rigExec::RigExecReal det = rigid.GetDeterminant();
+    const rigExec::RigExecReal det =
+        rigExec::RigExecToReal(rigid.GetDeterminant());
     if (!std::isfinite(det) ||
         std::abs(det) < rigExec::kRigExecWeightFrameSingularDeterminant)
         return Fail(error, op, "degenerate placement");
@@ -217,10 +219,17 @@ ApplyScale(const RigExecOpIo &io, const RigExecPortHandle &port, const char *op,
     const Vec3f scale = InOr(io, port, Vec3f(1.0f));
     if (!Positive(scale))
         return Fail(error, op, "scale must be finite and positive");
-    Mat4r divide(1.0);
-    divide.Set(1.0 / rigExec::RigExecReal(scale[0]), 0.0, 0.0, 0.0, 0.0,
-               1.0 / rigExec::RigExecReal(scale[1]), 0.0, 0.0, 0.0, 0.0,
-               1.0 / rigExec::RigExecReal(scale[2]), 0.0, 0.0, 0.0, 0.0, 1.0);
+    Mat4r divide(rigExec::RigExecReal(1.0));
+    divide.Set(rigExec::RigExecReal(1.0) / rigExec::RigExecReal(scale[0]),
+               rigExec::RigExecReal(0.0), rigExec::RigExecReal(0.0),
+               rigExec::RigExecReal(0.0), rigExec::RigExecReal(0.0),
+               rigExec::RigExecReal(1.0) / rigExec::RigExecReal(scale[1]),
+               rigExec::RigExecReal(0.0), rigExec::RigExecReal(0.0),
+               rigExec::RigExecReal(0.0), rigExec::RigExecReal(0.0),
+               rigExec::RigExecReal(1.0) / rigExec::RigExecReal(scale[2]),
+               rigExec::RigExecReal(0.0), rigExec::RigExecReal(0.0),
+               rigExec::RigExecReal(0.0), rigExec::RigExecReal(0.0),
+               rigExec::RigExecReal(1.0));
     *worldToLocal = *worldToLocal * divide;
     return true;
 }

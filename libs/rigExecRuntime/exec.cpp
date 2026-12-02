@@ -559,7 +559,7 @@ _HostScalar(const RigExecHostValue &value, RrInputValue *out)
                 out->matrix[r][c] = d[r * 4 + c];
         break;
     case RigExecHostValueKind::Vec3d:
-        out->vec = RrVec3r(d[0], d[1], d[2]);
+        out->vec = RrVec3d(d[0], d[1], d[2]);
         break;
     case RigExecHostValueKind::Vec3f:
         out->vec3f = RrVec3f(f[0], f[1], f[2]);

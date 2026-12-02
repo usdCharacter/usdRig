@@ -9,6 +9,7 @@
 #include "rigExecMath/moverTransformKernel.h"
 #include "rigExecMath/real.h"
 #include "rigExecMath/wireBasisKernel.h"
+#include "rigExecMath/realConvert.h"
 
 #include <algorithm>
 #include <cmath>
@@ -150,8 +151,10 @@ PoseDrivers(const RigExecArray<Mat4r> &table, size_t t, size_t s, size_t bt,
         Mat4r space = table[si];
         const Vec3r k = rigExec::RigExecFrameScaleT<Vec3r>(space);
         if ((posedPoints || posedDelta) && k != Vec3r(1.0, 1.0, 1.0)) {
-            Mat4r unscale(1.0);
-            unscale.SetScale(Vec3r(1.0 / k[0], 1.0 / k[1], 1.0 / k[2]));
+            Mat4r unscale(rigExec::RigExecReal(1.0));
+            unscale.SetScale(Vec3r(rigExec::RigExecReal(1.0) / k[0],
+                                   rigExec::RigExecReal(1.0) / k[1],
+                                   rigExec::RigExecReal(1.0) / k[2]));
             m = m * unscale;
             space = space * unscale;
         }

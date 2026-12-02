@@ -58,6 +58,7 @@
 #include "rigExecMath/spaceMatchKernel.h"
 #include "rigExecMath/switchMathKernel.h"
 #include "rigExecSchema/schemaNames.h"
+#include "rigExecMath/realConvert.h"
 
 namespace rigExec {
 namespace eval {
@@ -251,7 +252,7 @@ Invert4(const typename Math::Mat4 &m, RigExecReal eps, typename Math::Mat4 *out,
                                       RigExecReal(FLT_MAX), 0, 0, 0, 0, 1.0);
         return false;
     }
-    const RigExecReal rcp = 1.0 / det;
+    const RigExecReal rcp = rigExec::RigExecToReal(RigExecReal(1.0) / det);
     typename Math::Mat4 inv = Math::Identity4();
     inv[0][0] = z00 * rcp;
     inv[0][1] = z10 * rcp;
@@ -326,7 +327,7 @@ RigExecReal
 Normalize3(typename Math::Vec3 *v, RigExecReal eps)
 {
     const RigExecReal length = Length3<Math>(*v);
-    const RigExecReal inv = 1.0 / ((length > eps) ? length : eps);
+    const RigExecReal inv = RigExecReal(1.0) / ((length > eps) ? length : eps);
     *v = Scale3<Math>(*v, inv);
     return length;
 }
@@ -469,8 +470,9 @@ template <class Math>
 typename Math::Quat
 QuatFromAxisAngle(const typename Math::Vec3 &axis, RigExecReal degrees)
 {
-    constexpr RigExecReal pi = 3.141592653589793;
-    const RigExecReal radians = degrees * (pi / 180.0) / 2.0;
+    constexpr RigExecReal pi = RigExecReal(3.141592653589793);
+    const RigExecReal radians =
+        degrees * (pi / RigExecReal(180.0)) / RigExecReal(2.0);
     RigExecReal sinR = 0.0;
     RigExecReal cosR = 1.0;
     Math::SinCos(radians, &sinR, &cosR);
@@ -479,7 +481,7 @@ QuatFromAxisAngle(const typename Math::Vec3 &axis, RigExecReal degrees)
     if (len < kRrMinVectorLength) {
         return Math::QuatFromComponents(1.0, 0.0, 0.0, 0.0);
     }
-    const RigExecReal inv = 1.0 / len;
+    const RigExecReal inv = RigExecReal(1.0) / len;
     return Math::QuatFromComponents(cosR / len, im[0] * inv, im[1] * inv,
                                     im[2] * inv);
 }
@@ -491,15 +493,18 @@ void
 SetRotateFromQuat(RigExecReal r, const typename Math::Vec3 &i,
                   typename Math::Mat4 *m)
 {
-    (*m)[0][0] = 1.0 - 2.0 * (i[1] * i[1] + i[2] * i[2]);
-    (*m)[0][1] = 2.0 * (i[0] * i[1] + i[2] * r);
-    (*m)[0][2] = 2.0 * (i[2] * i[0] - i[1] * r);
-    (*m)[1][0] = 2.0 * (i[0] * i[1] - i[2] * r);
-    (*m)[1][1] = 1.0 - 2.0 * (i[2] * i[2] + i[0] * i[0]);
-    (*m)[1][2] = 2.0 * (i[1] * i[2] + i[0] * r);
-    (*m)[2][0] = 2.0 * (i[2] * i[0] + i[1] * r);
-    (*m)[2][1] = 2.0 * (i[1] * i[2] - i[0] * r);
-    (*m)[2][2] = 1.0 - 2.0 * (i[1] * i[1] + i[0] * i[0]);
+    (*m)[0][0] =
+        RigExecReal(1.0) - RigExecReal(2.0) * (i[1] * i[1] + i[2] * i[2]);
+    (*m)[0][1] = RigExecReal(2.0) * (i[0] * i[1] + i[2] * r);
+    (*m)[0][2] = RigExecReal(2.0) * (i[2] * i[0] - i[1] * r);
+    (*m)[1][0] = RigExecReal(2.0) * (i[0] * i[1] - i[2] * r);
+    (*m)[1][1] =
+        RigExecReal(1.0) - RigExecReal(2.0) * (i[2] * i[2] + i[0] * i[0]);
+    (*m)[1][2] = RigExecReal(2.0) * (i[1] * i[2] + i[0] * r);
+    (*m)[2][0] = RigExecReal(2.0) * (i[2] * i[0] + i[1] * r);
+    (*m)[2][1] = RigExecReal(2.0) * (i[1] * i[2] - i[0] * r);
+    (*m)[2][2] =
+        RigExecReal(1.0) - RigExecReal(2.0) * (i[1] * i[1] + i[0] * i[0]);
 }
 
 // The rotation matrix M(R(axis, degrees), 0): the quaternion above
@@ -573,9 +578,9 @@ OrthogonalizeBasis3(typename Math::Vec3 *tx, typename Math::Vec3 *ty,
     typename Math::Vec3 bz = Math::Vec3Of(0, 0, 0);
     typename Math::Vec3 cz = Math::Vec3Of(0, 0, 0);
     if (normalize) {
-        Normalize3<Math>(tx, kRrMinVectorLength);
-        Normalize3<Math>(ty, kRrMinVectorLength);
-        Normalize3<Math>(tz, kRrMinVectorLength);
+        Normalize3<Math>(tx, RigExecReal(kRrMinVectorLength));
+        Normalize3<Math>(ty, RigExecReal(kRrMinVectorLength));
+        Normalize3<Math>(tz, RigExecReal(kRrMinVectorLength));
         ax = *tx;
         ay = *ty;
         az = *tz;
@@ -583,9 +588,9 @@ OrthogonalizeBasis3(typename Math::Vec3 *tx, typename Math::Vec3 *ty,
         ax = *tx;
         ay = *ty;
         az = *tz;
-        Normalize3<Math>(&ax, kRrMinVectorLength);
-        Normalize3<Math>(&ay, kRrMinVectorLength);
-        Normalize3<Math>(&az, kRrMinVectorLength);
+        Normalize3<Math>(&ax, RigExecReal(kRrMinVectorLength));
+        Normalize3<Math>(&ay, RigExecReal(kRrMinVectorLength));
+        Normalize3<Math>(&az, RigExecReal(kRrMinVectorLength));
     }
     if (IsCloseVec3<Math>(ax, ay, eps) || IsCloseVec3<Math>(ax, az, eps) ||
         IsCloseVec3<Math>(ay, az, eps)) {
@@ -607,9 +612,9 @@ OrthogonalizeBasis3(typename Math::Vec3 *tx, typename Math::Vec3 *ty,
         cy = Scale3<Math>(Add3<Math>(*ty, by), 0.5);
         cz = Scale3<Math>(Add3<Math>(*tz, bz), 0.5);
         if (normalize) {
-            Normalize3<Math>(&cx, kRrMinVectorLength);
-            Normalize3<Math>(&cy, kRrMinVectorLength);
-            Normalize3<Math>(&cz, kRrMinVectorLength);
+            Normalize3<Math>(&cx, RigExecReal(kRrMinVectorLength));
+            Normalize3<Math>(&cy, RigExecReal(kRrMinVectorLength));
+            Normalize3<Math>(&cz, RigExecReal(kRrMinVectorLength));
         }
         const typename Math::Vec3 xDiff = Sub3<Math>(*tx, cx);
         const typename Math::Vec3 yDiff = Sub3<Math>(*ty, cy);
@@ -627,9 +632,9 @@ OrthogonalizeBasis3(typename Math::Vec3 *tx, typename Math::Vec3 *ty,
         ay = *ty;
         az = *tz;
         if (!normalize) {
-            Normalize3<Math>(&ax, kRrMinVectorLength);
-            Normalize3<Math>(&ay, kRrMinVectorLength);
-            Normalize3<Math>(&az, kRrMinVectorLength);
+            Normalize3<Math>(&ax, RigExecReal(kRrMinVectorLength));
+            Normalize3<Math>(&ay, RigExecReal(kRrMinVectorLength));
+            Normalize3<Math>(&az, RigExecReal(kRrMinVectorLength));
         }
     }
     return iter < maxIters;
@@ -644,7 +649,8 @@ Orthonormalize4(typename Math::Mat4 *m)
     typename Math::Vec3 r0 = Math::Vec3Of((*m)[0][0], (*m)[0][1], (*m)[0][2]);
     typename Math::Vec3 r1 = Math::Vec3Of((*m)[1][0], (*m)[1][1], (*m)[1][2]);
     typename Math::Vec3 r2 = Math::Vec3Of((*m)[2][0], (*m)[2][1], (*m)[2][2]);
-    const bool result = OrthogonalizeBasis3<Math>(&r0, &r1, &r2, true, 1e-6);
+    const bool result =
+        OrthogonalizeBasis3<Math>(&r0, &r1, &r2, true, RigExecReal(1e-6));
     (*m)[0][0] = r0[0];
     (*m)[0][1] = r0[1];
     (*m)[0][2] = r0[2];
@@ -654,7 +660,9 @@ Orthonormalize4(typename Math::Mat4 *m)
     (*m)[2][0] = r2[0];
     (*m)[2][1] = r2[1];
     (*m)[2][2] = r2[2];
-    if ((*m)[3][3] != 1.0 && !IsClose((*m)[3][3], 0.0, kRrMinVectorLength)) {
+    if ((*m)[3][3] != RigExecReal(1.0) &&
+        !IsClose((*m)[3][3], RigExecReal(0.0),
+                 RigExecReal(kRrMinVectorLength))) {
         (*m)[3][0] /= (*m)[3][3];
         (*m)[3][1] /= (*m)[3][3];
         (*m)[3][2] /= (*m)[3][3];
@@ -679,21 +687,23 @@ ExtractRotationQuat(const typename Math::Mat4 &m)
     RigExecReal im[3] = {0.0, 0.0, 0.0};
     RigExecReal r = 0.0;
     if (m[0][0] + m[1][1] + m[2][2] > m[i][i]) {
-        r = 0.5 * std::sqrt(m[0][0] + m[1][1] + m[2][2] + m[3][3]);
-        im[0] = (m[1][2] - m[2][1]) / (4.0 * r);
-        im[1] = (m[2][0] - m[0][2]) / (4.0 * r);
-        im[2] = (m[0][1] - m[1][0]) / (4.0 * r);
+        r = RigExecReal(0.5) * std::sqrt(m[0][0] + m[1][1] + m[2][2] + m[3][3]);
+        im[0] = (m[1][2] - m[2][1]) / (RigExecReal(4.0) * r);
+        im[1] = (m[2][0] - m[0][2]) / (RigExecReal(4.0) * r);
+        im[2] = (m[0][1] - m[1][0]) / (RigExecReal(4.0) * r);
     } else {
         const int j = (i + 1) % 3;
         const int k = (i + 2) % 3;
         const RigExecReal q =
-            0.5 * std::sqrt(m[i][i] - m[j][j] - m[k][k] + m[3][3]);
+            RigExecReal(0.5) * std::sqrt(m[i][i] - m[j][j] - m[k][k] + m[3][3]);
         im[i] = q;
         im[j] = (m[i][j] + m[j][i]) / (4 * q);
         im[k] = (m[k][i] + m[i][k]) / (4 * q);
         r = (m[j][k] - m[k][j]) / (4 * q);
     }
-    const RigExecReal clamped = r < -1.0 ? -1.0 : r > 1.0 ? 1.0 : r;
+    const RigExecReal clamped = r < -RigExecReal(1.0)  ? -RigExecReal(1.0)
+                                : r > RigExecReal(1.0) ? RigExecReal(1.0)
+                                                       : r;
     return Math::QuatFromComponents(clamped, im[0], im[1], im[2]);
 }
 
@@ -847,7 +857,8 @@ DecomposePartialTransform(const typename Math::Mat4 &transform)
         const RigExecReal length = Length3<Math>(row);
         if (length > kRigExecLengthEpsilon) {
             scale[axis] = length;
-            const typename Math::Vec3 unit = Scale3<Math>(row, 1.0 / length);
+            const typename Math::Vec3 unit =
+                Scale3<Math>(row, RigExecReal(1.0) / length);
             basis[axis][0] = unit[0];
             basis[axis][1] = unit[1];
             basis[axis][2] = unit[2];
@@ -861,21 +872,26 @@ DecomposePartialTransform(const typename Math::Mat4 &transform)
     typename Math::Vec3 rotAxis = Math::Vec3Of(1, 0, 0);
     RigExecReal angle = 0.0;
     if (len > kRrMinVectorLength) {
-        const RigExecReal x = std::acos(std::min(std::max(w, -1.0), 1.0));
-        rotAxis = Scale3<Math>(im, 1.0 / len);
+        const RigExecReal x = std::acos(
+            std::min(std::max(w, -RigExecReal(1.0)), RigExecReal(1.0)));
+        rotAxis = Scale3<Math>(im, RigExecReal(1.0) / len);
         if (std::fabs(Dot3<Math>(rotAxis, rotAxis) - 1.0) >=
             kRigExecUnitAxisTolerance) {
             const RigExecReal nlen = Length3<Math>(rotAxis);
-            rotAxis = Scale3<Math>(
-                rotAxis,
-                1.0 / (nlen > kRrMinVectorLength ? nlen : kRrMinVectorLength));
+            rotAxis = Scale3<Math>(rotAxis,
+                                   RigExecReal(1.0) /
+                                       (nlen > RigExecReal(kRrMinVectorLength)
+                                            ? nlen
+                                            : RigExecReal(kRrMinVectorLength)));
         }
-        angle = 2.0 * x * (180.0 / 3.14159265358979323846);
+        angle = RigExecReal(2.0) * x *
+                (RigExecReal(180.0) / RigExecReal(3.14159265358979323846));
     }
     const RigExecReal axisLen = Length3<Math>(rotAxis);
     d.axis = Scale3<Math>(
-        rotAxis,
-        1.0 / (axisLen > kRrMinVectorLength ? axisLen : kRrMinVectorLength));
+        rotAxis, RigExecReal(1.0) / (axisLen > RigExecReal(kRrMinVectorLength)
+                                         ? axisLen
+                                         : RigExecReal(kRrMinVectorLength)));
     if (angle > 180.0) {
         angle -= 360.0;
     }
@@ -890,7 +906,8 @@ typename Math::Mat4
 ApplyPartialDecomposition(const PosePartialDecompositionT<Math> &d,
                           RigExecReal weight)
 {
-    const RigExecReal w = std::min(std::max(weight, 0.0), 1.0);
+    const RigExecReal w =
+        std::min(std::max(weight, RigExecReal(0.0)), RigExecReal(1.0));
     if (w <= 0.0) {
         return Math::Identity4();
     }
@@ -902,16 +919,17 @@ ApplyPartialDecomposition(const PosePartialDecompositionT<Math> &d,
     const typename Math::Vec3 translation = d.translation;
     const RigExecReal angle = d.angle;
     typename Math::Mat4 scaled = Math::Identity4();
-    scaled[0][0] = 1.0 + (scale[0] - 1.0) * w;
-    scaled[1][1] = 1.0 + (scale[1] - 1.0) * w;
-    scaled[2][2] = 1.0 + (scale[2] - 1.0) * w;
+    scaled[0][0] = RigExecReal(1.0) + (scale[0] - RigExecReal(1.0)) * w;
+    scaled[1][1] = RigExecReal(1.0) + (scale[1] - RigExecReal(1.0)) * w;
+    scaled[2][2] = RigExecReal(1.0) + (scale[2] - RigExecReal(1.0)) * w;
     typename Math::Mat4 out = Math::Identity4();
     RigExecReal qw = 0.0;
     typename Math::Vec3 qim = Math::Vec3Of(0, 0, 0);
     Math::QuatToComponents(QuatFromAxisAngle<Math>(axis, angle * w), &qw, &qim);
     SetRotateFromQuat<Math>(qw, qim, &out);
     out = Multiply4<Math>(scaled, out);
-    const RigExecReal radians = angle * (3.14159265358979323846 / 180.0);
+    const RigExecReal radians =
+        angle * (RigExecReal(3.14159265358979323846) / RigExecReal(180.0));
     if (std::abs(std::sin(0.5 * radians)) < 1e-4) {
         out[3][0] = translation[0] * w;
         out[3][1] = translation[1] * w;
@@ -921,7 +939,8 @@ ApplyPartialDecomposition(const PosePartialDecompositionT<Math> &d,
     const RigExecReal along = Dot3<Math>(translation, axis);
     const typename Math::Vec3 across =
         Sub3<Math>(translation, Scale3<Math>(axis, along));
-    const RigExecReal half = 0.5 / std::tan(0.5 * radians);
+    const RigExecReal half =
+        RigExecReal(0.5) / std::tan(RigExecReal(0.5) * radians);
     const typename Math::Vec3 pivot =
         Add3<Math>(Scale3<Math>(across, 0.5),
                    Scale3<Math>(Cross3<Math>(axis, across), half));
@@ -938,7 +957,8 @@ template <class Math>
 typename Math::Mat4
 PartialTransform(const typename Math::Mat4 &transform, RigExecReal weight)
 {
-    const RigExecReal w = std::min(std::max(weight, 0.0), 1.0);
+    const RigExecReal w =
+        std::min(std::max(weight, RigExecReal(0.0)), RigExecReal(1.0));
     if (w <= 0.0) {
         return Math::Identity4();
     }
@@ -981,8 +1001,8 @@ RotateOntoProjected(const typename Math::Vec3 &v1,
         Sub3<Math>(v1, Scale3<Math>(axis, Dot3<Math>(v1, axis)));
     typename Math::Vec3 v2Proj =
         Sub3<Math>(v2, Scale3<Math>(axis, Dot3<Math>(v2, axis)));
-    Normalize3<Math>(&v1Proj, kRrMinVectorLength);
-    Normalize3<Math>(&v2Proj, kRrMinVectorLength);
+    Normalize3<Math>(&v1Proj, RigExecReal(kRrMinVectorLength));
+    Normalize3<Math>(&v2Proj, RigExecReal(kRrMinVectorLength));
     const RigExecReal sinTheta = Dot3<Math>(Cross3<Math>(v1Proj, v2Proj), axis);
     const RigExecReal cosTheta = Dot3<Math>(v1Proj, v2Proj);
     RigExecReal theta = 0;
@@ -1057,8 +1077,9 @@ ComposeSlotAvars(const PoseSlotComposeT<Math> &slot)
     const unsigned sign = slot.rotationSign;
     const RigExecReal signX = RigExecRotationSignFromMask(sign, 0);
     return pose_ops::ComposeAvars<Math>(
-        a[0] * units, a[1] * units, a[2] * units, noScale ? 1.0 : a[3],
-        noScale ? 1.0 : a[4], noScale ? 1.0 : a[5], a[6] * signX,
+        a[0] * units, a[1] * units, a[2] * units,
+        noScale ? RigExecReal(1.0) : a[3], noScale ? RigExecReal(1.0) : a[4],
+        noScale ? RigExecReal(1.0) : a[5], a[6] * signX,
         a[7] * RigExecRotationSignFromMask(sign, 1),
         a[8] * RigExecRotationSignFromMask(sign, 2), a[9] * signX,
         slot.rotOrder);
@@ -1561,9 +1582,9 @@ RotationOnlyUp(const typename Math::Mat4 &up, bool rotationOnly,
     rotation.angle = 0.0;
     if (len > kRrMinVectorLength) {
         const RigExecReal x = std::acos(pose_ops::Clamp(w, -1.0, 1.0));
-        rotation.axis = pose_ops::Scale3<Math>(im, 1.0 / len);
-        constexpr RigExecReal pi = 3.141592653589793;
-        rotation.angle = 2.0 * (x * (180.0 / pi));
+        rotation.axis = pose_ops::Scale3<Math>(im, RigExecReal(1.0) / len);
+        constexpr RigExecReal pi = RigExecReal(3.141592653589793);
+        rotation.angle = RigExecReal(2.0) * (x * (RigExecReal(180.0) / pi));
     }
     return pose_ops::RotationTransformDir<Math>(rotation, authored);
 }
@@ -1726,7 +1747,9 @@ NormalizeConstraintArray(size_t channel, size_t count, size_t rawCount,
         diagnose(rawCount, count);
         return false;
     }
-    values->assign(count, Value(channel == 0 || channel == 3 ? 1.0 : 0.0));
+    values->assign(count,
+                   Value(channel == 0 || channel == 3 ? RigExecReal(1.0)
+                                                      : RigExecReal(0.0)));
     if (present) {
         for (size_t k = 0; k < rawCount; ++k) {
             (*values)[k] = read(k);

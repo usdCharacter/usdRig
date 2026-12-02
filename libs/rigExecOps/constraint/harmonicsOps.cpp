@@ -7,6 +7,7 @@
 #include "rigExecOps/authoring.h"
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecRigTypes/rigTypes.h"
+#include "rigExecMath/realConvert.h"
 
 #include <cmath>
 #include <cstring>
@@ -122,7 +123,8 @@ HarmonicsOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     bool spaceUsable = true;
     if (p.hasSpace) {
         space = *In<Mat4r>(io, HarmonicsSpace());
-        const rigExec::RigExecReal det = space.GetDeterminant();
+        const rigExec::RigExecReal det =
+            rigExec::RigExecToReal(space.GetDeterminant());
         spaceUsable = std::isfinite(det) && det != 0.0;
         if (spaceUsable)
             toSpace = space.GetInverse();

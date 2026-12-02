@@ -6,6 +6,7 @@
 
 #include "rigExec/api/payloadCodec.h"
 #include "rigExecStdTypes/stdTypes.h"
+#include "rigExecMath/realConvert.h"
 
 #include <array>
 #include <cstddef>
@@ -93,13 +94,13 @@ Get(Reader &r, rigExecStd::Vec3f &v)
         v[i] = r.F32();
 }
 inline void
-Put(Writer &w, const rigExecStd::Vec3r &v)
+Put(Writer &w, const rigExecStd::Vec3d &v)
 {
     for (int i = 0; i < 3; ++i)
         w.F64(v[i]);
 }
 inline void
-Get(Reader &r, rigExecStd::Vec3r &v)
+Get(Reader &r, rigExecStd::Vec3d &v)
 {
     for (int i = 0; i < 3; ++i)
         v[i] = r.F64();
@@ -116,7 +117,7 @@ Get(Reader &r, rigExecStd::Mat4r &m)
 {
     for (int i = 0; i < 4; ++i)
         for (int j = 0; j < 4; ++j)
-            m[i][j] = r.F64();
+            m[i][j] = rigExec::RigExecToReal(r.F64());
 }
 inline void
 PutFlags(Writer &w, const std::array<bool, 3> &flags)

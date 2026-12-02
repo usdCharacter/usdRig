@@ -50,8 +50,9 @@ static_assert(sizeof(RrVec2f) == 2 * sizeof(float) &&
               "key runs need padding-free, trivially copyable elements");
 template <> struct RigExecOpKeyBulkElement<RrVec2f> : std::true_type {};
 template <> struct RigExecOpKeyBulkElement<RrVec3f> : std::true_type {};
-template <> struct RigExecOpKeyBulkElement<RrVec3r> : std::true_type {};
-template <> struct RigExecOpKeyBulkElement<RrMat4r> : std::true_type {};
+template <> struct RigExecOpKeyBulkElement<RrVec3d> : std::true_type {};
+template <> struct RigExecOpKeyBulkElement<RrMat4d> : std::true_type {};
+template <> struct RigExecOpKeyBulkElement<RrMat4f> : std::true_type {};
 
 // The runtime's field numbers of each table's inputs, in the tables'
 // field order. A registered read (RrRegisteredRead) names the table field

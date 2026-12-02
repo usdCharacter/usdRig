@@ -118,7 +118,8 @@ public:
 
     RrMat4r ladderSpace(size_t slot, int channel) const
     {
-        return _program->ReadLadder(slot, _LadderField(channel)).matrix;
+        return RrMat4r(
+            _program->ReadLadder(slot, _LadderField(channel)).matrix);
     }
 
     RrMat4r interveningSpace(size_t slot) const
@@ -128,10 +129,11 @@ public:
 
     RrMat4r ladderParentSpaceLeaf(size_t slot) const
     {
-        return _program
-            ->ReadRegistered(
-                _program->ladderRead[slot][size_t(RrLadderParentSpace)])
-            .matrix;
+        return RrMat4r(
+            _program
+                ->ReadRegistered(
+                    _program->ladderRead[slot][size_t(RrLadderParentSpace)])
+                .matrix);
     }
 
     bool ladderChannelReady(size_t slot, int channel) const
@@ -194,7 +196,7 @@ public:
 
     RrVec3r ladderRotationSign(size_t slot) const
     {
-        return _program->ReadLadder(slot, RrLadderRotationSign).vec;
+        return RrVec3r(_program->ReadLadder(slot, RrLadderRotationSign).vec);
     }
 
     bool restRoundTrip(size_t slot, RrMat4r *out) const
@@ -532,7 +534,8 @@ public:
                       RigExecReal *twistDegrees) const
     {
         const size_t ci = size_t(_program->poses->walkSteps[object].index);
-        *pole = _program->ReadConstraint(ci, RrConstraintPoleVector).vec;
+        *pole =
+            RrVec3r(_program->ReadConstraint(ci, RrConstraintPoleVector).vec);
         *twistDegrees = RigExecToReal(
             _program->ReadConstraint(ci, RrConstraintTwistDegrees).f64);
     }
@@ -675,7 +678,8 @@ public:
         facts.affectZ =
             _program->ReadConstraint(ci, RrConstraintAffectZ).boolean;
         facts.order = eval::pose_constraints::PoseEulerOrder(c.order);
-        facts.offset = _program->ReadConstraint(ci, RrConstraintOffset).vec;
+        facts.offset =
+            RrVec3r(_program->ReadConstraint(ci, RrConstraintOffset).vec);
         facts.blendShear = (c.flags & RigExecWireConstraintBlendShear) != 0;
         facts.translationAxes.x =
             _program->ReadConstraint(ci, RrConstraintTX).boolean;
@@ -878,19 +882,25 @@ public:
         using V = eval::PoseConstraintVector;
         switch (v) {
         case V::Offset:
-            return _program->ReadConstraint(ci, RrConstraintOffset).vec;
+            return RrVec3r(
+                _program->ReadConstraint(ci, RrConstraintOffset).vec);
         case V::AimVector:
-            return _program->ReadConstraint(ci, RrConstraintAimVector).vec;
+            return RrVec3r(
+                _program->ReadConstraint(ci, RrConstraintAimVector).vec);
         case V::UpVector:
-            return _program->ReadConstraint(ci, RrConstraintUpVector).vec;
+            return RrVec3r(
+                _program->ReadConstraint(ci, RrConstraintUpVector).vec);
         case V::RotationOffset:
-            return _program->ReadConstraint(ci, RrConstraintRotationOffset).vec;
+            return RrVec3r(
+                _program->ReadConstraint(ci, RrConstraintRotationOffset).vec);
         case V::WorldUpVector:
-            return _program->ReadConstraint(ci, RrConstraintWorldUpVector).vec;
+            return RrVec3r(
+                _program->ReadConstraint(ci, RrConstraintWorldUpVector).vec);
         case V::SceneUp:
             break;
         }
-        return RrVec3r(c.sceneUp[0], c.sceneUp[1], c.sceneUp[2]);
+        return RrVec3r(RigExecToReal(c.sceneUp[0]), RigExecToReal(c.sceneUp[1]),
+                       RigExecToReal(c.sceneUp[2]));
     }
 
     bool constraintSourceRead(size_t object, size_t k, int *slot,
@@ -1240,7 +1250,9 @@ public:
             return eval::NormalizeConstraintArray<RrVec3r>(
                 channel, count, raw ? raw->size() : 0, raw != nullptr,
                 [&](size_t k) {
-                    return RrVec3r((*raw)[k][0], (*raw)[k][1], (*raw)[k][2]);
+                    return RrVec3r(RigExecToReal((*raw)[k][0]),
+                                   RigExecToReal((*raw)[k][1]),
+                                   RigExecToReal((*raw)[k][2]));
                 },
                 [&](size_t size, size_t expected) {
                     arrays.diagnostics.push_back(

@@ -396,7 +396,7 @@ RrResetExcludedValue(RrProgram *p, uint32_t domain, uint32_t slot)
     switch (D(domain)) {
     case D::Avars:
         std::fill(s.avars.begin() + size_t(slot) * 11,
-                  s.avars.begin() + (size_t(slot) + 1) * 11, 0);
+                  s.avars.begin() + (size_t(slot) + 1) * 11, RigExecReal(0));
         break;
     case D::PoseBase:
         s.base[slot] = invalid;

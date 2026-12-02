@@ -26,6 +26,7 @@
 #include "rigExecMath/volumeFieldCheck.h"
 #include "rigExecMath/weightFieldKernel.h"
 #include "rigExecSchema/schemaNames.h"
+#include "rigExecMath/realConvert.h"
 
 namespace rigExec {
 namespace eval {
@@ -331,10 +332,12 @@ typename Math::Mat4
 ApplyAxisScales(const typename Math::Mat4 &worldToLocal,
                 const typename Math::Vec3f &scales)
 {
-    typename Math::Mat4 divide(1.0);
-    divide[0][0] = 1.0 / RigExecReal(scales[0]);
-    divide[1][1] = 1.0 / RigExecReal(scales[1]);
-    divide[2][2] = 1.0 / RigExecReal(scales[2]);
+    typename Math::Mat4 divide(RigExecReal(1.0));
+    divide[0][0] =
+        rigExec::RigExecToReal(RigExecReal(1.0) / RigExecReal(scales[0]));
+    divide[1][1] =
+        rigExec::RigExecToReal(RigExecReal(1.0) / RigExecReal(scales[1]));
+    divide[2][2] = rigExec::RigExecToReal(1.0 / RigExecReal(scales[2]));
     return worldToLocal * divide;
 }
 

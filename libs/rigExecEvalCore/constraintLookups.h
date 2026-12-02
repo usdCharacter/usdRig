@@ -9,6 +9,7 @@
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecEvalCore/pose.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecStdTypes/stdTypes.h"
 
@@ -80,7 +81,7 @@ template <class Math>
 rigExecStd::Vec3r
 ToStd(const typename Math::Vec3 &v)
 {
-    return rigExecStd::Vec3r(v[0], v[1], v[2]);
+    return RigExecConvertVec3<rigExecStd::Vec3r>(v);
 }
 
 template <class Math>
@@ -266,7 +267,8 @@ RigExecReal
 SourceWeight(Host &host, size_t w, size_t k, size_t sources)
 {
     const auto a = host.inputs().constraintArrays(w);
-    return a.ok && a.weightCount == sources && k < sources ? a.weights[k] : 1.0;
+    return a.ok && a.weightCount == sources && k < sources ? a.weights[k]
+                                                           : RigExecReal(1.0);
 }
 
 /// \p line, a diagnostic line about the mover at \p path, without the path.
@@ -394,7 +396,7 @@ IkPolePoint(Host &host, ConstraintStepCache &cache, size_t w, size_t poles,
         *pole = Math::Vec3Of(nan, nan, nan);
         return true;
     }
-    *pole = pose_ops::Scale3<Math>(sum, 1.0 / total);
+    *pole = pose_ops::Scale3<Math>(sum, RigExecReal(1.0) / total);
     return true;
 }
 
@@ -786,7 +788,7 @@ LookUpConstraint(Host &host, ConstraintStepCache &cache, const OpLookup &lookup,
             if (!Elements(type, value, sources, &out))
                 return bad();
             for (size_t k = 0; k < sources; ++k)
-                out[k] = usable ? a.weights[k] : 1.0;
+                out[k] = usable ? a.weights[k] : RigExecReal(1.0);
             return true;
         }
         if (lookup.read != uint8_t(R::TranslationOffsets) &&
@@ -976,7 +978,7 @@ LookUpConstraint(Host &host, ConstraintStepCache &cache, const OpLookup &lookup,
             RigExecReal *out = nullptr;
             if (!Elements(type, value, 5 * kMatchChannelStride, &out))
                 return bad();
-            std::fill(out, out + 5 * kMatchChannelStride, 0.0);
+            std::fill(out, out + 5 * kMatchChannelStride, RigExecReal(0.0));
             for (size_t i = 0; cache.limbReadable && i < 5; ++i) {
                 int slot = -1;
                 uint32_t finRead = 0;
