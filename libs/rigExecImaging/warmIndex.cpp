@@ -13,7 +13,8 @@ RigExecWarmFrameIndex::NoteGeneration(const SdfPath &rig,
     const auto request = _requests.find(rig);
     if (request != _requests.end()) {
         request->second.token = ++_nextRequest;
-        for (auto &row : request->second.frames) row.second.reset();
+        for (auto &row : request->second.frames)
+            row.second.reset();
     }
     // Revisited on edit: the edit may have fixed warmability.
     for (auto &entry : _frames) {
@@ -27,33 +28,34 @@ void
 RigExecWarmFrameIndex::NoteSkipped(const SdfPath &rig, double timeValue)
 {
     std::lock_guard<std::mutex> lock(_mutex);
-    ++_frames[std::make_pair(rig, timeValue)].streak;
+    ++_frames[std::make_pair(rig, RigExecNearestTicks(timeValue))].streak;
 }
 
 bool
-RigExecWarmFrameIndex::IsUnwarmable(const SdfPath &rig,
-                                    double timeValue) const
+RigExecWarmFrameIndex::IsUnwarmable(const SdfPath &rig, double timeValue) const
 {
     std::lock_guard<std::mutex> lock(_mutex);
-    const auto found = _frames.find(std::make_pair(rig, timeValue));
+    const auto found =
+        _frames.find(std::make_pair(rig, RigExecNearestTicks(timeValue)));
     return found != _frames.end() &&
-        found->second.streak >= kRigExecWarmUnwarmableAfter;
+           found->second.streak >= kRigExecWarmUnwarmableAfter;
 }
 
 bool
-RigExecWarmFrameIndex::IsVisitable(
-    const SdfPath &rig, double timeValue, RigExecFrameGeneration generation,
-    uint64_t compiledRigSignature) const
+RigExecWarmFrameIndex::IsVisitable(const SdfPath &rig, double timeValue,
+                                   RigExecFrameGeneration generation,
+                                   uint64_t compiledRigSignature) const
 {
     std::lock_guard<std::mutex> lock(_mutex);
-    const auto found = _frames.find(std::make_pair(rig, timeValue));
+    const auto found =
+        _frames.find(std::make_pair(rig, RigExecNearestTicks(timeValue)));
     if (found != _frames.end() &&
         found->second.streak >= kRigExecWarmUnwarmableAfter) {
         return false;
     }
     return _StateFor(found == _frames.end() ? nullptr : &found->second,
-                     generation, compiledRigSignature) !=
-        RigExecWarmFrameState::Cached;
+                     generation,
+                     compiledRigSignature) != RigExecWarmFrameState::Cached;
 }
 
 RigExecFrameGeneration
@@ -65,12 +67,13 @@ RigExecWarmFrameIndex::CurrentGeneration(const SdfPath &rig) const
 }
 
 void
-RigExecWarmFrameIndex::NoteCompleted(
-    const SdfPath &rig, double timeValue, const RigExecFrameCacheKey &key,
-    RigExecFrameGeneration generation)
+RigExecWarmFrameIndex::NoteCompleted(const SdfPath &rig, double timeValue,
+                                     const RigExecFrameCacheKey &key,
+                                     RigExecFrameGeneration generation)
 {
     std::lock_guard<std::mutex> lock(_mutex);
-    _Frame &frame = _frames[std::make_pair(rig, timeValue)];
+    _Frame &frame =
+        _frames[std::make_pair(rig, RigExecNearestTicks(timeValue))];
     frame.hasCompletion = true;
     frame.key = key;
     frame.completedGeneration = generation;
@@ -84,7 +87,8 @@ RigExecWarmFrameIndex::NoteEvicted(const SdfPath &rig,
                                    double timeValue)
 {
     std::lock_guard<std::mutex> lock(_mutex);
-    const auto found = _frames.find(std::make_pair(rig, timeValue));
+    const auto found =
+        _frames.find(std::make_pair(rig, RigExecNearestTicks(timeValue)));
     if (found == _frames.end() || !found->second.hasCompletion ||
         !(found->second.key == key)) {
         return;
@@ -102,9 +106,11 @@ RigExecWarmFrameIndex::NoteDirtied(const SdfPath &rig, double timeValue)
     const auto request = _requests.find(rig);
     if (request != _requests.end()) {
         request->second.token = ++_nextRequest;
-        for (auto &row : request->second.frames) row.second.reset();
+        for (auto &row : request->second.frames)
+            row.second.reset();
     }
-    const auto found = _frames.find(std::make_pair(rig, timeValue));
+    const auto found =
+        _frames.find(std::make_pair(rig, RigExecNearestTicks(timeValue)));
     if (found == _frames.end() || !found->second.hasCompletion) {
         return;
     }
@@ -118,7 +124,7 @@ RigExecWarmFrameIndex::CompletedTimes(const SdfPath &rig) const
     std::vector<UsdTimeCode> times;
     for (const auto &entry : _frames) {
         if (entry.first.first == rig && entry.second.hasCompletion) {
-            times.emplace_back(entry.first.second);
+            times.emplace_back(RigExecTimeCodeOf(entry.first.second));
         }
     }
     return times;
@@ -131,7 +137,7 @@ RigExecWarmFrameIndex::CompletedKeys(const SdfPath &rig) const
     std::vector<std::pair<UsdTimeCode, RigExecFrameCacheKey>> keys;
     for (const auto &entry : _frames) {
         if (entry.first.first == rig && entry.second.hasCompletion) {
-            keys.emplace_back(UsdTimeCode(entry.first.second),
+            keys.emplace_back(RigExecTimeCodeOf(entry.first.second),
                               entry.second.key);
         }
     }
@@ -140,13 +146,14 @@ RigExecWarmFrameIndex::CompletedKeys(const SdfPath &rig) const
 
 bool
 RigExecWarmFrameIndex::FindKey(const SdfPath &rig, double timeValue,
-                              RigExecFrameCacheKey *key) const
+                               RigExecFrameCacheKey *key) const
 {
     if (!key) {
         return false;
     }
     std::lock_guard<std::mutex> lock(_mutex);
-    const auto found = _frames.find(std::make_pair(rig, timeValue));
+    const auto found =
+        _frames.find(std::make_pair(rig, RigExecNearestTicks(timeValue)));
     if (found == _frames.end() || !found->second.hasCompletion) {
         return false;
     }
@@ -164,7 +171,8 @@ RigExecWarmFrameIndex::FindCachedKey(const SdfPath &rig, double timeValue,
         return false;
     }
     std::lock_guard<std::mutex> lock(_mutex);
-    const auto found = _frames.find(std::make_pair(rig, timeValue));
+    const auto found =
+        _frames.find(std::make_pair(rig, RigExecNearestTicks(timeValue)));
     if (found == _frames.end()) {
         return false;
     }
@@ -182,12 +190,11 @@ RigExecWarmFrameIndex::FindCachedKey(const SdfPath &rig, double timeValue,
 }
 
 void
-RigExecWarmFrameIndex::NoteTransition(
-    const RigExecWarmTransition &transition)
+RigExecWarmFrameIndex::NoteTransition(const RigExecWarmTransition &transition)
 {
     std::lock_guard<std::mutex> lock(_mutex);
-    _Frame &frame =
-        _frames[std::make_pair(transition.rig, transition.timeValue)];
+    _Frame &frame = _frames[std::make_pair(
+        transition.rig, RigExecNearestTicks(transition.timeValue))];
     switch (transition.kind) {
     case RigExecWarmTransitionKind::Queued:
         frame.queued = true;
@@ -209,8 +216,7 @@ RigExecWarmFrameIndex::NoteTransition(
         // frame requeues under the live generation).
         if (transition.outcome == RigExecWarmOutcome::Published) {
             frame.streak = 0;
-        } else if (transition.outcome ==
-                   RigExecWarmOutcome::DeclinedInvalid) {
+        } else if (transition.outcome == RigExecWarmOutcome::DeclinedInvalid) {
             ++frame.streak;
         }
         break;
@@ -273,7 +279,8 @@ RigExecWarmFrameIndex::State(const SdfPath &rig, double timeValue,
                              uint64_t compiledRigSignature) const
 {
     std::lock_guard<std::mutex> lock(_mutex);
-    const auto found = _frames.find(std::make_pair(rig, timeValue));
+    const auto found =
+        _frames.find(std::make_pair(rig, RigExecNearestTicks(timeValue)));
     return _StateFor(found == _frames.end() ? nullptr : &found->second,
                      generation, compiledRigSignature);
 }
@@ -281,8 +288,9 @@ RigExecWarmFrameIndex::State(const SdfPath &rig, double timeValue,
 std::vector<RigExecWarmFrameState>
 RigExecWarmFrameIndex::States(const SdfPath &rig,
                               const std::vector<double> &timeValues,
-    RigExecFrameGeneration generation, uint64_t compiledRigSignature,
-    std::vector<bool> *currentCompletions) const
+                              RigExecFrameGeneration generation,
+                              uint64_t compiledRigSignature,
+                              std::vector<bool> *currentCompletions) const
 {
     std::lock_guard<std::mutex> lock(_mutex);
     std::vector<RigExecWarmFrameState> states;
@@ -292,26 +300,30 @@ RigExecWarmFrameIndex::States(const SdfPath &rig,
         currentCompletions->reserve(timeValues.size());
     }
     for (const double timeValue : timeValues) {
-        const auto found = _frames.find(std::make_pair(rig, timeValue));
+        const auto found =
+            _frames.find(std::make_pair(rig, RigExecNearestTicks(timeValue)));
         states.push_back(
             _StateFor(found == _frames.end() ? nullptr : &found->second,
                       generation, compiledRigSignature));
         if (currentCompletions) {
-            const _Frame *frame = found == _frames.end() ? nullptr : &found->second;
-            currentCompletions->push_back(frame && frame->hasCompletion &&
-                !frame->dirty && frame->completedGeneration == generation &&
+            const _Frame *frame =
+                found == _frames.end() ? nullptr : &found->second;
+            currentCompletions->push_back(
+                frame && frame->hasCompletion && !frame->dirty &&
+                frame->completedGeneration == generation &&
                 frame->key.compiledRigSignature == compiledRigSignature);
         }
     }
     return states;
 }
 
-
 // The request map has registry-owner serialization. Only captured cells
 // cross the thread boundary; none of these methods acquires a new mutex.
-void RigExecWarmFrameIndex::SetRequest(const SdfPath &rig,
-    const std::vector<double> &times, RigExecFrameGeneration generation,
-    uint64_t compiledRigSignature)
+void
+RigExecWarmFrameIndex::SetRequest(const SdfPath &rig,
+                                  const std::vector<double> &times,
+                                  RigExecFrameGeneration generation,
+                                  uint64_t compiledRigSignature)
 {
     // Reuse the existing single batched cache-state critical section. A
     // standing completion seeds progress even while its rewarm is running.
@@ -321,88 +333,114 @@ void RigExecWarmFrameIndex::SetRequest(const SdfPath &rig,
     request.token = ++_nextRequest;
     request.frames.clear();
     for (size_t i = 0; i < times.size(); ++i)
-        request.frames[times[i]] = cached[i]
-            ? std::make_shared<_Progress>(generation, compiledRigSignature, true)
-            : std::shared_ptr<_Progress>();
+        request.frames[RigExecNearestTicks(times[i])] =
+            cached[i] ? std::make_shared<_Progress>(generation,
+                                                    compiledRigSignature, true)
+                      : std::shared_ptr<_Progress>();
 }
 
-uint64_t RigExecWarmFrameIndex::RequestToken(const SdfPath &rig) const
+uint64_t
+RigExecWarmFrameIndex::RequestToken(const SdfPath &rig) const
 {
     const auto found = _requests.find(rig);
     return found == _requests.end() ? 0 : found->second.token;
 }
 
-void RigExecWarmFrameIndex::InvalidateRequest(const SdfPath &rig)
+void
+RigExecWarmFrameIndex::InvalidateRequest(const SdfPath &rig)
 {
     const auto found = _requests.find(rig);
-    if (found == _requests.end()) return;
+    if (found == _requests.end())
+        return;
     found->second.token = ++_nextRequest;
-    for (auto &row : found->second.frames) row.second.reset();
+    for (auto &row : found->second.frames)
+        row.second.reset();
 }
 
 RigExecWarmFrameIndex::RequestPublication
 RigExecWarmFrameIndex::RequestPublicationFor(const SdfPath &rig,
-    double timeValue, RigExecFrameGeneration generation, uint64_t compiledRigSignature)
+                                             double timeValue,
+                                             RigExecFrameGeneration generation,
+                                             uint64_t compiledRigSignature)
 {
     RequestPublication result;
     const auto request = _requests.find(rig);
     const auto current = _generations.find(rig);
     const RigExecFrameGeneration live =
         current == _generations.end() ? 0 : current->second;
-    if (request == _requests.end() || generation != live) return result;
-    const auto row = request->second.frames.find(timeValue);
-    if (row == request->second.frames.end()) return result;
+    if (request == _requests.end() || generation != live)
+        return result;
+    const auto row =
+        request->second.frames.find(RigExecNearestTicks(timeValue));
+    if (row == request->second.frames.end())
+        return result;
     // A changed compiled rig/generation gets a new immutable cell, never an in-place
     // reset. Old jobs keep their old cell alive but cannot mark the new row.
-    if (!row->second || row->second->generation != generation || row->second->compiledRigSignature != compiledRigSignature)
-        row->second = std::make_shared<_Progress>(generation, compiledRigSignature);
+    if (!row->second || row->second->generation != generation ||
+        row->second->compiledRigSignature != compiledRigSignature)
+        row->second =
+            std::make_shared<_Progress>(generation, compiledRigSignature);
     result._progress = row->second;
     return result;
 }
 
-bool RigExecWarmFrameIndex::RequestPublication::Publish(
+bool
+RigExecWarmFrameIndex::RequestPublication::Publish(
     const RigExecFrameCacheKey &key, RigExecFrameGeneration generation) const
 {
     static_assert(std::atomic<uint8_t>::is_always_lock_free,
                   "warm publication handoff must not introduce a hidden lock");
     if (!_progress || generation != _progress->generation ||
-        key.compiledRigSignature != _progress->compiledRigSignature) return false;
+        key.compiledRigSignature != _progress->compiledRigSignature)
+        return false;
     uint8_t empty = 0;
     if (!_progress->state.compare_exchange_strong(empty, uint8_t(1),
-            std::memory_order_relaxed, std::memory_order_relaxed)) return false;
+                                                  std::memory_order_relaxed,
+                                                  std::memory_order_relaxed))
+        return false;
     _progress->state.store(2, std::memory_order_release);
     return true;
 }
 
-void RigExecWarmFrameIndex::NoteRequestPublished(const SdfPath &rig,
-    double timeValue, const RigExecFrameCacheKey &key,
-    RigExecFrameGeneration generation, uint64_t requestToken)
+void
+RigExecWarmFrameIndex::NoteRequestPublished(const SdfPath &rig,
+                                            double timeValue,
+                                            const RigExecFrameCacheKey &key,
+                                            RigExecFrameGeneration generation,
+                                            uint64_t requestToken)
 {
     const auto request = _requests.find(rig);
     if (!requestToken || request == _requests.end() ||
-        request->second.token != requestToken) return;
-    RequestPublicationFor(rig, timeValue, generation, key.compiledRigSignature).Publish(key, generation);
+        request->second.token != requestToken)
+        return;
+    RequestPublicationFor(rig, timeValue, generation, key.compiledRigSignature)
+        .Publish(key, generation);
 }
 
-bool RigExecWarmFrameIndex::HasRequestPublished(const SdfPath &rig,
-    double timeValue, RigExecFrameGeneration generation,
-    uint64_t compiledRigSignature) const
+bool
+RigExecWarmFrameIndex::HasRequestPublished(const SdfPath &rig, double timeValue,
+                                           RigExecFrameGeneration generation,
+                                           uint64_t compiledRigSignature) const
 {
     const auto request = _requests.find(rig);
-    if (request == _requests.end()) return false;
-    const auto row = request->second.frames.find(timeValue);
+    if (request == _requests.end())
+        return false;
+    const auto row =
+        request->second.frames.find(RigExecNearestTicks(timeValue));
     return row != request->second.frames.end() && row->second &&
-        row->second->state.load(std::memory_order_acquire) == 2 &&
-        row->second->generation == generation &&
-        row->second->compiledRigSignature == compiledRigSignature;
+           row->second->state.load(std::memory_order_acquire) == 2 &&
+           row->second->generation == generation &&
+           row->second->compiledRigSignature == compiledRigSignature;
 }
 
-bool RigExecWarmFrameIndex::IsCursorVisitable(const SdfPath &rig,
-    double timeValue, RigExecFrameGeneration generation,
-    uint64_t compiledRigSignature) const
+bool
+RigExecWarmFrameIndex::IsCursorVisitable(const SdfPath &rig, double timeValue,
+                                         RigExecFrameGeneration generation,
+                                         uint64_t compiledRigSignature) const
 {
-    return !HasRequestPublished(rig, timeValue, generation, compiledRigSignature) &&
-        IsVisitable(rig, timeValue, generation, compiledRigSignature);
+    return !HasRequestPublished(rig, timeValue, generation,
+                                compiledRigSignature) &&
+           IsVisitable(rig, timeValue, generation, compiledRigSignature);
 }
 
-}  // namespace rigExec
+} // namespace rigExec

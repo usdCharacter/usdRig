@@ -5,6 +5,8 @@
 
 #include "warmIndex.h"
 
+#include "rigExec/api/usdTicks.h"
+
 #include <mutex>
 #include <utility>
 
@@ -40,8 +42,9 @@ RigExecPublishBackgroundCompletion(
         return false;
     }
     const auto publish = [&] {
-        const bool stored = cache->Publish(key, time, std::move(frame),
-                                           retainedBytes, retained, provenance);
+        const bool stored =
+            cache->Publish(key, RigExecTicksOf(time), std::move(frame),
+                           retainedBytes, retained, provenance);
         if (stored && warmIndex && time.IsNumeric()) {
             warmIndex->NoteCompleted(rig, time.GetValue(), key, generation);
         }

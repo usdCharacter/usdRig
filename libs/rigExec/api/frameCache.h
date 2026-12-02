@@ -27,6 +27,7 @@
 
 #include "rigExec/api/frameReader.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/ticks.h"
 
 #include "pxr/usd/usd/timeCode.h"
 
@@ -269,10 +270,10 @@ bool RigExecControlStateDigestible(
 ///
 /// Within-process only, like the key hash: never persisted.
 uint64_t
-RigExecRefusalControlDigest(UsdTimeCode time, uint64_t stageEditSerial,
+RigExecRefusalControlDigest(RigExecTicks time, uint64_t stageEditSerial,
                             const std::vector<RigExecValueOverride> &overrides);
 uint64_t
-RigExecRefusalControlDigest(UsdTimeCode time, uint64_t stageEditSerial,
+RigExecRefusalControlDigest(RigExecTicks time, uint64_t stageEditSerial,
                             const std::vector<RigExecValueOverride> &overrides,
                             const std::vector<RigExecUpstreamValue> &upstream);
 
@@ -291,7 +292,7 @@ bool RigExecRefusalControlDigestible(
 /// not retire when the old entry drains).
 struct RigExecFrameCacheEviction {
     RigExecFrameCacheKey key{0, 0};
-    UsdTimeCode time = UsdTimeCode::Default();
+    RigExecTicks time = kRigExecDefaultTicks;
 };
 
 /// Eviction reporting for the per-frame index. Invoked outside every shard
@@ -326,7 +327,7 @@ struct RigExecEntryProvenance {
     /// publishing time: one digest may serve many frames. Bounded (past
     /// the cap aliases stop recording; retirement iterates the 1.4
     /// completed-time set, never this list, so the cap costs nothing).
-    std::vector<double> aliasTimes;
+    std::vector<RigExecTicks> aliasTimes;
     /// The entry's control digest BEFORE the compiled rig constant fold
     /// (RigExecControlStateDigest over the sampled vector and overrides).
     /// A constant patch moves the folded key but not the sampled values,
@@ -376,7 +377,7 @@ public:
     /// refreshes its LRU position; counts one publish either way.
     /// \p provenance, when given, is recorded as the entry's dependency
     /// record; a null records an empty one.
-    bool Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
+    bool Publish(const RigExecFrameCacheKey &key, RigExecTicks time,
                  RigExecSharedFrame frame,
                  const RigExecEntryProvenance *provenance = nullptr);
     /// The sparse-reuse Publish: stores \p frame plus the retained
@@ -387,7 +388,7 @@ public:
     /// contract is Publish's: replace-on-held-key, LRU refresh, eviction
     /// down to the cap, drop-when-oversized.
     /// \p provenance is recorded as in Publish.
-    bool Publish(const RigExecFrameCacheKey &key, UsdTimeCode time,
+    bool Publish(const RigExecFrameCacheKey &key, RigExecTicks time,
                  RigExecSharedFrame frame, size_t retainedBytes,
                  std::shared_ptr<const void> retained,
                  const RigExecEntryProvenance *provenance = nullptr);
@@ -403,7 +404,8 @@ public:
     /// that serves many frames. No-op when no entry is held, when the time
     /// is already listed, or past the alias cap. Called on the serving
     /// path (a cache hit); under the shard lock, never across evaluation.
-    void NoteProvenanceAlias(const RigExecFrameCacheKey &key, UsdTimeCode time);
+    void NoteProvenanceAlias(const RigExecFrameCacheKey &key,
+                             RigExecTicks time);
 
     /// Drops the entry under \p key, if any. Returns whether one was held.
     bool Evict(const RigExecFrameCacheKey &key);
@@ -433,7 +435,7 @@ private:
     // under the shard lock, which keeps allocation out of the critical
     // section. The frame is immutable once stored.
     struct _Entry {
-        UsdTimeCode time = UsdTimeCode::Default();
+        RigExecTicks time = kRigExecDefaultTicks;
         RigExecSharedFrame frame;
         size_t bytes = 0;
         // The sparse-reuse retained handle (a RigExecRetainedFrameState),

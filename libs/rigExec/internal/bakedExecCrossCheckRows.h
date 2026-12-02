@@ -3,6 +3,7 @@
 
 #include "rigExec/internal/bakedExecCrossCheck.h"
 #include "rigExec/api/gfMath.h"
+#include "rigExec/api/ticks.h"
 #include <memory>
 
 namespace rigExec {
@@ -72,7 +73,7 @@ public:
     std::vector<char> Judged(UsdTimeCode time) const;
     /// One golden visit: each judged row's key, a digest of its captured
     /// inputs and its exact stored output.
-    std::string GoldenVisit(size_t ordinal, UsdTimeCode time,
+    std::string GoldenVisit(size_t ordinal, RigExecTicks time,
                             const std::vector<char> &judged) const;
     const std::vector<RigExecExecCheckDescriptor> &Descriptors() const
     {

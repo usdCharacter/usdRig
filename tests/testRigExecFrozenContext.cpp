@@ -93,7 +93,7 @@ void
 TestValuesAreFoundByPath()
 {
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(4.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(4.0));
     inputs.Add(SdfPath("/Rig/Ctl.avars:tx"), VtValue(1.5));
     inputs.Add(SdfPath("/Rig/Ctl.avars:ty"), VtValue(2.5));
 
@@ -139,13 +139,13 @@ void
 TestClearEmptiesTheVectorAndResetsTime()
 {
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(6.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(6.0));
     inputs.Add(SdfPath("/Rig/Ctl.avars:tx"), VtValue(1.0));
     inputs.stageSeeds.xformBase.push_back(GfMatrix4d(1.0));
     inputs.stageSeeds.nativeOk.push_back(1);
     inputs.stageSeeds.deltaBase.push_back(GfMatrix4d(1.0));
     inputs.Clear();
-    CHECK(inputs.time == UsdTimeCode::Default());
+    CHECK(inputs.ticks == RigExecTicksOf(UsdTimeCode::Default()));
     CHECK(inputs.values.empty());
     CHECK(inputs.Find(SdfPath("/Rig/Ctl.avars:tx")) == nullptr);
     CHECK(inputs.stageSeeds.xformBase.empty());
@@ -195,11 +195,11 @@ TestTheStubEvaluatorAnswersInvalidAtTheRequestedTime()
     RigExecFrozenEvalContext context;
     context.compiledRigSignature = 42;
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(9.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(9.0));
     inputs.Add(SdfPath("/Rig/Ctl.avars:tx"), VtValue(1.0));
     const RigExecRigPose pose = RigExecEvaluateFrozen(context, inputs);
     CHECK(!pose.valid);
-    CHECK(pose.time == UsdTimeCode(9.0));
+    CHECK(pose.ticks == RigExecTicksOf(UsdTimeCode(9.0)));
 }
 
 // Stream B: the sampler and its oracles.
@@ -319,7 +319,7 @@ TestSamplerMatchesLiveReads()
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(1.0), noOverrides,
                                    &inputs, &error));
     CHECK(error.empty());
-    CHECK(inputs.time == UsdTimeCode(1.0));
+    CHECK(inputs.ticks == RigExecTicksOf(UsdTimeCode(1.0)));
     const auto &B = rigExec::RigExecBakedProgramAccess::StepGraph(
         *evaluator.GetBakedProgram());
     std::set<SdfPath> expectedKeys{
@@ -368,10 +368,12 @@ TestSamplerMatchesLiveReads()
             if (sample == inputs.values.end())
                 continue;
             VtValue raw;
-            const bool present = attribute.Get(&raw, inputs.time);
+            const bool present =
+                attribute.Get(&raw, RigExecTimeCodeOf(inputs.ticks));
             CHECK(sample->hasValue == present);
             CHECK(sample->valueBlocked ==
-                  attribute.GetResolveInfo(inputs.time).ValueIsBlocked());
+                  attribute.GetResolveInfo(RigExecTimeCodeOf(inputs.ticks))
+                      .ValueIsBlocked());
             CHECK(!sample->viaChain);
             CHECK(raw.IsHolding<double>() && sample->value.IsHolding<double>());
             CHECK(RigExecBakedHeadValueSame(sample->value, raw));
@@ -407,10 +409,12 @@ TestSamplerMatchesLiveReads()
         if (sample == inputs.values.end())
             continue;
         VtValue raw;
-        const bool present = attribute.Get(&raw, inputs.time);
+        const bool present =
+            attribute.Get(&raw, RigExecTimeCodeOf(inputs.ticks));
         CHECK(sample->hasValue == present);
         CHECK(sample->valueBlocked ==
-              attribute.GetResolveInfo(inputs.time).ValueIsBlocked());
+              attribute.GetResolveInfo(RigExecTimeCodeOf(inputs.ticks))
+                  .ValueIsBlocked());
         CHECK(!sample->viaChain);
         CHECK(raw.IsHolding<GfVec3d>() && sample->value.IsHolding<GfVec3d>());
         CHECK(RigExecBakedHeadValueSame(sample->value, raw));
@@ -438,10 +442,12 @@ TestSamplerMatchesLiveReads()
         if (sample == inputs.values.end())
             continue;
         VtValue raw;
-        const bool hasValue = attribute.Get(&raw, inputs.time);
+        const bool hasValue =
+            attribute.Get(&raw, RigExecTimeCodeOf(inputs.ticks));
         CHECK(sample->hasValue == hasValue);
         CHECK(sample->valueBlocked ==
-              attribute.GetResolveInfo(inputs.time).ValueIsBlocked());
+              attribute.GetResolveInfo(RigExecTimeCodeOf(inputs.ticks))
+                  .ValueIsBlocked());
         CHECK(!sample->viaChain);
         CHECK(RigExecBakedHeadValueSame(sample->value, raw));
     }
@@ -633,7 +639,7 @@ CheckPosesBitIdentical(const char *what, const RigExecRigPose &live,
                        const RigExecRigPose &warmed)
 {
     CHECK(warmed.valid);
-    CHECK(warmed.time == live.time);
+    CHECK(warmed.ticks == live.ticks);
     RigExecRigPose diff;
     RigExecComparePoses(live, warmed, &diff);
     if (diff.comparisonMismatches != 0) {
@@ -4164,10 +4170,12 @@ TestStaticLeavesFollowEdits()
                 continue;
             }
             VtValue raw;
-            const bool hasValue = attribute.Get(&raw, inputs.time);
+            const bool hasValue =
+                attribute.Get(&raw, RigExecTimeCodeOf(inputs.ticks));
             CHECK(found->hasValue == hasValue);
             CHECK(found->valueBlocked ==
-                  attribute.GetResolveInfo(inputs.time).ValueIsBlocked());
+                  attribute.GetResolveInfo(RigExecTimeCodeOf(inputs.ticks))
+                      .ValueIsBlocked());
             CHECK(RigExecBakedHeadValueSame(found->value, raw));
         }
     };
@@ -5029,7 +5037,7 @@ RigExecFrameInputs
 TestInputs()
 {
     RigExecFrameInputs inputs;
-    inputs.time = UsdTimeCode(3.0);
+    inputs.ticks = RigExecTicksOf(UsdTimeCode(3.0));
     inputs.Add(SdfPath("/Rig/A.avars:tx"), VtValue(1.5));
     inputs.Add(SdfPath("/Rig/A.avars:ty"), VtValue(-2.25));
     inputs.Add(SdfPath("/Rig/B.avars:tx"), VtValue(), /*hasValue=*/false);
@@ -5075,7 +5083,7 @@ TestFrozenRunIsBitIdentical()
         RigExecEvaluateFrozen(context, inputs, TestKernel);
     CHECK(first.valid);
     CHECK(second.valid);
-    CHECK(first.time == UsdTimeCode(3.0));
+    CHECK(first.ticks == RigExecTicksOf(UsdTimeCode(3.0)));
     CHECK(first.executedOpCount == 1);
     const VtDoubleArray *a = TestOutput(first);
     const VtDoubleArray *b = TestOutput(second);
@@ -5088,7 +5096,7 @@ TestFrozenRunIsBitIdentical()
     // the machinery (arena, serial scope, checks) preserves bit-identity.
     RigExecFrozenArena directArena(context.slotCount);
     RigExecRigPose direct;
-    direct.time = inputs.time;
+    direct.ticks = inputs.ticks;
     CHECK(TestKernel(context, inputs, directArena, &direct));
     const VtDoubleArray *c = TestOutput(direct);
     CHECK(c != nullptr);
@@ -5148,7 +5156,7 @@ TestInconsistentRequestsDecline()
     const RigExecRigPose short_ =
         RigExecEvaluateFrozen(truncated, inputs, TestKernel);
     CHECK(!short_.valid);
-    CHECK(short_.time == UsdTimeCode(3.0));
+    CHECK(short_.ticks == RigExecTicksOf(UsdTimeCode(3.0)));
 
     RigExecFrozenEvalContext context = TestContext(inputs);
     CHECK(!RigExecEvaluateFrozen(context, inputs, RigExecFrozenStepRunner())
@@ -5221,7 +5229,7 @@ TestAdmittedRigSamplesItsInputs()
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(1.0), noOverrides,
                                    &inputs, &error));
     CHECK(error.empty());
-    CHECK(inputs.time == UsdTimeCode(1.0));
+    CHECK(inputs.ticks == RigExecTicksOf(UsdTimeCode(1.0)));
     CHECK(inputs.Find(SdfPath("/Asset/Rig/AlongX.avars:tx")) != nullptr);
 }
 

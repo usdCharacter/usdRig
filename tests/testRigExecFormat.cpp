@@ -22,6 +22,7 @@
 // bound to them, and the chain base, layout, painted and oracle slots)
 // round-trip bit for bit, and each rule of theirs refuses its violation with
 // its exact message.
+#include "rigExec/api/ticks.h"
 #include "rigExecBinary/format.h"
 #include "rigExecBinary/manifest.h"
 #include "rigExecBinary/stepGraph.h"
@@ -785,7 +786,7 @@ RigExecWireFile
 _RichFileBody()
 {
     RigExecWireFile f = _MinimalFile();
-    f.bakeTime = _SD(0);
+    f.bakeTime = kRigExecDefaultTicks;
     f.names = {"",       "Rig", "Ctl",   "tx", "XYZ",          "W",     "Mesh",
                "points", "w",   "Mover", "dw", "StaticWeight", "Plugin"};
     f.paths = {fb::PathNode(0, 0, PathKind::None),
@@ -1532,7 +1533,7 @@ TestBitExactness()
     CHECK(again == bytes);
 
     // F64 and F32 table fields.
-    CHECK(_Same(o->bakeTime, file.bakeTime));
+    CHECK(o->bakeTime == file.bakeTime);
     CHECK(_Same(_RegionStep(*o, 0).sizeUnits, _RegionStep(file, 0).sizeUnits));
     CHECK(_Same(_RegionStep(*o, 0).cost, _RegionStep(file, 0).cost));
     CHECK(_Same(o->clustering->clusters[0].cost,
@@ -1671,7 +1672,7 @@ TestBitExactness()
 
     // The specials really are what the test means.
     CHECK(std::signbit(_SD(0)) && _SD(0) == 0.0);
-    CHECK(_Bits(o->bakeTime) == 0x8000000000000000ull);
+    CHECK(o->bakeTime == kRigExecDefaultTicks);
     CHECK(_Bits(o->clustering->grainUs) == _specialD[4]);
     CHECK(_Bits(bs.offsets[0][0]) == _specialF[1]);
     std::printf("rich file: %zu bytes, bit-exact through Write -> Open -> "

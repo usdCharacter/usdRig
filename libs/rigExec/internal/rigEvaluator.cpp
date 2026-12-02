@@ -89,9 +89,11 @@ RigExecRigEvaluator::AddEvaluationObserver(
 }
 
 RigExecRigPose
-RigExecRigEvaluator::Evaluate(UsdTimeCode time)
+RigExecRigEvaluator::Evaluate(UsdTimeCode hostTime)
 {
     _AssertOwnerThread();
+    const RigExecTicks ticks = RigExecTicksOf(hostTime);
+    const UsdTimeCode time = RigExecTimeCodeOf(ticks);
     struct ObserverFrameScope {
         RigExecRigEvaluator &evaluator;
         ~ObserverFrameScope()
@@ -105,7 +107,7 @@ RigExecRigEvaluator::Evaluate(UsdTimeCode time)
     _Notify([&](RigExecEvaluationObserver &observer) {
         observer.FrameStarting(*this, time);
     });
-    RigExecRigPose pose = _EvaluateGeneration(time);
+    RigExecRigPose pose = _EvaluateGeneration(ticks);
     _Notify([&](RigExecEvaluationObserver &observer) {
         observer.FrameEvaluated(*this, time, pose);
     });
@@ -164,8 +166,9 @@ RigExecRigEvaluator::SetSolverGuidesEnabled(bool enabled)
 }
 
 RigExecRigPose
-RigExecRigEvaluator::_EvaluateGeneration(UsdTimeCode time)
+RigExecRigEvaluator::_EvaluateGeneration(RigExecTicks ticks)
 {
+    const UsdTimeCode time = RigExecTimeCodeOf(ticks);
     TF_PY_ALLOW_THREADS_IN_SCOPE();
     _programState.Transition(_ProgramState::Edge::GenerationBegan);
     RIGEXEC_PROFILE_SCOPE_CAT(
@@ -174,7 +177,7 @@ RigExecRigEvaluator::_EvaluateGeneration(UsdTimeCode time)
                          : "Evaluate@" + TfStringPrintf("%g", time.GetValue()),
         "evaluate");
     RigExecRigPose pose;
-    pose.time = time;
+    pose.ticks = ticks;
     if (cpuReference) {
         std::string error;
         if (!RigExecOracleAvailable(&error)) {

@@ -2750,12 +2750,14 @@ _SampleConstraintArrays(const RigExecRigEvaluator &evaluator,
 
 bool
 _SampleWithPinnedChainBindings(
-    const RigExecRigEvaluator &evaluator, UsdTimeCode time,
+    const RigExecRigEvaluator &evaluator, UsdTimeCode hostTime,
     const std::vector<RigExecValueOverride> &overrides,
     const std::vector<RigExecUpstreamValue> &upstream,
     const RigExecChainSampleBindings &bindings, RigExecFrameInputs *out,
     std::string *error, bool verifyCurrency, bool attachWindows = true)
 {
+    const RigExecTicks ticks = RigExecTicksOf(hostTime);
+    const UsdTimeCode time = RigExecTimeCodeOf(ticks);
     const auto fail = [&error](const std::string &why) {
         if (error) {
             *error = why;
@@ -2790,7 +2792,7 @@ _SampleWithPinnedChainBindings(
     // override is unplaceable live runs dynamically, so no frozen job at
     // these overrides may exist.
     RigExecFrameInputs sampled;
-    sampled.time = time;
+    sampled.ticks = ticks;
     sampled.SetOverrides(overrides);
     std::vector<char> overrideFlags;
     if (!_FrozenPlaceOverrides(B, overrides, sampled.overridePaths,
@@ -3353,11 +3355,13 @@ RigExecSampleFrameInputsWithBurstCache(
 
 bool
 RigExecSampleFrameInputsWithBurstCache(
-    const RigExecRigEvaluator &evaluator, UsdTimeCode time,
+    const RigExecRigEvaluator &evaluator, UsdTimeCode hostTime,
     const std::vector<RigExecValueOverride> &overrides,
     const std::vector<RigExecUpstreamValue> &upstream,
     RigExecBurstSampleCache *cache, RigExecFrameInputs *out, std::string *error)
 {
+    const RigExecTicks ticks = RigExecTicksOf(hostTime);
+    const UsdTimeCode time = RigExecTimeCodeOf(ticks);
     const auto fail = [&error](const std::string &why) {
         if (error) {
             *error = why;
@@ -3410,7 +3414,7 @@ RigExecSampleFrameInputsWithBurstCache(
     _PlaceOverridesIntoResolved(overrides, &refreshed);
 
     RigExecFrameInputs sampled;
-    sampled.time = time;
+    sampled.ticks = ticks;
     sampled.SetOverrides(overrides);
     sampled.upstream = cache->upstreamAdmitted;
     const std::map<SdfPath, VtValue> *layer =

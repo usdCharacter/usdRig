@@ -1011,7 +1011,7 @@ _BinaryCheckChains(const RigExecBakedProgramImpl &program,
     if (!program.resolvedInputs) {
         return compared;
     }
-    const UsdTimeCode time(file.bakeTime);
+    const UsdTimeCode time = RigExecTimeCodeOf(file.bakeTime);
     frozenDetail::_ForEachPatchableInput(program, [&](const auto &input) {
         if (!input.resolvedAttr) {
             return;
@@ -3913,7 +3913,8 @@ TestBake(const std::string &fixture, const std::vector<double> &tableFrames,
         }
         // The file is of the bake time, and its object form writes back to
         // the same bytes.
-        CHECK(_BinarySame(file->bakeTime, t));
+        CHECK(RigExecTicksToTimeCode(file->bakeTime) == t &&
+              file->bakeTime == RigExecNearestTicks(t));
         std::vector<uint8_t> rewritten;
         CHECK(RigExecFormatWrite(*file, &rewritten, &error) &&
               rewritten == result.bytes);

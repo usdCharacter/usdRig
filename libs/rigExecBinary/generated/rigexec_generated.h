@@ -20404,7 +20404,7 @@ struct RigExecWireFile : public ::flatbuffers::NativeTable {
   typedef File TableType;
   uint32_t formatVersion = 0;
   uint32_t rig = 0;
-  double bakeTime{};
+  int64_t bakeTime = 0;
   std::vector<std::string> names{};
   std::vector<rigExec::fb::PathNode> paths{};
   std::vector<rigExec::fb::RigExecWireValue> values{};
@@ -20497,9 +20497,8 @@ struct File FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint32_t rig() const {
     return GetField<uint32_t>(VT_RIG, 0);
   }
-  /// The time every static value and input default was read at.
-  const rigExec::fb::F64 *bakeTime() const {
-    return GetStruct<const rigExec::fb::F64 *>(VT_BAKETIME);
+  int64_t bakeTime() const {
+    return GetField<int64_t>(VT_BAKETIME, 0);
   }
   /// Every name component and token text; names[0] is "".
   const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *names() const {
@@ -20621,7 +20620,7 @@ struct File FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     return VerifyTableStart(verifier) &&
            VerifyField<uint32_t>(verifier, VT_FORMATVERSION, 4) &&
            VerifyField<uint32_t>(verifier, VT_RIG, 4) &&
-           VerifyField<rigExec::fb::F64>(verifier, VT_BAKETIME, 8) &&
+           VerifyField<int64_t>(verifier, VT_BAKETIME, 8) &&
            VerifyOffset(verifier, VT_NAMES) &&
            verifier.VerifyVector(names()) &&
            verifier.VerifyVectorOfStrings(names()) &&
@@ -20723,8 +20722,8 @@ struct FileBuilder {
   void add_rig(uint32_t rig) {
     fbb_.AddElement<uint32_t>(File::VT_RIG, rig, 0);
   }
-  void add_bakeTime(const rigExec::fb::F64 *bakeTime) {
-    fbb_.AddStruct(File::VT_BAKETIME, bakeTime);
+  void add_bakeTime(int64_t bakeTime) {
+    fbb_.AddElement<int64_t>(File::VT_BAKETIME, bakeTime, 0);
   }
   void add_names(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> names) {
     fbb_.AddOffset(File::VT_NAMES, names);
@@ -20848,7 +20847,7 @@ inline ::flatbuffers::Offset<File> CreateFile(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint32_t formatVersion = 0,
     uint32_t rig = 0,
-    const rigExec::fb::F64 *bakeTime = nullptr,
+    int64_t bakeTime = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> names = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<const rigExec::fb::PathNode *>> paths = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::Value>>> values = 0,
@@ -20883,6 +20882,7 @@ inline ::flatbuffers::Offset<File> CreateFile(
     ::flatbuffers::Offset<rigExec::fb::OpGraph> opGraph = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<rigExec::fb::TransformInput>>> transformInputs = 0) {
   FileBuilder builder_(_fbb);
+  builder_.add_bakeTime(bakeTime);
   builder_.add_transformInputs(transformInputs);
   builder_.add_opGraph(opGraph);
   builder_.add_manifest(manifest);
@@ -20916,7 +20916,6 @@ inline ::flatbuffers::Offset<File> CreateFile(
   builder_.add_values(values);
   builder_.add_paths(paths);
   builder_.add_names(names);
-  builder_.add_bakeTime(bakeTime);
   builder_.add_rig(rig);
   builder_.add_formatVersion(formatVersion);
   return builder_.Finish();
@@ -20931,7 +20930,7 @@ inline ::flatbuffers::Offset<File> CreateFileDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint32_t formatVersion = 0,
     uint32_t rig = 0,
-    const rigExec::fb::F64 *bakeTime = nullptr,
+    int64_t bakeTime = 0,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *names = nullptr,
     const std::vector<rigExec::fb::PathNode> *paths = nullptr,
     const std::vector<::flatbuffers::Offset<rigExec::fb::Value>> *values = nullptr,
@@ -26772,7 +26771,7 @@ inline void File::UnPackTo(RigExecWireFile *_o, const ::flatbuffers::resolver_fu
   (void)_resolver;
   { auto _e = formatVersion(); _o->formatVersion = _e; }
   { auto _e = rig(); _o->rig = _e; }
-  { auto _e = bakeTime(); if (_e) _o->bakeTime = ::flatbuffers::UnPackF64(*_e); }
+  { auto _e = bakeTime(); _o->bakeTime = _e; }
   { auto _e = names(); if (_e) { _o->names.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->names[_i] = _e->Get(_i)->str(); } } else { _o->names.resize(0); } }
   { auto _e = paths(); if (_e) { _o->paths.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->paths[_i] = *_e->Get(_i); } } else { _o->paths.resize(0); } }
   { auto _e = values(); if (_e) { _o->values.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->values[_i] = *std::unique_ptr<rigExec::fb::RigExecWireValue>(_e->Get(_i)->UnPack(_resolver)); } } else { _o->values.resize(0); } }
@@ -26818,7 +26817,7 @@ inline ::flatbuffers::Offset<File> File::Pack(::flatbuffers::FlatBufferBuilder &
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RigExecWireFile* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _formatVersion = _o->formatVersion;
   auto _rig = _o->rig;
-  auto _bakeTime = ::flatbuffers::PackF64(_o->bakeTime);
+  auto _bakeTime = _o->bakeTime;
   auto _names = _o->names.size() ? _fbb.CreateVectorOfStrings(_o->names) : 0;
   auto _paths = _o->paths.size() ? _fbb.CreateVectorOfStructs(_o->paths) : 0;
   auto _values = _fbb.CreateVector<::flatbuffers::Offset<rigExec::fb::Value>> (_o->values.size(), [](size_t i, _VectorArgs *__va) { return CreateValue(*__va->__fbb, &(__va->__o->values[i]), __va->__rehasher); }, &_va );
@@ -26857,7 +26856,7 @@ inline ::flatbuffers::Offset<File> File::Pack(::flatbuffers::FlatBufferBuilder &
       _fbb,
       _formatVersion,
       _rig,
-      &_bakeTime,
+      _bakeTime,
       _names,
       _paths,
       _values,
@@ -29691,8 +29690,9 @@ inline const ::flatbuffers::TypeTable *FileTypeTable() {
   static const ::flatbuffers::TypeCode type_codes[] = {
     { ::flatbuffers::ET_UINT, 0, -1 },
     { ::flatbuffers::ET_UINT, 0, -1 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 0 },
+    { ::flatbuffers::ET_LONG, 0, -1 },
     { ::flatbuffers::ET_STRING, 1, -1 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 0 },
     { ::flatbuffers::ET_SEQUENCE, 1, 1 },
     { ::flatbuffers::ET_SEQUENCE, 1, 2 },
     { ::flatbuffers::ET_SEQUENCE, 1, 3 },
@@ -29700,34 +29700,32 @@ inline const ::flatbuffers::TypeTable *FileTypeTable() {
     { ::flatbuffers::ET_SEQUENCE, 1, 5 },
     { ::flatbuffers::ET_SEQUENCE, 1, 6 },
     { ::flatbuffers::ET_SEQUENCE, 1, 7 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 8 },
     { ::flatbuffers::ET_UINT, 0, -1 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 8 },
     { ::flatbuffers::ET_SEQUENCE, 0, 9 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 10 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 11 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 10 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 11 },
     { ::flatbuffers::ET_SEQUENCE, 0, 12 },
     { ::flatbuffers::ET_SEQUENCE, 0, 13 },
     { ::flatbuffers::ET_SEQUENCE, 0, 14 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 15 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 15 },
     { ::flatbuffers::ET_SEQUENCE, 1, 16 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 17 },
     { ::flatbuffers::ET_STRING, 1, -1 },
     { ::flatbuffers::ET_UCHAR, 1, -1 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 17 },
     { ::flatbuffers::ET_SEQUENCE, 0, 18 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 19 },
+    { ::flatbuffers::ET_SEQUENCE, 1, 19 },
     { ::flatbuffers::ET_SEQUENCE, 1, 20 },
     { ::flatbuffers::ET_SEQUENCE, 1, 21 },
     { ::flatbuffers::ET_SEQUENCE, 1, 22 },
     { ::flatbuffers::ET_SEQUENCE, 1, 23 },
     { ::flatbuffers::ET_SEQUENCE, 1, 24 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 25 },
     { ::flatbuffers::ET_UINT, 1, -1 },
+    { ::flatbuffers::ET_SEQUENCE, 0, 25 },
     { ::flatbuffers::ET_SEQUENCE, 0, 26 },
-    { ::flatbuffers::ET_SEQUENCE, 0, 27 },
-    { ::flatbuffers::ET_SEQUENCE, 1, 28 }
+    { ::flatbuffers::ET_SEQUENCE, 1, 27 }
   };
   static const ::flatbuffers::TypeFunction type_refs[] = {
-    rigExec::fb::F64TypeTable,
     rigExec::fb::PathNodeTypeTable,
     rigExec::fb::ValueTypeTable,
     rigExec::fb::IntArrayTypeTable,
