@@ -27,6 +27,7 @@
 #include "rigExecMath/realConvert.h"
 
 #include "pxr/base/gf/matrix4d.h"
+#include "pxr/base/gf/matrix4f.h"
 #include "pxr/base/gf/vec3f.h"
 #include "pxr/base/vt/array.h"
 
@@ -296,6 +297,9 @@ ConstantBytes(const VtValue &value, const RigExecTypeDesc &type,
         std::string(type.nameSpace) == "std" ? type.name : "";
     if (name == "Float" && value.IsHolding<float>()) {
         Bytes(&value.UncheckedGet<float>(), 1, out);
+    } else if (name == "Float" && value.IsHolding<double>()) {
+        const float v = float(value.UncheckedGet<double>());
+        Bytes(&v, 1, out);
     } else if (name == "Double" && value.IsHolding<double>()) {
         Bytes(&value.UncheckedGet<double>(), 1, out);
     } else if (name == "Int" && value.IsHolding<int>()) {
@@ -306,6 +310,9 @@ ConstantBytes(const VtValue &value, const RigExecTypeDesc &type,
         Bytes(&v, 1, out);
     } else if (name == "Mat4d" && value.IsHolding<GfMatrix4d>()) {
         Bytes(value.UncheckedGet<GfMatrix4d>().data(), 16, out);
+    } else if (name == "Mat4f" && value.IsHolding<GfMatrix4d>()) {
+        const GfMatrix4f v(value.UncheckedGet<GfMatrix4d>());
+        Bytes(v.data(), 16, out);
     } else if (name == "IntArray" && value.IsHolding<VtIntArray>()) {
         const VtIntArray &v = value.UncheckedGet<VtIntArray>();
         Bytes(v.cdata(), v.size(), out);
