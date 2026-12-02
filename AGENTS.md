@@ -73,10 +73,8 @@ starting its workflow, and keep this list current when adding or changing skills
   and include manifests stay byte-stable; `rigExecGraph` alone owns edges,
   readiness, invalidation and invocation.
 - `rigExecOpCore`: the op core, built from `libs/rigExec/internal/`
-  `registry`, `compile`, `program` and `exec` behind the `api/` headers
-  `registry.h`, `rigDesc.h`, `compile.h`, `evaluator.h`, `taps.h`,
-  `taskSystem.h`, `addressWait.h`, `gpuDevice.h` and `opPorts.h`. A shared library, so a
-  process has one registry; it links `rigExecGraph` and no OpenUSD library. `rigExec`,
+  `registry`, `compile`, `program` and `exec` behind `libs/rigExec/api/`
+  headers. A shared library, so a process has one registry; it links `rigExecGraph` and no OpenUSD library. `rigExec`,
   `rigExecRuntime`, `rigExecBuiltins` and every type and op library link
   it. `bin/check_runtime_usd_free.sh` compiles it and the built-in type and
   op libraries with no `pxr` include path.
@@ -188,15 +186,9 @@ starting its workflow, and keep this list current when adding or changing skills
   (set the time first). 2D artwork binds through a `RigExecSkinMover` with
   authored `rigExec:jointIndices`/`rigExec:jointWeights`, like 3D skins;
   `skeleton2dTranslation` in `libs/rigExecScene` translates the 2D
-  skeleton. The registry's coordination domains compile into five private
-  object libraries — `rigExecImagingContext` (`registryDirectory.cpp`,
-  `registryLifecycle.cpp`, `registryPublication.cpp`,
-  `registryInvalidation.cpp`, `registryUpstream.cpp`,
-  `registryDiagnostics.cpp`), `rigExecImagingFrames` (`registryWarmWork.cpp`,
-  `registryWarming.cpp`, `registryCache.cpp`, `registryFrameDemand.cpp`),
-  `rigExecImagingInteraction` (`registryPreview.cpp`),
-  `rigExecImagingQueries` (`guideBounds.cpp`, `guideExtent.cpp`) and
-  `rigExecImagingHost` (`registryCapi.cpp`) — composed into the single
+  skeleton. The registry's coordination domains compile into private object
+  libraries (`rigExecImagingContext`, `Frames`, `Interaction`, `Queries`,
+  `Host`; sources listed in `CMakeLists.txt`) composed into the single
   installed `rigExecImaging` shared library: no new installed library and
   an unchanged public contract.
 - `libs/rigExecBake`, `libs/rigExecBinary`, `libs/rigExecRuntime`: export,
@@ -241,7 +233,7 @@ cycle handling, and native/frozen/runtime parity. See
   `RigExecRoot`; a mover is any prim with `rigExec:moves`. `Movers`,
   `Solvers`, `Controls`, `Joints`, and `Weights` scopes are authoring
   conventions. Never key discovery, validation, UI, or tooling on a scope
-  name.
+  name (`bin/lint` rejects those literals in engine libraries).
 - Non-tool systems must not depend on a prescribed stage hierarchy beyond
   the hierarchy semantics explicitly defined by the graph-compilation rules.
   Do not expect prims at hard-coded paths, under particular named parents,
@@ -282,10 +274,6 @@ cycle handling, and native/frozen/runtime parity. See
   binary runtime (no OpenUSD library) compares the same spelling;
   `schemaTokens.h` interns those constants for stage-side code. Keep both in
   step with `schema.usda`.
-- Avoid raw pointers. Owned objects go through `std::unique_ptr` /
-  `std::shared_ptr`; a required non-null parameter takes a reference (or a
-  const reference for a read-only borrow); a raw pointer appears only as
-  optional or borrowed access, is null-checked before use, and never owns.
 - Never write back to the stage. Compile, evaluation, activation, caching,
   playback and imaging author nothing: no session-layer or edit-target
   opinions, no derived relationship targets or defaults, no cached results.
@@ -369,211 +357,163 @@ parallel lanes. Many ordinary calls take a lock and serialize those lanes:
   lookups take the type registry lock. Read settings once at Build or Open.
 
 Keep per-slot results rather than shared containers on parallel paths.
-Before reporting a change, search every added line for these calls and for
-`mutex`, `lock`, `call_once`, and `static`. Audit every commit of the task
-and anything merged or ported into it, not only the last diff.
-`tools/check_hidden_locks.py` runs in CI and fails on a new text-built
-token, guarded static, environment read, or lock in the compile, graph,
-math, runtime, sampler, and playback sources. It cannot see path text or
-locks inside library calls. List a deliberate site in
-`tools/hidden_locks_allowlist.txt`.
+`tools/check_hidden_locks.py` (in `bin/lint`) fails on a new text-built
+token, guarded static, environment read, or lock in the parallel-lane
+sources; list a deliberate site in `tools/hidden_locks_allowlist.txt`. It
+cannot see path text or locks inside library calls, so review those by hand.
 Do not convert a `static` table into a local rebuilt per call on a hot path:
 build it once at namespace scope instead.
 
 ## Build and verify
 
-### C++ formatting
+### Checks: run `bin/lint`
 
-Use clang-format 18.1.8 and the root `.clang-format`, adapted from OpenUSD's
-80-column, K&R conventions. Install with `uv tool install clang-format==18.1.8`.
-Run `python3 bin/format_cpp.py --base origin/main` to check the changed C/C++
-files, or add `--fix` to format them. Explicit repository-relative files can
-be supplied instead of `--base`; `--all` audits all owned C/C++ files. The
-comparison includes staged, unstaged and untracked changes. Selected files
-are formatted in full; unchanged files are not reformatted as part of adoption.
+`bin/lint` (or `just lint`) runs every textual check CI runs, in about ten
+seconds and with no build tree. Run it before testing and again before
+committing; it replaces rereading this file's mechanical rules. It covers:
 
-Generated FlatBuffers headers, `third_party/`, `thirdparty/`, `plugin/usdNoodles/`, and build
-output are excluded. Preserve include order and documentation. Formatting
-does not enforce naming, header guards, or mandatory control-flow braces;
-those remain review responsibilities. Do not apply Pixar copyright headers
-to usdRig-owned code. CI's `clang-format` check uses the same pinned version;
-the formatter can be run locally before builds. A failing formatting CI check
-blocks merging alongside the other checks.
+- USD-free includes, kernel includes, the header-only `rigExecEvalCore`,
+  authoring-scope literals, tracked build/site/assistant files and local
+  paths (`tools/check_agent_rules.py`);
+- hidden locks, `rigExec/internal` includes, test links, bare `new`, dropped
+  OpenUSD libraries, GraphView layers and the license manifest, including
+  source headers that contradict their family (no Pixar header on owned
+  code) (`tools/check_*.py`);
+- generated node pages against their sources (`docs/build_pages.py --check`);
+- C/C++ formatting of changed files with clang-format 18.1.8
+  (`uv tool install clang-format==18.1.8`; `just format` fixes). Formatting
+  does not enforce naming, header guards or braces; review those.
+
+What the checks cannot see stays a review duty: the unified loop, rig
+semantics, no-mutex zones, CoW, path text and locks inside library calls,
+and the ownership shape a `make_shared` or `TfRefPtr` hides.
 
 ### Allocation and ownership
 
-Bare `new` allocation expressions are replaced by `make_unique` for unique
-ownership or `make_shared` for actual shared ownership; `new T[]` becomes
-`make_unique<T[]>(n)`, and the TU includes `<memory>`. Do not pick
-`make_shared` to reach a constructor: keep unique ownership unique. Four
-exceptions are accepted:
+Owned objects go through `std::make_unique`, or `std::make_shared` only for
+real shared ownership (never to reach a constructor); `new T[]` becomes
+`make_unique<T[]>(n)`. A required non-null parameter takes a reference; a
+raw pointer is only optional or borrowed access, null-checked, never owning.
+`tools/check_allocations.py` rejects a new `new` expression; deliberate
+sites live in `tools/allocations_allowlist.txt`. Accepted exceptions:
 
-- Factory-only construction reaches a private constructor through a private,
-  non-aggregate, non-default-constructible passkey such as
-  `struct _FactoryTag { explicit _FactoryTag(int) {} };`, with a public
-  tagged constructor delegating to the old one. An empty aggregate tag is not
-  a gate in C++17: an outside caller writes `T({}, args...)` and
-  value-initializes the tag. Prove a gate with a compile-time probe that
-  rejects `T({}, args...)` at the constructor's real arity. A tag is still a
-  gate where the constructor stays private. Do not friend `std::make_unique`
-  or `std::make_shared`, and do not change a public factory signature or
-  owning return type to get around the gate.
-- OpenUSD intrusive objects stay `TfRefPtr`-owned: build with `make_unique`
-  and adopt exactly once with `TfCreateRefPtr(candidate.release())`. Never
-  wrap a `TfRefBase` object in `shared_ptr`, and never build a `TfRefPtr`
-  from a raw pointer through its incrementing constructor.
-- An explicit `.release()` is allowed only into a named receiving owner or a
-  documented process-lifetime contract, with a brief comment where it is not
-  obvious: the mover-registry snapshot, the structural-verify exit-hook
-  counts, the golden-suite node adopted by the intrusive list, the Vulkan
-  device runner of `rigExecGpu`, and test paths that deliberately keep an
-  evaluator open. Do not
-  replace such a lifetime with a destructing static: that brings in a
-  shutdown-order failure.
-- Generated FlatBuffers headers under `libs/rigExecBinary/generated`,
-  `thirdparty/`, and `plugin/usdNoodles/` are excluded. The C allocator
-  pairing in `libs/rigExecBinary/transport.cpp` (`std::malloc` and
-  `std::free` behind `ISzAlloc` and `FreeBuffer`) is not a `new`
-  expression; leave it alone.
-
-The same rule covers raw pointers: an object that a local pointer owns goes
-through `std::unique_ptr`, and a raw pointer is only borrowed or optional
-access. `tools/check_allocations.py` runs in CI and fails on a new `new`
-expression in the owned sources: bare `new T`, `new T{}`, `new T[n]`, one
-split across lines, and placement `new (buffer) T`, which is reported as its
-own kind. Comments, string literals and `operator new` definitions are not
-hits. The deliberate exceptions sit in `tools/allocations_allowlist.txt`, one
-`file | kind | line` entry each. The scan is textual, so review still judges
-the ownership shape a `make_shared` hides, a `TfRefPtr` built from a raw
-pointer, or a passkey gate that is really an aggregate.
-`testRigExecAllocationChecker` runs the checker's `--self-test` over synthetic
-sources of every form above; extend `_SELF_CASES` when the extractor changes.
-Keep the exceptions above in sync with the code they describe.
+- Factory-only construction through a private passkey that is not an
+  aggregate and not default-constructible
+  (`struct _FactoryTag { explicit _FactoryTag(int) {} };`). An empty
+  aggregate tag is no gate in C++17 (`T({}, args...)` reaches it); prove a
+  gate with a compile-time probe at the constructor's real arity. Do not
+  friend `std::make_unique`/`make_shared` or change a public factory's
+  signature to get around it.
+- OpenUSD intrusive objects stay `TfRefPtr`-owned: `make_unique`, then adopt
+  once with `TfCreateRefPtr(candidate.release())`. Never wrap a `TfRefBase`
+  in `shared_ptr` or build a `TfRefPtr` from a raw pointer.
+- `.release()` only into a named receiving owner or a documented
+  process-lifetime contract (mover-registry snapshot, structural-verify
+  exit-hook counts, golden-suite node, `rigExecGpu`'s Vulkan runner, tests
+  that keep an evaluator open). Do not swap such a lifetime for a
+  destructing static: that brings a shutdown-order failure.
+- The C allocator pairing in `libs/rigExecBinary/transport.cpp` is not a
+  `new` expression; leave it alone.
 
 ### Build and test
 
-Use an unchanged OpenUSD 26.08 install, CMake 3.26+, Ninja,
-C++17, and a compatible Python interpreter. `USD` and `PY` configure helper
-scripts; their defaults look for a sibling dependency install.
+Use an unchanged OpenUSD 26.08 install, CMake 3.26+, Ninja, C++17 and a
+compatible Python. `USD` and `PY` configure the helper scripts; their
+defaults look for a sibling dependency install. Make the whole set of
+related changes, then build once; do not alternate edit, rebuild and test.
 
-1. Read relevant code and current changes before editing. Preserve user work.
-2. Make the whole set of related changes, then build once. Do not alternate
-   one edit, a rebuild and a test run.
-3. Before testing, and again before committing, review the whole change
-   against this file's rules: unified loop, rig semantics, no-mutex zones,
-   CoW, hidden locks, USD-free runtime, and documentation hygiene. Fix every
-   violation first; do not test or commit code that breaks a rule here.
-4. Rebuild only the targets you need, e.g.
-   `cmake --build build --target testRigExecOpValues rigExecPose`.
-   `bin/build_rigexec.sh` / `bin\build_rigexec.bat` configure, build
-   everything, and run the whole ctest suite unless given `--no-test`; use
-   them for a fresh checkout only.
-5. Run the smallest set of tests that covers the change, capped at 4 minutes
-   of wall clock. `bin/test_changed.sh <paths>` prints that set.
-   `bin/test_changed.sh --run <paths>` builds the direct executables and
-   runs them. `RIGEXEC_BUILD_DIR` selects another configured tree for the
-   helpers and `bin/test_changed.sh --run`. The direct set is the inner
-   loop; run the transitive set before pushing. Both follow public and
-   interface links, so a private dependency stays inside the library that
-   links it. The ctest line uses
-   labels: `usd-free` when every selected executable links no OpenUSD
-   library, otherwise the project libraries named on those executables'
-   own link lines. `-R` keeps the run to the selected tests.
-   For a header edit, read the `--explain` output: the selector follows one
-   level of `#include`, so a header reached only through another header
-   selects nothing. Pass the `.cpp` files that include it as well.
-   `ctest --test-dir build -L fast` is the short tier.
-   Tiers: tests that rerun a suite under another schedule, environment or
-   driver (`*Serial`, `*FineClusters`, `*Graph_*`, `*_serial`/`*_parallel`,
-   `*DigestGate`, `*ScopedClears`, the `*Python` tests) carry the `variant`
-   label. The quick tier, for a prepare commit, is
-   `ctest --test-dir build -LE variant -E 'Cones_|ExampleParity' -j 4`. The
-   whole suite, `ctest --test-dir build -E 'Cones_|ExampleParity' -j 4`, is
-   required before pushing and before a change that touches scheduling,
-   environment switches, serial/parallel evaluation or the Python bindings. `ctest -L usd-free`
-   runs without a stage. `tests/fixtures/minimal.rigexec` is the checked-in
-   program `testRigExecRuntimeFixture` opens. Files of an older format are
-   refused, not upgraded: re-bake the fixtures when the format changes.
-   `bin/build_rigexec.sh` writes `build/compile_commands.json` and uses
-   ccache when it is on `PATH`. `.clangd` reads that database.
-   For local rebuilds, `RIGEXEC_FAST_BUILD=1` before the build script (or
-   `-DRIGEXEC_FAST_BUILD=ON`) compiles through one ccache that sibling
-   worktrees share, without precompiled headers; CI keeps the default.
-   `bin/check_runtime_usd_free.sh` compiles the runtime with no `pxr`
-   include path; it calls `gcc` and `g++`, so it does not run under MSVC.
-   `-DRIGEXEC_WITH_USD=OFF` (default `ON`) configures with no OpenUSD or
-   OpenGL and builds only the engine targets, the tests outside the
-   `if (RIGEXEC_WITH_USD)` blocks of `CMakeLists.txt` and an engine-only
-   package; keep a new test outside those blocks when its links are USD-free.
-   That package installs no header that reaches `pxr/`:
-   `tools/rigexec_usd_headers.txt` lists the ones it leaves out, and
-   `tools/check_internal_includes.py` keeps the list current.
-   Check it with `cmake -S . -B build-engine -G Ninja -DRIGEXEC_WITH_USD=OFF`,
-   `cmake --build build-engine` and `ctest --test-dir build-engine -L usd-free`
-   (CI's `engine-no-usd` job).
-6. Use `bin/test/run_python_tests.sh` or `.bat` only for Qt-free interaction
-   changes, and the relevant `bin/test/run_testusdview*` helper only for
-   viewport changes. The `execstack` and `ikfk_opacity` helpers need ignored
-   `biped_*.usda` stages and exit with "stage not found" in a fresh checkout.
-7. Report checks actually run and any unavailable dependency or graphics test.
+`bin/build_rigexec.sh` / `.bat` configure, build everything and run the
+whole suite (`--no-test` skips it); use them for a fresh checkout only. They
+write `build/compile_commands.json` (read by `.clangd`) and use ccache when
+it is on `PATH`; `RIGEXEC_FAST_BUILD=1` shares one ccache across sibling
+worktrees. Run ctest, and any script that imports `pxr` or `rigexec`, from a
+shell that sourced `bin/_env.sh` (or called `bin\_env.bat`); a script that
+builds its own subprocess environment sets `PXR_PLUGINPATH_NAME` itself.
 
-CI runs Release builds, `ctest -R '^testRigExec' -E 'Cones_|ExampleParity'`,
-and installed-consumer checks on Linux, Windows and macOS. Linux also runs
-the USD-free runtime compilation check. The usdNoodles job runs
-`ctest --test-dir build -R '^testUsdNoodles$'` and the four editor drivers
-`bin/test/run_testusdview_noodles_rename.sh`,
-`bin/test/run_testusdview_noodles_values.sh`,
-`bin/test/run_testusdview_noodles_icons.sh` and
-`bin/test/run_testusdview_noodles_touch.sh` under xvfb with Mesa software
-rendering. Every other `bin/test/run_testusdview*` helper and the rigExec
-Python bindings are local-only; run those yourself when a change touches
-them.
-Fixed floating-point captures have an explicit reference configuration; see
-[fixture checks](tests/fixtures/README.md). Every platform runs exact backend
-parity in both scalar and SIMD modes, plus the numerical-reference suites.
+The inner loop for one library, smallest first:
 
-Run ctest, and any script that imports `pxr` or `rigexec`, from a shell that
-sourced `bin/_env.sh` (or called `bin\_env.bat`). It puts this build's USD
-and Python first and points `PXR_PLUGINPATH_NAME` at the generated schema and
-imaging resources; otherwise another `pxr` or an inherited plugin path can
-load instead. A script that builds its own subprocess environment sets
-`PXR_PLUGINPATH_NAME` explicitly rather than inheriting it.
+```sh
+bin/test_changed.sh <changed paths>                     # print the direct and transitive sets
+ctest --test-dir build -L <library> -LE variant -j 4    # the library's own suites (after building them)
+bin/test_changed.sh --run --quick <changed paths>       # build the direct set, run it without reruns
+bin/test_changed.sh --run <changed paths>               # the whole direct set, before pushing
+```
 
-Linking rules:
+`--run` runs `CTEST_PARALLEL_LEVEL` tests at a time (default: the core
+count, at most 8). `--quick` leaves out the `variant`, `Cones_*` and
+`ExampleParity*` reruns, which are most of a direct set's time.
 
-- No target links `usdSkel`. Read and author a BlendShape prim by name
-  (`BlendShapeText` in `libs/rigExecSchema/schemaNames.h`) through the
-  generic Usd/Sdf API. No target links OpenExec (`exec`, `execUsd`,
-  `execGeom`, `ef`, `vdf`, `esf`, `esfUsd`): the exec-row goldens
-  (`tests/fixtures/README.md`) pin what it once judged.
-  `tools/check_pxr_libraries.py` runs in CI and fails on a link to either,
-  an include under `pxr/usd/usdSkel` or `pxr/exec`, or an import of their
-  Python modules.
-- A target that includes a header reaching the vendored FlatBuffers headers
-  (anything under `libs/rigExecEvalCore`, `rigExecRuntime` or
-  `rigExecBinary`) links a library that carries that include path; one
-  that includes a `rigExecMathKernels` kernel header links `rigExecMathKernels`.
-  Windows gets both from `cmake/WindowsArchiveLinks.cmake`, so a miss builds
-  there and fails on Linux and macOS. `tools/check_test_links.py` runs in CI
-  and fails on it; add the target to the matching `foreach()` at the end of
-  the root `CMakeLists.txt`.
-- A new test, bench, or probe that compiles a stage through `rigExec` alone
-  joins the `rigExecScene` list near the end of `CMakeLists.txt`. Without
-  it, compile returns false with a missing-scene diagnostic. Core-only tests
-  of that failure deliberately omit the scene library. A test that runs a
-  cpu-reference, golden, or exec-row capture joins the `rigExecOracle` list
-  beside it. Missing oracle support returns false with diagnostics; golden
-  APIs without an error channel throw `std::runtime_error`. Both scene and
-  oracle targets register automatically in build and installed consumers.
-  Manual linker users call `RigExecRegisterScene()` or `RigExecRegisterOracle()`
-  and keep the registered library loaded for the process lifetime.
-- A Windows DLL exports only its own objects, so a caller of an archive that
-  `rigExec` links privately has nothing to resolve against.
-  `cmake/WindowsArchiveLinks.cmake` re-exposes those archives on Windows.
-  Keep Windows-only links in that file: the selector reads the root
-  `CMakeLists.txt` as text, ignores `if()`, and would apply them to every
-  platform. After changing link visibility or splitting a library, build
-  every target on Windows (`cmake --build build -- -k 0`); its CI job does too.
+Each test carries a label per project library on its own link line
+(`rigExecGraph`, `rigExecRuntime`, `rigExecScene`, ...), `usd-free` when it
+links no OpenUSD library, `fast` for usd-free or math-only tests, and
+`variant` when it reruns a suite under another schedule, environment or
+driver (`*Serial`, `*FineClusters`, `*Graph_*`, `*_serial`/`*_parallel`,
+`*DigestGate`, `*ScopedClears`, `*Python`). The selector follows public and
+interface links and one level of `#include`: for a header edit, read its
+`--explain` output and pass the `.cpp` files that include it as well.
+`RIGEXEC_BUILD_DIR` selects another configured tree.
+
+Tiers, with wall times on a 4-core Linux machine (measured 2026-12-02;
+the direct sets are for one `.cpp` edit, build included):
+
+| Tier | Command | Time |
+|---|---|---|
+| lint | `bin/lint` | ~10 s |
+| usd-free | `ctest --test-dir build -L usd-free -j 4` | 13 s |
+| direct, quick | `bin/test_changed.sh --run --quick <paths>` | 2.5 min (rigExecMath) to 7.5 min (rigExecGraph) |
+| direct | `bin/test_changed.sh --run <paths>` | 5 min (rigExecMath) |
+| quick | `ctest --test-dir build -LE variant -E 'Cones_\|ExampleParity' -j 4` | 9.5 min |
+| pre-push | `ctest --test-dir build -E 'Cones_\|ExampleParity' -j 4` | ~16 min |
+| whole | `ctest --test-dir build -j 4` | 23 min |
+
+A rebuild from a warm ccache takes seconds where a cold one takes 20
+minutes, so keep ccache on and share it (`RIGEXEC_FAST_BUILD=1`). The
+pre-push tier is required before pushing and before a change that touches
+scheduling, environment switches, serial/parallel evaluation or the Python
+bindings.
+CI runs the whole suite on every platform (`.github/workflows/usdrig.yml`).
+
+`tests/fixtures/minimal.rigexec` is the checked-in program
+`testRigExecRuntimeFixture` opens; files of an older format are refused, not
+upgraded, so re-bake the fixtures when the format changes. Fixed
+floating-point captures have a reference configuration
+([fixture checks](tests/fixtures/README.md)). Do not change tolerances just
+to make failures disappear.
+
+`-DRIGEXEC_WITH_USD=OFF` builds only the engine targets and the tests
+outside the `if (RIGEXEC_WITH_USD)` blocks of `CMakeLists.txt`; keep a new
+test outside those blocks when its links are USD-free. That package installs
+no header that reaches `pxr/` (`tools/rigexec_usd_headers.txt`, kept current
+by `tools/check_internal_includes.py`); check it with
+`cmake -S . -B build-engine -G Ninja -DRIGEXEC_WITH_USD=OFF`,
+`cmake --build build-engine` and `ctest --test-dir build-engine -L usd-free`.
+`bin/check_runtime_usd_free.sh` compiles the runtime with no `pxr` include
+path (gcc/g++ only).
+
+Use `bin/test/run_python_tests.sh` or `.bat` only for Qt-free interaction
+changes, and the relevant `bin/test/run_testusdview*` helper only for
+viewport changes; CI runs only the usdNoodles drivers, so run the others
+yourself when a change touches them. The `execstack` and `ikfk_opacity`
+helpers need ignored `biped_*.usda` stages. Report the checks you ran and
+any dependency or graphics test you could not run.
+
+Linking rules the checks do not cover:
+
+- No target links `usdSkel` or OpenExec (`bin/lint` fails on it): read and
+  author a BlendShape prim by name (`BlendShapeText` in
+  `libs/rigExecSchema/schemaNames.h`) through the generic Usd/Sdf API; the
+  exec-row goldens (`tests/fixtures/README.md`) pin what OpenExec once judged.
+- A new test, bench or probe that compiles a stage through `rigExec` alone
+  joins the `rigExecScene` list near the end of `CMakeLists.txt`; without it,
+  compile returns false with a missing-scene diagnostic. One that runs a
+  cpu-reference, golden or exec-row capture joins the `rigExecOracle` list
+  beside it. Manual linker users call `RigExecRegisterScene()` or
+  `RigExecRegisterOracle()` and keep the library loaded.
+- A Windows DLL exports only its own objects, so archives `rigExec` links
+  privately are re-exposed in `cmake/WindowsArchiveLinks.cmake`. Keep
+  Windows-only links there: the selector reads the root `CMakeLists.txt` as
+  text and ignores `if()`. After changing link visibility or splitting a
+  library, build every target on Windows (`cmake --build build -- -k 0`).
 
 ### Windows and Git Bash
 
@@ -597,27 +537,24 @@ Linking rules:
   `C:/...`: the drive colon splits the list and the plugin silently fails to
   load.
 
-Do not change tolerances just to make failures disappear. Evaluation must
-remain non-authoring; scene edits belong in the authoring layer, and
-display-only results go to Hydra as primvars, never back to the stage. Keep
-USD row-vector conventions explicit at math boundaries and avoid stage access
-inside pure computation callbacks.
+Keep USD row-vector conventions explicit at math boundaries and avoid stage
+access inside pure computation callbacks.
 
 ## Documentation and release hygiene
 
 Edit node prose in `docs/operator_notes.py` and schema docs, then regenerate
 with `python docs/build_pages.py`. It rewrites `docs/nodes/*.md` and
-`docs/index.md`; do not edit those by hand. Handwritten guides live in
+`docs/index.md`; `bin/lint` fails when they drift from their sources. Handwritten guides live in
 `docs/concepts` and `docs/specs`. `docs/build_html.py` produces ignored
 `docs/site` output. MkDocs publishes `docs/` through `mkdocs.yml` and
 `.github/workflows/docs.yml` with `--strict`; its `site/` output is ignored.
 Keep Markdown links relative and verify their targets after moving files.
 
-When a legal text, a vendored dependency, or the manifest itself changes, add
-it to `tools/license_manifest.json` and run `python3 tools/check_licenses.py`,
-with `--install <prefix>` for an installed tree and `--archive <path>` for a
-tutorial archive. The manifest is the only exception source: never assign a
-license to a file it records as unresolved.
+A new tracked file, legal text or vendored dependency goes into
+`tools/license_manifest.json` (`bin/lint` audits it; `tools/check_licenses.py
+--install <prefix>` or `--archive <path>` audits a package). The manifest is
+the only exception source: never assign a license to a file it records as
+unresolved.
 
 Keep code comments to the critical minimum. Add one only when a reader would
 otherwise misread or break the code: a contract or invariant, a numerical or
@@ -635,13 +572,10 @@ Describe behavior in project terms. Cite public algorithm sources in
 replace missing provenance with a claim of originality. Root MIT terms apply
 to original project work; third-party material retains its existing terms.
 
-Do not commit credentials, local paths, build trees, research-paper copies,
-assistant state, generated HTML, or `docs/sizzle` content. Keep useful current
-docs; do not reintroduce archived plans or performance diaries as specifications.
-
-Keep one-off investigation scripts, image prompts, capture manifests, and trial
-implementations outside this checkout. A new utility belongs here only if it
-has a supported purpose, documented inputs, and dependencies available to a
-fresh checkout. Retain real test fixtures and example generators. Check the
-Git candidate file list and packaged archives, not only `.gitignore`: ignore
-rules do not remove already tracked files or archive members.
+Do not commit credentials or research-paper copies (`bin/lint` catches
+tracked build trees, generated sites, assistant state, `docs/sizzle` and home
+paths). Do not reintroduce archived plans or performance diaries as
+specifications. Keep one-off investigation scripts, image prompts, capture
+manifests and trial implementations outside this checkout; a new utility
+belongs here only with a supported purpose, documented inputs and
+dependencies a fresh checkout has.
