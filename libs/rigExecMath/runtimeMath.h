@@ -927,6 +927,15 @@ template <class S> struct RrMat4T {
         SetTransform(rotmx, translate);
     }
 
+    const S *data() const
+    {
+        return &_mtx[0][0];
+    }
+    S *data()
+    {
+        return &_mtx[0][0];
+    }
+
     RrMat4T &Set(S m00, S m01, S m02, S m03, S m10, S m11, S m12, S m13, S m20,
                  S m21, S m22, S m23, S m30, S m31, S m32, S m33)
     {
