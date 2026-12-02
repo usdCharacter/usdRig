@@ -7,6 +7,7 @@
 #include "rigExec/api/registry.h"
 #include "rigExec/api/rigDesc.h"
 #include "rigExec/api/gfPropertyMath.h"
+#include "rigExecMath/propertyMathKernel.h"
 #include "rigExecOps/property/mathOps.h"
 
 #include <cmath>
@@ -351,8 +352,8 @@ TestMatrix()
             std::string error;
             const bool ran = h.Run({&in, &value, &weight}, &error);
             GfMatrix4d expected;
-            CHECK(RigExecApplyMatrixMath(gf(in), op, gf(value), weight,
-                                         &expected));
+            CHECK(RigExecApplyMatrixMathKernel(gf(in), op, gf(value), weight,
+                                               &expected));
             CHECK(ran == Finite(expected));
             CHECK(!ran || SameBits(gf(h.Out<Mat4d>()), expected));
         }

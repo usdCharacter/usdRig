@@ -20,7 +20,7 @@ Fail(std::string *error, const std::string &message)
     return false;
 }
 
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
 using rigExecStd::Vec3f;
 
@@ -230,7 +230,7 @@ RigExecRunGeometryMatrixOp(RigExecRevisionOp op,
         diagnostic = error;
         return false;
     }
-    const auto *out = static_cast<const Mat4d *>(
+    const auto *out = static_cast<const Mat4r *>(
         runner.evaluator->GetOutput(runner.matrix.out));
     if (!out) {
         diagnostic = "geometry matrix op has no output";

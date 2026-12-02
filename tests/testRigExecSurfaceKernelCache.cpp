@@ -15,13 +15,14 @@ using namespace rigExec;
 namespace {
 // The lattice as it read before binds were retained: every factor recomputed
 // for every term and every term visited. An independent judge, never a path.
-double
-RefBernstein(int degree, int index, double t)
+RigExecReal
+RefBernstein(int degree, int index, RigExecReal t)
 {
-    double coefficient = 1.0;
+    RigExecReal coefficient = 1.0;
     for (int k = 0; k < index; ++k)
-        coefficient *= double(degree - k) / double(index - k);
-    return coefficient * std::pow(t, index) * std::pow(1.0 - t, degree - index);
+        coefficient *= RigExecReal(degree - k) / RigExecReal(index - k);
+    return coefficient * std::pow(t, RigExecReal(index)) *
+           std::pow(RigExecReal(1.0) - t, RigExecReal(degree - index));
 }
 void
 RefLattice(std::vector<RrVec3f> *points, const std::vector<RrVec3f> &rest,

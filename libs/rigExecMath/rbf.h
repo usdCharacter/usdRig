@@ -8,6 +8,7 @@
 #define RIGEXEC_MATH_RBF_H
 
 #include "rigExecMath/epsilons.h"
+#include "rigExecMath/rbfScratchKernel.h"
 #include "rigExecMath/realConvert.h"
 #include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
@@ -61,6 +62,10 @@ RrVec3r RigExecRbfSlerpEuler(const RrVec3r &first, const RrVec3r &second,
 
 bool RigExecRbfInvert(const std::vector<std::vector<RigExecReal>> &matrix,
                       std::vector<std::vector<RigExecReal>> *inverse,
+                      RigExecScratch diagonalNudge = 0.0);
+
+bool RigExecRbfInvert(const std::vector<std::vector<RigExecScratch>> &matrix,
+                      std::vector<std::vector<RigExecScratch>> *inverse,
                       RigExecScratch diagonalNudge = 0.0);
 
 struct RigExecRbfSolverDesc {
@@ -139,6 +144,14 @@ public:
     RigExecReal Coverage(int steps = 8) const;
 
     RigExecReal Overshoot(int steps = 8) const;
+
+    std::vector<RigExecScratch> SpacingScratch() const;
+
+    std::vector<RigExecScratch> TranslationSpacingScratch() const;
+
+    RigExecScratch CoverageScratch(int steps = 8) const;
+
+    RigExecScratch OvershootScratch(int steps = 8) const;
 
     void Walk(size_t first, size_t second, RigExecReal amount, RrVec3r *euler,
               RrVec3r *translation) const;
@@ -221,10 +234,25 @@ private:
     _MeasureRadii(const std::vector<RigExecReal> &falloffs) const;
     std::vector<RigExecReal>
     _MeasureTranslationRadii(const std::vector<RigExecReal> &falloffs) const;
+    RigExecScratch _ScratchDistance(const rbfScratch::Quat &quaternion,
+                                    size_t index) const;
+    RigExecScratch _ScratchTranslationDistance(const rbfScratch::Vec3 *moved,
+                                               size_t index) const;
+    RigExecScratch _ScratchRatio(const rbfScratch::Quat &quaternion,
+                                 size_t index,
+                                 const rbfScratch::Vec3 *moved) const;
+    std::vector<std::vector<RigExecScratch>> _ScratchMatrix() const;
+    void _ScratchWalk(size_t first, size_t second, RigExecScratch amount,
+                      rbfScratch::Vec3 *euler,
+                      rbfScratch::Vec3 *translation) const;
+    std::vector<RigExecScratch> _ScratchEvaluate(const rbfScratch::Vec3 &euler,
+                                                 const rbfScratch::Vec3 *moved,
+                                                 bool weighted) const;
 
     std::vector<RrVec3r> _poses;
     std::vector<RrVec3r> _translations;
     std::vector<std::array<RrQuatr, 3>> _parts;
+    std::vector<rbfScratch::Parts> _scratchParts;
     std::vector<RigExecRbfPoseType> _poseTypes;
     RrVec3r _twistAxis{0.0, 1.0, 0.0};
     RigExecRbfKernel _kernel = RigExecRbfKernel::Gaussian;
@@ -238,6 +266,7 @@ private:
     bool _enableTranslation = false;
     bool _regularizedSingular = false;
     std::vector<std::vector<RigExecReal>> _weights;
+    std::vector<std::vector<RigExecScratch>> _scratchWeights;
 };
 
 struct RigExecRbfFitReport {

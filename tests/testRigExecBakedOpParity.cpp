@@ -724,7 +724,7 @@ ProbeMatrixMover(const B &b, int walk)
         RigExecToGf(b.fin[size_t(commit.targetRead)]);
     const RigExecPointFrame baked =
         present ? RigExecToGf(b.fin[size_t(commit.slotWrites[0])]) : incoming;
-    const double weight = ConstraintEnvelope(b, c);
+    const RigExecReal weight = RigExecReal(ConstraintEnvelope(b, c));
     if (!RigExecBakedLeafRead(b, c.enabled) || weight <= 0.0) {
         Compare("Constraint", kind, c.pathText, VtValue(baked),
                 VtValue(incoming), !present);
@@ -821,7 +821,8 @@ ProbeConstraintDelta(const B &b, const B::Constraint &c,
     op.In(ConstraintDeltaSolved(), &solved);
     op.In(ConstraintDeltaBase(), &base);
     op.In(ConstraintDeltaBaseOk(), &baseOk);
-    op.In(ConstraintDeltaWeight(), &weight);
+    const RigExecReal deltaWeight = RigExecReal(weight);
+    op.In(ConstraintDeltaWeight(), &deltaWeight);
     const RigExecOutputId out = op.Out(ConstraintDeltaDelta());
     const RigExecOutputId measured = op.Out(ConstraintDeltaMeasured());
     if (!op.Run()) {
@@ -1846,16 +1847,16 @@ OpMatrix(const RrMat4r &m)
     return out;
 }
 
-rigExecStd::Vec3d
+rigExecStd::Vec3r
 OpVector(const GfVec3d &v)
 {
-    return rigExecStd::Vec3d(v[0], v[1], v[2]);
+    return rigExecStd::Vec3r(v[0], v[1], v[2]);
 }
 
-rigExecStd::Vec3d
+rigExecStd::Vec3r
 OpVector(const RrVec3r &v)
 {
-    return rigExecStd::Vec3d(v[0], v[1], v[2]);
+    return rigExecStd::Vec3r(v[0], v[1], v[2]);
 }
 
 const char *
@@ -1932,8 +1933,8 @@ ProbeProviderArithmetic(const B &b, const RigExecProviderOp &op,
     std::vector<rigExecStd::Mat4r> matrices;
     std::vector<uint8_t> authority, resets;
     std::vector<rigExecRig::PointFrame> frames;
-    std::vector<double> scalars;
-    std::vector<rigExecStd::Vec3d> vectors;
+    std::vector<RigExecReal> scalars;
+    std::vector<rigExecStd::Vec3r> vectors;
     std::vector<int32_t> orders;
     for (size_t p = 0; p < op.inputs.size(); ++p) {
         const RigExecValueId id = op.inputs[p];
@@ -1995,9 +1996,9 @@ ProbeProviderArithmetic(const B &b, const RigExecProviderOp &op,
                                                         authority.size());
     const rigExecStd::RigExecArray<rigExecRig::PointFrame> framesIn(
         frames.data(), frames.size());
-    const rigExecStd::RigExecArray<double> scalarsIn(scalars.data(),
-                                                     scalars.size());
-    const rigExecStd::RigExecArray<rigExecStd::Vec3d> vectorsIn(vectors.data(),
+    const rigExecStd::RigExecArray<RigExecReal> scalarsIn(scalars.data(),
+                                                          scalars.size());
+    const rigExecStd::RigExecArray<rigExecStd::Vec3r> vectorsIn(vectors.data(),
                                                                 vectors.size());
     const rigExecStd::RigExecArray<int32_t> ordersIn(orders.data(),
                                                      orders.size());
@@ -2039,10 +2040,10 @@ ProbeAffineFrame(const B &b, const RigExecProviderOp &op,
     payload.kind = op.affineKind;
     payload.targets = op.affineTargets;
     std::vector<rigExecStd::Mat4r> matrices, matrixItems;
-    std::vector<double> doubles, doubleItems;
+    std::vector<RigExecReal> doubles, doubleItems;
     std::vector<uint8_t> bools;
     std::vector<int32_t> ints, intItems, spans;
-    std::vector<rigExecStd::Vec3d> vectors;
+    std::vector<rigExecStd::Vec3r> vectors;
     std::vector<rigExecStd::Vec3i> intVectors;
     std::vector<rigExecRig::PointFrame> frames;
     const auto span = [&](size_t begin, size_t count) {
@@ -2150,18 +2151,18 @@ ProbeAffineFrame(const B &b, const RigExecProviderOp &op,
         {&AffineFrameOut()});
     const rigExecStd::RigExecArray<rigExecStd::Mat4r> matricesIn(
         matrices.data(), matrices.size());
-    const rigExecStd::RigExecArray<double> doublesIn(doubles.data(),
-                                                     doubles.size());
+    const rigExecStd::RigExecArray<RigExecReal> doublesIn(doubles.data(),
+                                                          doubles.size());
     const rigExecStd::RigExecArray<uint8_t> boolsIn(bools.data(), bools.size());
     const rigExecStd::RigExecArray<int32_t> intsIn(ints.data(), ints.size());
-    const rigExecStd::RigExecArray<rigExecStd::Vec3d> vectorsIn(vectors.data(),
+    const rigExecStd::RigExecArray<rigExecStd::Vec3r> vectorsIn(vectors.data(),
                                                                 vectors.size());
     const rigExecStd::RigExecArray<rigExecStd::Vec3i> intVectorsIn(
         intVectors.data(), intVectors.size());
     const rigExecStd::RigExecArray<int32_t> intItemsIn(intItems.data(),
                                                        intItems.size());
-    const rigExecStd::RigExecArray<double> doubleItemsIn(doubleItems.data(),
-                                                         doubleItems.size());
+    const rigExecStd::RigExecArray<RigExecReal> doubleItemsIn(
+        doubleItems.data(), doubleItems.size());
     const rigExecStd::RigExecArray<rigExecStd::Mat4r> matrixItemsIn(
         matrixItems.data(), matrixItems.size());
     const rigExecStd::RigExecArray<int32_t> spansIn(spans.data(), spans.size());
@@ -2343,7 +2344,7 @@ ProbeAvarInputs(const B &b, int provider)
         RigExecBakedAvarBindingRange(b.avarConstantBindingBegin, provider);
     AvarInputsPayload payload;
     std::vector<uint32_t> slots;
-    rigExecStd::RigExecArray<double> values;
+    rigExecStd::RigExecArray<RigExecReal> values;
     std::vector<double> read;
     auto bind = [&](const auto &binding) {
         const auto at =
@@ -2374,7 +2375,7 @@ ProbeAvarInputs(const B &b, int provider)
         OpFailed("Pose", "AvarInputs", object, false, error);
         return;
     }
-    const auto &out = SpaceOut<rigExecStd::RigExecArray<double>>(node, 0);
+    const auto &out = SpaceOut<rigExecStd::RigExecArray<RigExecReal>>(node, 0);
     std::vector<double> baked, op(out.begin(), out.end());
     for (const uint32_t slot : slots)
         baked.push_back(b.avars[slot]);
@@ -2389,11 +2390,11 @@ ProbeSpaceCheckpoint(const B &b, size_t object)
     using namespace rigExecOps;
     const auto &context = b.switchFrameContexts[object];
     SpaceCheckpointPayload payload;
-    rigExecStd::RigExecArray<double> avars;
+    rigExecStd::RigExecArray<RigExecReal> avars;
     std::vector<uint32_t> orders, signs;
     std::vector<rigExecStd::Mat4r> posedD, parentDinv, parentM, posedM;
     std::vector<uint8_t> parentAuthored, posedAuthored;
-    std::vector<double> a;
+    std::vector<RigExecReal> a;
     for (const int slot : context.recompose) {
         const size_t s = size_t(slot);
         const TfToken &order = b.rotOrder[s];
@@ -2552,7 +2553,7 @@ ProbePoseInterpolator(const B &b, size_t index, const RigExecBakedStep &step)
     std::vector<const RigExecPortHandle *> ins = {&PoseInterpolatorEnabled()};
     const uint8_t enabled = RigExecBakedLeafRead(b, interp.enabled) ? 1 : 0;
     std::vector<const void *> values = {&enabled};
-    rigExecStd::RigExecArray<double> numeric(interp.valueInputs.size());
+    rigExecStd::RigExecArray<RigExecReal> numeric(interp.valueInputs.size());
     for (size_t i = 0; i < interp.valueInputs.size(); ++i)
         numeric[i] =
             i < interp.valueIsFloat.size() && interp.valueIsFloat[i]
@@ -2562,9 +2563,10 @@ ProbePoseInterpolator(const B &b, size_t index, const RigExecBakedStep &step)
         ins.push_back(&PoseInterpolatorNumeric());
         values.push_back(&numeric);
     }
-    const double mask = payload.solve == PoseSolve::Network
-                            ? double(RigExecBakedLeafRead(b, interp.mask))
-                            : 1.0;
+    const RigExecReal mask =
+        payload.solve == PoseSolve::Network
+            ? RigExecReal(RigExecBakedLeafRead(b, interp.mask))
+            : RigExecReal(1.0);
     if (payload.solve == PoseSolve::Network) {
         ins.push_back(&PoseInterpolatorMask());
         values.push_back(&mask);
@@ -2661,7 +2663,7 @@ ProbeRestCompose(const B &b, size_t g)
             continue;
         SlotActivityPayload payload;
         payload.active = in.providerActive(slot);
-        std::vector<double> avars;
+        std::vector<RigExecReal> avars;
         for (size_t k = 0; k < 6; ++k)
             avars.push_back(in.restAvar(slot, k));
         const auto avarArray = OpArray(avars);
@@ -2719,7 +2721,7 @@ ProbeLadderCompose(const B &b, size_t g)
         payload.active = in.providerActive(slot);
         std::vector<rigExecStd::Mat4r> spaces;
         std::vector<uint8_t> authored;
-        std::vector<double> avars;
+        std::vector<RigExecReal> avars;
         for (int c = eval::kPoseLadderDefaultSpace;
              c <= eval::kPoseLadderPosedDefaultSpace; ++c) {
             const bool defaultChannel =
@@ -2738,7 +2740,7 @@ ProbeLadderCompose(const B &b, size_t g)
         const auto authoredArray = OpArray(authored);
         const auto avarArray = OpArray(avars);
         const rigExecStd::Mat4r leaf = OpMatrix(in.ladderParentSpaceLeaf(slot));
-        const rigExecStd::Vec3d sign = OpVector(in.ladderRotationSign(slot));
+        const rigExecStd::Vec3r sign = OpVector(in.ladderRotationSign(slot));
         const rigExecStd::Mat4r ownRest = OpMatrix(b.restRoundTrip[slot]);
         std::vector<const RigExecPortHandle *> ins = {
             &LadderComposeSpaces(),          &LadderComposeAuthored(),

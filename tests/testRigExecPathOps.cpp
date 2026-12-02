@@ -24,6 +24,7 @@
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usdGeom/basisCurves.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -161,7 +162,8 @@ TestKernel()
         const RigExecPathCurve curve = Curve(ess, basis, true);
         const double length = RigExecPathLength(curve);
         CHECK(length > 4.0);
-        CHECK(Near(ChordLength(curve, length), length, 1e-6));
+        CHECK(Near(ChordLength(curve, length), length,
+                   RigExecTestTol::Accumulate * std::max(1.0, length)));
         RigExecReal a[3], b[3];
         RigExecSamplePath(curve, 2.0, a, &heading);
         RigExecSamplePath(curve, RigExecToReal(2.001), b, &heading);

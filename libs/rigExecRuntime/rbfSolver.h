@@ -6,6 +6,7 @@
 
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/rbfMethodKernel.h"
+#include "rigExecMath/rbfScratchKernel.h"
 #include "rigExecMath/dualQuatMath.h"
 #include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
@@ -464,17 +465,25 @@ RrRbfSolver::_MeasureRadius() const
     if (_poses.size() < 2) {
         return RrRbfPi() / RigExecReal(2.0);
     }
-    std::vector<RigExecReal> nearest;
+    const rbfScratch::Vec3 axis = rbfScratch::Widen(_twistAxis);
+    std::vector<rbfScratch::Parts> parts;
+    for (const RrVec3r &pose : _poses)
+        parts.push_back(rbfScratch::PartsOf(pose, axis));
+    RigExecScratch total = 0.0;
+    size_t count = 0;
     for (size_t index = 0; index < _poses.size(); ++index) {
-        const RrQuatr &here = _parts[index][0];
-        RigExecReal best = 0.0;
+        RigExecScratch best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _poses.size(); ++other) {
             if (other == index) {
                 continue;
             }
-            const RigExecReal value = Distance(here, other);
-            if (value <= RrRbfSameRotation) {
+            const RrRbfPoseType kind = other < _poseTypes.size()
+                                           ? _poseTypes[other]
+                                           : RrRbfPoseType::Whole;
+            const RigExecScratch value = rbfScratch::Distance(
+                parts[index][0], parts[other], int(kind), axis);
+            if (value <= RigExecScratch(RrRbfSameRotation)) {
                 continue;
             }
             if (!found || value < best) {
@@ -483,17 +492,14 @@ RrRbfSolver::_MeasureRadius() const
             }
         }
         if (found) {
-            nearest.push_back(best);
+            total += best;
+            ++count;
         }
     }
-    RigExecReal total = 0.0;
-    for (RigExecReal value : nearest) {
-        total += value;
-    }
-    if (nearest.empty() || total <= 0.0) {
+    if (count == 0 || total <= 0.0) {
         return RrRbfPi() / RigExecReal(2.0);
     }
-    return total / static_cast<RigExecReal>(nearest.size());
+    return RigExecReal(total / RigExecScratch(count));
 }
 
 inline RigExecReal
@@ -502,17 +508,19 @@ RrRbfSolver::_MeasureTranslationRadius() const
     if (_translations.size() < 2) {
         return 0.0;
     }
-    std::vector<RigExecReal> nearest;
+    RigExecScratch total = 0.0;
+    size_t count = 0;
     for (size_t index = 0; index < _translations.size(); ++index) {
-        const RrVec3r &here = _translations[index];
-        RigExecReal best = 0.0;
+        const rbfScratch::Vec3 here = rbfScratch::Widen(_translations[index]);
+        RigExecScratch best = 0.0;
         bool found = false;
         for (size_t other = 0; other < _translations.size(); ++other) {
             if (other == index) {
                 continue;
             }
-            const RigExecReal value = TranslationDistance(&here, other);
-            if (value <= kRigExecRbfSameTranslation) {
+            const RigExecScratch value =
+                rbfScratch::TranslationDistance(here, _translations[other]);
+            if (value <= RigExecScratch(kRigExecRbfSameTranslation)) {
                 continue;
             }
             if (!found || value < best) {
@@ -521,17 +529,14 @@ RrRbfSolver::_MeasureTranslationRadius() const
             }
         }
         if (found) {
-            nearest.push_back(best);
+            total += best;
+            ++count;
         }
     }
-    RigExecReal total = 0.0;
-    for (RigExecReal value : nearest) {
-        total += value;
-    }
-    if (nearest.empty() || total <= 0.0) {
+    if (count == 0 || total <= 0.0) {
         return 0.0;
     }
-    return total / static_cast<RigExecReal>(nearest.size());
+    return RigExecReal(total / RigExecScratch(count));
 }
 
 // The pose interpolator arithmetic's Math (poseArithmeticKernel.h) over any
