@@ -14,12 +14,15 @@
 #include "frameParamsKernel.h"
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
+#include "rigExecMath/runtimeMath.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace rigExec {
@@ -141,17 +144,30 @@ EulerDegreesFromQuat(
     Order order)
 {
     using Rotation = typename RigExecConstraintMath<Point, Double>::Rotation;
-    const Double axes[3] = {Double(1, 0, 0), Double(0, 1, 0), Double(0, 0, 1)};
+    using Element = std::decay_t<decltype(std::declval<const Double &>()[0])>;
     const std::array<int, 3> indices = OrderIndices(order);
-    // Decompose(a, b, c) describes row-matrix factors in the reverse order
-    // Rc * Rb * Ra, so pass the application sequence reversed to invert
-    // QuatFromEulerDegrees exactly.
-    const Double ordered = Rotation(rotation).Decompose(
-        axes[indices[2]], axes[indices[1]], axes[indices[0]]);
     Double result(0.0);
-    result[indices[2]] = ordered[0];
-    result[indices[1]] = ordered[1];
-    result[indices[0]] = ordered[2];
+    if constexpr (std::is_same_v<Element, RigExecScratch>) {
+        const Double axes[3] = {Double(1, 0, 0), Double(0, 1, 0),
+                                Double(0, 0, 1)};
+        const Double ordered = Rotation(rotation).Decompose(
+            axes[indices[2]], axes[indices[1]], axes[indices[0]]);
+        result[indices[2]] = ordered[0];
+        result[indices[1]] = ordered[1];
+        result[indices[0]] = ordered[2];
+    } else {
+        using Vec3s = RrVec3T<RigExecScratch>;
+        const Vec3s axes[3] = {Vec3s(1, 0, 0), Vec3s(0, 1, 0), Vec3s(0, 0, 1)};
+        const auto &imaginary = rotation.GetImaginary();
+        const RrQuatT<RigExecScratch> scratch(
+            RigExecScratch(rotation.GetReal()),
+            Vec3s(imaginary[0], imaginary[1], imaginary[2]));
+        const Vec3s ordered = RrRotationT<RigExecScratch>(scratch).Decompose(
+            axes[indices[2]], axes[indices[1]], axes[indices[0]]);
+        result[indices[2]] = Element(ordered[0]);
+        result[indices[1]] = Element(ordered[1]);
+        result[indices[0]] = Element(ordered[2]);
+    }
     return result;
 }
 
