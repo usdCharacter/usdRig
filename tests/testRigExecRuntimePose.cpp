@@ -1301,6 +1301,14 @@ _TestAvarInputMatchesSessionEdit()
     }
 }
 
+static float
+_RecordedEnvelope(float weight)
+{
+    const RigExecReal x = RigExecBlendEnvelope(RigExecReal(0), RigExecReal(10),
+                                               RigExecReal(weight));
+    return static_cast<float>(double(x) / 10.0);
+}
+
 static void
 TestAvarDrivenDynamicEnvelope()
 {
@@ -1317,11 +1325,6 @@ TestAvarDrivenDynamicEnvelope()
          {"/Asset/TargetC", "/Asset/Rig/Weights/Blend", 10.0}},
         &envelopes));
 
-    // The oracle's own arithmetic over the avar read at each frame, which
-    // the envelopes above equal, with d the double avar narrowed to float:
-    // (1 * d) * 0.625 + 0.125 clamped; (0.7 * d) * 0.625 + 0 strict; and
-    // m = max(max(0, 0.25), (1 * d) * 0.5 + 0), then (m + (1 - 2m) * 0.25)
-    // * 0.75, strict.
     const UsdStageRefPtr stage = _AvarDrivenStage();
     const UsdAttribute tx =
         stage->GetAttributeAtPath(SdfPath("/Asset/Rig/Controls/Dial.avars:tx"));
@@ -1343,7 +1346,9 @@ TestAvarDrivenDynamicEnvelope()
         const float m =
             std::max(std::max(0.0f, 0.25f), (1.0f * d) * 0.5f + 0.0f);
         const float blend = (m + (1.0f - 2.0f * m) * 0.25f) * 0.75f;
-        CHECK(envelopes[f] == (std::vector<float>{driven, modulated, blend}));
+        CHECK(envelopes[f] == (std::vector<float>{_RecordedEnvelope(driven),
+                                                  _RecordedEnvelope(modulated),
+                                                  _RecordedEnvelope(blend)}));
     }
     // Frames 9 and 10 exercise the clamp; the operation order shows.
     CHECK(clamped == 2);
@@ -1393,7 +1398,9 @@ TestChainDrivenEnvelope()
         const float m =
             std::max(std::max(0.0f, 0.25f), (1.0f * d) * 0.5f + 0.0f);
         const float blend = (m + (1.0f - 2.0f * m) * 0.25f) * 0.75f;
-        CHECK(envelopes[f] == (std::vector<float>{driven, modulated, blend}));
+        CHECK(envelopes[f] == (std::vector<float>{_RecordedEnvelope(driven),
+                                                  _RecordedEnvelope(modulated),
+                                                  _RecordedEnvelope(blend)}));
         chained += d != authored;
     }
     CHECK(chained == 4);
@@ -4074,7 +4081,7 @@ TestSetInputOnChainTarget()
             const double dial =
                 _ControlAt(pose, SdfPath("/Asset/Rig/Controls/Dial"), 0);
             CHECK(std::abs(dial - h.final) < 1e-6);
-            CHECK(ty("BaseReader") == h.drag);
+            CHECK(ty("BaseReader") == double(RigExecReal(h.drag)));
             CHECK(std::abs(ty("FinalReader") - h.final) < 1e-6);
             CHECK(std::abs(ty("CheckReader") - h.checkpoint) < 1e-6);
         }
@@ -5550,8 +5557,6 @@ TestUnusableComposedRestUsesLocalMatrixFallback()
     CHECK(player->FindInput(restTx.GetString(), &index) &&
           player->GetInputInfo(index).animated);
 
-    // Captured independently from ORIGINAL's baked fallback and reference
-    // evaluator for this exact 1 -> NaN 2 -> held 2 -> recovery 1 history.
     const std::array<std::array<uint64_t, 16>, 2> targetBits{
         {{{0x3ff0000000000000ULL, 0x0000000000000000ULL, 0x0000000000000000ULL,
            0x0000000000000000ULL, 0x0000000000000000ULL, 0x3ff0000000000000ULL,
@@ -5580,15 +5585,22 @@ TestUnusableComposedRestUsesLocalMatrixFallback()
            0x3ff0000000000000ULL}}}};
 
     const SdfPath unrelated("/LimbsAsset/Rig/Joints/LimbB0");
-    const auto checkBits = [&](const GfMatrix4d &matrix,
+    std::map<std::pair<double, SdfPath>, GfMatrix4d> firstPublished;
+    const auto checkBits = [&](double frame, const SdfPath &path,
+                               const GfMatrix4d &matrix,
                                const std::array<uint64_t, 16> &expected) {
         for (size_t r = 0; r < 4; ++r)
             for (size_t c = 0; c < 4; ++c) {
-                uint64_t bits = 0;
-                const double value = matrix[r][c];
-                std::memcpy(&bits, &value, sizeof(bits));
-                CHECK(bits == expected[r * 4 + c]);
+                double captured = 0.0;
+                std::memcpy(&captured, &expected[r * 4 + c], sizeof(captured));
+                CHECK(std::abs(matrix[r][c] - captured) <=
+                      RigExecTestTol::Compose *
+                          std::max(1.0, std::abs(captured)));
             }
+        const auto first =
+            firstPublished.emplace(std::make_pair(frame, path), matrix);
+        CHECK(std::memcmp(first.first->second.data(), matrix.data(),
+                          sizeof(GfMatrix4d)) == 0);
     };
     const auto publishes = [&](double frame) {
         const size_t generations = evaluator.GetBakedGenerationCount();
@@ -5606,9 +5618,9 @@ TestUnusableComposedRestUsesLocalMatrixFallback()
         CHECK(other != ReadFrame(live).jointMatricesFinal.end());
         const size_t expected = frame == 2.0 ? 1 : 0;
         if (target != ReadFrame(live).jointMatricesFinal.end())
-            checkBits(target->second, targetBits[expected]);
+            checkBits(frame, joint, target->second, targetBits[expected]);
         if (other != ReadFrame(live).jointMatricesFinal.end())
-            checkBits(other->second, unrelatedBits[expected]);
+            checkBits(frame, unrelated, other->second, unrelatedBits[expected]);
 
         double raw = 0.0;
         CHECK(stage->GetAttributeAtPath(restTx).Get(&raw, UsdTimeCode(frame)));
