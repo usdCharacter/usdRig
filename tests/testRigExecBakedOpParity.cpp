@@ -660,6 +660,14 @@ struct OneOp {
     }
 };
 
+bool
+LandmarksCarry(const RrPointFrame &frame)
+{
+    const RrPointFrame back = RigExecToRr(RigExecToGf(frame));
+    return std::memcmp(back.points.data(), frame.points.data(),
+                       sizeof frame.points) == 0;
+}
+
 /// Constraint source \p k as the step resolved it: a provider's fin
 /// version, or a source read off the stage moved by its revised ancestors.
 bool
@@ -1199,6 +1207,16 @@ ProbeConstraint(const B &b)
         }
         RigExecConstraintInputs input;
         input.incoming = RigExecToGf(b.fin[size_t(commit.targetRead)]);
+        bool carried = LandmarksCarry(b.fin[size_t(commit.targetRead)]);
+        for (size_t k = 0; k < c.sources.size(); ++k)
+            if (c.sources[k] >= 0)
+                carried = carried &&
+                          LandmarksCarry(b.fin[size_t(commit.sourceReads[k])]);
+        if (!carried) {
+            Unprobed("Constraint", kind,
+                     "a frame its landmark inputs do not carry exactly");
+            continue;
+        }
         input.sources.resize(c.sources.size());
         bool sourced = true;
         for (size_t k = 0; k < c.sources.size(); ++k)

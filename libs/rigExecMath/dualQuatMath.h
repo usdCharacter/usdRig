@@ -114,6 +114,37 @@ RrMat3ExtractRotationQuaternion(const RrMat3T<S> &m)
 }
 
 template <class S>
+inline RrQuatT<S>
+RrMat3ExtractUnitQuaternion(const RrMat3T<S> &m)
+{
+    int i;
+    if (m[0][0] > m[1][1]) {
+        i = (m[0][0] > m[2][2] ? 0 : 2);
+    } else {
+        i = (m[1][1] > m[2][2] ? 1 : 2);
+    }
+    const double trace = double(m[0][0]) + double(m[1][1]) + double(m[2][2]);
+    RrVec3T<double> im(0.0, 0.0, 0.0);
+    double r = 0.0;
+    if (trace > m[i][i]) {
+        r = 0.5 * std::sqrt(trace + 1.0);
+        im[0] = (double(m[1][2]) - double(m[2][1])) / (4.0 * r);
+        im[1] = (double(m[2][0]) - double(m[0][2])) / (4.0 * r);
+        im[2] = (double(m[0][1]) - double(m[1][0])) / (4.0 * r);
+    } else {
+        const int j = (i + 1) % 3;
+        const int k = (i + 2) % 3;
+        const double q = 0.5 * std::sqrt(double(m[i][i]) - double(m[j][j]) -
+                                         double(m[k][k]) + 1.0);
+        im[i] = q;
+        im[j] = (double(m[i][j]) + double(m[j][i])) / (4.0 * q);
+        im[k] = (double(m[k][i]) + double(m[i][k])) / (4.0 * q);
+        r = (double(m[j][k]) - double(m[k][j])) / (4.0 * q);
+    }
+    return RrQuatT<S>(RrQuatT<double>(r, im).GetNormalized());
+}
+
+template <class S>
 inline S
 RrQuatDot(const RrQuatT<S> &a, const RrQuatT<S> &b)
 {
@@ -167,7 +198,7 @@ template <> struct RigExecDualQuatMath<RrVec3f, RrVec3r> {
 
     static RrQuatr ExtractRotationQuaternion(const RrMat3r &m)
     {
-        return RrMat3ExtractRotationQuaternion(m);
+        return RrMat3ExtractUnitQuaternion(m);
     }
 
     static RrQuatr Slerp(RigExecReal alpha, const RrQuatr &a, const RrQuatr &b)
