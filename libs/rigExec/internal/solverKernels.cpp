@@ -18,43 +18,6 @@
 PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace rigExec {
-// The ribbon sampler has one definition for every caller, so none can drift
-// into publishing frames where this one publishes nothing.
-
-namespace {
-
-// The joint rest a pose step BELOW this solver really wrote for element
-// \p k, onto which that element is re-based; null keeps the solver's own
-// rest, which is what keeps every other rig bit-identical.
-auto
-_LiveJointRest(const std::vector<std::array<GfVec3d, 4>> &jointRests,
-               const std::vector<bool> &jointRestLive)
-{
-    return [rests = &jointRests,
-            live = &jointRestLive](size_t k) -> const std::array<GfVec3d, 4> * {
-        return k < rests->size() && k < live->size() && (*live)[k]
-                   ? &(*rests)[k]
-                   : nullptr;
-    };
-}
-
-} // namespace
-
-RigExecPointFrameArray
-RigExecSampleRibbonFrames(const std::vector<GfVec3f> &posed,
-                          const std::vector<GfVec3f> &rest, int sampleCount,
-                          const std::vector<std::array<GfVec3d, 4>> &jointRests,
-                          const std::vector<bool> &jointRestLive)
-{
-    RigExecPointFrameArray result;
-    RigExecSampleRibbonFramesKernel<GfVec3f, GfVec3d>(
-        posed.data(), posed.size(), rest.data(), rest.size(), sampleCount,
-        &result.frames, &result.rests);
-    RigExecRebaseFramesKernel<GfVec3f, GfVec3d>(
-        _LiveJointRest(jointRests, jointRestLive), &result.frames,
-        &result.rests);
-    return result;
-}
 
 // The twist weight defaulting, shared by the RigExecTwistDistribution exec
 // callback and by the baked program. The caller drains the authored floats
@@ -69,28 +32,6 @@ RigExecResolveTwistWeights(int count, std::vector<double> *weights)
             weights->push_back(n == 1 ? 0.0 : double(k) / (n - 1));
         }
     }
-}
-
-// The twist distribution, shared by the RigExecTwistDistribution exec
-// callback and by the baked program. One definition, so the rests half --
-// every frame paired with the START landmarks, which is what the aggregate's
-// consumers re-solve against -- cannot be re-derived differently.
-RigExecPointFrameArray
-RigExecSolveTwistDistribution(
-    const RigExecPointFrame &start, const RigExecPointFrame &end,
-    const std::array<GfVec3d, 4> &startRest,
-    const std::array<GfVec3d, 4> &endRest, const std::vector<double> &weights,
-    double twistTurns, const std::vector<std::array<GfVec3d, 4>> &jointRests,
-    const std::vector<bool> &jointRestLive)
-{
-    RigExecPointFrameArray result;
-    result.frames = RigExecDistributeTwist(start, end, startRest, endRest,
-                                           weights, twistTurns);
-    result.rests.assign(result.frames.size(), startRest);
-    RigExecRebaseFramesKernel<GfVec3f, GfVec3d>(
-        _LiveJointRest(jointRests, jointRestLive), &result.frames,
-        &result.rests);
-    return result;
 }
 
 bool

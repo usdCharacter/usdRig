@@ -1542,11 +1542,14 @@ TestSpaceMatch()
         const auto composed = ikFkMatchKernel::Compose(channels);
         std::copy(composed.begin(), composed.end(), at.avars.data());
         at.active = 1.0;
-        RigExecPointFrame frame;
-        GfMatrix4d target(1.0);
-        CHECK(RigExecRunSpaceSwitch(record, at, &frame) &&
-              RigExecPointsToMatrix(RigExecIdentityLandmarks(), frame.points,
-                                    &target));
+        RrMat4r switched(1.0), read(1.0);
+        const bool composedTarget =
+            RigExecRunSpaceSwitchArithmetic<RrSpaceSwitchMath>(
+                RealRecord(record), RealSwitch(at), &switched) &&
+            RigExecReadLandmarkMatrixT<RrMat3r, RrVec3r>(switched, &read) ==
+                RigExecLandmarkRead::Read;
+        CHECK(composedTarget);
+        GfMatrix4d target = RigExecToGf(read);
         if (poisonTarget)
             target[poisonRow][poisonRow % 3] = poison;
         std::vector<RigExecReal> want;
