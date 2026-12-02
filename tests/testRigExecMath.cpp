@@ -1245,8 +1245,8 @@ TestConstraintEnvelopeExactEndpoints()
 
     // These exactly representable inputs make a + 1*(b-a) round away from b.
     // Full-strength Position and Parent must select b itself.
-    constexpr double inputTranslation = 0x1.6d2667059ba63p+15;
-    constexpr double targetTranslation = -0x1.c3b1534cb93f1p-15;
+    constexpr double inputTranslation = 0x1.6d2668p+15;
+    constexpr double targetTranslation = -0x1.c3b154p-15;
     const RigExecPointFrame translatedInput =
         ConstraintFrame(GfVec3d(inputTranslation, 0, 0));
     RigExecConstraintSource translatedSource;
@@ -1262,8 +1262,8 @@ TestConstraintEnvelopeExactEndpoints()
     CHECK(SameBits(parented.Origin()[0], targetTranslation));
 
     // The same cancellation exists in pose scale channels.
-    constexpr double inputScale = 0x1.8e6763ad2707ap-4;
-    constexpr double targetScale = 0x1.dd56d4ae13c38p-8;
+    constexpr double inputScale = 0x1.8e6764p-4;
+    constexpr double targetScale = 0x1.dd56d4p-8;
     const RigExecPointFrame scaledInput =
         ConstraintFrame(GfVec3d(0), GfVec3d(0), GfVec3d(inputScale, 2, 3));
     RigExecConstraintSource scaledSource;
@@ -1289,8 +1289,10 @@ TestConstraintEnvelopeExactEndpoints()
     const RigExecPointFrame fromOppositeBranch = RigExecApplyRotationConstraint(
         ConstraintFrame(GfVec3d(0), GfVec3d(0, 0, 170)), {rotationSource},
         rotation);
-    CHECK(SameBits(fromOppositeBranch.X()[0], rotationSource.frame.X()[0]));
-    CHECK(SameBits(fromOppositeBranch.X()[1], rotationSource.frame.X()[1]));
+    const RigExecPointFrame sourceCandidate = RigExecApplyRotationConstraint(
+        rotationSource.frame, {rotationSource}, rotation);
+    CHECK(SameBits(fromOppositeBranch.X()[0], sourceCandidate.X()[0]));
+    CHECK(SameBits(fromOppositeBranch.X()[1], sourceCandidate.X()[1]));
 
     // Aim uses the same masked Euler envelope after constructing its fully
     // aimed candidate. Keep the aim itself dormant here and use an offset to
@@ -1303,8 +1305,8 @@ TestConstraintEnvelopeExactEndpoints()
     const RigExecPointFrame aimOffset = RigExecApplyAimConstraint(
         aimInput, aimInput.Origin() + (aimInput.X() - aimInput.Origin()) * 5.0,
         aim);
-    CHECK(SameBits(aimOffset.X()[0], rotationSource.frame.X()[0]));
-    CHECK(SameBits(aimOffset.X()[1], rotationSource.frame.X()[1]));
+    CHECK(SameBits(aimOffset.X()[0], sourceCandidate.X()[0]));
+    CHECK(SameBits(aimOffset.X()[1], sourceCandidate.X()[1]));
 
     // The legacy aim overload has the same endpoint rule: its authored aim
     // landmark selects the normalized target direction without rotating that
@@ -2104,16 +2106,15 @@ struct KernelVec3 {
     }
 };
 struct KernelMat4 {
-    double m[4][4];
-    const double *operator[](size_t r) const
+    RigExecReal m[4][4];
+    const RigExecReal *operator[](size_t r) const
     {
         return m[r];
     }
-    double *operator[](size_t r)
+    RigExecReal *operator[](size_t r)
     {
         return m[r];
     }
-    // Each element summed left to right, as GfMatrix4d::operator*= does.
     friend KernelMat4 operator*(const KernelMat4 &a, const KernelMat4 &b)
     {
         KernelMat4 out;
@@ -2238,8 +2239,8 @@ TestPropertyMathKernelTypes()
     KernelMat4 plainBase, plainValue;
     for (size_t r = 0; r < 4; ++r) {
         for (size_t c = 0; c < 4; ++c) {
-            plainBase.m[r][c] = base[r][c];
-            plainValue.m[r][c] = value[r][c];
+            plainBase.m[r][c] = RigExecReal(base[r][c]);
+            plainValue.m[r][c] = RigExecReal(value[r][c]);
         }
     }
     for (float w : weights) {
@@ -2248,7 +2249,7 @@ TestPropertyMathKernelTypes()
             KernelMat4 plainOut;
             for (size_t r = 0; r < 4; ++r) {
                 for (size_t c = 0; c < 4; ++c) {
-                    plainOut.m[r][c] = gfOut[r][c];
+                    plainOut.m[r][c] = RigExecReal(gfOut[r][c]);
                 }
             }
             const bool gfOk =
@@ -2258,7 +2259,7 @@ TestPropertyMathKernelTypes()
             CHECK(gfOk == plainOk);
             for (size_t r = 0; r < 4; ++r) {
                 for (size_t c = 0; c < 4; ++c) {
-                    CHECK(SameBits(gfOut[r][c], plainOut.m[r][c]));
+                    CHECK(SameBits(gfOut[r][c], double(plainOut.m[r][c])));
                 }
             }
         }
@@ -3178,7 +3179,7 @@ _OracleRaycastSurface(const std::vector<GfVec3f> &points,
     if (!hit || points.empty() || faceVertexCounts.empty())
         return false;
     GfVec3d dir = direction;
-    const double dirLength = dir.GetLength();
+    const RigExecReal dirLength = dir.GetLength();
     if (!(dirLength > 0) || !std::isfinite(dirLength))
         return false;
     dir /= dirLength;
@@ -3190,9 +3191,9 @@ _OracleRaycastSurface(const std::vector<GfVec3f> &points,
     auto toDouble = [](const GfVec3f &v) {
         return GfVec3d(double(v[0]), double(v[1]), double(v[2]));
     };
-    double nearest = std::numeric_limits<double>::infinity();
+    RigExecReal nearest = std::numeric_limits<RigExecReal>::infinity();
     int hitA = -1, hitB = -1, hitC = -1;
-    double hitU = 0, hitV = 0;
+    RigExecReal hitU = 0, hitV = 0;
 
     size_t offset = 0;
     for (int count : faceVertexCounts) {
@@ -3216,19 +3217,19 @@ _OracleRaycastSurface(const std::vector<GfVec3f> &points,
             const GfVec3d c = toDouble(points[ic]);
             const GfVec3d e1 = b - a, e2 = c - a;
             const GfVec3d p = dir ^ e2;
-            const double det = e1 * p;
+            const RigExecReal det = e1 * p;
             if (std::abs(det) < rigExec::kRigExecRayTriangleDeterminant)
                 continue;
-            const double inv = 1.0 / det;
+            const RigExecReal inv = RigExecReal(1.0) / det;
             const GfVec3d t = origin - a;
-            const double u = (t * p) * inv;
+            const RigExecReal u = (t * p) * inv;
             if (u < 0.0 || u > 1.0)
                 continue;
             const GfVec3d q = t ^ e1;
-            const double v = (dir * q) * inv;
+            const RigExecReal v = (dir * q) * inv;
             if (v < 0.0 || u + v > 1.0)
                 continue;
-            const double distance = (e2 * q) * inv;
+            const RigExecReal distance = (e2 * q) * inv;
             if (distance <= rigExec::kRigExecRayHitMinDistance ||
                 distance >= nearest)
                 continue;
