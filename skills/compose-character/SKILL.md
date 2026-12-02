@@ -215,8 +215,12 @@ mixed request before anything is published.
 For a reference-driven gait request, record the references first: cite the
 anatomy, walking and running sources separately, state the view and time
 range each one supports, and note how the specimen's pose and proportions
-differ from this mesh. Record the mesh's declared axes, handedness and up
-axis alongside them.
+differ from this mesh. Record the mesh's declared axes, handedness, up axis
+and linear units — `UsdGeom.GetStageMetersPerUnit(stage)` and
+`UsdGeom.GetStageUpAxis(stage)` read from the composed stage — alongside
+them, and state every length below in those units. A band or displacement
+without units is not a measurement: the same figure read as centimeters or
+meters selects a different set of contact frames.
 
 Then, for both sides, pair clean headless renders with
 labeled solved chains at rest, stance, lift and swing: each pair holds one
@@ -240,27 +244,60 @@ hip/stifle/hock as distinct landmarks rather than one chain.
 ### Record release and landing for each paw
 
 For a gait delivery, keep one row per paw and gait covering release and
-landing for each paw: `gait, side/paw, bearing interval, release frame,
-landing frame, reference phase, discrepancy`. State the time base — frame
-rate, first frame, and where the loop boundary falls — in the record
-itself.
+landing for each paw: `gait, side/paw, clip kind, support interval, release
+frame, landing frame, planted drift, reference phase, discrepancy`, where
+the support interval is the frames over which that paw bears weight. State
+the time base — frame rate, first frame, and where the loop boundary falls —
+in the record itself, and label every number by kind: the support interval
+and the release and landing entries are frames or time; the ground-plane
+height, the bearing band's threshold and the drift are lengths in the
+recorded linear units; a drift rate is a length per frame.
 
 Measure a row from consecutive evaluations of the rig: `rigexec.Rig.compile()`
 then `evaluate(frame)` on every frame of the gait cycle, and the height above
 the recorded ground plane of the paw patch — the documented weighted indices
-for that paw — of `pose.moved_property("<mesh>.points")`. Release is the last
-frame the patch is still inside the bearing band, landing the first frame it
-is inside it again. Record planted drift measured after subtracting the
-intended travel of the character between those evaluations, so a paw that
-holds its position while the body advances still reads as sliding.
+for that paw — of `pose.moved_property("<mesh>.points")`. Record that
+plane's height and the band's threshold in the recorded linear units.
+Release is the last frame the patch is still inside the bearing band,
+landing the first frame it is inside it again.
+
+Drift is the paw patch's displacement relative to the support surface: the
+patch's displacement in one stated space minus the displacement, in that
+same space, of the point of the surface under it, over the frames the patch
+is inside the band. Read the patch in the same space as the recorded ground
+plane, and carry the clip's travel on exactly one side of that subtraction:
+where the ground is fixed in that space the surface term is zero and the
+travel belongs to the patch term. A stance paw whose position in that space
+barely changes is planted; a paw carried along by the body is sliding.
+Report sliding when the drift magnitude passes a stated tolerance in the
+recorded linear units, or divide the drift by the elapsed frames and compare
+that rate against a stated tolerance in the recorded units per frame — never
+compare a displacement against a rate.
+
+Fill the clip kind column from the animation and name which term carries the
+travel. A traveling clip advances the root across ground fixed in that
+space, so the surface term is zero and the authored root motion belongs to
+the patch term. Over one frame of +2 cm root travel, a stance paw moving
+-2 cm relative to the root is at 0 cm on that ground and is planted, while a
+paw frozen relative to the root is at +2 cm and is sliding. An in-place clip
+holds the root and still carries an implied travel: a fixed root does not
+imply a stationary stance paw. Where that travel is known — from the cited
+reference's stride or the delivery's own — carry it on the surface side
+instead, the ground moving past the clip by that distance in the opposite
+direction, and record its value and source in the row. Stripping the root
+from that traveling cycle and restoring the same travel on the surface side
+must give identical rows: the planted paw still reads 0 cm and the frozen
+paw +2 cm. Where the travel is not known, report support-relative drift as
+unverified and keep the phase comparison against the reference on its own;
+do not read a stationary clip-space paw as planted.
 
 Compare each row against the phases of the cited reference, never against the
 sequence the animation generator assumed and never against an invented
 canonical walk. A checker asserting the pairing its own generator authored
 proves nothing. Re-inspect explicitly the frames a reviewer names, on both
-sides, for sliding relative to the intended travel and for folding or
-inversion. The record and its renders ship inside the delivered archive;
-prove them through the member-listing rule under
+sides, for drift against the support surface and for folding or inversion.
+The record and its renders ship inside the delivered archive; prove them
+through the member-listing rule under
 `Package the delivery as one archive` below.
 
 ### Separate landmark fit, parenting, pole direction and reach from animation timing
@@ -285,12 +322,13 @@ at two sizes. That is the shape
 [test_components.py](../../asset_lib/components/test_components.py) already
 uses — one `leg` fitted at 0.5 and 2.0 with a `UsdGeom.Points` stand-in,
 compiled, checked against the CPU reference, checked for confined motion, and
-checked to refuse a missing fit opinion. If the reproducer does not reproduce
-the behavior, the cause is that character's fit or bindings and the component
-stays untouched. When a component change is warranted it ships as its own
-change with the focused component checks, keeps the manifest ports and the
-fit/composition separation, and never names a mover in runtime dispatch or a
-registry lookup.
+checked to refuse a missing fit opinion. When it does not reproduce the
+behavior, that is all the probe establishes: the component stays untouched
+and the diagnosis continues on that character, with landmark fit, parenting,
+pole direction, reach and animation timing all still open. When a component
+change is warranted it ships as its own change with the focused component
+checks, keeps the manifest ports and the fit/composition separation, and
+never names a mover in runtime dispatch or a registry lookup.
 
 ### Keep the verdicts apart
 
@@ -298,7 +336,11 @@ Report three tracks that never collapse into one "passed" line. Arithmetic
 and composition validity: compile, valid and finite poses, CPU-reference
 parity, `validate_component`, the package gate. The physical result: landmark
 placement, adjacency and surface continuity, aperture, contact, sliding and
-inversion measurements. An independent visual judgment of the rig.
+inversion measurements. An independent visual judgment of the rig, recorded
+with the reviewer who gave it, the exact revision inspected (its commit id,
+and the archive digest when one was built), and the verdict itself. A
+judgment with no named reviewer or no revision identified is not a result on
+this track.
 
 CPU-reference parity certifies evaluator agreement, not plausible motion, and
 a checker whose own assertions passed does not overrule an observed silhouette
@@ -756,7 +798,8 @@ in the archive. Report the head id, archive digest, environment, the barrier
 that proved isolation (`moved` or `masked`), the runtime modules the run named,
 and the foreign-file list even when it is empty, and keep the package-gate
 record separate from the independent quality verdict of the rig (for example an
-advisory model's medium verdict). An authoring-tree run is not package evidence.
+advisory model's medium verdict, which names that model and the head it
+judged). An authoring-tree run is not package evidence.
 
 Deliver links to the final entry point, fit, bindings, and composition, plus the
 rebuild command and checks actually run. Keep the component library reusable;
