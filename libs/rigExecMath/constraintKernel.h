@@ -145,6 +145,17 @@ IdentityLandmarks()
     return {Double(0, 0, 0), Double(1, 0, 0), Double(0, 1, 0), Double(0, 0, 1)};
 }
 
+template <class Point, class Double, class Mat4>
+typename RigExecDualQuatMath<Point, Double>::Quat
+RotationQuatOf(const Mat4 &m)
+{
+    using Math = RigExecDualQuatMath<Point, Double>;
+    using Mat3 = typename Math::Mat3;
+    return Math::ExtractRotationQuaternion(Mat3(m[0][0], m[0][1], m[0][2],
+                                                m[1][0], m[1][1], m[1][2],
+                                                m[2][0], m[2][1], m[2][2]));
+}
+
 template <class Point, class Double, class Order>
 typename RigExecDualQuatMath<Point, Double>::Quat
 QuatFromEulerDegrees(const Double &degrees, Order order)
@@ -157,8 +168,7 @@ QuatFromEulerDegrees(const Double &degrees, Order order)
         matrix =
             matrix * Mat4(Rotation(axes[axis], degrees[axis]), Double(0.0));
     }
-    return typename RigExecDualQuatMath<Point, Double>::Quat(
-        matrix.ExtractRotation().GetQuat().GetNormalized());
+    return RotationQuatOf<Point, Double>(matrix);
 }
 
 template <class Point, class Double, class Order>
@@ -183,10 +193,20 @@ EulerDegreesFromQuat(
         using Vec3s = RrVec3T<RigExecScratch>;
         const Vec3s axes[3] = {Vec3s(1, 0, 0), Vec3s(0, 1, 0), Vec3s(0, 0, 1)};
         const auto &imaginary = rotation.GetImaginary();
-        const RrQuatT<RigExecScratch> scratch(
-            RigExecScratch(rotation.GetReal()),
-            Vec3s(imaginary[0], imaginary[1], imaginary[2]));
-        const Vec3s ordered = RrRotationT<RigExecScratch>(scratch).Decompose(
+        const Vec3s im(imaginary[0], imaginary[1], imaginary[2]);
+        const RigExecScratch real = RigExecScratch(rotation.GetReal());
+        const RigExecScratch len = im.GetLength();
+        RrRotationT<RigExecScratch> scratch;
+        scratch.SetIdentity();
+        if (len > kRrMinVectorLength) {
+            const RigExecScratch norm = std::sqrt(real * real + len * len);
+            const RigExecScratch half =
+                std::abs(norm - 1.0) <= kRigExecUnitNormTolerance
+                    ? std::atan2(len, real)
+                    : std::acos(std::min(std::max(real, -1.0), 1.0));
+            scratch.SetAxisAngle(im / len, 2.0 * RrRadiansToDegrees(half));
+        }
+        const Vec3s ordered = scratch.Decompose(
             axes[indices[2]], axes[indices[1]], axes[indices[0]]);
         result[indices[2]] = Element(ordered[0]);
         result[indices[1]] = Element(ordered[1]);
@@ -827,8 +847,7 @@ RigExecApplyAimConstraintKernel(const F &input, const Double &targetPoint,
     swingMatrix.SetRotate(swing);
     twistMatrix.SetRotate(twist);
     aimedMatrix = aimedMatrix * swingMatrix * twistMatrix;
-    const Quat aimedRotation =
-        Quat(aimedMatrix.ExtractRotation().GetQuat().GetNormalized());
+    const Quat aimedRotation = RotationQuatOf<Point, Double>(aimedMatrix);
 
     const Double inputEuler = EulerDegreesFromQuat<Point, Double>(
         inputRotation, params.rotationOrder);
