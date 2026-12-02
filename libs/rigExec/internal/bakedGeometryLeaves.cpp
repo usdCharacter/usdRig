@@ -437,6 +437,8 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
                        ? put(int32_t(held.UncheckedGet<int>()))
                        : fail();
         case K::Float:
+            if (held.IsHolding<double>())
+                return put(float(held.UncheckedGet<double>()));
             return held.IsHolding<float>() ? put(held.UncheckedGet<float>())
                                            : fail();
         case K::Double:
@@ -452,6 +454,13 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
         case K::IntArray:
             return array(static_cast<VtIntArray *>(nullptr));
         case K::FloatArray:
+            if (held.IsHolding<VtDoubleArray>()) {
+                const VtDoubleArray &authored = held.UncheckedGet<VtDoubleArray>();
+                VtFloatArray narrowed(authored.size());
+                for (size_t i = 0; i < authored.size(); ++i)
+                    narrowed[i] = float(authored[i]);
+                held = VtValue(std::move(narrowed));
+            }
             return array(static_cast<VtFloatArray *>(nullptr));
         case K::DoubleArray:
             return array(static_cast<VtDoubleArray *>(nullptr));

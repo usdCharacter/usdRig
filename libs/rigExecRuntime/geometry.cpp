@@ -521,6 +521,7 @@ struct RrGeometryScratch {
         std::array<std::vector<RrVec3f>, 2> lookedUpCurves;
         std::vector<int> lookedUpOrder;
         std::vector<RigExecReal> lookedUpKnots;
+        std::vector<std::vector<float>> lookedUpNarrowed;
         std::vector<RrVec2f> lookedUpBinds;
         std::array<std::vector<float>, 2> lookedUpWireWeights;
         // A surface projection's surface and mask.
@@ -1093,7 +1094,11 @@ void
 RrGeoReadDoubleArray(const RrProgram *program, const RrGeometryScratch *scratch,
                      const RrGeoRead &at, std::vector<RigExecReal> *out)
 {
-    RrGeoReadArray(program, scratch, at, out);
+    out->clear();
+    if (const std::vector<double> *read =
+            RrGeoArraySource<double>(program, scratch, at))
+        for (const double v : *read)
+            out->push_back(RigExecToReal(v));
 }
 
 RrVec3i
@@ -3108,12 +3113,23 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
             case K::IntArray:
                 return array(Tag::IntArray,
                              static_cast<std::vector<int32_t> *>(nullptr));
-            case K::FloatArray:
-                return array(Tag::FloatArray,
-                             static_cast<std::vector<float> *>(nullptr));
+            case K::FloatArray: {
+                if (tag != Tag::DoubleArray)
+                    return array(Tag::FloatArray,
+                                 static_cast<std::vector<float> *>(nullptr));
+                if (rev.lookedUpNarrowed.size() <= size_t(lookup.part))
+                    rev.lookedUpNarrowed.resize(size_t(lookup.part) + 1);
+                std::vector<float> &narrowed =
+                    rev.lookedUpNarrowed[size_t(lookup.part)];
+                narrowed.clear();
+                if (const auto *a = static_cast<const std::vector<double> *>(raw))
+                    for (const double v : *a)
+                        narrowed.push_back(float(v));
+                return lend(narrowed.data(), narrowed.size());
+            }
             case K::DoubleArray:
                 return array(Tag::DoubleArray,
-                             static_cast<std::vector<RigExecReal> *>(nullptr));
+                             static_cast<std::vector<double> *>(nullptr));
             case K::Vec2fArray:
                 return array(Tag::Vec2fArray,
                              static_cast<std::vector<RrVec2f> *>(nullptr));
@@ -3161,6 +3177,11 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
             return tag == Tag::Int ? put(int32_t(uint32_t(scalar.bits)))
                                    : fail();
         case K::Float: {
+            if (tag == Tag::Double) {
+                double d = 0.0;
+                std::memcpy(&d, &scalar.bits, sizeof(d));
+                return put(float(d));
+            }
             if (tag != Tag::Float)
                 return fail();
             const uint32_t bits = uint32_t(scalar.bits);
@@ -3174,11 +3195,11 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
                 const uint32_t bits = uint32_t(scalar.bits);
                 float f = 0.0f;
                 std::memcpy(&f, &bits, sizeof(f));
-                return put(RigExecReal(f));
+                return put(double(f));
             }
             if (tag != Tag::Double)
                 return fail();
-            RigExecReal v = 0.0;
+            double v = 0.0;
             std::memcpy(&v, &scalar.bits, sizeof(v));
             return put(v);
         }

@@ -689,7 +689,8 @@ LeafFeeds(RigExecRevisionLeafType leaf, const RigExecTypeHandle *port)
         return port == &rigExecStd::FloatType();
     case T::Double:
     case T::Dial:
-        return port == &rigExecStd::DoubleType();
+        return port == &rigExecStd::DoubleType() ||
+               port == &rigExecStd::FloatType();
     case T::Vec3f:
         return port == &rigExecStd::Vec3fType();
     case T::Matrix4d:
@@ -699,7 +700,8 @@ LeafFeeds(RigExecRevisionLeafType leaf, const RigExecTypeHandle *port)
     case T::FloatArray:
         return port == &rigExecStd::FloatArray();
     case T::DoubleArray:
-        return port == &rigExecStd::DoubleArray();
+        return port == &rigExecStd::DoubleArray() ||
+               port == &rigExecStd::FloatArray();
     case T::Vec2fArray:
         return port == &rigExecStd::Vec2fArray();
     case T::Vec3fArray:
