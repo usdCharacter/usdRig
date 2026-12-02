@@ -8,13 +8,24 @@
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/tf/token.h"
 #include <algorithm>
+#include <type_traits>
 #include <unordered_map>
 namespace rigExec {
 namespace {
 const TfToken relationNames[] = {TfToken(SchemaAttrText::rigExecSampleSource),
                                  TfToken(SchemaAttrText::rigExecWeightTarget),
                                  TfToken(SchemaAttrText::rigExecCurve)};
+
+bool
+ReferencePointClose(const GfVec3f &reference, const GfVec3f &native)
+{
+    const double tolerance =
+        std::is_same<RigExecReal, float>::value
+            ? 0x1p-17 * std::max(1.0, double(reference.GetLength()))
+            : 1e-4;
+    return GfIsClose(reference, native, tolerance);
 }
+} // namespace
 RigExecWeightReferenceContext
 RigExecRebindWeightReference(RigExecWeightReferenceContext inputs,
                              const RigExecOracleScene &reader, UsdTimeCode time)
@@ -360,7 +371,7 @@ RigExecOracleRunBody(RigExecBakedProgramImpl *program, UsdTimeCode time,
                 for (size_t i = 0; i < reference.size(); ++i) {
                     const auto &expected = reference[i];
                     const auto &actual = native[i];
-                    if (GfIsClose(expected, actual, 1e-4))
+                    if (ReferencePointClose(expected, actual))
                         continue;
                     firstRevisionMismatch =
                         "cpu reference first differing revision: " +
@@ -403,7 +414,7 @@ RigExecOracleRunBody(RigExecBakedProgramImpl *program, UsdTimeCode time,
         pose->movedPropertiesCpu[chain.target] = VtValue(reference);
         bool agrees = reference.size() == chain.result.size();
         for (size_t i = 0; agrees && i < reference.size(); ++i)
-            agrees = GfIsClose(reference[i], chain.result[i], 1e-4);
+            agrees = ReferencePointClose(reference[i], chain.result[i]);
         if (agrees)
             ++pose->referenceAgreements;
         else {
