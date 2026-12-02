@@ -2106,12 +2106,12 @@ struct KernelVec3 {
     }
 };
 struct KernelMat4 {
-    RigExecReal m[4][4];
-    const RigExecReal *operator[](size_t r) const
+    double m[4][4];
+    const double *operator[](size_t r) const
     {
         return m[r];
     }
-    RigExecReal *operator[](size_t r)
+    double *operator[](size_t r)
     {
         return m[r];
     }
@@ -2239,8 +2239,8 @@ TestPropertyMathKernelTypes()
     KernelMat4 plainBase, plainValue;
     for (size_t r = 0; r < 4; ++r) {
         for (size_t c = 0; c < 4; ++c) {
-            plainBase.m[r][c] = RigExecReal(base[r][c]);
-            plainValue.m[r][c] = RigExecReal(value[r][c]);
+            plainBase.m[r][c] = base[r][c];
+            plainValue.m[r][c] = value[r][c];
         }
     }
     for (float w : weights) {
@@ -2249,7 +2249,7 @@ TestPropertyMathKernelTypes()
             KernelMat4 plainOut;
             for (size_t r = 0; r < 4; ++r) {
                 for (size_t c = 0; c < 4; ++c) {
-                    plainOut.m[r][c] = RigExecReal(gfOut[r][c]);
+                    plainOut.m[r][c] = gfOut[r][c];
                 }
             }
             const bool gfOk =
@@ -2259,7 +2259,7 @@ TestPropertyMathKernelTypes()
             CHECK(gfOk == plainOk);
             for (size_t r = 0; r < 4; ++r) {
                 for (size_t c = 0; c < 4; ++c) {
-                    CHECK(SameBits(gfOut[r][c], double(plainOut.m[r][c])));
+                    CHECK(SameBits(gfOut[r][c], plainOut.m[r][c]));
                 }
             }
         }
