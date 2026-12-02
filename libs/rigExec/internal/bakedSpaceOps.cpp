@@ -22,6 +22,7 @@
 #include <cstring>
 #include <iterator>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace rigExec {
@@ -120,6 +121,17 @@ ReadScalar(const RigExecTypedValueStore &store, RigExecValueId id, double *out)
         return true;
     }
     return false;
+}
+
+bool
+ReadReal(const RigExecTypedValueStore &store, RigExecValueId id,
+         RigExecReal *out)
+{
+    double value = 0.0;
+    if (!ReadScalar(store, id, &value))
+        return false;
+    *out = RigExecToReal(value);
+    return true;
 }
 
 void
@@ -258,10 +270,10 @@ FillArithmetic(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
         return true;
     }
     case ProviderRead::Scalars: {
-        auto &list = ListOf<double>(out);
+        auto &list = ListOf<RigExecReal>(out);
         list.Assign(count(ProviderClass::Scalar));
         each(ProviderClass::Scalar, [&](size_t k, RigExecValueId id) {
-            ReadScalar(store, id, &list[k]);
+            ReadReal(store, id, &list[k]);
         });
         return true;
     }
@@ -332,9 +344,16 @@ FillAffine(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
         for (size_t p = 0; p < n; ++p)
             if (listed(p, c))
                 if (const auto *array = BoxedAs<Array>(store, op.inputs[p]))
-                    for (const auto &item : *array)
-                        std::memcpy(static_cast<void *>(&list[at++]), &item,
-                                    sizeof(item));
+                    for (const auto &item : *array) {
+                        auto &slot = list[at++];
+                        using Item = std::decay_t<decltype(item)>;
+                        if constexpr (std::is_same_v<Item, GfMatrix4d>)
+                            PutMatrix(&item, &slot);
+                        else if constexpr (std::is_same_v<Item, double>)
+                            slot = RigExecToReal(item);
+                        else
+                            slot = item;
+                    }
     };
     switch (read) {
     case ProviderRead::AffinePresent: {
@@ -356,9 +375,9 @@ FillAffine(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
              });
         return true;
     case ProviderRead::AffineDoubles:
-        fill(AffineClass::Double, ListOf<double>(out),
+        fill(AffineClass::Double, ListOf<RigExecReal>(out),
              [&](size_t k, RigExecValueId id) {
-                 ReadScalar(store, id, &ListOf<double>(out)[k]);
+                 ReadReal(store, id, &ListOf<RigExecReal>(out)[k]);
              });
         return true;
     case ProviderRead::AffineBools:
@@ -406,7 +425,7 @@ FillAffine(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
               static_cast<const VtIntArray *>(nullptr));
         return true;
     case ProviderRead::AffineDoubleItems:
-        items(AffineClass::DoubleItems, ListOf<double>(out),
+        items(AffineClass::DoubleItems, ListOf<RigExecReal>(out),
               static_cast<const VtDoubleArray *>(nullptr));
         return true;
     case ProviderRead::AffineMatrixItems:
