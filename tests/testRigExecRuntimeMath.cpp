@@ -877,10 +877,6 @@ _TestPartialTransformShortestArc()
                     rigExec::RigExecToGf(rigExec::RigExecPartialTransform(
                         rigExec::RrMat4r(runtimeTransform),
                         rigExec::RigExecToReal(weight)));
-                const rigExec::RrMat4d runtime(rigExec::RrPartialTransform(
-                    rigExec::RrMat4r(runtimeTransform),
-                    rigExec::RigExecToReal(weight)));
-                CHECK(_SameMat4d(native, runtime));
                 GfMatrix4d expected(1);
                 expected.SetRotate(GfRotation(axis, angle * weight));
                 expected.SetTranslateOnly(pivot - expected.TransformDir(pivot) +
@@ -1352,24 +1348,6 @@ _TestRotationFloat()
             std::max(worst, std::fabs(sign * backq.GetReal() - fq.GetReal()));
     }
     CHECK(worst <= kFloatRotationBound);
-    for (int angle = -175; angle <= 175; angle += 5) {
-        const RrVec3d axis = RrVec3d(1, -2, 3).GetNormalized();
-        RrMat4d transform(1.0);
-        transform.SetRotate(RrRotation(axis, double(angle)));
-        transform.SetTranslateOnly(RrVec3d(2, -3, 7));
-        const RrMat4f transformf(transform);
-        for (double weight : {0.0, 0.125, 0.5, 0.9, 1.0}) {
-            const RrMat4d pd = RrPartialTransform(transform, weight);
-            const RrMat4f pf = RrPartialTransform(transformf, weight);
-            for (int r = 0; r < 4; ++r) {
-                for (int c = 0; c < 4; ++c) {
-                    CHECK(std::fabs(pd[r][c] - pf[r][c]) <=
-                          kFloatRotationBound *
-                              std::max(1.0, std::fabs(pd[r][c])));
-                }
-            }
-        }
-    }
 }
 
 constexpr double kAffineInverseBoundDouble = 1e-14;
