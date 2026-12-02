@@ -645,13 +645,13 @@ RigExecSolveSplineIkKernel(const Rest &rest, const Controls &controls,
             y * std::cos(theta) + RrCross(x, y) * std::sin(theta);
         const ScratchVec z = RrCross(x, yTwisted) * restBasis.handedness;
 
-        const RigExecReal w = rest.volumeWeights.empty()
-                                  ? RigExecReal(0.0)
-                                  : rest.volumeWeights[i];
-        const RigExecReal s =
-            RigExecReal(1.0) -
-            w * params.preserveVolume * (result->ratio - RigExecReal(1.0));
-        joint.scale = Double(1.0, s, s);
+        const RigExecScratch w = rest.volumeWeights.empty()
+                                     ? RigExecScratch(0.0)
+                                     : RigExecScratch(rest.volumeWeights[i]);
+        const RigExecScratch s =
+            1.0 - w * RigExecScratch(params.preserveVolume) *
+                      (RigExecScratch(result->ratio) - 1.0);
+        joint.scale = Double(1.0, RigExecReal(s), RigExecReal(s));
 
         auto &frame = joint.frame;
         frame.points[0] = Narrow<Double>((*positions)[i]);
