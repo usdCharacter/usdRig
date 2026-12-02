@@ -471,7 +471,7 @@ RunSkipGeometryStep(Host &host, const StepRef &step)
 {
     static_assert(IsBoundHost<Host>::value, "chain Host is not bound");
     switch (StepKind(step.kind)) {
-    case StepKind::OpChainTail: {
+    case StepKindOpChainTail: {
         size_t chain = 0;
         if (host.inputs().chainIndexForObject(step.object, &chain)) {
             const size_t count = host.state().chainRevisionCount(chain);

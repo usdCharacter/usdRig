@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstddef>
 
+#include "rigExecBinary/format.h"
 #include "rigExecEvalCore/envelope.h"
 #include "rigExecEvalCore/skin.h"
 
