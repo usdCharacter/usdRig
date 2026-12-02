@@ -219,7 +219,7 @@ ReferenceSolver()
 {
     RigExecRbfSolverDesc desc;
     desc.kernel = RigExecRbfKernel::Gaussian;
-    desc.twistAxis = RrVec3d(0.0, 0.0, 1.0);
+    desc.twistAxis = RrVec3r(0.0, 0.0, 1.0);
     // Spelled the way the evaluator spells it: the authored quatf, widened,
     // and through RigExecRbfEulerFromQuaternion. Not "the same rotation" --
     // the same floating-point value, which is what a 1e-6 parity needs.
@@ -230,7 +230,8 @@ ReferenceSolver()
     }
     desc.poseTypes.assign(3, RigExecRbfPoseType::Whole);
     RigExecRbfSolver solver(desc);
-    solver.SetSolvedTable(std::vector<double>(3, kSpacing), {}, {});
+    solver.SetSolvedTable(std::vector<RigExecReal>(3, RigExecToReal(kSpacing)),
+                          {}, {});
     solver.Solve();
     return solver;
 }
@@ -470,7 +471,7 @@ TestParityWithTheSolverDrivenDirectly()
         SetRotation(stage, kDriver, degrees);
         const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
         const GfQuatf q = AboutZ(degrees);
-        std::vector<double> expected;
+        std::vector<RigExecReal> expected;
         reference.Evaluate(RigExecRbfEulerFromQuaternion(RigExecToRr(GfQuatd(
                                q.GetReal(), GfVec3d(q.GetImaginary())))),
                            nullptr, &expected, true);
@@ -523,7 +524,7 @@ TestInterpolatorVersionDependencies()
         CHECK(evaluator.GetBakedProgram() != nullptr);
 
         const GfQuatf q = AboutZ(degrees);
-        std::vector<double> expected;
+        std::vector<RigExecReal> expected;
         reference.Evaluate(RigExecRbfEulerFromQuaternion(RigExecToRr(GfQuatd(
                                q.GetReal(), GfVec3d(q.GetImaginary())))),
                            nullptr, &expected, true);

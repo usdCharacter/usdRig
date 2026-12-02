@@ -702,13 +702,13 @@ TestAvarBindingIndex()
                                               &covered) &&
               aloneEffective == effective);
         // The body writes the provider's avars and no other.
-        std::vector<double> expected = B.avars;
+        std::vector<RigExecReal> expected = B.avars;
         for (size_t i : varying)
             expected[B.avarBindings[i].slot] =
-                RigExecBakedLeafRead(B, B.avarBindings[i].input);
+                RigExecToReal(RigExecBakedLeafRead(B, B.avarBindings[i].input));
         for (size_t i : constant)
-            expected[B.avarConstantBindings[i].slot] =
-                RigExecBakedLeafRead(B, B.avarConstantBindings[i].input);
+            expected[B.avarConstantBindings[i].slot] = RigExecToReal(
+                RigExecBakedLeafRead(B, B.avarConstantBindings[i].input));
         // Stored through the AvarInputs output target, its bound channels
         // in ascending order.
         std::vector<char> bound(11, 0);
@@ -716,12 +716,12 @@ TestAvarBindingIndex()
             bound[B.avarBindings[i].slot % 11] = 1;
         for (size_t i : constant)
             bound[B.avarConstantBindings[i].slot % 11] = 1;
-        std::vector<double> values;
+        std::vector<RigExecReal> values;
         const size_t first = size_t(std::max(provider, 0)) * 11;
         for (size_t c = 0; c < 11 && first + c < expected.size(); ++c)
             if (bound[c])
                 values.push_back(expected[first + c]);
-        rigExecStd::RigExecArray<double> out;
+        rigExecStd::RigExecArray<RigExecReal> out;
         out.Assign(values.data(), values.size());
         const eval::OpHostOutput output{
             0, 0, uint8_t(eval::OpOutputTarget::Avars), uint32_t(provider)};

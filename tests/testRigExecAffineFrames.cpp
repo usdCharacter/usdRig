@@ -319,7 +319,7 @@ KernelParity()
         const RrAffineFrameInputs runtime = ToRuntime(in);
         for (uint32_t kind = 0; kind < RigExecAffineFrameTypeCount; ++kind) {
             GfMatrix4d native(1);
-            RrMat4d played(1.0);
+            RrMat4r played(1.0);
             const char *nativeFailure = nullptr, *playedFailure = nullptr;
             const bool a = RigExecGfAffineFrameKernel::Compute(
                 kind, in, &native, &nativeFailure);
@@ -332,7 +332,8 @@ KernelParity()
                 ++failed;
                 continue;
             }
-            if (std::memcmp(native.GetArray(), played._mtx,
+            const GfMatrix4d playedGf = RigExecToGf(played);
+            if (std::memcmp(native.GetArray(), playedGf.GetArray(),
                             sizeof(double) * 16) != 0) {
                 std::cerr << "trial " << trial << " kind " << kind
                           << " operation " << in.operation << " owner "

@@ -1260,7 +1260,7 @@ TestSkinAcceptance()
         const auto layout = Layout(transforms, indices, weights, 3);
         const auto palette = RigExecSkinDualQuatPalette(layout);
         const bool exact = RigExecDualQuatBlendsAccept(
-            layout, [&](const int *ids, const double *ws, size_t n) {
+            layout, [&](const int *ids, const RigExecReal *ws, size_t n) {
                 RigExecScaledDualQuat blend;
                 return RigExecBlendScaledDualQuats(
                     palette.data(), palette.size(), ids, ws, n, &blend);

@@ -2663,7 +2663,7 @@ _CheckAnimatedTransformInput(const std::string &examples)
     RigExecInputSampler sampler;
     CHECK(sampler.Bind(stage, *reader, &error));
     RigExecRigEvaluator evaluator(stage, rig);
-    std::vector<RrMat4d> seen;
+    std::vector<RrMat4r> seen;
     for (const double frame : {1.0, 3.0, 5.0, 9.0}) {
         CHECK(sampler.Apply(UsdTimeCode(frame), reader.get(), &error));
         CHECK(reader->Execute(&error));
@@ -2686,7 +2686,7 @@ _CheckAnimatedTransformInput(const std::string &examples)
         }
     }
     CHECK(seen.size() >= 2 &&
-          std::memcmp(&seen.front(), &seen.back(), sizeof(RrMat4d)) != 0);
+          std::memcmp(&seen.front(), &seen.back(), sizeof(RrMat4r)) != 0);
 }
 
 static void
@@ -2713,7 +2713,7 @@ _CheckAnimatedInterveningInput(const std::string &examples)
     RigExecInputSampler sampler;
     CHECK(sampler.Bind(stage, *reader, &error));
     RigExecRigEvaluator evaluator(stage, rig);
-    std::vector<RrMat4d> seen;
+    std::vector<RrMat4r> seen;
     for (const double frame : {1.0, 4.0, 9.0}) {
         CHECK(sampler.Apply(UsdTimeCode(frame), reader.get(), &error));
         CHECK(reader->Execute(&error));
@@ -2732,7 +2732,7 @@ _CheckAnimatedInterveningInput(const std::string &examples)
         seen.push_back(reader->GetJointMatrices().front().matrix);
     }
     CHECK(seen.size() == 3 &&
-          std::memcmp(&seen.front(), &seen.back(), sizeof(RrMat4d)) != 0);
+          std::memcmp(&seen.front(), &seen.back(), sizeof(RrMat4r)) != 0);
 }
 
 int

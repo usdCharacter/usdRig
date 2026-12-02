@@ -173,15 +173,17 @@ Expected(double t, TxAt txAt, double weight = 1.0,
 {
     const RigExecHarmonicsSettings settings;
     const size_t window = RigExecHarmonicsWindowFrames(settings);
-    std::vector<double> positions;
+    std::vector<RigExecReal> positions;
     for (size_t k = window; k >= 1; --k) {
-        positions.insert(positions.end(), {txAt(t - double(k)), 5.0, 0.0});
+        positions.insert(positions.end(), {RigExecToReal(txAt(t - double(k))),
+                                           RigExecReal(5.0), RigExecReal(0.0)});
     }
-    positions.insert(positions.end(), {txAt(t), 5.0, 0.0});
-    double ring[3];
+    positions.insert(positions.end(), {RigExecToReal(txAt(t)), RigExecReal(5.0),
+                                       RigExecReal(0.0)});
+    RigExecReal ring[3];
     RigExecHarmonicsOffset(
         settings, params,
-        reinterpret_cast<const double(*)[3]>(positions.data()),
+        reinterpret_cast<const RigExecReal(*)[3]>(positions.data()),
         positions.size() / 3, ring);
     return GfVec3d(txAt(t) + weight * ring[0], 5.0 + weight * ring[1],
                    weight * ring[2]);
@@ -401,7 +403,7 @@ ReaderTip(const RigExecRuntimeReader &reader)
     for (const RigExecRuntimeProviderFrames &frames :
          reader.GetProviderFramePublications()) {
         if (frames.path == kTip.GetString()) {
-            const RrVec3d &o = frames.final.points[0];
+            const RrVec3r &o = frames.final.points[0];
             return GfVec3d(o[0], o[1], o[2]);
         }
     }

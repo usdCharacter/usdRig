@@ -873,8 +873,10 @@ _TestPartialTransformShortestArc()
                                        axis * 0.7);
             const auto runtimeTransform = _ToRr(transform);
             for (double weight : {0.0, 0.125, 0.5, 0.9, 1.0}) {
-                const GfMatrix4d native = rigExec::RigExecToGf(
-                    rigExec::RigExecPartialTransform(runtimeTransform, weight));
+                const GfMatrix4d native =
+                    rigExec::RigExecToGf(rigExec::RigExecPartialTransform(
+                        rigExec::RrMat4r(runtimeTransform),
+                        rigExec::RigExecToReal(weight)));
                 const auto runtime =
                     rigExec::RrPartialTransform(runtimeTransform, weight);
                 CHECK(_SameMat4d(native, runtime));
@@ -899,7 +901,7 @@ _TestAffine34()
     using namespace rigExec;
     _context = "Affine34";
     static_assert(sizeof(RrAffine34r) == 12 * sizeof(RigExecReal), "");
-    static_assert(std::is_same<RrMat4r, RrMat4d>::value, "");
+    static_assert(std::is_same<RrMat4r, RrMat4T<RigExecReal>>::value, "");
     for (int i = 0; i < 200; ++i) {
         RrMat4d m;
         for (int r = 0; r < 4; ++r) {
