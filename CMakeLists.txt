@@ -3455,13 +3455,13 @@ endif()
 
 # Precompiled headers: the stable OpenUSD and standard headers nearly every
 # translation unit parses, compiled once. Never a project header, so editing
-# project code never rebuilds one. MSVC only. A consumer may define more
+# project code never rebuilds one. Every compiler. A consumer may define more
 # macros than its PCH was built with but none fewer, so the shared owner
 # links only usd, whose interface definitions every USD-facing target has.
 # The runtime stays USD-free with a standard-library PCH of its own.
 # -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON builds without them, which checks
 # that every source includes what it uses.
-if (MSVC AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS)
+if (NOT CMAKE_DISABLE_PRECOMPILE_HEADERS)
     set(_rigexec_pch_std
         <algorithm> <array> <atomic> <cmath> <cstddef> <cstdint> <cstdio>
         <cstring> <functional> <limits> <map> <memory> <optional> <set>
@@ -3494,8 +3494,24 @@ if (RIGEXEC_WITH_USD)
     add_library(rigExecUsdPch OBJECT
         "${CMAKE_CURRENT_BINARY_DIR}/rigExecUsdPch.cpp")
     target_link_libraries(rigExecUsdPch PRIVATE usd)
+    # GCC and Clang accept a PCH only from a compile with the same code
+    # model; every consumer library is position independent.
+    set_target_properties(rigExecUsdPch PROPERTIES
+        POSITION_INDEPENDENT_CODE ON)
     target_precompile_headers(rigExecUsdPch PRIVATE
         ${_rigexec_pch_std} ${_rigexec_pch_usd})
+    # Executables compile with the compiler's default code model, which
+    # GCC and Clang will not mix with the libraries' -fPIC header, so they
+    # reuse a second owner built the same way they are.
+    if (NOT MSVC)
+        file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/rigExecUsdPchExe.cpp"
+            CONTENT "// Owns the executables' USD precompiled header.\n")
+        add_library(rigExecUsdPchExe OBJECT
+            "${CMAKE_CURRENT_BINARY_DIR}/rigExecUsdPchExe.cpp")
+        target_link_libraries(rigExecUsdPchExe PRIVATE usd)
+        target_precompile_headers(rigExecUsdPchExe PRIVATE
+            ${_rigexec_pch_std} ${_rigexec_pch_usd})
+    endif()
 endif()  # RIGEXEC_WITH_USD
     target_precompile_headers(rigExecRuntime PRIVATE ${_rigexec_pch_std})
 
@@ -3525,7 +3541,12 @@ if (RIGEXEC_WITH_USD)
         endif()
     endforeach()
     foreach(_target IN LISTS _rigexec_pch_users)
-        target_precompile_headers(${_target} REUSE_FROM rigExecUsdPch)
+        get_target_property(_type ${_target} TYPE)
+        if (TARGET rigExecUsdPchExe AND _type STREQUAL "EXECUTABLE")
+            target_precompile_headers(${_target} REUSE_FROM rigExecUsdPchExe)
+        else()
+            target_precompile_headers(${_target} REUSE_FROM rigExecUsdPch)
+        endif()
     endforeach()
 endif()  # RIGEXEC_WITH_USD
 endif()
