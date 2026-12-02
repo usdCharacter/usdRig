@@ -614,9 +614,9 @@ RigExecTranslateScenePoseInterpolator(
              error))
         return false;
     desc.regularization = regularization;
-    desc.twistAxis = token == "Y"   ? RrVec3r(0, 1, 0)
-                     : token == "Z" ? RrVec3r(0, 0, 1)
-                                    : RrVec3r(1, 0, 0);
+    desc.twistAxis = token == "Y"   ? RrVec3d(0, 1, 0)
+                     : token == "Z" ? RrVec3d(0, 0, 1)
+                                    : RrVec3d(1, 0, 0);
     method.twistAxis = token == "Y" ? 1 : token == "Z" ? 2 : 0;
     if (!result.driverAttributes.empty()) {
         desc.enableRotation = false;
@@ -705,12 +705,12 @@ RigExecTranslateScenePoseInterpolator(
             }
             method.targetScales.push_back(scale);
         }
-        desc.poses.push_back(RigExecRbfEulerFromQuaternion(RigExecToRr(
-            GfQuatd(rotation.GetReal(), GfVec3d(rotation.GetImaginary())))));
-        desc.translations.push_back(
-            RrVec3r(RigExecToReal(translation[0] / 100.0),
-                    RigExecToReal(translation[1] / 100.0),
-                    RigExecToReal(translation[2] / 100.0)));
+        const GfVec3d imaginary(rotation.GetImaginary());
+        desc.poses.push_back(rbfScratch::ToEuler(rbfScratch::MakeQuat(
+            rotation.GetReal(), imaginary[0], imaginary[1], imaginary[2])));
+        desc.translations.push_back(RrVec3d(translation[0] / 100.0,
+                                            translation[1] / 100.0,
+                                            translation[2] / 100.0));
         desc.poseTypes.push_back(kind == "twist"   ? RigExecRbfPoseType::Twist
                                  : kind == "whole" ? RigExecRbfPoseType::Whole
                                                    : RigExecRbfPoseType::Swing);
@@ -747,11 +747,7 @@ RigExecTranslateScenePoseInterpolator(
             translationRadii.clear();
         }
         RigExecRbfSolver solver(desc);
-        std::vector<rigExec::RigExecReal> radiiScratch, translationScratch;
-        solver.SetSolvedTable(
-            rigExec::RigExecVectorAs(radii, &radiiScratch),
-            rigExec::RigExecVectorAs(translationRadii, &translationScratch),
-            {});
+        solver.SetSolvedTable(radii, translationRadii, {});
         if (!solver.Solve())
             return Fail(error, "pose interpolator could not be solved: " +
                                    path.GetString());

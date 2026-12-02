@@ -258,13 +258,11 @@ InterpolatorPayload(const RigExecBakedProgramImpl::PoseInterpolator &interp,
         payload->methodCoefficients = table.coefficients;
     } else {
         const RigExecRbfSolver &solver = interp.solver;
-        for (const RrVec3r &p : solver.GetPoses())
-            payload->rbfPoses.push_back(vector(p));
-        for (const RrVec3r &t : solver.GetTranslations())
-            payload->rbfTranslations.push_back(vector(t));
+        payload->rbfPoses = solver.GetPoses();
+        payload->rbfTranslations = solver.GetTranslations();
         for (const RigExecRbfPoseType type : solver.GetPoseTypes())
             payload->rbfPoseTypes.push_back(uint32_t(type));
-        payload->rbfTwistAxis = vector(solver.GetTwistAxis());
+        payload->rbfTwistAxis = solver.GetTwistAxis();
         payload->rbfKernel = uint32_t(solver.GetKernel());
         payload->rbfRadius = solver.GetRadius();
         payload->rbfTranslationRadius = solver.GetTranslationRadius();

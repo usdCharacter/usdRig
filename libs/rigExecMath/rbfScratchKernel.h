@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 namespace rigExec {
 namespace rbfScratch {
@@ -236,6 +237,133 @@ Combine(Scalar angle, Scalar width, Scalar gap, Scalar translationWidth,
     }
     return std::sqrt(total);
 }
+
+inline Scalar
+TranslationDistance(const Vec3 &here, const Vec3 &there)
+{
+    Scalar total = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        const Scalar delta = here[i] - there[i];
+        total += delta * delta;
+    }
+    return std::sqrt(total);
+}
+
+/// An RBF table and its per-frame evaluation, shared by the solver that
+/// builds it and the op that plays it so both give the same bits.
+struct Table {
+    std::vector<Vec3> poses;
+    std::vector<Vec3> translations;
+    std::vector<Parts> parts;
+    /// Per pose: 0 the whole rotation, 1 its swing, 2 its twist.
+    std::vector<int> poseParts;
+    Vec3 twistAxis{0.0, 1.0, 0.0};
+    int kernel = 0;
+    Scalar radius = 0.0;
+    Scalar translationRadius = 0.0;
+    std::vector<Scalar> radii;
+    std::vector<Scalar> translationRadii;
+    bool normalize = true;
+    bool enableRotation = true;
+    bool enableTranslation = false;
+    std::vector<std::vector<Scalar>> weights;
+
+    void BuildParts()
+    {
+        parts.clear();
+        for (const Vec3 &pose : poses) {
+            Parts p;
+            p[0] = FromEuler(pose);
+            SwingTwist(p[0], twistAxis, &p[1], &p[2]);
+            parts.push_back(p);
+        }
+    }
+
+    Scalar Width(size_t index) const
+    {
+        return index < radii.size() ? radii[index] : radius;
+    }
+
+    Scalar TranslationWidth(size_t index) const
+    {
+        return index < translationRadii.size() ? translationRadii[index]
+                                               : translationRadius;
+    }
+
+    int Part(size_t index) const
+    {
+        return index < poseParts.size() ? poseParts[index] : 0;
+    }
+
+    Scalar Distance(const Quat &quaternion, size_t index) const
+    {
+        return rbfScratch::Distance(quaternion, parts[index], Part(index),
+                                    twistAxis);
+    }
+
+    Scalar TranslationDistance(const Vec3 *moved, size_t index) const
+    {
+        if (index >= translations.size())
+            return 0.0;
+        return rbfScratch::TranslationDistance(moved ? *moved : Vec3(0.0),
+                                               translations[index]);
+    }
+
+    Scalar Ratio(const Quat &quaternion, size_t index, const Vec3 *moved) const
+    {
+        const Scalar angle =
+            enableRotation ? Distance(quaternion, index) : Scalar(0.0);
+        const Scalar gap =
+            enableTranslation ? TranslationDistance(moved, index) : Scalar(0.0);
+        return Combine(angle, Width(index), gap, TranslationWidth(index),
+                       enableRotation, enableTranslation);
+    }
+
+    void Kernels(const Vec3 &euler, const Vec3 *moved,
+                 std::vector<Scalar> *out) const
+    {
+        const Quat here = FromEuler(euler);
+        out->resize(poses.size());
+        for (size_t index = 0; index < poses.size(); ++index)
+            (*out)[index] = Kernel(kernel, Ratio(here, index, moved));
+    }
+
+    void Normalize(std::vector<Scalar> *values, Scalar floor) const
+    {
+        if (!normalize)
+            return;
+        Scalar total = 0.0;
+        for (Scalar value : *values)
+            total += value;
+        if (std::abs(total) < floor)
+            return;
+        for (Scalar &value : *values)
+            value /= total;
+    }
+
+    /// \p kernels is the caller's buffer, kept so a steady frame allocates
+    /// nothing.
+    void Evaluate(const Vec3 &euler, const Vec3 *moved,
+                  std::vector<Scalar> *kernels, std::vector<Scalar> *out,
+                  bool allowNegativeWeights, Scalar floor) const
+    {
+        out->clear();
+        if (weights.empty())
+            return;
+        Kernels(euler, moved, kernels);
+        out->resize(weights.size());
+        for (size_t row = 0; row < weights.size(); ++row) {
+            Scalar total = 0.0;
+            for (size_t index = 0; index < kernels->size(); ++index)
+                total += weights[row][index] * (*kernels)[index];
+            (*out)[row] = total;
+        }
+        Normalize(out, floor);
+        if (!allowNegativeWeights)
+            for (Scalar &value : *out)
+                value = std::max(Scalar(0.0), value);
+    }
+};
 
 } // namespace rbfScratch
 } // namespace rigExec

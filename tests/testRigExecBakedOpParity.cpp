@@ -2526,10 +2526,8 @@ ProbePoseInterpolator(const B &b, size_t index, const RigExecBakedStep &step)
         payload.methodCoefficients = table.coefficients;
     } else {
         const RigExecRbfSolver &solver = interp.solver;
-        for (const RrVec3r &p : solver.GetPoses())
-            payload.rbfPoses.push_back(p);
-        for (const RrVec3r &t : solver.GetTranslations())
-            payload.rbfTranslations.push_back(t);
+        payload.rbfPoses = solver.GetPoses();
+        payload.rbfTranslations = solver.GetTranslations();
         for (const RigExecRbfPoseType type : solver.GetPoseTypes())
             payload.rbfPoseTypes.push_back(uint32_t(type));
         payload.rbfTwistAxis = solver.GetTwistAxis();

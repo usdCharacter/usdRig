@@ -69,23 +69,23 @@ bool RigExecRbfInvert(const std::vector<std::vector<RigExecScratch>> &matrix,
                       RigExecScratch diagonalNudge = 0.0);
 
 struct RigExecRbfSolverDesc {
-    std::vector<RrVec3r> poses;
+    std::vector<RrVec3d> poses;
 
-    std::vector<RrVec3r> translations;
+    std::vector<RrVec3d> translations;
 
     RigExecRbfKernel kernel = RigExecRbfKernel::Gaussian;
 
-    RigExecReal radius = 0.0;
+    RigExecScratch radius = 0.0;
 
-    RigExecReal translationRadius = 0.0;
+    RigExecScratch translationRadius = 0.0;
 
-    std::vector<RigExecReal> falloffs;
+    std::vector<RigExecScratch> falloffs;
 
     std::vector<RigExecRbfPoseType> poseTypes;
 
-    RrVec3r twistAxis{0.0, 1.0, 0.0};
+    RrVec3d twistAxis{0.0, 1.0, 0.0};
 
-    RigExecReal regularization = 0.0;
+    RigExecScratch regularization = 0.0;
 
     bool normalize = true;
 
@@ -93,6 +93,8 @@ struct RigExecRbfSolverDesc {
     bool enableTranslation = false;
 };
 
+/// The table, its solve and its evaluation run in RigExecScratch; only an
+/// evaluation's Real overloads narrow, once, at their output.
 class RigExecRbfSolver {
 public:
     RigExecRbfSolver() = default;
@@ -100,8 +102,12 @@ public:
 
     bool Solve();
 
-    void Kernels(const RrVec3r &euler, const RrVec3r *translation,
-                 std::vector<RigExecReal> *out) const;
+    void Kernels(const RrVec3d &euler, const RrVec3d *translation,
+                 std::vector<RigExecScratch> *out) const;
+
+    void EvaluateScratch(const RrVec3d &euler, const RrVec3d *translation,
+                         std::vector<RigExecScratch> *out,
+                         bool allowNegativeWeights = true) const;
 
     void Evaluate(const RrVec3r &euler, const RrVec3r *translation,
                   std::vector<RigExecReal> *out,
@@ -112,97 +118,82 @@ public:
                   std::vector<RigExecReal> *out,
                   bool allowNegativeWeights = true) const
     {
-        const RrVec3r rotation(RigExecToReal(euler[0]), RigExecToReal(euler[1]),
-                               RigExecToReal(euler[2]));
-        const RrVec3r moved = translation
-                                  ? RrVec3r(RigExecToReal((*translation)[0]),
-                                            RigExecToReal((*translation)[1]),
-                                            RigExecToReal((*translation)[2]))
-                                  : RrVec3r(0.0);
-        Evaluate(rotation, translation ? &moved : nullptr, out,
-                 allowNegativeWeights);
+        const RrVec3d rotation{static_cast<double>(euler[0]),
+                               static_cast<double>(euler[1]),
+                               static_cast<double>(euler[2])};
+        const RrVec3d moved =
+            translation ? RrVec3d{static_cast<double>((*translation)[0]),
+                                  static_cast<double>((*translation)[1]),
+                                  static_cast<double>((*translation)[2])}
+                        : RrVec3d(0.0);
+        std::vector<RigExecScratch> wide;
+        EvaluateScratch(rotation, translation ? &moved : nullptr, &wide,
+                        allowNegativeWeights);
+        out->assign(wide.begin(), wide.end());
     }
 
-    void Normalize(std::vector<RigExecReal> *weights) const;
-
-    RigExecReal Distance(const RrQuatr &quaternion, size_t index) const;
-
-    RigExecReal TranslationDistance(const RrVec3r *translation,
-                                    size_t index) const;
-
-    RigExecReal Ratio(const RrQuatr &quaternion, size_t index,
-                      const RrVec3r *translation) const;
-
-    std::vector<std::vector<RigExecReal>> Matrix() const;
+    std::vector<std::vector<RigExecScratch>> Matrix() const;
 
     bool Degenerate() const;
 
-    std::vector<RigExecReal> Spacing() const;
+    std::vector<RigExecScratch> Spacing() const;
 
-    std::vector<RigExecReal> TranslationSpacing() const;
+    std::vector<RigExecScratch> TranslationSpacing() const;
 
-    RigExecReal Coverage(int steps = 8) const;
+    RigExecScratch Coverage(int steps = 8) const;
 
-    RigExecReal Overshoot(int steps = 8) const;
+    RigExecScratch Overshoot(int steps = 8) const;
 
-    std::vector<RigExecScratch> SpacingScratch() const;
+    void Walk(size_t first, size_t second, RigExecScratch amount,
+              RrVec3d *euler, RrVec3d *translation) const;
 
-    std::vector<RigExecScratch> TranslationSpacingScratch() const;
-
-    RigExecScratch CoverageScratch(int steps = 8) const;
-
-    RigExecScratch OvershootScratch(int steps = 8) const;
-
-    void Walk(size_t first, size_t second, RigExecReal amount, RrVec3r *euler,
-              RrVec3r *translation) const;
-
-    const std::vector<RrVec3r> &GetPoses() const
+    const std::vector<RrVec3d> &GetPoses() const
     {
-        return _poses;
+        return _table.poses;
     }
-    const std::vector<RrVec3r> &GetTranslations() const
+    const std::vector<RrVec3d> &GetTranslations() const
     {
-        return _translations;
+        return _table.translations;
     }
-    RigExecReal GetRadius() const
+    RigExecScratch GetRadius() const
     {
-        return _radius;
+        return _table.radius;
     }
-    RigExecReal GetTranslationRadius() const
+    RigExecScratch GetTranslationRadius() const
     {
-        return _translationRadius;
+        return _table.translationRadius;
     }
-    const std::vector<RigExecReal> &GetRadii() const
+    const std::vector<RigExecScratch> &GetRadii() const
     {
-        return _radii;
+        return _table.radii;
     }
-    const std::vector<RigExecReal> &GetTranslationRadii() const
+    const std::vector<RigExecScratch> &GetTranslationRadii() const
     {
-        return _translationRadii;
+        return _table.translationRadii;
     }
-    const std::vector<std::vector<RigExecReal>> &GetWeights() const
+    const std::vector<std::vector<RigExecScratch>> &GetWeights() const
     {
-        return _weights;
+        return _table.weights;
     }
     const std::vector<RigExecRbfPoseType> &GetPoseTypes() const
     {
         return _poseTypes;
     }
-    const RrVec3r &GetTwistAxis() const
+    const RrVec3d &GetTwistAxis() const
     {
-        return _twistAxis;
+        return _table.twistAxis;
     }
-    RigExecReal GetRegularization() const
+    RigExecScratch GetRegularization() const
     {
         return _regularization;
     }
     bool GetEnableRotation() const
     {
-        return _enableRotation;
+        return _table.enableRotation;
     }
     bool GetEnableTranslation() const
     {
-        return _enableTranslation;
+        return _table.enableTranslation;
     }
     RigExecRbfKernel GetKernel() const
     {
@@ -210,78 +201,48 @@ public:
     }
     bool GetNormalize() const
     {
-        return _normalize;
+        return _table.normalize;
     }
     bool GetRegularizedSingular() const
     {
         return _regularizedSingular;
     }
 
-    void SetSolvedTable(const std::vector<RigExecReal> &radii,
-                        const std::vector<RigExecReal> &translationRadii,
-                        const std::vector<std::vector<RigExecReal>> &weights);
+    void
+    SetSolvedTable(const std::vector<RigExecScratch> &radii,
+                   const std::vector<RigExecScratch> &translationRadii,
+                   const std::vector<std::vector<RigExecScratch>> &weights);
 
-    void ScaleWidths(RigExecReal factor);
+    void ScaleWidths(RigExecScratch factor);
 
 private:
-    RigExecReal _Kernel(RigExecReal ratio) const;
-    RigExecReal _Width(size_t index) const;
-    RigExecReal _TranslationWidth(size_t index) const;
-    const RrVec3r *_Translation(size_t index) const;
-    RigExecReal _MeasureRadius() const;
-    RigExecReal _MeasureTranslationRadius() const;
-    std::vector<RigExecReal>
-    _MeasureRadii(const std::vector<RigExecReal> &falloffs) const;
-    std::vector<RigExecReal>
-    _MeasureTranslationRadii(const std::vector<RigExecReal> &falloffs) const;
-    RigExecScratch _ScratchDistance(const rbfScratch::Quat &quaternion,
-                                    size_t index) const;
-    RigExecScratch _ScratchTranslationDistance(const rbfScratch::Vec3 *moved,
-                                               size_t index) const;
-    RigExecScratch _ScratchRatio(const rbfScratch::Quat &quaternion,
-                                 size_t index,
-                                 const rbfScratch::Vec3 *moved) const;
-    std::vector<std::vector<RigExecScratch>> _ScratchMatrix() const;
-    void _ScratchWalk(size_t first, size_t second, RigExecScratch amount,
-                      rbfScratch::Vec3 *euler,
-                      rbfScratch::Vec3 *translation) const;
-    std::vector<RigExecScratch> _ScratchEvaluate(const rbfScratch::Vec3 &euler,
-                                                 const rbfScratch::Vec3 *moved,
-                                                 bool weighted) const;
+    RigExecScratch _MeasureRadius() const;
+    RigExecScratch _MeasureTranslationRadius() const;
+    std::vector<RigExecScratch>
+    _MeasureRadii(const std::vector<RigExecScratch> &falloffs) const;
+    std::vector<RigExecScratch>
+    _MeasureTranslationRadii(const std::vector<RigExecScratch> &falloffs) const;
 
-    std::vector<RrVec3r> _poses;
-    std::vector<RrVec3r> _translations;
-    std::vector<std::array<RrQuatr, 3>> _parts;
-    std::vector<rbfScratch::Parts> _scratchParts;
+    rbfScratch::Table _table;
     std::vector<RigExecRbfPoseType> _poseTypes;
-    RrVec3r _twistAxis{0.0, 1.0, 0.0};
     RigExecRbfKernel _kernel = RigExecRbfKernel::Gaussian;
-    RigExecReal _radius = 0.0;
-    RigExecReal _translationRadius = 0.0;
-    std::vector<RigExecReal> _radii;
-    std::vector<RigExecReal> _translationRadii;
-    RigExecReal _regularization = 0.0;
-    bool _normalize = true;
-    bool _enableRotation = true;
-    bool _enableTranslation = false;
+    RigExecScratch _regularization = 0.0;
     bool _regularizedSingular = false;
-    std::vector<std::vector<RigExecReal>> _weights;
-    std::vector<std::vector<RigExecScratch>> _scratchWeights;
 };
 
 struct RigExecRbfFitReport {
-    RigExecReal width = 0.0;
-    RigExecReal translationWidth = 0.0;
+    RigExecScratch width = 0.0;
+    RigExecScratch translationWidth = 0.0;
     bool perPose = false;
-    RigExecReal scale = 0.0;
-    RigExecReal coverage = 0.0;
-    RigExecReal overshoot = 0.0;
+    RigExecScratch scale = 0.0;
+    RigExecScratch coverage = 0.0;
+    RigExecScratch overshoot = 0.0;
 };
 
 RigExecRbfSolver
 RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
                    RigExecRbfFitReport *report = nullptr,
-                   RigExecReal floor = RigExecRbfCoverageFloor);
+                   RigExecScratch floor = RigExecRbfCoverageFloor);
 
 } // namespace rigExec
 

@@ -324,19 +324,19 @@ Doubles(const JsonPtr &node)
     return out;
 }
 
-std::vector<RrVec3r>
+std::vector<RrVec3d>
 Vectors(const JsonPtr &node)
 {
-    std::vector<RrVec3r> out;
+    std::vector<RrVec3d> out;
     if (!node || node->kind != Json::KindArray) {
         return out;
     }
     out.reserve(node->items.size());
     for (const JsonPtr &item : node->items) {
         const std::vector<double> values = Doubles(item);
-        out.push_back(RrVec3r(RrVec3d(values.size() > 0 ? values[0] : 0.0,
-                                      values.size() > 1 ? values[1] : 0.0,
-                                      values.size() > 2 ? values[2] : 0.0)));
+        out.push_back(RrVec3d(values.size() > 0 ? values[0] : 0.0,
+                              values.size() > 1 ? values[1] : 0.0,
+                              values.size() > 2 ? values[2] : 0.0));
     }
     return out;
 }
@@ -438,7 +438,7 @@ struct Worst {
 Worst gSingularWorst;
 
 bool
-CompareRow(const std::vector<RigExecReal> &found,
+CompareRow(const std::vector<double> &found,
            const std::vector<double> &expected, const std::string &what,
            Worst *worst, int *reported, double tolerance = kTolerance)
 {
@@ -602,8 +602,8 @@ CheckSamples(const Json &record, const RigExecRbfSolver &solver,
         std::printf("FAIL %s: no samples in the fixture\n", label.c_str());
         return;
     }
-    const std::vector<RrVec3r> rotations = Vectors(samples->At("rotations"));
-    const std::vector<RrVec3r> translations =
+    const std::vector<RrVec3d> rotations = Vectors(samples->At("rotations"));
+    const std::vector<RrVec3d> translations =
         Vectors(samples->At("translations"));
     const std::vector<std::vector<double>> expected =
         Rows(samples->At("weights"));
@@ -616,19 +616,19 @@ CheckSamples(const Json &record, const RigExecRbfSolver &solver,
     CHECK(translations.size() == expected.size());
 
     int reported = 0;
-    std::vector<RigExecReal> found;
+    std::vector<double> found;
     // See kSingularTolerance: a nudged singular inverse carries no 1e-6
     // meaning on any libm, and the branch itself is asserted elsewhere.
     const double tolerance =
         solver.GetRegularizedSingular() ? kSingularTolerance : kTolerance;
     for (size_t i = 0; i < rotations.size() && i < expected.size(); ++i) {
-        const RrVec3r *translation =
+        const RrVec3d *translation =
             solver.GetTranslations().empty() ? nullptr : &translations[i];
 
         // Always evaluate the UNCLAMPED weights first: the fixture's
         // `weights` column is the solver's own answer, and the clamp is a
         // separate step applied on top of it.
-        solver.Evaluate(rotations[i], translation, &found, true);
+        solver.EvaluateScratch(rotations[i], translation, &found, true);
         std::ostringstream what;
         what << label << " sample " << i;
         CompareRow(found, expected[i], what.str(), worst, &reported, tolerance);
@@ -664,7 +664,7 @@ CheckSamples(const Json &record, const RigExecRbfSolver &solver,
         }
 
         if (!clamped.empty() && i < clamped.size()) {
-            solver.Evaluate(rotations[i], translation, &found, false);
+            solver.EvaluateScratch(rotations[i], translation, &found, false);
             std::ostringstream clampWhat;
             clampWhat << label << " clamped sample " << i;
             CompareRow(found, clamped[i], clampWhat.str(), worst, &reported,
@@ -702,7 +702,7 @@ TestCases(const Json &fixture, Worst *worst, int *refusedSeen,
         desc.poseTypes = PoseTypes(record.At("pose_types"));
         const std::vector<double> axis = Doubles(record.At("twist_axis"));
         if (axis.size() == 3) {
-            desc.twistAxis = RrVec3r(RrVec3d(axis[0], axis[1], axis[2]));
+            desc.twistAxis = RrVec3d(axis[0], axis[1], axis[2]);
         }
         desc.regularization = record.Number("regularization");
         desc.normalize = record.Bool("normalize", true);
@@ -758,7 +758,7 @@ TestCases(const Json &fixture, Worst *worst, int *refusedSeen,
             // is that the branch was TAKEN, that the result is finite, and
             // that the evaluated weights (below) still match.
             CHECK(solver.GetRegularizedSingular());
-            for (const std::vector<RigExecReal> &row : solver.GetWeights()) {
+            for (const std::vector<double> &row : solver.GetWeights()) {
                 for (double value : row) {
                     CHECK(std::isfinite(value));
                 }
@@ -798,7 +798,7 @@ TestInterpolators(const Json &fixture, Worst *worst, int *refusedSeen,
         desc.poseTypes = PoseTypes(record.At("pose_types"));
         const std::vector<double> axis = Doubles(record.At("twist_axis"));
         if (axis.size() == 3) {
-            desc.twistAxis = RrVec3r(RrVec3d(axis[0], axis[1], axis[2]));
+            desc.twistAxis = RrVec3d(axis[0], axis[1], axis[2]);
         }
         desc.regularization = record.Number("regularization");
         desc.enableRotation = record.Bool("enable_rotation", true);
