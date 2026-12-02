@@ -29,6 +29,7 @@
 #include "rigExecEvalCore/skin.h"
 
 #include "rigExec/api/gfDualQuat.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/skinAcceptance.h"
 #include "rigExecMath/envelope.h"
 #include "rigExecMath/geometryKernels.h"
@@ -850,7 +851,7 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
         const auto landmarks = [](const std::array<GfVec3d, 4> &in,
                                   rigExecRig::PointLandmarks *to) {
             for (size_t i = 0; i < 4; ++i)
-                (*to)[i] = rigExecStd::Vec3d(in[i][0], in[i][1], in[i][2]);
+                (*to)[i] = RigExecConvertVec3<rigExecStd::Vec3r>(in[i]);
         };
         out.frames.Resize(from.frames.size());
         out.rests.Resize(from.rests.size());

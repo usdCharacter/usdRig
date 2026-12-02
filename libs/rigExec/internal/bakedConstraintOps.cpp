@@ -195,8 +195,8 @@ RigExecBakedAddConstraintOp(const RigExecBakedProgramImpl &B,
             const auto &sw = B.spaceSwitches[size_t(c.matchPoleSwitch)];
             const RigExecSpaceSwitchRecord &record = sw.kernelRecord;
             match.poleSwitch.filters = record.filters;
-            match.poleSwitch.twistAxis = rigExecStd::Vec3d(
-                record.twistAxis[0], record.twistAxis[1], record.twistAxis[2]);
+            match.poleSwitch.twistAxis =
+                RigExecConvertVec3<rigExecStd::Vec3r>(record.twistAxis);
             match.poleSwitch.affectTranslation = record.affectTranslation;
             match.poleSwitch.affectRotation = record.affectRotation;
             match.poleSwitch.affectScale = record.affectScale;

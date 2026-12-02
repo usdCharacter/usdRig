@@ -2,6 +2,8 @@
 #define RIGEXEC_API_GF_MATH_H
 
 #include "rigExecMath/pointFrame.h"
+#include "rigExecMath/realConvert.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/runtimeMath.h"
 
 #include "pxr/pxr.h"
@@ -37,10 +39,11 @@ RigExecToRr(const GfVec3f &v)
     return RrVec3f(v[0], v[1], v[2]);
 }
 
-inline RrVec3d
+inline RrVec3r
 RigExecToRr(const GfVec3d &v)
 {
-    return RrVec3d(v[0], v[1], v[2]);
+    return RrVec3r(RigExecToReal(v[0]), RigExecToReal(v[1]),
+                   RigExecToReal(v[2]));
 }
 
 inline RrVec3i
@@ -49,33 +52,33 @@ RigExecToRr(const GfVec3i &v)
     return RrVec3i(v[0], v[1], v[2]);
 }
 
-inline RrQuatd
+inline RrQuatr
 RigExecToRr(const GfQuatd &q)
 {
-    return RrQuatd(q.GetReal(), RigExecToRr(q.GetImaginary()));
+    return RrQuatr(RigExecToReal(q.GetReal()), RigExecToRr(q.GetImaginary()));
 }
 
-inline RrMat3d
+inline RrMat3r
 RigExecToRr(const GfMatrix3d &m)
 {
-    RrMat3d out;
+    RrMat3r out;
     for (size_t i = 0; i < 3; ++i)
         for (size_t j = 0; j < 3; ++j)
-            out._mtx[i][j] = m[i][j];
+            out._mtx[i][j] = RigExecToReal(m[i][j]);
     return out;
 }
 
-inline RrMat4d
+inline RrMat4r
 RigExecToRr(const GfMatrix4d &m)
 {
-    RrMat4d out;
+    RrMat4r out;
     for (size_t i = 0; i < 4; ++i)
         for (size_t j = 0; j < 4; ++j)
-            out._mtx[i][j] = m[i][j];
+            out._mtx[i][j] = RigExecToReal(m[i][j]);
     return out;
 }
 
-inline std::array<RrVec3d, 4>
+inline std::array<RrVec3r, 4>
 RigExecToRr(const std::array<GfVec3d, 4> &points)
 {
     return {RigExecToRr(points[0]), RigExecToRr(points[1]),
@@ -103,8 +106,9 @@ RigExecToGf(const RrVec3f &v)
     return GfVec3f(v[0], v[1], v[2]);
 }
 
-inline GfVec3d
-RigExecToGf(const RrVec3d &v)
+template <class S>
+GfVec3d
+RigExecToGf(const RrVec3T<S> &v)
 {
     return GfVec3d(v[0], v[1], v[2]);
 }
@@ -115,29 +119,43 @@ RigExecToGf(const RrVec3i &v)
     return GfVec3i(v[0], v[1], v[2]);
 }
 
-inline GfQuatd
-RigExecToGf(const RrQuatd &q)
+template <class S>
+GfQuatd
+RigExecToGf(const RrQuatT<S> &q)
 {
-    return GfQuatd(q.GetReal(), RigExecToGf(q.GetImaginary()));
+    return GfQuatd(q.GetReal(), RigExecToGf(RrVec3T<double>(q.GetImaginary())));
 }
 
-inline GfMatrix3d
-RigExecToGf(const RrMat3d &m)
+template <class S>
+GfMatrix3d
+RigExecToGf(const RrMat3T<S> &m)
 {
-    return GfMatrix3d(m._mtx);
+    GfMatrix3d out;
+    for (size_t i = 0; i < 3; ++i)
+        for (size_t j = 0; j < 3; ++j)
+            out[i][j] = m._mtx[i][j];
+    return out;
 }
 
-inline GfMatrix4d
-RigExecToGf(const RrMat4d &m)
+template <class S>
+GfMatrix4d
+RigExecToGf(const RrMat4T<S> &m)
 {
-    return GfMatrix4d(m._mtx);
+    GfMatrix4d out;
+    for (size_t i = 0; i < 4; ++i)
+        for (size_t j = 0; j < 4; ++j)
+            out[i][j] = m._mtx[i][j];
+    return out;
 }
 
-inline std::array<GfVec3d, 4>
-RigExecToGf(const std::array<RrVec3d, 4> &points)
+template <class S>
+std::array<GfVec3d, 4>
+RigExecToGf(const std::array<RrVec3T<S>, 4> &points)
 {
-    return {RigExecToGf(points[0]), RigExecToGf(points[1]),
-            RigExecToGf(points[2]), RigExecToGf(points[3])};
+    return {RigExecToGf(RrVec3T<double>(points[0])),
+            RigExecToGf(RrVec3T<double>(points[1])),
+            RigExecToGf(RrVec3T<double>(points[2])),
+            RigExecToGf(RrVec3T<double>(points[3]))};
 }
 
 inline RigExecPointFrame
@@ -213,12 +231,28 @@ RigExecAsRr(const GfMatrix4d *matrices)
     return reinterpret_cast<const RrMat4d *>(matrices);
 }
 
+template <class M>
+const M *
+RigExecMatricesAs(const GfMatrix4d *matrices, size_t count,
+                  std::vector<M> *storage)
+{
+    if constexpr (std::is_same_v<M, RrMat4d>) {
+        return RigExecAsRr(matrices);
+    } else {
+        storage->clear();
+        storage->reserve(count);
+        for (size_t i = 0; i < count; ++i)
+            storage->push_back(RigExecToRr(matrices[i]));
+        return storage->data();
+    }
+}
+
 inline bool
 RigExecPointsToMatrix(const std::array<GfVec3d, 4> &restPoints,
                       const std::array<GfVec3d, 4> &posePoints,
                       GfMatrix4d *matrix)
 {
-    RrMat4d out;
+    RrMat4r out;
     const bool ok =
         RigExecPointsToMatrix(RigExecToRr(restPoints), RigExecToRr(posePoints),
                               matrix ? &out : nullptr);

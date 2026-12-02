@@ -8,6 +8,7 @@
 #include "rigExec/internal/moverPacket.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExecMath/geometryKernels.h"
+#include "rigExecMath/realMath.h"
 
 #include "pxr/usd/usdGeom/pointBased.h"
 
@@ -370,7 +371,7 @@ _OracleMatrixMover(const rigExec::RigExecMoverOracleContext &ctx)
     if (weightBlend == "radial" && ctx.envelope) {
         if (ctx.envelope->size() != points.size())
             return RigExecOracleResult::PassThrough;
-        const rigExec::RrMat4d rm = rigExec::RigExecToRr(m);
+        const rigExec::RrMat4r rm = rigExec::RigExecToRr(m);
         for (size_t i = 0; i < points.size(); ++i) {
             const GfMatrix4d partial = rigExec::RigExecToGf(
                 rigExec::RigExecPartialTransform(rm, (*ctx.envelope)[i]));

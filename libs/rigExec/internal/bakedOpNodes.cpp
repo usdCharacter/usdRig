@@ -24,6 +24,7 @@
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecStdTypes/array.h"
 #include "rigExecStdTypes/stdTypes.h"
+#include "rigExecMath/realConvert.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec3f.h"
@@ -588,7 +589,7 @@ BindOpRun(RigExecBakedProgramImpl &B, const RigExecBakedOpProgram &op,
     if (op.layout.writtenInputs.empty())
         return true;
     RigExecInputWriter writer = state->run->BeginInputEdit();
-    const rigExecStd::Mat4d identity(1.0);
+    const rigExecStd::Mat4r identity(1.0);
     const rigExecRig::PointFrame frame;
     const uint8_t no = 0;
     const auto seed = [&](const std::vector<uint32_t> &inputs,
@@ -2694,7 +2695,7 @@ RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
         for (size_t k = 0; k < joints.size(); ++k) {
             RigExecValueRef ref;
             ref.value = joints[k];
-            const auto *m = static_cast<const rigExecStd::Mat4d *>(
+            const auto *m = static_cast<const rigExecStd::Mat4r *>(
                 B.opState->run->GetValue(ref));
             if (!m)
                 return false;
@@ -2847,8 +2848,8 @@ RigExecBakedStageInputEdit::NativeSource(size_t k,
 {
     rigExecRig::PointFrame value;
     for (size_t i = 0; i < 4; ++i)
-        value.points[i] = rigExecStd::Vec3d(
-            frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+        value.points[i] =
+            RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
     value.flags = frame.flags;
     return _Write(_op ? _op->nativeInputs : _none, k, &value, ok);
 }
@@ -2872,8 +2873,8 @@ RigExecBakedStageInputEdit::XformSeed(size_t k, const RigExecPointFrame &frame,
     const std::vector<uint32_t> &inputs = _op->xformInputs;
     rigExecRig::PointFrame value;
     for (size_t i = 0; i < 4; ++i)
-        value.points[i] = rigExecStd::Vec3d(
-            frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+        value.points[i] =
+            RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
     value.flags = frame.flags;
     return _writer.IsOpen() && 2 * k + 1 < inputs.size() &&
            eval::WriteOpInput(_op->layout, &_writer, inputs[2 * k], &value) &&

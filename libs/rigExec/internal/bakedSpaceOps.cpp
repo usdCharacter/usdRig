@@ -6,6 +6,7 @@
 #include "rigExec/api/rigDesc.h"
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecMath/affineMath.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecOps/space/providerOps.h"
 #include "rigExecOps/space/spaceOps.h"
 #include "rigExecStdTypes/stdTypes.h"
@@ -39,8 +40,7 @@ void
 PutFrame(const RigExecPointFrame &frame, rigExecRig::PointFrame *out)
 {
     for (size_t i = 0; i < 4; ++i)
-        out->points[i] = rigExecStd::Vec3d(
-            frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+        out->points[i] = RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
     out->flags = frame.flags;
 }
 
@@ -116,13 +116,10 @@ ReadScalar(const RigExecTypedValueStore &store, RigExecValueId id, double *out)
 }
 
 void
-PutMatrix(const GfMatrix4d *matrix, rigExecStd::Mat4d *out)
+PutMatrix(const GfMatrix4d *matrix, rigExecStd::Mat4r *out)
 {
-    static_assert(sizeof(rigExecStd::Mat4d) == sizeof(GfMatrix4d),
-                  "a std matrix is sixteen doubles");
-    const GfMatrix4d identity(1.0);
-    std::memcpy(static_cast<void *>(out), (matrix ? matrix : &identity)->data(),
-                sizeof(GfMatrix4d));
+    *out = matrix ? RigExecConvertMat4<rigExecStd::Mat4r>(*matrix)
+                  : rigExecStd::Mat4r(1.0);
 }
 
 /// Whether \p id's value reads as arithmetic input class \p c this frame,
@@ -226,7 +223,7 @@ FillArithmetic(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
         return true;
     }
     case ProviderRead::Matrices: {
-        auto &list = ListOf<rigExecStd::Mat4d>(out);
+        auto &list = ListOf<rigExecStd::Mat4r>(out);
         list.Assign(count(ProviderClass::Matrix));
         each(ProviderClass::Matrix, [&](size_t k, RigExecValueId id) {
             PutMatrix(store.Read<GfMatrix4d>(id), &list[k]);
@@ -262,11 +259,11 @@ FillArithmetic(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
         return true;
     }
     case ProviderRead::Vectors: {
-        auto &list = ListOf<rigExecStd::Vec3d>(out);
+        auto &list = ListOf<rigExecStd::Vec3r>(out);
         list.Assign(count(ProviderClass::Vector));
         each(ProviderClass::Vector, [&](size_t k, RigExecValueId id) {
             if (const auto *v = store.Read<GfVec3d>(id))
-                list[k] = rigExecStd::Vec3d((*v)[0], (*v)[1], (*v)[2]);
+                list[k] = RigExecConvertVec3<rigExecStd::Vec3r>(*v);
         });
         return true;
     }
@@ -345,10 +342,10 @@ FillAffine(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
         return true;
     }
     case ProviderRead::AffineMatrices:
-        fill(AffineClass::Matrix, ListOf<rigExecStd::Mat4d>(out),
+        fill(AffineClass::Matrix, ListOf<rigExecStd::Mat4r>(out),
              [&](size_t k, RigExecValueId id) {
                  PutMatrix(store.Read<GfMatrix4d>(id),
-                           &ListOf<rigExecStd::Mat4d>(out)[k]);
+                           &ListOf<rigExecStd::Mat4r>(out)[k]);
              });
         return true;
     case ProviderRead::AffineDoubles:
@@ -372,11 +369,11 @@ FillAffine(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
              });
         return true;
     case ProviderRead::AffineVectors:
-        fill(AffineClass::Vector, ListOf<rigExecStd::Vec3d>(out),
+        fill(AffineClass::Vector, ListOf<rigExecStd::Vec3r>(out),
              [&](size_t k, RigExecValueId id) {
                  if (const auto *v = store.Read<GfVec3d>(id))
-                     ListOf<rigExecStd::Vec3d>(out)[k] =
-                         rigExecStd::Vec3d((*v)[0], (*v)[1], (*v)[2]);
+                     ListOf<rigExecStd::Vec3r>(out)[k] =
+                         RigExecConvertVec3<rigExecStd::Vec3r>(*v);
              });
         return true;
     case ProviderRead::AffineIntVectors:
@@ -406,7 +403,7 @@ FillAffine(const RigExecTypedValueStore &store, const RigExecProviderOp &op,
               static_cast<const VtDoubleArray *>(nullptr));
         return true;
     case ProviderRead::AffineMatrixItems:
-        items(AffineClass::MatrixItems, ListOf<rigExecStd::Mat4d>(out),
+        items(AffineClass::MatrixItems, ListOf<rigExecStd::Mat4r>(out),
               static_cast<const VtMatrix4dArray *>(nullptr));
         return true;
     case ProviderRead::AffineItemSpans: {

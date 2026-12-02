@@ -4,6 +4,7 @@
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecMath/avarScale.h"
 #include "rigExecMath/realConvert.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecOps/constraint/autoClavicleOps.h"
 #include "rigExecOps/pose/poseOps.h"
 #include "rigExecSchema/schemaNames.h"
@@ -204,8 +205,8 @@ InterpolatorPayload(const RigExecBakedProgramImpl::PoseInterpolator &interp,
     payload->poseCount = interp.poseSlots.size();
     payload->enableTranslation = interp.enableTranslation;
     payload->allowNegativeWeights = interp.allowNegativeWeights;
-    const auto vector = [](const RrVec3d &v) {
-        return rigExecStd::Vec3d(v[0], v[1], v[2]);
+    const auto vector = [](const RrVec3r &v) {
+        return RigExecConvertVec3<rigExecStd::Vec3r>(v);
     };
     if (interp.mapsSolve && interp.maps) {
         payload->solve = PoseSolve::Maps;
@@ -258,9 +259,9 @@ InterpolatorPayload(const RigExecBakedProgramImpl::PoseInterpolator &interp,
         payload->methodCoefficients = table.coefficients;
     } else {
         const RigExecRbfSolver &solver = interp.solver;
-        for (const RrVec3d &p : solver.GetPoses())
+        for (const RrVec3r &p : solver.GetPoses())
             payload->rbfPoses.push_back(vector(p));
-        for (const RrVec3d &t : solver.GetTranslations())
+        for (const RrVec3r &t : solver.GetTranslations())
             payload->rbfTranslations.push_back(vector(t));
         for (const RigExecRbfPoseType type : solver.GetPoseTypes())
             payload->rbfPoseTypes.push_back(uint32_t(type));
@@ -297,8 +298,7 @@ void
 PutFrame(const RigExecPointFrame &frame, rigExecRig::PointFrame *out)
 {
     for (size_t i = 0; i < 4; ++i)
-        out->points[i] = rigExecStd::Vec3d(
-            frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+        out->points[i] = RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
     out->flags = frame.flags;
 }
 
@@ -771,9 +771,8 @@ SwitchSetupOf(const RigExecBakedProgramImpl::SpaceSwitch &sw)
     rigExecOps::SpaceSwitchSetup setup;
     for (const auto filter : sw.kernelRecord.filters)
         setup.filters.push_back(int(filter));
-    setup.twistAxis = rigExecStd::Vec3d(sw.kernelRecord.twistAxis[0],
-                                        sw.kernelRecord.twistAxis[1],
-                                        sw.kernelRecord.twistAxis[2]);
+    setup.twistAxis =
+        RigExecConvertVec3<rigExecStd::Vec3r>(sw.kernelRecord.twistAxis);
     setup.affectTranslation = sw.kernelRecord.affectTranslation;
     setup.affectRotation = sw.kernelRecord.affectRotation;
     setup.affectScale = sw.kernelRecord.affectScale;

@@ -1,3 +1,4 @@
+#include "rigExecMath/realMath.h"
 #include "runtimePoseProjection.h"
 #include "rigExec/api/poseFrameReader.h"
 #include "rigExecSchema/schemaNames.h"
@@ -8,8 +9,9 @@
 
 namespace rigExec {
 namespace {
+template <class S>
 GfMatrix4d
-Matrix(const RrMat4d &source)
+Matrix(const RrMat4T<S> &source)
 {
     GfMatrix4d result(0.0);
     for (int row = 0; row < 4; ++row)

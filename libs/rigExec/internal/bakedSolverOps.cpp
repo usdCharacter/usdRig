@@ -9,6 +9,7 @@
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecStdTypes/stdTypes.h"
 #include "rigExec/api/gfMath.h"
+#include "rigExecMath/real.h"
 #include "rigExecMath/realConvert.h"
 
 #include "pxr/base/gf/math.h"
@@ -46,7 +47,7 @@ ToOp(const std::array<GfVec3d, 4> &points)
 {
     rigExecRig::PointLandmarks out;
     for (size_t i = 0; i < 4; ++i)
-        out[i] = rigExecStd::Vec3d(points[i][0], points[i][1], points[i][2]);
+        out[i] = RigExecConvertVec3<rigExecStd::Vec3r>(points[i]);
     return out;
 }
 

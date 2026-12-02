@@ -1,6 +1,7 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExecEvalCore/opSteps.h"
 #include "rigExecMath/poseCommitKernel.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecOps/constraint/harmonicsOps.h"
 #include "rigExecOps/solver/poseCommitOps.h"
 #include "rigExecOps/solver/singleChainIkOps.h"
@@ -80,8 +81,7 @@ ToOp(const RigExecPointFrame &f)
 {
     rigExecRig::PointFrame out;
     for (size_t i = 0; i < 4; ++i)
-        out.points[i] =
-            rigExecStd::Vec3d(f.points[i][0], f.points[i][1], f.points[i][2]);
+        out.points[i] = RigExecConvertVec3<rigExecStd::Vec3r>(f.points[i]);
     out.flags = f.flags;
     return out;
 }

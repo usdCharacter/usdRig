@@ -17,6 +17,7 @@
 #include "rigExecOps/weight/weightOps.h"
 #include "rigExecRigTypes/rigTypes.h"
 #include "rigExecMath/affineFrameKernel.h"
+#include "rigExecMath/realConvert.h"
 
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/base/tf/token.h"
@@ -1111,8 +1112,8 @@ RigExecBakedLookUpPoseVersion(const RigExecBakedProgramImpl &B,
     const RigExecPointFrame &frame = frames[lookup.object];
     auto &value = *static_cast<rigExecRig::PointFrame *>(out);
     for (size_t i = 0; i < 4; ++i)
-        value.points[i] = rigExecStd::Vec3d(
-            frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+        value.points[i] =
+            RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
     value.flags = frame.flags;
     return true;
 }
