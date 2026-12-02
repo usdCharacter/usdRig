@@ -47,7 +47,7 @@ RigExecProjectRuntimeFrame(const RigExecRuntimeReader &reader, UsdTimeCode time,
                            bool valid, std::string *error)
 {
     RigExecRigPose result;
-    result.time = time;
+    result.ticks = RigExecTicksOf(time);
     result.valid = valid;
     for (const auto &provider : reader.GetProviderFramePublications()) {
         if (provider.publicationRole & 1) {

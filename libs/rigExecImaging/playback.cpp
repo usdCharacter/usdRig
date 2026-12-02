@@ -7,6 +7,7 @@
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedSchedule.h"
 #include "rigExec/api/moverRegistry.h"
+#include "rigExec/api/usdTicks.h"
 #include "rigExec/internal/parallel.h"
 
 #include "pxr/base/tf/getenv.h"
@@ -240,7 +241,7 @@ RigExecBakedPlayback::Open(const std::string &resolvedPath, std::string *error)
         }
     }
     _upstreamApplied.clear();
-    _AdmitUpstream(UsdTimeCode(_reader->GetBakeTime()));
+    _AdmitUpstream(RigExecTimeCodeOf(_reader->GetBakeTime()));
     return true;
 }
 

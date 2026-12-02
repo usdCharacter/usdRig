@@ -409,10 +409,10 @@ RigExecRuntimeReader::TouchAnimatedInputs()
     _program->store.animatedTouched = true;
 }
 
-double
+RigExecTicks
 RigExecRuntimeReader::GetBakeTime() const
 {
-    return _program->file ? _program->file->bakeTime : 0.0;
+    return _program->file ? _program->file->bakeTime : 0;
 }
 
 std::string
@@ -516,7 +516,7 @@ RigExecRuntimeReader::FindHostInput(std::string_view name, size_t *input) const
 }
 
 bool
-RigExecRuntimeReader::GetHostInputsTime(double *time) const
+RigExecRuntimeReader::GetHostInputsTime(RigExecTicks *time) const
 {
     if (time)
         *time = GetBakeTime();

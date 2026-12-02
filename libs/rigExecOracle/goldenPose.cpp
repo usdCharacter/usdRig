@@ -370,12 +370,13 @@ RigExecOracleGoldenVisit(const std::string &leg, size_t ordinal,
                          const std::vector<RigExecGoldenValue> &values,
                          bool digestDomains)
 {
-    const UsdTimeCode time = frame.GetTime();
+    const RigExecTicks time = frame.GetTicks();
     std::string result =
         "visit " + RigExecOracleGoldenEscape(leg) + " " +
         std::to_string(ordinal) + " time=" +
-        (time.IsDefault() ? "default"
-                          : RigExecOracleGoldenDouble(time.GetValue())) +
+        (RigExecTicksIsDefault(time)
+             ? "default"
+             : RigExecOracleGoldenDouble(RigExecTicksToTimeCode(time))) +
         "\n";
     std::map<std::string, std::pair<size_t, std::string>> domains;
     for (const auto &value : values) {

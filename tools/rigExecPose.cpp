@@ -519,7 +519,8 @@ _VerifyOutputs(const rigExec::RigExecRigPose &native,
 {
     std::string error;
     const rigExec::RigExecSharedFrame runtime =
-        rigExec::RigExecProjectRuntimeFrame(reader, native.time, true, &error);
+        rigExec::RigExecProjectRuntimeFrame(
+            reader, rigExec::RigExecTimeCodeOf(native.ticks), true, &error);
     if (!runtime) {
         _VerifyPush(diffs, error);
         return;
@@ -891,7 +892,8 @@ RunVerifyBinary(const UsdStageRefPtr &stage, const SdfPath &rigPath,
 
     // The defaults: a fresh reader's run is the bake time's generation, in
     // every published output and ordered diagnostic. Not counted below.
-    const double bakeTime = reader->GetBakeTime();
+    const double bakeTime =
+        rigExec::RigExecTicksToTimeCode(reader->GetBakeTime());
     // What the drags are measured against: whether a value moved anything.
     {
         const rigExec::RigExecRigPose pose =

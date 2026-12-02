@@ -1565,6 +1565,12 @@ rigexec_link_registrations(testRigExecRigTypes
     TYPE_LIBRARIES rigExecStdTypes rigExecRigTypes)
 rigexec_add_test(NAME testRigExecRigTypes COMMAND testRigExecRigTypes)
 
+add_executable(testRigExecTicks tests/testRigExecTicks.cpp)
+target_link_libraries(testRigExecTicks PRIVATE rigExecOpCore)
+target_include_directories(testRigExecTicks PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/libs")
+rigexec_add_test(NAME testRigExecTicks COMMAND testRigExecTicks)
+
 if (RIGEXEC_WITH_USD)
 add_executable(testRigExecOpsMath tests/testRigExecOpsMath.cpp)
 target_link_libraries(testRigExecOpsMath PRIVATE rigExecOpCore)

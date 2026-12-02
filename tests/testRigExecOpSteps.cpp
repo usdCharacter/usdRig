@@ -2451,7 +2451,7 @@ TestKeyTable(const std::string &root)
             RigExecFrameCacheKey cacheKey;
             cacheKey.compiledRigSignature = 1;
             cacheKey.controlDigest = uint64_t(t);
-            CHECK(cache.Publish(cacheKey, UsdTimeCode(t),
+            CHECK(cache.Publish(cacheKey, RigExecNearestTicks(t),
                                 RigExecShareFrame(pose)));
             RigExecSharedFrame kept;
             CHECK(cache.Lookup(cacheKey, &kept) && kept);
@@ -2573,9 +2573,9 @@ TestKeyTable(const std::string &root)
         RigExecFrameCacheKey flatKey;
         flatKey.compiledRigSignature = 2;
         RigExecSharedFrame flatKept;
-        CHECK(
-            cache.Publish(flatKey, UsdTimeCode(1.0), RigExecShareFrame(flat)) &&
-            cache.Lookup(flatKey, &flatKept) && flatKept);
+        CHECK(cache.Publish(flatKey, RigExecTicksOfTimeCodes(1),
+                            RigExecShareFrame(flat)) &&
+              cache.Lookup(flatKey, &flatKept) && flatKept);
         if (flatKept) {
             CHECK(flatKept->GetCount(D::JointMatrix) == kept.size());
             for (size_t i = 0;

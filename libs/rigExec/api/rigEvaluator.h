@@ -11,6 +11,7 @@
 #include "rigExec/internal/moverGraphTypes.h"
 #include "rigExec/api/profiler.h"
 #include "rigExec/api/programView.h"
+#include "rigExec/api/usdTicks.h"
 #include "rigExec/internal/solverKernels.h"
 #include "rigExec/internal/valueAddress.h"
 
@@ -211,7 +212,7 @@ private:
 
 /// One evaluated generation of a rig.
 struct RigExecRigPose : RigExecFrameDomains {
-    UsdTimeCode time = UsdTimeCode::Default();
+    RigExecTicks ticks = kRigExecDefaultTicks;
     bool valid = false;
 
     /// The rig's named op node outputs (point arrays op nodes computed), as
@@ -1485,7 +1486,7 @@ private:
     void _ClearValueCachesWholesale(bool avarValuesOnly);
     bool _wholesaleValueClears = false;
     /// Evaluate's body; Evaluate notifies the observers around it.
-    RigExecRigPose _EvaluateGeneration(UsdTimeCode time);
+    RigExecRigPose _EvaluateGeneration(RigExecTicks ticks);
     /// One transform-valued input to a pose-domain constraint.
     ///
     /// RigExec providers publish computePointFrame and are therefore tapped;
