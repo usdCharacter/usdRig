@@ -30,6 +30,7 @@ from pxr import Gf, Plug, Sdf, Tf, Ts, Usd, UsdGeom  # noqa: E402
 import gizmoFrames  # noqa: E402
 import gizmoRotation  # noqa: E402
 import gizmoTargets  # noqa: E402
+import rigexec_test_tol  # noqa: E402
 
 
 def _Check(condition, message):
@@ -44,6 +45,11 @@ def _Close(a, b, tol=1e-6):
 def _MatClose(a, b, tol=1e-6):
     return all(_Close(a[r][c], b[r][c], tol)
                for r in range(4) for c in range(4))
+
+
+def _NativeClose(native, replica, tol):
+    extent = Gf.Vec3d(replica.ExtractTranslation()).GetLength()
+    return rigexec_test_tol.CloseMatrix(native, replica, extent, tol)
 
 
 def _RegisterSchema():
@@ -213,7 +219,7 @@ def TestRigFramesReplica():
     for prim, frames in ((parent, pf), (child, cf)):
         native = pose.control_frame(str(prim.GetPath())).to_matrix4()
         nm = Gf.Matrix4d(*native)
-        _Check(_MatClose(nm, frames.posed, 1e-5),
+        _Check(_NativeClose(nm, frames.posed, 1e-5),
                "%s replica vs native:\n%s\n%s" % (prim.GetName(), nm,
                                                   frames.posed))
 
@@ -237,7 +243,7 @@ def TestDefaultSpacesAndUnits():
         if rig:
             matrix = Gf.Matrix4d(*rig.evaluate(-1.0).control_frame(
                 str(child.GetPath())).to_matrix4())
-            _Check(_MatClose(matrix, frames.posed, 1e-5),
+            _Check(_NativeClose(matrix, frames.posed, 1e-5),
                    "default spaces replica vs native:\n%s\n%s"
                    % (matrix, frames.posed))
         return frames
@@ -357,7 +363,7 @@ def TestVolumeWeightScale():
     # weight_frame returns the 16-number matrix directly, not a PointFrame
     # (python/_rigexec.cpp, the weight_frame binding uses _Mat4ToVec).
     nm = Gf.Matrix4d(*pose.weight_frame(str(sphere.GetPath())))
-    _Check(_MatClose(nm, sf.posed, 1e-5),
+    _Check(_NativeClose(nm, sf.posed, 1e-5),
            "volume weight replica vs native:\n%s\n%s" % (nm, sf.posed))
 
 
