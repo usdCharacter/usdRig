@@ -153,9 +153,10 @@ RigExecBindAutoClavicle(const RigExecSceneDescriptors &scene,
     VtDoubleArray gains;
     TfToken kernel = _tokens->gaussian;
     float regularization = 0;
-    if (!Constant(source, property(_tokens->rigExecIkValue), &c.ikValue,
-                  error) ||
-        !Constant(source, property(_tokens->inputsGain), &c.gain, error) ||
+    double ikValue = c.ikValue;
+    double gain = c.gain;
+    if (!Constant(source, property(_tokens->rigExecIkValue), &ikValue, error) ||
+        !Constant(source, property(_tokens->inputsGain), &gain, error) ||
         !Constant(source, property(_tokens->rigExecBasis), &basis, error) ||
         !Constant(source, property(_tokens->rigExecPoseRotations), &rotations,
                   error) ||
@@ -166,6 +167,8 @@ RigExecBindAutoClavicle(const RigExecSceneDescriptors &scene,
         !Constant(source, property(_tokens->rigExecRegularization),
                   &regularization, error))
         return false;
+    c.ikValue = rigExec::RigExecToReal(ikValue);
+    c.gain = rigExec::RigExecToReal(gain);
     for (int r = 0; r < 3; ++r)
         for (int k = 0; k < 3; ++k)
             c.basis[r * 3 + k] = RigExecToReal(basis[r][k]);

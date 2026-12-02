@@ -244,13 +244,15 @@ RigExecTranslateSceneSolver(const RigExecSceneDescriptors &scene,
             !bind(_tokens->inputsTwist, 0.0f))
             return false;
         TfToken policy, scaling;
+        double scaleCalibration = s.ikParams.limb.scaleCalibration;
         if (!token(_tokens->rigExecStretchPolicy, _tokens->uniformSegments,
                    &policy) ||
             !token(_tokens->rigExecSegmentScale, _tokens->none, &scaling) ||
             !read(path.AppendProperty(_tokens->rigExecScaleCalibration),
-                  UsdTimeCode::Default(), &s.ikParams.limb.scaleCalibration,
-                  true))
+                  UsdTimeCode::Default(), &scaleCalibration, true))
             return false;
+        s.ikParams.limb.scaleCalibration =
+            rigExec::RigExecToReal(scaleCalibration);
         s.ikParams.softDistancePolicy = policy == SchemaValueText::softDistance;
         s.ikParams.scaleSegments = scaling == SchemaValueText::toChild;
         s.ikParams.preferredBendRadians = rigExec::RigExecToReal(
