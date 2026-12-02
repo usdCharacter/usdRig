@@ -194,7 +194,8 @@ Twist(int axis, RigExecReal *q)
 inline void
 TwistAngleForm(RigExecReal *q)
 {
-    RigExecReal angle = RigExecReal(2.0) * std::atan2(q[0] + q[1] + q[2], q[3]);
+    RigExecReal angle =
+        RigExecReal(2.0) * RigExecScratchAtan2(q[0] + q[1] + q[2], q[3]);
     if (angle > kPi) {
         angle -= 2.0 * kPi;
     } else if (angle < -kPi) {
@@ -247,7 +248,7 @@ ArcLength(const RigExecReal *a, const RigExecReal *b)
     if (dotSqr > 1.0) {
         return 0.0;
     }
-    return std::acos(RigExecReal(2.0) * dotSqr - RigExecReal(1.0));
+    return RigExecScratchAcos(RigExecReal(2.0) * dotSqr - RigExecReal(1.0));
 }
 
 inline RigExecReal
@@ -304,10 +305,10 @@ Weight(RigExecRbfWeightFunction function, RigExecReal distance,
         return std::max(RigExecReal(0.0),
                         RigExecReal(1.0) - Power(distance / radius, 5));
     case RigExecRbfWeightFunction::Exponential:
-        return std::exp(-RigExecReal(2.0) * distance / radius);
+        return RigExecScratchExp(-RigExecReal(2.0) * distance / radius);
     case RigExecRbfWeightFunction::Gaussian:
     default:
-        return std::exp(-distance / (radius * radius));
+        return RigExecScratchExp(-distance / (radius * radius));
     }
 }
 

@@ -91,8 +91,8 @@ RigExecLimbSegmentLengthsT(S restUpper, S restLower, S dist, S poleUpper,
     const S soft = std::max(p.softDistance, S(0.0));
     if (chain > kRigExecLengthEpsilon) {
         if (soft > kRigExecLengthEpsilon && dist > chain - soft) {
-            const S eased =
-                chain - soft * std::exp(-(dist - (chain - soft)) / soft);
+            const S eased = chain - soft * RigExecScratchExp(
+                                               -(dist - (chain - soft)) / soft);
             if (eased > kRigExecLengthEpsilon) {
                 k = dist / eased;
             }

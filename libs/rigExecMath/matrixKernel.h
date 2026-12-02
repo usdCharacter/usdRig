@@ -232,9 +232,9 @@ RigExecDecomposePartialTransformKernel(const M &transform)
         const RigExecReal norm = std::sqrt(real * real + sine * sine);
         const RigExecReal halfAngle =
             std::abs(norm - RigExecReal(1.0)) <= kRigExecUnitNormTolerance
-                ? std::atan2(sine, real)
-                : std::acos(std::min(std::max(real, -RigExecReal(1.0)),
-                                     RigExecReal(1.0)));
+                ? RigExecScratchAtan2(sine, real)
+                : RigExecScratchAcos(std::min(std::max(real, -RigExecReal(1.0)),
+                                              RigExecReal(1.0)));
         d.angle = rigExec::RigExecToReal(
             halfAngle *
             (RigExecReal(360.0) / RigExecReal(3.14159265358979323846)));
@@ -254,7 +254,7 @@ RigExecDecomposePartialTransformKernel(const M &transform)
     d.along = matrixDetail::Dot(d.translation, d.axis);
     const D across = d.translation - d.axis * d.along;
     const RigExecReal half =
-        RigExecReal(0.5) / std::tan(RigExecReal(0.5) * radians);
+        RigExecReal(0.5) / RigExecScratchTan(RigExecReal(0.5) * radians);
     d.pivot = across * 0.5 + matrixDetail::Cross(d.axis, across) * half;
     return d;
 }

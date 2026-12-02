@@ -52,7 +52,7 @@ template <class FrameT> struct RrPoseMathT {
     }
     static void SinCos(RigExecReal v, RigExecReal *s, RigExecReal *c)
     {
-        RrSinCos(v, s, c);
+        RigExecScratchSinCos(v, s, c);
     }
     static Quat QuatFromComponents(RigExecReal w, RigExecReal x, RigExecReal y,
                                    RigExecReal z)

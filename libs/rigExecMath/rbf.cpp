@@ -48,7 +48,7 @@ RigExecRbfGaussian(RigExecReal distance, RigExecReal radius)
                                             : RigExecReal(0.0);
     }
     const RigExecReal ratio = distance / radius;
-    return std::exp(-(ratio * ratio));
+    return RigExecScratchExp(-(ratio * ratio));
 }
 
 RigExecReal
@@ -126,8 +126,10 @@ RigExecRbfQuaternionFromEuler(const RrVec3r &euler)
     const RigExecReal hx = euler[0] * RigExecReal(0.5);
     const RigExecReal hy = euler[1] * RigExecReal(0.5);
     const RigExecReal hz = euler[2] * RigExecReal(0.5);
-    const RigExecReal cx = std::cos(hx), cy = std::cos(hy), cz = std::cos(hz);
-    const RigExecReal sx = std::sin(hx), sy = std::sin(hy), sz = std::sin(hz);
+    const RigExecReal cx = RigExecScratchCos(hx), cy = RigExecScratchCos(hy),
+                      cz = RigExecScratchCos(hz);
+    const RigExecReal sx = RigExecScratchSin(hx), sy = RigExecScratchSin(hy),
+                      sz = RigExecScratchSin(hz);
     return MakeQuat(cx * cy * cz + sx * sy * sz, sx * cy * cz - cx * sy * sz,
                     cx * sy * cz + sx * cy * sz, cx * cy * sz - sx * sy * cz);
 }
@@ -145,11 +147,12 @@ RigExecRbfEulerFromQuaternion(const RrQuatr &quaternion)
     const RigExecReal sinp = RigExecReal(2.0) * (w * y - z * x);
     const RigExecReal pitch = std::abs(sinp) >= RigExecReal(1.0)
                                   ? std::copysign(kPi / RigExecReal(2.0), sinp)
-                                  : std::asin(sinp);
+                                  : RigExecScratchAsin(sinp);
     const RigExecReal siny = RigExecReal(2.0) * (w * z + x * y);
     const RigExecReal cosy =
         RigExecReal(1.0) - RigExecReal(2.0) * (y * y + z * z);
-    return RrVec3r(std::atan2(sinr, cosr), pitch, std::atan2(siny, cosy));
+    return RrVec3r(RigExecScratchAtan2(sinr, cosr), pitch,
+                   RigExecScratchAtan2(siny, cosy));
 }
 
 RigExecReal
@@ -157,7 +160,7 @@ RigExecRbfAngleBetween(const RrQuatr &first, const RrQuatr &second)
 {
     const RigExecReal dot = QuatDot(first, second);
     return RigExecReal(2.0) *
-           std::acos(std::min(RigExecReal(1.0), std::abs(dot)));
+           RigExecScratchAcos(std::min(RigExecReal(1.0), std::abs(dot)));
 }
 
 void
@@ -218,7 +221,7 @@ RigExecRbfSlerpEuler(const RrVec3r &first, const RrVec3r &second,
         dot = -dot;
     }
     dot = std::min(RigExecReal(1.0), std::max(-RigExecReal(1.0), dot));
-    const RigExecReal theta = std::acos(dot);
+    const RigExecReal theta = RigExecScratchAcos(dot);
 
     RigExecReal b[4];
     if (theta < 1.0e-6) {
@@ -227,10 +230,11 @@ RigExecRbfSlerpEuler(const RrVec3r &first, const RrVec3r &second,
         b[2] = start.GetImaginary()[1];
         b[3] = start.GetImaginary()[2];
     } else {
-        const RigExecReal sine = std::sin(theta);
+        const RigExecReal sine = RigExecScratchSin(theta);
         const RigExecReal firstShare =
-            std::sin((RigExecReal(1.0) - amount) * theta) / sine;
-        const RigExecReal secondShare = std::sin(amount * theta) / sine;
+            RigExecScratchSin((RigExecReal(1.0) - amount) * theta) / sine;
+        const RigExecReal secondShare =
+            RigExecScratchSin(amount * theta) / sine;
         b[0] = start.GetReal() * firstShare + end.GetReal() * secondShare;
         for (int i = 0; i < 3; ++i) {
             b[i + 1] = start.GetImaginary()[i] * firstShare +

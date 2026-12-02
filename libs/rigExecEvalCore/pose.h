@@ -865,9 +865,9 @@ DecomposePartialTransform(const typename Math::Mat4 &transform)
         const RigExecReal norm = std::sqrt(w * w + len * len);
         const RigExecReal x =
             std::abs(norm - RigExecReal(1.0)) <= kRigExecUnitNormTolerance
-                ? std::atan2(len, w)
-                : std::acos(std::min(std::max(w, -RigExecReal(1.0)),
-                                     RigExecReal(1.0)));
+                ? RigExecScratchAtan2(len, w)
+                : RigExecScratchAcos(std::min(std::max(w, -RigExecReal(1.0)),
+                                              RigExecReal(1.0)));
         rotAxis = Scale3<Math>(im, RigExecReal(1.0) / len);
         if (std::fabs(Dot3<Math>(rotAxis, rotAxis) - 1.0) >=
             kRigExecUnitAxisTolerance) {
@@ -934,7 +934,7 @@ ApplyPartialDecomposition(const PosePartialDecompositionT<Math> &d,
     const typename Math::Vec3 across =
         Sub3<Math>(translation, Scale3<Math>(axis, along));
     const RigExecReal half =
-        RigExecReal(0.5) / std::tan(RigExecReal(0.5) * radians);
+        RigExecReal(0.5) / RigExecScratchTan(RigExecReal(0.5) * radians);
     const typename Math::Vec3 pivot =
         Add3<Math>(Scale3<Math>(across, 0.5),
                    Scale3<Math>(Cross3<Math>(axis, across), half));
@@ -1001,7 +1001,7 @@ RotateOntoProjected(const typename Math::Vec3 &v1,
     const RigExecReal cosTheta = Dot3<Math>(v1Proj, v2Proj);
     RigExecReal theta = 0;
     if (!(std::fabs(sinTheta) < 1e-6 && std::fabs(cosTheta) < 1e-6)) {
-        theta = std::atan2(sinTheta, cosTheta);
+        theta = RigExecScratchAtan2(sinTheta, cosTheta);
     }
     constexpr RigExecReal pi = 3.141592653589793;
     PoseRotationT<Math> out;
@@ -1573,8 +1573,8 @@ RotationOnlyUp(const typename Math::Mat4 &up, bool rotationOnly,
         const RigExecReal norm = std::sqrt(w * w + len * len);
         const RigExecReal x =
             std::abs(norm - RigExecReal(1.0)) <= kRigExecUnitNormTolerance
-                ? std::atan2(len, w)
-                : std::acos(pose_ops::Clamp(w, -1.0, 1.0));
+                ? RigExecScratchAtan2(len, w)
+                : RigExecScratchAcos(pose_ops::Clamp(w, -1.0, 1.0));
         rotation.axis = pose_ops::Scale3<Math>(im, RigExecReal(1.0) / len);
         constexpr RigExecReal pi = RigExecReal(3.141592653589793);
         rotation.angle = RigExecReal(2.0) * (x * (RigExecReal(180.0) / pi));

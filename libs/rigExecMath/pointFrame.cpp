@@ -181,8 +181,8 @@ RigExecReconstructFrame(const std::array<RrVec3r, 4> &restPoints,
         break;
     }
 
-    const RigExecReal c = std::cos(args.twist);
-    const RigExecReal s = std::sin(args.twist);
+    const RigExecReal c = RigExecScratchCos(args.twist);
+    const RigExecReal s = RigExecScratchSin(args.twist);
     const RrVec3r crossUp = RrCross(eAim, eUp);
     const RrVec3r crossSide = RrCross(eAim, eSide);
     const RrVec3r eUpT = c * eUp + s * crossUp;

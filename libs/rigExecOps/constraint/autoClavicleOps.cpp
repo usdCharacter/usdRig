@@ -166,7 +166,7 @@ AutoClavicleOne(const RigExecOpBatch &batch, size_t k, std::string *error)
             InOr(io, AutoClavicleScaleCalibration(), rigExec::RigExecReal(0.0));
         f.twistRadians =
             InOr(io, AutoClavicleTwist(), rigExec::RigExecReal(0.0)) *
-            std::acos(-rigExec::RigExecReal(1.0)) / 180;
+            rigExec::RigExecScratchAcos(-rigExec::RigExecReal(1.0)) / 180;
         f.limbRestUpper =
             OriginDistance((*rests)[0], (*rests)[1]) +
             InOr(io, AutoClavicleUpperOffset(), rigExec::RigExecReal(0.0));

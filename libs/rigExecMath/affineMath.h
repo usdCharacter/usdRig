@@ -61,7 +61,8 @@ template <class Real> struct RrAffineMathT {
     }
     static Mat4 Rotation(const Vec3d &axis, Real degrees)
     {
-        return Mat4(RrRotationT<Real>(axis, degrees), Vec3d(0.0));
+        return RrScratchTransform<Mat4>(RrRotationT<Real>(axis, degrees),
+                                        Vec3d(0.0));
     }
     static Quat RotationQuat(const Mat3 &m)
     {

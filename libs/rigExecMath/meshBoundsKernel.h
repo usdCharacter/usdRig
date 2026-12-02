@@ -45,7 +45,7 @@ RigExecApplyVolumeCorrectKernel(std::vector<Point> *points,
     }
     // Uniform scale about the centroid moving the bound volume toward the
     // reference; strength blends the correction.
-    const RigExecReal full = std::cbrt(referenceVolume / current);
+    const RigExecReal full = RigExecScratchCbrt(referenceVolume / current);
     const RigExecReal scale =
         RigExecReal(1.0) +
         std::min(std::max(strength, RigExecReal(0.0)), RigExecReal(1.0)) *

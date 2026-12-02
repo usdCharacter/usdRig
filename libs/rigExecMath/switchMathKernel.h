@@ -413,12 +413,12 @@ RigExecMaskTransformT(const Mat4 &m, const bool translation[3],
             r02 < -RigExecReal(1.0)
                 ? -RigExecReal(1.0)
                 : (r02 > RigExecReal(1.0) ? RigExecReal(1.0) : r02);
-        y = std::asin(sinY);
+        y = RigExecScratchAsin(sinY);
         if (std::abs(sinY) < 1.0 - kRigExecGimbalEpsilon) {
-            x = rigExec::RigExecToReal(std::atan2(r[1][2], r[2][2]));
-            z = rigExec::RigExecToReal(std::atan2(r[0][1], r[0][0]));
+            x = rigExec::RigExecToReal(RigExecScratchAtan2(r[1][2], r[2][2]));
+            z = rigExec::RigExecToReal(RigExecScratchAtan2(r[0][1], r[0][0]));
         } else {
-            x = rigExec::RigExecToReal(std::atan2(-r[2][1], r[1][1]));
+            x = rigExec::RigExecToReal(RigExecScratchAtan2(-r[2][1], r[1][1]));
             z = 0.0;
         }
         const Vec3 axes[3] = {Vec3(1.0, 0.0, 0.0), Vec3(0.0, 1.0, 0.0),

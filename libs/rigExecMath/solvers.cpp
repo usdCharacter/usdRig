@@ -56,7 +56,7 @@ RigExecApplyFkJointGroups(const std::vector<RrFkChainElement> &elements,
 
 namespace {
 
-const RigExecReal kPi = std::acos(-RigExecReal(1));
+const RigExecReal kPi = RigExecScratchAcos(-RigExecReal(1));
 
 }
 
@@ -265,19 +265,20 @@ RigExecApplyAimConstraint(const RrPointFrame &input,
                                        ? -RigExecReal(1.0)
                                        : RigExecReal(1.0);
 
-    const RrRotationr full(a0, a1);
+    const RrRotationr full = RrScratchRotateInto(a0, a1);
     const RrRotationr partial(full.GetAxis(), full.GetAngle() * weight);
-    const RrVec3r newAim = weight >= RigExecReal(1.0)
-                               ? a1
-                               : partial.TransformDir(a0).GetNormalized();
+    const RrVec3r newAim =
+        weight >= RigExecReal(1.0)
+            ? a1
+            : RrScratchTransformDir(partial, a0).GetNormalized();
 
     const RigExecReal upLen = inUp.GetLength();
     const RigExecReal sideLen = inSide.GetLength();
     RrVec3r up = inUp;
     up -= newAim * RrDot(newAim, up);
     if (up.GetLength() < kRigExecLengthEpsilon) {
-        up = weight >= 1.0 ? full.TransformDir(inUp)
-                           : partial.TransformDir(inUp);
+        up = weight >= 1.0 ? RrScratchTransformDir(full, inUp)
+                           : RrScratchTransformDir(partial, inUp);
         up -= newAim * RrDot(newAim, up);
     }
     if (up.GetLength() < kRigExecLengthEpsilon) {

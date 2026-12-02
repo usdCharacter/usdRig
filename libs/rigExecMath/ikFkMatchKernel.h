@@ -220,8 +220,8 @@ inline M4
 AxisRotation(int axis, RigExecReal degrees)
 {
     const RigExecReal a =
-        degrees * std::acos(-RigExecReal(1.0)) / RigExecReal(180.0);
-    const RigExecReal c = std::cos(a), s = std::sin(a);
+        degrees * RigExecScratchAcos(-RigExecReal(1.0)) / RigExecReal(180.0);
+    const RigExecReal c = RigExecScratchCos(a), s = RigExecScratchSin(a);
     M4 m = Identity();
     const int i = (axis + 1) % 3, j = (axis + 2) % 3;
     m[i * 4 + i] = c;
@@ -315,13 +315,14 @@ DecomposeEuler(const M4 &rot, const char order[3], const RigExecReal hint[3],
     const bool cyclic = (j == (i + 1) % 3);
     const RigExecReal e = cyclic ? RigExecReal(1.0) : -RigExecReal(1.0);
     const auto C = [&](int r, int c) { return rot[c * 4 + r]; };
-    const RigExecReal cosB = std::hypot(C(k, j), C(k, k));
-    const RigExecReal b = std::atan2(-e * C(k, i), cosB);
+    const RigExecReal cosB = RigExecScratchHypot(C(k, j), C(k, k));
+    const RigExecReal b = RigExecScratchAtan2(-e * C(k, i), cosB);
     RigExecReal a, g;
-    const RigExecReal deg = RigExecReal(180.0) / std::acos(-RigExecReal(1.0));
+    const RigExecReal deg =
+        RigExecReal(180.0) / RigExecScratchAcos(-RigExecReal(1.0));
     if (cosB > kRigExecGimbalEpsilon) {
-        a = std::atan2(e * C(k, j), C(k, k));
-        g = std::atan2(e * C(j, i), C(i, i));
+        a = RigExecScratchAtan2(e * C(k, j), C(k, k));
+        g = RigExecScratchAtan2(e * C(j, i), C(i, i));
     } else {
         // Gimbal lock: keep the hint's first angle, solve the last.
         a = hint[i] / deg;
@@ -331,7 +332,7 @@ DecomposeEuler(const M4 &rot, const char order[3], const RigExecReal hint[3],
         if (!Inverse(partial, &inverse))
             inverse = Identity();
         const M4 residual = Mul(inverse, rot);
-        g = std::atan2(e * residual[i * 4 + j], residual[i * 4 + i]);
+        g = RigExecScratchAtan2(e * residual[i * 4 + j], residual[i * 4 + i]);
     }
     RigExecReal first[3], second[3];
     first[i] = a * deg;
@@ -399,7 +400,8 @@ inline void
 Rotate(const RigExecReal v[3], const RigExecReal axis[3], RigExecReal radians,
        RigExecReal out[3])
 {
-    const RigExecReal c = std::cos(radians), s = std::sin(radians);
+    const RigExecReal c = RigExecScratchCos(radians),
+                      s = RigExecScratchSin(radians);
     const RigExecReal d = Dot3(axis, v);
     const RigExecReal cross[3] = {axis[1] * v[2] - axis[2] * v[1],
                                   axis[2] * v[0] - axis[0] * v[2],

@@ -258,7 +258,8 @@ inline void
 RotateAbout(const RigExecReal *v, const RigExecReal *axis, RigExecReal angle,
             RigExecReal *out)
 {
-    const RigExecReal c = std::cos(angle), s = std::sin(angle);
+    const RigExecReal c = RigExecScratchCos(angle),
+                      s = RigExecScratchSin(angle);
     RigExecReal kxv[3];
     Cross(axis, v, kxv);
     const RigExecReal kv = Dot(axis, v);
@@ -282,7 +283,7 @@ SlerpUnit(const RigExecReal *a, const RigExecReal *b, RigExecReal t,
     }
     RigExecReal axis[3];
     Cross(a, b, axis);
-    const RigExecReal angle = std::atan2(Normalize(axis), Dot(a, b));
+    const RigExecReal angle = RigExecScratchAtan2(Normalize(axis), Dot(a, b));
     if (angle < kRigExecAngleEpsilon) {
         out[0] = a[0], out[1] = a[1], out[2] = a[2];
         return;
@@ -318,7 +319,7 @@ AngleBetween(const RigExecReal *a, const RigExecReal *b)
     const RigExecReal dot =
         a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
     return RigExecReal(2.0) *
-           std::acos(std::min(RigExecReal(1.0), std::abs(dot)));
+           RigExecScratchAcos(std::min(RigExecReal(1.0), std::abs(dot)));
 }
 
 /// Pose weights of the swing taking the basis X axis onto unit `d`
@@ -361,7 +362,7 @@ PoseWeights(const RigExecAutoClavicleConstantsView &c, const RigExecReal *d,
                 : angle / width;
         kernels[i] = c.kernel == 1
                          ? std::max(RigExecReal(0.0), RigExecReal(1.0) - ratio)
-                         : std::exp(-(ratio * ratio));
+                         : RigExecScratchExp(-(ratio * ratio));
     }
     for (size_t row = 0; row < n; ++row) {
         RigExecReal total = 0.0;
@@ -449,7 +450,8 @@ RigExecAutoClavicleShift(const RigExecAutoClavicleConstantsView &c,
         *wOut = w;
         RigExecReal axis[3];
         Cross(d0, d, axis);
-        const RigExecReal angle = std::atan2(Normalize(axis), Dot(d0, d)) * w;
+        const RigExecReal angle =
+            RigExecScratchAtan2(Normalize(axis), Dot(d0, d)) * w;
         if (!(angle > kRigExecAngleEpsilon))
             return;
         RigExecReal arm[3] = {origin[0] - pivot[0], origin[1] - pivot[1],
@@ -576,8 +578,8 @@ RigExecAutoClavicleShift(const RigExecAutoClavicleConstantsView &c,
                 // The solver's twist turns the bend plane about the aim.
                 RigExecReal vb[3];
                 Cross(v, bend, vb);
-                const RigExecReal c = std::cos(f.twistRadians);
-                const RigExecReal s = std::sin(f.twistRadians);
+                const RigExecReal c = RigExecScratchCos(f.twistRadians);
+                const RigExecReal s = RigExecScratchSin(f.twistRadians);
                 for (int k = 0; k < 3; ++k)
                     bend[k] = bend[k] * c + vb[k] * s;
             }

@@ -377,7 +377,7 @@ RigExecBone2dCrossScaleT(RigExecBone2dScaling scaling, S sx, S squashFactor)
         if (!(magnitude >= kRigExecBone2dMinScale)) {
             return S(1.0);
         }
-        return std::pow(magnitude, -squashFactor);
+        return RigExecScratchPow(magnitude, -squashFactor);
     }
     case RigExecBone2dScaling::Normal:
         break;
@@ -447,7 +447,7 @@ RigExecBone2dRestFromLandmarks(const RigExecReal origin[3],
         rest->x = origin[0];
         rest->y = origin[1];
         rest->angle =
-            std::atan2(x[1], x[0]) *
+            RigExecScratchAtan2(x[1], x[0]) *
             (RigExecReal(180.0) / RigExecReal(3.14159265358979323846));
     }
     return true;

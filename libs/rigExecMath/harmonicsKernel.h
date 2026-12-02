@@ -120,8 +120,8 @@ inline RigExecReal
 RigExecHarmonicsEnvelope(RigExecReal phase, RigExecReal length,
                          RigExecReal decay, RigExecReal termination)
 {
-    const RigExecReal fall =
-        std::exp(-decay * phase / length) - phase * std::exp(-decay) / length;
+    const RigExecReal fall = RigExecScratchExp(-decay * phase / length) -
+                             phase * RigExecScratchExp(-decay) / length;
     return (RigExecReal(1.0) - termination) * fall + termination;
 }
 
@@ -161,7 +161,7 @@ RigExecHarmonicsOffset(const RigExecHarmonicsSettings &settings,
         const RigExecReal *next = positions[i + 1];
         const RigExecReal phase = RigExecReal(k) * settings.frequency;
         const RigExecReal ring =
-            std::sin(phase * toRadians) *
+            RigExecScratchSin(phase * toRadians) *
             RigExecHarmonicsEnvelope(phase, length, parameters.decay,
                                      parameters.termination);
         for (int a = 0; a < 3; ++a) {

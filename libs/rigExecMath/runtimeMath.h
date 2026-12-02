@@ -2247,6 +2247,104 @@ RrMat4T<S>::SetTransform(const RrRotationT<R> &rotate, const Vec3 &translate)
 }
 
 template <class S>
+inline RrQuatT<S>
+RrScratchQuat(const RrRotationT<S> &rotation)
+{
+    const S radians =
+        static_cast<S>(RrDegreesToRadians(rotation.GetAngle()) / 2.0);
+    S sinR, cosR;
+    RigExecScratchSinCos(radians, &sinR, &cosR);
+    return RrQuatT<S>(cosR, rotation.GetAxis() * sinR).GetNormalized();
+}
+
+template <class S>
+inline RrRotationT<S>
+RrScratchRotateInto(const RrVec3T<S> &rotateFrom, const RrVec3T<S> &rotateTo)
+{
+    const RrVec3T<S> from = rotateFrom.GetNormalized();
+    const RrVec3T<S> to = rotateTo.GetNormalized();
+    const S cos = RrDot(from, to);
+    RrRotationT<S> rotation;
+    if (cos > 0.9999999)
+        return rotation.SetIdentity();
+    if (cos < -0.9999999) {
+        RrVec3T<S> tmp = RrCross(from, RrVec3T<S>(1.0, 0.0, 0.0));
+        if (tmp.GetLength() < 0.00001)
+            tmp = RrCross(from, RrVec3T<S>(0.0, 1.0, 0.0));
+        return rotation.SetAxisAngle(tmp.GetNormalized(), 180.0);
+    }
+    const RrVec3T<S> axis = RrCross(rotateFrom, rotateTo).GetNormalized();
+    return rotation.SetAxisAngle(
+        axis, static_cast<S>(RrRadiansToDegrees(RigExecScratchAcos(cos))));
+}
+
+template <class Rotation>
+inline constexpr bool kRrScratchRotation =
+    std::is_same_v<Rotation, RrRotationT<float>>;
+
+template <class M, class Rotation>
+inline void
+RrScratchSetRotate(M &m, const Rotation &rotation)
+{
+    if constexpr (kRrScratchRotation<Rotation>)
+        m.SetRotate(RrScratchQuat(rotation));
+    else
+        m.SetRotate(rotation);
+}
+
+template <class M, class Rotation, class V>
+inline M
+RrScratchTransform(const Rotation &rotation, const V &translate)
+{
+    if constexpr (kRrScratchRotation<Rotation>) {
+        M m;
+        m.SetRotate(RrScratchQuat(rotation));
+        m.SetTranslateOnly(translate);
+        return m;
+    } else {
+        return M(rotation, translate);
+    }
+}
+
+template <class Rotation, class V>
+inline V
+RrScratchTransformDir(const Rotation &rotation, const V &v)
+{
+    if constexpr (kRrScratchRotation<Rotation>)
+        return RrMat4T<float>()
+            .SetRotate(RrScratchQuat(rotation))
+            .TransformDir(v);
+    else
+        return rotation.TransformDir(v);
+}
+
+template <class S>
+inline RrQuatT<S>
+RrScratchSlerp(double alpha, const RrQuatT<S> &q0, const RrQuatT<S> &q1)
+{
+    double cosTheta =
+        q0.GetImaginary() * q1.GetImaginary() + q0.GetReal() * q1.GetReal();
+    bool flip1 = false;
+    if (cosTheta < 0.0) {
+        cosTheta = -cosTheta;
+        flip1 = true;
+    }
+    double scale0, scale1;
+    if (1.0 - cosTheta > 0.00001) {
+        S theta = static_cast<S>(std::acos(cosTheta)),
+          sinTheta = RigExecScratchSin(theta);
+        scale0 = std::sin((1.0 - alpha) * theta) / sinTheta;
+        scale1 = std::sin(alpha * theta) / sinTheta;
+    } else {
+        scale0 = 1.0 - alpha;
+        scale1 = alpha;
+    }
+    if (flip1)
+        scale1 = -scale1;
+    return static_cast<S>(scale0) * q0 + static_cast<S>(scale1) * q1;
+}
+
+template <class S>
 inline bool
 RrOrthogonalizeBasis(RrVec3T<S> *tx, RrVec3T<S> *ty, RrVec3T<S> *tz,
                      bool normalize, double eps)

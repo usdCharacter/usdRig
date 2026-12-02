@@ -49,12 +49,13 @@ _RrComposeAvars(RigExecReal tx, RigExecReal ty, RigExecReal tz, RigExecReal sx,
     for (const char axis : sequence) {
         const int index = axis == 'X' ? 0 : axis == 'Y' ? 1 : 2;
         if (angles[index] != 0.0) {
-            m = m *
-                RrMat4r(RrRotationr(axes[index], angles[index]), RrVec3r(0));
+            m = m * RrScratchTransform<RrMat4r>(
+                        RrRotationr(axes[index], angles[index]), RrVec3r(0));
         }
     }
     if (rspin != 0.0) {
-        m = m * RrMat4r(RrRotationr(axes[0], rspin), RrVec3r(0));
+        m = m * RrScratchTransform<RrMat4r>(RrRotationr(axes[0], rspin),
+                                            RrVec3r(0));
     }
     RrMat4r t;
     t.SetIdentity();

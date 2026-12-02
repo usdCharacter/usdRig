@@ -519,7 +519,7 @@ RigExecSplineIkTwistAboutAxisKernel(const F &restFrame, const F &posedFrame,
     if (q.GetReal() < 0.0)
         q = -q;
     const RigExecReal along = Math::Dot(q.GetImaginary(), axis / axisLength);
-    return RigExecReal(2.0) * std::atan2(along, q.GetReal());
+    return RigExecReal(2.0) * RigExecScratchAtan2(along, q.GetReal());
 }
 
 /// The chain laid out along the posed curve by arc length, aimed at the

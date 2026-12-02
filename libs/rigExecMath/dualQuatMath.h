@@ -203,7 +203,7 @@ template <> struct RigExecDualQuatMath<RrVec3f, RrVec3r> {
 
     static RrQuatr Slerp(RigExecReal alpha, const RrQuatr &a, const RrQuatr &b)
     {
-        return RrSlerp(alpha, a, b);
+        return RrScratchSlerp(alpha, a, b);
     }
 };
 
@@ -223,7 +223,7 @@ RrRotateOntoProjected(const RrVec3T<S> &v1, const RrVec3T<S> &v2,
     S cosTheta = RrDot(v1Proj, v2Proj);
     S theta = 0;
     if (!(std::fabs(sinTheta) < 1e-6 && std::fabs(cosTheta) < 1e-6)) {
-        theta = std::atan2(sinTheta, cosTheta);
+        theta = RigExecScratchAtan2(sinTheta, cosTheta);
     }
 
     const S toDeg = static_cast<S>(180.0 / std::acos(-1.0));

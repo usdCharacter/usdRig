@@ -576,9 +576,9 @@ template <class M> struct RigExecAffineFrameKernel {
     {
         auto sizes = Sizes(m);
         RigExecReal product = sizes[0] * sizes[1] * sizes[2];
-        return product > 0
-                   ? sizes * std::cbrt(std::abs(m.GetDeterminant()) / product)
-                   : sizes;
+        return product > 0 ? sizes * RigExecScratchCbrt(
+                                         std::abs(m.GetDeterminant()) / product)
+                           : sizes;
     }
     static void Rescale(Mat4 &m, const Vec3d &s)
     {
@@ -675,7 +675,7 @@ template <class M> struct RigExecAffineFrameKernel {
                 }
             }
             if (mode == "AVERAGE")
-                Rescale(adjusted, Vec3d(RigExecReal(std::cbrt(
+                Rescale(adjusted, Vec3d(RigExecReal(RigExecScratchCbrt(
                                       std::abs(parent.GetDeterminant())))));
             rotationScale = rest * adjusted;
             if (mode == "FIX_SHEAR")
@@ -760,7 +760,7 @@ template <class M> struct RigExecAffineFrameKernel {
         float sine = perpendicular.Normalize();
         float cosine =
             std::clamp(M::Dot(original, targetDirection), -1.0f, 1.0f);
-        float angle = std::acos(cosine);
+        float angle = RigExecScratchAcos(cosine);
         if (sine < 1.1920928955078125e-7) {
             if (angle < 3.14159265358979323846 - 0.01)
                 return;
@@ -772,8 +772,9 @@ template <class M> struct RigExecAffineFrameKernel {
                 return;
             angle = 3.14159265358979323846;
         } else if (sine < 0.1f)
-            angle = cosine < 0 ? float(3.14159265358979323846) - std::asin(sine)
-                               : std::asin(sine);
+            angle = cosine < 0 ? float(3.14159265358979323846) -
+                                     RigExecScratchAsin(sine)
+                               : RigExecScratchAsin(sine);
         auto rotation =
             M::Rotation(M::ToDouble(perpendicular),
                         angle * 180 / RigExecReal(3.14159265358979323846));
@@ -866,15 +867,16 @@ template <class M> struct RigExecAffineFrameKernel {
     static Vec3d EulerXYZ(Mat4 matrix)
     {
         NormalizeRows(matrix);
-        const RigExecReal cy = std::hypot(matrix[0][0], matrix[0][1]);
-        Vec3d first(std::atan2(matrix[1][2], matrix[2][2]),
-                    std::atan2(-matrix[0][2], cy),
-                    std::atan2(matrix[0][1], matrix[0][0]));
+        const RigExecReal cy = RigExecScratchHypot(matrix[0][0], matrix[0][1]);
+        Vec3d first(RigExecScratchAtan2(matrix[1][2], matrix[2][2]),
+                    RigExecScratchAtan2(-matrix[0][2], cy),
+                    RigExecScratchAtan2(matrix[0][1], matrix[0][0]));
         if (cy <= 0.0000375)
-            return Vec3d(std::atan2(-matrix[2][1], matrix[1][1]), first[1], 0);
-        const Vec3d second(std::atan2(-matrix[1][2], -matrix[2][2]),
-                           std::atan2(-matrix[0][2], -cy),
-                           std::atan2(-matrix[0][1], -matrix[0][0]));
+            return Vec3d(RigExecScratchAtan2(-matrix[2][1], matrix[1][1]),
+                         first[1], 0);
+        const Vec3d second(RigExecScratchAtan2(-matrix[1][2], -matrix[2][2]),
+                           RigExecScratchAtan2(-matrix[0][2], -cy),
+                           RigExecScratchAtan2(-matrix[0][1], -matrix[0][0]));
         auto magnitude = [](const Vec3d &v) {
             return std::abs(v[0]) + std::abs(v[1]) + std::abs(v[2]);
         };
@@ -1028,10 +1030,10 @@ template <class M> struct RigExecAffineFrameKernel {
                     for (int i = 0; i < 3; ++i)
                         if (axes & (1 << i))
                             product *= size[i];
-                size = Vec3d(std::cbrt(product));
+                size = Vec3d(RigExecScratchCbrt(product));
             }
             for (int i = 0; i < 3; ++i) {
-                size[i] = std::pow(size[i], in.power);
+                size[i] = RigExecScratchPow(size[i], in.power);
                 if (in.offset)
                     size[i] = in.scaleAdd ? size[i] + original[i] - 1
                                           : size[i] * original[i];
@@ -1089,16 +1091,18 @@ template <class M> struct RigExecAffineFrameKernel {
         RigExecReal bulge =
             volume == "NO_VOLUME"
                 ? 1
-                : std::pow(length / std::max(distance, kRigExecDivisionFloor),
-                           in.bulge);
+                : RigExecScratchPow(
+                      length / std::max(distance, kRigExecDivisionFloor),
+                      in.bulge);
         RigExecReal smooth = in.bulgeSmooth;
         if (bulge > 1 && in.useBulgeMax) {
             RigExecReal bound = std::max(RigExecReal(1.0), in.bulgeMax),
                         range = bound - 1;
             RigExecReal soft =
-                range > 0 ? 1 + range * std::atan((bulge - 1) / range) * 2 /
-                                    RigExecReal(3.14159265358979323846)
-                          : 1;
+                range > 0
+                    ? 1 + range * RigExecScratchAtan((bulge - 1) / range) * 2 /
+                              RigExecReal(3.14159265358979323846)
+                    : 1;
             bulge = (1 - smooth) * std::min(bulge, bound) + smooth * soft;
         }
         if (bulge < 1 && in.useBulgeMin) {
@@ -1106,9 +1110,10 @@ template <class M> struct RigExecAffineFrameKernel {
                                            RigExecReal(1.0)),
                         range = 1 - bound;
             RigExecReal soft =
-                range > 0 ? 1 - range * std::atan((1 - bulge) / range) * 2 /
-                                    RigExecReal(3.14159265358979323846)
-                          : 1;
+                range > 0
+                    ? 1 - range * RigExecScratchAtan((1 - bulge) / range) * 2 /
+                              RigExecReal(3.14159265358979323846)
+                    : 1;
             bulge = (1 - smooth) * std::max(bulge, bound) + smooth * soft;
         }
         Vec3d factor(1, stretch, 1);
@@ -1185,11 +1190,11 @@ template <class M> struct RigExecAffineFrameKernel {
         }
         RigExecReal w0 = 1 - weight, w1 = weight;
         if (cosine < 1 - 1e-4) {
-            RigExecReal angle = std::acos(std::clamp(cosine, -RigExecReal(1.0),
-                                                     RigExecReal(1.0))),
-                        denominator = std::sin(angle);
-            w0 = std::sin((1 - weight) * angle) / denominator;
-            w1 = std::sin(weight * angle) / denominator;
+            RigExecReal angle = RigExecScratchAcos(std::clamp(
+                            cosine, -RigExecReal(1.0), RigExecReal(1.0))),
+                        denominator = RigExecScratchSin(angle);
+            w0 = RigExecScratchSin((1 - weight) * angle) / denominator;
+            w1 = RigExecScratchSin(weight * angle) / denominator;
         }
         auto linear = ((1 - weight) * stretch0 + weight * stretch1) *
                       M::FromQuat(w0 * q0 + w1 * q1);

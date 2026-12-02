@@ -33,8 +33,7 @@ namespace runtimePoseDetail {
 
 RrMat4r _RrIdentity();
 
-// std::acos(-RigExecReal(1)) rather than M_PI, as the kernels do.
-inline const RigExecReal _RrPi = std::acos(-RigExecReal(1));
+inline const RigExecReal _RrPi = RigExecScratchAcos(-RigExecReal(1));
 
 RrMat4r _RrComposeAvars(RigExecReal tx, RigExecReal ty, RigExecReal tz,
                         RigExecReal sx, RigExecReal sy, RigExecReal sz,

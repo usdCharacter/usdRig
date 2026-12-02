@@ -104,8 +104,8 @@ template <class Point, class Double> struct Ops {
     static Double Rotate(const Double &v, const Double &unitAxis,
                          RigExecReal radians)
     {
-        const RigExecReal c = std::cos(radians);
-        const RigExecReal s = std::sin(radians);
+        const RigExecReal c = RigExecScratchCos(radians);
+        const RigExecReal s = RigExecScratchSin(radians);
         return v * c + Math::Cross(unitAxis, v) * s +
                unitAxis * Math::Dot(unitAxis, v) * (1.0 - c);
     }
@@ -125,7 +125,7 @@ template <class Point, class Double> struct Ops {
         RigExecReal angle = 0.0;
         if (sinAngle > epsilon) {
             rotationAxis /= sinAngle;
-            angle = std::atan2(sinAngle, dot);
+            angle = RigExecScratchAtan2(sinAngle, dot);
         } else if (dot < 0.0) {
             rotationAxis = StablePerpendicular(from, fallback,
                                                Double(0.0, 0.0, 0.0), epsilon);
@@ -250,7 +250,7 @@ template <class Point, class Double> struct Ops {
     static RigExecReal SignedAngle(const Double &from, const Double &to,
                                    const Double &unitAxis)
     {
-        return std::atan2(
+        return RigExecScratchAtan2(
             Math::Dot(unitAxis, Math::Cross(from, to)),
             std::min(std::max(Math::Dot(from, to), -RigExecReal(1.0)),
                      RigExecReal(1.0)));
@@ -388,7 +388,8 @@ template <class Point, class Double> struct Ops {
             for (size_t i = 1; i + 1 < count; ++i) {
                 distance += lengths[i - 1];
                 positions[i] +=
-                    bend * (amplitude * std::sin(kPi * distance / totalLength));
+                    bend * (amplitude *
+                            RigExecScratchSin(kPi * distance / totalLength));
             }
         }
 

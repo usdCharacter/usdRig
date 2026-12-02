@@ -1,6 +1,7 @@
 #ifndef RIGEXEC_MATH_PROVIDER_ARITHMETIC_KERNEL_H
 #define RIGEXEC_MATH_PROVIDER_ARITHMETIC_KERNEL_H
 #include "rigExecMath/real.h"
+#include "rigExecMath/runtimeMath.h"
 #include "rigExecSchema/schemaNames.h"
 #include "avarScale.h"
 #include <array>
@@ -32,10 +33,11 @@ RigExecProviderComposeAvars(RigExecReal tx, RigExecReal ty, RigExecReal tz,
     for (char axis : sequence) {
         const int i = axis == 'X' ? 0 : axis == 'Y' ? 1 : 2;
         if (angles[i] != 0.0)
-            matrix = matrix * M(R(axes[i], angles[i]), V(0));
+            matrix =
+                matrix * RrScratchTransform<M>(R(axes[i], angles[i]), V(0));
     }
     if (spin != 0.0)
-        matrix = matrix * M(R(axes[0], spin), V(0));
+        matrix = matrix * RrScratchTransform<M>(R(axes[0], spin), V(0));
     M translation(1.0);
     translation.SetTranslate(V(tx, ty, tz));
     return matrix * translation;

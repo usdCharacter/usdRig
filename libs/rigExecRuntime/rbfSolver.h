@@ -67,11 +67,10 @@ private:
     std::vector<RigExecScratch> _values;
 };
 
-// std::acos(-RigExecReal(1)) rather than M_PI, as the kernels do.
 inline RigExecReal
 RrRbfPi()
 {
-    return std::acos(-RigExecReal(1));
+    return RigExecScratchAcos(-RigExecReal(1));
 }
 
 inline constexpr RigExecReal RrRbfNormalizeFloor = RigExecReal(1.0e-6);
@@ -98,11 +97,12 @@ RrRbfEulerFromQuaternion(const RrQuatr &quaternion)
     const RigExecReal pitch =
         std::abs(sinp) >= RigExecReal(1.0)
             ? std::copysign(RrRbfPi() / RigExecReal(2.0), sinp)
-            : std::asin(sinp);
+            : RigExecScratchAsin(sinp);
     const RigExecReal siny = RigExecReal(2.0) * (w * z + x * y);
     const RigExecReal cosy =
         RigExecReal(1.0) - RigExecReal(2.0) * (y * y + z * z);
-    return RrVec3r(std::atan2(sinr, cosr), pitch, std::atan2(siny, cosy));
+    return RrVec3r(RigExecScratchAtan2(sinr, cosr), pitch,
+                   RigExecScratchAtan2(siny, cosy));
 }
 
 inline RrRbfSolver::RrRbfSolver(

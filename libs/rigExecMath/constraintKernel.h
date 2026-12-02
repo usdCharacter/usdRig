@@ -127,7 +127,7 @@ SwingBetween(const Double &from, const Double &to)
     const Double cross = Math::Cross(from, to);
     const RigExecReal sine = cross.GetLength();
     const RigExecReal cosine = Math::Dot(from, to);
-    const RigExecReal angle = std::atan2(sine, cosine);
+    const RigExecReal angle = RigExecScratchAtan2(sine, cosine);
     if (angle < parallel)
         return Rotation(Double(1, 0, 0), 0.0);
     if (angle <= pi - parallel && sine > kRrMinVectorLength)
@@ -165,8 +165,8 @@ QuatFromEulerDegrees(const Double &degrees, Order order)
     const Double axes[3] = {Double(1, 0, 0), Double(0, 1, 0), Double(0, 0, 1)};
     Mat4 matrix(1.0);
     for (const int axis : OrderIndices(order)) {
-        matrix =
-            matrix * Mat4(Rotation(axes[axis], degrees[axis]), Double(0.0));
+        matrix = matrix * RrScratchTransform<Mat4>(
+                              Rotation(axes[axis], degrees[axis]), Double(0.0));
     }
     return RotationQuatOf<Point, Double>(matrix);
 }
@@ -814,7 +814,7 @@ RigExecApplyAimConstraintKernel(const F &input, const Double &targetPoint,
         if (!NormalizeDirection(&currentUp)) {
             return Failure(input);
         }
-        Double swungUp = swing.TransformDir(currentUp);
+        Double swungUp = RrScratchTransformDir(swing, currentUp);
         swungUp -= targetAim * Math::Dot(targetAim, swungUp);
         if (!NormalizeDirection(&swungUp)) {
             return Failure(input);
@@ -844,8 +844,8 @@ RigExecApplyAimConstraintKernel(const F &input, const Double &targetPoint,
     Mat4 aimedMatrix(1.0);
     CMath::SetRotate(&aimedMatrix, inputRotation);
     Mat4 swingMatrix(1.0), twistMatrix(1.0);
-    swingMatrix.SetRotate(swing);
-    twistMatrix.SetRotate(twist);
+    RrScratchSetRotate(swingMatrix, swing);
+    RrScratchSetRotate(twistMatrix, twist);
     aimedMatrix = aimedMatrix * swingMatrix * twistMatrix;
     const Quat aimedRotation = RotationQuatOf<Point, Double>(aimedMatrix);
 

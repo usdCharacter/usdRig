@@ -232,7 +232,8 @@ TwoBoneIkOne(const RigExecOpBatch &batch, size_t k, std::string *error)
         rigExec::RigExecTwoBoneIkSpaceFactorKernel(rests, params.space);
     params.twistRadians =
         rigExec::RigExecReal(InOr(io, TwoBoneIkTwist(), 0.0f)) *
-        std::acos(-rigExec::RigExecReal(1.0)) / rigExec::RigExecReal(180.0);
+        rigExec::RigExecScratchAcos(-rigExec::RigExecReal(1.0)) /
+        rigExec::RigExecReal(180.0);
     const auto frames = rigExec::RigExecSolveTwoBoneIkKernel<Vec3f, Vec3r>(
         *In<PointFrame>(io, TwoBoneIkRoot()),
         *In<PointFrame>(io, TwoBoneIkEffector()),

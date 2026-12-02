@@ -102,8 +102,9 @@ RigExecBlendFramesKernel(const F &a, const F &b,
     pr.rotation = Math::Slerp(w, qa, qb).GetNormalized();
     for (size_t i = 0; i < 3; ++i) {
         if (logScale && pa.scale[i] > 0 && pb.scale[i] > 0)
-            pr.scale[i] = std::exp(std::log(pa.scale[i]) * (1 - w) +
-                                   std::log(pb.scale[i]) * w);
+            pr.scale[i] =
+                RigExecScratchExp(RigExecScratchLog(pa.scale[i]) * (1 - w) +
+                                  RigExecScratchLog(pb.scale[i]) * w);
         else
             pr.scale[i] = pa.scale[i] * (1 - w) + pb.scale[i] * w;
         pr.shear[i] = pa.shear[i] * (1 - w) + pb.shear[i] * w;
@@ -158,8 +159,10 @@ RigExecDistributeTwistKernel(const F &start, const F &end,
 
     RigExecReal twistAngle =
         RigExecReal(2.0) *
-        std::atan2(Math::Dot(twist.GetImaginary(), localAim), twist.GetReal());
-    twistAngle += RigExecReal(2.0) * std::acos(-RigExecReal(1.0)) * twistTurns;
+        RigExecScratchAtan2(Math::Dot(twist.GetImaginary(), localAim),
+                            twist.GetReal());
+    twistAngle +=
+        RigExecReal(2.0) * RigExecScratchAcos(-RigExecReal(1.0)) * twistTurns;
     if (!std::isfinite(twistAngle))
         return false;
 
@@ -169,7 +172,8 @@ RigExecDistributeTwistKernel(const F &start, const F &end,
         const Quat swingK =
             Math::Slerp(w, Quat::GetIdentity(), swing).GetNormalized();
         const RigExecReal angK = twistAngle * w;
-        const Quat twistK(std::cos(angK / 2), localAim * std::sin(angK / 2));
+        const Quat twistK(RigExecScratchCos(angK / 2),
+                          localAim * RigExecScratchSin(angK / 2));
 
         Params pk;
         pk.translation = ps.translation * (1 - w) + pe.translation * w;

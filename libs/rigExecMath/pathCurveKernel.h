@@ -394,7 +394,7 @@ RigExecSamplePath(const RigExecPathCurve &curve, RigExecReal distance,
             d[2] = 1.0;
         }
     }
-    *heading = std::atan2(d[0], d[2]) * (RigExecReal(180.0) / kPi);
+    *heading = RigExecScratchAtan2(d[0], d[2]) * (RigExecReal(180.0) / kPi);
     return true;
 }
 
@@ -432,7 +432,8 @@ RigExecEvaluatePathComponent(const RigExecPathCurve &curve,
         return true;
     }
     const RigExecReal radians = heading * (kPi / RigExecReal(180.0));
-    const RigExecReal c = std::cos(radians), s = std::sin(radians);
+    const RigExecReal c = RigExecScratchCos(radians),
+                      s = RigExecScratchSin(radians);
     const RigExecReal ox = settings.offsetX, oz = settings.offsetZ;
     switch (settings.component) {
     case RigExecPathComponent::X:

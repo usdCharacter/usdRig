@@ -155,9 +155,9 @@ RigExecMlActivate(RigExecMlActivation activation, RigExecReal x,
     case RigExecMlActivation::LeakyRelu:
         return x < 0.0 ? x * alpha : x;
     case RigExecMlActivation::Tanh:
-        return std::tanh(x);
+        return RigExecScratchTanh(x);
     case RigExecMlActivation::Sigmoid:
-        return RigExecReal(1.0) / (RigExecReal(1.0) + std::exp(-x));
+        return RigExecReal(1.0) / (RigExecReal(1.0) + RigExecScratchExp(-x));
     case RigExecMlActivation::Linear:
     default:
         return x;

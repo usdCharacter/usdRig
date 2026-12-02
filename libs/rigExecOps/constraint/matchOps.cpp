@@ -296,9 +296,10 @@ IkFkMatchOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     ikIn.effectorPosed = Rows(input[4]);
     ikIn.ikPosed = Rows(control[0]);
     ikIn.ik = channels[0];
-    ikIn.twistRadians = *In<rigExec::RigExecReal>(io, IkFkMatchTwist()) *
-                        std::acos(-rigExec::RigExecReal(1.0)) /
-                        rigExec::RigExecReal(180.0);
+    ikIn.twistRadians =
+        *In<rigExec::RigExecReal>(io, IkFkMatchTwist()) *
+        rigExec::RigExecScratchAcos(-rigExec::RigExecReal(1.0)) /
+        rigExec::RigExecReal(180.0);
     ikIn.poleDistance =
         (rest[4].ExtractTranslation() - rest[1].ExtractTranslation())
             .GetLength() *
