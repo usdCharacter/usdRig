@@ -3931,14 +3931,8 @@ RrGeoLookUpDerived(RrProgram *program, const eval::OpLookup &lookup,
         }
         return lend(d.dials.data(), d.dials.size());
     }
-    case Read::WorldToMesh: {
-        RrMat4r m;
-        for (int i = 0; i < 4; ++i)
-            for (int j = 0; j < 4; ++j)
-                m[i][j] = rigExec::RigExecToReal(
-                    wire.meshWorldInverse[size_t(i * 4 + j)]);
-        return put(m);
-    }
+    case Read::WorldToMesh:
+        return put(RrWireAffineToMat4(wire.meshWorldInverse));
     case Read::FrameBase:
     case Read::FrameFinal:
     case Read::FrameMask: {
