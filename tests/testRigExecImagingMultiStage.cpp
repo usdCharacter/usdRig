@@ -1032,7 +1032,7 @@ TestMultiStage(const std::string &examplesDir)
         const GfMatrix4d previewedA = _WorldOf(a->Terminal(), kTurretGeom);
         CHECK(std::abs(previewedA.ExtractTranslation()[0] -
                        geomA.ExtractTranslation()[0] - 5.0) <
-              RigExecTestTol::Solve);
+              RigExecTestTol::DoubleSolve);
         CHECK(_Close(_WorldOf(b->Terminal(), kTurretGeom), geomB));
         CHECK(RigExecImaging_EndPreviewForStage(a->id) == 0);
         CHECK(_Close(_WorldOf(a->Terminal(), kTurretGeom), geomA));
@@ -1081,14 +1081,14 @@ TestMultiStage(const std::string &examplesDir)
         const GfMatrix4d childD = _WorldOf(d->Terminal(), childPath);
         const GfMatrix4d childE = _WorldOf(e->Terminal(), childPath);
         CHECK(std::abs(childD.ExtractTranslation()[0] - 1.0) <
-              RigExecTestTol::Solve);
+              RigExecTestTol::DoubleSolve);
         CHECK(RigExecImaging_BeginPreviewForStage(
                   d->id, "/Plain.xformOp:translate") == 3);
         const double translate[3] = {11.0, 2.0, 3.0};
         CHECK(RigExecImaging_UpdatePreviewForStage(d->id, translate, 3) == 0);
         CHECK(std::abs(
                   _WorldOf(d->Terminal(), childPath).ExtractTranslation()[0] -
-                  11.0) < RigExecTestTol::Solve);
+                  11.0) < RigExecTestTol::DoubleSolve);
         CHECK(_Close(_WorldOf(e->Terminal(), childPath), childE));
         CHECK(RigExecImaging_EndPreviewForStage(d->id) == 0);
         CHECK(_Close(_WorldOf(d->Terminal(), childPath), childD));

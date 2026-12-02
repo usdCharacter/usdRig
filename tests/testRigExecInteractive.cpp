@@ -713,7 +713,7 @@ TestInteractiveOverrides()
     double authoredTx = 0;
     CHECK(stage->GetAttributeAtPath(driver.AppendProperty(TfToken("avars:tx")))
               .Get(&authoredTx) &&
-          std::abs(authoredTx - 1.0) < RigExecTestTol::Reconstruct);
+          std::abs(authoredTx - 1.0) < RigExecTestTol::DoubleReconstruct);
     // The whole point of the exercise: the document is untouched. Compared as
     // text rather than by probing the one attribute, so a spec authored
     // anywhere else -- a different layer arm, a sibling property -- fails too.
