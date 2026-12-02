@@ -16,33 +16,6 @@ namespace rigExec {
 
 using namespace runtimePoseDetail;
 
-namespace {
-
-RrMat4r
-_RrWireMatrix(const RigExecWireMatrix4d &wire)
-{
-    RrMat4r m;
-    for (size_t r = 0; r < 4; ++r) {
-        for (size_t c = 0; c < 4; ++c) {
-            m[r][c] = rigExec::RigExecToReal(wire[r * 4 + c]);
-        }
-    }
-    return m;
-}
-
-std::array<RrVec3r, 4>
-_RrWireLandmarks(const std::array<RigExecWireVec3d, 4> &wire)
-{
-    std::array<RrVec3r, 4> out;
-    for (size_t i = 0; i < 4; ++i) {
-        out[i] = RrVec3r(RigExecToReal(wire[i][0]), RigExecToReal(wire[i][1]),
-                         RigExecToReal(wire[i][2]));
-    }
-    return out;
-}
-
-} // namespace
-
 namespace runtimePoseDetail {
 
 RrMat4r
@@ -175,18 +148,21 @@ RrPoseSizeScratch(RrProgram *program, std::string *error)
     // Empty on a minor-1 binary, which is every axis +1.
     scratch->rotationSign.assign(slots, 0);
     for (size_t i = 0; i < slots; ++i) {
-        scratch->restM[i] = _RrWireMatrix(constants.restM[i]);
-        scratch->selfD[i] = _RrWireMatrix(constants.selfD[i]);
-        scratch->posedD[i] = _RrWireMatrix(constants.posedD[i]);
-        scratch->parentSpaceM[i] = _RrWireMatrix(constants.parentSpaceM[i]);
+        scratch->restM[i] = RrWireAffineToMat4(constants.restM[i]);
+        scratch->selfD[i] = RrWireAffineToMat4(constants.selfD[i]);
+        scratch->posedD[i] = RrWireAffineToMat4(constants.posedD[i]);
+        scratch->parentSpaceM[i] =
+            RrWireAffineToMat4(constants.parentSpaceM[i]);
         scratch->parentSpaceAuthored[i] =
             constants.parentSpaceAuthored[i] ? 1 : 0;
-        scratch->parentDinv[i] = _RrWireMatrix(constants.parentDinv[i]);
-        scratch->posedAuthoredM[i] = _RrWireMatrix(constants.posedAuthoredM[i]);
-        scratch->restRoundTrip[i] = _RrWireMatrix(constants.restRoundTrip[i]);
+        scratch->parentDinv[i] = RrWireAffineToMat4(constants.parentDinv[i]);
+        scratch->posedAuthoredM[i] =
+            RrWireAffineToMat4(constants.posedAuthoredM[i]);
+        scratch->restRoundTrip[i] =
+            RrWireAffineToMat4(constants.restRoundTrip[i]);
         scratch->defaultRoundTrip[i] =
-            _RrWireMatrix(constants.defaultRoundTrip[i]);
-        scratch->restPts[i] = _RrWireLandmarks(constants.restPts[i]);
+            RrWireAffineToMat4(constants.defaultRoundTrip[i]);
+        scratch->restPts[i] = RrWireToLandmarks(constants.restPts[i]);
         scratch->restFrames[i] = RrWireToFrame(constants.restFrames[i]);
         scratch->rotOrder[i] = constants.rotOrder[i];
         scratch->posedAuthored[i] = constants.posedAuthored[i] ? 1 : 0;
@@ -211,13 +187,13 @@ RrPoseSizeScratch(RrProgram *program, std::string *error)
         const RigExecWireSolver &wire = poses.solvers[s];
         RrPoseSolverState &state = scratch->solvers[s];
         for (const auto &rest : wire.jointRests) {
-            state.jointRests.push_back(_RrWireLandmarks(rest));
+            state.jointRests.push_back(RrWireToLandmarks(rest));
         }
         for (size_t k = 0; k < 3; ++k) {
-            state.ikRests[k] = _RrWireLandmarks(wire.ikRests[k]);
+            state.ikRests[k] = RrWireToLandmarks(wire.ikRests[k]);
         }
         for (const auto &rest : wire.splineJointRests) {
-            state.splineJointRests.push_back(_RrWireLandmarks(rest));
+            state.splineJointRests.push_back(RrWireToLandmarks(rest));
         }
     }
     scratch->recordAfter.assign(poses.commits.size(), 1);

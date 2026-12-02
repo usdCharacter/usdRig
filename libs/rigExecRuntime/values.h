@@ -51,11 +51,33 @@ RrWireToFrame(const RigExecWireFrame &frame)
 {
     RrPointFrame out;
     for (size_t i = 0; i < 4; ++i) {
-        out.points[i] = RrVec3r(RigExecToReal(frame.points[i][0]),
-                                RigExecToReal(frame.points[i][1]),
-                                RigExecToReal(frame.points[i][2]));
+        out.points[i] =
+            RrVec3r(frame.points[i][0], frame.points[i][1], frame.points[i][2]);
     }
     out.flags = frame.flags;
+    return out;
+}
+
+inline RrMat4r
+RrWireAffineToMat4(const RigExecWireAffine34f &wire)
+{
+    RrMat4r m;
+    for (size_t r = 0; r < 4; ++r) {
+        for (size_t c = 0; c < 3; ++c) {
+            m[r][c] = wire[r * 3 + c];
+        }
+        m[r][3] = r == 3 ? RigExecReal(1) : RigExecReal(0);
+    }
+    return m;
+}
+
+inline std::array<RrVec3r, 4>
+RrWireToLandmarks(const RigExecWireLandmarks &wire)
+{
+    std::array<RrVec3r, 4> out;
+    for (size_t i = 0; i < 4; ++i) {
+        out[i] = RrVec3r(wire[i][0], wire[i][1], wire[i][2]);
+    }
     return out;
 }
 
