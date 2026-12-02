@@ -688,13 +688,24 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
                                               : Role::DriverBaseWeights));
         const auto array = [&](auto *none) {
             using A = std::remove_pointer_t<decltype(none)>;
+            if constexpr (std::is_same_v<A, VtArray<RigExecReal>> &&
+                          !std::is_same_v<RigExecReal, double>) {
+                if (held.IsHolding<VtDoubleArray>()) {
+                    const VtDoubleArray &authored =
+                        held.UncheckedGet<VtDoubleArray>();
+                    A narrowed(authored.size());
+                    for (size_t i = 0; i < authored.size(); ++i)
+                        narrowed[i] = RigExecToReal(authored[i]);
+                    held = VtValue(std::move(narrowed));
+                }
+            }
             if (!held.IsHolding<A>())
                 held = VtValue(A());
             const A &a = held.UncheckedGet<A>();
             return lend(a.cdata(), a.size());
         };
         return read == Read::WireKnots
-                   ? array(static_cast<VtDoubleArray *>(nullptr))
+                   ? array(static_cast<VtArray<RigExecReal> *>(nullptr))
                : read == Read::WireBindCoords
                    ? array(static_cast<VtVec2fArray *>(nullptr))
                    : array(static_cast<VtFloatArray *>(nullptr));
@@ -702,8 +713,8 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
     case Read::WireDropoff: {
         const VtValue v = leaf(leaves.decl.Role(Role::Dropoff));
         return put(v.IsHolding<float>()
-                       ? double(v.UncheckedGet<float>())
-                       : RigExecMoverParameters().dropoffDistance);
+                       ? RigExecReal(v.UncheckedGet<float>())
+                       : RigExecToReal(RigExecMoverParameters().dropoffDistance));
     }
     case Read::WirePosedPoints:
         return put(uint8_t(token(Role::PointFrame, "rest") == "posed" ? 1 : 0));
@@ -813,14 +824,14 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
     }
     case Read::WrinkleSettings: {
         VtValue &held = B.revisionLeafHold[index];
-        held = VtValue(
-            VtDoubleArray{double(scalar(0, 80)), double(scalar(1, 2)),
-                          double(scalar(2, 1.0f)), double(scalar(3, 1.0f)),
-                          double(scalar(4, 1.0f)), double(scalar(5, 0.1f)),
-                          double(scalar(6, 0.2f)), scalar(7, true) ? 1.0 : 0.0,
-                          scalar(8, true) ? 1.0 : 0.0, double(scalar(9, 0.0f)),
-                          double(scalar(10, 1.0f)), double(scalar(11, 0))});
-        const VtDoubleArray &a = held.UncheckedGet<VtDoubleArray>();
+        using R = RigExecReal;
+        held = VtValue(VtArray<R>{
+            R(scalar(0, 80)), R(scalar(1, 2)), R(scalar(2, 1.0f)),
+            R(scalar(3, 1.0f)), R(scalar(4, 1.0f)), R(scalar(5, 0.1f)),
+            R(scalar(6, 0.2f)), scalar(7, true) ? R(1) : R(0),
+            scalar(8, true) ? R(1) : R(0), R(scalar(9, 0.0f)),
+            R(scalar(10, 1.0f)), R(scalar(11, 0))});
+        const VtArray<R> &a = held.UncheckedGet<VtArray<R>>();
         return lend(a.cdata(), a.size());
     }
     case Read::WrinkleTopology: {
