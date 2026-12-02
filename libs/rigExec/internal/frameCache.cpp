@@ -111,19 +111,6 @@ _FoldScalar(uint64_t hash, const T &value)
     return _FoldBytes(hash, &value, sizeof(T));
 }
 
-// How one point frame folds: its twelve landmark doubles plus its flags,
-// bitwise like every other float in the digest.
-uint64_t
-_FoldPointFrame(uint64_t hash, const RigExecPointFrame &frame)
-{
-    for (int i = 0; i < 4; ++i) {
-        for (int a = 0; a < 3; ++a) {
-            hash = _FoldScalar(hash, frame.points[i][a]);
-        }
-    }
-    return _FoldScalar(hash, frame.flags);
-}
-
 // The constant head leaves: their table's own digest, which folds each
 // leaf as a sample (RigExecHeadLeafConstants). Null folds nothing.
 uint64_t
@@ -154,10 +141,6 @@ _FoldStageSeeds(uint64_t hash, const RigExecStageFrameSeeds &seeds)
             }
         }
     }
-    hash = _FoldU64(hash, static_cast<uint64_t>(seeds.xformFrames.size()));
-    for (const RigExecPointFrame &frame : seeds.xformFrames) {
-        hash = _FoldPointFrame(hash, frame);
-    }
     hash = _FoldU64(hash, static_cast<uint64_t>(seeds.deltaOk.size()));
     for (const char ok : seeds.deltaOk) {
         hash = _FoldScalar(hash, ok);
@@ -175,9 +158,14 @@ _FoldStageSeeds(uint64_t hash, const RigExecStageFrameSeeds &seeds)
     for (const char ok : seeds.nativeOk) {
         hash = _FoldScalar(hash, ok);
     }
-    hash = _FoldU64(hash, static_cast<uint64_t>(seeds.nativeFrames.size()));
-    for (const RigExecPointFrame &frame : seeds.nativeFrames) {
-        hash = _FoldPointFrame(hash, frame);
+    hash = _FoldU64(hash, static_cast<uint64_t>(seeds.nativeBase.size()));
+    for (const GfMatrix4d &m : seeds.nativeBase) {
+        for (int r = 0; r < 4; ++r) {
+            const GfVec4d row = m.GetRow(r);
+            for (int c = 0; c < 4; ++c) {
+                hash = _FoldScalar(hash, row[c]);
+            }
+        }
     }
     hash = _FoldU64(hash, static_cast<uint64_t>(seeds.intervening.size()));
     for (const GfMatrix4d &matrix : seeds.intervening)

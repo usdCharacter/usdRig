@@ -2851,14 +2851,13 @@ RigExecBakedStageInputEdit::DeltaBase(size_t k, const GfMatrix4d &matrix,
 }
 
 bool
-RigExecBakedStageInputEdit::NativeSource(size_t k,
-                                         const RigExecPointFrame &frame,
+RigExecBakedStageInputEdit::NativeSource(size_t k, const GfMatrix4d &matrix,
                                          bool ok)
 {
+    const RrPointFrame frame =
+        ok ? RigExecFrameFromMatrix(RigExecToRr(matrix)) : RrPointFrame();
     rigExecRig::PointFrame value;
-    for (size_t i = 0; i < 4; ++i)
-        value.points[i] =
-            RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
+    value.points = frame.points;
     value.flags = frame.flags;
     return _Write(_op ? _op->nativeInputs : _none, k, &value, ok);
 }
@@ -2875,18 +2874,16 @@ RigExecBakedStageInputEdit::Intervening(size_t slot, const GfMatrix4d &matrix)
 }
 
 bool
-RigExecBakedStageInputEdit::XformSeed(size_t k, const RigExecPointFrame &frame,
-                                      const GfMatrix4d &matrix)
+RigExecBakedStageInputEdit::XformSeed(size_t k, const GfMatrix4d &matrix)
 {
     if (!_run)
         return true;
     const std::vector<uint32_t> &inputs = _op->xformInputs;
-    rigExecRig::PointFrame value;
-    for (size_t i = 0; i < 4; ++i)
-        value.points[i] =
-            RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
-    value.flags = frame.flags;
     const RrMat4r real = RigExecToRr(matrix);
+    const RrPointFrame frame = RigExecFrameFromMatrix(real);
+    rigExecRig::PointFrame value;
+    value.points = frame.points;
+    value.flags = frame.flags;
     return _writer.IsOpen() && 2 * k + 1 < inputs.size() &&
            eval::WriteOpInput(_op->layout, &_writer, inputs[2 * k], &value) &&
            eval::WriteOpInput(_op->layout, &_writer, inputs[2 * k + 1],

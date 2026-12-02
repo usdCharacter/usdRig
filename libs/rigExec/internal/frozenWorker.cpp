@@ -405,11 +405,10 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
     }
 
     if (inputs.stageSeeds.xformBase.size() != B.xformSlots.size() ||
-        inputs.stageSeeds.xformFrames.size() != B.xformSlots.size() ||
         inputs.stageSeeds.deltaOk.size() != B.deltaBasePaths.size() ||
         inputs.stageSeeds.deltaBase.size() != B.deltaBasePaths.size() ||
         inputs.stageSeeds.nativeOk.size() != B.nativeSources.size() ||
-        inputs.stageSeeds.nativeFrames.size() != B.nativeSources.size()) {
+        inputs.stageSeeds.nativeBase.size() != B.nativeSources.size()) {
         return false;
     }
     const auto &admission = inputs.stageSeeds.requiredStageFramesAdmission;
@@ -425,8 +424,7 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
     {
         RigExecBakedStageInputEdit edit(B);
         for (size_t k = 0; k < captured; ++k)
-            if (!edit.XformSeed(k, inputs.stageSeeds.xformFrames[k],
-                                inputs.stageSeeds.xformBase[k]))
+            if (!edit.XformSeed(k, inputs.stageSeeds.xformBase[k]))
                 return false;
         for (size_t k = 0; admission.admitted && k < B.deltaBasePaths.size();
              ++k)
@@ -435,7 +433,7 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
                 return false;
         for (size_t k = 0; admission.admitted && k < B.nativeSources.size();
              ++k)
-            if (!edit.NativeSource(k, inputs.stageSeeds.nativeFrames[k],
+            if (!edit.NativeSource(k, inputs.stageSeeds.nativeBase[k],
                                    inputs.stageSeeds.nativeOk[k] != 0))
                 return false;
         if (!edit.Commit())

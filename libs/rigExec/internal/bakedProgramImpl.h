@@ -3933,9 +3933,8 @@ class RigExecBakedStageInputEdit {
 public:
     explicit RigExecBakedStageInputEdit(const RigExecBakedProgramImpl &B);
     bool DeltaBase(size_t k, const GfMatrix4d &matrix, bool ok);
-    bool NativeSource(size_t k, const RigExecPointFrame &frame, bool ok);
-    bool XformSeed(size_t k, const RigExecPointFrame &frame,
-                   const GfMatrix4d &matrix);
+    bool NativeSource(size_t k, const GfMatrix4d &matrix, bool ok);
+    bool XformSeed(size_t k, const GfMatrix4d &matrix);
     bool Intervening(size_t slot, const GfMatrix4d &matrix);
     bool Commit();
 
