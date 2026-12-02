@@ -19,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace rigExec {
@@ -61,6 +62,21 @@ MatrixToFrame(const std::array<Double, 4> &rest, const M &matrix)
     if (std::abs(det) <= eps * eps * eps)
         frame.flags |= kFrameDegenerate;
     return frame;
+}
+
+inline RigExecReal
+TriangleAngle(RigExecReal a, RigExecReal b, RigExecReal c)
+{
+    if (a < b)
+        std::swap(a, b);
+    const RigExecReal mu = b >= c ? c - (a - b) : b - (a - c);
+    const RigExecReal numerator = ((a - b) + c) * mu;
+    const RigExecReal denominator = (a + (b + c)) * ((a - c) + b);
+    if (!(numerator > 0))
+        return 0;
+    if (!(denominator > 0))
+        return std::acos(-RigExecReal(1.0));
+    return 2 * std::atan(std::sqrt(numerator / denominator));
 }
 
 /// Rodrigues: \p v about the unit \p axis by \p angle.
@@ -356,11 +372,7 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
             aim, Rotate<Point, Double>(bendUp, aim, RigExecReal(0.5) * pi));
     bendAxis.Normalize();
 
-    // Law of cosines for the root's interior angle.
-    const RigExecReal cosAlpha =
-        (s1 * s1 + reach * reach - s2 * s2) / (2 * s1 * reach);
-    const RigExecReal alpha = std::acos(
-        std::min(std::max(cosAlpha, -RigExecReal(1.0)), RigExecReal(1.0)));
+    const RigExecReal alpha = chainSolverDetail::TriangleAngle(s1, reach, s2);
     const Double upperDir = Rotate<Point, Double>(aim, bendAxis, alpha);
     const Double mid = root + upperDir * s1;
     const Double endPos = root + aim * reach;
