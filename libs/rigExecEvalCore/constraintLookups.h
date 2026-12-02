@@ -830,11 +830,14 @@ LookUpConstraint(Host &host, ConstraintStepCache &cache, const OpLookup &lookup,
         if (lookup.read == uint8_t(R::SolveWeight)) {
             const bool full = facts.deltaBase >= 0 && !facts.matrixMover;
             return Put(type, value,
-                       gate.open ? (full ? 1.0 : gate.weight) : 0.0) ||
+                       gate.open ? (full ? RigExecReal(1) : gate.weight)
+                                 : RigExecReal(0)) ||
                    bad();
         }
         if (lookup.read == uint8_t(R::DeltaWeight))
-            return Put(type, value, gate.enabled ? gate.weight : 0.0) || bad();
+            return Put(type, value,
+                       gate.enabled ? gate.weight : RigExecReal(0)) ||
+                   bad();
         if (lookup.read != uint8_t(R::Present))
             return bad();
         const size_t slots = host.inputs().commitSlotCount(w);
@@ -1039,7 +1042,7 @@ LookUpConstraint(Host &host, ConstraintStepCache &cache, const OpLookup &lookup,
                        value) ||
                    bad();
         if (read == S::Active)
-            return Put(type, value, 0.0) || bad();
+            return Put(type, value, RigExecReal(0)) || bad();
         rigExecStd::Mat4r *none = nullptr;
         if (read == S::SourceDefaults || read == S::SourcePosed)
             return Elements(type, value, 0, &none) || bad();
