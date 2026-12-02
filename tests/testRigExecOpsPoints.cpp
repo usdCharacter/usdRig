@@ -521,6 +521,16 @@ ToStd(const GfMatrix4d &m)
     return out;
 }
 
+rigExecStd::Mat4d
+ToStdD(const GfMatrix4d &m)
+{
+    rigExecStd::Mat4d out;
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c)
+            out._mtx[r][c] = m[r][c];
+    return out;
+}
+
 GfVec3f
 TransformReal(const RrMat4r &m, const GfVec3f &p)
 {
@@ -1400,7 +1410,7 @@ TestMatrixDeform()
         for (const bool radial : {false, true}) {
             MatrixDeformPayload payload;
             payload.radial = radial;
-            const auto transform = ToStd(t);
+            const auto transform = ToStdD(t);
             Node full(MatrixDeform(),
                       {&MatrixDeformPoints(), &MatrixDeformTransform()},
                       MatrixDeformOut(), &payload);
@@ -1447,7 +1457,7 @@ TestMatrixDeform()
                   {&MatrixDeformPoints(), &MatrixDeformTransform(),
                    &MatrixDeformEnvelope()},
                   MatrixDeformOut(), &payload);
-    const auto transform = ToStd(turn);
+    const auto transform = ToStdD(turn);
     std::vector<float> bad = envelope;
     bad[4] = 1.5f;
     const auto badArray = ToArray(bad);
@@ -1552,6 +1562,7 @@ TestMatrixDeformWeights()
                 MatrixDeformPayload payload;
                 payload.radial = radial;
                 const rigExecStd::Mat4r transform = ToStd(t);
+                const rigExecStd::Mat4d fed = ToStdD(t);
                 const auto check = [&](const char *what, bool ran,
                                        const Points &actual,
                                        const Points &expected) {
@@ -1577,8 +1588,7 @@ TestMatrixDeformWeights()
                            &MatrixDeformWeights()},
                           MatrixDeformOut(), &payload);
                 check("sparse walk",
-                      walk.Run({&in, &transform, &indexArray, &weightArray},
-                               &actual),
+                      walk.Run({&in, &fed, &indexArray, &weightArray}, &actual),
                       actual, walked);
                 // Weight packets: sparse, dense and constant.
                 Node packed(MatrixDeform(),
@@ -1592,7 +1602,7 @@ TestMatrixDeformWeights()
                 packet.indices = indexArray;
                 packet.values = weightArray;
                 check("sparse packet",
-                      packed.Run({&in, &transform, &packet}, &actual), actual,
+                      packed.Run({&in, &fed, &packet}, &actual), actual,
                       walked);
                 packet.representation =
                     uint32_t(rigExecRig::WeightRepresentation::Dense);
@@ -1602,8 +1612,8 @@ TestMatrixDeformWeights()
                 denseView.valid = true;
                 denseView.rangePolicyEmpty = true;
                 denseView.representation = rigExec::eval::kWeightDense;
-                check("dense packet",
-                      packed.Run({&in, &transform, &packet}, &actual), actual,
+                check("dense packet", packed.Run({&in, &fed, &packet}, &actual),
+                      actual,
                       MatrixKernel(denseView, dense, radial, transform, in,
                                    simd));
                 packet.representation =
@@ -1611,7 +1621,7 @@ TestMatrixDeformWeights()
                 packet.values = RigExecArray<float>();
                 packet.defaultWeight = 0.35f;
                 check("constant packet",
-                      packed.Run({&in, &transform, &packet}, &actual), actual,
+                      packed.Run({&in, &fed, &packet}, &actual), actual,
                       MatrixKernel(denseView,
                                    std::vector<float>(points.size(), 0.35f),
                                    radial, transform, in, simd));
@@ -1622,7 +1632,7 @@ TestMatrixDeformWeights()
                              MatrixDeformOut(), &payload);
                 const float half = 0.5f;
                 check("default weight",
-                      uniform.Run({&in, &transform, &half}, &actual), actual,
+                      uniform.Run({&in, &fed, &half}, &actual), actual,
                       MatrixKernel(denseView,
                                    std::vector<float>(points.size(), 0.5f),
                                    radial, transform, in, simd));
@@ -1699,11 +1709,12 @@ TestSparseWalkReuseKeepsTheKernelBits()
         t.SetRotate(GfRotation(GfVec3d(1, 0.5, 0.2), 40.0));
         t.SetTranslateOnly(GfVec3d(0.5, -1, 2));
         rigExecStd::Mat4r transform = ToStd(t);
+        rigExecStd::Mat4d fed = ToStdD(t);
         uint8_t arm = radial ? 1 : 0;
         auto state = RigExecRunState::Create(program);
         const auto bind = [&](RigExecRunState &s) {
             CHECK(s.PointInput(pointsIn, &entering));
-            CHECK(s.PointInput(transformIn, &transform));
+            CHECK(s.PointInput(transformIn, &fed));
             CHECK(s.PointInput(indicesIn, &indexArray));
             CHECK(s.PointInput(weightsIn, &weightArray));
             CHECK(s.PointInput(radialIn, &arm));
@@ -1761,6 +1772,7 @@ TestSparseWalkReuseKeepsTheKernelBits()
         run(1, "a weight");
         t[3][0] += 0.25;
         transform = ToStd(t);
+        fed = ToStdD(t);
         memo = run(entries, "the transform");
         CHECK(memo && memo->indices.empty());
         run(entries, "the moved transform, recording");
@@ -3133,6 +3145,26 @@ SameBits(const rigExecStd::Mat4r &expected, const rigExecStd::Mat4r &actual)
                        sizeof(expected._mtx)) == 0;
 }
 
+bool
+SameBits(const rigExecStd::Mat4d &expected, const rigExecStd::Mat4d &actual)
+{
+    return std::memcmp(&expected._mtx[0][0], &actual._mtx[0][0],
+                       sizeof(expected._mtx)) == 0;
+}
+
+bool
+SameBits(const GfMatrix4d &expected, const rigExecStd::Mat4d &actual)
+{
+    return SameBits(ToStdD(expected), actual);
+}
+
+bool
+SameBits(const rigExecStd::Mat4r &expected, const rigExecStd::Mat4d &actual)
+{
+    return SameBits(rigExec::RigExecConvertMat4<rigExecStd::Mat4d>(expected),
+                    actual);
+}
+
 void
 TestSurfaceProjector()
 {
@@ -3181,7 +3213,7 @@ TestSurfaceProjector()
             payload.rayOrigin = rigExecStd::Vec3r(4.0, 4.0, 5.0);
             payload.rayDirection = rigExecStd::Vec3r(0.0, 0.0, -1.0);
             payload.rayUp = rigExecStd::Vec3r(0.0, 1.0, 0.0);
-            payload.shaderOffset = ToStd(offset);
+            payload.shaderOffset = ToStdD(offset);
             payload.reproject = reproject;
             payload.sourceSpaceNamed = named;
             payload.spaceNamed = named;
@@ -3216,7 +3248,7 @@ TestSurfaceProjector()
                  &SurfaceProjectorSourceSpaceFinal(),
                  &SurfaceProjectorSpaceFinal(), &SurfaceProjectorWorldToMesh()},
                 SurfaceProjectorOut(), &payload);
-            Mat4r actual(0.0);
+            rigExecStd::Mat4d actual(0.0);
             CHECK(
                 node.Run({&base, &posedArray, &counts, &indices,
                           &sourceBaseArray, &sourceFinalArray, &spaceBaseArray,
@@ -3229,7 +3261,7 @@ TestSurfaceProjector()
         steady.rayOrigin = rigExecStd::Vec3r(4.0, 4.0, 5.0);
         steady.rayDirection = rigExecStd::Vec3r(0.0, 0.0, -1.0);
         steady.rayUp = rigExecStd::Vec3r(0.0, 1.0, 0.0);
-        steady.shaderOffset = ToStd(offset);
+        steady.shaderOffset = ToStdD(offset);
         steady.reproject = true;
         Mat4r sourceMoving = sourceFinalArray;
         std::string steadyError;
@@ -3271,13 +3303,13 @@ TestSurfaceProjector()
               {&SurfaceProjectorBasePoints(), &SurfaceProjectorPoints(),
                &SurfaceProjectorCounts(), &SurfaceProjectorIndices()},
               SurfaceProjectorOut(), &payload);
-    Mat4r actual(0.0);
+    rigExecStd::Mat4d actual(0.0);
     CHECK(bare.Run({&base, &posedArray, &counts, &indices}, &actual));
     CHECK(SameBits(expected, actual));
     // A ray that misses the surface measures no frame: the output is the
     // shaderOffset, in material and reproject mode alike.
     payload.rayOrigin = rigExecStd::Vec3r(40.0, 40.0, 5.0);
-    payload.shaderOffset = ToStd(offset);
+    payload.shaderOffset = ToStdD(offset);
     const std::vector<const RigExecPortHandle *> missInputs = {
         &SurfaceProjectorBasePoints(), &SurfaceProjectorPoints(),
         &SurfaceProjectorCounts(), &SurfaceProjectorIndices()};
@@ -3287,9 +3319,9 @@ TestSurfaceProjector()
         payload.reproject = reproject;
         Node miss(SurfaceProjector(), missInputs, SurfaceProjectorOut(),
                   &payload);
-        actual = Mat4r(0.0);
+        actual = rigExecStd::Mat4d(0.0);
         CHECK(miss.Run(missValues, &actual));
-        CHECK(SameBits(ToStd(offset), actual));
+        CHECK(SameBits(ToStdD(offset), actual));
     }
     payload.reproject = false;
     std::string error;
@@ -3332,14 +3364,13 @@ TestShaderDials()
     using namespace rigExecOps;
     Node node(ShaderDials(), {&ShaderDialsDials()}, ShaderDialsOut());
     for (const size_t count : {size_t(0), size_t(5), size_t(16), size_t(20)}) {
-        std::vector<RigExecReal> dials(count);
+        std::vector<double> dials(count);
         for (size_t i = 0; i < count; ++i)
-            dials[i] =
-                RigExecReal(i == 3 ? std::nan("") : 0.37 * double(i) - 1.0);
+            dials[i] = i == 3 ? std::nan("") : 0.37 * double(i) - 1.0;
         const auto array = ToArray(dials);
-        rigExecStd::Mat4r actual(1.0);
+        rigExecStd::Mat4d actual(1.0);
         CHECK(node.Run({&array}, &actual));
-        CHECK(SameBits(RigExecPackShaderDialsT<rigExecStd::Mat4r>(dials),
+        CHECK(SameBits(RigExecPackShaderDialsT<rigExecStd::Mat4d>(dials),
                        actual));
     }
 }
@@ -3456,7 +3487,7 @@ TestMoverTransform()
         for (const auto &value : values)
             bound.push_back(&value);
         Node node(MoverTransform(), ports, MoverTransformOut(), &payload);
-        rigExecStd::Mat4r actual;
+        rigExecStd::Mat4d actual;
         std::string error;
         CHECK(node.Run(bound, &actual, &error));
         const GfMatrix4d expected =
@@ -3485,7 +3516,7 @@ TestMoverTransform()
                  &MoverTransformReferenceSpace()},
                 MoverTransformOut(), &payload);
     const auto m = ToStd(transform);
-    rigExecStd::Mat4r actual;
+    rigExecStd::Mat4d actual;
     std::string error;
     CHECK(!orphan.Run({&m, &m, &m}, &actual, &error));
     CHECK(error.find("a reference space needs Space and Reference") !=
