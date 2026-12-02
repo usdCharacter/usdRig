@@ -29,9 +29,11 @@ starting its workflow, and keep this list current when adding or changing skills
   an existing rig to that library. Covers component selection, character fit
   layers, bindings, deformation attachments, assembly, validation, a worked
   control-handoff
-  [walkthrough](skills/compose-character/worked-control-handoff.md), and a
+  [walkthrough](skills/compose-character/worked-control-handoff.md), a
   worked trunk-and-head binding
-  [walkthrough](skills/compose-character/worked-trunk-head.md).
+  [walkthrough](skills/compose-character/worked-trunk-head.md), and the
+  headless package check that runs the shipped verifier and animation checks
+  from the extracted archive.
 
 ## Code map
 
