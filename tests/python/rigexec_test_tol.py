@@ -3,8 +3,10 @@
 A twin of tests/rigExecTestTol.h: the same kind names and values for
 RigExecReal = float, and the magnitude rules of the float32 plan
 (lengths 2^-17 L, unitless 2^-17, weights 2^-20, scalars and degrees
-2^-17 max(1, |ref|)), never below the check's double tolerance.
-Comparisons of pure Python or USD double math keep their own tolerances.
+2^-17 max(1, |ref|)), never below the check's double tolerance. A point
+frame is compared as its landmarks (origin and axis tips), which are
+lengths. Comparisons of pure Python or USD double math keep their own
+tolerances.
 """
 
 REAL_IS_FLOAT = True
@@ -94,6 +96,21 @@ def _Flat(matrix):
     if values and hasattr(values[0], "__len__"):
         return [v for row in values for v in row]
     return values
+
+
+def _Landmarks(flat):
+    origin = flat[12:15]
+    tips = [[origin[k] + flat[row * 4 + k] for k in range(3)]
+            for row in range(3)]
+    return list(origin) + [v for tip in tips for v in tip]
+
+
+def CloseFrame(a, b, extent, doubleValue):
+    a = _Flat(a)
+    b = _Flat(b)
+    if len(a) != 16 or len(b) != 16:
+        return False
+    return ClosePoint(_Landmarks(a), _Landmarks(b), extent, doubleValue)
 
 
 def CloseMatrix(a, b, extent, doubleValue):
