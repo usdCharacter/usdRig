@@ -2790,10 +2790,6 @@ main(int argc, char **argv)
                 CHECK(found);
             });
     }
-    // The nested space switches' keyed indices, held over two runs: S's
-    // alone, P's alone, then both. Baked at frame 2, where the controls
-    // have moved off their rests (at frame 0 every control rests, and a
-    // switch holds its target in place whatever its index).
     if (const UsdStageRefPtr stage =
             _Open(fixtures + "/space_switch_nested.usda")) {
         const std::string s = "/Rig/Movers/sSpaces.inputs:activeSpace";
@@ -2801,7 +2797,7 @@ main(int argc, char **argv)
         cases += 3;
         _CheckSets("space_switch_nested sSpaces held", stage, 2.0,
                    {_Double(s, 0.25)}, 2);
-        _CheckSets("space_switch_nested pSpaces held", stage, 2.0,
+        _CheckSets("space_switch_nested pSpaces held", stage, 3.0,
                    {_Double(p, 0.75)}, 2);
         _CheckSets("space_switch_nested both held", stage, 2.0,
                    {_Double(s, 0.25), _Double(p, 0.75)}, 2);
