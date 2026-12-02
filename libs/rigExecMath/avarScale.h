@@ -12,11 +12,10 @@
 
 namespace rigExec {
 
-/// Smallest supported magnitude for one control/joint avar scale channel.
-///
-/// This remains well above the point-frame degeneracy epsilon (1e-10 for a
-/// unit rest frame), while still representing a visually collapsed axis.
-inline constexpr RigExecReal RigExecAvarScaleFloor = RigExecReal(1e-4);
+template <class T> inline constexpr T RigExecAvarScaleFloorT = T(1e-4);
+
+inline constexpr RigExecReal RigExecAvarScaleFloor =
+    RigExecAvarScaleFloorT<RigExecReal>;
 
 /// True when strict authoring may accept this scale value.
 template <class T> struct RigExecAvarScalar {
@@ -44,7 +43,7 @@ RigExecNormalizeAvarScale(typename RigExecAvarScalar<T>::Type value)
     if (!RigExecIsFiniteAvarScale<T>(value)) {
         return T(1);
     }
-    const T floor = static_cast<T>(RigExecAvarScaleFloor);
+    const T floor = RigExecAvarScaleFloorT<T>;
     return std::abs(value) < floor ? std::copysign(floor, value) : value;
 }
 
