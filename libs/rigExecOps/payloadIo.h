@@ -135,9 +135,10 @@ GetFlags(Reader &r, std::array<bool, 3> &flags)
 }
 
 /// The bytes one item of \p T takes.
-template <class T> constexpr size_t kBytes = sizeof(T);
+template <class T> inline constexpr size_t kBytes = sizeof(T);
 template <>
-constexpr size_t kBytes<rigExecStd::Mat4r> = 12 * sizeof(rigExec::RigExecReal);
+inline constexpr size_t kBytes<rigExecStd::Mat4r> =
+    12 * sizeof(rigExec::RigExecReal);
 
 template <class T>
 void
