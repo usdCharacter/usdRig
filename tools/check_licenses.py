@@ -21,6 +21,7 @@ Modes:
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import re
@@ -52,6 +53,7 @@ def load_manifest(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+@functools.lru_cache(maxsize=None)
 def glob_to_re(glob: str) -> re.Pattern:
     """Compile a manifest glob: '**' spans segments, '*' does not."""
     out = []
