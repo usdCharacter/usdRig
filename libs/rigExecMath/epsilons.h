@@ -44,8 +44,8 @@ inline constexpr RigExecScratch kRigExecArcLengthTolerance =
     RigExecScratch(1e-15);
 inline constexpr RigExecScratch kRigExecCurveParamStepTolerance =
     RigExecScratch(1e-16);
-inline constexpr RigExecReal kRigExecSkeleton2dLockReachTolerance =
-    RigExecEpsilon<RigExecReal>(1e-9, 1e-5f);
+inline constexpr RigExecScratch kRigExecSkeleton2dLockReachTolerance =
+    RigExecScratch(1e-9);
 inline constexpr RigExecReal kRigExecBone2dPlanarTolerance =
     RigExecEpsilon<RigExecReal>(1e-9, 1e-5f);
 
@@ -76,10 +76,10 @@ inline constexpr RigExecReal kRigExecAntiparallelTolerance =
     RigExecEpsilon<RigExecReal>(1e-12, 1e-6f);
 inline constexpr RigExecReal kRigExecGimbalEpsilon =
     RigExecEpsilon<RigExecReal>(1e-9, 1e-6f);
-inline constexpr RigExecReal kRigExecSkeleton2dLimitSlack =
-    RigExecEpsilon<RigExecReal>(1e-9, 1e-4f);
-inline constexpr RigExecReal kRigExecSkeleton2dBendSideEpsilon =
-    RigExecEpsilon<RigExecReal>(1e-9, 1e-6f);
+inline constexpr RigExecScratch kRigExecSkeleton2dLimitSlack =
+    RigExecScratch(1e-9);
+inline constexpr RigExecScratch kRigExecSkeleton2dBendSideEpsilon =
+    RigExecScratch(1e-9);
 inline constexpr RigExecReal kRigExecQuatNormEpsilon =
     RigExecEpsilon<RigExecReal>(1e-12, 1e-6f);
 inline constexpr RigExecReal kRigExecSwingTwistNormEpsilon =
