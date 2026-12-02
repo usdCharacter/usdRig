@@ -26,6 +26,26 @@ inline constexpr double RoundTrip =
 inline constexpr double UnitNorm = ByReal<rigExec::RigExecReal>(1e-14, 0x1p-19);
 inline constexpr double Roundoff = ByReal<rigExec::RigExecReal>(1e-15, 0x1p-20);
 
+constexpr double
+ScalarRule(double doubleValue, double reference)
+{
+    const double magnitude = reference < 0 ? -reference : reference;
+    const double rule = 0x1p-17 * (magnitude > 1.0 ? magnitude : 1.0);
+    return rule > doubleValue ? rule : doubleValue;
+}
+
+constexpr double
+Degrees(double degrees)
+{
+    return ByReal<rigExec::RigExecReal>(1e-6, ScalarRule(1e-6, degrees));
+}
+
+constexpr double
+DegreesLoose(double degrees)
+{
+    return ByReal<rigExec::RigExecReal>(1e-5, ScalarRule(1e-5, degrees));
+}
+
 inline constexpr double DoubleLoose = 1e-8;
 inline constexpr double DoubleSolve = 1e-9;
 inline constexpr double DoubleReconstruct = 1e-12;

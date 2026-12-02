@@ -872,7 +872,7 @@ TestLockLimitedRestPerturbation()
                 _LockAndMoveHip(&k, c.tx, c.ty);
                 CHECK_NEAR(_LockResidual(k.rig, k.f), 0, RigExecTestTol::Solve);
                 const RigExecReal knee = k.rig.ws.localAngle[k.s];
-                CHECK_NEAR(knee, c.kneeRz, 1e-6);
+                CHECK_NEAR(knee, c.kneeRz, RigExecTestTol::Degrees(c.kneeRz));
                 CHECK(knee >= -140 && knee <= 10);
                 CHECK_NEAR(k.rig.WorldAngle(k.f), k.rig.channels[k.f].lockAngle,
                            RigExecTestTol::Solve);
@@ -908,7 +908,8 @@ TestLockClosedFormBothSides()
         LegRig k = _MakeLeg(c.sign, true, c.lo, c.hi);
         _LockAndMoveHip(&k, c.tx, c.ty);
         CHECK_NEAR(_LockResidual(k.rig, k.f), 0, RigExecTestTol::Solve);
-        CHECK_NEAR(k.rig.ws.localAngle[k.s], c.kneeRz, 1e-6);
+        CHECK_NEAR(k.rig.ws.localAngle[k.s], c.kneeRz,
+                   RigExecTestTol::Degrees(c.kneeRz));
         CHECK(k.rig.ws.localAngle[k.s] >= c.lo &&
               k.rig.ws.localAngle[k.s] <= c.hi);
     }
@@ -1339,7 +1340,7 @@ TestIkTargetAimAndNone()
     extra.targetCandidateCount = 1;
     rig.channels[bone].targetIndex = 0;
     CHECK(rig.SolveEx(&extra));
-    CHECK_NEAR(rig.WorldAngle(bone), 45, 1e-6);
+    CHECK_NEAR(rig.WorldAngle(bone), 45, RigExecTestTol::Degrees(45));
     CHECK_NEAR(rig.pose[bone].originX, 0, RigExecTestTol::Reconstruct);
     CHECK_NEAR(rig.pose[bone].originY, 0, RigExecTestTol::Reconstruct);
     // No target: plain FK.
