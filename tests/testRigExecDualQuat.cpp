@@ -1262,8 +1262,10 @@ TestSkinAcceptance()
         const bool exact = RigExecDualQuatBlendsAccept(
             layout, [&](const int *ids, const RigExecReal *ws, size_t n) {
                 RigExecScaledDualQuat blend;
-                return RigExecBlendScaledDualQuats(
-                    palette.data(), palette.size(), ids, ws, n, &blend);
+                const std::vector<double> wide(ws, ws + n);
+                return RigExecBlendScaledDualQuats(palette.data(),
+                                                   palette.size(), ids,
+                                                   wide.data(), n, &blend);
             });
         CHECK(exact == RigExecApplyDualQuatSkin(&in, &out, layout));
         const bool safe = RigExecDualQuatWeightsSafe(layout);

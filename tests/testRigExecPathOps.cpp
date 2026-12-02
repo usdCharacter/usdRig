@@ -69,12 +69,14 @@ Curve(const std::vector<float> &xyz, RigExecPathBasis basis, bool pinned)
 double
 ChordLength(const RigExecPathCurve &curve, double length)
 {
-    double total = 0.0, previous[3], heading = 0.0;
-    RigExecSamplePath(curve, 0.0, previous, &heading);
+    double total = 0.0;
+    RigExecReal previous[3], heading = 0;
+    RigExecSamplePath(curve, 0, previous, &heading);
     const int steps = 20000;
     for (int i = 1; i <= steps; ++i) {
-        double p[3];
-        RigExecSamplePath(curve, length * i / steps, p, &heading);
+        RigExecReal p[3];
+        RigExecSamplePath(curve, RigExecToReal(length * i / steps), p,
+                          &heading);
         total += std::sqrt((p[0] - previous[0]) * (p[0] - previous[0]) +
                            (p[1] - previous[1]) * (p[1] - previous[1]) +
                            (p[2] - previous[2]) * (p[2] - previous[2]));
@@ -91,7 +93,7 @@ TestKernel()
     const RigExecPathCurve linear = Curve(ell, RigExecPathBasis::Linear, false);
     CHECK(RigExecPathCurveValid(linear));
     CHECK(Near(RigExecPathLength(linear), 4.0));
-    double p[3], heading = 0.0;
+    RigExecReal p[3], heading = 0;
     CHECK(RigExecSamplePath(linear, 1.0, p, &heading));
     CHECK(Near(p[0], 0.0) && Near(p[2], 1.0) && Near(heading, 0.0));
     CHECK(RigExecSamplePath(linear, 3.0, p, &heading));
@@ -160,9 +162,9 @@ TestKernel()
         const double length = RigExecPathLength(curve);
         CHECK(length > 4.0);
         CHECK(Near(ChordLength(curve, length), length, 1e-6));
-        double a[3], b[3];
+        RigExecReal a[3], b[3];
         RigExecSamplePath(curve, 2.0, a, &heading);
-        RigExecSamplePath(curve, 2.001, b, &heading);
+        RigExecSamplePath(curve, RigExecToReal(2.001), b, &heading);
         const double step = std::sqrt((b[0] - a[0]) * (b[0] - a[0]) +
                                       (b[2] - a[2]) * (b[2] - a[2]));
         CHECK(Near(step, 0.001, RigExecTestTol::Loose));

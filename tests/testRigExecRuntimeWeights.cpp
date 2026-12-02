@@ -2040,7 +2040,7 @@ _TestComputedReadsAndOracle()
     CHECK(RrPropertySizeScratch(&program, &error));
     CHECK(RrWeightSizeScratch(&program, &error));
     program.store.overridden.assign(4, 0);
-    program.store.volumePlacement.assign(1, RrMat4d(1.0));
+    program.store.volumePlacement.assign(1, RrMat4r(1.0));
     program.store.volumePlaced.assign(1, 0);
 
     // Reads, mode by mode.
@@ -2184,7 +2184,7 @@ _TestVolumePlacementSkip()
     CHECK(RrPropertySizeScratch(&program, &error));
     CHECK(RrWeightSizeScratch(&program, &error));
     RrStore &store = program.store;
-    store.volumePlacement.assign(2, RrMat4d(1.0));
+    store.volumePlacement.assign(2, RrMat4r(1.0));
     store.volumePlaced.assign(2, 0);
 
     // Each slot's last pose version: distinct usable frames.
@@ -2198,8 +2198,7 @@ _TestVolumePlacementSkip()
     const auto runtimeFrame = [](const RigExecPointFrame &frame) {
         RrPointFrame out;
         for (size_t i = 0; i < 4; ++i) {
-            out.points[i] = RrVec3d(frame.points[i][0], frame.points[i][1],
-                                    frame.points[i][2]);
+            out.points[i] = RigExecToRr(frame.points[i]);
         }
         out.flags = frame.flags;
         return out;
@@ -2214,7 +2213,7 @@ _TestVolumePlacementSkip()
     // for bit.
     const auto placedAt = [&](size_t slot, const RigExecPointFrame &frame) {
         const GfMatrix4d expected = RigExecVolumePlacement(frame);
-        const RrMat4d &actual = store.volumePlacement[slot];
+        const GfMatrix4d actual = RigExecToGf(store.volumePlacement[slot]);
         for (size_t r = 0; r < 4; ++r) {
             for (size_t c = 0; c < 4; ++c) {
                 if (std::memcmp(&actual[r][c], &expected[int(r)][int(c)],
@@ -2234,7 +2233,7 @@ _TestVolumePlacementSkip()
         const eval::OpLookup lookup{uint8_t(eval::OpLookupSource::PoseVersion),
                                     store.finLast[slot], 0, 0};
         RrPointFrame frame;
-        RrMat4d placement(1.0);
+        RrMat4r placement(1.0);
         if (!RrLookUpPoseVersion(&program, lookup, frameType, &frame, &error))
             return false;
         RigExecVolumePlacement(
@@ -2253,9 +2252,9 @@ _TestVolumePlacementSkip()
         }
     };
     RigExecTypeDesc matrixType;
-    matrixType.size = sizeof(RrMat4d);
+    matrixType.size = sizeof(RrMat4r);
     matrixType.triviallyCopyable = true;
-    const auto resolve = [&](RrMat4d *placement) {
+    const auto resolve = [&](RrMat4r *placement) {
         error.clear();
         const eval::OpLookup lookup{
             uint8_t(eval::OpLookupSource::WeightFieldInputs), 1, 1,
@@ -2265,7 +2264,7 @@ _TestVolumePlacementSkip()
     };
 
     // No step has run: no placement.
-    RrMat4d weights(1.0);
+    RrMat4r weights(1.0);
     CHECK(!resolve(&weights) &&
           error == "/Volume2: no resolved placement for this volume weight");
     run(0);
@@ -2281,7 +2280,7 @@ _TestVolumePlacementSkip()
         const eval::OpLookup lookup{
             uint8_t(eval::OpLookupSource::WeightFieldInputs), uint32_t(field),
             1, uint8_t(eval::OpFieldRead::Placement)};
-        RrMat4d placement(1.0);
+        RrMat4r placement(1.0);
         CHECK(!RrLookUpWeightField(&program, lookup, matrixType, &placement,
                                    &error) &&
               error ==
@@ -2290,42 +2289,42 @@ _TestVolumePlacementSkip()
         CHECK(RrLookUpWeightField(&program, lookup, matrixType, &placement,
                                   &error));
     }
-    RrMat4d placedWeights(1.0);
+    RrMat4r placedWeights(1.0);
     CHECK(resolve(&placedWeights));
-    const RrMat4d kept = store.volumePlacement[1];
-    const RrMat4d other = store.volumePlacement[0];
+    const RrMat4r kept = store.volumePlacement[1];
+    const RrMat4r other = store.volumePlacement[0];
 
     // Slot 1's pose moves and only slot 0's step runs: slot 1 keeps its
     // placement and placed byte, and the oracle reads the kept placement.
     store.fin[1] = runtimeFrame(moved);
     run(0);
     CHECK(store.volumePlaced[1] == 1);
-    CHECK(std::memcmp(&store.volumePlacement[1], &kept, sizeof(RrMat4d)) == 0);
+    CHECK(std::memcmp(&store.volumePlacement[1], &kept, sizeof(RrMat4r)) == 0);
     CHECK(store.volumePlaced[0] == 1);
-    CHECK(std::memcmp(&store.volumePlacement[0], &other, sizeof(RrMat4d)) == 0);
-    RrMat4d keptWeights(1.0);
+    CHECK(std::memcmp(&store.volumePlacement[0], &other, sizeof(RrMat4r)) == 0);
+    RrMat4r keptWeights(1.0);
     CHECK(resolve(&keptWeights) &&
-          std::memcmp(&keptWeights, &placedWeights, sizeof(RrMat4d)) == 0);
+          std::memcmp(&keptWeights, &placedWeights, sizeof(RrMat4r)) == 0);
 
     // Its own step moves it.
     run(1);
     CHECK(placedAt(1, moved) && placedAt(0, first));
-    CHECK(std::memcmp(&store.volumePlacement[1], &kept, sizeof(RrMat4d)) != 0);
-    RrMat4d movedWeights(1.0);
+    CHECK(std::memcmp(&store.volumePlacement[1], &kept, sizeof(RrMat4r)) != 0);
+    RrMat4r movedWeights(1.0);
     CHECK(resolve(&movedWeights) &&
-          std::memcmp(&movedWeights, &placedWeights, sizeof(RrMat4d)) != 0);
+          std::memcmp(&movedWeights, &placedWeights, sizeof(RrMat4r)) != 0);
 
     // A store past the placements fails by name and changes nothing.
-    const std::vector<RrMat4d> before = store.volumePlacement;
+    const std::vector<RrMat4r> before = store.volumePlacement;
     error.clear();
-    const RrMat4d identity(1.0);
+    const RrMat4r identity(1.0);
     CHECK(!RrStoreVolumePlacement(
               &program,
               {0, 1, uint8_t(eval::OpOutputTarget::VolumePlacement), 2},
               &identity, &error) &&
           error == "slot 2 places no volume");
     CHECK(std::memcmp(store.volumePlacement.data(), before.data(),
-                      before.size() * sizeof(RrMat4d)) == 0);
+                      before.size() * sizeof(RrMat4r)) == 0);
     std::printf("volume placement skip: a skipped step kept slot 1's "
                 "placement bit for bit and the oracle read it; its own step "
                 "moved it\n");
@@ -2395,11 +2394,11 @@ _TestVolumePlacementDrags(const std::string &stagePath)
     CHECK(play("frame 5", frame, plain[1]));
     const std::string joints = "/PlacementAsset/Rig/Joints/";
     const std::string volumes[] = {joints + "A/SphereA", joints + "B/SphereB"};
-    RrMat4d undragged[2];
+    RrMat4r undragged[2];
     for (size_t v = 0; v < 2; ++v) {
         const RigExecRuntimeWeightFrame *entry = frameAt(volumes[v]);
         CHECK(entry);
-        undragged[v] = entry ? entry->matrix : RrMat4d(1.0);
+        undragged[v] = entry ? entry->matrix : RrMat4r(1.0);
     }
     // Each volume's op step that stores its placement, by its label.
     int64_t placer[2] = {-1, -1};
@@ -2453,10 +2452,10 @@ _TestVolumePlacementDrags(const std::string &stagePath)
         if (moved && kept) {
             CHECK(!(moved->matrix == undragged[d]));
             CHECK(std::memcmp(&kept->matrix, &undragged[1 - d],
-                              sizeof(RrMat4d)) == 0);
+                              sizeof(RrMat4r)) == 0);
             ok = ok && !(moved->matrix == undragged[d]) &&
                  std::memcmp(&kept->matrix, &undragged[1 - d],
-                             sizeof(RrMat4d)) == 0;
+                             sizeof(RrMat4r)) == 0;
         }
         // Shared production clusters preserve the independent volume branch.
         if (placer[0] >= 0 && placer[1] >= 0) {
@@ -2734,7 +2733,7 @@ _TestS9VolumeEnvelope()
             {},
             {},
             {RrVec3f(.25f, 0, 0)}};
-        std::vector<RrMat4d> published;
+        std::vector<RrMat4r> published;
         for (size_t frame = 0; frame < values.size(); ++frame) {
             if (frame == 3)
                 CHECK(RigExecRuntimeStageArrayInputs::ClearSample(
@@ -2776,7 +2775,7 @@ _TestS9VolumeEnvelope()
             CHECK(found != reader->GetJointMatrices().end());
             if (found == reader->GetJointMatrices().end())
                 continue;
-            const RrMat4d standing = found->matrix;
+            const RrMat4r standing = found->matrix;
             published.push_back(standing);
             CHECK(found->matrix[3][0] != (0.0));
             CHECK(reader->Execute(&why));
@@ -2804,13 +2803,15 @@ _TestS9ExportedPlacementCycle(const std::string &fixture)
 {
     {
         GfMatrix4d native(1.0);
-        RrMat4d runtime(1.0);
-        native[3][0] = runtime[3][0] = std::numeric_limits<double>::quiet_NaN();
+        RrMat4r runtime(1.0);
+        native[3][0] = std::numeric_limits<double>::quiet_NaN();
+        runtime[3][0] = std::numeric_limits<RigExecReal>::quiet_NaN();
         CHECK(rigExecTestDrive::SameMatrix(native, runtime));
-        uint64_t different = 0;
-        const double sentinel = runtime[3][0];
+        std::conditional_t<sizeof(RigExecReal) == 8, uint64_t, uint32_t>
+            different = 0;
+        const RigExecReal sentinel = runtime[3][0];
         std::memcpy(&different, &sentinel, sizeof(different));
-        different ^= uint64_t(1);
+        different ^= 1u;
         std::memcpy(&runtime[3][0], &different, sizeof(different));
         CHECK(!rigExecTestDrive::SameMatrix(native, runtime));
         native[3][0] = runtime[3][0] = 0.0;

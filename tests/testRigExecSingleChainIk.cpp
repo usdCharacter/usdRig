@@ -179,7 +179,7 @@ TestLongerReachableRotatePlane()
 
     RigExecSingleChainIkParams params;
     params.mode = RigExecSingleChainIkMode::RotatePlane;
-    params.pole = RrVec3d(0.0, 1.0, 0.0);
+    params.pole = RrVec3r(0.0, 1.0, 0.0);
     const auto solved = RigExecSolveSingleChainIk(chain, effector, params);
     const auto repeated = RigExecSolveSingleChainIk(chain, effector, params);
 
@@ -238,9 +238,9 @@ TestPoleModeDistinction()
 
     RigExecSingleChainIkParams positive;
     positive.mode = RigExecSingleChainIkMode::RotatePlane;
-    positive.pole = RrVec3d(0.0, 1.0, 0.0);
+    positive.pole = RrVec3r(0.0, 1.0, 0.0);
     RigExecSingleChainIkParams negative = positive;
-    negative.pole = RrVec3d(0.0, -1.0, 0.0);
+    negative.pole = RrVec3r(0.0, -1.0, 0.0);
     const auto rotatePositive =
         RigExecSolveSingleChainIk(chain, effector, positive);
     const auto rotateNegative =
@@ -270,8 +270,9 @@ TestModeOrientationSemantics()
 
     RigExecSingleChainIkParams single;
     single.mode = RigExecSingleChainIkMode::SingleChain;
-    single.pole = RrVec3d(std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0);
-    single.twistDegrees = std::numeric_limits<double>::quiet_NaN();
+    single.pole =
+        RrVec3r(std::numeric_limits<RigExecReal>::quiet_NaN(), 0.0, 0.0);
+    single.twistDegrees = std::numeric_limits<RigExecReal>::quiet_NaN();
     const auto singleY = RigExecSolveSingleChainIk(chain, upY, single);
     const auto singleZ = RigExecSolveSingleChainIk(chain, upZ, single);
     CHECK(AllFinite(singleY) && AllFinite(singleZ));
@@ -285,7 +286,7 @@ TestModeOrientationSemantics()
 
     RigExecSingleChainIkParams rotate;
     rotate.mode = RigExecSingleChainIkMode::RotatePlane;
-    rotate.pole = RrVec3d(0.0, 1.0, 0.0);
+    rotate.pole = RrVec3r(0.0, 1.0, 0.0);
     const auto rotateY = RigExecSolveSingleChainIk(chain, upY, rotate);
     const auto rotateZ = RigExecSolveSingleChainIk(chain, upZ, rotate);
     CHECK(rotateY == rotateZ);
@@ -306,7 +307,7 @@ TestAbsolutePolePointTranslationInvariance()
     const RigExecPointFrame effector = MakeFrame(GfVec3d(2.0, 0.0, 0.0));
     RigExecSingleChainIkParams params;
     params.mode = RigExecSingleChainIkMode::RotatePlane;
-    params.pole = RrVec3d(0.0, 1.0, 0.0);
+    params.pole = RrVec3r(0.0, 1.0, 0.0);
     const auto base = RigExecSolveSingleChainIk(chain, effector, params);
 
     const GfVec3d translation(0.0, 0.0, 10.0);
@@ -337,7 +338,7 @@ TestTwistAndScalePreservation()
 
     RigExecSingleChainIkParams untwisted;
     untwisted.mode = RigExecSingleChainIkMode::RotatePlane;
-    untwisted.pole = RrVec3d(0.0, 1.0, 0.0);
+    untwisted.pole = RrVec3r(0.0, 1.0, 0.0);
     RigExecSingleChainIkParams twisted = untwisted;
     twisted.twistDegrees = 90.0;
 
@@ -370,7 +371,7 @@ TestGlobalWeightEndpoints()
 
     RigExecSingleChainIkParams params;
     params.mode = RigExecSingleChainIkMode::RotatePlane;
-    params.pole = RrVec3d(0.0, 1.0, 0.0);
+    params.pole = RrVec3r(0.0, 1.0, 0.0);
     params.weight = 0.0;
     CHECK(RigExecSolveSingleChainIk(chain, effector, params) == chain);
     std::vector<RigExecPointFrame> signedZeroChain = chain;
@@ -411,7 +412,7 @@ TestScaleInvariance()
     const RigExecPointFrame effector = MakeFrame(GfVec3d(1.5, 1.0, 0.0));
     RigExecSingleChainIkParams params;
     params.mode = RigExecSingleChainIkMode::RotatePlane;
-    params.pole = RrVec3d(0.0, 2.0, 0.0);
+    params.pole = RrVec3r(0.0, 2.0, 0.0);
     const auto reference = RigExecSolveSingleChainIk(chain, effector, params);
     CHECK(AllFinite(reference));
 
@@ -447,7 +448,7 @@ TestWeightContinuityAndDormantInputs()
     const RigExecPointFrame effector = MakeFrame(GfVec3d(1.5, 1.0, 0.0));
     RigExecSingleChainIkParams params;
     params.mode = RigExecSingleChainIkMode::RotatePlane;
-    params.pole = RrVec3d(0.0, 2.0, 0.0);
+    params.pole = RrVec3r(0.0, 2.0, 0.0);
     params.weight = 1e-9;
     const auto tiny = RigExecSolveSingleChainIk(chain, effector, params);
     CHECK(AllFinite(tiny));
@@ -461,8 +462,9 @@ TestWeightContinuityAndDormantInputs()
     RigExecPointFrame badEffector = effector;
     badEffector.points[0][0] = std::numeric_limits<double>::quiet_NaN();
     params.weight = 0.0;
-    params.pole = RrVec3d(std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0);
-    params.twistDegrees = std::numeric_limits<double>::quiet_NaN();
+    params.pole =
+        RrVec3r(std::numeric_limits<RigExecReal>::quiet_NaN(), 0.0, 0.0);
+    params.twistDegrees = std::numeric_limits<RigExecReal>::quiet_NaN();
     CHECK(RigExecSolveSingleChainIk(chain, badEffector, params) == chain);
 }
 
@@ -476,8 +478,9 @@ TestArbitraryLengthSingleChain()
     const RigExecPointFrame effector = MakeFrame(GfVec3d(3.0, 1.0, 0.8));
     RigExecSingleChainIkParams params;
     params.mode = RigExecSingleChainIkMode::SingleChain;
-    params.pole = RrVec3d(std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0);
-    params.twistDegrees = std::numeric_limits<double>::quiet_NaN();
+    params.pole =
+        RrVec3r(std::numeric_limits<RigExecReal>::quiet_NaN(), 0.0, 0.0);
+    params.twistDegrees = std::numeric_limits<RigExecReal>::quiet_NaN();
 
     // SingleChain ignores pole and twist completely, including unusable
     // values.
@@ -505,19 +508,20 @@ TestDegenerateInputs()
 
     const std::vector<RigExecPointFrame> chain =
         MakeChain({GfVec3d(0.0), GfVec3d(1.0, 0.0, 0.0)});
-    params.weight = std::numeric_limits<double>::quiet_NaN();
+    params.weight = std::numeric_limits<RigExecReal>::quiet_NaN();
     const auto badWeight = RigExecSolveSingleChainIk(chain, effector, params);
     CHECK(badWeight[0].IsDegenerate() && badWeight[1].IsDegenerate());
 
     params.weight = 1.0;
     params.mode = RigExecSingleChainIkMode::RotatePlane;
-    params.pole = RrVec3d(0.0, std::numeric_limits<double>::infinity(), 0.0);
+    params.pole =
+        RrVec3r(0.0, std::numeric_limits<RigExecReal>::infinity(), 0.0);
     const auto badPole = RigExecSolveSingleChainIk(chain, effector, params);
     CHECK(badPole[0].IsDegenerate() && badPole[1].IsDegenerate());
 
     RigExecPointFrame badEffector = effector;
     badEffector.points[0][0] = std::numeric_limits<double>::quiet_NaN();
-    params.pole = RrVec3d(0.0, 1.0, 0.0);
+    params.pole = RrVec3r(0.0, 1.0, 0.0);
     const auto badGoal = RigExecSolveSingleChainIk(chain, badEffector, params);
     CHECK(badGoal[0].IsDegenerate() && badGoal[1].IsDegenerate());
 }
@@ -561,7 +565,7 @@ main()
         p.weight = 0.5;
         solved = RigExecSolveSingleChainIk(chain, goal, p);
         CHECK(Near(solved.back().Origin(), GfVec3d(0, 3.75, 0)));
-        p.stretch = std::numeric_limits<double>::quiet_NaN();
+        p.stretch = std::numeric_limits<RigExecReal>::quiet_NaN();
         CHECK(RigExecSolveSingleChainIk(chain, goal, p)[0].IsDegenerate());
         p.weight = 0;
         CHECK(Near(RigExecSolveSingleChainIk(chain, goal, p)[1].Origin(),

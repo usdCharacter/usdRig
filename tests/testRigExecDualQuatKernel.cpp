@@ -124,7 +124,7 @@ const Mat16 kPalette[] = {
 };
 constexpr size_t kPaletteSize = sizeof(kPalette) / sizeof(kPalette[0]);
 
-const double kBlendWeights[] = {0.25, 0.75, 0.25, 0.75};
+const RigExecReal kBlendWeights[] = {0.25, 0.75, 0.25, 0.75};
 
 // A caller's own record type for the accessor form. Its rigid member
 // deliberately does not sit at offset 0: an unguarded projection of a null
@@ -142,7 +142,7 @@ template <class Point, class Double> struct PaddedRecordT {
 };
 
 using PaddedRecordGf = PaddedRecordT<GfVec3f, GfVec3d>;
-using PaddedRecordRr = PaddedRecordT<RrVec3f, RrVec3d>;
+using PaddedRecordRr = PaddedRecordT<RrVec3f, RrVec3r>;
 
 static_assert(std::is_standard_layout<PaddedRecordGf>::value,
               "offsetof needs a standard-layout record");
@@ -318,7 +318,7 @@ CheckTraitsBlendBitForBit()
         gfPalette[i] =
             RigExecScaledDualQuatFromMatrix(ToMatrix<GfMatrix4d>(kPalette[i]));
     }
-    const auto rrPalette = DecomposeKernelPalette<RrVec3f, RrVec3d>();
+    const auto rrPalette = DecomposeKernelPalette<RrVec3f, RrVec3r>();
     for (size_t i = 0; i < kPaletteSize; ++i) {
         CHECK(gfPalette[i].isRigid == rrPalette[i].isRigid);
         CHECK(SameRecordBits(gfPalette[i], rrPalette[i]));
@@ -330,7 +330,7 @@ CheckTraitsBlendBitForBit()
         CHECK(RigExecBlendScaledDualQuatsKernel(gfPalette.data(), kPaletteSize,
                                                 indices, kBlendWeights, 2,
                                                 &gfBlend));
-        PlainRecord<RrVec3f, RrVec3d> rrBlend;
+        PlainRecord<RrVec3f, RrVec3r> rrBlend;
         CHECK(RigExecBlendScaledDualQuatsKernel(rrPalette.data(), kPaletteSize,
                                                 indices, kBlendWeights, 2,
                                                 &rrBlend));
@@ -385,14 +385,14 @@ static void
 TestStretchMeanRuns()
 {
     CheckStretchMeanRuns<GfVec3f, GfVec3d>("GfVec3f/GfVec3d");
-    CheckStretchMeanRuns<RrVec3f, RrVec3d>("RrVec3f/RrVec3d");
+    CheckStretchMeanRuns<RrVec3f, RrVec3r>("RrVec3f/RrVec3d");
 }
 
 static void
 TestZeroWeightPaddingRule()
 {
     CheckZeroWeightPaddingRule<GfVec3f, GfVec3d>("GfVec3f/GfVec3d");
-    CheckZeroWeightPaddingRule<RrVec3f, RrVec3d>("RrVec3f/RrVec3d");
+    CheckZeroWeightPaddingRule<RrVec3f, RrVec3r>("RrVec3f/RrVec3d");
 }
 
 static void
@@ -405,7 +405,7 @@ static void
 TestMissingRecordAtNonZeroOffset()
 {
     CheckMissingRecordAtNonZeroOffset<GfVec3f, GfVec3d>("GfVec3f/GfVec3d");
-    CheckMissingRecordAtNonZeroOffset<RrVec3f, RrVec3d>("RrVec3f/RrVec3d");
+    CheckMissingRecordAtNonZeroOffset<RrVec3f, RrVec3r>("RrVec3f/RrVec3d");
 }
 
 int
