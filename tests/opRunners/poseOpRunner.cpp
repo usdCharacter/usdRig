@@ -3,6 +3,8 @@
 #include "rigExec/api/compile.h"
 #include "rigExec/api/types.h"
 #include "rigExec/internal/solverKernels.h"
+#include "rigExecMath/ribbonFramesKernel.h"
+#include "rigExecMath/solvers.h"
 
 namespace rigExec {
 
@@ -39,6 +41,35 @@ Ready(RigExecPoseOpRunner &runner, bool built, const Add &add,
     return runner.evaluator && write(error);
 }
 
+using RealRest = std::array<RrVec3r, 4>;
+
+void
+RebaseLiveReal(const RigExecSolverRecord &s, std::vector<RrPointFrame> *frames,
+               std::vector<RealRest> *rests)
+{
+    std::vector<RealRest> jointRests;
+    for (const RigExecSolverRest &rest : s.jointRests)
+        jointRests.push_back(RigExecToRr(rest));
+    RigExecRebaseFramesKernel<RrVec3f, RrVec3r>(
+        [&](size_t k) -> const RealRest * {
+            return k < jointRests.size() && k < s.restIsLive.size() &&
+                           s.restIsLive[k]
+                       ? &jointRests[k]
+                       : nullptr;
+        },
+        frames, rests);
+}
+
+void
+PublishReal(const std::vector<RrPointFrame> &frames,
+            const std::vector<RealRest> &rests, RigExecPointFrameArray *output)
+{
+    for (const RrPointFrame &frame : frames)
+        output->frames.push_back(RigExecToGf(frame));
+    for (const RealRest &rest : rests)
+        output->rests.push_back(RigExecToGf(rest));
+}
+
 } // namespace
 
 bool
@@ -56,15 +87,28 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
     if (s.degenerate)
         return true;
     if (twist) {
-        *output = RigExecSolveTwistDistribution(
-            input.root, input.end, s.twistStartRest, s.twistEndRest,
-            s.twistWeights, input.twistTurns, s.jointRests, s.restIsLive);
+        const std::vector<RigExecReal> weights(s.twistWeights.begin(),
+                                               s.twistWeights.end());
+        std::vector<RrPointFrame> frames = RigExecDistributeTwist(
+            RigExecToRr(input.root), RigExecToRr(input.end),
+            RigExecToRr(s.twistStartRest), RigExecToRr(s.twistEndRest), weights,
+            RigExecToReal(input.twistTurns));
+        std::vector<RealRest> rests(frames.size(),
+                                    RigExecToRr(s.twistStartRest));
+        RebaseLiveReal(s, &frames, &rests);
+        PublishReal(frames, rests, output);
         return true;
     }
     if (ribbon) {
-        *output = RigExecSampleRibbonFrames(input.ribbonPoints,
-                                            s.ribbonRestPoints, s.ribbonSamples,
-                                            s.jointRests, s.restIsLive);
+        const std::vector<RrVec3f> posed = RigExecRrPoints(input.ribbonPoints);
+        const std::vector<RrVec3f> rest = RigExecRrPoints(s.ribbonRestPoints);
+        std::vector<RrPointFrame> frames;
+        std::vector<RealRest> rests;
+        RigExecSampleRibbonFramesKernel<RrVec3f, RrVec3r>(
+            posed.data(), posed.size(), rest.data(), rest.size(),
+            s.ribbonSamples, &frames, &rests);
+        RebaseLiveReal(s, &frames, &rests);
+        PublishReal(frames, rests, output);
         return true;
     }
     if (s.kind == RigExecSolverKind::Skeleton2d) {
@@ -82,16 +126,21 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
         const RigExecSkeleton2dStatic extra = RigExecSkeleton2dStaticOf(
             s.bone2dSpaceSources, s.bone2dTargetCandidates, s.jointGroups,
             s.jointGroupMembers);
-        auto &posed = workspace->bone2dExternalPoses;
-        posed.resize(input.controls.size());
-        for (size_t e = 0; e < input.controls.size(); ++e)
-            posed[e] = input.controls[e].points;
-        RigExecSkeleton2dLandmarkInputs<RigExecSolverRest> frames;
+        std::vector<RealRest> posed, externalRests, rests;
+        for (const RigExecPointFrame &control : input.controls)
+            posed.push_back(RigExecToRr(control.points));
+        for (const RigExecSolverRest &rest : s.controlRests)
+            externalRests.push_back(RigExecToRr(rest));
+        for (const RigExecSolverRest &rest : s.jointRests)
+            rests.push_back(RigExecToRr(rest));
+        const RealRest startRest = RigExecToRr(s.startRest);
+        const RealRest startPose = RigExecToRr(input.start.points);
+        RigExecSkeleton2dLandmarkInputs<RealRest> frames;
         if (s.hasStart) {
-            frames.startRest = &s.startRest;
-            frames.startPose = &input.start.points;
+            frames.startRest = &startRest;
+            frames.startPose = &startPose;
         }
-        frames.externalRests = s.controlRests.data();
+        frames.externalRests = externalRests.data();
         frames.externalPoses = posed.data();
         frames.externalCount = posed.size();
         const std::vector<RigExecReal> selectors(input.bone2dSelectors.begin(),
@@ -102,18 +151,19 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
         frames.selectorCount = selectors.size();
         frames.groupSelectors = groupSelectors.data();
         frames.groupSelectorCount = groupSelectors.size();
+        std::vector<RrPointFrame> solved;
         const RigExecSkeleton2dResult result = RigExecSolveSkeleton2dJoints(
-            s.bone2dOrder, s.jointRests, s.bone2dSetup, extra, frames,
+            s.bone2dOrder, rests, s.bone2dSetup, extra, frames,
             [&](size_t j, RigExecBone2dChannels *channels) {
                 *channels = input.bone2dChannels[j];
             },
-            RigExecPointFrameValid, &workspace->bone2d, &output->frames);
+            RigExecPointFrameValid, &workspace->bone2d, &solved);
         if (result == RigExecSkeleton2dResult::Malformed) {
             if (error)
                 *error = kRigExecSkeleton2dMalformed;
             return false;
         }
-        output->rests = s.jointRests;
+        PublishReal(solved, rests, output);
         if (result == RigExecSkeleton2dResult::NotFinite) {
             if (error)
                 *error = kRigExecSkeleton2dNotFinite;
@@ -211,7 +261,8 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
         const auto frames = RigExecSolveTwoBoneIk(
             input.root, input.end, input.pole, s.ikRests, params);
         output->frames.assign(frames.begin(), frames.end());
-        output->rests.assign(s.ikRests.begin(), s.ikRests.end());
+        for (const RigExecSolverRest &rest : s.ikRests)
+            output->rests.push_back(RigExecToGf(RigExecToRr(rest)));
         return true;
     }
     if (input.controls.size() != s.controlRests.size()) {
@@ -220,7 +271,8 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
         return false;
     }
     const bool jointBasis = s.jointRests.size() == input.controls.size();
-    output->rests = s.controlRests;
+    for (const RigExecSolverRest &rest : s.controlRests)
+        output->rests.push_back(RigExecToGf(RigExecToRr(rest)));
     const int base = s.hasStart ? 1 : 0;
     auto &elements = workspace->fkElements;
     elements.resize(input.controls.size() + size_t(base));
@@ -239,7 +291,7 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
         element.hasOutRest = live;
         if (live) {
             element.outRestPoints = s.jointRests[k];
-            output->rests[k] = s.jointRests[k];
+            output->rests[k] = RigExecToGf(RigExecToRr(s.jointRests[k]));
         }
         element.parentIndex = s.parentRelative ? base - 1 : int(k) + base - 1;
     }
