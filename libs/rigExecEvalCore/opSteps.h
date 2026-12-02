@@ -2005,7 +2005,15 @@ BindOpStepState(const OpStepLayout &layout, Host &host, OpStepState *state,
             continue;
         }
         if (!layout.grouped[i]) {
-            const void *value = host.Matrix(input.source, input.object);
+            const RigExecTypeDesc &type =
+                *RigExecRegistry::Get()
+                     .TypeAt(layout.nodes[input.node]
+                                 .op->ports[input.port]
+                                 .type->Index())
+                     .desc;
+            const void *value = type.size == 16 * sizeof(RigExecReal)
+                                    ? host.Matrix(input.source, input.object)
+                                    : nullptr;
             if (!value || !state->run->PointInput(id, value))
                 return OpLayoutFail(error, "slot " +
                                                std::to_string(input.object) +
@@ -2021,6 +2029,27 @@ BindOpStepState(const OpStepLayout &layout, Host &host, OpStepState *state,
         if (!state->run->PointInputGroups(id, &state->groups[i], error))
             return false;
     }
+    return true;
+}
+
+inline constexpr RigExecReal kOpIdentityMatrix[16] = {1, 0, 0, 0, 0, 1, 0, 0,
+                                                      0, 0, 1, 0, 0, 0, 0, 1};
+
+inline bool
+OpPutMatrix(const void *matrix, const RigExecTypeDesc &type, void *value)
+{
+    if (!matrix || !type.triviallyCopyable)
+        return false;
+    if (type.size == 16 * sizeof(RigExecReal)) {
+        std::memcpy(value, matrix, type.size);
+        return true;
+    }
+    if (type.size != 16 * sizeof(double))
+        return false;
+    const auto *from = static_cast<const RigExecReal *>(matrix);
+    auto *to = static_cast<double *>(value);
+    for (int k = 0; k < 16; ++k)
+        to[k] = double(from[k]);
     return true;
 }
 
@@ -2095,40 +2124,29 @@ OpLookUp(Host &host, uint32_t index, const OpLookup &lookup,
         return host.LookUpSolver(index, lookup, type, value, error);
     case OpLookupSource::DerivedInput:
         return host.LookUpDerived(index, lookup, type, value, error);
-    case OpLookupSource::Matrix: {
-        const void *matrix = host.Matrix(
-            lookup.part ? OpHostSource::BaseMatrix : OpHostSource::FinalMatrix,
-            lookup.object);
-        if (!matrix || !type.triviallyCopyable ||
-            type.size != 16 * sizeof(RigExecReal))
-            return OpLayoutFail(error, "slot " + std::to_string(lookup.object) +
-                                           " has no such matrix");
-        std::memcpy(value, matrix, type.size);
-        return true;
-    }
+    case OpLookupSource::Matrix:
+        if (OpPutMatrix(host.Matrix(lookup.part ? OpHostSource::BaseMatrix
+                                                : OpHostSource::FinalMatrix,
+                                    lookup.object),
+                        type, value))
+            return true;
+        return OpLayoutFail(error, "slot " + std::to_string(lookup.object) +
+                                       " has no such matrix");
     case OpLookupSource::Identity: {
-        if (!type.triviallyCopyable || type.size != 16 * sizeof(RigExecReal))
-            return OpLayoutFail(error, "the identity is a matrix");
-        RigExecReal *m = static_cast<RigExecReal *>(value);
-        for (int k = 0; k < 16; ++k)
-            m[k] = k % 5 == 0 ? RigExecReal(1.0) : RigExecReal(0.0);
-        return true;
+        if (OpPutMatrix(kOpIdentityMatrix, type, value))
+            return true;
+        return OpLayoutFail(error, "the identity is a matrix");
     }
     case OpLookupSource::FrameRecord:
-    case OpLookupSource::ConstraintDelta: {
-        const void *matrix = host.PresentMatrix(lookup);
-        if (!matrix || !type.triviallyCopyable ||
-            type.size != 16 * sizeof(RigExecReal))
-            return OpLayoutFail(
-                error, std::string(lookup.source ==
-                                           uint8_t(OpLookupSource::FrameRecord)
-                                       ? "frame record "
-                                       : "constraint delta ") +
-                           std::to_string(lookup.object) +
-                           " holds no matrix this frame");
-        std::memcpy(value, matrix, type.size);
-        return true;
-    }
+    case OpLookupSource::ConstraintDelta:
+        if (OpPutMatrix(host.PresentMatrix(lookup), type, value))
+            return true;
+        return OpLayoutFail(
+            error,
+            std::string(lookup.source == uint8_t(OpLookupSource::FrameRecord)
+                            ? "frame record "
+                            : "constraint delta ") +
+                std::to_string(lookup.object) + " holds no matrix this frame");
     case OpLookupSource::List:
     case OpLookupSource::Joined:
     case OpLookupSource::Selected:

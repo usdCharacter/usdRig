@@ -31,6 +31,7 @@ namespace {
 TF_DEFINE_PRIVATE_TOKENS(_tokens,
                          (sparse)(strict)(clamp)(classicLinear)(dualQuaternion));
 
+using rigExecStd::Mat4d;
 using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
 using rigExecStd::Vec2f;
@@ -599,7 +600,7 @@ RigExecWriteGeometryOpInputs(const RigExecMoverParameters &p,
     }
     switch (node.op) {
     case RigExecRevisionOp::Matrix: {
-        const Mat4r transform = ToStd(p.transform);
+        const Mat4d transform = RigExecConvertMat4<Mat4d>(p.transform);
         return evaluator->SetInput(node.transform, &transform, error);
     }
     case RigExecRevisionOp::Skin: {

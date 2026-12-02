@@ -2,6 +2,7 @@
 
 #include "rigExecEvalCore/envelope.h"
 #include "rigExecMath/moverTransformKernel.h"
+#include "rigExecMath/realConvert.h"
 #include "rigExecOps/fieldIo.h"
 #include "rigExecOps/internalOps.h"
 #include "rigExecOps/opIo.h"
@@ -46,6 +47,7 @@ namespace {
 
 using namespace opIo;
 using namespace fieldIo;
+using rigExecStd::Mat4d;
 using rigExecStd::Mat4r;
 using rigExecStd::Vec3f;
 using rigExecStd::Vec3r;
@@ -254,7 +256,8 @@ Deform(const rigExec::RigExecOpBatch &batch, size_t k,
     else
         ViewOf(io, false, &view, nullptr);
     const Vec3f *in = RangeIn<Vec3f>(io, range, MatrixDeformPoints());
-    const Mat4r &transform = *In<Mat4r>(io, MatrixDeformTransform());
+    const Mat4r transform = rigExec::RigExecConvertMat4<Mat4r>(
+        *In<Mat4d>(io, MatrixDeformTransform()));
     const float *envelope = RangeIn<float>(io, range, MatrixDeformEnvelope());
     const uint8_t *blend = In<uint8_t>(io, MatrixDeformRadial());
     const bool radial =
@@ -327,14 +330,14 @@ bool
 MoverTransformOne(const rigExec::RigExecOpBatch &batch, size_t k)
 {
     const rigExec::RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
-    Out<Mat4r>(io, MoverTransformOut()) =
+    Out<Mat4d>(io, MoverTransformOut()) = rigExec::RigExecConvertMat4<Mat4d>(
         rigExec::RigExecMatrixInPointFrameT<Vec3r>(
             *In<Mat4r>(io, MoverTransformTransform()),
             In<Mat4r>(io, MoverTransformSpace()),
             In<Mat4r>(io, MoverTransformReference()),
             In<Mat4r>(io, MoverTransformReferenceSpace()),
             FlagAt(batch, kPosedPoints, k),
-            In<Mat4r>(io, MoverTransformCarry()));
+            In<Mat4r>(io, MoverTransformCarry())));
     return true;
 }
 
@@ -369,7 +372,7 @@ using rigExec::kRigExecPortPointwise;
 const rigExec::RigExecPortDesc kPorts[] = {
     {&MatrixDeformPoints(), &rigExecStd::Vec3fArray(),
      kRigExecPortInput | kRigExecPortPointwise, "points"},
-    {&MatrixDeformTransform(), &rigExecStd::Mat4rType(), kRigExecPortInput,
+    {&MatrixDeformTransform(), &rigExecStd::Mat4dType(), kRigExecPortInput,
      "transform"},
     {&MatrixDeformEnvelope(), &rigExecStd::FloatArray(),
      kRigExecPortInput | kRigExecPortOptional | kRigExecPortPointwise |
@@ -430,7 +433,7 @@ const rigExec::RigExecPortDesc kMoverTransformPorts[] = {
      kRigExecPortInput | kRigExecPortOptional, "referenceSpace"},
     {&MoverTransformCarry(), &rigExecStd::Mat4rType(),
      kRigExecPortInput | kRigExecPortOptional, "carry"},
-    {&MoverTransformOut(), &rigExecStd::Mat4rType(), kRigExecPortOutput, "out"},
+    {&MoverTransformOut(), &rigExecStd::Mat4dType(), kRigExecPortOutput, "out"},
 };
 
 const rigExec::RigExecOpDesc kMoverTransformDesc = [] {
