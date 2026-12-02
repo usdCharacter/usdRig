@@ -372,12 +372,15 @@ const float kZeroF = 0.0f;
 const float kOneF = 1.0f;
 const rigExec::RigExecPropertyInfo kIkSpace =
     authoring::Relationship(names::rigExecSpace);
-const rigExec::RigExecPropertyInfo kIkBend =
-    authoring::Property(names::rigExecPreferredBendRadians, &kZeroD);
-const rigExec::RigExecPropertyInfo kIkUpperOffset =
-    authoring::Property(names::rigExecUpperLengthOffset, &kZeroD);
-const rigExec::RigExecPropertyInfo kIkLowerOffset =
-    authoring::Property(names::rigExecLowerLengthOffset, &kZeroD);
+const rigExec::RigExecPropertyInfo kIkBend = authoring::WithType(
+    authoring::Property(names::rigExecPreferredBendRadians, &kZeroD),
+    authoring::kRealAuthored);
+const rigExec::RigExecPropertyInfo kIkUpperOffset = authoring::WithType(
+    authoring::Property(names::rigExecUpperLengthOffset, &kZeroD),
+    authoring::kRealAuthored);
+const rigExec::RigExecPropertyInfo kIkLowerOffset = authoring::WithType(
+    authoring::Property(names::rigExecLowerLengthOffset, &kZeroD),
+    authoring::kRealAuthored);
 const rigExec::RigExecPropertyInfo kIkStretch =
     authoring::Property(names::inputsStretch, &kOneF);
 const rigExec::RigExecPropertyInfo kIkSoftness =
@@ -385,15 +388,18 @@ const rigExec::RigExecPropertyInfo kIkSoftness =
 const rigExec::RigExecPropertyInfo kIkPin =
     authoring::Property(names::inputsPin, &kZeroF);
 const rigExec::RigExecPropertyInfo kIkUpperScale =
-    authoring::Property(names::inputsUpperScale, &kOneD);
+    authoring::WithType(authoring::Property(names::inputsUpperScale, &kOneD),
+                        authoring::kRealAuthored);
 const rigExec::RigExecPropertyInfo kIkLowerScale =
-    authoring::Property(names::inputsLowerScale, &kOneD);
+    authoring::WithType(authoring::Property(names::inputsLowerScale, &kOneD),
+                        authoring::kRealAuthored);
 const rigExec::RigExecPropertyInfo kIkSoftDistance =
     authoring::Property(names::inputsSoftDistance, &kZeroF);
 const rigExec::RigExecPropertyInfo kIkTwist =
     authoring::Property(names::inputsTwist, &kZeroF);
-const rigExec::RigExecPropertyInfo kIkCalibration =
-    authoring::Uniform(names::rigExecScaleCalibration, &kZeroD);
+const rigExec::RigExecPropertyInfo kIkCalibration = authoring::WithType(
+    authoring::Uniform(names::rigExecScaleCalibration, &kZeroD),
+    authoring::kRealAuthored);
 
 const rigExec::RigExecPortDesc kFkPorts[] = {
     {&FkChainControls(), &rigExecRig::PointFrameArrayType(), kRigExecPortInput,

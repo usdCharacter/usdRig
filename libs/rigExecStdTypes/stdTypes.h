@@ -24,6 +24,10 @@ using Vec3i = rigExec::RrVec3i;
 using Mat3d = rigExec::RrMat3d;
 using Mat4d = rigExec::RrMat4d;
 using Quatd = rigExec::RrQuatd;
+using Vec4f = rigExec::RrVec4f;
+using Mat3f = rigExec::RrMat3f;
+using Mat4f = rigExec::RrMat4f;
+using Quatf = rigExec::RrQuatf;
 
 using Real = rigExec::RigExecReal;
 using Vec2r = rigExec::RrVec2r;
@@ -48,6 +52,10 @@ const rigExec::RigExecTypeHandle &Vec3iType();
 const rigExec::RigExecTypeHandle &Mat3dType();
 const rigExec::RigExecTypeHandle &Mat4dType();
 const rigExec::RigExecTypeHandle &QuatdType();
+const rigExec::RigExecTypeHandle &Vec4fType();
+const rigExec::RigExecTypeHandle &Mat3fType();
+const rigExec::RigExecTypeHandle &Mat4fType();
+const rigExec::RigExecTypeHandle &QuatfType();
 
 // RigExecArray<T> of the element above.
 const rigExec::RigExecTypeHandle &BoolArray();
@@ -64,6 +72,10 @@ const rigExec::RigExecTypeHandle &Vec3iArray();
 const rigExec::RigExecTypeHandle &Mat3dArray();
 const rigExec::RigExecTypeHandle &Mat4dArray();
 const rigExec::RigExecTypeHandle &QuatdArray();
+const rigExec::RigExecTypeHandle &Vec4fArray();
+const rigExec::RigExecTypeHandle &Mat3fArray();
+const rigExec::RigExecTypeHandle &Mat4fArray();
+const rigExec::RigExecTypeHandle &QuatfArray();
 
 const rigExec::RigExecTypeHandle &UInt64Type(); // uint64_t
 
@@ -71,78 +83,86 @@ const rigExec::RigExecTypeHandle &UInt64Type(); // uint64_t
 const rigExec::RigExecTypeHandle &IntArrayList();
 const rigExec::RigExecTypeHandle &Vec3fArrayList();
 
-static_assert(std::is_same<Real, double>::value,
-              "the Real handles name the registered double types");
+template <const rigExec::RigExecTypeHandle &(*F)(),
+          const rigExec::RigExecTypeHandle &(*D)()>
+inline const rigExec::RigExecTypeHandle &
+ByReal()
+{
+    if constexpr (std::is_same<Real, float>::value)
+        return F();
+    else
+        return D();
+}
 
 inline const rigExec::RigExecTypeHandle &
 RealType()
 {
-    return DoubleType();
+    return ByReal<FloatType, DoubleType>();
 }
 inline const rigExec::RigExecTypeHandle &
 Vec2rType()
 {
-    return Vec2dType();
+    return ByReal<Vec2fType, Vec2dType>();
 }
 inline const rigExec::RigExecTypeHandle &
 Vec3rType()
 {
-    return Vec3dType();
+    return ByReal<Vec3fType, Vec3dType>();
 }
 inline const rigExec::RigExecTypeHandle &
 Vec4rType()
 {
-    return Vec4dType();
+    return ByReal<Vec4fType, Vec4dType>();
 }
 inline const rigExec::RigExecTypeHandle &
 Mat3rType()
 {
-    return Mat3dType();
+    return ByReal<Mat3fType, Mat3dType>();
 }
 inline const rigExec::RigExecTypeHandle &
 Mat4rType()
 {
-    return Mat4dType();
+    return ByReal<Mat4fType, Mat4dType>();
 }
 inline const rigExec::RigExecTypeHandle &
 QuatrType()
 {
-    return QuatdType();
+    return ByReal<QuatfType, QuatdType>();
 }
 inline const rigExec::RigExecTypeHandle &
 RealArray()
 {
-    return DoubleArray();
+    return ByReal<FloatArray, DoubleArray>();
 }
 inline const rigExec::RigExecTypeHandle &
 Vec2rArray()
 {
-    return Vec2dArray();
+    return ByReal<Vec2fArray, Vec2dArray>();
 }
 inline const rigExec::RigExecTypeHandle &
 Vec3rArray()
 {
-    return Vec3dArray();
+    return ByReal<Vec3fArray, Vec3dArray>();
 }
 inline const rigExec::RigExecTypeHandle &
 Vec4rArray()
 {
-    return Vec4dArray();
+    return ByReal<Vec4fArray, Vec4dArray>();
 }
 inline const rigExec::RigExecTypeHandle &
 Mat3rArray()
 {
-    return Mat3dArray();
+    return ByReal<Mat3fArray, Mat3dArray>();
 }
 inline const rigExec::RigExecTypeHandle &
 Mat4rArray()
 {
-    return Mat4dArray();
+    return ByReal<Mat4fArray, Mat4dArray>();
 }
 inline const rigExec::RigExecTypeHandle &
 QuatrArray()
 {
-    return QuatdArray();
+    return ByReal<QuatfArray, QuatdArray>();
 }
 
 } // namespace rigExecStd

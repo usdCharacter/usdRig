@@ -511,13 +511,15 @@ uses polygon incidence.)");
 const rigExec::RigExecPropertyInfo kOnlySmoothProperty = authoring::Property(
     names::inputsOnlySmooth, &kFalse,
     R"(Return the smoothed incoming shape without restoring detail.)");
-const rigExec::RigExecPropertyInfo kComputationToTarget = authoring::Property(
-    names::inputsComputationToTarget, &kIdentity,
-    R"(Nonsingular affine row-vector map from the reference/smoothing
+const rigExec::RigExecPropertyInfo kComputationToTarget = authoring::WithType(
+    authoring::Property(
+        names::inputsComputationToTarget, &kIdentity,
+        R"(Nonsingular affine row-vector map from the reference/smoothing
 coordinate space into the target points space. Reference points remain
 in computation space; incoming points transform back before smoothing.
 Explicit restPoints are required for a nonidentity map or frame
-provider, except in onlySmooth mode.)");
+provider, except in onlySmooth mode.)"),
+    authoring::kMat4rAuthored);
 
 const rigExec::RigExecSchemaInfo kMushSchema{
     types::RigExecDeltaMushMover, nullptr, authoring::kTyped,

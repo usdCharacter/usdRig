@@ -226,7 +226,8 @@ const rigExec::RigExecReal kZero = 0.0;
 const rigExec::RigExecPropertyInfo kWeight = authoring::WithType(
     authoring::Property(names::inputsWeight, &kZero), "float");
 const rigExec::RigExecPropertyInfo kTwistTurns =
-    authoring::Property(names::inputsTwistTurns, &kZero);
+    authoring::WithType(authoring::Property(names::inputsTwistTurns, &kZero),
+                        authoring::kRealAuthored);
 const rigExec::RigExecPropertyInfo kTwistStart =
     authoring::Relationship(names::rigExecStart);
 const rigExec::RigExecPropertyInfo kTwistEnd =

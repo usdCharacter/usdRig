@@ -459,10 +459,12 @@ const rigExec::RigExecPropertyInfo kCageProperty =
     authoring::Relationship(names::rigExecCage);
 const rigExec::RigExecPropertyInfo kPointSpaceProperty =
     authoring::Tokens(names::rigExecPointSpace, &kLocalSpace, kPointSpaces);
-const rigExec::RigExecPropertyInfo kCageMatrixProperty =
-    authoring::Property(names::rigExecCageMatrix, &kIdentity);
-const rigExec::RigExecPropertyInfo kTargetMatrixProperty =
-    authoring::Property(names::rigExecTargetMatrix, &kIdentity);
+const rigExec::RigExecPropertyInfo kCageMatrixProperty = authoring::WithType(
+    authoring::Property(names::rigExecCageMatrix, &kIdentity),
+    authoring::kMat4rAuthored);
+const rigExec::RigExecPropertyInfo kTargetMatrixProperty = authoring::WithType(
+    authoring::Property(names::rigExecTargetMatrix, &kIdentity),
+    authoring::kMat4rAuthored);
 
 const rigExec::RigExecFieldDesc kFields[] = {
     Authored(Fixed(Value("divisions", rigExecStd::IntType()), 3),

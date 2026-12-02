@@ -239,10 +239,12 @@ const rigExec::RigExecPropertyInfo kAnchor =
     authoring::Relationship(names::rigExecAnchor);
 const rigExec::RigExecPropertyInfo kIkTarget =
     authoring::Relationship(names::rigExecIkTarget);
-const rigExec::RigExecPropertyInfo kIkValueProperty =
-    authoring::Property(names::rigExecIkValue, &kDefaultIkValue);
+const rigExec::RigExecPropertyInfo kIkValueProperty = authoring::WithType(
+    authoring::Property(names::rigExecIkValue, &kDefaultIkValue),
+    authoring::kRealAuthored);
 const rigExec::RigExecPropertyInfo kGainProperty =
-    authoring::Property(names::inputsGain, &kDefaultGain);
+    authoring::WithType(authoring::Property(names::inputsGain, &kDefaultGain),
+                        authoring::kRealAuthored);
 const rigExec::RigExecPropertyInfo kKernelProperty =
     authoring::Tokens(names::rigExecKernel, &kGaussian, kKernels);
 

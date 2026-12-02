@@ -17,6 +17,10 @@ RIGEXEC_DEFINE_TYPE_HANDLE(Vec3iType)
 RIGEXEC_DEFINE_TYPE_HANDLE(Mat3dType)
 RIGEXEC_DEFINE_TYPE_HANDLE(Mat4dType)
 RIGEXEC_DEFINE_TYPE_HANDLE(QuatdType)
+RIGEXEC_DEFINE_TYPE_HANDLE(Vec4fType)
+RIGEXEC_DEFINE_TYPE_HANDLE(Mat3fType)
+RIGEXEC_DEFINE_TYPE_HANDLE(Mat4fType)
+RIGEXEC_DEFINE_TYPE_HANDLE(QuatfType)
 RIGEXEC_DEFINE_TYPE_HANDLE(BoolArray)
 RIGEXEC_DEFINE_TYPE_HANDLE(IntArray)
 RIGEXEC_DEFINE_TYPE_HANDLE(UIntArray)
@@ -31,6 +35,10 @@ RIGEXEC_DEFINE_TYPE_HANDLE(Vec3iArray)
 RIGEXEC_DEFINE_TYPE_HANDLE(Mat3dArray)
 RIGEXEC_DEFINE_TYPE_HANDLE(Mat4dArray)
 RIGEXEC_DEFINE_TYPE_HANDLE(QuatdArray)
+RIGEXEC_DEFINE_TYPE_HANDLE(Vec4fArray)
+RIGEXEC_DEFINE_TYPE_HANDLE(Mat3fArray)
+RIGEXEC_DEFINE_TYPE_HANDLE(Mat4fArray)
+RIGEXEC_DEFINE_TYPE_HANDLE(QuatfArray)
 RIGEXEC_DEFINE_TYPE_HANDLE(UInt64Type)
 RIGEXEC_DEFINE_TYPE_HANDLE(IntArrayList)
 RIGEXEC_DEFINE_TYPE_HANDLE(Vec3fArrayList)
@@ -130,6 +138,10 @@ const Entry kEntries[] = {
     {Mat3dType(), ValueDesc<Mat3d>("Mat3d")},
     {Mat4dType(), ValueDesc<Mat4d>("Mat4d")},
     {QuatdType(), ValueDesc<Quatd>("Quatd")},
+    {Vec4fType(), ValueDesc<Vec4f>("Vec4f")},
+    {Mat3fType(), ValueDesc<Mat3f>("Mat3f")},
+    {Mat4fType(), ValueDesc<Mat4f>("Mat4f")},
+    {QuatfType(), ValueDesc<Quatf>("Quatf")},
     {BoolArray(), ArrayDesc<uint8_t>("BoolArray", BoolType())},
     {IntArray(), ArrayDesc<int32_t>("IntArray", IntType())},
     {UIntArray(), ArrayDesc<uint32_t>("UIntArray", UIntType())},
@@ -144,6 +156,10 @@ const Entry kEntries[] = {
     {Mat3dArray(), ArrayDesc<Mat3d>("Mat3dArray", Mat3dType())},
     {Mat4dArray(), ArrayDesc<Mat4d>("Mat4dArray", Mat4dType())},
     {QuatdArray(), ArrayDesc<Quatd>("QuatdArray", QuatdType())},
+    {Vec4fArray(), ArrayDesc<Vec4f>("Vec4fArray", Vec4fType())},
+    {Mat3fArray(), ArrayDesc<Mat3f>("Mat3fArray", Mat3fType())},
+    {Mat4fArray(), ArrayDesc<Mat4f>("Mat4fArray", Mat4fType())},
+    {QuatfArray(), ArrayDesc<Quatf>("QuatfArray", QuatfType())},
     {UInt64Type(), ValueDesc<uint64_t>("UInt64")},
     {IntArrayList(), ListDesc<int32_t>("IntArrayList", IntArray())},
     {Vec3fArrayList(), ListDesc<Vec3f>("Vec3fArrayList", Vec3fArray())},
