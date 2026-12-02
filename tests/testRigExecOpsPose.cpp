@@ -297,10 +297,8 @@ TestPoseInterpolator()
 
     PoseInterpolatorPayload rbf;
     rbf.poseCount = 2;
-    rbf.rbfPoses = {
-        rigExecStd::Vec3r(RigExecReal(0.0), RigExecReal(0.0), RigExecReal(0.0)),
-        rigExecStd::Vec3r(RigExecReal(1.5707963267948966), RigExecReal(0.0),
-                          RigExecReal(0.0))};
+    rbf.rbfPoses = {rigExecStd::Vec3d(0.0, 0.0, 0.0),
+                    rigExecStd::Vec3d(1.5707963267948966, 0.0, 0.0)};
     rbf.rbfRadius = 1.0;
     rbf.rbfWeightRows = 2;
     rbf.rbfWeights = {1.0, 0.0, 0.0, 1.0};

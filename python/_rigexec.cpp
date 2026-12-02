@@ -636,9 +636,10 @@ _RbfDescFrom(const py::object &poses, const py::object &translations,
 {
     rigExec::RigExecRbfSolverDesc desc;
     for (const GfVec3d &pose : _SeqToVec3ds(poses))
-        desc.poses.push_back(rigExec::RigExecToRr(pose));
+        desc.poses.push_back(rigExec::RrVec3d(pose[0], pose[1], pose[2]));
     for (const GfVec3d &translation : _SeqToVec3ds(translations))
-        desc.translations.push_back(rigExec::RigExecToRr(translation));
+        desc.translations.push_back(
+            rigExec::RrVec3d(translation[0], translation[1], translation[2]));
     // Anything that is not "linear" is the gaussian, the fallback for an
     // unknown kernel name.
     desc.kernel = kernel == "linear" ? rigExec::RigExecRbfKernel::Linear
@@ -651,9 +652,10 @@ _RbfDescFrom(const py::object &poses, const py::object &translations,
                                      : rigExec::RigExecRbfPoseType::Whole);
     }
     if (!twistAxis.is_none()) {
-        desc.twistAxis = rigExec::RigExecToRr(_SeqToVec3d(twistAxis));
+        const GfVec3d axis = _SeqToVec3d(twistAxis);
+        desc.twistAxis = rigExec::RrVec3d(axis[0], axis[1], axis[2]);
     }
-    desc.regularization = rigExec::RigExecToReal(regularization);
+    desc.regularization = regularization;
     desc.enableRotation = enableRotation;
     desc.enableTranslation = enableTranslation;
     return desc;
@@ -665,13 +667,13 @@ _RbfTable(const rigExec::RigExecRbfSolver &solver,
           const rigExec::RigExecRbfSolverDesc &desc, const std::string &kernel)
 {
     py::list poses, translations, weights;
-    for (const rigExec::RrVec3r &p : solver.GetPoses()) {
+    for (const rigExec::RrVec3d &p : solver.GetPoses()) {
         poses.append(py::make_tuple(p[0], p[1], p[2]));
     }
-    for (const rigExec::RrVec3r &t : solver.GetTranslations()) {
+    for (const rigExec::RrVec3d &t : solver.GetTranslations()) {
         translations.append(py::make_tuple(t[0], t[1], t[2]));
     }
-    for (const std::vector<rigExec::RigExecReal> &row : solver.GetWeights()) {
+    for (const std::vector<double> &row : solver.GetWeights()) {
         weights.append(py::cast(row));
     }
     py::list poseTypes;
@@ -733,16 +735,16 @@ _RbfSolverFromTable(const py::dict &table)
     desc.normalize =
         get("normalize").is_none() ? true : get("normalize").cast<bool>();
 
-    std::vector<std::vector<rigExec::RigExecReal>> weights;
+    std::vector<std::vector<double>> weights;
     if (!get("weights").is_none()) {
         for (const py::handle &row : py::iterable(get("weights"))) {
             weights.push_back(
-                _SeqToReals(py::reinterpret_borrow<py::object>(row)));
+                _SeqToDoubles(py::reinterpret_borrow<py::object>(row)));
         }
     }
     rigExec::RigExecRbfSolver solver(desc);
-    solver.SetSolvedTable(_SeqToReals(get("radii")),
-                          _SeqToReals(get("translation_radii")), weights);
+    solver.SetSolvedTable(_SeqToDoubles(get("radii")),
+                          _SeqToDoubles(get("translation_radii")), weights);
     if (weights.empty()) {
         solver.Solve();
     }
@@ -4108,8 +4110,7 @@ PYBIND11_MODULE(_rigexec, m)
             // the conventional default and leaves the fit alone; the share is floored
             // at 0.05.
             if (std::abs(pose_falloff - 0.3) > 1.0e-6) {
-                solver.ScaleWidths(
-                    rigExec::RigExecToReal(std::max(pose_falloff / 0.3, 0.05)));
+                solver.ScaleWidths(std::max(pose_falloff / 0.3, 0.05));
                 solver.Solve();
             }
             py::dict table = _RbfTable(solver, desc, kernel);
@@ -4209,16 +4210,18 @@ PYBIND11_MODULE(_rigexec, m)
         [](py::dict table, py::object rotation, py::object translation,
            bool allow_negative) {
             rigExec::RigExecRbfSolver solver = _RbfSolverFromTable(table);
-            const rigExec::RrVec3r euler =
-                rigExec::RigExecToRr(_SeqToVec3d(rotation));
-            rigExec::RrVec3r moved(0.0);
+            const GfVec3d rotationValue = _SeqToVec3d(rotation);
+            const rigExec::RrVec3d euler(rotationValue[0], rotationValue[1],
+                                         rotationValue[2]);
+            rigExec::RrVec3d moved(0.0);
             const bool haveTranslation = !translation.is_none();
             if (haveTranslation) {
-                moved = rigExec::RigExecToRr(_SeqToVec3d(translation));
+                const GfVec3d t = _SeqToVec3d(translation);
+                moved = rigExec::RrVec3d(t[0], t[1], t[2]);
             }
-            std::vector<rigExec::RigExecReal> out;
-            solver.Evaluate(euler, haveTranslation ? &moved : nullptr, &out,
-                            allow_negative);
+            std::vector<double> out;
+            solver.EvaluateScratch(euler, haveTranslation ? &moved : nullptr,
+                                   &out, allow_negative);
             return out;
         },
         py::arg("table"), py::arg("rotation"),

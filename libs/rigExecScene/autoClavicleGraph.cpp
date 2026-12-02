@@ -183,12 +183,13 @@ RigExecBindAutoClavicle(const RigExecSceneDescriptors &scene,
                           ? RigExecRbfKernel::Linear
                           : RigExecRbfKernel::Gaussian;
         desc.regularization = regularization;
-        desc.twistAxis = RrVec3r(1, 0, 0);
+        desc.twistAxis = RrVec3d(1, 0, 0);
         for (size_t i = 0; i < rotations.size(); ++i) {
-            desc.poses.push_back(RigExecRbfEulerFromQuaternion(
-                RigExecToRr(GfQuatd(rotations[i].GetReal(),
-                                    GfVec3d(rotations[i].GetImaginary())))));
-            desc.falloffs.push_back(RigExecReal(falloffs[i]));
+            const GfVec3d imaginary(rotations[i].GetImaginary());
+            desc.poses.push_back(rbfScratch::ToEuler(
+                rbfScratch::MakeQuat(rotations[i].GetReal(), imaginary[0],
+                                     imaginary[1], imaginary[2])));
+            desc.falloffs.push_back(falloffs[i]);
             desc.poseTypes.push_back(RigExecRbfPoseType::Swing);
         }
         RigExecRbfSolver solver(desc);
@@ -200,17 +201,19 @@ RigExecBindAutoClavicle(const RigExecSceneDescriptors &scene,
         const auto &radii = solver.GetRadii();
         for (size_t i = 0; i < rotations.size(); ++i) {
             RrQuatr swing, twist;
-            RigExecRbfSwingTwist(
-                RigExecRbfQuaternionFromEuler(solver.GetPoses()[i]),
-                desc.twistAxis, &swing, &twist);
+            const RrVec3d &pose = solver.GetPoses()[i];
+            RigExecRbfSwingTwist(RigExecRbfQuaternionFromEuler(RrVec3r(
+                                     RigExecReal(pose[0]), RigExecReal(pose[1]),
+                                     RigExecReal(pose[2]))),
+                                 RrVec3r(1, 0, 0), &swing, &twist);
             c.swings.push_back(swing.GetReal());
             for (int k = 0; k < 3; ++k)
                 c.swings.push_back(swing.GetImaginary()[k]);
-            c.widths.push_back(i < radii.size() ? radii[i]
-                                                : solver.GetRadius());
+            c.widths.push_back(
+                RigExecReal(i < radii.size() ? radii[i] : solver.GetRadius()));
             c.gains.push_back(RigExecToReal(gains[i]));
-            for (RigExecReal w : solver.GetWeights()[i])
-                c.weights.push_back(w);
+            for (RigExecScratch w : solver.GetWeights()[i])
+                c.weights.push_back(RigExecReal(w));
         }
     }
     const auto scalar = [&](const SdfPath &attribute, size_t index) {

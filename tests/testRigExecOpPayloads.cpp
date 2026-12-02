@@ -441,7 +441,7 @@ TestFilledPayloads()
         interpolator.solve = PoseSolve::Network;
         interpolator.poseCount = 2;
         interpolator.extraParents = {1, 0};
-        interpolator.rbfPoses = {rigExecStd::Vec3r(0.5, 0.0, -1.0)};
+        interpolator.rbfPoses = {rigExecStd::Vec3d(0.5, 0.0, -1.0)};
         interpolator.rbfPoseTypes = {2};
         interpolator.rbfWeights = {0.25, -0.5};
         interpolator.methodTargets = {1.0, 2.0};

@@ -91,20 +91,20 @@ struct PoseInterpolatorPayload {
 
     /// Rbf: the solved table (rigExecRuntime/rbfSolver.h), weights row-major
     /// with one row per weight and one column per pose.
-    std::vector<rigExecStd::Vec3r> rbfPoses;
-    std::vector<rigExecStd::Vec3r> rbfTranslations;
+    std::vector<rigExecStd::Vec3d> rbfPoses;
+    std::vector<rigExecStd::Vec3d> rbfTranslations;
     std::vector<uint32_t> rbfPoseTypes;
-    rigExecStd::Vec3r rbfTwistAxis{0.0, 1.0, 0.0};
+    rigExecStd::Vec3d rbfTwistAxis{0.0, 1.0, 0.0};
     uint32_t rbfKernel = 0;
-    rigExec::RigExecReal rbfRadius = 0.0;
-    rigExec::RigExecReal rbfTranslationRadius = 0.0;
-    std::vector<rigExec::RigExecReal> rbfRadii;
-    std::vector<rigExec::RigExecReal> rbfTranslationRadii;
+    double rbfRadius = 0.0;
+    double rbfTranslationRadius = 0.0;
+    std::vector<double> rbfRadii;
+    std::vector<double> rbfTranslationRadii;
     bool rbfNormalize = true;
     bool rbfEnableRotation = true;
     bool rbfEnableTranslation = false;
     uint64_t rbfWeightRows = 0;
-    std::vector<rigExec::RigExecReal> rbfWeights;
+    std::vector<double> rbfWeights;
 
     /// RbfMethod: RigExecRbfMethodTable, enums as their values.
     uint32_t methodSolverType = 0;

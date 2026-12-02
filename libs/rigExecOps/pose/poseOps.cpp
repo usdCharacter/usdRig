@@ -453,8 +453,8 @@ bool
 BuildRbf(const RigExecOpBatch &batch, size_t k, PoseInterpolatorState &s,
          std::string *error)
 {
-    const auto poses = ListOf<rigExecStd::Vec3r>(batch, kRbfPoses, k);
-    const auto weights = ListAt<rigExec::RigExecReal>(batch, kRbfWeights, k);
+    const auto poses = ListOf<rigExecStd::Vec3d>(batch, kRbfPoses, k);
+    const auto weights = ListAt<double>(batch, kRbfWeights, k);
     const uint64_t rows = ValueAt<uint64_t>(batch, kRbfWeightRows, k);
     const auto types = ListAt<uint32_t>(batch, kRbfPoseTypes, k);
     if (rows != ValueAt<uint64_t>(batch, kPoseCount, k) ||
@@ -470,20 +470,20 @@ BuildRbf(const RigExecOpBatch &batch, size_t k, PoseInterpolatorState &s,
         poseTypes.push_back(rigExec::RrRbfPoseType(types.data[i]));
     }
     s.solver = rigExec::RrRbfSolver(
-        poses, ListOf<rigExecStd::Vec3r>(batch, kRbfTranslations, k), poseTypes,
-        ValueAt<rigExecStd::Vec3r>(batch, kRbfTwistAxis, k),
+        poses, ListOf<rigExecStd::Vec3d>(batch, kRbfTranslations, k), poseTypes,
+        ValueAt<rigExecStd::Vec3d>(batch, kRbfTwistAxis, k),
         EnumAt<rigExec::RrRbfKernel>(batch, kRbfKernel, k),
-        ValueAt<rigExec::RigExecReal>(batch, kRbfRadius, k),
-        ValueAt<rigExec::RigExecReal>(batch, kRbfTranslationRadius, k),
+        ValueAt<double>(batch, kRbfRadius, k),
+        ValueAt<double>(batch, kRbfTranslationRadius, k),
         FlagAt(batch, kRbfNormalize, k), FlagAt(batch, kRbfEnableRotation, k),
         FlagAt(batch, kRbfEnableTranslation, k));
-    std::vector<std::vector<rigExec::RigExecReal>> table{size_t(rows)};
+    std::vector<std::vector<double>> table{size_t(rows)};
     for (size_t r = 0; r < table.size(); ++r)
         table[r].assign(weights.data + r * poses.size(),
                         weights.data + (r + 1) * poses.size());
-    s.solver.SetSolvedTable(
-        ListOf<rigExec::RigExecReal>(batch, kRbfRadii, k),
-        ListOf<rigExec::RigExecReal>(batch, kRbfTranslationRadii, k), table);
+    s.solver.SetSolvedTable(ListOf<double>(batch, kRbfRadii, k),
+                            ListOf<double>(batch, kRbfTranslationRadii, k),
+                            table);
     return true;
 }
 
@@ -1355,26 +1355,26 @@ const rigExec::RigExecFieldDesc kPoseInterpolatorFields[] = {
     Count("extraParentCount"),
     Items("extraParents", rigExecStd::BoolType(), kExtraParentCount),
     Count("rbfPoseCount"),
-    Items("rbfPoses", rigExecStd::Vec3rType(), kRbfPoseCount),
+    Items("rbfPoses", rigExecStd::Vec3dType(), kRbfPoseCount),
     Count("rbfTranslationCount"),
-    Items("rbfTranslations", rigExecStd::Vec3rType(), kRbfTranslationCount),
+    Items("rbfTranslations", rigExecStd::Vec3dType(), kRbfTranslationCount),
     Count("rbfPoseTypeCount"),
     Items("rbfPoseTypes", rigExecStd::UIntType(), kRbfPoseTypeCount),
-    Value("rbfTwistAxis", rigExecStd::Vec3rType()),
+    Value("rbfTwistAxis", rigExecStd::Vec3dType()),
     Enum("rbfKernel", rigExec::RrRbfKernel::Quintic),
-    Value("rbfRadius", rigExecStd::RealType()),
-    Value("rbfTranslationRadius", rigExecStd::RealType()),
+    Value("rbfRadius", rigExecStd::DoubleType()),
+    Value("rbfTranslationRadius", rigExecStd::DoubleType()),
     Count("rbfRadiusCount"),
-    Items("rbfRadii", rigExecStd::RealType(), kRbfRadiusCount),
+    Items("rbfRadii", rigExecStd::DoubleType(), kRbfRadiusCount),
     Count("rbfTranslationRadiusCount"),
-    Items("rbfTranslationRadii", rigExecStd::RealType(),
+    Items("rbfTranslationRadii", rigExecStd::DoubleType(),
           kRbfTranslationRadiusCount),
     Flag("rbfNormalize"),
     Flag("rbfEnableRotation"),
     Flag("rbfEnableTranslation"),
     Value("rbfWeightRows", rigExecStd::UInt64Type()),
     Count("rbfWeightCount"),
-    Items("rbfWeights", rigExecStd::RealType(), kRbfWeightCount),
+    Items("rbfWeights", rigExecStd::DoubleType(), kRbfWeightCount),
     Enum("methodSolverType", rigExec::RigExecRbfSolverType::Interpolative),
     Enum("methodDistance", rigExec::RigExecRbfDistanceMethod::TwistAngle),
     Enum("methodWeightFunction", rigExec::RigExecRbfWeightFunction::Quintic),

@@ -219,19 +219,16 @@ ReferenceSolver()
 {
     RigExecRbfSolverDesc desc;
     desc.kernel = RigExecRbfKernel::Gaussian;
-    desc.twistAxis = RrVec3r(0.0, 0.0, 1.0);
-    // Spelled the way the evaluator spells it: the authored quatf, widened,
-    // and through RigExecRbfEulerFromQuaternion. Not "the same rotation" --
-    // the same floating-point value, which is what a 1e-6 parity needs.
+    desc.twistAxis = RrVec3d(0.0, 0.0, 1.0);
     for (double degrees : {0.0, 45.0, -45.0}) {
         const GfQuatf q = AboutZ(degrees);
-        desc.poses.push_back(RigExecRbfEulerFromQuaternion(
-            RigExecToRr(GfQuatd(q.GetReal(), GfVec3d(q.GetImaginary())))));
+        const GfVec3d imaginary(q.GetImaginary());
+        desc.poses.push_back(rbfScratch::ToEuler(rbfScratch::MakeQuat(
+            q.GetReal(), imaginary[0], imaginary[1], imaginary[2])));
     }
     desc.poseTypes.assign(3, RigExecRbfPoseType::Whole);
     RigExecRbfSolver solver(desc);
-    solver.SetSolvedTable(std::vector<RigExecReal>(3, RigExecToReal(kSpacing)),
-                          {}, {});
+    solver.SetSolvedTable(std::vector<double>(3, kSpacing), {}, {});
     solver.Solve();
     return solver;
 }
