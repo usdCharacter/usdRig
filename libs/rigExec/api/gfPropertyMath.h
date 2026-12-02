@@ -141,9 +141,10 @@ RigExecApplyMatrixMath(const GfMatrix4d &base, RigExecPropertyOp op,
 {
     if (!result)
         return false;
-    RrMat4r out;
-    if (!RigExecApplyMatrixMath(RigExecToRr(base), op, RigExecToRr(value),
-                                weight, &out))
+    RrMat4d out;
+    if (!RigExecApplyMatrixMath(RigExecConvertMat4<RrMat4d>(base), op,
+                                RigExecConvertMat4<RrMat4d>(value), weight,
+                                &out))
         return false;
     *result = RigExecToGf(out);
     return true;

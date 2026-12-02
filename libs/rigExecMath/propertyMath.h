@@ -25,9 +25,9 @@ float RigExecApplyFloatMath(float base,
 RrVec3f RigExecApplyVec3fMath(const RrVec3f &base,
                               const RigExecPropertyMathParams<RrVec3f> &params);
 
-bool RigExecApplyMatrixMath(const RrMat4r &base, RigExecPropertyOp op,
-                            const RrMat4r &value, float weight,
-                            RrMat4r *result);
+bool RigExecApplyMatrixMath(const RrMat4d &base, RigExecPropertyOp op,
+                            const RrMat4d &value, float weight,
+                            RrMat4d *result);
 
 } // namespace rigExec
 

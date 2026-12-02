@@ -37,8 +37,8 @@ RigExecApplyVec3fMath(const RrVec3f &base,
 }
 
 bool
-RigExecApplyMatrixMath(const RrMat4r &base, RigExecPropertyOp op,
-                       const RrMat4r &value, float weight, RrMat4r *result)
+RigExecApplyMatrixMath(const RrMat4d &base, RigExecPropertyOp op,
+                       const RrMat4d &value, float weight, RrMat4d *result)
 {
     return RigExecApplyMatrixMathKernel(base, op, value, weight, result);
 }
