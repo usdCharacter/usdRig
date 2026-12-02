@@ -44,10 +44,10 @@
 
 using namespace rigExec;
 using namespace rigExecOps;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::Vec2f;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 
 namespace {
 int failures = 0;
@@ -303,7 +303,7 @@ TestFilledPayloads()
     {
         IkFkMatchPayload p;
         p.poleSwitch.filters = {0, 3, 1};
-        p.poleSwitch.twistAxis = Vec3d(0.0, 1.0, 0.0);
+        p.poleSwitch.twistAxis = Vec3r(0.0, 1.0, 0.0);
         p.poleSwitch.affectRotation = {{true, false, true}};
         p.poleSwitch.hasCarry = true;
         p.poleSwitch.world = {1, 0, 1};
@@ -363,7 +363,7 @@ TestFilledPayloads()
     }
     {
         SurfaceProjectorPayload p;
-        p.rayOrigin = Vec3d(1.0, 2.0, 3.0);
+        p.rayOrigin = Vec3r(1.0, 2.0, 3.0);
         p.shaderOffset[3][0] = 4.0;
         p.reproject = true;
         p.spaceNamed = true;
@@ -441,7 +441,7 @@ TestFilledPayloads()
         interpolator.solve = PoseSolve::Network;
         interpolator.poseCount = 2;
         interpolator.extraParents = {1, 0};
-        interpolator.rbfPoses = {rigExecStd::Vec3d(0.5, 0.0, -1.0)};
+        interpolator.rbfPoses = {rigExecStd::Vec3r(0.5, 0.0, -1.0)};
         interpolator.rbfPoseTypes = {2};
         interpolator.rbfWeights = {0.25, -0.5};
         interpolator.methodTargets = {1.0, 2.0};
@@ -464,7 +464,7 @@ TestFilledPayloads()
         SwitchedComposeSlotPayload switched;
         switched.noScale = true;
         switched.space.filters = {0, 3};
-        switched.space.twistAxis = rigExecStd::Vec3d(0.0, 0.0, 1.0);
+        switched.space.twistAxis = rigExecStd::Vec3r(0.0, 0.0, 1.0);
         switched.space.affectRotation = {{true, false, true}};
         switched.space.hasCarry = true;
         switched.space.world = {1, 0};
@@ -723,7 +723,7 @@ TestSavedBytes()
                    "010000000000000000000000000000000000f03f0000000000000000"
                    "0000000000000000010101010101010101000000000000000000");
         p.poleSwitch.filters = {0, 3, 1};
-        p.poleSwitch.twistAxis = Vec3d(0.0, 1.0, 0.0);
+        p.poleSwitch.twistAxis = Vec3r(0.0, 1.0, 0.0);
         p.poleSwitch.affectRotation = {{true, false, true}};
         p.poleSwitch.hasCarry = true;
         p.poleSwitch.world = {1, 0, 1};
@@ -944,7 +944,7 @@ TestDeformSavedBytes()
             "00000000000000000000000000000000000000000000f03f0000000000000000 "
             "000000000000000000000000000000000000000000000000000000000000f03f "
             "000000");
-        p.rayOrigin = Vec3d(1.0, 2.0, 3.0);
+        p.rayOrigin = Vec3r(1.0, 2.0, 3.0);
         p.shaderOffset[3][0] = 4.0;
         p.reproject = true;
         p.spaceNamed = true;
@@ -1040,7 +1040,7 @@ TestColumns()
     const std::vector<K> vec3f(3, K::Float32);
     CHECK(HasColumns(rigExecStd::Vec3fType(), vec3f, {0, 0, 0}));
     CHECK(HasColumns(rigExecStd::Vec3fArray(), vec3f, {1, 1, 1}));
-    CHECK(HasColumns(rigExecStd::Mat4dType(), std::vector<K>(16, K::Float64),
+    CHECK(HasColumns(rigExecStd::Mat4rType(), std::vector<K>(16, K::Float64),
                      std::vector<uint32_t>(16, 0)));
     CHECK(HasColumns(rigExecStd::BoolType(), {K::UInt8}, {0}));
     std::vector<K> frame(12, K::Float64);

@@ -5,6 +5,7 @@
 // values are synthetic reference numbers; the lock-within-limits knee angles
 // are the closed-form two-bone bends that put the foot on its lock point
 // (law of cosines).
+#include "rigExecMath/real.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecTestTol.h"
 
@@ -33,18 +34,19 @@ std::string _context;
 
 #define CHECK_NEAR(a, b, tol)                                                  \
     do {                                                                       \
-        const double _a = (a), _b = (b);                                       \
+        const RigExecReal _a = (a), _b = (b);                                  \
         if (!(std::fabs(_a - _b) <= (tol))) {                                  \
             std::fprintf(stderr,                                               \
                          "FAIL [%s] %s:%d: %s = %.12g, want %.12g "            \
                          "(tol %g)\n",                                         \
                          _context.c_str(), __FILE__, __LINE__, #a, _a, _b,     \
-                         double(tol));                                         \
+                         RigExecReal(tol));                                    \
             ++_failures;                                                       \
         }                                                                      \
     } while (0)
 
-constexpr double kDeg = 3.14159265358979323846 / 180.0;
+constexpr RigExecReal kDeg =
+    RigExecReal(3.14159265358979323846) / RigExecReal(180.0);
 
 struct Rig {
     std::vector<RigExecBone2dSetup> setup;
@@ -55,7 +57,7 @@ struct Rig {
 
     /// Adds a bone whose setup base is \p x, \p y and world angle \p angle.
     /// The first child of a bone is its tip, as the compiler sets it.
-    size_t Add(int parent, double x, double y, double angle)
+    size_t Add(int parent, RigExecReal x, RigExecReal y, RigExecReal angle)
     {
         RigExecBone2dSetup s;
         s.parent = parent;
@@ -70,7 +72,7 @@ struct Rig {
         return added;
     }
     /// Gives leaf \p i an End joint \p length along its +X.
-    void End(size_t i, double length)
+    void End(size_t i, RigExecReal length)
     {
         setup[i].flags |= kRigExecBone2dTip;
         setup[i].tipBone = -1;
@@ -79,7 +81,8 @@ struct Rig {
     }
     /// Adds a bone at the tip of \p parent (length \p parentLength),
     /// turned \p localAngle from it.
-    size_t AddAtTip(size_t parent, double parentLength, double localAngle)
+    size_t AddAtTip(size_t parent, RigExecReal parentLength,
+                    RigExecReal localAngle)
     {
         const RigExecBone2dRest &p = rests[parent];
         return Add(int(parent), p.x + parentLength * std::cos(p.angle * kDeg),
@@ -97,7 +100,7 @@ struct Rig {
     /// Outside parent spaces (rest, pose), the switch selectors and the
     /// joint-group selectors.
     std::vector<RigExecBone2dRest> externalRests, externalPoses;
-    std::vector<double> selectors, groupSelectors;
+    std::vector<RigExecReal> selectors, groupSelectors;
     bool SolveEx(const RigExecSkeleton2dStatic *extra)
     {
         pose.assign(setup.size(), RigExecBone2dFrame());
@@ -114,14 +117,15 @@ struct Rig {
             setup.data(), rests.data(), channels.data(), setup.size(), &ws,
             pose.data(), deform.data(), extra, inputs);
     }
-    double WorldAngle(size_t i) const
+    RigExecReal WorldAngle(size_t i) const
     {
         return std::atan2(pose[i].xAxisY, pose[i].xAxisX) / kDeg;
     }
-    double LocalAngle(size_t i) const
+    RigExecReal LocalAngle(size_t i) const
     {
         const int p = setup[i].parent;
-        double a = WorldAngle(i) - (p < 0 ? 0.0 : WorldAngle(size_t(p)));
+        RigExecReal a =
+            WorldAngle(i) - (p < 0 ? RigExecReal(0.0) : WorldAngle(size_t(p)));
         while (a > 180)
             a -= 360;
         while (a <= -180)
@@ -130,12 +134,14 @@ struct Rig {
     }
     /// The image of setup-space point (x, y) under bone i's deformation,
     /// deform_i * rest_i^-1 (a rigidly bound marker).
-    void Map(size_t i, double x, double y, double *ox, double *oy) const
+    void Map(size_t i, RigExecReal x, RigExecReal y, RigExecReal *ox,
+             RigExecReal *oy) const
     {
         const RigExecBone2dRest &r = rests[i];
-        const double c = std::cos(r.angle * kDeg), s = std::sin(r.angle * kDeg);
-        const double dx = x - r.x, dy = y - r.y;
-        const double u = dx * c + dy * s, v = -dx * s + dy * c;
+        const RigExecReal c = std::cos(r.angle * kDeg),
+                          s = std::sin(r.angle * kDeg);
+        const RigExecReal dx = x - r.x, dy = y - r.y;
+        const RigExecReal u = dx * c + dy * s, v = -dx * s + dy * c;
         const RigExecBone2dFrame &f = deform[i];
         *ox = f.originX + u * f.xAxisX + v * f.yAxisX;
         *oy = f.originY + u * f.xAxisY + v * f.yAxisY;
@@ -168,13 +174,13 @@ TestIndependentAngle()
     _context = "independent angle";
     for (const bool independent : {true, false}) {
         Rig rig;
-        const size_t q = rig.Add(-1, 0, 0.6, 20);
-        const size_t f = rig.AddAtTip(q, 0.3, 30);
+        const size_t q = rig.Add(-1, 0, RigExecReal(0.6), 20);
+        const size_t f = rig.AddAtTip(q, RigExecReal(0.3), 30);
         if (independent)
             rig.setup[f].flags |= kRigExecBone2dIndependentAngle;
-        const double keysQ[4] = {20, 60, 60, -10};
-        const double keysF[4] = {30, 30, 50, 30};
-        const double expected[4] = {50, 50, 70, 50};
+        const RigExecReal keysQ[4] = {20, 60, 60, -10};
+        const RigExecReal keysF[4] = {30, 30, 50, 30};
+        const RigExecReal expected[4] = {50, 50, 70, 50};
         for (int frame = 0; frame < 4; ++frame) {
             rig.channels[q].rz = keysQ[frame] - 20;
             rig.channels[f].rz = keysF[frame] - 30;
@@ -187,9 +193,11 @@ TestIndependentAngle()
             }
             // F's base on Q's tip throughout.
             const auto &pq = rig.pose[q];
-            CHECK_NEAR(rig.pose[f].originX, pq.originX + 0.3 * pq.xAxisX,
+            CHECK_NEAR(rig.pose[f].originX,
+                       pq.originX + RigExecReal(0.3) * pq.xAxisX,
                        RigExecTestTol::Reconstruct);
-            CHECK_NEAR(rig.pose[f].originY, pq.originY + 0.3 * pq.xAxisY,
+            CHECK_NEAR(rig.pose[f].originY,
+                       pq.originY + RigExecReal(0.3) * pq.xAxisY,
                        RigExecTestTol::Reconstruct);
         }
     }
@@ -207,8 +215,8 @@ TestAngleLimits()
     CHECK(RigExecBone2dClampLocalAngle(30, 40, -10, 90) == 70);
     CHECK(RigExecBone2dClampLocalAngle(0, -10, 40, 60) == 40);
     Rig rig;
-    const size_t p = rig.Add(-1, -0.8, 0.6, 20);
-    const size_t c = rig.AddAtTip(p, 0.3, 30);
+    const size_t p = rig.Add(-1, -RigExecReal(0.8), RigExecReal(0.6), 20);
+    const size_t c = rig.AddAtTip(p, RigExecReal(0.3), 30);
     rig.setup[c].flags |= kRigExecBone2dAngleLimits;
     rig.setup[c].minAngle = -10;
     rig.setup[c].maxAngle = 40;
@@ -230,16 +238,16 @@ TestLock()
 {
     _context = "lock";
     Rig rig;
-    const size_t h = rig.Add(-1, 0, 0.3, -90);
-    const size_t t = rig.AddAtTip(h, 0.05, 5);
-    const size_t s = rig.AddAtTip(t, 0.4, -10);
-    const size_t f = rig.AddAtTip(s, 0.4, 95);
+    const size_t h = rig.Add(-1, 0, RigExecReal(0.3), -90);
+    const size_t t = rig.AddAtTip(h, RigExecReal(0.05), 5);
+    const size_t s = rig.AddAtTip(t, RigExecReal(0.4), -10);
+    const size_t f = rig.AddAtTip(s, RigExecReal(0.4), 95);
     rig.setup[s].flags |= kRigExecBone2dAngleLimits;
     rig.setup[s].minAngle = -140;
     rig.setup[s].maxAngle = 10;
     CHECK(rig.Solve());
-    const double lockX = rig.pose[f].originX, lockY = rig.pose[f].originY;
-    const double lockAngle = rig.WorldAngle(f);
+    const RigExecReal lockX = rig.pose[f].originX, lockY = rig.pose[f].originY;
+    const RigExecReal lockAngle = rig.WorldAngle(f);
     CHECK_NEAR(lockAngle, 0, RigExecTestTol::Solve);
     rig.channels[f].lock = true;
     rig.channels[f].lockX = lockX;
@@ -247,8 +255,8 @@ TestLock()
     rig.channels[f].lockAngle = lockAngle;
     for (int frame = 6; frame <= 9; ++frame) {
         _context = "lock frame " + std::to_string(frame);
-        rig.channels[h].tx = 0.05 * (frame - 5);
-        rig.channels[h].ty = -0.03 * (frame - 5);
+        rig.channels[h].tx = RigExecReal(0.05) * (frame - 5);
+        rig.channels[h].ty = -RigExecReal(0.03) * (frame - 5);
         CHECK(rig.Solve());
         CHECK_NEAR(rig.pose[f].originX, lockX, 1e-3);
         CHECK_NEAR(rig.pose[f].originY, lockY, 1e-3);
@@ -259,16 +267,17 @@ TestLock()
         CHECK_NEAR(rig.WorldAngle(h), -90, RigExecTestTol::Reconstruct);
     }
     _context = "lock frame 10";
-    rig.channels[h].tx = 0.2;
-    rig.channels[h].ty = -0.12 + 0.5;
+    rig.channels[h].tx = RigExecReal(0.2);
+    rig.channels[h].ty = -RigExecReal(0.12) + RigExecReal(0.5);
     CHECK(rig.Solve());
-    const double dx = rig.pose[f].originX - lockX,
-                 dy = rig.pose[f].originY - lockY;
+    const RigExecReal dx = rig.pose[f].originX - lockX,
+                      dy = rig.pose[f].originY - lockY;
     CHECK(std::sqrt(dx * dx + dy * dy) > 0.1); // the foot lifts
     // The legs straighten: the thigh-to-foot distance is the full leg.
-    const double lx = rig.pose[f].originX - rig.pose[t].originX;
-    const double ly = rig.pose[f].originY - rig.pose[t].originY;
-    CHECK_NEAR(std::sqrt(lx * lx + ly * ly), 0.8, 2e-3);
+    const RigExecReal lx = rig.pose[f].originX - rig.pose[t].originX;
+    const RigExecReal ly = rig.pose[f].originY - rig.pose[t].originY;
+    CHECK_NEAR(std::sqrt(lx * lx + ly * ly), RigExecReal(0.8),
+               RigExecReal(2e-3));
     CHECK(rig.LocalAngle(s) >= -150 - RigExecTestTol::Solve &&
           rig.LocalAngle(s) <= RigExecTestTol::Solve);
     CHECK_NEAR(rig.WorldAngle(f), lockAngle,
@@ -296,11 +305,11 @@ void
 TestLockWithinLimits()
 {
     struct Case {
-        double tx, ty, unlimitedKnee;
+        RigExecReal tx, ty, unlimitedKnee;
     };
     const Case cases[] = {
-        {-0.15, -0.10, 53.9655},
-        {-0.30, -0.30, 86.9610},
+        {-RigExecReal(0.15), -RigExecReal(0.10), RigExecReal(53.9655)},
+        {-RigExecReal(0.30), -RigExecReal(0.30), RigExecReal(86.9610)},
     };
     for (const Case &c : cases) {
         for (const bool limited : {true, false}) {
@@ -308,18 +317,18 @@ TestLockWithinLimits()
                        ", " + std::to_string(c.ty) +
                        (limited ? "), limited" : "), unlimited");
             Rig rig;
-            const size_t h = rig.Add(-1, 0, 0.3, -90);
-            const size_t t = rig.AddAtTip(h, 0.05, 5);
-            const size_t s = rig.AddAtTip(t, 0.4, -10);
-            const size_t f = rig.AddAtTip(s, 0.4, 95);
+            const size_t h = rig.Add(-1, 0, RigExecReal(0.3), -90);
+            const size_t t = rig.AddAtTip(h, RigExecReal(0.05), 5);
+            const size_t s = rig.AddAtTip(t, RigExecReal(0.4), -10);
+            const size_t f = rig.AddAtTip(s, RigExecReal(0.4), 95);
             if (limited) {
                 rig.setup[s].flags |= kRigExecBone2dAngleLimits;
                 rig.setup[s].minAngle = -140;
                 rig.setup[s].maxAngle = 10;
             }
             CHECK(rig.Solve());
-            const double lockX = rig.pose[f].originX,
-                         lockY = rig.pose[f].originY;
+            const RigExecReal lockX = rig.pose[f].originX,
+                              lockY = rig.pose[f].originY;
             rig.channels[f].lock = true;
             rig.channels[f].lockX = lockX;
             rig.channels[f].lockY = lockY;
@@ -327,7 +336,7 @@ TestLockWithinLimits()
             rig.channels[h].tx = c.tx;
             rig.channels[h].ty = c.ty;
             CHECK(rig.Solve());
-            const double knee = rig.LocalAngle(s);
+            const RigExecReal knee = rig.LocalAngle(s);
             if (limited) {
                 CHECK(knee >= -150 - RigExecTestTol::Solve &&
                       knee <= RigExecTestTol::Solve);
@@ -347,21 +356,23 @@ TestLockWithinLimits()
 void
 TestMaxStretch()
 {
-    for (const double maxStretch : {1.5, 1.0}) {
+    for (const RigExecReal maxStretch : {RigExecReal(1.5), RigExecReal(1.0)}) {
         _context = "maxStretch " + std::to_string(maxStretch);
         Rig rig;
         const size_t root = rig.Add(-1, 0, 0, 0);
-        const size_t a = rig.AddAtTip(root, 0.1, -90); // (0.1, 0) pointing down
+        const size_t a =
+            rig.AddAtTip(root, RigExecReal(0.1), -90); // (0.1, 0) pointing down
         const size_t b = rig.AddAtTip(a, 0.5, 20);
         const size_t k = rig.AddAtTip(b, 0.5, 0);
         rig.setup[k].maxStretch = maxStretch;
         rig.channels[k].lock = true;
-        rig.channels[k].lockX = 0.1;
+        rig.channels[k].lockX = RigExecReal(0.1);
         rig.channels[k].lockY = -1.25;
         rig.channels[k].lockAngle = -90;
         CHECK(rig.Solve());
         if (maxStretch > 1) {
-            CHECK_NEAR(rig.pose[k].originX, 0.1, 1e-6);
+            CHECK_NEAR(rig.pose[k].originX, RigExecReal(0.1),
+                       RigExecReal(1e-6));
             CHECK_NEAR(rig.pose[k].originY, -1.25, 1e-6);
             CHECK_NEAR(rig.ws.scale[a], 1.25, RigExecTestTol::Reconstruct);
             CHECK_NEAR(rig.ws.scale[b], 1.25, RigExecTestTol::Reconstruct);
@@ -372,7 +383,8 @@ TestMaxStretch()
                        1.0, RigExecTestTol::Reconstruct);
         } else {
             // Straight toward the goal, the foot short of it.
-            CHECK_NEAR(rig.pose[k].originX, 0.1, 1e-6);
+            CHECK_NEAR(rig.pose[k].originX, RigExecReal(0.1),
+                       RigExecReal(1e-6));
             CHECK_NEAR(rig.pose[k].originY, -1.0, 1e-6);
         }
         CHECK_NEAR(rig.WorldAngle(k), -90, RigExecTestTol::Solve);
@@ -386,38 +398,44 @@ TestCrossScale()
     _context = "cross scale";
     struct Mode {
         RigExecBone2dScaling scaling;
-        double k;
-        double at2;
-        double atHalf;
+        RigExecReal k;
+        RigExecReal at2;
+        RigExecReal atHalf;
     };
     const Mode modes[] = {
         {RigExecBone2dScaling::Normal, 1, 1, 1},
-        {RigExecBone2dScaling::SquashStretch, 1, 0.5, 2},
-        {RigExecBone2dScaling::SquashStretch, 0.5, std::pow(2.0, -0.5),
-         std::pow(0.5, -0.5)},
-        {RigExecBone2dScaling::SquashStretch, 2, 0.25, 4},
-        {RigExecBone2dScaling::Uniform, 1, 2, 0.5},
+        {RigExecBone2dScaling::SquashStretch, 1, RigExecReal(0.5), 2},
+        {RigExecBone2dScaling::SquashStretch, RigExecReal(0.5),
+         std::pow(RigExecReal(2.0), -RigExecReal(0.5)),
+         std::pow(RigExecReal(0.5), -RigExecReal(0.5))},
+        {RigExecBone2dScaling::SquashStretch, 2, RigExecReal(0.25), 4},
+        {RigExecBone2dScaling::Uniform, 1, 2, RigExecReal(0.5)},
     };
     for (const Mode &m : modes) {
         CHECK_NEAR(RigExecBone2dCrossScale(m.scaling, 2, m.k), m.at2,
                    RigExecTestTol::Roundoff);
         CHECK_NEAR(RigExecBone2dCrossScale(m.scaling, 0.5, m.k), m.atHalf,
                    RigExecTestTol::Roundoff);
-        for (const double s : {2.0, 0.5}) {
+        for (const RigExecReal s : {RigExecReal(2.0), RigExecReal(0.5)}) {
             Rig rig;
-            const size_t b = rig.Add(-1, -0.2, -0.6, 0);
+            const size_t b =
+                rig.Add(-1, -RigExecReal(0.2), -RigExecReal(0.6), 0);
             rig.setup[b].scaling = m.scaling;
             rig.setup[b].squashFactor = m.k;
             rig.channels[b].sx = s;
             CHECK(rig.Solve());
-            const double across = s == 2 ? m.at2 : m.atHalf;
-            for (double x = -0.2; x <= 0.2001; x += 0.1) {
-                for (double y = -0.7; y <= -0.4999; y += 0.05) {
-                    double ox, oy;
+            const RigExecReal across = s == 2 ? m.at2 : m.atHalf;
+            for (RigExecReal x = -RigExecReal(0.2); x <= RigExecReal(0.2001);
+                 x += RigExecReal(0.1)) {
+                for (RigExecReal y = -RigExecReal(0.7);
+                     y <= -RigExecReal(0.4999); y += RigExecReal(0.05)) {
+                    RigExecReal ox, oy;
                     rig.Map(b, x, y, &ox, &oy);
-                    CHECK_NEAR(ox + 0.2, s * (x + 0.2),
+                    CHECK_NEAR(ox + RigExecReal(0.2),
+                               s * (x + RigExecReal(0.2)),
                                RigExecTestTol::Reconstruct);
-                    CHECK_NEAR(oy + 0.6, across * (y + 0.6),
+                    CHECK_NEAR(oy + RigExecReal(0.6),
+                               across * (y + RigExecReal(0.6)),
                                RigExecTestTol::Reconstruct);
                 }
             }
@@ -436,8 +454,8 @@ TestFlips()
 {
     _context = "flips";
     auto make = [](Rig *rig, size_t *fp, size_t *fc) {
-        *fp = rig->Add(-1, 0.4, -0.2, 0);
-        *fc = rig->AddAtTip(*fp, 0.3, 0);
+        *fp = rig->Add(-1, RigExecReal(0.4), -RigExecReal(0.2), 0);
+        *fc = rig->AddAtTip(*fp, RigExecReal(0.3), 0);
     };
     {
         Rig rig;
@@ -445,10 +463,12 @@ TestFlips()
         make(&rig, &fp, &fc);
         rig.channels[fc].sideFlip = true;
         CHECK(rig.Solve());
-        double ox, oy;
-        rig.Map(fc, 1.0, -0.1, &ox, &oy); // above FC's tip
+        RigExecReal ox, oy;
+        rig.Map(fc, RigExecReal(1.0), -RigExecReal(0.1), &ox,
+                &oy); // above FC's tip
         CHECK_NEAR(ox, 1.0, RigExecTestTol::Reconstruct);
-        CHECK_NEAR(oy, -0.3, RigExecTestTol::Reconstruct); // now below FC
+        CHECK_NEAR(oy, -RigExecReal(0.3),
+                   RigExecTestTol::Reconstruct); // now below FC
     }
     {
         Rig rig;
@@ -456,11 +476,12 @@ TestFlips()
         make(&rig, &fp, &fc);
         rig.channels[fc].endFlip = true;
         CHECK(rig.Solve());
-        double ox, oy;
-        rig.Map(fc, 0.8, -0.2, &ox, &oy); // on the row along FC
-        CHECK_NEAR(ox, 0.6,
+        RigExecReal ox, oy;
+        rig.Map(fc, RigExecReal(0.8), -RigExecReal(0.2), &ox,
+                &oy); // on the row along FC
+        CHECK_NEAR(ox, RigExecReal(0.6),
                    RigExecTestTol::Reconstruct); // backward from FC's base
-        CHECK_NEAR(oy, -0.2, RigExecTestTol::Reconstruct);
+        CHECK_NEAR(oy, -RigExecReal(0.2), RigExecTestTol::Reconstruct);
     }
     {
         // Own side flip: FC's +30 still turns counter-clockwise.
@@ -481,13 +502,15 @@ TestFlips()
         rig.channels[fc].rz = 30;
         CHECK(rig.Solve());
         CHECK_NEAR(rig.WorldAngle(fc), -30, RigExecTestTol::Solve);
-        CHECK_NEAR(rig.pose[fc].originX, 0.7, RigExecTestTol::Reconstruct);
-        CHECK_NEAR(rig.pose[fc].originY, -0.2, RigExecTestTol::Reconstruct);
+        CHECK_NEAR(rig.pose[fc].originX, RigExecReal(0.7),
+                   RigExecTestTol::Reconstruct);
+        CHECK_NEAR(rig.pose[fc].originY, -RigExecReal(0.2),
+                   RigExecTestTol::Reconstruct);
         // Two flipped ancestors restore the turn direction.
         Rig two;
         const size_t a = two.Add(-1, 0, 0, 0);
-        const size_t b = two.AddAtTip(a, 0.3, 0);
-        const size_t c = two.AddAtTip(b, 0.3, 0);
+        const size_t b = two.AddAtTip(a, RigExecReal(0.3), 0);
+        const size_t c = two.AddAtTip(b, RigExecReal(0.3), 0);
         two.channels[a].sideFlip = true;
         two.channels[b].sideFlip = true;
         two.channels[c].rz = 30;
@@ -503,11 +526,11 @@ TestParentScale()
 {
     _context = "parent scale";
     Rig rig;
-    const size_t r = rig.Add(-1, -0.8, -0.8, 0);
-    const size_t h = rig.AddAtTip(r, 0.3, 0);
+    const size_t r = rig.Add(-1, -RigExecReal(0.8), -RigExecReal(0.8), 0);
+    const size_t h = rig.AddAtTip(r, RigExecReal(0.3), 0);
     rig.channels[r].sx = 2;
     CHECK(rig.Solve());
-    CHECK_NEAR(rig.pose[h].originX - rig.pose[r].originX, 0.6,
+    CHECK_NEAR(rig.pose[h].originX - rig.pose[r].originX, RigExecReal(0.6),
                RigExecTestTol::Reconstruct);
     CHECK_NEAR(rig.pose[h].originY - rig.pose[r].originY, 0,
                RigExecTestTol::Reconstruct);
@@ -518,16 +541,17 @@ TestParentScale()
     // tx/ty move the bone in its parent's frame (the parent turned 90).
     Rig turned;
     const size_t p = turned.Add(-1, 0, 0, 90);
-    const size_t c = turned.AddAtTip(p, 0.3, 0);
-    turned.channels[c].tx = 0.2;
-    turned.channels[c].ty = 0.1;
+    const size_t c = turned.AddAtTip(p, RigExecReal(0.3), 0);
+    turned.channels[c].tx = RigExecReal(0.2);
+    turned.channels[c].ty = RigExecReal(0.1);
     CHECK(turned.Solve());
-    CHECK_NEAR(turned.pose[c].originX, -0.1, RigExecTestTol::Reconstruct);
+    CHECK_NEAR(turned.pose[c].originX, -RigExecReal(0.1),
+               RigExecTestTol::Reconstruct);
     CHECK_NEAR(turned.pose[c].originY, 0.5, RigExecTestTol::Reconstruct);
     // At rest every deform frame is the setup frame (D = identity).
     Rig rest;
-    const size_t a = rest.Add(-1, 0.3, 0.2, 33);
-    const size_t b = rest.AddAtTip(a, 0.7, -71);
+    const size_t a = rest.Add(-1, RigExecReal(0.3), RigExecReal(0.2), 33);
+    const size_t b = rest.AddAtTip(a, RigExecReal(0.7), -71);
     CHECK(rest.Solve());
     CHECK(_IsRestFrame(rest.deform[a], rest.rests[a]));
     CHECK(_IsRestFrame(rest.deform[b], rest.rests[b]));
@@ -546,11 +570,11 @@ TestRestsAndFailures()
     rig.channels[a].rz = 15;
     rig.channels[b].sx = 1.5;
     rig.channels[c].lock = true;
-    rig.channels[c].lockX = 0.6;
-    rig.channels[c].lockY = 0.3;
+    rig.channels[c].lockX = RigExecReal(0.6);
+    rig.channels[c].lockY = RigExecReal(0.3);
     CHECK(rig.Solve());
-    rig.rests[a] = {0.1, -0.2, 12};
-    rig.rests[b] = {0.6, -0.1, 40};
+    rig.rests[a] = {RigExecReal(0.1), -RigExecReal(0.2), 12};
+    rig.rests[b] = {RigExecReal(0.6), -RigExecReal(0.1), 40};
     CHECK(rig.Solve());
     Rig fresh;
     fresh.setup = rig.setup;
@@ -561,20 +585,26 @@ TestRestsAndFailures()
 
     _context = "planar rests";
     RigExecBone2dRest rest;
-    const double c30 = std::cos(30 * kDeg), s30 = std::sin(30 * kDeg);
-    const double o[3] = {0.5, -0.25, 0.75};
-    const double x[3] = {0.5 + c30, -0.25 + s30, 0.75};
-    const double y[3] = {0.5 - s30, -0.25 + c30, 0.75};
-    const double z[3] = {0.5, -0.25, 1.75};
+    const RigExecReal c30 = std::cos(30 * kDeg), s30 = std::sin(30 * kDeg);
+    const RigExecReal o[3] = {0.5, -0.25, 0.75};
+    const RigExecReal x[3] = {RigExecReal(0.5) + c30, -RigExecReal(0.25) + s30,
+                              RigExecReal(0.75)};
+    const RigExecReal y[3] = {RigExecReal(0.5) - s30, -RigExecReal(0.25) + c30,
+                              RigExecReal(0.75)};
+    const RigExecReal z[3] = {0.5, -0.25, 1.75};
     CHECK(RigExecBone2dRestFromLandmarks(o, x, y, z, &rest));
     CHECK_NEAR(rest.x, 0.5, RigExecTestTol::Roundoff);
     CHECK_NEAR(rest.y, -0.25, RigExecTestTol::Roundoff);
     CHECK_NEAR(rest.angle, 30, RigExecTestTol::Reconstruct);
-    const double tilted[3] = {0.5 + c30, -0.25 + s30, 0.76};
+    const RigExecReal tilted[3] = {RigExecReal(0.5) + c30,
+                                   -RigExecReal(0.25) + s30, RigExecReal(0.76)};
     CHECK(!RigExecBone2dRestFromLandmarks(o, tilted, y, z, &rest));
-    const double scaled[3] = {0.5 + 2 * c30, -0.25 + 2 * s30, 0.75};
+    const RigExecReal scaled[3] = {RigExecReal(0.5) + 2 * c30,
+                                   -RigExecReal(0.25) + 2 * s30,
+                                   RigExecReal(0.75)};
     CHECK(!RigExecBone2dRestFromLandmarks(o, scaled, y, z, &rest));
-    const double mirrored[3] = {0.5 + s30, -0.25 - c30, 0.75};
+    const RigExecReal mirrored[3] = {
+        RigExecReal(0.5) + s30, -RigExecReal(0.25) - c30, RigExecReal(0.75)};
     CHECK(!RigExecBone2dRestFromLandmarks(o, x, mirrored, z, &rest));
 
     _context = "malformed";
@@ -587,7 +617,7 @@ TestRestsAndFailures()
     CHECK(_IsRestFrame(bad.pose[0], bad.rests[0]) &&
           _IsRestFrame(bad.deform[1], bad.rests[1]));
     bad.setup[0].parent = -1;
-    bad.channels[1].rz = std::nan("");
+    bad.channels[1].rz = RigExecReal(std::nan(""));
     CHECK(!bad.Solve());
     CHECK(_IsRestFrame(bad.deform[0], bad.rests[0]) &&
           _IsRestFrame(bad.deform[1], bad.rests[1]));
@@ -606,13 +636,13 @@ struct LegRig {
 };
 
 LegRig
-_MakeLeg(double sign, bool limited, double lo, double hi)
+_MakeLeg(RigExecReal sign, bool limited, RigExecReal lo, RigExecReal hi)
 {
     LegRig k;
-    k.h = k.rig.Add(-1, 0, 0.3, -90);
-    k.t = k.rig.AddAtTip(k.h, 0.05, sign * 5);
-    k.s = k.rig.AddAtTip(k.t, 0.4, sign * -10);
-    k.f = k.rig.AddAtTip(k.s, 0.4, sign * 95);
+    k.h = k.rig.Add(-1, 0, RigExecReal(0.3), -90);
+    k.t = k.rig.AddAtTip(k.h, RigExecReal(0.05), sign * 5);
+    k.s = k.rig.AddAtTip(k.t, RigExecReal(0.4), sign * -10);
+    k.f = k.rig.AddAtTip(k.s, RigExecReal(0.4), sign * 95);
     if (limited) {
         k.rig.setup[k.s].flags |= kRigExecBone2dAngleLimits;
         k.rig.setup[k.s].minAngle = lo;
@@ -623,7 +653,7 @@ _MakeLeg(double sign, bool limited, double lo, double hi)
 
 /// Locks F at its setup pose (a solve at rest), then moves the hip.
 void
-_LockAndMoveHip(LegRig *k, double tx, double ty)
+_LockAndMoveHip(LegRig *k, RigExecReal tx, RigExecReal ty)
 {
     CHECK(k->rig.Solve());
     RigExecBone2dChannels &f = k->rig.channels[k->f];
@@ -636,7 +666,7 @@ _LockAndMoveHip(LegRig *k, double tx, double ty)
     CHECK(k->rig.Solve());
 }
 
-double
+RigExecReal
 _LockResidual(const Rig &rig, size_t k)
 {
     return std::hypot(rig.pose[k].originX - rig.channels[k].lockX,
@@ -649,16 +679,16 @@ _LockResidual(const Rig &rig, size_t k)
 /// values were captured from one build, and the last bits depend on compiler
 /// flags and libm, so bit-identity is checked against _SolveWithoutRetry.
 bool
-_FramesNear(const Rig &rig, const double (*expected)[6], size_t count,
+_FramesNear(const Rig &rig, const RigExecReal (*expected)[6], size_t count,
             double tol)
 {
     if (rig.pose.size() != count || rig.deform.size() != count) {
         return false;
     }
     for (size_t i = 0; i < count; ++i) {
-        const double got[6] = {rig.pose[i].originX, rig.pose[i].originY,
-                               rig.pose[i].xAxisX,  rig.pose[i].xAxisY,
-                               rig.pose[i].yAxisX,  rig.pose[i].yAxisY};
+        const RigExecReal got[6] = {rig.pose[i].originX, rig.pose[i].originY,
+                                    rig.pose[i].xAxisX,  rig.pose[i].xAxisY,
+                                    rig.pose[i].yAxisX,  rig.pose[i].yAxisY};
         for (int c = 0; c < 6; ++c) {
             if (!(std::fabs(got[c] - expected[i][c]) <= tol)) {
                 std::fprintf(
@@ -688,8 +718,8 @@ _FramesNear(const Rig &rig, const double (*expected)[6], size_t count,
 /// formed as RigExecSolveSkeleton2d forms them.
 struct NoRetry {
     std::vector<RigExecBone2dFrame> pose, deform;
-    bool reached = true; ///< every lock ended within the retry tolerance
-    double worst = 0;    ///< the largest lock residual after the descent
+    bool reached = true;   ///< every lock ended within the retry tolerance
+    RigExecReal worst = 0; ///< the largest lock residual after the descent
 };
 
 void
@@ -703,27 +733,29 @@ _SolveLockWithoutRetry(const RigExecBone2dSetup *setup,
         return;
     }
     d::LockChain(setup, k, ws);
-    const double goalX = ch.lockX, goalY = ch.lockY;
+    const RigExecReal goalX = ch.lockX, goalY = ch.lockY;
     if (!ws.chain.empty()) {
         const size_t top = size_t(ws.chain.back());
-        double reach = 0;
+        RigExecReal reach = 0;
         {
-            double fromX = ws.pose[top].originX, fromY = ws.pose[top].originY;
+            RigExecReal fromX = ws.pose[top].originX,
+                        fromY = ws.pose[top].originY;
             for (size_t c = ws.chain.size(); c-- > 0;) {
                 const size_t next = c == 0 ? k : size_t(ws.chain[c - 1]);
-                const double dx = ws.pose[next].originX - fromX;
-                const double dy = ws.pose[next].originY - fromY;
+                const RigExecReal dx = ws.pose[next].originX - fromX;
+                const RigExecReal dy = ws.pose[next].originY - fromY;
                 reach += std::sqrt(dx * dx + dy * dy);
                 fromX = ws.pose[next].originX;
                 fromY = ws.pose[next].originY;
             }
         }
-        const double gx = goalX - ws.pose[top].originX;
-        const double gy = goalY - ws.pose[top].originY;
-        const double distance = std::sqrt(gx * gx + gy * gy);
-        const double maxStretch = std::max(1.0, setup[k].maxStretch);
+        const RigExecReal gx = goalX - ws.pose[top].originX;
+        const RigExecReal gy = goalY - ws.pose[top].originY;
+        const RigExecReal distance = std::sqrt(gx * gx + gy * gy);
+        const RigExecReal maxStretch =
+            std::max(RigExecReal(1.0), setup[k].maxStretch);
         if (reach > 0 && distance > reach && maxStretch > 1.0) {
-            const double factor = std::min(maxStretch, distance / reach);
+            const RigExecReal factor = std::min(maxStretch, distance / reach);
             for (const int32_t j : ws.chain) {
                 ws.scale[size_t(j)] *= factor;
             }
@@ -733,14 +765,15 @@ _SolveLockWithoutRetry(const RigExecBone2dSetup *setup,
             d::RecomposeBelow(setup, channels, count, top, ws);
         }
         d::LockDescent(setup, channels, k, goalX, goalY, ws);
-        const double tol =
-            kRigExecSkeleton2dLockReachTolerance * std::max(1.0, reach);
-        const double r = d::LockResidual(ws, k, goalX, goalY);
+        const RigExecReal tol = kRigExecSkeleton2dLockReachTolerance *
+                                std::max(RigExecReal(1.0), reach);
+        const RigExecReal r = d::LockResidual(ws, k, goalX, goalY);
         out->reached = out->reached && !(r > tol);
         out->worst = std::max(out->worst, r);
         d::RecomposeBelow(setup, channels, count, top, ws);
     }
-    const double delta = d::Wrap180(ch.lockAngle - d::WorldAngle(ws.pose[k]));
+    const RigExecReal delta =
+        d::Wrap180(ch.lockAngle - d::WorldAngle(ws.pose[k]));
     d::Turn(setup, channels, count, k, delta, ws);
 }
 
@@ -767,8 +800,8 @@ _SolveWithoutRetry(const Rig &rig)
         const RigExecBone2dSetup &b = rig.setup[i];
         const RigExecBone2dFrame &p = ws.pose[i];
         out.pose[i] = p;
-        const double along = ws.scale[i];
-        const double across =
+        const RigExecReal along = ws.scale[i];
+        const RigExecReal across =
             RigExecBone2dCrossScale(b.scaling, along, b.squashFactor);
         RigExecBone2dFrame &f = out.deform[i];
         f.originX = p.originX;
@@ -800,7 +833,7 @@ TestNoRetryReference()
 {
     _context = "no-retry reference, no locks";
     LegRig k = _MakeLeg(1, true, -140, 10);
-    k.rig.channels[k.h].tx = -0.15;
+    k.rig.channels[k.h].tx = -RigExecReal(0.15);
     k.rig.channels[k.t].rz = 12.5;
     k.rig.channels[k.s].sx = 1.25;
     CHECK(k.rig.Solve());
@@ -818,16 +851,17 @@ void
 TestLockLimitedRestPerturbation()
 {
     struct Case {
-        double tx, ty, kneeRz;
+        RigExecReal tx, ty, kneeRz;
     };
     const Case cases[] = {
-        {-0.15, -0.10, -43.965456},
-        {-0.30, -0.30, -76.960999},
+        {-RigExecReal(0.15), -RigExecReal(0.10), -RigExecReal(43.965456)},
+        {-RigExecReal(0.30), -RigExecReal(0.30), -RigExecReal(76.960999)},
     };
     const char *names = "TSF";
     for (const Case &c : cases) {
         for (int bone = 0; bone < 3; ++bone) {
-            for (const double eps : {-1e-12, 0.0, 1e-12}) {
+            for (const RigExecReal eps :
+                 {-RigExecReal(1e-12), RigExecReal(0.0), RigExecReal(1e-12)}) {
                 _context = "lock rest perturbation, hip (" +
                            std::to_string(c.tx) + ", " + std::to_string(c.ty) +
                            "), " + names[bone] + " " + std::to_string(eps);
@@ -836,7 +870,7 @@ TestLockLimitedRestPerturbation()
                 k.rig.rests[which[bone]].angle += eps;
                 _LockAndMoveHip(&k, c.tx, c.ty);
                 CHECK_NEAR(_LockResidual(k.rig, k.f), 0, RigExecTestTol::Solve);
-                const double knee = k.rig.ws.localAngle[k.s];
+                const RigExecReal knee = k.rig.ws.localAngle[k.s];
                 CHECK_NEAR(knee, c.kneeRz, 1e-6);
                 CHECK(knee >= -140 && knee <= 10);
                 CHECK_NEAR(k.rig.WorldAngle(k.f), k.rig.channels[k.f].lockAngle,
@@ -856,12 +890,15 @@ void
 TestLockClosedFormBothSides()
 {
     struct Case {
-        double sign, lo, hi, tx, ty, kneeRz;
+        RigExecReal sign, lo, hi, tx, ty, kneeRz;
     };
     const Case reach[] = {
-        {1, -140, 10, -0.15, -0.10, -43.965456},
-        {-1, -10, 140, 0.15, -0.10, 43.965456},
-        {-1, -10, 140, 0.30, -0.30, 76.960999},
+        {1, -140, 10, -RigExecReal(0.15), -RigExecReal(0.10),
+         -RigExecReal(43.965456)},
+        {-1, -10, 140, RigExecReal(0.15), -RigExecReal(0.10),
+         RigExecReal(43.965456)},
+        {-1, -10, 140, RigExecReal(0.30), -RigExecReal(0.30),
+         RigExecReal(76.960999)},
     };
     for (const Case &c : reach) {
         _context = "lock closed form, sign " + std::to_string(c.sign) +
@@ -876,26 +913,35 @@ TestLockClosedFormBothSides()
     }
     // S limited to [-20, 10]: neither bend (-43.97 / +63.97 at the first
     // hip) fits, so the descent's answer stays.
-    static const double kViolate[2][4][6] = {
+    static const RigExecReal kViolate[2][4][6] = {
         // Leg [-20,10] (-0.15,-0.10) both violate
-        {{-0.14999999999999999, 0.19999999999999998, 6.123233995736766e-17, -1,
-          1, 6.123233995736766e-17},
-         {-0.14999999999999999, 0.14999999999999999, 0.21040386168662786,
-          -0.97761455338356862, 0.97761455338356862, 0.21040386168662786},
-         {-0.065838455325348849, -0.24104582135342748, 0.21040386168662786,
-          -0.97761455338356862, 0.97761455338356862, 0.21040386168662786},
-         {0.018323089349302303, -0.63209164270685492, 1, 2.2204460492503131e-16,
-          -2.2204460492503131e-16, 1}},
+        {{-RigExecReal(0.14999999999999999), RigExecReal(0.19999999999999998),
+          RigExecReal(6.123233995736766e-17), -1, 1,
+          RigExecReal(6.123233995736766e-17)},
+         {-RigExecReal(0.14999999999999999), RigExecReal(0.14999999999999999),
+          RigExecReal(0.21040386168662786), -RigExecReal(0.97761455338356862),
+          RigExecReal(0.97761455338356862), RigExecReal(0.21040386168662786)},
+         {-RigExecReal(0.065838455325348849), -RigExecReal(0.24104582135342748),
+          RigExecReal(0.21040386168662786), -RigExecReal(0.97761455338356862),
+          RigExecReal(0.97761455338356862), RigExecReal(0.21040386168662786)},
+         {RigExecReal(0.018323089349302303), -RigExecReal(0.63209164270685492),
+          1, RigExecReal(2.2204460492503131e-16),
+          -RigExecReal(2.2204460492503131e-16), 1}},
         // Leg [-20,10] (-0.30,-0.30) both violate
-        {{-0.29999999999999999, 0, 6.123233995736766e-17, -1, 1,
-          6.123233995736766e-17},
-         {-0.29999999999999999, -0.049999999999999989, 0.72077315127105956,
-          -0.69317102103794426, 0.69317102103794426, 0.72077315127105956},
-         {-0.011690739491576174, -0.32726840841517768, 0.27762234884752962,
-          -0.96069028902158715, 0.96069028902158715, 0.27762234884752962},
-         {0.099358200047435674, -0.71154452402381252, 1, 0, 0, 1}},
+        {{-RigExecReal(0.29999999999999999), 0,
+          RigExecReal(6.123233995736766e-17), -1, 1,
+          RigExecReal(6.123233995736766e-17)},
+         {-RigExecReal(0.29999999999999999), -RigExecReal(0.049999999999999989),
+          RigExecReal(0.72077315127105956), -RigExecReal(0.69317102103794426),
+          RigExecReal(0.69317102103794426), RigExecReal(0.72077315127105956)},
+         {-RigExecReal(0.011690739491576174), -RigExecReal(0.32726840841517768),
+          RigExecReal(0.27762234884752962), -RigExecReal(0.96069028902158715),
+          RigExecReal(0.96069028902158715), RigExecReal(0.27762234884752962)},
+         {RigExecReal(0.099358200047435674), -RigExecReal(0.71154452402381252),
+          1, 0, 0, 1}},
     };
-    const double hips[2][2] = {{-0.15, -0.10}, {-0.30, -0.30}};
+    const RigExecReal hips[2][2] = {{-RigExecReal(0.15), -RigExecReal(0.10)},
+                                    {-RigExecReal(0.30), -RigExecReal(0.30)}};
     for (int i = 0; i < 2; ++i) {
         _context =
             "lock closed form, both sides violate, hip " + std::to_string(i);
@@ -923,23 +969,23 @@ void
 TestLockLongChainMirror()
 {
     struct Case {
-        double hi, tx, ty;
+        RigExecReal hi, tx, ty;
         bool reaches;
     };
     const Case cases[] = {
-        {10, -0.10, -0.05, true},
-        {0, -0.10, -0.15, true},
-        {0, -0.30, -0.05, false},
+        {10, -RigExecReal(0.10), -RigExecReal(0.05), true},
+        {0, -RigExecReal(0.10), -RigExecReal(0.15), true},
+        {0, -RigExecReal(0.30), -RigExecReal(0.05), false},
     };
     for (const Case &c : cases) {
         _context = "lock long chain, max " + std::to_string(c.hi) + ", hip (" +
                    std::to_string(c.tx) + ", " + std::to_string(c.ty) + ")";
         Rig rig;
-        const size_t h = rig.Add(-1, 0, 0.5, -90);
-        const size_t t = rig.AddAtTip(h, 0.05, 5);
-        const size_t s = rig.AddAtTip(t, 0.3, 0);
-        const size_t u = rig.AddAtTip(s, 0.3, 0);
-        const size_t f = rig.AddAtTip(u, 0.3, 90);
+        const size_t h = rig.Add(-1, 0, RigExecReal(0.5), -90);
+        const size_t t = rig.AddAtTip(h, RigExecReal(0.05), 5);
+        const size_t s = rig.AddAtTip(t, RigExecReal(0.3), 0);
+        const size_t u = rig.AddAtTip(s, RigExecReal(0.3), 0);
+        const size_t f = rig.AddAtTip(u, RigExecReal(0.3), 90);
         for (const size_t b : {s, u}) {
             rig.setup[b].flags |= kRigExecBone2dAngleLimits;
             rig.setup[b].minAngle = -140;
@@ -956,15 +1002,17 @@ TestLockLongChainMirror()
         for (const size_t b : {s, u}) {
             CHECK(rig.ws.localAngle[b] >= -140 && rig.ws.localAngle[b] <= c.hi);
         }
-        const double gx = rig.channels[f].lockX - rig.pose[t].originX;
-        const double gy = rig.channels[f].lockY - rig.pose[t].originY;
+        const RigExecReal gx = rig.channels[f].lockX - rig.pose[t].originX;
+        const RigExecReal gy = rig.channels[f].lockY - rig.pose[t].originY;
         if (c.reaches) {
             CHECK(std::hypot(gx, gy) < 0.9);
             CHECK_NEAR(_LockResidual(rig, f), 0, RigExecTestTol::Solve);
         } else {
             CHECK(std::hypot(gx, gy) > 0.9);
             // Straight toward the goal, short of it by the missing reach.
-            CHECK_NEAR(_LockResidual(rig, f), std::hypot(gx, gy) - 0.9, 1e-6);
+            CHECK_NEAR(_LockResidual(rig, f),
+                       std::hypot(gx, gy) - RigExecReal(0.9),
+                       RigExecReal(1e-6));
         }
         CHECK_NEAR(rig.WorldAngle(f), rig.channels[f].lockAngle,
                    RigExecTestTol::Solve);
@@ -983,61 +1031,86 @@ TestLockLongChainMirror()
 void
 TestLockReachedUnchanged()
 {
-    static const double kExpected[6][4][6] = {
+    static const RigExecReal kExpected[6][4][6] = {
         // Lock frame 6
-        {{0.050000000000000003, 0.27000000000000002, 6.123233995736766e-17, -1,
-          1, 6.123233995736766e-17},
-         {0.050000000000000003, 0.22000000000000003, 0.21439774371646048,
-          -0.97674643971160235, 0.97674643971160235, 0.21439774371646048},
-         {0.13575909748658421, -0.17069857588464094, -0.33939774371646025,
-          -0.94064295647188889, 0.94064295647188889, -0.33939774371646025},
-         {1.1754932413893173e-16, -0.5469557584733965, 1,
-          5.5511151231257827e-17, -5.5511151231257827e-17, 1}},
+        {{RigExecReal(0.050000000000000003), RigExecReal(0.27000000000000002),
+          RigExecReal(6.123233995736766e-17), -1, 1,
+          RigExecReal(6.123233995736766e-17)},
+         {RigExecReal(0.050000000000000003), RigExecReal(0.22000000000000003),
+          RigExecReal(0.21439774371646048), -RigExecReal(0.97674643971160235),
+          RigExecReal(0.97674643971160235), RigExecReal(0.21439774371646048)},
+         {RigExecReal(0.13575909748658421), -RigExecReal(0.17069857588464094),
+          -RigExecReal(0.33939774371646025), -RigExecReal(0.94064295647188889),
+          RigExecReal(0.94064295647188889), -RigExecReal(0.33939774371646025)},
+         {RigExecReal(1.1754932413893173e-16), -RigExecReal(0.5469557584733965),
+          1, RigExecReal(5.5511151231257827e-17),
+          -RigExecReal(5.5511151231257827e-17), 1}},
         // Lock frame 7
-        {{0.10000000000000001, 0.23999999999999999, 6.123233995736766e-17, -1,
-          1, 6.123233995736766e-17},
-         {0.10000000000000001, 0.19, 0.24013085171951623, -0.97074052869572713,
-          0.97074052869572713, 0.24013085171951623},
-         {0.1960523406878065, -0.19829621147829085, -0.49013085171951609,
-          -0.87164886748776405, 0.87164886748776405, -0.49013085171951609},
-         {6.1559430244216311e-17, -0.5469557584733965, 1,
-          -5.5511151231257827e-17, 5.5511151231257827e-17, 1}},
+        {{RigExecReal(0.10000000000000001), RigExecReal(0.23999999999999999),
+          RigExecReal(6.123233995736766e-17), -1, 1,
+          RigExecReal(6.123233995736766e-17)},
+         {RigExecReal(0.10000000000000001), RigExecReal(0.19),
+          RigExecReal(0.24013085171951623), -RigExecReal(0.97074052869572713),
+          RigExecReal(0.97074052869572713), RigExecReal(0.24013085171951623)},
+         {RigExecReal(0.1960523406878065), -RigExecReal(0.19829621147829085),
+          -RigExecReal(0.49013085171951609), -RigExecReal(0.87164886748776405),
+          RigExecReal(0.87164886748776405), -RigExecReal(0.49013085171951609)},
+         {RigExecReal(6.1559430244216311e-17), -RigExecReal(0.5469557584733965),
+          1, -RigExecReal(5.5511151231257827e-17),
+          RigExecReal(5.5511151231257827e-17), 1}},
         // Lock frame 8
-        {{0.15000000000000002, 0.20999999999999999, 6.123233995736766e-17, -1,
-          1, 6.123233995736766e-17},
-         {0.15000000000000002, 0.16, 0.23202815409807406, -0.97270907043464971,
-          0.97270907043464971, 0.23202815409807406},
-         {0.24281126163922967, -0.22908362817385988, -0.60702815409807398,
-          -0.79468032574884162, 0.79468032574884162, -0.60702815409807398},
-         {6.1025353699151469e-17, -0.5469557584733965, 1,
-          5.5511151231257827e-17, -5.5511151231257827e-17, 1}},
+        {{RigExecReal(0.15000000000000002), RigExecReal(0.20999999999999999),
+          RigExecReal(6.123233995736766e-17), -1, 1,
+          RigExecReal(6.123233995736766e-17)},
+         {RigExecReal(0.15000000000000002), RigExecReal(0.16),
+          RigExecReal(0.23202815409807406), -RigExecReal(0.97270907043464971),
+          RigExecReal(0.97270907043464971), RigExecReal(0.23202815409807406)},
+         {RigExecReal(0.24281126163922967), -RigExecReal(0.22908362817385988),
+          -RigExecReal(0.60702815409807398), -RigExecReal(0.79468032574884162),
+          RigExecReal(0.79468032574884162), -RigExecReal(0.60702815409807398)},
+         {RigExecReal(6.1025353699151469e-17), -RigExecReal(0.5469557584733965),
+          1, RigExecReal(5.5511151231257827e-17),
+          -RigExecReal(5.5511151231257827e-17), 1}},
         // Lock frame 9
-        {{0.20000000000000001, 0.17999999999999999, 6.123233995736766e-17, -1,
-          1, 6.123233995736766e-17},
-         {0.20000000000000001, 0.13, 0.20130546938176258, -0.97952851311076605,
-          0.97952851311076605, 0.20130546938176258},
-         {0.28052218775270504, -0.26181140524430646, -0.70130546938176275,
-          -0.7128608830727251, 0.7128608830727251, -0.70130546938176275},
-         {-5.056468519537057e-17, -0.5469557584733965, 1, 0, 0, 1}},
+        {{RigExecReal(0.20000000000000001), RigExecReal(0.17999999999999999),
+          RigExecReal(6.123233995736766e-17), -1, 1,
+          RigExecReal(6.123233995736766e-17)},
+         {RigExecReal(0.20000000000000001), RigExecReal(0.13),
+          RigExecReal(0.20130546938176258), -RigExecReal(0.97952851311076605),
+          RigExecReal(0.97952851311076605), RigExecReal(0.20130546938176258)},
+         {RigExecReal(0.28052218775270504), -RigExecReal(0.26181140524430646),
+          -RigExecReal(0.70130546938176275), -RigExecReal(0.7128608830727251),
+          RigExecReal(0.7128608830727251), -RigExecReal(0.70130546938176275)},
+         {-RigExecReal(5.056468519537057e-17), -RigExecReal(0.5469557584733965),
+          1, 0, 0, 1}},
         // Leg unlimited (-0.15, -0.10)
-        {{-0.14999999999999999, 0.19999999999999998, 6.123233995736766e-17, -1,
-          1, 6.123233995736766e-17},
-         {-0.14999999999999999, 0.14999999999999999, -0.25606511698304973,
-          -0.96665953461622522, 0.96665953461622522, -0.25606511698304973},
-         {-0.25242604679321989, -0.23666381384649013, 0.63106511698304968,
-          -0.77572986156726609, 0.77572986156726609, 0.63106511698304968},
-         {5.3827072075079008e-18, -0.54695575847339661, 1,
-          1.6653345369377348e-16, -1.6653345369377348e-16, 1}},
+        {{-RigExecReal(0.14999999999999999), RigExecReal(0.19999999999999998),
+          RigExecReal(6.123233995736766e-17), -1, 1,
+          RigExecReal(6.123233995736766e-17)},
+         {-RigExecReal(0.14999999999999999), RigExecReal(0.14999999999999999),
+          -RigExecReal(0.25606511698304973), -RigExecReal(0.96665953461622522),
+          RigExecReal(0.96665953461622522), -RigExecReal(0.25606511698304973)},
+         {-RigExecReal(0.25242604679321989), -RigExecReal(0.23666381384649013),
+          RigExecReal(0.63106511698304968), -RigExecReal(0.77572986156726609),
+          RigExecReal(0.77572986156726609), RigExecReal(0.63106511698304968)},
+         {RigExecReal(5.3827072075079008e-18),
+          -RigExecReal(0.54695575847339661), 1,
+          RigExecReal(1.6653345369377348e-16),
+          -RigExecReal(1.6653345369377348e-16), 1}},
         // Leg unlimited (-0.30, -0.30)
-        {{-0.29999999999999999, 0, 6.123233995736766e-17, -1, 1,
-          6.123233995736766e-17},
-         {-0.29999999999999999, -0.049999999999999989, -0.21409007266530719,
-          -0.97681392331710926, 0.97681392331710926, -0.21409007266530719},
-         {-0.38563602906612288, -0.4407255693268437, 0.96409007266530722,
-          -0.26557547286638206, 0.26557547286638206, 0.96409007266530722},
-         {5.7353951260957649e-17, -0.5469557584733965, 0.99999999999999989,
-          1.6653345369377348e-16, -1.6653345369377348e-16,
-          0.99999999999999989}},
+        {{-RigExecReal(0.29999999999999999), 0,
+          RigExecReal(6.123233995736766e-17), -1, 1,
+          RigExecReal(6.123233995736766e-17)},
+         {-RigExecReal(0.29999999999999999), -RigExecReal(0.049999999999999989),
+          -RigExecReal(0.21409007266530719), -RigExecReal(0.97681392331710926),
+          RigExecReal(0.97681392331710926), -RigExecReal(0.21409007266530719)},
+         {-RigExecReal(0.38563602906612288), -RigExecReal(0.4407255693268437),
+          RigExecReal(0.96409007266530722), -RigExecReal(0.26557547286638206),
+          RigExecReal(0.26557547286638206), RigExecReal(0.96409007266530722)},
+         {RigExecReal(5.7353951260957649e-17), -RigExecReal(0.5469557584733965),
+          RigExecReal(0.99999999999999989), RigExecReal(1.6653345369377348e-16),
+          -RigExecReal(1.6653345369377348e-16),
+          RigExecReal(0.99999999999999989)}},
     };
     _context = "lock reached, unchanged";
     LegRig k = _MakeLeg(1, true, -140, 10);
@@ -1045,8 +1118,8 @@ TestLockReachedUnchanged()
     for (int frame = 6; frame <= 9; ++frame) {
         _context =
             "lock reached unchanged, lock frame " + std::to_string(frame);
-        k.rig.channels[k.h].tx = 0.05 * (frame - 5);
-        k.rig.channels[k.h].ty = -0.03 * (frame - 5);
+        k.rig.channels[k.h].tx = RigExecReal(0.05) * (frame - 5);
+        k.rig.channels[k.h].ty = -RigExecReal(0.03) * (frame - 5);
         CHECK(k.rig.Solve());
         const NoRetry ref = _SolveWithoutRetry(k.rig);
         CHECK(ref.reached);
@@ -1054,7 +1127,8 @@ TestLockReachedUnchanged()
         CHECK(_FramesNear(k.rig, kExpected[frame - 6], 4,
                           RigExecTestTol::Reconstruct));
     }
-    const double hips[2][2] = {{-0.15, -0.10}, {-0.30, -0.30}};
+    const RigExecReal hips[2][2] = {{-RigExecReal(0.15), -RigExecReal(0.10)},
+                                    {-RigExecReal(0.30), -RigExecReal(0.30)}};
     for (int i = 0; i < 2; ++i) {
         _context =
             "lock reached unchanged, leg unlimited, hip " + std::to_string(i);
@@ -1067,11 +1141,13 @@ TestLockReachedUnchanged()
                           RigExecTestTol::Reconstruct));
     }
     int reached = 0, retried = 0;
-    for (const double sign : {1.0, -1.0}) {
+    for (const RigExecReal sign : {RigExecReal(1.0), -RigExecReal(1.0)}) {
         for (const bool limited : {true, false}) {
             for (int ix = -6; ix <= 6; ++ix) {
                 for (int iy = -6; iy <= 1; ++iy) {
-                    for (const double eps : {-1e-12, 0.0, 1e-12}) {
+                    for (const RigExecReal eps :
+                         {-RigExecReal(1e-12), RigExecReal(0.0),
+                          RigExecReal(1e-12)}) {
                         _context = "lock sweep, sign " + std::to_string(sign) +
                                    (limited ? " limited" : " free") +
                                    ", hip (" + std::to_string(0.05 * ix) +
@@ -1080,7 +1156,8 @@ TestLockReachedUnchanged()
                         LegRig w = sign > 0 ? _MakeLeg(1, limited, -140, 10)
                                             : _MakeLeg(-1, limited, -10, 140);
                         w.rig.rests[w.s].angle += eps;
-                        _LockAndMoveHip(&w, 0.05 * ix, 0.05 * iy);
+                        _LockAndMoveHip(&w, RigExecReal(0.05) * ix,
+                                        RigExecReal(0.05) * iy);
                         const NoRetry ref = _SolveWithoutRetry(w.rig);
                         if (ref.reached) {
                             ++reached;
@@ -1096,7 +1173,7 @@ TestLockReachedUnchanged()
                                              p.originY - ch.lockY));
                         }
                         if (limited) {
-                            const double knee = w.rig.ws.localAngle[w.s];
+                            const RigExecReal knee = w.rig.ws.localAngle[w.s];
                             CHECK(sign > 0 ? (knee >= -140 && knee <= 10)
                                            : (knee >= -10 && knee <= 140));
                         }
@@ -1120,12 +1197,14 @@ void
 TestLockDeterminism()
 {
     _context = "lock determinism";
-    const double hips[3][2] = {{-0.15, -0.10}, {-0.30, -0.30}, {-0.22, -0.18}};
+    const RigExecReal hips[3][2] = {{-RigExecReal(0.15), -RigExecReal(0.10)},
+                                    {-RigExecReal(0.30), -RigExecReal(0.30)},
+                                    {-RigExecReal(0.22), -RigExecReal(0.18)}};
     for (const auto &hip : hips) {
         LegRig a = _MakeLeg(1, true, -140, 10);
         LegRig b = _MakeLeg(1, true, -140, 10);
-        a.rig.rests[a.s].angle += 1e-12;
-        b.rig.rests[b.s].angle += 1e-12;
+        a.rig.rests[a.s].angle += RigExecReal(1e-12);
+        b.rig.rests[b.s].angle += RigExecReal(1e-12);
         _LockAndMoveHip(&a, hip[0], hip[1]);
         _LockAndMoveHip(&b, hip[0], hip[1]);
         CHECK(a.rig.SameFrames(b.rig));
@@ -1151,7 +1230,7 @@ TestOffset()
     CHECK_NEAR(rig.pose[c].originX, 1.5, RigExecTestTol::Reconstruct);
     CHECK_NEAR(rig.pose[c].originY, 0.25, RigExecTestTol::Reconstruct);
     // A rigidly bound marker moves by the offset.
-    double ox = 0, oy = 0;
+    RigExecReal ox = 0, oy = 0;
     rig.Map(c, 1.0, 0.0, &ox, &oy);
     CHECK_NEAR(ox, 1.5, RigExecTestTol::Reconstruct);
     CHECK_NEAR(oy, 0.25, RigExecTestTol::Reconstruct);
@@ -1189,7 +1268,7 @@ TestIkTarget()
     Rig rig;
     const size_t thigh = rig.Add(-1, 0, 2, -90);
     const size_t shin = rig.AddAtTip(thigh, 1.0, 0);
-    const size_t foot = rig.Add(-1, 0.3, 0.1, 0);
+    const size_t foot = rig.Add(-1, RigExecReal(0.3), RigExecReal(0.1), 0);
     (void)foot;
     rig.setup[shin].targetBegin = 0;
     rig.setup[shin].targetCount = 1;
@@ -1201,12 +1280,12 @@ TestIkTarget()
     extra.targetCandidateCount = 1;
     CHECK(rig.SolveEx(&extra));
     // The tip includes the along-bone scale: the deform frame's axis.
-    const double tipX =
-        rig.deform[shin].originX + rig.deform[shin].xAxisX * 1.0;
-    const double tipY =
-        rig.deform[shin].originY + rig.deform[shin].xAxisY * 1.0;
-    CHECK_NEAR(tipX, 0.3, 1e-6);
-    CHECK_NEAR(tipY, 0.1, 1e-6);
+    const RigExecReal tipX =
+        rig.deform[shin].originX + rig.deform[shin].xAxisX * RigExecReal(1.0);
+    const RigExecReal tipY =
+        rig.deform[shin].originY + rig.deform[shin].xAxisY * RigExecReal(1.0);
+    CHECK_NEAR(tipX, RigExecReal(0.3), RigExecReal(1e-6));
+    CHECK_NEAR(tipY, RigExecReal(0.1), RigExecReal(1e-6));
     // Out of reach with maxStretch 1: straight toward the goal, tip short.
     Rig far;
     const size_t fthigh = far.Add(-1, 0, 2, -90);
@@ -1222,19 +1301,20 @@ TestIkTarget()
     fextra.targetCandidates = ftargets;
     fextra.targetCandidateCount = 1;
     CHECK(far.SolveEx(&fextra));
-    const double ftipX =
-        far.deform[fshin].originX + far.deform[fshin].xAxisX * 1.0;
-    const double ftipY =
-        far.deform[fshin].originY + far.deform[fshin].xAxisY * 1.0;
-    CHECK_NEAR(std::hypot(ftipX - 0.0, ftipY - 2.0), 2.0, 1e-3);
+    const RigExecReal ftipX =
+        far.deform[fshin].originX + far.deform[fshin].xAxisX * RigExecReal(1.0);
+    const RigExecReal ftipY =
+        far.deform[fshin].originY + far.deform[fshin].xAxisY * RigExecReal(1.0);
+    CHECK_NEAR(std::hypot(ftipX - RigExecReal(0.0), ftipY - RigExecReal(2.0)),
+               RigExecReal(2.0), RigExecReal(1e-3));
     CHECK_NEAR(ftipY, 2.0, 1e-3);
     // The same goal with maxStretch 1.5 reaches it.
     far.setup[fshin].maxStretch = 1.5;
     CHECK(far.SolveEx(&fextra));
-    const double stipX =
-        far.deform[fshin].originX + far.deform[fshin].xAxisX * 1.0;
-    const double stipY =
-        far.deform[fshin].originY + far.deform[fshin].xAxisY * 1.0;
+    const RigExecReal stipX =
+        far.deform[fshin].originX + far.deform[fshin].xAxisX * RigExecReal(1.0);
+    const RigExecReal stipY =
+        far.deform[fshin].originY + far.deform[fshin].xAxisY * RigExecReal(1.0);
     CHECK_NEAR(stipX, 2.5, 1e-6);
     CHECK_NEAR(stipY, 2.0, 1e-6);
 }
@@ -1471,12 +1551,12 @@ TestJointGroupRule()
     RigExecJointGroup g;
     g.memberCount = 3;
     CHECK(RigExecJointGroupSlot(g, -0.5) == 0);
-    CHECK(RigExecJointGroupSlot(g, 0.49) == 0);
+    CHECK(RigExecJointGroupSlot(g, RigExecReal(0.49)) == 0);
     CHECK(RigExecJointGroupSlot(g, 0.5) == 1);
-    CHECK(RigExecJointGroupSlot(g, 2.49) == 2);
+    CHECK(RigExecJointGroupSlot(g, RigExecReal(2.49)) == 2);
     CHECK(RigExecJointGroupSlot(g, 9) == 2);
     CHECK(RigExecJointGroupSlot(g, -9) == 0);
-    CHECK(RigExecJointGroupSlot(g, std::nan("")) == 0);
+    CHECK(RigExecJointGroupSlot(g, RigExecReal(std::nan(""))) == 0);
     g.enabled = false;
     CHECK(RigExecJointGroupSlot(g, 1) == -1);
     // 0 -> {1, 2}; 1 -> {3, 4}: group A picks a member of 0, group B, nested
@@ -1491,7 +1571,7 @@ TestJointGroupRule()
     int32_t slots[2];
     uint8_t active[5];
     const auto parentOf = [&](size_t i) { return parents[i]; };
-    double selectors[] = {1, 0};
+    RigExecReal selectors[] = {1, 0};
     RigExecResolveJointGroups(5, parentOf, groups, 2, members, selectors, slots,
                               active);
     CHECK(slots[0] == 1 && slots[1] == 0);
@@ -1505,7 +1585,7 @@ TestJointGroupRule()
     RigExecJointGroup one;
     one.memberCount = 1;
     const int32_t member[] = {1};
-    const double zero[] = {0};
+    const RigExecReal zero[] = {0};
     RigExecResolveJointGroups(
         2, [&](size_t i) { return cyclic[i]; }, &one, 1, member, zero, slots,
         active);
@@ -1622,16 +1702,16 @@ TestSpaceSwitch()
 // The start-frame plane: rests and outside spaces in the start frame's rest
 // frame, the published frames composed back through its posed frame.
 struct V3 {
-    double v[3] = {0, 0, 0};
+    RigExecReal v[3] = {0, 0, 0};
     V3() = default;
-    V3(double x, double y, double z) : v{x, y, z}
+    V3(RigExecReal x, RigExecReal y, RigExecReal z) : v{x, y, z}
     {
     }
-    double operator[](size_t i) const
+    RigExecReal operator[](size_t i) const
     {
         return v[i];
     }
-    double &operator[](size_t i)
+    RigExecReal &operator[](size_t i)
     {
         return v[i];
     }
@@ -1662,8 +1742,9 @@ TestStartFramePlane()
     const L4 startPose = Landmarks(V3(11, 2, 3), ex, ey, ez);
     // Two bones in that plane: A at plane (0, 0) along plane +X, B at
     // plane (1, 0).
-    const auto lift = [&](double px, double py, double angle) {
-        const double c = std::cos(angle * kDeg), s = std::sin(angle * kDeg);
+    const auto lift = [&](RigExecReal px, RigExecReal py, RigExecReal angle) {
+        const RigExecReal c = std::cos(angle * kDeg),
+                          s = std::sin(angle * kDeg);
         const V3 o(1 + px, 2, 3 + py);
         return Landmarks(o, V3(c, 0, s), V3(-s, 0, c), ez);
     };
