@@ -49,7 +49,7 @@ RebaseLiveReal(const RigExecSolverRecord &s, std::vector<RrPointFrame> *frames,
 {
     std::vector<RealRest> jointRests;
     for (const RigExecSolverRest &rest : s.jointRests)
-        jointRests.push_back(RigExecToRr(rest));
+        jointRests.push_back(rest);
     RigExecRebaseFramesKernel<RrVec3f, RrVec3r>(
         [&](size_t k) -> const RealRest * {
             return k < jointRests.size() && k < s.restIsLive.size() &&
@@ -67,7 +67,7 @@ PublishReal(const std::vector<RrPointFrame> &frames,
     for (const RrPointFrame &frame : frames)
         output->frames.push_back(RigExecToGf(frame));
     for (const RealRest &rest : rests)
-        output->rests.push_back(RigExecToGf(rest));
+        output->rests.push_back(RigExecLandmarksToGf(rest));
 }
 
 } // namespace
@@ -90,11 +90,9 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
         const std::vector<RigExecReal> weights(s.twistWeights.begin(),
                                                s.twistWeights.end());
         std::vector<RrPointFrame> frames = RigExecDistributeTwist(
-            RigExecToRr(input.root), RigExecToRr(input.end),
-            RigExecToRr(s.twistStartRest), RigExecToRr(s.twistEndRest), weights,
-            RigExecToReal(input.twistTurns));
-        std::vector<RealRest> rests(frames.size(),
-                                    RigExecToRr(s.twistStartRest));
+            RigExecToRr(input.root), RigExecToRr(input.end), s.twistStartRest,
+            s.twistEndRest, weights, RigExecToReal(input.twistTurns));
+        std::vector<RealRest> rests(frames.size(), s.twistStartRest);
         RebaseLiveReal(s, &frames, &rests);
         PublishReal(frames, rests, output);
         return true;
@@ -128,13 +126,13 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
             s.jointGroupMembers);
         std::vector<RealRest> posed, externalRests, rests;
         for (const RigExecPointFrame &control : input.controls)
-            posed.push_back(RigExecToRr(control.points));
+            posed.push_back(RigExecLandmarksToRr(control.points));
         for (const RigExecSolverRest &rest : s.controlRests)
-            externalRests.push_back(RigExecToRr(rest));
+            externalRests.push_back(rest);
         for (const RigExecSolverRest &rest : s.jointRests)
-            rests.push_back(RigExecToRr(rest));
-        const RealRest startRest = RigExecToRr(s.startRest);
-        const RealRest startPose = RigExecToRr(input.start.points);
+            rests.push_back(rest);
+        const RealRest startRest = s.startRest;
+        const RealRest startPose = RigExecLandmarksToRr(input.start.points);
         RigExecSkeleton2dLandmarkInputs<RealRest> frames;
         if (s.hasStart) {
             frames.startRest = &startRest;
@@ -192,11 +190,13 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
             for (size_t k = 0; k < n; ++k) {
                 const bool live = k < s.restIsLive.size() && s.restIsLive[k] &&
                                   k < s.jointRests.size();
+                const std::array<GfVec3d, 4> outRest =
+                    live ? RigExecLandmarksToGf(s.jointRests[k]) : a->rests[k];
                 output->frames.push_back(RigExecBlendFrames(
                     a->frames[k], b->frames[k], a->rests[k], weight,
                     RigExecRotationBlend::ShortestArc, s.scaleMode,
-                    live ? &s.jointRests[k] : nullptr));
-                output->rests.push_back(live ? s.jointRests[k] : a->rests[k]);
+                    live ? &outRest : nullptr));
+                output->rests.push_back(outRest);
             }
         }
         return true;
@@ -205,9 +205,11 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
         auto params = RigExecSolverSplineParams(s, input);
         const auto *rest = &s.splineRest;
         if (input.hasSpace) {
-            GfMatrix4d delta(1.0);
-            if (RigExecPointsToMatrix(input.spaceRest, input.space, &delta) &&
-                delta != GfMatrix4d(1.0)) {
+            RrMat4r spaceDelta(1);
+            const bool mapped = RigExecPointsToMatrix(
+                input.spaceRest, RigExecToRr(input.space).points, &spaceDelta);
+            const GfMatrix4d delta = RigExecToGf(spaceDelta);
+            if (mapped && delta != GfMatrix4d(1.0)) {
                 auto &spaced = workspace->spacedFrames;
                 spaced.clear();
                 spaced.reserve(s.splineRestFrames.size());
@@ -230,7 +232,8 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
             output->frames.reserve(s.splineCount);
             for (const auto &joint : workspace->splineResult.joints)
                 output->frames.push_back(RigExecToGf(joint.frame));
-            output->rests = s.splineJointRests;
+            for (const RigExecSolverRest &rest : s.splineJointRests)
+                output->rests.push_back(RigExecLandmarksToGf(rest));
         }
         return true;
     }
@@ -239,30 +242,35 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
         auto space = input.ikSpace;
         bool spaceMoved = false;
         if (input.hasSpace) {
-            GfMatrix4d delta(1.0);
-            if (RigExecPointsToMatrix(input.spaceRest, input.space, &delta)) {
-                space = delta * space;
+            RrMat4r delta(1);
+            if (RigExecPointsToMatrix(
+                    input.spaceRest, RigExecToRr(input.space).points, &delta)) {
+                space = RigExecToGf(delta) * space;
                 spaceMoved = true;
             }
         }
+        const std::array<std::array<GfVec3d, 4>, 3> ikRests = {
+            RigExecLandmarksToGf(s.ikRests[0]),
+            RigExecLandmarksToGf(s.ikRests[1]),
+            RigExecLandmarksToGf(s.ikRests[2])};
         if (input.refreshIkParams || spaceMoved) {
             params.preferredBendRadians = input.bend;
             params.stretch = input.stretch;
             params.softness = input.softness;
             params.space = space;
-            RigExecTwoBoneIkLengths(s.ikRests, space, input.upperOffset,
+            RigExecTwoBoneIkLengths(ikRests, space, input.upperOffset,
                                     input.lowerOffset, &params.upperLength,
                                     &params.lowerLength);
         }
         if (input.refreshIkParams || spaceMoved)
             RigExecSetTwoBoneLimbParams(
-                s.ikRests, space, input.stretch, input.pin, input.upperScale,
+                ikRests, space, input.stretch, input.pin, input.upperScale,
                 input.lowerScale, input.softDistance, input.limbTwist, &params);
-        const auto frames = RigExecSolveTwoBoneIk(
-            input.root, input.end, input.pole, s.ikRests, params);
+        const auto frames = RigExecSolveTwoBoneIk(input.root, input.end,
+                                                  input.pole, ikRests, params);
         output->frames.assign(frames.begin(), frames.end());
         for (const RigExecSolverRest &rest : s.ikRests)
-            output->rests.push_back(RigExecToGf(RigExecToRr(rest)));
+            output->rests.push_back(RigExecLandmarksToGf(rest));
         return true;
     }
     if (input.controls.size() != s.controlRests.size()) {
@@ -272,26 +280,27 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
     }
     const bool jointBasis = s.jointRests.size() == input.controls.size();
     for (const RigExecSolverRest &rest : s.controlRests)
-        output->rests.push_back(RigExecToGf(RigExecToRr(rest)));
+        output->rests.push_back(RigExecLandmarksToGf(rest));
+    const std::array<GfVec3d, 4> startRest = RigExecLandmarksToGf(s.startRest);
     const int base = s.hasStart ? 1 : 0;
     auto &elements = workspace->fkElements;
     elements.resize(input.controls.size() + size_t(base));
     if (base) {
-        elements[0].restPoints = s.startRest;
+        elements[0].restPoints = startRest;
         elements[0].posePoints = input.start.points;
         elements[0].hasOutRest = false;
         elements[0].parentIndex = -1;
     }
     for (size_t k = 0; k < input.controls.size(); ++k) {
         auto &element = elements[k + size_t(base)];
-        element.restPoints = s.controlRests[k];
+        element.restPoints = RigExecLandmarksToGf(s.controlRests[k]);
         element.posePoints = input.controls[k].points;
         const bool live =
             jointBasis && k < s.restIsLive.size() && s.restIsLive[k];
         element.hasOutRest = live;
         if (live) {
-            element.outRestPoints = s.jointRests[k];
-            output->rests[k] = RigExecToGf(RigExecToRr(s.jointRests[k]));
+            element.outRestPoints = RigExecLandmarksToGf(s.jointRests[k]);
+            output->rests[k] = element.outRestPoints;
         }
         element.parentIndex = s.parentRelative ? base - 1 : int(k) + base - 1;
     }
@@ -309,7 +318,7 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
         RigExecApplyFkJointGroups(
             elements, size_t(base), s.jointGroupParents, s.jointGroups,
             s.jointGroupMembers, input.jointGroupSelectors,
-            base ? &s.startRest : nullptr, base ? &input.start.points : nullptr,
+            base ? &startRest : nullptr, base ? &input.start.points : nullptr,
             &workspace->jointGroupSlots, &workspace->jointGroupActive,
             &output->frames);
     }

@@ -490,13 +490,11 @@ template <class M> struct RigExecAffineFrameKernel {
     using DualQuat = typename M::DualQuat;
     using Inputs = RigExecAffineFrameInputsT<M>;
 
-    /// A provider's point frame from its four landmarks, as a matrix: the
-    /// axes relative to the origin as rows, then the origin.
     static Mat4 FrameMatrix(const Vec3d &origin, const Vec3d &x, const Vec3d &y,
                             const Vec3d &z)
     {
         Mat4 result(1);
-        const Vec3d axes[3] = {x - origin, y - origin, z - origin};
+        const Vec3d axes[3] = {x, y, z};
         for (int i = 0; i < 3; ++i)
             for (int j = 0; j < 3; ++j)
                 result[i][j] = axes[i][j];

@@ -2435,7 +2435,7 @@ TestKeyTable(const std::string &root)
                 GfMatrix4d want(1.0);
                 CHECK(RigExecPointsToMatrixT<GfMatrix3d>(
                     RigExecIdentityLandmarksT<GfVec3d>(),
-                    RigExecToGf(B.fin[B.finLast[slot]].points), &want));
+                    RigExecToGfEach(B.fin[B.finLast[slot]].points), &want));
                 const bool same = std::memcmp(got.data(), want.data(),
                                               sizeof(GfMatrix4d)) == 0;
                 if (!same)

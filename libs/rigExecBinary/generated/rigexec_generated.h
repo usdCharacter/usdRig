@@ -2228,7 +2228,7 @@ struct Affine34f::Traits {
   using type = Affine34f;
 };
 
-/// Point-frame landmarks: origin, then the X, Y and Z tips.
+/// Point frame: origin, then the X, Y and Z axes.
 FLATBUFFERS_MANUALLY_ALIGNED_STRUCT(4) Landmarks FLATBUFFERS_FINAL_CLASS {
  private:
   rigExec::fb::Vec3f p_[4];

@@ -378,11 +378,11 @@ TestGlobalWeightEndpoints()
     params.weight = 0.0;
     CHECK(RigExecSolveSingleChainIk(chain, effector, params) == chain);
     std::vector<RigExecPointFrame> signedZeroChain = chain;
-    signedZeroChain[1].points[2][2] = -0.0;
+    signedZeroChain[1].points[0][2] = -0.0;
     const auto dormant =
         RigExecSolveSingleChainIk(signedZeroChain, effector, params);
     CHECK(dormant.size() == signedZeroChain.size());
-    CHECK(dormant.size() > 1 && std::signbit(dormant[1].points[2][2]));
+    CHECK(dormant.size() > 1 && std::signbit(dormant[1].points[0][2]));
 
     params.weight = 1.0;
     const auto full = RigExecSolveSingleChainIk(chain, effector, params);

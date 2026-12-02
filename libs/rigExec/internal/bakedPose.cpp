@@ -364,7 +364,7 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
             // does.
             s.jointRests.reserve(restRefs.size());
             for (const auto &[slot, element] : restRefs) {
-                s.jointRests.push_back(RigExecToGf(B.restPts[foldRest(slot)]));
+                s.jointRests.push_back(B.restPts[foldRest(slot)]);
             }
         }
         // A 2D skeleton translates before its reads bind: its selectors and
@@ -413,7 +413,7 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                 const int slot = providerSlot(startTargets[0]);
                 if (slot >= 0) {
                     s.start = slot;
-                    s.startRest = RigExecToGf(B.restPts[foldRest(slot)]);
+                    s.startRest = B.restPts[foldRest(slot)];
                 }
             }
         }
@@ -435,8 +435,7 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                     continue;
                 }
                 s.controls.push_back(slot);
-                s.controlRests.push_back(
-                    RigExecToGf(B.restPts[foldRest(slot)]));
+                s.controlRests.push_back(B.restPts[foldRest(slot)]);
             }
         } else if (s.type == SchemaTypeName::RigExecTwoBoneIk) {
             const auto r = targets(prim, _tokens->rigExecRootControl);
@@ -459,8 +458,7 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                     degenerate("two-bone IK joint element is outside [0, 3)");
                     continue;
                 }
-                s.ikRests[size_t(element)] =
-                    RigExecToGf(B.restPts[foldRest(slot)]);
+                s.ikRests[size_t(element)] = B.restPts[foldRest(slot)];
                 seen[size_t(element)] = true;
             }
             if (!(seen[0] && seen[1] && seen[2]))
@@ -471,7 +469,7 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
             const auto sp = targets(prim, _tokens->rigExecSpace);
             s.spaceSlot = sp.empty() ? -1 : providerSlot(sp[0]);
             if (s.spaceSlot >= 0) {
-                s.spaceRest = RigExecToGf(B.restPts[foldRest(s.spaceSlot)]);
+                s.spaceRest = B.restPts[foldRest(s.spaceSlot)];
             }
             s.bend = bind(prim, _tokens->rigExecPreferredBendRadians, 0.0);
             s.upperOffset = bind(prim, _tokens->rigExecUpperLengthOffset, 0.0);
@@ -562,8 +560,7 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                 filled[size_t(element)] = true;
                 restJoints[size_t(element)] =
                     RigExecToGf(B.restFrames[foldRest(slot)]);
-                s.splineJointRests[size_t(element)] =
-                    RigExecToGf(B.restPts[slot]);
+                s.splineJointRests[size_t(element)] = B.restPts[slot];
             }
             std::vector<double> weights;
             VtFloatArray authoredWeights;
@@ -595,7 +592,7 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                               ? -1
                               : providerSlot(splineSpaceTargets[0]);
             if (s.spaceSlot >= 0) {
-                s.spaceRest = RigExecToGf(B.restPts[foldRest(s.spaceSlot)]);
+                s.spaceRest = B.restPts[foldRest(s.spaceSlot)];
             }
             s.splineRestFrames = restJoints;
             s.splineRootRest = s.root >= 0
@@ -669,10 +666,8 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                 // resolved endpoint always has one and the identity
                 // substitution exec makes for a missing one is unreachable
                 // from here.
-                s.twistStartRest =
-                    RigExecToGf(B.restPts[size_t(foldRest(s.root))]);
-                s.twistEndRest =
-                    RigExecToGf(B.restPts[size_t(foldRest(s.end))]);
+                s.twistStartRest = B.restPts[size_t(foldRest(s.root))];
+                s.twistEndRest = B.restPts[size_t(foldRest(s.end))];
             }
             // rigExec:weights and rigExec:count define the frame cardinality,
             // which compile refuses to let vary with time, so both are read
@@ -806,8 +801,7 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
                         break;
                     }
                     s.controls.push_back(slot);
-                    s.controlRests.push_back(
-                        RigExecToGf(B.restPts[foldRest(slot)]));
+                    s.controlRests.push_back(B.restPts[foldRest(slot)]);
                 }
             }
         }

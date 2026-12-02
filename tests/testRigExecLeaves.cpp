@@ -798,12 +798,18 @@ TestProviderMatrixFallbackAdmission()
     const RigExecPointFrame identity;
     RigExecPointFrame rest = identity;
     using Frame = RigExecProviderFrameT<GfVec3d>;
-    const auto view = [](const RigExecPointFrame &frame) {
-        return Frame{frame.points, frame.IsValid(), frame.IsDegenerate()};
-    };
     const auto run = [&](const RigExecPointFrame &final) {
+        const std::array<GfVec3d, 4> restAxes =
+            RigExecLandmarksToAxesT(rest.points);
+        const std::array<GfVec3d, 4> finalAxes =
+            RigExecLandmarksToAxesT(final.points);
+        const std::array<GfVec3d, 4> identityAxes =
+            RigExecLandmarksToAxesT(identity.points);
         return RigExecProviderFinalMatrixT<GfMatrix3d, GfVec3d, GfMatrix4d>(
-            view(rest), view(final), view(identity), true);
+            Frame{restAxes, rest.IsValid(), rest.IsDegenerate()},
+            Frame{finalAxes, final.IsValid(), final.IsDegenerate()},
+            Frame{identityAxes, identity.IsValid(), identity.IsDegenerate()},
+            true);
     };
     RigExecPointFrame translated = identity;
     for (auto &point : translated.points)

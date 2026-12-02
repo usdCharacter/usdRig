@@ -125,14 +125,11 @@ RigExecReconstructFrame(const std::array<RrVec3r, 4> &restPoints,
     const RrVec3r po = posePoints[0];
     const RigExecReal eps = RigExecFrameEpsilon(restPoints);
 
-    const RigExecReal lAim =
-        std::max((restPoints[aimIdx] - restPoints[0]).GetLength(), eps);
-    const RigExecReal lUp =
-        std::max((restPoints[upIdx] - restPoints[0]).GetLength(), eps);
-    const RigExecReal lSide =
-        std::max((restPoints[sideIdx] - restPoints[0]).GetLength(), eps);
+    const RigExecReal lAim = std::max(restPoints[aimIdx].GetLength(), eps);
+    const RigExecReal lUp = std::max(restPoints[upIdx].GetLength(), eps);
+    const RigExecReal lSide = std::max(restPoints[sideIdx].GetLength(), eps);
 
-    const RrVec3r a = posePoints[aimIdx] - po;
+    const RrVec3r a = posePoints[aimIdx];
     const RigExecReal aLen = a.GetLength();
     if (aLen < eps) {
         frame.flags |= RigExecPointFrameDegenerate;
@@ -140,7 +137,7 @@ RigExecReconstructFrame(const std::array<RrVec3r, 4> &restPoints,
     }
     const RrVec3r eAim = a / aLen;
 
-    auto [u, uLen] = _ProjectUp(posePoints[upIdx] - po, eAim);
+    auto [u, uLen] = _ProjectUp(posePoints[upIdx], eAim);
     bool twistUnderdetermined = false;
     if (uLen < eps) {
         twistUnderdetermined = true;
@@ -148,8 +145,7 @@ RigExecReconstructFrame(const std::array<RrVec3r, 4> &restPoints,
             std::tie(u, uLen) = _ProjectUp(args.parentUp, eAim);
         }
         if (uLen < eps) {
-            std::tie(u, uLen) =
-                _ProjectUp(restPoints[upIdx] - restPoints[0], eAim);
+            std::tie(u, uLen) = _ProjectUp(restPoints[upIdx], eAim);
         }
         if (uLen < eps) {
             std::tie(u, uLen) = _ProjectUp(_WorldAxisLeastParallel(eAim), eAim);
@@ -163,7 +159,7 @@ RigExecReconstructFrame(const std::array<RrVec3r, 4> &restPoints,
 
     RigExecReal sAim = aLen / lAim;
     RigExecReal sUp = twistUnderdetermined ? RigExecReal(1.0) : uLen / lUp;
-    const RigExecReal dSide = RrDot(posePoints[sideIdx] - po, eSide);
+    const RigExecReal dSide = RrDot(posePoints[sideIdx], eSide);
     RigExecReal sSide = std::abs(dSide) / lSide;
     RigExecReal sigma =
         (dSide > 0) ? RigExecReal(1.0)
@@ -193,9 +189,9 @@ RigExecReconstructFrame(const std::array<RrVec3r, 4> &restPoints,
     const RrVec3r eSideT = c * eSide + s * crossSide;
 
     frame.points[0] = po;
-    frame.points[aimIdx] = po + lAim * sAim * eAim;
-    frame.points[upIdx] = po + lUp * sUp * eUpT;
-    frame.points[sideIdx] = po + lSide * sigma * sSide * eSideT;
+    frame.points[aimIdx] = lAim * sAim * eAim;
+    frame.points[upIdx] = lUp * sUp * eUpT;
+    frame.points[sideIdx] = lSide * sigma * sSide * eSideT;
     if (sigma < 0) {
         frame.flags |= RigExecPointFrameReflected;
     }
@@ -246,8 +242,9 @@ RrPointFrame
 RigExecTransformFrame(const RrPointFrame &frame, const RrMat4r &space)
 {
     RrPointFrame out = frame;
-    for (auto &p : out.points) {
-        p = space.Transform(p);
+    out.points[0] = space.Transform(frame.points[0]);
+    for (size_t i = 1; i < 4; ++i) {
+        out.points[i] = space.TransformDir(frame.points[i]);
     }
     return out;
 }

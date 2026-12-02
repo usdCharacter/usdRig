@@ -5,6 +5,7 @@
 #include "rigExec/internal/pathText.h"
 #include "rigExecMath/real.h"
 #include "rigExecMath/realConvert.h"
+#include "rigExecMath/switchMathKernel.h"
 
 #include "pxr/base/tf/staticTokens.h"
 
@@ -225,8 +226,12 @@ RigExecTranslateSceneSkeleton2d(
                             "; a skeleton cannot hang from its own bones");
         }
         const auto found = rests.find(start);
+        const std::array<GfVec3d, 4> startAxes =
+            found == rests.end()
+                ? std::array<GfVec3d, 4>{}
+                : RigExecLandmarksToAxesT(found->second.points);
         if (found == rests.end() || !found->second.IsValid() ||
-            !plane.Set(&found->second.points, &found->second.points)) {
+            !plane.Set(&startAxes, &startAxes)) {
             return Fail(error, who + ": rigExec:startFrame " + Text(start) +
                                    " has no usable rest frame");
         }
@@ -277,7 +282,8 @@ RigExecTranslateSceneSkeleton2d(
         }
         const auto rest = rests.find(joint);
         if (rest == rests.end() || !rest->second.IsValid() ||
-            !plane.Rest(rest->second.points, &planar[k])) {
+            !plane.Rest(RigExecLandmarksToAxesT(rest->second.points),
+                        &planar[k])) {
             return Fail(
                 error,
                 who + ": bone " + bone +
@@ -547,7 +553,9 @@ RigExecTranslateSceneSkeleton2d(
             const auto spaceRest = rests.find(space);
             RigExecBone2dRest placement;
             if (spaceRest == rests.end() || !spaceRest->second.IsValid() ||
-                !plane.Placement(spaceRest->second.points, false, &placement)) {
+                !plane.Placement(
+                    RigExecLandmarksToAxesT(spaceRest->second.points), false,
+                    &placement)) {
                 return Fail(error,
                             head + " and reads " + Text(space) +
                                 ", whose rest is not "

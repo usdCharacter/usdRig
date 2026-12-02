@@ -1647,8 +1647,8 @@ struct RigExecBakedSolver : RigExecSolverRecord {
     /// The rest frames a spline needs to rebuild its rest description
     /// when the space has moved. Kept because the bind-time
     /// splineRest is measured at identity.
-    std::array<GfVec3d, 4> spaceRest = {GfVec3d(0), GfVec3d(1, 0, 0),
-                                        GfVec3d(0, 1, 0), GfVec3d(0, 0, 1)};
+    std::array<RrVec3r, 4> spaceRest = {RrVec3r(0), RrVec3r(1, 0, 0),
+                                        RrVec3r(0, 1, 0), RrVec3r(0, 0, 1)};
     // BlendPointFrames
     int inA = -1, inB = -1;
     RigExecBakedInput<float> blendWeight;

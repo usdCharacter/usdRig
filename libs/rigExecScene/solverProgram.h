@@ -56,7 +56,7 @@ RigExecSolverRelationshipPorts(RigExecSolverKind kind)
     }
     return {};
 }
-using RigExecSolverRest = std::array<GfVec3d, 4>;
+using RigExecSolverRest = std::array<RrVec3r, 4>;
 /// Detached structural/refresh data. Source bindings belong to the compiler,
 /// never this record. All rest data is in rig-common row-vector space.
 struct RigExecSolverRecord {

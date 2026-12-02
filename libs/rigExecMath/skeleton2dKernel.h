@@ -413,24 +413,19 @@ RigExecBone2dClampLocalAngle(RigExecReal restLocal, RigExecReal minAngle,
                                                       maxAngle, value);
 }
 
-/// A setup frame given as four landmark points (origin, origin + X,
-/// origin + Y, origin + Z; rig-common space) as a planar rest. False when
-/// the frame is not a rotation about +Z plus a translation: X and Y unit,
-/// orthogonal and in the XY plane, Z = +Z (each within
-/// kRigExecBone2dPlanarTolerance). The origin's z is not part of the rest.
 inline bool
 RigExecBone2dRestFromLandmarks(const RigExecReal origin[3],
-                               const RigExecReal xPoint[3],
-                               const RigExecReal yPoint[3],
-                               const RigExecReal zPoint[3],
+                               const RigExecReal xAxis[3],
+                               const RigExecReal yAxis[3],
+                               const RigExecReal zAxis[3],
                                RigExecBone2dRest *rest)
 {
     const RigExecReal tol = kRigExecBone2dPlanarTolerance;
     RigExecReal x[3], y[3], z[3];
     for (int a = 0; a < 3; ++a) {
-        x[a] = xPoint[a] - origin[a];
-        y[a] = yPoint[a] - origin[a];
-        z[a] = zPoint[a] - origin[a];
+        x[a] = xAxis[a];
+        y[a] = yAxis[a];
+        z[a] = zAxis[a];
     }
     for (int a = 0; a < 3; ++a) {
         if (!std::isfinite(origin[a]) || !std::isfinite(x[a]) ||
@@ -464,16 +459,16 @@ RigExecBone2dRestFromLandmarks(const RigExecReal origin[3],
 /// frame that is degenerate, mirrored or not a rotation about +Z.
 inline bool
 RigExecBone2dPlacementFromLandmarks(const RigExecReal origin[3],
-                                    const RigExecReal xPoint[3],
-                                    const RigExecReal yPoint[3],
-                                    const RigExecReal zPoint[3],
+                                    const RigExecReal xAxis[3],
+                                    const RigExecReal yAxis[3],
+                                    const RigExecReal zAxis[3],
                                     RigExecBone2dRest *placement)
 {
     RigExecReal x[3], y[3], z[3];
     for (int a = 0; a < 3; ++a) {
-        x[a] = xPoint[a] - origin[a];
-        y[a] = yPoint[a] - origin[a];
-        z[a] = zPoint[a] - origin[a];
+        x[a] = xAxis[a];
+        y[a] = yAxis[a];
+        z[a] = zAxis[a];
     }
     const RigExecReal lx = std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
     const RigExecReal ly = std::sqrt(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]);
@@ -489,16 +484,7 @@ RigExecBone2dPlacementFromLandmarks(const RigExecReal origin[3],
         oy[a] = y[a] / ly;
         oz[a] = z[a] / lz;
     }
-    RigExecReal stand[3];
-    for (int a = 0; a < 3; ++a)
-        stand[a] = origin[a] + ox[a];
-    RigExecReal side[3];
-    for (int a = 0; a < 3; ++a)
-        side[a] = origin[a] + oy[a];
-    RigExecReal up[3];
-    for (int a = 0; a < 3; ++a)
-        up[a] = origin[a] + oz[a];
-    return RigExecBone2dRestFromLandmarks(origin, stand, side, up, placement);
+    return RigExecBone2dRestFromLandmarks(origin, ox, oy, oz, placement);
 }
 
 namespace skeleton2d_detail {
@@ -557,16 +543,12 @@ WorldAngle(const Frame &f)
     return std::atan2(f.xAxisY, f.xAxisX) * kRadToDeg;
 }
 
-/// An affine frame of four landmarks: a point is o + c * m (row c, the rows
-/// of m the frame's axes); inverse is m^-1, so c = (p - o) * inverse.
 struct Affine {
     RigExecReal o[3] = {0, 0, 0};
     RigExecReal m[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
     RigExecReal inverse[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
 };
 
-/// The frame of landmarks \p lm (origin, +X, +Y, +Z tips). False when the
-/// axes are degenerate or not finite.
 template <class Landmarks>
 inline bool
 AffineOf(const Landmarks &lm, Affine *f)
@@ -574,8 +556,7 @@ AffineOf(const Landmarks &lm, Affine *f)
     for (int a = 0; a < 3; ++a) {
         f->o[a] = rigExec::RigExecToReal(lm[0][a]);
         for (int k = 0; k < 3; ++k)
-            f->m[k][a] =
-                rigExec::RigExecToReal(lm[size_t(k) + 1][a] - lm[0][a]);
+            f->m[k][a] = rigExec::RigExecToReal(lm[size_t(k) + 1][a]);
     }
     const RigExecReal(&m)[3][3] = f->m;
     const RigExecReal c00 = m[1][1] * m[2][2] - m[1][2] * m[2][1];
@@ -624,8 +605,23 @@ FromFrame(const Affine &f, const RigExecReal c[3], RigExecReal p[3])
     }
 }
 
-/// Landmarks \p lm expressed in frame \p f (each of the four points), or
-/// copied when \p f is null.
+inline void
+ToFrameDir(const Affine &f, const RigExecReal d[3], RigExecReal c[3])
+{
+    for (int a = 0; a < 3; ++a) {
+        c[a] = d[0] * f.inverse[0][a] + d[1] * f.inverse[1][a] +
+               d[2] * f.inverse[2][a];
+    }
+}
+
+inline void
+FromFrameDir(const Affine &f, const RigExecReal c[3], RigExecReal d[3])
+{
+    for (int a = 0; a < 3; ++a) {
+        d[a] = c[0] * f.m[0][a] + c[1] * f.m[1][a] + c[2] * f.m[2][a];
+    }
+}
+
 template <class Landmarks>
 inline void
 LandmarksIn(const Affine *f, const Landmarks &lm, RigExecReal out[4][3])
@@ -634,7 +630,10 @@ LandmarksIn(const Affine *f, const Landmarks &lm, RigExecReal out[4][3])
         const RigExecReal p[3] = {RigExecReal(lm[i][0]), RigExecReal(lm[i][1]),
                                   RigExecReal(lm[i][2])};
         if (f) {
-            ToFrame(*f, p, out[i]);
+            if (i == 0)
+                ToFrame(*f, p, out[i]);
+            else
+                ToFrameDir(*f, p, out[i]);
         } else {
             for (int a = 0; a < 3; ++a)
                 out[i][a] = p[a];
@@ -2071,7 +2070,6 @@ RigExecSkeleton2dStaticOf(const std::vector<int32_t> &spaceSources,
     return extra;
 }
 
-/// A bone's planar rest from its four landmarks (origin, +X, +Y, +Z tips).
 template <class Landmarks>
 inline bool
 RigExecBone2dRestFromLandmarkSet(const Landmarks &rest, RigExecBone2dRest *out)
@@ -2140,18 +2138,14 @@ public:
                 out[a] = p[a];
         }
     }
-    /// The landmarks of plane frame \p frame at height \p z, composed back
-    /// through the start frame's posed frame: origin, +X, +Y and +Z (a 2D
-    /// frame never tilts out of its plane).
     template <class Vec3>
     std::array<Vec3, 4> Landmarks(const RigExecBone2dFrame &frame,
                                   RigExecReal z) const
     {
-        const RigExecReal plane[4][3] = {
-            {frame.originX, frame.originY, z},
-            {frame.originX + frame.xAxisX, frame.originY + frame.xAxisY, z},
-            {frame.originX + frame.yAxisX, frame.originY + frame.yAxisY, z},
-            {frame.originX, frame.originY, z + 1}};
+        const RigExecReal plane[4][3] = {{frame.originX, frame.originY, z},
+                                         {frame.xAxisX, frame.xAxisY, 0},
+                                         {frame.yAxisX, frame.yAxisY, 0},
+                                         {0, 0, 1}};
         std::array<Vec3, 4> out;
         for (size_t i = 0; i < 4; ++i) {
             if (!_start) {
@@ -2159,7 +2153,10 @@ public:
                 continue;
             }
             RigExecReal p[3];
-            skeleton2d_detail::FromFrame(_posed, plane[i], p);
+            if (i == 0)
+                skeleton2d_detail::FromFrame(_posed, plane[i], p);
+            else
+                skeleton2d_detail::FromFrameDir(_posed, plane[i], p);
             out[i] = Vec3(p[0], p[1], p[2]);
         }
         return out;

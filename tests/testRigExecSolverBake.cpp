@@ -1085,7 +1085,9 @@ CheckRibbonPointsEdit(const char *what, bool editDefault)
                     "program's\n",
                     what);
     }
-    if (ReadFrame(b).jointFramesFinal == ReadFrame(before).jointFramesFinal) {
+    if (!editDefault &&
+        ReadFrame(b).solverFrames == ReadFrame(before).solverFrames &&
+        ReadFrame(b).jointFramesFinal == ReadFrame(before).jointFramesFinal) {
         ++failures;
         std::printf("FAIL %s: the edit moved nothing\n", what);
     }

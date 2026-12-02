@@ -299,15 +299,17 @@ RigExecRunAutoClavicle(const RigExecBoundAutoClavicle &op,
     for (size_t i = 0; i < op.frames.size(); ++i) {
         if (op.frames[i] == UINT64_MAX)
             continue;
-        const auto *frame = values->Read<RigExecPointFrame>(op.frames[i]);
+        const auto *frame = values->Read<RrPointFrame>(op.frames[i]);
+        RrMat4r matrix(1);
         usable = usable && frame && frame->IsValid() &&
                  !frame->IsDegenerate() &&
-                 RigExecPointsToMatrix(RigExecIdentityLandmarks(),
-                                       frame->points, &matrices[i]);
+                 RigExecPointsToMatrix(RigExecIdentityLandmarksT<RrVec3r>(),
+                                       frame->points, &matrix);
+        matrices[i] = RigExecToGf(matrix);
     }
     const auto passThrough = [&] {
         const auto &source = values->values[size_t(op.frames[0])];
-        const auto *frame = std::get_if<RigExecPointFrame>(&source.value);
+        const auto *frame = std::get_if<RrPointFrame>(&source.value);
         if (frame)
             values->Publish(op.output, *frame, source.blocked, false,
                             source.count, op.unavailable);
@@ -395,7 +397,8 @@ RigExecRunAutoClavicle(const RigExecBoundAutoClavicle &op,
     if (delta[0] == 0 && delta[1] == 0 && delta[2] == 0)
         values->Copy(op.output, op.frames[0], false);
     else
-        values->Publish(op.output, RigExecFrameFromMatrix(shifted));
+        values->Publish(op.output,
+                        RigExecFrameFromMatrix(RigExecToRr(shifted)));
     return true;
 }
 } // namespace rigExec

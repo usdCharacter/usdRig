@@ -253,9 +253,9 @@ RigExecSampleRibbonFramesKernel(const Point *posed, size_t posedCount,
         const Point &o = s.positions[k];
         return std::array<Double, 4>{
             matrixDetail::Wide<Double>(o),
-            matrixDetail::Wide<Double>(o + s.tangents[k]),
-            matrixDetail::Wide<Double>(o + s.normals[k]),
-            matrixDetail::Wide<Double>(o + s.binormals[k])};
+            matrixDetail::Wide<Double>(s.tangents[k]),
+            matrixDetail::Wide<Double>(s.normals[k]),
+            matrixDetail::Wide<Double>(s.binormals[k])};
     };
     for (size_t k = 0; k < n; ++k) {
         F frame;

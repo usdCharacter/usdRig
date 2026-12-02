@@ -69,10 +69,13 @@ ToStd(const GfVec3d &v)
 PointLandmarks
 ToStd(const std::array<GfVec3d, 4> &points)
 {
-    PointLandmarks out;
-    for (size_t k = 0; k < 4; ++k)
-        out[k] = ToStd(points[k]);
-    return out;
+    return RigExecLandmarksToRr(points);
+}
+
+const PointLandmarks &
+ToStd(const PointLandmarks &points)
+{
+    return points;
 }
 
 PointFrame
@@ -97,10 +100,7 @@ ToStd(const GfMatrix4d &m)
 std::array<GfVec3d, 4>
 FromStd(const PointLandmarks &points)
 {
-    std::array<GfVec3d, 4> out;
-    for (size_t k = 0; k < 4; ++k)
-        out[k] = GfVec3d(points[k][0], points[k][1], points[k][2]);
-    return out;
+    return RigExecLandmarksToGf(points);
 }
 
 RigExecPointFrame
@@ -161,7 +161,7 @@ Order(RigExecEulerOrder order)
 }
 
 void
-Landmarks(const std::vector<std::array<GfVec3d, 4>> &in,
+Landmarks(const std::vector<RigExecSolverRest> &in,
           RigExecArray<PointLandmarks> *out)
 {
     out->Resize(in.size());
@@ -702,9 +702,10 @@ RigExecWriteSolverOpInputs(const RigExecSolverRecord &s,
             return Fail(error, "two-bone IK settings moved");
         GfMatrix4d space = input.ikSpace;
         if (input.hasSpace) {
-            GfMatrix4d delta(1.0);
-            if (RigExecPointsToMatrix(input.spaceRest, input.space, &delta))
-                space = delta * space;
+            RrMat4r delta(1);
+            if (RigExecPointsToMatrix(input.spaceRest,
+                                      RigExecToRr(input.space).points, &delta))
+                space = RigExecToGf(delta) * space;
         }
         v.landmarks.Resize(3);
         for (size_t k = 0; k < 3; ++k)
@@ -782,11 +783,13 @@ RigExecWriteSolverOpInputs(const RigExecSolverRecord &s,
             payload.aimRootTangent != node.aimRootTangent)
             return Fail(error, "spline IK settings moved");
         // The rests carried by the space's rest-to-pose map.
-        GfMatrix4d delta(1.0);
-        const bool spaced =
+        RrMat4r spaceDelta(1);
+        const bool spaceMapped =
             input.hasSpace &&
-            RigExecPointsToMatrix(input.spaceRest, input.space, &delta) &&
-            delta != GfMatrix4d(1.0);
+            RigExecPointsToMatrix(input.spaceRest,
+                                  RigExecToRr(input.space).points, &spaceDelta);
+        const GfMatrix4d delta = RigExecToGf(spaceDelta);
+        const bool spaced = spaceMapped && delta != GfMatrix4d(1.0);
         const auto rest = [&](const RigExecPointFrame &frame) {
             return ToStd(spaced ? RigExecTransformFrame(frame, delta) : frame);
         };
@@ -874,7 +877,7 @@ RigExecReadSolverOpOutput(const RigExecSolverRecord &s,
             if (!frame)
                 return false;
             output->frames.push_back(FromStd(*frame));
-            output->rests.push_back(node.blendLive[k] ? s.jointRests[k]
+            output->rests.push_back(node.blendLive[k] ? FromStd(s.jointRests[k])
                                                       : a.rests[k]);
         }
         return true;
@@ -885,9 +888,11 @@ RigExecReadSolverOpOutput(const RigExecSolverRecord &s,
         return false;
     FromStd(*out, s.kind == RigExecSolverKind::FkChain && s.hasStart ? 1 : 0,
             output);
-    // Native publishes the unspaced joint rests.
-    if (s.kind == RigExecSolverKind::SplineIk)
-        output->rests = s.splineJointRests;
+    if (s.kind == RigExecSolverKind::SplineIk) {
+        output->rests.assign(s.splineJointRests.size(), {});
+        for (size_t k = 0; k < s.splineJointRests.size(); ++k)
+            output->rests[k] = FromStd(s.splineJointRests[k]);
+    }
     return true;
 }
 

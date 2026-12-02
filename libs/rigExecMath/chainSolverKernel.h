@@ -35,27 +35,25 @@ template <class Double>
 RigExecReal
 FrameEpsilon(const std::array<Double, 4> &rest)
 {
-    const RigExecReal lx = (rest[1] - rest[0]).GetLength();
-    const RigExecReal ly = (rest[2] - rest[0]).GetLength();
-    const RigExecReal lz = (rest[3] - rest[0]).GetLength();
+    const RigExecReal lx = rest[1].GetLength();
+    const RigExecReal ly = rest[2].GetLength();
+    const RigExecReal lz = rest[3].GetLength();
     return kRigExecFrameEpsilonScale * std::max({RigExecReal(1.0), lx, ly, lz});
 }
 
-/// RigExecMatrixToPoints: \p rest carried by \p matrix, classified
-/// reflected and degenerate.
 template <class Point, class Double, class F, class M>
 F
 MatrixToFrame(const std::array<Double, 4> &rest, const M &matrix)
 {
     using Mat3 = typename RigExecDualQuatMath<Point, Double>::Mat3;
     F frame;
-    for (size_t i = 0; i < 4; ++i)
-        frame.points[i] = matrix.TransformAffine(rest[i]);
+    frame.points[0] = matrix.TransformAffine(rest[0]);
+    for (size_t i = 1; i < 4; ++i)
+        frame.points[i] = matrix.TransformDir(rest[i]);
     frame.flags = kFrameValid;
     const auto &p = frame.points;
-    const Mat3 posed(p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2],
-                     p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2],
-                     p[3][0] - p[0][0], p[3][1] - p[0][1], p[3][2] - p[0][2]);
+    const Mat3 posed(p[1][0], p[1][1], p[1][2], p[2][0], p[2][1], p[2][2],
+                     p[3][0], p[3][1], p[3][2]);
     const RigExecReal det = rigExec::RigExecToReal(posed.GetDeterminant());
     if (det < 0)
         frame.flags |= kFrameReflected;
@@ -98,14 +96,14 @@ FrameFromAxes(const std::array<Double, 4> &rest, const Double &origin,
     ey.Normalize();
     Double ez = Math::Cross(ex, ey);
     ez.Normalize();
-    const RigExecReal lx = (rest[1] - rest[0]).GetLength();
-    const RigExecReal ly = (rest[2] - rest[0]).GetLength();
-    const RigExecReal lz = (rest[3] - rest[0]).GetLength();
+    const RigExecReal lx = rest[1].GetLength();
+    const RigExecReal ly = rest[2].GetLength();
+    const RigExecReal lz = rest[3].GetLength();
     F f;
     f.points[0] = origin;
-    f.points[1] = origin + ex * lx;
-    f.points[2] = origin + ey * ly;
-    f.points[3] = origin + ez * lz;
+    f.points[1] = ex * lx;
+    f.points[2] = ey * ly;
+    f.points[3] = ez * lz;
     f.flags = kFrameValid;
     return f;
 }
@@ -280,7 +278,7 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
     if (dist > kRigExecLengthEpsilon) {
         aim = toGoal / dist;
     } else {
-        const Double rootAim = rootFrame.points[1] - root;
+        const Double rootAim = rootFrame.points[1];
         if (rootAim.GetLength() < kRigExecLengthEpsilon) {
             std::array<F, 3> failed = {rootFrame, rootFrame, effectorFrame};
             for (F &f : failed)
@@ -333,7 +331,7 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
     if (poleDir.GetLength() > kRigExecLengthEpsilon) {
         bendUp = poleDir.GetNormalized();
     } else {
-        Double candidate = rest[0][2] - rest[0][0];
+        Double candidate = rest[0][2];
         candidate -= aim * Math::Dot(aim, candidate);
         if (candidate.GetLength() < kRigExecLengthEpsilon) {
             const Double axes[3] = {Double(1, 0, 0), Double(0, 1, 0),
@@ -382,24 +380,21 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
     // The space scales the published handles, so children read its scale.
     if (params.space != decltype(params.space)(1.0)) {
         for (size_t f = 0; f < 2; ++f) {
-            const Double origin = out[f].points[0];
             for (size_t a = 1; a < 4; ++a) {
-                const Double handle = out[f].points[a] - origin;
+                const Double handle = out[f].points[a];
                 const RigExecReal length = handle.GetLength();
                 if (length < kRigExecLengthEpsilon)
                     continue;
                 const Double direction = handle / length;
                 const RigExecReal factor =
                     params.space.TransformDir(direction).GetLength();
-                out[f].points[a] = origin + direction * (length * factor);
+                out[f].points[a] = direction * (length * factor);
             }
         }
     }
 
     F end = effectorFrame;
-    const Double offset = endPos - effectorFrame.points[0];
-    for (auto &p : end.points)
-        p += offset;
+    end.points[0] = endPos;
     out[2] = end;
     return out;
 }

@@ -205,9 +205,8 @@ HarmonicsOne(const RigExecOpBatch &batch, size_t k, std::string *error)
     for (size_t a = 0; a < 3; ++a)
         offset[a] *= weight;
     PointFrame candidate = in;
-    for (Vec3r &q : candidate.points)
-        for (size_t a = 0; a < 3; ++a)
-            q[a] += offset[a];
+    for (size_t a = 0; a < 3; ++a)
+        candidate.points[0][a] += offset[a];
     if (!Usable(candidate))
         return Fail(error, "Harmonics", "its result is not a usable frame");
     out = candidate;

@@ -146,7 +146,7 @@ RigExecDistributeTwistKernel(const F &start, const F &end,
         return true;
     }
 
-    const Double aim = (start.points[1] - start.points[0]).GetNormalized();
+    const Double aim = start.points[1].GetNormalized();
     Quat qs = ps.rotation, qe = pe.rotation;
     if (frameBlendDetail::OppositeHemisphere<Point, Double>(qs, qe))
         qe = -qe;
@@ -177,14 +177,9 @@ RigExecDistributeTwistKernel(const F &start, const F &end,
         pk.scale = ps.scale * (1 - w) + pe.scale * w;
         pk.shear = ps.shear * (1 - w) + pe.shear * w;
 
-        // Samples carry start's rest landmarks; the origin interpolates
-        // between the frame origins.
         F f = chainSolverDetail::MatrixToFrame<Point, Double, F>(
             startRest, RigExecParamsToMatrixKernel<Point, Double>(pk));
-        const Double origin = start.points[0] * (1 - w) + end.points[0] * w;
-        const Double shift = origin - f.points[0];
-        for (auto &p : f.points)
-            p += shift;
+        f.points[0] = start.points[0] * (1 - w) + end.points[0] * w;
         result[k] = f;
     }
     return true;

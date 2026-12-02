@@ -3048,11 +3048,9 @@ TestRibbon()
     const RigExecGfCurveFrameSamples rest = RigExecSampleCurveRMF(restCurve, 9);
     const RigExecGfCurveFrameSamples posed =
         RigExecSampleCurveRMF(posedCurve, 9);
-    // The frame points as the samples give them: offsets summed in float.
     const auto landmarks = [](const RigExecGfCurveFrameSamples &f, size_t k) {
-        const GfVec3f o = f.positions[k];
-        const GfVec3f p[4] = {o, o + f.tangents[k], o + f.normals[k],
-                              o + f.binormals[k]};
+        const GfVec3f p[4] = {f.positions[k], f.tangents[k], f.normals[k],
+                              f.binormals[k]};
         rigExecRig::PointLandmarks l;
         for (int j = 0; j < 4; ++j)
             l[j] = rigExecStd::Vec3r(p[j][0], p[j][1], p[j][2]);
@@ -3394,11 +3392,10 @@ MakeFrame(const GfVec3d &t, const GfVec3d &axis, double degrees,
 rigExecRig::PointFrame
 ToRig(const RigExecPointFrame &f)
 {
+    const RrPointFrame real = RigExecToRr(f);
     rigExecRig::PointFrame out;
-    for (int i = 0; i < 4; ++i)
-        out.points[i] =
-            rigExecStd::Vec3r(f.points[i][0], f.points[i][1], f.points[i][2]);
-    out.flags = f.flags;
+    out.points = real.points;
+    out.flags = real.flags;
     return out;
 }
 
@@ -3417,9 +3414,13 @@ ToRig(const GfMatrix4d &m)
 bool
 SameBits(const RigExecPointFrame &expected, const rigExecRig::PointFrame &a)
 {
+    RrPointFrame real;
+    real.points = a.points;
+    real.flags = a.flags;
+    const RigExecPointFrame wide = RigExecToGf(real);
     for (int i = 0; i < 4; ++i)
         for (int j = 0; j < 3; ++j) {
-            const double e = expected.points[i][j], v = a.points[i][j];
+            const double e = expected.points[i][j], v = wide.points[i][j];
             if (std::memcmp(&e, &v, sizeof(double)) != 0)
                 return false;
         }
@@ -4010,10 +4011,7 @@ TestWeightFields()
 rigExecRig::PointLandmarks
 ToRigLandmarks(const std::array<GfVec3d, 4> &p)
 {
-    rigExecRig::PointLandmarks out;
-    for (int i = 0; i < 4; ++i)
-        out[i] = rigExecStd::Vec3r(p[i][0], p[i][1], p[i][2]);
-    return out;
+    return RigExecLandmarksToRr(p);
 }
 
 void
@@ -4210,13 +4208,8 @@ bool
 SameBits(const std::array<GfVec3d, 4> &expected,
          const rigExecRig::PointLandmarks &actual)
 {
-    for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < 3; ++j) {
-            const double e = expected[i][j], v = actual[i][j];
-            if (std::memcmp(&e, &v, sizeof(double)) != 0)
-                return false;
-        }
-    return true;
+    const rigExecRig::PointLandmarks real = RigExecLandmarksToRr(expected);
+    return std::memcmp(real.data(), actual.data(), sizeof(real)) == 0;
 }
 
 void
@@ -4615,16 +4608,22 @@ TestSplineIk()
                     &actual, &error));
 }
 
+bool
+SameAxes(const std::array<GfVec3d, 4> &expected,
+         const rigExecRig::PointLandmarks &actual)
+{
+    const rigExecRig::PointLandmarks real = RigExecToRrEach(expected);
+    return std::memcmp(real.data(), actual.data(), sizeof(real)) == 0;
+}
+
 void
 TestRibbonFrames()
 {
     using namespace rigExecOps;
     using RrVec = rigExecStd::Vec3f;
-    // The frame points as the samples give them: offsets summed in float.
     const auto landmarks = [](const RigExecGfCurveFrameSamples &f, size_t k) {
-        const GfVec3f o = f.positions[k];
-        const GfVec3f p[4] = {o, o + f.tangents[k], o + f.normals[k],
-                              o + f.binormals[k]};
+        const GfVec3f p[4] = {f.positions[k], f.tangents[k], f.normals[k],
+                              f.binormals[k]};
         std::array<GfVec3d, 4> l;
         for (int j = 0; j < 4; ++j)
             l[j] = GfVec3d(p[j]);
@@ -4676,9 +4675,9 @@ TestRibbonFrames()
             CHECK(actual.frames.Size() == size_t(sampleCount) &&
                   actual.rests.Size() == size_t(sampleCount));
             for (size_t k = 0; k < actual.frames.Size(); ++k) {
-                CHECK(SameBits(landmarks(posed, k), actual.frames[k].points));
+                CHECK(SameAxes(landmarks(posed, k), actual.frames[k].points));
                 CHECK(actual.frames[k].flags == rigExecRig::kPointFrameValid);
-                CHECK(SameBits(landmarks(rest, k), actual.rests[k]));
+                CHECK(SameAxes(landmarks(rest, k), actual.rests[k]));
             }
 
             // Odd samples re-base onto a joint rest, the same both ways.
@@ -4691,36 +4690,40 @@ TestRibbonFrames()
                 f.points = landmarks(posed, k);
                 gfFrames.push_back(f);
                 gfRests.push_back(landmarks(rest, k));
-                joints.push_back(MakeFrame(GfVec3d(0.1 * k, 1.0, 0.0),
-                                           GfVec3d(0, 0, 1), 15.0 * k,
-                                           GfVec3d(1.0))
-                                     .points);
+                joints.push_back(RigExecLandmarksToAxesT(
+                    MakeFrame(GfVec3d(0.1 * k, 1.0, 0.0), GfVec3d(0, 0, 1),
+                              15.0 * k, GfVec3d(1.0))
+                        .points));
                 rrFrames.push_back(actual.frames[k]);
                 rrRests.push_back(actual.rests[k]);
-                rrJoints.push_back(ToRigLandmarks(joints.back()));
+                rrJoints.push_back(RigExecToRrEach(joints.back()));
             }
             std::vector<RrPointFrame> realFrames;
             std::vector<std::array<RrVec3r, 4>> realRests, realJoints;
             for (size_t k = 0; k < gfFrames.size(); ++k) {
-                realFrames.push_back(RigExecToRr(gfFrames[k]));
-                realRests.push_back(RigExecToRr(gfRests[k]));
-                realJoints.push_back(RigExecToRr(joints[k]));
+                RrPointFrame real;
+                real.points = RigExecToRrEach(gfFrames[k].points);
+                real.flags = gfFrames[k].flags;
+                realFrames.push_back(real);
+                realRests.push_back(RigExecToRrEach(gfRests[k]));
+                realJoints.push_back(RigExecToRrEach(joints[k]));
             }
             rigExec::RigExecRebaseFramesKernel<RrVec3f, RrVec3r>(
                 [&](size_t k) { return k % 2 ? &realJoints[k] : nullptr; },
                 &realFrames, &realRests);
             for (size_t k = 0; k < gfFrames.size(); ++k) {
-                gfFrames[k] = RigExecToGf(realFrames[k]);
-                gfRests[k] = RigExecToGf(realRests[k]);
+                gfFrames[k].points = RigExecToGfEach(realFrames[k].points);
+                gfFrames[k].flags = realFrames[k].flags;
+                gfRests[k] = RigExecToGfEach(realRests[k]);
             }
             rigExec::RigExecRebaseFramesKernel<rigExecStd::Vec3f,
                                                rigExecStd::Vec3r>(
                 [&](size_t k) { return k % 2 ? &rrJoints[k] : nullptr; },
                 &rrFrames, &rrRests);
             for (size_t k = 0; k < gfFrames.size(); ++k) {
-                CHECK(SameBits(gfFrames[k].points, rrFrames[k].points));
-                CHECK(SameBits(gfRests[k], rrRests[k]));
-                CHECK(SameBits(k % 2 ? joints[k] : landmarks(rest, k),
+                CHECK(SameAxes(gfFrames[k].points, rrFrames[k].points));
+                CHECK(SameAxes(gfRests[k], rrRests[k]));
+                CHECK(SameAxes(k % 2 ? joints[k] : landmarks(rest, k),
                                rrRests[k]));
             }
         }
@@ -4920,8 +4923,13 @@ TestPoseCommit()
     RigExecArray<uint8_t> both(2);
     both[0] = both[1] = 1;
     CHECK(elements.Run(values(both, enteringIn), &actual));
+    RrPointFrameArray realAggregate;
+    realAggregate.frames = RigExecToRr(aggregate.frames);
+    for (const std::array<GfVec3d, 4> &rest : aggregate.rests)
+        realAggregate.rests.push_back(RigExecLandmarksToRr(rest));
     CHECK(actual.Size() == 2 &&
-          SameBits(RigExecExtractElementFrame(&aggregate, 0), actual[0]) &&
+          SameBits(RigExecToGf(RigExecExtractElementFrame(&realAggregate, 0)),
+                   actual[0]) &&
           SameBits(RigExecPointFrame(frame(-2, 0)), actual[1]));
     sources.rests = {};
 

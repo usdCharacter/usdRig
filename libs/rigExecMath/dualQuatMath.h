@@ -47,8 +47,9 @@ RrDualQuatMatrixToPoints(const std::array<RrVec3T<S>, 4> &restPoints,
                          const RrMat4T<S> &matrix)
 {
     std::array<RrVec3T<S>, 4> points;
-    for (size_t i = 0; i < 4; ++i)
-        points[i] = matrix.TransformAffine(restPoints[i]);
+    points[0] = matrix.TransformAffine(restPoints[0]);
+    for (size_t i = 1; i < 4; ++i)
+        points[i] = matrix.TransformDir(restPoints[i]);
     return points;
 }
 

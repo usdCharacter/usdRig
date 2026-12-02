@@ -226,8 +226,6 @@ DecomposeFrame(const F &frame,
            IsFinite(params->rotation.GetImaginary());
 }
 
-// RigExecMatrixToPoints: the identity landmarks carried by \p matrix,
-// classified reflected and degenerate.
 template <class Point, class Double, class F>
 F
 MatrixToFrame(const typename RigExecDualQuatMath<Point, Double>::Mat4 &matrix)
@@ -235,14 +233,14 @@ MatrixToFrame(const typename RigExecDualQuatMath<Point, Double>::Mat4 &matrix)
     using Mat3 = typename RigExecDualQuatMath<Point, Double>::Mat3;
     const std::array<Double, 4> rest = IdentityLandmarks<Point, Double>();
     F frame;
-    for (size_t i = 0; i < 4; ++i) {
-        frame.points[i] = matrix.TransformAffine(rest[i]);
+    frame.points[0] = matrix.TransformAffine(rest[0]);
+    for (size_t i = 1; i < 4; ++i) {
+        frame.points[i] = matrix.TransformDir(rest[i]);
     }
     frame.flags = kFrameValid;
     const auto &p = frame.points;
-    const Mat3 posed(p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2],
-                     p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2],
-                     p[3][0] - p[0][0], p[3][1] - p[0][1], p[3][2] - p[0][2]);
+    const Mat3 posed(p[1][0], p[1][1], p[1][2], p[2][0], p[2][1], p[2][2],
+                     p[3][0], p[3][1], p[3][2]);
     if (posed.GetDeterminant() < 0) {
         frame.flags |= kFrameReflected;
     }
@@ -274,8 +272,9 @@ F
 TransformFrame(const F &frame, const Mat4 &space)
 {
     F out = frame;
-    for (auto &p : out.points) {
-        p = space.Transform(p);
+    out.points[0] = space.Transform(frame.points[0]);
+    for (size_t i = 1; i < 4; ++i) {
+        out.points[i] = space.TransformDir(frame.points[i]);
     }
     return out;
 }
@@ -391,20 +390,7 @@ RigExecApplyPositionConstraintKernel(const F &input,
         return Failure(input);
     }
     F output = input;
-    if (globalWeight >= 1.0) {
-        // At full strength the candidate owns its origin exactly; the other
-        // landmarks keep the preceding linear part rather than a + (b - a).
-        for (size_t point = 1; point < output.points.size(); ++point) {
-            output.points[point] =
-                constrainedOrigin + (input.points[point] - origin);
-        }
-        output.points[0] = constrainedOrigin;
-    } else {
-        const Double translation = constrainedOrigin - origin;
-        for (auto &point : output.points) {
-            point += translation;
-        }
-    }
+    output.points[0] = constrainedOrigin;
     return output;
 }
 

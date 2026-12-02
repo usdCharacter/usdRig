@@ -188,26 +188,27 @@ main()
             CHECK(request.reader == owner);
         }
         RigExecTypedValueStore values(9);
-        values.Publish(0, Translated(1));
+        values.Publish(0, RigExecToRr(Translated(1)));
         for (size_t i = 0; i < reads.size(); ++i)
-            values.Publish(i + 1, Translated(0));
-        values.Publish(operation.frames[5], Translated(1));
-        values.Publish(operation.frames[6], Translated(2));
-        values.Publish(operation.frames[7], Translated(3));
+            values.Publish(i + 1, RigExecToRr(Translated(0)));
+        values.Publish(operation.frames[5], RigExecToRr(Translated(1)));
+        values.Publish(operation.frames[6], RigExecToRr(Translated(2)));
+        values.Publish(operation.frames[7], RigExecToRr(Translated(3)));
         GfMatrix4d raised(1.0);
         raised.SetRotate(GfRotation(GfVec3d(0, 0, 1), 90));
         raised.SetTranslateOnly(GfVec3d(1, 0, 0));
-        values.Publish(operation.frames[4], RigExecFrameFromMatrix(raised));
+        values.Publish(operation.frames[4],
+                       RigExecFrameFromMatrix(RigExecToRr(raised)));
         operation.constants.gain = 1;
         operation.constants.swings = {1, 0, 0, 0};
         operation.constants.widths = {10};
         operation.constants.gains = {1};
         operation.constants.weights = {1};
         CHECK(RigExecRunAutoClavicle(operation, &values, &error));
-        CHECK(values.Read<RigExecPointFrame>(8)->Origin()[1] > 0.5);
+        CHECK(values.Read<RrPointFrame>(8)->Origin()[1] > 0.5);
         values.values[size_t(operation.frames[1])].blocked = true;
         CHECK(RigExecRunAutoClavicle(operation, &values, &error));
-        CHECK(values.Read<RigExecPointFrame>(8)->Origin() == GfVec3d(1, 0, 0));
+        CHECK(values.Read<RrPointFrame>(8)->Origin() == RrVec3r(1, 0, 0));
         CHECK(!values.values[8].error.empty());
         values.values[size_t(operation.frames[1])].blocked = false;
         CHECK(RigExecRunAutoClavicle(operation, &values, &error));

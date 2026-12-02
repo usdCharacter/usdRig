@@ -180,7 +180,8 @@ RigExecTranslateSceneSolver(const RigExecSceneDescriptors &scene,
     for (size_t k = 0; k < result.joints.size(); ++k) {
         result.jointElements.push_back(remap && !s.degenerate ? elements[k]
                                                               : int(k));
-        s.jointRests.push_back(rest(result.joints[k]).points);
+        s.jointRests.push_back(
+            RigExecLandmarksToRr(rest(result.joints[k]).points));
     }
     s.restIsLive.assign(result.joints.size(), false);
     SdfPath derivedStart;
@@ -198,7 +199,7 @@ RigExecTranslateSceneSolver(const RigExecSceneDescriptors &scene,
             result.start = derivedStart;
         s.hasStart = !result.start.IsEmpty();
         if (s.hasStart)
-            s.startRest = rest(result.start).points;
+            s.startRest = RigExecLandmarksToRr(rest(result.start).points);
     }
     if (s.kind == RigExecSolverKind::FkChain) {
         TfToken mode;
@@ -211,7 +212,8 @@ RigExecTranslateSceneSolver(const RigExecSceneDescriptors &scene,
         for (const auto &control : targets(_tokens->rigExecControls))
             if (providerExists(control)) {
                 result.controls.push_back(control);
-                s.controlRests.push_back(rest(control).points);
+                s.controlRests.push_back(
+                    RigExecLandmarksToRr(rest(control).points));
             }
     } else if (s.kind == RigExecSolverKind::TwoBoneIk) {
         result.root = first(_tokens->rigExecRootControl, true);
@@ -287,9 +289,9 @@ RigExecTranslateSceneSolver(const RigExecSceneDescriptors &scene,
         s.degenerate =
             s.degenerate || result.root.IsEmpty() || result.end.IsEmpty();
         if (!result.root.IsEmpty())
-            s.twistStartRest = rest(result.root).points;
+            s.twistStartRest = RigExecLandmarksToRr(rest(result.root).points);
         if (!result.end.IsEmpty())
-            s.twistEndRest = rest(result.end).points;
+            s.twistEndRest = RigExecLandmarksToRr(rest(result.end).points);
         VtFloatArray weights;
         int count = 1;
         if (!read(path.AppendProperty(_tokens->rigExecWeights),
@@ -415,7 +417,7 @@ RigExecTranslateSceneSolver(const RigExecSceneDescriptors &scene,
         // read out of the pose exactly as FK controls are.
         for (const auto &space : skeleton.externalSources) {
             result.controls.push_back(space);
-            s.controlRests.push_back(rest(space).points);
+            s.controlRests.push_back(RigExecLandmarksToRr(rest(space).points));
         }
         result.bone2dChannelReads = std::move(skeleton.channelReads);
         result.bone2dSelectorReads = std::move(skeleton.selectorReads);
@@ -476,7 +478,7 @@ RigExecTranslateSceneSolver(const RigExecSceneDescriptors &scene,
         result.frameBindings.emplace(name->GetString(), std::move(binding));
     }
     if (!result.space.IsEmpty())
-        result.spaceRest = rest(result.space).points;
+        result.spaceRest = RigExecLandmarksToRr(rest(result.space).points);
     *output = std::move(result);
     return true;
 }

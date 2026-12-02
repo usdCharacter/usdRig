@@ -45,10 +45,7 @@ Is(const RigExecTypeDesc &type, const RigExecTypeHandle &handle)
 rigExecRig::PointLandmarks
 ToOp(const std::array<GfVec3d, 4> &points)
 {
-    rigExecRig::PointLandmarks out;
-    for (size_t i = 0; i < 4; ++i)
-        out[i] = RigExecConvertVec3<rigExecStd::Vec3r>(points[i]);
-    return out;
+    return RigExecLandmarksToRr(points);
 }
 
 rigExecRig::PointLandmarks

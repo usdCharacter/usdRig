@@ -518,14 +518,15 @@ ReadCrossDomain(const RigExecBakedProgramImpl &B, int index, VtValue *value,
                         if (value)
                             *value = typed;
                         return !typed.IsEmpty();
-                    } else if constexpr (std::is_same_v<T, RigExecPointFrame>) {
-                        GfMatrix4d matrix(1);
+                    } else if constexpr (std::is_same_v<T, RrPointFrame>) {
+                        RrMat4r matrix(1);
                         if (!typed.IsValid() || typed.IsDegenerate() ||
-                            !RigExecPointsToMatrix(RigExecIdentityLandmarks(),
-                                                   typed, &matrix))
+                            !RigExecPointsToMatrix(
+                                RigExecIdentityLandmarksT<RrVec3r>(),
+                                typed.points, &matrix))
                             return false;
                         if (value)
-                            *value = VtValue(matrix);
+                            *value = VtValue(RigExecToGf(matrix));
                         return true;
                     } else {
                         if (value)

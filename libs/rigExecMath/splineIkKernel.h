@@ -124,10 +124,9 @@ MakeBasis(const F &frame)
 {
     using Math = RigExecDualQuatMath<Point, Double>;
     Basis<Double> b;
-    const Double origin = frame.points[0];
-    const Double ax = frame.points[1] - origin;
-    const Double ay = frame.points[2] - origin;
-    const Double az = frame.points[3] - origin;
+    const Double ax = frame.points[1];
+    const Double ay = frame.points[2];
+    const Double az = frame.points[3];
     b.lx = ax.GetLength();
     b.ly = ay.GetLength();
     b.lz = az.GetLength();
@@ -547,7 +546,7 @@ RigExecSolveSplineIkKernel(const Rest &rest, const Controls &controls,
     // 2. Roll and twist about the rest chain axis.
     Double chainAxis = rest.cvs[3] - rest.cvs[0];
     if (chainAxis.GetLength() <= kRigExecSplineIkEpsilon)
-        chainAxis = rest.rootControl.points[1] - rest.rootControl.points[0];
+        chainAxis = rest.rootControl.points[1];
     RigExecReal rootTwist = 0.0, endTwist = 0.0;
     if (chainAxis.GetLength() > kRigExecSplineIkEpsilon) {
         chainAxis.Normalize();
@@ -631,9 +630,9 @@ RigExecSolveSplineIkKernel(const Rest &rest, const Controls &controls,
         auto &frame = joint.frame;
         const Double &position = (*positions)[i];
         frame.points[0] = position;
-        frame.points[1] = position + x * restBasis.lx;
-        frame.points[2] = position + yTwisted * (restBasis.ly * s);
-        frame.points[3] = position + z * (restBasis.lz * s);
+        frame.points[1] = x * restBasis.lx;
+        frame.points[2] = yTwisted * (restBasis.ly * s);
+        frame.points[3] = z * (restBasis.lz * s);
         frame.flags = chainSolverDetail::kFrameValid;
         if (s != 1.0)
             frame.flags |= kFrameAffine;
