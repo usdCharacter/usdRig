@@ -557,7 +557,7 @@ ToOp(const RigExecPointFrameT<V> &f)
     rigExecRig::PointFrame out;
     for (size_t i = 0; i < 4; ++i)
         out.points[i] =
-            rigExecStd::Vec3d(f.points[i][0], f.points[i][1], f.points[i][2]);
+            rigExecStd::Vec3r(f.points[i][0], f.points[i][1], f.points[i][2]);
     out.flags = f.flags;
     return out;
 }
@@ -1581,7 +1581,7 @@ OpFrame(const std::array<P, 4> &points, uint32_t flags)
     rigExecRig::PointFrame frame;
     for (size_t i = 0; i < 4; ++i)
         frame.points[i] =
-            rigExecStd::Vec3d(points[i][0], points[i][1], points[i][2]);
+            rigExecStd::Vec3r(points[i][0], points[i][1], points[i][2]);
     frame.flags = flags;
     return frame;
 }

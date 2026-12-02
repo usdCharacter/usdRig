@@ -60,6 +60,18 @@ Near(const RrVec3d &a, const RrVec3d &b, double tol = RigExecTestTol::Compose)
     return Near(RigExecToGf(a), RigExecToGf(b), tol);
 }
 
+static bool
+Near(const RrVec3r &a, const GfVec3d &b, double tol = RigExecTestTol::Compose)
+{
+    return Near(GfVec3d(a[0], a[1], a[2]), b, tol);
+}
+
+static bool
+Near(const RrVec3r &a, const RrVec3r &b, double tol = RigExecTestTol::Compose)
+{
+    return Near(GfVec3d(a[0], a[1], a[2]), GfVec3d(b[0], b[1], b[2]), tol);
+}
+
 static RigExecPointFrame
 RigExecReconstructFrame(const std::array<GfVec3d, 4> &restPoints,
                         const std::array<GfVec3d, 4> &posePoints,
@@ -910,8 +922,8 @@ TestFbxScaleConstraintKernel()
     CHECK(Near(after.scale, GfVec3d(5, 3, 8.5), RigExecTestTol::Loose));
     CHECK(Near(after.translation, before.translation, RigExecTestTol::Loose));
     CHECK(Near(after.shear, before.shear, RigExecTestTol::Loose));
-    CHECK(Near(after.rotation.Transform(RrVec3d(1, 0, 0)),
-               before.rotation.Transform(RrVec3d(1, 0, 0)),
+    CHECK(Near(after.rotation.Transform(RrVec3r(1, 0, 0)),
+               before.rotation.Transform(RrVec3r(1, 0, 0)),
                RigExecTestTol::Loose));
 
     RigExecScaleConstraintParams defaults;
@@ -995,7 +1007,7 @@ TestFbxParentConstraintKernel()
     CHECK(Near(after.scale, GfVec3d(4.5, 3, 6.5), RigExecTestTol::Loose));
     CHECK(Near(after.shear, before.shear, RigExecTestTol::Loose));
     const double radians = 12.5 * kPi / 180.0;
-    CHECK(Near(after.rotation.Transform(RrVec3d(1, 0, 0)),
+    CHECK(Near(after.rotation.Transform(RrVec3r(1, 0, 0)),
                GfVec3d(std::cos(radians), std::sin(radians), 0),
                RigExecTestTol::Loose));
 
@@ -1616,7 +1628,7 @@ TestWireRestEvalsMatchDirectEvaluation()
     // the call, and a null table with a stale count still evaluates.
     const std::vector<GfVec3f> rest = {{0, 0, 0}, {2, 0, 0}};
     const std::vector<GfVec3f> posed = {{0, 1, 0}, {2, 2, 0}};
-    const std::vector<double> knots = {0, 0, 1, 1};
+    const std::vector<RigExecReal> knots = {0, 0, 1, 1};
     const std::vector<RrVec3f> restCurvePoints = RigExecTestRr(rest);
     const RigExecNurbsCurve restCurve{&restCurvePoints, 2, &knots};
     const std::vector<RrVec3f> posedCurvePoints = RigExecTestRr(posed);
@@ -2256,10 +2268,10 @@ TestPropertyMathKernelTypes()
 static void
 TestAvarScaleNormalization()
 {
-    const double floor = RigExecAvarScaleFloor;
-    CHECK(floor == 1e-4);
-    CHECK(SameBits(RigExecNormalizeAvarScale(2.0), 2.0));
-    CHECK(SameBits(RigExecNormalizeAvarScale(-2.0), -2.0));
+    const RigExecReal floor = RigExecAvarScaleFloor;
+    CHECK(floor == RigExecReal(1e-4));
+    CHECK(SameBits(RigExecNormalizeAvarScale(2.0), RigExecReal(2.0)));
+    CHECK(SameBits(RigExecNormalizeAvarScale(-2.0), RigExecReal(-2.0)));
     CHECK(SameBits(RigExecNormalizeAvarScale(floor), floor));
     CHECK(SameBits(RigExecNormalizeAvarScale(-floor), -floor));
     CHECK(SameBits(RigExecNormalizeAvarScale(0.5 * floor), floor));
@@ -3070,9 +3082,9 @@ TestRangedKernelsMatchSerial()
             cvs.emplace_back(float(u), float(v), 0.3f * float((u * 3 + v) % 4));
         }
     }
-    const std::vector<double> weights(cvs.size(), 1.0);
-    const std::vector<double> uKnots{0, 0, 0, 0, 1, 1, 1, 1};
-    const std::vector<double> vKnots{0, 0, 0, 0, 0.5, 1, 1, 1, 1};
+    const std::vector<RigExecReal> weights(cvs.size(), 1.0);
+    const std::vector<RigExecReal> uKnots{0, 0, 0, 0, 1, 1, 1, 1};
+    const std::vector<RigExecReal> vKnots{0, 0, 0, 0, 0.5, 1, 1, 1, 1};
     RigExecNurbsPatch patch;
     patch.points = RigExecAsRr(cvs.data());
     patch.pointCount = cvs.size();
@@ -3260,8 +3272,9 @@ TestRaycastSharedTriangulation()
     CHECK(
         RigExecRaycastSurfaceT(tri, counts, indices, origin, direction, &hit));
     CHECK(hit.a == 0 && hit.b == 1 && hit.c == 2);
-    CHECK(SameBits(hit.u, 0.25) && SameBits(hit.v, 0.25) &&
-          SameBits(hit.distance, 4.0));
+    CHECK(SameBits(hit.u, RigExecReal(0.25)) &&
+          SameBits(hit.v, RigExecReal(0.25)) &&
+          SameBits(hit.distance, RigExecReal(4.0)));
     RigExecSurfaceHit shared;
     CHECK(RigExecRaycastSurfaceTrisT(tri, fan, origin, direction, &shared));
     CHECK(_SameHit(shared, hit));

@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "rigExecMath/real.h"
@@ -609,8 +610,8 @@ template <class M> struct RigExecAffineFrameKernel {
                 y /= std::sqrt(y2);
         }
         RigExecReal lx = x.Normalize(), lz = z.Normalize();
-        RigExecReal cosine =
-            std::clamp(M::Dot(x, z), -RigExecReal(1.0), RigExecReal(1.0));
+        RigExecReal cosine = std::clamp(RigExecReal(M::Dot(x, z)),
+                                        -RigExecReal(1.0), RigExecReal(1.0));
         if (std::abs(cosine) > 1e-4 &&
             std::abs(cosine) < 1 - 1.1920928955078125e-7) {
             auto sum = x + z, difference = x - z;
@@ -1154,7 +1155,7 @@ template <class M> struct RigExecAffineFrameKernel {
         for (int iteration = 0; iteration < 64; ++iteration) {
             auto next =
                 (orthogonal + orthogonal.GetInverse().GetTranspose()) * 0.5;
-            RigExecReal difference = 0;
+            std::decay_t<decltype(next[0][0])> difference = 0;
             for (int i = 0; i < 3; ++i)
                 for (int j = 0; j < 3; ++j)
                     difference = std::max(

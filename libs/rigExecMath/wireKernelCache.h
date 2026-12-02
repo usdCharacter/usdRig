@@ -66,8 +66,10 @@ public:
         for (size_t i = 0; i < count; ++i) {
             RigExecReal f = 1.0;
             if (dropoff > 0.0) {
-                const RigExecReal x = std::min(
-                    std::max(RigExecReal(binds[i][1]) / dropoff, 0.0), 1.0);
+                const RigExecReal x = std::min<RigExecReal>(
+                    std::max<RigExecReal>(RigExecReal(binds[i][1]) / dropoff,
+                                          0),
+                    1);
                 f = 1.0 - x * x * (3.0 - 2.0 * x);
             }
             if (f <= 0.0)

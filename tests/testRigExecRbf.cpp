@@ -324,19 +324,19 @@ Doubles(const JsonPtr &node)
     return out;
 }
 
-std::vector<RrVec3d>
+std::vector<RrVec3r>
 Vectors(const JsonPtr &node)
 {
-    std::vector<RrVec3d> out;
+    std::vector<RrVec3r> out;
     if (!node || node->kind != Json::KindArray) {
         return out;
     }
     out.reserve(node->items.size());
     for (const JsonPtr &item : node->items) {
         const std::vector<double> values = Doubles(item);
-        out.push_back(RrVec3d(values.size() > 0 ? values[0] : 0.0,
-                              values.size() > 1 ? values[1] : 0.0,
-                              values.size() > 2 ? values[2] : 0.0));
+        out.push_back(RrVec3r(RrVec3d(values.size() > 0 ? values[0] : 0.0,
+                                      values.size() > 1 ? values[1] : 0.0,
+                                      values.size() > 2 ? values[2] : 0.0)));
     }
     return out;
 }
@@ -438,7 +438,7 @@ struct Worst {
 Worst gSingularWorst;
 
 bool
-CompareRow(const std::vector<double> &found,
+CompareRow(const std::vector<RigExecReal> &found,
            const std::vector<double> &expected, const std::string &what,
            Worst *worst, int *reported, double tolerance = kTolerance)
 {
@@ -529,12 +529,12 @@ TestKernelsAndMetric()
 
     // Euler <-> quaternion round trip, and the unit-norm the whole metric
     // assumes.
-    for (const RrVec3d &euler :
-         {RrVec3d(0.3, -0.7, 1.1), RrVec3d(0.0, 0.0, 0.0),
-          RrVec3d(-2.5, 0.4, 0.9)}) {
-        const RrQuatd q = RigExecRbfQuaternionFromEuler(euler);
+    for (const RrVec3r &euler :
+         {RrVec3r(0.3, -0.7, 1.1), RrVec3r(0.0, 0.0, 0.0),
+          RrVec3r(-2.5, 0.4, 0.9)}) {
+        const RrQuatr q = RigExecRbfQuaternionFromEuler(euler);
         CHECK(Agrees(q.GetLength(), 1.0, RigExecTestTol::UnitNorm));
-        const RrVec3d back = RigExecRbfEulerFromQuaternion(q);
+        const RrVec3r back = RigExecRbfEulerFromQuaternion(q);
         CHECK((back - euler).GetLength() < RigExecTestTol::Reconstruct);
         CHECK(Agrees(RigExecRbfAngleBetween(q, q), 0.0, 1e-7));
     }
@@ -542,19 +542,19 @@ TestKernelsAndMetric()
     // Swing/twist: a pure twist about the axis has identity swing, and a
     // pure swing perpendicular to it has identity twist.
     {
-        const RrVec3d axis(0.0, 1.0, 0.0);
-        RrQuatd swing, twist;
+        const RrVec3r axis(0.0, 1.0, 0.0);
+        RrQuatr swing, twist;
         RigExecRbfSwingTwist(
-            RigExecRbfQuaternionFromEuler(RrVec3d(0.0, 1.1, 0.0)), axis, &swing,
+            RigExecRbfQuaternionFromEuler(RrVec3r(0.0, 1.1, 0.0)), axis, &swing,
             &twist);
-        CHECK(Agrees(RigExecRbfAngleBetween(swing, RrQuatd(1.0)), 0.0, 1e-7));
-        CHECK(Agrees(RigExecRbfAngleBetween(twist, RrQuatd(1.0)), 1.1,
+        CHECK(Agrees(RigExecRbfAngleBetween(swing, RrQuatr(1.0)), 0.0, 1e-7));
+        CHECK(Agrees(RigExecRbfAngleBetween(twist, RrQuatr(1.0)), 1.1,
                      RigExecTestTol::Reconstruct));
         RigExecRbfSwingTwist(
-            RigExecRbfQuaternionFromEuler(RrVec3d(0.8, 0.0, 0.0)), axis, &swing,
+            RigExecRbfQuaternionFromEuler(RrVec3r(0.8, 0.0, 0.0)), axis, &swing,
             &twist);
-        CHECK(Agrees(RigExecRbfAngleBetween(twist, RrQuatd(1.0)), 0.0, 1e-7));
-        CHECK(Agrees(RigExecRbfAngleBetween(swing, RrQuatd(1.0)), 0.8,
+        CHECK(Agrees(RigExecRbfAngleBetween(twist, RrQuatr(1.0)), 0.0, 1e-7));
+        CHECK(Agrees(RigExecRbfAngleBetween(swing, RrQuatr(1.0)), 0.8,
                      RigExecTestTol::Reconstruct));
     }
 
@@ -562,10 +562,10 @@ TestKernelsAndMetric()
     // |dot| a pose more than a half turn away measures as though it were
     // close, which is the whole point of the reference implementation.
     {
-        const RrQuatd a = RigExecRbfQuaternionFromEuler(RrVec3d(0.0, 0.0, 0.0));
-        const RrQuatd b = RigExecRbfQuaternionFromEuler(RrVec3d(0.0, 0.0, 3.0));
+        const RrQuatr a = RigExecRbfQuaternionFromEuler(RrVec3r(0.0, 0.0, 0.0));
+        const RrQuatr b = RigExecRbfQuaternionFromEuler(RrVec3r(0.0, 0.0, 3.0));
         const double direct = RigExecRbfAngleBetween(a, b);
-        const RrQuatd negated = RrQuatd(-b.GetReal(), -b.GetImaginary());
+        const RrQuatr negated = RrQuatr(-b.GetReal(), -b.GetImaginary());
         CHECK(Agrees(RigExecRbfAngleBetween(a, negated), direct,
                      RigExecTestTol::Reconstruct));
         CHECK(direct <= 3.141592653589794);
@@ -574,7 +574,7 @@ TestKernelsAndMetric()
     // Gauss-Jordan against a known inverse, and a singular matrix refused
     // rather than returned as garbage.
     {
-        std::vector<std::vector<double>> inverse;
+        std::vector<std::vector<RigExecReal>> inverse;
         CHECK(RigExecRbfInvert({{4.0, 7.0}, {2.0, 6.0}}, &inverse));
         CHECK(Agrees(inverse[0][0], 0.6, RigExecTestTol::Roundoff));
         CHECK(Agrees(inverse[0][1], -0.7, RigExecTestTol::Roundoff));
@@ -600,8 +600,8 @@ CheckSamples(const Json &record, const RigExecRbfSolver &solver,
         std::printf("FAIL %s: no samples in the fixture\n", label.c_str());
         return;
     }
-    const std::vector<RrVec3d> rotations = Vectors(samples->At("rotations"));
-    const std::vector<RrVec3d> translations =
+    const std::vector<RrVec3r> rotations = Vectors(samples->At("rotations"));
+    const std::vector<RrVec3r> translations =
         Vectors(samples->At("translations"));
     const std::vector<std::vector<double>> expected =
         Rows(samples->At("weights"));
@@ -614,13 +614,13 @@ CheckSamples(const Json &record, const RigExecRbfSolver &solver,
     CHECK(translations.size() == expected.size());
 
     int reported = 0;
-    std::vector<double> found;
+    std::vector<RigExecReal> found;
     // See kSingularTolerance: a nudged singular inverse carries no 1e-6
     // meaning on any libm, and the branch itself is asserted elsewhere.
     const double tolerance =
         solver.GetRegularizedSingular() ? kSingularTolerance : kTolerance;
     for (size_t i = 0; i < rotations.size() && i < expected.size(); ++i) {
-        const RrVec3d *translation =
+        const RrVec3r *translation =
             solver.GetTranslations().empty() ? nullptr : &translations[i];
 
         // Always evaluate the UNCLAMPED weights first: the fixture's
@@ -695,11 +695,12 @@ TestCases(const Json &fixture, Worst *worst, int *refusedSeen,
         desc.kernel = KernelFrom(record.Text("kernel"));
         desc.radius = record.Number("radius_in");
         desc.translationRadius = record.Number("translation_radius_in");
-        desc.falloffs = Doubles(record.At("falloffs"));
+        const std::vector<double> falloffs = Doubles(record.At("falloffs"));
+        desc.falloffs.assign(falloffs.begin(), falloffs.end());
         desc.poseTypes = PoseTypes(record.At("pose_types"));
         const std::vector<double> axis = Doubles(record.At("twist_axis"));
         if (axis.size() == 3) {
-            desc.twistAxis = RrVec3d(axis[0], axis[1], axis[2]);
+            desc.twistAxis = RrVec3r(RrVec3d(axis[0], axis[1], axis[2]));
         }
         desc.regularization = record.Number("regularization");
         desc.normalize = record.Bool("normalize", true);
@@ -755,7 +756,7 @@ TestCases(const Json &fixture, Worst *worst, int *refusedSeen,
             // is that the branch was TAKEN, that the result is finite, and
             // that the evaluated weights (below) still match.
             CHECK(solver.GetRegularizedSingular());
-            for (const std::vector<double> &row : solver.GetWeights()) {
+            for (const std::vector<RigExecReal> &row : solver.GetWeights()) {
                 for (double value : row) {
                     CHECK(std::isfinite(value));
                 }
@@ -795,7 +796,7 @@ TestInterpolators(const Json &fixture, Worst *worst, int *refusedSeen,
         desc.poseTypes = PoseTypes(record.At("pose_types"));
         const std::vector<double> axis = Doubles(record.At("twist_axis"));
         if (axis.size() == 3) {
-            desc.twistAxis = RrVec3d(axis[0], axis[1], axis[2]);
+            desc.twistAxis = RrVec3r(RrVec3d(axis[0], axis[1], axis[2]));
         }
         desc.regularization = record.Number("regularization");
         desc.enableRotation = record.Bool("enable_rotation", true);

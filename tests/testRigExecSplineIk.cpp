@@ -34,18 +34,18 @@ Near(double a, double b, double tol = RigExecTestTol::Solve)
 }
 
 static bool
-Near(const RrVec3d &a, const RrVec3d &b, double tol = RigExecTestTol::Solve)
+Near(const RrVec3r &a, const RrVec3r &b, double tol = RigExecTestTol::Solve)
 {
     return (a - b).GetLength() <= tol;
 }
 
-static RrVec3d
+static RrVec3r
 UnitX(const RrPointFrame &f)
 {
     return (f.X() - f.Origin()).GetNormalized();
 }
 
-static RrVec3d
+static RrVec3r
 UnitY(const RrPointFrame &f)
 {
     return (f.Y() - f.Origin()).GetNormalized();
@@ -53,12 +53,12 @@ UnitY(const RrPointFrame &f)
 
 // Frame with unit handles, X along xDirection, Y the projected up.
 static RrPointFrame
-MakeFrame(const RrVec3d &origin,
-          const RrVec3d &xDirection = RrVec3d(1.0, 0.0, 0.0),
-          const RrVec3d &upCandidate = RrVec3d(0.0, 1.0, 0.0))
+MakeFrame(const RrVec3r &origin,
+          const RrVec3r &xDirection = RrVec3r(1.0, 0.0, 0.0),
+          const RrVec3r &upCandidate = RrVec3r(0.0, 1.0, 0.0))
 {
-    const RrVec3d x = xDirection.GetNormalized();
-    RrVec3d up = upCandidate - x * RrDot(x, upCandidate);
+    const RrVec3r x = xDirection.GetNormalized();
+    RrVec3r up = upCandidate - x * RrDot(x, upCandidate);
     up.Normalize();
     RrPointFrame f;
     f.points = {origin, origin + x, origin + up, origin + RrCross(x, up)};
@@ -69,12 +69,12 @@ MakeFrame(const RrVec3d &origin,
 // Rigidly transforms every landmark of a frame: rotate about a pivot, then
 // translate.
 static RrPointFrame
-Moved(const RrPointFrame &f, const RrVec3d &axis, double degrees,
-      const RrVec3d &pivot, const RrVec3d &translation = RrVec3d(0.0))
+Moved(const RrPointFrame &f, const RrVec3r &axis, double degrees,
+      const RrVec3r &pivot, const RrVec3r &translation = RrVec3r(0.0))
 {
-    const RrRotation r(axis, degrees);
+    const RrRotationr r(axis, degrees);
     RrPointFrame out = f;
-    for (RrVec3d &p : out.points) {
+    for (RrVec3r &p : out.points) {
         p = r.TransformDir(p - pivot) + pivot + translation;
     }
     return out;
@@ -83,18 +83,18 @@ Moved(const RrPointFrame &f, const RrVec3d &axis, double degrees,
 // Chain rest frames: X aims at the next joint (the last joint repeats the
 // previous aim), Y is the projected `up`.
 static std::vector<RrPointFrame>
-ChainFrames(const std::vector<RrVec3d> &origins, const RrVec3d &up)
+ChainFrames(const std::vector<RrVec3r> &origins, const RrVec3r &up)
 {
     std::vector<RrPointFrame> frames;
     const size_t n = origins.size();
     for (size_t i = 0; i < n; ++i) {
-        RrVec3d aim;
+        RrVec3r aim;
         if (i + 1 < n) {
             aim = origins[i + 1] - origins[i];
         } else if (n >= 2) {
             aim = origins[i] - origins[i - 1];
         } else {
-            aim = RrVec3d(0.0, 1.0, 0.0);
+            aim = RrVec3r(0.0, 1.0, 0.0);
         }
         frames.push_back(MakeFrame(origins[i], aim, up));
     }
@@ -104,14 +104,14 @@ ChainFrames(const std::vector<RrVec3d> &origins, const RrVec3d &up)
 // Reference de Boor evaluation of the degree-2 B-spline on the full knot
 // vector [0,0,0,1,2,2,2], independent of the kernel's Bezier split.
 static RrVec3d
-DeBoor(const std::array<RrVec3d, 4> &cvs, double u)
+DeBoor(const std::array<RrVec3r, 4> &cvs, double u)
 {
     const double knots[7] = {0, 0, 0, 1, 2, 2, 2};
     const int p = 2;
     const int k = (u < 1.0) ? 2 : 3; // knot span index with knots[k] <= u
     RrVec3d d[3];
     for (int j = 0; j <= p; ++j) {
-        d[j] = cvs[j + k - p];
+        d[j] = RrVec3d(cvs[j + k - p]);
     }
     for (int r = 1; r <= p; ++r) {
         for (int j = p; j >= r; --j) {
@@ -125,18 +125,19 @@ DeBoor(const std::array<RrVec3d, 4> &cvs, double u)
 }
 
 // The real biped rest data, in world centimetres.
-static const std::array<RrVec3d, 4> kSpineCvs = {
-    RrVec3d(0.0, 94.6565, -3.4684), RrVec3d(0.0, 102.3655, -2.4877),
-    RrVec3d(0.0, 128.2558, -3.3208), RrVec3d(0.0, 129.0082, -3.3208)};
-static const std::vector<double> kSpineSegments = {7.771, 6.494, 6.492,
-                                                   6.499, 6.496, 0.752};
-static const std::vector<double> kSpineWeights = {0.1429, 0.2857, 0.4286, 0.5,
-                                                  0.3571, 0.2143, 0.0714};
+static const std::array<RrVec3r, 4> kSpineCvs = {
+    RrVec3r(0.0, 94.6565, -3.4684), RrVec3r(0.0, 102.3655, -2.4877),
+    RrVec3r(0.0, 128.2558, -3.3208), RrVec3r(0.0, 129.0082, -3.3208)};
+static const std::vector<RigExecReal> kSpineSegments = {7.771, 6.494, 6.492,
+                                                        6.499, 6.496, 0.752};
+static const std::vector<RigExecReal> kSpineWeights = {
+    0.1429, 0.2857, 0.4286, 0.5, 0.3571, 0.2143, 0.0714};
 
-static const std::array<RrVec3d, 4> kNeckCvs = {
-    RrVec3d(0.0, 145.0937, -6.9883), RrVec3d(0.0, 149.6725, -6.5980),
-    RrVec3d(0.0, 157.3636, -5.9426), RrVec3d(0.0, 159.4253, -5.6901)};
-static const std::vector<double> kNeckWeights = {0.16, 0.32, 0.4, 0.24, 0.08};
+static const std::array<RrVec3r, 4> kNeckCvs = {
+    RrVec3r(0.0, 145.0937, -6.9883), RrVec3r(0.0, 149.6725, -6.5980),
+    RrVec3r(0.0, 157.3636, -5.9426), RrVec3r(0.0, 159.4253, -5.6901)};
+static const std::vector<RigExecReal> kNeckWeights = {0.16, 0.32, 0.4, 0.24,
+                                                      0.08};
 
 // Places `segments.size() - 1` interior points between a and b on the
 // circular arc whose chord is |b - a| and whose consecutive chord lengths
@@ -144,9 +145,9 @@ static const std::vector<double> kNeckWeights = {0.16, 0.32, 0.4, 0.24, 0.08};
 // `bulge`). Only the CV joints of the real chains are recorded in
 // the source data; the interior rest origins are synthesised this
 // way, which is enough for the rest-residual measurement.
-static std::vector<RrVec3d>
-ArcInterior(const RrVec3d &a, const RrVec3d &b,
-            const std::vector<double> &segments, const RrVec3d &bulge)
+static std::vector<RrVec3r>
+ArcInterior(const RrVec3r &a, const RrVec3r &b,
+            const std::vector<RigExecReal> &segments, const RrVec3r &bulge)
 {
     const double chord = (b - a).GetLength();
     const auto chordOf = [&](double radius) {
@@ -177,19 +178,19 @@ ArcInterior(const RrVec3d &a, const RrVec3d &b,
     }
     const double radius = 0.5 * (lo + hi);
 
-    const RrVec3d e1 = (b - a).GetNormalized();
-    RrVec3d e2 = bulge - e1 * RrDot(e1, bulge);
+    const RrVec3r e1 = (b - a).GetNormalized();
+    RrVec3r e2 = bulge - e1 * RrDot(e1, bulge);
     e2.Normalize();
     const double sagitta =
         radius -
         std::sqrt(std::max(0.0, radius * radius - 0.25 * chord * chord));
-    const RrVec3d centre = (a + b) * 0.5 + e2 * (sagitta - radius);
-    const RrVec3d ra = (a - centre).GetNormalized();
-    const RrVec3d rb = RrCross(RrCross(e1, e2).GetNormalized(), ra)
+    const RrVec3r centre = (a + b) * 0.5 + e2 * (sagitta - radius);
+    const RrVec3r ra = (a - centre).GetNormalized();
+    const RrVec3r rb = RrCross(RrCross(e1, e2).GetNormalized(), ra)
                            .GetNormalized(); // perpendicular, toward b
-    const RrVec3d rbSigned = (RrDot(rb, e1) >= 0.0) ? rb : -rb;
+    const RrVec3r rbSigned = (RrDot(rb, e1) >= 0.0) ? rb : -rb;
 
-    std::vector<RrVec3d> interior;
+    std::vector<RrVec3r> interior;
     double psi = 0.0;
     for (size_t i = 0; i + 1 < segments.size(); ++i) {
         psi += 2.0 * std::asin(segments[i] / (2.0 * radius));
@@ -200,17 +201,17 @@ ArcInterior(const RrVec3d &a, const RrVec3d &b,
 }
 
 // Real-data rest chain: CV joints exact, interior joints synthesised.
-static std::vector<RrVec3d>
-RealChainOrigins(const std::array<RrVec3d, 4> &cvs,
-                 const std::vector<double> &segments)
+static std::vector<RrVec3r>
+RealChainOrigins(const std::array<RrVec3r, 4> &cvs,
+                 const std::vector<RigExecReal> &segments)
 {
-    std::vector<RrVec3d> origins;
+    std::vector<RrVec3r> origins;
     origins.push_back(cvs[0]);
     origins.push_back(cvs[1]);
     // segments[1 .. n-3] lie between joint 1 (cvs[1]) and joint n-2 (cvs[2]).
-    std::vector<double> inner(segments.begin() + 1, segments.end() - 1);
-    const std::vector<RrVec3d> interior =
-        ArcInterior(cvs[1], cvs[2], inner, RrVec3d(0.0, 0.0, -1.0));
+    std::vector<RigExecReal> inner(segments.begin() + 1, segments.end() - 1);
+    const std::vector<RrVec3r> interior =
+        ArcInterior(cvs[1], cvs[2], inner, RrVec3r(0.0, 0.0, -1.0));
     origins.insert(origins.end(), interior.begin(), interior.end());
     origins.push_back(cvs[2]);
     origins.push_back(cvs[3]);
@@ -220,25 +221,25 @@ RealChainOrigins(const std::array<RrVec3d, 4> &cvs,
 struct RealRig {
     RigExecSplineIkRest rest;
     RigExecSplineIkControls controls; // at rest
-    std::vector<RrVec3d> origins;
+    std::vector<RrVec3r> origins;
 };
 
 static RealRig
-MakeRealRig(const std::array<RrVec3d, 4> &cvs,
-            const std::vector<double> &segments,
-            const std::vector<double> &weights,
+MakeRealRig(const std::array<RrVec3r, 4> &cvs,
+            const std::vector<RigExecReal> &segments,
+            const std::vector<RigExecReal> &weights,
             RigExecSplineIkRestLength restLength)
 {
     RealRig rig;
     rig.origins = RealChainOrigins(cvs, segments);
     const std::vector<RrPointFrame> joints =
-        ChainFrames(rig.origins, RrVec3d(0.0, 0.0, -1.0));
+        ChainFrames(rig.origins, RrVec3r(0.0, 0.0, -1.0));
     const RrPointFrame root =
-        MakeFrame(cvs[0], RrVec3d(0, 1, 0), RrVec3d(0, 0, -1));
+        MakeFrame(cvs[0], RrVec3r(0, 1, 0), RrVec3r(0, 0, -1));
     const RrPointFrame mid =
-        MakeFrame((cvs[1] + cvs[2]) * 0.5, RrVec3d(0, 1, 0), RrVec3d(0, 0, -1));
+        MakeFrame((cvs[1] + cvs[2]) * 0.5, RrVec3r(0, 1, 0), RrVec3r(0, 0, -1));
     const RrPointFrame end =
-        MakeFrame(cvs[3], RrVec3d(0, 1, 0), RrVec3d(0, 0, -1));
+        MakeFrame(cvs[3], RrVec3r(0, 1, 0), RrVec3r(0, 0, -1));
     rig.rest =
         RigExecSplineIkMakeRest(joints, root, mid, end, weights, restLength);
     // The recorded rest spacing is ground truth; the synthesised interior
@@ -264,19 +265,19 @@ struct StraightRig {
 static StraightRig
 MakeStraightRig(
     RigExecSplineIkRestLength restLength = RigExecSplineIkRestLength::Chain,
-    const std::vector<double> &weights = {})
+    const std::vector<RigExecReal> &weights = {})
 {
     StraightRig rig;
-    std::vector<RrVec3d> origins;
+    std::vector<RrVec3r> origins;
     for (int i = 0; i <= 6; ++i)
-        origins.push_back(RrVec3d(0.0, i, 0.0));
-    rig.joints = ChainFrames(origins, RrVec3d(0, 0, 1));
+        origins.push_back(RrVec3r(0.0, i, 0.0));
+    rig.joints = ChainFrames(origins, RrVec3r(0, 0, 1));
     const RrPointFrame root =
-        MakeFrame(origins[0], RrVec3d(0, 1, 0), RrVec3d(0, 0, 1));
+        MakeFrame(origins[0], RrVec3r(0, 1, 0), RrVec3r(0, 0, 1));
     const RrPointFrame mid =
-        MakeFrame(origins[3], RrVec3d(0, 1, 0), RrVec3d(0, 0, 1));
+        MakeFrame(origins[3], RrVec3r(0, 1, 0), RrVec3r(0, 0, 1));
     const RrPointFrame end =
-        MakeFrame(origins[6], RrVec3d(0, 1, 0), RrVec3d(0, 0, 1));
+        MakeFrame(origins[6], RrVec3r(0, 1, 0), RrVec3r(0, 0, 1));
     rig.rest = RigExecSplineIkMakeRest(rig.joints, root, mid, end, weights,
                                        restLength);
     rig.controls = {root, mid, end};
@@ -286,10 +287,10 @@ MakeStraightRig(
 static void
 TestCurveAgainstDeBoor()
 {
-    const std::array<RrVec3d, 4> cvs = {RrVec3d(0, 0, 0), RrVec3d(1, 2, 0),
-                                        RrVec3d(3, 2, 1), RrVec3d(4, 0, 2)};
+    const std::array<RrVec3r, 4> cvs = {RrVec3r(0, 0, 0), RrVec3r(1, 2, 0),
+                                        RrVec3r(3, 2, 1), RrVec3r(4, 0, 2)};
     const RigExecSplineIkCurve curve(cvs);
-    RrVec3d p;
+    RrVec3r p;
     curve.Evaluate(0.0, &p, nullptr);
     CHECK(Near(p, cvs[0], RigExecTestTol::Roundoff));
     curve.Evaluate(2.0, &p, nullptr);
@@ -298,14 +299,14 @@ TestCurveAgainstDeBoor()
     CHECK(Near(p, (cvs[1] + cvs[2]) * 0.5, RigExecTestTol::Roundoff));
     for (int i = 0; i <= 200; ++i) {
         const double u = 2.0 * i / 200.0;
-        RrVec3d d;
+        RrVec3r d;
         curve.Evaluate(u, &p, &d);
-        CHECK(Near(p, DeBoor(cvs, u), RigExecTestTol::RoundTrip));
+        CHECK(Near(p, RrVec3r(DeBoor(cvs, u)), RigExecTestTol::RoundTrip));
         // Derivative against a central difference of the reference.
         const double h = 1e-6;
         if (u > h && u < 2.0 - h && std::abs(u - 1.0) > h) {
-            const RrVec3d fd =
-                (DeBoor(cvs, u + h) - DeBoor(cvs, u - h)) / (2.0 * h);
+            const RrVec3r fd =
+                RrVec3r((DeBoor(cvs, u + h) - DeBoor(cvs, u - h)) / (2.0 * h));
             CHECK(Near(d, fd, RigExecTestTol::Loose));
         }
     }
@@ -314,7 +315,8 @@ TestCurveAgainstDeBoor()
     for (int i = 0; i <= 50; ++i) {
         const double u = 2.0 * i / 50.0;
         spine.Evaluate(u, &p, nullptr);
-        CHECK(Near(p, DeBoor(kSpineCvs, u), RigExecTestTol::Accumulate));
+        CHECK(
+            Near(p, RrVec3r(DeBoor(kSpineCvs, u)), RigExecTestTol::Accumulate));
     }
 }
 
@@ -323,51 +325,51 @@ TestArcLength()
 {
     // Colinear CVs: the curve is the segment, length = chord.
     {
-        const std::array<RrVec3d, 4> cvs = {RrVec3d(0, 0, 0), RrVec3d(1, 0, 0),
-                                            RrVec3d(5, 0, 0), RrVec3d(6, 0, 0)};
+        const std::array<RrVec3r, 4> cvs = {RrVec3r(0, 0, 0), RrVec3r(1, 0, 0),
+                                            RrVec3r(5, 0, 0), RrVec3r(6, 0, 0)};
         const RigExecSplineIkCurve curve(cvs);
         CHECK(Near(curve.ArcLength(), 6.0, RigExecTestTol::RoundTrip));
         // Arc-length parametrisation of a straight, non-uniformly
         // parametrised curve hits the expected points.
         for (int i = 0; i <= 12; ++i) {
-            RrVec3d p, t;
+            RrVec3r p, t;
             CHECK(curve.PointAtArcLength(0.5 * i, &p, &t));
-            CHECK(Near(p, RrVec3d(0.5 * i, 0, 0), RigExecTestTol::Reconstruct));
-            CHECK(Near(t, RrVec3d(1, 0, 0), RigExecTestTol::Reconstruct));
+            CHECK(Near(p, RrVec3r(0.5 * i, 0, 0), RigExecTestTol::Reconstruct));
+            CHECK(Near(t, RrVec3r(1, 0, 0), RigExecTestTol::Reconstruct));
         }
         // Extrapolation past either end is straight.
-        RrVec3d p, t;
+        RrVec3r p, t;
         CHECK(curve.PointAtArcLength(7.5, &p, &t));
-        CHECK(Near(p, RrVec3d(7.5, 0, 0), RigExecTestTol::Reconstruct));
+        CHECK(Near(p, RrVec3r(7.5, 0, 0), RigExecTestTol::Reconstruct));
         CHECK(curve.PointAtArcLength(-1.0, &p, &t));
-        CHECK(Near(p, RrVec3d(-1.0, 0, 0), RigExecTestTol::Reconstruct));
+        CHECK(Near(p, RrVec3r(-1.0, 0, 0), RigExecTestTol::Reconstruct));
     }
     // Closed form: span 0 is the parabola (t, t^2) for t in [0,1], length
     // sqrt(5)/2 + asinh(2)/4; span 1 is the segment (1,1)->(2,3), sqrt(5).
     {
-        const std::array<RrVec3d, 4> cvs = {
-            RrVec3d(0, 0, 0), RrVec3d(0.5, 0, 0), RrVec3d(1.5, 2, 0),
-            RrVec3d(2, 3, 0)};
+        const std::array<RrVec3r, 4> cvs = {
+            RrVec3r(0, 0, 0), RrVec3r(0.5, 0, 0), RrVec3r(1.5, 2, 0),
+            RrVec3r(2, 3, 0)};
         const RigExecSplineIkCurve curve(cvs);
         const double parabola = std::sqrt(5.0) / 2.0 + std::asinh(2.0) / 4.0;
         CHECK(Near(curve.ArcLength(), parabola + std::sqrt(5.0),
                    RigExecTestTol::Reconstruct));
         // Inverse arc length lands on the parabola at the right x.
-        RrVec3d p;
+        RrVec3r p;
         curve.Evaluate(curve.ParamAtArcLength(parabola), &p, nullptr);
-        CHECK(Near(p, RrVec3d(1, 1, 0), RigExecTestTol::Accumulate));
+        CHECK(Near(p, RrVec3r(1, 1, 0), RigExecTestTol::Accumulate));
         // Round trip param -> distance -> param through the table.
         for (int i = 1; i < 40; ++i) {
             const double u = 2.0 * i / 40.0;
-            RrVec3d q;
+            RrVec3r q;
             curve.Evaluate(u, &q, nullptr);
             // Distance to q along the curve: integrate by fine sampling.
             double dist = 0.0;
-            RrVec3d prev;
+            RrVec3r prev;
             curve.Evaluate(0.0, &prev, nullptr);
             const int steps = 20000;
             for (int k = 1; k <= steps; ++k) {
-                RrVec3d cur;
+                RrVec3r cur;
                 curve.Evaluate(u * k / steps, &cur, nullptr);
                 dist += (cur - prev).GetLength();
                 prev = cur;
@@ -392,8 +394,8 @@ static void
 TestTwistExtraction()
 {
     const RrPointFrame rest =
-        MakeFrame(RrVec3d(1, 2, 3), RrVec3d(0, 1, 0), RrVec3d(0, 0, 1));
-    const RrVec3d axis(0, 1, 0);
+        MakeFrame(RrVec3r(1, 2, 3), RrVec3r(0, 1, 0), RrVec3r(0, 0, 1));
+    const RrVec3r axis(0, 1, 0);
     // Pure twist about the axis reads back exactly, with sign.
     for (const double deg : {0.0, 12.5, -40.0, 90.0, 179.0, -179.0}) {
         const RrPointFrame posed = Moved(rest, axis, deg, rest.Origin());
@@ -402,15 +404,15 @@ TestTwistExtraction()
     }
     // A swing about a perpendicular axis carries no twist.
     {
-        const RrPointFrame posed = Moved(rest, RrVec3d(1, 0, 0), 70.0,
-                                         rest.Origin(), RrVec3d(5, 5, 5));
+        const RrPointFrame posed = Moved(rest, RrVec3r(1, 0, 0), 70.0,
+                                         rest.Origin(), RrVec3r(5, 5, 5));
         CHECK(Near(RigExecSplineIkTwistAboutAxis(rest, posed, axis), 0.0,
                    RigExecTestTol::Reconstruct));
     }
     // Twist then swing: the twist survives the swing.
     {
         RrPointFrame posed = Moved(rest, axis, 30.0, rest.Origin());
-        posed = Moved(posed, RrVec3d(1, 0, 0), 60.0, rest.Origin());
+        posed = Moved(posed, RrVec3r(1, 0, 0), 60.0, rest.Origin());
         CHECK(Near(RigExecSplineIkTwistAboutAxis(rest, posed, axis),
                    30.0 * kPi / 180.0, RigExecTestTol::Reconstruct));
     }
@@ -427,7 +429,7 @@ TestTwistExtraction()
     // Degenerate axis and singular rest frame read as zero twist.
     {
         const RrPointFrame posed = Moved(rest, axis, 45.0, rest.Origin());
-        CHECK(RigExecSplineIkTwistAboutAxis(rest, posed, RrVec3d(0.0)) == 0.0);
+        CHECK(RigExecSplineIkTwistAboutAxis(rest, posed, RrVec3r(0.0)) == 0.0);
         RrPointFrame flat = rest;
         flat.points[3] = flat.points[0];
         CHECK(RigExecSplineIkTwistAboutAxis(flat, posed, axis) == 0.0);
@@ -438,9 +440,9 @@ TestTwistExtraction()
 // exactly one with the curve rest length, and the interior residual
 // measured.
 static void
-TestRestReproduction(const char *name, const std::array<RrVec3d, 4> &cvs,
-                     const std::vector<double> &segments,
-                     const std::vector<double> &weights)
+TestRestReproduction(const char *name, const std::array<RrVec3r, 4> &cvs,
+                     const std::vector<RigExecReal> &segments,
+                     const std::vector<RigExecReal> &weights)
 {
     const size_t n = segments.size() + 1;
     double chain = 0.0;
@@ -466,7 +468,7 @@ TestRestReproduction(const char *name, const std::array<RrVec3d, 4> &cvs,
             name, rig.rest.restArcLength, r.ratio);
         double worst = 0.0;
         for (size_t i = 0; i < n; ++i) {
-            CHECK(Near(r.joints[i].scale, RrVec3d(1.0),
+            CHECK(Near(r.joints[i].scale, RrVec3r(1.0),
                        RigExecTestTol::Reconstruct));
             CHECK(r.joints[i].frame.IsValid());
             CHECK(!r.joints[i].frame.IsDegenerate());
@@ -528,10 +530,10 @@ TestRigidMotionInvariance()
                         RigExecSplineIkRestLength::Curve);
         RigExecSplineIkResult atRest;
         CHECK(RigExecSolveSplineIk(rig.rest, rig.controls, {}, &atRest));
-        const RrVec3d t(3.0, -2.0, 5.0);
+        const RrVec3r t(3.0, -2.0, 5.0);
         RigExecSplineIkControls moved = rig.controls;
         for (RrPointFrame *f : {&moved.root, &moved.mid, &moved.end}) {
-            for (RrVec3d &p : f->points)
+            for (RrVec3r &p : f->points)
                 p += t;
         }
         RigExecSplineIkResult r;
@@ -559,9 +561,9 @@ TestRigidMotionInvariance()
     // joint frame is the rigidly moved rest frame, exactly.
     {
         const StraightRig rig = MakeStraightRig();
-        const RrVec3d axis = RrVec3d(1.0, 2.0, -0.5).GetNormalized();
-        const RrVec3d pivot(4.0, -1.0, 2.0);
-        const RrVec3d t(-7.0, 3.0, 11.0);
+        const RrVec3r axis = RrVec3r(1.0, 2.0, -0.5).GetNormalized();
+        const RrVec3r pivot(4.0, -1.0, 2.0);
+        const RrVec3r t(-7.0, 3.0, 11.0);
         const double degrees = 137.0;
         RigExecSplineIkControls moved;
         moved.root = Moved(rig.controls.root, axis, degrees, pivot, t);
@@ -578,7 +580,7 @@ TestRigidMotionInvariance()
                 CHECK(Near(r.joints[i].frame.points[k], expected.points[k],
                            RigExecTestTol::Solve));
             }
-            CHECK(Near(r.joints[i].scale, RrVec3d(1.0),
+            CHECK(Near(r.joints[i].scale, RrVec3r(1.0),
                        RigExecTestTol::Reconstruct));
         }
     }
@@ -591,24 +593,24 @@ TestStretch()
     // joints at 1.5 spacing, chain spans the whole curve.
     const StraightRig rig = MakeStraightRig();
     RigExecSplineIkControls c = rig.controls;
-    for (RrVec3d &p : c.end.points)
-        p += RrVec3d(0.0, 3.0, 0.0);
+    for (RrVec3r &p : c.end.points)
+        p += RrVec3r(0.0, 3.0, 0.0);
     // Keep the mid control on its follow point so it adds no offset.
-    for (RrVec3d &p : c.mid.points)
-        p += RrVec3d(0.0, 1.5, 0.0);
+    for (RrVec3r &p : c.mid.points)
+        p += RrVec3r(0.0, 1.5, 0.0);
     RigExecSplineIkResult r;
     CHECK(RigExecSolveSplineIk(rig.rest, c, {}, &r));
     CHECK(Near(r.arcLength, 9.0, RigExecTestTol::Reconstruct));
     CHECK(Near(r.ratio, 1.5, RigExecTestTol::Reconstruct));
     for (size_t i = 0; i < 7; ++i) {
-        CHECK(Near(r.joints[i].frame.Origin(), RrVec3d(0.0, 1.5 * i, 0.0),
+        CHECK(Near(r.joints[i].frame.Origin(), RrVec3r(0.0, 1.5 * i, 0.0),
                    RigExecTestTol::Accumulate));
         CHECK(Near(r.joints[i].arcDistance, 1.5 * i,
                    RigExecTestTol::Reconstruct));
         CHECK(Near(r.joints[i].arcParam, i / 6.0, RigExecTestTol::Reconstruct));
-        CHECK(Near(UnitX(r.joints[i].frame), RrVec3d(0, 1, 0),
+        CHECK(Near(UnitX(r.joints[i].frame), RrVec3r(0, 1, 0),
                    RigExecTestTol::Reconstruct));
-        CHECK(Near(UnitY(r.joints[i].frame), RrVec3d(0, 0, 1),
+        CHECK(Near(UnitY(r.joints[i].frame), RrVec3r(0, 0, 1),
                    RigExecTestTol::Reconstruct));
         // Handles: X stays unit, no weights so Y/Z stay unit too.
         CHECK(Near(
@@ -624,10 +626,10 @@ TestStretch()
     // Pulling the end control off-axis bends the curve; the chain still
     // spans it and the spacing along the curve is proportional.
     RigExecSplineIkControls bent = rig.controls;
-    for (RrVec3d &p : bent.end.points)
-        p += RrVec3d(4.0, 2.0, 0.0);
-    for (RrVec3d &p : bent.mid.points)
-        p += RrVec3d(2.0, 1.0, 0.0);
+    for (RrVec3r &p : bent.end.points)
+        p += RrVec3r(4.0, 2.0, 0.0);
+    for (RrVec3r &p : bent.mid.points)
+        p += RrVec3r(2.0, 1.0, 0.0);
     RigExecSplineIkResult b;
     CHECK(RigExecSolveSplineIk(rig.rest, bent, {}, &b));
     CHECK(b.ratio > 1.0);
@@ -639,7 +641,7 @@ TestStretch()
     CHECK(Near(b.joints[6].frame.Origin(), b.cvs[3], RigExecTestTol::Solve));
     // Interior joints aim at their successors.
     for (size_t i = 0; i + 1 < 7; ++i) {
-        const RrVec3d chord =
+        const RrVec3r chord =
             (b.joints[i + 1].frame.Origin() - b.joints[i].frame.Origin())
                 .GetNormalized();
         CHECK(
@@ -651,17 +653,17 @@ static void
 TestSquash()
 {
     // Exact formula against hand-computed values.
-    const std::vector<double> weights = {0.0,  0.1429, 0.5,   1.0,
-                                         0.25, 0.3571, 0.0714};
+    const std::vector<RigExecReal> weights = {0.0,  0.1429, 0.5,   1.0,
+                                              0.25, 0.3571, 0.0714};
     const StraightRig rig =
         MakeStraightRig(RigExecSplineIkRestLength::Chain, weights);
     const auto solveWithEndAt = [&](double y, double preserveVolume,
                                     RigExecSplineIkResult *r) {
         RigExecSplineIkControls c = rig.controls;
-        for (RrVec3d &p : c.end.points)
-            p += RrVec3d(0.0, y - 6.0, 0.0);
-        for (RrVec3d &p : c.mid.points)
-            p += RrVec3d(0.0, (y - 6.0) * 0.5, 0.0);
+        for (RrVec3r &p : c.end.points)
+            p += RrVec3r(0.0, y - 6.0, 0.0);
+        for (RrVec3r &p : c.mid.points)
+            p += RrVec3r(0.0, (y - 6.0) * 0.5, 0.0);
         RigExecSplineIkParams params;
         params.preserveVolume = preserveVolume;
         CHECK(RigExecSolveSplineIk(rig.rest, c, params, r));
@@ -670,14 +672,14 @@ TestSquash()
     // ratio 1.5, preserveVolume 1: s = 1 - w * 0.5.
     solveWithEndAt(9.0, 1.0, &r);
     CHECK(Near(r.ratio, 1.5, RigExecTestTol::Reconstruct));
-    CHECK(Near(r.joints[0].scale, RrVec3d(1.0, 1.0, 1.0),
+    CHECK(Near(r.joints[0].scale, RrVec3r(1.0, 1.0, 1.0),
                RigExecTestTol::Reconstruct));
-    CHECK(Near(r.joints[2].scale, RrVec3d(1.0, 0.75, 0.75),
+    CHECK(Near(r.joints[2].scale, RrVec3r(1.0, 0.75, 0.75),
                RigExecTestTol::Reconstruct));
-    CHECK(Near(r.joints[3].scale, RrVec3d(1.0, 0.5, 0.5),
+    CHECK(Near(r.joints[3].scale, RrVec3r(1.0, 0.5, 0.5),
                RigExecTestTol::Reconstruct));
     CHECK(Near(r.joints[1].scale,
-               RrVec3d(1.0, 1.0 - 0.1429 * 0.5, 1.0 - 0.1429 * 0.5),
+               RrVec3r(1.0, 1.0 - 0.1429 * 0.5, 1.0 - 0.1429 * 0.5),
                RigExecTestTol::Reconstruct));
     // The Y/Z handles carry the scale, X does not.
     CHECK(Near((r.joints[3].frame.Y() - r.joints[3].frame.Origin()).GetLength(),
@@ -695,12 +697,12 @@ TestSquash()
     // preserveVolume 0: no thinning at all.
     solveWithEndAt(9.0, 0.0, &r);
     for (const RigExecSplineIkJoint &j : r.joints) {
-        CHECK(Near(j.scale, RrVec3d(1.0), RigExecTestTol::Reconstruct));
+        CHECK(Near(j.scale, RrVec3r(1.0), RigExecTestTol::Reconstruct));
     }
     // ratio 0.8 (squash): s = 1 + w * 0.2, thickening.
     solveWithEndAt(4.8, 1.0, &r);
     CHECK(Near(r.ratio, 0.8, RigExecTestTol::Reconstruct));
-    CHECK(Near(r.joints[3].scale, RrVec3d(1.0, 1.2, 1.2),
+    CHECK(Near(r.joints[3].scale, RrVec3r(1.0, 1.2, 1.2),
                RigExecTestTol::Reconstruct));
     CHECK(Near(r.joints[2].scale[1], 1.1, RigExecTestTol::Reconstruct));
     CHECK(Near(r.joints[4].scale[1], 1.05, RigExecTestTol::Reconstruct));
@@ -712,15 +714,15 @@ static void
 TestTwist()
 {
     const StraightRig rig = MakeStraightRig();
-    const RrVec3d axis(0.0, 1.0, 0.0); // the chain axis
+    const RrVec3r axis(0.0, 1.0, 0.0); // the chain axis
     RigExecSplineIkResult plain;
     CHECK(RigExecSolveSplineIk(rig.rest, rig.controls, {}, &plain));
 
     // Signed rotation of the posed up about the aim relative to `plain`.
     const auto upRotation = [&](const RigExecSplineIkResult &r, size_t i) {
-        const RrVec3d x = UnitX(r.joints[i].frame);
-        const RrVec3d y0 = UnitY(plain.joints[i].frame);
-        const RrVec3d y1 = UnitY(r.joints[i].frame);
+        const RrVec3r x = UnitX(r.joints[i].frame);
+        const RrVec3r y0 = UnitY(plain.joints[i].frame);
+        const RrVec3r y1 = UnitY(r.joints[i].frame);
         return std::atan2(RrDot(RrCross(y0, y1), x), RrDot(y0, y1));
     };
 
@@ -762,7 +764,7 @@ TestTwist()
             CHECK(Near(upRotation(r, i), deg * kPi / 180.0,
                        RigExecTestTol::Reconstruct));
             const RrPointFrame expected =
-                Moved(rig.joints[i], axis, deg, RrVec3d(0.0));
+                Moved(rig.joints[i], axis, deg, RrVec3r(0.0));
             for (int k = 0; k < 4; ++k) {
                 CHECK(Near(r.joints[i].frame.points[k], expected.points[k],
                            RigExecTestTol::Accumulate));
@@ -798,7 +800,7 @@ TestTwist()
     {
         RigExecSplineIkControls c = rig.controls;
         c.end = Moved(c.end, axis, 50.0, c.end.Origin());
-        c.end = Moved(c.end, RrVec3d(1, 0, 0), 40.0, c.end.Origin());
+        c.end = Moved(c.end, RrVec3r(1, 0, 0), 40.0, c.end.Origin());
         RigExecSplineIkResult r;
         CHECK(RigExecSolveSplineIk(rig.rest, c, {}, &r));
         CHECK(Near(r.roll, 0.0, RigExecTestTol::Reconstruct));
@@ -830,21 +832,21 @@ TestMidControl()
     CHECK(RigExecSolveSplineIk(rig.rest, rig.controls, {}, &plain));
 
     RigExecSplineIkControls c = rig.controls;
-    for (RrVec3d &p : c.mid.points)
-        p += RrVec3d(1.5, 0.0, 0.0);
+    for (RrVec3r &p : c.mid.points)
+        p += RrVec3r(1.5, 0.0, 0.0);
     RigExecSplineIkResult r;
     CHECK(RigExecSolveSplineIk(rig.rest, c, {}, &r));
     // cv1 and cv2 took the offset, cv0 and cv3 did not.
-    CHECK(Near(r.cvs[0], RrVec3d(0, 0, 0), RigExecTestTol::Reconstruct));
-    CHECK(Near(r.cvs[1], RrVec3d(1.5, 1, 0), RigExecTestTol::Reconstruct));
-    CHECK(Near(r.cvs[2], RrVec3d(1.5, 5, 0), RigExecTestTol::Reconstruct));
-    CHECK(Near(r.cvs[3], RrVec3d(0, 6, 0), RigExecTestTol::Reconstruct));
+    CHECK(Near(r.cvs[0], RrVec3r(0, 0, 0), RigExecTestTol::Reconstruct));
+    CHECK(Near(r.cvs[1], RrVec3r(1.5, 1, 0), RigExecTestTol::Reconstruct));
+    CHECK(Near(r.cvs[2], RrVec3r(1.5, 5, 0), RigExecTestTol::Reconstruct));
+    CHECK(Near(r.cvs[3], RrVec3r(0, 6, 0), RigExecTestTol::Reconstruct));
     // The curve got longer; the endpoints stayed put; the interior moved
     // toward the offset, most in the middle.
     CHECK(r.ratio > 1.0);
-    CHECK(Near(r.joints[0].frame.Origin(), RrVec3d(0, 0, 0),
+    CHECK(Near(r.joints[0].frame.Origin(), RrVec3r(0, 0, 0),
                RigExecTestTol::Reconstruct));
-    CHECK(Near(r.joints[6].frame.Origin(), RrVec3d(0, 6, 0),
+    CHECK(Near(r.joints[6].frame.Origin(), RrVec3r(0, 6, 0),
                RigExecTestTol::Solve));
     for (size_t i = 1; i < 6; ++i) {
         CHECK(r.joints[i].frame.Origin()[0] > 0.1);
@@ -858,7 +860,7 @@ TestMidControl()
     // The up vectors stay in the bend plane's normal direction: the bend
     // is in the XY plane and the rest up is +Z, so up remains +Z exactly.
     for (size_t i = 0; i < 7; ++i) {
-        CHECK(Near(UnitY(r.joints[i].frame), RrVec3d(0, 0, 1),
+        CHECK(Near(UnitY(r.joints[i].frame), RrVec3r(0, 0, 1),
                    RigExecTestTol::Reconstruct));
     }
 
@@ -867,23 +869,23 @@ TestMidControl()
     // equal to minus the follow displacement.
     {
         RigExecSplineIkControls pulled = rig.controls;
-        for (RrVec3d &p : pulled.end.points)
-            p += RrVec3d(0.0, 2.0, 0.0);
-        std::array<RrVec3d, 4> cvs;
+        for (RrVec3r &p : pulled.end.points)
+            p += RrVec3r(0.0, 2.0, 0.0);
+        std::array<RrVec3r, 4> cvs;
         RigExecSplineIkParams params;
         params.midFollowWeight = 0.5;
         CHECK(RigExecSplineIkPoseCvs(rig.rest, pulled, params, &cvs));
-        CHECK(Near(cvs[1], RrVec3d(0, 1 - 1, 0),
+        CHECK(Near(cvs[1], RrVec3r(0, 1 - 1, 0),
                    RigExecTestTol::Reconstruct)); // 1 - 0.5 * 2
-        CHECK(Near(cvs[2], RrVec3d(0, 7 - 1, 0), RigExecTestTol::Reconstruct));
+        CHECK(Near(cvs[2], RrVec3r(0, 7 - 1, 0), RigExecTestTol::Reconstruct));
         params.midFollowWeight = 0.0; // follows the root only: no offset
         CHECK(RigExecSplineIkPoseCvs(rig.rest, pulled, params, &cvs));
-        CHECK(Near(cvs[1], RrVec3d(0, 1, 0), RigExecTestTol::Reconstruct));
-        CHECK(Near(cvs[2], RrVec3d(0, 7, 0), RigExecTestTol::Reconstruct));
+        CHECK(Near(cvs[1], RrVec3r(0, 1, 0), RigExecTestTol::Reconstruct));
+        CHECK(Near(cvs[2], RrVec3r(0, 7, 0), RigExecTestTol::Reconstruct));
         params.midFollowWeight = 1.0; // follows the end only: full offset
         CHECK(RigExecSplineIkPoseCvs(rig.rest, pulled, params, &cvs));
-        CHECK(Near(cvs[1], RrVec3d(0, -1, 0), RigExecTestTol::Reconstruct));
-        CHECK(Near(cvs[2], RrVec3d(0, 5, 0), RigExecTestTol::Reconstruct));
+        CHECK(Near(cvs[1], RrVec3r(0, -1, 0), RigExecTestTol::Reconstruct));
+        CHECK(Near(cvs[2], RrVec3r(0, 5, 0), RigExecTestTol::Reconstruct));
     }
 }
 
@@ -891,7 +893,7 @@ static bool
 AllFinite(const RigExecSplineIkResult &r)
 {
     for (const RigExecSplineIkJoint &j : r.joints) {
-        for (const RrVec3d &p : j.frame.points) {
+        for (const RrVec3r &p : j.frame.points) {
             for (int k = 0; k < 3; ++k) {
                 if (!std::isfinite(p[k]))
                     return false;
@@ -928,8 +930,8 @@ TestDegenerates()
     // Coincident CVs (a rest chain collapsed to a point): degenerate
     // curve, joints at the point with rest orientation, flagged.
     {
-        std::vector<RrPointFrame> joints(4, MakeFrame(RrVec3d(1, 1, 1)));
-        const RrPointFrame ctrl = MakeFrame(RrVec3d(1, 1, 1));
+        std::vector<RrPointFrame> joints(4, MakeFrame(RrVec3r(1, 1, 1)));
+        const RrPointFrame ctrl = MakeFrame(RrVec3r(1, 1, 1));
         RigExecSplineIkRest rest =
             RigExecSplineIkMakeRest(joints, ctrl, ctrl, ctrl);
         CHECK(rest.restArcLength == 0.0);
@@ -941,9 +943,9 @@ TestDegenerates()
         CHECK(Near(r.ratio, 0.0, RigExecTestTol::Reconstruct));
         for (const RigExecSplineIkJoint &j : r.joints) {
             CHECK(j.frame.IsDegenerate());
-            CHECK(Near(j.frame.Origin(), RrVec3d(1, 1, 1),
+            CHECK(Near(j.frame.Origin(), RrVec3r(1, 1, 1),
                        RigExecTestTol::Reconstruct));
-            CHECK(Near(UnitX(j.frame), RrVec3d(1, 0, 0),
+            CHECK(Near(UnitX(j.frame), RrVec3r(1, 0, 0),
                        RigExecTestTol::Reconstruct));
         }
     }
@@ -964,9 +966,9 @@ TestDegenerates()
     // tangent, and follows the root control.
     {
         const RrPointFrame joint =
-            MakeFrame(RrVec3d(0, 0, 0), RrVec3d(0, 1, 0), RrVec3d(0, 0, 1));
+            MakeFrame(RrVec3r(0, 0, 0), RrVec3r(0, 1, 0), RrVec3r(0, 0, 1));
         const RrPointFrame ctrl =
-            MakeFrame(RrVec3d(0, 0, 0), RrVec3d(0, 1, 0), RrVec3d(0, 0, 1));
+            MakeFrame(RrVec3r(0, 0, 0), RrVec3r(0, 1, 0), RrVec3r(0, 0, 1));
         RigExecSplineIkRest rest =
             RigExecSplineIkMakeRest({joint}, ctrl, ctrl, ctrl);
         CHECK(rest.segmentLengths.empty());
@@ -975,17 +977,17 @@ TestDegenerates()
         // then lays at the start and aims along it.
         rest.restArcLength = 1.0;
         RigExecSplineIkControls c{ctrl, ctrl, ctrl};
-        for (RrVec3d &p : c.end.points)
-            p += RrVec3d(0, 4, 0);
-        for (RrVec3d &p : c.mid.points)
-            p += RrVec3d(0, 2, 0);
+        for (RrVec3r &p : c.end.points)
+            p += RrVec3r(0, 4, 0);
+        for (RrVec3r &p : c.mid.points)
+            p += RrVec3r(0, 2, 0);
         RigExecSplineIkResult r;
         CHECK(RigExecSolveSplineIk(rest, c, {}, &r));
         CHECK(r.joints.size() == 1);
         CHECK(!r.joints[0].frame.IsDegenerate());
-        CHECK(Near(r.joints[0].frame.Origin(), RrVec3d(0, 0, 0),
+        CHECK(Near(r.joints[0].frame.Origin(), RrVec3r(0, 0, 0),
                    RigExecTestTol::Reconstruct));
-        CHECK(Near(UnitX(r.joints[0].frame), RrVec3d(0, 1, 0),
+        CHECK(Near(UnitX(r.joints[0].frame), RrVec3r(0, 1, 0),
                    RigExecTestTol::Reconstruct));
         CHECK(Near(r.joints[0].arcParam, 0.0, RigExecTestTol::Reconstruct));
         CHECK(Near(r.ratio, 4.0, RigExecTestTol::Reconstruct));
@@ -1025,7 +1027,7 @@ TestDegenerates()
             if (i == 3)
                 continue;
             CHECK(!r.joints[i].frame.IsDegenerate());
-            CHECK(Near(r.joints[i].frame.Origin(), RrVec3d(0.0, i, 0.0),
+            CHECK(Near(r.joints[i].frame.Origin(), RrVec3r(0.0, i, 0.0),
                        RigExecTestTol::Reconstruct));
         }
     }
@@ -1034,8 +1036,8 @@ TestDegenerates()
     {
         const StraightRig rig = MakeStraightRig();
         RigExecSplineIkControls c = rig.controls;
-        c.end = Moved(c.end, RrVec3d(0, 0, 1), 180.0, RrVec3d(0, 0, 0));
-        c.mid = Moved(c.mid, RrVec3d(0, 0, 1), 180.0, RrVec3d(0, 0, 0));
+        c.end = Moved(c.end, RrVec3r(0, 0, 1), 180.0, RrVec3r(0, 0, 0));
+        c.mid = Moved(c.mid, RrVec3r(0, 0, 1), 180.0, RrVec3r(0, 0, 0));
         RigExecSplineIkResult r;
         RigExecSolveSplineIk(rig.rest, c, {}, &r);
         CHECK(AllFinite(r));
@@ -1051,19 +1053,19 @@ TestMinLengthFloor()
     const StraightRig rig = MakeStraightRig();
     const auto pushed = [&](double back) {
         RigExecSplineIkControls c = rig.controls;
-        for (RrVec3d &p : c.end.points)
-            p += RrVec3d(0.0, -back, 0.0);
-        for (RrVec3d &p : c.mid.points)
-            p += RrVec3d(0.0, -0.5 * back, 0.0);
+        for (RrVec3r &p : c.end.points)
+            p += RrVec3r(0.0, -back, 0.0);
+        for (RrVec3r &p : c.mid.points)
+            p += RrVec3r(0.0, -0.5 * back, 0.0);
         return c;
     };
     // Off (the default): the chain crumples onto the folded curve.
     {
         RigExecSplineIkResult r;
         RigExecSolveSplineIk(rig.rest, pushed(4.5), {}, &r);
-        CHECK(Near(r.cvs[3], RrVec3d(0.0, 1.5, 0.0),
+        CHECK(Near(r.cvs[3], RrVec3r(0.0, 1.5, 0.0),
                    RigExecTestTol::Reconstruct));
-        CHECK(Near(r.cvs[2], RrVec3d(0.0, 0.5, 0.0),
+        CHECK(Near(r.cvs[2], RrVec3r(0.0, 0.5, 0.0),
                    RigExecTestTol::Reconstruct));
         CHECK(r.ratio < 0.5);
         const double span = r.joints.back().frame.Origin()[1] -
@@ -1078,18 +1080,18 @@ TestMinLengthFloor()
         params.minLengthRatio = 0.5;
         RigExecSplineIkResult r;
         CHECK(RigExecSolveSplineIk(rig.rest, pushed(4.5), params, &r));
-        CHECK(Near(r.cvs[3], RrVec3d(0.0, 3.0, 0.0),
+        CHECK(Near(r.cvs[3], RrVec3r(0.0, 3.0, 0.0),
                    RigExecTestTol::Reconstruct));
-        CHECK(Near(r.cvs[2], RrVec3d(0.0, 2.0, 0.0),
+        CHECK(Near(r.cvs[2], RrVec3r(0.0, 2.0, 0.0),
                    RigExecTestTol::Reconstruct));
-        CHECK(Near(r.cvs[1], RrVec3d(0.0, 1.0, 0.0),
+        CHECK(Near(r.cvs[1], RrVec3r(0.0, 1.0, 0.0),
                    RigExecTestTol::Reconstruct));
         CHECK(Near(r.ratio, 0.5, RigExecTestTol::Reconstruct));
         CHECK(Near(r.twist, 0.0, RigExecTestTol::Reconstruct));
         for (size_t i = 0; i < r.joints.size(); ++i) {
-            CHECK(Near(r.joints[i].frame.Origin(), RrVec3d(0.0, 0.5 * i, 0.0),
+            CHECK(Near(r.joints[i].frame.Origin(), RrVec3r(0.0, 0.5 * i, 0.0),
                        RigExecTestTol::Solve));
-            CHECK(RrDot(UnitX(r.joints[i].frame), RrVec3d(0, 1, 0)) > 0.99);
+            CHECK(RrDot(UnitX(r.joints[i].frame), RrVec3r(0, 1, 0)) > 0.99);
         }
     }
     // Past the root (end 7 back, cv3 below cv0): still held at 3.0.
@@ -1098,9 +1100,9 @@ TestMinLengthFloor()
         params.minLengthRatio = 0.5;
         RigExecSplineIkResult r;
         CHECK(RigExecSolveSplineIk(rig.rest, pushed(7.0), params, &r));
-        CHECK(Near(r.cvs[3], RrVec3d(0.0, 3.0, 0.0),
+        CHECK(Near(r.cvs[3], RrVec3r(0.0, 3.0, 0.0),
                    RigExecTestTol::Reconstruct));
-        CHECK(Near(r.cvs[2], RrVec3d(0.0, 2.0, 0.0),
+        CHECK(Near(r.cvs[2], RrVec3r(0.0, 2.0, 0.0),
                    RigExecTestTol::Reconstruct));
         CHECK(Near(r.ratio, 0.5, RigExecTestTol::Reconstruct));
     }
@@ -1126,24 +1128,24 @@ TestMinLengthFloor()
     // degrees about Z (chain now along -X) and push the end 4.5 back along
     // it; the floor lifts along -X, not world Y.
     {
-        const RrVec3d z(0, 0, 1);
+        const RrVec3r z(0, 0, 1);
         RigExecSplineIkControls c;
-        c.root = Moved(rig.controls.root, z, 90.0, RrVec3d(0.0));
-        c.mid = Moved(rig.controls.mid, z, 90.0, RrVec3d(0.0),
-                      RrVec3d(2.25, 0.0, 0.0));
-        c.end = Moved(rig.controls.end, z, 90.0, RrVec3d(0.0),
-                      RrVec3d(4.5, 0.0, 0.0));
+        c.root = Moved(rig.controls.root, z, 90.0, RrVec3r(0.0));
+        c.mid = Moved(rig.controls.mid, z, 90.0, RrVec3r(0.0),
+                      RrVec3r(2.25, 0.0, 0.0));
+        c.end = Moved(rig.controls.end, z, 90.0, RrVec3r(0.0),
+                      RrVec3r(4.5, 0.0, 0.0));
         RigExecSplineIkParams params;
         params.minLengthRatio = 0.5;
         RigExecSplineIkResult r;
         CHECK(RigExecSolveSplineIk(rig.rest, c, params, &r));
-        CHECK(Near(r.cvs[3], RrVec3d(-3.0, 0.0, 0.0),
+        CHECK(Near(r.cvs[3], RrVec3r(-3.0, 0.0, 0.0),
                    RigExecTestTol::Reconstruct));
-        CHECK(Near(r.cvs[2], RrVec3d(-2.0, 0.0, 0.0),
+        CHECK(Near(r.cvs[2], RrVec3r(-2.0, 0.0, 0.0),
                    RigExecTestTol::Reconstruct));
         CHECK(Near(r.ratio, 0.5, RigExecTestTol::Reconstruct));
         for (size_t i = 0; i < r.joints.size(); ++i) {
-            CHECK(Near(r.joints[i].frame.Origin(), RrVec3d(-0.5 * i, 0.0, 0.0),
+            CHECK(Near(r.joints[i].frame.Origin(), RrVec3r(-0.5 * i, 0.0, 0.0),
                        RigExecTestTol::Solve));
         }
     }
@@ -1154,12 +1156,12 @@ TestMinLengthFloor()
         const RealRig rig2 =
             MakeRealRig(kSpineCvs, kSpineSegments, kSpineWeights,
                         RigExecSplineIkRestLength::Curve);
-        const RrVec3d chord = kSpineCvs[3] - kSpineCvs[0];
-        const RrVec3d axis = chord.GetNormalized();
+        const RrVec3r chord = kSpineCvs[3] - kSpineCvs[0];
+        const RrVec3r axis = chord.GetNormalized();
         RigExecSplineIkControls c = rig2.controls;
-        for (RrVec3d &p : c.end.points)
+        for (RrVec3r &p : c.end.points)
             p -= chord;
-        for (RrVec3d &p : c.mid.points)
+        for (RrVec3r &p : c.mid.points)
             p -= chord * 0.5;
         RigExecSplineIkParams params;
         params.minLengthRatio = 0.5;
@@ -1186,14 +1188,14 @@ TestRootTangentAim()
     // cv0 onto the chord direction (6,6,0)/|..| at its rest length 1.
     const StraightRig rig = MakeStraightRig();
     RigExecSplineIkControls c = rig.controls;
-    for (RrVec3d &p : c.end.points)
-        p += RrVec3d(6.0, 0.0, 0.0);
-    for (RrVec3d &p : c.mid.points)
-        p += RrVec3d(3.0, 0.0, 0.0);
+    for (RrVec3r &p : c.end.points)
+        p += RrVec3r(6.0, 0.0, 0.0);
+    for (RrVec3r &p : c.mid.points)
+        p += RrVec3r(3.0, 0.0, 0.0);
     {
         RigExecSplineIkResult r;
         CHECK(RigExecSolveSplineIk(rig.rest, c, {}, &r));
-        CHECK(Near(r.cvs[1], RrVec3d(0.0, 1.0, 0.0),
+        CHECK(Near(r.cvs[1], RrVec3r(0.0, 1.0, 0.0),
                    RigExecTestTol::Reconstruct));
     }
     RigExecSplineIkParams params;
@@ -1201,17 +1203,17 @@ TestRootTangentAim()
     {
         RigExecSplineIkResult r;
         CHECK(RigExecSolveSplineIk(rig.rest, c, params, &r));
-        const RrVec3d dir = RrVec3d(6.0, 6.0, 0.0).GetNormalized();
+        const RrVec3r dir = RrVec3r(6.0, 6.0, 0.0).GetNormalized();
         CHECK(Near(r.cvs[1], dir, RigExecTestTol::Reconstruct));
-        CHECK(Near(r.cvs[0], RrVec3d(0.0), RigExecTestTol::Reconstruct));
-        CHECK(Near(r.cvs[3], RrVec3d(6.0, 6.0, 0.0),
+        CHECK(Near(r.cvs[0], RrVec3r(0.0), RigExecTestTol::Reconstruct));
+        CHECK(Near(r.cvs[3], RrVec3r(6.0, 6.0, 0.0),
                    RigExecTestTol::Reconstruct));
         CHECK(Near(r.twist, 0.0, RigExecTestTol::Reconstruct));
         CHECK(Near(r.roll, 0.0, RigExecTestTol::Reconstruct));
         // The curve leaves the root exactly along the chord (the first
         // BONE is a chord across the bent curve and sits a few degrees
         // off, which is the curve doing its job).
-        RrVec3d p, t;
+        RrVec3r p, t;
         CHECK(RigExecSplineIkCurve(r.cvs).PointAtArcLength(0.0, &p, &t));
         CHECK(Near(t, dir, RigExecTestTol::Solve));
         CHECK(RrDot(UnitX(r.joints[0].frame), dir) > 0.95);
@@ -1220,7 +1222,7 @@ TestRootTangentAim()
     {
         RigExecSplineIkResult r;
         CHECK(RigExecSolveSplineIk(rig.rest, rig.controls, params, &r));
-        CHECK(Near(r.cvs[1], RrVec3d(0.0, 1.0, 0.0),
+        CHECK(Near(r.cvs[1], RrVec3r(0.0, 1.0, 0.0),
                    RigExecTestTol::Reconstruct));
         CHECK(Near(r.ratio, 1.0, RigExecTestTol::Reconstruct));
     }
@@ -1230,18 +1232,18 @@ TestRootTangentAim()
     {
         params.minLengthRatio = 0.5;
         RigExecSplineIkControls pushed = rig.controls;
-        for (RrVec3d &p : pushed.end.points)
-            p += RrVec3d(0.0, -7.0, 0.0);
-        for (RrVec3d &p : pushed.mid.points)
-            p += RrVec3d(0.0, -3.5, 0.0);
+        for (RrVec3r &p : pushed.end.points)
+            p += RrVec3r(0.0, -7.0, 0.0);
+        for (RrVec3r &p : pushed.mid.points)
+            p += RrVec3r(0.0, -3.5, 0.0);
         RigExecSplineIkResult r;
         CHECK(RigExecSolveSplineIk(rig.rest, pushed, params, &r));
-        CHECK(Near(r.cvs[3], RrVec3d(0.0, 3.0, 0.0),
+        CHECK(Near(r.cvs[3], RrVec3r(0.0, 3.0, 0.0),
                    RigExecTestTol::Reconstruct));
-        CHECK(Near(r.cvs[1], RrVec3d(0.0, 1.0, 0.0),
+        CHECK(Near(r.cvs[1], RrVec3r(0.0, 1.0, 0.0),
                    RigExecTestTol::Reconstruct));
         for (size_t i = 0; i < r.joints.size(); ++i) {
-            CHECK(Near(r.joints[i].frame.Origin(), RrVec3d(0.0, 0.5 * i, 0.0),
+            CHECK(Near(r.joints[i].frame.Origin(), RrVec3r(0.0, 0.5 * i, 0.0),
                        RigExecTestTol::Solve));
         }
     }
@@ -1258,11 +1260,11 @@ main()
     {
         // Neck segments: the CV joints fix neck_0->neck_1 and neck_3->skull;
         // the recorded chain length 14.392 fixes the interior two.
-        const double first = (kNeckCvs[1] - kNeckCvs[0]).GetLength();
-        const double last = (kNeckCvs[3] - kNeckCvs[2]).GetLength();
-        const double inner = 14.392 - first - last;
-        const std::vector<double> neckSegments = {first, inner * 0.5,
-                                                  inner * 0.5, last};
+        const RigExecReal first = (kNeckCvs[1] - kNeckCvs[0]).GetLength();
+        const RigExecReal last = (kNeckCvs[3] - kNeckCvs[2]).GetLength();
+        const RigExecReal inner = RigExecReal(14.392) - first - last;
+        const std::vector<RigExecReal> neckSegments = {
+            first, inner * RigExecReal(0.5), inner * RigExecReal(0.5), last};
         TestRestReproduction("neck", kNeckCvs, neckSegments, kNeckWeights);
     }
     TestRigidMotionInvariance();

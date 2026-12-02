@@ -360,10 +360,11 @@ RigExecBindWire(const std::vector<GfVec3f> &points,
     return out;
 }
 
+template <class Knot>
 inline bool
 RigExecBuildWireBasis(const GfVec2f *bindCoords, size_t bindCount,
                       size_t meshPointCount, const std::vector<int> &indices,
-                      int order, const std::vector<double> &knots,
+                      int order, const std::vector<Knot> &knots,
                       size_t controlPointCount, double dropoffDistance,
                       RigExecWireBasis *basis)
 {

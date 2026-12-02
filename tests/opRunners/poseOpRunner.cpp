@@ -94,10 +94,14 @@ RigExecReferenceSolve(const RigExecSolverRecord &s,
         frames.externalRests = s.controlRests.data();
         frames.externalPoses = posed.data();
         frames.externalCount = posed.size();
-        frames.selectors = input.bone2dSelectors.data();
-        frames.selectorCount = input.bone2dSelectors.size();
-        frames.groupSelectors = input.jointGroupSelectors.data();
-        frames.groupSelectorCount = input.jointGroupSelectors.size();
+        const std::vector<RigExecReal> selectors(input.bone2dSelectors.begin(),
+                                                 input.bone2dSelectors.end());
+        const std::vector<RigExecReal> groupSelectors(
+            input.jointGroupSelectors.begin(), input.jointGroupSelectors.end());
+        frames.selectors = selectors.data();
+        frames.selectorCount = selectors.size();
+        frames.groupSelectors = groupSelectors.data();
+        frames.groupSelectorCount = groupSelectors.size();
         const RigExecSkeleton2dResult result = RigExecSolveSkeleton2dJoints(
             s.bone2dOrder, s.jointRests, s.bone2dSetup, extra, frames,
             [&](size_t j, RigExecBone2dChannels *channels) {

@@ -519,6 +519,16 @@ ToStd(const GfMatrix4d &m)
     return out;
 }
 
+rigExecStd::Mat4r
+ToStdR(const GfMatrix4d &m)
+{
+    rigExecStd::Mat4r out;
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c)
+            out._mtx[r][c] = RigExecReal(m[r][c]);
+    return out;
+}
+
 void
 TestDeltaMush()
 {
@@ -2978,7 +2988,7 @@ TestRibbon()
                               o + f.binormals[k]};
         rigExecRig::PointLandmarks l;
         for (int j = 0; j < 4; ++j)
-            l[j] = rigExecStd::Vec3d(p[j][0], p[j][1], p[j][2]);
+            l[j] = rigExecStd::Vec3r(p[j][0], p[j][1], p[j][2]);
         return l;
     };
     rigExecRig::PointFrameArray frames;
@@ -3038,7 +3048,7 @@ TestRibbon()
     std::vector<GfVec3f> guideExpected(rest.GetSize());
     std::vector<GfVec3f> guideStart(rest.GetSize(), GfVec3f(0.5f, -1.0f, 2.0f));
     for (size_t k = 0; k < guideExpected.size(); ++k) {
-        const rigExecStd::Vec3d &o = frames.frames[k].points[0];
+        const rigExecStd::Vec3r &o = frames.frames[k].points[0];
         guideExpected[k] = GfVec3f(GfVec3d(o[0], o[1], o[2]));
     }
     Blend(guideStart, guideEnvelope, &guideExpected);
@@ -3056,12 +3066,19 @@ SameBits(const GfMatrix4d &expected, const rigExecStd::Mat4d &actual)
                        sizeof(double) * 16) == 0;
 }
 
+bool
+SameBits(const rigExecStd::Mat4r &expected, const rigExecStd::Mat4r &actual)
+{
+    return std::memcmp(&expected._mtx[0][0], &actual._mtx[0][0],
+                       sizeof(expected._mtx)) == 0;
+}
+
 void
 TestSurfaceProjector()
 {
     using namespace rigExecOps;
-    using rigExecStd::Mat4d;
-    using rigExecStd::Vec3d;
+    using rigExecStd::Mat4r;
+    using rigExecStd::Vec3r;
     const Grid grid(9, 41, true);
     std::vector<GfVec3f> posed = grid.points;
     const GfMatrix4d move =
@@ -3071,6 +3088,8 @@ TestSurfaceProjector()
         posed[i] = GfVec3f(move.Transform(GfVec3d(posed[i])) +
                            GfVec3d(0.0, 0.0, 0.05 * double(i % 3)));
     const Points base = ToStd(grid.points), posedArray = ToStd(posed);
+    const std::vector<rigExecStd::Vec3f> basePoints(base.begin(), base.end()),
+        posedPoints(posedArray.begin(), posedArray.end());
     const auto counts = ToArray(grid.counts);
     const auto indices = ToArray(grid.indices);
     const GfMatrix4d offset =
@@ -3090,46 +3109,44 @@ TestSurfaceProjector()
     const GfMatrix4d rigSpace = GfMatrix4d().SetScale(1.25);
     const GfMatrix4d worldToMesh =
         GfMatrix4d().SetTranslate(GfVec3d(-0.5, 0.0, 0.0));
-    const Mat4d sourceBaseArray = ToStd(sourceBase),
-                sourceFinalArray = ToStd(sourceFinal),
-                spaceBaseArray = ToStd(spaceBase),
-                spaceFinalArray = ToStd(spaceFinal),
-                rigSpaceArray = ToStd(rigSpace),
-                worldToMeshArray = ToStd(worldToMesh);
+    const Mat4r sourceBaseArray = ToStdR(sourceBase),
+                sourceFinalArray = ToStdR(sourceFinal),
+                spaceBaseArray = ToStdR(spaceBase),
+                spaceFinalArray = ToStdR(spaceFinal),
+                rigSpaceArray = ToStdR(rigSpace),
+                worldToMeshArray = ToStdR(worldToMesh);
     for (const bool reproject : {false, true})
         for (const bool named : {false, true}) {
             SurfaceProjectorPayload payload;
-            payload.rayOrigin = Vec3d(4.0, 4.0, 5.0);
-            payload.rayDirection = Vec3d(0.0, 0.0, -1.0);
-            payload.rayUp = Vec3d(0.0, 1.0, 0.0);
-            payload.shaderOffset = ToStd(offset);
+            payload.rayOrigin = rigExecStd::Vec3r(4.0, 4.0, 5.0);
+            payload.rayDirection = rigExecStd::Vec3r(0.0, 0.0, -1.0);
+            payload.rayUp = rigExecStd::Vec3r(0.0, 1.0, 0.0);
+            payload.shaderOffset = ToStdR(offset);
             payload.reproject = reproject;
             payload.sourceSpaceNamed = named;
             payload.spaceNamed = named;
-            RigExecSurfaceProjectorInputs<GfMatrix4d, GfVec3d> in;
-            in.rayOrigin = GfVec3d(4.0, 4.0, 5.0);
-            in.rayDirection = GfVec3d(0.0, 0.0, -1.0);
-            in.rayUp = GfVec3d(0.0, 1.0, 0.0);
-            in.shaderOffset = offset;
+            RigExecSurfaceProjectorInputs<Mat4r, Vec3r> in;
+            in.rayOrigin = Vec3r(4.0, 4.0, 5.0);
+            in.rayDirection = Vec3r(0.0, 0.0, -1.0);
+            in.rayUp = Vec3r(0.0, 1.0, 0.0);
+            in.shaderOffset = ToStdR(offset);
             in.reproject = reproject;
             in.hasSource = true;
-            in.sourceBase = sourceBase;
-            in.sourceFinal = sourceFinal;
+            in.sourceBase = sourceBaseArray;
+            in.sourceFinal = sourceFinalArray;
             in.sourceSpaceNamed = named;
             in.hasSourceSpace = named;
-            in.sourceSpaceBase = named ? spaceBase : GfMatrix4d(1.0);
-            in.sourceSpaceFinal = named ? spaceFinal : GfMatrix4d(1.0);
+            in.sourceSpaceBase = named ? spaceBaseArray : Mat4r(1.0);
+            in.sourceSpaceFinal = named ? spaceFinalArray : Mat4r(1.0);
             in.spaceNamed = named;
             in.hasSpace = named;
-            in.spaceFinal = named ? rigSpace : GfMatrix4d(1.0);
-            in.worldToMesh = worldToMesh;
-            GfMatrix4d expected;
+            in.spaceFinal = named ? rigSpaceArray : Mat4r(1.0);
+            in.worldToMesh = worldToMeshArray;
+            Mat4r expected;
             std::vector<std::string> diagnostics;
-            CHECK(RigExecSolveSurfaceProjectorT(
-                in, grid.points, posed, grid.counts, grid.indices,
-                static_cast<RigExecGfVertexNormalsFn>(
-                    &RigExecComputeVertexNormals),
-                "", &expected, &diagnostics));
+            CHECK(RigExecSolveSurfaceProjectorT(in, basePoints, posedPoints,
+                                                grid.counts, grid.indices, "",
+                                                &expected, &diagnostics));
             Node node(
                 SurfaceProjector(),
                 {&SurfaceProjectorBasePoints(), &SurfaceProjectorPoints(),
@@ -3139,7 +3156,7 @@ TestSurfaceProjector()
                  &SurfaceProjectorSourceSpaceFinal(),
                  &SurfaceProjectorSpaceFinal(), &SurfaceProjectorWorldToMesh()},
                 SurfaceProjectorOut(), &payload);
-            Mat4d actual(0.0);
+            Mat4r actual(0.0);
             CHECK(
                 node.Run({&base, &posedArray, &counts, &indices,
                           &sourceBaseArray, &sourceFinalArray, &spaceBaseArray,
@@ -3149,12 +3166,12 @@ TestSurfaceProjector()
         }
     {
         SurfaceProjectorPayload steady;
-        steady.rayOrigin = Vec3d(4.0, 4.0, 5.0);
-        steady.rayDirection = Vec3d(0.0, 0.0, -1.0);
-        steady.rayUp = Vec3d(0.0, 1.0, 0.0);
-        steady.shaderOffset = ToStd(offset);
+        steady.rayOrigin = rigExecStd::Vec3r(4.0, 4.0, 5.0);
+        steady.rayDirection = rigExecStd::Vec3r(0.0, 0.0, -1.0);
+        steady.rayUp = rigExecStd::Vec3r(0.0, 1.0, 0.0);
+        steady.shaderOffset = ToStdR(offset);
         steady.reproject = true;
-        Mat4d sourceMoving = sourceFinalArray;
+        Mat4r sourceMoving = sourceFinalArray;
         std::string steadyError;
         CHECK(
             opAllocationCount::SteadyFrameAllocations(
@@ -3168,40 +3185,39 @@ TestSurfaceProjector()
                 SurfaceProjectorOut(), 5,
                 [&](int frame) {
                     sourceMoving =
-                        ToStd(sourceFinal * GfMatrix4d().SetTranslate(GfVec3d(
-                                                0.05 * frame, 0.0, 0.0)));
+                        ToStdR(sourceFinal * GfMatrix4d().SetTranslate(GfVec3d(
+                                                 0.05 * frame, 0.0, 0.0)));
                     return &sourceMoving;
                 },
                 &steadyError) == 0);
     }
     // Unfed source, spaces and worldToMesh are identity and unresolved.
     SurfaceProjectorPayload payload;
-    payload.rayOrigin = Vec3d(3.0, 5.0, 4.0);
-    payload.rayDirection = Vec3d(0.0, 0.0, -1.0);
-    RigExecSurfaceProjectorInputs<GfMatrix4d, GfVec3d> in;
-    in.rayOrigin = GfVec3d(3.0, 5.0, 4.0);
-    in.rayDirection = GfVec3d(0.0, 0.0, -1.0);
-    in.rayUp = GfVec3d(0.0, 1.0, 0.0);
-    in.shaderOffset = GfMatrix4d(1.0);
+    payload.rayOrigin = rigExecStd::Vec3r(3.0, 5.0, 4.0);
+    payload.rayDirection = rigExecStd::Vec3r(0.0, 0.0, -1.0);
+    RigExecSurfaceProjectorInputs<Mat4r, Vec3r> in;
+    in.rayOrigin = Vec3r(3.0, 5.0, 4.0);
+    in.rayDirection = Vec3r(0.0, 0.0, -1.0);
+    in.rayUp = Vec3r(0.0, 1.0, 0.0);
+    in.shaderOffset = Mat4r(1.0);
     in.sourceBase = in.sourceFinal = in.sourceSpaceBase = in.sourceSpaceFinal =
-        in.spaceFinal = in.worldToMesh = GfMatrix4d(1.0);
-    GfMatrix4d expected;
+        in.spaceFinal = in.worldToMesh = Mat4r(1.0);
+    Mat4r expected;
     std::vector<std::string> diagnostics;
-    CHECK(RigExecSolveSurfaceProjectorT(
-        in, grid.points, posed, grid.counts, grid.indices,
-        static_cast<RigExecGfVertexNormalsFn>(&RigExecComputeVertexNormals), "",
-        &expected, &diagnostics));
+    CHECK(RigExecSolveSurfaceProjectorT(in, basePoints, posedPoints,
+                                        grid.counts, grid.indices, "",
+                                        &expected, &diagnostics));
     Node bare(SurfaceProjector(),
               {&SurfaceProjectorBasePoints(), &SurfaceProjectorPoints(),
                &SurfaceProjectorCounts(), &SurfaceProjectorIndices()},
               SurfaceProjectorOut(), &payload);
-    Mat4d actual(0.0);
+    Mat4r actual(0.0);
     CHECK(bare.Run({&base, &posedArray, &counts, &indices}, &actual));
     CHECK(SameBits(expected, actual));
     // A ray that misses the surface measures no frame: the output is the
     // shaderOffset, in material and reproject mode alike.
-    payload.rayOrigin = Vec3d(40.0, 40.0, 5.0);
-    payload.shaderOffset = ToStd(offset);
+    payload.rayOrigin = rigExecStd::Vec3r(40.0, 40.0, 5.0);
+    payload.shaderOffset = ToStdR(offset);
     const std::vector<const RigExecPortHandle *> missInputs = {
         &SurfaceProjectorBasePoints(), &SurfaceProjectorPoints(),
         &SurfaceProjectorCounts(), &SurfaceProjectorIndices()};
@@ -3211,21 +3227,21 @@ TestSurfaceProjector()
         payload.reproject = reproject;
         Node miss(SurfaceProjector(), missInputs, SurfaceProjectorOut(),
                   &payload);
-        actual = Mat4d(0.0);
+        actual = Mat4r(0.0);
         CHECK(miss.Run(missValues, &actual));
-        CHECK(SameBits(offset, actual));
+        CHECK(SameBits(ToStdR(offset), actual));
     }
     payload.reproject = false;
     std::string error;
     // A ray with no direction cannot be cast: the evaluation stops.
-    payload.rayDirection = Vec3d(0.0, 0.0, 0.0);
+    payload.rayDirection = rigExecStd::Vec3r(0.0, 0.0, 0.0);
     Node noDirection(SurfaceProjector(), missInputs, SurfaceProjectorOut(),
                      &payload);
     CHECK(!noDirection.Run(missValues, &actual, &error));
     CHECK(Contains(error, "(rig:SurfaceProjector) failed: SurfaceProjector: "
                           "ray "));
     CHECK(Contains(error, "is not finite or has no direction"));
-    payload.rayDirection = Vec3d(0.0, 0.0, -1.0);
+    payload.rayDirection = rigExecStd::Vec3r(0.0, 0.0, -1.0);
     // A face corner past the surface's points stops the evaluation.
     std::vector<int> pastEnd = grid.indices;
     pastEnd[0] = int(grid.points.size());
@@ -3256,13 +3272,15 @@ TestShaderDials()
     using namespace rigExecOps;
     Node node(ShaderDials(), {&ShaderDialsDials()}, ShaderDialsOut());
     for (const size_t count : {size_t(0), size_t(5), size_t(16), size_t(20)}) {
-        std::vector<double> dials(count);
+        std::vector<RigExecReal> dials(count);
         for (size_t i = 0; i < count; ++i)
-            dials[i] = i == 3 ? std::nan("") : 0.37 * double(i) - 1.0;
+            dials[i] =
+                RigExecReal(i == 3 ? std::nan("") : 0.37 * double(i) - 1.0);
         const auto array = ToArray(dials);
-        rigExecStd::Mat4d actual(1.0);
+        rigExecStd::Mat4r actual(1.0);
         CHECK(node.Run({&array}, &actual));
-        CHECK(SameBits(RigExecPackShaderDialsT<GfMatrix4d>(dials), actual));
+        CHECK(SameBits(RigExecPackShaderDialsT<rigExecStd::Mat4r>(dials),
+                       actual));
     }
 }
 
@@ -3288,7 +3306,7 @@ ToRig(const RigExecPointFrame &f)
     rigExecRig::PointFrame out;
     for (int i = 0; i < 4; ++i)
         out.points[i] =
-            rigExecStd::Vec3d(f.points[i][0], f.points[i][1], f.points[i][2]);
+            rigExecStd::Vec3r(f.points[i][0], f.points[i][1], f.points[i][2]);
     out.flags = f.flags;
     return out;
 }
@@ -3904,7 +3922,7 @@ ToRigLandmarks(const std::array<GfVec3d, 4> &p)
 {
     rigExecRig::PointLandmarks out;
     for (int i = 0; i < 4; ++i)
-        out[i] = rigExecStd::Vec3d(p[i][0], p[i][1], p[i][2]);
+        out[i] = rigExecStd::Vec3r(p[i][0], p[i][1], p[i][2]);
     return out;
 }
 
@@ -4590,7 +4608,7 @@ TestRibbonFrames()
                 [&](size_t k) { return k % 2 ? &joints[k] : nullptr; },
                 &gfFrames, &gfRests);
             rigExec::RigExecRebaseFramesKernel<rigExecStd::Vec3f,
-                                               rigExecStd::Vec3d>(
+                                               rigExecStd::Vec3r>(
                 [&](size_t k) { return k % 2 ? &rrJoints[k] : nullptr; },
                 &rrFrames, &rrRests);
             for (size_t k = 0; k < gfFrames.size(); ++k) {

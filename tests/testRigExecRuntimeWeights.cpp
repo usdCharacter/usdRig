@@ -1198,7 +1198,10 @@ _TestSyntheticBuilders()
     {
         fb::RigExecWireValue matrix;
         matrix.tag = fb::InputTag::Matrix4d;
-        matrix.matrix = std::make_unique<RigExecWireMatrix4d>(identity);
+        RigExecWireMatrix4d identity4{};
+        for (int d = 0; d < 4; ++d)
+            identity4[size_t(d) * 5] = 1.0;
+        matrix.matrix = std::make_unique<RigExecWireMatrix4d>(identity4);
         const uint32_t identityValue = synth.Value(std::move(matrix));
         fb::RigExecWireValue token;
         token.tag = fb::InputTag::Token;
