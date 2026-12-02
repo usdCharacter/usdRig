@@ -23,6 +23,8 @@ rigexec_test_env.SetupPluginTest()
 
 from pxr import Gf, Plug, Sdf, Usd, UsdGeom  # noqa: E402
 
+import rigexec_test_tol  # noqa: E402
+
 
 def _Check(condition, message):
     if not condition:
@@ -109,7 +111,8 @@ def _Origins(stage, rigPath):
 
 
 def _Close(a, b, tolerance=1e-9):
-    return all(abs(a[i] - b[i]) < tolerance for i in range(3))
+    extent = max(Gf.Vec3d(*a).GetLength(), Gf.Vec3d(*b).GetLength())
+    return rigexec_test_tol.ClosePoint(a, b, extent, tolerance)
 
 
 

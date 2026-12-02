@@ -40,6 +40,7 @@ _setup_environment()
 from pxr import Plug, Sdf, Usd  # noqa: E402
 
 import rigexec  # noqa: E402
+import rigexec_test_tol  # noqa: E402
 
 RIG = "/Rig"
 FRAMES = (0.0, 1.0, 2.0, 3.0)
@@ -50,6 +51,7 @@ S_ACTIVE = (0.5, 0.0, 1.0, 0.5)
 OTHER_TX = (0.0, 10.0, 20.0, 30.0)
 P_RZ = (0.0, 15.0, -10.0, 5.0)
 MODES = ("graph",)
+EXTENT = 100.0
 
 
 def _Check(condition, message):
@@ -168,7 +170,7 @@ def _Origin(matrix):
 
 
 def _Near(a, b, tolerance=1e-6):
-    return all(abs(x - y) <= tolerance for x, y in zip(a, b))
+    return rigexec_test_tol.ClosePoint(a, b, EXTENT, tolerance)
 
 
 def TestNestedSwitchBakesAndAgrees():
