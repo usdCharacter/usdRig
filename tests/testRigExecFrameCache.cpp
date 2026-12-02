@@ -345,7 +345,7 @@ TestPoseBytesCountsMaps()
 
     const RigExecSharedFrame one = MakePose(1.0, 1);
     const size_t expect =
-        sizeof(RigExecRigPose) + sizeof(SdfPath) + sizeof(RigExecPointFrame);
+        sizeof(RigExecRigPose) + sizeof(SdfPath) + sizeof(RrPointFrame);
     CHECK(RigExecFrameBytes(*one) == expect);
     // The tag rides a coordinate, so same-shape poses are same-bytes poses.
     CHECK(RigExecFrameBytes(*MakePose(7.5, 1)) == expect);

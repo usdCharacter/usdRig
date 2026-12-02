@@ -2,6 +2,7 @@
 #include "rigExecMath/affineFrameKernel.h"
 #include "rigExec/api/gfDualQuat.h"
 #include "rigExecMath/affineMath.h"
+#include "rigExecRrDoubleDualQuat.h"
 #include "pxr/base/plug/registry.h"
 #include "pxr/usd/usdGeom/points.h"
 #include <cmath>
@@ -66,20 +67,23 @@ struct RigExecGfAffineMath {
     }
     static RigExecDualQuat DualQuatFromMatrix(const GfMatrix4d &m)
     {
-        return RigExecDualQuatFromMatrix(m);
+        return RigExecDualQuatFromMatrixKernel<GfVec3f, GfVec3d>(m);
     }
     static bool DualQuatNormalize(RigExecDualQuat *dq)
     {
-        return RigExecDualQuatNormalize(dq);
+        return RigExecDualQuatNormalizeKernel(dq);
     }
     static GfMatrix4d DualQuatToMatrix(const RigExecDualQuat &dq)
     {
-        return RigExecDualQuatToMatrix(dq);
+        return RigExecDualQuatToMatrixKernel(dq);
     }
 };
 using RigExecAffineFrameInputs = RigExecAffineFrameInputsT<RigExecGfAffineMath>;
 using RigExecGfAffineFrameKernel =
     RigExecAffineFrameKernel<RigExecGfAffineMath>;
+using RrDoubleAffineMath = RrAffineMathT<double>;
+using RrDoubleAffineFrameInputs = RigExecAffineFrameInputsT<RrDoubleAffineMath>;
+using RrDoubleAffineFrameKernel = RigExecAffineFrameKernel<RrDoubleAffineMath>;
 #define CHECK(x)                                                               \
     do {                                                                       \
         if (!(x))                                                              \
@@ -160,8 +164,10 @@ Runtime(const UsdStageRefPtr &stage)
 // expression over random frames, operations, spaces and settings.
 template <class A, class B>
 static void
-Assign(A &, const B &)
+Assign(A &to, const B &from)
 {
+    if constexpr (std::is_same_v<A, B>)
+        to = from;
 }
 static void
 Assign(RrMat4d &to, const GfMatrix4d &from)
@@ -215,10 +221,10 @@ Assign(std::vector<RrMat4d> &to, const std::vector<GfMatrix4d> &from)
     for (size_t k = 0; k < from.size(); ++k)
         Assign(to[k], from[k]);
 }
-static RrAffineFrameInputs
+static RrDoubleAffineFrameInputs
 ToRuntime(RigExecAffineFrameInputs in)
 {
-    RrAffineFrameInputs out;
+    RrDoubleAffineFrameInputs out;
     for (int f = 0; f <= int(RigExecAffineField::parent); ++f)
         RigExecVisitAffineField(in, RigExecAffineField(f), [&](auto &from) {
             RigExecVisitAffineField(out, RigExecAffineField(f),
@@ -316,15 +322,15 @@ KernelParity()
         // Now and then a blend whose arrays disagree, which both refuse.
         if (targets && random() % 10 == 0)
             in.targetWeights.pop_back();
-        const RrAffineFrameInputs runtime = ToRuntime(in);
+        const RrDoubleAffineFrameInputs runtime = ToRuntime(in);
         for (uint32_t kind = 0; kind < RigExecAffineFrameTypeCount; ++kind) {
             GfMatrix4d native(1);
-            RrMat4r played(1.0);
+            RrMat4d played(1.0);
             const char *nativeFailure = nullptr, *playedFailure = nullptr;
             const bool a = RigExecGfAffineFrameKernel::Compute(
                 kind, in, &native, &nativeFailure);
-            const bool b = RrAffineFrameKernel::Compute(kind, runtime, &played,
-                                                        &playedFailure);
+            const bool b = RrDoubleAffineFrameKernel::Compute(
+                kind, runtime, &played, &playedFailure);
             CHECK(a == b);
             if (!a) {
                 CHECK(nativeFailure && playedFailure &&
@@ -332,8 +338,7 @@ KernelParity()
                 ++failed;
                 continue;
             }
-            const GfMatrix4d playedGf = RigExecToGf(played);
-            if (std::memcmp(native.GetArray(), playedGf.GetArray(),
+            if (std::memcmp(native.GetArray(), played.data(),
                             sizeof(double) * 16) != 0) {
                 std::cerr << "trial " << trial << " kind " << kind
                           << " operation " << in.operation << " owner "

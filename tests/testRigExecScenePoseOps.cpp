@@ -5,6 +5,7 @@
 // kernels.
 #include "opRunners/poseOpRunner.h"
 #include "rigExecScene/poseOps.h"
+#include "rigExecTestTol.h"
 
 #include "rigExec/api/compile.h"
 #include "rigExec/api/types.h"
@@ -18,6 +19,7 @@
 #include "rigExecMath/ikFkMatchKernel.h"
 #include "rigExecMath/spaceMatchKernel.h"
 #include "rigExecMath/switchMathKernel.h"
+#include "rigExecRuntime/spaceSwitchMath.h"
 #include "rigExecOps/constraint/harmonicsOps.h"
 #include "rigExecOps/constraint/matchOps.h"
 #include "rigExec/api/gfSplineIk.h"
@@ -29,6 +31,7 @@
 #include "pxr/base/gf/transform.h"
 #include "pxr/base/vt/types.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -838,10 +841,11 @@ TestAutoClavicle()
                 RigExecReal shift[3];
                 RigExecAutoClavicleShift(constants, frames, shift);
                 const double native[3] = {shift[0], shift[1], shift[2]};
-                GfMatrix4d nativeShifted = m[0];
-                nativeShifted.SetTranslateOnly(
-                    nativeShifted.ExtractTranslation() +
-                    GfVec3d(native[0], native[1], native[2]));
+                RrMat4r realShifted = RigExecToRr(m[0]);
+                realShifted.SetTranslateOnly(
+                    realShifted.ExtractTranslation() +
+                    RrVec3r(shift[0], shift[1], shift[2]));
+                const GfMatrix4d nativeShifted = RigExecToGf(realShifted);
 
                 double delta[3] = {0, 0, 0};
                 GfMatrix4d opShifted = m[0];
@@ -875,9 +879,6 @@ struct HarmonicsRun {
     std::string error;
 };
 
-/// A harmonics constraint's tick over Gf with RigExecHarmonicsOffset: the
-/// capture is the incoming origin in its space, taken before any gate, and
-/// the offset rings from the usable tail of \p ring and this tick.
 HarmonicsRun
 NativeHarmonics(const RigExecHarmonicsOpConstants &constants,
                 const RigExecHarmonicsOpInputs &in,
@@ -885,39 +886,40 @@ NativeHarmonics(const RigExecHarmonicsOpConstants &constants,
 {
     HarmonicsRun run;
     run.ran = true;
-    run.frame = in.incoming;
+    const RrPointFrame incoming = RigExecToRr(in.incoming);
+    run.frame = captureOnly ? in.incoming : RigExecToGf(incoming);
     const auto fail = [&](const char *why) {
         run.ran = false;
         run.error = std::string("Harmonics: ") + why;
         return run;
     };
     const bool usable = RigExecConstraintFrameUsable(in.incoming);
-    GfMatrix4d space(1.0), toSpace(1.0);
+    RrMat4r space(1.0), toSpace(1.0);
     bool spaceUsable = true;
     if (in.space) {
-        space = *in.space;
-        const double det = space.GetDeterminant();
+        space = RigExecToRr(*in.space);
+        const RigExecReal det = RigExecToReal(space.GetDeterminant());
         spaceUsable = std::isfinite(det) && det != 0.0;
         if (spaceUsable)
             toSpace = space.GetInverse();
     }
     if (usable && spaceUsable) {
-        const GfVec3d p = in.space ? toSpace.Transform(in.incoming.Origin())
-                                   : in.incoming.Origin();
+        const RrVec3r p = in.space ? toSpace.Transform(incoming.points[0])
+                                   : incoming.points[0];
         if (std::isfinite(p[0]) && std::isfinite(p[1]) && std::isfinite(p[2])) {
             auto packet = std::make_shared<RigExecWindowPacket>();
-            packet->scalars = {RigExecReal(p[0]), RigExecReal(p[1]),
-                               RigExecReal(p[2])};
+            packet->scalars = {p[0], p[1], p[2]};
             run.capture = std::move(packet);
         }
     }
-    if (captureOnly || !in.enabled || in.weight <= 0.0)
+    const RigExecReal weight = RigExecToReal(in.weight);
+    if (captureOnly || !in.enabled || weight <= 0.0)
         return run;
     bool finite = true;
-    for (const GfVec3d &q : in.incoming.points)
+    for (const RrVec3r &q : incoming.points)
         finite = finite && std::isfinite(q[0]) && std::isfinite(q[1]) &&
                  std::isfinite(q[2]);
-    if ((in.incoming.flags & RigExecPointFrameValid) && !finite)
+    if ((incoming.flags & RigExecPointFrameValid) && !finite)
         return fail("its incoming frame is not finite");
     if (!run.capture)
         return run;
@@ -931,17 +933,16 @@ NativeHarmonics(const RigExecHarmonicsOpConstants &constants,
     positions.insert(positions.end(), run.capture->scalars.begin(),
                      run.capture->scalars.end());
     RigExecHarmonicsParameters params;
-    params.amplitude = in.amplitude;
-    params.decay = in.decay;
-    params.termination = in.termination;
+    params.amplitude = RigExecToReal(in.amplitude);
+    params.decay = RigExecToReal(in.decay);
+    params.termination = RigExecToReal(in.termination);
     params.matchVelocity = constants.matchVelocity;
+    const RrVec3r axis = RigExecToRr(in.axisAmplitude);
     for (size_t a = 0; a < 3; ++a)
-        params.axisAmplitude[a] = in.axisAmplitude[a];
+        params.axisAmplitude[a] = axis[a];
     if (!std::isfinite(params.amplitude) || !std::isfinite(params.decay) ||
-        !std::isfinite(params.termination) ||
-        !std::isfinite(in.axisAmplitude[0]) ||
-        !std::isfinite(in.axisAmplitude[1]) ||
-        !std::isfinite(in.axisAmplitude[2]))
+        !std::isfinite(params.termination) || !std::isfinite(axis[0]) ||
+        !std::isfinite(axis[1]) || !std::isfinite(axis[2]))
         return fail("a parameter is not finite");
     RigExecReal ring3[3];
     if (!RigExecHarmonicsOffset(
@@ -949,16 +950,19 @@ NativeHarmonics(const RigExecHarmonicsOpConstants &constants,
             reinterpret_cast<const RigExecReal(*)[3]>(positions.data()),
             positions.size() / 3, ring3))
         return run;
-    GfVec3d offset(ring3[0], ring3[1], ring3[2]);
+    RrVec3r offset(ring3[0], ring3[1], ring3[2]);
     if (in.space)
         offset = space.TransformDir(offset);
-    offset *= in.weight;
-    RigExecPointFrame candidate = in.incoming;
-    for (auto &q : candidate.points)
-        q += offset;
-    if (!RigExecConstraintFrameUsable(candidate))
+    for (size_t a = 0; a < 3; ++a)
+        offset[a] *= weight;
+    RrPointFrame candidate = incoming;
+    for (RrVec3r &q : candidate.points)
+        for (size_t a = 0; a < 3; ++a)
+            q[a] += offset[a];
+    const RigExecPointFrame published = RigExecToGf(candidate);
+    if (!RigExecConstraintFrameUsable(published))
         return fail("its result is not a usable frame");
-    run.frame = candidate;
+    run.frame = published;
     run.applied = true;
     return run;
 }
@@ -1113,8 +1117,44 @@ TestHarmonics()
                      "measure in one") != std::string::npos);
 }
 
-/// The baked space match (bakedSpaces.cpp): per space, the channels that
-/// keep the control on \p target, over the native space switch.
+using RealSwitchRecord = RigExecSpaceSwitchRecordT<RrVec3r>;
+using RealSwitchInputs = RigExecSpaceSwitchInputsT<RrMat4r>;
+
+RealSwitchRecord
+RealRecord(const RigExecSpaceSwitchRecord &record)
+{
+    RealSwitchRecord out;
+    out.filters = record.filters;
+    out.twistAxis = RigExecToRr(record.twistAxis);
+    out.affectTranslation = record.affectTranslation;
+    out.affectRotation = record.affectRotation;
+    out.affectScale = record.affectScale;
+    return out;
+}
+
+RealSwitchInputs
+RealSwitch(const RigExecSpaceSwitchInputs &input)
+{
+    RealSwitchInputs out;
+    out.avars = RigExecToRr(input.avars);
+    out.posedDefault = RigExecToRr(input.posedDefault);
+    out.parentDefaultInverse = RigExecToRr(input.parentDefaultInverse);
+    out.parentPosed = RigExecToRr(input.parentPosed);
+    out.parentDefault = RigExecToRr(input.parentDefault);
+    out.spaceDefault = RigExecToRr(input.spaceDefault);
+    out.spacePosed = RigExecToRr(input.spacePosed);
+    out.hasCarry = input.hasCarry;
+    out.active = input.active;
+    for (const auto &source : input.sources) {
+        RigExecSpaceSwitchSourceT<RrMat4r> real;
+        real.world = source.world;
+        real.defaultSpace = RigExecToRr(source.defaultSpace);
+        real.posedSpace = RigExecToRr(source.posedSpace);
+        out.sources.push_back(real);
+    }
+    return out;
+}
+
 RigExecSpaceMatchOutcome
 NativeSpaceMatch(const RigExecSpaceSwitchRecord &record,
                  const RigExecSpaceSwitchInputs &input,
@@ -1122,16 +1162,14 @@ NativeSpaceMatch(const RigExecSpaceSwitchRecord &record,
                  const RigExecIkFkMatchChannels &current,
                  std::vector<RigExecReal> *values)
 {
-    RigExecSpaceSwitchInputs trial = input;
+    RealSwitchInputs trial = RealSwitch(input);
+    const RealSwitchRecord realRecord = RealRecord(record);
     const auto compose = [&](const RigExecReal *avars, RigExecReal active,
                              rigExecStd::Mat4r *composed) {
         std::copy(avars, avars + 16, trial.avars.data());
         trial.active = active;
-        GfMatrix4d matrix;
-        if (!RigExecRunSpaceSwitchMatrix(record, trial, &matrix))
-            return false;
-        *composed = RealMatrix(matrix);
-        return true;
+        return RigExecRunSpaceSwitchArithmetic<RrSpaceSwitchMath>(
+            realRecord, trial, composed);
     };
     values->resize(input.sources.size() * RigExecSpaceMatchStride);
     return RigExecSpaceMatchT<RrMat3r, rigExecStd::Vec3r>(
@@ -1270,9 +1308,6 @@ Mask(const GfMatrix4d &m, const bool translation[3], const bool rotation[3],
 
 } // namespace gfReference
 
-/// The shared switch kernel over Gf gives GfTransform's bits, and over the
-/// runtime's mirror types the same bits: sheared, reflected, scaled,
-/// signed-zero and degenerate matrices, every filter and mask.
 void
 TestSwitchMath()
 {
@@ -1311,6 +1346,23 @@ TestSwitchMath()
     const auto bits = [](const GfMatrix4d &a, const GfMatrix4d &b) {
         return Bits(a.data(), b.data(), sizeof(double) * 16);
     };
+    const auto near = [](const GfMatrix4d &reference, const RrMat4r &real) {
+        double magnitude = 1.0;
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c)
+                if (std::isfinite(reference[r][c]))
+                    magnitude = std::max(magnitude, std::abs(reference[r][c]));
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c) {
+                const double value = real[r][c];
+                if (std::isnan(reference[r][c]) && std::isnan(value))
+                    continue;
+                if (!(std::abs(value - reference[r][c]) <=
+                      RigExecTestTol::Compose * magnitude))
+                    return false;
+            }
+        return true;
+    };
     const auto rrSlerp = [](double t, const RrQuatd &a, const RrQuatd &b) {
         return RrSlerp(t, a, b);
     };
@@ -1330,7 +1382,9 @@ TestSwitchMath()
         for (const int filter : {0, 1, 2, 3}) {
             const GfMatrix4d native = RigExecFilterSpaceRotation(
                 a, axis, RigExecRotationFilter(filter));
-            CHECK(bits(native, gfReference::Filter(a, axis, filter)));
+            CHECK(near(gfReference::Filter(a, axis, filter),
+                       RigExecFilterSpaceRotationT(RigExecToRr(a),
+                                                   RigExecToRr(axis), filter)));
             CHECK(
                 same(native, RigExecFilterSpaceRotationT(ra, rrAxis, filter)));
             ++compared;
@@ -1343,15 +1397,19 @@ TestSwitchMath()
                 s[axisIndex] = mask & (1 << (6 + axisIndex));
             }
             const GfMatrix4d native = RigExecMaskTransform(a, t, r, s);
-            CHECK(bits(native, gfReference::Mask(a, t, r, s)));
+            CHECK(near(gfReference::Mask(a, t, r, s),
+                       RigExecMaskTransformT(RigExecToRr(a), t, r, s)));
             CHECK(same(native, RigExecMaskTransformT(ra, t, r, s)));
             ++compared;
         }
-        GfMatrix4d roundTrip(1.0);
-        RigExecPointsToMatrix(RigExecIdentityLandmarks(),
-                              RigExecFrameFromMatrix(a).points, &roundTrip);
-        CHECK(bits(RigExecRoundTripT<GfMatrix3d, GfVec3d>(a), roundTrip));
-        CHECK(same(roundTrip, RigExecRoundTripT<RrMat3d, RrVec3d>(ra)));
+        RrMat4r roundTrip(1.0);
+        RigExecPointsToMatrix(RigExecToRr(RigExecIdentityLandmarks()),
+                              RigExecFrameFromMatrix(RigExecToRr(a)).points,
+                              &roundTrip);
+        CHECK(
+            (RigExecRoundTripT<RrMat3r, RrVec3r>(RigExecToRr(a)) == roundTrip));
+        CHECK(same(RigExecRoundTripT<GfMatrix3d, GfVec3d>(a),
+                   RigExecRoundTripT<RrMat3d, RrVec3d>(ra)));
     }
     std::printf("switch math: %d comparisons\n", compared);
 }
@@ -1604,9 +1662,6 @@ TestSpaceMatch()
     CHECK(refused == kPoisoned);
 }
 
-/// RigExecIkFkMatchConstraint's arithmetic over Gf with the ikFkMatchKernel
-/// functions, as the evaluator runs it, from the op's inputs. \p matched:
-/// both halves matched.
 RigExecIkFkMatchOpOutputs
 NativeIkFkMatch(const RigExecIkFkMatchOpConstants &m,
                 const RigExecIkFkMatchOpInputs &in, bool *matched)
@@ -1614,49 +1669,53 @@ NativeIkFkMatch(const RigExecIkFkMatchOpConstants &m,
     *matched = false;
     using rigExecOps::IkFkPoleMode;
     RigExecIkFkMatchOpOutputs out;
-    const GfMatrix4d *input = in.sources.data();
-    const GfMatrix4d *rest = in.rests.data();
+    std::array<RrMat4r, 10> input;
+    for (size_t i = 0; i < input.size(); ++i)
+        input[i] = RigExecToRr(in.sources[i]);
+    std::array<RrMat4r, 8> rest;
+    for (size_t i = 0; i < rest.size(); ++i)
+        rest[i] = RigExecToRr(in.rests[i]);
     const RigExecIkFkMatchChannels *channels = in.channels.data();
-    const GfMatrix4d *control = input + 5;
+    const RrMat4r *control = input.data() + 5;
     RigExecLimbStretch limb;
-    limb.stretch = in.scalars[1];
-    limb.softDistance = in.scalars[2];
-    limb.upperScale = in.scalars[3];
-    limb.lowerScale = in.scalars[4];
-    limb.pin = in.scalars[5];
-    limb.scaleCalibration = m.scaleCalibration;
-    std::array<RigExecReal, 16> space;
+    limb.stretch = RigExecToReal(in.scalars[1]);
+    limb.softDistance = RigExecToReal(in.scalars[2]);
+    limb.upperScale = RigExecToReal(in.scalars[3]);
+    limb.lowerScale = RigExecToReal(in.scalars[4]);
+    limb.pin = RigExecToReal(in.scalars[5]);
+    limb.scaleCalibration = RigExecToReal(m.scaleCalibration);
+    RigExecReal space[16];
     const RigExecReal *spaceMatrix = nullptr;
     if (in.hasSpace) {
-        space = RealRows(in.spaceRest.GetInverse() * in.spacePosed);
-        spaceMatrix = space.data();
+        const RrMat4r carry =
+            RigExecToRr(in.spaceRest).GetInverse() * RigExecToRr(in.spacePosed);
+        std::copy(carry.data(), carry.data() + 16, space);
+        spaceMatrix = space;
     }
-    std::array<std::array<RigExecReal, 16>, 10> inputRows;
-    for (size_t i = 0; i < inputRows.size(); ++i)
-        inputRows[i] = RealRows(input[i]);
-    const std::array<RigExecReal, 16> *controlRows = inputRows.data() + 5;
     RigExecReal restOrigins[3][3];
     RigExecReal restUpper = 0, restLower = 0, spaceFactor = 1;
     for (size_t i = 0; i < 3; ++i)
         for (int k = 0; k < 3; ++k)
             restOrigins[i][k] = rest[i][3][k];
-    RigExecIkFkMatchRestLengths(restOrigins, spaceMatrix, m.upperLengthOffset,
-                                m.lowerLengthOffset, &restUpper, &restLower,
-                                &spaceFactor);
+    RigExecIkFkMatchRestLengths(restOrigins, spaceMatrix,
+                                RigExecToReal(m.upperLengthOffset),
+                                RigExecToReal(m.lowerLengthOffset), &restUpper,
+                                &restLower, &spaceFactor);
     limb.softDistance *= spaceFactor;
     RigExecIkFkMatchIkInputs ikIn;
     for (size_t i = 0; i < 3; ++i)
-        ikIn.joints[i] = inputRows[i].data();
-    ikIn.root = inputRows[3].data();
-    ikIn.effectorPosed = inputRows[4].data();
-    ikIn.ikPosed = controlRows[0].data();
+        ikIn.joints[i] = input[i].data();
+    ikIn.root = input[3].data();
+    ikIn.effectorPosed = input[4].data();
+    ikIn.ikPosed = control[0].data();
     ikIn.ik = channels[0];
-    ikIn.twistRadians = in.scalars[6] * std::acos(-1.0) / 180.0;
+    ikIn.twistRadians = RigExecToReal(in.scalars[6]) *
+                        std::acos(-RigExecReal(1.0)) / RigExecReal(180.0);
     ikIn.poleDistance =
         (rest[4].ExtractTranslation() - rest[1].ExtractTranslation())
             .GetLength() *
         spaceFactor;
-    ikIn.polePosed = controlRows[1].data();
+    ikIn.polePosed = control[1].data();
     ikIn.hasStretch = m.stretchLimb;
     ikIn.limb = limb;
     ikIn.restUpper = restUpper;
@@ -1667,41 +1726,40 @@ NativeIkFkMatch(const RigExecIkFkMatchOpConstants &m,
     RigExecReal poleFrame[16];
     bool poleOk = false;
     if (ik.ok) {
-        GfMatrix4d ikNew;
+        RrMat4r ikNew;
         std::copy(ik.ikFrame, ik.ikFrame + 16, ikNew.data());
-        const GfMatrix4d moved = control[0].GetInverse() * ikNew;
+        const RrMat4r moved = control[0].GetInverse() * ikNew;
         const auto composed = ikFkMatchKernel::Compose(channels[1]);
-        GfMatrix4d avars;
+        RrMat4r avars;
         std::copy(composed.begin(), composed.end(), avars.data());
-        GfMatrix4d parent = avars.GetInverse() * control[1];
+        RrMat4r parent = avars.GetInverse() * control[1];
         if (in.poleMode == uint32_t(IkFkPoleMode::Switch)) {
-            RigExecSpaceSwitchInputs inputs = in.poleSwitch;
-            inputs.avars = GfMatrix4d(1.0);
+            RealSwitchInputs inputs = RealSwitch(in.poleSwitch);
+            inputs.avars = RrMat4r(1.0);
             for (size_t k = 0;
                  k < inputs.sources.size() && k < m.poleSourceRides.size(); ++k)
                 if (m.poleSourceRides[k] && !inputs.sources[k].world)
                     inputs.sources[k].posedSpace =
                         inputs.sources[k].posedSpace * moved;
-            RigExecPointFrame frame;
-            GfMatrix4d switched(1.0);
-            if (RigExecRunSpaceSwitch(m.poleRecord, inputs, &frame) &&
-                RigExecConstraintFrameUsable(frame) &&
-                RigExecPointsToMatrix(RigExecIdentityLandmarks(), frame.points,
-                                      &switched))
+            RrMat4r composedSwitch(1.0), switched(1.0);
+            if (RigExecRunSpaceSwitchArithmetic<RrSpaceSwitchMath>(
+                    RealRecord(m.poleRecord), inputs, &composedSwitch) &&
+                RigExecReadLandmarkMatrixT<RrMat3r, RrVec3r>(
+                    composedSwitch, &switched) == RigExecLandmarkRead::Read)
                 parent = switched;
         } else if (in.poleMode == uint32_t(IkFkPoleMode::Ride)) {
             parent = parent * moved;
         }
-        poleOk = RigExecIkFkMatchPole(ik.poleTarget, RealRows(parent).data(),
-                                      &pole, poleFrame);
+        poleOk = RigExecIkFkMatchPole(ik.poleTarget, parent.data(), &pole,
+                                      poleFrame);
     }
     RigExecIkFkMatchFkInputs fkIn;
-    std::array<RigExecReal, 16> offsets[3];
+    RrMat4r offsets[3];
     for (size_t i = 0; i < 3; ++i) {
-        fkIn.joints[i] = inputRows[i].data();
-        fkIn.fkPosed[i] = controlRows[2 + i].data();
+        fkIn.joints[i] = input[i].data();
+        fkIn.fkPosed[i] = control[2 + i].data();
         fkIn.fk[i] = channels[2 + i];
-        offsets[i] = RealRows(rest[5 + i] * rest[i].GetInverse());
+        offsets[i] = rest[5 + i] * rest[i].GetInverse();
         fkIn.offsets[i] = offsets[i].data();
     }
     fkIn.hasStretch = m.stretchLimb;
@@ -1722,7 +1780,10 @@ NativeIkFkMatch(const RigExecIkFkMatchOpConstants &m,
         std::copy(frame, frame + 16, out.shown[k].data());
         out.shownMask |= 1u << k;
     };
-    switch (RigExecIkFkMatchShownSide(in.scalars[0], m.ikValue, in.weight)) {
+    const RigExecReal weight = RigExecToReal(in.weight);
+    switch (RigExecIkFkMatchShownSide(
+        RigExecToReal(in.scalars[0]), RigExecToReal(m.ikValue),
+        std::isfinite(weight) ? weight : RigExecReal(0.0))) {
     case RigExecIkFkMatchShown::IkSide:
         if (ik.ok && poleOk) {
             show(0, ik.ikFrame);

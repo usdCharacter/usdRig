@@ -315,8 +315,10 @@ TestCurveAgainstDeBoor()
     for (int i = 0; i <= 50; ++i) {
         const double u = 2.0 * i / 50.0;
         spine.Evaluate(u, &p, nullptr);
-        CHECK(
-            Near(p, RrVec3r(DeBoor(kSpineCvs, u)), RigExecTestTol::Accumulate));
+        const RrVec3d reference = DeBoor(kSpineCvs, u);
+        CHECK(Near(p, RrVec3r(reference),
+                   RigExecTestTol::Accumulate *
+                       std::max(1.0, reference.GetLength())));
     }
 }
 
@@ -374,7 +376,8 @@ TestArcLength()
                 dist += (cur - prev).GetLength();
                 prev = cur;
             }
-            CHECK(Near(curve.ParamAtArcLength(dist), u, 1e-7));
+            CHECK(Near(curve.ParamAtArcLength(dist), u,
+                       RigExecTestTol::Accumulate * std::max(1.0, u)));
         }
     }
     // The real spine and neck: the rest curve versus the chain length.

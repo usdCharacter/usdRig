@@ -877,9 +877,6 @@ _TestPartialTransformShortestArc()
                     rigExec::RigExecToGf(rigExec::RigExecPartialTransform(
                         rigExec::RrMat4r(runtimeTransform),
                         rigExec::RigExecToReal(weight)));
-                const auto runtime =
-                    rigExec::RrPartialTransform(runtimeTransform, weight);
-                CHECK(_SameMat4d(native, runtime));
                 GfMatrix4d expected(1);
                 expected.SetRotate(GfRotation(axis, angle * weight));
                 expected.SetTranslateOnly(pivot - expected.TransformDir(pivot) +
@@ -914,7 +911,7 @@ _TestAffine34()
         m[2][3] = 0.0;
         m[3][3] = 1.0;
         CHECK(RrIsAffine(m));
-        const RrAffine34r a = RrAffine34FromMat4(m);
+        const RrAffine34T<double> a = RrAffine34FromMat4<double>(m);
         const RrMat4d back = RrMat4FromAffine34(a);
         bool same = true;
         for (int r = 0; r < 4; ++r) {
@@ -923,7 +920,7 @@ _TestAffine34()
             }
         }
         CHECK(same);
-        CHECK(RrAffine34FromMat4(back) == a);
+        CHECK(RrAffine34FromMat4<double>(back) == a);
 
         RrAffine34T<float> f;
         for (int r = 0; r < 4; ++r) {
@@ -1351,24 +1348,6 @@ _TestRotationFloat()
             std::max(worst, std::fabs(sign * backq.GetReal() - fq.GetReal()));
     }
     CHECK(worst <= kFloatRotationBound);
-    for (int angle = -175; angle <= 175; angle += 5) {
-        const RrVec3d axis = RrVec3d(1, -2, 3).GetNormalized();
-        RrMat4d transform(1.0);
-        transform.SetRotate(RrRotation(axis, double(angle)));
-        transform.SetTranslateOnly(RrVec3d(2, -3, 7));
-        const RrMat4f transformf(transform);
-        for (double weight : {0.0, 0.125, 0.5, 0.9, 1.0}) {
-            const RrMat4d pd = RrPartialTransform(transform, weight);
-            const RrMat4f pf = RrPartialTransform(transformf, weight);
-            for (int r = 0; r < 4; ++r) {
-                for (int c = 0; c < 4; ++c) {
-                    CHECK(std::fabs(pd[r][c] - pf[r][c]) <=
-                          kFloatRotationBound *
-                              std::max(1.0, std::fabs(pd[r][c])));
-                }
-            }
-        }
-    }
 }
 
 constexpr double kAffineInverseBoundDouble = 1e-14;

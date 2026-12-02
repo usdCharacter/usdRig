@@ -480,8 +480,10 @@ TestKernelsAndMetric()
 {
     // the reference implementation.
     CHECK(Agrees(RigExecRbfGaussian(0.0, 1.0), 1.0, 0.0));
-    CHECK(Agrees(RigExecRbfGaussian(1.0, 1.0), std::exp(-1.0), 0.0));
-    CHECK(Agrees(RigExecRbfGaussian(2.0, 4.0), std::exp(-0.25), 0.0));
+    CHECK(
+        Agrees(RigExecRbfGaussian(1.0, 1.0), std::exp(RigExecReal(-1.0)), 0.0));
+    CHECK(Agrees(RigExecRbfGaussian(2.0, 4.0), std::exp(RigExecReal(-0.25)),
+                 0.0));
     CHECK(Agrees(RigExecRbfLinear(0.0, 2.0), 1.0, 0.0));
     CHECK(Agrees(RigExecRbfLinear(1.0, 2.0), 0.5, 0.0));
     CHECK(Agrees(RigExecRbfLinear(3.0, 2.0), 0.0, 0.0));
@@ -492,7 +494,7 @@ TestKernelsAndMetric()
     // RigLogic's three other weight functions at the ratio; the two the
     // fixture pins keep their own enum values and arithmetic.
     CHECK(Agrees(RigExecRbfEvalKernel(RigExecRbfKernel::Exponential, 1.0, 2.0),
-                 std::exp(-1.0), 0.0));
+                 std::exp(RigExecReal(-1.0)), 0.0));
     CHECK(Agrees(RigExecRbfEvalKernel(RigExecRbfKernel::Cubic, 1.0, 2.0), 0.875,
                  0.0));
     CHECK(Agrees(RigExecRbfEvalKernel(RigExecRbfKernel::Quintic, 1.0, 2.0),
@@ -508,7 +510,7 @@ TestKernelsAndMetric()
     for (double angle : {0.1, 0.7, 1.3, 2.9}) {
         const double width = 0.37;
         CHECK(RigExecRbfCombine(angle, width, 0.0, 0.0, true, false) ==
-              angle / width);
+              RigExecReal(angle) / RigExecReal(width));
     }
     // Right-angled triangle when both channels are on.
     {
