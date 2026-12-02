@@ -14,6 +14,7 @@
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
 #include "rigExecMath/realConvert.h"
+#include "rigExecMath/runtimeMath.h"
 
 #include <algorithm>
 #include <array>
@@ -64,62 +65,91 @@ MatrixToFrame(const std::array<Double, 4> &rest, const M &matrix)
     return frame;
 }
 
-inline RigExecReal
-TriangleAngle(RigExecReal a, RigExecReal b, RigExecReal c)
+using ScratchVec = RrVec3T<RigExecScratch>;
+using ScratchPoints = std::array<ScratchVec, 4>;
+
+template <class V>
+ScratchVec
+Widen(const V &v)
+{
+    return ScratchVec(RigExecScratch(v[0]), RigExecScratch(v[1]),
+                      RigExecScratch(v[2]));
+}
+
+template <class V>
+V
+Narrow(const ScratchVec &v)
+{
+    return V(RigExecReal(v[0]), RigExecReal(v[1]), RigExecReal(v[2]));
+}
+
+inline RigExecScratch
+TriangleAngle(RigExecScratch a, RigExecScratch b, RigExecScratch c)
 {
     if (a < b)
         std::swap(a, b);
-    const RigExecReal mu = b >= c ? c - (a - b) : b - (a - c);
-    const RigExecReal numerator = ((a - b) + c) * mu;
-    const RigExecReal denominator = (a + (b + c)) * ((a - c) + b);
+    const RigExecScratch mu = b >= c ? c - (a - b) : b - (a - c);
+    const RigExecScratch numerator = ((a - b) + c) * mu;
+    const RigExecScratch denominator = (a + (b + c)) * ((a - c) + b);
     if (!(numerator > 0))
         return 0;
     if (!(denominator > 0))
-        return std::acos(-RigExecReal(1.0));
+        return std::acos(-RigExecScratch(1.0));
     return 2 * std::atan(std::sqrt(numerator / denominator));
 }
 
-/// Rodrigues: \p v about the unit \p axis by \p angle.
-template <class Point, class Double>
-Double
-Rotate(const Double &v, const Double &axis, RigExecReal angle)
+inline ScratchVec
+Rotate(const ScratchVec &v, const ScratchVec &axis, RigExecScratch angle)
 {
-    using Math = RigExecDualQuatMath<Point, Double>;
-    const RigExecReal c = std::cos(angle);
-    const RigExecReal s = std::sin(angle);
-    return v * c + Math::Cross(axis, v) * s +
-           axis * Math::Dot(axis, v) * (1 - c);
+    const RigExecScratch c = std::cos(angle);
+    const RigExecScratch s = std::sin(angle);
+    return v * c + RrCross(axis, v) * s + axis * (RrDot(axis, v) * (1 - c));
 }
 
-/// A rigid frame at \p origin along \p ex, \p eyCandidate orthogonalized
-/// against it (a world axis when parallel), keeping the rest handle lengths.
-template <class Point, class Double, class F>
-F
-FrameFromAxes(const std::array<Double, 4> &rest, const Double &origin,
-              const Double &ex, const Double &eyCandidate)
+template <class Double>
+ScratchPoints
+FrameFromAxes(const std::array<Double, 4> &rest, const ScratchVec &origin,
+              const ScratchVec &ex, const ScratchVec &eyCandidate)
 {
-    using Math = RigExecDualQuatMath<Point, Double>;
-    Double ey = eyCandidate - ex * Math::Dot(ex, eyCandidate);
+    ScratchVec ey = eyCandidate - ex * RrDot(ex, eyCandidate);
     if (ey.GetLength() < kRigExecLengthEpsilon) {
-        const Double axes[3] = {Double(0, 1, 0), Double(0, 0, 1),
-                                Double(1, 0, 0)};
-        for (const Double &axis : axes) {
-            ey = axis - ex * Math::Dot(ex, axis);
+        const ScratchVec axes[3] = {ScratchVec(0.0, 1.0, 0.0),
+                                    ScratchVec(0.0, 0.0, 1.0),
+                                    ScratchVec(1.0, 0.0, 0.0)};
+        for (const ScratchVec &axis : axes) {
+            ey = axis - ex * RrDot(ex, axis);
             if (ey.GetLength() >= kRigExecLengthEpsilon)
                 break;
         }
     }
     ey.Normalize();
-    Double ez = Math::Cross(ex, ey);
+    ScratchVec ez = RrCross(ex, ey);
     ez.Normalize();
-    const RigExecReal lx = rest[1].GetLength();
-    const RigExecReal ly = rest[2].GetLength();
-    const RigExecReal lz = rest[3].GetLength();
+    return {origin, ex * Widen(rest[1]).GetLength(),
+            ey * Widen(rest[2]).GetLength(), ez * Widen(rest[3]).GetLength()};
+}
+
+inline void
+ScaleAlong(ScratchPoints *points, const ScratchVec &dir, RigExecScratch factor)
+{
+    if (!std::isfinite(factor) ||
+        std::abs(factor - 1.0) < kRigExecUnitScaleTolerance)
+        return;
+    const RigExecScratch dl = dir.GetLength();
+    if (dl < kRigExecLengthEpsilon)
+        return;
+    const ScratchVec u = dir / dl;
+    for (size_t a = 1; a < 4; ++a)
+        (*points)[a] += u * ((factor - 1.0) * RrDot((*points)[a], u));
+}
+
+template <class F, class Double>
+F
+NarrowFrame(const ScratchPoints &points)
+{
     F f;
-    f.points[0] = origin;
-    f.points[1] = ex * lx;
-    f.points[2] = ey * ly;
-    f.points[3] = ez * lz;
+    for (size_t i = 0; i < 4; ++i)
+        f.points[i] = Narrow<Double>(points[i]);
     f.flags = kFrameValid;
     return f;
 }
@@ -278,23 +308,25 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
                             const std::array<std::array<Double, 4>, 3> &rest,
                             const P &params)
 {
-    using Math = RigExecDualQuatMath<Point, Double>;
+    using S = RigExecScratch;
+    using V = chainSolverDetail::ScratchVec;
     using chainSolverDetail::Rotate;
-    const RigExecReal pi = std::acos(-RigExecReal(1.0));
-    const Double root = rootFrame.points[0];
-    const Double goal = effectorFrame.points[0];
-    const Double pole = poleFrame.points[0];
-    const RigExecReal l1 = std::max(params.upperLength, kRigExecMinLength);
-    const RigExecReal l2 = std::max(params.lowerLength, kRigExecMinLength);
-    const RigExecReal chain = l1 + l2;
+    using chainSolverDetail::Widen;
+    const S pi = std::acos(-S(1.0));
+    const V root = Widen(rootFrame.points[0]);
+    const V goal = Widen(effectorFrame.points[0]);
+    const V pole = Widen(poleFrame.points[0]);
+    const S l1 = std::max(S(params.upperLength), S(kRigExecMinLength));
+    const S l2 = std::max(S(params.lowerLength), S(kRigExecMinLength));
+    const S chain = l1 + l2;
 
-    const Double toGoal = goal - root;
-    const RigExecReal dist = toGoal.GetLength();
-    Double aim;
+    const V toGoal = goal - root;
+    const S dist = toGoal.GetLength();
+    V aim;
     if (dist > kRigExecLengthEpsilon) {
         aim = toGoal / dist;
     } else {
-        const Double rootAim = rootFrame.points[1];
+        const V rootAim = Widen(rootFrame.points[1]);
         if (rootAim.GetLength() < kRigExecLengthEpsilon) {
             std::array<F, 3> failed = {rootFrame, rootFrame, effectorFrame};
             for (F &f : failed)
@@ -304,31 +336,26 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
         aim = rootAim.GetNormalized();
     }
 
-    RigExecReal reach = dist;
-    RigExecReal s1 = l1, s2 = l2;
+    S reach = dist;
+    S s1 = l1, s2 = l2;
     if (params.softDistancePolicy) {
-        // The limb model sets the lengths; the solve reaches what they allow.
-        RigExecLimbSegmentLengths(l1, l2, dist, (pole - root).GetLength(),
-                                  (goal - pole).GetLength(), params.limb, &s1,
-                                  &s2);
-        s1 = std::max(s1, kRigExecMinLength);
-        s2 = std::max(s2, kRigExecMinLength);
+        RigExecLimbSegmentLengthsT<S>(
+            l1, l2, dist, (pole - root).GetLength(), (goal - pole).GetLength(),
+            RigExecLimbStretchAs<S>(params.limb), &s1, &s2);
+        s1 = std::max(s1, S(kRigExecMinLength));
+        s2 = std::max(s2, S(kRigExecMinLength));
         reach = std::min(dist, s1 + s2);
     } else {
-        // clampWithSoftness: past chain - soft, ease toward the chain.
-        const RigExecReal soft =
-            std::max(params.softness, RigExecReal(0.0)) * chain;
+        const S soft = std::max(S(params.softness), S(0.0)) * chain;
         if (soft > kRigExecLengthEpsilon && dist > chain - soft)
             reach = chain - soft * std::exp(-(dist - (chain - soft)) / soft);
         else if (dist > chain)
             reach = chain;
-        // uniformSegments: blend toward the stretch that reaches the goal.
         if (dist > reach && params.stretch > 0.0) {
-            const RigExecReal factor =
-                RigExecReal(1.0) +
-                (dist / chain - RigExecReal(1.0)) *
-                    std::min(std::max(params.stretch, RigExecReal(0.0)),
-                             RigExecReal(1.0));
+            const S factor =
+                S(1.0) +
+                (dist / chain - S(1.0)) *
+                    std::min(std::max(S(params.stretch), S(0.0)), S(1.0));
             if (factor > 1.0) {
                 s1 = l1 * factor;
                 s2 = l2 * factor;
@@ -337,59 +364,57 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
         }
     }
     reach = std::min(reach, s1 + s2);
-    reach = std::max(reach, std::abs(s1 - s2) + kRigExecLengthEpsilon);
+    reach = std::max(reach, std::abs(s1 - s2) + S(kRigExecLengthEpsilon));
 
-    // Bend plane: the pole, else the rest up, else the world axis least
-    // parallel to the aim, turned by the preferred bend.
-    Double poleDir = pole - root;
-    poleDir -= aim * Math::Dot(aim, poleDir);
-    Double bendUp;
+    V poleDir = pole - root;
+    poleDir -= aim * RrDot(aim, poleDir);
+    V bendUp;
     if (poleDir.GetLength() > kRigExecLengthEpsilon) {
         bendUp = poleDir.GetNormalized();
     } else {
-        Double candidate = rest[0][2];
-        candidate -= aim * Math::Dot(aim, candidate);
+        V candidate = Widen(rest[0][2]);
+        candidate -= aim * RrDot(aim, candidate);
         if (candidate.GetLength() < kRigExecLengthEpsilon) {
-            const Double axes[3] = {Double(1, 0, 0), Double(0, 1, 0),
-                                    Double(0, 0, 1)};
-            RigExecReal best = 2.0;
-            for (const Double &axis : axes) {
-                const RigExecReal align = std::abs(Math::Dot(axis, aim));
+            const V axes[3] = {V(1.0, 0.0, 0.0), V(0.0, 1.0, 0.0),
+                               V(0.0, 0.0, 1.0)};
+            S best = 2.0;
+            for (const V &axis : axes) {
+                const S align = std::abs(RrDot(axis, aim));
                 if (align < best) {
                     best = align;
-                    candidate = axis - aim * Math::Dot(aim, axis);
+                    candidate = axis - aim * RrDot(aim, axis);
                 }
             }
         }
-        bendUp = Rotate<Point, Double>(candidate.GetNormalized(), aim,
-                                       params.preferredBendRadians);
+        bendUp = Rotate(candidate.GetNormalized(), aim,
+                        S(params.preferredBendRadians));
     }
     if (params.twistRadians != 0.0 && std::isfinite(params.twistRadians))
-        bendUp = Rotate<Point, Double>(bendUp, aim, params.twistRadians);
-    Double bendAxis = Math::Cross(aim, bendUp);
+        bendUp = Rotate(bendUp, aim, S(params.twistRadians));
+    V bendAxis = RrCross(aim, bendUp);
     if (bendAxis.GetLength() < kRigExecLengthEpsilon)
-        bendAxis = Math::Cross(
-            aim, Rotate<Point, Double>(bendUp, aim, RigExecReal(0.5) * pi));
+        bendAxis = RrCross(aim, Rotate(bendUp, aim, S(0.5) * pi));
     bendAxis.Normalize();
 
-    const RigExecReal alpha = chainSolverDetail::TriangleAngle(s1, reach, s2);
-    const Double upperDir = Rotate<Point, Double>(aim, bendAxis, alpha);
-    const Double mid = root + upperDir * s1;
-    const Double endPos = root + aim * reach;
-    const Double lowerDir = (endPos - mid).GetNormalized();
+    const S alpha = chainSolverDetail::TriangleAngle(s1, reach, s2);
+    const V upperDir = Rotate(aim, bendAxis, alpha);
+    const V mid = root + upperDir * s1;
+    const V endPos = root + aim * reach;
+    const V lowerDir = (endPos - mid).GetNormalized();
 
-    std::array<F, 3> out;
-    out[0] = chainSolverDetail::FrameFromAxes<Point, Double, F>(
-        rest[0], root, upperDir, bendUp);
-    out[1] = chainSolverDetail::FrameFromAxes<Point, Double, F>(
-        rest[1], mid, lowerDir, bendUp);
+    chainSolverDetail::ScratchPoints upper =
+        chainSolverDetail::FrameFromAxes(rest[0], root, upperDir, bendUp);
+    chainSolverDetail::ScratchPoints lower =
+        chainSolverDetail::FrameFromAxes(rest[1], mid, lowerDir, bendUp);
     if (params.scaleSegments) {
-        RigExecScaleFrameAlong(out[0].points.data(), upperDir, s1 / l1);
-        RigExecScaleFrameAlong(out[1].points.data(), lowerDir,
-                               (endPos - mid).GetLength() / l2);
+        chainSolverDetail::ScaleAlong(&upper, upperDir, s1 / l1);
+        chainSolverDetail::ScaleAlong(&lower, lowerDir,
+                                      (endPos - mid).GetLength() / l2);
     }
 
-    // The space scales the published handles, so children read its scale.
+    std::array<F, 3> out;
+    out[0] = chainSolverDetail::NarrowFrame<F, Double>(upper);
+    out[1] = chainSolverDetail::NarrowFrame<F, Double>(lower);
     if (params.space != decltype(params.space)(1.0)) {
         for (size_t f = 0; f < 2; ++f) {
             for (size_t a = 1; a < 4; ++a) {
@@ -406,7 +431,7 @@ RigExecSolveTwoBoneIkKernel(const F &rootFrame, const F &effectorFrame,
     }
 
     F end = effectorFrame;
-    end.points[0] = endPos;
+    end.points[0] = chainSolverDetail::Narrow<Double>(endPos);
     out[2] = end;
     return out;
 }
