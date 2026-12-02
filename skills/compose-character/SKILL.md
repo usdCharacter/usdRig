@@ -1,6 +1,6 @@
 ---
 name: compose-character
-description: Compose, fit, or rebuild a USD character rig using usdRig's reusable leg, spine, torso, arm, head, eye, and mouth components. Use for assembling a new character or adapting an existing rig to asset_lib/components, including fit layers, component bindings, deformation attachments, validation, and handoffs of controls, poses, and checkout-relative rebuild recipes.
+description: Compose, fit, or rebuild a USD character rig using usdRig's reusable leg, spine, torso, arm, head, eye, and mouth components. Use for assembling a new character or adapting an existing rig to asset_lib/components, including fit layers, component bindings, deformation attachments, validation, reference-driven gait and deformation review, and handoffs of controls, poses, and checkout-relative rebuild recipes.
 ---
 
 # Compose a character with usdRig
@@ -196,6 +196,46 @@ refitting to another character needs different geometric expectations.
 Open the final entry asset as well as the model to catch broken references or
 namespace remapping. Review representative viewport poses when available, and
 report separately if only numerical/composition checks were performed.
+
+### Tell a rig delivery from a guidance request
+
+Read the request before building anything. Treat
+a GitHub request to deliver a rig, one that names a character and asks for
+its rig, as a delivery: it ends in the entry, fit, bindings, composition
+and animation artifacts the request promised, proven through the package
+gate, and it is judged on those artifacts. Treat
+a request to improve reusable guidance as a guidance change: it changes
+the guidance text and is judged by replaying the cited intake against
+retained evidence. It does not build a character, does not change a shared
+component, and is not scored by a fresh delivery. Clarify an ambiguous or
+mixed request before anything is published.
+
+### Pair clean headless renders with labeled solved chains
+
+For a reference-driven gait request, record the references first: cite the
+anatomy, walking and running sources separately, state the view and time
+range each one supports, and note how the specimen's pose and proportions
+differ from this mesh. Record the mesh's declared axes, handedness and up
+axis alongside them.
+
+Then, for both sides, pair clean headless renders with
+labeled solved chains at rest, stance, lift and swing: each pair holds one
+clean uncropped render of the unannotated silhouette plus its labeled
+solved chain drawn over the identical camera, frame and evaluated mesh.
+Read each chain from the evaluated pose, never from authored curves:
+`rigexec.Rig.compile()` then `evaluate(frame)`, and on the pose
+`joint_paths()`, `joint_matrix()`, `control_paths()`, `control_frame()`
+and `moved_property("<mesh>.points")` (the bound methods in
+`python/_rigexec.cpp`). Follow the in-repo precedents: offscreen Storm
+rendering with guides over the evaluated rig in
+[render_media.py](../../docs/render_media.py) and
+[render_preview.py](../../examples/2d/rubberhose/render_preview.py) (its
+`--guides` pass draws the joint/control pass over the unlit mesh), and the
+signed-bend-side fold/inversion read in
+[check_limbs.py](../../examples/2d/rubberhose/check_limbs.py). A rest-stage
+render, a screenshot of authored keys, or a viewport look that never ran
+is not evidence of deformation. Keep shoulder/elbow/carpus and
+hip/stifle/hock as distinct landmarks rather than one chain.
 
 ### Package the delivery as one archive
 
