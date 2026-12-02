@@ -74,25 +74,6 @@ RigExecComposePoseAvars(double tx, double ty, double tz, double sx, double sy,
         RigExecToReal(rx), RigExecToReal(ry), RigExecToReal(rz),
         RigExecToReal(spin), std::string_view(order.GetText(), order.size()));
 }
-bool
-RigExecRunSpaceSwitchMatrix(const RigExecSpaceSwitchRecord &record,
-                            const RigExecSpaceSwitchInputs &input,
-                            GfMatrix4d *output)
-{
-    return output &&
-           RigExecRunSpaceSwitchArithmetic<PoseMath>(record, input, output);
-}
-bool
-RigExecRunSpaceSwitch(const RigExecSpaceSwitchRecord &record,
-                      const RigExecSpaceSwitchInputs &input,
-                      RigExecPointFrame *output)
-{
-    GfMatrix4d matrix(1.0);
-    if (!output || !RigExecRunSpaceSwitchMatrix(record, input, &matrix))
-        return false;
-    *output = RigExecFrameFromMatrix(matrix);
-    return true;
-}
 RigExecPoseInterpolatorStatus
 RigExecRunPoseInterpolator(RigExecPoseInterpolatorRecord &record,
                            const RigExecPoseInterpolatorInputs &input,

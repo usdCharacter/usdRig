@@ -110,8 +110,8 @@ struct IkFkMatchState {
     SwitchRecord record;
 };
 
-/// RigExecRunSpaceSwitch, then its frame's matrix; false for a frame the
-/// pose walk would refuse (RigExecReadLandmarkMatrixT).
+/// The space switch's composed matrix read back through its landmarks;
+/// false for a frame the pose walk would refuse (RigExecReadLandmarkMatrixT).
 bool
 RunSwitch(const SwitchRecord &record, const SwitchInputs &input, Mat4r *out)
 {

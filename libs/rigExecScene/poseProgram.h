@@ -22,12 +22,6 @@ GfMatrix4d RigExecComposePoseAvars(double tx, double ty, double tz, double sx,
                                    double sy, double sz, double rx, double ry,
                                    double rz, double spin,
                                    const TfToken &order);
-bool RigExecRunSpaceSwitch(const RigExecSpaceSwitchRecord &,
-                           const RigExecSpaceSwitchInputs &,
-                           RigExecPointFrame *);
-bool RigExecRunSpaceSwitchMatrix(const RigExecSpaceSwitchRecord &,
-                                 const RigExecSpaceSwitchInputs &,
-                                 GfMatrix4d *);
 RigExecPoseInterpolatorStatus
 RigExecRunPoseInterpolator(RigExecPoseInterpolatorRecord &,
                            const RigExecPoseInterpolatorInputs &,

@@ -120,7 +120,7 @@ ToDouble(const Vec3f &v)
 /// Poses \p state's rest curve by \p table as the wire's drivers move it:
 /// the base drivers move the rest curve too, the drivers add their offset
 /// from their spaces, scaled into a posed point frame or carried by
-/// \p carry. Matches RigExecPoseWireDrivers bit for bit.
+/// \p carry.
 void
 PoseDrivers(const RigExecArray<Mat4r> &table, size_t t, size_t s, size_t bt,
             const RigExecArray<float> *weights,

@@ -14,8 +14,7 @@ namespace rigExecOps {
 namespace opIo {
 
 /// Re-bases each frame k of \p out that \p livePort marks onto \p restsPort's
-/// k-th rest, as RigExecSampleRibbonFrames does; nothing when either is
-/// unfed. \p out holds as many rests as frames.
+/// k-th rest; nothing when either is unfed. \p out holds as many rests as frames.
 inline void
 RebaseLive(const rigExec::RigExecOpIo &io,
            const rigExec::RigExecPortHandle &restsPort,

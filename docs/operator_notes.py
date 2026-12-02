@@ -800,7 +800,7 @@ values of it — the live one, whose producer is bound at the read phase
 declared on `rigExec:driverCurve`
 (`libs/rigExec/internal/crossDomainInputs.cpp:322-326`), and the bind-time
 (default-time) one (`libs/rigExec/internal/bakedPose.cpp:684-686`).
-`RigExecSampleRibbonFrames` (`libs/rigExec/internal/solverKernels.cpp:58`) samples
+The SampleRibbonFrames op (`libs/rigExecOps/solver/ribbonFramesOps.cpp`) samples
 both curves at equal arc length and transports a rotation-minimizing frame
 along each (`libs/rigExecMath/geometryKernels.cpp:833`), publishing the
 posed frames paired with their rests as one `computePointFrameArray`. Each
@@ -809,7 +809,7 @@ frame through the compiled solver-to-joint binding. What a wrap measures
 against is the bind-time curve.""",
         "wiring": [
             # rigEvaluatorCompile.cpp:670-691 resolves the target to its `.points`;
-            # with no target nothing is resolved and solverKernels.cpp:66
+            # with no target nothing is resolved and ribbonFramesOps.cpp:63
             # returns an empty array, so the mover downstream passes points
             # through untouched. NOT enforced: no compile error names this
             # relationship (grep rigEvaluator*.cpp for driverCurve -- every hit
@@ -884,7 +884,7 @@ ribbon.""",
             "the bind-time driver curve.",
             "`rigExec:sampleCount` is the run's cardinality. Below two the "
             "solver publishes no frames at all "
-            "(`libs/rigExec/internal/solverKernels.cpp:66`) and no joint element can "
+            "(`libs/rigExecOps/solver/ribbonFramesOps.cpp:63`) and no joint element can "
             "bind, and time-sampling it is rejected at compile "
             "(`libs/rigExec/internal/rigEvaluatorCompile.cpp:917-927`).",
         ],
