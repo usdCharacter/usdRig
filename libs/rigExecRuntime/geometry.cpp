@@ -3122,7 +3122,8 @@ RrGeoLookUpRevision(RrProgram *program, const eval::OpLookup &lookup,
                 std::vector<float> &narrowed =
                     rev.lookedUpNarrowed[size_t(lookup.part)];
                 narrowed.clear();
-                if (const auto *a = static_cast<const std::vector<double> *>(raw))
+                if (const auto *a =
+                        static_cast<const std::vector<double> *>(raw))
                     for (const double v : *a)
                         narrowed.push_back(float(v));
                 return lend(narrowed.data(), narrowed.size());

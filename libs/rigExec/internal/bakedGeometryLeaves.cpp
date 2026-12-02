@@ -455,7 +455,8 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
             return array(static_cast<VtIntArray *>(nullptr));
         case K::FloatArray:
             if (held.IsHolding<VtDoubleArray>()) {
-                const VtDoubleArray &authored = held.UncheckedGet<VtDoubleArray>();
+                const VtDoubleArray &authored =
+                    held.UncheckedGet<VtDoubleArray>();
                 VtFloatArray narrowed(authored.size());
                 for (size_t i = 0; i < authored.size(); ++i)
                     narrowed[i] = float(authored[i]);
@@ -721,9 +722,10 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
     }
     case Read::WireDropoff: {
         const VtValue v = leaf(leaves.decl.Role(Role::Dropoff));
-        return put(v.IsHolding<float>()
-                       ? RigExecReal(v.UncheckedGet<float>())
-                       : RigExecToReal(RigExecMoverParameters().dropoffDistance));
+        return put(
+            v.IsHolding<float>()
+                ? RigExecReal(v.UncheckedGet<float>())
+                : RigExecToReal(RigExecMoverParameters().dropoffDistance));
     }
     case Read::WirePosedPoints:
         return put(uint8_t(token(Role::PointFrame, "rest") == "posed" ? 1 : 0));

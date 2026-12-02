@@ -1147,11 +1147,11 @@ private:
             if (written->kind != 0) {
                 const auto &types = _f.manifest->coreTypes;
                 const bool matrix = written->kind == 3 || written->read;
-                const char *name =
-                    !matrix              ? "PointFrame"
-                    : written->kind == 1 ? "Bool"
-                    : std::is_same_v<RigExecReal, float> ? "Mat4f"
-                                                         : "Mat4d";
+                const char *name = !matrix              ? "PointFrame"
+                                   : written->kind == 1 ? "Bool"
+                                   : std::is_same_v<RigExecReal, float>
+                                       ? "Mat4f"
+                                       : "Mat4d";
                 const char *space = matrix ? "std" : "rig";
                 if (written->type >= types.size() || !types[written->type] ||
                     types[written->type]->name != name ||
