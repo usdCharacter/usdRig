@@ -239,8 +239,10 @@ RigExecBakedAddSolverOp(const RigExecBakedProgramImpl &B,
         version(node, DistributeTwistEnd(), s.endRead);
         read(node, DistributeTwistStartRest(), Read::TwistStartRest);
         read(node, DistributeTwistEndRest(), Read::TwistEndRest);
-        constant(node, DistributeTwistWeights(), s.twistWeights.data(),
-                 s.twistWeights.size() * sizeof(double));
+        const std::vector<RigExecReal> weights(s.twistWeights.begin(),
+                                               s.twistWeights.end());
+        constant(node, DistributeTwistWeights(), weights.data(),
+                 weights.size() * sizeof(RigExecReal));
         read(node, DistributeTwistTurns(), Read::TwistTurns);
         read(node, DistributeTwistJointRests(), Read::JointRests);
         read(node, DistributeTwistJointRestLive(), Read::JointRestLive);
@@ -276,9 +278,12 @@ RigExecBakedAddSolverOp(const RigExecBakedProgramImpl &B,
         version(node, SplineIkRoot(), s.rootRead);
         version(node, SplineIkMid(), s.midRead);
         version(node, SplineIkEnd(), s.endRead);
-        if (!s.splineRestWeights.empty())
-            constant(node, SplineIkVolumeWeights(), s.splineRestWeights.data(),
-                     s.splineRestWeights.size() * sizeof(double));
+        if (!s.splineRestWeights.empty()) {
+            const std::vector<RigExecReal> weights(s.splineRestWeights.begin(),
+                                                   s.splineRestWeights.end());
+            constant(node, SplineIkVolumeWeights(), weights.data(),
+                     weights.size() * sizeof(RigExecReal));
+        }
         read(node, SplineIkPreserveVolume(), Read::PreserveVolume);
         read(node, SplineIkMidFollow(), Read::MidFollow);
         read(node, SplineIkRoll(), Read::Roll);
