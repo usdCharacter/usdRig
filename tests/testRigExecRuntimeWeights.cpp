@@ -693,7 +693,7 @@ _SynthXformSeeds(fb::RigExecWireFile *file)
             entry->read = read;
             entry->transform = int32_t(k);
             entry->type =
-                _SynthTypeEntry(file, read ? rigExecStd::Mat4dType()
+                _SynthTypeEntry(file, read ? rigExecStd::Mat4rType()
                                            : rigExecRig::PointFrameType());
             written.push_back(std::move(entry));
         }

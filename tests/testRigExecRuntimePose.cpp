@@ -5438,7 +5438,7 @@ TestFrameMatrixGates()
             for (size_t col = 0; col < 4; ++col) {
                 same = same && std::memcmp(&actual[row][col],
                                            &expected[int(row)][int(col)],
-                                           sizeof(double)) == 0;
+                                           sizeof(actual[row][col])) == 0;
             }
         }
         CHECK(same);
