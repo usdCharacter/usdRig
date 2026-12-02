@@ -494,9 +494,11 @@ TestVolumeCorrect()
         for (size_t i = 0; i < envelope.size(); ++i)
             envelope[i] = 0.1f * (i % 12);
         const auto envelopeArray = ToArray(envelope);
-        const double bound =
+        const RigExecReal bound =
             RigExecBoundVolume(grid.points.data(), grid.points.size());
-        for (const double reference : {bound * 1.7, bound * 0.4, 0.0})
+        for (const RigExecReal reference :
+             {RigExecReal(bound * 1.7), RigExecReal(bound * 0.4),
+              RigExecReal(0.0)})
             for (const float strength : {1.0f, 0.35f, 0.0f}) {
                 std::vector<GfVec3f> expected = grid.points;
                 RigExecApplyVolumeCorrect(&expected, reference, strength);
@@ -509,24 +511,75 @@ TestVolumeCorrect()
     }
 }
 
-rigExecStd::Mat4d
-ToStd(const GfMatrix4d &m)
-{
-    rigExecStd::Mat4d out;
-    for (int r = 0; r < 4; ++r)
-        for (int c = 0; c < 4; ++c)
-            out._mtx[r][c] = m[r][c];
-    return out;
-}
-
 rigExecStd::Mat4r
-ToStdR(const GfMatrix4d &m)
+ToStd(const GfMatrix4d &m)
 {
     rigExecStd::Mat4r out;
     for (int r = 0; r < 4; ++r)
         for (int c = 0; c < 4; ++c)
             out._mtx[r][c] = RigExecReal(m[r][c]);
     return out;
+}
+
+GfVec3f
+TransformReal(const RrMat4r &m, const GfVec3f &p)
+{
+    const RrVec3r q = m.TransformAffine(RrVec3r(p[0], p[1], p[2]));
+    return GfVec3f(float(q[0]), float(q[1]), float(q[2]));
+}
+
+template <class Div, class Settings>
+bool
+LatticeGridReal(std::vector<GfVec3f> *points, const std::vector<GfVec3f> &posed,
+                const Div &divisions, const Settings &settings,
+                const GfMatrix4d &targetToLattice,
+                const GfMatrix4d &latticeToTarget,
+                const GfMatrix4d &cageToLattice)
+{
+    bool ok = false;
+    RigExecTestInGf(points, [&](std::vector<RrVec3f> *rr) {
+        ok = RigExecApplyLatticeGridKernel<RrVec3f, RrVec3r>(
+            rr, RigExecTestRr(posed), divisions, settings,
+            RigExecToRr(targetToLattice), RigExecToRr(latticeToTarget),
+            RigExecToRr(cageToLattice));
+    });
+    return ok;
+}
+
+template <class Settings>
+bool
+SurfaceSnapReal(std::vector<GfVec3f> *points,
+                const std::vector<GfVec3f> &surface,
+                const std::vector<int> &counts, const std::vector<int> &indices,
+                const Settings &settings, const GfMatrix4d &toSurface,
+                const GfMatrix4d &toTarget, const GfMatrix4d &surfaceToMetric)
+{
+    bool ok = false;
+    RigExecTestInGf(points, [&](std::vector<RrVec3f> *rr) {
+        ok = RigExecApplySurfaceSnapKernel<RrVec3f, RrVec3r>(
+            rr, RigExecTestRr(surface), counts, indices, settings,
+            RigExecToRr(toSurface), RigExecToRr(toTarget),
+            RigExecToRr(surfaceToMetric));
+    });
+    return ok;
+}
+
+GfMatrix4d
+MatrixInPointFrameReal(const GfMatrix4d &transform, const GfMatrix4d *space,
+                       const GfMatrix4d *reference,
+                       const GfMatrix4d *referenceSpace, bool posedPoints,
+                       const GfMatrix4d *carry)
+{
+    RrMat4r storage[4];
+    const auto real = [&](const GfMatrix4d *m, int k) -> const RrMat4r * {
+        if (!m)
+            return nullptr;
+        storage[k] = RigExecToRr(*m);
+        return &storage[k];
+    };
+    return RigExecToGf(RigExecMatrixInPointFrameT<RrVec3r>(
+        RigExecToRr(transform), real(space, 0), real(reference, 1),
+        real(referenceSpace, 2), posedPoints, real(carry, 3)));
 }
 
 void
@@ -952,9 +1005,8 @@ TestLattice()
                 const Points posedCageArray = ToStd(posedCage);
 
                 std::vector<GfVec3f> expected = grid.points;
-                CHECK((RigExecApplyLatticeGridKernel<GfVec3f, GfVec3d>(
-                    &expected, posedCage, d, s, toLattice, fromLattice,
-                    cageToLattice)));
+                CHECK(LatticeGridReal(&expected, posedCage, d, s, toLattice,
+                                      fromLattice, cageToLattice));
                 CHECK(expected != grid.points);
                 Node spaced(Lattice(),
                             {&LatticePoints(), &LatticePosedCage(),
@@ -972,9 +1024,9 @@ TestLattice()
 
                 // Unfed spaces are identity.
                 expected = grid.points;
-                CHECK((RigExecApplyLatticeGridKernel<GfVec3f, GfVec3d>(
-                    &expected, posedCage, d, s, GfMatrix4d(1.0),
-                    GfMatrix4d(1.0), GfMatrix4d(1.0))));
+                CHECK(LatticeGridReal(&expected, posedCage, d, s,
+                                      GfMatrix4d(1.0), GfMatrix4d(1.0),
+                                      GfMatrix4d(1.0)));
                 Node plain(Lattice(), {&LatticePoints(), &LatticePosedCage()},
                            LatticeOut(), &payload);
                 CheckLattice(plain, {&in, &posedCageArray}, expected, true,
@@ -984,11 +1036,11 @@ TestLattice()
                 const Points shortCage(posedCageArray.Data(),
                                        posedCageArray.Size() - 1);
                 std::vector<GfVec3f> refused = grid.points;
-                CHECK((!RigExecApplyLatticeGridKernel<GfVec3f, GfVec3d>(
+                CHECK(!LatticeGridReal(
                     &refused,
                     std::vector<GfVec3f>(posedCage.begin(),
                                          posedCage.end() - 1),
-                    d, s, GfMatrix4d(1.0), GfMatrix4d(1.0), GfMatrix4d(1.0))));
+                    d, s, GfMatrix4d(1.0), GfMatrix4d(1.0), GfMatrix4d(1.0)));
                 CheckLattice(plain, {&in, &shortCage}, {}, false, "short cage");
             }
 }
@@ -1283,7 +1335,7 @@ TestSurfaceProject()
                             {f[0], f[1], f[3], f[1], f[2], f[3]});
                     }
                 std::vector<GfVec3f> expected = target.points;
-                const bool ok = RigExecApplySurfaceSnapKernel<GfVec3f, GfVec3d>(
+                const bool ok = SurfaceSnapReal(
                     &expected, surface.points, surface.counts, surface.indices,
                     s, toSurface, toTarget, toMetric);
                 CHECK(ok);
@@ -1312,9 +1364,9 @@ TestSurfaceProject()
         SurfaceProjectPayload bad;
         bad.settings.mask.assign(3, 1.0f);
         std::vector<GfVec3f> refused = target.points;
-        CHECK((!RigExecApplySurfaceSnapKernel<GfVec3f, GfVec3d>(
-            &refused, surface.points, surface.counts, surface.indices,
-            bad.settings, GfMatrix4d(1.0), GfMatrix4d(1.0), GfMatrix4d(1.0))));
+        CHECK(!SurfaceSnapReal(&refused, surface.points, surface.counts,
+                               surface.indices, bad.settings, GfMatrix4d(1.0),
+                               GfMatrix4d(1.0), GfMatrix4d(1.0)));
         Node refusing(SurfaceProject(),
                       {&SurfaceProjectPoints(), &SurfaceProjectSurface(),
                        &SurfaceProjectCounts(), &SurfaceProjectIndices()},
@@ -1361,7 +1413,7 @@ TestMatrixDeform()
             std::vector<GfVec3f> expected = points;
             if (radial)
                 for (GfVec3f &p : expected)
-                    p = GfVec3f(t.TransformAffine(GfVec3d(p)));
+                    p = TransformReal(RigExecToRr(t), p);
             else
                 RigExecApplyWeightedMatrixSimd(points.data(), expected.data(),
                                                1.0f, points.size(), t);
@@ -1375,9 +1427,9 @@ TestMatrixDeform()
             // Weighted.
             if (radial)
                 for (size_t i = 0; i < points.size(); ++i)
-                    expected[i] =
-                        GfVec3f(RigExecPartialTransform(t, envelope[i])
-                                    .TransformAffine(GfVec3d(points[i])));
+                    expected[i] = TransformReal(
+                        RigExecPartialTransform(RigExecToRr(t), envelope[i]),
+                        points[i]);
             else
                 RigExecApplyWeightedMatrixSimd(points.data(), expected.data(),
                                                envelope.data(), points.size(),
@@ -1422,14 +1474,14 @@ TestMatrixDeform()
     }
 }
 
-using MatrixMath = rigExec::eval::MatrixKernelMath<Vec3f, rigExecStd::Vec3d,
-                                                   rigExecStd::Mat4d>;
+using MatrixMath = rigExec::eval::MatrixKernelMath<Vec3f, rigExecStd::Vec3r,
+                                                   rigExecStd::Mat4r>;
 
 /// The matrix kernel's bits, with no walk memo, over \p in.
 Points
 MatrixKernel(const rigExec::eval::EnvelopePacketView &view,
              const std::vector<float> &dense, bool radial,
-             const rigExecStd::Mat4d &transform, const Points &in, bool simd)
+             const rigExecStd::Mat4r &transform, const Points &in, bool simd)
 {
     Points out(in.Size());
     rigExec::eval::ApplyAcceptedMatrixKernel<MatrixMath>(
@@ -1499,7 +1551,7 @@ TestMatrixDeformWeights()
             {
                 MatrixDeformPayload payload;
                 payload.radial = radial;
-                const rigExecStd::Mat4d transform = ToStd(t);
+                const rigExecStd::Mat4r transform = ToStd(t);
                 const auto check = [&](const char *what, bool ran,
                                        const Points &actual,
                                        const Points &expected) {
@@ -1646,7 +1698,7 @@ TestSparseWalkReuseKeepsTheKernelBits()
         GfMatrix4d t(1.0);
         t.SetRotate(GfRotation(GfVec3d(1, 0.5, 0.2), 40.0));
         t.SetTranslateOnly(GfVec3d(0.5, -1, 2));
-        rigExecStd::Mat4d transform = ToStd(t);
+        rigExecStd::Mat4r transform = ToStd(t);
         uint8_t arm = radial ? 1 : 0;
         auto state = RigExecRunState::Create(program);
         const auto bind = [&](RigExecRunState &s) {
@@ -1755,7 +1807,7 @@ TestSkin()
     shear[1][0] = 0.4;
     shear.SetTranslateOnly(GfVec3d(0.5, 0.25, -1));
     const std::vector<GfMatrix4d> gf = {turn, squash, shear, GfMatrix4d(1.0)};
-    std::vector<rigExecStd::Mat4d> mats;
+    std::vector<rigExecStd::Mat4r> mats;
     for (const GfMatrix4d &m : gf)
         mats.push_back(ToStd(m));
     const auto transforms = ToArray(mats);
@@ -1835,7 +1887,7 @@ TestSkin()
     CHECK(!node.Run({&in, &transforms, &indexArray, &negativeArray}, &actual));
     const RigExecArray<float> shortArray(weights.data(), weights.size() - 1);
     CHECK(!node.Run({&in, &transforms, &indexArray, &shortArray}, &actual));
-    std::vector<rigExecStd::Mat4d> projective = mats;
+    std::vector<rigExecStd::Mat4r> projective = mats;
     projective[1][0][3] = 0.5;
     const auto projectiveArray = ToArray(projective);
     CHECK(
@@ -1900,7 +1952,7 @@ TestSkin()
             skin.method = method;
             skin.elementSize = elementSize;
             const auto run = [&](bool joints, bool grouped, bool palette,
-                                 const std::vector<rigExecStd::Mat4d> &matrices,
+                                 const std::vector<rigExecStd::Mat4r> &matrices,
                                  Points *out) {
                 RigExecRigDescBuilder b;
                 const RigExecNodeId node = b.AddOp(Skin(), &skin);
@@ -2721,30 +2773,32 @@ TestWire()
     }
 }
 
-/// RigExecPoseWireDrivers over Gf: the reference the Wire op's driver
-/// posing must match bit for bit.
 void
-PoseWireDriversGf(const std::vector<GfMatrix4d> &table, size_t t, size_t s,
-                  size_t bt, const std::vector<float> &weights,
-                  const std::vector<float> &baseWeights, bool posedPoints,
-                  bool posedDelta, const GfMatrix4d *carry,
-                  std::vector<GfVec3f> *rest, std::vector<GfVec3f> *posed)
+PoseWireDriversReal(const std::vector<GfMatrix4d> &gfTable, size_t t, size_t s,
+                    size_t bt, const std::vector<float> &weights,
+                    const std::vector<float> &baseWeights, bool posedPoints,
+                    bool posedDelta, const GfMatrix4d *gfCarry,
+                    std::vector<GfVec3f> *rest, std::vector<GfVec3f> *posed)
 {
+    std::vector<RrMat4r> table;
+    for (const GfMatrix4d &m : gfTable)
+        table.push_back(RigExecToRr(m));
     const size_t bs = table.size() - t - s - bt;
     const auto pick = [](size_t count, size_t j) {
         return count <= 1 ? size_t(0) : j % count;
     };
     const auto measured = [&](size_t first, size_t count, size_t spaceFirst,
-                              size_t spaceCount, size_t j, GfVec3d *scale) {
+                              size_t spaceCount, size_t j, RrVec3r *scale) {
         const size_t ti = first + pick(count, j);
         if (spaceCount == 0)
             return table[ti];
-        GfMatrix4d m = table[ti],
-                   space = table[spaceFirst + pick(spaceCount, j)];
-        const GfVec3d k = RigExecFrameScaleT<GfVec3d>(space);
-        if ((posedPoints || posedDelta) && k != GfVec3d(1.0, 1.0, 1.0)) {
-            GfMatrix4d unscale(1.0);
-            unscale.SetScale(GfVec3d(1.0 / k[0], 1.0 / k[1], 1.0 / k[2]));
+        RrMat4r m = table[ti], space = table[spaceFirst + pick(spaceCount, j)];
+        const RrVec3r k = RigExecFrameScaleT<RrVec3r>(space);
+        if ((posedPoints || posedDelta) && k != RrVec3r(1.0, 1.0, 1.0)) {
+            RrMat4r unscale(RigExecReal(1.0));
+            unscale.SetScale(RrVec3r(RigExecReal(1.0) / k[0],
+                                     RigExecReal(1.0) / k[1],
+                                     RigExecReal(1.0) / k[2]));
             m = m * unscale;
             space = space * unscale;
         }
@@ -2753,34 +2807,35 @@ PoseWireDriversGf(const std::vector<GfMatrix4d> &table, size_t t, size_t s,
         return posedDelta ? RigExecMeasureInPosedSpaceT(m, space)
                           : RigExecMeasureInSpaceT(m, space);
     };
-    const bool carried = posedPoints && carry;
+    const bool carried = posedPoints && gfCarry;
     posed->resize(rest->size());
     for (size_t j = 0; j < rest->size(); ++j) {
         GfVec3f &r = (*rest)[j];
         if (bt > 0) {
-            const GfMatrix4d b =
-                measured(t + s, bt, t + s + bt, bs, j, nullptr);
+            const RrMat4r b = measured(t + s, bt, t + s + bt, bs, j, nullptr);
             const float wb = baseWeights.empty()
                                  ? 1.0f
                                  : baseWeights[pick(baseWeights.size(), j)];
-            const GfVec3f moved(b.TransformAffine(GfVec3d(r)));
+            const GfVec3f moved = TransformReal(b, r);
             r = r + (moved - r) * wb;
         }
-        GfVec3d scale(1.0, 1.0, 1.0);
-        const GfMatrix4d m = measured(0, t, t, s, j, &scale);
+        RrVec3r scale(1.0, 1.0, 1.0);
+        const RrMat4r m = measured(0, t, t, s, j, &scale);
         const float w =
             weights.empty() ? 1.0f : weights[pick(weights.size(), j)];
-        const GfVec3f moved(m.TransformAffine(GfVec3d(r)));
+        const GfVec3f moved = TransformReal(m, r);
         GfVec3f d = (moved - r) * w;
         if (posedPoints && !carried)
             d = GfVec3f(d[0] * float(scale[0]), d[1] * float(scale[1]),
                         d[2] * float(scale[2]));
         (*posed)[j] = r + d;
     }
-    if (carried)
+    if (carried) {
+        const RrMat4r carry = RigExecToRr(*gfCarry);
         for (std::vector<GfVec3f> *curve : {rest, posed})
             for (GfVec3f &p : *curve)
-                p = GfVec3f(carry->TransformAffine(GfVec3d(p)));
+                p = TransformReal(carry, p);
+    }
 }
 
 void
@@ -2819,7 +2874,7 @@ TestWireWeights()
     table[3].SetTranslate(GfVec3d(0.0, -0.5, 0.25));
     table[4].SetRotate(GfRotation(GfVec3d(1, 0, 0), -15.0));
     table[5].SetTranslate(GfVec3d(0.125, 0.25, 0.0));
-    RigExecArray<rigExecStd::Mat4d> tableArray(table.size());
+    RigExecArray<rigExecStd::Mat4r> tableArray(table.size());
     for (size_t k = 0; k < table.size(); ++k)
         tableArray[k] = ToStd(table[k]);
     const std::vector<float> weights = {0.5f, 1.0f, 0.25f},
@@ -2829,12 +2884,12 @@ TestWireWeights()
     GfMatrix4d carry(1.0);
     carry.SetRotate(GfRotation(GfVec3d(0, 1, 0), 30.0));
     carry.SetTranslateOnly(GfVec3d(0.0, 2.0, 1.0));
-    const rigExecStd::Mat4d carryStd = ToStd(carry);
+    const rigExecStd::Mat4r carryStd = ToStd(carry);
     const auto expectedFor = [&](bool posedPoints, bool posedDelta,
                                  const GfMatrix4d *carried) {
         std::vector<GfVec3f> r = rest, posed;
-        PoseWireDriversGf(table, 2, 2, 1, weights, baseWeights, posedPoints,
-                          posedDelta, carried, &r, &posed);
+        PoseWireDriversReal(table, 2, 2, 1, weights, baseWeights, posedPoints,
+                            posedDelta, carried, &r, &posed);
         const std::vector<RrVec3f> rcPoints = RigExecTestRr(r);
         const RigExecNurbsCurve rc{&rcPoints, payload.order, &payload.knots};
         const std::vector<RrVec3f> pcPoints = RigExecTestRr(posed);
@@ -2873,7 +2928,7 @@ TestWireWeights()
                            actual));
         }
     // A table shorter than its drivers, spaces and bases fails the frame.
-    const RigExecArray<rigExecStd::Mat4d> shortTable(tableArray.Data(), 4);
+    const RigExecArray<rigExecStd::Mat4r> shortTable(tableArray.Data(), 4);
     const uint8_t no = 0;
     CHECK(!driven.Run({&in, &restArray, &bindArray, &shortTable, &weightArray,
                        &baseArray, &no, &no},
@@ -3060,10 +3115,15 @@ TestRibbon()
 }
 
 bool
-SameBits(const GfMatrix4d &expected, const rigExecStd::Mat4d &actual)
+SameBits(const GfMatrix4d &expected, const rigExecStd::Mat4r &actual)
 {
-    return std::memcmp(expected.GetArray(), &actual._mtx[0][0],
-                       sizeof(double) * 16) == 0;
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c) {
+            const double value = actual._mtx[r][c];
+            if (std::memcmp(&expected[r][c], &value, sizeof(double)) != 0)
+                return false;
+        }
+    return true;
 }
 
 bool
@@ -3109,19 +3169,19 @@ TestSurfaceProjector()
     const GfMatrix4d rigSpace = GfMatrix4d().SetScale(1.25);
     const GfMatrix4d worldToMesh =
         GfMatrix4d().SetTranslate(GfVec3d(-0.5, 0.0, 0.0));
-    const Mat4r sourceBaseArray = ToStdR(sourceBase),
-                sourceFinalArray = ToStdR(sourceFinal),
-                spaceBaseArray = ToStdR(spaceBase),
-                spaceFinalArray = ToStdR(spaceFinal),
-                rigSpaceArray = ToStdR(rigSpace),
-                worldToMeshArray = ToStdR(worldToMesh);
+    const Mat4r sourceBaseArray = ToStd(sourceBase),
+                sourceFinalArray = ToStd(sourceFinal),
+                spaceBaseArray = ToStd(spaceBase),
+                spaceFinalArray = ToStd(spaceFinal),
+                rigSpaceArray = ToStd(rigSpace),
+                worldToMeshArray = ToStd(worldToMesh);
     for (const bool reproject : {false, true})
         for (const bool named : {false, true}) {
             SurfaceProjectorPayload payload;
             payload.rayOrigin = rigExecStd::Vec3r(4.0, 4.0, 5.0);
             payload.rayDirection = rigExecStd::Vec3r(0.0, 0.0, -1.0);
             payload.rayUp = rigExecStd::Vec3r(0.0, 1.0, 0.0);
-            payload.shaderOffset = ToStdR(offset);
+            payload.shaderOffset = ToStd(offset);
             payload.reproject = reproject;
             payload.sourceSpaceNamed = named;
             payload.spaceNamed = named;
@@ -3129,7 +3189,7 @@ TestSurfaceProjector()
             in.rayOrigin = Vec3r(4.0, 4.0, 5.0);
             in.rayDirection = Vec3r(0.0, 0.0, -1.0);
             in.rayUp = Vec3r(0.0, 1.0, 0.0);
-            in.shaderOffset = ToStdR(offset);
+            in.shaderOffset = ToStd(offset);
             in.reproject = reproject;
             in.hasSource = true;
             in.sourceBase = sourceBaseArray;
@@ -3169,7 +3229,7 @@ TestSurfaceProjector()
         steady.rayOrigin = rigExecStd::Vec3r(4.0, 4.0, 5.0);
         steady.rayDirection = rigExecStd::Vec3r(0.0, 0.0, -1.0);
         steady.rayUp = rigExecStd::Vec3r(0.0, 1.0, 0.0);
-        steady.shaderOffset = ToStdR(offset);
+        steady.shaderOffset = ToStd(offset);
         steady.reproject = true;
         Mat4r sourceMoving = sourceFinalArray;
         std::string steadyError;
@@ -3185,8 +3245,8 @@ TestSurfaceProjector()
                 SurfaceProjectorOut(), 5,
                 [&](int frame) {
                     sourceMoving =
-                        ToStdR(sourceFinal * GfMatrix4d().SetTranslate(GfVec3d(
-                                                 0.05 * frame, 0.0, 0.0)));
+                        ToStd(sourceFinal * GfMatrix4d().SetTranslate(GfVec3d(
+                                                0.05 * frame, 0.0, 0.0)));
                     return &sourceMoving;
                 },
                 &steadyError) == 0);
@@ -3217,7 +3277,7 @@ TestSurfaceProjector()
     // A ray that misses the surface measures no frame: the output is the
     // shaderOffset, in material and reproject mode alike.
     payload.rayOrigin = rigExecStd::Vec3r(40.0, 40.0, 5.0);
-    payload.shaderOffset = ToStdR(offset);
+    payload.shaderOffset = ToStd(offset);
     const std::vector<const RigExecPortHandle *> missInputs = {
         &SurfaceProjectorBasePoints(), &SurfaceProjectorPoints(),
         &SurfaceProjectorCounts(), &SurfaceProjectorIndices()};
@@ -3229,7 +3289,7 @@ TestSurfaceProjector()
                   &payload);
         actual = Mat4r(0.0);
         CHECK(miss.Run(missValues, &actual));
-        CHECK(SameBits(ToStdR(offset), actual));
+        CHECK(SameBits(ToStd(offset), actual));
     }
     payload.reproject = false;
     std::string error;
@@ -3311,18 +3371,16 @@ ToRig(const RigExecPointFrame &f)
     return out;
 }
 
-rigExecStd::Vec3d
+rigExecStd::Vec3r
 ToRig(const GfVec3d &v)
 {
-    return rigExecStd::Vec3d(v[0], v[1], v[2]);
+    return rigExecStd::Vec3r(v[0], v[1], v[2]);
 }
 
-rigExecStd::Mat4d
+rigExecStd::Mat4r
 ToRig(const GfMatrix4d &m)
 {
-    rigExecStd::Mat4d out;
-    std::memcpy(&out._mtx[0][0], m.GetArray(), sizeof(double) * 16);
-    return out;
+    return ToStd(m);
 }
 
 bool
@@ -3382,7 +3440,7 @@ TestMoverTransform()
         payload.posedPoints = c.posed;
         std::vector<const RigExecPortHandle *> ports = {
             &MoverTransformTransform()};
-        std::vector<rigExecStd::Mat4d> values = {ToStd(transform)};
+        std::vector<rigExecStd::Mat4r> values = {ToStd(transform)};
         const auto feed = [&](const GfMatrix4d *m,
                               const RigExecPortHandle &port) {
             if (m) {
@@ -3398,12 +3456,12 @@ TestMoverTransform()
         for (const auto &value : values)
             bound.push_back(&value);
         Node node(MoverTransform(), ports, MoverTransformOut(), &payload);
-        rigExecStd::Mat4d actual;
+        rigExecStd::Mat4r actual;
         std::string error;
         CHECK(node.Run(bound, &actual, &error));
-        const GfMatrix4d expected = RigExecMatrixInPointFrameT<GfVec3d>(
-            transform, c.space, c.reference, c.referenceSpace, c.posed,
-            c.carry);
+        const GfMatrix4d expected =
+            MatrixInPointFrameReal(transform, c.space, c.reference,
+                                   c.referenceSpace, c.posed, c.carry);
         if (!SameBits(expected, actual)) {
             std::printf("mover transform case %zu differs: %s\n",
                         size_t(&c - cases), error.c_str());
@@ -3427,7 +3485,7 @@ TestMoverTransform()
                  &MoverTransformReferenceSpace()},
                 MoverTransformOut(), &payload);
     const auto m = ToStd(transform);
-    rigExecStd::Mat4d actual;
+    rigExecStd::Mat4r actual;
     std::string error;
     CHECK(!orphan.Run({&m, &m, &m}, &actual, &error));
     CHECK(error.find("a reference space needs Space and Reference") !=
@@ -3452,7 +3510,7 @@ TestConstraints()
     rigExecRig::PointFrameArray sources;
     sources.frames = RigExecArray<rigExecRig::PointFrame>(3);
     sources.rests = RigExecArray<rigExecRig::PointLandmarks>(3);
-    std::vector<double> weightValues(3);
+    std::vector<RigExecReal> weightValues(3);
     for (size_t i = 0; i < 3; ++i) {
         gfSources[i].normalizedWeight = sourceWeights[i];
         sources.frames[i] = ToRig(gfSources[i].frame);
@@ -3460,16 +3518,16 @@ TestConstraints()
     }
     const auto weights = ToArray(weightValues);
     const rigExecRig::PointFrame in = ToRig(input);
-    const double weight = 0.6, full = 1.0;
+    const RigExecReal weight = 0.6, full = 1.0;
     GfMatrix4d carry(1.0);
     carry.SetRotate(GfRotation(GfVec3d(0.3, 0.1, 1.0), 64.0));
     carry.SetTranslateOnly(GfVec3d(4.0, -2.0, 1.0));
-    const rigExecStd::Mat4d carryArray = ToRig(carry);
+    const rigExecStd::Mat4r carryArray = ToRig(carry);
     rigExecRig::PointFrame actual;
 
     // Position, partial mask, at a partial and at full weight.
     ConstraintPayload position;
-    const rigExecStd::Vec3d positionOffset(0.25, 0.0, -0.5);
+    const rigExecStd::Vec3r positionOffset(0.25, 0.0, -0.5);
     const auto positionAffect = ToArray(std::vector<uint8_t>{1, 0, 1});
     RigExecPositionConstraintParams positionParams;
     positionParams.offset = GfVec3d(0.25, 0.0, -0.5);
@@ -3480,7 +3538,7 @@ TestConstraints()
                        &PositionConstraintWeight(), &PositionConstraintOffset(),
                        &PositionConstraintAffect()},
                       PositionConstraintOut(), &position);
-    for (const double *w : {&weight, &full}) {
+    for (const RigExecReal *w : {&weight, &full}) {
         positionParams.weight = *w;
         CHECK(positionNode.Run(
             {&in, &sources, &weights, w, &positionOffset, &positionAffect},
@@ -3492,7 +3550,7 @@ TestConstraints()
 
     // Rotation, ZXY with a partial mask, bare and carried by a space.
     ConstraintPayload rotation;
-    const rigExecStd::Vec3d rotationOffset(10.0, -5.0, 0.0);
+    const rigExecStd::Vec3r rotationOffset(10.0, -5.0, 0.0);
     const auto rotationAffect = ToArray(std::vector<uint8_t>{1, 1, 0});
     rotation.rotationOrder = ConstraintEulerOrder::ZXY;
     RigExecRotationConstraintParams rotationParams;
@@ -3529,7 +3587,7 @@ TestConstraints()
 
     // Scale blending shear; unfed source weights weigh 1 each.
     ConstraintPayload scale;
-    const rigExecStd::Vec3d scaleOffset(0.1, 0.0, -0.1);
+    const rigExecStd::Vec3r scaleOffset(0.1, 0.0, -0.1);
     scale.blendShear = true;
     RigExecScaleConstraintParams scaleParams;
     scaleParams.offset = GfVec3d(0.1, 0.0, -0.1);
@@ -3550,7 +3608,7 @@ TestConstraints()
     ConstraintPayload parent;
     const auto scaleAxes = ToArray(std::vector<uint8_t>{1, 1, 1});
     const auto rotationAxes = ToArray(std::vector<uint8_t>{0, 1, 1});
-    std::vector<rigExecStd::Vec3d> translationOffsets, rotationOffsets;
+    std::vector<rigExecStd::Vec3r> translationOffsets, rotationOffsets;
     parent.rotationOrder = ConstraintEulerOrder::YZX;
     parent.blendShear = true;
     RigExecParentConstraintParams parentParams;
@@ -3583,7 +3641,7 @@ TestConstraints()
                          &actual));
     CHECK(SameBits(RigExecApplyParentConstraint(input, gfSources, parentParams),
                    actual));
-    double movingWeight = weight;
+    RigExecReal movingWeight = weight;
     std::string steadyError;
     CHECK(opAllocationCount::SteadyFrameAllocations(
               ParentConstraint(), &parent,
@@ -3604,7 +3662,7 @@ TestConstraints()
 
     // Aim with a world up, then without one taking the minimum swing.
     ConstraintPayload aim;
-    const rigExecStd::Vec3d aimVector(0.0, 0.0, 1.0), upVector(1.0, 0.0, 0.0),
+    const rigExecStd::Vec3r aimVector(0.0, 0.0, 1.0), upVector(1.0, 0.0, 0.0),
         aimOffset(0.0, 0.0, 12.0);
     RigExecAimConstraintParams aimParams;
     aimParams.localAimVector = GfVec3d(0.0, 0.0, 1.0);
@@ -3612,8 +3670,8 @@ TestConstraints()
     aimParams.rotationOffsetDegrees = GfVec3d(0.0, 0.0, 12.0);
     aimParams.weight = weight;
     const GfVec3d target(5.0, 3.0, -4.0), worldUp(0.0, 1.0, 0.2);
-    const rigExecStd::Vec3d targetValue = ToRig(target);
-    const rigExecStd::Vec3d worldUpValue = ToRig(worldUp);
+    const rigExecStd::Vec3r targetValue = ToRig(target);
+    const rigExecStd::Vec3r worldUpValue = ToRig(worldUp);
     Node aimNode(AimConstraint(),
                  {&AimConstraintIn(), &AimConstraintTarget(),
                   &AimConstraintWeight(), &AimConstraintWorldUp(),
@@ -3655,7 +3713,7 @@ TestConstraints()
 
     // Weights of another length, or offsets, fail the evaluation that binds
     // them, before the node runs.
-    const auto shortWeights = ToArray(std::vector<double>{1.0});
+    const auto shortWeights = ToArray(std::vector<RigExecReal>{1.0});
     std::string error;
     CHECK(!positionNode.Run({&in, &sources, &shortWeights, &weight,
                              &positionOffset, &positionAffect},
@@ -3691,15 +3749,16 @@ NativeWeights(
     const std::function<void(const GfMatrix4d &, std::vector<float> *)> &field,
     std::vector<float> *out)
 {
-    GfMatrix4d worldToLocal = placement.RemoveScaleShear().GetInverse();
+    RrMat4r worldToLocal =
+        RigExecToRr(placement).RemoveScaleShear().GetInverse();
     if (scale) {
-        GfMatrix4d divide(1.0);
-        divide.SetScale(GfVec3d(1.0 / double((*scale)[0]),
-                                1.0 / double((*scale)[1]),
-                                1.0 / double((*scale)[2])));
+        RrMat4r divide(RigExecReal(1.0));
+        divide.SetScale(RrVec3r(RigExecReal(1.0) / RigExecReal((*scale)[0]),
+                                RigExecReal(1.0) / RigExecReal((*scale)[1]),
+                                RigExecReal(1.0) / RigExecReal((*scale)[2])));
         worldToLocal = worldToLocal * divide;
     }
-    field(worldToLocal, out);
+    field(RigExecToGf(worldToLocal), out);
     for (float &w : *out)
         if (!RigExecApplyWeightRangeKernel(clamp, &w))
             return false;
@@ -3730,7 +3789,7 @@ TestWeightFields()
     turn.SetRotate(GfRotation(GfVec3d(0.4, 1.0, -0.3), 52.0));
     turn.SetTranslateOnly(GfVec3d(0.5, -0.75, 0.3));
     placement = placement * turn;
-    const rigExecStd::Mat4d placementStd = ToRig(placement);
+    const rigExecStd::Mat4r placementStd = ToRig(placement);
     const std::vector<float> lut = {0.0f, 0.1f, 0.45f, 0.9f, 1.0f};
     RigExecFalloffParams params;
     params.falloffMin = 0.5f;
@@ -3785,7 +3844,7 @@ TestWeightFields()
                            &actual, &error));
     CHECK(!strictSphere.Run({&points, &placementStd, &unit, &wide, &badScale},
                             &actual, &error));
-    const rigExecStd::Mat4d flat = ToRig(GfMatrix4d(0.0));
+    const rigExecStd::Mat4r flat = ToRig(GfMatrix4d(0.0));
     CHECK(!strictSphere.Run({&points, &flat, &unit, &wide, &scaleStd}, &actual,
                             &error));
 
@@ -3996,7 +4055,8 @@ TestChainSolvers()
     groups.parents = {-1, 0, 1};
     groups.groups = {{0, 2, true}};
     groups.members = {1, 2};
-    const RigExecArray<double> selectors(std::vector<double>{0.0}.data(), 1);
+    const RigExecArray<RigExecReal> selectors(
+        std::vector<RigExecReal>{0.0}.data(), 1);
     CHECK(opAllocationCount::SteadyFrameAllocations(
               FkJointGroups(), &groups,
               {&FkJointGroupsIn(), &FkJointGroupsSelectors()},
@@ -4022,9 +4082,9 @@ TestChainSolvers()
         MakeFrame(GfVec3d(0.5, -2.0, 3.0), GfVec3d(1, 0, 0), 0.0, GfVec3d(1.0));
     GfMatrix4d gfSpace(1.0);
     gfSpace.SetScale(GfVec3d(1.3));
-    const rigExecStd::Mat4d space = ToRig(gfSpace);
-    const double bend = 0.4, upperOffset = 0.1, lowerOffset = -0.05,
-                 upperScale = 1.1, lowerScale = 0.95;
+    const rigExecStd::Mat4r space = ToRig(gfSpace);
+    const RigExecReal bend = 0.4, upperOffset = 0.1, lowerOffset = -0.05,
+                      upperScale = 1.1, lowerScale = 0.95;
     const float stretch = 0.7f, softness = 0.15f, pin = 0.2f,
                 softDistance = 0.3f, twist = 12.0f;
     for (const double reach : {2.5, 6.5}) {
@@ -4162,7 +4222,7 @@ TestFrameBlend()
                      {&BlendFramesA(), &BlendFramesB(), &BlendFramesRest(),
                       &BlendFramesWeight(), &BlendFramesOutRest()},
                      BlendFramesOut(), &payload);
-        for (const double w : {-0.5, 0.0, 0.3, 0.75, 1.0, 2.0}) {
+        for (const RigExecReal w : {-0.5, 0.0, 0.3, 0.75, 1.0, 2.0}) {
             CHECK(bare.Run({&rigA, &rigB, &rest, &w}, &actual));
             CHECK(SameBits(RigExecBlendFrames(a, b, restFrame.points, w,
                                               RigExecRotationBlend::ShortestArc,
@@ -4219,8 +4279,8 @@ TestFrameBlend()
                 CHECK(SameBits(outRestFrame.points, blended.rests[1]));
             }
             std::string arrayError;
-            const double steadyWeight = w;
-            double movingWeight = w;
+            const RigExecReal steadyWeight = w;
+            RigExecReal movingWeight = w;
             CHECK(opAllocationCount::SteadyFrameAllocations(
                       BlendFrameArrays(), &arrays,
                       {&BlendFrameArraysA(), &BlendFrameArraysB(),
@@ -4255,7 +4315,7 @@ TestFrameBlend()
                            actual));
         }
         // A NaN weight blends as the native kernel does.
-        const double nan = std::nan("");
+        const RigExecReal nan = std::numeric_limits<RigExecReal>::quiet_NaN();
         CHECK(bare.Run({&rigA, &rigB, &rest, &nan}, &actual));
         CHECK(SameBits(RigExecBlendFrames(a, b, restFrame.points, nan,
                                           RigExecRotationBlend::ShortestArc,
@@ -4274,8 +4334,9 @@ TestFrameBlend()
     const RigExecPointFrame end = MakeFrame(
         GfVec3d(0.3, 0.1, 4.2), GfVec3d(0.1, 0.1, 1), 250.0, GfVec3d(1.3));
     const std::vector<double> weights = {-0.2, 0.0, 0.25, 0.5, 0.9, 1.0, 1.4};
+    const std::vector<RigExecReal> realWeights(weights.begin(), weights.end());
     const auto weightArray =
-        RigExecArray<double>(weights.data(), weights.size());
+        RigExecArray<RigExecReal>(realWeights.data(), realWeights.size());
     const rigExecRig::PointFrame rigStart = ToRig(start), rigEnd = ToRig(end);
     rigExecRig::PointFrameArray frames;
     Node bareTwist(DistributeTwist(),
@@ -4301,7 +4362,7 @@ TestFrameBlend()
                         &frames));
     check(RigExecDistributeTwist(start, end, restFrame.points,
                                  endRestFrame.points, weights, 0.0));
-    for (const double turns : {-1.0, 2.0}) {
+    for (const RigExecReal turns : {-1.0, 2.0}) {
         CHECK(turnsTwist.Run(
             {&rigStart, &rigEnd, &rest, &endRest, &weightArray, &turns},
             &frames));
@@ -4317,7 +4378,7 @@ TestFrameBlend()
                                  endRestFrame.points, weights, 0.0));
     std::string error;
     rigExecRig::PointFrame moving = rigStart;
-    const double oneTurn = 1.0;
+    const RigExecReal oneTurn = 1.0;
     CHECK(opAllocationCount::SteadyFrameAllocations(
               DistributeTwist(), nullptr,
               {&DistributeTwistStart(), &DistributeTwistEnd(),
@@ -4330,7 +4391,7 @@ TestFrameBlend()
                   return &moving;
               },
               &error) == 0);
-    const double inf = std::numeric_limits<double>::infinity();
+    const RigExecReal inf = std::numeric_limits<RigExecReal>::infinity();
     CHECK(!turnsTwist.Run(
         {&rigStart, &rigEnd, &rest, &endRest, &weightArray, &inf}, &frames,
         &error));
@@ -4360,8 +4421,10 @@ TestSplineIk()
     const RigExecPointFrame mid = MakeFrame(
         GfVec3d(1.4, 2.2, 0.6), GfVec3d(1, 0.1, 0), -60.0, GfVec3d(1.0));
     const std::vector<double> volume = {0.0, 0.2, 0.6, 1.0, 0.6, 0.2};
-    const auto volumeArray = RigExecArray<double>(volume.data(), volume.size());
-    const double preserve = 0.8, follow = 0.35, roll = 0.2, twist = -0.4;
+    const std::vector<RigExecReal> realVolume(volume.begin(), volume.end());
+    const auto volumeArray =
+        RigExecArray<RigExecReal>(realVolume.data(), realVolume.size());
+    const RigExecReal preserve = 0.8, follow = 0.35, roll = 0.2, twist = -0.4;
     const rigExecRig::PointFrame rigRestRoot = ToRig(restRoot),
                                  rigRestMid = ToRig(restMid),
                                  rigRestEnd = ToRig(restEnd),
@@ -4375,7 +4438,7 @@ TestSplineIk()
         for (const bool variant : {false, true}) {
             SplineIkPayload payload;
             payload.restLengthChain = variant;
-            const double minLength = variant ? 0.6 : 0.0;
+            const RigExecReal minLength = variant ? 0.6 : 0.0;
             payload.aimRootTangent = variant;
             const RigExecSplineIkRest rest = RigExecSplineIkMakeRest(
                 joints, restRoot, restMid, restEnd, volume,
@@ -4503,8 +4566,9 @@ TestSplineIk()
             SameBits(RigExecToGf(expected.joints[i].frame), actual.frames[i]));
 
     // Volume weights of the wrong length and an empty chain refuse.
-    const std::vector<double> short3 = {0.1, 0.2, 0.3};
-    const auto shortArray = RigExecArray<double>(short3.data(), short3.size());
+    const std::vector<RigExecReal> short3 = {0.1, 0.2, 0.3};
+    const auto shortArray =
+        RigExecArray<RigExecReal>(short3.data(), short3.size());
     Node weighted(SplineIk(),
                   {&SplineIkRestJoints(), &SplineIkRestRoot(),
                    &SplineIkRestMid(), &SplineIkRestEnd(), &SplineIkRoot(),
@@ -4604,9 +4668,20 @@ TestRibbonFrames()
                 rrRests.push_back(actual.rests[k]);
                 rrJoints.push_back(ToRigLandmarks(joints.back()));
             }
-            rigExec::RigExecRebaseFramesKernel<GfVec3f, GfVec3d>(
-                [&](size_t k) { return k % 2 ? &joints[k] : nullptr; },
-                &gfFrames, &gfRests);
+            std::vector<RrPointFrame> realFrames;
+            std::vector<std::array<RrVec3r, 4>> realRests, realJoints;
+            for (size_t k = 0; k < gfFrames.size(); ++k) {
+                realFrames.push_back(RigExecToRr(gfFrames[k]));
+                realRests.push_back(RigExecToRr(gfRests[k]));
+                realJoints.push_back(RigExecToRr(joints[k]));
+            }
+            rigExec::RigExecRebaseFramesKernel<RrVec3f, RrVec3r>(
+                [&](size_t k) { return k % 2 ? &realJoints[k] : nullptr; },
+                &realFrames, &realRests);
+            for (size_t k = 0; k < gfFrames.size(); ++k) {
+                gfFrames[k] = RigExecToGf(realFrames[k]);
+                gfRests[k] = RigExecToGf(realRests[k]);
+            }
             rigExec::RigExecRebaseFramesKernel<rigExecStd::Vec3f,
                                                rigExecStd::Vec3r>(
                 [&](size_t k) { return k % 2 ? &rrJoints[k] : nullptr; },
@@ -4674,13 +4749,14 @@ TestSkeleton2dSteadyFrame()
     rests[1] = ToRigLandmarks(
         MakeFrame(GfVec3d(2, 0, 0), GfVec3d(0, 0, 1), 30.0, GfVec3d(1.0))
             .points);
-    RigExecArray<double> channels(2 * rigExec::kRigExecBone2dChannelCount);
+    RigExecArray<RigExecReal> channels(2 * rigExec::kRigExecBone2dChannelCount);
     for (size_t j = 0; j < 2; ++j) {
-        double *c = channels.Data() + j * rigExec::kRigExecBone2dChannelCount;
+        RigExecReal *c =
+            channels.Data() + j * rigExec::kRigExecBone2dChannelCount;
         c[3] = 1.0;
         c[12] = -1.0;
     }
-    RigExecArray<double> moving = channels;
+    RigExecArray<RigExecReal> moving = channels;
     std::string error;
     CHECK(opAllocationCount::SteadyFrameAllocations(
               Skeleton2d(), &payload,
@@ -4843,8 +4919,8 @@ TestSingleChainIk()
         input.rests[i] = ToRigLandmarks(chain.back().points);
     }
     const GfVec3d pole(0.5, 2.0, -1.0);
-    const rigExecStd::Vec3d rigPole = ToRig(pole);
-    const double twist = 15.0;
+    const rigExecStd::Vec3r rigPole = ToRig(pole);
+    const RigExecReal twist = 15.0;
     rigExecRig::PointFrameArray actual;
     const auto same = [&](const std::vector<RigExecPointFrame> &expected) {
         bool ok = expected.size() == actual.frames.Size() &&
@@ -4862,8 +4938,8 @@ TestSingleChainIk()
         const rigExecRig::PointFrame rigEffector = ToRig(effector);
         for (const bool singleChain : {false, true})
             for (const bool preserve : {false, true})
-                for (const double weight : {1.0, 0.4, 0.0})
-                    for (const double stretch : {0.0, 0.5}) {
+                for (const RigExecReal weight : {1.0, 0.4, 0.0})
+                    for (const RigExecReal stretch : {0.0, 0.5}) {
                         RigExecSingleChainIkParams params;
                         params.mode =
                             singleChain ? RigExecSingleChainIkMode::SingleChain
@@ -4904,8 +4980,8 @@ TestSingleChainIk()
         SingleChainIk(),
         {&SingleChainIkChain(), &SingleChainIkEffector(), &SingleChainIkPole()},
         SingleChainIkOut(), &payload);
-    const rigExecStd::Vec3d badPole(
-        0.0, std::numeric_limits<double>::quiet_NaN(), 0.0);
+    const rigExecStd::Vec3r badPole(
+        0.0, std::numeric_limits<RigExecReal>::quiet_NaN(), 0.0);
     const rigExecRig::PointFrame rigEffector = ToRig(chain.back());
     CHECK(node.Run({&input, &rigEffector, &badPole}, &actual));
     for (size_t i = 0; i < actual.frames.Size(); ++i)
@@ -5305,7 +5381,7 @@ TestBuildTimeChecks()
     const RigExecOutputId out = b.BindOutput(node, SkinOut());
     auto program = RigExecCompile(*b.Build(&error), {}, &error);
     auto evaluator = RigExecEvaluator::Create(program);
-    std::vector<rigExecStd::Mat4d> mats(2, rigExecStd::Mat4d(1.0));
+    std::vector<rigExecStd::Mat4r> mats(2, rigExecStd::Mat4r(1.0));
     mats[1][3][0] = 0.5;
     const auto matArray = ToArray(mats);
     const RigExecArray<int> zeros(n);
@@ -5443,7 +5519,7 @@ TestOpChecks()
         CHECK(evaluator);
         if (!evaluator)
             return;
-        const RigExecArray<rigExecStd::Mat4d> nine(9);
+        const RigExecArray<rigExecStd::Mat4r> nine(9);
         CHECK(evaluator->SetInput(sources, &nine));
         CHECK(!evaluator->Evaluate(&error));
         CHECK(Contains(error, "node 0 (rig:IkFkMatch) is invalid: IkFkMatch: "
@@ -5462,7 +5538,7 @@ TestRangeChain()
     const Grid grid(40, 9);
     const size_t n = grid.points.size();
     const int elementSize = 2;
-    std::vector<rigExecStd::Mat4d> mats(4, rigExecStd::Mat4d(1.0));
+    std::vector<rigExecStd::Mat4r> mats(4, rigExecStd::Mat4r(1.0));
     for (size_t t = 0; t < mats.size(); ++t)
         mats[t][3][0] = 0.05 * double(t + 1);
     std::vector<int> indices(n * elementSize);
@@ -5475,7 +5551,7 @@ TestRangeChain()
     const auto weightArray = ToArray(weights);
     const auto counts = ToArray(grid.counts);
     const auto faces = ToArray(grid.indices);
-    rigExecStd::Mat4d move(1.0);
+    rigExecStd::Mat4r move(1.0);
     move[3][1] = 0.25;
     SkinPayload skin;
     skin.elementSize = elementSize;
@@ -5637,7 +5713,7 @@ ReportRangeTiming()
     const Grid grid(400, 7);
     const size_t n = grid.points.size();
     const int elementSize = 4;
-    std::vector<rigExecStd::Mat4d> mats(8, rigExecStd::Mat4d(1.0));
+    std::vector<rigExecStd::Mat4r> mats(8, rigExecStd::Mat4r(1.0));
     std::vector<int> indices(n * elementSize);
     std::vector<float> weights(n * elementSize);
     for (size_t i = 0; i < n; ++i)
@@ -5705,7 +5781,7 @@ ReportRangeTiming()
             for (size_t t = 0; t < mats.size(); ++t)
                 mats[t][3][0] = 0.01 * double(frame + 3) * double(t);
             const auto matArray = ToArray(mats);
-            rigExecStd::Mat4d move(1.0);
+            rigExecStd::Mat4r move(1.0);
             move[3][1] = 0.1 * double(frame);
             evaluator->SetInput(transforms, &matArray);
             evaluator->SetInput(transform, &move);
