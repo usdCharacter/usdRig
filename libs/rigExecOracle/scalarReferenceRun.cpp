@@ -5,6 +5,12 @@
 #include "rigExec/internal/scalarReference.h"
 #include "rigExec/internal/weightPackets.h"
 #include "pxr/base/gf/math.h"
+#include "pxr/base/gf/range3d.h"
+#include "pxr/usd/usd/primRange.h"
+#include "pxr/usd/usdGeom/bboxCache.h"
+#include "pxr/usd/usdGeom/tokens.h"
+#include "pxr/usd/usdGeom/xformCache.h"
+#include "pxr/usd/usdGeom/xformable.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/tf/token.h"
 #include <algorithm>
@@ -16,14 +22,53 @@ const TfToken relationNames[] = {TfToken(SchemaAttrText::rigExecSampleSource),
                                  TfToken(SchemaAttrText::rigExecWeightTarget),
                                  TfToken(SchemaAttrText::rigExecCurve)};
 
-bool
-ReferencePointClose(const GfVec3f &reference, const GfVec3f &native)
+GfRange3d
+RestLandmarkRange(const RigExecBakedProgramImpl &B)
 {
-    const double tolerance =
-        std::is_same<RigExecReal, float>::value
-            ? 0x1p-17 * std::max(1.0, double(reference.GetLength()))
-            : 1e-4;
-    return GfIsClose(reference, native, tolerance);
+    GfRange3d range;
+    for (const auto &points : B.restPts)
+        for (const RrVec3r &p : points)
+            range.UnionWith(GfVec3d(p[0], p[1], p[2]));
+    return range;
+}
+
+double
+RigRestExtent(const RigExecBakedProgramImpl &B)
+{
+    GfRange3d range = RestLandmarkRange(B);
+    const UsdPrim asset =
+        B.stage ? B.stage->GetPrimAtPath(B.assetRootPath) : UsdPrim();
+    if (asset) {
+        const UsdTimeCode time = UsdTimeCode::EarliestTime();
+        UsdGeomBBoxCache bounds(time,
+                                {UsdGeomTokens->default_, UsdGeomTokens->render,
+                                 UsdGeomTokens->proxy, UsdGeomTokens->guide});
+        range.UnionWith(
+            bounds.ComputeUntransformedBound(asset).ComputeAlignedRange());
+        UsdGeomXformCache xforms(time);
+        for (const UsdPrim &prim : UsdPrimRange(asset)) {
+            if (!prim.IsA<UsdGeomXformable>())
+                continue;
+            bool resets = false;
+            range.UnionWith(
+                xforms.ComputeRelativeTransform(prim, asset, &resets)
+                    .ExtractTranslation());
+        }
+    }
+    return range.IsEmpty() ? 0.0 : range.GetSize().GetLength();
+}
+
+double
+ReferenceLengthTolerance(const RigExecBakedProgramImpl &B)
+{
+    if (!std::is_same<RigExecReal, float>::value)
+        return 1e-4;
+    double extent = B.oraclePublications->RestExtent();
+    if (extent < 0.0) {
+        const GfRange3d range = RestLandmarkRange(B);
+        extent = range.IsEmpty() ? 0.0 : range.GetSize().GetLength();
+    }
+    return 0x1p-17 * std::max(1.0, extent);
 }
 } // namespace
 RigExecWeightReferenceContext
@@ -84,6 +129,8 @@ RigExecOracleBeginBody(RigExecBakedProgramImpl *program, uint64_t generation,
             B.stage, *B.resolvedInputs, time, 0, roots, B.upstream,
             RigExecOracleCaptureMode::PublicationFacts);
     }();
+    if (B.oraclePublications->RestExtent() < 0.0)
+        B.oraclePublications->SetRestExtent(RigRestExtent(B));
     B.oraclePublications->Begin(generation, std::move(source),
                                 B.propertyChains.size(), produced,
                                 protectedPaths);
@@ -114,6 +161,7 @@ RigExecOracleRunBody(RigExecBakedProgramImpl *program, UsdTimeCode time,
         B.profiler && B.profiler->IsEnabled() ? "reference" : "");
     if (!B.oraclePublications)
         return true;
+    const double tolerance = ReferenceLengthTolerance(B);
     std::vector<int> allChains;
     for (size_t i = 0; i < B.propertyChains.size(); ++i)
         allChains.push_back(int(i));
@@ -371,17 +419,19 @@ RigExecOracleRunBody(RigExecBakedProgramImpl *program, UsdTimeCode time,
                 for (size_t i = 0; i < reference.size(); ++i) {
                     const auto &expected = reference[i];
                     const auto &actual = native[i];
-                    if (ReferencePointClose(expected, actual))
+                    if (GfIsClose(expected, actual, tolerance))
                         continue;
                     firstRevisionMismatch =
                         "cpu reference first differing revision: " +
                         reader.GetString() +
-                        TfStringPrintf(" point %zu reference=(%.9g, %.9g, "
-                                       "%.9g) native=(%.9g, %.9g, %.9g)",
-                                       i, double(expected[0]),
-                                       double(expected[1]), double(expected[2]),
-                                       double(actual[0]), double(actual[1]),
-                                       double(actual[2]));
+                        TfStringPrintf(
+                            " point %zu reference=(%.9g, %.9g, "
+                            "%.9g) native=(%.9g, %.9g, %.9g) "
+                            "distance %.3g tolerance %.3g",
+                            i, double(expected[0]), double(expected[1]),
+                            double(expected[2]), double(actual[0]),
+                            double(actual[1]), double(actual[2]),
+                            double((expected - actual).GetLength()), tolerance);
                     break;
                 }
             },
@@ -414,7 +464,7 @@ RigExecOracleRunBody(RigExecBakedProgramImpl *program, UsdTimeCode time,
         pose->movedPropertiesCpu[chain.target] = VtValue(reference);
         bool agrees = reference.size() == chain.result.size();
         for (size_t i = 0; agrees && i < reference.size(); ++i)
-            agrees = ReferencePointClose(reference[i], chain.result[i]);
+            agrees = GfIsClose(reference[i], chain.result[i], tolerance);
         if (agrees)
             ++pose->referenceAgreements;
         else {
