@@ -10,6 +10,7 @@
 #include "rigExecMath/epsilons.h"
 #include "rigExecMath/real.h"
 #include "rigExecMath/realConvert.h"
+#include "rigExecMath/runtimeMath.h"
 
 #include <algorithm>
 #include <array>
@@ -221,6 +222,31 @@ template <class Mat4> struct Decomposed {
     Vec3 scale = Vec3(1.0, 1.0, 1.0);
 };
 
+template <class Mat4>
+auto
+RotationQuatOf(const Mat4 &rotation)
+{
+    return rotation.ExtractRotation().GetQuat();
+}
+
+inline RrQuatT<RigExecScratch>
+RotationQuatOf(const RrMat4T<float> &rotation)
+{
+    const RrQuatT<RigExecScratch> q =
+        RrMat4T<RigExecScratch>(rotation).ExtractRotationQuat();
+    const RrVec3T<RigExecScratch> im = q.GetImaginary();
+    const RigExecScratch real = q.GetReal();
+    const RigExecScratch len = im.GetLength();
+    const RigExecScratch norm = std::sqrt(real * real + len * len);
+    if (len <= kRrMinVectorLength ||
+        std::abs(norm - 1.0) > kRigExecUnitNormTolerance)
+        return RrRotationT<RigExecScratch>(q).GetQuat();
+    RrRotationT<RigExecScratch> exact;
+    exact.SetAxisAngle(im / len,
+                       2.0 * RrRadiansToDegrees(std::atan2(len, real)));
+    return exact.GetQuat();
+}
+
 /// GfTransform::SetMatrix with a zero pivot: its translation, rotation and
 /// scale. The scale orientation is dropped, as Recompose drops it.
 template <class Mat4>
@@ -237,7 +263,7 @@ Decompose(const Mat4 &m)
     Decomposed<Mat4> out;
     noPivot.Factor(&shearRotation, &out.scale, &rotation, &out.translation,
                    &projection);
-    out.rotation = rotation.ExtractRotation().GetQuat();
+    out.rotation = RotationQuatOf(rotation);
     return out;
 }
 
