@@ -95,7 +95,7 @@ struct SplineScratch {
     std::vector<rigExec::RigExecReal> volume;
     Rest rest;
     Result result;
-    std::vector<Vec3r> positions, tangents;
+    std::vector<rigExec::RigExecSplineIkScratchVec> positions, tangents;
 };
 
 bool
