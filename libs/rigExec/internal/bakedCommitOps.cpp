@@ -77,7 +77,7 @@ Writes(const Commit &commit, uint8_t target, bool *base)
 }
 
 rigExecRig::PointFrame
-ToOp(const RigExecPointFrame &f)
+ToOp(const RrPointFrame &f)
 {
     rigExecRig::PointFrame out;
     for (size_t i = 0; i < 4; ++i)
@@ -86,12 +86,12 @@ ToOp(const RigExecPointFrame &f)
     return out;
 }
 
-RigExecPointFrame
+RrPointFrame
 FromOp(const rigExecRig::PointFrame &f)
 {
-    RigExecPointFrame out;
+    RrPointFrame out;
     for (size_t i = 0; i < 4; ++i)
-        out.points[i] = GfVec3d(f.points[i][0], f.points[i][1], f.points[i][2]);
+        out.points[i] = RigExecConvertVec3<RrVec3r>(f.points[i]);
     out.flags = f.flags;
     return out;
 }
@@ -291,7 +291,7 @@ RigExecBakedLookUpCommit(const RigExecBakedProgramImpl &B,
         lookup.source == uint8_t(eval::OpLookupSource::CommitVersions)
             ? Versions(commit, lookup.part, &base)
             : nullptr;
-    const std::vector<RigExecPointFrame> &store = base ? B.base : B.fin;
+    const std::vector<RrPointFrame> &store = base ? B.base : B.fin;
     rigExecRig::PointFrame *out = nullptr;
     if (!versions || !Elements(type, value, versions->size(), &out))
         return Fail(error, "commit " + std::to_string(lookup.object) +
@@ -351,7 +351,7 @@ RigExecBakedStoreCommit(RigExecBakedProgramImpl &B,
     bool base = false;
     const std::vector<uint32_t> *versions =
         Writes(commit, output.target, &base);
-    std::vector<RigExecPointFrame> &store = base ? B.base : B.fin;
+    std::vector<RrPointFrame> &store = base ? B.base : B.fin;
     const Frames &frames = *static_cast<const Frames *>(value);
     if (!versions || frames.Size() != versions->size())
         return Fail(error, "commit " + std::to_string(output.object) +

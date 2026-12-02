@@ -1312,7 +1312,7 @@ struct RigExecBakedCommit {
     std::vector<int> slots;
     /// Filled this run, in `slots` order.
     std::vector<char> present;
-    std::vector<RigExecPointFrame> frames;
+    std::vector<RrPointFrame> frames;
     /// (descendant, closest revised ancestor), in the order the dynamic walk
     /// enumerates them.
     std::vector<std::pair<int, int>> propagate;
@@ -1320,10 +1320,10 @@ struct RigExecBakedCommit {
     /// the batch declares no candidate for it at all.
     std::vector<int> closestPos;
     /// Per candidate position: the hierarchy delta and whether it resolved.
-    std::vector<GfMatrix4d> deltas;
+    std::vector<RrMat4r> deltas;
     std::vector<char> deltaOk;
     /// Per pair: the staged frame and what happened to it.
-    std::vector<RigExecPointFrame> staged;
+    std::vector<RrPointFrame> staged;
     std::vector<uint8_t> outcome;
     /// The candidate set was not produced at all this run -- a disabled
     /// constraint, an unusable candidate, a solver batch that published
@@ -1334,7 +1334,7 @@ struct RigExecBakedCommit {
     /// Where this commit's propagation pairs start in its staging scratch.
     int stagingBase = 0;
     /// A constraint step's source scratch, sized at Build.
-    std::vector<RigExecConstraintSource> sources;
+    std::vector<RrConstraintSource> sources;
 
     // Every index below is into `fin` / `base`, and every one of them was
     // decided at Build: a read names the VERSION of a slot that was live at
@@ -1372,7 +1372,7 @@ struct RigExecBakedCommit {
     std::vector<AncestorRead> effectorAncestors;
     std::vector<uint32_t> poleReads;
     std::vector<std::vector<AncestorRead>> poleAncestors;
-    std::vector<RigExecPointFrame> ikChain, ikPrepared, ikRest, ikSolved;
+    std::vector<RrPointFrame> ikChain, ikPrepared, ikRest, ikSolved;
     /// Whether this run's exit records the target's frame for a read phase.
     /// True for every transform-domain exit and for a geometry-domain
     /// constraint that never got as far as solving; false once a
@@ -1438,14 +1438,14 @@ struct RigExecBakedConstraintArray {
     size_t sourceCount = 0;
     bool parentOffsets = false;
     std::vector<RigExecReal> weights;
-    std::vector<GfVec3d> translationOffsets, rotationOffsets;
+    std::vector<RrVec3r> translationOffsets, rotationOffsets;
     /// At most one line: the dynamic walk's buildSources stops at the
     /// first array whose cardinality is wrong.
     std::vector<std::string> diagnostics;
     bool ok = true;
     /// What the run before read. A source is compared by VALUE.
     std::vector<RigExecReal> lastWeights;
-    std::vector<GfVec3d> lastTranslationOffsets, lastRotationOffsets;
+    std::vector<RrVec3r> lastTranslationOffsets, lastRotationOffsets;
     std::vector<std::string> lastDiagnostics;
     bool lastOk = true;
     /// inputs:poleVectorWeights, read the same way for a SingleChainIK
@@ -1715,7 +1715,7 @@ struct RigExecBakedSolver : RigExecSolverRecord {
     // job, so two solvers of one batch never write the same storage --
     // an invariant Build now refuses to violate rather than assumes (the
     // duplicate-slot check in bakedPose.cpp's commit sizing).
-    std::vector<RigExecPointFrame> outFrames;
+    std::vector<RrPointFrame> outFrames;
     std::vector<char> outPresent;
     /// Where each output lands in its commit's slot-ordered table.
     std::vector<int> outPosition;
@@ -1860,12 +1860,12 @@ struct RigExecBakedConstraint {
     bool matchPoleParentRides = false;
     /// This run's outputs:ikValues and outputs:fkValues, published after
     /// the walk when `matchValuesValid`.
-    std::array<double, 11> matchIkValues{};
-    std::array<double, 20> matchFkValues{};
+    std::array<RigExecReal, 11> matchIkValues{};
+    std::array<RigExecReal, 20> matchFkValues{};
     bool matchValuesValid = false;
     /// This run's presented frames of the five controls, in source order
     /// from index 5, and which of them are shown (bit k for control k).
-    std::array<RigExecPointFrame, 5> matchShown;
+    std::array<RrPointFrame, 5> matchShown;
     unsigned matchShownMask = 0;
     /// Every other control under a presented one, and which of the five
     /// it rides (the nearest above it): it is presented carried by that

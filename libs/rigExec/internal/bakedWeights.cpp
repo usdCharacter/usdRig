@@ -1101,7 +1101,7 @@ RigExecBakedLookUpPoseVersion(const RigExecBakedProgramImpl &B,
                               const RigExecTypeDesc &type, void *out,
                               std::string *error)
 {
-    const std::vector<RigExecPointFrame> &frames = lookup.part ? B.base : B.fin;
+    const std::vector<RrPointFrame> &frames = lookup.part ? B.base : B.fin;
     if (type.size != sizeof(rigExecRig::PointFrame) ||
         lookup.object >= frames.size()) {
         if (error)
@@ -1109,7 +1109,7 @@ RigExecBakedLookUpPoseVersion(const RigExecBakedProgramImpl &B,
                      " is no pose frame of the program";
         return false;
     }
-    const RigExecPointFrame &frame = frames[lookup.object];
+    const RrPointFrame &frame = frames[lookup.object];
     auto &value = *static_cast<rigExecRig::PointFrame *>(out);
     for (size_t i = 0; i < 4; ++i)
         value.points[i] =
@@ -1125,7 +1125,7 @@ RigExecBakedStoreVolumePlacement(RigExecBakedProgramImpl &B,
 {
     const bool base =
         output.target == uint8_t(eval::OpOutputTarget::VolumePlacementBase);
-    std::vector<GfMatrix4d> &placements =
+    std::vector<RrMat4r> &placements =
         base ? B.volumePlacementBase : B.volumePlacement;
     if (output.object >= placements.size()) {
         if (error)

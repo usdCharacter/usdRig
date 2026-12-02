@@ -258,6 +258,12 @@ using RigExecPoseFrameVisitor =
 using RigExecPoseFrameEnumerator =
     TfFunctionRef<void(const RigExecPoseFrameVisitor &visit)>;
 
+using RrPoseFrameVisitor =
+    TfFunctionRef<void(const SdfPath &provider, const RrPointFrame &base,
+                       const RrPointFrame &current)>;
+using RrPoseFrameEnumerator =
+    TfFunctionRef<void(const RrPoseFrameVisitor &visit)>;
+
 /// Answers the FINAL frame of one provider; false when the walk holds none.
 using RigExecPoseFrameLookup =
     TfFunctionRef<bool(const SdfPath &provider, RigExecPointFrame *frame)>;
@@ -310,6 +316,9 @@ bool
 RigExecApplyRevisedAncestorDelta(const SdfPath &xformPath,
                                  const RigExecPoseFrameEnumerator &providers,
                                  RigExecPointFrame *frame);
+bool RigExecApplyRevisedAncestorDelta(const SdfPath &xformPath,
+                                      const RrPoseFrameEnumerator &providers,
+                                      RrPointFrame *frame);
 
 /// Rebuilds a SingleChainIK input chain from its rest layout.
 ///

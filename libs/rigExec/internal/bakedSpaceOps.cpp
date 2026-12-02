@@ -37,6 +37,14 @@ SpaceFail(std::string *error, std::string why)
 }
 
 void
+PutFrame(const RrPointFrame &frame, rigExecRig::PointFrame *out)
+{
+    for (size_t i = 0; i < 4; ++i)
+        out->points[i] = RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
+    out->flags = frame.flags;
+}
+
+void
 PutFrame(const RigExecPointFrame &frame, rigExecRig::PointFrame *out)
 {
     for (size_t i = 0; i < 4; ++i)
@@ -44,13 +52,12 @@ PutFrame(const RigExecPointFrame &frame, rigExecRig::PointFrame *out)
     out->flags = frame.flags;
 }
 
-RigExecPointFrame
+RrPointFrame
 TakeFrame(const rigExecRig::PointFrame &frame)
 {
-    RigExecPointFrame out;
+    RrPointFrame out;
     for (size_t i = 0; i < 4; ++i)
-        out.points[i] =
-            GfVec3d(frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+        out.points[i] = RigExecConvertVec3<RrVec3r>(frame.points[i]);
     out.flags = frame.flags;
     return out;
 }
@@ -958,7 +965,7 @@ PublishAnswer(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
         const int slot = B.providerExternalSlots[row];
         if (input.computation == SchemaComputationText::computeRestFrame)
             store.Publish(input.value,
-                          slot >= 0 ? B.restFrames[size_t(slot)]
+                          slot >= 0 ? RigExecToGf(B.restFrames[size_t(slot)])
                                     : RigExecFrameFromMatrix(GfMatrix4d(1.0)),
                           blocked, authority);
         else if (input.computation ==
@@ -966,12 +973,13 @@ PublishAnswer(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
                  input.computation ==
                      SchemaComputationText::computeBasePointFrame)
             store.Publish(input.value,
-                          slot >= 0 ? B.base[size_t(slot)]
+                          slot >= 0 ? RigExecToGf(B.base[size_t(slot)])
                                     : RigExecFrameFromMatrix(GfMatrix4d(1.0)),
                           blocked, authority);
         else
             store.Publish(input.value,
-                          slot >= 0 ? RigExecBakedIntervening(B, size_t(slot))
+                          slot >= 0 ? RigExecToGf(RigExecBakedIntervening(
+                                          B, size_t(slot)))
                                     : GfMatrix4d(1.0),
                           blocked, authority);
         return true;
@@ -981,7 +989,8 @@ PublishAnswer(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
         if (selected < 0)
             return unavailable(input.value);
         store.Publish(input.value,
-                      input.base ? B.base[input.version] : B.fin[input.version],
+                      RigExecToGf(input.base ? B.base[input.version]
+                                             : B.fin[input.version]),
                       blocked, authority);
         return true;
     }
@@ -1138,7 +1147,8 @@ RigExecBakedStoreSpace(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
         if (target == T::ProviderValueFrame) {
             B.providerValues.Publish(
                 op.output,
-                TakeFrame(*static_cast<const rigExecRig::PointFrame *>(value)));
+                RigExecToGf(TakeFrame(
+                    *static_cast<const rigExecRig::PointFrame *>(value))));
             return true;
         }
         GfMatrix4d matrix;
@@ -1184,7 +1194,7 @@ RigExecBakedStoreSpace(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
             *static_cast<const uint8_t *>(value) != 0;
         return true;
     }
-    std::vector<GfMatrix4d> &matrices =
+    std::vector<RrMat4r> &matrices =
         target == T::ProviderFinalMatrix  ? B.finalMatrix
         : target == T::ProviderBaseMatrix ? B.baseMatrix
                                           : B.frameMatrix;

@@ -244,10 +244,10 @@ RigExecBakedLookUpDerived(RigExecBakedProgramImpl &B, uint32_t index,
         if (!resolved(k))
             return put(GfMatrix4d(1.0));
         const size_t slot = size_t(slots[k]);
-        return put(RigExecWorldFromRest(B.restFrames[slot].points,
-                                        read == Read::FrameBase
-                                            ? B.baseMatrix[slot]
-                                            : B.finalMatrix[slot]));
+        return put(RigExecToGf(RigExecWorldFromRest(
+            B.restFrames[slot].points, read == Read::FrameBase
+                                           ? B.baseMatrix[slot]
+                                           : B.finalMatrix[slot])));
     }
     case Read::RayOrigin:
         return put(scalar(Role::RayOrigin, GfVec3d(0.0, 0.0, 0.0)));

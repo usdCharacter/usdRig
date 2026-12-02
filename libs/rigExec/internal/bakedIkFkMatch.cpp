@@ -87,11 +87,12 @@ RigExecBakedPresentIkFkMatches(const RigExecBakedProgramImpl &B,
             GfMatrix4d before, after;
             deltaOk[k] = RigExecPointsToMatrix(RigExecIdentityLandmarks(),
                                                found->points, &before) &&
-                         RigExecPointsToMatrix(RigExecIdentityLandmarks(),
-                                               c.matchShown[k].points, &after);
+                         RigExecPointsToMatrix(
+                             RigExecIdentityLandmarks(),
+                             RigExecToGf(c.matchShown[k].points), &after);
             if (deltaOk[k])
                 delta[k] = before.GetInverse() * after;
-            *found = c.matchShown[k];
+            *found = RigExecToGf(c.matchShown[k]);
         }
         for (const auto &[slot, rides] : c.matchRiders) {
             if (!deltaOk[size_t(rides)])

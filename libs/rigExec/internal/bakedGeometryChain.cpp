@@ -1199,9 +1199,10 @@ RigExecBakedProjectorFrames(
         if (slot < 0 || !B.restFrames[size_t(slot)].IsValid())
             continue;
         const auto &rest = B.restFrames[size_t(slot)].points;
-        frames.base[k] = RigExecWorldFromRest(rest, B.baseMatrix[size_t(slot)]);
-        frames.final[k] =
-            RigExecWorldFromRest(rest, B.finalMatrix[size_t(slot)]);
+        frames.base[k] =
+            RigExecToGf(RigExecWorldFromRest(rest, B.baseMatrix[size_t(slot)]));
+        frames.final[k] = RigExecToGf(
+            RigExecWorldFromRest(rest, B.finalMatrix[size_t(slot)]));
         frames.resolved[k] = true;
     }
     return frames;

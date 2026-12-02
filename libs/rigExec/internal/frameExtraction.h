@@ -47,6 +47,16 @@ RigExecFrameFromMatrix(const GfMatrix4d &m)
     return frame;
 }
 
+inline RrPointFrame
+RigExecFrameFromMatrix(const RrMat4r &m)
+{
+    RrPointFrame frame;
+    frame.flags = RigExecMatrixLandmarksT(m, &frame.points)
+                      ? RigExecPointFrameValid
+                      : RigExecPointFrameDegenerate;
+    return frame;
+}
+
 /// Out-space of one element of an aggregate: normalized posed axes scaled by
 /// the posed/rest axis-length ratios (rest spaces are orthonormalized per the
 /// Ir contract, so the ratio is what carries stretch). Identity when the

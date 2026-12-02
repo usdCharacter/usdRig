@@ -3310,7 +3310,8 @@ def Xform "Asset"
     poison.SetTranslate(GfVec3d(0, 100, 0));
     auto corruptProgram = std::make_shared<RigExecBakedProgramImpl>();
     frozenDetail::_CloneImpl(*poisoned->program, corruptProgram.get());
-    corruptProgram->volumePlacement[size_t(guideSlot->second)] = poison;
+    corruptProgram->volumePlacement[size_t(guideSlot->second)] =
+        RigExecToRr(poison);
     frozenDetail::_SettleCloneVerdict(corruptProgram.get());
     auto corruptSnapshot = std::make_shared<RigExecFrozenProgram>(*poisoned);
     corruptSnapshot->program = std::move(corruptProgram);
@@ -3631,26 +3632,26 @@ TestUnavailableTargetSamplesLocalInvalidRoles(const std::string &examplesDir)
     // Refusal retains these buffers, not the independently sampled time-25 pose.
     RigExecStageFrameSeeds retained;
     for (size_t k = 0; k < B.xformSlots.size(); ++k) {
-        RigExecPointFrame seed;
-        GfMatrix4d matrix;
+        RrPointFrame seed;
+        RrMat4r matrix;
         CHECK(RigExecBakedXformSeed(B, k, &seed, &matrix));
-        retained.xformBase.push_back(matrix);
+        retained.xformBase.push_back(RigExecToGf(matrix));
     }
     for (const int slot : B.xformSlots)
-        retained.xformFrames.push_back(B.base[size_t(slot)]);
+        retained.xformFrames.push_back(RigExecToGf(B.base[size_t(slot)]));
     for (size_t k = 0; k < B.deltaBasePaths.size(); ++k) {
-        GfMatrix4d matrix;
+        RrMat4r matrix;
         bool ok = false;
         CHECK(RigExecBakedDeltaBase(B, k, &matrix, &ok));
         retained.deltaOk.push_back(ok);
-        retained.deltaBase.push_back(matrix);
+        retained.deltaBase.push_back(RigExecToGf(matrix));
     }
     for (size_t k = 0; k < B.nativeSources.size(); ++k) {
-        RigExecPointFrame frame;
+        RrPointFrame frame;
         bool ok = false;
         CHECK(RigExecBakedNativeFrame(B, k, &frame, &ok));
         retained.nativeOk.push_back(ok);
-        retained.nativeFrames.push_back(frame);
+        retained.nativeFrames.push_back(RigExecToGf(frame));
     }
     const SdfPath target("/World/Geom/Sphere");
     const SdfPath mover("/World/RigRoot/Movers/RigExecAimConstraint1");
@@ -9675,7 +9676,7 @@ TestVolumePlacementsFixtureFreezes(const std::string &examplesDir)
             continue;
         }
         const GfMatrix4d basePlacement = RigExecVolumePlacement(
-            B.base[size_t(B.baseLast[size_t(slot->second)])]);
+            RigExecToGf(B.base[size_t(B.baseLast[size_t(slot->second)])]));
         CHECK(published->second != basePlacement);
     }
 }
@@ -9788,7 +9789,7 @@ TestFrozenVolumePlacementUsesTheSharedGate(const std::string &examplesDir)
             stepIndex >= worker->B.steps.size()) {
             return;
         }
-        RigExecPointFrame poisoned = worker->B.fin[finIndex];
+        RrPointFrame poisoned = worker->B.fin[finIndex];
         poisoned.points[1][0] = poison.value;
         // The flags pass a validity-only gate, which would place at a
         // non-finite matrix.
@@ -9801,7 +9802,7 @@ TestFrozenVolumePlacementUsesTheSharedGate(const std::string &examplesDir)
             std::string why;
             CHECK(RigExecBakedCloneOpState(source, &copy, &why));
             copy.fin[finIndex] = poisoned;
-            const GfMatrix4d before = copy.volumePlacement[slot];
+            const RrMat4r before = copy.volumePlacement[slot];
             RigExecBakedStep &step = copy.steps[stepIndex];
             RigExecBakedRunOpStep(&copy, &step);
             const bool failed =

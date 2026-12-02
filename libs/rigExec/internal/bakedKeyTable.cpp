@@ -545,11 +545,12 @@ RigExecServedFrames::PointFrame(RigExecFrameDomain domain, size_t index) const
             : (*static_cast<
                   const rigExecStd::RigExecArray<rigExecRig::PointFrame> *>(
                   value))[key.element];
-    std::array<GfVec3d, 4> points;
+    RigExecPointFrame out;
     for (size_t i = 0; i < 4; ++i)
-        points[i] =
+        out.points[i] =
             GfVec3d(frame.points[i][0], frame.points[i][1], frame.points[i][2]);
-    return BakedPoseMath::MakeFrame(points, frame.flags);
+    out.flags = frame.flags;
+    return out;
 }
 
 size_t
@@ -675,25 +676,25 @@ RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
     const RigExecBakedKeyTable &table = *served->_table;
     served->_host.reserve(table.hostReads.size());
     for (const RigExecBakedHostRead &read : table.hostReads)
-        served->_host.push_back(read.base ? B.base[read.version]
-                                          : B.fin[read.version]);
+        served->_host.push_back(RigExecToGf(read.base ? B.base[read.version]
+                                                      : B.fin[read.version]));
     served->_hostMatrices.reserve(table.hostMatrices.size());
     for (const RigExecBakedHostMatrix &host : table.hostMatrices) {
         if (host.domain != D::ProviderBaseTransform) {
-            served->_hostMatrices.push_back(host.domain == D::WeightFrame
-                                                ? B.volumePlacement[host.slot]
-                                                : B.finalMatrix[host.slot]);
+            served->_hostMatrices.push_back(RigExecToGf(
+                host.domain == D::WeightFrame ? B.volumePlacement[host.slot]
+                                              : B.finalMatrix[host.slot]));
             continue;
         }
-        RigExecPointFrame seed;
-        GfMatrix4d matrix;
+        RrPointFrame seed;
+        RrMat4r matrix;
         if (!RigExecBakedXformSeed(B, host.slot, &seed, &matrix)) {
             if (error)
                 *error = "xform slot " + std::to_string(host.slot) +
                          " is no input of the op nodes";
             return false;
         }
-        served->_hostMatrices.push_back(matrix);
+        served->_hostMatrices.push_back(RigExecToGf(matrix));
     }
     const auto omit = [&table](D domain, const SdfPath &path,
                                std::vector<uint32_t> *omitted) {

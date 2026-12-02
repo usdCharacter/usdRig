@@ -68,22 +68,22 @@ struct BakedOpHost {
 
     const void *Matrix(eval::OpHostSource source, uint32_t slot) const
     {
-        const std::vector<GfMatrix4d> &matrices =
+        const std::vector<RrMat4r> &matrices =
             source == eval::OpHostSource::FinalMatrix ? B.finalMatrix
                                                       : B.baseMatrix;
-        return slot < matrices.size() ? matrices[slot].data() : nullptr;
+        return slot < matrices.size() ? &matrices[slot][0][0] : nullptr;
     }
     const void *PresentMatrix(const eval::OpLookup &lookup) const
     {
         const bool record =
             lookup.source == uint8_t(eval::OpLookupSource::FrameRecord);
-        const std::vector<GfMatrix4d> &matrices =
+        const std::vector<RrMat4r> &matrices =
             record ? B.frameMatrix : B.deltaValues;
         const std::vector<char> &present =
             record ? B.frameMatrixValid : B.deltaPresent;
         return lookup.object < matrices.size() &&
                        lookup.object < present.size() && present[lookup.object]
-                   ? matrices[lookup.object].data()
+                   ? &matrices[lookup.object][0][0]
                    : nullptr;
     }
     bool RevisionLeaf(uint32_t id, bool *enabled, float *weight, bool *radial,
@@ -2726,9 +2726,9 @@ RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
 
 bool
 RigExecBakedDeltaBase(const RigExecBakedProgramImpl &B, size_t k,
-                      GfMatrix4d *matrix, bool *ok)
+                      RrMat4r *matrix, bool *ok)
 {
-    *matrix = GfMatrix4d(1.0);
+    matrix->SetIdentity();
     *ok = false;
     if (!B.opProgram || !B.opState || !B.opState->run ||
         2 * k + 1 >= B.opProgram->deltaBaseInputs.size())
@@ -2741,16 +2741,16 @@ RigExecBakedDeltaBase(const RigExecBakedProgramImpl &B, size_t k,
         layout, run, B.opProgram->deltaBaseInputs[2 * k + 1]));
     if (!m || !flag)
         return false;
-    std::memcpy(matrix->data(), m, 16 * sizeof(double));
+    RigExecConvertElements(m, 16, &(*matrix)[0][0]);
     *ok = *flag != 0;
     return true;
 }
 
 bool
 RigExecBakedNativeFrame(const RigExecBakedProgramImpl &B, size_t k,
-                        RigExecPointFrame *frame, bool *ok)
+                        RrPointFrame *frame, bool *ok)
 {
-    *frame = RigExecPointFrame();
+    *frame = RrPointFrame();
     *ok = false;
     if (!B.opProgram || !B.opState || !B.opState->run ||
         2 * k + 1 >= B.opProgram->nativeInputs.size())
@@ -2764,8 +2764,7 @@ RigExecBakedNativeFrame(const RigExecBakedProgramImpl &B, size_t k,
     if (!value || !flag)
         return false;
     for (size_t i = 0; i < 4; ++i)
-        frame->points[i] = GfVec3d(value->points[i][0], value->points[i][1],
-                                   value->points[i][2]);
+        frame->points[i] = RigExecConvertVec3<RrVec3r>(value->points[i]);
     frame->flags = value->flags;
     *ok = *flag != 0;
     return true;
@@ -2773,10 +2772,10 @@ RigExecBakedNativeFrame(const RigExecBakedProgramImpl &B, size_t k,
 
 bool
 RigExecBakedXformSeed(const RigExecBakedProgramImpl &B, size_t k,
-                      RigExecPointFrame *frame, GfMatrix4d *matrix)
+                      RrPointFrame *frame, RrMat4r *matrix)
 {
-    *frame = RigExecPointFrame();
-    *matrix = GfMatrix4d(1.0);
+    *frame = RrPointFrame();
+    matrix->SetIdentity();
     if (!B.opProgram || !B.opState || !B.opState->run ||
         2 * k + 1 >= B.opProgram->xformInputs.size())
         return false;
@@ -2789,25 +2788,25 @@ RigExecBakedXformSeed(const RigExecBakedProgramImpl &B, size_t k,
     if (!value || !m)
         return false;
     for (size_t i = 0; i < 4; ++i)
-        frame->points[i] = GfVec3d(value->points[i][0], value->points[i][1],
-                                   value->points[i][2]);
+        frame->points[i] = RigExecConvertVec3<RrVec3r>(value->points[i]);
     frame->flags = value->flags;
-    std::memcpy(matrix->data(), m, 16 * sizeof(double));
+    RigExecConvertElements(m, 16, &(*matrix)[0][0]);
     return true;
 }
 
-GfMatrix4d
+RrMat4r
 RigExecBakedIntervening(const RigExecBakedProgramImpl &B, size_t slot)
 {
+    RrMat4r matrix;
+    matrix.SetIdentity();
     if (!B.opProgram || !B.opState || !B.opState->run ||
         slot >= B.opProgram->interveningInputs.size())
-        return GfMatrix4d(1.0);
+        return matrix;
     const auto *m = static_cast<const double *>(
         eval::OpWrittenValue(B.opProgram->layout, *B.opState->run,
                              B.opProgram->interveningInputs[slot]));
-    GfMatrix4d matrix(1.0);
     if (m)
-        std::memcpy(matrix.data(), m, 16 * sizeof(double));
+        RigExecConvertElements(m, 16, &matrix[0][0]);
     return matrix;
 }
 

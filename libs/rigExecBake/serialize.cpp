@@ -106,8 +106,27 @@ _ToVec3d(const GfVec3d &v)
     return RigExecWireVec3d{v[0], v[1], v[2]};
 }
 
+RigExecWireMatrix4d
+_ToMatrix(const RrMat4r &m)
+{
+    RigExecWireMatrix4d out;
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            out[size_t(r * 4 + c)] = m[r][c];
+        }
+    }
+    return out;
+}
+
+RigExecWireVec3d
+_ToVec3d(const RrVec3r &v)
+{
+    return RigExecWireVec3d{v[0], v[1], v[2]};
+}
+
+template <class Frame>
 RigExecWireFrame
-_ToFrame(const RigExecPointFrame &f)
+_ToFrame(const Frame &f)
 {
     RigExecWireFrame out;
     for (size_t i = 0; i < 4; ++i) {
@@ -185,8 +204,9 @@ _FbInputPtr(const fb::RigExecWireInput &in)
     return std::make_unique<fb::RigExecWireInput>(in);
 }
 
+template <class Vec3>
 RigExecWireLandmarks
-_ToLandmarks(const std::array<GfVec3d, 4> &points)
+_ToLandmarks(const std::array<Vec3, 4> &points)
 {
     RigExecWireLandmarks out;
     for (size_t i = 0; i < 4; ++i) {
@@ -468,19 +488,19 @@ _FileFill::_Constants(fb::RigExecWireConstants *constants)
 {
     const RigExecBakedProgramImpl &program = _program;
     constants->restM.reserve(program.restM.size());
-    for (const GfMatrix4d &m : program.restM) {
+    for (const RrMat4r &m : program.restM) {
         constants->restM.push_back(_ToMatrix(m));
     }
     constants->restPts.reserve(program.restPts.size());
-    for (const std::array<GfVec3d, 4> &pts : program.restPts) {
+    for (const std::array<RrVec3r, 4> &pts : program.restPts) {
         constants->restPts.push_back(_ToLandmarks(pts));
     }
     constants->restFrames.reserve(program.restFrames.size());
-    for (const RigExecPointFrame &f : program.restFrames) {
+    for (const RrPointFrame &f : program.restFrames) {
         constants->restFrames.push_back(_ToFrame(f));
     }
     constants->selfD.reserve(program.selfD.size());
-    for (const GfMatrix4d &m : program.selfD) {
+    for (const RrMat4r &m : program.selfD) {
         constants->selfD.push_back(_ToMatrix(m));
     }
     for (const auto &m : program.posedD)
@@ -491,7 +511,7 @@ _FileFill::_Constants(fb::RigExecWireConstants *constants)
         constants->parentSpaceAuthored.push_back(value ? uint8_t(1)
                                                        : uint8_t(0));
     constants->parentDinv.reserve(program.parentDinv.size());
-    for (const GfMatrix4d &m : program.parentDinv) {
+    for (const RrMat4r &m : program.parentDinv) {
         constants->parentDinv.push_back(_ToMatrix(m));
     }
     constants->rotOrder.reserve(program.rotOrder.size());
@@ -499,11 +519,11 @@ _FileFill::_Constants(fb::RigExecWireConstants *constants)
         constants->rotOrder.push_back(_Tok(token));
     }
     constants->restRoundTrip.reserve(program.restRoundTrip.size());
-    for (const GfMatrix4d &m : program.restRoundTrip) {
+    for (const RrMat4r &m : program.restRoundTrip) {
         constants->restRoundTrip.push_back(_ToMatrix(m));
     }
     constants->defaultRoundTrip.reserve(program.defaultRoundTrip.size());
-    for (const GfMatrix4d &m : program.defaultRoundTrip) {
+    for (const RrMat4r &m : program.defaultRoundTrip) {
         constants->defaultRoundTrip.push_back(_ToMatrix(m));
     }
     constants->posedAuthored.reserve(program.posedAuthored.size());
@@ -511,7 +531,7 @@ _FileFill::_Constants(fb::RigExecWireConstants *constants)
         constants->posedAuthored.push_back(v ? uint8_t(1) : uint8_t(0));
     }
     constants->posedAuthoredM.reserve(program.posedAuthoredM.size());
-    for (const GfMatrix4d &m : program.posedAuthoredM) {
+    for (const RrMat4r &m : program.posedAuthoredM) {
         constants->posedAuthoredM.push_back(_ToMatrix(m));
     }
     constants->noScaleAvars.reserve(program.noScaleAvars.size());
@@ -1045,7 +1065,7 @@ _FileFill::_Pose(fb::RigExecWireDomainPose *pose)
         }
         out.closestPos = _ToI32s(commit.closestPos);
         out.sources.reserve(commit.sources.size());
-        for (const RigExecConstraintSource &source : commit.sources) {
+        for (const RrConstraintSource &source : commit.sources) {
             RigExecWireConstraintSource wire;
             wire.frame = _ToFrame(source.frame);
             wire.normalizedWeight = source.normalizedWeight;

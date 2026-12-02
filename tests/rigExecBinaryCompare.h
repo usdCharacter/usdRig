@@ -85,8 +85,9 @@ _BinaryCheckEqual(const std::vector<A> &a, const std::vector<B> &b)
     }
 }
 
+template <class Mat4>
 void
-_BinaryCheckMatrix(const GfMatrix4d &m, const rigExec::RigExecWireMatrix4d &w)
+_BinaryCheckMatrix(const Mat4 &m, const rigExec::RigExecWireMatrix4d &w)
 {
     for (int r = 0; r < 4; ++r) {
         for (int c = 0; c < 4; ++c) {
@@ -95,16 +96,17 @@ _BinaryCheckMatrix(const GfMatrix4d &m, const rigExec::RigExecWireMatrix4d &w)
     }
 }
 
+template <class Vec3>
 void
-_BinaryCheckVec(const GfVec3d &v, const rigExec::RigExecWireVec3d &w)
+_BinaryCheckVec(const Vec3 &v, const rigExec::RigExecWireVec3d &w)
 {
     CHECK(_BinaryEq(v[0], w[0]) && _BinaryEq(v[1], w[1]) &&
           _BinaryEq(v[2], w[2]));
 }
 
+template <class Frame>
 void
-_BinaryCheckFrame(const rigExec::RigExecPointFrame &f,
-                  const rigExec::RigExecWireFrame &w)
+_BinaryCheckFrame(const Frame &f, const rigExec::RigExecWireFrame &w)
 {
     for (size_t i = 0; i < 4; ++i) {
         _BinaryCheckVec(f.points[i], w.points[i]);
@@ -112,8 +114,9 @@ _BinaryCheckFrame(const rigExec::RigExecPointFrame &f,
     CHECK(f.flags == w.flags);
 }
 
+template <class Vec3>
 void
-_BinaryCompareLandmarkSet(const std::array<GfVec3d, 4> &live,
+_BinaryCompareLandmarkSet(const std::array<Vec3, 4> &live,
                           const rigExec::RigExecWireLandmarks &wire)
 {
     for (size_t i = 0; i < 4; ++i) {
@@ -845,8 +848,9 @@ _BinaryCompareSlotMeta(const rigExec::RigExecBakedProgramImpl &program,
     }
 }
 
+template <class Mat4>
 void
-_BinaryCompareMatrices(const std::vector<GfMatrix4d> &live,
+_BinaryCompareMatrices(const std::vector<Mat4> &live,
                        const std::vector<rigExec::RigExecWireMatrix4d> &wire)
 {
     CHECK(live.size() == wire.size());
@@ -2154,8 +2158,8 @@ _BinaryCompareDomainPose(const rigExec::RigExecBakedProgramImpl &program,
         }
     }
     for (size_t k = 0; k < program.xformSlots.size(); ++k) {
-        RigExecPointFrame seed;
-        GfMatrix4d matrix;
+        RrPointFrame seed;
+        RrMat4r matrix;
         CHECK(RigExecBakedXformSeed(program, k, &seed, &matrix));
         const std::string path =
             program.paths[size_t(program.xformSlots[k])].GetString();

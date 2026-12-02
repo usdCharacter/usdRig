@@ -81,16 +81,15 @@ FillList(const RigExecTypeDesc &type, void *value, size_t count, At &&at)
 /// Fills Mat4d list \p value with \p table's entries at \p slots.
 bool
 FillMatrices(const RigExecTypeDesc &type, void *value,
-             const std::vector<int> &slots,
-             const std::vector<GfMatrix4d> &table)
+             const std::vector<int> &slots, const std::vector<RrMat4r> &table)
 {
     if (!type.resize || !type.data)
         return false;
     type.resize(value, slots.size());
-    auto *out = static_cast<double *>(type.data(value));
+    auto *out = static_cast<RigExecReal *>(type.data(value));
     for (size_t k = 0; k < slots.size(); ++k)
         std::memcpy(out + 16 * k, table[size_t(slots[k])].data(),
-                    16 * sizeof(double));
+                    sizeof(RrMat4r));
     return true;
 }
 
@@ -140,10 +139,10 @@ LookUpCheckpoint(const RigExecBakedProgramImpl &B, uint32_t object,
     case R::PosedAuthoredMatrix:
         return FillMatrices(type, value, slots, B.posedAuthoredM);
     case R::Anchor:
-        if (context.anchor < 0 || type.size != 16 * sizeof(double))
+        if (context.anchor < 0 || type.size != sizeof(RrMat4r))
             return false;
         std::memcpy(value, B.posedM[size_t(context.anchor)].data(),
-                    16 * sizeof(double));
+                    sizeof(RrMat4r));
         return true;
     }
     return false;
@@ -295,7 +294,7 @@ ReadsExtraDrivers(const RigExecBakedProgramImpl::PoseInterpolator &interp)
 }
 
 void
-PutFrame(const RigExecPointFrame &frame, rigExecRig::PointFrame *out)
+PutFrame(const RrPointFrame &frame, rigExecRig::PointFrame *out)
 {
     for (size_t i = 0; i < 4; ++i)
         out->points[i] = RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
@@ -510,10 +509,10 @@ StoreRest(RigExecBakedProgramImpl &B, uint32_t object, uint32_t port,
     const size_t slot = GroupSlot(B, object);
     switch (P(port)) {
     case P::RestMatrix: {
-        GfMatrix4d &restM = B.restM[slot];
-        std::memcpy(restM.data(), value, 16 * sizeof(double));
+        RrMat4r &restM = B.restM[slot];
+        std::memcpy(restM.data(), value, sizeof(RrMat4r));
         if (std::memcmp(restM.data(), B.lastRestM[slot].data(),
-                        16 * sizeof(double)) != 0) {
+                        sizeof(RrMat4r)) != 0) {
             B.lastRestM[slot] = restM;
             B.restChanged[slot] = 1;
         }
@@ -521,16 +520,15 @@ StoreRest(RigExecBakedProgramImpl &B, uint32_t object, uint32_t port,
     }
     case P::Rest: {
         const auto &frame = *static_cast<const rigExecRig::PointFrame *>(value);
-        std::array<GfVec3d, 4> points;
+        std::array<RrVec3r, 4> points;
         for (size_t i = 0; i < 4; ++i)
-            points[i] = GfVec3d(frame.points[i][0], frame.points[i][1],
-                                frame.points[i][2]);
+            points[i] = RigExecConvertVec3<RrVec3r>(frame.points[i]);
         B.restPts[slot] = points;
         B.restFrames[slot] = BakedPoseMath::MakeFrame(points, frame.flags);
         return true;
     }
     case P::RoundTrip:
-        std::memcpy(B.restRoundTrip[slot].data(), value, 16 * sizeof(double));
+        std::memcpy(B.restRoundTrip[slot].data(), value, sizeof(RrMat4r));
         return true;
     }
     return false;
@@ -608,8 +606,8 @@ StoreLadder(RigExecBakedProgramImpl &B, uint32_t object, uint32_t port,
 {
     using P = eval::OpLadderOutput;
     const size_t slot = GroupSlot(B, object);
-    const auto matrix = [&](std::vector<GfMatrix4d> &table) {
-        std::memcpy(table[slot].data(), value, 16 * sizeof(double));
+    const auto matrix = [&](std::vector<RrMat4r> &table) {
+        std::memcpy(table[slot].data(), value, sizeof(RrMat4r));
         return true;
     };
     const auto flag = [&](std::vector<char> &table) {
@@ -645,8 +643,8 @@ StoreLadder(RigExecBakedProgramImpl &B, uint32_t object, uint32_t port,
         return true;
     }
     B.rotOrder[slot] = RigExecBakedLadderRotOrder(B, slot);
-    const auto same = [](const GfMatrix4d &a, const GfMatrix4d &b) {
-        return std::memcmp(a.data(), b.data(), 16 * sizeof(double)) == 0;
+    const auto same = [](const RrMat4r &a, const RrMat4r &b) {
+        return std::memcmp(a.data(), b.data(), sizeof(RrMat4r)) == 0;
     };
     if (same(B.selfD[slot], B.lastSelfD[slot]) &&
         same(B.parentDinv[slot], B.lastParentDinv[slot]) &&
@@ -825,17 +823,17 @@ LookUpClavicle(const RigExecBakedProgramImpl &B, uint32_t object, uint8_t read,
         if (!frame || frame->slot < 0)
             return false;
         const size_t slot = size_t(frame->slot);
-        GfMatrix4d m;
+        RrMat4r m;
         if (frame->computation == SchemaComputationText::computeDefaultFrame)
             m = B.defaultRoundTrip[slot];
         else {
-            const RigExecPointFrame &f =
+            const RrPointFrame &f =
                 frame->computation == SchemaComputationText::computeRestFrame
                     ? B.restFrames[slot]
                     : B.fin[slot];
             m = eval::pose_ops::SpaceOfFrame<BakedPoseMath>(f.points, f.flags);
         }
-        std::memcpy(out, m.data(), 16 * sizeof(double));
+        RigExecConvertElements(m.data(), 16, out);
         return true;
     };
     if (read == uint8_t(R::FkDefaults) || read == uint8_t(R::LimbRests)) {
@@ -1139,14 +1137,13 @@ StoreComposeGroup(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
     if (slot >= B.base.size() || slot >= B.posedM.size())
         return Fail(error, "no slot " + std::to_string(slot) + " to compose");
     if (target == T::ComposePosed) {
-        std::memcpy(B.posedM[slot].data(), value, 16 * sizeof(double));
+        std::memcpy(B.posedM[slot].data(), value, sizeof(RrMat4r));
         return true;
     }
     const auto &frame = *static_cast<const rigExecRig::PointFrame *>(value);
-    std::array<GfVec3d, 4> points;
+    std::array<RrVec3r, 4> points;
     for (size_t i = 0; i < 4; ++i)
-        points[i] =
-            GfVec3d(frame.points[i][0], frame.points[i][1], frame.points[i][2]);
+        points[i] = RigExecConvertVec3<RrVec3r>(frame.points[i]);
     B.base[slot] = BakedPoseMath::MakeFrame(points, frame.flags);
     B.fin[slot] = B.base[slot];
     return true;
@@ -1409,7 +1406,7 @@ RigExecBakedStoreCompose(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
             return Fail(error,
                         "no space checkpoint " + std::to_string(output.object));
         std::memcpy(B.switchFrames[output.object].data(), value,
-                    16 * sizeof(double));
+                    sizeof(RrMat4r));
         return true;
     }
     const Doubles &values = *static_cast<const Doubles *>(value);

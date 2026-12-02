@@ -95,11 +95,11 @@ RigExecBakedSlotDomainName(RigExecBakedSlotDomain domain)
     return RigExecBakedSlotDomainOpsOf(domain).name;
 }
 
-GfMatrix4d
+RrMat4r
 RigExecBakedSetAsideMatrix()
 {
-    GfMatrix4d matrix(1);
-    matrix[3][0] = std::numeric_limits<double>::quiet_NaN();
+    RrMat4r matrix(1);
+    matrix[3][0] = std::numeric_limits<RigExecReal>::quiet_NaN();
     return matrix;
 }
 

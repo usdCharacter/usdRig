@@ -397,6 +397,8 @@ bool RigExecRevisionGateHolds(RigExecRevisionOp op,
 /// row-vector frame = rest * M. Identity rest landmarks give M itself.
 GfMatrix4d RigExecWorldFromRest(const std::array<GfVec3d, 4> &restPoints,
                                 const GfMatrix4d &restToPose);
+RrMat4r RigExecWorldFromRest(const std::array<RrVec3r, 4> &restPoints,
+                             const RrMat4r &restToPose);
 
 /// Reads (and records, for the bake) what \p op needs off the stage,
 /// through the generation's resolved inputs where the live assemblers do.

@@ -443,7 +443,7 @@ _FrozenPrologue(_FrozenWorker *worker, const RigExecFrozenProgram &snapshot,
     }
     for (size_t k = 0; k < captured; ++k) {
         const size_t slot = size_t(B.xformSlots[k]);
-        GfMatrix4d matrix;
+        RrMat4r matrix;
         if (!RigExecBakedXformSeed(B, k, &B.base[slot], &matrix))
             return false;
         B.fin[slot] = B.base[slot];

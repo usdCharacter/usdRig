@@ -149,9 +149,10 @@ RigExecBakedParseEulerOrder(const TfToken &t)
 }
 
 inline bool
-RigExecBakedUsable(const RigExecPointFrame &frame)
+RigExecBakedUsable(const RrPointFrame &frame)
 {
-    return RigExecConstraintFrameUsable(frame);
+    return RigExecFrameUsableT(frame.points, frame.IsValid(),
+                               frame.IsDegenerate());
 }
 
 // True when \p attribute or anything it resolves through carries animation,
@@ -1349,25 +1350,25 @@ struct RigExecBakedProgramImpl {
     /// computations.cpp makes, re-taken on any frame the ladder is
     /// recomputed on, because an animated posed:space can cross identity.
     std::vector<char> posedAuthored;
-    std::vector<GfMatrix4d> posedAuthoredM;
-    std::vector<GfMatrix4d> restM; // asset-space rest
-    std::vector<std::array<GfVec3d, 4>> restPts;
-    std::vector<RigExecPointFrame> restFrames;
-    std::vector<GfMatrix4d> selfD; // default:space
-    std::vector<GfMatrix4d> posedD, parentSpaceM;
+    std::vector<RrMat4r> posedAuthoredM;
+    std::vector<RrMat4r> restM;
+    std::vector<std::array<RrVec3r, 4>> restPts;
+    std::vector<RrPointFrame> restFrames;
+    std::vector<RrMat4r> selfD;
+    std::vector<RrMat4r> posedD, parentSpaceM;
     std::vector<char> parentSpaceAuthored;
-    std::vector<GfMatrix4d> lastPosedD, lastParentSpaceM;
+    std::vector<RrMat4r> lastPosedD, lastParentSpaceM;
     std::vector<char> lastParentSpaceAuthored;
     std::vector<unsigned char> lastRotationSign;
-    std::vector<GfMatrix4d> parentDinv; // parent default^-1
+    std::vector<RrMat4r> parentDinv;
     std::vector<TfToken> rotOrder;
     /// The frame round trips exec performs between its ladder computations,
     /// which a deep chain drifts without. Per slot, in slot order, because
     /// a child reads its parent's.
-    std::vector<GfMatrix4d> restRoundTrip, defaultRoundTrip;
+    std::vector<RrMat4r> restRoundTrip, defaultRoundTrip;
     /// What the last compose of each slot left, for the move comparison
     /// that sets `restChanged` and `ladderChanged`. Seeded by Build.
-    std::vector<GfMatrix4d> lastRestM, lastSelfD, lastParentDinv,
+    std::vector<RrMat4r> lastRestM, lastSelfD, lastParentDinv,
         lastPosedAuthoredM;
     std::vector<char> lastPosedAuthored;
     std::vector<TfToken> lastRotOrder;
@@ -1434,7 +1435,7 @@ struct RigExecBakedProgramImpl {
     size_t varyingInputs = 0;
 
     std::vector<RigExecReal> avars;
-    std::vector<GfMatrix4d> posedM;
+    std::vector<RrMat4r> posedM;
     /// The pose frames, in SSA form.
     ///
     /// Slot i's FIRST version is entry i -- what the compose writes, and for
@@ -1454,7 +1455,7 @@ struct RigExecBakedProgramImpl {
     ///
     /// Cost: Sigma|writes| frames, 96 bytes each -- a biped's walk is under
     /// 200 KB -- allocated once at Build and never resized in a run.
-    std::vector<RigExecPointFrame> base, fin;
+    std::vector<RrPointFrame> base, fin;
     /// Slot -> the entry holding its LAST version, which is what the
     /// matrices and the publication read. Sized N at Build.
     std::vector<uint32_t> finLast, baseLast;
@@ -1470,7 +1471,7 @@ struct RigExecBakedProgramImpl {
     /// this run. Kept across runs like deltaValues: a step the cone skipped
     /// left the record it would write again.
     std::vector<RigExecBakedFrameRecord> frameRecords;
-    std::vector<GfMatrix4d> frameMatrix;
+    std::vector<RrMat4r> frameMatrix;
     std::vector<char> frameMatrixValid;
 
     /// The number of RigExecBakedPointsBinding ids handed out at Build.
@@ -1490,7 +1491,7 @@ struct RigExecBakedProgramImpl {
     // One ProviderMatrix step writes each entry the program can read, and
     // no larger, so there is no on-demand fill and no per-frame reset: an
     // entry no step writes simply keeps a value nothing reads.
-    std::vector<GfMatrix4d> finalMatrix, baseMatrix;
+    std::vector<RrMat4r> finalMatrix, baseMatrix;
     /// Whether some step or the epilogue reads this slot's final / base
     /// matrix, which is what decides that a ProviderMatrix step exists for
     /// it. Build fills both.
@@ -1550,7 +1551,7 @@ struct RigExecBakedProgramImpl {
         std::vector<int> recompose;
     };
     std::vector<SpaceCheckpoint> switchFrameContexts;
-    std::vector<GfMatrix4d> switchFrames;
+    std::vector<RrMat4r> switchFrames;
     struct AutoClavicle {
         struct FrameRead {
             RigExecValueId value = UINT64_MAX;
@@ -1848,7 +1849,7 @@ struct RigExecBakedProgramImpl {
 
     std::vector<GeomChain> chains;
 
-    std::vector<GfMatrix4d> deltaValues;
+    std::vector<RrMat4r> deltaValues;
     std::vector<char> deltaPresent;
     std::vector<SdfPath> deltaBasePaths;
 
@@ -1926,7 +1927,7 @@ struct RigExecBakedProgramImpl {
     std::function<void(uint32_t)> opBeforeBody,
         opAfterBody; ///< opt-in test observation
     std::vector<WeightField> weightFields;
-    std::vector<GfMatrix4d> volumePlacementBase;
+    std::vector<RrMat4r> volumePlacementBase;
     /// Discovery allocates identities on entry, including authored back-edges.
     /// The canonical graph diagnoses cycles after all producer reads exist.
     std::map<SdfPath, int> weightIndex;
@@ -1938,7 +1939,7 @@ struct RigExecBakedProgramImpl {
     /// like deltaValues, and carried by a retained frozen workspace: a run
     /// that skips a slot's node keeps its last placement; its inputs are
     /// unchanged.
-    std::vector<GfMatrix4d> volumePlacement;
+    std::vector<RrMat4r> volumePlacement;
     /// Per provider slot: 1 where the dynamic walk places this volume (a key
     /// of the evaluator's _volumeWeightMatrixTaps). A subset of
     /// noScaleAvars: a volume outside the rig that only a constraint names
@@ -3757,7 +3758,7 @@ void RigExecBakedRunOpChainTail(RigExecBakedProgramImpl *program,
 /// decompose. \p matrix is written either way.
 bool RigExecBakedEvalFrameRecord(const RigExecBakedProgramImpl &program,
                                  const RigExecBakedFrameRecord &record,
-                                 GfMatrix4d *matrix);
+                                 RrMat4r *matrix);
 
 /// The points \p binding resolves to this run: its first candidate whose
 /// chain read a base, as `*points` / `*count`. False for the tail, and then
@@ -3942,14 +3943,13 @@ bool RigExecBakedReadOpMember(const RigExecBakedProgramImpl &B, uint32_t node,
                               std::vector<GfMatrix4d> *transforms);
 
 bool RigExecBakedDeltaBase(const RigExecBakedProgramImpl &B, size_t k,
-                           GfMatrix4d *matrix, bool *ok);
+                           RrMat4r *matrix, bool *ok);
 
 bool RigExecBakedNativeFrame(const RigExecBakedProgramImpl &B, size_t k,
-                             RigExecPointFrame *frame, bool *ok);
+                             RrPointFrame *frame, bool *ok);
 bool RigExecBakedXformSeed(const RigExecBakedProgramImpl &B, size_t k,
-                           RigExecPointFrame *frame, GfMatrix4d *matrix);
-GfMatrix4d RigExecBakedIntervening(const RigExecBakedProgramImpl &B,
-                                   size_t slot);
+                           RrPointFrame *frame, RrMat4r *matrix);
+RrMat4r RigExecBakedIntervening(const RigExecBakedProgramImpl &B, size_t slot);
 
 class RigExecBakedStageInputEdit {
 public:
@@ -4268,16 +4268,16 @@ RigExecBakedDescribePropertyChains(
 void RigExecBakedDeclareInputDependencies(RigExecBakedProgramImpl *program);
 
 struct RigExecBakedLadderTables {
-    std::vector<GfMatrix4d> restM;
-    std::vector<std::array<GfVec3d, 4>> restPts;
-    std::vector<RigExecPointFrame> restFrames;
-    std::vector<GfMatrix4d> selfD, parentDinv, posedD, parentSpaceM;
+    std::vector<RrMat4r> restM;
+    std::vector<std::array<RrVec3r, 4>> restPts;
+    std::vector<RrPointFrame> restFrames;
+    std::vector<RrMat4r> selfD, parentDinv, posedD, parentSpaceM;
     std::vector<char> parentSpaceAuthored;
     std::vector<unsigned char> rotationSign;
     std::vector<TfToken> rotOrder;
-    std::vector<GfMatrix4d> restRoundTrip, defaultRoundTrip;
+    std::vector<RrMat4r> restRoundTrip, defaultRoundTrip;
     std::vector<char> posedAuthored;
-    std::vector<GfMatrix4d> posedAuthoredM;
+    std::vector<RrMat4r> posedAuthoredM;
 };
 
 /// Shadows a run's mutable state for RIGEXEC_BAKED_VERIFY_CONES: Capture,
@@ -4327,10 +4327,10 @@ struct RigExecBakedRunShadow {
     std::vector<char> headOverrideMoved, readerWalkMoved, readerWalkChanged;
 
     RigExecBakedLadderTables tables;
-    std::vector<GfMatrix4d> lastRestM, lastSelfD, lastParentDinv,
+    std::vector<RrMat4r> lastRestM, lastSelfD, lastParentDinv,
         lastPosedAuthoredM;
     std::vector<char> lastPosedAuthored;
-    std::vector<GfMatrix4d> lastPosedD, lastParentSpaceM;
+    std::vector<RrMat4r> lastPosedD, lastParentSpaceM;
     std::vector<char> lastParentSpaceAuthored;
     std::vector<unsigned char> lastRotationSign;
     std::vector<TfToken> lastRotOrder;
@@ -4407,16 +4407,16 @@ struct RigExecBakedRunShadow {
         std::vector<RigExecGroupSource> resultIds, spareIds;
     };
     struct SolverState {
-        std::vector<RigExecPointFrame> outFrames;
+        std::vector<RrPointFrame> outFrames;
         std::vector<char> outPresent;
         std::vector<int> fallbackSlots;
     };
     struct CommitState {
         std::vector<char> present, deltaOk;
-        std::vector<RigExecPointFrame> frames, staged;
-        std::vector<GfMatrix4d> deltas;
+        std::vector<RrPointFrame> frames, staged;
+        std::vector<RrMat4r> deltas;
         std::vector<uint8_t> outcome;
-        std::vector<RigExecConstraintSource> sources;
+        std::vector<RrConstraintSource> sources;
         bool abandoned = true;
         bool recordAfter = true, recordEveryTarget = true;
     };
@@ -4424,7 +4424,7 @@ struct RigExecBakedRunShadow {
     std::optional<RigExecOraclePublicationContext> oraclePublications;
     std::map<SdfPath, RigExecWeightReferenceContext> oracleWeightInputs;
     RigExecTypedValueStore providerValues{0};
-    std::vector<GfMatrix4d> switchFrames;
+    std::vector<RrMat4r> switchFrames;
     RigExecOpAdapterState opAdapter;
     /// Travels with opAdapter: its sourceWatchSerial names this watch's
     /// generation, so a restore keeps the kept keys and their watch a pair.
@@ -4441,19 +4441,19 @@ struct RigExecBakedRunShadow {
     std::vector<RigExecReal> avars;
     std::vector<float> poseWeights;
     std::vector<RigExecWeightPacket> weightPackets;
-    std::vector<GfMatrix4d> posedM, finalMatrix, baseMatrix;
-    std::vector<RigExecPointFrame> base, fin;
+    std::vector<RrMat4r> posedM, finalMatrix, baseMatrix;
+    std::vector<RrPointFrame> base, fin;
     std::vector<RigExecPointFrameArray> aggregates;
     std::vector<SolverState> solvers;
     std::vector<CommitState> commits;
     std::vector<ChainState> chains;
     std::vector<StepState> steps;
-    std::vector<GfMatrix4d> deltaValues;
+    std::vector<RrMat4r> deltaValues;
     std::vector<char> deltaPresent;
     std::vector<RigExecBakedProgramImpl::WeightField> weightFields;
-    std::vector<GfMatrix4d> volumePlacementBase;
-    std::vector<GfMatrix4d> volumePlacement;
-    std::vector<GfMatrix4d> frameMatrix;
+    std::vector<RrMat4r> volumePlacementBase;
+    std::vector<RrMat4r> volumePlacement;
+    std::vector<RrMat4r> frameMatrix;
     std::vector<char> frameMatrixValid;
     bool avarsDisturbed = false;
 };

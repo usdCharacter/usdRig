@@ -473,11 +473,11 @@ ReadCrossDomain(const RigExecBakedProgramImpl &B, int index, VtValue *value,
             if (version >= frames.size() || !frames[version].IsValid() ||
                 frames[version].IsDegenerate())
                 continue;
-            GfMatrix4d matrix(1);
-            if (RigExecPointsToMatrix(RigExecIdentityLandmarks(),
+            RrMat4r matrix(1);
+            if (RigExecPointsToMatrix(RigExecIdentityLandmarksT<RrVec3r>(),
                                       frames[version], &matrix)) {
                 if (value)
-                    *value = VtValue(matrix);
+                    *value = VtValue(RigExecToGf(matrix));
                 return true;
             }
         }

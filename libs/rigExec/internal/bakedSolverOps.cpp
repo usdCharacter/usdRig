@@ -51,8 +51,17 @@ ToOp(const std::array<GfVec3d, 4> &points)
     return out;
 }
 
+rigExecRig::PointLandmarks
+ToOp(const std::array<RrVec3r, 4> &points)
+{
+    rigExecRig::PointLandmarks out;
+    for (size_t i = 0; i < 4; ++i)
+        out[i] = RigExecConvertVec3<rigExecStd::Vec3r>(points[i]);
+    return out;
+}
+
 rigExecRig::PointFrame
-ToOp(const RigExecPointFrame &f)
+ToOp(const RrPointFrame &f)
 {
     rigExecRig::PointFrame out;
     out.points = ToOp(f.points);
@@ -92,15 +101,14 @@ Scalar(const RigExecTypeDesc &type, T v, void *value)
 /// \p s's rigExec:space map from its rest frame, when the space names a
 /// slot and moved it; false otherwise.
 bool
-SplineSpace(const RigExecBakedProgramImpl &B, const Solver &s,
-            GfMatrix4d *delta)
+SplineSpace(const RigExecBakedProgramImpl &B, const Solver &s, RrMat4r *delta)
 {
-    *delta = GfMatrix4d(1.0);
+    *delta = RrMat4r(1);
     return s.spaceSlot >= 0 && size_t(s.spaceSlot) < B.restPts.size() &&
            size_t(s.spaceRead) < B.fin.size() &&
            RigExecPointsToMatrix(B.restPts[size_t(s.spaceSlot)],
                                  B.fin[size_t(s.spaceRead)], delta) &&
-           *delta != GfMatrix4d(1.0);
+           *delta != RrMat4r(1);
 }
 
 /// Whether \p s reads its spline settings from their leaves this run
@@ -551,17 +559,17 @@ RigExecBakedLookUpSolver(const RigExecBakedProgramImpl &B,
     case Read::IkSpace: {
         if (!Is(type, rigExecStd::Mat4dType()))
             break;
-        GfMatrix4d space = RigExecBakedLeafRead(B, s.ikSpace);
+        RrMat4r space = RigExecToRr(RigExecBakedLeafRead(B, s.ikSpace));
         if (s.spaceSlot >= 0) {
             if (size_t(s.spaceSlot) >= B.restPts.size() ||
                 size_t(s.spaceRead) >= B.fin.size())
                 return Fail(error, s.pathText + " names no space frame");
-            GfMatrix4d delta(1.0);
+            RrMat4r delta(1);
             if (RigExecPointsToMatrix(B.restPts[size_t(s.spaceSlot)],
                                       B.fin[size_t(s.spaceRead)], &delta))
                 space = delta * space;
         }
-        std::memcpy(value, space.data(), sizeof(double) * 16);
+        RigExecConvertElements(&space[0][0], 16, static_cast<double *>(value));
         return true;
     }
     case Read::Bend:
@@ -653,16 +661,15 @@ RigExecBakedLookUpSolver(const RigExecBakedProgramImpl &B,
     case Read::SplineRestJoints: {
         if (!Is(type, rigExecRig::PointFrameList()))
             break;
-        GfMatrix4d delta;
+        RrMat4r delta;
         const bool spaced = SplineSpace(B, s, &delta);
         auto &out =
             *static_cast<rigExecStd::RigExecArray<rigExecRig::PointFrame> *>(
                 value);
         out.Resize(s.splineCount);
         for (size_t e = 0; e < s.splineCount; ++e)
-            out[e] =
-                ToOp(spaced ? RigExecTransformFrame(RigExecPointFrame(), delta)
-                            : RigExecPointFrame());
+            out[e] = ToOp(spaced ? RigExecTransformFrame(RrPointFrame(), delta)
+                                 : RrPointFrame());
         for (size_t k = 0; k < s.restRefs.size(); ++k) {
             const auto [slot, element] = s.restRefs[k];
             if (element < 0 || size_t(element) >= s.splineCount)
@@ -673,7 +680,7 @@ RigExecBakedLookUpSolver(const RigExecBakedProgramImpl &B,
             if (!live && (slot < 0 || size_t(slot) >= B.restFrames.size()))
                 return Fail(error, s.pathText + " names no rest slot " +
                                        std::to_string(slot));
-            const RigExecPointFrame &frame =
+            const RrPointFrame &frame =
                 live ? B.fin[s.restReads[k]] : B.restFrames[size_t(slot)];
             out[size_t(element)] =
                 ToOp(spaced ? RigExecTransformFrame(frame, delta) : frame);
@@ -691,9 +698,9 @@ RigExecBakedLookUpSolver(const RigExecBakedProgramImpl &B,
         if (slot >= 0 && size_t(slot) >= B.restFrames.size())
             return Fail(error, s.pathText + " names no rest slot " +
                                    std::to_string(slot));
-        const RigExecPointFrame frame =
-            slot >= 0 ? B.restFrames[size_t(slot)] : RigExecPointFrame();
-        GfMatrix4d delta;
+        const RrPointFrame frame =
+            slot >= 0 ? B.restFrames[size_t(slot)] : RrPointFrame();
+        RrMat4r delta;
         *static_cast<rigExecRig::PointFrame *>(value) =
             ToOp(SplineSpace(B, s, &delta) ? RigExecTransformFrame(frame, delta)
                                            : frame);
@@ -890,8 +897,8 @@ RigExecBakedStoreSolver(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
             s.fallbackSlots.push_back(slot);
             continue;
         }
-        s.outFrames[k] =
-            RigExecExtractElementFrame(&aggregate, size_t(element));
+        s.outFrames[k] = RigExecToRr(
+            RigExecExtractElementFrame(&aggregate, size_t(element)));
         s.outPresent[k] = 1;
     }
     return true;

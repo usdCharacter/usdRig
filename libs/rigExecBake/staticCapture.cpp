@@ -48,6 +48,12 @@ _ToVec3d(const GfVec3d &v)
     return RigExecWireVec3d{v[0], v[1], v[2]};
 }
 
+RigExecWireVec3d
+_ToVec3d(const RrVec3r &v)
+{
+    return RigExecWireVec3d{v[0], v[1], v[2]};
+}
+
 RigExecWireFrame
 _ToFrame(const RigExecPointFrame &f)
 {
@@ -689,12 +695,12 @@ RigExecBakeCaptureStatics(
         RigExecAssignElements(&out.weights, arrays.weights);
         out.translationOffsets.clear();
         out.translationOffsets.reserve(arrays.translationOffsets.size());
-        for (const GfVec3d &v : arrays.translationOffsets) {
+        for (const RrVec3r &v : arrays.translationOffsets) {
             out.translationOffsets.push_back(_ToVec3d(v));
         }
         out.rotationOffsets.clear();
         out.rotationOffsets.reserve(arrays.rotationOffsets.size());
-        for (const GfVec3d &v : arrays.rotationOffsets) {
+        for (const RrVec3r &v : arrays.rotationOffsets) {
             out.rotationOffsets.push_back(_ToVec3d(v));
         }
         out.ok = arrays.ok;

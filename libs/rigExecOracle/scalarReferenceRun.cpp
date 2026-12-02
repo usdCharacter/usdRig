@@ -119,11 +119,15 @@ RigExecOracleRunBody(RigExecBakedProgramImpl *program, UsdTimeCode time,
         scene.overlay[B.poseWeightPaths[i]] = VtValue(B.poseWeights[i]);
     std::unordered_map<SdfPath, GfMatrix4d, SdfPath::Hash> baseMatrices,
         finalMatrices, deltas;
+    std::vector<GfMatrix4d> frameMatrices;
+    frameMatrices.reserve(B.frameMatrix.size());
+    for (const RrMat4r &m : B.frameMatrix)
+        frameMatrices.push_back(RigExecToGf(m));
     for (size_t i = 0; i < B.paths.size(); ++i) {
         if (i < B.baseMatrix.size())
-            baseMatrices.emplace(B.paths[i], B.baseMatrix[i]);
+            baseMatrices.emplace(B.paths[i], RigExecToGf(B.baseMatrix[i]));
         if (i < B.finalMatrix.size())
-            finalMatrices.emplace(B.paths[i], B.finalMatrix[i]);
+            finalMatrices.emplace(B.paths[i], RigExecToGf(B.finalMatrix[i]));
     }
     std::map<std::pair<SdfPath, SdfPath>, VtValue> pointValues, sampleValues;
     std::map<std::pair<SdfPath, SdfPath>, RigExecOracleFrameInput> frameValues;
@@ -157,8 +161,8 @@ RigExecOracleRunBody(RigExecBakedProgramImpl *program, UsdTimeCode time,
             }
             if (revision.constraintDelta >= 0 &&
                 B.deltaPresent[size_t(revision.constraintDelta)])
-                deltas[revision.moverPath] =
-                    B.deltaValues[size_t(revision.constraintDelta)];
+                deltas[revision.moverPath] = RigExecToGf(
+                    B.deltaValues[size_t(revision.constraintDelta)]);
             const auto capture = [&](const RigExecBakedPointsBinding &binding,
                                      VtValue *out) {
                 const GfVec3f *points = nullptr;
@@ -223,7 +227,7 @@ RigExecOracleRunBody(RigExecBakedProgramImpl *program, UsdTimeCode time,
                             B.frameMatrixValid[i - 1] &&
                             (record.mover == phase.prim ||
                              record.mover.HasPrefix(phase.prim)))
-                            return &B.frameMatrix[i - 1];
+                            return &frameMatrices[i - 1];
                     }
                 }
                 const auto &table = phase.kind == RigExecReadPhaseKind::Final
@@ -320,8 +324,9 @@ RigExecOracleRunBody(RigExecBakedProgramImpl *program, UsdTimeCode time,
                         B.placedVolumes[slot] &&
                         size_t(versions[slot]) < frames.size())
                         inputs.placements.emplace(
-                            B.paths[slot], RigExecVolumePlacement(
-                                               frames[size_t(versions[slot])]));
+                            B.paths[slot],
+                            RigExecVolumePlacement(
+                                RigExecToGf(frames[size_t(versions[slot])])));
                 RigExecProfileScope referenceProfile(
                     B.profiler && B.profiler->IsEnabled() ? B.profiler
                                                           : nullptr,

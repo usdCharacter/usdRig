@@ -1704,8 +1704,8 @@ TestTheFoldReadsItsRecords(const std::string &examples)
         return;
     }
     const RecordReads before = ReadRecordPoints(first, true);
-    const GfMatrix4d afterC1 = B.frameMatrix[0];
-    const GfMatrix4d afterC3 = B.frameMatrix[2];
+    const RrMat4r afterC1 = B.frameMatrix[0];
+    const RrMat4r afterC3 = B.frameMatrix[2];
     CHECK_AT(where, afterC1 != afterC3);
     CHECK_AT(where, before.r5 != before.r1);
 
@@ -2186,14 +2186,14 @@ TestFrameRecordGates()
     RigExecBakedProgramImpl B;
     B.paths = {SdfPath("/A")};
     B.pathTexts = RigExecBakedSpellPathTexts(B.paths);
-    RigExecPointFrame rest;
-    rest.points = {GfVec3d(0, 1, 0), GfVec3d(1, 1, 0), GfVec3d(0, 2, 0),
-                   GfVec3d(0, 1, 1)};
+    RrPointFrame rest;
+    rest.points = {RrVec3r(0, 1, 0), RrVec3r(1, 1, 0), RrVec3r(0, 2, 0),
+                   RrVec3r(0, 1, 1)};
     B.restFrames = {rest};
-    RigExecPointFrame posed;
-    posed.points = {GfVec3d(2, 0, 0), GfVec3d(2, 1, 0), GfVec3d(1, 0, 0),
-                    GfVec3d(2, 0, 2)};
-    RigExecPointFrame invalid = posed;
+    RrPointFrame posed;
+    posed.points = {RrVec3r(2, 0, 0), RrVec3r(2, 1, 0), RrVec3r(1, 0, 0),
+                    RrVec3r(2, 0, 2)};
+    RrPointFrame invalid = posed;
     invalid.flags = 0;
     B.fin = {posed, invalid};
     B.commits.resize(1);
@@ -2203,9 +2203,9 @@ TestFrameRecordGates()
     record.target = 0;
     record.version = 0;
 
-    GfMatrix4d expected(1.0);
+    RrMat4r expected(1);
     CHECK(RigExecPointsToMatrix(rest.points, posed.points, &expected));
-    GfMatrix4d matrix(0.0);
+    RrMat4r matrix(0);
     CHECK(RigExecBakedEvalFrameRecord(B, record, &matrix));
     CHECK(matrix == expected);
 
@@ -2222,7 +2222,7 @@ TestFrameRecordGates()
     // A geometry-domain constraint with its sources records nothing.
     B.commits[0].recordAfter = false;
     CHECK(!RigExecBakedEvalFrameRecord(B, record, &matrix));
-    CHECK(matrix == GfMatrix4d(1.0));
+    CHECK(matrix == RrMat4r(1));
     B.commits[0].recordAfter = true;
 
     // An unusable frame is not recorded.
@@ -2234,9 +2234,9 @@ TestFrameRecordGates()
     // valid but singular one does not decompose.
     B.restFrames[0].flags = 0;
     CHECK(RigExecBakedEvalFrameRecord(B, record, &matrix));
-    GfMatrix4d fromIdentity(1.0);
-    CHECK(RigExecPointsToMatrix(RigExecIdentityLandmarks(), posed.points,
-                                &fromIdentity));
+    RrMat4r fromIdentity(1);
+    CHECK(RigExecPointsToMatrix(RigExecToRr(RigExecIdentityLandmarks()),
+                                posed.points, &fromIdentity));
     CHECK(matrix == fromIdentity);
     B.restFrames[0] = rest;
     B.restFrames[0].points[3] = B.restFrames[0].points[0];

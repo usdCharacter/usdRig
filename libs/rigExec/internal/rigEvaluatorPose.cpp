@@ -442,23 +442,17 @@ RigExecRigEvaluator::_FrameFromXformRelativeToAsset(
     return true;
 }
 
+namespace {
+
+template <class Frame, class Mat4, class Enumerator>
 bool
-RigExecApplyRevisedAncestorDelta(const SdfPath &xformPath,
-                                 const RigExecPoseFrameEnumerator &providers,
-                                 RigExecPointFrame *frame)
+ApplyRevisedAncestorDelta(const SdfPath &xformPath, const Enumerator &providers,
+                          Frame *frame)
 {
-    // A native source that is not itself a written provider may still
-    // sit beneath a constrained transform provider. The closest
-    // revised ancestor contains all higher ancestor deltas, so apply
-    // it once to the stage-derived source frame.
-    // The comparison is over POINTS and not whole frames: a provider whose
-    // flags differ from its base while its points do not has not moved, and
-    // comparing the frames would make it the closest revised ancestor and
-    // ride the source on an identity that is not one.
     SdfPath closest;
-    RigExecPointFrame closestBase, closestCurrent;
-    auto select = [&](const SdfPath &provider, const RigExecPointFrame &base,
-                      const RigExecPointFrame &current) {
+    Frame closestBase, closestCurrent;
+    auto select = [&](const SdfPath &provider, const Frame &base,
+                      const Frame &current) {
         if (provider == xformPath || !xformPath.HasPrefix(provider) ||
             current.points == base.points) {
             return;
@@ -472,7 +466,8 @@ RigExecApplyRevisedAncestorDelta(const SdfPath &xformPath,
     };
     providers(select);
     if (!closest.IsEmpty()) {
-        GfMatrix4d delta(1.0);
+        Mat4 delta;
+        delta.SetIdentity();
         if (!RigExecPointsToMatrix(closestBase.points, closestCurrent.points,
                                    &delta)) {
             return false;
@@ -480,6 +475,26 @@ RigExecApplyRevisedAncestorDelta(const SdfPath &xformPath,
         *frame = RigExecMatrixToPoints(frame->points, delta);
     }
     return frame->IsValid();
+}
+
+} // namespace
+
+bool
+RigExecApplyRevisedAncestorDelta(const SdfPath &xformPath,
+                                 const RigExecPoseFrameEnumerator &providers,
+                                 RigExecPointFrame *frame)
+{
+    return ApplyRevisedAncestorDelta<RigExecPointFrame, GfMatrix4d>(
+        xformPath, providers, frame);
+}
+
+bool
+RigExecApplyRevisedAncestorDelta(const SdfPath &xformPath,
+                                 const RrPoseFrameEnumerator &providers,
+                                 RrPointFrame *frame)
+{
+    return ApplyRevisedAncestorDelta<RrPointFrame, RrMat4r>(xformPath,
+                                                            providers, frame);
 }
 
 bool

@@ -256,13 +256,14 @@ SolveInputs(const B &b, const B::Solver &s)
         return input.varying || flagged(b.overridden) || flagged(b.upstreamOn);
     };
     const auto frame = [&b](int provider, uint32_t version) {
-        return provider >= 0 ? b.fin[size_t(version)] : RigExecPointFrame();
+        return provider >= 0 ? RigExecToGf(b.fin[size_t(version)])
+                             : RigExecPointFrame();
     };
     RigExecSolverInputs input;
     input.hasSpace = s.spaceSlot >= 0;
     if (input.hasSpace) {
         input.spaceRest = s.spaceRest;
-        input.space = b.fin[size_t(s.spaceRead)];
+        input.space = RigExecToGf(b.fin[size_t(s.spaceRead)]);
     }
     input.root = frame(s.root, s.rootRead);
     input.mid = frame(s.mid, s.midRead);
@@ -270,7 +271,7 @@ SolveInputs(const B &b, const B::Solver &s)
     input.pole = frame(s.pole, s.poleRead);
     input.start = frame(s.start, s.startRead);
     for (size_t k = 0; k < s.controls.size(); ++k)
-        input.controls.push_back(b.fin[size_t(s.controlReads[k])]);
+        input.controls.push_back(RigExecToGf(b.fin[size_t(s.controlReads[k])]));
     switch (s.kind) {
     case RigExecSolverKind::FkChain:
         break;
@@ -369,21 +370,23 @@ ProbeSolve(const B &b)
             // rests composed this run.
             B::Solver composed = s;
             for (size_t k = 0; k < s.controls.size(); ++k)
-                composed.controlRests[k] = b.restPts[size_t(s.controls[k])];
+                composed.controlRests[k] =
+                    RigExecToGf(b.restPts[size_t(s.controls[k])]);
             if (s.start >= 0)
-                composed.startRest = b.restPts[size_t(s.start)];
+                composed.startRest = RigExecToGf(b.restPts[size_t(s.start)]);
             composed.hasStart = s.start >= 0;
             for (size_t k = 0; k < s.restRefs.size(); ++k) {
                 const int element = s.restRefs[k].second;
                 if (s.type == SchemaTypeName::RigExecTwoBoneIk &&
                     element >= 0 && element < 3)
-                    composed.ikRests[size_t(element)] =
+                    composed.ikRests[size_t(element)] = RigExecToGf(
                         k < s.restIsLive.size() && s.restIsLive[k]
                             ? b.fin[s.restReads[k]].points
-                            : b.restPts[size_t(s.restRefs[k].first)];
+                            : b.restPts[size_t(s.restRefs[k].first)]);
             }
             if (s.spaceSlot >= 0)
-                composed.spaceRest = b.restPts[size_t(s.spaceSlot)];
+                composed.spaceRest =
+                    RigExecToGf(b.restPts[size_t(s.spaceSlot)]);
             if (s.type == SchemaTypeName::RigExecSplineIk) {
                 std::vector<RigExecPointFrame> restJoints(s.splineCount);
                 for (size_t k = 0; k < s.restRefs.size(); ++k) {
@@ -393,14 +396,14 @@ ProbeSolve(const B &b)
                     const bool live =
                         k < s.restIsLive.size() && s.restIsLive[k];
                     restJoints[size_t(element)] =
-                        live ? b.fin[s.restReads[k]]
-                             : b.restFrames[size_t(slot)];
+                        RigExecToGf(live ? b.fin[s.restReads[k]]
+                                         : b.restFrames[size_t(slot)]);
                     composed.splineJointRests[size_t(element)] =
-                        live ? b.fin[s.restReads[k]].points
-                             : b.restPts[size_t(slot)];
+                        RigExecToGf(live ? b.fin[s.restReads[k]].points
+                                         : b.restPts[size_t(slot)]);
                 }
                 const auto restFrame = [&](int slot) {
-                    return slot >= 0 ? b.restFrames[size_t(slot)]
+                    return slot >= 0 ? RigExecToGf(b.restFrames[size_t(slot)])
                                      : RigExecPointFrame();
                 };
                 composed.splineRestFrames = restJoints;
@@ -413,15 +416,16 @@ ProbeSolve(const B &b)
                     s.splineRestMode);
             }
             if (s.type == SchemaTypeName::RigExecTwistDistribution) {
-                composed.twistStartRest = b.restPts[size_t(s.root)];
-                composed.twistEndRest = b.restPts[size_t(s.end)];
+                composed.twistStartRest =
+                    RigExecToGf(b.restPts[size_t(s.root)]);
+                composed.twistEndRest = RigExecToGf(b.restPts[size_t(s.end)]);
             }
             for (size_t k = 0; k < s.restRefs.size() && k < s.jointRests.size();
                  ++k)
                 composed.jointRests[k] =
-                    k < s.restIsLive.size() && s.restIsLive[k]
-                        ? b.fin[s.restReads[k]].points
-                        : b.restPts[size_t(s.restRefs[k].first)];
+                    RigExecToGf(k < s.restIsLive.size() && s.restIsLive[k]
+                                    ? b.fin[s.restReads[k]].points
+                                    : b.restPts[size_t(s.restRefs[k].first)]);
             RigExecSolverWorkspace workspace;
             ran = RigExecReferenceSolve(composed, SolveInputs(b, composed),
                                         &workspace, &out, &error);
@@ -456,6 +460,12 @@ ConstraintParameter(const B &b, const B::Constraint &c,
     const auto leaf = [&b](const auto &input) {
         return VtValue(RigExecBakedLeafRead(b, input));
     };
+    const auto offsets = [](const std::vector<RrVec3r> &values) {
+        VtVec3dArray out;
+        for (const RrVec3r &value : values)
+            out.push_back(RigExecToGf(value));
+        return VtValue(out);
+    };
     const bool parent = c.type == SchemaTypeName::RigExecParentConstraint;
     if (is(SchemaAttrText::inputsEnabled))
         return leaf(c.enabled);
@@ -474,13 +484,11 @@ ConstraintParameter(const B &b, const B::Constraint &c,
     }
     if (is(SchemaAttrText::inputsTranslationOffsets))
         return arrays && !arrays->translationOffsets.empty()
-                   ? VtValue(VtVec3dArray(arrays->translationOffsets.begin(),
-                                          arrays->translationOffsets.end()))
+                   ? offsets(arrays->translationOffsets)
                    : VtValue();
     if (is(SchemaAttrText::inputsRotationOffsets))
         return arrays && !arrays->rotationOffsets.empty()
-                   ? VtValue(VtVec3dArray(arrays->rotationOffsets.begin(),
-                                          arrays->rotationOffsets.end()))
+                   ? offsets(arrays->rotationOffsets)
                    : VtValue();
     if (parent) {
         if (is(SchemaAttrText::inputsAffectTranslationX))
@@ -536,8 +544,9 @@ ConstraintParameter(const B &b, const B::Constraint &c,
 // A revision's commit, replayed through PoseCommit on the frames the commit
 // read, and compared with every version it wrote. A commit the baked step
 // passed through is an error on the op.
+template <class V>
 rigExecRig::PointFrame
-ToOp(const RigExecPointFrame &f)
+ToOp(const RigExecPointFrameT<V> &f)
 {
     rigExecRig::PointFrame out;
     for (size_t i = 0; i < 4; ++i)
@@ -560,7 +569,7 @@ FromOp(const rigExecRig::PointFrame &f)
 using OpFrames = rigExecStd::RigExecArray<rigExecRig::PointFrame>;
 
 OpFrames
-Gather(const std::vector<RigExecPointFrame> &store,
+Gather(const std::vector<RrPointFrame> &store,
        const std::vector<uint32_t> &versions)
 {
     OpFrames out;
@@ -571,12 +580,12 @@ Gather(const std::vector<RigExecPointFrame> &store,
 }
 
 RigExecPointFrameArray
-Published(const std::vector<RigExecPointFrame> &store,
+Published(const std::vector<RrPointFrame> &store,
           const std::vector<uint32_t> &versions)
 {
     RigExecPointFrameArray out;
     for (const uint32_t v : versions)
-        out.frames.push_back(store[size_t(v)]);
+        out.frames.push_back(RigExecToGf(store[size_t(v)]));
     return out;
 }
 
@@ -650,11 +659,14 @@ ConstraintSourceFrame(const B &b, int walk, size_t k, RigExecPointFrame *frame)
     const auto &c = b.constraints[size_t(b.walkSteps[size_t(walk)].index)];
     const auto &commit = b.commits[size_t(walk)];
     if (c.sources[k] >= 0) {
-        *frame = b.fin[size_t(commit.sourceReads[k])];
+        *frame = RigExecToGf(b.fin[size_t(commit.sourceReads[k])]);
         return (frame->flags & RigExecPointFrameValid) != 0;
     }
-    return BakedPoseInputs(&b).resolveNativeSource(
-        size_t(walk), k, &frame->points, &frame->flags);
+    RrPointFrame resolved = RigExecToRr(*frame);
+    const bool ok = BakedPoseInputs(&b).resolveNativeSource(
+        size_t(walk), k, &resolved.points, &resolved.flags);
+    *frame = RigExecToGf(resolved);
+    return ok;
 }
 
 /// The envelope a constraint's head resolved: the weight field's one value
@@ -689,6 +701,16 @@ ToOp(const PXR_NS::GfMatrix4d &m)
     return out;
 }
 
+rigExecStd::Mat4d
+ToOp(const RrMat4r &m)
+{
+    rigExecStd::Mat4d out;
+    for (int r = 0; r < 4; ++r)
+        for (int k = 0; k < 4; ++k)
+            out._mtx[r][k] = m._mtx[r][k];
+    return out;
+}
+
 // MatrixMover: the target's entering frame moved through MatrixMover by the
 // transform source and, with two sources, the space source, each with its
 // rest. Compared on what the commit published.
@@ -700,9 +722,10 @@ ProbeMatrixMover(const B &b, int walk)
     const auto &commit = b.commits[size_t(walk)];
     const std::string kind = TypeName(c.type);
     const bool present = !commit.present.empty() && commit.present[0];
-    const RigExecPointFrame &incoming = b.fin[size_t(commit.targetRead)];
-    const RigExecPointFrame &baked =
-        present ? b.fin[size_t(commit.slotWrites[0])] : incoming;
+    const RigExecPointFrame incoming =
+        RigExecToGf(b.fin[size_t(commit.targetRead)]);
+    const RigExecPointFrame baked =
+        present ? RigExecToGf(b.fin[size_t(commit.slotWrites[0])]) : incoming;
     const double weight = ConstraintEnvelope(b, c);
     if (!RigExecBakedLeafRead(b, c.enabled) || weight <= 0.0) {
         Compare("Constraint", kind, c.pathText, VtValue(baked),
@@ -788,7 +811,7 @@ ProbeConstraintDelta(const B &b, const B::Constraint &c,
         solved = ToOp(result.frame);
     }
     OneOp op(ConstraintDelta(), nullptr);
-    GfMatrix4d baseMatrix;
+    RrMat4r baseMatrix;
     bool written = false;
     if (!RigExecBakedDeltaBase(b, d, &baseMatrix, &written)) {
         OpFailed("Constraint", kind, c.pathText, false,
@@ -812,19 +835,23 @@ ProbeConstraintDelta(const B &b, const B::Constraint &c,
     if (!present) {
         return;
     }
-    Compare("Constraint", kind, c.pathText, VtValue(b.deltaValues[d]),
+    Compare("Constraint", kind, c.pathText,
+            VtValue(RigExecToGf(b.deltaValues[d])),
             VtValue(FromOp(op.Get<rigExecStd::Mat4d>(out))), false);
 }
 
 /// A frame as the match reads it: its matrix, or false when the frame is
 /// not valid or maps to no matrix.
 bool
-MatchMatrix(const RigExecPointFrame &frame, GfMatrix4d *matrix)
+MatchMatrix(const RrPointFrame &frame, GfMatrix4d *matrix)
 {
-    return (frame.flags & RigExecPointFrameValid) != 0 &&
-           eval::pose_ops::PointsToMatrix<BakedPoseMath>(
-               eval::pose_ops::IdentityLandmarks<BakedPoseMath>(), frame.points,
-               matrix);
+    if ((frame.flags & RigExecPointFrameValid) == 0)
+        return false;
+    RrMat4r out = RigExecToRr(*matrix);
+    const bool ok = eval::pose_ops::PointsToMatrix<BakedPoseMath>(
+        eval::pose_ops::IdentityLandmarks<BakedPoseMath>(), frame.points, &out);
+    *matrix = RigExecToGf(out);
+    return ok;
 }
 
 // IK/FK match: IkFkMatch on the matrices of the limb's frames and rests the
@@ -871,7 +898,7 @@ ProbeIkFkMatch(const B &b, int walk)
         const size_t s = size_t(c.spaceSlot);
         in.hasSpace = MatchMatrix(b.restFrames[s], &in.spaceRest) &&
                       std::isfinite(b.posedM[s][3][0]);
-        in.spacePosed = b.posedM[s];
+        in.spacePosed = RigExecToGf(b.posedM[s]);
     }
     const int poleSlot = c.sources[6];
     if (c.matchPoleSwitch >= 0 && poleSlot >= 0 &&
@@ -880,24 +907,26 @@ ProbeIkFkMatch(const B &b, int walk)
         const auto &sw = b.spaceSwitches[index];
         using S = eval::OpSwitchRead;
         RigExecSpaceSwitchInputs &pole = in.poleSwitch;
-        reads.switchMatrix(index, S::PosedDefault, 0, &pole.posedDefault);
-        reads.switchMatrix(index, S::ParentDefaultInverse, 0,
-                           &pole.parentDefaultInverse);
-        reads.switchMatrix(index, S::ParentPosed, 0, &pole.parentPosed);
-        reads.switchMatrix(index, S::ParentDefault, 0, &pole.parentDefault);
+        const auto switchMatrix = [&](S read, size_t k, GfMatrix4d *matrix) {
+            RrMat4r value = RigExecToRr(*matrix);
+            reads.switchMatrix(index, read, k, &value);
+            *matrix = RigExecToGf(value);
+        };
+        switchMatrix(S::PosedDefault, 0, &pole.posedDefault);
+        switchMatrix(S::ParentDefaultInverse, 0, &pole.parentDefaultInverse);
+        switchMatrix(S::ParentPosed, 0, &pole.parentPosed);
+        switchMatrix(S::ParentDefault, 0, &pole.parentDefault);
         pole.active = reads.switchActive(index);
         pole.hasCarry = sw.spaceSlot >= 0;
         if (pole.hasCarry) {
-            reads.switchMatrix(index, S::SpaceDefault, 0, &pole.spaceDefault);
-            reads.switchMatrix(index, S::SpacePosed, 0, &pole.spacePosed);
+            switchMatrix(S::SpaceDefault, 0, &pole.spaceDefault);
+            switchMatrix(S::SpacePosed, 0, &pole.spacePosed);
         }
         pole.sources.resize(sw.sourceSlots.size());
         for (size_t k = 0; k < sw.sourceSlots.size(); ++k) {
             pole.sources[k].world = sw.sourceSlots[k] < 0;
-            reads.switchMatrix(index, S::SourceDefaults, k,
-                               &pole.sources[k].defaultSpace);
-            reads.switchMatrix(index, S::SourcePosed, k,
-                               &pole.sources[k].posedSpace);
+            switchMatrix(S::SourceDefaults, k, &pole.sources[k].defaultSpace);
+            switchMatrix(S::SourcePosed, k, &pole.sources[k].posedSpace);
             constants.poleWorld.push_back(sw.sourceSlots[k] < 0 ? 1 : 0);
         }
         in.poleMode = uint32_t(rigExecOps::IkFkPoleMode::Switch);
@@ -933,11 +962,12 @@ ProbeIkFkMatch(const B &b, int walk)
     for (size_t k = 0; k < 5; ++k) {
         if (!(out.shownMask & (1u << k)))
             continue;
-        RigExecPointFrame shown;
+        RrPointFrame shown;
         eval::pose_ops::FrameFromMatrix<BakedPoseMath>(
-            out.shown[k], &shown.points, &shown.flags);
+            RigExecToRr(out.shown[k]), &shown.points, &shown.flags);
         Compare("Constraint", kind, c.pathText + " shown " + std::to_string(k),
-                VtValue(c.matchShown[k]), VtValue(shown), false);
+                VtValue(RigExecToGf(c.matchShown[k])),
+                VtValue(RigExecToGf(shown)), false);
     }
 }
 
@@ -960,9 +990,9 @@ ProbeHarmonics(const B &b, int walk)
     constants.frames =
         uint32_t(RigExecHarmonicsWindowFrames(c.harmonicsSettings));
     RigExecHarmonicsOpInputs in;
-    in.incoming = b.fin[size_t(commit.targetRead)];
+    in.incoming = RigExecToGf(b.fin[size_t(commit.targetRead)]);
     if (c.spaceSlot >= 0)
-        in.space = b.posedM[size_t(c.spaceSlot)];
+        in.space = RigExecToGf(b.posedM[size_t(c.spaceSlot)]);
     double weight = double(RigExecBakedLeafRead(b, c.defaultWeight));
     bool gate = RigExecBakedLeafRead(b, c.enabled);
     if (!c.weightObject.IsEmpty()) {
@@ -989,8 +1019,9 @@ ProbeHarmonics(const B &b, int walk)
     RigExecPointFrame frame;
     std::string error;
     const bool present = !commit.present.empty() && commit.present[0];
-    const RigExecPointFrame &baked =
-        present ? b.fin[size_t(commit.slotWrites[0])] : in.incoming;
+    const RigExecPointFrame baked =
+        present ? RigExecToGf(b.fin[size_t(commit.slotWrites[0])])
+                : in.incoming;
     if (!RigExecRunHarmonicsOp(constants, in, &ring, false, runner, &capture,
                                &frame, &error)) {
         OpFailed("Constraint", kind, c.pathText, !present, error);
@@ -1025,20 +1056,20 @@ ProbeSingleChainIk(const B &b, int walk, RigExecPoseOpRunner &runner)
     const auto facts = in.constraintFacts(size_t(walk));
     std::vector<RigExecPointFrame> chain;
     for (const uint32_t read : commit.targetReads)
-        chain.push_back(b.fin[size_t(read)]);
-    RigExecPointFrame effector;
+        chain.push_back(RigExecToGf(b.fin[size_t(read)]));
+    RrPointFrame effector;
     bool usable =
         in.resolveIkEffector(size_t(walk), &effector.points, &effector.flags);
-    GfVec3d pole(0.0, 1.0, 0.0);
-    double twist = 0.0;
+    RrVec3r pole(0.0, 1.0, 0.0);
+    RigExecReal twist = 0.0;
     if (ikMode == 0)
         in.ikPoleVector(size_t(walk), &pole, &twist);
     if (usable && ikMode == 0 && ik.poleModeObject) {
         usable = ik.poleObjects && facts.arrays.poleOk;
-        GfVec3d sum(0.0);
+        RrVec3r sum(0.0);
         double total = 0.0;
         for (size_t k = 0; usable && k < ik.poleObjects; ++k) {
-            RigExecPointFrame source;
+            RrPointFrame source;
             usable = in.ikPoleBounds(size_t(walk), k) &&
                      k < facts.arrays.poleWeightCount &&
                      in.resolveIkPole(size_t(walk), k, &source.points,
@@ -1059,9 +1090,10 @@ ProbeSingleChainIk(const B &b, int walk, RigExecPoseOpRunner &runner)
     if (usable && !ik.useAnimatedTs) {
         std::vector<RigExecPointFrame> rests;
         for (size_t k = 0; k < ik.count; ++k)
-            rests.push_back(in.ikRestLive(size_t(walk), k)
-                                ? chain[k]
-                                : b.restFrames[size_t(ik.slots[k])]);
+            rests.push_back(
+                in.ikRestLive(size_t(walk), k)
+                    ? chain[k]
+                    : RigExecToGf(b.restFrames[size_t(ik.slots[k])]));
         usable = RigExecPrepareRestDerivedIkChain(chain, rests, &prepared);
         solve = &prepared;
     }
@@ -1073,14 +1105,14 @@ ProbeSingleChainIk(const B &b, int walk, RigExecPoseOpRunner &runner)
     RigExecConstraintRecord record;
     record.kind = RigExecConstraintKind::SingleChainIk;
     record.singleChain.mode = c.ikMode;
-    record.singleChain.pole = RigExecToRr(pole);
+    record.singleChain.pole = pole;
     record.singleChain.twistDegrees = twist;
     record.singleChain.weight = weight;
     record.singleChain.preserveJointOrientation = c.preserveJointOrientation;
     record.singleChain.stretch = in.ikStretch(size_t(walk));
     RigExecConstraintInputs inputs;
     inputs.chain = *solve;
-    inputs.effector = effector;
+    inputs.effector = RigExecToGf(effector);
     RigExecConstraintResult result;
     std::string error;
     const bool ran =
@@ -1094,8 +1126,8 @@ ProbeSingleChainIk(const B &b, int walk, RigExecPoseOpRunner &runner)
             if (commit.slots[pos] == c.targetSlots[k] && commit.present[pos])
                 Compare("Constraint", kind + " slots",
                         c.pathText + " " + std::to_string(k),
-                        VtValue(commit.frames[pos]), VtValue(result.chain[k]),
-                        false);
+                        VtValue(RigExecToGf(commit.frames[pos])),
+                        VtValue(result.chain[k]), false);
 }
 
 // Constraint: SingleChainIk rebuilds its inputs (ProbeSingleChainIk);
@@ -1164,17 +1196,17 @@ ProbeConstraint(const B &b)
             continue;
         }
         RigExecConstraintInputs input;
-        input.incoming = b.fin[size_t(commit.targetRead)];
+        input.incoming = RigExecToGf(b.fin[size_t(commit.targetRead)]);
         input.sources.resize(c.sources.size());
         bool sourced = true;
         for (size_t k = 0; k < c.sources.size(); ++k)
             sourced = sourced && ConstraintSourceFrame(b, walk, k,
                                                        &input.sources[k].frame);
         if (c.worldUpObjectNamed) {
-            RigExecPointFrame up;
+            RrPointFrame up;
             sourced = sourced && BakedPoseInputs(&b).resolveWorldUp(
                                      size_t(walk), &up.points, &up.flags);
-            input.worldUp = up;
+            input.worldUp = RigExecToGf(up);
         }
         if (!sourced) {
             Unprobed("Constraint", kind, "a source the step could not read");
@@ -1188,12 +1220,12 @@ ProbeConstraint(const B &b)
             (stageRead ? " stage source" : "");
         if (c.spaceSlot >= 0) {
             ProbeHost host{BakedPoseInputs(&b)};
-            GfMatrix4d carry(1.0);
+            RrMat4r carry(1);
             if (!eval::ComputeSpaceCarry(host, c.spaceSlot, &carry)) {
                 Unprobed("Constraint", kind, "rigExec:space names no slot");
                 continue;
             }
-            input.carry = carry;
+            input.carry = RigExecToGf(carry);
         }
         const RigExecBakedConstraintArray *arrays =
             c.arrays >= 0 ? &b.constraintArrays[size_t(c.arrays)] : nullptr;
@@ -1226,8 +1258,9 @@ ProbeConstraint(const B &b)
             continue;
         }
         const bool present = !commit.present.empty() && commit.present[0];
-        const RigExecPointFrame &baked =
-            present ? b.fin[size_t(commit.slotWrites[0])] : input.incoming;
+        const RigExecPointFrame baked =
+            present ? RigExecToGf(b.fin[size_t(commit.slotWrites[0])])
+                    : input.incoming;
         RigExecPointFrame published = input.incoming;
         bool applied = false;
         if (enabled && weight > 0) {
@@ -1542,8 +1575,9 @@ SpaceOut(const SpaceNode &node, size_t i)
     return *static_cast<const T *>(node.evaluator->GetOutput(node.outputs[i]));
 }
 
+template <class P>
 rigExecRig::PointFrame
-OpFrame(const std::array<GfVec3d, 4> &points, uint32_t flags)
+OpFrame(const std::array<P, 4> &points, uint32_t flags)
 {
     rigExecRig::PointFrame frame;
     for (size_t i = 0; i < 4; ++i)
@@ -1553,8 +1587,9 @@ OpFrame(const std::array<GfVec3d, 4> &points, uint32_t flags)
     return frame;
 }
 
+template <class V>
 rigExecRig::PointFrame
-OpFrame(const RigExecPointFrame &frame)
+OpFrame(const RigExecPointFrameT<V> &frame)
 {
     return OpFrame(frame.points, frame.flags);
 }
@@ -1803,8 +1838,24 @@ OpMatrix(const GfMatrix4d &m)
     return out;
 }
 
+rigExecStd::Mat4d
+OpMatrix(const RrMat4r &m)
+{
+    rigExecStd::Mat4d out;
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c)
+            out._mtx[r][c] = m._mtx[r][c];
+    return out;
+}
+
 rigExecStd::Vec3d
 OpVector(const GfVec3d &v)
+{
+    return rigExecStd::Vec3d(v[0], v[1], v[2]);
+}
+
+rigExecStd::Vec3d
+OpVector(const RrVec3r &v)
 {
     return rigExecStd::Vec3d(v[0], v[1], v[2]);
 }

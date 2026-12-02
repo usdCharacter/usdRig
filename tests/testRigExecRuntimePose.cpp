@@ -98,7 +98,7 @@ _ParseFrames(const std::string &text)
 }
 
 static bool
-_FramesEqual(const RigExecPointFrame &a, const RrPointFrame &b)
+_FramesEqual(const RrPointFrame &a, const RrPointFrame &b)
 {
     if (a.flags != b.flags) {
         return false;
@@ -120,6 +120,19 @@ _MatricesEqual(const GfMatrix4d &a, const RrMat4d &b)
         const GfVec4d row = a.GetRow(int(r));
         for (size_t c = 0; c < 4; ++c) {
             if (row[c] != b[r][c]) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static bool
+_MatricesEqual(const RrMat4r &a, const RrMat4d &b)
+{
+    for (size_t r = 0; r < 4; ++r) {
+        for (size_t c = 0; c < 4; ++c) {
+            if (a[r][c] != b[r][c]) {
                 return false;
             }
         }
@@ -3326,7 +3339,7 @@ TestConstraintArrayDiagnostics(const std::string &examplesDir)
 // version pools.
 struct _Reference {
     RigExecRigPose pose;
-    std::vector<RigExecPointFrame> fin, base;
+    std::vector<RrPointFrame> fin, base;
 };
 
 // A fresh native evaluator compiled on \p stage, handed
@@ -3378,8 +3391,8 @@ _Edit(const UsdStageRefPtr &stage, const std::string &path, double value)
 // bit, naming the first slot that differs.
 static bool
 _SamePools(const char *what, double frame, const RigExecRuntimeReader &reader,
-           const std::vector<RigExecPointFrame> &wantFin,
-           const std::vector<RigExecPointFrame> &wantBase)
+           const std::vector<RrPointFrame> &wantFin,
+           const std::vector<RrPointFrame> &wantBase)
 {
     const std::vector<RrPointFrame> &fin = reader.GetFinFrames();
     const std::vector<RrPointFrame> &base = reader.GetBaseFrames();
@@ -5308,13 +5321,13 @@ TestFrameMatrixGates()
     RrPoseScratch &scratch = *static_cast<RrPoseScratch *>(program.pose.get());
 
     // The program's twin over the same frames.
-    RigExecPointFrame rest;
-    rest.points = {GfVec3d(0, 1, 0), GfVec3d(1, 1, 0), GfVec3d(0, 2, 0),
-                   GfVec3d(0, 1, 1)};
-    RigExecPointFrame posed;
-    posed.points = {GfVec3d(2, 0, 0), GfVec3d(2, 1, 0), GfVec3d(1, 0, 0),
-                    GfVec3d(2, 0, 2)};
-    RigExecPointFrame unusable = posed;
+    RrPointFrame rest;
+    rest.points = {RrVec3r(0, 1, 0), RrVec3r(1, 1, 0), RrVec3r(0, 2, 0),
+                   RrVec3r(0, 1, 1)};
+    RrPointFrame posed;
+    posed.points = {RrVec3r(2, 0, 0), RrVec3r(2, 1, 0), RrVec3r(1, 0, 0),
+                    RrVec3r(2, 0, 2)};
+    RrPointFrame unusable = posed;
     unusable.flags = 0;
     RigExecBakedProgramImpl B;
     B.paths = {SdfPath("/A")};
@@ -5323,7 +5336,7 @@ TestFrameMatrixGates()
     B.commits.resize(2);
     B.commits[1].solverOutput = true;
     B.commits[1].slots = {0};
-    const auto runtimeFrame = [](const RigExecPointFrame &frame) {
+    const auto runtimeFrame = [](const RrPointFrame &frame) {
         RrPointFrame out;
         for (size_t i = 0; i < 4; ++i) {
             out.points[i] = RrVec3d(frame.points[i][0], frame.points[i][1],
@@ -5333,7 +5346,7 @@ TestFrameMatrixGates()
         return out;
     };
     store.fin = {runtimeFrame(posed), runtimeFrame(unusable)};
-    const auto setRest = [&](const RigExecPointFrame &frame) {
+    const auto setRest = [&](const RrPointFrame &frame) {
         B.restFrames = {frame};
         scratch.restFrames[0] = runtimeFrame(frame);
     };
@@ -5416,7 +5429,7 @@ TestFrameMatrixGates()
         error.clear();
         const bool ran = runRecord(r, &error);
         CHECK(ran);
-        GfMatrix4d expected(0.0);
+        RrMat4r expected(0);
         const bool valid = RigExecBakedEvalFrameRecord(B, baked[r], &expected);
         const RrMat4d &actual = store.frameMatrix[r];
         bool same = ran && store.frameMatrixValid[r] == (valid ? 1 : 0);
@@ -5476,11 +5489,11 @@ TestFrameMatrixGates()
     // decompose.
     exitFlags(true, true);
     CHECK(!agree(3, "unusable frame"));
-    RigExecPointFrame invalidRest = rest;
+    RrPointFrame invalidRest = rest;
     invalidRest.flags = 0;
     setRest(invalidRest);
     CHECK(agree(0, "rest without a valid frame"));
-    RigExecPointFrame singular = rest;
+    RrPointFrame singular = rest;
     singular.points[3] = singular.points[0];
     setRest(singular);
     CHECK(!agree(0, "singular rest"));
@@ -5585,7 +5598,7 @@ TestUnusableComposedRestUsesLocalMatrixFallback()
         CHECK(live.diagnostics.empty());
         const auto final = ReadFrame(live).jointFramesFinal.find(joint);
         CHECK(final != ReadFrame(live).jointFramesFinal.end() &&
-              RigExecBakedUsable(final->second));
+              RigExecBakedUsable(RigExecToRr(final->second)));
         const auto target = ReadFrame(live).jointMatricesFinal.find(joint);
         const auto other = ReadFrame(live).jointMatricesFinal.find(unrelated);
         CHECK(target != ReadFrame(live).jointMatricesFinal.end());

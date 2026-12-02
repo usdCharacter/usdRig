@@ -948,7 +948,8 @@ TestFailingBatchMember()
                 std::printf("FAIL %s native: %s\n", what.c_str(),
                             native.c_str());
             CHECK(native == expected);
-            const GfMatrix4d in = B.baseMatrix[size_t(SlotOf(B, kMoving))];
+            const GfMatrix4d in =
+                RigExecToGf(B.baseMatrix[size_t(SlotOf(B, kMoving))]);
             for (size_t k = 0; k < 2; ++k) {
                 CHECK(stepOf[k] >= 0 &&
                       size_t(stepOf[k]) < B.opExecution.ran.size() &&
@@ -964,7 +965,8 @@ TestFailingBatchMember()
             const RigExecFrameView recoveredFrame = B.opState->run->ViewFrame();
             CHECK(recoveredFrame &&
                   recoveredFrame.Generation() == goodFrame.Generation() + 1);
-            const GfMatrix4d moved = B.baseMatrix[size_t(SlotOf(B, kMoving))];
+            const GfMatrix4d moved =
+                RigExecToGf(B.baseMatrix[size_t(SlotOf(B, kMoving))]);
             for (size_t k = 0; k < nodes.size(); ++k)
                 CHECK(same(output(k),
                            MatrixMathReference(moved, k == 2 || k == 4
@@ -1893,9 +1895,9 @@ TestMatrixOps(const char *writeTo)
         const rigExecStd::RigExecArray<rigExecStd::Vec3f> p(
             reinterpret_cast<const rigExecStd::Vec3f *>(points), count);
         rigExecStd::Mat4d matrix;
-        const GfMatrix4d &source = revisions[last].finalPhase
-                                       ? B.finalMatrix[size_t(slot)]
-                                       : B.baseMatrix[size_t(slot)];
+        const RrMat4r &source = revisions[last].finalPhase
+                                    ? B.finalMatrix[size_t(slot)]
+                                    : B.baseMatrix[size_t(slot)];
         std::memcpy(&matrix, source.data(), sizeof(matrix));
         run->SetInput(in, &p);
         run->SetInput(transform, &matrix);
@@ -2306,7 +2308,7 @@ TestKeyTable(const std::string &root)
                 if (!key || key->HostValue())
                     continue;
                 ++served;
-                const RigExecPointFrame &want =
+                const RrPointFrame &want =
                     B.fin[B.finLast[size_t(B.controlSlots[k])]];
                 bool same = got.flags == want.flags;
                 for (size_t p = 0; p < 4; ++p)
@@ -2327,9 +2329,8 @@ TestKeyTable(const std::string &root)
                         base ? D::JointFrameBase : D::JointFrameFinal;
                     RigExecPointFrame got;
                     CHECK(frame.FindPointFrame(domain, B.jointPaths[k], &got));
-                    const RigExecPointFrame &want =
-                        base ? B.base[B.baseLast[slot]]
-                             : B.fin[B.finLast[slot]];
+                    const RrPointFrame &want = base ? B.base[B.baseLast[slot]]
+                                                    : B.fin[B.finLast[slot]];
                     bool same = got.flags == want.flags;
                     for (size_t p = 0; p < 4; ++p)
                         same = same && std::memcmp(got.points[p].data(),
@@ -2409,7 +2410,7 @@ TestKeyTable(const std::string &root)
                 GfMatrix4d want(1.0);
                 CHECK(RigExecPointsToMatrixT<GfMatrix3d>(
                     RigExecIdentityLandmarksT<GfVec3d>(),
-                    B.fin[B.finLast[slot]].points, &want));
+                    RigExecToGf(B.fin[B.finLast[slot]].points), &want));
                 const bool same = std::memcmp(got.data(), want.data(),
                                               sizeof(GfMatrix4d)) == 0;
                 if (!same)
