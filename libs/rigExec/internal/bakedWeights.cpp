@@ -1133,7 +1133,7 @@ RigExecBakedStoreVolumePlacement(RigExecBakedProgramImpl &B,
                 "slot " + std::to_string(output.object) + " places no volume";
         return false;
     }
-    std::memcpy(placements[output.object].data(), value, sizeof(GfMatrix4d));
+    std::memcpy(placements[output.object].data(), value, sizeof(RrMat4r));
     return true;
 }
 

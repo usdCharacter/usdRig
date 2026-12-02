@@ -190,17 +190,19 @@ private:
     friend struct RigExecServedAccess;
 
     size_t _KeyIndex(RigExecFrameDomain domain, size_t index) const;
-    GfMatrix4d _MatrixAt(RigExecFrameDomain domain, size_t index) const;
+    RrPointFrame _FrameAt(RigExecFrameDomain domain, size_t index) const;
+    RrPointFrame _SolverFrameAt(size_t index, size_t frame) const;
+    RrMat4r _MatrixAt(RigExecFrameDomain domain, size_t index) const;
 
     std::shared_ptr<const RigExecBakedKeyTable> _table;
     RigExecFrameView _view;
-    std::vector<RigExecPointFrame> _host;
-    std::vector<RigExecPointFrame> _held;
-    std::vector<std::vector<RigExecPointFrame>> _hostSolvers;
-    std::vector<RigExecPointFrame> _heldSolverFrames;
+    std::vector<RrPointFrame> _host;
+    std::vector<RrPointFrame> _held;
+    std::vector<std::vector<RrPointFrame>> _hostSolvers;
+    std::vector<RrPointFrame> _heldSolverFrames;
     std::vector<uint32_t> _heldSolverStart;
-    std::vector<GfMatrix4d> _hostMatrices;
-    std::vector<GfMatrix4d> _heldMatrices;
+    std::vector<RrMat4r> _hostMatrices;
+    std::vector<RrMat4r> _heldMatrices;
     const std::vector<uint32_t> *_Omitted(RigExecFrameDomain domain) const;
 
     std::vector<uint32_t> _omittedJoints;

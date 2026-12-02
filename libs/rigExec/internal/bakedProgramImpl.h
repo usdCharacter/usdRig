@@ -364,28 +364,6 @@ struct RigExecBakedSourceWatch {
     bool sparseVisit = true;
 };
 
-/// Publishes \p value at \p key into \p map, in one comparison when the
-/// caller walks its keys in ascending order.
-///
-/// \p inOrder is the caller's promise that every key it publishes into this
-/// map is strictly greater than the last one it published, which makes the
-/// map's end the correct hint and the insertion O(1) rather than a search
-/// from the root. Strictly greater matters twice over: it is what makes the
-/// hint right, and it is what makes an emplace the same publication as the
-/// assignment it replaced, because no key is ever published twice. Without
-/// the promise this IS that assignment.
-template <class Map, class Value>
-inline void
-RigExecBakedEmplace(Map *map, bool inOrder, const SdfPath &key,
-                    const Value &value)
-{
-    if (inOrder) {
-        map->emplace_hint(map->end(), key, value);
-    } else {
-        (*map)[key] = value;
-    }
-}
-
 inline constexpr const char *const RigExecBakedAvarNames[11] = {
     SchemaAttrText::avarsTx,
     SchemaAttrText::avarsTy,

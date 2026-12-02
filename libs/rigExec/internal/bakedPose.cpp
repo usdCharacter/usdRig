@@ -4765,7 +4765,6 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
         }
     }
 
-    pose->providerBaseXforms.reserve(B.xformSlots.size());
     for (size_t k = 0; k < B.xformSlots.size(); ++k) {
         const size_t slot = size_t(B.xformSlots[k]);
         B.xformMatrixPublished[k] =
@@ -4783,10 +4782,7 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
                                         (*B.pathTexts)[slot] +
                                         " has no stage frame input; transform "
                                         "omitted");
-            continue;
         }
-        RigExecBakedEmplace(&pose->providerBaseXforms, true, B.paths[slot],
-                            RigExecToGf(matrix));
     }
 
     {

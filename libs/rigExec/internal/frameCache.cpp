@@ -1161,15 +1161,15 @@ RigExecFrameBytes(const RigExecFrameReader &frame)
     const auto keyed = [&](D domain, size_t valueBytes) {
         total += frame.GetCount(domain) * (sizeof(SdfPath) + valueBytes);
     };
-    keyed(D::JointFrameBase, sizeof(RigExecPointFrame));
-    keyed(D::JointFrameFinal, sizeof(RigExecPointFrame));
-    keyed(D::JointMatrix, sizeof(GfMatrix4d));
-    keyed(D::ControlFrame, sizeof(RigExecPointFrame));
-    keyed(D::ProviderTransform, sizeof(GfMatrix4d));
-    keyed(D::ProviderBaseTransform, sizeof(GfMatrix4d));
+    keyed(D::JointFrameBase, sizeof(RrPointFrame));
+    keyed(D::JointFrameFinal, sizeof(RrPointFrame));
+    keyed(D::JointMatrix, sizeof(RrMat4r));
+    keyed(D::ControlFrame, sizeof(RrPointFrame));
+    keyed(D::ProviderTransform, sizeof(RrMat4r));
+    keyed(D::ProviderBaseTransform, sizeof(RrMat4r));
     for (size_t i = 0, n = frame.GetCount(D::SolverFrames); i < n; ++i) {
         total += sizeof(SdfPath) +
-                 frame.GetSolverFrameCount(i) * sizeof(RigExecPointFrame);
+                 frame.GetSolverFrameCount(i) * sizeof(RrPointFrame);
     }
     for (size_t i = 0, n = frame.GetCount(D::MovedProperty); i < n; ++i) {
         total += sizeof(SdfPath) + _VtValueBytes(frame.GetMovedValue(i));
@@ -1181,7 +1181,7 @@ RigExecFrameBytes(const RigExecFrameReader &frame)
         total += sizeof(SdfPath) + sizeof(SdfPath) +
                  frame.GetWeightFieldWeights(i).size() * sizeof(float);
     }
-    keyed(D::WeightFrame, sizeof(GfMatrix4d));
+    keyed(D::WeightFrame, sizeof(RrMat4r));
     for (size_t i = 0, n = frame.GetDiagnosticCount(); i < n; ++i) {
         total += frame.GetDiagnostic(i).size();
     }

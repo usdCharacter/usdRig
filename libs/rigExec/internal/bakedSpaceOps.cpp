@@ -1201,7 +1201,7 @@ RigExecBakedStoreSpace(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
     if (output.object >= matrices.size())
         return SpaceFail(error, "no matrix " + std::to_string(output.object) +
                                     " to store");
-    std::memcpy(matrices[output.object].data(), value, sizeof(GfMatrix4d));
+    std::memcpy(matrices[output.object].data(), value, sizeof(RrMat4r));
     return true;
 }
 

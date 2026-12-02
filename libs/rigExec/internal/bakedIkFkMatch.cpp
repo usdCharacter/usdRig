@@ -74,37 +74,36 @@ RigExecBakedPresentIkFkMatches(const RigExecBakedProgramImpl &B,
         }
         if (!c.matchShownMask)
             continue;
-        GfMatrix4d delta[5];
+        const std::array<RrVec3r, 4> identity =
+            RigExecIdentityLandmarksT<RrVec3r>();
+        RrMat4r delta[5];
         bool deltaOk[5] = {false, false, false, false, false};
         for (size_t k = 0; k < 5; ++k) {
             if (!(c.matchShownMask & (1u << k)))
                 continue;
-            RigExecPointFrame *found = RigExecServedAccess::Host(
+            RrPointFrame *found = RigExecServedAccess::Host(
                 pose->served, RigExecFrameDomain::ControlFrame,
                 B.paths[size_t(c.sources[5 + k])]);
             if (!found)
                 continue;
-            GfMatrix4d before, after;
-            deltaOk[k] = RigExecPointsToMatrix(RigExecIdentityLandmarks(),
-                                               found->points, &before) &&
-                         RigExecPointsToMatrix(
-                             RigExecIdentityLandmarks(),
-                             RigExecToGf(c.matchShown[k].points), &after);
+            RrMat4r before, after;
+            deltaOk[k] =
+                RigExecPointsToMatrix(identity, found->points, &before) &&
+                RigExecPointsToMatrix(identity, c.matchShown[k].points, &after);
             if (deltaOk[k])
                 delta[k] = before.GetInverse() * after;
-            *found = RigExecToGf(c.matchShown[k]);
+            *found = c.matchShown[k];
         }
         for (const auto &[slot, rides] : c.matchRiders) {
             if (!deltaOk[size_t(rides)])
                 continue;
-            RigExecPointFrame *found = RigExecServedAccess::Host(
+            RrPointFrame *found = RigExecServedAccess::Host(
                 pose->served, RigExecFrameDomain::ControlFrame,
                 B.paths[size_t(slot)]);
             if (!found)
                 continue;
-            GfMatrix4d frame;
-            if (RigExecPointsToMatrix(RigExecIdentityLandmarks(), found->points,
-                                      &frame)) {
+            RrMat4r frame;
+            if (RigExecPointsToMatrix(identity, found->points, &frame)) {
                 *found = RigExecFrameFromMatrix(frame * delta[size_t(rides)]);
             }
         }
