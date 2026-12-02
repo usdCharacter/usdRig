@@ -440,8 +440,7 @@ exceptions are accepted:
   evaluator open. Do not
   replace such a lifetime with a destructing static: that brings in a
   shutdown-order failure.
-- Generated FlatBuffers headers under `libs/rigExecBinary/generated`,
-  `thirdparty/`, and `plugin/usdNoodles/` are excluded. The C allocator
+- `thirdparty/` and `plugin/usdNoodles/` are excluded. The C allocator
   pairing in `libs/rigExecBinary/transport.cpp` (`std::malloc` and
   `std::free` behind `ISzAlloc` and `FreeBuffer`) is not a `new`
   expression; leave it alone.

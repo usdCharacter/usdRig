@@ -1,9 +1,9 @@
 // A .rigexec file: one FlatBuffer holding a static exec graph, its static
 // data and its input list. Nothing in it varies with time; an input's
 // default is its value at bake_time, or at Default for an array input read
-// only at Default. Regenerate libs/rigExecBinary/generated
-// with bin/gen_flatbuffers.sh or bin/gen_flatbuffers.bat after any edit, and
-// bump RigExecFormatVersion (rigExecBinary/format.h) with every change.
+// only at Default. The build generates its C++ headers
+// (cmake/rigExecFlatBuffersCodegen.cmake); bump RigExecFormatVersion
+// (rigExecBinary/format.h) with every change.
 //
 // Conventions (RigExecFormatValidate checks them):
 //  * No float or double scalar fields in tables: the builder omits a scalar

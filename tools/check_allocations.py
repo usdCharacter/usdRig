@@ -57,7 +57,6 @@ EXCLUDED_DIRS = {
     "third_party",
     "thirdparty",
     "plugin/usdNoodles",
-    "libs/rigExecBinary/generated",
 }
 SUFFIXES = {".cpp", ".h", ".hpp", ".cc", ".cxx", ".inl"}
 ALLOWLIST = "tools/allocations_allowlist.txt"

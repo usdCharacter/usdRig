@@ -31,30 +31,27 @@ relicensed under the RigExec MIT license; see
 
 The `.rigexec` schemas, `libs/rigExecBinary/rigexec.fbs` and
 `libs/rigExecBinary/presentation.fbs`, are compiled by `flatc` 25.12.19 into
-the checked-in headers under `libs/rigExecBinary/generated`. Those headers
+headers the build writes under
+`runtime-generated/flatbuffers/rigExecBinary/generated` in the build tree
+(installed to `include/rigExecBinary/generated`). Those headers
 `static_assert` this exact version, so the compiler and these headers are
 updated together. The CMake target `rigExecFlatBuffers` puts this `include`
 directory on the include path.
 
-## Regenerating
+## Generating
 
-`flatc` is not vendored. With a `flatc` 25.12.19 binary in `FLATC` or on
-`PATH` (the release's own build, such as `flatc.exe` from its
-`Windows.flatc.binary.zip`, or one built from the tag), run:
-
-```
-bin/gen_flatbuffers.sh        # POSIX shells
-bin\gen_flatbuffers.bat       # Windows
-```
-
-Both run:
+`flatc` is not vendored. `cmake/rigExecFlatBuffersCodegen.cmake` runs the
+`flatc` 25.12.19 named by `RIGEXEC_FLATC`, or one on `PATH`; with neither,
+it builds `flatc` for the host from the v25.12.19 tag
+(`RIGEXEC_FLATBUFFERS_SOURCE_DIR`, fetched when empty). Any other version
+is refused. It runs:
 
 ```
 flatc --cpp --cpp-std c++17 --scoped-enums --gen-object-api \
       --object-prefix RigExecWire --object-suffix "" \
       --cpp-field-case-style lower --warnings-as-errors --reflect-types \
       --include-prefix rigExecBinary/generated/ --keep-prefix \
-      -o libs/rigExecBinary/generated \
+      -o <build>/runtime-generated/flatbuffers/rigExecBinary/generated \
       libs/rigExecBinary/rigexec.fbs libs/rigExecBinary/presentation.fbs
 ```
 
@@ -64,4 +61,5 @@ verifier reads it.
 
 To move to another FlatBuffers version, replace these headers with the same
 closure from the new release tag, unmodified, record the tag and its commit
-here, update the version in the scripts and in the notices, and regenerate.
+here, and update the version in `cmake/rigExecFlatBuffersCodegen.cmake` and
+in the notices.

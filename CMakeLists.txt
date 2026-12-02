@@ -105,12 +105,15 @@ add_library(rigExec::rigExecGraph ALIAS rigExecGraph)
 # ordinal table lands in this archive. It links nothing but the scheduler and
 # uses only rigExecMath's USD-free headers. The wire enum it reuses is
 # generated against the vendored FlatBuffers headers.
+include(cmake/rigExecFlatBuffersCodegen.cmake)
 add_library(rigExecEvalCore STATIC libs/rigExecEvalCore/kinds.cpp)
 target_compile_features(rigExecEvalCore PUBLIC cxx_std_17)
 target_include_directories(rigExecEvalCore PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/flatbuffers/include>)
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/flatbuffers/include>
+    $<BUILD_INTERFACE:${RIGEXEC_FLATBUFFERS_GENERATED_INCLUDE_DIR}>)
+add_dependencies(rigExecEvalCore rigExecFlatBuffersHeaders)
 target_link_libraries(rigExecEvalCore PUBLIC rigExecGraph)
 set_target_properties(rigExecEvalCore PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(rigExec::rigExecEvalCore ALIAS rigExecEvalCore)
@@ -588,12 +591,14 @@ target_compile_definitions(rigExecImaging PRIVATE RIGEXEC_IMAGING_EXPORTS)
 endif()  # RIGEXEC_WITH_USD
 
 # The vendored FlatBuffers C++ runtime headers (Apache-2.0, unmodified; see
-# thirdparty/flatbuffers/README.md). The generated headers under
-# libs/rigExecBinary/generated static_assert this exact version.
+# thirdparty/flatbuffers/README.md) and the headers flatc generates from the
+# .rigexec schemas, which static_assert this exact version.
 add_library(rigExecFlatBuffers INTERFACE)
 target_include_directories(rigExecFlatBuffers INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/flatbuffers/include>
+    $<BUILD_INTERFACE:${RIGEXEC_FLATBUFFERS_GENERATED_INCLUDE_DIR}>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
+add_dependencies(rigExecFlatBuffers rigExecFlatBuffersHeaders)
 add_library(rigExec::rigExecFlatBuffers ALIAS rigExecFlatBuffers)
 
 add_library(rigExecLzma STATIC
@@ -3702,6 +3707,8 @@ endforeach()
 # include; their license installs with the others below.
 install(DIRECTORY thirdparty/flatbuffers/include/flatbuffers
     DESTINATION "${RIGEXEC_INSTALL_INCLUDEDIR}")
+install(FILES ${RIGEXEC_FLATBUFFERS_GENERATED_HEADERS}
+    DESTINATION "${RIGEXEC_INSTALL_INCLUDEDIR}/rigExecBinary/generated")
 
 if (RIGEXEC_WITH_USD)
 set(_rigexec_schema_resources
