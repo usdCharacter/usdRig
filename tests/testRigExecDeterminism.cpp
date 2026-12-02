@@ -163,8 +163,7 @@ bool
 Play(const UsdStageRefPtr &stage, const SdfPath &rig,
      const std::vector<double> &times,
      const std::vector<RigExecRigPose> &reference, bool parallel,
-     const std::string &what, const char *simd = nullptr,
-     size_t *differing = nullptr)
+     const std::string &what, const char *simd = nullptr)
 {
     RigExecRigEvaluator bakeEvaluator(stage, rig);
     std::vector<std::string> errors;
@@ -201,16 +200,6 @@ Play(const UsdStageRefPtr &stage, const SdfPath &rig,
             [&] { dispatcher.Wait(); });
     for (size_t f = 0; f < times.size(); ++f) {
         std::vector<std::string> diffs;
-        if (differing && player.Play(times[f], &error)) {
-            if (!RigExecCompareRuntimeOutputs(reference[f], player.Reader(),
-                                              &diffs)) {
-                if (!*differing)
-                    std::printf("%s: frame %g: %s\n", what.c_str(), times[f],
-                                diffs.front().c_str());
-                *differing += diffs.size();
-            }
-            continue;
-        }
         if (!player.Play(times[f], &error) ||
             !RigExecCompareRuntimeOutputs(reference[f], player.Reader(),
                                           &diffs)) {
@@ -305,15 +294,12 @@ Check(const std::string &stagePath)
     SetBatchSize(0);
     const bool nativeSimd = TfGetenvBool("RIGEXEC_ENABLE_SIMD", true);
     for (const bool parallel : {false, true}) {
-        size_t differing = 0;
         const std::string what =
             TfGetBaseName(stagePath) + " runtime with SIMD " +
             (nativeSimd ? "off" : "on") + (parallel ? " on a pool" : "");
         if (!Play(stage, rig, times, poses, parallel, what,
-                  nativeSimd ? "0" : "1", &differing))
+                  nativeSimd ? "0" : "1"))
             ++gFailures;
-        std::printf("%s: %zu value(s) differ from the native SIMD %s pose\n",
-                    what.c_str(), differing, nativeSimd ? "on" : "off");
     }
     WorkSetConcurrencyLimit(restore);
     std::printf("checked %s (%zu frames)\n", TfGetBaseName(stagePath).c_str(),

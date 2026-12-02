@@ -191,12 +191,11 @@ RigExecApplyLinearBlendSkinSimdKernel(const V *in, V *out, const L &layout,
             const float *t =
                 rows + size_t(layout.indices[i * layout.elementSize + k]) *
                            kRigExecSkinRowStride;
-            // Row-vector convention: p' = x*row0 + y*row1 + z*row2 + row3.
-            const __m128 moved =
+            const __m128 moved = _mm_add_ps(
                 _mm_add_ps(_mm_add_ps(_mm_mul_ps(qx, _mm_loadu_ps(t)),
                                       _mm_mul_ps(qy, _mm_loadu_ps(t + 4))),
-                           _mm_add_ps(_mm_mul_ps(qz, _mm_loadu_ps(t + 8)),
-                                      _mm_loadu_ps(t + 12)));
+                           _mm_mul_ps(qz, _mm_loadu_ps(t + 8))),
+                _mm_loadu_ps(t + 12));
             sum = _mm_add_ps(sum, _mm_mul_ps(_mm_set1_ps(w), moved));
             total += w;
         }

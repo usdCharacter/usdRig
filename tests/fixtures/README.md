@@ -11,11 +11,11 @@ files for each fixture and arithmetic mode, including parallel CTest runs.
 
 The checked-in `.golden` files are fixed scalar regression captures for Linux
 x86-64, GCC 13 and the Ubuntu 24.04 math library, with unchanged OpenUSD 26.08.
-CTest checks them on Linux x86-64 GCC 13 builds with SIMD explicitly disabled.
+CTest checks them on Linux x86-64 GCC 13 builds.
 Other hosts run the same numerical-reference suites and backend-parity checks;
 they do not compare their math library's last bits against a foreign capture.
-The SIMD skinning path intentionally accumulates floats, while scalar skinning
-accumulates doubles; an exact capture cannot be shared between those modes.
+Scalar and SIMD skinning accumulate floats in the same order, so one capture
+serves both modes; `testRigExecDeterminism` plays every stage in both.
 
 The nested-chain capture was aligned to that reference configuration when the
 cross-platform checks were added. All float points, keys, validity, diagnostics
@@ -24,7 +24,7 @@ and visit metadata stayed unchanged; the largest double-value change was
 skinning. No comparison tolerance was changed.
 
 To review a new reference capture in the reference configuration, source
-`bin/_env.sh`, set `RIGEXEC_ENABLE_SIMD=0`, and run:
+`bin/_env.sh` and run:
 
 ```sh
 build/rigExecPose tests/fixtures/skeleton2d/nested_chain.usda \
@@ -136,9 +136,8 @@ default):
 - `rows`: every `testRigExecExecGoldens_*` with `RIGEXEC_RECORD_EXEC_ROWS=1`,
   into this configuration's set.
 - `fixtures`: each `rigexec_add_fixture_checks` capture in `CMakeLists.txt`,
-  through `rigExecPose --cpu-reference --golden-out` with
-  `RIGEXEC_ENABLE_SIMD=0`. Skipped off Linux x86-64 GCC 13 unless
-  `--fixtures-anywhere` is given; `--fixtures-out <dir>` writes them under
+  through `rigExecPose --cpu-reference --golden-out`. Skipped off Linux
+  x86-64 GCC 13 unless `--fixtures-anywhere` is given; `--fixtures-out <dir>` writes them under
   another directory instead of `tests/fixtures`.
 - `program`: `minimal.rigexec`, through `testRigExecRuntimeFixture` with
   `RIGEXEC_UPDATE_FIXTURES=1`.
