@@ -17,6 +17,65 @@
 
 using namespace rigExec;
 
+namespace rigExec {
+
+template <> struct RigExecDualQuatMath<RrVec3f, RrVec3d> {
+    using Mat4 = RrMat4d;
+    using Mat3 = RrMat3d;
+    using Quat = RrQuatd;
+
+    static bool PointsToMatrix(const std::array<RrVec3d, 4> &restPoints,
+                               const std::array<RrVec3d, 4> &posePoints,
+                               RrMat4d *matrix)
+    {
+        return RrDualQuatPointsToMatrix(restPoints, posePoints, matrix);
+    }
+
+    static std::array<RrVec3d, 4>
+    MatrixToPoints(const std::array<RrVec3d, 4> &restPoints,
+                   const RrMat4d &matrix)
+    {
+        return RrDualQuatMatrixToPoints(restPoints, matrix);
+    }
+
+    static double Dot(const RrVec3d &a, const RrVec3d &b)
+    {
+        return RrDot(a, b);
+    }
+
+    static RrVec3d Cross(const RrVec3d &a, const RrVec3d &b)
+    {
+        return RrCross(a, b);
+    }
+
+    static double QuatDot(const RrQuatd &a, const RrQuatd &b)
+    {
+        return RrQuatDot(a, b);
+    }
+
+    static void SetRotate(RrMat3d *m, const RrQuatd &q)
+    {
+        RrMat3SetRotate(m, q);
+    }
+
+    static void Orthonormalize(RrMat3d *m)
+    {
+        RrMat3Orthonormalize(m);
+    }
+
+    static RrQuatd ExtractRotationQuaternion(const RrMat3d &m)
+    {
+        return RrMat3ExtractRotationQuaternion(m);
+    }
+
+    static RrQuatd Slerp(double alpha, const RrQuatd &a, const RrQuatd &b)
+    {
+        return RrSlerp(alpha, a, b);
+    }
+};
+
+} // namespace rigExec
+
 static int failures = 0;
 
 #define CHECK(cond)                                                            \
@@ -313,12 +372,8 @@ void
 CheckTraitsBlendBitForBit()
 {
     std::printf("trait parity: GfVec3f/GfVec3d versus RrVec3f/RrVec3d\n");
-    std::array<RigExecScaledDualQuat, kPaletteSize> gfPalette;
-    for (size_t i = 0; i < kPaletteSize; ++i) {
-        gfPalette[i] =
-            RigExecScaledDualQuatFromMatrix(ToMatrix<GfMatrix4d>(kPalette[i]));
-    }
-    const auto rrPalette = DecomposeKernelPalette<RrVec3f, RrVec3r>();
+    const auto gfPalette = DecomposeKernelPalette<GfVec3f, GfVec3d>();
+    const auto rrPalette = DecomposeKernelPalette<RrVec3f, RrVec3d>();
     for (size_t i = 0; i < kPaletteSize; ++i) {
         CHECK(gfPalette[i].isRigid == rrPalette[i].isRigid);
         CHECK(SameRecordBits(gfPalette[i], rrPalette[i]));
@@ -330,7 +385,7 @@ CheckTraitsBlendBitForBit()
         CHECK(RigExecBlendScaledDualQuatsKernel(gfPalette.data(), kPaletteSize,
                                                 indices, kBlendWeights, 2,
                                                 &gfBlend));
-        PlainRecord<RrVec3f, RrVec3r> rrBlend;
+        PlainRecord<RrVec3f, RrVec3d> rrBlend;
         CHECK(RigExecBlendScaledDualQuatsKernel(rrPalette.data(), kPaletteSize,
                                                 indices, kBlendWeights, 2,
                                                 &rrBlend));
@@ -385,14 +440,14 @@ static void
 TestStretchMeanRuns()
 {
     CheckStretchMeanRuns<GfVec3f, GfVec3d>("GfVec3f/GfVec3d");
-    CheckStretchMeanRuns<RrVec3f, RrVec3r>("RrVec3f/RrVec3d");
+    CheckStretchMeanRuns<RrVec3f, RrVec3r>("RrVec3f/RrVec3r");
 }
 
 static void
 TestZeroWeightPaddingRule()
 {
     CheckZeroWeightPaddingRule<GfVec3f, GfVec3d>("GfVec3f/GfVec3d");
-    CheckZeroWeightPaddingRule<RrVec3f, RrVec3r>("RrVec3f/RrVec3d");
+    CheckZeroWeightPaddingRule<RrVec3f, RrVec3r>("RrVec3f/RrVec3r");
 }
 
 static void
@@ -405,7 +460,7 @@ static void
 TestMissingRecordAtNonZeroOffset()
 {
     CheckMissingRecordAtNonZeroOffset<GfVec3f, GfVec3d>("GfVec3f/GfVec3d");
-    CheckMissingRecordAtNonZeroOffset<RrVec3f, RrVec3r>("RrVec3f/RrVec3d");
+    CheckMissingRecordAtNonZeroOffset<RrVec3f, RrVec3r>("RrVec3f/RrVec3r");
 }
 
 int
