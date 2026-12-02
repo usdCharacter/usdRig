@@ -34,7 +34,9 @@ struct Store {
     {
         auto &out = values[id];
         std::array<double, 16> value;
-        std::memcpy(value.data(), matrix._mtx, sizeof(double) * 16);
+        for (size_t r = 0; r < 4; ++r)
+            for (size_t c = 0; c < 4; ++c)
+                value[r * 4 + c] = matrix._mtx[r][c];
         out.value = value;
         out.initialized = true;
         out.blocked = false;
