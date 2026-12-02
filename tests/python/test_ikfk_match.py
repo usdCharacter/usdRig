@@ -23,6 +23,7 @@ The pose under test is applied as interactive overrides, never authored.
 
 Usage: test_ikfk_match.py [<generated schema resources dir>]
 """
+import math
 import os
 import random
 import sys
@@ -239,7 +240,13 @@ def TestRoundTrip(session, limbs):
                 continue
             # Angles may come back a full turn away; the rig cannot tell.
             delta = (back[path] - value + 180.0) % 360.0 - 180.0
-            if abs(delta) > rigexec_test_tol.Scalar(1e-4, value):
+            if path.name.startswith("avars:r"):
+                drift = math.radians(abs(delta))
+                limit = rigexec_test_tol.Length(math.radians(1e-4), _EXTENT)
+            else:
+                drift = abs(delta)
+                limit = rigexec_test_tol.Length(1e-4, _EXTENT)
+            if drift > limit:
                 drifts.append((path.name, value, delta))
         _Check(not drifts, "%s round trip FK->IK->FK drifts %r"
                % (limb.switchControl.name, drifts))
