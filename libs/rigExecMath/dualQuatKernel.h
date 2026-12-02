@@ -91,15 +91,13 @@ IsProperRotation(const typename RigExecDualQuatMath<Point, Double>::Mat4 &m,
     const Double r0(m[0][0], m[0][1], m[0][2]);
     const Double r1(m[1][0], m[1][1], m[1][2]);
     const Double r2(m[2][0], m[2][1], m[2][2]);
-    const RigExecReal gram[6] = {
-        Math::Dot(r0, r0) - RigExecReal(1.0),
-        Math::Dot(r1, r1) - RigExecReal(1.0),
-        Math::Dot(r2, r2) - RigExecReal(1.0),
-        Math::Dot(r0, r1),
-        Math::Dot(r0, r2),
-        Math::Dot(r1, r2),
+    using S = decltype(Math::Dot(r0, r0));
+    const S gram[6] = {
+        Math::Dot(r0, r0) - S(1.0), Math::Dot(r1, r1) - S(1.0),
+        Math::Dot(r2, r2) - S(1.0), Math::Dot(r0, r1),
+        Math::Dot(r0, r2),          Math::Dot(r1, r2),
     };
-    for (const RigExecReal g : gram) {
+    for (const S g : gram) {
         if (!(std::abs(g) <= tolerance)) {
             return false;
         }
