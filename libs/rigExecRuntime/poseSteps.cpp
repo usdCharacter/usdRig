@@ -109,7 +109,9 @@ RrLookUpSpace(const RrProgram *program, const eval::OpLookup &lookup,
                         " has no parent space");
         const RrWireValue raw =
             RrReadProviderRefreshBlocker(program, int(lookup.object));
-        std::memcpy(out, raw.matrix.data(), sizeof(RrMat4r));
+        auto *m = static_cast<RigExecReal *>(out);
+        for (size_t k = 0; k < 16; ++k)
+            m[k] = RigExecToReal(raw.matrix[k]);
         return true;
     }
     if (!scratch ||

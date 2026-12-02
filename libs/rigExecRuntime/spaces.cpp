@@ -88,8 +88,9 @@ RrReadCrossDomain(const RrProgram *program, int32_t index, RrWireValue *out)
             if (!RrPointsToMatrix(identity, frame, &matrix))
                 continue;
             out->tag = RigExecWireInputTag::Matrix4d;
-            std::memcpy(out->matrix.data(), matrix._mtx,
-                        sizeof(RigExecReal) * 16);
+            for (size_t r = 0; r < 4; ++r)
+                for (size_t c = 0; c < 4; ++c)
+                    out->matrix[r * 4 + c] = matrix._mtx[r][c];
             return true;
         }
         return false;
@@ -116,8 +117,9 @@ RrReadCrossDomain(const RrProgram *program, int32_t index, RrWireValue *out)
             break;
         case RrPropertyValue::Tag::Matrix4d:
             out->tag = RigExecWireInputTag::Matrix4d;
-            std::memcpy(out->matrix.data(), v.matrix._mtx,
-                        sizeof(RigExecReal) * 16);
+            for (size_t r = 0; r < 4; ++r)
+                for (size_t c = 0; c < 4; ++c)
+                    out->matrix[r * 4 + c] = v.matrix._mtx[r][c];
             break;
         }
         return true;
@@ -192,7 +194,9 @@ RrReadCrossDomain(const RrProgram *program, int32_t index, RrWireValue *out)
             !RrPointsToMatrix(identity, frame, &matrix))
             return false;
         out->tag = RigExecWireInputTag::Matrix4d;
-        std::memcpy(out->matrix.data(), matrix._mtx, sizeof(RigExecReal) * 16);
+        for (size_t r = 0; r < 4; ++r)
+            for (size_t c = 0; c < 4; ++c)
+                out->matrix[r * 4 + c] = matrix._mtx[r][c];
         return true;
     }
     return false;
