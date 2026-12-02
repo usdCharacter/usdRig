@@ -28,7 +28,7 @@ struct RigExecPoseOpScratch::Values {
     rigExecStd::RigExecArray<double> doubles;
     rigExecStd::RigExecArray<uint8_t> live;
     rigExecStd::RigExecArray<rigExecStd::Vec3f> posed, rest;
-    rigExecStd::RigExecArray<rigExecStd::Mat4d> matrices;
+    rigExecStd::RigExecArray<rigExecStd::Mat4r> matrices;
 };
 
 RigExecPoseOpScratch::RigExecPoseOpScratch()
@@ -46,10 +46,10 @@ namespace {
 using rigExecRig::PointFrame;
 using rigExecRig::PointFrameArray;
 using rigExecRig::PointLandmarks;
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 
 bool
 Fail(std::string *error, const std::string &message)
@@ -59,10 +59,10 @@ Fail(std::string *error, const std::string &message)
     return false;
 }
 
-Vec3d
+Vec3r
 ToStd(const GfVec3d &v)
 {
-    return Vec3d(v[0], v[1], v[2]);
+    return RigExecConvertVec3<Vec3r>(v);
 }
 
 PointLandmarks
@@ -83,13 +83,13 @@ ToStd(const RigExecPointFrame &frame)
     return out;
 }
 
-Mat4d
+Mat4r
 ToStd(const GfMatrix4d &m)
 {
-    Mat4d out;
+    Mat4r out;
     for (int r = 0; r < 4; ++r)
         for (int c = 0; c < 4; ++c)
-            out._mtx[r][c] = m[r][c];
+            out._mtx[r][c] = RigExecToReal(m[r][c]);
     return out;
 }
 
@@ -339,7 +339,7 @@ Flags(const RigExecConstraintAxisMask &m)
 
 /// The Offset and Affect a Position, Rotation, Scale or Aim record feeds.
 void
-OffsetAndAffect(const RigExecConstraintRecord &r, Vec3d *offset,
+OffsetAndAffect(const RigExecConstraintRecord &r, Vec3r *offset,
                 RigExecArray<uint8_t> *affect)
 {
     switch (r.kind) {
@@ -1071,7 +1071,7 @@ RigExecWriteConstraintOpInputs(const RigExecConstraintRecord &r,
     if (node.hasSpace && !Set(e, node.space, ToStd(*input.carry), error))
         return false;
     if (r.kind != RigExecConstraintKind::Parent) {
-        Vec3d offset;
+        Vec3r offset;
         RigExecArray<uint8_t> affect;
         OffsetAndAffect(r, &offset, &affect);
         if (!Set(e, node.offset, offset, error) ||
@@ -1097,7 +1097,7 @@ RigExecWriteConstraintOpInputs(const RigExecConstraintRecord &r,
         return false;
     if (r.kind != RigExecConstraintKind::Parent)
         return true;
-    RigExecArray<Vec3d> translations(input.sources.size()),
+    RigExecArray<Vec3r> translations(input.sources.size()),
         rotations(input.sources.size());
     for (size_t k = 0; k < input.sources.size(); ++k) {
         translations[k] = ToStd(input.sources[k].translationOffset);
@@ -1208,7 +1208,7 @@ RigExecWriteAutoClavicleOpInputs(const RigExecAutoClavicleConstants &c,
         if (!input.frames[i])
             return Fail(error, "auto clavicle frame missing");
     RigExecPoseOpScratch::Values &v = *scratch->values;
-    const auto frames = [&](size_t first) -> const RigExecArray<Mat4d> & {
+    const auto frames = [&](size_t first) -> const RigExecArray<Mat4r> & {
         v.matrices.Resize(3);
         for (size_t k = 0; k < 3; ++k)
             v.matrices[k] = ToStd(*input.frames[first + k]);
@@ -1248,8 +1248,8 @@ RigExecReadAutoClavicleOpOutput(const RigExecAutoClavicleOpNode &node,
                                 const RigExecEvaluator &e, double delta[3],
                                 GfMatrix4d *shifted)
 {
-    const auto *d = static_cast<const Vec3d *>(e.GetOutput(node.delta));
-    const auto *m = static_cast<const Mat4d *>(e.GetOutput(node.out));
+    const auto *d = static_cast<const Vec3r *>(e.GetOutput(node.delta));
+    const auto *m = static_cast<const Mat4r *>(e.GetOutput(node.out));
     if (!d || !m)
         return false;
     for (int k = 0; k < 3; ++k)
@@ -1378,7 +1378,7 @@ PackChannels(const RigExecIkFkMatchChannels &ch, double *out)
 }
 
 GfMatrix4d
-FromStd(const Mat4d &m)
+FromStd(const Mat4r &m)
 {
     GfMatrix4d out;
     for (int r = 0; r < 4; ++r)
@@ -1526,7 +1526,7 @@ RigExecReadIkFkMatchOpOutput(const RigExecIkFkMatchOpNode &node,
     const auto *fk =
         static_cast<const RigExecArray<double> *>(e.GetOutput(node.fkValues));
     const auto *shown =
-        static_cast<const RigExecArray<Mat4d> *>(e.GetOutput(node.shown));
+        static_cast<const RigExecArray<Mat4r> *>(e.GetOutput(node.shown));
     const auto *mask =
         static_cast<const uint32_t *>(e.GetOutput(node.shownMask));
     if (!ik || !fk || !shown || !mask || ik->Size() != 11 || fk->Size() != 20 ||

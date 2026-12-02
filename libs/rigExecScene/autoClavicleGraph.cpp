@@ -6,6 +6,7 @@
 #include "rigExecMath/rbf.h"
 #include "rigExecMath/real.h"
 #include "rigExecMath/realConvert.h"
+#include "rigExecMath/realMath.h"
 #include "rigExec/api/gfMath.h"
 #include "pxr/base/gf/quatf.h"
 #include "pxr/base/vt/types.h"
@@ -179,7 +180,7 @@ RigExecBindAutoClavicle(const RigExecSceneDescriptors &scene,
                           ? RigExecRbfKernel::Linear
                           : RigExecRbfKernel::Gaussian;
         desc.regularization = regularization;
-        desc.twistAxis = RrVec3d(1, 0, 0);
+        desc.twistAxis = RrVec3r(1, 0, 0);
         for (size_t i = 0; i < rotations.size(); ++i) {
             desc.poses.push_back(RigExecRbfEulerFromQuaternion(
                 RigExecToRr(GfQuatd(rotations[i].GetReal(),

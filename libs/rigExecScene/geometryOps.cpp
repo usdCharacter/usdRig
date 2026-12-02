@@ -31,11 +31,11 @@ namespace {
 TF_DEFINE_PRIVATE_TOKENS(_tokens,
                          (sparse)(strict)(clamp)(classicLinear)(dualQuaternion));
 
-using rigExecStd::Mat4d;
+using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
 using rigExecStd::Vec2f;
-using rigExecStd::Vec3d;
 using rigExecStd::Vec3f;
+using rigExecStd::Vec3r;
 
 bool
 Fail(std::string *error, const std::string &message)
@@ -45,13 +45,13 @@ Fail(std::string *error, const std::string &message)
     return false;
 }
 
-Mat4d
+Mat4r
 ToStd(const GfMatrix4d &m)
 {
-    Mat4d out;
+    Mat4r out;
     for (int r = 0; r < 4; ++r)
         for (int c = 0; c < 4; ++c)
-            out._mtx[r][c] = m[r][c];
+            out._mtx[r][c] = RigExecToReal(m[r][c]);
     return out;
 }
 
@@ -80,7 +80,7 @@ ToStd(const std::array<GfVec3d, 4> &points)
 {
     rigExecRig::PointLandmarks out;
     for (size_t k = 0; k < 4; ++k)
-        out[k] = Vec3d(points[k][0], points[k][1], points[k][2]);
+        out[k] = RigExecConvertVec3<Vec3r>(points[k]);
     return out;
 }
 
@@ -599,11 +599,11 @@ RigExecWriteGeometryOpInputs(const RigExecMoverParameters &p,
     }
     switch (node.op) {
     case RigExecRevisionOp::Matrix: {
-        const Mat4d transform = ToStd(p.transform);
+        const Mat4r transform = ToStd(p.transform);
         return evaluator->SetInput(node.transform, &transform, error);
     }
     case RigExecRevisionOp::Skin: {
-        RigExecArray<Mat4d> transforms(p.skinTransforms.size());
+        RigExecArray<Mat4r> transforms(p.skinTransforms.size());
         for (size_t i = 0; i < p.skinTransforms.size(); ++i)
             transforms[i] = ToStd(p.skinTransforms[i]);
         const RigExecArray<int> indices = ToArray(SkinIndices(p));
@@ -626,7 +626,7 @@ RigExecWriteGeometryOpInputs(const RigExecMoverParameters &p,
         const RigExecArray<Vec3f> rest = ToStd(p.restPoints);
         const RigExecArray<int> counts = ToArray(p.topologyCounts);
         const RigExecArray<int> indices = ToArray(p.topologyIndices);
-        const Mat4d map = ToStd(p.mushComputationToTarget);
+        const Mat4r map = ToStd(p.mushComputationToTarget);
         return evaluator->SetInput(node.rest, &rest, error) &&
                evaluator->SetInput(node.counts, &counts, error) &&
                evaluator->SetInput(node.indices, &indices, error) &&
@@ -660,7 +660,7 @@ RigExecWriteGeometryOpInputs(const RigExecMoverParameters &p,
             return evaluator->SetInput(node.rest, &rest, error) &&
                    evaluator->SetInput(node.restCage, &cage, error);
         }
-        const Mat4d to = ToStd(p.targetToLattice),
+        const Mat4r to = ToStd(p.targetToLattice),
                     from = ToStd(p.latticeToTarget),
                     cage = ToStd(p.cageToLattice);
         return evaluator->SetInput(node.toSpace, &to, error) &&
@@ -671,7 +671,7 @@ RigExecWriteGeometryOpInputs(const RigExecMoverParameters &p,
         const RigExecArray<Vec3f> surface = ToStd(p.auxPoints);
         const RigExecArray<int> counts = ToArray(p.topologyCounts);
         const RigExecArray<int> indices = ToArray(p.topologyIndices);
-        const Mat4d to = ToStd(p.targetToSurface),
+        const Mat4r to = ToStd(p.targetToSurface),
                     from = ToStd(p.surfaceToTarget),
                     metric = ToStd(p.surfaceToMetric);
         return evaluator->SetInput(node.surface, &surface, error) &&
@@ -721,10 +721,10 @@ RigExecWriteGeometryOpInputs(const RigExecMoverParameters &p,
 
 namespace {
 
-Vec3d
+Vec3r
 ToStd(const GfVec3d &v)
 {
-    return Vec3d(v[0], v[1], v[2]);
+    return RigExecConvertVec3<Vec3r>(v);
 }
 
 bool
@@ -842,7 +842,7 @@ RigExecWriteGeometryMatrixInputs(const RigExecRevisionBinding &binding,
     const RigExecArray<Vec3f> points = ToStd(final);
     const RigExecArray<int> counts = ToArray(reads.faceVertexCounts);
     const RigExecArray<int> indices = ToArray(reads.faceVertexIndices);
-    const Mat4d worldToMesh = ToStd(binding.meshWorldInverse);
+    const Mat4r worldToMesh = ToStd(binding.meshWorldInverse);
     if (!evaluator->SetInput(node.basePoints, &basePoints, error) ||
         !evaluator->SetInput(node.points, &points, error) ||
         !evaluator->SetInput(node.counts, &counts, error) ||
@@ -852,8 +852,8 @@ RigExecWriteGeometryMatrixInputs(const RigExecRevisionBinding &binding,
     for (int k = 0; k < 3; ++k) {
         if (!node.resolved[k])
             continue;
-        const Mat4d b = ToStd(frames.base[k]);
-        const Mat4d f = ToStd(frames.final[k]);
+        const Mat4r b = ToStd(frames.base[k]);
+        const Mat4r f = ToStd(frames.final[k]);
         if ((Valid(node.frameBase[k]) &&
              !evaluator->SetInput(node.frameBase[k], &b, error)) ||
             !evaluator->SetInput(node.frameFinal[k], &f, error))

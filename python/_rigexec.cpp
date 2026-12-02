@@ -29,6 +29,7 @@
 #include "rigExecMath/rbf.h"
 #include "rigExecMath/real.h"
 #include "rigExecMath/realConvert.h"
+#include "rigExecMath/realMath.h"
 #include "rigExecMath/skeleton2dKernel.h"
 #include "rigExecMath/geometryKernels.h"
 #include "rigExecAuthoring/generateSkinWeights.h"
@@ -664,10 +665,10 @@ _RbfTable(const rigExec::RigExecRbfSolver &solver,
           const rigExec::RigExecRbfSolverDesc &desc, const std::string &kernel)
 {
     py::list poses, translations, weights;
-    for (const rigExec::RrVec3d &p : solver.GetPoses()) {
+    for (const rigExec::RrVec3r &p : solver.GetPoses()) {
         poses.append(py::make_tuple(p[0], p[1], p[2]));
     }
-    for (const rigExec::RrVec3d &t : solver.GetTranslations()) {
+    for (const rigExec::RrVec3r &t : solver.GetTranslations()) {
         translations.append(py::make_tuple(t[0], t[1], t[2]));
     }
     for (const std::vector<rigExec::RigExecReal> &row : solver.GetWeights()) {
@@ -4141,8 +4142,12 @@ PYBIND11_MODULE(_rigexec, m)
     m.def(
         "rbf_euler_from_quaternion",
         [](std::array<double, 4> q) {
-            const rigExec::RrVec3d e = rigExec::RigExecRbfEulerFromQuaternion(
-                rigExec::RrQuatd(q[0], rigExec::RrVec3d(q[1], q[2], q[3])));
+            const rigExec::RrVec3r e =
+                rigExec::RigExecRbfEulerFromQuaternion(rigExec::RrQuatr(
+                    rigExec::RigExecToReal(q[0]),
+                    rigExec::RrVec3r(rigExec::RigExecToReal(q[1]),
+                                     rigExec::RigExecToReal(q[2]),
+                                     rigExec::RigExecToReal(q[3]))));
             return py::make_tuple(e[0], e[1], e[2]);
         },
         py::arg("quaternion"),
@@ -4202,9 +4207,9 @@ PYBIND11_MODULE(_rigexec, m)
         [](py::dict table, py::object rotation, py::object translation,
            bool allow_negative) {
             rigExec::RigExecRbfSolver solver = _RbfSolverFromTable(table);
-            const rigExec::RrVec3d euler =
+            const rigExec::RrVec3r euler =
                 rigExec::RigExecToRr(_SeqToVec3d(rotation));
-            rigExec::RrVec3d moved(0.0);
+            rigExec::RrVec3r moved(0.0);
             const bool haveTranslation = !translation.is_none();
             if (haveTranslation) {
                 moved = rigExec::RigExecToRr(_SeqToVec3d(translation));

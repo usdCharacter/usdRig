@@ -1,6 +1,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExecMath/real.h"
 #include "rigExecMath/realConvert.h"
+#include "rigExecMath/realMath.h"
 #include "poseSceneTranslation.h"
 #include "pxr/base/gf/quatf.h"
 #include "pxr/base/vt/types.h"
@@ -613,9 +614,9 @@ RigExecTranslateScenePoseInterpolator(
              error))
         return false;
     desc.regularization = regularization;
-    desc.twistAxis = token == "Y"   ? RrVec3d(0, 1, 0)
-                     : token == "Z" ? RrVec3d(0, 0, 1)
-                                    : RrVec3d(1, 0, 0);
+    desc.twistAxis = token == "Y"   ? RrVec3r(0, 1, 0)
+                     : token == "Z" ? RrVec3r(0, 0, 1)
+                                    : RrVec3r(1, 0, 0);
     method.twistAxis = token == "Y" ? 1 : token == "Z" ? 2 : 0;
     if (!result.driverAttributes.empty()) {
         desc.enableRotation = false;
@@ -706,9 +707,10 @@ RigExecTranslateScenePoseInterpolator(
         }
         desc.poses.push_back(RigExecRbfEulerFromQuaternion(RigExecToRr(
             GfQuatd(rotation.GetReal(), GfVec3d(rotation.GetImaginary())))));
-        desc.translations.push_back(RrVec3d(translation[0] / 100.0,
-                                            translation[1] / 100.0,
-                                            translation[2] / 100.0));
+        desc.translations.push_back(
+            RrVec3r(RigExecToReal(translation[0] / 100.0),
+                    RigExecToReal(translation[1] / 100.0),
+                    RigExecToReal(translation[2] / 100.0)));
         desc.poseTypes.push_back(kind == "twist"   ? RigExecRbfPoseType::Twist
                                  : kind == "whole" ? RigExecRbfPoseType::Whole
                                                    : RigExecRbfPoseType::Swing);
