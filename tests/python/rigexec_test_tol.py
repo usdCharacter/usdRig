@@ -3,8 +3,8 @@
 A twin of tests/rigExecTestTol.h: the same kind names and values for
 RigExecReal = float, and the magnitude rules of the float32 plan
 (lengths 2^-17 L, unitless 2^-17, weights 2^-20, scalars and degrees
-2^-17 max(1, |ref|)). Comparisons of pure Python or USD double math keep
-their own tolerances.
+2^-17 max(1, |ref|)), never below the check's double tolerance.
+Comparisons of pure Python or USD double math keep their own tolerances.
 """
 
 REAL_IS_FLOAT = True
@@ -43,15 +43,16 @@ def DegreesLoose(degrees):
 
 
 def Length(doubleValue, extent):
-    return ByReal(doubleValue, 2.0 ** -17 * max(1.0, abs(extent)))
+    return ByReal(doubleValue,
+                  max(doubleValue, 2.0 ** -17 * max(1.0, abs(extent))))
 
 
 def Unitless(doubleValue):
-    return ByReal(doubleValue, 2.0 ** -17)
+    return ByReal(doubleValue, max(doubleValue, 2.0 ** -17))
 
 
 def Weight(doubleValue):
-    return ByReal(doubleValue, 2.0 ** -20)
+    return ByReal(doubleValue, max(doubleValue, 2.0 ** -20))
 
 
 def Scalar(doubleValue, reference):
