@@ -1,5 +1,6 @@
 #include "rigExecOps/deform/surfaceBindingOp.h"
 
+#include "rigExecMath/realConvert.h"
 #include "rigExecMath/surfaceBindingKernel.h"
 #include "rigExecOps/authoring.h"
 #include "rigExecOps/fieldIo.h"
@@ -47,6 +48,7 @@ namespace {
 
 using namespace opIo;
 using namespace fieldIo;
+using rigExecStd::Mat4d;
 using rigExecStd::Mat4r;
 using rigExecStd::RigExecArray;
 using rigExecStd::Vec3f;
@@ -99,12 +101,15 @@ BindOne(const rigExec::RigExecOpIo &io, const SurfaceBindingPayload &p,
     const auto indices = List<int>(io, SurfaceBindingIndices());
     std::vector<Vec3f> surface =
         ToVector(*In<Points>(io, SurfaceBindingSurface()));
-    Mat4r toTarget = *In<Mat4r>(io, SurfaceBindingTargetRest());
+    const auto narrow = [&](const rigExec::RigExecPortHandle &port) {
+        return rigExec::RigExecConvertMat4<Mat4r>(*In<Mat4d>(io, port));
+    };
+    const Mat4r targetRest = narrow(SurfaceBindingTargetRest());
+    Mat4r toTarget = targetRest;
     if (!rigExec::RigExecPrepareSurfaceBinding<Vec3f, Vec3r, Mat4r>(
-            b, points->size(), *In<Mat4r>(io, SurfaceBindingSurfaceRest()),
-            *In<Mat4r>(io, SurfaceBindingTargetRest()),
-            *In<Mat4r>(io, SurfaceBindingSurfaceToBinding()), frames, counts,
-            indices, surface.data(), surface.size(), &toTarget))
+            b, points->size(), narrow(SurfaceBindingSurfaceRest()), targetRest,
+            narrow(SurfaceBindingSurfaceToBinding()), frames, counts, indices,
+            surface.data(), surface.size(), &toTarget))
         return Fail(error, "SurfaceBinding",
                     "unusable binding arrays, stencil, mask or coordinate "
                     "frame");
@@ -172,7 +177,7 @@ const rigExecStd::RigExecArray<int32_t> kFirstOffset(1);
 const rigExecStd::RigExecArray<float> kNoFloats;
 const rigExecStd::RigExecArray<rigExecStd::Vec3f> kNoOffsets;
 const float kOne = 1.0f;
-const rigExecStd::Mat4r kIdentity(1.0);
+const rigExecStd::Mat4d kIdentity(1.0);
 const bool kFalse = false;
 const char *const kSurfaceModes[] = {values::polygon, values::limit};
 const char *const kNormalModes[] = {values::geometric, values::smooth};
@@ -214,15 +219,12 @@ const rigExec::RigExecPropertyInfo kDeltaMultiplier = authoring::Property(
     names::rigExecDeltaMultiplier, &kOne,
     R"(Finite signed scale applied only to transported binding offsets; zero
 attaches to the surface and one preserves the offsets.)");
-const rigExec::RigExecPropertyInfo kSurfaceRestMatrix = authoring::WithType(
-    authoring::Property(names::rigExecSurfaceRestMatrix, &kIdentity),
-    authoring::kMat4rAuthored);
-const rigExec::RigExecPropertyInfo kTargetRestMatrix = authoring::WithType(
-    authoring::Property(names::rigExecTargetRestMatrix, &kIdentity),
-    authoring::kMat4rAuthored);
-const rigExec::RigExecPropertyInfo kSurfaceToBinding = authoring::WithType(
-    authoring::Property(names::rigExecSurfaceToBinding, &kIdentity),
-    authoring::kMat4rAuthored);
+const rigExec::RigExecPropertyInfo kSurfaceRestMatrix =
+    authoring::Property(names::rigExecSurfaceRestMatrix, &kIdentity);
+const rigExec::RigExecPropertyInfo kTargetRestMatrix =
+    authoring::Property(names::rigExecTargetRestMatrix, &kIdentity);
+const rigExec::RigExecPropertyInfo kSurfaceToBinding =
+    authoring::Property(names::rigExecSurfaceToBinding, &kIdentity);
 const rigExec::RigExecPropertyInfo kFrames = authoring::Relationship(
     names::rigExecFrames,
     R"(Optional surface and target rest-to-pose providers: none, or exactly
@@ -313,13 +315,13 @@ const rigExec::RigExecPortDesc kPorts[] = {
     Authored({&SurfaceBindingDeltaMultiplier(), &rigExecStd::FloatType(),
               kRigExecPortInput, "deltaMultiplier"},
              kDeltaMultiplier),
-    Authored({&SurfaceBindingSurfaceRest(), &rigExecStd::Mat4rType(),
+    Authored({&SurfaceBindingSurfaceRest(), &rigExecStd::Mat4dType(),
               kRigExecPortInput, "surfaceRestMatrix"},
              kSurfaceRestMatrix),
-    Authored({&SurfaceBindingTargetRest(), &rigExecStd::Mat4rType(),
+    Authored({&SurfaceBindingTargetRest(), &rigExecStd::Mat4dType(),
               kRigExecPortInput, "targetRestMatrix"},
              kTargetRestMatrix),
-    Authored({&SurfaceBindingSurfaceToBinding(), &rigExecStd::Mat4rType(),
+    Authored({&SurfaceBindingSurfaceToBinding(), &rigExecStd::Mat4dType(),
               kRigExecPortInput, "surfaceToBinding"},
              kSurfaceToBinding),
     Authored({&SurfaceBindingFrames(), &rigExecStd::Mat4rArray(),
