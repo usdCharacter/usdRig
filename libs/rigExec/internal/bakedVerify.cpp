@@ -67,6 +67,7 @@ inline bool Same(const RigExecPointFrame &a, const RigExecPointFrame &b);
 inline bool Same(const RrPointFrame &a, const RrPointFrame &b);
 inline bool Same(const RigExecPointFrameArray &a,
                  const RigExecPointFrameArray &b);
+inline bool Same(const RrPointFrameArray &a, const RrPointFrameArray &b);
 inline bool Same(const RigExecDualQuat &a, const RigExecDualQuat &b);
 inline bool Same(const RigExecScaledDualQuat &a,
                  const RigExecScaledDualQuat &b);
@@ -184,6 +185,12 @@ Same(const RrPointFrame &a, const RrPointFrame &b)
 
 inline bool
 Same(const RigExecPointFrameArray &a, const RigExecPointFrameArray &b)
+{
+    return Same(a.frames, b.frames) && Same(a.rests, b.rests);
+}
+
+inline bool
+Same(const RrPointFrameArray &a, const RrPointFrameArray &b)
 {
     return Same(a.frames, b.frames) && Same(a.rests, b.rests);
 }

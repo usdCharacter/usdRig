@@ -67,21 +67,6 @@ RrFrameUsable(const RrPointFrame &frame)
                                frame.IsDegenerate());
 }
 
-// Mirrors RigExecPointFrameArray: one solver's aggregate boundary.
-struct RrPointFrameArray {
-    std::vector<RrPointFrame> frames;
-    std::vector<std::array<RrVec3r, 4>> rests;
-
-    bool operator==(const RrPointFrameArray &o) const
-    {
-        return frames == o.frames && rests == o.rests;
-    }
-    bool operator!=(const RrPointFrameArray &o) const
-    {
-        return !(*this == o);
-    }
-};
-
 // The value type of an input, a read or a constant, numbered as the
 // file's InputTag. The array tags hold int32_t, float, double, float[2]
 // and float[3] elements.

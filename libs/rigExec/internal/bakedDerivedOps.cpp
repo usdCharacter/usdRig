@@ -214,17 +214,19 @@ RigExecBakedLookUpDerived(RigExecBakedProgramImpl &B, uint32_t index,
     }
     case Read::Dials: {
         const int begin = leaves.decl.dialBegin;
-        VtDoubleArray dials(revision.binding.shaderDials.size());
+        VtArray<RigExecReal> dials(revision.binding.shaderDials.size());
         for (size_t i = 0; i < dials.size(); ++i) {
             const VtValue v = begin < 0 ? VtValue() : leaf(begin + int(i));
-            dials[i] = v.IsHolding<double>() ? v.UncheckedGet<double>() : 0.0;
+            dials[i] = RigExecToReal(
+                v.IsHolding<double>() ? v.UncheckedGet<double>() : 0.0);
         }
         held = VtValue(std::move(dials));
-        const VtDoubleArray &kept = held.UncheckedGet<VtDoubleArray>();
+        const VtArray<RigExecReal> &kept =
+            held.UncheckedGet<VtArray<RigExecReal>>();
         return lend(kept.cdata(), kept.size());
     }
     case Read::WorldToMesh:
-        return put(revision.binding.meshWorldInverse);
+        return put(RigExecToRr(revision.binding.meshWorldInverse));
     case Read::FrameBase:
     case Read::FrameFinal:
     case Read::FrameMask: {
@@ -242,21 +244,23 @@ RigExecBakedLookUpDerived(RigExecBakedProgramImpl &B, uint32_t index,
             return fail();
         const size_t k = size_t(lookup.part);
         if (!resolved(k))
-            return put(GfMatrix4d(1.0));
+            return put(RrMat4r(1));
         const size_t slot = size_t(slots[k]);
-        return put(RigExecToGf(RigExecWorldFromRest(
-            B.restFrames[slot].points, read == Read::FrameBase
-                                           ? B.baseMatrix[slot]
-                                           : B.finalMatrix[slot])));
+        return put(RigExecWorldFromRest(B.restFrames[slot].points,
+                                        read == Read::FrameBase
+                                            ? B.baseMatrix[slot]
+                                            : B.finalMatrix[slot]));
     }
     case Read::RayOrigin:
-        return put(scalar(Role::RayOrigin, GfVec3d(0.0, 0.0, 0.0)));
+        return put(
+            RigExecToRr(scalar(Role::RayOrigin, GfVec3d(0.0, 0.0, 0.0))));
     case Read::RayDirection:
-        return put(scalar(Role::RayDirection, GfVec3d(0.0, 0.0, 1.0)));
+        return put(
+            RigExecToRr(scalar(Role::RayDirection, GfVec3d(0.0, 0.0, 1.0))));
     case Read::RayUp:
-        return put(scalar(Role::RayUp, GfVec3d(0.0, 1.0, 0.0)));
+        return put(RigExecToRr(scalar(Role::RayUp, GfVec3d(0.0, 1.0, 0.0))));
     case Read::ShaderOffset:
-        return put(scalar(Role::ShaderOffset, GfMatrix4d(1.0)));
+        return put(RigExecToRr(scalar(Role::ShaderOffset, GfMatrix4d(1.0))));
     case Read::Reproject: {
         const VtValue v = leaf(leaves.decl.Role(Role::ProjectionMode));
         const uint8_t reproject =
@@ -280,9 +284,7 @@ RigExecBakedStoreDerived(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
     const auto &[c, d] = B.derivedIndex[output.object];
     Derived &derived = B.chains[size_t(c)].derived[size_t(d)];
     if (derived.matrixTarget) {
-        static_assert(sizeof(rigExecStd::Mat4d) == sizeof(GfMatrix4d),
-                      "a derived matrix copies as a GfMatrix4d");
-        std::memcpy(&derived.matrix, value, sizeof(GfMatrix4d));
+        std::memcpy(derived.matrix.data(), value, sizeof(RrMat4r));
         derived.haveMatrix = true;
         derived.haveResult = true;
         if (step) {

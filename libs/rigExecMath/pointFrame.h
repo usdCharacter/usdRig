@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace rigExec {
 
@@ -59,6 +60,20 @@ template <class Vec3> struct RigExecPointFrameT {
 };
 
 using RrPointFrame = RigExecPointFrameT<RrVec3r>;
+
+struct RrPointFrameArray {
+    std::vector<RrPointFrame> frames;
+    std::vector<std::array<RrVec3r, 4>> rests;
+
+    bool operator==(const RrPointFrameArray &o) const
+    {
+        return frames == o.frames && rests == o.rests;
+    }
+    bool operator!=(const RrPointFrameArray &o) const
+    {
+        return !(*this == o);
+    }
+};
 
 enum class RigExecFramePolicy {
     Affine,

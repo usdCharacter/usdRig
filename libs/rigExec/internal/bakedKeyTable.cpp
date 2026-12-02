@@ -730,8 +730,7 @@ RigExecServedAccess::Serve(const RigExecBakedProgramImpl &B,
     }
     if (!served->_solversOff)
         for (const uint32_t solver : table.hostSolvers)
-            served->_hostSolvers.push_back(
-                RigExecToRr(B.aggregates[solver].frames));
+            served->_hostSolvers.push_back(B.aggregates[solver].frames);
     if (table.servedOutputs.empty())
         return true;
     if (!B.opState || !B.opState->run) {

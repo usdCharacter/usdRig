@@ -151,7 +151,8 @@ RigExecOracleRunBody(RigExecBakedProgramImpl *program, UsdTimeCode time,
                                 uint32_t(RigExecBakedSlotDomain::Aggregate) &&
                             value.slot == uint32_t(slot) && value.initialized) {
                             input.available = true;
-                            input.value = B.aggregates[size_t(slot)];
+                            input.value =
+                                RigExecToGf(B.aggregates[size_t(slot)]);
                             break;
                         }
                 }

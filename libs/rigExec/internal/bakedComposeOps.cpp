@@ -22,7 +22,7 @@ namespace rigExec {
 
 namespace {
 
-using Doubles = rigExecStd::RigExecArray<double>;
+using Reals = rigExecStd::RigExecArray<RigExecReal>;
 
 bool
 Fail(std::string *error, const std::string &why)
@@ -110,7 +110,7 @@ LookUpCheckpoint(const RigExecBakedProgramImpl &B, uint32_t object,
     };
     switch (read) {
     case R::Avars:
-        return FillList<double>(
+        return FillList<RigExecReal>(
             type, value, slots.size() * kRigExecSlotAvars, [&](size_t k) {
                 return B.avars[size_t(slots[k / kRigExecSlotAvars]) *
                                    kRigExecSlotAvars +
@@ -347,18 +347,19 @@ LookUpInterpolator(const RigExecBakedProgramImpl &B, uint32_t object,
             RigExecBakedLeafRead(B, interp.enabled) ? 1 : 0;
         return true;
     case R::Numeric:
-        return FillList<double>(
+        return FillList<RigExecReal>(
             type, value, interp.valueInputs.size(), [&](size_t i) {
-                return i < interp.valueIsFloat.size() && interp.valueIsFloat[i]
-                           ? double(RigExecBakedLeafRead(
-                                 B, interp.floatValueInputs[i]))
-                           : RigExecBakedLeafRead(B, interp.valueInputs[i]);
+                return RigExecToReal(
+                    i < interp.valueIsFloat.size() && interp.valueIsFloat[i]
+                        ? double(RigExecBakedLeafRead(
+                              B, interp.floatValueInputs[i]))
+                        : RigExecBakedLeafRead(B, interp.valueInputs[i]));
             });
     case R::Mask:
-        if (type.size != sizeof(double))
+        if (type.size != sizeof(RigExecReal))
             return false;
-        *static_cast<double *>(value) =
-            double(RigExecBakedLeafRead(B, interp.mask));
+        *static_cast<RigExecReal *>(value) =
+            RigExecToReal(double(RigExecBakedLeafRead(B, interp.mask)));
         return true;
     case R::DriverFinal:
         return frame(interp.driverSlot, true);
@@ -804,7 +805,8 @@ LookUpClavicle(const RigExecBakedProgramImpl &B, uint32_t object, uint8_t read,
     const auto &ac = B.autoClavicles[object];
     if (read >= uint8_t(R::ScalarBegin)) {
         const size_t k = size_t(read - uint8_t(R::ScalarBegin));
-        if (k >= ac.operation.scalars.size() || type.size != sizeof(double))
+        if (k >= ac.operation.scalars.size() ||
+            type.size != sizeof(RigExecReal))
             return false;
         const int j = ClavicleScalar(ac, k);
         double scalar = k == 0 ? 1.0 - ac.operation.constants.ikValue : 1.0;
@@ -815,10 +817,10 @@ LookUpClavicle(const RigExecBakedProgramImpl &B, uint32_t object, uint8_t read,
                          : RigExecBakedLeafRead(B, ac.scalars[size_t(j)].wide);
         else if (k > 1)
             return false;
-        *static_cast<double *>(value) = scalar;
+        *static_cast<RigExecReal *>(value) = RigExecToReal(scalar);
         return true;
     }
-    const auto matrix = [&](size_t k, double *out) {
+    const auto matrix = [&](size_t k, RigExecReal *out) {
         const auto *frame = ClavicleFrame(ac, k);
         if (!frame || frame->slot < 0)
             return false;
@@ -840,14 +842,14 @@ LookUpClavicle(const RigExecBakedProgramImpl &B, uint32_t object, uint8_t read,
         if (!type.resize || !type.data)
             return false;
         type.resize(value, 3);
-        auto *out = static_cast<double *>(type.data(value));
+        auto *out = static_cast<RigExecReal *>(type.data(value));
         for (size_t e = 0; e < 3; ++e)
             if (!matrix(size_t(read) + e, out + 16 * e))
                 return false;
         return true;
     }
-    return type.size == 16 * sizeof(double) &&
-           matrix(size_t(read), static_cast<double *>(value));
+    return type.size == sizeof(RrMat4r) &&
+           matrix(size_t(read), static_cast<RigExecReal *>(value));
 }
 
 /// Op node \p o of compose group \p g (origin part \p part): its compose,
@@ -1117,7 +1119,7 @@ StoreComposeGroup(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
                         "no space switch " + std::to_string(output.object));
         auto &sw = B.spaceSwitches[output.object];
         if (target == T::SpaceMatchValues) {
-            const auto &values = *static_cast<const Doubles *>(value);
+            const auto &values = *static_cast<const Reals *>(value);
             sw.matchValues.assign(values.Data(), values.Data() + values.Size());
             return true;
         }
@@ -1331,9 +1333,9 @@ RigExecBakedLookUpCompose(const RigExecBakedProgramImpl &B,
                                std::to_string(lookup.object));
     const AvarBindings bindings(B, lookup.object);
     type.resize(value, bindings.Count());
-    auto *out = static_cast<double *>(type.data(value));
+    auto *out = static_cast<RigExecReal *>(type.data(value));
     for (size_t k = 0; k < bindings.Count(); ++k)
-        out[k] = RigExecBakedLeafRead(B, bindings.At(k).input);
+        out[k] = RigExecToReal(RigExecBakedLeafRead(B, bindings.At(k).input));
     return true;
 }
 
@@ -1409,7 +1411,7 @@ RigExecBakedStoreCompose(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
                     sizeof(RrMat4r));
         return true;
     }
-    const Doubles &values = *static_cast<const Doubles *>(value);
+    const Reals &values = *static_cast<const Reals *>(value);
     const unsigned channels = AvarBindings(B, output.object).Channels();
     const size_t first = size_t(output.object) * kRigExecSlotAvars;
     if (output.target != uint8_t(eval::OpOutputTarget::Avars) ||

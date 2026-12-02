@@ -430,6 +430,15 @@ Put(std::string *out, const RigExecPointFrameArray &v)
             Put(out, point);
 }
 void
+Put(std::string *out, const RrPointFrameArray &v)
+{
+    Array(out, v.frames);
+    Put(out, uint64_t(v.rests.size()));
+    for (const auto &rest : v.rests)
+        for (const auto &point : rest)
+            Put(out, point);
+}
+void
 Put(std::string *out, const RigExecWeightPacket &v)
 {
     Put(out, v.valid);

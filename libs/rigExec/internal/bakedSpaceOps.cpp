@@ -1048,13 +1048,13 @@ RigExecBakedLookUpSpace(const RigExecBakedProgramImpl &B,
         return true;
     }
     if (lookup.source == uint8_t(eval::OpLookupSource::ProviderParentRaw)) {
-        if (type.size != sizeof(GfMatrix4d) ||
+        if (type.size != sizeof(RrMat4r) ||
             lookup.object >= B.providerParentRawLeaves.size())
             return SpaceFail(error, "slot " + std::to_string(lookup.object) +
                                         " has no parent space");
-        const GfMatrix4d raw =
-            RigExecBakedProviderParentRaw(B, int(lookup.object));
-        std::memcpy(out, raw.data(), sizeof(GfMatrix4d));
+        const RrMat4r raw =
+            RigExecToRr(RigExecBakedProviderParentRaw(B, int(lookup.object)));
+        std::memcpy(out, raw.data(), sizeof(RrMat4r));
         return true;
     }
     if (lookup.source != uint8_t(eval::OpLookupSource::CommitRecordGate) ||
@@ -1151,9 +1151,10 @@ RigExecBakedStoreSpace(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
                     *static_cast<const rigExecRig::PointFrame *>(value))));
             return true;
         }
-        GfMatrix4d matrix;
-        std::memcpy(matrix.data(), value, sizeof(GfMatrix4d));
-        B.providerValues.Publish(op.output, matrix, false, authority != 0);
+        RrMat4r matrix;
+        std::memcpy(matrix.data(), value, sizeof(RrMat4r));
+        B.providerValues.Publish(op.output, RigExecToGf(matrix), false,
+                                 authority != 0);
         return true;
     }
     if (target >= T::RefreshBase) {

@@ -830,7 +830,9 @@ RigExecWriteGeometryMatrixInputs(const RigExecRevisionBinding &binding,
     if (!evaluator)
         return Fail(error, "no evaluator");
     if (node.op == RigExecRevisionOp::ShaderDials) {
-        const RigExecArray<double> dials = ToArray(reads.dials);
+        RigExecArray<RigExecReal> dials(reads.dials.size());
+        RigExecConvertElements(reads.dials.data(), reads.dials.size(),
+                               dials.Data());
         return evaluator->SetInput(node.dials, &dials, error);
     }
     for (int k = 0; k < 3; ++k)

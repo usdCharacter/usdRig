@@ -855,7 +855,7 @@ struct RigExecBakedGeomChain {
         /// authored base, and a MATRIX published in place of a vec3f
         /// array -- when this run measured one or its ray missed.
         bool matrixTarget = false;
-        GfMatrix4d matrix{1.0};
+        RrMat4r matrix{1};
         bool haveMatrix = false;
     };
     std::vector<Derived> derived;
@@ -1478,7 +1478,7 @@ struct RigExecBakedProgramImpl {
     std::vector<Solver> solvers;
     std::vector<int> guideSolvers;
     std::map<SdfPath, int> solverIndex;
-    std::vector<RigExecPointFrameArray> aggregates;
+    std::vector<RrPointFrameArray> aggregates;
 
     std::vector<Constraint> constraints;
 
@@ -4370,7 +4370,7 @@ struct RigExecBakedRunShadow {
         VtVec3fArray result, spare, lastBase;
         uint64_t resultVersion = 0;
         bool haveResult = false, haveBase = false, baseDirty = false;
-        GfMatrix4d matrix{1.0};
+        RrMat4r matrix{1};
         bool haveMatrix = false;
     };
     struct ChainState {
@@ -4421,7 +4421,7 @@ struct RigExecBakedRunShadow {
     std::vector<RigExecWeightPacket> weightPackets;
     std::vector<RrMat4r> posedM, finalMatrix, baseMatrix;
     std::vector<RrPointFrame> base, fin;
-    std::vector<RigExecPointFrameArray> aggregates;
+    std::vector<RrPointFrameArray> aggregates;
     std::vector<SolverState> solvers;
     std::vector<CommitState> commits;
     std::vector<ChainState> chains;

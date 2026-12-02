@@ -1162,7 +1162,7 @@ RigExecBakedPublishGeometry(RigExecBakedProgramImpl *program,
                         VtValue(derived.result);
                 } else if (derived.haveMatrix) {
                     pose->movedProperties[derived.target] =
-                        VtValue(derived.matrix);
+                        VtValue(RigExecToGf(derived.matrix));
                 }
             }
         }

@@ -682,7 +682,7 @@ _FrozenPublishGeometry(RigExecBakedProgramImpl &B, RigExecRigPose *pose)
                         VtValue(derived.result);
                 } else if (derived.haveMatrix) {
                     pose->movedProperties[derived.target] =
-                        VtValue(derived.matrix);
+                        VtValue(RigExecToGf(derived.matrix));
                 }
             }
         }

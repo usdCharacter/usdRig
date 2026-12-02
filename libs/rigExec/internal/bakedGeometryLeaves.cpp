@@ -795,10 +795,10 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
         const VtValue v = leaf(leaves.decl.Role(
             Read(lookup.read) == Read::LatticeCageMatrix ? Role::SourceMatrix
                                                          : Role::TargetMatrix));
-        const GfMatrix4d m = v.IsHolding<GfMatrix4d>()
-                                 ? v.UncheckedGet<GfMatrix4d>()
-                                 : GfMatrix4d(1.0);
-        if (!type.triviallyCopyable || type.size != 16 * sizeof(double))
+        const RrMat4r m =
+            RigExecToRr(v.IsHolding<GfMatrix4d>() ? v.UncheckedGet<GfMatrix4d>()
+                                                  : GfMatrix4d(1.0));
+        if (!type.triviallyCopyable || type.size != sizeof(RrMat4r))
             return fail();
         std::memcpy(value, m.data(), type.size);
         return true;
@@ -846,21 +846,16 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
         if (solver < 0 || size_t(solver) >= B.aggregates.size() ||
             type.element || type.size != sizeof(rigExecRig::PointFrameArray))
             return fail();
-        const RigExecPointFrameArray &from = B.aggregates[size_t(solver)];
+        const RrPointFrameArray &from = B.aggregates[size_t(solver)];
         auto &out = *static_cast<rigExecRig::PointFrameArray *>(value);
-        const auto landmarks = [](const std::array<GfVec3d, 4> &in,
-                                  rigExecRig::PointLandmarks *to) {
-            for (size_t i = 0; i < 4; ++i)
-                (*to)[i] = RigExecConvertVec3<rigExecStd::Vec3r>(in[i]);
-        };
         out.frames.Resize(from.frames.size());
         out.rests.Resize(from.rests.size());
         for (size_t k = 0; k < from.frames.size(); ++k) {
-            landmarks(from.frames[k].points, &out.frames[k].points);
+            out.frames[k].points = from.frames[k].points;
             out.frames[k].flags = from.frames[k].flags;
         }
         for (size_t k = 0; k < from.rests.size(); ++k)
-            landmarks(from.rests[k], &out.rests[k]);
+            out.rests[k] = from.rests[k];
         return true;
     }
     case Read::MushStep:
@@ -893,10 +888,10 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
     }
     case Read::MushComputationToTarget: {
         const VtValue v = leaf(leaves.decl.Role(Role::ComputationToTarget));
-        const GfMatrix4d m = v.IsHolding<GfMatrix4d>()
-                                 ? v.UncheckedGet<GfMatrix4d>()
-                                 : GfMatrix4d(1.0);
-        if (!type.triviallyCopyable || type.size != 16 * sizeof(double))
+        const RrMat4r m =
+            RigExecToRr(v.IsHolding<GfMatrix4d>() ? v.UncheckedGet<GfMatrix4d>()
+                                                  : GfMatrix4d(1.0));
+        if (!type.triviallyCopyable || type.size != sizeof(RrMat4r))
             return fail();
         std::memcpy(value, m.data(), type.size);
         return true;
@@ -953,10 +948,10 @@ RigExecBakedLookUpRevision(RigExecBakedProgramImpl &B, uint32_t index,
         const VtValue v = leaf(leaves.decl.Role(
             Read(lookup.read) == Read::SurfaceMatrix ? Role::SourceMatrix
                                                      : Role::TargetMatrix));
-        const GfMatrix4d m = v.IsHolding<GfMatrix4d>()
-                                 ? v.UncheckedGet<GfMatrix4d>()
-                                 : GfMatrix4d(1.0);
-        if (!type.triviallyCopyable || type.size != 16 * sizeof(double))
+        const RrMat4r m =
+            RigExecToRr(v.IsHolding<GfMatrix4d>() ? v.UncheckedGet<GfMatrix4d>()
+                                                  : GfMatrix4d(1.0));
+        if (!type.triviallyCopyable || type.size != sizeof(RrMat4r))
             return fail();
         std::memcpy(value, m.data(), type.size);
         return true;

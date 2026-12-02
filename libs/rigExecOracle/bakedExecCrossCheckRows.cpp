@@ -477,11 +477,11 @@ SolveInputs(const B &b, int index)
         if (s.inA >= 0)
             Put(in, b.solvers[size_t(s.inA)].path,
                 SchemaComputationText::computePointFrameArray,
-                VtValue(b.aggregates[size_t(s.inA)]));
+                VtValue(RigExecToGf(b.aggregates[size_t(s.inA)])));
         if (s.inB >= 0)
             Put(in, b.solvers[size_t(s.inB)].path,
                 SchemaComputationText::computePointFrameArray,
-                VtValue(b.aggregates[size_t(s.inB)]));
+                VtValue(RigExecToGf(b.aggregates[size_t(s.inB)])));
         Leaf(in, b, path, SchemaAttrText::inputsWeight, s.blendWeight);
         TokenAttr(in, path, SchemaAttrText::rigExecScaleBlend,
                   s.scaleMode == RigExecScaleBlend::Log
@@ -1043,7 +1043,7 @@ RigExecBakedExecCheckRows::Build(const B &b, std::string *error,
                         return in;
                     },
                     [s](const B &p) {
-                        return VtValue(p.aggregates[size_t(s)]);
+                        return VtValue(RigExecToGf(p.aggregates[size_t(s)]));
                     },
                     {},
                     [s, elementsPath, weightsPath,

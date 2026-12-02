@@ -2361,10 +2361,11 @@ TestKeyTable(const std::string &root)
                 bool same = frame.GetSolverFrameCount(i) == want.size();
                 for (size_t k = 0; same && k < want.size(); ++k) {
                     const RigExecPointFrame got = frame.GetSolverFrame(i, k);
-                    same = got.flags == want[k].flags;
+                    const RigExecPointFrame wanted = RigExecToGf(want[k]);
+                    same = got.flags == wanted.flags;
                     for (size_t p = 0; p < 4; ++p)
                         same = same && std::memcmp(got.points[p].data(),
-                                                   want[k].points[p].data(),
+                                                   wanted.points[p].data(),
                                                    3 * sizeof(double)) == 0;
                 }
                 if (!same)

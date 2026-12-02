@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <type_traits>
 
 namespace rigExec {
 
@@ -25,7 +26,7 @@ struct RigExecPoseOpScratch::Values {
     rigExecRig::PointFrameArray frames;
     rigExecStd::RigExecArray<rigExecRig::PointLandmarks> landmarks, jointRests;
     rigExecStd::RigExecArray<rigExecRig::PointFrame> frameList;
-    rigExecStd::RigExecArray<double> doubles;
+    rigExecStd::RigExecArray<rigExecStd::Real> reals;
     rigExecStd::RigExecArray<uint8_t> live;
     rigExecStd::RigExecArray<rigExecStd::Vec3f> posed, rest;
     rigExecStd::RigExecArray<rigExecStd::Mat4r> matrices;
@@ -168,13 +169,12 @@ Landmarks(const std::vector<std::array<GfVec3d, 4>> &in,
         (*out)[k] = ToStd(in[k]);
 }
 
-template <class T>
+template <class T, class U>
 void
-Assign(const std::vector<T> &in, RigExecArray<T> *out)
+Assign(const std::vector<T> &in, RigExecArray<U> *out)
 {
     out->Resize(in.size());
-    if (!in.empty())
-        std::memcpy(out->Data(), in.data(), in.size() * sizeof(T));
+    RigExecConvertElements(in.data(), in.size(), out->Data());
 }
 
 template <class T>
@@ -182,7 +182,12 @@ bool
 Set(RigExecEvaluator *e, const RigExecInputId &id, const T &value,
     std::string *error)
 {
-    return e->SetInput(id, &value, error);
+    if constexpr (std::is_same_v<T, double>) {
+        const RigExecReal real = RigExecToReal(value);
+        return e->SetInput(id, &real, error);
+    } else {
+        return e->SetInput(id, &value, error);
+    }
 }
 
 // Solvers.
@@ -677,8 +682,8 @@ RigExecWriteSolverOpInputs(const RigExecSolverRecord &s,
             !SameVector(groups.parents, node.groupParents) ||
             s.hasStart != node.hasStart)
             return Fail(error, "FK joint groups moved");
-        Assign(input.jointGroupSelectors, &v.doubles);
-        if (!Set(e, node.groupSelectors, v.doubles, error))
+        Assign(input.jointGroupSelectors, &v.reals);
+        if (!Set(e, node.groupSelectors, v.reals, error))
             return false;
         if (!s.hasStart)
             return true;
@@ -745,12 +750,12 @@ RigExecWriteSolverOpInputs(const RigExecSolverRecord &s,
         return true;
     }
     case RigExecSolverKind::TwistDistribution: {
-        Assign(s.twistWeights, &v.doubles);
+        Assign(s.twistWeights, &v.reals);
         return Set(e, node.start, ToStd(input.root), error) &&
                Set(e, node.end, ToStd(input.end), error) &&
                Set(e, node.startRest, ToStd(s.twistStartRest), error) &&
                Set(e, node.endRest, ToStd(s.twistEndRest), error) &&
-               Set(e, node.weights, v.doubles, error) &&
+               Set(e, node.weights, v.reals, error) &&
                Set(e, node.turns, input.twistTurns, error) &&
                WriteLive(s, node, scratch, e, error);
     }
@@ -788,7 +793,7 @@ RigExecWriteSolverOpInputs(const RigExecSolverRecord &s,
         v.frameList.Resize(s.splineRestFrames.size());
         for (size_t k = 0; k < s.splineRestFrames.size(); ++k)
             v.frameList[k] = rest(s.splineRestFrames[k]);
-        Assign(s.splineRestWeights, &v.doubles);
+        Assign(s.splineRestWeights, &v.reals);
         return Set(e, node.restJoints, v.frameList, error) &&
                Set(e, node.restRoot, rest(s.splineRootRest), error) &&
                Set(e, node.restMid, rest(s.splineMidRest), error) &&
@@ -796,7 +801,7 @@ RigExecWriteSolverOpInputs(const RigExecSolverRecord &s,
                Set(e, node.root, ToStd(input.root), error) &&
                Set(e, node.mid, ToStd(input.mid), error) &&
                Set(e, node.end, ToStd(input.end), error) &&
-               Set(e, node.volumeWeights, v.doubles, error) &&
+               Set(e, node.volumeWeights, v.reals, error) &&
                Set(e, node.preserveVolume, params.preserveVolume, error) &&
                Set(e, node.midFollow, params.midFollowWeight, error) &&
                Set(e, node.roll, params.roll, error) &&
@@ -821,32 +826,32 @@ RigExecWriteSolverOpInputs(const RigExecSolverRecord &s,
             !Set(e, node.externalPoses, v.jointRests, error))
             return false;
         const size_t channels = rigExec::kRigExecBone2dChannelCount;
-        v.doubles.Resize(input.bone2dChannels.size() * channels);
+        v.reals.Resize(input.bone2dChannels.size() * channels);
         for (size_t j = 0; j < input.bone2dChannels.size(); ++j) {
             const RigExecBone2dChannels &c = input.bone2dChannels[j];
-            double *x = v.doubles.Data() + j * channels;
-            const double values[] = {c.tx,
-                                     c.ty,
-                                     c.rz,
-                                     c.sx,
-                                     double(c.sideFlip),
-                                     double(c.endFlip),
-                                     double(c.lock),
-                                     c.lockX,
-                                     c.lockY,
-                                     c.lockAngle,
-                                     c.offsetX,
-                                     c.offsetY,
-                                     c.targetIndex};
+            RigExecReal *x = v.reals.Data() + j * channels;
+            const RigExecReal values[] = {c.tx,
+                                          c.ty,
+                                          c.rz,
+                                          c.sx,
+                                          RigExecReal(c.sideFlip),
+                                          RigExecReal(c.endFlip),
+                                          RigExecReal(c.lock),
+                                          c.lockX,
+                                          c.lockY,
+                                          c.lockAngle,
+                                          c.offsetX,
+                                          c.offsetY,
+                                          c.targetIndex};
             std::memcpy(x, values, sizeof(values));
         }
-        if (!Set(e, node.channels, v.doubles, error))
+        if (!Set(e, node.channels, v.reals, error))
             return false;
-        Assign(input.bone2dSelectors, &v.doubles);
-        if (!Set(e, node.selectors, v.doubles, error))
+        Assign(input.bone2dSelectors, &v.reals);
+        if (!Set(e, node.selectors, v.reals, error))
             return false;
-        Assign(input.jointGroupSelectors, &v.doubles);
-        return Set(e, node.groupSelectors, v.doubles, error);
+        Assign(input.jointGroupSelectors, &v.reals);
+        return Set(e, node.groupSelectors, v.reals, error);
     }
     }
     return Fail(error, "solver kind has no op");
@@ -1087,13 +1092,13 @@ RigExecWriteConstraintOpInputs(const RigExecConstraintRecord &r,
     PointFrameArray &sources = v.frames;
     sources.frames.Resize(input.sources.size());
     sources.rests.Resize(0);
-    v.doubles.Resize(input.sources.size());
+    v.reals.Resize(input.sources.size());
     for (size_t k = 0; k < input.sources.size(); ++k) {
         sources.frames[k] = ToStd(input.sources[k].frame);
-        v.doubles[k] = input.sources[k].normalizedWeight;
+        v.reals[k] = RigExecToReal(input.sources[k].normalizedWeight);
     }
     if (!Set(e, node.sources, sources, error) ||
-        !Set(e, node.sourceWeights, v.doubles, error))
+        !Set(e, node.sourceWeights, v.reals, error))
         return false;
     if (r.kind != RigExecConstraintKind::Parent)
         return true;
@@ -1363,18 +1368,18 @@ SameIkFkMatch(const RigExecIkFkMatchOpConstants &a,
 }
 
 void
-PackChannels(const RigExecIkFkMatchChannels &ch, double *out)
+PackChannels(const RigExecIkFkMatchChannels &ch, RigExecReal *out)
 {
     for (int k = 0; k < 3; ++k) {
         out[k] = ch.t[k];
         out[3 + k] = ch.s[k];
         out[6 + k] = ch.r[k];
-        out[10 + k] = ch.sign[k];
-        out[15 + k] = double(ch.order[k]);
+        out[10 + k] = RigExecReal(ch.sign[k]);
+        out[15 + k] = RigExecReal(ch.order[k]);
     }
     out[9] = ch.spin;
     out[13] = ch.units;
-    out[14] = 0.0;
+    out[14] = 0;
 }
 
 GfMatrix4d
@@ -1485,11 +1490,11 @@ RigExecWriteIkFkMatchOpInputs(const RigExecIkFkMatchOpConstants &constants,
     if (!matrices(input.sources.data(), 10, node.sources) ||
         !matrices(input.rests.data(), 8, node.rests))
         return false;
-    v.doubles.Resize(5 * rigExecOps::kMatchChannelStride);
+    v.reals.Resize(5 * rigExecOps::kMatchChannelStride);
     for (size_t i = 0; i < 5; ++i)
         PackChannels(input.channels[i],
-                     v.doubles.Data() + i * rigExecOps::kMatchChannelStride);
-    if (!Set(e, node.channels, v.doubles, error) ||
+                     v.reals.Data() + i * rigExecOps::kMatchChannelStride);
+    if (!Set(e, node.channels, v.reals, error) ||
         !Set(e, node.hasSpace, hasSpace, error) ||
         !Set(e, node.spaceRest, ToStd(input.spaceRest), error) ||
         !Set(e, node.spacePosed, ToStd(input.spacePosed), error) ||
@@ -1521,10 +1526,10 @@ RigExecReadIkFkMatchOpOutput(const RigExecIkFkMatchOpNode &node,
                              const RigExecEvaluator &e,
                              RigExecIkFkMatchOpOutputs *output)
 {
-    const auto *ik =
-        static_cast<const RigExecArray<double> *>(e.GetOutput(node.ikValues));
-    const auto *fk =
-        static_cast<const RigExecArray<double> *>(e.GetOutput(node.fkValues));
+    const auto *ik = static_cast<const RigExecArray<rigExecStd::Real> *>(
+        e.GetOutput(node.ikValues));
+    const auto *fk = static_cast<const RigExecArray<rigExecStd::Real> *>(
+        e.GetOutput(node.fkValues));
     const auto *shown =
         static_cast<const RigExecArray<Mat4r> *>(e.GetOutput(node.shown));
     const auto *mask =

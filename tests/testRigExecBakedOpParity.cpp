@@ -242,7 +242,7 @@ TypeName(const TfToken &type)
 // versions it reads, its leaves, the aggregates it blends and its driver
 // points as the step resolves them.
 RigExecSolverInputs
-SolveInputs(const B &b, const B::Solver &s)
+SolveInputs(const B &b, const B::Solver &s, RigExecPointFrameArray *blends)
 {
     const auto rd = [&b](const auto &input) {
         return RigExecBakedLeafRead(b, input);
@@ -290,8 +290,12 @@ SolveInputs(const B &b, const B::Solver &s)
         input.lowerOffset = rd(s.lowerOffset);
         break;
     case RigExecSolverKind::BlendPointFrames:
-        input.blendA = s.inA >= 0 ? &b.aggregates[size_t(s.inA)] : nullptr;
-        input.blendB = s.inB >= 0 ? &b.aggregates[size_t(s.inB)] : nullptr;
+        if (s.inA >= 0)
+            blends[0] = RigExecToGf(b.aggregates[size_t(s.inA)]);
+        if (s.inB >= 0)
+            blends[1] = RigExecToGf(b.aggregates[size_t(s.inB)]);
+        input.blendA = s.inA >= 0 ? &blends[0] : nullptr;
+        input.blendB = s.inB >= 0 ? &blends[1] : nullptr;
         input.blendWeight = rd(s.blendWeight);
         break;
     case RigExecSolverKind::TwistDistribution:
@@ -427,7 +431,9 @@ ProbeSolve(const B &b)
                                     ? b.fin[s.restReads[k]].points
                                     : b.restPts[size_t(s.restRefs[k].first)]);
             RigExecSolverWorkspace workspace;
-            ran = RigExecReferenceSolve(composed, SolveInputs(b, composed),
+            RigExecPointFrameArray blends[2];
+            ran = RigExecReferenceSolve(composed,
+                                        SolveInputs(b, composed, blends),
                                         &workspace, &out, &error);
         }
         const auto &baked = b.aggregates[size_t(id.object)];
@@ -441,8 +447,8 @@ ProbeSolve(const B &b)
                      baked.frames.empty() || !bakedError.empty(), error);
             continue;
         }
-        Compare("Solve", kind, s.pathText, VtValue(baked), VtValue(out),
-                baked.frames.empty());
+        Compare("Solve", kind, s.pathText, VtValue(RigExecToGf(baked)),
+                VtValue(out), baked.frames.empty());
         if (!bakedError.empty())
             Report("Solve/" + kind, s.pathText,
                    "diagnostic baked \"" + bakedError + "\" where the op ran");
@@ -1459,8 +1465,9 @@ ProbeDerived(const B &b)
                     continue;
                 }
                 Compare("Derived", kind, derived.targetText,
-                        derived.haveMatrix ? VtValue(derived.matrix)
-                                           : VtValue(),
+                        derived.haveMatrix
+                            ? VtValue(RigExecToGf(derived.matrix))
+                            : VtValue(),
                         VtValue(matrix), false);
                 continue;
             }

@@ -1488,7 +1488,7 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                             elements.push_back(phased(
                                 records(k), table(revision.influenceSlots[k])));
                         }
-                        if (feed.count && element != &rigExecStd::Mat4dType())
+                        if (feed.count && element != &rigExecStd::Mat4rType())
                             return Fail(error, revision.moverPathText +
                                                    ": its op lists influences "
                                                    "into an input that holds "
@@ -2219,11 +2219,11 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
             [&layout](uint32_t w) -> const RigExecTypeHandle & {
                 const eval::OpWrittenInput &written = layout.writtenInputs[w];
                 if (written.kind == uint8_t(eval::OpWrittenKind::Intervening))
-                    return rigExecStd::Mat4dType();
+                    return rigExecStd::Mat4rType();
                 if (!written.read)
                     return rigExecRig::PointFrameType();
                 return written.kind == uint8_t(eval::OpWrittenKind::XformSeed)
-                           ? rigExecStd::Mat4dType()
+                           ? rigExecStd::Mat4rType()
                            : rigExecStd::BoolType();
             });
         desc = builder->Build(&why);
@@ -2735,7 +2735,7 @@ RigExecBakedDeltaBase(const RigExecBakedProgramImpl &B, size_t k,
         return false;
     const eval::OpStepLayout &layout = B.opProgram->layout;
     const RigExecRunState &run = *B.opState->run;
-    const auto *m = static_cast<const double *>(
+    const auto *m = static_cast<const RigExecReal *>(
         eval::OpWrittenValue(layout, run, B.opProgram->deltaBaseInputs[2 * k]));
     const auto *flag = static_cast<const uint8_t *>(eval::OpWrittenValue(
         layout, run, B.opProgram->deltaBaseInputs[2 * k + 1]));
@@ -2783,7 +2783,7 @@ RigExecBakedXformSeed(const RigExecBakedProgramImpl &B, size_t k,
     const RigExecRunState &run = *B.opState->run;
     const auto *value = static_cast<const rigExecRig::PointFrame *>(
         eval::OpWrittenValue(layout, run, B.opProgram->xformInputs[2 * k]));
-    const auto *m = static_cast<const double *>(
+    const auto *m = static_cast<const RigExecReal *>(
         eval::OpWrittenValue(layout, run, B.opProgram->xformInputs[2 * k + 1]));
     if (!value || !m)
         return false;
@@ -2802,7 +2802,7 @@ RigExecBakedIntervening(const RigExecBakedProgramImpl &B, size_t slot)
     if (!B.opProgram || !B.opState || !B.opState->run ||
         slot >= B.opProgram->interveningInputs.size())
         return matrix;
-    const auto *m = static_cast<const double *>(
+    const auto *m = static_cast<const RigExecReal *>(
         eval::OpWrittenValue(B.opProgram->layout, *B.opState->run,
                              B.opProgram->interveningInputs[slot]));
     if (m)
@@ -2837,7 +2837,8 @@ bool
 RigExecBakedStageInputEdit::DeltaBase(size_t k, const GfMatrix4d &matrix,
                                       bool ok)
 {
-    return _Write(_op ? _op->deltaBaseInputs : _none, k, matrix.data(), ok);
+    const RrMat4r real = RigExecToRr(matrix);
+    return _Write(_op ? _op->deltaBaseInputs : _none, k, real.data(), ok);
 }
 
 bool
@@ -2858,9 +2859,10 @@ RigExecBakedStageInputEdit::Intervening(size_t slot, const GfMatrix4d &matrix)
 {
     if (!_run)
         return true;
+    const RrMat4r real = RigExecToRr(matrix);
     return _writer.IsOpen() && slot < _op->interveningInputs.size() &&
            eval::WriteOpInput(_op->layout, &_writer,
-                              _op->interveningInputs[slot], matrix.data());
+                              _op->interveningInputs[slot], real.data());
 }
 
 bool
@@ -2875,10 +2877,11 @@ RigExecBakedStageInputEdit::XformSeed(size_t k, const RigExecPointFrame &frame,
         value.points[i] =
             RigExecConvertVec3<rigExecStd::Vec3r>(frame.points[i]);
     value.flags = frame.flags;
+    const RrMat4r real = RigExecToRr(matrix);
     return _writer.IsOpen() && 2 * k + 1 < inputs.size() &&
            eval::WriteOpInput(_op->layout, &_writer, inputs[2 * k], &value) &&
            eval::WriteOpInput(_op->layout, &_writer, inputs[2 * k + 1],
-                              matrix.data());
+                              real.data());
 }
 
 bool

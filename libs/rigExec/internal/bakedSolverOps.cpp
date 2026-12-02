@@ -69,24 +69,6 @@ ToOp(const RrPointFrame &f)
     return out;
 }
 
-std::array<GfVec3d, 4>
-FromOp(const rigExecRig::PointLandmarks &points)
-{
-    std::array<GfVec3d, 4> out;
-    for (size_t i = 0; i < 4; ++i)
-        out[i] = GfVec3d(points[i][0], points[i][1], points[i][2]);
-    return out;
-}
-
-RigExecPointFrame
-FromOp(const rigExecRig::PointFrame &f)
-{
-    RigExecPointFrame out;
-    out.points = FromOp(f.points);
-    out.flags = f.flags;
-    return out;
-}
-
 /// \p v into \p value, a scalar of \p type; false for another type.
 template <class T>
 bool
@@ -96,6 +78,12 @@ Scalar(const RigExecTypeDesc &type, T v, void *value)
         return false;
     std::memcpy(value, &v, sizeof(T));
     return true;
+}
+
+bool
+RealValue(const RigExecTypeDesc &type, double v, void *value)
+{
+    return Scalar(type, RigExecToReal(v), value);
 }
 
 /// \p s's rigExec:space map from its rest frame, when the space names a
@@ -557,7 +545,7 @@ RigExecBakedLookUpSolver(const RigExecBakedProgramImpl &B,
         return true;
     }
     case Read::IkSpace: {
-        if (!Is(type, rigExecStd::Mat4dType()))
+        if (!Is(type, rigExecStd::Mat4rType()))
             break;
         RrMat4r space = RigExecToRr(RigExecBakedLeafRead(B, s.ikSpace));
         if (s.spaceSlot >= 0) {
@@ -569,17 +557,18 @@ RigExecBakedLookUpSolver(const RigExecBakedProgramImpl &B,
                                       B.fin[size_t(s.spaceRead)], &delta))
                 space = delta * space;
         }
-        RigExecConvertElements(&space[0][0], 16, static_cast<double *>(value));
+        RigExecConvertElements(&space[0][0], 16,
+                               static_cast<RigExecReal *>(value));
         return true;
     }
     case Read::Bend:
-        return Scalar(type, RigExecBakedLeafRead(B, s.bend), value) ||
+        return RealValue(type, RigExecBakedLeafRead(B, s.bend), value) ||
                Fail(error, s.pathText + " has no bend of that type");
     case Read::UpperOffset:
-        return Scalar(type, RigExecBakedLeafRead(B, s.upperOffset), value) ||
+        return RealValue(type, RigExecBakedLeafRead(B, s.upperOffset), value) ||
                Fail(error, s.pathText + " has no upper offset of that type");
     case Read::LowerOffset:
-        return Scalar(type, RigExecBakedLeafRead(B, s.lowerOffset), value) ||
+        return RealValue(type, RigExecBakedLeafRead(B, s.lowerOffset), value) ||
                Fail(error, s.pathText + " has no lower offset of that type");
     case Read::Stretch:
         return Scalar(type, RigExecBakedLeafRead(B, s.stretch), value) ||
@@ -591,10 +580,10 @@ RigExecBakedLookUpSolver(const RigExecBakedProgramImpl &B,
         return Scalar(type, RigExecBakedLeafRead(B, s.pin), value) ||
                Fail(error, s.pathText + " has no pin of that type");
     case Read::UpperScale:
-        return Scalar(type, RigExecBakedLeafRead(B, s.upperScale), value) ||
+        return RealValue(type, RigExecBakedLeafRead(B, s.upperScale), value) ||
                Fail(error, s.pathText + " has no upper scale of that type");
     case Read::LowerScale:
-        return Scalar(type, RigExecBakedLeafRead(B, s.lowerScale), value) ||
+        return RealValue(type, RigExecBakedLeafRead(B, s.lowerScale), value) ||
                Fail(error, s.pathText + " has no lower scale of that type");
     case Read::SoftDistance:
         return Scalar(type, RigExecBakedLeafRead(B, s.softDistance), value) ||
@@ -636,7 +625,7 @@ RigExecBakedLookUpSolver(const RigExecBakedProgramImpl &B,
             break;
         return rest(s.end, static_cast<rigExecRig::PointLandmarks *>(value));
     case Read::TwistTurns:
-        return Scalar(type, RigExecBakedLeafRead(B, s.twistTurns), value) ||
+        return RealValue(type, RigExecBakedLeafRead(B, s.twistTurns), value) ||
                Fail(error, s.pathText + " has no twist turns of that type");
     case Read::DriverPoints: {
         if (!Is(type, rigExecStd::Vec3fArray()))
@@ -726,39 +715,41 @@ RigExecBakedLookUpSolver(const RigExecBakedProgramImpl &B,
         return true;
     }
     case Read::PreserveVolume:
-        return Scalar(type,
-                      SplineParamsLive(B, s)
-                          ? RigExecBakedLeafRead(B, s.preserveVolume)
-                          : s.splineParams.preserveVolume,
-                      value) ||
+        return RealValue(type,
+                         SplineParamsLive(B, s)
+                             ? RigExecBakedLeafRead(B, s.preserveVolume)
+                             : s.splineParams.preserveVolume,
+                         value) ||
                Fail(error, s.pathText + " has no preserveVolume of that type");
     case Read::MidFollow:
-        return Scalar(type,
-                      SplineParamsLive(B, s)
-                          ? RigExecBakedLeafRead(B, s.midFollowWeight)
-                          : s.splineParams.midFollowWeight,
-                      value) ||
+        return RealValue(type,
+                         SplineParamsLive(B, s)
+                             ? RigExecBakedLeafRead(B, s.midFollowWeight)
+                             : s.splineParams.midFollowWeight,
+                         value) ||
                Fail(error, s.pathText + " has no midFollowWeight of that type");
     case Read::Roll:
-        return Scalar(type,
-                      SplineParamsLive(B, s)
-                          ? GfDegreesToRadians(RigExecBakedLeafRead(B, s.roll))
-                          : s.splineParams.roll,
-                      value) ||
+        return RealValue(
+                   type,
+                   SplineParamsLive(B, s)
+                       ? GfDegreesToRadians(RigExecBakedLeafRead(B, s.roll))
+                       : s.splineParams.roll,
+                   value) ||
                Fail(error, s.pathText + " has no roll of that type");
     case Read::SplineTwist:
-        return Scalar(type,
-                      SplineParamsLive(B, s)
-                          ? GfDegreesToRadians(RigExecBakedLeafRead(B, s.twist))
-                          : s.splineParams.twist,
-                      value) ||
+        return RealValue(
+                   type,
+                   SplineParamsLive(B, s)
+                       ? GfDegreesToRadians(RigExecBakedLeafRead(B, s.twist))
+                       : s.splineParams.twist,
+                   value) ||
                Fail(error, s.pathText + " has no twist of that type");
     case Read::MinLengthRatio:
-        return Scalar(type,
-                      SplineParamsLive(B, s)
-                          ? RigExecBakedLeafRead(B, s.minLengthRatio)
-                          : s.splineParams.minLengthRatio,
-                      value) ||
+        return RealValue(type,
+                         SplineParamsLive(B, s)
+                             ? RigExecBakedLeafRead(B, s.minLengthRatio)
+                             : s.splineParams.minLengthRatio,
+                         value) ||
                Fail(error, s.pathText + " has no minLengthRatio of that type");
     case Read::StartPose:
         if (!Is(type, rigExecRig::PointLandmarksType()) ||
@@ -793,12 +784,13 @@ RigExecBakedLookUpSolver(const RigExecBakedProgramImpl &B,
         return true;
     }
     case Read::Bone2dChannels: {
-        if (!Is(type, rigExecStd::DoubleArray()))
+        if (!Is(type, rigExecStd::RealArray()))
             break;
         const size_t bones =
             std::min(s.bone2dDoubles.size() / kRigExecBone2dDoubleChannels,
                      s.bone2dBools.size() / kRigExecBone2dBoolChannels);
-        auto &out = *static_cast<rigExecStd::RigExecArray<double> *>(value);
+        auto &out =
+            *static_cast<rigExecStd::RigExecArray<RigExecReal> *>(value);
         out.Resize(bones * kRigExecBone2dChannelCount);
         for (size_t k = 0; k < bones; ++k) {
             const auto *d = &s.bone2dDoubles[k * kRigExecBone2dDoubleChannels];
@@ -813,44 +805,48 @@ RigExecBakedLookUpSolver(const RigExecBakedProgramImpl &B,
                                                           : RigExecReal(0.0))
                         : RigExecToReal(RigExecBakedLeafRead(B, d[at])));
             }
-            double *x = out.Data() + k * kRigExecBone2dChannelCount;
-            const double values[] = {ch.tx,
-                                     ch.ty,
-                                     ch.rz,
-                                     ch.sx,
-                                     double(ch.sideFlip),
-                                     double(ch.endFlip),
-                                     double(ch.lock),
-                                     ch.lockX,
-                                     ch.lockY,
-                                     ch.lockAngle,
-                                     ch.offsetX,
-                                     ch.offsetY,
-                                     ch.targetIndex};
+            RigExecReal *x = out.Data() + k * kRigExecBone2dChannelCount;
+            const RigExecReal values[] = {ch.tx,
+                                          ch.ty,
+                                          ch.rz,
+                                          ch.sx,
+                                          RigExecReal(ch.sideFlip),
+                                          RigExecReal(ch.endFlip),
+                                          RigExecReal(ch.lock),
+                                          ch.lockX,
+                                          ch.lockY,
+                                          ch.lockAngle,
+                                          ch.offsetX,
+                                          ch.offsetY,
+                                          ch.targetIndex};
             std::memcpy(x, values, sizeof(values));
         }
         return true;
     }
     case Read::BlendWeight:
-        return Scalar(type, double(RigExecBakedLeafRead(B, s.blendWeight)),
-                      value) ||
+        return RealValue(type, double(RigExecBakedLeafRead(B, s.blendWeight)),
+                         value) ||
                Fail(error, s.pathText + " has no weight of that type");
     case Read::Bone2dSelectors: {
-        if (!Is(type, rigExecStd::DoubleArray()))
+        if (!Is(type, rigExecStd::RealArray()))
             break;
-        auto &out = *static_cast<rigExecStd::RigExecArray<double> *>(value);
+        auto &out =
+            *static_cast<rigExecStd::RigExecArray<RigExecReal> *>(value);
         out.Resize(s.bone2dSelectors.size());
         for (size_t g = 0; g < s.bone2dSelectors.size(); ++g)
-            out[g] = RigExecBakedLeafRead(B, s.bone2dSelectors[g]);
+            out[g] =
+                RigExecToReal(RigExecBakedLeafRead(B, s.bone2dSelectors[g]));
         return true;
     }
     case Read::GroupSelectors: {
-        if (!Is(type, rigExecStd::DoubleArray()))
+        if (!Is(type, rigExecStd::RealArray()))
             break;
-        auto &out = *static_cast<rigExecStd::RigExecArray<double> *>(value);
+        auto &out =
+            *static_cast<rigExecStd::RigExecArray<RigExecReal> *>(value);
         out.Resize(s.jointGroupSelectors.size());
         for (size_t g = 0; g < s.jointGroupSelectors.size(); ++g)
-            out[g] = RigExecBakedLeafRead(B, s.jointGroupSelectors[g]);
+            out[g] = RigExecToReal(
+                RigExecBakedLeafRead(B, s.jointGroupSelectors[g]));
         return true;
     }
     }
@@ -878,27 +874,29 @@ RigExecBakedStoreSolver(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
     }
     const auto &out = *static_cast<const rigExecRig::PointFrameArray *>(value);
     const size_t first = LeadingFrames(s);
-    RigExecPointFrameArray &aggregate = B.aggregates[output.object];
+    RrPointFrameArray &aggregate = B.aggregates[output.object];
     const size_t frames =
         out.frames.Size() > first ? out.frames.Size() - first : 0;
     const size_t rests =
         out.rests.Size() > first ? out.rests.Size() - first : 0;
     aggregate.frames.resize(frames);
     aggregate.rests.resize(rests);
-    for (size_t k = 0; k < frames; ++k)
-        aggregate.frames[k] = FromOp(out.frames[k + first]);
+    for (size_t k = 0; k < frames; ++k) {
+        aggregate.frames[k].points = out.frames[k + first].points;
+        aggregate.frames[k].flags = out.frames[k + first].flags;
+    }
     for (size_t k = 0; k < rests; ++k)
-        aggregate.rests[k] = FromOp(out.rests[k + first]);
+        aggregate.rests[k] = out.rests[k + first];
     s.fallbackSlots.clear();
     for (size_t k = 0; k < s.outputs.size(); ++k) {
         const auto &[slot, element] = s.outputs[k];
-        if (element < 0 || size_t(element) >= aggregate.GetSize()) {
+        if (element < 0 || size_t(element) >= aggregate.frames.size()) {
             s.outPresent[k] = 0;
             s.fallbackSlots.push_back(slot);
             continue;
         }
-        s.outFrames[k] = RigExecToRr(
-            RigExecExtractElementFrame(&aggregate, size_t(element)));
+        s.outFrames[k] =
+            RigExecExtractElementFrame(&aggregate, size_t(element));
         s.outPresent[k] = 1;
     }
     return true;

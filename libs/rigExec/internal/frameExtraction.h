@@ -97,6 +97,34 @@ RigExecExtractElementFrame(const RigExecPointFrameArray *source, size_t index)
     return degenerate;
 }
 
+inline RrMat4r
+RigExecElementOutSpace(const RrPointFrameArray *source, size_t index)
+{
+    RrMat4r m(1);
+    if (!source || index >= source->frames.size() ||
+        !source->frames[index].IsValid()) {
+        return m;
+    }
+    return RigExecElementOutSpaceT<RrMat4r, RrVec4r>(
+        source->frames[index].points,
+        index < source->rests.size() ? &source->rests[index] : nullptr);
+}
+
+inline RrPointFrame
+RigExecExtractElementFrame(const RrPointFrameArray *source, size_t index)
+{
+    if (source && index < source->frames.size()) {
+        const RrPointFrame &f = source->frames[index];
+        if (f.IsValid() && !f.IsDegenerate()) {
+            return RigExecFrameFromMatrix(
+                RigExecElementOutSpace(source, index));
+        }
+    }
+    RrPointFrame degenerate;
+    degenerate.flags = RigExecPointFrameDegenerate;
+    return degenerate;
+}
+
 } // namespace rigExec
 
 #endif // RIGEXEC_FRAME_EXTRACTION_H
