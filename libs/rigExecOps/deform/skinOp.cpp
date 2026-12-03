@@ -14,8 +14,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <iterator>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace rigExecOps {
@@ -183,12 +185,128 @@ struct SkinState {
     bool jointPalette = false;
 };
 
+/// One part's dual-quaternion influence lists, gathered while the part's
+/// indices and weights hold: every distinct gathered list once, and the
+/// list of each point. Points that share a list share its blend, the same
+/// pure function of the palette and the list, so each point moves bitwise
+/// as its own blend would move it. The raw indices and weights it was
+/// gathered from are kept and compared every frame, so a result never
+/// depends on what the table holds.
+struct DualQuatTable {
+    std::vector<int32_t> rawIndices;
+    std::vector<float> rawWeights;
+    size_t elementSize = 0;
+    size_t transformCount = 0;
+    size_t pointCount = 0;
+    /// Whether the lists below were gathered from the raw values above.
+    bool gathered = false;
+    /// List u is entries [listStart[u], listStart[u + 1]).
+    std::vector<uint32_t> listStart;
+    std::vector<int> listIndices;
+    std::vector<rigExec::RigExecReal> listWeights;
+    std::vector<uint32_t> pointList;
+    /// This frame's blend of each list.
+    Palette blends;
+};
+
 /// One range's own tables of its group's influences.
 struct SkinScratch {
     std::vector<Mat4r> matrices;
     std::vector<float> rows;
     Palette palette;
+    /// By part within the range: one, or one per vertex group it crosses.
+    std::vector<DualQuatTable> dualQuat;
 };
+
+/// Whether \p table was cut from \p layout's indices and weights; when
+/// not, keeps them so the next frame's equal values gather the table.
+bool
+DualQuatTableHolds(DualQuatTable &table, const Layout &layout)
+{
+    const size_t n = layout.pointCount * layout.elementSize;
+    const bool same = table.elementSize == layout.elementSize &&
+                      table.transformCount == layout.transformCount &&
+                      table.pointCount == layout.pointCount &&
+                      table.rawIndices.size() == n &&
+                      std::equal(layout.indices, layout.indices + n,
+                                 table.rawIndices.begin()) &&
+                      std::memcmp(layout.weights, table.rawWeights.data(),
+                                  n * sizeof(float)) == 0;
+    if (same)
+        return true;
+    table.gathered = false;
+    table.elementSize = layout.elementSize;
+    table.transformCount = layout.transformCount;
+    table.pointCount = layout.pointCount;
+    table.rawIndices.assign(layout.indices, layout.indices + n);
+    table.rawWeights.assign(layout.weights, layout.weights + n);
+    return false;
+}
+
+/// Gathers every point's influence list as the per-point kernel does and
+/// keeps each distinct list once.
+void
+GatherDualQuatTable(DualQuatTable &table, const Layout &layout)
+{
+    using rigExec::RigExecReal;
+    table.listStart.assign(1, 0);
+    table.listIndices.clear();
+    table.listWeights.clear();
+    table.pointList.resize(layout.pointCount);
+    std::vector<int> indices;
+    std::vector<RigExecReal> weights;
+    indices.reserve(layout.elementSize + 1);
+    weights.reserve(layout.elementSize + 1);
+    std::unordered_map<std::string, uint32_t> lists;
+    std::string key;
+    for (size_t i = 0; i < layout.pointCount; ++i) {
+        rigExec::RigExecGatherDualQuatInfluencesKernel(layout, i, &indices,
+                                                       &weights);
+        key.assign(reinterpret_cast<const char *>(indices.data()),
+                   indices.size() * sizeof(int));
+        key.append(reinterpret_cast<const char *>(weights.data()),
+                   weights.size() * sizeof(RigExecReal));
+        const auto found =
+            lists.emplace(key, uint32_t(table.listStart.size() - 1));
+        if (found.second) {
+            table.listIndices.insert(table.listIndices.end(), indices.begin(),
+                                     indices.end());
+            table.listWeights.insert(table.listWeights.end(), weights.begin(),
+                                     weights.end());
+            table.listStart.push_back(uint32_t(table.listIndices.size()));
+        }
+        table.pointList[i] = found.first->second;
+    }
+    table.gathered = true;
+}
+
+/// RigExecApplyDualQuatSkinKernel over \p table: each distinct list
+/// blended once, then every point through its list's blend.
+bool
+ApplyDualQuatTable(DualQuatTable &table, const Vec3f *in, Vec3f *out,
+                   const Palette &palette)
+{
+    using rigExec::RigExecReal;
+    const size_t lists = table.listStart.size() - 1;
+    table.blends.resize(lists);
+    for (size_t u = 0; u < lists; ++u) {
+        const uint32_t start = table.listStart[u];
+        if (!rigExec::RigExecBlendScaledDualQuatsKernel<Vec3f, Vec3r>(
+                palette.data(), palette.size(),
+                table.listIndices.data() + start,
+                table.listWeights.data() + start,
+                table.listStart[u + 1] - start, &table.blends[u]))
+            return false;
+    }
+    for (size_t i = 0; i < table.pointCount; ++i) {
+        const Vec3r moved = rigExec::RigExecScaledDualQuatTransformPointKernel(
+            table.blends[table.pointList[i]],
+            Vec3r(RigExecReal(in[i][0]), RigExecReal(in[i][1]),
+                  RigExecReal(in[i][2])));
+        out[i] = Vec3f(float(moved[0]), float(moved[1]), float(moved[2]));
+    }
+    return true;
+}
 
 GroupTable
 GroupsOf(const rigExec::RigExecOpIo &io)
@@ -470,7 +588,8 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
 bool
 SkinPart(const SkinState &state, bool useSimd, const Vec3f *in, Vec3f *out,
          const Layout &part, const float *rows, const Palette &palette,
-         bool accepts, const float *envelope, std::string *error)
+         bool accepts, const float *envelope, DualQuatTable &table,
+         std::string *error)
 {
     if (state.method == SkinMethod::ClassicLinear) {
         if (useSimd)
@@ -482,6 +601,11 @@ SkinPart(const SkinState &state, bool useSimd, const Vec3f *in, Vec3f *out,
     } else if (!accepts) {
         std::copy(in, in + part.pointCount, out);
         return true;
+    } else if (DualQuatTableHolds(table, part)) {
+        if (!table.gathered)
+            GatherDualQuatTable(table, part);
+        if (!ApplyDualQuatTable(table, in, out, palette))
+            return Fail(error, "Skin", "dual quaternion blend is degenerate");
     } else if (!rigExec::RigExecApplyDualQuatSkinKernel<Vec3f, Vec3r>(
                    in, out, part, palette.data(), palette.size())) {
         return Fail(error, "Skin", "dual quaternion blend is degenerate");
@@ -519,17 +643,20 @@ SkinRange(const rigExec::RigExecOpBatch &batch, size_t k,
         part.pointCount = to - from;
         return part;
     };
-    if (!state.joints)
-        return SkinPart(state, io.useSimd, in, out, partOf(begin, end),
-                        state.rowsData, state.palette, true, envelope, error);
     SkinScratch &scratch = *static_cast<SkinScratch *>(range.scratch);
+    if (!state.joints) {
+        scratch.dualQuat.resize(1);
+        return SkinPart(state, io.useSimd, in, out, partOf(begin, end),
+                        state.rowsData, state.palette, true, envelope,
+                        scratch.dualQuat[0], error);
+    }
     const GroupTable groups = GroupsOf(io);
     const InList<Mat4r> joints(io, SkinJoints());
     const bool dualQuat = state.method != SkinMethod::ClassicLinear;
     size_t g = 0;
     while (g + 1 < groups.groups && groups.Bound(g + 1) <= begin)
         ++g;
-    for (size_t from = begin; from < end; ++g) {
+    for (size_t from = begin, part = 0; from < end; ++g, ++part) {
         if (g >= groups.groups)
             return Fail(error, "Skin",
                         "the vertex groups do not cover the points");
@@ -542,9 +669,9 @@ SkinRange(const rigExec::RigExecOpBatch &batch, size_t k,
                 return Fail(error, "Skin",
                             "transforms must be finite and affine");
         }
-        Layout part = partOf(from, to);
-        part.transforms = scratch.matrices.data();
-        part.transformCount = count;
+        Layout layoutPart = partOf(from, to);
+        layoutPart.transforms = scratch.matrices.data();
+        layoutPart.transformCount = count;
         bool accepts = true;
         if (dualQuat) {
             scratch.palette.resize(count + 1);
@@ -568,9 +695,10 @@ SkinRange(const rigExec::RigExecOpBatch &batch, size_t k,
             scratch.palette[count] = Palette::value_type();
             const bool whole =
                 from == groups.Bound(g) && to == groups.Bound(g + 1);
-            const bool safe = whole ? WeightsSafe(part, state, g)
-                                    : rigExec::RigExecDualQuatWeightsSafe(part);
-            accepts = DualQuatAccepts(part, scratch.palette, safe);
+            const bool safe =
+                whole ? WeightsSafe(layoutPart, state, g)
+                      : rigExec::RigExecDualQuatWeightsSafe(layoutPart);
+            accepts = DualQuatAccepts(layoutPart, scratch.palette, safe);
         } else if (io.useSimd) {
             scratch.rows.resize(count * rigExec::kRigExecSkinRowStride);
             for (size_t j = 0; j < count; ++j)
@@ -578,10 +706,13 @@ SkinRange(const rigExec::RigExecOpBatch &batch, size_t k,
                     scratch.matrices[j],
                     &scratch.rows[j * rigExec::kRigExecSkinRowStride]);
         }
+        if (scratch.dualQuat.size() <= part)
+            scratch.dualQuat.resize(part + 1);
         if (!SkinPart(state, io.useSimd, in + (from - begin),
-                      out + (from - begin), part, scratch.rows.data(),
+                      out + (from - begin), layoutPart, scratch.rows.data(),
                       scratch.palette, accepts,
-                      envelope ? envelope + (from - begin) : nullptr, error))
+                      envelope ? envelope + (from - begin) : nullptr,
+                      scratch.dualQuat[part], error))
             return false;
         from = to;
     }
