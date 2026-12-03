@@ -8,7 +8,8 @@
 namespace rigExec {
 
 // A nonfinite channel weight contributes zero without invalidating other channels.
-inline float RigExecBlendInputWeight(float weight)
+inline float
+RigExecBlendInputWeight(float weight)
 {
     return std::isfinite(weight) ? weight : 0.0f;
 }

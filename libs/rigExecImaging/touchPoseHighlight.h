@@ -56,8 +56,7 @@ PXR_NAMESPACE_USING_DIRECTIVE
 namespace rigExec {
 
 /// The primvar and shader names, in one place.
-struct RigExecTouchPoseTokens {
-};
+struct RigExecTouchPoseTokens {};
 
 /// What one attached mesh is lit with. Immutable once published; a change
 /// publishes a new one.
