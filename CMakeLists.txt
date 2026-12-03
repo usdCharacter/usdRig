@@ -3544,7 +3544,10 @@ if (RIGEXEC_WITH_USD)
             ${_rigexec_pch_std} ${_rigexec_pch_usd} ${_rigexec_pch_hd})
     endif()
 endif()  # RIGEXEC_WITH_USD
-    target_precompile_headers(rigExecRuntime PRIVATE ${_rigexec_pch_std})
+    # Every runtime source but one reaches the 1.3 MB generated wire schema
+    # through rigExecBinary/format.h, so the runtime's header carries it.
+    target_precompile_headers(rigExecRuntime PRIVATE ${_rigexec_pch_std}
+        "${CMAKE_CURRENT_SOURCE_DIR}/libs/rigExecBinary/format.h")
 
 if (RIGEXEC_WITH_USD)
     # The libraries, and every test, bench or probe executable linking one
